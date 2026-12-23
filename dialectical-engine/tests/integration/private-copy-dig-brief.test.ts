@@ -27,13 +27,12 @@ import { buildApi, type AdmissionView, type ApiOptions } from "../../apps/api/sr
 import type { AskBilling } from "../../apps/api/src/ask-billing.js";
 import { PostgresPublicationApplication } from "../../apps/api/src/publications.js";
 import { privateCopyPortsOf } from "../../apps/api/src/private-copy.js";
-import { newStartStepKey } from "../../apps/api/src/start-step/signing.js";
+import { newStartStepKey, type BriefRunWriting } from "../../apps/api/src/start-step/signing.js";
 import { TEST_APP_ORIGIN, persistLiveSession, testHttpIdentity, testSessionApplication, testSessionHeaders, type TestHttpIdentity } from "../support/httpSession.js";
 import { provisionRlsLogins, seedLiveSession, type RlsLogins } from "../support/rls-logins.js";
 import { persistTerminalRun } from "../support/settledRun.js";
 import { createEncryptedStoryRun, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
-import { readableIn } from "../support/startReferences.js";
 
 const FACTS = { facts: [], residualObjections: [], badges: [], conditionMarks: ["DEFECT"], reversalPoint: "none",
   buildsOnPrevious: { value: false, answerRef: null }, memoryDisclosure: null } as const;
@@ -171,7 +170,7 @@ const removeDig = (debate: Debate, run: string) => seeded([[`INSERT INTO identit
   VALUES ($1,1,'REMOVE_DIG','DIG',$2,$3,$4,$5)`, [debate.ref, run, randomUUID(), randomUUID(), "e".repeat(64)]]]);
 
 /** The site as main.ts composes it, with a stand-in AI for the brief that keeps every material it is sent, and the start step on. */
-function site(who: Person) {
+function site(who: Person, briefRunWriting?: BriefRunWriting) {
   const made: string[] = [];
   const sent: DigBriefMaterial[] = [];
   const submit = async (_ask: unknown, _session: unknown, _principal: unknown, _handOver: unknown, admitted?: Readonly<{ runId?: string }>) => {
@@ -188,7 +187,7 @@ function site(who: Person) {
     application: { submit, readRunAnswer: async () => null } as unknown as ApiOptions["application"],
     sessions: { ...testSessionApplication([who.identity]), readSensitiveDataConsent: async () => "given" as const }, allowedOrigin: TEST_APP_ORIGIN,
     askBilling: billing, questionCheck: { check: async () => ({ outcome: "PASS" }) } as never, publications: reads as never,
-    startStepKey: KEY, admissionView: async () => VIEW,
+    startStepKey: KEY, briefRunWriting, admissionView: async () => VIEW,
     digBrief: { read: async (_ownerRef: string, material: DigBriefMaterial) => { sent.push(material); return { source: "AI" as const, brief: BRIEF }; } },
     publicTree: { pool: request, tree: new PostgresPublicTreeRepository(request), contributions: new PostgresPublicDebateRepository(request),
       readPublicDebate: (ref: string) => reads.readPublicDebate(ref) },
@@ -236,11 +235,11 @@ afterAll(async () => {
 });
 
 /** Ana's copy: her dig on b1 (shown), and her dig on the path Dan's public dig found, whose climb also rewrote c2 on her copy. */
-async function anasCopy() {
+async function anasCopy(briefRunWriting?: BriefRunWriting) {
   const [author, dan, ana] = [await person(), await person(), await person("PLUS")];
   const debate = await publishedDebate(author);
   const danDig = await publicDig(dan, debate);
-  const anas = site(ana);
+  const anas = site(ana, briefRunWriting);
   expect((await anas.ask(keptPrivate(debate, "path:b1"))).statusCode).toBe(202);
   const shown = anas.made[0]!;
   await copyRow(shown, { parentRunId: debate.root, position: "b1", line: SHOWN_LINE });
@@ -258,8 +257,6 @@ describe("a dig's brief inside the copy, after a review removed a part of the pu
     // Before the review: the brief of what would change the answer reads her copy, her dig's climb on c2 included.
     const before = await anas.brief({ public_ref: debate.ref, place: "w", keep_private: true, reads_words_ref: true });
     expect(before.statusCode, before.body).toBe(200);
-    expect(readableIn(before.body)).toContain("brief_words");
-    expect(readableIn(before.body)).not.toContain(debate.root);
     expect(words(anas.sent.at(-1))).toContain(SHOWN_LINE);
     expect(words(anas.sent.at(-1))).toContain(HIDDEN_CLIMB);
     // The team removes Dan's dig: her dig made on it is hidden, with the climb it caused.
@@ -280,8 +277,8 @@ describe("a dig's brief inside the copy, after a review removed a part of the pu
     await anas.http.close();
   }, 600_000);
 
-  it("a brief written before the review is out of date at Start (nothing started); one written after it starts", async () => {
-    const { debate, danDig, anas } = await anasCopy();
+  it.each(["IN_CLEAR", "KEYED"] as const)("a brief written before the review is out of date at Start (nothing started); one written after it starts (the run written %s)", async (written) => {
+    const { debate, danDig, anas } = await anasCopy(written);
     const candidatesOf = async (): Promise<readonly DigBriefCandidatePath[]> => {
       const answer = DigBriefResponseSchema.parse((await anas.brief({ public_ref: debate.ref, place: "path:b1", keep_private: true, reads_words_ref: true })).json());
       if (answer.source !== "AI" || answer.candidate_paths === undefined) throw new Error("signed candidates were expected");

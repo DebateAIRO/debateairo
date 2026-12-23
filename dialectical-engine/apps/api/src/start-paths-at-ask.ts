@@ -15,8 +15,8 @@ import type { DigPickAuthor } from "./dig-admission.js";
 import { questionWithPurposeLines, readPurposeLinesOf, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
 import type { QuestionLanguageLock } from "./question-language/decider.js";
 import {
-  briefRunOf, signStartCombine, startBriefCandidateHash, startCheckJudgedAsPublicText, startMembersHash, startPublicDigContextOf, startRefQuestionOf, startRefVersionOf,
-  verifyStartCheck, verifyStartCombine, verifyStartList, verifyStartMenu, type BriefContextInClear, type BriefCopyScope, type StartCombineContext, type StartRefBinding, type StartRefCheck,
+  BRIEF_RUN_WRITING, briefRunOf, signStartCombine, startBriefCandidateHash, startCheckJudgedAsPublicText, startMembersHash, startPublicDigContextOf, startRefQuestionOf, startRefVersionOf,
+  verifyStartCheck, verifyStartCombine, verifyStartList, verifyStartMenu, type BriefContextInClear, type BriefCopyScope, type BriefRunWriting, type StartCombineContext, type StartRefBinding, type StartRefCheck,
   type StartStepKey
 } from "./start-step/signing.js";
 import type { StartStepBinding } from "./start-step/step.js";
@@ -220,7 +220,7 @@ const briefContextOf = (key: StartStepKey, binding: BriefCandidateBinding): Star
   const at = { run: briefRunOf(key, binding), place: binding.place };
   return Object.freeze(binding.copy === undefined ? { kind: "BRIEF", ...at } : { kind: "BRIEF_COPY", ...at, ...briefCopyContextOf(binding.copy) });
 };
-/** The context as the release before signed it (`BriefContextInClear`): read at Start for a page open through the upload, never signed. */
+/** The same with the run itself: Start reads both shapes, and `BriefRunWriting` says which is written. */
 const briefContextInClearOf = (binding: BriefCandidateBinding): BriefContextInClear => Object.freeze(binding.copy === undefined
   ? { kind: "BRIEF", parentRunId: binding.parentRunId, place: binding.place }
   : { kind: "BRIEF_COPY", parentRunId: binding.parentRunId.toLowerCase(), place: binding.place, ...briefCopyContextOf(binding.copy) });
@@ -231,11 +231,13 @@ const briefContextInClearOf = (binding: BriefCandidateBinding): BriefContextInCl
  * the person, the debate the dig digs, the point, and the brief's whole list of candidates with the candidate's number. Nothing is kept on
  * the server: the page sends the words and the reference back at Start.
  */
-export function signBriefCandidatePaths(key: StartStepKey, binding: BriefCandidateBinding, candidates: readonly string[]): readonly DigBriefCandidatePath[] {
+export function signBriefCandidatePaths(key: StartStepKey, binding: BriefCandidateBinding, candidates: readonly string[],
+  writing: BriefRunWriting = BRIEF_RUN_WRITING): readonly DigBriefCandidatePath[] {
+  const context = writing === "KEYED" ? briefContextOf(key, binding) : briefContextInClearOf(binding);
   const list = candidates.map((candidate) => candidate.trim());
   return Object.freeze(list.map((question, at) => {
     const title = digPathTitleOf(question);
-    return Object.freeze({ title, question, ref: signStartCombine(key, { ownerScope: binding.ownerScope, context: briefContextOf(key, binding),
+    return Object.freeze({ title, question, ref: signStartCombine(key, { ownerScope: binding.ownerScope, context,
       membersHash: startBriefCandidateHash(list, at + 1), title, question }) });
   }));
 }

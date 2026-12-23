@@ -5,7 +5,7 @@
 // a dig a review hid), and it is signed for the copy: its candidates and lines vouch for a dig on that copy only, a public brief's never do,
 // and it never carries the lines that vouch that nothing was typed. Then Start through POST /v1/asks: a dig on the live copy takes only the
 // copy's brief, a public dig never takes it, and a dig that makes the copy takes the page's brief as before. Made-up words and ids.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildApi, type AdmissionView, type AskApplication } from "@debateai/api";
 import { DigBriefResponseSchema, PublicDebateSchema, type AskRequest, type DigBriefCandidatePath, type PublicDebate, type StartPaths } from "@debateai/contract";
 import type { DigBriefMaterial } from "@debateai/judgement";
@@ -18,7 +18,7 @@ import type { PrivateCopyDig, PrivateCopyPorts } from "../../apps/api/src/privat
 import { signBriefCandidatePaths, type AskStartHandOver } from "../../apps/api/src/start-paths-at-ask.js";
 import { readableIn } from "../support/startReferences.js";
 import { digBriefLinesOf } from "../../apps/api/src/question-check/typed-texts.js";
-import { briefLineHash, digBriefLineHashes, digBriefSlotsOf, newStartStepKey, signDigBriefWords } from "../../apps/api/src/start-step/signing.js";
+import { briefLineHash, digBriefLineHashes, digBriefSlotsOf, newStartStepKey, signDigBriefWords, type BriefRunWriting } from "../../apps/api/src/start-step/signing.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 
 /** The copy's own digs' receipt read (their one-company fact, apps/api private-copy.ts): no receipt here, so each reads as several companies. */
@@ -107,6 +107,8 @@ type Setup = Readonly<{ offered?: boolean; wired?: false; plan?: PlanId; hidden?
   /** The copy as each read of it answers, in turn (the last one from then on): a review landing between two reads. */
   copies?: readonly Copy[] }>;
 
+/** How the site writes the run in a brief's references. */
+let writing: BriefRunWriting = "IN_CLEAR";
 function apiOver(setup: Setup = {}) {
   const seen: DigBriefMaterial[] = [];
   const checked: unknown[] = [];
@@ -159,7 +161,7 @@ function apiOver(setup: Setup = {}) {
   };
   const api = buildApi({
     application, sessions: { ...testSessionApplication([IDENTITY]), readSensitiveDataConsent: async () => "given" as const },
-    allowedOrigin: TEST_APP_ORIGIN, askBilling: billing, startStepKey: KEY, admissionView: async () => VIEW,
+    allowedOrigin: TEST_APP_ORIGIN, askBilling: billing, startStepKey: KEY, briefRunWriting: writing, admissionView: async () => VIEW,
     questionCheck: { check: async () => ({ outcome: "PASS" as const }) },
     digBrief: { read: async (_ownerRef: string, material: DigBriefMaterial) => { seen.push(material); return { source: "AI" as const, brief: BRIEF }; } },
     publicTree: {
@@ -340,7 +342,9 @@ describe("the order of the brief's reads: no copy text older than the revision i
   });
 });
 
-describe("the copy's brief is signed for the copy", () => {
+describe.each(["IN_CLEAR", "KEYED"] as const)("the copy's brief is signed for the copy (the run written %s)", (written) => {
+  beforeAll(() => { writing = written; });
+  afterAll(() => { writing = "IN_CLEAR"; });
   const copyBinding = { copyId: COPY_ID, version: 1, restsOnSeq: 3, textRevision: 4 };
   const payloadOf = (ref: string): Record<string, unknown> => JSON.parse(Buffer.from(ref.split(".")[0]!, "base64url").toString("utf8")) as Record<string, unknown>;
 
@@ -350,9 +354,8 @@ describe("the copy's brief is signed for the copy", () => {
     const answer = DigBriefResponseSchema.parse(response.json());
     await h.api.close();
     if (answer.source !== "AI" || answer.words_ref === undefined) throw new Error("a signed brief was expected");
-    // The run behind the public page the copy was made from is told nowhere, inside a reference neither.
     expect(readableIn(response.body)).toContain("brief_copy");
-    expect(readableIn(response.body)).not.toContain(PUBLIC_ROOT.toLowerCase());
+    expect(readableIn(response.body).includes(PUBLIC_ROOT.toLowerCase())).toBe(written === "IN_CLEAR");
     const binding = { ownerScope: SCOPE, parentRunId: PUBLIC_ROOT, place: "path:pos-a", publicationRef: PUBLIC_REF, copy: copyBinding };
     const now = new Date();
     expect(digBriefLineHashes(KEY, binding, answer.words_ref, now)).toEqual(new Set(digBriefLinesOf(BRIEF).map(briefLineHash)));

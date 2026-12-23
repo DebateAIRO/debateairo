@@ -420,7 +420,7 @@ import {
 // V4 start step, Task 30: the step behind the four calls before Start, its key and its stream writer.
 import { START_STEP_TIMING, type StartStepTiming } from "@debateai/map";
 import { detectArgumentLanguage } from "@debateai/kernel";
-import { briefCandidatesHash, briefLineHash, digBriefLineHashes, digBriefSlotsOf, signDigBriefWords, startDigTryRefOf, startTryRefOfCheck, verifyStartMergeRequest, type StartStepKey } from "./start-step/signing.js";
+import { briefCandidatesHash, briefLineHash, digBriefLineHashes, digBriefSlotsOf, signDigBriefWords, startDigTryRefOf, startTryRefOfCheck, verifyStartMergeRequest, type BriefRunWriting, type StartStepKey } from "./start-step/signing.js";
 import { createStartKeeping } from "./start-step/keeping.js";
 import type { StartGates } from "./start-step/gates.js";
 import { createStartResume, type StartResumeDeps } from "./start-step/resume.js";
@@ -2444,6 +2444,8 @@ export interface ApiOptions {
    * merge's references are verified before its stream opens. Absent: the four calls answer none OFF.
    */
   readonly startStepKey?: StartStepKey;
+  /** How a dig brief's references name the debate; absent: as the code's one setting says (BRIEF_RUN_WRITING, start-step/signing.ts). */
+  readonly briefRunWriting?: BriefRunWriting;
   /**
    * V4 start step, Task 30: the two streams' heartbeat and longest life (START_STEP_TIMING's two members, as numbers: tests shorten
    * them). Absent in production: START_STEP_TIMING's.
@@ -6023,7 +6025,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const signed = read.source !== "AI" || options.startStepKey === undefined || read.brief.note_per_candidate === undefined ? {}
       : { candidate_paths: signBriefCandidatePaths(options.startStepKey,
       { ownerScope: ownerScopeOf({ kind: "server", ownerRef: asker.ownerRef }), parentRunId: digsRunId, place,
-        ...(copyScope === null || publicationRef === null ? {} : { copy: { ...copyScope, publicationRef } }) }, read.brief.candidates) };
+        ...(copyScope === null || publicationRef === null ? {} : { copy: { ...copyScope, publicationRef } }) }, read.brief.candidates, options.briefRunWriting) };
     // The brief's own lines, signed for this person, debate, point and page, with the time, so Start can tell the ones the person kept
     // from the ones they wrote. Only to a page that says it reads them: an older page's brief keeps its old shape.
     const words = read.source !== "AI" || options.startStepKey === undefined || asked.reads_words_ref !== true ? {}
@@ -6031,7 +6033,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         parentRunId: digsRunId, place, publicationRef, ...copyOf }, digBriefLinesOf(read.brief), new Date(),
         // Its lines by their place in a dig's question, only for a brief written from the public page itself: a brief written from the owner's
         // own debate, or from or for a private copy, may hold what the public page does not show, so it never vouches that nothing was typed.
-        fromPublicPage ? digBriefSlotLinesOf(read.brief, publicChangedAfterReview) : undefined) };
+        fromPublicPage ? digBriefSlotLinesOf(read.brief, publicChangedAfterReview) : undefined, options.briefRunWriting) };
     return reply.send(DigBriefResponseSchema.parse({ ...read, ...signed, ...words }));
   });
 
