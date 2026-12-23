@@ -7,6 +7,7 @@
   "v4.trust.unchecked": "Nog niet nagegaan door een tweede AI",
   "v4.trust.uncheckedOneCompany": "Not checked by a second AI",
   "v4.trust.sameCompany": "Checked only by the same company's AI",
+  "v4.trust.sameCompanyMeaning": "Checked only by the same company's AI: it agreed, but no AI from another company looked.",
   "v4.trustCount.SURE": "{count} zeker",
   "v4.trustCount.SURE_FOR_CASE": "{count} zeker voor het genoemde geval",
   "v4.trustCount.STILL_ARGUED": "{count} nog betwist",

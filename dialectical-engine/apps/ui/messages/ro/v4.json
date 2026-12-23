@@ -7,6 +7,7 @@
   "v4.trust.unchecked": "Încă neverificat de un al doilea model de IA",
   "v4.trust.uncheckedOneCompany": "Neverificat de un al doilea model de IA",
   "v4.trust.sameCompany": "Verificat doar de un model de IA al aceleiași companii",
+  "v4.trust.sameCompanyMeaning": "Verificat doar de un model de IA al aceleiași companii: a fost de acord, dar niciun model de IA de la altă companie nu s-a uitat.",
   "v4.trustCount.SURE": "Sigur: {count}",
   "v4.trustCount.SURE_FOR_CASE": "Sigur, pentru cazul menționat: {count}",
   "v4.trustCount.STILL_ARGUED": "Încă disputat: {count}",

@@ -7,6 +7,7 @@
   "v4.trust.unchecked": "Għadu ma ġiex iċċekkjat mit-tieni mudell tal-IA",
   "v4.trust.uncheckedOneCompany": "Not checked by a second AI",
   "v4.trust.sameCompany": "Checked only by the same company's AI",
+  "v4.trust.sameCompanyMeaning": "Checked only by the same company's AI: it agreed, but no AI from another company looked.",
   "v4.trustCount.SURE": "{count} ċerti",
   "v4.trustCount.SURE_FOR_CASE": "{count} ċerti għall-każ imsemmi",
   "v4.trustCount.STILL_ARGUED": "{count} għadhom kontestati",

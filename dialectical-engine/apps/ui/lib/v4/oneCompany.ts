@@ -45,6 +45,9 @@ export function companyLineKey(state: CompanyState, place: CompanyLinePlace): st
 /** The grey mark's words, on every surface that shows a point. */
 export const SAME_COMPANY_MARK_KEY = "v4.trust.sameCompany" as const;
 
+/** What the grey mark means, in one line: on a page that explains its marks and shows a point with it. */
+export const SAME_COMPANY_MEANING_KEY = "v4.trust.sameCompanyMeaning" as const;
+
 /** Why a point carries its word, naming who checked THIS point; null when there is nothing to say. */
 export function pointBasisKey(point: Pick<V4Point, "basis" | "sameCompany">): string | null {
   if (point.basis === null) return null;

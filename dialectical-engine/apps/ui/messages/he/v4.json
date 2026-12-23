@@ -7,6 +7,7 @@
   "v4.trust.unchecked": "טרם נבדקה בידי מודל בינה מלאכותית נוסף",
   "v4.trust.uncheckedOneCompany": "Not checked by a second AI",
   "v4.trust.sameCompany": "Checked only by the same company's AI",
+  "v4.trust.sameCompanyMeaning": "Checked only by the same company's AI: it agreed, but no AI from another company looked.",
   "v4.trustCount.SURE": "{count} ודאיות",
   "v4.trustCount.SURE_FOR_CASE": "{count} ודאיות למקרה שצוין",
   "v4.trustCount.STILL_ARGUED": "{count} עדיין במחלוקת",

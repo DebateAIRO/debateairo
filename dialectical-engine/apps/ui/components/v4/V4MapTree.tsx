@@ -27,6 +27,7 @@ import {
 import { useDigSeeds, V4DigSeedLeaves } from "./V4DigSeed";
 import { V4RewriteCardNote } from "./V4PathRewrite";
 import { DigResultWord } from "./V4DigGaveBack";
+import { SAME_COMPANY_MEANING_KEY } from "@/lib/v4/oneCompany";
 import { digViewResult, resultWordWithheld } from "@/lib/v4/digResult";
 import { V4TrustBar } from "./V4TrustBar";
 import { PathLineFoldHost, usePathLineFold } from "./V4PathLineFold";
@@ -1517,7 +1518,7 @@ export function V4MapTree(props: MapPiecesProps) {
       <div className="mp-legend m4MapLegendBox">
         <div className="mp-tHead"><Tile icon="info" size="sm" /><p className="sm b">{t(catalog, "v4.map.legendLabel")}</p></div>
         <ul className="key mp-keyList m4MapLegend" aria-label={t(catalog, "v4.map.legendLabel")}>
-          <MapLegendItems catalog={catalog} {...(map.oneCompany === true ? { only: wordsOfMap(map) } : {})} />
+          <MapLegendItems catalog={catalog} grey={map.sameCompanyAgreed} {...(map.oneCompany === true ? { only: wordsOfMap(map) } : {})} />
         </ul>
         {/* V4B-M1 (keyboard audit 2026-11-12): the map's keys. A read-only map (the hand-off map, a public debate) has no pick
             boxes: its line names only the keys that move. */}
@@ -1535,7 +1536,9 @@ export function V4MapTree(props: MapPiecesProps) {
  */
 export function MapLegendItems(props: Readonly<{ catalog: MessageCatalog;
   /** A one-company debate: only the shades its map shows (none: no shade line). Absent: all four, as always. */
-  only?: ReadonlySet<TrustWord> }>) {
+  only?: ReadonlySet<TrustWord>;
+  /** How many points of the map carry the grey mark: with any, the last line says what it means. */
+  grey?: number | undefined }>) {
   const { catalog } = props;
   const shows = (word: TrustWord): boolean => props.only === undefined || props.only.has(word);
   const shades = props.only === undefined || props.only.size > 0;
@@ -1552,6 +1555,7 @@ export function MapLegendItems(props: Readonly<{ catalog: MessageCatalog;
       {shows("SURE_FOR_CASE") ? <li><i className="sh-case m4MapKey m4BarCase" aria-hidden="true" />{t(catalog, "v4.trust.SURE_FOR_CASE")}</li> : null}
       {shows("STILL_ARGUED") ? <li><i className="sh-argued m4MapKey m4BarArgued" aria-hidden="true" />{t(catalog, "v4.trust.STILL_ARGUED")}</li> : null}
       {shows("DIDNT_HOLD") ? <li><i className="sh-fell m4MapKey m4BarFell" aria-hidden="true" />{t(catalog, "v4.trust.DIDNT_HOLD")}</li> : null}
+      {(props.grey ?? 0) > 0 ? <li data-legend-same-company=""><i className="mp-kSame sh-same m4MapKey" aria-hidden="true" />{t(catalog, SAME_COMPANY_MEANING_KEY)}</li> : null}
     </>
   );
 }

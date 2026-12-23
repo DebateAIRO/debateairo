@@ -7,6 +7,7 @@
   "v4.trust.unchecked": "아직 두 번째 AI가 확인하지 않음",
   "v4.trust.uncheckedOneCompany": "Not checked by a second AI",
   "v4.trust.sameCompany": "Checked only by the same company's AI",
+  "v4.trust.sameCompanyMeaning": "Checked only by the same company's AI: it agreed, but no AI from another company looked.",
   "v4.trustCount.SURE": "확실함 {count}개",
   "v4.trustCount.SURE_FOR_CASE": "제시된 경우에 한해 확실함 {count}개",
   "v4.trustCount.STILL_ARGUED": "아직 논쟁 중 {count}개",

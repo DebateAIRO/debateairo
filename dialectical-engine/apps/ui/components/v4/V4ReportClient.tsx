@@ -47,7 +47,7 @@ import {
   type PointCounts
 } from "@/lib/v4/trust";
 import { digQuestionIsAi } from "@/lib/v4/mapLooks";
-import { companyLineKey, reportCheckedKey, SAME_COMPANY_MARK_KEY, stillArguedMeaningKey } from "@/lib/v4/oneCompany";
+import { companyLineKey, reportCheckedKey, SAME_COMPANY_MARK_KEY, SAME_COMPANY_MEANING_KEY, stillArguedMeaningKey } from "@/lib/v4/oneCompany";
 import { mergeDigLinks, readDigRecords } from "@/lib/v4/accountMemory";
 import { waitForDigs } from "@/lib/v4/digUndo";
 import { loadedLevelOf } from "@/lib/v4/debateLevel";
@@ -1210,14 +1210,16 @@ export function CheckedSection({ free, oneCompany = false, shown, points = [], p
   const words = oneCompany && shown !== undefined ? TRUST_WORDS.filter((word) => shown.has(word) && !(free && word === "SURE"))
     : free ? TRUST_WORDS.filter((word) => word !== "SURE") : TRUST_WORDS;
   const fewer = free || (oneCompany && shown !== undefined);
-  const lead = reportCheckedKey([...points, ...(paths ?? []).flatMap((path) => path.points ?? [])], oneCompany);
+  const checked = [...points, ...(paths ?? []).flatMap((path) => path.points ?? [])];
+  const lead = reportCheckedKey(checked, oneCompany);
+  const grey = checked.some((point) => point.mark !== undefined);
   return (
     <section className="rp-part" id="rp-checked" aria-labelledby="rp-checked-h">
       <div className="rp-row rp-ch rp-lead">
         <h2 className="q big" id="rp-checked-h">{t(catalog, "v4.report.checkedHeading")}</h2>
         {lead === null ? null : <p className="rp-text" {...(oneCompany ? { "data-report-one-company": "" } : {})}>{t(catalog, lead)}</p>}
       </div>
-      {words.length === 0 ? null : <div className="tray rp-wordsTray">
+      {words.length === 0 && !grey ? null : <div className="tray rp-wordsTray">
         <div className="trayTop"><p className="b">{t(catalog, fewer ? "v4.report.checkedWordsIntroFree" : "v4.report.checkedWordsIntro")}</p></div>
         <dl className="rp-words" data-report-words="">
           {words.map((word) => (
@@ -1232,6 +1234,7 @@ export function CheckedSection({ free, oneCompany = false, shown, points = [], p
             </div>
           ))}
         </dl>
+        {grey ? <p className="sm t2 rp-wordsSame" data-words-same-company="">{t(catalog, SAME_COMPANY_MEANING_KEY)}</p> : null}
       </div>}
     </section>
   );

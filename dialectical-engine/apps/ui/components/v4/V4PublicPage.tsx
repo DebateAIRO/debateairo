@@ -8,7 +8,7 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { localeDirection } from "@/lib/i18n/questionLocale";
 import { floorAnswerView, publicFloorHost, resolveFloor } from "@/lib/v3/floorAnswer";
 import { cardLabel } from "@/lib/v4/mapLooks";
-import { SAME_COMPANY_MARK_KEY, stillArguedMeaningKey } from "@/lib/v4/oneCompany";
+import { SAME_COMPANY_MARK_KEY, SAME_COMPANY_MEANING_KEY, stillArguedMeaningKey } from "@/lib/v4/oneCompany";
 import { publicHasWords, publicMapOf, publicSidesOf, publicStillOpenPlace, publicSubId, type PublicSide, type PublicSub } from "@/lib/v4/publicMap";
 import { useOpenSide } from "@/lib/v4/useOpenSide";
 import { basisKey, TRUST_WORDS, type TrustWord, type V4Map, type V4Point, type V4Selection } from "@/lib/v4/types";
@@ -110,7 +110,8 @@ function TrustWordsMeaning({ catalog, shown, points }: Readonly<{ catalog: Messa
   /** A one-company debate: only the words its page shows are explained (none: no list). Absent: all four, as on every other debate. */
   shown?: ReadonlySet<TrustWord> }>) {
   const words = shown === undefined ? TRUST_WORDS : TRUST_WORDS.filter((word) => shown.has(word));
-  if (words.length === 0) return null;
+  const grey = points.some((point) => point.mark !== undefined);
+  if (words.length === 0 && !grey) return null;
   return (
     // A one-company page explains only the words it shows: fewer than four, under a heading that does not count them.
     <Fold head={t(catalog, shown !== undefined && words.length < TRUST_WORDS.length ? "v4.public.wordsMeanOneCompany" : "v4.public.wordsMean")} className="pd-words">
@@ -123,6 +124,7 @@ function TrustWordsMeaning({ catalog, shown, points }: Readonly<{ catalog: Messa
           </div>
         ))}
       </dl>
+      {grey ? <p className="sm t2 pd-wordsSame" data-words-same-company="">{t(catalog, SAME_COMPANY_MEANING_KEY)}</p> : null}
     </Fold>
   );
 }

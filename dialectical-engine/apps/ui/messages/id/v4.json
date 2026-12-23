@@ -7,6 +7,7 @@
   "v4.trust.unchecked": "Belum diperiksa oleh AI kedua",
   "v4.trust.uncheckedOneCompany": "Not checked by a second AI",
   "v4.trust.sameCompany": "Checked only by the same company's AI",
+  "v4.trust.sameCompanyMeaning": "Checked only by the same company's AI: it agreed, but no AI from another company looked.",
   "v4.trustCount.SURE": "{count} yakin",
   "v4.trustCount.SURE_FOR_CASE": "{count} yakin untuk kasus yang disebutkan",
   "v4.trustCount.STILL_ARGUED": "{count} masih diperdebatkan",

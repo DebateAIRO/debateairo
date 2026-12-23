@@ -7,6 +7,7 @@
   "v4.trust.unchecked": "Non ancora verificato da un secondo modello di IA",
   "v4.trust.uncheckedOneCompany": "Not checked by a second AI",
   "v4.trust.sameCompany": "Checked only by the same company's AI",
+  "v4.trust.sameCompanyMeaning": "Checked only by the same company's AI: it agreed, but no AI from another company looked.",
   "v4.trustCount.SURE": "Sicuro: {count}",
   "v4.trustCount.SURE_FOR_CASE": "Sicuro, per il caso indicato: {count}",
   "v4.trustCount.STILL_ARGUED": "Ancora in discussione: {count}",

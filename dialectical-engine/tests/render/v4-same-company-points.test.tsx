@@ -68,6 +68,7 @@ const PUBLIC = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/
 const RUN = "11111111-1111-4111-8111-111111111111";
 // The approved words, written out: a change in the catalogue must be seen here.
 const MARK = "Checked only by the same company's AI";
+const MEANING = "Checked only by the same company's AI: it agreed, but no AI from another company looked.";
 const DISAGREED = "The same company's AI disagreed when it checked this.";
 const COULD_NOT = "The same company's AI could not tell whether this is right.";
 const REASONS = "What the checking AI said:";
@@ -237,6 +238,27 @@ describe("the owner's map", () => {
       const said = [...page().querySelectorAll("[aria-label]")].map((node) => node.getAttribute("aria-label")!).filter((label) => label.includes("checked only by"));
       expect(said.length).toBeGreaterThan(0);
       for (const label of said) expect(label).not.toMatch(/: (Mostly )?[Ss]ure/u);
+    });
+  }
+
+  for (const width of [375, 1600] as const satisfies readonly MapWidth[]) {
+    it(`the map's legend says what the grey mark means, only on a map that shows one (${String(width)} px)`, async () => {
+      const legend = async (kinds: typeof KINDS): Promise<string | null> => {
+        harness.answer = oneCompanyAnswer("ONE_MODEL", kinds);
+        await mountMap(width, RUN);
+        // On a phone the map opens over the page, and its legend is folded under "What the shades mean".
+        const map = page().querySelector<HTMLButtonElement>(".m4DebPhoneMap");
+        if (map !== null) await click(map);
+        const fold = [...page().querySelectorAll<HTMLButtonElement>("button")].find((button) => flat(button) === CATALOG["v4.outline.shades"]);
+        if (fold !== undefined) await click(fold);
+        const line = page().querySelector("[data-legend-same-company]");
+        const said = line === null ? null : flat(line);
+        await unmountMap();
+        return said;
+      };
+      expect(await legend(KINDS)).toBe(MEANING);
+      expect(await legend(Object.fromEntries(Object.keys(KINDS).map((id) => [id, "AGREED"])))).toBe(MEANING);
+      expect(await legend(Object.fromEntries(Object.keys(KINDS).map((id) => [id, "OTHER_AGREED"])))).toBeNull();
     });
   }
 
@@ -436,6 +458,13 @@ describe("the report", () => {
     const map = buildV4Map({ runId: RUN, answer: oneCompanyAnswer("TWO_MODELS", { ...KINDS, "n-nuclear-clean": "AGREED" }), story: null, oneCompany: true });
     const host = html(<CheckedSection free={false} oneCompany shown={new Set(["STILL_ARGUED"] as const)} points={map.points} catalog={CATALOG} />);
     expect(flat(host.querySelector("[data-report-word='STILL_ARGUED'] dd"))).toBe("The same company's AI disagreed or could not tell, so it is still open.");
+  });
+
+  it("the list of words ends with what the grey mark means, only when a point carries it", () => {
+    const said = (points: readonly object[]) => html(<CheckedSection free={false} oneCompany shown={new Set()} paths={[{ points }] as never} catalog={CATALOG} />)
+      .querySelector("[data-words-same-company]")?.textContent ?? null;
+    expect(said([{ text: "x", trust: null, mark: "SAME_COMPANY_AGREED", sources: [] }])).toBe(MEANING);
+    expect(said([{ text: "x", trust: null, sources: [] }])).toBeNull();
   });
 
   it("the PDF prints the grey mark on its points and keeps the other points' words", async () => {

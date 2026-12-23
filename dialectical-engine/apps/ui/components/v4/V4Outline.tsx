@@ -259,13 +259,13 @@ export function V4Outline(props: MapPiecesProps) {
   return (
     <nav className="stack g12 mp-out m4Out" aria-label={t(catalog, "v4.outline.label")}>
       {/* The design's legend words (12-map.js), folded under "What the shades mean" (an inline fold, .mp-inl). A one-company page that shows no
-          trust word has no shade to explain: no fold at all. */}
-      {shownShades !== null && shownShades.size === 0 ? null : (
+          trust word and no grey mark has nothing to explain: no fold at all. */}
+      {shownShades !== null && shownShades.size === 0 && map.sameCompanyAgreed === undefined ? null : (
       <div className="mp-inl sm m4OutShades">
         <Fold head={t(catalog, "v4.outline.shades")}>
           <div className="mp-inB">
             <ul className="key mp-keyList m4MapLegend m4OutLegend">
-              <MapLegendItems catalog={catalog} {...(shownShades === null ? {} : { only: shownShades })} />
+              <MapLegendItems catalog={catalog} grey={map.sameCompanyAgreed} {...(shownShades === null ? {} : { only: shownShades })} />
             </ul>
           </div>
         </Fold>

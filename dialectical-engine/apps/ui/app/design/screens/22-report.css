@@ -116,6 +116,7 @@
 /* each word under its own shade of the bar, so the legend explains the bar as well */
 .rp-words dt{display:flex;flex-direction:column;align-items:flex-start;gap:12px}
 .rp-words dt > .mix{align-self:stretch}
+.rp-wordsSame{padding:6px 12px 8px}
 .rp-first{margin-top:56px}
 .rp-first .rp-hl{margin:0 0 16px}
 .rp-first .rp-text{max-width:35.5rem}
