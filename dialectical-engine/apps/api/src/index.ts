@@ -37,7 +37,7 @@ import { RecoveryEmailError, type RecoveryEmailService } from "./recovery-email.
 import { moderationStatementsOf, type ModerationStatementPorts } from "./moderation-statements.js";
 import { pressPublicFlag, type PublicFlagPorts } from "./public-flag.js";
 import { ownVoteRefsOf, type PublicVotePorts } from "./public-vote.js";
-import type { OwnDigRefusal, OwnReportRefusal, PostgresPublicDebateRepository, PostgresPublicTreeRepository, PostgresReportMailWishRepository, ProfileSession, PublicContributionRead } from "@debateai/db";
+import type { OwnDigRefusal, OwnReportRefusal, PostgresPublicDebateRepository, PostgresPublicTreeRepository, PostgresReportMailWishRepository, ProfileSession, PublicContributionRead, PublicPageMark } from "@debateai/db";
 import { reasonOfRecord, withRefusals } from "./refusal-reasons.js";
 import { readOwnDigCheck, sendDigVersion, type DigCheckRoutePorts } from "./dig-check.js";
 import { runInRequestScope, setRequestCredential, PasskeyNotYetTrustedError } from "@debateai/db";
@@ -53,7 +53,7 @@ import {
 } from "./question-check/typed-texts.js";
 import { loadShippedDigFraming, shippedDigFraming } from "./question-check/dig-framing.js";
 import { questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
-import { admitPublicDig, ownerPublicChangesOf, joinPublicDigAtStart, pressPublicReport, publicDigStartKept, type PublicDigAdmission, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
+import { admitPublicDig, ownerPublicChangesOf, joinPublicDigAtStart, pressPublicReport, publicDigStartKept, type PageAtAdmission, type PublicDigAdmission, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
 import {
   hiddenCopyDigsOf, joinPrivateCopyAtStart, logHiddenDigUnread, privateCopyBriefScopeRead, privateCopyCheck, privateCopyDebateFrom, privateCopyDebateOf, privateCopyDelete,
   privateCopyDigsOf, privateCopyHeldParentRefusal, privateCopyListOf, privateCopyOwnDigOf, privateCopyOwnRowOf, privateCopyPageOf, privateCopyParentOf,
@@ -438,7 +438,7 @@ import { registerStaffRoutes, staffAuthorizationPolicyInventory, type StaffHttpA
 import { previewBuyerVerdict, type PreviewApprovedBuyers } from "./preview-approved-buyers.js";
 import { exactStaffCookie, exactStaffCsrfPair, STAFF_COOKIE_NAME, STAFF_CSRF_COOKIE_NAME, STAFF_CSRF_HEADER, streamAuthorizedEvents, type StaffAccessApplication, type StaffAuthentication } from "./staff/access.js";
 export { staffRoutePolicy, staffCookies, clearStaffCookies, STAFF_COOKIE_NAME, STAFF_CSRF_COOKIE_NAME, STAFF_CSRF_HEADER } from "./staff/access.js";
-import { PublicDebateUnavailableError, type PublicationApplication } from "./publications.js";
+import { PublicDebateUnavailableError, storyReadDiagnostic, type PublicationApplication } from "./publications.js";
 import { MadeByNewerReleaseError, madeByNewerRelease } from "./made-by-newer-release.js";
 import type { PublicationContentCheck } from "./publication-check/check.js";
 import { UNCONFIGURED_SYNTHESIS_PUBLISH_GATE, type SynthesisPublishGate } from "./synthesis-check/publish-gate.js";
@@ -2079,7 +2079,10 @@ export type PublicTreeOptions = Readonly<{
   pool: Pool;
   tree: PostgresPublicTreeRepository;
   contributions: PostgresPublicDebateRepository;
-  readPublicDebate: (publicationRef: string) => Promise<PublicDebate | null>;
+  /** With `sayUnavailable`, a debate that cannot be read for the moment throws instead of answering null. */
+  readPublicDebate: (publicationRef: string, read?: Readonly<{ sayUnavailable?: true }>) => Promise<PublicDebate | null>;
+  /** What the page shows now, by reference; null when it is not on show. Absent: no earlier read of a page ever stands in for a later one. */
+  readPageMark?: (publicationRef: string) => Promise<PublicPageMark | null>;
   /**
    * V4 start step, Task 56h: a run of the presser's own, made only to carry their report of a public debate nothing else can carry (its author left, nobody's
    * dig is here); its id, or null when none can be made. Absent: such a press answers PUBLIC_DEBATE_NO_CARRIER, as before.
@@ -4243,7 +4246,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   // V4 start step, Task 56: the refusal is answered as data (askAsOwner's, shared with the carry-on), never sent here.
   const publicDigRefusal = async (request: AskerOfRequest, parent: PublicDigParent,
     settings: Pick<AskRequest, "plan_tier" | "composition_budget_tier" | "depth_params" | "parent" | "public_parent">
-  ): Promise<Readonly<{ refused: RouteAnswer }> | Readonly<{ admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> }>> => {
+  ): Promise<Readonly<{ refused: RouteAnswer }> | Readonly<{ admission: Extract<PublicDigAdmission, { kind: "ADMIT" }>; page: PublicDebate | null }>> => {
     const ownerRef = request.authenticatedSession?.ownerRef;
     const store = options.publicTree;
     if (ownerRef === undefined || store === undefined) return { refused: { status: 404, body: { error: "RUN_NOT_FOUND" } } };
@@ -4253,8 +4256,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const ownMap = settings.public_parent === undefined ? settings.parent : undefined;
     const leftOutText = ownMap === undefined ? undefined : async (place: string): Promise<string | null> =>
       (await options.application.readRunAnswer(ownMap.parent_run_id, request.session, ownershipFor(request)))?.branches?.more.find((item) => item.more_id === place)?.question ?? null;
+    let page: PublicDebate | null = null;
     const admission = await admitPublicDig({ parent, free: decided.settings.plan_tier === "free" },
-      { tree: store.tree, readPublicDebate: store.readPublicDebate, ...(leftOutText === undefined ? {} : { leftOutText }),
+      { tree: store.tree, readPublicDebate: async (ref) => (page = await store.readPublicDebate(ref)), ...(leftOutText === undefined ? {} : { leftOutText }),
         ...(options.publications?.isUnderReview === undefined ? {} : { isUnderReview: (ref: string) => options.publications!.isUnderReview!(ref) }) });
     switch (admission.kind) {
       case "ADMIT": {
@@ -4262,7 +4266,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         if ((await roomOfPerson(request, ownerRef)).waitsForReset) {
           return { refused: { status: 409, body: PublicDebateRefusedSchema.parse({ error: "PUBLIC_DEBATE_WAITS_FOR_RESET", message: "PUBLIC_DEBATE_WAITS_FOR_RESET" }) } };
         }
-        return { admission };
+        return { admission, page };
       }
       // The cause goes beside the code the refusal always had, so a page from before the causes still reads the refusal it knows.
       case "NOT_FOUND": return { refused: { status: 404, body: admission.cause === undefined ? { error: "RUN_NOT_FOUND" }
@@ -4621,11 +4625,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         const shown = typeof counted === "number" && Number.isSafeInteger(counted) && counted >= 0;
         return reply.send(PublicDebateSchema.parse(shown ? { ...debate, vote_count: counted } : debate));
       }
-      // Decision 33: hidden under review. Gone for now, no-store, and nothing of it: the page says one plain line.
-      if (await options.publications.isUnderReview?.(publicationRef.data).catch(() => false)) {
-        return reply.status(410).header("Cache-Control", "no-store").send({ error: "DEBATE_UNDER_REVIEW" });
-      }
-      if (read === "UNAVAILABLE") return publicDebateUnavailable(reply);
+      // Decision 33: hidden under review. Gone for now, no-store, and nothing of it: the page says one plain line. Whether it is may not be
+      // readable for the moment: then nothing is said of the debate, the same for every address that shows none.
+      const underReview = await Promise.resolve().then(() => options.publications?.isUnderReview?.(publicationRef.data) ?? false)
+        .catch((error: unknown) => {
+          console.error(JSON.stringify({ event: "api.publication.review_unasked", id: publicationRef.data, diagnostic: storyReadDiagnostic(error) }));
+          return "UNREAD" as const;
+        });
+      if (underReview === true) return reply.status(410).header("Cache-Control", "no-store").send({ error: "DEBATE_UNDER_REVIEW" });
+      if (read === "UNAVAILABLE" || underReview === "UNREAD") return publicDebateUnavailable(reply);
       return reply.status(404).send({ error: "DEBATE_NOT_FOUND" });
     }
   );
@@ -5351,16 +5359,20 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       }
     }
     let publicAdmission: Extract<PublicDigAdmission, { kind: "ADMIT" }> | null = null;
+    let pageAtAdmission: PageAtAdmission | null = null;
     if (publicParentRef !== null) {
       if (keepPrivate && await copyOffered!.isUnderReview(publicParentRef.public_ref)) {
         return refusedWith(privateCopyRefusedAnswer("KEEP_PRIVATE_DEBATE_HIDDEN"));
       }
+      // Read before the page is, so that a review step after either is told; one that cannot be read refuses nothing here.
+      const mark = keepPrivate ? null : await options.publicTree?.readPageMark?.(publicParentRef.public_ref).catch(() => null) ?? null;
       const refused = await publicDigRefusal(request, publicParentRef, ask);
       if ("refused" in refused) {
         const tooDeep = keepPrivate && (refused.refused.body as Readonly<{ error?: unknown }>).error === DIG_TOO_DEEP;
         return refusedWith(tooDeep ? privateCopyRefusedAnswer("KEEP_PRIVATE_TOO_DEEP") : refused.refused);
       }
       publicAdmission = refused.admission;
+      pageAtAdmission = mark === null || refused.page === null ? null : Object.freeze({ page: refused.page, mark });
       if (keepPrivate && owner !== null) {
         // A place a public dig found is named by the page's public reference of that dig, as the page and the admission name it; the copy's
         // reservation below resolves it. Whether the place may be kept on the copy is decided there, once, before anything is paid for.
@@ -5680,7 +5692,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       // question refuses the join (the dig is then charged and not joined). While it is off nothing is asked.
       const privateCopy = copyOffered;
       const joined = await joinPublicDigAtStart({ ownerRef: digOwner, childRunId: accepted.run_ref, admission: publicAdmission, now: new Date(), pool: options.publicTree.pool, tree: options.publicTree.tree,
-        contributions: options.publicTree.contributions, readPublicDebate: options.publicTree.readPublicDebate,
+        contributions: options.publicTree.contributions, readPublicDebate: options.publicTree.readPublicDebate, pageAtAdmission,
+        ...(options.publicTree.readPageMark === undefined ? {} : { readPageMark: options.publicTree.readPageMark }),
         startDecision: typed === null ? null : typed.decision,
         ...(privateCopy === null ? {} : { onPrivateCopy: async (runId: string) => (await privateCopy.digOfRun(runId)) !== null }) });
       // A join admitted a moment ago is refused now only by a race (the page or its root made private meanwhile, a climb past level 10) or a store that failed in between, and that

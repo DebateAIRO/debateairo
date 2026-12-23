@@ -305,6 +305,16 @@ describe("public debate upvote routes", () => {
     expect(answer("/v1/account/public-debate-votes", "get")).toEqual({ $ref: "#/components/schemas/OwnPublicVotesSchema" });
   });
 
+  it("the published OpenAPI says that both reads of a public debate may only be unreadable for the moment", async () => {
+    const document = JSON.parse(await readFile("packages/contract/generated/openapi.json", "utf8")) as {
+      paths: Record<string, Record<string, { responses: Record<string, { headers?: Record<string, unknown> }> }>>;
+    };
+    const page = document.paths["/v1/public/debates/{id}"]!.get!.responses;
+    expect(Object.keys(page).sort()).toEqual(["200", "404", "410", "503"]);
+    expect(Object.keys(page["503"]!.headers!)).toEqual(["retry-after"]);
+    expect(Object.keys(document.paths["/v1/runs/{id}/public-changes"]!.get!.responses).sort()).toEqual(["200", "404", "503"]);
+  });
+
   it("the website's own client reaches the three routes as it really sends them", async () => {
     const calls: Call[] = [];
     const api = server(fakeRepository(calls));
