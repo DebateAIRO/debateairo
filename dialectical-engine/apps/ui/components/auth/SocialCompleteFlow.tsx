@@ -12,6 +12,7 @@ import { namePasskeysForAccount } from '@/lib/passkeyNames';
 import { ownedPhoneCompletionDraft } from '@/lib/phoneCompletionDraft';
 import { retainSocialStepUp } from '@/lib/socialStepUpHandoff';
 import { safeSocialReturnPath } from '@/lib/returnPath';
+import { watchPageBehind, type PageBehind } from '@/lib/signInWindow';
 import { readPendingExport } from '@/lib/dataExportPending';
 import { takeFragmentToken } from '@/lib/mfaEnrollment';
 import { createCodeAttempt } from '@/lib/authCodeAttempt';
@@ -110,6 +111,14 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
     const [secured, setSecured] = useState(false);
     // Signed in (not a new account): the recovery-codes reminder checks the account, and shows only when it has no unused code.
     const [reminding, setReminding] = useState(false);
+    // The page this window was opened from waits for this sign-in ('DECIDING': it is reading who signed in), or went on with it.
+    const [behind, setBehind] = useState<'DECIDING' | 'WENT_ON' | null>(null);
+    const pageBehind = useRef<PageBehind | null>(null);
+    useEffect(() => {
+        const watched = watchPageBehind();
+        pageBehind.current = watched;
+        return () => { pageBehind.current = null; watched.stop(); };
+    }, []);
     const [privacyAccepted, setPrivacyAccepted] = useState(false);
     const [termsAccepted, setTermsAccepted] = useState(false);
     const [policyOpen, setPolicyOpen] = useState(false);
@@ -165,13 +174,20 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
     function owns(owner: number, ownedToken: string, ownedKind: SocialFlowKind | null) {
         return owner === sequence.current && authority.current.token === ownedToken && authority.current.kind === ownedKind;
     }
-    const navigateAuthenticated = () => {
+    const goOnHere = () => {
         if (onAuthenticated)
             onAuthenticated();
         else if (readPendingExport() !== null)
             router.push('/export');
         else
             window.location.assign(returnPath);
+    };
+    /* A page that waited for this sign-in has gone on, and the person is needed there: this window says so in place of opening
+       a page of its own. With no such page it goes on here at once. */
+    const navigateAuthenticated = () => {
+        const wentOn = (yes: boolean) => { if (yes) setBehind('WENT_ON'); else goOnHere(); };
+        if (pageBehind.current === null || readPendingExport() !== null) goOnHere();
+        else if (pageBehind.current.wentOn(wentOn)) setBehind('DECIDING');
     };
     useEffect(() => {
         let initial = startup.current;
@@ -275,7 +291,7 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
     function finish(result: AuthenticationResponse, sessionAlreadyAnnounced = false, enrolled = false) {
         if (result.status !== 'authenticated')
             return;
-        if (!sessionAlreadyAnnounced) { clearStoredSupportConversation(); announceSessionChange(); }
+        if (!sessionAlreadyAnnounced) { clearStoredSupportConversation(); pageBehind.current?.signedIn(); announceSessionChange(); }
         startup.current = null;
         replaceAuthority('', null);
         setCode('');
@@ -491,6 +507,11 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
         : kind === 'enroll' || secured ? { title: t(catalog, "auth.enroll.securityTitle"), lede: t(catalog, "auth.enroll.passkeyPreferred"), icon: 'shield' as const }
         : { title: t(catalog, "auth.security.title"), icon: 'lock' as const };
     const say = kind === 'signup' || kind === 'enroll' || secured ? t(catalog, "auth.signUp.title") : t(catalog, "auth.login.welcomeBack");
+    if (behind !== null)
+        return <AuthScreen say={say} head={{ title: t(catalog, "auth.login.welcomeBack"), icon: 'key' as const }} focusTitle={moved}>
+ <p className="t2" role="status" data-page-behind={behind}>{t(catalog, behind === 'WENT_ON' ? "auth.social.pageWentOn" : "auth.lockout.checking")}</p>
+ {behind === 'WENT_ON' ? <a className="btn wide authPrimary" href={returnPath}>{t(catalog, "auth.continue")}</a> : null}
+        </AuthScreen>;
     if (secured)
         return <LockoutPrompt catalog={catalog} client={client} onDone={navigateAuthenticated} frame={(card, body, focusTitle) => <AuthScreen say={say} head={card ?? head} focusTitle={focusTitle}>{body}</AuthScreen>}/>;
     if (reminding)

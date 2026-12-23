@@ -2,22 +2,24 @@
 
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { act } from "react";
+import { act, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContractHttpError } from "@debateai/contract";
 import auth from "../../apps/ui/messages/en/auth.json";
 import publicCatalog from "../../apps/ui/messages/en/public.json";
 import v4 from "../../apps/ui/messages/en/v4.json" with { type: "json" };
 import romanian from "../../apps/ui/messages/ro/v4.json" with { type: "json" };
+import romanianAuth from "../../apps/ui/messages/ro/auth.json" with { type: "json" };
 import { AuthCatalogProvider } from "../../apps/ui/components/AuthCatalogProvider.js";
 import { CodesCardLater } from "../../apps/ui/components/auth/CodesCardLater.js";
+import { SocialCompleteFlow } from "../../apps/ui/components/auth/SocialCompleteFlow.js";
 import { SignInWindowCloser } from "../../apps/ui/components/auth/SignInWindowCloser.js";
 import { announceSessionChange } from "../../apps/ui/components/support/sessionChange.js";
 import { V4DeletePrivate } from "../../apps/ui/components/v4/V4DeletePrivate.js";
 import { V4DigCheck } from "../../apps/ui/components/v4/V4DigCheck.js";
 import { V4MakePublic } from "../../apps/ui/components/v4/V4MakePublic.js";
 import { V4PrivateCopyDelete } from "../../apps/ui/components/v4/V4PrivateCopyDelete.js";
-import { codesCardOwed } from "../../apps/ui/lib/codesCardLater.js";
+import { codesCardDue, codesCardOwed } from "../../apps/ui/lib/codesCardLater.js";
 import { closeSignInWindow, confirmationRanOut, GOES_BY_ITSELF_MS, goesByItself, signInHasEnded, whoIsSignedIn } from "../../apps/ui/lib/signInWindow.js";
 import { digCheckReadOf } from "../../tools/v4-mock-api/dig-check-seed.js";
 import { holdSessionCookies } from "../support/sessionCookie.js";
@@ -801,6 +803,11 @@ describe("the recovery-codes card a closed window owes", () => {
     await press("[data-delete-private-open]");
     await press("[data-sign-in-window-open]");
   };
+  /** Longer than the card needs to arrive once it is due: its script is here already. */
+  const cardWouldHaveCome = async () => {
+    await import("../../apps/ui/components/auth/RecoveryCodesCard.js");
+    for (let round = 0; round < 10; round += 1) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+  };
   /** The card's own script is on its way too. */
   const arrive = async () => {
     for (let round = 0; round < 80 && net.asked.every((one) => !one.includes("auth-methods")); round += 1) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
@@ -824,6 +831,40 @@ describe("the recovery-codes card a closed window owes", () => {
     await click(document.body, auth["auth.afterSignIn.notNow"]);
     expect(card()).toBeNull();
     expect(codesCardOwed()).toBe(false);
+  });
+
+  it("waits for the whole request: the warning, the security check and the delete itself", async () => {
+    codesLeft(0);
+    let deleted: (answer: unknown) => void = () => undefined;
+    const client = clientFor("DELETE_PRIVATE_DEBATE", { deletePrivateDebate: vi.fn(() => new Promise((resolve) => { deleted = resolve; })) });
+    // As the page does: the dialog is gone once the debate is deleted.
+    const Page = () => {
+      const [gone, setGone] = useState(false);
+      return gone ? null : <V4DeletePrivate runId={RUN} catalog={C} publicCatalog={P} client={client as never} onDeleted={() => setGone(true)} retryMs={0} />;
+    };
+    await show(<AuthCatalogProvider catalog={auth}><Page /><CodesCardLater /></AuthCatalogProvider>);
+    const held = async (): Promise<void> => {
+      await cardWouldHaveCome();
+      expect(codesCardOwed()).toBe(true);
+      expect(codesCardDue()).toBe(false);
+      expect(card()).toBeNull();
+    };
+    signedIn(null);
+    await press("[data-delete-private-open]");
+    await press("[data-sign-in-window-open]");
+    await says("window-closes");
+    await signsIn("OWNER");
+    await held();
+    await act(async () => document.querySelector<HTMLInputElement>("[data-delete-private-ack]")!.click());
+    await press("[data-delete-private-press]");
+    await held();
+    await prove();
+    expect(client.deletePrivateDebate).toHaveBeenCalledOnce();
+    await held();
+    await act(async () => { deleted({ status: "CLEANED" }); });
+    await cardWouldHaveCome();
+    expect(card()).not.toBeNull();
+    await click(document.body, auth["auth.afterSignIn.notNow"]);
   });
 
   it("an account with codes sees no card", async () => {
@@ -858,6 +899,129 @@ describe("the recovery-codes card a closed window owes", () => {
     await signsIn("OWNER");
     expect(windowDialog()).toBeNull();
     expect(codesCardOwed()).toBe(false);
+  });
+});
+
+describe("a sign-in that went to Google, in a window nothing tells from an ordinary tab", () => {
+  const SENTENCE = "You are signed in. Go back to the page you came from; you can close this window.";
+  const showPage = (client = clientFor("DELETE_PRIVATE_DEBATE")) =>
+    show(<V4DeletePrivate runId={RUN} catalog={C} publicCatalog={P} client={client as never} onDeleted={vi.fn()} retryMs={0} />);
+  const asksToSignIn = async () => {
+    signedIn(null);
+    await press("[data-delete-private-open]");
+    expect(windowDialog()).not.toBeNull();
+  };
+  /** The page Google comes back to, up to its second step. */
+  const backFromGoogle = async (account: "OWNER" | "OTHER", codes = 7) => {
+    window.history.replaceState(null, "", `/social/complete#kind=login&token=${"a".repeat(43)}&next=%2F`);
+    const goesOnHere = vi.fn();
+    const client = {
+      socialLoginStatus: vi.fn().mockResolvedValue({ expires_at: new Date(Date.now() + 300_000).toISOString(), available_methods: ["totp", "recovery_code"] }),
+      completeLogin: vi.fn(async () => { signedIn(account); return { status: "authenticated" }; }),
+      authMethods: vi.fn().mockResolvedValue({ methods: [], recovery_codes_remaining: codes, available_step_up_methods: ["password_totp"], step_up_providers: [] })
+    };
+    const host = await show(<SocialCompleteFlow client={client as never} onAuthenticated={goesOnHere} />);
+    return { host, goesOnHere, code: async () => { await input(host, "[name=code]", "123456"); await settle(); } };
+  };
+  const sentence = () => document.querySelector("[data-page-behind=WENT_ON]")?.textContent ?? null;
+
+  beforeEach(() => { vi.spyOn(window, "close").mockImplementation(() => undefined); });
+  afterEach(() => { expect(window.close).not.toHaveBeenCalled(); });
+
+  it("the page behind went on: the window says to go back to it, and offers to go on here", async () => {
+    await showPage();
+    await asksToSignIn();
+    await press("[data-sign-in-window-open]");
+    const window = await backFromGoogle("OWNER");
+    expect(sentence()).toBeNull();
+    await window.code();
+    expect(windowDialog()).toBeNull();
+    expect(document.querySelector("[data-delete-private-step=WARN]")).not.toBeNull();
+    expect(sentence()).toBe(SENTENCE);
+    const link = window.host.querySelector("a.authPrimary")!;
+    expect([link.textContent, link.getAttribute("href")]).toEqual([auth["auth.continue"], "/"]);
+    expect(window.host.querySelector("form")).toBeNull();
+    expect(window.goesOnHere).not.toHaveBeenCalled();
+  });
+
+  it("an account with no recovery codes answers that card first", async () => {
+    await showPage();
+    await asksToSignIn();
+    await press("[data-sign-in-window-open]");
+    const window = await backFromGoogle("OWNER", 0);
+    await window.code();
+    expect(window.host.querySelector("h1")!.textContent).toBe(auth["auth.codesReminder.title"]);
+    expect(sentence()).toBeNull();
+    await click(window.host, auth["auth.afterSignIn.notNow"]);
+    await settle();
+    expect(sentence()).toBe(SENTENCE);
+    expect(document.activeElement).toBe(window.host.querySelector("h1"));
+    expect(window.goesOnHere).not.toHaveBeenCalled();
+  });
+
+  it("an ordinary tab, with no page waiting, goes on as it always did", async () => {
+    const window = await backFromGoogle("OWNER");
+    await window.code();
+    expect(window.goesOnHere).toHaveBeenCalledOnce();
+    expect(sentence()).toBeNull();
+  });
+
+  // With the recovery-codes card in between, the page's answer is long there when this window goes on.
+  it.each([["", 7], [", after its recovery-codes card", 0]] as const)("so does one beside a page whose dialog never opened a sign-in window%s", async (_when, codes) => {
+    await showPage();
+    await asksToSignIn();
+    const window = await backFromGoogle("OWNER", codes);
+    await window.code();
+    if (codes === 0) await click(window.host, auth["auth.afterSignIn.notNow"]);
+    expect(windowDialog()).toBeNull();
+    expect(window.goesOnHere).toHaveBeenCalledOnce();
+    expect(sentence()).toBeNull();
+  });
+
+  it.each([["", 7], [", after its recovery-codes card", 0]] as const)("so does one signed in to another account than the page that waits, and at once%s", async (_when, codes) => {
+    await showPage();
+    await asksToSignIn();
+    await press("[data-sign-in-window-open]");
+    const window = await backFromGoogle("OTHER", codes);
+    await window.code();
+    if (codes === 0) await click(window.host, auth["auth.afterSignIn.notNow"]);
+    expect(windowDialog()!.getAttribute("data-sign-in-window")).toBe("OTHER_ACCOUNT");
+    expect(window.goesOnHere).toHaveBeenCalledOnce();
+    expect(sentence()).toBeNull();
+  });
+
+  it("so does one beside a page whose own account is not known", async () => {
+    net.session = () => new Response(null, { status: 503 });
+    await showPage();
+    net.session = sessionAnswer;
+    await asksToSignIn();
+    await press("[data-sign-in-window-open]");
+    const window = await backFromGoogle("OWNER");
+    await window.code();
+    expect(windowDialog()).toBeNull();
+    expect(window.goesOnHere).toHaveBeenCalledOnce();
+    expect(sentence()).toBeNull();
+  });
+
+  it("a page that went on before this sign-in was not waiting for it; one that then says nothing holds nobody for long", async () => {
+    const page = new BroadcastChannel("debateai.sign-in-window");
+    cleanups.push(() => page.close());
+    const window = await backFromGoogle("OWNER");
+    page.postMessage("page-waits");
+    page.postMessage("page-goes-on");
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 60)); });
+    await window.code();
+    expect(sentence()).toBeNull();
+    expect(window.goesOnHere).not.toHaveBeenCalled();
+    expect(window.host.querySelector("[data-page-behind=DECIDING]")!.textContent).toBe(auth["auth.lockout.checking"]);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 4_100)); });
+    expect(window.goesOnHere).toHaveBeenCalledOnce();
+    expect(sentence()).toBeNull();
+  }, 15_000);
+
+  it("in English and Romanian", () => {
+    expect(auth["auth.social.pageWentOn"]).toBe(SENTENCE);
+    expect(romanianAuth["auth.social.pageWentOn"]).toBe("V-ați autentificat. Reveniți la pagina de pe care ați venit; puteți închide această fereastră.");
   });
 });
 

@@ -130,6 +130,8 @@ export function useSignInAgain({ page, busy, catalog, returnFocusRef, sessionCli
       stopRecheck();
       void lookNow().then((who) => {
         if (over) return;
+        // A sign-in window that went to Google stays open, and says to go back to this page only if this page goes on.
+        if (who === "SAME" || who === "SOMEBODY" || who === "OTHER") windows.decided(who === "SAME");
         if (who === "SAME" || who === "SOMEBODY") signedIn(who);
         else if (who === "OTHER") {
           forgetWindow();
@@ -145,14 +147,14 @@ export function useSignInAgain({ page, busy, catalog, returnFocusRef, sessionCli
       });
     };
     const onVisible = (): void => { if (document.visibilityState === "visible") look(); };
-    const stopAnswering = answerSignInWindows(() => pressed.current, () => { if (pressed.current) cardCut.current = true; });
+    const windows = answerSignInWindows(() => pressed.current, () => { if (pressed.current) cardCut.current = true; });
     const stopHearing = onConversationReset((reason) => { if (reason === "session-change") look(); });
     window.addEventListener("focus", look);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       over = true;
       stopRecheck();
-      stopAnswering();
+      windows.stop();
       stopHearing();
       window.removeEventListener("focus", look);
       document.removeEventListener("visibilitychange", onVisible);

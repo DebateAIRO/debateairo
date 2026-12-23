@@ -96,6 +96,10 @@ const ASKS = "who-waits";
 const WAITS = "page-waits";
 /** The window: signed in, and closing before the sign-in page could show what comes after a sign-in. */
 const CLOSES = "window-closes";
+/** The page: its own account is signed in, by the server's word, so it goes on. */
+const GOES_ON = "page-goes-on";
+/** The page: another account is signed in, or it cannot tell, so it does not. */
+const STAYS = "page-stays";
 
 type WaitChannel = Readonly<{ say: (word: string) => void; stop: () => void }>;
 
@@ -114,12 +118,16 @@ function openWaitChannel(hear: (word: unknown, say: (word: string) => void) => v
   return { say, stop: () => { channel.close(); } };
 }
 
-/** On a page that asks for a sign-in: answers a sign-in window that asks while `waits` says so; `closed` is called when one closes signed in. */
-export function answerSignInWindows(waits: () => boolean, closed: () => void): () => void {
-  return openWaitChannel((word, say) => {
+/**
+ * On a page that asks for a sign-in: answers a sign-in window that asks while `waits` says so; `closed` is called when one closes signed in.
+ * `decided` tells the window whether the server named the page's own account (`goesOn`). Said only while `waits` says so.
+ */
+export function answerSignInWindows(waits: () => boolean, closed: () => void): Readonly<{ decided: (goesOn: boolean) => void; stop: () => void }> {
+  const channel = openWaitChannel((word, say) => {
     if (word === ASKS && waits()) say(WAITS);
     else if (word === CLOSES) closed();
-  }).stop;
+  });
+  return { decided: (goesOn) => { if (waits()) channel.say(goesOn ? GOES_ON : STAYS); }, stop: channel.stop };
 }
 
 /** In the small window: asks whether a page waits; `known` is called once one says so. `closing` tells that page the window closes. */
@@ -127,4 +135,59 @@ export function askWhoWaits(known: () => void): Readonly<{ closing: () => void; 
   const channel = openWaitChannel((word) => { if (word === WAITS) known(); });
   channel.say(ASKS);
   return { closing: () => channel.say(CLOSES), stop: channel.stop };
+}
+
+/** How long a page that waits has to say whether it goes on: one read of who is signed in. */
+const PAGE_DECIDES_MS = 4_000;
+
+export type PageBehind = Readonly<{
+  /** The person is signed in here: from now on the page's word counts. Before the sign-in is announced to the other tabs. */
+  signedIn: () => void;
+  /**
+   * Calls `then` with whether a page of the signed-in account went on. At once with `false` when no page waits or the sign-in was another
+   * account's; false too when a page that waits says nothing in time. Returns true when it has to wait for that.
+   */
+  wentOn: (then: (yes: boolean) => void) => boolean;
+  stop: () => void;
+}>;
+
+/**
+ * Where Google's sign-in comes back to: a window that went to Google cannot be told from an ordinary tab, so nothing is closed, but a page
+ * that waits says so. Only that page decides whose sign-in it was, by the server's word, so nobody is sent back to another account's page.
+ */
+export function watchPageBehind(): PageBehind {
+  let waits = false;
+  let here = false;
+  let decided: boolean | null = null;
+  let tell: (() => void) | null = null;
+  const channel = openWaitChannel((word) => {
+    if (word === WAITS) waits = true;
+    else if (here && word === GOES_ON) decided = true;
+    else if (here && word === STAYS) decided ??= false;
+    else return;
+    if (decided !== null) tell?.();
+  });
+  channel.say(ASKS);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return {
+    signedIn: () => { here = true; },
+    wentOn: (then) => {
+      if (decided !== null || !waits || !here) {
+        then(decided === true);
+        return false;
+      }
+      tell = () => {
+        tell = null;
+        clearTimeout(timer);
+        then(decided === true);
+      };
+      timer = setTimeout(() => tell?.(), PAGE_DECIDES_MS);
+      return true;
+    },
+    stop: () => {
+      tell = null;
+      clearTimeout(timer);
+      channel.stop();
+    }
+  };
 }
