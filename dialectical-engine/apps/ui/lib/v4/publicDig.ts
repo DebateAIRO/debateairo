@@ -118,9 +118,31 @@ export function usePublicDigsOnPage(publicRef: string): readonly PublicDigStarte
   return useMemo(() => all.filter((dig) => dig.publicRef === publicRef), [all, publicRef]);
 }
 
+const NONE_BACK: ReadonlySet<string> = new Set();
+let back: ReadonlySet<string> = NONE_BACK;
+const getBack = (): ReadonlySet<string> => back;
+const getServerBack = (): ReadonlySet<string> => NONE_BACK;
+
+/** The dig's run reads as taken back by its person while it waited: it holds its card no longer. */
+export function publicDigTakenBack(childRunId: string): void {
+  if (back.has(childRunId)) return;
+  back = new Set([...back, childRunId]);
+  emit();
+}
+
+export function wasPublicDigTakenBack(childRunId: string): boolean {
+  return back.has(childRunId);
+}
+
+/** The runs of this visit's digs that were taken back. */
+export function usePublicDigsTakenBack(): ReadonlySet<string> {
+  return useSyncExternalStore(subscribe, getBack, getServerBack);
+}
+
 /** Tests only: forgets this visit's started digs. */
 export function resetPublicDigs(): void {
   started = EMPTY;
+  back = NONE_BACK;
   emit();
 }
 

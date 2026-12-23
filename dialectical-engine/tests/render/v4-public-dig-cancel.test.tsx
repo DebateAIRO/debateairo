@@ -17,6 +17,7 @@ vi.mock("@/lib/contractClient", async (original) => ({ ...await original<Record<
 
 import v4 from "../../apps/ui/messages/en/v4.json" with { type: "json" };
 import { PublicDigCard } from "../../apps/ui/components/v4/V4PublicDig.js";
+import { resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const words = v4 as Record<string, string>;
@@ -42,6 +43,7 @@ async function mount(): Promise<void> {
 const press = async (): Promise<void> => { await act(async () => button()!.click()); await flush(); };
 
 beforeEach(() => {
+  resetPublicDigs();
   card.readRun = vi.fn(async () => WAITING);
   card.readRunAnswer = vi.fn(async () => { throw new Error("no answer yet"); });
   card.cancelRun = vi.fn(async () => { card.readRun = vi.fn(async () => TAKEN_BACK); return { state: "CANCELLED", question_kept: false }; });
@@ -62,6 +64,16 @@ describe("Cancel on the card of a waiting dig", () => {
     expect(host.querySelector("[data-public-dig-stops]")).toBeNull();
     expect(host.querySelector("[data-public-dig-open-it]")).toBeNull();
     expect(button()).toBeUndefined();
+  });
+
+  it("the card drawn again later in the visit says so from its first moment, never that the dig is looked into", async () => {
+    await mount();
+    await press();
+    await act(async () => root.unmount());
+    host.remove();
+    card.readRun = vi.fn(() => new Promise(() => undefined));
+    await mount();
+    expect(kind()).toBe("TAKEN_BACK");
   });
 
   it("it had started: the card shows it running, and nothing says it was taken back", async () => {

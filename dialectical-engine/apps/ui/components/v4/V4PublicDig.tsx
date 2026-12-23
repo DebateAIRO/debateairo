@@ -8,7 +8,8 @@ import { V4DigUndoHost } from "@/components/v4/V4DigUndo";
 import { Beam, I, State } from "@/components/ui/kit";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import {
-  newWordMarks, progressSettled, publicDigAnchor, publicPathAnchor, readPublicDigCheckStop, readPublicDigProgress, secondStopNeedsCheckRead, stopsReached,
+  newWordMarks, progressSettled, publicDigAnchor, publicDigTakenBack, publicPathAnchor, readPublicDigCheckStop, readPublicDigProgress, secondStopNeedsCheckRead, stopsReached,
+  wasPublicDigTakenBack,
   type PublicDigCheckStop, type PublicDigProgress, type PublicDigStarted, type PublicDigSuggestion
 } from "@/lib/v4/publicDig";
 import { ReadPageAgainContext } from "@/lib/v4/pageRedraw";
@@ -189,7 +190,7 @@ export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
 }>) {
   const readPageAgain = useContext(ReadPageAgainContext);
   const leadTo = useContext(PublicPathLeadContext);
-  const [progress, setProgress] = useState<PublicDigProgress | null>(null);
+  const [progress, setProgress] = useState<PublicDigProgress | null>(() => wasPublicDigTakenBack(dig.childRunId) ? { kind: "TAKEN_BACK" } : null);
   /** What the dig's own check read said for the second stop; null until it answers. */
   const [check, setCheck] = useState<PublicDigCheckStop | null>(null);
   /** The last press on "See it on the page" could not read the page: said in the page's own words for it, beside the button. */
@@ -203,6 +204,7 @@ export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
   const read = useCallback(() => {
     void readPublicDigProgress(dig.childRunId, dig.before).then((next) => {
       setProgress(next);
+      if (next.kind === "TAKEN_BACK") publicDigTakenBack(dig.childRunId);
       if (secondStopNeedsCheckRead(next)) readCheck();
       // A review hid the debate, or took something off its page: the page's own read says which, and the page shows it. A dig taken back
       // frees the card it was pressed on.
