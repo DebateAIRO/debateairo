@@ -250,8 +250,12 @@ describe("money, limits and errors of ours", () => {
   }, 1_800_000);
 
   it("the company's own money stop, met by a check, stops the debate: it is not read as that checker's failure", async () => {
-    const run = await stopped("own-check", "RUN_COST_ENVELOPE_MONEY_REACHED", (ref) => ref === DS_OLDER, { otherCheckers: () => [] });
+    // One call at a time: from the first check on, the older model has no money, and its next call is a check.
+    let checking = false;
+    const run = await stopped("own-check", "RUN_COST_ENVELOPE_MONEY_REACHED", (ref) => ref === DS_OLDER && checking, { otherCheckers: () => [],
+      callConcurrency: null, before: (request, chat) => { checking ||= request.kind === "REVIEW"; return agreeing(request, chat); } });
     const by = await checkedBy(run);
+    expect(checking).toBe(true);
     expect(by.points.some((point) => point.checker === null)).toBe(true);
     expect(by.points.every((point) => point.checker === null || point.checker === otherOf(point.writer))).toBe(true);
   }, 900_000);
@@ -278,10 +282,23 @@ describe("the ordered list and the company's other AIs", () => {
     expect(run.holdRecords.filter((record) => record.state === "REVIEW_HALTED").length).toBeLessThanOrEqual(3);
   }, 900_000);
 
-  it("a debate of several companies that holds two models of one: no point is checked by its writer's company", async () => {
-    const run = await debateOf("several", { panelRefs: [DS, DS_OLDER, HAIKU_AI.providerRef], makers: 2, enabledModels: ENABLED, resilience: true, before: agreeing });
+  it("another company's AI whose gate has no place free is asked once per check, and is asked again for the next", async () => {
+    const run = await debateOf("places-taken", { ...TWO, otherCheckers: () => [HAIKU_AI], before: (request, chat) =>
+      isOther(request) && isCheck(request) ? { gateRefuses: "CONCURRENCY_LIMIT_REACHED" } : agreeing(request, chat) });
     const by = await checkedBy(run);
+    expect(run.gates.requests.filter((request) => request.model === HAIKU && request.kind === "REVIEW")).toHaveLength(by.points.length);
+    expect(by.points.map((point) => point.checker)).toEqual(by.points.map((point) => otherOf(point.writer)));
+  }, 900_000);
+
+  it("a debate of several companies that holds two models of one: no point is checked by its writer's company, not even when the other company's check fails", async () => {
+    const several = { panelRefs: [DS, DS_OLDER, HAIKU_AI.providerRef], makers: 2, enabledModels: ENABLED, resilience: true };
+    const by = await checkedBy(await debateOf("several", { ...several, before: agreeing }));
     expect(by.points.length).toBeGreaterThan(3);
     for (const point of by.points) expect(point.checker === HAIKU_AI.providerRef, point.writer).toBe(point.writer !== HAIKU_AI.providerRef);
+    const failing = await checkedBy(await debateOf("several-fails", { ...several, before: (request, chat) =>
+      request.kind === "REVIEW" && request.model === HAIKU ? { content: "not a review" } : agreeing(request, chat) }));
+    expect(failing.points).toHaveLength(by.points.length);
+    for (const point of failing.points) expect(point.checker === null, point.writer).toBe(point.writer !== HAIKU_AI.providerRef);
+    expect(failing.served).toEqual(["SERVED"]);
   }, 900_000);
 });

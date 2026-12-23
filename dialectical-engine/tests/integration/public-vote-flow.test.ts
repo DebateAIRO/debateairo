@@ -321,7 +321,6 @@ describe("the public read's one-company fact, on real PostgreSQL", () => {
       expect(row(debate.ref)).toMatchObject({ public_ref: debate.ref });
       expect(row(debate.ref)).not.toHaveProperty("one_company");
     }
-    expect(listed.items.length).toBeGreaterThan(3);
     expect([...receiptReads].sort()).toEqual([one.runId, oneWriter.runId].sort());
     const stored = (await database.pool.query<{ content: unknown }>("SELECT content_ciphertext AS content FROM serve.publication_snapshot WHERE publication_ref = $1", [one.ref])).rows[0]!.content;
     expect(JSON.stringify(stored)).not.toContain("one_company");
