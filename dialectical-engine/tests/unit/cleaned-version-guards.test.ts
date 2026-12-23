@@ -82,7 +82,7 @@ describe("nothing in place of a detail", () => {
   it.each([
     ["en", "She told the landlord Ana Pop stole the money.", LANDLORD], ["en", "When she met the landlord Ana Pop cried.", LANDLORD], ["en", "With the help of the neighbour, Ana Pop stole the bike.", NEXT_DOOR],
     ["en", "Unlike my sister, Ana Pop never paid.", ANA], ["en", "The clinic told my sister Ana Pop has cancer.", ANA], ["en", "The landlord, Ana Pop, and Eva left the flat.", LANDLORD], ["en", "The neighbour, Ana Pop, not Dan, paid.", NEXT_DOOR],
-    ["en", "The neighbour, Ana Pop, or Dan paid.", NEXT_DOOR], ["en", "The neighbour, Ana Pop, my brother and Dan paid.", NEXT_DOOR], ["en", "The neighbour, Ana Pop, the tenant and Dan paid.", NEXT_DOOR], ["en", "The neighbour, Ana Pop, Dan and Eva paid.", NEXT_DOOR],
+    ["en", "The neighbour, Ana Pop, not Dan or his brother, paid.", NEXT_DOOR], ["en", "The neighbour, Ana Pop, or Dan paid.", NEXT_DOOR], ["en", "The neighbour, Ana Pop, my brother and Dan paid.", NEXT_DOOR], ["en", "The neighbour, Ana Pop, the tenant and Dan paid.", NEXT_DOOR], ["en", "The neighbour, Ana Pop, Dan and Eva paid.", NEXT_DOOR],
     ["en", "Eva, the landlord, Ana Pop, who paid, left.", LANDLORD], ["en", "Unlike my sister, Ana Pop, however, never paid.", ANA], ["ro", "Spre deosebire de sora mea, Ana Pop, însă, a plătit.", ANA],
     // The landlord is somebody else than the tenant Ana Pop.
     ["en", "The landlord, Ana Pop, who paid, left.", ANA], ["en", "The landlord (Ana Pop) left.", ANA], ["en", "The other one (Ana Pop) left.", ANA],
@@ -166,6 +166,10 @@ describe("a figure that is what the debate says", () => {
     ["In Elm Street 5 March was cold.", "Elm Street 5", STREET, "HOLDS_A_DATE"], ["He paid $5 Elm Street prices.", "5 Elm Street", STREET, "HOLDS_AN_AMOUNT"],
     ["In 2021 Elm Street flooded.", "2021 Elm Street", STREET, "HOLDS_A_DATE"], ["The debt is 100.000 now.", "100", NUMBER, "HOLDS_A_NUMBER"], ["He lives at Elm Street 5-7.", "Elm Street 5", STREET, "HOLDS_A_NUMBER"], ["Call 0722 123 456 7.", "0722 123 456", NUMBER, "HOLDS_A_NUMBER"]
   ] as const)("stays, and the place is the person's: %s", (text, words, one, code) => { expect(change(text, words, one)).toBe(code); });
+  it("in Romanian, a sum with de and a number that goes on in words", () => {
+    expect(change("Pe strada Lungă 50 de euro s-au plătit.", "strada Lungă 50", STREET, "ro")).toBe("HOLDS_AN_AMOUNT");
+    expect(change("Pe strada Lungă 5 mii s-au plătit.", "strada Lungă 5", STREET, "ro")).toBe("HOLDS_A_NUMBER");
+  });
   it.each([
     ["en", ["12.03.2021", "2021-03-12", "12/3/21", "3/2021", "2019/20", "20210312", "12 March 2021", "March 12, Elm Street", "Ana Pop, born 1984", "Ana Pop, 12.03.1984", "12.03.2021 - 15.04.2022", "Elm Street 10:30", "1999", "Elm Street, 1999"]],
     ["ro", ["12 martie 2021", "strada Lungă, 12 martie", "CNP 12.03.2021"]], ["de", ["12. März 2021", "Musterstraße, 3. Mai"]], ["uk", ["12 березня 2021", "вулиця Вигадана, 5 травня"]], ["ja", ["2021年3月12日"]]
