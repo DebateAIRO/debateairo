@@ -415,6 +415,11 @@ describe("work stays small on any text", () => {
     quick("every word another name", () => detailHitsOf(names, [detail(forms)], "ro"));
     quick("every word one name", () => detailHitsOf("Anaax Popay ".repeat(size / 12), [detail(forms)], "ro"));
   }, 60_000);
+  it("one text changes in no more places than the limit", () => {
+    const places = (count: number): string => became("Then Ana Pop left. ".repeat(count), [["Ana Pop", ANA, 1]]);
+    expect(places(CLEAN_LIMITS.placesMax)).toBe("Then the tenant left. ".repeat(CLEAN_LIMITS.placesMax));
+    expect(places(CLEAN_LIMITS.placesMax + 1)).toBe("TOO_LONG");
+  });
   it("a page's places are read without going back over them", () => {
     const deep = Array.from({ length: 20_000 }, () => "a").join("/sources/0/");
     quick("role", () => cleanRoleOf(`${"sources[].".repeat(size / 10)}\n`));
