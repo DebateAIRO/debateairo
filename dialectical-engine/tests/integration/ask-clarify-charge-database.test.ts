@@ -345,6 +345,9 @@ describe("0171: the person is named before the call is paid, while the request's
     await database.pool.query("GRANT EXECUTE ON FUNCTION identity.record_ask_clarify_charge(uuid,uuid,uuid,uuid,text,date,bigint,bigint,bigint) TO ac_writer_only");
     const writerOnly = loginPool("ac_writer_only", "ac_writer_only-test-only");
     try {
+      // The writer without a question alone is not enough: each call says which question it was made for.
+      expect(await askClarifyChargeWriterPresent(writerOnly)).toBe(false);
+      await database.pool.query("GRANT EXECUTE ON FUNCTION identity.record_ask_clarify_try_charge(uuid,uuid,uuid,uuid,text,date,bigint,bigint,bigint,text) TO ac_writer_only");
       expect([await askClarifyChargeWriterPresent(writerOnly), await askClarifyReservationPresent(writerOnly)]).toEqual([true, false]);
     } finally { await writerOnly.end(); }
     expect([await askClarifyChargeWriterPresent(billing), await askClarifyReservationPresent(billing)]).toEqual([false, true]);
