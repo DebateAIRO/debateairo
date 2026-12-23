@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { ContractHttpError, type ContractClient, type OwnerPublicChanges, type PublicDebate } from "@debateai/contract";
 import { contractClient } from "../contractClient.js";
@@ -43,6 +43,12 @@ export type PageRedraw =
  */
 export type ReadPageAgain = (change: DigPageChange, own: Element | null) => Promise<PageRedraw>;
 
+/**
+ * The public page's ReadPageAgain, for what is drawn on it and hears of the debate by a read of its own (a report being written, a dig's
+ * card, the owner's notes). Null where a page does not read itself again.
+ */
+export const ReadPageAgainContext = createContext<ReadPageAgain | null>(null);
+
 export const NOT_DRAWN: PageRedraw = Object.freeze({ kind: "NOT_DRAWN" });
 const GONE: PageRedraw = Object.freeze({ kind: "GONE" });
 
@@ -65,6 +71,15 @@ function goneByRead(failure: unknown, notThere: readonly string[]): DebateGone |
 /** The codes with which each page's own read says "not there for you" (apps/api/src/index.ts); the map's also when the debate is deleted. */
 const PUBLIC_READ_GONE = ["DEBATE_NOT_FOUND"] as const;
 const OWN_MAP_READ_GONE = ["DEBATE_NOT_FOUND", "RUN_NOT_FOUND"] as const;
+
+/**
+ * For a page that reads its public debate (GET /v1/public/debates/{id}) beside its ReadPageAgain: the change to hand to that function when
+ * the read's failure says that the debate is hidden or not there, so that it leaves the screen the same way; null when it says neither.
+ */
+export function goneChangeOf(failure: unknown): DigPageChange | null {
+  const why = goneByRead(failure, PUBLIC_READ_GONE);
+  return why === null ? null : { cause: why === "UNDER_REVIEW" ? "PUBLIC_DIG_UNDER_REVIEW" : "PUBLIC_DIG_NOT_PUBLIC" };
+}
 
 /** What a failed read answers when the debate is not said to be gone. */
 function notDrawn(failure: unknown): PageRedraw {

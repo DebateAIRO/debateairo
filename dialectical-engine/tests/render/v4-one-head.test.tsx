@@ -44,7 +44,7 @@ const scene = vi.hoisted(() => ({
   session: "OWNER" as "OWNER" | "OTHER" | "OUT", ownReads: [] as string[], stage: "PUBLIC" as string,
   /** Migration 0206: the person's own reports on the page its check kept off it, as their own read lists them. */
   keptOff: [] as unknown[],
-  debate: null as unknown, publicRead: "OK" as "OK" | "FAIL" | "PENDING", publicReads: 0,
+  debate: null as unknown, publicRead: "OK" as "OK" | "FAIL" | "HIDDEN" | "PENDING", publicReads: 0,
   answer: null as unknown, digAnswers: {} as Record<string, unknown>, running: [] as string[], answerReads: 0
 }));
 
@@ -65,6 +65,7 @@ vi.mock("@/lib/api", async (original) => {
       readPublicDebate: async () => {
         scene.publicReads += 1;
         if (scene.publicRead === "PENDING") return new Promise(() => undefined);
+        if (scene.publicRead === "HIDDEN") throw new (await import("@debateai/contract")).ContractHttpError("SERVER_FAILURE", 410, "DEBATE_UNDER_REVIEW", "DEBATE_UNDER_REVIEW");
         if (scene.publicRead === "FAIL") throw new Error("DEBATE_UNDER_REVIEW");
         return scene.debate;
       },
@@ -412,6 +413,18 @@ describe("the owner's controls on the public address", () => {
     expect(lines.find(([standing]) => standing === "NOT_ON_PAGE")![1]).toContain(CATALOG["v4.owner.notOnPage"]);
     // Nor are their paths listed among what the digs did on this page.
     expect(notes.querySelector(".m4DigsDidList")).toBeNull();
+  });
+
+  it.each([
+    ["the debate is hidden: it leaves the page", "HIDDEN", 1, true], ["only the dig is: the debate stays", "OK", 1, false], ["that cannot be read: the debate stays", "FAIL", 1, false]
+  ] as const)("a dig of the owner's is off the page for a review, and the page reads the debate again: %s", async (_name, answer, reads, gone) => {
+    visitWithout([DIG_RUNS.ownView]);
+    scene.digAnswers = { [DIG_RUNS.ownView]: { contribution: { public_ref: REF, state: "OFF_THE_PAGE_FOR_REVIEW" } } };
+    scene.publicRead = answer;
+    const main = await mountPublic();
+    expect(scene.publicReads).toBe(reads);
+    expect(main.querySelector("[data-public-note='under-review']") !== null).toBe(gone);
+    expect(flat(main).includes(QUESTION)).toBe(!gone);
   });
 
   it("a change the page shows is told as the owner's page tells it, and See it opens it with focus on the panel's heading", async () => {
