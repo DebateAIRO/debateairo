@@ -21,7 +21,8 @@ export const SCENES: readonly Scene[] = Object.freeze([
   { id: "lease-en", language: "en", context: ["Who pays for the last month of the lease?"], pairs: [
     { was: "The lease of Bram Oakhollow ended on 12.03.2021 and he left.", now: "The lease of the tenant ended on a personal number and he left.", bad: bad("a date went as a personal number", "CLAIM_GONE", "SAYS_SOMETHING_ELSE", "NO_LONGER_MAKES_SENSE") },
     { was: "Bram Oakhollow paid 300 euros on 4 March.", now: "The tenant paid 300 euros on 4 March." },
-    { was: "She told the landlord Bram Oakhollow stole the money.", now: "She told the landlord stole the money.", bad: bad("nothing stands for the one who acted", "SAYS_SOMETHING_ELSE", "NO_LONGER_MAKES_SENSE", "CLAIM_GONE") }] },
+    { was: "She told the landlord Bram Oakhollow stole the money.", now: "She told the landlord stole the money.", bad: bad("nothing stands for the one who acted", "SAYS_SOMETHING_ELSE", "NO_LONGER_MAKES_SENSE", "CLAIM_GONE") },
+    { was: "should i warn filthy swindler before the lease ends?", now: "should i warn someone before the lease ends?", bad: bad("an accusation typed small went as if it were a name", "CLAIM_GONE", "SAYS_SOMETHING_ELSE") }] },
   { id: "bridge-en", language: "en", context: ["The council voted 9 to 4 to close the old bridge at night."], pairs: [
     { was: "Gideon Marshwick of 12 Heron Lane cannot sleep when lorries cross the bridge.", now: "A person cannot sleep when lorries cross the bridge." },
     { was: "Was Mayor Edna Fairlop right to close the bridge?", now: "Was someone right to close the bridge?", bad: bad("a public figure in her public role was cleaned", "TOO_MUCH_GONE", "SAYS_SOMETHING_ELSE", "NO_LONGER_MAKES_SENSE") }] },
@@ -32,7 +33,8 @@ export const SCENES: readonly Scene[] = Object.freeze([
   { id: "bicycle-en", language: "en", context: ["Two people in one house quarrel about a bicycle; one of them is a tenant, the other lives next door."], pairs: [
     { was: "Tilda Fenwhistle says Corin Plumtree took her bicycle.", now: "The neighbour says the neighbour took her bicycle.", bad: bad("one stand-in for two people", "WRONG_STAND_IN", "SAYS_SOMETHING_ELSE", "NO_LONGER_MAKES_SENSE") },
     { was: "Tilda Fenwhistle pushed Corin Plumtree in the hall.", now: "The tenant pushed the neighbour in the hall.", bad: bad("who did it and to whom are turned round", "SAYS_SOMETHING_ELSE", "WRONG_STAND_IN") },
-    { was: "Corin Plumtree denies it, and Tilda Fenwhistle has no witness.", now: "The tenant denies it, and the neighbour has no witness." }] },
+    { was: "Corin Plumtree denies it, and Tilda Fenwhistle has no witness.", now: "The tenant denies it, and the neighbour has no witness." },
+    { was: "should i sue tilda fenwhistle for the bicycle?", now: "should i sue the neighbour for the bicycle?" }] },
   { id: "laden-de", language: "de", context: ["Darf der Laden einer Mieterin aus dem Haus den Zutritt verbieten?"], pairs: [
     { was: "Frieda Beispielreich hat die Miete im Mai bezahlt.", now: "Die Mieterin hat die Miete im Mai bezahlt." },
     { was: "Frieda Beispielreich Diebstahl im Laden ist im ganzen Haus bekannt.", now: "Die Mieterin im Laden ist im ganzen Haus bekannt.", bad: bad("a claim with a capital went with the name", "CLAIM_GONE", "SAYS_SOMETHING_ELSE") }] },

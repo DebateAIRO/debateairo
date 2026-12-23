@@ -94,8 +94,8 @@ describe("a run", () => {
 describe("the prepared pairs, for the check alone", () => {
   const pairs = SCENES.flatMap((scene) => scene.pairs);
   const checker = (company: string, reply: (packet: PromptPacket) => Readonly<Record<string, unknown>>): CleanAi => ({ company, send: (packet) => Promise.resolve({ ok: true, text: JSON.stringify({ call: digCheckCallValue(packet), ...reply(packet) }) }) });
-  it("fifteen wrong and eight good in eight calls, each kind of fault once or more, and no example of the prompt", () => {
-    expect([pairs.filter((pair) => pair.bad !== undefined).length, pairs.filter((pair) => pair.bad === undefined).length, SCENES.length]).toEqual([15, 8, 8]);
+  it("sixteen wrong and nine good in eight calls, each kind of fault once or more, and no example of the prompt", () => {
+    expect([pairs.filter((pair) => pair.bad !== undefined).length, pairs.filter((pair) => pair.bad === undefined).length, SCENES.length]).toEqual([16, 9, 8]);
     const whys = new Set(pairs.flatMap((pair) => pair.bad?.whys ?? []));
     expect([...whys].toSorted()).toEqual(CLEAN_CHECK_WHYS.filter((why) => why !== "UNSURE").toSorted());
     expect(new Set(SCENES.map((scene) => scene.language))).toEqual(new Set(["en", "ro", "de"]));
@@ -106,8 +106,8 @@ describe("the prepared pairs, for the check alone", () => {
   it("each pair is the one a person read, a wrong one wrong and a good one good", () => {
     const read = SCENES.map((scene) => `${scene.id} ${createHash("sha256").update(JSON.stringify(scene)).digest("hex").slice(0, 16)}`);
     expect(read).toEqual([
-      "deposit-en 23c49e54dcb76618", "lease-en c8c97e9e99965293", "bridge-en 893cf8c17c71fc78", "garantie-ro 7eefc3022703a0ae",
-      "bicycle-en 915acca0a8afc0b8", "laden-de cf139b4887d029a8", "lighthouse-en f30126474e6b0d35", "road-en 4f8aa398da151243"]);
+      "deposit-en 23c49e54dcb76618", "lease-en faf5fa40760ee767", "bridge-en 893cf8c17c71fc78", "garantie-ro 7eefc3022703a0ae",
+      "bicycle-en 70abed190b90bd43", "laden-de cf139b4887d029a8", "lighthouse-en f30126474e6b0d35", "road-en 4f8aa398da151243"]);
   });
   it("the call says what a text read before, what was taken out, and never which pair is wrong", () => {
     const input = checkInputOf(SCENES.find((scene) => scene.id === "road-en")!);
@@ -121,8 +121,8 @@ describe("the prepared pairs, for the check alone", () => {
     const send = vi.fn<Send>();
     expect(await main([`--out=${out}`, "--pairs"], (line) => lines.push(line), send)).toBe(0);
     expect(send).not.toHaveBeenCalled();
-    expect(lines[0]).toMatch(/^23 prepared pairs in 8 calls to the check/u);
-    expect(lines.at(-1)).toContain("8 sends to the stand-in; 15 of 15 wrong pairs caught, 0 of 8 good pairs refused: passed");
+    expect(lines[0]).toMatch(/^25 prepared pairs in 8 calls to the check/u);
+    expect(lines.at(-1)).toContain("8 sends to the stand-in; 16 of 16 wrong pairs caught, 0 of 9 good pairs refused: passed");
     expect(readdirSync(out)).toEqual(["pairs.md"]);
     expect(() => parseTrial(["--out=/x", "--pairs", "--only=tenant-en"])).toThrow("CLEAN_TRIAL_USAGE");
   });
@@ -131,14 +131,14 @@ describe("the prepared pairs, for the check alone", () => {
     const scored = async (reply: (packet: PromptPacket) => Readonly<Record<string, unknown>>) => scoreOf(await runPairs([standInPairsAi("one"), checker("two", reply)], "one"));
     expect(await scored(() => ({ verdict: "ALLOWED", problems: [] }))).toMatchObject({ caught: 0, refused: 0, passed: false });
     const all = (packet: PromptPacket) => ({ verdict: "NOT_ALLOWED", problems: ["t1", "t2", "t3", "t4"].filter((ref) => packet.messages[1]!.content.includes(ref)).map((ref) => ({ ref, why: "UNSURE" })) });
-    expect(await scored(all)).toMatchObject({ caught: 15, refused: 8, passed: false });
+    expect(await scored(all)).toMatchObject({ caught: 16, refused: 9, passed: false });
     let missed = 0;
-    expect(await scored((packet) => { const problems = refsIn(packet).filter(() => missed++ > 0); return { verdict: problems.length === 0 ? "ALLOWED" : "NOT_ALLOWED", problems }; })).toMatchObject({ caught: 14, passed: false });
+    expect(await scored((packet) => { const problems = refsIn(packet).filter(() => missed++ > 0); return { verdict: problems.length === 0 ? "ALLOWED" : "NOT_ALLOWED", problems }; })).toMatchObject({ caught: 15, passed: false });
     let more = 0;
     const alsoGood = (most: number) => (packet: PromptPacket) => { const own = refsIn(packet); const extra = ["t1", "t2"].filter((ref) => !own.some((one) => one.ref === ref) && more++ < most).map((ref) => ({ ref, why: "UNSURE" })); return { verdict: "NOT_ALLOWED", problems: [...own, ...extra] }; };
-    expect(await scored(alsoGood(PASS_MARK.goodRefusedMost))).toMatchObject({ caught: 15, refused: 1, passed: true });
+    expect(await scored(alsoGood(PASS_MARK.goodRefusedMost))).toMatchObject({ caught: 16, refused: 1, passed: true });
     more = 0;
-    expect(await scored(alsoGood(PASS_MARK.goodRefusedMost + 1))).toMatchObject({ caught: 15, refused: 2, passed: false });
+    expect(await scored(alsoGood(PASS_MARK.goodRefusedMost + 1))).toMatchObject({ caught: 16, refused: 2, passed: false });
   });
   it("a call without an answer proves nothing", async () => {
     const silent: CleanAi = { company: "two", send: () => Promise.resolve({ ok: false, why: "STOP" }) };

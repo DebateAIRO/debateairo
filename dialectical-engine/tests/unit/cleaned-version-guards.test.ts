@@ -275,7 +275,7 @@ describe("a question typed without capitals", () => {
     expect(withItsCapitals("ana pop", true, PAGE, "en")).toBe("Ana Pop");
     expect(withItsCapitals("radu quillon", true, PAGE, "en")).toBe("Radu Quillon");
     expect(withItsCapitals("mr quillon", true, PAGE, "en")).toBe("Mr Quillon");
-    for (const words of ["evict quillon", "the quillon", "quillon paid rent", "rent quillon", "should quillon", "my quillon", "quillon", "Radu quillon"]) expect(withItsCapitals(words, true, PAGE, "en"), words).toBeNull();
+    for (const words of ["evict quillon", "the quillon", "quillon paid rent", "rent quillon", "should quillon", "my quillon", "bad landlord", "quillon", "Radu quillon"]) expect(withItsCapitals(words, true, PAGE, "en"), words).toBeNull();
     expect(withItsCapitals("ana pop", false, PAGE, "en")).toBe("Ana Pop");
     expect(withItsCapitals("ana pop", true, pageWordsOf(["Then Ana Pop paid the rent."], "cs"), "cs")).toBe("Ana Pop");
     // In a text that has capitals only the page can tell, and in a language without a list of first words nothing else can.
