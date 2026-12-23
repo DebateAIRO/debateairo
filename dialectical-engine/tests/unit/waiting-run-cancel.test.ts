@@ -101,7 +101,7 @@ describe("what the pages say of it", () => {
   it("the approved sentences, in English and Romanian", () => {
     const words = (catalog: Record<string, string>) => ["v4.wait.cancel", takenBackKey(false, true), takenBackKey(false), takenBackKey(true)].map((key) => catalog[key]);
     expect(words(en)).toEqual(["Cancel", "Cancelled. Your question is kept under \"Not started yet\".", "Cancelled. Your debate did not start.", "Cancelled. Your dig did not start."]);
-    expect(words(ro)).toEqual(["Anulați", "Anulat. Întrebarea este păstrată la „Încă nepornite\".", "Anulat. Dezbaterea dumneavoastră nu a pornit.", "Anulat. Aprofundarea dumneavoastră nu a pornit."]);
+    expect(words(ro)).toEqual(["Anulați", "Anulat. Întrebarea este păstrată la „Încă nepornite”.", "Anulat. Dezbaterea dumneavoastră nu a pornit.", "Anulat. Aprofundarea dumneavoastră nu a pornit."]);
   });
 
   it("never a failure's sentence, wherever a reason is said", () => {
