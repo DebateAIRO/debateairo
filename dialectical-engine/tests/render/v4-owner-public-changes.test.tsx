@@ -35,11 +35,11 @@ vi.mock("@/lib/v4/publicState", async (original) => {
 });
 
 // The map's own read again after a refusal goes through the page's client, not the hook's.
-const client = vi.hoisted(() => ({ again: vi.fn(), visibility: vi.fn(), flag: vi.fn() }));
+const client = vi.hoisted(() => ({ again: vi.fn(), visibility: vi.fn(), flag: vi.fn(), page: vi.fn() }));
 vi.mock("@/lib/contractClient", async (original) => {
   const real = await original<typeof import("../../apps/ui/lib/contractClient.js")>();
   return { ...real, validateSession: async () => undefined, contractClient: new Proxy(real.contractClient, { get: (target, name, self) => name === "readOwnerPublicChanges" ? client.again
-    : name === "readRunVisibility" ? client.visibility : name === "flagPublicDebate" ? client.flag : Reflect.get(target, name, self) as unknown }) };
+    : name === "readRunVisibility" ? client.visibility : name === "flagPublicDebate" ? client.flag : name === "readPublicDebate" ? client.page : Reflect.get(target, name, self) as unknown }) };
 });
 
 /*
@@ -62,6 +62,7 @@ beforeEach(() => {
   publicState.reads = [];
   client.again = vi.fn(async () => { throw new Error("not asked in this test"); });
   client.visibility = vi.fn(async () => ({ state: "PUBLISHED" }));
+  client.page = vi.fn(async () => { throw new Error("offline"); });
 });
 
 afterEach(async () => {
@@ -129,6 +130,30 @@ describe("the map's own read of what the page added", () => {
     await advance(10);
     await settle();
     expect(pathCard()).not.toBeNull();
+  });
+});
+
+describe("the read the map's head makes of the public page", () => {
+  it.each([["under review", "SERVER_FAILURE", 410, "DEBATE_UNDER_REVIEW"], ["no such public debate", "NOT_FOUND", 404, "DEBATE_NOT_FOUND"]] as const)(
+    "says %s: what the page added leaves the map at once, and the map asks what the debate is now", async (_name, code, status, serverCode) => {
+    let answer: (failure: Error) => void = () => undefined;
+    client.page = vi.fn(() => new Promise((_done, failed) => { answer = failed; }));
+    await mountMap(1600);
+    await settle();
+    expect(pathCard()).not.toBeNull();
+    answer(new ContractHttpError(code, status, `${serverCode}: x`, serverCode));
+    await settle();
+    expect(pathCard()).toBeNull();
+    expect(client.visibility).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([["cannot be read for the moment", 503, "SERVICE_BUSY"], ["a 404 that says nothing of the debate", 404, "RUN_NOT_FOUND"]] as const)("%s: the map keeps what it shows", async (_name, status, serverCode) => {
+    client.page = vi.fn(async () => { throw new ContractHttpError(status === 404 ? "NOT_FOUND" : "SERVER_FAILURE", status, serverCode, serverCode); });
+    await mountMap(1600);
+    await settle();
+    expect(client.page).toHaveBeenCalled();
+    expect(pathCard()).not.toBeNull();
+    expect(client.visibility).not.toHaveBeenCalled();
   });
 });
 

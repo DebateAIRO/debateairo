@@ -41,6 +41,8 @@ import {
 } from "./saved-questions.js";
 // The dig brief: what a dig will try to settle, written before it starts.
 export * from "./dig-brief.js";
+export * from "./live-line.js";
+import { LiveLineFrameSchema, LiveLineLookSchema } from "./live-line.js";
 import { DigBriefRequestSchema, DigBriefResponseSchema } from "./dig-brief.js";
 import { SessionSchema, LegalDocumentPairSchema } from "./auth-shared.js";
 export * from "./auth-shared.js";
@@ -2667,6 +2669,9 @@ export const contractInventory = Object.freeze({
     "GET /v1/public/debates/{id}",
     // Addition D24: the companies the declared provider targets reach, for the "AI providers" page.
     "GET /v1/public/ai-providers",
+    // The line an open page keeps (./live-line.ts): a public debate's, for a visitor, and an account's.
+    "GET /v1/public/debates/{id}/live",
+    "GET /v1/live",
     // Decision 13: a report on a public debate.
     "POST /v1/public/debates/{id}/report",
     "POST /v1/public/debates/{id}/flag",
@@ -2828,6 +2833,8 @@ export const contractInventory = Object.freeze({
     PrivateCopyOfferSchema, PrivateCopyRetryAnswerSchema,
     // The list of the person's private copies.
     PrivateCopyListSchema, PrivateCopyListEntrySchema,
+    // The line an open page keeps (./live-line.ts): a frame's data, and a slow look's answer.
+    LiveLineFrameSchema, LiveLineLookSchema,
     // Decision 29: dynamic step 2.
     AskClarifyRequestSchema, AskClarifyResponseSchema,
     // The dig brief (./dig-brief.ts).
