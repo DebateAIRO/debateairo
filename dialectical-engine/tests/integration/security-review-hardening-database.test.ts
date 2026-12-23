@@ -2189,6 +2189,10 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "core.open_publish_wait(uuid,uuid,uuid,uuid,text,text,integer,text)", "identity.read_own_publish_wait(uuid,uuid)", "identity.cancel_publish_wait(uuid,uuid)",
     // 0237: the owner's list of its debates' waits and the owner's "seen", which ask identity.request_owner_matches first.
     "identity.read_own_publish_waits(uuid,uuid[])", "identity.mark_publish_wait_seen(uuid,uuid)",
+    // 0284: Make public kept as a request the site finishes: the press while its grant is live, the owner's read of it, the list's marks,
+    // the owner's "seen" and Stop; each asks identity.request_owner_matches first (the press then also its session and grant, as 0237's).
+    "core.open_publish_request(uuid,uuid,uuid,uuid,text,text,integer,text,text)", "identity.read_own_publish_request(uuid,uuid)",
+    "identity.read_own_publish_requests(uuid,uuid[])", "identity.mark_publish_request_seen(uuid,uuid)", "identity.cancel_publish_request(uuid,uuid)",
     // 0242: the debate's late story or report, for its own page, and the person's own late reports on a public page; each asks
     // identity.request_owner_matches first.
     "identity.read_own_late_work(uuid,uuid)", "identity.read_own_late_public_reports(uuid,uuid)",

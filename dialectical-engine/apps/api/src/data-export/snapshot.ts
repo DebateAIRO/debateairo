@@ -59,8 +59,9 @@ export const RAW_SECTIONS = [
   // last changed it, read through 0235's own state, and whether it applies to a debate of theirs now. Never the team's record of
   // openings.
   "improve_setting",
-  // Publishing waits for its checks (0241, identity.read_data_export_publish_waits): each time the account pressed Publish and it
-  // waited for its checks. Never the session that pressed, the digest of the copy pressed on, or the tries.
+  // The person's presses of Make public that the site kept: the waits of the first shape (0241, identity.read_data_export_publish_waits)
+  // and the requests (0284, identity.read_data_export_publish_requests). Never the session that pressed, the digest of the copy
+  // pressed on, or the tries.
   "publish_waits",
   // The person's "Email me when it has finished" on a debate or dig that kept failing (0257, identity.read_data_export_finished_mail_wishes):
   // which one, whether a dig, when it was ticked and how it ended. No address.
@@ -745,8 +746,8 @@ export async function collectSnapshot(input: {
         // and whether it applies to a debate of theirs now (one whose AI work is not public). Not whether Settings draws the switch,
         // which also hangs on the plan and the server's setting.
         help_us_improve: simple("improve_setting")[0] ?? null,
-        // 0241: each time the person pressed Publish and it waited for its checks, by the account that pressed, oldest first: the
-        // debate, when they pressed, WAITING or how it ended, when, and a refusal's statement of reasons (codes only).
+        // 0241, 0284: each press of Make public the site kept, by the account that pressed, the first shape's waits before the requests:
+        // the debate, when they pressed, how far it is or how it ended, when, and a refusal's statement of reasons (codes only).
         publish_waits: simple("publish_waits").map(({ run_id, asked_at, state, ended_at, refusal }) => ({
           debate_reference: string(run_id), pressed_at: asked_at, state, ended_at, refusal })),
         // 0257: each debate or dig the person asked to be emailed about once it has finished, oldest first: which one, whether a dig,

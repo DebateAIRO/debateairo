@@ -20,6 +20,7 @@ import {
   FORGET_ERASED_DEBATE_PATH_SUGGESTIONS,
   FORGET_ERASED_DEBATE_PUBLIC_TREE,
   FORGET_ERASED_DEBATE_PUBLISH_WAIT,
+  FORGET_ERASED_DEBATE_PUBLISH_REQUEST,
   FORGET_ERASED_DEBATE_LATE_WORK,
   FORGET_ERASED_DEBATE_EXPECTED_FIGURE,
   FORGET_ERASED_DEBATE_INVESTIGATION,
@@ -79,6 +80,8 @@ const ERASURE_FUNCTION_SIGNATURES = Object.freeze([
   FORGET_ERASED_DEBATE_PUBLIC_TREE,
   // 0237: its publishing wait and the refusal codes it keeps.
   FORGET_ERASED_DEBATE_PUBLISH_WAIT,
+  // 0284: its request to be made public and the refusal codes it keeps.
+  FORGET_ERASED_DEBATE_PUBLISH_REQUEST,
   // 0242: its late story or report, with a late story's sealed material.
   FORGET_ERASED_DEBATE_LATE_WORK,
   // 0243: the expected figure it was asked with.

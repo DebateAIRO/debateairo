@@ -1,0 +1,18 @@
+{
+  "version": "publish-requests-forward0284-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0276_live_marks.sql",
+    "manifestSha256": "250e98eb878015d948cd8da0867c726732f636b58b710afd6b20e9afa7f23895",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0284_publish_requests.sql",
+    "sha256": "496ebd4d476e20262cd85ccc5f165534900f7c19859a407c68ad6af3c7272d74"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": []
+}

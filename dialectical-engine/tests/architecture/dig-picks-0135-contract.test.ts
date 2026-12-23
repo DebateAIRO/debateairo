@@ -271,7 +271,7 @@ describe("0135: a dig's picks and its path rewrite's material", () => {
     expect(helper).toContain(`export const FORGET_ERASED_DEBATE_DIG_PICKS = "${FORGET}" as const;`);
     expect(read("packages/db/src/dig-picks.ts")).toContain(`export const FORGET_ERASED_DEBATE_DIG_PICKS = "${FORGET}" as const;`);
     expect(read("packages/db/src/account-erasure.ts")).toMatch(
-      /FORGET_ERASED_DEBATE_DIG_MODEL,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_DIG_PICKS,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_PUBLIC,\n {2}FORGET_ERASED_DEBATE_TREE_UPDATES,\n {2}FORGET_ERASED_DEBATE_PASSAGES,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_PATH_SUGGESTIONS,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_PUBLIC_TREE,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_PUBLISH_WAIT,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_LATE_WORK,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_EXPECTED_FIGURE\n\] as const\);/u);
+      /FORGET_ERASED_DEBATE_DIG_MODEL,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_DIG_PICKS,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_PUBLIC,\n {2}FORGET_ERASED_DEBATE_TREE_UPDATES,\n {2}FORGET_ERASED_DEBATE_PASSAGES,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_PATH_SUGGESTIONS,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_PUBLIC_TREE,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_PUBLISH_WAIT,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_PUBLISH_REQUEST,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_LATE_WORK,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_EXPECTED_FIGURE\n\] as const\);/u);
   });
 
   it("C-E the export worker reaches the reader through 0128's lease, and its boot check counts it", () => {
@@ -282,7 +282,7 @@ describe("0135: a dig's picks and its path rewrite's material", () => {
     // Public debate upvotes: 0194's export reader is the twenty-sixth; 0196's dig attempts reader the twenty-seventh; 0198's report by email reader
     // the twenty-eighth; 0200's switch and sign-in steps reader the twenty-ninth; 0201's passkeys born new the thirtieth; 0208's
     // remembered devices the thirty-first; 0241's "Help us improve" setting and publish waits the thirty-second and thirty-third.
-    expect(exporter).toContain("worker.worker_count !== 38");
+    expect(exporter).toContain("worker.worker_count !== 39");
     expect(read("packages/db/src/dig-picks.ts")).toContain(`export const READ_DATA_EXPORT_DIG_PICKS = "${EXPORT_READER}" as const;`);
   });
 
