@@ -15,7 +15,7 @@ import { createPublicationContentCheck, PublicationJudgeFailure } from "../../ap
 import { CHECKED_TEXT_PATHS, extractCheckedText, packJudgeCalls } from "../../apps/api/src/publication-check/material.js";
 import { correctedPiece, mergedPublicDebate, publicAnswerCopyOf, publicDebateOfStoredCopy, storedPublicCopyOf, textPiecesOf, type PublicReviewOverlay } from "../../apps/api/src/public-tree.js";
 import {
-  buildPublicDebate, buildPublicDebateBody, publicCopyDigestOf, PostgresPublicationApplication, type PublicEndGameReader, type PublicPageReader
+  buildPublicDebate, buildPublicDebateBody, publicCopyDigestOf, PostgresPublicationApplication, PublicDebateUnavailableError, type PublicEndGameReader, type PublicPageReader
 } from "../../apps/api/src/publications.js";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -856,6 +856,21 @@ describe("the public read merges the pieces in, and serves the page without them
     expect(runHasEndGame).toHaveBeenCalledTimes(1);
     expect(await application.readPublicDebate(PUBLICATION, { withOneCompany: false })).not.toHaveProperty("advice_line");
     expect(runHasEndGame).toHaveBeenCalledTimes(1);
+  });
+
+  it("asked to say when it cannot be read: copies that fail for a moment still give the first copy with its advice line; on a reviewed page it is unavailable", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const unread = { runHasEndGame: async () => true, readUpdates: async (): Promise<never> => { throw new Error("connection reset"); } };
+    const say = { sayUnavailable: true } as const;
+    expect(await (await readHarness(rows(HEALTHY), () => unread, null, HEALTH)).readPublicDebate(PUBLICATION, say)).toMatchObject({ advice_line: true });
+    const reviewed = await readHarness(rows(HEALTHY), () => ({ ...unread, readOverlay: async () => ({ changed: true, corrections: [] }) }), null, HEALTH);
+    await expect(reviewed.readPublicDebate(PUBLICATION, say)).rejects.toBeInstanceOf(PublicDebateUnavailableError);
+    expect(await reviewed.readPublicDebate(PUBLICATION)).toBeNull();
+    // Only the thing's own rows cannot be read: the page is there, as its plain text with the line, and is not called unavailable.
+    const pieces = await readHarness(() => async (): Promise<never> => { throw new Error("connection reset"); }, () => ({ runHasEndGame: async () => true }), null, HEALTH);
+    const page = await pieces.readPublicDebate(PUBLICATION, say);
+    expect(page).toMatchObject({ advice_line: true });
+    expect(page).not.toHaveProperty("end_game");
   });
 
   it("no readable flag and the question itself fails: the advice line is shown (Ruling 37), on a debate with paths only and never in the list", async () => {

@@ -280,7 +280,7 @@ export type PathPlanCarried = Readonly<{ plan: PathPlan; leftOut: number }>;
  *    count bounds "+ N more" (it is never sent at Start), so room never leaves one out;
  *  - the new menu's paths fill what is left of the list; one asking the words of a carried path on the list goes to "+ N more"
  *    beside the others (the person's own path stays chosen; a menu path off the list is never sent).
- * What names the old menu's paths (picks, combines, the selection, suggestions applied, Undo) cannot carry and goes. New keys
+ * What names the old menu's paths (picks, combines, links, the selection, suggestions applied, Undo) cannot carry and goes. New keys
  * from the plan's own counter, so no key of the old plan is met again.
  */
 export function pathPlanWithOwnFrom(fresh: PathPlan, old: PathPlan): PathPlanCarried {
@@ -290,7 +290,11 @@ export function pathPlanWithOwnFrom(fresh: PathPlan, old: PathPlan): PathPlanCar
   const sent = new Set<string>();
   let leftOut = 0;
   const ownOf = (question: string): PlanViewpoint => ({ key: keys.own(), source: { kind: "OWN" }, title: null, question, angleId: null });
-  const carried = (path: PlanPath): PlanPath | null => {
+  const carried = (listed: PlanPath): PlanPath | null => {
+    const seen = adopted(listed);
+    // Linked paths whose words an AI is writing over the person's own: theirs are what they typed.
+    const theirs = seen.wording === "WRITING" ? seen.linked?.own : undefined;
+    const path: PlanPath = theirs === undefined ? seen : { ...seen, title: theirs.title, question: theirs.question, wording: "PERSON" };
     const typed = path.viewpoints.filter((viewpoint) => viewpoint.source.kind === "OWN");
     const rewritten = path.wording === "PERSON";
     if (typed.length === 0 && !rewritten) return null;

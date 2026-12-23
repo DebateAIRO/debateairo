@@ -39,7 +39,7 @@ function docOf(plan: PathPlan): SavedQuestionDoc {
   };
   return savedDocOf({ kept, reading: {
     check: { ref: "chk.sig" }, menu: signedMenu(NUCLEAR_MENU), lateLists: [], end: "READY", checkedLine: Q, readingLevel: "background",
-    language: { code: "en", name: "English" }, seats: 4
+    language: { code: "en", name: "English" }, seats: 4, listsAsked: true, listsFor: null
   } });
 }
 const wire = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;

@@ -339,6 +339,16 @@ describe("(c) the writing failed: nothing else is lost", () => {
     expect(text()).not.toMatch(/END_GAME|RUNNER_|Writing what you asked for|You asked for/u);
   });
 
+  it("some of the quota used, and it can go on: what the AIs already found is kept, said over those very paths", async () => {
+    const runId = END_GAME_FAILED.runRef;
+    harness.run = RunProjectionSchema.parse({ ...endGameFailedRunOf(), quota_used: "SOME", continuable: true });
+    await mountMap(1600, runId);
+    expect(text()).toContain(CATALOG["v4.failed.stoppedKept"]);
+    expect(text()).not.toContain(CATALOG["v4.debate.failedSomeTaken"]);
+    const kept = [...page().querySelectorAll("p")].find((line) => flat(line) === CATALOG["v4.failed.stoppedKept"])!;
+    expect(follows(kept, page().querySelector("[data-failed-paths]")!)).toBe(true);
+  });
+
   it("another failure shows today's page, whatever paths its read carries", async () => {
     const runId = END_GAME_FAILED.runRef;
     harness.run = RunProjectionSchema.parse({ ...endGameFailedRunOf(), terminal_reason: "RUNNER_EXECUTION_FAILED:PROVIDER_CALL_FAILED" });
