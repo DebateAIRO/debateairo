@@ -92,6 +92,7 @@ describe("a line that waits too long", () => {
     // The site was away from 14:15; the one waiting now began at 15:00.
     expect(await minutes(70, 71, () => [1, 60], true)).toEqual([[70, "raised TEN_MINUTES"], [70, "over"], [70, "email TEN_MINUTES"]]);
     expect(await spells()).toEqual([{ open: false, items_most: 1 }, { open: true, items_most: 1 }]);
+    expect((await notices()).map(({ level }) => level)).toEqual(["TEN_MINUTES", "TEN_MINUTES"]);
   });
 
   it("keeps each kind's spells apart", async () => {
