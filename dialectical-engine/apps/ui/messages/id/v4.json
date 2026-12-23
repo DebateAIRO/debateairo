@@ -1485,6 +1485,7 @@
   "v4.cards.full": "You can have 5 debates and digs running at once, and {count} are running now. Untick some cards to start.",
   "v4.cards.digging.other": "{count} of {total} digs started. “{card}” did not: someone is already digging into it.",
   "v4.cards.dug.other": "{count} of {total} digs started. “{card}” did not: it was already dug, and its path is on the page now.",
+  "v4.cards.started.other": "{count} of {total} digs started.",
   "v4.digPaths.overlap": "“{a}” dan “{b}” tumpang tindih. Telusuri sebagai satu jalur?",
   "v4.digPaths.overlapCombine": "Gabungkan",
   "v4.digPaths.keepApart": "Biarkan terpisah",

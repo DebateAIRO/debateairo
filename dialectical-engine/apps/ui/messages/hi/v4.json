@@ -1524,6 +1524,8 @@
   "v4.cards.digging.other": "{count} of {total} digs started. “{card}” did not: someone is already digging into it.",
   "v4.cards.dug.one": "{count} of {total} digs started. “{card}” did not: it was already dug, and its path is on the page now.",
   "v4.cards.dug.other": "{count} of {total} digs started. “{card}” did not: it was already dug, and its path is on the page now.",
+  "v4.cards.started.one": "{count} of {total} digs started.",
+  "v4.cards.started.other": "{count} of {total} digs started.",
   "v4.digPaths.overlap": "“{a}” और “{b}” एक-दूसरे से मिलते-जुलते हैं। इनकी एक साथ गहरी खोज करें?",
   "v4.digPaths.overlapCombine": "मिलाएँ",
   "v4.digPaths.keepApart": "अलग रखें",

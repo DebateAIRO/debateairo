@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { I } from "@/components/ui/kit";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 
@@ -10,8 +11,10 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
  * sentence already says that nothing started and nothing was used. The ask page draws it above its buttons, where a refusal would stand;
  * a dig's note (V4DigUndo.tsx) draws it in its place of the outcome, in its own small type, so it is made of spans there.
  */
-export function V4OneCompanyNotice({ kind, busy = false, afterReading = false, onStart, onLater, catalog }: Readonly<{
+export function V4OneCompanyNotice({ kind, about = null, busy = false, afterReading = false, onStart, onLater, catalog }: Readonly<{
   kind: "ask" | "dig";
+  /** Under a dig's notice, before its buttons: the cards it speaks of, where one notice holds for several digs of one press. */
+  about?: ReactNode;
   /**
    * The ask comes after the reading step (its question was read, whichever button sends it): reading the question was already counted,
    * so the body says only that the debate has not started yet, nothing about the quota. Absent or false: a first ask's body, as before.
@@ -33,6 +36,7 @@ export function V4OneCompanyNotice({ kind, busy = false, afterReading = false, o
         {/* The note's own ink: the kit's bold (.b) sets the page's, which cannot be read on the note's ground. */}
         <b>{title}</b>
         <span>{body}</span>
+        {about}
         <span className="row g8">
           <button type="button" className="m4UndoBtn" data-one-company-start="" aria-busy={busy ? "true" : undefined}
             aria-disabled={busy ? "true" : undefined} onClick={start}>{t(catalog, "v4.oneCompany.ask.start")}</button>

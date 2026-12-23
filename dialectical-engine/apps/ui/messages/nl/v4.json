@@ -1524,6 +1524,8 @@
   "v4.cards.digging.other": "{count} of {total} digs started. “{card}” did not: someone is already digging into it.",
   "v4.cards.dug.one": "{count} of {total} digs started. “{card}” did not: it was already dug, and its path is on the page now.",
   "v4.cards.dug.other": "{count} of {total} digs started. “{card}” did not: it was already dug, and its path is on the page now.",
+  "v4.cards.started.one": "{count} of {total} digs started.",
+  "v4.cards.started.other": "{count} of {total} digs started.",
   "v4.digPaths.overlap": "“{a}” en “{b}” overlappen. Als één geheel verdiepen?",
   "v4.digPaths.overlapCombine": "Samenvoegen",
   "v4.digPaths.keepApart": "Gescheiden houden",

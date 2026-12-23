@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { contractClient } from "@/lib/contractClient";
 import { publicDigParentKey } from "./publicDig";
 import { useDigUndo } from "./digUndo";
-import { runningNow } from "./severalDigs";
+import { runningNow, severalFit } from "./severalDigs";
 
 /*
  * The cards a person ticked under the main question of a public debate, for as long as the page is open: they stay ticked while another
@@ -47,24 +47,37 @@ export function useCardTicks(publicRef: string, cards: readonly string[]): CardT
 /** The newest rows of the person's own list: more debates than one person can have open at once. */
 const OWN_ROWS = 30;
 
+/** How often the count is read again while it is what keeps Start off. */
+const FULL_READ_EVERY_MS = 10_000;
+
 /**
- * How many debates and digs the person has running now, read while `wanted`, again at each change of `round`, and when the tab is shown
- * again; null until a read answers.
+ * How many debates and digs the person has running now, for a press of `ticked` cards; null until a read answers. Read once two cards are
+ * ticked, again at each change of `round` and when the tab is shown again; and, while there is no room for the ticked ones, every few
+ * seconds with the tab shown, so Start comes back by itself once enough of them have finished.
  */
-export function useRunningNow(wanted: boolean, round: string): number | null {
+export function useRunningNow(ticked: number, round: string): number | null {
   const [running, setRunning] = useState<number | null>(null);
+  const wanted = ticked > 1;
+  const full = wanted && !severalFit(running, ticked);
+  const readNow = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (!wanted) return undefined;
     let here = true;
+    let reading = false;
     const read = async (): Promise<void> => {
+      if (reading) return;
+      reading = true;
       try {
         const index = await contractClient.readAnswerIndex(OWN_ROWS, 0);
         if (here) setRunning(runningNow(index));
       } catch {
         // Not known: nothing is said of it, and the server alone decides.
         if (here) setRunning(null);
+      } finally {
+        reading = false;
       }
     };
+    readNow.current = () => void read();
     const back = (): void => {
       if (document.visibilityState === "visible") void read();
     };
@@ -72,8 +85,16 @@ export function useRunningNow(wanted: boolean, round: string): number | null {
     document.addEventListener("visibilitychange", back);
     return () => {
       here = false;
+      readNow.current = null;
       document.removeEventListener("visibilitychange", back);
     };
   }, [wanted, round]);
+  useEffect(() => {
+    if (!full) return undefined;
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") readNow.current?.();
+    }, FULL_READ_EVERY_MS);
+    return () => clearInterval(timer);
+  }, [full]);
   return running;
 }

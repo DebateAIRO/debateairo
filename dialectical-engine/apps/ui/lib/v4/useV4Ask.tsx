@@ -658,7 +658,8 @@ export function useV4Ask(input: Readonly<{
         const fresh = await readAskRoom(contractClient, askRoomQuery());
         const shown = fresh === null ? waitingRoomOf(exc) : fresh;
         setRoom(shown);
-        return shown?.room === "ALREADY_WAITING"
+        // A dig's page has no room notice: the server's own code is reason enough for the sentence there.
+        return dig || shown?.room === "ALREADY_WAITING"
           ? refused(t(now.catalog, "v4.askError.alreadyWaiting"), { code: "ALREADY_WAITING" })
           : refused(requestFailureMessage("DEBATE_CREATE", exc, now.newDebateCatalog));
       }

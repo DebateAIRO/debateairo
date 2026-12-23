@@ -114,8 +114,8 @@ export function V4SeveralCards({ questions, ticks, onOpen, onDigOne, catalog, lo
   const publicRef = actions?.publicRef ?? "";
   const waiting = cards.map(({ card }) => waitingPublicDig(entries, publicRef, card)).find((entry) => entry !== null) ?? null;
   const many = ticked.length > 1;
-  // Read again once the digs of a press have their answers: more of them are running then.
-  const running = useRunningNow(many, `${publicRef}#${waiting === null ? "" : String(waiting.id)}`);
+  // Read again at each tick, and once the digs of a press have their answers: more of them are running then.
+  const running = useRunningNow(ticked.length, `${publicRef}#${waiting === null ? "" : String(waiting.id)}#${ticked.join(",")}`);
   // The button goes with the ticks once the digs have started: focus that was on it stays with the list.
   const startFocus = useFocusHandOff(many, () => list.current?.focus({ preventScroll: true }));
   const start = actions?.startSeveral;

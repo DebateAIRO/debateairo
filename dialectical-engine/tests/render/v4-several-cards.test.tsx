@@ -16,6 +16,7 @@ const lane = vi.hoisted(() => ({
   submit: vi.fn(),
   readPublicDebate: vi.fn(),
   readAnswerIndex: vi.fn(),
+  readRun: vi.fn(),
   digBrief: vi.fn(async (): Promise<unknown> => ({ source: "NONE" })),
   ensureConsent: vi.fn(async () => true),
   signedIn: true,
@@ -31,7 +32,7 @@ const client = vi.hoisted(() => ({
   readOwnPublicDebate: async () => ({ run_id: null }),
   readPublicDebate: (...args: unknown[]) => lane.readPublicDebate(...args),
   readAnswerIndex: (...args: unknown[]) => lane.readAnswerIndex(...args),
-  readRun: async () => ({ state: "RUNNING", hold_until: null }),
+  readRun: (...args: unknown[]) => lane.readRun(...args),
   readRunAnswer: async () => { throw new Error("not settled"); },
   digBrief: () => lane.digBrief(),
   readReadingLevel: async () => ({ reading_level: "plain" }),
@@ -51,6 +52,7 @@ import { PublicDebatePageClient } from "../../apps/ui/app/public/debate/[id]/Pub
 import { DIG_STARTED_SHOWN_MS, DIG_UNDO_MS, readDigUndo, resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
 import { resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
 import { PUBLIC_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
+import { rulesFor, stylesheet } from "./kbd-r4-e-css.js";
 import { holdSessionCookies } from "../support/sessionCookie.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -126,6 +128,7 @@ beforeEach(() => {
   lane.ensureConsent = vi.fn(async () => true);
   lane.readPublicDebate = vi.fn(async () => page());
   lane.readAnswerIndex = vi.fn(async () => openRuns());
+  lane.readRun = vi.fn(async () => ({ state: "RUNNING", hold_until: null }));
   answers({});
 });
 afterEach(async () => {
@@ -291,6 +294,41 @@ describe("one press", () => {
     expect(lane.submit).toHaveBeenCalledTimes(2);
   });
 
+  it("two presses whose consent ends together start one set", async () => {
+    const answered: ((yes: boolean) => void)[] = [];
+    lane.ensureConsent = vi.fn(() => new Promise<boolean>((resolve) => { answered.push(resolve); }));
+    await mount();
+    await tick("o:0", "w");
+    await click(startButton());
+    // Another place is read meanwhile; back on the list, the button is a new one.
+    await click(find("[data-several-card='o:2'] [data-public-open]"));
+    await click(find(".mp-pCrumb"));
+    await click(startButton());
+    expect(answered.length).toBeGreaterThan(0);
+    await act(async () => { for (const answer of answered) answer(true); });
+    await flush();
+    await undoRunsOut();
+    expect(lane.submit).toHaveBeenCalledTimes(2);
+  });
+
+  it("a card already going from its own box, when the consent of both presses ends together: it goes once, and the set does not start", async () => {
+    let answer: (yes: boolean) => void = () => undefined;
+    lane.ensureConsent = vi.fn(() => new Promise<boolean>((resolve) => { answer = resolve; }));
+    await mount();
+    await tick("o:0");
+    await click(find("[data-several-one]"));
+    await click(find("[data-dig-brief-start]"));
+    await click(find(".mp-pCrumb"));
+    await tick("w");
+    await click(startButton());
+    await act(async () => { answer(true); });
+    await flush();
+    await undoRunsOut();
+    expect(placesSent().map((parent) => (parent as { places: string[] }).places)).toEqual([["o:0"]]);
+    // The other card is still ticked, to be pressed again.
+    expect(ticked()).toEqual(["w"]);
+  });
+
   it("the note goes with the person when they open another place, and the digs still start", async () => {
     await mount();
     await tick("o:0", "w");
@@ -364,9 +402,32 @@ describe("what could not start", () => {
     await press("o:0", "o:1", "w");
     const lines = [...notes()[0]!.querySelectorAll("[data-several-outcome] > span")].map((line) => line.textContent);
     expect(lines).toHaveLength(2);
-    expect(lines[0]).toMatch(/^Started \d\d:00\. You can leave this page\.$/u);
-    expect(lines[1]).toMatch(/^Drivers were not asked\., .+Your quota does not cover this dig\.$/u);
+    expect(lines[0]).toBe("1 of 3 digs started.");
+    expect(lines[1]).toMatch(/^Drivers were not asked\..+Your quota does not cover this dig\.$/u);
+    // Each card on a line of its own; the reason they share is said once.
+    expect(notes()[0]!.querySelectorAll("[data-several-refused] b")).toHaveLength(2);
     expect(ticked()).toEqual(["o:1", "w"]);
+  });
+
+  it("none started, for another reason: said as none", async () => {
+    const quota = { kind: "REFUSED", message: "Your quota does not cover this dig." };
+    answers({ "o:0": quota, "o:1": quota });
+    await mount();
+    await press("o:0", "o:1");
+    expect(notes()[0]!.querySelector("[data-several-started]")!.textContent).toBe("0 of 2 digs started.");
+  });
+
+  it("the line of waiting ones is taken: that dig says so in the server's own reason, and the one that waits in line counts as going", async () => {
+    // The server puts a dig past the person's five in line, one at a time; a further one is refused.
+    const inLine = V4["v4.askError.alreadyWaiting"]!;
+    answers({ "o:1": { kind: "REFUSED", message: inLine, code: "ALREADY_WAITING" } });
+    lane.readRun = vi.fn(async () => ({ state: "WAITING", hold_until: null }));
+    await mount();
+    await press("o:0", "o:1");
+    expect(notes()[0]!.querySelector("[data-several-started]")!.textContent).toBe("1 of 2 digs started.");
+    expect(notes()[0]!.querySelector("[data-several-refused]")!.textContent).toBe(`Drivers were not asked.${inLine}`);
+    expect(find("[data-several-card='o:0'] [data-public-dig-card]")!.textContent).toContain(V4["v4.state.WAITING.noTime"]!);
+    expect(find("[data-several-card='o:0'] [data-public-dig-card]")!.textContent).not.toContain(V4["v4.state.LOOKING"]!);
   });
 
   it("all of them taken: none started is said as none", async () => {
@@ -376,7 +437,7 @@ describe("what could not start", () => {
     expect([...notes()[0]!.querySelectorAll("[data-several-taken]")].map((line) => line.textContent!.slice(0, 20))).toEqual(["0 of 2 digs started.", "0 of 2 digs started."]);
   });
 
-  it("only one company's AIs can be reached: each held dig says so with its card, and starts alone when the person says so", async () => {
+  it("only one company's AIs can be reached: a held dig says so with its card, and goes again when the person says so", async () => {
     const held = { kind: "STOPPED", oneCompany: { args: ["x"] } };
     answers({ "o:1": held });
     await mount();
@@ -390,6 +451,60 @@ describe("what could not start", () => {
     expect(placesSent()).toEqual([{ public_ref: PUBLIC_REF, places: ["o:1"], mode: "quick" }]);
     expect(notes()[0]!.querySelector("[data-several-held]")).toBeNull();
     expect(notes()[0]!.querySelector("[data-several-started]")).not.toBeNull();
+  });
+
+  for (const [locale, count] of [["en", 3], ["en", 5], ["ro", 5]] as const) {
+    it(`${String(count)} digs held for one company (${locale}): the notice is said once, names each card once, and one press answers for all`, async () => {
+      const v4 = messages("v4", locale);
+      const cards = ["o:0", "o:1", "o:2", "o:3", "w"].slice(0, count);
+      const held = Object.fromEntries(cards.map((card) => [card, { kind: "STOPPED", oneCompany: { args: ["x"] } }]));
+      answers(held);
+      await mount(page(), v4, locale);
+      await press(...cards);
+      const note = notes()[0]!;
+      expect(note.querySelectorAll("[data-one-company-notice]")).toHaveLength(1);
+      expect(note.querySelectorAll("[data-several-held] [data-ai-generated]")).toHaveLength(count);
+      expect(note.textContent!.split(v4["v4.oneCompany.dig.body"]!)).toHaveLength(3); // on screen, and read out
+      // None was refused and none started: the notice alone says it.
+      expect(note.querySelector("[data-several-started]")).toBeNull();
+      // "Try again later" leaves them all ticked; the notice may come again.
+      await click(note.querySelector<HTMLElement>("[data-one-company-later]"));
+      expect(notes()).toHaveLength(0);
+      expect(ticked()).toHaveLength(count);
+      await click(startButton());
+      await undoRunsOut();
+      await arrive();
+      answers({});
+      await click(notes()[0]!.querySelector<HTMLElement>("[data-one-company-start]"));
+      await arrive();
+      expect(placesSent().map((parent) => (parent as { places: string[] }).places)).toEqual(cards.map((card) => [card]));
+      expect(host!.querySelectorAll("[data-several-card] [data-public-dig-card]")).toHaveLength(count);
+    });
+  }
+
+  it("a mix of all: how many started, each reason with its cards, then the notice", async () => {
+    answers({ "o:1": { kind: "REFUSED", message: "Your quota does not cover this dig." }, "o:2": { kind: "STOPPED", oneCompany: { args: ["x"] } } });
+    await mount();
+    await press("o:0", "o:1", "o:2");
+    expect([...notes()[0]!.querySelector("[data-several-outcome]")!.children].map((line) => Object.keys((line as HTMLElement).dataset)[0]))
+      .toEqual(["severalStarted", "severalRefused", "severalHeld"]);
+    expect(notes()[0]!.querySelector("[data-several-started]")!.textContent).toBe("1 of 3 digs started.");
+  });
+
+  it("a note taller than its room scrolls inside: the keyboard can stand on its words, and Close comes right after them", async () => {
+    const tall = vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(function (this: Element) { return this.matches("[data-several-outcome]") ? 700 : 0; });
+    answers({ "o:0": DIGGING, "o:1": DIGGING });
+    await mount();
+    await press("o:0", "o:1");
+    const words = notes()[0]!.querySelector<HTMLElement>("[data-several-outcome]")!;
+    expect(notes()[0]!.classList.contains("mp-sPress")).toBe(true);
+    expect(words.tabIndex).toBe(0);
+    const stops = [...notes()[0]!.querySelectorAll<HTMLElement>("button, [tabindex='0']")];
+    expect(stops.map((one) => one.textContent).at(-1)).toBe(V4["v4.dig.close"]);
+    expect(words.contains(stops.at(-1)!)).toBe(false);
+    tall.mockRestore();
+    await act(async () => { window.dispatchEvent(new Event("resize")); });
+    expect(words.getAttribute("tabindex")).toBeNull();
   });
 
   it("the debate was hidden meanwhile: it leaves the screen at once, ticks or not, and the note keeps the reason", async () => {
@@ -436,6 +551,59 @@ describe("five at once", () => {
     expect(lane.submit).not.toHaveBeenCalled();
     await tick("o:1");
     expect(find("[data-several-full]")).toBeNull();
+  });
+
+  it("a wait with the button off is read again every ten seconds, not with the tab hidden, until there is room", async () => {
+    let shown: DocumentVisibilityState = "visible";
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockImplementation(() => shown);
+    lane.readAnswerIndex = vi.fn(async () => openRuns("RUNNING", "RUNNING", "RUNNING", "RUNNING"));
+    await mount();
+    await tick("o:0", "o:1");
+    await arrive();
+    expect(lane.readAnswerIndex).toHaveBeenCalledTimes(1);
+    const pass = async (ms: number): Promise<void> => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); await arrive(); };
+    await pass(10_000);
+    expect(lane.readAnswerIndex).toHaveBeenCalledTimes(2);
+    expect(startButton()!.getAttribute("aria-disabled")).toBe("true");
+    shown = "hidden";
+    await pass(60_000);
+    expect(lane.readAnswerIndex).toHaveBeenCalledTimes(2);
+    shown = "visible";
+    // All four are over.
+    lane.readAnswerIndex = vi.fn(async () => openRuns());
+    await pass(10_000);
+    expect(find("[data-several-full]")).toBeNull();
+    expect(startButton()!.getAttribute("aria-disabled")).toBeNull();
+    // With room, nothing is asked on a clock any more.
+    await pass(60_000);
+    expect(lane.readAnswerIndex).toHaveBeenCalledTimes(1);
+    visibility.mockRestore();
+  });
+
+  it("each further tick reads the count again", async () => {
+    await mount();
+    await tick("o:0", "o:1");
+    await arrive();
+    lane.readAnswerIndex = vi.fn(async () => openRuns("RUNNING", "RUNNING", "RUNNING"));
+    await tick("o:2");
+    await arrive();
+    expect(lane.readAnswerIndex).toHaveBeenCalledTimes(1);
+    expect(find("[data-several-full]")!.textContent).toContain("3 are running now");
+  });
+
+  it("the count is read again when a press has its answers, with the same cards still ticked", async () => {
+    const quota = { kind: "REFUSED", message: "Your quota does not cover this dig." };
+    answers({ "o:0": quota, "o:1": quota });
+    await mount();
+    await tick("o:0", "o:1");
+    await arrive();
+    await click(startButton());
+    await arrive();
+    lane.readAnswerIndex = vi.fn(async () => openRuns("RUNNING", "RUNNING", "RUNNING", "RUNNING"));
+    await undoRunsOut();
+    await arrive();
+    expect(ticked()).toEqual(["o:0", "o:1"]);
+    expect(find("[data-several-full]")!.textContent).toContain("4 are running now");
   });
 
   it("with three running, two more fit", async () => {
@@ -527,5 +695,17 @@ describe("a page that changes while cards are ticked", () => {
     await click(find("[data-several-clear]"));
     await arrive();
     expect(host!.textContent).toContain(changed.question);
+  });
+});
+
+describe("the note's height (the stylesheet; jsdom draws nothing)", () => {
+  const map = stylesheet("design/screens/12-map.css");
+  it("never passes the window, less the foot it stands on and the run bar's room", () => {
+    const [rule] = rulesFor(map, ".toast.mp-sPress");
+    expect(rule!.body).toContain("max-height:min(70dvh,calc(100dvh - 48px - var(--run-dock-room,0px)))");
+  });
+  it("scrolls its words, not itself, so Close stays in view", () => {
+    expect(rulesFor(map, ".mp-sPress > .row")[0]!.body).toContain("min-height:0");
+    expect(rulesFor(map, ".mp-sPressText")[0]!.body).toMatch(/min-height:0;overflow-y:auto/u);
   });
 });
