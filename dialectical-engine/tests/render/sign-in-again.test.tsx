@@ -23,8 +23,8 @@ import { V4MakePublic } from "../../apps/ui/components/v4/V4MakePublic.js";
 import { V4PrivateCopyDelete } from "../../apps/ui/components/v4/V4PrivateCopyDelete.js";
 import { codesCardDue, codesCardOwed } from "../../apps/ui/lib/codesCardLater.js";
 import { askSignInAgain, GOES_BY_ITSELF_MS, goesByItself, signInWasDeclinedSince, throughSignIn, whoIsSignedIn, type SignInAnswer } from "../../apps/ui/lib/signInAgain.js";
-import { heldSessionCookie } from "../../apps/ui/lib/contractClient.js";
-import { pageLoaded } from "../../apps/ui/lib/pageAccount.js";
+import { contractClient, heldSessionCookie } from "../../apps/ui/lib/contractClient.js";
+import { accountOfPage, pageFetch, pageLoaded } from "../../apps/ui/lib/pageAccount.js";
 import { confirmationRanOut, signInHasEnded } from "../../apps/ui/lib/signInEnded.js";
 import { digCheckReadOf } from "../../tools/v4-mock-api/dig-check-seed.js";
 import { holdSessionCookies } from "../support/sessionCookie.js";
@@ -989,6 +989,54 @@ describe("the dialog", () => {
     await signsIn("OWNER");
     expect(await sent).toBe("refused");
     expect(sends).toHaveBeenCalledTimes(1);
+  });
+
+  it("a page opened by nobody: whoever signs in meanwhile, what was pressed before does not go by itself, and the next press does", async () => {
+    signedIn(null);
+    pageLoaded(heldSessionCookie, HERE);
+    const { sends } = await showPage();
+    await press("[data-go]");
+    expect(dialog()!.getAttribute("data-sign-in-again")).toBe("SIGNED_OUT");
+    // Another part of the page reads who that is first, so the page is theirs before the dialog looks.
+    signedIn("OTHER");
+    await contractClient.readSession();
+    expect(accountOfPage()).toBe(ACCOUNT.OTHER);
+    await act(async () => { announceSessionChange(); });
+    await settle();
+    expect(dialog()!.getAttribute("data-sign-in-again")).toBe("PRESS_AGAIN");
+    expect(sends).toHaveBeenCalledTimes(1);
+    await press("[data-sign-in-again-close]");
+    await press("[data-go]");
+    expect(sends).toHaveBeenCalledTimes(2);
+  });
+
+  it("the page's person was never known: its other requests wait too, until the person has read that they are to press again", async () => {
+    net.session = () => new Response(null, { status: 503 });
+    await showPage();
+    net.session = sessionAnswer;
+    await endAndPress();
+    await signsIn("OWNER");
+    expect(dialog()!.getAttribute("data-sign-in-again")).toBe("PRESS_AGAIN");
+    expect((await pageFetch("/api/v1/runs")).status).toBe(401);
+    expect(net.asked).not.toContain("GET /api/v1/runs");
+    await press("[data-sign-in-again-close]");
+    expect(accountOfPage()).toBe(ACCOUNT.OWNER);
+    await pageFetch("/api/v1/runs");
+    expect(net.asked).toContain("GET /api/v1/runs");
+  });
+
+  it("the person moves to another page with another account signed in by now: the page is loaded anew; with their own it is not", async () => {
+    const loadAnew = vi.fn();
+    const { host, root } = await mount(<SignInAgainHost catalog={HOST_WORDS} loadAnew={loadAnew} />);
+    cleanups.push(() => unmount(root, host));
+    await settle();
+    const moves = async (path: string) => { nav.path = path; await act(async () => { root.render(<SignInAgainHost catalog={HOST_WORDS} loadAnew={loadAnew} />); }); await settle(); };
+    signedIn("OWNER");
+    await moves("/settings");
+    expect(loadAnew).not.toHaveBeenCalled();
+    signedIn("OTHER");
+    await moves("/debates");
+    expect(loadAnew).toHaveBeenCalledTimes(1);
   });
 
   it("the tab was hidden for an hour: nothing goes by itself, the page says to press again, and that press goes", async () => {

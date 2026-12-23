@@ -3,7 +3,7 @@
 import { createContractClient } from "@debateai/contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createRecoveryFetch, createSameOriginFetch } from "../../apps/ui/lib/contractClient.js";
-import { accountOfPage, pageLoaded, pageMustLoadAnew, pageOwnerIsOpen, pageTakenOver, sendAsThisPage, sessionNamed, throughPageDoor } from "../../apps/ui/lib/pageAccount.js";
+import { accountOfPage, noteSessionAnswer, pageLoaded, pageMustLoadAnew, pageOwnerIsOpen, pageTakenOver, sendAsThisPage, sessionNamed, throughPageDoor } from "../../apps/ui/lib/pageAccount.js";
 
 /*
  * Whose an open page is, and the one door every request of it goes through (apps/ui/lib/pageAccount.ts). The browser below holds one session
@@ -117,6 +117,21 @@ describe("a page opened by somebody signed in", () => {
     expect(sent).toEqual([]);
   });
 
+  it("the page's own person gets yet another session while the server is being asked: asked again, and the request goes", async () => {
+    signIn(ANA);
+    who.mockImplementationOnce(async () => { signIn(ANA); return Response.json({ asker_id: ANA }); });
+    expect(await ask()).toBe(204);
+    expect(sent).toEqual([`/v1/runs as ${ANA}`]);
+  });
+
+  it("the server cannot say for a moment (503): a lost connection, not a sign-out", async () => {
+    signIn(ANA);
+    who.mockImplementationOnce(async () => new Response(null, { status: 503 }));
+    expect(await ask()).toBe("NETWORK");
+    expect(sent).toEqual([]);
+    expect(await ask()).toBe(204);
+  });
+
   it("nobody signed in any more: the request goes to the API, which refuses it", async () => {
     cookie = null;
     expect(await ask()).toBe(204);
@@ -155,6 +170,15 @@ describe("a page whose person was never named", () => {
     expect(await ask()).toBe(204);
     sessionNamed(cookie, ANA);
     expect([accountOfPage(), pageOwnerIsOpen()]).toEqual([ANA, false]);
+  });
+
+  it("an answer that names the next person, asked for while the first was still here, does not make the page theirs", async () => {
+    const first = signIn(ANA);
+    open();
+    signIn(MARIA);
+    await noteSessionAnswer(first, Response.json({ asker_id: MARIA }));
+    expect(accountOfPage()).toBeNull();
+    expect(await ask()).toBe(401);
   });
 
   it("another session: nothing leaves whoever it is, for nothing can tell the two apart", async () => {
@@ -221,6 +245,13 @@ describe("the pages where one signs in are nobody's", () => {
     sessionNamed(cookie, ANA);
     signIn(MARIA);
     expect(await ask()).toBe(204);
+  });
+
+  it("also when the server never said who that was", async () => {
+    signIn(ANA);
+    open("/login");
+    signIn(MARIA);
+    expect([await ask(), asked]).toEqual([204, 0]);
   });
 
   it("a page whose name only begins alike is somebody's", async () => {

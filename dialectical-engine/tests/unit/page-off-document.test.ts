@@ -34,6 +34,17 @@ describe("taking a page out of the document", () => {
     expect((globalThis as { ran?: number }).ran ?? 1).toBe(1);
   });
 
+  it("its places are put back, which a browser forgets for a part that is out of the document", () => {
+    const page = document.getElementById("page")!;
+    page.scrollTop = 40;
+    page.scrollLeft = 7;
+    const putBack = takePageOff("#keep");
+    page.scrollTop = 0;
+    page.scrollLeft = 0;
+    putBack();
+    expect([page.scrollTop, page.scrollLeft]).toEqual([40, 7]);
+  });
+
   it("a dialog of the page that ends meanwhile is let go of, and does not come back", () => {
     const menu = document.getElementById("menu")!;
     const putBack = takePageOff("#keep");
