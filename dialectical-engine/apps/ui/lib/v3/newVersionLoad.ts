@@ -158,10 +158,15 @@ export function useWordsKeptForNewVersion(active: boolean, root: Readonly<{ curr
 
 const WRITTEN = "textarea, input, select, [contenteditable]:not([contenteditable=false])";
 const NOT_WRITTEN = /^(?:hidden|checkbox|radio|button|submit|reset|image|range|color|file)$/u;
-/** A dig's box holds answers that are ticks, not words; an open dialog or drawer is something the person is in the middle of. */
-const OPEN = "[data-public-dig], [data-dig-brief], [role=dialog], [role=alertdialog], dialog[open]";
-/** The site's one Undo note while it counts or sends (V4UndoNote, V4MapUndoNote). */
-const UNDO_RUNNING = ".v4Undo-counting, .v4Undo-sending, .m4Undo-counting, .m4Undo-sending";
+/**
+ * What the person has open or was given, and a load would take away: a dig's box (its answers are ticks, not words), cards ticked to dig,
+ * a dialog or a drawer, the words of a box that went from the page (shown to be copied), a question the page waits on, and the Undo note
+ * in any state: once the wait is over it says what became of the press.
+ */
+const OPEN = "[data-public-dig], [data-dig-brief], [data-several-ticked], [role=dialog], [role=alertdialog], dialog[open], "
+  + "[data-dig-typed-kept], [data-one-company-notice], .v4Undo, .m4Undo";
+/** The same note where it goes with the person to the next page inside the site, and a full load would lose what it holds. */
+const NOTE_TRAVELS = ".v4Undo-counting, .v4Undo-sending, .m4Undo-counting, .m4Undo-sending, .m4Undo [data-dig-typed-kept], .m4Undo [data-one-company-notice]";
 
 function writtenIn(field: Element): boolean {
   if (field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement) {
@@ -177,7 +182,7 @@ function asksBeforeLeaving(): boolean {
 
 /** Leaving: a move inside the site keeps what is outside the page itself (the helper's box) and what waits to be sent; a full load does not. */
 export function holdsOnLeaving(): boolean {
-  if (writesInFlight() > 0 || document.querySelector(UNDO_RUNNING) !== null || asksBeforeLeaving()) return true;
+  if (writesInFlight() > 0 || document.querySelector(NOTE_TRAVELS) !== null || asksBeforeLeaving()) return true;
   const page = document.getElementById("main-content");
   return [...document.querySelectorAll(WRITTEN)].some((field) => page?.contains(field) !== true && writtenIn(field));
 }

@@ -73,6 +73,10 @@ describe("a read was refused", () => {
     ["a password", <input key="a" type="password" defaultValue="made up" />, "input"],
     ["a dig's open box, with no word in it", <section key="a" data-public-dig=""><button type="button">The north</button></section>, "section"],
     ["the box of the own map", <section key="a" data-dig-brief=""><button type="button">The north</button></section>, "section"],
+    ["cards ticked to dig", <div key="a" data-several-cards="" data-several-ticked=""><button type="button">Start 2 digs</button></div>, "[data-several-ticked]"],
+    ["the words of a box that went, shown to be copied", <span key="a" data-dig-typed-kept=""><textarea readOnly value="Why not trams?" /></span>, "span"],
+    ["a question the page waits on", <span key="a" data-one-company-notice="dig"><button type="button">Try again later</button></span>, "span"],
+    ["a note that says why a dig did not start", <div key="a" className="toast m4Undo m4Undo-done">We couldn't start this dig.</div>, ".m4Undo"],
     ["an open dialog", <div key="a" role="dialog" aria-label="Report">x</div>, "[role=dialog]"],
     ["a running Undo", <div key="a" className="toast v4Undo v4Undo-counting"><button type="button">Undo</button></div>, ".v4Undo"],
     ["a dig being sent", <div key="a" className="toast m4Undo m4Undo-sending">Starting</div>, ".m4Undo"]
@@ -225,6 +229,17 @@ describe("a link to another page of the site", () => {
     await act(async () => { watch.noteReleaseHeader(releaseOf(NEW_CODE)); });
     for (const link of ["#here", "#part", "#away"]) expect((await follow(link)).target, link).toBeNull();
     expect((await follow("#tab")).target).toBe("_blank");
+  });
+
+  it.each([
+    ["a counting Undo", "toast m4Undo m4Undo-counting", null, null],
+    ["a dig held on a question", "toast m4Undo m4Undo-done", { "data-one-company-notice": "dig" }, null],
+    ["words a dig's note keeps", "toast m4Undo m4Undo-done", { "data-dig-typed-kept": "" }, null],
+    ["a note that only says what happened", "toast m4Undo m4Undo-done", {}, "_top"]
+  ] as const)("%s goes with the person inside the site", async (_what, note, holds, target) => {
+    await open(links, "/public/debate/one", <div className={note}><span {...holds}>x</span></div>);
+    await act(async () => { watch.noteReleaseHeader(releaseOf(NEW_CODE)); });
+    expect((await follow("#other")).target).toBe(target);
   });
 
   it("a waiting dig, a request on its way and words typed beside the page leave the move to the site", async () => {
