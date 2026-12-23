@@ -4,13 +4,15 @@
 // here, as in the outage that leaves one company: the steps are written and checked by the company's own models, another model checking
 // where there is one, with no backup checker. On real PostgreSQL, the REAL runner composed as main.ts composes it on the preview (the
 // path rewrite and its climb switched on), the real closing over the real sources, scripted gates and vendors, one encrypted owner.
+// The points of the debate and of its dig are checked here, in turn by the writer's own company and by another one, all agreeing: no call
+// of the report, of the rewrite or of the update is told a trust word, and none of the dig's own answer that it may sound sure.
 // A debate of several companies keeps today's writer and checker (v2-paths-report, v2-paths-dig-run).
 // Integration suites are skipped by the CI gate: run this file by hand, alone. Every name and question is made up.
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { PostgresDigPicksRepository, PostgresInvestigationReportRunnerRepository, PostgresInvestigationRepository, PostgresStartPathsStore,
   migrate, type Pool, type StoredPathViewpoint, type StoredStartPathSet } from "@debateai/db";
 import { mapPromptContractHash } from "@debateai/map";
-import type { ProviderCallRequest } from "@debateai/providers";
+import { readPromptFrame, type ProviderCallRequest } from "@debateai/providers";
 import { engineContractHash } from "../../apps/runner/src/engine-contracts.js";
 import { closeInvestigation } from "../../apps/runner/src/investigation-close.js";
 import { composeInvestigationClose } from "../../apps/runner/src/investigation-close-sources.js";
@@ -19,8 +21,9 @@ import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL } from "../../app
 import { publicReportRoles } from "../../apps/runner/src/public-contribution.js";
 import { scriptedShapeAnswers } from "../support/debate-shape-harness.js";
 import { CLOSING_RESERVES, contractOf, fittingAnswer, fittingStory, fittingUpdate, satisfiedCheck, type Script } from "../support/investigation-close-world.js";
+import { withPointsChecked } from "../support/one-company-checks.js";
 import { DEEPSEEK, GLM, HAIKU, MIMO, OWNER_CALL_CONCURRENCY, PANEL_REFS, QWEN, previewDebateHarness } from "../support/preview-debate-harness.js";
-import { PATHS_SETTINGS, pathsShapeOf, runPathsDebate, storedPathsOf } from "../support/paths-run-harness.js";
+import { PATHS_SETTINGS, materialOf, pathsShapeOf, runPathsDebate, storedPathsOf } from "../support/paths-run-harness.js";
 import { newGradingReceipt } from "../support/newGradingSettings.js";
 import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
@@ -44,13 +47,28 @@ const DS = "preview:deepseek-v4-1-flash-1017";
 const DS_OLDER = "preview:deepseek-v4-1-flash";
 const DS_OLDER_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash";
 const WITH_OLDER_DEEPSEEK = Object.freeze({ deepinfra: [GLM, DEEPSEEK, DS_OLDER_MODEL, MIMO, QWEN], anthropic: [HAIKU] });
+/** The points' checks, all agreeing: the writer's own company's and another's, in turn. */
+const inTurn = () => {
+  let asked = 0;
+  return (writer: string): string => (asked += 1) % 2 === 1 ? writer : "another-house";
+};
+/** A trust word or the grey mark anywhere in a call's text, and the member that would carry it. */
+const SOUNDS_SURE = /\bSURE(?:_FOR_CASE)?\b|SAME_COMPANY_AGREED/u;
+const TRUST_MEMBER = /\\*"trust\\*":/u;
+/** Both kinds of check are there, on this many points. */
+async function expectCheckedInTurn(runId: string): Promise<void> {
+  const makers = await q(database.pool, `SELECT artifact.maker FROM ledger.node_review AS review
+    JOIN ledger.raw_artifact AS artifact ON artifact.raw_artifact_id = review.review_raw_artifact_ref WHERE review.run_id = $1`, runId);
+  expect(new Set(makers.map((row) => String(row.maker)))).toEqual(new Set(["DeepSeek", "another-house"]));
+}
 const q = (pool: Pool, sql: string, id: string) => pool.query(sql, [id]).then((result) => result.rows);
 
 /** One company's parent path debate (two DeepSeek models), argued once for the file, its investigation open. */
 let parentMade: Promise<Readonly<{ rootId: string; investigationId: string }>> | null = null;
 const parentDebate = () => parentMade ??= (async () => {
-  const run = await runPathsDebate(harness, database.pool, { label: "one-company-final-parent", owner: owner!, oneCompany: true,
-    question: "preview-one-company-final-parent", panelRefs: [DS, DS_OLDER], enabledModels: WITH_OLDER_DEEPSEEK });
+  const run = await withPointsChecked(database.pool, inTurn(), () => runPathsDebate(harness, database.pool, { label: "one-company-final-parent",
+    owner: owner!, oneCompany: true, question: "preview-one-company-final-parent", panelRefs: [DS, DS_OLDER], enabledModels: WITH_OLDER_DEEPSEEK }));
+  await expectCheckedInTurn(run.debate.runId);
   const investigationId = (await new PostgresInvestigationRepository(database.pool).open(owner!.ownerRef, run.debate.runId))!;
   return { rootId: run.debate.runId, investigationId };
 })();
@@ -109,6 +127,12 @@ describe("Write my report on a one-company debate", () => {
     expect(ds.requests.filter((request) => contractOf(request.packet).includes("check"))).toEqual([]);
     expect(older.requests.filter((request) => !contractOf(request.packet).includes("check"))).toEqual([]);
     expect([...ds.requests, ...older.requests].filter((request) => request.callSiteKey.endsWith(":BACKUP"))).toEqual([]);
+    // The points were checked and agreed with: no call is told a word of it, so none may take one as leave to sound sure.
+    for (const request of [...ds.requests, ...older.requests]) {
+      const material = JSON.stringify(readPromptFrame(request.packet).fields);
+      expect(material, request.callSiteKey).not.toMatch(SOUNDS_SURE);
+      expect(material, request.callSiteKey).not.toMatch(TRUST_MEMBER);
+    }
   }, 1_800_000);
 });
 
@@ -137,7 +161,8 @@ describe("a one-company dig's rewrite and the main-answer update it climbs to", 
       ? { gateRefuses: "PROVIDER_NOT_REACHED" } : scripted(request, chat), undefined, undefined, WITH_OLDER_DEEPSEEK);
     const composed = await harness.previewRunner(gates, "resend", { callConcurrency: OWNER_CALL_CONCURRENCY,
       debateShape: { mapContractHash: mapPromptContractHash() }, engine: { engineContractHash: engineContractHash() }, pathRewrite: true });
-    await harness.completedRun(composed, dig, gates);
+    await withPointsChecked(database.pool, inTurn(), () => harness.completedRun(composed, dig, gates));
+    await expectCheckedInTurn(dig.runId);
     const later = gates.requests.filter((request) => ["PATH_REWRITE_WRITER", "PATH_REWRITE_CHECKER", "REPORT_ANSWER", "REPORT_ANSWER_CHECK", "SUGGESTIONS"]
       .includes(request.kind));
     // The rewrite and the update were asked, every one of them of the company's own models, none of Haiku's or GLM's.
@@ -149,6 +174,20 @@ describe("a one-company dig's rewrite and the main-answer update it climbs to", 
     expect(rewrites.map((row) => row.outcome)).toEqual(["READY"]);
     const updates = await q(database.pool, "SELECT trigger_kind, outcome FROM identity.main_answer_update WHERE trigger_run_id=$1", dig.runId);
     expect(updates).toEqual([{ trigger_kind: "PATH_REWRITE", outcome: "READY" }]);
+    // The rewrite and the update are told no trust word; the dig's own main answer and story only that a checked point is still argued.
+    const told = gates.requests.filter((request) => request.kind !== "PROBE").map((request) => ({ kind: String(request.kind), contract: materialOf(request).contractId,
+      text: JSON.stringify(materialOf(request).fields) }));
+    for (const call of told) expect(call.text, call.contract).not.toMatch(SOUNDS_SURE);
+    const update = told.filter((call) => call.contract.startsWith("answer-update."));
+    expect(update.length).toBeGreaterThan(0);
+    const rewrite = told.filter((call) => call.kind.startsWith("PATH_REWRITE"));
+    expect(rewrite.length).toBeGreaterThan(1);
+    for (const call of [...rewrite, ...update]) expect(call.text, call.contract).not.toMatch(TRUST_MEMBER);
+    const own = told.filter((call) => call.kind === "REPORT_ANSWER" && !call.contract.startsWith("answer-update."));
+    expect(own.length).toBeGreaterThan(0);
+    for (const call of own) expect(call.text, call.contract).toContain("STILL_ARGUED");
+    // The update's check, which reads the update's own material, is among the answer checks told no word at all.
+    expect(told.filter((call) => call.kind === "REPORT_ANSWER_CHECK" && !TRUST_MEMBER.test(call.text)).length).toBeGreaterThan(0);
     // No AI of another company asked anything in the dig, its own arguing included.
     expect(gates.requests.filter((request) => request.kind !== "PROBE" && (request.model === HAIKU || request.model === GLM))).toEqual([]);
   }, 1_800_000);

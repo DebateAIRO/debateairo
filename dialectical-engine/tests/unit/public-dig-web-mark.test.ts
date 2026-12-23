@@ -41,7 +41,7 @@ const digPaths: readonly PathRewriteDigPath[] = [
   { positionRef: "b2", statement: "It holds steady.", extracts: [], points: [{ id: "n-other", text: "Nothing cited.", onId: null, side: "for", trust: null, disputed: false }] }
 ];
 const fact = (nodeId: string, locator: string | null, outcome: string | null, wayOfKnowing = "LOOKED_UP", staleness = "FRESH"): PointTrustFacts =>
-  ({ nodeId, wayOfKnowing, locator, outcome, staleness });
+  ({ nodeId, wayOfKnowing, locator, outcome, staleness, writerMaker: "DeepSeek", checkerMaker: outcome === null ? null : "Anthropic" });
 const served = (...codes: readonly string[]): ReadonlyMap<string, WebSource> => new Map(codes.map((code) => [code, source(code, `${code}.example.org`)]));
 
 describe("the runner: which of a dig's points are checked, by the own debate's rule and input", () => {
