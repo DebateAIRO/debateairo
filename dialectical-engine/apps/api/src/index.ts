@@ -11,7 +11,7 @@ import {
   type DigPicksPort, type DigSuggestionTextReader
 } from "./dig-admission.js";
 import { addToResearched, readRunReceiptOneCompany } from "./web-researched.js";
-import { readOneCompanyShown, withMainAnswerCompanies } from "./one-company-tree.js";
+import { readOneCompanyShown, readOtherCompanyChecked, withMainAnswerCompanies } from "./one-company-tree.js";
 import { continuePausedRun, monthPauseOf, type ContinuedRunWake, type MonthPausePort, type MonthRoomReader, type RunHandoverPort } from "./month-pause.js";
 // V4 start step, Task 57f: Continue also continues the person's own failed debate where it stopped.
 import { continueFailedRun, readFailedRunMark, RUN_SETUP_CODES, type FailedRunContinueOptions, type RunSetupCode } from "./run-continue.js";
@@ -259,7 +259,7 @@ import type { OwnClosingsStore } from "@debateai/db";
 // V4 start step, Task 79c: a dig's first pick (0135), for its card on "Your maps" when it was made on someone else's public page.
 import { PostgresDigPicksRunnerRepository } from "@debateai/db";
 import { WEB_CONTRACT_LIMITS, type DigPick, type QuestionCheckTypedText } from "@debateai/contract";
-import type { CarryOnPart } from "@debateai/contract";
+import type { CarryOnPart, OtherCompanyChecked } from "@debateai/contract";
 import type { RunQuotaExpected } from "@debateai/contract";
 import { carryOnPartOf, carryOnReportOfInvestigation, carryOnReportOfPublic, type CarryOnReportState } from "./carry-on-part.js";
 // V4 start step, Task 56 ("Let the AIs carry on to the report"): the carry-on's pure steps, driven here through the routes' own steps.
@@ -7447,7 +7447,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     return Object.freeze({ rootRunId: read.root_run_id, question: rootAnswer.question_line, free: webRanOnFree(rootAnswer.web),
       questionTag: rootRun.argument_language?.tag ?? null, version, totals,
       // Only AIs from one company took part in the first debate: from its own receipt, as the run read serves it.
-      ...(rootRun.one_company === true ? { oneCompany: true as const } : {}) });
+      ...(rootRun.one_company === true ? { oneCompany: true as const } : {}),
+      ...(rootRun.other_company_checked === undefined ? {} : { otherCompanyChecked: rootRun.other_company_checked }) });
   });
   /**
    * V4 start step, Task 56: POST /v1/runs/{id}/report after its body check, as one step the route and the carry-on share. Decision
@@ -10250,8 +10251,20 @@ export class PostgresAskApplication implements AskApplication {
       ...await this.#readingLevelOf(runId),
       // Only AIs from one company take part, as the page shows it (the owner's rule for later digs, `readOneCompanyShown`): a first
       // debate's from its receipt and its digs that served, a dig's from its own receipt; read at each read, never stored.
-      ...(read?.withOneCompany !== false && await readOneCompanyShown(this.pool, runId) ? { one_company: true as const } : {})
+      ...(read?.withOneCompany === false ? {} : await this.#companiesOf(runId))
     });
+  }
+
+  /** Only one company's AIs wrote the run, as its page shows it, and what AIs of another company checked in it since; nothing otherwise. */
+  async #companiesOf(runId: string): Promise<Pick<RunProjection, "one_company" | "other_company_checked">> {
+    if (!await readOneCompanyShown(this.pool, runId)) return {};
+    const checked = await readOtherCompanyChecked(this.pool, runId);
+    return { one_company: true, ...(checked === null ? {} : { other_company_checked: checked }) };
+  }
+
+  /** `readOtherCompanyChecked` for a run one company's AIs wrote; the caller has made its own check of the reader. */
+  readRunOtherCompanyChecked(runId: string): Promise<OtherCompanyChecked | null> {
+    return readOtherCompanyChecked(this.pool, runId);
   }
 
   /** Whether a run's own receipt says one company (its `one_company` member); false for a run with no such member, or no row. */

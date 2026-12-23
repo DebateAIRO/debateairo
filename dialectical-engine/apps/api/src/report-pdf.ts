@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { Worker } from "node:worker_threads";
-import type { InvestigationReportVersion, RunTotals } from "@debateai/contract";
+import type { InvestigationReportVersion, OtherCompanyChecked, RunTotals } from "@debateai/contract";
 
 /**
  * THE REPORT BY EMAIL, how the API gets the PDF. The report's PDF is made only by the website's own report code
@@ -22,6 +22,8 @@ export type ReportPdfInput = Readonly<{
   totals?: RunTotals | null;
   /** Only AIs from one company took part in the first debate (its receipt's member): the file says so. Absent: it does not. */
   oneCompany?: true;
+  /** Only beside `oneCompany`: what AIs of another company checked in it since. */
+  otherCompanyChecked?: OtherCompanyChecked;
 }>;
 export type ReportPdf =
   | Readonly<{ kind: "PDF"; filename: string; bytes: Buffer }>

@@ -15,6 +15,7 @@ import { firstCheckerKeyOfBackup } from "@debateai/kernel";
 import type { ProviderCostEnvelopeSeam } from "@debateai/providers";
 import { ServeRepository } from "@debateai/serve";
 import { continuePausedRun } from "../../apps/api/src/month-pause.js";
+import { readOneCompanyShown, readOtherCompanyChecked } from "../../apps/api/src/one-company-tree.js";
 import { MonthPause, monthPaused } from "../../apps/runner/src/month-pause.js";
 import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
 import { ownCompanyChecksOf, realGates, takeoverOver, type RealGate } from "../support/other-company-gates.js";
@@ -124,10 +125,22 @@ const answersCheckedBy = (calls: readonly Call[]): string[] => {
 async function pageOf(runId: string) {
   const [served] = await rows<{ id: string }>("SELECT answer_id::text AS id FROM serve.answer WHERE run_id=$1", runId);
   const answer = (await new ServeRepository(database.pool).readAnswerProjection(served!.id, { ownerRef: owner!.ownerRef, legacyAskerId: null }))!;
-  return { state: answer.verdict_state, words: new Map(answer.nodes.map((node) => {
+  return { state: answer.verdict_state, records: answer.condition_mark_records.filter((record) => /MONO_MAKER_RUN/u.test(record.reason)).map((record) => record.mark).sort(),
+    marks: answer.condition_marks.filter((mark) => mark === "SINGLE-LINEAGE" || mark === "CRITIQUE-UNAVAILABLE").sort(), words: new Map(answer.nodes.map((node) => {
     const placed = trustOfPoint(node, { free: false, fell: false, oneCompany: true });
     return [node.node_id.toLowerCase(), placed.mark ?? placed.trust ?? "UNCHECKED"] as const;
   })) };
+}
+/** What the debate's pages are told of who checked it, read as its owner reads it: the recorded checks decide, and the answer's own marks agree. */
+async function expectTold(runId: string): Promise<void> {
+  const [calls, page] = [await callsOf(runId), await pageOf(runId)];
+  const byOther = calls.filter((call) => call.ok && isCheckKey(call.key) && call.actor === HAIKU_REF).map((call) => call.key);
+  const answer = byOther.some((key) => key.startsWith("POST_COMPOSE_R9:EVALUATOR:"));
+  expect(await readOneCompanyShown(personal, runId)).toBe(true);
+  expect(await readOtherCompanyChecked(personal, runId)).toBe(answer ? "ANSWER" : byOther.length > 0 ? "SOME" : null);
+  // "No AI from another company checked the answer" is kept only while that is so.
+  const noOther = answer ? [] : ["CRITIQUE-UNAVAILABLE", "SINGLE-LINEAGE"];
+  expect([page.records, page.marks]).toEqual([noOther, noOther]);
 }
 /** Every point checked once, each by the right AI of the two, with the word or the mark of who really checked it; the company alone wrote. */
 async function expectEachCheckedOnce(runId: string): Promise<Readonly<{ points: readonly Point[]; calls: readonly Call[]; byOther: number }>> {
@@ -144,6 +157,7 @@ async function expectEachCheckedOnce(runId: string): Promise<Readonly<{ points: 
   // One answered call for each check, whoever answered it: nothing is checked or bought twice.
   const answered = calls.filter((call) => call.ok).map((call) => call.key);
   expect(new Set(answered).size).toBe(answered.length);
+  await expectTold(runId);
   return { points, calls, byOther: points.filter((point) => point.checker === HAIKU_REF).length };
 }
 
@@ -239,6 +253,7 @@ describe("the gates, whatever the debates ask of them", () => {
       expect(points.length).toBeGreaterThan(10);
       expect(points.every((point) => point.reviews === 1 && [DS, DS_OLDER].includes(point.checker!))).toBe(true);
       expect((await callsOf(run.debate.runId)).filter((call) => ![DS, DS_OLDER].includes(call.actor))).toEqual([]);
+      await expectTold(run.debate.runId);
     }
   }, 1_800_000);
 

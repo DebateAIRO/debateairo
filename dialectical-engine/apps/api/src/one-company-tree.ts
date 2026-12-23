@@ -1,5 +1,5 @@
 import { PostgresInvestigationRunnerRepository, crossAccount, type Pool } from "@debateai/db";
-import type { Answer } from "@debateai/contract";
+import type { Answer, OtherCompanyChecked } from "@debateai/contract";
 import { mainAnswerWithCompanies, runAndDigsBelow } from "@debateai/serve";
 import { readRunReceiptOneCompany } from "./web-researched.js";
 
@@ -58,6 +58,37 @@ export async function readOneCompanyShown(pool: Pick<Pool, "query">, runId: stri
   const below = isDig ? [] : runAndDigsBelow(runId, members).slice(1);
   const digs = below.length === 0 ? [] : (await pool.query<{ member: boolean; served: boolean }>(DIGS_OF_THE_OWNER_SQL, [[...below], runId])).rows;
   return oneCompanyShownOf({ ownMember: true, isDig, digs });
+}
+
+/**
+ * The checks a run holds, each with the company whose AI made it: its points' (`ledger.node_review`), its paths' answers' and its story's
+ * (the answered calls at their checkers' places), and the served main answer's, the last of those its conformance record names. The
+ * company is the recorded reply's own, beside the companies of the panel frozen at Start, which wrote the debate.
+ */
+const OTHER_COMPANY_CHECKED_SQL = `WITH wrote AS (
+    SELECT DISTINCT seat->>'maker' AS maker FROM core.run AS run, jsonb_array_elements(run.discovered_panel) AS seat WHERE run.run_id = $1::uuid),
+  checks AS (
+    SELECT false AS of_answer, artifact.maker FROM ledger.node_review AS review
+      JOIN ledger.raw_artifact AS artifact ON artifact.raw_artifact_id = review.review_raw_artifact_ref WHERE review.run_id = $1::uuid
+    UNION ALL
+    SELECT false, artifact.maker FROM ledger.ledger_entry AS entry
+      JOIN ledger.raw_artifact AS artifact ON artifact.raw_artifact_id = entry.raw_artifact_ref
+     WHERE entry.run_id = $1::uuid AND entry.outcome = 'OK' AND (entry.call_site_key LIKE 'PATH_OUTCOME:CHECKER:%' OR entry.call_site_key LIKE 'STORY:CHECKER:%')
+    UNION ALL
+    SELECT true, artifact.maker FROM (SELECT answer.conformance_record_id FROM serve.answer AS answer WHERE answer.run_id = $1::uuid
+             ORDER BY answer.answer_version DESC LIMIT 1) AS served
+      JOIN serve.conformance_record AS record ON record.conformance_record_id = served.conformance_record_id
+      JOIN ledger.raw_artifact AS artifact ON artifact.raw_artifact_id::text = record.raw_artifact_refs->>-1)
+  SELECT COALESCE(bool_or(checks.of_answer), false) AS answer, count(*) > 0 AS some
+    FROM checks WHERE checks.maker NOT IN (SELECT maker FROM wrote)`;
+
+/**
+ * What AIs of another company checked in a run one company's AIs wrote; null: nothing. Asked only of a run shown as one company
+ * (`readOneCompanyShown`), after the caller's own check that the run is the reader's. A check that is on its way says nothing yet.
+ */
+export async function readOtherCompanyChecked(pool: Pick<Pool, "query">, runId: string): Promise<OtherCompanyChecked | null> {
+  const read = (await pool.query<{ answer: boolean; some: boolean }>(OTHER_COMPANY_CHECKED_SQL, [runId])).rows[0];
+  return read?.answer === true ? "ANSWER" : read?.some === true ? "SOME" : null;
 }
 
 /**

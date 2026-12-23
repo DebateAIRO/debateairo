@@ -643,6 +643,14 @@ export function trustOfPoint(point: TrustRulePoint, where: Readonly<{ free: bool
   return { trust: "SURE_FOR_CASE", basis: "LOOKED_UP_AND_AGREED" };
 }
 
+/**
+ * What AIs of another company checked in a debate one company's AIs wrote, once one could be reached again and took over the checks still
+ * to come. ANSWER: the main answer as it was served, whatever else; SOME: something else of it (a point, a path's answer, the story),
+ * while the answer's own check is not made yet or was made by the writers' own company. Read from the recorded checks at each read.
+ */
+export const OtherCompanyCheckedSchema = z.enum(["SOME", "ANSWER"]);
+export type OtherCompanyChecked = z.infer<typeof OtherCompanyCheckedSchema>;
+
 /** A debate ran on Free when its web part has a path NOT_ON_PLAN (Free never searches): its points are never "Sure". */
 export function webRanOnFree(web: Readonly<{ paths: readonly Readonly<{ search: Readonly<{ status: string }> }>[] }> | null | undefined): boolean {
   return (web?.paths ?? []).some((path) => path.search.status === "NOT_ON_PLAN");

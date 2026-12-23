@@ -14,6 +14,7 @@ import {
   type Edge,
   type MakerLineage,
   type Node,
+  type OtherCompanyChecked,
   type PublicDebate,
   type PublicMakerLineage,
   type PublicNode,
@@ -718,6 +719,8 @@ export type PublicSnapshotReleases = Readonly<{
    * each read of a debate it can be true of (`mayBeOneCompanys`) and never stored with the page. Absent: never said.
    */
   readRunOneCompany?(runId: string): Promise<boolean>;
+  /** What AIs of another company checked in that run, read only once the page says one company wrote it. Absent: never said. */
+  readRunOtherCompanyChecked?(runId: string): Promise<OtherCompanyChecked | null>;
 }>;
 
 /**
@@ -1453,7 +1456,11 @@ export class PostgresPublicationApplication implements PublicationApplication {
             if (listRow) return false;
             throw new PublicDebateUnavailableError({ cause: error });
           });
-        return oneCompany ? PublicDebateSchema.parse({ ...page.debate, one_company: true }) : page.debate;
+        if (!oneCompany) return page.debate;
+        // A row of the public list says nothing of who checked. The page does, so it waits for this read as for the one above.
+        const checked = listRow ? null : await this.#runOtherCompanyChecked(snapshot.runId)
+          .catch((error: unknown) => { throw new PublicDebateUnavailableError({ cause: error }); });
+        return PublicDebateSchema.parse({ ...page.debate, one_company: true, ...(checked === null ? {} : { other_company_checked: checked }) });
       }
       const readKey = await this.#runReleaseKey(snapshot.runId);
       const releaseKey = readKey ?? null;
@@ -1505,6 +1512,12 @@ export class PostgresPublicationApplication implements PublicationApplication {
   async #runOneCompany(runId: string): Promise<boolean> {
     const read = this.releases?.readRunOneCompany;
     return read === undefined ? false : this.#runRead(() => read(runId));
+  }
+
+  /** What AIs of another company checked in the published run, in the same frame. Throws when it cannot be read. */
+  async #runOtherCompanyChecked(runId: string): Promise<OtherCompanyChecked | null> {
+    const read = this.releases?.readRunOtherCompanyChecked;
+    return read === undefined ? null : this.#runRead(() => read(runId));
   }
 
   /**
