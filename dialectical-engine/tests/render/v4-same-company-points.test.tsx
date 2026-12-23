@@ -41,6 +41,7 @@ import { CheckedSection, ReportVersion, V4ReportClient } from "../../apps/ui/com
 import { DigCardWords } from "../../apps/ui/components/v4/V4MapTree.js";
 import { V4PathRewrite, V4RewriteCardNote } from "../../apps/ui/components/v4/V4PathRewrite.js";
 import { PublicFound, V4PublicPanel } from "../../apps/ui/components/v4/V4PublicPanel.js";
+import { V4PublicReportPage } from "../../apps/ui/components/v4/V4PublicReportPage.js";
 import { V4TrustBar } from "../../apps/ui/components/v4/V4TrustBar.js";
 import { InvestigationReportDocument } from "../../apps/ui/lib/report/InvestigationReportDocument.js";
 import { buildInvestigationReportPdfModel } from "../../apps/ui/lib/report/investigationReportModel.js";
@@ -422,6 +423,26 @@ describe("the report", () => {
     one.company = false;
   });
 
+  it("who checked the points is read from the version on the page too: one of its points was another company's, the debate's own were not", async () => {
+    vi.useFakeTimers();
+    resetHarness();
+    one.company = true;
+    harness.level = "expert";
+    harness.answer = oneCompanyAnswer("ONE_MODEL", Object.fromEntries(Object.keys(KINDS).map((id) => [id, "AGREED"])));
+    const lead = async (versions: readonly unknown[]): Promise<string> => {
+      one.reports = InvestigationReportsSchema.parse({ investigation_id: "55555555-5555-4555-8555-5555555555aa", root_run_id: RUN, state: "OPEN", digs: 0,
+        versions, current: versions.length === 0 ? null : 1 });
+      const { host, close } = await openReport();
+      const said = flat(host.querySelector("#rp-checked .rp-text"));
+      await close();
+      return said;
+    };
+    expect(await lead([])).toBe(CATALOG["v4.report.checkedOneCompany"]);
+    expect(await lead([finished])).toBe(CATALOG["v4.report.checkedMixed"]);
+    vi.useRealTimers();
+    one.company = false;
+  });
+
   it("a path whose every point another company agreed with: its points keep their words, the path itself has none in a one-company debate", async () => {
     vi.useFakeTimers();
     resetHarness();
@@ -552,6 +573,14 @@ describe("the public page and its list row", () => {
     expect(answer).toContain(`${String(map.sameCompanyAgreed)} checked only by the same company's AI`);
     expect(answer).not.toMatch(/: (Mostly )?[Ss]ure/u);
     expect(flat(draw(publicReadsDebate()))).not.toContain("same company");
+  });
+
+  it("its report says who checked the points from the page's own points", () => {
+    const lead = (debate: PublicDebate) => flat(html(<V4PublicReportPage debate={debate} version={null} pdfOffered={false} catalog={CATALOG} publicCatalog={PUBLIC}
+      storyLocale="en" locale="en" />).querySelector("#rp-checked .rp-text"));
+    expect(lead(publicOf("ONE_MODEL", ["AGREED"]))).toBe(CATALOG["v4.report.checkedOneCompany"]);
+    expect(lead(publicOf("ONE_MODEL", MIXED))).toBe(CATALOG["v4.report.checkedMixed"]);
+    expect(lead(publicReadsDebate())).toBe(CATALOG["v4.report.checkedSecondAi"]);
   });
 
   it("the list row: grey points are said in its words and never as sure, even when no other word is there", () => {

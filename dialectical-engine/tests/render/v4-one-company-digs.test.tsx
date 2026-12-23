@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AnswerSchema, InvestigationReportsSchema, type Answer, type AnswerStory, type PathRewrite } from "@debateai/contract";
+import { AnswerSchema, InvestigationReportsSchema, type Answer, type AnswerStory, type PathRewrite, type PublicDebate } from "@debateai/contract";
 
 /*
  * What a finished dig may say in a debate one company wrote. Nothing calls the answer or a path confirmed, holding or settled there, also
@@ -31,6 +31,7 @@ import * as fixture from "../../apps/ui/lib/v3/storyFixture.js";
 import { newestRewriteResult } from "../../apps/ui/lib/v4/digResult.js";
 import { buildV4Map } from "../../apps/ui/lib/v4/mapModel.js";
 import { pathSureOf } from "../../apps/ui/lib/v4/publicMap.js";
+import { readOwnerPublicNotes } from "../../apps/ui/lib/v4/publicOwner.js";
 import { newsHeadlineOf, pathResults } from "../../apps/ui/lib/v4/readyMoment.js";
 import type { DigView, V4Map, V4Path, V4Point } from "../../apps/ui/lib/v4/types.js";
 import { createSeed } from "../../tools/v4-mock-api/seed.js";
@@ -181,6 +182,18 @@ describe("\"What your digs did\"", () => {
     expect(flat(strip(map))).toContain("Confirmed: the answer holds.");
     expect(flat(strip(map))).toMatch(/Done: “.+” holds\./u);
     expect(flat(strip(map, { answerOneCompany: true }))).not.toContain("the answer holds");
+  });
+});
+
+describe("the owner's notes on their public page", () => {
+  it("one company wrote the debate: a dig that kept its path is told as on their own page, never as confirmed", async () => {
+    const told = async (oneCompany: boolean) => (await readOwnerPublicNotes(DIG_RUNS.root, { ...(oneCompany ? { one_company: true } : {}) } as unknown as PublicDebate, {
+      readLastVisit: async () => null, readRunAnswer: async () => answer, readStory: async () => story, readDigLinks: async () => ({ children: [] }) as never,
+      readRun: async () => { throw new Error("no dig to read"); }
+    })).map;
+    const outcome = (map: V4Map) => pathResults(map).find((result) => result.path.id === "n-smr")!.result;
+    expect(outcome(await told(true))).toBe("UNCHANGED");
+    expect(outcome(await told(false))).toBe("CONFIRMED");
   });
 });
 
