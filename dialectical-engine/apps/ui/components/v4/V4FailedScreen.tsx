@@ -24,8 +24,8 @@ import { V4FinishedMailTick } from "./V4FinishedMailTick";
  *
  * The owner's answers of 5 Nov 2026: a dig's own page says its reason about the dig (question 3 A, the same line as its
  * panel), never the question's sentence. Under the reason, one quota line at most (question 20 A): a question says
- * "Nothing was taken for the failed try." when the server confirms nothing was used, and "The part that ran used some of
- * your quota." when it says some was; a dig says "Nothing was taken from your quota for this." only when nothing was used.
+ * "Nothing was taken for the failed try." when the server confirms nothing was used, and "This debate used some of your
+ * quota." when it says some was; a dig says "Nothing was taken from your quota for this." only when nothing was used.
  * The wave-4 browser check (5 Nov): a dig's own page names the dig, not a question: "Your dig" above it and "This dig didn't
  * finish" as its heading (so its tab says it too; a drafted line). It draws no classic-view link: "Open in the classic view"
  * is in the account menu only (question 12 B, the owner's answers of 5 Nov).

@@ -226,7 +226,7 @@
   "v4.debate.askAgainNote": "Întrebarea și selecția dumneavoastră se păstrează. Lista de căi este refăcută, ceea ce consumă puțin din cota dumneavoastră, ca orice întrebare nouă.",
   "v4.debate.askAgainNoteQuestion": "Întrebarea se păstrează. Lista de căi este refăcută, ceea ce consumă puțin din cota dumneavoastră, ca orice întrebare nouă.",
   "v4.debate.failedNothingTaken": "Nu s-a consumat nimic pentru încercarea eșuată.",
-  "v4.debate.failedSomeTaken": "Partea care a rulat a consumat o parte din cota dumneavoastră.",
+  "v4.debate.failedSomeTaken": "Această dezbatere a consumat o parte din cota dumneavoastră.",
   "v4.debate.digFailedBackNote": "Puteți încerca din nou această aprofundare de pe hartă.",
   "v4.failed.continue": "Continuați de unde s-a oprit",
   "v4.failed.continueLine": "Ce a rulat deja se păstrează. Dacă continuați, consumați din cotă doar pentru partea care nu a rulat încă.",

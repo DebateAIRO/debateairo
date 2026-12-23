@@ -226,7 +226,7 @@
   "v4.debate.askAgainNote": "A kérdése és a kijelölései megmaradnak. Az útvonalak listája újra elkészül, ami – mint bármely új kérdésnél – egy keveset felhasznál a keretéből.",
   "v4.debate.askAgainNoteQuestion": "A kérdése megmarad. Az útvonalak listája újra elkészül, ami – mint bármely új kérdésnél – egy keveset felhasznál a keretéből.",
   "v4.debate.failedNothingTaken": "A sikertelen kísérletért semmit sem vontunk le.",
-  "v4.debate.failedSomeTaken": "A lefutott rész az Ön keretéből is felhasznált valamennyit.",
+  "v4.debate.failedSomeTaken": "This debate used some of your quota.",
   "v4.debate.digFailedBackNote": "Ezt a vizsgálatot a térképről újra megpróbálhatja.",
   "v4.failed.continue": "Folytatás a leállás helyétől",
   "v4.failed.continueLine": "Ami már lefutott, megmarad. A folytatás csak azt számolja el, ami még nem futott le.",

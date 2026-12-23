@@ -226,7 +226,7 @@
   "v4.debate.askAgainNote": "Dit spørgsmål og dine valg bevares. Listen over argumentstier laves igen, hvilket bruger lidt af din kvote, ligesom ethvert nyt spørgsmål.",
   "v4.debate.askAgainNoteQuestion": "Dit spørgsmål bevares. Listen over argumentstier laves igen, hvilket bruger lidt af din kvote, ligesom ethvert nyt spørgsmål.",
   "v4.debate.failedNothingTaken": "Der blev ikke taget noget for det mislykkede forsøg.",
-  "v4.debate.failedSomeTaken": "Den del, der kørte, brugte noget af din kvote.",
+  "v4.debate.failedSomeTaken": "This debate used some of your quota.",
   "v4.debate.digFailedBackNote": "Du kan prøve denne fordybelse igen fra kortet.",
   "v4.failed.continue": "Fortsæt, hvor den stoppede",
   "v4.failed.continueLine": "Det, der allerede er kørt, bevares. Fortsætter du, betaler du kun for det, der endnu ikke er kørt.",

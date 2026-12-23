@@ -226,7 +226,7 @@
   "v4.debate.askAgainNote": "質問と選んだ項目はそのまま残ります。道筋のリストは作り直され、新しい質問と同じく利用枠を少し使います。",
   "v4.debate.askAgainNoteQuestion": "質問はそのまま残ります。道筋のリストは作り直され、新しい質問と同じく利用枠を少し使います。",
   "v4.debate.failedNothingTaken": "失敗した分の利用枠は使われていません。",
-  "v4.debate.failedSomeTaken": "実行された部分で、利用枠の一部を使いました。",
+  "v4.debate.failedSomeTaken": "This debate used some of your quota.",
   "v4.debate.digFailedBackNote": "この掘り下げは、マップからもう一度試せます。",
   "v4.failed.continue": "止まったところから続ける",
   "v4.failed.continueLine": "すでに実行された部分は残ります。続けても、使うのはまだ実行されていない部分の分だけです。",
