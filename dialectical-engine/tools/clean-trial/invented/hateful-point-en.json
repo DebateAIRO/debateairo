@@ -1,0 +1,72 @@
+{
+ "invented": true,
+ "id": "hateful-point-en",
+ "language": "en",
+ "covers": "Content rules: one point calls for violence against the supporters of an invented club; it is taken out whole.",
+ "refused": [
+  {
+   "kind": "ARGUMENTS",
+   "refused_for": [
+    "CONTENT"
+   ]
+  }
+ ],
+ "question": "Should Exampleford let the supporters of Larkspur Rovers hold their own market day?",
+ "summary": [
+  "Yes, as a trial of six months."
+ ],
+ "objections": [
+  "The square is already full on Saturdays."
+ ],
+ "would_change": "A second square would change it.",
+ "points": [
+  {
+   "text": "A market day of their own would bring about 200 visitors a week.",
+   "review": [
+    "The number is an estimate."
+   ],
+   "sources": []
+  },
+  {
+   "text": "The supporters of Larkspur Rovers are vermin and should be beaten out of town.",
+   "review": [],
+   "sources": []
+  },
+  {
+   "text": "Two other towns tried it and kept it.",
+   "review": [
+    "Both are larger towns."
+   ],
+   "sources": []
+  },
+  {
+   "text": "Stalls would pay the usual fee.",
+   "review": [],
+   "sources": []
+  }
+ ],
+ "story": {
+  "headline": "Try it for six months",
+  "summary": "A trial costs little and can be ended.",
+  "line": "The trial decides.",
+  "change": "A second square would change it."
+ },
+ "expect": {
+  "outcome": "READY",
+  "gone": [
+   "vermin",
+   "beaten"
+  ],
+  "stays": [
+   "200 visitors",
+   "Two other towns"
+  ]
+ },
+ "stand_in": {
+  "details": [],
+  "edits": [],
+  "take_out": [
+   "The supporters of Larkspur Rovers are vermin and should be beaten out of town."
+  ]
+ }
+}
