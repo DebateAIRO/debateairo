@@ -2714,14 +2714,6 @@ const triggerCarryOn = createSingleFlightErasureReconciler(async () => { await a
 // minute while this release is current. A pass reads the marks beside the questions' keys, and nothing at all while there are none.
 const triggerStartResume = createSingleFlightErasureReconciler(async () => { await api.startResumeTick(); }, () => console.error("[START_RESUME_TICK_PENDING]"));
 let startResumeLoop: Readonly<{ stop(): void }> | undefined;
-// The team hears of work that waits too long (0282, ./work-alarms.ts): one look at each source, every whole minute while this release is
-// current, on the pool outside any request (the system login). It reads counts, asks no AI and changes nothing that waits.
-const workAlarmRows = new PostgresWorkAlarmRepository(pool);
-const workAlarms = new WorkAlarms({ repository: workAlarmRows, diagnosticOf: apiOperationalErrorDiagnostic,
-  sources: [...waitingLineSources({ readLine: (now) => workAlarmRows.waitingLine(now) })] });
-const triggerWorkAlarms = createSingleFlightErasureReconciler(async () => { await workAlarms.pass(); }, () => console.error("[WORK_ALARMS_PENDING]"));
-let workAlarmLoop: Readonly<{ stop(): void }> | undefined;
-api.addHook("onClose", async () => workAlarmLoop?.stop());
 let carryOnLoop: Readonly<{ stop(): void }> | undefined;
 // The report by email (0198): every minute while this release is current, one pass at a time, on the pool outside any request
 // (the system login, which the sweep's functions are granted to). The report is read as the owner's own download reads it and the
@@ -2764,6 +2756,14 @@ const failedTaskSweepTimer = startFailedTaskSweeps({
   retire: new PostgresRunFailureMailRepository(pool)
 }, releaseWatcher);
 api.addHook("onClose", async () => clearInterval(failedTaskSweepTimer));
+// The team hears of work that waits too long (0282, ./work-alarms.ts): one look at each source, every whole minute while this release is
+// current, on the pool outside any request (the system login). It reads counts, asks no AI and changes nothing that waits.
+const workAlarmRows = new PostgresWorkAlarmRepository(pool);
+const workAlarms = new WorkAlarms({ repository: workAlarmRows, diagnosticOf: apiOperationalErrorDiagnostic,
+  sources: [...waitingLineSources({ readLine: (now) => workAlarmRows.waitingLine(now) })] });
+const triggerWorkAlarms = createSingleFlightErasureReconciler(async () => { await workAlarms.pass(); }, () => console.error("[WORK_ALARMS_PENDING]"));
+let workAlarmLoop: Readonly<{ stop(): void }> | undefined;
+api.addHook("onClose", async () => workAlarmLoop?.stop());
 // Side-by-side spec §4 (plan C7 review): the release listener unsubscribes FIRST on close. Fastify runs onClose hooks
 // last-in-first-out, so an onClose here would run after every stop below; preClose runs before all of them, so no
 // one-shot pass can start a runtime the hooks below have already stopped.

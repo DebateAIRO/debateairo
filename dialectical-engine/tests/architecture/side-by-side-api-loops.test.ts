@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -130,6 +130,9 @@ describe("side-by-side C7 the API's background loops run only on the current rel
     expect(main).toContain("workAlarmLoop = everyWholeMinute(gatedTrigger(releaseWatcher, triggerWorkAlarms));");
     expect(main).toContain("const triggerWorkAlarms = createSingleFlightErasureReconciler(async () => { await workAlarms.pass(); }, () => console.error(\"[WORK_ALARMS_PENDING]\"));");
     expect(main).toContain("api.addHook(\"onClose\", async () => workAlarmLoop?.stop());");
+    // Its two neighbours are joined wherever they are both here: the count of what waits for busy AIs, and the team's emails.
+    if (read("../../../packages/db/src/run-wait.ts").includes("countWaitingForAis")) expect(main, "waitingLineSources is handed the count of what waits for busy AIs").toMatch(/waitingLineSources\(\{[^;]*waitingForAis/u);
+    if (existsSync(join(api, "right-now-mail.ts"))) expect(main, "waitingLineSources is handed the team's emails").toMatch(/waitingLineSources\(\{[^;]*mailForAis/u);
   });
 
   it("hands each runtime's start the watcher as its `when`", () => {
