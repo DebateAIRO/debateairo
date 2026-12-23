@@ -73,6 +73,7 @@ import { CorrectedEndGameSchema, EndGameSchema } from "./end-game.js";
 export * from "./end-game.js";
 export * from "./notebook.js";
 export * from "./public-notebook.js";
+export * from "./public-material.js";
 // Intent first, part 3a: the result a debate hands the person, when they asked to be given a thing.
 import { DebateResultSchema } from "./result.js";
 export * from "./result.js";
