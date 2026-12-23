@@ -1582,5 +1582,6 @@
   "v4.signInWindow.title": "Autentificați-vă pentru a continua",
   "v4.signInWindow.text": "Ați fost deconectat. Tot ce este pe această pagină rămâne așa cum este.",
   "v4.signInWindow.otherAccount": "Această pagină aparține altui cont, așa că nu s-a trimis nimic. Autentificați-vă cu acel cont pentru a continua.",
-  "v4.signInWindow.confirmationRanOut": "Confirmarea de securitate este valabilă cinci minute și a expirat. Confirmați încă o dată și continuăm."
+  "v4.signInWindow.confirmationRanOut": "Confirmarea de securitate este valabilă cinci minute și a expirat. Confirmați încă o dată și continuăm.",
+  "v4.signInWindow.signOutFailed": "Deconectarea nu s-a finalizat. Încercați din nou."
 }

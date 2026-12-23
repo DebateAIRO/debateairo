@@ -134,10 +134,11 @@ export function V4DigCheck({ runId, publicRef, noteState, catalog, locale, clien
   const errorBox = useRef<HTMLDivElement>(null);
   const stateBox = useRef<HTMLDivElement>(null);
   const live = useRef(true);
-  /** Where focus goes once the page has drawn: a text to fix, the form's error, or the state after a send. */
-  const focusNext = useRef<"ERROR" | "STATE" | string | null>(null);
+  const sendButton = useRef<HTMLButtonElement>(null);
+  /** Where focus goes once the page has drawn: a text to fix, the form's error, the state after a send, or Send again. */
+  const focusNext = useRef<"ERROR" | "STATE" | "SEND" | string | null>(null);
 
-  const signIn = useSignInAgain({ ownRead: () => client.readOwnDigCheck(runId), catalog });
+  const signIn = useSignInAgain({ page: runId, busy: sending, catalog });
 
   const load = useCallback(async () => {
     const answer = await readDigCheck(runId, client);
@@ -201,7 +202,7 @@ export function V4DigCheck({ runId, publicRef, noteState, catalog, locale, clien
   useEffect(() => {
     const next = focusNext.current;
     if (next === null) return;
-    const target = next === "ERROR" ? errorBox.current : next === "STATE" ? stateBox.current : fields.current.get(next) ?? null;
+    const target = next === "ERROR" ? errorBox.current : next === "STATE" ? stateBox.current : next === "SEND" ? sendButton.current : fields.current.get(next) ?? null;
     if (target === null) return;
     focusNext.current = null;
     target.focus();
@@ -297,10 +298,20 @@ export function V4DigCheck({ runId, publicRef, noteState, catalog, locale, clien
       return;
     }
     setSending(true);
+    const pressedAtMs = Date.now();
     let answer = await sendDigCheckVersion(runId, version, client, sendGiveUpMs);
-    // A sign-in that ended took nothing: after the sign-in window the same version is sent once more, with every word as it was typed.
-    if (answer.kind === "REFUSED" && answer.why === "SIGNED_OUT" && live.current && await signIn.ask()) {
-      answer = await sendDigCheckVersion(runId, version, client, sendGiveUpMs);
+    // A sign-in that ended took nothing: after the sign-in window the same version is sent once more, with every word as it was typed. Long
+    // after the press it is not: the person is signed in, the words are where they were, and Send is there to press again.
+    if (answer.kind === "REFUSED" && answer.why === "SIGNED_OUT" && live.current) {
+      const signedIn = await signIn.ask(pressedAtMs);
+      if (signedIn === "PRESS_AGAIN") {
+        if (live.current) {
+          setSending(false);
+          focusNext.current = "SEND";
+        }
+        return;
+      }
+      if (signedIn === "GO_ON") answer = await sendDigCheckVersion(runId, version, client, sendGiveUpMs);
     }
     if (!live.current) return;
     setSending(false);
@@ -423,7 +434,7 @@ export function V4DigCheck({ runId, publicRef, noteState, catalog, locale, clien
         )}
         {readAgainLine}
         <div className="row g8">
-          <button className="btn" type="submit" disabled={sending} data-dig-check-send={ownWords ? "OWN" : "OFFER"}>
+          <button ref={sendButton} className="btn" type="submit" disabled={sending} data-dig-check-send={ownWords ? "OWN" : "OFFER"}>
             {t(catalog, sending ? "v4.digCheck.sending" : ownWords ? "v4.digCheck.sendOwn" : "v4.digCheck.sendOffer")}
           </button>
         </div>

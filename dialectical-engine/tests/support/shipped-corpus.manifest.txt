@@ -733,6 +733,7 @@ apps/ui/components/accountNavigation.source-test.mjs
 apps/ui/components/auth/AgeConfirmBox.tsx
 apps/ui/components/auth/AuthParts.tsx
 apps/ui/components/auth/BotCheck.tsx
+apps/ui/components/auth/CodesCardLater.tsx
 apps/ui/components/auth/EmailCodeForm.tsx
 apps/ui/components/auth/EmailPendingScreen.tsx
 apps/ui/components/auth/EphemeralCodes.tsx
@@ -742,6 +743,7 @@ apps/ui/components/auth/LockoutPrompt.tsx
 apps/ui/components/auth/OnboardingEvidence.tsx
 apps/ui/components/auth/PasskeyFirstSignIn.tsx
 apps/ui/components/auth/PhoneField.tsx
+apps/ui/components/auth/RecoveryCodesCard.tsx
 apps/ui/components/auth/RecoveryFlow.tsx
 apps/ui/components/auth/RecoveryHelpFlow.tsx
 apps/ui/components/auth/SecurityActionResume.tsx
@@ -1003,6 +1005,7 @@ apps/ui/lib/billing/room.ts
 apps/ui/lib/billing/roomCatalog.ts
 apps/ui/lib/billing/serverBilling.ts
 apps/ui/lib/billing/usage.ts
+apps/ui/lib/codesCardLater.ts
 apps/ui/lib/consent.ts
 apps/ui/lib/consumerWebAuthn.ts
 apps/ui/lib/contractClient.ts

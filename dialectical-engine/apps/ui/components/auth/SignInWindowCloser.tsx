@@ -1,27 +1,28 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { onConversationReset } from "@/components/support/sessionChange";
 import { holdsNoSession } from "@/lib/contractClient";
-import { askWhoWaits } from "@/lib/signInWindow";
+import { askWhoWaits, isSignInWindow } from "@/lib/signInWindow";
 
 /*
- * On the sign-in page and on the page Google leads back to: when another page of the site waits for this sign-in (it opened this window,
- * components/v4/V4SignInWindow.tsx), the window closes itself as soon as the person is signed in, and they are back on that page. A tab the
- * person opened themselves is never closed: browsers close only a window a page opened.
+ * On the sign-in page: in the small window a page of the site opened (components/v4/V4SignInWindow.tsx), and only there, the window closes
+ * itself as soon as the person is signed in, and they are back on that page. In every other tab this does nothing at all, whatever the
+ * address says and whatever page waits. A browser that refuses to close the window leaves the sign-in page to go on as it always does; the
+ * page that waits never depends on the window closing.
  */
 export function SignInWindowCloser() {
-  // Google's way back also ends here for a new account, whose recovery codes come next: that window is not closed. The address is read as
-  // the page first draws, before the flow on it takes it away.
-  const signingIn = useRef(typeof window !== "undefined"
-    && (window.location.pathname === "/login" || new URLSearchParams(window.location.hash.slice(1)).get("kind") === "login"));
   useEffect(() => {
-    if (!signingIn.current) return undefined;
+    if (!isSignInWindow()) return undefined;
     let waited = false;
-    const stopAsking = askWhoWaits(() => { waited = true; });
+    const page = askWhoWaits(() => { waited = true; });
     // A sign-out elsewhere is announced the same way, and leaves no session here: the window stays for the sign-in.
-    const stopHearing = onConversationReset((reason) => { if (waited && reason === "session-change" && !holdsNoSession()) window.close(); });
-    return () => { stopAsking(); stopHearing(); };
+    const stopHearing = onConversationReset((reason) => {
+      if (!waited || reason !== "session-change" || holdsNoSession()) return;
+      page.closing();
+      window.close();
+    });
+    return () => { page.stop(); stopHearing(); };
   }, []);
   return null;
 }

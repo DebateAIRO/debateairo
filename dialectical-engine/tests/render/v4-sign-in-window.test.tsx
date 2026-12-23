@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { readdirSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContractHttpError } from "@debateai/contract";
@@ -7,23 +9,27 @@ import auth from "../../apps/ui/messages/en/auth.json";
 import publicCatalog from "../../apps/ui/messages/en/public.json";
 import v4 from "../../apps/ui/messages/en/v4.json" with { type: "json" };
 import romanian from "../../apps/ui/messages/ro/v4.json" with { type: "json" };
+import { AuthCatalogProvider } from "../../apps/ui/components/AuthCatalogProvider.js";
+import { CodesCardLater } from "../../apps/ui/components/auth/CodesCardLater.js";
 import { SignInWindowCloser } from "../../apps/ui/components/auth/SignInWindowCloser.js";
 import { announceSessionChange } from "../../apps/ui/components/support/sessionChange.js";
 import { V4DeletePrivate } from "../../apps/ui/components/v4/V4DeletePrivate.js";
 import { V4DigCheck } from "../../apps/ui/components/v4/V4DigCheck.js";
 import { V4MakePublic } from "../../apps/ui/components/v4/V4MakePublic.js";
 import { V4PrivateCopyDelete } from "../../apps/ui/components/v4/V4PrivateCopyDelete.js";
-import { closeSignInWindow, confirmationRanOut, signInHasEnded, whoIsSignedIn } from "../../apps/ui/lib/signInWindow.js";
+import { codesCardOwed } from "../../apps/ui/lib/codesCardLater.js";
+import { closeSignInWindow, confirmationRanOut, GOES_BY_ITSELF_MS, goesByItself, signInHasEnded, whoIsSignedIn } from "../../apps/ui/lib/signInWindow.js";
 import { digCheckReadOf } from "../../tools/v4-mock-api/dig-check-seed.js";
 import { holdSessionCookies } from "../support/sessionCookie.js";
 import { click, input, mount, unmount } from "./task11-harness.js";
 
 /** What the page's own client sends (it takes the browser's fetch as the page loads, so the stand-in is there first). */
 const net = vi.hoisted(() => {
-  const net = { asked: [] as string[], answer: (): Response => new Response(null, { status: 204 }) };
+  const net = { asked: [] as string[], answer: (_address: string): Response => new Response(null, { status: 204 }), session: (): Response => new Response(null, { status: 503 }) };
   globalThis.fetch = (async (address: string, init?: RequestInit) => {
+    if (address === "/api/v1/session") return net.session();
     net.asked.push(`${init?.method ?? "GET"} ${address}`);
-    return net.answer();
+    return net.answer(address);
   }) as typeof fetch;
   return net;
 });
@@ -32,7 +38,8 @@ vi.mock("@/lib/consumerWebAuthn", () => ({ createConsumerWebAuthnBrowser: () => 
 /*
  * The small sign-in window over the page (V4SignInWindow.tsx), through the four places that use it: the site's own sign-in page opens
  * beside the page, the page and everything typed on it stay, and only the page's own account, by the server's word, lets the request go on.
- * The stand-in server below answers by who is signed in on this browser, as the real one does: 401 to nobody, 404 to another account.
+ * The stand-in server below answers by who is signed in on this browser, as the real one does: 401 to nobody, 404 to another account, and
+ * the account's own id to the read that says who is signed in.
  */
 
 const RUN = "11111111-1111-4111-8111-111111111111";
@@ -56,8 +63,12 @@ const signedIn = (account: typeof who): void => {
   cookies = account === null ? null : holdSessionCookies();
 };
 
+const ACCOUNT = { OWNER: "owner:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", OTHER: "owner:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" } as const;
+const sessionAnswer = (): Response => (who === null ? Response.json({ error: "SESSION_REQUIRED" }, { status: 401 })
+  : Response.json({ asker_id: ACCOUNT[who], session_id: PAGE, caller_scope: "ASKER", ownership_provenance: "server_session", provisional_identity_model: false }));
+
 const http = (status: number, serverCode: string | null) => new ContractHttpError((status === 401 ? "SESSION_REQUIRED" : "HTTP_ERROR") as never, status, "x", serverCode);
-/** The code the browser holds is refused, and no newer one is there: the contract client's own word for an ended sign-in. */
+/** The code the browser holds is refused, and the sign-in is over: the contract client's own word for an ended sign-in. */
 const codeRefused = () => new ContractHttpError("SESSION_REQUIRED", 403, "x", "CSRF_VALIDATION_FAILED");
 /** What the real server does before any route's own work. */
 const mine = <T,>(answer: () => T | Promise<T>) => vi.fn(async (...given: unknown[]): Promise<T> => {
@@ -100,6 +111,9 @@ const smallWindow = (url: string): Small => {
 
 beforeEach(() => {
   opened = [];
+  window.name = "";
+  net.session = sessionAnswer;
+  net.answer = () => new Response(null, { status: 204 });
   window.history.replaceState(null, "", HERE);
   vi.spyOn(window, "open").mockImplementation((url, name, look) => {
     const small = smallWindow(String(url));
@@ -117,7 +131,12 @@ afterEach(async () => {
 
 const settle = () => act(async () => { for (let i = 0; i < 12; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)); });
 const press = async (selector: string) => {
-  await act(async () => { document.querySelector<HTMLElement>(selector)!.click(); });
+  // A press puts the focus on the button first, as a browser does; a bare click() would not.
+  await act(async () => {
+    const button = document.querySelector<HTMLElement>(selector)!;
+    button.focus();
+    button.click();
+  });
   await settle();
 };
 const windowDialog = () => document.querySelector<HTMLElement>("[data-sign-in-window]");
@@ -193,7 +212,7 @@ describe("Delete, the sign-in ended while the page was open", () => {
       expect(onDeleted).toHaveBeenCalledExactlyOnceWith("DONE");
     });
 
-  it("another account: nothing is sent and the page says whose it is; that account is signed out, and the right one goes on", async () => {
+  it("another account: nothing is sent and the page says whose it is; Sign out signs that account out and only that, and the right one goes on", async () => {
     const client = clientFor("DELETE_PRIVATE_DEBATE");
     await showDelete(client);
     net.asked.length = 0;
@@ -208,13 +227,76 @@ describe("Delete, the sign-in ended while the page was open", () => {
     expect(document.querySelector("[data-delete-private-dialog]")).toBeNull();
     expect(client.deletePrivateDebate).not.toHaveBeenCalled();
     expect(client.stepUp).not.toHaveBeenCalled();
-    await press("[data-sign-in-window-open]");
+    // Nothing here says "Sign in" and signs somebody out instead.
+    expect(document.querySelector("[data-sign-in-window-open]")).toBeNull();
+    expect(net.asked).toEqual([]);
+    const signOut = document.querySelector<HTMLButtonElement>("[data-sign-in-window-sign-out]")!;
+    expect(signOut.textContent).toBe("Sign out");
+    await press("[data-sign-in-window-sign-out]");
     expect(net.asked).toEqual(["POST /api/v1/auth/logout"]);
-    expect(opened[1]!.url).toBe("");
-    expect(opened[1]!.small.location.replace).toHaveBeenCalledWith(`/login?next=${encodeURIComponent(HERE)}`);
+    expect(opened).toHaveLength(1);
     expect(windowDialog()!.getAttribute("data-sign-in-window")).toBe("SIGNED_OUT");
+    expect(words()).toContain(TEXT);
+    expect(document.activeElement).toBe(windowDialog()!.querySelector("h2"));
+    await press("[data-sign-in-window-open]");
+    expect(opened).toHaveLength(2);
     await signsIn("OWNER");
     expect(windowDialog()).toBeNull();
+    expect(document.querySelector("[data-delete-private-step=WARN]")).not.toBeNull();
+  });
+
+  it("signing the other account out fails: the site's own sentence, nobody is signed out, and it can be pressed again", async () => {
+    await showDelete(clientFor("DELETE_PRIVATE_DEBATE"));
+    signedIn(null);
+    await press("[data-delete-private-open]");
+    await signsIn("OTHER");
+    net.answer = () => new Response(null, { status: 503 });
+    await press("[data-sign-in-window-sign-out]");
+    expect(windowDialog()!.getAttribute("data-sign-in-window")).toBe("OTHER_ACCOUNT");
+    expect(document.querySelector("[data-sign-in-window-sign-out-failed]")!.textContent).toBe("Signing out did not complete. Please try again.");
+    net.answer = () => { signedIn(null); return new Response(null, { status: 204 }); };
+    await press("[data-sign-in-window-sign-out]");
+    expect(windowDialog()!.getAttribute("data-sign-in-window")).toBe("SIGNED_OUT");
+    expect(document.querySelector("[data-sign-in-window-sign-out-failed]")).toBeNull();
+  });
+
+  it("the other account signs out in another tab: the ordinary sign-in is asked", async () => {
+    await showDelete(clientFor("DELETE_PRIVATE_DEBATE"));
+    signedIn(null);
+    await press("[data-delete-private-open]");
+    await signsIn("OTHER");
+    signedIn(null);
+    await act(async () => { announceSessionChange(); });
+    await settle();
+    expect(windowDialog()!.getAttribute("data-sign-in-window")).toBe("SIGNED_OUT");
+  });
+
+  it("the debate went meanwhile: its own person is never told it is another account's, and is signed out by nothing", async () => {
+    const client = clientFor("DELETE_PRIVATE_DEBATE");
+    const { host } = await showDelete(client);
+    net.asked.length = 0;
+    signedIn(null);
+    await press("[data-delete-private-open]");
+    await press("[data-sign-in-window-open]");
+    client.readRunVisibility.mockImplementation(async () => { throw http(404, "RUN_NOT_FOUND"); });
+    await signsIn("OWNER");
+    expect(windowDialog()).toBeNull();
+    expect(document.querySelector("[data-delete-private-refused=READ_FAILED]")).not.toBeNull();
+    expect(host.textContent).not.toContain(OTHER);
+    expect(net.asked).toEqual([]);
+  });
+
+  it("a page whose own account is not known sends nothing by itself: the dialog closes, and the next press goes", async () => {
+    net.session = () => new Response(null, { status: 503 });
+    const client = clientFor("DELETE_PRIVATE_DEBATE");
+    await showDelete(client);
+    net.session = sessionAnswer;
+    signedIn(null);
+    await press("[data-delete-private-open]");
+    await signsIn("OWNER");
+    expect(windowDialog()).toBeNull();
+    expect(document.querySelector("[data-delete-private-dialog]")).toBeNull();
+    await press("[data-delete-private-open]");
     expect(document.querySelector("[data-delete-private-step=WARN]")).not.toBeNull();
   });
 
@@ -421,7 +503,7 @@ describe("the Delete of a private copy", () => {
     return { onDeleted, onRefused };
   };
 
-  it("an ended sign-in: the window, the same account by a read only it may make, one more confirmation, one delete", async () => {
+  it("an ended sign-in: the window, the same account by the server's word, one more confirmation, one delete", async () => {
     const client = clientFor("DELETE_PRIVATE_DEBATE");
     client.deletePrivateCopy = vi.fn().mockImplementationOnce(async () => { signedIn(null); throw http(401, "SESSION_REQUIRED"); }).mockResolvedValue({ state: "DELETED", dig_count: 1 });
     const { onDeleted, onRefused } = await showCopy(client);
@@ -431,7 +513,8 @@ describe("the Delete of a private copy", () => {
     expect(words()).toContain(OTHER);
     expect(client.deletePrivateCopy).toHaveBeenCalledTimes(1);
     await signsIn("OWNER");
-    expect(client.readRunVisibility).toHaveBeenLastCalledWith(RUN);
+    // Never by a read of the copy's first dig: a review may have hidden it, and then its own person is refused it too.
+    expect(client.readRunVisibility).not.toHaveBeenCalled();
     await prove();
     expect(client.deletePrivateCopy).toHaveBeenCalledTimes(2);
     expect(onDeleted).toHaveBeenCalledExactlyOnceWith("DELETED");
@@ -498,6 +581,50 @@ describe("a dig's words", () => {
     expect(host.querySelector("[data-dig-check-form-error=SIGNED_OUT]")).not.toBeNull();
   });
 
+  it.each([["just within half an hour", GOES_BY_ITSELF_MS, 2], ["later than that", GOES_BY_ITSELF_MS + 1, 1]] as const)(
+    "the sign-in comes %s after the press", async (_name, waited, sends) => {
+      const { host, client } = await showDig();
+      const now = Date.now();
+      const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+      signedIn(null);
+      await press("[data-dig-check-send]");
+      clock.mockReturnValue(now + waited);
+      await signsIn("OWNER");
+      expect(windowDialog()).toBeNull();
+      expect(client.sendDigCheckVersion).toHaveBeenCalledTimes(sends);
+      if (sends === 2) return;
+      // The words stay, nothing says they are signed out, and Send is there, in focus, to press again.
+      expect(typed(host)).toBe(TYPED);
+      expect(host.querySelector("[data-dig-check-form-error]")).toBeNull();
+      expect(document.activeElement).toBe(host.querySelector("[data-dig-check-send]"));
+      await press("[data-dig-check-send]");
+      expect(client.sendDigCheckVersion).toHaveBeenCalledTimes(2);
+      expect(client.sendDigCheckVersion.mock.calls[1]).toEqual(client.sendDigCheckVersion.mock.calls[0]);
+    });
+
+  it("the person left the page while the dialog was up: a later sign-in sends nothing", async () => {
+    const { client } = await showDig();
+    signedIn(null);
+    await press("[data-dig-check-send]");
+    await cleanups.pop()!();
+    expect(windowDialog()).toBeNull();
+    await signsIn("OWNER");
+    expect(client.sendDigCheckVersion).toHaveBeenCalledTimes(1);
+  });
+
+  it("the small window cannot close itself: the words go all the same", async () => {
+    const { host, client } = await showDig();
+    signedIn(null);
+    await press("[data-dig-check-send]");
+    await press("[data-sign-in-window-open]");
+    // It went on to another site and back: this page may not look at it or close it.
+    Object.defineProperty(opened[0]!.small, "location", { get: () => { throw new DOMException("denied", "SecurityError"); } });
+    await signsIn("OWNER");
+    expect(opened[0]!.small.closed).toBe(false);
+    expect(client.sendDigCheckVersion).toHaveBeenCalledTimes(2);
+    expect(host.textContent).toContain(C["v4.digCheck.sent"]);
+  });
+
   it("nothing typed is written to the browser's storage or put in the window's address", async () => {
     await showDig();
     signedIn(null);
@@ -510,14 +637,18 @@ describe("a dig's words", () => {
 
 describe("who is signed in, by the server's word", () => {
   it("the page's account, another, nobody, or not known", async () => {
-    expect(await whoIsSignedIn(async () => ({}))).toBe("SAME");
-    expect(await whoIsSignedIn(async () => { throw http(404, "RUN_NOT_FOUND"); })).toBe("OTHER");
-    expect(await whoIsSignedIn(async () => { throw http(401, "SESSION_REQUIRED"); })).toBe("NOBODY");
-    expect(await whoIsSignedIn(async () => { throw http(503, null); })).toBe("UNKNOWN");
-    expect(await whoIsSignedIn(async () => { throw new Error("no connection"); })).toBe("UNKNOWN");
+    const named = (account: string) => async () => ({ asker_id: account });
+    expect(await whoIsSignedIn(named(ACCOUNT.OWNER), ACCOUNT.OWNER)).toBe("SAME");
+    expect(await whoIsSignedIn(named(ACCOUNT.OTHER), ACCOUNT.OWNER)).toBe("OTHER");
+    expect(await whoIsSignedIn(named(ACCOUNT.OWNER), null)).toBe("SOMEBODY");
+    expect(await whoIsSignedIn(async () => { throw http(401, "SESSION_REQUIRED"); }, ACCOUNT.OWNER)).toBe("NOBODY");
+    // No refusal of another kind says another account is signed in.
+    for (const failure of [http(404, "RUN_NOT_FOUND"), http(503, null), new Error("no connection")]) {
+      expect(await whoIsSignedIn(async () => { throw failure; }, ACCOUNT.OWNER)).toBe("UNKNOWN");
+    }
     signedIn(null);
-    const read = vi.fn(async () => ({}));
-    expect(await whoIsSignedIn(read)).toBe("NOBODY");
+    const read = vi.fn(named(ACCOUNT.OWNER));
+    expect(await whoIsSignedIn(read, ACCOUNT.OWNER)).toBe("NOBODY");
     expect(read).not.toHaveBeenCalled();
   });
 
@@ -526,7 +657,7 @@ describe("who is signed in, by the server's word", () => {
     await showDelete(client);
     signedIn(null);
     await press("[data-delete-private-open]");
-    client.readRunVisibility.mockRejectedValueOnce(http(503, null));
+    net.session = () => { net.session = sessionAnswer; return new Response(null, { status: 503 }); };
     await signsIn("OWNER");
     expect(windowDialog()).not.toBeNull();
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1100)); });
@@ -535,16 +666,21 @@ describe("who is signed in, by the server's word", () => {
     expect(document.querySelector("[data-delete-private-step=WARN]")).not.toBeNull();
   });
 
-  it("a code refused with no newer one makes the browser forget it, so the sign-in page shows its form", async () => {
-    const { contractClient, holdsNoSession } = await import("../../apps/ui/lib/contractClient.js");
-    const written = vi.spyOn(document, "cookie", "set").mockImplementation((line) => { if (/^__Host-debateai-csrf=; .*Max-Age=0/u.test(line)) signedIn(null); });
-    net.asked.length = 0;
+  it("a refused code is an ended sign-in only when the server says the sign-in is over", async () => {
+    const { contractClient } = await import("../../apps/ui/lib/contractClient.js");
+    const written = vi.spyOn(document, "cookie", "set").mockImplementation(() => undefined);
     net.answer = () => Response.json({ error: "CSRF_VALIDATION_FAILED" }, { status: 403 });
-    const failure = await contractClient.deletePrivateDebate(RUN, "g".repeat(43)).catch((error: unknown) => error);
-    expect(signInHasEnded(failure)).toBe(true);
-    expect(net.asked).toEqual([`DELETE /api/v1/debates/${RUN}`]);
-    expect(written).toHaveBeenCalledTimes(1);
-    expect(holdsNoSession()).toBe(true);
+    const failureNow = () => contractClient.deletePrivateDebate(RUN, "g".repeat(43)).catch((error: unknown) => error);
+    // The site's own address set wrongly: the sign-in stands, so no dialog asks for one, and the browser keeps what it holds.
+    expect(signInHasEnded(await failureNow())).toBe(false);
+    expect(written).not.toHaveBeenCalled();
+    net.session = () => Response.json({ error: "SESSION_REQUIRED" }, { status: 401 });
+    expect(signInHasEnded(await failureNow())).toBe(true);
+  });
+
+  it("a request goes by itself for half an hour after its press, and not when the clock went back", () => {
+    expect(GOES_BY_ITSELF_MS).toBe(1_800_000);
+    expect([goesByItself(1000, 1000), goesByItself(1000, 1_801_000), goesByItself(1000, 1_801_001), goesByItself(1000, 999)]).toEqual([true, true, false, false]);
   });
 
   it("an ended sign-in is told from every other refusal", () => {
@@ -574,31 +710,154 @@ describe("closing the small window", () => {
     expect(away.close).not.toHaveBeenCalled();
   });
 
-  /** A page of the site that waits, in this browser. */
-  const waitingPage = () => {
+  /** Another page of the site in this browser, on the channel: what it hears, and what it answers "who-waits" with. */
+  const otherPage = (answer: string | null) => {
     const channel = new BroadcastChannel("debateai.sign-in-window");
-    channel.onmessage = (event) => { if (event.data === "who-waits") channel.postMessage("page-waits"); };
+    const heard: unknown[] = [];
+    channel.onmessage = (event) => { heard.push(event.data); if (event.data === "who-waits" && answer !== null) channel.postMessage(answer); };
     cleanups.push(() => channel.close());
+    return { channel, heard };
   };
   const breathe = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 60)); });
+  const OURS = "debateai-sign-in";
 
   it.each([
-    ["on the sign-in page, a page waiting", "/login?next=%2F", true, "OWNER", 1],
-    ["back from Google for a sign-in, a page waiting", "/social/complete#kind=login&token=t&next=%2F", true, "OWNER", 1],
-    ["back from Google for a new account: its recovery codes come next", "/social/complete#kind=signup&token=t&next=%2F", true, "OWNER", 0],
-    ["no page waiting: an ordinary sign-in tab", "/login", false, "OWNER", 0],
-    ["a sign-out elsewhere: the form stays", "/login", true, null, 0]
-  ] as const)("closes itself or not: %s", async (_name, address, waits, account, times) => {
+    ["the small window, a page waiting", OURS, "/login?next=%2F", "page-waits", "OWNER", 1],
+    ["the small window, no page waiting any more", OURS, "/login", null, "OWNER", 0],
+    ["the small window, a sign-out elsewhere: the form stays", OURS, "/login", "page-waits", null, 0],
+    ["the small window, any other word on the channel is not a page that waits", OURS, "/login", "window-closes", "OWNER", 0],
+    ["the small window, its own word back is not one either", OURS, "/login", "who-waits", "OWNER", 0],
+    ["a tab the person opened, a page waiting", "", "/login?next=%2F", "page-waits", "OWNER", 0],
+    ["a tab from a link that says it is the small window", "", "/login?next=%2F&name=debateai-sign-in&popup=1#debateai-sign-in", "page-waits", "OWNER", 0],
+    ["a window of another name", "debateai", "/login", "page-waits", "OWNER", 0]
+  ] as const)("closes itself or not: %s", async (_name, name, address, answer, account, times) => {
     const close = vi.spyOn(window, "close").mockImplementation(() => undefined);
+    window.name = name;
     window.history.replaceState(null, "", address);
-    if (waits) waitingPage();
+    const { heard } = otherPage(answer);
     await show(<SignInWindowCloser />);
-    // The flow on the page takes the address's secret away as it starts.
-    window.history.replaceState(null, "", "/social/complete");
     await breathe();
     signedIn(account);
     await act(async () => { announceSessionChange(); });
+    await breathe();
     expect(close).toHaveBeenCalledTimes(times);
+    // Only the small window says anything, and it says it closes only when it does.
+    expect(heard).toEqual(name === OURS ? (times === 1 ? ["who-waits", "window-closes"] : ["who-waits"]) : []);
+  });
+
+  it("the page answers a window that asks only once Sign in was pressed in its dialog, and only that word", async () => {
+    const { channel, heard } = otherPage(null);
+    await showDelete(clientFor("DELETE_PRIVATE_DEBATE"));
+    signedIn(null);
+    await press("[data-delete-private-open]");
+    channel.postMessage("who-waits");
+    await breathe();
+    expect(heard).toEqual([]);
+    await press("[data-sign-in-window-open]");
+    channel.postMessage("hello");
+    channel.postMessage("who-waits");
+    await breathe();
+    expect(heard).toEqual(["page-waits"]);
+    await press("[data-sign-in-window-close]");
+    channel.postMessage("who-waits");
+    await breathe();
+    expect(heard).toEqual(["page-waits"]);
+  });
+
+  it("no word on the channel makes the page send: it only ever asks the server", async () => {
+    const { channel } = otherPage(null);
+    const client = clientFor("DELETE_PRIVATE_DEBATE");
+    await showDelete(client);
+    signedIn(null);
+    await press("[data-delete-private-open]");
+    await press("[data-sign-in-window-open]");
+    for (const word of ["window-closes", "page-waits", "who-waits", "signed-in"]) channel.postMessage(word);
+    await breathe();
+    expect(windowDialog()!.getAttribute("data-sign-in-window")).toBe("SIGNED_OUT");
+    expect(document.querySelector("[data-delete-private-dialog]")).toBeNull();
+  });
+});
+
+describe("the recovery-codes card a closed window owes", () => {
+  const card = () => document.querySelector<HTMLElement>("[data-codes-card]");
+  const says = async (word: string) => {
+    const channel = new BroadcastChannel("debateai.sign-in-window");
+    channel.postMessage(word);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 60)); });
+    channel.close();
+  };
+  const codesLeft = (left: number) => {
+    net.answer = (address) => (address === "/api/v1/account/auth-methods"
+      ? Response.json({ methods: [], recovery_codes_remaining: left, available_step_up_methods: ["password_totp"], step_up_providers: [] })
+      : new Response(null, { status: 204 }));
+  };
+  const showPage = async () => {
+    const client = clientFor("DELETE_PRIVATE_DEBATE");
+    await show(<AuthCatalogProvider catalog={auth}>
+      <V4DeletePrivate runId={RUN} catalog={C} publicCatalog={P} client={client as never} onDeleted={vi.fn()} retryMs={0} />
+      <CodesCardLater />
+    </AuthCatalogProvider>);
+    signedIn(null);
+    await press("[data-delete-private-open]");
+    await press("[data-sign-in-window-open]");
+  };
+  /** The card's own script is on its way too. */
+  const arrive = async () => {
+    for (let round = 0; round < 80 && net.asked.every((one) => !one.includes("auth-methods")); round += 1) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+  };
+
+  it("an account with no codes: once the dialog is closed and the request has finished, and not before", async () => {
+    codesLeft(0);
+    await showPage();
+    net.asked.length = 0;
+    await says("window-closes");
+    await signsIn("OWNER");
+    expect(document.querySelector("[data-delete-private-step=WARN]")).not.toBeNull();
+    expect(codesCardOwed()).toBe(true);
+    expect(card()).toBeNull();
+    expect(net.asked).toEqual([]);
+    await press("[data-delete-private-cancel]");
+    await arrive();
+    await settle();
+    expect(card()!.querySelector("h2")!.textContent).toBe(auth["auth.codesReminder.title"]);
+    expect(document.activeElement).toBe(card()!.querySelector("h2"));
+    await click(document.body, auth["auth.afterSignIn.notNow"]);
+    expect(card()).toBeNull();
+    expect(codesCardOwed()).toBe(false);
+  });
+
+  it("an account with codes sees no card", async () => {
+    codesLeft(7);
+    await showPage();
+    net.asked.length = 0;
+    await says("window-closes");
+    await signsIn("OWNER");
+    await press("[data-delete-private-cancel]");
+    await arrive();
+    await settle();
+    expect(card()).toBeNull();
+    expect(codesCardOwed()).toBe(false);
+  });
+
+  it("a window that went on by itself shows its own card, so none is owed here", async () => {
+    codesLeft(0);
+    await showPage();
+    await signsIn("OWNER");
+    expect(windowDialog()).toBeNull();
+    expect(codesCardOwed()).toBe(false);
+  });
+
+  it("another account's sign-in owes none, nor does one the person closed the dialog on", async () => {
+    codesLeft(0);
+    await showPage();
+    await says("window-closes");
+    await signsIn("OTHER");
+    signedIn(null);
+    await act(async () => { announceSessionChange(); });
+    await settle();
+    await signsIn("OWNER");
+    expect(windowDialog()).toBeNull();
+    expect(codesCardOwed()).toBe(false);
   });
 });
 
@@ -612,5 +871,15 @@ describe("the four sentences, as approved", () => {
       "Această pagină aparține altui cont, așa că nu s-a trimis nimic. Autentificați-vă cu acel cont pentru a continua.",
       "Confirmarea de securitate este valabilă cinci minute și a expirat. Confirmați încă o dată și continuăm."
     ]);
+  });
+
+  it("a sign-out that failed is said with the sentence the site already has for it, in every language", () => {
+    const folder = resolve(import.meta.dirname, "../../apps/ui/messages");
+    const languages = readdirSync(folder);
+    expect(languages.length).toBeGreaterThan(30);
+    for (const language of languages) {
+      const [mine, theirs] = ["v4", "newDebate"].map((name) => JSON.parse(readFileSync(resolve(folder, language, `${name}.json`), "utf8")) as Record<string, string>);
+      expect(mine!["v4.signInWindow.signOutFailed"], language).toBe(theirs!["newDebate.legalGate.signOutFailed"]);
+    }
   });
 });

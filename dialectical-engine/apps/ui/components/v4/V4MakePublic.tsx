@@ -317,8 +317,8 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
 
   /** The visibility as the server says it now; null when it cannot be read. */
   const readNow = (): Promise<RunVisibility | null> => Promise.resolve().then(() => client.readRunVisibility(runId)).catch(() => null);
-  const signIn = useSignInAgain({ ownRead: () => client.readRunVisibility(runId), catalog, returnFocusRef: returnTo });
-  /** The person closed the sign-in window: nothing was sent, and the mark is as it was. */
+  const signIn = useSignInAgain({ page: runId, busy: phase.kind !== "IDLE", catalog, returnFocusRef: returnTo });
+  /** The person closed the sign-in window, or signed in too long after the press: nothing was sent, and the mark is as it was. */
   const notSent = (): void => {
     setPhase({ kind: "IDLE" });
     setSaid(t(catalog, "v4.makePublic.cancelled"));
@@ -423,7 +423,7 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
     if (outcome.kind === "SIGNED_OUT") {
       setSaid("");
       setWaitHidden(false);
-      const again = await signIn.ask();
+      const again = await signIn.ask(confirmedAt) === "GO_ON";
       if (!live.current) return;
       backToOpener.current = true;
       if (again) setPhase({ kind: "CONFIRM" });

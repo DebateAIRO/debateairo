@@ -347,16 +347,16 @@ async function requestJson<T>(
 ): Promise<T> {
   const mutating = init.method !== undefined && !["GET", "HEAD"].includes(init.method.toUpperCase());
   const currentCode = (): string | null => (mutating ? auth.csrfToken?.() ?? browserCsrfToken() : null);
-  const send = async (csrf: string | null): Promise<Response> => {
+  const send = async (csrf: string | null, to: string = path, request: RequestInit = init): Promise<Response> => {
     try {
-      const headers = new Headers(init.headers);
+      const headers = new Headers(request.headers);
       if (auth.cookieHeader !== undefined) headers.set("cookie", auth.cookieHeader);
       if (auth.userAgent !== undefined) headers.set("user-agent", auth.userAgent);
       if (auth.forwardedFor !== undefined) headers.set("x-forwarded-for", auth.forwardedFor);
       if (csrf !== null) headers.set("x-csrf-token", csrf);
-      if (init.body !== undefined) headers.set("content-type", "application/json");
-      return await fetchImplementation(new URL(path, baseUrl), {
-        ...init,
+      if (request.body !== undefined) headers.set("content-type", "application/json");
+      return await fetchImplementation(new URL(to, baseUrl), {
+        ...request,
         headers,
         cache: "no-store",
         credentials: "same-origin" as const
@@ -365,17 +365,18 @@ async function requestJson<T>(
       throw new ContractHttpError("NETWORK_FAILURE", 0, error instanceof Error ? error.message : "Network failure");
     }
   };
-  let code = currentCode();
+  /** Whether the server says this browser's sign-in is over; an answer that could not be had is not that. */
+  const sessionHasEnded = async (): Promise<boolean> =>
+    send(null, "/v1/session", {}).then((answer) => answer.status === 401, () => false);
+  const code = currentCode();
   let response = await send(code);
   if (renewsItsCode(init.method, path) && await refusedForItsCode(response)) {
     const renewed = currentCode();
-    if (renewed !== null && renewed !== code) {
-      code = renewed;
-      response = await send(code);
-    }
-    if (await refusedForItsCode(response)) {
-      // No newer code helps: the browser's session is one the API no longer takes requests from, so this is an ended sign-in.
-      if (code !== null) auth.codeRefused?.(code);
+    if (renewed !== null && renewed !== code) response = await send(renewed);
+    // Still refused: an ended sign-in when the browser holds no code any more, or when the server says so. With a session the server still
+    // takes, the refusal has another cause (the API gives the same one for a request from an address it does not allow), which signing in
+    // cannot cure: it stays the refusal it is.
+    if (await refusedForItsCode(response) && (renewed === null || await sessionHasEnded())) {
       throw new ContractHttpError("SESSION_REQUIRED", response.status, CSRF_REFUSED, CSRF_REFUSED);
     }
   }
@@ -443,8 +444,6 @@ export type ContractClientAuth = Readonly<{
      * budgets and the audit source see the visitor rather than the SSR hop (DL3-F1). */
     forwardedFor?: string;
     csrfToken?: () => string | null;
-    /** Told the security code that the API refused with no newer one in the browser: the sign-in is of no more use here. */
-    codeRefused?: (code: string) => void;
   }>;
 
 function browserCsrfToken(): string | null {

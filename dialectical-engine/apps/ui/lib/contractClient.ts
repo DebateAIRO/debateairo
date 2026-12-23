@@ -101,13 +101,7 @@ export async function forgetEndedSession(path: string, response: Response, heldB
   } catch {
     return;
   }
-  if (code !== "SESSION_REQUIRED") return;
-  forgetHeldSession(heldBefore);
-}
-
-/** Removes the readable session cookie while it still holds `held`; a newer one, from a sign-in meanwhile, stays. */
-function forgetHeldSession(held: string): void {
-  if (heldSessionCookie() !== held) return;
+  if (code !== "SESSION_REQUIRED" || heldSessionCookie() !== heldBefore) return;
   document.cookie = `${CSRF_COOKIE_NAME}=; Path=/; Max-Age=0; Secure; SameSite=Lax`;
 }
 
@@ -331,7 +325,7 @@ export function createBrowserContractClient(
   const sameOriginFetch = createSameOriginFetch(apiBase, shareInFlightGets(fetchImplementation));
   // Side-by-side spec §7 (plan C13): an answer this page cannot read, or one a newer release made, also shows the note.
   const make = (part: ClientPart): ContractClient =>
-    withNewerVersionWatch(part.createContractClient(contractOrigin, sameOriginFetch, { mode: "cookie", codeRefused: forgetHeldSession }));
+    withNewerVersionWatch(part.createContractClient(contractOrigin, sameOriginFetch, { mode: "cookie" }));
   const part = clientPartNow();
   return part === null ? lateContractClient(make) : make(part);
 }

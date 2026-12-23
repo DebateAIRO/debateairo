@@ -7,6 +7,7 @@ import { SiteFooter } from "@/components/SiteFooter";
 import { TopBar } from "@/components/TopBar";
 import { NewVersionNote } from "@/components/NewVersionNote";
 import { NewPasskeyNotice } from "@/components/NewPasskeyNotice";
+import { CodesCardLater } from "@/components/auth/CodesCardLater";
 import { PasskeyFirstSignIn } from "@/components/auth/PasskeyFirstSignIn";
 import { CookieConsent } from "@/components/consent/CookieConsent";
 import { LegalDocumentsProvider } from "@/components/consent/LegalDocumentsProvider";
@@ -196,6 +197,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 {dockWords === null ? null : <V4RunDock catalog={await dockWords} locale={locale} />}
                 {/* "Log in" opens the passkey sheet first where the browser can, with no sign-in page in between. */}
                 <PasskeyFirstSignIn />
+                {/* The "You have no recovery codes" card after a sign-in made in the small window (components/auth/CodesCardLater.tsx). */}
+                <AuthCatalogProvider catalog={auth}><CodesCardLater /></AuthCatalogProvider>
                 <DocumentTitle brand="Dialectical Engine" />
                 {/* Keyboard audit, 12 Nov: a control switched off or removed under focus never drops focus to the page. */}
                 <FocusGuard />

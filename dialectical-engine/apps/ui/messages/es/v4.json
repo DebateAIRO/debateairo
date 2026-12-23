@@ -1582,5 +1582,6 @@
   "v4.signInWindow.title": "Sign in to go on",
   "v4.signInWindow.text": "You were signed out. Everything on this page stays as it is.",
   "v4.signInWindow.otherAccount": "This page belongs to another account, so nothing was sent. Sign in with that account to go on.",
-  "v4.signInWindow.confirmationRanOut": "Your security confirmation is good for five minutes, and it ran out. Confirm once more and we go on."
+  "v4.signInWindow.confirmationRanOut": "Your security confirmation is good for five minutes, and it ran out. Confirm once more and we go on.",
+  "v4.signInWindow.signOutFailed": "No se completó el cierre de sesión. Inténtelo de nuevo."
 }

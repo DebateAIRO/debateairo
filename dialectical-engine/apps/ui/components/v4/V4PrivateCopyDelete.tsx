@@ -72,10 +72,7 @@ export function V4PrivateCopyDelete({ publicRef, deleteTarget, digRunning, catal
     live.current = true;
     return () => { live.current = false; };
   }, []);
-  // The debate the server named for this person: only their account may read it (another one may hold a copy of the same public debate).
-  const signIn = useSignInAgain({
-    ownRead: () => (client.readRunVisibility ?? contractClient.readRunVisibility)(deleteTarget ?? ""), catalog, returnFocusRef: returnTo
-  });
+  const signIn = useSignInAgain({ page: publicRef, busy: phase.kind !== "IDLE", catalog, returnFocusRef: returnTo });
   if (deleteTarget === null) return null;
 
   const confirmed = async (result: ConfirmedSecurityAction): Promise<void> => {
@@ -88,7 +85,7 @@ export function V4PrivateCopyDelete({ publicRef, deleteTarget, digRunning, catal
       return;
     }
     if (answer === "SIGNED_OUT") {
-      const again = await signIn.ask();
+      const again = await signIn.ask(confirmedAt) === "GO_ON";
       if (!live.current) return;
       if (!again) setAcknowledged(false);
       setPhase({ kind: again ? "CONFIRM" : "IDLE" });

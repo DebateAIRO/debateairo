@@ -177,7 +177,7 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
   const digNow = useRef(digWorking);
   digNow.current = digWorking;
 
-  const signIn = useSignInAgain({ ownRead: () => client.readRunVisibility(runId), catalog, returnFocusRef: returnTo });
+  const signIn = useSignInAgain({ page: runId, busy: phase.kind !== "IDLE", catalog, returnFocusRef: returnTo });
   /** The visibility as the server says it now; SIGNED_OUT when the sign-in ended, null when it cannot be read. */
   const readNow = (): Promise<RunVisibility | "SIGNED_OUT" | null> => Promise.resolve().then(() => client.readRunVisibility(runId))
     .catch((failure: unknown) => (signInHasEnded(failure) ? "SIGNED_OUT" : null));
@@ -213,16 +213,16 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
     setPhase({ kind: "REFUSED", refusal });
   };
 
-  /** The person closed the sign-in window: nothing was deleted, and the line is as it was. */
+  /** The person closed the sign-in window, or signed in too long after the press: nothing was deleted, and the line is as it was. */
   const notDeleted = (): void => {
     setSaid(t(catalog, "v4.deletePrivate.cancelled"));
     setAcknowledged(false);
     setPhase({ kind: "IDLE" });
   };
   /** The sign-in ended before anything was deleted: the sign-in window, then the security check once more (the grant belonged to that sign-in). */
-  const signInThenConfirm = async (): Promise<void> => {
+  const signInThenConfirm = async (pressedAtMs: number): Promise<void> => {
     setSaid("");
-    const again = await signIn.ask();
+    const again = await signIn.ask(pressedAtMs) === "GO_ON";
     if (!live.current) return;
     if (again) setPhase({ kind: "CONFIRM" });
     else notDeleted();
@@ -230,12 +230,13 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
 
   /** The warning opens on a fresh read: a debate no longer offered (public now, or its Make public waiting) is said so instead. */
   const open = async (): Promise<void> => {
+    const pressedAtMs = Date.now();
     setAcknowledged(false);
     setSaid("");
     setPhase({ kind: "OPENING" });
     let refusal = await offerNow();
     if (refusal === "SIGNED_OUT") {
-      const again = await signIn.ask();
+      const again = await signIn.ask(pressedAtMs) === "GO_ON";
       if (!live.current) return;
       if (!again) {
         notDeleted();
@@ -260,7 +261,7 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
     const refusal = await offerNow();
     if (!live.current) return;
     if (refusal === "SIGNED_OUT") {
-      await signInThenConfirm();
+      await signInThenConfirm(confirmedAt);
       return;
     }
     if (refusal !== null) {
@@ -289,7 +290,7 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
         // but for the must-be-private and dig refusals, which the server gives only when nothing is marked (the head of this file).
         if (pendingSeen && !(failure instanceof ContractHttpError && NOTHING_MARKED.has(failure.serverCode ?? ""))) break;
         if (signInHasEnded(failure)) {
-          await signInThenConfirm();
+          await signInThenConfirm(confirmedAt);
           return;
         }
         if (failure instanceof ContractHttpError && failure.status === 404 && confirmationRanOut(confirmedAt)) {
