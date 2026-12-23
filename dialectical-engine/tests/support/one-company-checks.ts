@@ -12,14 +12,14 @@ export const OTHER_COMPANY = "Xiaomi";
  * `otherCheckers` is what the runner is told of the other companies' AIs.
  */
 export function pointChecks(who: "OWN" | "ANOTHER" | "BOTH" | "NOBODY") {
-  let choices = 0;
+  let byAnother = 0;
   return {
-    before: (request: GateRequest, chat: string): GateOverride | null => request.kind !== "REVIEW" ? null
-      : { content: who === "NOBODY" ? "not a review" : withRequestDerivedBearings(reviewArtifact("agree", ["It holds."]), chat) },
-    otherCheckers: () => {
-      choices += 1;
-      return who === "ANOTHER" || (who === "BOTH" && choices <= 3 && choices % 2 === 1)
-        ? [{ providerRef: "preview:mimo-v2-6-pro", maker: OTHER_COMPANY, model: MIMO }] : [];
-    }
+    before: (request: GateRequest, chat: string): GateOverride | null => {
+      if (request.kind !== "REVIEW") return null;
+      if (request.model === MIMO) byAnother += 1;
+      return { content: who === "NOBODY" ? "not a review" : withRequestDerivedBearings(reviewArtifact("agree", ["It holds."]), chat) };
+    },
+    otherCheckers: () => who === "ANOTHER" || (who === "BOTH" && byAnother < 2)
+      ? [{ providerRef: "preview:mimo-v2-6-pro", maker: OTHER_COMPANY, model: MIMO }] : []
   };
 }
