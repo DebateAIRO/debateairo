@@ -472,7 +472,7 @@ function StartBar(props: V4StartBarProps) {
     return (
       <>
         {above}
-        {drawer.open ? <div className="ap-phoneScrim" aria-hidden="true" onClick={() => drawer.close(true)} /> : null}
+        {drawer.open ? <div className="scrim ap-phoneScrim" aria-hidden="true" onClick={() => drawer.close(true)} /> : null}
         <div ref={barBox} className={textFocused ? "ap-start ap-phone a4StartBar a4StartBar--aside" : "ap-start ap-phone a4StartBar"}
           {...(aside ? { "data-aside": "" } : {})} {...(drawer.open ? { "data-open": "" } : {})}>
           <div className="slab ap-phoneSlab a4StartBarBody">
