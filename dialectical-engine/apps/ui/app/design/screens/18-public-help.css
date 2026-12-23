@@ -278,6 +278,15 @@
 /* the loading outline of the public page */
 .pd-skRow{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:24px}
 .pd-skAnswer .panel{min-height:220px}
+/* the same outline over a page that is read again before it is shown: in view wherever that page stands, taking no room of its own */
+.pd-first{position:sticky;top:0;height:0}
+/* the words a person typed in a box that went: above the page, or under the note that took its place */
+.pd-kept{width:min(1280px,calc(100% - var(--gut) * 2));margin:48px auto 0}
+.pd-kept.narrow{width:min(720px,calc(100% - var(--gut) * 2));margin:24px auto 80px}
+.pd-kept:empty{display:none}
+.pd-kept:not(:empty) + .main{padding-top:16px}
+.main:has(+ .pd-kept:not(:empty)){flex:none;padding-bottom:0}
+@media (max-width:759px){.pd-kept{margin-top:32px}.pd-kept.narrow{margin:24px auto 56px}}
 @media (max-width:759px){.pd-acts{width:100%}}
 /* a report on a phone: its labels over their lines, as the shared key-value list sets them there (the design draws no report at this width) */
 @media (max-width:759px){.pd-kv{grid-template-columns:minmax(0,1fr)}}

@@ -6,9 +6,11 @@ import { ContractHttpError, type ContractClient, type OwnerPublicChanges, type P
 import { contractClient } from "../contractClient.js";
 import { boundedRead, openPlacesOf, type DigPageChange } from "./digPageChange.js";
 import type { DigTypedWords } from "./digUndo.js";
+import { keptAs, rememberDrawing, type KeptAs } from "./keptPage.js";
 import { publicStillOpenPlace } from "./publicMap.js";
 import type { ReadOwnerChanges } from "./publicState.js";
 import { keepReadingPlace } from "./readingPlace.js";
+import { useBrowserLayoutEffect } from "./useBrowserLayoutEffect.js";
 import { wordsLostTo } from "./wordsInBoxes.js";
 
 /*
@@ -190,13 +192,17 @@ type ReadSince = Readonly<{ drawn: PublicDebate; debate: PublicDebate }>;
  * The public page: what it shows of the debate the server drew (`drawn`), and the one function that reads it again. The next page the
  * server draws stands over what was read here, but never brings back a debate that is gone: only a newer read of this function does.
  * `wordsLost` takes what the person had typed in the boxes a drawing took away. Once the debate is gone, nothing read of it here is kept.
+ * `kept`: whether `drawn` was on the screen before, as the page began (keptPage.ts); one whose debate is known to be gone starts as gone.
  */
 export function useReadPublicPageAgain(drawn: PublicDebate, wordsLost: (words: readonly DigTypedWords[]) => void,
-  client: Pick<ContractClient, "readPublicDebate"> = contractClient): Readonly<{ debate: PublicDebate; gone: DebateGone | null; readAgain: ReadPageAgain }> {
+  client: Pick<ContractClient, "readPublicDebate"> = contractClient): Readonly<{ debate: PublicDebate; gone: DebateGone | null; kept: KeptAs; readAgain: ReadPageAgain }> {
+  const [kept] = useState(() => keptAs(drawn));
   const [readSince, setReadSince] = useState<ReadSince | null>(null);
-  const [goneNow, setGoneNow] = useState<Readonly<{ publicRef: string; why: DebateGone }> | null>(null);
+  const [goneNow, setGoneNow] = useState<Readonly<{ publicRef: string; why: DebateGone }> | null>(
+    () => (kept === "NEW" || kept === "SHOWN_BEFORE" ? null : { publicRef: drawn.public_ref, why: kept }));
   const debate = readSince !== null && readSince.drawn === drawn ? readSince.debate : drawn;
   const gone = goneNow !== null && goneNow.publicRef === drawn.public_ref ? goneNow.why : null;
+  useBrowserLayoutEffect(() => rememberDrawing(drawn, gone), [drawn, gone]);
   const latest = useRef({ drawn, shown: gone === null ? debate : null, wordsLost });
   useEffect(() => { latest.current = { drawn, shown: gone === null ? debate : null, wordsLost }; });
   const { drawOrHold, letGo } = useHeldDraw();
@@ -250,7 +256,7 @@ export function useReadPublicPageAgain(drawn: PublicDebate, wordsLost: (words: r
     // A debate that comes back takes the place of a note: nothing on the page is being written in, and no line there would say that it waits.
     return order.stand(turn, shown === null ? draw() : drawOrHold(draw, own));
   }, [client, drawOrHold, letGo, order]);
-  return { debate, gone, readAgain };
+  return { debate, gone, kept, readAgain };
 }
 
 /**

@@ -2,7 +2,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  addDig, addDigs, debateIsHere, DIG_UNDO_MS, digsOfGoneDebate, dropAllDigs, onlyTyped, readDigUndo, resetDigUndo, startDigWithOneCompany, stopDigsAtSignOut,
+  addDig, addDigs, addRefusedDig, debateIsHere, DIG_UNDO_MS, digsOfGoneDebate, dropAllDigs, onlyTyped, readDigUndo, resetDigUndo, startDigWithOneCompany, stopDigsAtSignOut,
   type AddDigInput, type DigUndoResult
 } from "../../apps/ui/lib/v4/digUndo.js";
 import { severalOutcome, severalPhase } from "../../apps/ui/lib/v4/severalDigs.js";
@@ -113,6 +113,16 @@ describe("a debate that is gone", () => {
     expect(JSON.stringify(ofIt)).not.toContain("Path");
     expect(JSON.stringify(ofIt)).toContain("and mine");
     expect(JSON.stringify(readDigUndo())).toContain("Path other");
+  });
+
+  it("nor in the note of a dig that was refused before it went, which held words with the page's own among them", () => {
+    const typed = [{ of: "REPORT_WHERE", text: "Free fares, in winter?", own: "in winter?" }, { of: "QUESTION", text: "Free fares", own: "" }] as const;
+    const { send: _send, sharePercent: _share, showMode: _mode, failedLine: _failed, ...rest } = input("a", async () => started("a"));
+    addRefusedDig({ ...rest, message: "No.", typed });
+    digsOfGoneDebate(REF, LINES);
+    const [note] = readDigUndo();
+    expect(note!.result).toMatchObject({ kind: "REFUSED", message: "No.", typed: [{ of: "REPORT_WHERE", text: "in winter?" }] });
+    expect(JSON.stringify(note)).not.toContain("Free fares");
   });
 
   it("is named again by a dig pressed after it came back, and not by one that is noted while it is gone", () => {
