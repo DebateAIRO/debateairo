@@ -425,3 +425,6 @@ tests/integration/waiting-run-handover-0279.test.ts
 # limit, a second too slow, a line that grows), the page's read and the team's emails number for number, two writers at once, a pause,
 # the early email once a company a day, who may read, no column for a person or a debate, the thirty days' removal. Under a minute alone.
 tests/integration/right-now-counts-0280.test.ts
+# 0280 beside 0279: a debate and a dig in line meet an upload and start in the new release on the same runs. Every minute's counts and the
+# alarm email read them as the waits they were, with their own beginning. No AI is asked anything (no network, no keys). Under a minute.
+tests/integration/right-now-waiting-handover-0280.test.ts
