@@ -1810,8 +1810,8 @@ describe("S1-1 · the depth bound has a single source", () => {
     expect(domainSites(path, source)).toEqual([]);
   });
 
-  it("characterizes the shipped LoginFlow single code input and detects a planted depth domain", () => {
-    const path = "apps/ui/components/LoginFlow.tsx";
+  it("characterizes the shipped sign-in page's single code input and detects a planted depth domain", () => {
+    const path = "apps/ui/components/auth/SignInStepParts.tsx";
     const source = readFileSync(join(REPOSITORY_ROOT, path), "utf8");
     expect(parseModule(path, source).ok).toBe(true);
     const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
