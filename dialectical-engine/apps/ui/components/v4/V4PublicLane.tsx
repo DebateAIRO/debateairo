@@ -35,6 +35,8 @@ import { V4DigBrief } from "@/components/v4/V4DigBrief";
 import { goneChangeOf, ReadPageAgainContext, type ReadPageAgain, type ReadPageUnseen } from "@/lib/v4/pageRedraw";
 import { V4TypedTextNote, type TypedNote } from "@/components/v4/V4TypedTextNote";
 import type { DigBriefWide } from "@/lib/v4/digBriefWide";
+import { closeDigKept, digBoxKey, digWordsLate, digWordsOf, keepDigWords, reopenedDigBox, reopensDigBox, useDigKeptLate, useDigKeptVersion } from "@/lib/v4/digKept";
+import { useDigKept } from "@/lib/v4/useDigKept";
 import { useDigClickCheck } from "@/lib/v4/useDigClickCheck";
 import { V4PublicDigCalls } from "./V4Calls";
 import { SignedInActions } from "@/components/v4/V4PublicLaneSignedInLazy";
@@ -192,6 +194,11 @@ export function placeKeyOf(path: PublicPathView): string {
   return `${path.digRef ?? ""}|${path.card?.place ?? path.point?.place ?? `path:${path.ref}`}`;
 }
 
+/** Where this tab keeps a dig box of a public page over a reload; a box inside the person's private copy is another one. */
+export function publicBoxKeptAt(publicRef: string, path: PublicPathView, inCopy: boolean): string {
+  return digBoxKey(`${inCopy ? "copy" : "public"}|${publicRef}`, placeKeyOf(path));
+}
+
 const LaneContext = createContext<LaneActions | null>(null);
 
 /** What the page offers this reader; null outside a lane (a publication review). */
@@ -218,6 +225,8 @@ export function V4PublicLaneProvider({ debate, lane, children }: Readonly<{ deba
   const returnPath = useCallback((path: PublicPathView | null) => publicDigReturnPath(debate.public_ref, path), [debate.public_ref]);
   // On the person's private copy, their own digs are named as theirs; public digs keep their makers' names.
   const isOwn = useIsOwnPrivateRow();
+  // The dig boxes this tab keeps over a reload come back (lib/v4/digKept.ts).
+  useDigKept();
   const ownRefs = usePrivateCopyLane()?.ownRefs ?? null;
   const makers = useMemo(() => {
     const byDig = new Map<string, string | null>();
@@ -352,7 +361,7 @@ export function V4PublicDigBox({ path, catalog, locale, openAtFirst = false }: R
   const [checking, setChecking] = useState(false);
   // The box "Keep this dig private": unticked every time the dig box opens, never remembered.
   const [keepPrivate, setKeepPrivate] = useState(false);
-  // The brief asked again after Start found it out of date: at most once while the box is open (a box opened again asks afresh anyway).
+  // The brief asked again after Start found it out of date: at most once while the box is open (what was asked for it stays, until its dig starts).
   // `briefAgain`: the line the brief then says (V4DigBrief againWords), until the next press; `onCopy`: the dig was going on her copy.
   const [briefRound, setBriefRound] = useState(0);
   const [briefAskedAgain, setBriefAskedAgain] = useState(false);
@@ -366,6 +375,59 @@ export function V4PublicDigBox({ path, catalog, locale, openAtFirst = false }: R
   }, [open]);
   // On the person's private copy: its digs' states where they show, and every dig started here private.
   const copy = usePrivateCopyLane();
+  // What this tab keeps of the box over a reload (lib/v4/digKept.ts): its words and choices come back, and it is open if it was. A box
+  // that was open for a private dig waits until that is offered again, so no brief is asked for the other kind of dig meanwhile.
+  const keptAt = actions === null ? undefined : publicBoxKeptAt(actions.publicRef, path, copy !== null);
+  const keptVersion = useDigKeptVersion();
+  const broughtBack = useRef<string | null>(null);
+  const offersPrivate = actions?.privateCopyOffered === true;
+  const chipsHere = actions?.signedIn === true ? actions.suggestionsFor(path) : null;
+  useEffect(() => {
+    if (keptAt === undefined || keptVersion === null || chipsHere === null || broughtBack.current === keptAt) return;
+    const held = digWordsOf(keptAt);
+    const reopens = reopensDigBox(keptAt);
+    if (reopens && held?.keepPrivate === true && copy === null && !offersPrivate) return;
+    broughtBack.current = keptAt;
+    if (held === null) return;
+    const texts = Array.isArray(held.views) ? held.views.filter((text): text is string => typeof text === "string") : [];
+    if (texts.length > 0) {
+      const first = nextView.current;
+      nextView.current += texts.length;
+      setViews(texts.map((text, at) => ({ id: first + at, text })));
+    }
+    if (Array.isArray(held.chosen)) setChosen(chipsHere.map((chip) => chip.suggestion).filter((one) => (held.chosen as unknown[]).includes(one.suggestion_id)));
+    setWriting(held.writing === true);
+    if (held.mode === "quick" || held.mode === "thorough") setMode(held.mode);
+    if (!reopens) return;
+    reopenedDigBox(keptAt);
+    setKeepPrivate(held.keepPrivate === true && copy === null);
+    setOpen(true);
+  }, [keptAt, keptVersion, chipsHere, copy, offersPrivate]);
+  // It came only after the box was opened again: what the person has given since stays, and the rest comes back.
+  const late = useDigKeptLate();
+  const lateSeen = useRef(late);
+  useEffect(() => {
+    if (lateSeen.current === late || chipsHere === null) return;
+    lateSeen.current = late;
+    const held = keptAt === undefined ? null : digWordsLate(keptAt);
+    if (held === null) return;
+    const texts = Array.isArray(held.views) ? held.views.filter((text): text is string => typeof text === "string" && text.trim().length > 0) : [];
+    const first = nextView.current;
+    nextView.current += texts.length;
+    setViews((now) => {
+      const fresh = texts.map((text, at) => ({ id: first + at, text })).filter((one) => !now.some((view) => view.text === one.text));
+      return fresh.length === 0 ? now : [...now.filter((view) => view.text.trim().length > 0), ...fresh];
+    });
+    if (Array.isArray(held.chosen)) {
+      const back = chipsHere.map((chip) => chip.suggestion).filter((one) => (held.chosen as unknown[]).includes(one.suggestion_id));
+      setChosen((now) => [...now, ...back.filter((one) => !now.some((mine) => mine.suggestion_id === one.suggestion_id))]);
+    }
+    if (held.writing === true) setWriting(true);
+    if (held.keepPrivate === true && copy === null && offersPrivate) setKeepPrivate(true);
+  }, [late, keptAt, chipsHere, copy, offersPrivate]);
+  useEffect(() => {
+    if (keptAt !== undefined && open) keepDigWords(keptAt, { views: views.map((view) => view.text), chosen: chosen.map((one) => one.suggestion_id), writing, mode, keepPrivate });
+  }, [keptAt, open, views, chosen, writing, mode, keepPrivate]);
   const box = useRef<HTMLDivElement>(null);
   const openButton = useRef<HTMLButtonElement>(null);
   const firstChip = useRef<HTMLButtonElement | null>(null);
@@ -535,7 +597,7 @@ export function V4PublicDigBox({ path, catalog, locale, openAtFirst = false }: R
   // The brief of a dig on this public page: its signed lines are asked for, so the check can tell the ones the person kept. A dig that goes on
   // the person's private copy (inside the copy always, on the public page with the box ticked) asks the copy's brief: written from the copy's
   // own text of the place (one of their own digs' places included, named by its row on the copy), checked as Start checks that dig, and
-  // signed for the copy, which is the only brief Start takes for a dig on it. Ticking or unticking the box asks again.
+  // signed for the copy, which is the only brief Start takes for a dig on it. Each kind is asked for once, when the box is first ticked or unticked.
   const briefRequest = { public_ref: publicRef, ...(path.digRef === null ? {} : { dig_ref: path.digRef }), place,
     ...(goesPrivate ? { keep_private: true as const } : {}), reads_words_ref: true as const };
   // After Start found the brief out of date: "prepared again" only for a dig going on her private copy (only there does a review make a
@@ -578,6 +640,7 @@ export function V4PublicDigBox({ path, catalog, locale, openAtFirst = false }: R
     setViews(views.filter((_, where) => where !== at));
   };
   const close = (): void => {
+    if (keptAt !== undefined) closeDigKept(keptAt);
     focusNext.current = { kind: "OPEN_BUTTON" };
     setOpen(false);
   };
@@ -697,7 +760,7 @@ export function V4PublicDigBox({ path, catalog, locale, openAtFirst = false }: R
           {...(questionOffer === null ? {} : { questionOffer })}
           shareLine={actions.shareFor?.(mode)?.line ?? (actions.share === null ? null
             : actions.typicalLine ?? `${t(catalog, "v4.undo.barShare", { percent: actions.share })}${actions.periodLine === null ? "" : ` ${actions.periodLine}`}`)}
-          onStart={(choice) => start(choice)} onCancel={close} round={briefRound}
+          onStart={(choice) => start(choice)} onCancel={close} round={briefRound} {...(keptAt === undefined ? {} : { keptAt })}
           {...(actions.readAgain === undefined ? {} : { onPageChanged: actions.readAgain })}
           onLeftBehind={(message, typed) => actions.sayLeftBehind?.(path, message, [...(showViews ? typedViews.filter((view) => view.text.trim() !== "") : []), ...typed])}
           {...(briefAgain === null ? {} : { againWords: againWordsOf(briefAgain.onCopy) })} />

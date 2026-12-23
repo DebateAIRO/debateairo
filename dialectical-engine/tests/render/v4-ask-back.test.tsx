@@ -60,7 +60,7 @@ vi.mock("@/lib/api", () => ({
   COOKIE_SESSION_MARKER: "cookie",
   createDebate: (...args: unknown[]) => server.createDebate(...args),
   contractClient: {
-    readAnswerIndex: async () => ({ items: [], open_runs: [], limit: 32, offset: 0, total: 0 }),
+    readSession: async () => ({ asker_id: "maria" }), readAnswerIndex: async () => ({ items: [], open_runs: [], limit: 32, offset: 0, total: 0 }),
     readDigLinks: async () => ({ parent: null, children: [] }),
     readReadingLevel: async () => ({ reading_level: "plain" }),
     saveReadingLevel: async () => ({ reading_level: "plain" }),
@@ -93,6 +93,7 @@ vi.mock("@/lib/api", () => ({
 
 import { TopBar } from "../../apps/ui/components/TopBar.js";
 import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
+import { askEntry, freshTab, tabLeftOn } from "../support/v4-tab-kept.js";
 import { START_UNDO_MS } from "../../apps/ui/lib/v4/startUndo.js";
 import { NUCLEAR_MENU, START_FIXTURE_QUESTION, signedList, signedMenu } from "../support/v4-start-menu.js";
 
@@ -137,6 +138,7 @@ const recordClick = (event: MouseEvent): void => {
 };
 
 beforeEach(() => {
+  freshTab();
   withBar = false;
   server.roomAnswer = () => Promise.resolve(room());
   server.roomReads = 0;
@@ -234,7 +236,7 @@ const brand = (): HTMLAnchorElement => host!.querySelector<HTMLAnchorElement>("h
 const leaveDialog = (): HTMLElement | null => document.querySelector<HTMLElement>("[role='alertdialog']");
 /** The try of the reading, kept beside the words. */
 const TRY = { id: expect.stringMatching(/^[0-9a-f-]{36}$/u) as string, at: expect.any(Number) as number };
-const entry = (): unknown => (window.history.state as { v4ask?: unknown } | null)?.v4ask;
+const entry = askEntry;
 const brandClicks = (): Array<{ prevented: boolean }> => documentClicks.filter((one) => one.target === brand());
 
 async function toStepTwo(): Promise<HTMLDivElement> {
@@ -358,7 +360,7 @@ describe("step 2's place in the history (read-f2, choose-f2)", () => {
   });
 
   it("a reload on ?step=2 shows step 1 with the words from the entry, and calls no AI (answer Q3)", async () => {
-    window.history.replaceState({ __NA: true, v4ask: { step: "read", words: Q } }, "", "/debates?step=2");
+    tabLeftOn({ step: "read", words: Q }, "/debates?step=2");
     await mount("");
     expect(onStepTwo()).toBe(false);
     expect(stepOneBox().value).toBe(Q);
@@ -431,7 +433,7 @@ describe("leaving (read-f2, choose-f2; answer Q2: only when something would be l
   });
 
   it("ask-f12: words a reload brings back are not at risk; one typed letter more is", async () => {
-    window.history.replaceState({ v4ask: { step: "read", words: Q } }, "", "/debates?step=2");
+    tabLeftOn({ step: "read", words: Q }, "/debates?step=2", {});
     await mount("");
     expect(stepOneBox().value).toBe(Q);
     expect(asksBeforeLeaving()).toBe(false);

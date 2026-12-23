@@ -62,6 +62,8 @@ import { V4Header } from "../../apps/ui/components/v4/V4Header.js";
 import { TopBar } from "../../apps/ui/components/TopBar.js";
 import { PublicDebatePageClient } from "../../apps/ui/app/public/debate/[id]/PublicDebatePageClient.js";
 import { PublicDebateSchema } from "@debateai/contract";
+import { onTabForgotten, resetTabKept, TAB_KEPT_ITEM, tabSessionChanged } from "../../apps/ui/lib/v4/tabKept.js";
+import { bringDigKeptBack, openDigKept, resetDigKept, writeDigKept } from "../../apps/ui/lib/v4/digKept.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const messages = (name: string) => JSON.parse(readFileSync(resolve(import.meta.dirname, `../../apps/ui/messages/en/${name}.json`), "utf8")) as Record<string, string>;
@@ -307,6 +309,38 @@ describe("W2L-8 (the wave-2 checks): a whole public page under the bar", () => {
       .toBe(`/login?next=${encodeURIComponent(path)}`);
     expect(document.querySelector("header.topbar button.quota") !== null).toBe(usage === 1);
     expect(server.usageReads).toBe(usage);
+  });
+});
+
+describe("whose page it is, for what the tab keeps", () => {
+  it("the bar's one read says it: a page with dig boxes reads the session no more, and is let go when another person takes the place", async () => {
+    const { contractClient } = await import("@/lib/api");
+    let who = "maria";
+    const read = vi.spyOn(contractClient, "readSession").mockImplementation(async () => ({ asker_id: who }) as never);
+    resetTabKept();
+    resetDigKept();
+    let gone = 0;
+    const stop = onTabForgotten(() => { gone += 1; });
+    try {
+      await mount(<TopBar />);
+      bringDigKeptBack();
+      openDigKept("box|run|path");
+      writeDigKept();
+      await settle();
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(window.sessionStorage.getItem(TAB_KEPT_ITEM)).toContain('"owner":"maria"');
+      who = "ion";
+      tabSessionChanged();
+      await settle();
+      expect(gone).toBe(1);
+      expect(window.sessionStorage.getItem(TAB_KEPT_ITEM)).toBeNull();
+    } finally {
+      stop();
+      read.mockRestore();
+      resetTabKept();
+      resetDigKept();
+      window.sessionStorage.clear();
+    }
   });
 });
 

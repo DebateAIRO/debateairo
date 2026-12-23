@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { V4Header } from "@/components/v4/V4Header";
 import { validateSession } from "@/lib/contractClient";
 import type { MessageCatalog } from "@/lib/i18n/translate";
+import { tabIsOfRead } from "@/lib/v4/tabKept";
 
 /*
  * public-f13 (owner screen review, 3 Nov): one sign-in check for the whole public page. The page reads the session once,
@@ -22,7 +23,12 @@ function useSessionRead(readSession: () => Promise<unknown>, skip: boolean): boo
   useEffect(() => {
     if (skip) return;
     let active = true;
-    void readSession().then(() => { if (active) setSignedIn(true); }, () => { if (active) setSignedIn(false); });
+    const isOf = tabIsOfRead();
+    void readSession().then((read) => {
+      if (active) setSignedIn(true);
+      // Whose page this is, for what the tab keeps: the page's one read says that too.
+      isOf(read as Parameters<typeof isOf>[0]);
+    }, () => { if (active) setSignedIn(false); });
     return () => { active = false; };
   }, [readSession, skip]);
   return signedIn;

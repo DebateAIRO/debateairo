@@ -4,9 +4,10 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { levelHref, parseReadingLevel } from "../../apps/ui/lib/v4/storage.js";
+import { TAB_KEPT_ITEM } from "../../apps/ui/lib/v4/tabKept.js";
 
 /*
- * V4 initial, fix wave 1 (Decision A): V4 stores nothing in the browser. The reading level lives in the page address
+ * V4 initial, fix wave 1 (Decision A): V4 stores nothing in the browser but one item of the tab's own storage (lib/v4/tabKept.ts). The reading level lives in the page address
  * (`?level=`), is checked when read, and every V4 link carries it.
  */
 
@@ -87,15 +88,23 @@ describe("no browser storage (Decision A, S01-R17)", () => {
       .filter((name) => /\.(ts|tsx|js|mjs)$/u.test(name))
       .map((name) => resolve(root, name)));
     expect(files.length).toBeGreaterThan(50);
-    for (const file of files) {
+    const keeper = resolve(here, "../../apps/ui/lib/v4/tabKept.ts");
+    expect(files).toContain(keeper);
+    for (const file of files.filter((one) => one !== keeper)) {
       expect(readFileSync(file, "utf8"), file).not.toMatch(/\.setItem\(|localStorage|sessionStorage|indexedDB|document\.cookie/);
     }
+    // The one exception keeps exactly one item, in this tab's storage alone.
+    const source = readFileSync(keeper, "utf8");
+    expect(TAB_KEPT_ITEM).toBe("debateai.v4.kept");
+    expect(source).not.toMatch(/localStorage|indexedDB|document\.cookie/);
+    expect(source.match(/\.setItem\([^)]*/g)).toEqual([".setItem(TAB_KEPT_ITEM, text"]);
+    expect(source.match(/window\.sessionStorage/g)).toHaveLength(1);
   });
 });
 
 /**
- * V4 start step, Task 82 (owner answer Q3 A: the words, and after Start the debate's id, live in this tab's history entry, never in a
- * cookie or site storage): every shipped file the start step added to the V4 pages, the saved questions' included.
+ * V4 start step, Task 82 (owner answer Q3 A: after Start the debate's id lives in this tab's history entry; the words are in the tab's one
+ * item, lib/v4/tabKept.ts, never in a cookie or the site's storage): every shipped file the start step added to the V4 pages, the saved questions' included.
  * apps/ui/scripts/no-hardcoded-english.test.mjs scans the same files for hard-coded English.
  */
 const START_STEP_FILES: readonly string[] = [
@@ -121,7 +130,7 @@ const BROWSER_STORAGE = /\.setItem\(|localStorage|sessionStorage|indexedDB|docum
 /** A write to this tab's history entry, and one that keeps something in the entry's state (anything but `null`). */
 const HISTORY_WRITE = /\bhistory\.(?:pushState|replaceState)\s*\(/u;
 const HISTORY_STATE_WRITE = /\bhistory\.(?:pushState|replaceState)\s*\(\s*(?!null\s*,)/u;
-/** The two files that keep the ask page's words, a saved question's id and a started question's debate in the entry. */
+/** The files that keep something in the entry: the ask page's place (the key of its words, a saved question's id, a started question's debate). */
 const HISTORY_KEEPERS: readonly string[] = ["lib/v4/askHistory.ts", "components/v4/V4AskClient.tsx"];
 
 describe("V4 start step, Task 82: the start step keeps nothing in the browser but this tab's history entry", () => {
@@ -136,6 +145,15 @@ describe("V4 start step, Task 82: the start step keeps nothing in the browser bu
     // The ask page does write its entry (step 2, a started question), so the check reads real calls.
     expect(writers).toContain("components/v4/V4AskClient.tsx");
     expect(writers.filter((path) => !HISTORY_KEEPERS.includes(path))).toEqual([]);
+  });
+
+  it("a dig's kept box goes through the tab's one item, never into storage or the history by itself", () => {
+    expect(BROWSER_STORAGE.test(source("lib/v4/digKept.ts"))).toBe(false);
+    expect(HISTORY_WRITE.test(source("lib/v4/digKept.ts"))).toBe(false);
+  });
+
+  it("the entry never gets the words themselves", () => {
+    expect(source("lib/v4/askHistory.ts")).not.toMatch(/words: ask\.words/u);
   });
 
   it("no other V4 file keeps anything in the tab's history entry: elsewhere a write changes the address alone (state null)", () => {
