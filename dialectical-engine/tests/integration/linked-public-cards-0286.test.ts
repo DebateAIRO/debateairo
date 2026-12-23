@@ -7,7 +7,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { PublicDebateSchema } from "@debateai/contract";
 import {
   ContentCipher, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, loadKek
@@ -204,6 +204,25 @@ describe("0286: several cards of a public debate in one dig, and which cards are
     });
   }, 300_000);
 
+  it("a hold waits for another Start's hold on the same debate that is not written yet, and then is told", async () => {
+    const [ana, bo, cy] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const first = await database.pool.connect();
+    try {
+      await first.query("BEGIN");
+      // The lock and the row of the first Start, not committed yet.
+      await first.query("SELECT pg_advisory_xact_lock(hashtextextended('identity:public-tree:' || $1::text, 0))", [debate.ref]);
+      await first.query("INSERT INTO identity.public_card_hold (run_id,card_no,owner_ref,publication_ref,position_ref) VALUES ($1,1,$2,$3,'added:o:0')", [randomUUID(), bo.ownerRef, debate.ref]);
+      let answered = false;
+      const second = hold(cy, debate, randomUUID(), PAIR).finally(() => { answered = true; });
+      await vi.waitFor(async () => expect(answered || (await database.pool.query("SELECT 1 FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%hold_public_cards%' AND pid <> pg_backend_pid()")).rowCount === 1).toBe(true), { timeout: 30_000, interval: 25 });
+      expect(answered).toBe(false);
+      await first.query("COMMIT");
+      expect(await second).toEqual({ outcome: "CARD_TAKEN", state: "DIGGING", cardRef: "added:o:0" });
+    } catch (error) { await first.query("ROLLBACK"); throw error; } finally { first.release(); }
+    expect(await holdsOf(debate.ref)).toEqual(["added:o:0"]);
+  }, 300_000);
+
   it("a hold is given back by its own person only, stops counting after ten minutes, and still joins late while nobody took the cards", async () => {
     const [ana, bo, cy] = [await account(), await account(), await account()];
     const debate = await publishedDebate(ana);
@@ -282,6 +301,19 @@ describe("0286: several cards of a public debate in one dig, and which cards are
     await reviewed(debate, "REMOVE_DIG", run);
     expect(await said()).toBe("FREE");
     expect((await cardsOf(debate.ref)).joined).toEqual([]);
+  }, 300_000);
+
+  it("a dig a review took out frees its cards at once: while it is being dug, and once allowed with its path not on the page yet", async () => {
+    const [ana, bo] = [await account(), await account()];
+    for (const written of [false, true]) {
+      const debate = await publishedDebate(ana);
+      const run = await started(bo, debate, PAIR);
+      if (written) await allowed(bo, debate, run, "added:w");
+      expect(await takenOf(debate.ref), String(written)).toEqual(Object.fromEntries(PAIR.map((card) => [card, written ? "DUG" : "DIGGING"])));
+      await reviewed(debate, "REMOVE_DIG", run);
+      expect(await cardsOf(debate.ref), String(written)).toEqual({ taken: new Map(), arriving: new Set(), joined: [] });
+      expect(await stateOf(debate.ref, "added:w", bo), String(written)).toBe("FREE");
+    }
   }, 300_000);
 
   it("a dig its person deleted, and one whose person's account is not live, free their cards", async () => {
