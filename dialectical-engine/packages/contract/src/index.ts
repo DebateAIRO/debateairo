@@ -381,6 +381,12 @@ export const WaitsForSchema = z.enum(["OWN_DEBATES"]);
  */
 export const WaitsForAisSchema = z.enum(["BUSY", "ONE_COMPANY"]);
 export type WaitsForAis = z.infer<typeof WaitsForAisSchema>;
+
+/**
+ * On a debate's own read (`?reads_ais_wait=1`): the page reads `waits_for_ais`. A page from before that member reads the answer strictly and
+ * could not show the debate at all, so without it the member is left out.
+ */
+export const READS_AIS_WAIT_QUERY = "reads_ais_wait" as const;
 const PERSON_SCOPES: ReadonlySet<string> = new Set(["PERSON_DAY", "PERSON_WEEK", "PERSON_MONTH", "PERSON_GRANT"]);
 
 /**

@@ -128,7 +128,7 @@ const seed = createSeed(F);
  */
 const ROOM_MODES = ["FITS", "CLOSE", "FULL", "ALREADY_WAITING", "BLOCKED", "WAIT_RESET"] as const;
 type RoomMode = (typeof ROOM_MODES)[number];
-const ASK_MODES = ["AUTO", "ACCEPT", "WAITING", "ALREADY_WAITING", "LANGUAGE_CHOICE", "ONE_COMPANY"] as const;
+const ASK_MODES = ["AUTO", "ACCEPT", "WAITING", "ALREADY_WAITING", "LANGUAGE_CHOICE", "ONE_COMPANY", "AIS_BUSY"] as const;
 type AskMode = (typeof ASK_MODES)[number];
 /** The person's plan: Plus (paid, the web step runs) or Free (never searches). */
 const PLAN_MODES = ["PLUS", "FREE"] as const;
@@ -428,6 +428,8 @@ type MockRun = {
   /** Absent: never settles (stays RUNNING, or WAITING/FAILED below). */
   settleAt?: number;
   waiting?: boolean;
+  /** It waits for its AIs, and why; `ais=BACK` starts it. */
+  waitsForAis?: "BUSY" | "ONE_COMPANY";
   failedReason?: string;
   answerId?: string;
   /** The story reads WRITING until this moment, READY after it. */
@@ -755,6 +757,22 @@ function stateOf(run: MockRun, now = Date.now()): RunState {
   return "SETTLED";
 }
 
+/** The most debates and digs of one person that wait for AIs, as on the API. */
+const WAITING_FOR_AIS_MAX = 5;
+
+/** `ais=BACK`: the AIs can be reached again, so everything that waits for them starts now. */
+function aisBack(now = Date.now()): void {
+  for (const run of runs.values()) {
+    if (run.waitsForAis === undefined) continue;
+    const later = now - (run.startedAt ?? now);
+    delete run.waitsForAis;
+    run.waiting = false;
+    run.startedAt = now;
+    if (run.settleAt !== undefined) run.settleAt += later;
+    if (run.storyReadyAt !== undefined) run.storyReadyAt += later;
+  }
+}
+
 /** A waiting question's expected start: 20 minutes after the mock started, rolled forward once that has passed. */
 function waitsUntil(now = Date.now()): string {
   const planned = T0 + 20 * 60_000;
@@ -920,6 +938,7 @@ function runProjection(run: MockRun, now = Date.now()) {
     argument_language: run.language ?? ENGLISH,
     waits_until: state === "WAITING" ? waitsUntil(now) : null,
     waits_for: null,
+    ...(state === "WAITING" && run.waitsForAis !== undefined ? { waits_for_ais: run.waitsForAis } : {}),
     // V4 start step, Task 75d: the level the debate was asked at, as the API's run read says it (none: a seeded run, read as Plain words).
     ...(level === undefined ? {} : { reading_level: level }),
     // W2-7 (money rule, draft): paused at the month wall until the next month; Continue once it has started.
@@ -928,7 +947,7 @@ function runProjection(run: MockRun, now = Date.now()) {
     // argued, while the others still work), and the carry-on part; [] while the AIs still choose the paths.
     // A one-company run (as its `one_company` below) shows no checking step on any path, as the runner writes none for it.
     ...(run.paths === undefined ? {} : mockRunPathsPart({ run: run.paths, positionNodeIds: POSITION_NODE_IDS, state,
-      elapsedMs: now - (run.startedAt ?? now), sinceAnswerMs: now - (run.settleAt ?? now),
+      elapsedMs: state === "WAITING" ? 0 : now - (run.startedAt ?? now), sinceAnswerMs: now - (run.settleAt ?? now),
       ...(runOneCompanyNow(run, now) ? { oneCompany: true } : {}) })),
     // Only AIs from one company take part (the API reads it from the run's receipt and the tree): a run started after the notice, every run
     // with `onecompany=ALL`, and the scenes of `mixed=`.
@@ -1394,7 +1413,8 @@ function askAccepted(run: MockRun, waiting: boolean) {
   const expected = mockQuotaExpected();
   const stored = expected === null ? {} : { quota_expected: expected };
   return waiting
-    ? { run_ref: run.runRef, status: "WAITING", waits_until: waitsUntil(), waiting_scope: "PERSON_DAY", ...stored }
+    ? { run_ref: run.runRef, status: "WAITING", waits_until: waitsUntil(), waiting_scope: "PERSON_DAY", ...stored,
+      ...(run.waitsForAis === undefined ? {} : { waits_for_ais: run.waitsForAis }) }
     : { run_ref: run.runRef, status: "QUEUED", ...stored };
 }
 
@@ -2139,7 +2159,16 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
   }
   // `ask=ONE_COMPANY`: only one company's AIs can be reached, so an ask (a new question or a dig) without the person's sign that they saw
   // the notice is held with 409 ASK_ONE_COMPANY_NOTICE_REQUIRED, nothing started; the same ask with `one_company_notice: true` goes on.
-  if (mode === "ONE_COMPANY" && ask.one_company_notice !== true) {
+  // The same ask with `wait_for_others: true` waits for the others, and `ask=AIS_BUSY` makes an ask that says `may_wait` wait for its AIs;
+  // `ais=BACK` then starts them all. A person's sixth one is refused, as on the API.
+  const waitsForAis = mode === "ONE_COMPANY" && ask.wait_for_others === true ? "ONE_COMPANY" as const
+    : mode === "AIS_BUSY" && ask.may_wait === true ? "BUSY" as const : undefined;
+  if (waitsForAis !== undefined && [...runs.values()].filter((run) => run.waitsForAis !== undefined).length >= WAITING_FOR_AIS_MAX) {
+    log("ASK_WAITING_LIMIT", null);
+    sendJson(req, res, 422, { error: "ASK_WAITING_LIMIT", message: "ASK_WAITING_LIMIT" });
+    return;
+  }
+  if (mode === "ONE_COMPANY" && ask.one_company_notice !== true && waitsForAis === undefined) {
     log("REFUSED_ASK_ONE_COMPANY_NOTICE_REQUIRED", null);
     sendJson(req, res, 409, { error: "ASK_ONE_COMPANY_NOTICE_REQUIRED", message: "ASK_ONE_COMPANY_NOTICE_REQUIRED" });
     return;
@@ -2216,6 +2245,13 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
     run.settlesAfterContinue = true;
   }
   join(runRef);
+  if (waitsForAis !== undefined) {
+    run.waiting = true;
+    run.waitsForAis = waitsForAis;
+    log(parent === null ? "WAITING_FOR_AIS" : "WAITING_FOR_AIS_DIG", runRef);
+    sendJson(req, res, 202, askAccepted(run, true), C.AskAcceptedSchema);
+    return;
+  }
   log(parent === null ? "QUEUED" : "QUEUED_DIG", runRef);
   sendJson(req, res, 202, askAccepted(run, false), C.AskAcceptedSchema);
 }
@@ -2452,6 +2488,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         if (publicPageSetting !== null) publicPage = choice("publicpage", publicPageSetting, PUBLIC_PAGES, publicPage);
         const oneCompanySetting = url.searchParams.get("onecompany");
         if (oneCompanySetting !== null) oneCompanyMode = choice("onecompany", oneCompanySetting, ONE_COMPANY_MODES, oneCompanyMode);
+        const aisSetting = url.searchParams.get("ais");
+        if (aisSetting !== null && choice("ais", aisSetting, ["BACK"] as const, "BACK") === "BACK") aisBack();
         const mixedSetting = url.searchParams.get("mixed");
         if (mixedSetting !== null) mixedMode = choice("mixed", mixedSetting, MIXED_MODES, mixedMode);
         const publicDigCheckSetting = url.searchParams.get("publicdigcheck");
@@ -3009,7 +3047,10 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     // W2-7 (draft): a debate paused at the month wall says so once the contract knows `month_pause`.
     // Draft (journey-d2): the start time rides along on the draft view, and on the normal view once the contract knows it.
     if (sub === "") {
-      return sendDraftable(withStartedAt(runProjection(run), run, draftView), C.RunProjectionSchema, stripRun,
+      // As the API: only a page that says it reads `waits_for_ais` gets it.
+      const { waits_for_ais: waitsForAis, ...body } = runProjection(run);
+      const asked = waitsForAis !== undefined && url.searchParams.get(C.READS_AIS_WAIT_QUERY) === "1" ? { ...body, waits_for_ais: waitsForAis } : body;
+      return sendDraftable(withStartedAt(asked, run, draftView), C.RunProjectionSchema, stripRun,
         (body: unknown) => [...issuesOf(runDraftSchema)(body), ...issuesOf(runStartDraftSchema)(body)]);
     }
     if (sub === "answer") {

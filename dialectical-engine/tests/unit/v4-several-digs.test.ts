@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContractHttpError } from "../../packages/contract/src/client.js";
 import { OWNER_CONCURRENT_DEBATES } from "../../packages/db/src/pool-budget.js";
 import {
-  addDig, addDigs, DIG_CANCELLED_SHOWN_MS, DIG_STARTED_SHOWN_MS, DIG_UNDO_MS, dismissDig, holdDig, readDigUndo, resetDigUndo, startDigWithOneCompany, undoDig,
+  addDig, addDigs, DIG_CANCELLED_SHOWN_MS, DIG_STARTED_SHOWN_MS, DIG_UNDO_MS, dismissDig, holdDig, readDigUndo, resetDigUndo, sendHeldDig, undoDig,
   type AddDigInput, type DigUndoResult
 } from "../../apps/ui/lib/v4/digUndo.js";
 import { cardTakenOf } from "../../apps/ui/lib/v4/digPageChange.js";
@@ -132,7 +132,7 @@ describe("several digs of one press", () => {
     const other = vi.fn(async () => started("a"));
     const ids = press({ a: other, b: held });
     await pass(DIG_UNDO_MS);
-    startDigWithOneCompany(ids[1]!);
+    sendHeldDig(ids[1]!, "START");
     await pass(0);
     expect(held).toHaveBeenCalledTimes(2);
     expect(other).toHaveBeenCalledTimes(1);

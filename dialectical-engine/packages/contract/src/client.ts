@@ -11,6 +11,7 @@ import { OwnerPublicChangesSchema, type OwnerPublicChanges } from "./web.js";
 import { PrivateCopyDeleteAnswerSchema, PrivateCopyDeleteRequestSchema, PrivateCopyOfferSchema, PrivateCopyPageSchema, PrivateCopyRetryAnswerSchema,
   type PrivateCopyDeleteAnswer, type PrivateCopyOffer, type PrivateCopyPage, type PrivateCopyRetryAnswer } from "./web.js";
 import { PrivateCopyDebateSchema, type PrivateCopyDebate } from "./index.js";
+import { READS_AIS_WAIT_QUERY } from "./index.js";
 // Migration 0250: the one check on the person's own dig of a public debate, and their version for a re-check.
 import { DigCheckVersionAcceptedSchema, DigCheckVersionRefusedSchema, DigCheckVersionRequestSchema, OwnDigCheckSchema, type DigCheckVersionAccepted,
   type DigCheckVersionRefused, type DigCheckVersionRequest, type OwnDigCheck } from "./web.js";
@@ -1366,7 +1367,7 @@ export function createContractClient(
         return writing.success ? writing.data : null;
       }
     ),
-    readRun: (runId: string) => request(`/v1/runs/${encodeURIComponent(runId)}`, RunProjectionSchema),
+    readRun: (runId: string) => request(`/v1/runs/${encodeURIComponent(runId)}?${READS_AIS_WAIT_QUERY}=1`, RunProjectionSchema),
     readInspection: (answerId: string, version?: number) => request(`/v1/answers/${encodeURIComponent(answerId)}/inspection${versionQuery(version)}`, InspectionSchema),
     readLedgerDigest: (answerId: string) => request(`/v1/answers/${encodeURIComponent(answerId)}/ledger-digest`, ExecutionLedgerDigestSchema),
     readAnswerStory: (answerId: string) => request(`/v1/answers/${encodeURIComponent(answerId)}/story`, AnswerStorySchema),

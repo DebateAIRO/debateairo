@@ -78,6 +78,13 @@ const comesBack = async (): Promise<void> => {
   await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
   await flush();
 };
+it("a dig that waits for its AIs says so on its card, as a dig", async () => {
+  card.readRun.mockResolvedValue({ state: "WAITING", hold_until: null, waits_until: "2026-11-05T08:01:00.000Z", waits_for_ais: "BUSY" });
+  await mount();
+  expect(host!.querySelector("[data-wait-word]")!.textContent).toBe("Waiting");
+  expect(host!.querySelector("[data-wait-for-ais]")!.textContent).toBe(v4["v4.wait.ais.dig.busy"]);
+});
+
 /** The stops as a person reads them (screen-reader words included). */
 const stops = (): string[] => [...host!.querySelectorAll("[data-public-dig-stop]")].map((stop) => stop.textContent ?? "");
 const outcome = (): Element => host!.querySelector("[data-public-dig-outcome]")!;

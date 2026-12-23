@@ -169,6 +169,38 @@ describe("the map from Start (wait-d1, map-d2, journey-f1, r2-8)", () => {
     expect(page().querySelector(".m4DebPanelCol")).toBeNull();
   });
 
+  it("a debate that waits for its AIs says so once, and nothing on the map says an AI is at work; it goes on as before once it starts", async () => {
+    const runId = crypto.randomUUID();
+    const sentence = CATALOG["v4.wait.ais.debate.busy"]!;
+    harness.run = runRead(runId, [], { state: "WAITING", waits_until: "2026-11-04T10:01:00.000Z", waits_for_ais: "BUSY" });
+    await mountMap(1600, runId);
+    expect(waitWord()).toBe("Waiting");
+    expect(text().split(sentence)).toHaveLength(2);
+    for (const id of ["b1", "b2", "b3"]) {
+      expect(flat(card(id))).toContain("Waiting");
+      expect(flat(card(id))).not.toContain(CATALOG["v4.paths.looking"]);
+      expect(flat(card(id))).not.toContain(CATALOG["v4.paths.step.ARGUING"]);
+    }
+    expect(flat(page().querySelector(".m4MapHeads"))).not.toContain(CATALOG["v4.paths.running"]);
+    await click(cardButton("b1"));
+    expect(flat(panel())).not.toContain(word("v4.paths.lookingPanel", { title: T1 }));
+    // The AIs are back: the page's own reads show it at work.
+    harness.run = runRead(runId);
+    await advance(5_000);
+    await settle();
+    expect(text()).not.toContain(sentence);
+    expect(waitWord()).toBe(CATALOG["v4.state.LOOKING"]);
+    expect(flat(card("b1"))).toContain(CATALOG["v4.paths.looking"]);
+  });
+
+  it("before any path is chosen, a debate that waits does not say the AIs are choosing", async () => {
+    const runId = crypto.randomUUID();
+    harness.run = choosingRead(runId, { state: "WAITING", waits_until: "2026-11-04T10:01:00.000Z", waits_for_ais: "ONE_COMPANY" });
+    await mountMap(1600, runId);
+    expect(text()).toContain(CATALOG["v4.wait.ais.debate.oneCompany"]);
+    expect(text()).not.toContain(CATALOG["v4.paths.choosing"]);
+  });
+
   it("a path fills in on its own; the person stays where they were and hears it once", async () => {
     const runId = crypto.randomUUID();
     harness.run = runRead(runId);

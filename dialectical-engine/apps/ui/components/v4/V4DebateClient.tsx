@@ -2263,6 +2263,7 @@ function V4Debate({
       <V4RunRoot
         map={null}
         run={load.run}
+        dig={isDigPage || recordParent !== null}
         startedAt={startedAt}
         reconnecting={loadProblem === "UNREACHABLE"}
         carryOn={null}
@@ -2492,6 +2493,7 @@ function V4Debate({
     <V4RunRoot
       map={view}
       run={runPhase ? runRead : null}
+      dig={isDigPage || recordParent !== null}
       startedAt={startedAt}
       reconnecting={loadProblem === "UNREACHABLE"}
       carryOn={carryPart}

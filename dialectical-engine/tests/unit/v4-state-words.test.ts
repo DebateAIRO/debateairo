@@ -203,7 +203,7 @@ describe("a question's status read as a state word", () => {
       .toEqual({ kind: "WAITING", startsAfter: "2026-11-05T08:00:00.000Z" });
     // Waiting for AIs: the time it carries is only the next look at the line, so none is said.
     expect(waitStateOfRun(run({ state: "WAITING", waits_until: "2026-11-04T10:01:00.000Z", waits_for_ais: "BUSY" })))
-      .toEqual({ kind: "WAITING", startsAfter: null });
+      .toEqual({ kind: "WAITING", startsAfter: null, forAis: "BUSY" });
     expect(waitStateOfRun(run({ state: "WAITING", waits_until: "2026-11-04T10:01:00.000Z", waits_for: "OWN_DEBATES" })))
       .toEqual({ kind: "WAITING_OWN" });
   });

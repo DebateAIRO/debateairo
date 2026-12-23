@@ -1,4 +1,4 @@
-import type { RunProjection } from "@debateai/contract";
+import type { RunProjection, WaitsForAis } from "@debateai/contract";
 import { formatDate, formatDateAndTime, t, type MessageCatalog } from "../i18n/translate.js";
 import { CLOCK_24H } from "./clock.js";
 import type { DigState } from "./types.js";
@@ -32,7 +32,7 @@ export type WaitState =
   /** The AIs are working on it (a question, a dig or a path). */
   | Readonly<{ kind: "LOOKING" }>
   /** It waits for the quota to reset and starts by itself after `startsAfter` (ISO); null: the server gave no time. */
-  | Readonly<{ kind: "WAITING"; startsAfter: string | null }>
+  | Readonly<{ kind: "WAITING"; startsAfter: string | null; /** It waits for its AIs, which gives no time. */ forAis?: WaitsForAis }>
   /** It waits for the person's own other question to finish first. */
   | Readonly<{ kind: "WAITING_OWN" }>
   /** The server holds it for a moment; it goes on by itself about `continuesAbout` (ISO), or null when not known. */
@@ -177,7 +177,8 @@ export function waitStateOfRun(run: RunStateFields): WaitState {
     case "WAITING":
       // A wait for AIs has no start to tell: its `waits_until` is only the next look at the line.
       return run.waits_for === "OWN_DEBATES" ? { kind: "WAITING_OWN" }
-        : { kind: "WAITING", startsAfter: run.waits_for_ais === undefined ? run.waits_until ?? null : null };
+        : run.waits_for_ais !== undefined ? { kind: "WAITING", startsAfter: null, forAis: run.waits_for_ais }
+          : { kind: "WAITING", startsAfter: run.waits_until ?? null };
     case "HOLDING":
       return { kind: "SHORT_BREAK", continuesAbout: run.hold_until };
     case "FAILED":

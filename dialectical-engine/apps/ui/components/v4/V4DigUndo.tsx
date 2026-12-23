@@ -5,13 +5,14 @@ import { useEffect, useState, type ReactNode } from "react";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { I, Tile } from "@/components/ui/kit";
 import { digTargetQuestions } from "@/lib/v4/askText";
+import { aisWaitKey } from "@/lib/v4/aisWait";
 import { clock24 } from "@/lib/v4/clock";
 import {
   digGroupOf,
   dismissDig,
   holdDig,
   markDigFocused,
-  startDigWithOneCompany,
+  sendHeldDig,
   undoDig,
   useDigNotesClaimed,
   useDigUndo,
@@ -176,12 +177,13 @@ export function V4DigNotes(props: V4DigNotesProps) {
             </button>
           )
           : <Link className="m4UndoLink" href={mapHrefOf(entry, started.childRunId)}>{t(catalog, "v4.dig.seeIt")}</Link>;
-      const doneWords = toCopy !== null ? t(catalog, "v4.privateCopy.startedNote")
+      const doneWords = started?.waitsForAis !== undefined ? t(catalog, aisWaitKey(started.waitsForAis, "dig"))
+        : toCopy !== null ? t(catalog, "v4.privateCopy.startedNote")
         : started !== null
         ? unDot(t(catalog, "v4.dig.started", { time: clock(started.startedAt, locale) }))
         : result?.kind === "REFUSED" ? result.message : "";
       // Only one company's AIs can be reached: the notice in place of the outcome, with "Start with one company" (the same dig again)
-      // and "Try again later" (the note goes; nothing started).
+      // and "Wait for the others" (the same, to wait).
       const oneCompany = result?.kind === "REFUSED" && result.oneCompany !== undefined;
       const typed = result?.kind === "REFUSED" ? result.typed ?? [] : [];
       // V4C-4, as Close: a press that takes the note's buttons away with focus on them gives focus back where the note's Undo would have.
@@ -189,8 +191,8 @@ export function V4DigNotes(props: V4DigNotesProps) {
         if ((document.activeElement?.closest(".m4Undo") ?? null) !== null) props.returnFocus?.()?.focus();
       };
       const doneLine = oneCompany
-        ? <V4OneCompanyNotice kind="dig" onStart={() => { focusBack(); startDigWithOneCompany(entry.id); }}
-          onLater={() => { focusBack(); dismissDig(entry.id); }} catalog={catalog} />
+        ? <V4OneCompanyNotice kind="dig" onStart={() => { focusBack(); sendHeldDig(entry.id, "START"); }}
+          onWait={() => { focusBack(); sendHeldDig(entry.id, "WAIT"); }} catalog={catalog} />
         : <>{doneWords}{seeIt === null ? null : <>{" "}{seeIt}</>}
           {typed.length === 0 ? null : <V4TypedWordsKept typed={typed} catalog={catalog} />}</>;
       return (

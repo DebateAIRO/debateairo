@@ -131,6 +131,7 @@ import {
   type PublicDigParent,
   PublishDebateRequestSchema,
   RunEventSchema,
+  READS_AIS_WAIT_QUERY,
   RunProjectionSchema,
   // V4 start step, Task 75c: the run read's reading level.
   ReadingLevelSchema,
@@ -6853,18 +6854,21 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       streamSlot.release();
     }
   });
-  api.get<{ Params: { id: string } }>("/v1/runs/:id", routePolicy("GET /v1/runs/{id}"), async (request, reply) => {
+  api.get<{ Params: { id: string }; Querystring: Record<string, unknown> }>("/v1/runs/:id", routePolicy("GET /v1/runs/{id}"), async (request, reply) => {
     const parsedRunId = ResourceIdSchema.safeParse(request.params.id);
     if (!parsedRunId.success) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
     const runId = await resolvedRunId(options, parsedRunId.data);
     // Side-by-side C14: after C9's resolution, so the key read is the newest run's.
-    const run = await withNewerReleaseFallback(
+    const read = await withNewerReleaseFallback(
       () => readOwnerRun(options, runId, request.session, ownershipFor(request)),
       () => options.application.readRunReleaseKey?.(runId) ?? Promise.resolve(null),
       options.releaseKey,
       { route: "GET /v1/runs/{id}", id: runId }
     );
-    if (run === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+    if (read === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+    // Only a page that says it reads `waits_for_ais` gets it: one from before that member could not read the answer at all.
+    const { waits_for_ais: waitsForAis, ...withoutAisWait } = read;
+    const run: RunProjection = waitsForAis === undefined || request.query[READS_AIS_WAIT_QUERY] === "1" ? read : withoutAisWait;
     if (run.state === "FAILED") {
       // V4 start step, Task 57c (the owner's 5 Nov answer Q20 A): a failed debate says whether any of the person's quota was used (0165),
       // after its owner-gated read above; nothing is said where the server cannot say. A debate that did not fail reads as before.

@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
+import type { WaitsForAis } from "@debateai/contract";
 import type { OneCompanyAsk } from "./oneCompany.js";
 import type { CardTaken } from "./severalDigs.js";
 import type { DigTarget, PendingDig } from "./types.js";
@@ -28,6 +29,8 @@ export const DIG_UNDO_MS = 5_000;
 export const DIG_CANCELLED_SHOWN_MS = 4_000;
 /** How long the "started" note stays (as the old note did). A refused dig's reason stays until it is closed. */
 export const DIG_STARTED_SHOWN_MS = 6_000;
+/** The same for a dig that waits for its AIs: three sentences to read, not one. */
+export const DIG_WAITS_SHOWN_MS = 15_000;
 /**
  * After this long without an answer a send's note says it is still starting. While the page that pressed it is still on
  * screen the send keeps the digs behind it waiting (its pop-ups can still be answered there, and a second send of the same
@@ -45,12 +48,14 @@ export type DigTypedWords = Readonly<{ of: "VIEW" | "QUESTION" | "ANSWER" | "REP
 
 export type DigUndoResult =
   /** `privateCopyHref`: a dig kept private whose page did not take the person to their copy; the note offers the way there. */
-  | Readonly<{ kind: "STARTED"; childRunId: string; startedAt: string; privateCopyHref?: string }>
+  | Readonly<{ kind: "STARTED"; childRunId: string; startedAt: string; privateCopyHref?: string;
+    /** It was taken, but waits for its AIs: the note says so, never that it started. */
+    waitsForAis?: WaitsForAis }>
   /**
    * `briefStale`: Start found the brief the dig was pressed from out of date (its signed paths refused); its box asks the brief again.
    * `onPrivateCopy`: that dig was going on the person's private copy.
    * `oneCompany`: only one company's AIs can be reached now (nothing started, nothing used): the note shows the notice, whose "Start with
-   * one company" sends this dig again as it was sent, with the notice's sign (startDigWithOneCompany).
+   * one company" sends this dig again as it was sent, with the notice's sign, and "Wait for the others" to wait (sendHeldDig).
    * `typed`: what the person typed for it, where its box may be gone from the page: the note then holds it to be copied. A box that is
    * still there takes the refusal over with the words still in it, and the note goes.
    * `cardTaken`: another dig had already taken the card. `debateGone`: the debate had left its public page, so its words are not repeated.
@@ -198,12 +203,17 @@ function togetherWith(slot: Slot): readonly Slot[] {
   return batch === undefined ? [slot] : slots.filter((candidate) => candidate.entry.batch?.id === batch.id);
 }
 
+function startedShownMs(result: DigUndoResult | null): number {
+  return result?.kind === "STARTED" && result.waitsForAis !== undefined ? DIG_WAITS_SHOWN_MS : DIG_STARTED_SHOWN_MS;
+}
+
 /** The digs of one press leave together: once none of them waits and none was refused, their note stays its usual time. */
 function settleTogether(slot: Slot): void {
   if (slot.entry.batch === undefined) return;
   const all = togetherWith(slot);
   if (!all.every((each) => each.entry.phase === "STARTED")) return;
-  for (const each of all) if (each.timer === undefined) dropLater(each.entry.id, DIG_STARTED_SHOWN_MS);
+  const shown = Math.max(...all.map((each) => startedShownMs(each.entry.result)));
+  for (const each of all) if (each.timer === undefined) dropLater(each.entry.id, shown);
 }
 
 function dropLater(id: number, ms: number): void {
@@ -249,18 +259,19 @@ function fire(id: number): void {
 }
 
 /**
- * "Start with one company" on a dig the server held for the one-company notice: the same dig, now carrying what was sent, goes again
- * at once (its Undo window was already waited out), after any send still in flight, and its note follows it as before. Any other note
- * is left as it is.
+ * "Start with one company", or "Wait for the others", on a dig the server held for the one-company notice: the same dig, now carrying what
+ * was sent, goes again at once (its Undo window was already waited out), after any send still in flight, and its note follows it as before.
+ * Any other note is left as it is.
  */
-export function startDigWithOneCompany(id: number): void {
+export function sendHeldDig(id: number, choice: "START" | "WAIT"): void {
   const slot = slotOf(id);
   const result = slot?.entry.result;
   if (slot === undefined || slot.entry.phase !== "REFUSED" || result?.kind !== "REFUSED" || result.oneCompany === undefined) return;
   if (slot.timer !== undefined) clearTimeout(slot.timer);
   slot.timer = undefined;
   slot.dropAfter = undefined;
-  update(id, { phase: "SENDING", result: null, slow: false, dig: Object.freeze({ ...slot.entry.dig, oneCompany: result.oneCompany }) });
+  update(id, { phase: "SENDING", result: null, slow: false, dig: Object.freeze({ ...slot.entry.dig, oneCompany: result.oneCompany,
+    ...(choice === "WAIT" ? { waitForOthers: true as const } : {}) }) });
   sendInLine(id, slot);
 }
 
@@ -304,7 +315,7 @@ function settle(id: number, result: DigUndoResult): void {
   update(id, { phase: result.kind, result });
   if (result.kind !== "STARTED") return;
   const slot = slotOf(id)!;
-  if (slot.entry.batch === undefined) dropLater(id, DIG_STARTED_SHOWN_MS);
+  if (slot.entry.batch === undefined) dropLater(id, startedShownMs(result));
   else settleTogether(slot);
 }
 

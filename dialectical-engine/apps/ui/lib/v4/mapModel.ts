@@ -734,7 +734,7 @@ export function buildV4RunMap(input: Readonly<{ runId: string; run: RunProjectio
     const entry = byPath.get(branch.path_id) ?? null;
     const points = branch.state === "ARGUED" && entry !== null ? pointsOfFindings(entry.findings) : [];
     const text = branch.outcome?.text ?? null;
-    const shown = v4BranchOf(branch, entry);
+    const shown = run.state === "WAITING" && branch.state === "LOOKING" ? { ...v4BranchOf(branch, null), waits: true as const } : v4BranchOf(branch, entry);
     return {
       id: branch.path_id, positionRef: branch.path_id, fate: text?.fate ?? null, line: text?.line ?? branch.title,
       points, counts: countTrust(points).counts, unchecked: 0, open: [], trust: shown.trust, branch: shown

@@ -27,7 +27,8 @@ import {
   type RunQuotaExpected,
   type SiteLanguage,
   type StartCheck,
-  type StartPaths
+  type StartPaths,
+  type WaitsForAis
 } from "@debateai/contract";
 import { contractClient, requireToken } from "./contractClient.js";
 import { isModelStrength } from "./modelStrength.js";
@@ -140,8 +141,9 @@ export async function createDebate(
   /**
    * Decision 13: a dig on someone's public debate instead of `parent`, and that this Free ask showed the notice. `oneCompanyNotice`: the
    * person saw that only one company's AIs can be reached now and chose to start anyway (the ask's `one_company_notice`).
+   * `waitForOthers`: they chose to wait until another company's can be reached (the ask's `wait_for_others`).
    */
-  publicLane?: Readonly<{ publicParent?: PublicDigParent; freePublicNotice?: true; oneCompanyNotice?: true }>,
+  publicLane?: Readonly<{ publicParent?: PublicDigParent; freePublicNotice?: true; oneCompanyNotice?: true; waitForOthers?: true }>,
   /**
    * V4 start step, Task 68 (read-d2, choose-d2): Start's hand-over: the check of Next, the chosen paths and the carry-on box,
    * each only when present (none: today's ask, byte for byte). Each is parsed by its contract schema first, so a lane that
@@ -202,20 +204,28 @@ export async function createDebate(
     ...(startLane?.digBriefRef === undefined ? {} : { dig_brief_ref: AskRequestSchema.shape.dig_brief_ref.parse(startLane.digBriefRef) }),
     // A dig on a public debate: this page reads a refusal named text by text, so it says so (a page built before gets the refusal's older
     // shape). A private debate's dig sends nothing new.
-    ...(publicLane?.publicParent === undefined && startLane?.digOnPublic !== true ? {} : { reads_typed_texts: true as const })
+    ...(publicLane?.publicParent === undefined && startLane?.digOnPublic !== true ? {} : { reads_typed_texts: true as const }),
+    // The page can show a debate that waits for its AIs; and the person chose to wait for another company's.
+    ...(config.may_wait === true ? { may_wait: true as const } : {}),
+    ...(publicLane?.waitForOthers === true ? { wait_for_others: true as const } : {})
   };
   requireToken(token);
-  // A server of the release before reads every ask against its own strict shape and refuses these members as malformed: once, the same ask
-  // goes again without them (the older shape is the safe one, and the server judges the dig as it always did).
+  // A server of an earlier release reads every ask against its own strict shape and refuses these members as malformed: the same ask goes
+  // again without them, the newest first (the older shape is the safe one, and the server judges the ask as it always did).
+  const { may_wait: _wait, wait_for_others: _others, ...cannotWait } = ask;
+  const { dig_brief_ref: _ref, reads_typed_texts: _reads, ...oldest } = cannotWait;
+  void [_wait, _others, _ref, _reads];
+  const older = [cannotWait, oldest].filter((shape, at, all) => Object.keys(shape).length < Object.keys(at === 0 ? ask : all[at - 1]!).length);
   const send = async <T>(call: (sent: AskRequest) => Promise<T>): Promise<T> => {
-    try {
-      return await call(ask);
-    } catch (failure) {
-      const { dig_brief_ref: _ref, reads_typed_texts: _reads, ...older } = ask;
-      void _ref;
-      void _reads;
-      if (!isMalformedRequest(failure) || Object.keys(older).length === Object.keys(ask).length) throw failure;
-      return await call(older);
+    let shape: AskRequest = ask;
+    for (;;) {
+      try {
+        return await call(shape);
+      } catch (failure) {
+        const next = older.shift();
+        if (next === undefined || !isMalformedRequest(failure)) throw failure;
+        shape = next;
+      }
     }
   };
   if (language === undefined) {                                   // today's call, unchanged
@@ -233,11 +243,14 @@ export async function createDebate(
  * person's private copy (`on_private_copy`) or, never public instead, that it could not join the copy and runs as their own debate.
  */
 export type AskStarted = { id: string; public_dig_not_joined?: boolean; quota_expected?: RunQuotaExpected; on_private_copy?: OwnPrivateCopy;
-  private_copy_not_joined?: boolean };
+  private_copy_not_joined?: boolean;
+  /** It has not started: it waits for its AIs, and why. */
+  waits_for_ais?: WaitsForAis };
 
 function askStartedOf(accepted: AskAccepted): AskStarted {
   return { id: accepted.run_ref, ...(accepted.public_dig_not_joined === true ? { public_dig_not_joined: true } : {}),
     ...(accepted.quota_expected === undefined ? {} : { quota_expected: accepted.quota_expected }),
     ...(accepted.on_private_copy === undefined ? {} : { on_private_copy: accepted.on_private_copy }),
-    ...(accepted.private_copy_not_joined === true ? { private_copy_not_joined: true } : {}) };
+    ...(accepted.private_copy_not_joined === true ? { private_copy_not_joined: true } : {}),
+    ...(accepted.waits_for_ais === undefined ? {} : { waits_for_ais: accepted.waits_for_ais }) };
 }

@@ -77,7 +77,7 @@ export function v4RoomQuery(mode: DigMode, level: ReadingLevel, settings: V4AskS
 export function v4AskConfig(mode: DigMode, level: ReadingLevel, settings: V4AskSettings, submitTime: Date,
   newDebateCatalog: MessageCatalog): Record<string, unknown> {
   const sent = effectiveDigMode(mode, settings.planTier);
-  return buildNewDebateAskConfig({
+  const config = buildNewDebateAskConfig({
     planTier: settings.planTier,
     riskTier: "standard",
     budgetTier: PROVISIONAL_COMPOSITION_BUDGET_DEFAULT,
@@ -92,4 +92,6 @@ export function v4AskConfig(mode: DigMode, level: ReadingLevel, settings: V4AskS
     readingLevel: level,
     ...(settings.settingsVersion === undefined ? {} : { settingsVersion: settings.settingsVersion })
   }, submitTime, newDebateCatalog);
+  // These pages show a debate or a dig that waits for its AIs, so one that cannot start now waits instead of being refused.
+  return { ...config, may_wait: true };
 }

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { aisWaitKey } from "@/lib/v4/aisWait";
 import type { DigTrail } from "@/lib/v4/load";
 import { clockText, isWorking, keepsGoing, stateWordText, waitDotOf, whenText, type WaitState } from "@/lib/v4/stateWords";
 import type { ReadingLevel } from "@/lib/v4/types";
@@ -53,6 +54,8 @@ export type V4WaitCardTrail = Readonly<{
 export type V4WaitCardProps = Readonly<{
   /** What is happening, from the shared list (waitStateOfRun / waitStateOfDig, or a state built by the page). */
   state: WaitState;
+  /** What waits is a dig (its sentence while it waits for its AIs says so); absent or false: a debate. */
+  dig?: boolean;
   /** The person's own words (askText.ts ownWords), shown as the card's heading; null or absent: no heading. */
   question?: string | null;
   /** 1 on the question's own page (the tab title follows it); 2 or 3 inside another card or on the map. */
@@ -152,6 +155,8 @@ export function V4WaitCard(props: V4WaitCardProps) {
   const highlighted = useSoftHighlight(word);
   const working = isWorking(state);
   const dot = waitDotOf(state);
+  // While it waits for its AIs, one sentence says why, that it starts by itself and that the page can be closed.
+  const forAis = state.kind === "WAITING" ? state.forAis : undefined;
 
   const startedMs = props.startedAt === null || props.startedAt === undefined ? Number.NaN : new Date(props.startedAt).getTime();
   const started = Number.isNaN(startedMs) ? null : whenText(startedMs, locale, now);
@@ -220,10 +225,13 @@ export function V4WaitCard(props: V4WaitCardProps) {
           <p className="sm mut m4WaitChecked m4Muted" data-wait-checked="">{unDot(t(catalog, "v4.wait.checked", { time: checkedTime }))}</p>
         )}
         <V4ChoiceChips choices={props.choices ?? []} label={t(catalog, "v4.wait.choices")} />
+        {forAis === undefined ? null : (
+          <p className={boxed ? "t2" : "sm t2"} data-wait-for-ais={forAis}>{t(catalog, aisWaitKey(forAis, props.dig === true ? "dig" : "debate"))}</p>
+        )}
         {props.children}
-        {keepsGoing(state) ? (
+        {keepsGoing(state) && (forAis === undefined || props.notify !== undefined) ? (
           <div className="stack g8 m4WaitLeave" data-wait-leave="">
-            <p className={boxed ? "t2 m4Muted" : "sm t2 m4Muted"}>{t(catalog, "v4.wait.leave")}</p>
+            {forAis === undefined ? <p className={boxed ? "t2 m4Muted" : "sm t2 m4Muted"}>{t(catalog, "v4.wait.leave")}</p> : null}
             {props.notify}
           </div>
         ) : null}

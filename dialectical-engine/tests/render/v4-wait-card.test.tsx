@@ -70,6 +70,34 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe("a wait for the AIs", () => {
+  const waits = (forAis: "BUSY" | "ONE_COMPANY"): WaitState => ({ kind: "WAITING", startsAfter: null, forAis });
+  const said = (): string => host!.querySelector("[data-wait-for-ais]")!.textContent!;
+
+  it("says why under \"Waiting\", for a debate and for a dig, in place of \"It keeps going\", with the page's own part after it", async () => {
+    await mount({ state: waits("BUSY"), children: <button type="button" data-page-part="">Its own button</button> });
+    expect(stateLine().textContent).toBe("Waiting");
+    expect(said()).toBe("The AIs are busy right now. Your debate starts on its own as soon as they are free. You can close this page.");
+    expect(host!.textContent).not.toContain(V4["v4.wait.leave"]);
+    expect(host!.querySelector("[data-wait-leave]")).toBeNull();
+    expect(host!.querySelector("[data-wait-for-ais]")!.compareDocumentPosition(host!.querySelector("[data-page-part]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Nothing runs: a hollow dot, no thread along the card's edge.
+    expect(host!.querySelector("[data-dot='HOLLOW']")).not.toBeNull();
+    await mount({ state: waits("ONE_COMPANY") });
+    expect(said()).toBe("Only one company's AIs can be reached right now. Your debate starts on its own when others are back. You can close this page.");
+    await mount({ state: waits("BUSY"), dig: true });
+    expect(said()).toBe("The AIs are busy right now. Your dig starts on its own as soon as they are free. You can close this page.");
+    await mount({ state: waits("ONE_COMPANY"), dig: true });
+    expect(said()).toBe("Only one company's AIs can be reached right now. Your dig starts on its own when others are back. You can close this page.");
+  });
+
+  it("any other wait keeps its own words", async () => {
+    await mount({ state: { kind: "WAITING", startsAfter: null } });
+    expect(host!.querySelector("[data-wait-for-ais]")).toBeNull();
+    expect(host!.textContent).toContain(V4["v4.wait.leave"]);
+  });
+});
+
 describe("the one waiting card", () => {
   it("shows its parts in the owner's order: question, the true state, Started, the choices, the page's part, leave last", async () => {
     await mount({

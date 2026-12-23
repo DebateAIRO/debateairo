@@ -1255,6 +1255,7 @@ apps/ui/lib/v3/tokenUnlock.ts
 apps/ui/lib/v3/useAnswerStory.ts
 apps/ui/lib/v3/useStoryLocaleReady.ts
 apps/ui/lib/v4/accountMemory.ts
+apps/ui/lib/v4/aisWait.ts
 apps/ui/lib/v4/allMaps.ts
 apps/ui/lib/v4/answerTeasers.ts
 apps/ui/lib/v4/askConfig.ts

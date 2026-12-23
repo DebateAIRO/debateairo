@@ -294,7 +294,7 @@ export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
         <span className="b" dir="auto" data-public-dig-first="" data-ai-generated={dig.firstIsAi ? "true" : undefined}>{dig.first}</span>
       </p>
       {runningWait !== null ? (
-        <V4WaitCard variant="inline" state={runningWait} startedAt={dig.startedAt} catalog={catalog} locale={locale}>
+        <V4WaitCard variant="inline" dig state={runningWait} startedAt={dig.startedAt} catalog={catalog} locale={locale}>
           <Stops progress={progress} check={check} catalog={catalog} />
           <p className="sm t2" data-public-dig-result-here="">{t(catalog, "v4.public.digCard.resultShowsHere")}</p>
         </V4WaitCard>

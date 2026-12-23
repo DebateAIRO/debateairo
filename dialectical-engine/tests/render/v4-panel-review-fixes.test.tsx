@@ -288,6 +288,21 @@ describe("dig-f28: a dig waiting for a free spot", () => {
     expect(page.textContent).not.toContain(t(catalog, "v4.undo.sendingDig"));
   });
 
+  it("a dig that waits for its AIs says why at once, never that it is starting or waits for a spot", () => {
+    for (const [why, words] of [["BUSY", "The AIs are busy right now. Your dig starts on its own as soon as they are free. You can close this page."],
+      ["ONE_COMPANY", "Only one company's AIs can be reached right now. Your dig starts on its own when others are back. You can close this page."]] as const) {
+      const page = render(mapWith([]), "dig:d1", { digs: [{ ...dig("d1", "WAITING", ["path:a"], new Date().toISOString()), waitsForAis: why }] });
+      expect(page.textContent).toContain(words);
+      expect(page.textContent).not.toContain(waitingWords);
+      expect(page.textContent).not.toContain(t(catalog, "v4.undo.sendingDig"));
+      expect(page.querySelector(".state.wait")!.textContent).toContain(words);
+    }
+    // The row that leads to it, under the question it was dug from: its own short words, and never the dot of a dig at work.
+    const row = render(mapWith([]), "path:a", { digs: [{ ...dig("d1", "WAITING", ["path:a"]), waitsForAis: "BUSY" }] }).querySelector(".m4PanelRowBtn .m4MapNote")!;
+    expect(row.textContent).toBe("Dig waiting for the AIs");
+    expect(row.classList.contains("wait")).toBe(true);
+  });
+
   it("says it waits at once when it was sent long ago, or when its start is not known", () => {
     for (const startedAt of ["2026-10-28T00:00:00Z", null]) {
       const page = render(mapWith([]), "dig:d1", { digs: [dig("d1", "WAITING", ["path:a"], startedAt)] });
