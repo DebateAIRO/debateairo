@@ -20,7 +20,8 @@ import { useFormAnnouncer } from './InlineFieldMessage';
  * draws them.
  *
  * Every screen has one run (useSignInRun) and gives it to each step it takes, so one press at a time is answered and
- * leaving the screen drops whatever is still open. A step that signs the person in calls the screen's `finish`. The
+ * leaving the screen drops whatever is still open. What is typed lives in the steps, so a dialog holds them inside itself,
+ * never beside it. A step that signs the person in calls the screen's `finish`, unless the press was dropped meanwhile. The
  * screen decides what follows, and it is the screen that must tell the rest of the site: clearStoredSupportConversation()
  * and announceSessionChange(). A step clears the help chat itself only when the site may have signed the person in
  * without its answer reaching the page.
@@ -417,19 +418,19 @@ export function useSecondStep(run: SignInRun, { client, catalog, address, finish
         setCode('');
         attempt.current.edited();
     }
-    /** Puts the step away once the person is signed in. */
+    /** Puts the step away once the person is signed in; the next sign-in ticks "Remember this device" for itself. */
     function clear() {
         setContinuation(null);
         setEmailStep(null);
         setEmailOpen(false);
         setCode('');
+        setRememberDevice(false);
     }
     /** Back to the email and password form, as "Back to log in" does: a sign-in that ended can only start again. */
     function startAgain() {
         cancelConditional();
         clear();
         setSignInEnded(false);
-        setRememberDevice(false);
         run.setRefusal(null);
         setCodeError(null);
     }

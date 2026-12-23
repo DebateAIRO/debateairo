@@ -10,6 +10,7 @@ import { clearStoredSupportConversation } from "@/components/support/conversatio
 import { announceSessionChange } from "@/components/support/sessionChange";
 import { I, Note, Spinner, Tile, type IconName, type TileKind } from "@/components/ui/kit";
 import type { ConsumerWebAuthnBrowser } from "@/lib/consumerWebAuthn";
+import { holdsNoSession } from "@/lib/contractClient";
 import { shortEmail } from "@/lib/emailShape";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -36,7 +37,9 @@ function told<Input extends unknown[], Answer extends object>(ask: (...input: In
     } catch (failure) {
       if (!(failure instanceof ContractHttpError && failure.status >= 400 && failure.status < 500)) {
         clearStoredSupportConversation();
-        lookWhoIsSignedIn();
+        // A browser that holds a session took the sign-in, whatever became of its answer: the page and the other tabs are told, dialog or not.
+        if (holdsNoSession()) lookWhoIsSignedIn();
+        else announceSessionChange();
       }
       throw failure;
     }

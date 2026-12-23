@@ -1,7 +1,7 @@
 import type { AuthMethodsResponse, ContractClient, Session } from "@debateai/contract";
 import { holdCodesCard, oweCodesCard } from "./codesCardLater.js";
 import { contractClient, heldSessionCookie, holdsNoSession } from "./contractClient.js";
-import { accountOfPage, pageMustLoadAnew, pageOwnerIsOpen, pageTakenOver, sessionNamed } from "./pageAccount.js";
+import { accountOfPage, pageIsForSigningIn, pageMustLoadAnew, pageOwnerIsOpen, pageTakenOver, sessionNamed } from "./pageAccount.js";
 import { signInHasEnded } from "./signInEnded.js";
 import { signInDialogIsOver, signInDialogOpens } from "./signInMoment.js";
 
@@ -277,7 +277,8 @@ export type SignInAsk = Readonly<{ pressedAtMs: number; purpose?: SignInPurpose;
 export function askSignInAgain({ pressedAtMs, purpose = "REQUEST", returnFocus }: SignInAsk): Promise<SignInAnswer> {
   if (asked !== null) return asked.promise;
   const at = hosting;
-  if (at === null) return Promise.resolve("CANNOT_ASK");
+  // A page with the sign-in form has the same fields by the same names, and may hold the browser's one open passkey request: no dialog over it.
+  if (at === null || pageIsForSigningIn()) return Promise.resolve("CANNOT_ASK");
   if (signInWasDeclinedSince(pressedAtMs)) return Promise.resolve("CLOSED");
   let answer: (how: SignInAnswer) => void = () => undefined;
   const promise = new Promise<SignInAnswer>((resolve) => { answer = resolve; });

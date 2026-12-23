@@ -43,6 +43,11 @@ export function accountOfPage(): string | null {
   return page.account;
 }
 
+/** Whether this is a page where one signs in: it has the sign-in form itself. */
+export function pageIsForSigningIn(): boolean {
+  return anyones;
+}
+
 /** Whether the page has an owner the server has not named yet, though it still could. */
 export function pageOwnerIsOpen(): boolean {
   return page.account === null && page.cookie !== null && page.cookie === heldNow();

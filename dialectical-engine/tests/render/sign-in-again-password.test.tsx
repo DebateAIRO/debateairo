@@ -12,7 +12,7 @@ import { AuthCatalogProvider } from "../../apps/ui/components/AuthCatalogProvide
 import { LoginFlow } from "../../apps/ui/components/LoginFlow.js";
 import { SignInAgainHost } from "../../apps/ui/components/SignInAgainHost.js";
 import { SUPPORT_CONVERSATION_STORAGE_KEY } from "../../apps/ui/components/support/conversation.js";
-import { onConversationReset } from "../../apps/ui/components/support/sessionChange.js";
+import { onConversationReset, SESSION_CHANGE_CHANNEL } from "../../apps/ui/components/support/sessionChange.js";
 import { contractClient, heldSessionCookie } from "../../apps/ui/lib/contractClient.js";
 import { shortEmail } from "../../apps/ui/lib/emailShape.js";
 import { pageLoaded } from "../../apps/ui/lib/pageAccount.js";
@@ -506,6 +506,90 @@ describe("the password never outlives its step", () => {
   });
 });
 
+describe("Close or Escape while the site checks: nobody walks away signed in without the site knowing", () => {
+  const FIELD = { code: "POST /v1/auth/login", email: "POST /v1/auth/login/email-code/complete", passkey: "POST /v1/auth/passkeys/login/complete" } as const;
+  /** Goes to the last request of each way of signing in, and leaves it on its way. Answers what lets it arrive. */
+  const upTo = {
+    "the app's code": async () => { await password(); return [FIELD.code, () => type("[name=code]", "123456")] as const; },
+    "a recovery code": async () => { await password(); await pressWords(A["auth.login.useRecoveryCode"]!); return [FIELD.code, async () => { await type("[name=code]", "AAAA-BBBB"); await submit(); }] as const; },
+    "the emailed code": async () => { await password(); await pressWords(A["auth.emailCode.choice"]!); return [FIELD.email, () => type("[name=email-code]", "123456")] as const; },
+    "the password on a remembered device": async () => { site.remembered = true; return [FIELD.code, () => password()] as const; },
+    "the passkey": async () => [FIELD.passkey, () => press("[data-sign-in-again-passkey]")] as const
+  };
+  const midway = async (way: keyof typeof upTo) => {
+    const told = vi.fn();
+    const otherTab = new BroadcastChannel(SESSION_CHANGE_CHANNEL);
+    const tabs: unknown[] = [];
+    otherTab.onmessage = (event: MessageEvent) => { tabs.push(event.data); };
+    cleanups.push(() => otherTab.close(), onConversationReset(told));
+    if (way === "the passkey") site.passkey = true;
+    const page = await asked();
+    const [route, send] = await upTo[way]();
+    let arrives: (value: unknown) => void = () => undefined;
+    // Held at its last request only, once that one has left.
+    const held = new Promise((resolve) => { arrives = resolve; });
+    const before = net.answer;
+    net.answer = async (asking, body) => { if (asking === route) await held; return before(asking, body); };
+    await send();
+    expect(net.sent.at(-1)!.route).toBe(route);
+    window.sessionStorage.setItem(SUPPORT_CONVERSATION_STORAGE_KEY, "a chat with the helper");
+    return { ...page, route, tabs, told, arrives: async () => { await act(async () => { arrives(null); }); await settle(); await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); }); } };
+  };
+  const chat = () => window.sessionStorage.getItem(SUPPORT_CONVERSATION_STORAGE_KEY);
+  const WAYS = Object.keys(upTo) as Array<keyof typeof upTo>;
+
+  it.each(WAYS)("%s: the sign-in is told to this page and the other tabs, the help chat goes, and what was pressed is not sent", async (way) => {
+    const { request, answers, tabs, told, arrives } = await midway(way);
+    await press("[data-sign-in-again-close]");
+    expect([answers, chat(), told.mock.calls, tabs]).toEqual([["refused"], "a chat with the helper", [], []]);
+    await arrives();
+    expect(who).toBe("ANA");
+    expect(chat()).toBeNull();
+    expect(told.mock.calls).toEqual([["session-change"]]);
+    expect(tabs).toEqual([{ type: "session-change" }]);
+    expect(dialog()).toBeNull();
+    expect(request).toHaveBeenCalledTimes(1);
+    // The next press is theirs, and goes.
+    await press("[data-go]");
+    expect(answers).toEqual(["refused", "done"]);
+  });
+
+  it.each(WAYS)("%s: the same when the site made the sign-in and its answer was lost", async (way) => {
+    const { route, answers, tabs, told, arrives } = await midway(way);
+    site.refuse = { [route]: ["LOST_BUT_MADE"] };
+    await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    await settle();
+    expect(answers).toEqual(["refused"]);
+    await arrives();
+    expect([who, chat(), told.mock.calls, tabs]).toEqual(["ANA", null, [["session-change"]], [{ type: "session-change" }]]);
+    expect(dialog()).toBeNull();
+  });
+
+  it.each(WAYS)("%s: a refusal that comes after tells nobody anything", async (way) => {
+    const { route, tabs, told, arrives } = await midway(way);
+    site.refuse = { [route]: [401] };
+    await press("[data-sign-in-again-close]");
+    await arrives();
+    expect([who, chat(), told.mock.calls, tabs]).toEqual([null, "a chat with the helper", [], []]);
+  });
+
+  it("with the dialog still open, a sign-in whose answer was lost is told to the other tabs too, and the request goes", async () => {
+    const { route, answers, tabs, arrives } = await midway("the app's code");
+    site.refuse = { [route]: ["LOST_BUT_MADE"] };
+    await arrives();
+    expect([answers, tabs, chat()]).toEqual([["done"], [{ type: "session-change" }], null]);
+  });
+});
+
+it("never opens over a page that has the sign-in form itself", async () => {
+  await showPage();
+  signedIn(null);
+  pageLoaded(heldSessionCookie, "/login");
+  await press("[data-go]");
+  expect(dialog()).toBeNull();
+  expect(readSignInAgain()).toBeNull();
+});
+
 describe("the page beneath", () => {
   it("is inert while the dialog is up, and takes the focus back once it is not", async () => {
     const { host } = await asked();
@@ -630,10 +714,11 @@ describe("an account that signs in with Google alone, or could not say", () => {
   });
 });
 
-it("a sign-in the browser did not keep: the dialog says it is checking, then asks again", async () => {
+it("a sign-in the browser did not keep: the dialog says it is checking, then asks again, with the 30 days not ticked", async () => {
   site.keeps = false;
   await asked();
   await password();
+  await act(async () => find("[name=remember_device]")!.click());
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   await input(document.body, "[name=code]", "123456");
   await act(async () => { await vi.advanceTimersByTimeAsync(100); });
@@ -641,6 +726,11 @@ it("a sign-in the browser did not keep: the dialog says it is checking, then ask
   expect(dialog()!.textContent).toContain(A["auth.login.checking"]);
   await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
   expect(stage()).toBe("password");
+  vi.useRealTimers();
+  await password();
+  expect(find<HTMLInputElement>("[name=remember_device]")!.checked).toBe(false);
+  await type("[name=code]", "654321");
+  expect(logins().slice(-1)).toEqual([["login", { challenge_token: TOKEN, code: "654321" }]]);
 });
 
 describe("words", () => {
