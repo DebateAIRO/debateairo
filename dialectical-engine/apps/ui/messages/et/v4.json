@@ -57,6 +57,7 @@
   "v4.report.checkedSecondAi": "Teine tehisintellekt kontrollis iga punkti. Punktid, mida see ei kontrollinud, on näidatud hallina.",
   "v4.report.checkedOneCompany": "Only AIs from one company took part, so the points were checked only by the same company's AI. Points it agreed with, and points nobody checked, are shown in grey, each with its own mark.",
   "v4.report.checkedMixed": "AIs from one company wrote the points, and AIs from another company joined in to check them. Points that only the same company's AI agreed with, and points nobody checked, are shown in grey, each with its own mark.",
+  "v4.report.checkedSomeSameCompany": "Points that only the same company's AI agreed with, and points nobody checked, are shown in grey, each with its own mark.",
   "v4.report.checkedWordsIntro": "Mida need neli sõna tähendavad:",
   "v4.report.checkedWordsIntroFree": "Mida need sõnad tähendavad:",
   "v4.report.word.SURE": "Teine tehisintellekt nõustus ja punkt nimetab, kust see pärineb või kuidas see välja arvutati, mitte ainult argumenti.",

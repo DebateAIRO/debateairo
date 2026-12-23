@@ -57,6 +57,7 @@
   "v4.report.checkedSecondAi": "It-tieni mudell tal-IA ċċekkja kull punt. Il-punti li ma ċċekkjax jidhru bil-griż.",
   "v4.report.checkedOneCompany": "Only AIs from one company took part, so the points were checked only by the same company's AI. Points it agreed with, and points nobody checked, are shown in grey, each with its own mark.",
   "v4.report.checkedMixed": "AIs from one company wrote the points, and AIs from another company joined in to check them. Points that only the same company's AI agreed with, and points nobody checked, are shown in grey, each with its own mark.",
+  "v4.report.checkedSomeSameCompany": "Points that only the same company's AI agreed with, and points nobody checked, are shown in grey, each with its own mark.",
   "v4.report.checkedWordsIntro": "Xi jfissru l-erba’ kelmiet:",
   "v4.report.checkedWordsIntroFree": "Xi jfissru dawn il-kelmiet:",
   "v4.report.word.SURE": "It-tieni mudell tal-IA qabel, u l-punt isemmi minn fejn ġej jew kif inħadem, mhux biss argument.",

@@ -1217,7 +1217,7 @@ export function CheckedSection({ free, oneCompany = false, shown, points = [], p
     <section className="rp-part" id="rp-checked" aria-labelledby="rp-checked-h">
       <div className="rp-row rp-ch rp-lead">
         <h2 className="q big" id="rp-checked-h">{t(catalog, "v4.report.checkedHeading")}</h2>
-        {lead === null ? null : <p className="rp-text" {...(oneCompany ? { "data-report-one-company": "" } : {})}>{t(catalog, lead)}</p>}
+        <p className="rp-text" {...(oneCompany ? { "data-report-one-company": "" } : {})}>{t(catalog, lead)}</p>
       </div>
       {words.length === 0 && !grey ? null : <div className="tray rp-wordsTray">
         <div className="trayTop"><p className="b">{t(catalog, fewer ? "v4.report.checkedWordsIntroFree" : "v4.report.checkedWordsIntro")}</p></div>

@@ -57,6 +57,7 @@
   "v4.report.checkedSecondAi": "Вторая модель ИИ проверила каждый тезис. Тезисы, которые она не проверила, показаны серым.",
   "v4.report.checkedOneCompany": "Only AIs from one company took part, so the points were checked only by the same company's AI. Points it agreed with, and points nobody checked, are shown in grey, each with its own mark.",
   "v4.report.checkedMixed": "AIs from one company wrote the points, and AIs from another company joined in to check them. Points that only the same company's AI agreed with, and points nobody checked, are shown in grey, each with its own mark.",
+  "v4.report.checkedSomeSameCompany": "Points that only the same company's AI agreed with, and points nobody checked, are shown in grey, each with its own mark.",
   "v4.report.checkedWordsIntro": "Что значат четыре слова:",
   "v4.report.checkedWordsIntroFree": "Что значат эти слова:",
   "v4.report.word.SURE": "Вторая модель ИИ согласилась, и в тезисе названо, откуда это взято или как это было выведено, а не только приведён довод.",

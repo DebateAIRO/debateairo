@@ -57,6 +57,7 @@
   "v4.report.checkedSecondAi": "Ένα δεύτερο μοντέλο ΤΝ έλεγξε κάθε σημείο. Τα σημεία που δεν ελέγχθηκαν εμφανίζονται με γκρι χρώμα.",
   "v4.report.checkedOneCompany": "Only AIs from one company took part, so the points were checked only by the same company's AI. Points it agreed with, and points nobody checked, are shown in grey, each with its own mark.",
   "v4.report.checkedMixed": "AIs from one company wrote the points, and AIs from another company joined in to check them. Points that only the same company's AI agreed with, and points nobody checked, are shown in grey, each with its own mark.",
+  "v4.report.checkedSomeSameCompany": "Points that only the same company's AI agreed with, and points nobody checked, are shown in grey, each with its own mark.",
   "v4.report.checkedWordsIntro": "Τι σημαίνουν οι τέσσερις λέξεις:",
   "v4.report.checkedWordsIntroFree": "Τι σημαίνουν αυτές οι λέξεις:",
   "v4.report.word.SURE": "Ένα δεύτερο μοντέλο ΤΝ συμφώνησε, και το σημείο αναφέρει από πού προέρχεται ή πώς υπολογίστηκε, όχι μόνο ένα επιχείρημα.",

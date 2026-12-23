@@ -57,6 +57,7 @@
   "v4.report.checkedSecondAi": "מודל בינה מלאכותית נוסף בדק כל נקודה. נקודות שהוא לא בדק מוצגות באפור.",
   "v4.report.checkedOneCompany": "Only AIs from one company took part, so the points were checked only by the same company's AI. Points it agreed with, and points nobody checked, are shown in grey, each with its own mark.",
   "v4.report.checkedMixed": "AIs from one company wrote the points, and AIs from another company joined in to check them. Points that only the same company's AI agreed with, and points nobody checked, are shown in grey, each with its own mark.",
+  "v4.report.checkedSomeSameCompany": "Points that only the same company's AI agreed with, and points nobody checked, are shown in grey, each with its own mark.",
   "v4.report.checkedWordsIntro": "מה פירוש ארבע המילים:",
   "v4.report.checkedWordsIntroFree": "מה פירוש המילים האלה:",
   "v4.report.word.SURE": "מודל בינה מלאכותית נוסף הסכים, והנקודה מציינת מאין היא באה או איך הגיעו אליה, ולא רק טיעון.",

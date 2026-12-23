@@ -234,10 +234,11 @@ describe("who checked the points, over the report's words", () => {
     expect(lead(true, [{ ...unchecked, trust: "DIDNT_HOLD", basis: "FELL" }], [{ points: [{ text: "x", trust: "STILL_ARGUED", sources: [] }] }])).toBe(CATALOG["v4.report.checkedOneCompany"]);
   });
 
-  it("several companies: a second AI only when no point says the same company alone checked it; else no sentence", () => {
+  it("several companies: a second AI only when no point says the same company alone checked it; else what the grey marks mean", () => {
+    const grey = "Points that only the same company's AI agreed with, and points nobody checked, are shown in grey, each with its own mark.";
     for (const points of [[], [unchecked], pointsOf("OTHER"), [doubted(false)]]) expect(lead(false, points)).toBe(second);
-    for (const points of [pointsOf("SAME"), pointsOf("BOTH"), [doubted(true)]]) expect(lead(false, points)).toBeNull();
-    expect(lead(false, pointsOf("OTHER"), [{ points: [{ text: "x", trust: null, mark: "SAME_COMPANY_AGREED", sources: [] }] }])).toBeNull();
+    for (const points of [pointsOf("SAME"), pointsOf("BOTH"), [doubted(true)]]) expect(lead(false, points)).toBe(grey);
+    expect(lead(false, pointsOf("OTHER"), [{ points: [{ text: "x", trust: null, mark: "SAME_COMPANY_AGREED", sources: [] }] }])).toBe(grey);
   });
 });
 

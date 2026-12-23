@@ -57,6 +57,7 @@
   "v4.report.checkedSecondAi": "تحقّق نموذج ذكاء اصطناعي ثانٍ من كل نقطة. النقاط التي لم يتحقق منها تظهر باللون الرمادي.",
   "v4.report.checkedOneCompany": "Only AIs from one company took part, so the points were checked only by the same company's AI. Points it agreed with, and points nobody checked, are shown in grey, each with its own mark.",
   "v4.report.checkedMixed": "AIs from one company wrote the points, and AIs from another company joined in to check them. Points that only the same company's AI agreed with, and points nobody checked, are shown in grey, each with its own mark.",
+  "v4.report.checkedSomeSameCompany": "Points that only the same company's AI agreed with, and points nobody checked, are shown in grey, each with its own mark.",
   "v4.report.checkedWordsIntro": "معنى الكلمات الأربع:",
   "v4.report.checkedWordsIntroFree": "معنى هذه الكلمات:",
   "v4.report.word.SURE": "وافق نموذج ذكاء اصطناعي ثانٍ، والنقطة تذكر مصدرها أو كيف جرى التوصّل إليها، لا مجرد حجة.",

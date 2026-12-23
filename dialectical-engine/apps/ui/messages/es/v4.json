@@ -57,6 +57,7 @@
   "v4.report.checkedSecondAi": "Un segundo modelo de IA verificó cada punto. Los puntos que no verificó aparecen en gris.",
   "v4.report.checkedOneCompany": "Only AIs from one company took part, so the points were checked only by the same company's AI. Points it agreed with, and points nobody checked, are shown in grey, each with its own mark.",
   "v4.report.checkedMixed": "AIs from one company wrote the points, and AIs from another company joined in to check them. Points that only the same company's AI agreed with, and points nobody checked, are shown in grey, each with its own mark.",
+  "v4.report.checkedSomeSameCompany": "Points that only the same company's AI agreed with, and points nobody checked, are shown in grey, each with its own mark.",
   "v4.report.checkedWordsIntro": "Qué significan las cuatro palabras:",
   "v4.report.checkedWordsIntroFree": "Qué significan estas palabras:",
   "v4.report.word.SURE": "Un segundo modelo de IA estuvo de acuerdo, y el punto indica de dónde viene o cómo se llegó a él, no solo un argumento.",

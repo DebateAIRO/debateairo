@@ -57,6 +57,7 @@
   "v4.report.checkedSecondAi": "Drugi model UI je preveril vsako točko. Točke, ki jih ni preveril, so prikazane sivo.",
   "v4.report.checkedOneCompany": "Only AIs from one company took part, so the points were checked only by the same company's AI. Points it agreed with, and points nobody checked, are shown in grey, each with its own mark.",
   "v4.report.checkedMixed": "AIs from one company wrote the points, and AIs from another company joined in to check them. Points that only the same company's AI agreed with, and points nobody checked, are shown in grey, each with its own mark.",
+  "v4.report.checkedSomeSameCompany": "Points that only the same company's AI agreed with, and points nobody checked, are shown in grey, each with its own mark.",
   "v4.report.checkedWordsIntro": "Kaj pomenijo te štiri besede:",
   "v4.report.checkedWordsIntroFree": "Kaj pomenijo te besede:",
   "v4.report.word.SURE": "Drugi model UI se je strinjal, točka pa navaja, od kod prihaja ali kako je bila ugotovljena, ne le argument.",

@@ -57,6 +57,7 @@
   "v4.report.checkedSecondAi": "Sheiceáil an dara samhail IS gach pointe. Taispeántar i liath na pointí nár sheiceáil sí.",
   "v4.report.checkedOneCompany": "Only AIs from one company took part, so the points were checked only by the same company's AI. Points it agreed with, and points nobody checked, are shown in grey, each with its own mark.",
   "v4.report.checkedMixed": "AIs from one company wrote the points, and AIs from another company joined in to check them. Points that only the same company's AI agreed with, and points nobody checked, are shown in grey, each with its own mark.",
+  "v4.report.checkedSomeSameCompany": "Points that only the same company's AI agreed with, and points nobody checked, are shown in grey, each with its own mark.",
   "v4.report.checkedWordsIntro": "Cad is brí leis na ceithre fhocal:",
   "v4.report.checkedWordsIntroFree": "Cad is brí leis na focail seo:",
   "v4.report.word.SURE": "D’aontaigh an dara samhail IS, agus luann an pointe cén áit as a dtagann sé nó conas a oibríodh amach é, ní argóint amháin.",

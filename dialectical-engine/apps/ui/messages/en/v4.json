@@ -57,6 +57,7 @@
   "v4.report.checkedSecondAi": "A second AI checked each point. Points it did not check are shown in grey.",
   "v4.report.checkedOneCompany": "Only AIs from one company took part, so the points were checked only by the same company's AI. Points it agreed with, and points nobody checked, are shown in grey, each with its own mark.",
   "v4.report.checkedMixed": "AIs from one company wrote the points, and AIs from another company joined in to check them. Points that only the same company's AI agreed with, and points nobody checked, are shown in grey, each with its own mark.",
+  "v4.report.checkedSomeSameCompany": "Points that only the same company's AI agreed with, and points nobody checked, are shown in grey, each with its own mark.",
   "v4.report.checkedWordsIntro": "What the four words mean:",
   "v4.report.checkedWordsIntroFree": "What these words mean:",
   "v4.report.word.SURE": "A second AI agreed, and the point names where it comes from or how it was worked out, not only an argument.",
