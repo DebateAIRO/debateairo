@@ -35,7 +35,7 @@ import { click, input, mount, unmount } from "./task11-harness.js";
 const net = vi.hoisted(() => {
   const net = { asked: [] as string[], answer: (_address: string): Response => new Response(null, { status: 204 }), session: (): Response => new Response(null, { status: 503 }),
     /** The two requests of a passkey sign-in, answered here. */
-    login: (_step: "options" | "complete"): Response | Promise<Response> => new Response(null, { status: 503 }), methods: ["passkey"] as readonly string[] };
+    login: (_step: "options" | "complete"): Response | Promise<Response> => new Response(null, { status: 503 }), methods: ["passkey"] as readonly string[], password: true };
   globalThis.fetch = (async (address: string, init?: RequestInit) => {
     if (address === "/api/v1/session") return net.session();
     net.asked.push(`${init?.method ?? "GET"} ${address}`);
@@ -139,9 +139,11 @@ beforeEach(() => {
   net.session = sessionAnswer;
   net.login = passkeyOf("OWNER");
   net.methods = ["passkey"];
+  net.password = true;
   net.answer = (address) => (address.endsWith("/auth-methods")
     ? Response.json({ methods: net.methods.map((type) => ({ factor_id: PAGE, type, label: null, created_at: "2026-01-01T00:00:00.000Z", last_used_at: null, removable: true })),
-      recovery_codes_remaining: 7, available_step_up_methods: ["password_totp"], step_up_providers: [] })
+      recovery_codes_remaining: 7, ...(net.password ? { available_step_up_methods: ["password_totp"], step_up_providers: [] }
+        : { available_step_up_methods: ["provider"], step_up_providers: ["google"], email_codes: "not_offered" }) })
     : new Response(null, { status: 204 }));
   device.authenticate = vi.fn(async () => ({ id: "AQID", rawId: "AQID", type: "public-key", response: { userHandle: "AQID" } }));
   device.cancel = vi.fn();
@@ -686,7 +688,10 @@ describe("a dig's words", () => {
     signedIn(null);
     await press("[data-dig-check-send]");
     expect(JSON.stringify({ ...window.sessionStorage, ...window.localStorage })).not.toContain("bus runs emptier");
-    expect(document.querySelector<HTMLAnchorElement>("[data-sign-in-again-page]")!.href).not.toContain("bus");
+    await press("[data-sign-in-again-password]");
+    const links = [...dialog()!.querySelectorAll("a")].map((link) => link.href);
+    expect(links).toHaveLength(1);
+    expect(links.join()).not.toContain("bus");
   });
 });
 
@@ -818,7 +823,7 @@ describe("the dialog", () => {
     expect(document.querySelector("[data-words]")!.closest("[aria-hidden=true],[inert]")).not.toBeNull();
     // From the last control Tab goes to the first, in reading order.
     expect([...box.querySelectorAll("a,button")].map((one) => one.textContent)).toEqual([
-      auth["auth.passkey.signIn"], C["v4.digCheck.signIn"], C["v4.makePublic.cancel"]]);
+      auth["auth.passkey.signIn"], C["v4.signInAgain.usePassword"], C["v4.makePublic.cancel"]]);
     box.querySelector<HTMLElement>("[data-sign-in-again-close]")!.focus();
     await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true })); });
     expect(document.activeElement).toBe(box.querySelector("[data-sign-in-again-passkey]"));
@@ -883,13 +888,14 @@ describe("the dialog", () => {
     expect(answers).toEqual(["done"]);
   });
 
-  it.each([["the account has no passkey", () => { net.methods = ["totp"]; }],
+  it.each([["it has no passkey", () => { net.methods = ["totp"]; }],
     ["the browser has none", () => { vi.stubGlobal("PublicKeyCredential", undefined); }]])(
-    "%s: the way that keeps the words is the button, the sign-in page in a new tab, and the page goes on after it", async (_name, prepare) => {
+    "an account that signs in with Google alone, and %s: the button is the sign-in page in a new tab, and the page goes on after it", async (_name, prepare) => {
       prepare();
+      net.password = false;
       const { sends, answers } = await showPage();
       await endAndPress();
-      expect(document.querySelector("[data-sign-in-again-passkey]")).toBeNull();
+      expect(document.querySelector("[data-sign-in-again-passkey], [data-sign-in-again-password], [name=password]")).toBeNull();
       const link = document.querySelector<HTMLAnchorElement>("[data-sign-in-again-page]")!;
       expect([link.target, link.rel, link.getAttribute("href")]).toEqual(["_blank", "noopener", `/login?next=${encodeURIComponent(HERE)}`]);
       expect(link.className).toContain("btn wide");

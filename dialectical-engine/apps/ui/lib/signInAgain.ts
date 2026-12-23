@@ -1,7 +1,7 @@
 import { ContractHttpError, type AuthMethodsResponse, type ContractClient, type Session } from "@debateai/contract";
 import { holdCodesCard, oweCodesCard } from "./codesCardLater.js";
 import { contractClient, heldSessionCookie, holdsNoSession } from "./contractClient.js";
-import { accountOfPage, pageMustLoadAnew, pageOwnerIsOpen, pageTakenOver, sessionNamed } from "./pageAccount.js";
+import { accountOfPage, pageIsForSigningIn, pageMustLoadAnew, pageOwnerIsOpen, pageTakenOver, sessionNamed } from "./pageAccount.js";
 import { signInHasEnded } from "./signInEnded.js";
 import { signInDialogIsOver, signInDialogOpens } from "./signInMoment.js";
 
@@ -34,12 +34,16 @@ export type SignInAgainView = Readonly<{
   purpose: SignInPurpose;
   /** Whether the page's account has a passkey: false only when the account itself said it has none. */
   mayHavePasskey: boolean;
+  /** Whether it has a password, by its own word; null when it could not say. */
+  password: boolean | null;
+  /** The address it signs in with, read while it was signed in; null when not known. */
+  email: string | null;
   /** The control focus goes back to when the pressed one cannot take it. */
   returnFocus: Readonly<{ current: HTMLElement | null }> | undefined;
 }>;
 
 export type WhoIsSignedIn = "SAME" | "OTHER" | "NOBODY" | "SOMEBODY" | "UNKNOWN";
-export type SignInAgainClient = Pick<ContractClient, "readSession"> & Partial<Pick<ContractClient, "authMethods">>;
+export type SignInAgainClient = Pick<ContractClient, "readSession"> & Partial<Pick<ContractClient, "authMethods" | "readAccountEmail">>;
 /** What the part of the page that draws the dialog hands in (components/SignInAgainHost.tsx). */
 export type SignInAgainHosting = Readonly<{
   client: SignInAgainClient;
@@ -81,8 +85,8 @@ let hosting: SignInAgainHosting | null = null;
 let opened = 0;
 /** Who the server last named on a page whose own account is not known, and with which cookie. */
 let somebody: Readonly<{ cookie: string | null; account: string }> | null = null;
-/** The last account read, and whether it has a passkey (null: not known). */
-let passkeys: { account: string; some: boolean | null } | null = null;
+/** The last account read, and what it said of how it signs in (null: not known). */
+let ways: { account: string; passkey: boolean | null; password: boolean | null; email: string | null } | null = null;
 let asked: Asked | null = null;
 let view: SignInAgainView | null = null;
 /** When the person last closed the dialog, or was told to press again: presses made before that are over too. */
@@ -100,7 +104,7 @@ function show(next: SignInAgainView | null): void {
 }
 
 /** Whether the page's own account has a passkey; null: not known (yet). Whoever listens (`onSignInAgain`) is told when it is. */
-export const pageAccountHasPasskey = (): boolean | null => (passkeys !== null && passkeys.account === accountOfPage() ? passkeys.some : null);
+export const pageAccountHasPasskey = (): boolean | null => (ways !== null && ways.account === accountOfPage() ? ways.passkey : null);
 
 export const readSignInAgain = (): SignInAgainView | null => view;
 export function onSignInAgain(listener: () => void): () => void {
@@ -113,6 +117,12 @@ export function signInWasDeclinedSince(pressedAtMs: number): boolean {
   return pressedAtMs <= endedAtMs;
 }
 
+/** Emailed codes are on or off only for an account with a password; without either sign of one, an API that says nothing of them leaves it open. */
+function hasPassword({ available_step_up_methods: confirms, email_codes: codes }: AuthMethodsResponse): boolean | null {
+  if (confirms.includes("password_totp") || codes === "on" || codes === "off") return true;
+  return codes === undefined ? null : false;
+}
+
 /** Learns whose the page is, and what the dialog needs to know of that account; asked again by itself until the server has said. */
 function readPage(tries = 0): void {
   const here = opened;
@@ -123,15 +133,18 @@ function readPage(tries = 0): void {
     if (opened !== here || hosting !== at || typeof session?.asker_id !== "string") return;
     if (heldSessionCookie() === held) sessionNamed(held, session.asker_id);
     const account = accountOfPage();
-    if (account !== session.asker_id || passkeys?.account === account || at.client.authMethods === undefined) return;
-    const known = { account, some: null as boolean | null };
-    passkeys = known;
+    if (account !== session.asker_id || ways?.account === account || at.client.authMethods === undefined) return;
+    const known: NonNullable<typeof ways> = { account, passkey: null, password: null, email: null };
+    ways = known;
+    const { client } = at;
     // Asked while the person is signed in: once the sign-in has ended the account can no longer be asked.
-    void at.client.authMethods().then((methods: AuthMethodsResponse) => {
-      known.some = methods.methods.some((method) => method.type === "passkey");
+    void client.authMethods!().then((methods) => {
+      known.passkey = methods.methods.some((method) => method.type === "passkey");
+      known.password = hasPassword(methods);
       for (const listener of [...listeners]) listener();
-    },
-      () => { if (passkeys === known) passkeys = null; });
+      if (known.password === false || client.readAccountEmail === undefined) return undefined;
+      return client.readAccountEmail().then(({ email }) => { known.email = email; }, () => undefined);
+    }, () => { if (ways === known) ways = null; });
   }).catch((failure: unknown) => {
     if (opened !== here || hosting !== at) return;
     if (signInHasEnded(failure)) sessionNamed(held, null);
@@ -153,7 +166,7 @@ export function signInAgainPageOpened(path: string): void {
   void pageMustLoadAnew(path, async () => (await at.client.readSession()).asker_id).then((must) => {
     if (opened !== here || hosting !== at) return;
     if (must) at.loadAnew();
-    else if (accountOfPage() === null || passkeys?.account !== accountOfPage()) readPage();
+    else if (accountOfPage() === null || ways?.account !== accountOfPage()) readPage();
   });
 }
 
@@ -169,7 +182,7 @@ export function hostSignInAgain(using: SignInAgainHosting): () => void {
     opened += 1;
     stopReading();
     hosting = null;
-    passkeys = null;
+    ways = null;
     endedAtMs = Number.NEGATIVE_INFINITY;
   };
 }
@@ -194,7 +207,8 @@ function finish(how: SignInAnswer): void {
 
 function showStep(step: SignInAgainStep): void {
   if (asked === null || view?.step === step) return;
-  show({ step, purpose: asked.purpose, returnFocus: asked.returnFocus, mayHavePasskey: passkeys === null || passkeys.account !== asked.account || passkeys.some !== false });
+  const known = ways !== null && ways.account === asked.account ? ways : null;
+  show({ step, purpose: asked.purpose, returnFocus: asked.returnFocus, mayHavePasskey: known?.passkey !== false, password: known?.password ?? null, email: known?.email ?? null });
 }
 
 /** Acts on who is signed in; false when that could not be read. */
@@ -276,7 +290,8 @@ export type SignInAsk = Readonly<{
 export function askSignInAgain({ pressedAtMs, purpose = "REQUEST", returnFocus, first }: SignInAsk): Promise<SignInAnswer> {
   if (asked !== null) return asked.promise;
   const at = hosting;
-  if (at === null) return Promise.resolve("CANNOT_ASK");
+  // A page with the sign-in form has the same fields by the same names, and may hold the browser's one open passkey request: no dialog over it.
+  if (at === null || pageIsForSigningIn()) return Promise.resolve("CANNOT_ASK");
   if (signInWasDeclinedSince(pressedAtMs)) return Promise.resolve("CLOSED");
   let answer: (how: SignInAnswer) => void = () => undefined;
   const promise = new Promise<SignInAnswer>((resolve) => { answer = resolve; });

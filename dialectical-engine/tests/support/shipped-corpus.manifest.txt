@@ -729,6 +729,7 @@ apps/ui/components/SessionControls.tsx
 apps/ui/components/SettingsPageClient.tsx
 apps/ui/components/SignInAgainDialog.tsx
 apps/ui/components/SignInAgainHost.tsx
+apps/ui/components/SignInAgainWays.tsx
 apps/ui/components/SignUpFlow.tsx
 apps/ui/components/SiteFooter.tsx
 apps/ui/components/SkipLink.tsx
@@ -756,6 +757,7 @@ apps/ui/components/auth/ItalyApprovalBox.tsx
 apps/ui/components/auth/LockoutPrompt.tsx
 apps/ui/components/auth/OnboardingEvidence.tsx
 apps/ui/components/auth/PasskeyFirstSignIn.tsx
+apps/ui/components/auth/PasskeyHereOffer.tsx
 apps/ui/components/auth/PhoneField.tsx
 apps/ui/components/auth/RecoveryCodesCard.tsx
 apps/ui/components/auth/RecoveryFlow.tsx
@@ -765,6 +767,7 @@ apps/ui/components/auth/SecurityConfirmation.tsx
 apps/ui/components/auth/SecurityEnrollment.tsx
 apps/ui/components/auth/SignInEnds.tsx
 apps/ui/components/auth/SignInToSend.tsx
+apps/ui/components/auth/SignInStepParts.tsx
 apps/ui/components/auth/SignedInSecurityConfirmation.tsx
 apps/ui/components/auth/SocialCompleteFlow.tsx
 apps/ui/components/auth/SocialProviderButtons.tsx
@@ -772,6 +775,7 @@ apps/ui/components/auth/TurnstileChallenge.tsx
 apps/ui/components/auth/useHoldCodesCard.ts
 apps/ui/components/auth/VerificationResend.tsx
 apps/ui/components/auth/continueFeedback.ts
+apps/ui/components/auth/signInSteps.ts
 apps/ui/components/auth/timedStep.tsx
 apps/ui/components/authRoutes.source-test.mjs
 apps/ui/components/billing/BillingDetailsFields.tsx

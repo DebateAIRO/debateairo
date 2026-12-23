@@ -1693,5 +1693,7 @@
   "v4.signInAgain.after.DIG": "După ce vă autentificați, aprofundarea dumneavoastră pornește de la sine.",
   "v4.signInAgain.after.CONFIRM": "După ce vă autentificați, confirmați încă o dată.",
   "v4.signInAgain.after.REQUEST": "După ce vă autentificați, ce ați cerut continuă de la sine.",
+  "v4.signInAgain.usePassword": "Folosiți parola",
+  "v4.signInAgain.otherEmail": "Folosiți altă adresă de e-mail",
   "v4.signInAgain.pressAgain": "V-ați autentificat. Nu s-a trimis nimic de la sine. Apăsați din nou butonul când sunteți gata."
 }
