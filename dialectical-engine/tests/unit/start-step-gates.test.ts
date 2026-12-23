@@ -15,8 +15,11 @@ function world(states: Partial<Record<"anthropic" | "deepinfra", State | "SILENT
   const pauses: number[] = [];
   const letOn: (() => void)[] = [];
   const now = { anthropic: {}, deepinfra: {}, ...states } as Record<"anthropic" | "deepinfra", State | "SILENT">;
+  /** A gate's answer waits for this. */
+  const slow: { anthropic?: Promise<void> } = {};
   const port = (gate: "anthropic" | "deepinfra") => ({ state: async () => {
     reads.push(gate);
+    if (gate === "anthropic") await slow.anthropic;
     const is = now[gate];
     if (is === "SILENT") throw new Error("PREVIEW_GATE_UNREACHABLE");
     return { provider: is.provider ?? gate, state: is.state ?? "active", windowOpen: is.windowOpen ?? true, counts: { unsent_streak: is.count ?? 0 } } as never;
@@ -24,7 +27,7 @@ function world(states: Partial<Record<"anthropic" | "deepinfra", State | "SILENT
   const gates = createStartGates({ anthropic: port("anthropic"), deepinfra: port("deepinfra") },
     (ms) => { pauses.push(ms); return new Promise((resolve) => { letOn.push(resolve); }); });
   const settle = async () => { for (let round = 0; round < 20; round += 1) { for (const go of letOn.splice(0)) go(); await Promise.resolve(); } };
-  return { gates, now, reads, pauses, letOn, settle };
+  return { gates, slow, now, reads, pauses, letOn, settle };
 }
 /** One call held open until `end`. */
 function call(pass: ReturnType<ReturnType<typeof createStartGates>["pass"]>, model: string, over: Partial<{ queue: boolean; wanted(): boolean }> = {}) {
@@ -126,6 +129,22 @@ describe("the gates before a call the server makes by itself", () => {
     const thrown = w.gates.pass();
     await expect(thrown.call(HAIKU, { queue: false, wanted: () => true, send: async () => { throw new Error("made up"); } })).rejects.toThrow("made up");
     expect(thrown.over()).toBe(true);
+  });
+
+  it("a call whose gate is still being asked when another one is not answered is not sent", async () => {
+    const w = world();
+    let answers!: () => void;
+    w.slow.anthropic = new Promise((resolve) => { answers = resolve; });
+    const pass = w.gates.pass();
+    const [first, other] = [call(pass, GLM), call(pass, HAIKU)];
+    await turns();
+    expect([first.seen.sent, other.seen.sent]).toEqual([true, false]);
+    first.end(false);
+    await turns();
+    answers();
+    await turns();
+    expect(other.seen).toEqual({ sent: false, how: "HELD" });
+    await first.done;
   });
 
   it("a call that cannot say whether it was answered: the gate's own count says it, read once it counts that call", async () => {
