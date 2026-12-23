@@ -181,6 +181,8 @@ body[data-other-account] > :not([data-sign-in-again-scrim]),
 body[data-other-account] > :not([data-sign-in-again-scrim]) *{visibility:hidden !important}
 /* The place for a refusal is in that dialog before it says anything, and takes no room until it does. */
 [data-sign-in-again] > [data-sign-in-again-failed]:empty{margin-bottom:-16px}
+/* The bot check asks for 300px, more than the dialog has inside on the narrowest phones: the dialog stays in place all the same. */
+.scrim[data-sign-in-again-scrim]{overflow-x:hidden}
 /* Whose account the page is, above the password in that dialog: its address shortened, with its first letter. */
 .v4SignInWho{position:relative;display:flex;align-items:center;gap:10px;align-self:flex-start;max-width:100%;min-height:44px;padding:8px 16px 8px 8px;border-radius:999px;background:var(--raised);color:var(--ink);font-size:.9375rem}
 [dir="rtl"] .v4SignInWho{padding:8px 8px 8px 16px}
