@@ -670,6 +670,26 @@ const PANEL_PATH_CALL_LIMITS = Object.freeze({ tokenCeilingMax: 32_768 });
  */
 const SAVES_AT_STOP_WAIT_MS = 10_000;
 
+/**
+ * How long a debate waits for the answers of calls already sent before it is given up or taken up again. Each of those calls ends
+ * by its own deadline (at most 21 minutes, and a minute more before a resend), so this limit is met only by a call that never
+ * settles: the debate then goes on without that answer, with one content-free line.
+ */
+const SENT_CALLS_WAIT_MS = 25 * 60_000;
+
+/** True when `landed` settled within SENT_CALLS_WAIT_MS. */
+async function sentCallsLanded(landed: Promise<void>): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([landed.then(() => true), new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => { resolve(false); }, SENT_CALLS_WAIT_MS);
+      timer.unref();
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function keepAliveStop(error: unknown): boolean {
   return error instanceof TypedDomainError && (error.code === "RUNNER_CLAIM_LOST" || error.code === "RUNNER_TIME_LIMIT_REACHED"
     || error.code === "RUNNER_RETIRING" || error.code === RUN_MONTH_PAUSED || error.code === RUN_HANDOVER_IMPOSSIBLE);
@@ -5785,7 +5805,14 @@ export class WalkingSkeletonRunner {
   }
 
   async executeWorkItem(workItemId: string, task?: RunnerTaskControl): Promise<RunnerExecutionResult> {
-    return this.execute(workItemId, task);
+    for (;;) {
+      const result = await this.execute(workItemId, task);
+      // A debate paused at the month wall keeps its claim until the calls it had sent are answered (`execute`). When the person
+      // pressed Continue meanwhile, nobody was sent to go on, so this task does. An unreadable answer, or a task the job system gave
+      // up, leaves the item to the lapsed re-send, which takes it within its five minutes.
+      if (result.kind !== "MONTH_PAUSED" || task?.signal?.aborted === true
+        || !(await this.#work.continuedAfterRelease(workItemId).catch(() => false))) return result;
+    }
   }
 
   async executeValueOverlay(input: ValueOverlayExecutionInput): Promise<MixedValueAnswer> {
@@ -6131,8 +6158,29 @@ export class WalkingSkeletonRunner {
     /** Reclaim resume: the replay book read inside the lease, closed when the lease ends (nothing replays after it). */
     let replayBookInLease: ReplayBook = EMPTY_REPLAY_BOOK;
     let executed: RunnerExecutionResult;
+    /**
+     * A DEBATE PAUSED AT THE MONTH WALL BUYS NO CALL TWICE. The calls it had already sent are paid for, so their answers are waited
+     * for and recorded, still inside the debate's content lease and under its claim (renewed meanwhile): only then may another copy
+     * take the debate, and it finds every one of them on record. A call still waiting for its turn is refused, unsent, by the
+     * stopped lane.
+     */
+    const sentCallsLandAtAPause = <T>(argue: () => Promise<T>) => async (): Promise<T> => {
+      try {
+        return await argue();
+      } catch (error) {
+        if (isMonthPausedStop(error) && callLane !== undefined) {
+          callLane.stop();
+          await callsLanded(callLane.drained());
+        }
+        throw error;
+      }
+    };
+    const callsLanded = async (landed: Promise<void>): Promise<void> => {
+      if (await sentCallsLanded(landed)) return;
+      console.warn(JSON.stringify({ kind: "DEBATEAI_RUNNER_CLAIM", event: "SENT_CALLS_NOT_SETTLED", workItemId: claimed.workItemId, waitedMs: SENT_CALLS_WAIT_MS }));
+    };
     try {
-    executed = await this.#memory.withDisclosureContentLease([claimedRunId],async () => {
+    executed = await this.#memory.withDisclosureContentLease([claimedRunId], sentCallsLandAtAPause(async () => {
     const runnerAttemptId = randomUUID();
     let run: Awaited<ReturnType<RunRepository["readFrozenHead"]>>;
     try {
@@ -6640,6 +6688,8 @@ export class WalkingSkeletonRunner {
      * aside (stale) before anything is argued, so this copy argues and reads back its own work only, as a first claim
      * does. Empty on a first claim: nothing is wrapped and nothing is set aside.
      */
+    // The calls an earlier copy left on their way (it met its time limit, or lost its claim) are answered first, so the record is whole.
+    if (callLane !== undefined) await callsLanded(callLane.earlierDrained());
     const replayBook = await readReplayBook(this.pool, run.runId, claimed.workItemId);
     replayBookInLease = replayBook;
     /**
@@ -11254,8 +11304,9 @@ export class WalkingSkeletonRunner {
         await ownErrorWatches;
       })();
       // Spec §2.3 — the keep-alive stop: the debate ends NOW, with today's code, and the calls in flight are never
-      // awaited (their receipts still land; the lane was stopped, so nothing new is sent, and nothing more is saved:
-      // the body has failed). Every promise left behind is handled, so none can reject unhandled. Any other way, every
+      // awaited here (their receipts still land; the lane was stopped, so nothing new is sent, and nothing more is saved:
+      // the body has failed). A pause at the month wall waits for them before the claim is given up (`sentCallsLandAtAPause`).
+      // Every promise left behind is handled, so none can reject unhandled. Any other way, every
       // chain is awaited and the first failure in today's order is thrown, as before.
       const keepAliveRefusal = await Promise.race([allSettled.then(() => null), keepAliveStopped.promise]);
       if (keepAliveRefusal !== null) {
@@ -14215,7 +14266,7 @@ export class WalkingSkeletonRunner {
       throw new TypedDomainError("SETTLEMENT_RACE_WITHOUT_WINNER", claimed.workItemId);
     }
     return { kind: "COMPLETED", answerId: winningArtifact };
-    });
+    }));
     } catch (error) {
       if (error instanceof TypedDomainError) throw error;
       // The failure's row names what really failed, where, and on which turn (a save the database refused, say).
@@ -14327,8 +14378,9 @@ export class WalkingSkeletonRunner {
       if (!isMonthPausedStop(error)) throw error;
       /**
        * R22 W3-8 (the money rule) — THE MONTH WALL'S PLANNED STOP. The pause is recorded (./month-pause.ts), the arguing
-       * ended as at a lost claim, nothing more was saved and no answer written. The keep-alive stops renewing, the claim
-       * is given up now, fenced on the deadline this copy last set, and the task ends without a failure: no FAILED row,
+       * ended as at a lost claim, nothing more was saved and no answer written; the calls already sent are answered and on
+       * record (`sentCallsLandAtAPause`). The keep-alive stops renewing, the claim is
+       * given up now, fenced on the deadline this copy last set, and the task ends without a failure: no FAILED row,
        * no Hatchet retry. While the debate is paused no runner claims or re-sends it (packages/battery
        * `NOT_MONTH_PAUSED`); after Continue the next copy replays every call already answered and goes on. A release
        * that finds another copy's claim changes nothing.

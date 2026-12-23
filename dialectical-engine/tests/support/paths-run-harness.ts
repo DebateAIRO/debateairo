@@ -156,6 +156,8 @@ export type PathsDebateOptions = Readonly<{
   enabledModels?: Parameters<PathsHarness["startGates"]>[5];
   /** A hosted runner's money (each call charged through its guard); absent, no money bound and nothing charged. */
   money?: PreviewRunnerMoney;
+  /** How long each gate request takes to be answered (milliseconds), so calls overlap; absent, every one is answered at once. */
+  delayMs?: (request: GateRequest) => number;
   /** The path rewrite switched on, as main.ts composes it: a settled dig rewrites its parent's path in its story's place. GLM then answers. */
   pathRewrite?: true;
 }>;
@@ -226,7 +228,7 @@ export async function composedPathsRunner(harness: PathsHarness, debate: Admitte
   const before = options.before;
   const planSearch = options.web?.planSearch === true;
   const gates = await harness.startGates(options.probeScripts ?? {}, options.pathRewrite === true ? { unbilled: [] } : undefined, (request, chat) => before?.(request, chat)
-    ?? (planSearch ? plannedSearchFor(request, chat) ?? readEveryPage(request, chat) : null) ?? scripted(request, chat), undefined, undefined,
+    ?? (planSearch ? plannedSearchFor(request, chat) ?? readEveryPage(request, chat) : null) ?? scripted(request, chat), options.delayMs, undefined,
   options.enabledModels);
   const web = options.web === undefined ? null : pathsWebSettings(options.web.webPlan);
   const composed = await harness.previewRunner(gates, "resend", {

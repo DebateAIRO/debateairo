@@ -323,6 +323,19 @@ export function classifyPickReply(content: string, promptIds: readonly string[],
 const CUT_OFF_FINISH_REASON = "length";
 
 /**
+ * Calls asked together, each awaited to its end before the first failure is thrown. A reader's answer is sealed with the web step's own
+ * cipher as it lands, and the step closes that cipher when it ends: a call left behind by a refused one beside it (the month wall) would
+ * be paid for, could not be saved, and would be bought again by the copy that goes on.
+ */
+export async function everyCallEnded<T>(calls: readonly Promise<T>[]): Promise<T[]> {
+  const ended = await Promise.allSettled(calls);
+  return ended.map((entry) => {
+    if (entry.status === "rejected") throw entry.reason;
+    return entry.value;
+  });
+}
+
+/**
  * Task 91j D: the whole entries of the list under `listKey` in a reply cut off at its output room, each read strictly as
  * JSON, in reply order. The reply must open with its object (after one opening code fence at most); the list is the
  * root object's own member. An entry the cut reached, an entry that is not strict JSON and anything outside that list
@@ -486,7 +499,7 @@ export async function readAllPages(input: Readonly<{
     const outputRoom = readerOneRoundRoom({ calls: planned.length, roomLeft, callsAfter });
     if (roomLeft !== null) roomLeft -= outputRoom * planned.length;
     const keyed = planned.map(({ batch }) => ({ batch, callSiteKey: webReadAllCallSiteKey(input.answerIndex, nextIndex++) }));
-    const answers = await Promise.all(keyed.map(({ batch, callSiteKey }) => {
+    const answers = await everyCallEnded(keyed.map(({ batch, callSiteKey }) => {
       const promptIds = batch.items.map((item) => item.promptId);
       return ask(input.call, { callSiteKey, contractId: WEB_READ_ALL_V3_PROMPT_CONTRACT.contractId, packet: batch.packet,
         vendorPacketOf: batch.vendorPacketOf, inputTokens: batch.inputTokens, outputRoom },

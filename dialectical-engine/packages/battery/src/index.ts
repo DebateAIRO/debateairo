@@ -839,8 +839,9 @@ export class WorkItemRepository {
   }
 
   /**
-   * The money rule (R22 W3-8) — A PLANNED STOP'S RELEASE. A copy that stopped at the month wall gives its claim up at
-   * once (the deadline becomes now), so the item is claimable the moment the person continues; it stays CLAIMED, never
+   * The money rule (R22 W3-8) — A PLANNED STOP'S RELEASE. A copy that stopped at the month wall gives its claim up once
+   * the calls it had sent are answered (the deadline becomes now), so the item is
+   * claimable the moment the person continues; it stays CLAIMED, never
    * FAILED, and while its debate is paused no claim or list takes it (`NOT_MONTH_PAUSED`). Fenced as a renewal is: on
    * this worker and the deadline this copy last saw (±1 ms), so a claim another copy holds is never touched. True when
    * this call released it.
@@ -861,6 +862,20 @@ export class WorkItemRepository {
       );
       return result.rowCount === 1;
     });
+  }
+
+  /**
+   * Whether a work item this release's copy released at the month wall may go on now: still open with no copy on it, and its
+   * debate continued. The copy that released it asks once: while it still held the claim, a Continue found nothing to hand over.
+   */
+  async continuedAfterRelease(workItemId: string): Promise<boolean> {
+    const result = await this.pool.query<{ work_item_id: string }>(
+      `SELECT item.work_item_id FROM core.work_item AS item
+        WHERE item.work_item_id = $1 AND item.state = 'CLAIMED' AND item.claim_deadline <= clock_timestamp()
+          AND ${RELEASE_NOW("item.run_id")} = $2 AND ${NOT_MONTH_PAUSED("item.run_id")}`,
+      [workItemId, this.#fence.releaseKey]
+    );
+    return result.rows.length === 1;
   }
 
   /**
