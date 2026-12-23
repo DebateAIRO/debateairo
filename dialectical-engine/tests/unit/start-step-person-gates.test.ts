@@ -238,6 +238,36 @@ describe("when a try may go", () => {
     expect([await tried(one), one.count()]).toEqual([true, 4]);
   });
 
+  it("the last try does not go beside a call of somebody else's, which could fail too; the earlier ones do", async () => {
+    const last = await waitedOut({ count: 3 });
+    last.others(1);
+    last.ask("a");
+    await last.pass(PERSON_GATE.tryWaitMs - 2 * LOOK);
+    expect([last.calls.length, last.ends]).toEqual([0, []]);
+    await last.pass(4 * LOOK);
+    expect([last.calls.length, last.ends]).toEqual([0, ["a kept back"]]);
+    last.others(-1);
+    expect(await tried(last)).toBe(true);
+    const second = world({ count: 2 });
+    second.others(1);
+    expect(await tried(second)).toBe(true);
+  });
+
+  it("a count that others brought back after it was gone is a new one, and its time runs from when it was seen", async () => {
+    const one = world({ count: 2 });
+    for (const name of ["a", "b"]) {
+      one.ask(name);
+      await one.pass(GATE_READING.settlesMs + LOOK);
+      one.calls.at(-1)!.answer();
+      await one.pass(GATE_READING.settlesMs);
+    }
+    one.missed();
+    one.missed();
+    expect(await tried(one)).toBe(false);
+    await one.pass(SECOND_TRY);
+    expect([await tried(one), one.count()]).toEqual([true, 3]);
+  });
+
   it("an answered call ends it: the next failure is a first one again", async () => {
     const one = world({ count: 2 });
     one.ask("a");

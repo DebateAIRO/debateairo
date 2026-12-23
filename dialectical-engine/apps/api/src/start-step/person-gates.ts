@@ -14,7 +14,8 @@ import { GATE_READING } from "./gates.js";
  *  - at one to three one call goes through as a try, and the others wait for how it ends: answered, the count is gone and all of them go;
  *    not answered, none of them does. Only an answered call sets a count back, so a gate must get a try, and it has only four: at one the
  *    try goes at once, at two and at three only some time after the last failure (`tryAfterMs`), so that the presses of a whole outage
- *    of half an hour do not use them up and leave the gate at four with its vendor back;
+ *    of half an hour do not use them up and leave the gate at four with its vendor back. The debates' own checks keep the same count in
+ *    another process, so the last try goes only while no call of anybody's is out;
  *  - at none all of them go, but never so many beside each other that all of them failing could bring the count to more than three: one press
  *    at the start of an outage then leaves the gate its last try.
  *
@@ -93,7 +94,7 @@ export function createPersonGates(ports: PersonGatePorts, pause: (ms: number) =>
     const ours = book.unsentAt !== null && book.unsentAt >= book.readAt ? book.unsentAt : null;
     book.readAt = asked;
     if (count === 0) {
-      book.counted = null;
+      book.counted = Object.freeze({ count, since: now() });
       return false;
     }
     if (ours !== null) book.counted = Object.freeze({ count, since: ours });
@@ -139,7 +140,8 @@ export function createPersonGates(ports: PersonGatePorts, pause: (ms: number) =>
         if (found !== null && count > found.count) throw new PreviewGateUnavailable();
         found ??= Object.freeze({ count, at: now() });
         if (early && book.out.size === 0) throw new PreviewGateUnavailable();
-        if (!early && open === 0 && worst <= PERSON_GATE.lastTryAt) break;
+        // The last try waits for the calls of others that are out: one of them may be a try too, and both failing would be the fifth.
+        if (!early && open === 0 && worst <= PERSON_GATE.lastTryAt && (count < PERSON_GATE.lastTryAt || inFlight === 0)) break;
         if (now() - found.at >= PERSON_GATE.tryWaitMs) throw new PreviewGateUnavailable();
       }
       if (now() - began >= PERSON_GATE.waitMs) throw new PreviewGateUnavailable();
