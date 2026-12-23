@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContractHttpError, type AskParent, type ContractClient } from "@debateai/contract";
 import { createDebate } from "../../apps/ui/lib/askApi.js";
 import { closeSignInAgain, hostSignInAgain, readSignInAgain, signInAgainPageOpened, type SignInPurpose } from "../../apps/ui/lib/signInAgain.js";
+import { heldSessionCookie } from "../../apps/ui/lib/contractClient.js";
+import { pageLoaded } from "../../apps/ui/lib/pageAccount.js";
 import { saveFinishedMail } from "../../apps/ui/lib/v4/finishedMail.js";
 import { addToResearched, reopenInvestigation, writeReport } from "../../apps/ui/lib/v4/load.js";
 import { continueRun, continueStopped } from "../../apps/ui/lib/v4/money.js";
@@ -39,21 +41,29 @@ const ended = () => new ContractHttpError("SESSION_REQUIRED", 401, "SESSION_REQU
 const ACCEPTED = { run_ref: RUN, status: "QUEUED" };
 
 const signIn = { account: "ana" as string | null, change: () => undefined as void, release: () => undefined as void };
+let sessions = 0;
+/** Signs this account in, with a session cookie of its own as the API gives every session; null signs out. */
+const holds = (account: string | null): void => {
+  signIn.release();
+  signIn.account = account;
+  const cookies = account === null ? null : holdSessionCookies(sessions += 1);
+  signIn.release = () => { cookies?.drop(); signIn.release = () => undefined; };
+};
 const settle = async (): Promise<void> => { for (let i = 0; i < 6; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)); };
-const signsIn = async (account: string): Promise<void> => { signIn.account = account; signIn.change(); await settle(); };
+const signsIn = async (account: string): Promise<void> => { holds(account); signIn.change(); await settle(); };
 
 let unhost: () => void = () => undefined;
 const cleanups: Array<() => Promise<void>> = [];
 beforeEach(async () => {
-  const cookies = holdSessionCookies();
-  signIn.release = () => cookies.drop();
-  signIn.account = "ana";
+  holds("ana");
+  pageLoaded(heldSessionCookie, "/");
   unhost = hostSignInAgain({
     client: { readSession: async () => { if (signIn.account === null) throw ended(); return { asker_id: signIn.account } as never; } },
     onSignInChange: (listener) => { signIn.change = listener; return () => undefined; },
-    later: () => () => undefined
+    later: () => () => undefined,
+    loadAnew: () => { throw new Error("not in these tests"); }
   });
-  signInAgainPageOpened();
+  signInAgainPageOpened("/");
   await settle();
 });
 afterEach(async () => {
@@ -86,7 +96,7 @@ const route = (answer: unknown) => vi.fn(async (...given: unknown[]) => { void g
 describe.each(CASES)("$name, when the sign-in has ended", ({ route: name, answer, purpose, send, done, cancelled }) => {
   const press = async () => {
     const sent = route(answer);
-    signIn.account = null;
+    holds(null);
     let result: unknown = "WAITING";
     void send({ [name]: sent } as never).then((value) => { result = value; }, (failure: unknown) => { result = failure; });
     await settle();
@@ -109,7 +119,7 @@ describe.each(CASES)("$name, when the sign-in has ended", ({ route: name, answer
     await signsIn("maria");
     expect(readSignInAgain()!.step).toBe("OTHER_ACCOUNT");
     expect(sent).toHaveBeenCalledTimes(1);
-    signIn.account = null;
+    holds(null);
     signIn.change();
     await settle();
     closeSignInAgain();
@@ -132,7 +142,7 @@ describe("Start and a dig, through the hook their pages send with", () => {
     cleanups.push(async () => { await unmount(root, host); });
     const submitAsk = route(ACCEPTED);
     server.submitAsk = submitAsk;
-    signIn.account = null;
+    holds(null);
     let outcome: V4AskOutcome | null = null;
     await act(async () => {
       void submit!("What would the tram line cost each year?", "quick", dig ? "dig" : undefined, dig ? PARENT : undefined).then((one) => { outcome = one; });

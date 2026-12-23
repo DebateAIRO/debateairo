@@ -1,3 +1,5 @@
+import { pageFetch } from "../../lib/pageAccount.js";
+
 const SUPPORT_API_PATH = /^\/api\/v1\/support(?:\/|$)/u;
 const CAPABILITY = /^[A-Za-z0-9_-]{43}$/u;
 
@@ -32,7 +34,7 @@ export async function supportPost(
     throw new Error("SUPPORT_SAME_ORIGIN_PATH_REQUIRED");
   }
   const csrf = csrfToken();
-  return await fetch(path,{
+  return await pageFetch(path,{
     method: "POST",
     credentials: "same-origin",
     headers: {

@@ -10,6 +10,7 @@ import { I, Note, Spinner, Tile } from "@/components/ui/kit";
 import { createConsumerWebAuthnBrowser, type ConsumerWebAuthnBrowser } from "@/lib/consumerWebAuthn";
 import { contractClient } from "@/lib/contractClient";
 import { endSession } from "@/lib/endSession";
+import { loadPageAnew } from "@/lib/loadPageAnew";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { signInWithPasskey, type PasskeySignInClient } from "@/lib/passkeySignIn";
 import { closeSignInAgain, leaveToOtherAccount, lookWhoIsSignedIn, signInMadeHere, type SignInAgainStep, type SignInAgainView } from "@/lib/signInAgain";
@@ -17,11 +18,6 @@ import { signInHrefHere } from "@/lib/signInWayBack";
 
 export type SignInAgainDialogClient = PasskeySignInClient & Pick<ContractClient, "logout">;
 
-/** Loads this page again for whoever is signed in now, without the "Leave site?" that would speak of the other person's words. */
-function loadAnew(): void {
-  window.addEventListener("beforeunload", (event) => event.stopImmediatePropagation(), { capture: true });
-  window.location.reload();
-}
 
 const passkeysHere = (): boolean => typeof PublicKeyCredential !== "undefined";
 
@@ -33,7 +29,7 @@ const passkeysHere = (): boolean => typeof PublicKeyCredential !== "undefined";
  * With another account signed in nothing of the page is drawn. "Sign out" signs that account out and asks again; closing leaves the page to
  * it, loaded anew.
  */
-export function SignInAgainDialog({ view, catalog, client = contractClient, browser: provided, canUsePasskeys = passkeysHere, load = loadAnew }: Readonly<{
+export function SignInAgainDialog({ view, catalog, client = contractClient, browser: provided, canUsePasskeys = passkeysHere, load = loadPageAnew }: Readonly<{
   view: SignInAgainView; catalog: MessageCatalog; client?: SignInAgainDialogClient; browser?: ConsumerWebAuthnBrowser;
   canUsePasskeys?: () => boolean; load?: () => void;
 }>) {
@@ -66,8 +62,10 @@ export function SignInAgainDialog({ view, catalog, client = contractClient, brow
     leaveToOtherAccount();
     load();
   };
+  // With another account signed in, leaving loses what is typed on the page: only "Close" does it, never a key pressed by habit.
+  const onEscape = step === "OTHER_ACCOUNT" ? (): void => undefined : close;
   useHideOutside(dialog);
-  useModalSurface(true, { containerRef: dialog, initialFocusRef: title, onClose: close, ...(view.returnFocus === undefined ? {} : { returnFocusRef: view.returnFocus }) });
+  useModalSurface(true, { containerRef: dialog, initialFocusRef: title, onClose: onEscape, ...(view.returnFocus === undefined ? {} : { returnFocusRef: view.returnFocus }) });
   // The button pressed is replaced with the step it led to: focus starts again at the dialog's title.
   const before = useRef<SignInAgainStep>(step);
   useEffect(() => {

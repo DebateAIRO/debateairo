@@ -1,15 +1,17 @@
 import type { AuthMethodsResponse, ContractClient, Session } from "@debateai/contract";
 import { holdCodesCard, oweCodesCard } from "./codesCardLater.js";
-import { contractClient, holdsNoSession } from "./contractClient.js";
+import { contractClient, heldSessionCookie, holdsNoSession } from "./contractClient.js";
+import { accountOfPage, pageMustLoadAnew, pageOwnerIsOpen, pageTakenOver, sessionNamed } from "./pageAccount.js";
 import { signInHasEnded } from "./signInEnded.js";
+import { signInDialogIsOver, signInDialogOpens } from "./signInMoment.js";
 
 /*
  * A request whose sign-in ended asks the person to sign in again over the page they are on (components/SignInAgainHost.tsx draws the one
  * dialog), and goes on by itself once the page's own account is signed in. The page is never left, so everything typed on it stays.
  *
  * Which account is signed in is always the server's word (GET /v1/session), compared with the one it named when the page opened: never a
- * read of the page's debate, which is also refused to its own person once the debate is gone. With another account nothing is sent, and
- * what the page showed is taken off the screen while that account is there.
+ * read of the page's debate, which is also refused to its own person once the debate is gone. With another account nothing is sent, by a
+ * press or by anything else on the page (lib/pageAccount.ts), and the page is taken out of the document while that account is there.
  *
  * Only a press asks. Nothing here is kept outside this page's memory.
  */
@@ -45,6 +47,8 @@ export type SignInAgainHosting = Readonly<{
   onSignInChange: (listener: () => void) => () => void;
   /** Calls `look` once more after a while, or as the page is seen or the network is back; returns the canceller. */
   later: (look: () => void, tries: number) => () => void;
+  /** Loads the page again for whoever is signed in now. */
+  loadAnew: () => void;
 }>;
 
 /** Who is signed in on this browser, as the server says it; SOMEBODY when the page's own account is not known. */
@@ -67,12 +71,16 @@ export function goesByItself(pressedAtMs: number, nowMs: number = Date.now()): b
   return nowMs >= pressedAtMs && nowMs - pressedAtMs <= GOES_BY_ITSELF_MS;
 }
 
-type Asked = Readonly<{ promise: Promise<SignInAnswer>; pressedAtMs: number; purpose: SignInPurpose; returnFocus: SignInAgainView["returnFocus"];
+type Asked = Readonly<{
+  /** The page's own account when the person pressed; null: not known, and then nothing goes by itself, whoever signs in. */
+  account: string | null; promise: Promise<SignInAnswer>; pressedAtMs: number; purpose: SignInPurpose; returnFocus: SignInAgainView["returnFocus"];
   answer: (how: SignInAnswer) => void }>;
-type PageOpen = { account: string | null };
 
 let hosting: SignInAgainHosting | null = null;
-let page: PageOpen = { account: null };
+/** One more on every page opened, so that an answer for the page before says nothing. */
+let opened = 0;
+/** Who the server last named on a page whose own account is not known, and with which cookie. */
+let somebody: Readonly<{ cookie: string | null; account: string }> | null = null;
 /** The last account read, and whether it has a passkey (null: not known). */
 let passkeys: { account: string; some: boolean | null } | null = null;
 let asked: Asked | null = null;
@@ -81,6 +89,7 @@ let view: SignInAgainView | null = null;
 let endedAtMs = Number.NEGATIVE_INFINITY;
 /** A sign-in was made in the dialog, so the reminder that follows a sign-in is owed (lib/codesCardLater.ts). */
 let signedInHere = false;
+let stopReading: () => void = () => undefined;
 let stopLooking: (() => void) | null = null;
 let lookNow: () => void = () => undefined;
 const listeners = new Set<() => void>();
@@ -101,41 +110,59 @@ export function signInWasDeclinedSince(pressedAtMs: number): boolean {
   return pressedAtMs <= endedAtMs;
 }
 
-function readPage(): void {
-  const here = page;
-  if (holdsNoSession()) return;
-  const from = hosting?.client;
-  if (from === undefined) return;
-  void Promise.resolve().then(() => from.readSession()).then((session) => {
-    if (page !== here || here.account !== null || typeof session?.asker_id !== "string") return;
-    here.account = session.asker_id;
-    if (passkeys?.account === here.account || from.authMethods === undefined) return;
-    const known = { account: here.account, some: null as boolean | null };
+/** Learns whose the page is, and what the dialog needs to know of that account; asked again by itself until the server has said. */
+function readPage(tries = 0): void {
+  const here = opened;
+  const at = hosting;
+  if (at === null || holdsNoSession()) return;
+  const held = heldSessionCookie();
+  void Promise.resolve().then(() => at.client.readSession()).then((session) => {
+    if (opened !== here || hosting !== at || typeof session?.asker_id !== "string") return;
+    if (heldSessionCookie() === held) sessionNamed(held, session.asker_id);
+    const account = accountOfPage();
+    if (account !== session.asker_id || passkeys?.account === account || at.client.authMethods === undefined) return;
+    const known = { account, some: null as boolean | null };
     passkeys = known;
     // Asked while the person is signed in: once the sign-in has ended the account can no longer be asked.
-    void from.authMethods().then((methods: AuthMethodsResponse) => { known.some = methods.methods.some((method) => method.type === "passkey"); },
+    void at.client.authMethods().then((methods: AuthMethodsResponse) => { known.some = methods.methods.some((method) => method.type === "passkey"); },
       () => { if (passkeys === known) passkeys = null; });
-  }).catch(() => undefined);
+  }).catch((failure: unknown) => {
+    if (opened !== here || hosting !== at) return;
+    if (signInHasEnded(failure)) sessionNamed(held, null);
+    else if (pageOwnerIsOpen()) stopReading = at.later(() => { if (pageOwnerIsOpen()) readPage(tries + 1); }, tries);
+  });
 }
 
-/** The page changed (or opened): it belongs to the account signed in now, and nothing pressed on the page before goes on. */
-export function signInAgainPageOpened(): void {
+/**
+ * The person moved to a page of the site: nothing pressed on the page before goes on. Both are one account's; when the browser is signed in
+ * with another by now, the page is loaded anew, so that nothing of the first is left in it.
+ */
+export function signInAgainPageOpened(path: string): void {
   finish("CLOSED");
-  page = { account: null };
-  readPage();
+  opened += 1;
+  stopReading();
+  const here = opened;
+  const at = hosting;
+  if (at === null) return;
+  void pageMustLoadAnew(path, async () => (await at.client.readSession()).asker_id).then((must) => {
+    if (opened !== here || hosting !== at) return;
+    if (must) at.loadAnew();
+    else if (accountOfPage() === null || passkeys?.account !== accountOfPage()) readPage();
+  });
 }
 
 /** The part of every page that draws the dialog is there; without one nothing can ask, and a request fails as it would have. */
 export function hostSignInAgain(using: SignInAgainHosting): () => void {
   hosting = using;
   // A page opened by nobody belongs to the person who then signs in on it.
-  const stop = using.onSignInChange(() => { if (page.account === null && asked === null) readPage(); });
+  const stop = using.onSignInChange(() => { if (accountOfPage() === null) readPage(); });
   return () => {
     stop();
     if (hosting !== using) return;
     finish("CLOSED");
+    opened += 1;
+    stopReading();
     hosting = null;
-    page = { account: null };
     passkeys = null;
     endedAtMs = Number.NEGATIVE_INFINITY;
   };
@@ -156,11 +183,12 @@ function finish(how: SignInAnswer): void {
   if (signedInHere && (how === "GO_ON" || how === "PRESS_AGAIN")) oweCodesCard();
   signedInHere = false;
   waiting.answer(how);
+  signInDialogIsOver();
 }
 
 function showStep(step: SignInAgainStep): void {
   if (asked === null || view?.step === step) return;
-  show({ step, purpose: asked.purpose, returnFocus: asked.returnFocus, mayHavePasskey: passkeys === null || passkeys.account !== page.account || passkeys.some !== false });
+  show({ step, purpose: asked.purpose, returnFocus: asked.returnFocus, mayHavePasskey: passkeys === null || passkeys.account !== asked.account || passkeys.some !== false });
 }
 
 /** Acts on who is signed in; false when that could not be read. */
@@ -180,7 +208,15 @@ function decide(who: WhoIsSignedIn): boolean {
 
 const who = (): Promise<WhoIsSignedIn> => {
   const from = hosting?.client ?? contractClient;
-  return whoIsSignedIn(() => from.readSession(), page.account);
+  const held = heldSessionCookie();
+  return whoIsSignedIn(async () => {
+    const session = await from.readSession();
+    if (heldSessionCookie() === held) {
+      sessionNamed(held, session.asker_id);
+      somebody = { cookie: held, account: session.asker_id };
+    }
+    return session;
+  }, asked?.account ?? null);
 };
 
 /**
@@ -229,8 +265,9 @@ export function askSignInAgain({ pressedAtMs, purpose = "REQUEST", returnFocus }
   if (signInWasDeclinedSince(pressedAtMs)) return Promise.resolve("CLOSED");
   let answer: (how: SignInAnswer) => void = () => undefined;
   const promise = new Promise<SignInAnswer>((resolve) => { answer = resolve; });
-  asked = { promise, pressedAtMs, purpose, returnFocus, answer };
+  asked = { account: accountOfPage(), promise, pressedAtMs, purpose, returnFocus, answer };
   const mine = asked;
+  signInDialogOpens();
   void who().then((now) => {
     if (asked !== mine) return;
     startLooking(at);
@@ -265,10 +302,15 @@ export async function throughSignIn<T>(request: () => Promise<T>, ask: Omit<Sign
 
 /** Cancel, Escape, or "Close" once the person has to press again. With another account signed in the page is not this one's: see the dialog. */
 export function closeSignInAgain(): void {
+  // They read that somebody is signed in and that nothing was sent, on a page that cannot tell whose it is: what they press now is theirs.
+  if (view?.step === "PRESS_AGAIN" && asked?.account === null && somebody !== null) pageTakenOver(somebody.cookie, somebody.account);
   finish(view?.step === "PRESS_AGAIN" ? "PRESS_AGAIN" : "CLOSED");
 }
 
-/** The person leaves the page to the other account: what was pressed is over, and the page stays off the screen until it has loaded anew. */
+/**
+ * The person leaves the page to the other account: what was pressed is over, and the page stays out of the document until it has loaded anew.
+ * The dialog still has the page until then (lib/signInMoment.ts).
+ */
 export function leaveToOtherAccount(): void {
   const waiting = asked;
   stopLooking?.();
