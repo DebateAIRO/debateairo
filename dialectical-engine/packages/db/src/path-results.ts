@@ -28,7 +28,7 @@ export * from "./end-game-parts.js";
  * strictly, so nothing it does not know is ever written there. What a result debate's path settles (`PathOutcome.settled`) is kept in
  * its own part ("settled:b1"), written in the SAME statement as the path's 0160 row, which holds the answer so far without it; every
  * read here puts it back (`readPathOutcomes`), so the code of this release reads the outcome as it was written. The end game a
- * private report's answer was told of is kept as the part "report:<report id>" (`recordReportEndGame`, `readReportEndGames`), never in the
+ * private report's answer was told of is kept as the part "report:<report id>" (`writeReportWithEndGame`, `readReportEndGames`), never in the
  * report.
  */
 export const PATH_RESULT_CARRIERS = Object.freeze({ outcome: "core.path_outcome", gapRound: "core.path_gap_round",
@@ -36,8 +36,6 @@ export const PATH_RESULT_CARRIERS = Object.freeze({ outcome: "core.path_outcome"
 
 /** The part that keeps what path `pathId` settles for the result. */
 export const settledPartOf = (pathId: PathId): string => `settled:${pathId}`;
-/** The part that keeps the end game report `reportId` was told of. */
-export const reportEndGamePartOf = (reportId: string): string => `report:${reportId.toLowerCase()}`;
 const SETTLED_PART = /^settled:(b[1-8])$/u;
 const REPORT_PART = /^report:([0-9a-f-]{36})$/u;
 
@@ -248,14 +246,6 @@ export class PostgresPathResultsRepository implements PathResultsStore {
   /** Whether any version of the debate's answer has an end game: its parts' names alone are asked (0275), so nothing is opened. */
   async readHasEndGame(runId: string): Promise<boolean> {
     return (await this.pool.query<{ has: boolean }>("SELECT core.run_has_end_game($1) AS has", [runId])).rows[0]?.has === true;
-  }
-
-  /** The end game report `reportId` was told of, once (its part): RECORDED, ALREADY (the first stays) or RUN_ERASED. */
-  async recordReportEndGame(input: Readonly<{ runId: string; reportId: string; endGame: EndGame }>): Promise<"RECORDED" | "ALREADY" | "RUN_ERASED"> {
-    const part = reportEndGamePartOf(input.reportId);
-    return this.#sealed(input.runId, PATH_RESULT_CARRIERS.part, part, input.endGame, (content, attestation) =>
-      this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "RUN_ERASED" }>("SELECT core.record_path_result_part($1,$2,$3::jsonb,$4) AS outcome",
-        [input.runId, part, JSON.stringify(content), attestation]));
   }
 
   /**

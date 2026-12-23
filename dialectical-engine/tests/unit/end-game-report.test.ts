@@ -3,9 +3,9 @@
 // its check read the end game of the version in force and ask the contracts told of it; its story, the graphics and a debate without one keep
 // today's bytes. The version keeps the end game it was told of beside its content, once; its owner's read serves it, or the line that the
 // answer is no professional advice. No call is added, and a copy that goes on buys nothing twice. Data made up.
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  EndGameSchema, InvestigationReportsSchema, NotebookSchema, type CorrectedEndGame, type EndGame, type PathOutcome
+  EndGameSchema, InvestigationReportsSchema, type EndGame, type PathOutcome
 } from "@debateai/contract";
 import type { PathId } from "@debateai/kernel";
 import {
@@ -19,7 +19,7 @@ import {
 import { readInvestigationReports, type InvestigationReportPorts } from "../../apps/api/src/investigation-report.js";
 import { publicReportCopyOf } from "../../apps/api/src/public-tree.js";
 import { engineContractHash, engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
-import { closeInvestigation, type EndGameBasis, type InvestigationCloseSettings } from "../../apps/runner/src/investigation-close.js";
+import { closeInvestigation, type InvestigationCloseSettings } from "../../apps/runner/src/investigation-close.js";
 import { buildInvestigationDossier, dossierFieldsOf, investigationReportGuard, type Dossier, type DossierInput } from "../../apps/runner/src/investigation-dossier.js";
 import { pathsDossierInput, type PathsDossierPath } from "../../apps/runner/src/paths-main-answer.js";
 import { contractIdOf, createReplayBook, recordedCalls, type RecordedAttempt } from "../../apps/runner/src/run-replay.js";
@@ -35,10 +35,8 @@ const END_GAME: EndGame = EndGameSchema.parse({ asked_for: "A timetable", title:
   reasons: { why_this_version: "It carries the morning crowd.", stands_against: "", what_next: "Vote on it." }, open: [], set_aside: [],
   checking_changed: null, builds_on: null, harm: true });
 const TEXT = endGameText(END_GAME);
-/** The debate's own version of before: what a dig that wrote an ordinary answer leaves behind it. */
+/** The end game of another version of the same debate. */
 const OLDER: EndGame = { ...END_GAME, title: "The timetable of the version before" };
-const basisOf = (over: Partial<EndGameBasis> = {}): EndGameBasis => ({ endGame: END_GAME, notebook: NotebookSchema.parse({ v: 1, entries: [], rests_on: [], written: null }),
-  version: "first", ownersEndGame: END_GAME, ...over });
 
 type Logged = Array<{ event: string; detail: Record<string, unknown> }>;
 /** One closing: what each AI was sent, what the version stored and what it logged. */
@@ -64,7 +62,7 @@ const packetsOf = (vendors: ReturnType<typeof team>) => [...vendors.haiku.reques
 
 describe("a report on a debate with an end game", () => {
   it("its answer's writer and check ask the contracts told of the end game, and read it, as text, right after the dossier's shared fields", async () => {
-    const report = await reportOver({ endGame: basisOf() });
+    const report = await reportOver({ endGame: END_GAME });
     expect(report.outcome).toBe("RECORDED");
     const [writer, check] = [report.callOf("ANSWER:1"), report.callOf("ANSWER_CHECK:1")];
     expect([contractOf(writer.packet), contractOf(check.packet)]).toEqual(["report.answer.follow-ups.end-game.v1", "report.answer-check.end-game.v1"]);
@@ -75,7 +73,7 @@ describe("a report on a debate with an end game", () => {
   });
 
   it("adds no call, and its story, the story's check and the graphics read today's bytes", async () => {
-    const [report, today] = [await reportOver({ endGame: basisOf() }), await reportOver()];
+    const [report, today] = [await reportOver({ endGame: END_GAME }), await reportOver()];
     const notTheAnswer = ([key]: readonly [string, ...unknown[]]) => !/:ANSWER(?:_CHECK)?:/u.test(key);
     const [told, plain] = [packetsOf(report.vendors), packetsOf(today.vendors)];
     expect(told.map(([key]) => key)).toEqual(plain.map(([key]) => key));
@@ -90,7 +88,7 @@ describe("a report on a debate with an end game", () => {
       checked += 1;
       return checked === 1 ? "{\"satisfied\":false,\"problem\":\"It claims more than the debate supports.\",\"part\":\"segments\"}" : "{\"satisfied\":true,\"problem\":null,\"part\":null}";
     } });
-    const report = await reportOver({ vendors, endGame: basisOf() });
+    const report = await reportOver({ vendors, endGame: END_GAME });
     expect(report.record.outcome).toBe("READY");
     for (const key of ["ANSWER:2", "ANSWER_CHECK:2"]) expect(fieldsOf(report.callOf(key).packet).get(FIELD)).toBe(TEXT);
     expect(contractOf(report.callOf("ANSWER:2").packet)).toBe("report.answer.follow-ups.end-game.v1");
@@ -99,28 +97,16 @@ describe("a report on a debate with an end game", () => {
 
 describe("a report that is told of none sends today's bytes", () => {
   // Today's bytes themselves are pinned by hash in result-after-dig.test.ts, over the same closing.
-  const NONE: readonly (readonly [string, EndGameBasis])[] = [
-    ["the version in force was written as an ordinary answer: the older end game is told to nobody", basisOf({ endGame: null, ownersEndGame: OLDER, version: "99999999-9999-4999-8999-999999999999" })],
-    ["a corrected answer, which no private debate holds", basisOf({ endGame: { asked_for: "A timetable", builds_on: null, harm: false,
-      corrected: { answer: ["Corrected."], details: ["Corrected too."] } } satisfies CorrectedEndGame })]
-  ];
-  it.each(NONE)("%s", async (_what, endGame) => {
-    const [report, today] = [await reportOver({ endGame }), await reportOver()];
-    expect(packetsOf(report.vendors)).toEqual(packetsOf(today.vendors));
-    expect([report.content, report.record]).toEqual([today.content, today.record]);
-    expect(report.store.endGames.size).toBe(0);
-  });
-
   it("a public debate's report: its AIs are told nothing and its version keeps none, whatever the read hands over", async () => {
     const publicReport = { callSiteOf: (site: string, round: number) => `PUBLIC_REPORT:${site}:${String(round)}` };
-    const [report, today] = [await reportOver({ endGame: basisOf() }, { publicReport }), await reportOver({}, { publicReport })];
+    const [report, today] = [await reportOver({ endGame: END_GAME }, { publicReport }), await reportOver({}, { publicReport })];
     expect(packetsOf(report.vendors)).toEqual(packetsOf(today.vendors));
     expect(report.store.endGames.size).toBe(0);
   });
 
   it("one the dossier cannot hold is left out, and the report is written as for a debate without one", async () => {
     const large: EndGame = { ...END_GAME, reasons: { ...END_GAME.reasons, stands_against: "words ".repeat(120_000) } };
-    const [report, today] = [await reportOver({ endGame: basisOf({ endGame: large }) }), await reportOver()];
+    const [report, today] = [await reportOver({ endGame: large }), await reportOver()];
     expect(report.outcome).toBe("RECORDED");
     expect(packetsOf(report.vendors)).toEqual(packetsOf(today.vendors));
     expect(report.store.endGames.size).toBe(0);
@@ -204,29 +190,35 @@ describe("the answer's step", () => {
 
 describe("the version keeps the end game it was told of", () => {
   it("beside its content, which the release before reads strictly and the page's copy never holds", async () => {
-    const report = await reportOver({ endGame: basisOf() });
+    const report = await reportOver({ endGame: END_GAME });
     expect([...report.store.endGames]).toEqual([[report.record.reportId, END_GAME]]);
     expect(report.content).not.toHaveProperty("end_game");
     expect(wayBack.InvestigationReportContentSchema.safeParse(report.content).success).toBe(true);
     expect(publicReportCopyOf(report.content)).not.toHaveProperty("end_game");
   });
 
-  it("one that could not be kept costs the version its end game, never the report; a copy run again keeps it, once", async () => {
+  it("is written with it or not at all: when the write fails nothing is kept, and a later run writes both", async () => {
     const store = memoryReports();
-    const failing = await reportOver({ store, endGame: basisOf() }, { recordReportEndGame: async () => { throw new Error("test: the part's write fails"); } });
-    expect([failing.outcome, store.records.length, store.endGames.size]).toEqual(["RECORDED", 1, 0]);
-    expect(failing.events()).toContain("INVESTIGATION_REPORT_END_GAME_NOT_KEPT");
-    expect(JSON.stringify(failing.logged)).not.toContain("the part's write fails");
-    for (let copy = 0; copy < 2; copy += 1) {
-      const again = await reportOver({ store, endGame: basisOf() });
-      expect([again.outcome, store.records.length]).toEqual(["ALREADY", 1]);
-      expect([...store.endGames]).toEqual([[store.records[0]!.reportId, END_GAME]]);
-      expect(again.events()).not.toContain("INVESTIGATION_REPORT_END_GAME_NOT_KEPT");
-    }
+    const offered: unknown[] = [];
+    const failing = await reportOver({ store, endGame: END_GAME }, { reports: { ...settingsOver({ store, vendors: team() }).reports,
+      record: async (_record, endGame) => { offered.push(endGame); throw new Error("test: the statement fails"); } } });
+    expect([failing.outcome, store.records.length, store.endGames.size]).toEqual(["NOT_RECORDED", 0, 0]);
+    expect(offered).toEqual([{ runId: ROOT, sealed: { envelope: END_GAME, attestation: Buffer.from("e") } }]);
+    expect(JSON.stringify(failing.logged)).not.toContain("the statement fails");
+    const again = await reportOver({ store, endGame: END_GAME });
+    expect([again.outcome, [...store.endGames]]).toEqual(["RECORDED", [[store.records[0]!.reportId, END_GAME]]]);
+  });
+
+  it("a version that stands is never given the end game of a later moment", async () => {
+    const [told, plain] = [memoryReports(), memoryReports()];
+    await reportOver({ store: told, endGame: END_GAME });
+    await reportOver({ store: plain });
+    for (const store of [told, plain]) expect((await reportOver({ store, endGame: OLDER })).outcome).toBe("ALREADY");
+    expect([[...told.endGames.values()], plain.endGames.size]).toEqual([[END_GAME], 0]);
   });
 
   it("a report nobody could write keeps none", async () => {
-    const report = await reportOver({ endGame: basisOf(), vendors: team({ haiku: () => "This is not an answer." }) });
+    const report = await reportOver({ endGame: END_GAME, vendors: team({ haiku: () => "This is not an answer." }) });
     expect([report.record.outcome, report.store.endGames.size]).toEqual(["FAILED", 0]);
   });
 });
@@ -244,7 +236,7 @@ describe("a report whose copy was lost buys nothing twice", () => {
   /** One copy, with its own random fence: `sent` is each call an AI really got. */
   const copyOf = async (seed: number, answered: readonly Sent[]) => {
     const sent: Sent[] = [];
-    const report = await reportOver({ endGame: basisOf(), rolesOf: (members) => {
+    const report = await reportOver({ endGame: END_GAME, rolesOf: (members) => {
       const recording = members.map((member) => ({ ...member, provider: { call: async (request: ProviderCallRequest): Promise<ProviderCallResult> => {
         const result = await member.provider.call(request);
         sent.push({ request, content: result.content });
@@ -268,6 +260,8 @@ describe("a report whose copy was lost buys nothing twice", () => {
 
 /* ----------------------------------------------------------------- the owner's read */
 
+afterEach(() => { vi.restoreAllMocks(); });
+
 describe("the owner's report read", () => {
   const OWNER = "c3000000-0000-4000-8000-000000000003";
   const ids = ["C4000000-0000-4000-8000-000000000004", "c5000000-0000-4000-8000-000000000005", "c6000000-0000-4000-8000-000000000006"];
@@ -279,7 +273,8 @@ describe("the owner's report read", () => {
         closings: outcomes.map((_, at) => ({ report_version: at + 1, closed_at: "2026-12-10T10:00:00Z", reopened_at: null })) },
         reports: outcomes.map((outcome, at) => ({ report_version: at + 1, report_id: ids[at]!, outcome, story_outcome: "READY", failure_code: null,
           recorded_at: "2026-12-10T10:10:00Z", content: outcome === "FAILED" ? null : { sealed: ids[at]! } })), waiting: 0 }) as never },
-      investigations: {} as never, owns: async () => true, openRootContent: async (_root, items) => items.map(() => CONTENT), ...over };
+      investigations: {} as never, owns: async () => true, openRootContent: async (_root, items) => items.map(() => CONTENT),
+      readReportEndGames: async () => new Map(), readAdviceLine: async () => null, ...over };
     const read = (await readInvestigationReports({ ownerRef: OWNER, runId: ROOT }, ports))!;
     expect(InvestigationReportsSchema.parse(read)).toEqual(read);
     return read.versions;
@@ -311,13 +306,29 @@ describe("the owner's report read", () => {
     expect(membersOf(failed)).toEqual([[undefined, undefined]]);
   });
 
-  it("is never refused: an end game that is none, or a read of them that fails, leaves the version with the line; so does a line that cannot be asked for", async () => {
-    const thrown = async (): Promise<never> => { throw new Error("test: the store is down"); };
+  const thrown = async (): Promise<never> => { throw Object.assign(new Error("test: the store is down"), { code: "57P01" }); };
+  const toldUnread = { event: "serve.end_game_unread", run_id: ROOT, diagnostic: "57P01" };
+  const errorsTold = () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    return () => errors.mock.calls.map((call) => JSON.parse(String(call[0])) as unknown);
+  };
+
+  it("is never refused: an end game that is none, or a read of them that fails, leaves the version with the line", async () => {
+    const told = errorsTold();
     const said = [undefined, true];
     expect(membersOf(await readOf({ readReportEndGames: kept({ title: "not one" }), readAdviceLine: saying(true).readAdviceLine }, ["READY"]))).toEqual([said]);
+    expect(told()).toEqual([]);
     expect(membersOf(await readOf({ readReportEndGames: thrown, readAdviceLine: saying(true).readAdviceLine }, ["READY"]))).toEqual([said]);
-    expect(membersOf(await readOf({ readReportEndGames: kept(), readAdviceLine: thrown }, ["READY"]))).toEqual([said]);
+    expect(told()).toEqual([toldUnread]);
+  });
+
+  it("a line that cannot be asked for is said only where the debate is known to have had an end game, never on a judgement debate's report", async () => {
+    const told = errorsTold();
+    expect(membersOf(await readOf({ readReportEndGames: kept(), readAdviceLine: thrown }, ["READY"]))).toEqual([[undefined, undefined]]);
+    expect(told()).toEqual([toldUnread]);
+    expect(membersOf(await readOf({ readReportEndGames: kept(OLDER), readAdviceLine: thrown }, ["READY", "READY"]))).toEqual([[OLDER, undefined], [undefined, true]]);
     expect((await readOf({ readReportEndGames: thrown, readAdviceLine: thrown }, ["READY"])).map((version) => version.state)).toEqual(["READY"]);
+    expect(told()).toHaveLength(4);
   });
 });
 

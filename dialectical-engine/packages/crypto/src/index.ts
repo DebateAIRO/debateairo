@@ -2516,7 +2516,7 @@ export const CONTENT_CARRIERS = Object.freeze([
   // 0265: what a dig of a copy reads, sealed again under the dig's key after a review changed the public debate, bound to its own id.
   "held_copy.fresh_material",
   // 0275 (stage 1 "one answer"): what is kept beside a debate's answer, out of the rows the release before reads strictly: each answer
-  // version's end game and the notebook it was written from, what a path settles and the result a report was told of; sealed under the
+  // version's end game and the notebook it was written from, what a path settles and the end game a report was told of; sealed under the
   // debate's own key and bound to the part ("endgame:first", "notebook:<update id>", "settled:b1", "report:<id>").
   "core.path_result_part"
 ] as const);

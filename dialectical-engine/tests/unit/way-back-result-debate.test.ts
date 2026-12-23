@@ -67,8 +67,7 @@ describe(`the way back to ${wayBack.WAY_BACK_RELEASE}: the shapes it shares with
 describe(`the way back to ${wayBack.WAY_BACK_RELEASE}: what a result debate stores`, () => {
   it("a private report told of the end game: its content is the release before's own, the end game kept beside it", async () => {
     const store = memoryReports();
-    expect(await closeInvestigation(settingsOver({ store, vendors: team(),
-      endGame: { endGame: END_GAME, notebook: { v: 1, entries: [], rests_on: [], written: null }, version: "first", ownersEndGame: END_GAME } }), closingOf())).toBe("RECORDED");
+    expect(await closeInvestigation(settingsOver({ store, vendors: team(), endGame: END_GAME }), closingOf())).toBe("RECORDED");
     const contents = [...store.contents.values()];
     expect(contents).toHaveLength(1);
     const read = wayBack.InvestigationReportContentSchema.safeParse(contents[0]);

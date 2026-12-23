@@ -27,6 +27,7 @@ import {
 } from "@debateai/db";
 import type { CryptoEnvelope } from "@debateai/crypto";
 import { exhaustive, TypedDomainError } from "@debateai/kernel";
+import { tellEndGameReadFailed } from "@debateai/serve";
 import { z } from "zod";
 
 /**
@@ -88,16 +89,16 @@ export interface InvestigationReportPorts {
   openRootContent(rootRunId: string, items: readonly ReportContentItem[]): Promise<readonly unknown[] | null>;
   /**
    * The end game, stage 1, and the way back (final review C-I1): the end game each version's answer was told of, by report id (lower-case),
-   * kept beside the report under the ROOT's key, never in its content (0275's part, `readReportEndGames`). A read that fails reads as none,
-   * so a version is served without its end game, never as FAILED. Absent: no version serves one.
+   * kept beside the report under the ROOT's key, never in its content (0275's part, `readReportEndGames`). A read that fails is told and reads
+   * as none, so a version is served without its end game, never as FAILED.
    */
-  readReportEndGames?(rootRunId: string): Promise<ReadonlyMap<string, EndGame>>;
+  readReportEndGames(rootRunId: string): Promise<ReadonlyMap<string, EndGame>>;
   /**
    * Whether a version without an end game says that the answer is no professional advice (packages/serve `readAdviceLine`, of the ROOT):
-   * null when the debate asked for no thing. Asked once, and only when a written version has none. One that fails says the line, so it is
-   * never lost. Absent: no version says it.
+   * null when the debate asked for no thing. Asked once, and only when a written version has none. One that fails is told, and the line is
+   * then said only when another version's end game shows that the debate had one.
    */
-  readAdviceLine?(rootRunId: string): Promise<boolean | null>;
+  readAdviceLine(rootRunId: string): Promise<boolean | null>;
   /**
    * Late, not lost (0242): the root's items still late (`PostgresLateWorkOwnerRepository.readOwn`), so a version being tried again
    * and one handed to the team read so. Absent: no version reads late.
@@ -146,14 +147,18 @@ async function notCheckedOf(ports: InvestigationReportPorts, target: Target | nu
  */
 async function endGameMembersOfReports(ports: InvestigationReportPorts, rootRunId: string, reportIds: readonly string[])
   : Promise<(reportId: string) => Readonly<{ end_game?: EndGame; advice_line?: true }>> {
-  const kept = reportIds.length === 0 || ports.readReportEndGames === undefined ? new Map<string, EndGame>()
-    : await ports.readReportEndGames(rootRunId).catch(() => new Map<string, EndGame>());
+  const failedAs = <T>(otherwise: () => T) => (error: unknown): T => {
+    tellEndGameReadFailed(rootRunId, error);
+    return otherwise();
+  };
+  const kept = reportIds.length === 0 ? new Map<string, EndGame>()
+    : await ports.readReportEndGames(rootRunId).catch(failedAs(() => new Map<string, EndGame>()));
   const endGames = new Map(reportIds.flatMap((reportId) => {
     const parsed = EndGameSchema.safeParse(kept.get(reportId.toLowerCase()));
     return parsed.success ? [[reportId.toLowerCase(), parsed.data] as const] : [];
   }));
-  const saysLine = endGames.size < reportIds.length && ports.readAdviceLine !== undefined
-    && await ports.readAdviceLine(rootRunId).catch(() => true) === true;
+  const saysLine = endGames.size < reportIds.length
+    && await ports.readAdviceLine(rootRunId).catch(failedAs(() => endGames.size > 0)) === true;
   return (reportId) => {
     const endGame = endGames.get(reportId.toLowerCase());
     return endGame !== undefined ? { end_game: endGame } : saysLine ? { advice_line: true } : {};

@@ -1,19 +1,20 @@
 import {
   DigResultFields, PATH_ID_PATTERN, PurposeLinesSchema, purposeLinesMaterial, cutQuoteAtWordEdge, readingLevelOf,
-  StoryBodySchema, StoryFateSchema, type Notebook, type PathId, type PathOutcome, type PurposeLines, type StoryFate, type TrustWord
+  StoryBodySchema, StoryFateSchema, type EndGame, type Notebook, type PathId, type PathOutcome, type PurposeLines, type StoryFate, type TrustWord
 } from "@debateai/contract";
 import {
-  INVESTIGATION_REPORT_CARRIER, MAIN_ANSWER_UPDATE_CARRIER, PATH_REWRITE_CARRIER, PATH_UPDATE_CARRIER, PostgresDigModelRunnerRepository, PostgresDigPicksRunnerRepository,
+  INVESTIGATION_REPORT_CARRIER, MAIN_ANSWER_UPDATE_CARRIER, PATH_RESULT_CARRIERS, PATH_REWRITE_CARRIER, PATH_UPDATE_CARRIER, PostgresDigModelRunnerRepository, PostgresDigPicksRunnerRepository,
   PostgresInvestigationReportRunnerRepository, PostgresInvestigationRunnerRepository, PostgresLateWorkRunnerRepository, PostgresPassageRetentionRepository, PostgresPathResultsRepository, PostgresPublicDebateRunnerRepository,
   PostgresStartPathsStore, PostgresTreeUpdateRunnerRepository, PostgresWebEvidenceRepository, RUN_PURPOSE_LINES_CARRIER, RunRepository, WEB_EVIDENCE_CARRIERS,
   WEB_SHOWN_QUOTE_CARRIER, decryptContentForRun, decryptLeasedContentForRun, encryptAttestedContentForRun,
-  prepareLeasedContentEncryptionForRun, readMapRootsInForce, withRunContentLease, type CryptoEnvelope, type DigPicksRead, type InvestigationReportsRead,
+  prepareLeasedContentEncryptionForRun, readMapRootsInForce, reportEndGamePartOf, withRunContentLease, type CryptoEnvelope, type DigPicksRead, type InvestigationReportsRead,
   type PathLineEntry, type PathRewriteEntry, type PathRootInForce, type Pool, type StoredStartPathSet, type UnreportedClosing, type WebSealed
 } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
 import type { AttemptProjection, ProviderGateway, ProviderCallRequest, TokenCounter } from "@debateai/providers";
 import { projectedCallCeilingMicros, type ProviderTargetPrice } from "@debateai/budget";
-import { citedCodesOf } from "@debateai/serve";
+import { CryptoAuthenticationError } from "@debateai/crypto";
+import { citedCodesOf, endGameIsOfText, storedVersionTextOf } from "@debateai/serve";
 import { notebookWithPublicDig } from "./notebook.js";
 import {
   storedReportAnswerOf, type EndGameBasis, type InvestigationCloseInput, type InvestigationCloseSettings, type InvestigationCloseSources,
@@ -31,7 +32,7 @@ import { readReplayBook, readTrySubjects } from "./run-replay.js";
 import { settleLateSiteShare } from "./late-work-sources.js";
 import type { LateReportPorts } from "./late-work.js";
 import { addedPagesOf } from "./web-researched-read.js";
-import { logCodeOf, typedFailureCodeOf } from "./failure-site.js";
+import { typedFailureCodeOf } from "./failure-site.js";
 
 /** What a dig's update is refused with when neither the owner's newest version nor any before it has a notebook that reads. */
 export const END_GAME_NOTEBOOK_UNREAD = "END_GAME_NOTEBOOK_UNREAD" as const;
@@ -402,14 +403,10 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
   };
 
   /**
-   * The answer an owner's dig writes again: the version in force and its end game, and the notebook of the newest version that no visitor of
-   * the debate's public page wrote, with what each later allowed visitor's version settled and left open (`EndGameBasis`). A version whose
-   * content is gone, or a visitor's that was not allowed, is none. A version that was written as an ordinary answer has no notebook, so the
-   * one before it is taken, and the material brings what its dig changed. Null when no version of the debate has an end game. Ids and codes
-   * alone are logged. Throws END_GAME_NOTEBOOK_UNREAD when the debate has an end game and none of its owner's notebooks reads.
+   * The versions of the debate's answer that count, oldest first, the last the one in force (none: the first answer is): those whose content
+   * stands, but a visitor's that was not allowed. `byVisitor`: a visitor of the debate's public page wrote it.
    */
-  const endGameBasisOf = async (root: string): Promise<EndGameBasis | null> => {
-    if (!await pathResults.readHasEndGame(root)) return null;
+  const versionsOf = async (root: string) => {
     const contributions = new PostgresPublicDebateRunnerRepository(pool);
     const stored = ((await new PostgresTreeUpdateRunnerRepository(pool).readMainAnswers(root)) ?? [])
       .filter((row) => (row.outcome === "READY" || row.outcome === "READY_WITH_RESERVATION") && row.content !== null);
@@ -418,6 +415,58 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
       const contribution = await contributions.readContribution(row.trigger_run_id);
       if (contribution === null || contribution.outcome === "ALLOWED") versions.push(Object.freeze({ row, byVisitor: contribution !== null }));
     }
+    return versions;
+  };
+
+  /** Opened under the root's key; null when it does not open. Any other failure is thrown. */
+  const openedOrNull = (root: string, open: () => Promise<unknown>): Promise<unknown> => withRunContentLease(pool, [root], open).catch((error: unknown) => {
+    if (error instanceof CryptoAuthenticationError) return null;
+    throw error;
+  });
+  /** The first answer's texts as they were stored, the newest served one's. */
+  const firstTextOf = async (root: string): Promise<readonly string[]> => {
+    const row = (await pool.query<{ composed_text_id: string; segments: unknown; content_ciphertext: CryptoEnvelope | null }>(
+      `SELECT composed.composed_text_id::text AS composed_text_id, composed.segments, composed.content_ciphertext
+         FROM serve.answer AS answer JOIN serve.composed_text AS composed ON composed.composed_text_id = answer.composed_text_id
+        WHERE answer.run_id = $1 ORDER BY answer.answer_version DESC LIMIT 1`, [root])).rows[0];
+    if (row === undefined) return [];
+    const opened = await openedOrNull(root, () => decryptContentForRun<unknown>(pool, root, "serve.composed_text", row.composed_text_id, row.content_ciphertext,
+      { segments: row.segments }));
+    return isRecord(opened) && Array.isArray(opened.segments)
+      ? opened.segments.flatMap((segment: unknown) => (isRecord(segment) && typeof segment.text === "string" ? [segment.text] : [])) : [];
+  };
+
+  /**
+   * The end game a report is told of: that of the version in force, and of no other; no notebook is read for it. Null when the debate never had
+   * one, and, told by the run and the version alone, when this version has none that reads or its structure is not the served text's own, which
+   * the page withholds too (`endGameIsOfText`). A failure of the database is thrown: the report is then tried later, never written without.
+   */
+  const answerEndGameOf = async (root: string): Promise<EndGame | null> => {
+    if (!await pathResults.readHasEndGame(root)) return null;
+    const row = (await versionsOf(root)).at(-1)?.row ?? null;
+    const version = row?.update_id ?? "first";
+    const endGame = await pathResults.readEndGame(root, version);
+    if (endGame === null) {
+      log?.("INVESTIGATION_REPORT_END_GAME_UNREAD", { runId: root, version });
+      return null;
+    }
+    const text = row === null ? await firstTextOf(root) : storedVersionTextOf([{ row, opened: await openedOrNull(root, () =>
+      decryptContentForRun<unknown>(pool, root, MAIN_ANSWER_UPDATE_CARRIER, row.update_id, row.content!, null)) }], version);
+    if (endGameIsOfText(endGame, text)) return endGame;
+    log?.("INVESTIGATION_REPORT_END_GAME_UNREAD", { runId: root, version, code: "TEXT_MISMATCH" });
+    return null;
+  };
+
+  /**
+   * The answer an owner's dig writes again: the version in force and its end game, and the notebook of the newest version that no visitor of
+   * the debate's public page wrote, with what each later allowed visitor's version settled and left open (`EndGameBasis`). A version whose
+   * content is gone, or a visitor's that was not allowed, is none. A version that was written as an ordinary answer has no notebook, so the
+   * one before it is taken, and the material brings what its dig changed. Null when no version of the debate has an end game. Ids and codes
+   * alone are logged. Throws END_GAME_NOTEBOOK_UNREAD when the debate has an end game and none of its owner's notebooks reads.
+   */
+  const endGameBasisOf = async (root: string): Promise<EndGameBasis | null> => {
+    if (!await pathResults.readHasEndGame(root)) return null;
+    const versions = await versionsOf(root);
     const passedOver = (version: string): void => { log?.("END_GAME_NOTEBOOK_PASSED_OVER", { runId: root, version }); };
     let notebook: Notebook | null = null;
     let ownersVersion = "first";
@@ -618,11 +667,9 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
       }));
     }
     const purpose = await purposeLinesOf(pool, root, ask.questionLine);
-    // Only a path debate can have an end game. A fault in reading it is no reason to write no report: the report is then told of none.
-    const endGame = chosen === null ? null : !forReport ? await endGameBasisOf(root) : await endGameBasisOf(root).catch((error: unknown) => {
-      log?.("INVESTIGATION_REPORT_END_GAME_UNREAD", { runId: root, code: logCodeOf(error) });
-      return null;
-    });
+    // Only a path debate can have an end game. A dig writes it again from its notebook; a report is told the one in force.
+    const endGame = chosen === null || forReport ? null : await endGameBasisOf(root);
+    const answerEndGame = chosen === null || !forReport ? null : await answerEndGameOf(root);
     const trustWords = new Map<string, TrustWord>();
     if (forReport) {
       const free = ask.planTier === "free";
@@ -644,6 +691,7 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
       // update say how that goal fares. Absent when not, so a read without a goal keeps its members (and every byte sent) as before.
       ...(purpose.goalStated ? { goalStated: true } : {}),
       endGame,
+      ...(answerEndGame === null ? {} : { answerEndGame }),
       input: Object.freeze({
         question: Object.freeze({ line: ask.questionLine, place: purpose.place, time: purpose.time, purpose: purpose.purpose,
           readingLevel: readingLevelOf(ask.depthParams), language: null }),
@@ -736,7 +784,12 @@ export function composeInvestigationClose(input: Readonly<{
         return sealed;
       }),
     // The way back (final review C-I1): the end game a report was told of, beside the report (0275's part), never in its content.
-    recordReportEndGame: (rootRunId, reportId, endGame) => new PostgresPathResultsRepository(pool).recordReportEndGame({ runId: rootRunId, reportId, endGame }),
+    sealEndGame: (rootRunId: string, reportId: string, endGame: EndGame): Promise<WebSealed> =>
+      withRunContentLease(pool, [rootRunId], async () => {
+        const sealed = await encryptAttestedContentForRun(pool, rootRunId, PATH_RESULT_CARRIERS.part, reportEndGamePartOf(reportId), endGame);
+        if (sealed === null) throw new TypedDomainError("INVESTIGATION_REPORT_ENCRYPTION_REQUIRED", "A report's end game is kept only under its root's run key");
+        return sealed;
+      }),
     roles: configuredStepRoles({ members: input.members, targets: input.targets, pool,
       ...(input.seatedModelsOf === undefined ? {} : { seatedModelsOf: input.seatedModelsOf }) }),
     writerRoleRef,

@@ -550,8 +550,9 @@ describe("the way back: a result debate's parts (0275's core.path_result_part)",
     const runId = await encrypted();
     const reportId = "C4000000-0000-4000-8000-000000000004";
     expect(await store.readReportEndGames(runId)).toEqual(new Map());
-    expect(await store.recordReportEndGame({ runId, reportId, endGame: END_GAME })).toBe("RECORDED");
-    expect(await store.recordReportEndGame({ runId, reportId, endGame: { ...END_GAME, harm: !END_GAME.harm } })).toBe("ALREADY");
+    const part = reportEndGamePartOf(reportId);
+    expect(await recordPart(runId, part, await sealPart(runId, part, END_GAME))).toEqual({ outcome: "RECORDED" });
+    expect(await recordPart(runId, part, await sealPart(runId, part, { ...END_GAME, harm: !END_GAME.harm }))).toEqual({ outcome: "ALREADY" });
     // Parts that are no end game: the result an earlier release kept, and one that does not open under this debate's key.
     const [older, broken] = [reportEndGamePartOf("c5000000-0000-4000-8000-000000000005"), reportEndGamePartOf("c6000000-0000-4000-8000-000000000006")];
     expect(await recordPart(runId, older, await sealPart(runId, older, { result: { parts: [] } }))).toEqual({ outcome: "RECORDED" });
@@ -573,10 +574,12 @@ describe("the way back: a result debate's parts (0275's core.path_result_part)",
   it("an erased debate answers RUN_ERASED and reads no part; the parts go with the debate's key", async () => {
     const runId = await encrypted();
     expect(await store.recordPathOutcome({ runId, pathId: "b1", outcome: SETTLED_READY })).toBe("RECORDED");
-    expect(await store.recordReportEndGame({ runId, reportId: "c4000000-0000-4000-8000-000000000004", endGame: END_GAME })).toBe("RECORDED");
+    const [part, late] = [reportEndGamePartOf("c4000000-0000-4000-8000-000000000004"), reportEndGamePartOf("c5000000-0000-4000-8000-000000000005")];
+    const [sealed, sealedLate] = [await sealPart(runId, part, END_GAME), await sealPart(runId, late, END_GAME)];
+    expect(await recordPart(runId, part, sealed)).toEqual({ outcome: "RECORDED" });
     await erase(runId);
     expect(await store.recordPathOutcome({ runId, pathId: "b2", outcome: SETTLED_READY })).toBe("RUN_ERASED");
-    expect(await store.recordReportEndGame({ runId, reportId: "c5000000-0000-4000-8000-000000000005", endGame: END_GAME })).toBe("RUN_ERASED");
+    expect(await recordPart(runId, late, sealedLate)).toEqual({ outcome: "RUN_ERASED" });
     expect(await raw("SELECT core.read_path_result_parts($1,'settled') AS value", [runId])).toEqual({ value: null });
     expect(await store.readReportEndGames(runId)).toEqual(new Map());
     expect(await store.readPathOutcomes(runId)).toEqual(new Map());
@@ -584,8 +587,6 @@ describe("the way back: a result debate's parts (0275's core.path_result_part)",
 
   it("refuses a bad part name, a plain debate, plain text and a part sealed for another name; no row changes; no role reads the table", async () => {
     const plain = await legacy();
-    await expect(store.recordReportEndGame({ runId: plain, reportId: "c4000000-0000-4000-8000-000000000004", endGame: END_GAME }))
-      .rejects.toMatchObject({ code: "PATH_RESULTS_NOT_SEALED" });
     await expect(store.recordPathOutcome({ runId: plain, pathId: "b1", outcome: SETTLED_READY })).rejects.toMatchObject({ code: "PATH_RESULTS_NOT_SEALED" });
     const runId = await encrypted();
     const sealed = (await withRunContentLease(runner, [runId], () =>

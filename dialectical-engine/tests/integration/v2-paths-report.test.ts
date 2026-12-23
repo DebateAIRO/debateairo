@@ -12,10 +12,11 @@
 // The end game, stage 1, Task 12: the report of a debate that asks for a thing is told its answer, keeps it as it was then, and opens with it.
 // Integration suites are skipped by the CI gate: run this file by hand, alone. Every name, question and page is made up.
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { StoryBodySchema, type PathOutcome, type PurposeLines } from "@debateai/contract";
+import { StoryBodySchema, type EndGame, type PathOutcome, type PurposeLines } from "@debateai/contract";
 import {
   MAIN_ANSWER_UPDATE_CARRIER, PostgresDigPicksRepository, PostgresInvestigationReportRepository, PostgresInvestigationReportRunnerRepository, PostgresInvestigationRepository,
-  PostgresPathResultsRepository, PostgresStartPathsStore, PostgresTreeUpdateRunnerRepository, decryptContentForRun, migrate, withRunContentLease,
+  PostgresPathResultsRepository, PostgresStartPathsStore, PostgresTreeUpdateRunnerRepository, PATH_RESULT_CARRIERS, decryptContentForRun, encryptAttestedContentForRun,
+  migrate, reportEndGamePartOf, withRunContentLease,
   type CryptoEnvelope, type Pool, type StoredPathViewpoint, type StoredStartPathSet
 } from "@debateai/db";
 import { mapPromptContractHash } from "@debateai/map";
@@ -27,7 +28,7 @@ import { endGameText } from "@debateai/story";
 import { investigationReportContentOpener, readInvestigationReports } from "../../apps/api/src/investigation-report.js";
 import { postgresPurposeLines } from "../../apps/api/src/purpose-lines.js";
 import { engineContractHash } from "../../apps/runner/src/engine-contracts.js";
-import { closeInvestigation, type InvestigationReportContent } from "../../apps/runner/src/investigation-close.js";
+import { closeInvestigation, investigationReportIdOf, type InvestigationReportContent } from "../../apps/runner/src/investigation-close.js";
 import { composeInvestigationClose, postgresInvestigationCloseSources } from "../../apps/runner/src/investigation-close-sources.js";
 import { buildInvestigationDossier, dossierFieldsOf, type DossierInput } from "../../apps/runner/src/investigation-dossier.js";
 import { TREE_SWEEP_DEFAULTS, sweepTreeUpdates } from "../../apps/runner/src/path-climb.js";
@@ -185,8 +186,9 @@ async function servedVersions(root: string) {
 const answerUpdateOf = (gates: Readonly<{ requests: readonly GateRecord[] }>) =>
   gates.requests.find((request) => request.kind === "REPORT_ANSWER" && request.answer === "OK" && fieldOf(request, "follow_ups") !== "[]");
 
-/** "Write my report" (closed already): the real closing over the real sources, Haiku and GLM scripted, the version opened as sealed. */
-async function writeReport(root: string, investigationId: string, log: (event: string, detail: Record<string, unknown>) => void = () => undefined) {
+type Log = (event: string, detail: Record<string, unknown>) => void;
+/** "Write my report" (closed already): one run of the real closing over the real sources, Haiku and GLM scripted, the version opened as sealed. */
+async function closeOnce(investigationId: string, log: Log = () => undefined) {
   const vendors = team();
   const contents = new Map<string, InvestigationReportContent>();
   const composed = composeInvestigationClose({ pool: database.pool,
@@ -200,12 +202,17 @@ async function writeReport(root: string, investigationId: string, log: (event: s
   } };
   const closing = (await composed.reports.readUnreported(100)).find((candidate) => candidate.investigationId === investigationId);
   expect(closing).toBeDefined();
-  expect(await closeInvestigation(settings, closing!)).toBe("RECORDED");
+  return { outcome: await closeInvestigation(settings, closing!), closing: closing!, contents, vendors };
+}
+/** One that is written: the version as it stands. */
+async function writeReport(root: string, investigationId: string, log?: Log) {
+  const { outcome, closing, contents, vendors } = await closeOnce(investigationId, log);
+  expect(outcome).toBe("RECORDED");
   const read = (await new PostgresInvestigationReportRunnerRepository(database.pool).readOfRun(root))!;
-  const row = read.reports.find((entry) => entry.report_version === closing!.reportVersion)!;
+  const row = read.reports.find((entry) => entry.report_version === closing.reportVersion)!;
   expect(row.outcome).toBe("READY");
   const writer = vendors.haiku.requests.find((request) => fieldsOf(request.packet).has("answer_length"))!;
-  return { closing: closing!, content: contents.get(row.report_id)!, writer: fieldsOf(writer.packet), read, vendors };
+  return { closing, content: contents.get(row.report_id)!, writer: fieldsOf(writer.packet), read, vendors };
 }
 
 /** The contracts a report's AIs were asked: the writer's, then the checker's. */
@@ -579,6 +586,18 @@ describe("the report of a debate that asks for a thing (the end game, stage 1, T
       await seed.query("COMMIT");
     } catch (error) { await seed.query("ROLLBACK"); throw error; } finally { seed.release(); }
   };
+  /** A part as the runner seals and writes it. */
+  const written = async (root: string, part: string, endGame: EndGame): Promise<void> => {
+    const sealed = (await withRunContentLease(database.pool, [root], () => encryptAttestedContentForRun(database.pool, root, PATH_RESULT_CARRIERS.part, part, endGame)))!;
+    expect((await database.pool.query("SELECT core.record_path_result_part($1,$2,$3::jsonb,$4) AS outcome",
+      [root, part, JSON.stringify(sealed.envelope), sealed.attestation])).rows).toEqual([{ outcome: "RECORDED" }]);
+  };
+  const logOf = () => {
+    const logged: { event: string; detail: Record<string, unknown> }[] = [];
+    return { log: (event: string, detail: Record<string, unknown>) => { logged.push({ event, detail }); },
+      detailsOf: (event: string) => logged.filter((entry) => entry.event === event).map((entry) => entry.detail) };
+  };
+  const endGamesOf = (versions: Awaited<ReturnType<typeof reportsOf>>) => versions.map((version) => "end_game" in version ? version.end_game : null);
   const opened = async (root: string): Promise<string> => (await investigations().open(own().ownerRef, root))!;
   const askedFor = (report: Awaited<ReturnType<typeof writeReport>>) => [...report.vendors.haiku.requests, ...report.vendors.glm.requests]
     .filter((request) => /ANSWER/u.test(request.callSiteKey)).map((request) => fieldsOf(request.packet).get("answer_asked_for"));
@@ -608,24 +627,68 @@ describe("the report of a debate that asks for a thing (the end game, stage 1, T
     expect(both.map((version) => "end_game" in version ? version.end_game : null)).toEqual([first, second]);
     for (const version of both) expect(version).not.toHaveProperty("advice_line");
 
-    // The version in force has none that reads: its older one is told to nobody. Then no notebook reads either, and the read of it throws.
+    // A report needs no notebook: with every one of them gone it is told the same answer.
     const inForce = (await runs.versionsOf(root)).at(-1)!.update_id;
+    for (const part of [`notebook:${inForce}`, "notebook:first"]) await removed(root, part);
+    const noBooks = logOf();
+    await closeAgain(investigationId);
+    const third = await writeReport(root, investigationId, noBooks.log);
+    expect(askedFor(third)).toEqual([endGameText(second), endGameText(second)]);
+    expect(noBooks.detailsOf("INVESTIGATION_REPORT_END_GAME_UNREAD")).toEqual([]);
+
+    // The version in force has none that reads: its older one is told to nobody, and the version says the line.
     await removed(root, `endgame:${inForce}`);
-    for (const alsoGone of [[], [`notebook:${inForce}`, "notebook:first"]]) {
-      for (const part of alsoGone) await removed(root, part);
-      const logged: { event: string; detail: Record<string, unknown> }[] = [];
-      await closeAgain(investigationId);
-      const without = await writeReport(root, investigationId, (event, detail) => { logged.push({ event, detail }); });
-      expect(contractsOf(without.vendors)).toEqual(["report.answer.later.v6", "report.story.v4", "report.answer-check.v5", "report.story-check.v3"]);
-      expect(askedFor(without)).toEqual([undefined, undefined]);
-      expect(logged.filter((entry) => entry.event === "INVESTIGATION_REPORT_END_GAME_UNREAD").map((entry) => entry.detail))
-        .toEqual(alsoGone.length === 0 ? [] : [{ runId: root, code: "END_GAME_NOTEBOOK_UNREAD" }]);
-      const versions = await reportsOf(root);
-      expect(versions.at(-1)).toMatchObject({ state: "READY", advice_line: true });
-      expect(versions.at(-1)).not.toHaveProperty("end_game");
-      expect(versions.slice(0, 2)).toEqual(both.map((version, at) => at === 0 ? version : expect.objectContaining({ end_game: second })));
-    }
+    const unread = logOf();
+    await closeAgain(investigationId);
+    const without = await writeReport(root, investigationId, unread.log);
+    expect(contractsOf(without.vendors)).toEqual(["report.answer.later.v6", "report.story.v4", "report.answer-check.v5", "report.story-check.v3"]);
+    expect(askedFor(without)).toEqual([undefined, undefined]);
+    expect(unread.detailsOf("INVESTIGATION_REPORT_END_GAME_UNREAD")).toEqual([{ runId: root, version: inForce }]);
+    const versions = await reportsOf(root);
+    expect(endGamesOf(versions)).toEqual([first, second, second, null]);
+    expect(versions.map((version) => "advice_line" in version)).toEqual([false, false, false, true]);
   }, 3_600_000);
+
+  it("is told nothing its page withholds; is written with its end game or not at all; and a read the database refuses is tried later, nothing bought", async () => {
+    const root = (await runs.parentOf("v2-report-end-game-kept")).debate.runId;
+    const investigationId = await opened(root);
+    const first = (await runs.servedAnswer(root)).end_game!;
+
+    // A structure that is not the served text's own: the page withholds it, and the report is not told it either.
+    await removed(root, "endgame:first");
+    await written(root, "endgame:first", { ...first, title: "Another copy's plan" });
+    expect(await runs.servedAnswer(root)).not.toHaveProperty("end_game");
+    const other = logOf();
+    await closeAgain(investigationId);
+    const untold = await writeReport(root, investigationId, other.log);
+    expect(contractsOf(untold.vendors)[0]).toBe("report.answer.v6");
+    expect(other.detailsOf("INVESTIGATION_REPORT_END_GAME_UNREAD")).toEqual([{ runId: root, version: "first", code: "TEXT_MISMATCH" }]);
+    await removed(root, "endgame:first");
+    await written(root, "endgame:first", first);
+
+    // Its part cannot be written (one stands under its name): the report is not written either. Once it can, both are.
+    const version = await closeAgain(investigationId);
+    const part = reportEndGamePartOf(investigationReportIdOf(investigationId, version));
+    await written(root, part, { ...first, title: "Not this report's" });
+    const undone = logOf();
+    expect((await closeOnce(investigationId, undone.log)).outcome).toBe("NOT_RECORDED");
+    expect(undone.detailsOf("INVESTIGATION_REPORT_NOT_RECORDED")).toEqual([{ investigationId, reportVersion: version, code: "END_GAME_PARTS_NOT_KEPT" }]);
+    const storedVersions = async () => (await new PostgresInvestigationReportRunnerRepository(database.pool).readOfRun(root))!.reports.map((entry) => entry.report_version);
+    expect(await storedVersions()).toEqual([1]);
+    await removed(root, part);
+    expect(askedFor(await writeReport(root, investigationId))).toEqual([endGameText(first), endGameText(first)]);
+    expect([await storedVersions(), endGamesOf(await reportsOf(root))]).toEqual([[1, 2], [null, first]]);
+
+    // A passing refusal of the database is no answer about the end game: the closing waits for its next try.
+    await closeAgain(investigationId);
+    const down = logOf();
+    vi.spyOn(PostgresPathResultsRepository.prototype, "readEndGame").mockRejectedValueOnce(Object.assign(new Error("test: the connection ended"), { code: "57P01" }));
+    const later = await closeOnce(investigationId, down.log);
+    expect([later.outcome, contractsOf(later.vendors)]).toEqual(["DELAYED", []]);
+    expect(down.detailsOf("INVESTIGATION_REPORT_INPUT_UNREAD")).toEqual([{ runId: root, code: "DATABASE:57P01" }]);
+    expect(down.detailsOf("INVESTIGATION_REPORT_LATE")).toMatchObject([{ failureCode: "INVESTIGATION_REPORT_INPUT_UNREAD", kept: "OPENED" }]);
+    expect(await storedVersions()).toEqual([1, 2]);
+  }, 2_400_000);
 
   it("a debate whose lines name no harm says no line on a version told of none; the page's served answer is not touched by its reports", async () => {
     const root = (await runs.parentOf("v2-report-end-game-recipe")).debate.runId;
