@@ -448,7 +448,7 @@ describe("who sees it, and how it keeps itself up to date", () => {
   });
   it("reads again every 30 seconds in place: what was opened stays open, and nobody is asked to reload", async () => {
     // The page's sentence says these numbers, so they are pinned beside it.
-    expect([RIGHT_NOW_EVERY_MS, RIGHT_NOW_REST_AFTER_MS]).toEqual([30_000, 15 * 60_000]);
+    expect([RIGHT_NOW_EVERY_MS, RIGHT_NOW_REST_AFTER_MS]).toEqual([30_000, 5 * 60_000]);
     vi.useFakeTimers({ now: Date.parse("2026-12-22T12:10:20Z") });
     const api = server(rightNowPage("LINE"), rightNowPage("LIMIT"));
     await mount(api);
@@ -469,7 +469,7 @@ describe("who sees it, and how it keeps itself up to date", () => {
     await mount(api);
     await wait(RIGHT_NOW_REST_AFTER_MS);
     const before = api.calls.length;
-    expect(text("[data-updates]")).toBe("Updates are waiting, because nobody has used this page for 15 minutes. Move the pointer, tap or press a key and they go on.");
+    expect(text("[data-updates]")).toBe("Updates are waiting, because nobody has used this page for 5 minutes. Move the pointer, tap or press a key and they go on.");
     await act(async () => { window.dispatchEvent(new Event("pointermove")); await settle(); });
     expect(api.calls).toHaveLength(before + 1);
     expect(text("[data-updates]")).toBe("It updates by itself every 30 seconds.");

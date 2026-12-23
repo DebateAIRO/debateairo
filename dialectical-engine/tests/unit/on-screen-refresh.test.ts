@@ -4,7 +4,7 @@ import { startOnScreenRefresh } from "../../apps/ui/lib/onScreenRefresh.js";
 
 /* A read repeated only while its panel is on screen, on a clock the test drives. */
 const EVERY = 30_000;
-const REST = 15 * 60_000;
+const REST = 5 * 60_000;
 let visible: DocumentVisibilityState = "visible";
 let stop: () => void = () => {};
 beforeEach(() => {
@@ -59,7 +59,7 @@ describe("a read repeated while its panel is on screen", () => {
     await vi.advanceTimersByTimeAsync(4 * EVERY);
     expect(read).toHaveBeenCalledTimes(1);
   });
-  it("rests after 15 minutes without a sign of use, so it never keeps a forgotten session alive, and wakes with a read at once", async () => {
+  it("rests after 5 minutes without a sign of use, so it never keeps a forgotten session alive, and wakes with a read at once", async () => {
     const { read, onRest } = start();
     await vi.advanceTimersByTimeAsync(REST);
     const before = read.mock.calls.length;
@@ -75,7 +75,7 @@ describe("a read repeated while its panel is on screen", () => {
   });
   it("goes on for as long as somebody uses the page", async () => {
     const { read, onRest } = start();
-    for (let minute = 0; minute < 40; minute += 10) { await vi.advanceTimersByTimeAsync(10 * 60_000); await use(); }
+    for (let minute = 0; minute < 40; minute += 4) { await vi.advanceTimersByTimeAsync(4 * 60_000); await use(); }
     expect(onRest).not.toHaveBeenCalled();
     expect(read).toHaveBeenCalledTimes(80);
   });

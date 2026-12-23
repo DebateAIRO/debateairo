@@ -1057,7 +1057,7 @@
   "staff.rightNow.title": "What is going on right now",
   "staff.rightNow.asOf": "As of {time}, {day}, Bucharest time.",
   "staff.rightNow.updates": "It updates by itself every 30 seconds.",
-  "staff.rightNow.resting": "Updates are waiting, because nobody has used this page for 15 minutes. Move the pointer, tap or press a key and they go on.",
+  "staff.rightNow.resting": "Updates are waiting, because nobody has used this page for 5 minutes. Move the pointer, tap or press a key and they go on.",
   "staff.rightNow.failed": "This could not be read just now. The page tries again by itself every 30 seconds.",
   "staff.rightNow.failedKept": "This could not be read just now. What is shown is from {time}. The page tries again by itself every 30 seconds.",
   "staff.rightNow.locked": "Team tools are locked, so this cannot be read now. It comes back by itself once they are unlocked.",

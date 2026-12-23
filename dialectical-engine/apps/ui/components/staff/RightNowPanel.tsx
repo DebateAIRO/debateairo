@@ -14,8 +14,8 @@ import { RIGHT_NOW as K, rightNowWords, type Named, type RightNowWords } from ".
 
 /** How often the tab reads again while it is on screen. */
 export const RIGHT_NOW_EVERY_MS = 30_000;
-/** With nobody at the page for this long the reads rest: the team session's own idle limit (onScreenRefresh.ts says why). */
-export const RIGHT_NOW_REST_AFTER_MS = 15 * 60_000;
+/** With nobody at the page for this long the reads rest, so a forgotten screen signs out soon after (onScreenRefresh.ts says why). */
+export const RIGHT_NOW_REST_AFTER_MS = 5 * 60_000;
 
 type Kind = "bad" | "warn" | "ok" | "none";
 const ICONS: Readonly<Record<Kind, string>> = {
