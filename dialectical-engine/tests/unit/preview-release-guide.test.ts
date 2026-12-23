@@ -3922,9 +3922,24 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(told).toContain('**What people see while the release before is live.**');
     for (const words of ['shows the headline, the short summary and the paths', 'no "carry on"', 'is not shown there until the new release serves again',
       'Only when there is no summary, or when a dig has written the answer again', 'the whole text under "Read the whole answer"',
-      'health, law or money', 'without the advice line', 'then starts there as an ordinary debate. The wish is dropped without a word']) expect(told, words).toContain(words);
+      'health, law or money', 'without the advice line']) expect(told, words).toContain(words);
     // Its page draws the story's paths, so the guide never says there are none (Fix 1).
     expect(told).not.toMatch(/shows? no paths/u);
+    // A question in line that that release itself starts: it cannot read any of the lines beside it (way-back-end-game.test.ts), not the wish alone.
+    for (const sentence of ['A question that still waits in line and starts there starts as an ordinary debate, when it asked for a thing or is about health, law or money.',
+      'That release cannot read any of the answers saved beside such a question.', 'What the person ticked or typed is still in the question\'s own words.',
+      'What the AIs assumed, what the person cares about most, the wish for a thing and the health, law or money mark are dropped without a word, and they do not come back in that debate.'
+    ]) expect(told, sentence).toContain(sentence);
+    expect(told).not.toContain('The wish is dropped without a word');
+  });
+
+  it('says that questions not started yet and the data download go on working there (way-back-saved-questions.test.ts, saved-questions-finish.test.ts)', () => {
+    const told = flat(wayBackSection);
+    for (const sentence of ['The questions a person has not started yet open there with their paths and the person\'s answers, and "Download my data" works, also with a question left while its paths were still being written.',
+      'Only "What should the answer give you?" is not among the questions shown there.', 'It is there again when the new release serves again, unless the person changed the question on that release meanwhile.'
+    ]) expect(told, sentence).toContain(sentence);
+    // The words of that question are the page's own sample of it.
+    expect(read('tools/v4-mock-api/start-step.ts')).toContain('text: "What should the answer give you?"');
   });
 
   it('opening again: look first; the old release\'s files usually say open already, so no ASKS_OPEN and never ASKS_CLOSE', () => {
@@ -3957,6 +3972,27 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(mainSite).toContain('(they are recorded failed and shown as "not started")');
     // The 7.5 hours are the switch's own (27,000 s, said with SB13).
     expect(guide).toContain('switch + 27,000 s');
+  });
+
+  it('says that the first upload comes up with results on, and that with results off the ask screen still offers a thing', async () => {
+    const told = flat(policy);
+    for (const sentence of ['**The first upload with this release comes up with results on:** the upload\'s own version carries the policy, and no step of the upload can say off.',
+      'Off comes only after the upload, with "Changing debate settings without an upload".',
+      'The switch does not reach the ask screen.', 'With results off it still asks what the answer should give and may offer a thing, such as a complete recipe.',
+      'The person who picks it then gets an ordinary answer, and nothing tells them so.']) expect(told, sentence).toContain(sentence);
+    // What makes them true. A version this code publishes is on unless its row says `endGame: false`.
+    const { policyWritesEndGame, withEndGamePolicy } = await import('../../packages/register/src/debate-shape-policy.js');
+    const { debateShapePolicyStartValues } = await import('../../packages/register/src/index.js');
+    const { endGameAttackers: _attackers, ...before } = debateShapePolicyStartValues();
+    expect(policyWritesEndGame(before)).toBe(false);
+    expect(policyWritesEndGame(withEndGamePolicy(before))).toBe(true);
+    expect(policyWritesEndGame(withEndGamePolicy({ ...before, endGame: false }))).toBe(false);
+    // The page always asks for the outcome question, and the server answers what the page asked for, whatever the settings say.
+    expect(read('apps/ui/lib/v4/useAskClarify.ts')).toContain('contractClient.clarifyAsk({ ...body, with_outcome: true }, controller.signal)');
+    const api = read('apps/api/src/index.ts');
+    const route = api.slice(api.indexOf('if (body.data.join_only === true) return reply.send(AskClarifyResponseSchema'));
+    expect(route.slice(0, route.indexOf('return reply.send(answer)'))).toContain('body.data.with_outcome === true ? await reader.read(');
+    expect(read('apps/api/src/ask-clarify.ts')).not.toMatch(/policyWritesEndGame|endGameAttackers|debateShapePolicy/u);
   });
 
   it('says what the switch does, what one company\'s debate says, and that the translations come first', () => {

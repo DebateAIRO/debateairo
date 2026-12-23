@@ -5116,6 +5116,10 @@ never a failure.
 ordinary answer. A debate that has a result keeps it, and a dig on it still writes the whole answer again and is
 priced for that, whichever way the switch stands. A question that waited in line during the change keeps the side it
 was asked on.
+- **The first upload with this release comes up with results on:** the upload's own version carries the policy, and no
+  step of the upload can say off. Off comes only after the upload, with "Changing debate settings without an upload".
+- **The switch does not reach the ask screen.** With results off it still asks what the answer should give and may offer
+  a thing, such as a complete recipe. The person who picks it then gets an ordinary answer, and nothing tells them so.
 
 | When | What | Its check |
 |---|---|---|
@@ -8442,8 +8446,14 @@ stop and 25 minutes after that it is stopped. Which script depends on where the 
 - An answer about health, law or money is shown without the advice line.
 - A report of a debate argued by the AIs of one company may read as a report that could not be written, because that
   release does not know the new grey mark on its points.
-- A question for a thing that still waits in line then starts there as an ordinary debate. The wish is dropped without a
-  word, because that release cannot read it, and it does not come back.
+- A question that still waits in line and starts there starts as an ordinary debate, when it asked for a thing or is about
+  health, law or money. That release cannot read any of the answers saved beside such a question. What the person ticked
+  or typed is still in the question's own words. What the AIs assumed, what the person cares about most, the wish for a
+  thing and the health, law or money mark are dropped without a word, and they do not come back in that debate.
+- The questions a person has not started yet open there with their paths and the person's answers, and "Download my data"
+  works, also with a question left while its paths were still being written. Only "What should the answer give you?" is
+  not among the questions shown there. It is there again when the new release serves again, unless the person changed the
+  question on that release meanwhile.
 
 The rest is back when the new release serves again: nothing stored is lost.
 
