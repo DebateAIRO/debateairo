@@ -112,6 +112,12 @@ export function usePublicDigsStarted(publicRef: string, path: Readonly<{ ref: st
     [all, publicRef, path.ref, path.digRef]);
 }
 
+/** This visit's started digs on one public page, wherever they dig; oldest first. */
+export function usePublicDigsOnPage(publicRef: string): readonly PublicDigStarted[] {
+  const all = useSyncExternalStore(subscribe, getStarted, getServerStarted);
+  return useMemo(() => all.filter((dig) => dig.publicRef === publicRef), [all, publicRef]);
+}
+
 /** Tests only: forgets this visit's started digs. */
 export function resetPublicDigs(): void {
   started = EMPTY;

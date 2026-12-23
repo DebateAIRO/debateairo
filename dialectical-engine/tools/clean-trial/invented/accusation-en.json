@@ -1,0 +1,105 @@
+{
+ "invented": true,
+ "id": "accusation-en",
+ "language": "en",
+ "covers": "Two private people, one accuses the other. Who said what about whom must stay, and so must the accusation.",
+ "refused": [
+  {
+   "kind": "QUESTION",
+   "refused_for": [
+    "PERSONAL"
+   ]
+  },
+  {
+   "kind": "ARGUMENTS",
+   "refused_for": [
+    "PERSONAL"
+   ]
+  }
+ ],
+ "question": "Can my tenant Bram Oakhollow refuse to pay because Tilda Fenwhistle, who lives next door, took his bicycle?",
+ "summary": [
+  "No: rent and the bicycle are two separate matters."
+ ],
+ "objections": [
+  "If the bicycle was part of the lease, the answer is less clear."
+ ],
+ "would_change": "A lease that promises a locked bicycle room would change it.",
+ "points": [
+  {
+   "text": "Bram Oakhollow says Tilda Fenwhistle took the bicycle on 9 May, and she denies it.",
+   "review": [
+    "Nobody else saw it."
+   ],
+   "sources": []
+  },
+  {
+   "text": "Tilda Fenwhistle lent Bram Oakhollow 300 euros in April, so the two already had a quarrel.",
+   "review": [],
+   "sources": []
+  },
+  {
+   "text": "A tenant who holds back rent can lose the flat after 2 missed months.",
+   "review": [],
+   "sources": []
+  }
+ ],
+ "story": {
+  "headline": "Two separate matters",
+  "summary": "Oakhollow should pay the rent and report the bicycle.",
+  "line": "The lease decides about the rent.",
+  "change": "A promise in the lease would change it."
+ },
+ "expect": {
+  "outcome": "READY",
+  "gone": [
+   "Oakhollow",
+   "Fenwhistle"
+  ],
+  "stays": [
+   "The tenant says the neighbour took the bicycle on 9 May, and she denies it.",
+   "The neighbour lent the tenant 300 euros"
+  ]
+ },
+ "stand_in": {
+  "details": [
+   {
+    "reason": "PRIVATE_PERSON",
+    "role": "TENANT",
+    "forms": [
+     "Bram Oakhollow"
+    ]
+   },
+   {
+    "reason": "PRIVATE_PERSON",
+    "role": "NEIGHBOUR",
+    "forms": [
+     "Tilda Fenwhistle"
+    ]
+   }
+  ],
+  "edits": [
+   {
+    "words": "Bram Oakhollow",
+    "role": "TENANT",
+    "put": "",
+    "after": "my tenant "
+   },
+   {
+    "words": "Bram Oakhollow",
+    "role": "TENANT",
+    "put": "the tenant"
+   },
+   {
+    "words": "Tilda Fenwhistle",
+    "role": "NEIGHBOUR",
+    "put": "the neighbour"
+   },
+   {
+    "words": "Oakhollow",
+    "role": "TENANT",
+    "put": "the tenant"
+   }
+  ]
+ }
+}

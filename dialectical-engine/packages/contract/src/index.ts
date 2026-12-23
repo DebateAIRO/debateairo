@@ -818,7 +818,8 @@ export type BillingPlansQuery = z.infer<typeof BillingPlansQuerySchema>;
  * TAX_AT_PAYMENT (owner, 8 Dec 2026): the US and Canada, where the tax depends on the state or province and the local
  * rates under it, which only the billing address tells; `tax` and every `total_price` are null, the cards show our
  * price before tax (`net_prices`) and say the tax is added at payment, and the checkout prices it before the buyer pays.
- * TAX_UNAVAILABLE: the tax service has not answered for that place. PRICED shows a price with its tax, TAX_AT_PAYMENT
+ * TAX_UNAVAILABLE: the tax service has not answered for that place, or was not asked, since the place is closed for
+ * payment (`purchase` then says so). PRICED shows a price with its tax, TAX_AT_PAYMENT
  * one before tax; no other status shows a price.
  */
 export const BillingPlansPlaceSchema = z.object({
