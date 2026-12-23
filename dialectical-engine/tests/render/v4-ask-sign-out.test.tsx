@@ -46,7 +46,7 @@ vi.mock("@/lib/api", () => {
 });
 
 import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
-import { announceSessionChange } from "../../apps/ui/components/support/sessionChange.js";
+import { announceSessionChange, installSessionChangeReceiver } from "../../apps/ui/components/support/sessionChange.js";
 import { endSession } from "../../apps/ui/lib/endSession.js";
 import { resetTabKept } from "../../apps/ui/lib/v4/tabKept.js";
 import { freshTab } from "../support/v4-tab-kept.js";
@@ -156,6 +156,32 @@ describe("the question's words after a sign-out", () => {
     await elsewhere(null);
     expect(everything()).not.toContain(his);
     expect(box().value).toBe("");
+  });
+
+  it("words only typed, with no Next: gone too when another person takes the first one's place in one go, or the browser brings the page back after a sign-out", async () => {
+    const ways: readonly (readonly [string, string | null, () => void])[] = [
+      ["another person at once", "ion", () => { announceSessionChange(); }],
+      ["brought back", null, () => { window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })); }]
+    ];
+    const uninstall = installSessionChangeReceiver();
+    for (const [how, who, happens] of ways) {
+      freshTab();
+      server.who = "maria";
+      await mount();
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box(), Q);
+        box().dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await settle();
+      expect(window.sessionStorage, how).toHaveLength(0);
+      server.who = who;
+      await act(async () => { happens(); });
+      await settle();
+      expect(everything(), how).not.toContain(Q);
+      expect(box().value, how).toBe("");
+      await leave();
+    }
+    uninstall();
   });
 
   it("signed out while the tab showed nothing of the site: a page opened from its history has no words, for no one and for the next person", async () => {
