@@ -5534,7 +5534,8 @@ waited an hour, once a day while it lasts, and once that it is over if an email 
   handed to one caller. An email known to have failed is handed out again (five times in all); one whose sender stopped in between is not,
   because it may have gone out.
 - `core.read_waiting_line_counts(at)`, new, read only: what waits in 0083's line for anything but its own person, by reason. A run that waits
-  for its own person (PERSON) is left out, and so is one whose funding is held while its person's account is under a security hold.
+  for its own person (PERSON) is left out, and so is one whose funding is held while its person's account is under a security hold. A run that
+  waited for its own person first counts from the first other reason after that, not from when it entered the line.
 - A new kind of waiting work needs no step: it calls the same functions with its own kind. The times are the caller's too
   (`apps/api/src/work-alarms.ts`).
 - Its behaviour on real rows: `tests/integration/waiting-alarms-0282.test.ts`.

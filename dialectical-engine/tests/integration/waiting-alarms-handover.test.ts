@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import type { PersonWindow } from "@debateai/budget";
 import type { AskRequest, Session } from "@debateai/contract";
-import { EntitlementRepository, PostgresWorkAlarmRepository, configureContentEncryption, contentCipherFor, migrate } from "@debateai/db";
+import { EntitlementRepository, PostgresWorkAlarmRepository, RunWaitRepository, configureContentEncryption, contentCipherFor, migrate } from "@debateai/db";
 import { WorkAlarms, waitingLineSources } from "../../apps/api/src/work-alarms.js";
 import { ContentCipher, FileRunContentKeyStore, FileUserDekStore, generateDek, loadKek } from "../../packages/crypto/src/index.js";
 import { inAccountRequest, provisionRlsLogins, seedLiveSession, type ApiTestPools, type RlsLogins } from "../support/rls-logins.js";
@@ -131,7 +131,12 @@ it("counts a wait that meets an upload, an undone one and a second one as one wa
     for (let minute = 4; minute <= 80; minute += 1) {
       now = at(minute);
       const change = switches.get(minute);
-      if (change !== undefined) { await switchTo(...change); current = change[0]; }
+      if (change !== undefined) {
+        await switchTo(...change);
+        current = change[0];
+        // The release that comes looks at each and writes its reason again: that begins no new wait.
+        for (const run of [debate, dig]) await new RunWaitRepository(pools.runtime).recordReason(database.pool as never, run, { waitsFor: "SITE", personRecheckAt: null, at: now });
+      }
       if (minute === 65) siteFull = false;
       await api(current).wakeWaitingRuns();
       await loops.get(current)!.pass();

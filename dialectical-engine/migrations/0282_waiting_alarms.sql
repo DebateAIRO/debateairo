@@ -194,7 +194,9 @@ $$;
 -- [{reason, debates, digs, people, oldest_since, run_id}] of what waits in 0083's line at p_at for anything but its own person: SITE (the
 -- site's day is used up, or the line ahead), SITE_BUSY (every place is taken), SWITCHING (a release switch), AIS (busy AIs, once the line can
 -- say so), NONE (no reason written yet), OTHER. run_id is the one that has waited longest. Left out: a run that waits for its own person
--- (PERSON), and one whose funding is held while its person's account is under a security hold, which the line passes over as well. Reads only.
+-- (PERSON), and one whose funding is held while its person's account is under a security hold, which the line passes over as well. A run waits
+-- since it entered the line; one that waited for its own person first, since the first other reason written after that, so that days in line
+-- for a quota never read as a wait of the site's. Reads only.
 CREATE OR REPLACE FUNCTION core.read_waiting_line_counts(p_at timestamptz) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 BEGIN
@@ -202,13 +204,17 @@ BEGIN
   RETURN (SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('reason', counted.reason, 'debates', counted.debates, 'digs', counted.digs,
       'people', counted.people, 'oldest_since', counted.oldest_since, 'run_id', counted.run_id) ORDER BY counted.reason), '[]'::jsonb)
     FROM (SELECT line.reason, pg_catalog.count(*) FILTER (WHERE NOT line.dig) AS debates, pg_catalog.count(*) FILTER (WHERE line.dig) AS digs,
-        pg_catalog.count(DISTINCT line.person) AS people, pg_catalog.min(line.waiting_since) AS oldest_since,
-        (pg_catalog.array_agg(line.run_id ORDER BY line.waiting_since, line.run_id))[1] AS run_id
-      FROM (SELECT wait.run_id, wait.waiting_since, COALESCE(identity.run_is_dig(wait.run_id), false) AS dig,
+        pg_catalog.count(DISTINCT line.person) AS people, pg_catalog.min(line.since) AS oldest_since,
+        (pg_catalog.array_agg(line.run_id ORDER BY line.since, line.run_id))[1] AS run_id
+      FROM (SELECT wait.run_id, held.since, COALESCE(identity.run_is_dig(wait.run_id), false) AS dig,
           COALESCE(wait.owner_ref::text, wait.legacy_asker_id) AS person,
           CASE WHEN wait.waits_for IS NULL THEN 'NONE' WHEN wait.waits_for IN ('AIS','SITE','SITE_BUSY','SWITCHING') THEN wait.waits_for ELSE 'OTHER' END AS reason
         FROM core.run_waiting_v AS wait
-        WHERE wait.waiting_since <= p_at AND wait.waits_for IS DISTINCT FROM 'PERSON'
+        LEFT JOIN LATERAL (SELECT reason.recorded_at, reason.reason_id FROM core.run_wait_reason AS reason
+          WHERE reason.run_id = wait.run_id AND reason.waits_for = 'PERSON' ORDER BY reason.recorded_at DESC, reason.reason_id DESC LIMIT 1) AS person ON true
+        CROSS JOIN LATERAL (SELECT CASE WHEN person.reason_id IS NULL THEN wait.waiting_since ELSE (SELECT pg_catalog.min(reason.evaluated_at)
+          FROM core.run_wait_reason AS reason WHERE reason.run_id = wait.run_id AND (reason.recorded_at, reason.reason_id) > (person.recorded_at, person.reason_id)) END AS since) AS held
+        WHERE held.since <= p_at AND wait.waits_for IS DISTINCT FROM 'PERSON'
           AND NOT EXISTS (SELECT 1 FROM billing.run_charge_scope AS funding WHERE funding.run_id = wait.run_id AND funding.funding_kind = 'INTERNAL'
             AND billing.read_internal_run_state(wait.run_id) = 'HELD')) AS line
       GROUP BY line.reason) AS counted);
@@ -256,7 +262,7 @@ BEGIN
   END LOOP;
   SELECT pg_catalog.pg_get_userbyid(p.proowner) INTO STRICT v_owner FROM pg_catalog.pg_proc AS p
     WHERE p.oid = 'core.read_waiting_line_counts(timestamptz)'::regprocedure;
-  FOREACH v_name IN ARRAY ARRAY['core.run_waiting_v','core.run_wait','core.run','billing.run_charge_scope'] LOOP
+  FOREACH v_name IN ARRAY ARRAY['core.run_waiting_v','core.run_wait','core.run_wait_reason','core.run','billing.run_charge_scope'] LOOP
     IF NOT pg_catalog.has_table_privilege(v_owner, v_name, 'SELECT')
       OR (SELECT c.relrowsecurity AND c.relowner <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = v_owner)
           AND NOT (SELECT r.rolbypassrls OR r.rolsuper FROM pg_catalog.pg_roles AS r WHERE r.rolname = v_owner)

@@ -210,11 +210,26 @@ describe("the real waiting line", () => {
       await seed.query("COMMIT");
     } catch (error) { await seed.query("ROLLBACK"); throw error; } finally { seed.release(); }
   }
-  const because = (runId: string, reason: string) => database.pool.query(
-    "INSERT INTO core.run_wait_reason(reason_id, run_id, evaluated_at, waits_for, person_recheck_at) VALUES (gen_random_uuid(),$1,now(),$2,CASE WHEN $2='PERSON' THEN now() + interval '1 day' END)", [runId, reason]);
+  const because = (runId: string, reason: string, when = new Date()) => database.pool.query(
+    "INSERT INTO core.run_wait_reason(reason_id, run_id, evaluated_at, waits_for, person_recheck_at) VALUES (gen_random_uuid(),$1,$3,$2,CASE WHEN $2='PERSON' THEN now() + interval '1 day' END)", [runId, reason, when]);
   /** Every table of the line and its work, whole. */
   const everything = async () => JSON.stringify(await Promise.all(["core.run", "core.run_wait", "core.run_wait_start", "core.run_wait_reason", "core.work_item", "ledger.model_spend_hold", "ledger.model_spend", "ledger.ledger_entry"]
     .map(async (table) => (await database.pool.query(`SELECT to_jsonb(whole) AS line FROM ${table} AS whole ORDER BY to_jsonb(whole)::text`)).rows)));
+
+  it("counts a run that first waited ten hours for its person's quota from when the site began to hold it, not from when it entered the line", async () => {
+    const run = await waitingRun(at(-600), "PERSON", "leo");
+    expect(await rows.waitingLine(at(5))).toEqual([]);
+    await because(run, "SITE", at(6));
+    expect(await rows.waitingLine(at(5))).toEqual([]);
+    await because(run, "SITE_BUSY", at(9));
+    expect(await rows.waitingLine(at(12))).toEqual([{ reason: "SITE_BUSY", debates: 1, digs: 0, people: 1, oldestSince: at(6), runId: run }]);
+    // Its person's quota is full again, and then the site holds it once more.
+    await because(run, "PERSON", at(20));
+    expect(await rows.waitingLine(at(21))).toEqual([]);
+    await because(run, "SITE", at(25));
+    expect((await rows.waitingLine(at(30)))[0]).toMatchObject({ reason: "SITE", oldestSince: at(25) });
+    await database.pool.query("INSERT INTO core.run_wait_start(run_id, started_at) VALUES ($1,$2)", [run, at(31)]);
+  });
 
   it("counts every reason but the person's own quota, by reason, changes nothing, and tells the team of the site's own holds", async () => {
     const oldest = await waitingRun(at(0), "SITE_BUSY", "ana");

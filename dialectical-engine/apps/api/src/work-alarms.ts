@@ -105,7 +105,8 @@ const NOTHING: WaitingDebates = Object.freeze({ items: 0, oldestSince: null, run
  *                         that puts debates back in line for them. That count wins, because such a run can read PERSON in the line.
  *   DEBATES_HELD_BY_SITE  waits for the site itself: its day is used up or the line ahead (SITE), every place is taken (SITE_BUSY),
  *                         another release takes over (SWITCHING), or nobody has written why (NONE).
- * A debate that waits for its own person's quota or places (PERSON) is no alarm: the line leaves it out.
+ * A debate that waits for its own person's quota or places (PERSON) is no alarm: the line leaves it out. Both count a wait from when it began
+ * for this reason: time spent in line for a quota before it is never part of it.
  */
 export function waitingLineSources(input: Readonly<{
   readLine: (now: Date) => Promise<readonly WaitingLineCount[]>;
