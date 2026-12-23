@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AnswerSchema, DebateResultSchema, type Answer, type AnswerStory } from "@debateai/contract";
+import { AnswerSchema, RunProjectionSchema, type Answer, type AnswerStory } from "@debateai/contract";
 import {
   STORY_FIXTURE_ANSWER,
   STORY_FIXTURE_FLOOR_ANSWER,
@@ -7,6 +7,7 @@ import {
   storyFixtureEdge,
   storyFixtureNode
 } from "../../apps/ui/lib/v3/storyFixture.js";
+import * as storyFixtures from "../../apps/ui/lib/v3/storyFixture.js";
 import { addCounts, countTrust, emptyCounts, fellPositionsOf, pointsOf } from "../../apps/ui/lib/v4/trust.js";
 import {
   buildV4Map,
@@ -16,11 +17,11 @@ import {
   findPath,
   openQuestionsOf,
   storyReadFailed,
-  uniqueOpenQuestions
+  uniqueOpenQuestions,
+  v4FailedWritingPaths
 } from "../../apps/ui/lib/v4/mapModel.js";
 import { unreadableStory } from "../../apps/ui/lib/v4/load.js";
-import { v4ResultOf } from "../../apps/ui/lib/v4/resultModel.js";
-import { RESULT_SCENES } from "../../tools/v4-mock-api/seed.js";
+import { createSeed, END_GAME_FAILED, END_GAME_SCENES, endGameAnswerOf, endGameFailedRunOf } from "../../tools/v4-mock-api/seed.js";
 import type { V4Map, V4OpenQuestion } from "../../apps/ui/lib/v4/types.js";
 
 /** V4 initial (2026-10-28): the B1 data model — trust words, paths, open questions and the one star (+ fix wave 1). */
@@ -419,34 +420,56 @@ describe("the one star", () => {
   });
 });
 
-describe("the result the debate built (intent first, part 3b, Task 2)", () => {
-  const recipe = DebateResultSchema.parse(RESULT_SCENES[0].result);
-  const withResult = AnswerSchema.parse({ ...STORY_FIXTURE_ANSWER, result: recipe });
+describe("a debate whose answer is the thing asked for (the end game): what each path decides", () => {
+  const recipe = END_GAME_SCENES.find((one) => one.key === "RECIPE")!;
+  const dug = END_GAME_SCENES.find((one) => one.key === "DUG")!;
+  const seed = createSeed(storyFixtures);
+  const answer = AnswerSchema.parse(endGameAnswerOf(seed, recipe));
+  const mapOf = (value: Answer) => buildV4Map({ runId: "r", answer: value, story: null });
 
-  it("an answer with a result maps it, in the debate's language", () => {
-    const map = buildV4Map({ runId: "r", answer: withResult, story: storyFixture("READY"), language: "en" });
-    expect(map.result).toEqual(v4ResultOf(recipe, "en"));
-    expect(map.result!.parts[0]!.lines[0]!.row).toEqual({ name: "Strong flour", amount: "250 g" });
-    // The page does not know the language: the result's AI text takes its direction from its own words.
-    expect(buildV4Map({ runId: "r", answer: withResult, story: storyFixture("READY") }).result!.lang).toBeUndefined();
-    expect(buildV4Map({ runId: "r", answer: withResult, story: storyFixture("READY"), language: null }).result!.lang).toBeUndefined();
+  it("each path carries its question and what it settled, one item to a line", () => {
+    const paths = mapOf(answer).paths;
+    expect(paths.map((path) => path.branch!.decides?.question)).toEqual(recipe.paths.map((path) => path.question));
+    expect(paths[0]!.branch!.decides!.settled).toEqual(recipe.paths[0]!.settled!.split("\n"));
+    expect(paths[0]!.branch!.decides!.settled[0]).toBe("Strong flour: 500 g");
+    expect(paths.at(-1)!.branch!.decides!.settled).toEqual([]);
   });
 
-  it("an answer with no result gives null, and every other member is the same as with one", () => {
-    const story = storyFixture("READY");
-    const plain = buildV4Map({ runId: "r", answer: STORY_FIXTURE_ANSWER, story, language: "en" });
-    expect(plain.result).toBeNull();
-    const { result: _with, ...others } = buildV4Map({ runId: "r", answer: withResult, story, language: "en" });
-    const { result: _none, ...today } = plain;
-    expect(others).toEqual(today);
-    // The language changes nothing else either.
-    const { result: _unknown, ...unknown } = buildV4Map({ runId: "r", answer: STORY_FIXTURE_ANSWER, story });
-    expect(unknown).toEqual(today);
+  it("a path a dig rewrote keeps its question and no longer says what it settled; the others do", () => {
+    const paths = mapOf(AnswerSchema.parse(endGameAnswerOf(seed, dug))).paths;
+    const at = Number(dug.dug!.path_id.slice(1)) - 1;
+    expect(paths[at]!.branch!.decides).toEqual({ question: dug.paths[at]!.question, settled: [] });
+    expect(paths.some((path) => (path.branch!.decides?.settled.length ?? 0) > 0)).toBe(true);
   });
 
-  it("the maps drawn while a debate runs or is about to have none", () => {
-    expect(buildV4PendingMap({ questionLine: "Q", paths: [] }).result).toBeNull();
-    expect(buildV4RunMap({ runId: "r", run: { run_ref: "r", question_line: "Q", state: "RUNNING", terminal_reason: null, hold_until: null,
-      path_progress: [] } as never })!.result).toBeNull();
+  it("an answer with no structure gives the same map without that member, and no map carries the older result", () => {
+    const { end_game: _structure, ...plain } = answer;
+    const today = mapOf(AnswerSchema.parse(plain));
+    expect(today.paths.every((path) => !("decides" in path.branch!))).toBe(true);
+    const withOut = mapOf(answer).paths.map(({ branch, ...path }) => {
+      const { decides: _decides, ...own } = branch!;
+      return { ...path, branch: own };
+    });
+    expect(withOut).toEqual(today.paths);
+    expect(today).not.toHaveProperty("result");
+    expect(buildV4PendingMap({ questionLine: "Q", paths: [] })).not.toHaveProperty("result");
+  });
+
+  it("a debate whose writing failed keeps its paths; any other failure, and any run that has not failed, gives none", () => {
+    const run = RunProjectionSchema.parse(endGameFailedRunOf());
+    const paths = v4FailedWritingPaths(run)!;
+    expect(paths.map((path) => path.branch!.title)).toEqual(END_GAME_FAILED.paths.map((path) => path.title));
+    expect(paths[0]!.branch!.decides!.settled).toEqual(END_GAME_FAILED.paths[0]!.settled!.split("\n"));
+    expect(v4FailedWritingPaths({ ...run, terminal_reason: "RUNNER_EXECUTION_FAILED:PROVIDER_CALL_FAILED" })).toBeNull();
+    expect(v4FailedWritingPaths({ ...run, state: "RUNNING", terminal_reason: null })).toBeNull();
+    const { branches: _branches, ...bare } = run;
+    expect(v4FailedWritingPaths(bare)).toBeNull();
+    // Only one company's AIs took part: no path says "Sure", as on its map.
+    const oneCompany = v4FailedWritingPaths({ ...run, one_company: true })!;
+    expect(paths.map((path) => path.trust)).toContain("SURE_FOR_CASE");
+    expect(oneCompany.map((path) => path.trust)).toEqual(paths.map(() => "STILL_ARGUED"));
+    expect(oneCompany[0]!.branch!.decides).toEqual(paths[0]!.branch!.decides);
+    // The map itself still draws nothing for a failed run.
+    expect(buildV4RunMap({ runId: "r", run })).toBeNull();
   });
 });

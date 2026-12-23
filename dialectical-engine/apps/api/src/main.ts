@@ -53,12 +53,18 @@ import { DIG_BRIEF_ROUTE_POLICY, createDigBrief, digBriefTransportFor } from "./
 // V4 start step, Task 31: the step before Start (Tasks 26–30), composed below on the preview route.
 import { createStartCharges } from "./start-step/charge.js";
 import { startStepKeyFrom } from "./start-step/signing.js";
+import { LiveLineEngine } from "./live/engine.js";
+import { LiveLineSlots, liveLineLimitsFrom } from "./live/limits.js";
+import { PostgresLiveMarksRepository, PostgresLiveSessionReader } from "./live/marks.js";
+import { liveTokenKeyFrom } from "./live/token.js";
 import { createStartStep, startStepRouteOf } from "./start-step/step.js";
 // V4 start step, Task 36: the one chosen paths store, for the AskApplication and the API.
 import { PostgresStartPathsStore } from "@debateai/db";
 // V4 start step, Task 56b: Task 53a's counts of a public debate's report versions, for the person's own closings of it.
 import { PostgresOwnClosingsReader } from "@debateai/db";
+import { onePassAtATime } from "../../../packages/db/src/one-pass.js";
 import { RunRepository as ReportRunRepository, withOwnerAskAdmissionLease as withReportRunAdmissionLease } from "@debateai/db";
+import { createStartGates } from "./start-step/gates.js";
 import { createStartTransport } from "./start-step/transport.js";
 import { continuedRunWake, runHandoverOf } from "./month-pause.js";
 // V4 start step, Task 57f: Continue on a failed debate, and the room for the rest.
@@ -222,9 +228,9 @@ import { SessionService } from "./sessions.js";
 import { StaffWebAuthnService } from "./staff/webauthn.js";
 import { StaffAccessService } from "./staff/access.js";
 import { createStaffRuntime } from "./staff/runtime.js";
-import { PostgresPublicationApplication, buildPublicDebateBody, type FreeEndCheck } from "./publications.js";
+import { PostgresPublicationApplication, buildPublicDebateBody, type FreeEndCheck, type PublicEndGameReader } from "./publications.js";
 import { PUBLIC_REVIEW_PURGE_EVERY_MS, sweepPublicReviewPurge } from "./public-flag.js";
-import { FREE_PUBLICATION_STORY_WAIT_MS, PUBLIC_PAGE_SWEEP_DEFAULTS, backedOffContentCheck, checksInTurn, freeSweepCursor, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage } from "./public-tree.js";
+import { FREE_PUBLICATION_STORY_WAIT_MS, PUBLIC_PAGE_SWEEP_DEFAULTS, backedOffContentCheck, checksInTurn, freeSweepCursor, publicPageSweepMemory, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage } from "./public-tree.js";
 import { closedCopyErasureOf, copyNoticeRepositoryOf, privateCopyEraseOf, privateCopyPortsOf } from "./private-copy.js";
 import { CopyNoticeReconciler } from "./copy-notices.js";
 import { createPublicationReviewStaffService } from "./publication-review/staff.js";
@@ -242,7 +248,7 @@ import { gateStatePortsOf } from "./staff/gates.js";
 import { createToolsUnlockSocketPoke } from "./staff/tools-unlock.js";
 import { openedReplyOf } from "./staff/ai-work-read.js";
 import type { FailedTaskSealedValue } from "./staff/failed-task-door.js";
-import { PublicationReviewRefusal, PublicationReviewRepository, SynthesisCheckRepository, originVersionOf, readSynthesisTexts, synthesisCheckWindowMs, synthesisTextOf, verdictOfRecord } from "@debateai/serve";
+import { PublicationReviewRefusal, PublicationReviewRepository, SynthesisCheckRepository, originVersionOf, postgresEndGameReadPorts, readAdviceLine, readSynthesisTexts, synthesisCheckWindowMs, synthesisTextOf, verdictOfRecord } from "@debateai/serve";
 import { ownerSession, readOwnerAnswer } from "./owner-read.js";
 import { SynthesisCheckWorker } from "./synthesis-check/worker.js";
 import type { SynthesisCheckDeps } from "./synthesis-check/check.js";
@@ -264,7 +270,7 @@ import { MapChoiceRepository } from "@debateai/map";
 import { RepositoryAnswerMapViewApplication, runOwnerCheckFrom } from "./map-views.js";
 import { accountMemoryStoreFrom } from "./account-memory.js";
 // V4 start step, Task 39e: the questions not started yet, 0162's store of rows and the service over it and the question keys.
-import { savedQuestionStoreFrom } from "./saved-questions/store.js";
+import { readActiveAccountOf, savedQuestionStoreFrom } from "./saved-questions/store.js";
 import { createSavedQuestionService, savedQuestionOpener } from "./saved-questions/service.js";
 import { StoryRepository } from "@debateai/story";
 import { SendmailRecoveryEmailMailSender, SendmailEmailChangeMailSender, SendmailMailSender, SendmailSecurityNotificationSender, TemplatedMailSender } from "./mail-channel.js";
@@ -1179,8 +1185,9 @@ const runKeyStore = boot.runSync("run-content-key-store", () =>
   ));
 // V4 start step, Task 39e (saved questions spec 2026-11-04 §3.1; owner answer S4 A): each question not started yet has a key of its own,
 // wrapped by the person's user key exactly as a debate's run key is, in its own saved-questions/ folder under the same root. It opens a
-// key only with the caller's own { userId, ownerRef } (the session's, or the export claim's), so it looks no owner up: no cross-account
-// site. The account closing, the saved-question service and the data export all use this one store.
+// key only with the caller's own { userId, ownerRef } (the session's, the export claim's, or the account startResumeTick finishes a stopped
+// reading for), so it looks no owner up itself: no cross-account site. The account closing, the saved-question service and the data export
+// all use this one store.
 const savedQuestionKeys = boot.runSync("saved-question-key-store", () => new FileSavedQuestionKeyStore(environment.USER_DEK_STORE_PATH, dekStore));
 if (environment.CONTENT_ENCRYPTION_ENABLED === "true") {
   configureContentEncryption(pool, new ContentCipher(runKeyStore));
@@ -1552,6 +1559,11 @@ const mapViews = new RepositoryAnswerMapViewApplication(
   new MapChoiceRepository(pool),
   runOwnerCheckFrom((text, values) => pool.query<{ owned?: boolean; run_id?: string }>(text, values))
 );
+// Stage 1, Task 13: the end game a debate goes public with, its first version's (0280), and whether it asked for a thing at all.
+const publicEndGames: PublicEndGameReader = Object.freeze({
+  readEndGame: (runId: string, version: "first") => new PostgresPathResultsRepository(pool).readEndGame(runId, version),
+  runHasEndGame: (runId: string) => new PostgresPublicPageRepository(pool).runHasEndGame(runId)
+});
 const publicationKeyCustody = publicationCipher === undefined || !publicationCustody.cleanup
   ? undefined
   : new PostgresPublicationApplication(
@@ -1571,12 +1583,14 @@ const publicationKeyCustody = publicationCipher === undefined || !publicationCus
         readReportOutcomes: (publicationRef) => new PostgresPublicPageRepository(pool).readReportOutcomes(publicationRef),
         readOverlay: (publicationRef) => new PostgresPublicReviewRepository(pool).readOverlay(publicationRef),
         isHeld: (publicationRef) => new PostgresPublicReviewRepository(pool).isHeld(publicationRef),
-        // Migration 0276: the result the debate had when it went public, beside its first copy (debateai_runtime's, as readReports).
+        // Migration 0281: the pieces beside the page's copies, its end game and its advice flag (debateai_runtime's, as readReports).
         readResult: (publicationRef) => new PostgresPublicPageRepository(pool).readResult(publicationRef),
-        recordResult: (publicationRef, ownerRef, content) => new PostgresPublicPageRepository(pool).recordResult(publicationRef, ownerRef, content)
+        recordResult: (publicationRef, ownerRef, first, advice) => new PostgresPublicPageRepository(pool).recordResult(publicationRef, ownerRef, first, advice),
+        runHasEndGame: publicEndGames.runHasEndGame
       },
       // NV-07: a detected restore holds public reads until the owner releases the hold.
-      () => restoreFence?.publicReadsHeld() ?? false
+      () => restoreFence?.publicReadsHeld() ?? false,
+      publicEndGames
     );
 // Public routes only when publication is served (NV-11); custody alone never serves a debate.
 const publications = environment.PUBLICATION_ENABLED === "true" ? publicationKeyCustody : undefined;
@@ -2135,7 +2149,7 @@ const publicationReviewStaff = createPublicationReviewStaffService({
           owner: { userId: opened.ownerUserId, ownerRef: opened.ownerRef },
           readers: {
             stories: new RepositoryPublicationStoryReader(storyRepository),
-            repository: new PostgresPublicationRepository(pool, auditContextHasher), mapViews
+            repository: new PostgresPublicationRepository(pool, auditContextHasher), mapViews, endGames: publicEndGames
           },
           source: { ip: "", userAgent: "", requestId: "staff-publication-review" }
         })
@@ -2416,6 +2430,19 @@ const startStep = createStartStep({
   }),
   report: (line) => console.error(JSON.stringify(line))
 });
+// What an open page is told the moment it changes: the marks on the system login, which reads across accounts, and the sign-ins on the one
+// that looks them up. Both hold a connection only for a look. The key is the same in every process and release that has this secret.
+const liveMarks = new PostgresLiveMarksRepository(systemPool);
+const liveSessions = new PostgresLiveSessionReader(authorizationSystemPool);
+const liveLine = boot.runSync("live-line", () => ({
+  engine: new LiveLineEngine({
+    source: { publicMarks: (refs) => liveMarks.publicMarks(refs), ownMarks: (refs) => liveMarks.ownMarks(refs),
+      debateMarks: (pairs) => liveMarks.debateMarks(pairs), sessions: (hashes) => liveSessions.read(hashes) },
+    key: liveTokenKeyFrom(blindIndexKey), draining: () => releaseWatcher.draining(), publicReadsHeld: () => restoreFence?.publicReadsHeld() ?? false
+  }),
+  slots: new LiveLineSlots(liveLineLimitsFrom(environment.LIVE_LINE_LIMITS)),
+  readSession: async (tokenHash: string) => (await liveSessions.read([tokenHash])).get(tokenHash) ?? null
+}));
 const api = buildApi({
   questionCheck,
   // Addition D16 / ruling R25: keyed on the env's gate part; the configuration is the site version's composed one (its
@@ -2446,8 +2473,9 @@ const api = buildApi({
     investigations,
     owns: async (ownerRef, runId) => (await accountMemory.readLastVisit(ownerRef, runId)) !== null,
     openRootContent: investigationReportContentOpener(pool),
-    // Intent first, part 3a: the result each version was told of, beside the report under the ROOT's key (0275's part).
-    readReportResults: (rootRunId) => new PostgresPathResultsRepository(pool).readReportResults(rootRunId),
+    // The end game each version was told of, beside the report under the ROOT's key (0280's part); a version without one may say the advice line.
+    readReportEndGames: (rootRunId) => new PostgresPathResultsRepository(pool).readReportEndGames(rootRunId),
+    readAdviceLine: (rootRunId) => readAdviceLine(postgresEndGameReadPorts(pool), rootRunId),
     // 0242: a version being tried again, or handed to the team after a day of tries, reads so on the person's page.
     readLate: (ownerRef, rootRunId) => lateWorkOwner.readOwn(ownerRef, rootRunId)
   },
@@ -2488,12 +2516,15 @@ const api = buildApi({
     systemTarget: crossAccountPool(pool, "X43"),
     readPublicDebate: (publicationRef: string) => publications.readPublicDebate(publicationRef),
     readPublicDebateAsOf: (publicationRef, asOf, added) => publications.readPublicDebateAsOf(publicationRef, asOf, added),
+    readPublicPageForDig: (publicationRef, view) => publications.readPublicPageForDig(publicationRef, view),
     isUnderReview: (publicationRef: string) => publications.isUnderReview(publicationRef),
     // 0262: the copy's one Delete, on the erasure login: the private debate's own erasure with the copy's prepare in its place.
     erase: privateCopyEraseOf({ erasurePool, auditContext: auditContextHasher, runKeys: runKeyStore, publications: publicationCipher }) }) }),
   ...(publications === undefined ? {} : { publicTree: {
     pool, tree: new PostgresPublicTreeRepository(pool), contributions: new PostgresPublicDebateRepository(pool),
-    readPublicDebate: (publicationRef: string) => publications.readPublicDebate(publicationRef),
+    readPublicDebate: (publicationRef: string, read?: Readonly<{ sayUnavailable?: true }>) => publications.readPublicDebate(publicationRef, read),
+    readPublicPageForDig: (publicationRef: string, read?: Readonly<{ sayUnavailable?: true }>) => publications.readPublicPageForDig(publicationRef, undefined, read),
+    readPageMark: (publicationRef: string) => publicReviewRepository.readPageMark(publicationRef),
     // 0242: the person's own reports on a public page still late read so on their own read of the page.
     readOwnLateReports: (ownerRef: string, publicationRef: string) => lateWorkOwner.readOwnPublicReports(ownerRef, publicationRef),
     // Task 56h-port (owner, 7 Nov; coordinator, 8 Nov option A): a report nothing else can carry goes on a run of the presser's own, made for it as an
@@ -2518,6 +2549,10 @@ const api = buildApi({
   ownClosings: new PostgresOwnClosingsReader(pool),
   // V4 start step, Task 39e: the questions not started yet, their five routes and the removal at Start.
   savedQuestions,
+  // Read outside any request, for a kept question whose page has gone (startResumeTick below), so on the API's system login.
+  activeAccountOf: (ownerRef) => readActiveAccountOf(pool, ownerRef),
+  ...(previewGate === undefined ? {} : { startGates: createStartGates(gateStatePortsOf(previewGate)) }),
+  startPassesOneAtATime: (pass) => onePassAtATime(pool, "debateai.start-step.resume", pass),
   // V4 start step, Task 56 ("Let the AIs carry on to the report"): the carry-on marks on the same chosen paths store, and the one room
   // (the same object as `askRoom` below) for the look before each dig; the tick below drives them.
   carryOn: startPaths,
@@ -2611,6 +2646,7 @@ const api = buildApi({
   // Side-by-side spec §6 (plan C5): the release header on every answer, and /readyz from the watcher's last read.
   releaseKey: environment.RELEASE_KEY,
   readiness: releaseWatcher,
+  liveLine,
   // B10: the sealed admission budgets are always composed in production (the one limiter above; NV-47 shares it).
   admission: admissionLimiter,
   // B7a: the room read and, while billing is on, the usage read. Absent, the
@@ -2672,7 +2708,7 @@ const api = buildApi({
   synthesisPublishGate,
   // Migration 0237: a Publish whose check could not run waits for its checks (./publish-wait.ts), on the request login inside the
   // owner's own request; only where publishing is served.
-  ...(publications === undefined ? {} : { publishWaits: publishWaitsOf(new PostgresPublishWaitRepository(pool)) }),
+  ...(publications === undefined ? {} : { publishWaits: publishWaitsOf(new PostgresPublishWaitRepository(pool), (runId) => publications.publishWaitOpened(runId)) }),
   // Migration 0250: the one check on a person's own dig of a public debate, on the request pool, with what one re-check takes of their month.
   ...(publications === undefined ? {} : { digCheck: { pool, ...(askRoomReadiness === undefined || askRoomReadiness.billingPlans === null ? {}
     : { recheckShare: digRecheckShareOf(new PostgresModelSpendStore(pool), askRoomReadiness.billingPlans) }) } }),
@@ -2686,6 +2722,10 @@ const api = buildApi({
 // V4 start step, Task 56 ("Let the AIs carry on to the report"): one carry-on pass at a time (single flight: an overlapping tick is
 // only said, content-free), every whole minute while this release is current (below, beside the ask waker); stopped on close.
 const triggerCarryOn = createSingleFlightErasureReconciler(async () => { await api.carryOnTick(); }, () => console.error("[CARRY_ON_TICK_PENDING]"));
+// A reading before Start that stopped before its end is finished by this process (./start-step/resume.ts): one pass at a time, every whole
+// minute while this release is current. A pass reads the marks beside the questions' keys, and nothing at all while there are none.
+const triggerStartResume = createSingleFlightErasureReconciler(async () => { await api.startResumeTick(); }, () => console.error("[START_RESUME_TICK_PENDING]"));
+let startResumeLoop: Readonly<{ stop(): void }> | undefined;
 let carryOnLoop: Readonly<{ stop(): void }> | undefined;
 // The report by email (0198): every minute while this release is current, one pass at a time, on the pool outside any request
 // (the system login, which the sweep's functions are granted to). The report is read as the owner's own download reads it and the
@@ -2770,6 +2810,7 @@ api.addHook("onClose",async () => clearInterval(askClarifyReservationSweepTimer)
 api.addHook("onClose",async () => clearInterval(unfinishedSignupExpiryTimer));
 api.addHook("onClose",async () => askWaker?.stop());
 api.addHook("onClose",async () => carryOnLoop?.stop());
+api.addHook("onClose",async () => startResumeLoop?.stop());
 api.addHook("onClose",async () => staffAlerts?.close());
 api.addHook("onClose",async()=>{
  if(emailSignInMailTimer)clearInterval(emailSignInMailTimer);
@@ -2863,6 +2904,7 @@ console.info(`DEBATEAI_API_READY ${JSON.stringify({ releaseKey: environment.RELE
 if (askRoom !== undefined) askWaker = everyWholeMinute(gatedTrigger(releaseWatcher, triggerAskWake));
 // V4 start step, Task 56: the carry-on's whole-minute tick, gated the same way (its claims and DONE marks are single in the database).
 carryOnLoop = everyWholeMinute(gatedTrigger(releaseWatcher, triggerCarryOn));
+startResumeLoop = everyWholeMinute(gatedTrigger(releaseWatcher, triggerStartResume));
 // Decision 13: what allowed contributions wrote goes on the public page, and a finished Free debate goes public. Single-flight, gated: rows are claimed by what they already say, so an overlap at a
 // switch copies nothing twice.
 if (publications !== undefined) {
@@ -2898,11 +2940,27 @@ if (publications !== undefined) {
   };
   // Where the Free sweep's next pass reads from, so it walks the whole list of waiting debates across its passes.
   const freePublicationCursor = freeSweepCursor();
+  // What the page's sweep remembers of the versions still owed, so a failed write buys no check twice.
+  const endGameMemory = publicPageSweepMemory();
   // Migration 0237: the Publishes that wait for their checks, on the API's pool outside any request (its system login).
   const publishWaitRepository = new PostgresPublishWaitRepository(pool);
   const triggerPublicPage = createSingleFlightErasureReconciler(() => inTurn.pass(async () => {
     await sweepPublicPage({ pool, page: publicPage, contributions: publicContributions, tree: publicTreeRepository, contentCheck: sweepContentCheck, reportContentCheck: sweepReportCheck,
       digChecks: new PostgresDigCheckRunnerRepository(pool),
+      // A later version's end game goes on the page with it (0280's parts, 0281's piece).
+      endGames: {
+        readEndGame: (runId, version) => new PostgresPathResultsRepository(pool).readEndGame(runId, version),
+        readNotebook: (runId, version) => new PostgresPathResultsRepository(pool).readNotebook(runId, version),
+        recordPiece: (publicationRef, updateId, content) => publicPage.recordUpdateResult(publicationRef, updateId, content),
+        // Once staff changed the page no version's end game is served there. A page no longer public answers no overlay; nothing is copied to it.
+        changedByReview: async (publicationRef) => (await new PostgresPublicReviewRepository(pool).readOverlay(publicationRef))?.changed === true,
+        // Null: the page cannot be read now, and the version waits. A page that lists no point names none.
+        nodeIdsOf: async (publicationRef) => {
+          const page = await publications.readPublicDebate(publicationRef, { withOneCompany: false });
+          return page === null ? null : (page.answer.nodes ?? []).map((node) => node.node_id);
+        }
+      },
+      memory: endGameMemory,
       withPublicationKey: (publicationRef, use) => publications.withPublicationKey(publicationRef, use),
       // Each page copy keeps its dig's counts and the published debate's, read here outside any request (the system login).
       pageCounts: async ({ publicationRef, digRunId }) => {

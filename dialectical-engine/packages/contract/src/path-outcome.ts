@@ -66,6 +66,26 @@ export function mainAnswerTrustWordOf(pathWords: readonly (TrustWord | null)[]):
   return trustWordOf(pathWords);
 }
 
+/**
+ * The limit on the word of a path or of the main answer in a debate one company wrote: never "Sure" nor "Sure, for the case named",
+ * whoever checked its points. Such a word is withheld (null), never turned into "Still argued", which would say that somebody argued
+ * against points all agreed with. Every other word, and every word of a debate of several companies, as it is.
+ */
+export function oneCompanyTrustWord(word: TrustWord | null, oneCompany: boolean): TrustWord | null {
+  return oneCompany && (word === "SURE" || word === "SURE_FOR_CASE") ? null : word;
+}
+
+/**
+ * The main answer's word in a debate one company wrote whose points were checked (`pointsChecked`: at least one landed check). A path
+ * with an answer so far and no word may be one whose word is withheld (`oneCompanyTrustWord`): it stands, so the answer is not "Didn't
+ * hold" because another path fell. With no check at all no word is withheld, and the paths' words alone decide, as in every debate.
+ */
+export function oneCompanyMainTrustWordOf(paths: readonly (Pick<PathOutcome, "state" | "trust"> | null)[], pointsChecked: boolean): TrustWord | null {
+  const word = oneCompanyTrustWord(mainAnswerTrustWordOf(paths.map((path) => path?.trust ?? null)), true);
+  const stands = pointsChecked && paths.some((path) => path !== null && path.state !== "FAILED" && path.trust === null);
+  return word === "DIDNT_HOLD" && stands ? null : word;
+}
+
 /** One "+ N more to explore" item: a menu path the person did not choose. */
 export type StartMoreItem = Readonly<{ more_id: string; title: string; question: string; is_new: boolean }>;
 /** THE "+ N more" builder: the menu paths none of whose viewpoints was chosen, in menu order (`more-<path_ref>`). */

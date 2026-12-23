@@ -8,6 +8,7 @@ import { loadNamespace } from "../i18n/server.js";
 import { t, type MessageCatalog } from "../i18n/translate.js";
 import { clientIpNetworkScope } from "../../trusted-client-ip.mjs";
 import { asFinishedReport, newestPublicReport, publicReportHref, publicReportOf, publicReportWebChecked } from "../v4/publicReport.js";
+import { buildInvestigationReportPdfModel } from "./investigationReportModel.js";
 import { PublicReportPdfCache } from "./publicReportCache.js";
 import { renderInvestigationReportPdf } from "./renderReport.js";
 import { reportContentDisposition } from "./reportFilename.js";
@@ -29,7 +30,7 @@ import { reportInitiatorAllowed, type InvestigationReportRenderer } from "./repo
  *    many addresses in one /64 holds one place, not all of them;
  *  - a request another site started is refused before any read, so another site cannot make this process draw PDFs for it; a link followed
  *    from another site (a navigation) is sent to the report's page instead, where the PDF is one press away.
- * The drawing still runs on this process's own loop. That is safe enough for now: a report is drawn once per language and totals line while
+ * The drawing still runs on this process's own loop. That is safe enough for now: a report is drawn once per printed words while
  * it is kept, the gate lets only a couple draw at once and turns the rest away quickly, and the public read before it is rate-limited by the
  * API. Moving it into the report worker thread, as the debate's own report is, is a later step.
  */
@@ -150,15 +151,24 @@ export async function handlePublicReportRequest(input: PublicReportRequestInput)
   if (totals !== null) catalogs = await withTotalsWords(catalogs, load);
   // The same report in the same words is the same document for everyone: served from what was kept, or from a drawing under way.
   const cache = input.cache ?? publicPdfCache;
-  // The report's state is in the key: the same version reads with its reservation line once the API says it (migration 0206), and with
-  // its "could not check" lines once the API says its story or its answer was served not checked (migrations 0259 and 0260). And the
-  // result it prints (intent first, part 3b): the page's result at this read, which a dig can build again, so a new one is a new document.
-  // Only AIs from one company took part (the public read's `one_company`): its own document, with its line; every other key as it was.
-  const oneCompany = debate.one_company === true;
-  const key = JSON.stringify([input.publicRef.toLowerCase(), report.report_version, report.state ?? "READY", prepared.locale, input.interfaceLocale, totals,
-    report.story_not_checked === true, report.answer_not_checked === true,
-    report.result === undefined ? null : createHash("sha256").update(JSON.stringify(report.result), "utf8").digest("hex"),
-    ...(oneCompany ? ["ONE_COMPANY"] : [])]);
+  // The key follows what is printed: the digest of the PDF's own model, built here from what the drawing is given. So anything a read changes in
+  // it (its state, what could not be checked, the thing the person asked for as a dig rewrote it or as the team corrected it, the warning line,
+  // the totals, one company) is a new document at the next request, and anything it does not print is not.
+  const document = {
+    question: debate.question, version: asFinishedReport(report), catalogs,
+    // "Not checked on the web." when the debate rests on no page looked up (the copy says it, or the page's own counts do).
+    free: !publicReportWebChecked(debate, report), totals,
+    // Only AIs from one company took part (the public read's `one_company`): its line.
+    ...(debate.one_company === true ? { oneCompany: true } : {})
+  };
+  let printed: string;
+  try {
+    printed = createHash("sha256").update(JSON.stringify(buildInvestigationReportPdfModel(document)), "utf8").digest("hex");
+  } catch {
+    console.error("[PUBLIC_REPORT_RENDER_FAILED]");
+    return textResponse(500, tryAgain(catalogs.publicCatalog));
+  }
+  const key = JSON.stringify([input.publicRef.toLowerCase(), report.report_version, prepared.locale, input.interfaceLocale, printed]);
   const pdfResponse = (pdf: Buffer): Response =>
     new Response(new Uint8Array(pdf.buffer as ArrayBuffer, pdf.byteOffset, pdf.byteLength), { status: 200, headers: pdfHeaders(debate.question, input.now) });
   const kept = cache.get(key);
@@ -177,10 +187,7 @@ export async function handlePublicReportRequest(input: PublicReportRequestInput)
   try {
     if (input.signal?.aborted === true) return busy(503);
     const render = input.render ?? renderInvestigationReportPdf;
-    // "Not checked on the web." when the debate rests on no page looked up (the copy says it, or the page's own counts do).
-    const free = !publicReportWebChecked(debate, report);
-    return pdfResponse(await cache.draw(key, () => render({ question: debate.question, version: asFinishedReport(report), catalogs, free, totals,
-      ...(oneCompany ? { oneCompany: true } : {}) })));
+    return pdfResponse(await cache.draw(key, () => render(document)));
   } catch {
     console.error("[PUBLIC_REPORT_RENDER_FAILED]");
     return textResponse(500, tryAgain(catalogs.publicCatalog));

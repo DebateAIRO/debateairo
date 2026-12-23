@@ -4,29 +4,22 @@ import type { PoolClient } from "pg";
 import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-chain.js";
 
 /**
- * 0275, what is kept beside a debate's answer (expand; migrations/lineage/README.md "The result a debate hands over (0275)"; intent first,
- * part 3a, and stage 1 "one answer"): one table of sealed parts (`core.path_result_part`: each answer version's end game and notebook, what
- * a path settles, the result a report was told of; sealed under the debate's key, bound to the part's name, insert-once) and six functions:
- * its two content guards, its writer, its reader and two reads that open nothing (the copy's turn, whether there is an end game), the last
- * four keeping the migration's owner and granted to the runtime only. No table, trigger, function or grant of an earlier step changes, so
- * it amends none. It keeps 0130's verifier and has no replayVerifierSql: its check is its postcondition, compared on every later migrate().
+ * 0275, a one-company debate's points checked by the same company (expand; migrations/lineage/README.md "A one-company debate's points
+ * checked by the same company (0275)"): ledger.reject_same_maker_node_review_v2, 0019's function with one exception to its refusal of equal
+ * makers, a review inside a run whose own receipt says one company, and 0019's trigger re-created on it. 0019's function stays, uncalled.
+ * Its postcondition pins the new function whole (owner, definer, settings, volatility, body and ACL) and the trigger that calls it. No step
+ * of the chain digests that trigger, so it amends none. It keeps 0130's verifier and has no replayVerifierSql: its check is its
+ * postcondition, compared on every later migrate().
  */
-const NAME = "0275_path_result.sql";
-const VERSION = "path-result-forward0275-v1";
-const MANIFEST_PATH = "lineage/path-result-forward0275.json";
+const NAME = "0275_same_company_review.sql";
+const VERSION = "same-company-review-forward0275-v1";
+const MANIFEST_PATH = "lineage/same-company-review-forward0275.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0274_run_ready_by.sql";
-/** The six functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
-const FUNCTIONS: readonly string[] = [
-  "core.enforce_content_ciphertext_path_result_part()",
-  "core.enforce_content_attestation_v2_path_result_part()",
-  "core.record_path_result_part(uuid,text,jsonb,bytea)",
-  "core.read_path_result_parts(uuid,text)",
-  "core.read_end_game_turn(uuid)",
-  "core.run_has_end_game(uuid)"
-];
-/** The table the step creates, digested whole (owner, ACL, columns, constraints, indexes, triggers, rules). */
-const TABLES: readonly string[] = ["core.path_result_part"];
+/** The one function it adds, digested whole. */
+const FUNCTIONS: readonly string[] = ["ledger.reject_same_maker_node_review_v2()"];
+/** The trigger that calls it before every new review, digested as the database spells it, with whether it is on. */
+const TRIGGER = Object.freeze({ table: "ledger.node_review", name: "reject_same_maker_node_review" });
 const AMENDS: readonly never[] = [];
 const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0275_${detail}`); };
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
@@ -35,7 +28,7 @@ const exactKeys = (value: unknown, keys: readonly string[]): value is Record<str
   && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 const digest = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/u.test(value);
 
-/** The functions and the tables, each whole: a changed body, owner, grant, column, constraint, index or trigger moves the digest. */
+/** The function whole and its trigger: a changed body, owner, setting or grant, or a trigger dropped, changed or turned off, moves the digest. */
 async function postconditionEvidence(client: PoolClient): Promise<string> {
   const functions = (await client.query(`
     SELECT signature,pg_get_userbyid(p.proowner) owner,p.prosecdef definer,p.proconfig config,p.provolatile volatility,
@@ -43,17 +36,11 @@ async function postconditionEvidence(client: PoolClient): Promise<string> {
       (SELECT jsonb_agg(g.item ORDER BY g.item) FROM (SELECT coalesce(pg_get_userbyid(nullif(a.grantee,0)),'PUBLIC')||':'||a.privilege_type||':'||a.is_grantable::text item FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a) g) acl
     FROM unnest($1::text[]) signature JOIN pg_proc p ON p.oid=to_regprocedure(signature) ORDER BY signature`, [FUNCTIONS])).rows;
   if (functions.length !== FUNCTIONS.length) return fail("POSTCONDITION_OBJECTS");
-  const tables = (await client.query(`
-    SELECT relation,pg_get_userbyid(c.relowner) owner,c.relkind,c.relpersistence,c.relrowsecurity rls,c.relforcerowsecurity force_rls,
-      (SELECT jsonb_agg(g.item ORDER BY g.item) FROM (SELECT pg_get_userbyid(a.grantee)||':'||a.privilege_type||':'||a.is_grantable::text item FROM aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a) g) acl,
-      (SELECT jsonb_agg(jsonb_build_object('name',a.attname,'type',format_type(a.atttypid,a.atttypmod),'required',a.attnotnull,'acl',a.attacl::text,'default',pg_get_expr(d.adbin,d.adrelid)) ORDER BY a.attnum) FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped) columns,
-      (SELECT jsonb_agg(k.conname||':'||pg_get_constraintdef(k.oid) ORDER BY k.conname) FROM pg_constraint k WHERE k.conrelid=c.oid) constraints,
-      (SELECT jsonb_agg(pg_get_indexdef(i.indexrelid) ORDER BY pg_get_indexdef(i.indexrelid)) FROM pg_index i WHERE i.indrelid=c.oid) indexes,
-      (SELECT jsonb_agg(t.tgname||':'||t.tgenabled::text||':'||pg_get_triggerdef(t.oid) ORDER BY t.tgname) FROM pg_trigger t WHERE t.tgrelid=c.oid AND NOT t.tgisinternal) triggers,
-      (SELECT jsonb_agg(pg_get_ruledef(r.oid) ORDER BY r.rulename) FROM pg_rewrite r WHERE r.ev_class=c.oid) rules
-    FROM unnest($1::text[]) relation JOIN pg_class c ON c.oid=to_regclass(relation) AND c.relkind='r' ORDER BY relation`, [TABLES])).rows;
-  if (tables.length !== TABLES.length) return fail("POSTCONDITION_OBJECTS");
-  return sha(JSON.stringify({ functions, tables }));
+  const triggers = (await client.query(`
+    SELECT pg_get_triggerdef(t.oid) definition,t.tgenabled enabled FROM pg_trigger t
+    WHERE t.tgrelid=to_regclass($1) AND t.tgname=$2 AND NOT t.tgisinternal`, [TRIGGER.table, TRIGGER.name])).rows;
+  if (triggers.length !== 1) return fail("POSTCONDITION_OBJECTS");
+  return sha(JSON.stringify({ functions, triggers }));
 }
 
 export async function loadForward0275(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {

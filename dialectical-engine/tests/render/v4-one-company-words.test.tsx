@@ -7,9 +7,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  DebateResultSchema, InvestigationReportVersionSchema, InvestigationReportsSchema, type InvestigationReports, type InvestigationReportVersion
+  InvestigationReportVersionSchema, InvestigationReportsSchema, type InvestigationReports, type InvestigationReportVersion
 } from "../../packages/contract/src/index.js";
-import { RESULT_SCENES } from "../../tools/v4-mock-api/seed.js";
+import { END_GAME_SCENES } from "../../tools/v4-mock-api/seed.js";
 import {
   CATALOG, harness, mountMap, page, resetHarness, seededAnswer, settle, unmountMap, type MapWidth
 } from "./v4-debate-harness.js";
@@ -109,11 +109,14 @@ function uncheckedAnswer(runId: string): ReturnType<typeof seededAnswer> {
 }
 
 describe("the rule (lib/v4/trust.ts, mapLooks.ts)", () => {
-  it("a point agreed by a second AI reads \"Still argued\" with no basis in a one-company debate, and as always otherwise", () => {
+  it("a point the same company's AI agreed with has no trust word and no basis in a one-company debate, one another company checked the usual word", () => {
     const node = { node_id: "n1", claim: "A made-up point.", way_of_knowing: "LOOKED_UP", staleness_state: "FRESH", relevant_as_of: null, sources: [],
       looked_up_checked: true, review: { outcome: "agree", reasons: [] } } as never;
     expect(pointsOfNodes([node], { free: false, fell: new Set() }).get("n1")).toMatchObject({ trust: "SURE", basis: "WEB_CHECKED_AND_AGREED" });
-    expect(pointsOfNodes([node], { free: false, fell: new Set(), oneCompany: true }).get("n1")).toMatchObject({ trust: "STILL_ARGUED", basis: null });
+    expect(pointsOfNodes([node], { free: false, fell: new Set(), oneCompany: true }).get("n1")).toMatchObject({ trust: null, basis: null });
+    const byAnother = { ...(node as Record<string, unknown>), maker_lineage: { maker: "DeepSeek" },
+      review: { outcome: "agree", reasons: [], reviewer_lineage: { maker: "Anthropic" } } } as never;
+    expect(pointsOfNodes([byAnother], { free: false, fell: new Set(), oneCompany: true }).get("n1")).toMatchObject({ trust: "SURE", basis: "WEB_CHECKED_AND_AGREED" });
     expect(oneCompanyWord("SURE")).toBe("STILL_ARGUED");
     expect(oneCompanyWord("SURE_FOR_CASE")).toBe("STILL_ARGUED");
     expect(oneCompanyWord("DIDNT_HOLD")).toBe("DIDNT_HOLD");
@@ -438,30 +441,22 @@ describe("part 2, round 2", () => {
 });
 
 /*
- * Intent first × one company (integration step 4, third joining): a one-company debate that asked for a thing still shows its result
- * ("Your result", the same block as without the fact), and the block keeps every one-company rule above: no "Sure" anywhere on the page,
- * nothing checked said without "yet", no "Add to researched"; on the owner's map, the report page, the PDF and the public page.
+ * The end game × one company: a one-company debate that asked for a thing still gives it, as the answer: on the owner's page and the public
+ * page (each with the line that one company's AIs wrote it), on the report page and in the PDF. Every one-company rule above holds beside it: no "Sure" anywhere on the page, nothing checked said
+ * without "yet", no "Add to researched".
  */
-describe("a one-company debate that asked for a thing: its result is shown, and the page keeps the one-company rules", () => {
-  const RECIPE = DebateResultSchema.parse(RESULT_SCENES[0].result);
-  const withResult = (answer: ReturnType<typeof seededAnswer>) => ({ ...answer, result: RECIPE }) as typeof answer;
-  /** The result block (V4ResultBlock), one per page. */
+describe("a one-company debate that asked for a thing: it is shown, and the page keeps the one-company rules", () => {
+  const GAME = END_GAME_SCENES.find((scene) => scene.key === "RECIPE")!.endGame;
+  const withEndGame = (answer: ReturnType<typeof seededAnswer>) => ({ ...answer, end_game: GAME }) as typeof answer;
+  /** The lines of the owner's page's card, and the card itself (one per page). */
+  const gameCard = (): Element | null => page().querySelector("section[data-end-game]");
+  const gameLines = (): string[] => [...page().querySelectorAll("[data-end-game-row]")].map((line) => line.textContent ?? "");
+  /** The card (V4EndGameCard), one per page. */
   const block = (node: ParentNode): Element | null => {
-    const all = node.querySelectorAll("section.m4Result");
+    const all = node.querySelectorAll("section[data-end-game]");
     expect(all.length).toBeLessThanOrEqual(1);
     return all[0] ?? null;
   };
-
-  it("the map keeps the result when it is capped: the same result with the fact as without it", () => {
-    const runId = crypto.randomUUID();
-    const answer = withResult(sureAnswer(runId));
-    const plain = buildV4Map({ runId, answer, story: null, language: "en" });
-    const capped = buildV4Map({ runId, answer, story: null, language: "en", oneCompany: true });
-    expect(plain.result).not.toBeNull();
-    expect(capped.result).toEqual(plain.result);
-    expect(capped.oneCompany).toBe(true);
-    expect(wordsHeld(capped)).not.toContain("SURE");
-  });
 
   describe("the owner's map page", () => {
     beforeEach(() => {
@@ -476,17 +471,20 @@ describe("a one-company debate that asked for a thing: its result is shown, and 
     });
 
     for (const width of [375, 1600] as const satisfies readonly MapWidth[]) {
-      it(`the result block is drawn as without the fact, and the page says no "Sure" (${width} px)`, async () => {
+      it(`the answer card holds the same lines as without the fact, says one company wrote it, and the page says no "Sure" (${width} px)`, async () => {
         const runId = crypto.randomUUID();
-        harness.answer = withResult(sureAnswer(runId));
+        harness.answer = withEndGame(sureAnswer(runId));
         await mountMap(width, runId, "n-nuclear");
-        // On a phone with a point selected the block folds to its heading (intent first, part 3b, Task 2); open otherwise.
-        const plainBlock = block(page())?.textContent;
-        expect(plainBlock).toContain(width === 375 ? CATALOG["v4.result.heading"] : RECIPE.parts[0]!.heading);
+        // On a phone with a point selected the card folds to its title; its lines show otherwise.
+        const plainLines = gameLines();
+        expect(gameCard()?.textContent).toContain(GAME.title);
+        expect(plainLines.length > 0).toBe(width === 1600);
+        expect(gameCard()?.querySelector("[data-one-company-trust]")).toBeNull();
         await unmountMap();
         one.company = true;
         await mountMap(width, runId, "n-nuclear");
-        expect(block(page())?.textContent).toBe(plainBlock);
+        expect(gameLines()).toEqual(plainLines);
+        if (width === 1600) expect(gameCard()?.querySelector("[data-one-company-trust]")?.textContent).toBe(CATALOG["v4.oneCompany.trust"]);
         expect(textsOf(page()).filter((text) => SURE_WORD.test(text))).toEqual([]);
         expect(page().textContent).not.toContain(FOR_CASE);
         for (const label of [...page().querySelectorAll("[aria-label]")].map((node) => node.getAttribute("aria-label") ?? "")) {
@@ -494,24 +492,24 @@ describe("a one-company debate that asked for a thing: its result is shown, and 
         }
       });
 
-      it(`nothing checked: said without "yet" beside the result (${width} px)`, async () => {
+      it(`nothing checked: said without "yet" beside the answer (${width} px)`, async () => {
         const runId = crypto.randomUUID();
-        harness.answer = withResult(uncheckedAnswer(runId));
+        harness.answer = withEndGame(uncheckedAnswer(runId));
         one.company = true;
         await mountMap(width, runId);
-        expect(block(page())).not.toBeNull();
+        expect(gameCard()).not.toBeNull();
         const spoken = [...page().querySelectorAll("[aria-label]")].map((node) => node.getAttribute("aria-label") ?? "").join(" | ");
         expect(`${page().textContent ?? ""} ${spoken}`).not.toContain(NONE_YET);
         expect(`${page().textContent ?? ""} ${spoken}`).toContain(NONE);
       });
     }
 
-    it("no \"Add to researched\" and no hint beside the result", async () => {
+    it("no \"Add to researched\" and no hint beside the answer", async () => {
       const runId = crypto.randomUUID();
-      harness.answer = withResult(sureAnswer(runId));
+      harness.answer = withEndGame(sureAnswer(runId));
       one.company = true;
       await mountMap(1600, runId, "n-nuclear");
-      expect(block(page())).not.toBeNull();
+      expect(gameCard()).not.toBeNull();
       expect(page().querySelector(".m4OtherPageAdd")).toBeNull();
       expect(page().textContent).not.toContain(CATALOG["v4.web.addResearchedHint"]);
       expect(page().textContent).not.toContain(CATALOG["v4.web.addResearched"]);
@@ -520,16 +518,16 @@ describe("a one-company debate that asked for a thing: its result is shown, and 
 
   const version = InvestigationReportVersionSchema.parse({
     report_version: 1, closed_at: "2026-11-04T10:00:00.000Z", state: "READY", written_at: "2026-11-04T10:08:00.000Z",
-    answer: { segments: ["A made-up report answer."] }, story: null, sources: [], shortened: false, result: RECIPE,
+    answer: { segments: ["A made-up report answer."] }, story: null, sources: [], shortened: false, end_game: GAME,
     paths: [{ line: "A made-up path.", summary: null, fate: "HELD_UP", level: 0, path_id: "b1", trust: "SURE",
       points: [{ text: "A made-up SURE point.", trust: "SURE", side: "for", sources: [] }] }]
   }) as InvestigationReportVersion;
 
-  it("the report page from the run read: the version's result is shown, and no \"Sure\"", async () => {
+  it("the report page from the run read: the version's thing is shown, and no \"Sure\"", async () => {
     vi.useFakeTimers();
     resetHarness();
     const runId = crypto.randomUUID();
-    harness.answer = withResult(sureAnswer(runId));
+    harness.answer = withEndGame(sureAnswer(runId));
     one.reports = InvestigationReportsSchema.parse({ investigation_id: "55555555-5555-4555-8555-5555555555ab", root_run_id: runId, state: "CLOSED", digs: 0,
       versions: [version], current: 1 }) as InvestigationReports;
     one.company = true;
@@ -541,7 +539,7 @@ describe("a one-company debate that asked for a thing: its result is shown, and 
       await act(async () => root?.render(<V4ReportClient id={runId} locale="en" initialLevel="expert" catalog={CATALOG} newDebateCatalog={{}} />));
       await settle();
       expect(block(host)).not.toBeNull();
-      expect(host.textContent).toContain(RECIPE.parts[0]!.heading);
+      expect(host.textContent).toContain(GAME.parts[0]!.heading);
       expect(textsOf(host).filter((text) => SURE_WORD.test(text))).toEqual([]);
     } finally {
       await act(async () => root?.unmount());
@@ -553,26 +551,29 @@ describe("a one-company debate that asked for a thing: its result is shown, and 
     }
   });
 
-  it("the PDF: the result is printed, and no \"Sure\" word with the fact", async () => {
+  it("the PDF: the thing is printed, and no \"Sure\" word with the fact", async () => {
     const catalogs = await loadReportCatalogs({ questionTag: "en", interfaceLocale: "en", load: (locale, namespace) => loadNamespace(locale as never, namespace) });
     const printed = JSON.stringify(buildInvestigationReportPdfModel({ question: "Q?", version: version as never, catalogs, oneCompany: true }));
-    expect(printed).toContain(RECIPE.parts[0]!.heading);
+    expect(printed).toContain(GAME.parts[0]!.heading);
     expect(printed).not.toMatch(SURE_WORD);
   });
 
-  it("the public page: the result block is drawn as without the fact, and no \"Sure\"", () => {
+  it("the public page: the card holds the same lines as without the fact, says one company wrote it, and no \"Sure\"", () => {
     const body = (oneCompany: boolean): HTMLElement => {
       const host = document.createElement("div");
       host.innerHTML = renderToStaticMarkup(
-        <PublicDebateOverview debate={publicReadsDebate({ result: RECIPE, ...(oneCompany ? { one_company: true } : {}) })} catalog={PUBLIC}
+        <PublicDebateOverview debate={publicReadsDebate({ end_game: GAME, ...(oneCompany ? { one_company: true } : {}) })} catalog={PUBLIC}
           storyCatalog={PUBLIC} storyLocale="en" locale="en" onDetails={() => undefined} onRead={() => undefined} />
       );
       return host;
     };
     const plain = block(body(false));
     const fact = body(true);
-    expect(plain?.textContent).toContain(RECIPE.parts[0]!.heading);
-    expect(block(fact)?.textContent).toBe(plain!.textContent);
+    expect(plain?.textContent).toContain(GAME.parts[0]!.heading);
+    const linesOf = (node: Element | null) => [...node!.querySelectorAll("[data-end-game-row]")].map((line) => line.textContent);
+    expect(linesOf(block(fact))).toEqual(linesOf(plain));
+    expect(plain?.querySelector("[data-one-company-trust]")).toBeNull();
+    expect(block(fact)?.querySelector("[data-one-company-trust]")?.textContent).toBe(CATALOG["v4.oneCompany.trust"]);
     expect(textsOf(fact).filter((text) => SURE_WORD.test(text))).toEqual([]);
     expect(fact.textContent).not.toContain(FOR_CASE);
   });

@@ -5,8 +5,9 @@
 // on the erasure login with a real key store: afterwards nothing of the copy remains anywhere (its rows, the digs' picks, materials, the dig
 // debates and their keys) and nothing public changed. With the switch off every route answers as a site without private copies, and the
 // public debate's own read is the same either way. The owner's list of their copies (0264) names each line with the public debate's
-// question, and a private dig under a public dig's place is drawn under that row's public reference, never its own id. Debates, people and
-// digs are made up.
+// question, and a private dig under a public dig's place is drawn under that row's public reference, never its own id. What a review of the
+// public debate does to a copy reaches its owner's open page: every look at the list, the copy and its dig's own read is held against the
+// marks an open page is told by (0276), and the line on a dig answers as that dig's read does. Debates, people and digs are made up.
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -15,16 +16,24 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PublicDebateSchema, PrivateCopyDebateSchema, PrivateCopyListSchema, PrivateCopyPageSchema, type AskRequest, type PublicDebate } from "@debateai/contract";
 import { ContentCipher, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, hashToken, loadKek } from "../../packages/crypto/src/index.js";
 import {
-  PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicReviewRepository, PostgresPublicTreeRepository,
+  PostgresPathResultsRepository, PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicReviewRepository, PostgresPublicTreeRepository,
   PostgresPublicationRepository, configureContentEncryption, contentCipherFor, createPool, crossAccountPool, encryptAttestedContentForRun, migrate, type Pool
 } from "@debateai/db";
 import { BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, type PlanId } from "@debateai/register";
 import { PostgresHeldCopyRunnerRepository } from "../../packages/db/src/held-copy.js";
-import { buildApi, type ApiOptions } from "../../apps/api/src/index.js";
+import { buildApi, PostgresAskApplication, type ApiOptions } from "../../apps/api/src/index.js";
 import type { AskBilling } from "../../apps/api/src/ask-billing.js";
 import { PostgresPublicationApplication } from "../../apps/api/src/publications.js";
+import { LiveLineEngine } from "../../apps/api/src/live/engine.js";
+import { LIVE_LINE_LIMITS, LiveLineSlots } from "../../apps/api/src/live/limits.js";
+import { PostgresLiveMarksRepository, PostgresLiveSessionReader } from "../../apps/api/src/live/marks.js";
+import { liveTokenKeyFrom } from "../../apps/api/src/live/token.js";
 import { privateCopyEraseOf, privateCopyPortsOf } from "../../apps/api/src/private-copy.js";
 import { TEST_APP_ORIGIN, persistLiveSession, testHttpIdentity, testSessionApplication, testSessionHeaders, type TestHttpIdentity } from "../support/httpSession.js";
+import { publicEndGame } from "../support/public-end-game-fixture.js";
+import { openLiveLine } from "../support/live-line-reader.js";
+import { watchMarks } from "../support/live-mark-watch.js";
+import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
 import { provisionRlsLogins, seedLiveSession, type RlsLogins } from "../support/rls-logins.js";
 import { persistTerminalRun } from "../support/settledRun.js";
 import { createEncryptedStoryRun, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
@@ -166,14 +175,24 @@ function site(who: Person, input: Readonly<{ offered?: boolean; pool?: Pool }> =
   const billing: AskBilling = Object.freeze({ plans: PLANS, coarseFit: {} as never, clock: () => new Date(),
     entitlements: { current: async () => ({ planId: who.plan, eventId: "3c1d5e7f-9a2b-4c6d-8e0f-1a3b5c7d9e2f" }) } });
   const reads = publications();
+  // The run's own read and the lines of open pages, on the same logins.
+  const pools = logins!.apiPools();
+  const runs = new PostgresAskApplication(request, {} as never, { releaseKey: TEST_RELEASE_KEY, registerVersion: 1 } as never, undefined,
+    pools.contentProvision, { server: pools.serverAskAdmission, legacy: pools.legacyAskAdmission });
+  const [marks, signIns] = [new PostgresLiveMarksRepository(pools.system), new PostgresLiveSessionReader(pools.authorizationSystem)];
+  const engine = new LiveLineEngine({ key: liveTokenKeyFrom(Buffer.alloc(32, 9)), timing: { lookMs: 60, heartbeatMs: 300, sessionMs: 5_000 },
+    source: { publicMarks: (refs) => marks.publicMarks(refs), ownMarks: (refs) => marks.ownMarks(refs), debateMarks: (pairs) => marks.debateMarks(pairs),
+      sessions: (hashes) => signIns.read(hashes) } });
   const http = buildApi({
-    application: { submit, readRunAnswer: async () => null } as unknown as ApiOptions["application"],
+    application: { submit, readRunAnswer: async () => null, readRun: runs.readRun.bind(runs), resolveRunRef: runs.resolveRunRef.bind(runs) } as unknown as ApiOptions["application"],
+    liveLine: { engine, slots: new LiveLineSlots({ ...LIVE_LINE_LIMITS, openingsPerAddress: 1_000 }), readSession: async (hash) => (await signIns.read([hash])).get(hash) ?? null },
     sessions: { ...testSessionApplication([who.identity]), readSensitiveDataConsent: async () => "given" as const }, allowedOrigin: TEST_APP_ORIGIN,
     askBilling: billing, questionCheck: { check: async () => ({ outcome: "PASS" }) } as never, publications: reads as never,
     publicTree: { pool: request, tree: new PostgresPublicTreeRepository(request), contributions: new PostgresPublicDebateRepository(request),
-      readPublicDebate: (ref) => reads.readPublicDebate(ref) },
+      readPublicDebate: (ref) => reads.readPublicDebate(ref), readPublicPageForDig: (ref) => reads.readPublicPageForDig(ref) },
     privateCopy: privateCopyPortsOf({ offered: input.offered ?? true, pool: input.pool ?? request, systemTarget: crossAccountPool(input.pool ?? request, "X43"),
       readPublicDebate: (ref) => reads.readPublicDebate(ref), readPublicDebateAsOf: (ref, asOf, added) => reads.readPublicDebateAsOf(ref, asOf, added),
+      readPublicPageForDig: (ref, view) => reads.readPublicPageForDig(ref, view),
       isUnderReview: (ref) => reads.isUnderReview(ref),
       erase: privateCopyEraseOf({ erasurePool, auditContext: {} as never, runKeys, publications: publicationCipher }) })
   });
@@ -253,8 +272,12 @@ describe("a private copy from Start to its one Delete", () => {
     expect(underFirst.json()).toMatchObject({ on_private_copy: { dig_count: 3 } });
     const [second, under] = [made[1]!, made[2]!];
     expect(await store().readDig(second)).toMatchObject({ parent_kind: "PUBLIC", parent_run_id: publicDig.dig_run_id });
-    // The runner's work, played here: the first dig's rewrite on the copy; each dig's own debate ended.
+    // The runner's work, played here: the first dig's rewrite on the copy, and its whole answer's two parts under its own run; each dig's own debate ended.
     await copyRewrite(first, debate.root, "b1", PRIVATE_LINE);
+    const [results, version] = [new PostgresPathResultsRepository(database.pool), randomUUID()];
+    expect(await results.recordEndGame({ runId: first, version, endGame: publicEndGame(),
+      notebook: { v: 1, rests_on: [], written: null, entries: [] } })).toBe("RECORDED");
+    expect(await results.readEndGame(first, version)).toEqual(publicEndGame());
     for (const run of [first, second, under]) await finished(run);
     expect(await store().recordEnd(first, "WRITTEN", null)).toBe("RECORDED");
     expect(await store().recordEnd(second, "UNWRITTEN", "HELD_COPY_DIG_GAVE_UP")).toBe("RECORDED");
@@ -329,6 +352,8 @@ describe("a private copy from Start to its one Delete", () => {
       expect(await count("serve.private_run_key_cleanup_intent", "run_id=$1", [run]), run).toBe(0);
       expect(await runKeys.exists(run), run).toBe(false);
     }
+    // Its answer's two parts open no more: their key is gone, and the reader answers nothing for an erased run.
+    expect([await results.readEndGame(first, version), await results.readNotebook(first, version)]).toEqual([null, null]);
     // Pressed again: nothing left of it; the owner's reads answer as for a debate they never kept anything private on.
     expect((await remove(debate.ref, await deletionGrant(bo, second))).json()).toEqual({ state: "NOT_FOUND", dig_count: 0 });
     expect((await get(`/v1/account/private-copies/${debate.ref}`)).statusCode).toBe(404);
@@ -391,7 +416,7 @@ describe("a private copy from Start to its one Delete", () => {
     const { retry, http } = site(bo);
     // Joined by its reservation as Start does, with Start stopped before the material was sealed.
     const ports = privateCopyPortsOf({ offered: true, pool: request, systemTarget: crossAccountPool(request, "X43"), readPublicDebate: async () => null,
-      readPublicDebateAsOf: async () => null, isUnderReview: async () => false });
+      readPublicDebateAsOf: async () => null, readPublicPageForDig: async () => null, isUnderReview: async () => false });
     const { inAccountRequest } = await import("../support/rls-logins.js");
     await inAccountRequest(bo.token, async () => {
       const reserved = await ports.copies.reserveDig({ ownerRef: bo.owner.ownerRef, publicationRef: debate.ref, parentRunId: debate.root, parentRef: null, positionRef: "b1",
@@ -451,4 +476,178 @@ describe("with the switch off the routes answer as a site without private copies
     expect((await free.get("/v1/account/private-copy-offer")).json()).toEqual({ offered: false });
     for (const one of [on, off, free]) await one.http.close();
   }, 300_000);
+});
+
+describe("what a review does to a private copy reaches its owner's open page", () => {
+  type PublicRow = Readonly<{ public_ref: string; dig_run_id: string; update_id: string }>;
+  /** One step of a review, written as the team's door writes it. */
+  const review = async (debate: Debate, action: "HIDE" | "REPUBLISH" | "REMOVE_DIG" | "PUT_BACK", piece?: Readonly<{ kind: "DIG" | "UPDATE"; id: string }>) => {
+    const revision = await count("identity.public_review_event", "publication_ref=$1", [debate.ref]) + 1;
+    await seeded([[`INSERT INTO identity.public_review_event (publication_ref,revision,action,piece_kind,piece_id,actor_staff_id,operation_id,request_sha256)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [debate.ref, revision, action, piece?.kind ?? null, piece?.id ?? null, randomUUID(), randomUUID(), "a".repeat(64)]]]);
+    return revision;
+  };
+  async function corrected(debate: Debate, pointer: string, text: string): Promise<void> {
+    const revision = await count("identity.public_review_event", "publication_ref=$1", [debate.ref]) + 1;
+    const prepared = await publicationCipher.open(debate.ref, debate.root);
+    const content = prepared.encrypt({ text });
+    prepared.close();
+    await seeded([
+      [`INSERT INTO identity.public_review_event (publication_ref,revision,action,piece_kind,piece_id,pointer,text_sha256,actor_staff_id,operation_id,request_sha256)
+        VALUES ($1,$2,'CORRECT','SNAPSHOT',$1,$3,$4,$5,$6,$7)`, [debate.ref, revision, pointer, "e".repeat(64), randomUUID(), randomUUID(), "f".repeat(64)]],
+      [`INSERT INTO identity.public_review_correction (publication_ref,revision,piece_kind,piece_id,pointer,content_ciphertext)
+        VALUES ($1,$2,'SNAPSHOT',$1,$3,$4::jsonb)`, [debate.ref, revision, pointer, JSON.stringify(content)]]]);
+  }
+  /** The team's decision that the hidden debate stays hidden (0157): no review step is written. */
+  const decided = async (debate: Debate) => seeded([[`INSERT INTO identity.moderation_decision (publication_ref,revision,grounds,source,facts_sha256,facts_deleted_at,
+      actor_staff_id,operation_id,request_sha256) VALUES ($1,$2,ARRAY['PERSONAL_DATA'],'OWN_INITIATIVE',$3,now(),$4,$5,$3)`,
+    [debate.ref, await count("identity.public_review_event", "publication_ref=$1", [debate.ref]), "d".repeat(64), randomUUID(), randomUUID()]]]);
+  const madePrivate = (debate: Debate) => seeded([[`INSERT INTO core.run_visibility_event (run_visibility_event_id,run_id,publication_ref,state,actor_audit_token,actor_ref_version,warning_version,occurred_at,at_seq)
+      VALUES ($1,$2,$3,'PRIVATE',$4,2,'COPIES_MAY_PERSIST_V1',now(),ledger.allocate_sequence())`, [randomUUID(), debate.root, debate.ref, randomUUID()]]]);
+  const settle = () => runner.query("SELECT held_copy.settle_copy_pages(100)");
+
+  /**
+   * A copy of `debate` with one dig that stands on a public dig of it, written, and one on a path of its own, not written; with what its
+   * owner's three pages read held against the two marks: the list, and the copy (its facts, its debate and the first dig's own read). The
+   * public dig it stands on came after another one: taking that one off the page takes it off too, until the team puts it back.
+   */
+  async function world() {
+    const [ana, bo, cy, dan] = [await person(), await person(), await person(), await person()];
+    const debate = await publishedDebate(ana);
+    await pageChange(cy, debate, "c2", "Someone else's change to c2.");
+    await pageChange(cy, debate, "c2", "A second change to c2.");
+    const [earlier, under] = (await database.pool.query<PublicRow>(`SELECT reference.public_ref, update_row.dig_run_id, update_row.update_id
+      FROM identity.public_update_ref AS reference JOIN identity.public_debate_update AS update_row ON update_row.update_id = reference.update_id
+      WHERE update_row.publication_ref=$1 ORDER BY update_row.update_seq`, [debate.ref])).rows as [PublicRow, PublicRow];
+    const own = site(bo);
+    const started = await own.ask({ public_parent: { public_ref: debate.ref, dig_ref: under.public_ref, places: ["path:x1"], mode: "quick",
+      picks: [{ kind: "OWN_VIEW", suggestion_id: null, place: "path:x1", text: "Ice on the ramp." }], keep_private: true } });
+    expect(started.statusCode, started.body).toBe(202);
+    expect((await own.ask(onPage(debate, "b1", true))).statusCode).toBe(202);
+    const [standing, apart] = [own.made[0]!, own.made[1]!];
+    await copyRewrite(standing, under.dig_run_id, "x1", PRIVATE_LINE);
+    for (const run of [standing, apart]) await finished(run);
+    await store().recordEnd(standing, "WRITTEN", null);
+    await store().recordEnd(apart, "UNWRITTEN", "HELD_COPY_DIG_GAVE_UP");
+    // Another person with a copy of the same debate, whose own reads and marks are held together as well.
+    const other = site(dan);
+    expect((await other.ask(onPage(debate, "b1", true))).statusCode).toBe(202);
+    await finished(other.made[0]!);
+    const marks = new PostgresLiveMarksRepository(logins!.apiPools().system);
+    const textOf = (answers: Readonly<Record<string, Readonly<{ statusCode: number; body: string }>>>) => ({ value: null,
+      text: JSON.stringify(Object.fromEntries(Object.entries(answers).map(([name, answer]) => [name, [answer.statusCode, answer.body]]))) });
+    const watched = [[bo, own, standing], [dan, other, other.made[0]!]] as const;
+    const lists = watched.map(([who, at]) => watchMarks({ mark: async () => (await marks.ownMarks([who.owner.ownerRef])).get(who.owner.ownerRef)!,
+      read: async () => textOf({ list: await at.get("/v1/account/private-copies") }) }));
+    const pages = watched.map(([who, at, run]) => watchMarks({ mark: async () => (await marks.debateMarks([{ ownerRef: who.owner.ownerRef, runId: run }]))[0]?.mark ?? "NONE",
+      read: async () => textOf({ page: await at.get(`/v1/account/private-copies/${debate.ref}`), debate: await at.get(`/v1/account/private-copies/${debate.ref}/debate`),
+        run: await at.get(`/v1/runs/${run}`) }) }));
+    /** Takes a step, looks at every page with its mark, and says which of the owner's own two changed, by the reads (the marks agree, or the watch throws). */
+    const step = async (change: () => Promise<unknown>): Promise<string> => {
+      await change();
+      const before = [lists[0]!.moves.length, pages[0]!.moves.length];
+      for (const watch of [...lists, ...pages]) await watch.look("own");
+      return [lists[0]!.moves.length > before[0]! ? "LIST" : null, pages[0]!.moves.length > before[1]! ? "DEBATE" : null].filter((name) => name !== null).join("+") || "NOTHING";
+    };
+    await step(async () => undefined);
+    return { debate, earlier, under, own, other, standing, apart, ana, bo, cy, dan, step, close: async () => { await own.http.close(); await other.http.close(); } };
+  }
+
+  it("a page hidden, corrected, a dig taken off it, shown, settled, put back, and made private: the marks move exactly when the owner's pages read differently", async () => {
+    const { debate, earlier, under, own, standing, cy, dan, step, close } = await world();
+    // What the copy does not show moves nothing: a later dig on the public page, and a vote.
+    expect(await step(() => pageChange(cy, debate, "b1", "A later change to b1."))).toBe("NOTHING");
+    expect(await step(() => seeded([["INSERT INTO identity.public_debate_upvote(publication_ref,owner_ref) VALUES ($1,$2)", [debate.ref, dan.owner.ownerRef]]]))).toBe("NOTHING");
+    expect(await step(() => review(debate, "HIDE"))).toBe("LIST+DEBATE");
+    expect(await step(() => review(debate, "REMOVE_DIG", { kind: "DIG", id: earlier.dig_run_id }))).toBe("LIST+DEBATE");
+    expect((await own.get(`/v1/runs/${standing}`)).statusCode).toBe(404);
+    expect(await step(() => review(debate, "REPUBLISH"))).toBe("LIST+DEBATE");
+    await step(settle);
+    // The words the list and the copy show of the debate.
+    await step(() => review(debate, "HIDE"));
+    await step(() => corrected(debate, "/question", "Should Harbour Town build a pier?"));
+    expect(await step(() => review(debate, "REPUBLISH"))).toBe("LIST+DEBATE");
+    expect((await own.get("/v1/account/private-copies")).body).toContain("Should Harbour Town build a pier?");
+    await step(() => review(debate, "HIDE"));
+    await step(() => corrected(debate, "/story_short/paths/0/line", "A corrected line."));
+    expect(await step(() => review(debate, "REPUBLISH"))).toBe("LIST+DEBATE");
+    await step(() => review(debate, "HIDE"));
+    expect(await step(() => review(debate, "PUT_BACK", { kind: "UPDATE", id: under.update_id }))).toBe("LIST+DEBATE");
+    expect((await own.get(`/v1/runs/${standing}`)).statusCode).toBe(200);
+    expect(await step(() => review(debate, "REPUBLISH"))).toBe("LIST+DEBATE");
+    await step(settle);
+    expect(await step(() => madePrivate(debate))).toBe("LIST+DEBATE");
+    // The day the copy will be deleted is set when its owner is to be told.
+    expect(await step(settle)).toBe("LIST+DEBATE");
+    expect((await own.get("/v1/account/private-copies")).body).toContain("delete_on");
+    await close();
+  }, 600_000);
+
+  it("a page the team decides to keep hidden, a dig tried again, and the copy deleted: the same", async () => {
+    const { debate, own, standing, apart, bo, step, close } = await world();
+    await step(async () => { expect((await own.retry(debate.ref, apart)).json()).toEqual({ state: "REOPENED" }); });
+    await step(async () => { expect(await store().recordEnd(apart, "UNWRITTEN", "HELD_COPY_DIG_GAVE_UP")).toBe("RECORDED"); });
+    expect(await step(() => review(debate, "HIDE"))).toBe("LIST+DEBATE");
+    expect(await step(() => decided(debate))).toBe("LIST+DEBATE");
+    await step(settle);
+    expect(await step(async () => { expect((await own.remove(debate.ref, await deletionGrant(bo, standing))).json()).toEqual({ state: "DELETED", dig_count: 2 }); })).toBe("LIST+DEBATE");
+    await close();
+  }, 600_000);
+
+  it("the line on a dig answers as the dig's own read does, at the opening and while it is open: hidden by a review, taken back, under review, deleted, another account's", async () => {
+    const { debate, earlier, under, own, other, standing, apart, bo, step, close } = await world();
+    const closing: (() => Promise<unknown>)[] = [];
+    try {
+      const [base, theirs] = [await own.http.listen({ port: 0, host: "127.0.0.1" }), await other.http.listen({ port: 0, host: "127.0.0.1" })];
+      const live = (more = "") => `/v1/live?run=${standing}${more}`;
+      const line = () => openLiveLine(closing, base, live(), own.headers);
+      const agrees = async (served: boolean) => {
+        const [read, once, opened] = [await own.get(`/v1/runs/${standing}`), await own.get(live("&once=1")), await line()];
+        opened.leave();
+        expect([read.statusCode === 200, once.statusCode, opened.response.status]).toEqual(served ? [true, 200, 200] : [false, 404, 404]);
+        if (!served) expect(once.json()).toEqual({ error: "RUN_NOT_FOUND" });
+      };
+      await agrees(true);
+      // Another account's, though that person keeps a copy of the same debate.
+      expect((await fetch(`${theirs}${live()}`, { headers: other.headers })).status).toBe(404);
+      const first = await line();
+      await first.until((text) => text.includes("id: "));
+      // Under review: the copy's facts change, the dig's own read still answers, and the line stays.
+      await review(debate, "HIDE");
+      await first.until(() => first.events().includes("DEBATE"));
+      await agrees(true);
+      expect(first.ended()).toBe(false);
+      // Hidden: told once more, and the line ends; it opens no more.
+      const said = first.events().filter((event) => event === "DEBATE").length;
+      await review(debate, "REMOVE_DIG", { kind: "DIG", id: earlier.dig_run_id });
+      await first.until((_text, ended) => ended);
+      expect(first.events().filter((event) => event === "DEBATE")).toHaveLength(said + 1);
+      await agrees(false);
+      // Even when a newer run that is not hidden stands for it: the read asks about the id it was given first.
+      expect((await own.get(`/v1/runs/${apart}`)).statusCode).toBe(200);
+      await seeded([["INSERT INTO core.run_supersession(old_run_id,new_run_id,reason) VALUES ($1,$2,'READMITTED')", [standing, apart]]]);
+      await agrees(false);
+      await seeded([["DELETE FROM core.run_supersession WHERE old_run_id=$1", [standing]]]);
+      await review(debate, "REPUBLISH");
+      await agrees(false);
+      // Taken back: it opens again.
+      await review(debate, "HIDE");
+      await review(debate, "PUT_BACK", { kind: "UPDATE", id: under.update_id });
+      await agrees(true);
+      const second = await line();
+      await second.until((text) => text.includes("id: "));
+      await review(debate, "REPUBLISH");
+      await second.until(() => second.events().includes("DEBATE"));
+      expect(second.ended()).toBe(false);
+      // Deleted with its copy, its key destroyed.
+      expect((await own.remove(debate.ref, await deletionGrant(bo, standing))).json()).toEqual({ state: "DELETED", dig_count: 2 });
+      await second.until((_text, ended) => ended);
+      expect(second.events().at(-1)).toMatch(/^(?:DEBATE|LIST)$/u);
+      await agrees(false);
+      await step(async () => undefined);
+    } finally {
+      for (const leave of closing) await leave();
+      await close();
+    }
+  }, 600_000);
 });

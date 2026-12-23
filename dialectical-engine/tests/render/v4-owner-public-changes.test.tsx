@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 
+import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { OwnerPublicChanges } from "../../packages/contract/src/index.js";
+import { ContractHttpError, type OwnerPublicChanges } from "@debateai/contract";
+import type { ReadOwnerChanges } from "../../apps/ui/lib/v4/publicState.js";
 import { formatDate } from "../../apps/ui/lib/i18n/translate.js";
-import { CATALOG, harness, mountMap, page, resetHarness, settle, unmountMap } from "./v4-debate-harness.js";
+import { DIG_UNDO_MS, readDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
+import { advance, buttonNamed, CATALOG, click, harness, mountMap, page, panel, resetHarness, settle, typeInto, unmountMap } from "./v4-debate-harness.js";
 
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
 vi.mock("@/components/v4/V4Header", async () => (await import("./v4-debate-harness.js")).headerMock);
@@ -26,9 +29,17 @@ vi.mock("@/lib/v4/publicState", async (original) => {
   return {
     ...real,
     usePublicStage: (runId: string | null) => (runId !== null && publicState.public ? stage : null),
-    useOwnerPublicChanges: (runId: string | null, readAgain: unknown, onRead: (runId: string, changes: OwnerPublicChanges) => void) =>
-      real.useOwnerPublicChanges(runId, readAgain, onRead, client)
+    useOwnerPublicChanges: (runId: string | null, readAgain: unknown, take: ReadOwnerChanges) =>
+      real.useOwnerPublicChanges(runId, readAgain, take, client)
   };
+});
+
+// The map's own read again after a refusal goes through the page's client, not the hook's.
+const client = vi.hoisted(() => ({ again: vi.fn(), visibility: vi.fn(), flag: vi.fn(), page: vi.fn() }));
+vi.mock("@/lib/contractClient", async (original) => {
+  const real = await original<typeof import("../../apps/ui/lib/contractClient.js")>();
+  return { ...real, validateSession: async () => undefined, contractClient: new Proxy(real.contractClient, { get: (target, name, self) => name === "readOwnerPublicChanges" ? client.again
+    : name === "readRunVisibility" ? client.visibility : name === "flagPublicDebate" ? client.flag : name === "readPublicDebate" ? client.page : Reflect.get(target, name, self) as unknown }) };
 });
 
 /*
@@ -49,6 +60,9 @@ beforeEach(() => {
   publicState.public = true;
   publicState.shown = changes(true);
   publicState.reads = [];
+  client.again = vi.fn(async () => { throw new Error("not asked in this test"); });
+  client.visibility = vi.fn(async () => ({ state: "PUBLISHED" }));
+  client.page = vi.fn(async () => { throw new Error("offline"); });
 });
 
 afterEach(async () => {
@@ -100,5 +114,214 @@ describe("the owner's map of a public debate", () => {
     expect(publicState.reads).toEqual([]);
     expect(pathCard()).toBeNull();
     expect(page().querySelector('[data-row="open:w@root"]')).not.toBeNull();
+  });
+});
+
+describe("the map's own read of what the page added", () => {
+  it("draws nothing under someone's writing, and by itself once they are done", async () => {
+    const elsewhere = document.createElement("textarea");
+    elsewhere.value = "Half a sentence";
+    document.body.append(elsewhere);
+    await mountMap(1600);
+    await settle();
+    expect(publicState.reads).toHaveLength(1);
+    expect(pathCard()).toBeNull();
+    elsewhere.remove();
+    await advance(10);
+    await settle();
+    expect(pathCard()).not.toBeNull();
+  });
+});
+
+describe("the read the map's head makes of the public page", () => {
+  it.each([["under review", "SERVER_FAILURE", 410, "DEBATE_UNDER_REVIEW"], ["no such public debate", "NOT_FOUND", 404, "DEBATE_NOT_FOUND"]] as const)(
+    "says %s: what the page added leaves the map at once, and the map asks what the debate is now", async (_name, code, status, serverCode) => {
+    let answer: (failure: Error) => void = () => undefined;
+    client.page = vi.fn(() => new Promise((_done, failed) => { answer = failed; }));
+    await mountMap(1600);
+    await settle();
+    expect(pathCard()).not.toBeNull();
+    answer(new ContractHttpError(code, status, `${serverCode}: x`, serverCode));
+    await settle();
+    expect(pathCard()).toBeNull();
+    expect(client.visibility).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([["cannot be read for the moment", 503, "SERVICE_BUSY"], ["a 404 that says nothing of the debate", 404, "RUN_NOT_FOUND"]] as const)("%s: the map keeps what it shows", async (_name, status, serverCode) => {
+    client.page = vi.fn(async () => { throw new ContractHttpError(status === 404 ? "NOT_FOUND" : "SERVER_FAILURE", status, serverCode, serverCode); });
+    await mountMap(1600);
+    await settle();
+    expect(client.page).toHaveBeenCalled();
+    expect(pathCard()).not.toBeNull();
+    expect(client.visibility).not.toHaveBeenCalled();
+  });
+});
+
+describe("a dig on the owner's map refused because the map is out of date", () => {
+  const GONE = CATALOG["v4.public.refusal.placeGone"]!;
+  const REDRAWN = CATALOG["v4.public.refusal.placeGoneRedrawn"]!;
+  const refused = () => vi.fn(async () => ({ kind: "REFUSED" as const, message: GONE, pageChanged: { cause: "PUBLIC_DIG_PLACE_GONE" as const } }));
+  const without = (): OwnerPublicChanges => ({ ...changes(false), added_paths: [] });
+  const kept = (): string[] => [...page().querySelectorAll<HTMLTextAreaElement>("[data-dig-typed-kept] textarea")].map((field) => field.value);
+  async function digTheAddedPath(view?: string, runId?: string): Promise<void> {
+    await mountMap(1600, runId);
+    await settle();
+    await click(pathCard()!);
+    if (view !== undefined) {
+      await click(buttonNamed(CATALOG["v4.suggest.ownView"]!, panel()));
+      await typeInto(panel().querySelector<HTMLTextAreaElement>(".m4SugEditor textarea")!, view);
+      await click(buttonNamed(CATALOG["v4.suggest.ownViewAdd"]!, panel()));
+      await click(buttonNamed(CATALOG["v4.dig.yourPicks.one"]!, panel()));
+    } else await click(buttonNamed(CATALOG["v4.panel.dig"]!, panel()));
+    await settle();
+    // The map with no brief starts at once; with one, its Start does.
+    const start = panel().querySelector<HTMLButtonElement>("button[data-dig-brief-start]");
+    if (start !== null) await click(start);
+  }
+
+  it("the map reads its public changes again and draws them; only then the note says why, with nothing about a reload", async () => {
+    harness.submit = refused();
+    let answer: (read: OwnerPublicChanges) => void = () => undefined;
+    client.again = vi.fn(() => new Promise<OwnerPublicChanges>((done) => { answer = done; }));
+    await digTheAddedPath();
+    expect(pathCard()).not.toBeNull();
+    await advance(DIG_UNDO_MS + 100);
+    await settle();
+    expect(client.again).toHaveBeenCalledTimes(1);
+    expect(page().textContent).not.toContain(GONE);
+    answer(without());
+    await settle();
+    expect(pathCard()).toBeNull();
+    expect(page().textContent).toContain(REDRAWN);
+    expect(page().textContent).not.toMatch(/reload|refresh|nothing was used/iu);
+  });
+
+  it("the read fails: the map stays as it was, with the plain reason", async () => {
+    harness.submit = refused();
+    client.again = vi.fn(async () => { throw new Error("offline"); });
+    await digTheAddedPath();
+    await advance(DIG_UNDO_MS + 100);
+    await settle();
+    expect(pathCard()).not.toBeNull();
+    expect(page().textContent).toContain(GONE);
+    expect(page().textContent).not.toContain(REDRAWN);
+    expect(readDigUndo().map((entry) => entry.phase)).toEqual(["REFUSED"]);
+  });
+
+  it("a refusal that says nothing of the map reads nothing again", async () => {
+    harness.submit = vi.fn(async () => ({ kind: "REFUSED" as const, message: CATALOG["v4.nest.publicQuestionNotYet"]! }));
+    await digTheAddedPath();
+    await advance(DIG_UNDO_MS + 100);
+    await settle();
+    expect(client.again).not.toHaveBeenCalled();
+  });
+
+  it("a view typed for the place that went is kept in the note, to copy", async () => {
+    harness.submit = refused();
+    client.again = vi.fn(async () => without());
+    await digTheAddedPath("Ferries get cheaper.");
+    await advance(DIG_UNDO_MS + 100);
+    await settle();
+    expect(pathCard()).toBeNull();
+    expect(page().textContent).toContain(REDRAWN);
+    expect(kept()).toEqual(["Ferries get cheaper."]);
+  });
+
+  describe("the debate is hidden or no longer public", () => {
+    const UNDER = CATALOG["v4.public.refusal.underReview"]!;
+    const hidden = () => vi.fn(async () => ({ kind: "REFUSED" as const, message: UNDER, pageChanged: { cause: "PUBLIC_DIG_UNDER_REVIEW" as const } }));
+    const written = (): string[] => [...page().querySelectorAll<HTMLTextAreaElement>("[data-words-kept] textarea")].map((field) => field.value);
+
+    it("the refusal alone takes what the page added off the map, though the reads fail and another field is half written", async () => {
+      harness.submit = hidden();
+      client.again = vi.fn(async () => { throw new Error("offline"); });
+      client.visibility = vi.fn(async () => { throw new Error("offline"); });
+      const elsewhere = document.createElement("textarea");
+      elsewhere.value = "Half a sentence";
+      await digTheAddedPath();
+      document.body.append(elsewhere);
+      await advance(DIG_UNDO_MS + 100);
+      await settle();
+      elsewhere.remove();
+      expect(pathCard()).toBeNull();
+      expect(page().textContent).not.toContain("Winter ridership decides it: a new path.");
+      expect(page().textContent).toContain(UNDER);
+    });
+
+    it("the read's own 'not found' does it too, and the map asks whether the debate is public", async () => {
+      harness.submit = refused();
+      client.again = vi.fn(async () => { throw new ContractHttpError("NOT_FOUND", 404, "DEBATE_NOT_FOUND", "DEBATE_NOT_FOUND"); });
+      await digTheAddedPath();
+      await advance(DIG_UNDO_MS + 100);
+      await settle();
+      expect(pathCard()).toBeNull();
+      expect(client.visibility).toHaveBeenCalledTimes(1);
+    });
+
+    it("once the stage says it is not public, one made public again is read and shown", async () => {
+      const runId = crypto.randomUUID();
+      harness.submit = refused();
+      client.again = vi.fn(async () => { throw new ContractHttpError("NOT_FOUND", 404, "DEBATE_NOT_FOUND", "DEBATE_NOT_FOUND"); });
+      client.visibility = vi.fn(async () => { publicState.public = false; return { state: "PRIVATE" }; });
+      await digTheAddedPath(undefined, runId);
+      await advance(DIG_UNDO_MS + 100);
+      await settle();
+      expect(pathCard()).toBeNull();
+      publicState.public = true;
+      await advance(20_000);
+      await settle();
+      expect(pathCard()).not.toBeNull();
+    });
+
+    it("the owner's own report hides it: what the page added leaves the map, the answer is said, the words are kept, and the debate stays", async () => {
+      client.flag = vi.fn(async () => ({ state: "HIDDEN" }));
+      await mountMap(1600);
+      await settle();
+      await click(page().querySelector<HTMLElement>("[data-public-report]")!);
+      await settle();
+      const field = (part: string): HTMLInputElement => page().querySelector<HTMLInputElement>(`[data-public-flag-scrim] ${part}`)!;
+      await act(async () => {
+        for (const [part, proto, value] of [["input[name=where]", HTMLInputElement.prototype, "The added path"], ["textarea", HTMLTextAreaElement.prototype, "It names the wrong year."]] as const) {
+          Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(field(part), value);
+          field(part).dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      });
+      await click(field("input[type=checkbox]"));
+      await act(async () => { field("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+      await settle();
+      expect(client.flag).toHaveBeenCalledTimes(1);
+      expect(pathCard()).toBeNull();
+      expect(page().querySelector("[data-public-flag-scrim]")).toBeNull();
+      expect(page().querySelector("[data-public-report]")).toBeNull();
+      expect(page().querySelector("[data-public-report-hid-it]")!.textContent).toBe(CATALOG["v4.public.flag.HIDDEN"]);
+      expect(written()).toEqual(["The added path", "It names the wrong year."]);
+      expect(page().querySelector("[data-debate-title]")).not.toBeNull();
+    });
+
+    it("a view being written there is kept to be copied, and one sent with the dig is said once, in its note", async () => {
+      harness.submit = hidden();
+      await digTheAddedPath("Ferries get cheaper.");
+      await click(pathCard()!);
+      await click(buttonNamed(CATALOG["v4.suggest.ownView"]!, panel()));
+      await typeInto(panel().querySelector<HTMLTextAreaElement>(".m4SugEditor textarea")!, "Trams do not.");
+      await advance(DIG_UNDO_MS + 100);
+      await settle();
+      expect(pathCard()).toBeNull();
+      expect(written()).toEqual(["Trams do not."]);
+      expect(kept().filter((text) => text === "Ferries get cheaper.")).toHaveLength(1);
+      expect(page().querySelector("[data-words-kept]")!.textContent).toContain(CATALOG["v4.wordsKept"]);
+      await click(buttonNamed(CATALOG["v4.dig.close"]!, page().querySelector<HTMLElement>("[data-words-kept]")!));
+      expect(page().querySelector("[data-words-kept]")).toBeNull();
+    });
+  });
+
+  it("the place is still on the map: the view stays where it was picked, and is not said twice", async () => {
+    harness.submit = refused();
+    client.again = vi.fn(async () => changes(false));
+    await digTheAddedPath("Ferries get cheaper.");
+    await advance(DIG_UNDO_MS + 100);
+    await settle();
+    expect(kept()).toEqual([]);
+    expect(panel().textContent).toContain("Ferries get cheaper.");
   });
 });

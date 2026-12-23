@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { DIG_RESULT_LIMITS, DigResultFields, DigResultSchema, OpenNowSchema } from "./dig-result.js";
-import { MENU_PATH_REF_PATTERN, READING_LEVELS } from "@debateai/kernel";
+import { MENU_PATH_REF_PATTERN } from "@debateai/kernel";
 import { ACCOUNT_MEMORY_LIMITS, DigLinkModeSchema, DigLinkPlaceSchema, DigLinkRecordSchema } from "./account-memory.js";
 import { PublicDigCallsSchema } from "./call-counts.js";
 import { CatalogLocaleCodeSchema } from "./locale.js";
@@ -136,7 +136,7 @@ export const WEB_EXTRACT_ID_PATTERN = /^S[0-9]{1,4}-[0-9]{1,4}$/u;
 export const WEB_REF_PATTERN = /^[A-Za-z0-9_-]{1,64}$/u;
 const WebRefSchema = z.string().regex(WEB_REF_PATTERN);
 /** A path is named by the opening position (root node id) that argued it, as story paths and the map view name it. */
-const PositionRefSchema = z.string().trim().min(1).max(160);
+export const PositionRefSchema = z.string().trim().min(1).max(160);
 
 /**
  * A path a dig added to a public debate from a card under the main question is named after that card: "would change the answer"
@@ -576,6 +576,7 @@ export type PointOfViewVerdict = z.infer<typeof PointOfViewVerdictSchema>;
  *   no second-AI review                          → no word yet (counted apart)
  *   dispute                                      → STILL_ARGUED / DISPUTED
  *   cannot-assess                                → STILL_ARGUED / COULD_NOT_CHECK
+ *   agree, by the writer's own company           → no word; the grey mark SAME_COMPANY_AGREED (counted apart)
  *   agree, not FRESH                             → SURE_FOR_CASE / AGREED_BUT_DATED
  *   agree, REASONING                             → SURE_FOR_CASE / ARGUED_AND_AGREED
  *   agree, LOOKED_UP, the server's checked flag  → SURE / WEB_CHECKED_AND_AGREED (never on Free)
@@ -591,20 +592,49 @@ export const TRUST_RULE_BASES = [
   "WEB_CHECKED_AND_AGREED", "LOOKED_UP_AND_AGREED", "ARGUED_AND_AGREED", "AGREED_BUT_DATED", "DISPUTED", "COULD_NOT_CHECK", "FELL"
 ] as const;
 export type TrustRuleBasis = (typeof TRUST_RULE_BASES)[number];
-/** A point as the rule reads it: the second AI's review, how fresh it is, how it is known and the server's checked flag. */
+/**
+ * The grey marks: what a point with no trust word may still say. SAME_COMPANY_AGREED: an AI checked it and agreed, but that AI is of
+ * the company whose AI wrote it, so the point is neither "Sure" nor "Still argued", and it is not a point nobody checked either. Never
+ * a trust word: it is no part of the bar, and no path or answer takes its word from it.
+ */
+export const TRUST_MARKS = ["SAME_COMPANY_AGREED"] as const;
+export type TrustMark = (typeof TRUST_MARKS)[number];
+export const TrustMarkSchema = z.enum(TRUST_MARKS);
+/** The company whose AI wrote or checked a point, as its lineage names it; null or absent: it cannot be read. */
+type PointCompany = Readonly<{ maker: string }> | null | undefined;
+/**
+ * A point as the rule reads it: the second AI's review, how fresh it is, how it is known and the server's checked flag, with the
+ * company of the AI that wrote it and of the AI that checked it (a served point carries both).
+ */
 export type TrustRulePoint = Readonly<{
-  review: Readonly<{ outcome: string }> | null;
+  review: Readonly<{ outcome: string; reviewer_lineage?: PointCompany }> | null;
   staleness_state: string;
   way_of_knowing: string;
   looked_up_checked?: boolean | undefined;
+  maker_lineage?: PointCompany;
 }>;
-export type TrustPlaced = Readonly<{ trust: TrustWord | null; basis: TrustRuleBasis | null }>;
+/** `mark` is there only on a point with no trust word that carries a grey mark. */
+export type TrustPlaced = Readonly<{ trust: TrustWord | null; basis: TrustRuleBasis | null; mark?: TrustMark }>;
+
+/**
+ * Whether the company whose AI wrote the point also checked it; false for a point nobody checked. Two companies that can be read answer
+ * it by themselves, in every debate: the database takes a check by the writer's own company only in a debate whose receipt says one
+ * company, so a debate of several companies has none, and a one-company dig's points are told apart wherever they are shown. A company
+ * that cannot be read counts as the writer's own when the point's debate ran on one company (`oneCompany`, its receipt's fact).
+ */
+export function checkedBySameCompany(point: Pick<TrustRulePoint, "review" | "maker_lineage">, oneCompany: boolean): boolean {
+  if (point.review === null) return false;
+  const writer = point.maker_lineage?.maker ?? "";
+  const checker = point.review.reviewer_lineage?.maker ?? "";
+  return writer === "" || checker === "" ? oneCompany : writer === checker;
+}
 
 /**
  * A point's trust word. `free`: its debate ran on Free (never "Sure"); `fell`: it is the position of a path that FELL;
- * `oneCompany`: only AIs from one company took part, so no AI from another company checked the point: it is never "Sure" nor
- * "Sure, for the case named", whatever the review says. An agreeing review is then still argued, with no basis line, because
- * no line may say that a second AI agreed. Absent or false: the rule as always.
+ * `oneCompany`: its debate ran on the AIs of one company. What decides is who checked THIS point (`checkedBySameCompany`): a point the
+ * writer's own company agreed with has no word and the grey mark, never "Sure", "Sure, for the case named" or "Still argued"; a point
+ * another company checked follows the rule as always, in a one-company debate too. A dispute or a check that could not tell leaves the
+ * point still argued, whoever checked.
  */
 export function trustOfPoint(point: TrustRulePoint, where: Readonly<{ free: boolean; fell: boolean; oneCompany?: boolean }>): TrustPlaced {
   if (where.fell) return { trust: "DIDNT_HOLD", basis: "FELL" };
@@ -612,7 +642,7 @@ export function trustOfPoint(point: TrustRulePoint, where: Readonly<{ free: bool
   if (review === null) return { trust: null, basis: null };
   if (review.outcome === "dispute") return { trust: "STILL_ARGUED", basis: "DISPUTED" };
   if (review.outcome === "cannot-assess") return { trust: "STILL_ARGUED", basis: "COULD_NOT_CHECK" };
-  if (where.oneCompany === true) return { trust: "STILL_ARGUED", basis: null };
+  if (checkedBySameCompany(point, where.oneCompany === true)) return { trust: null, basis: null, mark: "SAME_COMPANY_AGREED" };
   if (point.staleness_state !== "FRESH") return { trust: "SURE_FOR_CASE", basis: "AGREED_BUT_DATED" };
   if (point.way_of_knowing === "REASONING") return { trust: "SURE_FOR_CASE", basis: "ARGUED_AND_AGREED" };
   if (point.way_of_knowing === "LOOKED_UP" && point.looked_up_checked === true && !where.free) {
@@ -628,7 +658,9 @@ export function webRanOnFree(web: Readonly<{ paths: readonly Readonly<{ search: 
 
 /**
  * A public debate's "how sure" mix (design frames LibraryPublic and PublicDebate; owner, 30 Nov 2026): how many of its published
- * points carry each trust word, and how many no second AI checked (counted apart, never drawn in the bar). The public list's row
+ * points carry each trust word, and how many no second AI checked (counted apart, never drawn in the bar). `same_company_agreed`: how
+ * many only an AI of the writer's own company checked, and agreed with (the grey mark SAME_COMPANY_AGREED); they are in no other count,
+ * and the member is absent when there is none. The public list's row
  * (`PublicDebateSummary.trust_counts`, apps/api/src/publications.ts) and the debate's own page (apps/ui/lib/v4/publicMap.ts) both
  * take it from `publicTrustCounts` below, so a row and the page it opens never show two mixes. Counts only: never a point, a
  * score or a model.
@@ -638,7 +670,8 @@ export const PublicTrustCountsSchema = z.object({
   sure_for_case: z.number().int().nonnegative(),
   still_argued: z.number().int().nonnegative(),
   didnt_hold: z.number().int().nonnegative(),
-  unchecked: z.number().int().nonnegative()
+  unchecked: z.number().int().nonnegative(),
+  same_company_agreed: z.number().int().positive().optional()
 }).strict();
 export type PublicTrustCounts = z.infer<typeof PublicTrustCountsSchema>;
 
@@ -658,7 +691,7 @@ export type PublicTrustSource = Readonly<{
     dig_paths?: readonly PublicFatedPath[] | undefined;
     added_path?: boolean | undefined;
   }>)[] | undefined;
-  /** The debate ran on the AIs of one company (added by the API at each read, from its receipt): no point is ever "Sure". */
+  /** The debate ran on the AIs of one company (added by the API at each read, from its receipt): read only for a point whose companies cannot be. */
   one_company?: true | undefined;
 }>;
 
@@ -688,31 +721,33 @@ export function publicFellPositions(debate: PublicTrustSource): ReadonlySet<stri
   return new Set(paths.filter((path) => path.fate === "FELL").map((path) => path.ref));
 }
 
-const PUBLIC_TRUST_KEYS: Readonly<Record<TrustWord, Exclude<keyof PublicTrustCounts, "unchecked">>> = {
+const PUBLIC_TRUST_KEYS: Readonly<Record<TrustWord, Exclude<keyof PublicTrustCounts, "unchecked" | "same_company_agreed">>> = {
   SURE: "sure", SURE_FOR_CASE: "sure_for_case", STILL_ARGUED: "still_argued", DIDNT_HOLD: "didnt_hold"
 };
 
 /**
  * The ONE counting rule of a public debate's mix: every published point once (the first copy of a node id), worded by
- * `trustOfPoint`; a point no second AI checked is counted apart. A public snapshot carries no web part, so whether its debate
+ * `trustOfPoint`; a point no second AI checked is counted apart, and so is one only the writer's own company agreed with. A public snapshot carries no web part, so whether its debate
  * ran on Free cannot be read: "Sure" rests on the server's own checked flag, which a Free debate never has, so the rule counts
  * it as not Free. A point is "fell" when it is the position of a path whose newest fate is FELL (publicFellPositions). A debate the
- * read marks one-company (`one_company`) counts no "Sure" point (`trustOfPoint`'s limit). Null
+ * read marks one-company (`one_company`) counts "Sure" only a point another company checked (`trustOfPoint`'s limit). Null
  * when the debate was published without its tree: nothing was published to count.
  */
 export function publicTrustCounts(debate: PublicTrustSource): PublicTrustCounts | null {
   if (debate.answer.tree_included !== true) return null;
   const fell = publicFellPositions(debate);
   const counts = { sure: 0, sure_for_case: 0, still_argued: 0, didnt_hold: 0, unchecked: 0 };
+  let sameCompanyAgreed = 0;
   const seen = new Set<string>();
   for (const node of debate.answer.nodes ?? []) {
     if (seen.has(node.node_id)) continue;
     seen.add(node.node_id);
-    const { trust } = trustOfPoint(node, { free: false, fell: fell.has(node.node_id), oneCompany: debate.one_company === true });
-    if (trust === null) counts.unchecked += 1;
+    const { trust, mark } = trustOfPoint(node, { free: false, fell: fell.has(node.node_id), oneCompany: debate.one_company === true });
+    if (mark === "SAME_COMPANY_AGREED") sameCompanyAgreed += 1;
+    else if (trust === null) counts.unchecked += 1;
     else counts[PUBLIC_TRUST_KEYS[trust]] += 1;
   }
-  return counts;
+  return sameCompanyAgreed === 0 ? counts : { ...counts, same_company_agreed: sameCompanyAgreed };
 }
 
 /** A point named by the rewrite (a node id, as the answer's points are named). */
@@ -724,11 +759,15 @@ const RewritePointRefSchema = z.string().trim().min(1).max(160);
  */
 const REWRITE_RESTS_ON_MAX = DIG_MODEL_LIMITS.whatChangedSentencesMax * 40;
 const REWRITE_TRUST_POINTS_MAX = REWRITE_RESTS_ON_MAX + 40;
-/** One point a rewritten path counts, with its trust word (null: no second AI checked it, counted apart). */
+/**
+ * One point a rewritten path counts, with its trust word (null: no second AI checked it, counted apart). `mark`: on a point with no word
+ * that an AI of its writer's own company agreed with, so it is counted apart from the unchecked ones too; absent on every other point.
+ */
 export const RewritePointTrustSchema = z.object({
   node_id: RewritePointRefSchema,
-  word: TrustWordSchema.nullable()
-}).strict();
+  word: TrustWordSchema.nullable(),
+  mark: TrustMarkSchema.optional()
+}).strict().refine((point) => point.mark === undefined || point.word === null, { message: "a grey mark is on a point with no trust word" });
 export type RewritePointTrust = z.infer<typeof RewritePointTrustSchema>;
 
 /**
@@ -1220,7 +1259,9 @@ export type AskClarifyEarlier = z.infer<typeof AskClarifyEarlierSchema>;
  * older page keeps today's reply.
  */
 export const AskClarifyRequestSchema = z.object({ question_line: z.string().trim().min(1), earlier: AskClarifyEarlierSchema.optional(),
-  with_outcome: z.literal(true).optional() }).strict();
+  with_outcome: z.literal(true).optional(),
+  /** Only what is still being written, or was just written, for this line (as StartListsRequestSchema's): no AI is asked for it. */
+  join_only: z.literal(true).optional() }).strict();
 export type AskClarifyRequest = z.infer<typeof AskClarifyRequestSchema>;
 
 /**
@@ -1320,7 +1361,12 @@ export const MainAnswerVersionSchema = z.object({
    * This version was written and checked by the AIs of one company: the dig whose change made it ran on one company (its own receipt's
    * `one_company` member, read at each read). Last and optional: absent on every other version, and on an answer read before it.
    */
-  one_company: z.literal(true).optional()
+  one_company: z.literal(true).optional(),
+  /**
+   * Whose dig this version was written after, to the debate's own reader: their own, or a visitor's on its public page. Read at each read,
+   * never stored. Last and optional: absent when it cannot be told (the digger's account is gone, or the read failed), and then nobody is named.
+   */
+  dug_by: z.enum(["OWNER", "VISITOR"]).optional()
 }).strict();
 export type MainAnswerVersion = z.infer<typeof MainAnswerVersionSchema>;
 
@@ -1814,82 +1860,6 @@ export const PublicMainAnswerSchema = z.object({
 export type PublicMainAnswer = z.infer<typeof PublicMainAnswerSchema>;
 
 /**
- * Decision 13: what the runner may read of a public debate: the page and nothing else, sealed for it by the API under a live run's key
- * (0147's identity.public_material), because the runner holds no publication key and a stranger's AI work must read nothing private. Ids
- * here are the page's own: never a run id.
- */
-const MaterialTextSchema = z.string().min(1).max(40_000);
-export const PublicMaterialPointSchema = z.object({
-  id: z.string().min(1).max(200),
-  text: MaterialTextSchema,
-  on_id: z.string().min(1).max(200).nullable(),
-  side: z.enum(["for", "against"]).nullable(),
-  disputed: z.boolean()
-}).strict();
-export const PublicMaterialExtractSchema = z.object({
-  point_id: z.string().min(1).max(200),
-  label: z.string().min(1).max(32),
-  site: z.string().min(1).max(500),
-  title: z.string().max(2_000).nullable(),
-  link: z.string().max(4_000).nullable(),
-  quote: z.string().min(1).max(4_000),
-  note: z.string().max(4_000).nullable()
-}).strict();
-export const PublicMaterialPathSchema = z.object({
-  ref: PositionRefSchema,
-  story_line: MaterialTextSchema,
-  story_fate: StoryFateSchema,
-  /** Its newest text on the page, when a contribution changed it. */
-  line: MaterialTextSchema,
-  summary: MaterialTextSchema.nullable(),
-  fate: StoryFateSchema,
-  /** When that text was written (the source's time); null: the first snapshot's. */
-  written_at: z.iso.datetime().nullable(),
-  points: z.array(PublicMaterialPointSchema),
-  extracts: z.array(PublicMaterialExtractSchema)
-}).strict();
-export const PublicMaterialDigSchema = z.object({
-  ref: z.uuid(),
-  /** The dig it was dug from (its reference), or null: the first debate. */
-  parent_ref: z.uuid().nullable(),
-  position_ref: PositionRefSchema,
-  level: z.number().int().min(1).max(DIG_LEVEL_MAX),
-  contributed_at: z.iso.datetime(),
-  line: MaterialTextSchema,
-  summary: MaterialTextSchema,
-  fate: StoryFateSchema,
-  what_changed: z.array(MaterialTextSchema),
-  paths: z.array(PublicMaterialPathSchema)
-}).strict();
-export const PublicMaterialSchema = z.object({
-  v: z.literal(1),
-  publication_ref: z.uuid(),
-  as_of: z.iso.datetime(),
-  question: MaterialTextSchema,
-  language: z.string().max(64).nullable(),
-  answer: z.object({ headline: MaterialTextSchema, summary: MaterialTextSchema, change: MaterialTextSchema, confidence: MaterialTextSchema.nullable() }).strict().nullable(),
-  /** The main answer as the page shows it now, with how many versions led to it; null: the first snapshot's still stands. */
-  main_answer: z.object({ version: z.number().int().min(1), segments: z.array(MaterialTextSchema).min(1) }).strict().nullable(),
-  paths: z.array(PublicMaterialPathSchema),
-  digs: z.array(PublicMaterialDigSchema),
-  /** The newest report's answer on the page, for a later version's writer (decision 26's "earlier" line). */
-  earlier_report: z.object({ version: z.number().int().min(1), segments: z.array(MaterialTextSchema).min(1) }).strict().nullable(),
-  /** The reading level the debate was asked at, as its page carries it, for the public report's writer. Last and optional: a copy kept before it parses. */
-  reading_level: z.enum(READING_LEVELS).optional(),
-  /**
-   * Only on the copy of a dig on a card under the main question (its reference names the card, PUBLIC_ADDED_PATH_PREFIX): the card's place and
-   * its text, as the API read it when it admitted the dig, from the page (what would change the answer, an objection) or from the debate's
-   * owner's own list (a path left out before Start), never from what the dig sent. The new path is written from it. A runner of a release
-   * before this member cannot read such a copy and leaves the dig for a runner that can.
-   */
-  card: z.object({ place: z.string().min(1).max(160), text: MaterialTextSchema }).strict().optional()
-}).strict();
-export type PublicMaterial = z.infer<typeof PublicMaterialSchema>;
-export type PublicMaterialPath = z.infer<typeof PublicMaterialPathSchema>;
-export type PublicMaterialDig = z.infer<typeof PublicMaterialDigSchema>;
-export type PublicMaterialPoint = z.infer<typeof PublicMaterialPointSchema>;
-
-/**
  * GET /v1/account/moderation-statements (migration 0157; DSA Art 17; the owner's D1 of 6 November 2026): the signed-in person's own statements of reasons,
  * newest first. Each says what was done to which item (its debate's public reference, and the kind of piece), when, where the facts came from, how automated
  * means were used and the ground (fixed codes; `recorded` false for a step from before grounds were kept), and, here only, the facts a person typed, the
@@ -1939,6 +1909,19 @@ export const PublicDebateRefusedSchema = z.object({
   message: z.string()
 }).strict();
 export type PublicDebateRefused = z.infer<typeof PublicDebateRefusedSchema>;
+/**
+ * Why a dig on a public debate cannot start, when the server knows it. The cause travels as the refusal's `message`, beside the `error` and
+ * the status the refusal always had (404 RUN_NOT_FOUND, 400 PUBLIC_DIG_NEEDS_A_PATH): a page from before the causes reads only those two and
+ * says its general sentence, and a page that knows the causes says that same general sentence when a server from before them names none.
+ * PUBLIC_DIG_PLACE_GONE says only that the path or the card is not on the page now, never why it went.
+ */
+export const PUBLIC_DIG_REFUSAL_CAUSES = ["PUBLIC_DIG_UNDER_REVIEW", "PUBLIC_DIG_NOT_PUBLIC", "PUBLIC_DIG_PARENT_GONE", "PUBLIC_DIG_PLACE_GONE",
+  "PUBLIC_DIG_QUESTION_CHANGED"] as const;
+export const PublicDigRefusalCauseSchema = z.enum(PUBLIC_DIG_REFUSAL_CAUSES);
+export type PublicDigRefusalCause = z.infer<typeof PublicDigRefusalCauseSchema>;
+/** The 404 of a dig on a public debate that names its cause. */
+export const PublicDigNotFoundSchema = z.object({ error: z.literal("RUN_NOT_FOUND"), message: PublicDigRefusalCauseSchema }).strict();
+export type PublicDigNotFound = z.infer<typeof PublicDigNotFoundSchema>;
 
 /**
  * Upvotes on public debates (spec 2026-11-26). PUT and DELETE /v1/public/debates/{id}/vote: nothing but the press; the voter is

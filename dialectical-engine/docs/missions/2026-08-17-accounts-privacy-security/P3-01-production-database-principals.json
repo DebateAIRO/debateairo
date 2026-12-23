@@ -414,6 +414,13 @@
         "identity.record_pre_start_try_charge",
         "identity.link_pre_start_try",
         "identity.read_run_quota_used",
+        "identity.record_ask_clarify_try_charge",
+        "identity.link_before_start_calls",
+        "identity.before_start_calls",
+        "identity.read_before_start_spent",
+        "identity.read_before_start_given_back",
+        "staff.read_team_before_start_given_back",
+        "identity.read_run_quota_used_v2",
         "staff.keep_threat_report",
         "staff.list_threat_reports",
         "staff.count_unread_threat_reports",
@@ -4658,8 +4665,60 @@
       ]
     },
     {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0276_live_marks.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.read_live_public_marks(uuid[])",
+        "EXECUTE ON FUNCTION identity.read_live_own_marks(uuid[])",
+        "EXECUTE ON FUNCTION identity.read_live_debate_marks(uuid[],uuid[])"
+      ]
+    },
+    {
+      "roleName": "debateai_authorization_runtime",
+      "source": "migrations/0276_live_marks.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.read_live_sessions(text[])"
+      ]
+    },
+    {
+      "roleName": "debateai_staff_security_owner",
+      "source": "migrations/0277_before_start_link.sql",
+      "grants": [
+        "SELECT, INSERT ON identity.ask_clarify_try",
+        "SELECT, INSERT ON identity.before_start_link",
+        "EXECUTE ON FUNCTION core.run_line(uuid)",
+        "EXECUTE ON FUNCTION core.before_start_given_back_until(uuid,boolean)",
+        "EXECUTE ON FUNCTION core.run_cancelled_by_person(uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0277_before_start_link.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.record_ask_clarify_try_charge(uuid,uuid,uuid,uuid,text,date,bigint,bigint,bigint,text)"
+      ]
+    },
+    {
       "roleName": "debateai_runtime",
-      "source": "migrations/0275_path_result.sql",
+      "source": "migrations/0277_before_start_link.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.link_before_start_calls(uuid,text,uuid)",
+        "EXECUTE ON FUNCTION identity.read_before_start_spent(uuid,timestamptz,timestamptz)",
+        "EXECUTE ON FUNCTION identity.read_before_start_given_back(uuid,uuid,uuid,timestamptz,timestamptz,boolean)",
+        "EXECUTE ON FUNCTION identity.read_run_quota_used_v2(uuid,uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0279_waiting_run_handover.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.start_waiting_run_in_release(uuid,timestamptz,text,bigint)",
+        "EXECUTE ON FUNCTION identity.read_waiting_dig(uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_runtime",
+      "source": "migrations/0280_path_result.sql",
       "grants": [
         "EXECUTE ON FUNCTION core.record_path_result_part(uuid,text,jsonb,bytea)",
         "EXECUTE ON FUNCTION core.read_path_result_parts(uuid,text)",
@@ -4669,16 +4728,17 @@
     },
     {
       "roleName": "debateai_runtime",
-      "source": "migrations/0276_public_debate_result.sql",
+      "source": "migrations/0281_public_debate_result.sql",
       "grants": [
-        "EXECUTE ON FUNCTION identity.record_public_debate_result(uuid,uuid,jsonb)",
+        "EXECUTE ON FUNCTION identity.record_public_debate_result(uuid,uuid,jsonb,jsonb)",
         "EXECUTE ON FUNCTION identity.read_public_debate_result(uuid)"
       ]
     },
     {
       "roleName": "debateai_rls_all_accounts",
-      "source": "migrations/0276_public_debate_result.sql",
+      "source": "migrations/0281_public_debate_result.sql",
       "grants": [
+        "EXECUTE ON FUNCTION identity.record_public_debate_result_update(uuid,uuid,jsonb)",
         "EXECUTE ON FUNCTION identity.purge_public_debate_results(integer)"
       ]
     }

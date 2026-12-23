@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
 import {
-  INVESTIGATION_REPORT_LIMITS, TRUST_WORDS, cutQuoteAtWordEdge, type DigResult, type DigResultBasis, type DigStillOpen, type PathId, type StoryFate,
-  type TrustWord
+  DigResultFields, INVESTIGATION_REPORT_LIMITS, TRUST_WORDS, cutQuoteAtWordEdge, type DigResult, type DigResultBasis, type DigStillOpen, type PathId, type StoryFate,
+  type TrustMark, type TrustWord
 } from "@debateai/contract";
 import { TypedDomainError, withQuestionLanguageField, withReaderField } from "@debateai/kernel";
 import { buildFramedPrompt, underLineByCount, type FramedMaterialField, type PromptPacket, type SentPacketCount } from "@debateai/providers";
 import {
-  ANSWER_RESULT_FIELD, REPORT_STORY_V4_PROMPT_CONTRACT, reportOrdinaryRefWordsOf, type ReportAnswerDraft, type ReportCallMaterial, type ReportStoryDraft
+  ANSWER_ASKED_FOR_FIELD, REPORT_STORY_V4_PROMPT_CONTRACT, reportOrdinaryRefWordsOf, type ReportAnswerDraft, type ReportCallMaterial, type ReportStoryDraft
 } from "@debateai/story";
 import {
   PATH_REWRITE_TOKEN_LINE, pathRewriteBodyBytes, pathRewriteBodyFits, type PathRewriteDigPath, type PathRewritePick, type PathRewritePoint,
@@ -160,6 +160,24 @@ export type DossierDigResult = Readonly<{ result: DigResult; settled: string | n
   /** What it rests on (code's): looked-up sources, or reasoning alone; absent on a result stored without it. */
   basis?: DigResultBasis }>;
 
+/** What a dig's update is refused with when neither the owner's newest version nor any before it has a notebook that reads. */
+export const END_GAME_NOTEBOOK_UNREAD = "END_GAME_NOTEBOOK_UNREAD" as const;
+
+/**
+ * What a sealed rewrite, or a main-answer version's `dig_result`, says the dig gave back, as the report's dossier reads it: null when it
+ * carries no result word that reads as the contract's (a text sealed before them); a stray settled or still-open text is left out alone.
+ */
+export function dossierDigResultOf(value: unknown): DossierDigResult | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const fields = value as Readonly<Record<string, unknown>>;
+  const result = DigResultFields.result.safeParse(fields.result);
+  if (!result.success || result.data === undefined) return null;
+  const settled = DigResultFields.settled.safeParse(fields.settled);
+  const stillOpen = DigResultFields.still_open.safeParse(fields.still_open);
+  return Object.freeze({ result: result.data, settled: settled.success ? settled.data ?? null : null,
+    stillOpen: stillOpen.success ? stillOpen.data ?? null : null });
+}
+
 /** The kinds of card under the main question, in the plain words the writers read. */
 export function dossierCardKindOf(place: string): string {
   return place === "w" ? "what would change the answer" : place.startsWith("o:") ? "an objection still standing against the answer"
@@ -191,6 +209,15 @@ export type DossierPath = Readonly<{
    * fingerprint never read it, so a dossier is the same bytes with or without it. Absent: an R22 path, nothing kept.
    */
   stored?: Readonly<{ pathId: PathId | null; trust: TrustWord | null; ownWords: readonly string[]; view: DossierView | null }>;
+  /**
+   * On a path a dig under the main question added: which one it is, the dig's run and the path's id there, since `ref` is a name two digs of
+   * one item share but for its "#2". `name`: what the map calls it, without that; `question`: as stored; `places`: what it was dug from on the
+   * map ("w", "o:<n>", "more-<id>"; a point's own place), none when not known; `card`: the first of its own picks on a card. Read by code
+   * alone, never by the material or the fingerprint. Absent: a path of the first debate itself. `alsoSettled`: on a public page a card makes
+   * one path whatever its digs argued it by, and these are what each of their paths says beside that path's own text; absent: nothing more.
+   */
+  added?: Readonly<{ runId: string; pathId: string; name: string; question: string; places: readonly string[]; card?: Readonly<{ place: string; text: string }>;
+    alsoSettled?: readonly string[] }>;
 }>;
 
 /** A verdict on the person's own words: helped, did not help or not settled, for the path or the main question, and why. */
@@ -220,27 +247,33 @@ export type DossierInput = Readonly<{
    */
   trustWords?: ReadonlyMap<string, TrustWord>;
   /**
+   * The points only an AI of their writer's own company checked, and agreed with, by their id in lower case: the stored version keeps the
+   * grey mark on them. Beside the words and for the same reason never in the fields; absent: none.
+   */
+  sameCompanyAgreed?: ReadonlySet<string>;
+  /**
    * V4 start step, Task 50: the words the answer is asked for, from the run's receipt (a path run's main answer): the length line is
    * "about <answerWords> words". Absent: `investigationReportAnswerLength` over the paths the material holds (R22's bytes). On the
    * input, not a build option, so `fitDossierToTokenLine` carries it to every ladder place it builds.
    */
   answerWords?: number;
   /**
-   * Intent first, part 3a (plan decision 4): the result the person asked for, as its text (`debateResultText`): the answer's writer and
-   * its check read it in one field (`ANSWER_RESULT_FIELD`) right after the dossier's shared fields, and every fit counts it. Absent:
-   * today's material, byte for byte.
+   * The end game, stage 1, a report only: the thing the person asked for, as its text (`endGameText`): the answer's writer and its check
+   * read it in one field (`ANSWER_ASKED_FOR_FIELD`) right after the dossier's shared fields, and every fit counts it. Absent: today's
+   * material, byte for byte.
    */
-  result?: string;
+  answerAskedFor?: string;
 }>;
 
 /* ----------------------------------------------------------------- the output */
 
 /**
- * A point as the stored version keeps it for the PDF (decision 27): its words, its trust word, its side, which of the sources it cites.
+ * A point as the stored version keeps it for the PDF (decision 27): its words, its trust word, its side, which of the sources it cites,
+ * and, last, its grey mark when it has one.
  * `codes`: the codes its words may write, each with its source's place; the closing writes the number in the code's place and stores no code.
  */
 export type DossierReportPoint = Readonly<{ text: string; trust: TrustWord | null; side: "for" | "against" | null; sources: readonly number[];
-  codes?: readonly Readonly<{ code: string; place: number }>[] }>;
+  codes?: readonly Readonly<{ code: string; place: number }>[]; mark?: TrustMark }>;
 /** The dig a path's row opens (its first path): what was dug, the person's own words and their verdict, what it changed. */
 export type DossierReportDig = Readonly<{
   picks: readonly string[];
@@ -782,7 +815,7 @@ export function wordsWithSourceNumbers(text: string, numbers: ReadonlyMap<string
 
 /** A point as the stored version keeps it: the numbers are its sources' places in the version's list. */
 function reportPointsOf(points: readonly PathRewritePoint[], sources: readonly DossierSource[], refs: Refs,
-  trustWords: ReadonlyMap<string, TrustWord> | undefined): readonly DossierReportPoint[] {
+  trustWords: ReadonlyMap<string, TrustWord> | undefined, sameCompanyAgreed: ReadonlySet<string> | undefined): readonly DossierReportPoint[] {
   const order = new Map(refs.listed.map(({ key }, at) => [key, at] as const));
   return Object.freeze(points.map((point) => {
     const cited = sources.filter((source) => lower(source.pointId) === lower(point.id)).flatMap((source) => {
@@ -790,13 +823,15 @@ function reportPointsOf(points: readonly PathRewritePoint[], sources: readonly D
       return place === undefined || place >= INVESTIGATION_REPORT_LIMITS.sourcesMax ? [] : [{ code: source.code, place }];
     });
     const codes = cited.flatMap(({ code, place }) => code === undefined ? [] : [Object.freeze({ code, place })]);
+    const marked = sameCompanyAgreed?.has(lower(point.id)) === true;
     return Object.freeze({
       text: point.text,
-      trust: trustWords?.get(lower(point.id)) ?? (TRUST_WORDS.includes(point.trust as TrustWord) ? point.trust as TrustWord : null),
+      trust: marked ? null : trustWords?.get(lower(point.id)) ?? (TRUST_WORDS.includes(point.trust as TrustWord) ? point.trust as TrustWord : null),
       side: point.side,
       // As many as the stored version takes for one point.
       sources: Object.freeze([...new Set(cited.map(({ place }) => place))].slice(0, REPORT_POINT_SOURCES_MAX)),
-      ...(codes.length === 0 ? {} : { codes: Object.freeze(codes) })
+      ...(codes.length === 0 ? {} : { codes: Object.freeze(codes) }),
+      ...(marked ? { mark: "SAME_COMPANY_AGREED" as const } : {})
     });
   }));
 }
@@ -862,14 +897,14 @@ function reportPathsOf(input: DossierInput, cards: readonly DossierDig[], refs: 
     if (own.length === 0) paths.push(Object.freeze({ line: dig.picks[0]?.text ?? "-", summary: null, fate: null, level: dig.level, dig: about, ...place }));
     own.forEach((path, at) => {
       paths.push(Object.freeze({ line: path.line, summary: null, fate: path.fate, level: dig.level,
-        points: reportPointsOf(path.points, dig.ownMaterial?.sources ?? [], refs, input.trustWords), ...(at === 0 ? { dig: about } : {}), ...place }));
+        points: reportPointsOf(path.points, dig.ownMaterial?.sources ?? [], refs, input.trustWords, input.sameCompanyAgreed), ...(at === 0 ? { dig: about } : {}), ...place }));
       under(dig.runId, path.positionRef, onQuestion);
     });
     under(dig.runId, null, onQuestion);
   };
   for (const path of input.first.paths) {
     const current = path.current ?? newestOf.get(path.ref) ?? { line: path.storyLine, summary: null, fate: path.storyFate };
-    paths.push(Object.freeze({ line: current.line, summary: current.summary, fate: current.fate, level: 0, points: reportPointsOf(path.points, path.sources, refs, input.trustWords),
+    paths.push(Object.freeze({ line: current.line, summary: current.summary, fate: current.fate, level: 0, points: reportPointsOf(path.points, path.sources, refs, input.trustWords, input.sameCompanyAgreed),
       ...storedOf(path, cards, input.first.runId) }));
     under(input.first.runId, path.ref);
   }
@@ -905,32 +940,31 @@ function pathsInMaterial(input: DossierInput, cards: readonly DossierDig[]): num
   return input.first.paths.length + cards.reduce((sum, dig) => sum + cardPathsOf(dig).length, 0);
 }
 
-/** The result's field (part 3a), when the input holds a result: none, today's material. */
-const resultFieldsOf = (input: DossierInput): readonly FramedMaterialField[] =>
-  input.result === undefined ? [] : [field(ANSWER_RESULT_FIELD, input.result)];
+/** The end game's field, when the input holds its text; none: today's material. */
+const answerAskedForFieldsOf = (input: DossierInput): readonly FramedMaterialField[] =>
+  input.answerAskedFor === undefined ? [] : [field(ANSWER_ASKED_FOR_FIELD, input.answerAskedFor)];
 
 /**
- * The storyteller's first packet over `fields`, as the guard measures it (the largest first packet of a step). With a result (part 3a)
- * the answer's writer and its check read it too, so the measure carries it: the largest packet is never the result's less.
+ * The storyteller's first packet over `fields`, as the guard measures it (the largest first packet of a step). An end game is read by the
+ * answer's writer and its check, so the measure carries it too: the largest packet is never the end game's less.
  */
 function storyFirstBytes(input: DossierInput, fields: readonly FramedMaterialField[]): number {
-  const storyFirst = closingFields(input, [...fields, ...resultFieldsOf(input), field("answer", answerJson(placeholderAnswer))]);
+  const storyFirst = closingFields(input, [...fields, ...answerAskedForFieldsOf(input), field("answer", answerJson(placeholderAnswer))]);
   return pathRewriteBodyBytes(buildFramedPrompt({ contract: REPORT_STORY_V4_PROMPT_CONTRACT, material: storyFirst }).packet);
 }
 
 /**
- * The material over the dossier's shared fields, with `asked` right after them when the writer asked. Part 3a: the result, when there is
- * one, right after the shared fields (before `asked`), in the answer writer's and its check's material only; the report's story is told
- * nothing of it (decision 10).
+ * The material over the dossier's shared fields, with `asked` right after them when the writer asked. The end game, when there is one, right
+ * after the shared fields (before `asked`), in the answer writer's and its check's material only; the report's story is told nothing of it.
  */
 function materialOf(input: DossierInput, dossier: readonly FramedMaterialField[], index: ReportCallMaterial["index"], answerLength: string,
   asked: FramedMaterialField | null, deeper: ReportCallMaterial["deeper"] | undefined): ReportCallMaterial {
   const after = asked === null ? [] : [asked];
-  const result = resultFieldsOf(input);
+  const askedFor = answerAskedForFieldsOf(input);
   return Object.freeze({
-    answerWriter: closingFields(input, [...dossier, ...result, ...after, field("answer_length", answerLength)]),
+    answerWriter: closingFields(input, [...dossier, ...askedFor, ...after, field("answer_length", answerLength)]),
     // The approved checker (decision 4) has no length sentence, so it is given no length to read.
-    answerCheckerOf: (candidate: ReportAnswerDraft) => closingFields(input, [...dossier, ...result, ...after, field("candidate_answer", JSON.stringify(candidate))]),
+    answerCheckerOf: (candidate: ReportAnswerDraft) => closingFields(input, [...dossier, ...askedFor, ...after, field("candidate_answer", JSON.stringify(candidate))]),
     storyWriterOf: (answer: ReportAnswerDraft) => closingFields(input, [...dossier, ...after, field("answer", answerJson(answer))]),
     storyCheckerOf: (answer: ReportAnswerDraft, candidate: ReportStoryDraft) => closingFields(input, [...dossier, ...after,
       field("answer", answerJson(answer)), field("story", JSON.stringify(candidate))]),
@@ -985,7 +1019,7 @@ export function buildInvestigationDossier(input: DossierInput, options: DossierB
       for (let capAt = 0; capAt < ASK_POINT_CAPS.length; capAt += 1) {
         const material = askedAt(asked, capAt);
         const bytes = pathRewriteBodyBytes(buildFramedPrompt({ contract: REPORT_STORY_V4_PROMPT_CONTRACT,
-          material: [...material.storyWriterOf(placeholderAnswer), ...resultFieldsOf(input)] }).packet);
+          material: [...material.storyWriterOf(placeholderAnswer), ...answerAskedForFieldsOf(input)] }).packet);
         if (!pathRewriteBodyFits(bytes + INVESTIGATION_REPORT_ROUND_TWO_ROOM_BYTES)) continue;
         if (options.askedFits === undefined || await options.askedFits(material)) return material;
       }
@@ -1037,8 +1071,10 @@ const withFieldBefore = (fields: readonly FramedMaterialField[], before: string,
   const at = fields.findIndex((entry) => entry.name === before);
   return Object.freeze([...fields.slice(0, at < 0 ? fields.length : at), added, ...fields.slice(at < 0 ? fields.length : at)]);
 };
+/** The field `withThisDig` adds, for a material built another way (the end game's after a dig). */
+export const thisDigField = (thisDig: ThisDig): FramedMaterialField => field("this_dig", thisDigJson(thisDig));
 export function withThisDig(material: ReportCallMaterial, thisDig: ThisDig): ReportCallMaterial {
-  const added = field("this_dig", thisDigJson(thisDig));
+  const added = thisDigField(thisDig);
   const answerWriter = withFieldBefore(material.answerWriter, "answer_length", added);
   // The update's own check reads it too, right before the candidate answer.
   const answerCheckerOf = (candidate: ReportAnswerDraft) => withFieldBefore(material.answerCheckerOf(candidate), "candidate_answer", added);
@@ -1053,15 +1089,15 @@ export function withThisDig(material: ReportCallMaterial, thisDig: ThisDig): Rep
 /** The dossier's opening fields alone (what every step's first packet starts with), for the tests' byte checks. */
 export function dossierFieldsOf(dossier: Dossier): readonly FramedMaterialField[] {
   const writer = dossier.material.answerWriter;
-  // The result's field (part 3a) is the answer's, not the dossier's.
-  const at = writer.findIndex((entry) => entry.name === "answer_length" || entry.name === ANSWER_RESULT_FIELD);
+  // The end game's field is the answer's, not the dossier's.
+  const at = writer.findIndex((entry) => entry.name === "answer_length" || entry.name === ANSWER_ASKED_FOR_FIELD);
   return Object.freeze(writer.slice(0, at < 0 ? writer.length : at));
 }
 
 /**
  * The dossier's own fields as the main answer reads them (the same input and the same fit), then `extra`, then the reader and
  * locked-language fields, last, as every step's material ends: the end game's material (./end-game.ts: what the person wants, the notebook,
- * the pages), and the result built again after a dig (./paths-result.ts).
+ * the pages), after a dig too (./end-game-after-dig.ts).
  */
 export function dossierFieldsWith(input: DossierInput, dossier: Dossier, extra: readonly FramedMaterialField[]): readonly FramedMaterialField[] {
   return closingFields(input, [...dossierFieldsOf(dossier), ...extra]);

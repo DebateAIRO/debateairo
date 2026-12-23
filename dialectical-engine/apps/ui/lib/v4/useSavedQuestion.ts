@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
-  ContractHttpError, savedQuestionDocFits, type ContractClient, type SavedQuestionDoc, type SavedQuestionSummary
+  ContractHttpError, personHalfOf, savedQuestionDocFits, type ContractClient, type SavedQuestionDoc, type SavedQuestionSummary
 } from "@debateai/contract";
 import { focusIsLost } from "../focusGuard.js";
 import { DIG_UNDO_MS } from "./digUndo.js";
@@ -43,6 +43,21 @@ function failureOf(error: unknown): Readonly<{ stop: SaveStop }> | Readonly<{ re
   return { retryOnline: error.status === 0 || error.status >= 500 };
 }
 
+/**
+ * A copy the server completed is taken up this often in a row at most, so two that keep changing it never go round for ever. The server
+ * writes each AI's answer as it comes, so a whole reading's answers may come between two saves.
+ */
+const ADOPTED_IN_A_ROW = 12;
+
+/**
+ * The page's own half of a document, as text, to compare: without what the server writes there by itself (personHalfOf). Undefined where
+ * there is none.
+ */
+export function pageHalfText(doc: unknown): string | undefined {
+  const page = (doc as Readonly<{ page?: unknown }> | null)?.page;
+  return typeof page === "object" && page !== null ? JSON.stringify(personHalfOf(page as SavedQuestionDoc["page"])) : undefined;
+}
+
 type Wanted = Readonly<{ doc: SavedQuestionDoc; text: string }>;
 
 export function useSavedQuestion(input: Readonly<{
@@ -51,6 +66,14 @@ export function useSavedQuestion(input: Readonly<{
   savedId: string | null;
   /** The revision the page read with `savedId` when it took the question from the account (Pick up, a reload); null otherwise. */
   revision?: number | null;
+  /**
+   * With a question taken from the account: the page's own half of it as read (pageHalfText), so the page can tell a copy the server
+   * completed by itself (a reading the AIs finished) from one another window changed. Null: the copy is to be read anew, so whatever the
+   * page holds next is a change to send. Undefined: as null, except that the page's first document is what the account holds.
+   */
+  openedPage?: string | null;
+  /** Counts the questions this page has taken up, so a new one starts afresh also when neither it nor the one before is kept yet. */
+  taken?: number;
   doc: SavedQuestionDoc | null;
   /** Bumps on the list landing, a late merge, COMBINE_WRITTEN or COMBINE_FAILED: the document goes at once. */
   immediate: number;
@@ -68,6 +91,10 @@ export function useSavedQuestion(input: Readonly<{
     revision: 0,
     /** The text of the document the account holds now (null: none known). */
     landed: null as string | null,
+    /** The page's own half the account holds now, as far as this page knows; and how often it took up a copy the server completed. */
+    landedPage: null as string | null,
+    adopted: 0,
+    taken: 0,
     wanted: null as Wanted | null,
     flight: null as Promise<void> | null,
     again: false,
@@ -112,21 +139,7 @@ export function useSavedQuestion(input: Readonly<{
     box.firstTried = true;
     box.again = false;
     setState("SAVING");
-    const request = (async () => id === null ? client.createSavedQuestion(wanted.doc)
-      : client.saveSavedQuestion(id, box.revision, wanted.doc))();
-    box.flight = request.then((written) => {
-      if (box.generation !== generation) return;
-      box.flight = null;
-      box.id = written.id;
-      box.revision = written.revision;
-      box.landed = wanted.text;
-      if (id === null) latest.current.onSavedId(written.id);
-      if (box.again) send();
-      else setState(box.wanted?.text === box.landed ? "SAVED" : "PENDING");
-    }, (error: unknown) => {
-      if (box.generation !== generation) return;
-      box.flight = null;
-      const failure = failureOf(error);
+    const failed = (failure: ReturnType<typeof failureOf>): void => {
       if ("stop" in failure) {
         clearTimer();
         box.stopped = failure.stop;
@@ -137,13 +150,55 @@ export function useSavedQuestion(input: Readonly<{
       box.retryOnline = failure.retryOnline;
       if (box.again) send();
       else setState("FAILED");
+    };
+    const request = (async () => id === null ? client.createSavedQuestion(wanted.doc)
+      : client.saveSavedQuestion(id, box.revision, wanted.doc))();
+    box.flight = request.then((written) => {
+      if (box.generation !== generation) return;
+      box.flight = null;
+      box.id = written.id;
+      box.revision = written.revision;
+      box.landed = wanted.text;
+      box.landedPage = pageHalfText(wanted.doc) ?? null;
+      box.adopted = 0;
+      if (id === null) latest.current.onSavedId(written.id);
+      if (box.again) send();
+      else setState(box.wanted?.text === box.landed ? "SAVED" : "PENDING");
+    }, (error: unknown) => {
+      if (box.generation !== generation) return;
+      box.flight = null;
+      if (id !== null && box.landedPage !== null && box.adopted < ADOPTED_IN_A_ROW && error instanceof ContractHttpError
+        && error.serverCode === "SAVED_QUESTION_REVISION") {
+        // The server puts each answer of the AIs into the copy as it comes. Then the person's own half is still the one this page last
+        // knew, and the page goes on over it (the server keeps the answers the page does not have); any other change is another window's.
+        box.adopted += 1;
+        const known = box.landedPage;
+        box.flight = client.readSavedQuestion(id).then((read) => {
+          if (box.generation !== generation) return;
+          box.flight = null;
+          if (pageHalfText(read.doc) !== known) {
+            failed({ stop: "ELSEWHERE" });
+            return;
+          }
+          box.revision = read.revision;
+          send();
+        }, (unread: unknown) => {
+          if (box.generation !== generation) return;
+          box.flight = null;
+          failed(failureOf(unread));
+        });
+        return;
+      }
+      failed(failureOf(error));
     });
   }, [clearTimer]);
 
   // The page took another question from the account (Pick up, a reload), or let this one go (Start): a fresh queue.
   useEffect(() => {
     const box = held.current;
-    if (input.savedId === box.id) return;
+    const taken = input.taken ?? 0;
+    if (input.savedId === box.id && taken === box.taken) return;
+    box.taken = taken;
     clearTimer();
     box.generation += 1;
     box.id = input.savedId;
@@ -152,13 +207,16 @@ export function useSavedQuestion(input: Readonly<{
     box.wanted = null;
     box.flight = null;
     box.again = false;
-    box.baseline = input.savedId !== null;
+    const page = latest.current.openedPage;
+    box.landedPage = input.savedId === null ? null : page ?? null;
+    box.adopted = 0;
+    box.baseline = input.savedId !== null && page !== null;
     box.firstTried = false;
     box.retryOnline = false;
     box.stopped = null;
     setStopped(null);
     setState(input.savedId === null ? "OFF" : "SAVED");
-  }, [input.savedId, clearTimer]);
+  }, [input.savedId, input.taken, clearTimer]);
 
   // Each change of the document while saving may go: the first save at once (and the first after saving comes back on, so a new
   // reading of the same question goes by PUT right after its check), otherwise after the pause.
@@ -167,6 +225,11 @@ export function useSavedQuestion(input: Readonly<{
     const box = held.current;
     const cameOn = input.enabled && !box.enabled;
     box.enabled = input.enabled;
+    if (cameOn && box.stopped === "FULL") {
+      // The account kept 20. The person was on step 1 since, where one can be deleted, so the next save asks once more.
+      box.stopped = null;
+      setStopped(null);
+    }
     if (!input.enabled || box.stopped !== null) return;
     if (input.doc === null || text === null) {
       setState((now) => now === "OFF" ? "IDLE" : now);
@@ -234,7 +297,7 @@ export function useSavedQuestion(input: Readonly<{
    */
   const flush = useCallback(async (): Promise<"SAVED" | "NOT_SAVED"> => {
     const box = held.current;
-    for (let round = 0; round < 4; round += 1) {
+    for (let round = 0; round < 10; round += 1) {
       if (box.flight !== null) {
         await box.flight;
         continue;

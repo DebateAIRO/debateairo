@@ -68,7 +68,7 @@ describe("the contract's added path and older report", () => {
     expect("report_older" in page).toBe(false);
     expect(PublicDebateSchema.parse({ ...page, report_older: true }).report_older).toBe(true);
     for (const bad of [false, "yes", 1, null]) expect(PublicDebateSchema.safeParse({ ...page, report_older: bad }).success, JSON.stringify(bad)).toBe(false);
-    // The result (intent first, part 3a) comes after them, last.
-    expect(Object.keys(PublicDebateSchema.shape).slice(-6)).toEqual(["report_older", "vote_count", "dug_cards", "open_now", "end_game", "result"]);
+    // The end game and its advice line come after them, last.
+    expect(Object.keys(PublicDebateSchema.shape).slice(-6)).toEqual(["report_older", "vote_count", "dug_cards", "open_now", "end_game", "advice_line"]);
   });
 });

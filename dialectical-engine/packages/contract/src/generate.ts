@@ -14,7 +14,7 @@ import { contractInventory, staffContractInventory, fundedStaffContractInventory
   StartListsRequestSchema, StartListsEventSchema, StartMergeRequestSchema, StartMergeEventSchema, StartCombineRequestSchema,
   StartCombineResponseSchema, StartFitRequestSchema, StartFitResponseSchema, StartCheckRequestSchema, StartCheckEventSchema,
   SavedQuestionCreateSchema, SavedQuestionSaveSchema, SavedQuestionListSchema, SavedQuestionReadSchema, SavedQuestionWrittenSchema,
-  PublicVoteRequestSchema, PublicVoteAnswerSchema, OwnPublicVotesSchema, OwnPublicDebateSchema,
+  PublicVoteRequestSchema, PublicVoteAnswerSchema, OwnPublicVotesSchema, OwnPublicDebateSchema, LiveLineFrameSchema, LiveLineLookSchema,
   PrivateCopyPageSchema, PrivateCopyOfferSchema, PrivateCopyDeleteRequestSchema, PrivateCopyDeleteAnswerSchema, PrivateCopyRetryAnswerSchema, PrivateCopyDebateSchema, PrivateCopyListSchema, PublicDebateSchema,
   GATE_NAMES, GatesPageSchema, GateStateSchema, GateReopenRequestSchema, ToolsUnlockStateSchema, ToolsUnlockRequestSchema } from "./index.js";
 
@@ -45,6 +45,8 @@ const endpointSchemas = {
   PublicVoteRequestSchema, PublicVoteAnswerSchema, OwnPublicVotesSchema,
   // Whether a public debate is the signed-in person's own.
   OwnPublicDebateSchema,
+  // The line an open page keeps (./live-line.ts).
+  LiveLineFrameSchema, LiveLineLookSchema,
   // A private copy of a public debate, for its owner: what they keep private on it, the copy as a debate, whether they may, its Delete and a
   // dig's "try again".
   PrivateCopyPageSchema, PrivateCopyOfferSchema, PrivateCopyDeleteRequestSchema, PrivateCopyDeleteAnswerSchema, PrivateCopyRetryAnswerSchema, PrivateCopyDebateSchema, PrivateCopyListSchema, PublicDebateSchema,
@@ -60,9 +62,22 @@ const request = (schema: unknown) => ({ requestBody: { required: true, content: 
 const response = (schema: unknown, status = "200") => ({ responses: { [status]: { description: status === "202" ? "Generic verification acknowledgement" : "Current selected policy response", content: { "application/json": { schema } } } } });
 /** V4 start step, Task 30: an answer as an event stream, each frame one event of `schema` (its name as the frame's event, its data as the data). */
 const eventStream = (schema: unknown) => ({ responses: { "200": { description: "An event stream: one frame per event, a keep-alive comment while it runs, exactly one end, last", content: { "text/event-stream": { schema } } } } });
+/** The API's retryable busy answer: `retry-after` in seconds, no-store. */
+const cannotBeReadNow = { "503": { description: "Cannot be read for the moment, to be asked again: error SERVICE_BUSY, no-store", headers: { "retry-after": { schema: { type: "integer" } } } } };
+const liveLine = { responses: { "200": { description: "A line that stays open, or with once=1 the token alone",
+  content: { "text/event-stream": { schema: reference("LiveLineFrameSchema") }, "application/json": { schema: reference("LiveLineLookSchema") } } } } };
+const liveOnce = { name: "once", in: "query", required: false, schema: { type: "string", enum: ["1"] } };
 const staffEndpointContracts: Record<string, Record<string, unknown>> = {
-  // Decision 33: a public debate hidden under review answers 410, with no text of it.
-  "GET /v1/public/debates/{id}": { responses: { "200": { description: "The public debate" }, "404": { description: "No public debate here" }, "410": { description: "Hidden under review: error DEBATE_UNDER_REVIEW, no-store" } } },
+  // Decision 33: a public debate hidden under review answers 410, with no text of it. One that only cannot be read for the moment answers 503:
+  // neither gone nor hidden, to be asked again, the same whatever the address. The owner's read of what its page added does the same.
+  "GET /v1/public/debates/{id}": { responses: { "200": { description: "The public debate" }, "404": { description: "No public debate here" }, "410": { description: "Hidden under review: error DEBATE_UNDER_REVIEW, no-store" }, ...cannotBeReadNow } },
+  "GET /v1/runs/{id}/public-changes": { responses: { "200": { description: "What the debate's public page shows that its own answer does not" }, "404": { description: "Not the caller's debate, or not public" }, ...cannotBeReadNow } },
+  // The line an open page keeps: frames named PAGE, CARDS, DEBATE or LIST, each with a token and the time to spread the next read over; with
+  // `once=1` no line, only the token. Too many lines or looks: 429 with Retry-After.
+  "GET /v1/public/debates/{id}/live": { ...liveLine,
+    parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }, liveOnce] },
+  "GET /v1/live": { ...liveLine, parameters: [{ name: "publication", in: "query", required: false, schema: { type: "string", format: "uuid" } },
+    { name: "run", in: "query", required: false, schema: { type: "string", format: "uuid" } }, liveOnce] },
   // Upvotes on public debates: the signed-in account's own vote. A debate that is not public now, a hidden one and a guessed id all answer 404 DEBATE_NOT_FOUND.
   "PUT /v1/public/debates/{id}/vote": { requestBody: { required: false, content: { "application/json": { schema: reference("PublicVoteRequestSchema") } } }, ...response(reference("PublicVoteAnswerSchema")),
     parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }] },

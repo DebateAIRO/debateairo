@@ -68,7 +68,7 @@ import {
 import {
   digSuggestionsOf, debateOpenNowOf,
   changedBelowPathsOf, digLevelsOf, digsBelowOf, latestWrittenReportOf, ownWordsOf, pathHistoryOf, restsOnOf, serveDig, serveMainAnswer, servedVersionKeyOf,
-  servePathRewrites, storyPathLinesOf, turnsOnTheLine, storyPathPointsOf, type DebatePoints, type PathTrustSources, type RewriteTurn,
+  servePathRewrites, storedVersionTextOf, storyPathLinesOf, turnsOnTheLine, storyPathPointsOf, type DebatePoints, type PathTrustSources, type RewriteTurn,
   type StoryPathPoints
 } from "./path-rewrites.js";
 import { inPathOrder, pathNodePlacesOf } from "./path-order.js";
@@ -3117,7 +3117,9 @@ export class ServeRepository {
     // inside a caller's lease), else the first; with an evicted number the first text is withheld, and its structure with it.
     const updated = ownReads?.main.version ?? "first";
     const endGame = await endGameMembersOf(postgresEndGameReadPorts(this.pool), { runId: row.run_id, branches,
-      version: hasEviction && updated === "first" ? null : updated, legacyAsker: access.ownerRef === null, dig: digModel.dig !== undefined });
+      version: hasEviction && updated === "first" ? null : updated,
+      text: updated === "first" ? composedContent.segments.map((segment) => segment.text) : ownReads!.main.text,
+      legacyAsker: access.ownerRef === null, dig: digModel.dig !== undefined });
     const conditionMarks = row.condition_marks.map((mark) => ConditionMarkSchema.parse(mark));
     for (const candidate of answerServeState.conditionMarks) {
       const mark = ConditionMarkSchema.parse(candidate);
@@ -3971,11 +3973,13 @@ export class ServeRepository {
   }
 
   /** `version`: whose text the answer serves with these (`servedVersionKeyOf`), so its end game is read and no other's. */
-  async #readMainAnswerAndLines(runId: string): Promise<{ served: Pick<Answer, "main_answer" | "purpose_lines">; version: AnswerVersionKey }> {
+  async #readMainAnswerAndLines(runId: string): Promise<{ served: Pick<Answer, "main_answer" | "purpose_lines">; version: AnswerVersionKey;
+    /** A newer version's texts as stored; empty for "first", whose text is the answer's own. */
+    text: readonly string[] }> {
     const tree = new PostgresTreeUpdateRunnerRepository(this.pool);
     const [versions, sealedLines, line] = await Promise.all([tree.readMainAnswers(runId), tree.readPurposeLines(runId), tree.readLine(runId)]);
     const writing = (line ?? []).some((entry) => entry.state === "WRITING");
-    if ((versions === null || versions.length === 0) && sealedLines === null && !writing) return { served: {}, version: "first" };
+    if ((versions === null || versions.length === 0) && sealedLines === null && !writing) return { served: {}, version: "first", text: [] };
     try {
       return await withRunContentLease(this.pool, [runId.toLowerCase()], async () => {
         const ciphers = await prepareLeasedContentEncryptionForRuns(this.pool, [runId.toLowerCase()]);
@@ -3987,14 +3991,15 @@ export class ServeRepository {
             decryptLeasedContentForRun<unknown>(cipher, RUN_PURPOSE_LINES_CARRIER, runId, sealedLines, null));
           await cipher.assertLive();
           const main = serveMainAnswer(rows, writing);
+          const version = servedVersionKeyOf(rows, main);
           return { served: { ...(main === null ? {} : { main_answer: main }), ...(lines?.success === true ? { purpose_lines: lines.data } : {}) },
-            version: servedVersionKeyOf(rows, main) };
+            version, text: storedVersionTextOf(rows, version) };
         } finally {
           await cipher.close();
         }
       });
     } catch (error) {
-      if (error instanceof TypedDomainError && error.code === "PRIVATE_CONTENT_ERASED") return { served: {}, version: "first" };
+      if (error instanceof TypedDomainError && error.code === "PRIVATE_CONTENT_ERASED") return { served: {}, version: "first", text: [] };
       throw error;
     }
   }

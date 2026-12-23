@@ -33,11 +33,12 @@ import {
   START_PATHS_NARROWED, START_PATHS_STALE, START_STEP_LIMITS, askQuestionMaxBytes, StartCheckEventSchema, StartCheckRequestSchema, StartCombineRequestSchema,
   StartCombineResponseSchema, StartFitRequestSchema, StartFitResponseSchema, StartListsEventSchema, StartListsRequestSchema, StartMergeEventSchema,
   StartMergeRequestSchema, startListNosOfMenu, StartStepRoomSchema, type AskClarifyRequest, type AskClarifyResponse, type AskRequest,
-  type ClarifyOutcomeQuestion, type ClarifyQuestion, type ClarifyRestatement, type PurposeAnswer, type SignedStartList, type SignedStartMenu,
+  type ClarifyOutcomeQuestion, type ClarifyQuestion, type ClarifyRestatement, type SignedStartList, type SignedStartMenu,
   type StartAngle, type StartCheckEvent, type StartCombineRequest, type StartCombineResponse, type StartFitRequest, type StartFitResponse,
   type StartList, type StartListsEvent, type StartListViewpoint, type StartMenu, type StartMenuPath, type StartMenuViewpoint,
   type StartMergeEvent, type StartMergeRequest, type StartStepRoom
 } from "../../packages/contract/src/index.js";
+import { startBoxHashOf } from "../../apps/api/src/start-step/signing.js";
 import { ASK_CLARIFY_PAGE_WAIT_MS } from "../../apps/ui/lib/v4/clarifyWait.js";
 
 export type StartMockPlan = "PLUS" | "FREE";
@@ -182,14 +183,12 @@ export function mockStartRefOf(ref: string): MockStartRef | null {
 
 /**
  * Intent first (Task 9): the box material a list or a menu was written from, as the API's `b` (the hash of the box line and the answers
- * said, startBoxHashOf); "-" for one written without it (the lists of mockStartListsScript, a saved question's).
+ * said, by the API's own startBoxHashOf); "-" for one written without it (the lists of mockStartListsScript, a saved question's).
  */
 const boxOfRef = (ref: string): string => {
   const b = refBodyOf(ref)?.b;
   return typeof b === "string" ? b : "-";
 };
-const boxHashOf = (boxLine: string, answers: readonly PurposeAnswer[]): string => createHash("sha256").update(JSON.stringify([boxLine.trim(),
-  answers.map((one) => [one.question, one.answer, one.assumed === true, one.result === true, one.brief ?? null])]), "utf8").digest("hex").slice(0, 16);
 const boxPart = (box: string): Readonly<Record<string, string>> => (box === "-" ? {} : { b: box });
 
 const bindingOf = (ref: string, fallback: RefBinding): RefBinding => mockStartRefOf(ref) ?? fallback;
@@ -657,6 +656,35 @@ export function startStepCounters(): Readonly<{ lists: number; merges: number; c
   return Object.freeze({ ...counters });
 }
 
+/**
+ * What an AI finished once the page that asked had gone, for the kept question it is of (saved-questions.ts puts it there, as the API
+ * does): the lists, the lists put together, or the clarifying questions.
+ */
+export type MockFinished = Readonly<{ line: string; checkRef?: string; lists?: readonly SignedStartList[]; menu?: SignedStartMenu; clarify?: AskClarifyResponse }>;
+let keepFinished: (finished: MockFinished) => void = () => undefined;
+export function onMockFinished(keep: (finished: MockFinished) => void): void {
+  keepFinished = keep;
+}
+
+/** The clarifying questions asked for a line, and a dig's briefs, that the mock still remembers; and how many it wrote in all. */
+const remembered = { clarify: new Set<string>(), briefs: new Set<string>() };
+const written = { clarifies: 0, briefs: 0 };
+export function mockAsksOnce(kind: "clarify" | "briefs", of: string): void {
+  if (remembered[kind].has(of)) return;
+  remembered[kind].add(of);
+  written[kind === "clarify" ? "clarifies" : "briefs"] += 1;
+}
+export function mockWritten(): Readonly<{ clarifies: number; briefs: number }> {
+  return Object.freeze({ ...written });
+}
+/** As ten minutes later: nothing asked before Start is remembered any more, so the same request asks an AI again. */
+export function forgetBeforeStart(): void {
+  readings.clear();
+  merges.clear();
+  remembered.clarify.clear();
+  remembered.briefs.clear();
+}
+
 /** Made-up: what those calls add to every window of the usage read, in whole percent (they count even without Start). */
 export function startStepUsedPercent(): number {
   return 2 * counters.lists + counters.merges + counters.combines + counters.fits;
@@ -885,7 +913,7 @@ async function lists(req: IncomingMessage, res: ServerResponse, path: string, pl
     return playStream(res, path, [{ atMs: CHECK_MS, event: { event: "refused", data: { status: 422, body: { ...PERSONAL_DETAILS_REFUSAL } } } },
       { atMs: CHECK_MS, event: { event: "end", data: { reason: "REFUSED" } } }], now, StartListsEventSchema);
   }
-  const box = boxHashOf(asked.box_line, asked.said.answers);
+  const box = startBoxHashOf(asked.box_line, asked.said.answers);
   const key = JSON.stringify([plan, checked.version, asked.reading_level, asked.question_language_choice?.choice ?? "-", asked.check, box]);
   // Final review A9 (`#checkdown`): the first post of this reading finds its check unavailable, with no check first, and counts nothing.
   if (/#checkdown/iu.test(asked.question_line) && !readings.has(key) && !checkDowns.has(key)) {
@@ -900,7 +928,15 @@ async function lists(req: IncomingMessage, res: ServerResponse, path: string, pl
     readings.set(key, reading);
     counters.lists += 1;
   }
-  return playStream(res, path, reading.events, reading.startedAt, StartListsEventSchema);
+  const { events, startedAt } = reading;
+  await playStream(res, path, events, startedAt, StartListsEventSchema);
+  if (res.writableEnded) return;
+  // The page went: what the AIs still write waits in the kept question, once the last of it is there.
+  const check = events.find((one) => one.event.event === "check")?.event;
+  const all = events.flatMap(({ event }) => (event.event === "list" || event.event === "late_list" ? [event.data.list] : []));
+  if (check?.event !== "check" || all.length === 0) return;
+  setTimeout(() => { keepFinished({ line: asked.question_line, checkRef: check.data.check_ref, lists: all }); },
+    Math.max(0, startedAt + events.at(-1)!.atMs - Date.now())).unref();
 }
 
 function mergeAnswerOf(request: StartMergeRequest): StartMergeEvent {
@@ -925,7 +961,9 @@ async function merge(req: IncomingMessage, res: ServerResponse, path: string, pl
   }
   const atMs = kept.late ? LATE_MERGE_MS : MERGE_MS;
   const end: StartMergeEvent = { event: "end", data: { reason: kept.answer.event === "menu" ? "DONE" : "NONE" } };
-  return playStream(res, path, [{ atMs, event: kept.answer }, { atMs, event: end }], Date.now(), StartMergeEventSchema);
+  const { answer } = kept;
+  await playStream(res, path, [{ atMs, event: answer }, { atMs, event: end }], Date.now(), StartMergeEventSchema);
+  if (!res.writableEnded && answer.event === "menu") keepFinished({ line: asked.question_line, checkRef: asked.check_ref, menu: answer.data.menu });
 }
 
 async function combine(req: IncomingMessage, res: ServerResponse, path: string, plan: StartMockPlan): Promise<void> {
@@ -952,8 +990,12 @@ async function clarify(req: IncomingMessage, res: ServerResponse, path: string):
   const parsed = AskClarifyRequestSchema.safeParse(await readBody(req).catch(() => undefined));
   if (!parsed.success) return malformed(res, path);
   const reply = mockClarify(parsed.data);
+  mockAsksOnce("clarify", parsed.data.question_line);
   await wait(res, reply.delayMs);
-  if (gone(res)) return;
+  if (gone(res)) {
+    if (reply.status === 200) keepFinished({ line: parsed.data.question_line, clarify: reply.body as AskClarifyResponse });
+    return;
+  }
   sendJson(res, path, reply.status, reply.body, reply.status === 200 ? AskClarifyResponseSchema : undefined);
 }
 
@@ -997,7 +1039,7 @@ export function startStepSelfCheck(): number {
       // Intent first (Task 9): the lists as "Show me the paths" reads them, the first answer said back, a long one cut.
       const checkRef = checkEventOf(`${question}${scene}`, plan, MOCK_SETTINGS_VERSION).data.check_ref;
       for (const echo of ["To decide how to vote", `To ${"really ".repeat(16)}decide`]) {
-        const said = listsScriptOf(`${question}${scene}`, plan, MOCK_SETTINGS_VERSION, { checkRef, box: boxHashOf(question, []), echo });
+        const said = listsScriptOf(`${question}${scene}`, plan, MOCK_SETTINGS_VERSION, { checkRef, box: startBoxHashOf(question, []), echo });
         for (const one of said) check(`lists (${plan}${scene}, said) ${one.event.event}`, StartListsEventSchema, one.event);
         const lists = said.flatMap((one) => (one.event.event === "list" ? [one.event.data.list] : []));
         if (lists.length > 0) check(`merge (${plan}${scene}, said)`, SignedStartMenuSchema, mockStartMenu(lists, null).menu);

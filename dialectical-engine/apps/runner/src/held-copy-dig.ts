@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { PublicMaterialSchema, isPublicAddedPathRef, readingLevelOf, type PublicMaterial, type PublicMaterialPath, type StoryFate } from "@debateai/contract";
 import {
-  PostgresDigPicksRunnerRepository, RunRepository, decryptContentForRun, encryptAttestedContentForRun, withRunContentLease, type MainAnswerUpdateRead, type PathLineEntry,
+  PATH_RESULT_CARRIERS, PostgresDigPicksRunnerRepository, PostgresPathResultsRepository, RunRepository, decryptContentForRun, encryptAttestedContentForRun, withRunContentLease, type MainAnswerUpdateRead, type PathLineEntry,
   type Pool, type WebSealed
 } from "@debateai/db";
 import { TypedDomainError, teamAlarm } from "@debateai/kernel";
@@ -19,8 +19,10 @@ import { digPathsForStore, postgresPathRewriteSources, storedDigPathsOf, storedR
 import { releaseRunPassages } from "./passage-record.js";
 import type { PublicTreeRunnerSettings } from "./public-contribution.js";
 import { readPublicDigChecked, readPublicDigSources } from "./public-dig-sources.js";
+import { noOwnPages, publicEndGameBasisOf, sealedPartsOf, versionPartsOf, type VersionFound } from "./public-end-game.js";
 import {
-  addedCardPathOf, dossierFromMaterial, extractsOfPath, pointsOfPath, publicLanguageOf, publicPathOf, textOfContent, withReadingLevel, type NewerTexts
+  addedCardPathOf, dossierFromMaterial, extractsOfPath, pageAnswerOf, pointsOfPath, publicEndGameInputOf, publicLanguageOf, publicPathOf, rootPathOf, segmentsOf, textOfContent,
+  withReadingLevel, type NewerTexts
 } from "./public-tree-sources.js";
 import { readReplayBook, readTrySubjects, waiveRedoneCalls } from "./run-replay.js";
 
@@ -167,10 +169,15 @@ export function heldCopyPortsOf(pool: Pool, digRunId: string): TreeUpdatePorts {
     return other !== null && same(other.copy_id, (await theDig()).copy_id);
   };
   /** A finished row of the copy's line, opened under the key of the dig that wrote it. */
-  const openRow = async (entry: HeldCopyLineEntry): Promise<Readonly<{ line: string; summary: string; fate: StoryFate }> | null> => {
-    if (entry.content === null) return null;
-    const opened = await withRunContentLease(pool, [entry.run_id], () => decryptContentForRun<unknown>(pool, entry.run_id, HELD_COPY_LINE_CARRIER, entry.update_id, entry.content, null));
-    return textOfContent(opened);
+  const openRow = async (entry: HeldCopyLineEntry): Promise<Readonly<{ line: string; summary: string; fate: StoryFate }> | null> => textOfContent(await contentOf(entry));
+  const contentOf = async (entry: HeldCopyLineEntry): Promise<unknown> => (entry.content === null ? null
+    : withRunContentLease(pool, [entry.run_id], () => decryptContentForRun<unknown>(pool, entry.run_id, HELD_COPY_LINE_CARRIER, entry.update_id, entry.content, null)));
+  /** The copy's newest finished main answer, opened under the key of the dig that wrote it; its two parts are that dig's. Null: the page's answer stands. */
+  const newestVersion = async (): Promise<VersionFound | null> => {
+    const row = ((await held.readAnswers(digRunId)) ?? []).filter((answer) => finished(answer.outcome)).at(-1);
+    if (row === undefined || row.content === null) return null;
+    const segments = segmentsOf(await withRunContentLease(pool, [row.run_id], () => decryptContentForRun<unknown>(pool, row.run_id, HELD_COPY_ANSWER_CARRIER, row.update_id, row.content, null)));
+    return segments === null ? null : Object.freeze({ key: row.update_id, version: row.answer_seq, segments, parts: () => versionPartsOf(pool, row.run_id, row.update_id) });
   };
   /** The newest finished text of each path on the copy's line under one debate (every debate when none is named), by its reference. */
   const newestOnCopy = async (parentRunId: string | null): Promise<NewerTexts> => {
@@ -224,12 +231,21 @@ export function heldCopyPortsOf(pool: Pool, digRunId: string): TreeUpdatePorts {
     }))));
   };
   // Every text is sealed under the dig's own key: the copy is the person's, and their dig wrote it.
-  const sealUnder = (carrier: typeof HELD_COPY_LINE_CARRIER | typeof HELD_COPY_ANSWER_CARRIER, id: string, content: unknown, failure: string): Promise<WebSealed> =>
+  const sealUnder = (carrier: typeof HELD_COPY_LINE_CARRIER | typeof HELD_COPY_ANSWER_CARRIER | typeof PATH_RESULT_CARRIERS.part, id: string, content: unknown, failure: string): Promise<WebSealed> =>
     withRunContentLease(pool, [digRunId], async () => {
       const sealed = await encryptAttestedContentForRun(pool, digRunId, carrier, id, content);
       if (sealed === null) throw new TypedDomainError(failure, "Kept only under its dig's run key");
       return sealed;
     });
+  const readClimbNext: TreeUpdatePorts["tree"]["readClimbNext"] = async (runId) => {
+    const dig = await theDig();
+    // The debate itself: the copy's main answer is next.
+    if (same(runId, dig.root_run_id)) return null;
+    const next = await held.readClimbNext(runId);
+    // Only a dig of this copy or a dig on the page leads further up; anything else is no place of this copy.
+    if (next === null || !same(next.root_run_id, dig.root_run_id) || (next.kind === "HELD" && !await ofThisCopy(runId))) return unread("climb");
+    return Object.freeze({ parent_run_id: next.parent_run_id, root_run_id: next.root_run_id, position_ref: next.position_ref });
+  };
   const closed = (outcome: string): outcome is "DELETED" | "TAKEN_DOWN" => outcome === "DELETED" || outcome === "TAKEN_DOWN";
   return Object.freeze({
     tree: Object.freeze({
@@ -273,15 +289,7 @@ export function heldCopyPortsOf(pool: Pool, digRunId: string): TreeUpdatePorts {
         const line = await copyLine();
         return line === null ? null : Object.freeze(line.filter((entry) => same(entry.parent_run_id, runId)).map(lineEntryOf));
       },
-      readClimbNext: async (runId) => {
-        const dig = await theDig();
-        // The debate itself: the copy's main answer is next.
-        if (same(runId, dig.root_run_id)) return null;
-        const next = await held.readClimbNext(runId);
-        // Only a dig of this copy or a dig on the page leads further up; anything else is no place of this copy.
-        if (next === null || !same(next.root_run_id, dig.root_run_id) || (next.kind === "HELD" && !await ofThisCopy(runId))) return unread("climb");
-        return Object.freeze({ parent_run_id: next.parent_run_id, root_run_id: next.root_run_id, position_ref: next.position_ref });
-      },
+      readClimbNext,
       // The copy's own end mark is held_copy.finished (written by `advanceHeldDig`); the private tree's mark is never asked here.
       markDigSettled: async () => undefined,
       readMainAnswers: async (rootRunId) => {
@@ -301,7 +309,8 @@ export function heldCopyPortsOf(pool: Pool, digRunId: string): TreeUpdatePorts {
             ?? record.triggerId;
         const stored = await held.recordAnswer({ updateId: record.updateId, runId: digRunId, basedOnUpdateId: record.basedOnUpdateId, triggerId,
           outcome: record.outcome, failureCode: record.failureCode, writerLineage: record.writerLineage, checkerLineage: record.checkerLineage, rounds: record.rounds,
-          artifactRefs: record.artifactRefs, spentMicros: record.spentMicros, content: record.content });
+          artifactRefs: record.artifactRefs, spentMicros: record.spentMicros, content: record.content,
+          ...(record.endGameParts === undefined ? {} : { endGameParts: record.endGameParts }) });
         if (stored.outcome === "HIDDEN") return underReview();
         if (stored.outcome === "REVIEWED") return reviewed();
         const outcome = stored.outcome === "RECORDED" || stored.outcome === "ALREADY" || stored.outcome === "BASE_MOVED" ? stored.outcome : "NOT_LIVE" as const;
@@ -362,15 +371,27 @@ export function heldCopyPortsOf(pool: Pool, digRunId: string): TreeUpdatePorts {
     // A version of the copy's main answer, opened under the key of the dig that wrote it.
     openMainAnswer: async (_rootRunId, row) => {
       if (row.content === null) return null;
-      const opened = await withRunContentLease(pool, [row.trigger_run_id], () => decryptContentForRun<unknown>(pool, row.trigger_run_id, HELD_COPY_ANSWER_CARRIER, row.update_id, row.content, null));
-      const segments = typeof opened === "object" && opened !== null ? (opened as { segments?: unknown }).segments : undefined;
-      return Array.isArray(segments) && segments.every((segment) => typeof segment === "string") ? segments as readonly string[] : null;
+      return segmentsOf(await withRunContentLease(pool, [row.trigger_run_id], () => decryptContentForRun<unknown>(pool, row.trigger_run_id, HELD_COPY_ANSWER_CARRIER, row.update_id, row.content, null)));
     },
-    answerInputOf: async (_rootRunId, earlier): Promise<InvestigationCloseInput | null> => {
+    // Its structure and its notebook, under the same key and with the same run.
+    sealEndGameParts: async (_rootRunId, updateId, parts) => sealedPartsOf(updateId, parts, (carrier, id, content) => sealUnder(carrier, id, content, "MAIN_ANSWER_ENCRYPTION_REQUIRED")),
+    pagesOf: noOwnPages,
+    answerInputOf: async (rootRunId, earlier): Promise<InvestigationCloseInput | null> => {
       const page = await material();
       const dig = await theDig();
       const ask = await runs.readStoredAsk(digRunId);
       if (ask === null) return null;
+      const again = await publicEndGameBasisOf({ material: page, hasEndGame: () => new PostgresPathResultsRepository(pool).readHasEndGame(dig.root_run_id), newest: newestVersion });
+      if (again !== null) {
+        const line = ((await copyLine()) ?? []).filter((entry) => finished(entry.state) && entry.recorded_at !== null);
+        const rows = (await Promise.all(line.filter((entry) => same(entry.parent_run_id, rootRunId)).map(async (entry) => ({ entry, text: await openRow(entry) }))))
+          .flatMap(({ entry, text }) => (text === null ? [] : [{ ref: entry.position_ref, written_at: entry.recorded_at!, ...text }]));
+        const ownRow = line.filter((entry) => same(entry.run_id, digRunId) && entry.climb_step === 0).at(-1);
+        const stored = await inputOf(digRunId);
+        return publicEndGameInputOf({ page, again, ask, rootRunId, rows, own: stored === null || ownRow === undefined ? null
+          : { runId: digRunId, rootPath: await rootPathOf(readClimbNext, digRunId), onRoot: same(dig.parent_run_id, rootRunId), level: dig.dig_level, finishedAt: ownRow.recorded_at!,
+            picks: (await picks.read(digRunId))?.picks ?? [], digPaths: stored.digPaths, content: await contentOf(ownRow), sources: await ownDossierSources(stored.digPaths) } });
+      }
       // Everything the copy's digs wrote, each path at its newest text on the copy.
       const newer = await newestOnCopy(null);
       const stored = await inputOf(digRunId);
@@ -381,10 +402,10 @@ export function heldCopyPortsOf(pool: Pool, digRunId: string): TreeUpdatePorts {
         ownMaterial: Object.freeze({ answer: Object.freeze([]), paths: stored.digPaths, sources: await ownDossierSources(stored.digPaths) }) });
       // The copy's newest main-answer version, else the page's as of the copy's moment.
       const input = dossierFromMaterial(page, { newer, ...(own === undefined ? {} : { own }),
-        earlier: earlier ?? (page.main_answer === null ? null : Object.freeze({ version: page.main_answer.version, segments: page.main_answer.segments })) });
-      // A dig on a public or held copy does not rebuild the result (controller's ruling 2026-12-21; the earlier result keeps being shown).
+        earlier: earlier ?? pageAnswerOf(page) });
+      // The debate never had an end game: the ordinary answer update writes its next version.
       return Object.freeze({ input: withReadingLevel(input, readingLevelOf(ask.depthParams)), free: ask.planTier === "free", questionLine: page.question,
-        result: null, resultBasis: null });
+        endGame: null });
     },
     payerOf: async (runId: string) => {
       const asker = (await runs.readStoredAsk(runId))?.askerId;

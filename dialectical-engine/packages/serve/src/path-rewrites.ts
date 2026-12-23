@@ -102,8 +102,10 @@ export type WrittenReport = Readonly<{ version: number; writtenAt: string; cover
 
 /**
  * W4-8: one debate's points as the trust rule reads them, by node id in lower case, whether it ran on Free, and whether its receipt
- * says it ran on the AIs of one company (no point is then ever "Sure"; absent: several companies). The serve read that builds these
- * (index.ts `trustSourcesOf`) does not set it yet: that file's text is the serve seal, so setting it there is a new settings version.
+ * says it ran on the AIs of one company. The serve read that builds these (index.ts `trustSourcesOf`) does not set that fact, because
+ * that file's text is the serve seal; it is not needed there: every point it reads carries the company that wrote it and the one that
+ * checked it, both always on record, and the rule goes by those two (`checkedBySameCompany`). So a one-company dig's points never read
+ * "Sure" inside a debate of several companies when the same company checked them.
  */
 export type DebatePoints = Readonly<{ points: ReadonlyMap<string, TrustRulePoint>; free: boolean; oneCompany?: boolean }>;
 
@@ -258,7 +260,8 @@ export function rewriteTrustOf(input: Readonly<{
   const trust: RewritePointTrust[] = [];
   const count = (nodeId: string, point: TrustRulePoint, debate: DebatePoints, fell: boolean) => {
     counted.add(lower(nodeId));
-    trust.push({ node_id: nodeId, word: trustOfPoint(point, { free: debate.free, fell, oneCompany: debate.oneCompany === true }).trust });
+    const placed = trustOfPoint(point, { free: debate.free, fell, oneCompany: debate.oneCompany === true });
+    trust.push({ node_id: nodeId, word: placed.trust, ...(placed.mark === undefined ? {} : { mark: placed.mark }) });
   };
   for (const nodeId of own.nodeRefs) {
     const point = parent.points.get(lower(nodeId));
@@ -527,6 +530,12 @@ export function servedVersionKeyOf(rows: readonly MainAnswerRow[], served: Answe
   return rows.find(({ row }) => row.answer_seq === current)?.row.update_id ?? "first";
 }
 
+/** The texts of version `key` as they were stored, before `serveMainAnswer` reads them (the contract trims each); none for "first" or a version not among `rows`. */
+export function storedVersionTextOf(rows: readonly MainAnswerRow[], key: AnswerVersionKey): readonly string[] {
+  const opened = rows.find(({ row }) => row.update_id === key)?.opened;
+  return isRecord(opened) && Array.isArray(opened.segments) ? opened.segments.filter((text): text is string => typeof text === "string") : [];
+}
+
 /**
  * The main answer with each version a dig of one company wrote marked `one_company` (`triggers`: each version's trigger run by its number,
  * as identity.main_answer_update keeps it; `oneCompanyRuns`: the trigger runs whose own receipt has the member). The same object when none is.
@@ -536,6 +545,16 @@ export function mainAnswerWithCompanies(main: AnswerMainAnswer, triggers: Readon
   const ofOne = (version: MainAnswerVersion): boolean => oneCompanyRuns.has(triggers.get(version.version) ?? "");
   if (!main.history.some(ofOne)) return main;
   const marked = (version: MainAnswerVersion): MainAnswerVersion => (ofOne(version) ? { ...version, one_company: true } : version);
+  return { ...main, current: main.current === null ? null : marked(main.current), history: main.history.map(marked) };
+}
+
+/** The main answer with whose dig each version was written after, by its number; a version not in `dugBy` says nobody's. The same object when none is. */
+export function mainAnswerWithDiggers(main: AnswerMainAnswer, dugBy: ReadonlyMap<number, "OWNER" | "VISITOR">): AnswerMainAnswer {
+  if (!main.history.some((version) => dugBy.has(version.version))) return main;
+  const marked = (version: MainAnswerVersion): MainAnswerVersion => {
+    const by = dugBy.get(version.version);
+    return by === undefined ? version : { ...version, dug_by: by };
+  };
   return { ...main, current: main.current === null ? null : marked(main.current), history: main.history.map(marked) };
 }
 

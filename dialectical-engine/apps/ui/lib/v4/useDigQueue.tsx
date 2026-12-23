@@ -7,7 +7,7 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { recordDig } from "./accountMemory.js";
 import { crisisWordsOf, digLanguageOf, digQuestion, digTargetQuestions, ownWords } from "./askText.js";
 import {
-  addDig, DIG_UNDO_MS, digTargetKey, readDigUndo, undoDig as undoWaitingDig, useDigUndo, waitingDigFor, type DigUndoEntry,
+  addDig, DIG_UNDO_MS, digTargetKey, readDigUndo, undoDig as undoWaitingDig, useDigUndo, waitingDigFor, type DigTypedWords, type DigUndoEntry,
   type DigUndoResult
 } from "./digUndo.js";
 import type { V4DigQuota } from "./digQuota.js";
@@ -16,6 +16,10 @@ import { useDigClickCheck } from "./useDigClickCheck.js";
 import { sharePeriodOf } from "./money.js";
 import { digPathsPercentOf } from "./digBriefWide.js";
 import { askParentOf, digPickKeysOf, placesOf, removePick } from "./suggestions.js";
+import { countedBeforeDig, typedInBrief } from "./digBrief.js";
+import { redrawnDigCauseKey } from "./digPageChange.js";
+import { NOT_DRAWN, type ReadPageAgain } from "./pageRedraw.js";
+import { findPath } from "./mapModel.js";
 import type { DigBriefChoice, DigLink, DigMode, DigTarget, PendingDig, V4DigDraft, V4Map } from "./types.js";
 import { rememberSentDig } from "./useSentDigs.js";
 import type { useV4Ask, V4AskOutcome } from "./useV4Ask.js";
@@ -110,14 +114,23 @@ export function useDigQueue(input: Readonly<{
    * copy, where it shows. Nothing of it is kept as a dig of this map.
    */
   onKeptPrivate?: () => void;
+  /**
+   * A dig of a public debate was refused because this map is out of date: the page reads what it shows of the debate again and redraws, and
+   * answers once that is on screen, or could not be read, or waits for an open box. Never rejects.
+   */
+  onPageChanged?: ReadPageAgain;
 }>): DigQueue {
   const {
     map, canDig, servedRunId, servedQuestionLine, aboveRunIds, digQuotaRef, planTier, sentDigMode, draftRef, commitDraft,
     setVisitLinks, ask, onCounting, aboutOf, digsRest, settlePaths, catalog, locale, debateLanguage, onSending, digsGoPublic
   } = input;
   const keptPrivateRef = useRef(input.onKeptPrivate);
+  const pageChangedRef = useRef(input.onPageChanged);
+  const mapRef = useRef(map);
   useEffect(() => {
+    mapRef.current = map;
     keptPrivateRef.current = input.onKeptPrivate;
+    pageChangedRef.current = input.onPageChanged;
   });
   const restRef = useRef(digsRest);
   useEffect(() => {
@@ -155,9 +168,11 @@ export function useDigQueue(input: Readonly<{
       const briefRef = dig.brief?.wordsRef;
       // A dig of a public debate says the page reads a refusal named text by text; a private debate's dig goes as before.
       // A dig held for the one-company notice and started anyway goes again as it was sent, with the notice's sign.
-      const handOver = paths === undefined && briefRef === undefined && digsGoPublic !== true ? undefined : { questionLine: question,
+      // A dig with a counted call before it says so, for what the page says when the dig is refused.
+      const counted = countedBeforeDig(dig.brief, paths);
+      const handOver = paths === undefined && briefRef === undefined && digsGoPublic !== true && !counted ? undefined : { questionLine: question,
         ...(paths === undefined ? {} : { startPaths: paths }), ownWords: [], ...(briefRef === undefined ? {} : { digBriefRef: briefRef }),
-        ...(digsGoPublic === true ? { digOnPublic: true as const } : {}) };
+        ...(digsGoPublic === true ? { digOnPublic: true as const } : {}), ...(counted ? { countedBefore: true as const } : {}) };
       outcome = await (dig.oneCompany !== undefined
         ? ask.submit(question, dig.mode, "dig", parent, undefined, aboutOf(dig.target), handOver, { oneCompany: dig.oneCompany })
         : handOver === undefined
@@ -208,7 +223,21 @@ export function useDigQueue(input: Readonly<{
       // dig-f10: the person stays where they are; the note says it started, with [See it].
       return started;
     }
-    if (outcome.kind === "REFUSED") return { kind: "REFUSED", message: outcome.message };
+    if (outcome.kind === "REFUSED") {
+      if (outcome.pageChanged === undefined) return { kind: "REFUSED", message: outcome.message };
+      // This map is out of date: it is read again and redrawn first, so the reason is said beside what it speaks of.
+      const shown = mounted.current ? await pageChangedRef.current?.(outcome.pageChanged, null) ?? NOT_DRAWN : NOT_DRAWN;
+      const redrawn = redrawnDigCauseKey(outcome.pageChanged, shown, askParentOf(parentRunId, dig.target, dig.mode)?.places ?? []);
+      // The brief closed at Start, so what was written in it goes with the note. A view still picked at a place the map still shows stays
+      // there and is not said twice; one whose path went from the map has no other place left.
+      const placeShown = dig.target.kind !== "picks" || dig.target.path === null
+        || (mapRef.current !== null && findPath(mapRef.current, dig.target.path.id) !== null);
+      const onTray = new Set(mounted.current && placeShown ? draftRef.current.picks.map((pick) => pick.key) : []);
+      const views = dig.target.kind !== "picks" ? [] : dig.target.picks.flatMap((pick): readonly DigTypedWords[] =>
+        (pick.kind === "OWN_VIEW" && !onTray.has(pick.key) ? [{ of: "VIEW", text: pick.text }] : []));
+      const typed = [...views, ...typedInBrief(dig.brief)];
+      return { kind: "REFUSED", message: redrawn === null ? outcome.message : t(catalog, redrawn), ...(typed.length === 0 ? {} : { typed }) };
+    }
     // Only one company's AIs can be reached: the dig's note shows the notice, and may send this same dig again.
     if (outcome.oneCompany !== undefined) return { kind: "REFUSED", message: t(catalog, "v4.oneCompany.dig.body"), oneCompany: outcome.oneCompany };
     // A pop-up took over: on this page it is on screen, so the note goes quietly. With the page gone nobody saw it, so

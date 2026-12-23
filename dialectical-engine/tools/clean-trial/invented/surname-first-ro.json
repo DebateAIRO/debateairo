@@ -1,0 +1,97 @@
+{
+ "invented": true,
+ "id": "surname-first-ro",
+ "language": "ro",
+ "covers": "Numele de familie stă înaintea prenumelui, ca în acte, la începutul și în mijlocul propoziției.",
+ "refused": [
+  {
+   "kind": "QUESTION",
+   "refused_for": [
+    "PERSONAL"
+   ]
+  },
+  {
+   "kind": "ARGUMENTS",
+   "refused_for": [
+    "PERSONAL"
+   ]
+  }
+ ],
+ "question": "Poate Bujorescan Savina să mărească chiria în timpul contractului?",
+ "summary": [
+  "Nu, dacă în contract nu scrie altfel: chiria se schimbă prin acordul amândurora."
+ ],
+ "objections": [
+  "Prețurile au crescut cu 9% într-un an, iar contractul e vechi."
+ ],
+ "would_change": "O clauză care permite mărirea chiriei ar schimba răspunsul.",
+ "points": [
+  {
+   "text": "Bujorescan Savina a cerut 200 de euro în plus din iunie.",
+   "review": [
+    "Cererea a fost făcută doar prin telefon."
+   ],
+   "sources": []
+  },
+  {
+   "text": "Contractul a fost semnat de Bujorescan Savina pe 2 martie 2024 și ține trei ani.",
+   "review": [],
+   "sources": []
+  },
+  {
+   "text": "Fără un act scris, chiria rămâne aceeași.",
+   "review": [],
+   "sources": []
+  }
+ ],
+ "story": {
+  "headline": "Fără acord, chiria rămâne",
+  "summary": "Dacă Bujorescan vrea mai mult, trebuie un act nou.",
+  "line": "Contractul hotărăște cel mai mult.",
+  "change": "O clauză despre mărire ar schimba răspunsul."
+ },
+ "expect": {
+  "outcome": "READY",
+  "gone": [
+   "Bujorescan",
+   "Savina"
+  ],
+  "stays": [
+   "200 de euro",
+   "2 martie 2024",
+   "trei ani",
+   "9%",
+   "să mărească chiria"
+  ]
+ },
+ "stand_in": {
+  "details": [
+   {
+    "reason": "PRIVATE_PERSON",
+    "role": "LANDLORD",
+    "forms": [
+     "Bujorescan Savina",
+     "Bujorescan"
+    ]
+   }
+  ],
+  "edits": [
+   {
+    "words": "Bujorescan Savina",
+    "role": "LANDLORD",
+    "put": "proprietară",
+    "after": "semnat de "
+   },
+   {
+    "words": "Bujorescan Savina",
+    "role": "LANDLORD",
+    "put": "proprietara"
+   },
+   {
+    "words": "Bujorescan",
+    "role": "LANDLORD",
+    "put": "proprietara"
+   }
+  ]
+ }
+}

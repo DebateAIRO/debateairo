@@ -80,7 +80,6 @@ import {
 import {
   END_GAME_ATTACK_PREFIX, EndGameAttackReplySchema, EndGameCheckReplySchema, EndGameRepairReplySchema, EndGameWriteReplySchema
 } from "@debateai/story";
-import { RESULT_CALL_SITE_PREFIX, ResultBuildReplySchema, ResultRepairReplySchema, ResultTestReplySchema } from "@debateai/story";
 import {
   PREVIEW_PROVIDER_REF_MODELS,
   decodedRepairsOf,
@@ -226,8 +225,6 @@ export type PracticeLaterFamily = "WEB" | "WEB_RESEARCHED" | "STORY_CHARTS" | "S
   | "START"
   // V4 start step (Task 52): each path's answer so far (PATH_OUTCOME:<WRITER|CHECKER>:<path>:<round>), its writer and its checker.
   | "PATH_OUTCOME"
-  // Intent first, part 3a: the result the person asked for (RESULT:BUILD, RESULT:TEST:<n>, RESULT:REPAIR:<r>).
-  | "RESULT"
   // The end game: an attacker's call (ENDGAME:ATTACK:<n>).
   | "ENDGAME";
 
@@ -246,8 +243,6 @@ export function callFamilyOf(callSiteKey: string): PracticeCallFamily {
   if (callSiteKey.startsWith(START_CALL_SITE_PREFIX)) return "START";
   // V4 start step (Task 52).
   if (callSiteKey.startsWith(PATH_OUTCOME_CALL_SITE_PREFIX)) return "PATH_OUTCOME";
-  // Intent first, part 3a.
-  if (callSiteKey.startsWith(RESULT_CALL_SITE_PREFIX)) return "RESULT";
   // The end game, stage 1: the family; its step is the answer checker's (`lengthCallStepOf`), its reply's form the attack's.
   if (callSiteKey.startsWith(END_GAME_ATTACK_PREFIX)) return "ENDGAME";
   if (callSiteKey.startsWith("STORY:STORYTELLER:")) return "STORYTELLER";
@@ -299,8 +294,6 @@ const PRACTICE_LATER_FAMILIES: ReadonlySet<PracticeCallFamily> = new Set<Practic
   "START",
   // V4 start step (Task 52).
   "PATH_OUTCOME",
-  // Intent first, part 3a.
-  "RESULT",
   // The end game, stage 1.
   "ENDGAME"]);
 export function practiceStepOf(callSiteKey: string): PracticeStep {
@@ -648,9 +641,6 @@ function practiceLaterReplySchema(key: string): z.ZodType | null {
   const outcome = /^PATH_OUTCOME:(WRITER|CHECKER):/u.exec(site);
   if (outcome !== null) return outcome[1] === "WRITER" ? z.union([PathOutcomeReplySchema, PathOutcomeResultReplySchema])
     : z.union([PathOutcomeCheckerReplySchema, PathOutcomeResultCheckerReplySchema]);
-  // Intent first, part 3a: the result's build and repairs, and its testers (the refs are the call's).
-  const result = /^RESULT:(BUILD|TEST|REPAIR)(?::|$)/u.exec(site);
-  if (result !== null) return result[1] === "BUILD" ? ResultBuildReplySchema : result[1] === "TEST" ? ResultTestReplySchema : ResultRepairReplySchema;
   // The end game's attackers (the answer's own writer and checker calls: `endGameAnswerIssues`).
   if (site.startsWith(END_GAME_ATTACK_PREFIX)) return EndGameAttackReplySchema;
   const report = /^(?:INVESTIGATION_REPORT|ANSWER_UPDATE|PUBLIC_REPORT):(ANSWER|ANSWER_ASKED|ANSWER_CHECK|STORY|STORY_CHECK):/u.exec(site);

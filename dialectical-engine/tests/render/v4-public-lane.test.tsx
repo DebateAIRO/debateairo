@@ -25,7 +25,8 @@ import { ContractHttpError } from "../../packages/contract/src/client.js";
 const lane = vi.hoisted(() => ({
   session: true as boolean | "pending",
   push: vi.fn(),
-  refresh: vi.fn(),
+  /** The page's own read-and-redraw (PublicDebatePageClient). */
+  readPage: vi.fn(),
   submit: vi.fn(),
   writePublicReport: vi.fn(),
   readPublicDebate: vi.fn(),
@@ -49,7 +50,7 @@ const lane = vi.hoisted(() => ({
   // What the page does with a refusal that names the typed texts details were found in (handed to the one ask hook).
   onTypedTexts: null as null | ((typedTexts: readonly Readonly<{ ref: string; rewrite?: string }>[]) => void)
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: lane.push, refresh: lane.refresh }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: lane.push, refresh: () => { throw new Error("the page reads itself again, never through the router"); } }) }));
 vi.mock("@/lib/api", async (original) => ({
   ...await original<Record<string, unknown>>(),
   validateSession: async () => {
@@ -77,6 +78,7 @@ vi.mock("@/lib/v4/useV4Ask", () => ({
 import { PublicDebateOverview } from "../../apps/ui/components/PublicDebateOverview.js";
 import { V4PublicLaneProvider, V4PublicReportBar } from "../../apps/ui/components/v4/V4PublicLane.js";
 import { DIG_UNDO_MS, readDigUndo, resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
+import { ReadPageAgainContext, type PageRedraw, type ReadPageAgain } from "../../apps/ui/lib/v4/pageRedraw.js";
 import { resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
 import { contributionOf, seedPublicDebates, PUBLIC_DIG_SUGGESTIONS, PUBLIC_REF, PUBLIC_REF_AUTHOR_GONE, PUBLIC_UPDATE_REF } from "../../tools/v4-mock-api/public-seed.js";
 import { digCheckNothingNewReadOf } from "../../tools/v4-mock-api/dig-check-seed.js";
@@ -106,12 +108,13 @@ const LANE = { catalog: V4, homeCatalog: {}, newDebateCatalog: {}, locale: "en",
 let keptOffReports: readonly Readonly<{ report_version: number; refusal?: { grounds: ("PERSONAL_DATA" | "CONTENT" | "OFF_TOPIC")[]; certainty: "REFUSED" | "REFUSED_OR_DOUBTED" | "DOUBTED" } }>[] = [];
 /** Migration 0242: the person's own reports on the page still late, from the same own read. */
 let lateReports: readonly Readonly<{ report_version: number; late: "RETRYING" | "WITH_THE_TEAM" }>[] = [];
+const readPageAgain: ReadPageAgain = (...args) => lane.readPage(...args) as Promise<PageRedraw>;
 const overview = (page: PublicDebate, withLane: boolean) => (withLane ? (
-  <V4PublicLaneProvider debate={page} lane={LANE}>
+  <V4PublicLaneProvider debate={page} lane={LANE}><ReadPageAgainContext.Provider value={readPageAgain}>
     <V4PublicReportBar debate={page} catalog={V4} locale="en" keptOffReports={keptOffReports} lateReports={lateReports} />
     <PublicDebateOverview debate={page} catalog={PUBLIC} storyCatalog={PUBLIC} storyLocale="en" locale="en" onDetails={() => undefined} onRead={() => undefined}
       lane={LANE} />
-  </V4PublicLaneProvider>
+  </ReadPageAgainContext.Provider></V4PublicLaneProvider>
 ) : (
   <PublicDebateOverview debate={page} catalog={PUBLIC} storyCatalog={PUBLIC} storyLocale="en" locale="en" onDetails={() => undefined} onRead={() => undefined} />
 ));
@@ -128,7 +131,7 @@ async function mount(page: PublicDebate, withLane = true): Promise<HTMLDivElemen
   await flush();
   return host;
 }
-/** The page read again (the router's refresh): the same page drawn with what the server now says. */
+/** The page read again: the same page drawn with what the server now says. */
 async function refreshedTo(page: PublicDebate): Promise<void> {
   await act(async () => root!.render(overview(page, true)));
   await flush();
@@ -179,7 +182,7 @@ beforeEach(() => {
   lane.readRunAnswer = vi.fn(async () => { throw new Error("not settled"); });
   lane.readOwnDigCheck = vi.fn(async () => { throw new ContractHttpError("NOT_FOUND", 404, "RUN_NOT_FOUND", "RUN_NOT_FOUND"); });
   lane.push = vi.fn();
-  lane.refresh = vi.fn();
+  lane.readPage = vi.fn<ReadPageAgain>(async () => ({ kind: "DRAWN", openPlaces: [] }));
   lane.submit = vi.fn(async () => ({ kind: "STARTED", runId: "99999999-9999-4999-8999-999999999999" }));
   lane.writePublicReport = vi.fn(async () => ({ state: "WRITING", report_version: 2 }));
   lane.readPublicDebate = vi.fn(async () => debate());
@@ -215,8 +218,9 @@ describe("what the public page shows", () => {
     expect(panel().getAttribute("data-public-panel")).toBe("root");
     expect(panel().querySelector("h2")!.textContent).toBe(debate().question);
     expect(panel().querySelector("[data-public-open='w']")).not.toBeNull();
-    // The map's cards carry no pick boxes: digging is the panel's.
-    expect(map.querySelector(".m4PickBox, input[type=checkbox]")).toBeNull();
+    // The map's cards carry no pick boxes: digging is the panel's, which has one for each card under the question.
+    expect(map.querySelector(".m4DebMapCol")!.querySelector(".m4PickBox, input[type=checkbox]")).toBeNull();
+    expect([...panel().querySelectorAll("input[type=checkbox]")].map((box) => box.getAttribute("data-several-box"))).toEqual(["o:0", "w"]);
   });
 
   it("a path at its newest text, who added to it and when; the first text only in the earlier versions of the answer", async () => {
@@ -250,7 +254,7 @@ describe("what the public page shows", () => {
     expect(starred).toHaveLength(1);
     const rows = [...panel().querySelectorAll<HTMLElement>("[data-public-open]")];
     expect(rows[0]!.querySelector("[data-public-star]")).not.toBeNull();
-    expect(rows.slice(1).map((row) => row.querySelector(".sm.mut")!.textContent))
+    expect([...panel().querySelectorAll<HTMLElement>("[data-several-card]")].map((row) => row.querySelector(".pk-de")!.textContent))
       .toEqual([V4["v4.map.openKind.OBJECTION"], V4["v4.map.openKind.WOULD_CHANGE"]]);
     // Its panel offers its dig: the star is a place to dig, like every open point.
     await click(rows[0]!);
@@ -659,6 +663,7 @@ describe("a card under the main question (what would change the answer, an objec
     expect(parent).toEqual({ public_ref: PUBLIC_REF, places: ["w"], mode: "quick" });
     expect(String(line).split("\n\n")[0]).toBe(goal);
     expect(line).not.toContain("Would this change the answer?");
+    expect(lane.submit.mock.calls[0]![6]).toEqual({ questionLine: line, ownWords: [], countedBefore: true });
   });
 
   it("the brief's lines as the server signed them go back with the dig, so the check can tell them from the person's words", async () => {
@@ -673,7 +678,8 @@ describe("a card under the main question (what would change the answer, an objec
     await click(box.querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
     await undoRunsOut();
     const call = lane.submit.mock.calls[0]!;
-    expect(call[6]).toEqual({ questionLine: call[0], ownWords: [], digBriefRef: "c2lnbmVk.bGluZXM" });
+    // `countedBefore`: the brief's call was counted, so a busy refusal says nothing about the quota.
+    expect(call[6]).toEqual({ questionLine: call[0], ownWords: [], digBriefRef: "c2lnbmVk.bGluZXM", countedBefore: true });
   });
 
   it("a card someone is digging: the brief's refusal is said at once, in the page's own sentence, and there is nothing to start", async () => {
@@ -754,13 +760,34 @@ describe("a card under the main question (what would change the answer, an objec
   it("a card's dig on the page: \"See it on the page\" opens the path it added in the panel once the page read again draws it", async () => {
     const card = await cardDigOnThePage();
     await click([...card.querySelectorAll("button")].find((one) => one.textContent === V4["v4.public.digCard.seeOnPage"])!);
-    expect(lane.refresh).toHaveBeenCalled();
+    expect(lane.readPage).toHaveBeenCalled();
     // The page read again: the path it added is on the map, opened in the panel, with focus on its heading.
     await refreshedTo(withCardPath("added:w"));
     expect(panel().getAttribute("data-public-panel")).toBe("path");
     expect(new URLSearchParams(window.location.search).get("at")).toBe("path:added:w");
     expect(document.activeElement).toBe(panel().querySelector("h2"));
     expect(mapCard("open:w")).toBeNull();
+  });
+
+  it.each([
+    ["the page read again is the same", { kind: "SAME", openPlaces: [] }],
+    ["the page could not be read again", { kind: "NOT_DRAWN" }]
+  ] as const)("\"See it on the page\" and %s: the path it added is not waited for, so a page drawn later does not move the reader", async (_name, answer) => {
+    const card = await cardDigOnThePage();
+    lane.readPage = vi.fn<ReadPageAgain>(async () => answer);
+    await click([...card.querySelectorAll("button")].find((one) => one.textContent === V4["v4.public.digCard.seeOnPage"])!);
+    const at = new URLSearchParams(window.location.search).get("at");
+    await refreshedTo(withCardPath("added:w"));
+    expect(new URLSearchParams(window.location.search).get("at")).toBe(at);
+    expect(at).not.toBe("path:added:w");
+  });
+
+  it("\"See it on the page\" while the drawing is held for someone writing: the press asked for it, so it is drawn", async () => {
+    const card = await cardDigOnThePage();
+    const showNow = vi.fn();
+    lane.readPage = vi.fn<ReadPageAgain>(async () => ({ kind: "HELD", showNow }));
+    await click([...card.querySelectorAll("button")].find((one) => one.textContent === V4["v4.public.digCard.seeOnPage"])!);
+    expect(showNow).toHaveBeenCalledTimes(1);
   });
 
   it("a publication review shows the cards with nothing to press", async () => {
@@ -866,7 +893,7 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     expect(host!.querySelector<HTMLTextAreaElement>(VIEW)!.value).toBe("");
   });
 
-  it("Undo: nothing is sent, the box keeps the words, and the note says \"Cancelled. Nothing was used.\"", async () => {
+  it("Undo: nothing is sent, the box keeps the words, and the note says \"Cancelled. Your dig did not start.\"", async () => {
     vi.useFakeTimers();
     await mount(debate());
     await openRows();
@@ -1327,7 +1354,7 @@ describe("the map's dig flow on a public page (owner screen review, 3 Nov)", () 
     // On this page now: "Open it" goes, as the dig's own address would only bring the person back here.
     expect(card.querySelector("[data-public-dig-open-it]")).toBeNull();
     await click([...card.querySelectorAll("button")].find((one) => one.textContent === V4["v4.public.digCard.seeOnPage"])!);
-    expect(lane.refresh).toHaveBeenCalled();
+    expect(lane.readPage).toHaveBeenCalled();
     expect(document.getElementById("public-path-root-p-fares")!.classList.contains("v4Highlight")).toBe(true);
   });
 
@@ -1489,27 +1516,30 @@ describe("Write a report", () => {
     expect(lane.readPublicDebate).toHaveBeenCalledWith(PUBLIC_REF);
     await advance(15_000);
     expect(lane.readPublicDebate).toHaveBeenCalledTimes(2);
-    expect(lane.refresh).not.toHaveBeenCalled();
+    expect(lane.readPage).not.toHaveBeenCalled();
     // The version arrives: the page reads itself again, the card goes and the ready line shows once, with the shared highlight.
     lane.readPublicDebate = vi.fn(async () => withVersion(page, 2));
     await advance(15_000);
-    expect(lane.refresh).toHaveBeenCalledTimes(1);
+    expect(lane.readPage).toHaveBeenCalledTimes(1);
     expect(card()).toBeNull();
     expect(readyLine().textContent).toBe(V4["v4.ready.report"]);
     expect(readyLine().classList.contains("v4Highlight")).toBe(true);
-    // The wave-2 checks: the card held focus and went, so focus goes on to the report button's place (never the page's body, and
-    // never the ready line itself, a status region that would be read twice), without scrolling the page.
-    expect(document.activeElement).toBe(host!.querySelector("[data-public-report-press]"));
+    // The wave-2 checks: the card held focus and went, so focus goes on to the report button's place, without scrolling the page: never to
+    // the page's body, nor to the ready line, a status region that would be read twice. The button leads to the report from here on, also
+    // while the page holds its new version for someone writing.
+    const read = host!.querySelector("a[data-public-report-read]");
+    expect(document.activeElement).toBe(read);
     expect(readyLine().hasAttribute("tabindex")).toBe(false);
     // The page read again shows the new report: the button reads "Read the report", and offers no other.
     await act(async () => root!.render(overview(withVersion(page, 2), true)));
     expect(host!.querySelector("a[data-public-report-read]")!.textContent).toBe(V4["v4.reportButton.read"]);
+    expect(document.activeElement).toBe(host!.querySelector("a[data-public-report-read]"));
     expect(buttons(V4["v4.public.report.write"]!)).toEqual([]);
     expect(readyLine().textContent).toBe(V4["v4.ready.report"]);
     // No more checks once it is there.
     await advance(120_000);
     expect(lane.readPublicDebate).toHaveBeenCalledTimes(1);
-    expect(lane.refresh).toHaveBeenCalledTimes(1);
+    expect(lane.readPage).toHaveBeenCalledTimes(1);
   });
 
   it("the wave-2 checks (P1 / W2L-2): focus goes on without scrolling, and a click on plain text since the press means focus stays where the person put it", async () => {
@@ -1542,7 +1572,7 @@ describe("Write a report", () => {
     const focus = vi.spyOn(HTMLElement.prototype, "focus");
     lane.readPublicDebate = vi.fn(async () => withVersion(page, 2));
     await advance(15_000);
-    expect(document.activeElement).toBe(host!.querySelector("[data-public-report-press]"));
+    expect(document.activeElement).toBe(host!.querySelector("a[data-public-report-read]"));
     expect(focus).toHaveBeenCalledWith({ preventScroll: true });
     focus.mockRestore();
   });
@@ -1606,7 +1636,7 @@ describe("Write a report", () => {
     const failed = host!.querySelector("[data-public-report-failed]")!;
     expect(failed.textContent).toBe(V4["v4.investigation.failed"]);
     expect(failed.getAttribute("role")).toBe("alert");
-    expect(lane.refresh).not.toHaveBeenCalled();
+    expect(lane.readPage).not.toHaveBeenCalled();
     // The wave-2 checks: the card held focus and went, so focus goes on to "Write it again", never to the page's body.
     expect(document.activeElement).toBe(buttons(V4["v4.investigation.writeAgain"]!)[0]);
     lane.writePublicReport = vi.fn(async () => ({ state: "WRITING", report_version: 3 }));
@@ -1634,7 +1664,7 @@ describe("Write a report", () => {
     expect([...note.querySelectorAll("[data-refusal-facts] p")].map((line) => line.textContent)).toEqual([V4["v4.makePublic.refused.automated"], V4["v4.makePublic.refused.appeal"]]);
     expect(host!.querySelector("[data-public-report-failed]")).toBeNull();
     expect(document.activeElement).toBe(buttons(V4["v4.investigation.writeAgain"]!)[0]);
-    expect(lane.refresh).not.toHaveBeenCalled();
+    expect(lane.readPage).not.toHaveBeenCalled();
   });
 
   it("after a reload, the person's own newest report kept off the page says why; an older one, behind a newer report the page shows, says nothing", async () => {
@@ -1667,6 +1697,18 @@ describe("Write a report", () => {
     expect(host!.querySelector("[data-public-report-late]")).toBeNull();
   });
 
+  it.each([
+    ["the API says there is no such public debate: the page reads itself again, which says why", "NOT_FOUND", 404, "DEBATE_NOT_FOUND", 1],
+    ["a 404 that is not said of the debate", "NOT_FOUND", 404, "RUN_NOT_FOUND", 0],
+    ["the API cannot answer for the moment", "SERVER_FAILURE", 503, "SERVICE_BUSY", 0]
+  ] as const)("a press refused: %s", async (_name, code, status, serverCode, reads) => {
+    lane.writePublicReport = vi.fn(async () => { throw new ContractHttpError(code, status, `${serverCode}: x`, serverCode); });
+    await mount(debate());
+    await click(press());
+    expect(text()).toContain(V4["v4.public.report.failed"]!);
+    expect(lane.readPage).toHaveBeenCalledTimes(reads);
+  });
+
   it("a check that fails on a lost connection after a sign-out in another tab is tried again: the page's read needs no session", async () => {
     vi.useFakeTimers();
     let signedIn: ReturnType<typeof holdSessionCookies> | null = holdSessionCookies();
@@ -1683,7 +1725,7 @@ describe("Write a report", () => {
       expect(lane.readPublicDebate, "tried again").toHaveBeenCalledTimes(2);
       lane.readPublicDebate = vi.fn(async () => withVersion(page, 2));
       await advance(WAIT_AFTER_FAILURE_MS);
-      expect(lane.refresh, "the report arrives without a press").toHaveBeenCalledTimes(1);
+      expect(lane.readPage, "the report arrives without a press").toHaveBeenCalledTimes(1);
       expect(card()).toBeNull();
     } finally {
       signedIn?.drop();

@@ -205,6 +205,23 @@ describe("the lists run", () => {
     expect(result.lists).toHaveLength(4);
   });
 
+  it("with no end of its own the run waits for every list, however long each takes; those that failed before are not asked again", async () => {
+    const script = scripted({ a: 15_000, b: 200_000, c: 1_000_000, d: 1_000 });
+    const seen = recorded();
+    const run = mapRunStartLists({ ...BASE, seats: FOUR, caller: script.caller, signal: new AbortController().signal, cut: "WAIT_ALL", capped: false,
+      have: { lists: [], ended: false, failed: [4] }, ...seen });
+    await vi.advanceTimersByTimeAsync(1_000_000);
+    const result = await run;
+    expect(seen.events).toEqual(["progress 1/3", "list 1", "progress 2/3", "list 2", "progress 3/3", "list 3", "cut 3"]);
+    expect(result.lists.map((list) => list.list_no)).toEqual([1, 2, 3]);
+    // At its end with no list at all, the person's own Next asks for every one of them again.
+    const again = recorded();
+    const all = mapRunStartLists({ ...BASE, seats: FOUR, caller: scripted({ a: 1, b: 1, c: 1, d: 1 }).caller, signal: new AbortController().signal, cut: "WAIT_ALL",
+      have: { lists: [], ended: true, failed: [1, 2, 3, 4] }, ...again });
+    await vi.advanceTimersByTimeAsync(10);
+    expect((await all).lists).toHaveLength(4);
+  });
+
   it("a planner past its deadline: the fixed angles and the fallback mark; its call runs on", async () => {
     const script = scripted({ a: 1_000, b: 1_000, c: 1_000, d: 1_000 }, 20_000);
     const seen = recorded();

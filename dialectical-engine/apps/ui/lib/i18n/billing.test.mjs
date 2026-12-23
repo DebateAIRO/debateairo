@@ -424,8 +424,8 @@ const V4_PLAN_LINES = {
     ["Quick look", "Thorough"]],
   // Older than the English: it does not yet say "when they can be reached". It is translated with the other languages
   // before a release, and then this pin follows it.
-  ro: ["3 modele IA de la 3 companii, alese cu grijă dintre cele cu cost redus, fără căutare pe web, setări fixe. Întrebările din planul Gratuit și dezbaterile lor sunt publice.",
-    "5+ modele IA de la companii diferite, căutare pe web cu link către fiecare pagină citată, 3, 5 sau 7 căi și, pentru fiecare întrebare, alegerea între „Privire rapidă” și „Analiză amănunțită”",
+  ro: ["3 modele de IA de la 3 companii, alese cu grijă dintre cele cu cost redus, fără căutare pe web, setări fixe. Întrebările din planul Gratuit și dezbaterile lor sunt publice.",
+    "5+ modele de IA de la companii diferite, căutare pe web cu link către fiecare pagină citată, 3, 5 sau 7 căi și, pentru fiecare întrebare, alegerea între „Privire rapidă” și „Analiză amănunțită”",
     ["Privire rapidă", "Analiză amănunțită"]],
 };
 

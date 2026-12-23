@@ -8,8 +8,13 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { runFailureMessage } from "@/lib/v3/runFailure";
 import { ownWords } from "@/lib/v4/askText";
 import type { DigRetry } from "@/lib/v4/digRetry";
-import { continuingReason, digFailureMessage, failedQuotaKey, keepsFailingReason, ownFailureSentence, quotaSomeUsed } from "@/lib/v4/failedRun";
+import { continuingReason, digFailureMessage, failedQuotaKey, keepsFailingReason, ownFailureSentence, quotaSomeUsed, quotaUntouched, stoppedKeptKey } from "@/lib/v4/failedRun";
+import type { V4Path } from "@/lib/v4/types";
+import { AiNotice } from "@/components/AiNotice";
+import { textLangOf } from "@/components/debateTextLang";
+import { V4PathDecides, V4PathSettledList } from "./V4EndGame";
 import { V4FinishedMailTick } from "./V4FinishedMailTick";
+import { branchIsTheirs, pathTitle, TitleText } from "./V4MapTree";
 
 /*
  * Owner review 3 Nov 2026 (wait-f11, map-f30): the page of a debate that did not finish. Its plain reason sentence (one of
@@ -50,8 +55,8 @@ import { V4FinishedMailTick } from "./V4FinishedMailTick";
  * Task 57n (owner 8 Nov: "Drop it, like digs" and "Yes, same line"): that question's reason promises no other try (AIs unavailable drops
  * "Please try again in a while.", lib/v4/failedRun.ts keepsFailingReason). A dig's own page whose read says `keeps_failing` says its
  * reason in the dig's keeps-failing form, then the panel's line ("…You can still write your report…"), and drops the try-again note.
- * Migration 0257: that line now says the team is looking into it and that the debate (or dig)
- * continues from where it stopped by itself once it is fixed; a question also says "What already ran is kept. Continuing pays only for
+ * Migration 0257: that line says the team is working on it, that the debate (or dig) then continues from where it stopped by itself, and
+ * that what it took is given back if what was found cannot be used again (so no other quota line stands beside it); a question also says "What already ran is kept. Continuing pays only for
  * what has not run yet."; and, given the page's `runId`, both offer the one tick "Email me when it has finished" (V4FinishedMailTick).
  * Migration 0261: once the team ended it (the read's `ended`; it can never go on), the owner's own sentence stands alone under the title, in
  * place of the reason and the team line: it cannot continue because of a problem on our side, we are working on it, and nothing was taken
@@ -60,8 +65,47 @@ import { V4FinishedMailTick } from "./V4FinishedMailTick";
  * delete the debate there.
  */
 
+/**
+ * The end game (design 2026-12-22): the answer could not be written, but the paths were argued. They stay readable under the way on:
+ * each with what it decides, what it settled, its answer and its trust word.
+ */
+function V4FailedPaths(props: Readonly<{ paths: readonly V4Path[]; catalog: MessageCatalog }>) {
+  const { catalog } = props;
+  const id = useId();
+  return (
+    <section className="stack g12 m4FailedPaths" data-failed-paths="" aria-labelledby={id}>
+      <h2 className="h-sec" id={id}>{t(catalog, "v4.paths.yourPaths")}</h2>
+      <ul className="stack g12">
+        {props.paths.map((path) => {
+          const branch = path.branch;
+          const decides = branch?.decides;
+          const lang = decides?.lang;
+          const line = path.line.trim();
+          return (
+            <li key={path.id} className="card tight stack g8">
+              <TitleText className="q" title={pathTitle(path, catalog)} catalog={catalog} lang={lang} />
+              {branch === undefined || decides === undefined ? null
+                : <V4PathDecides decides={decides} theirs={branchIsTheirs(branch)} catalog={catalog} />}
+              {decides === undefined || decides.settled.length === 0 ? null : (
+                <div className="sm stack g4 m4PathSettled">
+                  <p className="b">{t(catalog, "v4.paths.partSettled")}</p>
+                  <V4PathSettledList decides={decides} />
+                </div>
+              )}
+              {branch?.state === "FAILED" ? <p className="sm t2">{t(catalog, "v4.paths.failed")}</p>
+                : line.length > 0 && line !== branch?.title ? <p className="sm t2" data-ai-generated="true" {...textLangOf(lang)}>{line}</p> : null}
+              {path.trust === undefined || path.trust === null ? null
+                : <p className="sm t2">{t(catalog, "v4.paths.trustWord", { word: t(catalog, `v4.trust.${path.trust}`) })}</p>}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 export function V4FailedScreen({
-  run, runId, askAgainHref, askHref, dig, picksKept = false, digRetry, onContinue, continueNote, deleteDebate, catalog, homeCatalog
+  run, runId, askAgainHref, askHref, dig, picksKept = false, digRetry, onContinue, continueNote, deleteDebate, paths, catalog, homeCatalog
 }: Readonly<{
   run: RunProjection;
   /** This debate's or dig's own id: where it keeps failing, the page offers "Email me when it has finished" for it. Absent: no tick. */
@@ -97,10 +141,11 @@ export function V4FailedScreen({
   continueNote?: ReactNode;
   /** Migration 0261: "Delete this debate" (the page's V4DeletePrivate), drawn only on a question the team ended. Never for a dig. */
   deleteDebate?: ReactNode;
+  /** The debate's paths, when only the writing of its answer failed (lib/v4/mapModel.ts v4FailedWritingPaths). Absent or null: none. */
+  paths?: readonly V4Path[] | null;
   catalog: MessageCatalog;
   homeCatalog: MessageCatalog;
 }>) {
-  const quotaKey = failedQuotaKey(run, dig !== null);
   const continuing = onContinue !== undefined;
   // Task 57m: a question whose two continues failed again (the read's `keeps_failing`): no Continue, its own line, "Change the question".
   const questionKeepsFailing = dig === null && !continuing && run.keeps_failing === true;
@@ -111,11 +156,17 @@ export function V4FailedScreen({
   const digEnded = dig !== null && run.ended === true;
   const keepsFailing = digRetry === "KEEPS_FAILING" || digKeepsFailing || digEnded;
   const mapOffersTry = !digKeepsFailing && !digEnded && (digRetry === undefined || digRetry === "OFFER");
+  // Stopped partway and still to be continued (a dig: from its map): what was found is kept, in place of "used some of your quota".
+  const canGoOn = dig === null ? continuing : run.continuable === true && dig.backHref !== null && mapOffersTry;
+  // The team's line promises back what was taken; where the server says that nothing was, that is said instead of the promise.
+  const untouched = quotaUntouched(run);
+  const quotaKey = (questionKeepsFailing || digKeepsFailing) && !untouched ? null
+    : stoppedKeptKey(run.terminal_reason, quotaSomeUsed(run), canGoOn, dig !== null) ?? failedQuotaKey(run, dig !== null);
   const foundId = useId();
   // A debate stopped at its first pickup because only one company's AIs could be reached: its own sentence, whatever else the read says.
   const ownSentence = dig === null ? ownFailureSentence(run.terminal_reason, catalog) : null;
   const reason = dig !== null
-    ? digFailureMessage(run.terminal_reason, catalog, keepsFailing)
+    ? digFailureMessage(run.terminal_reason, catalog, keepsFailing, dig.backHref !== null)
     : ownSentence ?? (questionKeepsFailing || questionEnded
       ? keepsFailingReason(run.terminal_reason, catalog)
       : continuing ? continuingReason(run.terminal_reason, catalog) : null)
@@ -155,8 +206,8 @@ export function V4FailedScreen({
         <div className="saysT">
           <h1 className="h-page m4DebStatusTitle">{t(catalog, dig === null ? "v4.debate.failedTitle" : "v4.debate.digFailedTitle")}</h1>
           {questionEnded || digEnded ? null : <p className="t2">{reason}</p>}
-          {questionKeepsFailing ? <p className="t2">{t(catalog, "v4.failed.keepsFailing")}</p> : null}
-          {digKeepsFailing ? <p className="t2">{t(catalog, "v4.digFailed.keepsFailingContinues")}</p> : null}
+          {questionKeepsFailing ? <p className="t2">{t(catalog, untouched ? "v4.failed.keepsFailingUntouched" : "v4.failed.keepsFailing")}</p> : null}
+          {digKeepsFailing ? <p className="t2">{t(catalog, untouched ? "v4.digFailed.keepsFailingUntouched" : "v4.digFailed.keepsFailingContinues")}</p> : null}
           {questionEnded ? <p className="t2" data-run-ended="">{t(catalog, "v4.failed.ended")}</p> : null}
           {digEnded ? <p className="t2" data-run-ended="">{t(catalog, "v4.digFailed.ended")}</p> : null}
           {(questionKeepsFailing || digKeepsFailing) && runId !== undefined
@@ -204,6 +255,13 @@ export function V4FailedScreen({
           </div>
         </div>
       </section>
+      {paths === undefined || paths === null || paths.length === 0 ? null : (
+        <>
+          {/* The AIs wrote what follows: the site's AI line stands over it, as on the debate's page. */}
+          <AiNotice catalog={homeCatalog} />
+          <V4FailedPaths paths={paths} catalog={catalog} />
+        </>
+      )}
     </div>
   );
 }

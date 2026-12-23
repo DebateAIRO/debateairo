@@ -56,7 +56,7 @@ function mapOf(rootOpen: readonly V4OpenQuestion[], paths: readonly Partial<V4Pa
     runId: "run-1", answerId: "a-1", answerVersion: 1, question: "Q?", headline: null, summary: null, confidence: null, why: [], sections: [],
     paths: paths.map((path, index) => ({ id: `p${index}`, fate: "HELD_UP", line: `Line ${index}`, points: [], counts: counts(0, 0, 0, 0), unchecked: 0, open: [], ...path })),
     points: [], open: rootOpen, counts: counts(0, 0, 0, 0), unchecked: 0, wouldChange: null, wouldChangeAlt: null, objections: [],
-    storyState: "READY", fallbackText: null, reservation: false, result: null
+    storyState: "READY", fallbackText: null, reservation: false
   };
 }
 

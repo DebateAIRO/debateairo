@@ -11,7 +11,7 @@ import {
 } from "@debateai/contract";
 import { API_BASE, contractClient, createSameOriginFetch, isNotFound } from "../contractClient.js";
 import { DIG_PROGRESS_ABSENT, digProgressPath, parseDigProgress, type DigProgressRead } from "./digProgress.js";
-import { quotaUntouched } from "./failedRun.js";
+import { quotaSomeUsed, quotaUntouched } from "./failedRun.js";
 import { buildV4Map, isFinishedRewrite } from "./mapModel.js";
 import type { DigLink, DigView, ReadingLevel } from "./types.js";
 
@@ -146,7 +146,7 @@ export async function loadV4(
 }
 
 /** The run's question language as a usable tag: "und" (detection not confident) and a missing tag are unknown. */
-function argumentLanguage(run: RunProjection): string | null {
+export function argumentLanguage(run: RunProjection): string | null {
   const tag = run.argument_language?.tag ?? null;
   return tag === null || tag === "und" ? null : tag;
 }
@@ -171,6 +171,7 @@ function digView(link: DigLink, state: DigView["state"], run?: RunProjection): D
   // server confirmed it, that nothing was taken from the quota for it. V4 start step, Task 57i: and whether Continue would continue it.
   const failed = state === "FAILED" && run !== undefined
     ? { terminalReason: run.terminal_reason, questionLine: run.question_line, ...(quotaUntouched(run) ? { quotaUntouched: true as const } : {}),
+      ...(quotaSomeUsed(run) ? { quotaSomeUsed: true as const } : {}),
       ...(run.continuable === true ? { continuable: true as const } : {}),
       // Task 57m: or that it keeps failing after two continues.
       ...(run.keeps_failing === true ? { keepsFailing: true as const } : {}),

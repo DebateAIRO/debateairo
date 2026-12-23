@@ -2,8 +2,8 @@
 // journey-f1, read-d3). A path debate end to end: the REAL runner composed as main.ts composes it on the preview, scripted gates,
 // a migrated embedded PostgreSQL, one encrypted owner (tests/support/paths-run-harness.ts). Each chosen path is argued as its own
 // branch (root i argues b<i+1>), with no map, no cross-reply and no comparing judge; its web step and gap round run before root 0;
-// its progress marks are written as it moves on, best effort. Integration suites are skipped by the CI gate: run this file by
-// hand, alone. Every name, question and page is made up.
+// its progress marks are written as it moves on, best effort. CI's integration job runs this file on every
+// change (tests/ci-integration-auth.txt). Every name, question and page is made up.
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   PostgresDigModelRepository, PostgresPathResultsRepository, PostgresStartPathsStore, migrate, type PathProgressStore, type PathResultsStore, type Pool
@@ -57,6 +57,17 @@ import { OwnerViewAdapter } from "../../apps/api/src/data-export/owner-view-adap
 import { endGameAnsweredBy, ordinaryAnswerOnRecord } from "../../apps/runner/src/end-game.js";
 import { PATHS_MAIN_ANSWER_SUBJECT } from "../../apps/runner/src/paths-main-answer.js";
 import { readReplayBook } from "../../apps/runner/src/run-replay.js";
+
+/** The end game, stage 1: `gone`, no AI is left that may write or check the answer, as when they all sit out. */
+const finalSeats = vi.hoisted(() => ({ gone: false }));
+vi.mock("../../apps/runner/src/path-outcomes.js", async (original) => {
+  const real = await original<typeof import("../../apps/runner/src/path-outcomes.js")>();
+  // The run asks this once for its seats, over the members it may call; with none of them left its own fallback finds none either.
+  return { ...real, pathsFinalSeatsOf: (members: Parameters<typeof real.pathsFinalSeatsOf>[0]) => {
+    if (finalSeats.gone) (members as unknown[]).splice(0);
+    return real.pathsFinalSeatsOf(members);
+  } };
+});
 
 let database: TestDatabase;
 let owner: StoryEncryptedOwner | undefined;
@@ -1296,7 +1307,7 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
     // What the gateway saw is what the receipt was priced for: two attackers, six calls.
     expect(endGameRequests(run.gates.requests)).toHaveLength(6);
     expect(kindsOf(run.gates.requests).filter((kind) => kind === "END_GAME_ATTACK")).toHaveLength(2);
-    expect(run.gates.requests.filter((request) => ["REPORT_ANSWER", "REPORT_ANSWER_CHECK", "RESULT_BUILD", "RESULT_TEST", "RESULT_REPAIR"].includes(request.kind))).toEqual([]);
+    expect(run.gates.requests.filter((request) => ["REPORT_ANSWER", "REPORT_ANSWER_CHECK"].includes(request.kind))).toEqual([]);
     // Three AIs of three companies beside the writer: its own answer is attacked by neither the writer nor the same AI twice.
     const of = (kind: string) => run.gates.requests.filter((request) => request.kind === kind);
     const writer = of("END_GAME_WRITE")[0]!.model;
@@ -1632,6 +1643,20 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
     expect(await new PostgresDigModelRepository(database.pool).readDigRootHasEndGame(debate.runId)).toBe(false);
   }, 900_000);
 
+  /** Failed attempts, as failed turns leave them, until the run has used `attempts` of them. */
+  const useUp = async (runId: string, attempts: number): Promise<void> => {
+    const seed = await database.pool.connect();
+    try {
+      await seed.query("BEGIN");
+      await seed.query("SET LOCAL session_replication_role = 'replica'");
+      await seed.query(`INSERT INTO ledger.ledger_entry SELECT (jsonb_populate_record(NULL::ledger.ledger_entry, to_jsonb(entry) || jsonb_build_object('ledger_entry_id', gen_random_uuid(),
+          'attempt_id', gen_random_uuid(), 'sequence', ledger.allocate_sequence(), 'call_site_key', 'JUDGE:used-up:' || n, 'outcome', 'FAILED', 'raw_artifact_ref', NULL))).*
+        FROM (SELECT * FROM ledger.ledger_entry WHERE run_id = $1 AND action_kind = 'MODEL_CALL' ORDER BY sequence LIMIT 1) AS entry, generate_series(1, $2::int) AS n`,
+      [runId, attempts - await new BudgetRepository(database.pool).countRunModelAttempts(runId)]);
+      await seed.query("COMMIT");
+    } catch (error) { await seed.query("ROLLBACK"); throw error; } finally { seed.release(); }
+  };
+
   it("at the run's ceiling of attempts, on its first turn: no AI may be asked now or later, so the debate ends in its paths' own lines, with no call and no part stored", async () => {
     const options: PathsDebateOptions = { label: "end-game-at-the-ceiling", owner: own(), plan: "free", endGameAttackers: 0, purposeLines: RESULT_LINES, before: faultless };
     const { debate } = await admittedPathsRun(harness, database.pool, options);
@@ -1643,16 +1668,7 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
     // The run's attempts are used up: failed ones, as failed turns leave them, up to its receipt's ceiling.
     const budget = new BudgetRepository(database.pool);
     const ceiling = attemptCeilingForPhase(await budget.readPinnedBasis(debate.runId), "SERVE");
-    const seed = await database.pool.connect();
-    try {
-      await seed.query("BEGIN");
-      await seed.query("SET LOCAL session_replication_role = 'replica'");
-      await seed.query(`INSERT INTO ledger.ledger_entry SELECT (jsonb_populate_record(NULL::ledger.ledger_entry, to_jsonb(entry) || jsonb_build_object('ledger_entry_id', gen_random_uuid(),
-          'attempt_id', gen_random_uuid(), 'sequence', ledger.allocate_sequence(), 'call_site_key', 'JUDGE:used-up:' || n, 'outcome', 'FAILED', 'raw_artifact_ref', NULL))).*
-        FROM (SELECT * FROM ledger.ledger_entry WHERE run_id = $1 AND action_kind = 'MODEL_CALL' ORDER BY sequence LIMIT 1) AS entry, generate_series(1, $2::int) AS n`,
-      [debate.runId, ceiling - await budget.countRunModelAttempts(debate.runId)]);
-      await seed.query("COMMIT");
-    } catch (error) { await seed.query("ROLLBACK"); throw error; } finally { seed.release(); }
+    await useUp(debate.runId, ceiling);
     expect(await budget.countRunModelAttempts(debate.runId)).toBe(ceiling);
     await lapse(debate.workItemId);
     const told = lastTries();
@@ -1668,26 +1684,29 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
   /** The paths' own lines, in path order: what a debate nobody can write an answer for serves. */
   const pathLines = async (runId: string) => [...(await repository().readPathOutcomes(runId))].sort(([one], [other]) => one.localeCompare(other)).map(([, outcome]) => outcome.text!.line);
   /** The log lines that say an end game had its last try. */
-  const lastTries = (): Record<string, unknown>[] => {
+  const lastTries = (): Record<string, unknown>[] => toldOf("END_GAME_LAST_TRY");
+  /** The log lines of these events, in order. */
+  const toldOf = (...events: readonly string[]): Record<string, unknown>[] => {
     const told: Record<string, unknown>[] = [];
     const warn = console.warn.bind(console);
     vi.spyOn(console, "warn").mockImplementation((...args: unknown[]) => {
-      if (typeof args[0] === "string" && args[0].includes("\"END_GAME_LAST_TRY\"")) told.push(JSON.parse(args[0]) as Record<string, unknown>);
+      if (typeof args[0] === "string" && events.some((event) => (args[0] as string).includes(`"${event}"`))) told.push(JSON.parse(args[0]) as Record<string, unknown>);
       else warn(...args);
     });
     return told;
   };
   /**
    * A debate whose end game nobody can write, up to its person's last turn: the first turn, its automatic retry and the first Continue each stop
-   * with END_GAME_WRITE_FAILED and serve nothing; the second Continue is given back, not run yet.
+   * with END_GAME_WRITE_FAILED (or `endsWith`) and serve nothing; the second Continue is given back, not run yet. `before`: called before each turn.
    */
-  const toTheLastTurn = async (options: PathsDebateOptions) => {
+  const toTheLastTurn = async (options: PathsDebateOptions, endsWith: object = { code: "END_GAME_WRITE_FAILED" }, before: (turn: number) => void = () => undefined) => {
     const { debate } = await admittedPathsRun(harness, database.pool, options);
     const work = new WorkItemRepository(database.pool, { releaseKey: "legacy", workerId: "runner:preview-busy-model" });
     for (let turn = 0; turn < 3; turn += 1) {
+      before(turn);
       const copy = await composedPathsRunner(harness, debate, options);
       const error = await endedWith(copy.composed, debate.workItemId);
-      expect(error, `turn ${String(turn)}`).toMatchObject({ code: "END_GAME_WRITE_FAILED" });
+      expect(error, `turn ${String(turn)}`).toMatchObject(endsWith);
       expect([await parts(debate.runId), await compositions(debate.runId)]).toEqual([[], []]);
       expect(await work.parkForRetry({ runId: debate.runId, workItemId: debate.workItemId, delaySeconds: 1 })).toBe(turn === 0 ? "PARKED" : "RETRIED");
       if (turn === 0) { await lapse(debate.workItemId); continue; }
@@ -1738,6 +1757,82 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
     expect([ordinaryAnswerOnRecord(book), endGameAnsweredBy(book)(() => true)]).toEqual([true, []]);
   }, 1_800_000);
 
+  it("a fault of our own on every turn: the last one still ends in the ordinary answer, told by its class alone and paid as that answer; a stop of the copy and an erased debate still end it", async () => {
+    /** A store whose write of the end game fails each time, after every call of it was answered. */
+    const failing = (error: () => Error): PathResultsStore => new (class extends PostgresPathResultsRepository {
+      override async recordEndGame(): ReturnType<PathResultsStore["recordEndGame"]> { throw error(); }
+    })(database.pool);
+    const options: PathsDebateOptions = { label: "end-game-own-fault", owner: own(), endGameAttackers: 2, purposeLines: RESULT_LINES, money: chargedMoney(), before: faultless,
+      pathResults: failing(() => new RangeError("words of a person")) };
+    const debate = await toTheLastTurn(options, { code: "SERVE_GATE_CHAIN_FAILED" });
+    const told = toldOf("END_GAME_LAST_TRY", "END_GAME_UNEXPECTED_ERROR");
+    for (const code of ["PRIVATE_CONTENT_ERASED", "RUNNER_CLAIM_LOST"]) {
+      const stopped = await composedPathsRunner(harness, debate, { ...options, pathResults: failing(() => new TypedDomainError(code, "test-layer")) });
+      expect(await endedWith(stopped.composed, debate.workItemId)).toMatchObject({ code });
+      expect([told, await compositions(debate.runId)]).toEqual([[], []]);
+      await lapse(debate.workItemId);
+    }
+    const last = await composedPathsRunner(harness, debate, options);
+    const result = await harness.completedRun(last.composed, debate, last.gates);
+    expect(told).toEqual([{ runId: debate.runId, code: "RangeError", kind: "DEBATEAI_PATH_OUTCOME", event: "END_GAME_UNEXPECTED_ERROR" },
+      { runId: debate.runId, reason: "LAST_TURN", turn: 3, kind: "DEBATEAI_PATH_OUTCOME", event: "END_GAME_LAST_TRY" }]);
+    expect(await parts(debate.runId)).toEqual([]);
+    expect(last.gates.requests.filter((request) => TODAY.some(([kind]) => kind === request.kind)).map((request) => [request.kind, materialOf(request).contractId])).toEqual(TODAY);
+    expect(await servedTexts(result.answerId)).not.toEqual(await pathLines(debate.runId));
+    expect((await answerCharges(debate.runId)).filter((charge) => charge.person).map((charge) => charge.key)).toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1", "POST_COMPOSE_R9:EVALUATOR:1"]);
+  }, 1_800_000);
+
+  it("no writer and checker at all: an earlier turn still ends END_GAME_WRITE_FAILED, the last one in the paths' own lines, nobody asked", async () => {
+    const options: PathsDebateOptions = { label: "end-game-no-seats", owner: own(), endGameAttackers: 2, purposeLines: RESULT_LINES,
+      before: (request, chat) => request.kind === "END_GAME_WRITE" ? { gateRefuses: "MODEL_NOT_ALLOWED" } : faultless(request, chat) };
+    try {
+      // The paths are answered on the first turn; from the third on no AI is left for the answer.
+      const debate = await toTheLastTurn(options, undefined, (turn) => { finalSeats.gone = turn === 2; });
+      const asked = await answerKeys(debate.runId);
+      const told = lastTries();
+      const last = await composedPathsRunner(harness, debate, options);
+      const result = await harness.completedRun(last.composed, debate, last.gates);
+      expect(told).toEqual([{ runId: debate.runId, reason: "LAST_TURN", turn: 3, kind: "DEBATEAI_PATH_OUTCOME", event: "END_GAME_LAST_TRY" }]);
+      expect(await answerKeys(debate.runId)).toEqual(asked);
+      expect(await parts(debate.runId)).toEqual([]);
+      const lines = await pathLines(debate.runId);
+      expect(lines).toHaveLength(3);
+      expect(await servedTexts(result.answerId)).toEqual(lines);
+    } finally { finalSeats.gone = false; }
+  }, 1_800_000);
+
+  it("a copy lost after it bought the ordinary answer at the ceiling: the next copy, which has attempts again, serves that answer, and the person pays it once and nothing else", async () => {
+    const options: PathsDebateOptions = { label: "end-game-ceiling-resumed", owner: own(), plan: "free", endGameAttackers: 0, purposeLines: RESULT_LINES, money: chargedMoney(),
+      before: (request, chat) => request.kind === "END_GAME_WRITE" ? { content: "not an answer" } : faultless(request, chat) };
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    const losing = (at: string) => (request: ProviderCallRequest): ProviderCallRequest => {
+      if (request.callSiteKey.startsWith(at)) throw new TypedDomainError("RUNNER_CLAIM_LOST", "test-layer: another copy holds the work item");
+      return request;
+    };
+    const lost = async (at: string) => {
+      const copy = await composedPathsRunner(harness, debate, { ...options, reword: losing(at) });
+      expect(await endedWith(copy.composed, debate.workItemId), "the copy was lost").toMatchObject({ code: "RUNNER_CLAIM_LOST" });
+      await lapse(debate.workItemId);
+    };
+    await lost("COMPOSER:");
+    // Four attempts are left: the end game's own failures use them up.
+    const budget = new BudgetRepository(database.pool);
+    const ceiling = attemptCeilingForPhase(await budget.readPinnedBasis(debate.runId), "SERVE");
+    await useUp(debate.runId, ceiling - 4);
+    const told = lastTries();
+    await lost("POST_COMPOSE_R9:");
+    expect(told.map(({ reason, turn }) => [reason, turn])).toEqual([["ATTEMPT_CEILING", 0]]);
+    // The site took those over, so the run has attempts again, and this turn is not its last.
+    expect(await budget.countRunModelAttempts(debate.runId)).toBeLessThan(ceiling);
+    // The end game's writers would still answer nothing usable: asked again, they would use those attempts up and leave none for the answer's check.
+    const next = await composedPathsRunner(harness, debate, options);
+    const result = await harness.completedRun(next.composed, debate, next.gates);
+    expect(told.map(({ reason, turn }) => [reason, turn])).toEqual([["ATTEMPT_CEILING", 0], ["ORDINARY_ANSWER_ON_RECORD", 0]]);
+    expect(next.gates.requests.filter((request) => ["END_GAME_WRITE", "REPORT_ANSWER", "REPORT_ANSWER_CHECK"].includes(request.kind)).map((request) => request.kind)).toEqual(["REPORT_ANSWER_CHECK"]);
+    expect(await servedTexts(result.answerId)).not.toEqual(await pathLines(debate.runId));
+    expect((await answerCharges(debate.runId)).filter((charge) => charge.person).map((charge) => charge.key)).toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1", "POST_COMPOSE_R9:EVALUATOR:1"]);
+  }, 1_800_000);
+
   it("an end game another copy stores while this one writes the ordinary answer: its texts and its structure are served and told, never ordinary text beside it", async () => {
     const other = await recipeRun("end-game-meanwhile-other", { before: faultless });
     const theirs = (await storedEndGame(other.runId))!;
@@ -1765,6 +1860,27 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
     const answer = (await new ServeRepository(database.pool).readAnswerProjection(result.answerId, { ownerRef: own().ownerRef, legacyAskerId: null }))!;
     expect(answer.end_game).toMatchObject({ title: theirs.title });
     expect(copy.gates.requests.filter((request) => request.kind === "STORY_PATHS").map((request) => materialOf(request).contractId)).toEqual(["story.paths.end-game.v1"]);
+  }, 900_000);
+
+  it("an end game stored while an ordinary answer is on record too: the next copy reads it first, buys no call of the answer and serves it", async () => {
+    const other = await recipeRun("end-game-both-on-record-other", { before: faultless });
+    const theirs = (await storedEndGame(other.runId))!;
+    const options: PathsDebateOptions = { label: "end-game-both-on-record", owner: own(), endGameAttackers: 2, purposeLines: RESULT_LINES, before: tooWide };
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    // One copy is lost after it bought the ordinary answer's writing; another stored its end game and was lost too.
+    const lost = await composedPathsRunner(harness, debate, { ...options, reword: (request) => {
+      if (request.callSiteKey.startsWith("POST_COMPOSE_R9:")) throw new TypedDomainError("RUNNER_CLAIM_LOST", "test-layer: another copy holds the work item");
+      return request;
+    } });
+    expect(await endedWith(lost.composed, debate.workItemId), "the copy was lost").toMatchObject({ code: "RUNNER_CLAIM_LOST" });
+    expect(await repository().recordEndGame({ runId: debate.runId, version: "first", endGame: theirs, notebook: (await storedNotebook(other.runId))! })).toBe("RECORDED");
+    await lapse(debate.workItemId);
+    const before = await answerKeys(debate.runId);
+    expect(before).toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1 OK"]);
+    const next = await composedPathsRunner(harness, debate, options);
+    const result = await harness.completedRun(next.composed, debate, next.gates);
+    expect(await answerKeys(debate.runId)).toEqual(before);
+    expect(await servedTexts(result.answerId)).toEqual([...endGamePlainTexts(theirs)]);
   }, 900_000);
 
   it("a copy whose arguing ended in a failure writes no answer and stores none", async () => {

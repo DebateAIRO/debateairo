@@ -14,7 +14,7 @@ import {
 /*
  * V4 start step, Task 76e (owner answer Q8 "Your rule, no time limit"; read-f2, choose-f2; amended 4 Nov night by owner answer
  * S1 A and review items read-f3 and read-f23): when the site is updated while the ask page is open, one banner says so, on step
- * 1 and on step 2, with Reload; the card's quiet reload line goes while it shows; step 1 sends nothing until Next. Step 2 is
+ * 1 and on step 2, with Reload; step 1 sends nothing until Next. Step 2 is
  * never written into the tab's history (S1 A): the account keeps it (Task 76f), and the page's restore opens it exactly as kept
  * with no AI call, the seeded clarifying questions drawn at once (read-f23). The page, its hooks, the card and the bar are the
  * real ones; only the session, the consent, the header, the server and the page reload are stood in. Every figure and text
@@ -300,14 +300,14 @@ describe("the update banner (owner answer Q8, splice ruling: either way)", () =>
     expect(onStepTwo()).toBe(false);
   });
 
-  it("on step 2 too; while it shows the card holds no reload line, and without it the line shows as Task 73 says", async () => {
+  it("on step 2 too; the card never says a reload reads the question again", async () => {
     vi.useFakeTimers();
     await mount();
     await click(nextButton());
     await toReady();
     expect(onStepTwo()).toBe(true);
     expect(banner()).toBeNull();
-    expect(textCount(RELOAD_LINE)).toBe(1);
+    expect(textCount(RELOAD_LINE)).toBe(0);
     server.roomAnswer = serving(32);
     await wait(SITE_VERSION_POLL_MS);
     expect(banner()).not.toBeNull();

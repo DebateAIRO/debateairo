@@ -8,7 +8,7 @@ import {
 } from "@debateai/contract";
 import type { EndGameDraft } from "@debateai/story";
 import { endGameGaps, finishEndGame, itemOf, type EndGameStanding } from "../../apps/runner/src/end-game-checks.js";
-import { resultRowOf } from "../../apps/ui/lib/v4/resultModel.js";
+import { resultRowOf } from "../../apps/ui/lib/v4/endGameModel.js";
 import { ROW_SAMPLES } from "../support/end-game-samples.js";
 
 type Finish = Parameters<typeof finishEndGame>[0];

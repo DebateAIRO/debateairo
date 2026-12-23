@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   PostgresPathResultsRepository, PostgresTreeUpdateRunnerRepository, endGamePartOf, notebookPartOf, writeAnswerVersion, type Pool, type WebSealed
 } from "@debateai/db";
+import { writeReportWithEndGame } from "../../packages/db/src/end-game-parts.js";
 
 const ROOT = Object.freeze({ runId: "6f0b6c58-1f0e-4a43-9a1f-2f0a9c8f4a11", pathId: "b1", rootIndex: 0,
   rootNodeId: "0e8f2f53-5d39-4c4b-8d67-1d7f0a3c2b90", maker: "maker-0" } as const);
@@ -28,7 +29,7 @@ describe("writePathRoot while the debate is erased", () => {
 });
 
 describe("an answer version's end game and notebook, in its writer's own statement", () => {
-  /** 0275's bound for an end game and for a notebook. */
+  /** 0280's bound for an end game and for a notebook. */
   const END_GAME_PART_MAX_BYTES = 1_048_576;
   const RUN = "6F0B6C58-1F0E-4A43-9A1F-2F0A9C8F4A11";
   const VERSION = "0E8F2F53-5D39-4C4B-8D67-1D7F0A3C2B90";
@@ -66,11 +67,21 @@ describe("an answer version's end game and notebook, in its writer's own stateme
     expect(sent[0]!.sql).toBe(`WITH written AS MATERIALIZED (${WRITER.sql}), kept AS MATERIALIZED (SELECT written.*, `
       + "CASE WHEN written.outcome = 'RECORDED' THEN core.record_path_result_part($3,$4,$5::jsonb,$6) END AS end_game, "
       + "CASE WHEN written.outcome = 'RECORDED' THEN core.record_path_result_part($3,$7,$8::jsonb,$9) END AS notebook FROM written) SELECT kept.*, "
-      + "CASE WHEN kept.outcome = 'RECORDED' AND (kept.end_game <> 'RECORDED' OR kept.notebook <> 'RECORDED') "
-      + "THEN ('END_GAME_PARTS:' || kept.end_game || ',' || kept.notebook)::integer END AS refused FROM kept");
+      + "CASE WHEN kept.outcome = 'RECORDED' AND (kept.end_game IS DISTINCT FROM 'RECORDED' OR kept.notebook IS DISTINCT FROM 'RECORDED') "
+      + "THEN ('END_GAME_PARTS:' || COALESCE(kept.end_game, 'NONE') || ',' || COALESCE(kept.notebook, 'NONE'))::integer END AS refused FROM kept");
     expect(sent[0]!.values).toEqual(["one", 2, RUN, `endgame:${VERSION.toLowerCase()}`, JSON.stringify(PARTS.endGame.envelope), PARTS.endGame.attestation,
       `notebook:${VERSION.toLowerCase()}`, JSON.stringify(PARTS.notebook.envelope), PARTS.notebook.attestation]);
     expect([endGamePartOf("first"), notebookPartOf("first")]).toEqual(["endgame:first", "notebook:first"]);
+  });
+
+  it("a report's one part follows its writer in the same way, and a part that answers nothing is no RECORDED either", async () => {
+    const { pool, sent } = capturing({ outcome: "RECORDED", refused: null });
+    expect(await writeReportWithEndGame(pool, WRITER, VERSION, { runId: RUN, sealed: PARTS.endGame })).toBe("RECORDED");
+    expect(sent).toEqual([{ sql: `WITH written AS MATERIALIZED (${WRITER.sql}), kept AS MATERIALIZED (SELECT written.outcome, `
+      + "CASE WHEN written.outcome = 'RECORDED' THEN core.record_path_result_part($3,$4,$5::jsonb,$6) END AS end_game FROM written) SELECT kept.outcome, "
+      + "CASE WHEN kept.outcome = 'RECORDED' AND kept.end_game IS DISTINCT FROM 'RECORDED' "
+      + "THEN ('REPORT_END_GAME_PART:' || COALESCE(kept.end_game, 'NONE'))::integer END AS refused FROM kept",
+      values: ["one", 2, RUN, `report:${VERSION.toLowerCase()}`, JSON.stringify(PARTS.endGame.envelope), PARTS.endGame.attestation] }]);
   });
 
   it("the main answer's writer hands its parts on under the root and the version's own id, and sends today's statement without them", async () => {

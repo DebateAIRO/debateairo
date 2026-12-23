@@ -1,4 +1,4 @@
-import { FAILED_CONTINUES_MAX, RUN_PATH_SET_REFUSALS, RUN_STOPS_NOT_OURS } from "@debateai/battery";
+import { failedContinuesAtLimit, RUN_PATH_SET_REFUSALS, RUN_STOPS_NOT_OURS } from "@debateai/battery";
 import { costEnvelopeDay } from "@debateai/budget";
 import { exhaustive } from "@debateai/kernel";
 import type { ContinuedRunWake, RunHandoverPort } from "./month-pause.js";
@@ -51,7 +51,7 @@ export type RunContinueFacts = Readonly<{
    * Task 57j (the coordinator's addendum): how many of its newest work item's re-opens ended FAILED again on their own (0168). Task 57m-fix
    * (the owner's answer of 8 Nov, "Update doesn't count"): a re-open that ended in an update's set-aside is never counted, the newest (set
    * aside now) nor an earlier one (0168 knows it by the next Continue of a set-aside). Task 57m (the owner's rule "stop after 2 continues that
-   * fail"): at FAILED_CONTINUES_MAX the rule below says no, and the read says `keeps_failing`.
+   * fail"): at that limit (`failedContinuesAtLimit`) the rule below says no, and the read says `keeps_failing`.
    */
   failed_continues: number;
 }>;
@@ -84,10 +84,10 @@ export const RUN_SETUP_FAILED_PREFIX = "RUN_SETUP_FAILED:";
  * whether the support mailbox is told of it. FAULT: our own bookkeeping failed (a write refused, an outage, a time-out, a queue or a
  * runner that did not take the job, a process that died between two writes). NOT_A_FAULT: the debate did not start for a reason that
  * is no fault (the plan ended while it waited, an upload removed a choice or retired the release that held it, its team funding ended,
- * the private preview is the team's only). UNCLEAR: the recorded code cannot tell a fault from a deliberate refusal (MEMORY_QUESTION is
- * also how the person's full private history is refused), so it sends no email. STAND_IN: READMISSION names a stand-in run made to restart
- * a waiting debate, which the person never sees; the waiting debate keeps its place, so no email, the team's list only. A code missing
- * here reads as UNCLEAR.
+ * the private preview is the team's only, the public debate a waiting dig was pressed on was hidden or taken back). UNCLEAR: the recorded
+ * code cannot tell a fault from a deliberate refusal (MEMORY_QUESTION is also how the person's full private history is refused), so it
+ * sends no email. STAND_IN: READMISSION names a stand-in run made to restart a waiting debate, which the person never sees; the waiting
+ * debate keeps its place, so no email, the team's list only. A code missing here reads as UNCLEAR.
  */
 export type RunSetupKind = "FAULT" | "NOT_A_FAULT" | "UNCLEAR" | "STAND_IN";
 export const RUN_SETUP_CODES = Object.freeze({
@@ -95,7 +95,8 @@ export const RUN_SETUP_CODES = Object.freeze({
   WAITING_LINE: "FAULT", ROOM_HOLD: "FAULT", WORK_QUEUE: "FAULT", DISPATCH: "FAULT", READMISSION: "STAND_IN",
   MEMORY_QUESTION: "UNCLEAR",
   PLAN_CHANGED: "NOT_A_FAULT", CHOICE_UNAVAILABLE: "NOT_A_FAULT", FUNDING_ENDED: "NOT_A_FAULT", RELEASE_NOT_SERVED: "NOT_A_FAULT",
-  PREVIEW_TEAM_ONLY: "NOT_A_FAULT"
+  PREVIEW_TEAM_ONLY: "NOT_A_FAULT", PUBLIC_DIG_UNDER_REVIEW: "NOT_A_FAULT", PUBLIC_DIG_NOT_PUBLIC: "NOT_A_FAULT",
+  PUBLIC_DIG_PARENT_GONE: "NOT_A_FAULT"
 } as const satisfies Readonly<Record<string, RunSetupKind>>);
 export type RunSetupCode = keyof typeof RUN_SETUP_CODES;
 
@@ -161,10 +162,10 @@ function continuableButForRepeats(facts: RunContinueFacts | null, moves: boolean
 /**
  * THE ONE RULE: whether Continue would continue this failed debate (the read's `continuable`, the route's re-open). `moves`: Continue would
  * move it to this release (the route's hand-over has a destination), which a set-aside needs (Task 57j). Task 57m: never once
- * FAILED_CONTINUES_MAX continues of it failed.
+ * its continues that failed have reached the limit.
  */
 export function failedRunContinuable(facts: RunContinueFacts | null, moves = false): boolean {
-  return continuableButForRepeats(facts, moves) && facts.failed_continues < FAILED_CONTINUES_MAX;
+  return continuableButForRepeats(facts, moves) && !failedContinuesAtLimit(facts.failed_continues);
 }
 
 /**
@@ -176,11 +177,11 @@ export function failedRunReopenable(facts: RunContinueFacts | null, moves = fals
 }
 
 /**
- * Task 57m: the read's `keeps_failing`: it would be continuable but for its FAILED_CONTINUES_MAX continues that failed. A debate refused for
+ * Task 57m: the read's `keeps_failing`: it would be continuable but for its continues that failed, which have reached the limit. A debate refused for
  * any other reason never reads it.
  */
 export function failedRunKeepsFailing(facts: RunContinueFacts | null, moves = false): boolean {
-  return continuableButForRepeats(facts, moves) && facts.failed_continues >= FAILED_CONTINUES_MAX;
+  return continuableButForRepeats(facts, moves) && failedContinuesAtLimit(facts.failed_continues);
 }
 
 /**

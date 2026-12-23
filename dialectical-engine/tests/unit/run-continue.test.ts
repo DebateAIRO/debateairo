@@ -40,7 +40,7 @@ describe("which stops are ours (the runner's one-retry rule, read from the recor
   it("a provider out, a time limit, a fault of ours and a reason recorded without a typed code are ours", () => {
     for (const reason of ["RUNNER_EXECUTION_FAILED:PROVIDER_CALL_FAILED", "RUNNER_EXECUTION_FAILED:RUNNER_TIME_LIMIT_REACHED",
       "RUNNER_EXECUTION_FAILED:UNEXPECTED_ERROR", "RUNNER_EXECUTION_FAILED:UNRECOGNIZED_DOMAIN_ERROR", "RUN_ROLE_ROTATION_INVALID",
-      "RUN_DISCOVERED_PANEL_EMPTY_AT_CLAIM"]) {
+      "RUN_DISCOVERED_PANEL_EMPTY_AT_CLAIM", "RUNNER_EXECUTION_FAILED:ONE_COMPANY_LEFT_LATER"]) {
       expect(stopIsOurs(reason), reason).toBe(true);
     }
   });
@@ -64,7 +64,7 @@ describe("which stops are ours (the runner's one-retry rule, read from the recor
     expect(runnerTerminalFailureReason(new TypedDomainError("INTERNAL_FUNDING_UNAVAILABLE", "x"))).toBe("RUNNER_EXECUTION_FAILED:INTERNAL_FUNDING_UNAVAILABLE");
     expect(stopIsOurs(runnerTerminalFailureReason(new TypedDomainError("INTERNAL_FUNDING_UNAVAILABLE", "x")))).toBe(false);
     for (const code of [...RUN_STOPS_NOT_OURS, "PROVIDER_CALL_FAILED", "RUNNER_TIME_LIMIT_REACHED", "PROVIDER_CONTENT_UNACCEPTED",
-      "PROVIDER_PAGE_TEXT_UNPLACED"]) {
+      "PROVIDER_PAGE_TEXT_UNPLACED", "ONE_COMPANY_LEFT_LATER"]) {
       const error = new TypedDomainError(code, code);
       expect(runnerTerminalFailureReason(error), code).toBe(`RUNNER_EXECUTION_FAILED:${code}`);
       expect(stopIsOurs(runnerTerminalFailureReason(error)), code).toBe(runFailureRetriesOnce(error));
@@ -82,6 +82,9 @@ describe("a debate whose set-up failed: told to support when it is a fault of ou
     const written = new Set([...union.matchAll(/"([A-Z_]+)"/gu)].map((match) => match[1]!));
     for (const match of api.matchAll(/#recordRunSetupFailure\([^,]+,\s*"([A-Z_]+)"\)/gu)) written.add(match[1]!);
     for (const match of api.matchAll(/"RUN_SETUP_FAILED:([A-Z_]+)"/gu)) written.add(match[1]!);
+    // What the waker closes a waiting dig with when its place went (0279), one per answer of the database.
+    const gone = /const DIG_PLACE_GONE_CODES = Object\.freeze\(\{([^}]+)\}/u.exec(api)![1]!;
+    for (const match of gone.matchAll(/: "([A-Z_]+)"/gu)) written.add(match[1]!);
     // The runner's preview gate writes the providers' PREVIEW_TEAM_ONLY, as the API's waker does.
     written.add("PREVIEW_TEAM_ONLY");
     expect([...written].sort()).toEqual(Object.keys(RUN_SETUP_CODES).sort());
@@ -99,7 +102,8 @@ describe("a debate whose set-up failed: told to support when it is a fault of ou
       expect(stopIsOurs(reason), code).toBe(false);
       expect(failedRunContinuable({ ...STOPPED, terminal_reason: reason }, false), code).toBe(false);
     }
-    for (const code of ["PLAN_CHANGED", "CHOICE_UNAVAILABLE", "FUNDING_ENDED", "RELEASE_NOT_SERVED", "PREVIEW_TEAM_ONLY"]) {
+    for (const code of ["PLAN_CHANGED", "CHOICE_UNAVAILABLE", "FUNDING_ENDED", "RELEASE_NOT_SERVED", "PREVIEW_TEAM_ONLY",
+      "PUBLIC_DIG_UNDER_REVIEW", "PUBLIC_DIG_NOT_PUBLIC", "PUBLIC_DIG_PARENT_GONE"]) {
       expect(runSetupKindOf(`RUN_SETUP_FAILED:${code}`), code).toBe("NOT_A_FAULT");
     }
     expect(runSetupKindOf("RUN_SETUP_FAILED:MEMORY_QUESTION")).toBe("UNCLEAR");

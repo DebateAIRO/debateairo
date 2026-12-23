@@ -93,7 +93,9 @@ export function publicReportWebChecked(debate: Pick<PublicDebate, "calls" | "ans
 /**
  * A public report in the shape the owner's report page and the PDF are drawn from. A copy written since the copy keeps its state says
  * whether its last check left a reservation; an earlier copy does not, and reads as READY (no reservation line: unknown is not said). It
- * closed when it was written (the copy keeps no other time). A result the version carries is carried with it, so the page and the PDF print it.
+ * closed when it was written (the copy keeps no other time). What the read gives this version is
+ * carried with it, so the page and the PDF open with it: the thing the person asked for (as the team corrected it, once they did), or else the
+ * line that the answer is no professional advice; never both, since the thing carries its own warning.
  */
 export function asFinishedReport(report: PublicReportVersion): PublicFinishedReport {
   return {
@@ -110,7 +112,6 @@ export function asFinishedReport(report: PublicReportVersion): PublicFinishedRep
     ...(report.story_not_checked === true && report.story !== null ? { story_not_checked: true as const } : {}),
     // And an answer served with no check (migration 0260), which is kept with a reservation.
     ...(report.answer_not_checked === true && report.state === "READY_WITH_RESERVATION" ? { answer_not_checked: true as const } : {}),
-    // Intent first, part 3b: the result the report prints first (plan decision 9: the page's, put on the version by the API); none: none.
-    ...(report.result === undefined ? {} : { result: report.result })
+    ...(report.end_game !== undefined ? { end_game: report.end_game } : report.advice_line === true ? { advice_line: true as const } : {})
   };
 }

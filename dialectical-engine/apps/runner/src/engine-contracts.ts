@@ -14,7 +14,7 @@ import {
   PATH_OUTCOME_SEALED_CONTRACTS, PATH_OUTCOME_V2_SEALED_CONTRACTS,
   PATH_REWRITE_SEALED_CONTRACTS, PATH_REWRITE_V2_SEALED_CONTRACTS, PATH_REWRITE_V5_SEALED_CONTRACTS,
   PATH_REWRITE_V3_SEALED_CONTRACTS, PATH_REWRITE_V4_SEALED_CONTRACTS, REPORT_DEEPER_SEALED_CONTRACTS, REPORT_GOAL_SEALED_CONTRACTS, REPORT_PLAIN_SEALED_CONTRACTS, REPORT_WRITER_V4_SEALED_CONTRACTS,
-  REPORT_GRAPHIC_SEALED_CONTRACTS, REPORT_OVERALL_SEALED_CONTRACTS, REPORT_STORY_V4_SEALED_CONTRACTS, RESULT_SEALED_CONTRACTS
+  REPORT_GRAPHIC_SEALED_CONTRACTS, REPORT_OVERALL_SEALED_CONTRACTS, REPORT_STORY_V4_SEALED_CONTRACTS
 } from "@debateai/story";
 import { EVALUATOR_SOURCES_SEALED_CONTRACTS } from "./answer-checker-sources.js";
 
@@ -165,14 +165,9 @@ export function engineSealedContracts(): readonly PromptContract[] {
     ...RESULT_LEG_SEALED_CONTRACTS,
     ...WEB_RESULT_SEALED_CONTRACTS,
     ...PATH_OUTCOME_RESULT_SEALED_CONTRACTS,
-    // Intent first, part 3a (spec 2026-12-21 §7, wordings I to N, drafted in the approved design): the result the person asked to be given.
-    // Its build, its test (paid plans) and its repair; then the writers and checks told the result is there, each the words of the contract
-    // asked today with one paragraph at the end: the report's four answers and its check, the main-answer update's four and its check, and
-    // the first debate's story. The contracts they extend stay sealed and are still asked when a debate has no result.
-    ...RESULT_SEALED_CONTRACTS,
     // The end game, stage 1 (design 2026-12-22 §7, approved word for word): the answer's writer (also after a dig), its check, its attack
     // and its repair (also after a dig); then the first debate's story, the report's four answers and its check, each the words of the
-    // contract asked today with one paragraph at the end.
+    // contract asked today with one paragraph at the end; those contracts stay sealed and are still asked when a debate has no end game.
     ...END_GAME_SEALED_CONTRACTS
   ]);
 }

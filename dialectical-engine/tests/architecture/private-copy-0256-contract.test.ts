@@ -19,11 +19,14 @@ const STEP = "0256_private_copy.sql";
  * of a dig and the runner's hold on a dig; 0266 keeps the page's review revision with each material and restates 0265's material doors and
  * close; 0269 drops the page text a copy keeps after a review or a closure, hides at read time what a review removed, and queues its owner's
  * notices; 0271 removes what the site keeps after deleting a closed copy twelve months later, notes the runs its deletion cannot take, and
- * keeps a mark that a person was told of a closure; 0272 adds the API's read-only check of a dig's place on the copy, for a dig's brief.
+ * keeps a mark that a person was told of a closure; 0272 adds the API's read-only check of a dig's place on the copy, for a dig's brief;
+ * 0276's marks of a person's own list and own debate move with the state of their own copies and what a review did to them, and hand out a
+ * digest only; 0279 asks the copy's own system read of a dig whether a waiting dig of it may still start, and answers a code.
  */
 const LATER_STEPS = new Set(["0262_private_copy_way_out.sql", "0263_public_join_refuses_a_private_dig.sql", "0264_private_copy_list.sql",
   "0265_private_copy_closed_pages.sql", "0266_private_copy_review_revision.sql", "0269_private_copy_after_a_review.sql",
-  "0271_private_copy_loose_ends.sql", "0272_private_copy_dig_check.sql"]);
+  "0271_private_copy_loose_ends.sql", "0272_private_copy_dig_check.sql", "0276_live_marks.sql",
+  "0279_waiting_run_handover.sql"]);
 const NAMES = /held_copy|held-copy|HeldCopy/u;
 /** The only files outside the migration and the tests that may name the copy: since Start keeps a dig on it, the API's own module of it too. */
 const ALLOWED = new Set([
@@ -74,6 +77,11 @@ describe("0256: nothing outside the private copy's own doors reaches it", () => 
     expect([...code.matchAll(/held_copy\.[a-z_]+(?: AS [a-z_]+ WHERE [a-z_]+\.[a-z_]+)?/gu)].map(([match]) => match)).toEqual([
       "held_copy.dig AS held WHERE held.dig_run_id", "held_copy.stray AS stray WHERE stray.run_id", "held_copy.reservation AS reserved WHERE reserved.run_id",
       "held_copy.dig", "held_copy.stray", "held_copy.reservation"]);
+    // 0279 reads no table of the copy: it calls the copy's own system read of a dig (0269's), for its page's state and two yes-or-no facts, and hands out a code.
+    const waiting = (await readFile(new URL("0279_waiting_run_handover.sql", migrations), "utf8")).split("\n").filter((line) => !line.trimStart().startsWith("--")).join("\n");
+    expect([...waiting.matchAll(/held_copy\.[a-z_]+\([a-z_]+\)/gu)].map(([match]) => match)).toEqual(["held_copy.read_dig(p_run_id)", "held_copy.read_dig(uuid)"]);
+    expect(waiting.match(/held_copy/gu)).toHaveLength(2);
+    expect([...waiting.matchAll(/v_kept->>'([a-z_]+)'/gu)].map((match) => match[1])).toEqual(["deleted", "state", "state", "hidden_by_review"]);
   });
 
   it("0262's grants are its own doors' only: the API's five to the billing role, the runner's eight to the marker, the export's reader to the worker, the Delete to the erasure login", async () => {
@@ -144,6 +152,37 @@ describe("0256: nothing outside the private copy's own doors reaches it", () => 
     // Read only: no write, no lock, and no table that holds a copy's text or a sealed envelope.
     expect(text).not.toMatch(/\b(?:INSERT|UPDATE|DELETE)\b|advisory|FOR UPDATE/u);
     expect(text).not.toMatch(/held_copy\.(?:turn|line_update|answer|input|material|fresh_material|finished)\b|content_ciphertext|line_json|answers_json/u);
+  });
+
+  it("0276 reads a copy only for its owner's own two marks and their two helpers, by its owner, states and counts alone; the public page's mark and the sign-ins' read never name it", async () => {
+    const sql = await readFile(new URL("migrations/0276_live_marks.sql", ROOT), "utf8");
+    const bodies = new Map(sql.split(/^CREATE OR REPLACE FUNCTION /gmu).slice(1).map((part) => [part.slice(0, part.indexOf("(")), part.slice(0, part.indexOf("\n$$;"))]));
+    expect([...bodies.keys()]).toEqual(["identity.live_page_mark", "identity.read_live_public_marks", "identity.live_private_things",
+      "identity.live_private_page", "identity.read_live_own_marks", "identity.read_live_debate_marks", "identity.read_live_sessions"]);
+    expect([...bodies].filter(([, body]) => NAMES.test(body)).map(([name]) => name)).toEqual(["identity.live_private_things", "identity.live_private_page",
+      "identity.read_live_own_marks", "identity.read_live_debate_marks"]);
+    const [things, page, list, debate] = ["live_private_things", "live_private_page", "read_live_own_marks", "read_live_debate_marks"]
+      .map((name) => bodies.get(`identity.${name}`)!) as [string, string, string, string];
+    const named = (body: string) => [...body.matchAll(/held_copy\.([a-z_]+)( AS|\()/gu)].map((match) => `${match[1]}${match[2] === "(" ? "()" : ""}`);
+    // The helpers no login runs: every table by the person's own reference, and the copy's own functions for what a review did to it.
+    expect(named(things)).toEqual(["dig", "copy", "stray", "reservation", "reservation"]);
+    expect([...things.matchAll(/owner_ref = p_owner_ref/gu)]).toHaveLength(4);
+    expect(named(page)).toEqual(["copy_running()", "person_page_facts()", "review_facts()", "hidden_digs()", "page_state()", "copy"]);
+    expect(page).toContain("mine.owner_ref = p_owner_ref AND mine.publication_ref = p_publication_ref AND mine.deleted_at IS NULL");
+    expect(named(list)).toEqual(["dig_end", "finished"]);
+    expect(list).toContain("ending.owner_ref = asked.ref");
+    expect(list).toContain("done.owner_ref = asked.ref");
+    expect(list).toContain("identity.live_private_things(asked.ref)");
+    expect(list).toContain("identity.live_private_page(asked.ref, page.publication_ref)");
+    // The open debate's: its copy is found through the asking account's own dig, and everything else of the copy hangs on that one.
+    expect(named(debate)).toEqual(["dig", "dig", "hidden_set()", "line_update", "answer", "reopen", "dig_end", "finished", "copy"]);
+    expect(debate).toContain("held_copy.dig AS dig WHERE dig.dig_run_id = asked.run AND dig.owner_ref = asked.owner");
+    expect(debate).toContain("held_copy.dig AS dig ON dig.copy_id = place.copy_id AND dig.owner_ref = asked.owner");
+    expect(debate).toContain("held_copy.copy AS copy ON copy.copy_id = place.copy_id");
+    // Of the two tables that hold a copy's text, how many rows and the newest number.
+    expect(debate).toContain("SELECT pg_catalog.count(*) FROM held_copy.line_update AS line JOIN tree ON tree.run_id = line.run_id");
+    expect(debate).toContain("SELECT pg_catalog.max(answer.answer_seq) FROM held_copy.answer AS answer WHERE answer.copy_id = copy.copy_id");
+    for (const body of [things, page, list, debate]) expect(body).not.toMatch(/ciphertext|line_json|answers_json|copy\.\*|to_jsonb\((?:copy|dig|line|answer)\)/u);
   });
 
   it("0265's grants are its own doors' only: the API's four to the billing role inside the person's request, the runner's six to the marker; it restates only the copy's own functions and 0262's Delete", async () => {

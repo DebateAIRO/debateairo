@@ -2,7 +2,6 @@ import { TRUST_WORDS, type OpenNow, type TrustWord } from "@debateai/contract";
 import type { V4CardResult, V4DigResultView } from "./digResult.js";
 import type { PublicAddedFrom } from "./publicPage.js";
 import type { OneCompanyAsk } from "./oneCompany.js";
-import type { V4Result } from "./resultModel.js";
 import type {
   AnswerBranchViewpoint,
   AnswerDig,
@@ -125,6 +124,9 @@ export type V4PathTag = (typeof V4_PATH_TAGS)[number];
  */
 export type V4PathProgress = Readonly<{ step: RunPathStep | null; dots: readonly RunPathPointState[] }>;
 
+/** What a path decides and what it settled; `lang`: the language the debate was argued in, when the page knows it (its texts carry it). */
+export type V4Decides = Readonly<{ question: string; settled: readonly string[]; lang?: string }>;
+
 /**
  * Task 60: one path the person chose before Start (`Answer.branches`, Task 16), as the map shows it: its menu words, its
  * viewpoints, its state and, once argued, its answer so far (the outcome's line and summary), what changed, the point of
@@ -145,6 +147,11 @@ export type V4Branch = Readonly<{
   trust: TrustWord | null;
   /** LOOKING on the run read only; null otherwise. */
   progress: V4PathProgress | null;
+  /**
+   * Only in a debate whose answer is the thing the person asked for (the end game): what this path decides, its question, and what it
+   * settled, one item to a line (none on a path a dig has rewritten: what it settled was the first answer's). Absent on every other debate.
+   */
+  decides?: V4Decides;
 }>;
 
 /** Task 60 (wait-d1): a "+ N more to explore" item: a menu path the person did not choose (its id `more-<path_ref>`). */
@@ -200,6 +207,11 @@ export type V4Path = Readonly<{
    * text). The owner's map reads it from `branch`; absent on every other path.
    */
   title?: Readonly<{ text: string; theirs: boolean }>;
+  /**
+   * On a public page's map, where the answer is the thing the person asked for: what this path decides and what it settled, as `V4Branch.decides`
+   * says it on the owner's map, and whether the question is the person's own (then never marked as AI text). Absent on every other path.
+   */
+  decides?: V4Decides & Readonly<{ theirs: boolean }>;
   /**
    * What the newest dig that wrote or added this path gave back (its result word, what it settled, what it left open), shown in place of
    * any fate word. Absent: no dig gave this path a result (a path no dig touched, or one dug before results were kept).
@@ -317,12 +329,6 @@ export type V4Map = Readonly<{
    */
   cardResults?: readonly V4CardResult[];
   /**
-   * Intent first, part 3b (lib/v4/resultModel.ts): the result the person asked to be given, as the page's "Your result" block draws it,
-   * its AI text marked with the debate's language; null when the debate built none (every debate that asked for no thing), and on the
-   * maps drawn while a debate runs.
-   */
-  result: V4Result | null;
-  /**
    * Only AIs from one company took part (the run read's or the public read's `one_company`): no word on this map is "Sure" or "Sure, for
    * the case named" (lib/v4/trust.ts oneCompanyMap), and its lines that would say a second AI may still check it say it plainly. Absent:
    * several companies, as on every other debate.
@@ -418,6 +424,16 @@ export type V4StartHandOver = Readonly<{
   digBriefRef?: string;
   /** A dig of the person's own debate once it is public: it reads a refusal named text by text, as a public page's dig does. */
   digOnPublic?: true;
+  /**
+   * The reading step ran for this question, whichever button sends it and whether or not a check or a list came of it: its calls were
+   * counted, so what the page says of this ask never says that nothing was used from the quota. For the page only, never on the wire.
+   */
+  readingRan?: true;
+  /**
+   * An AI was asked for something of this dig before it was sent (its brief, or one question for picks put together), and that was counted:
+   * the same for a dig. For the page only, never on the wire.
+   */
+  countedBefore?: true;
 }>;
 
 /**
@@ -475,6 +491,8 @@ export type DigView = Readonly<{
    * (lib/v4/failedRun.ts). Absent: the server did not say, so the page says nothing about the quota.
    */
   quotaUntouched?: true;
+  /** FAILED, and the server said that some of the person's quota was used for it. Absent: it did not say so. */
+  quotaSomeUsed?: true;
   /**
    * V4 start step, Task 57i (the owner's answer of 7 Nov afternoon, "Continue the same dig"): FAILED, and its own run read says
    * Continue would continue it where it stopped (the contract's `continuable`), so "Try this dig again" continues this dig. Absent:
@@ -549,7 +567,9 @@ export type DigBriefChoice = Readonly<{ question: string; answers: readonly Purp
    */
   paths?: StartPaths;
   /** The brief's own lines as the server signed them (sent as the ask's `dig_brief_ref`); absent where it signed none. */
-  wordsRef?: string }>;
+  wordsRef?: string;
+  /** An AI wrote the brief, so its call was counted before the dig was sent; absent: no brief could be made. */
+  made?: true }>;
 
 /**
  * A dig waiting out its Undo window. Nothing is sent before `sendsAt`. V4 start step, Task 79 (dig-f35):

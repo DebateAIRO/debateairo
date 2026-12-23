@@ -84,8 +84,8 @@ function endGameOf(resolved: number, panelModels: readonly string[], oneCompany:
  * for a question that asks for no thing, or sizes the row refuses for it). Its sizes are admission's (`resolveDebateShapeV2` for the
  * panel's makers), its web part the receipt's (`webSitesOf`, a pack per path, from a start or a dig), engine 2's judges and look-ups the
  * row's for those makers. The end game (stage 1): a start that asks for a thing (`question.result`) plans the calls that give it, its
- * attackers among them (`endGameOf`); Task 8 review, fix 1: a dig of a debate that has a result (`question.rootResult`) plans the result
- * built again after it.
+ * attackers among them (`endGameOf`); a dig of a debate that has one (`question.rootResult`) plans the calls that write it
+ * again.
  */
 export function expectedPlanOf(input: Readonly<{
   question: ExpectedQuestion;
@@ -116,7 +116,6 @@ export function expectedPlanOf(input: Readonly<{
       : pathRunInvestigations(engine.sites.investigations, question.paths),
     web, origin: question.origin, digLevel: question.digLevel,
     ...(shape.endGameAttackers === undefined ? {} : { endGame: endGameOf(shape.endGameAttackers, input.panelModels, oneCompany) }),
-    // Task 8 review, fix 1: a dig of a debate that has a result builds it again after the dig (ANSWER_UPDATE:RESULT).
-    ...(question.origin === "DIG" && question.rootResult === true ? { resultUpdate: true as const } : {})
+    ...(question.origin === "DIG" && question.rootResult === true ? { endGameUpdate: true as const } : {})
   });
 }

@@ -135,6 +135,7 @@ function publicApiWith(joined: string | Error, page?: PageRoot) {
         join: async () => { calls.push("publicJoin"); if (joined instanceof Error) throw joined; return { outcome: joined, digLevel: null }; }
       } as never,
       contributions: { recordPicks: async () => { calls.push("picks"); return "RECORDED"; } } as never,
+      readPublicPageForDig: async () => ({ debate: {} as never, endGameBase: null }),
       readPublicDebate: async (publicationRef: string) => publicationRef === PUBLIC_REF
         ? { story_short: { paths: [{ position_ref: "pos-a", node_refs: [] }] },
             contributions: [{ update_ref: PAGE_DIG, dig_paths: [{ position_ref: "pos-a", points: [] }] }] } as never : null

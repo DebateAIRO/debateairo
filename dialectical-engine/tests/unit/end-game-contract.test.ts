@@ -4,8 +4,8 @@
 // made up.
 import { describe, expect, it } from "vitest";
 import {
-  AnswerSchema, CorrectedEndGameSchema, DebateResultSourceSchema, END_GAME_LIMITS, EndGameSchema, EndGameSourceSchema,
-  InvestigationReportVersionSchema, NotebookSchema, PublicDebateSchema, PublicReportVersionSchema, endGamePlainFits, endGamePlainTexts,
+  AnswerSchema, CorrectedEndGameSchema, END_GAME_LIMITS, EndGameSchema,
+  InvestigationReportVersionSchema, NotebookSchema, OwnerPublicChangesSchema, PublicDebateSchema, PublicReportVersionSchema, endGamePlainFits, endGamePlainTexts,
   type CorrectedEndGame, type EndGame, type EndGameLine, type Notebook, type NotebookEntry
 } from "../../packages/contract/src/index.js";
 import { seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
@@ -30,7 +30,7 @@ const withOpen = (count: number, text: string): EndGame =>
   ({ ...game, open: Array.from({ length: count }, () => ({ text, mark: "NOT_CHECKED" as const, would_change: null })) });
 const withSetAside = (one: unknown) => ({ ...game, set_aside: [one] });
 const correctedGame: CorrectedEndGame = {
-  asked_for: game.asked_for, builds_on: game.builds_on, harm: game.harm,
+  harm: game.harm,
   corrected: { answer: ["Two-day panettone", "Butter: 180 g"], details: ["It rises in a home oven."] }
 };
 /** A Hebrew end game of 12 parts, each with its heading, whose first plain text is exactly `chars` characters long: 3 lines to a part. */
@@ -137,14 +137,22 @@ describe("the end game's shape", () => {
     expect(EndGameSchema.parse(value)).toEqual(value);
   });
 
-  it("shares its source rules with the result", () => {
-    expect(DebateResultSourceSchema).toBe(EndGameSourceSchema);
+  it("a page it builds on is named by a web address or none, never another", () => {
     expect(EndGameSchema.safeParse({ ...game, builds_on: [{ title: null, site: "example.org", link: "ftp://example.org/a" }] }).success).toBe(false);
   });
 
-  it("a corrected one carries the corrected texts and no structured part", () => {
+  it("may say that no AI could check it: only `true`, in the whole form alone, and never in its plain texts", () => {
+    expect(EndGameSchema.parse({ ...game, unchecked: true })).toEqual({ ...game, unchecked: true });
+    expect(EndGameSchema.parse(game)).not.toHaveProperty("unchecked");
+    for (const unchecked of [false, null, "true"]) expect(EndGameSchema.safeParse({ ...game, unchecked }).success).toBe(false);
+    expect(CorrectedEndGameSchema.safeParse({ ...correctedGame, unchecked: true }).success).toBe(false);
+    expect(Object.keys(CorrectedEndGameSchema.shape)).toEqual(["harm", "corrected"]);
+    expect(endGamePlainTexts({ ...game, unchecked: true })).toEqual(endGamePlainTexts(game));
+  });
+
+  it("a corrected one carries the corrected texts and the harm mark, and no text staff do not see", () => {
     expect(CorrectedEndGameSchema.parse(correctedGame)).toEqual(correctedGame);
-    expect(CorrectedEndGameSchema.safeParse({ ...correctedGame, parts: game.parts }).success).toBe(false);
+    for (const hidden of [{ parts: game.parts }, { asked_for: game.asked_for }, { builds_on: game.builds_on }]) expect(CorrectedEndGameSchema.safeParse({ ...correctedGame, ...hidden }).success).toBe(false);
     expect(CorrectedEndGameSchema.safeParse({ ...correctedGame, corrected: { ...correctedGame.corrected, title: "x" } }).success).toBe(false);
   });
 });
@@ -243,6 +251,10 @@ describe("where the end game rides: optional", () => {
     expect(AnswerSchema.parse(old)).toEqual(old);
     expect(AnswerSchema.parse({ ...old, end_game: game })).toEqual({ ...old, end_game: game });
     expect(AnswerSchema.safeParse({ ...old, end_game: { ...game, parts: [] } }).success).toBe(false);
+    // Staff correct the public copy alone, so the owner's own answer never holds a corrected one, and neither does what their map reads of the
+    // public page: their map is drawn from their own answer, as it was written.
+    expect(AnswerSchema.safeParse({ ...old, end_game: correctedGame }).success).toBe(false);
+    expect(Object.keys(OwnerPublicChangesSchema.shape).filter((key) => ["end_game", "advice_line", "branches"].includes(key))).toEqual([]);
     const page = seedPublicDebates()[0]!;
     expect(PublicDebateSchema.parse(page)).toEqual(page);
     expect(PublicDebateSchema.parse({ ...page, end_game: game })).toEqual({ ...page, end_game: game });
@@ -254,6 +266,9 @@ describe("where the end game rides: optional", () => {
     const finished = { ...text, report_version: 2, closed_at: "2026-12-21T09:00:00.000Z", state: "READY" };
     expect(InvestigationReportVersionSchema.parse(finished)).toEqual(finished);
     expect(InvestigationReportVersionSchema.parse({ ...finished, end_game: game })).toEqual({ ...finished, end_game: game });
+    // The owner's read of a public report: the end game as staff corrected it, in its strict shape, and nothing hidden beside it.
+    expect(InvestigationReportVersionSchema.parse({ ...finished, end_game: correctedGame })).toEqual({ ...finished, end_game: correctedGame });
+    expect(InvestigationReportVersionSchema.safeParse({ ...finished, end_game: { ...correctedGame, asked_for: game.asked_for } }).success).toBe(false);
     const shown = { ...text, report_version: 1, writer: "Quiet Heron" };
     expect(PublicReportVersionSchema.parse(shown)).toEqual(shown);
     expect(PublicReportVersionSchema.parse({ ...shown, end_game: game })).toEqual({ ...shown, end_game: game });

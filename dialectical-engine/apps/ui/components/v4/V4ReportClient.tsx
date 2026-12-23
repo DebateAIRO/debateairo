@@ -20,7 +20,7 @@ import { useQuestionPublic, useReportRoom } from "@/components/v4/V4ReportStrip"
 import { CitedText } from "@/components/v4/V4CitedText";
 import { V4OtherPages, V4SearchNote, V4SourceList, V4WebNoteLine } from "@/components/v4/V4Sources";
 import { howSureSentence } from "@/components/v4/V4TrustBar";
-import { isNotFound } from "@/lib/contractClient";
+import { contractClient, isNotFound } from "@/lib/contractClient";
 import { focusIsLost } from "@/lib/focusGuard";
 import { isLocale } from "@/lib/i18n/locales";
 import { questionLocale } from "@/lib/i18n/questionLocale";
@@ -42,8 +42,8 @@ import {
 } from "@/lib/v4/load";
 import { useOneCompanyFollow } from "@/lib/v4/oneCompanyFollow";
 import { buildV4Map } from "@/lib/v4/mapModel";
-import { v4ResultOf } from "@/lib/v4/resultModel";
-import { V4ResultBlock } from "@/components/v4/V4ResultBlock";
+import { v4EndGameOf } from "@/lib/v4/endGameModel";
+import { V4EndGameCard, V4EndGameDetails } from "@/components/v4/V4EndGame";
 import {
   mainAnswerOneCompany, mainAnswerVersionAt, oneCompanyReportPaths, oneCompanyWord, wordsOfMap, wordsOfReportPaths
 } from "@/lib/v4/trust";
@@ -242,13 +242,19 @@ type Investigation = Readonly<{
   slow: boolean;
 }>;
 
+/** The newest version of a read that is written; 0 when none is. */
+const newestFinishedOf = (read: InvestigationReports): number =>
+  read.versions.reduce((newest, version) => (finishedVersion(version) ? Math.max(newest, version.report_version) : newest), 0);
+
 /**
  * R22 W5-1: the investigation's report versions, read on their own. While the newest is being written it is read again on
  * the story poll's chained timer (never two reads in flight, 10 s → 20 s → 40 s → 60 s). report-f8: the page never stops
  * checking: after 15 minutes it checks every 2 minutes and says it is taking longer, and it checks at once when the tab
  * comes back or the network returns.
+ * `beforeNewReport`: awaited before a read that brings a report this page has not shown yet is drawn, so that report is drawn from the answer
+ * that stands when it is. It never rejects, and the page's first read never waits for it.
  */
-function useInvestigation(runId: string | null): Investigation {
+function useInvestigation(runId: string | null, beforeNewReport: (runId: string) => Promise<void>): Investigation {
   const [state, setState] = useState<InvestigationState>({ kind: "LOADING" });
   const [attempt, setAttempt] = useState(0);
   /** Keyboard audit 2026-11-12 (V4C-7): Try again keeps the failed card (and its focused button) until the read answers. */
@@ -265,7 +271,12 @@ function useInvestigation(runId: string | null): Investigation {
   const firstSeenWriting = useRef(new Map<number, number>());
   const pressedAt = useRef<number | null>(null);
 
+  const drawn = useRef<Readonly<{ runId: string | null; finished: number }> | null>(null);
+  const beforeNew = useRef(beforeNewReport);
+  beforeNew.current = beforeNewReport;
+
   const apply = useCallback((read: InvestigationReports) => {
+    drawn.current = { runId: forRun.current, finished: newestFinishedOf(read) };
     const newest = read.versions.at(-1);
     if (newest?.state === "WRITING") {
       const version = newest.report_version;
@@ -286,6 +297,14 @@ function useInvestigation(runId: string | null): Investigation {
     }
     setState({ kind: "READ", read });
   }, []);
+  /** A later read, drawn; one that brings a new report waits for `beforeNewReport` first, and is dropped when no longer `wanted`. */
+  const applyLater = useCallback(async (read: InvestigationReports, forRunId: string, wanted: () => boolean): Promise<void> => {
+    if (drawn.current?.runId === forRunId && newestFinishedOf(read) > drawn.current.finished) {
+      await beforeNew.current(forRunId);
+      if (!wanted()) return;
+    }
+    apply(read);
+  }, [apply]);
 
   useEffect(() => {
     if (!retrying.current) {
@@ -295,28 +314,33 @@ function useInvestigation(runId: string | null): Investigation {
     retrying.current = false;
     if (runId === null) return;
     let active = true;
+    const failed = (): void => {
+      if (!active) return;
+      // Try again may come much later: a report its read brings is new to this page.
+      drawn.current = { runId, finished: 0 };
+      setRetryBusy(false);
+      setState({ kind: "FAILED" });
+    };
     Promise.resolve().then(() => loadInvestigation(runId)).then(
       (read) => {
         if (!active) return;
-        setRetryBusy(false);
-        if (read === null) setState({ kind: "FAILED" });
-        else apply(read);
+        if (read === null) {
+          failed();
+          return;
+        }
+        void applyLater(read, runId, () => active).then(() => { if (active) setRetryBusy(false); });
       },
-      () => {
-        if (!active) return;
-        setRetryBusy(false);
-        setState({ kind: "FAILED" });
-      }
+      failed
     );
     return () => { active = false; };
-  }, [runId, attempt, apply]);
+  }, [runId, attempt, applyLater]);
 
   const reread = useCallback(async (): Promise<InvestigationReports | null> => {
     if (runId === null) return null;
     const read = await Promise.resolve().then(() => loadInvestigation(runId)).catch(() => null);
-    if (read !== null && forRun.current === runId) apply(read);
+    if (read !== null && forRun.current === runId) await applyLater(read, runId, () => forRun.current === runId);
     return read;
-  }, [runId, apply]);
+  }, [runId, applyLater]);
 
   const read = state.kind === "READ" ? state.read : null;
   const newest = read?.versions.at(-1) ?? null;
@@ -335,9 +359,9 @@ function useInvestigation(runId: string | null): Investigation {
       inFlight = true;
       window.clearTimeout(timer);
       const next = await Promise.resolve().then(() => loadInvestigation(runId)).catch(() => null);
+      if (active && next !== null) await applyLater(next, runId, () => active);
       inFlight = false;
       if (!active) return;
-      if (next !== null) apply(next);
       if (next !== null && next.versions.at(-1)?.state !== "WRITING") return;
       delay = Date.now() - startedAt >= STORY_WAIT_MAX_MS ? REPORT_SLOW_POLL_MS : Math.min(STORY_POLL_MAX_MS, delay * 2);
       timer = window.setTimeout(() => void tick(), delay);
@@ -355,7 +379,7 @@ function useInvestigation(runId: string | null): Investigation {
       window.removeEventListener("online", onOnline);
       check.current = () => undefined;
     };
-  }, [runId, writingVersion, apply]);
+  }, [runId, writingVersion, applyLater]);
 
   // While digs still run, writing has not started; after that, it started when this visit knows (else no time is said).
   const writingNow = writing === null || writing.waiting_for_digs > 0 ? null : writing.report_version;
@@ -466,7 +490,7 @@ function ReportBody({ id, locale, catalog }: Readonly<{
   const gaveUp = storyGaveUp || (load.kind === "SERVED" && load.readFailures >= STORY_POLLING.readFailureLimit);
   const map: V4Map | null = useMemo(
     () => load.kind === "SERVED" ? buildV4Map({ runId: load.runId, answer: load.answer, story: load.story, storyGaveUp: gaveUp,
-      language: load.language, ...(load.oneCompany ? { oneCompany: true } : {}) }) : null,
+      ...(load.oneCompany ? { oneCompany: true } : {}) }) : null,
     [load, gaveUp]
   );
 
@@ -530,7 +554,22 @@ function ReportBody({ id, locale, catalog }: Readonly<{
   const runId = load.kind === "SERVED" ? load.runId : null;
   // The main answer's versions as read again since (a dig landed while the report was open); the load's own until then.
   const [followedVersions, setFollowedVersions] = useState<Readonly<{ runId: string; history: readonly MainAnswerVersion[] }> | null>(null);
-  const investigation = useInvestigation(runId);
+  // The debate's one-company fact and its answer's versions, read again and drawn together: the fact only with the versions, so a one-company
+  // note never goes before the answer's own note can stand in for it. A read that fails changes nothing; of two reads, the later started wins.
+  const standReads = useRef({ started: 0, drawn: 0 });
+  const readWhatStands = useCallback(async (followed: string, factRead: Promise<boolean | null>, answerRead: Promise<Answer | null>): Promise<void> => {
+    const turn = standReads.current.started += 1;
+    const [value, answer] = await Promise.all([factRead, answerRead]);
+    if (answer === null || turn < standReads.current.drawn) return;
+    standReads.current.drawn = turn;
+    setFollowedVersions({ runId: followed, history: answer.main_answer?.history ?? [] });
+    if (value !== null) setLoad((was) => (was.kind === "SERVED" && was.runId === followed ? { ...was, oneCompany: value } : was));
+  }, []);
+  // A dig may have landed while the page sat open with nothing read again: a report that finishes writing is drawn from what stands then.
+  // Nothing reads the answer again after it, so a read of it that fails here is tried once more.
+  const investigation = useInvestigation(runId, useCallback((followed: string) => readWhatStands(followed,
+    contractClient.readRun(followed).then((run) => run.one_company === true, () => null),
+    loadAnswer(followed).then((first) => first ?? loadAnswer(followed))), [readWhatStands]));
   // report-f15: on Free, "This question is public, so your report will be public too." before writing (unless the
   // question's check kept it private: the visibility read then says PRIVATE).
   const free = map?.webNote === "FREE";
@@ -610,12 +649,7 @@ function ReportBody({ id, locale, catalog }: Readonly<{
   // company's, or bring a main answer one company wrote: the fact and the main answer's versions are read again then, in place.
   useOneCompanyFollow(runId, digs.every((dig) => dig.view !== undefined)
     ? digs.map((dig) => `${dig.link.childRunId}:${dig.view?.state ?? "unread"}`).join(",") : null,
-  useCallback((followed: string, value: boolean) => {
-    setLoad((was) => (was.kind === "SERVED" && was.runId === followed ? { ...was, oneCompany: value } : was));
-    void loadAnswer(followed).then((answer) => {
-      if (answer !== null) setFollowedVersions({ runId: followed, history: answer.main_answer?.history ?? [] });
-    });
-  }, []));
+  useCallback((followed: string, value: boolean) => { void readWhatStands(followed, Promise.resolve(value), loadAnswer(followed)); }, [readWhatStands]));
   // report-f16: the digs are listed together once every one is read, never filling in one by one (and the page waits for
   // them, review F6, so the section is there from the first draw).
   const digsReady = index !== null && records !== undefined && digs.every((dig) => dig.view !== undefined);
@@ -773,7 +807,8 @@ function ReportBody({ id, locale, catalog }: Readonly<{
   const firstIds = firstFolded ? "rp-f-" : "rp-";
   const first = (
     <FirstAnswer map={map} level={level} locale={locale} catalog={catalog} language={language} ids={firstIds} folded={firstFolded} mapHref={mapHref}
-      digs={digs} digsReady={digsReady} storyPending={storyPending} retrying={retrying} />
+      digs={digs} digsReady={digsReady} storyPending={storyPending} retrying={retrying}
+      warn={load.answer.advice_line === true || load.answer.end_game?.harm === true} />
   );
   const question = (
     <>
@@ -1034,7 +1069,7 @@ function firstAnswerToc(map: V4Map, level: ReadingLevel, digs: readonly ReportDi
  * The first debate's own answer and parts: open before any report exists, behind a closed row once one does (report-f3).
  * `ids` keeps the sections' ids apart from the report's when it sits in that row.
  */
-function FirstAnswer({ map, level, locale, catalog, language, ids, folded, mapHref, digs, digsReady, storyPending, retrying }: Readonly<{
+function FirstAnswer({ map, level, locale, catalog, language, ids, folded, mapHref, digs, digsReady, storyPending, retrying, warn }: Readonly<{
   map: V4Map;
   level: ReadingLevel;
   locale: string;
@@ -1048,6 +1083,8 @@ function FirstAnswer({ map, level, locale, catalog, language, ids, folded, mapHr
   digsReady: boolean;
   storyPending: boolean;
   retrying: boolean;
+  /** The question asked for a thing on a subject that could harm: the line that the answer is no professional advice stands above it. */
+  warn: boolean;
 }>) {
   const ai = aiProps(language);
   // report-f19: "How sure we are" at every reading level.
@@ -1078,6 +1115,7 @@ function FirstAnswer({ map, level, locale, catalog, language, ids, folded, mapHr
             <h3 className="sr">{t(catalog, "v4.report.answerHeading")}</h3>
           </>
         )}
+        {warn ? <p className="m4ResultWarn rp-wide" data-advice-line="">{t(catalog, "v4.result.notAdvice")}</p> : null}
         {map.headline !== null ? <p className="q big rp-hl rp-wide" {...ai}>{map.headline}</p> : null}
         <div className="rp-text rp-col">
           {map.summary !== null ? <p {...ai}>{map.summary}</p> : null}
@@ -1996,16 +2034,31 @@ function VersionPaths({ paths, isCurrent, mapHref, language, catalog, publicWord
   );
 }
 
+/** Where the parts under the thing the person asked for stand on the page. */
+const END_GAME_IDS = { open: "rp-could-change", why: "rp-why", aside: "rp-aside" } as const;
+
 /** The sections of a finished version as the side column lists them (only those it has). */
 export function versionToc(version: FinishedReportVersion, catalog: MessageCatalog): readonly TocItem[] {
   const items: TocItem[] = [{ id: "rp-answer", label: t(catalog, "v4.investigation.heading.answer") }];
   const story = version.story;
+  const game = version.end_game;
+  // Where the thing the person asked for is the answer, the paths stand before the story; what stands under it is listed too.
+  const pathsItem: TocItem[] = version.paths !== undefined && version.paths.length > 0 ? [{ id: "rp-paths", label: t(catalog, "v4.investigation.heading.paths") }] : [];
+  if (game !== undefined) {
+    if (!("corrected" in game)) {
+      if (game.open.length > 0) items.push({ id: END_GAME_IDS.open, label: t(catalog, "v4.endGame.couldChange") });
+      items.push({ id: END_GAME_IDS.why, label: t(catalog, "v4.endGame.why") });
+      if (game.set_aside.length > 0) items.push({ id: END_GAME_IDS.aside, label: t(catalog, "v4.endGame.setAside") });
+    }
+    items.push(...pathsItem);
+    if (story !== null) items.push({ id: "rp-story", label: t(catalog, "v4.report.fullStoryHeading") });
+  }
   if (story !== null) {
     items.push({ id: "rp-change", label: t(catalog, "v4.investigation.heading.wouldChange") });
     if (story.how_it_went.length > 0) items.push({ id: "rp-went", label: t(catalog, "v4.investigation.heading.howItWent") });
     if (story.still_open.length > 0) items.push({ id: "rp-open", label: t(catalog, "v4.investigation.heading.stillOpen") });
   }
-  if (version.paths !== undefined && version.paths.length > 0) items.push({ id: "rp-paths", label: t(catalog, "v4.investigation.heading.paths") });
+  if (game === undefined) items.push(...pathsItem);
   if (version.sources.length > 0) items.push({ id: "rp-sources", label: t(catalog, "v4.investigation.heading.sources") });
   items.push({ id: "rp-checked", label: t(catalog, "v4.report.checkedHeading") });
   return items;
@@ -2023,6 +2076,11 @@ function versionCounts(version: FinishedReportVersion): Readonly<{ counts: Trust
  * PDF prints it). The cover: the question, which version this is and when it was written (on paper too, never today's date,
  * report-f13), the short answer large, how sure, the shades' words, Free's web line and the shortened line. Then the answer's
  * text, what would change it, how the investigation went, what is still open, the paths and the sources.
+ * When the person asked for a thing, that thing is the answer: the cover holds it whole in the short answer's place, then what could still
+ * change it, why this version (with the report's own text), what was set aside, the paths, the story and the sources, the debate page's
+ * order. One the team corrected (a public debate's report) shows their plain lines and keeps the report's own text under its heading. A
+ * version with neither, but the line that its answer is no professional advice, is as above with that line over its answer. Each version is
+ * drawn by what it holds itself: one read can hold a full one beside a corrected one.
  */
 export function ReportVersion({ version: given, isCurrent, webNote, question, mapHref, locale, language, catalog, after, actions, versions = null,
   totals = null, byline = null, publicWords, oneCompany = false, answerOneCompany = false }: Readonly<{
@@ -2053,7 +2111,8 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
   oneCompany?: boolean;
   /**
    * The main answer this version covered was written by one company's AIs (a one-company dig rewrote it, on a debate of several companies):
-   * the answer's word is never "Sure" nor "Sure, for the case named", and the cover says the one-company note beside it.
+   * the answer's word is never "Sure" nor "Sure, for the case named", and the cover says the one-company note beside it. With no answer
+   * word the count of the points never speaks for that answer (it could say "Sure."): the cover draws the shades and no sentence.
    */
   answerOneCompany?: boolean;
 }>) {
@@ -2062,15 +2121,37 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
   const { story } = version;
   const ai = aiProps(language);
   const sure = versionCounts(version);
+  const shares = sure === null ? {} : { sure: sure.counts.SURE, cased: sure.counts.SURE_FOR_CASE, argued: sure.counts.STILL_ARGUED, fell: sure.counts.DIDNT_HOLD };
   // The answer's own word, as this version kept it, is the cover's sentence, as on the map's answer card: the count of the points can
   // say "Mostly sure" over an answer that is still argued. The bar under it keeps the points' shades.
   const stored = versionAnswerWord(version.paths);
   const answerWord = answerOneCompany ? oneCompanyWord(stored) : stored;
+  const quiet = answerOneCompany && answerWord === null;
   const footed = sure !== null || webNote === "FREE" || version.shortened || oneCompany || answerOneCompany;
-  // Intent first, part 3b (plan decisions 1 and 9; spec §5 "directly under the question, above the story"): the result frozen in this
-  // version, open, inside the cover between the question and the short answer, as the PDF prints it before "What the debate points to".
-  // It is drawn there as a light card (22-report.css), so its page colours stay readable on the dark cover; none without a result.
-  const result = v4ResultOf(version.result, language ?? undefined);
+  const game = v4EndGameOf(version.end_game, language ?? undefined, catalog);
+  const storyNotChecked = story !== null && version.story_not_checked === true
+    // Migration 0259: a story served with no check, its checker never asked; our own words, so not marked as AI text.
+    ? <p className="sm t2" data-report-story-not-checked="">{t(catalog, "v4.story.notChecked")}</p> : null;
+  const ownText = (
+    <>
+      {version.answer.segments.map((segment, at) => <p key={at} {...ai}>{segment}</p>)}
+      {/* Migration 0260: an answer served with no check says so in place of the reservation line; our own words. */}
+      {version.answer_not_checked === true ? <p className="sm t2" data-report-answer-not-checked="">{t(catalog, "v4.answer.notChecked")}</p>
+        : version.state === "READY_WITH_RESERVATION" ? <p className="sm t2">{t(catalog, "v4.story.reservation")}</p> : null}
+    </>
+  );
+  /** The report's own text under its heading; under the thing asked for it stands with "Why this version" instead. */
+  const answerText = (
+    <section className="rp-row rp-ch" aria-labelledby="rp-whole-h" data-report-answer-text="">
+      <Head as="h3" icon="tick" kind="done" title={t(catalog, "v4.report.answerHeading")} id="rp-whole-h" />
+      <div className="rp-text">{ownText}</div>
+    </section>
+  );
+  /* Keyed by the version (the review session's ruling): a fold opened on one version is closed again on the next one pressed. */
+  const pathsPart = (
+    <VersionPaths key={version.report_version} paths={version.paths} isCurrent={isCurrent} mapHref={mapHref} language={language} catalog={catalog}
+      publicWords={publicWords} oneCompany={oneCompany} />
+  );
   return (
     <div className="rp-version" data-report-version-body="" data-version={version.report_version}>
       <div className="rp-open rise">
@@ -2083,16 +2164,17 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
               </p>
               {byline}
             </div>
-            {result === null ? null : <V4ResultBlock result={result} catalog={catalog} locale={locale} folded={false} />}
+            {game === null && version.advice_line === true ? <p className="m4ResultWarn" data-advice-line="">{t(catalog, "v4.result.notAdvice")}</p> : null}
             <div>
               <h2 className="sr" id="rp-answer-h">{t(catalog, "v4.investigation.heading.answer")}</h2>
-              {story !== null
+              {/* The thing asked for, as a light card (22-report.css) so its page colours stay readable on the dark cover: whole, never folded. */}
+              {game !== null
+                ? <V4EndGameCard game={game} catalog={catalog} locale={locale} howSure={null} folded={false} updatedAfterDig={false} whole />
+                : story !== null
                 ? <p className="rp-covH" {...ai}>{story.short_answer}</p>
                 // N14 (approved): no story this time; the report's whole answer stands in.
                 : <p className="rp-covNote" role="status" data-report-no-story="">{t(catalog, "v4.investigation.noStory")}</p>}
-              {/* Migration 0259: a story served with no check, its checker never asked; our own words, so not marked as AI text. */}
-              {story !== null && version.story_not_checked === true
-                ? <p className="sm t2" data-report-story-not-checked="">{t(catalog, "v4.story.notChecked")}</p> : null}
+              {game !== null ? null : storyNotChecked}
               {totals}
             </div>
             {actions}
@@ -2104,8 +2186,10 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
                 {answerOneCompany ? <p className="sm" data-one-company-trust="">{t(catalog, "v4.oneCompany.trust")}</p> : null}
                 {sure === null ? null : (
                   <>
-                    <HowSure label={t(catalog, "v4.panel.confidence")} sentence={answerWord === null ? howSureSentence(sure.counts, catalog, sure.unchecked) : t(catalog, answerSureKey(answerWord))}
-                      shares={{ sure: sure.counts.SURE, cased: sure.counts.SURE_FOR_CASE, argued: sure.counts.STILL_ARGUED, fell: sure.counts.DIDNT_HOLD }} />
+                    {/* Quiet: the same bar without its line; the shades are hidden from a screen reader, so nothing stands in for it. */}
+                    {quiet ? <div className="howSure"><Mix {...shares} /></div>
+                      : <HowSure label={t(catalog, "v4.panel.confidence")} sentence={answerWord === null ? howSureSentence(sure.counts, catalog, sure.unchecked) : t(catalog, answerSureKey(answerWord))}
+                        shares={shares} />}
                     <Key catalog={catalog} {...(oneCompany ? { only: wordsOfReportPaths(version.paths) } : {})} />
                   </>
                 )}
@@ -2114,18 +2198,22 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
           </div>
         </section>
         {versions}
-        <section className="rp-row rp-ch" aria-labelledby="rp-whole-h" data-report-answer-text="">
-          <Head as="h3" icon="tick" kind="done" title={t(catalog, "v4.report.answerHeading")} id="rp-whole-h" />
-          <div className="rp-text">
-            {version.answer.segments.map((segment, at) => <p key={at} {...ai}>{segment}</p>)}
-            {/* Migration 0260: an answer served with no check says so in place of the reservation line; our own words. */}
-            {version.answer_not_checked === true ? <p className="sm t2" data-report-answer-not-checked="">{t(catalog, "v4.answer.notChecked")}</p>
-              : version.state === "READY_WITH_RESERVATION" ? <p className="sm t2">{t(catalog, "v4.story.reservation")}</p> : null}
+        {game === null || (game.corrected?.details.length ?? 1) === 0 ? null : (
+          <div className="rp-ch rp-endGame">
+            <V4EndGameDetails game={game} catalog={catalog} sectionIds={END_GAME_IDS} whyMore={<div className="stack g8" data-report-answer-text="">{ownText}</div>} />
           </div>
-        </section>
+        )}
+        {game !== null && game.corrected === null ? null : answerText}
       </div>
+      {game === null ? null : pathsPart}
       {story !== null ? (
         <>
+          {/* Under the thing asked for, the debate's story is read after the paths; it opens with its short answer. */}
+          {game === null ? null : (
+            <Row id="rp-story" icon="doc" title={t(catalog, "v4.report.fullStoryHeading")}>
+              <div className="rp-text"><p {...ai}>{story.short_answer}</p>{storyNotChecked}</div>
+            </Row>
+          )}
           <Hinge id="rp-change" title={t(catalog, "v4.investigation.heading.wouldChange")} text={story.what_would_change} language={language} />
           {story.how_it_went.length > 0 ? (
             <Row id="rp-went" icon="clock" title={t(catalog, "v4.investigation.heading.howItWent")}>
@@ -2143,9 +2231,7 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
           ) : null}
         </>
       ) : null}
-      {/* Keyed by the version (the review session's ruling): a fold opened on one version is closed again on the next one pressed. */}
-      <VersionPaths key={version.report_version} paths={version.paths} isCurrent={isCurrent} mapHref={mapHref} language={language} catalog={catalog}
-        publicWords={publicWords} oneCompany={oneCompany} />
+      {game === null ? pathsPart : null}
       {version.sources.length > 0 ? (
         <Part id="rp-sources" title={t(catalog, "v4.investigation.heading.sources")}>
           <ul className="cards three" data-report-sources="">

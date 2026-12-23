@@ -226,6 +226,8 @@ export type PreviewRunnerMoney = Readonly<{
   /** The seam builder of one target's gateway (main.ts builds it with that target's own price). */
   buildCostEnvelopeSeam: (providerRef: string) => NonNullable<Parameters<typeof createPostgresProviderGateway>[1]["buildCostEnvelopeSeam"]>;
   buildStoryCostEnvelopeSeam?: (providerRef: string) => NonNullable<Parameters<typeof createPostgresProviderGateway>[1]["buildStoryCostEnvelopeSeam"]>;
+  /** The seam of a settled dig's own later steps (its path rewrite, the climb, the main answer's update), one for the three; absent, those steps are refused. */
+  buildDigStepsCostEnvelopeSeam?: () => NonNullable<Parameters<typeof createPostgresProviderGateway>[1]["buildPathRewriteCostEnvelopeSeam"]>;
   providerPrices: ProviderPriceMap;
   /** LG-A (Task 14 carry): the runner's `structureRepairCeiling`, as main.ts passes it when the route is wired; absent: none. */
   structureRepairCeiling?: Readonly<{ providerRef: string; requestBytes: number; completionTokenCeiling: number }>;
@@ -445,6 +447,8 @@ export function previewDebateHarness(input: Readonly<{
        * settled run gets its story).
        */
       pathRewrite?: boolean;
+      /** What the path rewrite and the tree's updates log; absent, nothing is kept. */
+      treeLog?: (event: string, detail: Record<string, unknown>) => void;
       /**
        * V4 start step, Task 54d: the story writer's charts and tables call (one call after every accepted story), switched on as
        * main.ts and the practice runner switch it on; absent, off, as this harness has always composed its story writer.
@@ -537,7 +541,12 @@ export function previewDebateHarness(input: Readonly<{
         ...providerTargetGatewayControls(target), ...previewTargetGatewayControls(PREVIEW, target), inFlight: gatewayInFlight,
         ...(options.money === undefined ? {} : {
           buildCostEnvelopeSeam: options.money.buildCostEnvelopeSeam(target.providerRef),
-          ...(options.money.buildStoryCostEnvelopeSeam === undefined ? {} : { buildStoryCostEnvelopeSeam: options.money.buildStoryCostEnvelopeSeam(target.providerRef) })
+          ...(options.money.buildStoryCostEnvelopeSeam === undefined ? {} : { buildStoryCostEnvelopeSeam: options.money.buildStoryCostEnvelopeSeam(target.providerRef) }),
+          ...(options.money.buildDigStepsCostEnvelopeSeam === undefined ? {} : {
+            buildPathRewriteCostEnvelopeSeam: options.money.buildDigStepsCostEnvelopeSeam(),
+            buildPathClimbCostEnvelopeSeam: options.money.buildDigStepsCostEnvelopeSeam(),
+            buildAnswerUpdateCostEnvelopeSeam: options.money.buildDigStepsCostEnvelopeSeam()
+          })
         }),
         ...versionSeams(target)
       }),
@@ -605,7 +614,7 @@ export function previewDebateHarness(input: Readonly<{
     const fixture = fixtureSettings();
     // V4 start step, Task 55, as main.ts: the path rewrite over the configured members, on the runner's own pool.
     const pathRewrite = options.pathRewrite !== true ? undefined : composePathRewrite({ pool: own, targets: TARGETS,
-      members: [topology.primary, ...(topology.critique === undefined ? [] : [topology.critique]), ...topology.additionalMakers], log: () => undefined });
+      members: [topology.primary, ...(topology.critique === undefined ? [] : [topology.critique]), ...topology.additionalMakers], log: options.treeLog ?? (() => undefined) });
     if (options.pathRewrite === true && pathRewrite === undefined) throw new Error("test: the targets hold no Haiku or no GLM for the path rewrite");
     const runner = new WalkingSkeletonRunner(own, topology.primary.provider, {
       ...fixture,
@@ -660,7 +669,7 @@ export function previewDebateHarness(input: Readonly<{
         wait: async (cooldownMs) => { holdWaits.push(cooldownMs); }
       }
     });
-    return { runner, topology, probeSleeps, callSleeps, holdWaits, holdRecords, callScheduler, lanes, laneDebateIds, laneEvents };
+    return { runner, treeSweep: pathRewrite?.treeSweep ?? null, topology, probeSleeps, callSleeps, holdWaits, holdRecords, callScheduler, lanes, laneDebateIds, laneEvents };
   }
 
   const panelMember = (providerRef: string, asOf: string): DiscoveredPanelMember => Object.freeze({

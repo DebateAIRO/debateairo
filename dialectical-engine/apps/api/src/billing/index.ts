@@ -13,9 +13,9 @@ import type { AuthenticatedSession } from "../sessions.js";
 import type { AccountCountryPort } from "./account-country.js";
 import type { ChargeStatusPort } from "./charge-status.js";
 import type { CheckoutServicePort } from "./checkout.js";
-import type { DisplayedTaxPort } from "./displayed-tax.js";
+import { visitorKind, type DisplayedTaxPort } from "./displayed-tax.js";
 import type { NetopiaNoticeIntakePort } from "./netopia-intake.js";
-import { pricingPlace, type PricingPlace } from "./place.js";
+import { pricingCountrySource, pricingPlace, type PricingPlace } from "./place.js";
 import type { QuoteResult, QuoteServicePort } from "./quote.js";
 import { answerRefusal, BillingRefusal, billingNotFound, refusedByBuyerRule, type BillingBuyerAdmits, type BillingBuyerVerdict } from "./refusal.js";
 import { installSubscriptionRoutes, SUBSCRIPTION_ROUTE_PATHS } from "./subscription-routes.js";
@@ -44,7 +44,7 @@ export const BILLING_ROUTE_PATHS = Object.freeze([
 export type BillingRoutePath = typeof BILLING_ROUTE_PATHS[number];
 
 export type BillingRoutePolicy = (route: BillingRoutePath) => Readonly<{
-  config: Readonly<{ auth: "public" | "user" | "operator"; origin?: "trusted"; session?: "optional" | "best-effort" }>;
+  config: Readonly<{ auth: "public" | "user" | "operator"; origin?: "trusted"; session?: "optional" | "best-effort" | "unextended" }>;
 }>;
 
 export interface BillingUsageReader {
@@ -179,6 +179,11 @@ const PLANS_CACHE_CONTROL = "private, max-age=60";
 
 type PlansPurchase = NonNullable<BillingPlansResponse["purchase"]>;
 
+/** Whether the country policy closes the place for payment, for every buyer. */
+function closedForPayment(place: PricingPlace, countryPolicy: CountryPolicy | undefined): boolean {
+  return place.country !== null && countryPolicy !== undefined && !countryRule(countryPolicy, place.country).pay;
+}
+
 /**
  * Whether the plans list's place and account can buy, so the cards say it before the checkout refuses. Nothing is said
  * with no country. The place first, from the country policy the quote uses: the country's own rule (only the country
@@ -193,9 +198,7 @@ async function plansPurchase(input: Readonly<{
 }>): Promise<PlansPurchase | undefined> {
   const { place, countryPolicy } = input;
   if (place.country === null) return undefined;
-  if (countryPolicy !== undefined) {
-    if (!countryRule(countryPolicy, place.country).pay) return "COUNTRY_CLOSED";
-  }
+  if (closedForPayment(place, countryPolicy)) return "COUNTRY_CLOSED";
   if (input.session !== undefined && input.buyerAdmits !== undefined) {
     let verdict: BillingBuyerVerdict;
     try { verdict = await input.buyerAdmits(input.session); } catch { verdict = "UNAVAILABLE"; }
@@ -313,13 +316,22 @@ export function installBillingRoutes(api: FastifyInstance, deps: BillingRouteDep
     });
     // Spec 2026-10-05 §2.16.1: every plan's net price in each currency, and the one that place pays in.
     const currency: BillingCurrency = priceCurrencyFor(plans, place.country);
-    // The list never fails over its tax: a reader that throws is TAX_UNAVAILABLE, and no price is offered.
-    const read = place.status !== "READY" || place.country === null || deps.displayedTax === undefined ? null
-      : await deps.displayedTax.read({ country: place.country, postalCode: null }).catch(() => null);
+    // The list never fails over its tax: a reader that throws is TAX_UNAVAILABLE, and no price is offered. A place
+    // closed for payment is not priced at all: its page shows no paid price, and any visit, or any country written in
+    // the page's address, would otherwise spend a call to the tax service.
+    const userAgent = request.headers["user-agent"];
+    const read = place.status !== "READY" || place.country === null || deps.displayedTax === undefined
+      || closedForPayment(place, deps.countryPolicy) ? null
+      : await deps.displayedTax.read({ country: place.country, postalCode: null }, {
+        source: pricingCountrySource({
+          geo: deps.geo, ip: source(request).ip, country, ...(accountCountry === undefined ? {} : { accountCountry })
+        }),
+        visitor: visitorKind(userAgent)
+      }).catch(() => null);
     // A price is shown with tax only when every plan has one in this currency; never a net price called a total.
     const tax = read !== null && read.currency === currency
       && plans.plans.every((plan) => read.totalMicros.has(plan.planId)) ? read : null;
-    // Whether this place and account can buy; the prices above are told the same either way.
+    // Whether this place and account can buy.
     const purchase = await plansPurchase({
       place, countryPolicy: deps.countryPolicy, buyerAdmits: deps.buyerAdmits, session: request.authenticatedSession
     });

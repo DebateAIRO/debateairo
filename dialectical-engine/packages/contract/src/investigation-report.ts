@@ -1,10 +1,9 @@
 import { z } from "zod";
 import { PathIdSchema } from "./start-paths.js";
 import { StoryFateSchema } from "./story.js";
-import { TrustWordSchema, WEB_CONTRACT_LIMITS } from "./web.js";
+import { TrustMarkSchema, TrustWordSchema, WEB_CONTRACT_LIMITS } from "./web.js";
 import { PublicRefusalReasonSchema } from "./refusal-reason.js";
-import { EndGameSchema } from "./end-game.js";
-import { DebateResultSchema } from "./result.js";
+import { CorrectedEndGameSchema, EndGameSchema } from "./end-game.js";
 
 /**
  * THE FINAL REPORT OVER AN INVESTIGATION (plan 2026-10-30 task W5-1; design W0-1 with the owner's answers F1-F14, the
@@ -103,13 +102,17 @@ export const InvestigationReportPathSchema = z.object({
   summary: Part.nullable(),
   fate: StoryFateSchema.nullable(),
   level: z.number().int().min(0).max(INVESTIGATION_REPORT_LIMITS.pathLevelMax),
-  /** Every point argued on the path; `sources` are places in the version's `sources`. */
+  /**
+   * Every point argued on the path; `sources` are places in the version's `sources`. `mark`: on a point with no trust word that an AI of
+   * its writer's own company agreed with (`TRUST_MARKS`); absent on every other point.
+   */
   points: z.array(z.object({
     text: Part,
     trust: TrustWordSchema.nullable(),
     side: z.enum(["for", "against"]).nullable(),
-    sources: z.array(z.number().int().min(0).max(INVESTIGATION_REPORT_LIMITS.sourcesMax)).max(40)
-  }).strict()).max(INVESTIGATION_REPORT_LIMITS.pathPointsMax).optional(),
+    sources: z.array(z.number().int().min(0).max(INVESTIGATION_REPORT_LIMITS.sourcesMax)).max(40),
+    mark: TrustMarkSchema.optional()
+  }).strict().refine((point) => point.mark === undefined || point.trust === null, { message: "a grey mark is on a point with no trust word" })).max(INVESTIGATION_REPORT_LIMITS.pathPointsMax).optional(),
   /** On a dig's first path: what was dug, the person's own words and their verdict, what the dig changed. */
   dig: z.object({
     picks: z.array(Part).max(INVESTIGATION_REPORT_LIMITS.digPicksMax),
@@ -253,10 +256,17 @@ function finishedVersion<S extends "READY" | "READY_WITH_RESERVATION">(state: S)
     answer_not_checked: z.literal(true).optional(),
     /** The graphics the PDF draws (design 2026-12-17), served on the current version only. Absent: none was drawn, or an older server. */
     graphics: ReportGraphicsSchema.optional(),
-    /** The end game (./end-game.ts) the report opens with. Absent: none, or an older server. */
-    end_game: EndGameSchema.optional(),
-    /** Intent first, part 3a (./result.ts): the result the report's answer was told of, printed above it. Absent: none, or an older server. */
-    result: DebateResultSchema.optional()
+    /**
+     * The end game (./end-game.ts) the report opens with; on a public debate the page's own, as corrected once staff corrected its text (a
+     * private report never has a corrected one). Absent: none, or an older server.
+     */
+    end_game: z.union([EndGameSchema, CorrectedEndGameSchema]).optional(),
+    /**
+     * This version has no end game to say it (it was told of none, or its own cannot be read), and the page still says that the answer is no
+     * professional advice. Worked out at the read, never stored; never beside `end_game`, whose own `harm` says it. Absent: nothing to say, or
+     * an older server.
+     */
+    advice_line: z.literal(true).optional()
   }).strict();
 }
 
@@ -385,9 +395,9 @@ export const PublicReportVersionSchema = z.object({
   story_not_checked: z.literal(true).optional(),
   /** Migration 0260: the report's answer was served with no check, read beside the copy as `story_not_checked`. */
   answer_not_checked: z.literal(true).optional(),
-  /** The end game (./end-game.ts) the report opens with. Optional: a copy without it shows none. */
-  end_game: EndGameSchema.optional(),
-  /** Intent first, part 3a (./result.ts): the result the report's answer was told of. Optional and last: a copy without it shows none. */
-  result: DebateResultSchema.optional()
+  /** The end game (./end-game.ts) the report opens with, the page's own at each read, as corrected once staff corrected its text. */
+  end_game: z.union([EndGameSchema, CorrectedEndGameSchema]).optional(),
+  /** The page's own line at each read, where it has no end game to say that the answer is no professional advice. Never in a stored copy. */
+  advice_line: z.literal(true).optional()
 }).strict();
 export type PublicReportVersion = z.infer<typeof PublicReportVersionSchema>;

@@ -18,7 +18,7 @@ import {
   ReportAnswerCheckReplySchema, ReportStoryCheckReplySchema, answerUpdateCallSiteKey, classifyAnswerUpdateContent, classifyPathRewriteCheckerContent, classifyPathRewriteContent,
   classifyReportAnswerContent, classifyReportGraphicContent, classifyReportStoryContent, classifyStoryChartsContent, investigationReportCallSiteKey, pathRewriteCallSiteKey,
   END_GAME_PROSE, EndGameAttackReplySchema, EndGameCheckReplySchema, EndGameRepairAfterDigReplySchema, EndGameRepairReplySchema,
-  EndGameWriteAfterDigReplySchema, EndGameWriteReplySchema, endGameAttackKey, pathRewriteSuggestCallSiteKey, publicReportCallSiteKey, ResultBuildReplySchema, ResultRepairReplySchema, ResultTestReplySchema, resultReplyIssues
+  EndGameWriteAfterDigReplySchema, EndGameWriteReplySchema, endGameAttackKey, pathRewriteSuggestCallSiteKey, publicReportCallSiteKey
 } from "@debateai/story";
 // V4 start step (Task 52): the path steps after Start, read by their own readers.
 import { PATH_GAP_LIMITS, pathGapCallSiteKey, pathGapSpec } from "@debateai/map";
@@ -70,6 +70,8 @@ const NOT_ANSWERED_BY_DEFAULT: Readonly<Record<string, string>> = Object.freeze(
   "story.checker.v1": "retired: a run asks v3 or v4", "story.checker.v2": "retired: a run asks v3 or v4",
   "synthesis.content-check.v1": "the API's own check on its own configured judge; the practice does not run it",
   "publication.content-check.v1": "the API's own check on its own configured judge; the practice does not run it",
+  "publication.debate-clean.v1": "the cleaned version of a refused debate, beside the publication check; the practice does not run it",
+  "publication.debate-clean-check.v1": "the cleaned version of a refused debate, beside the publication check; the practice does not run it",
   "support.chat-answer.v1": "the support chat is not part of a debate", "support.chat-answer.v2": "the support chat is not part of a debate",
   "support.chat-answer.v3": "the support chat is not part of a debate", "support.case-summary.v1": "the support chat is not part of a debate",
   "support.case-summary.v2": "the support chat is not part of a debate", "support.no-source-judgement.v1": "the support chat is not part of a debate",
@@ -209,18 +211,8 @@ const ROWS: readonly Row[] = [
   { kind: "REPORT_STORY", id: "report.story.v1", material: [], accept: (content) => issuesOf(classifyReportStoryContent(content, REPORT_INDEX)) },
   { kind: "REPORT_STORY_CHECK", id: "report.story-check.v1", material: [], accept: (content) => zodIssues(ReportStoryCheckReplySchema.safeParse(JSON.parse(content))) },
   { kind: "REPORT_GRAPHIC", id: "report.graphic.v1", material: [], accept: (content) => issuesOf(classifyReportGraphicContent(content)) },
-  // Intent first, part 3a: the result's build, a tester's reply and the repair, each read by its own schema and the build's and the
-  // repair's by code's own checks; the update told of the result is still an update.
-  { kind: "RESULT_BUILD", id: "result.build.v1", material: [], accept: (content) => {
-    const read = ResultBuildReplySchema.safeParse(JSON.parse(content));
-    return read.success ? resultReplyIssues(read.data, REPORT_INDEX).map((issue) => issue.message) : ["SCHEMA"];
-  } },
-  { kind: "RESULT_TEST", id: "result.test.v1", material: [], accept: (content) => zodIssues(ResultTestReplySchema.safeParse(JSON.parse(content))) },
-  { kind: "RESULT_REPAIR", id: "result.repair.v1", material: [], accept: (content) => {
-    const read = ResultRepairReplySchema.safeParse(JSON.parse(content));
-    return read.success ? resultReplyIssues(read.data, REPORT_INDEX).map((issue) => issue.message) : ["SCHEMA"];
-  } },
-  { kind: "REPORT_ANSWER", id: "answer-update.result.v1", material: [],
+  // A main-answer update asks the report's answer in a form of its own.
+  { kind: "REPORT_ANSWER", id: "answer-update.v1", material: [],
     accept: (content) => issuesOf(classifyAnswerUpdateContent(content, { ...REPORT_INDEX, update: { addsPath: false, dugText: null } })) },
   // The end game, stage 1: its writer and its repair, each also after a dig, its check and an attack on it.
   { kind: "END_GAME_WRITE", id: "end-game.write.v1", material: [END_GAME_NOTEBOOK], accept: endGameIssues(EndGameWriteReplySchema) },

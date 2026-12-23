@@ -2,7 +2,7 @@ import type { InvestigationReportVersion, ReportGraphic, RunTotals } from "@deba
 import { formatDate, formatNumber, t } from "../i18n/translate.js";
 import type { LocaleCode } from "../i18n/locales.js";
 import { apartFromQuestion } from "../v4/reportPaths.js";
-import { v4ResultOf } from "../v4/resultModel.js";
+import { v4EndGameOf, type V4EndGameLine } from "../v4/endGameModel.js";
 import { totalsLine } from "../v4/runTotals.js";
 import { oneCompanyReportPaths } from "../v4/trust.js";
 import { pathTrustWord } from "./pathTrust.js";
@@ -24,10 +24,11 @@ import type { ReportCatalogs } from "./reportLanguage.js";
  * V4 start step, Task 55f: the digs on the main question print after every path, under a row that is the question itself, so they sit
  * one step in as every follow-up debate does, never under the last path (lib/v4/reportPaths.ts apartFromQuestion, the page's split).
  * A version written before the mark prints as it always did.
- * Intent first, part 3b (plan decisions 2 to 7): the result the report's answer was told of, frozen in the version, prints first, under the
- * notes and above what the debate points to, laid out by the page's own view-model (lib/v4/resultModel.ts): each line a name and an amount,
- * or one plain line; the site's labels in the report's language; "Builds on" names its pages but links none. A version without it prints
- * as before.
+ * The end game (design 2026-12-22): when the person asked for a thing, that thing is the answer and prints first, under the notes, laid out
+ * by the pages' own view-model (lib/v4/endGameModel.ts): each line a name and an amount or one plain line, its mark in words, then what could
+ * still change it, why this version and what was set aside; the site's words in the report's language; "Builds on" names its pages but
+ * links none. One the team corrected is its plain lines and what says so. A version without one prints as before, with the one line that it
+ * is no professional advice where the read gives it. Every string of it is in this model, so the font picker reads them all.
  * Pure data, so it is tested without drawing a PDF; InvestigationReportDocument turns it into pages.
  */
 export type FinishedInvestigationReport = Extract<InvestigationReportVersion, { state: "READY" | "READY_WITH_RESERVATION" }>;
@@ -48,20 +49,28 @@ export type InvestigationReportPdfPath = Readonly<{
   dig: InvestigationReportPdfDig | null;
 }>;
 
+/** A label and what it names. */
+type Titled<T> = Readonly<{ title: string } & T>;
+
 /**
- * The result block (plan decision 3's order: the warning, the heading with "Builds on" or the own-knowledge label, the parts, the two lists,
- * what testing changed, the amounts note). A line is a row (its `amount` set) or one plain line (`amount` null, its whole text in `name`);
- * `mark`: no path argued its amounts, so a "*" follows it, tied to the note. The note carries the "*" it explains.
+ * The thing the person asked for, in the order it prints. A row is a heading, or a line: a name and its amount (`amount` set) or one plain
+ * line (`amount` null, its whole text in `name`); `star`: no path argued its amount, so a "*" follows it, tied to the note, which carries
+ * the "*" it explains; `mark`: the line's mark in the site's words, null on a settled one. One the team corrected has no title and no part:
+ * its rows are plain lines, `correctedNote` says so, and `details` holds the corrected reasons.
  */
-export type InvestigationReportPdfResult = Readonly<{
-  heading: string;
+export type InvestigationReportPdfEndGame = Readonly<{
+  askedFor: string | null;
   warning: string | null;
-  label: string | null;
-  parts: readonly Readonly<{ heading: string | null; lines: readonly Readonly<{ name: string; amount: string | null; mark: boolean }>[] }>[];
-  stillArgued: Readonly<{ title: string; items: readonly string[] }> | null;
-  notArgued: Readonly<{ title: string; items: readonly string[] }> | null;
-  testingChanged: Readonly<{ title: string; text: string }> | null;
+  title: string | null;
+  basis: string | null;
+  rows: readonly Readonly<{ heading: boolean; name: string; amount: string | null; star: boolean; mark: string | null }>[];
+  correctedNote: string | null;
   amountsNote: string | null;
+  couldChange: Titled<{ items: readonly Readonly<{ text: string; mark: string }>[] }> | null;
+  /** Never null on a full one: the report's own text prints at its end. */
+  why: Titled<{ reasons: readonly string[]; choices: readonly Readonly<{ choice: string; why: string }>[]; checkingChanged: Titled<{ text: string }> | null }> | null;
+  setAside: Titled<{ items: readonly Readonly<{ what: string; why: string }>[] }> | null;
+  details: readonly string[];
 }>;
 
 export type InvestigationReportPdfModel = Readonly<{
@@ -83,8 +92,10 @@ export type InvestigationReportPdfModel = Readonly<{
    */
   oneCompany?: string;
   shortened: string | null;
-  /** Intent first, part 3b: the result frozen in the version, printed first; null when it holds none. */
-  result: InvestigationReportPdfResult | null;
+  /** The thing the person asked for, printed first; null when the version holds none. */
+  endGame: InvestigationReportPdfEndGame | null;
+  /** No `endGame` to say it, and the read says the answer is no professional advice: the warning line above what the debate points to. */
+  adviceLine: string | null;
   /**
    * `storyNotChecked`: "A second AI could not check this summary." under the short answer, when the story was served with no check
    * (migration 0259: its checker could never be asked); null otherwise.
@@ -160,7 +171,7 @@ function pdfPathOf(path: StoredPath, catalogs: ReportCatalogs): InvestigationRep
   });
 }
 
-/** The pages a result builds on, named in the report's language ("A and B"); joined with commas where the language has no list form. */
+/** The pages an answer builds on, named in the report's language ("A and B"); joined with commas where the language has no list form. */
 function pagesList(locale: LocaleCode, labels: readonly string[]): string {
   try {
     return new Intl.ListFormat(locale, { style: "long", type: "conjunction" }).format(labels);
@@ -169,28 +180,66 @@ function pagesList(locale: LocaleCode, labels: readonly string[]): string {
   }
 }
 
-function pdfResultOf(result: FinishedInvestigationReport["result"], catalogs: ReportCatalogs): InvestigationReportPdfResult | null {
-  const view = v4ResultOf(result, undefined);
-  if (view === null) return null;
+/** The open points' marks, in the report's own words. */
+const OPEN_KEYS = Object.freeze({
+  STILL_OPEN: "public.report.endGame.stillOpen", NOT_CHECKED: "public.report.endGame.notChecked",
+  SETTLED_LEFT_OUT: "public.report.endGame.settledLeftOut", FOUND_LEFT_OUT: "public.report.endGame.foundLeftOut"
+} as const);
+
+/** A line's mark in words, from its state alone; null on a settled line. */
+function lineMark(line: V4EndGameLine, catalogs: ReportCatalogs): string | null {
+  const { publicCatalog } = catalogs;
+  if (line.state === "SETTLED") return null;
+  if (line.state === "NOT_ARGUED") return t(publicCatalog, "public.report.endGame.notArgued");
+  return line.other === null ? t(publicCatalog, "public.report.endGame.stillOpen") : t(publicCatalog, "public.report.endGame.stillOpenOr", { other: line.other });
+}
+
+function pdfEndGameOf(endGame: FinishedInvestigationReport["end_game"], catalogs: ReportCatalogs): InvestigationReportPdfEndGame | null {
   const { publicCatalog, locale } = catalogs;
-  const listed = (title: string, items: readonly string[]) => items.length === 0 ? null : Object.freeze({ title, items: Object.freeze([...items]) });
+  // The view-model's one label of its own is asked for in the report's language, never the reader's.
+  const view = v4EndGameOf(endGame, undefined, { "v4.endGame.notReadInFull": t(publicCatalog, "public.report.endGame.notReadInFull") });
+  if (view === null) return null;
+  const plain = (name: string) => Object.freeze({ heading: false, name, amount: null, star: false, mark: null });
+  const warning = view.harm ? t(publicCatalog, "public.report.result.notAdvice") : null;
+  if (view.corrected !== null) {
+    return Object.freeze({
+      askedFor: null, warning, title: null, basis: null, rows: Object.freeze(view.corrected.answer.map(plain)),
+      correctedNote: t(publicCatalog, "public.report.endGame.corrected"), amountsNote: null, couldChange: null, why: null, setAside: null,
+      details: Object.freeze([...view.corrected.details])
+    });
+  }
   return Object.freeze({
-    heading: t(publicCatalog, "public.report.result.heading"),
-    warning: view.harm ? t(publicCatalog, "public.report.result.notAdvice") : null,
-    label: view.buildsOn === null ? t(publicCatalog, "public.report.result.ownKnowledge")
+    askedFor: view.askedFor === null ? null : t(publicCatalog, "public.report.endGame.askedFor", { what: view.askedFor }),
+    warning,
+    title: view.title,
+    basis: view.buildsOn === null ? t(publicCatalog, "public.report.result.ownKnowledge")
       : view.buildsOn.length === 0 ? null
       : t(publicCatalog, "public.report.result.buildsOn", { pages: pagesList(locale, view.buildsOn.map((page) => page.label)) }),
-    parts: Object.freeze(view.parts.map((part) => Object.freeze({
-      heading: part.heading,
-      lines: Object.freeze(part.lines.map((line) => Object.freeze(line.row === null
-        ? { name: line.text, amount: null, mark: line.unargued }
-        : { name: line.row.name, amount: line.row.amount, mark: line.unargued })))
-    }))),
-    stillArgued: listed(t(publicCatalog, "public.report.result.stillArgued"), view.stillArgued),
-    notArgued: listed(t(publicCatalog, "public.report.result.notArgued"), view.notArgued),
-    testingChanged: view.testingChanged === null ? null
-      : Object.freeze({ title: t(publicCatalog, "public.report.result.testingChanged"), text: view.testingChanged }),
-    amountsNote: view.anyUnargued ? `* ${t(publicCatalog, "public.report.result.amountsNote")}` : null
+    rows: Object.freeze(view.parts.flatMap((part) => [
+      ...(part.heading === null ? [] : [Object.freeze({ ...plain(part.heading), heading: true })]),
+      ...part.lines.map((line) => Object.freeze({
+        heading: false, name: line.row === null ? line.text : line.row.name, amount: line.row === null ? null : line.row.amount,
+        star: line.unargued, mark: lineMark(line, catalogs)
+      }))
+    ])),
+    correctedNote: null,
+    amountsNote: view.anyUnargued ? `* ${t(publicCatalog, "public.report.result.amountsNote")}` : null,
+    couldChange: view.open.length === 0 ? null : Object.freeze({
+      title: t(publicCatalog, "public.report.endGame.couldChange"),
+      items: Object.freeze(view.open.map((item) => Object.freeze({ text: item.text, mark: t(publicCatalog, OPEN_KEYS[item.mark]) })))
+    }),
+    why: Object.freeze({
+      title: t(publicCatalog, "public.report.endGame.why"),
+      reasons: Object.freeze([...view.reasons]),
+      choices: Object.freeze(view.choices.map((one) => Object.freeze({ ...one }))),
+      checkingChanged: view.checkingChanged === null ? null
+        : Object.freeze({ title: t(publicCatalog, "public.report.endGame.checkingChanged"), text: view.checkingChanged })
+    }),
+    setAside: view.setAside.length === 0 ? null : Object.freeze({
+      title: t(publicCatalog, "public.report.endGame.setAside"),
+      items: Object.freeze(view.setAside.map((one) => Object.freeze({ what: one.what, why: one.why })))
+    }),
+    details: Object.freeze([])
   });
 }
 
@@ -231,7 +280,8 @@ export function buildInvestigationReportPdfModel(input: Readonly<{
     webNote: input.free === true ? t(publicCatalog, "public.report.investigation.notOnWeb") : null,
     ...(input.oneCompany === true ? { oneCompany: t(publicCatalog, "public.report.investigation.oneCompany") } : {}),
     shortened: version.shortened ? t(publicCatalog, "public.report.investigation.shortened") : null,
-    result: pdfResultOf(version.result, catalogs),
+    endGame: pdfEndGameOf(version.end_game, catalogs),
+    adviceLine: version.end_game === undefined && version.advice_line === true ? t(publicCatalog, "public.report.result.notAdvice") : null,
     pointsTo: Object.freeze({
       title: t(publicCatalog, "public.report.investigation.pointsTo"),
       lead: story?.short_answer ?? null,

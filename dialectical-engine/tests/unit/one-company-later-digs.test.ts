@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import { PublicDebateSchema, publicTrustCounts, type PublicDebate } from "@debateai/contract";
 import type { PublicPageUpdateRead } from "@debateai/db";
 import { oneCompanyShownOf } from "../../apps/api/src/one-company-tree.js";
-import { mainAnswerWithCompanies } from "@debateai/serve";
+import { mainAnswerWithCompanies, mainAnswerWithDiggers } from "@debateai/serve";
 import type { Answer } from "@debateai/contract";
 import { withMainAnswerCompanies } from "../../apps/api/src/one-company-tree.js";
 import { mergedPublicPage } from "../../apps/api/src/public-tree.js";
@@ -140,24 +140,50 @@ describe("the reverse case on the owner's answer: a main-answer version a one-co
       { run_ref: "run-1", main_answer: { ...main, history: [main.history[0]!], current: main.history[0]! } } as unknown as Answer);
     expect(ownAsked).toHaveLength(1);
   });
+
+  it("whose dig wrote each version: the reader's own or a visitor's, the current one too, in the same one query; nobody is named when it cannot be told", async () => {
+    const answer = { run_ref: "run-1", main_answer: main } as unknown as Answer;
+    const read = (rows: readonly unknown[]) => withMainAnswerCompanies({ query: async (sql: string) => {
+      expect(sql).toContain("version->>'paid_by_owner_ref'");
+      return { rows };
+    } } as never, "run-1", OWNER, answer);
+    const own = { answer_seq: 1, trigger_run_id: "dig-own", owned: true, one_company: false, dug_by: "OWNER" };
+    const told = await read([own, { ...own, answer_seq: 2, trigger_run_id: "dig-own-two", dug_by: "VISITOR" }]);
+    expect(told?.main_answer?.history.map((each) => each.dug_by)).toEqual(["OWNER", "VISITOR"]);
+    expect(told?.main_answer?.current).toMatchObject({ version: 2, dug_by: "VISITOR" });
+    // Its account is gone (null), or a value of no meaning: the version says nobody's.
+    const gone = await read([own, { ...own, answer_seq: 2, dug_by: null }]);
+    expect(gone?.main_answer?.current).not.toHaveProperty("dug_by");
+    expect(gone?.main_answer?.history[0]).toMatchObject({ dug_by: "OWNER" });
+    const failed = await withMainAnswerCompanies({ query: async () => { throw new Error("down"); } } as never, "run-1", OWNER, answer);
+    expect(failed?.main_answer?.history.map((each) => "dug_by" in each)).toEqual([false, false]);
+    expect(mainAnswerWithDiggers(main, new Map())).toBe(main);
+  });
 });
 
 // The public list counts a row's "how sure" mix without the page's one-company fact (it reads no receipt); the page counts it with. They
-// agree because that fact changes only a point a second AI agreed on, and a one-company debate has none: the database refuses a review by
-// the point's own maker (tests/integration/database.test.ts, PRODUCER_GRADING_FORBIDDEN). This pins the rule's half.
+// agree because each published point names the company that wrote it and the one that checked it, and those two decide; the fact is read
+// only for a point whose companies cannot be, and the database keeps no check without both on record (ledger.raw_artifact.maker).
 describe("the public list's mix and its page's agree on a one-company debate", () => {
   const seeded = PublicDebateSchema.parse(seedPublicDebates()[0]);
-  const withReviews = (outcomes: readonly (string | null)[]): PublicDebate => PublicDebateSchema.parse({ ...seeded,
+  const withReviews = (outcomes: readonly (string | null)[], checker: string): PublicDebate => PublicDebateSchema.parse({ ...seeded,
     answer: { ...seeded.answer, nodes: (seeded.answer.nodes ?? []).map((node, at) => {
       const outcome = outcomes[at % outcomes.length]!;
-      return { ...node, review: outcome === null ? null : { ...(node.review ?? {}), outcome } };
+      return { ...node, maker_lineage: { maker: "DeepSeek", model_id: "made-up-writer" }, review: outcome === null ? null
+        : { ...(node.review ?? {}), outcome, reasons: ["A reason."], provenance_ref: "REDACTED_OWNER_ONLY",
+          reviewer_lineage: { maker: at % 2 === 0 ? checker : "DeepSeek", model_id: "made-up-checker" } } };
     }) } });
 
-  it("with no point a second AI agreed on, the mix is the same with the fact and without it; an agreeing review is what would part them", () => {
+  it("the mix is the same with the fact and without it, whatever the checks said and whoever made them", () => {
     expect((seeded.answer.nodes ?? []).length).toBeGreaterThan(2);
-    const unreviewed = withReviews([null, "dispute", "cannot-assess"]);
-    expect(publicTrustCounts(unreviewed)).toEqual(publicTrustCounts({ ...unreviewed, one_company: true }));
-    const agreed = withReviews(["agree"]);
-    expect(publicTrustCounts(agreed)).not.toEqual(publicTrustCounts({ ...agreed, one_company: true }));
+    for (const checker of ["DeepSeek", "Anthropic"]) {
+      for (const outcomes of [[null], [null, "dispute", "cannot-assess"], ["agree"], ["agree", null, "dispute", "agree"]]) {
+        const page = withReviews(outcomes, checker);
+        expect(publicTrustCounts(page), JSON.stringify([checker, outcomes])).toEqual(publicTrustCounts({ ...page, one_company: true }));
+      }
+    }
+    const nodes = seeded.answer.nodes!.length;
+    expect(publicTrustCounts(withReviews(["agree"], "DeepSeek"))?.same_company_agreed).toBe(nodes);
+    expect(publicTrustCounts(withReviews(["agree"], "Anthropic"))?.same_company_agreed).toBe(Math.floor(nodes / 2));
   });
 });

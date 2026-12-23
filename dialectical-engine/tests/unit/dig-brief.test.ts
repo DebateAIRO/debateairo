@@ -5,7 +5,7 @@
 // gets no brief), then the clarifying call's refusals, each answered NONE. Made-up words and ids.
 import { describe, expect, it } from "vitest";
 import {
-  DIG_RESULT_REPORT_SEALED_CONTRACTS, END_GAME_SEALED_CONTRACTS, PATH_FINAL_V7_SEALED_CONTRACTS, REPORT_GRAPHIC_SEALED_CONTRACTS, REPORT_STORY_V4_SEALED_CONTRACTS, RESULT_SEALED_CONTRACTS, PATH_OUTCOME_V2_SEALED_CONTRACTS, PATH_REWRITE_V4_SEALED_CONTRACTS, PATH_REWRITE_V5_SEALED_CONTRACTS
+  DIG_RESULT_REPORT_SEALED_CONTRACTS, END_GAME_SEALED_CONTRACTS, PATH_FINAL_V7_SEALED_CONTRACTS, REPORT_GRAPHIC_SEALED_CONTRACTS, REPORT_STORY_V4_SEALED_CONTRACTS, PATH_OUTCOME_V2_SEALED_CONTRACTS, PATH_REWRITE_V4_SEALED_CONTRACTS, PATH_REWRITE_V5_SEALED_CONTRACTS
 } from "@debateai/story";
 import { buildApi, type AskApplication } from "@debateai/api";
 import { z } from "zod";
@@ -83,8 +83,8 @@ describe("the sealed contract", () => {
       ...REPORT_STORY_V4_SEALED_CONTRACTS,
       // Intent first, part 2, last: a result debate's wordings, one block.
       ...START_LIST_RESULT_SEALED_CONTRACTS, ...RESULT_LEG_SEALED_CONTRACTS, ...WEB_RESULT_SEALED_CONTRACTS, ...PATH_OUTCOME_RESULT_SEALED_CONTRACTS,
-      // Intent first, part 3a, after it: the result's fourteen; then the end game's twelve (stage 1), last.
-      ...RESULT_SEALED_CONTRACTS, ...END_GAME_SEALED_CONTRACTS];
+      // The end game's twelve (stage 1), last.
+      ...END_GAME_SEALED_CONTRACTS];
     expect(sealed.at(-after.length - 1)).toBe(DIG_BRIEF_V1_PROMPT_CONTRACT);
     expect(sealed.slice(-after.length)).toEqual(after);
     expect(sealed.filter((contract) => contract.contractId === DIG_BRIEF_CONTRACT_ID)).toHaveLength(1);
@@ -237,6 +237,17 @@ describe("the material: the dug point and only what stands beside it", () => {
       points_held: ["The position claim under test."], other_points: [] });
     // A point that held is no open point to dig.
     expect(digBriefMaterialOf(source, "p:node:position", "English")).toBeNull();
+  });
+  it("a point only the writer's own company agreed with is no open question; one it disagreed with, or could not tell, is", () => {
+    const lineage = (answer.nodes ?? []).find((node) => node.review !== null)!.review!.reviewer_lineage;
+    const sameCompany = (outcome: "agree" | "dispute" | "cannot-assess") => briefSourceOfAnswer({ ...answer, nodes: (answer.nodes ?? []).map((node) => ({ ...node,
+      maker_lineage: { ...lineage, maker: "DeepSeek" }, review: { outcome, reasons: ["A reason."], provenance_ref: "review:1",
+        reviewer_lineage: { ...lineage, maker: "DeepSeek" } } })) }, body, true);
+    for (const id of ["p:node:position", "p:node:defeater"]) {
+      expect(digBriefMaterialOf(sameCompany("agree"), id, "English"), id).toBeNull();
+      expect(digBriefMaterialOf(sameCompany("dispute"), id, "English")?.point.kind, id).toBe("STILL_ARGUED");
+      expect(digBriefMaterialOf(sameCompany("cannot-assess"), id, "English")?.point.kind, id).toBe("STILL_ARGUED");
+    }
   });
   it("a whole path: the other paths beside it, never itself", () => {
     const material = digBriefMaterialOf(source, "path:node:position", "English")!;

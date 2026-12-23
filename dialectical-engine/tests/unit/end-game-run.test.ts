@@ -450,6 +450,25 @@ describe("runEndGame", () => {
     expect(written[0]!.notebook.written).toEqual({ artifact_ref: served.served.artifactRef, attempt: 1, check_refs: served.served.checkRefs, checked: true });
     expect(written[0]!.endGame).toMatchObject({ asked_for: ASKED_FOR, title: "One large panettone", builds_on: null, harm: false, open: [], checking_changed: null });
     expect(served.endGame.parts[0]!.lines.map((one) => [one.state, one.unargued_amount])).toEqual([["SETTLED", false], ["SETTLED", false], ["SETTLED", false]]);
+    expect(written[0]!.endGame).not.toHaveProperty("unchecked");
+  });
+
+  it("an answer nobody could check says so in what is stored and served, once; a backup checker's check is a check", async () => {
+    const noCheck = says((key) => (key.startsWith("POST_COMPOSE_R9:EVALUATOR:1") ? down() : undefined));
+    const { store, written, held } = storeOf();
+    const served = await copyOf({ store, script: noCheck }).run();
+    expect(served.served.checked).toBe(false);
+    expect(written[0]!.endGame.unchecked).toBe(true);
+    expect(served.endGame).toEqual(held.endGame);
+    expect(served.endGame.unchecked).toBe(true);
+    // Its text says nothing of it: what a page should say is not decided.
+    const { unchecked: _mark, ...same } = served.endGame;
+    expect(served.segments.map((segment) => segment.text)).toEqual([...endGamePlainTexts(same)]);
+    // Read back by the next copy, it still says so.
+    expect((await copyOf({ store }).run()).endGame.unchecked).toBe(true);
+    const backup = await copyOf({ script: says((key) => (key === "POST_COMPOSE_R9:EVALUATOR:1" ? down() : undefined)) }).run();
+    expect(backup.served.checked).toBe(true);
+    expect(backup.endGame).not.toHaveProperty("unchecked");
   });
 
   it("makes exactly the most calls the price counts: three on Free, six with two attackers, seven with three", async () => {
@@ -459,6 +478,16 @@ describe("runEndGame", () => {
       await copy.run();
       expect([plan, copy.requests.length]).toEqual([plan, calls]);
     }
+  });
+
+  it("serves the very structure and texts its row reads back as, also with a space at the edge of what it holds", async () => {
+    // A page's title cut after a space, on an example the answer neither uses nor sets aside.
+    const packs = debateWebPacks([pack("b1", [[page("p1", { title: "A panettone recipe cut after a word " }), [example("One", 600)]]])]);
+    const { store, held } = storeOf();
+    const served = await copyOf({ store, over: { packs, askedFor: ` ${ASKED_FOR} ` } }).run();
+    expect(held.endGame!.open.map((item) => item.text)).toContain("A panettone recipe cut after a word");
+    expect(served.endGame).toEqual(held.endGame);
+    expect(served.segments.map((segment) => segment.text)).toEqual([...endGamePlainTexts(held.endGame!)]);
   });
 
   it("reads a stored answer back and asks nobody, with the same segments and the same reference", async () => {

@@ -702,11 +702,9 @@ export const REPORT_STORY_V4_SEALED_CONTRACTS: readonly PromptContract[] = Objec
 /* ----------------------------------------------------------------- the call sites */
 
 /**
- * GRAPHIC (report-graphics.ts): the one call after the story, round 1 only, on a private debate's report only. RESULT and RESULT_REPAIR
- * (intent first, part 3a, Task 8): after a dig, the result built again and its one repair, round 1 only, a main-answer update's only
- * (`answerUpdateCallSiteKey`); no report or public report asks them.
+ * GRAPHIC (report-graphics.ts): the one call after the story, round 1 only, on a private debate's report only.
  */
-export type ReportSite = "ANSWER" | "ANSWER_ASKED" | "ANSWER_CHECK" | "STORY" | "STORY_CHECK" | "GRAPHIC" | "RESULT" | "RESULT_REPAIR";
+export type ReportSite = "ANSWER" | "ANSWER_ASKED" | "ANSWER_CHECK" | "STORY" | "STORY_CHECK" | "GRAPHIC";
 /**
  * `INVESTIGATION_REPORT:{site}:{round}` on the story lane, rounds 1 to 4 (two rounds, then the backup writer's two): the
  * writers are SYNTHESIZER calls, the checkers EVALUATOR calls. Every call names the investigation's ROOT run; its money is
@@ -716,41 +714,30 @@ export const INVESTIGATION_REPORT_CALL_SITE = /^INVESTIGATION_REPORT:(?:(ANSWER|
 export const INVESTIGATION_REPORT_CALL_SITE_PREFIX = "INVESTIGATION_REPORT:";
 export const INVESTIGATION_REPORT_LAST_ROUND = 4 as const;
 const REPORT_SITE_ROLES = Object.freeze({
-  ANSWER: "SYNTHESIZER", ANSWER_ASKED: "SYNTHESIZER", ANSWER_CHECK: "EVALUATOR", STORY: "SYNTHESIZER", STORY_CHECK: "EVALUATOR", GRAPHIC: "SYNTHESIZER",
-  RESULT: "SYNTHESIZER", RESULT_REPAIR: "SYNTHESIZER"
+  ANSWER: "SYNTHESIZER", ANSWER_ASKED: "SYNTHESIZER", ANSWER_CHECK: "EVALUATOR", STORY: "SYNTHESIZER", STORY_CHECK: "EVALUATOR", GRAPHIC: "SYNTHESIZER"
 } as const);
 /** The owner's thinking-table step each site runs at (packages/providers preview-thinking.ts). */
 export const INVESTIGATION_REPORT_THINKING_STEPS = Object.freeze({
-  ANSWER: "answer_writer", ANSWER_ASKED: "answer_writer", ANSWER_CHECK: "answer_checker", STORY: "story_writer", STORY_CHECK: "story_checker", GRAPHIC: "report_graphic",
-  RESULT: "answer_writer", RESULT_REPAIR: "answer_writer"
+  ANSWER: "answer_writer", ANSWER_ASKED: "answer_writer", ANSWER_CHECK: "answer_checker", STORY: "story_writer", STORY_CHECK: "story_checker", GRAPHIC: "report_graphic"
 } as const);
 
 /**
  * R22 decisions 3 and 4: the automatic main-answer update runs `writeOverallAnswer`, the report's own answer step (never a copy of its
  * prompts); its sites are its own only so the gateway charges them as ANSWER_UPDATE on the triggering dig's run, never walled.
  */
-export const ANSWER_UPDATE_CALL_SITE = /^ANSWER_UPDATE:(?:(ANSWER|ANSWER_ASKED|ANSWER_CHECK):([1-4])|(RESULT|RESULT_REPAIR):1)$/u;
+export const ANSWER_UPDATE_CALL_SITE = /^ANSWER_UPDATE:(ANSWER|ANSWER_ASKED|ANSWER_CHECK):([1-4])$/u;
 export const ANSWER_UPDATE_CALL_SITE_PREFIX = "ANSWER_UPDATE:" as const;
-/** Intent first, part 3a, Task 8: the sites only a main-answer update asks (the result built again after a dig, and its repair). */
-const ANSWER_UPDATE_ONLY_SITES: ReadonlySet<ReportSite> = new Set<ReportSite>(["RESULT", "RESULT_REPAIR"]);
 
 /** The role an answer-update call site carries, or null for any other key. */
 export function answerUpdateCallSiteRole(callSiteKey: string): "SYNTHESIZER" | "EVALUATOR" | null {
   return readWithBackupCheckerKey(callSiteKey, (key) => {
     const site = ANSWER_UPDATE_CALL_SITE.exec(key);
-    return site === null ? null : REPORT_SITE_ROLES[(site[1] ?? site[3]) as ReportSite];
+    return site === null ? null : REPORT_SITE_ROLES[site[1] as ReportSite];
   }, (role) => role === "EVALUATOR");
 }
 
-/**
- * The answer update's call site for a report site and round. Part 3a, Task 8: RESULT and RESULT_REPAIR are round 1 only
- * (`ANSWER_UPDATE:RESULT:1`, `ANSWER_UPDATE:RESULT_REPAIR:1`).
- */
+/** The answer update's call site for a report site and round. */
 export function answerUpdateCallSiteKey(site: ReportSite, round: number): string {
-  if (ANSWER_UPDATE_ONLY_SITES.has(site)) {
-    if (round !== 1) throw new TypedDomainError("INVESTIGATION_REPORT_ROUND_INVALID", "A rebuilt result and its repair are round 1 only");
-    return `${ANSWER_UPDATE_CALL_SITE_PREFIX}${site}:1`;
-  }
   return investigationReportCallSiteKey(site, round).replace(INVESTIGATION_REPORT_CALL_SITE_PREFIX, ANSWER_UPDATE_CALL_SITE_PREFIX);
 }
 
@@ -771,8 +758,6 @@ export function publicReportCallSiteKey(site: ReportSite, round: number): string
 }
 
 export function investigationReportCallSiteKey(site: ReportSite, round: number): string {
-  // Part 3a, Task 8: the rebuilt result's sites are a main-answer update's alone.
-  if (ANSWER_UPDATE_ONLY_SITES.has(site)) throw new TypedDomainError("INVESTIGATION_REPORT_ROUND_INVALID", "A rebuilt result is a main-answer update's only");
   if (!Number.isInteger(round) || round < 1 || round > (site === "GRAPHIC" ? 1 : INVESTIGATION_REPORT_LAST_ROUND)) {
     throw new TypedDomainError("INVESTIGATION_REPORT_ROUND_INVALID", "A report round is 1 to 4");
   }
@@ -1081,20 +1066,10 @@ const ANSWER_UPDATE_RULES: StepRules<ReportAnswerDraft> = Object.freeze({
   ...ANSWER_RULES, checker: AnswerUpdateCheckReplySchema as unknown as z.ZodType<CheckerVerdict>
 });
 /**
- * Intent first, part 3a (plan decision 4): the material field that holds the result the person asked for (its text, `debateResultText`),
- * and the part a check told of it may name (result-prompts.ts, the forms of report.answer-check.result.v1 and answer-update-check.result.v1).
+ * The end game, stage 1: the material field that holds the thing the person asked for (its text, `endGameText`), which the report opens
+ * with. The approved words of report.answer.*.end-game.v1 and report.answer-check.end-game.v1 name it.
  */
-export const ANSWER_RESULT_FIELD = "result" as const;
-export const ANSWER_RESULT_PART = "result" as const;
-/** The checks told of the result: today's verdicts, with the part "result" too. */
-export const ReportAnswerCheckResultReplySchema = checkerReply([...REPORT_ANSWER_PARTS, ANSWER_RESULT_PART], false);
-export const AnswerUpdateCheckResultReplySchema = checkerReply([...ANSWER_UPDATE_PARTS, ANSWER_RESULT_PART], false);
-const ANSWER_RESULT_RULES: StepRules<ReportAnswerDraft> = Object.freeze({
-  ...ANSWER_RULES, checker: ReportAnswerCheckResultReplySchema as unknown as z.ZodType<CheckerVerdict>
-});
-const ANSWER_UPDATE_RESULT_RULES: StepRules<ReportAnswerDraft> = Object.freeze({
-  ...ANSWER_RULES, checker: AnswerUpdateCheckResultReplySchema as unknown as z.ZodType<CheckerVerdict>
-});
+export const ANSWER_ASKED_FOR_FIELD = "answer_asked_for" as const;
 const STORY_RULES: StepRules<ReportStoryDraft> = Object.freeze({
   draft: ReportStoryReplySchema, issues: reportStoryIssues, checker: ReportStoryCheckReplySchema as unknown as z.ZodType<CheckerVerdict>,
   misleadingOf: (verdict) => !verdict.satisfied && verdict.misleading === true
@@ -1207,11 +1182,6 @@ export type OverallAnswerWritten = ReportStepWritten<ReportAnswerDraft> & Readon
   material: ReportCallMaterial;
   /** The artifact of the reply that asked, when the writer asked. */
   askArtifactRef: string | null;
-  /**
-   * Intent first, part 3a (decision 4): the problem of the check's verdict that named the part "result" (the answer then stands as
-   * written, and the result's builder repairs it once); null when no check named it, and always with no result.
-   */
-  resultObjection: string | null;
 }>;
 
 export type ReportWritten = Readonly<{
@@ -1248,11 +1218,6 @@ type StepCall<D> = Readonly<{
    * own failure is the only try its watch needs to read.
    */
   notCheckedWhen?: (error: unknown) => boolean;
-  /**
-   * Intent first, part 3a (decision 4): a check told of the result may name the part "result". Such a verdict ends the loop as satisfied
-   * (the answer stands as written: its writer may not touch the result) and its problem is handed here. Absent: no part "result".
-   */
-  onResultObjection?: (problem: string) => void;
 }>;
 
 /** The writer's one ask, as one step's calls see it: what it may name now, and what asking does. */
@@ -1401,14 +1366,6 @@ async function writeStep<D>(call: StepRun, step: StepCall<D>): Promise<ReportSte
     const decided = decide(result.content, accepted.reply, step.rules.checker, () => [], undefined);
     if (decided.value === null) throw new TypedDomainError("INVESTIGATION_REPORT_CHECKER_CONTENT_INVALID", decided.classification.parseStatus);
     const verdict = decided.value;
-    // A verdict naming the part "result" with no problem text (the reply form never lets one through) is no objection to hand to the
-    // result's repair: it is read as any other objection, so the repair is never asked with an empty finding.
-    const resultProblem = verdict.problem?.trim() ?? "";
-    if (!verdict.satisfied && verdict.part === ANSWER_RESULT_PART && step.onResultObjection !== undefined && resultProblem !== "") {
-      step.onResultObjection(resultProblem);
-      return { artifactRef: result.rawArtifactRef, callSiteKey: request.callSiteKey, lineage: lineageOf(result, maker.providerRef),
-        verdict: Object.freeze({ satisfied: true, objection: null, misleading: false }) };
-    }
     const loopVerdict: StoryLoopVerdict = Object.freeze({
       satisfied: verdict.satisfied,
       objection: verdict.satisfied ? null : JSON.stringify({ part: verdict.part, problem: verdict.problem }),
@@ -1445,14 +1402,11 @@ async function writeStep<D>(call: StepRun, step: StepCall<D>): Promise<ReportSte
 export type OverallAnswerCall = Omit<ReportRunCall, "free" | "storyLanguageCheck"> & Readonly<{
   update?: true;
   /**
-   * Intent first, part 3a (decisions 4 and 9): the material holds the result the person asked for (`ANSWER_RESULT_FIELD`, after the
-   * dossier's shared fields): the writer asks the variant told of it (wording L: report.answer.result.v1, or answer-update.result.v1 and
-   * their follow-up and later versions) and the check the variant that may name the part "result" (wording N). Absent: today's, byte
-   * for byte.
+   * The end game, stage 1, a report's answer only (never an update's): the material holds the thing the person asked for
+   * (`ANSWER_ASKED_FOR_FIELD`, after the dossier's shared fields), so the writer and the check each ask the version of today's contract that
+   * is told of it (report.answer.end-game.v1 with its follow-up and later versions, report.answer-check.end-game.v1). Absent: today's.
    */
-  result?: true;
-  /** false: the writer is told of the result, the check is today's, over today's material (the report's answer, decision 10). */
-  checkResult?: false;
+  endGame?: true;
 }>;
 
 /**
@@ -1469,30 +1423,23 @@ export async function writeOverallAnswer(call: OverallAnswerCall,
   notCheckedWhen?: (error: unknown) => boolean): Promise<OverallAnswerWritten> {
   let material = call.material;
   let askArtifactRef: string | null = null;
-  let resultObjection: string | null = null;
-  // Intent first, part 3a: the variants told of the result are built from these contracts' own words (result-prompts.ts imports this
-  // file), so they are read once both files have loaded; with no result nothing is read and today's contracts are asked.
-  const told = call.result === true ? await import("./result-prompts.js") : null;
-  const checkTold = told !== null && call.checkResult !== false;
+  // The contracts told of the end game are built from this file's own (end-game-prompts.ts imports it), so they are read once both files
+  // have loaded; without an end game nothing is read and today's contracts are asked.
+  const told = call.endGame === true && call.update !== true ? await import("./end-game-prompts.js") : null;
   const followUps = call.material.index.cardRefs.length > 0;
   const written = await writeStep<ReportAnswerDraft>(call, {
     writerSite: "ANSWER", checkerSite: "ANSWER_CHECK",
     // The v6 writers and the v5 check, goal or not: their goal and purpose lines speak only when the question says so. The line on
     // the follow-up debates is sent only when the material holds them.
-    writerContract: told !== null
-      ? (call.update === true ? told.answerUpdateResultContract({ followUps, later: call.later }) : told.reportAnswerResultContract({ followUps, later: call.later }))
+    writerContract: told !== null ? told.reportAnswerEndGameContract({ followUps, later: call.later })
       : call.update === true ? answerUpdateV1Contract({ followUps, later: call.later }) : reportAnswerV6Contract({ followUps, later: call.later }),
     // An update's own check reads what moved and the dig's result too, and may name those parts.
-    checkerContract: checkTold
-      ? (call.update === true ? told.ANSWER_UPDATE_CHECK_RESULT_PROMPT_CONTRACT : told.REPORT_ANSWER_CHECK_RESULT_PROMPT_CONTRACT)
+    checkerContract: told !== null ? told.REPORT_ANSWER_CHECK_END_GAME_PROMPT_CONTRACT
       : call.update === true ? ANSWER_UPDATE_CHECK_V1_PROMPT_CONTRACT : REPORT_ANSWER_CHECK_V5_PROMPT_CONTRACT,
-    rules: checkTold ? (call.update === true ? ANSWER_UPDATE_RESULT_RULES : ANSWER_RESULT_RULES) : call.update === true ? ANSWER_UPDATE_RULES : ANSWER_RULES,
+    rules: call.update === true ? ANSWER_UPDATE_RULES : ANSWER_RULES,
     ...(call.update === true ? { partsLanguageCheck: call.answerLanguageCheck } : {}),
-    ...(checkTold ? { onResultObjection: (problem: string) => { resultObjection = problem; } } : {}),
     writerMaterial: () => material.answerWriter,
-    // Today's check (`checkResult: false`) reads today's material: the result's field is not given to it.
-    checkerMaterialOf: (candidate) => told !== null && !checkTold
-      ? Object.freeze(material.answerCheckerOf(candidate).filter((entry) => entry.name !== ANSWER_RESULT_FIELD)) : material.answerCheckerOf(candidate),
+    checkerMaterialOf: (candidate) => material.answerCheckerOf(candidate),
     index: () => material.index,
     asking: {
       askable: () => material.deeper?.names ?? null,
@@ -1505,16 +1452,16 @@ export async function writeOverallAnswer(call: OverallAnswerCall,
     writerBound: INVESTIGATION_REPORT_POLICY.answerBound, writerLanguageCheck: call.answerLanguageCheck,
     ...(notCheckedWhen === undefined ? {} : { notCheckedWhen })
   });
-  return Object.freeze({ ...written, material, askArtifactRef, resultObjection });
+  return Object.freeze({ ...written, material, askArtifactRef });
 }
 
 /**
  * The report's two checked steps: the answer, then (only over a served answer) the story. Never throws for a provider, a
  * refused call or the closing's ceiling: a step that stops keeps its last checked draft (READY_WITH_RESERVATION) or ends
- * FAILED, as the story loop does. Intent first, part 3a, Task 8 (decision 10): `result` and `checkResult` reach the answer's step
- * (`writeOverallAnswer`): the report of a result debate asks its answer told of the result and checks it with today's check.
+ * FAILED, as the story loop does. The end game, stage 1: `endGame` reaches the answer's step (`writeOverallAnswer`); the story is told as
+ * today.
  */
-export async function writeInvestigationReport(call: ReportRunCall & Pick<OverallAnswerCall, "result" | "checkResult">): Promise<ReportWritten> {
+export async function writeInvestigationReport(call: ReportRunCall & Pick<OverallAnswerCall, "endGame">): Promise<ReportWritten> {
   const lastRound = Math.min(storyLoopLastRound(), INVESTIGATION_REPORT_LAST_ROUND);
   if (!Number.isInteger(call.maxRounds) || call.maxRounds < 1 || 2 * call.maxRounds > lastRound) {
     throw new TypedDomainError("INVESTIGATION_REPORT_ROUNDS_INVALID", "A report step runs 1 or 2 rounds, and the backup's after them");

@@ -122,7 +122,7 @@ const ask = (extra: Partial<AskRequest> = {}): AskRequest => ({ question_line: Q
 const LOCK: QuestionLanguageLock = Object.freeze({ language: { code: "sr-Latn", name: "Serbian (Latin script)" }, source: "ELD_SITE", siteLanguage: "ro",
   rewriteAccepted: false, originalQuestionLine: null, trace: { eld: { code: "sr", reliable: true, confident: true }, fast: null, contractHash: null },
   recordCode: "ELD_SITE", localReason: null });
-// Final review I2 (ruling L-SHAPED-ONLY): one maker, so admission mints no shape receipt (resolveDebateShape needs two).
+/** One company's models only: an ask without a start is refused. */
 const ONE_MAKER_PANEL = PANEL.map((seat) => Object.freeze({ ...seat, maker: "maker:0" as const }));
 const OFFER = { check_ref: "a.b", main_language: { code: "ro", name: "Romanian" },
   languages_seen: [{ code: "ro", name: "Romanian" }, { code: "en", name: "English" }], proposed_question: "Ar trebui România să adopte euro sau să aștepte?" };
@@ -168,6 +168,10 @@ function arrangeWith(input: Readonly<{ policy: boolean; port?: QuestionLanguageP
   return { application, started };
 }
 
+/** A composition whose receipt carries no debate shape, whatever the panel. */
+const NO_SHAPE_RECEIPT: Partial<RunCreationSettings> = Object.freeze({
+  resolveEnvelopeBasis: async ({ depthParams, panelSize, backupSequencesProvisioned }: Parameters<RunCreationSettings["resolveEnvelopeBasis"]>[0]) =>
+    computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize, depth: Number(depthParams.depth), backupSequencesProvisioned }) });
 const TODAYS_ASK_CONTRACT_KEYS = ["decision_scope", "steering_presets", "steering_annotations", "critic_unavailable_cap"];
 
 afterEach(() => { vi.restoreAllMocks(); });
@@ -217,14 +221,25 @@ describe("submit with the question-language step (question-language spec 2026-10
     expect(started[0]!.askContract).toMatchObject({ question_language: { code: "sr-Latn", source: "ELD_SITE" } });
   });
 
-  // Final review I2, ruling L-SHAPED-ONLY: the lock is stored only when admission minted a shape receipt. A one-maker
-  // run has none, so the runner argues it with today's directive and today's reply check: it must store today's guess.
-  it("ruling L-SHAPED-ONLY: one maker (no shape minted) stores today's guess and today's four keys, on both startRun paths", async () => {
+  it("one company's models only, no start: refused as the plan's AIs not available, on both startRun paths, and nothing is started", async () => {
+    for (const room of [undefined, startingRoom()]) {
+      const { application, started } = arrangeWith({ policy: true, port: { decide: async () => LOCK }, resolveDiscoveredPanel: async () => ONE_MAKER_PANEL,
+        ...(room === undefined ? {} : { room }) });
+      await expect(application.submit(ask({ site_language: "ro" }), serverSession, serverPrincipal))
+        .rejects.toMatchObject({ name: "AskRefusal", code: "ASK_PLAN_TIER_MODEL_UNAVAILABLE" });
+      expect(started).toEqual([]);
+      vi.restoreAllMocks();
+    }
+  });
+
+  // Final review I2, ruling L-SHAPED-ONLY: the lock is stored only when admission minted a shape receipt. A run whose
+  // receipt has none is argued by the runner with today's directive and today's reply check: it must store today's guess.
+  it("ruling L-SHAPED-ONLY: a receipt with no shape stores today's guess and today's four keys, on both startRun paths", async () => {
     for (const room of [undefined, startingRoom()]) {
       const path = room === undefined ? "today's path" : "the room's path";
       const roomDecide = room === undefined ? undefined : vi.spyOn(room, "decide");
       const decide = vi.fn(async () => LOCK);
-      const { application, started } = arrangeWith({ policy: true, port: { decide }, resolveDiscoveredPanel: async () => ONE_MAKER_PANEL,
+      const { application, started } = arrangeWith({ policy: true, port: { decide }, extra: NO_SHAPE_RECEIPT,
         ...(room === undefined ? {} : { room }) });
       await application.submit(ask({ site_language: "ro" }), serverSession, serverPrincipal);
       expect(decide, path).toHaveBeenCalledTimes(1);
@@ -241,7 +256,7 @@ describe("submit with the question-language step (question-language spec 2026-10
     const original = "Ar trebui România să adopte the euro?";
     const rewritten: QuestionLanguageLock = Object.freeze({ ...LOCK, source: "CHOICE", recordCode: "CHOICE", rewriteAccepted: true,
       originalQuestionLine: original, trace: { eld: null, fast: null, contractHash: "hash" } });
-    const { application, started } = arrangeWith({ policy: true, port: { decide: async () => rewritten }, resolveDiscoveredPanel: async () => ONE_MAKER_PANEL });
+    const { application, started } = arrangeWith({ policy: true, port: { decide: async () => rewritten }, extra: NO_SHAPE_RECEIPT });
     await application.submit(ask({ question_language_choice: { check_ref: "a.b", choice: "USE_REWRITE", original_question_line: original } }),
       serverSession, serverPrincipal);
     expect(started[0]!.questionLine).toBe(Q);

@@ -219,19 +219,21 @@ import {
 } from "@debateai/contract";
 // V4 start step, Task 54: each path's answer so far, the main answer's trust word and label, and the points' trust words.
 import {
-  cutQuoteAtWordEdge, mainAnswerTrustWordOf, purposeLinesMaterial, trustOfPoint, type PathOutcome, type TrustWord
+  cutQuoteAtWordEdge, mainAnswerTrustWordOf, oneCompanyMainTrustWordOf, purposeLinesMaterial, trustOfPoint, type PathOutcome, type TrustWord
 } from "@debateai/contract";
 import { LivenessRepository, verdictDerivationOfPaths } from "@debateai/serve";
 import { storyLengthField, withoutStoryNodeIds } from "@debateai/story";
 import {
-  PATH_OUTCOME_FAILED, pathCopyStops, pathInvestigationShares, pathOutcomeSubjectOf, pathOutcomesJobFor, pathReviewFactsOf, pathRunInvestigationsOf, oneCompanyFinalSeatsOf, oneCompanyTrustWord, pathsFinalSeatsOf,
+  PATH_OUTCOME_FAILED, pathCopyStops, pathInvestigationShares, pathOutcomeSubjectOf, pathOutcomesJobFor, pathReviewFactsOf, pathRunInvestigationsOf, oneCompanyFinalSeatsOf, pathsFinalSeatsOf,
   runPathChains, runPathOutcomeFor, type PathOutcomesJob, type PathOutcomesPath, type PathOutcomesSeat
 } from "./path-outcomes.js";
+import { trustRulePointOf } from "./trust-words.js";
+import { writerPointsOf, writerTrustOf } from "./writer-trust.js";
 import { PATHS_MAIN_ANSWER_SUBJECT, pathsGoalStated, runPathsMainAnswer, type PathsDossierPath } from "./paths-main-answer.js";
 // The end game: in a debate that asks for a thing, the main answer is that thing.
 import {
-  END_GAME_LAST_TRY, END_GAME_STORED_MEANWHILE, END_GAME_WRITE_FAILED, endGameAnsweredBy, endGameAttackersFor, endGameKeysOfTurn, endGameLastTryOf,
-  endGameStoredMeanwhile, endGameTurnOf, ordinaryAnswerOnRecord, pageLinkReaderOf, runEndGame
+  END_GAME_LAST_TRY, END_GAME_STORED_MEANWHILE, END_GAME_UNEXPECTED_ERROR, END_GAME_WRITE_FAILED, endGameAnsweredBy, endGameAttackersFor,
+  endGameKeysOfTurn, endGameLastTryOf, endGameStoredMeanwhile, endGameTurnOf, ordinaryAnswerOnRecord, pageLinkReaderOf, runEndGame
 } from "./end-game.js";
 import { purposeLinesHarm, resultBriefOf, type EndGame } from "@debateai/contract";
 import { fitStoryPathsToTokenLine } from "./token-line.js";
@@ -6958,16 +6960,28 @@ export class WalkingSkeletonRunner {
       );
     }
     /**
-     * ONE COMPANY LEFT AT THE FIRST PICKUP. A path debate admitted with several companies (a v2 receipt without the one-company member)
-     * whose panel members that passed the probe above are all of one company (companies counted, so two models of one company are one)
-     * is stopped here, before any AI is asked: the person was never told it would run on one company's AIs. It is set aside with a
+     * ONE COMPANY LEFT AT THE FIRST PICKUP. A debate admitted with several companies, with paths or without (its stored panel's
+     * companies; under a scorecard's assignment its debater seats, no two of one company), whose members that passed the probe above are
+     * all of one company (companies counted, so two models of one company are one; a seat its runner-up saved is that runner-up's) is
+     * stopped here, before any AI is asked: the person was never told it would run on one company's AIs. It is set aside with a
      * waiver (the task's catch, ONE_COMPANY_AT_PICKUP), so none of their quota is counted, and they ask again. Only at the first
-     * pickup: a debate with any AI call on its record (an earlier copy's, answered or not) keeps today's rules for a company lost
-     * later. Every member absent was refused above, as before. No retry, no AI call.
+     * pickup: a debate with any AI call on its record (an earlier copy's, answered or not) stops the other way, below. Every member
+     * absent was refused above, as before. No retry, no AI call.
+     *
+     * ONE COMPANY LEFT AT A LATER PICKUP. The same debate, with an AI call on its record (its server restarted, its automatic retry or
+     * the person's Continue picked it up again), never ends as one company's lone answer: it stops here as a failure of ours
+     * (ONE_COMPANY_LEFT_LATER), before any AI is asked and before anything it saved is set aside. The task parks it for its one automatic
+     * retry, and a second stop is FAILED with Continue offered, so a copy that finds the other companies back goes on from what was
+     * saved, each call already answered replayed and never bought twice.
      */
-    if (shapeV2 !== null && !oneCompany && new Set(configuredMakers.map((member) => member.maker)).size === 1
-      && !(await runHasRecordedAiCall(this.pool, run.runId))) {
-      throw new TypedDomainError("ONE_COMPANY_AT_PICKUP", "Only one company's AIs were left when the path debate was first picked up");
+    const companiesOf = (members: readonly Readonly<{ maker: string }>[]): number => new Set(members.map((member) => member.maker)).size;
+    const companiesAdmitted = roleAssignment === null ? companiesOf(run.discoveredPanel) : roleAssignment.roles.POSITION.length;
+    const companiesLeft = assignedSeats === null ? companiesOf(configuredMakers) : assignedSeats.book.position.length;
+    if (!oneCompany && companiesAdmitted > 1 && companiesLeft === 1) {
+      if (!(await runHasRecordedAiCall(this.pool, run.runId))) {
+        throw new TypedDomainError("ONE_COMPANY_AT_PICKUP", "Only one company's AIs were left when the debate was first picked up");
+      }
+      throw new TypedDomainError("ONE_COMPANY_LEFT_LATER", "Only one company's AIs were left when the debate was picked up again");
     }
     // Role rotation: a debate is never refused because the AI chosen at Start for an answer role failed its check at pickup.
     // The role goes to a stand-in that passed its check: the SEALED register ref for that role first, when it is one of the
@@ -11569,10 +11583,13 @@ export class WalkingSkeletonRunner {
       const words = new Map<string, TrustWord>();
       const outcomes = new Map<string, string | null>();
       if (nodes.length === 0) return Object.freeze({ words, outcomes });
-      const rows = (await this.pool.query<{ node_id: string; relevant_as_of: Date; outcome: string | null }>(
-        `SELECT node.node_id::text AS node_id, node.relevant_as_of, review.outcome
+      const rows = (await this.pool.query<{ node_id: string; relevant_as_of: Date; outcome: string | null; writer_maker: string | null; checker_maker: string | null }>(
+        `SELECT node.node_id::text AS node_id, node.relevant_as_of, review.outcome, writer.maker AS writer_maker, checker.maker AS checker_maker
            FROM core.node AS node
-           LEFT JOIN LATERAL (SELECT outcome FROM ledger.node_review WHERE node_id = node.node_id ORDER BY at_seq DESC LIMIT 1) AS review ON true
+           LEFT JOIN LATERAL (SELECT outcome, review_raw_artifact_ref FROM ledger.node_review
+             WHERE node_id = node.node_id ORDER BY at_seq DESC LIMIT 1) AS review ON true
+           LEFT JOIN ledger.raw_artifact AS writer ON writer.raw_artifact_id = node.provenance_ref
+           LEFT JOIN ledger.raw_artifact AS checker ON checker.raw_artifact_id = review.review_raw_artifact_ref
           WHERE node.run_id = $1 AND node.node_id = ANY($2::uuid[])`, [run.runId, nodes.map((node) => node.nodeId)])).rows;
       const byId = new Map(nodes.map((node) => [node.nodeId.toLowerCase(), node] as const));
       const cited = webCitedExtractsOf(webPacks, nodes);
@@ -11583,8 +11600,8 @@ export class WalkingSkeletonRunner {
         outcomes.set(node.nodeId, row.outcome);
         const staleness = await liveness.readSubjectStaleness({ runId: run.runId, subjectKind: "NODE", subjectRef: row.node_id,
           relevantAsOf: row.relevant_as_of });
-        const placed = trustOfPoint({ review: row.outcome === null ? null : { outcome: row.outcome }, staleness_state: staleness.state,
-          way_of_knowing: node.wayOfKnowing, looked_up_checked: node.wayOfKnowing === "LOOKED_UP" && cited.has(node.nodeId) },
+        const placed = trustOfPoint(trustRulePointOf({ wayOfKnowing: node.wayOfKnowing, outcome: row.outcome, staleness: staleness.state,
+          writerMaker: row.writer_maker, checkerMaker: row.checker_maker }, node.wayOfKnowing === "LOOKED_UP" && cited.has(node.nodeId)),
           { free: pathsFree, fell: false, oneCompany });
         if (placed.trust !== null) words.set(node.nodeId, placed.trust);
       }
@@ -12378,8 +12395,14 @@ export class WalkingSkeletonRunner {
     });
     // V4 start step, Task 54 (spec §4.3): a path debate's label is code's, from its main answer's trust word, the weakest its paths'
     // words hold, in the person's path order (`mainAnswerTrustWordOf`); no judge and no ladder chose it. It rides the receipt below.
+    // In a debate one company wrote, a path's word may be withheld, so it is asked whether its points were checked
+    // (`oneCompanyMainTrustWordOf`), as the served answer asks (packages/serve branches.ts).
+    const oneCompanyChecked: ReadonlySet<string> | null = !oneCompany || pathOutcomes === null || pathsRunPaths === null ? null
+      : new Set((await this.#judgements.readReviewedNodeIds(run.runId)).map((nodeId) => nodeId.toLowerCase()));
     const pathsMainTrust = pathOutcomes === null || pathsRunPaths === null ? null
-      : oneCompanyTrustWord(mainAnswerTrustWordOf(pathsRunPaths.map((path) => pathOutcomes!.get(path.pathId)?.trust ?? null)), oneCompany);
+      : oneCompanyChecked !== null ? oneCompanyMainTrustWordOf(pathsRunPaths.map((path) => pathOutcomes!.get(path.pathId) ?? null),
+        oneCompanyChecked.size > 0)
+        : mainAnswerTrustWordOf(pathsRunPaths.map((path) => pathOutcomes!.get(path.pathId)?.trust ?? null));
     // Engine 2 (spec 2026-10-15 §4.4; R2b): a path debate's label is its paths' (above); every other debate's is the comparing
     // judges', rung 5. One of the two is always here: a path debate's chains always end with their outcomes, and every other
     // debate has its judges. Neither is a code defect, refused typed: no label is ever derived from T11's ladder here.
@@ -13103,7 +13126,10 @@ export class WalkingSkeletonRunner {
         const paths: readonly PathsDossierPath[] = pathsRunPaths!.map((path) => {
           const jobPath = pathJobPaths.get(path.pathId);
           return Object.freeze({ pathId: path.pathId, rootNodeId: jobPath?.rootNodeId ?? null, title: path.title, question: path.question,
-            ownWords: path.ownWords, outcome: outcomes.get(path.pathId) ?? null, points: jobPath?.points ?? [], sources: jobPath?.sources ?? [] });
+            ownWords: path.ownWords, outcome: outcomes.get(path.pathId) ?? null,
+            // How sure the calls may sound: in a one-company debate never surer than "Still argued" on a checked point (writer-trust.ts).
+            points: oneCompanyChecked === null ? jobPath?.points ?? [] : writerPointsOf(jobPath?.points ?? [], oneCompanyChecked),
+            sources: jobPath?.sources ?? [] });
         });
         let main: Awaited<ReturnType<typeof runPathsMainAnswer>> | null = null;
         const mainAnswerWords = lengthGuidance?.steps.answer_writer ?? pathsShape!.answerWords;
@@ -13134,9 +13160,9 @@ export class WalkingSkeletonRunner {
          * THE END GAME (./end-game.ts): in a debate that asks for a thing, that thing is the main answer, on the main answer's own calls and
          * its own money. Nobody could write it, or no two AIs are there to: the debate stops with END_GAME_WRITE_FAILED before anything is
          * served, a stop of ours, so it is tried again and can be carried on, since waiting can cure it. When no further try is possible
-         * (`endGameLastTryOf`) it takes the main answer below, its end game's failed calls the site's, and ends at worst in its paths' own
-         * lines. A debate whose receipt holds no end game (one started before it) or whose purpose lines name no thing takes the main answer
-         * below, as ever; so does one too wide for the end game (null: nobody was asked and nothing is stored). So it always gets an answer;
+         * (`endGameLastTryOf`), whatever failed, a fault of ours included, it takes the main answer below, its end game's failed calls the
+         * site's, and ends at worst in its paths' own lines. A debate whose receipt holds no end game (one started before it) or whose purpose
+         * lines name no thing takes the main answer below, as ever; so does one too wide for the end game (null: nobody was asked and nothing is stored). So it always gets an answer;
          * without an end game its story is told of no answer asked for either.
          */
         const endGameAttackers = pathsShape?.endGameAttackers;
@@ -13146,10 +13172,17 @@ export class WalkingSkeletonRunner {
         const writesEndGame = endGameAttackers !== undefined && endGameBrief !== null && endGameAskedFor !== undefined;
         if (writesEndGame) {
           const began = await settings.pathResults!.readEndGameTurn(run.runId);
-          const calls = await mainAnswerCallsOnce();
+          const endsCopy = (error: unknown): boolean => endsThisCopy(error) || keepAliveStop(error) || isMonthPausedStop(error);
+          // An earlier copy already went on to the main answer below and got it answered: that answer is the one to finish. The end game is not
+          // asked again, though the calls handed to the site then no longer count and the ceiling reads as open: it would use up what the
+          // answer's own check needs, at the person's cost.
+          let ordinary = false;
           try {
+            const calls = await mainAnswerCallsOnce();
             if (pathsFinalSeats === null) throw new TypedDomainError(END_GAME_WRITE_FAILED, "The debate has no writer and checker for its answer");
-            const endsCopy = (error: unknown): boolean => endsThisCopy(error) || keepAliveStop(error) || isMonthPausedStop(error);
+            // An end game already stored is the debate's answer all the same: `runEndGame` reads it first and asks nobody.
+            ordinary = ordinaryAnswerOnRecord(calls.mainAnswerBook) && await pathsStops.store.readEndGame(run.runId, "first") === null;
+            if (ordinary) throw new TypedDomainError(END_GAME_WRITE_FAILED, "The debate's ordinary answer is already on record");
             const answeredBy = endGameAnsweredBy(calls.mainAnswerBook);
             const turn = endGameTurnOf(answeredBy, began.turn);
             endGame = await runEndGame({ runId: run.runId, free: pathsFree, answerWords: mainAnswerWords, question: pathsQuestion, paths,
@@ -13163,14 +13196,17 @@ export class WalkingSkeletonRunner {
               turn, answeredBy, waiveTurn: waiveMainAnswerCall, store: pathsStops.store, endsCopy });
             pathsStops.throwIfStopped();
           } catch (error) {
-            if (!(error instanceof TypedDomainError) || error.code !== END_GAME_WRITE_FAILED) throw error;
+            const code = error instanceof TypedDomainError ? error.code : null;
+            if (endsCopy(error) || code === "PRIVATE_CONTENT_ERASED") throw error;
             pathsStops.throwIfStopped();
-            const lastTry = await endGameLastTryOf(began, () => this.#budget.assertModelAttemptAllowed(run.runId, "SERVE"));
+            const lastTry = ordinary ? "ORDINARY_ANSWER_ON_RECORD" as const
+              : await endGameLastTryOf(began, () => this.#budget.assertModelAttemptAllowed(run.runId, "SERVE"));
             if (lastTry === null) throw error;
+            if (code !== END_GAME_WRITE_FAILED) pathsLog(END_GAME_UNEXPECTED_ERROR, { runId: run.runId, code: pointInvestigationFailureCode(error) });
             pathsLog(END_GAME_LAST_TRY, { runId: run.runId, reason: lastTry, turn: began.turn });
             // The person pays the main answer below as a debate without an end game does, never the end game that gave them nothing. The first
             // turn's keys are the main answer's own: an earlier copy's answer there, on this same way out, stays theirs.
-            for (let turn = ordinaryAnswerOnRecord(calls.mainAnswerBook) ? 1 : 0; turn <= began.turn; turn += 1) {
+            for (let turn = ordinary ? 1 : 0; turn <= began.turn; turn += 1) {
               for (const key of endGameKeysOfTurn(turn)) await waiveMainAnswerCall(key);
             }
           }
@@ -14118,9 +14154,12 @@ export class WalkingSkeletonRunner {
       }
       if (pathOutcomes !== null && pathsSetStored !== null && storyWriter !== undefined && (answerCarriesLabel || floorRecorded)) {
         try {
-          const storyPaths = storyPathsInputOf({ set: pathsSetStored, outcomes: pathOutcomes, mainAnswer: finalSegments.map((segment) => segment.text),
+          // How sure the story may sound: a one-company debate's withheld words are no missing limit here (writer-trust.ts).
+          const told = oneCompanyChecked === null ? { outcomes: pathOutcomes, mainTrust: pathsMainTrust }
+            : writerTrustOf({ outcomes: pathOutcomes, pointsOf: (pathId) => pathJobPaths.get(pathId)?.points, checked: oneCompanyChecked });
+          const storyPaths = storyPathsInputOf({ set: pathsSetStored, outcomes: told.outcomes, mainAnswer: finalSegments.map((segment) => segment.text),
             // The thing the person asked for, when that is the main answer; none: today's story.
-            mainTrust: pathsMainTrust, gap: pathsGapRound, endGame: pathsServedEndGame });
+            mainTrust: told.mainTrust, gap: pathsGapRound, endGame: pathsServedEndGame });
           const disputed = new Set(await this.#judgements.readDisputedNodeIds(run.runId));
           const fitted = await fitStoryPathsToTokenLine({ ...storyPaths,
             // Task 54c (W1-5): the points the writer will send, each looked-up point with the extract it cites, so the extracts count in the fit.
@@ -14398,7 +14437,7 @@ export class WalkingSkeletonRunner {
       }
       if (error instanceof TypedDomainError && error.code === "ONE_COMPANY_AT_PICKUP") {
         /**
-         * A PATH DEBATE ADMITTED WITH SEVERAL COMPANIES THAT HAD ONE COMPANY LEFT AT ITS FIRST PICKUP: stopped before any AI was
+         * A DEBATE ADMITTED WITH SEVERAL COMPANIES THAT HAD ONE COMPANY LEFT AT ITS FIRST PICKUP: stopped before any AI was
          * asked, FAILED with `RUN_SET_ASIDE:ONE_COMPANY_AT_PICKUP` (the page reads this exact code for its own sentence) and the run's
          * OWNER_STOPPED waiver, on one transaction, so none of the person's quota is counted, the charges before Start included. It
          * is never continued nor reopened (the person asks again), and never retried: the task's catch writes nothing over it.

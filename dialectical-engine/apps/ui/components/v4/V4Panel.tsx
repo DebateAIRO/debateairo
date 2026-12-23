@@ -40,9 +40,13 @@ import {
 import { cardLabel, digQuestionIsAi } from "@/lib/v4/mapLooks";
 import { briefFallbackOf } from "@/lib/v4/digBrief";
 import { V4DigBrief } from "@/components/v4/V4DigBrief";
+import { textLangOf } from "@/components/debateTextLang";
+import { V4PathSettledList } from "@/components/v4/V4EndGame";
 import { V4KeepPrivateBox } from "@/components/v4/V4KeepPrivateBox";
 import { V4TypedTextNote } from "@/components/v4/V4TypedTextNote";
 import type { DigBriefWide } from "@/lib/v4/digBriefWide";
+import type { DigTypedWords } from "@/lib/v4/digUndo";
+import type { ReadPageAgain } from "@/lib/v4/pageRedraw";
 import { openPointPathOf, type DigBriefRequest } from "@debateai/contract";
 import {
   branchIsTheirs,
@@ -180,6 +184,10 @@ type PanelProps = Readonly<{
   openBrief?: Readonly<{ place: string; at: number }> | null;
   /** The block answered `openBrief`: the page clears it, so a block drawn again later does not open the brief again for the same press. */
   onBriefOpened?: () => void;
+  /** A brief was refused because this map of a public debate is out of date: the page reads it again and redraws (useDigQueue onPageChanged). */
+  onPageChanged?: ReadPageAgain;
+  /** The redrawn map no longer holds the place that brief was for: the reason, for the site's note, with what was typed in it. */
+  onBriefLeftBehind?: (target: DigTarget, message: string, typed: readonly DigTypedWords[]) => void;
   digBusy: boolean;
   /**
    * V4 screen review (3 Nov 2026), report-d2: while the report waits for digs or is written, every dig button here rests
@@ -779,6 +787,8 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
           shareLine={shareLine}
           {...((wide) => (wide === undefined ? {} : { wide }))(panel.digBriefWide?.(props.target))}
           refusalWords="MAP"
+          {...(panel.onPageChanged === undefined ? {} : { onPageChanged: panel.onPageChanged })}
+          onLeftBehind={(message, typed) => panel.onBriefLeftBehind?.(props.target, message, typed)}
           onStart={(choice) => {
             // Focus goes back to the dig button, as after a press of it: the dig's note returns focus there after an Undo.
             refocus.current = true;
@@ -1070,9 +1080,15 @@ function BranchAbout(props: Readonly<{ branch: V4Branch; catalog: MessageCatalog
   const own = branch.viewpoints.filter((viewpoint) => viewpoint.own);
   return (
     <>
-      <Section title={t(catalog, "v4.paths.asks")}>
-        <p className="m4PanelText" data-ai-generated={theirs ? undefined : "true"}>{branch.question}</p>
+      {/* In a debate whose answer is the thing asked for, the question is what the path decides, and what it settled follows. */}
+      <Section title={t(catalog, branch.decides === undefined ? "v4.paths.asks" : "v4.paths.decides")}>
+        <p className="m4PanelText" data-ai-generated={theirs ? undefined : "true"} {...textLangOf(branch.decides?.lang)}>{branch.question}</p>
       </Section>
+      {branch.decides === undefined || branch.decides.settled.length === 0 ? null : (
+        <Section title={t(catalog, "v4.paths.partSettled")}>
+          <V4PathSettledList decides={branch.decides} />
+        </Section>
+      )}
       {suggested.length === 0 ? null : (
         <Section title={t(catalog, "v4.paths.viewpoints")}>
           <ul className="mp-pChips m4PathViews">

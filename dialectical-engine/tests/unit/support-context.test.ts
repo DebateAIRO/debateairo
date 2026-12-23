@@ -124,7 +124,9 @@ describe("Support knowledge context", () => {
     // the version again.
     // 2026-12-16 (sign-in Google only): the owner signed the privacy-consent pair at 13 cookies again (the Apple sign-in
     // cookie left); its bytes, recovery rows and OWNER records moved the version.
-    expect(corpus.kbVersion).toBe("542cd0fbb495f887f961823958a63aa3f4fa39fa6d63f368bf136208e3e19caf");
+    // 2026-12-22: the owner signed the Romanian ai-transparency and product-identity texts, which say „IA" instead of
+    // "AI"; their bytes, recovery rows and OWNER records moved the version.
+    expect(corpus.kbVersion).toBe("c9a899181899f32bfdc67a32b6faa1c392eed725c0dff7ce9b555218d94ec124");
     expect(Object.isFrozen(corpus)).toBe(true);
     expect(Object.isFrozen(corpus.entries)).toBe(true);
 

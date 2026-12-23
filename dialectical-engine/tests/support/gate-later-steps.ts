@@ -21,8 +21,6 @@ export type LaterGateKind = "STORY_CHARTS" | "SUGGESTIONS" | "PATH_REWRITE_WRITE
   | "PATH_GAP" | "PATH_OUTCOME_WRITER" | "PATH_OUTCOME_CHECKER" | "STORY_PATHS" | "STORY_PATHS_CHECK"
   // The report PDF's graphics (design 2026-12-17).
   | "REPORT_GRAPHIC"
-  // Intent first, part 3a: the result the person asked to be given, its build, a tester's reply and its repair.
-  | "RESULT_BUILD" | "RESULT_TEST" | "RESULT_REPAIR"
   // The end game, stage 1: its writer, its check, an attack on it and its repair.
   | "END_GAME_WRITE" | "END_GAME_CHECK" | "END_GAME_ATTACK" | "END_GAME_REPAIR";
 
@@ -99,15 +97,6 @@ export const LATER_CONTRACT_KINDS: Readonly<Record<string, LaterGateKind>> = Obj
   "start.list.result.v1": "START_LIST",
   "web.plan-dig.result.v1": "WEB_DIG_PLAN", "web.read-all.result.v1": "WEB_READ_ALL", "web.read-top.result.v1": "WEB_READ_TOP",
   "path.outcome.result.v1": "PATH_OUTCOME_WRITER", "path.outcome-check.result.v1": "PATH_OUTCOME_CHECKER",
-  // Intent first, part 3a: the result's build, test and repair, each its own kind; the answer's, its check's, the update's, its check's
-  // and the story's variants told of the result keep the forms of the contracts they extend (a check's form only names one part more), so
-  // their kinds' defaults answer them.
-  "result.build.v1": "RESULT_BUILD", "result.test.v1": "RESULT_TEST", "result.repair.v1": "RESULT_REPAIR",
-  "report.answer.result.v1": "REPORT_ANSWER", "report.answer.follow-ups.result.v1": "REPORT_ANSWER", "report.answer.later.result.v1": "REPORT_ANSWER",
-  "report.answer.later.follow-ups.result.v1": "REPORT_ANSWER", "report.answer-check.result.v1": "REPORT_ANSWER_CHECK",
-  "answer-update.result.v1": "REPORT_ANSWER", "answer-update.follow-ups.result.v1": "REPORT_ANSWER", "answer-update.later.result.v1": "REPORT_ANSWER",
-  "answer-update.later.follow-ups.result.v1": "REPORT_ANSWER", "answer-update-check.result.v1": "REPORT_ANSWER_CHECK",
-  "story.paths.result.v1": "STORY_PATHS",
   // The end game, stage 1: the writing's four calls, each its own kind (after a dig the writer and the repair also say what moved, which
   // the kind's default reads from the contract id); the story, the report's answers and its check keep today's forms.
   "end-game.write.v1": "END_GAME_WRITE", "end-game.write.after-dig.v1": "END_GAME_WRITE", "end-game.check.v1": "END_GAME_CHECK",
@@ -301,12 +290,6 @@ export function laterStepContent(kind: LaterGateKind, chat: string, language: St
     }
     case "STORY_PATHS_CHECK": return JSON.stringify({ satisfied: true, misleading: false, objection: null,
       criteria: Object.fromEntries(STORY_PATHS_CHECK_CRITERIA.map((name) => [name, true])) });
-    // Intent first, part 3a: a result of one line resting on no page, nothing left out or disputed; a tester's one finding; the repair
-    // returns the same result and says what testing changed.
-    case "RESULT_BUILD": return JSON.stringify({ parts: [{ heading: null, lines: [prose.line] }], not_argued: [], still_argued: [], rests_on: [] });
-    case "RESULT_TEST": return JSON.stringify({ found: prose.change, why: prose.why, fix: prose.changed });
-    case "RESULT_REPAIR": return JSON.stringify({ parts: [{ heading: null, lines: [prose.line] }], not_argued: [], still_argued: [], rests_on: [],
-      testing_changed: prose.changed });
     // The end game, stage 1: an answer of one line that no ref is claimed for, every notebook entry given taken as used; the check finds no
     // gap and an attack nothing; the repair returns the same answer and says what checking changed. After a dig, nothing settled or left open.
     case "END_GAME_WRITE":

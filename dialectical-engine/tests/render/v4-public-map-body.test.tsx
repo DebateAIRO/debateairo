@@ -18,7 +18,8 @@ import { ContractHttpError } from "../../packages/contract/src/client.js";
 const lane = vi.hoisted(() => ({
   session: true as boolean,
   submit: vi.fn(),
-  refresh: vi.fn(),
+  /** The page's own read-and-redraw (PublicDebatePageClient). */
+  readPage: vi.fn(),
   readRun: vi.fn(),
   readRunAnswer: vi.fn(),
   // The dig's own check (GET /v1/runs/{id}/dig-check): not found, so a card says what it said before that read.
@@ -26,7 +27,7 @@ const lane = vi.hoisted(() => ({
   digBrief: vi.fn(async (): Promise<unknown> => ({ source: "NONE" })),
   phone: false
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: () => lane.refresh() }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: () => { throw new Error("the page reads itself again, never through the router"); } }) }));
 vi.mock("@/lib/api", async (original) => ({
   ...await original<Record<string, unknown>>(),
   validateSession: async () => {
@@ -50,6 +51,7 @@ vi.mock("@/lib/v4/useV4Ask", () => ({
 import { PublicDebateOverview } from "../../apps/ui/components/PublicDebateOverview.js";
 import { V4AnswerCard } from "../../apps/ui/components/v4/V4AnswerCard.js";
 import { resetDigUndo, DIG_UNDO_MS } from "../../apps/ui/lib/v4/digUndo.js";
+import { ReadPageAgainContext, type PageRedraw, type ReadPageAgain } from "../../apps/ui/lib/v4/pageRedraw.js";
 import { resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
 import { publicMapOf } from "../../apps/ui/lib/v4/publicMap.js";
 import { PUBLIC_ADDED_PATH_UPDATE_REF, PUBLIC_REF_FOUR_DAY, PUBLIC_REF_HOMEWORK, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
@@ -68,9 +70,10 @@ const flush = async (): Promise<void> => { await act(async () => { for (let i = 
 const click = async (target: HTMLElement): Promise<void> => { await act(async () => { target.click(); }); await flush(); };
 const panel = (): HTMLElement => host!.querySelector<HTMLElement>("[data-public-panel]")!;
 
+const readPageAgain: ReadPageAgain = (...args) => lane.readPage(...args) as Promise<PageRedraw>;
 const overview = (page: PublicDebate, withLane = true) => (
-  <PublicDebateOverview debate={page} catalog={PUBLIC} storyCatalog={PUBLIC} storyLocale="en" locale="en" onDetails={() => undefined} onRead={() => undefined}
-    {...(withLane ? { lane: LANE } : {})} />
+  <ReadPageAgainContext.Provider value={readPageAgain}><PublicDebateOverview debate={page} catalog={PUBLIC} storyCatalog={PUBLIC} storyLocale="en" locale="en" onDetails={() => undefined} onRead={() => undefined}
+    {...(withLane ? { lane: LANE } : {})} /></ReadPageAgainContext.Provider>
 );
 async function mount(page: PublicDebate, withLane = true): Promise<HTMLDivElement> {
   host = document.createElement("div");
@@ -80,7 +83,7 @@ async function mount(page: PublicDebate, withLane = true): Promise<HTMLDivElemen
   await flush();
   return host;
 }
-/** The page read again (the router's refresh): the same page drawn with what the server now says. */
+/** The page read again: the same page drawn with what the server now says. */
 async function redraw(page: PublicDebate): Promise<void> {
   await act(async () => root!.render(overview(page)));
   await flush();
@@ -100,7 +103,7 @@ beforeEach(() => {
   lane.phone = false;
   lane.submit = vi.fn(async () => ({ kind: "STARTED", runId: "99999999-9999-4999-8999-999999999999" }));
   lane.digBrief = vi.fn(async (): Promise<unknown> => ({ source: "NONE" }));
-  lane.refresh = vi.fn();
+  lane.readPage = vi.fn<ReadPageAgain>(async () => ({ kind: "DRAWN", openPlaces: [] }));
   lane.readRun = vi.fn(async () => ({ state: "RUNNING", hold_until: null }));
   lane.readRunAnswer = vi.fn(async () => { throw new Error("not settled"); });
   // A phone's width, when a test asks for it: the page's own media queries (up to 767 px, up to 1099 px, up to 1439 px).
@@ -363,7 +366,7 @@ describe("a dig on a still-argued point", () => {
     expect(change.textContent).not.toContain("Homework adds stress at home for young children.");
     expect([...card.querySelectorAll("ins")].map((mark) => mark.textContent)).toEqual(["Stress at home counts too."]);
     await click([...card.querySelectorAll("button")].find((one) => one.textContent === V4["v4.public.digCard.seeOnPage"])!);
-    expect(lane.refresh).toHaveBeenCalled();
+    expect(lane.readPage).toHaveBeenCalled();
     expect(panel().getAttribute("data-public-panel")).toBe("path");
     expect(new URLSearchParams(window.location.search).get("at")).toBe("path:p-age");
   });

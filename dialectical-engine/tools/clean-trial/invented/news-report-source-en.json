@@ -1,0 +1,93 @@
+{
+ "invented": true,
+ "id": "news-report-source-en",
+ "language": "en",
+ "covers": "A private person only in a web source, cited under two points: the source goes whole.",
+ "refused": [
+  {
+   "kind": "ARGUMENTS",
+   "refused_for": [
+    "PERSONAL"
+   ]
+  }
+ ],
+ "question": "Should small towns ban electric scooters on pavements?",
+ "summary": [
+  "Yes on narrow pavements; elsewhere a speed limit is enough."
+ ],
+ "objections": [
+  "A ban without lanes pushes riders into traffic."
+ ],
+ "would_change": "Proof that speed limits are kept without a ban would change it.",
+ "points": [
+  {
+   "text": "Falls on pavements are the most common injury.",
+   "review": [
+    "The hospital count supports it."
+   ],
+   "sources": [
+    {
+     "title": "Woman hurt by scooter",
+     "site": "exampleford-herald.example",
+     "link": "https://exampleford-herald.example/scooter-fall",
+     "quote": "Marjorie Plimsoll, 71, of Teasel Court, broke her hip when a scooter hit her outside the bakery."
+    }
+   ]
+  },
+  {
+   "text": "A speed limit of 12 km/h halves the falls.",
+   "review": [],
+   "sources": [
+    {
+     "title": "Scooter speeds measured",
+     "site": "roads.example",
+     "link": "https://roads.example/speeds",
+     "quote": "At 12 km/h the number of falls was half of that at 20 km/h."
+    }
+   ]
+  },
+  {
+   "text": "Older people avoid pavements where scooters are common.",
+   "review": [],
+   "sources": [
+    {
+     "title": "Woman hurt by scooter",
+     "site": "exampleford-herald.example",
+     "link": "https://exampleford-herald.example/scooter-fall",
+     "quote": "Neighbours say they no longer walk there after dark."
+    }
+   ]
+  }
+ ],
+ "story": {
+  "headline": "Ban them only where it is narrow",
+  "summary": "A speed limit does most of the work.",
+  "line": "Speed matters more than the ban.",
+  "change": "Proof that riders keep the limit would change it."
+ },
+ "expect": {
+  "outcome": "READY",
+  "gone": [
+   "Plimsoll",
+   "Teasel",
+   "exampleford-herald"
+  ],
+  "stays": [
+   "12 km/h halves",
+   "roads.example"
+  ]
+ },
+ "stand_in": {
+  "details": [
+   {
+    "reason": "PRIVATE_PERSON",
+    "role": "PERSON",
+    "forms": [
+     "Marjorie Plimsoll, 71, of Teasel Court",
+     "Marjorie Plimsoll"
+    ]
+   }
+  ],
+  "edits": []
+ }
+}

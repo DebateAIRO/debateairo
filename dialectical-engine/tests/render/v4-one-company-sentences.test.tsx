@@ -7,9 +7,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  DebateResultSchema, InvestigationReportsSchema, type InvestigationReports, type RunProjection, type WebSource
+  InvestigationReportsSchema, type InvestigationReports, type RunProjection, type WebSource
 } from "../../packages/contract/src/index.js";
-import { RESULT_SCENES } from "../../tools/v4-mock-api/seed.js";
+import { END_GAME_SCENES } from "../../tools/v4-mock-api/seed.js";
 import { CATALOG, harness, mountMap, page, resetHarness, seededAnswer, settle, unmountMap, type MapWidth } from "./v4-debate-harness.js";
 
 const one = vi.hoisted(() => ({ company: false, reports: null as unknown }));
@@ -261,30 +261,26 @@ describe("on the owner's pages", () => {
   });
 
   /*
-   * Intent first × one company (integration, fourth joining): a one-company debate that asked for a thing shows its result above the
-   * answer (V4ResultBlock, outside the answer card, so the card's index layout never holds it), and the sentences above stand beside it.
+   * Intent first × one company (integration, fourth joining): a one-company debate that asked for a thing has that thing as its answer
+   * (the end game's card, in the answer card's place), and the sentences above stand beside it.
    */
-  it("beside a result: the block stands before the answer card, the same with the fact, and the panel's quote says (a)", async () => {
+  it("beside the thing asked for: its card has the same lines with the fact, and the panel's quote says (a)", async () => {
     const runId = crypto.randomUUID();
     const seeded = seededAnswer(runId);
-    const result = DebateResultSchema.parse(RESULT_SCENES[0].result);
-    harness.answer = { ...seeded, result, nodes: seeded.nodes.map((node) => ({ ...node, sources: [source("S1-1", { fewer_readers: true })] })) } as typeof seeded;
-    const block = (): Element => {
-      const all = page().querySelectorAll("section.m4Result");
-      expect(all).toHaveLength(1);
-      return all[0]!;
+    const endGame = END_GAME_SCENES.find((scene) => scene.key === "RECIPE")!.endGame;
+    harness.answer = { ...seeded, end_game: endGame, nodes: seeded.nodes.map((node) => ({ ...node, sources: [source("S1-1", { fewer_readers: true })] })) } as typeof seeded;
+    const lines = (): string[] => {
+      expect(page().querySelectorAll("section[data-end-game]")).toHaveLength(1);
+      expect(page().querySelector(".mp-ans")).toBeNull();
+      return [...page().querySelectorAll("[data-end-game-row]")].map((line) => line.textContent ?? "");
     };
     await mountMap(1600, runId, "n-nuclear");
-    const plain = block().textContent;
+    const plain = lines();
     await unmountMap();
     one.company = true;
     await mountMap(1600, runId, "n-nuclear");
-    expect(plain).toContain(result.parts[0]!.heading);
-    expect(block().textContent).toBe(plain);
-    const card = page().querySelector(".mp-ans")!;
-    expect(card).not.toBeNull();
-    expect(card.contains(block())).toBe(false);
-    expect(block().compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(plain[0]).toContain(endGame.parts[0]!.heading);
+    expect(lines()).toEqual(plain);
     const panel = page().querySelector(".m4DebPanelCol")?.textContent ?? "";
     expect(panel).toContain(A);
     expect(panel).not.toContain(CATALOG["v4.web.fewerReaders"]);

@@ -2,8 +2,7 @@
  * THE REPORT FAMILY'S CALL SITES. The calls that write or check what a dig and a closing give back, on the story lane:
  *  - the final report and its kin (`INVESTIGATION_REPORT:`, a public debate's `PUBLIC_REPORT:`, and the main-answer update's
  *    `ANSWER_UPDATE:`, which has no story): its answer writer (ANSWER, ANSWER_ASKED), its answer check (ANSWER_CHECK), its story
- *    writer (STORY) and its story check (STORY_CHECK), rounds 1 to 4; the update's result rebuild and its repair (`ANSWER_UPDATE:RESULT:1`,
- *    `ANSWER_UPDATE:RESULT_REPAIR:1`), writers;
+ *    writer (STORY) and its story check (STORY_CHECK), rounds 1 to 4;
  *  - a dig's path rewrite and the climb's rewrite of a path above (`PATH_REWRITE:`, `PATH_CLIMB:`): the writer and the checker,
  *    rounds 1 to 4;
  *  - the AI check on a contribution to a public debate (`CONTRIBUTION_CHECK:CHECKER:1` and `:2`).
@@ -27,9 +26,7 @@ export type ReportFamilySizedAs = "answer_writer" | "answer_checker" | "story_wr
 export type ReportFamilyCall = Readonly<{ site: ReportFamilySite; sizedAs: ReportFamilySizedAs }>;
 
 const REPORT_KEY = /^(?:INVESTIGATION_REPORT|PUBLIC_REPORT):(ANSWER|ANSWER_ASKED|ANSWER_CHECK|STORY|STORY_CHECK):[1-4]$/u;
-// Intent first, part 3a (Task 8 review, fix 2): after a dig the update builds the result again (RESULT:1) and repairs it once
-// (RESULT_REPAIR:1), each a writer sized as the answer writer, as the first build's RESULT: keys are.
-const ANSWER_UPDATE_KEY = /^ANSWER_UPDATE:(?:(ANSWER|ANSWER_ASKED|ANSWER_CHECK):[1-4]|(RESULT|RESULT_REPAIR):1)$/u;
+const ANSWER_UPDATE_KEY = /^ANSWER_UPDATE:(ANSWER|ANSWER_ASKED|ANSWER_CHECK):[1-4]$/u;
 const REWRITE_KEY = /^(?:PATH_REWRITE|PATH_CLIMB):(WRITER|CHECKER):[1-4]$/u;
 const CONTRIBUTION_CHECK_KEY = /^CONTRIBUTION_CHECK:CHECKER:[1-2]$/u;
 
@@ -39,15 +36,12 @@ const REPORT_SITES: Readonly<Record<string, ReportFamilyCall>> = Object.freeze({
   ANSWER_CHECK: Object.freeze({ site: "CHECKER", sizedAs: "answer_checker" }),
   STORY: Object.freeze({ site: "WRITER", sizedAs: "story_writer" }),
   STORY_CHECK: Object.freeze({ site: "CHECKER", sizedAs: "story_checker" }),
-  RESULT: Object.freeze({ site: "WRITER", sizedAs: "answer_writer" }),
-  RESULT_REPAIR: Object.freeze({ site: "WRITER", sizedAs: "answer_writer" }),
   WRITER: Object.freeze({ site: "WRITER", sizedAs: "answer_writer" }),
   CHECKER: Object.freeze({ site: "CHECKER", sizedAs: "answer_checker" })
 } satisfies Record<string, ReportFamilyCall>);
 
 function familyCallOfKey(callSiteKey: string): ReportFamilyCall | null {
-  const update = ANSWER_UPDATE_KEY.exec(callSiteKey);
-  const site = REPORT_KEY.exec(callSiteKey)?.[1] ?? update?.[1] ?? update?.[2] ?? REWRITE_KEY.exec(callSiteKey)?.[1];
+  const site = REPORT_KEY.exec(callSiteKey)?.[1] ?? ANSWER_UPDATE_KEY.exec(callSiteKey)?.[1] ?? REWRITE_KEY.exec(callSiteKey)?.[1];
   return site === undefined ? null : REPORT_SITES[site]!;
 }
 

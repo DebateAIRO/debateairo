@@ -3,9 +3,10 @@
 // page shows with its text (or, for a path left out before Start, the owner's own stored question), and a card nobody is digging and no path was
 // added from. The card's text is the API's own read, never what the dig sent; it goes into the dig's copy only. Made-up words and ids.
 import { describe, expect, it } from "vitest";
-import { PublicDebateSchema, PublicMaterialSchema, type DigPick, type PublicDebate, type PublicDigParent } from "@debateai/contract";
+import { PublicDebateSchema, PublicMaterialSchema, publicNotebookOf, type DigPick, type PublicDebate, type PublicDigParent } from "@debateai/contract";
 import type { PublicCardState } from "@debateai/db";
 import { admitPublicDig, publicMaterialOf } from "../../apps/api/src/public-tree.js";
+import { publicEndGame } from "../support/public-end-game-fixture.js";
 import { seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 
 const seeded = PublicDebateSchema.parse(seedPublicDebates()[0]);
@@ -53,13 +54,13 @@ describe("a dig on a card under a public debate's main question", () => {
     expect(await admitPublicDig({ parent: parentAt(["w"]), free: false }, portsOf(noStory as PublicDebate).ports))
       .toMatchObject({ kind: "ADMIT", card: { place: "w", text: "A study of fare-free towns." } });
     const empty = { ...noStory, answer: { ...noStory.answer, reversal_point: "   " } } as PublicDebate;
-    expect(await admitPublicDig({ parent: parentAt(["w"]), free: false }, portsOf(empty).ports)).toEqual({ kind: "NEEDS_A_PATH" });
+    expect(await admitPublicDig({ parent: parentAt(["w"]), free: false }, portsOf(empty).ports)).toEqual({ kind: "NEEDS_A_PATH", cause: "PUBLIC_DIG_PLACE_GONE" });
   });
 
   it("an objection the page does not show, or shows empty, is refused: a place past the list, and an empty one", async () => {
     const { ports } = portsOf(PAGE);
-    expect(await admitPublicDig({ parent: parentAt(["o:3"]), free: false }, ports)).toEqual({ kind: "NEEDS_A_PATH" });
-    expect(await admitPublicDig({ parent: parentAt(["o:1"]), free: false }, ports)).toEqual({ kind: "NEEDS_A_PATH" });
+    expect(await admitPublicDig({ parent: parentAt(["o:3"]), free: false }, ports)).toEqual({ kind: "NEEDS_A_PATH", cause: "PUBLIC_DIG_PLACE_GONE" });
+    expect(await admitPublicDig({ parent: parentAt(["o:1"]), free: false }, ports)).toEqual({ kind: "NEEDS_A_PATH", cause: "PUBLIC_DIG_PLACE_GONE" });
   });
 
   it("one card only: mixed places, a pick on another place, a dig under a contribution and a place of no kind are refused", async () => {
@@ -100,8 +101,8 @@ describe("a dig on a card under a public debate's main question", () => {
 
   it("a guessed path the page does not have still needs a path; the checks before stay first", async () => {
     const { ports } = portsOf(PAGE);
-    expect(await admitPublicDig({ parent: parentAt(["path:added:w"]), free: false }, ports)).toEqual({ kind: "NEEDS_A_PATH" });
-    expect(await admitPublicDig({ parent: parentAt(["path:not-on-the-page"]), free: false }, ports)).toEqual({ kind: "NEEDS_A_PATH" });
+    expect(await admitPublicDig({ parent: parentAt(["path:added:w"]), free: false }, ports)).toEqual({ kind: "NEEDS_A_PATH", cause: "PUBLIC_DIG_PLACE_GONE" });
+    expect(await admitPublicDig({ parent: parentAt(["path:not-on-the-page"]), free: false }, ports)).toEqual({ kind: "NEEDS_A_PATH", cause: "PUBLIC_DIG_PLACE_GONE" });
     const many = ["One.", "Two.", "Three.", "Four."].map((text) => view("w", text));
     expect(await admitPublicDig({ parent: parentAt(["w"], many), free: true }, ports)).toEqual({ kind: "MALFORMED", reason: "FREE_PICKS_OVER" });
   });
@@ -116,6 +117,19 @@ describe("a dig on a card under a public debate's main question", () => {
     expect(older.safeParse(publicMaterialOf(PAGE, { now })).success).toBe(true);
     expect(older.safeParse(copy).success).toBe(false);
   });
+
+  it("what the answer is written again from goes last into the dig's own copy, beside the card; without it the copy's bytes are as before", () => {
+    const now = new Date("2026-12-02T00:00:00.000Z");
+    const card = { place: "o:2", text: "Buses fill up at rush hour." };
+    const base = { end_game: publicEndGame(), notebook: publicNotebookOf(PAGE, publicEndGame(), {}) };
+    const copy = publicMaterialOf(PAGE, { now, card, endGameBase: base });
+    expect(copy.end_game_base).toEqual(base);
+    expect(Object.keys(copy).slice(-2)).toEqual(["card", "end_game_base"]);
+    const { end_game_base: _base, ...rest } = copy;
+    expect(JSON.stringify(rest)).toBe(JSON.stringify(publicMaterialOf(PAGE, { now, card })));
+    // Strict, as the rest of the copy is: no member of anybody's own beside the two.
+    expect(PublicMaterialSchema.safeParse({ ...copy, end_game_base: { ...base, settled: {} } }).success).toBe(false);
+  });
 });
 
 describe("a dig of a narrower point a dig left open on a public page (open:<path>)", () => {
@@ -128,7 +142,52 @@ describe("a dig of a narrower point a dig left open on a public page (open:<path
     expect(asked).toEqual([]);
   });
   it("is a guess on a path the page shows no open point on, or a path the page does not show", async () => {
-    expect(await admitPublicDig({ parent: parentAt([`open:${path}`]), free: true }, portsOf(PAGE).ports)).toEqual({ kind: "NEEDS_A_PATH" });
-    expect(await admitPublicDig({ parent: parentAt(["open:no-such-path"]), free: true }, portsOf(withOpen).ports)).toEqual({ kind: "NEEDS_A_PATH" });
+    expect(await admitPublicDig({ parent: parentAt([`open:${path}`]), free: true }, portsOf(PAGE).ports)).toEqual({ kind: "NEEDS_A_PATH", cause: "PUBLIC_DIG_QUESTION_CHANGED" });
+    expect(await admitPublicDig({ parent: parentAt(["open:no-such-path"]), free: true }, portsOf(withOpen).ports)).toEqual({ kind: "NEEDS_A_PATH", cause: "PUBLIC_DIG_PLACE_GONE" });
+  });
+});
+
+describe("why a dig on a public page cannot start, as the admission names it", () => {
+  const DIG = "f2000000-0000-4000-8000-000000000001";
+  /** A page the database answers for: `live` the page itself, `digLive` the dig above, `held` the review check (null: it fails). */
+  const goneAt = (input: Readonly<{ live: boolean; digLive?: boolean; held?: boolean | null; page?: PublicDebate | null }>) => {
+    const { ports } = portsOf(PAGE);
+    const row = { root_run_id: ROOT, parent_run_id: ROOT, level: 1, writing: false };
+    return { ...ports, readPublicDebate: async () => input.page === undefined ? PAGE : input.page,
+      tree: { ...ports.tree, readDigParent: async (_ref: string, dig: string | null) => (dig === null ? input.live : input.live && input.digLive === true) ? row : null },
+      isUnderReview: async () => { if (input.held === null) throw new Error("down"); return input.held === true; } };
+  };
+  const path = PAGE.story_short!.paths[0]!.position_ref;
+  const onPath = parentAt([`path:${path}`]);
+  const underDig = parentAt([`path:${path}`], [], { dig_ref: DIG });
+
+  it("under review, no longer public, the dig above gone: each its own cause", async () => {
+    expect(await admitPublicDig({ parent: onPath, free: false }, goneAt({ live: false, held: true }))).toEqual({ kind: "NOT_FOUND", cause: "PUBLIC_DIG_UNDER_REVIEW" });
+    expect(await admitPublicDig({ parent: onPath, free: false }, goneAt({ live: false }))).toEqual({ kind: "NOT_FOUND", cause: "PUBLIC_DIG_NOT_PUBLIC" });
+    expect(await admitPublicDig({ parent: underDig, free: false }, goneAt({ live: true }))).toEqual({ kind: "NOT_FOUND", cause: "PUBLIC_DIG_PARENT_GONE" });
+    // The page itself gone too: the page, not the dig, is what is said.
+    expect(await admitPublicDig({ parent: underDig, free: false }, goneAt({ live: false }))).toEqual({ kind: "NOT_FOUND", cause: "PUBLIC_DIG_NOT_PUBLIC" });
+  });
+
+  it("claims no cause it cannot be sure of: a page that could not be read just now, a failed review check, a server that cannot ask", async () => {
+    expect(await admitPublicDig({ parent: onPath, free: false }, goneAt({ live: true, page: null }))).toEqual({ kind: "NOT_FOUND" });
+    expect(await admitPublicDig({ parent: onPath, free: false }, goneAt({ live: false, held: null }))).toEqual({ kind: "NOT_FOUND" });
+    const { isUnderReview: _ask, ...older } = goneAt({ live: false });
+    expect(await admitPublicDig({ parent: onPath, free: false }, older)).toEqual({ kind: "NOT_FOUND" });
+  });
+
+  it("a dig the database keeps but the page no longer shows is the dig that is gone; on a dig still shown, only the path is", async () => {
+    expect(await admitPublicDig({ parent: underDig, free: false }, { ...goneAt({ live: true, digLive: true }), readPublicDebate: async () => ({ ...PAGE, contributions: [] }) }))
+      .toEqual({ kind: "NEEDS_A_PATH", cause: "PUBLIC_DIG_PARENT_GONE" });
+    const shown = seeded.contributions!.find((one) => (one.dig_paths ?? []).length > 0)!;
+    expect(await admitPublicDig({ parent: parentAt(["path:not-in-the-dig"], [], { dig_ref: shown.update_ref }), free: false },
+      goneAt({ live: true, digLive: true, page: seeded }))).toEqual({ kind: "NEEDS_A_PATH", cause: "PUBLIC_DIG_PLACE_GONE" });
+  });
+
+  it("a checked point that left the page is gone; one still on it that no path cites only has no path to dig", async () => {
+    const node = PAGE.answer.nodes![0]!.node_id;
+    const noPaths = { ...PAGE, story_short: { ...PAGE.story_short!, paths: PAGE.story_short!.paths.map((one) => ({ ...one, node_refs: [] })) } } as PublicDebate;
+    expect(await admitPublicDig({ parent: parentAt([`p:${node}`]), free: false }, portsOf(noPaths).ports)).toEqual({ kind: "NEEDS_A_PATH" });
+    expect(await admitPublicDig({ parent: parentAt(["p:not-on-the-page"]), free: false }, portsOf(noPaths).ports)).toEqual({ kind: "NEEDS_A_PATH", cause: "PUBLIC_DIG_PLACE_GONE" });
   });
 });

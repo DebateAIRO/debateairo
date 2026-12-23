@@ -70,6 +70,9 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   // The report by email: the box where "Write it" is pressed, and the waiting card's line after a ticked press. English
   // drafts (Romanian carries them in English until the release's translation).
   "v4.reportStrip.emailMe", "v4.reportWait.emailed",
+  // Over the words a person typed in a box that went from the page; and the team's line on a failed debate or dig that took nothing (the
+  // approved line without its promise to give back).
+  "v4.wordsKept", "v4.failed.keepsFailingUntouched", "v4.digFailed.keepsFailingUntouched",
   // The line beside a public debate's "Update my report" on the report page, saying what the press does (English draft).
   "v4.report.updateWhat",
   // The wave-2 checks (4 Nov): a public dig's period line without the map's "you can still finish your report". The owner's
@@ -705,7 +708,6 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   "v4.start.undo.note",
   "v4.start.undo.noteNoShare",
   "v4.start.undo.announce",
-  "v4.start.undo.done",
   "v4.ask.checkingPlan",
   "v4.ask.planUnknown",
   // V4 start step, Task 76c (read-f2, choose-f2, choose-f21; the spec's words for answers Q2 and Q3): step 1's line after Back,
@@ -796,52 +798,131 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   "v4.share.live.betweenTiny",
   "v4.share.live.overAboutDig",
   "v4.share.live.overBetweenDig",
-  "v4.share.reportAddedTiny",
-  // Intent first, part 3b (spec 2026-12-21 list P): the labels of a debate's result under its question, in English in all 35 catalogs
-  // until the translation wave; RESULT_LINES below pins them word for word.
-  "v4.result.heading",
-  "v4.result.buildsOn",
-  "v4.result.ownKnowledge",
-  "v4.result.testingChanged",
-  "v4.result.stillArgued",
-  "v4.result.notArgued",
-  "v4.result.amountsNote",
-  "v4.result.notAdvice"
+  "v4.share.reportAddedTiny"
+  // Intent first's four result lines (RESULT_LINES below) left this list: approved word for word (owner 22 Dec 2026, design 2026-12-22,
+  // wording P').
 ]);
 
 /**
- * Intent first, part 3b (spec 2026-12-21 §7 list P, plan decision 5): the result block's labels, word for word. "Builds on:" is one key
+ * Intent first, part 3b (spec 2026-12-21 §7 list P, plan decision 5): the four of that list the end game still says, word for word. The
+ * other four (its heading, its two lists' titles and "What testing changed") went with the block that drew them. "Builds on:" is one key
  * with its list of pages as a placeholder, split around the list as the answer card splits a path's name.
  */
 const RESULT_LINES: Readonly<Record<string, string>> = Object.freeze({
-  "v4.result.heading": "Your result",
   "v4.result.buildsOn": "Builds on: {pages}",
   "v4.result.ownKnowledge": "Written from the AIs' own knowledge. No sources were checked.",
-  "v4.result.testingChanged": "What testing changed",
-  "v4.result.stillArgued": "Still argued",
-  "v4.result.notArgued": "Not argued in this debate",
-  "v4.result.amountsNote": "Some amounts come from the AI that wrote the result and were not argued in the debate.",
+  "v4.result.amountsNote": "Some amounts come from the AI that wrote the answer and were not argued in the debate.",
   "v4.result.notAdvice": "This is not professional advice. Check it with a qualified person before you act."
+});
+
+/**
+ * The end game (design 2026-12-22, wording P', approved 22 Dec 2026): the words around the answer that is the thing asked for, on the
+ * debate page. Approved, so not among the drafts above.
+ */
+const END_GAME_LINES: Readonly<Record<string, string>> = Object.freeze({
+  "v4.endGame.askedFor": "You asked for: {what}",
+  "v4.endGame.showAll": "Show all",
+  "v4.endGame.stillOpen": "still open",
+  "v4.endGame.stillOpenOr": "still open: or {other}",
+  "v4.endGame.notArgued": "not argued in this debate",
+  "v4.endGame.couldChange": "What could still change it",
+  "v4.endGame.notChecked": "Not checked in this debate",
+  "v4.endGame.why": "Why this version",
+  "v4.endGame.setAside": "Set aside, and why",
+  "v4.endGame.notReadInFull": "not read in full",
+  "v4.endGame.checkingChanged": "What checking changed",
+  "v4.endGame.updatedAfterDig": "Updated after your dig",
+  "v4.endGame.settledLeftOut": "Settled in the debate, not in the answer",
+  "v4.endGame.foundLeftOut": "Found in the debate, not used in the answer",
+  "v4.endGame.corrected": "Corrected by our team",
+  "v4.paths.decides": "Decides:",
+  "v4.paths.partSettled": "What this part settled",
+  "v4.paths.writingEndGame": "Writing what you asked for",
+  "v4.paths.checkingEndGame": "Other AIs are checking it"
 });
 
 /** Every `{placeholder}` of a line, each as often as it is written, in a fixed order. */
 const placeholdersOf = (line: string): string[] => [...line.matchAll(/\{[^{}]*\}/gu)].map((match) => match[0]).sort();
 
 /**
- * The 20 lines of the intent-first translation wave (translation-worklist.md §2): the result block in the PDF (public.json) and on the
- * page (v4.json), and the ask screen's two buttons and two lines.
+ * The PDF reads the question's language, so it has its own copy of the lines it prints (`public.report.endGame.*`), in English the same words
+ * as their `v4.endGame.*` twins. A page never folds and no dig of its reader's wrote it, so it has neither "Show all" nor "Updated after your dig".
  */
-const INTENT_FIRST_TRANSLATED: Readonly<Record<"public" | "v4", readonly string[]>> = Object.freeze({
-  public: Object.keys(RESULT_LINES).map((key) => key.replace(/^v4\.result\./u, "public.report.result.")),
-  v4: [...Object.keys(RESULT_LINES), "v4.read.showPaths", "v4.read.pathsAgain", "v4.read.freePaths", "v4.ask.pathsKeptShow"]
+const PDF_END_GAME_LINES: Readonly<Record<string, string>> = Object.freeze(Object.fromEntries(
+  Object.entries(END_GAME_LINES)
+    .filter(([key]) => key.startsWith("v4.endGame.") && key !== "v4.endGame.showAll" && key !== "v4.endGame.updatedAfterDig")
+    .map(([key, words]) => [key.replace(/^v4\./u, "public.report."), words])));
+
+/** Every key the end game added or changed, in the page's file and in the PDF's: a translation in each of the 34 other languages. */
+const END_GAME_KEYS: Readonly<Record<"public" | "v4", readonly string[]>> = Object.freeze({
+  public: [...Object.keys(PDF_END_GAME_LINES), "public.report.result.amountsNote"],
+  v4: [...Object.keys(END_GAME_LINES), "v4.result.amountsNote"]
 });
 
-describe("intent first, part 3b: the result block's words", () => {
+/**
+ * The lines of the intent-first and end-game translation waves: the end game's in the PDF (public.json) and on the page (v4.json), and the
+ * ask screen's two buttons and two lines.
+ */
+const INTENT_FIRST_TRANSLATED: Readonly<Record<"public" | "v4", readonly string[]>> = Object.freeze({
+  public: [...new Set([...Object.keys(RESULT_LINES).map((key) => key.replace(/^v4\.result\./u, "public.report.result.")), ...END_GAME_KEYS.public])],
+  v4: [...new Set([...Object.keys(RESULT_LINES), ...END_GAME_KEYS.v4,
+    "v4.read.showPaths", "v4.read.pathsAgain", "v4.read.freePaths", "v4.ask.pathsKeptShow"])]
+});
+
+describe("the end game's words", () => {
+  const locales = readdirSync(join(ui, "messages")).filter((entry) => statSync(join(ui, "messages", entry)).isDirectory());
+  const readLocale = (locale: string, file: "public" | "v4") =>
+    JSON.parse(readFileSync(join(ui, "messages", locale, `${file}.json`), "utf8")) as Record<string, string>;
+  /** The keys a language lacks, leaves empty or still says in English. */
+  const untranslated = (locale: string, file: "public" | "v4", keys: readonly string[]): string[] => {
+    const english = readLocale("en", file);
+    const words = readLocale(locale, file);
+    return keys.filter((key) => (words[key]?.trim() ?? "") === "" || words[key] === english[key]);
+  };
+
+  it("the PDF's copy is the page's words in English, and every catalogue holds exactly its keys", () => {
+    expect(Object.keys(PDF_END_GAME_LINES)).toHaveLength(13);
+    const english = readLocale("en", "public");
+    expect(Object.fromEntries(Object.keys(english).filter((key) => key.startsWith("public.report.endGame.")).map((key) => [key, english[key]])))
+      .toEqual(PDF_END_GAME_LINES);
+    for (const locale of locales) {
+      expect(Object.keys(readLocale(locale, "public")).filter((key) => key.startsWith("public.report.endGame.")), locale)
+        .toEqual(Object.keys(english).filter((key) => key.startsWith("public.report.endGame.")));
+    }
+    // The four lines both keep are the same words in English too.
+    for (const [key, words] of Object.entries(RESULT_LINES)) expect(english[key.replace(/^v4\./u, "public.report.")], key).toBe(words);
+  });
+
+  it("are the approved words, whole, in English, no draft, and every catalogue holds exactly their keys", () => {
+    const own = (words: Record<string, string>) => Object.keys(words).filter((key) => key.startsWith("v4.endGame.") || key in END_GAME_LINES);
+    expect(Object.fromEntries(own(catalog).map((key) => [key, catalog[key]]))).toEqual(END_GAME_LINES);
+    expect(locales.length).toBe(35);
+    for (const locale of locales) expect(own(readLocale(locale, "v4")), locale).toEqual(own(catalog));
+    expect(Object.keys(END_GAME_LINES).filter((key) => DRAFTED_UNTIL_CLICK_TEST.includes(key))).toEqual([]);
+  });
+
+  it.each(locales.filter((locale) => locale !== "en"))("are translated, page and PDF, with the English placeholders: %s", (locale) => {
+    expect({ public: untranslated(locale, "public", END_GAME_KEYS.public), v4: untranslated(locale, "v4", END_GAME_KEYS.v4) })
+      .toEqual({ public: [], v4: [] });
+    for (const file of ["public", "v4"] as const) {
+      const english = readLocale("en", file);
+      const words = readLocale(locale, file);
+      for (const key of END_GAME_KEYS[file]) expect(placeholdersOf(words[key] ?? ""), `${file}:${key}`).toEqual(placeholdersOf(english[key] ?? ""));
+    }
+  });
+
+  it("each has a note for the translators", () => {
+    const notes = JSON.parse(readFileSync(join(ui, "messages", "en", "_notes.json"), "utf8")) as Record<string, string>;
+    expect([...Object.keys(END_GAME_LINES), ...Object.keys(PDF_END_GAME_LINES)].filter((key) => (notes[key]?.trim() ?? "") === "")).toEqual([]);
+  });
+});
+
+describe("intent first, part 3b: the lines of its result the end game still says", () => {
   const locales = readdirSync(join(ui, "messages")).filter((entry) => statSync(join(ui, "messages", entry)).isDirectory());
   const readLocale = (locale: string, file: "public" | "v4") =>
     JSON.parse(readFileSync(join(ui, "messages", locale, `${file}.json`), "utf8")) as Record<string, string>;
 
-  it("are list P's words in English and a translation in each of the 34 other catalogs, each a draft until the click-test", () => {
+  it("are list P's words in English and a translation in each of the 34 other catalogs, approved, so no draft", () => {
     expect(locales.length).toBe(35);
     expect(Object.fromEntries(Object.keys(RESULT_LINES).map((key) => [key, catalog[key]]))).toEqual(RESULT_LINES);
     for (const locale of locales.filter((entry) => entry !== "en")) {
@@ -852,7 +933,7 @@ describe("intent first, part 3b: the result block's words", () => {
         expect(placeholdersOf(words[key] ?? ""), `${locale}:${key}`).toEqual(placeholdersOf(english));
       }
     }
-    expect(Object.keys(RESULT_LINES).filter((key) => !DRAFTED_UNTIL_CLICK_TEST.includes(key))).toEqual([]);
+    expect(Object.keys(RESULT_LINES).filter((key) => DRAFTED_UNTIL_CLICK_TEST.includes(key))).toEqual([]);
   });
 
   it("keep exactly the English placeholders, each as often, in every language's PDF and page lines of the translation wave", () => {
@@ -1295,8 +1376,9 @@ describe("the owner's questions 42 A and 43 A (7 Nov): the stopped page's reason
  */
 const KEEPS_FAILING_LINES: Readonly<Record<string, string>> = Object.freeze({
   "v4.digFailed.keepsFailingContinues":
-    "Our team is looking into it. Once it is fixed, this dig continues from where it stopped, by itself. You can still write your report now; it uses everything that finished.",
-  "v4.failed.keepsFailing": "Our team is looking into it. Once it is fixed, this debate continues from where it stopped, by itself. You don't need to press anything.",
+    "We're working on fixing this. Your dig then continues on its own from where it stopped. If we can't reuse what the AIs already found, we give back what this dig took from your quota.",
+  "v4.failed.keepsFailing":
+    "We're working on fixing this. Your debate then continues on its own from where it stopped. If we can't reuse what the AIs already found, we give back what this debate took from your quota.",
   "v4.finishedMail.tick": "Email me when it has finished",
   "v4.finishedMail.ticked": "We'll email you when it has finished.",
   "v4.finishedMail.failed": "We couldn't save that just now. Please try again."
@@ -1307,6 +1389,98 @@ describe("migration 0257: after two continues that fail, the dig's and the debat
     expect(Object.fromEntries(Object.keys(KEEPS_FAILING_LINES).map((key) => [key, catalog[key]]))).toEqual(KEEPS_FAILING_LINES);
     for (const key of Object.keys(KEEPS_FAILING_LINES)) expect(DRAFTED_UNTIL_CLICK_TEST, key).not.toContain(key);
     expect(catalog["v4.digFailed.keepsFailing"]).toBe("This keeps failing. Write your report; it uses everything that finished.");
+  });
+});
+
+/** The approved sentences for a dig that cannot start, for work kept after a stop, and before Start; word for word, in both of the owner's languages. */
+const REASONS_AND_KEPT_LINES: Readonly<Record<"en" | "ro", Readonly<Record<string, string>>>> = Object.freeze({
+ en: {
+  "v4.public.refusal.underReview":
+    "This debate is under review, so it can't be dug for now.",
+  "v4.public.refusal.notPublic":
+    "This debate is no longer public, so it can't be dug.",
+  "v4.public.refusal.digGone":
+    "The dig you wanted to continue from is no longer on this page.",
+  "v4.public.refusal.placeGone":
+    "What you chose is no longer in this debate.",
+  "v4.public.refusal.placeGoneRedrawn":
+    "What you chose is no longer in this debate. The page now shows what is there.",
+  "v4.public.refusal.questionChanged":
+    "This open question has changed.",
+  "v4.public.refusal.questionChangedRedrawn":
+    "This open question has changed. The page now shows the new one.",
+  "v4.failed.stoppedKept":
+    "What the AIs already found is kept, and you can continue from there. If we can't use it again, we give back what this debate took from your quota.",
+  "v4.digFailed.stoppedKept":
+    "What the AIs already found is kept, and you can continue from there. If we can't use it again, we give back what this dig took from your quota.",
+  "v4.undo.cancelled":
+    "Cancelled. Your dig did not start.",
+  "v4.start.undo.done":
+    "Cancelled. Your debate did not start.",
+  "v4.ask.personalDetails.nothingUsed":
+    "Nothing was started.",
+  "v4.digBrief.ready":
+    "Here is what this dig will try to settle. The dig has not started yet."
+ },
+ ro: {
+  "v4.public.refusal.underReview":
+    "Această dezbatere este în curs de examinare, așa că deocamdată nu poate fi aprofundată.",
+  "v4.public.refusal.notPublic":
+    "Această dezbatere nu mai este publică, așa că nu poate fi aprofundată.",
+  "v4.public.refusal.digGone":
+    "Aprofundarea de la care voiați să continuați nu mai este pe această pagină.",
+  "v4.public.refusal.placeGone":
+    "Ce ați ales nu mai este în această dezbatere.",
+  "v4.public.refusal.placeGoneRedrawn":
+    "Ce ați ales nu mai este în această dezbatere. Pagina arată acum ce există.",
+  "v4.public.refusal.questionChanged":
+    "Această întrebare deschisă s-a schimbat.",
+  "v4.public.refusal.questionChangedRedrawn":
+    "Această întrebare deschisă s-a schimbat. Pagina o arată acum pe cea nouă.",
+  "v4.failed.stoppedKept":
+    "Ce au găsit deja modelele de IA este păstrat și puteți continua de acolo. Dacă nu îl mai putem folosi, vă dăm înapoi ce a consumat această dezbatere din cota dumneavoastră.",
+  "v4.digFailed.stoppedKept":
+    "Ce au găsit deja modelele de IA este păstrat și puteți continua de acolo. Dacă nu îl mai putem folosi, vă dăm înapoi ce a consumat această aprofundare din cota dumneavoastră.",
+  "v4.undo.cancelled":
+    "Anulat. Aprofundarea dumneavoastră nu a pornit.",
+  "v4.start.undo.done":
+    "Anulat. Dezbaterea dumneavoastră nu a pornit.",
+  "v4.ask.personalDetails.nothingUsed":
+    "Nu am pornit nimic.",
+  "v4.digBrief.ready":
+    "Iată ce va încerca să lămurească această aprofundare. Aprofundarea nu a pornit încă."
+ }
+});
+
+describe("why a dig cannot start, what a stop keeps, and what is said before Start", () => {
+  it("are the approved lines, in English and Romanian; none asks to reload, and none says that nothing was used", () => {
+    for (const locale of ["en", "ro"] as const) {
+      const messages = JSON.parse(readFileSync(join(ui, `messages/${locale}/v4.json`), "utf8")) as Record<string, string>;
+      const lines = REASONS_AND_KEPT_LINES[locale];
+      expect(Object.fromEntries(Object.keys(lines).map((key) => [key, messages[key]]))).toEqual(lines);
+      for (const [key, line] of Object.entries(lines)) expect(line, key).not.toMatch(/reload|refresh|reîncărc|nothing was used|nu s-a (?:folosit|consumat) nimic/iu);
+    }
+    for (const key of ["v4.nest.publicCardDigging", "v4.nest.publicCardDug", "v4.nest.publicQuestionNotYet", "v4.public.refusal.cardDigging",
+      "v4.public.refusal.cardDug", "v4.public.refusal.notFound", "v4.public.refusal.needsAPath"]) expect(catalog[key], key).not.toMatch(/quota|reload|refresh/iu);
+  });
+  it("the team's line without its promise is the approved one up to there, in both languages", () => {
+    for (const locale of ["en", "ro"] as const) {
+      const messages = JSON.parse(readFileSync(join(ui, "messages", locale, "v4.json"), "utf8")) as Record<string, string>;
+      for (const [short, whole] of [["v4.failed.keepsFailingUntouched", "v4.failed.keepsFailing"], ["v4.digFailed.keepsFailingUntouched", "v4.digFailed.keepsFailingContinues"]] as const) {
+        expect(messages[whole]!.startsWith(`${messages[short]!} `)).toBe(true);
+      }
+    }
+  });
+  it("the new ones are in all 35 languages, in English until they are translated", () => {
+    const added = ["v4.public.refusal.underReview", "v4.public.refusal.notPublic", "v4.public.refusal.digGone", "v4.public.refusal.placeGone",
+      "v4.public.refusal.placeGoneRedrawn", "v4.public.refusal.questionChanged", "v4.public.refusal.questionChangedRedrawn", "v4.failed.stoppedKept",
+      "v4.digFailed.stoppedKept", "v4.wordsKept", "v4.failed.keepsFailingUntouched", "v4.digFailed.keepsFailingUntouched"];
+    const languages = readdirSync(join(ui, "messages")).filter((name) => statSync(join(ui, "messages", name)).isDirectory());
+    expect(languages).toHaveLength(35);
+    for (const language of languages) {
+      const messages = JSON.parse(readFileSync(join(ui, "messages", language, "v4.json"), "utf8")) as Record<string, string>;
+      for (const key of added) expect(messages[key]?.trim(), `${language} ${key}`).toBeTruthy();
+    }
   });
 });
 
@@ -1524,9 +1698,9 @@ describe("the owner's 3 Nov screen review", () => {
 describe("V4 start step, Task 61: the map's paths", () => {
   const paths = Object.keys(catalog).filter((key) => key.startsWith("v4.paths."));
 
-  it("every v4.paths.* key is drafted until the click-test", () => {
+  it("every v4.paths.* key is drafted until the click-test, but for the end game's approved four", () => {
     expect(paths.length).toBeGreaterThan(0);
-    expect(paths.filter((key) => !DRAFTED_UNTIL_CLICK_TEST.includes(key))).toEqual([]);
+    expect(paths.filter((key) => !DRAFTED_UNTIL_CLICK_TEST.includes(key) && !(key in END_GAME_LINES))).toEqual([]);
     for (const key of ["v4.paths.lookedInto", "v4.paths.carryOn", "v4.paths.digDeeper"]) expect(key in catalog, key).toBe(false);
   });
 
@@ -1571,7 +1745,7 @@ const START_STEP_FAMILIES: readonly string[] = [
   "v4.start.", "v4.ask.", "v4.paths.", "v4.saved.", "v4.read.", "v4.report.", "v4.investigation.updatedByDig",
   "v4.digPaths.", "v4.failed.continue", "v4.failed.changeQuestion", "v4.money.startsWait.PERSON_MONTH_NO_REPORT",
   "v4.answerCard.updated.PATH_ADDED", "v4.mainAnswer.trigger.PATH_ADDED", "v4.ready.shortAnswer", "v4.public.pathOwnWords",
-  "v4.web.ownKnowledge", "v4.pointDig.", "v4.result."
+  "v4.web.ownKnowledge", "v4.pointDig.", "v4.result.", "v4.endGame."
 ];
 const START_STEP_ENGINE_WORDS = /\b(?:score|strength|threshold|Haiku|GLM|DeepSeek|checker|raised by|votes?)\b/iu;
 const START_STEP_NOT_PLAIN = /allowance|left after|let the ais choose|starting as soon as|usually/iu;
@@ -1616,6 +1790,25 @@ describe("plain words before the first friends' test: a Start refused for busy A
       "The AIs we need are busy right now. Nothing was started and nothing was used from your quota. Please try again in a few minutes.");
     expect(catalog["v4.askError.aisBusy"]).not.toMatch(/coordinator|plan|model/iu);
     expect(DRAFTED_UNTIL_CLICK_TEST).toContain("v4.askError.aisBusy");
+  });
+
+  it("after the reading step, whose use of the quota was counted, the same refusal says the debate has not started and nothing about the quota", () => {
+    expect(catalog["v4.askError.aisBusyAtStart"]).toBe(
+      "The AIs we need are busy right now. Your debate has not started. Please try again in a few minutes.");
+    // A dig whose brief was written, or whose picks were put together, before it started: the same, about the dig (the owner's words).
+    expect(catalog["v4.askError.aisBusyDig"]).toBe(
+      "The AIs we need are busy right now. Your dig has not started. Please try again in a few minutes.");
+  });
+
+  it("and those lines are there in every language, as the refusal they stand in for is", () => {
+    const languages = readdirSync(join(ui, "messages")).filter((name) => statSync(join(ui, "messages", name)).isDirectory());
+    expect(languages.length).toBeGreaterThan(30);
+    const missing = languages.flatMap((language) => {
+      const lines = JSON.parse(readFileSync(join(ui, "messages", language, "v4.json"), "utf8")) as Record<string, unknown>;
+      return ["v4.askError.aisBusy", "v4.askError.aisBusyAtStart", "v4.askError.aisBusyDig"].filter((key) => typeof lines[key] !== "string" || (lines[key] as string).trim() === "")
+        .map((key) => `${language}: ${key}`);
+    });
+    expect(missing).toEqual([]);
   });
 
   it("the header's link to /help is called Help: that page is the help chat, not an explainer of how V4 works", () => {

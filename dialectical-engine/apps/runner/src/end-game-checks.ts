@@ -22,11 +22,11 @@ export type EndGameGap = Readonly<{ kind: EndGameGapKind; entry: string | null; 
 /** What the checker or an attacker still objects to after the repair, in words a person can read. */
 export type EndGameStanding = Readonly<{ line: string | null; entry: string | null; text: string }>;
 
-// "NAME: AMOUNT". The page's rule (`resultRowOf` in apps/ui/lib/v4/resultModel.ts, where each constant is explained), copied because the
+// "NAME: AMOUNT". The page's rule (`resultRowOf` in apps/ui/lib/v4/endGameModel.ts, where each constant is explained), copied because the
 // runner cannot import from the page; tests/support/end-game-samples.ts holds both to the same lines.
 const AMOUNT_SIDE_MAX = 32;
 const LEADER = /^(.*?)[ \t]*(?:\.{3,}|…+|\t)(?:[ \t…]|\.(?!\p{Nd}))*(.*)$/u;
-const COLON = /^([^:]*?)[ \t]*:[ \t]+(.*)$/u;
+const COLON = /^([^:：]*?)[ \t]*(?:[:：][ \t]+|(?<!\p{Nd})：|：(?!\p{Nd}))(.*)$/u;
 const AMOUNT_START = /^[~≈<>±]?(?:\.?\p{Nd}|[\u00BC-\u00BE\u2150-\u215E])/u;
 
 /**

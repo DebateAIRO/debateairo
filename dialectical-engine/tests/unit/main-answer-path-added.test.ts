@@ -110,7 +110,7 @@ function treeOf(input: Readonly<{
     },
     openMainAnswer: async () => ["The answer before."],
     answerInputOf: async (_rootRunId, earlier) => Object.freeze({ input: investigationInput({ earlier }), free: false, questionLine: QUESTION,
-      result: null, resultBasis: null, ...(input.goalStated === true ? { goalStated: true } : {}) }),
+      endGame: null, ...(input.goalStated === true ? { goalStated: true } : {}) }),
     payerOf: async () => "owner-ref",
     answerSpentMicros: async () => 0,
     ...(input.withoutAddedPathRead === true ? {} : {

@@ -45,7 +45,7 @@ describe("the runner reads the engine from the receipt only", () => {
     expect(RUNNER).not.toMatch(/settings\.engine[!?]\./u);
   });
 
-  it("a receipt that says one company is run, read once after its parse; one company left at the first pickup is set aside", () => {
+  it("a receipt that says one company is run, read once after its parse; one company left is set aside at the first pickup, a failure later", () => {
     // This release runs a debate admitted on the AIs of one company: the receipt's member is read once, after the receipt parsed (the
     // parse accepts it on a path debate with no grader only), into the run's one constant. Only a one-company receipt this release
     // cannot read is still set aside (never a stop of ours), from the parse's refusal, with the earlier cause and waiver.
@@ -62,6 +62,13 @@ describe("the runner reads the engine from the receipt only", () => {
     expect(stopAt).toBeGreaterThan(RUNNER.indexOf("\"RUN_DISCOVERED_PANEL_EMPTY_AT_CLAIM\","));
     expect(stopAt).toBeLessThan(RUNNER.indexOf("const synthesisMakers = [...configuredMakers];"));
     expect(RUNNER).toContain("reason: \"OWNER_STOPPED\", cause: \"ONE_COMPANY_AT_PICKUP\", readyOnly: false });");
+    // Both stops: a debate admitted with several companies, with paths or without (under a scorecard's assignment, its debater seats).
+    expect(RUNNER).toContain("if (!oneCompany && companiesAdmitted > 1 && companiesLeft === 1) {");
+    // The later stop, a failure of ours: the same place, only where an AI call is on the record, and no catch sets it aside.
+    const laterAt = RUNNER.indexOf("throw new TypedDomainError(\"ONE_COMPANY_LEFT_LATER\",");
+    expect(laterAt).toBeGreaterThan(stopAt);
+    expect(laterAt).toBeLessThan(RUNNER.indexOf("const synthesisMakers = [...configuredMakers];"));
+    expect(RUNNER.split("\"ONE_COMPANY_LEFT_LATER\"")).toHaveLength(2);
     const branchAt = RUNNER.indexOf("if (error instanceof TypedDomainError && error.code === \"ONE_COMPANY_AT_PICKUP\") {");
     expect(branchAt).toBeGreaterThan(stopAt);
     expect(RUNNER.indexOf("throw new TypedDomainError(\"SETTINGS_VERSION_UNSUPPORTED\", \"SETTINGS_VERSION_UNSUPPORTED\");", branchAt))

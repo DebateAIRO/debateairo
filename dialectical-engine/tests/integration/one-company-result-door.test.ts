@@ -7,7 +7,7 @@
 //  2. its answer is written, checked, attacked (on the paid line-up, once: the company has one AI here) and repaired by that company's AI alone;
 //  3. one company, the ask wants a judgement: dev's own receipt and debate, with nothing of a result;
 //  4. several companies, the ask wants a thing: the plan's attackers, never from the writer's company.
-// Integration suites are skipped by the CI gate: run this file by hand, alone. Every question is made up.
+// CI's integration job runs this file on every change (tests/ci-integration-auth.txt). Every question is made up.
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { PostgresAskApplication, type Dispatcher, type RunCreationSettings } from "@debateai/api";

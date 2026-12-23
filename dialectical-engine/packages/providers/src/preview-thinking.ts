@@ -119,9 +119,6 @@ function thinkingStepOfKey(callSiteKey: string, lane: string | undefined): Previ
   // R22 decision 3: the automatic main-answer update is the report's answer step, at the same two steps.
   const updateSite = /^ANSWER_UPDATE:(ANSWER|ANSWER_ASKED|ANSWER_CHECK):[1-4]$/u.exec(request.callSiteKey);
   if (request.lane === "story" && updateSite !== null) return updateSite[1] === "ANSWER" || updateSite[1] === "ANSWER_ASKED" ? "answer_writer" : "answer_checker";
-  // Intent first, part 3a, Task 8: after a dig the update builds the result again and may repair it once (packages/story
-  // ANSWER_UPDATE_CALL_SITE, round 1 only): answer writing, as the result's own build and repairs.
-  if (request.lane === "story" && /^ANSWER_UPDATE:(?:RESULT|RESULT_REPAIR):1$/u.test(request.callSiteKey)) return "answer_writer";
   // The one check on a dig of a public debate, on the story lane (apps/runner public-contribution.ts CHECK_SITE), its first AI and its backups.
   if (request.lane === "story" && /^CONTRIBUTION_CHECK:CHECKER:[1-4]$/u.test(request.callSiteKey)) return "dig_check";
   // V4 start step (Task 23): every call of the step before Start (packages/map START_CALL_SITE_PREFIX: the angle planner, the list
@@ -131,10 +128,6 @@ function thinkingStepOfKey(callSiteKey: string, lane: string | undefined): Previ
   // is written and checked like a dig's rewrite, so it runs at the rewrite's two steps, the writer's and the checker's.
   const outcomeSite = /^PATH_OUTCOME:(WRITER|CHECKER):[1-8]:[1-2]$/u.exec(request.callSiteKey);
   if (outcomeSite !== null) return outcomeSite[1] === "WRITER" ? "path_rewrite_writer" : "path_rewrite_checker";
-  // Intent first, part 3a (packages/story RESULT_CALL_SITE_PREFIX, on the served lane): the result's build and repairs are answer writing,
-  // its testers check, so they run at the answer's two steps.
-  const resultSite = /^RESULT:(?:(BUILD)|(TEST):[1-3]|(REPAIR):[1-2])$/u.exec(request.callSiteKey);
-  if (resultSite !== null) return resultSite[2] === "TEST" ? "answer_checker" : "answer_writer";
   // Debate shape (merge of dev into Phase 2, 2026-10-13): the map's calls (MAP:angles, MAP:list:N, MAP:merge, MAP:gap:N,
   // MAP:choose; packages/map) build the debate's opening, so they run at the owner's `opening` level, the closest step.
   if (/^MAP:/u.test(request.callSiteKey)) return "opening";

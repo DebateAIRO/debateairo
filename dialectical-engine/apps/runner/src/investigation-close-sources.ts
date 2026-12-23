@@ -1,24 +1,28 @@
 import {
-  DebateResultSchema, DigResultFields, PATH_ID_PATTERN, PurposeLinesSchema, purposeLinesMaterial, cutQuoteAtWordEdge, readingLevelOf, resultBriefOf,
-  StoryBodySchema, StoryFateSchema, type DebateResult, type PathId, type PathOutcome, type PurposeLines, type StoryFate, type TrustWord
+  PATH_ID_PATTERN, PurposeLinesSchema, purposeLinesMaterial, cutQuoteAtWordEdge, readingLevelOf,
+  StoryBodySchema, StoryFateSchema, type EndGame, type Notebook, type PathId, type PathOutcome, type PurposeLines, type StoryFate, type TrustWord
 } from "@debateai/contract";
 import {
-  INVESTIGATION_REPORT_CARRIER, MAIN_ANSWER_UPDATE_CARRIER, PATH_REWRITE_CARRIER, PATH_UPDATE_CARRIER, PostgresDigModelRunnerRepository, PostgresDigPicksRunnerRepository,
-  PostgresInvestigationReportRunnerRepository, PostgresInvestigationRunnerRepository, PostgresLateWorkRunnerRepository, PostgresPassageRetentionRepository, PostgresPathResultsRepository,
+  INVESTIGATION_REPORT_CARRIER, MAIN_ANSWER_UPDATE_CARRIER, PATH_RESULT_CARRIERS, PATH_REWRITE_CARRIER, PATH_UPDATE_CARRIER, PostgresDigModelRunnerRepository, PostgresDigPicksRunnerRepository,
+  PostgresInvestigationReportRunnerRepository, PostgresInvestigationRunnerRepository, PostgresLateWorkRunnerRepository, PostgresPassageRetentionRepository, PostgresPathResultsRepository, PostgresPublicDebateRunnerRepository,
   PostgresStartPathsStore, PostgresTreeUpdateRunnerRepository, PostgresWebEvidenceRepository, RUN_PURPOSE_LINES_CARRIER, RunRepository, WEB_EVIDENCE_CARRIERS,
   WEB_SHOWN_QUOTE_CARRIER, decryptContentForRun, decryptLeasedContentForRun, encryptAttestedContentForRun,
-  prepareLeasedContentEncryptionForRun, readMapRootsInForce, withRunContentLease, type CryptoEnvelope, type DigPicksRead, type InvestigationReportsRead,
+  prepareLeasedContentEncryptionForRun, readMapRootsInForce, reportEndGamePartOf, withRunContentLease, type CryptoEnvelope, type DigPicksRead, type InvestigationReportsRead,
   type PathLineEntry, type PathRewriteEntry, type PathRootInForce, type Pool, type StoredStartPathSet, type UnreportedClosing, type WebSealed
 } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
 import type { AttemptProjection, ProviderGateway, ProviderCallRequest, TokenCounter } from "@debateai/providers";
 import { projectedCallCeilingMicros, type ProviderTargetPrice } from "@debateai/budget";
-import { citedCodesOf } from "@debateai/serve";
+import { CryptoAuthenticationError } from "@debateai/crypto";
+import { citedCodesOf, endGameIsOfText, storedVersionTextOf } from "@debateai/serve";
+import { notebookWithPublicDig } from "./notebook.js";
 import {
-  storedReportAnswerOf, type InvestigationCloseInput, type InvestigationCloseSettings, type InvestigationCloseSources,
+  storedReportAnswerOf, type EndGameBasis, type InvestigationCloseInput, type InvestigationCloseSettings, type InvestigationCloseSources,
   type InvestigationReportContent, type InvestigationReportPayer, type InvestigationReportSettled
 } from "./investigation-close.js";
-import type { DossierAddedPage, DossierDig, DossierDigResult, DossierPath, DossierRewrite, DossierSource, DossierText, DossierView } from "./investigation-dossier.js";
+import {
+  END_GAME_NOTEBOOK_UNREAD, dossierDigResultOf, type DossierAddedPage, type DossierDig, type DossierDigResult, type DossierPath, type DossierRewrite, type DossierSource, type DossierText, type DossierView
+} from "./investigation-dossier.js";
 import { pathRewriteBodyBytes, type PathRewriteDigPath, type PathRewritePoint } from "./path-rewrite-material.js";
 import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL } from "./path-rewrite-composition.js";
 import { configuredStepRoles, type RunSeatedModels } from "./final-step-backups.js";
@@ -30,13 +34,7 @@ import { readReplayBook, readTrySubjects } from "./run-replay.js";
 import { settleLateSiteShare } from "./late-work-sources.js";
 import type { LateReportPorts } from "./late-work.js";
 import { addedPagesOf } from "./web-researched-read.js";
-import type { ResultBasis } from "./paths-result.js";
-import { logCodeOf, typedFailureCodeOf } from "./failure-site.js";
-
-/** Task 8 review, fix 5: the log lines of a root result read that failed (by its recorded code only; the next source is tried). */
-const ROOT_RESULT_ROW_UNREAD = "ROOT_RESULT_ROW_UNREAD" as const;
-const ROOT_RESULT_VERSIONS_UNREAD = "ROOT_RESULT_VERSIONS_UNREAD" as const;
-const ROOT_RESULT_VERSION_UNREAD = "ROOT_RESULT_VERSION_UNREAD" as const;
+import { typedFailureCodeOf } from "./failure-site.js";
 
 // The report's trust words, read by ./trust-words.ts; kept importable from here, where the report's sources are read.
 export { trustWordsOf };
@@ -294,33 +292,10 @@ async function purposeLinesOf(pool: Pool, runId: string, questionLine: string)
   return lines.success ? Object.freeze({ ...purposeLinesMaterial(questionLine, lines.data), goalStated: pathsGoalStated(lines.data), lines: lines.data }) : none;
 }
 
-/**
- * Intent first, part 3a, Task 8: what a path settles as the result is built again after a dig: its newest text (a dig rewrote it, or a
- * climb wrote it since: its line and summary), else its answer so far's `settled`; null when neither says anything.
- */
-function settledNowOf(newest: DossierText | undefined, outcome: PathOutcome | undefined): string | null {
-  if (newest !== undefined) return newest.summary === null || newest.summary.trim() === "" ? newest.line : `${newest.line}\n${newest.summary}`;
-  return outcome === undefined || outcome.state === "FAILED" || outcome.settled === undefined ? null : outcome.settled;
-}
-
 type StoredRewrite = Readonly<{ text: DossierText; whatChanged: readonly string[]; viewReason: string | null;
   digPaths: readonly Readonly<{ positionRef: string; line: string; fate: StoryFate }>[];
   /** What the dig gave back, when the sealed text carries it (a v4 rewrite). */
   result: DossierDigResult | null }>;
-
-/**
- * What a sealed rewrite, or a main-answer version's `dig_result`, says the dig gave back, as the report's dossier reads it: null when it
- * carries no result word that reads as the contract's (a text sealed before them); a stray settled or still-open text is left out alone.
- */
-export function dossierDigResultOf(value: unknown): DossierDigResult | null {
-  if (!isRecord(value)) return null;
-  const result = DigResultFields.result.safeParse(value.result);
-  if (!result.success || result.data === undefined) return null;
-  const settled = DigResultFields.settled.safeParse(value.settled);
-  const stillOpen = DigResultFields.still_open.safeParse(value.still_open);
-  return Object.freeze({ result: result.data, settled: settled.success ? settled.data ?? null : null,
-    stillOpen: stillOpen.success ? stillOpen.data ?? null : null });
-}
 
 /** A pick's place that names a card under the main question: what would change the answer, an objection, a left-out path. */
 const isCardPlace = (place: string): boolean => place === "w" || /^o:(?:0|[1-9][0-9]*)$/u.test(place) || place.startsWith("more-");
@@ -413,29 +388,100 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
   };
 
   /**
-   * Intent first, part 3a, Task 8: the ROOT debate's newest result: the newest finished main-answer version whose opened content carries
-   * one that reads as the contract's (a version that does not open is passed over), else the first result's row (`readPathResult`). Null
-   * when it has none, or neither can be read: the report and the update are then written as for a debate with none.
-   * Task 8 review, fix 5: the row is read FIRST. With no row no version can carry a result (a rebuild needs one), so a debate without a
-   * result opens no version. A read that fails is logged by its recorded code alone (never a text) before the next source is tried.
+   * The versions of the debate's answer that count, oldest first, the last the one in force (none: the first answer is): those whose content
+   * stands, but a visitor's that was not allowed. `byVisitor`: a visitor of the debate's public page wrote it.
    */
-  const rootResultOf = async (root: string): Promise<DebateResult | null> => {
-    const unread = (event: string) => (error: unknown): null => {
-      log?.(event, { runId: root, code: error instanceof TypedDomainError ? typedFailureCodeOf(error) ?? "UNRECOGNIZED_DOMAIN_ERROR" : logCodeOf(error) });
-      return null;
-    };
-    const row = await pathResults.readPathResultRow(root).catch(unread(ROOT_RESULT_ROW_UNREAD));
-    if (row?.kind === "NONE") return null;
-    const first = row?.kind === "RESULT" ? row.result : null;
-    const versions = await new PostgresTreeUpdateRunnerRepository(pool).readMainAnswers(root).catch(unread(ROOT_RESULT_VERSIONS_UNREAD)) ?? [];
-    for (const version of [...versions].reverse()) {
-      if ((version.outcome !== "READY" && version.outcome !== "READY_WITH_RESERVATION") || version.content === null) continue;
-      const opened = await withRunContentLease(pool, [root], () => decryptContentForRun<unknown>(pool, root, MAIN_ANSWER_UPDATE_CARRIER, version.update_id,
-        version.content!, null)).catch(unread(ROOT_RESULT_VERSION_UNREAD));
-      const result = isRecord(opened) ? DebateResultSchema.safeParse(opened.result) : null;
-      if (result?.success === true) return result.data;
+  const versionsOf = async (root: string) => {
+    const contributions = new PostgresPublicDebateRunnerRepository(pool);
+    const stored = ((await new PostgresTreeUpdateRunnerRepository(pool).readMainAnswers(root)) ?? [])
+      .filter((row) => (row.outcome === "READY" || row.outcome === "READY_WITH_RESERVATION") && row.content !== null);
+    const versions: Array<Readonly<{ row: (typeof stored)[number]; byVisitor: boolean }>> = [];
+    for (const row of stored) {
+      const contribution = await contributions.readContribution(row.trigger_run_id);
+      if (contribution === null || contribution.outcome === "ALLOWED") versions.push(Object.freeze({ row, byVisitor: contribution !== null }));
     }
-    return first;
+    return versions;
+  };
+
+  /** Opened under the root's key; null when it does not open. Any other failure is thrown. */
+  const openedOrNull = (root: string, open: () => Promise<unknown>): Promise<unknown> => withRunContentLease(pool, [root], open).catch((error: unknown) => {
+    if (error instanceof CryptoAuthenticationError) return null;
+    throw error;
+  });
+  /**
+   * The first answer's texts as they were stored, the newest served one's; "WITHHELD" when a number it was served with was put out of force: the
+   * page then holds back its text and its structure (packages/serve `readAnswerProjection`), never an older answer's in their place.
+   */
+  const firstTextOf = async (root: string): Promise<readonly string[] | "WITHHELD"> => {
+    const row = (await pool.query<{ composed_text_id: string; segments: unknown; content_ciphertext: CryptoEnvelope | null; withheld: boolean }>(
+      `SELECT composed.composed_text_id::text AS composed_text_id, composed.segments, composed.content_ciphertext,
+              EXISTS (SELECT 1 FROM serve.served_number AS number JOIN serve.served_number_event AS event ON event.served_number_id = number.served_number_id
+                WHERE number.answer_id = answer.answer_id AND number.answer_version = answer.answer_version AND event.status = 'EVICTED') AS withheld
+         FROM serve.answer AS answer JOIN serve.composed_text AS composed ON composed.composed_text_id = answer.composed_text_id
+        WHERE answer.run_id = $1 ORDER BY answer.answer_version DESC LIMIT 1`, [root])).rows[0];
+    if (row === undefined) return [];
+    if (row.withheld) return "WITHHELD";
+    const opened = await openedOrNull(root, () => decryptContentForRun<unknown>(pool, root, "serve.composed_text", row.composed_text_id, row.content_ciphertext,
+      { segments: row.segments }));
+    return isRecord(opened) && Array.isArray(opened.segments)
+      ? opened.segments.flatMap((segment: unknown) => (isRecord(segment) && typeof segment.text === "string" ? [segment.text] : [])) : [];
+  };
+
+  /**
+   * The end game a report is told of: that of the version in force, and of no other; no notebook is read for it. Null when the debate never had
+   * one, and, told by the run, the version and a code alone, when this version has none that reads or the page withholds its structure too: it is
+   * not the served text's own (`endGameIsOfText`), or a number of the first answer was put out of force. A failure of the database is thrown:
+   * the report is then tried later, never written without.
+   */
+  const answerEndGameOf = async (root: string): Promise<EndGame | null> => {
+    if (!await pathResults.readHasEndGame(root)) return null;
+    const row = (await versionsOf(root)).at(-1)?.row ?? null;
+    const version = row?.update_id ?? "first";
+    const endGame = await pathResults.readEndGame(root, version);
+    if (endGame === null) {
+      log?.("INVESTIGATION_REPORT_END_GAME_UNREAD", { runId: root, version });
+      return null;
+    }
+    const text = row === null ? await firstTextOf(root) : storedVersionTextOf([{ row, opened: await openedOrNull(root, () =>
+      decryptContentForRun<unknown>(pool, root, MAIN_ANSWER_UPDATE_CARRIER, row.update_id, row.content!, null)) }], version);
+    if (text !== "WITHHELD" && endGameIsOfText(endGame, text)) return endGame;
+    log?.("INVESTIGATION_REPORT_END_GAME_UNREAD", { runId: root, version, code: text === "WITHHELD" ? "NUMBER_EVICTED" : "TEXT_MISMATCH" });
+    return null;
+  };
+
+  /**
+   * The answer an owner's dig writes again: the version in force and its end game, and the notebook of the newest version that no visitor of
+   * the debate's public page wrote, with what each later allowed visitor's version settled and left open (`EndGameBasis`). A version whose
+   * content is gone, or a visitor's that was not allowed, is none. A version that was written as an ordinary answer has no notebook, so the
+   * one before it is taken, and the material brings what its dig changed. Null when no version of the debate has an end game. Ids and codes
+   * alone are logged. Throws END_GAME_NOTEBOOK_UNREAD when the debate has an end game and none of its owner's notebooks reads.
+   */
+  const endGameBasisOf = async (root: string): Promise<EndGameBasis | null> => {
+    if (!await pathResults.readHasEndGame(root)) return null;
+    const versions = await versionsOf(root);
+    const passedOver = (version: string): void => { log?.("END_GAME_NOTEBOOK_PASSED_OVER", { runId: root, version }); };
+    let notebook: Notebook | null = null;
+    let ownersVersion = "first";
+    let next = versions.length;
+    while (notebook === null && next >= 0) {
+      next -= 1;
+      const owners = next < 0 ? null : versions[next]!;
+      if (owners?.byVisitor === true) continue;
+      ownersVersion = owners === null ? "first" : owners.row.update_id;
+      notebook = await pathResults.readNotebook(root, ownersVersion);
+      if (notebook === null) passedOver(ownersVersion);
+    }
+    if (notebook === null) throw new TypedDomainError(END_GAME_NOTEBOOK_UNREAD, "The debate has an end game and no notebook of its owner's reads");
+    for (const { row, byVisitor } of versions.slice(next + 1)) {
+      if (!byVisitor) continue;
+      const visitors = await pathResults.readNotebook(root, row.update_id);
+      const opened = await withRunContentLease(pool, [root], () => decryptContentForRun<unknown>(pool, root, MAIN_ANSWER_UPDATE_CARRIER, row.update_id, row.content!, null));
+      if (visitors === null || !isRecord(opened) || typeof opened.position_ref !== "string") { passedOver(row.update_id); continue; }
+      notebook = notebookWithPublicDig(notebook, visitors, opened.position_ref);
+    }
+    const version = versions.at(-1)?.row.update_id ?? "first";
+    const ownersEndGame = await pathResults.readEndGame(root, ownersVersion);
+    return Object.freeze({ endGame: version === ownersVersion ? ownersEndGame : await pathResults.readEndGame(root, version), notebook, version, ownersEndGame });
   };
 
   const readInput = async (root: string, earlierAnswer: Parameters<InvestigationInputReader>[1], forReport: boolean): Promise<InvestigationCloseInput | null> => {
@@ -555,29 +601,23 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
       }));
     }
     let cards: readonly DossierDig[] = digs;
-    /** Task 8: what each first-level path of a path debate settles now, by its map id (`ResultBasis.settled`). */
-    const settledNow: Array<Readonly<{ ref: string; settled: string }>> = [];
-    /** Task 8 review, fix 4: the root node of each chosen path (its statement is a source of the rebuild's amounts check). */
-    const chosenRootNodes: string[] = [];
     if (chosen === null) {
       firstPointRuns.push([root, paths.flatMap((path) => path.points.map((point) => point.id))]);
     } else {
       // V4 start step, Task 55b (Task 50's dossier path rule): the paths the person chose, each by its path id, at its newest text.
       const rootNewest = newestOfPaths(rootLine, digs);
       const rootRoots = await pathResults.readPathRoots(root);
-      const rootNodeOf = new Map(rootRoots.filter((entry) => !entry.stale).map((entry) => [entry.pathId as string, entry.rootNodeId] as const));
-      for (const path of chosen.set.paths) { const node = rootNodeOf.get(path.pathId); if (node !== undefined) chosenRootNodes.push(node); }
       const ofRoot = await v2FirstPathsOf({ set: chosen.set, roots: rootRoots, outcomes: chosen.outcomes,
         newest: rootNewest, pointsOf: (rootNodeId) => pointsUnderRoot(pool, root, rootNodeId) });
       for (const path of ofRoot) {
         paths.push(Object.freeze({ ...path, sources: await sourcesOfPoints(pool, root, path.points) }));
-        const settled = settledNowOf(rootNewest.get(path.ref), chosen.outcomes.get(path.ref as PathId));
-        if (settled !== null) settledNow.push(Object.freeze({ ref: path.ref, settled }));
       }
       firstPointRuns.push([root, paths.flatMap((path) => path.points.map((point) => point.id))]);
       // Spec §4.4: a path the person left out before Start ("+ N more") is dug under the main question, and shows up as a new first-level
-      // path: each of that dig's own paths joins the chosen ones (in the order the digs settled), named by the item its pick named, and
+      // path: each of that dig's own paths joins the chosen ones (in the order the digs joined), named by the item its pick named, and
       // the digs dug from it hang under it. The dig itself is no card. A dig there that is no path debate stays a card, as on R22.
+      // Only a dig whose paths all have an outcome is given names, so a second dig of an item is "#2" only once the first one has them too:
+      // an update of a debate without an end game finds the path its dig added by the item's bare name, and stores its result word by it.
       const taken = new Set(paths.map((path) => path.ref));
       const moved = new Map<string, Readonly<{ parentRunId: string; positionRef: string }>>();
       const moreDigs = [...digs].filter((dig) => dig.positionRef === null && dig.parentRunId.toLowerCase() === root.toLowerCase())
@@ -594,10 +634,13 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
         const ofDig = await v2FirstPathsOf({ set: pathRun.set, roots: await pathResults.readPathRoots(dig.runId), outcomes: pathRun.outcomes,
           newest: digNewest, pointsOf: (rootNodeId) => pointsUnderRoot(pool, dig.runId, rootNodeId) });
         const picked = picksOf.get(dig.runId.toLowerCase())?.picks ?? [];
+        // A dig asked from its brief keeps no pick: the one card it was joined under is what each of its paths was dug from.
+        const joinedAt = members.find((member) => member.run_id.toLowerCase() === dig.runId.toLowerCase())?.places ?? [];
         for (const path of ofDig) {
-          const viewpoints = pathRun.set.paths.find((candidate) => candidate.pathId === path.ref)?.viewpoints ?? [];
-          const place = viewpoints.map((viewpoint) => picked.find((pick) => pick.pickNo === viewpoint.pickNo)?.place)
-            .find((candidate): candidate is string => candidate !== undefined && candidate.startsWith("more-"));
+          const own = pathRun.set.paths.find((candidate) => candidate.pathId === path.ref);
+          const ownPicks = (own?.viewpoints ?? []).flatMap((viewpoint) => picked.find((pick) => pick.pickNo === viewpoint.pickNo) ?? []);
+          const card = ownPicks.find((pick) => isCardPlace(pick.place));
+          const place = ownPicks.map((pick) => pick.place).find((candidate) => candidate.startsWith("more-"));
           const name = place ?? `${path.ref}@${dig.runId.toLowerCase()}`;
           let ref = name;
           for (let times = 2; taken.has(ref); times += 1) ref = `${name}#${String(times)}`;
@@ -605,9 +648,10 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
           moved.set(`${dig.runId.toLowerCase()}\u0000${path.ref}`, Object.freeze({ parentRunId: root, positionRef: ref }));
           const ids = path.points.map((point) => point.id);
           paths.push(Object.freeze({ ...path, ref, sources: await sourcesOfPoints(pool, dig.runId, path.points),
+            added: Object.freeze({ runId: dig.runId, pathId: path.ref, name, question: own?.question ?? path.storyLine,
+              places: Object.freeze(ownPicks.length > 0 ? [...new Set(ownPicks.map((pick) => pick.place))] : picked.length === 0 && joinedAt.length === 1 ? [...joinedAt] : []),
+              ...(card === undefined ? {} : { card: Object.freeze({ place: card.place, text: card.text }) }) }),
             ...(path.stored === undefined ? {} : { stored: Object.freeze({ ...path.stored, pathId: null }) }) }));
-          const settled = settledNowOf(digNewest.get(path.ref), pathRun.outcomes.get(path.ref as PathId));
-          if (settled !== null) settledNow.push(Object.freeze({ ref, settled }));
           firstPointRuns.push([dig.runId, ids]);
         }
       }
@@ -617,25 +661,28 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
       }));
     }
     const purpose = await purposeLinesOf(pool, root, ask.questionLine);
-    // Task 8: a path debate's result (none for any other root), and what it is built again from after a dig.
-    const rootResult = chosen === null ? null : await rootResultOf(root);
-    // Decision 7 (Task 8 review, fix 4): the roots' own statements are a source of the rebuild's amounts check, as of the first build's;
-    // read only for a debate that has a result.
-    const rootStatements = rootResult === null ? [] : (await pointsOf(pool, root, chosenRootNodes)).map((point) => point.text);
-    const resultBasis: ResultBasis | null = rootResult === null ? null
-      : Object.freeze({ brief: resultBriefOf(purpose.lines) ?? "", settled: Object.freeze([...settledNow]), roots: Object.freeze(rootStatements) });
+    // Only a path debate can have an end game. A dig writes it again from its notebook; a report is told the one in force.
+    const endGame = chosen === null || forReport ? null : await endGameBasisOf(root);
+    const answerEndGame = chosen === null || !forReport ? null : await answerEndGameOf(root);
     const trustWords = new Map<string, TrustWord>();
+    const sameCompanyAgreed = new Set<string>();
     if (forReport) {
       const free = ask.planTier === "free";
+      const readWords = async (runId: string, ids: readonly string[]): Promise<void> => {
+        const read = await trustWordsOf(pool, runId, free, ids);
+        for (const [id, word] of read.words) trustWords.set(id, word);
+        for (const id of read.sameCompanyAgreed) sameCompanyAgreed.add(id);
+      };
       try {
-        for (const [runId, ids] of firstPointRuns) for (const [id, word] of await trustWordsOf(pool, runId, free, ids)) trustWords.set(id, word);
+        for (const [runId, ids] of firstPointRuns) await readWords(runId, ids);
         for (const dig of cards) {
           const ids = dig.ownMaterial?.paths.flatMap((path) => path.points.map((point) => point.id)) ?? [];
-          for (const [id, word] of await trustWordsOf(pool, dig.runId, free, ids)) trustWords.set(id, word);
+          await readWords(dig.runId, ids);
         }
       } catch (error) {
         log?.("INVESTIGATION_REPORT_TRUST_WORDS_UNREAD", { runId: root, code: error instanceof TypedDomainError ? error.code : error instanceof Error ? error.name : "UNTYPED" });
         trustWords.clear();
+        sameCompanyAgreed.clear();
       }
     }
     return Object.freeze({
@@ -644,8 +691,8 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
       // V4 start step, Task 50c: the ROOT's purpose lines carry the person's marked care answer, so the report's answer and every main-answer
       // update say how that goal fares. Absent when not, so a read without a goal keeps its members (and every byte sent) as before.
       ...(purpose.goalStated ? { goalStated: true } : {}),
-      // Task 8: null when the root has no result, so every byte sent stays as before.
-      result: rootResult, resultBasis,
+      endGame,
+      ...(answerEndGame === null ? {} : { answerEndGame }),
       input: Object.freeze({
         question: Object.freeze({ line: ask.questionLine, place: purpose.place, time: purpose.time, purpose: purpose.purpose,
           readingLevel: readingLevelOf(ask.depthParams), language: null }),
@@ -655,6 +702,7 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
         digs: Object.freeze(cards),
         earlier: earlierAnswer,
         ...(trustWords.size === 0 ? {} : { trustWords }),
+        ...(sameCompanyAgreed.size === 0 ? {} : { sameCompanyAgreed }),
         // W4-4 (owner Q-D9): the pages the person added to researched are weighed here. Absent when there are none, so a report without them keeps its bytes.
         ...await (async () => {
           const addedPages = await addedPagesOfInvestigation(pool, root, members.filter((member) => !hidden.has(member.run_id.toLowerCase())).map((member) => member.run_id),
@@ -737,8 +785,13 @@ export function composeInvestigationClose(input: Readonly<{
         if (sealed === null) throw new TypedDomainError("INVESTIGATION_REPORT_ENCRYPTION_REQUIRED", "A report is kept only under its root's run key");
         return sealed;
       }),
-    // The way back (final review C-I1): the result a report was told of, beside the report (0275's part), never in its content.
-    recordReportResult: (rootRunId, reportId, result) => new PostgresPathResultsRepository(pool).recordReportResult({ runId: rootRunId, reportId, result }),
+    // The way back (final review C-I1): the end game a report was told of, beside the report (0280's part), never in its content.
+    sealEndGame: (rootRunId: string, reportId: string, endGame: EndGame): Promise<WebSealed> =>
+      withRunContentLease(pool, [rootRunId], async () => {
+        const sealed = await encryptAttestedContentForRun(pool, rootRunId, PATH_RESULT_CARRIERS.part, reportEndGamePartOf(reportId), endGame);
+        if (sealed === null) throw new TypedDomainError("INVESTIGATION_REPORT_ENCRYPTION_REQUIRED", "A report's end game is kept only under its root's run key");
+        return sealed;
+      }),
     roles: configuredStepRoles({ members: input.members, targets: input.targets, pool,
       ...(input.seatedModelsOf === undefined ? {} : { seatedModelsOf: input.seatedModelsOf }) }),
     writerRoleRef,

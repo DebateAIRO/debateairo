@@ -37,9 +37,9 @@ describe("the V4 mock's plans priced by Quaderno (MOCK_QUADERNO_API_KEY_PATH)", 
         if (priced!.tax.tax_status !== "TAXABLE") expect(cents(priced!.totals[plan.planId]), country).toBe(net);
       }
     }
-    // Quaderno is asked once per paid plan for each country, for that country, in its currency.
+    // Quaderno is asked once for each country, for that country, in its currency.
     const calculations = quaderno!.requests.filter((request) => request.path === "/api/tax_rates/calculate");
-    expect(calculations).toHaveLength(COUNTRY_CODES.length * 3);
+    expect(calculations).toHaveLength(COUNTRY_CODES.length);
     for (const request of calculations) {
       const country = request.query.to_country!;
       expect(request.query.currency, country).toBe(priceCurrencyFor(PLANS, country));

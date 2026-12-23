@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  PATH_RESULT_LIMITS, PathGapRoundSchema, PathOutcomeSchema, mainAnswerTrustWordOf, pathTrustWordOf, startMoreOf, type StartMenu,
+  PATH_RESULT_LIMITS, PathGapRoundSchema, PathOutcomeSchema, mainAnswerTrustWordOf, oneCompanyMainTrustWordOf, pathTrustWordOf, startMoreOf, type StartMenu,
   type TrustWord
 } from "@debateai/contract";
 
@@ -69,6 +69,27 @@ describe("the trust word from the evidence", () => {
       expect(pathTrustWordOf(words), JSON.stringify(words)).toBe(expected);
       expect(mainAnswerTrustWordOf(words), JSON.stringify(words)).toBe(expected);
     }
+  });
+});
+
+describe("the main answer's word in a debate one company wrote", () => {
+  const ready = (trust: TrustWord | null) => ({ state: "READY" as const, trust });
+  const failed = { state: "FAILED" as const, trust: null };
+  it("is never Sure, and never Didn't hold beside a path that stands with its word withheld", () => {
+    const table: readonly (readonly [Parameters<typeof oneCompanyMainTrustWordOf>[0], TrustWord | null])[] = [
+      [[], null], [[ready("SURE"), ready("SURE_FOR_CASE")], null], [[ready(null), ready(null)], null],
+      [[ready(null), ready("STILL_ARGUED")], "STILL_ARGUED"], [[ready(null), ready("DIDNT_HOLD")], null],
+      [[ready("DIDNT_HOLD"), ready("STILL_ARGUED"), ready(null)], "STILL_ARGUED"],
+      // Every path that finished fell: a path that failed, or has no answer yet, does not stand.
+      [[ready("DIDNT_HOLD"), failed, null], "DIDNT_HOLD"], [[ready("DIDNT_HOLD"), ready("DIDNT_HOLD")], "DIDNT_HOLD"]
+    ];
+    for (const [paths, expected] of table) expect(oneCompanyMainTrustWordOf(paths, true), JSON.stringify(paths)).toBe(expected);
+  });
+  it("with no point checked, is what the paths' words alone say, as in every debate, but never Sure", () => {
+    for (const paths of [[ready(null), ready("DIDNT_HOLD")], [ready("STILL_ARGUED"), ready(null)], [ready(null)], [ready("DIDNT_HOLD"), failed], []]) {
+      expect(oneCompanyMainTrustWordOf(paths, false), JSON.stringify(paths)).toBe(mainAnswerTrustWordOf(paths.map((path) => path.trust)));
+    }
+    expect(oneCompanyMainTrustWordOf([ready("SURE")], false)).toBeNull();
   });
 });
 

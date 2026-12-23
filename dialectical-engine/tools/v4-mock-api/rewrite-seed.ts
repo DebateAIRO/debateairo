@@ -353,26 +353,32 @@ export const ARABIC_RUN = Object.freeze({
 /** One closing of an investigation, as the stand-in keeps it (server.ts). */
 export type MockClosing = Readonly<{ report_version: number; closed_at: string; report: "WRITING" | "READY" | "FAILED" }>;
 
+/** What a report version is given at the read beside its own text: the end game, or else the advice line. */
+export type MockReportHolds = Readonly<{ end_game?: unknown; advice_line?: unknown }>;
+export function reportHoldsOf(from: MockReportHolds): Record<string, unknown> {
+  return from.end_game !== undefined ? { end_game: structuredClone(from.end_game) } : from.advice_line === true ? { advice_line: true } : {};
+}
+
 /**
  * One closing as `GET /v1/runs/{id}/investigation` serves it (server.ts investigationReports): being written, failed, or the finished
- * version, made from what its debate holds. Intent first, part 3b, Task 3: a debate that built a result has it frozen in each finished
- * version written over it.
+ * version, made from what its debate holds. A debate whose answer is the thing the person asked for has it on each finished version, one with
+ * the advice line has that; never both.
  */
-export function servedReportVersion(closing: MockClosing, debate: Readonly<{ free: boolean; arabic: boolean; result: unknown }>): Record<string, unknown> {
+export function servedReportVersion(closing: MockClosing, debate: Readonly<{ free: boolean; arabic: boolean }> & MockReportHolds): Record<string, unknown> {
   const fields = { report_version: closing.report_version, closed_at: closing.closed_at };
   if (closing.report === "WRITING") return { ...fields, state: "WRITING", waiting_for_digs: 0 };
   if (closing.report === "FAILED") return { ...fields, state: "FAILED", written_at: closing.closed_at };
   return reportVersionBody({ version: closing.report_version, closedAt: closing.closed_at, writtenAt: closing.closed_at, free: debate.free, arabic: debate.arabic,
-    ...(debate.result === undefined ? {} : { result: debate.result }) });
+    ...reportHoldsOf(debate) });
 }
 
 /**
  * A finished report version, as `GET /v1/runs/{id}/investigation` serves it (R22 W5-1, decision 17): made-up words, with the tree of paths the PDF
  * prints. Free has no sources, as it never searches.
  */
-export function reportVersionBody(input: Readonly<{ version: number; closedAt: string; writtenAt: string; free?: boolean; arabic?: boolean; result?: unknown }>): Record<string, unknown> {
-  // Intent first, part 3b: the result the report's answer was told of, frozen in the version (last, as the contract has it); none: none.
-  const frozen = input.result === undefined ? {} : { result: input.result };
+export function reportVersionBody(input: Readonly<{ version: number; closedAt: string; writtenAt: string; free?: boolean; arabic?: boolean }> & MockReportHolds): Record<string, unknown> {
+  // Last, as the contract has them.
+  const holds = reportHoldsOf(input);
   const base = { report_version: input.version, closed_at: input.closedAt, state: "READY", written_at: input.writtenAt, shortened: false };
   if (input.arabic === true) {
     return {
@@ -386,7 +392,7 @@ export function reportVersionBody(input: Readonly<{ version: number; closedAt: s
       },
       sources: [],
       paths: [{ line: "الطاقة المتجددة أولًا مع مصدر ثابت: صمد هذا الرأي.", summary: "تبقى الأرخص والأسرع، لكنها تحتاج إلى دعم في الشتاء.", fate: "HELD_UP", level: 0 }],
-      ...frozen
+      ...holds
     };
   }
   return {
@@ -418,6 +424,6 @@ export function reportVersionBody(input: Readonly<{ version: number; closedAt: s
         changed: ["The path now says a winter back-up can stand in for much of the new nuclear."]
       } }
     ],
-    ...frozen
+    ...holds
   };
 }

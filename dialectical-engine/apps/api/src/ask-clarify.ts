@@ -116,6 +116,11 @@ export interface AskClarifyPort {
    * reused for the other.
    */
   read(ownerRef: string, questionLine: string, funding: FundingBasis | null, earlier?: AskClarifyEarlier | null, withOutcome?: boolean): Promise<AskClarifyResponse>;
+  /**
+   * The same person's same line, asked the same way (`withOutcome`), while it is still being read or its reply is kept: that reply. NONE
+   * otherwise; no AI is ever asked.
+   */
+  joined?(ownerRef: string, questionLine: string, withOutcome?: boolean): Promise<AskClarifyResponse>;
 }
 
 const NONE: AskClarifyResponse = Object.freeze({ source: "NONE" });
@@ -526,16 +531,25 @@ export function createAskClarify(deps: Readonly<{
       clearTimeout(timer);
     }
   };
+  // Intent first (Task 3): the version asked is part of the key, so a reading asked one way never answers a read asked the other.
+  const keyOf = (ownerRef: string, questionLine: string, asking: Asking): string =>
+    createHash("sha256").update(cacheKey).update(ownerRef).update("\0").update(questionLine).update("\0")
+      .update(asking.later?.contractId ?? "v1").digest("base64url");
   return Object.freeze({
+    async joined(ownerRef: string, questionLine: string, outcomeAsked?: boolean): Promise<AskClarifyResponse> {
+      const key = keyOf(ownerRef, questionLine, outcomeAsked === true ? withOutcome : today);
+      const known = cache.get(key);
+      if (known !== undefined && deps.clock().getTime() - known.at < CACHE.ttlMs) return known.answer;
+      return running.get(key) ?? NONE;
+    },
+
     async read(ownerRef: string, questionLine: string, funding: FundingBasis | null, earlier?: AskClarifyEarlier | null,
       outcomeAsked?: boolean): Promise<AskClarifyResponse> {
       const transportFor = deps.transportFor;
       if (transportFor === null) return NONE;
       const now = deps.clock().getTime();
       const asking = outcomeAsked === true ? withOutcome : today;
-      // Intent first (Task 3): the version asked is part of the key, so a reading asked one way never answers a read asked the other.
-      const key = createHash("sha256").update(cacheKey).update(ownerRef).update("\0").update(questionLine).update("\0")
-        .update(asking.later?.contractId ?? "v1").digest("base64url");
+      const key = keyOf(ownerRef, questionLine, asking);
       const known = cache.get(key);
       if (known !== undefined && now - known.at < CACHE.ttlMs) return known.answer;
       cache.delete(key);

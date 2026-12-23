@@ -57,6 +57,7 @@ vi.mock("@/lib/api", () => ({
 }));
 
 import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
+import type { V4StartHandOver } from "../../apps/ui/lib/v4/types.js";
 import { useV4Ask, type V4AskOutcome } from "../../apps/ui/lib/v4/useV4Ask.js";
 import { QuestionLanguageChoiceNeededError } from "../../apps/ui/lib/v3/requestFailure.js";
 
@@ -304,7 +305,7 @@ describe("a rewrite the person accepted survives the check's screen (ASK-5)", ()
 describe("a dig the question check refuses gets a plain sentence, no pop-up, unless it carries the person's own view", () => {
   const PARENT: AskParent = { parent_run_id: "11111111-1111-4111-8111-111111111111", places: [], mode: "quick" };
 
-  async function dig(error: unknown): Promise<V4AskOutcome> {
+  async function dig(error: unknown, handOver?: V4StartHandOver): Promise<V4AskOutcome> {
     server.createDebate.mockRejectedValue(error);
     let submit: ReturnType<typeof useV4Ask>["submit"] | null = null;
     function MapPage(): ReactNode {
@@ -315,7 +316,7 @@ describe("a dig the question check refuses gets a plain sentence, no pop-up, unl
     }
     await render(<MapPage />);
     let outcome: V4AskOutcome | null = null;
-    await act(async () => { outcome = await submit!("What would the tram line cost each year to run?", "quick", "dig", PARENT); });
+    await act(async () => { outcome = await submit!("What would the tram line cost each year to run?", "quick", "dig", PARENT, undefined, undefined, handOver); });
     expect(server.createDebate).toHaveBeenCalledTimes(1);
     expect(host!.querySelector('[data-dialog="question-refusal"]')).toBeNull();
     return outcome!;
@@ -335,6 +336,14 @@ describe("a dig the question check refuses gets a plain sentence, no pop-up, unl
 
   it("the check cannot run now: nothing started, try again", async () => {
     expect(await dig(unavailable())).toEqual({ kind: "REFUSED", message: CATALOG["v4.ask.failed"] });
+  });
+
+  // Chosen paths alone say nothing of a call made before the dig: the page says that apart (`countedBefore`).
+  it("the AIs are busy, for a dig that carries its chosen paths and no counted call: today's line", async () => {
+    const code = "ASK_PLAN_TIER_MODEL_UNAVAILABLE";
+    expect(await dig(new ContractHttpError("UNPROCESSABLE", 422, `${code}: ${code}`, code), {
+      questionLine: "What would the tram line cost each year to run?", ownWords: [], startPaths: { paths: [], chosen_by: "PERSON" } as never }))
+      .toEqual({ kind: "REFUSED", message: CATALOG["v4.askError.aisBusy"] });
   });
 
   it("but a dig carrying the person's own view is their words (the owner, 1 Nov): the subject's screen opens, help numbers and all", async () => {
@@ -449,14 +458,29 @@ describe("a dig the question check refuses gets a plain sentence, no pop-up, unl
     expect(JSON.stringify(outcome)).not.toMatch(/coordinator/u);
   });
 
+  it("a dig past the one that may wait in line: that reason, whatever the room read says a moment later", async () => {
+    expect(await dig(new ContractHttpError("MALFORMED_REQUEST", 422, "ASK_ALREADY_WAITING", "ASK_ALREADY_WAITING")))
+      .toMatchObject({ kind: "REFUSED", message: CATALOG["v4.askError.alreadyWaiting"], code: "ALREADY_WAITING" });
+  });
+
   it("a card on the owner's map someone is digging on the public debate: its own plain sentence", async () => {
     expect(await dig(new ContractHttpError("SERVER_FAILURE", 409, "PUBLIC_DIG_CARD_DIGGING", "PUBLIC_DIG_CARD_DIGGING")))
-      .toEqual({ kind: "REFUSED", message: CATALOG["v4.nest.publicCardDigging"] });
+      .toEqual({ kind: "REFUSED", message: CATALOG["v4.nest.publicCardDigging"], pageChanged: { cause: null }, cardTaken: "DIGGING" });
   });
 
   it("a card on the owner's map already dug on the public debate: its own plain sentence, pointing to the public page's path", async () => {
     expect(await dig(new ContractHttpError("SERVER_FAILURE", 409, "PUBLIC_DIG_CARD_DUG", "PUBLIC_DIG_CARD_DUG")))
-      .toEqual({ kind: "REFUSED", message: CATALOG["v4.nest.publicCardDug"] });
+      .toEqual({ kind: "REFUSED", message: CATALOG["v4.nest.publicCardDug"], pageChanged: { cause: null }, cardTaken: "DUG" });
+  });
+
+  it("a server that names the cause: the real reason on the owner's map, and the map is told that it is out of date", async () => {
+    expect(await dig(new ContractHttpError("MALFORMED_REQUEST", 400, "PUBLIC_DIG_NEEDS_A_PATH: PUBLIC_DIG_PLACE_GONE", "PUBLIC_DIG_NEEDS_A_PATH")))
+      .toEqual({ kind: "REFUSED", message: CATALOG["v4.public.refusal.placeGone"], pageChanged: { cause: "PUBLIC_DIG_PLACE_GONE" } });
+  });
+
+  it("a server that names the cause of a 404: said on the owner's map too, where a 404 without one stays the ask's own to say", async () => {
+    expect(await dig(new ContractHttpError("NOT_FOUND", 404, "RUN_NOT_FOUND: PUBLIC_DIG_UNDER_REVIEW", "RUN_NOT_FOUND")))
+      .toEqual({ kind: "REFUSED", message: CATALOG["v4.public.refusal.underReview"], pageChanged: { cause: "PUBLIC_DIG_UNDER_REVIEW" } });
   });
 
   it("offers the help screen for a dig's own view at the click, before anything is sent", async () => {

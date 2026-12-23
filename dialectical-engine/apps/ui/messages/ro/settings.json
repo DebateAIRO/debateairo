@@ -248,7 +248,7 @@
   "settings.sessions.forgetRemembered": "Uitați dispozitivele memorate",
   "settings.sessions.rememberedForgotten": "Dispozitivele memorate au fost uitate. Fiecare conectare vă cere din nou al doilea pas.",
   "settings.improve.title": "Ajutați-ne să ne îmbunătățim",
-  "settings.improve.text": "Echipa noastră poate analiza cum au lucrat modelele IA la dezbaterile dumneavoastră private, pentru a găsi erori și a îmbunătăți răspunsurile. Nimic nu iese din echipa noastră. Puteți dezactiva acest lucru oricând.",
+  "settings.improve.text": "Echipa noastră poate analiza cum au lucrat modelele de IA la dezbaterile dumneavoastră private, pentru a găsi erori și a îmbunătăți răspunsurile. Nimic nu iese din echipa noastră. Puteți dezactiva acest lucru oricând.",
   "settings.improve.on": "Activat.",
   "settings.improve.offSince": "Dezactivat din {date}.",
   "settings.improve.turnOff": "Dezactivați",

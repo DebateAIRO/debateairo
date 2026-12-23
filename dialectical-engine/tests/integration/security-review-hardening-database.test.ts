@@ -724,8 +724,9 @@ describe("F5: a request-facing function believes only the owner the database see
     "identity.read_public_material(uuid)", "identity.read_public_dig_input(uuid)", "identity.read_public_answer_updates(uuid)", "identity.read_public_reports_unwritten(integer)",
     "identity.read_public_checks_passed(integer)", "identity.read_public_page_owed(integer)", "identity.read_public_reports_owed(integer)", "identity.read_free_debate_owner(uuid)",
     "identity.delete_public_flag_words_due()", "identity.read_public_review_purge_due(integer)", "identity.public_review_purge(uuid,text,uuid,text,integer,jsonb,text)",
-    // 0276: decision 36's purge of the result beside a purged first copy, the marker's alone as 0151's purge is; the API's purge sweep runs it.
-    "identity.purge_public_debate_results(integer)",
+    // 0281: decision 36's purge of the piece beside every purged copy, the marker's alone as 0151's purge is; the API's purge sweep runs it. And
+    // an update's own writer, which the API's page sweep runs before 0137's page writer.
+    "identity.purge_public_debate_results(integer)", "identity.record_public_debate_result_update(uuid,uuid,jsonb)",
     // The sweeps' listers, settlements, wipes and page writers: no owner, any account's rows.
     "identity.settle_web_researched(uuid,uuid,text)", "identity.read_unwritten_path_rewrites(timestamptz,integer)", "identity.read_unreported_closings(integer)",
     "identity.settle_public_contribution(uuid,text,uuid)", "identity.record_public_debate_update(uuid,uuid,text,text,uuid,jsonb)",
@@ -2226,6 +2227,13 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0274: the person's own running debate's kind and its first AI call's start, for the bar at the foot of every page; it answers only
     // inside the owner's own request and only for the debate's latest owner, and SQL NULL to anyone else.
     "ledger.read_own_run_ready_kind(uuid,uuid)",
+    // 0277: the calls of a question given to the person's debate at Start, and what their calls before Start took less what is given back
+    // (a subscriber's total, what to subtract from a team member's, SOME or NONE for one debate); each asks identity.request_owner_matches first.
+    "identity.link_before_start_calls(uuid,text,uuid)", "identity.read_before_start_spent(uuid,timestamp with time zone,timestamp with time zone)",
+    "identity.read_before_start_given_back(uuid,uuid,uuid,timestamp with time zone,timestamp with time zone,boolean)", "identity.read_run_quota_used_v2(uuid,uuid)",
+    // 0279: a waiting run's start in the new release and a waiting dig's place, for the waiting line on the API's system login; inside a
+    // request each answers only the run's owner (NOT_WAITING, or SQL NULL, to anyone else).
+    "identity.start_waiting_run_in_release(uuid,timestamp with time zone,text,bigint)", "identity.read_waiting_dig(uuid)",
     // 0262: the private copy's reservation before Start, its join after, its release when unused, a dig's re-open and the owner's read of
     // what they keep private on a page; each answers only inside the owner's own signed-in request (0130's context).
     "held_copy.reserve_dig(uuid,uuid,uuid,uuid,text,uuid)", "held_copy.join_reserved(uuid,uuid,uuid)", "held_copy.release_reservation(uuid,uuid)",
@@ -2286,9 +2294,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // attempts for its digger's line, which asks identity.request_owner_matches.
     "staff.read_failed_dig_steps(jsonb,text,integer,integer)", "staff.open_dig_retry(jsonb,text,uuid,text,uuid,text,text,jsonb)",
     "identity.read_dig_attempts(uuid)",
-    // 0276: the result beside a public page's first copy, written once right after the publish, only by the debate's owner in their own
+    // 0281: the result beside a public page's first copy, written once right after the publish, only by the debate's owner in their own
     // request or a login with the marker (it asks identity.request_owner_matches, then 0131's ownership, as 0206's readers do).
-    "identity.record_public_debate_result(uuid,uuid,jsonb)",
+    "identity.record_public_debate_result(uuid,uuid,jsonb,jsonb)",
     // 0207: the Owner's two reads of the AI cost, a span of days and one debate, behind a staff privilege token.
     "staff.read_ai_cost(jsonb,text,integer,integer)", "staff.read_ai_cost_debate(jsonb,text,uuid)",
     // 0267: the same two reads with what the site paid beside each total, behind a staff privilege token, as 0207's.
@@ -2321,6 +2329,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.authenticate_session_t9_v2(text,timestamp with time zone,timestamp with time zone)",
     // 0231's beside them, gated as they are by the session token's hash it is handed; what it cannot answer from the stored row it hands to v2.
     "identity.authenticate_session_t9_v3(text,timestamp with time zone,timestamp with time zone)",
+    // 0276's read of the same row, gated as they are by the session tokens' hashes it is handed: which of them are good, with no write.
+    "identity.read_live_sessions(text[])",
     "identity.begin_consumer_passkey_enrollment(jsonb,jsonb,jsonb)", "identity.begin_consumer_passkey_login(jsonb)",
     "identity.begin_consumer_security_step_up(jsonb)", "identity.begin_recovery_enrollment(jsonb,jsonb)",
     "identity.begin_secure_totp_enrollment(jsonb,jsonb)", "identity.begin_social_flow(jsonb)", "identity.begin_social_step_up_passkey(jsonb)",
@@ -2369,7 +2379,7 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.store_recovery_codes_with_audit(text,uuid,jsonb,timestamp with time zone,jsonb)", "identity.unlink_social_identity(jsonb,jsonb)",
     // 0159's and 0160's writers of a sealed row: each row's own trigger refuses it without an attestation, an HMAC under the run's own secret, which no request login can read.
     "core.record_path_gap_round(uuid,integer,jsonb,bytea)", "core.record_path_outcome(uuid,text,text,jsonb,bytea)", "core.record_start_paths(uuid,jsonb,jsonb)",
-    // 0275's writer of a sealed row, as 0160's gap round's: its trigger refuses it without the attestation only the run's own secret makes.
+    // 0280's writer of a sealed row, as 0160's gap round's: its trigger refuses it without the attestation only the run's own secret makes.
     "core.record_path_result_part(uuid,text,jsonb,bytea)",
     "identity.use_phone_profile_with_audit(uuid,uuid,text,text,text,jsonb,jsonb)", "serve.ask_publication_review(text,uuid,uuid,uuid,uuid,uuid,integer)",
     "serve.prepare_publication_key_provision(uuid,uuid,uuid,uuid,uuid,text)", "staff.authorize_alert_operation(uuid,text,uuid)",
@@ -2487,7 +2497,7 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.read_public_debate_report_outcomes(uuid)",
     // 0260: 0206's reader with whether each story and each answer was served not checked, no text and no person.
     "identity.read_public_debate_report_outcomes_v3(uuid)",
-    // 0276: the result a public page shows, sealed under the publication's key, while the debate is public; no run, account or text.
+    // 0281: the result a public page shows, sealed under the publication's key, while the debate is public; no run, account or text.
     "identity.read_public_debate_result(uuid)",
     "identity.read_public_flag_target(uuid)", "identity.read_public_review_overlay(uuid)", "identity.read_public_tree_of_run(uuid)",
     // 0202: whether a card under a public debate's main question is free, being dug or dug; no run, account or text.
@@ -2519,11 +2529,11 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "billing.read_run_funding_basis(uuid)":
       "0092's funding basis of a debate, a refusal: an owner question would read a mismatch as no basis, which the runner's admission admits; ids alone",
     "core.read_end_game_turn(uuid)":
-      "0275's counts and flags of a run id, executable by the same runtime role as 0275's parts reader: how often the debate's newest task was retried or re-opened and how many of its owner's continues failed, erased or not; no owner, no text",
+      "0280's counts and flags of a run id, executable by the same runtime role as 0280's parts reader: how often the debate's newest task was retried or re-opened and how many of its owner's continues failed, erased or not; no owner, no text",
     "core.read_path_result_parts(uuid,text)":
-      "0275's reader of one kind of a debate's parts, of any run id whose content is live, executable by the same runtime role as 0160's gap round reader (in the fifth list): each part's name, a code, and its envelope only, which opens under the run's own key alone",
+      "0280's reader of one kind of a debate's parts, of any run id whose content is live, executable by the same runtime role as 0160's gap round reader (in the fifth list): each part's name, a code, and its envelope only, which opens under the run's own key alone",
     "core.run_has_end_game(uuid)":
-      "0275's one boolean of a run id, executable by the same runtime role as 0275's parts reader: whether a part of that debate is named as an end game; it reads the parts' names only and answers for an erased debate too, whose names stay when nothing opens",
+      "0280's one boolean of a run id, executable by the same runtime role as 0280's parts reader: whether a part of that debate is named as an end game; it reads the parts' names only and answers for an erased debate too, whose names stay when nothing opens",
     "core.run_private_content_is_live(uuid)":
       "0040's one boolean of a run id, which the public report, the copy's trigger, the erasure barriers and run_waiting_v ask of other accounts' debates",
     "evaluator.ledger_entry_is_authenticated_scope(uuid)": "0040's one boolean of a ledger row, which the evaluator worker's ledger trigger asks with no marker and no session",

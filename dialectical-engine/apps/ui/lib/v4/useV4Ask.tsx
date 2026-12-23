@@ -27,6 +27,8 @@ import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { effectiveDigMode, v4AskConfig, v4RoomQuery, type V4AskSettings } from "./askConfig";
 import { isPersonalDetailsRefusal, personalDetailsAlternativeWords, personalDetailsLinesFor } from "./personalDetailsRefusal";
 import { ownMapPublicDigRefusalWords, publicDigRefusalWords } from "./publicPage";
+import { cardTakenOf, digPageChangeOf, type DigPageChange } from "./digPageChange";
+import type { CardTaken } from "./severalDigs";
 import { privateCopyRefusalKey } from "./privateCopy";
 import { isOneCompanyNoticeRequired, withOneCompanyNotice, type OneCompanyAsk } from "./oneCompany";
 import type { DigMode, ReadingLevel, V4StartHandOver } from "./types";
@@ -66,8 +68,12 @@ export type V4AskOutcome =
    * paths are from another reading (a plan change since Next: the page reads the question again); `startPathsNarrowed`, the
    * site now allows fewer paths than were chosen (answer Q8: the room was read again; the person combines or removes first).
    * Task 70b (read-f17): `code` ALREADY_WAITING, one question already waits; while the room notice says so (sentence D), the
-   * page adds no refusal line of its own. */
-  | Readonly<{ kind: "REFUSED"; message: string; code?: "ALREADY_WAITING"; acceptedQuestion?: string; startPathsStale?: true; startPathsNarrowed?: true }>;
+   * page adds no refusal line of its own. `pageChanged`, a public debate's dig refused because what the page shows is out of date: the page
+   * reads itself again before the message is said. */
+  | Readonly<{ kind: "REFUSED"; message: string; code?: "ALREADY_WAITING"; acceptedQuestion?: string; startPathsStale?: true; startPathsNarrowed?: true;
+    pageChanged?: DigPageChange;
+    /** Another dig already took the card this dig names. */
+    cardTaken?: CardTaken }>;
 
 /** Where an ask comes from: the ask page, or a dig button (AI-written text around the person's earlier question). */
 export type V4AskOrigin = "ask" | "dig";
@@ -452,7 +458,7 @@ export function useV4Ask(input: Readonly<{
     // What the last pass sent, so an ask held for the one-company notice can be sent again exactly as it was.
     let lastSent: Parameters<typeof createDebate> | null = null;
     const refused = (message: string,
-      startFlag?: Readonly<{ startPathsStale: true } | { startPathsNarrowed: true } | { code: "ALREADY_WAITING" }>): V4AskOutcome => ({
+      startFlag?: Readonly<{ startPathsStale: true } | { startPathsNarrowed: true } | { code: "ALREADY_WAITING" } | { pageChanged: DigPageChange; cardTaken?: CardTaken }>): V4AskOutcome => ({
       kind: "REFUSED", message, ...(acceptedRewrite === undefined ? {} : { acceptedQuestion: acceptedRewrite }), ...startFlag
     });
     // Task 68 (answer Q8): the site now allows fewer paths than were chosen: its words name the new widest (unknown: the
@@ -599,11 +605,16 @@ export function useV4Ask(input: Readonly<{
       // Decision 13: a public page's dig says its refusals in its own words: no level, no count, no code.
       const publicRefusal = parent !== null && "public_ref" in parent ? publicDigRefusalWords(exc, now.catalog, now.room, now.pageLocale, now.publicReportWaits)
         : null;
-      if (publicRefusal !== null) return refused(publicRefusal);
+      const changedOn = (where: "MAP" | "PUBLIC"): Readonly<{ pageChanged: DigPageChange; cardTaken?: CardTaken }> | undefined => {
+        const change = digPageChangeOf(exc, where);
+        const taken = cardTakenOf(exc);
+        return change === null ? undefined : { pageChanged: change, ...(taken === null ? {} : { cardTaken: taken }) };
+      };
+      if (publicRefusal !== null) return refused(publicRefusal, changedOn("PUBLIC"));
       // A dig from the person's own map of a public debate: the server's plain reason, not "the outcome is unknown".
       const ownMapRefusal = parent !== null && !("public_ref" in parent) ? ownMapPublicDigRefusalWords(exc, now.catalog, now.room, now.pageLocale)
         : null;
-      if (ownMapRefusal !== null) return refused(ownMapRefusal);
+      if (ownMapRefusal !== null) return refused(ownMapRefusal, changedOn("MAP"));
       // Task 68 (ask-f2): the server held a Free question sent without the notice. The notice shows from now on, nothing is
       // resent, and the next press carries it; no extra line, the notice itself stands above Start. Never about a dig.
       if (!dig && isFreeNoticeRequired(exc)) {
@@ -676,7 +687,9 @@ export function useV4Ask(input: Readonly<{
         const fresh = await readAskRoom(contractClient, askRoomQuery());
         const shown = fresh === null ? waitingRoomOf(exc) : fresh;
         setRoom(shown);
-        return shown?.room === "ALREADY_WAITING"
+        // For a dig the server's own code is reason enough, whatever the room read a moment later says: a public page has no room notice to
+        // say it, and on the owner's map this sentence names the same reason as the notice.
+        return dig || shown?.room === "ALREADY_WAITING"
           ? refused(t(now.catalog, "v4.askError.alreadyWaiting"), { code: "ALREADY_WAITING" })
           : refused(requestFailureMessage("DEBATE_CREATE", exc, now.newDebateCatalog));
       }
@@ -684,7 +697,9 @@ export function useV4Ask(input: Readonly<{
       // used, so V4 says that plainly, instead of /new's "coordinator" sentence, which also offers a plan choice V4 does not have.
       const failureKind = classifyRequestFailure("DEBATE_CREATE", exc).kind;
       if (failureKind === "MODEL_UNAVAILABLE" || failureKind === "PLAN_TIER_UNAVAILABLE") {
-        return refused(t(now.catalog, "v4.askError.aisBusy"));
+        // After the reading step that reading was counted, and so was a dig's brief: the line then says only that it has not started.
+        return refused(t(now.catalog, handOver?.countedBefore === true ? "v4.askError.aisBusyDig"
+          : handOver?.readingRan === true ? "v4.askError.aisBusyAtStart" : "v4.askError.aisBusy"));
       }
       // A plan the server does not know (also a 422, so nothing was started): V4 offers no plan to choose, so its plain
       // "nothing was started" line instead of /new's "Choose Free or Premium".

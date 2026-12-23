@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { NotebookSchema, type Notebook, type PathOutcome } from "@debateai/contract";
 import type { PathId } from "@debateai/kernel";
-import { examplePageIdsOf, exampleSourcesOf, isExampleExtract, notebookAfterDig, notebookOf, withExamplesNotRead } from "../../apps/runner/src/notebook.js";
+import { examplePageIdsOf, exampleSourcesOf, isExampleExtract, notebookAfterDig, notebookOf, notebookWithPublicDig, withExamplesNotRead } from "../../apps/runner/src/notebook.js";
 import type { PathRewritePoint } from "../../apps/runner/src/path-rewrite-material.js";
 import type { PathsDossierPath } from "../../apps/runner/src/paths-main-answer.js";
 import { debateWebPacks, type WebPack, type WebPackPage } from "../../apps/runner/src/web-packs.js";
@@ -222,9 +222,68 @@ describe("notebookAfterDig", () => {
       ["N10", "b2"], ["N11", "b2"]]);
   });
 
+  it("takes away the entry of a path without an answer once a dig brings one, and only that path's", () => {
+    const onFailed = { pathId: "b2", path: "Path 2", settled: ["It holds after all."], stillOpen: null, nodeIds: ["d-2"] };
+    const failedRef = book.entries.find((entry) => entry.kind === "PATH_FAILED")!.ref;
+    expect(notebookAfterDig(book, onFailed).entries.some((entry) => entry.kind === "PATH_FAILED")).toBe(false);
+    expect(notebookAfterDig(book, digOnPath1).entries.find((entry) => entry.kind === "PATH_FAILED")!.ref).toBe(failedRef);
+  });
+
+  it("keeps what each dig on one path left open, under refs used once", () => {
+    const second = { ...digOnPath1, settled: ["Cold rise: 18 hours"], stillOpen: "Whether a warm rise does as well." };
+    const once = notebookAfterDig(book, digOnPath1);
+    const twice = notebookAfterDig(once, second);
+    const refsOf = (notebook: Notebook) => notebook.entries.map((entry) => entry.ref);
+    const newRefs = refsOf(twice).filter((ref) => !refsOf(once).includes(ref));
+    expect(newRefs).toHaveLength(2);
+    expect(newRefs.some((ref) => refsOf(book).includes(ref))).toBe(false);
+    expect(twice.entries.filter((entry) => entry.kind === "GAP" && entry.status === "OPEN").map((entry) => entry.text)).toEqual([digOnPath1.stillOpen, second.stillOpen]);
+  });
+
+  it("refuses a dig that settles nothing, by a code", () => {
+    expect(() => notebookAfterDig(book, { ...digOnPath1, settled: ["  "] })).toThrow(expect.objectContaining({ code: "END_GAME_DIG_SETTLES_NOTHING" }));
+  });
+
   it("starts a new writing: the earlier answer's lines and writing stay with the earlier notebook", () => {
     const before = structuredClone(served);
     expect(notebookAfterDig(served, digOnPath1)).toMatchObject({ rests_on: [], written: null });
     expect(served).toEqual(before);
+  });
+});
+
+describe("notebookWithPublicDig", () => {
+  const ownDig = { pathId: "b2", path: "Path 2", settled: ["The owner's own dig settled this."], stillOpen: "What the owner's dig left open.", nodeIds: ["o-1"] };
+  const privateBook = notebookAfterDig(book, ownDig);
+  // A visitor's notebook starts from the page's own, so its refs are the same names for other things.
+  const visitorsBook = notebookAfterDig(book, { pathId: "b1", path: "Path 1", settled: ["The visitor's line.", "The visitor's summary."],
+    stillOpen: "What the visitor left open.", nodeIds: ["v-1"] });
+  const textsOf = (notebook: Notebook, pathId: string, kind: string) =>
+    notebook.entries.filter((entry) => entry.path_id === pathId && entry.kind === kind && (kind !== "GAP" || entry.status === "OPEN")).map((entry) => entry.text);
+  const joined = notebookWithPublicDig(privateBook, visitorsBook, "b1");
+
+  it("puts the visitor's settled lines in place of that path's, and keeps the owner's own entries", () => {
+    expect(textsOf(joined, "b1", "SETTLED")).toEqual(["The visitor's line.", "The visitor's summary."]);
+    expect(textsOf(joined, "b2", "SETTLED")).toEqual(textsOf(privateBook, "b2", "SETTLED"));
+    expect(joined.entries).toContainEqual(privateBook.entries.find((entry) => entry.text === ownDig.stillOpen));
+    expect(NotebookSchema.safeParse(joined).success).toBe(true);
+    expect(joined).toMatchObject({ rests_on: [], written: null });
+    const highest = Math.max(...privateBook.entries.map((entry) => Number(entry.ref.slice(1))));
+    const newRefs = [1, 2, 3].map((step) => `N${String(highest + step)}`);
+    expect(joined.entries.slice(-3).map((entry) => entry.ref)).toEqual(newRefs);
+  });
+
+  it("adds a point the visitor left open once", () => {
+    expect(textsOf(joined, "b1", "GAP")).toEqual(["What the visitor left open."]);
+    expect(textsOf(notebookWithPublicDig(joined, visitorsBook, "b1"), "b1", "GAP")).toEqual(textsOf(joined, "b1", "GAP"));
+  });
+
+  it("takes nothing away when the visitor's notebook settles nothing on the path", () => {
+    const nothing = { ...visitorsBook, entries: visitorsBook.entries.filter((entry) => entry.path_id !== "b1") };
+    expect(notebookWithPublicDig(privateBook, nothing, "b1").entries).toEqual(privateBook.entries);
+  });
+
+  it("takes away the path's missing answer when the visitor's dig gave it one", () => {
+    const onFailed = notebookAfterDig(book, { pathId: "b2", path: "Path 2", settled: ["It holds after all."], stillOpen: null, nodeIds: [] });
+    expect(notebookWithPublicDig(book, onFailed, "b2").entries.some((entry) => entry.kind === "PATH_FAILED")).toBe(false);
   });
 });

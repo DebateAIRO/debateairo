@@ -21,7 +21,7 @@ import { digPathPlanOf, digStartPaths } from "../../apps/ui/lib/v4/digPathPlan.j
 import { suggestionPick } from "../../apps/ui/lib/v4/suggestions.js";
 import { TypedDomainError, joinedPathWords } from "@debateai/kernel";
 import type { DebateShapePlanKey, DebateShapeWidths } from "@debateai/register";
-import { pathPlanFromMenu, pathPlanReduce, pathPlanToStartPaths, pathPlanWithOwnFrom, type PathPlan, type PathPlanAction } from "../../apps/ui/lib/v4/pathPlan.js";
+import { pathPlanFromMenu, pathPlanReduce, pathPlanRows, pathPlanToStartPaths, pathPlanWithOwnFrom, type PathPlan, type PathPlanAction } from "../../apps/ui/lib/v4/pathPlan.js";
 import type { DigPickAuthor } from "../../apps/api/src/dig-admission.js";
 import type { QuestionLanguageLock } from "../../apps/api/src/question-language/decider.js";
 import {
@@ -750,5 +750,58 @@ describe("own paths carried into a list written again, read at Start", () => {
     expect(chosen[0]!.members).toEqual([{ own_text: "What about the workers?" }, { own_text: "What about the river in summer?" }]);
     const verified = verify(ask({}, { paths: chosen, width: plan.width }));
     expect(verified.paths[0]!.author).toBe("PERSON_EDITED");
+  });
+
+  // The ticked list's linked paths, over a list written again: the link names the old menu's paths and goes, the person's words stay.
+  describe("paths linked on the ticked list", () => {
+    const MINE = { title: "My weeks", question: "Will my flat stay warm in a hard week?" };
+    const start = (): PathPlan => pathPlanFromMenu(MENU, 5, false);
+    const carriedFrom = (old: PathPlan): PathPlan => pathPlanWithOwnFrom(start(), old).plan;
+    const linkOf = (plan: PathPlan): string => pathPlanRows(plan).find((row) => row.kind === "LINKED")!.key;
+    const linkedPair = (): PathPlan => act(start(), { type: "LINK", key: start().paths[0]!.key, withKey: start().paths[1]!.key });
+    const passes = (plan: PathPlan): void => {
+      expect(pathPlanRows(plan).some((row) => row.kind === "LINKED")).toBe(false);
+      expect(codeOf(() => verify(ask({}, { paths: [...pathPlanToStartPaths(plan)], width: plan.width })))).toBe("NO_THROW");
+    };
+
+    it("an own path linked with one of the AI's comes as the person's own path, first", () => {
+      const own = act(act(start(), { type: "UNTICK", key: start().paths[4]!.key }), { type: "ADD_OWN_PATH", text: "What about the workers?", max: 5 });
+      const mine = own.paths.find((path) => path.question === "What about the workers?")!;
+      const plan = carriedFrom(act(own, { type: "LINK", key: mine.key, withKey: own.paths[0]!.key }));
+      expect(plan.paths[0]!.question).toBe("What about the workers?");
+      expect(ownTexts(pathPlanToStartPaths(plan))).toEqual(["What about the workers?"]);
+      passes(plan);
+    });
+
+    it("the person's words for linked paths come too, also while an AI writes in their place at their press", () => {
+      const pair = linkedPair();
+      const mine = act(act(pair, { type: "WRITE_MYSELF", key: linkOf(pair) }), { type: "SET_JOINED_WORDS", key: linkOf(pair), ...MINE });
+      const three = act(mine, { type: "LINK", key: linkOf(mine), withKey: mine.paths.at(-1)!.key });
+      const writing = act(three, { type: "WRITE_JOINED", key: linkOf(three) });
+      expect(writing.paths.find((path) => path.key === linkOf(writing))!.wording).toBe("WRITING");
+      for (const old of [mine, three, writing]) {
+        const plan = carriedFrom(old);
+        expect({ title: plan.paths[0]!.title, question: plan.paths[0]!.question }).toEqual(MINE);
+        passes(plan);
+      }
+    });
+
+    it("the person's words come too when the release before stopped the writing: it changes how the path is worded and carries the link along unread", () => {
+      const pair = linkedPair();
+      const mine = act(act(pair, { type: "WRITE_MYSELF", key: linkOf(pair) }), { type: "SET_JOINED_WORDS", key: linkOf(pair), ...MINE });
+      const three = act(mine, { type: "LINK", key: linkOf(mine), withKey: mine.paths.at(-1)!.key });
+      const writing = act(three, { type: "WRITE_JOINED", key: linkOf(three) });
+      const at = writing.paths.findIndex((path) => path.key === linkOf(writing));
+      const held = writing.paths[at]!;
+      expect(held.linked!.own).toMatchObject(MINE);
+      const joined = { ...held, ...joinedPathWords(held.viewpoints.map(({ title, question }) => ({ title: title ?? question, question }))), wording: "FALLBACK" as const };
+      const plan = carriedFrom({ ...writing, paths: writing.paths.with(at, joined) });
+      expect({ title: plan.paths[0]!.title, question: plan.paths[0]!.question }).toEqual(MINE);
+      passes(plan);
+    });
+
+    it("linked paths with no words of the person's come as nothing", () => {
+      expect(carriedFrom(linkedPair())).toEqual(start());
+    });
   });
 });

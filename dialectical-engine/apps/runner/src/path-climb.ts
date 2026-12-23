@@ -1,7 +1,7 @@
 import { createHash, randomBytes as cryptoRandomBytes } from "node:crypto";
-import { debateResultText, digResultOf, isDecisiveFate, publicDigCheckedPoints, type DebateResult, type DigResult, type DigResultBasis, type DigStillOpen, type PublicDigCheckedPoint, type PublicDigSource, type StoryFate } from "@debateai/contract";
+import { digResultOf, isDecisiveFate, publicDigCheckedPoints, type DigResult, type DigResultBasis, type DigStillOpen, type PublicDigCheckedPoint, type PublicDigSource, type EndGame, type Notebook, type StoryFate } from "@debateai/contract";
 import type {
-  MainAnswerTriggerKind, MainAnswerUpdateRead, PathLineEntry, PathRewriteEntry, PathUpdateCauseKind, PathUpdateRecord, PathUpdateTurnRead,
+  AnswerVersionKey, EndGameParts, MainAnswerTriggerKind, MainAnswerUpdateRead, MainAnswerUpdateRecord, PathLineEntry, PathRewriteEntry, PathUpdateCauseKind, PathUpdateRecord, PathUpdateTurnRead,
   PostgresTreeUpdateRunnerRepository, WebSealed
 } from "@debateai/db";
 import { TypedDomainError, replyLanguageCheckFor, teamAlarm } from "@debateai/kernel";
@@ -10,7 +10,7 @@ import { INVESTIGATION_REPORT_POLICY, PATH_REWRITE_POLICY } from "@debateai/regi
 import {
   ANSWER_UPDATE_PROSE, PATH_REWRITE_CHECKER_PROSE, PATH_REWRITE_PROSE, PATH_REWRITE_V4_PROSE, REPORT_CHECKER_PROSE, answerUpdateCallSiteKey,
   investigationReportFailureCode, notCheckedCodeOf, pathRewriteFailureCode, servedAnswerUpdate, servedPathRewriteBody, storyCheckNeverAsked, writeOverallAnswer, writePathRewrite, type AnswerUpdateDraft, type PathRewriteWritten,
-  type StoryRoleMaker
+  type AnswerUpdateFields, type StoryRoleMaker
 } from "@debateai/story";
 import { engineContractHash } from "./engine-contracts.js";
 import { closingRandomBytes, type InvestigationCloseInput } from "./investigation-close.js";
@@ -26,8 +26,9 @@ import {
 import type { OwedSuggestions } from "./dig-suggestions-step.js";
 import { replayingGateway, type ReplayBook } from "./run-replay.js";
 import { finalStepSeatsOf } from "./final-step-backups.js";
-import { DIG_RESULT_RETRY, failureIsDelayed, retriableOnOurSide, trySubjectOf, type DelayedDigs } from "./dig-retry.js";
-import { rebuildResult, repairPathsResult, resultAfterDigStored } from "./paths-result.js";
+import { DIG_RESULT_RETRY, failureIsDelayed, retriableOnOurSide, thrownMainAnswerCode, trySubjectOf, type DelayedDigs } from "./dig-retry.js";
+import { MAIN_ANSWER_INPUT_EMPTY, dugPathOf, endGameSegmentsOf, writeEndGameAfterDig, type DugPath } from "./end-game-after-dig.js";
+import type { DebateWebPacks } from "./web-packs.js";
 
 /**
  * THE TREE KEEPS THE LATEST VIEW (plan 2026-10-31-r22-owner-changes decisions 2 and 3; the owner: "the tree contains at all times the
@@ -130,19 +131,18 @@ export type ClimbChild = Readonly<{ picks: readonly PathRewritePick[]; digPaths:
  * version written by the update's own writer, answer-update v1; absent on one written before). `dig_result`: on a version written for a
  * private dig under the main question that added a path (PATH_ADDED), what that dig gave back, since it writes no rewrite of its own:
  * the card it dug (`place`, its place on the map), the result word code decided, what it settled and the narrower point it left open.
- * Intent first, part 3a, Task 8: `result`, on a version written after a dig of a debate that has a result, the result built again from the
- * updated material (`rebuildResult`, repaired once when the update's check named it), its unargued amounts listed; absent when the
- * debate has none or the rebuild gave none, so the earlier result stays the one served. Every reader reads these member by member, so a
- * release that does not know them reads the version as before.
+ * A version that is an end game keeps its two plain texts here, as every version; its structure and its notebook stand beside it, each a
+ * sealed part (`TreeUpdatePorts.sealEndGameParts`). Every reader reads these member by member, so a release that does not know them reads the
+ * version as before.
  */
 export type MainAnswerContent = Readonly<{ v: 1; segments: readonly string[]; position_ref: string; trigger: "PATH_REWRITE" | "CHILD_PATH" | "PATH_ADDED";
   moved?: string;
-  dig_result?: Readonly<{ place: string | null; result: DigResult; basis: DigResultBasis; settled?: string; still_open?: DigStillOpen }>;
-  result?: DebateResult }>;
+  dig_result?: Readonly<{ place: string | null; result: DigResult; basis: DigResultBasis; settled?: string; still_open?: DigStillOpen }> }>;
 
 /**
  * V4 start step, Task 55e: a dig under the main question of a path debate, as the first debate's new first-level path. `positionRef`
  * names the path as the investigation does (the item its pick named, "more-kp07"; else `<b n>@<dig run>`); `free` is the dig's plan.
+ * It is a name, which two digs of one item share: an answer written again whole finds the dug path in the tree by its dig (`DugPath`).
  */
 export type AddedPath = Readonly<{ rootRunId: string; positionRef: string; free: boolean;
   /**
@@ -162,6 +162,13 @@ export type TreeUpdatePorts = Readonly<{
   childOf: (runId: string) => Promise<ClimbChild | null>;
   sealUpdate: (digRunId: string, updateId: string, content: PathRewriteContent) => Promise<WebSealed>;
   sealMainAnswer: (rootRunId: string, updateId: string, content: MainAnswerContent) => Promise<WebSealed>;
+  /**
+   * A version's structure and notebook, sealed under the run whose key seals its text, as the parts `endgame:<version>` and
+   * `notebook:<version>`: stored with it in one statement. Absent: a dig of this lane writes no end game, and its answer is updated as an ordinary one.
+   */
+  sealEndGameParts?: (rootRunId: string, updateId: AnswerVersionKey, parts: Readonly<{ endGame: EndGame; notebook: Notebook }>) => Promise<EndGameParts>;
+  /** The first debate's own pages, whose words the notebook's examples are read in, and each page's address. Absent: none is read. */
+  pagesOf?: (rootRunId: string) => Promise<Readonly<{ packs: DebateWebPacks | null; pageLinkOf: (pageId: string) => Promise<string | null> }>>;
   /** A stored version's answer, opened under the root's key; null when it does not open. */
   openMainAnswer: (rootRunId: string, row: MainAnswerUpdateRead) => Promise<readonly string[] | null>;
   /** The tree as the report reads it, with the version before as the earlier answer. Null: the root cannot be read. */
@@ -360,7 +367,8 @@ async function addedPathUpdate(settings: TreeUpdateSettings, digRunId: string, l
   const added = settings.ports.addedPathOf === undefined ? null : await settings.ports.addedPathOf(digRunId, null);
   if (added === null) return "NOTHING";
   const outcome = await updateMainAnswer(settings, { digRunId, rootRunId: added.rootRunId, positionRef: added.positionRef, free: added.free,
-    cause: Object.freeze({ kind: "PATH_ADDED" as const, id: digRunId }), lease, ...(added.card === undefined ? {} : { card: added.card }) });
+    cause: Object.freeze({ kind: "PATH_ADDED" as const, id: digRunId }), lease, dug: { runId: digRunId, pathId: null },
+    ...(added.card === undefined ? {} : { card: added.card }) });
   // What runs beside the update is bought for this dig too; the mark below waits for it.
   const askLater = await asksLeftBeside(alongside);
   // 0153: nothing more will be bought for this dig's answer update.
@@ -419,14 +427,15 @@ export async function climbFrom(settings: TreeUpdateSettings, start: ClimbStart,
   for (let step = start.step; step <= 10; step += 1) {
     const next = await ports.tree.readClimbNext(debate);
     if (next === null) {
-      return updateMainAnswer(settings, { digRunId: start.digRunId, rootRunId: debate, positionRef, free: dig.free, cause, lease });
+      return updateMainAnswer(settings, { digRunId: start.digRunId, rootRunId: debate, positionRef, free: dig.free, cause, lease,
+        dug: { runId: debate, pathId: positionRef } });
     }
     if (next.position_ref === null) {
       // V4 start step, Task 55e: a path a dig under the main question added is a first-level path, so its change updates the main answer.
       const added = ports.addedPathOf === undefined ? null : await ports.addedPathOf(debate, positionRef);
       if (added !== null) {
         return updateMainAnswer(settings, { digRunId: start.digRunId, rootRunId: added.rootRunId, positionRef: added.positionRef, free: dig.free,
-          cause, lease });
+          cause, lease, dug: { runId: debate, pathId: positionRef } });
       }
       // The debate hangs under the main question: no path above it to rewrite.
       log("PATH_CLIMB_UNDER_THE_QUESTION", { runId: start.digRunId, step });
@@ -716,7 +725,8 @@ async function tryOf(ports: TreeUpdatePorts, runId: string, base: string, lease:
   return Object.freeze({ subject, book });
 }
 
-function failedLevel(updateId: string, base: PathLineBase | null, fateBefore: StoryFate, failureCode: string, written: PathRewriteWritten | null): PathUpdateRecord {
+/** A level that ends with nothing to read: no text, and its turn no longer holds the path. */
+export function failedLevel(updateId: string, base: PathLineBase | null, fateBefore: StoryFate, failureCode: string, written: PathRewriteWritten | null): PathUpdateRecord {
   const rounds = written?.rounds ?? [];
   const last = rounds.at(-1);
   return Object.freeze({
@@ -915,6 +925,8 @@ type AnswerUpdate = Readonly<{
   digRunId: string; rootRunId: string; positionRef: string; free: boolean; cause: Readonly<{ kind: MainAnswerTriggerKind; id: string }>; lease: StepLease;
   /** PATH_ADDED: the card the dig was started from, when read. */
   card?: AddedPath["card"];
+  /** The path that changed, by the run it was argued in: what an answer written again whole is told by. */
+  dug: DugPath;
 }>;
 
 /** The kinds of card under the main question, in the plain words the update's writer reads. */
@@ -922,6 +934,10 @@ const cardKindOf = (place: string): string => place === "w" ? "what would change
   : place.startsWith("o:") ? "an objection still standing against the answer" : "a path left out before the debate started";
 /** The page's name for what made a version: 0138's PATH_UPDATE (a climb's level) is CHILD_PATH; the other two keep theirs. */
 const contentTriggerOf = (kind: MainAnswerTriggerKind): MainAnswerContent["trigger"] => kind === "PATH_UPDATE" ? "CHILD_PATH" : kind;
+
+/** What a version ends with when its end game could not be kept with it (Task 4's two refusals, which leave nothing written). */
+const MAIN_ANSWER_NOT_KEPT = "MAIN_ANSWER_NOT_KEPT" as const;
+const PARTS_NOT_KEPT: ReadonlySet<string> = new Set(["END_GAME_PART_TOO_LARGE", "END_GAME_PARTS_NOT_KEPT"]);
 
 async function updateMainAnswer(settings: TreeUpdateSettings, update: AnswerUpdate): Promise<TreeAdvance> {
   return inRootLine(update.rootRunId, async () => {
@@ -951,10 +967,20 @@ async function updateMainAnswer(settings: TreeUpdateSettings, update: AnswerUpda
         log("MAIN_ANSWER_DELAYED", { runId: update.digRunId, failureCode: composed.delayed, retryInMs: wait });
         return "LEFT";
       }
-      const record = composed;
+      const record: MainAnswerUpdateRecord & Readonly<{ endGameParts?: EndGameParts }> = composed;
       if (record.failureCode === null) settings.delays?.cleared(update.digRunId);
       // Task 57p: the version notes the settings its calls were charged under: the dig's, never the root's.
-      const stored = await ports.tree.recordMainAnswer({ ...record, settingsVersion: settings.settingsVersionOf?.(update.digRunId) ?? null });
+      const store = async (record: MainAnswerUpdateRecord & Readonly<{ endGameParts?: EndGameParts }>) =>
+        await ports.tree.recordMainAnswer({ ...record, settingsVersion: settings.settingsVersionOf?.(update.digRunId) ?? null });
+      const stored = await store(record).catch((error: unknown) => {
+        // An end game that cannot be kept with its version: neither was written, and no other try would keep them. The version ends as failed,
+        // so the answer before it stays the one people read and the dig ends.
+        const code = codeOf(error);
+        if (!PARTS_NOT_KEPT.has(code) || record.outcome === "FAILED") throw error;
+        log("MAIN_ANSWER_NOT_KEPT", { runId: update.digRunId, rootRunId: update.rootRunId, code });
+        const { endGameParts: _parts, ...rest } = record;
+        return store({ ...rest, outcome: "FAILED", failureCode: MAIN_ANSWER_NOT_KEPT, writerLineage: null, checkerLineage: null, content: null });
+      });
       log("MAIN_ANSWER_STORED", { runId: update.digRunId, outcome: record.outcome, failureCode: record.failureCode, stored: stored.outcome, version: stored.answerSeq });
       if (stored.outcome === "BASE_MOVED") continue;
       return "ANSWER_UPDATED";
@@ -982,10 +1008,11 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
   const base = { updateId, rootRunId: root, basedOnUpdateId: newest?.update_id ?? null, triggerKind: update.cause.kind satisfies MainAnswerTriggerKind,
     triggerId, triggerRunId: runId, paidByOwnerRef: payer };
   const since = await answerCauseAt(settings, update);
+  const ended = async (failureCode: string, rounds: number, artifactRefs: readonly string[]) => Object.freeze({ ...base, outcome: "FAILED" as const, failureCode,
+    writerLineage: null, checkerLineage: null, rounds, artifactRefs, spentMicros: await spentOf(ports, runId), content: null });
   const failed = async (failureCode: string, rounds: number, artifactRefs: readonly string[]) =>
     delayOrFinal(settings, failureCode, since, log, { runId, rootRunId: root }) === "DELAY" ? Object.freeze({ delayed: failureCode }) as Delayed
-      : Object.freeze({ ...base, outcome: "FAILED" as const, failureCode,
-        writerLineage: null, checkerLineage: null, rounds, artifactRefs, spentMicros: await spentOf(ports, runId), content: null });
+      : ended(failureCode, rounds, artifactRefs);
   try {
     const earlierSegments = newest === null ? null : await ports.openMainAnswer(root, newest);
     const earlier = newest === null || earlierSegments === null ? null : Object.freeze({ version: newest.answer_seq, segments: earlierSegments });
@@ -994,24 +1021,27 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
     // The update's own writer is told which dig this version is for: its card ref, and for a dig under the main question that added a path
     // (PATH_ADDED, no rewrite of its own) the card it dug. Counted before the fit, so the material stays under the line with it.
     const addsPath = update.cause.kind === "PATH_ADDED";
-    const card = update.card ?? null;
+    // An end game has a material of its own; the ordinary one is fitted for it only when it is written as an ordinary answer after all.
+    const writesEndGame = read.endGame !== null && ports.sealEndGameParts !== undefined;
+    const told = writesEndGame ? dugPathOf(read.input, update.dug) : null;
+    if (writesEndGame && told === null) {
+      // A dig that found no answer on any of its paths settles nothing: no version is written, and its paths are said to have none at the
+      // next one. That is an outcome, not a fault: no person is called to it. Any other path the tree does not hold is one.
+      const unanswered = addsPath && read.input.first.paths.some((path) => path.added?.runId.toLowerCase() === runId.toLowerCase());
+      return unanswered ? await ended(MAIN_ANSWER_INPUT_EMPTY, 0, []) : await failed(MAIN_ANSWER_INPUT_EMPTY, 0, []);
+    }
+    // An answer written again whole is told by the path that has an answer, under that path's own card; an ordinary update of a debate
+    // without an end game names the dig's first path and card, whatever they hold.
+    const card = (told === null ? update.card : addsPath ? told.added?.card : undefined) ?? null;
     const dug = card === null ? null : { kind: cardKindOf(card.place), text: card.text };
-    // Intent first, part 3a, Task 8: a root with a result gives the update its text (its own field, counted in the fit); a dossier that
-    // cannot hold it is fitted as today and the version is written as for a debate with none.
-    const fitWith = (text: string | null) => fitDossierToTokenLine(text === null ? read.input : { ...read.input, result: text }, settings.tokenCount, log,
-      thisDigReserveBytes({ ref: "G1", addsPath, dug }));
-    const earlierResult = read.result ?? null;
-    let resultText = earlierResult === null ? null : debateResultText(earlierResult);
-    let dossier = await fitWith(resultText);
-    if (dossier.kind === "TOO_LARGE" && resultText !== null) {
-      log("MAIN_ANSWER_RESULT_LEFT_OUT", { runId, bodyBytes: dossier.bodyBytes });
-      resultText = null;
-      dossier = await fitWith(null);
-    }
-    if (dossier.kind === "TOO_LARGE") {
-      log("MAIN_ANSWER_DOSSIER_TOO_LARGE", { runId, bodyBytes: dossier.bodyBytes });
-      return await failed("MAIN_ANSWER_DOSSIER_TOO_LARGE", 0, []);
-    }
+    const ordinaryDossier = async () => {
+      const fitted = await fitDossierToTokenLine(read.input, settings.tokenCount, log, thisDigReserveBytes({ ref: "G1", addsPath, dug }));
+      if (fitted.kind !== "TOO_LARGE") return fitted;
+      log("MAIN_ANSWER_DOSSIER_TOO_LARGE", { runId, bodyBytes: fitted.bodyBytes });
+      return null;
+    };
+    let dossier = writesEndGame ? null : await ordinaryDossier();
+    if (dossier === null && !writesEndGame) return await failed("MAIN_ANSWER_DOSSIER_TOO_LARGE", 0, []);
     const roleRefs = rolesOf(settings, attempt);
     // An update a dig run on the AIs of one company triggers (its own receipt) is written and checked within that company.
     // A writer or checker the Owner chose for a later attempt gives way to the company's seats there, as a chosen role that does not
@@ -1024,24 +1054,49 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
       const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider, undefined, false, ports.waiveCalls);
       return update.lease(() => gateway.call(request));
     };
-    // Task 8 (decisions 9 and 12): the result is built again from the update's own material, through the update's own send and book, before
-    // its writer; the writer is told of the new one, or of the earlier one when the rebuild gave none or the material cannot hold the new.
-    let rebuilt: Awaited<ReturnType<typeof rebuildResult>> = null;
-    if (earlierResult !== null && resultText !== null && read.resultBasis !== null) {
-      rebuilt = await rebuildResult({ runId, subjectItemId: subject, input: read.input, dossier, earlier: earlierResult, basis: read.resultBasis, writer, send,
-        log: (event, detail) => log(event, { runId, ...detail }) });
-      const text = rebuilt === null ? resultText : debateResultText(rebuilt.result);
-      if (rebuilt !== null && text !== resultText) {
-        const refitted = await fitWith(text);
-        if (refitted.kind === "TOO_LARGE") {
-          log("MAIN_ANSWER_RESULT_LEFT_OUT", { runId, bodyBytes: refitted.bodyBytes });
-          rebuilt = null;
-        } else {
-          dossier = refitted;
-          resultText = text;
-        }
+    // The added path as the material holds it now (its answer so far), measured against the card's words for the result word.
+    const addedPath = told ?? read.input.first.paths.find((path) => path.ref === update.positionRef);
+    const addedText = addedPath === undefined ? null : addedPath.current ?? { line: addedPath.storyLine, summary: null, fate: addedPath.storyFate };
+    const change = { reallyChanged: card !== null && addedText !== null && newPathReallyChanged(card.text, addedText),
+      newPathDecided: addedText !== null && isDecisiveFate(addedText.fate) };
+    // The page's name of the path, which for one a dig added is its item's: never the tree's "#2".
+    const positionRef = told === null ? update.positionRef : told.added?.name ?? told.ref;
+    /** What a version seals beside its texts: the path it is told by, what moved, and for a dig that added a path what it gave back. */
+    const sealedContent = (segments: readonly string[], body: AnswerUpdateFields, basis: DigResultBasis): MainAnswerContent => {
+      const stillOpen = addsPath ? body.still_open : null;
+      const settled = addsPath && body.settled.trim() !== "" ? body.settled.trim() : null;
+      return Object.freeze({ v: 1 as const, segments: Object.freeze([...segments]), position_ref: positionRef, trigger: contentTriggerOf(update.cause.kind),
+        ...(body.moved.trim() === "" ? {} : { moved: body.moved.trim() }),
+        // The path a card dig added is new: nothing to compare its text with, so its word rests on what it settled and left open.
+        ...(!addsPath ? {} : { dig_result: Object.freeze({ place: card?.place ?? null,
+          result: digResultOf({ settled, stillOpen, ...change }), basis,
+          ...(settled === null ? {} : { settled }), ...(stillOpen === null ? {} : { still_open: Object.freeze({ ...stillOpen }) }) }) }) });
+    };
+    // The debate's answer is an end game: the dig writes it again, whole, from the notebook (./end-game-after-dig.ts). What it hands back as
+    // ORDINARY goes on below, as for a debate without one.
+    if (read.endGame !== null && ports.sealEndGameParts !== undefined && told !== null) {
+      const pages = await ports.pagesOf?.(root) ?? { packs: null, pageLinkOf: async () => null };
+      const again = await writeEndGameAfterDig({ runId, subjectItemId: subject, contractHash: settings.contractHash ?? engineContractHash(), free: update.free,
+        input: read.input, basis: read.endGame, positionRef: told.ref, thisDig: { addsPath, dug }, ...pages, writer, checker,
+        writerBackups: { candidates: seats.backupCandidates, makers: seats.backupMakers, ...(seats.oneCompany.backupSameCompany === true ? { sameCompany: true as const } : {}) },
+        checkerBackups: seats.oneCompany.checkerBackups ?? { candidates: seats.backupCandidates, makers: seats.backupMakers },
+        tokenCount: settings.tokenCount, book, send, log: (event, detail) => log(event, { runId, ...detail }) });
+      if (again.kind === "FAILED") return await failed(again.failureCode === MAIN_ANSWER_INPUT_EMPTY ? again.failureCode : mainFailureCode(again.failureCode), 0, []);
+      if (again.kind === "WRITTEN") {
+        const { written } = again;
+        const rounds = written.repaired ? 2 : 1;
+        const artifactRefs = Object.freeze([written.writerArtifactRef, ...written.checkerArtifactRefs]);
+        // A version names the AI that checked it (0138). With no checker to be had the update waits for one, its writing already paid and kept.
+        if (written.checkerLineage === null) return await failed("MAIN_ANSWER_CHECK_UNAVAILABLE", rounds, artifactRefs);
+        const content = await ports.sealMainAnswer(root, updateId, sealedContent(endGameSegmentsOf(again.endGame), again.update, again.basis));
+        return Object.freeze({ ...base, outcome: again.reserved ? "READY_WITH_RESERVATION" as const : "READY" as const, failureCode: null,
+          writerLineage: lineageRecord(written.writerLineage), checkerLineage: lineageRecord(written.checkerLineage), rounds, artifactRefs,
+          spentMicros: await spentOf(ports, runId), content,
+          endGameParts: await ports.sealEndGameParts(root, updateId, { endGame: again.endGame, notebook: again.notebook }) });
       }
     }
+    dossier ??= await ordinaryDossier();
+    if (dossier === null) return await failed("MAIN_ANSWER_DOSSIER_TOO_LARGE", 0, []);
     const language = read.input.question.language;
     const ref = [...dossier.cardRuns].find(([, digRun]) => digRun.toLowerCase() === runId.toLowerCase())?.[0] ?? null;
     const material = withThisDig(dossier.material, { ref, addsPath, dug });
@@ -1051,8 +1106,6 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
       later: read.input.earlier !== null,
       // V4 start step, Task 50c: the root's stated goal (its purpose lines, read with the material); a later version asks its own draft.
       goalStated: read.goalStated === true,
-      // Task 8: told of the result, and checked by the check that may name it.
-      ...(resultText === null ? {} : { result: true as const }),
       writer, checker, backupCandidates: seats.backupCandidates, backupMakers: seats.backupMakers, ...seats.oneCompany,
       material, send, guard: investigationReportGuard, randomBytes: closingRandomBytes(cryptoRandomBytes(32)),
       answerLanguageCheck: replyLanguageCheckFor(read.questionLine, language, ANSWER_UPDATE_PROSE),
@@ -1068,46 +1121,18 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
     const served = written.rounds.find((round) => round.round === outcome.servedRound)!;
     // A part the check's reservation names was passed by no checker: it is left out.
     const body = servedAnswerUpdate(outcome.body as AnswerUpdateDraft, outcome.reservation);
-    const stillOpen = addsPath ? body.still_open ?? null : null;
-    const settled = addsPath && (body.settled ?? "").trim() !== "" ? body.settled.trim() : null;
-    // The added path as the material holds it now (its answer so far), measured against the card's words for the result word.
-    const addedPath = read.input.first.paths.find((path) => path.ref === update.positionRef);
-    const addedText = addedPath === undefined ? null : addedPath.current ?? { line: addedPath.storyLine, summary: null, fate: addedPath.storyFate };
-    const reallyChanged = card !== null && addedText !== null && newPathReallyChanged(card.text, addedText);
-    const decided = addedText !== null && isDecisiveFate(addedText.fate);
     // What the result rests on: a point of the dig's own that was looked up, among what the answer rests on.
     const sourced = dossier.digSourcedRefs.get(runId.toLowerCase()) ?? new Set<string>();
     const basis = outcome.body.segments.some((segment) => segment.rests_on.some((name) => sourced.has(name))) ? "SOURCES" as const : "REASONING" as const;
-    // Task 8: a check that named the result asks one repair of the rebuilt result, through the update's own send; then its amounts are
-    // listed and its row size checked. No testers after a dig.
-    let result: DebateResult | null = null;
-    if (rebuilt !== null) {
-      let final = rebuilt.result;
-      if (written.resultObjection !== null) {
-        const repaired = await repairPathsResult({ runId, callSiteKey: answerUpdateCallSiteKey("RESULT_REPAIR", 1), send, material: rebuilt.material,
-          result: rebuilt.result, restsOn: rebuilt.restsOn, pageLinkOf: async () => null, findings: [{ found: written.resultObjection, why: null, fix: null }],
-          builder: writer, log: (event, detail) => log(event, { runId, ...detail }), subjectItemId: subject, lane: "story" });
-        if (repaired !== null) final = repaired.result;
-      }
-      result = resultAfterDigStored(final, rebuilt.material.amountSources);
-      if (result === null) log("MAIN_ANSWER_RESULT_TOO_LARGE", { runId, parts: final.parts.length });
-    }
-    const sealed = await ports.sealMainAnswer(root, updateId, Object.freeze({ v: 1 as const,
-      segments: Object.freeze(outcome.body.segments.map((segment) => segment.text)), position_ref: update.positionRef,
-      trigger: contentTriggerOf(update.cause.kind),
-      ...((body.moved ?? "").trim() === "" ? {} : { moved: body.moved.trim() }),
-      // The path a card dig added is new: nothing to compare its text with, so its word rests on what it settled and left open.
-      ...(!addsPath ? {} : { dig_result: Object.freeze({ place: card?.place ?? null,
-        result: digResultOf({ settled, stillOpen, reallyChanged, newPathDecided: decided }), basis,
-        ...(settled === null ? {} : { settled }), ...(stillOpen === null ? {} : { still_open: Object.freeze({ ...stillOpen }) }) }) }),
-      ...(result === null ? {} : { result }) }));
+    const sealed = await ports.sealMainAnswer(root, updateId, sealedContent(outcome.body.segments.map((segment) => segment.text), body, basis));
     return Object.freeze({ ...base, outcome: outcome.outcome, failureCode: null,
       writerLineage: lineageRecord(served.writer.lineage),
       checkerLineage: served.checker === null ? null : lineageRecord(served.checker.lineage),
       rounds: written.rounds.length, artifactRefs: refs, spentMicros: await spentOf(ports, runId), content: sealed });
   } catch (error) {
-    log("MAIN_ANSWER_COMPOSE_FAILED", { runId, code: codeOf(error) });
-    return failed("MAIN_ANSWER_UNEXPECTED_ERROR", 0, []);
+    const code = codeOf(error);
+    log("MAIN_ANSWER_COMPOSE_FAILED", { runId, code });
+    return failed(thrownMainAnswerCode(code), 0, []);
   }
 }
 

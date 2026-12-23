@@ -7,9 +7,12 @@
 //  2. two models of one company: the answers' writer and checker are two different models of it;
 //  3. the off-panel register roles: a sealed role whose probe fails ends a debate of several companies at the claim (as before), and
 //     is neither probed nor required for a one-company debate;
-//  4. a resumed pass and a continued pass read the same receipt and keep the same seats and rules.
+//  4. a resumed pass and a continued pass read the same receipt and keep the same seats and rules;
+//  5. its points checked (by the same company, by another one, by nobody) beside a path that fell: the stored words, the FOUND marks and
+//     the label, and how sure the calls that write and check the main answer and the story are told they may sound: never "Sure"; the
+//     same for the calls that write, check, attack and repair the thing a person asked for.
 // The harness mints the receipt with the door's own register call; the door itself is walked by one-company-ask and (for a debate that
-// hands over a thing) one-company-result-door. Integration suites are skipped by the CI gate: run this file by hand, alone. Every
+// hands over a thing) one-company-result-door. CI's integration job runs this file on every change (tests/ci-integration-auth.txt). Every
 // question is made up.
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { ONE_COMPANY_RECEIPT_MEMBER, parseCostEnvelopeBasis } from "@debateai/budget";
@@ -23,6 +26,7 @@ import { StoryRepository, endGameText } from "@debateai/story";
 import { postgresPublicDigCheckedReads } from "../../apps/runner/src/public-dig-sources.js";
 import { runReceiptRefusesStructureRepair } from "../../apps/runner/src/structure-repair-choice.js";
 import { postgresTrustWordReads, trustWordsOf } from "../../apps/runner/src/trust-words.js";
+import { withPointsChecked } from "../support/one-company-checks.js";
 import { DEEPSEEK, GLM, HAIKU, MIMO, QWEN, previewDebateHarness } from "../support/preview-debate-harness.js";
 import {
   admittedPathsRun, composedPathsRunner, materialOf, refusedPathsRun, runPathsDebate, type PathsDebateOptions
@@ -89,7 +93,10 @@ async function expectOneCompanyDebate(run: Awaited<ReturnType<typeof runPathsDeb
   for (const outcome of outcomes.values()) expect(STRONG.has(String(outcome.trust)), String(outcome.trust)).toBe(false);
   const points = (await q(database.pool, "SELECT node_id::text AS id FROM core.node WHERE run_id=$1", runId)).map((row) => String(row.id));
   expect(points.length).toBeGreaterThan(3);
-  for (const word of (await trustWordsOf(database.pool, runId, false, points)).values()) expect(STRONG.has(word), word).toBe(false);
+  const read = await trustWordsOf(database.pool, runId, false, points);
+  for (const word of read.words.values()) expect(STRONG.has(word), word).toBe(false);
+  // Nobody checked a point, so none carries the grey mark of a same-company check.
+  expect([...read.sameCompanyAgreed]).toEqual([]);
   const found = await q(database.pool, "SELECT trust FROM core.path_point_mark WHERE run_id=$1 AND mark='FOUND'", runId);
   for (const mark of found) expect(STRONG.has(String(mark.trust))).toBe(false);
   // The label is never "Clear answer".
@@ -205,6 +212,10 @@ describe("a one-company debate claimed again reads the same receipt", () => {
   }, 900_000);
 });
 
+/** The lines of a person who asked for a thing. */
+const RESULT_LINES: PurposeLines = Object.freeze({ answers: [{ question: "What should the debate give you?", answer: "A recipe I can bake",
+  result: true, brief: "A full panettone recipe with amounts, steps and times." }] }) as PurposeLines;
+
 /*
  * The end game × one company: the answer the person asked for is made within the company. Its writer writes and repairs it, another of its
  * models checks it, and on a paid plan its own models attack it, each once: the other models first, then the writer's own on a fresh call, so
@@ -212,8 +223,6 @@ describe("a one-company debate claimed again reads the same receipt", () => {
  * attackers, 0 to 3; one that holds more (no door writes that) is refused by the receipt's own reader before any call.
  */
 describe("a one-company debate that asked for a thing: its answer is written, checked, attacked and repaired within the company", () => {
-  const RESULT_LINES: PurposeLines = Object.freeze({ answers: [{ question: "What should the debate give you?", answer: "A recipe I can bake",
-    result: true, brief: "A full panettone recipe with amounts, steps and times." }] }) as PurposeLines;
   const GAP = "The answer never says how hot the oven should be.";
   const reply = (body: unknown): GateOverride => ({ content: JSON.stringify(body) });
   const endGameRequests = (requests: readonly GateRecord[]) => requests.filter((request) => request.kind.startsWith("END_GAME_"));
@@ -324,5 +333,92 @@ describe("a one-company debate that asked for a thing: its answer is written, ch
     expect(refused.gates.requests).toEqual([]);
     expect(refused.calls).toEqual([]);
     expect(await q(database.pool, "SELECT run_id FROM core.path_result_part WHERE run_id=$1 AND part LIKE 'endgame:%'", refused.runId)).toEqual([]);
+  }, 900_000);
+});
+
+/** What each call that writes or checks the main answer or the story was told of how sure it may sound. */
+function toldOf(run: Awaited<ReturnType<typeof runPathsDebate>>) {
+  type Told = { trust?: string | null };
+  const read = (kinds: readonly string[]) => run.gates.requests.filter((request) => kinds.includes(request.kind)).map((request) => {
+    const fields = materialOf(request).fields;
+    return { kind: String(request.kind), text: JSON.stringify(fields), field: (name: string) => JSON.parse(fields.find((entry) => entry.name === name)!.content) as unknown };
+  });
+  return {
+    answer: read(["REPORT_ANSWER", "REPORT_ANSWER_CHECK", "END_GAME_WRITE", "END_GAME_CHECK", "END_GAME_ATTACK", "END_GAME_REPAIR"]).map((call) => ({ kind: call.kind, text: call.text,
+      points: (call.field("first_debate") as { paths: { points?: Told[] }[] }).paths.map((path) => (path.points ?? []).map((point) => point.trust ?? null)) })),
+    story: read(["STORY_PATHS", "STORY_PATHS_CHECK"]).map((call) => ({ kind: call.kind, text: call.text, main: (call.field("main_answer") as Told).trust,
+      paths: (call.field("paths") as Told[]).map((path) => path.trust) }))
+  };
+}
+
+describe("a one-company debate whose points were checked, beside a path that fell", () => {
+  /** The second path's answer so far says it fell; every other call is the script's. */
+  const secondFell: NonNullable<PathsDebateOptions["before"]> = (request) => {
+    if (request.kind !== "PATH_OUTCOME_WRITER") return null;
+    const path = JSON.parse(materialOf(request).fields.find((entry) => entry.name === "path")!.content) as { title: string };
+    return path.title !== "T2" ? null : { content: JSON.stringify({ line: "The pier did not pay for itself.", summary: "The costs were higher than the fares.",
+      fate: "FELL", what_changed: [{ text: "The arguing added the running costs.", rests_on: ["P1"] }], view: null,
+      // In a debate that asked for a thing the answer so far also says what the path settles for it.
+      ...(materialOf(request).contractId === "path.outcome.result.v1" ? { settled: "No pier in the plan." } : {}) }) };
+  };
+
+  it.each([
+    // Who checked, the paths' stored words, the FOUND marks' words, the served answer's word, its label, what a checked point, and the
+    // story's paths and answer, may say at most.
+    { by: "the writer's own company", makerOf: (writer: string) => writer, found: [], main: null, label: "CONTESTED", point: "STILL_ARGUED",
+      told: ["STILL_ARGUED", "DIDNT_HOLD", "STILL_ARGUED"], toldMain: "STILL_ARGUED" },
+    { by: "another company", makerOf: () => "another-house", found: ["SURE_FOR_CASE"], main: null, label: "CONTESTED", point: "STILL_ARGUED",
+      told: ["STILL_ARGUED", "DIDNT_HOLD", "STILL_ARGUED"], toldMain: "STILL_ARGUED" },
+    { by: "nobody", makerOf: null, found: [], main: "DIDNT_HOLD", label: "UNSUPPORTED", point: null, told: [null, "DIDNT_HOLD", null], toldMain: "DIDNT_HOLD" }
+  ])("checked by $by", async ({ by, makerOf, found, main, label, point, told, toldMain }) => {
+    const run = await withPointsChecked(database.pool, makerOf, () => runPathsDebate(harness, database.pool,
+      options(`checked-by-${by.replace(/[^a-z]/gu, "-")}`, { panelRefs: [DS], before: secondFell })));
+    const runId = run.debate.runId;
+    const reviews = Number((await q(database.pool, "SELECT count(*)::int AS n FROM ledger.node_review WHERE run_id = $1", runId))[0]!.n);
+    expect(reviews > 3).toBe(makerOf !== null);
+    // The stored words: withheld on a path whose points were agreed with, whoever agreed.
+    const outcomes = await new PostgresPathResultsRepository(database.pool).readPathOutcomes(runId);
+    expect([...outcomes.values()].map((outcome) => outcome.trust)).toEqual([null, "DIDNT_HOLD", null]);
+    // A point the same company agreed with is no finding with a word; one another company agreed with is.
+    const marks = await q(database.pool, "SELECT trust FROM core.path_point_mark WHERE run_id=$1 AND mark='FOUND'", runId);
+    expect([...new Set(marks.map((mark) => String(mark.trust)))]).toEqual(found);
+    // The answer: a fallen path beside one whose word is withheld is no "Didn't hold"; with nothing checked, the fallen path's word stands.
+    const answer = await new ServeRepository(database.pool).readAnswerProjection(run.result.answerId, { ownerRef: owner!.ownerRef, legacyAskerId: null });
+    expect([answer!.branches?.main_trust, answer!.verdict_state]).toEqual([main, label]);
+    // The writers and the checkers: never told they may sound sure, and never left without a limit where a point was checked.
+    const calls = toldOf(run);
+    expect(new Set(calls.answer.map((call) => call.kind))).toEqual(new Set(["REPORT_ANSWER", "REPORT_ANSWER_CHECK"]));
+    expect(new Set(calls.story.map((call) => call.kind))).toEqual(new Set(["STORY_PATHS", "STORY_PATHS_CHECK"]));
+    for (const call of calls.answer) {
+      expect(call.points.flat().length).toBeGreaterThan(2);
+      expect(new Set(call.points.flat())).toEqual(new Set([point]));
+    }
+    for (const call of calls.story) expect([call.main, call.paths]).toEqual([toldMain, told]);
+    for (const call of [...calls.answer, ...calls.story]) expect(call.text).not.toMatch(/SURE|SAME_COMPANY_AGREED/u);
+  }, 900_000);
+
+  // The end game stands in the main answer's place, so its calls read the main answer's limit; its answer is the debate's all the same.
+  it.each([
+    { by: "the writer's own company", makerOf: (writer: string) => writer },
+    { by: "another company", makerOf: () => "another-house" }
+  ])("a debate that asked for a thing, checked by $by: the calls that write, check, attack and repair the answer are never told they may sound sure", async ({ by, makerOf }) => {
+    // The first check names one gap, so the answer is repaired and checked again.
+    let checks = 0;
+    const oneGap: typeof secondFell = (request, chat) => request.kind !== "END_GAME_CHECK" || (checks += 1) > 1 ? secondFell(request, chat)
+      : { content: JSON.stringify({ gaps: [{ gap: "The answer never says how hot the oven should be.", entry: null, line: "L1", change: "Give the oven's heat." }] }) };
+    const run = await withPointsChecked(database.pool, makerOf, () => runPathsDebate(harness, database.pool,
+      options(`result-checked-by-${by.replace(/[^a-z]/gu, "-")}`, { panelRefs: [DS], before: oneGap, endGameAttackers: 3, purposeLines: RESULT_LINES })));
+    const runId = run.debate.runId;
+    expect(await new PostgresPathResultsRepository(database.pool).readEndGame(runId, "first")).not.toBeNull();
+    const outcomes = await new PostgresPathResultsRepository(database.pool).readPathOutcomes(runId);
+    expect([...outcomes.values()].map((outcome) => outcome.trust)).toEqual([null, "DIDNT_HOLD", null]);
+    const answer = await new ServeRepository(database.pool).readAnswerProjection(run.result.answerId, { ownerRef: owner!.ownerRef, legacyAskerId: null });
+    expect([answer!.branches?.main_trust, answer!.verdict_state]).toEqual([null, "CONTESTED"]);
+    const calls = toldOf(run);
+    expect(new Set(calls.answer.map((call) => call.kind))).toEqual(new Set(["END_GAME_WRITE", "END_GAME_CHECK", "END_GAME_ATTACK", "END_GAME_REPAIR"]));
+    for (const call of calls.answer) expect([call.kind, ...new Set(call.points.flat())]).toEqual([call.kind, "STILL_ARGUED"]);
+    expect(calls.story.length).toBeGreaterThan(0);
+    for (const call of calls.story) expect([call.main, call.paths]).toEqual(["STILL_ARGUED", ["STILL_ARGUED", "DIDNT_HOLD", "STILL_ARGUED"]]);
+    for (const call of [...calls.answer, ...calls.story]) expect(call.text).not.toMatch(/SURE|SAME_COMPANY_AGREED/u);
   }, 900_000);
 });

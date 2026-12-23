@@ -60,13 +60,13 @@
     {
       "id": "ai-transparency",
       "lang": "ro",
-      "sha256": "bcaa2f47d9ba78227bff74e32e4391b4a8e0020fd842ed7751068dfa81e56bf9",
+      "sha256": "266457a205f0364d138e4654ca4bdee07a9b0962edda657d1545c052e97ac184",
       "reviewedBy": "OWNER",
-      "reviewerSession": "f43657c1-25f1-4ea5-94dd-fd90bc3b599f",
-      "reviewedOn": "2026-10-23",
-      "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md",
+      "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner answered the help-article question on 2026-12-22)",
+      "reviewedOn": "2026-12-22",
+      "evidence": "docs/missions/translation/OWNER-SIGNOFF-support-kb-ro-ia.md",
       "ratifiedBy": "V",
-      "ratifiedOn": "2026-10-23"
+      "ratifiedOn": "2026-12-22"
     },
     {
       "id": "app-navigation",
@@ -260,11 +260,13 @@
     {
       "id": "product-identity",
       "lang": "ro",
-      "sha256": "d05337815983d83f075964b6db5063dfbff40721a720013aaeeff19c98262391",
-      "reviewedBy": "SOL",
-      "reviewerSession": "01a09ef7-e096-7c31-9b35-806840028cf0",
-      "reviewedOn": "2026-09-17",
-      "evidence": "docs/missions/support-conversation-20260914/reviews/PRODUCT-IDENTITY-EDITORIAL.md"
+      "sha256": "b9a8b79cab22d3e8195022abb13df7361fca41fd7922a0b4196f471d2f473e0c",
+      "reviewedBy": "OWNER",
+      "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner answered the help-article question on 2026-12-22)",
+      "reviewedOn": "2026-12-22",
+      "evidence": "docs/missions/translation/OWNER-SIGNOFF-support-kb-ro-ia.md",
+      "ratifiedBy": "V",
+      "ratifiedOn": "2026-12-22"
     },
     {
       "id": "public-answer-disclosure",
@@ -426,7 +428,7 @@
     }
   ],
   "recovery": {
-    "componentFileSha256": "7f27e53195f682a6a866c77f0a3506d237d81da73028f03e562bc157c4f19a95",
+    "componentFileSha256": "92df4895aef9e6cad398898665d0ea9ad2832e022a9d07bef1cc08325eb57ebf",
     "components": [
       {
         "id": "account-access",
@@ -496,15 +498,15 @@
       {
         "id": "ai-transparency",
         "lang": "ro",
-        "articleSha256": "bcaa2f47d9ba78227bff74e32e4391b4a8e0020fd842ed7751068dfa81e56bf9",
-        "modelProjectionSha256": "e3dca4aa8b108fefec0add59ca8b216539a08d6352f558ffa869cf5772563a19",
-        "fallbackSha256": "914d0ea1afddcef9bae62c8741f3916d7c100337edca74fa8dbd32d4e1875604",
+        "articleSha256": "266457a205f0364d138e4654ca4bdee07a9b0962edda657d1545c052e97ac184",
+        "modelProjectionSha256": "c8f4e1805a200f593e528e18866f506712c8d4ce57fe9d5a0feee5d7d3ae61ad",
+        "fallbackSha256": "1ed5b299185d47f438cc1eddf41b3f3838a2abc9ac9bb907d1460844d3520b0f",
         "reviewedBy": "OWNER",
-        "reviewerSession": "f43657c1-25f1-4ea5-94dd-fd90bc3b599f",
-        "reviewedOn": "2026-10-23",
-        "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md",
+        "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner answered the help-article question on 2026-12-22)",
+        "reviewedOn": "2026-12-22",
+        "evidence": "docs/missions/translation/OWNER-SIGNOFF-support-kb-ro-ia.md",
         "ratifiedBy": "V",
-        "ratifiedOn": "2026-10-23"
+        "ratifiedOn": "2026-12-22"
       },
       {
         "id": "app-navigation",
@@ -782,15 +784,15 @@
       {
         "id": "product-identity",
         "lang": "ro",
-        "articleSha256": "d05337815983d83f075964b6db5063dfbff40721a720013aaeeff19c98262391",
-        "modelProjectionSha256": "5ca60396146b9390d5f2848c703a221d75e0f3e2c88740cc44d1abde6c77ae40",
-        "fallbackSha256": "d2102ff844843efc368e4458e7928fbb6ccd64675cb3c8d4b1657ff015acf812",
-        "reviewedBy": "SOL",
-        "reviewerSession": "01a09ef7-e096-7c31-9b35-806840028cf0",
-        "reviewedOn": "2026-09-17",
-        "evidence": "docs/missions/support-conversation-20260914/reviews/PRODUCT-IDENTITY-EDITORIAL.md",
-        "ratifiedBy": "",
-        "ratifiedOn": ""
+        "articleSha256": "b9a8b79cab22d3e8195022abb13df7361fca41fd7922a0b4196f471d2f473e0c",
+        "modelProjectionSha256": "67f94d878035b81a592d1ca09bcd40ccf1487283ec6ef0daa5e9198852c66bea",
+        "fallbackSha256": "b903b5ce7f9b0a8787c99236980de5590d2007e93afc9a85902013d10460f418",
+        "reviewedBy": "OWNER",
+        "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner answered the help-article question on 2026-12-22; the question showed the article in full and named the one change in these two chat texts, without showing them)",
+        "reviewedOn": "2026-12-22",
+        "evidence": "docs/missions/translation/OWNER-SIGNOFF-support-kb-ro-ia.md",
+        "ratifiedBy": "V",
+        "ratifiedOn": "2026-12-22"
       },
       {
         "id": "public-answer-disclosure",

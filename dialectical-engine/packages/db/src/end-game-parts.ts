@@ -3,7 +3,7 @@ import { TypedDomainError } from "@debateai/kernel";
 import type { WebSealed } from "./web-evidence.js";
 
 /**
- * An answer version's end game and notebook, as the two sealed parts that stand beside its text (0275's `core.path_result_part`). The first
+ * An answer version's end game and notebook, as the two sealed parts that stand beside its text (0280's `core.path_result_part`). The first
  * answer's are written by PostgresPathResultsRepository.recordEndGame. A later version's are written by that version's own writer, in the
  * same statement (`writeAnswerVersion`), which undoes itself when a part is not kept: a version and its parts are kept together or not at
  * all, also when the parts are kept with another debate than the one the writer checks.
@@ -18,7 +18,7 @@ export type AnswerVersionKey = "first" | string;
 /** A version's two parts, each sealed under the debate they are kept with, for the carrier `core.path_result_part` and its own part name. */
 export type EndGameParts = Readonly<{ endGame: WebSealed; notebook: WebSealed }>;
 
-/** 0275's bound for each of the two, measured on the sealed envelope as text. */
+/** 0280's bound for each of the two, measured on the sealed envelope as text. */
 const END_GAME_PART_MAX_BYTES = 1_048_576;
 
 /** The part that keeps a version's end game. */
@@ -26,7 +26,7 @@ export const endGamePartOf = (version: AnswerVersionKey): string => `endgame:${v
 /** The part that keeps the notebook a version was written from. */
 export const notebookPartOf = (version: AnswerVersionKey): string => `notebook:${version.toLowerCase()}`;
 
-/** 0275's own size check. */
+/** 0280's own size check. */
 const SIZE_CHECK = "path_result_part_content_size";
 const refusedBySize = (error: unknown): boolean => typeof error === "object" && error !== null
   && (error as { readonly code?: unknown }).code === "23514" && (error as { readonly constraint?: unknown }).constraint === SIZE_CHECK;
@@ -48,6 +48,39 @@ export async function withinPartSize<T>(version: AnswerVersionKey, parts: EndGam
   } catch (error) {
     if (refusedBySize(error)) throw tooLarge();
     throw error;
+  }
+}
+
+/** The part that keeps the end game report `reportId` was told of. */
+export const reportEndGamePartOf = (reportId: string): string => `report:${reportId.toLowerCase()}`;
+
+/** The end game a report's answer was told of, sealed under the debate it is kept with, for `core.path_result_part` and the report's part name. */
+export type ReportEndGamePart = Readonly<{ runId: string; sealed: WebSealed }>;
+
+const REPORT_PART_REFUSED = /REPORT_END_GAME_PART:([A-Z_]+)/u;
+
+/**
+ * Runs the writer of a report: one SELECT that answers one row with an `outcome`. With an end game, its part is written in the same statement,
+ * only when it answers RECORDED: a report stands with the end game it was told of or not at all, and one that stands already is given none.
+ * When the part answers anything else, or nothing, the statement undoes itself, as an answer version's does, and END_GAME_PARTS_NOT_KEPT is thrown.
+ * Without one the statement is sent as it is.
+ */
+export async function writeReportWithEndGame<Row extends Readonly<{ outcome: string }>>(pool: Pick<Pool, "query">,
+  writer: Readonly<{ sql: string; values: readonly unknown[] }>, reportId: string, endGame: ReportEndGamePart | null): Promise<Row["outcome"]> {
+  if (endGame === null) return (await pool.query<Row>(writer.sql, [...writer.values])).rows[0]!.outcome;
+  const next = writer.values.length + 1;
+  const sql = `WITH written AS MATERIALIZED (${writer.sql}), kept AS MATERIALIZED (SELECT written.outcome, CASE WHEN written.outcome = 'RECORDED' `
+    + `THEN core.record_path_result_part($${next},$${next + 1},$${next + 2}::jsonb,$${next + 3}) END AS end_game FROM written) SELECT kept.outcome, `
+    + "CASE WHEN kept.outcome = 'RECORDED' AND kept.end_game IS DISTINCT FROM 'RECORDED' "
+    + "THEN ('REPORT_END_GAME_PART:' || COALESCE(kept.end_game, 'NONE'))::integer END AS refused FROM kept";
+  try {
+    return (await pool.query<Row>(sql, [...writer.values, endGame.runId, reportEndGamePartOf(reportId), JSON.stringify(endGame.sealed.envelope),
+      endGame.sealed.attestation])).rows[0]!.outcome;
+  } catch (error) {
+    const refused = (error as { readonly code?: unknown } | null)?.code === "22P02" ? REPORT_PART_REFUSED.exec(String((error as Error).message)) : null;
+    if (refused === null) throw error;
+    console.warn(JSON.stringify({ kind: "END_GAME_PARTS_NOT_KEPT", run_id: endGame.runId, report_id: reportId, end_game: refused[1] }));
+    throw new TypedDomainError("END_GAME_PARTS_NOT_KEPT", "A report was not written: the end game it was told of could not be kept with it");
   }
 }
 
@@ -78,8 +111,8 @@ export async function writeAnswerVersion<Row extends Readonly<{ outcome: string 
     `CASE WHEN written.outcome = 'RECORDED' THEN core.record_path_result_part($${next},$${at},$${at + 1}::jsonb,$${at + 2}) END`;
   const sql = `WITH written AS MATERIALIZED (${writer.sql}), kept AS MATERIALIZED (SELECT written.*, `
     + `${partWhenRecorded(next + 1)} AS end_game, ${partWhenRecorded(next + 4)} AS notebook FROM written) SELECT kept.*, `
-    + "CASE WHEN kept.outcome = 'RECORDED' AND (kept.end_game <> 'RECORDED' OR kept.notebook <> 'RECORDED') "
-    + "THEN ('END_GAME_PARTS:' || kept.end_game || ',' || kept.notebook)::integer END AS refused FROM kept";
+    + "CASE WHEN kept.outcome = 'RECORDED' AND (kept.end_game IS DISTINCT FROM 'RECORDED' OR kept.notebook IS DISTINCT FROM 'RECORDED') "
+    + "THEN ('END_GAME_PARTS:' || COALESCE(kept.end_game, 'NONE') || ',' || COALESCE(kept.notebook, 'NONE'))::integer END AS refused FROM kept";
   try {
     return await withinPartSize(kept.version, kept, async () => (await pool.query<Row>(sql, [...writer.values, kept.runId,
       endGamePartOf(kept.version), JSON.stringify(kept.endGame.envelope), kept.endGame.attestation,

@@ -5,8 +5,8 @@
 // that answer from the material they were sent, an in-memory report store and the closing's money check at the
 // engine's own counting (projectedCallCeilingMicros: bytes / 2 in, the call's output cap out).
 import { projectedCallCeilingMicros, type ProviderTargetPrice } from "@debateai/budget";
-import type { DebateResult } from "@debateai/contract";
-import type { InvestigationReportRecord, InvestigationReportsRead, UnreportedClosing } from "@debateai/db";
+import type { EndGame } from "@debateai/contract";
+import type { InvestigationReportRecord, InvestigationReportsRead, ReportEndGamePart, UnreportedClosing } from "@debateai/db";
 import { readPromptFrame, type PromptPacket, type ProviderCallRequest, type ProviderCallResult, type ProviderGateway } from "@debateai/providers";
 import type { InvestigationCloseInput, InvestigationCloseSettings } from "../../apps/runner/src/investigation-close.js";
 import type { DossierDig, DossierInput, DossierPath } from "../../apps/runner/src/investigation-dossier.js";
@@ -221,13 +221,13 @@ export const projectedMicrosOf = (request: ProviderCallRequest): number => proje
 export type ReportStore = {
   records: InvestigationReportRecord[];
   contents: Map<string, unknown>;
-  /** The way back (final review C-I1): the result each stored version was told of, kept beside it by report id (`recordReportResult`). */
-  results: Map<string, DebateResult>;
+  /** The end game each stored version was told of, written with it by report id (`record`), never in its content. */
+  endGames: Map<string, EndGame>;
   waiting: string[];
   /** What each sent call was charged: its projection at the engine's own counting (the worst case). */
   charged: number;
 };
-export const memoryReports = (): ReportStore => ({ records: [], contents: new Map(), results: new Map(), waiting: [], charged: 0 });
+export const memoryReports = (): ReportStore => ({ records: [], contents: new Map(), endGames: new Map(), waiting: [], charged: 0 });
 
 export const closingOf = (version = 1, closedAt = "2026-10-31T13:00:00.000Z"): UnreportedClosing =>
   Object.freeze({ investigationId: INVESTIGATION, reportVersion: version, rootRunId: ROOT, closedAt });
@@ -248,8 +248,8 @@ export function settingsOver(input: Readonly<{
   reserveMicros?: Readonly<{ paid: number; free: number }>;
   /** The roles built from the members and the targets they serve, as a runner's composition builds them. Absent: every member serves. */
   rolesOf?: (members: readonly WorldMember[], targets: readonly Readonly<{ providerRef: string; model: string }>[]) => InvestigationCloseSettings["roles"];
-  /** Intent first, part 3a, Task 8: the root's result, as the sources read it (`InvestigationCloseInput.result`). Absent: none. */
-  result?: DebateResult;
+  /** The end game of the root's answer in force, as the sources read it (`InvestigationCloseInput.answerEndGame`). Absent: none reads. */
+  endGame?: EndGame;
 }>): InvestigationCloseSettings {
   const { store, vendors } = input;
   const projected = projectedMicrosOf;
@@ -278,9 +278,10 @@ export function settingsOver(input: Readonly<{
     reports: {
       readUnreported: async () => [],
       readWaiting: async () => ({ investigation_id: INVESTIGATION, root_run_id: ROOT, waiting: [...store.waiting] }),
-      record: async (record: InvestigationReportRecord) => {
+      record: async (record: InvestigationReportRecord, endGame: ReportEndGamePart | null = null) => {
         if (store.records.some((stored) => stored.reportVersion === record.reportVersion)) return "ALREADY" as const;
         store.records.push(record);
+        if (endGame !== null) store.endGames.set(record.reportId, endGame.sealed.envelope as unknown as EndGame);
         return "RECORDED" as const;
       },
       readOfRun: async () => read()
@@ -292,18 +293,14 @@ export function settingsOver(input: Readonly<{
         const dossier = input.dossier ?? investigationInput();
         return { free: input.free === true, questionLine: dossier.question.line,
           input: { ...dossier, earlier: opened === undefined || opened === null ? null : { version: prior!.report_version, segments: opened.answer.segments } },
-          result: input.result ?? null, resultBasis: null };
+          endGame: null, ...(input.endGame === undefined ? {} : { answerEndGame: input.endGame }) };
       }
     },
     seal: async (rootRunId: string, reportId: string, content: unknown) => {
       store.contents.set(reportId, content);
       return { envelope: { sealedFor: rootRunId, key: reportId } as never, attestation: Buffer.from("a") };
     },
-    recordReportResult: async (_rootRunId: string, reportId: string, result: DebateResult) => {
-      if (store.results.has(reportId)) return "ALREADY" as const;
-      store.results.set(reportId, result);
-      return "RECORDED" as const;
-    },
+    sealEndGame: async (_rootRunId: string, _reportId: string, endGame: EndGame) => ({ envelope: endGame as never, attestation: Buffer.from("e") }),
     roles: input.rolesOf?.(members, targets) ?? {
       resolveProvider: (roleRef: string) => members.find((member) => member.providerRef === roleRef) ?? null,
       backupCandidates: members,

@@ -20,7 +20,7 @@ import { writeAnswerVersion, type EndGameParts } from "./end-game-parts.js";
  * - A dig's own first rewrite now goes through `recordRewriteInLine`, which holds it to the whole line (0134's writer sees only its own rows).
  * - `recordMainAnswer` writes the answer's new version under the ROOT's key, `MAIN_ANSWER_UPDATE_CARRIER`; charged ANSWER_UPDATE on the
  *   triggering dig's run, `paidByOwnerRef` the digger's. BASE_MOVED: a newer version came, rebuild on it. A version that has an end game
- *   hands over its two sealed parts (`endGameParts`, 0275): they are kept with the version, in its own statement, or not at all.
+ *   hands over its two sealed parts (`endGameParts`, 0280): they are kept with the version, in its own statement, or not at all.
  * - `recordPurposeLines` at the ask, sealed under the run's key, `RUN_PURPOSE_LINES_CARRIER`, bound to the run's id; a dig reads its root's.
  * - The security review (0171, F5): 0138's owner readers of a path's line and of the main answer's versions, and its public closing and
  *   reopening, had no caller (the runner and the answer read use the no-owner readers, and 0147's public report took the closing's place);

@@ -397,7 +397,8 @@ describe("W1-6 inventory and the no-grade rule over every new shape", () => {
     // The list of a person's private copies (0264): GET /v1/account/private-copies.
     // Apple's form-post return left with Apple sign-in: POST /v1/auth/social/apple/callback.
     // Intent first (plan 2026-12-21, Task 5): the check at Next as its own call, POST /v1/asks/paths/check.
-    expect(contractInventory.routes).toHaveLength(279);
+    // The line an open page keeps: GET /v1/public/debates/{id}/live, GET /v1/live.
+    expect(contractInventory.routes).toHaveLength(281);
   });
 });
 

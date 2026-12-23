@@ -19,9 +19,12 @@ import {
   type DigUndoEntry
 } from "@/lib/v4/digUndo";
 import { cardLabel, firstByOf } from "@/lib/v4/mapLooks";
+import { notesOf } from "@/lib/v4/severalDigs";
 import type { DigTarget } from "@/lib/v4/types";
+import { V4DigsNote } from "./V4DigsNote";
 import { NOTE_GAP, unDot, V4MapUndoNote, V4MapUndoNotes } from "./V4MapUndoNote";
 import { V4OneCompanyNotice } from "./V4OneCompanyNotice";
+import { V4TypedWordsKept } from "./V4WordsKept";
 import { useRoomVariable, type V4UndoNoteState } from "./V4UndoNote";
 
 /*
@@ -29,7 +32,7 @@ import { useRoomVariable, type V4UndoNoteState } from "./V4UndoNote";
  * Undo note (V4UndoNote.tsx), read from the site-wide list of waiting digs (lib/v4/digUndo.ts).
  *  - The note: "Digging into “Mostly renewables” · up to 4% of today [Undo]" (no mode word on Free), then "Starting your
  *    dig…", then "Started 14:31 · You can leave this page." with [See it] unless the person is already on the dig, or the
- *    plain reason it was refused; after Undo, "Cancelled. Nothing was used." for 4 seconds.
+ *    plain reason it was refused; after Undo, "Cancelled. Your dig did not start." for 4 seconds.
  *  - The panel of the place being dug: "Your dig starts in a few seconds. You can still undo it. [Undo]".
  *  - The site-wide holder (app/debates/layout.tsx) draws the notes on every V4 page that does not draw them in its own bottom
  *    stack (the map page does), so the note travels with the person.
@@ -60,8 +63,12 @@ function firstIsAi(target: DigTarget): boolean {
  * label ("Digging into “Mostly renewables”", dig-f8), never by its whole line with its outcome words (map-f25, r2-20 A).
  */
 export function DigFirstQuestion(props: Readonly<{ target: DigTarget }>) {
-  const first = shorten(props.target.kind === "path" ? cardLabel(props.target.path.line) : digTargetQuestions(props.target)[0] ?? "");
-  return <span data-ai-generated={firstIsAi(props.target) ? "true" : undefined}>{first}</span>;
+  return <span data-ai-generated={firstIsAi(props.target) ? "true" : undefined}>{shortDigWords(props.target)}</span>;
+}
+
+/** The same words, plain. */
+export function shortDigWords(target: DigTarget): string {
+  return shorten(target.kind === "path" ? cardLabel(target.path.line) : digTargetQuestions(target)[0] ?? "");
 }
 
 /** A sentence of the catalogue with the dig's first question put in at {question}. */
@@ -84,17 +91,22 @@ function digShareKey(entry: DigUndoEntry): string {
   return window === "PERSON_DAY" ? "v4.undo.digShare" : `v4.undo.digShare.${window}`;
 }
 
-/** "Digging into “…” and 1 more · Thorough · up to 4% of today" (journey-f8: "of this month" on Free). */
-function digLabel(entry: DigUndoEntry, catalog: MessageCatalog, locale: string): ReactNode {
+/**
+ * "Digging into “…” and 1 more · Thorough · up to 4% of today" (journey-f8: "of this month" on Free). `several`: the digs of one press,
+ * named by the first, with how many things more they look into and their whole share.
+ */
+export function digNoteLabel(entry: DigUndoEntry, catalog: MessageCatalog, locale: string,
+  several?: Readonly<{ more: number; percent: number | null }>): ReactNode {
   const { target, mode } = entry.dig;
-  const more = digTargetQuestions(target).length - 1;
+  const more = several?.more ?? digTargetQuestions(target).length - 1;
+  const percent = several === undefined ? entry.sharePercent : several.percent;
   return (
     <>
       {withQuestion(t(catalog, "v4.dig.digging", { question: QUESTION_MARK }), target)}
       {more > 0 ? <>{" "}{tPlural(catalog, "v4.dig.andMore", more, locale)}</> : null}
       {entry.showMode ? <span className="m4UndoMode">{NOTE_GAP}{t(catalog, `v4.digMode.${mode}`)}</span> : null}
-      {entry.sharePercent !== null && entry.sharePercent > 0
-        ? <>{NOTE_GAP}{t(catalog, digShareKey(entry), { percent: entry.sharePercent })}</>
+      {percent !== null && percent > 0
+        ? <>{NOTE_GAP}{t(catalog, digShareKey(entry), { percent })}</>
         : null}
     </>
   );
@@ -141,9 +153,14 @@ export type V4DigNotesProps = Readonly<{
 export function V4DigNotes(props: V4DigNotesProps) {
   const { entries, catalog, locale } = props;
   if (entries.length === 0) return null;
-  const items = entries.map((entry) => ({
-    key: entry.id,
+  const items = notesOf(entries).map((note) => ({
+    key: note[0]!.batch === undefined ? note[0]!.id : `press-${String(note[0]!.batch.id)}`,
     render: (folded: boolean) => {
+      const entry = note[0]!;
+      if (entry.batch !== undefined) {
+        return <V4DigsNote entries={note} folded={folded} catalog={catalog} locale={locale}
+          {...(props.returnFocus === undefined ? {} : { returnFocus: props.returnFocus })} />;
+      }
       const result = entry.result;
       const started = result?.kind === "STARTED" ? result : null;
       const here = props.hereRunId !== undefined && props.hereRunId !== null && entry.parentRunId === props.hereRunId;
@@ -166,6 +183,7 @@ export function V4DigNotes(props: V4DigNotesProps) {
       // Only one company's AIs can be reached: the notice in place of the outcome, with "Start with one company" (the same dig again)
       // and "Try again later" (the note goes; nothing started).
       const oneCompany = result?.kind === "REFUSED" && result.oneCompany !== undefined;
+      const typed = result?.kind === "REFUSED" ? result.typed ?? [] : [];
       // V4C-4, as Close: a press that takes the note's buttons away with focus on them gives focus back where the note's Undo would have.
       const focusBack = (): void => {
         if ((document.activeElement?.closest(".m4Undo") ?? null) !== null) props.returnFocus?.()?.focus();
@@ -173,11 +191,12 @@ export function V4DigNotes(props: V4DigNotesProps) {
       const doneLine = oneCompany
         ? <V4OneCompanyNotice kind="dig" onStart={() => { focusBack(); startDigWithOneCompany(entry.id); }}
           onLater={() => { focusBack(); dismissDig(entry.id); }} catalog={catalog} />
-        : <>{doneWords}{seeIt === null ? null : <>{" "}{seeIt}</>}</>;
+        : <>{doneWords}{seeIt === null ? null : <>{" "}{seeIt}</>}
+          {typed.length === 0 ? null : <V4TypedWordsKept typed={typed} catalog={catalog} />}</>;
       return (
         <V4MapUndoNote
           state={noteState(entry)}
-          label={digLabel(entry, catalog, locale)}
+          label={digNoteLabel(entry, catalog, locale)}
           sendsAt={entry.dig.sendsAt}
           onUndo={() => void undoDig(entry.id)}
           undoLabel={t(catalog, "v4.dig.undo")}
@@ -200,8 +219,8 @@ export function V4DigNotes(props: V4DigNotesProps) {
           // V4C-13: a started note's See it and Close do not time out while focus is in the note.
           onHold={(held) => holdDig(entry.id, held)}
           {...(props.returnFocus === undefined ? {} : { returnFocus: props.returnFocus })}
-          // A note that holds the one-company notice is never folded: folded, its buttons would be hidden yet still in the tab order.
-          folded={oneCompany ? false : folded}
+          // A note that holds the one-company notice or typed words is never folded: folded, they would be hidden yet still in the tab order.
+          folded={oneCompany || typed.length > 0 ? false : folded}
         />
       );
     }
@@ -226,7 +245,9 @@ export function V4DigStartingLine(props: Readonly<{ entry: DigUndoEntry; onUndo:
     return (
       <div className="mp-tHead mp-sStarting">
         <Tile icon="clock" kind="pair" size="sm" />
-        <p className="sm b m4PanelHint m4DigStarting" role="status">{t(catalog, entry.slow ? "v4.undo.sendingSlow" : "v4.undo.sendingDig")}</p>
+        <p className="sm b m4PanelHint m4DigStarting" role="status">
+          {t(catalog, entry.batch !== undefined ? "v4.ask.starting" : entry.slow ? "v4.undo.sendingSlow" : "v4.undo.sendingDig")}
+        </p>
       </div>
     );
   }
@@ -234,8 +255,10 @@ export function V4DigStartingLine(props: Readonly<{ entry: DigUndoEntry; onUndo:
     <div className="mp-tHead mp-sStarting">
       <Tile icon="clock" kind="pair" size="sm" />
       <p className="sm b m4PanelHint m4DigStarting">
-        {t(catalog, "v4.panel.digStarting")}{" "}
-        <button type="button" className="link mp-sLinkBtn m4DigStartingUndo" aria-label={t(catalog, "v4.dig.undoLabel")} onClick={() => props.onUndo(entry.id)}>
+        {/* One of several digs of one press: its Undo stops them all, so the line does not speak of one dig. */}
+        {t(catalog, entry.batch === undefined ? "v4.panel.digStarting" : "v4.undo.still")}{" "}
+        <button type="button" className="link mp-sLinkBtn m4DigStartingUndo" onClick={() => props.onUndo(entry.id)}
+          {...(entry.batch === undefined ? { "aria-label": t(catalog, "v4.dig.undoLabel") } : {})}>
           {t(catalog, "v4.dig.undo")}
         </button>
       </p>

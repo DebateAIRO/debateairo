@@ -3775,6 +3775,7 @@ describe('the result policy in the upload\'s own settings version: ENDGAMEPOLICY
 // Final review E1 (release guide round): before WB2, a printed, read-only count of the unfinished debates that build a result, since the
 // release before's estimate cannot read their receipts and would refuse every new question until they end.
 describe('the way back while a result debate is unfinished: WBCOUNT, before WB2', async () => {
+  const { ONE_COMPANY_RECEIPT_MEMBER } = await import('../../packages/budget/src/index.js');
   const ROOT = resolve(import.meta.dirname, '../..');
   const NODE = '/opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node';
   const section = sectionOf(guide, '### The way back, side by side');
@@ -3789,23 +3790,30 @@ describe('the way back while a result debate is unfinished: WBCOUNT, before WB2'
   it('stands before WB2, in the table and in the text; a script of the runbook\'s form with both end lines', () => {
     expect(section.indexOf('# WBCOUNT: ')).toBeGreaterThan(-1);
     expect(section.indexOf('# WBCOUNT: ')).toBeLessThan(section.indexOf('# WB2: '));
-    expect(section).toContain('| after SB13 (the new release is current) | WBCOUNT first');
+    // No new question first: before the count, a question asked meanwhile would only start the wait again.
+    const row = section.split('\n').find(line => line.startsWith('| after SB13 (the new release is current) |'))!;
+    const order = [row.indexOf('PWON'), row.indexOf('ASKS_CLOSE'), row.indexOf('WBCOUNT'), row.indexOf('WB2')];
+    expect(order.every(at => at > 0), row).toBe(true);
+    expect([...order].sort((one, other) => one - other)).toEqual(order);
+    expect(section.indexOf('ASKS_CLOSE')).toBeLessThan(section.indexOf('WBCOUNT'));
     expect(lines.slice(0, 2)).toEqual(['set -euo pipefail', NAMES_LINE]);
     expect(lines.at(-1)).toBe('echo WBCOUNT_DONE');
     for (const line of lines) {
       for (const match of line.matchAll(/([A-Z][A-Z0-9_]*)_NOT_DONE/g)) expect(match[1], line).toBe('WBCOUNT');
       if (line.includes('_NOT_DONE')) expect(line, line).toMatch(/exit 1/);
     }
-    expect(lines.some(line => line.includes('WBCOUNT_NOT_DONE: $N debate(s) that build a result still running: wait and run this step again')
+    expect(lines.some(line => line.includes('WBCOUNT_NOT_DONE: $N debate(s) that the release before may not read are still running: wait and run this step again')
       && line.includes('do not go back while one is running') && line.includes('every new question is refused until they end; nothing is lost'))).toBe(true);
     expect(spawnSync('bash', ['-n'], { input: lines.join('\n') }).status).toBe(0);
   });
 
-  it('only reads: one count, no write, no unit, no switch', () => {
+  it('only reads: two counts, no write, no unit, no switch', () => {
     const body = lines.slice(2).join('\n');
     expect(body).not.toMatch(/\b(INSERT|UPDATE|DELETE|ALTER|DROP|TRUNCATE|CREATE)\b/u);
     expect(body).not.toMatch(/systemctl|release-switch|settings-version\.mjs|\brm\b|\bmv\b|\bcp\b|>\s*"?\$/u);
-    expect(body.match(/psqlq "/g)).toHaveLength(1);
+    expect(body.match(/psqlq "/g)).toHaveLength(2);
+    // The line is read before the count: a question that starts in between is then in one of the two.
+    expect(body.indexOf('core.run_waiting_v')).toBeLessThan(body.indexOf('AS held WHERE'));
   });
 
   it('names the receipt by this release\'s code and holds what the release before\'s estimate holds; 0 passes, else a stop', () => {
@@ -3814,36 +3822,292 @@ describe('the way back while a result debate is unfinished: WBCOUNT, before WB2'
     const source = readFileSync(join(ROOT, 'apps/api/src/preview-budget-estimate.ts'), 'utf8');
     expect(source).toContain('const PREVIEW_STORY_HOLD_WINDOW_SECONDS = 3600;');
     expect(source).toContain('PREVIEW_UNFINISHED_RUNS_SQL, [true, PREVIEW_STORY_HOLD_WINDOW_SECONDS]');
-    const run = (count: string) => {
+    // `names`: the list a release's own code prints, in place of this release's.
+    // `waiting`: the questions in line; `count`: the debates counted.
+    const run = (count: string, names?: string, waiting = '0') => {
       const dir = mkdtempSync(join(tmpdir(), 'guide-wbcount-'));
       try {
-        for (const folder of ['capi', 'ocapi']) {
-          mkdirSync(join(dir, folder));
-          symlinkSync(ROOT, join(dir, folder, 'dialectical-engine'));
+        for (const folder of ['capi', 'ocapi']) mkdirSync(join(dir, folder));
+        symlinkSync(ROOT, join(dir, 'ocapi', 'dialectical-engine'));
+        if (names === undefined) symlinkSync(ROOT, join(dir, 'capi', 'dialectical-engine'));
+        else {
+          const registerSource = join(dir, 'capi', 'dialectical-engine', 'packages', 'register', 'src');
+          mkdirSync(registerSource, { recursive: true });
+          symlinkSync(join(ROOT, 'node_modules'), join(dir, 'capi', 'dialectical-engine', 'node_modules'));
+          writeFileSync(join(registerSource, 'debate-shape-v2.ts'), `export const FORMULAS_NEW_TO_THIS_RELEASE: readonly string[] = ${names};\n`);
         }
         // The scratch folder, this Node and the count reach the shell as variables, never as text written into the script.
         const body = lines.slice(2).map(line => line.replaceAll(NODE, '"$NODE_BIN"'));
         const out = spawnSync('bash', ['-c', ['set -euo pipefail', 'CAPI="$D/capi"; OCAPI="$D/ocapi"',
-          'psqlq() { printf \'%s\' "$1" > "$D/query.sql"; [ "$COUNT" != down ] || return 2; echo "$COUNT"; }', ...body].join('\n')],
-        { encoding: 'utf8', env: { ...process.env, D: dir, NODE_BIN: process.execPath, COUNT: count } });
+          'psqlq() { case "$1" in "SELECT count(*) FROM core.run_waiting_v") [ "$WAITING" != down ] || return 2; echo "$WAITING"; return 0;; esac; printf \'%s\' "$1" > "$D/query.sql"; [ "$COUNT" != down ] || return 2; echo "$COUNT"; }',
+          ...body].join('\n')],
+        { encoding: 'utf8', env: { ...process.env, D: dir, NODE_BIN: process.execPath, COUNT: count, WAITING: waiting } });
         const query = (() => { try { return readFileSync(join(dir, 'query.sql'), 'utf8'); } catch { return ''; } })();
         return { out: out.stdout.trim().split('\n'), status: out.status, query };
       } finally { rmSync(dir, { recursive: true, force: true }); }
     };
     const none = run('0');
     expect(none.status).toBe(0);
-    expect(none.out).toEqual(['debates that build a result and are still running: 0', 'WBCOUNT_DONE']);
+    expect(none.out).toEqual(['questions waiting in line: 0', 'debates that the release before may not read and are still running: 0', 'WBCOUNT_DONE']);
     const held = estimate.PREVIEW_UNFINISHED_RUNS_SQL.replace(/\s+ORDER BY late_try\s+LIMIT \d+\s*$/u, '')
       .replaceAll('$1::boolean', 'true').replaceAll('$2::integer', '3600').replace(/\s+/gu, ' ');
-    expect(none.query).toBe(`SELECT count(*) FROM (${held}) AS held WHERE held.envelope_basis->>'formula_version' = '${shapeV2.DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION}'`);
-    expect(none.query).toContain("'DR-185-shape-v2-end-game'");
+    expect(none.query).toBe(`SELECT count(*) FROM (${held}) AS held WHERE held.envelope_basis->>'formula_version' IN (${shapeV2.FORMULAS_NEW_TO_THIS_RELEASE.map(name => `'${name}'`).join(', ')}) OR held.envelope_basis->'${ONE_COMPANY_RECEIPT_MEMBER}' = 'true'::jsonb`);
+    // The old release's query hands over the whole record, so the member is read there as the formula is.
+    expect(held).toMatch(/^SELECT run\.envelope_basis, /u);
+    expect(none.query).toContain("IN ('DR-185-shape-v2-end-game')");
+    // Every name in the release's list is counted, not the first alone; a list that is empty or holds anything but receipt names is a stop
+    // before the database is asked.
+    expect(run('0', '["DR-1-one", "DR-2-two"]').query).toMatch(/ IN \('DR-1-one', 'DR-2-two'\) OR held\.envelope_basis->'one_company' = 'true'::jsonb$/u);
+    for (const names of ['[]', '["DR-1-one", "x\') OR (\'1\'=\'1"]', '["DR-1 one"]']) {
+      const refused = run('0', names);
+      expect([refused.status, refused.query]).toEqual([1, '']);
+      expect(refused.out.at(-1)).toMatch(/^WBCOUNT_NOT_DONE: this release's code did not print/);
+    }
     const two = run('2');
     expect(two.status).toBe(1);
-    expect(two.out.at(-1)).toMatch(/^WBCOUNT_NOT_DONE: 2 debate\(s\) that build a result still running: wait and run this step again/);
+    expect(two.out.at(-1)).toMatch(/^WBCOUNT_NOT_DONE: 2 debate\(s\) that the release before may not read are still running: wait and run this step again/);
+    // Questions in line never stop a way back (a line can stand for weeks, and nothing in it starts when the new release is broken): a note alone.
+    const inLine = run('0', undefined, '3');
+    expect(inLine.status).toBe(0);
+    expect(inLine.out).toEqual(['questions waiting in line: 3', 'debates that the release before may not read and are still running: 0',
+      'note: 3 question(s) wait in line; one may start by itself while WB2 runs. If the old release cannot read it, every new question is refused until that debate ends; nothing is lost',
+      'WBCOUNT_DONE']);
+    // The debates alone decide: with one unfinished it is a stop, whatever the line holds.
+    const both = run('2', undefined, '3');
+    expect(both.status).toBe(1);
+    expect(both.out.at(-1)).toMatch(/^WBCOUNT_NOT_DONE: 2 debate\(s\)/);
+    // A line that cannot be read is still a stop: no answer, or an answer that is no number.
+    const garbled = run('0', undefined, 'x');
+    expect(garbled.status).toBe(1);
+    expect(garbled.out.at(-1)).toMatch(/^WBCOUNT_NOT_DONE: a count is unreadable \(x, 0\)/);
+    const unread = run('0', undefined, 'down');
+    expect(unread.status).toBe(1);
+    expect(unread.out.at(-1)).toMatch(/^WBCOUNT_NOT_DONE: the database did not answer/);
     const down = run('down');
     expect(down.status).toBe(1);
     expect(down.out.at(-1)).toMatch(/^WBCOUNT_NOT_DONE: the database did not answer/);
   }, 120_000);
+});
+
+// The end game, stage 1 (Task 17): what the guide says of a way back and of the upload, held to the code and to MAIN-SITE.md.
+describe('the end game in the guide: the way back, what people and the team see', async () => {
+  const ROOT = resolve(import.meta.dirname, '../..');
+  const wayBackSection = sectionOf(guide, '### The way back, side by side');
+  const policy = sectionOf(guide, '## The result policy in the upload\'s own settings version');
+  const flat = (text: string) => text.replace(/\s+/gu, ' ');
+  const mainSite = read('deploy/preview-auth-dev/v1/MAIN-SITE.md');
+  const shapeV2 = await import('../../packages/register/src/debate-shape-v2.js');
+
+  it('new questions stop before the count: PWON, ASKS_CLOSE, WBCOUNT, WB2, then open again, each a real step', () => {
+    const steps = sectionOf(guide, '### The way back, side by side').slice(wayBackSection.indexOf('**After SB13, in this order.**'));
+    const at = ['1. **PWON', '2. **ASKS_CLOSE', '3. **WBCOUNT', '4. **WB2', '5. **Open again'].map(step => steps.indexOf(step));
+    expect(at.every(place => place > 0), JSON.stringify(at)).toBe(true);
+    expect([...at].sort((one, other) => one - other)).toEqual(at);
+    expect(steps.indexOf('5. **Open again')).toBeLessThan(steps.indexOf('# WB1: '));
+    for (const step of ['PWON', 'ASKS_CLOSE', 'ASKS_OPEN', 'PWOFF1', 'PWOFF2']) expect(mainSite, step).toContain(`\n# ${step}: `);
+    // ASKS_CLOSE reads the main site's names file, which refuses while a release drains: the guide says so and what holds then.
+    expect(mainSite).toContain('NAMES_NOT_DONE: a release is staged or draining');
+    expect(steps).toContain('NAMES_NOT_DONE: a release is staged or draining');
+    expect(flat(steps)).toContain('the team asks nothing');
+  });
+
+  it('WBCOUNT reads the code\'s list, and the guide names no receipt by hand', () => {
+    expect(scriptOf('WBCOUNT').lines.join('\n')).toContain('FORMULAS_NEW_TO_THIS_RELEASE');
+    expect(guide).not.toContain('DEBATE_SHAPE_V2_RESULT_FORMULA_VERSION');
+    for (const name of shapeV2.FORMULAS_NEW_TO_THIS_RELEASE) expect(guide).not.toContain(name);
+  });
+
+  it('says what a person sees while the release before is live', () => {
+    const told = flat(wayBackSection);
+    expect(told).toContain('**What people see while the release before is live.**');
+    for (const words of ['shows the headline, the short summary and the paths', 'no "carry on"', 'is not shown there until the new release serves again',
+      'Only when there is no summary, or when a dig has written the answer again', 'the whole text under "Read the whole answer"',
+      'health, law or money', 'without the advice line']) expect(told, words).toContain(words);
+    // Its page draws the story's paths, so the guide never says there are none (Fix 1).
+    expect(told).not.toMatch(/shows? no paths/u);
+    // A question in line that that release itself starts: it cannot read any of the lines beside it (way-back-end-game.test.ts), not the wish alone.
+    for (const sentence of ['A question that still waits in line and starts there starts as an ordinary debate, when it asked for a thing or is about health, law or money.',
+      'That release cannot read any of the answers saved beside such a question.', 'What the person ticked or typed is still in the question\'s own words.',
+      'What the AIs assumed, what the person cares about most, the wish for a thing and the health, law or money mark are dropped without a word, and they do not come back in that debate.'
+    ]) expect(told, sentence).toContain(sentence);
+    expect(told).not.toContain('The wish is dropped without a word');
+  });
+
+  it('says that questions not started yet and the data download go on working there (way-back-saved-questions.test.ts, saved-questions-finish.test.ts)', () => {
+    const told = flat(wayBackSection);
+    for (const sentence of ['The questions a person has not started yet open there with their paths and the person\'s answers, and "Download my data" works, also with a question left while its paths were still being written.',
+      'Only "What should the answer give you?" is not among the questions shown there.', 'It is there again when the new release serves again, unless the person changed the question on that release meanwhile.'
+    ]) expect(told, sentence).toContain(sentence);
+    // The words of that question are the page's own sample of it.
+    expect(read('tools/v4-mock-api/start-step.ts')).toContain('text: "What should the answer give you?"');
+  });
+
+  it('opening again: look first; the old release\'s files usually say open already, so no ASKS_OPEN and never ASKS_CLOSE', () => {
+    const steps = wayBackSection.slice(wayBackSection.indexOf('**After SB13, in this order.**'));
+    const open = steps.slice(steps.indexOf('5. **Open again'), steps.indexOf('**What people see while'));
+    expect(open).toContain('`. /root/preview-archive/rNN-names.sh; grep -c \'^PREVIEW_ASKS_OPEN_TO=\' "$E/api-$OLABEL.env" "$E/runner-$OLABEL.env"`');
+    expect(flat(open)).toContain('Then skip ASKS_OPEN, and do not run ASKS_CLOSE');
+    expect(open.indexOf('Look first')).toBeLessThan(open.indexOf('Both end in 0: ASKS_OPEN'));
+    expect(open).toContain('REVIEW_OPEN');
+    // The new release's own files stay closed: said for the day the same release serves again, with the same look at its label.
+    expect(flat(open)).toContain('If step 2 closed questions and this same new release serves again later');
+    expect(open).toContain('`. /root/preview-archive/rNN-names.sh; grep -c \'^PREVIEW_ASKS_OPEN_TO=\' "$E/api-$LABEL.env" "$E/runner-$LABEL.env"`');
+    expect(flat(open)).toContain('If both end in 0, run ASKS_OPEN');
+    // What makes it true: ASKS_CLOSE edits the current release's two files alone, and ASKS_OPEN refuses on the line and names ASKS_CLOSE.
+    expect(mainSite).toContain("Edits the current release's two files");
+    expect(mainSite).toContain('! grep -q \'^PREVIEW_ASKS_OPEN_TO=\' "$A" "$RF" || { echo "ASKS_OPEN_NOT_DONE: already open: ASKS_CLOSE first"');
+    expect(open).toContain('`already open: ASKS_CLOSE first`');
+  });
+
+  it('says what the steps do to questions in line, to the review window and to everyone outside, and until when a way back is possible', () => {
+    const told = flat(wayBackSection);
+    for (const words of ['shown as "not started"', 'starts by itself, whatever the password', 'That number does not stop you',
+      'If the line is short and gets shorter, wait a few minutes', 'Otherwise go on', 'only the minutes WB2 takes are left', 'argued by the AIs of one company, because a release from before those debates cannot read their cost record',
+      'that wait is not needed', 'closes the NETOPIA review window', 'everyone without the site password is shut out',
+      '7.5 hours after WB2', 'Once the old release is archived (SB15) there is no switch back']) expect(told, words).toContain(words);
+    expect(told).not.toContain('no outage');
+    // Nothing in the guide makes an empty line a condition of going back.
+    expect(told).not.toMatch(/both (?:its )?numbers|nobody (?:waits )?in line|no question (?:stands|waits) in line/u);
+    expect(flat(guide)).not.toContain('Once the old release is retired there is no switch back');
+    expect(mainSite).toContain('(they are recorded failed and shown as "not started")');
+    // The 7.5 hours are the switch's own (27,000 s, said with SB13).
+    expect(guide).toContain('switch + 27,000 s');
+  });
+
+  it('says that the first upload comes up with results on, and that with results off the ask screen still offers a thing', async () => {
+    const told = flat(policy);
+    for (const sentence of ['**The first upload with this release comes up with results on:** the upload\'s own version carries the policy, and no step of the upload can say off.',
+      'Off comes only after the upload, with "Changing debate settings without an upload".',
+      'The switch does not reach the ask screen.', 'With results off it still asks what the answer should give and may offer a thing, such as a complete recipe.',
+      'The person who picks it then gets an ordinary answer, and nothing tells them so.']) expect(told, sentence).toContain(sentence);
+    // What makes them true. A version this code publishes is on unless its row says `endGame: false`.
+    const { policyWritesEndGame, withEndGamePolicy } = await import('../../packages/register/src/debate-shape-policy.js');
+    const { debateShapePolicyStartValues } = await import('../../packages/register/src/index.js');
+    const { endGameAttackers: _attackers, ...before } = debateShapePolicyStartValues();
+    expect(policyWritesEndGame(before)).toBe(false);
+    expect(policyWritesEndGame(withEndGamePolicy(before))).toBe(true);
+    expect(policyWritesEndGame(withEndGamePolicy({ ...before, endGame: false }))).toBe(false);
+    // The page always asks for the outcome question, and the server answers what the page asked for, whatever the settings say.
+    expect(read('apps/ui/lib/v4/useAskClarify.ts')).toContain('contractClient.clarifyAsk({ ...body, with_outcome: true }, controller.signal)');
+    const api = read('apps/api/src/index.ts');
+    const route = api.slice(api.indexOf('if (body.data.join_only === true) return reply.send(AskClarifyResponseSchema'));
+    expect(route.slice(0, route.indexOf('return reply.send(answer)'))).toContain('body.data.with_outcome === true ? await reader.read(');
+    expect(read('apps/api/src/ask-clarify.ts')).not.toMatch(/policyWritesEndGame|endGameAttackers|debateShapePolicy/u);
+  });
+
+  it('says what the switch does, what one company\'s debate says, and that the translations come first', () => {
+    const told = flat(policy);
+    for (const words of ['stops only new ones', 'writes the whole answer again', 'AIs of one company', 'until the page is loaded again',
+      'are in all 35 languages of the site', 'have the owner read the Romanian lines', 'still stand in English in the other languages']) expect(told, words).toContain(words);
+    const languages = readdirSync(join(ROOT, 'apps/ui/messages')).filter(name => /^[a-z]{2}(?:-[A-Za-z]+)?$/u.test(name));
+    expect(languages).toHaveLength(35);
+  });
+
+  // Final review of stage 1, Important 1: releases are made from the shared branch by several sessions, so this list is what holds them back.
+  const stopList = policy.slice(policy.indexOf('\n### Before the first upload with results\n') + 1, policy.indexOf('\n### What people see after the switch\n'));
+  /** One point of the stop list, from its letter to the next point (or the list's end). */
+  const stopPoint = (letter: string): string => stopList.split(/\n(?=- \*\*\([a-z]\) )/u).find(part => part.startsWith(`- **(${letter}) `)) ?? '';
+
+  it('stops every upload that holds the end game until the owner\'s written yes, wherever an upload begins', () => {
+    const told = flat(stopList);
+    for (const sentence of ['**The first upload that carries this work (the end game: database steps 0280 and 0281) does NOT begin without the owner\'s written yes for that upload, given after every point below is done.**',
+      'An upload of anything else from the shared branch carries this work too.', 'So until that yes, no upload is made from a commit that holds it.',
+      'A commit holds it when its `migrations` folder has `0280_path_result.sql`.']) expect(told, sentence).toContain(sentence);
+    // The steps by their numbers: a step that takes another number at a merge takes it here too.
+    expect(readdirSync(join(ROOT, 'migrations')).filter(name => /^028[01]_/u.test(name)).sort()).toEqual(['0280_path_result.sql', '0281_public_debate_result.sql']);
+    // Every upload begins at the side-by-side section, whatever it carries: the stop stands there before the first step.
+    const begins = flat(sideBySide.slice(0, sideBySide.indexOf('**How each step runs.**')));
+    expect(begins).toContain('**First, before any step:** a commit that holds the end game (database steps 0280 and 0281) is not uploaded without the owner\'s written yes, whatever the upload is for.');
+    expect(begins).toContain('"Before the first upload with results"');
+  });
+
+  it('names every point to finish before that yes, (a) to (h), each true to the code', () => {
+    expect([...stopList.matchAll(/^- \*\*\(([a-z])\) /gmu)].map(match => match[1])).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']);
+    const points: Record<string, readonly string[]> = {
+      a: ['Change the privacy page\'s words, and have the owner approve them.', 'becomes untrue with this upload'],
+      b: ['five questions of the design\'s section 10 with real AIs', 'The owner orders this trial, because it costs money.', 'No real AI has answered any of the new instructions.'],
+      c: ['in a browser', 'on a phone too', 'in one right-to-left language'],
+      d: ['Rehearse this upload and the way back once', 'on a copy of the site\'s database', 'with the real release before', 'one debate paused at a person\'s month limit and one failed debate'],
+      e: ['Check which release is live that day.', 'The way-back proof holds for release `835a6d892` only', 'the proof is made again for that one first'],
+      f: ['Translate the lines still in English, and have the owner read the Romanian lines.'],
+      g: ['`final-review-stage1.md`, under "Pile 2", in the build ledger `2026-12-21-intent-first`', 'WBCOUNT counts such a debate, so its count may not reach 0 for weeks',
+        'What to do then is the owner\'s decision: ask before going back.', 'A failed debate of the new kind must NOT be continued while the release before serves,',
+        'That release may open it again', 'Two such failures end its chance to continue for good', 'List these debates before going back, and tell the team.'],
+      h: ['whole on the head that is uploaded', 'because GitHub does not run them']
+    };
+    for (const [letter, sentences] of Object.entries(points)) for (const sentence of sentences) expect(flat(stopPoint(letter)), `(${letter}) ${sentence}`).toContain(sentence);
+    // (a) The sentence the guide quotes is the privacy page's own, still today.
+    expect(stopPoint('a')).toContain('"When you press Next, several AIs, …"');
+    expect(read('apps/ui/legal/en/privacy-policy.md'), 'The privacy page no longer says it. When its new words are approved, take point (a) off the guide\'s list.')
+      .toContain('When you press Next, several AIs, ');
+    // (e) The release the way-back proof was made for.
+    expect(read('tests/fixtures/way-back-835a6d892/strict-shapes.ts')).toContain('WAY_BACK_RELEASE = "835a6d892"');
+    expect(stopPoint('e')).toContain('`tests/unit/way-back-end-game.test.ts`');
+    expect(read('tests/unit/way-back-end-game.test.ts')).toContain('fixtures/way-back-835a6d892/strict-shapes.js');
+    // (g) A paused debate's work item stays open (READY, or CLAIMED with its time run out), and WBCOUNT sets no paused debate apart.
+    const count = sideBySide.slice(sideBySide.indexOf('# WBCOUNT: '), sideBySide.indexOf('echo WBCOUNT_DONE'));
+    expect(count).toContain('PREVIEW_UNFINISHED_RUNS_SQL');
+    expect(count).not.toContain('run_work_is_parked');
+    // (h) The three files are there, and no list GitHub runs names one of them.
+    const chain = [...stopPoint('h').matchAll(/`(tests\/integration\/[a-z-]+\.test\.ts)`/gu)].map(match => match[1]!);
+    expect(chain).toEqual(['migration-database-ahead', 'forward-chain-replay-verifiers', 'migration-per-step'].map(name => `tests/integration/${name}.test.ts`));
+    const lists = readdirSync(join(ROOT, 'tests')).filter(name => /^ci-integration-.*\.txt$/u.test(name));
+    expect(lists.length).toBeGreaterThan(0);
+    for (const file of chain) {
+      expect(existsSync(join(ROOT, file)), file).toBe(true);
+      for (const list of lists) expect(read(`tests/${list}`), `${file} is in tests/${list} now: say so in the guide's point (h)`).not.toContain(file);
+    }
+    // The ledger is named by its folder's name alone: no path of one computer.
+    expect(stopList).not.toMatch(/\/Users\/|\/home\/|~\//u);
+  });
+
+  it('names exactly the lines that still stand in English in the other languages, and none of the end game\'s own', () => {
+    const section = stopPoint('f');
+    const named = [...section.matchAll(/`((?:v4|public)\.[A-Za-z0-9_.]+(?:\.\*)?)`/gu)].map(match => match[1]!);
+    expect(named.length).toBeGreaterThan(0);
+    const names = (key: string, name: string): boolean => name.endsWith('.*') ? key.startsWith(name.slice(0, -1)) : key === name;
+    const catalog = (language: string): Record<string, string> => Object.assign({},
+      ...['v4', 'public'].map(file => JSON.parse(read(`apps/ui/messages/${language}/${file}.json`)) as Record<string, string>));
+    const english = catalog('en');
+    // Romanian has about half of these already. Kept in English by their own tests: the site's name, and the templates of an ask and a dig.
+    const others = readdirSync(join(ROOT, 'apps/ui/messages')).filter(name => /^[a-z]{2}(?:-[A-Za-z]+)?$/u.test(name) && name !== 'en' && name !== 'ro').map(catalog);
+    const meantToBe = (key: string): boolean => key === 'v4.header.nav.label' || /^v4\.(?:askText|digText)\./u.test(key);
+    const stillEnglish = Object.keys(english).filter(key => !meantToBe(key) && /[a-z] [a-z]/iu.test(english[key]!) && others.every(texts => (texts[key] ?? english[key]) === english[key]));
+    const where = 'deploy/preview-release/v1/README.md, "Before the first upload with results", point (f)';
+    expect(stillEnglish.filter(key => !named.some(name => names(key, name))),
+      `These lines are in English in every other language, and the guide does not say so. Translate them, or add their keys to the list in ${where}.`).toEqual([]);
+    expect(named.filter(name => !stillEnglish.some(key => names(key, name))),
+      `These lines are translated by now, or are gone. Take their names off the list in ${where}.`).toEqual([]);
+    expect(stillEnglish.filter(key => /^v4\.(?:result|endGame)\./u.test(key)),
+      'These are the end game\'s own lines, which the guide says are in every language. Translate them: they do not go on the list.').toEqual([]);
+  });
+
+  it('every code of the team\'s table is written by the code it names', () => {
+    const rows = [...policy.matchAll(/^\| `([A-Z_]+)`(?: with `([A-Z_]+)`)? \|/gmu)].flatMap(match => [match[1]!, ...(match[2] === undefined ? [] : [match[2]])]);
+    const written: Record<string, string> = {
+      MAIN_ANSWER_PAGE_REVIEWED: 'apps/runner/src/dig-retry.ts', MAIN_ANSWER_COPY_OUTDATED: 'apps/runner/src/dig-retry.ts',
+      MAIN_ANSWER_INPUT_EMPTY: 'apps/runner/src/end-game-after-dig.ts', PUBLIC_DIG_PAGE_REVIEWED: 'apps/runner/src/public-contribution.ts',
+      END_GAME_PART_UNREAD: 'packages/db/src/path-results.ts', DIG_MATERIAL_TOO_LARGE: 'apps/api/src/public-tree.ts',
+      DIG_MATERIAL_STILL_TOO_LARGE: 'apps/api/src/public-tree.ts', INVESTIGATION_REPORT_INPUT_UNREAD: 'apps/runner/src/investigation-close.ts',
+      INVESTIGATION_REPORT_END_GAME_UNREAD: 'apps/runner/src/investigation-close-sources.ts', NUMBER_EVICTED: 'apps/runner/src/investigation-close-sources.ts'
+    };
+    expect([...rows].sort()).toEqual(Object.keys(written).sort());
+    for (const [code, file] of Object.entries(written)) expect(read(file), code).toContain(`"${code}"`);
+  });
+
+  it('the times it gives are the code\'s own', async () => {
+    const { DIG_RESULT_RETRY } = await import('../../apps/runner/src/dig-retry.js');
+    expect(DIG_RESULT_RETRY).toEqual({ firstWaitMs: 5 * 60_000, longestWaitMs: 2 * 60 * 60_000, giveUpMs: 24 * 60 * 60_000 });
+    expect(flat(policy)).toContain('after 5 minutes, then after longer and longer waits of up to 2 hours, for 24 hours');
+  });
+
+  it('the seven sentences\' table names the second cause of a choice that is gone', () => {
+    const row = read('deploy/vps/README.md').split('\n').find(line => line.includes('| `CHOICE_GONE` |'))!;
+    expect(row).toContain('READMISSION_END_GAME_NOT_KEPT');
+    expect(row).toContain('api.wait.readmission_ask_again');
+    expect(read('apps/api/src/readmission.ts')).toContain('READMISSION_END_GAME_NOT_KEPT = "READMISSION_END_GAME_NOT_KEPT"');
+    expect(read('apps/api/src/index.ts')).toContain('api.wait.readmission_ask_again');
+  });
 });
 
 describe('the step before Start, switched on in the upload: SHAPEON, POTS, STEPCHECK, STEPPROOF, and SB2 and SB3 with the row', async () => {

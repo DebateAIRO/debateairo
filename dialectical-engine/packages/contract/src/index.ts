@@ -41,6 +41,8 @@ import {
 } from "./saved-questions.js";
 // The dig brief: what a dig will try to settle, written before it starts.
 export * from "./dig-brief.js";
+export * from "./live-line.js";
+import { LiveLineFrameSchema, LiveLineLookSchema } from "./live-line.js";
 import { DigBriefRequestSchema, DigBriefResponseSchema } from "./dig-brief.js";
 import { SessionSchema, LegalDocumentPairSchema } from "./auth-shared.js";
 export * from "./auth-shared.js";
@@ -69,12 +71,11 @@ export * from "./web.js";
 import { DugCardsSchema, OpenNowSchema } from "./dig-result.js";
 export * from "./dig-result.js";
 // Stage 1 "one answer": the thing the person asked for, as the answer, and the notebook it is written from.
-import { EndGameSchema } from "./end-game.js";
+import { CorrectedEndGameSchema, EndGameSchema } from "./end-game.js";
 export * from "./end-game.js";
 export * from "./notebook.js";
-// Intent first, part 3a: the result a debate hands the person, when they asked to be given a thing.
-import { DebateResultSchema } from "./result.js";
-export * from "./result.js";
+export * from "./public-notebook.js";
+export * from "./public-material.js";
 import { InvestigationReopenRequestSchema, InvestigationReopenedSchema, InvestigationReportAcceptedSchema, InvestigationReportsSchema,
   InvestigationReportWritingSchema, PublicReportVersionSchema } from "./investigation-report.js";
 export * from "./investigation-report.js";
@@ -829,7 +830,8 @@ export type BillingPlansQuery = z.infer<typeof BillingPlansQuerySchema>;
  * TAX_AT_PAYMENT (owner, 8 Dec 2026): the US and Canada, where the tax depends on the state or province and the local
  * rates under it, which only the billing address tells; `tax` and every `total_price` are null, the cards show our
  * price before tax (`net_prices`) and say the tax is added at payment, and the checkout prices it before the buyer pays.
- * TAX_UNAVAILABLE: the tax service has not answered for that place. PRICED shows a price with its tax, TAX_AT_PAYMENT
+ * TAX_UNAVAILABLE: the tax service has not answered for that place, or was not asked, since the place is closed for
+ * payment (`purchase` then says so). PRICED shows a price with its tax, TAX_AT_PAYMENT
  * one before tax; no other status shows a price.
  */
 export const BillingPlansPlaceSchema = z.object({
@@ -2321,11 +2323,12 @@ export const PublicDebateSchema = z.object({
   // gave back anything yet, and the page reads as before.
   dug_cards: DugCardsSchema.optional(),
   open_now: OpenNowSchema.optional(),
-  // The end game (./end-game.ts): the thing the person asked for, as the answer. Optional: every snapshot published before it parses.
-  end_game: EndGameSchema.optional(),
-  // Intent first, part 3a (./result.ts): the result the person asked to be given, when the debate built one. Last and optional: every
-  // snapshot published before it parses, and a page without it shows no result.
-  result: DebateResultSchema.optional()
+  // The end game (./end-game.ts): the thing the person asked for, as the answer, of the version whose text the page shows; as corrected once
+  // staff corrected that text. Merged in at each read from the pieces beside the page's copies (0281), never stored in one.
+  end_game: z.union([EndGameSchema, CorrectedEndGameSchema]).optional(),
+  // Right after it: the page has no end game to say it, and still says that the answer is no professional advice. Worked out at each read,
+  // never stored in a copy, and never beside `end_game`, whose own `harm` says it.
+  advice_line: z.literal(true).optional()
 }).strict();
 export type PublicDebate = z.infer<typeof PublicDebateSchema>;
 
@@ -2520,10 +2523,7 @@ export const AnswerSchema = z.object({
   end_game: EndGameSchema.optional(),
   // Right after it: this version has no end game to say it (an earlier release wrote it, it cannot be read, or the debate was too
   // wide for one), and the page still says that the answer is no professional advice. Never beside `end_game`, whose own `harm` says it.
-  advice_line: z.literal(true).optional(),
-  // Intent first, part 3a (./result.ts), last: the result the person asked to be given, when the debate built one; absent on every answer
-  // that asked for no thing, and on one whose build failed.
-  result: DebateResultSchema.optional()
+  advice_line: z.literal(true).optional()
 }).strict().superRefine((answer, context) => {
   // W1-6: the server's checked flag stands only on a looked-up point whose locator is one of its own sources.
   for (const node of answer.nodes) {
@@ -2697,6 +2697,9 @@ export const contractInventory = Object.freeze({
     "GET /v1/public/debates/{id}",
     // Addition D24: the companies the declared provider targets reach, for the "AI providers" page.
     "GET /v1/public/ai-providers",
+    // The line an open page keeps (./live-line.ts): a public debate's, for a visitor, and an account's.
+    "GET /v1/public/debates/{id}/live",
+    "GET /v1/live",
     // Decision 13: a report on a public debate.
     "POST /v1/public/debates/{id}/report",
     "POST /v1/public/debates/{id}/flag",
@@ -2860,6 +2863,8 @@ export const contractInventory = Object.freeze({
     PrivateCopyOfferSchema, PrivateCopyRetryAnswerSchema,
     // The list of the person's private copies.
     PrivateCopyListSchema, PrivateCopyListEntrySchema,
+    // The line an open page keeps (./live-line.ts): a frame's data, and a slow look's answer.
+    LiveLineFrameSchema, LiveLineLookSchema,
     // Decision 29: dynamic step 2.
     AskClarifyRequestSchema, AskClarifyResponseSchema,
     // The dig brief (./dig-brief.ts).

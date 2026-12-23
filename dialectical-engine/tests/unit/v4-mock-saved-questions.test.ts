@@ -8,6 +8,7 @@ import {
   SavedQuestionWrittenSchema, savedQuestionTitleOf, type SavedQuestionDoc, type SavedQuestionRead, type StartListsEvent
 } from "../../packages/contract/src/index.js";
 import { createContractClient } from "../../packages/contract/src/client.js";
+import { startBoxHashOf } from "../../apps/api/src/start-step/signing.js";
 
 /*
  * V4 start step, Task 80b (saved questions spec 2026-11-04 §3.4-§3.6, §3.14; owner answers S3 A, S4 A; the owner card "Where shown"): the
@@ -363,5 +364,42 @@ describe("V4 mock API: server.ts serves the saved questions (Task 80b)", () => {
     // After the last refusal (one waiting already), before every 202.
     expect(removal).toBeGreaterThan(ask.indexOf('if (mode === "ALREADY_WAITING") {'));
     expect(removal).toBeLessThan(ask.indexOf("const runRef = randomUUID();"));
+  });
+});
+
+describe("V4 mock API: a page that goes while the AIs write", () => {
+  it("the lists, and the clarifying questions, wait in the kept question; the page's own half stays as it was", async () => {
+    vi.useFakeTimers({ now: T0 });
+    const line = "Should our town plant more trees by the river?";
+    const script = step.mockStartListsScript(line, "PLUS");
+    const check = script[0]!.event;
+    if (check.event !== "check") throw new Error("the check comes first");
+    const whole = docOf("PLUS", line);
+    const doc: SavedQuestionDoc = { ...whole, reading: { ...whole.reading, menu: null, end: "LEFT_EARLY" }, page: { ...whole.page, plan: { paths: [], more: [], undo: [] } } };
+    const written = SavedQuestionWrittenSchema.parse(jsonOf(await call("POST", ROOT, { doc })));
+
+    const ask = async (path: string, body: unknown) => {
+      const res = new FakeResponse();
+      const done = step.routeStartStep(fakeRequest("POST", JSON.stringify(body)), res as unknown as ServerResponse, path, "POST", { plan: "PLUS" });
+      await vi.advanceTimersByTimeAsync(700);
+      res.destroyed = true;
+      res.emit("close");
+      await done;
+    };
+    await ask("/v1/asks/clarify", { question_line: line });
+    await ask("/v1/asks/paths/lists", { question_line: line, check: check.data.check_ref, reading_level: "plain", box_line: line, said: { answers: [] } });
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    const read = SavedQuestionReadSchema.parse(jsonOf(await call("GET", `${ROOT}/${written.id}`)));
+    const now = read.doc as SavedQuestionDoc;
+    expect(read.revision).toBe(3);
+    // The same lists, each signed for the box they were asked with ("Show me the paths"), as the API signs them.
+    expect(now.reading.late_lists.map((one) => one.list)).toEqual([...listsOf(script, "list"), ...listsOf(script, "late_list")].map((one) => one.list));
+    const boxes = now.reading.late_lists.map((one) => (JSON.parse(Buffer.from(one.ref.slice(0, -".mock".length), "base64url").toString("utf8")) as { b?: string }).b);
+    expect(boxes.length).toBeGreaterThan(1);
+    expect(new Set(boxes)).toEqual(new Set([startBoxHashOf(line, [])]));
+    expect(now.reading.clarify?.source).toBe("AI");
+    expect(JSON.stringify(now.page)).toBe(JSON.stringify(doc.page));
+    expect(step.mockWritten().clarifies).toBe(1);
   });
 });

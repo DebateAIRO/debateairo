@@ -1,6 +1,6 @@
 import { randomBytes as cryptoRandomBytes } from "node:crypto";
 import {
-  PathOutcomeSchema, TrustWordSchema, cutQuoteAtWordEdge, pathTrustWordOf, type PathOutcome, type TrustWord
+  PathOutcomeSchema, TrustWordSchema, cutQuoteAtWordEdge, oneCompanyTrustWord, pathTrustWordOf, type PathOutcome, type TrustWord
 } from "@debateai/contract";
 import type { PathResultsStore } from "@debateai/db";
 import {
@@ -106,8 +106,8 @@ export type PathOutcomesJob = Readonly<{
    */
   result?: boolean;
   /**
-   * A one-company debate (its receipt's member): the path's word sealed at write is never "Sure" nor "Sure, for the case named"
-   * (`oneCompanyTrustWord`). Absent: code's word as it is.
+   * A one-company debate (its receipt's member): a path's word that would be "Sure" or "Sure, for the case named" is withheld when it is
+   * sealed, so the path has no word (`oneCompanyTrustWord`). Absent: code's word as it is.
    */
   oneCompany?: true;
   log: (event: string, detail: Record<string, unknown>) => void;
@@ -271,15 +271,6 @@ const FAILED: PathOutcome = Object.freeze({ state: "FAILED", text: null, what_ch
 /** Task 54: a FAILED answer so far (no text, no changes, no view, no trust word, no evidence), as every failed path stores it. */
 export const PATH_OUTCOME_FAILED: PathOutcome = FAILED;
 
-/**
- * The one-company limit on a trust word, where a word is sealed or derived: no AI from another company checked anything, so nothing is
- * ever "Sure" nor "Sure, for the case named"; such a word reads "Still argued". Every other word, and every word of a debate of several
- * companies, as it is.
- */
-export function oneCompanyTrustWord(word: TrustWord | null, oneCompany: boolean): TrustWord | null {
-  return oneCompany && (word === "SURE" || word === "SURE_FOR_CASE") ? "STILL_ARGUED" : word;
-}
-
 const trustOf = (word: string | null): TrustWord | null => {
   const read = TrustWordSchema.safeParse(word);
   return read.success ? read.data : null;
@@ -295,7 +286,8 @@ function outcomeOf(state: "READY" | "READY_WITH_RESERVATION", draft: PathOutcome
   const wordOf = new Map(path.points.map((point) => [point.id, trustOf(point.trust)] as const));
   const evidence = restsOn.length === 0 ? path.points.map((point) => point.id) : restsOn;
   const trust = draft.fate === "FELL" ? "DIDNT_HOLD" as const
-    : oneCompanyTrustWord(pathTrustWordOf(evidence.map((id) => oneCompanyTrustWord(wordOf.get(id) ?? null, oneCompany))), oneCompany);
+    // The limit is on the path's own word: its points keep theirs (one another company checked may be "Sure").
+    : oneCompanyTrustWord(pathTrustWordOf(evidence.map((id) => wordOf.get(id) ?? null)), oneCompany);
   return PathOutcomeSchema.parse({
     state,
     text: { line: draft.line, summary: draft.summary, fate: draft.fate },
@@ -458,7 +450,11 @@ export function pathReviewFactsOf(lists: PathReviewLists, ownNodeIds: ReadonlySe
   });
 }
 
-/** One FOUND mark per point of the path that has a trust word (code's, `trustOfPoint`), in the path's order. */
+/**
+ * One FOUND mark per point of the path that has a trust word (code's, `trustOfPoint`), in the path's order. A point its writer's own
+ * company agreed with has none, and a FOUND mark always carries a word (core.path_point_mark), so it gets no mark here: the run read
+ * lists it from its check (packages/serve branches.ts `same_company_agreed`).
+ */
 export function pathFoundMarksOf(path: PathOutcomesPath): readonly Readonly<{ nodeId: string; trust: TrustWord }>[] {
   return Object.freeze(path.points.flatMap((point) => {
     const trust = trustOf(point.trust);

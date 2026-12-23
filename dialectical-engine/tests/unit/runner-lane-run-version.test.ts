@@ -552,7 +552,7 @@ function treeOf(runner: ReturnType<typeof freshRunner>) {
       Object.freeze({ envelope: { sealed: updateId } as never, attestation: Buffer.from("made-up") }),
     openMainAnswer: async () => ["The answer before."],
     answerInputOf: async (_rootRunId, earlier) => Object.freeze({ input: investigationInput({ earlier }), free: false, questionLine: investigationInput().question.line,
-      result: null, resultBasis: null }),
+      endGame: null }),
     payerOf: async () => "owner-ref",
     answerSpentMicros: async () => 0,
     addedPathOf: async (runId: string) => runId === MORE_DIG ? Object.freeze({ rootRunId: ROOT, positionRef: "more-kp07", free: false }) : null

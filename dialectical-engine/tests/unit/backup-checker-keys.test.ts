@@ -39,8 +39,6 @@ const OTHER_SITES: readonly Site[] = Object.freeze([
   { key: "PATH_OUTCOME:WRITER:3:1", lane: "served" },
   { key: "INVESTIGATION_REPORT:ANSWER:1", lane: "story" }, { key: "INVESTIGATION_REPORT:ANSWER_ASKED:1", lane: "story" },
   { key: "INVESTIGATION_REPORT:STORY:2", lane: "story" }, { key: "ANSWER_UPDATE:ANSWER:1", lane: "story" },
-  // Intent first, part 3a: the update's result rebuild and its repair after a dig (writers; Task 8 review, fix 2).
-  { key: "ANSWER_UPDATE:RESULT:1", lane: "story" }, { key: "ANSWER_UPDATE:RESULT_REPAIR:1", lane: "story" },
   { key: "PUBLIC_REPORT:STORY:1", lane: "story" },
   { key: "COMPOSER:SYNTHESIZER:INITIAL:1", lane: "served" }, { key: "COMPOSER:SYNTHESIZER:RETRY:2", lane: "served" },
   { key: "JUDGE:root:1", lane: "served" }, { key: "PANEL:JUDGE:root:1:1", lane: "served" }, { key: "JUDGE:review:abc", lane: "served" },
