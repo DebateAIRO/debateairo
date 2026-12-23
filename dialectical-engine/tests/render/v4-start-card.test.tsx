@@ -896,13 +896,14 @@ describe("the card's CSS (Task 77's rules, ahead of time)", () => {
   // The redesign (2026-11-28): the card is drawn by 10-ask.css; what the app adds there keeps Task 77's rules.
   const added = CSS.slice(CSS.indexOf("/* ---- what the app needs")).replace(".ap-meter{margin-right:0;margin-inline-end:10px}", "");
 
-  it("what the app adds uses logical properties only; only the open places, the seed's slots and the assumed answer are dashed", () => {
+  it("what the app adds uses logical properties only; only the open places (the ticked list's too), the seed's slots and the assumed answer are dashed", () => {
     expect(added.length).toBeGreaterThan(100);
     const own = added.replace(/\/\*[\s\S]*?\*\//gu, "");
     expect(own).not.toMatch(/(?:^|[\s;{])(?:left|right|margin-left|margin-right|padding-left|padding-right)\s*:/mu);
     expect(own).not.toMatch(/text-align:\s*(?:left|right)/u);
     const all = CSS.replace(/\/\*[\s\S]*?\*\//gu, "");
     const dashedRules = [...all.matchAll(/([^{}]+)\{[^}]*dashed[^}]*\}/gu)].map((match) => match[1]!.trim());
-    expect(dashedRules).toEqual([".ak-open", ".ap-pill.as", ".ap-ghost"]);
+    // The ticked list's open places: a joined path with no words yet, and the rows a path can be linked with.
+    expect(dashedRules).toEqual([".ak-open", ".ap-pill.as", ".ap-ghost", ".pk-join", ".pk-over"]);
   });
 });
