@@ -162,7 +162,8 @@ export async function listDebatesPageServer(
  * The index row cannot carry that time: the index projection lives in the
  * fingerprinted packages/serve/src/index.ts (R1 A13), which Parts 1-2 do not
  * touch. So each WAITING row's own run read supplies it. The count is bounded
- * by `waiting_line_per_person` (1 by the owner's value, 10 at most), and no
+ * by `waiting_line_per_person` (1 by the owner's value, 10 at most) and the
+ * few that may wait for AIs, which have no start time to show, and no
  * ANSWER is read (DL3-F2). A failed read keeps the row, with no time.
  */
 async function withWaitingStarts(summaries: DebateSummary[], client: ContractClient): Promise<DebateSummary[]> {
@@ -172,7 +173,7 @@ async function withWaitingStarts(summaries: DebateSummary[], client: ContractCli
       const run = await client.readRun(summary.id);
       return {
         ...summary,
-        waits_until: run.state === "WAITING" ? run.waits_until ?? null : null,
+        waits_until: run.state === "WAITING" && run.waits_for_ais === undefined ? run.waits_until ?? null : null,
         waits_for: run.state === "WAITING" ? run.waits_for ?? null : null
       };
     } catch {

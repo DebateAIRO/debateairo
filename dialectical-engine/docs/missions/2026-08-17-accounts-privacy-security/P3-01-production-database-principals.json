@@ -4715,6 +4715,21 @@
         "EXECUTE ON FUNCTION identity.start_waiting_run_in_release(uuid,timestamptz,text,bigint)",
         "EXECUTE ON FUNCTION identity.read_waiting_dig(uuid)"
       ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0281_waiting_for_ais.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION core.record_run_ais_wait(uuid,text,timestamptz)",
+        "EXECUTE ON FUNCTION core.count_ais_wait(timestamptz)"
+      ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0281_waiting_for_ais.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION core.run_waits_for_ais(uuid)"
+      ]
     }
   ],
   "privilegeRevocations": [

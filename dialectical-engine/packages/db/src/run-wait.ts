@@ -11,7 +11,16 @@ import { crossAccount } from "./account-context.js";
  * the run's owner (its latest ownership event) and why it waits (its latest
  * reason), so no owner is ever stored beside a wait.
  */
-export type WaitingRunRef = Readonly<{ runId: string; waitingSince: Date }>;
+export type WaitingRunRef = Readonly<{ runId: string; waitingSince: Date; waitsForAis?: AisWait }>;
+
+/**
+ * Migration 0281: a waiting run that waits for AIs. BUSY: too few companies' AIs could be reached, or their gates had no room left for it.
+ * ONE_COMPANY: one company's could, and the person chose to wait for the others. Beside it the run keeps a PERSON reason of 0083's whose
+ * next look is ahead, so it holds nobody back, whichever release reads the line.
+ */
+export type AisWait = "BUSY" | "ONE_COMPANY";
+/** How many runs wait for AIs, of how many people, and for how long the oldest does since it began to; null when none does. */
+export type AisWaitCounts = Readonly<{ debates: number; digs: number; people: number; oldestSeconds: number | null }>;
 
 /**
  * Why a run waits (budget spec §2.3 rule 1). SITE: the site's day, or the line
@@ -62,6 +71,8 @@ export type WaitingRun = Readonly<{
   waitsFor: WaitReason["waitsFor"] | null;
   personRecheckAt: Date | null;
   reasonAt: Date | null;
+  /** Migration 0281: it waits for AIs; absent for every other wait. */
+  waitsForAis?: AisWait;
   /**
    * Debate shape (spec 2026-10-12 §3.6): the run's stored shape settings and receipt plan, raw — present only for a
    * run asked under the register's debateShapePolicy row. Read carefully by the estimate (`waitingShapeClassOf`).
@@ -85,11 +96,13 @@ type WaitingRow = {
   waits_for: WaitReason["waitsFor"] | null;
   person_recheck_at: Date | null;
   reason_at: Date | null;
+  waits_for_ais: AisWait | null;
   shape_settings: Record<string, unknown> | null;
 };
 
 const WAITING_COLUMNS = `run_id, waiting_since, owner_ref::text AS owner_ref, legacy_asker_id,
   plan_tier, composition_budget_tier, depth, maker_count, waits_for, person_recheck_at, reason_at,
+  core.run_waits_for_ais(run_id) AS waits_for_ais,
   (SELECT CASE WHEN shape_run.depth_params ? 'depthMode' THEN jsonb_build_object(
       'depthMode', shape_run.depth_params->'depthMode', 'scrutiny', shape_run.depth_params->'scrutiny',
       'answerLength', shape_run.depth_params->'answerLength', 'plan', shape_run.envelope_basis->'shape'->'plan')
@@ -114,12 +127,13 @@ function waitingRun(row: WaitingRow): WaitingRun {
     waitsFor: row.waits_for,
     personRecheckAt: row.person_recheck_at,
     reasonAt: row.reason_at,
+    ...(row.waits_for_ais === null ? {} : { waitsForAis: row.waits_for_ais }),
     ...(row.shape_settings === null ? {} : { shapeSettings: Object.freeze({ ...row.shape_settings }) })
   });
 }
 
-function waitingRef(row: Readonly<{ run_id: string; waiting_since: Date }>): WaitingRunRef {
-  return Object.freeze({ runId: row.run_id, waitingSince: row.waiting_since });
+function waitingRef(row: Readonly<{ run_id: string; waiting_since: Date; waits_for_ais: AisWait | null }>): WaitingRunRef {
+  return Object.freeze({ runId: row.run_id, waitingSince: row.waiting_since, ...(row.waits_for_ais === null ? {} : { waitsForAis: row.waits_for_ais }) });
 }
 
 /**
@@ -184,6 +198,16 @@ export class RunWaitRepository {
     );
   }
 
+  /**
+   * Migration 0281: the run waits for AIs from `at` on, or (REACHED) is found to wait for them no more and waits for what `recordReason` last
+   * said. False, and nothing written, when it says so already or the run waits no more.
+   */
+  async recordAisWait(client: Pick<PoolClient, "query">, runId: string, waitsFor: AisWait | "REACHED", at: Date): Promise<boolean> {
+    if ((waitsFor !== "BUSY" && waitsFor !== "ONE_COMPANY" && waitsFor !== "REACHED") || !validInstant(at)) throw new TypeError("RUN_AIS_WAIT_INVALID");
+    const result = await client.query<{ written: boolean }>("SELECT core.record_run_ais_wait($1, $2, $3) AS written", [runId, waitsFor, at]);
+    return result.rows[0]?.written === true;
+  }
+
   /** The waker started it, in the same locked transaction as its hold. */
   async markStarted(client: Pick<PoolClient, "query">, runId: string, at: Date): Promise<void> {
     await client.query("INSERT INTO core.run_wait_start (run_id, started_at) VALUES ($1, $2)", [runId, at]);
@@ -219,8 +243,8 @@ export class RunWaitRepository {
   }
 
   async waitingForOwner(ownerRef: string): Promise<ReadonlyArray<WaitingRunRef>> {
-    const result = await this.pool.query<{ run_id: string; waiting_since: Date }>(
-      `SELECT run_id, waiting_since FROM core.run_waiting_v
+    const result = await this.pool.query<{ run_id: string; waiting_since: Date; waits_for_ais: AisWait | null }>(
+      `SELECT run_id, waiting_since, core.run_waits_for_ais(run_id) AS waits_for_ais FROM core.run_waiting_v
        WHERE owner_ref = $1::uuid ORDER BY waiting_since, run_id`,
       [ownerRef]
     );
@@ -228,8 +252,8 @@ export class RunWaitRepository {
   }
 
   async waitingForLegacyAsker(legacyAskerId: string): Promise<ReadonlyArray<WaitingRunRef>> {
-    const result = await this.pool.query<{ run_id: string; waiting_since: Date }>(
-      `SELECT run_id, waiting_since FROM core.run_waiting_v
+    const result = await this.pool.query<{ run_id: string; waiting_since: Date; waits_for_ais: AisWait | null }>(
+      `SELECT run_id, waiting_since, core.run_waits_for_ais(run_id) AS waits_for_ais FROM core.run_waiting_v
        WHERE legacy_asker_id = $1 ORDER BY waiting_since, run_id`,
       [legacyAskerId]
     );
@@ -265,7 +289,8 @@ export class RunWaitRepository {
    * BACK? One statement, whatever the line's length. Yes for a run that waits for
    * the site (or has no reason yet: the careful side), and for a run recorded as
    * waiting for its own person whose block may have lifted, until the waker
-   * measures it again. A run whose own person is still full holds nobody back.
+   * measures it again. A run whose own person is still full holds nobody back, and
+   * neither does one that waits for AIs (0281), whatever its next look.
    */
   async siteLineBlocking(now: Date): Promise<boolean> {
     return crossAccount("X22", async () => {
@@ -273,6 +298,7 @@ export class RunWaitRepository {
         `SELECT EXISTS (
            SELECT 1 FROM core.run_waiting_v AS line
            WHERE (line.waits_for IS DISTINCT FROM 'PERSON' OR ${PERSON_BLOCK_MAY_HAVE_LIFTED})
+             AND core.run_waits_for_ais(line.run_id) IS NULL
              AND NOT EXISTS (SELECT 1 FROM billing.run_charge_scope AS funding WHERE funding.run_id=line.run_id AND funding.funding_kind='INTERNAL'
                AND billing.read_internal_run_state(line.run_id)='HELD')
          ) AS blocking`,
@@ -291,7 +317,8 @@ export class RunWaitRepository {
    * no event marks, such as a paid plan lapsing past its paid-through instant —
    * or while the process has not yet swept the whole line once (`everyPerson`:
    * a new register version arrives as a restart). A run whose own person is still
-   * full is never read, however many wait.
+   * full is never read, however many wait. A run that waits for AIs (0281) is
+   * `aisCandidates`' to read.
    */
   async wakeCandidates(input: Readonly<{
     now: Date;
@@ -309,10 +336,33 @@ export class RunWaitRepository {
            OR $4::boolean
            OR line.reason_at <= $1::timestamptz - interval '1 hour'
            OR ${PERSON_BLOCK_MAY_HAVE_LIFTED})
+         AND core.run_waits_for_ais(line.run_id) IS NULL
        ORDER BY line.waiting_since, line.run_id
        LIMIT $5`,
       [input.now, input.after?.waitingSince ?? null, input.after?.runId ?? null, input.everyPerson, input.limit]
     );
     return Object.freeze(result.rows.map(waitingRun));
+  }
+
+  /** Migration 0281: one page of the runs that wait for AIs, oldest first, after `after`. */
+  async aisCandidates(input: Readonly<{ after: WaitingRunCursor | null; limit: number }>): Promise<ReadonlyArray<WaitingRun>> {
+    if (!Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > 1_000) throw new TypeError("RUN_WAIT_LIMIT_INVALID");
+    const result = await this.pool.query<WaitingRow>(
+      `SELECT ${WAITING_COLUMNS} FROM core.run_waiting_v AS line
+       WHERE ($1::timestamptz IS NULL OR (line.waiting_since, line.run_id) > ($1::timestamptz, $2::uuid))
+         AND core.run_waits_for_ais(line.run_id) IS NOT NULL
+       ORDER BY line.waiting_since, line.run_id
+       LIMIT $3`,
+      [input.after?.waitingSince ?? null, input.after?.runId ?? null, input.limit]
+    );
+    return Object.freeze(result.rows.map(waitingRun));
+  }
+
+  /** Migration 0281: how many wait for AIs at `at`, for the team's counts. */
+  async countWaitingForAis(at: Date): Promise<AisWaitCounts> {
+    const row = (await this.pool.query<{ debates: number; digs: number; people: number; oldest_seconds: number | null }>(
+      "SELECT debates, digs, people, oldest_seconds FROM core.count_ais_wait($1)", [at])).rows[0];
+    if (row === undefined) throw new TypeError("RUN_AIS_WAIT_COUNT_MISSING");
+    return Object.freeze({ debates: row.debates, digs: row.digs, people: row.people, oldestSeconds: row.oldest_seconds });
   }
 }

@@ -245,6 +245,7 @@ import { startLateWorkRoom } from "./late-work-room.js";
 import { startThreatReportErasure } from "./staff/threat-report-closure.js";
 import { accountEmailReader } from "./staff/account-email.js";
 import { gateStatePortsOf } from "./staff/gates.js";
+import { createWaitingAis } from "./waiting-for-ais.js";
 import { createToolsUnlockSocketPoke } from "./staff/tools-unlock.js";
 import { openedReplyOf } from "./staff/ai-work-read.js";
 import type { FailedTaskSealedValue } from "./staff/failed-task-door.js";
@@ -1529,6 +1530,10 @@ const application = new PostgresAskApplication(pool, dispatcher, {
   // V-28(2) / B6b: the room when it is composed, INSTEAD of the daily guard (the mapping hands the guard only without
   // the room: the site context gives the guard no store then); neither locally.
   ...(askRoom === undefined ? {} : { room: askRoom, waitingLine: askRoom }),
+  // Migration 0281: a debate waits for AIs in that line, and the waker looks at the gates' own counts and the last health checks for them.
+  ...(askRoom === undefined || previewGate === undefined ? {} : { waitingAis: createWaitingAis({
+    addresses: declaredProviderTargets, gates: gateStatePortsOf(previewGate), readLatest: (providerRefs) => probeReader.readLatest(providerRefs)
+  }) }),
   ...(askBilling === undefined ? {} : { billing: askBilling }),
   resolveDiscoveredPanel: resolveProviderPanel,
   // Side-by-side spec §13 API points 1-2: the active version (the pointer, or the site version while it is empty) and

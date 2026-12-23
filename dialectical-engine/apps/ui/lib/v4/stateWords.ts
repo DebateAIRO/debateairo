@@ -164,7 +164,7 @@ export function tabStateWordOf(state: WaitState, locale: string): StateWord | nu
 }
 
 /** The fields of a question's status read that say what it is doing (RunProjection). */
-export type RunStateFields = Pick<RunProjection, "state" | "hold_until" | "waits_until" | "waits_for" | "month_pause">;
+export type RunStateFields = Pick<RunProjection, "state" | "hold_until" | "waits_until" | "waits_for" | "waits_for_ais" | "month_pause">;
 
 /**
  * A question's status read as one of the state words. Starting, running and writing up the answer are all "Looking into
@@ -175,7 +175,9 @@ export function waitStateOfRun(run: RunStateFields): WaitState {
   if (pause !== null) return { kind: "PAUSED", until: pause.until, canContinue: pause.can_continue };
   switch (run.state) {
     case "WAITING":
-      return run.waits_for === "OWN_DEBATES" ? { kind: "WAITING_OWN" } : { kind: "WAITING", startsAfter: run.waits_until ?? null };
+      // A wait for AIs has no start to tell: its `waits_until` is only the next look at the line.
+      return run.waits_for === "OWN_DEBATES" ? { kind: "WAITING_OWN" }
+        : { kind: "WAITING", startsAfter: run.waits_for_ais === undefined ? run.waits_until ?? null : null };
     case "HOLDING":
       return { kind: "SHORT_BREAK", continuesAbout: run.hold_until };
     case "FAILED":

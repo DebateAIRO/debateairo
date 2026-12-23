@@ -2574,6 +2574,18 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_billing_runtime",
   "source": "migrations/0279_waiting_run_handover.sql",
   "grants": ["EXECUTE ON FUNCTION identity.start_waiting_run_in_release(uuid,timestamptz,text,bigint)", "EXECUTE ON FUNCTION identity.read_waiting_dig(uuid)"]
+},
+// 0281: a debate or dig that waits for AIs: the writer and the count on the system login, the read of one run on the API's login. The table is
+// nobody's.
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0281_waiting_for_ais.sql",
+  "grants": ["EXECUTE ON FUNCTION core.record_run_ais_wait(uuid,text,timestamptz)", "EXECUTE ON FUNCTION core.count_ais_wait(timestamptz)"]
+},
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0281_waiting_for_ais.sql",
+  "grants": ["EXECUTE ON FUNCTION core.run_waits_for_ais(uuid)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -4526,6 +4538,22 @@ it("discloses exactly 0279's grants and takes none back: a waiting run's start a
   expect(actual).toEqual([
     "GRANT EXECUTE ON FUNCTION identity.read_waiting_dig(uuid) TO debateai_billing_runtime;",
     "GRANT EXECUTE ON FUNCTION identity.start_waiting_run_in_release(uuid,timestamptz,text,bigint) TO debateai_billing_runtime;"
+  ]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0281's grants and takes none back: the writer and the count to the system login alone, the read to the API's, the table to nobody", async () => {
+  const SOURCE = "migrations/0281_waiting_for_ais.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  expect(actual).toEqual([
+    "GRANT EXECUTE ON FUNCTION core.count_ais_wait(timestamptz) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION core.record_run_ais_wait(uuid,text,timestamptz) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION core.run_waits_for_ais(uuid) TO debateai_billing_runtime;"
   ]);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });

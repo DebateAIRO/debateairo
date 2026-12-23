@@ -219,7 +219,7 @@ import {
   FREE_PUBLIC_NOTICE_REQUIRED, START_PATHS_NARROWED, START_PATHS_TOO_MANY, START_STEP_LIMITS
 } from "@debateai/contract";
 import type { Pool, PoolClient, QueryResultRow, QueryResult } from "pg";
-import { assertPreviewBudgetAdmits, PreviewGateUnavailableRefusal, previewStructureRepairShut, type PreviewAdmissionLock, type PreviewBudgetGateSettings } from "./preview-budget-estimate.js";
+import { assertPreviewBudgetAdmits, PREVIEW_UNAVAILABLE_CODE, PreviewGateUnavailableRefusal, previewStructureRepairShut, type PreviewAdmissionLock, type PreviewBudgetGateSettings } from "./preview-budget-estimate.js";
 import { createInitialBatteryRows, recordReasonFailure, SplitLifecycleProjection, WorkItemRepository } from "@debateai/battery";
 import type { AdmissionHold, SpendScope, WaitsFor } from "@debateai/budget";
 import { linkPreStartTry, NO_STRUCTURE_REPAIR_RECEIPT_MEMBER, readRunQuotaUsed, type RunQuotaUsed } from "@debateai/budget";
@@ -376,6 +376,9 @@ import {
   type AskRoomPort,
   type AskRoomReader,
   type AskWaitingLinePort,
+  type AisStanding,
+  type AisWait,
+  AskWaitingLimitError,
   type RoomPreview,
   type RoomQuestion,
   type WaitingStart
@@ -384,6 +387,7 @@ import {
   keepStartForReadmission, keepsEveryStoredChoice, planReadmission, readmittedArgumentLanguage, readmittedAskContract, type ReadmissionPlan
 } from "./readmission.js";
 import { planWaitingHandover, readWaitingRunAdmission, releaseTakesHandovers, type WaitingHandoverPlan } from "./waiting-handover.js";
+import type { WaitingAisPass, WaitingAisPort, WaitingAisRun } from "./waiting-for-ais.js";
 import {
   ASK_SIGN_IN_REQUIRED,
   appliedAskOf,
@@ -7945,6 +7949,11 @@ export interface RunCreationSettings {
   /** Budget spec §2.7 (B7b): the line the waker drains. main.ts supplies the room itself. */
   readonly waitingLine?: AskWaitingLinePort;
   /**
+   * Migration 0281: a debate or dig whose AIs cannot be reached at Start waits for them in the line, and the waker finds out when they can,
+   * asking no AI (./waiting-for-ais.ts). Read with the room and the preview's gates only. Absent: such an ask is refused, as before.
+   */
+  readonly waitingAis?: WaitingAisPort;
+  /**
    * `busyModelIds` (preview only, spec 2026-10-11 busy model §3/§3a): the models whose probe this round
    * was a gate-proven unbilled refusal, none of them in the panel (`createProviderDiscoveryResolver`'s
    * preview round, which never resends at ask time).
@@ -8544,6 +8553,7 @@ const ROLE_ROTATION_UNAVAILABLE_RETRY_MS = 60_000;
  * V4 start step, Task 34: `start` is the ask's start shape (`askStartShapeOf` over `startStepWidthsFor`), null when the start
  * step does not run for it. With a start and two makers or more on the admitted panel, the receipt is shape receipt v2
  * (`askShapesForPanel`); otherwise today's. The picker's path (a VALID scorecard) never reads it.
+ * `waitingPanel`: the plan's AIs with no health check, for a debate that waits for them in the line. Nothing is asked of any AI or gate.
  */
 export async function evaluateAskAdmission(
   settings: RunCreationSettings,
@@ -8551,7 +8561,8 @@ export async function evaluateAskAdmission(
   personRoom: PersonRoomInput | null = null,
   previewAdmissionLock?: PreviewAdmissionLock,
   shapePlanKey: DebateShapePlanKey | null = null,
-  start: AskStartShape | null = null
+  start: AskStartShape | null = null,
+  waitingPanel: readonly DiscoveredPanelMember[] | null = null
 ): Promise<AskAdmission> {
   const previewConfig=validatePreviewProviderTestConfig(settings.previewProviderTestConfig);
   if(previewConfig!==undefined&&settings.modelPicker?.scorecard.state==="VALID")
@@ -8598,7 +8609,7 @@ export async function evaluateAskAdmission(
   const roster = previewPlanTierRosters(previewConfig,PLAN_TIER_ROSTERS)[planTier as keyof typeof PLAN_TIER_ROSTERS];
   // The roster path seats only the roster's models, so only those are probed (a declared model no line-up seats is sent
   // nothing). A VALID scorecard may seat any discovered model, so its path discovers every target.
-  const discoveredPanel = await settings.resolveDiscoveredPanel(
+  const discoveredPanel: Awaited<ReturnType<RunCreationSettings["resolveDiscoveredPanel"]>> = waitingPanel ?? await settings.resolveDiscoveredPanel(
     modelPicker !== undefined && modelPicker.scorecard.state === "VALID" ? undefined : roster
   );
   if (modelPicker !== undefined && modelPicker.scorecard.state === "VALID") {
@@ -8677,14 +8688,15 @@ export async function evaluateAskAdmission(
   // it count no repair call, and the runner never asks that gate for one (`previewStructureRepairShut`).
   // A one-company debate never asks the structure-repair model (a fixed model of one company, structure-repair-choice.ts in the
   // runner), so its receipt always says so: no repair copy is counted for it, whatever that model's gate does.
-  if (oneCompany || (previewConfig !== undefined && await previewStructureRepairShut(settings.previewBudgetGate,
+  if (oneCompany || (previewConfig !== undefined && waitingPanel === null && await previewStructureRepairShut(settings.previewBudgetGate,
     { basis: envelopeBasis, panel: filteredPanel, rotated: roleRotation !== null }))) {
     envelopeBasis = Object.freeze({ ...envelopeBasis, [NO_STRUCTURE_REPAIR_RECEIPT_MEMBER]: true });
   }
   // Owner's rule (never stop a debate half-way): on the preview, the debate's estimated calls and
   // money must fit what the gate has left today, BEFORE any run exists. The panel is known and the
   // basis resolved; the only model calls so far are discovery's. A refusal is the daily code (429).
-  if (previewConfig !== undefined) {
+  // A debate that waits for AIs starts none of its calls today: the waker asks the gates when it would start it.
+  if (previewConfig !== undefined && waitingPanel === null) {
     try {
       // Review finding 2: with the submit's lock, taken here and held until the debate is queued.
       await assertPreviewBudgetAdmits(settings.previewBudgetGate, {
@@ -8852,14 +8864,42 @@ export async function evaluationOrRefusal(
   ask: AskRequest,
   personRoom: PersonRoomInput | null = null,
   shapePlan: DebateShapePlanKey | null = null,
-  start: AskStartShape | null = null
+  start: AskStartShape | null = null,
+  waitingPanel: readonly DiscoveredPanelMember[] | null = null
 ): Promise<AskEvaluation | AskRefusal> {
   try {
-    return await evaluateAskAdmission(settings, ask, personRoom, undefined, shapePlan, start);
+    return await evaluateAskAdmission(settings, ask, personRoom, undefined, shapePlan, start, waitingPanel);
   } catch (error) {
     if (error instanceof AskRefusal) return error;
     throw error;
   }
+}
+
+/**
+ * An ask's admission on its plan's AIs with none of them asked and no gate read, for a debate that waits for AIs in the line: `null` where
+ * nothing can wait for AIs (`waitingAis` not composed, or no preview gates), or where the plan's AIs are not of two companies here.
+ */
+async function evaluationAskingNoAi(
+  settings: RunCreationSettings, ask: AskRequest, shapePlan: DebateShapePlanKey | null, start: AskStartShape | null
+): Promise<AskEvaluation | AskRefusal | null> {
+  const config = validatePreviewProviderTestConfig(settings.previewProviderTestConfig);
+  if (settings.waitingAis === undefined || config === undefined || settings.modelPicker?.scorecard.state === "VALID") return null;
+  const panel = settings.waitingAis.lineUp(previewPlanTierRosters(config, PLAN_TIER_ROSTERS)[ask.plan_tier]);
+  if (new Set(panel.map((member) => member.maker)).size < 2) return null;
+  return evaluationOrRefusal(settings, ask, null, shapePlan, start, panel);
+}
+
+/**
+ * The refusals of a Start that only say its AIs cannot be reached now: the plan's AIs did not answer, no gate has room for the debate today,
+ * or no gate answers. With `may_wait` the debate waits for them instead (migration 0281). One company's AIs answering is not one of them:
+ * its person is shown the notice, and may choose (`wait_for_others`).
+ */
+const WAITS_FOR_AIS_REFUSALS: ReadonlySet<string> = new Set(["ASK_PLAN_TIER_MODEL_UNAVAILABLE", PREVIEW_UNAVAILABLE_CODE, "DAILY_COST_ENVELOPE_REACHED"]);
+
+/** What an ask refused this way waits for, or null when it is refused: the page must have said that it can show the wait. */
+function aisWaitOfRefusal(refusal: AskRefusal, ask: AskRequest): AisWait | null {
+  if (refusal.code === ASK_ONE_COMPANY_NOTICE_REQUIRED) return ask.wait_for_others === true ? "ONE_COMPANY" : null;
+  return ask.may_wait === true && WAITS_FOR_AIS_REFUSALS.has(refusal.code) ? "BUSY" : null;
 }
 
 /** What the room's locked decision produced inside the lease. */
@@ -8870,7 +8910,8 @@ export async function evaluationOrRefusal(
  */
 type RoomOutcome =
   | Readonly<{ kind: "START"; runId: string; workItemId: string }>
-  | Readonly<{ kind: "WAIT"; runId: string; waitsUntil: Date; scope: SpendScope; waitsFor: WaitsFor | null; cause: AdmissionHold | null }>;
+  | Readonly<{ kind: "WAIT"; runId: string; waitsUntil: Date; scope: SpendScope; waitsFor: WaitsFor | null; cause: AdmissionHold | null;
+      waitsForAis?: AisWait }>;
 
 /**
  * A run's first job, named once: `submit` queues it, and a failed setup records
@@ -8887,6 +8928,9 @@ function logReleaseNotServed(error: ReleaseNotServedError): void {
     event: "api.wait.release_not_served", runId: error.runId, releaseKey: error.releaseKey, closed: error.closed
   })));
 }
+
+/** Migration 0281: what the waker's look at a run's AIs was made with, for its start to tell the look which AIs its runner now checks. */
+type AisLook = { run: WaitingAisRun | null };
 
 /** Side-by-side C11: the typed refusals that leave a waiting run as it was, for the waker to skip (named in its line). */
 const READMISSION_SKIPS: ReadonlySet<string> = new Set([
@@ -9463,7 +9507,7 @@ export class PostgresAskApplication implements AskApplication {
         let swappedAt = substitutedAt;
         let decisionQuestion = question;
         let swappedEvaluation = await evaluationOrRefusal(settings, ask, personRoomOf(preview), shapePlan, start?.shape ?? null);
-        const plannedEvaluation = substitutedAt === null
+        let plannedEvaluation = substitutedAt === null
           ? swappedEvaluation
           : await evaluationOrRefusal(settings, plannedAsk, null, shapePlan, start?.shape ?? null);
         if (swappedAt !== null && swappedEvaluation instanceof AskRefusal && !(plannedEvaluation instanceof AskRefusal)) {
@@ -9474,9 +9518,23 @@ export class PostgresAskApplication implements AskApplication {
           decisionQuestion = Object.freeze({ access: ownership, registerVersion: settings.registerVersion, settingsClass: runSettingsClassOfAsk(plannedAsk,settings.previewProviderTestConfig,shapePlan,start?.shape.paths), ...unavailable, ...expectedChoices, ...(fundingBasis === undefined ? {} : {fundingBasis}) });
           await room.precheck(decisionQuestion);
         }
-        if (swappedEvaluation instanceof AskRefusal) throw swappedEvaluation;
+        if (swappedEvaluation instanceof AskRefusal) {
+          // Migration 0281: its AIs cannot be reached, and the page can show the wait: the question waits for them, on its plan's own ask
+          // and AIs, as every question that waits. Anything else this ask is refused for, it is refused for now.
+          const waitsForAis = principal.kind === "server" && !settingsUnavailable ? aisWaitOfRefusal(swappedEvaluation, ask) : null;
+          const waiting = waitsForAis === null ? null : await evaluationAskingNoAi(settings, plannedAsk, shapePlan, start?.shape ?? null);
+          if (waitsForAis === null || waiting === null || waiting instanceof AskRefusal) throw swappedEvaluation;
+          startAsk = plannedAsk;
+          swappedAt = null;
+          swappedEvaluation = waiting;
+          decisionQuestion = Object.freeze({ access: ownership, registerVersion: settings.registerVersion, settingsClass: runSettingsClassOfAsk(plannedAsk,settings.previewProviderTestConfig,shapePlan,start?.shape.paths), ...expectedChoices, ...(fundingBasis === undefined ? {} : {fundingBasis}), waitsForAis });
+        }
+        if (swappedAt !== null && plannedEvaluation instanceof AskRefusal && principal.kind === "server" && aisWaitOfRefusal(plannedEvaluation, ask) !== null) {
+          // Only the lighter AIs answer: a wait for the person's quota or the site's day is taken on the plan's own, which the waker looks at.
+          plannedEvaluation = await evaluationAskingNoAi(settings, plannedAsk, shapePlan, start?.shape ?? null) ?? plannedEvaluation;
+        }
         const startEvaluation = swappedEvaluation;
-        const decided = await room.decide(decisionQuestion, async ({ admission, estimateMicros, expected, now, tx }): Promise<RoomOutcome> => {
+        const decided = await room.decide(decisionQuestion, async ({ admission, estimateMicros, expected, now, tx, waitsForAis }): Promise<RoomOutcome> => {
           // B8 (A5, spec §2.3.4): only a START runs on the swapped roster. A
           // question that WAITs is stored on its plan's roster and settings.
           // Nothing is written yet, so a refusal of the plan's own admission
@@ -9587,7 +9645,7 @@ export class PostgresAskApplication implements AskApplication {
             if (expected !== undefined) pinned.storedExpected = await room.recordExpected?.(tx, runId, expected) ?? null;
             return Object.freeze({
               kind: "WAIT" as const, runId, waitsUntil: admission.waitsUntil, scope: admission.worstScope,
-              waitsFor: admission.waitsFor ?? null, cause: admission.cause ?? null
+              waitsFor: admission.waitsFor ?? null, cause: admission.cause ?? null, ...(waitsForAis === undefined ? {} : { waitsForAis })
             });
           }
           if (swappedAt !== null) {
@@ -9619,6 +9677,7 @@ export class PostgresAskApplication implements AskApplication {
     } catch (error) {
       if (createdRunId !== undefined) await this.#recordRunSetupFailure(createdRunId, setupStep);
       if (error instanceof AskAlreadyWaitingError) throw new AskAlreadyWaitingRefusal(error);
+      if (error instanceof AskWaitingLimitError) throw new AskRefusal(error);
       if (error instanceof TypedDomainError && error.code === "OWNER_PRIVATE_HISTORY_SCAN_SATURATED") {
         throw new AskRefusal(error);
       }
@@ -9635,7 +9694,9 @@ export class PostgresAskApplication implements AskApplication {
       // Final fix wave S8b: a wait the hold alone decided (a switch, or the version not passed: SWITCHING; the site's cap:
       // SITE_BUSY; the person's share of its places: PERSON_BUSY) names that cause, not the day's scope it never
       // measured; any other wait names its scope, as before.
-      console.info(JSON.stringify(Object.freeze(outcome.cause === null
+      // A wait for AIs names that (AIS_BUSY, AIS_ONE_COMPANY).
+      console.info(JSON.stringify(Object.freeze(outcome.waitsForAis !== undefined
+        ? { event: "api.ask.waiting", runId: outcome.runId, cause: `AIS_${outcome.waitsForAis}` } : outcome.cause === null
         ? { event: "api.ask.waiting", runId: outcome.runId, scope: outcome.scope }
         : { event: "api.ask.waiting", runId: outcome.runId, cause: outcome.cause })));
       return Object.freeze({
@@ -9644,6 +9705,7 @@ export class PostgresAskApplication implements AskApplication {
         waits_until: outcome.waitsUntil.toISOString(),
         waiting_scope: outcome.scope,
         ...(outcome.waitsFor === null ? {} : { waits_for: outcome.waitsFor }),
+        ...(outcome.waitsForAis === undefined ? {} : { waits_for_ais: outcome.waitsForAis }),
         ...decidedFields
       });
     }
@@ -9710,12 +9772,25 @@ export class PostgresAskApplication implements AskApplication {
     let failed = 0;
     let stopped = false;
     let after: WaitingRunCursor | null = null;
+    // Migration 0281: after the line itself, the runs that wait for AIs, which hold nobody back. `ais` is this tick's one look at the gates.
+    const ais = await this.#aisPass();
+    let waitForAis = false;
+    const looked = new Set<string>();
     while (!stopped) {
-      const page = await line.wakeCandidates({ after, everyPerson });
-      if (page.length === 0) break;
+      const page: ReadonlyArray<WaitingRun> = waitForAis ? await line.aisCandidates?.({ after }) ?? [] : await line.wakeCandidates({ after, everyPerson });
+      if (page.length === 0) {
+        if (waitForAis || ais === null) break;
+        this.#wakeSweptEveryPerson = true;
+        waitForAis = true;
+        after = null;
+        continue;
+      }
       const team = await this.#previewTeamRuns(page.map((run) => run.runId));
       for (const run of page) {
         after = Object.freeze({ waitingSince: run.waitingSince, runId: run.runId });
+        // Found in this tick to wait for AIs: looked at already.
+        if (looked.has(run.runId)) continue;
+        looked.add(run.runId);
         waiting += 1;
         // Step 1: on the preview only the team's runs start; an outsider's leaves the line FAILED.
         if (team === PREVIEW_TEAM_UNSET) {
@@ -9732,6 +9807,14 @@ export class PostgresAskApplication implements AskApplication {
           skipped += 1;
           continue;
         }
+        // A run that still waits for AIs is only asked whether they are back; now and then the room looks at it whole, so a plan that changed,
+        // a month that filled or a public debate that went is found while the AIs are away too.
+        const seen: AisLook = { run: null };
+        const standing = waitForAis && ais !== null ? await this.#aisStanding(run, ais, seen) : undefined;
+        if (standing === "BUSY" && ais?.wholeLookDue(run.reasonAt) === false) {
+          skipped += 1;
+          continue;
+        }
         persons.add(person);
         // Side-by-side C11: the first job of the run that starts — the waiting run, or the new run re-admitting it.
         const enqueue = (tx: PoolClient, runId: string) => this.#work.enqueueOn(tx, { runId, ...firstRunJob(runId), nodeSet: [] });
@@ -9739,9 +9822,13 @@ export class PostgresAskApplication implements AskApplication {
         const readmitted: ReadmissionProgress = {};
         let outcome: WaitingStart<string>;
         try {
-          outcome = await line.startWaiting(run, enqueue);
+          outcome = ais === null ? await line.startWaiting(run, enqueue)
+            : await line.startWaiting(run, enqueue, undefined, standing ?? "NOT_LOOKED");
+          if (outcome.kind === "LOOK_AT_AIS" && ais !== null) {
+            outcome = await line.startWaiting(run, enqueue, undefined, await this.#aisStanding(run, ais, seen));
+          }
           if (outcome.kind === "NEEDS_READMISSION") {
-            const second = await this.#startReadmitted(run, outcome, line, enqueue, readmitted);
+            const second = await this.#startReadmitted(run, outcome, line, enqueue, readmitted, ais, seen);
             // NOT_NOW, or a plan made for another billing plan (S13: or settings version) than the one now in force: the
             // run keeps its place.
             if (second === null || second.kind === "NEEDS_READMISSION") {
@@ -9823,6 +9910,7 @@ export class PostgresAskApplication implements AskApplication {
           skipped += 1;
           continue;
         }
+        if (seen.run !== null) ais?.started(seen.run);
         if (outcome.runId !== run.runId) {
           console.info(JSON.stringify(Object.freeze({ event: "api.wait.readmitted", runId: run.runId, newRunId: outcome.runId })));
         } else if (readmitted.startedRunId !== undefined) {
@@ -9848,6 +9936,29 @@ export class PostgresAskApplication implements AskApplication {
     const tick: WaitingLineTick = Object.freeze({ waiting, started, skipped, failed, stopped, redispatched });
     if (waiting > 0 || redispatched > 0) console.info(JSON.stringify(Object.freeze({ event: "api.wait.tick", ...tick })));
     return tick;
+  }
+
+  /** Migration 0281: this tick's look at the gates, on the active settings; null where nothing can wait for AIs. */
+  async #aisPass(): Promise<WaitingAisPass | null> {
+    if (this.settings.waitingAis === undefined) return null;
+    const { settings } = await askSettingsOf(this.settings);
+    return validatePreviewProviderTestConfig(settings.previewProviderTestConfig) === undefined ? null
+      : this.settings.waitingAis.pass(settings.previewBudgetGate);
+  }
+
+  /**
+   * Whether the AIs of a waiting run can be reached, on the panel and the receipt it was admitted with. When this release has them no more, a
+   * debate can only start as a new one on the plan's own AIs, so those are looked at before anything is planned; a dig is closed either way.
+   */
+  async #aisStanding(run: WaitingRun, ais: WaitingAisPass, seen: AisLook): Promise<AisStanding> {
+    const admission = await readWaitingRunAdmission(this.pool, run.runId);
+    if (admission === null) return "READY";
+    seen.run = admission;
+    const standing = await ais.standing(admission);
+    if (standing !== "GONE" || admission.dig) return standing;
+    const { settings } = await askSettingsOf(this.settings);
+    const roster = previewPlanTierRosters(validatePreviewProviderTestConfig(settings.previewProviderTestConfig), PLAN_TIER_ROSTERS)[run.planTier ?? "premium"];
+    return await ais.reachable(this.settings.waitingAis?.lineUp(roster) ?? []) ? "GONE" : "BUSY";
   }
 
   /**
@@ -9890,7 +10001,9 @@ export class PostgresAskApplication implements AskApplication {
     first: Extract<WaitingStart<string>, { kind: "NEEDS_READMISSION" }>,
     line: AskWaitingLinePort,
     enqueue: (tx: PoolClient, runId: string) => Promise<string>,
-    readmitted: ReadmissionProgress
+    readmitted: ReadmissionProgress,
+    ais: WaitingAisPass | null,
+    seen: AisLook
   ): Promise<WaitingStart<string> | null> {
     const stored = await this.#runs.readStoredAsk(run.runId);
     if (stored === null) return null;
@@ -9921,12 +10034,22 @@ export class PostgresAskApplication implements AskApplication {
     const handover = await this.#planHandover(run, settings, choices, first.dig === true);
     const plan = handover.kind !== "NOT_CARRIED" ? handover : await planReadmission({
       ...choices,
-      evaluate: (ask, shapePlan, start) => evaluationOrRefusal(settings, ask, personRoom, shapePlan, start ?? null),
+      // Migration 0281: where the waker looks at the gates itself, it asks no AI here either (each look would send every AI one more call).
+      evaluate: async (ask, shapePlan, start) => (ais === null ? null : await evaluationAskingNoAi(settings, ask, shapePlan, start ?? null))
+        ?? evaluationOrRefusal(settings, ask, personRoom, shapePlan, start ?? null),
       ...(oneCompanySigned ? { oneCompanySigned: true } : {})
     });
     if (plan.kind === "NOT_NOW") {
       console.info(JSON.stringify(Object.freeze({ event: "api.wait.readmission_not_now", runId: run.runId, code: plan.code })));
       return null;
+    }
+    if (plan.kind === "READMIT" && ais !== null) {
+      seen.run = Object.freeze({ panel: plan.evaluation.discoveredPanel, receipt: plan.evaluation.envelopeBasis,
+        storyTier: plan.ask.composition_budget_tier, rotated: plan.evaluation.roleRotation !== undefined });
+      if (await ais.standing(seen.run) !== "READY") {
+        console.info(JSON.stringify(Object.freeze({ event: "api.wait.readmission_not_now", runId: run.runId, code: "ASK_PLAN_TIER_MODEL_UNAVAILABLE" })));
+        return null;
+      }
     }
     const principal = readmissionPrincipalOf(run, stored);
     const admissionPool = principal.kind === "readmitted-owner" ? this.#serverAskAdmissionPool : this.#legacyAskAdmissionPool;
@@ -9974,9 +10097,10 @@ export class PostgresAskApplication implements AskApplication {
     const admission = await readWaitingRunAdmission(this.pool, run.runId);
     const tier = choices.stored.planTier;
     if (admission === null || tier === null) return notCarried;
+    const roster = previewPlanTierRosters(validatePreviewProviderTestConfig(settings.previewProviderTestConfig), PLAN_TIER_ROSTERS)[tier];
     const plan = await planWaitingHandover({
       ...choices, admission,
-      offered: previewPlanTierRosters(validatePreviewProviderTestConfig(settings.previewProviderTestConfig), PLAN_TIER_ROSTERS)[tier],
+      offered: settings.waitingAis?.lineUp(roster) ?? roster.map((model_id) => ({ model_id })),
       evaluate: (panel, oneCompany) => evaluateCarriedRun(settings, panel, oneCompany)
     });
     return dig && plan.kind === "NOT_CARRIED" ? Object.freeze({ kind: "ASK_AGAIN" }) : plan;
@@ -10219,6 +10343,7 @@ export class PostgresAskApplication implements AskApplication {
     // seconds, or until the waker's next tick) so a page polling this read does not recompute it every poll (P4-G).
     let waitsUntil: Date | null = null;
     let waitsFor: WaitsFor | null = null;
+    let waitsForAis: AisWait | null = null;
     if (run.state === "WAITING") {
       // With no room composed nothing would ever start it. B6b's boot refuses a
       // hosted register without the band while any run waits, so this is a
@@ -10233,6 +10358,7 @@ export class PostgresAskApplication implements AskApplication {
       waitsUntil = expected?.waitsUntil ?? nextWholeMinute(new Date());
       // Final review Part 1b, Important 1: the person's own running debates are all it waits for.
       waitsFor = expected?.waitsFor ?? null;
+      waitsForAis = expected?.waitsForAis ?? null;
     }
     return RunProjectionSchema.parse({
       run_ref: run.runRef,
@@ -10243,6 +10369,7 @@ export class PostgresAskApplication implements AskApplication {
       argument_language: runArgumentLanguage(run.argumentLanguage),
       ...(waitsUntil === null ? {} : { waits_until: waitsUntil.toISOString() }),
       ...(waitsFor === null ? {} : { waits_for: waitsFor }),
+      ...(waitsForAis === null ? {} : { waits_for_ais: waitsForAis }),
       // V4 start step, Task 58: a path debate's paths, each path's progress and the part a carry-on debate is running; none on R22.
       ...await this.#runPaths(runId, run.state, ownership),
       // V4 start step, Task 75c (owner answer Q15, 5 Nov): the level the debate was asked at, which its map page shows; none when it
