@@ -22,13 +22,13 @@ const upload = (clock: string): RightNowPage["changes"][number] => ({ at: at(clo
 
 it("every example page is one the server could send", () => {
   const pages = RIGHT_NOW_SCENES.filter((scene): scene is Exclude<RightNowScene, "LOCKED" | "REFUSED"> => scene !== "LOCKED" && scene !== "REFUSED");
-  expect(pages).toHaveLength(9);
+  expect(pages).toHaveLength(11);
   for (const scene of pages) expect(RightNowPageSchema.parse(rightNowPage(scene))).toEqual(rightNowPage(scene));
 });
 
 describe("the headline's state", () => {
   it("each scene has its own", () => {
-    expect([LINE, rightNowPage("NONE"), WELL, LIMIT, SLOW, STOPPED, OLD].map(verdictOf)).toEqual(["ONE_COMPANY", "BLOCKED", "WELL", "WEAKER", "WEAKER", "WEAKER", "UNKNOWN"]);
+    expect([LINE, rightNowPage("PLANS"), rightNowPage("NONE"), WELL, LIMIT, SLOW, STOPPED, OLD].map(verdictOf)).toEqual(["ONE_COMPANY", "ONE_COMPANY", "BLOCKED", "WELL", "WEAKER", "WEAKER", "WEAKER", "UNKNOWN"]);
   });
   it("old counts give no verdict, whatever they say", () => {
     expect(verdictOf({ ...LINE, stale: true })).toBe("UNKNOWN");

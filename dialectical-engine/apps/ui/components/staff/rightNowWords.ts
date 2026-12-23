@@ -48,8 +48,16 @@ export function rightNowWords(catalog: MessageCatalog, locale: string) {
 
   /** Of the plans that cannot start, each can with one company, if its person chooses so. The server says which can. */
   const canStartWithOne = (page: RightNowPage): boolean => page.verdict.plans.every((plan) => plan.can_start || plan.can_start_with_one);
+  const planNames = (plans: readonly RightNowPage["verdict"]["plans"][number]["plan"][]): string => list(plans.map((plan) => t(catalog, `staff.aiCost.plan.${plan}`)));
+  /** One company left, in some plans only: the plans that cannot start at all, and those that can start with one, by name. Null when all plans are alike. */
+  function apart(page: RightNowPage): Readonly<{ none: string; one: string }> | null {
+    if (verdictOf(page) !== "ONE_COMPANY" || canStartWithOne(page)) return null;
+    const named = (withOne: boolean) => planNames(page.verdict.plans.filter((plan) => plan.can_start_with_one === withOne).map(({ plan }) => plan));
+    return { none: named(false), one: named(true) };
+  }
   function tag(page: RightNowPage): string {
-    const verdict = verdictOf(page);
+    const verdict = verdictOf(page), plans = apart(page);
+    if (plans !== null) return say("oneCompany.apart.tag", plans);
     if (verdict === "ONE_COMPANY") return say("oneCompany.tag");
     return say(verdict === "PARTLY" && canStartWithOne(page) ? "oneCompany.some.tag" : `tag.${verdict}`);
   }
@@ -59,6 +67,8 @@ export function rightNowWords(catalog: MessageCatalog, locale: string) {
     const count = waitingCount(page);
     if (verdict === "UNKNOWN") return say("head.UNKNOWN");
     if (count > 0) return many(`waiting.${page.waiting.trend === "EMPTY" ? "STEADY" : page.waiting.trend}`, count, { what: kinds(page.waiting) });
+    const plans = apart(page);
+    if (plans !== null) return say("oneCompany.apart.head", plans);
     if (verdict === "ONE_COMPANY") return say("oneCompany.head");
     if (verdict === "PARTLY" && canStartWithOne(page)) return say("oneCompany.some.head");
     return say(verdict === "WELL" && page.companies.some((company) => company.status !== "ANSWERING") ? "head.WELL.quiet" : `head.${verdict}`);
@@ -85,7 +95,7 @@ export function rightNowWords(catalog: MessageCatalog, locale: string) {
     else if (verdict === "ONE_COMPANY" || verdict === "PARTLY") {
       for (const plan of page.verdict.plans) {
         if (plan.can_start) continue;
-        const planName = t(catalog, `staff.aiCost.plan.${plan.plan}`);
+        const planName = planNames([plan.plan]);
         said.push(!plan.can_start_with_one ? { key: "why.plan.none", vars: { plan: planName } }
           : { key: "oneCompany.why.plan", vars: { plan: planName, company: list(plan.makers_answering.map((each) => maker(page, each))) } });
       }
@@ -130,7 +140,10 @@ export function rightNowWords(catalog: MessageCatalog, locale: string) {
   /** One hint in words: its title, what it brings or why, and its steps when there are any. */
   function hint(page: RightNowPage, { kind, company, brings, reason = null, lastCheck = null, days, at, newDayFor = [] }: Hint): Readonly<{ title: string; body: string; steps: readonly string[] }> {
     const named = company === null ? "" : name(company.company);
-    const bringsWords = brings == null ? "" : say(`do.brings.${brings.kind}${brings.kind === "ENOUGH" && waitingCount(page) > 0 ? ".line" : ""}`);
+    // Enough for some of the plans only, the others starting already or still not: it says for which.
+    const forSome = brings?.kind === "ENOUGH" && page.verdict.plans.some((plan) => !brings.plans.includes(plan.plan));
+    const bringsWords = brings == null ? "" : forSome ? say("do.brings.ENOUGH.plan", { plan: planNames(brings.plans) })
+      : say(`do.brings.${brings.kind}${brings.kind === "ENOUGH" && waitingCount(page) > 0 ? ".line" : ""}`);
     const again = say("do.lookAgain", { company: named, answering: say("status.ANSWERING") });
     const newDay = newDayFor.map((each) => say("do.newDay", { company: name(each.company), time: clock(page.resets_at) }));
     const body = (...parts: readonly string[]): string => parts.filter((part) => part !== "").join(" ");
@@ -152,7 +165,7 @@ export function rightNowWords(catalog: MessageCatalog, locale: string) {
       case "WAIT_FOR_COMPANY": {
         const result = lastCheck === null ? null : lastCheck.answered ? say("do.check.answered") : say(`do.check.${lastCheck.why ?? "FAILED"}`);
         return { title: say("do.WAIT_FOR_COMPANY", { company: named }), steps: [],
-          body: body(say("do.checks"), result === null ? "" : say("do.lastCheck", { time: clock(lastCheck!.at), result }), ...newDay) };
+          body: body(say("do.checks"), result === null ? "" : say("do.lastCheck", { time: clock(lastCheck!.at), result }), company!.limit.nearly ? say("do.alsoNearly") : "", ...newDay) };
       }
       case "WAIT_FOR_NEW_DAY":
         return { title: say("do.WAIT_FOR_NEW_DAY", { time: clock(page.resets_at) }), body: body(...newDay), steps: [] };
@@ -185,8 +198,7 @@ export function rightNowWords(catalog: MessageCatalog, locale: string) {
     const told: string[] = [];
     const timed = seconds.usual !== null;
     if (isFailing(company) && !(status === "TOO_SLOW" && timed && seconds.now !== null)) {
-      const key = status === "AT_LIMIT" && !company.limit.turns_all_away ? "say.AT_LIMIT.some" : `say.${status}`;
-      told.push(since === null ? say(`${key}.noTime`) : say(key, { time: clock(since) }));
+      told.push(since === null ? say(`say.${status}.noTime`) : say(`say.${status}`, { time: clock(since) }));
       if (status === "GATE_STOPPED" && company.stop_reason !== null) told.push(haltWhy(catalog, company.stop_reason));
     }
     if (timed && (status === "ANSWERING" || status === "NO_CALLS" || status === "TOO_SLOW")) {
@@ -216,9 +228,12 @@ export function rightNowWords(catalog: MessageCatalog, locale: string) {
     if (status === "GATE_SILENT" && limit.used_percent === null) return say("limits.silent");
     if (status === "NOT_IN_USE" && limit.used_percent === null) return say("say.NOT_IN_USE");
     if (limit.at_limit || limit.forecast.kind === "USED_UP") return limit.reached_at === null ? say("limits.USED_UP.noTime", { wait }) : say("limits.USED_UP", { time: clock(limit.reached_at), wait });
-    const nearly = limit.nearly ? `${say("limits.nearly")} ` : "";
-    if (limit.forecast.kind === "RUNS_OUT" && limit.forecast.at !== null) return nearly + say("limits.RUNS_OUT", { time: clock(limit.forecast.at) });
-    return nearly !== "" ? nearly + say("limits.UNKNOWN", { wait }) : limit.forecast.kind === "LASTS_THE_DAY" ? say("limits.LASTS_THE_DAY") : say("limits.UNKNOWN", { wait });
+    // The bar and its number are what is used for sure. What the running calls may add is said only once it matters.
+    const { used_percent: used, with_running_percent: held } = limit;
+    const running = used !== null && held !== null && held > used && (limit.nearly || held >= limit.early_percent) ? say("limits.withRunning", { percent: percent(held) }) : "";
+    const then = limit.forecast.kind === "RUNS_OUT" && limit.forecast.at !== null ? say("limits.RUNS_OUT", { time: clock(limit.forecast.at) })
+      : limit.forecast.kind === "LASTS_THE_DAY" && !limit.nearly ? say("limits.LASTS_THE_DAY") : say("limits.UNKNOWN", { wait });
+    return [limit.nearly ? say("limits.nearly") : "", running, then].filter((part) => part !== "").join(" ");
   }
 
   const earlyPercent = (page: RightNowPage, company: RightNowChange["company"]): string =>

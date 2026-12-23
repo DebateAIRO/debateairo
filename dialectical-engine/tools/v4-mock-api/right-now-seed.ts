@@ -5,9 +5,11 @@
  *   LINE      14:10 on a busy day: one company at its limit since 13:42, one too slow since 13:56, so only one company is
  *             left, a debate waits or starts with that one, and a line grows (the drawn page's own example).
  *   NONE      no company answers, so no debate can start.
+ *   PLANS     one company is left in one plan and none in the other, so the plans are named apart.
  *   WELL      everything answers and nobody waits.
  *   LIMIT     one company at its limit, and debates still start with the other two.
  *   SLOW      one company too slow, and debates still start.
+ *   NEARLY    most calls to one company fail, and the calls still running may use up its limit too.
  *   STOPPED   one gate stopped, which the Gates tab may open again; a new version went live within the hour.
  *   UNUSED    all is well beside a gate that was switched off, which the settings still name.
  *   GAP       the site was down from 13:20 to 13:35: those minutes were not counted.
@@ -17,7 +19,7 @@
  */
 import type { RightNowAction, RightNowChange, RightNowCompany, RightNowPage } from "@debateai/contract";
 
-export const RIGHT_NOW_SCENES = ["LINE", "NONE", "WELL", "LIMIT", "SLOW", "STOPPED", "UNUSED", "GAP", "OLD", "LOCKED", "REFUSED"] as const;
+export const RIGHT_NOW_SCENES = ["LINE", "NONE", "PLANS", "WELL", "LIMIT", "SLOW", "NEARLY", "STOPPED", "UNUSED", "GAP", "OLD", "LOCKED", "REFUSED"] as const;
 export type RightNowScene = (typeof RIGHT_NOW_SCENES)[number];
 
 /** A clock time of that afternoon in Bucharest (UTC+2 in December), as an instant. */
@@ -33,14 +35,14 @@ const calls = ({ yes, no, why }: Calls): Pick<RightNowCompany, "bars" | "last_ho
 });
 const NONE = Array.from({ length: 12 }, () => 0);
 const limit = (used_percent: number, forecast: RightNowCompany["limit"]["forecast"], changes: Partial<RightNowCompany["limit"]> = {}): RightNowCompany["limit"] =>
-  ({ used_percent, at_limit: false, nearly: false, turns_all_away: false, reached_at: null, early_percent: 80, forecast, days_at_limit: 0, ...changes });
+  ({ used_percent, with_running_percent: used_percent, at_limit: false, nearly: false, reached_at: null, early_percent: 80, forecast, days_at_limit: 0, ...changes });
 const LASTS = { kind: "LASTS_THE_DAY", at: null } as const;
 
 const USED_UP: RightNowCompany = {
   company: "anthropic", kind: "AI", ais: [{ model: "example-small-model", maker: "Anthropic" }], in_use: true, status: "AT_LIMIT", since: at("13:42"), stop_reason: null,
   ...calls({ yes: [24, 26, 25, 28, 27, 29, 11, 0, 0, 0, 0, 0], no: [0, 0, 1, 0, 0, 0, 14, 9, 8, 6, 0, 0], why: [{ why: "AT_LIMIT", calls: 37 }, { why: "TOO_SLOW", calls: 1 }] }),
   seconds: { usual: 18, now: null }, last_check: null,
-  limit: limit(100, { kind: "USED_UP", at: null }, { at_limit: true, turns_all_away: true, reached_at: at("13:42"), days_at_limit: 3 })
+  limit: limit(100, { kind: "USED_UP", at: null }, { at_limit: true, reached_at: at("13:42"), days_at_limit: 3 })
 };
 const SLOW: RightNowCompany = {
   company: "openai", kind: "AI", ais: [{ model: "example-other-model", maker: "OpenAI" }], in_use: true, status: "TOO_SLOW", since: at("13:56"), stop_reason: null,
@@ -91,7 +93,11 @@ const HALTED: RightNowCompany = { ...WELL_A, status: "GATE_STOPPED", since: at("
   ...calls({ yes: [24, 26, 25, 28, 27, 29, 25, 20, 0, 0, 0, 0], no: [0, 0, 0, 0, 0, 0, 0, 5, 6, 4, 3, 5], why: [{ why: "GATE_STOPPED", calls: 18 }, { why: "FAILED", calls: 5 }] }), seconds: { usual: 18, now: null } };
 const SILENT: RightNowCompany = { ...STEADY, status: "GATE_SILENT", since: at("14:02"),
   ...calls({ yes: [15, 16, 15, 17, 16, 18, 17, 16, 15, 17, 5, 0], no: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 4], why: [{ why: "FAILED", calls: 10 }] }), seconds: { usual: 14, now: null },
-  limit: { ...limit(0, { kind: "UNKNOWN", at: null }), used_percent: null } };
+  limit: { ...limit(0, { kind: "UNKNOWN", at: null }), used_percent: null, with_running_percent: null } };
+/** One gate with every AI of a plan behind it: two makers, gone together. */
+const TWO_MAKERS: RightNowCompany = { ...SILENT, ais: [...SILENT.ais, { model: "example/model-two", maker: "DeepSeek" }] };
+const FULL_HOUSE: RightNowCompany = { ...SLOW, status: "FAILING", last_hour: { ...SLOW.last_hour, why: [{ why: "FAILED", calls: 50 }] }, seconds: { usual: 21, now: null },
+  last_check: { at: at("14:09"), answered: false, why: "GATE" }, limit: limit(61, { kind: "RUNS_OUT", at: at("20:30") }, { with_running_percent: 97, nearly: true }) };
 const SWITCHED_OFF: RightNowCompany = { ...STEADY, company: "nanogpt", ais: [], in_use: false, status: "NOT_IN_USE", ...calls({ yes: NONE, no: NONE, why: [] }), seconds: { usual: null, now: null },
   limit: SILENT.limit };
 
@@ -119,6 +125,23 @@ const SCENES: Readonly<Record<Exclude<RightNowScene, "LOCKED" | "REFUSED">, Righ
     changes: [UPLOAD, EARLY, REACHED, change("13:56", "STOPPED_ANSWERING", { company: "openai", reason: "TOO_SLOW", still_answering: ["deepinfra"] }),
       change("14:02", "STOPPED_ANSWERING", { company: "deepinfra", reason: "GATE_SILENT" })],
     actions: [RAISE(TOO_FEW), action("NOW", "LOOK_AT_THE_GATE", SILENT, { brings: TOO_FEW }), WAIT_SLOW(TOO_FEW), FOR_GOOD]
+  },
+  PLANS: {
+    ...WELL,
+    verdict: {
+      state: "ONE_COMPANY", needed: 2, companies_answering: ["openai"], companies_not_answering: ["anthropic", "deepinfra"],
+      plans: [{ plan: "free", can_start: false, can_start_with_one: false, makers: ["Z.AI", "DeepSeek"], makers_answering: [] }, plans("OpenAI")[1]!]
+    },
+    companies: [USED_UP, TWO_MAKERS, WELL_B, SEARCH],
+    changes: [UPLOAD, EARLY, REACHED, change("14:02", "STOPPED_ANSWERING", { company: "deepinfra", reason: "GATE_SILENT", still_answering: ["openai"] })],
+    actions: [RAISE({ kind: "ENOUGH", state: "ONLY_JUST", plans: ["premium"] }), action("NOW", "LOOK_AT_THE_GATE", TWO_MAKERS, { brings: ENOUGH }), FOR_GOOD]
+  },
+  NEARLY: {
+    ...WELL,
+    verdict: { state: "ONLY_JUST", needed: 2, plans: plans("Anthropic", "Z.AI"), companies_answering: ["anthropic", "deepinfra"], companies_not_answering: ["openai"] },
+    companies: [FULL_HOUSE, WELL_A, WELL_C, SEARCH],
+    changes: [UPLOAD, change("13:56", "STOPPED_ANSWERING", { company: "openai", reason: "FAILING", still_answering: ["anthropic", "deepinfra"] })],
+    actions: [action("MAY_FIX_ITSELF", "WAIT_FOR_COMPANY", FULL_HOUSE, { last_check: FULL_HOUSE.last_check, brings: ONE_MORE })]
   },
   UNUSED: { ...WELL, companies: [...WELL.companies, SWITCHED_OFF] },
   LIMIT: {

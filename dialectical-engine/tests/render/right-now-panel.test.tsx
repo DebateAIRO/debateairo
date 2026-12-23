@@ -95,7 +95,7 @@ describe("the drawn page: one company left, and a line that grows", () => {
   it("who answers: each company's state, how long it takes, and its calls with the reasons", async () => {
     await scene("LINE");
     const said = (company: string) => [row(company).querySelector("h4")!.textContent, row(company).querySelector(".rn-tag")!.textContent, row(company).querySelector("[data-company-says]")?.textContent, row(company).querySelector("[data-company-calls]")!.textContent];
-    expect(said("anthropic")).toEqual(["Alder", "At its limit for today", "Has turned every call away since 13:42.", "170 of 208 calls answered. Not answered: 37 at its limit, 1 too slow."]);
+    expect(said("anthropic")).toEqual(["Alder", "At its limit for today", "Has used up its limit since 13:42.", "170 of 208 calls answered. Not answered: 37 at its limit, 1 too slow."]);
     expect(said("openai")).toEqual(["Birch", "Slow", "An answer usually takes 21 seconds. In the last 15 minutes: 96 seconds.", "193 of 243 calls answered. Not answered: 34 too slow, 16 busy."]);
     expect(said("deepinfra")).toEqual(["Cedar", "Answering", "An answer takes 14 seconds, as usual. It gets more calls since 13:42.", "238 of 239 calls answered. Not answered: 1 too slow."]);
     // How long a search takes is not recorded, so no time is said.
@@ -137,7 +137,7 @@ describe("the server's own answer", () => {
     expect(one("[data-line-chart]").getAttribute("aria-label")).toContain("nobody until 13:58, at most 6, 6 now");
     expect(all("[data-line-legend] li").map((mark) => mark.textContent)).toEqual(["1DeepInfra at its limit", "2Anthropic too slow", "3Email sent"]);
     expect(all("[data-company]").map((each) => [each.querySelector("h4")!.textContent, each.querySelector(".rn-tag")!.textContent, each.querySelector("[data-company-says]")!.textContent, each.querySelector("[data-company-calls]")!.textContent])).toEqual([
-      ["DeepInfra", "At its limit for today", "Has turned every call away since 13:42.", "170 of 208 calls answered. Not answered: 37 at its limit, 1 too slow."],
+      ["DeepInfra", "At its limit for today", "Has used up its limit since 13:42.", "170 of 208 calls answered. Not answered: 37 at its limit, 1 too slow."],
       ["Anthropic", "Slow", "An answer usually takes 21 seconds. In the last 15 minutes: 96 seconds.", "193 of 243 calls answered. Not answered: 34 too slow, 16 busy."],
       ["OpenAI", "Answering", "An answer takes 14 seconds, as usual. It gets more calls since 13:42.", "238 of 239 calls answered. Not answered: 1 too slow."],
       [S["staff.gates.name.perplexity"], "Answering", "Web searches are answered.", "90 of 90 calls answered."]]);
@@ -238,19 +238,46 @@ describe("the other states", () => {
       ["Fixes it now", "Look at Cedar's gate on the server", "It does not answer the site. Its service may have stopped. Then one more company answers again."]]);
     expect(text("[data-limit=deepinfra] p")).toBe("The gate did not answer us.");
   });
-  it("a limit: every call turned away, or only some; nearly there; and no share yet in the day's first minute", async () => {
+  it("a limit: used up; nearly there; what the running calls may add, once it matters; and no share yet in the day's first minute", async () => {
     const page = rightNowPage("LINE");
     const says = async (company: string, limit: Partial<RightNowCompany["limit"]>, since: string | null = at("13:42")) => {
       await act(async () => root.unmount()); root = createRoot(host);
       await mount(server({ ...page, companies: page.companies.map((each) => each.company === company ? { ...each, since, limit: { ...each.limit, ...limit } } : each) }));
       return [row(company).querySelector("[data-company-says]")!.textContent, text(`[data-limit=${company}] p`)];
     };
-    expect((await says("anthropic", {}))[0]).toBe("Has turned every call away since 13:42.");
-    expect((await says("anthropic", { turns_all_away: false }))[0]).toBe("Has turned calls away since 13:42.");
-    expect((await says("anthropic", { turns_all_away: false }, null))[0]).toBe("Turns calls away.");
-    expect((await says("deepinfra", { used_percent: 97, nearly: true }))[1]).toBe("It is nearly at its limit for today. At this pace it is used up at about 20:30.");
-    expect((await says("deepinfra", { used_percent: 97, nearly: true, forecast: { kind: "LASTS_THE_DAY", at: null } }))[1]).toBe("It is nearly at its limit for today. It starts again in 9 h 50 min.");
-    expect((await says("deepinfra", { used_percent: null, forecast: { kind: "UNKNOWN", at: null } }))[1]).toBe("It starts again in 9 h 50 min.");
+    expect((await says("anthropic", {}))[0]).toBe("Has used up its limit since 13:42.");
+    expect((await says("anthropic", {}, null))[0]).toBe("Has used up its limit.");
+    const cedar = async (limit: Partial<RightNowCompany["limit"]>) => (await says("deepinfra", limit))[1];
+    expect(await cedar({ with_running_percent: 97, nearly: true })).toBe("It is nearly at its limit for today. Up to 97% with the calls still running. At this pace it is used up at about 20:30.");
+    expect(await cedar({ with_running_percent: 97, nearly: true, forecast: { kind: "LASTS_THE_DAY", at: null } })).toBe("It is nearly at its limit for today. Up to 97% with the calls still running. It starts again in 9 h 50 min.");
+    expect(await cedar({ with_running_percent: 58, nearly: true })).toBe("It is nearly at its limit for today. At this pace it is used up at about 20:30.");
+    expect(await cedar({ with_running_percent: 70, nearly: true })).toContain("Up to 70% with the calls still running.");
+    expect(await cedar({ with_running_percent: 79 })).toBe("At this pace it is used up at about 20:30.");
+    expect(await cedar({ with_running_percent: 80, forecast: { kind: "LASTS_THE_DAY", at: null } })).toBe("Up to 80% with the calls still running. At this pace it lasts the day.");
+    // The bar and its number stay with what is used for sure.
+    expect([text("[data-limit=deepinfra] b"), one("[data-limit=deepinfra] .rn-bar span").style.width, one("[data-limit=deepinfra] .rn-bar").hasAttribute("data-hot")]).toEqual(["58%", "58%", false]);
+    expect(await cedar({ used_percent: null, with_running_percent: null, forecast: { kind: "UNKNOWN", at: null } })).toBe("It starts again in 9 h 50 min.");
+  });
+  it("plans that differ are named apart, in the state, the headline, the reasons and what a repair brings", async () => {
+    await scene("PLANS");
+    expect(verdict()).toEqual({ state: "Free debates cannot start, and Paid debates have to wait or start with one company",
+      head: "Nobody is waiting yet. A new Free debate would have to wait, and a new Paid debate would have to wait or start with one company.",
+      why: "Free debates cannot start now: none of their AIs answers. Paid debates have to wait or start with one company: of their AIs only those of OpenAI (through Birch) answer. Alder has used up its limit for today, since 13:42. Cedar's gate has not answered us since 14:02. Debates that already run go on as far as they can." });
+    expect(hints().slice(0, 2)).toEqual([["Fixes it now", "Raise Alder's limit for today", "Then two companies answer again for Paid debates, and these can start."],
+      ["Fixes it now", "Look at Cedar's gate on the server", "It does not answer the site. Its service may have stopped. Then two companies answer again, and new debates can start."]]);
+  });
+  it("a repair that brings back one plan, while the other starts already, names that plan", async () => {
+    const page = rightNowPage("LIMIT");
+    const [free, paid] = page.verdict.plans;
+    await mount(server({ ...page, verdict: { ...page.verdict, plans: [{ ...free!, can_start: false, can_start_with_one: true, makers_answering: ["OpenAI"] }, paid!] },
+      actions: [{ ...page.actions[0]!, brings: { kind: "ENOUGH", state: "CAN_START", plans: ["free"] } }] }));
+    expect(hints()[0]).toEqual(["Fixes it now", "Raise Alder's limit for today", "Then two companies answer again for Free debates, and these can start."]);
+  });
+  it("a company that fails and is nearly at its limit: both are said, and that raising the limit may help", async () => {
+    await scene("NEARLY");
+    expect([row("openai").querySelector(".rn-tag")!.textContent, row("openai").querySelector("[data-company-says]")!.textContent]).toEqual(["Failing", "Most calls have failed since 13:56."]);
+    expect(text("[data-limit=openai] p")).toBe("It is nearly at its limit for today. Up to 97% with the calls still running. At this pace it is used up at about 20:30.");
+    expect(hints()).toEqual([["May fix itself", "Wait for Birch", "The site keeps checking it. Last check at 14:09: its gate let nothing through. It is also nearly at its limit for today: raising it may help."]]);
   });
   it("just after 00:00 a limit used up the day before is about to start again, not a day away", async () => {
     const line = rightNowPage("LINE");
@@ -307,6 +334,7 @@ describe("the other states", () => {
     expect(verdict().state).toBe(ONE);
     expect(verdict().why).toMatch(/^Free debates have to wait or start with one company: .* Z\.AI \(through Cedar\) answer\. Paid debates have to wait or start with one company: .* OpenAI answer\. Alder/u);
     await draw({ plans: [none, paid!] });
+    expect(verdict().state).toBe("Free debates cannot start, and Paid debates have to wait or start with one company");
     expect(verdict().why).toMatch(/^Free debates cannot start now: none of their AIs answers\. Paid debates have to wait or start with one company: /u);
   });
   it("every state, reason and change the server may send has its own words, in both catalogues", async () => {

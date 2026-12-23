@@ -406,9 +406,9 @@
    "last_check": null,
    "limit": {
     "used_percent": 100,
+    "with_running_percent": 100,
     "at_limit": true,
     "nearly": false,
-    "turns_all_away": true,
     "reached_at": "2026-12-16T11:42:00.000Z",
     "early_percent": 80,
     "forecast": {
@@ -518,9 +518,9 @@
    },
    "limit": {
     "used_percent": 61,
+    "with_running_percent": 61,
     "at_limit": false,
     "nearly": false,
-    "turns_all_away": false,
     "reached_at": null,
     "early_percent": 80,
     "forecast": {
@@ -626,9 +626,9 @@
    },
    "limit": {
     "used_percent": 58,
+    "with_running_percent": 58,
     "at_limit": false,
     "nearly": false,
-    "turns_all_away": false,
     "reached_at": null,
     "early_percent": 80,
     "forecast": {
@@ -720,9 +720,9 @@
    "last_check": null,
    "limit": {
     "used_percent": 23,
+    "with_running_percent": 23,
     "at_limit": false,
     "nearly": false,
-    "turns_all_away": false,
     "reached_at": null,
     "early_percent": 80,
     "forecast": {
