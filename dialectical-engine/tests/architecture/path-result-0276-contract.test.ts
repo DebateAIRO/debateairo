@@ -185,5 +185,9 @@ describe("0276: what is kept beside a debate's answer", () => {
       "MIGRATION_FORWARD0276_", "-- n1: expand", "-- n1: keeps-verifier", "tests/architecture/path-result-0276-contract.test.ts"]) {
       expect(readme, needle).toContain(needle);
     }
+    // Its database tests, and the whole debates that write an end game, run on every pull request.
+    const onEveryChange = read("tests/ci-integration-auth.txt").split("\n");
+    for (const file of ["path-results-repository", "end-game-serve-database", "v2-paths-run", "v2-paths-report", "one-company-result-door",
+      "one-company-run", "one-company-later-continue"]) expect(onEveryChange, file).toContain(`tests/integration/${file}.test.ts`);
   });
 });
