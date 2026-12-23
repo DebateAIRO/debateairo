@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 import type { OneCompanyAsk } from "./oneCompany.js";
+import type { CardTaken } from "./severalDigs.js";
 import type { DigTarget, PendingDig } from "./types.js";
 
 /*
@@ -13,6 +14,9 @@ import type { DigTarget, PendingDig } from "./types.js";
  * The page that pressed the dig hands in how to send it (`send`); that page may be gone by then, so the send keeps
  * working from the page's last state (useV4Ask reads everything through refs). What happened stays on the entry for the
  * note: started (with the new dig's run), refused (the plain reason), or cancelled ("Cancelled. Your dig did not start.").
+ *
+ * Several digs of one press (addDigs) share one window and one Undo: their window ends for all of them at once, Undo on any of them
+ * stops them all, and their note stays whole until every one of them has its answer.
  */
 
 /**
@@ -49,8 +53,10 @@ export type DigUndoResult =
    * one company" sends this dig again as it was sent, with the notice's sign (startDigWithOneCompany).
    * `typed`: what the person typed for it, where its box may be gone from the page: the note then holds it to be copied. A box that is
    * still there takes the refusal over with the words still in it, and the note goes.
+   * `cardTaken`: another dig had already taken the card. `debateGone`: the debate had left its public page, so its words are not repeated.
    */
-  | Readonly<{ kind: "REFUSED"; message: string; briefStale?: true; onPrivateCopy?: true; oneCompany?: OneCompanyAsk; typed?: readonly DigTypedWords[] }>
+  | Readonly<{ kind: "REFUSED"; message: string; briefStale?: true; onPrivateCopy?: true; oneCompany?: OneCompanyAsk; typed?: readonly DigTypedWords[];
+    cardTaken?: CardTaken; debateGone?: true }>
   /** A pop-up took over, or nothing was sent: the note goes quietly. */
   | Readonly<{ kind: "STOPPED" }>;
 
@@ -82,6 +88,8 @@ export type DigUndoEntry = Readonly<{
    * is then the page's place in this list, never a run id); once started, [See it] opens the dig's own page.
    */
   publicRef?: string;
+  /** One of several digs of one press: the press's own number, and how many digs it asked for. */
+  batch?: Readonly<{ id: number; size: number }>;
   phase: DigUndoPhase;
   /** journey-f8: the period its share is of ("today", or "this month" on Free). */
   period: "today" | "month";
@@ -181,6 +189,21 @@ function drop(id: number): void {
   if (slot.timer !== undefined) clearTimeout(slot.timer);
   slots = slots.filter((candidate) => candidate !== slot);
   emit();
+  settleTogether(slot);
+}
+
+/** The digs of the same press, this one included; a dig pressed on its own is alone. */
+function togetherWith(slot: Slot): readonly Slot[] {
+  const batch = slot.entry.batch;
+  return batch === undefined ? [slot] : slots.filter((candidate) => candidate.entry.batch?.id === batch.id);
+}
+
+/** The digs of one press leave together: once none of them waits and none was refused, their note stays its usual time. */
+function settleTogether(slot: Slot): void {
+  if (slot.entry.batch === undefined) return;
+  const all = togetherWith(slot);
+  if (!all.every((each) => each.entry.phase === "STARTED")) return;
+  for (const each of all) if (each.timer === undefined) dropLater(each.entry.id, DIG_STARTED_SHOWN_MS);
 }
 
 function dropLater(id: number, ms: number): void {
@@ -216,9 +239,13 @@ export function holdDig(id: number, held: boolean): void {
 function fire(id: number): void {
   const slot = slotOf(id);
   if (slot === undefined || slot.entry.phase !== "COUNTING") return;
-  slot.timer = undefined;
-  update(id, { phase: "SENDING" });
-  sendInLine(id, slot);
+  // The digs of one press all pass the point of no Undo in the same moment, so an Undo never stops only some of them.
+  for (const each of togetherWith(slot)) {
+    if (each.timer !== undefined) clearTimeout(each.timer);
+    each.timer = undefined;
+    update(each.entry.id, { phase: "SENDING" });
+    sendInLine(each.entry.id, each);
+  }
 }
 
 /**
@@ -275,7 +302,10 @@ function settle(id: number, result: DigUndoResult): void {
     return;
   }
   update(id, { phase: result.kind, result });
-  if (result.kind === "STARTED") dropLater(id, DIG_STARTED_SHOWN_MS);
+  if (result.kind !== "STARTED") return;
+  const slot = slotOf(id)!;
+  if (slot.entry.batch === undefined) dropLater(id, DIG_STARTED_SHOWN_MS);
+  else settleTogether(slot);
 }
 
 /** Which place a dig waits on: a path, open questions, or a group's picks (one dig of picks per path, owner Q-D1). */
@@ -294,6 +324,22 @@ export function digGroupOf(target: DigTarget): string {
 
 /** Starts a dig's Undo window. Returns its id (for Undo). */
 export function addDig(input: AddDigInput): number {
+  const id = putDig(input);
+  emit();
+  return id;
+}
+
+/** Starts one Undo window for the digs of one press, which all end it at `sendsAt`. Returns their ids, in the order given. */
+export function addDigs(inputs: readonly AddDigInput[], sendsAt: number): readonly number[] {
+  if (inputs.length === 0) return [];
+  serial += 1;
+  const batch = Object.freeze({ id: serial, size: inputs.length });
+  const ids = inputs.map((input) => putDig({ ...input, dig: { ...input.dig, sendsAt } }, batch));
+  emit();
+  return ids;
+}
+
+function putDig(input: AddDigInput, batch?: DigUndoEntry["batch"]): number {
   serial += 1;
   const id = serial;
   const entry: DigUndoEntry = Object.freeze({
@@ -306,6 +352,7 @@ export function addDig(input: AddDigInput): number {
     ...(input.sharePeriod === undefined ? {} : { sharePeriod: input.sharePeriod }),
     showMode: input.showMode,
     ...(input.publicRef === undefined ? {} : { publicRef: input.publicRef }),
+    ...(batch === undefined ? {} : { batch }),
     phase: "COUNTING",
     period: input.period ?? "today",
     slow: false,
@@ -324,7 +371,6 @@ export function addDig(input: AddDigInput): number {
   };
   slots = [...slots, slot];
   slot.timer = setTimeout(() => fire(id), Math.max(0, input.dig.sendsAt - Date.now()));
-  emit();
   return id;
 }
 
@@ -342,14 +388,16 @@ export function addRefusedDig(input: Omit<AddDigInput, "send" | "failedLine" | "
   return id;
 }
 
-/** Undo: a dig still counting is never sent. Returns false when it was too late (already being sent). */
+/** Undo: a dig still counting is never sent, nor any other dig of its press. Returns false when it was too late (already being sent). */
 export function undoDig(id: number): boolean {
   const slot = slotOf(id);
   if (slot === undefined || slot.entry.phase !== "COUNTING") return false;
-  if (slot.timer !== undefined) clearTimeout(slot.timer);
-  slot.timer = undefined;
-  update(id, { phase: "CANCELLED" });
-  dropLater(id, DIG_CANCELLED_SHOWN_MS);
+  for (const each of togetherWith(slot)) {
+    if (each.timer !== undefined) clearTimeout(each.timer);
+    each.timer = undefined;
+    update(each.entry.id, { phase: "CANCELLED" });
+    dropLater(each.entry.id, DIG_CANCELLED_SHOWN_MS);
+  }
   return true;
 }
 
