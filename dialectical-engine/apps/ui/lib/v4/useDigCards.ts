@@ -6,12 +6,14 @@ import { contractClient } from "@/lib/contractClient";
 import {
   cardPicksOf, digCardNumbers, digCardPicks, digCardPlan, digCardPlanAfter, digCardsSent, numbersHold, type CardNumbers, type DigCardRefusal, type DigPathToWrite
 } from "./digCardPlan.js";
+import { digPicksKey, digWordsLate, digWordsOf, dropDigKept, keepDigWords, openDigKept, useDigKeptLate, useDigKeptVersion } from "./digKept.js";
 import { digPathsMax } from "./digPathPlan.js";
 import {
   pathPlanCanLink, pathPlanEmptyJoined, pathPlanMembersKey, pathPlanOwnWords, pathPlanReduce, pathPlanToWrite, type PathLinkAction, type PathPlan, type PlanPath
 } from "./pathPlan.js";
+import { draftsTogether, draftWithKept } from "./questionAddress.js";
 import { EMPTY_DRAFT, pathPicksOf, picksMax, type V4PlanTier } from "./suggestions.js";
-import type { DigTarget, ReadingLevel, V4DigDraft, V4DigPick } from "./types.js";
+import type { DigTarget, ReadingLevel, V4DigDraft, V4DigPick, V4Map } from "./types.js";
 import { START_PAGE_WAITS } from "./useStartPaths.js";
 
 /*
@@ -23,6 +25,7 @@ import { START_PAGE_WAITS } from "./useStartPaths.js";
  *    wrote are kept for these very cards, so the same ones are never asked for twice; a call already on its way is waited for.
  *  - What a dig sends is what the list shows at the press; `settled` adds the words that came since, once for each dig, so the same dig
  *    sent again (with one company) goes with the same words and no second call.
+ *  - The picks and their list are kept in this tab (digKept.ts), so a reload brings back the ticks, the links and every joined word.
  */
 
 type Written = Readonly<{ title: string; question: string; combineRef: string }>;
@@ -47,6 +50,11 @@ export type DigCardsInput = Readonly<{
   shown: string | null | undefined;
   /** The cards of a place, in their order on screen. */
   cardsOf(group: string | null): readonly V4DigPick[];
+  /**
+   * The map the picks are of, once it is drawn and the address's own ticks are back: only then do the picks this tab kept over a reload
+   * come back. Null or absent: not yet, or no dig from this map.
+   */
+  map?: V4Map | null;
   /** A public debate: its digs go public, so cards that are not linked go as picks alone, as they always did. */
   apart: boolean;
 }>;
@@ -89,6 +97,13 @@ export type DigCards = Readonly<{
 }>;
 
 const NONE_ASKED: ReadonlySet<string> = new Set();
+/** A kept list as this page knows lists; null: none, or one of another shape. */
+function keptList(value: unknown): PathPlan | null {
+  const plan = value as Partial<PathPlan> | null | undefined;
+  const lists = [plan?.paths, plan?.more, plan?.undo, plan?.suggestions, plan?.rows];
+  return typeof plan?.nextKey === "number" && lists.every(Array.isArray) ? plan as PathPlan : null;
+}
+const pairsOf = <T,>(value: unknown): readonly (readonly [string, T])[] => (Array.isArray(value) ? value as readonly (readonly [string, T])[] : []);
 const placeKey = (group: string | null): string => group ?? "";
 
 export function useDigCards(input: DigCardsInput): DigCards {
@@ -142,6 +157,26 @@ export function useDigCards(input: DigCardsInput): DigCards {
     setLists((now) => new Map([...now, [placeKey(group), plan]]));
   }, [plan, holding, kept, group]);
 
+  // The picks and their list, kept in this tab: they come back once after a reload, and are kept as they change from then on.
+  const keptVersion = useDigKeptVersion();
+  const keptKey = input.parentRunId === null ? null : digPicksKey(input.parentRunId);
+  const map = input.map ?? null;
+  const cameBack = useRef<string | null>(null);
+  const keepNow = useRef((): void => undefined);
+  keepNow.current = () => {
+    if (keptKey === null || cameBack.current !== keptKey) return;
+    if (draftRef.current.picks.length === 0) {
+      if (!holding) dropDigKept(keptKey);
+      return;
+    }
+    const list = planRef.current;
+    openDigKept(keptKey);
+    keepDigWords(keptKey, {
+      draft: draftRef.current, list: list === null ? null : { ...list, undo: [] }, written: [...written.current],
+      given: [...given.current].map(([members, numbers]) => [members, [...numbers]])
+    });
+  };
+
   const saysAsked = useCallback((): void => {
     if (mounted.current) setAsked(new Set([...written.current.keys(), ...asking.current.keys()]));
   }, []);
@@ -154,6 +189,38 @@ export function useDigCards(input: DigCardsInput): DigCards {
     if (asking.current.has(members)) return held;
     return pathPlanReduce(held, { type: "COMBINE_FAILED", key: path.key, ...(members === failed ? {} : { quiet: true as const }) }).plan;
   }, now), []);
+
+  // They may also come late, once the person has picked again: picks of the same place are then put together, and what was linked since stays.
+  const late = useDigKeptLate();
+  const lateSeen = useRef(late);
+  useEffect(() => {
+    if (keptVersion === null || map === null || keptKey === null || (cameBack.current === keptKey && lateSeen.current === late)) return;
+    cameBack.current = keptKey;
+    lateSeen.current = late;
+    const before = digWordsLate(keptKey);
+    const held = before ?? digWordsOf(keptKey);
+    if (held === null) return;
+    const now = draftRef.current;
+    const back = before !== null && now.picks.length > 0 ? draftsTogether(now, draftWithKept(map, before.draft, EMPTY_DRAFT), live.current.planTier)
+      : draftWithKept(map, held.draft, now);
+    if (back === null) return;
+    // Words an AI wrote come back with the numbers they are signed for, so the same cards are never asked for twice.
+    for (const [members, words] of pairsOf<Written>(held.written)) if (!written.current.has(members)) written.current.set(members, words);
+    for (const [members, numbers] of pairsOf<readonly (readonly [string, number])[]>(held.given)) if (!given.current.has(members)) given.current.set(members, new Map(numbers));
+    const list = keptList(held.list);
+    if (list !== null) {
+      setLists((lists) => {
+        const place = placeKey(back.group);
+        const since = lists.get(place);
+        return before !== null && since?.paths.some((path) => path.linked !== undefined) === true ? lists : new Map([...lists, [place, landed(list)]]);
+      });
+    }
+    commitDraft(back);
+    saysAsked();
+  }, [keptVersion, late, map, keptKey, draftRef, commitDraft, landed, saysAsked]);
+  useEffect(() => {
+    keepNow.current();
+  }, [draft, plan, asked, holding, keptVersion]);
 
   /** One call for one linked path, by its cards' numbers; one already on its way for the same cards is that one. */
   const ask = useCallback((path: PlanPath, members: string, numbers: CardNumbers, parentRunId: string): Promise<Written | null> => {
@@ -172,7 +239,11 @@ export function useDigCards(input: DigCardsInput): DigCards {
     const answer = Promise.race([answered, stopped]).then((words) => {
       clearTimeout(wait);
       asking.current.delete(members);
-      if (words !== null) written.current.set(members, words);
+      if (words !== null) {
+        written.current.set(members, words);
+        // Paid for: kept before anything else may end this page.
+        keepNow.current();
+      }
       saysAsked();
       const now = planRef.current;
       if (mounted.current && now !== null) settle(landed(now, words === null ? members : null));

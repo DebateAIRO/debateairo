@@ -48,7 +48,9 @@ vi.mock("@/lib/v4/useV4Ask", () => ({
 import { PublicDebatePageClient } from "../../apps/ui/app/public/debate/[id]/PublicDebatePageClient.js";
 import { DIG_REDRAW_WAIT_MS } from "../../apps/ui/lib/v4/digPageChange.js";
 import { DIG_UNDO_MS, readDigUndo, resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
+import { resetDigKept } from "../../apps/ui/lib/v4/digKept.js";
 import { resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
+import { freshTab } from "../support/v4-tab-kept.js";
 import { PUBLIC_REF, PUBLIC_REF_FOUR_DAY, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 import { stalePageOf } from "../../tools/v4-mock-api/stale-page.js";
 
@@ -111,6 +113,9 @@ beforeEach(() => {
   vi.useFakeTimers();
   resetDigUndo();
   resetPublicDigs();
+  // Each test is a page of its own: what a box of the one before kept in this tab is not there.
+  freshTab();
+  resetDigKept();
   lane.refresh = vi.fn();
   lane.signedIn = true;
   lane.own = vi.fn(async (): Promise<unknown> => ({ run_id: null }));

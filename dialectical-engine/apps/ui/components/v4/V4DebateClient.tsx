@@ -25,6 +25,7 @@ import { V4ChangesBar } from "@/components/v4/V4ChangesBar";
 import { digShareLine as digButtonShareLine, type V4DigChoice } from "@/components/v4/V4DigSuggest";
 import type { TypedNote } from "@/components/v4/V4TypedTextNote";
 import { V4DigTray, V4PicksList } from "@/components/v4/V4DigTray";
+import { useDigKept } from "@/lib/v4/useDigKept";
 import { V4DigNotes, V4DigStartingLine } from "@/components/v4/V4DigUndo";
 import { V4FailedScreen } from "@/components/v4/V4FailedScreen";
 import { V4Header } from "@/components/v4/V4Header";
@@ -977,6 +978,8 @@ function V4Debate({
   const canDig = !digOff && (mapLevel === null || canDigFromLevel(mapLevel));
 
   // ── What the person chose to dig (W3-4): picks of one path, kept in memory only ─────────────────────────────────
+  // The dig boxes and picks this tab keeps over a reload come back (lib/v4/digKept.ts).
+  useDigKept();
   const [draft, setDraft] = useState<V4DigDraft>(EMPTY_DRAFT);
   const draftRef = useRef(draft);
   const commitDraft = useCallback((next: V4DigDraft): void => {
@@ -1053,8 +1056,8 @@ function V4Debate({
   // an R22 debate's dig, or a read with no share per path count, keeps today's single share.
   // An open question picked beside other cards is a path as they are; a dig of one open question alone, or of a whole path, sends no
   // picks and argues one path, so its share is the one-path entry.
-  // V4 start step, Task 79 (spec §4.4, dig-f35; answer Q19): the count is the dig plan's paths (components/v4/V4DigPaths.tsx
-  // useDigPaths: the picks that are paths, as the person combined and split them), which travels with the draft.
+  // V4 start step, Task 79 (spec §4.4, dig-f35; answer Q19): the count is the dig plan's paths (lib/v4/useDigCards.ts:
+  // the ticked cards, as the person linked them), which travels with the draft.
   // Coordinator ruling (7 Nov, the wave-16 review of Task 79): where the start step runs, the server argues EVERY dig of picks as paths,
   // an R22 debate's too (apps/api/src/index.ts digRuns), and its room read then names a share per path count; so the page follows it.
   const digPathsParent = served !== null && (isPathsParent(served.answer) || digRoomRead?.dig_share_by_paths !== undefined);
@@ -1600,6 +1603,8 @@ function V4Debate({
   const digCards = useDigCards({
     enabled: digPathsParent, parentRunId: servedRunId === null || !canDig ? null : servedRunId, planTier: ask.planTier, readingLevel,
     draft, draftRef, commitDraft, holding: picksUndo.offered, cardsOf, apart: cardsApart,
+    // The picks this tab kept over a reload come back once the map is drawn and the address's own ticks are.
+    map: canDig && addressPicks !== null ? map : null,
     shown: shownSelection === "root" ? null : shownSelection.startsWith("path:") ? shownSelection.slice("path:".length) : undefined
   });
   typedOnCards.current = digCards.ownWords;
@@ -1663,7 +1668,9 @@ function V4Debate({
       },
       onEditPick: (key: string, text: string) => keep(editPick(draftRef.current, key, text, digPathsParent)),
       onAddOwnView: (pathId: string, text: string) => {
-        ownViewSerial.current += 1;
+        // A view that came back after a reload keeps its key, so a new one takes the next that is free.
+        do ownViewSerial.current += 1;
+        while (draftRef.current.picks.some((pick) => pick.key === ownViewPick(pathId, text, ownViewSerial.current).key));
         return keep(addPick(draftRef.current, ownViewPick(pathId, text, ownViewSerial.current), planTier, digPathsParent));
       },
       onRemovePick: (key: string) => commitDraft(removePick(draftRef.current, key)),
@@ -3007,6 +3014,7 @@ function V4Debate({
                 {...(digBriefOf === undefined ? {} : { digBrief: digBriefOf })}
                 {...(digBriefWide === undefined ? {} : { digBriefWide })}
                 searchesWeb={planTier !== "free"}
+                {...(servedRunId === null ? {} : { digsKeptOf: servedRunId })}
                 openBrief={openBrief}
                 onBriefOpened={clearOpenBrief}
                 onPageChanged={readMapAgain}

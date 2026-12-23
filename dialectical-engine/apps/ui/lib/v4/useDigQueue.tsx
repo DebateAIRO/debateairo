@@ -17,7 +17,9 @@ import { sharePeriodOf } from "./money.js";
 import { digPathsPercentOf } from "./digBriefWide.js";
 import { askParentOf, digPickKeysOf, placesOf, removePick } from "./suggestions.js";
 import { countedBeforeDig, typedInBrief } from "./digBrief.js";
-import { redrawnDigCauseKey } from "./digPageChange.js";
+import { briefPlaceOf } from "./digBriefPlace.js";
+import { digBoxKey, digPicksKey, dropDigBriefs, dropDigKept } from "./digKept.js";
+import { briefIsOfBefore, redrawnDigCauseKey } from "./digPageChange.js";
 import { NOT_DRAWN, type ReadPageAgain } from "./pageRedraw.js";
 import { findPath } from "./mapModel.js";
 import type { DigBriefChoice, DigLink, DigMode, DigTarget, PendingDig, V4DigDraft, V4Map } from "./types.js";
@@ -104,7 +106,7 @@ export function useDigQueue(input: Readonly<{
   /** report-d2: the report waits for digs or is written, so digging rests (its buttons say why); nothing starts. */
   digsRest: boolean;
   /**
-   * Task 79 review: at the send, a path debate's dig's paths as they go (components/v4/V4DigPaths.tsx settledPaths: the AI's
+   * Task 79 review: at the send, a path debate's dig's paths as they go (lib/v4/useDigCards.ts settled: the AI's
    * words for a row still being written at the press, when they came meanwhile). Absent: as pressed. It may wait for the words of a
    * linked path nobody wrote (lib/v4/useDigCards.ts settled, which never rejects).
    */
@@ -197,6 +199,15 @@ export function useDigQueue(input: Readonly<{
           : ask.submit(question, dig.mode, "dig", parent, undefined, aboutOf(dig.target), handOver));
     } catch {
       outcome = { kind: "REFUSED", message: t(catalog, "v4.dig.failed") };
+    }
+    // What this tab keeps of the dig's box goes with the dig that started; a brief found out of date goes alone.
+    const place = briefPlaceOf(dig.target);
+    if (outcome.kind === "STARTED") {
+      if (place !== null) dropDigKept(digBoxKey(parentRunId, place));
+      const sent = dig.target.kind === "picks" ? new Set(dig.target.picks.map((pick) => pick.key)) : null;
+      if (sent !== null && draftRef.current.picks.every((pick) => sent.has(pick.key))) dropDigKept(digPicksKey(parentRunId));
+    } else if (outcome.kind === "REFUSED" && (outcome.startPathsStale === true || briefIsOfBefore(outcome.pageChanged)) && place !== null) {
+      dropDigBriefs(digBoxKey(parentRunId, place));
     }
     if (outcome.kind === "STARTED" && dig.keepPrivate === true) {
       // On the author's private copy, not a dig of this map: nothing of it is kept here; the author goes to their copy.

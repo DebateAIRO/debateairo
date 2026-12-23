@@ -1,18 +1,20 @@
 import { startTryOf, type V4StartTry } from "./startKept.js";
+import { keepWordsInTab, wordsKeptInTab } from "./tabKept.js";
 
 /*
  * V4 start step, Task 76c (read-f2, choose-f2, choose-f21, ask-f12; owner answers Q2 A and Q3 A): the ask page's place in
- * this tab's history. Step 2 has its own entry; an entry holds the words (step 1 and step 2), or after Start the debate's id,
- * under one key beside the router's own keys. That is the history entry the browser's Back button uses: not a cookie and not
- * site storage, other tabs and sites cannot read it, and it is gone when the tab closes. The address only says it is step 2
- * (`?step=2`, keeping `?level=`), never the words.
+ * this tab's history. Step 2 has its own entry; an entry names the words (step 1 and step 2), or after Start the debate's id,
+ * under one key beside the router's own keys. The words themselves are in the one item of this tab's storage (tabKept.ts), never
+ * in the entry: a sign-out empties that item, and the browser gives no way to rewrite the entries behind the one on screen. The
+ * address only says it is step 2 (`?step=2`, keeping `?level=`), never the words.
  */
 
 /**
  * What the page keeps in an entry: the words of step 1 or step 2, or the debate a started question became. Task 76f (owner answer
  * S1 A): step 2's entry also names the question the account keeps (`savedId`), so a reload on step 2 reopens it from the account;
  * step 1's entry never does. `tried`: the try of the reading these words were last read under, so a reload before the account keeps
- * the question goes on under the same one.
+ * the question goes on under the same one. `words` is empty when this tab no longer has them (a sign-out, another person): only step
+ * 2's entry of a question the account keeps is then still of use, as the account says whose that one is.
  */
 export type AskHistoryState = Readonly<{ step: "ask" | "read"; words: string; savedId?: string; tried?: V4StartTry }> | Readonly<{ step: "started"; runId: string }>;
 
@@ -34,20 +36,37 @@ export function askHistoryOf(state: unknown): AskHistoryState | null {
   const held = recordOf(recordOf(state)?.[ASK_HISTORY_KEY]);
   if (held === null) return null;
   const { step } = held;
-  if ((step === "ask" || step === "read") && typeof held.words === "string" && held.words.trim().length > 0) {
+  if (step === "ask" || step === "read") {
+    const words = typeof held.line === "string" ? wordsKeptInTab(held.line) ?? "" : "";
     // Task 76f: a saved question's id only in step 2's entry, and only as a string (any other value is dropped).
     const savedId = step === "read" && typeof held.savedId === "string" && held.savedId.length > 0 ? held.savedId : null;
+    if (words.trim().length === 0 && savedId === null) return null;
     const tried = startTryOf(held.tried);
-    return Object.freeze({ step, words: held.words, ...(savedId === null ? {} : { savedId }), ...(tried === undefined ? {} : { tried }) });
+    return Object.freeze({ step, words, ...(savedId === null ? {} : { savedId }), ...(tried === undefined ? {} : { tried }) });
   }
   if (step === "started" && typeof held.runId === "string" && held.runId.length > 0) return Object.freeze({ step, runId: held.runId });
   return null;
 }
 
-/** `state` with the page's own part set: every key already there (the router's) is kept; the state handed in is not changed. */
+/** Whether an entry is this page's own (step 1 or step 2), also when its words are not back yet or are gone. */
+export function namesAskWords(state: unknown): boolean {
+  const step = recordOf(recordOf(state)?.[ASK_HISTORY_KEY])?.step;
+  return step === "ask" || step === "read";
+}
+
+/** `state` without the page's own part. */
+export function withoutAskHistory(state: unknown): Record<string, unknown> {
+  const { [ASK_HISTORY_KEY]: _own, ...rest } = recordOf(state) ?? {};
+  return rest;
+}
+
+/**
+ * `state` with the page's own part set: every key already there (the router's) is kept; the state handed in is not changed. The words go
+ * into this tab's item, and the entry gets their key.
+ */
 export function withAskHistory(state: unknown, ask: AskHistoryState): Record<string, unknown> {
   const own = ask.step === "started" ? { step: ask.step, runId: ask.runId }
-    : { step: ask.step, words: ask.words, ...(ask.step === "read" && ask.savedId !== undefined ? { savedId: ask.savedId } : {}),
+    : { step: ask.step, ...(ask.words.trim().length === 0 ? {} : { line: keepWordsInTab(ask.words) }), ...(ask.step === "read" && ask.savedId !== undefined ? { savedId: ask.savedId } : {}),
         ...(ask.tried === undefined ? {} : { tried: ask.tried }) };
   return { ...(recordOf(state) ?? {}), [ASK_HISTORY_KEY]: own };
 }

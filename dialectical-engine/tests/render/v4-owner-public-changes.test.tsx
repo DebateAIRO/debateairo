@@ -35,11 +35,12 @@ vi.mock("@/lib/v4/publicState", async (original) => {
 });
 
 // The map's own read again after a refusal goes through the page's client, not the hook's.
-const client = vi.hoisted(() => ({ again: vi.fn(), visibility: vi.fn(), flag: vi.fn(), page: vi.fn() }));
+const client = vi.hoisted(() => ({ again: vi.fn(), visibility: vi.fn(), flag: vi.fn(), page: vi.fn(), brief: null as (() => Promise<never>) | null }));
 vi.mock("@/lib/contractClient", async (original) => {
   const real = await original<typeof import("../../apps/ui/lib/contractClient.js")>();
   return { ...real, validateSession: async () => undefined, contractClient: new Proxy(real.contractClient, { get: (target, name, self) => name === "readOwnerPublicChanges" ? client.again
-    : name === "readRunVisibility" ? client.visibility : name === "flagPublicDebate" ? client.flag : name === "readPublicDebate" ? client.page : Reflect.get(target, name, self) as unknown }) };
+    : name === "readRunVisibility" ? client.visibility : name === "flagPublicDebate" ? client.flag : name === "readPublicDebate" ? client.page
+    : name === "digBrief" && client.brief !== null ? client.brief : Reflect.get(target, name, self) as unknown }) };
 });
 
 /*
@@ -62,6 +63,7 @@ beforeEach(() => {
   publicState.reads = [];
   client.again = vi.fn(async () => { throw new Error("not asked in this test"); });
   client.visibility = vi.fn(async () => ({ state: "PUBLISHED" }));
+  client.brief = null;
   client.page = vi.fn(async () => { throw new Error("offline"); });
 });
 
@@ -206,6 +208,18 @@ describe("a dig on the owner's map refused because the map is out of date", () =
     expect(page().textContent).toContain(GONE);
     expect(page().textContent).not.toContain(REDRAWN);
     expect(readDigUndo().map((entry) => entry.phase)).toEqual(["REFUSED"]);
+  });
+
+  it("the brief of its box refused so, before any Start: the map is read again and drawn, and the note says why", async () => {
+    client.brief = vi.fn(async () => { throw new ContractHttpError("NOT_FOUND", 404, "RUN_NOT_FOUND: PUBLIC_DIG_PLACE_GONE", "RUN_NOT_FOUND"); });
+    client.again = vi.fn(async () => without());
+    await digTheAddedPath();
+    await settle();
+    expect(client.brief).toHaveBeenCalledTimes(1);
+    expect(client.again).toHaveBeenCalledTimes(1);
+    expect(pathCard()).toBeNull();
+    expect(page().textContent).toContain(REDRAWN);
+    expect(harness.submit).not.toHaveBeenCalled();
   });
 
   it("a refusal that says nothing of the map reads nothing again", async () => {

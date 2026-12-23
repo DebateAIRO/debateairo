@@ -12,6 +12,11 @@ export type BillingAuditEvent =
    * not that country's), so its visitors see no price until it answers, never one before tax. The country and a code only.
    */
   | "billing.plans.tax_unavailable"
+  /**
+   * The plans list asked the tax service one question, which Quaderno counts as a call. The country, which source named
+   * it, and what kind of visitor it says it is (a browser, a bot, a script); never the address or the browser's line.
+   */
+  | "billing.plans.tax_asked"
   | "billing.checkout.started"
   | "billing.payment.verified"
   | "billing.payment.failed"
