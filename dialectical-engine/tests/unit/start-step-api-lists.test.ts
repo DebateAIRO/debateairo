@@ -24,7 +24,7 @@ import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
 import { createStartGates } from "../../apps/api/src/start-step/gates.js";
 import { startModelOfSeat } from "../../apps/api/src/start-step/seats.js";
 import {
-  newStartStepKey, newStartTryRef, signStartCheck, startBoxHashOf, startCheckJudgedAsPublicText, startTryRefOfCheck, verifyStartCheck, verifyStartList,
+  newStartStepKey, newStartTryRef, signStartCheck, startBoxHashOf, startBoxHashOfRef, startCheckJudgedAsPublicText, startTryRefOfCheck, verifyStartCheck, verifyStartList,
   type StartStepKey
 } from "../../apps/api/src/start-step/signing.js";
 import {
@@ -931,6 +931,24 @@ describe("what Next started is carried to its end with the page closed", () => {
 describe("a reading that stopped with its server goes on from the account's copy", () => {
   beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }); });
   afterEach(() => { vi.useRealTimers(); });
+
+  it("the paths asked for again with another answer, the page gone both times: each answer's lists are put together by themselves, under one check and one try", async () => {
+    const h = harness({ times: ALL_IN_TIME });
+    const check = refOfCheck(await h.checked(INPUT));
+    const asks = [inputOf({ check }), inputOf({ check, box_line: `${Q} Up to 2050.`, said: { answers: [{ question: "Until when?", answer: "Up to 2050" }] } })];
+    for (const [at, input] of asks.entries()) {
+      const copy = copyOf();
+      const page = new AbortController();
+      const { done } = h.read(input, page.signal, copy.keeper);
+      await vi.advanceTimersByTimeAsync(16_000);
+      page.abort();
+      await vi.advanceTimersByTimeAsync(100_000);
+      await done;
+      expect(h.count(START_CALL_SITES.merge), String(at)).toBe(at + 1);
+      expect(copy.menus.map((one) => [one.checkRef, startBoxHashOfRef(h.key, (one.menu as { ref: string }).ref)]))
+        .toEqual([[check, startBoxHashOf(input.box_line ?? Q, input.said?.answers ?? [])]]);
+    }
+  });
 
   it("only the lists that had not come are asked for, under the same try, and then the last step; with no copy nothing is", async () => {
     const h = harness({ times: ORDER_TIMES });
