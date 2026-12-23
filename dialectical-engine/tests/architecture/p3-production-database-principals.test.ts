@@ -267,7 +267,7 @@ describe("P3-01 production database-principal manifest", () => {
       }
        ,{ roleName: "debateai_staff_security_owner", login: false, inherit: false, directMemberships: [], ownsSchemas: ["staff"],
         ownsRelations: ['staff.independent_alert_readiness','staff.alert_operation_readiness','staff.alert_dispatch_state','staff.owner_lineage','staff.owner_recovery_generation','staff.owner_recovery_operation', 'staff.funding_policy_selection', 'staff.publication_review_event', 'billing.internal_grant', 'billing.internal_grant_event','billing.internal_provider_admission','staff.threat_report','staff.threat_report_event','staff.threat_report_alert','identity.ask_clarify_reservation'],
-        ownsFunctions: ['staff.require_alert_readiness_jit','staff.publish_independent_alert_readiness','staff.revoke_independent_alert_readiness','staff.read_independent_alert_readiness','staff.authorize_alert_operation','staff.require_alert_operation','staff.guard_alert_audit_insert','staff.guard_alert_outbox_insert','staff.guard_alert_commit','staff.read_alert_user_mapping','staff.read_alert_key_mapping','staff.claim_alert_delivery','staff.settle_alert_delivery','staff.read_alert_delivery_status','staff.require_owner_recovery_jit','staff.owner_recovery_commit_guard','staff.owner_command_prepare_commit_guard','staff.prepare_owner_command','staff.install_owner_recovery_generation','staff.owner_command_json','staff.require_owner_predecessor','staff.prepare_owner_command_v2','staff.read_owner_command','staff.read_owner_receipts','staff.read_owner_alert_metadata','staff.authorize_owner_alert_operation','staff.owner_recovery_request','staff.read_committed_owner_operation','staff.commit_owner_command','staff.recheck_owner_commit','staff.erase_subject_mapping','staff.require_http_authority','staff.http_delivery_state','staff.read_enrollment','staff.read_team_page','staff.read_audit_page','staff.list_publication_reviews','staff.open_publication_review','staff.record_publication_review_copy','staff.decide_publication_review','staff.read_invitation_proof','staff.read_issued_invitation','staff.read_mutation_target','staff.read_target_invitation_channel','staff.read_owner_recovery_installation', 'billing.guard_internal_grant_projection', 'staff.erase_internal_grant_mapping', 'staff.read_internal_funding_policy', 'staff.effective_capabilities', 'staff.read_self_allowance_command', 'staff.internal_allowance_body', 'staff.assert_internal_allowance_binding', 'staff.configure_internal_allowance', 'staff.revoke_internal_allowance', 'billing.guard_internal_grant_commit', 'billing.internal_grant_json', 'billing.read_internal_allowance', 'billing.read_internal_allowance_for_run', 'billing.guard_internal_charge_scope', 'billing.record_internal_charge_scope', 'billing.read_run_funding_basis','billing.read_internal_grant_spent','billing.read_internal_grant_commitments','billing.reserve_internal_provider_call','billing.settle_internal_provider_call','billing.read_internal_run_state','ledger.record_language_check_spend','ledger.record_question_check_spend','identity.record_ask_clarify_charge','identity.read_ask_clarify_spent','identity.record_pre_start_charge','identity.read_pre_start_spent','identity.record_pre_start_try_charge','identity.link_pre_start_try','identity.read_run_quota_used','staff.keep_threat_report','staff.list_threat_reports','staff.count_unread_threat_reports','staff.read_threat_report','staff.decide_threat_report','staff.erase_due_threat_reports','staff.hold_threat_report_email','staff.claim_threat_report_alerts','staff.complete_threat_report_alert','identity.read_data_export_threat_reports','identity.reserve_ask_clarify_charge','identity.delete_ask_clarify_reservations_due'] },
+        ownsFunctions: ['staff.require_alert_readiness_jit','staff.publish_independent_alert_readiness','staff.revoke_independent_alert_readiness','staff.read_independent_alert_readiness','staff.authorize_alert_operation','staff.require_alert_operation','staff.guard_alert_audit_insert','staff.guard_alert_outbox_insert','staff.guard_alert_commit','staff.read_alert_user_mapping','staff.read_alert_key_mapping','staff.claim_alert_delivery','staff.settle_alert_delivery','staff.read_alert_delivery_status','staff.require_owner_recovery_jit','staff.owner_recovery_commit_guard','staff.owner_command_prepare_commit_guard','staff.prepare_owner_command','staff.install_owner_recovery_generation','staff.owner_command_json','staff.require_owner_predecessor','staff.prepare_owner_command_v2','staff.read_owner_command','staff.read_owner_receipts','staff.read_owner_alert_metadata','staff.authorize_owner_alert_operation','staff.owner_recovery_request','staff.read_committed_owner_operation','staff.commit_owner_command','staff.recheck_owner_commit','staff.erase_subject_mapping','staff.require_http_authority','staff.http_delivery_state','staff.read_enrollment','staff.read_team_page','staff.read_audit_page','staff.list_publication_reviews','staff.open_publication_review','staff.record_publication_review_copy','staff.decide_publication_review','staff.read_invitation_proof','staff.read_issued_invitation','staff.read_mutation_target','staff.read_target_invitation_channel','staff.read_owner_recovery_installation', 'billing.guard_internal_grant_projection', 'staff.erase_internal_grant_mapping', 'staff.read_internal_funding_policy', 'staff.effective_capabilities', 'staff.read_self_allowance_command', 'staff.internal_allowance_body', 'staff.assert_internal_allowance_binding', 'staff.configure_internal_allowance', 'staff.revoke_internal_allowance', 'billing.guard_internal_grant_commit', 'billing.internal_grant_json', 'billing.read_internal_allowance', 'billing.read_internal_allowance_for_run', 'billing.guard_internal_charge_scope', 'billing.record_internal_charge_scope', 'billing.read_run_funding_basis','billing.read_internal_grant_spent','billing.read_internal_grant_commitments','billing.reserve_internal_provider_call','billing.settle_internal_provider_call','billing.read_internal_run_state','ledger.record_language_check_spend','ledger.record_question_check_spend','identity.record_ask_clarify_charge','identity.read_ask_clarify_spent','identity.record_pre_start_charge','identity.read_pre_start_spent','identity.record_pre_start_try_charge','identity.link_pre_start_try','identity.read_run_quota_used','identity.record_ask_clarify_try_charge','identity.link_before_start_calls','identity.before_start_calls','identity.read_before_start_spent','identity.read_before_start_given_back','staff.read_team_before_start_given_back','identity.read_run_quota_used_v2','staff.keep_threat_report','staff.list_threat_reports','staff.count_unread_threat_reports','staff.read_threat_report','staff.decide_threat_report','staff.erase_due_threat_reports','staff.hold_threat_report_email','staff.claim_threat_report_alerts','staff.complete_threat_report_alert','identity.read_data_export_threat_reports','identity.reserve_ask_clarify_charge','identity.delete_ask_clarify_reservations_due'] },
       {"roleName":"debateai_password_recovery_owner","login":false,"inherit":false,"directMemberships":[],"ownsSchemas":[],"ownsRelations":["identity.password_recovery_control","identity.password_recovery_staged_code","identity.password_recovery_retry_lock","identity.password_recovery_source_window","identity.password_recovery_notice","identity.password_recovery_feed"],"ownsFunctions":["identity.password_recovery_rules","identity.password_recovery_eligible","identity.password_recovery_audit","identity.password_recovery_notice_event","identity.password_recovery_close","identity.password_recovery_current","identity.password_recovery_prepare","identity.password_recovery_start","identity.password_recovery_exchange","identity.password_recovery_read","identity.password_recovery_read_code","identity.password_recovery_accept_code","identity.password_recovery_stage_factor","identity.password_recovery_verify_factor","identity.password_recovery_stage_codes","identity.password_recovery_ack_code","identity.password_recovery_complete","identity.password_recovery_cancel","identity.expire_password_recovery","identity.password_recovery_started_scope","identity.password_recovery_admit","identity.password_recovery_failure","identity.password_recovery_cancel_session","identity.password_recovery_read_feed","identity.password_recovery_cancel_own","identity.password_recovery_claim_notice","identity.password_recovery_finish_notice"]}
     ]);
 
@@ -2537,6 +2537,44 @@ describe("P3-01 production database-principal manifest", () => {
   "source": "migrations/0276_live_marks.sql",
   "grants": ["EXECUTE ON FUNCTION identity.read_live_sessions(text[])"]
 },
+// 0277: what was made before Start comes back when we stop the debate. The tables for the writer's owner, as 0165's try table, with the three core
+// questions its readers ask; the writer on the system login alone, as 0171 made 0144's; the link and the person's readers, which ask whose
+// connection it is, on the shared runtime role.
+{
+  "roleName": "debateai_staff_security_owner",
+  "source": "migrations/0277_before_start_link.sql",
+  "grants": [
+    "SELECT, INSERT ON identity.ask_clarify_try",
+    "SELECT, INSERT ON identity.before_start_link",
+    "EXECUTE ON FUNCTION core.run_line(uuid)",
+    "EXECUTE ON FUNCTION core.before_start_given_back_until(uuid,boolean)",
+    "EXECUTE ON FUNCTION core.run_cancelled_by_person(uuid)"
+  ]
+},
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0277_before_start_link.sql",
+  "grants": [
+    "EXECUTE ON FUNCTION identity.record_ask_clarify_try_charge(uuid,uuid,uuid,uuid,text,date,bigint,bigint,bigint,text)"
+  ]
+},
+{
+  "roleName": "debateai_runtime",
+  "source": "migrations/0277_before_start_link.sql",
+  "grants": [
+    "EXECUTE ON FUNCTION identity.link_before_start_calls(uuid,text,uuid)",
+    "EXECUTE ON FUNCTION identity.read_before_start_spent(uuid,timestamptz,timestamptz)",
+    "EXECUTE ON FUNCTION identity.read_before_start_given_back(uuid,uuid,uuid,timestamptz,timestamptz,boolean)",
+    "EXECUTE ON FUNCTION identity.read_run_quota_used_v2(uuid,uuid)"
+  ]
+ },
+// 0279: a waiting debate or dig started in the new release on the same run: the start and the read of a waiting dig's place, on the API's
+// login. The hop itself is nobody's to call.
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0279_waiting_run_handover.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.start_waiting_run_in_release(uuid,timestamptz,text,bigint)", "EXECUTE ON FUNCTION identity.read_waiting_dig(uuid)"]
+},
 // 0284: Make public is a request the site keeps: the press, the page, the list and "Stop" on the API's request login inside the owner's own
 // request; the sweep, the alarm's count and the live marks on its system login; the erasure's forget; the account's export.
 {
@@ -4493,6 +4531,38 @@ it("discloses exactly 0276's grants and takes none back: the marks to the cross-
     "GRANT EXECUTE ON FUNCTION identity.read_live_public_marks(uuid[]) TO debateai_rls_all_accounts;",
     "GRANT EXECUTE ON FUNCTION identity.read_live_sessions(text[]) TO debateai_authorization_runtime;"]);
   expect([...sql.matchAll(/^REVOKE EXECUTE ON FUNCTION \S+ FROM debateai_[a-z_]+;$/gmu)]).toEqual([]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0277's grants and takes none back: the writer to the system login alone, no grant on an earlier object, none for the team's total", async () => {
+  const SOURCE = "migrations/0277_before_start_link.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  expect(actual).toHaveLength(10);
+  const created = [...sql.matchAll(/^CREATE (?:TABLE IF NOT EXISTS|OR REPLACE FUNCTION) ([a-z_.0-9]+)/gmu)].map((match) => match[1]!);
+  for (const statement of actual) expect(created, statement).toContain(/ ON (?:FUNCTION )?([a-z_.0-9]+)/u.exec(statement)![1]);
+  expect(actual.filter((statement) => statement.endsWith(" TO debateai_rls_all_accounts;")).map((statement) => statement.slice(0, statement.indexOf("("))))
+    .toEqual(["GRANT EXECUTE ON FUNCTION identity.record_ask_clarify_try_charge"]);
+  expect(actual.join("\n")).not.toContain("read_team_before_start_given_back");
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0279's grants and takes none back: a waiting run's start and a waiting dig's place to the API's login alone, the hop to nobody", async () => {
+  const SOURCE = "migrations/0279_waiting_run_handover.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  expect(actual).toEqual([
+    "GRANT EXECUTE ON FUNCTION identity.read_waiting_dig(uuid) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.start_waiting_run_in_release(uuid,timestamptz,text,bigint) TO debateai_billing_runtime;"
+  ]);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
