@@ -76,9 +76,21 @@ function world(options: Readonly<{ count?: number; provider?: string; state?: st
   };
   /** Somebody else's calls of the site, which hold places of the gate for good. */
   const others = (many: number): void => { inFlight += many; };
-  return { calls, ends, ask, pass, others, reads: () => reads, count: () => count, most: () => most };
+  /** A call of somebody else that never reached the vendor. */
+  const missed = (): void => { count += 1; };
+  return { calls, ends, ask, pass, others, missed, reads: () => reads, count: () => count, most: () => most };
 }
 const LOOK = PERSON_GATE.lookAgainMs;
+const [, SECOND_TRY, THIRD_TRY] = PERSON_GATE.tryAfterMs;
+/** A gate found at `count` so long ago that a try may go. */
+async function waitedOut(options: Parameters<typeof world>[0] & Readonly<{ count: number }>): Promise<ReturnType<typeof world>> {
+  const one = world(options);
+  if (options.count < 3) return one;
+  one.ask("too early");
+  await one.pass(THIRD_TRY);
+  expect(one.ends.splice(0)).toEqual(["too early kept back"]);
+  return one;
+}
 
 describe("a gate is asked for its count before every call", () => {
   it.each([["a stopped gate", { state: "halted" }], ["a gate not started", { state: "initialized" }], ["a gate whose window is shut", { windowOpen: false }],
@@ -94,12 +106,12 @@ describe("a gate is asked for its count before every call", () => {
     await expect(createPersonGates({}).send("deepinfra", async () => "sent")).rejects.toBeInstanceOf(PreviewGateUnavailable);
   });
 
-  it("nobody failed: every call of a press goes, the first four at once and the others within two seconds", async () => {
+  it("nobody failed: every call of a press goes, the first three at once and the others within a few seconds", async () => {
     const one = world();
     for (let at = 0; at < 9; at += 1) one.ask(String(at));
     await one.pass(0);
-    expect(one.calls).toHaveLength(4);
-    await one.pass(GATE_READING.settlesMs * 2 + 2 * LOOK);
+    expect(one.calls).toHaveLength(3);
+    await one.pass(GATE_READING.settlesMs * 4 + 4 * LOOK);
     expect(one.calls).toHaveLength(9);
     for (const call of one.calls) call.answer();
     await one.pass(0);
@@ -120,7 +132,7 @@ describe("a gate is asked for its count before every call", () => {
 
 describe("a try at a count of one to three", () => {
   it.each([1, 2, 3])("at %i one call goes; answered, the others go after it", async (count) => {
-    const one = world({ count });
+    const one = await waitedOut({ count });
     for (const name of ["a", "b", "c", "d"]) one.ask(name);
     await one.pass(2_000);
     expect(one.calls).toHaveLength(1);
@@ -131,7 +143,7 @@ describe("a try at a count of one to three", () => {
   });
 
   it.each([1, 2, 3])("at %i, not answered: none of the others is sent, and all are told", async (count) => {
-    const one = world({ count, aSecondLate: true });
+    const one = await waitedOut({ count, aSecondLate: true });
     for (const name of ["a", "b", "c", "d"]) one.ask(name);
     await one.pass(LOOK);
     one.calls[0]!.unsent();
@@ -151,7 +163,7 @@ describe("a try at a count of one to three", () => {
   });
 
   it("at three, with a call that is still written: that one could count too, so the next waits for it and is then told", async () => {
-    const one = world({ count: 3 });
+    const one = await waitedOut({ count: 3 });
     one.ask("a");
     one.ask("b");
     await one.pass(PERSON_GATE.reachedAfterMs + 6_000);
@@ -174,16 +186,78 @@ describe("a try at a count of one to three", () => {
   });
 });
 
+describe("when a try may go", () => {
+  /** Whether a call asked for now is sent; it ends unsent. */
+  const tried = async (one: ReturnType<typeof world>): Promise<boolean> => {
+    const before = one.calls.length;
+    one.ask("x");
+    await one.pass(GATE_READING.settlesMs);
+    if (one.calls.length === before) return false;
+    one.calls.at(-1)!.unsent();
+    await one.pass(0);
+    return true;
+  };
+
+  it("in an outage: at once after the first failure, two minutes after the second, half an hour after the third, and never at four", async () => {
+    const one = world();
+    expect([await tried(one), await tried(one), one.count()]).toEqual([true, true, 2]);
+    expect(await tried(one)).toBe(false);
+    await one.pass(SECOND_TRY - 3 * GATE_READING.settlesMs);
+    expect(await tried(one)).toBe(false);
+    await one.pass(2 * GATE_READING.settlesMs);
+    expect([await tried(one), one.count()]).toEqual([true, 3]);
+    await one.pass(THIRD_TRY - 3 * GATE_READING.settlesMs);
+    expect(await tried(one)).toBe(false);
+    await one.pass(2 * GATE_READING.settlesMs);
+    expect([await tried(one), one.count()]).toEqual([true, 4]);
+    await one.pass(50 * THIRD_TRY);
+    expect([await tried(one), one.count()]).toEqual([false, 4]);
+  });
+
+  it("the call kept back is told at once, not after a wait", async () => {
+    const one = world({ count: 3 });
+    one.ask("a");
+    await one.pass(0);
+    expect(one.ends).toEqual(["a kept back"]);
+  });
+
+  it("others' failures count too: the time runs from when the count was seen to grow", async () => {
+    const one = world({ count: 1 });
+    one.ask("a");
+    await one.pass(0);
+    one.calls[0]!.answer();
+    await one.pass(GATE_READING.settlesMs);
+    one.missed();
+    one.missed();
+    expect(await tried(one)).toBe(false);
+    one.missed();
+    expect(await tried(one)).toBe(false);
+    await one.pass(SECOND_TRY);
+    expect(await tried(one)).toBe(false);
+    await one.pass(THIRD_TRY);
+    expect([await tried(one), one.count()]).toEqual([true, 4]);
+  });
+
+  it("an answered call ends it: the next failure is a first one again", async () => {
+    const one = world({ count: 2 });
+    one.ask("a");
+    await one.pass(0);
+    one.calls[0]!.answer();
+    await one.pass(GATE_READING.settlesMs);
+    expect([await tried(one), await tried(one), await tried(one), one.count()]).toEqual([true, true, false, 2]);
+  });
+});
+
 describe("a gate with no place free", () => {
-  it("four calls wait in its queue, and no fifth goes there; when the first of ours is answered the next one goes", async () => {
+  it("three calls go there, two of them into its queue, and no fourth; when the first of ours is answered the next one goes", async () => {
     const one = world({ places: 10 });
     one.others(9);
     for (let at = 0; at < 9; at += 1) one.ask(String(at));
     await one.pass(10_000);
-    expect(one.calls.map(({ held }) => held)).toEqual([true, false, false, false]);
+    expect(one.calls.map(({ held }) => held)).toEqual([true, false, false]);
     one.calls[0]!.answer();
     await one.pass(LOOK);
-    expect(one.calls.map(({ held }) => held)).toEqual([true, true, false, false, false]);
+    expect(one.calls.map(({ held }) => held)).toEqual([true, true, false, false]);
     expect(one.ends).toEqual(["0 answered"]);
   });
 
@@ -226,9 +300,10 @@ describe("a vendor out of reach, however the calls fall", () => {
   for (const places of [10, 2, 1]) {
     for (const aSecondLate of [false, true]) {
       for (const [name, presses, apart] of [["one press", 1, 0], ["ten presses at once", 10, 0], ["ten presses, one every 700 ms", 10, 700], ["ten presses, one every 20 s", 10, 20_000]] as const) {
-        it.each([0, 300, 15_000])(`${name}, ${String(places)} place(s), the gate read ${aSecondLate ? "up to a second late" : "at once"}, each call failing after %i ms: never the fifth`, async (fails) => {
+        it.each([0, 300, 15_000])(`${name}, ${String(places)} place(s), the gate read ${aSecondLate ? "up to a second late" : "at once"}, each call failing after %i ms: never the fifth, and the gate keeps its last try`, async (fails) => {
           const one = await pressed(presses, apart, fails, aSecondLate, places);
-          expect(one.most()).toBeLessThanOrEqual(4);
+          // The last try is kept for half an hour later.
+          expect(one.most()).toBeLessThanOrEqual(3);
           expect(one.most()).toBeGreaterThan(0);
           // Nobody is left waiting.
           expect(one.ends.length).toBeGreaterThanOrEqual(9 * presses);

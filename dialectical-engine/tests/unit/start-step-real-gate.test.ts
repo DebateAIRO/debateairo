@@ -258,6 +258,8 @@ describe("a person's own presses with a vendor out of reach", () => {
   type Vendors = readonly RealGate[];
   /** The highest count each gate had after any call. */
   let most: Record<RealGate, number>;
+  /** The calls each gate was given that never reached its vendor. */
+  let missed: Record<RealGate, number>;
   let failed: number;
   let refused: number;
   /** One call as main.ts hands it to the guard, for the checks before the reading (their own code is not in the harness). */
@@ -291,12 +293,19 @@ describe("a person's own presses with a vendor out of reach", () => {
   const endOf = (events: readonly StartListsEvent[]): unknown => events.at(-1)?.event;
   beforeEach(() => {
     most = { anthropic: 0, deepinfra: 0 };
+    missed = { anthropic: 0, deepinfra: 0 };
+    const sent = gates.sent.bind(gates);
+    vi.spyOn(gates, "sent").mockImplementation(async (gate, model, reached) => {
+      if (!reached) missed[gate as RealGate] += 1;
+      await sent(gate, model, reached);
+    });
     failed = 0;
     refused = 0;
   });
 
   for (const [name, out] of [["every vendor", both], ["the vendor of most lists", ["deepinfra"]], ["the vendor of the checks and the plan", ["anthropic"]]] as const) {
-    for (const [how, presses] of [["one press", 1], ["ten presses, one after another", 10], ["ten presses in the same second", 10]] as const) {
+    for (const [how, presses] of [["one press", 1], ["five presses, one a minute", 5], ["five presses in the same second", 5], ["fifty presses, one a minute", 50],
+      ["fifty presses in the same second", 50]] as const) {
       it(`${name} out of reach, ${how}: no gate ever counts five, each stays open, every press ends, and with the vendor back the next one finds everything again`, async () => {
         for (const vendor of out) server.outOfReach.add(vendor);
         const all: StartListsEvent[][] = [];
@@ -306,7 +315,10 @@ describe("a person's own presses with a vendor out of reach", () => {
         expect(refused).toBeGreaterThan(0);
         for (const gate of both) {
           expect(await gates.figures(gate)).toEqual({ ...ACTIVE, count: most[gate] });
-          expect(most[gate]).toBeLessThanOrEqual(4);
+          // Only the presses of more than half an hour come to four.
+          const atMost = how === "fifty presses, one a minute" ? 4 : 3;
+          expect(most[gate]).toBeLessThanOrEqual(atMost);
+          expect(missed[gate]).toBeLessThanOrEqual(atMost);
           if (!out.includes(gate as never)) expect(most[gate]).toBe(0);
         }
         // Back: at a count of four a gate gets no call of a press until somebody else's was answered.
@@ -322,7 +334,47 @@ describe("a person's own presses with a vendor out of reach", () => {
     }
   }
 
-  for (const count of [1, 2, 3]) {
+  it("twenty-five minutes with every vendor out, a press each minute, and nobody else on the site: no gate comes to four, and the presses themselves find the vendors back", async () => {
+    for (const vendor of both) server.outOfReach.add(vendor);
+    for (let at = 0; at < 25; at += 1) { await press(at, both); vi.setSystemTime(Date.now() + MINUTE); }
+    expect(most).toEqual({ anthropic: 3, deepinfra: 3 });
+    server.outOfReach.clear();
+    let minutes = 0;
+    let events = await press(100, []);
+    while (events.filter((event) => event.event === "list" || event.event === "late_list").length < 5 && minutes < 60) {
+      vi.setSystemTime(Date.now() + MINUTE);
+      minutes += 1;
+      events = await press(100 + minutes, []);
+    }
+    expect(minutes).toBeLessThanOrEqual(30);
+    for (const gate of both) expect(await gates.figures(gate)).toEqual({ ...ACTIVE, count: 0 });
+  }, 300_000);
+
+  it("a gate at four with its vendor back: no press calls it, however long, until one call of anybody's is answered", async () => {
+    for (const gate of both) for (let call = 0; call < 4; call += 1) await gates.ordinary(gate, false);
+    for (let hour = 0; hour < 12; hour += 1) {
+      vi.setSystemTime(Date.now() + 60 * MINUTE);
+      expect((await press(hour, [])).at(-1)).toMatchObject({ event: "end", data: { reason: "NONE" } });
+    }
+    expect([server.asked(), server.unanswered()]).toEqual([0, 0]);
+    for (const gate of both) expect(await gates.figures(gate)).toEqual({ ...ACTIVE, count: 4 });
+    for (const gate of both) expect(await gates.ordinary(gate)).toBe("ANSWERED");
+    vi.setSystemTime(Date.now() + 5 * MINUTE);
+    await press(100, []);
+    expect([server.asked("ANGLES"), server.asked("LIST")]).toEqual([1, 5]);
+  }, 120_000);
+
+  for (const [vendor, lists] of [["anthropic", 4], ["deepinfra", 1]] as const) {
+    it(`${vendor} alone at four: the press gets its paths from the ${String(lists)} AI(s) of the other vendor, and nobody sees an error`, async () => {
+      for (let call = 0; call < 4; call += 1) await gates.ordinary(vendor, false);
+      const events = await press(1, []);
+      expect(events.filter((event) => event.event === "list" || event.event === "late_list")).toHaveLength(lists);
+      expect([events.some((event) => event.event === "none"), events.at(-1)]).toEqual([false, { event: "end", data: { reason: "DONE" } }]);
+      expect(await gates.figures(vendor)).toEqual({ ...ACTIVE, count: 4 });
+    }, 60_000);
+  }
+
+  for (const count of [1, 2]) {
     it(`a gate left at ${String(count)} by others, its vendor back: the press's own first call is the try, and all its calls go`, async () => {
       for (const gate of both) for (let call = 0; call < count; call += 1) await gates.ordinary(gate, false);
       vi.setSystemTime(Date.now() + MINUTE);

@@ -12,8 +12,11 @@ import { GATE_READING } from "./gates.js";
  *  - a gate that is stopped, whose window is shut, or that does not answer gets no call;
  *  - at a count of four none either: one more would stop the gate;
  *  - at one to three one call goes through as a try, and the others wait for how it ends: answered, the count is gone and all of them go;
- *    not answered, none of them does;
- *  - at none all of them go, but never so many beside each other that all of them failing could bring the count to five.
+ *    not answered, none of them does. Only an answered call sets a count back, so a gate must get a try, and it has only four: at one the
+ *    try goes at once, at two and at three only some time after the last failure (`tryAfterMs`), so that the presses of a whole outage
+ *    of half an hour do not use them up and leave the gate at four with its vendor back;
+ *  - at none all of them go, but never so many beside each other that all of them failing could bring the count to more than three: one press
+ *    at the start of an outage then leaves the gate its last try.
  *
  * A call that is not let through ends as one to a gate that is shut does (PreviewGateUnavailable): nothing sent, nothing paid, not sent again.
  * One book for all the presses of this process; the count is the gate's own, so it holds across restarts.
@@ -32,6 +35,10 @@ export type PersonGatePorts = Readonly<Partial<Record<PreviewGateName, PersonGat
 export const PERSON_GATE = Object.freeze({
   /** The highest count, with everything of ours that is out and could still fail by itself, at which one call more may go. */
   lastTryAt: 3,
+  /** The same for a gate that counts none. */
+  lastAtNone: 2,
+  /** How long after the last failure a try may go, at a count of one, two and three. */
+  tryAfterMs: Object.freeze([0, 120_000, 1_800_000] as const),
   /** A vendor that a call was sent to this long ago was reached (the gate gives up connecting after 15 s). */
   reachedAfterMs: 16_000,
   /** The longest a call waits in the gate's own queue for a place. */
@@ -49,12 +56,14 @@ export const PERSON_GATE = Object.freeze({
  * queue then is sent after, and counts again. `heldAt`: when a reading of the gate showed that ours are held and none is in the queue.
  */
 type Out = { readonly since: number; heldAt: number | null; gone: boolean };
-/** One gate, as this process knows it: its own calls that are out, and when its last ones ended. */
+/** One gate, as this process knows it: its own calls that are out, when its last ones ended, and its count with the time of its last failure. */
 interface Book {
   readonly out: Set<Out>;
   unsent: number;
   unsentAt: number | null;
   answeredAt: number | null;
+  counted: Readonly<{ count: number; since: number }> | null;
+  readAt: number;
 }
 
 const WAIT = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
@@ -62,7 +71,7 @@ const WAIT = (ms: number): Promise<void> => new Promise((resolve) => { setTimeou
 export function createPersonGates(ports: PersonGatePorts, pause: (ms: number) => Promise<void> = WAIT, now: () => number = () => Date.now()): PersonGates {
   const books = new Map<PreviewGateName, Book>();
   const bookOf = (gate: PreviewGateName): Book => {
-    const kept = books.get(gate) ?? { out: new Set(), unsent: 0, unsentAt: null, answeredAt: null };
+    const kept = books.get(gate) ?? { out: new Set(), unsent: 0, unsentAt: null, answeredAt: null, counted: null, readAt: 0 };
     books.set(gate, kept);
     return kept;
   };
@@ -75,6 +84,22 @@ export function createPersonGates(ports: PersonGatePorts, pause: (ms: number) =>
     }
     if (state === undefined || state.provider !== gate || state.state !== "active" || !state.windowOpen) throw new PreviewGateUnavailable();
     return state;
+  };
+  /**
+   * Whether it is too soon after the last failure for a try. A failure of ours has its own time. A count seen to grow by others' calls grew
+   * just now; of one found there the first time nobody knows the age, and it is taken as old enough for the second try and not for the third.
+   */
+  const tooSoon = (book: Book, count: number, asked: number): boolean => {
+    const ours = book.unsentAt !== null && book.unsentAt >= book.readAt ? book.unsentAt : null;
+    book.readAt = asked;
+    if (count === 0) {
+      book.counted = null;
+      return false;
+    }
+    if (ours !== null) book.counted = Object.freeze({ count, since: ours });
+    else if (book.counted === null) book.counted = Object.freeze({ count, since: now() - PERSON_GATE.tryAfterMs[1] });
+    else if (book.counted.count !== count) book.counted = Object.freeze({ count, since: now() });
+    return now() - book.counted.since < PERSON_GATE.tryAfterMs[count - 1]!;
   };
   /** Whether a reading made now may still be from before `at`. */
   const unsettled = (at: number | null): boolean => at !== null && now() - at < GATE_READING.settlesMs;
@@ -102,17 +127,19 @@ export function createPersonGates(ports: PersonGatePorts, pause: (ms: number) =>
       signal?.throwIfAborted();
       // One of ours failed during the reading: it may not be in it.
       if (book.unsent !== unsent) continue;
+      const early = tooSoon(book, count, asked);
       for (const one of book.out) if (one.gone && reached(one)) book.out.delete(one);
       // All of ours that are held together count once, also those whose vendor answers with a refusal later on; every other one by itself.
       const open = [...book.out].filter((one) => !reached(one)).length;
       const apart = [...book.out].filter((one) => one.heldAt === null && !reached(one)).length;
       const worst = count + apart + (apart < book.out.size ? 1 : 0);
       if (count === 0) {
-        if (worst <= PERSON_GATE.lastTryAt) break;
+        if (worst <= PERSON_GATE.lastAtNone) break;
       } else if (!unsettled(book.answeredAt)) {
         if (found !== null && count > found.count) throw new PreviewGateUnavailable();
         found ??= Object.freeze({ count, at: now() });
-        if (open === 0 && worst <= PERSON_GATE.lastTryAt) break;
+        if (early && book.out.size === 0) throw new PreviewGateUnavailable();
+        if (!early && open === 0 && worst <= PERSON_GATE.lastTryAt) break;
         if (now() - found.at >= PERSON_GATE.tryWaitMs) throw new PreviewGateUnavailable();
       }
       if (now() - began >= PERSON_GATE.waitMs) throw new PreviewGateUnavailable();

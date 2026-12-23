@@ -307,6 +307,18 @@ describe("the lists, the cut and the one merge", () => {
     expect(card!.startReady).toBe(true);
   });
 
+  it("the check could not be asked: the AIs are busy, Start may be pressed, and Back then Next with the same words asks again", async () => {
+    await mount();
+    await emit({ event: "none", data: { reason: "CHECK_UNAVAILABLE" } }, { event: "end", data: { reason: "NONE" } });
+    expect([card!.phase, card!.noneReason, card!.noneLine, card!.startReady]).toEqual(["NONE", "CHECK_UNAVAILABLE", "BUSY", true]);
+    const before = server.lists.length;
+    await rerender({ active: false });
+    expect(server.lists).toHaveLength(before);
+    await rerender({ active: true });
+    expect(server.lists).toHaveLength(before + 1);
+    expect(card!.phase).toBe("CHECKING");
+  });
+
   it("a merge that never answers: NONE after the page's merge wait, TOO_SLOW, the reading aborted", async () => {
     vi.useFakeTimers();
     await mount();

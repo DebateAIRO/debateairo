@@ -103,7 +103,7 @@ export const START_PAGE_WAITS = Object.freeze({
 
 export type StartCardPhase = "OFF" | "IDLE" | "CHECKING" | "LANGUAGE_CHOICE" | "READING" | "MERGING" | "READY" | "NONE" | "REFUSED" | "STALE";
 /** Why the list is missing, as one line (choose-f11, choose-f3). */
-export type StartNoneLine = "PASSING" | "NOT_OFFERED" | "QUOTA" | "OFFLINE" | "SIGNED_OUT" | "TOO_SLOW";
+export type StartNoneLine = "PASSING" | "NOT_OFFERED" | "QUOTA" | "OFFLINE" | "SIGNED_OUT" | "TOO_SLOW" | "BUSY";
 
 export type V4StartCardState = Readonly<{
   phase: StartCardPhase;
@@ -390,11 +390,15 @@ function writingWith(plan: PathPlan, key: string, members: string): boolean {
   return path !== undefined && combineMembersKey(pathPlanCombineMembers(path)) === members;
 }
 
-/** The server's reason as the card's one line: not offered here, the quota used up, too slow, or a passing fault. */
+/**
+ * The server's reason as the card's one line: not offered here, the quota used up, too slow, the AIs that check the question busy (Start asks
+ * the same check, so the line may not promise that Start works), or a passing fault.
+ */
 function noneLineOf(reason: StartStepNoneReason): StartNoneLine {
   if (reason === "OFF" || reason === "NOT_ASKED") return "NOT_OFFERED";
   if (reason === "POOL_EMPTY") return "QUOTA";
   if (reason === "DEADLINE") return "TOO_SLOW";
+  if (reason === "CHECK_UNAVAILABLE") return "BUSY";
   return "PASSING";
 }
 
@@ -834,7 +838,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
 
   // Effects read primitives only. A new read line stops the old reading; the line is read once, when active with the step on.
   // read-f1: a stale reading is read again when the page makes the hook inactive and then active with the same line (Back,
-  // then Next): the only way the same line is read again.
+  // then Next), and so is one whose check found the AIs busy: the only ways the same line is read again.
   const away = useRef(false);
   useEffect(() => {
     if (readingRef.current !== null && readingRef.current.line !== questionLine) {
@@ -855,7 +859,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
       }
       return;
     }
-    if (back && readingRef.current?.phase === "STALE") stop();
+    if (back && (readingRef.current?.phase === "STALE" || (readingRef.current?.phase === "NONE" && readingRef.current.noneLine === "BUSY"))) stop();
     const going = runRef.current?.goOn ?? null;
     if (going !== null) {
       goOn(runRef.current!, going);
