@@ -13,7 +13,7 @@ import type { PostgresAskApplication } from "@debateai/api";
 import type { PersonWindow } from "@debateai/budget";
 import { PublicDebateSchema, type AskRequest, type Session } from "@debateai/contract";
 import { ContentCipher, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, loadKek } from "../../packages/crypto/src/index.js";
-import { configureContentEncryption, contentCipherFor, EntitlementRepository, migrate, PostgresPublicTreeRepository, ProviderProbeRepository,
+import { configureContentEncryption, contentCipherFor, crossAccountPool, EntitlementRepository, migrate, PostgresPublicTreeRepository, ProviderProbeRepository,
   RunWaitRepository } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
 import { parsePreviewProviderTestConfig, previewModelRow, type PreviewGateRemaining, type PreviewGateState } from "@debateai/providers";
@@ -33,7 +33,7 @@ const FACTS = { facts: [], residualObjections: [], badges: [], conditionMarks: [
   buildsOnPrevious: { value: false, answerRef: null }, memoryDisclosure: null } as const;
 const GLM = "zai-org/GLM-5.3-Flash";
 const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
-const CONFIG = parsePreviewProviderTestConfig(JSON.stringify({ deployment: "v3-preview", free_model_ids: [GLM, DEEPSEEK], requested_thinking_level: "high",
+const CONFIG = parsePreviewProviderTestConfig(JSON.stringify({ deployment: "v3-preview", free_model_ids: [GLM, DEEPSEEK], premium_model_ids: [GLM, DEEPSEEK], requested_thinking_level: "high",
   budget_socket: "/run/debateai-v3-preview/provider-budget.sock", scope_id: "waiting-for-ais-fixture" }))!;
 const ADDRESSES = [GLM, DEEPSEEK].map((model) => ({ providerRef: `fixture:${model}`, maker: previewModelRow(model)!.maker, model }));
 
@@ -60,17 +60,22 @@ const stateOf = (): PreviewGateState => ({ provider: GATE, state: world.halted ?
     today_undelivered: 0, undelivered_streak: 0, today_vendor_cost_unreported: 0, vendor_cost_unreported_streak: 0, unsent_streak: world.count, in_flight: 0 } });
 /** One health check of one AI, as a Start or a pickup sends it: the gate counts it when it never reaches the company. */
 async function check(model: string): Promise<boolean> {
+  // Each check at its own moment, so the newest is never in doubt.
+  now = new Date(now.getTime() + 1);
   world.asked.push(model);
   const up = !world.down.has(model) && !world.halted;
   if (!world.halted) world.count = up ? 0 : world.count + 1;
   if (world.count >= 5) world.halted = true;
   const address = ADDRESSES.find((entry) => entry.model === model)!;
-  await new ProviderProbeRepository(database.pool).record({ probeEvidenceRef: randomUUID(), providerRef: address.providerRef, maker: address.maker,
+  await new ProviderProbeRepository(crossAccountPool(pools.runtime, "X37")).record({ probeEvidenceRef: randomUUID(), providerRef: address.providerRef, maker: address.maker,
     state: up ? "HEALTHY" : "ABSENT", modelId: up ? model : null, failureCode: up ? null : "PROVIDER_PROBE_TIMED_OUT", probedAt: now });
   return up;
 }
-/** What the runner does first with a started run: each AI of its panel once. */
-const pickup = async (): Promise<void> => { for (const { model } of ADDRESSES) await check(model); };
+/** What the runner does first with a started run, a second after its start: each AI of its panel once. */
+const pickup = async (): Promise<void> => {
+  now = new Date(now.getTime() + 1_000);
+  for (const { model } of ADDRESSES) await check(model);
+};
 const TERMS = Object.freeze({ roleModels: { answerWriter: GLM, answerChecker: DEEPSEEK, storyteller: GLM, storyChecker: DEEPSEEK }, roleProviderRefs: [], storyRounds: 2,
   callOutputTokens: { debate: 8192, storyteller: 32_768, storytellerRetry: 65_536, storyChecker: 8192 }, maxCooldownHoldsPerRun: 1 });
 const ROOM: PreviewBudgetGateSettings = Object.freeze({ ...TERMS, askProbeModelIds: [], readUnfinishedRuns: async () => [], termsForVersion: async () => TERMS,
@@ -128,7 +133,7 @@ function api(release: string, input: WaitingLineApiInput = {}): PostgresAskAppli
   looks.set(release, known);
   return waitingLineApi(pools, { release, now: () => now, month }, { ...input, extra: {
     previewProviderTestConfig: CONFIG, previewAsksOpen: true, previewBudgetGate: ROOM, waitingAis: known,
-    roleRotation: { readCounts: async () => ({ debates: 0, byModel: new Map() }) as never },
+    roleRotation: { readCounts: async () => ({}) as never },
     resolveDiscoveredPanel: async (models = []) => {
       const up: string[] = [];
       for (const model of models) if (await check(model)) up.push(model);
@@ -255,7 +260,7 @@ describe("0281: a debate whose AIs cannot be reached waits for them and starts o
     const [ana, bo] = [await account(), await account()];
     world.down.add(DEEPSEEK).add(GLM);
     const { run_ref: run } = await press(ana);
-    later(180);
+    later(25 * 60);
     await othersAreAnswered();
     expect(await new RunWaitRepository(pools.runtime).siteLineBlocking(now)).toBe(false);
     expect(await press(bo)).toMatchObject({ status: "QUEUED" });
@@ -310,7 +315,7 @@ describe("0281: what the waker may do at a gate", () => {
     expect(started).toHaveLength(1);
     await pickup();
     expect(await tick()).toHaveLength(1);
-    expect(waiting.every((run) => run.length > 0)).toBe(true);
+    expect(await Promise.all(waiting.map(waits))).toEqual([false, false]);
     expect(world.halted).toBe(false);
   });
 
@@ -352,7 +357,7 @@ describe("0281: what changed while it waited", () => {
     expect(await tick()).toEqual([run]);
   });
 
-  it("an upload: a waiting debate and a waiting dig start in the new release as the same runs once the AIs are back; undone before that, the old one has them", async () => {
+  it("an upload: a waiting debate and a waiting dig start in the new release as the same runs once the AIs are back, and the debate that ran through it is as it was", async () => {
     const [ana, bo, cy] = [await account(), await account(), await account()];
     const parked = (await press(cy)).run_ref;
     world.down.add(DEEPSEEK).add(GLM);
@@ -362,9 +367,14 @@ describe("0281: what changed while it waited", () => {
     expect(await tick(NEW)).toEqual([]);
     expect([await forAis(debate), await forAis(dig)]).toEqual(["BUSY", "BUSY"]);
     await othersAreAnswered();
-    expect([...await tick(NEW)].sort()).toEqual([debate, dig].sort());
-    expect(await one<string>("SELECT identity.run_release_now($1) AS value", [dig])).toBe(NEW);
-    // The debate that ran through it is as it was.
+    // One at a look: the second waits for what the first one's checks say, so no gate is asked more than it can lose.
+    // They began to wait at one moment here, so either may be first.
+    const first = await tick(NEW);
+    expect(first).toHaveLength(1);
+    expect(await tick(NEW)).toEqual([]);
+    await pickup();
+    expect([...first, ...await tick(NEW)].sort()).toEqual([debate, dig].sort());
+    for (const run of [debate, dig]) expect(await one<string>("SELECT identity.run_release_now($1) AS value", [run])).toBe(NEW);
     expect([await one<string>("SELECT identity.run_release_now($1) AS value", [parked]), (await jobs(parked)).length]).toEqual([OLD, 1]);
   });
 

@@ -260,7 +260,7 @@ describe("the AIs of this release", () => {
       probe_evidence_ref: WAITING_PANEL_EVIDENCE, probed_at: site.now.toISOString() }]);
   });
 
-  it("the room looks at a run whose AIs are still away as a whole every ten minutes, well inside the hour its reason names", () => {
+  it("the room looks at a run whose AIs are still away as a whole every ten minutes, well inside the time its reason names", () => {
     const { ais, room, site } = arrange();
     const due = (ago: number) => ais.pass(room).wholeLookDue(new Date(site.now.getTime() - ago));
     expect([ais.pass(room).wholeLookDue(null), due(10 * MINUTE), due(10 * MINUTE - 1)]).toEqual([true, true, false]);

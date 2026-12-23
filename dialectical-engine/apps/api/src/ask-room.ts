@@ -90,10 +90,11 @@ export class AskWaitingLimitError extends TypedDomainError {
 
 /**
  * How long a run that waits for AIs tells the line its own person's wait lasts (0083's PERSON reason with its next look). It is written
- * again well before it passes, so no release's line ever takes the run for one whose wait may be over. A release from before 0281 that
- * takes the site over finds an ordinary waiting run and starts it at that look.
+ * again long before it passes, and the line of this release never reads it. A release from before 0281 does, when an upload is undone: once
+ * it has passed, that release holds everybody's new debates back until the run starts. So it is a whole day. (An hour after the reason was
+ * last written that release also looks at the run each minute, whatever the time says, and asks the AIs to do it.)
  */
-const AIS_WAIT_RECHECK_MS = 3_600_000;
+const AIS_WAIT_RECHECK_MS = 86_400_000;
 
 /** Both, for whoever says or proves them. */
 export const AIS_WAIT = Object.freeze({ perPerson: WAITING_FOR_AIS_PER_PERSON, recheckMs: AIS_WAIT_RECHECK_MS });

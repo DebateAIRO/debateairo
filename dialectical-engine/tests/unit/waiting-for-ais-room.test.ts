@@ -60,6 +60,8 @@ function arrange(input: { spent?: number; daySpent?: number; mine?: readonly Wai
 
 describe("a question whose AIs cannot be reached", () => {
   it("takes a place in line that names its own person's next look, never the site, and is marked", async () => {
+    // A day: a release from before this, after an undone upload, neither asks the AIs for it nor holds others back for it until then.
+    expect(AIS_WAIT.recheckMs).toBe(86_400_000);
     for (const waitsForAis of ["BUSY", "ONE_COMPANY"] as const) {
       const { ask, written } = arrange();
       expect(await ask(waitsForAis)).toEqual({ kind: "WAIT", waitsForAis });
