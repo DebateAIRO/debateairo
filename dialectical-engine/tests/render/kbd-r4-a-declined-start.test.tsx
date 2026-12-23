@@ -527,14 +527,15 @@ describe("step 1's \"Just answer it\" after the reading step", () => {
     expect(lane()?.startCheck).toBeUndefined();
     expect(lane()?.startPaths).toBeUndefined();
   }
-  /** Typed words, then Next: step 2 is open and its reading was asked for. */
+  /** Typed words, then Next: step 2 is open and its question check was asked for (the reading's first call; the lists wait for "Show me the paths"). */
   async function nextWith(words: string): Promise<void> {
     await mount();
     await typeQuestion(words);
     await click(host!.querySelector<HTMLButtonElement>(".a4AskActions .a4StartBarNext")!);
     await agreeIfAsked();
     expect(onStepTwo()).toBe(true);
-    expect(server.lists).toHaveLength(1);
+    expect(server.checks).toHaveLength(1);
+    expect(server.lists).toEqual([]);
   }
   const first = { busy: [CATALOG["v4.askError.aisBusy"]], held: `${CATALOG["v4.oneCompany.ask.title"]}${CATALOG["v4.oneCompany.ask.body"]}` };
   const after = { busy: [CATALOG["v4.askError.aisBusyAtStart"]], held: `${CATALOG["v4.oneCompany.ask.title"]}${CATALOG["v4.oneCompany.ask.bodyAtStart"]}` };
@@ -585,7 +586,7 @@ describe("step 1's \"Just answer it\" after the reading step", () => {
   it.each([["busy", BUSY], ["held", HELD]] as const)("step 2's Start after a reading that ended before its check (%s): the short lines there too", async (kind, refusal) => {
     server.createDebate.mockRejectedValueOnce(refusal());
     await nextWith(Q);
-    await act(async () => { server.lists[0]!.onEvent({ event: "none", data: { reason: "CHECK_UNAVAILABLE" } }); });
+    await act(async () => { server.checks[0]!.onEvent({ event: "none", data: { reason: "CHECK_UNAVAILABLE" } }); });
     await settle();
     await press(startButton());
     await agreeIfAsked();

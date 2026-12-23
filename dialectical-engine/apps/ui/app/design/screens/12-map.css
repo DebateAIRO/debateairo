@@ -965,7 +965,6 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBa
 .m4EndGameAsked{margin:0;overflow-wrap:anywhere;color:var(--text-2)}
 .m4EndGame{display:flex;flex-direction:column;gap:14px;min-width:0}
 .m4EndGameTitle{font-size:1.5rem;line-height:1.25}
-.m4EndGame [data-end-game-row]:focus:not(:focus-visible){outline:none}
 .m4EndGameTitle .m4ResultFold{min-height:44px}
 .m4EndGameBasis,.m4EndGameSite{min-width:0;text-align:start}
 .m4EndGameMark{display:block;font-weight:600;color:var(--text-2);text-align:start;overflow-wrap:anywhere}

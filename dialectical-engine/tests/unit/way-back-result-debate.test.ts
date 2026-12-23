@@ -34,7 +34,6 @@ const SHARED_SHAPES = {
   InvestigationReportAnswerSchema: [InvestigationReportAnswerSchema, "97ead50dc2f6b23f"],
   InvestigationReportStorySchema: [InvestigationReportStorySchema, "590176a756242afc"],
   InvestigationReportSourceSchema: [InvestigationReportSourceSchema, "2964f88c1dadf97a"],
-  InvestigationReportPathSchema: [InvestigationReportPathSchema, "ecfe0e2543eb56a6"],
   PathTextSchema: [PathTextSchema, "12bbedeaab611342"],
   PointOfViewVerdictSchema: [PointOfViewVerdictSchema, "d5552f18e3d253df"],
   TrustWordSchema: [TrustWordSchema, "26b975d1ba98d0f0"],
@@ -50,6 +49,10 @@ const RESULT: DebateResult = Object.freeze({ parts: [{ heading: "Ingredients", l
 describe(`the way back to ${wayBack.WAY_BACK_RELEASE}: the shapes it shares with this release are unchanged`, () => {
   it.each(Object.entries(SHARED_SHAPES))("%s", (_name, [schema, digest]) => {
     expect(digestOf(schema)).toBe(digest);
+  });
+
+  it("a report's path is no longer shared (a point may hold a grey mark here): the copy it is read by is that release's own", () => {
+    expect(digestOf(wayBack.InvestigationReportPathSchema)).toBe("ecfe0e2543eb56a6");
   });
 
   it("the limits and lists its shapes are built from are its own", () => {
@@ -77,6 +80,17 @@ describe(`the way back to ${wayBack.WAY_BACK_RELEASE}: what a result debate stor
     const content = { v: 1, answer: { segments: ["Bake it at 180 degrees."] }, story: null, sources: [], shortened: false };
     expect(wayBack.InvestigationReportContentSchema.safeParse(content).success).toBe(true);
     expect(wayBack.InvestigationReportContentSchema.safeParse({ ...content, result: RESULT }).success).toBe(false);
+  });
+
+  // A grey mark comes only from a check by the writer's own company (0275), and no step of the runner asks for one yet: until one does, no
+  // stored report holds a mark. The second half is the gap that opens the day one does.
+  it("a report's points without a grey mark are the release before's; one that holds a mark is refused there", () => {
+    const pathWith = (point: object) => ({ line: "Bake it slowly.", summary: null, fate: null, level: 0,
+      points: [{ text: "A slow oven keeps it soft.", trust: null, side: "for", sources: [], ...point }] });
+    const contentWith = (point: object) => ({ v: 1, answer: { segments: ["Bake it at 180 degrees."] }, story: null, sources: [], shortened: false,
+      paths: [InvestigationReportPathSchema.parse(pathWith(point))] });
+    expect(wayBack.InvestigationReportContentSchema.safeParse(contentWith({})).success).toBe(true);
+    expect(wayBack.InvestigationReportContentSchema.safeParse(contentWith({ mark: "SAME_COMPANY_AGREED" })).success).toBe(false);
   });
 
   it("a path's answer so far without settled (what 0160 keeps) is the release before's; with settled it is refused, so settled is kept beside it", () => {
