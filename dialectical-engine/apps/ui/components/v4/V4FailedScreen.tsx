@@ -120,7 +120,7 @@ export function V4FailedScreen({
   // A debate stopped at its first pickup because only one company's AIs could be reached: its own sentence, whatever else the read says.
   const ownSentence = dig === null ? ownFailureSentence(run.terminal_reason, catalog) : null;
   const reason = dig !== null
-    ? digFailureMessage(run.terminal_reason, catalog, keepsFailing)
+    ? digFailureMessage(run.terminal_reason, catalog, keepsFailing, dig.backHref !== null)
     : ownSentence ?? (questionKeepsFailing || questionEnded
       ? keepsFailingReason(run.terminal_reason, catalog)
       : continuing ? continuingReason(run.terminal_reason, catalog) : null)
