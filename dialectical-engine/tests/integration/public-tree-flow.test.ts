@@ -5679,10 +5679,13 @@ async function delegate(): Promise<Actor> {
       await correct(one, "/answer/summary_segments/0/text", "Corrected words");
     }
     expect((await page(health.ref)).end_game).toMatchObject({ harm: true, corrected: { answer: ["Corrected words"] } });
+    expect((await page(recipe.ref)).end_game).toMatchObject({ corrected: { answer: ["Corrected words"] } });
     await sixMonths(health, recipe);
     // The one change of a page its mark (0276) does not tell: the end game leaves with the purge, and that mark knows nothing of 0278's
     // rows. A page that stood open through the clean-up keeps what it shows until its next read. Known, and nothing else differs.
     await expect(page(health.ref)).rejects.toThrow("LIVE_MARK_STOOD_STILL: the page reads differently (advice_line, end_game, reports)");
+    await expect(page(recipe.ref)).rejects.toThrow("LIVE_MARK_STOOD_STILL: the page reads differently (end_game, reports)");
+    // So both are read here without the watcher (`page` compares the mark; this read does not).
     const read = async (ref: string): Promise<PublicDebate> => (await application().readPublicDebate(ref))!;
     for (const one of [health, recipe]) {
       expect([...(await storedPiecesOf(one.ref)).keys()]).toEqual(["advice"]);
