@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -9,6 +12,7 @@ import { V4EndGameCard, V4EndGameDetails } from "../../apps/ui/components/v4/V4E
 import { END_GAME_FOLD_LINES, v4EndGameOf, type V4EndGame } from "../../apps/ui/lib/v4/endGameModel.js";
 import * as storyFixtures from "../../apps/ui/lib/v3/storyFixture.js";
 import { createSeed, END_GAME_FAILED, END_GAME_SCENES, endGameAnswerOf, endGameFailedRunOf } from "../../tools/v4-mock-api/seed.js";
+import { correctedGame } from "../support/end-game-corrected.js";
 import { advance, buttonNamed, CATALOG, click, harness, mountMap, page, resetHarness, seededAnswer, seededStory, settle, text, unmountMap } from "./v4-debate-harness.js";
 
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
@@ -469,7 +473,7 @@ describe("the card on its own", () => {
     expect(flat(template)).toContain("Corrected by our team");
     expect(flat(template)).toContain("Because it is safer.");
     expect(flat(template)).toContain(CATALOG["v4.result.notAdvice"]);
-    expect(template.querySelector("button, h2, [data-end-game-mark], [data-end-game-note]")).toBeNull();
+    expect(template.querySelector("button, h2:not(.sr), [data-end-game-mark], [data-end-game-note]")).toBeNull();
     // The page does not know what was asked for, nor the pages it builds on: it says neither, and never "own knowledge" in their place.
     expect(template.querySelector("[data-end-game-asked]")).toBeNull();
     expect(flat(template)).not.toContain(CATALOG["v4.endGame.askedFor"]!.split("{what}")[0]!.trim());
@@ -478,6 +482,35 @@ describe("the card on its own", () => {
     // With no title and nothing asked for, the card is named by the team's line.
     const named = card(template).getAttribute("aria-labelledby")!;
     expect(flat(template.querySelector(`[id="${named}"]`))).toBe("Corrected by our team");
+  });
+
+  it("one the team corrected has a heading for screen readers only: what a sighted person reads is as it was, mark for mark", () => {
+    const drawnOf = (harm: boolean): HTMLElement => {
+      const game = v4EndGameOf(correctedGame(harm), "en", CATALOG)!;
+      const template = document.createElement("div");
+      template.innerHTML = renderToStaticMarkup(<>{cardFor(game)}<V4EndGameDetails game={game} catalog={CATALOG} /></>);
+      return template;
+    };
+    // BEFORE: these two cards' digests from the code before the heading was drawn.
+    const before = ["ce5d2de59929e228bf8146a597c3b3c67b328bc85593bba07e8dd7524aed9007", "d906387e79b5312b6c80d998ed75a9fd6237c97ad3156f1e2611653290868836"];
+    const now: string[] = [];
+    const drawnHeadings: number[] = [];
+    for (const harm of [true, false]) {
+      const template = drawnOf(harm);
+      const headings = [...template.querySelectorAll("h1, h2, h3, h4, h5, h6")];
+      for (const heading of headings) {
+        expect([heading.tagName, heading.className, flat(heading)]).toEqual(["H2", "sr", CATALOG["v4.mainAnswer.title"]]);
+        heading.remove();
+      }
+      const markup = template.innerHTML.replace(/«[^»]*»|:R[0-9a-zA-Z_]*:|:r[0-9a-zA-Z_]*:|_R_[0-9a-zA-Z_]*_/gu, "ID");
+      now.push(createHash("sha256").update(markup, "utf8").digest("hex"));
+      drawnHeadings.push(headings.length);
+    }
+    expect(now).toEqual(before);
+    expect(drawnHeadings).toEqual([1, 1]);
+    // Hidden from sight by the site's own rule, which stays in the page for a screen reader (never display:none).
+    expect(readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/app.css"), "utf8"))
+      .toMatch(/^\.sr\{position:absolute;width:1px;height:1px;[^}]*overflow:hidden;clip:rect\(0 0 0 0\)/mu);
   });
 
   it("nothing open, nothing set aside: only why this version", () => {

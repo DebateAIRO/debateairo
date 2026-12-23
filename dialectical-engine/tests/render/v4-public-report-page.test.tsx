@@ -10,6 +10,7 @@ import v4English from "../../apps/ui/messages/en/v4.json" with { type: "json" };
 import { PUBLIC_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 import { END_GAME_SCENES } from "../../tools/v4-mock-api/seed.js";
 import { ADVICE, correctedGame, reasonsCorrectedGame } from "../support/end-game-corrected.js";
+import { skipsALevel } from "../support/heading-order.js";
 
 /*
  * The full report of a public debate, for everyone: the newest report in full (the owner's report document: its answer, what would change
@@ -208,6 +209,10 @@ describe("a report whose answer is the thing the person asked for", () => {
       // The report has its own part "What is still open"; the thing's card and what stands under it say nothing of the kind.
       expect([...node.querySelectorAll("[data-end-game], .rp-endGame")].map(flat).join(" ")).not.toContain("still open");
       expect(node.querySelector("[data-end-game-asked], [data-end-game-mark], [data-end-game-open]")).toBeNull();
+      // The card has no title: its one heading is for screen readers only, and the report skips no heading level (the list of earlier reports
+      // stands beside it, before its h1, on every public report that has one).
+      expect([...node.querySelectorAll("section[data-end-game] h2")].map((heading) => [heading.className, flat(heading)])).toEqual([["sr", V4["v4.mainAnswer.title"]]]);
+      expect(skipsALevel(node.querySelector("article[data-public-report-page]")!)).toBe(false);
     });
   }
 

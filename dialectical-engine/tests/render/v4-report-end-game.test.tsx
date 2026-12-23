@@ -203,6 +203,8 @@ describe("a report of a public debate whose page the team corrected", () => {
       expect(flat(body.querySelector("[data-report-answer-text] h3"))).toBe(CATALOG["v4.report.answerHeading"]);
       expect(sectionOrder(body)).toEqual(["end game", "paths", "story", "sources"]);
       expect(skipsALevel(body)).toBe(false);
+      // The card has no title: its one heading is for screen readers only.
+      expect([...card.querySelectorAll("h2")].map((heading) => [heading.className, flat(heading)])).toEqual([["sr", CATALOG["v4.mainAnswer.title"]]]);
     });
   }
 

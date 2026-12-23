@@ -269,10 +269,17 @@ describe("the thing the person asked for, on a public page", () => {
     return { ...base, branches: { ...base.branches!, paths: base.branches!.paths.map((path, at) => (at === 0 ? { ...path, settled: SETTLED.join("\n") } : path)) } } as PublicDebate;
   };
 
-  // KNOWN FAULT, not wanted behaviour: a corrected card has no title, so no h2 stands before the h3 of an earlier answer in the fold under it, and
-  // the page goes from its h1 to an h3. This turns red once that is put right: make it a plain `it` then, and drop the exception below.
-  it.fails("one the team corrected skips no heading level, its earlier answers included", async () => {
-    expect(skipsALevel(await mount(debateWith({ end_game: correctedGame(false) })), 1)).toBe(false);
+  // It has no title to be a heading, so it carries one only a screen reader finds, as an ordinary answer with no headline does.
+  it("one the team corrected skips no heading level, with an earlier answer under it and with none", async () => {
+    const { main_answer_update: _update, ...once } = publicReadsDebate();
+    for (const [base, earlier] of [[publicReadsDebate(), 1], [once as PublicDebate, 0]] as const) {
+      const page = await mount(debateWith({ end_game: correctedGame(false) }, base));
+      expect(page.querySelectorAll(".m4AnswerEarlier h3")).toHaveLength(earlier);
+      expect(skipsALevel(page, 1), `${String(earlier)} earlier`).toBe(false);
+      expect([...page.querySelectorAll("section[data-end-game] h2")].map((heading) => [heading.className, flat(heading)])).toEqual([["sr", V4["v4.mainAnswer.title"]]]);
+      await act(async () => root?.unmount());
+      page.remove();
+    }
   });
 
   for (const harm of [true, false]) {
@@ -292,11 +299,8 @@ describe("the thing the person asked for, on a public page", () => {
       expect(lines).toHaveLength(4);
       for (const line of lines) expect(line.getAttribute("data-ai-generated"), flat(line)).toBe("true");
       // The section still has a heading a screen reader finds, and no level is skipped under the page's own h1 (the debate's head, outside this).
-      // The earlier answers' fold is looked at apart, in the known fault below.
       expect(page.querySelector("[data-public-answer-first] h2")).not.toBeNull();
-      const besideHistory = page.cloneNode(true) as Element;
-      besideHistory.querySelector("[data-end-game-history]")!.remove();
-      expect(skipsALevel(besideHistory, 1)).toBe(false);
+      expect(skipsALevel(page, 1)).toBe(false);
       // What the paths decide and settled belongs to the thing as it was written, which staff's page does not show: nowhere on the whole page,
       // not on the path's card on the map, and not once that path is opened.
       const first = debate.branches!.paths[0]!.path_id;
