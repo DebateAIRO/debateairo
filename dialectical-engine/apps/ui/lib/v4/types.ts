@@ -184,6 +184,8 @@ export type V4Path = Readonly<{
   positionRef?: string;
   /** W4-6: what digs did to this path (Answer.path_rewrites); absent when no dig rewrote it or changed anything below it. */
   rewrites?: V4PathRewrites;
+  /** The digs of this path that only the writer's own company stands behind, by their runs (lib/v4/sameCompanyDig.ts). Absent when none. */
+  sameCompanyDigs?: readonly string[];
   /** Only AIs from one company wrote this path's debate: its own word is never a sure one (lib/v4/trust.ts), and its lines say so plainly. */
   oneCompany?: true;
   /**

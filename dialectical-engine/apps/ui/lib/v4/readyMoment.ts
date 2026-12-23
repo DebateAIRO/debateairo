@@ -1,7 +1,7 @@
 import { DIG_LEVEL_MAX, DIG_SUGGESTIONS_WATCH_MS, webRanOnFree, type Answer, type PathRewrite } from "@debateai/contract";
 import { selectionForChange } from "./changes.js";
-import { restsOnSameCompanyOnly } from "./mapLooks.js";
 import { rewriteByDig } from "./mapModel.js";
+import { isSameCompanyRewrite, restsOnSameCompanyOnly } from "./sameCompanyDig.js";
 import type { V4Change, V4Map, V4Path, V4Selection } from "./types.js";
 
 /*
@@ -34,7 +34,7 @@ function isFinished(rewrite: PathRewrite): rewrite is FinishedRewrite {
 /**
  * What a finished rewrite made of its path: CONFIRMED when the dig changed nothing, CORRECTED when it changed where the
  * path landed, ADDED_TO when it changed the path but not where it landed. Null while it is written, or when it failed. `oneCompany`: one
- * company wrote the path (its map's fact), so nothing says that it is confirmed.
+ * company wrote the path or the dig (`isSameCompanyRewrite`), so nothing says that it is confirmed.
  */
 export function digResultOf(rewrite: PathRewrite, oneCompany = false): DigResult | null {
   if (!isFinished(rewrite)) return null;
@@ -54,7 +54,7 @@ export function pathResults(map: V4Map): readonly PathResult[] {
     const newest = (path.rewrites?.history ?? []).filter(isFinished).at(-1);
     if (newest === undefined) continue;
     seen.add(key);
-    results.push({ path, result: digResultOf(newest, path.oneCompany === true)! });
+    results.push({ path, result: digResultOf(newest, isSameCompanyRewrite(path, newest))! });
   }
   return results;
 }
@@ -154,7 +154,7 @@ export function newsHeadlineOf(map: V4Map, changes: readonly V4Change[]): NewsHe
   if (only !== undefined) {
     const rewritten = rewriteByDig(map, only.id.slice("dig:".length));
     if (only.now === "FAILED" || only.now === "REWRITE_FAILED") return { kind: "FAILED", path: rewritten?.path ?? null };
-    const result = rewritten === null ? null : digResultOf(rewritten.rewrite, rewritten.path.oneCompany === true);
+    const result = rewritten === null ? null : digResultOf(rewritten.rewrite, isSameCompanyRewrite(rewritten.path, rewritten.rewrite));
     if (rewritten === null || result === null || result === "UNCHANGED") return { kind: "ONE_DONE" };
     return { kind: result === "CONFIRMED" ? "HOLDS" : "CHANGED", path: rewritten.path };
   }
@@ -173,7 +173,7 @@ export function sinceLastLookedOf(map: V4Map, visitChanges: readonly V4Change[])
     const rewritten = rewriteByDig(map, change.id.slice("dig:".length));
     if (rewritten === null) continue;
     const newest = (rewritten.path.rewrites?.history ?? []).filter(isFinished).at(-1);
-    const result = newest === undefined ? null : digResultOf(newest, rewritten.path.oneCompany === true);
+    const result = newest === undefined ? null : digResultOf(newest, isSameCompanyRewrite(rewritten.path, newest));
     if (result !== null) results.set(rewritten.path.id, result);
   }
   return results;

@@ -251,8 +251,8 @@ export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
     </>
   ) : progress.kind === "CONFIRMED" ? (
     // journey-f10 (WHOLE-8, the wave-2 checks): the one win sentence, from "What your digs did" (V4ChangesBar), never a copy. In a debate one
-    // company wrote, only that the path did not change; of a card under the main question, that the answer did not.
-    <p className="b">{t(catalog, !oneCompany ? "v4.digsDid.holds" : dig.addsPath === undefined ? "v4.rewrite.state.NO_CHANGE" : "v4.digResult.unmoved")}</p>
+    // company wrote (or its dig, or its main answer that stands), only that the path did not change; of a card under the main question, that the answer did not.
+    <p className="b">{t(catalog, !oneCompany && progress.oneCompany !== true ? "v4.digsDid.holds" : dig.addsPath === undefined ? "v4.rewrite.state.NO_CHANGE" : "v4.digResult.unmoved")}</p>
   ) : progress.kind === "KEPT_PRIVATE" ? (
     // Migration 0206: why, when the server says it, with what every refusal says beside its reason.
     progress.refusal === undefined ? <p className="sm t2">{t(catalog, "v4.public.digCard.keptPrivate")}</p> : (

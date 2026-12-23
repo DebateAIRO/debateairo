@@ -19,7 +19,8 @@ import {
   type StoryFate
 } from "@debateai/contract";
 import { STORY_NOT_CHECKED_RESERVATION } from "@debateai/contract";
-import { digResultViewOf, digRunOfPathRef, dugCardPlaces, newestRewriteResult, stillOpenId, stillOpenItems, type V4CardResult } from "./digResult.js";
+import { digResultViewOf, digRunOfPathRef, dugCardPlaces, newestRewriteResult, stillOpenId, stillOpenItems, withSameCompany, type V4CardResult } from "./digResult.js";
+import { sameCompanyDigsOf } from "./sameCompanyDig.js";
 import { pathSuggestionsFailed, pathSuggestionsOf } from "./suggestions.js";
 import {
   answerOneCompanyMap, countTrust, emptyCounts, mainAnswerOneCompany, oneCompanyMap, pointsOf, servedRewriteCounts, servedRewriteWords,
@@ -395,10 +396,12 @@ function placePaths(answer: Answer, specs: ReadonlyArray<PathSpec & { rewrites?:
       diggable ? pathSuggestionsOf(answer, spec.positionRef) : [], diggable && pathSuggestionsFailed(answer, spec.positionRef),
       servedRewriteCounts(spec.rewrites?.history) ?? countTrust(points));
     // What the newest dig that rewrote it gave back, when its rewrite kept it: its word stands where a fate word would.
-    const result = newestRewriteResult(spec.rewrites?.history);
+    const sameCompanyDigs = sameCompanyDigsOf(spec.rewrites?.history, points);
+    const result = newestRewriteResult(spec.rewrites?.history, { sameCompanyDigs });
     return { ...path, positionRef: spec.positionRef,
       trust: pathTrustOf(spec, byId),
       ...(spec.rewrites === undefined ? {} : { rewrites: spec.rewrites }),
+      ...(sameCompanyDigs.length === 0 ? {} : { sameCompanyDigs }),
       ...(spec.branch === undefined ? {} : { branch: spec.branch }),
       ...(result === null ? {} : { result }) };
   });
@@ -585,7 +588,7 @@ function cardResultsOf(answer: Answer): V4CardResult[] | null {
     if (view === null || place === null) continue;
     const digRunId = digRunOfPathRef(version.position_ref);
     const moved = version.moved?.trim() ?? "";
-    const card: V4CardResult = { place, digRunId, view, moved: moved.length > 0 ? moved : null };
+    const card: V4CardResult = { place, digRunId, view: withSameCompany(view, version.one_company === true), moved: moved.length > 0 ? moved : null };
     // A newer version for the same dig (or, unnamed, the same card) stands for it.
     const known = results.findIndex((one) => (digRunId === null ? one.digRunId === null && one.place === place : one.digRunId === digRunId));
     if (known >= 0) results[known] = card;

@@ -17,6 +17,7 @@ import { pointSourceTargets } from "@/lib/v4/sourceCodes";
 import { CitedText } from "./V4CitedText";
 import { V4DigGaveBack } from "./V4DigGaveBack";
 import { earlierRewriteResults, resultWordWithheld, rewriteResultOf } from "@/lib/v4/digResult";
+import { answerHoldsWithheld } from "@/lib/v4/sameCompanyDig";
 import { V4SourcesFold } from "./V4Sources";
 
 /*
@@ -84,9 +85,10 @@ export function rewrittenLine(path: V4Path, catalog: MessageCatalog, locale: str
 /**
  * The one line a path's card on the map carries about its rewrites (the panel shows the rest). map-d5 / journey-f11: a
  * dig that changed nothing says what it found ("Confirmed: the answer holds", or that nothing new was found), never only
- * that nothing changed, when the page can tell.
+ * that nothing changed, when the page can tell. `answerOneCompany`: the main answer that stands rests on a dig of one company, so no line
+ * says that it holds.
  */
-function cardLine(path: V4Path, digs: readonly DigView[], catalog: MessageCatalog, locale: string): string | null {
+function cardLine(path: V4Path, digs: readonly DigView[], catalog: MessageCatalog, locale: string, answerOneCompany: boolean): string | null {
   // 0197: a rewrite kept for a later try is late, not lost.
   if (rewriteDelayed(newestOf(path))) return t(catalog, "v4.rewrite.card.DELAYED");
   switch (pathRewriteState(path)) {
@@ -96,7 +98,7 @@ function cardLine(path: V4Path, digs: readonly DigView[], catalog: MessageCatalo
       // A dig that gave back its result word says it on the card already (Settled, Nothing moved…).
       if (path.result !== undefined && !resultWordWithheld(path.result, path.oneCompany === true)) return null;
       const outcome = pathOutcome(path, digs)?.outcome ?? null;
-      if (outcome === "CONFIRMED") return t(catalog, "v4.result.card.CONFIRMED");
+      if (outcome === "CONFIRMED" && !answerHoldsWithheld({ oneCompany: path.oneCompany, answerOneCompany })) return t(catalog, "v4.result.card.CONFIRMED");
       if (outcome === "NOTHING_NEW") return t(catalog, "v4.result.card.NOTHING_NEW");
       return t(catalog, "v4.rewrite.state.NO_CHANGE");
     }
@@ -124,11 +126,13 @@ export function addedLine(added: NonNullable<V4Path["added"]>, catalog: MessageC
  * On a path's card (the desktop tree, the phone outline): one line about its rewrites, and the "changed further down"
  * mark. Plain spans: the card is a button, so nothing in it may be a control of its own.
  */
-export function V4RewriteCardNote(props: Readonly<{ path: V4Path; catalog: MessageCatalog; locale: string; digs?: readonly DigView[] }>) {
+export function V4RewriteCardNote(props: Readonly<{ path: V4Path; catalog: MessageCatalog; locale: string; digs?: readonly DigView[];
+  /** The map's `answerOneCompany`: a dig of one company rewrote the main answer that stands. */
+  answerOneCompany: boolean }>) {
   const { path, catalog } = props;
   const isOwn = useIsOwnPrivateRow();
   const line = path.added !== undefined ? addedLine(path.added, catalog, props.locale, isOwn(path.added.ref))
-    : cardLine(path, props.digs ?? [], catalog, props.locale);
+    : cardLine(path, props.digs ?? [], catalog, props.locale, props.answerOneCompany);
   const below = path.rewrites?.changedBelow === true;
   if (line === null && !below) return null;
   const state = pathRewriteState(path);
@@ -320,7 +324,7 @@ export function V4PathRewrite(props: Readonly<{
   const latest = finishedOf(path).at(-1) ?? null;
   const earlier = earlierTexts(path);
   // What earlier digs of this path gave back: each under its own dig's entry in the path's history, never as the path's word now.
-  const earlierResults = earlierRewriteResults(path.rewrites?.history);
+  const earlierResults = earlierRewriteResults(path.rewrites?.history, path);
   const [showEarlier, setShowEarlier] = useState(false);
   const [pointsOpen, setPointsOpen] = useState<boolean | null>(null);
   const below = path.rewrites?.changedBelow === true;

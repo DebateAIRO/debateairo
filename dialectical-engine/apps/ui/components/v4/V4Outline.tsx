@@ -331,6 +331,7 @@ export function V4Outline(props: MapPiecesProps) {
                           running={props.running === true}
                           compact
                           onSelect={(keyboard) => props.onSelect(id, keyboard)}
+                          answerOneCompany={map.answerOneCompany}
                           catalog={catalog}
                           locale={props.locale ?? "en"}
                           digs={digs}
@@ -358,7 +359,7 @@ export function V4Outline(props: MapPiecesProps) {
                             {marks.seal ? <HoldsSeal catalog={catalog} /> : null}
                             {selected ? <span className="sm b m4OutHere">{t(catalog, "v4.outline.here")}</span> : null}
                             {news && marks.tag === null ? <NewDot catalog={catalog} /> : null}
-                            <V4RewriteCardNote path={path} catalog={catalog} locale={props.locale ?? "en"} digs={digs} />
+                            <V4RewriteCardNote path={path} catalog={catalog} locale={props.locale ?? "en"} digs={digs} answerOneCompany={map.answerOneCompany === true} />
                           </span>
                           <CardGo />
                         </span>

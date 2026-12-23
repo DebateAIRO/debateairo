@@ -2,6 +2,7 @@ import { openPointPathOf, type PathRewrite } from "@debateai/contract";
 import { sameItemText } from "./askText.js";
 import { resultWordWithheld, rewriteResultOf } from "./digResult.js";
 import { isFinishedRewrite, uniqueOpenQuestions } from "./mapModel.js";
+import { digPointsHeld, isSameCompanyDig, isSameCompanyRewrite, restingPointsHeld, type PointsHeld } from "./sameCompanyDig.js";
 import {
   TRUST_WORDS, type DigTarget, type DigView, type TrustCounts, type TrustWord, type V4DigPick, type V4Map, type V4OpenQuestion, type V4Path
 } from "./types.js";
@@ -101,40 +102,7 @@ export function digIsWorking(dig: DigView): boolean {
 }
 
 /**
- * Whether a point held: at least one came out "Sure" or "Sure, for the case named" (true), none did (false), or none did while an AI of
- * the writer's own company agreed with at least one ("SAME_COMPANY"): that confirms nothing, and it is not "nothing new" either.
- * null: the page cannot tell.
- */
-export type PointsHeld = boolean | "SAME_COMPANY" | null;
-
-function heldOf(sure: boolean, sameCompanyAgreed: boolean): PointsHeld {
-  return sure ? true : sameCompanyAgreed ? "SAME_COMPANY" : false;
-}
-
-/** The dig's own points, read so. */
-function digPointsHeld(dig: DigView): PointsHeld {
-  if (dig.points !== undefined) {
-    return heldOf(dig.points.some((point) => point.trust === "SURE" || point.trust === "SURE_FOR_CASE"), dig.points.some((point) => point.mark !== undefined));
-  }
-  if (dig.counts !== null) return heldOf(dig.counts.SURE + dig.counts.SURE_FOR_CASE > 0, (dig.sameCompanyAgreed ?? 0) > 0);
-  return null;
-}
-
-/** The points a rewrite rests on, read so (the server's words, W4-8), when it names them. */
-function restingPointsHeld(rewrite: Extract<PathRewrite, { state: "READY" | "READY_WITH_RESERVATION" }>): PointsHeld {
-  if (rewrite.trust === undefined || rewrite.rests_on === undefined) return null;
-  const rests = new Set(rewrite.rests_on);
-  const resting = rewrite.trust.filter((point) => rests.has(point.node_id));
-  return heldOf(resting.some((point) => point.word === "SURE" || point.word === "SURE_FOR_CASE"), resting.some((point) => point.mark !== undefined));
-}
-
-/** The points a rewrite rests on held only for the writer's own company: an AI of it agreed with them, and no other company's did. */
-export function restsOnSameCompanyOnly(rewrite: PathRewrite): boolean {
-  return isFinishedRewrite(rewrite) && restingPointsHeld(rewrite) === "SAME_COMPANY";
-}
-
-/**
- * What a dig that changed no text came to. `oneCompany`: one company wrote the debate, so nothing says that its answer or a path is
+ * What a dig that changed no text came to. `oneCompany`: one company wrote the debate or the dig, so nothing says that its answer or a path is
  * confirmed, also when another company agreed with a point of the dig (that point says so itself).
  */
 function unchangedOutcome(held: PointsHeld, oneCompany: boolean): DigOutcome | null {
@@ -147,7 +115,7 @@ function unchangedOutcome(held: PointsHeld, oneCompany: boolean): DigOutcome | n
  * dig-d4 A's rules, with journey-f11's three tags: a rewrite that changed the path's text is "Corrected" when the path's
  * outcome moved with it, else "Added to"; a rewrite that changed nothing is "Confirmed" when at least one point the dig
  * found came out sure, else nothing new was found. UNCHANGED: only the writer's own company agreed with what the dig found, or one company
- * wrote the debate (`oneCompany`) and the dig would read "Confirmed" (or its own result word, withheld there, says it settled something).
+ * wrote the debate or the dig (`oneCompany`) and the dig would read "Confirmed" (or its own result word, withheld there, says it settled something).
  * null: the rewrite is not finished, or the page cannot tell.
  */
 export function rewriteOutcome(rewrite: PathRewrite, held: PointsHeld, oneCompany = false): DigOutcome | null {
@@ -162,9 +130,14 @@ export function rewriteOutcome(rewrite: PathRewrite, held: PointsHeld, oneCompan
  * What a finished dig did. A dig of one of the main question's own open questions rewrites no path and changes no text,
  * so the same rule as an unchanged rewrite applies to its own points. null while it works, when it (or its rewrite)
  * failed, for a dig from before R22 (it wrote its own story and is told by its headline), and for a dig of a path whose
- * rewrite the page has not read yet. `oneCompany`: one company wrote the debate the dig is of (its map's `oneCompany`).
+ * rewrite the page has not read yet. `oneCompany`: one company wrote the debate the dig is of (its map's `oneCompany`); a dig that only its
+ * writer's own company stands behind is told the same way in any debate.
  */
 export function digOutcome(dig: DigView, oneCompany = false): DigOutcome | null {
+  return outcomeOfDig(dig, oneCompany || isSameCompanyDig(dig));
+}
+
+function outcomeOfDig(dig: DigView, oneCompany: boolean): DigOutcome | null {
   if (dig.state !== "DONE" || dig.rewrite === undefined) return null;
   if (dig.rewrite === null) {
     // A dig of a path, or of a narrower point left open on one, is told by its path's rewrite.
@@ -179,7 +152,7 @@ export function pathOutcome(path: V4Path, digs: readonly DigView[]): Readonly<{ 
   const newest = (path.rewrites?.history ?? []).filter(isFinishedRewrite).at(-1);
   if (newest === undefined) return null;
   const dig = digs.find((candidate) => candidate.link.childRunId === newest.dig_run_id);
-  const outcome = rewriteOutcome(newest, dig === undefined ? null : digPointsHeld(dig), path.oneCompany === true);
+  const outcome = rewriteOutcome(newest, dig === undefined ? null : digPointsHeld(dig), isSameCompanyRewrite(path, newest));
   return outcome === null ? null : { rewrite: newest, outcome };
 }
 
@@ -199,10 +172,10 @@ export function dugIds(digs: readonly DigView[]): ReadonlySet<string> {
   return new Set(digs.filter((dig) => dig.state !== "FAILED").flatMap((dig) => dig.link.openQuestionIds));
 }
 
-/** map-f26: the open questions a dig came back from Confirmed or Corrected: only these leave the count. */
+/** map-f26: the open questions a dig came back from Confirmed or Corrected (whoever wrote the dig: they were looked into): only these leave the count. */
 export function settledIds(digs: readonly DigView[]): ReadonlySet<string> {
   return new Set(digs.filter((dig) => {
-    const outcome = digOutcome(dig);
+    const outcome = outcomeOfDig(dig, false);
     return outcome === "CONFIRMED" || outcome === "CORRECTED";
   }).flatMap((dig) => dig.link.openQuestionIds));
 }

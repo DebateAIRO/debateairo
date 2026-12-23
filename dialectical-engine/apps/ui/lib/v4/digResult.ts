@@ -1,5 +1,6 @@
 import type { DigResult, DigResultBasis, DigStillOpen, DugCard, OpenNow, OpenNowItem, PathRewrite } from "@debateai/contract";
-import type { DigView, V4Map } from "./types.js";
+import { isSameCompanyDig, isSameCompanyRewrite, restsOnSameCompanyOnly } from "./sameCompanyDig.js";
+import type { DigView, V4Map, V4Path } from "./types.js";
 
 /*
  * What a dig gave back, as both debate pages show it (packages/contract/src/dig-result.ts): its result word (Settled, Narrowed, Nothing
@@ -10,10 +11,12 @@ import type { DigView, V4Map } from "./types.js";
 
 /**
  * One dig's result as a page shows it. `basis` null: the read did not say what it rests on. `unchanged`: the dig's rewrite left the path's
- * text as it was; absent when it changed it, and when the read does not say.
+ * text as it was; absent when it changed it, and when the read does not say. `sameCompany`: only the writer's own company stands behind the
+ * dig (lib/v4/sameCompanyDig.ts); absent when another company does, and when the read does not say.
  */
 export type V4DigResultView = Readonly<{
   unchanged?: true;
+  sameCompany?: true;
   result: DigResult;
   basis: DigResultBasis | null;
   settled: string | null;
@@ -41,11 +44,21 @@ function finished(rewrite: PathRewrite): rewrite is Extract<PathRewrite, { state
   return rewrite.state === "READY" || rewrite.state === "READY_WITH_RESERVATION";
 }
 
-/** The result of one rewrite: only a finished rewrite of a dig's own carries one. */
-export function rewriteResultOf(rewrite: PathRewrite | null | undefined): V4DigResultView | null {
+/** A result with the word that only the writer's own company stands behind its dig, when it does. */
+export function withSameCompany(view: V4DigResultView, sameCompany: boolean): V4DigResultView {
+  return sameCompany ? { ...view, sameCompany: true } : view;
+}
+
+/** What a path says of the digs that rewrote it, when the page has the path. */
+type OfPath = Pick<V4Path, "sameCompanyDigs">;
+
+/** The result of one rewrite: only a finished rewrite of a dig's own carries one. `path`: the path it rewrote. */
+export function rewriteResultOf(rewrite: PathRewrite | null | undefined, path?: OfPath): V4DigResultView | null {
   if (rewrite === null || rewrite === undefined || !finished(rewrite)) return null;
   const view = digResultViewOf(rewrite);
-  return view === null || rewrite.changed ? view : { ...view, unchanged: true };
+  if (view === null) return null;
+  return withSameCompany(rewrite.changed ? view : { ...view, unchanged: true },
+    restsOnSameCompanyOnly(rewrite) || (path !== undefined && isSameCompanyRewrite(path, rewrite)));
 }
 
 /**
@@ -53,32 +66,33 @@ export function rewriteResultOf(rewrite: PathRewrite | null | undefined): V4DigR
  * climb from below, an older writer's row) is what the path says now, so an older dig's word never outlives it: that word stays with its
  * own dig (`earlierRewriteResults`, the dig's own card and panel). Null otherwise.
  */
-export function newestRewriteResult(history: readonly PathRewrite[] | undefined): V4DigResultView | null {
+export function newestRewriteResult(history: readonly PathRewrite[] | undefined, path?: OfPath): V4DigResultView | null {
   const newest = (history ?? []).filter(finished).at(-1);
-  return newest === undefined ? null : rewriteResultOf(newest);
+  return newest === undefined ? null : rewriteResultOf(newest, path);
 }
 
 /** The finished rewrites before the newest one that kept their dig's result, oldest first: the path's history of what its digs gave back. */
-export function earlierRewriteResults(history: readonly PathRewrite[] | undefined):
+export function earlierRewriteResults(history: readonly PathRewrite[] | undefined, path?: OfPath):
   readonly Readonly<{ rewrite: Extract<PathRewrite, { state: "READY" | "READY_WITH_RESERVATION" }>; view: V4DigResultView }>[] {
   const done = (history ?? []).filter(finished);
   return done.slice(0, -1).flatMap((rewrite) => {
-    const view = rewriteResultOf(rewrite);
+    const view = rewriteResultOf(rewrite, path);
     return view === null ? [] : [{ rewrite, view }];
   });
 }
 
 /**
- * Whether a page keeps a dig's result word to itself: in a debate one company wrote (`oneCompany`), "Settled" and "Settled by reasoning"
- * would call the path sure on that company's word. This is the one place that decides it, for the cards, the panels and the public page;
- * "Narrowed" and "Nothing moved" claim nothing sure and always stand.
+ * Whether a page keeps a dig's result word to itself: in a debate one company wrote (`oneCompany`), and in any debate for a dig only the
+ * writer's own company stands behind (the result's `sameCompany`), "Settled" and "Settled by reasoning" would call the path sure on that
+ * company's word. This is the one place that decides it, for the cards, the panels and the public page; "Narrowed" and "Nothing moved"
+ * claim nothing sure and always stand.
  */
-export function resultWordWithheld(view: Pick<V4DigResultView, "result">, oneCompany: boolean): boolean {
-  return oneCompany && view.result === "SETTLED";
+export function resultWordWithheld(view: Pick<V4DigResultView, "result" | "sameCompany">, oneCompany: boolean): boolean {
+  return (oneCompany || view.sameCompany === true) && view.result === "SETTLED";
 }
 
 /** The result word's catalogue key: "Settled by reasoning" when a settled result rests on the AIs' reasoning alone; null: withheld. */
-export function resultWordKey(view: Pick<V4DigResultView, "result" | "basis">, oneCompany: boolean): string | null {
+export function resultWordKey(view: Pick<V4DigResultView, "result" | "basis" | "sameCompany">, oneCompany: boolean): string | null {
   if (resultWordWithheld(view, oneCompany)) return null;
   return settledByReasoning(view) ? "v4.digResult.word.SETTLED_BY_REASONING" : `v4.digResult.word.${view.result}`;
 }
@@ -145,12 +159,13 @@ export function cardResultOfDig(dig: Pick<DigView, "link">, map: Pick<V4Map, "ca
 
 /**
  * What one dig on a person's own map gave back: its finished rewrite's result, or for a dig of a card under the main question (which writes
- * no rewrite of its own) its card result (`cardResultOfDig`). Null while it works, when it failed, and for a dig with no result.
+ * no rewrite of its own) its card result (`cardResultOfDig`). Null while it works, when it failed, and for a dig with no result. Whether only
+ * the writer's own company stands behind it: as the dig's own read says.
  */
-export function digViewResult(dig: Pick<DigView, "state" | "rewrite" | "link">, map?: Pick<V4Map, "cardResults"> | null,
+export function digViewResult(dig: DigView, map?: Pick<V4Map, "cardResults"> | null,
   digs: readonly Pick<DigView, "link" | "state">[] = [dig]): V4DigResultView | null {
   if (dig.state !== "DONE") return null;
   const rewrite = dig.rewrite ?? null;
-  if (rewrite !== null) return rewriteResultOf(rewrite);
-  return cardResultOfDig(dig, map, digs)?.view ?? null;
+  const view = rewrite !== null ? rewriteResultOf(rewrite) : cardResultOfDig(dig, map, digs)?.view ?? null;
+  return view === null ? null : withSameCompany(view, isSameCompanyDig(dig));
 }

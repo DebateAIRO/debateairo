@@ -477,7 +477,7 @@ function DigLinkRow(props: Readonly<{ dig: DigView; map: V4Map; onSelect: PanelP
         <span className="mp-pRowB">
           <TitleText className="b m4PanelRowTitle" title={digTitle(dig, props.catalog, 70, props.map)} catalog={props.catalog} />
           <span className={`state ${paused ? "wait" : working ? "run" : dig.state === "FAILED" ? "bad" : "done"} m4MapNote`}>
-            <i aria-hidden="true" /><span>{dotParts(digNote(dig, props.catalog, props.locale, props.map.oneCompany === true)).join(" ")}</span>
+            <i aria-hidden="true" /><span>{dotParts(digNote(dig, props.catalog, props.locale, props.map.oneCompany === true, props.map.answerOneCompany)).join(" ")}</span>
           </span>
         </span>
         <I.right />
@@ -1606,7 +1606,7 @@ function DigBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolved
             <i aria-hidden="true" />
             <span>
               {rewrite !== undefined && dig.state === "DONE"
-                ? dotParts(digNote(dig, panel.catalog, panel.locale, oneCompany)).join(" ")
+                ? dotParts(digNote(dig, panel.catalog, panel.locale, oneCompany, panel.map.answerOneCompany)).join(" ")
                 : dig.state === "WAITING"
                   ? <WaitingLine key={dig.link.childRunId} startedAt={dig.link.startedAt} catalog={panel.catalog} />
                   : t(panel.catalog, `v4.panel.digState.${dig.state}`)}

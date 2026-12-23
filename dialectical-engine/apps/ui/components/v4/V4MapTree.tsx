@@ -18,6 +18,7 @@ import {
 } from "@/lib/v4/mapLooks";
 import { findOpenQuestion, isFinishedRewrite, openQuestionsOf, rewriteDelayed } from "@/lib/v4/mapModel";
 import { digPauseCardLine, pauseOfDig } from "@/lib/v4/monthPause";
+import { answerHoldsWithheld } from "@/lib/v4/sameCompanyDig";
 import { useMapKeys } from "@/lib/v4/useMapKeys";
 import type { DigView, TrustWord, V4Branch, V4Map, V4MoreItem, V4OpenQuestion, V4Path, V4Selection } from "@/lib/v4/types";
 import type { PickRefusal } from "@/lib/v4/suggestions";
@@ -471,6 +472,11 @@ export function openNote(question: V4OpenQuestion, picked: boolean, catalog: Mes
   return openKindWords(question, catalog);
 }
 
+/** A dig's outcome as its card says it: the card's word for CONFIRMED is that the answer holds, so where nothing may say so, only that nothing changed. */
+function saidOutcome(outcome: DigOutcome | null, map: Readonly<{ oneCompany: boolean; answerOneCompany?: boolean | undefined }>): DigOutcome | null {
+  return outcome === "CONFIRMED" && answerHoldsWithheld(map) ? "UNCHANGED" : outcome;
+}
+
 /**
  * The dig card's line (draft 5.5): waiting, looking into it, didn't finish, or once done what it found (journey-f11: the
  * result line, "Confirmed: the answer holds", "Corrected", "Added to", or "Nothing new was found"); a dig whose result
@@ -478,10 +484,11 @@ export function openNote(question: V4OpenQuestion, picked: boolean, catalog: Mes
  * paused at the month wall says so.
  * Owner review 3 Nov (wait-f2): with the page's `locale`, a paused dig reads "Dig · paused until 1 Dec", then "Dig ·
  * ready to continue" once the server says its month has reset (without it, the older undated line).
- * `oneCompany`: one company wrote the debate the dig is of. A dig that left its path as it was, and may not be called confirmed, says so; one
- * of a card under the main question rewrites no path, so it is only "done".
+ * `oneCompany`: one company wrote the debate the dig is of; `answerOneCompany`: a dig of one company rewrote its main answer that stands. A
+ * dig that left its path as it was, and may not be called confirmed, says so; one of a card under the main question rewrites no path, so it
+ * is only "done".
  */
-export function digNote(dig: DigView, catalog: MessageCatalog, locale?: string, oneCompany = false): string {
+export function digNote(dig: DigView, catalog: MessageCatalog, locale?: string, oneCompany = false, answerOneCompany = false): string {
   if (dig.state === "FAILED") return t(catalog, "v4.rewrite.digCard.FAILED");
   if (dig.state === "WAITING") return t(catalog, "v4.rewrite.digCard.WAITING");
   if (dig.state === "RUNNING") {
@@ -494,7 +501,7 @@ export function digNote(dig: DigView, catalog: MessageCatalog, locale?: string, 
   if (rewriteDelayed(rewrite)) return t(catalog, "v4.rewrite.digCard.DELAYED");
   if (rewrite !== null && rewrite.state === "WRITING") return t(catalog, "v4.rewrite.digCard.REWRITING");
   if (rewrite !== null && rewrite.state === "FAILED") return t(catalog, "v4.rewrite.digCard.REWRITE_FAILED");
-  const outcome = digOutcome(dig, oneCompany);
+  const outcome = saidOutcome(digOutcome(dig, oneCompany), { oneCompany, answerOneCompany });
   return t(catalog, outcome === null || (outcome === "UNCHANGED" && rewrite === null) ? "v4.rewrite.digCard.DONE" : RESULT_CARD_KEYS[outcome]);
 }
 
@@ -656,6 +663,8 @@ export function V4PathCard(props: Readonly<{
   onSelect(viaKeyboard: boolean): void;
   catalog: MessageCatalog;
   locale: string;
+  /** The map's `answerOneCompany`: a dig of one company rewrote the main answer that stands, so no line says that it holds. */
+  answerOneCompany?: boolean | undefined;
   /** The served map's digs: the path's result tag, its "Holds" seal and its rewrite line (absent: none). */
   digs?: readonly DigView[];
   /** dig-d4 B: the card's one-time reveal plays now. */
@@ -745,7 +754,7 @@ export function V4PathCard(props: Readonly<{
                 {path.result === undefined ? null : <DigResultWord view={path.result} catalog={catalog} oneCompany={path.oneCompany === true} />}
                 <TrustWordTag path={path} catalog={catalog} />
                 {marks.seal ? <HoldsSeal catalog={catalog} /> : null}
-                {digs === null ? null : <V4RewriteCardNote path={path} catalog={catalog} locale={props.locale} digs={digs} />}
+                {digs === null ? null : <V4RewriteCardNote path={path} catalog={catalog} locale={props.locale} digs={digs} answerOneCompany={props.answerOneCompany === true} />}
               </span>
               <CardGo />
             </span>
@@ -949,13 +958,13 @@ export function DigCardWords(props: Readonly<{ dig: DigView; catalog: MessageCat
   digs?: readonly DigView[] }>) {
   const { dig, catalog } = props;
   const oneCompany = props.map?.oneCompany === true;
-  const note = digNote(dig, catalog, props.locale, oneCompany);
+  const note = digNote(dig, catalog, props.locale, oneCompany, props.map?.answerOneCompany);
   const parts = lineParts(note);
   const label = props.readOnly ? parts.length > 1 ? parts[0]! : t(catalog, "v4.seed.yourDig") : t(catalog, "v4.seed.yourDig");
   const said = parts.length > 1 ? parts.slice(1).join(" ") : note;
   const rewrite = dig.rewrite ?? null;
   const rewriting = rewrite !== null && (rewrite.state === "WRITING" || rewrite.state === "FAILED");
-  const outcome = dig.state === "DONE" && !rewriting ? digOutcome(dig, oneCompany) : null;
+  const outcome = dig.state === "DONE" && !rewriting ? saidOutcome(digOutcome(dig, oneCompany), { oneCompany, answerOneCompany: props.map?.answerOneCompany }) : null;
   // What the dig gave back, when it kept its result: its word stands where the older outcome line would.
   const gave = rewriting ? null : digViewResult(dig, props.map, props.digs ?? [dig]);
   const result = gave !== null && resultWordWithheld(gave, oneCompany) ? null : gave;
@@ -1434,6 +1443,7 @@ export function V4MapTree(props: MapPiecesProps) {
                             running={props.running === true}
                             compact={false}
                             onSelect={(keyboard) => props.onSelect(id, keyboard)}
+                            answerOneCompany={map.answerOneCompany}
                             catalog={catalog}
                             locale={props.locale ?? "en"}
                             digs={digs}
@@ -1473,7 +1483,7 @@ export function V4MapTree(props: MapPiecesProps) {
                               {path.result === undefined ? null : <DigResultWord view={path.result} catalog={catalog} oneCompany={path.oneCompany === true} />}
                               <TrustWordTag path={path} catalog={catalog} />
                               {marks.seal ? <HoldsSeal catalog={catalog} /> : null}
-                              <V4RewriteCardNote path={path} catalog={catalog} locale={props.locale ?? "en"} digs={digs} />
+                              <V4RewriteCardNote path={path} catalog={catalog} locale={props.locale ?? "en"} digs={digs} answerOneCompany={map.answerOneCompany === true} />
                             </span>
                             <CardGo />
                           </span>
