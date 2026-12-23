@@ -41,6 +41,9 @@ import { DIG_MODES, type DigMode } from "@/lib/v4/types";
  */
 export const PublicPathLeadContext = createContext<((ref: string | null) => void) | null>(null);
 
+/** Whether one company wrote the debate this page shows, or its main answer as it stands: a dig on it is never said to confirm its answer. */
+export const PublicOneCompanyContext = createContext(false);
+
 /** Scrolls to a place on the page, gives it focus, and glows it once (the shared 1-second highlight). */
 export function glowOnPage(id: string): void {
   const place = document.getElementById(id);
@@ -186,6 +189,7 @@ export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
 }>) {
   const readPageAgain = useContext(ReadPageAgainContext);
   const leadTo = useContext(PublicPathLeadContext);
+  const oneCompany = useContext(PublicOneCompanyContext);
   const [progress, setProgress] = useState<PublicDigProgress | null>(null);
   /** What the dig's own check read said for the second stop; null until it answers. */
   const [check, setCheck] = useState<PublicDigCheckStop | null>(null);
@@ -260,8 +264,9 @@ export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
       {pageUnread ? <p className="sm t2" role="status" data-public-dig-page-unread="">{t(catalog, "v4.public.couldNotLoad")}</p> : null}
     </>
   ) : progress.kind === "CONFIRMED" ? (
-    // journey-f10 (WHOLE-8, the wave-2 checks): the one win sentence, from "What your digs did" (V4ChangesBar), never a copy.
-    <p className="b">{t(catalog, "v4.digsDid.holds")}</p>
+    // journey-f10 (WHOLE-8, the wave-2 checks): the one win sentence, from "What your digs did" (V4ChangesBar), never a copy. In a debate one
+    // company wrote (or its dig, or its main answer that stands), only that the path did not change; of a card under the main question, that the answer did not.
+    <p className="b">{t(catalog, !oneCompany && progress.oneCompany !== true ? "v4.digsDid.holds" : dig.addsPath === undefined ? "v4.rewrite.state.NO_CHANGE" : "v4.digResult.unmoved")}</p>
   ) : progress.kind === "KEPT_PRIVATE" ? (
     // Migration 0206: why, when the server says it, with what every refusal says beside its reason.
     progress.refusal === undefined ? <p className="sm t2">{t(catalog, "v4.public.digCard.keptPrivate")}</p> : (

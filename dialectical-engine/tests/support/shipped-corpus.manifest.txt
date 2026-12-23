@@ -1289,6 +1289,7 @@ apps/ui/lib/v4/finishedMail.ts
 apps/ui/lib/v4/foldMove.ts
 apps/ui/lib/v4/highlight.ts
 apps/ui/lib/v4/homeList.ts
+apps/ui/lib/v4/knownMarks.ts
 apps/ui/lib/v4/liveLine.ts
 apps/ui/lib/v4/liveReading.ts
 apps/ui/lib/v4/liveWire.ts
@@ -1325,6 +1326,7 @@ apps/ui/lib/v4/reportWriting.ts
 apps/ui/lib/v4/runCalls.ts
 apps/ui/lib/v4/runDock.ts
 apps/ui/lib/v4/runTotals.ts
+apps/ui/lib/v4/sameCompanyDig.ts
 apps/ui/lib/v4/savedQuestion.ts
 apps/ui/lib/v4/severalDigs.ts
 apps/ui/lib/v4/shareMeter.ts

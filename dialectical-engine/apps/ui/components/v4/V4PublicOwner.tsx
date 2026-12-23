@@ -10,6 +10,7 @@ import { ReadPageAgainContext } from "@/lib/v4/pageRedraw";
 import { newsHeadlineOf, stopsOfChanges } from "@/lib/v4/readyMoment";
 import { usePublicStage, type PublicStage } from "@/lib/v4/publicState";
 import { useOwnerPublicNotes, type OwnerDigStanding } from "@/lib/v4/publicOwner";
+import { mainAnswerOneCompany } from "@/lib/v4/trust";
 import type { V4Selection } from "@/lib/v4/types";
 import { V4ChangesBar } from "./V4ChangesBar";
 import { shortText } from "./V4MapTree";
@@ -119,6 +120,7 @@ export function V4PublicOwnerNotes({ runId, debate, catalog, locale }: Readonly<
           setHidden(true);
         }}
         results={notes.results}
+        answerOneCompany={notes.map.answerOneCompany === true || mainAnswerOneCompany(debate.main_answer_update)}
         catalog={catalog}
       />
       {elsewhere.length === 0 ? null : (

@@ -7,13 +7,14 @@ import { Fold } from "@/components/ui/live";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { localeDirection } from "@/lib/i18n/questionLocale";
 import { floorAnswerView, publicFloorHost, resolveFloor } from "@/lib/v3/floorAnswer";
-import { answerSureKey, cardLabel } from "@/lib/v4/mapLooks";
+import { cardLabel } from "@/lib/v4/mapLooks";
+import { SAME_COMPANY_MARK_KEY, stillArguedMeaningKey } from "@/lib/v4/oneCompany";
 import { publicHasWords, publicMapOf, publicSidesOf, publicStillOpenPlace, publicSubId, type PublicSide, type PublicSub } from "@/lib/v4/publicMap";
 import { useOpenSide } from "@/lib/v4/useOpenSide";
-import { basisKey, TRUST_WORDS, type TrustWord, type V4Map, type V4Selection } from "@/lib/v4/types";
-import { wordsOfMap } from "@/lib/v4/trust";
+import { basisKey, TRUST_WORDS, type TrustWord, type V4Map, type V4Point, type V4Selection } from "@/lib/v4/types";
+import { mainAnswerOneCompany, wordsOfMap } from "@/lib/v4/trust";
 import { DIG_RETURN_PARAM, DIG_RETURN_UNDER_PARAM } from "./V4PublicSession";
-import { glowOnPage, PublicPathLeadContext } from "./V4PublicDig";
+import { glowOnPage, PublicOneCompanyContext, PublicPathLeadContext } from "./V4PublicDig";
 import { shortText, V4MapTree, type MapPiecesProps, type V4SubPath } from "./V4MapTree";
 import { V4Outline } from "./V4Outline";
 import { answerPathName, V4AnswerCard, type OpenNowPlace } from "./V4AnswerCard";
@@ -21,8 +22,10 @@ import { V4AnswerTeasers } from "./V4AnswerTeasers";
 import { openNowSelection, stillOpenSelection } from "@/lib/v4/openNow";
 import { V4PaidPlanBand } from "./V4PaidPlanBand";
 import { V4Totals } from "./V4Totals";
+import { answerSureSentence } from "./V4TrustBar";
 import { PublicHowSure, publicBandCalls, shadesOf, V4PublicPanel } from "./V4PublicPanel";
 import { digFromWords, useDigMakers } from "./V4PublicLane";
+import { SAME_COMPANY_MEANING_KEY } from "@/lib/v4/oneCompany";
 
 /*
  * A public debate's page body, the same for every reader (the owner's design of 2 December: one debate page for everyone). Under the page's
@@ -102,11 +105,14 @@ function aiText(storyLocale: string): Readonly<{ "data-ai-generated": "true"; la
  * What each of the four trust words means, folded under the key. This page is where most readers first meet the words, so
  * their meaning is one press away from them. The sentences are the report's own, so a word means the same on both pages.
  */
-function TrustWordsMeaning({ catalog, shown }: Readonly<{ catalog: MessageCatalog;
+function TrustWordsMeaning({ catalog, shown, points }: Readonly<{ catalog: MessageCatalog;
+  /** The page's points: who checked those still argued says whose words explain "Still argued". */
+  points: readonly V4Point[];
   /** A one-company debate: only the words its page shows are explained (none: no list). Absent: all four, as on every other debate. */
   shown?: ReadonlySet<TrustWord> }>) {
   const words = shown === undefined ? TRUST_WORDS : TRUST_WORDS.filter((word) => shown.has(word));
-  if (words.length === 0) return null;
+  const grey = points.some((point) => point.mark !== undefined);
+  if (words.length === 0 && !grey) return null;
   return (
     // A one-company page explains only the words it shows: fewer than four, under a heading that does not count them.
     <Fold head={t(catalog, shown !== undefined && words.length < TRUST_WORDS.length ? "v4.public.wordsMeanOneCompany" : "v4.public.wordsMean")} className="pd-words">
@@ -114,10 +120,12 @@ function TrustWordsMeaning({ catalog, shown }: Readonly<{ catalog: MessageCatalo
         {words.map((word) => (
           <div key={word}>
             <dt className="b">{t(catalog, `v4.trust.${word}`)}</dt>
-            <dd className="sm t2">{t(catalog, word === "SURE" ? basisKey("WEB_CHECKED_AND_AGREED") : `v4.report.word.${word}`)}</dd>
+            <dd className="sm t2">{t(catalog, word === "SURE" ? basisKey("WEB_CHECKED_AND_AGREED")
+              : word === "STILL_ARGUED" ? stillArguedMeaningKey(points, shown !== undefined) : `v4.report.word.${word}`)}</dd>
           </div>
         ))}
       </dl>
+      {grey ? <p className="sm t2 pd-wordsSame" data-words-same-company="">{t(catalog, SAME_COMPANY_MEANING_KEY)}</p> : null}
     </Fold>
   );
 }
@@ -135,26 +143,28 @@ function AnswerHowSure({ map, words, catalog, storyLocale }: Readonly<{ map: V4M
   const key = words ? (
     <>
       <ShadeKey sure={t(catalog, "v4.trust.SURE")} cased={t(catalog, "v4.trust.SURE_FOR_CASE")}
-        argued={t(catalog, "v4.trust.STILL_ARGUED")} fell={t(catalog, "v4.trust.DIDNT_HOLD")} {...(map.oneCompany === true ? { only: wordsOfMap(map) } : {})} />
-      <TrustWordsMeaning catalog={catalog} {...(map.oneCompany === true ? { shown: wordsOfMap(map) } : {})} />
+        argued={t(catalog, "v4.trust.STILL_ARGUED")} fell={t(catalog, "v4.trust.DIDNT_HOLD")}
+        {...((map.sameCompanyAgreed ?? 0) > 0 ? { same: t(catalog, SAME_COMPANY_MARK_KEY) } : {})} {...(map.oneCompany === true ? { only: wordsOfMap(map) } : {})} />
+      <TrustWordsMeaning catalog={catalog} points={map.points} {...(map.oneCompany === true ? { shown: wordsOfMap(map) } : {})} />
     </>
   ) : null;
   if (word === null && story === null) {
     // The answer as it stands is one company's while the points are several companies': the count of the points never speaks for it (it
     // could say "Sure."), so the shades are drawn with no sentence.
-    if (map.answerOneCompany === true) return words ? <><Mix {...shadesOf(map.counts)} />{key}</> : null;
-    return words ? <><PublicHowSure counts={map.counts} unchecked={map.unchecked} catalog={catalog} oneCompany={map.oneCompany === true} />{key}</> : null;
+    if (map.answerOneCompany === true) return words ? <><Mix {...shadesOf(map)} />{key}</> : null;
+    return words ? <><PublicHowSure of={map} catalog={catalog} />{key}</> : null;
   }
   return (
     <>
       {word === null ? null : (
         <div className="howSure" data-public-how-sure={word}>
-          <p className="sm"><span className="mut">{t(catalog, "v4.panel.confidence")}</span> <span className="b">{t(catalog, answerSureKey(word))}</span></p>
-          {words ? <Mix {...shadesOf(map.counts)} /> : null}
+          <p className="sm"><span className="mut">{t(catalog, "v4.panel.confidence")}</span> <span className="b">{answerSureSentence(word, catalog, map.sameCompanyAgreed)}</span></p>
+          {words ? <Mix {...shadesOf(map)} /> : null}
         </div>
       )}
       {story}
-      {word === null && words ? <Mix {...shadesOf(map.counts)} /> : null}
+      {/* With grey points the sentence stands with the bar (it never says that the answer is sure). */}
+      {word === null && words ? map.sameCompanyAgreed === undefined ? <Mix {...shadesOf(map)} /> : <PublicHowSure of={map} catalog={catalog} /> : null}
       {key}
     </>
   );
@@ -507,6 +517,7 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
 
       <section ref={mapRef} className="stack g16 pd-mapSec" aria-labelledby="public-map-title" data-public-map data-drawing={layout} id="public-map" tabIndex={-1}>
         <div className="pd-secH"><h2 className="h-sec" id="public-map-title">{t(catalog, "v4.debate.mapTitle")}</h2></div>
+        <PublicOneCompanyContext.Provider value={debate.one_company === true || mainAnswerOneCompany(debate.main_answer_update)}>
         <PublicPathLeadContext.Provider value={leadTo}>
           {/* The map's own parts read the V4 pages' root (their tokens); the page around them is the design's. */}
           <div className={`v4Root pd-mapRoot m4DebLayout-${layout}`}>
@@ -520,6 +531,7 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
             </div>
           </div>
         </PublicPathLeadContext.Provider>
+        </PublicOneCompanyContext.Provider>
       </section>
 
       {bandCalls === null || props.plansHref === undefined ? null : (

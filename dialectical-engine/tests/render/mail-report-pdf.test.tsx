@@ -100,7 +100,7 @@ describe("the report by email: the PDF", () => {
     expect(plain).not.toHaveProperty("oneCompany");
     expect(buildInvestigationReportPdfModel(plain!)).not.toHaveProperty("oneCompany");
     expect(fact!.oneCompany).toBe(true);
-    expect(buildInvestigationReportPdfModel(fact!).oneCompany).toBe("Only AIs from one company took part in this debate, so no AI from another company checked it.");
+    expect(buildInvestigationReportPdfModel(fact!).oneCompany).toBe("Only AIs from one company took part in this debate. An AI from the same company checked it, not one from another company.");
   }, 120_000);
 
   it("never makes a version that is not finished", async () => {
