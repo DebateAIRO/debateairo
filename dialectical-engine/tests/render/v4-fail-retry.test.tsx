@@ -8,7 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { V4DigFailed, type V4FailedDigs } from "../../apps/ui/components/v4/V4DigFailed.js";
 import { formatDate } from "../../apps/ui/lib/i18n/translate.js";
 import type { DigRetry } from "../../apps/ui/lib/v4/digRetry.js";
-import { DIG_UNDO_MS } from "../../apps/ui/lib/v4/digUndo.js";
+import type { AskRoom } from "../../apps/ui/lib/billing/room.js";
+import { DIG_UNDO_MS, readDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
 import { digQuestion } from "../../apps/ui/lib/v4/askText.js";
 import { buildV4Map } from "../../apps/ui/lib/v4/mapModel.js";
 import type { DigLink, DigView } from "../../apps/ui/lib/v4/types.js";
@@ -223,6 +224,19 @@ describe("a dig that did not finish (wait-f18, dig-f12)", () => {
     const [question, mode, origin, parent] = harness.submit.mock.calls[0]!;
     expect([question, mode, origin]).toEqual([pathDigQuestion(runId, "n-mix"), "thorough", "dig"]);
     expect(parent).toEqual({ parent_run_id: runId, places: ["path:n-mix"], mode: "thorough" });
+  });
+
+  it("the Undo note of a dig tried again says what it takes at its own depth, not at the switch's", async () => {
+    const runId = crypto.randomUUID();
+    recordDig(runId, crypto.randomUUID(), ["path:n-mix"], "thorough");
+    harness.digView = (link) => failedDig(link, { questionLine: pathDigQuestion(runId, "n-mix") });
+    harness.room = { dig_share_percent: 11 } as AskRoom;
+    harness.roomFor = (query) => ({ dig_share_percent: query.dig_mode === "thorough" ? 33 : 11 }) as AskRoom;
+    await mountMap(1600, runId);
+    await openDig(PATHS.mix);
+    await click(buttonNamed(CATALOG["v4.digFailed.retry"]!, panel()));
+    await settle();
+    expect(readDigUndo().map((entry) => entry.sharePercent)).toEqual([33]);
   });
 
   it("Undo sends nothing; the server's 'nothing taken' is said; a dig of one point whose question its place would not write is offered again with its own question", async () => {

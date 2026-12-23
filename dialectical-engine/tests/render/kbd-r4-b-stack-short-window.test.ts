@@ -160,6 +160,14 @@ describe("B5: the phone's stack in a short window", () => {
     });
   });
 
+  it("the bar's button grows with its words and never under a finger's height", () => {
+    const job = body(".mp-sBar > .btn.grow");
+    expect(job).toContain("white-space:normal");
+    expect(job).toContain("height:auto");
+    expect(job).toContain("min-height:44px");
+    expect(job).toMatch(/padding-block:\d+px/u);
+  });
+
   it("adds no --v4-undo-* custom property", () => {
     expect(map).not.toMatch(/--v4-undo-[\w-]+:/u);
   });
@@ -182,6 +190,18 @@ describe("B5: the phone's stack in a short window", () => {
       const [older, newer] = body(selector).split(";max-height:");
       expect(older!.replace("max-height:", "").replaceAll("vh", "dvh")).toBe(newer);
     }
+    // The Undo seconds, and the send after them, have the same room: "Starts in a few seconds" and the share are read whole.
+    const waiting = ".mp-sStackPhone:has(:is(.m4Undo-counting,.m4Undo-sending))";
+    const waitingTop = `${waiting}:not(:has(.m4RepStrip-bottom)) > .mp-sStackTop`;
+    expect(body(waiting)).toBe(body(stackNote));
+    expect(map.indexOf(`${waiting}{`)).toBeGreaterThan(map.indexOf(".mp-sStackPhone{"));
+    expect(map.indexOf(`${waiting}{`)).toBeLessThan(map.indexOf(".mp-sStackPhone:has(.m4RepStrip-bottom){"));
+    // Beside the box "Keep this dig private" the notes' usual budget would cut it again.
+    expect(body(waitingTop)).toBe("max-height:none");
+    expect(map.indexOf(`${waitingTop}{`)).toBeGreaterThan(map.indexOf(".mp-sStackPhone:has(.mp-sKeep):not(:has(.m4RepStrip-bottom)) > .mp-sStackTop{"));
+    // The states are the ones the note draws.
+    const noteSource = readFileSync(resolve(import.meta.dirname, "../../apps/ui/components/v4/V4MapUndoNote.tsx"), "utf8");
+    expect(noteSource).toContain("`m4Undo-${state}`");
     // The report's strip still shows whole, and the note's rule outranks the one it has outside the stack.
     expect(map.indexOf(`${stackNote}{`)).toBeLessThan(map.indexOf(".mp-sStackPhone:has(.m4RepStrip-bottom){"));
     expect(map.indexOf(`${note}{`)).toBeGreaterThan(map.indexOf("\n.toast.mp-sPress{"));

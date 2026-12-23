@@ -6,11 +6,12 @@ import type { AskRoom } from "@/lib/billing/room";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { effectiveDigMode } from "./askConfig.js";
 import { sameDigAsked } from "./askText.js";
-import { digRetryOf, retryPending } from "./digRetry.js";
+import { digRetryOf, dugSince, retryPending, type DigRetry } from "./digRetry.js";
 import { addDig, DIG_UNDO_MS, readDigUndo, waitingDigFor, type DigUndoResult } from "./digUndo.js";
 import { digFailureMessage } from "./failedRun.js";
 import { continueStopped, limitLine } from "./money.js";
 import type { DigMode, DigTarget, DigView, PendingDig, V4Map } from "./types.js";
+import { placesOf } from "./suggestions.js";
 import { sentDigOf } from "./useSentDigs.js";
 
 /*
@@ -39,6 +40,12 @@ export function useFailedDigs(input: Readonly<{
   /** The whole text sent for the debate the map shows (null until it is served). */
   servedQuestionLine: string | null;
   queueDig: (dig: PendingDig) => void;
+  /** The digs one press on a target makes, when each of its cards is a dig of its own (the person's own public debate); null: one dig. */
+  digsOf?: (target: DigTarget) => readonly DigTarget[] | null;
+  /** Starts several digs of one press. */
+  startDigs?: (targets: readonly DigTarget[], as: Readonly<{ mode: DigMode; shareOf: (target: DigTarget) => number | null }>) => void;
+  /** What a dig of this target takes at this depth, argued as `paths` paths when it is known (null: not known). */
+  shareAt?: (target: DigTarget, mode: DigMode, paths?: number) => number | null;
   catalog: MessageCatalog;
   /** No longer read (question 3 A: the dig's reason is a V4 line); kept so the page's call stays as it is. */
   homeCatalog?: MessageCatalog;
@@ -49,8 +56,8 @@ export function useFailedDigs(input: Readonly<{
   aboveRunIds?: readonly string[];
   /** Task 57i: reads a dig again; `running`, it was just continued, so it shows as running at once. */
   rereadDig?: (childRunId: string, running: boolean) => void;
-}>): V4FailedDigs | undefined {
-  const { map, digs, canDig, digMode, planTier, servedQuestionLine, queueDig, catalog, locale } = input;
+}>): (V4FailedDigs & Readonly<{ startsOf: (dig: DigView) => readonly DigTarget[] | null }>) | undefined {
+  const { map, digs, canDig, digMode, planTier, servedQuestionLine, queueDig, digsOf, startDigs, shareAt, catalog, locale } = input;
   // Task 57i: the digs the API would not continue (in this visit): their button digs afresh, whatever a late read says.
   const [refused, setRefused] = useState<ReadonlySet<string>>(() => new Set());
   const latest = useRef({ room: input.room ?? null, aboveRunIds: input.aboveRunIds ?? [], rereadDig: input.rereadDig, catalog, locale });
@@ -64,15 +71,25 @@ export function useFailedDigs(input: Readonly<{
       mounted.current = false;
     };
   }, []);
-  return useMemo<V4FailedDigs | undefined>(() => {
+  return useMemo(() => {
     if (map === null) return undefined;
     // A dig rebuilt from its link is offered only when it would ask exactly what the failed one asked.
-    const retryOf = (dig: DigView) => {
+    const offerOf = (dig: DigView): DigRetry => {
       const { continuable: _refused, ...asIfNot } = dig;
       return digRetryOf(refused.has(dig.link.childRunId) ? asIfNot : dig, digs, map, sentDigOf(dig.link.childRunId), (target) =>
         servedQuestionLine !== null && dig.questionLine !== undefined
           && sameDigAsked(target, servedQuestionLine, dig.questionLine, catalog));
     };
+    // A dig of several cards, made before the debate was public: there each card is a dig of its own, so it is tried again as one dig for
+    // each card that no later dig has looked into, never as the one dig the server would refuse. Null: tried again as it was.
+    const startsOf = (dig: DigView): readonly DigTarget[] | null => {
+      const retry = offerOf(dig);
+      const starts = retry.kind !== "OFFER" || retry.continues === true ? null : digsOf?.(retry.target) ?? null;
+      if (starts === null) return null;
+      const dug = dugSince(dig, digs);
+      return starts.filter((one) => !placesOf(one).some((place) => dug.has(place)));
+    };
+    const retryOf = (dig: DigView): DigRetry => (startsOf(dig)?.length === 0 ? { kind: "RETRIED" } : offerOf(dig));
     // Task 57i: what the continue's answer makes of the dig's note.
     const continueSend = async (childRunId: string): Promise<DigUndoResult> => {
       const outcome = await continueStopped(childRunId);
@@ -105,14 +122,20 @@ export function useFailedDigs(input: Readonly<{
     };
     return {
       retryOf,
+      startsOf,
       onRetry: (dig: DigView) => {
         const retry = retryOf(dig);
         if (retry.kind !== "OFFER" || !canDig) return;
         const mode = effectiveDigMode(retry.mode ?? digMode, planTier);
+        const starts = startsOf(dig);
+        const priced = (pending: PendingDig): PendingDig => (shareAt === undefined ? pending
+          : { ...pending, sharePercent: shareAt(pending.target, mode, (pending.brief?.paths ?? pending.paths)?.paths.length) });
         if (retry.continues === true) continueDig(dig.link.childRunId, retry.target, mode);
-        else queueDig(retryPending(retry, mode, Date.now(), DIG_UNDO_MS));
+        else if (starts?.length === 1) queueDig(priced({ target: starts[0]!, mode, sendsAt: Date.now() + DIG_UNDO_MS }));
+        else if (starts !== null) startDigs?.(starts, { mode, shareOf: (target) => shareAt?.(target, mode) ?? null });
+        else queueDig(priced(retryPending(retry, mode, Date.now(), DIG_UNDO_MS)));
       },
       reasonText: (reason, keepsFailing) => digFailureMessage(reason, catalog, keepsFailing === true)
     };
-  }, [map, digs, canDig, digMode, planTier, servedQuestionLine, catalog, locale, queueDig, refused]);
+  }, [map, digs, canDig, digMode, planTier, servedQuestionLine, catalog, locale, queueDig, digsOf, startDigs, shareAt, refused]);
 }

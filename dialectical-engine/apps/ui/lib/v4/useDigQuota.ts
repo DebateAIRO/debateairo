@@ -82,6 +82,24 @@ export function usePublicDigRooms(room: AskRoom | null, publicRef: string, readi
 }
 const NO_PUBLIC_DIG_ROOMS: Readonly<Record<DigMode, AskRoom | null>> = Object.freeze({ quick: null, thorough: null });
 
+/**
+ * The dig room read at another depth than the switch's, for a failed dig that is tried again as deep as it was; asked again after each quota
+ * moment. `mode` null: none is asked. Null while it is not read, or not readable: no figure is then said.
+ */
+export function useDigRoomAt(room: AskRoom | null, parentRunId: string | null, mode: DigMode | null, readingLevel: ReadingLevel): AskRoom | null {
+  const key = room === null || parentRunId === null || mode === null ? null : JSON.stringify(digRoomQuery(room, parentRunId, mode, readingLevel, 0));
+  const [read, setRead] = useState<Readonly<{ key: string; room: AskRoom | null }> | null>(null);
+  const refresh = useCallback(() => {
+    if (key === null) return;
+    void readDigRoom(JSON.parse(key) as AskRoomQuery).then((next) => setRead({ key, room: next }));
+  }, [key]);
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+  useQuotaRefresh(refresh, key !== null);
+  return read !== null && read.key === key ? read.room : null;
+}
+
 function shareOf(room: AskRoom | null): number | null {
   return digUpToPercent(room);
 }
