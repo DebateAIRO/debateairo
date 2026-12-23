@@ -2,7 +2,7 @@ import { foldLookAlike } from "./public-dig-check-prompt.js";
 import {
   ADDRESS_WORDS, AND_OR_WORDS, ARTICLES, CONTACT_WORDS, KIN_WORDS, OFFICE_HOLDERS, PLACE_LINKS, POSSESSIVES, QUESTION_OPENERS, STAND_IN_LANGUAGES, STREET_WORDS, TITLE_WORDS, isPersonRole, standInsOf, type StandInRole
 } from "./cleaned-version-stand-ins.js";
-import { BEFORE_A_DAY, BEFORE_A_MONTH, DONE_TO_A_PERSON, GERMAN_NOUNS_BEFORE_A_NAME, IN_A_PLACE, NAMES_IN_ING, NAMES_THAT_ARE_WORDS, OPENING_WORDS_ACT, ROMANIAN_WHO_ACTS, SENTENCE_OPENERS, WHO_DOES_IT } from "./cleaned-version-name-words.js";
+import { BEFORE_A_DAY, BEFORE_A_MONTH, COMMON_FIRST_NAMES, DONE_TO_A_PERSON, GERMAN_NOUNS_BEFORE_A_NAME, IN_A_PLACE, NAMES_IN_ING, NAMES_THAT_ARE_WORDS, OPENING_WORDS_ACT, ROMANIAN_WHO_ACTS, SENTENCE_OPENERS, WHO_DOES_IT } from "./cleaned-version-name-words.js";
 
 /**
  * WHAT CODE KNOWS OF WORDS when it holds a cleaned version of a debate to its rules (cleaned-version-guards.ts): how a text splits into
@@ -210,6 +210,9 @@ const namesInIng: ReadonlySet<string> = new Set(NAMES_IN_ING.split(" "));
 /** Whether a word is one that sentences begin with, and no first name: "Did", "Dacă", "Knowing". */
 export const opensSentences = (word: string, language: string, isQuestion: boolean): boolean => ONLY_IN_A_QUESTION.has(word) ? isQuestion && isOpener(word, language)
   : isOpener(word, language) || (languageOf(language) === "en" && word.length > 4 && word.endsWith("ing") && !namesInIng.has(word));
+const firstNames: ReadonlySet<string> = new Set(list(COMMON_FIRST_NAMES));
+/** Whether a word is a common first name and no other word. */
+export const isAFirstName = (word: string): boolean => firstNames.has(word);
 const isDoneToAPerson = inLanguage(DONE_TO_A_PERSON);
 const whoDoesIt: ReadonlySet<string> = new Set(WHO_DOES_IT.split(" "));
 /** Whether a word typed small says what somebody does to the person named after it: "evict". `before`: the word before it. */

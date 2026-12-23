@@ -1,6 +1,6 @@
 import { namedBefore, numberBeside, numberIsNamed, numberProblem, type NumberProblem } from "./cleaned-version-numbers.js";
 import {
-  AMOUNT, ARTICLE_BEFORE_A_NAME, bendsItsNouns, commaMayGoBefore, endsAsAStreet, endsWithATitle, foldWord, heavyWordsOf, isAddressWord, isAlsoAName, isAndOrWord, isArticle, isGermanNounBeforeAName, isInAPlace, comesBeforeADay, comesBeforeAMonth, isKinWord, isOfficeHolder, isPlaceLink, isPossessive, isRoleWord, isSpaceless, knowsOpeners, isStreetWord,
+  AMOUNT, ARTICLE_BEFORE_A_NAME, bendsItsNouns, commaMayGoBefore, endsAsAStreet, endsWithATitle, foldWord, heavyWordsOf, isAddressWord, isAFirstName, isAlsoAName, isAndOrWord, isArticle, isGermanNounBeforeAName, isInAPlace, comesBeforeADay, comesBeforeAMonth, isKinWord, isOfficeHolder, isPlaceLink, isPossessive, isRoleWord, isSpaceless, knowsOpeners, isStreetWord,
   goesOnAfterAComma, knowsAndOr, languageOf, monthsOf, opensAQuestion, opensAsWhoActs, opensSentences, saysWhatIsDone, sameWord, saysTheRole, weekdaysOf, wordsOf, type Word
 } from "./cleaned-version-words.js";
 import { isPersonRole, standInsOf, type StandInRole } from "./cleaned-version-stand-ins.js";
@@ -541,7 +541,7 @@ function partOfANameLeft(text: string, place: number, words: string, detail: Cle
   const [word, gap, letters] = [{ ...last, start: from + last.start, end: from + last.end }, lead.slice(last.end), lettersOf(last)];
   // A title or a public office there is told by its own rule.
   if (isAddressWord(word.fold, language) || isOfficeHolder(word.fold, language)) return false;
-  if (person && word.capital && letters <= 2 && /^\.[\s\-]*$/u.test(gap)) return true;
+  if (person && (word.capital ? letters <= 2 : letters === 1 && !own[0]!.capital) && /^\.[\s\-]*$/u.test(gap)) return true;
   if (!/^[\s\-"”»]+$/u.test(gap)) return false;
   const opener = opensSentences(word.fold, language, /^[^.!?…\n]*\?/u.test(text.slice(place, place + 400)));
   // "Hans" is a Danish name, and "his" before a surname says nothing; so with the Italian "Mia" and "Nella".
@@ -567,11 +567,11 @@ function partOfANameLeft(text: string, place: number, words: string, detail: Cle
  * says that the word is a name, unless the page writes it small too, or it is a day, a month, a title, a street or an office, or it begins the
  * name of another person known. In German any noun may follow a surname ("Hat Popescu Geld?"), so there the word is a name only where the
  * sentence opens with the surname, since a verb would come next, where the page writes the two the other way round as well, or where it is a
- * name whatever else it means. In a text whose words all have capitals, and in one typed without them, only the page and the lists can tell.
+ * name whatever else it means, or a common one. In a text whose words all have capitals, and in one typed without them, only the page and the lists can tell.
  */
 function followedByAName(text: string, start: number, end: number, own: readonly Word[], detail: CleanDetail, language: string, page: PageWords, others: readonly DetailHit[]): boolean {
   const tail = text.slice(end, end + 80);
-  if (/^\s\p{Lu}\p{Ll}?\.(?=\s*\p{Ll}|[\s,]*$)|^\s\p{Lu}\./u.test(tail.slice(0, 12))) return true;
+  if (/^\s\p{Lu}\p{Ll}?\.(?=\s*\p{Ll}|[\s,]*$)|^\s\p{Lu}\./u.test(tail.slice(0, 12)) || (!own.at(-1)!.capital && /^\s\p{Ll}\./u.test(tail.slice(0, 3)))) return true;
   const [next] = wordsOf(tail, language);
   if (next === undefined || hasDigit(next)) return false;
   const surname = own.at(-1)!;
@@ -582,7 +582,7 @@ function followedByAName(text: string, start: number, end: number, own: readonly
   if (others.some((hit) => hit.sure && hit.id !== detail.id && hit.start === word.start)) return false;
   const elsewhere = page.names.has(word.fold) || page.pairs.has(`${word.fold} ${surname.fold}`);
   if (!word.capital) return !surname.capital && elsewhere;
-  const alsoAName = isAlsoAName(word.fold, language);
+  const alsoAName = isAlsoAName(word.fold, language) || isAFirstName(word.fold);
   if (isAddressWord(word.fold, language) || isOfficeHolder(word.fold, language) || isADay(text, word, language) || (page.ordinary.has(word.fold) && !alsoAName)) return false;
   // "Am I", "WAS POPESCU A …": one letter without a full stop.
   if (lettersOf(word) === 1 && (isArticle(word.fold, language) || opensSentences(word.fold, language, false))) return false;

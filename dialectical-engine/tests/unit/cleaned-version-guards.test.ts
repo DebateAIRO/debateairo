@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { CHECKED_TEXT_PATHS, extractCheckedText } from "../../apps/api/src/publication-check/material.js";
 import { ADDRESS_WORDS, AND_OR_WORDS, ARTICLES, CONTACT_WORDS, KIN_WORDS, OFFICE_HOLDERS, PLACE_LINKS, POSSESSIVES, QUESTION_OPENERS, STREET_WORDS, TITLE_WORDS } from "../../packages/judgement/src/cleaned-version-stand-ins.js";
-import { BEFORE_A_DAY, BEFORE_A_MONTH, DONE_TO_A_PERSON, GERMAN_NOUNS_BEFORE_A_NAME, IN_A_PLACE, NAMES_IN_ING, NAMES_THAT_ARE_WORDS, OPENING_WORDS_ACT, ROMANIAN_WHO_ACTS, SENTENCE_OPENERS, WHO_DOES_IT } from "../../packages/judgement/src/cleaned-version-name-words.js";
+import { BEFORE_A_DAY, BEFORE_A_MONTH, COMMON_FIRST_NAMES, DONE_TO_A_PERSON, GERMAN_NOUNS_BEFORE_A_NAME, IN_A_PLACE, NAMES_IN_ING, NAMES_THAT_ARE_WORDS, OPENING_WORDS_ACT, ROMANIAN_WHO_ACTS, SENTENCE_OPENERS, WHO_DOES_IT } from "../../packages/judgement/src/cleaned-version-name-words.js";
 import { correctedPiece } from "../../apps/api/src/public-tree.js";
 import { foldWord, heavyWordsOf, sameWord, wordsOf } from "../../packages/judgement/src/cleaned-version-words.js";
 import { withItsCapitals } from "../../packages/judgement/src/cleaned-version-guards.js";
@@ -222,17 +222,17 @@ describe("a part of a name beside a surname", () => {
     ["ro", "Popescu Radu a plecat."], ["ro", "Ieri Popescu Radu a plecat."], ["en", "Popescu Radu paid."], ["en", "Then Popescu Radu paid."], ["en", "He met Popescu-Radu there."], ["en", "Paid by Popescu R."], ["en", "Popescu A. left."], ["ro", "Popescu Gh. a plecat."], ["ro", "Popescu Radu nu a dat"], ["ro", "Popescu Radu e din Exemplești."], ["ro", "Contractul lui Popescu Radu este scris."], ["en", "Then Radu Popescu Radu left."],
     ["hu", "Popescu Anna elment."], ["hu", "Tegnap Popescu Anna elment."], ["pl", "Popescu Anna zapłaciła."], ["es", "Popescu Julio pagó."], ["fr", "Popescu Anna a payé."], ["cs", "Popescu Radu odešel."], ["uk", "Popescu Радо заплатив."],
     // In German a verb follows whoever opens the sentence, never a noun.
-    ["de", "Popescu Radu zahlte."], ["de", "Er sagt es. Popescu Radu zahlte."], ["de", "Popescu Radu ist weg."], ["de", "Gestern ging Popescu R. weg."], ["de", "Gestern ging Popescu Julia weg."]
+    ["de", "Popescu Radu zahlte."], ["de", "Er sagt es. Popescu Radu zahlte."], ["de", "Popescu Radu ist weg."], ["de", "Gestern ging Popescu R. weg."], ["de", "Gestern ging Popescu Julia weg."], ["de", "Hat Popescu Radu bezahlt?"], ["de", "Wenn Popescu Eva zahlt, ist es gut."], ["en", "Should Popescu Radu Pay The Rent"]
   ] as const)("a first name after the surname is part of the name (%s): %s", (language, text) => { expect(beside(language, text)).toBe("ANOTHER_DETAIL"); });
   it("and so where only another text of the page shows it", () => {
-    const shown = ["Dann hat Radu Popescu bezahlt."];
-    expect(beside("de", "Gestern ging Popescu Radu weg.")).toBe(`Gestern ging ${standInsOf("de").LANDLORD![0]!} Radu weg.`);
-    expect(beside("de", "Gestern ging Popescu Radu weg.", shown)).toBe("ANOTHER_DETAIL");
+    const shown = ["Dann hat Radomir Popescu bezahlt."];
+    expect(beside("de", "Gestern ging Popescu Radomir weg.")).toBe(`Gestern ging ${standInsOf("de").LANDLORD![0]!} Radomir weg.`);
+    expect(beside("de", "Gestern ging Popescu Radomir weg.", shown)).toBe("ANOTHER_DETAIL");
     expect(beside("en", "Popescu, Radu left.")).toBe("The landlord, Radu left.");
     expect(beside("en", "Popescu, Radu left.", ["Then Radu Popescu paid."])).toBe("ANOTHER_DETAIL");
-    expect(beside("en", "POPESCU RADU PAID", [], "POPESCU")).not.toBe("ANOTHER_DETAIL");
-    expect(beside("en", "POPESCU RADU PAID", ["Then Radu Popescu paid."], "POPESCU")).toBe("ANOTHER_DETAIL");
-    expect(beside("en", "should popescu radu pay?", ["Then Radu Popescu paid."], "popescu")).toBe("ANOTHER_DETAIL");
+    expect(beside("en", "POPESCU RADOMIR PAID", [], "POPESCU")).not.toBe("ANOTHER_DETAIL");
+    expect(beside("en", "POPESCU RADOMIR PAID", ["Then Radomir Popescu paid."], "POPESCU")).toBe("ANOTHER_DETAIL");
+    expect(beside("en", "should popescu radomir pay?", ["Then Radomir Popescu paid."], "popescu")).toBe("ANOTHER_DETAIL");
   });
   it.each([
     ["en", "Did Popescu lie?"], ["en", "He gave Popescu 300 euros."], ["en", "I met Popescu. Then he left."], ["en", "I met Popescu\nThen he left."], ["en", "I met Popescu (Radu came later)."], ["en", "Popescu June 5 came."], ["en", "Popescu May 2024 rent is late."], ["en", "Was Popescu I think wrong?"],
@@ -252,7 +252,7 @@ describe("a part of a name beside a surname", () => {
   it("nor does the last word of the sentence before", () => { expect(left("en", "He paid Eva. Popescu left.")).toBe("He paid Eva. The landlord left."); });
   it("a sentence's first word copied with the surname is refused: it would be lost", () => { expect(left("en", "Did Popescu lie?", "Did Popescu")).toBe("HOLDS_OTHER_WORDS"); });
   it("the lists are the ones that were read by a person", () => {
-    expect(createHash("sha256").update(JSON.stringify([SENTENCE_OPENERS, GERMAN_NOUNS_BEFORE_A_NAME, NAMES_THAT_ARE_WORDS, NAMES_IN_ING, IN_A_PLACE, ROMANIAN_WHO_ACTS, OPENING_WORDS_ACT, BEFORE_A_MONTH, BEFORE_A_DAY, DONE_TO_A_PERSON, WHO_DOES_IT])).digest("hex").slice(0, 16)).toBe("0ac97a0ca477d66b");
+    expect(createHash("sha256").update(JSON.stringify([SENTENCE_OPENERS, GERMAN_NOUNS_BEFORE_A_NAME, NAMES_THAT_ARE_WORDS, NAMES_IN_ING, IN_A_PLACE, ROMANIAN_WHO_ACTS, OPENING_WORDS_ACT, BEFORE_A_MONTH, BEFORE_A_DAY, DONE_TO_A_PERSON, WHO_DOES_IT, COMMON_FIRST_NAMES])).digest("hex").slice(0, 16)).toBe("ad9da2c9027de195");
     // A name in the list of a sentence's first words would stay on the page.
     const common = "Ana Maria Ion Radu Dan Eva Anna Peter Paul Max Mark Vera Rosa Jan Hans Marta Olga Ivan Pedro Luis Marco Luca Sara Emma Nina Lena Otto Karl Kai Per Ola Nils Sven Lars Lotte Daan Jeroen Олена Іван Марія Анна Мария Сергей".split(" ").map(foldWord);
     for (const [language, line] of Object.entries(SENTENCE_OPENERS)) expect(line.split(" ").map(foldWord).filter((word) => common.includes(word)), language).toEqual(language === "it" ? ["per"] : []);
@@ -294,6 +294,10 @@ describe("a question typed without capitals", () => {
     expect(put("should i sue pop now?", "pop")).toBe("should i sue the tenant now?");
     expect(put("should i evict pop now?", "pop")).toBe("should i evict the tenant now?");
     expect(put("should radu pop pay?", "pop")).toBe("ANOTHER_DETAIL");
+    // Initials typed small.
+    expect(put("should radu m. pop pay?", "pop")).toBe("ANOTHER_DETAIL");
+    expect(put("should pop r. pay the rent?", "pop")).toBe("ANOTHER_DETAIL");
+    expect(put("Ask plan b. Pop pays.", "Pop")).toBe("Ask plan b. The tenant pays.");
     // Sue is a first name too: nobody does it here.
     expect(put("should sue pop pay?", "pop")).toBe("ANOTHER_DETAIL");
   });
