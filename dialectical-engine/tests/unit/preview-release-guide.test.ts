@@ -3998,9 +3998,27 @@ describe('the end game in the guide: the way back, what people and the team see'
   it('says what the switch does, what one company\'s debate says, and that the translations come first', () => {
     const told = flat(policy);
     for (const words of ['stops only new ones', 'writes the whole answer again', 'AIs of one company', 'until the page is loaded again',
-      'in English in the 34 other languages', 'the owner has read the Romanian lines']) expect(told, words).toContain(words);
+      'are in all 35 languages of the site', 'the owner has read the Romanian lines', 'still stand in English in the other languages']) expect(told, words).toContain(words);
     const languages = readdirSync(join(ROOT, 'apps/ui/messages')).filter(name => /^[a-z]{2}(?:-[A-Za-z]+)?$/u.test(name));
     expect(languages).toHaveLength(35);
+  });
+
+  it('names exactly the lines that still stand in English in the other languages, and none of the end game\'s own', () => {
+    const start = policy.indexOf('### Before the first upload with results: the languages');
+    const section = policy.slice(start, policy.indexOf('\n### ', start + 1));
+    const named = [...section.matchAll(/`((?:v4|public)\.[A-Za-z0-9_.]+(?:\.\*)?)`/gu)].map(match => match[1]!);
+    expect(named.length).toBeGreaterThan(0);
+    const names = (key: string, name: string): boolean => name.endsWith('.*') ? key.startsWith(name.slice(0, -1)) : key === name;
+    const catalog = (language: string): Record<string, string> => Object.assign({},
+      ...['v4', 'public'].map(file => JSON.parse(read(`apps/ui/messages/${language}/${file}.json`)) as Record<string, string>));
+    const english = catalog('en');
+    // Romanian has about half of these already. Kept in English by their own tests: the site's name, and the templates of an ask and a dig.
+    const others = readdirSync(join(ROOT, 'apps/ui/messages')).filter(name => /^[a-z]{2}(?:-[A-Za-z]+)?$/u.test(name) && name !== 'en' && name !== 'ro').map(catalog);
+    const meantToBe = (key: string): boolean => key === 'v4.header.nav.label' || /^v4\.(?:askText|digText)\./u.test(key);
+    const stillEnglish = Object.keys(english).filter(key => !meantToBe(key) && /[a-z] [a-z]/iu.test(english[key]!) && others.every(texts => (texts[key] ?? english[key]) === english[key]));
+    expect(stillEnglish.filter(key => !named.some(name => names(key, name)))).toEqual([]);
+    expect(named.filter(name => !stillEnglish.some(key => names(key, name)))).toEqual([]);
+    expect(stillEnglish.filter(key => /^v4\.(?:result|endGame)\./u.test(key))).toEqual([]);
   });
 
   it('every code of the team\'s table is written by the code it names', () => {

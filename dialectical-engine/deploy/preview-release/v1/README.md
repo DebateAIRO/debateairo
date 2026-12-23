@@ -5161,11 +5161,23 @@ WB2 ("Side-by-side release", the way back).
 
 ### Before the first upload with results: the languages
 
-Until the translations are put in, the new lines on the pages stand in English in the 34 other languages. The upload
-does not happen in that state. Before the upload begins, both must be true:
+The end game's own lines (the result, its notes, and the same in the report, the PDF and on the public page) are in all
+35 languages of the site. Two things remain, and the upload does not begin before both are done:
 
-- the translations are in the release;
-- the owner has read the Romanian lines.
+- the owner has read the Romanian lines;
+- the lines below are translated. They came with other work, and still stand in English in the other languages (Romanian
+  has about half of them, and none of the private copy's):
+  - when one company's AIs are all there is: `v4.oneCompany.*`, `v4.trust.uncheckedOneCompany`,
+    `v4.report.checkedOneCompany`, `public.report.investigation.oneCompany`, `v4.paths.dotsNoteOneCompany`,
+    `v4.paths.lookingPanelOneCompany`, `v4.public.wordsMeanOneCompany`, `v4.totals.ais.oneCompany`,
+    `v4.failure.oneCompanyAtPickup`, `v4.digFailed.reason.oneCompanyAtPickup`;
+  - choosing and linking paths: `v4.pick.*`;
+  - a private copy of a public debate: `v4.privateCopy.*`, `v4.home.onlyCopyDigs`;
+  - why a public debate cannot be dug: `v4.public.refusal.*`;
+  - a debate or a dig that waits or stopped: `v4.askError.aisBusyAtStart`, `v4.askError.aisBusyDig`,
+    `v4.failed.keepsFailingUntouched`, `v4.failed.stoppedKept`, `v4.digFailed.keepsFailingUntouched`,
+    `v4.digFailed.stoppedKept`, `v4.digBrief.preparedAgain`;
+  - single lines: `v4.web.oneReader`, `v4.wordsKept`.
 
 ### What people see after the switch
 
