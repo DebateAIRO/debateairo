@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { PublicDebate } from "@debateai/contract";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ContractHttpError, type PublicDebate } from "@debateai/contract";
 import { AiNotice } from "@/components/AiNotice";
 import { PublicAnswerDisclosure } from "@/components/PublicAnswerDisclosure";
 import { V4DebateHead, V4PublicHeadActs } from "@/components/v4/V4DebateHead";
+import { PublicReportHidItContext, V4ReportHidIt } from "@/components/v4/V4PublicFlag";
 import { V4PublicLaneProvider, V4PublicReportBar, type V4PublicLaneConfig } from "@/components/v4/V4PublicLane";
 import { V4PublicOwnerHead, V4PublicOwnerNotes } from "@/components/v4/V4PublicOwner";
 import { V4Totals } from "@/components/v4/V4Totals";
@@ -19,8 +20,13 @@ import { privateCopyHref, useHasPrivateCopy, usePrivateCopyOfferRead } from "@/l
 import Link from "next/link";
 import chromeEnglish from "@/messages/en/chrome.json";
 import v4English from "@/messages/en/v4.json";
+import { contractClient } from "@/lib/contractClient";
 import { focusIsLost } from "@/lib/focusGuard";
+import { useReadPublicPageAgain } from "@/lib/v4/pageRedraw";
+import { useWordsKept } from "@/lib/v4/wordsInBoxes";
+import { V4WordsKept } from "@/components/v4/V4WordsKept";
 import { takeRetried } from "./CouldNotLoad";
+import { PublicPageNote } from "./PublicPageNote";
 
 /*
  * A published debate, as a stranger reads it. Owner's screen review, 3 Nov 2026:
@@ -95,11 +101,24 @@ export function PublicDebatePageClient({
 }
 
 /** The page inside the session's one read, so the owner's own read can follow it. */
-function PublicDebatePage({ debate, locale, storyLocale, storyCatalog, publicCatalog, homeCatalog, chromeCatalog, v4Catalog, lane: baseLane, plansHref,
+function PublicDebatePage({ debate: drawn, locale, storyLocale, storyCatalog, publicCatalog, homeCatalog, chromeCatalog, v4Catalog, lane: baseLane, plansHref,
   privateCopyOn }: Readonly<{
   debate: PublicDebate; locale: LocaleCode; storyLocale: LocaleCode; storyCatalog: MessageCatalog; publicCatalog: MessageCatalog;
   homeCatalog: MessageCatalog; chromeCatalog: MessageCatalog; v4Catalog: MessageCatalog; lane: V4PublicLaneConfig; plansHref?: string; privateCopyOn: boolean;
 }>) {
+  // What says that this page is out of date (a refused dig) reads the debate again and draws it in place.
+  const wordsKept = useWordsKept();
+  const { debate, gone, readAgain } = useReadPublicPageAgain(drawn, wordsKept.keep);
+  // The reader's own report hid the debate: the same as a refusal that says it is under review, and the report's answer is said here.
+  const [reportHidIt, setReportHidIt] = useState(false);
+  const onReportHidIt = useCallback((): void => {
+    setReportHidIt(true);
+    void readAgain({ cause: "PUBLIC_DIG_UNDER_REVIEW" }, null);
+  }, [readAgain]);
+  const kept = <V4WordsKept typed={wordsKept.words} onClose={wordsKept.forget} catalog={v4Catalog} />;
+  useEffect(() => {
+    if (gone !== null && focusIsLost()) document.getElementById("page-content")?.focus();
+  }, [gone]);
   // Decision 13: the first author's account is gone: the name went, and the page says so in its own words.
   const author = debate.author_name_gone === true ? t(v4Catalog, "v4.public.aContributor") : debate.author_pseudonym;
   // Keyboard audit 2026-11-12: brought by "Try again" on the couldn't-load note, which went with the note: focus goes to
@@ -119,16 +138,28 @@ function PublicDebatePage({ debate, locale, storyLocale, storyCatalog, publicCat
   const [copyRound, setCopyRound] = useState(0);
   const hasCopy = useHasPrivateCopy(debate.public_ref, offer, copyRound);
   const offered = offer?.kind === "ANSWERED" && offer.offered;
-  const lane = useMemo<V4PublicLaneConfig>(() => ({ ...baseLane, privateCopyOffered: offered, onPrivateDigStarted: () => setCopyRound((at) => at + 1) }),
-    [baseLane, offered]);
+  const lane = useMemo<V4PublicLaneConfig>(() => ({ ...baseLane, privateCopyOffered: offered, onPrivateDigStarted: () => setCopyRound((at) => at + 1), readAgain }),
+    [baseLane, offered, readAgain]);
   const ownRunId = ownRead.runId;
   // One lane for the head's report button and the body's presses (PublicDebateOverview's own provider then adds nothing).
+  // The debate went from the page: nothing of it stays on screen; the lane stays, so the site's note keeps the reason and the typed words.
+  if (gone !== null) {
+    return (
+      <V4PublicLaneProvider debate={debate} lane={lane}>
+        <PublicPageNote kind={gone === "UNDER_REVIEW" ? "under-review" : "no-longer-public"} v4Catalog={v4Catalog} signedIn={signedIn === true}
+          line={t(v4Catalog, gone === "UNDER_REVIEW" ? "v4.public.underReview" : "v4.public.refusal.notPublic")}
+          after={<>{reportHidIt && gone === "UNDER_REVIEW" ? <V4ReportHidIt catalog={v4Catalog} /> : null}{kept}</>} />
+      </V4PublicLaneProvider>
+    );
+  }
   return (
     <V4PublicLaneProvider debate={debate} lane={lane}>
+      <PublicReportHidItContext.Provider value={onReportHidIt}>
       {/* The layout already holds the one <main>; the top bar above it shows the quota ring to a signed-in reader, as on every page. */}
       <div className="main wide" data-public-page id="page-content" tabIndex={-1}>
         <div className="pd-wrap">
           <div className="stack g16">
+            {kept}
             {/* The debate's head, the same at the owner's own address (components/v4/V4DebateHead.tsx). */}
             <V4DebateHead
               question={debate.question}
@@ -176,6 +207,7 @@ function PublicDebatePage({ debate, locale, storyLocale, storyCatalog, publicCat
           </section>
         </div>
       </div>
+      </PublicReportHidItContext.Provider>
     </V4PublicLaneProvider>
   );
 }
