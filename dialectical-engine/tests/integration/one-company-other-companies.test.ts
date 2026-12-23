@@ -217,18 +217,28 @@ describe("the company's own gate, which carries the debate", () => {
     }
   }, 1_800_000);
 
-  it("one lost check of its other model, which answers everything else: that model goes on checking", async () => {
+  it("one lost check of its other model, which answers everything else: that model goes on checking, and is asked for each check once", async () => {
     gates = realGates();
     let lost = 0;
     // Each look at this clock is a second and a tenth later: the gate's answer is never too old.
     let clock = 1_000_000;
-    const run = await debateOf("own-gate-one-lost", { ...TWO, ownChecks: ownCompanyChecksOf(gates.readNow, undefined, () => (clock += 1_100)),
-      before: counted((request) => request.model === DS_OLDER_MODEL && request.kind === "REVIEW" && (lost += 1) === 1 ? NOT_REACHED : null) });
+    const { ofDebate, undelivered } = ownCompanyChecksOf(gates.readNow, undefined, () => (clock += 1_100));
+    const asked: string[] = [];
+    const run = await debateOf("own-gate-one-lost", { ...TWO, ownChecks: { undelivered, ofDebate: (checkOf) => {
+      const debate = ofDebate(checkOf);
+      return { ...debate, inTurn: (ref, provider) => {
+        const guarded = debate.inTurn(ref, provider);
+        return { call: (request) => { if (checkOf(request) !== null) asked.push(`${ref} ${request.callSiteKey}`); return guarded.call(request); } };
+      } };
+    } }, before: counted((request) => request.model === DS_OLDER_MODEL && request.kind === "REVIEW" && (lost += 1) === 1 ? NOT_REACHED : null) });
     expect(gates.unreached("deepinfra")).toBe(1);
     const by = await checkedBy(run);
     expect(by.points.filter((point) => point.checker === DS_OLDER).length).toBeGreaterThan(0);
     expect(by.points.every((point) => point.checker !== null)).toBe(true);
     expect([by.answers, by.paths, by.served]).toEqual([[DS_OLDER, DS_OLDER, DS_OLDER, DS_OLDER, DS_OLDER], ["READY", "READY", "READY"], ["SERVED"]]);
+    // A check that was not delivered is not tried again with the same AI: the next on the list has it.
+    expect(asked.length).toBeGreaterThan(by.points.length);
+    expect(new Set(asked).size).toBe(asked.length);
   }, 900_000);
 
   it("another company's AI behind that gate and the company's other model, both out of reach: everything is checked, and the gate never counts three", async () => {
