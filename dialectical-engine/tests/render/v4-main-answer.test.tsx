@@ -3,12 +3,11 @@
 import { createHash } from "node:crypto";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AnswerSchema, DebateResultSchema, type Answer, type MainAnswerVersion } from "../../packages/contract/src/index.js";
+import { AnswerSchema, type Answer, type MainAnswerVersion } from "../../packages/contract/src/index.js";
 import { answerVersions, V4AnswerCard } from "../../apps/ui/components/v4/V4AnswerCard.js";
 import { STORY_FIXTURE_ANSWER, storyFixture } from "../../apps/ui/lib/v3/storyFixture.js";
 import { buildV4Map } from "../../apps/ui/lib/v4/mapModel.js";
 import { formatDate } from "../../apps/ui/lib/i18n/translate.js";
-import { RESULT_SCENES } from "../../tools/v4-mock-api/seed.js";
 import { CATALOG, click, harness, mountMap, openPath, page, PATHS, resetHarness, seededAnswer, unmountMap } from "./v4-debate-harness.js";
 
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
@@ -160,13 +159,9 @@ describe("the card always shows the debate's own main answer", () => {
 });
 
 /*
- * Intent first, part 3b, Task 2 (plan decisions 1 and 8; spec 2026-12-21 §5 "The finished page, top"): the result the debate built stands
- * directly under the question and above the answer card, outside the map (its arrow keys are the map's own); it is hidden while the debate
- * runs; on a phone with a path selected it folds to its heading. A debate with no result draws the page it drew before, byte for byte.
+ * A debate whose answer is not a thing the person asked for draws the page it drew before any such answer was drawn, byte for byte.
  */
-describe("the older result under the question", () => {
-  const RECIPE = DebateResultSchema.parse(RESULT_SCENES[0].result);
-
+describe("an ordinary debate's page", () => {
   // The page's markup with ids, the run id and the clock held still (React's own ids differ from one mount to the next).
   const markupOf = (runId: string): string => page().innerHTML.replaceAll(runId, "RUN").replace(/«r[0-9a-z]+»|:r[0-9a-z]+:|_r_[0-9a-z]+_/gu, "ID");
   const NO_RESULT_RUN = "aaaa2121-2121-4121-8121-212121212121";
@@ -174,7 +169,7 @@ describe("the older result under the question", () => {
   // At noon UTC, so the dates the page prints are the same days from UTC-11 to UTC+11 (the Mac, CI).
   const NOON = { as_of: "2026-10-27T12:00:00.000Z" };
 
-  it("a debate with no result draws today's page, byte for byte", async () => {
+  it("draws today's page, byte for byte", async () => {
     vi.setSystemTime(AT);
     harness.answer = AnswerSchema.parse(seededAnswer(NO_RESULT_RUN, NOON));
     await mountMap(1600, NO_RESULT_RUN);
@@ -183,14 +178,6 @@ describe("the older result under the question", () => {
     // The digest of this page as dev draws it, without this branch's result (dev commit bf637dc32: the answer card's index and boxes, PR #678).
     // A page change made on purpose for debates with no result moves it: then read the change, and set the new digest.
     expect(createHash("sha256").update(markup).digest("hex")).toBe(TODAY_NO_RESULT_DIGEST);
-  });
-
-  it("an answer that still carries the older result draws the same page: its block is no longer drawn here", async () => {
-    vi.setSystemTime(AT);
-    harness.answer = AnswerSchema.parse(seededAnswer(NO_RESULT_RUN, { ...NOON, result: RECIPE }));
-    await mountMap(1600, NO_RESULT_RUN);
-    expect(page().querySelector("section.m4Result")).toBeNull();
-    expect(createHash("sha256").update(markupOf(NO_RESULT_RUN)).digest("hex")).toBe(TODAY_NO_RESULT_DIGEST);
   });
 });
 

@@ -5,7 +5,7 @@
 // page does not show: no structure, no settled line; the advice line outlives both a correction and the clean-up. Made-up data only.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  CorrectedEndGameSchema, DebateResultSchema, EndGameSchema, NotebookSchema, PublicAdvicePieceSchema, PublicBranchesSchema, PublicDebateSchema, PublicEndGamePieceSchema,
+  CorrectedEndGameSchema, EndGameSchema, NotebookSchema, PublicAdvicePieceSchema, PublicBranchesSchema, PublicDebateSchema, PublicEndGamePieceSchema,
   endGamePlainTexts, publicAdvicePieceOf, publicNotebookOf, type Answer, type EndGame, type PublicDebate
 } from "@debateai/contract";
 import type { CryptoEnvelope } from "@debateai/crypto";
@@ -19,7 +19,7 @@ import {
 } from "../../apps/api/src/publications.js";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { PUBLIC_REF_AUTHOR_GONE, PUBLIC_RESULT, publicPageAfterCorrection, seedPublicDebates, writtenReport } from "../../tools/v4-mock-api/public-seed.js";
+import { PUBLIC_REF_AUTHOR_GONE, PUBLIC_END_GAME, publicPageAfterCorrection, seedPublicDebates, writtenReport } from "../../tools/v4-mock-api/public-seed.js";
 import { sweepPublicReviewPurge } from "../../apps/api/src/public-flag.js";
 import { PUBLIC_SETTLED, endGameAnswer, publicEndGame, textsOfEndGame } from "../support/public-end-game-fixture.js";
 import { buildFairShapedAnswer } from "../support/v2uiFixtures.js";
@@ -445,7 +445,7 @@ describe("the advice line, where no end game is served", () => {
     const page = merged(await health(), { pieces: { advice: publicAdvicePieceOf(true) }, corrections, reports: [reportRow(REPORT_COPY)], hadEndGame: true });
     expect(page).not.toHaveProperty("end_game");
     expect(page).toMatchObject({ advice_line: true, reports: [{ advice_line: true }] });
-    expect(Object.keys(PublicDebateSchema.shape).slice(-3)).toEqual(["end_game", "advice_line", "result"]);
+    expect(Object.keys(PublicDebateSchema.shape).slice(-2)).toEqual(["end_game", "advice_line"]);
     const recipePage = merged(await firstCopy(), { pieces: { advice: publicAdvicePieceOf(false) }, corrections, reports: [reportRow(REPORT_COPY)], hadEndGame: true });
     expect(recipePage).not.toHaveProperty("advice_line");
     expect(recipePage.reports![0]).not.toHaveProperty("advice_line");
@@ -917,48 +917,50 @@ describe("the shapes", () => {
 });
 
 describe("the mock's public scene", () => {
-  it("the page of a later school start shows a result that passes the contract, whole", () => {
-    expect(DebateResultSchema.safeParse(PUBLIC_RESULT).success).toBe(true);
-    const page = seedPublicDebates().find((one) => one.public_ref === PUBLIC_REF_AUTHOR_GONE);
-    const parsed = PublicDebateSchema.safeParse(page);
+  const scene = () => seedPublicDebates().find((one) => one.public_ref === PUBLIC_REF_AUTHOR_GONE)!;
+  const server = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/server.ts"), "utf8");
+
+  it("the page of a later school start shows the thing asked for, which passes the contract, whole", () => {
+    expect(EndGameSchema.parse(PUBLIC_END_GAME)).toEqual(PUBLIC_END_GAME);
+    const parsed = PublicDebateSchema.safeParse(scene());
     expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
-    expect(parsed.data?.result).toEqual(PUBLIC_RESULT);
+    expect(parsed.data?.end_game).toEqual(PUBLIC_END_GAME);
     // Only that page: the others read as before.
-    expect(seedPublicDebates().filter((one) => "result" in one).map((one) => one.public_ref)).toEqual([PUBLIC_REF_AUTHOR_GONE]);
+    expect(seedPublicDebates().filter((one) => "end_game" in one).map((one) => one.public_ref)).toEqual([PUBLIC_REF_AUTHOR_GONE]);
   });
 
-  // Task 5 (gate): the mock plays the API's rule of fix round 2, so the owner can see on the mock that a page whose first copy staff
-  // corrected shows no result (/__mock/review … step=CORRECT). Every mock correction is a pointer into the first copy.
-  it("a page whose first copy staff corrected shows no result; an uncorrected page keeps it", () => {
-    const page = seedPublicDebates().find((one) => one.public_ref === PUBLIC_REF_AUTHOR_GONE)!;
+  // The mock plays the API's rule, so the owner can see it there (/__mock/review … step=CORRECT): once staff corrected a page's text, the
+  // page serves the two plain texts and none of the structure.
+  it("a page whose text staff corrected shows the plain lines in place of the structure; an uncorrected page keeps it", () => {
+    const page = scene();
     expect(publicPageAfterCorrection(page, false)).toEqual(page);
     const corrected = publicPageAfterCorrection(page, true);
-    expect(corrected).not.toHaveProperty("result");
-    expect(corrected).toEqual(Object.fromEntries(Object.entries(page).filter(([key]) => key !== "result")));
+    const [answer, details] = endGamePlainTexts(PUBLIC_END_GAME);
+    expect(corrected).toEqual({ ...page, end_game: { harm: PUBLIC_END_GAME.harm,
+      corrected: { answer: answer.split("\n").filter((line) => line.trim() !== ""), details: details.split("\n").filter((line) => line.trim() !== "") } } });
+    expect(CorrectedEndGameSchema.safeParse(corrected.end_game).success).toBe(true);
     expect(PublicDebateSchema.safeParse(corrected).success).toBe(true);
-    // The seed itself is never changed.
-    expect(page.result).toEqual(PUBLIC_RESULT);
-    const server = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/server.ts"), "utf8");
+    // The seed itself is never changed; a page with no such thing stays as it is.
+    expect(page.end_game).toEqual(PUBLIC_END_GAME);
+    const { end_game: _game, ...plain } = page;
+    expect(publicPageAfterCorrection(plain, true)).toEqual(plain);
     expect(server).toContain("return { ...publicPageAfterCorrection(copy, row.corrected.size > 0), changed_after_review: true };");
   });
-});
 
-describe("final review C-M5: the mock's public report freezes the page's result", () => {
-  it("a report written on the page with a result carries that result, a copy; a later change of the page's result leaves it", () => {
-    const page = structuredClone(seedPublicDebates().find((one) => one.public_ref === PUBLIC_REF_AUTHOR_GONE)!) as Record<string, unknown>;
-    const report = writtenReport(1, "2026-12-21T10:00:00.000Z", page.result);
-    expect(report.result).toEqual(PUBLIC_RESULT);
+  it("a report written on that page carries the thing as it stood then, a copy; a later change of the page leaves it", () => {
+    const page = structuredClone(scene()) as Record<string, unknown>;
+    const report = writtenReport(1, "2026-12-21T10:00:00.000Z", page);
+    expect(report.end_game).toEqual(PUBLIC_END_GAME);
     // The page and its report together, as the click test sees them once "Write my report" is pressed there (check.ts presses it).
     const both = PublicDebateSchema.safeParse({ ...page, reports: [report] });
     expect(both.success, JSON.stringify(both.error?.issues)).toBe(true);
-    expect(both.data!.result).toEqual(PUBLIC_RESULT);
-    expect((both.data!.reports![0] as { result?: unknown }).result).toEqual(PUBLIC_RESULT);
-    (page.result as { parts: { lines: string[] }[] }).parts[0]!.lines[0] = "Changed after the report was written";
-    expect(report.result).toEqual(PUBLIC_RESULT);
-    // A page without a result: its report has none, as before.
-    expect(writtenReport(2, "2026-12-21T10:00:00.000Z")).not.toHaveProperty("result");
-    const server = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/server.ts"), "utf8");
-    expect(server).toContain("writtenReport(version, iso(Date.now()), mockReviewed(debate).result)");
+    expect(both.data!.reports![0]!.end_game).toEqual(PUBLIC_END_GAME);
+    (page.end_game as { parts: { lines: { text: string }[] }[] }).parts[0]!.lines[0]!.text = "Changed after the report was written";
+    expect(report.end_game).toEqual(PUBLIC_END_GAME);
+    // A page with no such thing: its report has none; one with the advice line alone: its report has that.
+    expect(writtenReport(2, "2026-12-21T10:00:00.000Z")).not.toHaveProperty("end_game");
+    expect(writtenReport(2, "2026-12-21T10:00:00.000Z", { advice_line: true })).toMatchObject({ advice_line: true });
+    expect(server).toContain("writtenReport(version, iso(Date.now()), mockReviewed(debate))");
   });
 });
 

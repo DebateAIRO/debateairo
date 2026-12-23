@@ -73,6 +73,14 @@ export function resultLeadOf(line: string, rtl = false): { amount: string; rest:
   return lead === null ? null : { amount: lead[0], rest: line.slice(lead[0].length) };
 }
 
+/**
+ * "Updated after your dig" is said only when the answer's current version says its dig was the owner's own (`dug_by`): a visitor's dig of a
+ * public debate, or a version that does not say whose it was, is never called the reader's.
+ */
+export function updatedByOwnersDig(version: unknown): boolean {
+  return typeof version === "object" && version !== null && (version as { dug_by?: unknown }).dug_by === "OWNER";
+}
+
 /** A web address, else null: nothing but http and https is ever drawn as a link. */
 export function webLink(link: string | null): string | null {
   if (link === null) return null;

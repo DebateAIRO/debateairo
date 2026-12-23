@@ -208,6 +208,11 @@ export type V4Path = Readonly<{
    */
   title?: Readonly<{ text: string; theirs: boolean }>;
   /**
+   * On a public page's map, where the answer is the thing the person asked for: what this path decides and what it settled, as `V4Branch.decides`
+   * says it on the owner's map, and whether the question is the person's own (then never marked as AI text). Absent on every other path.
+   */
+  decides?: V4Decides & Readonly<{ theirs: boolean }>;
+  /**
    * What the newest dig that wrote or added this path gave back (its result word, what it settled, what it left open), shown in place of
    * any fate word. Absent: no dig gave this path a result (a path no dig touched, or one dug before results were kept).
    */

@@ -4,8 +4,8 @@
 // made up.
 import { describe, expect, it } from "vitest";
 import {
-  AnswerSchema, CorrectedEndGameSchema, DebateResultSourceSchema, END_GAME_LIMITS, EndGameSchema, EndGameSourceSchema,
-  InvestigationReportVersionSchema, NotebookSchema, PublicDebateSchema, PublicReportVersionSchema, endGamePlainFits, endGamePlainTexts,
+  AnswerSchema, CorrectedEndGameSchema, END_GAME_LIMITS, EndGameSchema,
+  InvestigationReportVersionSchema, NotebookSchema, OwnerPublicChangesSchema, PublicDebateSchema, PublicReportVersionSchema, endGamePlainFits, endGamePlainTexts,
   type CorrectedEndGame, type EndGame, type EndGameLine, type Notebook, type NotebookEntry
 } from "../../packages/contract/src/index.js";
 import { seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
@@ -137,8 +137,7 @@ describe("the end game's shape", () => {
     expect(EndGameSchema.parse(value)).toEqual(value);
   });
 
-  it("shares its source rules with the result", () => {
-    expect(DebateResultSourceSchema).toBe(EndGameSourceSchema);
+  it("a page it builds on is named by a web address or none, never another", () => {
     expect(EndGameSchema.safeParse({ ...game, builds_on: [{ title: null, site: "example.org", link: "ftp://example.org/a" }] }).success).toBe(false);
   });
 
@@ -243,6 +242,10 @@ describe("where the end game rides: optional", () => {
     expect(AnswerSchema.parse(old)).toEqual(old);
     expect(AnswerSchema.parse({ ...old, end_game: game })).toEqual({ ...old, end_game: game });
     expect(AnswerSchema.safeParse({ ...old, end_game: { ...game, parts: [] } }).success).toBe(false);
+    // Staff correct the public copy alone, so the owner's own answer never holds a corrected one, and neither does what their map reads of the
+    // public page: their map is drawn from their own answer, as it was written.
+    expect(AnswerSchema.safeParse({ ...old, end_game: correctedGame }).success).toBe(false);
+    expect(Object.keys(OwnerPublicChangesSchema.shape).filter((key) => ["end_game", "advice_line", "branches"].includes(key))).toEqual([]);
     const page = seedPublicDebates()[0]!;
     expect(PublicDebateSchema.parse(page)).toEqual(page);
     expect(PublicDebateSchema.parse({ ...page, end_game: game })).toEqual({ ...page, end_game: game });

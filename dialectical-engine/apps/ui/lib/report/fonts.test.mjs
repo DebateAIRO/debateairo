@@ -233,8 +233,10 @@ test("every catalogue value and every formatted value a report prints has a glyp
   }
 });
 
-test("intent first, part 3b: the result block's labels are in every printed language's catalogue, with the marks it prints, all covered", () => {
-  const keys = ["heading", "buildsOn", "ownKnowledge", "testingChanged", "stillArgued", "notArgued", "amountsNote", "notAdvice"].map((key) => `public.report.result.${key}`);
+test("the end game's words are in every printed language's catalogue, with the marks it prints, all covered", () => {
+  const keys = [...["buildsOn", "ownKnowledge", "amountsNote", "notAdvice"].map((key) => `public.report.result.${key}`),
+    ...["askedFor", "stillOpen", "stillOpenOr", "notArgued", "couldChange", "notChecked", "why", "setAside", "notReadInFull", "checkingChanged", "settledLeftOut",
+      "foundLeftOut", "corrected"].map((key) => `public.report.endGame.${key}`)];
   for (const locale of LOCALES.map(({ code }) => code).filter(reportSupportedForLocale)) {
     const publicCatalog = catalogue(locale, "public");
     const text = printable(locale);
@@ -242,7 +244,7 @@ test("intent first, part 3b: the result block's labels are in every printed lang
       assert.ok(Object.hasOwn(publicCatalog, key), `${locale} ${key}`);
       assert.ok(text.includes(publicCatalog[key]), `${locale} ${key} is among what the faces are checked against`);
     }
-    // The block's own marks: the "*" after an amount no path argued, and the bullet of its two lists.
+    // Its own marks: the "*" after an amount no path argued, and the bullet of its lists.
     const { body } = reportFaces(locale, text);
     for (const [fontWeight, fontStyle] of STYLES) assert.deepEqual(uncovered(body, "* •", fontWeight, fontStyle), [], `${locale} ${fontWeight} ${fontStyle}`);
   }

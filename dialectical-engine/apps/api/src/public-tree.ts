@@ -172,8 +172,8 @@ const AUTHOR_GONE = "a contributor";
  * Nor its end game, what its paths settled for it, or the advice line: the release before parses this copy strictly, so they go in rows of
  * their own beside it (migration 0277) and the page merges them in (`mergedPublicPage`'s `pieces`).
  */
-export function storedPublicCopyOf(debate: PublicDebate): Omit<PublicDebate, "author_pseudonym" | "author_name_gone" | "end_game" | "advice_line" | "result"> {
-  const { author_pseudonym: _name, author_name_gone: _gone, end_game: _endGame, advice_line: _advice, result: _result, ...stored } = debate;
+export function storedPublicCopyOf(debate: PublicDebate): Omit<PublicDebate, "author_pseudonym" | "author_name_gone" | "end_game" | "advice_line"> {
+  const { author_pseudonym: _name, author_name_gone: _gone, end_game: _endGame, advice_line: _advice, ...stored } = debate;
   return stored.branches === undefined ? stored : { ...stored, branches: branchesSettledBy(stored.branches, () => undefined) };
 }
 /** The page's paths, each with what `settledOf` says it settled, last; none where it says nothing. */
@@ -433,7 +433,7 @@ export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPubli
   const reportAsked = newestReport === null ? Number.NaN : Date.parse(newestReport.requested_at);
   const reportOlder = shownAt.some((at) => at > reportAsked);
   const results = publicDigResultsOf(snapshot, contributions);
-  const { end_game: _snapshotEndGame, advice_line: _snapshotAdvice, result: _snapshotResult, ...shown } = snapshot;
+  const { end_game: _snapshotEndGame, advice_line: _snapshotAdvice, ...shown } = snapshot;
   const debate = PublicDebateSchema.parse({ ...shown,
     ...(input.overlay?.changed === true ? { changed_after_review: true } : {}),
     ...results,

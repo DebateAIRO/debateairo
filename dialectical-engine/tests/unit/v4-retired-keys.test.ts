@@ -192,3 +192,26 @@ describe("intent first, Task 7: step 1's 'Your paths are kept' line is retired",
     expect(sources().filter(({ text }) => READS_PATHS_KEPT_RETIRED.test(text)).map(({ path }) => path)).toEqual([]);
   });
 });
+
+describe("the older result block's keys are retired with it", () => {
+  // The heading, its two lists' titles and "What testing changed". The other four of that block are words the end game still says.
+  const GONE = ["heading", "stillArgued", "testingChanged", "notArgued"].flatMap((key) => [`v4.result.${key}`, `public.report.result.${key}`]);
+  const KEPT = ["buildsOn", "ownKnowledge", "amountsNote", "notAdvice"];
+  const locales = readdirSync(messages, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+
+  it("no catalogue of any language keeps one of them, and each keeps the four still said", () => {
+    expect(locales).toHaveLength(35);
+    for (const locale of locales) {
+      const v4 = JSON.parse(readFileSync(join(messages, locale, "v4.json"), "utf8")) as Record<string, unknown>;
+      const page = JSON.parse(readFileSync(join(messages, locale, "public.json"), "utf8")) as Record<string, unknown>;
+      expect(GONE.filter((key) => key in v4 || key in page), locale).toEqual([]);
+      expect(KEPT.filter((key) => !(`v4.result.${key}` in v4) || !(`public.report.result.${key}` in page)), locale).toEqual([]);
+    }
+    const notes = JSON.parse(readFileSync(join(messages, "en", "_notes.json"), "utf8")) as Record<string, unknown>;
+    expect(GONE.filter((key) => key in notes)).toEqual([]);
+  });
+
+  it("no source of the website reads them", () => {
+    expect(sources().filter(({ text }) => GONE.some((key) => text.includes(`"${key}"`))).map(({ path }) => path)).toEqual([]);
+  });
+});

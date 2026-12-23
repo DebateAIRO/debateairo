@@ -45,10 +45,6 @@ const paths = [
     "paths[].dig.picks[]", "paths[].dig.own_words[]", "paths[].dig.view.reason", "paths[].dig.changed[]",
     // V4 start step, Task 55b: a path debate's own path's words and their verdict in a report version.
     "paths[].own.own_words[]", "paths[].own.view.reason"].map(p => [`reports[].${p}`, "ARGUMENTS"]),
-  // Intent first: the result the person asked to be given, on the page and on a report, and the pages it builds on, all judged with the
-  // arguments (part 3b's plan).
-  ...["parts[].heading", "parts[].lines[]", "still_argued[]", "not_argued[]", "testing_changed", "unargued_amount_lines[]",
-    "builds_on[].title", "builds_on[].site", "builds_on[].link"].flatMap(p => [`result.${p}`, `reports[].result.${p}`]).map(p => [p, "ARGUMENTS"]),
   // The end game: the thing the person asked for, as the answer, on the page and on a report: every text of it, judged with the arguments.
   ...["asked_for", "title", "parts[].heading", "parts[].lines[].text", "parts[].lines[].other", "parts[].lines[].why", "choices[].choice", "choices[].why",
     "reasons.why_this_version", "reasons.stands_against", "reasons.what_next", "open[].text", "open[].would_change", "set_aside[].what", "set_aside[].why",
@@ -157,19 +153,18 @@ describe("R2", () => {
   // excluded by its _id name, as a source's own code is: 133 → 134, 55 → 56.
   // Which of a dig's texts its owner's version changed names each by a pointer (contributions[].edited[].pointer): 1 string leaf, excluded,
   // as a place is: 134 → 135, 56 → 57.
-  // Intent first, part 3a: the result, on the page and on each report, adds 9 string leaves each, all judged with the arguments (part 3b
-  // moved its six texts there from the summary), none excluded: 135 → 153, 77 → 95 checked paths.
   // The end game, on the page and on each report, adds 19 string leaves each, all judged with the arguments, none excluded (a line's state,
-  // an open item's mark and a set-aside item's reason are fixed codes, not strings): 153 → 191, 95 → 133 checked paths.
+  // an open item's mark and a set-aside item's reason are fixed codes, not strings): 135 → 173, 77 → 115 checked paths.
   // Task 13: an end game staff corrected, on the page and on each report: its two corrected texts, both judged with the arguments, and no
-  // other text: 191 → 195, 133 → 137. A public path's settled lines, judged with its answer so far: 195 → 196, 137 → 138.
-  it("covers the schema with 138 checked paths and 57 excluded strings", async () => {
+  // other text: 173 → 177, 115 → 119. A public path's settled lines, judged with its answer so far: 177 → 178, 119 → 120.
+  // (The older result, on the page and on each report, was 9 more string leaves each until it left the contract: 196 → 178, 138 → 120.)
+  it("covers the schema with 120 checked paths and 57 excluded strings", async () => {
     const m = await import("../../apps/api/src/publication-check/material.js");
     expect(m.CHECKED_TEXT_PATHS).toEqual(paths.map(([path, kind]) => ({ path, kind })));
     const leaves = walk(PublicDebateSchema).filter(l => l.type === "string");
     // What a dig gave back added eleven: what moved, a contribution's three, what is open now (five, two of them places) and the cards
     // a dig took (two references).
-    expect(leaves).toHaveLength(196);
+    expect(leaves).toHaveLength(178);
     expect(leaves.filter(l => m.isExcludedTextPath(l.path, l.type))).toHaveLength(57);
     expect(m.isExcludedTextPath("contributions[].dig_paths[].checked[].extract_id", "string")).toBe(true);
     for (const leaf of walk(PublicDebateSchema)) {
@@ -186,11 +181,10 @@ describe("R2", () => {
     const expected = paths.flatMap(([path, kind]) => tuples(path, 2).map(t => ({ kind, text: markerOf(path, t) })));
     // 77 paths before the result: 9 without an array, 34 with one array (2 members each), 23 with two nested arrays (4 members), 11 with three (8 members).
     // Task 55b added reports[].paths[].own.view.reason (two arrays) and reports[].paths[].own.own_words[] (three); a dig path's sources
-    // added five with three (contributions[].dig_paths[].sources[]). The result (intent first, part 3a) added eighteen: one without an
-    // array, eight with one, eight with two and one with three (95 paths: 10, 42, 31 and 12). The end game
-    // added thirty-eight: six without an array, sixteen with one, thirteen with two and three with three (133 paths: 16, 58, 44 and 15).
-    // Its corrected texts added two with one and two with two, and a path's settled lines one with one (138 paths: 16, 61, 46 and 15).
-    expect(expected).toHaveLength(16 + 61 * 2 + 46 * 4 + 15 * 8);
+    // added five with three (contributions[].dig_paths[].sources[]). The end game
+    // added thirty-eight: six without an array, sixteen with one, thirteen with two and three with three (115 paths: 15, 50, 36 and 14).
+    // Its corrected texts added two with one and two with two, and a path's settled lines one with one (120 paths: 15, 53, 38 and 14).
+    expect(expected).toHaveLength(15 + 53 * 2 + 38 * 4 + 14 * 8);
     expect(leaves).toEqual(expected);
     const calls = m.packJudgeCalls(leaves);
     // FIX-HS2-t: one part kind per call, one field each. Five kinds, six calls: with the end game's markers the arguments pass the
@@ -632,8 +626,8 @@ describe("check", () => {
     expect(rows).toEqual([{ run_id: runId, attempted_at: now, outcome, failure_cause: outcome === "UNAVAILABLE" ? "JUDGE_HTTP_STATUS" : null,
       rules: outcome === "BLOCK" ? [1] : [], part_kinds: refusal ? ["QUESTION"] : [], ground,
       judge_provider_ref: "test:judge", judge_model_id: "test-model", policy_version: p.PUBLICATION_CHECK_POLICY_VERSION,
-      // Five kinds, six calls: with the corrected texts' leaves a page holding every checked text at once fills two calls of arguments.
-      judge_call_count: outcome === "UNAVAILABLE" ? 7 : 6 }]);
+      // Five kinds, five calls: without the older result's eighteen leaves a page holding every checked text once fits one call of arguments.
+      judge_call_count: outcome === "UNAVAILABLE" ? 6 : 5 }]);
     expect(JSON.stringify(rows)).not.toContain("HSCANARY");
   });
   // Property: each failure class has its own stable unavailable cause and is recorded once.

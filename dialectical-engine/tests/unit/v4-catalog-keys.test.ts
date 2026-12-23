@@ -799,29 +799,22 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   "v4.share.live.overAboutDig",
   "v4.share.live.overBetweenDig",
   "v4.share.reportAddedTiny",
-  // Intent first, part 3b (spec 2026-12-21 list P): the labels of a debate's result under its question, in English in all 35 catalogs
-  // until the translation wave; RESULT_LINES below pins them word for word.
-  "v4.result.heading",
+  // Intent first, part 3b (spec 2026-12-21 list P): the lines of that list the end game still says; RESULT_LINES below pins them word for
+  // word.
   "v4.result.buildsOn",
   "v4.result.ownKnowledge",
-  "v4.result.testingChanged",
-  "v4.result.stillArgued",
-  "v4.result.notArgued",
   "v4.result.amountsNote",
   "v4.result.notAdvice"
 ]);
 
 /**
- * Intent first, part 3b (spec 2026-12-21 §7 list P, plan decision 5): the result block's labels, word for word. "Builds on:" is one key
+ * Intent first, part 3b (spec 2026-12-21 §7 list P, plan decision 5): the four of that list the end game still says, word for word. The
+ * other four (its heading, its two lists' titles and "What testing changed") went with the block that drew them. "Builds on:" is one key
  * with its list of pages as a placeholder, split around the list as the answer card splits a path's name.
  */
 const RESULT_LINES: Readonly<Record<string, string>> = Object.freeze({
-  "v4.result.heading": "Your result",
   "v4.result.buildsOn": "Builds on: {pages}",
   "v4.result.ownKnowledge": "Written from the AIs' own knowledge. No sources were checked.",
-  "v4.result.testingChanged": "What testing changed",
-  "v4.result.stillArgued": "Still argued",
-  "v4.result.notArgued": "Not argued in this debate",
   "v4.result.amountsNote": "Some amounts come from the AI that wrote the answer and were not argued in the debate.",
   "v4.result.notAdvice": "This is not professional advice. Check it with a qualified person before you act."
 });
@@ -856,15 +849,36 @@ const END_GAME_LINES: Readonly<Record<string, string>> = Object.freeze({
 const placeholdersOf = (line: string): string[] => [...line.matchAll(/\{[^{}]*\}/gu)].map((match) => match[0]).sort();
 
 /**
- * The 20 lines of the intent-first translation wave (translation-worklist.md §2): the result block in the PDF (public.json) and on the
- * page (v4.json), and the ask screen's two buttons and two lines.
+ * The lines of the intent-first translation wave (translation-worklist.md §2) still in use: the end game's in the PDF (public.json) and on
+ * the page (v4.json), and the ask screen's two buttons and two lines.
  */
 const INTENT_FIRST_TRANSLATED: Readonly<Record<"public" | "v4", readonly string[]>> = Object.freeze({
   public: Object.keys(RESULT_LINES).map((key) => key.replace(/^v4\.result\./u, "public.report.result.")),
   v4: [...Object.keys(RESULT_LINES), "v4.read.showPaths", "v4.read.pathsAgain", "v4.read.freePaths", "v4.ask.pathsKeptShow"]
 });
 
+/**
+ * The PDF reads the question's language, so it has its own copy of the lines it prints (`public.report.endGame.*`), the same words as their
+ * `v4.endGame.*` twins. A page never folds and no dig of its reader's wrote it, so it has neither "Show all" nor "Updated after your dig".
+ */
+const PDF_END_GAME_LINES: Readonly<Record<string, string>> = Object.freeze(Object.fromEntries(
+  Object.entries(END_GAME_LINES)
+    .filter(([key]) => key.startsWith("v4.endGame.") && key !== "v4.endGame.showAll" && key !== "v4.endGame.updatedAfterDig")
+    .map(([key, words]) => [key.replace(/^v4\./u, "public.report."), words])));
+
 describe("the end game's words", () => {
+  it("the PDF's copy is the page's words, in English in every catalogue until the translation wave", () => {
+    expect(Object.keys(PDF_END_GAME_LINES)).toHaveLength(13);
+    for (const locale of readdirSync(join(ui, "messages")).filter((entry) => statSync(join(ui, "messages", entry)).isDirectory())) {
+      const words = JSON.parse(readFileSync(join(ui, "messages", locale, "public.json"), "utf8")) as Record<string, string>;
+      expect(Object.fromEntries(Object.keys(words).filter((key) => key.startsWith("public.report.endGame.")).map((key) => [key, words[key]])), locale)
+        .toEqual(PDF_END_GAME_LINES);
+    }
+    // The four lines both keep are the same words in English too.
+    const english = JSON.parse(readFileSync(join(ui, "messages", "en", "public.json"), "utf8")) as Record<string, string>;
+    for (const [key, words] of Object.entries(RESULT_LINES)) expect(english[key.replace(/^v4\./u, "public.report.")], key).toBe(words);
+  });
+
   it("are the approved words, whole, in English in every catalogue, and no draft", () => {
     expect(Object.fromEntries(Object.keys(catalog).filter((key) => key.startsWith("v4.endGame.") || key in END_GAME_LINES).map((key) => [key, catalog[key]])))
       .toEqual(END_GAME_LINES);
@@ -879,11 +893,11 @@ describe("the end game's words", () => {
 
   it("each has a note for the translators", () => {
     const notes = JSON.parse(readFileSync(join(ui, "messages", "en", "_notes.json"), "utf8")) as Record<string, string>;
-    expect(Object.keys(END_GAME_LINES).filter((key) => (notes[key]?.trim() ?? "") === "")).toEqual([]);
+    expect([...Object.keys(END_GAME_LINES), ...Object.keys(PDF_END_GAME_LINES)].filter((key) => (notes[key]?.trim() ?? "") === "")).toEqual([]);
   });
 });
 
-describe("intent first, part 3b: the result block's words", () => {
+describe("intent first, part 3b: the lines of its result the end game still says", () => {
   const locales = readdirSync(join(ui, "messages")).filter((entry) => statSync(join(ui, "messages", entry)).isDirectory());
   const readLocale = (locale: string, file: "public" | "v4") =>
     JSON.parse(readFileSync(join(ui, "messages", locale, `${file}.json`), "utf8")) as Record<string, string>;

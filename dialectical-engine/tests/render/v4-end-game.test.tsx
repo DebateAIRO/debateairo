@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -9,6 +12,7 @@ import { V4EndGameCard, V4EndGameDetails } from "../../apps/ui/components/v4/V4E
 import { END_GAME_FOLD_LINES, v4EndGameOf, type V4EndGame } from "../../apps/ui/lib/v4/endGameModel.js";
 import * as storyFixtures from "../../apps/ui/lib/v3/storyFixture.js";
 import { createSeed, END_GAME_FAILED, END_GAME_SCENES, endGameAnswerOf, endGameFailedRunOf } from "../../tools/v4-mock-api/seed.js";
+import { correctedGame } from "../support/end-game-corrected.js";
 import { advance, buttonNamed, CATALOG, click, harness, mountMap, page, resetHarness, seededAnswer, seededStory, settle, text, unmountMap } from "./v4-debate-harness.js";
 
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
@@ -190,7 +194,21 @@ describe("(a) a debate whose answer is the thing asked for", () => {
 
   it("after a dig: it says so, the dug path keeps its question and no longer says what it settled, the earlier answers stay readable", async () => {
     const runId = crypto.randomUUID();
-    harness.answer = answerOf("DUG", runId);
+    // The page says whose dig it was only where the version does (`dug_by`): the owner's own.
+    const dugBy = (who: "OWNER" | "VISITOR" | undefined, id: string) => {
+      const answer = answerOf("DUG", id);
+      const current = { ...answer.main_answer!.current!, ...(who === undefined ? {} : { dug_by: who }) };
+      return { ...answer, main_answer: { ...answer.main_answer!, current } } as typeof answer;
+    };
+    for (const who of ["VISITOR", undefined] as const) {
+      const other = crypto.randomUUID();
+      harness.answer = dugBy(who, other);
+      await mountMap(1600, other);
+      expect(card()).not.toBeNull();
+      expect(flat(card()), String(who)).not.toContain("Updated after your dig");
+      await unmountMap();
+    }
+    harness.answer = dugBy("OWNER", runId);
     await mountMap(1600, runId);
     expect(flat(card())).toContain("Updated after your dig");
     const dug = scene("DUG").dug!.path_id;
@@ -393,8 +411,8 @@ describe("the card on its own", () => {
   afterEach(async () => { await act(async () => root?.unmount()); root = null; host?.remove(); });
   const lines = (count: number): V4EndGame => v4EndGameOf(EndGameSchema.parse({ ...RECIPE, parts: [{ heading: null,
     lines: Array.from({ length: count }, (_, at) => ({ text: `Step ${String(at + 1)}`, state: "SETTLED", other: null, why: null, unargued_amount: false })) }] }), "en", CATALOG)!;
-  const cardFor = (game: V4EndGame): ReactNode =>
-    <V4EndGameCard game={game} catalog={CATALOG} locale="en" howSure={<p>how sure</p>} folded={false} updatedAfterDig={false} />;
+  const cardFor = (game: V4EndGame, onReport = false): ReactNode =>
+    <V4EndGameCard game={game} catalog={CATALOG} locale="en" howSure={<p>how sure</p>} folded={false} updatedAfterDig={false} whole={onReport} />;
 
   it("eighteen lines are never folded; nineteen are", async () => {
     expect(rows(await draw(cardFor(lines(18))))).toHaveLength(18);
@@ -460,12 +478,16 @@ describe("the card on its own", () => {
     const game = v4EndGameOf(CorrectedEndGameSchema.parse({ harm: true,
       corrected: { answer: Array.from({ length: 25 }, (_, at) => `Line ${String(at + 1)}`), details: ["Because it is safer."] } }), "en", CATALOG)!;
     const template = document.createElement("div");
+    // On a report, which has its own heading over the card: no heading at all. On the public page: one, for screen readers only.
+    template.innerHTML = renderToStaticMarkup(<>{cardFor(game, true)}<V4EndGameDetails game={game} catalog={CATALOG} /></>);
+    expect(template.querySelector("h1, h2, h3, h4, h5, h6")).toBeNull();
     template.innerHTML = renderToStaticMarkup(<>{cardFor(game)}<V4EndGameDetails game={game} catalog={CATALOG} /></>);
+    expect([...template.querySelectorAll("h1, h2, h3, h4, h5, h6")].map((one) => [one.tagName, one.className])).toEqual([["H2", "sr"]]);
     expect(rows(template)).toHaveLength(25);
     expect(flat(template)).toContain("Corrected by our team");
     expect(flat(template)).toContain("Because it is safer.");
     expect(flat(template)).toContain(CATALOG["v4.result.notAdvice"]);
-    expect(template.querySelector("button, h2, [data-end-game-mark], [data-end-game-note]")).toBeNull();
+    expect(template.querySelector("button, [data-end-game-mark], [data-end-game-note]")).toBeNull();
     // The page does not know what was asked for, nor the pages it builds on: it says neither, and never "own knowledge" in their place.
     expect(template.querySelector("[data-end-game-asked]")).toBeNull();
     expect(flat(template)).not.toContain(CATALOG["v4.endGame.askedFor"]!.split("{what}")[0]!.trim());
@@ -474,6 +496,35 @@ describe("the card on its own", () => {
     // With no title and nothing asked for, the card is named by the team's line.
     const named = card(template).getAttribute("aria-labelledby")!;
     expect(flat(template.querySelector(`[id="${named}"]`))).toBe("Corrected by our team");
+  });
+
+  it("one the team corrected has a heading for screen readers only, and none on a report: what a sighted person reads is as it was, mark for mark", () => {
+    const drawnOf = (harm: boolean, onReport: boolean): HTMLElement => {
+      const game = v4EndGameOf(correctedGame(harm), "en", CATALOG)!;
+      const template = document.createElement("div");
+      template.innerHTML = renderToStaticMarkup(<>{cardFor(game, onReport)}<V4EndGameDetails game={game} catalog={CATALOG} /></>);
+      return template;
+    };
+    // BEFORE: these two cards' digests from the code before the heading was drawn.
+    const before = ["ce5d2de59929e228bf8146a597c3b3c67b328bc85593bba07e8dd7524aed9007", "d906387e79b5312b6c80d998ed75a9fd6237c97ad3156f1e2611653290868836"];
+    const now: string[] = [];
+    const drawnHeadings: number[] = [];
+    for (const [harm, onReport] of [[true, false], [false, false], [true, true], [false, true]] as const) {
+      const template = drawnOf(harm, onReport);
+      const headings = [...template.querySelectorAll("h1, h2, h3, h4, h5, h6")];
+      for (const heading of headings) {
+        expect([heading.tagName, heading.className, flat(heading)]).toEqual(["H2", "sr", CATALOG["v4.mainAnswer.title"]]);
+        heading.remove();
+      }
+      const markup = template.innerHTML.replace(/«[^»]*»|:R[0-9a-zA-Z_]*:|:r[0-9a-zA-Z_]*:|_R_[0-9a-zA-Z_]*_/gu, "ID");
+      now.push(createHash("sha256").update(markup, "utf8").digest("hex"));
+      drawnHeadings.push(headings.length);
+    }
+    expect(now).toEqual([...before, ...before]);
+    expect(drawnHeadings).toEqual([1, 1, 0, 0]);
+    // Hidden from sight by the site's own rule, which stays in the page for a screen reader (never display:none).
+    expect(readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/app.css"), "utf8"))
+      .toMatch(/^\.sr\{position:absolute;width:1px;height:1px;[^}]*overflow:hidden;clip:rect\(0 0 0 0\)/mu);
   });
 
   it("nothing open, nothing set aside: only why this version", () => {

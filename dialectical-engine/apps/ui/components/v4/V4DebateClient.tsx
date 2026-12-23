@@ -109,7 +109,7 @@ import { CheckRemovalNotice } from "@/components/CheckRemovalNotice";
 import {
   buildV4Map, buildV4PendingMap, buildV4RunMap, composedText, rewriteByDig, rewriteWaiting, uniqueOpenQuestions, v4FailedWritingPaths
 } from "@/lib/v4/mapModel";
-import { v4EndGameOf } from "@/lib/v4/endGameModel";
+import { updatedByOwnersDig, v4EndGameOf } from "@/lib/v4/endGameModel";
 import { wordsOfMap } from "@/lib/v4/trust";
 import { clearHandOff, handOffFor, type StartHandOff } from "@/lib/v4/startHandOff";
 import { RUN_SHARE_READS_MAX, RUN_SHARE_RETRY_MS, borrowLines, limitLine, limitLineWhileReportWaits, readRunShare, runShareLines, typicalShareLine, type MoneyLine, type RunShareRead } from "@/lib/v4/money";
@@ -2531,7 +2531,7 @@ function V4Debate({
         catalog={catalog}
         locale={locale}
         folded={answerFolded}
-        updatedAfterDig={(served?.answer.main_answer?.current ?? null) !== null}
+        updatedAfterDig={updatedByOwnersDig(served?.answer.main_answer?.current)}
         howSure={(
           <>
             <div className="m4AnswerSure">

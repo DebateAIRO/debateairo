@@ -4,7 +4,6 @@
 // end-game-after-dig.test.ts, a report told of the end game end-game-report.test.ts. Every id, question and text here is made up.
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { DebateResultSchema, type DebateResult } from "@debateai/contract";
 import type { MainAnswerUpdateRead, MainAnswerUpdateRecord, WebSealed } from "@debateai/db";
 import { readPromptFrame, type PromptPacket, type ProviderCallRequest, type ProviderCallResult } from "@debateai/providers";
 import { closeInvestigation } from "../../apps/runner/src/investigation-close.js";
@@ -128,11 +127,9 @@ describe("Task 8: a debate with no result keeps today's bytes", () => {
 
 const PANETTONE_PAGE = Object.freeze({ title: "Panettone at home", site: "bake.example.org", link: "https://bake.example.org/panettone" });
 
-/** The result the root served before this dig: one part, one page it built on. */
-function earlierResult(over: Partial<DebateResult> = {}): DebateResult {
-  return DebateResultSchema.parse({ parts: [{ heading: null, lines: ["Plan the pier for rush hour only."] }], still_argued: [], not_argued: [],
-    testing_changed: "A tester found a missing step; it was added.", unargued_amount_lines: [], builds_on: [PANETTONE_PAGE], harm: false, ...over });
-}
+/** The older `result` a release before this one could store in a version: no schema knows it any more, and a stored one is never edited. */
+const EARLIER_RESULT = Object.freeze({ parts: [{ heading: null, lines: ["Plan the pier for rush hour only."] }], still_argued: [], not_argued: [],
+  testing_changed: "A tester found a missing step; it was added.", unargued_amount_lines: [], builds_on: [PANETTONE_PAGE], harm: false });
 
 describe("Task 8: a version that kept a result", () => {
   it("a version written before this change (no result member) is served as before, and one with a result serves the same answer", () => {
@@ -140,7 +137,7 @@ describe("Task 8: a version that kept a result", () => {
       based_on_update_id: null, trigger_kind: "PATH_ADDED", trigger_id: MORE_DIG, trigger_run_id: MORE_DIG, paid_by_owner_ref: null, outcome: "READY",
       failure_code: null, recorded_at: AT, content: null });
     const plain = { v: 1, segments: ["The answer."], position_ref: "more-kp07", trigger: "PATH_ADDED" };
-    const served = serveMainAnswer([{ row: row(1), opened: plain }, { row: row(2), opened: { ...plain, result: earlierResult() } }], false);
+    const served = serveMainAnswer([{ row: row(1), opened: plain }, { row: row(2), opened: { ...plain, result: EARLIER_RESULT } }], false);
     expect(served?.history.map((entry) => entry.segments)).toEqual([[{ text: "The answer." }], [{ text: "The answer." }]]);
   });
 });
