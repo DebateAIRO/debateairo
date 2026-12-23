@@ -33,11 +33,12 @@ import {
   START_PATHS_NARROWED, START_PATHS_STALE, START_STEP_LIMITS, askQuestionMaxBytes, StartCheckEventSchema, StartCheckRequestSchema, StartCombineRequestSchema,
   StartCombineResponseSchema, StartFitRequestSchema, StartFitResponseSchema, StartListsEventSchema, StartListsRequestSchema, StartMergeEventSchema,
   StartMergeRequestSchema, startListNosOfMenu, StartStepRoomSchema, type AskClarifyRequest, type AskClarifyResponse, type AskRequest,
-  type ClarifyOutcomeQuestion, type ClarifyQuestion, type ClarifyRestatement, type PurposeAnswer, type SignedStartList, type SignedStartMenu,
+  type ClarifyOutcomeQuestion, type ClarifyQuestion, type ClarifyRestatement, type SignedStartList, type SignedStartMenu,
   type StartAngle, type StartCheckEvent, type StartCombineRequest, type StartCombineResponse, type StartFitRequest, type StartFitResponse,
   type StartList, type StartListsEvent, type StartListViewpoint, type StartMenu, type StartMenuPath, type StartMenuViewpoint,
   type StartMergeEvent, type StartMergeRequest, type StartStepRoom
 } from "../../packages/contract/src/index.js";
+import { startBoxHashOf } from "../../apps/api/src/start-step/signing.js";
 import { ASK_CLARIFY_PAGE_WAIT_MS } from "../../apps/ui/lib/v4/clarifyWait.js";
 
 export type StartMockPlan = "PLUS" | "FREE";
@@ -182,14 +183,12 @@ export function mockStartRefOf(ref: string): MockStartRef | null {
 
 /**
  * Intent first (Task 9): the box material a list or a menu was written from, as the API's `b` (the hash of the box line and the answers
- * said, startBoxHashOf); "-" for one written without it (the lists of mockStartListsScript, a saved question's).
+ * said, by the API's own startBoxHashOf); "-" for one written without it (the lists of mockStartListsScript, a saved question's).
  */
 const boxOfRef = (ref: string): string => {
   const b = refBodyOf(ref)?.b;
   return typeof b === "string" ? b : "-";
 };
-const boxHashOf = (boxLine: string, answers: readonly PurposeAnswer[]): string => createHash("sha256").update(JSON.stringify([boxLine.trim(),
-  answers.map((one) => [one.question, one.answer, one.assumed === true, one.result === true, one.brief ?? null])]), "utf8").digest("hex").slice(0, 16);
 const boxPart = (box: string): Readonly<Record<string, string>> => (box === "-" ? {} : { b: box });
 
 const bindingOf = (ref: string, fallback: RefBinding): RefBinding => mockStartRefOf(ref) ?? fallback;
@@ -914,7 +913,7 @@ async function lists(req: IncomingMessage, res: ServerResponse, path: string, pl
     return playStream(res, path, [{ atMs: CHECK_MS, event: { event: "refused", data: { status: 422, body: { ...PERSONAL_DETAILS_REFUSAL } } } },
       { atMs: CHECK_MS, event: { event: "end", data: { reason: "REFUSED" } } }], now, StartListsEventSchema);
   }
-  const box = boxHashOf(asked.box_line, asked.said.answers);
+  const box = startBoxHashOf(asked.box_line, asked.said.answers);
   const key = JSON.stringify([plan, checked.version, asked.reading_level, asked.question_language_choice?.choice ?? "-", asked.check, box]);
   // Final review A9 (`#checkdown`): the first post of this reading finds its check unavailable, with no check first, and counts nothing.
   if (/#checkdown/iu.test(asked.question_line) && !readings.has(key) && !checkDowns.has(key)) {
@@ -1040,7 +1039,7 @@ export function startStepSelfCheck(): number {
       // Intent first (Task 9): the lists as "Show me the paths" reads them, the first answer said back, a long one cut.
       const checkRef = checkEventOf(`${question}${scene}`, plan, MOCK_SETTINGS_VERSION).data.check_ref;
       for (const echo of ["To decide how to vote", `To ${"really ".repeat(16)}decide`]) {
-        const said = listsScriptOf(`${question}${scene}`, plan, MOCK_SETTINGS_VERSION, { checkRef, box: boxHashOf(question, []), echo });
+        const said = listsScriptOf(`${question}${scene}`, plan, MOCK_SETTINGS_VERSION, { checkRef, box: startBoxHashOf(question, []), echo });
         for (const one of said) check(`lists (${plan}${scene}, said) ${one.event.event}`, StartListsEventSchema, one.event);
         const lists = said.flatMap((one) => (one.event.event === "list" ? [one.event.data.list] : []));
         if (lists.length > 0) check(`merge (${plan}${scene}, said)`, SignedStartMenuSchema, mockStartMenu(lists, null).menu);

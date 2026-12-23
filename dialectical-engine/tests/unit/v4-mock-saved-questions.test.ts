@@ -8,6 +8,7 @@ import {
   SavedQuestionWrittenSchema, savedQuestionTitleOf, type SavedQuestionDoc, type SavedQuestionRead, type StartListsEvent
 } from "../../packages/contract/src/index.js";
 import { createContractClient } from "../../packages/contract/src/client.js";
+import { startBoxHashOf } from "../../apps/api/src/start-step/signing.js";
 
 /*
  * V4 start step, Task 80b (saved questions spec 2026-11-04 §3.4-§3.6, §3.14; owner answers S3 A, S4 A; the owner card "Where shown"): the
@@ -395,8 +396,8 @@ describe("V4 mock API: a page that goes while the AIs write", () => {
     // The same lists, each signed for the box they were asked with ("Show me the paths"), as the API signs them.
     expect(now.reading.late_lists.map((one) => one.list)).toEqual([...listsOf(script, "list"), ...listsOf(script, "late_list")].map((one) => one.list));
     const boxes = now.reading.late_lists.map((one) => (JSON.parse(Buffer.from(one.ref.slice(0, -".mock".length), "base64url").toString("utf8")) as { b?: string }).b);
-    expect(boxes[0]).toMatch(/^[0-9a-f]{16}$/u);
-    expect(new Set(boxes).size).toBe(1);
+    expect(boxes.length).toBeGreaterThan(1);
+    expect(new Set(boxes)).toEqual(new Set([startBoxHashOf(line, [])]));
     expect(now.reading.clarify?.source).toBe("AI");
     expect(JSON.stringify(now.page)).toBe(JSON.stringify(doc.page));
     expect(step.mockWritten().clarifies).toBe(1);
