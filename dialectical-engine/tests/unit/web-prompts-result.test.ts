@@ -8,13 +8,17 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   WEB_DIG_METHOD_SEALED_CONTRACTS, WEB_DIG_PLANNER_RESULT_CONTRACT_ID, WEB_DIG_PLANNER_RESULT_PROMPT_CONTRACT, WEB_DIG_PLANNER_V3_ANSWER_FORM,
-  WEB_DIG_PLANNER_V4_CONTRACT_ID, WEB_DIG_PLANNER_V4_INSTRUCTION, WEB_DIG_PLANNER_V4_PROMPT_CONTRACT, WEB_ON_SUBJECT_SEALED_CONTRACTS,
+  WEB_DIG_PLANNER_V4_CONTRACT_ID, WEB_DIG_PLANNER_V4_INSTRUCTION, WEB_DIG_PLANNER_V4_PROMPT_CONTRACT, WEB_EXAMPLE_READER_SEALED_CONTRACTS,
+  WEB_ON_SUBJECT_SEALED_CONTRACTS, WEB_READ_ALL_EXAMPLE_MATERIAL_FIELDS, WEB_READ_ALL_EXAMPLE_PROMPT_CONTRACT, WEB_READ_ALL_MATERIAL_FIELDS,
   WEB_READ_ALL_RESULT_CONTRACT_ID, WEB_READ_ALL_RESULT_PROMPT_CONTRACT, WEB_READ_ALL_V2_ANSWER_FORM, WEB_READ_ALL_V3_INSTRUCTION,
-  WEB_READ_ALL_V3_PROMPT_CONTRACT, WEB_READ_TOP_ANSWER_FORM, WEB_READ_TOP_RESULT_CONTRACT_ID, WEB_READ_TOP_RESULT_PROMPT_CONTRACT,
-  WEB_READ_TOP_V2_INSTRUCTION, WEB_READ_TOP_V2_PROMPT_CONTRACT, WEB_RESULT_SEALED_CONTRACTS
+  WEB_READ_ALL_V3_PROMPT_CONTRACT, WEB_READ_TOP_ANSWER_FORM, WEB_READ_TOP_EXAMPLE_MATERIAL_FIELDS, WEB_READ_TOP_EXAMPLE_PROMPT_CONTRACT,
+  WEB_READ_TOP_MATERIAL_FIELDS, WEB_READ_TOP_RESULT_CONTRACT_ID, WEB_READ_TOP_RESULT_PROMPT_CONTRACT, WEB_READ_TOP_V2_INSTRUCTION,
+  WEB_READ_TOP_V2_PROMPT_CONTRACT, WEB_RESULT_SEALED_CONTRACTS, webReadAllExampleMaterialFields, webReadAllMaterialFields,
+  webReadTopExampleMaterialFields, webReadTopReplySchema, webReadTopReplySchemaFor, webReadTopV2MaterialFields, webReaderCopiesExamples
 } from "@debateai/judgement";
 import { readPromptFrame, type PromptPacket } from "@debateai/providers";
 import { planDigWebSearches, webDigPlannerFramedPrompt, webPlannerSeats, type WebDigPlannerInput } from "../../apps/runner/src/web-planner.js";
+import { engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
 import { membersOf, team } from "../support/web-step-world.js";
 
 /** Wordings F and G of the spec's section 7, their quoted lines joined by single spaces. */
@@ -83,6 +87,7 @@ describe("the three contracts", () => {
   it("live in their own file, marked as the owners' drafted wording sealed as a new version", () => {
     const source = readFileSync(join(process.cwd(), "packages/judgement/src/web-prompts-result.ts"), "utf8");
     expect(occurrences(source, "// OWNER WORDING — drafted 2026-12-21 in the approved design; sealed as a new version.")).toBe(2);
+    expect(occurrences(source, "// OWNER WORDING — APPROVED 23 Dec 2026.")).toBe(1);
     expect(source).not.toContain("OWNER WORDING — approved; sealed");
   });
 });
@@ -114,5 +119,77 @@ describe("the planner's framed prompt", () => {
       readPromptFrame({ messages: (JSON.parse(body) as { messages: PromptPacket["messages"] }).messages }).contractId);
     expect(asked).toHaveLength(2);
     expect(new Set(asked)).toEqual(new Set([WEB_DIG_PLANNER_V4_CONTRACT_ID]));
+  });
+});
+
+/** Wording L25, approved 23 December 2026, character for character. */
+const L25_FORM = "\"examples\": [non-empty string, ...]";
+const L25_TEXT = "examples holds each complete example the page gives of what the person asked for (wanted says what that is), copied whole and "
+  + "exactly, with every amount and step, its lines in their order; [] when the page holds none. A passage in examples is not repeated in "
+  + "extracts.";
+
+describe("L25 (the end game, stage 2, Task 27): the readers mark each complete example", () => {
+  const PAIRS = [
+    { v2: WEB_READ_ALL_EXAMPLE_PROMPT_CONTRACT, v1: WEB_READ_ALL_RESULT_PROMPT_CONTRACT, id: "web.read-all.result.v2" },
+    { v2: WEB_READ_TOP_EXAMPLE_PROMPT_CONTRACT, v1: WEB_READ_TOP_RESULT_PROMPT_CONTRACT, id: "web.read-top.result.v2" }
+  ];
+
+  it("each is its v1 with the same instruction, one member more in the form and its text at the end, and nothing else changed", () => {
+    for (const { v2, v1, id } of PAIRS) {
+      expect(v2.contractId).toBe(id);
+      expect(v2.instruction).toBe(v1.instruction);
+      expect(v2.answerForm).toContain("\"examples\"");
+      expect(occurrences(v2.answerForm, `"extracts": [non-empty string, ...], ${L25_FORM} }, ...]`)).toBe(1);
+      expect(v2.answerForm.endsWith(` ${L25_TEXT}`)).toBe(true);
+      expect(v2.answerForm.replace(`, ${L25_FORM}`, "").replace(` ${L25_TEXT}`, "")).toBe(v1.answerForm);
+    }
+  });
+
+  it("the v1 contracts keep their bytes", () => {
+    expect(WEB_READ_ALL_RESULT_PROMPT_CONTRACT.answerForm).toBe(WEB_READ_ALL_V2_ANSWER_FORM);
+    expect(WEB_READ_TOP_RESULT_PROMPT_CONTRACT.answerForm).toBe(WEB_READ_TOP_ANSWER_FORM);
+  });
+
+  it("the two stand in their own frozen list, not yet in the engine seal", () => {
+    expect(WEB_EXAMPLE_READER_SEALED_CONTRACTS.map((contract) => contract.contractId)).toEqual(["web.read-all.result.v2", "web.read-top.result.v2"]);
+    expect(Object.isFrozen(WEB_EXAMPLE_READER_SEALED_CONTRACTS)).toBe(true);
+    for (const contract of WEB_EXAMPLE_READER_SEALED_CONTRACTS) expect(Object.isFrozen(contract)).toBe(true);
+    const sealed = engineSealedContracts().map((contract) => contract.contractId);
+    for (const { id } of PAIRS) expect(sealed).not.toContain(id);
+  });
+
+  it("only these two copy examples", () => {
+    for (const { v2, v1 } of PAIRS) expect([webReaderCopiesExamples(v2), webReaderCopiesExamples(v1)]).toEqual([true, false]);
+    for (const contract of [WEB_READ_ALL_V3_PROMPT_CONTRACT, WEB_READ_TOP_V2_PROMPT_CONTRACT]) expect(webReaderCopiesExamples(contract)).toBe(false);
+  });
+
+  it("`wanted` stands right after the question, everything else as today's; today's boxes stay", () => {
+    const wanted = "Both doughs, every amount, the schedule.";
+    const pages = [{ pageId: "p1", title: "T", site: "a.example", date: null, text: "Butter 180 g" }];
+    const all = { question: "Q?", answer: "Yes", pages, siteLanguage: "English" };
+    const top = { question: "Q?", answer: "Yes", topCount: 3 as const, pages };
+    for (const [fields, today, names, todaysNames] of [
+      [webReadAllExampleMaterialFields({ ...all, wanted }), webReadAllMaterialFields(all), WEB_READ_ALL_EXAMPLE_MATERIAL_FIELDS, WEB_READ_ALL_MATERIAL_FIELDS],
+      [webReadTopExampleMaterialFields({ ...top, wanted }), webReadTopV2MaterialFields(top), WEB_READ_TOP_EXAMPLE_MATERIAL_FIELDS, WEB_READ_TOP_MATERIAL_FIELDS]
+    ] as const) {
+      expect(fields.map((entry) => entry.name)).toEqual([...names]);
+      expect(fields.slice(0, 2)).toEqual([{ name: "question", content: "Q?" }, { name: "wanted", content: wanted }]);
+      expect(fields.filter((entry) => entry.name !== "wanted")).toEqual(today);
+      expect(todaysNames).not.toContain("wanted");
+    }
+  });
+
+  it("readers 2 and 3's reply is read by the form asked: with the member under v2, without it under today's", () => {
+    const entry = { page_id: "p1", grade: 3, extracts: ["Bake it."] };
+    const without = { pages: [entry], worth_looking_into: [] };
+    const withIt = { pages: [{ ...entry, examples: ["Butter 180 g"] }], worth_looking_into: [] };
+    const v2 = webReadTopReplySchemaFor(WEB_READ_TOP_EXAMPLE_PROMPT_CONTRACT);
+    expect([v2.safeParse(withIt).success, v2.safeParse(without).success]).toEqual([true, false]);
+    expect(v2.safeParse({ ...withIt, pages: [{ ...entry, examples: [""] }] }).success).toBe(false);
+    expect(v2.safeParse({ ...withIt, pages: [{ ...entry, examples: [] }] }).success).toBe(true);
+    for (const today of [WEB_READ_TOP_V2_PROMPT_CONTRACT, WEB_READ_TOP_RESULT_PROMPT_CONTRACT]) {
+      expect(webReadTopReplySchemaFor(today)).toBe(webReadTopReplySchema);
+      expect(webReadTopReplySchemaFor(today).safeParse(withIt).success).toBe(false);
+    }
   });
 });

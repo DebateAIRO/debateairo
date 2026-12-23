@@ -12,7 +12,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { webPageTextRef } from "@debateai/db";
 import {
-  WEB_READ_TOP_RESULT_CONTRACT_ID, WEB_READ_TOP_RESULT_PROMPT_CONTRACT, WEB_READ_TOP_V2_CONTRACT_ID, WEB_READ_TOP_V2_PROMPT_CONTRACT,
+  WEB_READ_TOP_EXAMPLE_PROMPT_CONTRACT, WEB_READ_TOP_RESULT_CONTRACT_ID, WEB_READ_TOP_RESULT_PROMPT_CONTRACT, WEB_READ_TOP_V2_CONTRACT_ID, WEB_READ_TOP_V2_PROMPT_CONTRACT,
   WEB_TOP_COUNT_BY_MODE, webReadTopV2MaterialFields, type WebMode
 } from "@debateai/judgement";
 import { previewModelRow, previewModelSeatable, previewThinkingStepOf, type ModelReplyFacts } from "@debateai/providers";
@@ -491,5 +491,69 @@ describe("intent first, part 2, Task 3: a result debate's readers 2 and 3 (wordi
     expect(absent.seen.map((call) => call.contract)).toEqual([WEB_READ_TOP_V2_PROMPT_CONTRACT, WEB_READ_TOP_V2_PROMPT_CONTRACT]);
     expect(absent.seen.map((call) => [call.callSiteKey, call.contract, call.material]))
       .toEqual(named.seen.map((call) => [call.callSiteKey, call.contract, call.material]));
+  });
+});
+
+describe("the end game, stage 2, Task 27: readers 2 and 3 mark complete examples (L25)", () => {
+  const WANTED = "Both doughs, every amount, the schedule.";
+  const V2 = WEB_READ_TOP_EXAMPLE_PROMPT_CONTRACT;
+  type Page = Readonly<{ page_id: string; grade: number; extracts: readonly string[]; examples?: readonly string[] }>;
+  const reply = (pages: readonly Page[]) => JSON.stringify({ pages, worth_looking_into: [] });
+  const entry = (id: string, examples?: readonly string[]): Page => ({ page_id: id, grade: 2, extracts: [], ...(examples === undefined ? {} : { examples }) });
+  const exampleRun = (extra: Partial<Parameters<typeof runWebTopReaders>[0]>, replies: Readonly<Record<string, Scripted>> = {}) => {
+    const seen: WebTopReaderCallInput[] = [];
+    const result = runWebTopReaders({ pathIndex: 0, mode: "quick", question: "Should the city build a new tram line?", answer: "Yes, build the tram line.",
+      pages: QUICK_PAGES, readerOne: READER_ONE, readerOneMaker: "Anthropic", candidates: TWO, verbatim, call: scriptedCall(replies, seen), ...extra });
+    return { result, seen };
+  };
+
+  it("both ask v2 with `wanted` right after the question; each reading carries what its reader copied from that page", async () => {
+    const { result, seen } = exampleRun({ contract: V2, wanted: WANTED }, {
+      "WEB:read-top:0:2": reply([entry("p1", ["Flour 500 g\nButter 180 g"]), entry("p2", []), entry("p3", [])]),
+      "WEB:read-top:0:3": reply([entry("p1", ["Butter 180 g"]), entry("p2", ["A", "B"])]) });
+    const ran = await result;
+    expect(seen.map((call) => call.contract)).toEqual([V2, V2]);
+    for (const call of seen) {
+      expect(call.material.map((field) => field.name)).toEqual(["question", "wanted", "answer", "pages"]);
+      expect(call.material[1]!.content).toBe(WANTED);
+    }
+    expect(ran.readings.map((reading) => [reading.reader, reading.outcome, reading.examples])).toEqual([
+      [2, "READ", ["Flour 500 g\nButter 180 g"]], [2, "READ", []], [2, "READ", []],
+      [3, "READ", ["Butter 180 g"]], [3, "READ", ["A", "B"]], [3, "FAILED", []]]);
+    // An example is no extract: it is neither checked nor merged here.
+    expect(ran.extracts.map((extract) => extract.foundBy)).toEqual([[1], [1]]);
+    expect(ran.droppedExtracts).toEqual({ 2: 0, 3: 0 });
+  });
+
+  it("a reply without the member is refused under v2, and one with it under today's wording", () => {
+    const parsed = (content: string, ...contract: [typeof V2] | []) => classifyWebReadTopReply(content, STOP, ["p1"], ...contract).parseStatus;
+    const withIt = reply([entry("p1", ["Butter 180 g"])]);
+    const without = reply([entry("p1")]);
+    expect([parsed(withIt, V2), parsed(without, V2)]).toEqual(["PARSED", "SCHEMA_FAILED"]);
+    expect([parsed(withIt), parsed(without)]).toEqual(["SCHEMA_FAILED", "PARSED"]);
+  });
+
+  it("a reply cut off at its output room keeps its whole entries with their examples", async () => {
+    const whole = reply([entry("p1", ["Flour 500 g\nButter 180 g"]), entry("p2", [])]);
+    const cut = whole.slice(0, whole.indexOf("\"p2\""));
+    const { result } = exampleRun({ contract: V2, wanted: WANTED, candidates: [DEEPSEEK], call: async (input) => {
+      input.classifyContent(cut, { finishReason: "length" });
+      return { kind: "UNAVAILABLE", cutOff: { maker: input.seat.maker } };
+    } });
+    expect((await result).readings.map((reading) => [reading.outcome, reading.examples]))
+      .toEqual([["READ", ["Flour 500 g\nButter 180 g"]], ["FAILED", []], ["FAILED", []]]);
+  });
+
+  it("asked today's wording, every reading says no example, and a failed one too", async () => {
+    const { result } = run({ candidates: TWO, replies: { "WEB:read-top:0:2": reply([entry("p1")]), "WEB:read-top:0:3": "UNAVAILABLE" } });
+    expect((await result).readings.every((reading) => reading.examples.length === 0)).toBe(true);
+  });
+
+  it("the wording and the wish go together: neither is sent without the other", async () => {
+    for (const extra of [{ contract: V2 }, { contract: V2, wanted: " " }, { wanted: WANTED }, { contract: WEB_READ_TOP_RESULT_PROMPT_CONTRACT, wanted: WANTED }]) {
+      const { result, seen } = exampleRun(extra);
+      await expect(result).rejects.toMatchObject({ code: "WEB_TOP_READERS_PAGES_INVALID" });
+      expect(seen).toEqual([]);
+    }
   });
 });
