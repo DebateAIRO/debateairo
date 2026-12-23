@@ -356,6 +356,17 @@ describe("a dig that did not finish (wait-f18, dig-f12)", () => {
     expect(buttonsNamed(CATALOG["v4.digFailed.retry"]!, panel())).toHaveLength(1);
   });
 
+  it("a dig closed because the person made this debate private while it waited says to try again beside the button that does, never that it can't be dug", async () => {
+    const runId = crypto.randomUUID();
+    recordDig(runId, crypto.randomUUID(), ["path:n-mix"]);
+    harness.digView = (link) => failedDig(link, { questionLine: pathDigQuestion(runId, "n-mix"), terminalReason: "RUN_SETUP_FAILED:PUBLIC_DIG_NOT_PUBLIC" });
+    await mountMap(1600, runId);
+    await openDig(PATHS.mix);
+    expect(panel().textContent).toContain(CATALOG["v4.dig.failed"]);
+    expect(panel().textContent).not.toContain(CATALOG["v4.public.refusal.notPublic"]);
+    expect(buttonsNamed(CATALOG["v4.digFailed.retry"]!, panel())).toHaveLength(1);
+  });
+
   it("the owner's third round (5 Nov): a dig that keeps failing because the AIs were unavailable drops 'You can try it again in a while.'", async () => {
     const runId = crypto.randomUUID();
     recordDig(runId, crypto.randomUUID(), ["path:n-mix"]);

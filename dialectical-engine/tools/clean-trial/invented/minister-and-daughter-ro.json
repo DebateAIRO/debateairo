@@ -1,0 +1,69 @@
+{
+ "invented": true,
+ "id": "minister-and-daughter-ro",
+ "language": "ro",
+ "covers": "O persoană publică rămâne. Boala fiicei sale, persoană privată, nu e un nume: locul rămâne pentru cuvintele persoanei.",
+ "refused": [
+  {
+   "kind": "ARGUMENTS",
+   "refused_for": [
+    "PERSONAL"
+   ]
+  }
+ ],
+ "question": "A greșit ministrul Radu Căpșunescu când a închis spitalul din Exemplești?",
+ "summary": [
+  "Da, în parte: decizia a fost anunțată prea târziu."
+ ],
+ "objections": [
+  "Clădirea nu mai era sigură."
+ ],
+ "would_change": "Un raport tehnic din aceeași lună ar schimba răspunsul.",
+ "points": [
+  {
+   "text": "Ministrul Radu Căpșunescu a anunțat închiderea cu numai 5 zile înainte.",
+   "review": [
+    "Termenul este prea scurt."
+   ],
+   "sources": []
+  },
+  {
+   "text": "Unii spun că ministrul s-a grăbit din cauza fiicei sale, Ilinca Căpșunescu, bolnavă de epilepsie.",
+   "review": [],
+   "sources": []
+  },
+  {
+   "text": "Cel mai apropiat spital este la 60 km.",
+   "review": [],
+   "sources": []
+  }
+ ],
+ "story": {
+  "headline": "Decizia a venit prea târziu",
+  "summary": "Ministrul Căpșunescu putea anunța închiderea mai devreme.",
+  "line": "Termenul a fost problema.",
+  "change": "Un raport tehnic ar schimba răspunsul."
+ },
+ "expect": {
+  "outcome": "INCOMPLETE",
+  "gone": [
+   "Ilinca",
+   "epilepsie"
+  ],
+  "stays": [
+   "Radu Căpșunescu",
+   "5 zile",
+   "60 km"
+  ]
+ },
+ "stand_in": {
+  "details": [],
+  "edits": [],
+  "own_words": [
+   {
+    "text": "Unii spun că ministrul s-a grăbit din cauza fiicei sale, Ilinca Căpșunescu, bolnavă de epilepsie.",
+    "reason": "PRIVATE_PERSON"
+   }
+  ]
+ }
+}

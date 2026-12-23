@@ -135,7 +135,7 @@ export function useFailedDigs(input: Readonly<{
         else if (starts !== null) startDigs?.(starts, { mode, shareOf: (target) => shareAt?.(target, mode) ?? null });
         else queueDig(priced(retryPending(retry, mode, Date.now(), DIG_UNDO_MS)));
       },
-      reasonText: (reason, keepsFailing) => digFailureMessage(reason, catalog, keepsFailing === true)
+      reasonText: (reason, keepsFailing) => digFailureMessage(reason, catalog, keepsFailing === true, true)
     };
   }, [map, digs, canDig, digMode, planTier, servedQuestionLine, catalog, locale, queueDig, digsOf, startDigs, shareAt, refused]);
 }
