@@ -24,6 +24,7 @@ import {
 } from "../../apps/ui/lib/v4/tabKept.js";
 import { announceSessionChange, installSessionChangeReceiver, SESSION_CHANGE_CHANNEL } from "../../apps/ui/components/support/sessionChange.js";
 import { endSession } from "../../apps/ui/lib/endSession.js";
+import { signInDialogIsOver, signInDialogOpens } from "../../apps/ui/lib/signInMoment.js";
 import { bringDigKeptBack, digKeptBack, digWordsOf, dropDigKept, keepDigWords, openDigKept, resetDigKept, writeDigKept } from "../../apps/ui/lib/v4/digKept.js";
 
 const WORDS = "Should my own clinic close its night ward?";
@@ -391,6 +392,24 @@ describe("what is on screen, for a person who is gone", () => {
       expect(item()).toBeNull();
     }
   });
+
+  it.each([["maria", 0], ["ion", 1], [null, 1]] as const)(
+    "while the sign-in dialog is open, another account comes and is signed out, and the page is told nothing; then %s is there", async (last, times) => {
+      const key = await keepBoth();
+      signInDialogOpens();
+      await change("ion");
+      await endSession({ logout: async () => { session.who = null; } } as never, { redirectTo: null });
+      await settle();
+      expect(told).not.toHaveBeenCalled();
+      expect(item()).toBeNull();
+      await change(last);
+      expect(told).not.toHaveBeenCalled();
+      signInDialogIsOver();
+      await settle();
+      expect(told).toHaveBeenCalledTimes(times);
+      expect(wordsKeptInTab(key)).toBe(times === 0 ? WORDS : null);
+      expect(item() === null).toBe(times === 1);
+    });
 
   it("a page that kept nothing is told as well, once the person it was for is gone; a visitor's page is not when someone signs in", async () => {
     await tabKeptReady();

@@ -1,5 +1,6 @@
 import { ContractHttpError } from "@debateai/contract";
 import { contractClient } from "../contractClient.js";
+import { onceSignInDialogIsOver, signInDialogIsOpen } from "../signInMoment.js";
 
 /*
  * WHAT THIS BROWSER TAB KEEPS OF A PERSON'S WORK, so that a reload loses nothing: the words of their question (step 1 and step 2, named by
@@ -12,6 +13,8 @@ import { contractClient } from "../contractClient.js";
  *    loaded anew. No older place of the tab still holds any of it, because the history entries carry only a key.
  *  - The page on screen lets go of what it shows, too, whenever the person it was for is gone (onTabForgotten), however often that happens
  *    in one open tab, and also when the browser brings a page back as it was left.
+ *  - While the dialog that asks for an ended sign-in is open, that dialog has the page (lib/signInMoment.ts): the item stays out of the tab, and
+ *    whether the person is gone is decided once the dialog is over.
  */
 
 /** The one item, in this tab's sessionStorage. */
@@ -239,9 +242,9 @@ function forget(next: string | null): void {
   for (const listener of [...forgotten]) listener();
 }
 
-/** The person signed out on this page. */
+/** The person signed out on this page. In the sign-in dialog it is another account that signs out, never the page's own person. */
 export function tabSignedOut(): void {
-  if (typeof window !== "undefined") forget(null);
+  if (typeof window !== "undefined" && !signInDialogIsOpen()) forget(null);
 }
 
 /** Who is signed in is read anew: the same person keeps everything; anyone else, or nobody, finds nothing of theirs. */
@@ -259,6 +262,10 @@ function lookAnew(reads: number): void {
   paused = true;
   void askWho(mine, reads).then((who) => {
     if (mine !== life) return;
+    if (signInDialogIsOpen()) {
+      onceSignInDialogIsOver(() => { if (mine === life) lookAnew(reads); });
+      return;
+    }
     const id = typeof who === "string" ? null : who.id;
     if (closed && before === null && who === "NOBODY" && !unsure) {
       // Emptied before, and no one has been here since.
