@@ -124,6 +124,25 @@ describe("a page opened by somebody signed in", () => {
     expect(sent).toEqual([`/v1/runs as ${ANA}`]);
   });
 
+  it("a security check before the page knows its person: it learns who that is first, and goes on with the session the check gives", async () => {
+    signIn(ANA);
+    open();
+    expect(accountOfPage()).toBeNull();
+    const passes = () => sendAsThisPage("/v1/auth/step-up", who, async () => { sent.push("check"); signIn(ANA); return new Response(null, { status: 204 }); });
+    expect((await passes()).status).toBe(204);
+    expect(accountOfPage()).toBe(ANA);
+    expect(await ask()).toBe(204);
+    expect(sent).toEqual(["check", `/v1/runs as ${ANA}`]);
+  });
+
+  it("a security check when who is signed in cannot be read: it goes all the same, for the session is the page's own", async () => {
+    signIn(ANA);
+    open();
+    who.mockImplementationOnce(async () => { throw new TypeError("Failed to fetch"); });
+    const status = await sendAsThisPage("/v1/auth/passkeys/step-up/complete", who, async () => new Response(null, { status: 204 }));
+    expect(status.status).toBe(204);
+  });
+
   it("the server cannot say for a moment (503): a lost connection, not a sign-out", async () => {
     signIn(ANA);
     who.mockImplementationOnce(async () => new Response(null, { status: 503 }));
