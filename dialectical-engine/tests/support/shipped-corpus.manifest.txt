@@ -271,6 +271,7 @@ apps/api/src/staff/webauthn-verifier.ts
 apps/api/src/staff/webauthn.ts
 apps/api/src/start-paths-at-ask.ts
 apps/api/src/start-step/charge.ts
+apps/api/src/start-step/gates.ts
 apps/api/src/start-step/keeping.ts
 apps/api/src/start-step/resume.ts
 apps/api/src/start-step/seats.ts

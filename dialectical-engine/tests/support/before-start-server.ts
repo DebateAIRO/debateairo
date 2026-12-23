@@ -20,6 +20,7 @@ import { createAskClarify } from "../../apps/api/src/ask-clarify.js";
 import type { QuestionLanguageLock } from "../../apps/api/src/question-language/decider.js";
 import { createSavedQuestionService } from "../../apps/api/src/saved-questions/service.js";
 import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
+import { createStartGates } from "../../apps/api/src/start-step/gates.js";
 import { startModelOfSeat } from "../../apps/api/src/start-step/seats.js";
 import { newStartStepKey } from "../../apps/api/src/start-step/signing.js";
 import { createStartStep } from "../../apps/api/src/start-step/step.js";
@@ -74,19 +75,38 @@ function replyOf(kind: AiKind, request: MapCallRequest<unknown>): string {
   return JSON.stringify({ fits: null });
 }
 
+type Provider = "anthropic" | "deepinfra";
+/** The gates the calls go through: told of each call and whether its vendor was reached, and asked for their state (real-gates.ts: the real ones). */
+export interface StandInGates {
+  readonly ports: NonNullable<Parameters<typeof createStartGates>[0]>;
+  sent(provider: string, model: string, reached: boolean): Promise<void>;
+}
+/** Gates that count as the real ones do: calls never reached with no answer in between, the fifth of which stops the gate. */
+function countingGates(): StandInGates & Readonly<{ counts: Record<Provider, number> }> {
+  const counts: Record<Provider, number> = { anthropic: 0, deepinfra: 0 };
+  const port = (provider: Provider) => ({ state: async () => ({ provider, state: counts[provider] >= 5 ? "halted" : "active", windowOpen: true,
+    counts: { unsent_streak: counts[provider] } }) as never });
+  return { counts, ports: { anthropic: port("anthropic"), deepinfra: port("deepinfra") },
+    sent: async (provider, _model, reached) => { counts[provider as Provider] = reached ? 0 : counts[provider as Provider] + 1; } };
+}
+
 export const CLARIFY_WHEN = "Until when?";
 
 export async function beforeStartServer(options: Readonly<{
   /** false: a server from before the kept copy was finished by itself. */
-  finishesKept?: boolean; identities?: readonly TestHttpIdentity[];
+  finishesKept?: boolean; identities?: readonly TestHttpIdentity[]; gates?: StandInGates;
+  /** What the process before it left: the database, the folder of keys, the key it signed with and its person. */
+  from?: Readonly<{ maria: TestHttpIdentity; store: FakeSavedQuestionStore; keys: MemorySavedQuestionKeyStore; key: ReturnType<typeof newStartStepKey> }>;
 }> = {}) {
-  const maria = testHttpIdentity("before-start-maria");
+  const maria = options.from?.maria ?? testHttpIdentity("before-start-maria");
   const identities = [maria, ...(options.identities ?? [])];
-  const key = newStartStepKey();
+  const key = options.from?.key ?? newStartStepKey();
   const asked: { kind: AiKind; line: string }[] = [];
   const held = new Map<AiKind, Array<() => void>>();
-  /** The AIs of these kinds cannot be reached: each call ends at once, unanswered and unpaid. Counted apart, as nothing was bought. */
-  const outOfReach = new Set<AiKind>();
+  /** The AIs of these kinds, or of these vendors, cannot be reached: each call ends at once, unanswered and unpaid. Counted apart, as nothing was bought. */
+  const outOfReach = new Set<AiKind | Provider>();
+  const standIns = countingGates();
+  const gates = options.gates ?? standIns;
   let unanswered = 0;
   const answered = (kind: AiKind): Promise<void> => {
     const waiting = held.get(kind);
@@ -103,13 +123,18 @@ export async function beforeStartServer(options: Readonly<{
         const target = targetOf(model)!;
         const seam = input.seamFor(kind as never, target);
         await seam.assertCallAllowed(PROJECTION);
-        if (outOfReach.has(kind)) {
+        const { provider } = previewModelRow(model)!;
+        if (outOfReach.has(kind) || outOfReach.has(provider as Provider)) {
           unanswered += 1;
+          await gates.sent(provider, model, false);
+          // The policy's one resend, which only a call made once goes without.
+          if (input.once !== true) await gates.sent(provider, model, false);
           input.onCallEnd({ callSiteKey: request.callSiteKey, model, outcome: "FAILED", ms: 1 });
           return { kind: "FAILED", code: "TEST_OUT_OF_REACH" };
         }
         asked.push({ kind, line: JSON.stringify(request.spec.material) });
         await answered(kind);
+        await gates.sent(provider, model, true);
         await seam.recordCall({ providerRef: target.providerRef, usage: USAGE, projection: PROJECTION });
         const reply = replyOf(kind, request as MapCallRequest<unknown>);
         const outcome: MapCallOutcome<T> = request.spec.classify(reply, STOP).parseStatus === "PARSED"
@@ -127,11 +152,17 @@ export async function beforeStartServer(options: Readonly<{
   /** One step for the API, over whichever process answers now. */
   const step: ReturnType<typeof fresh> = { route: running.route, lists: (...given) => running.lists(...given), merge: (...given) => running.merge(...given),
     combine: (...given) => running.combine(...given), resume: (...given) => running.resume(...given), copyMade: (...given) => { running.copyMade(...given); },
-    fit: (...given) => running.fit(...given) };
+    fit: (...given) => running.fit(...given), asks: (...given) => running.asks(...given) };
   const freshClarify = () => createAskClarify({ limits: { perHour: 50, perDay: 100 },
     transportFor: (onUsage) => async ({ packet }) => {
+      if (outOfReach.has("CLARIFY") || outOfReach.has("anthropic")) {
+        unanswered += 1;
+        await gates.sent("anthropic", HAIKU, false);
+        throw new Error("out of reach");
+      }
       asked.push({ kind: "CLARIFY", line: JSON.stringify(packet) });
       await answered("CLARIFY");
+      await gates.sent("anthropic", HAIKU, true);
       await onUsage({ inputTokens: 100, outputTokens: 50, projected: false });
       return JSON.stringify({ questions: [{ text: CLARIFY_WHEN, answers: ["Up to 2030", "Up to 2050"] }],
         purpose: { text: "What do you want the answer for?", answers: ["To vote on it", "To write to the council"] } });
@@ -139,10 +170,10 @@ export async function beforeStartServer(options: Readonly<{
     reserve: async () => undefined, record: async () => undefined, clock: () => new Date(), report: () => undefined, sealed: [] });
   let clarifying = freshClarify();
   const askClarify: ReturnType<typeof freshClarify> = { read: (...given) => clarifying.read(...given), joined: (...given) => clarifying.joined!(...given) };
-  const store = new FakeSavedQuestionStore(() => new Date());
+  const store = options.from?.store ?? new FakeSavedQuestionStore(() => new Date());
   const users = new MemoryUserDekStore();
   for (const identity of identities) await users.store(identity.authenticated.userId, generateDek());
-  const keys = new MemorySavedQuestionKeyStore(users);
+  const keys = options.from?.keys ?? new MemorySavedQuestionKeyStore(users);
   /** Every use of a question's key, by the question's id: a kept copy is opened with it and in no other way. */
   const opens: string[] = [];
   const load = keys.load.bind(keys);
@@ -164,7 +195,7 @@ export async function beforeStartServer(options: Readonly<{
     sessions: { ...testSessionApplication(identities), readSensitiveDataConsent: async () => account.consents ? "given" as const : "withdrawn" as const },
     askRoom: { readPersonPool: async () => ({ empty: !account.room, funding: null }) },
     allowedOrigin: TEST_APP_ORIGIN, startStep: step, startStepKey: key, admissionView: async () => view, savedQuestions, askClarify,
-    activeAccountOf: async (ownerRef: string) => owners.get(ownerRef) ?? null
+    activeAccountOf: async (ownerRef: string) => owners.get(ownerRef) ?? null, startGates: createStartGates(gates.ports, async () => undefined)
   } as never);
   await api.listen({ port: 0, host: "127.0.0.1" });
   const { port } = api.server.address() as AddressInfo;
@@ -200,6 +231,8 @@ export async function beforeStartServer(options: Readonly<{
   return {
     /** The pass the server makes by itself, once a minute after it starts, over the readings that stopped with the one before. */
     resumeTick: (): Promise<number> => api.startResumeTick(),
+    /** The count of each stand-in gate: calls that never reached its vendor, with no answer in between. */
+    counts: standIns.counts,
     owners, opens, account, outOfReach, unanswered: (): number => unanswered, maria, key, store, keys, step, service, api, reports, fetchAs,
     /** How many times an AI was asked, of one kind or of all. */
     asked: (kind?: AiKind): number => asked.filter((one) => kind === undefined || one.kind === kind).length,

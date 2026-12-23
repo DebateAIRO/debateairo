@@ -4,19 +4,25 @@
  * and the whole way back to the page in v4-nothing-bought-twice.test.tsx.
  */
 import { describe, expect, it } from "vitest";
-import { STOPPED_READING, type StoppedReading } from "../../apps/api/src/saved-questions/service.js";
-import { LOOK_FOR_OTHERS, createStartResume, type StartResumeDeps } from "../../apps/api/src/start-step/resume.js";
+import { STOPPED_READING, SavedQuestionUnwritableError, type StoppedReading } from "../../apps/api/src/saved-questions/service.js";
+import { createStartGates } from "../../apps/api/src/start-step/gates.js";
+import { CANNOT_WRITE, LOOK_FOR_OTHERS, PASS_BEGINS_FOR_MS, createStartResume, type StartResumeDeps } from "../../apps/api/src/start-step/resume.js";
 import type { StartResumed } from "../../apps/api/src/start-step/step.js";
 
 const BINDING = { ownerScope: "scope", planKey: "premium", settingsVersion: 30 } as never;
 const MINUTE = 60_000;
+const HAIKU = "claude-haiku-5-5";
+const GLM = "zai-org/GLM-5.3-Flash";
 
 function world(over: Partial<StartResumeDeps> = {}, due: readonly StoppedReading[] = [{ id: "q1", ownerRef: "ana", tries: 0 }], how: (line: string) => StartResumed = () => "DONE") {
   const asked: string[] = [];
   const state = { now: Date.parse("2026-12-23T09:00:00.000Z"), due };
   const looks: boolean[] = [];
   const resumed: string[] = [];
-  const lasts: boolean[] = [];
+  /** Each vendor's count of calls that never reached it. */
+  const counts: Record<string, number> = { anthropic: 0, deepinfra: 0 };
+  const port = (provider: string) => ({ state: async () => ({ provider, state: "active", windowOpen: true, counts: { unsent_streak: counts[provider] } }) as never });
+  const keepers: unknown[] = [];
   const clarified: string[] = [];
   const ended: string[] = [];
   const reported: unknown[] = [];
@@ -29,12 +35,18 @@ function world(over: Partial<StartResumeDeps> = {}, due: readonly StoppedReading
     },
     mayAsk: async () => { asked.push("consent"); return true; }, bindingOf: async () => { asked.push("plan"); return BINDING; },
     readPersonPool: async () => { asked.push("allowance"); return { empty: false, funding: null }; }, textGoesPublic: () => false,
-    step: { resume: async (input, _keeper, last) => { resumed.push(`${input.ownerRef}: ${input.question_line}`); lasts.push(last); return how(input.question_line); } },
+    step: { asks: async () => { asked.push("gates"); return [HAIKU, GLM]; }, resume: async (input, _keeper, gates) => {
+      resumed.push(`${input.ownerRef}: ${input.question_line}`);
+      const end = how(input.question_line);
+      await gates.call(GLM, { queue: true, wanted: () => true, send: async () => ({ value: null, answered: end !== "UNREACHED" }) });
+      return end;
+    } },
+    gates: createStartGates({ anthropic: port("anthropic"), deepinfra: port("deepinfra") }, async () => undefined),
     clarify: async (_ownerRef, line) => { clarified.push(line); return { source: "NONE" }; },
-    keeping: { finish: async () => undefined, keeperFor: () => ({}) as never },
+    keeping: { finish: async () => undefined, keeperFor: (...given) => { keepers.push(given.at(-1)); return {} as never; } },
     clock: () => new Date(state.now), report: (line) => { reported.push(line); }, ...over
   };
-  return { pass: createStartResume(deps), state, asked, looks, resumed, lasts, clarified, ended, reported };
+  return { pass: createStartResume(deps), state, counts, keepers, asked, looks, resumed, clarified, ended, reported };
 }
 const readings = (count: number): readonly StoppedReading[] => Array.from({ length: count }, (_, at) => ({ id: `q${String(at)}`, ownerRef: "ana", tries: 0 }));
 
@@ -43,20 +55,22 @@ describe("the passes over the readings that stopped before their end", () => {
     const w = world({}, [{ id: "q1", ownerRef: "ana", tries: 0 }, { id: "q2", ownerRef: "ana", tries: 2 }, { id: "q3", ownerRef: "bo", tries: 0 }]);
     expect(await w.pass()).toBe(3);
     expect([...w.resumed].sort()).toEqual(["ana: line of q1", "ana: line of q2", "bo: line of q3"]);
-    expect(w.lasts).toEqual([false, false, true]);
+    // Each is told which one kept question it is of.
+    expect([...w.keepers].sort()).toEqual(["q1", "q2", "q3"]);
     expect(w.clarified).toEqual(["line of q1"]);
     expect([...w.ended].sort()).toEqual(["q1 OVER", "q2 OVER", "q3 OVER"]);
     expect(w.reported).toEqual([{ event: "api.start_step.resumed", readings: 3 }]);
   });
 
-  it("the account, the consent, the plan and the allowance are asked before a copy is opened, and any of them says no for it", async () => {
+  it("the account, the consent, the plan, the gates and the allowance are asked before a copy is opened, and any of them says no for it", async () => {
     const all = world();
     await all.pass();
-    expect(all.asked).toEqual(["account", "consent", "plan", "allowance", "open q1"]);
+    expect(all.asked).toEqual(["account", "consent", "plan", "gates", "allowance", "open q1"]);
     for (const [why, over] of Object.entries({
       "the account closed or frozen": { userOf: async () => null },
       "the consent withdrawn, or not one who may ask": { mayAsk: async () => false },
       "no plan that reads before Start": { bindingOf: async () => null },
+      "no AI that reads before Start": { step: { asks: async () => [], resume: async () => "DONE" } },
       "nothing left in the allowance": { readPersonPool: async () => ({ empty: true, funding: null }) },
       "the consent could not be read": { mayAsk: async () => { throw new Error("made up"); } }
     } satisfies Record<string, Partial<StartResumeDeps>>)) {
@@ -100,13 +114,70 @@ describe("the passes over the readings that stopped before their end", () => {
     expect(w.clarified).toEqual([]);
   });
 
-  it("the first goes alone, then at most four beside each other", async () => {
-    let now = 0;
-    const beside: number[] = [];
-    const w = world({ step: { resume: async () => { now += 1; beside.push(now); await new Promise((done) => { setTimeout(done, 5); }); now -= 1; return "DONE"; } } }, readings(11));
-    expect(await w.pass()).toBe(11);
-    expect(beside.slice(0, 2)).toEqual([1, 1]);
-    expect(Math.max(...beside)).toBe(4);
+  it("one after another, and none is begun once the pass has run for a minute: the next pass goes on with them", async () => {
+    const w = world({}, readings(5), () => { w.state.now += 25_000; return "DONE"; });
+    expect(await w.pass()).toBe(3);
+    expect(PASS_BEGINS_FOR_MS).toBe(MINUTE);
+    expect(w.resumed).toEqual(["ana: line of q0", "ana: line of q1", "ana: line of q2"]);
+  });
+
+  it("a gate that lets nothing of ours through: nothing is opened and no try is used, however long; once it opens again they go on", async () => {
+    for (const [provider, before] of [["anthropic", []], ["deepinfra", ["account", "consent", "plan", "gates"]]] as const) {
+      const w = world({}, readings(1));
+      w.counts[provider] = 1;
+      for (let minute = 0; minute < 90; minute += 1) {
+        expect(await w.pass(), provider).toBe(0);
+        w.state.now += MINUTE;
+      }
+      expect(w.asked.slice(0, 4), provider).toEqual(before);
+      expect(w.asked.filter((one) => one.startsWith("open") || one === "allowance"), provider).toEqual([]);
+      expect([w.resumed, w.ended], provider).toEqual([[], []]);
+      w.counts[provider] = 0;
+      expect(await w.pass(), provider).toBe(1);
+    }
+  });
+
+  it("held in the middle: no try is used, and the others of the pass go on; its questions are asked only while their gate lets them", async () => {
+    const w = world({}, readings(3), (line) => line.endsWith("q0") ? "HELD" : "DONE");
+    expect(await w.pass()).toBe(3);
+    expect(w.ended).toEqual(["q0 HELD", "q1 OVER", "q2 OVER"]);
+    expect(w.clarified).toEqual(["line of q1"]);
+    const shut = world({}, [{ id: "q1", ownerRef: "ana", tries: 0 }], () => { shut.counts.anthropic = 1; return "DONE"; });
+    expect(await shut.pass()).toBe(1);
+    expect([shut.clarified, shut.ended]).toEqual([[], ["q1 OVER"]]);
+  });
+
+  it("the clarifying questions that could not be reached end the pass too: the gate's own count says so", async () => {
+    const w = world({ clarify: async () => { w.counts.anthropic = 1; return { source: "NONE" }; } }, [{ id: "q1", ownerRef: "ana", tries: 0 }, { id: "q2", ownerRef: "ana", tries: 0 }]);
+    expect(await w.pass()).toBe(1);
+    expect(w.resumed).toEqual(["ana: line of q1"]);
+  });
+
+  it("nothing can be written: nothing is asked, and the passes wait longer and longer; another question that can be is not held for it", async () => {
+    let unwritable: readonly string[] = ["q0", "q1"];
+    let tried = 0;
+    const saved = { stopped: async () => ({ due: readings(2), waiting: true }), takenUp: async () => undefined, takeUp: async (_caller: unknown, _binding: unknown, id: string) => {
+      tried += 1;
+      if (unwritable.includes(id)) throw new SavedQuestionUnwritableError();
+      return { readLine: `line of ${id}`, readingLevel: "plain" as const, choice: null, clarifyMissing: false };
+    } };
+    const w = world({ savedQuestions: saved });
+    const at: number[] = [];
+    for (let minute = 0; minute < 6 * 60; minute += 1) {
+      const before = tried;
+      expect(await w.pass()).toBe(0);
+      if (tried > before) at.push(minute);
+      w.state.now += MINUTE;
+    }
+    expect(at).toEqual([0, 2, 6, 14, 30, 62, 122, 182, 242, 302]);
+    expect(CANNOT_WRITE).toEqual({ firstMs: 2 * MINUTE, mostMs: 60 * MINUTE });
+    expect(w.resumed).toEqual([]);
+    unwritable = ["q0"];
+    w.state.now += 60 * MINUTE;
+    expect(await w.pass()).toBe(1);
+    w.state.now += MINUTE;
+    expect(await w.pass()).toBe(1);
+    expect(w.resumed).toEqual(["ana: line of q1", "ana: line of q1"]);
   });
 
   it("looks for marks other servers made only for a while after this process begins to answer, and again after a pause", async () => {

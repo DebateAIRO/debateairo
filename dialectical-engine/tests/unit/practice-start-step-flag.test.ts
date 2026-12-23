@@ -202,7 +202,7 @@ function fakeStep(key: ReturnType<typeof newStartStepKey>, menu: StartMenu): Sta
     originalQuestionLine: null, trace: { steps: [] }, recordCode: "PRACTICE", localReason: null };
   return {
     route: "PREVIEW",
-    resume: async () => "LEFT" as const,
+    resume: async () => "LEFT" as const, asks: async () => [],
     copyMade: () => undefined,
     async lists(input, emit) {
       const binding = { ownerScope: input.ownerScope, questionLine: input.question_line, planKey: input.planKey, settingsVersion: input.settingsVersion };

@@ -21,6 +21,7 @@ import { answerForOutcome, withoutAlternative, type AskQuestionCheck } from "../
 import type { QuestionCheckOutcome } from "../../apps/api/src/question-check/contract.js";
 import { QuestionLanguageChoiceNeeded, type QuestionLanguageLock, type QuestionLanguagePort } from "../../apps/api/src/question-language/decider.js";
 import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
+import { createStartGates } from "../../apps/api/src/start-step/gates.js";
 import { startModelOfSeat } from "../../apps/api/src/start-step/seats.js";
 import {
   newStartStepKey, startCheckJudgedAsPublicText, type StartStepKey, startTryRefOfCheck, verifyStartCheck, verifyStartList
@@ -89,6 +90,11 @@ const lockOf = (over: Partial<QuestionLanguageLock> = {}): QuestionLanguageLock 
   siteLanguage: "en", rewriteAccepted: false, originalQuestionLine: null, trace: TRACE, recordCode: "ELD_SITE", localReason: null, ...over });
 
 type Harness = ReturnType<typeof harness>;
+/** The gates of a pass, open unless `count` says a vendor's calls did not reach it. */
+const gatesOf = (count: (provider: string) => number = () => 0) => {
+  const port = (provider: string) => ({ state: async () => ({ provider, state: "active", windowOpen: true, counts: { unsent_streak: count(provider) } }) as never });
+  return createStartGates({ anthropic: port("anthropic"), deepinfra: port("deepinfra") }, async () => undefined).pass();
+};
 /**
  * The step over a scripted transport. Each seat's list answers after its time (from when it is asked), the planner after `plannerMs`.
  * A call longer than its kind's bound (START_STEP_CALL_BOUNDS: the lists' is listsHardCapMs) ends at the bound with no reply and no usage,
@@ -104,7 +110,9 @@ function harness(options: Readonly<{
   useless?: (callSiteKey: string) => boolean;
 }> = {}) {
   const key = options.key ?? newStartStepKey();
-  const requests: { callSiteKey: string; aiRef: string }[] = [];
+  const requests: { callSiteKey: string; aiRef: string; once?: boolean }[] = [];
+  /** The calls beside each other at one vendor, the most there were. */
+  const beside = { now: new Map<string, number>(), most: 0 };
   const entries: PreStartChargeEntry[] = [];
   const reports: Readonly<Record<string, string | number>>[] = [];
   const checks: string[] = [];
@@ -118,13 +126,17 @@ function harness(options: Readonly<{
     callerFor: (input) => Object.freeze({
       async call<T>(request: MapCallRequest<T>): Promise<MapCallOutcome<T>> {
         const started = Date.now();
-        requests.push({ callSiteKey: request.callSiteKey, aiRef: request.seat.aiRef });
+        requests.push({ callSiteKey: request.callSiteKey, aiRef: request.seat.aiRef, ...(input.once === undefined ? {} : { once: input.once }) });
+        const vendor = previewModelRow(startModelOfSeat(request.seat.aiRef))!.provider;
+        beside.now.set(vendor, (beside.now.get(vendor) ?? 0) + 1);
+        beside.most = Math.max(beside.most, beside.now.get(vendor)!);
         const kind = preStartKindOfCallSite(request.callSiteKey)!;
         const model = startModelOfSeat(request.seat.aiRef);
         const target = targetOf(model)!;
         const seam = input.seamFor(kind, target);
         const ended = (outcome: MapCallOutcome<T>): MapCallOutcome<T> => {
           input.onCallEnd({ callSiteKey: request.callSiteKey, model, outcome: outcome.kind, ms: Date.now() - started });
+          beside.now.set(vendor, beside.now.get(vendor)! - 1);
           return outcome;
         };
         await seam.assertCallAllowed(PROJECTION);
@@ -176,7 +188,7 @@ function harness(options: Readonly<{
     return { events, done };
   };
   const count = (callSite: string): number => requests.filter((request) => request.callSiteKey.startsWith(callSite)).length;
-  return { step, key, requests, entries, reports, checks, checkArgs, decided, versions, read, count };
+  return { step, key, beside, requests, entries, reports, checks, checkArgs, decided, versions, read, count };
 }
 
 const INPUT: StartListsInput = Object.freeze({ question_line: Q, site_language: "en", reading_level: "plain", ownerRef: OWNER,
@@ -861,7 +873,7 @@ describe("a reading that stopped with its server goes on from the account's copy
 
     const next = harness({ times: ORDER_TIMES, key: h.key });
     const taken = copyOf(stopped);
-    const resumed = next.step.resume(INPUT, taken.keeper, false);
+    const resumed = next.step.resume(INPUT, taken.keeper, gatesOf());
     await vi.advanceTimersByTimeAsync(400_000);
     expect(await resumed).toBe("DONE");
     expect(next.checks).toEqual([]);
@@ -872,7 +884,7 @@ describe("a reading that stopped with its server goes on from the account's copy
     expect(new Set(next.entries.map((entry) => entry.tryRef))).toEqual(new Set(h.entries.map((entry) => entry.tryRef)));
 
     const without = harness({ times: ORDER_TIMES });
-    const nothing = without.step.resume(INPUT, copyOf(null).keeper, false);
+    const nothing = without.step.resume(INPUT, copyOf(null).keeper, gatesOf());
     await vi.advanceTimersByTimeAsync(400_000);
     expect(await nothing).toBe("LEFT");
     expect(without.requests).toHaveLength(0);
@@ -886,20 +898,20 @@ describe("a reading that stopped with its server goes on from the account's copy
     await vi.advanceTimersByTimeAsync(ms);
     return { key: h.key, copy: copy.state.copy! };
   };
-  const resumeWith = async (h: Harness, copy: ReturnType<typeof copyOf>, last = false) => {
-    const resumed = h.step.resume(INPUT, copy.keeper, last);
+  const resumeWith = async (h: Harness, copy: ReturnType<typeof copyOf>, gates = gatesOf()) => {
+    const resumed = h.step.resume(INPUT, copy.keeper, gates);
     await vi.advanceTimersByTimeAsync(400_000);
     return resumed;
   };
   const paid = (h: Harness): number => h.entries.length;
 
-  it("no AI to be reached: the missing lists are tried once, the last step is not, and the copy stays as it was; later only what is missing is paid", async () => {
+  it("no AI to be reached: one missing list is tried and nothing after it, and the copy stays as it was; later only what is missing is paid", async () => {
     const { key, copy } = await stoppedAt(21_000);
     const kept = copyOf(copy);
     let down = true;
     const h = harness({ times: ORDER_TIMES, key, down: () => down });
     expect(await resumeWith(h, kept)).toBe("UNREACHED");
-    expect([h.count("START:list:"), h.count(START_CALL_SITES.merge), paid(h)]).toEqual([2, 0, 0]);
+    expect([h.count("START:list:"), h.count(START_CALL_SITES.merge), paid(h)]).toEqual([1, 0, 0]);
     expect(kept.menus).toEqual([]);
     expect(kept.state.copy).toMatchObject({ ended: false, menu: false });
     expect(kept.state.copy!.lists.map((one) => one.list.list_no)).toEqual([1, 2]);
@@ -908,7 +920,7 @@ describe("a reading that stopped with its server goes on from the account's copy
     await vi.advanceTimersByTimeAsync(900_000);
     expect(await resumeWith(h, kept)).toBe("DONE");
     // The two missing lists, one of them past its bound and so unpaid, and the last step.
-    expect([h.count("START:list:"), h.count(START_CALL_SITES.merge), paid(h)]).toEqual([4, 1, 2]);
+    expect([h.count("START:list:"), h.count(START_CALL_SITES.merge), paid(h)]).toEqual([1 + 2, 1, 2]);
     expect(kept.menus).toHaveLength(1);
   });
 
@@ -942,14 +954,61 @@ describe("a reading that stopped with its server goes on from the account's copy
     expect(kept.menus).toHaveLength(1);
   });
 
-  it("the last try puts together the lists that are there, though one AI still cannot be reached", async () => {
-    const { key, copy } = await stoppedAt(21_000);
+  it("each call goes through its gate, one at a time at one vendor and never sent twice; a person's own reading as before", async () => {
+    const { key, copy } = await stoppedAt(5_000);
+    const h = harness({ key });
+    expect(await resumeWith(h, copyOf(copy))).toBe("DONE");
+    expect([h.count("START:list:"), h.beside.most]).toEqual([4, 1]);
+    expect(h.requests.map((one) => one.once)).toEqual([true, true, true, true, true]);
+    const own = harness();
+    await readToEnd(own, INPUT);
+    expect(own.beside.most).toBe(3);
+    expect(own.requests.every((one) => one.once === undefined)).toBe(true);
+  });
+
+  it("the first call that is not answered is the last one of the pass, whichever AI's it was; the lists that came are kept", async () => {
+    for (const [down, asked] of [["START:list:1", 1 + 1], ["START:list:2", 1 + 1], ["START:list:3", 1 + 2]] as const) {
+      const { key, copy } = await stoppedAt(5_000);
+      const kept = copyOf(copy);
+      const h = harness({ key, times: { [HAIKU]: 500 }, down: (site) => site === down });
+      const gates = gatesOf();
+      expect(await resumeWith(h, kept, gates), down).toBe("UNREACHED");
+      expect(gates.over(), down).toBe(true);
+      expect([h.count("START:list:"), h.count(START_CALL_SITES.merge)], down).toEqual([asked, 0]);
+      expect(kept.state.copy, down).toMatchObject({ ended: false, menu: false });
+      expect(kept.state.copy!.lists, down).toHaveLength(asked - 1);
+      // What came is not bought again.
+      const back = harness({ key });
+      expect(await resumeWith(back, kept), down).toBe("DONE");
+      expect([back.count("START:list:"), back.count(START_CALL_SITES.merge)], down).toEqual([4 - (asked - 1), 1]);
+    }
+  });
+
+  it("a gate that shuts while the lists are written: the rest are not sent, the paths wait for them, and that was no try", async () => {
+    const { key, copy } = await stoppedAt(5_000);
     const kept = copyOf(copy);
-    const h = harness({ times: ORDER_TIMES, key, down: (site) => site.startsWith("START:list:") });
-    expect(await resumeWith(h, kept)).toBe("UNREACHED");
-    await vi.advanceTimersByTimeAsync(900_000);
-    expect(await resumeWith(h, kept, true)).toBe("DONE");
-    expect(h.count(START_CALL_SITES.merge)).toBe(1);
+    const h = harness({ key });
+    const shut = gatesOf((provider) => provider === "deepinfra" && h.count("START:list:2") > 0 ? 1 : 0);
+    expect(await resumeWith(h, kept, shut)).toBe("HELD");
+    expect(shut.over()).toBe(false);
+    expect([h.count("START:list:"), h.count(START_CALL_SITES.merge)]).toEqual([2, 0]);
+    expect(kept.state.copy).toMatchObject({ ended: false, menu: false });
+    // The one that puts the lists together shut: the lists come, and that step waits.
+    const merge = harness({ key });
+    expect(await resumeWith(merge, kept, gatesOf((provider) => provider === "anthropic" && merge.count("START:list:") === 2 ? 1 : 0))).toBe("HELD");
+    expect([merge.count("START:list:"), merge.count(START_CALL_SITES.merge)]).toEqual([2, 0]);
+    expect(kept.menus).toEqual([]);
+    const last = harness({ key });
+    expect(await resumeWith(last, kept)).toBe("DONE");
+    expect([last.count("START:list:"), last.count(START_CALL_SITES.merge)]).toEqual([0, 1]);
+  });
+
+  it("which models a reading of a plan asks: its seats' and the one that puts the lists together; none with the step off", async () => {
+    expect(await harness().step.asks({ planKey: "plus", settingsVersion: 30 })).toEqual([HAIKU, DEEPSEEK, QWEN, GLM]);
+    expect(await harness({ config: CONFIG_NO_HAIKU }).step.asks({ planKey: "plus", settingsVersion: 30 })).toContain(HAIKU);
+    for (const h of [harness({ policy: POLICY_OFF }), harness({ route: "NONE" }), harness({ transport: false })]) {
+      expect(await h.step.asks({ planKey: "plus", settingsVersion: 30 })).toEqual([]);
+    }
   });
 
   it("an answer that was paid and cannot be used is never asked for again by the server", async () => {
@@ -971,7 +1030,7 @@ describe("a reading that stopped with its server goes on from the account's copy
       const kept = copyOf({ ...copy, ended: true, answers: [{ question: "Until when?", answer }] });
       const { keeper } = kept;
       const said = { ...keeper, kept: async () => { const now = await keeper.kept(); return now === null ? null : { ...now, answers: [{ question: "Until when?", answer }] }; } };
-      const resumed = h.step.resume(INPUT, said, false);
+      const resumed = h.step.resume(INPUT, said, gatesOf());
       await vi.advanceTimersByTimeAsync(400_000);
       expect(await resumed, answer).toBe(how);
       expect(h.count(START_CALL_SITES.merge), answer).toBe(merges);
@@ -996,7 +1055,7 @@ describe("with no AI to be reached while the server still runs", () => {
     expect(h.count(START_CALL_SITES.merge)).toBe(1);
     expect(copy.menus).toEqual([]);
     down = false;
-    const resumed = h.step.resume(INPUT, copy.keeper, false);
+    const resumed = h.step.resume(INPUT, copy.keeper, gatesOf());
     await vi.advanceTimersByTimeAsync(100_000);
     expect(await resumed).toBe("DONE");
     expect([h.count("START:list:"), h.count(START_CALL_SITES.merge)]).toEqual([4, 2]);
