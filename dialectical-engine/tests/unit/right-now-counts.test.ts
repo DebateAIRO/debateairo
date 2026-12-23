@@ -180,6 +180,23 @@ describe("a gate's row of a minute", () => {
       expect(minutesOfIt([40, 40, 40, 41, 41, 41, 41], (index) => index < 3 ? "14:07" : "14:11")).toEqual(["nearly", "nearly", "at", ...Array<string>(4).fill("nearly")]);
       expect(minutesOfIt([40, 40, 40, 41, 41, 41], () => "14:07", [3])).toEqual(["nearly", "nearly", "at", "nearly", "nearly", "nearly"]);
     });
+    it.each([1, 2, 3, 5])("is at its limit from the third minute and stays so while a Start is refused every %i minutes", (every) => {
+      expect(minutesOfIt(twenty(() => 40), (index) => `14:${String(7 + index - index % every).padStart(2, "0")}`)).toEqual(["nearly", "nearly", ...Array<string>(18).fill("at")]);
+    });
+    it("a check refused every minute does not hide it after a restart, before it was said and after", () => {
+      expect(minutesOfIt(twenty(() => 40), (index) => `14:${String(7 + index).padStart(2, "0")}`, [1, 10])).toEqual(["nearly", "nearly", "nearly", ...Array<string>(17).fill("at")]);
+    });
+    it("a call the gate took and took back ends it once, and only a newer refusal can begin it again", () => {
+      expect(minutesOfIt([40, 40, 40, 41, 40, 41, 40, 40, 40])).toEqual(["nearly", "nearly", "at", ...Array<string>(6).fill("nearly")]);
+      expect(minutesOfIt([40, 40, 40, 41, 40, 40, 40, 40], (index) => index < 5 ? "14:07" : "14:12")).toEqual(["nearly", "nearly", "at", "nearly", "nearly", "nearly", "nearly", "at"]);
+    });
+    it("a call that ran when the refusal was first seen and was taken back does not cover the next one taken", () => {
+      expect(minutesOfIt([41, 40, 40, 41, 41])).toEqual(["nearly", "nearly", "at", "nearly", "nearly"]);
+    });
+    it("a refusal of the day before does not shorten the three minutes of a new day", () => {
+      const refusals = new Map<string, RightNowRefusal>([[WELL, { at: at("14:07").toISOString().replace("-16T", "-15T"), calls: 40, since: at("14:07").getTime() - 86_400_000 }]]);
+      expect(rowsOf(997, previous(), { minute: at("14:08"), posts: 40, refusals, ...check("14:07") }).at_limit).toBe(false);
+    });
     it("begins only within fifteen minutes of the refused check", () => {
       expect(minutesOfIt([40, 40, 40], () => "13:54")).toEqual(["nearly", "nearly", "nearly"]);
       expect(minutesOfIt([40, 40, 40], () => "13:55")).toEqual(["nearly", "nearly", "at"]);

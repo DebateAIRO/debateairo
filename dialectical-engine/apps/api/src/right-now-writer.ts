@@ -173,8 +173,12 @@ export function gateStatusOf(input: Readonly<{
   return inTrouble && seenAt !== null && minute - seenAt < TROUBLE_KEPT_MS ? { status: previous!.status as RightNowStatus, seenAt } : { status: "NO_CALLS", seenAt };
 }
 
-/** A check a gate refused for its limit: when it was made, how many calls the gate had taken when the refusal was first seen, and since when that is. */
+/**
+ * The refusals of a gate for its limit, with no call taken between them: when the newest refused check was made, since which minute there
+ * is one, and how many calls the gate had taken; CALL_TAKEN once it took another.
+ */
 export type RightNowRefusal = Readonly<{ at: string; calls: number; since: number }>;
+const CALL_TAKEN = -1;
 
 /** One minute's row of each gate, from what the gates said and what the database measured. */
 export function gateRowsOf(input: Readonly<{
@@ -197,18 +201,23 @@ export function gateRowsOf(input: Readonly<{
     const before = previous?.day === day ? previous : undefined;
     // At its limit by the gate's own word only: a failed call never tells it, because a company's quick failure is kept the same way as a
     // refusal of the gate. A check it refused counts while the ended calls leave no room for its largest call and it has taken no call
-    // since the refusal was first seen: one call taken ends that refusal for good. It begins to count in the third minute without a call,
-    // because a gate that refuses its largest calls and takes a smaller one every minute or two is not used up.
+    // since the refusal was first seen. It begins to count in the third minute without a call, because a gate that refuses its largest
+    // calls and takes a smaller one every minute or two is not used up.
     const calls = answer?.state.counts.today_posts, stood = before?.at_limit === true;
     let quiet = false;
     if (check?.code === CHECK_REFUSED_FOR_THE_LIMIT && bucharestDayOf(new Date(check.at)) === day && calls !== undefined) {
       let refusal = input.refusals?.get(gate);
-      if (refusal?.at !== check.at) {
-        // A gate that stood at its limit the minute before stays there through a newer refusal, and through a restart of this program.
-        refusal = { at: check.at, calls: stood ? before.calls_today ?? calls : calls, since: minute };
-        input.refusals?.set(gate, refusal);
+      if (refusal === undefined || refusal.at !== check.at) {
+        // Every Start asks a used-up gate again, so a newer refusal goes on from the one before it when no call was taken in between:
+        // begun anew each time, the three minutes would never pass while people keep trying. A gate that stood at its limit the minute
+        // before stays there through a restart of this program.
+        const goesOn = refusal !== undefined && bucharestDayOf(new Date(refusal.at)) === day && calls <= refusal.calls;
+        refusal = goesOn ? { ...refusal!, at: check.at } : { at: check.at, calls: stood ? before.calls_today ?? calls : calls, since: minute };
       }
-      quiet = calls <= refusal.calls && (stood || (minute - refusal.since >= (TIGHT_MINUTES - 1) * MINUTE && minute - new Date(check.at).getTime() <= CHECK_COUNTS_MS));
+      // One call taken ends it for good, also when the gate takes that call off its count again because its company turned it away unbilled.
+      refusal = { ...refusal, calls: calls > refusal.calls ? CALL_TAKEN : calls };
+      input.refusals?.set(gate, refusal);
+      quiet = refusal.calls !== CALL_TAKEN && (stood || (minute - refusal.since >= (TIGHT_MINUTES - 1) * MINUTE && minute - new Date(check.at).getTime() <= CHECK_COUNTS_MS));
     }
     const atLimit = used !== null && (used.full || (used.settledShort && quiet));
     const inARow = before !== undefined && new Date(measured.previous!.minute).getTime() === minute - MINUTE ? before.tight_minutes : 0;

@@ -3,7 +3,7 @@
 // minute from 09:05 to 15:10 on a driven clock: calls in the call record, checks of the AIs, a line that grows, gates that say what a real
 // gate says. The team's read at 14:10 and the emails of 12:55, 14:08 and 14:58 are then what the owner accepted, number for number. Then:
 // two writers at once, a pause, the early email once a company a day, who may call what, what no column can hold, the thirty days' removal,
-// the reasons of the real waiting line, and the step applied twice. Data are made up.
+// the reasons of the real waiting line, the step applied twice, and a used-up gate as the real gate program tells it. Data are made up.
 import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -18,6 +18,7 @@ import { startContentRunFixture, type ContentRunFixture } from "../support/conte
 import {
   AFTERNOON_GATES, DAY, FULL, MODEL_OF, NEXT_MIDNIGHT, REF_OF, ROSTER, SEARCH, SLOW, WELL, afternoonCalls, afternoonFacts, afternoonGates, at, minutesOf, releaseAt, waitingForAisAt
 } from "../support/rightNowAfternoon.js";
+import { usedUpGate, type UsedUpMinute } from "../support/rightNowUsedUpGate.js";
 
 const APP = "https://dezbatere.ro", TO = "team-mailbox@example.test";
 let fixture: ContentRunFixture;
@@ -531,4 +532,55 @@ describe("0277: thirty days, and the step itself", () => {
     await new RightNowWriter(options()).pass();
     expect((await db().query("SELECT min(minute) AS first FROM core.right_now_calls WHERE minute > $1", [at("16:45")])).rows[0].first.toISOString()).toBe(iso("16:55"));
   });
+});
+describe("0277: a used-up gate as the real gate program tells it, minute by minute", () => {
+  const NEARLY = "nearly", AT = "used up";
+  /**
+   * What the page says of the third company in each minute from `from` on, and the day's lines about its limit in them. In the minute before,
+   * its gate has room. The site is started anew before the first minute and before each of `uploads`.
+   */
+  const told = async (from: string, minutes: readonly UsedUpMinute[], uploads: readonly number[] = []) => {
+    const clockOf = (index: number) => new Date(at(from).getTime() + index * 60_000), gate = await usedUpGate(WELL, at(from), minutes);
+    let ofGate: RightNowGateReads[typeof WELL];
+    const { mail: _none, ...bare } = options({ gates: { ...afternoonGates(() => clock), [WELL]: { state: () => ofGate!.state(), remaining: () => ofGate!.remaining() } } });
+    const limitOf = (shown: RightNowPage) => shown.companies.find((company) => company.company === WELL)!;
+    const pageAt = (moment: Date) => { const minute = (moment.getTime() - at("00:00").getTime()) / 60_000; return page(`${Math.floor(minute / 60)}:${minute % 60}`); };
+    try {
+      clock = clockOf(-1); ofGate = afternoonGates(() => clock)[WELL];
+      expect(await new RightNowWriter(bare).pass()).toBe("WRITTEN");
+      expect(limitOf(await pageAt(clock)).limit.at_limit).toBe(false);
+      let writer = new RightNowWriter(bare), last!: RightNowPage;
+      const says: string[] = [];
+      for (let index = 0; index < minutes.length; index += 1) {
+        clock = clockOf(index); ofGate = gate.reads(index);
+        if (uploads.includes(index)) writer = new RightNowWriter(bare);
+        const refusedAt = gate.checkAt(index);
+        if (refusedAt !== null) await seeded([[`INSERT INTO core.provider_probe (provider_ref, maker, state, model_id, failure_code, probed_at) VALUES ($1,'A maker','ABSENT',NULL,'PROVIDER_PROBE_GATE_REFUSED',$2)`, [REF_OF[WELL], refusedAt]]]);
+        expect(await writer.pass()).toBe("WRITTEN");
+        last = await pageAt(clock);
+        const { status, limit } = limitOf(last);
+        expect(status === "AT_LIMIT").toBe(limit.at_limit);
+        says.push(limit.at_limit ? AT : limit.nearly ? NEARLY : "room");
+      }
+      const lines = last.changes.filter((change) => change.company === WELL && (change.kind === "LIMIT_REACHED" || change.kind === "LIMIT_ROOM_AGAIN") && Date.parse(change.at) >= clockOf(0).getTime());
+      return { says, lines: lines.map((change) => [change.kind, (Date.parse(change.at) - clockOf(0).getTime()) / 60_000]) };
+    } finally { await gate.close(); }
+  };
+  const twenty = (happens: (index: number) => UsedUpMinute): UsedUpMinute[] => Array.from({ length: 20 }, (_, index) => happens(index));
+  const fromTheThird = [NEARLY, NEARLY, ...Array<string>(18).fill(AT)];
+  it.each([[1, "17:10"], [2, "17:35"], [3, "18:00"], [5, "18:25"]] as const)("is used up from the third minute and stays so with a Start every %i minutes", async (every, from) => {
+    expect(await told(from, twenty((index) => index % every === 0 ? ["start"] : []))).toEqual({ says: fromTheThird, lines: [["LIMIT_REACHED", 2]] });
+  }, 120_000);
+  it("a debate that waits in line and is checked every minute does not hide it, whether the site is started anew before it is said or after", async () => {
+    expect(await told("18:50", twenty(() => ["start"]), [1, 10])).toEqual({ says: [NEARLY, ...fromTheThird.slice(0, 19)], lines: [["LIMIT_REACHED", 3]] });
+  }, 120_000);
+  it("a call the gate takes back, because its company turned it away unbilled, ends it once and the old refusal does not come back", async () => {
+    expect(await told("19:15", [["start"], [], [], [], ["running"], [], [], ["running"], [], [], []])).toEqual({
+      says: [NEARLY, NEARLY, AT, AT, ...Array<string>(7).fill(NEARLY)], lines: [["LIMIT_REACHED", 2], ["LIMIT_ROOM_AGAIN", 4]]
+    });
+  }, 120_000);
+  it("a gate that refuses the dear AI and takes the cheap one every other minute is nearly at its limit all along, however often a Start asks", async () => {
+    expect(await told("19:30", twenty((index) => [...(index % 10 === 0 ? ["start"] as const : []), ...(index % 2 === 1 ? ["small"] as const : [])]))).toEqual({ says: Array(20).fill(NEARLY), lines: [] });
+    expect(await told("19:55", twenty((index) => index % 2 === 1 ? ["start", "small"] : ["start"]))).toEqual({ says: Array(20).fill(NEARLY), lines: [] });
+  }, 120_000);
 });
