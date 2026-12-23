@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { asUsual, barTicks, bringsOf, carriesMoreSince, gapsOf, hintsOf, isFailing, isUncounted, isUnused, lineRows, lineTicks, marksOf, verdictOf } from "../../apps/ui/lib/rightNow.js";
-import type { RightNowAction, RightNowCompany, RightNowPage } from "@debateai/contract";
-import { at, rightNowPage } from "../../tools/v4-mock-api/right-now-seed.js";
+import { asUsual, barTicks, carriesMoreSince, gapsOf, hintsOf, isFailing, isUncounted, lineRows, lineTicks, marksOf, verdictOf } from "../../apps/ui/lib/rightNow.js";
+import { RightNowPageSchema, type RightNowAction, type RightNowCompany, type RightNowPage } from "@debateai/contract";
+import { at, RIGHT_NOW_SCENES, rightNowPage, type RightNowScene } from "../../tools/v4-mock-api/right-now-seed.js";
 
 /*
  * The rules of the Team page's "Right now" tab, on the made-up scenes the mock API shows: which headline the facts give, and
@@ -13,15 +13,22 @@ const LIMIT = rightNowPage("LIMIT");
 const SLOW = rightNowPage("SLOW");
 const STOPPED = rightNowPage("STOPPED");
 const OLD = rightNowPage("OLD");
+const UNUSED = rightNowPage("UNUSED");
 const hints = (page: RightNowPage) => hintsOf(page).map((hint) => `${hint.when} ${hint.kind}${hint.company === null ? "" : ` ${hint.company.company}`}`);
 const company = (page: RightNowPage, name: string): RightNowCompany => page.companies.find((each) => each.company === name)!;
 const act = (when: RightNowAction["when"], kind: RightNowAction["kind"], name: RightNowAction["company"], changes: Partial<RightNowAction> = {}): RightNowAction =>
-  ({ when, kind, company: name, reason: null, last_check: null, days_at_limit: null, ...changes });
+  ({ when, kind, company: name, reason: null, last_check: null, days_at_limit: null, brings: null, ...changes });
 const upload = (clock: string): RightNowPage["changes"][number] => ({ at: at(clock), kind: "UPLOAD", company: null, reason: null, still_answering: [], email: null, until: null });
+
+it("every example page is one the server could send", () => {
+  const pages = RIGHT_NOW_SCENES.filter((scene): scene is Exclude<RightNowScene, "LOCKED" | "REFUSED"> => scene !== "LOCKED" && scene !== "REFUSED");
+  expect(pages).toHaveLength(9);
+  for (const scene of pages) expect(RightNowPageSchema.parse(rightNowPage(scene))).toEqual(rightNowPage(scene));
+});
 
 describe("the headline's state", () => {
   it("each scene has its own", () => {
-    expect([LINE, WELL, LIMIT, SLOW, STOPPED, OLD].map(verdictOf)).toEqual(["BLOCKED", "WELL", "WEAKER", "WEAKER", "WEAKER", "UNKNOWN"]);
+    expect([LINE, rightNowPage("NONE"), WELL, LIMIT, SLOW, STOPPED, OLD].map(verdictOf)).toEqual(["ONE_COMPANY", "BLOCKED", "WELL", "WEAKER", "WEAKER", "WEAKER", "UNKNOWN"]);
   });
   it("old counts give no verdict, whatever they say", () => {
     expect(verdictOf({ ...LINE, stale: true })).toBe("UNKNOWN");
@@ -33,6 +40,7 @@ describe("the headline's state", () => {
   it("whether debates can start is the server's to say, also where the companies would add up to something else", () => {
     // Two companies answer in each plan and the server says none can start; none answers and it says that all can.
     expect(verdictOf({ ...WELL, verdict: { ...WELL.verdict, state: "CANNOT_START" } })).toBe("BLOCKED");
+    expect(verdictOf({ ...WELL, verdict: { ...WELL.verdict, state: "ONE_COMPANY" } })).toBe("ONE_COMPANY");
     expect(verdictOf({ ...WELL, verdict: { ...WELL.verdict, plans: WELL.verdict.plans.map((plan) => ({ ...plan, makers_answering: [] })) } })).toBe("WELL");
   });
   it("one plan that cannot start is said, and so are people who wait while every plan can start", () => {
@@ -46,36 +54,14 @@ describe("the headline's state", () => {
 });
 
 describe("a gate that no plan uses", () => {
-  /** A gate the settings still name though it was switched off: silent, without a call, with an AI of a maker another gate serves. */
-  const off: RightNowCompany = { ...company(WELL, "deepinfra"), company: "nanogpt", ais: [], status: "GATE_SILENT", since: null, seconds: { usual: null, now: null },
-    bars: company(WELL, "deepinfra").bars.map((bar) => ({ ...bar, answered: 0, not_answered: 0 })), last_hour: { answered: 0, not_answered: 0, why: [] },
-    limit: { ...company(WELL, "deepinfra").limit, used_percent: null, forecast: { kind: "UNKNOWN", at: null } } };
-  const withOff = (page: RightNowPage, gate: RightNowCompany = off): RightNowPage =>
-    ({ ...page, companies: [gate, ...page.companies], actions: [act("NOW", "LOOK_AT_THE_GATE", "nanogpt", { reason: gate.status }), ...page.actions] });
-  it("silent, it is no fault: all is well, and there is nothing to do", () => {
-    const page = withOff(WELL);
-    expect([isUnused(page, page.companies[0]!), isFailing(page, page.companies[0]!), verdictOf(page), hints(page)]).toEqual([true, false, "WELL", []]);
-    // It may still name the AI it served before, now that another gate serves that maker.
-    expect(verdictOf(withOff(WELL, { ...off, ais: [{ model: "vendor/example-other-model", maker: "OpenAI" }] }))).toBe("WELL");
+  const off = UNUSED.companies.at(-1)!;
+  it("is no fault, whatever it says: all is well, and there is nothing to do", () => {
+    expect([off.company, off.in_use, isFailing(off), verdictOf(UNUSED), hints(UNUSED)]).toEqual(["nanogpt", false, false, "WELL", []]);
   });
-  it("while another company fails, only that one is named and only that one has advice", () => {
-    expect(hints(withOff(LINE))).toEqual(hints(LINE));
-    expect(verdictOf(withOff(LINE))).toBe("BLOCKED");
-  });
-  it("a silent gate a plan misses something through is a fault, and so is one that was called within the hour", () => {
-    const silent = (page: RightNowPage, name: string, changes: Partial<RightNowCompany> = {}): RightNowPage =>
-      ({ ...page, companies: page.companies.map((each) => each.company === name ? { ...each, status: "GATE_SILENT", last_hour: { answered: 0, not_answered: 0, why: [] }, ...changes } : each) });
-    const used = (page: RightNowPage, name: string) => !isUnused(page, company(page, name)) && isFailing(page, company(page, name));
-    // Its maker does not answer, and it serves it.
-    expect(used(silent(LIMIT, "anthropic"), "anthropic")).toBe(true);
-    // Its maker does not answer, and no gate says that it serves it: this one, whose AIs are not known yet, may be it.
-    expect(used(silent(LIMIT, "anthropic", { ais: [] }), "anthropic")).toBe(true);
-    expect(used(withOff(WELL, { ...off, last_hour: { answered: 0, not_answered: 1, why: [{ why: "FAILED", calls: 1 }] } }), "nanogpt")).toBe(true);
-    expect(used(silent(WELL, "perplexity"), "perplexity")).toBe(true);
-  });
-  it("only silence is excused, and only when the plans are known", () => {
-    for (const status of ["GATE_STOPPED", "GATE_CLOSED", "AT_LIMIT", "FAILING"] as const) expect(isUnused(withOff(WELL, { ...off, status }), { ...off, status })).toBe(false);
-    expect(isUnused({ ...withOff(WELL), verdict: { ...WELL.verdict, plans: [] } }, off)).toBe(false);
+  it("does not look like the company whose calls the others took over", () => {
+    // It went before the others' busier half hour, which a failing company would explain.
+    const page = { ...WELL, companies: [...LINE.companies.filter((each) => each.company === "deepinfra"), { ...off, since: at("13:42") }] };
+    expect(carriesMoreSince(page, page.companies[0]!)).toBeNull();
   });
 });
 
@@ -122,19 +108,11 @@ describe("what the team can do, from the facts", () => {
 });
 
 describe("what a company brings back", () => {
-  it("a second maker is enough; none answering, one is still too few; every plan starting already, it is one more", () => {
-    expect(bringsOf(LINE, company(LINE, "anthropic"))).toBe("ENOUGH");
-    const none = { ...LINE, verdict: { ...LINE.verdict, plans: LINE.verdict.plans.map((plan) => ({ ...plan, makers_answering: [] })) } };
-    expect(bringsOf(none, company(none, "anthropic"))).toBe("ONE_TOO_FEW");
-    expect(bringsOf(LIMIT, company(LIMIT, "anthropic"))).toBe("ONE_MORE");
-    expect(bringsOf(LINE, company(LINE, "perplexity"))).toBe("SEARCH");
-  });
-  it("counts makers, not gates: one gate with two makers of the plan is enough by itself", () => {
-    const two = { ...company(LINE, "deepinfra"), ais: [{ model: "a", maker: "Z.AI" }, { model: "b", maker: "OpenAI" }] };
-    const none = { ...LINE, verdict: { ...LINE.verdict, plans: LINE.verdict.plans.map((plan) => ({ ...plan, makers_answering: [] })) } };
-    expect(bringsOf(none, two)).toBe("ENOUGH");
-    // A maker that is not in the plan's debates does not count.
-    expect(bringsOf(none, { ...two, ais: [{ model: "a", maker: "Z.AI" }, { model: "b", maker: "Somebody else" }] })).toBe("ONE_TOO_FEW");
+  it("is the server's own forecast, whatever the companies would add up to", () => {
+    expect(hintsOf(LINE)[0]!.brings).toEqual({ kind: "ENOUGH", state: "ONLY_JUST", plans: ["free", "premium"] });
+    expect(hintsOf(rightNowPage("NONE")).map((hint) => hint.brings?.kind)).toEqual(["ONE_TOO_FEW", "ONE_TOO_FEW", "ONE_TOO_FEW", undefined]);
+    const odd = { kind: "ONE_TOO_FEW" as const, state: "CANNOT_START" as const, plans: [] };
+    expect(hintsOf({ ...LINE, actions: [act("NOW", "RAISE_LIMIT_TODAY", "anthropic", { brings: odd })] })[0]!.brings).toEqual(odd);
   });
 });
 

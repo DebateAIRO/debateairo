@@ -1,7 +1,7 @@
 import { dateLocale, formatDate, formatNumber, t, tPlural, type MessageCatalog } from "../../lib/i18n/translate.js";
 import { CLOCK_24H } from "../../lib/v4/clock.js";
 import { RIGHT_NOW_LIMITS, type RightNowChange, type RightNowCompany, type RightNowPage } from "@debateai/contract";
-import { asUsual, carriesMoreSince, gapsOf, isFailing, isUnused, makersAnswering, verdictOf, waitingCount, type Hint, type LinePoint } from "../../lib/rightNow.js";
+import { asUsual, carriesMoreSince, gapsOf, isFailing, makersAnswering, verdictOf, waitingCount, type Hint, type LinePoint } from "../../lib/rightNow.js";
 import { gateName, haltWhy } from "./gateWords.js";
 
 /*
@@ -32,18 +32,12 @@ export function rightNowWords(catalog: MessageCatalog, locale: string) {
     return whole % 60 === 0 ? say("wait.hours", { hours }) : say("wait.hoursMinutes", { hours, minutes: whole % 60 });
   }
   const waited = (page: RightNowPage, since: string): string => span(Math.floor((Date.parse(page.read_at) - Date.parse(since)) / MINUTE));
-  const dayOf = (at: string): string => formatDate("en", at, { dateStyle: "short", timeZone: BUCHAREST });
   /**
-   * How long until the limits start again. Just after 00:00 the newest counts are still the day before's, and so is the limit
-   * they show as used up: its wait runs from those counts to the end of their own day, not to the end of the new one.
+   * How long until the limits start again. Just after 00:00 the newest counts are still the day before's, and so is the reset
+   * they speak of, which has just passed: the wait then runs from those counts, as every other number of the page does.
    */
-  function untilReset(page: RightNowPage): string {
-    if (page.as_of !== null && dayOf(page.as_of) !== dayOf(page.read_at)) {
-      const [hours, minutes] = formatDate("en", page.as_of, { ...CLOCK_24H, timeZone: BUCHAREST }).split(":").map(Number);
-      return span(24 * 60 - hours! * 60 - minutes!);
-    }
-    return span(Math.ceil((Date.parse(page.resets_at) - Date.parse(page.read_at)) / MINUTE));
-  }
+  const untilReset = ({ as_of, read_at, resets_at }: RightNowPage): string =>
+    span(Math.ceil((Date.parse(resets_at) - Date.parse(as_of !== null && Date.parse(read_at) >= Date.parse(resets_at) ? as_of : read_at)) / MINUTE));
 
   /** "4 debates and 2 digs", "1 debate"; a kind with none is left out. */
   function kinds({ debates, digs }: Readonly<{ debates: number; digs: number }>): string {
@@ -52,17 +46,27 @@ export function rightNowWords(catalog: MessageCatalog, locale: string) {
     return say("both", { debates: many("debates", debates), digs: many("digs", digs) });
   }
 
+  /** Of the plans that cannot start, each can with one company, if its person chooses so. The server says which can. */
+  const canStartWithOne = (page: RightNowPage): boolean => page.verdict.plans.every((plan) => plan.can_start || plan.can_start_with_one);
+  function tag(page: RightNowPage): string {
+    const verdict = verdictOf(page);
+    if (verdict === "ONE_COMPANY") return say("oneCompany.tag");
+    return say(verdict === "PARTLY" && canStartWithOne(page) ? "oneCompany.some.tag" : `tag.${verdict}`);
+  }
+
   function headline(page: RightNowPage): string {
     const verdict = verdictOf(page);
     const count = waitingCount(page);
     if (verdict === "UNKNOWN") return say("head.UNKNOWN");
     if (count > 0) return many(`waiting.${page.waiting.trend === "EMPTY" ? "STEADY" : page.waiting.trend}`, count, { what: kinds(page.waiting) });
+    if (verdict === "ONE_COMPANY") return say("oneCompany.head");
+    if (verdict === "PARTLY" && canStartWithOne(page)) return say("oneCompany.some.head");
     return say(verdict === "WELL" && page.companies.some((company) => company.status !== "ANSWERING") ? "head.WELL.quiet" : `head.${verdict}`);
   }
 
   /** A maker's name, with the gate it answers through when that is another name. */
   function maker(page: RightNowPage, makerName: string): string {
-    const through = page.companies.find((company) => !isFailing(page, company) && !isUnused(page, company) && company.ais.some((ai) => ai.maker === makerName));
+    const through = page.companies.find((company) => !isFailing(company) && company.in_use && company.ais.some((ai) => ai.maker === makerName));
     return through === undefined || name(through.company) === makerName ? makerName : say("why.through", { maker: makerName, company: name(through.company) });
   }
 
@@ -75,27 +79,27 @@ export function rightNowWords(catalog: MessageCatalog, locale: string) {
     }
     const said: Named[] = [];
     const makers = makersAnswering(page);
-    if (verdict === "BLOCKED") {
-      said.push(makers.length === 0 ? { key: "why.none" } : makers.length === 1 ? { key: "why.onlyOne", vars: { company: maker(page, makers[0]!) } } : { key: "why.split" });
-    }
-    if (verdict === "PARTLY") {
+    if (verdict === "BLOCKED") said.push({ key: "why.none" });
+    if (verdict === "ONE_COMPANY" && canStartWithOne(page) && makers.length === 1) said.push({ key: "oneCompany.why", vars: { company: maker(page, makers[0]!) } });
+    // The plans do not have the same company left, or one has none: each plan's own reason.
+    else if (verdict === "ONE_COMPANY" || verdict === "PARTLY") {
       for (const plan of page.verdict.plans) {
         if (plan.can_start) continue;
         const planName = t(catalog, `staff.aiCost.plan.${plan.plan}`);
-        said.push(plan.makers_answering.length === 0 ? { key: "why.plan.none", vars: { plan: planName } }
-          : { key: "why.plan.one", vars: { plan: planName, company: list(plan.makers_answering.map((each) => maker(page, each))) } });
+        said.push(!plan.can_start_with_one ? { key: "why.plan.none", vars: { plan: planName } }
+          : { key: "oneCompany.why.plan", vars: { plan: planName, company: list(plan.makers_answering.map((each) => maker(page, each))) } });
       }
     }
     for (const company of page.companies) {
-      if (!isFailing(page, company)) continue;
+      if (!isFailing(company)) continue;
       const key = `why.${company.status}`;
       said.push(company.since === null ? { key: `${key}.noTime`, company: name(company.company) } : { key, company: name(company.company), vars: { time: clock(company.since) } });
     }
-    if (verdict === "BLOCKED" && makers.length > 0) said.push({ key: "why.carryOn" });
+    if (verdict === "ONE_COMPANY") said.push({ key: "oneCompany.carryOn" });
     if (verdict === "WAITING") said.push({ key: "why.startsSoon" });
     if (verdict === "WEAKER" && makers.length > 0) {
       said.push({ key: "why.stillStart", vars: { companies: list(makers.map((each) => maker(page, each))) } });
-      if (page.verdict.state === "ONLY_JUST") said.push({ key: "why.onlyJust" });
+      if (page.verdict.state === "ONLY_JUST") said.push({ key: "oneCompany.onlyJust" });
     }
     return said;
   }
@@ -126,7 +130,7 @@ export function rightNowWords(catalog: MessageCatalog, locale: string) {
   /** One hint in words: its title, what it brings or why, and its steps when there are any. */
   function hint(page: RightNowPage, { kind, company, brings, reason = null, lastCheck = null, days, at, newDayFor = [] }: Hint): Readonly<{ title: string; body: string; steps: readonly string[] }> {
     const named = company === null ? "" : name(company.company);
-    const bringsWords = brings === undefined ? "" : say(`do.brings.${brings}${brings === "ENOUGH" && waitingCount(page) > 0 ? ".line" : ""}`);
+    const bringsWords = brings == null ? "" : say(`do.brings.${brings.kind}${brings.kind === "ENOUGH" && waitingCount(page) > 0 ? ".line" : ""}`);
     const again = say("do.lookAgain", { company: named, answering: say("status.ANSWERING") });
     const newDay = newDayFor.map((each) => say("do.newDay", { company: name(each.company), time: clock(page.resets_at) }));
     const body = (...parts: readonly string[]): string => parts.filter((part) => part !== "").join(" ");
@@ -177,11 +181,12 @@ export function rightNowWords(catalog: MessageCatalog, locale: string) {
   /** What a company's row says under its name: how it is, then how long an answer takes, then that it carries more. */
   function companySays(page: RightNowPage, company: RightNowCompany): string {
     const { status, since, seconds } = company;
-    if (isUnused(page, company)) return say("say.UNUSED");
+    if (status === "NOT_IN_USE") return say("say.NOT_IN_USE");
     const told: string[] = [];
     const timed = seconds.usual !== null;
-    if (isFailing(page, company) && !(status === "TOO_SLOW" && timed && seconds.now !== null)) {
-      told.push(since === null ? say(`say.${status}.noTime`) : say(`say.${status}`, { time: clock(since) }));
+    if (isFailing(company) && !(status === "TOO_SLOW" && timed && seconds.now !== null)) {
+      const key = status === "AT_LIMIT" && !company.limit.turns_all_away ? "say.AT_LIMIT.some" : `say.${status}`;
+      told.push(since === null ? say(`${key}.noTime`) : say(key, { time: clock(since) }));
       if (status === "GATE_STOPPED" && company.stop_reason !== null) told.push(haltWhy(catalog, company.stop_reason));
     }
     if (timed && (status === "ANSWERING" || status === "NO_CALLS" || status === "TOO_SLOW")) {
@@ -206,12 +211,14 @@ export function rightNowWords(catalog: MessageCatalog, locale: string) {
     return reasons.length === 0 ? calls : `${calls} ${say("calls.why", { reasons: reasons.join(", ") })}`;
   }
 
-  function limitLine(page: RightNowPage, { limit }: RightNowCompany): string {
+  function limitLine(page: RightNowPage, { status, limit }: RightNowCompany): string {
     const wait = untilReset(page);
-    if (limit.used_percent === null) return say("limits.silent");
+    if (status === "GATE_SILENT" && limit.used_percent === null) return say("limits.silent");
+    if (status === "NOT_IN_USE" && limit.used_percent === null) return say("say.NOT_IN_USE");
     if (limit.at_limit || limit.forecast.kind === "USED_UP") return limit.reached_at === null ? say("limits.USED_UP.noTime", { wait }) : say("limits.USED_UP", { time: clock(limit.reached_at), wait });
-    if (limit.forecast.kind === "RUNS_OUT" && limit.forecast.at !== null) return say("limits.RUNS_OUT", { time: clock(limit.forecast.at) });
-    return limit.forecast.kind === "LASTS_THE_DAY" ? say("limits.LASTS_THE_DAY") : say("limits.UNKNOWN", { wait });
+    const nearly = limit.nearly ? `${say("limits.nearly")} ` : "";
+    if (limit.forecast.kind === "RUNS_OUT" && limit.forecast.at !== null) return nearly + say("limits.RUNS_OUT", { time: clock(limit.forecast.at) });
+    return nearly !== "" ? nearly + say("limits.UNKNOWN", { wait }) : limit.forecast.kind === "LASTS_THE_DAY" ? say("limits.LASTS_THE_DAY") : say("limits.UNKNOWN", { wait });
   }
 
   const earlyPercent = (page: RightNowPage, company: RightNowChange["company"]): string =>
@@ -234,7 +241,7 @@ export function rightNowWords(catalog: MessageCatalog, locale: string) {
     return say(kind === "STOPPED_ANSWERING" && reason === "TOO_SLOW" ? "mark.TOO_SLOW" : `mark.${kind}`, { company: company === null ? "" : name(company), percent: earlyPercent(page, company) });
   }
 
-  return Object.freeze({ say, clock, percent, name, headline, why, others, tiles, hint, lineLabel, companySays, companyCalls, limitLine, change, mark,
+  return Object.freeze({ say, clock, percent, name, tag, headline, why, others, tiles, hint, lineLabel, companySays, companyCalls, limitLine, change, mark,
     asOf: (at: string) => say("asOf", { time: clock(at), day: formatDate(locale, at, { weekday: "long", timeZone: BUCHAREST }) }) });
 }
 export type RightNowWords = ReturnType<typeof rightNowWords>;

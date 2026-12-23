@@ -1,11 +1,11 @@
 "use client";
 import { Fragment, useEffect, useMemo, useRef, useState, type JSX, type MouseEvent, type ReactNode } from "react";
-import { ContractHttpError, RIGHT_NOW_LIMITS, type RightNowPage, type RightNowStatus } from "@debateai/contract";
+import { ContractHttpError, RIGHT_NOW_LIMITS, type RightNowCompany, type RightNowPage } from "@debateai/contract";
 import { holdsNoStaffSession } from "../../lib/contractClient.js";
 import { t, type MessageCatalog } from "../../lib/i18n/translate.js";
 import type { LocaleCode } from "../../lib/i18n/locales.js";
 import { startOnScreenRefresh } from "../../lib/onScreenRefresh.js";
-import { gapsOf, hintsOf, isUncounted, isUnused, lineRows, marksOf, verdictOf, type Verdict } from "../../lib/rightNow.js";
+import { gapsOf, hintsOf, isUncounted, lineRows, marksOf, verdictOf, type Verdict } from "../../lib/rightNow.js";
 import { createRightNowClient, type RightNowClient } from "../../lib/rightNowApi.js";
 import staffEnglish from "../../messages/en/staff.json";
 import { Failed, Tray, withSlot } from "./StaffParts";
@@ -25,8 +25,8 @@ const ICONS: Readonly<Record<Kind, string>> = {
   none: "M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1zM4 7h2v2H4zm3 0h2v2H7zm3 0h2v2h-2z"
 };
 const ALERT = "M8 1.2 15.4 14H.6zM7.2 6v4h1.6V6zm0 5v1.6h1.6V11z";
-const VERDICT_KIND: Readonly<Record<Verdict, Kind>> = { UNKNOWN: "none", BLOCKED: "bad", PARTLY: "warn", WAITING: "warn", WEAKER: "warn", WELL: "ok" };
-const STATUS_KIND: Readonly<Record<RightNowStatus, Kind>> = { ANSWERING: "ok", NO_CALLS: "none", AT_LIMIT: "bad", TOO_SLOW: "warn", BUSY: "warn", FAILING: "bad", GATE_STOPPED: "bad", GATE_CLOSED: "bad", GATE_SILENT: "bad" };
+const VERDICT_KIND: Readonly<Record<Verdict, Kind>> = { UNKNOWN: "none", BLOCKED: "bad", ONE_COMPANY: "bad", PARTLY: "warn", WAITING: "warn", WEAKER: "warn", WELL: "ok" };
+const STATUS_KIND: Readonly<Record<RightNowCompany["status"], Kind>> = { ANSWERING: "ok", NO_CALLS: "none", AT_LIMIT: "bad", TOO_SLOW: "warn", BUSY: "warn", FAILING: "bad", GATE_STOPPED: "bad", GATE_CLOSED: "bad", GATE_SILENT: "bad", NOT_IN_USE: "none" };
 
 /** A state in a word, with its own shape beside it: the colour is never the only sign. */
 function StateTag({ kind, icon, children }: { kind: Kind; icon?: string; children: ReactNode }): JSX.Element {
@@ -99,7 +99,7 @@ function Drawn({ page, words, catalog, gatesTab }: { page: RightNowPage; words: 
   return <div className="rn-grid" data-right-now-verdict={verdict}>
     <section className="panel rn-stack rn-full" aria-labelledby="rn-verdict">
       {/* Only this state is announced when it changes: the counts below move too often to be read out each time. */}
-      <div role="status"><StateTag kind={VERDICT_KIND[verdict]} {...(verdict === "BLOCKED" ? { icon: ALERT } : {})}>{words.say(`tag.${verdict}`)}</StateTag></div>
+      <div role="status"><StateTag kind={VERDICT_KIND[verdict]} {...(VERDICT_KIND[verdict] === "bad" ? { icon: ALERT } : {})}>{words.tag(page)}</StateTag></div>
       <h3 className="rn-h rn-big" id="rn-verdict">{words.headline(page)}</h3>
       <p className="rn-why" data-right-now-why="">{words.why(page).map((each, index) => <Fragment key={`${each.key}:${each.company ?? String(index)}`}>{index === 0 ? null : " "}{sentence(each)}</Fragment>)}</p>
       {others === null ? null : <p className="sm t2" data-right-now-others="">{others}</p>}
@@ -125,10 +125,9 @@ function Drawn({ page, words, catalog, gatesTab }: { page: RightNowPage; words: 
         <ul className="rn-cos">{page.companies.map((company) => {
           const name = words.name(company.company);
           const says = words.companySays(page, company);
-          const unused = isUnused(page, company);
           return <li className="rn-co" key={company.company} data-company={company.company} data-company-status={company.status}>
             <div className="rn-coT">
-              <div className="rn-coN"><h4 className="rn-act">{name}</h4><StateTag kind={unused ? "none" : STATUS_KIND[company.status]}>{words.say(`status.${unused ? "UNUSED" : company.status}`)}</StateTag></div>
+              <div className="rn-coN"><h4 className="rn-act">{name}</h4><StateTag kind={STATUS_KIND[company.status]}>{words.say(`status.${company.status}`)}</StateTag></div>
               {says === "" ? null : <p className="sm" data-company-says="">{says}</p>}
               <p className="sm t2" data-company-calls="">{words.companyCalls(company)}</p>
             </div>
@@ -226,10 +225,10 @@ export function RightNowPanel({ client, catalog = staffEnglish, locale = "en" }:
   useEffect(() => { setGatesTab((document.querySelector("[data-team-tab=gates]")?.childElementCount ?? 0) > 0); }, [page]);
 
   if (!shown) return null;
-  const verdict = page === null ? null : verdictOf(page);
+  const bad = page !== null && VERDICT_KIND[verdictOf(page)] === "bad";
   const updates = resting ? words.say("resting") : words.say("updates");
   return <div ref={box} className="rn">
-    <Tray id="right-now" icon={verdict === "BLOCKED" ? "warn" : "clock"} kind={verdict === "BLOCKED" ? "bad" : "tell"} title={words.say("title")} attrs={{ "data-right-now": "" }}
+    <Tray id="right-now" icon={bad ? "warn" : "clock"} kind={bad ? "bad" : "tell"} title={words.say("title")} attrs={{ "data-right-now": "" }}
       hint={page === null || trouble === "ENDED" ? undefined : <><span data-as-of="">{words.asOf(page.as_of ?? page.read_at)}</span>{" "}<span data-updates="">{updates}</span></>}>
       <div role="status" className="sf-contents" data-right-now-said="">
         {trouble === null ? null : <div className="panel">{trouble === "LOCKED" ? <p>{words.say("locked")}</p> : trouble === "ENDED" ? <Ended words={words}/>

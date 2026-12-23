@@ -5,12 +5,13 @@
  "day": "2026-12-16",
  "resets_at": "2026-12-16T22:00:00.000Z",
  "verdict": {
-  "state": "CANNOT_START",
+  "state": "ONE_COMPANY",
   "needed": 2,
   "plans": [
    {
     "plan": "free",
     "can_start": false,
+    "can_start_with_one": true,
     "makers": [
      "Z.AI",
      "Anthropic",
@@ -23,6 +24,7 @@
    {
     "plan": "premium",
     "can_start": false,
+    "can_start_with_one": true,
     "makers": [
      "Z.AI",
      "Anthropic",
@@ -317,6 +319,7 @@
      "maker": "Z.AI"
     }
    ],
+   "in_use": true,
    "status": "AT_LIMIT",
    "since": "2026-12-16T11:42:00.000Z",
    "stop_reason": null,
@@ -404,6 +407,8 @@
    "limit": {
     "used_percent": 100,
     "at_limit": true,
+    "nearly": false,
+    "turns_all_away": true,
     "reached_at": "2026-12-16T11:42:00.000Z",
     "early_percent": 80,
     "forecast": {
@@ -422,6 +427,7 @@
      "maker": "Anthropic"
     }
    ],
+   "in_use": true,
    "status": "TOO_SLOW",
    "since": "2026-12-16T11:56:00.000Z",
    "stop_reason": null,
@@ -513,6 +519,8 @@
    "limit": {
     "used_percent": 61,
     "at_limit": false,
+    "nearly": false,
+    "turns_all_away": false,
     "reached_at": null,
     "early_percent": 80,
     "forecast": {
@@ -531,6 +539,7 @@
      "maker": "OpenAI"
     }
    ],
+   "in_use": true,
    "status": "ANSWERING",
    "since": null,
    "stop_reason": null,
@@ -618,6 +627,8 @@
    "limit": {
     "used_percent": 58,
     "at_limit": false,
+    "nearly": false,
+    "turns_all_away": false,
     "reached_at": null,
     "early_percent": 80,
     "forecast": {
@@ -631,6 +642,7 @@
    "company": "perplexity",
    "kind": "WEB_SEARCH",
    "ais": [],
+   "in_use": true,
    "status": "ANSWERING",
    "since": null,
    "stop_reason": null,
@@ -709,6 +721,8 @@
    "limit": {
     "used_percent": 23,
     "at_limit": false,
+    "nearly": false,
+    "turns_all_away": false,
     "reached_at": null,
     "early_percent": 80,
     "forecast": {
@@ -795,7 +809,15 @@
    "company": "deepinfra",
    "reason": "AT_LIMIT",
    "last_check": null,
-   "days_at_limit": null
+   "days_at_limit": null,
+   "brings": {
+    "kind": "ENOUGH",
+    "state": "ONLY_JUST",
+    "plans": [
+     "free",
+     "premium"
+    ]
+   }
   },
   {
    "when": "MAY_FIX_ITSELF",
@@ -807,7 +829,15 @@
     "answered": false,
     "why": "TOO_SLOW"
    },
-   "days_at_limit": null
+   "days_at_limit": null,
+   "brings": {
+    "kind": "ENOUGH",
+    "state": "ONLY_JUST",
+    "plans": [
+     "free",
+     "premium"
+    ]
+   }
   },
   {
    "when": "NEXT_TIME",
@@ -815,7 +845,8 @@
    "company": "deepinfra",
    "reason": "AT_LIMIT",
    "last_check": null,
-   "days_at_limit": 3
+   "days_at_limit": 3,
+   "brings": null
   }
  ],
  "gates_stopped": 0

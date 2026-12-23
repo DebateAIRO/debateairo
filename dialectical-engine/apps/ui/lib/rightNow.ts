@@ -12,37 +12,26 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const ms = (at: string): number => Date.parse(at);
 
-/**
- * A gate that is silent because the site no longer uses it: its settings still name it, no call went to it within the hour, and
- * no plan misses anything through it. Every AI company of every plan either answers, or is one that another gate serves and
- * this one never did. In doubt the gate counts as used, so that a fault is never taken for a gate out of use.
- */
-export function isUnused(page: RightNowPage, company: RightNowCompany): boolean {
-  if (company.kind !== "AI" || company.status !== "GATE_SILENT" || page.verdict.plans.length === 0) return false;
-  if (company.last_hour.answered + company.last_hour.not_answered > 0) return false;
-  const serves = (one: RightNowCompany, maker: string): boolean => one.ais.some((ai) => ai.maker === maker);
-  return page.verdict.plans.every((plan) => plan.makers.every((maker) => plan.makers_answering.includes(maker)
-    || (!serves(company, maker) && page.companies.some((other) => serves(other, maker)))));
-}
-/** Does not answer now. A company with too few calls to tell counts as able to answer: nothing says that it would not. */
-export const isFailing = (page: RightNowPage, company: RightNowCompany): boolean =>
-  company.status !== "ANSWERING" && company.status !== "NO_CALLS" && !isUnused(page, company);
-export const failing = (page: RightNowPage): readonly RightNowCompany[] => page.companies.filter((company) => isFailing(page, company));
+/** Does not answer now. A company with too few calls to tell counts as able to answer: nothing says that it would not. A gate that is not in use is no fault. */
+export const isFailing = (company: RightNowCompany): boolean => company.status !== "ANSWERING" && company.status !== "NO_CALLS" && company.status !== "NOT_IN_USE";
+export const failing = (page: RightNowPage): readonly RightNowCompany[] => page.companies.filter(isFailing);
 export const waitingCount = (page: RightNowPage): number => page.waiting.debates + page.waiting.digs;
 
 /**
- * UNKNOWN: the counts are too old, or say too little. BLOCKED: no new debate can start. PARTLY: those of one plan cannot.
+ * UNKNOWN: the counts are too old, or say too little. BLOCKED: no new debate can start. ONE_COMPANY: a new
+ * debate waits, or its person starts it with the one company that answers. PARTLY: one of the two is so for one plan only.
  * WAITING: every plan can start, yet somebody waits for AIs. WEAKER: something does not answer, and debates still start.
  * That one more failure would stop a plan (ONLY_JUST) is no warning by itself while everything answers: with few companies
  * it is so on every good day. Whether debates can start is the server's to say, in `state` and in each plan's `can_start`:
  * nothing here counts companies to decide it. A state that has no headline here is not known, never taken for a good one.
  */
-export type Verdict = "UNKNOWN" | "BLOCKED" | "PARTLY" | "WAITING" | "WEAKER" | "WELL";
+export type Verdict = "UNKNOWN" | "BLOCKED" | "ONE_COMPANY" | "PARTLY" | "WAITING" | "WEAKER" | "WELL";
 export function verdictOf(page: RightNowPage): Verdict {
   if (page.stale) return "UNKNOWN";
   const { state } = page.verdict;
   switch (state) {
     case "CANNOT_START": return "BLOCKED";
+    case "ONE_COMPANY": return "ONE_COMPANY";
     case "ONLY_JUST": case "CAN_START": break;
     case "UNKNOWN": return "UNKNOWN";
     default: state satisfies never; return "UNKNOWN";
@@ -55,20 +44,6 @@ export function verdictOf(page: RightNowPage): Verdict {
 /** The makers that answer in any plan, each once. */
 export const makersAnswering = (page: RightNowPage): readonly string[] => [...new Set(page.verdict.plans.flatMap((plan) => plan.makers_answering))];
 
-/**
- * What it brings when this company answers again. SEARCH: web searches. ENOUGH: a plan that cannot start now can again.
- * ONE_TOO_FEW: still not enough for any plan. ONE_MORE: debates start without it.
- */
-export type Brings = "SEARCH" | "ENOUGH" | "ONE_TOO_FEW" | "ONE_MORE";
-export function bringsOf(page: RightNowPage, company: RightNowCompany): Brings {
-  if (company.kind === "WEB_SEARCH") return "SEARCH";
-  const blocked = page.verdict.plans.filter((plan) => !plan.can_start);
-  if (blocked.length === 0) return "ONE_MORE";
-  const makers = company.ais.map((ai) => ai.maker);
-  const enough = blocked.some((plan) => new Set([...plan.makers_answering, ...makers.filter((maker) => plan.makers.includes(maker))]).size >= page.verdict.needed);
-  return enough ? "ENOUGH" : page.verdict.state === "CANNOT_START" ? "ONE_TOO_FEW" : "ONE_MORE";
-}
-
 /** What the team can do. The page SAYS it; nothing here is a button. The first six kinds are the server's own. */
 export type HintKind = RightNowAction["kind"] | "LOOK_AT_UPLOAD" | "WAIT_FOR_NEW_DAY" | "LINE_STARTS" | "RAISE_BEFORE";
 export type HintWhen = "NOW" | "LOOK" | "SELF" | "AHEAD" | "NEXT";
@@ -76,7 +51,8 @@ export type Hint = Readonly<{
   kind: HintKind;
   when: HintWhen;
   company: RightNowCompany | null;
-  brings?: Brings;
+  /** What follows if this company answers again: the server's own forecast. */
+  brings?: RightNowAction["brings"];
   /** The gate's code, or the status, that the server gives as the reason. */
   reason?: string | null;
   lastCheck?: RightNowAction["last_check"];
@@ -96,15 +72,15 @@ const WHEN: Readonly<Record<RightNowAction["when"], HintWhen>> = { NOW: "NOW", M
  *           no company to wait for; the line itself when every plan can start and somebody still waits;
  *   AHEAD   a company past the early mark whose limit will not last the day;
  *   NEXT    the server's (more room for good).
- * While the counts are too old there are none: they would speak of a moment that has passed. A gate out of use has none either.
+ * While the counts are too old there are none: they would speak of a moment that has passed.
  */
 export function hintsOf(page: RightNowPage): readonly Hint[] {
   const verdict = verdictOf(page);
   if (verdict === "UNKNOWN") return [];
   const own = page.actions.flatMap((action): Hint[] => {
     const company = page.companies.find((each) => each.company === action.company);
-    return company === undefined || isUnused(page, company) ? [] : [{ kind: action.kind, when: WHEN[action.when], company, reason: action.reason, lastCheck: action.last_check,
-      ...(action.days_at_limit === null ? {} : { days: action.days_at_limit }), ...(action.when === "NOW" ? { brings: bringsOf(page, company) } : {}) }];
+    return company === undefined ? [] : [{ kind: action.kind, when: WHEN[action.when], company, reason: action.reason, lastCheck: action.last_check,
+      ...(action.days_at_limit === null ? {} : { days: action.days_at_limit }), brings: action.brings }];
   });
   const of = (when: HintWhen) => own.filter((hint) => hint.when === when);
 

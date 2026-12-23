@@ -17,6 +17,8 @@ import { CSRF_COOKIE, holdReadableCookies, STAFF_CSRF_COOKIE } from "../support/
  * The Team page's "Right now" tab through its real client over a fake server, on the made-up scenes the mock API shows. The
  * gates carry the drawn page's company names, so its sentences can be compared word for word.
  */
+/** The state in a word while one company is left. */
+const ONE = "New debates have to wait or start with one company";
 const S = english as Readonly<Record<string, string>>;
 const NAMES = { ...english, "staff.gates.name.anthropic": "Alder", "staff.gates.name.openai": "Birch", "staff.gates.name.deepinfra": "Cedar", "staff.gates.name.perplexity": "Dune (web search)" };
 const PHONE = 271;
@@ -63,8 +65,8 @@ const rows = (table: Element) => [...table.querySelectorAll("tbody tr")].map((ea
 describe("the drawn page: one company left, and a line that grows", () => {
   it("the headline says what is wrong and since when, in the drawn page's words", async () => {
     await scene("LINE");
-    expect(verdict()).toEqual({ state: "New debates cannot start", head: "4 debates and 2 digs are waiting, and the line is growing",
-      why: "Only one company answers, Z.AI (through Cedar), and a debate needs two. Alder has used up its limit for today, since 13:42. Birch has been too slow to answer since 13:56. Debates that already run carry on with the AIs that answer." });
+    expect(verdict()).toEqual({ state: "New debates have to wait or start with one company", head: "4 debates and 2 digs are waiting, and the line is growing",
+      why: "Only one company answers, Z.AI (through Cedar). A new debate waits for the others, unless its person chooses to start with one company. Alder has used up its limit for today, since 13:42. Birch has been too slow to answer since 13:56. Debates that already run go on as far as they can." });
     expect(all("[data-right-now-why] b").map((name) => name.textContent)).toEqual(["Alder", "Birch"]);
     expect(text("[data-as-of]")).toBe("As of 14:10, Tuesday, Bucharest time.");
     expect(text("[data-updates]")).toBe("It updates by itself every 30 seconds.");
@@ -74,7 +76,7 @@ describe("the drawn page: one company left, and a line that grows", () => {
   });
   it("a maker answering through a gate of the same name is said once", async () => {
     await mount(server(rightNowPage("LINE")), { ...NAMES, "staff.gates.name.deepinfra": "Z.AI" });
-    expect(verdict().why).toMatch(/^Only one company answers, Z\.AI, and a debate needs two\./u);
+    expect(verdict().why).toMatch(/^Only one company answers, Z\.AI\. A new debate waits/u);
   });
   it("what you can do: the fix with its steps, what may fix itself, next time; nothing on it is a button", async () => {
     await scene("LINE");
@@ -124,8 +126,8 @@ describe("the server's own answer", () => {
   const REAL: unknown = JSON.parse(readFileSync(resolve(import.meta.dirname, "../fixtures/right-now-read-1410.json"), "utf8"));
   it("draws the drawn page's headline and figures, with the real names", async () => {
     await mount(server({ status: 200, body: REAL }), english);
-    expect(verdict()).toEqual({ state: "New debates cannot start", head: "4 debates and 2 digs are waiting, and the line is growing",
-      why: "Only one company answers, OpenAI, and a debate needs two. DeepInfra has used up its limit for today, since 13:42. Anthropic has been too slow to answer since 13:56. Debates that already run carry on with the AIs that answer." });
+    expect(verdict()).toEqual({ state: "New debates have to wait or start with one company", head: "4 debates and 2 digs are waiting, and the line is growing",
+      why: "Only one company answers, OpenAI. A new debate waits for the others, unless its person chooses to start with one company. DeepInfra has used up its limit for today, since 13:42. Anthropic has been too slow to answer since 13:56. Debates that already run go on as far as they can." });
     expect(text("[data-as-of]")).toBe("As of 14:10, Wednesday, Bucharest time.");
     expect(all("[data-tile]").map((tile) => [...tile.children].map((part) => part.textContent))).toEqual([
       ["Waiting", "6", "10 minutes ago: 1"], ["The oldest has waited", "12 min", "since 13:58"],
@@ -148,8 +150,8 @@ describe("the server's own answer", () => {
     const page = REAL as RightNowPage;
     await mount(server({ ...page, waiting: { ...page.waiting, debates: 0, digs: 0, people: 0, oldest_since: null, ten_minutes_ago: 0, trend: "EMPTY" },
       line: { ...page.line, points: page.line.points.map((point) => ({ ...point, waiting: 0 })) }, changes: page.changes.filter((change) => change.kind !== "LINE_STARTED") }), english);
-    expect(verdict().state).toBe("New debates cannot start");
-    expect(verdict().head).toBe("Nobody is waiting yet, but a new debate would have to wait");
+    expect(verdict().state).toBe("New debates have to wait or start with one company");
+    expect(verdict().head).toBe("Nobody is waiting yet, but a new debate would have to wait or start with one company");
     expect(all("[data-tile]").map((tile) => tile.dataset.tile)).toEqual(["waiting", "running"]);
   });
 });
@@ -181,7 +183,7 @@ describe("the other states", () => {
   it("one gate at its limit: debates still start", async () => {
     await scene("LIMIT");
     expect(verdict()).toEqual({ state: "Debates still start", head: "Nobody is waiting",
-      why: "Alder has used up its limit for today, since 13:42. Debates still start, with OpenAI (through Birch) and Z.AI (through Cedar). If one more stops answering, some new debates have to wait." });
+      why: "Alder has used up its limit for today, since 13:42. Debates still start, with OpenAI (through Birch) and Z.AI (through Cedar). If one more stops answering, some new debates have to wait or start with one company." });
     expect(hints().map(([, title, body]) => [title, body]).slice(0, 2)).toEqual([["Raise Alder's limit for today", "Debates start without it too. This gives them one more company."],
       ["Wait until 00:00", "Alder's own limit starts again at 00:00."]]);
   });
@@ -215,24 +217,48 @@ describe("the other states", () => {
     expect(pressed).toHaveBeenCalledTimes(1);
     expect(document.activeElement?.id).toBe("sf-tab-gates-tab");
   });
-  it("a silent gate that no plan uses is said to be out of use, and all is well", async () => {
-    const page = rightNowPage("WELL");
-    const off: RightNowCompany = { ...page.companies[0]!, company: "nanogpt", ais: [], status: "GATE_SILENT", since: at("09:00"), last_hour: { answered: 0, not_answered: 0, why: [] },
-      bars: page.companies[0]!.bars.map((bar) => ({ ...bar, answered: 0, not_answered: 0 })), limit: { ...page.companies[0]!.limit, used_percent: null, forecast: { kind: "UNKNOWN", at: null } } };
-    await mount(server({ ...page, companies: [off, ...page.companies], actions: [{ when: "NOW", kind: "LOOK_AT_THE_GATE", company: "nanogpt", reason: "GATE_SILENT", last_check: null, days_at_limit: null }] }));
+  it("a gate that no plan uses is said to be out of use, and all is well", async () => {
+    await scene("UNUSED");
     expect(verdict()).toEqual({ state: "All is well", head: "Nothing is failing. Nobody is waiting.", why: "" });
     expect(hints()).toEqual([]);
-    expect(row("nanogpt").querySelector(".rn-tag")!.className).toBe("rn-tag none");
-    expect([row("nanogpt").querySelector(".rn-tag")!.textContent, row("nanogpt").querySelector("[data-company-says]")!.textContent]).toEqual(
-      ["Not in use", "No plan uses it now. Its gate does not answer us, and nothing needs it to."]);
+    const gate = row("nanogpt");
+    expect([gate.querySelector(".rn-tag")!.className, gate.querySelector(".rn-tag")!.textContent, gate.querySelector("[data-company-says]")!.textContent]).toEqual(["rn-tag none", "Not in use", "No plan uses it now."]);
+    expect(text("[data-limit=nanogpt] p")).toBe("No plan uses it now.");
+    // The company its AIs belong to answers through the gate that is in use.
+    await act(async () => root.unmount()); root = createRoot(host);
+    const page = rightNowPage("LIMIT");
+    await mount(server({ ...page, companies: [{ ...rightNowPage("UNUSED").companies.at(-1)!, ais: [{ model: "a-model", maker: "OpenAI" }] }, ...page.companies] }));
+    expect(verdict().why).toContain("Debates still start, with OpenAI (through Birch) and Z.AI (through Cedar).");
+  });
+  it("no company answers: no debate can start, and one that comes back is not said to be enough", async () => {
+    await scene("NONE");
+    expect(verdict()).toEqual({ state: "New debates cannot start", head: "Nobody is waiting yet, but a new debate would have to wait",
+      why: "No company answers, and a debate needs two. Alder has used up its limit for today, since 13:42. Birch has been too slow to answer since 13:56. Cedar's gate has not answered us since 14:02." });
+    expect(hints().slice(0, 2)).toEqual([["Fixes it now", "Raise Alder's limit for today", "Then one more company answers again."],
+      ["Fixes it now", "Look at Cedar's gate on the server", "It does not answer the site. Its service may have stopped. Then one more company answers again."]]);
+    expect(text("[data-limit=deepinfra] p")).toBe("The gate did not answer us.");
+  });
+  it("a limit: every call turned away, or only some; nearly there; and no share yet in the day's first minute", async () => {
+    const page = rightNowPage("LINE");
+    const says = async (company: string, limit: Partial<RightNowCompany["limit"]>, since: string | null = at("13:42")) => {
+      await act(async () => root.unmount()); root = createRoot(host);
+      await mount(server({ ...page, companies: page.companies.map((each) => each.company === company ? { ...each, since, limit: { ...each.limit, ...limit } } : each) }));
+      return [row(company).querySelector("[data-company-says]")!.textContent, text(`[data-limit=${company}] p`)];
+    };
+    expect((await says("anthropic", {}))[0]).toBe("Has turned every call away since 13:42.");
+    expect((await says("anthropic", { turns_all_away: false }))[0]).toBe("Has turned calls away since 13:42.");
+    expect((await says("anthropic", { turns_all_away: false }, null))[0]).toBe("Turns calls away.");
+    expect((await says("deepinfra", { used_percent: 97, nearly: true }))[1]).toBe("It is nearly at its limit for today. At this pace it is used up at about 20:30.");
+    expect((await says("deepinfra", { used_percent: 97, nearly: true, forecast: { kind: "LASTS_THE_DAY", at: null } }))[1]).toBe("It is nearly at its limit for today. It starts again in 9 h 50 min.");
+    expect((await says("deepinfra", { used_percent: null, forecast: { kind: "UNKNOWN", at: null } }))[1]).toBe("It starts again in 9 h 50 min.");
   });
   it("just after 00:00 a limit used up the day before is about to start again, not a day away", async () => {
     const line = rightNowPage("LINE");
-    const read = (as_of: string, read_at: string) => mount(server({ ...line, as_of, read_at, day: "2026-12-23", resets_at: "2026-12-23T22:00:00.000Z" }));
-    await read(at("23:59"), "2026-12-22T22:00:40.000Z");
+    const read = (as_of: string, read_at: string, resets_at: string) => mount(server({ ...line, as_of, read_at, resets_at }));
+    await read(at("23:59"), "2026-12-22T22:00:40.000Z", "2026-12-22T22:00:00.000Z");
     expect(text("[data-limit=anthropic] p")).toBe("Used up at 13:42. Starts again in 1 min.");
     await act(async () => root.unmount()); root = createRoot(host);
-    await read("2026-12-22T22:00:00.000Z", "2026-12-22T22:01:10.000Z");
+    await read("2026-12-22T22:00:00.000Z", "2026-12-22T22:01:10.000Z", "2026-12-23T22:00:00.000Z");
     expect(text("[data-limit=anthropic] p")).toBe("Used up at 13:42. Starts again in 23 h 59 min.");
   });
   it("minutes without counts are left open in the graph and said, never drawn as nobody waiting", async () => {
@@ -257,29 +283,42 @@ describe("the other states", () => {
     await mount(none);
     expect(verdict().why).toBe("No counts are kept yet. They are written once a minute.");
   });
-  it("one plan that cannot start, no company at all, and those who wait for another reason", async () => {
+  it("one plan that cannot start: with one company, or not at all; and those who wait for another reason", async () => {
     const page = rightNowPage("LINE");
     const [free, paid] = page.verdict.plans;
-    await mount(server({ ...page, verdict: { ...page.verdict, state: "ONLY_JUST", plans: [free!, { ...paid!, can_start: true }] }, waiting: { ...page.waiting, debates: 1, digs: 0, trend: "SHRINKING", for_other_reasons: { debates: 2, digs: 0 } } }));
-    expect(verdict().state).toBe("Some new debates cannot start");
+    const both = { ...paid!, can_start: true, can_start_with_one: false, makers_answering: ["Z.AI", "OpenAI"] };
+    const none = { ...free!, can_start_with_one: false, makers_answering: [] };
+    const draw = async (verdictChanges: Partial<RightNowPage["verdict"]>, waiting: Partial<RightNowPage["waiting"]> = {}) => {
+      await act(async () => root.unmount()); root = createRoot(host);
+      await mount(server({ ...page, verdict: { ...page.verdict, ...verdictChanges }, waiting: { ...page.waiting, ...waiting } }));
+    };
+    await draw({ state: "ONLY_JUST", plans: [free!, both] }, { debates: 1, digs: 0, trend: "SHRINKING", for_other_reasons: { debates: 2, digs: 0 } });
+    expect(verdict().state).toBe("Some new debates have to wait or start with one company");
     expect(verdict().head).toBe("1 debate is waiting, and the line is getting shorter");
-    expect(verdict().why).toMatch(/^Free debates cannot start now: of their AIs only those of Z\.AI \(through Cedar\) answer, and a debate needs two companies\./u);
+    expect(verdict().why).toMatch(/^Free debates have to wait or start with one company: of their AIs only those of Z\.AI \(through Cedar\) answer\. Alder/u);
     expect(text("[data-right-now-others]")).toBe("2 debates more wait for another reason: the site is full, an upload is under way, or their own plan has no room.");
-    await act(async () => root.unmount()); root = createRoot(host);
-    await mount(server({ ...page, verdict: { ...page.verdict, plans: page.verdict.plans.map((plan) => ({ ...plan, makers_answering: [] })), companies_answering: [] } }));
-    expect(verdict().why).toMatch(/^No company answers, and a debate needs two\./u);
-    expect(verdict().why).not.toContain("carry on");
+    await draw({ state: "ONLY_JUST", plans: [free!, both] }, { debates: 0, digs: 0, trend: "EMPTY" });
+    expect(verdict().head).toBe("Nobody is waiting yet, but some new debates would have to wait or start with one company");
+    await draw({ state: "ONLY_JUST", plans: [none, both] }, { debates: 0, digs: 0, trend: "EMPTY" });
+    expect(verdict()).toMatchObject({ state: "Some new debates cannot start", head: "Nobody is waiting yet, but some new debates would have to wait" });
+    expect(verdict().why).toMatch(/^Free debates cannot start now: none of their AIs answers\. Alder/u);
+    // One company is left in each plan, but not the same one; or in one plan only.
+    await draw({ plans: [free!, { ...paid!, makers_answering: ["OpenAI"] }] });
+    expect(verdict().state).toBe(ONE);
+    expect(verdict().why).toMatch(/^Free debates have to wait or start with one company: .* Z\.AI \(through Cedar\) answer\. Paid debates have to wait or start with one company: .* OpenAI answer\. Alder/u);
+    await draw({ plans: [none, paid!] });
+    expect(verdict().why).toMatch(/^Free debates cannot start now: none of their AIs answers\. Paid debates have to wait or start with one company: /u);
   });
   it("every state, reason and change the server may send has its own words, in both catalogues", async () => {
     const page = rightNowPage("LINE");
-    const statuses = ["AT_LIMIT", "TOO_SLOW", "BUSY", "FAILING", "GATE_STOPPED", "GATE_CLOSED", "GATE_SILENT"] as const;
+    const statuses = ["AT_LIMIT", "TOO_SLOW", "BUSY", "FAILING", "GATE_STOPPED", "GATE_CLOSED", "GATE_SILENT", "NOT_IN_USE"] as const;
     const kinds = ["UPLOAD", "LIMIT_80", "LIMIT_REACHED", "LIMIT_ROOM_AGAIN", "STOPPED_ANSWERING", "ANSWERING_AGAIN", "GATE_STOPPED", "GATE_REOPENED", "LINE_STARTED", "LINE_EMPTY", "EMAIL_SENT", "NO_COUNTS"] as const;
     for (const catalog of [english, romanian]) {
       for (const status of statuses) for (const since of [null, at("13:42")]) {
         const companies = page.companies.map((each): RightNowCompany => ({ ...each, status, since, stop_reason: status === "GATE_STOPPED" ? "a_code_nobody_knows" : null, seconds: { usual: null, now: null },
           last_hour: { answered: 1, not_answered: 5, why: (["AT_LIMIT", "GATE_STOPPED", "TOO_SLOW", "BUSY", "FAILED"] as const).map((why) => ({ why, calls: 1 })) }, limit: { ...each.limit, used_percent: null } }));
         const actions = (["RAISE_LIMIT_TODAY", "REOPEN_GATE", "LOOK_AT_THE_STOP", "LOOK_AT_THE_GATE", "WAIT_FOR_COMPANY", "MORE_ROOM_FOR_GOOD"] as const).map((kind) =>
-          ({ when: "NOW" as const, kind, company: "anthropic" as const, reason: status, last_check: { at: at("14:09"), answered: false, why: "GATE" as const }, days_at_limit: 2 }));
+          ({ when: "NOW" as const, kind, company: "anthropic" as const, reason: status, last_check: { at: at("14:09"), answered: false, why: "GATE" as const }, days_at_limit: 2, brings: { kind: "ONE_MORE" as const, state: "ONLY_JUST" as const, plans: [] } }));
         const changes = kinds.flatMap((kind) => ["TOO_SLOW", "BUSY", "FAILING", "GATE_SILENT", "GATE_CLOSED"].map((reason) => ({ at: at("13:50"), kind, company: "openai" as const, reason, still_answering: [], email: "DAILY" as const, until: null })));
         await act(async () => root.unmount()); root = createRoot(host);
         await mount(server({ ...page, companies, actions, changes }), catalog);
@@ -340,6 +379,8 @@ describe("each graph can be read without seeing it", () => {
   });
   it("each state has its words and a shape, not a colour alone, and nothing on the tab moves by itself", async () => {
     await scene("LINE");
+    // One company left is as serious as none: a new debate has to wait, or its person settles for less.
+    expect(one("[data-right-now-verdict] .rn-tag").className).toBe("rn-tag bad");
     const shapes = new Map(all("[data-company] .rn-tag").map((tag) => [tag.textContent, tag.querySelector("path")!.getAttribute("d")]));
     expect(new Set(shapes.values()).size).toBe(shapes.size);
     const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/60-staff.css"), "utf8").split("\n").filter((line) => /\.rn/u.test(line)).join("\n");
@@ -410,7 +451,7 @@ describe("who sees it, and how it keeps itself up to date", () => {
     await mount(server(rightNowPage("LINE"), { status: 503, body: { error: "STAFF_UNAVAILABLE" } }, rightNowPage("LINE")));
     await wait(RIGHT_NOW_EVERY_MS);
     expect(text("[data-right-now-said]")).toBe("This could not be read just now. What is shown is from 14:10. The page tries again by itself every 30 seconds.");
-    expect(verdict().state).toBe("New debates cannot start");
+    expect(verdict().state).toBe(ONE);
     await wait(RIGHT_NOW_EVERY_MS);
     expect(text("[data-right-now-said]")).toBe("");
   });
@@ -443,7 +484,7 @@ describe("who sees it, and how it keeps itself up to date", () => {
     const api = server(rightNowPage("LINE"), refusal(status), rightNowPage("WELL"), refusal(status), rightNowPage("WELL"));
     await mount(api);
     await wait(RIGHT_NOW_EVERY_MS);
-    expect([text("[data-right-now-said]"), verdict().state]).toEqual([KEPT, "New debates cannot start"]);
+    expect([text("[data-right-now-said]"), verdict().state]).toEqual([KEPT, ONE]);
     await wait(RIGHT_NOW_EVERY_MS);
     expect([text("[data-right-now-said]"), verdict().state]).toEqual(["", "All is well"]);
     // A good answer in between starts the count anew: the next single refusal is again only one.
@@ -470,7 +511,7 @@ describe("who sees it, and how it keeps itself up to date", () => {
     await mount(server(rightNowPage("LINE"), refusal(403), down, down, refusal(403), down));
     for (let turn = 0; turn < 6; turn += 1) {
       await wait(RIGHT_NOW_EVERY_MS);
-      expect([text("[data-right-now-said]"), verdict().state]).toEqual([KEPT, "New debates cannot start"]);
+      expect([text("[data-right-now-said]"), verdict().state]).toEqual([KEPT, ONE]);
     }
   });
   it("a first read refused leaves no tab and asks nothing more, also after a first read that failed", async () => {
@@ -514,6 +555,6 @@ describe("who sees it, and how it keeps itself up to date", () => {
   it("the state is announced when it changes, never the counts that move with each read", async () => {
     await scene("LINE");
     const live = all("[role=status]").map((each) => each.textContent);
-    expect(live).toEqual(["", "New debates cannot start"]);
+    expect(live).toEqual(["", ONE]);
   });
 });
