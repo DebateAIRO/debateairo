@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import {
-  INVESTIGATION_REPORT_LIMITS, TRUST_WORDS, cutQuoteAtWordEdge, type DigResult, type DigResultBasis, type DigStillOpen, type PathId, type StoryFate,
+  DigResultFields, INVESTIGATION_REPORT_LIMITS, TRUST_WORDS, cutQuoteAtWordEdge, type DigResult, type DigResultBasis, type DigStillOpen, type PathId, type StoryFate,
   type TrustWord
 } from "@debateai/contract";
 import { TypedDomainError, withQuestionLanguageField, withReaderField } from "@debateai/kernel";
@@ -160,6 +160,24 @@ export type DossierDigResult = Readonly<{ result: DigResult; settled: string | n
   /** What it rests on (code's): looked-up sources, or reasoning alone; absent on a result stored without it. */
   basis?: DigResultBasis }>;
 
+/** What a dig's update is refused with when neither the owner's newest version nor any before it has a notebook that reads. */
+export const END_GAME_NOTEBOOK_UNREAD = "END_GAME_NOTEBOOK_UNREAD" as const;
+
+/**
+ * What a sealed rewrite, or a main-answer version's `dig_result`, says the dig gave back, as the report's dossier reads it: null when it
+ * carries no result word that reads as the contract's (a text sealed before them); a stray settled or still-open text is left out alone.
+ */
+export function dossierDigResultOf(value: unknown): DossierDigResult | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const fields = value as Readonly<Record<string, unknown>>;
+  const result = DigResultFields.result.safeParse(fields.result);
+  if (!result.success || result.data === undefined) return null;
+  const settled = DigResultFields.settled.safeParse(fields.settled);
+  const stillOpen = DigResultFields.still_open.safeParse(fields.still_open);
+  return Object.freeze({ result: result.data, settled: settled.success ? settled.data ?? null : null,
+    stillOpen: stillOpen.success ? stillOpen.data ?? null : null });
+}
+
 /** The kinds of card under the main question, in the plain words the writers read. */
 export function dossierCardKindOf(place: string): string {
   return place === "w" ? "what would change the answer" : place.startsWith("o:") ? "an objection still standing against the answer"
@@ -195,9 +213,11 @@ export type DossierPath = Readonly<{
    * On a path a dig under the main question added: which one it is, the dig's run and the path's id there, since `ref` is a name two digs of
    * one item share but for its "#2". `name`: what the map calls it, without that; `question`: as stored; `places`: what it was dug from on the
    * map ("w", "o:<n>", "more-<id>"; a point's own place), none when not known; `card`: the first of its own picks on a card. Read by code
-   * alone, never by the material or the fingerprint. Absent: a path of the first debate itself.
+   * alone, never by the material or the fingerprint. Absent: a path of the first debate itself. `alsoSettled`: on a public page a card makes
+   * one path whatever its digs argued it by, and these are what each of their paths says beside that path's own text; absent: nothing more.
    */
-  added?: Readonly<{ runId: string; pathId: string; name: string; question: string; places: readonly string[]; card?: Readonly<{ place: string; text: string }> }>;
+  added?: Readonly<{ runId: string; pathId: string; name: string; question: string; places: readonly string[]; card?: Readonly<{ place: string; text: string }>;
+    alsoSettled?: readonly string[] }>;
 }>;
 
 /** A verdict on the person's own words: helped, did not help or not settled, for the path or the main question, and why. */

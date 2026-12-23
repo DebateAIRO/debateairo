@@ -89,8 +89,12 @@ export type InvestigationCloseInput = Readonly<{
  * it has none: it was written as an ordinary answer). `notebook`: that of the newest version not written by a visitor of the debate's public
  * page, with what each later allowed visitor's version settled and left open; `ownersEndGame`: the end game of the version that notebook is
  * from, null when it does not read.
+ *
+ * As a visitor's dig finds it, or one on a private copy (./public-end-game.ts), nothing in it is the owner's own: `notebook` is the public one,
+ * and `ownersEndGame` is the answer as the page serves it (its two plain texts once staff changed the page), given only when `endGame` is null.
  */
-export type EndGameBasis = Readonly<{ endGame: EndGame | CorrectedEndGame | null; notebook: Notebook; version: AnswerVersionKey; ownersEndGame: EndGame | null }>;
+export type EndGameBasis = Readonly<{ endGame: EndGame | CorrectedEndGame | null; notebook: Notebook; version: AnswerVersionKey;
+  ownersEndGame: EndGame | CorrectedEndGame | null }>;
 
 export type InvestigationCloseSources = Readonly<{
   /** Everything the dossier reads for this closing (the earlier report's answer for `reportVersion` included). */

@@ -164,7 +164,7 @@ export type TreeUpdatePorts = Readonly<{
   sealMainAnswer: (rootRunId: string, updateId: string, content: MainAnswerContent) => Promise<WebSealed>;
   /**
    * A version's structure and notebook, sealed under the run whose key seals its text, as the parts `endgame:<version>` and
-   * `notebook:<version>`: stored with it in one statement. Absent (a dig on a public page or a private copy): such a dig writes none.
+   * `notebook:<version>`: stored with it in one statement. Absent: a dig of this lane writes no end game, and its answer is updated as an ordinary one.
    */
   sealEndGameParts?: (rootRunId: string, updateId: AnswerVersionKey, parts: Readonly<{ endGame: EndGame; notebook: Notebook }>) => Promise<EndGameParts>;
   /** The first debate's own pages, whose words the notebook's examples are read in, and each page's address. Absent: none is read. */

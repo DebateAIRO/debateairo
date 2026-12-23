@@ -155,7 +155,8 @@ function answeredSince(input: DossierInput): ReadonlySet<string> {
 function isMissing(notebook: Notebook, path: DossierPath, text: DossierText | null): boolean {
   const own = notebook.entries.filter((entry) => entry.path_id === path.ref);
   if (text === null) return path.current === null && path.storyLine.trim() !== "" && !own.some((entry) => entry.kind === "SETTLED" || entry.kind === "PATH_FAILED");
-  const changed = path.current !== undefined && path.current !== null && (path.current.line !== path.storyLine || path.stored?.pathId === null);
+  const changed = path.current !== undefined && path.current !== null && (path.current.line !== path.storyLine || path.stored?.pathId === null
+    || path.added !== undefined);
   return changed && !own.some((entry) => entry.kind === "SETTLED" && entry.text === text.line.trim());
 }
 
@@ -181,7 +182,7 @@ export function notebookOfDig(input: Pick<EndGameAfterDigInput, "runId" | "input
     // A dig always passes at least one settled text: the path's line is never empty here. So the refs keep growing, a removed ref is never
     // given to another entry by a later dig, and a path that had no answer loses the entry that said so.
     return notebookAfterDig(notebook, { pathId: path.ref, path: named ?? (path === dug ? input.thisDig.dug?.text : undefined) ?? text.line,
-      settled: said(text.line, text.summary), stillOpen: dig?.result?.stillOpen?.text ?? null, nodeIds: points.map((point) => point.id) });
+      settled: said(text.line, text.summary, ...path.added?.alsoSettled ?? []), stillOpen: dig?.result?.stillOpen?.text ?? null, nodeIds: points.map((point) => point.id) });
   };
   const since = answeredSince(tree);
   const missing = tree.first.paths.filter((path) => path !== dug && !since.has(path.ref) && isMissing(basis.notebook, path, textNowOf(tree, path)));
@@ -277,8 +278,10 @@ type AskedBefore = Pick<EndGame, "asked_for" | "builds_on" | "harm">;
  * read at all: any of its texts may hold what staff took out.
  */
 function askedBeforeOf(basis: EndGameBasis, question: string): Readonly<{ asked: AskedBefore | null; owners: EndGame | null }> {
-  if (basis.endGame !== null && "corrected" in basis.endGame) return { asked: { asked_for: question, builds_on: null, harm: basis.endGame.harm }, owners: null };
-  return { asked: basis.endGame ?? basis.ownersEndGame, owners: basis.ownersEndGame };
+  const before = basis.endGame ?? basis.ownersEndGame;
+  if (before !== null && "corrected" in before) return { asked: { asked_for: question, builds_on: null, harm: before.harm }, owners: null };
+  const owners = basis.ownersEndGame;
+  return { asked: before, owners: owners !== null && "corrected" in owners ? null : owners };
 }
 
 /** What the reply says the dig changed, under the rules every update's parts are kept by: a part that breaks one is left out. */
