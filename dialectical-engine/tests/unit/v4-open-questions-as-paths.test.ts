@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { openQuestionPickOf, type DigSuggestion } from "../../packages/contract/src/index.js";
+import { digQuestion } from "../../apps/ui/lib/v4/askText.js";
 import { digPathPlanOf, digStartPaths } from "../../apps/ui/lib/v4/digPathPlan.js";
 import { rebuildDigTarget } from "../../apps/ui/lib/v4/digRetry.js";
 import {
@@ -13,6 +16,7 @@ import type { DigLink, DigTarget, V4DigPick, V4Map, V4OpenQuestion, V4Path } fro
  * brief, and a point dug from its own button with angles ticked stays the point the dig hangs under.
  */
 
+const CATALOG = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/v4.json"), "utf8")) as Record<string, string>;
 const RUN = "11111111-1111-4111-8111-111111111111";
 const PATH = { id: "b1", line: "A path", isAnswer: false } as unknown as V4Path;
 const question = (id: string, text: string, pathId: string | null = null): V4OpenQuestion => ({ id, text, kind: "OBJECTION", pathId } as unknown as V4OpenQuestion);
@@ -29,6 +33,9 @@ describe("open questions among the picks of one dig", () => {
     expect(sent(target).picks).toStrictEqual([openQuestionPickOf({ place: "o:1", text: OBJECTION.text }), openQuestionPickOf({ place: "w", text: CHANGE.text })]);
     expect(sent(target).picks!.map((pick) => [pick.suggestion_id, pick.place, pick.text])).toStrictEqual([
       ["o-1", "o:1", "The study counts only people who stayed."], ["w", "w", "Cheap storage would change it."]]);
+    // The dig's question names each of them once.
+    const line = digQuestion(target, "Should we build it?", CATALOG, "en");
+    for (const words of ["The study counts only people who stayed.", CHANGE.text]) expect(line.split(words)).toHaveLength(2);
     // Their places stay the dig's: the cards they are under know their dig.
     expect(placesOf(target)).toStrictEqual(["o:1", "w"]);
     expect(digPathsOfTarget(target)).toBe(2);

@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { pickReasonPlaces, type V4DigChoice } from "../../apps/ui/components/v4/V4DigSuggest.js";
 import { V4DigPaths } from "../../apps/ui/components/v4/V4DigPaths.js";
 import type { AskRoom } from "../../apps/ui/lib/billing/room.js";
 import { digPathPlanOf } from "../../apps/ui/lib/v4/digPathPlan.js";
@@ -505,6 +506,12 @@ describe("Task 79: a dig's picks become paths on the choosing step's rows (spec 
     await expandBranch(PATHS.renew);
     const open = branch(PATHS.renew).querySelector<HTMLInputElement>(".m4MapLeafOpen input[type=checkbox]")!;
     expect(open.disabled).toBe(true);
+    // The reason stands above the first open question it closes.
+    const question = { id: "p:n-1", kind: "STILL_ARGUED" as const, text: "Which week?", star: false, pathId: "b2" };
+    const choice = { canDig: true, draft: { group: "b2", picks: [suggestionPick("b2", LAND)] },
+      refusalFor: (_group: string | null, makesPath?: boolean) => (makesPath === true ? "PATHS_FULL" : null) } as unknown as V4DigChoice;
+    expect([...pickReasonPlaces([{ key: "g", path: null, open: [question], suggestions: false }], new Set(), choice)])
+      .toStrictEqual([["g", { reason: "PATHS_FULL", before: "p:n-1" }]]);
     open.disabled = false;
     await click(open);
     expect(digRows()).toHaveLength(7);
