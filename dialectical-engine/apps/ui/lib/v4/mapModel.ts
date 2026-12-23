@@ -20,7 +20,7 @@ import {
 } from "@debateai/contract";
 import { STORY_NOT_CHECKED_RESERVATION } from "@debateai/contract";
 import { digResultViewOf, digRunOfPathRef, dugCardPlaces, newestRewriteResult, stillOpenId, stillOpenItems, withSameCompany, type V4CardResult } from "./digResult.js";
-import { sameCompanyDigsOf } from "./sameCompanyDig.js";
+import { sameCompanyDigsOf, saysOneCompany } from "./sameCompanyDig.js";
 import { pathSuggestionsFailed, pathSuggestionsOf } from "./suggestions.js";
 import {
   answerOneCompanyMap, countTrust, emptyCounts, mainAnswerOneCompany, oneCompanyMap, pointsOf, servedRewriteCounts, servedRewriteWords,
@@ -528,7 +528,7 @@ function withAddedPaths(input: Readonly<{ paths: readonly V4Path[]; open: readon
     paths.push({ ...pathOf(added.position_ref, added.fate, added.line, []), positionRef: added.position_ref,
       // The trust word says what became of the path, the result word what the dig did: a path that fell shows both.
       trust: added.fate === "FELL" ? "DIDNT_HOLD" : null, added: { place, on: added.added_on, by: added.added_by, summary: added.summary },
-      ...(result === null ? {} : { result }) });
+      ...(result === null ? {} : { result: withSameCompany(result, saysOneCompany(added)) }) });
     open = open.filter((question) => !(question.id === place && question.pathId === null));
     more = more?.filter((candidate) => candidate.id !== place);
   }

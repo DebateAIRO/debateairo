@@ -238,6 +238,52 @@ describe("before the page has read the dig, or when it cannot", () => {
   });
 });
 
+describe("the server's word that one company wrote the dig behind a rewrite", () => {
+  /** A dig further down that changed nothing here: its rewrite rests on nothing the page can judge it by. */
+  const deeper = (over: object = {}): PathRewrite => rewriteOf({ dig_level: 2, cause: "CHILD_PATH", ...over });
+  const mapOf = (rewrite: PathRewrite): V4Map => buildV4Map({ runId: "r", story: harness.story, answer: answerOf("r", [rewrite]) });
+  const cardOf = (map: V4Map, digs: readonly DigView[] = []): string =>
+    flat(html(<V4RewriteCardNote path={pathIn(map)} catalog={CATALOG} locale="en" digs={digs} answerOneCompany={false} />));
+  const several = digOf(null, { points: [point("d1", "OTHER")] });
+
+  it("holds before the dig is read, and after a read that does not say so", () => {
+    for (const over of [{}, SETTLED]) {
+      const map = mapOf(deeper({ ...over, one_company: true }));
+      for (const seen of [map, withDigCompanies(map, digCompaniesOf([several]))]) {
+        expect(cardOf(seen, [several])).toBe(UNCHANGED);
+        expect(pathIn(seen).sameCompanyDigs).toEqual([DIG]);
+        expect(pathResults(seen).map((one) => one.result)).toEqual(["UNCHANGED"]);
+      }
+      expect(pathIn(map).result?.sameCompany).toBe(over === SETTLED ? true : undefined);
+    }
+  });
+
+  it("without it, the same rewrite is told as before", () => {
+    expect(pathResults(mapOf(deeper())).map((one) => one.result)).toEqual(["CONFIRMED"]);
+    expect(cardOf(mapOf(deeper()), [several])).toBe(HOLDS);
+    expect(pathIn(mapOf(deeper(SETTLED))).result).toEqual({ result: "SETTLED", basis: "SOURCES", settled: "A made-up thing.", stillOpen: null, unchanged: true });
+  });
+
+  it("the dig's own card says it too, and its open question still counts as looked into", () => {
+    const own = (over: object) => digOf(rewriteOf({ ...SETTLED, ...over }), { points: [point("d1", "OTHER")] });
+    expect(digOutcome(own({}))).toBe("CONFIRMED");
+    expect(digOutcome(own({ one_company: true }))).toBe("UNCHANGED");
+    expect(digViewResult(own({}))?.sameCompany).toBeUndefined();
+    expect(digViewResult(own({ one_company: true }))?.sameCompany).toBe(true);
+    expect(digCompaniesOf([digOf(rewriteOf({ one_company: true }), { points: undefined, counts: null })]).map((dig) => dig.sameCompany)).toEqual([true]);
+    const map = buildV4Map({ runId: "r", answer: seededAnswer("r"), story: harness.story });
+    const at = (over: object): number => openLeftCount(map, [{ ...own(over), link: { ...own(over).link, openQuestionIds: [map.open[0]!.id] } }]);
+    expect(at({ one_company: true })).toBe(at({}));
+  });
+
+  it("a later dig of several companies says its own word", () => {
+    const first = rewriteOf({ ...SETTLED, one_company: true, rewrite_id: "rw-0", dig_run_id: "d4" });
+    const path = pathIn(buildV4Map({ runId: "r", story: harness.story, answer: answerOf("r", [first, rewriteOf(SETTLED)]) }));
+    expect(path.sameCompanyDigs).toEqual(["d4"]);
+    expect(path.result?.sameCompany).toBeUndefined();
+  });
+});
+
 describe("a path dug twice: each dig's word follows its own dig", () => {
   const first = rewriteOf({ ...SETTLED, rewrite_id: "rw-0", dig_run_id: "d4", rewritten_at: "2026-10-29T12:33:00.000Z" });
   const earlier = (one: readonly string[]): string => {

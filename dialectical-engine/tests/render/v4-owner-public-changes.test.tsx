@@ -116,6 +116,62 @@ describe("the owner's map of a public debate", () => {
   });
 });
 
+describe("a path somebody else's dig added, on the owner's map of a debate of several companies", () => {
+  const SETTLED = { result: "SETTLED", basis: "SOURCES", settled: "A made-up thing the dig settled." } as const;
+  /** `one`: the read says that one company's AIs wrote the dig that gave this result. */
+  const shown = (one: boolean, over: object = {}): OwnerPublicChanges => ({ ...changes(false),
+    added_paths: [{ ...changes(false).added_paths[0]!, fate: "HELD_UP", ...SETTLED, ...over, ...(one ? { one_company: true } : {}) }] });
+  const SURE_OF_IT = /Confirmed|[Hh]olds|Held up|Settled(?! this)/u;
+  const said = async (width: 800 | 1600): Promise<Readonly<{ card: string; panel: string }>> => {
+    const card = pathCard()!.textContent!;
+    await click(pathCard() as HTMLButtonElement);
+    return { card, panel: width === 1600 ? panel()!.textContent! : page().textContent! };
+  };
+
+  for (const width of [1600, 800] as const) {
+    it(`when one company wrote that dig, neither its card nor its panel says it is settled; when the read does not say so, as before (${String(width)} px)`, async () => {
+      publicState.shown = shown(true);
+      await mountMap(width);
+      await settle();
+      const one = await said(width);
+      expect(one.card).toContain("Winter ridership decides it");
+      expect(one.card).not.toMatch(SURE_OF_IT);
+      expect(one.panel).toContain("A made-up thing the dig settled.");
+      if (width === 1600) expect(one.panel).not.toMatch(SURE_OF_IT);
+      await unmountMap();
+      publicState.shown = shown(false);
+      await mountMap(width);
+      await settle();
+      const several = await said(width);
+      expect(several.card).toMatch(/Settled(?! this)/u);
+      expect(several.panel).toMatch(/Settled(?! this)/u);
+    });
+  }
+
+  it("the server's word stays when the owner's own dig of that card, read by the page, ran on several companies", async () => {
+    const runId = crypto.randomUUID();
+    harness.records = { parent: null, children: [{ parent_run_id: runId, child_run_id: DIG, places: ["w"], mode: "quick", created_at: "2026-12-01T10:00:00.000Z" }] };
+    harness.digView = (link) => ({ link, state: "DONE", headline: null, counts: { SURE: 1, SURE_FOR_CASE: 0, STILL_ARGUED: 0, DIDNT_HOLD: 0 }, rewrite: null }) as never;
+    publicState.shown = shown(true);
+    await mountMap(1600, runId);
+    await settle();
+    expect(page().querySelector(`[data-row="dig:${DIG}@path:${ADDED}"]`)).not.toBeNull();
+    expect(pathCard()!.textContent).not.toMatch(SURE_OF_IT);
+  });
+
+  it("a later dig of several companies gives the path its own word", async () => {
+    publicState.shown = shown(true);
+    await mountMap(1600);
+    await settle();
+    expect(pathCard()!.textContent).not.toMatch(SURE_OF_IT);
+    await unmountMap();
+    publicState.shown = shown(false, { settled: "What the later dig settled." });
+    await mountMap(1600);
+    await settle();
+    expect(pathCard()!.textContent).toMatch(/Settled(?! this)/u);
+  });
+});
+
 describe("the map's own read of what the page added", () => {
   it("draws nothing under someone's writing, and by itself once they are done", async () => {
     const elsewhere = document.createElement("textarea");
