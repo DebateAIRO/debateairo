@@ -236,8 +236,7 @@ export function createOwnCompanyChecks(input: Readonly<{
         firsts.set(key, mine);
         mine.wanted += 1;
         try {
-          // One that is not to be sent any more need not wait: `guarded` refuses it.
-          while (!mine.together && mine.first !== null && !out(model)) await mine.first;
+          while (!mine.together && mine.first !== null) await mine.first;
           if (mine.together || mine.first !== null) return await provider.call(request);
           let release = (): void => undefined;
           const first = new Promise<void>((resolve) => { release = resolve; });

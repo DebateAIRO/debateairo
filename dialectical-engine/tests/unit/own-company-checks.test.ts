@@ -191,8 +191,8 @@ describe("the last one left", () => {
 describe("how fast the checks leave", () => {
   const TURN = 7_000;
   const after = (ms: number) => new Promise<void>((done) => { setTimeout(done, ms); });
-  /** One debate's checks through the real scheduler and lane, on a clock moved by hand: each call takes `takes`, and how it ends. */
-  function timed(over: { takes: number; state?: () => ReturnType<typeof gateStateFor> | null; lost?: (ref: string) => boolean }) {
+  /** One debate's checks through the real scheduler and lane, on a clock moved by hand: each call takes `takes` (by its place among those sent), and how it ends. */
+  function timed(over: { takes: number | ((place: number) => number); state?: () => ReturnType<typeof gateStateFor> | null; lost?: (ref: string, place: number) => boolean }) {
     vi.useFakeTimers({ now: 1_800_000_000_000 });
     const start = Date.now();
     const at = () => Math.round((Date.now() - start) / 100) / 10;
@@ -208,12 +208,12 @@ describe("how fast the checks leave", () => {
     } });
     const debate = book.ofDebate(checkOf);
     const vendor = (ref: string): ProviderGateway => ({ call: async (request) => {
-      left.push({ ref, key: request.callSiteKey, at: at() });
+      const place = left.push({ ref, key: request.callSiteKey, at: at() }) - 1;
       running[ref]! += 1;
       most = Math.max(most, running[ref]!);
-      await after(over.takes);
+      await after(typeof over.takes === "number" ? over.takes : over.takes(place));
       running[ref]! -= 1;
-      if (over.lost?.(ref) === true) throw unsent();
+      if (over.lost?.(ref, place) === true) throw unsent();
       return RESULT;
     } });
     const through = (ref: string, guard: boolean): ProviderGateway => {
@@ -278,6 +278,18 @@ describe("how fast the checks leave", () => {
     away = true;
     await vi.advanceTimersByTimeAsync(3_600_000);
     expect([left.length, (await Promise.all(checks)).filter((end) => end === "ANSWERED").length]).toEqual([4, 1]);
+  });
+
+  it("after a lost check the next one goes alone again, although a writing call of that model answered just after the loss", async () => {
+    // The first check opens the way; a writing call takes eight seconds; the two checks beside it are lost.
+    const { gateway, left } = timed({ takes: (place) => place === 1 ? 8_000 : 5_000, lost: (_ref, place) => place === 2 || place === 3 });
+    const checks = Array.from({ length: 6 }, () => gateway.B!.call(check("A")).then(() => "ANSWERED", () => "NOT"));
+    await vi.advanceTimersByTimeAsync(4_000);
+    const write = gateway.B!.call(OTHER_CALL);
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    await write;
+    expect(left.map((call) => call.at)).toEqual([0, 4, 5, 5, 12, 17, 22]);
+    expect((await Promise.all(checks)).filter((end) => end === "NOT")).toHaveLength(2);
   });
 
   it("the real gate counts what is lost together as one, whatever the number", async () => {
