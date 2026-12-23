@@ -148,6 +148,29 @@ describe("reading a debate's paths", () => {
     expect([...calls].sort()).toEqual([`gap ${RUN_ID}`, `ids ${RUN_ID}`, `outcomes ${RUN_ID}`, `paths ${RUN_ID}`, `roots ${RUN_ID}`]);
   });
 
+  it("in a debate one company wrote and checked, a fallen path beside one with its word withheld is not Didn't hold; asked for that answer alone", async () => {
+    const withheld = outcomeFixture("READY", { trust: null });
+    const fell = outcomeFixture("READY", { trust: "DIDNT_HOLD" });
+    const read = async (outcomes: ReadonlyMap<PathId, PathOutcome>, checked: boolean | undefined) => {
+      const { ports, calls } = portsOf(["b1", "b2", "b3"], { outcomes });
+      const branches = await readAnswerBranches(checked === undefined ? ports
+        : { ...ports, readOneCompanyPointsChecked: async (runId) => { calls.push(`checked ${runId}`); return checked; } }, RUN_ID, "ANSWER");
+      return { main: branches!.main_trust, asked: calls.includes(`checked ${RUN_ID}`), branches };
+    };
+    const trap = new Map<PathId, PathOutcome>([["b1", withheld], ["b2", fell], ["b3", FAILED]]);
+    expect(await read(trap, true)).toMatchObject({ main: null, asked: true });
+    // Several companies, or no check in the debate: as before.
+    expect(await read(trap, false)).toMatchObject({ main: "DIDNT_HOLD", asked: true });
+    expect(await read(trap, undefined)).toMatchObject({ main: "DIDNT_HOLD", asked: false });
+    // No other answer is asked about, and each reads the same bytes with the port and without it.
+    for (const outcomes of [[READY, fell], [withheld, READY], [fell, fell], [withheld, RESERVED], [fell, FAILED]]) {
+      const map = new Map<PathId, PathOutcome>([["b1", outcomes[0]!], ["b2", outcomes[1]!], ["b3", FAILED]]);
+      const asked = await read(map, true);
+      expect(asked.asked, JSON.stringify(outcomes.map((outcome) => outcome.trust))).toBe(false);
+      expect(JSON.stringify(asked.branches)).toBe(JSON.stringify((await read(map, undefined)).branches));
+    }
+  });
+
   it("names no root a reclaim set aside: the answer never points at a node it does not serve", async () => {
     const roots: readonly PathRootInForce[] = [{ pathId: "b1", rootIndex: 0, rootNodeId: "n-1", maker: "maker-a", stale: true }];
     const { ports } = portsOf(["b1", "b2", "b3"], { roots, outcomes: new Map<PathId, PathOutcome>([["b1", READY]]) });

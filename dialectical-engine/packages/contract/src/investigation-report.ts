@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { PathIdSchema } from "./start-paths.js";
 import { StoryFateSchema } from "./story.js";
-import { TrustWordSchema, WEB_CONTRACT_LIMITS } from "./web.js";
+import { TrustMarkSchema, TrustWordSchema, WEB_CONTRACT_LIMITS } from "./web.js";
 import { PublicRefusalReasonSchema } from "./refusal-reason.js";
 
 /**
@@ -101,13 +101,17 @@ export const InvestigationReportPathSchema = z.object({
   summary: Part.nullable(),
   fate: StoryFateSchema.nullable(),
   level: z.number().int().min(0).max(INVESTIGATION_REPORT_LIMITS.pathLevelMax),
-  /** Every point argued on the path; `sources` are places in the version's `sources`. */
+  /**
+   * Every point argued on the path; `sources` are places in the version's `sources`. `mark`: on a point with no trust word that an AI of
+   * its writer's own company agreed with (`TRUST_MARKS`); absent on every other point.
+   */
   points: z.array(z.object({
     text: Part,
     trust: TrustWordSchema.nullable(),
     side: z.enum(["for", "against"]).nullable(),
-    sources: z.array(z.number().int().min(0).max(INVESTIGATION_REPORT_LIMITS.sourcesMax)).max(40)
-  }).strict()).max(INVESTIGATION_REPORT_LIMITS.pathPointsMax).optional(),
+    sources: z.array(z.number().int().min(0).max(INVESTIGATION_REPORT_LIMITS.sourcesMax)).max(40),
+    mark: TrustMarkSchema.optional()
+  }).strict().refine((point) => point.mark === undefined || point.trust === null, { message: "a grey mark is on a point with no trust word" })).max(INVESTIGATION_REPORT_LIMITS.pathPointsMax).optional(),
   /** On a dig's first path: what was dug, the person's own words and their verdict, what the dig changed. */
   dig: z.object({
     picks: z.array(Part).max(INVESTIGATION_REPORT_LIMITS.digPicksMax),
