@@ -11,10 +11,12 @@ import { t } from "@/lib/i18n/translate";
 import { crisisWordsOf, digTargetQuestions } from "@/lib/v4/askText";
 import { effectiveDigMode } from "@/lib/v4/askConfig";
 import { publicDebateLevel, readingLevelOf } from "@/lib/v4/debateLevel";
-import { countedBeforeDig } from "@/lib/v4/digBrief";
+import { countedBeforeDig, typedInBrief } from "@/lib/v4/digBrief";
 import { digBriefWideOf, digPathsPercentOf, type DigBriefWide } from "@/lib/v4/digBriefWide";
 import { publicDigPeriodLine } from "@/lib/v4/digQuota";
-import { addDig, DIG_UNDO_MS, digTargetKey, readDigUndo, type DigUndoResult } from "@/lib/v4/digUndo";
+import { addDig, addRefusedDig, DIG_UNDO_MS, digTargetKey, readDigUndo, type DigTypedWords, type DigUndoResult } from "@/lib/v4/digUndo";
+import { redrawnDigCauseKey } from "@/lib/v4/digPageChange";
+import { NOT_DRAWN, type ReadPageAgain } from "@/lib/v4/pageRedraw";
 import { cardLabel, firstByOf } from "@/lib/v4/mapLooks";
 import { digTypicalShare, sharePeriodOf, typicalShareLine } from "@/lib/v4/money";
 import { publicDigParentKey, publicDigShare, publicSuggestionsFor, rememberPublicDig, waitingPublicDig } from "@/lib/v4/publicDig";
@@ -23,7 +25,7 @@ import type { DigMode, PendingDig } from "@/lib/v4/types";
 import { useDigClickCheck } from "@/lib/v4/useDigClickCheck";
 import { usePublicDigRooms } from "@/lib/v4/useDigQuota";
 import { useV4Ask, type V4AskOutcome } from "@/lib/v4/useV4Ask";
-import { copyDigParent, keptPrivate, privateCopyHref, typingInAnotherDigBox, usePrivateCopyLane } from "@/lib/v4/privateCopy";
+import { copyDigParent, digBoxAt, keptPrivate, privateCopyHref, typingInAnotherDigBox, usePrivateCopyLane } from "@/lib/v4/privateCopy";
 
 /*
  * Phone loading (6 Dec 2026). This part was in V4PublicLane.tsx. It is the only part of a public debate's page that asks
@@ -33,6 +35,9 @@ import { copyDigParent, keptPrivate, privateCopyHref, typingInAnotherDigBox, use
  * (V4PublicLane.tsx fetches it once the session read says so); until it arrives the places are held, as they already were
  * while the presses got ready.
  */
+
+const typedViews = (views: readonly string[]): readonly DigTypedWords[] =>
+  views.map((view) => view.trim()).filter((view) => view.length > 0).map((text) => ({ of: "VIEW" as const, text }));
 
 /**
  * A signed-in reader's presses, handed up to the lane (`onActions`) rather than wrapped around the page: the page under the lane keeps its
@@ -157,6 +162,13 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
   const question = debate.question;
   // A dig's English framing goes only into a dig of an English debate, whatever the page's language.
   const language = debate.language ?? null;
+  const readAgain = useCallback<ReadPageAgain>(async (change, own) => await laneRef.current.readAgain?.(change, own) ?? NOT_DRAWN, []);
+  const sayLeftBehind = useCallback((path: PublicPathView, message: string, typed: readonly DigTypedWords[]): void => {
+    const named = publicDigAsk({ publicRef, question, path, views: [], chips: [], mode: "quick", catalog, locale, language, whole: true });
+    if (named === null) return;
+    addRefusedDig({ parentRunId: publicDigParentKey(publicRef, path.digRef), runIds: [], publicRef, message, typed,
+      dig: { target: named.target, mode: "quick", sendsAt: Date.now() } });
+  }, [publicRef, question, catalog, locale, language]);
   const startDig = useCallback(async (path: PublicPathView, press: DigPress): Promise<number | DigRefused | null> => {
     const failed: DigRefused = { kind: "REFUSED", message: t(catalog, "v4.dig.failed") };
     // One waiting dig per box: a second press while it waits is the same dig.
@@ -218,7 +230,12 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
       // A dig pressed from its brief whose signed paths Start found out of date: the box asks the brief again (V4PublicLane), saying whether
       // the dig was going on the person's private copy (only then may its line say the brief was out of date because of the copy's debate).
       if (outcome.kind === "REFUSED") {
-        return { kind: "REFUSED", message: outcome.message, ...(outcome.startPathsStale === true && press.brief !== undefined ? { briefStale: true as const } : {}),
+        // The page is out of date: it is read again and redrawn first, so the reason is said beside what it speaks of. A box still there
+        // takes the refusal over with the words still in it; one that went leaves them in the site's note.
+        const typed = outcome.pageChanged === undefined ? [] : [...typedViews(press.views), ...typedInBrief(press.brief)];
+        const shown = outcome.pageChanged !== undefined && mounted.current ? await readAgain(outcome.pageChanged, digBoxAt(placeKeyOf(path))) : NOT_DRAWN;
+        const redrawn = outcome.pageChanged === undefined ? null : redrawnDigCauseKey(outcome.pageChanged, shown, sent.parent.places);
+        return { kind: "REFUSED", message: redrawn === null ? outcome.message : t(catalog, redrawn), ...(typed.length === 0 ? {} : { typed }), ...(outcome.startPathsStale === true && press.brief !== undefined ? { briefStale: true as const } : {}),
           ...(outcome.startPathsStale === true && press.brief !== undefined && goesPrivate ? { onPrivateCopy: true as const } : {}) };
       }
       // Only one company's AIs can be reached: the dig's note shows the notice, and may send this same dig again.
@@ -275,7 +292,7 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
       unconfirmedLine: t(catalog, "v4.public.dig.unconfirmed"),
       alive: () => mounted.current
     });
-  }, [publicRef, question, language, catalog, locale, planTier, share, room, clickCheck, shareFor, digRooms]);
+  }, [publicRef, question, language, catalog, locale, planTier, share, room, clickCheck, shareFor, digRooms, readAgain]);
   const writeReport = useCallback(() => pressPublicReport(debate.public_ref, { catalog, room, locale }), [debate.public_ref, catalog, room, locale]);
   const suggestionsFor = useCallback((path: PublicPathView) => publicSuggestionsFor(debate, path), [debate]);
   // Task 56c (public-f25): a further report waits for the reset once a report already shows; the button then says when.
@@ -285,9 +302,9 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
   }, [room, debate, locale, catalog]);
   const actions = useMemo<LaneActions>(() => ({
     signedIn: true, returnPath, planTier, busy: submitting, publicRef, level: linkLevel, share, periodLine, typicalLine, suggestionsFor, digBriefWide,
-    shareFor, startDig, writeReport, reportWait, alternative, typedNotes, privateCopyOffered
+    shareFor, startDig, readAgain, sayLeftBehind, writeReport, reportWait, alternative, typedNotes, privateCopyOffered
   }), [returnPath, planTier, submitting, publicRef, linkLevel, share, periodLine, typicalLine, suggestionsFor, digBriefWide, shareFor, startDig,
-    writeReport, reportWait, alternative, typedNotes, privateCopyOffered]);
+    readAgain, sayLeftBehind, writeReport, reportWait, alternative, typedNotes, privateCopyOffered]);
   useEffect(() => {
     onActions(actions);
   }, [actions, onActions]);

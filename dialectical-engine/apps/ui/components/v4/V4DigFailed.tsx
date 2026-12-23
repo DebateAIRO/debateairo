@@ -3,7 +3,7 @@
 import { useId, useState } from "react";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import type { DigRetry } from "@/lib/v4/digRetry";
-import { sayNothingTaken } from "@/lib/v4/failedRun";
+import { sayNothingTaken, stoppedKeptKey } from "@/lib/v4/failedRun";
 import type { DigView } from "@/lib/v4/types";
 import { V4FinishedMailTick } from "./V4FinishedMailTick";
 
@@ -18,10 +18,11 @@ import { V4FinishedMailTick } from "./V4FinishedMailTick";
  * later try (the owner's third round, 5 Nov: the AIs-unavailable line drops "You can try it again in a while.").
  * V4 start step, Task 57m (owner 8 Nov, "Use these drafts"): a dig whose two continues failed again offers no button and says "This keeps
  * failing. We're looking into it, and a future fix will solve it. You can still write your report; it uses everything that finished."
- * Migration 0257: that line says the team is looking into it and the dig continues from where
- * it stopped by itself once fixed, and the panel offers the one tick "Email me when it has finished" for this dig.
+ * Migration 0257: that line says the team is working on it, that the dig then continues from where it stopped by itself, and that what the
+ * dig took is given back if what was found cannot be used again (so no other quota line stands beside it), and the panel offers the one tick "Email me when it has finished" for this dig.
  * Migration 0261: once the team ended the dig, the owner's own sentence that it cannot continue and that nothing was taken from the quota
  * stands alone: no reason line above it, no separate quota line, and no tick.
+ * A dig that stopped partway with some of the quota used, and that its button continues, says what was found is kept (stoppedKeptKey).
  */
 
 export type V4FailedDigs = Readonly<{
@@ -56,11 +57,16 @@ export function V4DigFailed({ dig, failed, digBusy, rest = null, catalog }: Read
   // A dig whose run could not be read has no reason of its own: the fixed "stopped partway" sentence is not said for it.
   // The owner's third round (5 Nov): a dig that keeps failing says its reason without "try it again in a while".
   const reason = dig.terminalReason === undefined ? null : failed.reasonText(dig.terminalReason, retry.kind === "KEEPS_FAILING");
+  const keptKey = stoppedKeptKey(dig.terminalReason, dig.quotaSomeUsed === true, retry.kind === "OFFER" && retry.continues === true, true);
+  const withTeam = retry.kind === "KEEPS_FAILING" && retry.afterContinues === true;
+  // The team's line promises back what was taken; where the server says that nothing was, that is said instead of the promise.
+  const untouched = dig.quotaUntouched === true;
   return (
     <div className="stack g12 m4DigFailed">
       {reason === null || (retry.kind === "KEEPS_FAILING" && retry.ended === true) ? null : <p className="m4PanelText">{reason}</p>}
       {retry.kind !== "KEEPS_FAILING" || retry.ended !== true ? null : <p className="sm t2 m4PanelText m4DigFailedAgain">{t(catalog, "v4.digFailed.ended")}</p>}
-      {!(retry.kind === "KEEPS_FAILING" && retry.ended === true) && sayNothingTaken(dig.terminalReason, dig.quotaUntouched === true)
+      {keptKey === null ? null : <p className="sm t2 m4PanelText" data-dig-kept="">{t(catalog, keptKey)}</p>}
+      {!(retry.kind === "KEEPS_FAILING" && retry.ended === true) && sayNothingTaken(dig.terminalReason, untouched)
         ? <p className="sm t2 m4PanelText">{t(catalog, "v4.digFailed.nothingTaken")}</p>
         : null}
       {retry.kind === "OFFER" ? (
@@ -83,10 +89,10 @@ export function V4DigFailed({ dig, failed, digBusy, rest = null, catalog }: Read
       ) : null}
       {retry.kind === "KEEPS_FAILING" && retry.ended !== true ? (
         <p className="sm t2 m4PanelText m4DigFailedAgain">
-          {t(catalog, retry.afterContinues === true ? "v4.digFailed.keepsFailingContinues" : "v4.digFailed.keepsFailing")}
+          {t(catalog, !withTeam ? "v4.digFailed.keepsFailing" : untouched ? "v4.digFailed.keepsFailingUntouched" : "v4.digFailed.keepsFailingContinues")}
         </p>
       ) : null}
-      {retry.kind === "KEEPS_FAILING" && retry.afterContinues === true
+      {withTeam
         ? <V4FinishedMailTick runId={dig.link.childRunId} initial={dig.finishedMail === true} catalog={catalog} /> : null}
     </div>
   );

@@ -6,6 +6,7 @@ import {
 import { contractClient } from "../contractClient.js";
 import { t, type MessageCatalog } from "../i18n/translate.js";
 import { digLanguageOf, digQuestion } from "./askText.js";
+import { publicDigCauseKey, publicDigRefusalCauseOf } from "./digPageChange.js";
 import { digResultViewOf, type V4DigResultView } from "./digResult.js";
 import { limitLine, limitLineWhileReportWaits, reportWaitLine, type MoneyLine } from "./money.js";
 import { sourceTargets } from "./sourceCodes.js";
@@ -370,6 +371,9 @@ export function publicCardDigAsk(input: Readonly<{
 export function publicDigRefusalWords(failure: unknown, catalog: MessageCatalog, room: AskRoom | null, locale: string,
   reportWaits = false): string | null {
   if (!(failure instanceof ContractHttpError)) return null;
+  // The real reason, when the server names it; the general sentences below stand for a server from before the causes.
+  const cause = publicDigRefusalCauseOf(failure);
+  if (cause !== null) return t(catalog, publicDigCauseKey(cause));
   if (failure.status === 404) return t(catalog, "v4.public.refusal.notFound");
   if (failure.status === 400 && failure.serverCode === "PUBLIC_DIG_NEEDS_A_PATH") return t(catalog, "v4.public.refusal.needsAPath");
   if (failure.status === 400 && failure.serverCode === DIG_PICKS_ONE_PATH) return t(catalog, "v4.public.refusal.needsAPath");
@@ -387,12 +391,14 @@ export function publicDigRefusalWords(failure: unknown, catalog: MessageCatalog,
 
 /**
  * A public debate's refusal of a dig the person started on their own map (a parent without `public_ref`), in plain words: the
- * server answered clearly and nothing was used, so the page must not say the outcome is unknown. Only the codes the server
- * sends for a public debate are read here; a 404 is left to the ask's own handling, since on a private dig it means something
- * else. Null: any other failure.
+ * server answered clearly, so the page must not say the outcome is unknown. Only what the server sends for a public debate is read
+ * here: a named cause is only ever a public debate's, whatever its status; a 404 without one is left to the ask's own handling, since on a
+ * private dig it means something else. Null: any other failure.
  */
 export function ownMapPublicDigRefusalWords(failure: unknown, catalog: MessageCatalog, room: AskRoom | null, locale: string): string | null {
   if (!(failure instanceof ContractHttpError)) return null;
+  const cause = publicDigRefusalCauseOf(failure);
+  if (cause !== null) return t(catalog, publicDigCauseKey(cause));
   if (failure.status === 400 && failure.serverCode === "PUBLIC_DIG_NEEDS_A_PATH") return t(catalog, "v4.nest.publicQuestionNotYet");
   // The owner's map does not show the path a card's dig added: the public page does.
   if (failure.status === 409 && failure.serverCode === "PUBLIC_DIG_CARD_DIGGING") return t(catalog, "v4.nest.publicCardDigging");
@@ -431,7 +437,10 @@ function reportRefusedWords(catalog: MessageCatalog, room: AskRoom | null, local
   return t(catalog, shown.key, shown.values);
 }
 
-export type PublicReportPress = Readonly<{ kind: "WRITING"; version: number }> | Readonly<{ kind: "REFUSED"; message: string }>;
+/**
+ * `notThere`: the API found no such public debate, which it also answers when it only could not read it: the page's own read says which.
+ */
+export type PublicReportPress = Readonly<{ kind: "WRITING"; version: number }> | Readonly<{ kind: "REFUSED"; message: string; notThere?: true }>;
 
 /** "Write a report": what the API said, in the page's words. */
 export async function pressPublicReport(publicRef: string, input: Readonly<{ catalog: MessageCatalog; room: AskRoom | null; locale: string }>,
@@ -448,7 +457,8 @@ export async function pressPublicReport(publicRef: string, input: Readonly<{ cat
       case "PUBLIC_DEBATE_WAITS_FOR_RESET": return { kind: "REFUSED", message: reportRefusedWords(catalog, room, locale) };
       default: return refused("v4.public.report.failed");
     }
-  } catch {
-    return refused("v4.public.report.failed");
+  } catch (failure) {
+    const notThere = failure instanceof ContractHttpError && failure.status === 404 && failure.serverCode === "DEBATE_NOT_FOUND";
+    return { kind: "REFUSED", message: t(catalog, "v4.public.report.failed"), ...(notThere ? { notThere: true as const } : {}) };
   }
 }

@@ -1164,7 +1164,9 @@ export const AskClarifyEarlierSchema = z.object({
 export type AskClarifyEarlier = z.infer<typeof AskClarifyEarlierSchema>;
 
 /** POST /v1/asks/clarify: the question as typed. Nothing else; the person is the session's. Task 76d (read-f1): and, after a new wording, `earlier`. */
-export const AskClarifyRequestSchema = z.object({ question_line: z.string().trim().min(1), earlier: AskClarifyEarlierSchema.optional() }).strict();
+export const AskClarifyRequestSchema = z.object({ question_line: z.string().trim().min(1), earlier: AskClarifyEarlierSchema.optional(),
+  /** Only what is still being written, or was just written, for this line (as StartListsRequestSchema's): no AI is asked for it. */
+  join_only: z.literal(true).optional() }).strict();
 export type AskClarifyRequest = z.infer<typeof AskClarifyRequestSchema>;
 
 /**
@@ -1875,6 +1877,19 @@ export const PublicDebateRefusedSchema = z.object({
   message: z.string()
 }).strict();
 export type PublicDebateRefused = z.infer<typeof PublicDebateRefusedSchema>;
+/**
+ * Why a dig on a public debate cannot start, when the server knows it. The cause travels as the refusal's `message`, beside the `error` and
+ * the status the refusal always had (404 RUN_NOT_FOUND, 400 PUBLIC_DIG_NEEDS_A_PATH): a page from before the causes reads only those two and
+ * says its general sentence, and a page that knows the causes says that same general sentence when a server from before them names none.
+ * PUBLIC_DIG_PLACE_GONE says only that the path or the card is not on the page now, never why it went.
+ */
+export const PUBLIC_DIG_REFUSAL_CAUSES = ["PUBLIC_DIG_UNDER_REVIEW", "PUBLIC_DIG_NOT_PUBLIC", "PUBLIC_DIG_PARENT_GONE", "PUBLIC_DIG_PLACE_GONE",
+  "PUBLIC_DIG_QUESTION_CHANGED"] as const;
+export const PublicDigRefusalCauseSchema = z.enum(PUBLIC_DIG_REFUSAL_CAUSES);
+export type PublicDigRefusalCause = z.infer<typeof PublicDigRefusalCauseSchema>;
+/** The 404 of a dig on a public debate that names its cause. */
+export const PublicDigNotFoundSchema = z.object({ error: z.literal("RUN_NOT_FOUND"), message: PublicDigRefusalCauseSchema }).strict();
+export type PublicDigNotFound = z.infer<typeof PublicDigNotFoundSchema>;
 
 /**
  * Upvotes on public debates (spec 2026-11-26). PUT and DELETE /v1/public/debates/{id}/vote: nothing but the press; the voter is

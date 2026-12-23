@@ -630,6 +630,11 @@ const apiEnvironmentShape = {
     // Public Unix relay address only; the API has no Turnstile credential.
     SOCIAL_SOCKET_PATH: z.string().max(103).optional(),
     SOCIAL_PROVIDERS_JSON: z.string().max(8192).optional(),
+    /**
+     * How many lines open pages may hold in this API, and how often they may ask: a JSON object with any of the names in the API's
+     * live/limits.ts. Unset, the values written there. What the API cannot read refuses its start.
+     */
+    LIVE_LINE_LIMITS: z.string().max(1024).optional(),
     TURNSTILE_SOCKET_PATH: z.string().max(103).regex(/^\/(?!.*(?:^|\/)\.\.?(?:\/|$))[^\0]*\.sock$/u).optional(),
     /**
      * Auth API hardening 2026-10-09. Sign-up and resend always require a Turnstile proof. These two

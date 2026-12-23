@@ -28,6 +28,8 @@ const THIRD_PERSON: ReadonlySet<string> = new Set([
   "v4.report.digState.WAITING",
   "v4.state.WAITING_OWN",
   "v4.panel.digState.WAITING",
+  // "Încearcă din nou când porniți": the AI model of the sentence before tries again, not the person.
+  "v4.pick.failed",
   "support.shortcutNote"
 ]);
 

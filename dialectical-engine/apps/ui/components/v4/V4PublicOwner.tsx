@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { PublicDebate } from "@debateai/contract";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { focusIsLost } from "@/lib/focusGuard";
 import { selectionForChange } from "@/lib/v4/changes";
 import { cardLabel } from "@/lib/v4/mapLooks";
+import { ReadPageAgainContext } from "@/lib/v4/pageRedraw";
 import { newsHeadlineOf, stopsOfChanges } from "@/lib/v4/readyMoment";
 import { usePublicStage, type PublicStage } from "@/lib/v4/publicState";
 import { useOwnerPublicNotes, type OwnerDigStanding } from "@/lib/v4/publicOwner";
@@ -76,6 +77,12 @@ export function V4PublicOwnerNotes({ runId, debate, catalog, locale }: Readonly<
   runId: string; debate: PublicDebate; catalog: MessageCatalog; locale: string;
 }>) {
   const notes = useOwnerPublicNotes(runId, debate);
+  // One of the owner's digs is off the page for a review: the debate itself may be hidden, which the page's own read says.
+  const readPageAgain = useContext(ReadPageAgainContext);
+  const offForReview = notes?.elsewhere.some((entry) => entry.standing === "OFF_THE_PAGE_FOR_REVIEW") === true;
+  useEffect(() => {
+    if (offForReview) void readPageAgain?.({ cause: null }, null);
+  }, [notes, offForReview, readPageAgain]);
   const [hidden, setHidden] = useState(false);
   const root = useRef<HTMLDivElement | null>(null);
   /** "Hide this" was pressed with focus in the notes: focus goes on once the news has gone. */

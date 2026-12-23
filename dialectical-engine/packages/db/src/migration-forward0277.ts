@@ -15,7 +15,7 @@ const NAME = "0277_before_start_link.sql";
 const VERSION = "before-start-link-forward0277-v1";
 const MANIFEST_PATH = "lineage/before-start-link-forward0277.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
-const PREVIOUS = "0275_same_company_review.sql";
+const PREVIOUS = "0276_live_marks.sql";
 const TABLES = ["identity.ask_clarify_try", "identity.before_start_link"] as const;
 /** The functions the step creates, digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS = [

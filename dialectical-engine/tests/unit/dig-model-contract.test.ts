@@ -384,6 +384,7 @@ describe("W2-7 old answers read unchanged; the inventory and the no-number rule"
     // DELETE /v1/account/private-copies/{id}, POST …/digs/{run_id}/retry.
     // The list of a person's private copies (0264): GET /v1/account/private-copies.
     // Apple's form-post return left with Apple sign-in: POST /v1/auth/social/apple/callback.
-    expect(contractInventory.routes).toHaveLength(278);
+    // The line an open page keeps: GET /v1/public/debates/{id}/live, GET /v1/live.
+    expect(contractInventory.routes).toHaveLength(280);
   });
 });

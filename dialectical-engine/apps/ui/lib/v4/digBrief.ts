@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ContractHttpError, type DigBrief, type DigBriefCandidatePath, type DigBriefRequest, type DigBriefResponse, type StartPaths } from "@debateai/contract";
+import { ContractHttpError, type DigBrief, type DigBriefCandidatePath, type DigBriefRequest, type DigBriefResponse, type PublicDigRefusalCause, type StartPaths } from "@debateai/contract";
 import { contractClient } from "../contractClient.js";
+import { publicDigRefusalCauseOf } from "./digPageChange.js";
+import type { DigTypedWords } from "./digUndo.js";
 import type { DigBriefChoice } from "./types.js";
 
 /*
@@ -27,15 +29,15 @@ export type DigBriefState =
   /**
    * The dig's own admission refused it: a public card someone is digging, or one already dug; or, for a dig kept on the person's private
    * copy, a refusal Start would give that dig too (the place changed after the copy was made, the debate is under review, too deep, not a
-   * paid plan). Said at once; there is nothing to start.
+   * paid plan); or the cause the server names for a place that is no longer on the public page. Said at once; there is nothing to start.
    */
   | Readonly<{ kind: "REFUSED"; code: DigBriefRefusal }>;
 
 /** The refusals of the brief's route that Start would give the same dig, so the page says them before anything is spent. */
 export const DIG_BRIEF_REFUSALS = Object.freeze(["PUBLIC_DIG_CARD_DIGGING", "PUBLIC_DIG_CARD_DUG", "KEEP_PRIVATE_PLACE_NEWER", "KEEP_PRIVATE_DEBATE_HIDDEN",
   "KEEP_PRIVATE_TOO_DEEP", "KEEP_PRIVATE_NEEDS_PAID_PLAN"] as const);
-export type DigBriefRefusal = (typeof DIG_BRIEF_REFUSALS)[number];
-const isDigBriefRefusal = (code: string | null): code is DigBriefRefusal => code !== null && (DIG_BRIEF_REFUSALS as readonly string[]).includes(code);
+export type DigBriefRefusal = (typeof DIG_BRIEF_REFUSALS)[number] | PublicDigRefusalCause;
+const isDigBriefRefusal = (code: string | null): code is (typeof DIG_BRIEF_REFUSALS)[number] => code !== null && (DIG_BRIEF_REFUSALS as readonly string[]).includes(code);
 
 const WAITING: DigBriefState = Object.freeze({ kind: "WAITING" });
 const NONE: DigBriefState = Object.freeze({ kind: "NONE" });
@@ -71,6 +73,8 @@ export async function readDigBrief(request: DigBriefRequest, signal: AbortSignal
     return answer?.source === "AI" ? Object.freeze({ kind: "READY", brief: answer.brief, candidatePaths: answer.candidate_paths ?? null,
       wordsRef: answer.words_ref ?? null }) : NONE;
   } catch (failure) {
+    const cause = publicDigRefusalCauseOf(failure);
+    if (cause !== null) return Object.freeze({ kind: "REFUSED", code: cause });
     if (failure instanceof ContractHttpError && (failure.status === 409 || failure.status === 403) && isDigBriefRefusal(failure.serverCode)) {
       return Object.freeze({ kind: "REFUSED", code: failure.serverCode });
     }
@@ -109,6 +113,15 @@ export function useDigBrief(request: DigBriefRequest | null,
  */
 export function countedBeforeDig(brief: DigBriefChoice | undefined, paths: StartPaths | undefined): boolean {
   return brief?.made === true || (paths?.paths.some((path) => path.members.length > 1) ?? false);
+}
+
+/** What the person wrote in the brief a dig was started from: the question as they changed it, then their own answers. */
+export function typedInBrief(brief: DigBriefChoice | undefined): readonly DigTypedWords[] {
+  if (brief === undefined) return [];
+  const [first, ...rest] = brief.ownWords;
+  if (first === undefined) return [];
+  // The changed question, when there is one, is the first of the brief's own words (components/v4/V4DigBrief.tsx).
+  return [{ of: first === brief.question ? "QUESTION" as const : "ANSWER" as const, text: first }, ...rest.map((text) => ({ of: "ANSWER" as const, text }))];
 }
 
 /**

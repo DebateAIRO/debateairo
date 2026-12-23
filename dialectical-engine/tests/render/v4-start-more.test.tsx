@@ -677,6 +677,7 @@ describe("the CSS (Task 77's rules, ahead of time)", () => {
     expect(added).not.toMatch(/(?:^|[\s;{])(?:left|right|margin-left|margin-right|padding-left|padding-right)\s*:/mu);
     expect(added).not.toMatch(/text-align:\s*(?:left|right)|float:/u);
     const dashed = [...own.matchAll(/([^{}]+)\{[^{}]*dashed[^{}]*\}/gu)].map((match) => match[1]!.trim());
-    expect(dashed).toEqual([".ak-open", ".ap-pill.as", ".ap-ghost"]);
+    // The ticked list's open places: a joined path with no words yet, and the rows a path can be linked with.
+    expect(dashed).toEqual([".ak-open", ".ap-pill.as", ".ap-ghost", ".pk-join", ".pk-over"]);
   });
 });
