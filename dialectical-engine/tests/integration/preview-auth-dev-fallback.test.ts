@@ -8,7 +8,7 @@ import { buildPreviewSourceRows,composePreviewSnapshot,publishPreviewRegister,re
 import { refusePendingForwardSteps,verifyNativeState } from '../../deploy/preview-auth-dev/v1/verify-native.js';
 import { startTestDatabase } from '../support/testDatabase.js';
 import { FORWARD_STEPS } from '../support/forward-chain-steps.js';
-import { wholeChainLimit } from '../support/whole-chain-limit.js';
+import { stopAfterATimeout,wholeChainLimit } from '../support/whole-chain-limit.js';
 import { seedInstalledAuth106 } from '../support/auth106.js';
 import { seedDevLineage108 } from '../support/devLineage108.js';
 import { identifyLineage,loadMigrationPlan } from '../../packages/db/src/migration-lineage.js';
@@ -25,6 +25,7 @@ function lastConnectionOf(pool:pg.Pool):()=>Promise<void>{
  pool.on('remove',()=>{open-=1;if(open<=0)told();});
  return()=>open<=0?Promise.resolve():new Promise(resolve=>{told=resolve;});
 }
+stopAfterATimeout();
 describe('isolated PG18 stage metadata principals',()=>{
  it('keeps protected metadata denied to the restricted API while checking creator identity and native ownership',async()=>{
   const db=await startTestDatabase();let selected:pg.Pool|undefined,closed:(()=>Promise<void>)|undefined;const clients:pg.Client[]=[];
