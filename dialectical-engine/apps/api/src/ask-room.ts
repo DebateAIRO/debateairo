@@ -29,11 +29,17 @@ import {
   type WaitsFor,
   waitingShapeClassOf
 } from "@debateai/budget";
-import { recordRunSupersession, settingsRefusalCode, type RunOwnershipAccess, type WaitReason, type WaitingRun, type WaitingRunCursor, type WaitingRunRef } from "@debateai/db";
+import { recordRunSupersession, settingsRefusalCode, type RunOwnershipAccess, type RunWaitRepository, type WaitReason, type WaitingRun,
+  type WaitingRunCursor, type WaitingRunRef } from "@debateai/db";
 import { debateShapePlanKeyOf, planById, type BillingPlans, type DebateShapePlanKey, type PlanId } from "@debateai/register";
 import { journalSettingsCode } from "./admission-alarm.js";
 import { carriedPicksOf, runShapeClassOf, startShapeOfCarried, type CarriedPaths } from "./debate-shape-ask.js";
 import type { ReadmissionPlan } from "./readmission.js";
+import type { WaitingHandoverPlan } from "./waiting-handover.js";
+
+/** 0279's two answers, as the waiting line's own reads give them (the database package's index is pinned, so it names no new type). */
+type WaitingDigPlace = NonNullable<Awaited<ReturnType<RunWaitRepository["readWaitingDig"]>>>;
+type WaitingStartInRelease = Awaited<ReturnType<RunWaitRepository["startInRelease"]>>;
 
 /**
  * Budget spec 2026-09-28 §2.4–§2.7, amended by the paid-plans spec 2026-09-29
@@ -254,6 +260,12 @@ export interface AskRoomLine {
   enterWait(client: PoolClient, runId: string, at: Date): Promise<void>;
   recordReason(client: PoolClient, runId: string, reason: WaitReason & Readonly<{ at: Date }>): Promise<void>;
   markStarted(client: PoolClient, runId: string, at: Date): Promise<void>;
+  /** 0279: a waiting run started in another release than its own, on the same run. Asked only with a HAND_OVER plan. */
+  startInRelease?(client: PoolClient, input: Readonly<{
+    runId: string; at: Date; toReleaseKey: string; toRegisterVersion: number;
+  }>): Promise<WaitingStartInRelease>;
+  /** 0279: what became of a waiting dig's place, null for a run that is no dig. Absent: no run is known to be a dig. */
+  readWaitingDig?(client: PoolClient, runId: string): Promise<WaitingDigPlace | null>;
 }
 
 /** B5's `EntitlementRepository`, the two methods the room needs. Null while billing is off. */
@@ -487,22 +499,27 @@ export interface AskRoomReader {
  * the room as it measured this run under the lock (its START, the instant, and the owner's windows), so the waker plans
  * the new run inside the person's room exactly as `#submitWithRoom` does (`personRoomOf(preview)`); a second
  * NEEDS_READMISSION (the plan moved) carries none. ASK_AGAIN: the room would start it, but the new version no longer
- * offers one of its choices; nothing was written, and the waker closes it ("please ask again").
+ * offers one of its choices; nothing was written, and the waker closes it ("please ask again"). NEEDS_READMISSION's `dig`
+ * says the run is a dig, which is never re-admitted: a new run would carry none of its records. DIG_PLACE_GONE: the public
+ * debate (or the private copy) a waiting dig was pressed on is not there for it any more; nothing was written, and the
+ * waker closes it. ASK_AGAIN too: a dig this release admitted on a version it no longer passes.
  */
 export type WaitingStart<T> =
   | Readonly<{ kind: "STARTED"; runId: string; value: T }>
   | Readonly<{ kind: "SITE_FULL" | "PERSON_FULL" | "GONE" | "PLAN_CHANGED" | "FUNDING_FAILED" | "ACCOUNT_HELD" }>
   | Readonly<{ kind: "SITE_BUSY" | "SWITCHING" | "ASK_AGAIN" }>
-  | Readonly<{ kind: "NEEDS_READMISSION"; planId: PlanId | null; preview?: RoomPreview }>;
+  | Readonly<{ kind: "DIG_PLACE_GONE"; place: Exclude<WaitingDigPlace, "OPEN"> }>
+  | Readonly<{ kind: "NEEDS_READMISSION"; planId: PlanId | null; preview?: RoomPreview; dig?: true }>;
 
 /**
  * Side-by-side C11: what the waker hands `startWaiting` the second time, once it has planned a re-admission outside
  * every lock (apps/api/src/readmission.ts). `createRun` writes the NEW run (its row, pins and memory question, the way
  * `#submitWithRoom` writes a new run) and returns its id, committed; the room calls it only after START is decided,
- * under the spend lock, and at most once.
+ * under the spend lock, and at most once. A HAND_OVER plan (apps/api/src/waiting-handover.ts) writes no new run: the
+ * room starts the waiting run itself in this release, on `registerVersion`, which that plan always names.
  */
 export type Readmission = Readonly<{
-  plan: Extract<ReadmissionPlan, { kind: "READMIT" | "ASK_AGAIN" }>;
+  plan: Extract<ReadmissionPlan, { kind: "READMIT" | "ASK_AGAIN" }> | Extract<WaitingHandoverPlan, { kind: "HAND_OVER" }>;
   createRun(): Promise<string>;
   /**
    * Side-by-side spec §13 (Task S11): the settings version the new run is admitted on (the one `createRun` stamps); the
@@ -1250,6 +1267,14 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
    *      (old → new, READMITTED), the new run's hold and charge scope (pinned to the old run's funding), and the new
    *      run's first job LAST. All of it commits, or none of it: a failure leaves the new row with no edge, no hold
    *      and no job, which the waker records FAILED (RUN_SETUP_FAILED:READMISSION); the old run keeps its place.
+   *   5. HAND_OVER (0279): measured and held as the run's own start, on the figure and the version it was asked with. On a
+   *      START the cap allows, the run moves to this release and its start in line is written (`startInRelease`, one
+   *      statement), then its hold and its first job LAST, all on this transaction: the SAME run starts, so everything
+   *      stored about it is there, and one that does not start was never moved.
+   * A dig (0279) is asked for its place first: one whose public debate or private copy is gone answers DIG_PLACE_GONE and
+   * never starts, whichever release admitted it. And a dig this release admitted itself starts on its own version though
+   * another is active now: 0143 records a move between releases only, and a new run would not be that dig. Once this release
+   * no longer passes that version, it can never start here: at the START it would have had, it answers ASK_AGAIN.
    * Without a gate (every room before C8, and every test that builds none) no release is compared: today's start.
    */
   async startWaiting<T>(
@@ -1258,25 +1283,37 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
     const access = accessOfWaitingRun(run);
     const gate = this.#options.gate;
     const readmit = readmission?.plan.kind === "READMIT" ? readmission.plan : null;
+    const handOver = readmission?.plan.kind === "HAND_OVER" ? readmission.plan : null;
     return this.#locked(run.ownerRef, async (tx, now): Promise<WaitingStart<T>> => {
       // Side-by-side spec §13 (C14, Task S13): the active version, read on THIS transaction before anything else, so the
       // version compare and the re-check below see the same pointer as the start they decide.
       const active = gate?.activeSettingsVersion === undefined ? undefined : await gate.activeSettingsVersion(tx);
-      // Re-admitted, never started on its own row: another release admitted it, or (S13) its version is not the active one.
-      const stale = gate !== undefined && (run.releaseKey !== gate.releaseKey || (active !== undefined && run.registerVersion !== active));
+      const digPlace = await this.#options.line.readWaitingDig?.(tx, run.runId) ?? null;
+      // Never started as it stands: another release admitted it, or (S13) its version is not the active one, which moves no dig.
+      const stale = gate !== undefined && (run.releaseKey !== gate.releaseKey
+        || (digPlace === null && active !== undefined && run.registerVersion !== active));
       // S13: a READMIT planned on a version that is no longer the active one plans again (step 4). Final fix wave S4: so
       // does an ASK_AGAIN decided on one (any re-admission naming its version): "please ask again" is never said on a
       // version that is no longer active, whose choices the person might still have.
       // (A READMIT without a version is moved, as before S4; an ASK_AGAIN only when it names one.)
       const planMoved = active !== undefined && readmission !== undefined
-        && (readmit !== null || readmission.registerVersion !== undefined) && readmission.registerVersion !== active;
+        && (readmit !== null || handOver !== null || readmission.registerVersion !== undefined) && readmission.registerVersion !== active;
       // Side-by-side spec §13 (Task S11, S13): the version this start would run on — the run's own stamp (the active
       // version, when the pointer is read), or a re-admission's new one. Phase one of a stale run starts nothing (its old
       // version is not this start's to pass), and neither does an ASK_AGAIN plan or a moved plan: the release alone.
-      const startVersion = readmit !== null ? (planMoved ? undefined : readmission?.registerVersion)
+      const startVersion = readmit !== null || handOver !== null ? (planMoved ? undefined : readmission?.registerVersion)
         : readmission === undefined && !stale ? run.registerVersion : undefined;
-      if (gate !== undefined && !(await gate.ownReleaseIsCurrent(tx, startVersion))) return Object.freeze({ kind: "SWITCHING" as const });
+      let versionGone = false;
+      if (gate !== undefined && !(await gate.ownReleaseIsCurrent(tx, startVersion))) {
+        // Only a dig starts on a version that is not the active one (above). When this release no longer passes that version, the dig can
+        // never start here: it is measured as any run and then closed (`versionGone`, below), never SWITCHING, which would end the
+        // waker's whole pass at every look.
+        const ownOlderVersion = readmission === undefined && digPlace !== null && active !== undefined && startVersion !== undefined && startVersion !== active;
+        if (!ownOlderVersion || !(await gate.ownReleaseIsCurrent(tx))) return Object.freeze({ kind: "SWITCHING" as const });
+        versionGone = true;
+      }
       if (!(await this.#options.line.isWaiting(tx, run.runId))) return Object.freeze({ kind: "GONE" as const });
+      if (digPlace !== null && digPlace !== "OPEN") return Object.freeze({ kind: "DIG_PLACE_GONE" as const, place: digPlace });
       const basis = await this.#options.entitlements?.readRunFundingBasis?.(run.runId) ?? null;
       if (basis?.kind === "INTERNAL") {
         if (this.#options.funding === undefined) throw new TypedDomainError("INTERNAL_FUNDING_UNAVAILABLE", "The pinned internal funding consumer is unavailable");
@@ -1299,7 +1336,8 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
       const planId = entitlement?.planId ?? null;
       // Side-by-side C11, step 4: the plan was made for the billing plan read in phase one; another one now plans again.
       // S13: so does a plan made on a version that is no longer the active one (an activation between plan and START).
-      if ((readmit !== null && planId !== readmit.planId) || planMoved) return Object.freeze({ kind: "NEEDS_READMISSION" as const, planId });
+      const planned = readmit ?? handOver;
+      if ((planned !== null && planId !== planned.planId) || planMoved) return Object.freeze({ kind: "NEEDS_READMISSION" as const, planId });
       // RULINGS-R2 Q-11: the hold is B2's estimate for the run's settings class; the
       // waker never re-picks the run's models (a known limit, bounded by B9's wall).
       // Side-by-side spec §13 (S10): at the version the run was stamped with (its own per-run cap).
@@ -1353,15 +1391,30 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
       // room as measured here, so the plan's picker can step down to fit the person's windows.
       if (readmission === undefined && stale) {
         const preview: RoomPreview = Object.freeze({ admission, estimateMicros, now, personUses, waitReason });
-        return Object.freeze({ kind: "NEEDS_READMISSION" as const, planId, preview });
+        return Object.freeze({ kind: "NEEDS_READMISSION" as const, planId, preview, ...(digPlace === null ? {} : { dig: true as const }) });
       }
-      if (readmission?.plan.kind === "ASK_AGAIN") return Object.freeze({ kind: "ASK_AGAIN" as const });
+      // The settings the dig was asked with are no longer offered: closed as a choice that is gone, at the moment it would have started, so
+      // it uses nothing, its person can ask again, and it does not stay at the head of everybody's line.
+      if (versionGone || readmission?.plan.kind === "ASK_AGAIN") return Object.freeze({ kind: "ASK_AGAIN" as const });
       if (readmission !== undefined && readmit !== null) {
         const newRunId = await readmission.createRun();
         await recordRunSupersession(tx, { oldRunId: run.runId, newRunId });
         await this.#openStartWith(tx, { runId: newRunId, access, heldMicros: estimateMicros, now }, entitlement, basis);
         const value = await enqueue(tx, newRunId);
         return Object.freeze({ kind: "STARTED" as const, runId: newRunId, value });
+      }
+      if (handOver !== null) {
+        const toRegisterVersion = readmission?.registerVersion;
+        if (gate === undefined || toRegisterVersion === undefined || this.#options.line.startInRelease === undefined) {
+          throw new TypeError("ASK_ROOM_HAND_OVER_UNCOMPOSED");
+        }
+        const moved = await this.#options.line.startInRelease(tx, { runId: run.runId, at: now, toReleaseKey: gate.releaseKey, toRegisterVersion });
+        // Nothing was written: the run left the line, or a switch or an activation came in between; its place is untouched.
+        if (moved === "NOT_WAITING") return Object.freeze({ kind: "GONE" as const });
+        if (moved !== "STARTED") return Object.freeze({ kind: "SWITCHING" as const });
+        await this.#openStartWith(tx, { runId: run.runId, access, heldMicros: estimateMicros, now }, entitlement, basis);
+        const value = await enqueue(tx, run.runId);
+        return Object.freeze({ kind: "STARTED" as const, runId: run.runId, value });
       }
       await this.#openStartWith(tx, { runId: run.runId, access, heldMicros: estimateMicros, now }, entitlement, basis);
       await markStartedUnlessSuperseded(this.#options.line, tx, run.runId, now);
