@@ -23,6 +23,7 @@ import { continuePausedRun } from "../../apps/api/src/month-pause.js";
 import { MonthPause, monthPaused } from "../../apps/runner/src/month-pause.js";
 import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
 import { trustWordsOf } from "../../apps/runner/src/trust-words.js";
+import { gateStateFor, otherCompanyCheckersOf, ownCompanyChecksOf } from "../support/other-company-gates.js";
 import { admittedPathsRun, composedPathsRunner, runPathsDebate, type PathsDebateOptions } from "../support/paths-run-harness.js";
 import {
   DEEPSEEK, FIVE_MAKER_REFS, GLM, HAIKU, MIMO, PANEL_REFS, QWEN, TARGETS, previewDebateHarness, type AdmittedRun, type PreviewRunnerMoney
@@ -408,6 +409,28 @@ describe("a debate taken up again in the middle of its reviews", () => {
     expect(await markOf(world, personOf(debate))).toBeNull();
   }, 900_000);
 
+  it("a pause met while checks wait for their turn, the company's own or another company's, and Continue at once: none of them leaves the copy that ended", async () => {
+    // Each check reads its gate's state before it leaves; read slowly, the checks behind the one that meets the wall are still waiting at Continue.
+    const slowly = async (gate: string) => { await new Promise((resolve) => { setTimeout(resolve, 200); }); return gateStateFor(gate); };
+    for (const [name, extra] of [["own", { ...TWO, ownChecks: ownCompanyChecksOf(slowly) }],
+      ["other", { ...TWO, otherCheckers: otherCompanyCheckersOf(() => [{ ...MIMO_AI, seenAt: Date.now() }], slowly) }]] as const) {
+      let wall = false;
+      let reviews = 0;
+      const opts = options(`turns-${name}`, { ...extra, money: hostedMoney(() => wall && !(wall = false)), before: (request) => {
+        if (request.kind === "REVIEW" && (reviews += 1) === 3) wall = true;
+        return null;
+      } });
+      const { debate } = await admittedPathsRun(harness, database.pool, opts);
+      const { composed } = await composedPathsRunner(harness, debate, opts);
+      expect(await composed.runner.executeWorkItem(debate.workItemId), name).toMatchObject({ kind: "MONTH_PAUSED" });
+      const left = reviews;
+      expect(await continuePausedRun({ ...personOf(debate), now: new Date(Date.now() + 7_200_000) }, new PostgresDigModelRepository(personal),
+        { monthHasRoom: async () => true }), name).toEqual({ kind: "CONTINUING" });
+      await new Promise((resolve) => { setTimeout(resolve, 4_000); });
+      expect(reviews, name).toBe(left);
+    }
+  }, 900_000);
+
   it("the month wall there: the debate pauses, no review is asked past it, and Continue in the new month finishes the rest", async () => {
     let wall = false;
     let reviews = 0;
@@ -573,6 +596,12 @@ describe("another company's AI at the head of the list", () => {
       const run = await runPathsDebate(harness, database.pool, options(`other-answers-${name.replaceAll(/[^a-z]+/gu, "-")}`, { ...panel, otherCheckers: () => heads,
         before: (request, chat) => ANSWER_CHECKS.includes(request.kind) && (request.model === MIMO || request.model === HAIKU) ? failure : agreeing(request, chat) }));
       const checks = await answerChecksOf(run.debate.runId);
+      if (name === "unreachable") {
+        // MiMo stands behind the company's own gate: while that gate counts its call, the writer's own model checks in place of the other one.
+        for (const [key, by] of checks) expect([[DS], [DS_OLDER]], key).toContainEqual(by);
+        expect((await pathWordsOf(run.debate.runId)).map((path) => path.fate), name).toEqual(["HELD_UP", "HELD_UP", "HELD_UP"]);
+        continue;
+      }
       expect([...checks.keys()].map((key) => key.split(":")[0]), name).toEqual(["PATH_OUTCOME", "PATH_OUTCOME", "PATH_OUTCOME", "POST_COMPOSE_R9", "STORY"]);
       expect([...checks.values()], name).toEqual([...checks.keys()].map(() => [own]));
       expect((await pathWordsOf(run.debate.runId)).map((path) => path.fate), name).toEqual(["HELD_UP", "HELD_UP", "HELD_UP"]);

@@ -18,6 +18,7 @@ import {
   type PreviewGateSettings,
   type PreviewGateState,
   type PreviewProviderName,
+  type ProviderCallRequest,
   type ProviderGateway,
   type StructureRepairRoute
 } from "@debateai/providers";
@@ -115,6 +116,23 @@ export function targetCallSubjects(
  * gate are never stalled behind it. A rejection ends the call with that error, nothing sent and no slot taken. The wait
  * and the slot request both run in the caller's async context, whoever releases the wait.
  */
+/**
+ * A gateway behind one that holds a call back INSIDE its place in the lane (own-company-checks.ts, other-company-checkers.ts): the call
+ * leaves only while its debate still runs. A debate that pauses or loses its claim ends without waiting for the calls it holds; one that
+ * left afterwards would be bought again by the copy that goes on. Refused as the lane refuses a waiting call (CALL_LANE_STOPPED). A call
+ * made outside a lane (a step after the debate) is only asked `mayCall`.
+ */
+export function leavesWhileTheDebateRuns(provider: ProviderGateway, mayCall: () => void): ProviderGateway {
+  return Object.freeze({
+    async call(request: ProviderCallRequest) {
+      mayCall();
+      const held = heldLaneSlot.getStore();
+      return held === undefined ? provider.call(request)
+        : held.lane.runWithin(held.subject, { ...held.subject, priority: callPriorityOf(request.callSiteKey) }, () => provider.call(request));
+    }
+  });
+}
+
 export function laneGateway(input: Readonly<{
   lane: DebateCallLane;
   scheduler: CallScheduler;

@@ -387,7 +387,7 @@ import type { DebateShapeRunnerSettings } from "./debate-shape-boot.js";
 import type { EngineRunnerSettings } from "./engine-boot.js";
 import { CALL_LANE_HELD_BACK, CALL_LANE_STOPPED, type CallScheduler, type CallSubject, type CallTicket } from "./call-scheduler.js";
 import { createOrderedRecorder, createPartedOrderedRecorder, type OrderedRecorder } from "./ordered-recorder.js";
-import { laneGateway, type CallSubjectResolver } from "./call-lane-gateway.js";
+import { laneGateway, leavesWhileTheDebateRuns, type CallSubjectResolver } from "./call-lane-gateway.js";
 import { createPanelPathBatcher, panelPathGroupsOf, type PanelPathAnswer, type PanelPathBatcher } from "./panel-path-batch.js";
 import {
   assertFairInvestigator, engineFactsWithInvestigations, engineInvestigatedStatuses, engineInvestigationCandidates,
@@ -6708,7 +6708,7 @@ export class WalkingSkeletonRunner {
     const ownPanelRefs = new Set(ownChecks === null ? [] : run.discoveredPanel.map((member) => member.provider_ref));
     const guardedMaker = <T extends ConfiguredSeatMaker>(maker: T): T => {
       if (ownChecks === null || !ownPanelRefs.has(maker.providerRef)) return maker;
-      const provider = ownChecks.guarded(maker.providerRef, maker.provider);
+      const provider = ownChecks.guarded(maker.providerRef, leavesWhileTheDebateRuns(maker.provider, () => keepAlive.assertMayCall()));
       return Object.freeze({ ...maker, provider, judge: new Judge(provider) });
     };
     const configuredByProviderRef = new Map(this.#configuredMakers.map((maker) => [maker.providerRef, replayedMaker(guardedMaker(maker))] as const));
@@ -7305,7 +7305,7 @@ export class WalkingSkeletonRunner {
       const maker = onPanel ?? ((): ConfiguredSeatMaker => {
         const others = settings.oneCompanyOtherCheckers;
         const recordFirst = replayedMaker(Object.freeze({ ...configured!,
-          provider: others?.guarded(run.runId, providerRef, configured!.provider) ?? neverAsked(providerRef) }));
+          provider: others?.guarded(run.runId, providerRef, leavesWhileTheDebateRuns(configured!.provider, () => keepAlive.assertMayCall())) ?? neverAsked(providerRef) }));
         const laned = sitOutMaker(Object.freeze({ ...recordFirst, provider: outsideCallAsFailed(recordFirst.provider) }));
         const provider = others?.inTurn(providerRef, laned.provider) ?? laned.provider;
         return Object.freeze({ ...laned, provider,
