@@ -78,8 +78,8 @@ export async function writeAnswerVersion<Row extends Readonly<{ outcome: string 
     `CASE WHEN written.outcome = 'RECORDED' THEN core.record_path_result_part($${next},$${at},$${at + 1}::jsonb,$${at + 2}) END`;
   const sql = `WITH written AS MATERIALIZED (${writer.sql}), kept AS MATERIALIZED (SELECT written.*, `
     + `${partWhenRecorded(next + 1)} AS end_game, ${partWhenRecorded(next + 4)} AS notebook FROM written) SELECT kept.*, `
-    + "CASE WHEN kept.outcome = 'RECORDED' AND (kept.end_game <> 'RECORDED' OR kept.notebook <> 'RECORDED') "
-    + "THEN ('END_GAME_PARTS:' || kept.end_game || ',' || kept.notebook)::integer END AS refused FROM kept";
+    + "CASE WHEN kept.outcome = 'RECORDED' AND (kept.end_game IS DISTINCT FROM 'RECORDED' OR kept.notebook IS DISTINCT FROM 'RECORDED') "
+    + "THEN ('END_GAME_PARTS:' || COALESCE(kept.end_game, 'NONE') || ',' || COALESCE(kept.notebook, 'NONE'))::integer END AS refused FROM kept";
   try {
     return await withinPartSize(kept.version, kept, async () => (await pool.query<Row>(sql, [...writer.values, kept.runId,
       endGamePartOf(kept.version), JSON.stringify(kept.endGame.envelope), kept.endGame.attestation,
