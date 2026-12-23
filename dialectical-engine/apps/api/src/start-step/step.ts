@@ -6,7 +6,7 @@ import {
 } from "@debateai/contract";
 import type { FundingBasis, QuestionLanguage } from "@debateai/kernel";
 import {
-  START_STEP_TIMING, mapCombineStart, mapFitOwnPath, mapMergeStartLists, mapPlanStartAngles, mapRunStartLists, startCodeMenu, type MapCaller,
+  START_CALL_SITES, START_STEP_TIMING, mapCombineStart, mapFitOwnPath, mapMergeStartLists, mapPlanStartAngles, mapRunStartLists, startCodeMenu, type MapCaller,
   type MapAngle, type MapCallOutcome, type MapCallRequest, type MapSeat, type StartClock, type StartPlanned, type StartStepTiming
 } from "@debateai/map";
 import type { PreviewProviderTestConfig } from "@debateai/providers";
@@ -25,7 +25,7 @@ import {
   newStartTryRef, startCheckJudgedAsPublicText, startRefVersionOf, signStartCheck, signStartCombine, signStartList, signStartMenu, startCanonicalJson, startDigTryRefOf, startMembersHash,
   startTryRefOfCheck, verifyStartCheck, verifyStartMergeRequest, type StartCombineContext, type StartStepKey
 } from "./signing.js";
-import type { StartCallEnd, StartTransport } from "./transport.js";
+import { preStartKindOfCallSite, type StartCallEnd, type StartTransport } from "./transport.js";
 
 /**
  * V4 start step, Task 28 (spec 2026-11-03 §4.1; items ask-f7, ask-f9, read-f13; owner answers Q2 and Q8 of 4 Nov): THE STEP PORT AT
@@ -83,12 +83,15 @@ export type StartStepSettings = Readonly<{
   debateShapePolicy: DebateShapePolicy | null; previewConfig: PreviewProviderTestConfig | undefined; questionLanguage: QuestionLanguagePort | undefined;
 }>;
 
-/** What the AIs of a reading have given so far: its check, the planned angles, the lists, whether every list writer has ended, or why there is no list. */
-export type StartListsSoFar = Readonly<{ checkRef: string; angles: readonly MapAngle[]; lists: readonly SignedStartList[]; ended: boolean;
-  noneReason: StartStepNoneReason | null }>;
+/**
+ * What the AIs of a reading have given so far: its check, the planned angles, the lists, the numbers of those whose answer was paid and could
+ * not be used, whether every list writer has ended, or why there is no list.
+ */
+export type StartListsSoFar = Readonly<{ checkRef: string; angles: readonly MapAngle[]; lists: readonly SignedStartList[]; failed: readonly number[];
+  ended: boolean; noneReason: StartStepNoneReason | null }>;
 /** The same as the account's copy of the question holds it, with the person's answers to the clarifying questions. */
-export type StartListsKept = Readonly<{ checkRef: string; menu: boolean; angles: readonly MapAngle[] | null; lists: readonly SignedStartList[]; ended: boolean;
-  answers: readonly PurposeAnswer[] }>;
+export type StartListsKept = Readonly<{ checkRef: string; menu: boolean; angles: readonly MapAngle[] | null; lists: readonly SignedStartList[];
+  failed: readonly number[]; ended: boolean; answers: readonly PurposeAnswer[] }>;
 
 /** The copy the account keeps of the question being read, as the step uses it. Nothing here ever fails a reading. */
 export interface StartKeeper {
@@ -104,7 +107,8 @@ export interface StartKeeper {
 
 /**
  * DONE: its paths are there. UNREACHED: an AI could not be reached, and the reading waits for another try; whatever others gave is kept.
- * HELD: a call it needs was not sent, as its gate lets none of ours through now (gates.ts); no try of it was used. NOT_NOW: nothing was
+ * HELD: a call it needs was not sent, as its gate lets none of ours through now (gates.ts), or the person's own Next took the reading over;
+ * no try of it was used. NOT_NOW: nothing was
  * asked, for a reason that may pass (no room, the step off). LEFT: what is missing is for the person's own Next.
  */
 export type StartResumed = "DONE" | "UNREACHED" | "HELD" | "NOT_NOW" | "LEFT";
@@ -118,7 +122,9 @@ export interface StartStepPort {
   lists(input: StartListsInput, emit: (e: StartListsEvent) => void, signal: AbortSignal, keeper?: StartKeeper): Promise<void>;
   /**
    * A reading that stopped goes on from the account's copy, with no page: resolved at its end, with how it went. Every call it makes goes
-   * through `gates`, one at a time through each, so its lists come one after another and are put together once all of them are in.
+   * through `gates`, one at a time through each, so its lists come one after another. The reading has no time of its own: each list has as
+   * long as its call takes, and they are put together once every one of them is in or its answer could not be used. The person's own Next in
+   * the middle of it takes it over (takeOver).
    */
   resume(input: StartListsInput, keeper: StartKeeper, gates: StartPassGates): Promise<StartResumed>;
   /** The models a reading on this plan asks now, the one that puts the lists together among them; none: the step is off, or has no seat. */
@@ -174,33 +180,48 @@ type Prepared = { readonly at: number; readonly tryRef: string; readonly planned
 /** Step 4b: one reading's events, in order, from its first to its end, and who is listening while it runs. */
 type Reading = { readonly key: string; readonly createdAt: number; firstAt: number | null; readonly events: StartListsEvent[]; bytes: number;
   answeredNone: boolean; ended: boolean; inBook: boolean;
-  /** Who is listening: the page that asked (PAGE, which asks for the merge itself), one that came back (JOINED), or the server alone. */
-  readonly listeners: Map<(event: StartListsEvent) => void, Listener>;
+  /** The server began it by itself (resume), and whether the person's own Next has taken it over since: nothing more is asked or told here. */
+  readonly byServer: boolean; takenOver: boolean;
+  readonly seats: readonly MapSeat[];
+  /** The words it was planned from, once it has them. */
+  entry: Prepared | null;
+  readonly listeners: Set<Hearing>;
   /** The latest asker's way to the account's copy, and the angles once they are planned. */
   keeper: StartKeeper | null; angles: readonly MapAngle[];
   /** What was asked, for the step's own merge; null once that is over (release). */
   input: StartListsInput | null;
   readonly calls: Calls;
+  /** The lists of it whose answer was paid and could not be used before this process read it. */
+  failed: readonly number[];
   /** The step's own merge of it (putTogether), one at a time, and how the last one went. */
   own: Promise<unknown> | null; ownEnded: StartResumed | null;
   /** What the calls of a reading the server took up by itself go through; null for one a person asked for. */
   gates: StartPassGates | null };
+/** Who is listening: the page that asked (PAGE, which asks for the merge itself), one that came back (JOINED), or the server alone. */
 type Listener = "PAGE" | "JOINED" | "SERVER";
+type Hearing = { readonly as: Listener; in: Reading; hear(event: StartListsEvent): void; stop(): void };
 /**
- * How the calls ended: `paid`, an AI answered and it counted, `unusable` those of them whose answer could not be used; `unreached`, no answer
- * came and nothing was spent; `held`, those not sent, or still waiting for their turn (gates.ts); `running`, those sent and not ended.
+ * How each call went, by its call site. HELD: not sent, or still waiting for its turn (gates.ts). RUNNING: sent, and not ended. IN: answered,
+ * and it counted. FAILED: the same, and the answer could not be used. UNREACHED: no answer came and nothing was spent. `outcome`: of one
+ * that was sent.
  */
-type Calls = { paid: number; unusable: number; unreached: number; held: number; running: number };
-const noCalls = (): Calls => ({ paid: 0, unusable: 0, unreached: 0, held: 0, running: 0 });
+type Call = { how: "HELD" | "RUNNING" | "IN" | "FAILED" | "UNREACHED"; outcome: Promise<MapCallOutcome<unknown>> | null };
+type Calls = Map<string, Call>;
+const anyCall = (calls: Calls, ...hows: readonly Call["how"][]): boolean => [...calls.values()].some((call) => hows.includes(call.how));
 /** Nobody listens but the server itself. */
-const alone = (reading: Reading): boolean => [...reading.listeners.values()].every((one) => one === "SERVER");
-/**
- * A list is missing that is worth asking for later: it was held, or its AI could not be reached and nobody waits. Not once an answer was paid
- * and could not be used, or has not come in the lists' time: that one would be bought again with it.
- */
-const waitsForLists = (reading: Reading): boolean => {
-  const { unusable, unreached, held, running } = reading.calls;
-  return unusable === 0 && !(reading.gates !== null && running > 0) && (held > 0 || (unreached > 0 && alone(reading)));
+const alone = (reading: Reading): boolean => [...reading.listeners].every((one) => one.as === "SERVER");
+/** A list is missing that is worth asking for later: it was held, or its AI could not be reached and nobody waits (or the server asked by itself). */
+const waitsForLists = (reading: Reading): boolean => anyCall(reading.calls, "HELD")
+  || (anyCall(reading.calls, "UNREACHED") && (reading.gates !== null || alone(reading)));
+const listNoOf = (callSiteKey: string): number | null => preStartKindOfCallSite(callSiteKey) === "LIST" ? Number(callSiteKey.split(":").at(-1)) : null;
+/** The lists that were paid and are not asked for again: their answer could not be used, or (at the end) has not come in the lists' time. */
+const failedOf = (reading: Reading, atEnd = false): readonly number[] => [...new Set([...reading.failed, ...[...reading.calls].flatMap(([site, call]) =>
+  call.how === "FAILED" || (atEnd && call.how === "RUNNING") ? listNoOf(site) ?? [] : [])])].sort((a, b) => a - b);
+/** What a reading has given so far, from its events; null before its check passed. */
+const givenOf = (reading: Reading): Readonly<{ checkRef: string; lists: readonly SignedStartList[] }> | null => {
+  const checked = reading.events.find((event) => event.event === "check");
+  return checked?.event !== "check" ? null : { checkRef: checked.data.check_ref,
+    lists: Object.freeze(reading.events.flatMap((event) => event.event === "list" || event.event === "late_list" ? [event.data.list] : [])) };
 };
 
 /** A page that heard the cut asks for the merge at once; when none has asked by then it is gone, and the step puts the lists together. */
@@ -306,34 +327,40 @@ export function createStartStep(deps: Readonly<{
         } });
       } });
     if (calls === undefined) return callerWith(() => undefined);
-    const counted = async <T>(request: MapCallRequest<T>): Promise<Readonly<{ value: MapCallOutcome<T>; answered: boolean }>> => {
-      let paid = false;
-      let usable = false;
-      calls.running += 1;
-      try {
-        const value = await callerWith(() => { paid = true; }).call(request);
-        usable = value.kind === "OK";
-        return { value, answered: paid || usable };
-      } finally {
-        calls.running -= 1;
-        if (!paid && !usable) calls.unreached += 1;
-        else {
-          calls.paid += 1;
-          if (!usable) calls.unusable += 1;
+    const counted = <T>(request: MapCallRequest<T>): Promise<Readonly<{ value: MapCallOutcome<T>; answered: boolean }>> => {
+      const mine: Call = { how: "RUNNING", outcome: null };
+      calls.set(request.callSiteKey, mine);
+      const sent = (async () => {
+        let paid = false;
+        let usable = false;
+        try {
+          const value = await callerWith(() => { paid = true; }).call(request);
+          usable = value.kind === "OK";
+          return { value, answered: paid || usable };
+        } finally {
+          mine.how = usable ? "IN" : paid ? "FAILED" : "UNREACHED";
         }
-      }
+      })();
+      mine.outcome = sent.then(({ value }) => value, (): MapCallOutcome<T> => ({ kind: "FAILED", code: "START_STEP_CALL_THREW" }));
+      return sent;
     };
     return Object.freeze({ async call<T>(request: MapCallRequest<T>): Promise<MapCallOutcome<T>> {
       if (through === undefined) return (await counted(request)).value;
       const { gates, queue, wanted } = through;
-      calls.held += 1;
-      const asked = await gates.call(startModelOfSeat(request.seat.aiRef), { queue, wanted, send: () => {
-        calls.held -= 1;
-        return counted(request);
-      } });
+      calls.set(request.callSiteKey, { how: "HELD", outcome: null });
+      const asked = await gates.call(startModelOfSeat(request.seat.aiRef), { queue, wanted, send: () => counted(request) });
       return asked === "HELD" ? HELD_CALL : asked.value;
     } });
   };
+  /** The person's own reading over the calls of the one it took over: a call the server had sent is waited for, and sent again only when it reached nobody. */
+  const goingOn = (caller: MapCaller, theirs: Calls, mine: Calls): MapCaller => Object.freeze({ async call<T>(request: MapCallRequest<T>): Promise<MapCallOutcome<T>> {
+    const sent = theirs.get(request.callSiteKey);
+    if (sent === undefined || sent.outcome === null) return caller.call(request);
+    mine.set(request.callSiteKey, sent);
+    // The same call in every way: the same reading's angles, dealt to the same seats.
+    const value = await sent.outcome as MapCallOutcome<T>;
+    return sent.how === "UNREACHED" ? caller.call(request) : value;
+  } });
   const newMenuId = deps.newMenuId ?? ((): string => randomBytes(16).toString("base64url"));
 
   // Task 29: the step's own clock for the deadlines of step 2 (the map's merge, combine and fit have none; wave-3 note a).
@@ -343,11 +370,19 @@ export function createStartStep(deps: Readonly<{
     const timer = setTimeout(done, Math.max(0, ms));
     signal.addEventListener("abort", done, { once: true });
   });
-  /** A signal that aborts `ms` from now, unless stopped first: the map then stops waiting; the call it asked runs on and counts. */
-  const deadlineAfter = (ms: number): Readonly<{ signal: AbortSignal; stop(): void }> => {
+  /**
+   * A signal that aborts `ms` from now, unless stopped first: the map then stops waiting; the call it asked runs on and counts. While
+   * `nobodyWaits`, it does not abort, and is asked again as long after.
+   */
+  const deadlineAfter = (ms: number, nobodyWaits: () => boolean = () => false): Readonly<{ signal: AbortSignal; stop(): void }> => {
     const deadline = new AbortController();
     const over = new AbortController();
-    void sleep(ms, over.signal).then(() => { if (!over.signal.aborted) deadline.abort(); });
+    const wait = (): void => { void sleep(ms, over.signal).then(() => {
+      if (over.signal.aborted) return;
+      if (nobodyWaits()) wait();
+      else deadline.abort();
+    }); };
+    wait();
     return Object.freeze({ signal: deadline.signal, stop: () => { over.abort(); } });
   };
   /** `work` raced with `ms`: its answer, or DEADLINE (the work is never stopped: it runs on and counts, Calls item 8). */
@@ -364,6 +399,8 @@ export function createStartStep(deps: Readonly<{
   /** The first merge of each reading (firstMergeKeyOf): the one a page asked for, and the one the step made itself (putTogether). */
   const firstMerges = new Map<string, Kept<StartMergeResponse>>();
   const ownMerges = new Map<string, Kept<StartMergeResponse>>();
+  /** The step's own merges a page has asked for, and waits for now. */
+  const awaited = new Set<string>();
   const firstMergeKeyOf = (input: Readonly<{ ownerScope: string; planKey: string; question_line: string; reading_level: string }>, checkRef: string): string | null => {
     const tryRef = startTryRefOfCheck(deps.key, input.ownerScope, checkRef);
     return tryRef === null ? null : keyOf([input.ownerScope, input.planKey, input.question_line, input.reading_level, tryRef]);
@@ -399,13 +436,14 @@ export function createStartStep(deps: Readonly<{
    * menu, and a merged menu the contract refuses is a failed merge too (the other lists stay with the page for its late merge, Task 71).
    * A late one, raced with `lateMergeDeadlineMs`: past it none DEADLINE; the menu so far back unchanged, or a menu the contract refuses,
    * none UNREADABLE. Only a menu the contract accepts is signed and sent, as it parsed (what Start reads back), with the reading's version.
+   * One the step makes itself is waited for as long as nobody waits for it, so that an answer that is paid is used.
    */
-  const mergeOnce = async (input: StartMergeInput, verified: MergeVerified, caller: MapCaller, seat: MapSeat | null): Promise<StartMergeResponse> => {
+  const mergeOnce = async (input: StartMergeInput, verified: MergeVerified, caller: MapCaller, seat: MapSeat | null, nobodyWaits?: () => boolean): Promise<StartMergeResponse> => {
     const startedAt = now();
     const { lock, lists, prior, readingVersion } = verified;
     const language = Object.freeze({ code: lock.language.code, name: lock.language.name });
     const menuId = prior?.menu_id ?? newMenuId();
-    const deadline = deadlineAfter(prior === null ? timing.mergeDeadlineMs : timing.lateMergeDeadlineMs);
+    const deadline = deadlineAfter(prior === null ? timing.mergeDeadlineMs : timing.lateMergeDeadlineMs, nobodyWaits);
     let made: Awaited<ReturnType<typeof mapMergeStartLists>>;
     try {
       made = await mapMergeStartLists({ questionLine: input.question_line, languageName: language.name, languageTag: language.code,
@@ -458,8 +496,8 @@ export function createStartStep(deps: Readonly<{
     const oldest = book.values().next().value;
     if (oldest !== undefined) unbook(oldest);
   };
-  /** Kept `serverCacheTtlMs` from its first event (a reading with none yet, from its start). */
-  const live = (reading: Reading, at: number): boolean => at - (reading.firstAt ?? reading.createdAt) < timing.serverCacheTtlMs;
+  /** Kept `serverCacheTtlMs` from its first event (a reading with none yet, from its start); one the server makes by itself, also until its end. */
+  const live = (reading: Reading, at: number): boolean => (reading.byServer && !reading.ended) || at - (reading.firstAt ?? reading.createdAt) < timing.serverCacheTtlMs;
   const prune = (at: number): void => {
     for (const reading of [...book.values()]) if (!live(reading, at)) unbook(reading);
     for (const [key, entry] of prepared) if (at - entry.at >= timing.serverCacheTtlMs) prepared.delete(key);
@@ -486,17 +524,12 @@ export function createStartStep(deps: Readonly<{
     const { keeper } = reading;
     if (keeper === null) return;
     const ended = atEnd && !waitsForLists(reading);
-    let checkRef: string | null = null;
-    let noneReason: StartStepNoneReason | null = null;
-    const lists: SignedStartList[] = [];
-    for (const event of reading.events) {
-      if (event.event === "check") checkRef = event.data.check_ref;
-      else if (event.event === "list" || event.event === "late_list") lists.push(event.data.list);
-      else if (event.event === "none") noneReason = event.data.reason;
-    }
-    if (checkRef === null || (noneReason === "NOT_ASKED" && atEnd)) return;
+    const given = givenOf(reading);
+    const missing = reading.events.find((event) => event.event === "none");
+    const noneReason = missing?.event === "none" ? missing.data.reason : null;
+    if (given === null || (noneReason === "NOT_ASKED" && atEnd)) return;
     try {
-      keeper.lists(Object.freeze({ checkRef, angles: reading.angles, lists: Object.freeze(lists), ended, noneReason: ended ? noneReason : null }));
+      keeper.lists(Object.freeze({ ...given, angles: reading.angles, failed: failedOf(reading, atEnd), ended, noneReason: ended ? noneReason : null }));
     } catch {
       // Keeping it is the route's; the reading goes on either way.
     }
@@ -517,7 +550,7 @@ export function createStartStep(deps: Readonly<{
     if (first === null || lists.length === 0 || keptIn(firstMerges, first) !== null) return;
     if (reading.own !== null && !(again && (reading.ownEnded === "UNREACHED" || reading.ownEnded === "HELD" || reading.ownEnded === "NOT_NOW"))) return;
     // No AI could be reached just now: not one more is tried, and the lists wait for the others. The server's own pass waits for each of them.
-    if (gates === null ? alone(reading) && calls.unreached > 0 && calls.paid === 0 : waitsForLists(reading)) return;
+    if (gates === null ? alone(reading) && anyCall(calls, "UNREACHED") && !anyCall(calls, "IN", "FAILED") : waitsForLists(reading)) return;
     reading.ownEnded = null;
     reading.own = keep(ownMerges, first, (async (): Promise<StartMergeResponse> => {
       const nothing = (how: StartResumed): StartMergeResponse => {
@@ -530,11 +563,12 @@ export function createStartStep(deps: Readonly<{
       if (crisisCheckTexts([input.question_line, ...copy.answers.map((given) => given.answer)])) return nothing("LEFT");
       if (!await keeper.mayAsk()) return nothing("NOT_NOW");
       const { ownerRef, ownerScope, planKey, settingsVersion, funding, question_line, reading_level } = input;
-      const merging = noCalls();
+      const merging: Calls = new Map();
       const asked = await mergeOf({ ownerRef, ownerScope, planKey, settingsVersion, funding, question_line, reading_level, check_ref: checkRef, lists,
-        ...(copy.answers.length === 0 ? {} : { clarify: { answers: [...copy.answers] } }) }, { calls: merging, waits: () => alone(reading), gates });
+        ...(copy.answers.length === 0 ? {} : { clarify: { answers: [...copy.answers] } }) }, { calls: merging, waits: () => alone(reading) && !awaited.has(first), gates });
       const answer = typeof asked === "function" ? await asked() : asked;
-      reading.ownEnded = answer.source !== "NONE" ? "DONE" : merging.unreached > 0 ? "UNREACHED" : merging.held > 0 ? "HELD" : merging.paid > 0 ? "LEFT" : "NOT_NOW";
+      reading.ownEnded = answer.source !== "NONE" ? "DONE" : anyCall(merging, "UNREACHED") ? "UNREACHED" : anyCall(merging, "HELD") ? "HELD"
+        : anyCall(merging, "IN", "FAILED") ? "LEFT" : "NOT_NOW";
       if (answer.source !== "NONE") keeper.menu(checkRef, answer.menu);
       return answer;
     })().catch(() => {
@@ -559,10 +593,10 @@ export function createStartStep(deps: Readonly<{
     if (kept.event === "list" || kept.event === "late_list" || kept.event === "end") tellKeeper(reading, kept.event === "end");
     if (kept.event === "cut" && reading.keeper !== null) {
       // Before a page that came back is told the cut, so that its question about the merge finds one.
-      if ([...reading.listeners.values()].includes("PAGE")) void sleep(PAGE_MERGES_WITHIN_MS, runsOn()).then(() => { putTogether(reading); });
+      if ([...reading.listeners].some((one) => one.as === "PAGE")) void sleep(PAGE_MERGES_WITHIN_MS, runsOn()).then(() => { putTogether(reading); });
       else putTogether(reading);
     }
-    for (const listener of [...reading.listeners.keys()]) listener(kept);
+    for (const one of [...reading.listeners]) one.hear(kept);
     if (kept.event === "end") {
       reading.ended = true;
       if (reading.answeredNone) unbook(reading);
@@ -578,28 +612,53 @@ export function createStartStep(deps: Readonly<{
     if (signal.aborted) return;
     // A page that came back after the cut: the page that heard it may have gone before it asked for the merge.
     if (as !== "PAGE" && reading.events.some((event) => event.event === "cut")) putTogether(reading, as === "SERVER");
-    for (const event of reading.events) emit(event);
+    // The check and each list once, also when the reading is taken over and tells them again.
+    const heard = new Set<number>();
+    const tellOnce = (event: StartListsEvent): void => {
+      const no = event.event === "check" ? 0 : event.event === "list" || event.event === "late_list" ? event.data.list.list.list_no : null;
+      if (no !== null && heard.has(no)) return;
+      if (no !== null) heard.add(no);
+      emit(event);
+    };
+    for (const event of reading.events) tellOnce(event);
     if (reading.ended) return;
     await new Promise<void>((resolve, reject) => {
       const stop = (): void => {
-        reading.listeners.delete(listener);
+        hearing.in.listeners.delete(hearing);
         signal.removeEventListener("abort", stop);
         resolve();
       };
-      const listener = (event: StartListsEvent): void => {
+      const hearing: Hearing = { as, in: reading, stop, hear: (event) => {
         if (signal.aborted) return;
         try {
-          emit(event);
+          tellOnce(event);
         } catch (failure) {
           stop();
           reject(failure instanceof Error ? failure : new Error(String(failure)));
           return;
         }
         if (event.event === "end") stop();
-      };
-      reading.listeners.set(listener, as);
+      } };
+      reading.listeners.add(hearing);
       signal.addEventListener("abort", stop, { once: true });
     });
+  };
+  const forget = (entry: Prepared | null): void => { for (const [key, one] of prepared) if (one === entry) prepared.delete(key); };
+  /**
+   * The person's own Next, for a reading the server makes by itself and has not all of: the person's goes on from what this one has, at once and
+   * with every call it still needs beside the others. Here nothing more is asked or told; a call already sent is the person's to wait for
+   * (goingOn), and one that had not been sent is theirs to send. A page that came back meanwhile hears the person's from now on.
+   */
+  const takeOver = (theirs: Reading): StartListsKept | null => {
+    const given = givenOf(theirs);
+    unbook(theirs);
+    theirs.takenOver = true;
+    theirs.ended = true;
+    release(theirs);
+    if (theirs.calls.get(START_CALL_SITES.angles)?.how === "HELD") forget(theirs.entry);
+    for (const one of [...theirs.listeners]) if (one.as === "SERVER") one.stop();
+    return given === null ? null : Object.freeze({ ...given, menu: false, angles: theirs.angles.length === 0 ? null : theirs.angles, failed: failedOf(theirs),
+      ended: false, answers: [] });
   };
 
   /** The language step: a lock, the offer to answer (an `end LANGUAGE_CHOICE`), or a refused choice. It never throws. */
@@ -654,11 +713,14 @@ export function createStartStep(deps: Readonly<{
     // Everyone has gone before the lists start (Back to new words, the page closed while the planner reads), and the account keeps no copy
     // of the question: the calls already started finish and count, and nothing new starts. The reading ends none, so it is not kept; the
     // planner and the check stay for the same words.
+    reading.entry = entry;
+    reading.failed = have?.failed ?? [];
     tellKeeper(reading, false);
     const planned = await entry.planned;
-    if (planned.fallback && alone(reading) && reading.calls.unreached + reading.calls.held > 0 && reading.calls.paid === 0) {
+    if (reading.takenOver) return;
+    if (planned.fallback && alone(reading) && anyCall(reading.calls, "UNREACHED", "HELD") && !anyCall(reading.calls, "IN", "FAILED")) {
       // The first AI could not be reached (or not asked) and nobody waits: the plan is asked for again later, and no list is written from the fixed angles.
-      for (const [key, one] of prepared) if (one === entry) prepared.delete(key);
+      forget(entry);
       for (const event of none("NOT_ASKED")) publish(reading, event);
       return;
     }
@@ -670,10 +732,16 @@ export function createStartStep(deps: Readonly<{
     }
     // Step 8: the lists, streamed. The planner's record is the run's own (result.calls); nothing here records it again. In STREAM a run
     // with no list tells its cut (0) at its return: no cut frame is ever sent before `none NO_LISTS`.
+    let failedTold = reading.failed.length;
     const result = await mapRunStartLists({ questionLine: input.question_line, languageName: lock.language.name, languageTag: lock.language.code,
       readingLevel: input.reading_level, seats, planner, caller, ...withClock, signal: runsOn(), cut: reading.gates === null ? "STREAM" : "WAIT_ALL", planned: entry.planned,
-      ...(have === null ? {} : { have: { lists: have.lists.map((one) => one.list), ended: have.ended } }),
-      onSeatDone: (answered, of) => { publish(reading, { event: "progress", data: { answered, of } }); },
+      ...(have === null ? {} : { have: { lists: have.lists.map((one) => one.list), ended: have.ended, failed: have.failed } }), capped: !reading.byServer,
+      onSeatDone: (answered, of) => {
+        publish(reading, { event: "progress", data: { answered, of } });
+        const failed = failedOf(reading).length;
+        if (failed > failedTold) tellKeeper(reading, false);
+        failedTold = failed;
+      },
       onList: (list, late) => {
         const signed = have?.lists.find((one) => one.list.list_no === list.list_no)
           ?? Object.freeze({ list, ref: signStartList(deps.key, { ...binding, list }) });
@@ -804,7 +872,8 @@ export function createStartStep(deps: Readonly<{
     if (already !== null) return already;
     const through: Through | undefined = own === undefined || own.gates === null ? undefined : { gates: own.gates, queue: false, wanted: () => true };
     const answer = keep(merges, key, mergeOnce(input, verified, callerOf(transport, config, input, startTryRefOfCheck(deps.key, input.ownerScope, input.check_ref), own?.calls, through),
-      haikuOf(transport)).then((made) => made.source === "CODE" && own !== undefined && (own.calls.held > 0 || (own.calls.unreached > 0 && own.waits())) ? noneOf("TRANSPORT") : made)
+      haikuOf(transport), own?.waits).then((made) => made.source === "CODE" && own !== undefined && (anyCall(own.calls, "HELD") || (anyCall(own.calls, "UNREACHED") && own.waits()))
+      ? noneOf("TRANSPORT") : made)
       .catch(() => noneOf("TRANSPORT")));
     const first = verified.prior === null ? firstMergeKeyOf(input, input.check_ref) : null;
     if (first !== null) {
@@ -865,7 +934,8 @@ export function createStartStep(deps: Readonly<{
       input.textGoesPublic ? "PUBLIC_TEXT" : "PRIVATE",
       input.question_language_choice?.choice ?? "-", input.question_language_choice?.original_question_line ?? input.question_line]);
     const kept = book.get(key);
-    if (kept !== undefined) {
+    const theirs = kept !== undefined && as === "PAGE" && kept.byServer && !kept.ended ? kept : null;
+    if (kept !== undefined && theirs === null) {
       timed("REUSED", now());
       if (keeper !== undefined && kept.input !== null) kept.keeper = keeper;
       if (as === "SERVER") kept.gates = gates;
@@ -874,21 +944,38 @@ export function createStartStep(deps: Readonly<{
     }
     if (as === "JOINED") return answer(none("NOT_ASKED"));
     // Task 57c: every call of the reading is charged to its try. Task 57d: the try is the prepared words' random id (read picks it).
-    const calls = noCalls();
+    const calls: Calls = new Map();
     const through: Through | undefined = gates === null ? undefined : { gates, queue: true, wanted: () => !reading.ended };
-    const callerFor = (tryRef: string): MapCaller => callerOf(transport, config, input, tryRef, calls, through);
-    const reading: Reading = { key, createdAt: at, firstAt: null, events: [], bytes: 0, answeredNone: false, ended: false, inBook: true,
-      listeners: new Map(), keeper: keeper ?? null, angles: [], input, calls, own: null, ownEnded: null, gates };
+    /** The calls of the reading this one goes on from (takeOver). */
+    let theirCalls: Calls | null = null;
+    const callerFor = (tryRef: string): MapCaller => {
+      const mine = callerOf(transport, config, input, tryRef, calls, through);
+      return theirCalls === null ? mine : goingOn(mine, theirCalls, calls);
+    };
+    const reading: Reading = { key, createdAt: at, firstAt: null, events: [], bytes: 0, answeredNone: false, ended: false, inBook: true, byServer: as === "SERVER",
+      takenOver: false, seats: theirs?.seats ?? seats, entry: null, listeners: new Set(), keeper: keeper ?? null, angles: [], input, calls, failed: [], own: null,
+      ownEnded: null, gates };
+    const soFar = theirs === null ? null : takeOver(theirs);
+    for (const one of theirs?.listeners ?? []) {
+      one.in = reading;
+      reading.listeners.add(one);
+    }
     book.set(key, reading);
     while (book.size > START_LISTS_REUSE.entries) oldestOut();
     const listening = listen(reading, emit, signal, as);
     void (async () => {
-      const from = keeper === undefined ? null : readFromOf(input, await keeper.kept().catch(() => null));
+      const from = soFar !== null ? readFromOf(input, soFar) : keeper === undefined ? null : readFromOf(input, await keeper.kept().catch(() => null));
+      if (reading.takenOver) return;
+      if (theirs !== null && soFar !== null && from !== null) {
+        theirCalls = theirs.calls;
+        const plan = theirCalls.get(START_CALL_SITES.angles);
+        if (plan !== undefined && plan.how !== "HELD") calls.set(START_CALL_SITES.angles, plan);
+      }
       if (from === null && as === "SERVER") {
         for (const event of none("NOT_ASKED")) publish(reading, event);
         return;
       }
-      await read(reading, { input, from, seats, planner, callerFor, questionCheck, language });
+      await read(reading, { input, from, seats: reading.seats, planner: reading.seats[0] ?? planner, callerFor, questionCheck, language });
     })().catch(() => {
       for (const event of none("TRANSPORT")) publish(reading, event);
     });
@@ -904,6 +991,7 @@ export function createStartStep(deps: Readonly<{
     async resume(input, keeper, gates) {
       const reading = await listsFor(input, () => undefined, runsOn(), keeper, "SERVER", gates);
       if (reading === undefined) return "NOT_NOW";
+      if (reading.takenOver) return "HELD";
       // An AI may have answered after the others could not be reached at the cut.
       if (reading.own === null) putTogether(reading);
       await reading.own;
@@ -911,7 +999,7 @@ export function createStartStep(deps: Readonly<{
       // What is missing is asked for from the account's copy the next time, never told again from here as if this were all of it.
       unbook(reading);
       const how = reading.ownEnded ?? (waitsForLists(reading) ? "HELD" : "LEFT");
-      return how === "HELD" && reading.calls.unreached > 0 ? "UNREACHED" : how;
+      return how === "HELD" && anyCall(reading.calls, "UNREACHED") ? "UNREACHED" : how;
     },
     async asks({ planKey, settingsVersion }) {
       const { transport } = deps;
@@ -936,7 +1024,9 @@ export function createStartStep(deps: Readonly<{
       // The lists the step put together itself (putTogether) are that reading's one first merge, also for a page that asks now.
       const first = input.prior_menu === undefined ? firstMergeKeyOf(input, input.check_ref) : null;
       const own = first === null ? null : keptIn(ownMerges, first);
+      if (first !== null && own !== null) awaited.add(first);
       const made = own === null ? null : await own;
+      if (first !== null) awaited.delete(first);
       if (made !== null && made.source !== "NONE") return made;
       if (input.join_only === true) return (first === null ? null : keptIn(firstMerges, first)) ?? noneOf("NOT_ASKED");
       return signal.aborted ? noneOf("NOT_ASKED") : asked();

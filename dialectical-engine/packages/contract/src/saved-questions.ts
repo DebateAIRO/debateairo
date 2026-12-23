@@ -56,12 +56,14 @@ export const SavedQuestionIdSchema = z.uuid().refine((id) => id === id.toLowerCa
 
 /**
  * How far a reading with no paths yet has come, as the server keeps it for itself: the angles its first AI planned (what a list still to
- * be written is written from; none yet: it had not answered), whether every list writer has ended, and when the server last had something
- * of it to keep. Only the server writes it, and it goes once the paths are there.
+ * be written is written from; none yet: it had not answered), whether every list writer has ended, which of them answered something that
+ * could not be used (paid, so not asked again), and when the server last had something of it to keep. Only the server writes it, and it goes
+ * once the paths are there.
  */
 export const SavedQuestionUnfinishedSchema = z.object({
   angles: z.array(StartAngleSchema.extend({ label: z.string().min(1).max(650), focus: z.string().min(1).max(2_000) })).max(L.anglesMax),
   lists_ended: z.boolean(),
+  lists_failed: z.array(z.number().int().min(1).max(L.listsMax)).max(L.listsMax).optional(),
   at: z.iso.datetime()
 }).strict();
 

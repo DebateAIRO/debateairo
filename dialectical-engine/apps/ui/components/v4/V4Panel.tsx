@@ -44,6 +44,8 @@ import { V4KeepPrivateBox } from "@/components/v4/V4KeepPrivateBox";
 import { V4TypedTextNote } from "@/components/v4/V4TypedTextNote";
 import type { DigBriefWide } from "@/lib/v4/digBriefWide";
 import { closeDigKept, digBoxKey, digWordsOf, keepDigWords, reopenedDigBox, reopensDigBox, useDigKeptVersion } from "@/lib/v4/digKept";
+import type { DigTypedWords } from "@/lib/v4/digUndo";
+import type { ReadPageAgain } from "@/lib/v4/pageRedraw";
 import { openPointPathOf, type DigBriefRequest } from "@debateai/contract";
 import {
   branchIsTheirs,
@@ -183,6 +185,10 @@ type PanelProps = Readonly<{
   openBrief?: Readonly<{ place: string; at: number }> | null;
   /** The block answered `openBrief`: the page clears it, so a block drawn again later does not open the brief again for the same press. */
   onBriefOpened?: () => void;
+  /** A brief was refused because this map of a public debate is out of date: the page reads it again and redraws (useDigQueue onPageChanged). */
+  onPageChanged?: ReadPageAgain;
+  /** The redrawn map no longer holds the place that brief was for: the reason, for the site's note, with what was typed in it. */
+  onBriefLeftBehind?: (target: DigTarget, message: string, typed: readonly DigTypedWords[]) => void;
   digBusy: boolean;
   /**
    * V4 screen review (3 Nov 2026), report-d2: while the report waits for digs or is written, every dig button here rests
@@ -805,6 +811,8 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
           {...((wide) => (wide === undefined ? {} : { wide }))(panel.digBriefWide?.(props.target))}
           refusalWords="MAP"
           {...(keptAt === undefined ? {} : { keptAt })}
+          {...(panel.onPageChanged === undefined ? {} : { onPageChanged: panel.onPageChanged })}
+          onLeftBehind={(message, typed) => panel.onBriefLeftBehind?.(props.target, message, typed)}
           onStart={(choice) => {
             // Focus goes back to the dig button, as after a press of it: the dig's note returns focus there after an Undo.
             refocus.current = true;

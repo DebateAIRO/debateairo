@@ -212,4 +212,24 @@ describe("a reload with a public debate's dig box open", () => {
     expect(view().value).toBe("Towns differ.");
     expect(asked()).toBe(2);
   });
+
+  it.each([["another question is open there now", "PUBLIC_DIG_QUESTION_CHANGED", 2], ["the dig above is gone", "PUBLIC_DIG_PARENT_GONE", 1]] as const)(
+    "Start is refused as %s: the person's words stay, and a brief is written again only for another question", async (_name, cause, written) => {
+      lane.submit = vi.fn(async () => ({ kind: "REFUSED", message: "Not now.", pageChanged: { cause } }));
+      await mount();
+      await openBox();
+      await write("Towns differ.");
+      vi.setSystemTime(Date.now() + 11 * 60_000);
+      server.restarted();
+      await click(box()!.querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
+      await wait(DIG_UNDO_MS + 400);
+      expect(lane.submit).toHaveBeenCalledTimes(1);
+      // Nothing is asked under the person's hands.
+      expect(asked()).toBe(1);
+      expect(view().value).toBe("Towns differ.");
+      await click(box()!.querySelector<HTMLButtonElement>("[data-dig-brief-cancel]")!);
+      await click(host!.querySelector<HTMLButtonElement>("[data-public-panel] [data-public-dig-open]")!);
+      expect(asked()).toBe(written);
+      expect(view().value).toBe("Towns differ.");
+    });
 });

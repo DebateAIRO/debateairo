@@ -5,16 +5,18 @@ import { previewModelRow, type PreviewGateName, type PreviewGateState, type Prev
  * never reached its vendor, and five of them with no answer in between stop it until the Owner opens it by hand. So the server's own calls
  * may never be what stops one. Three rules, over every question of every pass:
  *
- *  1. Before each call its gate is asked for its own count: a gate that is stopped, whose window is shut, whose count is above zero, or that
- *     does not answer gets no call. The count is the gate's, so it holds across questions, passes, restarts and servers.
- *  2. One call at a time through one gate, in this process: two beside each other could both fail, and count twice.
+ *  1. Before each call its gate is asked for its own count: a gate that is stopped, whose window is shut, that has counted, or that does not
+ *     answer gets no call. The count is the gate's, so it holds across questions, passes, restarts and servers. One exception, as only an
+ *     answered call sets a count back and at night there may be nobody else's: GATE_TRIES.
+ *  2. One call at a time through one gate: two beside each other could both fail, and count twice. The passes of all the site's servers are
+ *     made one at a time (resume.ts), and a pass whose turn is over sends nothing more.
  *  3. The first call of a pass that is not answered ends the pass: nothing more is sent to any vendor.
  *
- * So between two answered calls of a gate this adds one to its count at the most, and nothing to a count that is not zero.
+ * So between two answered calls of a gate this adds two to its count at the most, and nothing to a count of two or more.
  */
 export interface StartGates {
-  /** The rules for one pass. */
-  pass(): StartPassGates;
+  /** The rules for one pass; `mine`: whether it is still this pass's turn. */
+  pass(mine?: () => boolean): StartPassGates;
 }
 export type StartGateCall<T> = Readonly<{
   /** Whether it waits for its turn at the gate, or is held when another of our calls is there. */
@@ -34,25 +36,43 @@ export interface StartPassGates {
 }
 
 /** A gate answers its state from a reading up to a second old; this long after a call of ours has ended, the reading counts that call. */
-export const GATE_READING_SETTLES_MS = 1_100;
+export const GATE_READING = Object.freeze({ settlesMs: 1_100 });
+/**
+ * When a gate that has counted gets one call of ours as a try: `afterMs` by its count (the first for a count of one, and none for more than
+ * there are), since our own last call through it, or since this process first found it counting. Answered, the count is gone and the pass
+ * goes on; not answered, the count is one more.
+ */
+export const GATE_TRIES = Object.freeze({ afterMs: Object.freeze([3_600_000]) });
 
 export function createStartGates(ports: Readonly<Partial<Record<PreviewGateName, Pick<PreviewGateStatePort, "state">>>>,
-  pause: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); })): StartGates {
+  pause: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }), now: () => number = () => Date.now()): StartGates {
   /** The gates one of our calls is at: `calling` until it has ended, `free` once the gate's reading counts it too. */
   const taken = new Map<PreviewGateName, { calling: boolean; readonly free: Promise<void> }>();
+  /** Since when each gate that counts was left alone by us. */
+  const alone = new Map<PreviewGateName, number>();
   const gateOf = (model: string): PreviewGateName | null => previewModelRow(model)?.provider ?? null;
   const open = async (gate: PreviewGateName): Promise<boolean> => {
-    let now: PreviewGateState | undefined;
+    let state: PreviewGateState | undefined;
     try {
-      now = await ports[gate]?.state();
+      state = await ports[gate]?.state();
     } catch {
       return false;
     }
-    return now !== undefined && now.provider === gate && now.state === "active" && now.windowOpen && now.counts.unsent_streak === 0;
+    if (state === undefined || state.provider !== gate || state.state !== "active" || !state.windowOpen) return false;
+    const count = state.counts.unsent_streak;
+    if (count === 0) {
+      alone.delete(gate);
+      return true;
+    }
+    const since = alone.get(gate);
+    if (since === undefined) alone.set(gate, now());
+    const after = GATE_TRIES.afterMs[count - 1];
+    return since !== undefined && after !== undefined && now() - since >= after;
   };
   return Object.freeze({
-    pass(): StartPassGates {
-      let over = false;
+    pass(mine: () => boolean = () => true): StartPassGates {
+      let ended = false;
+      const over = (): boolean => ended || !mine();
       /** Found shut in this pass: not asked again before the next one. */
       const shut = new Set<PreviewGateName>();
       const lets = async (gate: PreviewGateName): Promise<boolean> => {
@@ -62,12 +82,12 @@ export function createStartGates(ports: Readonly<Partial<Record<PreviewGateName,
         return false;
       };
       return Object.freeze({
-        over: () => over,
+        over,
         async ready(models: readonly string[]): Promise<boolean> {
           const gates = [...new Set(models.map(gateOf))].filter((gate) => gate !== null);
           if (gates.length === 0 || models.some((model) => gateOf(model) === null) || gates.some((gate) => taken.get(gate)?.calling === true)) return false;
           await Promise.all(gates.map((gate) => taken.get(gate)?.free));
-          return !over && (await Promise.all(gates.map(lets))).every(Boolean);
+          return !over() && (await Promise.all(gates.map(lets))).every(Boolean);
         },
         async call<T>(model: string, { queue, wanted, send }: StartGateCall<T>): Promise<Readonly<{ value: T }> | "HELD"> {
           const gate = gateOf(model);
@@ -77,26 +97,28 @@ export function createStartGates(ports: Readonly<Partial<Record<PreviewGateName,
             await before.free;
           }
           let release = (): void => undefined;
-          const mine = { calling: true, free: new Promise<void>((resolve) => { release = () => { taken.delete(gate); resolve(); }; }) };
-          taken.set(gate, mine);
+          const turn = { calling: true, free: new Promise<void>((resolve) => { release = () => { taken.delete(gate); resolve(); }; }) };
+          taken.set(gate, turn);
           let sent = false;
           try {
-            if (over || !wanted() || !await lets(gate) || over || !wanted()) return "HELD";
+            if (over() || !wanted() || !await lets(gate) || over() || !wanted()) return "HELD";
             sent = true;
             const { value, answered } = await send();
-            if (answered === false) over = true;
+            alone.set(gate, now());
+            if (answered === false) ended = true;
             else if (answered === null) {
-              await pause(GATE_READING_SETTLES_MS);
-              if (!await lets(gate)) over = true;
+              await pause(GATE_READING.settlesMs);
+              if (!await lets(gate)) ended = true;
             }
             return Object.freeze({ value });
           } catch (error) {
-            over = true;
+            alone.set(gate, now());
+            ended = true;
             throw error;
           } finally {
-            mine.calling = false;
+            turn.calling = false;
             if (!sent) release();
-            else void pause(GATE_READING_SETTLES_MS).then(release, release);
+            else void pause(GATE_READING.settlesMs).then(release, release);
           }
         }
       });

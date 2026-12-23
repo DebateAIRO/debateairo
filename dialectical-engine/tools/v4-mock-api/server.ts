@@ -64,6 +64,7 @@ import {
 } from "./saved-questions.js";
 import { routeStaff } from "./staff-seed.js";
 import { gatesPage } from "./gates-seed.js";
+import { DIG_STALE_AT, DIG_STALE_SCENES, stalePageOf, staleRefusalOf, type DigStaleAt, type DigStaleScene } from "./stale-page.js";
 import { DIG_BRIEF_SCENES, mockCandidatePaths, mockDigBrief, mockDigBriefAnswer, type DigBriefScene } from "./dig-brief.js";
 import {
   EMAIL_CODES_STATES, markSignedIn, NEW_PASSKEY_SCENES, passkeyAfterSignInSamples, passkeyRouteReadsBody, passkeyScenes, routePasskeyAfterSignIn,
@@ -277,6 +278,11 @@ function mockEditedPart(debate: any): Readonly<{ contributions?: unknown[] }> {
  * (the contract allows one estimate per read).
  */
 const PUBLIC_DIG_SHARE_MODES = ["OFF", "ON"] as const;
+/** A public page that went out of date (stale-page.ts): the scene, where it is met, the page as it was seeded, and whether it is hidden now. */
+let digStaleScene: DigStaleScene = "OFF";
+let digStaleAt: DigStaleAt = "START";
+const staleSeeds = new Map<string, unknown>();
+const staleHidden = new Set<string>();
 let publicDigShareMode: (typeof PUBLIC_DIG_SHARE_MODES)[number] = choice("MOCK_PUBLIC_DIG_SHARE", process.env.MOCK_PUBLIC_DIG_SHARE, PUBLIC_DIG_SHARE_MODES, "OFF");
 /**
  * What the one check does with a public dig started from now on: CHECKED (default) as before; NOTHING_NEW plays a dig the server found nothing
@@ -1856,6 +1862,34 @@ const publicReportsWriting = new Map<string, number>();
 /** Decision 13: the Free notices the asks said they showed, for the click-test to read in `/__mock/state`. */
 let freeNotices = 0;
 
+/** A dig, or a brief, on a page the `digstale=` scene makes out of date: its refusal, with the page changed from here on; null when there is none. */
+function staleDigRefusal(at: DigStaleAt, place: Readonly<{ public_ref: string; dig_ref?: string | undefined; places: readonly string[] }>): ReturnType<typeof staleRefusalOf> | null {
+  if (digStaleScene === "OFF" || digStaleAt !== at) return null;
+  if (!staleSeeds.has(place.public_ref)) {
+    const seeded = publicDebates.get(place.public_ref);
+    if (seeded === undefined) return null;
+    staleSeeds.set(place.public_ref, seeded);
+    const next = stalePageOf(seeded, digStaleScene, place);
+    if (next === null) publicDebates.delete(place.public_ref);
+    else publicDebates.set(place.public_ref, next);
+    if (digStaleScene === "UNDER_REVIEW") staleHidden.add(place.public_ref);
+  }
+  return staleRefusalOf(digStaleScene);
+}
+
+function resetStalePages(): void {
+  for (const [publicRef, seeded] of staleSeeds) publicDebates.set(publicRef, seeded);
+  staleSeeds.clear();
+  staleHidden.clear();
+}
+
+/** The public page a dig on the person's own map lands on, when the map's question is public. */
+function ownMapPublicRef(runRef: string | undefined): string | null {
+  const run = runRef === undefined ? undefined : runs.get(runRef);
+  const visibility = run === undefined ? null : runVisibility(run, false);
+  return visibility?.state === "PUBLISHED" ? String(visibility.public_ref) : null;
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function publicDigRefusal(parent: any, planTier: string): Readonly<{ status: number; error: string; extra: object }> | null {
   const debate = publicDebates.get(parent.public_ref);
@@ -2032,6 +2066,16 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
         dig: digPartOf({ parent_run_id: RUN_SETTLED, places, mode: publicParent?.mode ?? parent?.mode ?? "quick", picks: publicParent?.picks ?? parent?.picks } as DraftAskParent, 1) });
       log("QUEUED_PRIVATE_DIG", heldRunRef);
       sendJson(req, res, 202, { ...askAccepted(run, false), ...copyStart.extra }, C.AskAcceptedSchema);
+      return;
+    }
+  }
+  {
+    const own = ownMapPublicRef(parent?.parent_run_id);
+    const stale = publicParent !== undefined ? staleDigRefusal("START", publicParent)
+      : own === null ? null : staleDigRefusal("START", { public_ref: own, places: parent!.places });
+    if (stale !== null) {
+      log(`REFUSED_${stale.body.message}`, null);
+      sendJson(req, res, stale.status, stale.body);
       return;
     }
   }
@@ -2228,6 +2272,8 @@ function mockState() {
     publish_delay_seconds: publishDelaySeconds,
     public_dig_share: publicDigShareMode,
     public_dig_check: publicDigCheckMode,
+    dig_stale: digStaleScene,
+    dig_stale_at: digStaleAt,
     report: reportMode,
     session: sessionOut ? "OUT" : "IN",
     buyer: buyerMode,
@@ -2410,6 +2456,13 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         if (mixedSetting !== null) mixedMode = choice("mixed", mixedSetting, MIXED_MODES, mixedMode);
         const publicDigCheckSetting = url.searchParams.get("publicdigcheck");
         if (publicDigCheckSetting !== null) publicDigCheckMode = choice("publicdigcheck", publicDigCheckSetting, PUBLIC_DIG_CHECK_MODES, publicDigCheckMode);
+        const digStaleAtSetting = url.searchParams.get("digstaleat");
+        if (digStaleAtSetting !== null) digStaleAt = choice("digstaleat", digStaleAtSetting, DIG_STALE_AT, digStaleAt);
+        const digStaleSetting = url.searchParams.get("digstale");
+        if (digStaleSetting !== null) {
+          digStaleScene = choice("digstale", digStaleSetting, DIG_STALE_SCENES, digStaleScene);
+          resetStalePages();
+        }
         const publicDigShareSetting = url.searchParams.get("publicdigshare");
         if (publicDigShareSetting !== null) {
           publicDigShareMode = choice("publicdigshare", publicDigShareSetting, PUBLIC_DIG_SHARE_MODES, publicDigShareMode);
@@ -2431,7 +2484,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       } catch (failure) {
         // The detail goes to the mock's log, never into the reply (CodeQL js/stack-trace-exposure, PR #224).
         process.stderr.write(`[mock] setting refused: ${failure instanceof Error ? failure.message : String(failure)}\n`);
-        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, beforestart, plan, usage, buyer, pause, expected, report, dig, live, climb, public, publicstate, publicpage, publicdigcheck, publicdigshare, onecompany, mixed, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, digcheck, digchecksend, privatecopy, privatecopystart, privatecopylist, edited, roomscene, saved, failed, session, newpasskey, emailcodes or codes; see the mock's log." });
+        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, beforestart, plan, usage, buyer, pause, expected, report, dig, live, climb, public, publicstate, publicpage, publicdigcheck, publicdigshare, digstale, digstaleat, onecompany, mixed, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, digcheck, digchecksend, privatecopy, privatecopystart, privatecopylist, edited, roomscene, saved, failed, session, newpasskey, emailcodes or codes; see the mock's log." });
       }
       return sendJson(req, res, 200, mockState());
     }
@@ -2442,7 +2495,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (parts[1] === "sign-out" && isGet) {
       return sendJson(req, res, 200, { signed_in: false }, undefined, { "set-cookie": clearedSessionCookies() });
     }
-    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&beforestart=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publicdigcheck=&publicdigshare=&onecompany=&mixed=&publish=&publishdelay=&refusal=&keptoff=&reservation=&keptoffreport=&digcheck=&digchecksend=&privatecopy=&privatecopystart=&privatecopylist=&edited=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/live-line?mode=&spread=&change=&ref=&drop=ALL, /__mock/sign-in, /__mock/sign-out");
+    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&beforestart=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publicdigcheck=&publicdigshare=&digstale=&digstaleat=&onecompany=&mixed=&publish=&publishdelay=&refusal=&keptoff=&reservation=&keptoffreport=&digcheck=&digchecksend=&privatecopy=&privatecopystart=&privatecopylist=&edited=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/live-line?mode=&spread=&change=&ref=&drop=ALL, /__mock/sign-in, /__mock/sign-out");
   }
 
   // ---- the website edge's readiness probe (server.mjs /readyz forwards to <API>/readyz) ----
@@ -2633,7 +2686,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const debate = publicDebates.get(parts[3]!);
     if (debate === undefined) return sendJson(req, res, 404, { error: "DEBATE_NOT_FOUND", message: "DEBATE_NOT_FOUND" });
     // Decision 33: hidden under review, the plain line. The mock's own switch below hides, corrects and puts back.
-    if (mockReview.get(parts[3]!)?.hidden === true) return sendJson(req, res, 410, { error: "DEBATE_UNDER_REVIEW" });
+    if (mockReview.get(parts[3]!)?.hidden === true || staleHidden.has(parts[3]!)) return sendJson(req, res, 410, { error: "DEBATE_UNDER_REVIEW" });
     // The page's upvote count (owner, 30 Nov 2026), added at each read as the API's read route adds it; never in the seeded page itself.
     const reviewed = mockReviewed(debate);
     // Migration 0206: with `reservation=ON` every report the page shows says its last check left a reservation, as the API reads it from the report's row.
@@ -2686,6 +2739,12 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     // A brief inside the person's private copy is refused first as Start would refuse that dig (private-copy-seed.ts briefOf).
     const copyRefused = privateCopyMock.briefOf(body);
     if (copyRefused !== null) return sendJson(req, res, copyRefused.status, copyRefused.body);
+    const briefed = C.DigBriefRequestSchema.safeParse(body);
+    if (briefed.success) {
+      const own = "public_ref" in briefed.data ? briefed.data.public_ref : ownMapPublicRef(briefed.data.parent_run_id);
+      const stale = own === null ? null : staleDigRefusal("BRIEF", { public_ref: own, places: [briefed.data.place], ...("dig_ref" in briefed.data ? { dig_ref: briefed.data.dig_ref } : {}) });
+      if (stale !== null) return sendJson(req, res, stale.status, stale.body);
+    }
     // A narrower point's place reads the debate the request names: the person's own run, or the public page.
     const answer = mockDigBriefAnswer(body, digBriefScene, (request, under) => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -2991,7 +3050,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const visibility = runVisibility(run, false);
       const seeded = visibility.state === "PUBLISHED" ? publicDebates.get(String(visibility.public_ref)) : undefined;
       if (seeded === undefined || mockReview.get(String(visibility.public_ref))?.hidden === true) {
-        return notFound(req, res, "DEBATE_NOT_PUBLIC", "This debate is not public.");
+        return notFound(req, res, "DEBATE_NOT_FOUND", "This debate is not public.");
       }
       return sendJson(req, res, 200, ownerPublicChangesOf(C.PublicDebateSchema.parse(mockReviewed(seeded))), C.OwnerPublicChangesSchema);
     }

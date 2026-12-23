@@ -102,6 +102,10 @@ export const CLARIFY_WHEN = "Until when?";
 export async function beforeStartServer(options: Readonly<{
   /** false: a server from before the kept copy was finished by itself. */
   finishesKept?: boolean; identities?: readonly TestHttpIdentity[]; gates?: StandInGates;
+  /** The wait until a gate's reading counts a call (stand-in gates count it at once). */
+  gatePause?: (ms: number) => Promise<void>;
+  /** Which of several servers makes the pass (the database's lock); none given: this is the only one. */
+  oneAtATime?: <T>(pass: (mine: () => boolean) => Promise<T>) => Promise<T | null>;
   /** What the process before it left: the database, the folder of keys, the key it signed with and its person. */
   from?: Readonly<{ maria: TestHttpIdentity; store: FakeSavedQuestionStore; keys: MemorySavedQuestionKeyStore; key: ReturnType<typeof newStartStepKey> }>;
   /** The debates a dig is asked for: each run's answer and story as its owner reads them, a public debate, and the brief its AI writes. */
@@ -226,7 +230,8 @@ export async function beforeStartServer(options: Readonly<{
     // A public debate's page asks the room for more than this one answer; its tests need none.
     ...(digs?.publicDebate === undefined ? { askRoom: { readPersonPool: async () => ({ empty: !account.room, funding: null }) } } : {}),
     allowedOrigin: TEST_APP_ORIGIN, startStep: step, startStepKey: key, admissionView: async () => view, savedQuestions, askClarify,
-    activeAccountOf: async (ownerRef: string) => owners.get(ownerRef) ?? null, startGates: createStartGates(gates.ports, async () => undefined)
+    activeAccountOf: async (ownerRef: string) => owners.get(ownerRef) ?? null, startGates: createStartGates(gates.ports, options.gatePause ?? (async () => undefined)),
+    startPassesOneAtATime: options.oneAtATime ?? (async (pass: (mine: () => boolean) => Promise<unknown>) => pass(() => true))
   } as never);
   await api.listen({ port: 0, host: "127.0.0.1" });
   const { port } = api.server.address() as AddressInfo;

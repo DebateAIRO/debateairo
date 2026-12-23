@@ -179,6 +179,20 @@ describe("a reload with a dig's box open", () => {
     expect(digTryOf(digBoxKey(runId, "path:n-smr"))).toEqual(tried);
   });
 
+  it("Start is refused as another question is open there now: the brief of the one before goes, and the next opening has a new one written", async () => {
+    await open();
+    await openBox();
+    harness.submit.mockImplementationOnce(async () => ({ kind: "REFUSED", message: "Not now.", pageChanged: { cause: "PUBLIC_DIG_QUESTION_CHANGED" } }) as never);
+    await click(box()!.querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
+    await advance(DIG_UNDO_MS + 1_000);
+    expect(harness.submit).toHaveBeenCalledTimes(1);
+    expect(tab()).not.toContain(HARNESS_BRIEF.goal_question);
+    vi.setSystemTime(Date.now() + 11 * 60_000);
+    server.restarted();
+    if (box() === null) await openBox();
+    expect(asked()).toBe(2);
+  });
+
   it("the server cannot say for a while who is signed in, and the person opens another box: both boxes are kept, with their briefs", async () => {
     await open();
     await openBox();

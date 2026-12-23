@@ -13,7 +13,7 @@ import type { DigTarget, PendingDig } from "./types.js";
  *
  * The page that pressed the dig hands in how to send it (`send`); that page may be gone by then, so the send keeps
  * working from the page's last state (useV4Ask reads everything through refs). What happened stays on the entry for the
- * note: started (with the new dig's run), refused (the plain reason), or cancelled ("Cancelled. Nothing was used.").
+ * note: started (with the new dig's run), refused (the plain reason), or cancelled ("Cancelled. Your dig did not start.").
  */
 
 /**
@@ -21,7 +21,7 @@ import type { DigTarget, PendingDig } from "./types.js";
  * the V4 pages reads it from here, so they all keep the same length.
  */
 export const DIG_UNDO_MS = 5_000;
-/** journey-f21 / dig-f8: how long "Cancelled. Nothing was used." stays. */
+/** journey-f21 / dig-f8: how long "Cancelled. Your dig did not start." stays. */
 export const DIG_CANCELLED_SHOWN_MS = 4_000;
 /** How long the "started" note stays (as the old note did). A refused dig's reason stays until it is closed. */
 export const DIG_STARTED_SHOWN_MS = 6_000;
@@ -34,6 +34,12 @@ export const DIG_STARTED_SHOWN_MS = 6_000;
  */
 export const DIG_SEND_GIVE_UP_MS = 60_000;
 
+/**
+ * Words the person typed: for a dig, a view of their own, its question as they changed it, or an answer of their own to its brief; in
+ * "Report a problem", where the problem is and what is wrong.
+ */
+export type DigTypedWords = Readonly<{ of: "VIEW" | "QUESTION" | "ANSWER" | "REPORT_WHERE" | "REPORT_CLAIM"; text: string }>;
+
 export type DigUndoResult =
   /** `privateCopyHref`: a dig kept private whose page did not take the person to their copy; the note offers the way there. */
   | Readonly<{ kind: "STARTED"; childRunId: string; startedAt: string; privateCopyHref?: string }>
@@ -42,8 +48,10 @@ export type DigUndoResult =
    * `onPrivateCopy`: that dig was going on the person's private copy.
    * `oneCompany`: only one company's AIs can be reached now (nothing started, nothing used): the note shows the notice, whose "Start with
    * one company" sends this dig again as it was sent, with the notice's sign (startDigWithOneCompany).
+   * `typed`: what the person typed for it, where its box may be gone from the page: the note then holds it to be copied. A box that is
+   * still there takes the refusal over with the words still in it, and the note goes.
    */
-  | Readonly<{ kind: "REFUSED"; message: string; briefStale?: true; onPrivateCopy?: true; oneCompany?: OneCompanyAsk }>
+  | Readonly<{ kind: "REFUSED"; message: string; briefStale?: true; onPrivateCopy?: true; oneCompany?: OneCompanyAsk; typed?: readonly DigTypedWords[] }>
   /** A pop-up took over, or nothing was sent: the note goes quietly. */
   | Readonly<{ kind: "STOPPED" }>;
 
@@ -319,6 +327,20 @@ export function addDig(input: AddDigInput): number {
   slots = [...slots, slot];
   slot.timer = setTimeout(() => fire(id), Math.max(0, input.dig.sendsAt - Date.now()));
   emit();
+  return id;
+}
+
+/**
+ * A dig refused before it was pressed (its brief's ask found its place gone, and the page redrawn no longer has the box to say so): the
+ * site's note says the reason, with what the person had typed, until it is closed. Nothing is sent.
+ */
+export function addRefusedDig(input: Omit<AddDigInput, "send" | "failedLine" | "unconfirmedLine" | "alive" | "sharePercent" | "showMode">
+  & Readonly<{ message: string; typed: readonly DigTypedWords[] }>): number {
+  const id = addDig({ ...input, sharePercent: null, showMode: false, failedLine: input.message, send: async () => ({ kind: "STOPPED" }) });
+  const slot = slotOf(id)!;
+  if (slot.timer !== undefined) clearTimeout(slot.timer);
+  slot.timer = undefined;
+  settle(id, { kind: "REFUSED", message: input.message, ...(input.typed.length === 0 ? {} : { typed: input.typed }) });
   return id;
 }
 

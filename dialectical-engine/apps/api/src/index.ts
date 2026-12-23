@@ -115,6 +115,7 @@ import {
   PublicDebateLanguagesSchema,
   PublicDebateSchema,
   PublicDebateRefusedSchema,
+  PublicDigNotFoundSchema,
   PublicReportAcceptedSchema,
   PublicFlagAnswerSchema,
   PublicFlagRequestSchema,
@@ -438,7 +439,7 @@ import { registerStaffRoutes, staffAuthorizationPolicyInventory, type StaffHttpA
 import { previewBuyerVerdict, type PreviewApprovedBuyers } from "./preview-approved-buyers.js";
 import { exactStaffCookie, exactStaffCsrfPair, STAFF_COOKIE_NAME, STAFF_CSRF_COOKIE_NAME, STAFF_CSRF_HEADER, streamAuthorizedEvents, type StaffAccessApplication, type StaffAuthentication } from "./staff/access.js";
 export { staffRoutePolicy, staffCookies, clearStaffCookies, STAFF_COOKIE_NAME, STAFF_CSRF_COOKIE_NAME, STAFF_CSRF_HEADER } from "./staff/access.js";
-import type { PublicationApplication } from "./publications.js";
+import { PublicDebateUnavailableError, type PublicationApplication } from "./publications.js";
 import { MadeByNewerReleaseError, madeByNewerRelease } from "./made-by-newer-release.js";
 import type { PublicationContentCheck } from "./publication-check/check.js";
 import { UNCONFIGURED_SYNTHESIS_PUBLISH_GATE, type SynthesisPublishGate } from "./synthesis-check/publish-gate.js";
@@ -1928,7 +1929,8 @@ declare module "fastify" {
     carryOnTick(): Promise<CarryOnTick>;
     /**
      * One pass over the kept questions whose reading stopped before its end (./start-step/resume.ts): how many it took up. Decorated by
-     * buildApi; main.ts runs it every whole minute while this release is current. Without ApiOptions.activeAccountOf or startGates it takes up none.
+     * buildApi; main.ts runs it every whole minute while this release is current. Without ApiOptions.activeAccountOf, startGates or
+     * startPassesOneAtATime it takes up none.
      */
     startResumeTick(): Promise<number>;
     /** The report by email: the owner's current finished report, as the PDF route reads it (./report-mail.ts). */
@@ -2459,6 +2461,8 @@ export interface ApiOptions {
   readonly activeAccountOf?: (ownerRef: string) => Promise<string | null>;
   /** What the calls `startResumeTick` makes go through (./start-step/gates.ts). Absent: it makes none. */
   readonly startGates?: StartGates;
+  /** Runs one pass of `startResumeTick` unless another server is making one (packages/db/src/one-pass.ts). Absent: it makes none. */
+  readonly startPassesOneAtATime?: StartResumeDeps["oneAtATime"];
   /**
    * Settings' "Help us improve" (0235, ./improve-setting.ts): the person's own switch, on unless they turn it off, shown only
    * while the server's IMPROVE_READING_OFFERED is on. Absent: the three routes are mounted all the same and answer 503
@@ -2657,6 +2661,22 @@ export function askRefusalRetryAfter(code: string, now: Date, retryAt?: Date): s
  */
 const SERVICE_BUSY_CODE = "SERVICE_BUSY";
 const SERVICE_BUSY_RETRY_AFTER_SECONDS = "2";
+
+/** A public debate for the pages that show it: "UNAVAILABLE" when it only cannot be read for the moment, null when it is not there to be read. */
+async function readPublicDebateNow(publications: Pick<PublicationApplication, "readPublicDebate">, publicationRef: string): Promise<PublicDebate | "UNAVAILABLE" | null> {
+  try {
+    return await publications.readPublicDebate(publicationRef, { sayUnavailable: true });
+  } catch (error) {
+    if (error instanceof PublicDebateUnavailableError) return "UNAVAILABLE";
+    throw error;
+  }
+}
+
+/** The API's one retryable "busy" answer. It names neither the cause nor the debate, so it says nothing of whether there is one. */
+function publicDebateUnavailable(reply: FastifyReply): FastifyReply {
+  return reply.status(503).header("Cache-Control", "no-store").header("retry-after", SERVICE_BUSY_RETRY_AFTER_SECONDS)
+    .send({ error: SERVICE_BUSY_CODE, message: SERVICE_BUSY_CODE });
+}
 
 export class AskRefusal extends Error {
   readonly code: string;
@@ -4188,7 +4208,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const leftOutText = ownMap === undefined ? undefined : async (place: string): Promise<string | null> =>
       (await options.application.readRunAnswer(ownMap.parent_run_id, request.session, ownershipFor(request)))?.branches?.more.find((item) => item.more_id === place)?.question ?? null;
     const admission = await admitPublicDig({ parent, free: decided.settings.plan_tier === "free" },
-      { tree: store.tree, readPublicDebate: store.readPublicDebate, ...(leftOutText === undefined ? {} : { leftOutText }) });
+      { tree: store.tree, readPublicDebate: store.readPublicDebate, ...(leftOutText === undefined ? {} : { leftOutText }),
+        ...(options.publications?.isUnderReview === undefined ? {} : { isUnderReview: (ref: string) => options.publications!.isUnderReview!(ref) }) });
     switch (admission.kind) {
       case "ADMIT": {
         // A spent pool starts no dig on someone else's debate: nothing joins and nothing waits in line on their page.
@@ -4197,9 +4218,12 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         }
         return { admission };
       }
-      case "NOT_FOUND": return { refused: { status: 404, body: { error: "RUN_NOT_FOUND" } } };
+      // The cause goes beside the code the refusal always had, so a page from before the causes still reads the refusal it knows.
+      case "NOT_FOUND": return { refused: { status: 404, body: admission.cause === undefined ? { error: "RUN_NOT_FOUND" }
+        : PublicDigNotFoundSchema.parse({ error: "RUN_NOT_FOUND", message: admission.cause }) } };
       case "TOO_DEEP": return { refused: { status: 409, body: DigTooDeepSchema.parse({ error: DIG_TOO_DEEP, message: DIG_TOO_DEEP, level_max: DIG_LEVEL_MAX }) } };
-      case "NEEDS_A_PATH": return { refused: { status: 400, body: PublicDebateRefusedSchema.parse({ error: "PUBLIC_DIG_NEEDS_A_PATH", message: "PUBLIC_DIG_NEEDS_A_PATH" }) } };
+      case "NEEDS_A_PATH": return { refused: { status: 400, body: PublicDebateRefusedSchema.parse({ error: "PUBLIC_DIG_NEEDS_A_PATH",
+        message: admission.cause ?? "PUBLIC_DIG_NEEDS_A_PATH" }) } };
       // One card adds one path: refused before anything is charged, while someone digs it or once its path was added.
       case "CARD_TAKEN": {
         const code = admission.state === "DIGGING" ? "PUBLIC_DIG_CARD_DIGGING" : "PUBLIC_DIG_CARD_DUG";
@@ -4553,7 +4577,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       if (!publicationRef.success || options.publications === undefined) {
         return reply.status(404).send({ error: "DEBATE_NOT_FOUND" });
       }
-      const debate = await options.publications.readPublicDebate(publicationRef.data);
+      // A debate that only cannot be read for the moment: the review is still asked, since a hidden one is said to be hidden.
+      const read = await readPublicDebateNow(options.publications, publicationRef.data);
+      const debate = read === "UNAVAILABLE" ? null : read;
       if (debate !== null) {
         // The page's upvote count (owner, 30 Nov 2026), read after the page and apart from it, here and not in readPublicDebate,
         // which the public list calls once per row. A count that cannot be read is left out, never a failed page.
@@ -4567,6 +4593,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       if (await options.publications.isUnderReview?.(publicationRef.data).catch(() => false)) {
         return reply.status(410).header("Cache-Control", "no-store").send({ error: "DEBATE_UNDER_REVIEW" });
       }
+      if (read === "UNAVAILABLE") return publicDebateUnavailable(reply);
       return reply.status(404).send({ error: "DEBATE_NOT_FOUND" });
     }
   );
@@ -6837,7 +6864,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       const visibility = await options.publications.readOwnedVisibility({ runId, authenticated });
       if (visibility === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
       const debate = visibility.state !== "PUBLISHED" || visibility.public_ref === null ? null
-        : await options.publications.readPublicDebate(visibility.public_ref);
+        : await readPublicDebateNow(options.publications, visibility.public_ref);
+      if (debate === "UNAVAILABLE") return publicDebateUnavailable(reply);
       if (debate === null) return reply.status(404).send({ error: "DEBATE_NOT_FOUND" });
       return reply.header("Cache-Control", "no-store").send(OwnerPublicChangesSchema.parse(ownerPublicChangesOf(debate)));
     }
@@ -7475,13 +7503,13 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   // routes' own steps (askPreflight, askAsOwner, writeReportAsOwner) and the room's look; ./carry-on.ts drives them. The person acts
   // with no live sign-in: the first debate's session, and each dig's server principal carries its carry-on dig (the one place a
   // principal gets one), so 0163 provisions its key from that debate's binding. Without the marks the tick answers zeros.
-  const { activeAccountOf, startGates, startStep: resumedStep, savedQuestions: resumedFrom } = options;
-  if (activeAccountOf === undefined || startGates === undefined || resumedStep?.resume === undefined || resumedFrom?.takeUp === undefined) {
+  const { activeAccountOf, startGates, startPassesOneAtATime: oneAtATime, startStep: resumedStep, savedQuestions: resumedFrom } = options;
+  if (activeAccountOf === undefined || startGates === undefined || oneAtATime === undefined || resumedStep?.resume === undefined || resumedFrom?.takeUp === undefined) {
     api.decorate("startResumeTick", async (): Promise<number> => 0);
   } else {
     const deps: StartResumeDeps = {
       userOf: (ownerRef) => activeAccountOf(ownerRef),
-      savedQuestions: resumedFrom, step: resumedStep, gates: startGates, keeping: startKeeping,
+      savedQuestions: resumedFrom, step: resumedStep, gates: startGates, oneAtATime, keeping: startKeeping,
       mayAsk: mayAskAlone,
       bindingOf: async (ownerRef) => startStepBindingOf({ ownerRef, askBilling: options.askBilling, registerVersion: (await admissionView()).registerVersion }),
       readPersonPool: async (ownerRef, now) => options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }

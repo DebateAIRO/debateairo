@@ -58,6 +58,7 @@ import { createStartStep, startStepRouteOf } from "./start-step/step.js";
 import { PostgresStartPathsStore } from "@debateai/db";
 // V4 start step, Task 56b: Task 53a's counts of a public debate's report versions, for the person's own closings of it.
 import { PostgresOwnClosingsReader } from "@debateai/db";
+import { onePassAtATime } from "../../../packages/db/src/one-pass.js";
 import { RunRepository as ReportRunRepository, withOwnerAskAdmissionLease as withReportRunAdmissionLease } from "@debateai/db";
 import { createStartGates } from "./start-step/gates.js";
 import { createStartTransport } from "./start-step/transport.js";
@@ -2518,6 +2519,7 @@ const api = buildApi({
   // Read outside any request, for a kept question whose page has gone (startResumeTick below), so on the API's system login.
   activeAccountOf: (ownerRef) => readActiveAccountOf(pool, ownerRef),
   ...(previewGate === undefined ? {} : { startGates: createStartGates(gateStatePortsOf(previewGate)) }),
+  startPassesOneAtATime: (pass) => onePassAtATime(pool, "debateai.start-step.resume", pass),
   // V4 start step, Task 56 ("Let the AIs carry on to the report"): the carry-on marks on the same chosen paths store, and the one room
   // (the same object as `askRoom` below) for the look before each dig; the tick below drives them.
   carryOn: startPaths,

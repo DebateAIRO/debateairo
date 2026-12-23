@@ -150,6 +150,8 @@ export type V4StartCardState = Readonly<{
    * since, which neither the plan nor its Undo steps hold (Task 76f saves them, so Undo and combine again stays free after Pick up).
    */
   written: readonly V4StartWritten[];
+  /** Whether the card waits for a reading this page only hears (it came back and asked nothing itself): the person's own Next then asks. */
+  onlyHears?(): boolean;
 }>;
 
 /**
@@ -883,6 +885,9 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     };
   }, [commit]);
 
+  const onlyHears = useCallback((): boolean =>
+    runRef.current !== null && runRef.current.joining !== null && readingRef.current !== null && WAITING.has(readingRef.current.phase), []);
+
   const own = reading !== null && reading.line === questionLine ? reading : null;
   const phase: StartCardPhase = own !== null ? own.phase : listsOn ? "IDLE" : "OFF";
   const plan = own?.plan ?? null;
@@ -1170,6 +1175,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     startReady,
     online,
     handOver,
+    onlyHears,
     width,
     noneReason: own?.phase === "NONE" ? own.noneReason : null,
     noneLine,

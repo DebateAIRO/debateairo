@@ -872,7 +872,7 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     expect(host!.querySelector<HTMLTextAreaElement>(VIEW)!.value).toBe("");
   });
 
-  it("Undo: nothing is sent, the box keeps the words, and the note says \"Cancelled. Nothing was used.\"", async () => {
+  it("Undo: nothing is sent, the box keeps the words, and the note says \"Cancelled. Your dig did not start.\"", async () => {
     vi.useFakeTimers();
     await mount(debate());
     await openRows();
