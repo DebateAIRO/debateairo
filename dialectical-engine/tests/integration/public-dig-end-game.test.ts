@@ -281,7 +281,7 @@ async function sweeps(by: World): Promise<void> {
   await pageSweep();
 }
 
-type Place = Readonly<{ card?: string; free?: boolean; copyOfTheReleaseBefore?: boolean; under?: Readonly<{ run: string; position: string }> }>;
+type Place = Readonly<{ card?: string; free?: boolean; copyOfTheReleaseBefore?: boolean; pageUnread?: boolean; under?: Readonly<{ run: string; position: string }> }>;
 /** A visitor's dig on the page, as the asks route starts one, then settled with everything after it: on the debate's path, on a card, or under another dig. */
 async function visitorDig(debate: Debate, by: World, place: Place = {}, digger?: StoryEncryptedOwner): Promise<Readonly<{ run: string; who: StoryEncryptedOwner; material: PublicMaterial }>> {
   const dig = await visitorStarts(debate, place, digger);
@@ -297,11 +297,18 @@ async function visitorStarts(debate: Debate, place: Place = {}, digger?: StoryEn
   const position = place.under?.position ?? debate.position;
   const on = place.card === undefined ? { positionRef: position, places: [`path:${position}`] } : { positionRef: publicAddedPathRefOf(place.card)!, places: [place.card], card: { place: place.card, text: CARD_TEXT } };
   const admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> = { kind: "ADMIT", parentRunId: parent, publicationRef: debate.ref, mode: "quick", picks: [], ...on };
+  const marks = new PostgresPublicReviewRepository(api);
+  // The page as the admission read it, for a page that cannot be read as the dig joins.
+  const admitted = place.pageUnread === true ? { pageAtAdmission: { page: await page(debate), mark: (await marks.readPageMark(debate.ref))! },
+    readPageMark: (ref: string) => marks.readPageMark(ref), pause: async () => undefined } : {};
+  const said: string[] = [];
   expect(await joinPublicDigAtStart({ ownerRef: who.ownerRef, childRunId: run, admission, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api),
-    readPublicPageForDig: async (ref) => {
+    ...admitted, readPublicPageForDig: async (ref) => {
+      if (place.pageUnread === true) throw new Error("not read");
       const read = await application().readPublicPageForDig(ref);
       return read === null || place.copyOfTheReleaseBefore !== true ? read : { ...read, endGameBase: null };
-    }, log: (line) => { throw new Error(line); } })).toBe("JOINED");
+    }, log: (line) => { if (place.pageUnread !== true) throw new Error(line); said.push((JSON.parse(line) as { code: string }).code); } })).toBe("JOINED");
+  expect(said).toEqual(place.pageUnread === true ? ["PUBLIC_DIG_PAGE_AS_ADMITTED"] : []);
   return { run, who, material: (await openPublicMaterial(runner, run))! };
 }
 /** A private dig of the owner's on their debate's path. */
@@ -538,6 +545,18 @@ describe("a visitor's dig writes the whole answer again", () => {
     const { material } = await visitorDig(debate, world({ title: "From the plain texts" }));
     expect(material.end_game_base!.end_game).toMatchObject({ harm: true, corrected: { answer: expect.arrayContaining(["Two-day panettone"]) as unknown } });
     expect((await page(debate)).end_game).toMatchObject({ title: "From the plain texts", harm: true });
+  }, 300_000);
+
+  it("the page cannot be read as the dig joins, and the page its admission read stands in: the answer is written again from that page's plain texts alone; a debate without an end game keeps its ordinary update", async () => {
+    const debate = await published();
+    const { material } = await visitorDig(debate, world({ title: "From the page as admitted" }), { pageUnread: true });
+    expect(material.end_game_base!.end_game).toMatchObject({ harm: GAME.harm, corrected: { answer: expect.any(Array) as unknown } });
+    expect(material.end_game_base!.end_game).not.toHaveProperty("asked_for");
+    expect((await page(debate)).end_game).toMatchObject({ title: "From the page as admitted" });
+    const plain = await published({ game: null });
+    expect((await visitorDig(plain, world({ title: "Not this" }), { pageUnread: true })).material).not.toHaveProperty("end_game_base");
+    expect((await versionsOf(plain)).map((row) => row.outcome)).toEqual(["READY"]);
+    expect(await page(plain)).not.toHaveProperty("end_game");
   }, 300_000);
 
   it("a copy of the release before, without what the answer is written from: no prose is written over the recipe, nothing is bought, and the answer before stays", async () => {

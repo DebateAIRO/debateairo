@@ -461,6 +461,63 @@ describe("the advice line, where no end game is served", () => {
   });
 });
 
+describe("the copies are read in the order their texts were written, and the end game stays with the text it is of", () => {
+  const [NEWER, OLDER] = [publicEndGame({ title: "Overnight panettone", choices: [], asked_for: "What the newer version was asked for" }),
+    publicEndGame({ title: "Weekend panettone", choices: [], asked_for: "What the older version was asked for" })];
+  const copy = (game: EndGame, writtenAt: string) => ({ ...answerCopy(game), written_at: writtenAt });
+  /** The newer version (written at 10:40) reached the page first; the older one (written at 10:20) waited for its check and came last. */
+  const newer = updateRow(1, copy(NEWER, "2026-12-21T10:40:00.000Z"));
+  const older = updateRow(2, copy(OLDER, "2026-12-21T10:20:00.000Z"));
+  const updates = [newer, older];
+  const pieces = { ...ALL, [newer.update_id]: pieceOf(NEWER, {}), [older.update_id]: pieceOf(OLDER, {}) };
+  const textsOf = (page: PublicDebate) => page.main_answer_update!.segments.map((one) => one.text);
+
+  it("an older version's copy that reaches the page last changes nothing: the newest text and its own end game stand together", async () => {
+    const page = merged(await firstCopy(), { updates, pieces, reports: [reportRow(REPORT_COPY)] });
+    expect(textsOf(page)).toEqual(endGamePlainTexts(NEWER));
+    expect(page.end_game).toEqual(NEWER);
+    expect(page.reports![0]!.end_game).toEqual(NEWER);
+    expect(JSON.stringify(page)).not.toContain(OLDER.asked_for);
+  });
+
+  it("the same page with a correction of the version shown: its corrected lines and the harm mark, and nothing staff took out; one of the version not shown shows no structure at all", async () => {
+    const snapshot = await firstCopy();
+    const texts = endGamePlainTexts(NEWER);
+    const correction = (key: string, title: string): Correction => ({ kind: "UPDATE", key, pointer: "/segments/0", text: `${title}\n\nButter: 170 g` });
+    const page = merged(snapshot, { updates, pieces, reports: [reportRow(REPORT_COPY)], corrections: [correction(newer.update_id, "Overnight panettone")] });
+    const expected = { harm: false, corrected: { answer: ["Overnight panettone", "Butter: 170 g"], details: texts[1].split("\n\n") } };
+    expect(page.end_game).toEqual(expected);
+    expect(page.reports![0]!.end_game).toEqual(expected);
+    expect(textsOf(page)[0]).toBe("Overnight panettone\n\nButter: 170 g");
+    for (const gone of [NEWER.asked_for, OLDER.asked_for, GAME.asked_for, ...Object.values(PUBLIC_SETTLED)]) expect(JSON.stringify(page), gone).not.toContain(gone);
+    // The first copy's own answer still says it; the version shown, its end game and the report no longer do.
+    expect(JSON.stringify([page.main_answer_update, page.end_game, page.reports])).not.toContain("Butter: 180 g");
+    const other = merged(snapshot, { updates, pieces, corrections: [correction(older.update_id, "Weekend panettone")] });
+    expect(textsOf(other)).toEqual(texts);
+    expect(other).not.toHaveProperty("end_game");
+    for (const gone of [NEWER.asked_for, OLDER.asked_for, GAME.asked_for]) expect(JSON.stringify(other), gone).not.toContain(gone);
+  });
+
+  it("whichever copies the page holds, in whatever order they came, the end game is that of the main answer shown", async () => {
+    const snapshot = await firstCopy();
+    const last = updateRow(3, copy(LATER, "2026-12-21T10:30:00.000Z"));
+    const games = new Map([[newer.update_id, NEWER], [older.update_id, OLDER], [last.update_id, LATER]]);
+    const all = { ...pieces, [last.update_id]: pieceOf(LATER, {}) };
+    const orders = [[], [older], [newer], [last], [newer, older], [older, newer], [last, older], [older, last], [newer, last], [last, newer], [older, newer, last], [last, older, newer], [newer, last, older]];
+    for (const listed of orders) {
+      // Each is on the page in the place it is listed in.
+      const page = merged(snapshot, { updates: listed.map((row, index) => ({ ...row, update_seq: index + 1, recorded_at: `2026-12-21T1${String(index + 1)}:00:00.000Z` })) as never, pieces: all });
+      const shown = (page.main_answer_update?.segments ?? page.answer.summary_segments).map((one) => one.text);
+      expect(endGamePlainTexts(page.end_game as EndGame)).toEqual(shown);
+      const newest = [newer, last, older].find((row) => listed.includes(row));
+      expect(page.end_game).toEqual(newest === undefined ? GAME : games.get(newest.update_id));
+      // The version shown has no readable piece: no other version's stands in for it.
+      const without = { ...all, ...(newest === undefined ? { first: null } : { [newest.update_id]: null }) };
+      expect(merged(snapshot, { updates: listed, pieces: without })).not.toHaveProperty("end_game");
+    }
+  });
+});
+
 /* ---------------------------------------------------------------- the application: written after each publish, read at each page read */
 
 const keys = () => new PublicationCipher(new MemoryPublicationKeyStore(loadKek(Buffer.alloc(32, 0xd7))));
@@ -785,6 +842,9 @@ describe("the public read merges the pieces in, and serves the page without them
     return new PostgresPublicationApplication(repository, cipher, () => new Date(), repository, undefined, undefined, releases,
       { ...pageReader({ recorded: [] }, { read: pieces(seal) }), ...extra(seal) });
   }
+  /** The page's later copies: not answered for a moment, or answered as something that is no page (which another read would not mend). */
+  const notAnswered = async (): Promise<never> => { throw new Error("connection reset"); };
+  const unfit = async () => null as unknown as readonly PublicPageUpdateRead[];
   const rows = (values: Readonly<Record<string, unknown>>) => (seal: Sealer) => async () =>
     Promise.all(Object.entries(values).map(async ([piece, value]) => ({ piece, recorded_at: AT, content: await seal(value) })));
 
@@ -848,21 +908,24 @@ describe("the public read merges the pieces in, and serves the page without them
     expect(lines.map((line) => line.event)).toEqual(Array.from({ length: 4 }, () => "api.publication.result_unread"));
   });
 
-  it("the page's copies cannot be read at all: the first copy alone, still with the advice line of a debate that had an end game; the list asks nothing", async () => {
+  it("the page's copies do not read as a page: the first copy alone, still with the advice line of a debate that had an end game; the list asks nothing; copies that only fail for a moment are no smaller page", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const runHasEndGame = vi.fn(async () => true);
-    const application = await readHarness(rows(HEALTHY), () => ({ runHasEndGame, readUpdates: async () => { throw new Error("connection reset"); } }), null, HEALTH);
+    expect(await (await readHarness(rows(HEALTHY), () => ({ runHasEndGame, readUpdates: notAnswered }), null, HEALTH)).readPublicDebate(PUBLICATION)).toBeNull();
+    expect(runHasEndGame).not.toHaveBeenCalled();
+    const application = await readHarness(rows(HEALTHY), () => ({ runHasEndGame, readUpdates: unfit }), null, HEALTH);
     expect(await application.readPublicDebate(PUBLICATION)).toMatchObject({ advice_line: true });
     expect(runHasEndGame).toHaveBeenCalledTimes(1);
     expect(await application.readPublicDebate(PUBLICATION, { withOneCompany: false })).not.toHaveProperty("advice_line");
     expect(runHasEndGame).toHaveBeenCalledTimes(1);
   });
 
-  it("asked to say when it cannot be read: copies that fail for a moment still give the first copy with its advice line; on a reviewed page it is unavailable", async () => {
+  it("asked to say when it cannot be read: copies that fail for a moment are said, on every page; copies that do not read as a page still give the first copy with its advice line", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const unread = { runHasEndGame: async () => true, readUpdates: async (): Promise<never> => { throw new Error("connection reset"); } };
+    const unread = { runHasEndGame: async () => true, readUpdates: notAnswered };
     const say = { sayUnavailable: true } as const;
-    expect(await (await readHarness(rows(HEALTHY), () => unread, null, HEALTH)).readPublicDebate(PUBLICATION, say)).toMatchObject({ advice_line: true });
+    await expect((await readHarness(rows(HEALTHY), () => unread, null, HEALTH)).readPublicDebate(PUBLICATION, say)).rejects.toBeInstanceOf(PublicDebateUnavailableError);
+    expect(await (await readHarness(rows(HEALTHY), () => ({ ...unread, readUpdates: unfit }), null, HEALTH)).readPublicDebate(PUBLICATION, say)).toMatchObject({ advice_line: true });
     const reviewed = await readHarness(rows(HEALTHY), () => ({ ...unread, readOverlay: async () => ({ changed: true, corrections: [] }) }), null, HEALTH);
     await expect(reviewed.readPublicDebate(PUBLICATION, say)).rejects.toBeInstanceOf(PublicDebateUnavailableError);
     expect(await reviewed.readPublicDebate(PUBLICATION)).toBeNull();
@@ -873,10 +936,11 @@ describe("the public read merges the pieces in, and serves the page without them
     expect(page).not.toHaveProperty("end_game");
   });
 
-  it("a dig on a page whose later copies cannot be read, nothing changed by staff: it starts from the first copy's plain text; nothing for a debate that never had an end game", async () => {
+  it("a dig on a page whose later copies do not read as a page, nothing changed by staff: it starts from the first copy's plain text; nothing for a debate that never had an end game; while they only fail for a moment, nothing", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const readOf = async (had: boolean) => (await readHarness(rows(HEALTHY), () => ({ readOverlay: async () => ({ changed: false, corrections: [] }), runHasEndGame: async () => had,
-      readUpdates: async (): Promise<never> => { throw new Error("connection reset"); } }), null, HEALTH)).readPublicPageForDig(PUBLICATION);
+    const readOf = async (had: boolean, readUpdates: () => Promise<readonly PublicPageUpdateRead[]> = unfit) => (await readHarness(rows(HEALTHY), () => ({
+      readOverlay: async () => ({ changed: false, corrections: [] }), runHasEndGame: async () => had, readUpdates }), null, HEALTH)).readPublicPageForDig(PUBLICATION);
+    expect(await readOf(true, notAnswered)).toBeNull();
     const read = await readOf(true);
     expect(read?.debate).toMatchObject({ public_ref: PUBLICATION, advice_line: true });
     const linesOf = (text: string) => text.split("\n").map((line) => line.trim()).filter((line) => line !== "");
@@ -910,7 +974,7 @@ describe("the public read merges the pieces in, and serves the page without them
     const application = await readHarness(rows({}), () => failing, null, HEALTH);
     expect(await application.readPublicDebate(PUBLICATION)).toMatchObject({ advice_line: true });
     expect(await application.readPublicDebate(PUBLICATION, { withOneCompany: false })).not.toHaveProperty("advice_line");
-    const alone = await readHarness(rows({}), () => ({ ...failing, readUpdates: async () => { throw new Error("connection reset"); } }), null, HEALTH);
+    const alone = await readHarness(rows({}), () => ({ ...failing, readUpdates: unfit }), null, HEALTH);
     expect(await alone.readPublicDebate(PUBLICATION)).toMatchObject({ advice_line: true });
     // A flag that reads is believed, whatever the question would say.
     expect(await (await readHarness(rows(ALL), () => failing)).readPublicDebate(PUBLICATION)).not.toHaveProperty("advice_line");
