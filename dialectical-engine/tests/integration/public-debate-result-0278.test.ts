@@ -1,5 +1,5 @@
-// tests/integration/public-debate-result-0277.test.ts
-// Stage 1 "one answer", Task 13 (migration 0277): the pieces beside a public page's copies, on real PostgreSQL through their definers and the
+// tests/integration/public-debate-result-0278.test.ts
+// Stage 1 "one answer", Task 13 (migration 0278): the pieces beside a public page's copies, on real PostgreSQL through their definers and the
 // API's repository, on the API's own logins. 'first' (the end game) and 'advice' (the advice flag) are written once, in one call, only by
 // the debate's owner in their own request or by a login with the cross-account marker (the API's publishing sweeps); an update's piece only
 // by that marker, only for a finished version an allowed contribution on this page caused; all only while the debate is public. They are
@@ -145,7 +145,7 @@ afterAll(async () => {
   await database?.stop();
 });
 
-describe("0277: the pieces beside a public page's copies", () => {
+describe("0278: the pieces beside a public page's copies", () => {
   it("'first' and 'advice' are written once, in one call, by the debate's owner in their own request, and read while the debate is public, on the request login", async () => {
     const one = await published();
     const { run, ref } = one;
@@ -346,7 +346,7 @@ describe("0277: the pieces beside a public page's copies", () => {
     expect(await rowsOf(ref)).toEqual(["advice"]);
   });
 
-  it("the purge deletes under the guard: the table's triggers are the same, all enabled, before and after, and no 0277 definer switches one", async () => {
+  it("the purge deletes under the guard: the table's triggers are the same, all enabled, before and after, and no 0278 definer switches one", async () => {
     const triggers = async () => (await database.pool.query<{ name: string; enabled: string; definition: string }>(
       `SELECT t.tgname AS name, t.tgenabled::text AS enabled, pg_catalog.pg_get_triggerdef(t.oid) AS definition FROM pg_catalog.pg_trigger AS t
        WHERE t.tgrelid = 'identity.public_debate_result'::regclass AND NOT t.tgisinternal ORDER BY t.tgname`)).rows;

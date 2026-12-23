@@ -20,7 +20,7 @@ import { WEB_CONTRACT_LIMITS } from "./web.js";
  *  - `harm`: the question was marked as able to harm the person's health, legal position or money.
  *
  * An open item's text and a set-aside item's name hold a whole notebook entry, and the two lists as many of them as there are, so neither
- * has an upper limit: what is bounded is the size of the whole as it is stored (packages/db, 0276).
+ * has an upper limit: what is bounded is the size of the whole as it is stored (packages/db, 0277).
  */
 export const END_GAME_LIMITS = Object.freeze({
   titleMaxChars: 160,

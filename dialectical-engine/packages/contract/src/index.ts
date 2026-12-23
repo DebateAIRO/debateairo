@@ -2323,7 +2323,7 @@ export const PublicDebateSchema = z.object({
   dug_cards: DugCardsSchema.optional(),
   open_now: OpenNowSchema.optional(),
   // The end game (./end-game.ts): the thing the person asked for, as the answer, of the version whose text the page shows; as corrected once
-  // staff corrected that text. Merged in at each read from the pieces beside the page's copies (0277), never stored in one.
+  // staff corrected that text. Merged in at each read from the pieces beside the page's copies (0278), never stored in one.
   end_game: z.union([EndGameSchema, CorrectedEndGameSchema]).optional(),
   // Right after it: the page has no end game to say it, and still says that the answer is no professional advice. Worked out at each read,
   // never stored in a copy, and never beside `end_game`, whose own `harm` says it.

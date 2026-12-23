@@ -1,6 +1,6 @@
--- 0277 · The end game on a public page (migrations/lineage/README.md "The result on a public page (0277)"; design 2026-12-22).
+-- 0278 · The end game on a public page (migrations/lineage/README.md "The result on a public page (0278)"; design 2026-12-22).
 --
--- Plain words. When the person asked for a thing (a recipe, a plan, a letter), the debate's answer is that thing (0276's parts), and a
+-- Plain words. When the person asked for a thing (a recipe, a plan, a letter), the debate's answer is that thing (0277's parts), and a
 -- published debate shows it on its public page too. The page's own copies (serve.publication_snapshot, 0137's identity.public_debate_update)
 -- cannot hold its structure: the release before reads the first strictly, and one member it does not know would make it skip the whole
 -- page. So the structure is kept beside the copies, in rows of its own, each sealed under the publication's own key as a report's copy is
@@ -210,7 +210,7 @@ $$;
 
 -- 3. Owners and grants --------------------------------------------------------------------------------------------------------------
 -- The table and its four definers are the owner's of 0147's reader of the page's reports (identity.read_public_debate_reports), as 0206's
--- page readers are; its delete guard is the creator's, as 0276's guards are. The step refuses to apply where that owner could not read a
+-- page readers are; its delete guard is the creator's, as 0277's guards are. The step refuses to apply where that owner could not read a
 -- table its functions (and the guard, which runs as the purge's owner) read, or run a function they call.
 -- n1: reviewed sets the owner of the one table and four functions this step creates and checks what that owner may read and run; the release before never touches them
 DO $public_debate_result_owner$
@@ -272,12 +272,12 @@ BEGIN
     OR EXISTS (SELECT 1 FROM pg_catalog.pg_proc AS p WHERE p.oid = 'identity.public_debate_result_delete_guard()'::regprocedure
       AND (p.prosecdef OR p.proconfig IS DISTINCT FROM '{search_path=pg_catalog}'::text[]
         OR pg_catalog.has_function_privilege('debateai_runtime', p.oid, 'EXECUTE'))) THEN
-    RAISE EXCEPTION 'PUBLIC_DEBATE_RESULT_0277_CONTRACT table';
+    RAISE EXCEPTION 'PUBLIC_DEBATE_RESULT_0278_CONTRACT table';
   END IF;
   FOREACH v_role IN ARRAY ARRAY['debateai_runtime', 'debateai_billing_runtime', 'debateai_authorization_runtime',
     'debateai_erasure_runtime', 'debateai_replay', 'debateai_data_export_worker', 'debateai_content_provision'] LOOP
     IF pg_catalog.has_table_privilege(v_role, 'identity.public_debate_result', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') THEN
-      RAISE EXCEPTION 'PUBLIC_DEBATE_RESULT_0277_CONTRACT table privilege %', v_role;
+      RAISE EXCEPTION 'PUBLIC_DEBATE_RESULT_0278_CONTRACT table privilege %', v_role;
     END IF;
   END LOOP;
   FOREACH v_name IN ARRAY ARRAY['identity.record_public_debate_result(uuid,uuid,jsonb,jsonb)', 'identity.read_public_debate_result(uuid)'] LOOP
@@ -287,7 +287,7 @@ BEGIN
       OR pg_catalog.has_function_privilege('debateai_content_provision', v_name, 'EXECUTE')
       OR pg_catalog.has_function_privilege('debateai_erasure_runtime', v_name, 'EXECUTE')
       OR pg_catalog.has_function_privilege('debateai_data_export_worker', v_name, 'EXECUTE') THEN
-      RAISE EXCEPTION 'PUBLIC_DEBATE_RESULT_0277_CONTRACT %', v_name;
+      RAISE EXCEPTION 'PUBLIC_DEBATE_RESULT_0278_CONTRACT %', v_name;
     END IF;
   END LOOP;
   FOREACH v_name IN ARRAY ARRAY['identity.record_public_debate_result_update(uuid,uuid,jsonb)', 'identity.purge_public_debate_results(integer)'] LOOP
@@ -297,7 +297,7 @@ BEGIN
       OR EXISTS (SELECT 1 FROM pg_catalog.unnest(ARRAY['debateai_runtime', 'debateai_billing_runtime', 'debateai_authorization_runtime',
           'debateai_erasure_runtime', 'debateai_replay', 'debateai_data_export_worker', 'debateai_content_provision']) AS r(role)
         WHERE pg_catalog.has_function_privilege(r.role, v_name, 'EXECUTE')) THEN
-      RAISE EXCEPTION 'PUBLIC_DEBATE_RESULT_0277_CONTRACT %', v_name;
+      RAISE EXCEPTION 'PUBLIC_DEBATE_RESULT_0278_CONTRACT %', v_name;
     END IF;
   END LOOP;
 END

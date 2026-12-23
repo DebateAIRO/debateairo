@@ -29,7 +29,7 @@ describe("writePathRoot while the debate is erased", () => {
 });
 
 describe("an answer version's end game and notebook, in its writer's own statement", () => {
-  /** 0276's bound for an end game and for a notebook. */
+  /** 0277's bound for an end game and for a notebook. */
   const END_GAME_PART_MAX_BYTES = 1_048_576;
   const RUN = "6F0B6C58-1F0E-4A43-9A1F-2F0A9C8F4A11";
   const VERSION = "0E8F2F53-5D39-4C4B-8D67-1D7F0A3C2B90";

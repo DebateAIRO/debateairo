@@ -1,7 +1,7 @@
 // tests/integration/path-results-repository.test.ts
 // V4 start step, Task 21 (spec 2026-11-03 §2.7, §4.3): a path debate's results per path on real PostgreSQL through 0160's six definers, on the
 // runner's login: which root argued each path (and where it moved after a reclaim), each path's answer so far and the gap round, the last two
-// sealed under the debate's own key; erasure; the definers' refusals; and no role reading a table. Then 0276's parts: an answer version's
+// sealed under the debate's own key; erasure; the definers' refusals; and no role reading a table. Then 0277's parts: an answer version's
 // end game and its notebook (stage 1 "one answer", Task 4), and (final review C1) what a result debate settles and the end game a report was
 // told of, kept where the release before never looks, read back by this release, every 0160 row still read by the release before. Data is
 // made up.
@@ -320,10 +320,10 @@ const sealPart = async (runId: string, part: string, value: unknown) => (await w
   encryptAttestedContentForRun(runner, runId, PATH_RESULT_CARRIERS.part, part, value)))!;
 
 /*
- * Stage 1 "one answer", Task 4 (0276, reshaped): one store for the end game (the thing the person asked for, the answer's structure) and the
+ * Stage 1 "one answer", Task 4 (0277, reshaped): one store for the end game (the thing the person asked for, the answer's structure) and the
  * notebook it was written from. Each answer version keeps the two as two sealed parts, written together or not at all; the first kept.
  */
-describe("an answer version's end game and its notebook (0276)", () => {
+describe("an answer version's end game and its notebook (0277)", () => {
   const OTHER: EndGame = { ...END_GAME, title: "Another bread, offered second" };
   const NOTEBOOK: Notebook = NotebookSchema.parse({
     v: 1,
@@ -333,7 +333,7 @@ describe("an answer version's end game and its notebook (0276)", () => {
     rests_on: [{ part: 0, line: 0, refs: ["N1"] }], written: { artifact_ref: "a1", attempt: 1, check_refs: [], checked: false }
   });
   const withAttackText = (text: string): Notebook => ({ ...NOTEBOOK, entries: NOTEBOOK.entries.map((entry) => entry.kind === "ATTACK" ? { ...entry, text } : entry) });
-  /** 0276's bound for an end game and for a notebook. */
+  /** 0277's bound for an end game and for a notebook. */
   const END_GAME_PART_MAX_BYTES = 1_048_576;
   const UPDATE = "D4000000-0000-4000-8000-00000000000A";
   const partsOf = async (runId: string): Promise<string[]> => (await database.pool.query<{ part: string }>(
@@ -506,10 +506,10 @@ describe("an answer version's end game and its notebook (0276)", () => {
 });
 
 /*
- * Final review C1 (the way back): what a result debate's path settles, and the end game a private report was told of, are kept in 0276's
+ * Final review C1 (the way back): what a result debate's path settles, and the end game a private report was told of, are kept in 0277's
  * parts, never in 0160's answer so far (which the release before, 835a6d892, reads with its strict schema). This release reads them back.
  */
-describe("the way back: a result debate's parts (0276's core.path_result_part)", () => {
+describe("the way back: a result debate's parts (0277's core.path_result_part)", () => {
   const SETTLED = "Flour: 500 g\nHarbour butter: 180 g";
   /** A whole answer so far, as the contract has it (this file's READY leaves its text's fate out). */
   const WHOLE = PathOutcomeSchema.parse({ ...READY, text: { ...READY.text, fate: "HELD_UP" } });

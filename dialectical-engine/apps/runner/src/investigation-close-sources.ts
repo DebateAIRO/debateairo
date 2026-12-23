@@ -785,7 +785,7 @@ export function composeInvestigationClose(input: Readonly<{
         if (sealed === null) throw new TypedDomainError("INVESTIGATION_REPORT_ENCRYPTION_REQUIRED", "A report is kept only under its root's run key");
         return sealed;
       }),
-    // The way back (final review C-I1): the end game a report was told of, beside the report (0276's part), never in its content.
+    // The way back (final review C-I1): the end game a report was told of, beside the report (0277's part), never in its content.
     sealEndGame: (rootRunId: string, reportId: string, endGame: EndGame): Promise<WebSealed> =>
       withRunContentLease(pool, [rootRunId], async () => {
         const sealed = await encryptAttestedContentForRun(pool, rootRunId, PATH_RESULT_CARRIERS.part, reportEndGamePartOf(reportId), endGame);

@@ -6,7 +6,7 @@ import { PATH_RESULT_LIMITS } from "./path-outcome.js";
 import { PathIdSchema, type PathId } from "./start-paths.js";
 
 /**
- * What is stored beside a public page's copies (migration 0277), sealed under the page's own key: the end game of one version of its answer,
+ * What is stored beside a public page's copies (migration 0278), sealed under the page's own key: the end game of one version of its answer,
  * with the public notebook that version can be dug from. `settled`: what each path settled, by its path id, on the first version's piece; an
  * update's holds none (the page takes them from the first, and leaves out every path a contribution on it rewrote).
  */

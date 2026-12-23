@@ -363,7 +363,7 @@ function application(over: Partial<PublicPageReader> = {}): PostgresPublicationA
     readReportOutcomes: (ref) => new PostgresPublicPageRepository(api).readReportOutcomes(ref),
     readOverlay: (ref) => new PostgresPublicReviewRepository(api).readOverlay(ref),
     isHeld: (ref) => new PostgresPublicReviewRepository(api).isHeld(ref),
-    // Migration 0277, as main.ts wires it: the pieces beside the page's copies, and whether its first debate had an end game.
+    // Migration 0278, as main.ts wires it: the pieces beside the page's copies, and whether its first debate had an end game.
     readResult: (ref) => new PostgresPublicPageRepository(api).readResult(ref),
     recordResult: (ref, ownerRef, first, advice) => new PostgresPublicPageRepository(api).recordResult(ref, ownerRef, first, advice),
     runHasEndGame: (runId) => new PostgresPublicPageRepository(api).runHasEndGame(runId),
@@ -371,7 +371,7 @@ function application(over: Partial<PublicPageReader> = {}): PostgresPublicationA
   }, undefined, { readEndGame: (runId, version) => new PostgresPathResultsRepository(api).readEndGame(runId, version),
     runHasEndGame: (runId) => new PostgresPublicPageRepository(api).runHasEndGame(runId) });
 }
-/** 0277: the pieces written beside a published debate's first copy, as the publish writes them (the API's system login holds the marker). */
+/** 0278: the pieces written beside a published debate's first copy, as the publish writes them (the API's system login holds the marker). */
 async function recordPagePieces(debate: Readonly<{ ref: string; root: string }>, ownerRef: string): Promise<void> {
   const [first, advice] = await application().withReviewKey(debate.ref, debate.root, (cipher) => [cipher.encrypt({ v: 1, end_game: publicEndGame(), settled: {},
     notebook: { v: 1, entries: [], rests_on: [], written: null } }), cipher.encrypt(publicAdvicePieceOf(false))] as const);
@@ -3255,7 +3255,7 @@ describe("a debate already public when the end-of-debate check asks for its dele
     expect(await checks().removalNoticeExists(author.ownerRef)).toBe(true);
   });
 
-  it("0277: its pieces go with it, the advice flag too: never shown once it comes down, and no row's envelope opens once the erasure destroyed the publication's key", async () => {
+  it("0278: its pieces go with it, the advice flag too: never shown once it comes down, and no row's envelope opens once the erasure destroyed the publication's key", async () => {
     const author = await account();
     const { root, ref } = await publishedDebate(author);
     await recordPagePieces({ ref, root }, author.ownerRef);
@@ -5154,7 +5154,7 @@ async function delegate(): Promise<Actor> {
   it("six months: an original and a report's words go, the digest stays, the page keeps reading; a day sooner nothing goes, however it is asked; the export of a debate's author holds no closed row", async () => {
     const [ana, xena, rea] = [await account(), await account(), await account()];
     const debate = await publishedDebate(ana);
-    // 0277: the end game beside the first copy is read until that copy's purge.
+    // 0278: the end game beside the first copy is read until that copy's purge.
     await recordPagePieces(debate, ana.ownerRef);
     const namesOf = async () => (await new PostgresPublicPageRepository(api).readResult(debate.ref)).map((one) => one.piece).sort();
     expect(await namesOf()).toEqual(["advice", "first"]);
@@ -5198,7 +5198,7 @@ async function delegate(): Promise<Actor> {
     await q().query("ALTER TABLE identity.public_material ENABLE TRIGGER guard_public_tree_record");
     const pass = await sweep();
     expect(pass.purged).toBeGreaterThan(0);
-    // 0277: the same pass took the end games beside the purged first copy and the emptied version; the page's flag alone is left.
+    // 0278: the same pass took the end games beside the purged first copy and the emptied version; the page's flag alone is left.
     expect(pass.results).toBe(2);
     expect([...(await storedPiecesOf(debate.ref)).keys()]).toEqual(["advice"]);
     expect(await namesOf()).toEqual(["advice"]);
@@ -5237,7 +5237,7 @@ async function delegate(): Promise<Actor> {
     expect((await flagsOf(debate.ref))[0]).toMatchObject({ content_ciphertext: null, publication_ref: debate.ref });
   }, 240_000);
 
-  /* ------------------------------------------------ Stage 1, Task 13: the end game on a public page (0277) */
+  /* ------------------------------------------------ Stage 1, Task 13: the end game on a public page (0278) */
 
   /** Words of the debate's private notebook, and of a private dig of its owner's: neither may be in anything a page holds. */
   const PRIVATE_POINT = "PRIVATE-POINT: my own oven runs cold";
@@ -5314,7 +5314,7 @@ async function delegate(): Promise<Actor> {
     await sweepPublicReviewPurge({ repository: new PostgresPublicFlagRepository(api), withKey: ((ref: string, run: string, use: never) => application().withReviewKey(ref, run, use)) as never });
   }
 
-  it("0277: published, the first text has the first structure beside it, never the one in force; the private notebook and a private dig are nowhere, and the stored first copy is today's", async () => {
+  it("0278: published, the first text has the first structure beside it, never the one in force; the private notebook and a private dig are nowhere, and the stored first copy is today's", async () => {
     // Review Focus 6: the owner digs privately, then publishes; the version in force is the private dig's.
     const seen: string[] = [];
     const reading: PublicationContentCheck = { check: async ({ snapshot }) => { seen.push(...extractCheckedText(snapshot).map((leaf) => leaf.text)); return { outcome: "ALLOW" }; } };
@@ -5367,7 +5367,7 @@ async function delegate(): Promise<Actor> {
     expect(shown.branches!.paths.every((path) => !("settled" in path)), what).toBe(true);
   };
 
-  it("0277: the shown answer corrected is served as corrected, on the page and its report, and nothing hidden is; a newer version's piece is not served either, also one written later", async () => {
+  it("0278: the shown answer corrected is served as corrected, on the page and its report, and nothing hidden is; a newer version's piece is not served either, also one written later", async () => {
     const [one, other] = [await endGamePage(), await endGamePage()];
     await reportOn(one);
     // Written, as the runner records it: the database then says the report is on the page to those who may ask.
@@ -5412,7 +5412,7 @@ async function delegate(): Promise<Actor> {
     servesNoHidden(fixed, "the newer version corrected");
   }, 240_000);
 
-  it("0277: a correction anywhere on the page, the question, a path's line, a dig or a report, takes the structure and every settled line, and six months later they are still not served", async () => {
+  it("0278: a correction anywhere on the page, the question, a path's line, a dig or a report, takes the structure and every settled line, and six months later they are still not served", async () => {
     const [asked, path, dug, reported, untouched] = [await endGamePage({ game: HEALTH }), await endGamePage(), await endGamePage(), await endGamePage(), await endGamePage()];
     const firstCopyOf = async (one: EndGamePage): Promise<unknown> => {
       const material = (await new PostgresPublicReviewRepository(api).read(owner.context as never, hash(owner.sessionId), one.ref))!;
@@ -5453,7 +5453,7 @@ async function delegate(): Promise<Actor> {
     expect(await application().withReviewKey(dug.ref, dug.root, (cipher) => cipher.decrypt(rows[0]!.content_ciphertext))).toMatchObject({ summary: "It was checked." });
   }, 300_000);
 
-  it("0277: a dig erased alone: the answer's version it caused, allowed before, is the page's and stays, its piece always with it, never one without the other; staff taking the dig out takes both, and the version before is served", async () => {
+  it("0278: a dig erased alone: the answer's version it caused, allowed before, is the page's and stays, its piece always with it, never one without the other; staff taking the dig out takes both, and the version before is served", async () => {
     const [before, after] = [await endGamePage(), await endGamePage()];
     const later = publicEndGame({ title: "Overnight panettone" });
     /** The digger's run erased as its own erasure does it: its tombstone, then each forgetting. */
@@ -5485,7 +5485,7 @@ async function delegate(): Promise<Actor> {
     expect((await new PostgresPublicPageRepository(api).readResult(after.ref)).map((entry) => entry.piece).sort()).toEqual(["advice", "first"]);
   }, 240_000);
 
-  it("0277: a later answer put back after staff took a dig out is its plain texts alone, also six months later: what it was written from held the dig's words, and staff's page never showed its hidden texts", async () => {
+  it("0278: a later answer put back after staff took a dig out is its plain texts alone, also six months later: what it was written from held the dig's words, and staff's page never showed its hidden texts", async () => {
     const NAME = "Ada Lovelace of Mill Lane";
     const one = await endGamePage({ game: HEALTH });
     const first = await newerVersion(one, publicEndGame({ harm: true, title: `The panettone of ${NAME}` }));
@@ -5518,7 +5518,7 @@ async function delegate(): Promise<Actor> {
     }
   }, 240_000);
 
-  it("0277: the owner's own Unpublish: at once nothing is served, a later sweep writes nothing again, and once the key is gone no row opens", async () => {
+  it("0278: the owner's own Unpublish: at once nothing is served, a later sweep writes nothing again, and once the key is gone no row opens", async () => {
     const one = await endGamePage();
     const versionId = await newerVersion(one, publicEndGame({ title: "Overnight panettone" }));
     await pageSweep();
@@ -5558,7 +5558,7 @@ async function delegate(): Promise<Actor> {
     await nothing();
   }, 240_000);
 
-  it("0277: the sweep writes a version's piece before the version; one that fails holds the version back until the next pass; a refused and a private version have none", async () => {
+  it("0278: the sweep writes a version's piece before the version; one that fails holds the version back until the next pass; a refused and a private version have none", async () => {
     const one = await endGamePage();
     const later = publicEndGame({ title: "Overnight panettone" });
     const updateId = await newerVersion(one, later);
@@ -5587,7 +5587,7 @@ async function delegate(): Promise<Actor> {
     expect((await page(one.ref)).end_game).toEqual(later);
   }, 180_000);
 
-  it("0277: the page not readable for its points: the version waits, never written without its points' names; a piece that cannot be written does not buy the check again", async () => {
+  it("0278: the page not readable for its points: the version waits, never written without its points' names; a piece that cannot be written does not buy the check again", async () => {
     const [unlisted, failing] = [await endGamePage(), await endGamePage()];
     const later = publicEndGame({ title: "Overnight panettone" });
     const first = await newerVersion(unlisted, later);
@@ -5615,7 +5615,7 @@ async function delegate(): Promise<Actor> {
     expect(memory.allowed.size + memory.plain.size).toBe(0);
   }, 180_000);
 
-  it("0277: a version whose check ran out of time with its structure is asked next as its plain text, and goes on the page without a piece; one not asked keeps it", async () => {
+  it("0278: a version whose check ran out of time with its structure is asked next as its plain text, and goes on the page without a piece; one not asked keeps it", async () => {
     const [slow, resting] = [await endGamePage({ game: HEALTH }), await endGamePage()];
     const later = publicEndGame({ title: "Overnight panettone", harm: true });
     const withStructure: boolean[] = [];
@@ -5640,7 +5640,7 @@ async function delegate(): Promise<Actor> {
     expect(memory.allowed.size + memory.plain.size).toBe(0);
   }, 180_000);
 
-  it("0277: parts that cannot be read wait for the next pass and, past the give-up, the version goes without a piece; a version with parts is always checked, a dig with nothing new included", async () => {
+  it("0278: parts that cannot be read wait for the next pass and, past the give-up, the version goes without a piece; a version with parts is always checked, a dig with nothing new included", async () => {
     const [waits, checked] = [await endGamePage({ game: HEALTH }), await endGamePage()];
     const later = publicEndGame({ title: "Overnight panettone", harm: true });
     const unread = { ...sweepEndGames(), readNotebook: async (): Promise<never> => { throw new Error("connection reset"); } };
@@ -5672,7 +5672,7 @@ async function delegate(): Promise<Actor> {
     expect((await page(checked.ref)).end_game).toEqual(later);
   }, 180_000);
 
-  it("0277, Ruling 37: after six months the corrected page's end game is gone and its flag stays: the advice line on the health page and its report, never on the recipe page", async () => {
+  it("0278, Ruling 37: after six months the corrected page's end game is gone and its flag stays: the advice line on the health page and its report, never on the recipe page", async () => {
     const [health, recipe] = [await endGamePage({ game: HEALTH }), await endGamePage()];
     for (const one of [health, recipe]) {
       await reportOn(one);
@@ -5695,7 +5695,7 @@ async function delegate(): Promise<Actor> {
     await expect(q().query("DELETE FROM identity.public_debate_result WHERE publication_ref=$1 AND piece='advice'", [health.ref])).rejects.toMatchObject({ code: "55000" });
   }, 180_000);
 
-  it("0277, Ruling 37: the line also where the newest version has no parts, where nothing was written at the publish, and where the first part does not read; a judgement debate's page is today's", async () => {
+  it("0278, Ruling 37: the line also where the newest version has no parts, where nothing was written at the publish, and where the first part does not read; a judgement debate's page is today's", async () => {
     // A version the release before wrote: no parts, so no piece, and the page shows its plain text.
     const older = await endGamePage({ game: HEALTH });
     await newerVersion(older, null);
@@ -5716,7 +5716,7 @@ async function delegate(): Promise<Actor> {
       expect(shown).not.toHaveProperty("end_game");
       expect(shown).toMatchObject({ advice_line: true });
     }
-    // A debate that never asked for a thing: no row, and the same page as a release without 0277 shows.
+    // A debate that never asked for a thing: no row, and the same page as a release without 0278 shows.
     const judgement = await endGamePage({ first: null, inForce: null });
     expect((await storedPiecesOf(judgement.ref)).size).toBe(0);
     const { ...today } = await page(judgement.ref);

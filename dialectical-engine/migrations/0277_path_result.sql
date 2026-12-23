@@ -1,4 +1,4 @@
--- 0276 · What is kept beside a debate's answer (migrations/lineage/README.md "The result a debate hands over (0276)"; intent first, part 3a;
+-- 0277 · What is kept beside a debate's answer (migrations/lineage/README.md "The result a debate hands over (0277)"; intent first, part 3a;
 -- stage 1 "one answer").
 --
 -- Plain words. When the person asked for a thing (a recipe, a plan, a letter), the debate does not only judge: at its end one AI writes the
@@ -261,19 +261,19 @@ BEGIN
       OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger AS t WHERE t.tgrelid = pg_catalog.to_regclass(v_table)
         AND t.tgname = 'enforce_content_ciphertext' AND NOT t.tgisinternal AND t.tgenabled = 'O'
         AND t.tgfoid = pg_catalog.to_regprocedure('core.enforce_content_ciphertext_' || pg_catalog.split_part(v_table, '.', 2) || '()')) THEN
-      RAISE EXCEPTION 'PATH_RESULT_0276_CONTRACT table %', v_table;
+      RAISE EXCEPTION 'PATH_RESULT_0277_CONTRACT table %', v_table;
     END IF;
     FOREACH v_role IN ARRAY ARRAY['debateai_runtime', 'debateai_billing_runtime', 'debateai_authorization_runtime',
       'debateai_erasure_runtime', 'debateai_replay', 'debateai_data_export_worker', 'debateai_content_provision'] LOOP
       IF pg_catalog.has_table_privilege(v_role, v_table, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') THEN
-        RAISE EXCEPTION 'PATH_RESULT_0276_CONTRACT table privilege % %', v_table, v_role;
+        RAISE EXCEPTION 'PATH_RESULT_0277_CONTRACT table privilege % %', v_table, v_role;
       END IF;
     END LOOP;
   END LOOP;
   FOREACH v_name IN ARRAY ARRAY['core.enforce_content_ciphertext_path_result_part()', 'core.enforce_content_attestation_v2_path_result_part()'] LOOP
     IF pg_catalog.has_function_privilege('debateai_runtime', v_name, 'EXECUTE')
       OR pg_catalog.has_function_privilege('debateai_content_provision', v_name, 'EXECUTE') THEN
-      RAISE EXCEPTION 'PATH_RESULT_0276_CONTRACT guard %', v_name;
+      RAISE EXCEPTION 'PATH_RESULT_0277_CONTRACT guard %', v_name;
     END IF;
   END LOOP;
   FOREACH v_name IN ARRAY ARRAY['core.record_path_result_part(uuid,text,jsonb,bytea)', 'core.read_path_result_parts(uuid,text)',
@@ -284,7 +284,7 @@ BEGIN
       OR pg_catalog.has_function_privilege('debateai_content_provision', v_name, 'EXECUTE')
       OR pg_catalog.has_function_privilege('debateai_erasure_runtime', v_name, 'EXECUTE')
       OR pg_catalog.has_function_privilege('debateai_data_export_worker', v_name, 'EXECUTE') THEN
-      RAISE EXCEPTION 'PATH_RESULT_0276_CONTRACT %', v_name;
+      RAISE EXCEPTION 'PATH_RESULT_0277_CONTRACT %', v_name;
     END IF;
   END LOOP;
 END

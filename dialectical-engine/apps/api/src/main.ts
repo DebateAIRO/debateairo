@@ -1559,7 +1559,7 @@ const mapViews = new RepositoryAnswerMapViewApplication(
   new MapChoiceRepository(pool),
   runOwnerCheckFrom((text, values) => pool.query<{ owned?: boolean; run_id?: string }>(text, values))
 );
-// Stage 1, Task 13: the end game a debate goes public with, its first version's (0276), and whether it asked for a thing at all.
+// Stage 1, Task 13: the end game a debate goes public with, its first version's (0277), and whether it asked for a thing at all.
 const publicEndGames: PublicEndGameReader = Object.freeze({
   readEndGame: (runId: string, version: "first") => new PostgresPathResultsRepository(pool).readEndGame(runId, version),
   runHasEndGame: (runId: string) => new PostgresPublicPageRepository(pool).runHasEndGame(runId)
@@ -1583,7 +1583,7 @@ const publicationKeyCustody = publicationCipher === undefined || !publicationCus
         readReportOutcomes: (publicationRef) => new PostgresPublicPageRepository(pool).readReportOutcomes(publicationRef),
         readOverlay: (publicationRef) => new PostgresPublicReviewRepository(pool).readOverlay(publicationRef),
         isHeld: (publicationRef) => new PostgresPublicReviewRepository(pool).isHeld(publicationRef),
-        // Migration 0277: the pieces beside the page's copies, its end game and its advice flag (debateai_runtime's, as readReports).
+        // Migration 0278: the pieces beside the page's copies, its end game and its advice flag (debateai_runtime's, as readReports).
         readResult: (publicationRef) => new PostgresPublicPageRepository(pool).readResult(publicationRef),
         recordResult: (publicationRef, ownerRef, first, advice) => new PostgresPublicPageRepository(pool).recordResult(publicationRef, ownerRef, first, advice),
         runHasEndGame: publicEndGames.runHasEndGame
@@ -2473,7 +2473,7 @@ const api = buildApi({
     investigations,
     owns: async (ownerRef, runId) => (await accountMemory.readLastVisit(ownerRef, runId)) !== null,
     openRootContent: investigationReportContentOpener(pool),
-    // The end game each version was told of, beside the report under the ROOT's key (0276's part); a version without one may say the advice line.
+    // The end game each version was told of, beside the report under the ROOT's key (0277's part); a version without one may say the advice line.
     readReportEndGames: (rootRunId) => new PostgresPathResultsRepository(pool).readReportEndGames(rootRunId),
     readAdviceLine: (rootRunId) => readAdviceLine(postgresEndGameReadPorts(pool), rootRunId),
     // 0242: a version being tried again, or handed to the team after a day of tries, reads so on the person's page.
@@ -2947,7 +2947,7 @@ if (publications !== undefined) {
   const triggerPublicPage = createSingleFlightErasureReconciler(() => inTurn.pass(async () => {
     await sweepPublicPage({ pool, page: publicPage, contributions: publicContributions, tree: publicTreeRepository, contentCheck: sweepContentCheck, reportContentCheck: sweepReportCheck,
       digChecks: new PostgresDigCheckRunnerRepository(pool),
-      // A later version's end game goes on the page with it (0276's parts, 0277's piece).
+      // A later version's end game goes on the page with it (0277's parts, 0278's piece).
       endGames: {
         readEndGame: (runId, version) => new PostgresPathResultsRepository(pool).readEndGame(runId, version),
         readNotebook: (runId, version) => new PostgresPathResultsRepository(pool).readNotebook(runId, version),
