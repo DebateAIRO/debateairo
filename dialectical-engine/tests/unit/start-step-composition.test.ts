@@ -53,9 +53,9 @@ describe("V4 start step: main.ts composes the step on the preview route", () => 
     // Every version's settings from the one admission cache: the switch, the line-up and the language port of that version.
     expect(step).toContain("  settingsFor: (version) => admissionCache.admissionSettingsFor(version),\n");
     expect(step).toContain("  questionCheck,\n");
-    // A transport only on the preview route, through the gate's guarded fetch, over the declared targets.
-    expect(step).toContain("  transport: startStepRoute === \"PREVIEW\" && previewFetch !== undefined\n"
-      + "    ? createStartTransport({ fetch: previewFetch, targets: declaredProviderTargets }) : null,\n");
+    // A transport only on the preview route, through the guard on a person's calls over the gate's fetch, over the declared targets.
+    expect(step).toContain("  transport: startStepRoute === \"PREVIEW\" && pressFetch !== undefined\n"
+      + "    ? createStartTransport({ fetch: pressFetch, targets: declaredProviderTargets }) : null,\n");
     // Each call charged to the person through 0158's writer, at the price the runner charges the same target at.
     expect(step).toContain("    record: (entry) => recordPreStartCharge(pool, entry),\n");
     expect(step).toContain("previewTargetChargePrice(previewGate !== undefined, target, providerTargetPrice(target))");

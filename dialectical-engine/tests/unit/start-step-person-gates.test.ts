@@ -1,0 +1,267 @@
+/**
+ * The guard on the calls of a person's press before Start (start-step/person-gates.ts): each asks its spending gate for its count first, and
+ * none may be the fifth in a row that never reached the vendor, which stops the gate for everybody. Here over a gate stood in, whose calls
+ * are answered when the test says so; start-step-transport-charge.test.ts has it under the real transport, start-step-real-gate.test.ts over the
+ * real gate programs.
+ */
+import { describe, expect, it, vi } from "vitest";
+import { PreviewGateUnavailable, PreviewGateUnsent, PreviewUnbilledRefusal } from "@debateai/providers";
+import { PERSON_GATE, createPersonGates } from "../../apps/api/src/start-step/person-gates.js";
+import { GATE_READING } from "../../apps/api/src/start-step/gates.js";
+
+type Call = { readonly at: number; held: boolean; answer(): void; unsent(): void; other(): void };
+
+/**
+ * One gate as it counts: it holds `places` calls beside each other and the next ones wait in its queue; calls it held together when the first
+ * of them failed count once together; and its state may be read up to a second late.
+ */
+function world(options: Readonly<{ count?: number; provider?: string; state?: string; windowOpen?: boolean; silent?: boolean; aSecondLate?: boolean;
+  places?: number }> = {}) {
+  const places = options.places ?? 10;
+  let time = 1_000_000;
+  const waits: { at: number; go(): void }[] = [];
+  const pause = (ms: number): Promise<void> => new Promise((go) => { waits.push({ at: time + ms, go }); });
+  const settle = async (): Promise<void> => { for (let turn = 0; turn < 40; turn += 1) await Promise.resolve(); };
+  const pass = async (ms: number): Promise<void> => {
+    const until = time + ms;
+    await settle();
+    for (;;) {
+      const next = waits.filter((one) => one.at <= until).sort((a, b) => a.at - b.at)[0];
+      if (next === undefined) break;
+      waits.splice(waits.indexOf(next), 1);
+      time = Math.max(time, next.at);
+      next.go();
+      await settle();
+    }
+    time = until;
+  };
+  let count = options.count ?? 0;
+  let most = count;
+  /** The calls by the order the gate took them in, and the place in that order at its last counted failure. */
+  let taken = 0;
+  let countedAt = -1;
+  let reads = 0;
+  let reading: { at: number; count: number; inFlight: number } | null = null;
+  const calls: Call[] = [];
+  const queue: (() => void)[] = [];
+  let inFlight = 0;
+  const release = (): void => { inFlight -= 1; queue.shift()?.(); };
+  const port = { places: async () => places, state: async () => {
+    reads += 1;
+    if (options.silent === true) throw new Error("no answer");
+    if (options.aSecondLate !== true || reading === null || time - reading.at >= 1_000) reading = { at: time, count, inFlight };
+    return { provider: options.provider ?? "anthropic", state: options.state ?? (count >= 5 ? "halted" : "active"), windowOpen: options.windowOpen ?? true,
+      counts: { unsent_streak: reading.count, in_flight: reading.inFlight } } as never;
+  } };
+  const gates = createPersonGates({ anthropic: port }, pause, () => time);
+  const ends: string[] = [];
+  const ask = (name: string, signal?: AbortSignal): void => {
+    void gates.send("anthropic", () => new Promise<string>((resolve, reject) => {
+      let order = -1;
+      const call: Call = { at: time, held: false,
+        answer: () => { count = 0; release(); resolve("answered"); }, other: () => { release(); reject(new PreviewUnbilledRefusal()); },
+        unsent: () => {
+          if (order > countedAt) { count += 1; countedAt = taken; }
+          most = Math.max(most, count);
+          release();
+          reject(new PreviewGateUnsent());
+        } };
+      const hold = (): void => { inFlight += 1; taken += 1; order = taken; call.held = true; };
+      calls.push(call);
+      if (inFlight < places) hold();
+      else queue.push(hold);
+    }), signal).then((value) => { ends.push(`${name} ${value}`); }, (error: unknown) => {
+      ends.push(`${name} ${error instanceof PreviewGateUnavailable ? "kept back" : error instanceof PreviewGateUnsent ? "unsent" : "ended"}`);
+    });
+  };
+  /** Somebody else's calls of the site, which hold places of the gate for good. */
+  const others = (many: number): void => { inFlight += many; };
+  return { calls, ends, ask, pass, others, reads: () => reads, count: () => count, most: () => most };
+}
+const LOOK = PERSON_GATE.lookAgainMs;
+
+describe("a gate is asked for its count before every call", () => {
+  it.each([["a stopped gate", { state: "halted" }], ["a gate not started", { state: "initialized" }], ["a gate whose window is shut", { windowOpen: false }],
+    ["a gate that does not answer", { silent: true }], ["another gate's answer", { provider: "deepinfra" }], ["a count of four", { count: 4 }]] as const)(
+    "%s gets no call, and the caller is told at once as by a shut gate", async (_name, options) => {
+      const one = world(options);
+      one.ask("a");
+      await one.pass(0);
+      expect([one.reads(), one.calls.length, one.ends]).toEqual([1, 0, ["a kept back"]]);
+    });
+
+  it("no gate of that name here: no call", async () => {
+    await expect(createPersonGates({}).send("deepinfra", async () => "sent")).rejects.toBeInstanceOf(PreviewGateUnavailable);
+  });
+
+  it("nobody failed: every call of a press goes, the first four at once and the others within two seconds", async () => {
+    const one = world();
+    for (let at = 0; at < 9; at += 1) one.ask(String(at));
+    await one.pass(0);
+    expect(one.calls).toHaveLength(4);
+    await one.pass(GATE_READING.settlesMs * 2 + 2 * LOOK);
+    expect(one.calls).toHaveLength(9);
+    for (const call of one.calls) call.answer();
+    await one.pass(0);
+    expect(one.ends.filter((end) => end.endsWith("answered"))).toHaveLength(9);
+  });
+
+  it("a call not answered by the vendor, and one the caller's own way ended, change nothing here: only a call never sent does", async () => {
+    const one = world();
+    one.ask("a");
+    await one.pass(0);
+    one.calls[0]!.other();
+    await one.pass(0);
+    one.ask("b");
+    await one.pass(0);
+    expect([one.ends, one.calls.length]).toEqual([["a ended"], 2]);
+  });
+});
+
+describe("a try at a count of one to three", () => {
+  it.each([1, 2, 3])("at %i one call goes; answered, the others go after it", async (count) => {
+    const one = world({ count });
+    for (const name of ["a", "b", "c", "d"]) one.ask(name);
+    await one.pass(2_000);
+    expect(one.calls).toHaveLength(1);
+    one.calls[0]!.answer();
+    await one.pass(GATE_READING.settlesMs + 4 * LOOK);
+    expect(one.calls).toHaveLength(4);
+    expect(one.most()).toBe(count);
+  });
+
+  it.each([1, 2, 3])("at %i, not answered: none of the others is sent, and all are told", async (count) => {
+    const one = world({ count, aSecondLate: true });
+    for (const name of ["a", "b", "c", "d"]) one.ask(name);
+    await one.pass(LOOK);
+    one.calls[0]!.unsent();
+    await one.pass(GATE_READING.settlesMs + 2 * LOOK);
+    expect([one.calls.length, one.count()]).toEqual([1, count + 1]);
+    expect([...one.ends].sort()).toEqual(["a unsent", "b kept back", "c kept back", "d kept back"]);
+  });
+
+  it("a try whose vendor writes a long answer: the vendor was reached, so the next one goes some sixteen seconds later", async () => {
+    const one = world({ count: 2 });
+    one.ask("a");
+    one.ask("b");
+    await one.pass(PERSON_GATE.reachedAfterMs - 2 * LOOK);
+    expect([one.calls.length, one.ends]).toEqual([1, []]);
+    await one.pass(GATE_READING.settlesMs + 4 * LOOK);
+    expect([one.calls.length, one.ends]).toEqual([2, []]);
+  });
+
+  it("at three, with a call that is still written: that one could count too, so the next waits for it and is then told", async () => {
+    const one = world({ count: 3 });
+    one.ask("a");
+    one.ask("b");
+    await one.pass(PERSON_GATE.reachedAfterMs + 6_000);
+    expect([one.calls.length, one.ends]).toEqual([1, ["b kept back"]]);
+  });
+
+  it("a waiting call whose caller gives up is not sent", async () => {
+    const one = world({ count: 1 });
+    const gone = new AbortController();
+    one.ask("a");
+    await one.pass(0);
+    one.ask("b", gone.signal);
+    await one.pass(LOOK);
+    gone.abort();
+    await one.pass(LOOK);
+    expect(one.ends).toEqual(["b ended"]);
+    one.calls[0]!.answer();
+    await one.pass(5_000);
+    expect(one.calls).toHaveLength(1);
+  });
+});
+
+describe("a gate with no place free", () => {
+  it("four calls wait in its queue, and no fifth goes there; when the first of ours is answered the next one goes", async () => {
+    const one = world({ places: 10 });
+    one.others(9);
+    for (let at = 0; at < 9; at += 1) one.ask(String(at));
+    await one.pass(10_000);
+    expect(one.calls.map(({ held }) => held)).toEqual([true, false, false, false]);
+    one.calls[0]!.answer();
+    await one.pass(LOOK);
+    expect(one.calls.map(({ held }) => held)).toEqual([true, true, false, false, false]);
+    expect(one.ends).toEqual(["0 answered"]);
+  });
+
+  it("nothing of it ever answered: a waiting call is told after eighty seconds, and none waits for ever", async () => {
+    const one = world({ places: 1 });
+    one.others(1);
+    for (let at = 0; at < 6; at += 1) one.ask(String(at));
+    await one.pass(PERSON_GATE.waitMs + LOOK);
+    expect(one.calls.length + one.ends.length).toBeGreaterThanOrEqual(6);
+  });
+});
+
+describe("a vendor out of reach, however the calls fall", () => {
+  /** Each call fails `fails` milliseconds after the gate held it, and is sent once more a minute later, as the transport does. */
+  async function pressed(presses: number, apart: number, fails: number, aSecondLate: boolean, places: number) {
+    const one = world({ aSecondLate, places });
+    let time = 0;
+    const heldAt = new Map<Call, number>();
+    const over = new Set<Call>();
+    const due: { at: number; name: string }[] = [];
+    for (let press = 0; press < presses; press += 1) for (let call = 0; call < 9; call += 1) due.push({ at: press * apart, name: `${String(press)}.${String(call)}` });
+    let ended = 0;
+    while (time <= presses * apart + 240_000) {
+      for (const next of due.filter(({ at }) => at <= time)) {
+        due.splice(due.indexOf(next), 1);
+        one.ask(next.name);
+      }
+      await one.pass(50);
+      time += 50;
+      for (const call of one.calls) if (call.held && !heldAt.has(call)) heldAt.set(call, time);
+      for (const [call, at] of heldAt) if (!over.has(call) && time - at >= fails) { over.add(call); call.unsent(); }
+      await one.pass(0);
+      for (const end of one.ends.slice(ended)) {
+        ended += 1;
+        if (end.endsWith("unsent") && !end.includes("again")) due.push({ at: time + 60_000, name: `${end.split(" ")[0]!}again` });
+      }
+    }
+    return one;
+  }
+  for (const places of [10, 2, 1]) {
+    for (const aSecondLate of [false, true]) {
+      for (const [name, presses, apart] of [["one press", 1, 0], ["ten presses at once", 10, 0], ["ten presses, one every 700 ms", 10, 700], ["ten presses, one every 20 s", 10, 20_000]] as const) {
+        it.each([0, 300, 15_000])(`${name}, ${String(places)} place(s), the gate read ${aSecondLate ? "up to a second late" : "at once"}, each call failing after %i ms: never the fifth`, async (fails) => {
+          const one = await pressed(presses, apart, fails, aSecondLate, places);
+          expect(one.most()).toBeLessThanOrEqual(4);
+          expect(one.most()).toBeGreaterThan(0);
+          // Nobody is left waiting.
+          expect(one.ends.length).toBeGreaterThanOrEqual(9 * presses);
+        }, 60_000);
+      }
+    }
+  }
+});
+
+describe("the fetch a press uses", () => {
+  const body = (model: string): RequestInit => ({ method: "POST", body: JSON.stringify({ model }) });
+  const state = (provider: string, count: number) => ({ state: vi.fn(async () => ({ provider, state: "active", windowOpen: true, counts: { unsent_streak: count, in_flight: 0 } }) as never), places: async () => 10 });
+
+  it("asks the gate of the model the call names, and leaves a request that names none alone", async () => {
+    const ports = { anthropic: state("anthropic", 4), deepinfra: state("deepinfra", 0) };
+    const sent = vi.fn(async () => new Response("{}"));
+    const press = createPersonGates(ports).behind(sent as never);
+    await expect(press("https://a.example", body("claude-haiku-5-5"))).rejects.toBeInstanceOf(PreviewGateUnavailable);
+    expect(sent).not.toHaveBeenCalled();
+    await press("https://d.example", body("zai-org/GLM-5.3-Flash"));
+    expect([ports.anthropic.state.mock.calls.length, ports.deepinfra.state.mock.calls.length, sent.mock.calls.length]).toEqual([1, 1, 1]);
+    await press("https://d.example", { method: "GET" });
+    await press("https://d.example", body("no-such-model"));
+    expect([ports.deepinfra.state.mock.calls.length, sent.mock.calls.length]).toEqual([1, 3]);
+  });
+
+  it("one guard over two fetches keeps one book", async () => {
+    let count = 0;
+    const port = { state: async () => ({ provider: "anthropic", state: "active", windowOpen: true, counts: { unsent_streak: count, in_flight: 0 } }) as never, places: async () => 10 };
+    const guard = createPersonGates({ anthropic: port }, async () => { await new Promise((go) => { setTimeout(go, 1); }); });
+    const never = (async () => { count += 1; throw new PreviewGateUnsent(); }) as never;
+    const [first, second] = [guard.behind(never), guard.behind(never)];
+    await Promise.allSettled(Array.from({ length: 20 }, (_, at) => (at % 2 === 0 ? first : second)("https://a.example", body("claude-haiku-5-5"))));
+    expect(count).toBeLessThanOrEqual(4);
+  });
+});

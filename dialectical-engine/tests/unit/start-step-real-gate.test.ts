@@ -1,16 +1,18 @@
 /**
- * The server's own passes over the readings that stopped, against the REAL spending gate programs (tests/support/real-gates.ts). Five calls
- * in a row that never reach a vendor stop its gate until the Owner opens it by hand; the passes may never be what does it. The server is the
+ * The server's own passes over the readings that stopped, and a person's own presses, against the REAL spending gate programs
+ * (tests/support/real-gates.ts). Five calls in a row that never reach a vendor stop its gate until the Owner opens it by hand; neither may
+ * ever be what does it. The server is the
  * real one (before-start-server.ts), a pass is made each minute as in main.ts, and every call of it goes through the real gate program,
  * answered or never reaching its vendor. Offline; every question is made up.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SavedQuestionDoc } from "@debateai/contract";
+import type { SavedQuestionDoc, StartListsEvent } from "@debateai/contract";
+import { PreviewGateUnsent } from "@debateai/providers";
 import type { SavedQuestionFinished } from "../../apps/api/src/saved-questions/service.js";
 import { newStartTryRef } from "../../apps/api/src/start-step/signing.js";
 import { beforeStartServer, type BeforeStartServer } from "../support/before-start-server.js";
 import { realGates, type RealGate, type RealGates } from "../support/real-gates.js";
-import { savedDocOf, savedScopeOf, savedSigner } from "../support/saved-questions.js";
+import { SAVED_ACTIVE, savedDocOf, savedScopeOf, savedSigner } from "../support/saved-questions.js";
 
 const MINUTE = 60_000;
 const ANGLES = [{ angleId: "g1", kind: "OPPOSITE_CASE" as const, label: "The case against", focus: "Why it could be a mistake." },
@@ -249,4 +251,90 @@ describe("a gate whose count is not zero before the pass", () => {
     expect([server.asked(), server.unanswered(), server.opens.length]).toEqual([0, 0, opened]);
     expect(await marks()).toBe(2);
   }, 60_000);
+});
+
+describe("a person's own presses with a vendor out of reach", () => {
+  const both = ["anthropic", "deepinfra"] as const;
+  type Vendors = readonly RealGate[];
+  /** The highest count each gate had after any call. */
+  let most: Record<RealGate, number>;
+  let failed: number;
+  let refused: number;
+  /** One call as main.ts hands it to the guard, for the checks before the reading (their own code is not in the harness). */
+  const check = async (gate: RealGate, out: Vendors): Promise<boolean> => {
+    try {
+      await server.personGates.send(gate, async () => {
+        const reached = !out.includes(gate);
+        await gates.sent(gate, gate === "anthropic" ? "claude-haiku-5-5" : "zai-org/GLM-5.3-Flash", reached);
+        if (!reached) throw new PreviewGateUnsent();
+      });
+      return true;
+    } catch {
+      failed += 1;
+      return false;
+    }
+  };
+  /** One press: the language check, the question check with its backup at the other vendor, the clarifying call and the reading. */
+  async function press(at: number, out: Vendors): Promise<StartListsEvent[]> {
+    const { ownerRef } = server.maria.authenticated;
+    const events: StartListsEvent[] = [];
+    await check("anthropic", out);
+    if (!await check("anthropic", out)) await check("deepinfra", out);
+    await Promise.all([check("anthropic", out),
+      server.step.lists({ question_line: `Should the town build pier number ${String(at)} by the harbour?`, site_language: "en", reading_level: "plain", ownerRef,
+        ownerScope: savedScopeOf({ ownerRef }), funding: null, planKey: "premium", settingsVersion: SAVED_ACTIVE, country: "RO", textGoesPublic: false },
+      (event) => { events.push(event); }, new AbortController().signal)]);
+    for (const gate of both) most[gate] = Math.max(most[gate], (await gates.figures(gate)).count);
+    refused = failed + server.unanswered();
+    return events;
+  }
+  const endOf = (events: readonly StartListsEvent[]): unknown => events.at(-1)?.event;
+  beforeEach(() => {
+    most = { anthropic: 0, deepinfra: 0 };
+    failed = 0;
+    refused = 0;
+  });
+
+  for (const [name, out] of [["every vendor", both], ["the vendor of most lists", ["deepinfra"]], ["the vendor of the checks and the plan", ["anthropic"]]] as const) {
+    for (const [how, presses] of [["one press", 1], ["ten presses, one after another", 10], ["ten presses in the same second", 10]] as const) {
+      it(`${name} out of reach, ${how}: no gate ever counts five, each stays open, every press ends, and with the vendor back the next one finds everything again`, async () => {
+        for (const vendor of out) server.outOfReach.add(vendor);
+        const all: StartListsEvent[][] = [];
+        if (how.endsWith("same second")) all.push(...await Promise.all(Array.from({ length: presses }, (_, at) => press(at, out))));
+        else for (let at = 0; at < presses; at += 1) { all.push(await press(at, out)); vi.setSystemTime(Date.now() + MINUTE); }
+        expect(all.map(endOf)).toEqual(all.map(() => "end"));
+        expect(refused).toBeGreaterThan(0);
+        for (const gate of both) {
+          expect(await gates.figures(gate)).toEqual({ ...ACTIVE, count: most[gate] });
+          expect(most[gate]).toBeLessThanOrEqual(4);
+          if (!out.includes(gate as never)) expect(most[gate]).toBe(0);
+        }
+        // Back: at a count of four a gate gets no call of a press until somebody else's was answered.
+        server.outOfReach.clear();
+        for (const gate of out) expect(await gates.ordinary(gate)).toBe("ANSWERED");
+        vi.setSystemTime(Date.now() + 5 * MINUTE);
+        const before = [server.asked("ANGLES"), server.asked("LIST")];
+        const events = await press(100, []);
+        expect([server.asked("ANGLES"), server.asked("LIST")].map((count, at) => count - before[at]!)).toEqual([1, 5]);
+        expect(events.filter((event) => event.event === "list" || event.event === "late_list")).toHaveLength(5);
+        for (const gate of both) expect(await gates.figures(gate)).toEqual({ ...ACTIVE, count: 0 });
+      }, 120_000);
+    }
+  }
+
+  for (const count of [1, 2, 3]) {
+    it(`a gate left at ${String(count)} by others, its vendor back: the press's own first call is the try, and all its calls go`, async () => {
+      for (const gate of both) for (let call = 0; call < count; call += 1) await gates.ordinary(gate, false);
+      vi.setSystemTime(Date.now() + MINUTE);
+      const events = await press(1, []);
+      expect([failed, server.asked("ANGLES"), server.asked("LIST"), endOf(events)]).toEqual([0, 1, 5, "end"]);
+      for (const gate of both) expect(await gates.figures(gate)).toEqual({ ...ACTIVE, count: 0 });
+    }, 60_000);
+  }
+
+  it("every vendor up: ten presses in the same second ask what ten readings ask, each once", async () => {
+    const all = await Promise.all(Array.from({ length: 10 }, (_, at) => press(at, [])));
+    expect([failed, server.unanswered(), server.asked("ANGLES"), server.asked("LIST")]).toEqual([0, 0, 10, 50]);
+    expect(all.map(endOf)).toEqual(all.map(() => "end"));
+  }, 120_000);
 });

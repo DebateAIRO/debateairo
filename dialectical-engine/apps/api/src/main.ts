@@ -66,6 +66,7 @@ import { onePassAtATime } from "../../../packages/db/src/one-pass.js";
 import { RunRepository as ReportRunRepository, withOwnerAskAdmissionLease as withReportRunAdmissionLease } from "@debateai/db";
 import { createStartGates } from "./start-step/gates.js";
 import { createStartTransport } from "./start-step/transport.js";
+import { createPersonGates, personGatePortsOf } from "./start-step/person-gates.js";
 import { continuedRunWake, runHandoverOf } from "./month-pause.js";
 // V4 start step, Task 57f: Continue on a failed debate, and the room for the rest.
 import { continueRoomOf, failedRunContinueStoreOf } from "./run-continue.js";
@@ -690,6 +691,13 @@ const previewFetch = previewGateFetches?.fetch;
 // it for the same reason: their limits too are far inside the gate's, and one still in the gate's queue is cancelled
 // before it is sent. Probes and every other caller keep `previewFetch`.
 const previewLanguageCheckFetch = previewGateFetches?.halfCloseFetch;
+// The AIs one press of a person's asks before Start (the language check, the question check, the clarifying questions, the dig's brief and the
+// start step) go through one guard, which asks each gate for its count first: with a vendor out of reach, no press may be what stops its gate
+// for everybody. A debate's own calls and the background checks are not a press and keep the fetches above.
+const personGates = previewGate === undefined ? undefined : createPersonGates(personGatePortsOf(previewGate));
+const pressFetch = personGates === undefined || previewFetch === undefined ? undefined : personGates.behind(previewFetch);
+const pressLanguageCheckFetch = personGates === undefined || previewLanguageCheckFetch === undefined ? undefined
+  : personGates.behind(previewLanguageCheckFetch);
 // Fresh-site estimate (owner rulings 2026-10-22): the estimate's trusted minimum and per-depth starting figures, sealed as
 // the optional costEstimateStartPolicy row. Hosted only (only the room estimates); absent = null = today's estimate (20
 // samples, the run's maximum while short); a malformed row refuses this boot (COST_ESTIMATE_START_POLICY_INVALID).
@@ -811,7 +819,7 @@ const admissionSite: AdmissionSiteContext = boot.runSync("admission-site", () =>
       policy,
       dayCeilingMicros,
       previewGate,
-      previewFetch: previewLanguageCheckFetch,
+      previewFetch: pressLanguageCheckFetch,
       readCredential: () => supportAnthropicMessagesKey(supportModelTarget, readSupportCredentialOnce),
       spend: {
         // 0171: the writer is the cross-account marker's alone, so each check's record runs inside the ask's request on its site (X30),
@@ -859,7 +867,7 @@ const askClarify = await boot.run("ask-clarify", async () => createAskClarify({
     policy: ASK_CLARIFY_ROUTE_POLICY,
     dayCeilingMicros: askClarifyDayCeiling,
     previewGate,
-    previewFetch,
+    previewFetch: pressFetch,
     readCredential: () => supportAnthropicMessagesKey(supportModelTarget, readSupportCredentialOnce),
     // The route's own recorder goes unused: each call's charge is the person's (`record`, below). The probe above stands for this one.
     spend: { writerPresent: async () => askClarifyWriter, record: async () => undefined },
@@ -887,7 +895,7 @@ const digBrief = await boot.run("dig-brief", async () => createDigBrief({
     policy: DIG_BRIEF_ROUTE_POLICY,
     dayCeilingMicros: askClarifyDayCeiling,
     previewGate,
-    previewFetch,
+    previewFetch: pressFetch,
     readCredential: () => supportAnthropicMessagesKey(supportModelTarget, readSupportCredentialOnce),
     // The route's own recorder goes unused: each call's charge is the person's (`record`, below).
     spend: { writerPresent: async () => askClarifyWriter, record: async () => undefined },
@@ -2038,7 +2046,7 @@ const questionCheck = await boot.run("question-check", () => composeQuestionChec
   clock: () => new Date(),
   report: line => console.error(JSON.stringify(line)),
   preview: previewGate === undefined ? null
-    : { fetch: previewFetch, anthropicSocket: previewProviderSocket(previewGate, "anthropic"), backupGates: checkBackupGates }
+    : { fetch: pressFetch, anthropicSocket: previewProviderSocket(previewGate, "anthropic"), backupGates: checkBackupGates }
 }));
 // The end-of-debate check's own local off flag, apart from the judge's. With it set, no check of that kind can answer, so a
 // Free debate with no verdict stored stays private and waits (the Free sweep asks this check before it publishes), as an
@@ -2407,8 +2415,8 @@ const startStep = createStartStep({
   key: startStepKey,
   settingsFor: (version) => admissionCache.admissionSettingsFor(version),
   questionCheck,
-  transport: startStepRoute === "PREVIEW" && previewFetch !== undefined
-    ? createStartTransport({ fetch: previewFetch, targets: declaredProviderTargets }) : null,
+  transport: startStepRoute === "PREVIEW" && pressFetch !== undefined
+    ? createStartTransport({ fetch: pressFetch, targets: declaredProviderTargets }) : null,
   charges: createStartCharges({
     record: (entry) => recordPreStartCharge(pool, entry),
     priceOf: (providerRef) => {
