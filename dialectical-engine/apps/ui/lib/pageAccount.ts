@@ -20,6 +20,8 @@ let page: PageOf = { cookie: null, account: null };
 let others: string | null = null;
 /** A page where one signs in: it is nobody's, and holds nothing of anyone. */
 let anyones = false;
+/** The server was asked whose the page is and could not say: that its session is over by the next answer does not make it nobody's. */
+let notSaid = false;
 let heldNow: () => string | null = () => null;
 let asking: Readonly<{ cookie: string; answer: Promise<void> }> | null = null;
 
@@ -35,6 +37,7 @@ export function pageLoaded(held: () => string | null, path: string): void {
   page = { cookie: held(), account: null };
   others = null;
   asking = null;
+  notSaid = false;
   anyones = SIGN_IN_PAGES.test(path);
 }
 
@@ -68,7 +71,7 @@ export function sessionNamed(cookie: string | null, account: string | null): voi
   if (cookie === null) return;
   if (account === null) {
     // The page was opened with a session that was over already, so it shows nothing of anyone's.
-    if (cookie === page.cookie && page.account === null) page = { cookie: null, account: null };
+    if (cookie === page.cookie && page.account === null && !notSaid) page = { cookie: null, account: null };
     return;
   }
   if (anyones || page.cookie === null || (page.account === null && page.cookie === cookie)) page = { cookie, account };
@@ -79,11 +82,17 @@ export function sessionNamed(cookie: string | null, account: string | null): voi
   } else others = cookie;
 }
 
+/** The server was asked who is signed in with `cookie`, and the answer was lost or was no answer. */
+export function sessionNotSaid(cookie: string | null): void {
+  if (cookie !== null && cookie === page.cookie && page.account === null) notSaid = true;
+}
+
 /** An answer to "who is signed in", asked while the browser held `cookie`. */
 export async function noteSessionAnswer(cookie: string | null, response: Response): Promise<void> {
-  if (cookie === null || !response.ok) return;
-  const said = await response.clone().json().catch(() => null) as { asker_id?: unknown } | null;
-  if (typeof said?.asker_id === "string" && heldNow() === cookie) sessionNamed(cookie, said.asker_id);
+  if (cookie === null || response.status === 401) return;
+  const said = response.ok ? await response.clone().json().catch(() => null) as { asker_id?: unknown } | null : null;
+  if (typeof said?.asker_id !== "string") sessionNotSaid(cookie);
+  else if (heldNow() === cookie) sessionNamed(cookie, said.asker_id);
 }
 
 /** The person read that somebody is signed in, on a page whose own account cannot be known any more, and goes on with it: it is theirs now. */

@@ -13,7 +13,7 @@
  * goes out through the real client, so no caller can tell the two apart except by the wait.
  */
 import { ContractHttpError, type ContractClient } from "@debateai/contract";
-import { noteSessionAnswer, pageLoaded, sendAsThisPage, sessionNamed, throughPageDoor } from "./pageAccount.js";
+import { noteSessionAnswer, pageLoaded, sendAsThisPage, sessionNamed, sessionNotSaid, throughPageDoor } from "./pageAccount.js";
 import { clientPartNow, fetchClientPart, fetchClientPartForPage, type ClientPart } from "./contractClientLate.js";
 import { sessionForgotten } from "./sessionForgotten.js";
 import { noteReleaseHeader, withNewerVersionWatch } from "./v3/releaseWatch.js";
@@ -204,6 +204,10 @@ export function createSameOriginFetch(
     const send = (path: string, given: RequestInit | undefined): Promise<Response> => {
       const heldBefore = heldSessionCookie();
       return fetchImplementation(`${sameOriginApiPath}${path}`, given)
+        .catch((failure: unknown) => {
+          if (contractUrl.pathname === "/v1/session") sessionNotSaid(heldBefore);
+          throw failure;
+        })
         .then(async (response) => {
           noteReleaseHeader(response.headers.get("x-debateai-release"));
           // Before the caller sees the refusal, so whatever it does next already finds no session here.
@@ -231,7 +235,8 @@ const SHAREABLE_INIT_KEYS: ReadonlySet<string> = new Set(["method", "headers", "
 
 /**
  * The key two reads share when they are the same read: the address, every header and the settings that change what is
- * sent. Null for a request that is never shared: anything but a GET, one with a body or an AbortSignal (its caller may
+ * sent, and the session it is sent with: the browser adds that by itself, and an answer to one person is never another's.
+ * Null for a request that is never shared: anything but a GET, one with a body or an AbortSignal (its caller may
  * cancel it alone), an event stream (each reader needs its own live connection), or one with any other setting.
  */
 function sharedReadKey(input: RequestInfo | URL, init: RequestInit | undefined): string | null {
@@ -246,7 +251,7 @@ function sharedReadKey(input: RequestInfo | URL, init: RequestInit | undefined):
   const headers = new Headers(init?.headers);
   if ((headers.get("accept") ?? "").toLowerCase().includes("text/event-stream")) return null;
   return JSON.stringify([
-    address, [...headers.entries()], init?.cache ?? null, init?.credentials ?? null, init?.mode ?? null, init?.redirect ?? null
+    address, [...headers.entries()], init?.cache ?? null, init?.credentials ?? null, init?.mode ?? null, init?.redirect ?? null, heldSessionCookie()
   ]);
 }
 
