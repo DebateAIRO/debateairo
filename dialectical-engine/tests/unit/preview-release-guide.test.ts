@@ -3775,6 +3775,7 @@ describe('the result policy in the upload\'s own settings version: ENDGAMEPOLICY
 // Final review E1 (release guide round): before WB2, a printed, read-only count of the unfinished debates that build a result, since the
 // release before's estimate cannot read their receipts and would refuse every new question until they end.
 describe('the way back while a result debate is unfinished: WBCOUNT, before WB2', async () => {
+  const { ONE_COMPANY_RECEIPT_MEMBER } = await import('../../packages/budget/src/index.js');
   const ROOT = resolve(import.meta.dirname, '../..');
   const NODE = '/opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node';
   const section = sectionOf(guide, '### The way back, side by side');
@@ -3801,16 +3802,18 @@ describe('the way back while a result debate is unfinished: WBCOUNT, before WB2'
       for (const match of line.matchAll(/([A-Z][A-Z0-9_]*)_NOT_DONE/g)) expect(match[1], line).toBe('WBCOUNT');
       if (line.includes('_NOT_DONE')) expect(line, line).toMatch(/exit 1/);
     }
-    expect(lines.some(line => line.includes('WBCOUNT_NOT_DONE: $N debate(s) that build a result still running: wait and run this step again')
+    expect(lines.some(line => line.includes('WBCOUNT_NOT_DONE: $N debate(s) that the release before may not read are still running: wait and run this step again')
       && line.includes('do not go back while one is running') && line.includes('every new question is refused until they end; nothing is lost'))).toBe(true);
     expect(spawnSync('bash', ['-n'], { input: lines.join('\n') }).status).toBe(0);
   });
 
-  it('only reads: one count, no write, no unit, no switch', () => {
+  it('only reads: two counts, no write, no unit, no switch', () => {
     const body = lines.slice(2).join('\n');
     expect(body).not.toMatch(/\b(INSERT|UPDATE|DELETE|ALTER|DROP|TRUNCATE|CREATE)\b/u);
     expect(body).not.toMatch(/systemctl|release-switch|settings-version\.mjs|\brm\b|\bmv\b|\bcp\b|>\s*"?\$/u);
-    expect(body.match(/psqlq "/g)).toHaveLength(1);
+    expect(body.match(/psqlq "/g)).toHaveLength(2);
+    // The line is read before the count: a question that starts in between is then in one of the two.
+    expect(body.indexOf('core.run_waiting_v')).toBeLessThan(body.indexOf('AS held WHERE'));
   });
 
   it('names the receipt by this release\'s code and holds what the release before\'s estimate holds; 0 passes, else a stop', () => {
@@ -3820,7 +3823,8 @@ describe('the way back while a result debate is unfinished: WBCOUNT, before WB2'
     expect(source).toContain('const PREVIEW_STORY_HOLD_WINDOW_SECONDS = 3600;');
     expect(source).toContain('PREVIEW_UNFINISHED_RUNS_SQL, [true, PREVIEW_STORY_HOLD_WINDOW_SECONDS]');
     // `names`: the list a release's own code prints, in place of this release's.
-    const run = (count: string, names?: string) => {
+    // `waiting`: the questions in line; `count`: the debates counted.
+    const run = (count: string, names?: string, waiting = '0') => {
       const dir = mkdtempSync(join(tmpdir(), 'guide-wbcount-'));
       try {
         for (const folder of ['capi', 'ocapi']) mkdirSync(join(dir, folder));
@@ -3835,22 +3839,25 @@ describe('the way back while a result debate is unfinished: WBCOUNT, before WB2'
         // The scratch folder, this Node and the count reach the shell as variables, never as text written into the script.
         const body = lines.slice(2).map(line => line.replaceAll(NODE, '"$NODE_BIN"'));
         const out = spawnSync('bash', ['-c', ['set -euo pipefail', 'CAPI="$D/capi"; OCAPI="$D/ocapi"',
-          'psqlq() { printf \'%s\' "$1" > "$D/query.sql"; [ "$COUNT" != down ] || return 2; echo "$COUNT"; }', ...body].join('\n')],
-        { encoding: 'utf8', env: { ...process.env, D: dir, NODE_BIN: process.execPath, COUNT: count } });
+          'psqlq() { case "$1" in "SELECT count(*) FROM core.run_waiting_v") [ "$WAITING" != down ] || return 2; echo "$WAITING"; return 0;; esac; printf \'%s\' "$1" > "$D/query.sql"; [ "$COUNT" != down ] || return 2; echo "$COUNT"; }',
+          ...body].join('\n')],
+        { encoding: 'utf8', env: { ...process.env, D: dir, NODE_BIN: process.execPath, COUNT: count, WAITING: waiting } });
         const query = (() => { try { return readFileSync(join(dir, 'query.sql'), 'utf8'); } catch { return ''; } })();
         return { out: out.stdout.trim().split('\n'), status: out.status, query };
       } finally { rmSync(dir, { recursive: true, force: true }); }
     };
     const none = run('0');
     expect(none.status).toBe(0);
-    expect(none.out).toEqual(['debates that build a result and are still running: 0', 'WBCOUNT_DONE']);
+    expect(none.out).toEqual(['questions waiting in line: 0', 'debates that the release before may not read and are still running: 0', 'WBCOUNT_DONE']);
     const held = estimate.PREVIEW_UNFINISHED_RUNS_SQL.replace(/\s+ORDER BY late_try\s+LIMIT \d+\s*$/u, '')
       .replaceAll('$1::boolean', 'true').replaceAll('$2::integer', '3600').replace(/\s+/gu, ' ');
-    expect(none.query).toBe(`SELECT count(*) FROM (${held}) AS held WHERE held.envelope_basis->>'formula_version' IN (${shapeV2.FORMULAS_NEW_TO_THIS_RELEASE.map(name => `'${name}'`).join(', ')})`);
+    expect(none.query).toBe(`SELECT count(*) FROM (${held}) AS held WHERE held.envelope_basis->>'formula_version' IN (${shapeV2.FORMULAS_NEW_TO_THIS_RELEASE.map(name => `'${name}'`).join(', ')}) OR held.envelope_basis->'${ONE_COMPANY_RECEIPT_MEMBER}' = 'true'::jsonb`);
+    // The old release's query hands over the whole record, so the member is read there as the formula is.
+    expect(held).toMatch(/^SELECT run\.envelope_basis, /u);
     expect(none.query).toContain("IN ('DR-185-shape-v2-end-game')");
     // Every name in the release's list is counted, not the first alone; a list that is empty or holds anything but receipt names is a stop
     // before the database is asked.
-    expect(run('0', '["DR-1-one", "DR-2-two"]').query).toMatch(/ IN \('DR-1-one', 'DR-2-two'\)$/u);
+    expect(run('0', '["DR-1-one", "DR-2-two"]').query).toMatch(/ IN \('DR-1-one', 'DR-2-two'\) OR held\.envelope_basis->'one_company' = 'true'::jsonb$/u);
     for (const names of ['[]', '["DR-1-one", "x\') OR (\'1\'=\'1"]', '["DR-1 one"]']) {
       const refused = run('0', names);
       expect([refused.status, refused.query]).toEqual([1, '']);
@@ -3858,7 +3865,15 @@ describe('the way back while a result debate is unfinished: WBCOUNT, before WB2'
     }
     const two = run('2');
     expect(two.status).toBe(1);
-    expect(two.out.at(-1)).toMatch(/^WBCOUNT_NOT_DONE: 2 debate\(s\) that build a result still running: wait and run this step again/);
+    expect(two.out.at(-1)).toMatch(/^WBCOUNT_NOT_DONE: 2 debate\(s\) that the release before may not read are still running: wait and run this step again/);
+    // A question in line starts by itself, so the step is not done while one waits; both numbers are always printed.
+    const inLine = run('0', undefined, '3');
+    expect(inLine.status).toBe(1);
+    expect(inLine.out.slice(0, 2)).toEqual(['questions waiting in line: 3', 'debates that the release before may not read and are still running: 0']);
+    expect(inLine.out.at(-1)).toMatch(/^WBCOUNT_NOT_DONE: 3 question\(s\) waiting in line/);
+    const unread = run('0', undefined, 'down');
+    expect(unread.status).toBe(1);
+    expect(unread.out.at(-1)).toMatch(/^WBCOUNT_NOT_DONE: the database did not answer/);
     const down = run('down');
     expect(down.status).toBe(1);
     expect(down.out.at(-1)).toMatch(/^WBCOUNT_NOT_DONE: the database did not answer/);
@@ -3896,7 +3911,37 @@ describe('the end game in the guide: the way back, what people and the team see'
   it('says what a person sees while the release before is live', () => {
     const told = flat(wayBackSection);
     expect(told).toContain('**What people see while the release before is live.**');
-    for (const words of ['shows its answer, as plain paragraphs', 'no paths', 'no "carry on"', 'health, law or money', 'without the advice line']) expect(told, words).toContain(words);
+    for (const words of ['shows the headline, the short summary and the paths', 'no "carry on"', 'is not shown there until the new release serves again',
+      'Only when there is no summary, or when a dig has written the answer again', 'the whole text under "Read the whole answer"',
+      'health, law or money', 'without the advice line', 'then starts there as an ordinary debate. The wish is dropped without a word']) expect(told, words).toContain(words);
+    // Its page draws the story's paths, so the guide never says there are none (Fix 1).
+    expect(told).not.toMatch(/shows? no paths/u);
+  });
+
+  it('opening again: look first; the old release\'s files usually say open already, so no ASKS_OPEN and never ASKS_CLOSE', () => {
+    const steps = wayBackSection.slice(wayBackSection.indexOf('**After SB13, in this order.**'));
+    const open = steps.slice(steps.indexOf('5. **Open again'), steps.indexOf('**What people see while'));
+    expect(open).toContain('`. /root/preview-archive/rNN-names.sh; grep -c \'^PREVIEW_ASKS_OPEN_TO=\' "$E/api-$OLABEL.env" "$E/runner-$OLABEL.env"`');
+    expect(flat(open)).toContain('Then skip ASKS_OPEN, and do not run ASKS_CLOSE');
+    expect(open.indexOf('Look first')).toBeLessThan(open.indexOf('Both end in 0: ASKS_OPEN'));
+    expect(open).toContain('REVIEW_OPEN');
+    // What makes it true: ASKS_CLOSE edits the current release's two files alone, and ASKS_OPEN refuses on the line and names ASKS_CLOSE.
+    expect(mainSite).toContain("Edits the current release's two files");
+    expect(mainSite).toContain('! grep -q \'^PREVIEW_ASKS_OPEN_TO=\' "$A" "$RF" || { echo "ASKS_OPEN_NOT_DONE: already open: ASKS_CLOSE first"');
+    expect(open).toContain('`already open: ASKS_CLOSE first`');
+  });
+
+  it('says what the steps do to questions in line, to the review window and to everyone outside, and until when a way back is possible', () => {
+    const told = flat(wayBackSection);
+    for (const words of ['shown as "not started"', 'starts by itself, whatever the password', 'go back only when no question stands in line',
+      'only the minutes WB2 takes are left', 'argued by the AIs of one company, because a release from before those debates cannot read their cost record',
+      'that wait is not needed', 'closes the NETOPIA review window', 'everyone without the site password is shut out',
+      '7.5 hours after WB2', 'Once the old release is archived (SB15) there is no switch back']) expect(told, words).toContain(words);
+    expect(told).not.toContain('no outage');
+    expect(flat(guide)).not.toContain('Once the old release is retired there is no switch back');
+    expect(mainSite).toContain('(they are recorded failed and shown as "not started")');
+    // The 7.5 hours are the switch's own (27,000 s, said with SB13).
+    expect(guide).toContain('switch + 27,000 s');
   });
 
   it('says what the switch does, what one company\'s debate says, and that the translations come first', () => {
