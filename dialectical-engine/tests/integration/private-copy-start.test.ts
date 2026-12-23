@@ -72,15 +72,15 @@ async function seeded(statements: ReadonlyArray<readonly [string, readonly unkno
   } catch (error) { await seed.query("ROLLBACK"); throw error; } finally { seed.release(); }
 }
 
-/** A finished debate of `author`'s with two paths (b1, c2), published as the transition publishes it. */
-async function publishedDebate(author: Person): Promise<Debate> {
+/** A finished debate of `author`'s with two paths (b1, c2), and `objections` under its main question, published as the transition publishes it. */
+async function publishedDebate(author: Person, objections: readonly string[] = []): Promise<Debate> {
   const root = await createEncryptedStoryRun(database.pool, author.owner, QUESTION);
   await persistTerminalRun({ pool: database.pool, runId: root, fixtureKey: randomUUID(), factBundle: FACTS });
   const ref = randomUUID();
   const at = new Date();
   const snapshot = PublicDebateSchema.parse({ public_ref: ref, author_pseudonym: `name-${author.owner.userId.slice(0, 8)}`, published_at: at.toISOString(), question: QUESTION,
     answer: { terminal: "COMPONENTS_ONLY", verdict: null, verdict_available: false, confidence_band: null, summary_segments: [{ text: "The first answer." }], badges: [],
-      residual_objections: [], reversal_point: "none", as_of: at.toISOString(), nodes: [], edges: [], tree_included: false },
+      residual_objections: [...objections], reversal_point: "none", as_of: at.toISOString(), nodes: [], edges: [], tree_included: false },
     story_short: { headline: "Headline.", summary: "Summary.", confidence: "Fairly sure.", reviewer_note: null, change: { text: "What would change it.", node_refs: [] },
       paths: [{ position_ref: "b1", fate: "HELD_UP", line: PUBLIC_LINE, node_refs: [] }, { position_ref: "c2", fate: "FELL", line: "Ridership would not fill it.", node_refs: [] }] } });
   const prepared = await publicationCipher.create(ref, root);
@@ -139,7 +139,7 @@ const publications = () => {
 const page = async (ref: string): Promise<PublicDebate> => (await publications().readPublicDebate(ref))!;
 
 /** The site as main.ts composes it for these routes: the request pool, its system target for X43, the page's own reads. */
-function site(who: Person, input: Readonly<{ offered?: boolean; runs: string[]; digModel?: true }>) {
+function site(who: Person, input: Readonly<{ offered?: boolean; runs: string[]; digModel?: true; leftOut?: readonly Readonly<{ more_id: string; question: string }>[] }>) {
   const submitted: string[] = [];
   const billing: AskBilling = Object.freeze({ plans: PLANS, coarseFit: {} as never, clock: () => new Date(),
     entitlements: { current: async () => ({ planId: who.plan, eventId: "3c1d5e7f-9a2b-4c6d-8e0f-1a3b5c7d9e2f" }) } });
@@ -153,7 +153,8 @@ function site(who: Person, input: Readonly<{ offered?: boolean; runs: string[]; 
       submitted.push(run);
       return { run_ref: run, status: "QUEUED" };
     },
-      readRunAnswer: async () => null } as unknown as ApiOptions["application"],
+      // The debate's stored answer names the paths left out before Start, which only its owner's own map shows.
+      readRunAnswer: async () => (input.leftOut === undefined ? null : { branches: { more: input.leftOut } }) } as unknown as ApiOptions["application"],
     sessions: { ...testSessionApplication([who.identity]), readSensitiveDataConsent: async () => "given" as const }, allowedOrigin: TEST_APP_ORIGIN,
     askBilling: billing, questionCheck: { check: async () => ({ outcome: "PASS" }) } as never, publications: reads as never,
     publicTree: { pool: request, tree: new PostgresPublicTreeRepository(request), contributions: new PostgresPublicDebateRepository(request),
@@ -364,6 +365,35 @@ describe("the author's own map of their own public debate: the same box", () => 
     expect(await count("held_copy.reservation", "owner_ref=$1", [bo.owner.ownerRef])).toBe(0);
     await author.http.close();
     await stranger.http.close();
+  }, 300_000);
+});
+
+describe("several cards under the main question, each a dig of its own, kept private with one press on the author's map", () => {
+  it("sent one after another, every one is taken: one copy, a path of its own for each card, nothing public; a card sent again is taken too", async () => {
+    const ana = await person("PLUS");
+    const debate = await publishedDebate(ana, ["The harbour floods in spring."]);
+    const { http, ask, submitted } = site(ana, { runs: [], digModel: true, leftOut: [{ more_id: "more-kp07", question: "Would a winter timetable pay for itself?" }] });
+    // Each as the map sends a ticked card: by its place, and a path left out before Start as the AIs' own words at its place.
+    const card = (place: string) => ask({ parent: { parent_run_id: debate.root, places: [place], mode: "quick", keep_private: true,
+      ...(place.startsWith("more-") ? { picks: [{ kind: "HELPS_MAIN_QUESTION" as const, suggestion_id: place, place, text: "Would a winter timetable pay for itself?" }] } : {}) } });
+    const cards = ["w", "o:0", "more-kp07"];
+    for (const [at, place] of cards.entries()) {
+      const answer = await card(place);
+      expect(answer.statusCode, `${place}: ${answer.body}`).toBe(202);
+      expect(answer.json()).toMatchObject({ on_private_copy: { private_copy: true, public_ref: debate.ref, state: "OPEN", dig_count: at + 1 } });
+    }
+    const digs = await Promise.all(submitted.map((run) => store().readDig(run)));
+    expect(new Set(digs.map((dig) => dig!.copy_id)).size).toBe(1);
+    expect(digs.map((dig) => [dig!.dig_order, dig!.position_ref, dig!.dig_level])).toEqual(cards.map((place, at) => [at + 1, `added:${place}`, 1]));
+    // What each dig's AIs read names its own card, and no reservation is left waiting for the next one to count.
+    for (const [at, text] of ["What would change it.", "The harbour floods in spring.", "Would a winter timetable pay for itself?"].entries()) {
+      expect((await copyMaterial(submitted[at]!))?.card).toEqual({ place: cards[at], text });
+    }
+    expect(await count("held_copy.reservation", "owner_ref=$1", [ana.owner.ownerRef])).toBe(0);
+    expect(await count("identity.public_contribution", "publication_ref=$1", [debate.ref])).toBe(0);
+    // A card of the copy is no card taken on the page: the same card again is one more dig of the copy.
+    expect((await card("w")).statusCode).toBe(202);
+    await http.close();
   }, 300_000);
 });
 

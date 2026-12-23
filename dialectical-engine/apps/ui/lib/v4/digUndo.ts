@@ -431,7 +431,7 @@ export function markDigFocused(id: number): void {
 }
 
 /** The cards of the main question a dig names, by the tray's keys. */
-function rootCardsOf(target: DigTarget): readonly string[] {
+export function rootCardsOf(target: DigTarget): readonly string[] {
   if (target.kind === "picks") return target.path === null ? target.picks.map((pick) => pick.key) : [];
   return target.kind === "open" ? target.questions.filter((question) => question.pathId === null).map((question) => `open:${question.id}`) : [];
 }
