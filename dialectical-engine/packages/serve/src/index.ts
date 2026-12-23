@@ -3354,7 +3354,7 @@ export class ServeRepository {
         ? { dig: { ...digModel.dig, suggestions_pending: true as const } } : {}),
       // V4 start step, Task 58: a path debate's paths (each its own branch); absent on every R22 answer.
       ...(branches === null ? {} : { branches }),
-      // The end game, stage 1, last: `end_game` or `advice_line`; neither on a judgement debate (today's answer, byte for byte).
+      // The end game, stage 1, last: `end_game`, its version named before it, or `advice_line`; neither on a judgement debate (today's answer, byte for byte).
       ...endGame
     };
     });

@@ -342,7 +342,12 @@ export const AskParentSchema = z.object({
    * of it, as a public page's `keep_private` does. Only for a parent the server itself finds is the author's own run on a public debate;
    * anywhere else it is refused as a malformed request (never ignored, never made public instead). Absent or false: today's dig.
    */
-  keep_private: z.boolean().optional()
+  keep_private: z.boolean().optional(),
+  /**
+   * The end game, stage 2: the page showed the open point this dig starts from as one only the person sees (`EndGame.open[].dig.only_you`). The
+   * page only repeats it: the server works it out again, and where the two differ the dig is refused as from an old page. Absent: not said.
+   */
+  only_you: z.literal(true).optional()
 }).strict();
 export type AskParent = z.infer<typeof AskParentSchema>;
 
@@ -511,6 +516,17 @@ export const DigPicksOnePathSchema = z.object({
   message: z.literal(DIG_PICKS_ONE_PATH)
 }).strict();
 export type DigPicksOnePath = z.infer<typeof DigPicksOnePathSchema>;
+
+/**
+ * The end game, stage 2: the 400 body of a dig, or of its brief, from an open point of the answer (`EndGamePlace`) that is not there any more: the
+ * page is older than the answer. Nothing was started and nothing charged.
+ */
+export const DIG_OPEN_POINT_GONE = "DIG_OPEN_POINT_GONE" as const;
+export const DigOpenPointGoneSchema = z.object({
+  error: z.literal(DIG_OPEN_POINT_GONE),
+  message: z.literal(DIG_OPEN_POINT_GONE)
+}).strict();
+export type DigOpenPointGone = z.infer<typeof DigOpenPointGoneSchema>;
 
 /** R22 W3-8: the 400 body of a Free dig combining more than FREE_DIG_PICKS_MAX picks (owner Q19): nothing started or charged. */
 export const DIG_FREE_PICKS_MAX = "DIG_FREE_PICKS_MAX" as const;
@@ -1613,7 +1629,7 @@ export type AnswerContribution = z.infer<typeof AnswerContributionSchema>;
  * again, fresh. Three versions with their own words may be refused; after that only the offer as it was may be sent. Pointers name the
  * dig's texts as `PUBLIC_DIG_TEXT_POINTER` does, and a source as `dig_paths/<i>/sources/<k>`.
  */
-export const DIG_CHECK_POINTER = /^(?:line|summary|settled|still_open\/(?:text|would_settle)|what_changed\/\d{1,3}|dig_paths\/\d{1,3}\/(?:line|points\/\d{1,3}|sources\/\d{1,3}))$/u;
+export const DIG_CHECK_POINTER = /^(?:line|summary|settled|items\/\d{1,3}\/(?:item|other)|not_taken\/\d{1,3}\/(?:what|why)|nothing_settled|still_open\/(?:text|would_settle)|what_changed\/\d{1,3}|dig_paths\/\d{1,3}\/(?:line|points\/\d{1,3}|sources\/\d{1,3}))$/u;
 /**
  * `textsMax`: the most texts one version sends; `namedMax`: the most texts and sources one refusal names; `editedMax`: the most marks of who changed a text one row keeps;
  * `textMaxChars`: the longest text at any pointer (each pointer's own limit is the page's, held by the server); `requestTextChars`: the
@@ -1736,9 +1752,11 @@ export type PublicDigCheckedPoint = z.infer<typeof PublicDigCheckedPointSchema>;
  * proposed one, and its owner sent that version, as it was (`CHECK`: the check's proposed wording) or with their own words (`AUTHOR`:
  * edited by the person who dug it). `pointer` names the text in the contribution: `line`, `summary`, `settled`, `still_open/text`,
  * `still_open/would_settle`, `what_changed/<i>`, and on the dig's own path `<i>` (as `dig_paths` lists them) its `line` or its point
- * `<j>` (`dig_paths/<i>/line`, `dig_paths/<i>/points/<j>`), each counted from 0.
+ * `<j>` (`dig_paths/<i>/line`, `dig_paths/<i>/points/<j>`), each counted from 0. Stage 2 of the end game: of a dig whose path is written in items
+ * (./path-outcome.ts `PathSettles`), an item's own text or its other side (`items/<i>/item`, `items/<i>/other`), what was not taken and why
+ * (`not_taken/<i>/what`, `not_taken/<i>/why`), or `nothing_settled`.
  */
-export const PUBLIC_DIG_TEXT_POINTER = /^(?:line|summary|settled|still_open\/(?:text|would_settle)|what_changed\/\d{1,3}|dig_paths\/\d{1,3}\/(?:line|points\/\d{1,3}))$/u;
+export const PUBLIC_DIG_TEXT_POINTER = /^(?:line|summary|settled|items\/\d{1,3}\/(?:item|other)|not_taken\/\d{1,3}\/(?:what|why)|nothing_settled|still_open\/(?:text|would_settle)|what_changed\/\d{1,3}|dig_paths\/\d{1,3}\/(?:line|points\/\d{1,3}))$/u;
 export const PublicDigTextEditSchema = z.object({
   pointer: z.string().regex(PUBLIC_DIG_TEXT_POINTER),
   by: z.enum(["AUTHOR", "CHECK"])

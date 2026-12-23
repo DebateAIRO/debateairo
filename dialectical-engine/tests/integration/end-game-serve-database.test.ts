@@ -185,6 +185,7 @@ describe("the answer serves the end game of the version whose text it serves", (
     const runId = await settled({ endGame: FIRST, lines: linesOf(false) });
     const first = await answerOf(runId);
     expect(first.end_game).toEqual(FIRST);
+    expect(first.end_game_version).toBe("first");
     expect(first).not.toHaveProperty("main_answer");
     expect(Object.keys(first).at(-1)).toBe("end_game");
     for (const key of ["advice_line", "result"]) expect(first).not.toHaveProperty(key);
@@ -194,12 +195,14 @@ describe("the answer serves the end game of the version whose text it serves", (
     const after = await answerOf(runId);
     expect(after.main_answer!.current!.segments).toEqual(endGamePlainTexts(second).map((text) => ({ text })));
     expect(after.end_game).toEqual(second);
+    expect(after.end_game_version).toBe(update);
+    expect(Object.keys(after).at(-1)).toBe("end_game");
 
     // The release before writes a newer version with no structure: neither of the two older ones is served under its text.
     const plain = await newerVersion(runId, update);
     const last = await answerOf(runId);
     expect(last.main_answer!.current!.segments).toEqual([{ text: `Text of ${plain}.` }]);
-    for (const key of ["end_game", "advice_line"]) expect(last).not.toHaveProperty(key);
+    for (const key of ["end_game_version", "end_game", "advice_line"]) expect(last).not.toHaveProperty(key);
   });
 
   it("the advice line stays on a version without a structure only when the lines say harm, or when there are none to ask", async () => {
@@ -232,7 +235,7 @@ describe("the answer serves the end game of the version whose text it serves", (
     const first = await answerOf(runId);
     expect(first.composed_text.map((segment) => segment.text)).toEqual(["The ordinary answer.", "Its reasons."]);
     expect(first).toMatchObject({ advice_line: true });
-    expect(first).not.toHaveProperty("end_game");
+    for (const key of ["end_game_version", "end_game"]) expect(first).not.toHaveProperty(key);
     expect(told(runId)).toEqual([line]);
     // The same inside a caller's lease (a publication's read).
     expect(await withRunContentLease(api, [runId], () => readAnswer(runId))).not.toHaveProperty("end_game");
@@ -278,7 +281,7 @@ describe("the answer serves the end game of the version whose text it serves", (
   it("a judgement debate marked harm, and a dig's own answer, have neither, not even as null", async () => {
     for (const given of [{ lines: linesOf(true) }, { lines: linesOf(true), endGame: FIRST, receipt: false, source: "DIG_PICKS" as const }]) {
       const answer = await answerOf(await settled(given));
-      for (const key of ["end_game", "advice_line", "result"]) expect(Object.hasOwn(answer, key)).toBe(false);
+      for (const key of ["end_game_version", "end_game", "advice_line", "result"]) expect(Object.hasOwn(answer, key)).toBe(false);
       expect(Object.keys(answer).at(-1)).toBe("branches");
     }
   });

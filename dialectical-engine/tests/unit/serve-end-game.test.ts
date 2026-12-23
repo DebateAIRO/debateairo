@@ -121,18 +121,18 @@ describe("what of the two an answer carries (endGameMembersOf)", () => {
   const base = { runId: RUN, branches: branchesFixture(3), version: "first" as AnswerVersionKey | null, text: endGamePlainTexts(FIRST) as readonly string[], legacyAsker: false,
     dig: false };
 
-  it("the served version's end game and nothing beside it: its own `harm` says the line", async () => {
+  it("the served version's end game, which version it is, and nothing else beside it: its own `harm` says the line", async () => {
     const harmful = endGameOf("A dose", true);
     for (const structure of [FIRST, harmful]) {
       const { reads, ports } = portsOf({ first: structure }, linesOf(true));
-      expect(await endGameMembersOf(ports, { ...base, text: endGamePlainTexts(structure) })).toEqual({ end_game: structure });
+      expect(await endGameMembersOf(ports, { ...base, text: endGamePlainTexts(structure) })).toEqual({ end_game_version: "first", end_game: structure });
       expect(reads).toEqual([`name ${RUN}`, `structure ${RUN} first`]);
     }
   });
 
   it("one that says no AI could check it is served saying so", async () => {
     const unchecked: EndGame = { ...FIRST, unchecked: true };
-    expect(await endGameMembersOf(portsOf({ first: unchecked }).ports, base)).toEqual({ end_game: unchecked });
+    expect(await endGameMembersOf(portsOf({ first: unchecked }).ports, base)).toEqual({ end_game_version: "first", end_game: unchecked });
   });
 
   it("a structure whose own plain texts are not the served text, of any version: withheld as one that does not read, told by a code and the run alone", async () => {
@@ -149,7 +149,7 @@ describe("what of the two an answer carries (endGameMembersOf)", () => {
     expect(errors).toHaveBeenCalledTimes(2 * 2 * others.length);
     errors.mockClear();
     // Its own text, and a version that has no structure at all: nothing to tell.
-    expect(await endGameMembersOf(portsOf({ [idOf(1)]: FIRST }, linesOf(true)).ports, { ...base, version: idOf(1) })).toEqual({ end_game: FIRST });
+    expect(await endGameMembersOf(portsOf({ [idOf(1)]: FIRST }, linesOf(true)).ports, { ...base, version: idOf(1) })).toEqual({ end_game_version: idOf(1), end_game: FIRST });
     expect(await endGameMembersOf(portsOf({ first: FIRST }, linesOf(true)).ports, { ...base, version: idOf(1), text: ["Another text."] })).toEqual({ advice_line: true });
     expect(errors).not.toHaveBeenCalled();
     errors.mockRestore();

@@ -51,7 +51,8 @@ export const CHECKED_TEXT_PATHS: readonly { path: string; kind: PublicationPartK
   ...["headline", "summary", "confidence", "paths[].line", "change.text", "reviewer_note.text"]
     .map(path => ({ path: `story_short.${path}`, kind: "STORY" as const })),
   // V4 start step: each path's answer so far, judged with the story, and what it settled for the thing the person asked for.
-  ...["outcome.text.line", "outcome.text.summary", "outcome.what_changed[]", "settled"].map(path => ({ path: `branches.paths[].${path}`, kind: "STORY" as const })),
+  // (Stage 2) The same item by item: each settled item and its other side, judged with it.
+  ...["outcome.text.line", "outcome.text.summary", "outcome.what_changed[]", "settled", "settled_items[].text", "settled_items[].other"].map(path => ({ path: `branches.paths[].${path}`, kind: "STORY" as const })),
   ...["story.short_answer", "story.what_would_change", "story.how_it_went[].paragraph", "story.still_open[]"].map(path => ({ path: `reports[].${path}`, kind: "STORY" as const }))
 ];
 
@@ -62,7 +63,10 @@ export function isExcludedTextPath(path: string, schemaType: string): boolean {
     // The page's own places and references for what a dig gave back: no text a person reads.
     "open_now[].under", "open_now[].place", "dug_cards[].place",
     // Which of a dig's texts its owner's version changed (0250): a pointer to a text that is itself checked, no text of its own.
-    "contributions[].edited[].pointer"].includes(path)) return true;
+    "contributions[].edited[].pointer",
+    // Where an open point of the end game is dug from: its entry's number and its path (`path_id`, excluded by its _id name below), names of
+    // places, no texts.
+    "end_game.open[].dig.ref", "reports[].end_game.open[].dig.ref"].includes(path)) return true;
   if (path === "floor" || path.startsWith("floor.") || path === "answer.edges" || path.startsWith("answer.edges[]")) return true;
   const segments = path.split(".").map(segment => segment.replace(/\[\]$/, ""));
   return segments.some(segment => segment === "maker_lineage" || segment === "reviewer_lineage"

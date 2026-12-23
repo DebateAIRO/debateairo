@@ -4,11 +4,15 @@
 // made up.
 import { describe, expect, it } from "vitest";
 import {
-  AnswerSchema, CorrectedEndGameSchema, END_GAME_LIMITS, EndGameSchema,
-  InvestigationReportVersionSchema, NotebookSchema, OwnerPublicChangesSchema, PublicDebateSchema, PublicReportVersionSchema, endGamePlainFits, endGamePlainTexts,
-  type CorrectedEndGame, type EndGame, type EndGameLine, type Notebook, type NotebookEntry
+  AnswerBranchSchema, AnswerSchema, AskParentSchema, CorrectedEndGameSchema, DIG_CHECK_POINTER, DIG_OPEN_POINT_GONE, DigLinkPlaceSchema, DigOpenPointGoneSchema,
+  END_GAME_LIMITS, EndGameSchema, InvestigationReportVersionSchema, NOTEBOOK_LEFTOVER_ORDER, NOTEBOOK_LIMITS, NotebookSchema, OwnerPublicChangesSchema,
+  PUBLIC_DIG_TEXT_POINTER, PublicBranchesSchema, PublicDebateSchema, PublicReportVersionSchema, endGamePlaceOf, endGamePlainFits, endGamePlainTexts, parseEndGamePlace,
+  publicBranchesOf, settledItemsOf, type CorrectedEndGame, type EndGame, type EndGameLine, type Notebook, type NotebookEntry
 } from "../../packages/contract/src/index.js";
+import { extractCheckedText } from "../../apps/api/src/publication-check/material.js";
 import { seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
+import { STORED_STAGE_ONE_GAMES } from "../fixtures/stored-stage-one-end-games.js";
+import { branchFixture, branchesFixture } from "../support/branchesFixture.js";
 import { buildFairShapedAnswer } from "../support/v2uiFixtures.js";
 
 const line = (text: string, more: Partial<EndGameLine> = {}): EndGameLine =>
@@ -272,5 +276,175 @@ describe("where the end game rides: optional", () => {
     const shown = { ...text, report_version: 1, writer: "Quiet Heron" };
     expect(PublicReportVersionSchema.parse(shown)).toEqual(shown);
     expect(PublicReportVersionSchema.parse({ ...shown, end_game: game })).toEqual({ ...shown, end_game: game });
+  });
+});
+
+/* ----------------------------------------------------------------- stage 2, Task 19 */
+
+const UPDATE_ID = "0f8fad5b-d9cb-469f-a165-70867728950e";
+const refused = (schema: { safeParse(value: unknown): { success: boolean } }, value: unknown): boolean => !schema.safeParse(value).success;
+
+describe("stage 2: what an end game may say beside its texts", () => {
+  type Dig = NonNullable<EndGame["open"][number]["dig"]>;
+  const gameWithDig = (dig: unknown) => ({ ...game, open: [{ ...game.open[0]!, dig }] });
+  const marked: EndGame = { ...game, parts: [{ heading: "First dough", lines: [line("Strong flour: 500 g", { changed: true })] }],
+    open: [{ ...game.open[0]!, dig: { ref: "N5", path_id: "b1" } satisfies Dig }], shortened: true };
+
+  it("a changed line, an open point that can be dug and `shortened`: each may be there or not, and only `true` says a mark", () => {
+    expect(EndGameSchema.parse(marked)).toEqual(marked);
+    for (const dig of [{ ref: "N5", path_id: "b1", only_you: true }, { ref: null, path_id: null }]) expect(EndGameSchema.parse(gameWithDig(dig))).toEqual(gameWithDig(dig));
+    for (const dig of [null, {}, { ref: "N5" }, { path_id: "b1" }, { ref: "", path_id: null }, { ref: "N5", path_id: "b1", only_you: false }, { ref: "N5", path_id: "b1", place: "w" }]) {
+      expect(refused(EndGameSchema, gameWithDig(dig)), JSON.stringify(dig)).toBe(true);
+    }
+    for (const mark of [false, null, "true"]) {
+      expect(refused(EndGameSchema, { ...game, shortened: mark })).toBe(true);
+      expect(refused(EndGameSchema, { ...game, parts: [{ heading: null, lines: [{ ...line("Salt: 10 g"), changed: mark }] }] })).toBe(true);
+    }
+    expect(Object.keys(EndGameSchema.shape).slice(-2)).toEqual(["unchecked", "shortened"]);
+  });
+
+  it("none of the three is ever plain text, and a corrected end game takes none", () => {
+    expect(endGamePlainTexts(marked)).toEqual(endGamePlainTexts(game));
+    for (const more of [{ shortened: true }, { open: marked.open }, { parts: marked.parts }]) expect(refused(CorrectedEndGameSchema, { ...correctedGame, ...more })).toBe(true);
+  });
+
+  // The rendering is frozen (Ruling 92): what stage 1 stored is served with its structure only while these stay equal.
+  it.each(STORED_STAGE_ONE_GAMES.map((stored) => [stored.name, stored] as const))("stored by stage 1, it still reads and gives its own text: %s", (_name, stored) => {
+    expect(EndGameSchema.parse(stored.endGame)).toEqual(stored.endGame);
+    expect(endGamePlainTexts(stored.endGame)).toEqual(stored.plainTexts);
+  });
+});
+
+describe("stage 2: the place of an open point", () => {
+  it("names the version and the point's index, both ways, and is a place a dig may send", () => {
+    expect(endGamePlaceOf({ version: "first", index: 3 })).toBe("eg:first:3");
+    for (const place of [{ version: "first", index: 3 }, { version: "first", index: 0 }, { version: UPDATE_ID, index: 399 }]) {
+      expect(parseEndGamePlace(endGamePlaceOf(place))).toEqual(place);
+      expect(DigLinkPlaceSchema.safeParse(endGamePlaceOf(place)).success).toBe(true);
+    }
+  });
+
+  it("no other place is one", () => {
+    for (const other of ["eg:first:-1", "eg:first:03", "eg:x:1", "p:abc", "path:b1", "w", "", "eg:first", "eg:first:", "eg:first:1.5", "eg:first:1 ", "eg:first:1\n",
+      "o:1", "xeg:first:1", "eg:first:1:2", `eg:${UPDATE_ID.toUpperCase()}:1`, "eg:first:99999999999999999999"]) expect(parseEndGamePlace(other), JSON.stringify(other)).toBeNull();
+  });
+
+  it("an ask may say that the page showed the point as one only the person sees; the refusal of an old place has its own code", () => {
+    const parentAt = (place: string) => ({ parent_run_id: UPDATE_ID, places: [place], mode: "quick" });
+    const only = { ...parentAt("eg:first:0"), only_you: true };
+    expect(AskParentSchema.parse(only)).toEqual(only);
+    expect(AskParentSchema.parse(parentAt("eg:first:0"))).toEqual(parentAt("eg:first:0"));
+    expect(refused(AskParentSchema, { ...only, only_you: false })).toBe(true);
+    expect(DIG_OPEN_POINT_GONE).toBe("DIG_OPEN_POINT_GONE");
+    expect(DigOpenPointGoneSchema.safeParse({ error: "DIG_OPEN_POINT_GONE", message: "DIG_OPEN_POINT_GONE" }).success).toBe(true);
+  });
+
+  it("the answer says which version its end game is; an answer from before says none", () => {
+    const old = buildFairShapedAnswer();
+    for (const version of ["first", UPDATE_ID]) expect(AnswerSchema.parse({ ...old, end_game_version: version, end_game: game }).end_game_version).toBe(version);
+    expect(AnswerSchema.parse({ ...old, end_game: game })).not.toHaveProperty("end_game_version");
+    for (const version of ["", "second", null]) expect(refused(AnswerSchema, { ...old, end_game_version: version }), String(version)).toBe(true);
+    const members = Object.keys(AnswerSchema.shape);
+    expect(members.indexOf("end_game_version")).toBe(members.indexOf("branches") - 1);
+    expect(members.slice(-4)).toEqual(["branches", "carry_on_part", "end_game", "advice_line"]);
+    // The public page never has it.
+    expect(refused(PublicDebateSchema, { ...seedPublicDebates()[0]!, end_game: game, end_game_version: "first" })).toBe(true);
+  });
+});
+
+describe("stage 2: what a notebook entry may hold", () => {
+  const bookWith = (more: Record<string, unknown>) => ({ ...notebook, entries: [{ ...entry("N1"), ...more }] });
+  const reads = (more: Record<string, unknown>): boolean => NotebookSchema.safeParse(bookWith(more)).success;
+
+  it("a notebook of stage 1 reads as it is, and one with every new member too", () => {
+    expect(NotebookSchema.parse(notebook)).toEqual(notebook);
+    const full = { ...notebook, entries: [
+      entry("N1", { status: "OPEN", other: "200 g" }),
+      entry("N2", { kind: "GAP", status: "OPEN", leftover: "CONFLICT", about: ["N1", "N3"], argument: "Butter: 180 g", reply: "175 g is safer.", other: "175 g" }),
+      entry("N3", { kind: "ATTACK", status: "NOT_ARGUED", path_id: "b1", leftover: "MISPLACED", belongs_to: "b2", reason: "It is about the oven.", what: "The oven is too hot" }),
+      entry("N4", { kind: "EXAMPLE", status: "FOUND", leftover: "UNUSED_EXAMPLE", extract: { dig: null, path_id: "b1", label: "S1-1" } }),
+      entry("N5", { kind: "EXAMPLE", status: "FOUND", extract: { dig: UPDATE_ID, path_id: "b1", label: "S1-1" } })] };
+    expect(NotebookSchema.parse(full)).toEqual(full);
+  });
+
+  it("the leftovers are five, in the spec's order", () => {
+    expect(NOTEBOOK_LEFTOVER_ORDER).toEqual(["CONFLICT", "MISSING_PART", "UNTAKEN_FIX", "UNUSED_EXAMPLE", "MISPLACED"]);
+    expect(Object.isFrozen(NOTEBOOK_LEFTOVER_ORDER)).toBe(true);
+    for (const leftover of NOTEBOOK_LEFTOVER_ORDER) expect(reads({ leftover }), leftover).toBe(true);
+    expect(reads({ leftover: "OTHER" })).toBe(false);
+  });
+
+  it("the other side holds up to 1,000 characters, line breaks allowed", () => {
+    for (const [other, fits] of [["x".repeat(1_000), true], ["Butter: 170 g\nthen rest", true], ["x".repeat(1_001), false], [" ", false]] as const) {
+      expect(reads({ kind: "SETTLED", status: "OPEN", other })).toBe(fits);
+    }
+  });
+
+  it("an argument needs a leftover and a reply needs an argument, each at most 3,100 characters", () => {
+    expect(NOTEBOOK_LIMITS).toEqual({ otherMaxChars: 1_000, argumentMaxChars: 3_100 });
+    const text = "x".repeat(3_100);
+    expect(reads({ leftover: "MISSING_PART", argument: text })).toBe(true);
+    expect(reads({ leftover: "MISSING_PART", argument: text, reply: text })).toBe(true);
+    expect(reads({ leftover: "MISSING_PART", argument: `${text}x` })).toBe(false);
+    expect(reads({ leftover: "MISSING_PART", argument: text, reply: `${text}x` })).toBe(false);
+    expect(reads({ argument: text })).toBe(false);
+    expect(reads({ leftover: "MISSING_PART", reply: "y" })).toBe(false);
+    expect(reads({ kind: "SETTLED", reply: "y" })).toBe(false);
+  });
+
+  it("`about` names two entries and stands on a conflict alone; `belongs_to` on a misplaced one alone, and never its own path", () => {
+    expect(reads({ leftover: "CONFLICT", about: ["N1", "N2"] })).toBe(true);
+    for (const about of [["N1"], ["N1", "N1"], ["N1", "N2", "N3"], ["N1", "b2"]]) expect(reads({ leftover: "CONFLICT", about }), about.join()).toBe(false);
+    for (const leftover of ["MISSING_PART", undefined]) expect(reads({ leftover, about: ["N1", "N2"] })).toBe(false);
+    const misplaced = { kind: "ATTACK", status: "NOT_ARGUED", path_id: "b1", leftover: "MISPLACED" };
+    expect(reads({ ...misplaced, belongs_to: "b2" })).toBe(true);
+    expect(reads({ ...misplaced, belongs_to: "b1" })).toBe(false);
+    expect(reads({ ...misplaced, belongs_to: "b9" })).toBe(false);
+    for (const leftover of ["CONFLICT", undefined]) expect(reads({ ...misplaced, leftover, belongs_to: "b2" })).toBe(false);
+  });
+
+  it("`what` stands only beside a reason, one line of at most 200 characters; `extract` only on an example", () => {
+    expect(reads({ reason: "It is too rich.", what: "x".repeat(200) })).toBe(true);
+    for (const what of ["x".repeat(201), "a\nb", ""]) expect(reads({ reason: "It is too rich.", what })).toBe(false);
+    expect(reads({ reason: null, what: "Too rich" })).toBe(false);
+    const extract = { dig: null, path_id: "b1", label: "S1-1" };
+    expect(reads({ kind: "EXAMPLE", extract })).toBe(true);
+    expect(reads({ kind: "SETTLED", extract })).toBe(false);
+    for (const bad of [{ ...extract, label: "" }, { ...extract, page: "x" }, { path_id: "b1", label: "S1-1" }]) expect(reads({ kind: "EXAMPLE", extract: bad })).toBe(false);
+  });
+});
+
+describe("stage 2: a path's items on a page", () => {
+  const items = settledItemsOf({ items: [{ item: "Butter: 180 g", rests_on: ["n1"], disputed: true, other: "200 g" },
+    { item: "Salt: 8 g", rests_on: [], disputed: false, other: null }], not_taken: [], nothing_settled: null });
+  const shown = publicBranchesOf(branchesFixture(2));
+  const publicWith = (more: Record<string, unknown>) => ({ ...shown, paths: [{ ...shown.paths[0]!, ...more }, shown.paths[1]!] });
+
+  it("the answer's path and the public page's may carry them; neither needs them, and the public copy takes none from the answer yet", () => {
+    const branch = branchFixture(1);
+    expect(AnswerBranchSchema.parse({ ...branch, settled_items: items })).toEqual({ ...branch, settled_items: items });
+    expect(AnswerBranchSchema.parse(branch)).toEqual(branch);
+    expect(PublicBranchesSchema.parse(publicWith({ settled_items: items }))).toEqual(publicWith({ settled_items: items }));
+    expect(PublicBranchesSchema.parse(shown)).toEqual(shown);
+    expect(publicBranchesOf(branchesFixture([branchFixture(1, { settled_items: items }), branchFixture(2)]))).toEqual(shown);
+    for (const bad of [[{ text: "Salt: 8 g", open: false, other: "9 g" }], [{ text: "Salt: 8 g", open: false }], [{ text: "", open: false, other: null }],
+      [{ text: "a\nb", open: false, other: null }], Array.from({ length: 61 }, () => items[1])]) {
+      expect(refused(AnswerBranchSchema, { ...branch, settled_items: bad })).toBe(true);
+      expect(refused(PublicBranchesSchema, publicWith({ settled_items: bad }))).toBe(true);
+    }
+  });
+
+  it("every text of them on a public page reaches the check before publishing", () => {
+    const page = PublicDebateSchema.parse({ ...seedPublicDebates()[0]!, branches: publicWith({ settled_items: items }) });
+    expect(extractCheckedText(page).filter((one) => one.kind === "STORY").map((one) => one.text)).toEqual(expect.arrayContaining(["Butter: 180 g", "200 g", "Salt: 8 g"]));
+  });
+
+  it("the check's pointers name the texts of a dig's items and refusals, and nothing else of them", () => {
+    for (const pointer of ["items/0/item", "items/59/other", "not_taken/119/what", "not_taken/0/why", "nothing_settled", "settled", "dig_paths/0/line"]) {
+      expect([DIG_CHECK_POINTER, PUBLIC_DIG_TEXT_POINTER].every((one) => one.test(pointer)), pointer).toBe(true);
+    }
+    for (const wrong of ["items/0", "items/0/rests_on", "items/0/disputed", "items/1000/item", "items/item", "not_taken/0", "not_taken/0/path", "not_taken/0/point", "nothing_settled/0"]) {
+      expect([DIG_CHECK_POINTER, PUBLIC_DIG_TEXT_POINTER].some((one) => one.test(wrong)), wrong).toBe(false);
+    }
   });
 });

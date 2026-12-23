@@ -71,7 +71,7 @@ export * from "./web.js";
 import { DugCardsSchema, OpenNowSchema } from "./dig-result.js";
 export * from "./dig-result.js";
 // Stage 1 "one answer": the thing the person asked for, as the answer, and the notebook it is written from.
-import { CorrectedEndGameSchema, EndGameSchema } from "./end-game.js";
+import { CorrectedEndGameSchema, END_GAME_VERSION_PATTERN, EndGameSchema } from "./end-game.js";
 export * from "./end-game.js";
 export * from "./notebook.js";
 export * from "./public-notebook.js";
@@ -2513,6 +2513,9 @@ export const AnswerSchema = z.object({
   dug_cards: DugCardsSchema.optional(),
   purpose_lines: PurposeLinesSchema.optional(),
   contribution: AnswerContributionSchema.optional(),
+  // The end game, stage 2: which version `end_game` below is, "first" or an update's id; the page builds the place of an open point from it
+  // (./end-game.ts `endGamePlaceOf`). Absent with `end_game`, and on an answer from a server before it. Never on a public page.
+  end_game_version: z.string().regex(END_GAME_VERSION_PATTERN).optional(),
   // V4 start step, Task 16: a path debate's paths (each its own branch); absent on every R22 answer.
   branches: AnswerBranchesSchema.optional(),
   // V4 start step, Task 57a (./run-paths.ts), last: the part a carry-on debate is running once its answer is served (digs, then the
