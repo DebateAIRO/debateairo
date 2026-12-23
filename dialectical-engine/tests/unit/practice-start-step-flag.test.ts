@@ -209,6 +209,8 @@ function fakeStep(key: ReturnType<typeof newStartStepKey>, menu: StartMenu): Sta
         language: { code: "en", name: "English" }, seats: 2 } });
       emit({ event: "end", data: { reason: "DONE" } });
     },
+    resume: async () => "LEFT" as const, asks: async () => [],
+    copyMade: () => undefined,
     async lists(input, emit) {
       const binding = { ownerScope: input.ownerScope, questionLine: input.question_line, planKey: input.planKey, settingsVersion: input.settingsVersion };
       charge(3); // the planner

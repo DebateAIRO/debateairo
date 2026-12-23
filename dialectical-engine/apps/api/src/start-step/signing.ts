@@ -240,10 +240,10 @@ export function startBoxHashOf(boxLine: string, answers: readonly PurposeAnswer[
 /** A list's or a menu's `b`, when it has one. */
 const boxMember = (boxHash: string | null | undefined): Readonly<{ b?: string }> => boxHash === null || boxHash === undefined ? {} : { b: boxHash };
 /** The `b` a list or menu reference this key signed carries; null for one that carries none (or any other string). */
-const boxOf = (key: StartStepKey, ref: string): string | null => {
+export function startBoxHashOfRef(key: StartStepKey, ref: string): string | null {
   const payload = payloadOf(key, ref);
   return payload === null || (payload.t !== "LIST" && payload.t !== "MENU") ? null : (payload as BoundPayload).b ?? null;
-};
+}
 
 /** `boxHash` (Task 6): the box material's hash the list was written from (startBoxHashOf); none for a list of no box material. */
 export function signStartList(key: StartStepKey, b: StartRefBinding & Readonly<{ list: StartList; boxHash?: string | null }>): string {
@@ -364,8 +364,8 @@ export function verifyStartMergeRequest(key: StartStepKey, input: Readonly<{
   const readingVersion = startRefVersionOf(key, input.request.check_ref) ?? refuse(START_PATHS_INVALID);
   const refs = [...input.request.lists.map((signed) => signed.ref), ...(input.request.prior_menu === undefined ? [] : [input.request.prior_menu.ref])];
   if (refs.some((ref) => startRefVersionOf(key, ref) !== readingVersion)) refuse(START_PATHS_STALE);
-  const boxHash = boxOf(key, refs[0]!);
-  if (refs.some((ref) => boxOf(key, ref) !== boxHash)) refuse(START_PATHS_STALE);
+  const boxHash = startBoxHashOfRef(key, refs[0]!);
+  if (refs.some((ref) => startBoxHashOfRef(key, ref) !== boxHash)) refuse(START_PATHS_STALE);
   const numbers = lists.map((list) => list.list_no);
   if (new Set(numbers).size !== numbers.length) refuse(START_PATHS_INVALID);
   if (prior !== null) {

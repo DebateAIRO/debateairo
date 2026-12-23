@@ -57,6 +57,7 @@ import {
   mergedPublicPage, publicDebateOfStoredCopy, storedPublicCopyOf, type AddedPageUpdate, type PublicPageForDig, type PublicPageRead, type PublicReviewOverlay
 } from "./public-tree.js";
 import { questionWithPurposeLines } from "./purpose-lines.js";
+import { createPublicKeyAlarm, type PublicKeyFault } from "./public-key-alarm.js";
 import { ranOutOfTime, type PublicationCheckResult, type PublicationContentCheck } from "./publication-check/check.js";
 import type { SynthesisPublishGate } from "./synthesis-check/publish-gate.js";
 import type { WaitingPublishOutcome } from "./publish-wait.js";
@@ -179,7 +180,7 @@ const LIST_READS_AT_ONCE = 4;
  * class name, and never its message, which may carry a query, an id or story
  * text. Anything that is not identifier-shaped logs as UNEXPECTED_ERROR.
  */
-function storyReadDiagnostic(error: unknown): string {
+export function storyReadDiagnostic(error: unknown): string {
   const candidate = error instanceof TypedDomainError
     ? error.code
     : error instanceof Error ? error.name : null;
@@ -787,7 +788,7 @@ export interface PublicationApplication {
    * The page a dig's material is built from (stage 1, one answer), by the same read and the same rules: as it reads now, or, with `view`, as
    * `readPublicDebateAsOf` gives it; with what the dig writes the whole answer again from beside it, which no page is ever served.
    */
-  readPublicPageForDig?(publicationRef: string, view?: PublicPageView): Promise<PublicPageForDig | null>;
+  readPublicPageForDig?(publicationRef: string, view?: PublicPageView, read?: Readonly<{ sayUnavailable?: true }>): Promise<PublicPageForDig | null>;
   /**
    * The public page's upvote count (owner, 30 Nov 2026: the count on the page's byline): how many accounts upvote this public
    * debate now, read apart from the page itself, so a count that cannot be read never takes the page down. Null when it
@@ -850,6 +851,8 @@ function databaseFailed(error: unknown): boolean {
 }
 
 export class PostgresPublicationApplication implements PublicationApplication {
+  readonly #keyAlarm = createPublicKeyAlarm();
+
   constructor(
     private readonly repository: PostgresPublicationRepository,
     private readonly cipher: PublicationCipher,
@@ -1196,12 +1199,14 @@ export class PostgresPublicationApplication implements PublicationApplication {
 
   /**
    * The first snapshot with what contributions and reports added since, and whether it shows a copy of a several-company dig
-   * (`mergedPublicPage`). A failure to read them serves the snapshot alone (which shows no dig), with the advice line of a debate that asked
-   * for a thing. `withAdvice` false (the list, whose rows carry no such line): whether it did is never asked. `forDig`: with what a dig on the
-   * page starts from, which a debate not known to have asked for a thing never has.
+   * (`mergedPublicPage`). When they cannot be read for the moment, the debate cannot either: the snapshot alone would take from an open page
+   * what it shows, and from a dig or a report the part it is made from. Only a row of the list (`listRow`), or a page whose copies were read
+   * and do not open or fit, is then the snapshot alone, with the advice line of a debate that asked for a thing; a row of the list carries no
+   * such line, and whether its debate did is never asked. `forDig`: with what a dig on the page starts from, which a debate not known to have
+   * asked for a thing never has.
    */
   async #withPage(snapshot: PublicDebate, publicationRef: string, runId: string, view: PublicPageView | null,
-    { withAdvice, forDig }: Readonly<{ withAdvice: boolean; forDig: boolean }>): Promise<PublicPageRead | null> {
+    { listRow, forDig }: Readonly<{ listRow: boolean; forDig: boolean }>): Promise<PublicPageRead | null> {
     const alone = { debate: snapshot, severalCompanyDigShown: false };
     if (this.publicPage === null) return view === null ? alone : null;
     // Decision 33, failing shut: a page whose review cannot be read is not served, because its first snapshot may hold what was corrected.
@@ -1218,7 +1223,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
     // Where that cannot be read either, the line is shown (Ruling 37 leans to showing).
     const hadEndGame = async (): Promise<Readonly<{ hadEndGame: boolean; forDig?: Readonly<{ hadEndGame: boolean }> }>> => {
       const read = this.publicPage?.runHasEndGame;
-      const had = withAdvice && read !== undefined && snapshot.branches !== undefined ? await this.#runRead<boolean | null>(() => read.call(this.publicPage, runId), null) : false;
+      const had = !listRow && read !== undefined && snapshot.branches !== undefined ? await this.#runRead<boolean | null>(() => read.call(this.publicPage, runId), null) : false;
       return { hadEndGame: had ?? true, ...(forDig ? { forDig: { hadEndGame: had === true } } : {}) };
     };
     let prepared: Awaited<ReturnType<PublicationCipher["open"]>> | undefined;
@@ -1247,13 +1252,13 @@ export class PostgresPublicationApplication implements PublicationApplication {
       return mergedPublicPage(snapshot, { updates, reports, overlay, reportOutcomes, open: (envelope) => opener.decrypt(envelope), ...answer });
     } catch (error) {
       console.error(JSON.stringify({ event: "api.publication.page_copies_unread", id: publicationRef, diagnostic: storyReadDiagnostic(error) }));
-      if (!reviewed && view === null) {
+      // A copy that was read and does not open or fit stays so; one that could not be read may be read a moment later.
+      if (!reviewed && view === null && (copiesRead || listRow)) {
         // The first snapshot alone, read as a page with no rows and no pieces.
         const had = await hadEndGame();
         return had.hadEndGame ? { ...alone, debate: { ...snapshot, advice_line: true },
           ...(had.forDig === undefined ? {} : { endGameBase: mergedPublicPage(snapshot, { updates: [], reports: [], open: () => null, ...had }).endGameBase ?? null }) } : alone;
       }
-      // A copy that was read and does not open or fit stays so; one that could not be read may be read a moment later.
       if (copiesRead) return null;
       throw new PublicDebateUnavailableError({ cause: error });
     } finally {
@@ -1601,11 +1606,16 @@ export class PostgresPublicationApplication implements PublicationApplication {
    */
   async readPublicDebate(publicationRef: string, read?: Readonly<{ withOneCompany?: false; sayUnavailable?: true }>): Promise<PublicDebate | null> {
     const asked = { withOneCompany: read?.withOneCompany !== false };
-    if (read?.sayUnavailable !== true) return (await this.#readPublicPageOrNull(publicationRef, null, asked))?.debate ?? null;
+    return (read?.sayUnavailable === true ? await this.#readPublicPageOrSay(publicationRef, null, asked)
+      : await this.#readPublicPageOrNull(publicationRef, null, asked))?.debate ?? null;
+  }
+
+  /** The read for a caller that tells the two apart: null only when the debate is not there to show. */
+  async #readPublicPageOrSay(publicationRef: string, view: PublicPageView | null, asked: PublicPageAsked): Promise<PublicPageForDig | null> {
     // Said of every address alike, before the database is asked: a restored one may hold as public what no longer is.
     if (this.publicReadsHeld()) throw new PublicDebateUnavailableError();
     try {
-      return (await this.#readPublicPage(publicationRef, null, asked))?.debate ?? null;
+      return await this.#readPublicPage(publicationRef, view, asked);
     } catch (error) {
       if (!(error instanceof PublicDebateUnavailableError) && !databaseFailed(error)) throw error;
       console.error(JSON.stringify({ event: "api.publication.unavailable", id: publicationRef,
@@ -1625,12 +1635,18 @@ export class PostgresPublicationApplication implements PublicationApplication {
     });
   }
 
+  /** The team hears of a debate that is public and cannot be opened (./public-key-alarm.ts); one taken back meanwhile is no fault. */
+  async #keyFailed(fault: PublicKeyFault, runId: string, publicationRef: string, client: Parameters<PostgresPublicationRepository["revalidatePublic"]>[2]): Promise<void> {
+    if (await this.repository.revalidatePublic(runId, publicationRef, client).catch(() => false)) this.#keyAlarm(fault, { publicationRef, runId });
+  }
+
   async readPublicDebateAsOf(publicationRef: string, asOf: PublicPageAsOf, added: readonly AddedPageUpdate[]): Promise<PublicDebate | null> {
     return (await this.#readPublicPageOrNull(publicationRef, { asOf, added }))?.debate ?? null;
   }
 
-  async readPublicPageForDig(publicationRef: string, view?: PublicPageView): Promise<PublicPageForDig | null> {
-    return this.#readPublicPageOrNull(publicationRef, view ?? null, { forDig: true });
+  async readPublicPageForDig(publicationRef: string, view?: PublicPageView, read?: Readonly<{ sayUnavailable?: true }>): Promise<PublicPageForDig | null> {
+    return read?.sayUnavailable === true ? this.#readPublicPageOrSay(publicationRef, view ?? null, { forDig: true })
+      : this.#readPublicPageOrNull(publicationRef, view ?? null, { forDig: true });
   }
 
   /** The one read of the page. It rejects with PublicDebateUnavailableError where the page only cannot be read for the moment. */
@@ -1645,9 +1661,12 @@ export class PostgresPublicationApplication implements PublicationApplication {
         // Visibility is authorized before external key resolution/decryption.
         prepared = await this.cipher.open(publicationRef, snapshot.runId);
       } catch (error) {
-        // A key that is no longer there is gone for good; one that is there and could not be read may be read a moment later.
-        if (await this.cipher.exists(publicationRef).catch(() => true)) throw new PublicDebateUnavailableError({ cause: error });
-        return null;
+        // A key that is no longer in its store is gone for good; one that is there and could not be read, or a store that is not there,
+        // may be read once it is put right.
+        const key = await this.cipher.keyState(publicationRef).catch(() => "PRESENT" as const);
+        await this.#keyFailed(key === "GONE" ? "KEY_MISSING" : key === "STORE_ABSENT" ? "KEY_STORE_ABSENT" : "KEY_UNREADABLE", snapshot.runId, publicationRef, client);
+        if (key === "GONE") return null;
+        throw new PublicDebateUnavailableError({ cause: error });
       }
       try {
         decrypted = prepared.decrypt(snapshot.contentCiphertext);
@@ -1665,13 +1684,14 @@ export class PostgresPublicationApplication implements PublicationApplication {
           .catch((error: unknown) => { throw new PublicDebateUnavailableError({ cause: error }); })) return null;
       } catch (error) {
         if (error instanceof PublicDebateUnavailableError) throw error;
+        await this.#keyFailed("COPY_UNREADABLE", snapshot.runId, publicationRef, client);
         return null;
       } finally {
         prepared?.close();
       }
       const publicDebate = publicDebateOfStoredCopy(decrypted, snapshot.authorPseudonym);
       if (publicDebate.success) {
-        const page = await this.#withPage(publicDebate.data, publicationRef, snapshot.runId, view, { withAdvice: withOneCompany, forDig });
+        const page = await this.#withPage(publicDebate.data, publicationRef, snapshot.runId, view, { listRow: !withOneCompany, forDig });
         if (page === null) return null;
         const endGameBase = page.endGameBase ?? null;
         // Only AIs from one company took part, as the page shows it (the owner's rule for later digs, "drop the notes"): the published

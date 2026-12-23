@@ -4,30 +4,29 @@ import type { PoolClient } from "pg";
 import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-chain.js";
 
 /**
- * 0277, the result on a public page (expand; migrations/lineage/README.md "The result on a public page (0277)"; stage 1, Task 13):
- * one table (the pieces beside a public page's copies: a version's end game with its notebook, and the page's advice flag, each sealed under
- * the publication's own key, insert-once, a row going only under its own delete guard once decision 36 purged the copy it stands beside, the
- * flag never) and five functions: the writer of a debate's own pieces and the reader (owned by the owner of 0147's
- * identity.public_debate_report and granted to the runtime only), an update's writer and decision 36's purge (the cross-account marker's
- * alone) and the delete guard (no caller). No table, trigger, function or grant of an earlier step changes, so it amends none. It keeps 0130's verifier and has no
- * replayVerifierSql: its check is its postcondition, compared on every later migrate().
+ * 0277, what is kept beside a debate's answer (expand; migrations/lineage/README.md "The result a debate hands over (0277)"; intent first,
+ * part 3a, and stage 1 "one answer"): one table of sealed parts (`core.path_result_part`: each answer version's end game and notebook, what
+ * a path settles, the result a report was told of; sealed under the debate's key, bound to the part's name, insert-once) and six functions:
+ * its two content guards, its writer, its reader and two reads that open nothing (the copy's turn, whether there is an end game), the last
+ * four keeping the migration's owner and granted to the runtime only. No table, trigger, function or grant of an earlier step changes, so
+ * it amends none. It keeps 0130's verifier and has no replayVerifierSql: its check is its postcondition, compared on every later migrate().
  */
-const NAME = "0277_public_debate_result.sql";
-const VERSION = "public-debate-result-forward0277-v1";
-const MANIFEST_PATH = "lineage/public-debate-result-forward0277.json";
+const NAME = "0277_path_result.sql";
+const VERSION = "path-result-forward0277-v1";
+const MANIFEST_PATH = "lineage/path-result-forward0277.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
-const PREVIOUS = "0276_path_result.sql";
-/** The five functions the step creates (four definers and the table's delete guard), each digested whole (owner, definer, settings,
- *  volatility, body and ACL). */
+const PREVIOUS = "0276_live_marks.sql";
+/** The six functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
-  "identity.record_public_debate_result(uuid,uuid,jsonb,jsonb)",
-  "identity.record_public_debate_result_update(uuid,uuid,jsonb)",
-  "identity.read_public_debate_result(uuid)",
-  "identity.purge_public_debate_results(integer)",
-  "identity.public_debate_result_delete_guard()"
+  "core.enforce_content_ciphertext_path_result_part()",
+  "core.enforce_content_attestation_v2_path_result_part()",
+  "core.record_path_result_part(uuid,text,jsonb,bytea)",
+  "core.read_path_result_parts(uuid,text)",
+  "core.read_end_game_turn(uuid)",
+  "core.run_has_end_game(uuid)"
 ];
 /** The table the step creates, digested whole (owner, ACL, columns, constraints, indexes, triggers, rules). */
-const TABLES: readonly string[] = ["identity.public_debate_result"];
+const TABLES: readonly string[] = ["core.path_result_part"];
 const AMENDS: readonly never[] = [];
 const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0277_${detail}`); };
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");

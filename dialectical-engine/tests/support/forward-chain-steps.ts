@@ -178,8 +178,9 @@ const STEPS: ReadonlyArray<readonly [name: string, n1: ForwardStepN1]> = [
   ["0273_gate_reopen_openai.sql", "drained"],
   ["0274_run_ready_by.sql", "expand"],
   ["0275_same_company_review.sql", "expand"],
-  ["0276_path_result.sql", "expand"],
-  ["0277_public_debate_result.sql", "expand"]
+  ["0276_live_marks.sql", "expand"],
+  ["0277_path_result.sql", "expand"],
+  ["0278_public_debate_result.sql", "expand"]
 ];
 
 /** Every step's file name, in chain order. */

@@ -1259,7 +1259,9 @@ export type AskClarifyEarlier = z.infer<typeof AskClarifyEarlierSchema>;
  * older page keeps today's reply.
  */
 export const AskClarifyRequestSchema = z.object({ question_line: z.string().trim().min(1), earlier: AskClarifyEarlierSchema.optional(),
-  with_outcome: z.literal(true).optional() }).strict();
+  with_outcome: z.literal(true).optional(),
+  /** Only what is still being written, or was just written, for this line (as StartListsRequestSchema's): no AI is asked for it. */
+  join_only: z.literal(true).optional() }).strict();
 export type AskClarifyRequest = z.infer<typeof AskClarifyRequestSchema>;
 
 /**

@@ -44,7 +44,7 @@ export const BILLING_ROUTE_PATHS = Object.freeze([
 export type BillingRoutePath = typeof BILLING_ROUTE_PATHS[number];
 
 export type BillingRoutePolicy = (route: BillingRoutePath) => Readonly<{
-  config: Readonly<{ auth: "public" | "user" | "operator"; origin?: "trusted"; session?: "optional" | "best-effort" }>;
+  config: Readonly<{ auth: "public" | "user" | "operator"; origin?: "trusted"; session?: "optional" | "best-effort" | "unextended" }>;
 }>;
 
 export interface BillingUsageReader {

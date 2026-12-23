@@ -1,6 +1,6 @@
 import { SAVED_QUESTION_LIMITS, SavedQuestionIdSchema, savedQuestionPartBytes, type SavedQuestionDoc } from "@debateai/contract";
 import { pathPlanChanged, type PathPlan, type PathPlanSnapshot } from "./pathPlan.js";
-import { startKeptOf, type V4StartKept, type V4StartReading, type V4StartWritten } from "./startKept.js";
+import { startChoiceOf, startKeptOf, startTryOf, type V4StartKept, type V4StartReading, type V4StartWritten } from "./startKept.js";
 
 /*
  * V4 start step, Task 76f (saved-questions spec 2026-11-04 §3.2, §3.3, §3.14; owner answers S1 A and S3 A): step 2 as the
@@ -44,7 +44,8 @@ type SavedPage = SavedQuestionDoc["page"];
  * the reading ended) and the page's own state (the box, the answers, the plan with its Undo steps, How wide, the mode and the
  * carry-on tick). The oldest Undo steps go first when the page's half would not fit (withUndoTrimmed); when it does not fit
  * even with none, every step goes and the save itself finds the document too large. Task 76m: then the AI's combined words of
- * the reading (`combined_written`), in the room the rest leaves (writtenThatFits).
+ * the reading (`combined_written`), in the room the rest leaves (writtenThatFits). `try` is the question's try, with the
+ * answer to the language offer its reading was asked with: part of the page's own half, which a server from before keeps as it keeps the rest of it.
  */
 export function savedDocOf(input: Readonly<{ kept: V4StartKept; reading: V4StartReading }>): SavedQuestionDoc {
   const { kept, reading } = input;
@@ -56,7 +57,8 @@ export function savedDocOf(input: Readonly<{ kept: V4StartKept; reading: V4Start
     carry_on: kept.carryOn,
     // Intent first (Task 7): whether the lists were asked ("Show me the paths"), and the material they were asked for.
     ...(kept.listsAsked === undefined ? {} : { lists_asked: kept.listsAsked }),
-    ...(kept.listsFor === undefined || kept.listsFor === null ? {} : { lists_for: { line: kept.listsFor.line, answers: kept.listsFor.answers.map((answer) => ({ ...answer })) } })
+    ...(kept.listsFor === undefined || kept.listsFor === null ? {} : { lists_for: { line: kept.listsFor.line, answers: kept.listsFor.answers.map((answer) => ({ ...answer })) } }),
+    ...(kept.tried === undefined ? {} : { try: { ...kept.tried, ...(reading.choice === undefined ? {} : { choice: { ...reading.choice } }) } })
   };
   const plan = withUndoTrimmed(kept.plan, SAVED_QUESTION_LIMITS.pageMaxBytes, rest) ?? { ...kept.plan, undo: [] };
   const combined = writtenThatFits(kept.written ?? [], SAVED_QUESTION_LIMITS.pageMaxBytes, { ...rest, plan });
@@ -110,7 +112,8 @@ function recordOf(value: unknown): Readonly<Record<string, unknown>> | null {
  * The kept step 2 a saved document holds, for the page's restore (Task 76e's); null for a document the page cannot read
  * (another `v`, a missing half or member: the page then shows step 1 with its title). The lists the menu does not hold come
  * back as the late lists, which go with Start unmerged. Task 76m: the AI's combined words come back as `written`. Intent first
- * (Task 7): `lists_asked` and `lists_for` come back as `listsAsked` and `listsFor` (absent: a step 2 kept before the button).
+ * (Task 7): `lists_asked` and `lists_for` come back as `listsAsked` and `listsFor` (absent: a step 2 kept before the button). A page
+ * that went right after "Show me the paths" saved neither: what the server kept of that reading says the lists were asked, and for what.
  */
 export function keptOfSaved(doc: SavedQuestionDoc): V4StartKept | null {
   const held = recordOf(doc);
@@ -124,6 +127,11 @@ export function keptOfSaved(doc: SavedQuestionDoc): V4StartKept | null {
     const entry = recordOf(one);
     return { members: entry?.members, title: entry?.title, question: entry?.question, combineRef: entry?.combine_ref };
   }) : undefined;
+  const askedFor = reading.menu === null ? recordOf(reading.unfinished)?.asked_for : undefined;
+  const listsAsked = askedFor !== undefined || (reading.menu !== null && reading.menu !== undefined) ? true : page.lists_asked;
+  const listsFor = askedFor ?? page.lists_for;
+  const tried = startTryOf(page.try);
+  const choice = startChoiceOf(recordOf(page.try)?.choice);
   return startKeptOf({
     v: 1,
     readLine: reading.read_line,
@@ -140,9 +148,11 @@ export function keptOfSaved(doc: SavedQuestionDoc): V4StartKept | null {
     width: page.width,
     mode: page.mode,
     carryOn: page.carry_on,
+    ...(tried === undefined ? {} : { tried }),
+    ...(choice === undefined ? {} : { choice }),
     ...(written === undefined ? {} : { written }),
-    ...(page.lists_asked === undefined ? {} : { listsAsked: page.lists_asked }),
-    ...(page.lists_for === undefined ? {} : { listsFor: page.lists_for })
+    ...(listsAsked === undefined ? {} : { listsAsked }),
+    ...(listsFor === undefined ? {} : { listsFor })
   });
 }
 

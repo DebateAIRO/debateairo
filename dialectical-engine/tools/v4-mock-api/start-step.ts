@@ -657,6 +657,35 @@ export function startStepCounters(): Readonly<{ lists: number; merges: number; c
   return Object.freeze({ ...counters });
 }
 
+/**
+ * What an AI finished once the page that asked had gone, for the kept question it is of (saved-questions.ts puts it there, as the API
+ * does): the lists, the lists put together, or the clarifying questions.
+ */
+export type MockFinished = Readonly<{ line: string; checkRef?: string; lists?: readonly SignedStartList[]; menu?: SignedStartMenu; clarify?: AskClarifyResponse }>;
+let keepFinished: (finished: MockFinished) => void = () => undefined;
+export function onMockFinished(keep: (finished: MockFinished) => void): void {
+  keepFinished = keep;
+}
+
+/** The clarifying questions asked for a line, and a dig's briefs, that the mock still remembers; and how many it wrote in all. */
+const remembered = { clarify: new Set<string>(), briefs: new Set<string>() };
+const written = { clarifies: 0, briefs: 0 };
+export function mockAsksOnce(kind: "clarify" | "briefs", of: string): void {
+  if (remembered[kind].has(of)) return;
+  remembered[kind].add(of);
+  written[kind === "clarify" ? "clarifies" : "briefs"] += 1;
+}
+export function mockWritten(): Readonly<{ clarifies: number; briefs: number }> {
+  return Object.freeze({ ...written });
+}
+/** As ten minutes later: nothing asked before Start is remembered any more, so the same request asks an AI again. */
+export function forgetBeforeStart(): void {
+  readings.clear();
+  merges.clear();
+  remembered.clarify.clear();
+  remembered.briefs.clear();
+}
+
 /** Made-up: what those calls add to every window of the usage read, in whole percent (they count even without Start). */
 export function startStepUsedPercent(): number {
   return 2 * counters.lists + counters.merges + counters.combines + counters.fits;
@@ -900,7 +929,15 @@ async function lists(req: IncomingMessage, res: ServerResponse, path: string, pl
     readings.set(key, reading);
     counters.lists += 1;
   }
-  return playStream(res, path, reading.events, reading.startedAt, StartListsEventSchema);
+  const { events, startedAt } = reading;
+  await playStream(res, path, events, startedAt, StartListsEventSchema);
+  if (res.writableEnded) return;
+  // The page went: what the AIs still write waits in the kept question, once the last of it is there.
+  const check = events.find((one) => one.event.event === "check")?.event;
+  const all = events.flatMap(({ event }) => (event.event === "list" || event.event === "late_list" ? [event.data.list] : []));
+  if (check?.event !== "check" || all.length === 0) return;
+  setTimeout(() => { keepFinished({ line: asked.question_line, checkRef: check.data.check_ref, lists: all }); },
+    Math.max(0, startedAt + events.at(-1)!.atMs - Date.now())).unref();
 }
 
 function mergeAnswerOf(request: StartMergeRequest): StartMergeEvent {
@@ -925,7 +962,9 @@ async function merge(req: IncomingMessage, res: ServerResponse, path: string, pl
   }
   const atMs = kept.late ? LATE_MERGE_MS : MERGE_MS;
   const end: StartMergeEvent = { event: "end", data: { reason: kept.answer.event === "menu" ? "DONE" : "NONE" } };
-  return playStream(res, path, [{ atMs, event: kept.answer }, { atMs, event: end }], Date.now(), StartMergeEventSchema);
+  const { answer } = kept;
+  await playStream(res, path, [{ atMs, event: answer }, { atMs, event: end }], Date.now(), StartMergeEventSchema);
+  if (!res.writableEnded && answer.event === "menu") keepFinished({ line: asked.question_line, checkRef: asked.check_ref, menu: answer.data.menu });
 }
 
 async function combine(req: IncomingMessage, res: ServerResponse, path: string, plan: StartMockPlan): Promise<void> {
@@ -952,8 +991,12 @@ async function clarify(req: IncomingMessage, res: ServerResponse, path: string):
   const parsed = AskClarifyRequestSchema.safeParse(await readBody(req).catch(() => undefined));
   if (!parsed.success) return malformed(res, path);
   const reply = mockClarify(parsed.data);
+  mockAsksOnce("clarify", parsed.data.question_line);
   await wait(res, reply.delayMs);
-  if (gone(res)) return;
+  if (gone(res)) {
+    if (reply.status === 200) keepFinished({ line: parsed.data.question_line, clarify: reply.body as AskClarifyResponse });
+    return;
+  }
   sendJson(res, path, reply.status, reply.body, reply.status === 200 ? AskClarifyResponseSchema : undefined);
 }
 

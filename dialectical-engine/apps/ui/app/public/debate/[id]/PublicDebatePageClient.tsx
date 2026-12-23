@@ -22,7 +22,7 @@ import chromeEnglish from "@/messages/en/chrome.json";
 import v4English from "@/messages/en/v4.json";
 import { contractClient } from "@/lib/contractClient";
 import { focusIsLost } from "@/lib/focusGuard";
-import { useReadPublicPageAgain } from "@/lib/v4/pageRedraw";
+import { ReadPageAgainContext, useReadPublicPageAgain } from "@/lib/v4/pageRedraw";
 import { useWordsKept } from "@/lib/v4/wordsInBoxes";
 import { V4WordsKept } from "@/components/v4/V4WordsKept";
 import { takeRetried } from "./CouldNotLoad";
@@ -154,6 +154,7 @@ function PublicDebatePage({ debate: drawn, locale, storyLocale, storyCatalog, pu
   }
   return (
     <V4PublicLaneProvider debate={debate} lane={lane}>
+      <ReadPageAgainContext.Provider value={readAgain}>
       <PublicReportHidItContext.Provider value={onReportHidIt}>
       {/* The layout already holds the one <main>; the top bar above it shows the quota ring to a signed-in reader, as on every page. */}
       <div className="main wide" data-public-page id="page-content" tabIndex={-1}>
@@ -208,6 +209,7 @@ function PublicDebatePage({ debate: drawn, locale, storyLocale, storyCatalog, pu
         </div>
       </div>
       </PublicReportHidItContext.Provider>
+      </ReadPageAgainContext.Provider>
     </V4PublicLaneProvider>
   );
 }

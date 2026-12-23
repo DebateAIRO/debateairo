@@ -6,7 +6,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { CostEnvelopeGuard, PostgresModelSpendStore } from "@debateai/budget";
 import { AnswerSchema, NotebookSchema, PublicAdvicePieceSchema, PublicEndGamePieceSchema, publicAdvicePieceOf, ModerationStatementsSchema, endGamePlainTexts, PublicDebateSchema, StoryBodySchema, publicAddedPathRefOf, type Answer, type ModerationGround, type ModerationSource, type PathId, type PublicDebate, type DigPick } from "@debateai/contract";
 import {
@@ -15,7 +15,7 @@ import {
 import {
   MAIN_ANSWER_UPDATE_CARRIER, PATH_REWRITE_CARRIER, PUBLIC_MATERIAL_CARRIER, PUBLIC_REPORT_CARRIER, RUN_PURPOSE_LINES_CARRIER, PostgresTreeUpdateRunnerRepository, encryptAttestedContentForRun, PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicTreeRepository,
   PostgresDigPicksRepository, PostgresInvestigationRepository, PostgresPublicFlagRepository, PostgresPublicReviewRepository, PostgresPublicTreeRunnerRepository, PostgresPublicationRepository, PostgresStartPathsStore, PostgresTreeUpdateRepository, configureContentEncryption, contentCipherFor, createPool,
-  decryptContentForRun, migrate, PostgresModerationStatementRepository, PostgresPublicFlagMailRepository, withRunContentLease, type Pool, type PublicFlagLimits,
+  decryptContentForRun, migrate, type PublicPageMark, PostgresModerationStatementRepository, PostgresPublicFlagMailRepository, withRunContentLease, type Pool, type PublicFlagLimits,
   PUBLIC_REPORT_CARRIER_MARK, PostgresPublicationCheckRecordRepository, RunRepository, withOwnerAskAdmissionLease,
   PostgresCheckDeletedPublicPageRepository, PostgresSynthesisCheckErasureRepository, SynthesisCheckErasureCoordinator, outsideRequestScope, PostgresDigCheckRunnerRepository, DIG_CHECK_VERDICT_CARRIER, digCheckSealIdOf
 } from "@debateai/db";
@@ -39,8 +39,9 @@ import { contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, createPrevie
 import { PostgresPublicationApplication, type FreeEndCheck, type PublicPageReader } from "../../apps/api/src/publications.js";
 import { withPublicReports } from "../../apps/api/src/investigation-report.js";
 import { readPageCounts } from "../../apps/api/src/public-page-counts.js";
+import { readAlreadyInvestigated } from "../../apps/runner/src/investigation-digest.js";
 import { readRunReceiptOneCompany } from "../../apps/api/src/web-researched.js";
-import { PUBLIC_PAGE_SWEEP_DEFAULTS, admitPublicDig, backedOffContentCheck, checksInTurn, freeSweepCursor, publicPageSweepMemory, textPiecesOf, joinPublicDigAtStart, ownDigRewriteOf, ownDigStandingOf, pressPublicReport, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage, type PublicDigAdmission, type PublicDigStartDecision } from "../../apps/api/src/public-tree.js";
+import { PUBLIC_PAGE_SWEEP_DEFAULTS, admitPublicDig, backedOffContentCheck, checksInTurn, freeSweepCursor, publicPageSweepMemory, textPiecesOf, joinPublicDigAtStart, ownDigRewriteOf, ownDigStandingOf, pressPublicReport, publicMaterialOf, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage, type PublicDigAdmission, type PublicDigStartDecision } from "../../apps/api/src/public-tree.js";
 import { pageSuggestionsByIdOf, publicDigStartDecision } from "../../apps/api/src/question-check/typed-texts.js";
 import { digPathsForStore } from "../../apps/runner/src/path-rewrite-sources.js";
 import { GraphRepository } from "@debateai/graph";
@@ -58,7 +59,7 @@ import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL, composePathRewri
 import { pathUpdateIdOf, roundUpdateIdOf } from "../../apps/runner/src/path-climb.js";
 import { runDigPathRewrite } from "../../apps/runner/src/path-rewrite.js";
 import { postgresPathRewriteSources } from "../../apps/runner/src/path-rewrite-sources.js";
-import { DIG_CHECK_OFFER_READER_MODEL, composePublicReport, sweepPublicTree } from "../../apps/runner/src/public-contribution.js";
+import { DIG_CHECK_OFFER_READER_MODEL, advancePublicDig as firstAdvancePublicDig, composePublicReport, sweepPublicTree } from "../../apps/runner/src/public-contribution.js";
 import { DIG_NODES, OBJECTION, SATISFIED, digSnapshot, fieldsOf, fittingRewrite, isChecker } from "../support/path-rewrite-world.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 import { inAccountRequest, provisionRlsLogins, type RlsLogins } from "../support/rls-logins.js";
@@ -72,6 +73,7 @@ import { stubChatBody } from "../support/preview-gate-stubs.js";
 import { createEncryptedStoryRun, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { refreshPublicListing } from "../support/public-listing.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
+import { watchLiveMarks } from "../support/live-mark-watch.js";
 
 let database: TestDatabase;
 let logins: RlsLogins | undefined;
@@ -351,7 +353,7 @@ function asTheGateTakesIt(executed: readonly PreviewBudgetExecution[]): void {
 const PIECE_VERSION = 7;
 const versionsOf = async (sql: string, params: readonly unknown[]): Promise<number[]> =>
   (await database.pool.query<{ settings_version: string | null }>(sql, [...params])).rows.map((row) => Number(row.settings_version));
-function application(change: Partial<PublicPageReader> = {}): PostgresPublicationApplication {
+function application(over: Partial<PublicPageReader> = {}): PostgresPublicationApplication {
   const hasher = { hash: () => "sha256:0" } as never;
   // The published run's one-company fact, read as main.ts wires it (the API's receipt read; this login stands for it here).
   const releases = { ownReleaseKey: "r1-000000000000", readRunReleaseKey: async () => null, readRunOneCompany: (runId: string) => readRunReceiptOneCompany(api, runId) };
@@ -365,7 +367,7 @@ function application(change: Partial<PublicPageReader> = {}): PostgresPublicatio
     readResult: (ref) => new PostgresPublicPageRepository(api).readResult(ref),
     recordResult: (ref, ownerRef, first, advice) => new PostgresPublicPageRepository(api).recordResult(ref, ownerRef, first, advice),
     runHasEndGame: (runId) => new PostgresPublicPageRepository(api).runHasEndGame(runId),
-    ...change
+    ...over
   }, undefined, { readEndGame: (runId, version) => new PostgresPathResultsRepository(api).readEndGame(runId, version),
     runHasEndGame: (runId) => new PostgresPublicPageRepository(api).runHasEndGame(runId) });
 }
@@ -395,7 +397,24 @@ async function pageSweep(check: PublicationContentCheck = allowEverything, extra
   return sweepPublicPage({ pool: api, page: new PostgresPublicPageRepository(api), contributions: new PostgresPublicDebateRunnerRepository(api), tree: new PostgresPublicTreeRepository(api), contentCheck: check, reportContentCheck: check,
     pageCounts, endGames: sweepEndGames(), ...extra, withPublicationKey: (ref, use) => application().withPublicationKey(ref, use) });
 }
-const page = async (ref: string): Promise<PublicDebate> => (await application().readPublicDebate(ref))!;
+/** Every look these tests take at a public page is held against the mark an open page is told by (0276). */
+const liveMarks = watchLiveMarks({ pool: () => api, read: (ref) => application().readPublicDebate(ref), held: (ref) => new PostgresPublicReviewRepository(api).isHeld(ref) });
+const page = async (ref: string): Promise<PublicDebate> => (await liveMarks.look<PublicDebate>(ref)).page!;
+/**
+ * The page's copies of what is owed, in the site's own order of checks (checksInTurn), a pass every 15 s for three minutes; the first check
+ * of `late` gives no answer, once, so its copy reaches the page after the newer ones.
+ */
+async function olderCheckedLate(late: (snapshot: PublicDebate, runId: string) => boolean): Promise<void> {
+  let clock = 0;
+  let unanswered = 0;
+  const inTurn = checksInTurn(backedOffContentCheck({ check: async ({ runId, snapshot }) => {
+    if (unanswered > 0 || !late(snapshot, runId)) return { outcome: "ALLOW" };
+    unanswered += 1;
+    return { outcome: "UNAVAILABLE", cause: "JUDGE_ANSWER_NOT_JSON" };
+  } }, { now: () => clock }), { now: () => clock });
+  for (; clock <= 180_000; clock += 15_000) await inTurn.pass(() => pageSweep(inTurn.check));
+  expect(unanswered).toBe(1);
+}
 /**
  * A run's receipt saying only AIs from one company take part (its `one_company` member), as the ask writes it. Set on a dig only while
  * nothing of the runner's reads it (these fixtures' AIs are of several companies, and a one-company dig's runner keeps to one): the marks
@@ -1381,54 +1400,58 @@ describe("a dig on a card under the main question adds one path to the public de
   });
 });
 
+const LEFT_OUT = "Would a bridge serve the town better than a second pier?";
+/** The ask a page sends: a public page's (`public_parent`) or the owner's own map's (`parent`). */
+const askWith = (parent: Readonly<{ public_parent: object } | { parent: object }>) => ({ question_line: "What would change the answer?", risk_tier: "standard",
+  tier_source: "MACHINE_DEFAULT", tier_provenance_ref: "machine:deployment-floor", composition_budget_tier: "low", depth_params: { depth: 1 }, decision_scope: "test-layer scope",
+  as_of: "2026-08-07T00:00:00.000Z", steering_presets: [], plan_tier: "free", steering_annotations: [], ...parent });
+/**
+ * The real API's asks route for `people`, with the public tree on this file's logins. Its `submit` starts a real run of the asker's own (the dig);
+ * the owner's stored answer offers one path left out before Start, and is read only with the owner's own access. `beforeRun`: awaited in `submit`
+ * before the run is made (after the ask's admission, before its join), so a test can hold presses there. `startedBy`: whose ask started each run.
+ */
+function routeFor(people: readonly StoryEncryptedOwner[], debate: Readonly<{ root: string }>, owner: StoryEncryptedOwner, beforeRun?: () => Promise<void>,
+  pages: PostgresPublicationApplication = application(),
+  marks: (ref: string) => Promise<PublicPageMark | null> = (ref) => new PostgresPublicReviewRepository(api).readPageMark(ref)) {
+  const started: string[] = [];
+  const startedBy = new Map<string, string>();
+  const identities = new Map(people.map((person) => {
+    const base = testHttpIdentity(randomUUID());
+    return [person.ownerRef, { ...base, authenticated: { ...base.authenticated, userId: person.userId, ownerRef: person.ownerRef,
+      session: { ...base.authenticated.session, session_id: person.sessionId, asker_id: `owner:${person.ownerRef}` } } }] as const;
+  }));
+  const app = {
+    submit: async (_ask: unknown, _session: unknown, principal: Readonly<{ ownerRef?: string }>) => {
+      const person = people.find((one) => one.ownerRef === principal.ownerRef)!;
+      await beforeRun?.();
+      // The fixture's run is made as the server makes one, outside the request's own login.
+      const run = await outsideRequestScope(() => createEncryptedStoryRun(database.pool, person, "What would change the answer?"));
+      started.push(run);
+      startedBy.set(run, person.ownerRef);
+      return { run_ref: run, status: "QUEUED" };
+    },
+    withContentLease: <T>(_id: string, use: () => Promise<T>) => use(),
+    readRunAnswer: async (runId: string, _session: unknown, ownership: Readonly<{ ownerRef: string | null }>) =>
+      runId === debate.root && ownership.ownerRef === owner.ownerRef ? { branches: { more: [{ more_id: "more-kp07", title: "A bridge", question: LEFT_OUT, is_new: false }] } } : null
+  } as unknown as ApiOptions["application"];
+  const route = buildApi({ application: app, sessions: testSessionApplication([...identities.values()]), allowedOrigin: TEST_APP_ORIGIN, publications: application() as never,
+    questionCheck: { check: async () => ({ outcome: "PASS" }) } as never,
+    publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref, read) => pages.readPublicDebate(ref, read),
+      readPublicPageForDig: (ref, read) => pages.readPublicPageForDig(ref, undefined, read),
+      readPageMark: marks } });
+  const ask = (who: StoryEncryptedOwner, parent: Parameters<typeof askWith>[0]) => route.inject({ method: "POST", url: "/v1/asks",
+    headers: testSessionHeaders(identities.get(who.ownerRef)!, true), payload: askWith(parent) });
+  return { route, ask, started, startedBy };
+}
+/** The copy of the page sealed for a dig, as the runner opens it. */
+async function copyOf(run: string): Promise<Readonly<{ card?: Readonly<{ place: string; text: string }> }>> {
+  const material = (await new PostgresPublicTreeRunnerRepository(runner).readMaterial(run))!;
+  return withRunContentLease(runner, [run], () => decryptContentForRun<{ card?: { place: string; text: string } }>(runner, run, PUBLIC_MATERIAL_CARRIER, run, material.content, {}));
+}
+
 describe("a dig on a card under the main question, through the asks route", () => {
   const CHANGE_TEXT = "What would change it.";
   const OBJECTION = "Winter storms close the pier for weeks.";
-  const LEFT_OUT = "Would a bridge serve the town better than a second pier?";
-  /** The ask a page sends: a public page's (`public_parent`) or the owner's own map's (`parent`). */
-  const askWith = (parent: Readonly<{ public_parent: object } | { parent: object }>) => ({ question_line: "What would change the answer?", risk_tier: "standard",
-    tier_source: "MACHINE_DEFAULT", tier_provenance_ref: "machine:deployment-floor", composition_budget_tier: "low", depth_params: { depth: 1 }, decision_scope: "test-layer scope",
-    as_of: "2026-08-07T00:00:00.000Z", steering_presets: [], plan_tier: "free", steering_annotations: [], ...parent });
-  /**
-   * The real API's asks route for `people`, with the public tree on this file's logins. Its `submit` starts a real run of the asker's own (the dig);
-   * the owner's stored answer offers one path left out before Start, and is read only with the owner's own access. `beforeRun`: awaited in `submit`
-   * before the run is made (after the ask's admission, before its join), so a test can hold presses there. `startedBy`: whose ask started each run.
-   */
-  function routeFor(people: readonly StoryEncryptedOwner[], debate: Readonly<{ root: string }>, owner: StoryEncryptedOwner, beforeRun?: () => Promise<void>) {
-    const started: string[] = [];
-    const startedBy = new Map<string, string>();
-    const identities = new Map(people.map((person) => {
-      const base = testHttpIdentity(randomUUID());
-      return [person.ownerRef, { ...base, authenticated: { ...base.authenticated, userId: person.userId, ownerRef: person.ownerRef,
-        session: { ...base.authenticated.session, session_id: person.sessionId, asker_id: `owner:${person.ownerRef}` } } }] as const;
-    }));
-    const app = {
-      submit: async (_ask: unknown, _session: unknown, principal: Readonly<{ ownerRef?: string }>) => {
-        const person = people.find((one) => one.ownerRef === principal.ownerRef)!;
-        await beforeRun?.();
-        // The fixture's run is made as the server makes one, outside the request's own login.
-        const run = await outsideRequestScope(() => createEncryptedStoryRun(database.pool, person, "What would change the answer?"));
-        started.push(run);
-        startedBy.set(run, person.ownerRef);
-        return { run_ref: run, status: "QUEUED" };
-      },
-      withContentLease: <T>(_id: string, use: () => Promise<T>) => use(),
-      readRunAnswer: async (runId: string, _session: unknown, ownership: Readonly<{ ownerRef: string | null }>) =>
-        runId === debate.root && ownership.ownerRef === owner.ownerRef ? { branches: { more: [{ more_id: "more-kp07", title: "A bridge", question: LEFT_OUT, is_new: false }] } } : null
-    } as unknown as ApiOptions["application"];
-    const route = buildApi({ application: app, sessions: testSessionApplication([...identities.values()]), allowedOrigin: TEST_APP_ORIGIN, publications: application() as never,
-      questionCheck: { check: async () => ({ outcome: "PASS" }) } as never,
-      publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref),
-        readPublicPageForDig: (ref) => application().readPublicPageForDig(ref) } });
-    const ask = (who: StoryEncryptedOwner, parent: Parameters<typeof askWith>[0]) => route.inject({ method: "POST", url: "/v1/asks",
-      headers: testSessionHeaders(identities.get(who.ownerRef)!, true), payload: askWith(parent) });
-    return { route, ask, started, startedBy };
-  }
-  /** The copy of the page sealed for a dig, as the runner opens it. */
-  async function copyOf(run: string): Promise<Readonly<{ card?: Readonly<{ place: string; text: string }> }>> {
-    const material = (await new PostgresPublicTreeRunnerRepository(runner).readMaterial(run))!;
-    return withRunContentLease(runner, [run], () => decryptContentForRun<{ card?: { place: string; text: string } }>(runner, run, PUBLIC_MATERIAL_CARRIER, run, material.content, {}));
-  }
   const writersOf = (sent: readonly PromptPacket[]) => sent.filter((packet) => isRewriteWriter(packet));
   const pathLineOf = (packet: PromptPacket) => (JSON.parse(fieldsOf(packet).get("path")!) as { line: string }).line;
   const pageUpdatesOf = async (ref: string) => (await database.pool.query<{ kind: string; position_ref: string | null; dig_run_id: string }>(
@@ -1469,6 +1492,100 @@ describe("a dig on a card under the main question, through the asks route", () =
     expect(await new PostgresPublicDebateRunnerRepository(runner).readContribution(onPath.json().run_ref as string)).toMatchObject({ position_ref: "added:w", outcome: null });
     expect(started).toHaveLength(2);
     await route.close();
+  });
+
+  describe("the page's read at the join, after the dig was accepted and paid for", () => {
+    /** The route over a page whose reads of what its digs added go through `read` once the dig's run is made. */
+    async function digWith(read: (at: number) => void) {
+      const [ana, eve] = [await account(), await account()];
+      const debate = await publishedDebate(ana);
+      let accepted = false;
+      let reads = 0;
+      const pages = application({ readUpdates: async (ref) => {
+        if (accepted) read(reads += 1);
+        return new PostgresPublicDebateRunnerRepository(api).readPageUpdates(ref);
+      } });
+      const { route, ask } = routeFor([ana, eve], debate, ana, async () => { accepted = true; }, pages);
+      const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      let answer: Awaited<ReturnType<typeof ask>>;
+      let codes: unknown[];
+      try {
+        answer = await ask(eve, { public_parent: { public_ref: debate.ref, places: [`path:${debate.position}`], mode: "quick",
+          picks: [{ kind: "OWN_VIEW", suggestion_id: null, place: `path:${debate.position}`, text: "Ferries get cheaper." }] } });
+        codes = logged.mock.calls.flatMap(([line]) => { const said = JSON.parse(String(line)) as { kind?: string; code?: string }; return said.kind === "DEBATEAI_PUBLIC_DIG" ? [said.code] : []; });
+      } finally {
+        logged.mockRestore();
+        await route.close();
+      }
+      expect(answer.statusCode, answer.body).toBe(202);
+      return { eve, debate, run: answer.json().run_ref as string, notJoined: answer.json().public_dig_not_joined as unknown, reads: () => reads, codes };
+    }
+    const contributionOf = (run: string) => new PostgresPublicDebateRunnerRepository(runner).readContribution(run);
+
+    it.each([
+      ["fails once", 1, 2, []],
+      ["fails twice", 2, 3, []],
+      ["fails for good", Number.POSITIVE_INFINITY, 3, ["PUBLIC_DIG_PAGE_AS_ADMITTED"]]
+    ] as const)("it %s: the dig joins with its copy of the page, runs, and reaches the page", async (_name, failures, reads, said) => {
+      const dug = await digWith((at) => { if (at <= failures) throw Object.assign(new Error("terminating connection"), { code: "57P01" }); });
+      expect([dug.notJoined, dug.reads(), dug.codes]).toEqual([undefined, reads, said]);
+      const { card: _card, ...copy } = await copyOf(dug.run) as Record<string, unknown>;
+      expect(JSON.stringify(copy)).toContain((await page(dug.debate.ref)).question);
+      const world = vendors();
+      await settled(dug.run, world);
+      await settleAll(world);
+      expect(await contributionOf(dug.run)).toMatchObject({ outcome: "ALLOWED" });
+      expect((await page(dug.debate.ref)).contributions).toEqual([expect.objectContaining({ position_ref: dug.debate.position, contributor: pseudonymOf(dug.eve) })]);
+      expect(await countOf(dug.run)).toBeGreaterThan(0);
+    });
+
+    it("the page is hidden meanwhile: the read as admitted does not stand in; the dig is told it did not join, and its run settles without the page", async () => {
+      const [ana, eve] = [await account(), await account()];
+      const debate = await publishedDebate(ana);
+      let hidden = false;
+      const pages = application({ readOverlay: async (ref) => (hidden ? null : new PostgresPublicReviewRepository(api).readOverlay(ref)) });
+      const { route, ask } = routeFor([ana, eve], debate, ana, async () => { hidden = true; }, pages);
+      const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const answer = await ask(eve, { public_parent: { public_ref: debate.ref, places: [`path:${debate.position}`], mode: "quick" } });
+      logged.mockRestore();
+      await route.close();
+      expect([answer.statusCode, answer.json().public_dig_not_joined]).toEqual([202, true]);
+      const run = answer.json().run_ref as string;
+      // The state such a dig is left in: a contribution with no outcome and no copy of the page, which the runner settles as unavailable.
+      expect(await contributionOf(run)).toMatchObject({ outcome: null });
+      expect(await new PostgresPublicTreeRunnerRepository(runner).readMaterial(run)).toBeNull();
+      await settled(run, vendors());
+      expect(await contributionOf(run)).toMatchObject({ outcome: "UNAVAILABLE" });
+    });
+
+    it("the card dug is no longer on the page read then: the person is told the dig did not join, and neither its public rewrite nor its check is bought", async () => {
+      const [ana, eve] = [await account(), await account()];
+      const debate = await publishedDebate(ana, { objections: [OBJECTION] });
+      let accepted = false;
+      const pages = application();
+      const readPage = pages.readPublicPageForDig.bind(pages);
+      pages.readPublicPageForDig = async (...asked) => {
+        const read = await readPage(...asked);
+        return accepted && read !== null ? { ...read, debate: { ...read.debate, answer: { ...read.debate.answer, residual_objections: [] } } } : read;
+      };
+      const { route, ask } = routeFor([ana, eve], debate, ana, async () => { accepted = true; }, pages);
+      const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const answer = await ask(eve, { public_parent: { public_ref: debate.ref, places: ["o:0"], mode: "quick" } });
+      const codes = logged.mock.calls.flatMap(([line]) => { const said = JSON.parse(String(line)) as { kind?: string; code?: string }; return said.kind === "DEBATEAI_PUBLIC_DIG" ? [said.code] : []; });
+      logged.mockRestore();
+      await route.close();
+      expect(answer.statusCode, answer.body).toBe(202);
+      const run = answer.json().run_ref as string;
+      expect(answer.json()).toEqual({ run_ref: run, status: "QUEUED", public_dig_not_joined: true });
+      expect(codes).toEqual(["PUBLIC_DIG_CARD_GONE"]);
+      expect(await new PostgresPublicTreeRunnerRepository(runner).readMaterial(run)).toBeNull();
+      // The dig's own debate runs and is paid for as any other; nothing after it is.
+      const world = vendors();
+      await settled(run, world);
+      await settleAll(world);
+      expect(await contributionOf(run)).toMatchObject({ outcome: "UNAVAILABLE" });
+      expect([world.sent, await countOf(run), await pageUpdatesOf(debate.ref)]).toEqual([[], 0, []]);
+    });
   });
 
   it("two presses on one card, both admitted before either joins: both join, the first allowed adds the path and the second changes it, each dig its own", async () => {
@@ -3829,6 +3946,299 @@ async function delegate(): Promise<Actor> {
     await close();
   });
 
+  describe("a review in the moments between a dig's admission and its join", () => {
+    const SECRET = "Ileana Popescu of 5 Quay Street";
+    const contributionOf = (run: string) => new PostgresPublicDebateRunnerRepository(runner).readContribution(run);
+    /**
+     * A debate whose first dig wrote SECRET on its page; then Eve's dig on the same path (or on `place`), pressed on the real asks route, with
+     * `meanwhile` done after her admission and before her join (or, `early`, as soon as the admission has read the page), and, from then on, a page that cannot be read, unless `unread` is false.
+     * `reviewed`: a review had corrected the page before any of it. `landing`: done after the admission read the page's mark and before it
+     * reads the page.
+     */
+    async function digAcross(meanwhile: (debate: Awaited<ReturnType<typeof publishedDebate>>, firstDig: string) => Promise<unknown>,
+      over: Readonly<{ unread?: false; place?: string; markFails?: true; early?: true; reviewed?: true; landing?: (debate: Awaited<ReturnType<typeof publishedDebate>>) => Promise<unknown> }> = {}) {
+      const [ana, dan, eve] = [await account(), await account(), await account()];
+      const debate = await publishedDebate(ana);
+      const first = vendors({ writeWith: `Partly ${SECRET}` });
+      const firstDig = await dig(dan, debate, first);
+      await settleAll(first);
+      if (over.reviewed === true) await corrected(debate);
+      expect(JSON.stringify((await page(debate.ref)).contributions)).toContain(SECRET);
+      let accepted = false;
+      const pages = application({ readUpdates: async (ref) => {
+        if (accepted && over.unread !== false) throw Object.assign(new Error("terminating connection"), { code: "57P01" });
+        return new PostgresPublicDebateRunnerRepository(api).readPageUpdates(ref);
+      } });
+      const readPage = pages.readPublicDebate.bind(pages);
+      pages.readPublicDebate = async (...asked) => {
+        const read = await readPage(...asked);
+        if (!accepted) admitted = JSON.stringify(read);
+        if (over.early === true) await now();
+        return read;
+      };
+      let admitted = "";
+      let done: Promise<unknown> | undefined;
+      let landed: Promise<unknown> | undefined;
+      const now = () => done ??= outsideRequestScope(() => meanwhile(debate, firstDig));
+      const { route, ask } = routeFor([ana, eve], debate, ana, async () => { await now(); accepted = true; }, pages,
+        async (ref) => {
+          if (accepted && over.markFails === true) throw new Error("not asked");
+          const mark = await new PostgresPublicReviewRepository(api).readPageMark(ref);
+          await (landed ??= outsideRequestScope(async () => over.landing?.(debate)));
+          return mark;
+        });
+      const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const answer = await ask(eve, { public_parent: { public_ref: debate.ref, places: [over.place ?? `path:${debate.position}`], mode: "quick" } });
+      logged.mockRestore();
+      await route.close();
+      // A landing that failed would read as a mark that cannot be asked, and so as a dig that did not join.
+      await landed;
+      expect(answer.statusCode, answer.body).toBe(202);
+      return { debate, eve, run: answer.json().run_ref as string, notJoined: answer.json().public_dig_not_joined as unknown, admitted };
+    }
+    /** Every AI call that Eve's dig makes once her own debate has run. */
+    async function callsOf(run: string): Promise<string> {
+      const world = vendors();
+      const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
+      await runDigPathRewrite(world.composed.settings, settledSnapshot(run, world, workItemId));
+      await settleAll(world);
+      return everyPromptText(world.sent);
+    }
+    const removed = async (debate: Readonly<{ ref: string; root: string }>, firstDig: string): Promise<void> => {
+      await act(owner, debate, "HIDE");
+      await act(owner, debate, "REMOVE_DIG", { kind: "DIG", id: firstDig });
+      await act(owner, debate, "REPUBLISH");
+    };
+    const corrected = async (debate: Readonly<{ ref: string; root: string }>): Promise<void> => {
+      await act(owner, debate, "HIDE");
+      await act(owner, debate, "CORRECT", { kind: "SNAPSHOT", id: debate.ref, pointer: "/story_short/change/text", text: "CORRECTED-CHANGE." });
+      await act(owner, debate, "REPUBLISH");
+    };
+
+    it.each([
+      ["a dig is taken out", removed, {}],
+      ["a dig is taken out of a debate reviewed before", removed, { reviewed: true as const }],
+      ["a dig is taken out right after the admission read the page", removed, { early: true as const }],
+      ["a sentence is corrected", corrected, {}],
+      ["nothing is reviewed, but whether it was cannot be asked", async () => undefined, { markFails: true as const }]
+    ])("%s, and the page cannot be read after it: the earlier read does not stand in, and the dig holds no copy of the page and sends none of its words", async (_name, meanwhile, over) => {
+      const dug = await digAcross(meanwhile, over);
+      expect(dug.notJoined).toBe(true);
+      expect(await new PostgresPublicTreeRunnerRepository(runner).readMaterial(dug.run)).toBeNull();
+      // What is left is Eve's own private debate: what is already investigated is read from a copy of the page, and it has none.
+      expect(await readAlreadyInvestigated(runner, dug.run, null)).toBe("[]");
+      expect(await callsOf(dug.run)).not.toContain(SECRET);
+      expect(await contributionOf(dug.run)).toMatchObject({ outcome: "UNAVAILABLE" });
+    });
+
+    describe("a text lands after the admission read the page's mark and before it read the page, on a debate reviewed before", () => {
+      const LANDED = "Radu Ionescu of 9 Mill Lane";
+      /** Another person's dig, whose text holds LANDED, written onto the page; its run. */
+      const digLands = async (debate: Awaited<ReturnType<typeof publishedDebate>>): Promise<string> => {
+        const world = vendors({ writeWith: `Partly ${LANDED}` });
+        const run = await dig(await account(), debate, world);
+        await settleAll(world);
+        return run;
+      };
+      /** A report written onto the page; its id. */
+      const reportLands = async (debate: Awaited<ReturnType<typeof publishedDebate>>): Promise<string> => {
+        const [world, reportId] = [vendors(), randomUUID()];
+        await pressPublicReport({ ownerRef: (await account()).ownerRef, publicationRef: debate.ref, reportId, free: false, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api),
+          readPublicDebate: (ref) => application().readPublicDebate(ref) });
+        await sweepPublicTree({ ...world.composed.publicTree, reports: world.reports, staleMs: 0 });
+        await pageSweep();
+        return reportId;
+      };
+
+      it("a dig, which a review then takes out, and the page cannot be read: the earlier read does not stand in, and no AI call of the new dig holds the removed words", async () => {
+        let landed = "";
+        const dug = await digAcross((debate) => removed(debate, landed), { reviewed: true, landing: async (debate) => { landed = await digLands(debate); } });
+        expect(dug.admitted).toContain(LANDED);
+        expect(JSON.stringify(await page(dug.debate.ref))).not.toContain(LANDED);
+        const calls = await callsOf(dug.run);
+        expect(calls).not.toContain(LANDED);
+        expect(dug.notJoined).toBe(true);
+        expect(await new PostgresPublicTreeRunnerRepository(runner).readMaterial(dug.run)).toBeNull();
+        expect(await contributionOf(dug.run)).toMatchObject({ outcome: "UNAVAILABLE" });
+      });
+
+      it("a report, which a review then hides, and the page cannot be read: the earlier read does not stand in", async () => {
+        let landed = "";
+        const dug = await digAcross(async (debate) => {
+          await act(owner, debate, "HIDE");
+          await act(owner, debate, "HIDE_REPORT", { kind: "REPORT", id: landed });
+          await act(owner, debate, "REPUBLISH");
+        }, { reviewed: true, landing: async (debate) => { landed = await reportLands(debate); } });
+        expect((JSON.parse(dug.admitted) as PublicDebate).reports).toHaveLength(1);
+        expect((await page(dug.debate.ref)).reports ?? []).toEqual([]);
+        expect(dug.notJoined).toBe(true);
+        expect(await new PostgresPublicTreeRunnerRepository(runner).readMaterial(dug.run)).toBeNull();
+      });
+
+      /** Another person's dig whose own text fails to reach the page while its main answer lands on it; its run. */
+      const answerLands = async (debate: Awaited<ReturnType<typeof publishedDebate>>): Promise<string> => {
+        const world = vendors();
+        const kept = new PostgresPublicDebateRunnerRepository(api);
+        const contributions = { settleCheck: kept.settleCheck.bind(kept), recordPageUpdate: async (copy: Parameters<typeof kept.recordPageUpdate>[0]) => {
+          if (copy.kind === "PATH") throw Object.assign(new Error("terminating connection"), { code: "57P01" });
+          return kept.recordPageUpdate(copy);
+        } };
+        const run = await dig(await account(), debate, world);
+        await pageSweep(allowEverything, { contributions });
+        await sweepPublicTree({ ...world.composed.publicTree, reports: world.reports, staleMs: 0 });
+        await pageSweep(allowEverything, { contributions });
+        expect((await updatesOf(debate.ref)).filter((row) => row.dig_run_id === run).map((row) => row.kind)).toEqual(["MAIN_ANSWER"]);
+        return run;
+      };
+      const answerOf = (shown: PublicDebate): string => shown.main_answer_update!.segments[0]!.text;
+
+      it("a main answer whose dig's own text did not reach the page, and a review then takes that dig out, and the page cannot be read: the earlier read does not stand in, and no AI call holds that answer", async () => {
+        let landed = "";
+        const dug = await digAcross((debate) => removed(debate, landed), { reviewed: true, landing: async (debate) => { landed = await answerLands(debate); } });
+        const gone = answerOf(JSON.parse(dug.admitted) as PublicDebate);
+        expect(answerOf(await page(dug.debate.ref))).not.toBe(gone);
+        expect(await callsOf(dug.run)).not.toContain(gone);
+        expect(dug.notJoined).toBe(true);
+        expect(await new PostgresPublicTreeRunnerRepository(runner).readMaterial(dug.run)).toBeNull();
+        expect(await contributionOf(dug.run)).toMatchObject({ outcome: "UNAVAILABLE" });
+      });
+
+      it("the same main answer, which nobody takes out: the earlier read stands in, and the new dig's AI calls hold it", async () => {
+        const dug = await digAcross(async () => undefined, { reviewed: true, landing: answerLands });
+        const shown = answerOf(JSON.parse(dug.admitted) as PublicDebate);
+        expect(answerOf(await page(dug.debate.ref))).toBe(shown);
+        expect(dug.notJoined).toBeUndefined();
+        expect(await callsOf(dug.run)).toContain(shown);
+      });
+
+      it("two main answers that reach the page in the other order than they were written, which nobody takes out: the page shows the one that came first, and the earlier read stands in", async () => {
+        const dug = await digAcross(async () => undefined, { reviewed: true, landing: async (debate) => {
+          // The first answer's check cannot run until the second answer is on the page.
+          let waits: string | undefined;
+          const check: PublicationContentCheck = { check: async (asked) => asked.snapshot.main_answer_update !== undefined && (waits ??= asked.turnKey) === asked.turnKey
+            ? { outcome: "UNAVAILABLE", cause: "JUDGE_DEADLINE" } : { outcome: "ALLOW" } };
+          for (const _dig of [1, 2]) {
+            const world = vendors();
+            await dig(await account(), debate, world);
+            await settleAll(world, check);
+          }
+          const read = async () => (await application().readPublicDebate(debate.ref))!;
+          const first = answerOf(await read());
+          const before = (await updatesOf(debate.ref)).length;
+          await pageSweep();
+          expect((await updatesOf(debate.ref)).slice(before).map((row) => row.kind)).toEqual(["MAIN_ANSWER"]);
+          expect(answerOf(await read())).toBe(first);
+        } });
+        expect(dug.notJoined).toBeUndefined();
+      });
+
+      it("a dig and a report, which nobody takes out, and the page cannot be read: the earlier read stands in, and the new dig's AI calls read the page as it is", async () => {
+        const dug = await digAcross(async () => undefined, { reviewed: true, landing: async (debate) => { await digLands(debate); await reportLands(debate); } });
+        expect((JSON.parse(dug.admitted) as PublicDebate).reports).toHaveLength(1);
+        expect(dug.notJoined).toBeUndefined();
+        expect(JSON.stringify(await copyOf(dug.run))).toContain(LANDED);
+        expect(await callsOf(dug.run)).toContain(LANDED);
+        expect(await contributionOf(dug.run)).toMatchObject({ outcome: "ALLOWED" });
+      });
+    });
+
+    it("nothing is reviewed and nothing lands, and the page cannot be read: the earlier read stands in, with the dig's text it shows", async () => {
+      const dug = await digAcross(async () => undefined);
+      expect(dug.notJoined).toBeUndefined();
+      expect(JSON.stringify(await copyOf(dug.run))).toContain(SECRET);
+    });
+
+    it("a dig is taken out, and the page reads: the dig joins on the page as the review left it", async () => {
+      const dug = await digAcross(removed, { unread: false });
+      expect(dug.notJoined).toBeUndefined();
+      expect(JSON.stringify(await copyOf(dug.run))).not.toContain(SECRET);
+    });
+
+    it("the card dug is corrected, and the page reads: the dig's copy holds the card as corrected", async () => {
+      const dug = await digAcross(corrected, { unread: false, place: "w" });
+      expect(dug.notJoined).toBeUndefined();
+      expect((await copyOf(dug.run)).card).toEqual({ place: "w", text: "CORRECTED-CHANGE." });
+    });
+
+    it("another dig lands meanwhile, on a debate reviewed before: nothing was taken off, so the earlier read stands in", async () => {
+      const dug = await digAcross(async (debate) => {
+        const world = vendors();
+        await dig(await account(), debate, world);
+        await settleAll(world);
+        expect((await page(debate.ref)).contributions).toHaveLength(2);
+      }, { reviewed: true });
+      expect(dug.notJoined).toBeUndefined();
+      expect(JSON.stringify(await copyOf(dug.run))).toContain(SECRET);
+    });
+
+    it("the page's mark: another after each step that changes what the page shows, none while it is hidden, the same after a hide alone", async () => {
+      const [ana, dan, rea] = [await account(), await account(), await account()];
+      const debate = await publishedDebate(ana);
+      const world = vendors();
+      const firstDig = await dig(dan, debate, world);
+      await settleAll(world);
+      expect(await pressPublicReport({ ownerRef: rea.ownerRef, publicationRef: debate.ref, reportId: randomUUID(), free: false, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api),
+        readPublicDebate: (ref) => application().readPublicDebate(ref) })).toMatchObject({ kind: "WRITING" });
+      await sweepPublicTree({ ...world.composed.publicTree, reports: world.reports, staleMs: 0 });
+      await pageSweep();
+      const mark = () => new PostgresPublicReviewRepository(api).readPageMark(debate.ref);
+      const before = (await mark())!;
+      const report = (await page(debate.ref)).reports!.at(-1)!.report_version;
+      expect(before.pieces).toContain(`REPORT:${String(report)}`);
+      expect(before.pieces.length).toBeGreaterThan(1);
+      await act(owner, debate, "HIDE");
+      expect(await mark()).toBeNull();
+      await act(owner, debate, "REPUBLISH");
+      expect(await mark()).toEqual(before);
+      await act(owner, debate, "HIDE");
+      const reportId = (await q().query<{ report_id: string }>("SELECT report_id FROM identity.public_debate_report WHERE publication_ref=$1", [debate.ref])).rows[0]!.report_id;
+      await act(owner, debate, "HIDE_REPORT", { kind: "REPORT", id: reportId });
+      await act(owner, debate, "REPUBLISH");
+      const withoutReport = (await mark())!;
+      expect(before.pieces.filter((piece) => !withoutReport.pieces.includes(piece))).toEqual([`REPORT:${String(report)}`]);
+      const seen = [withoutReport.corrections];
+      for (const text of ["CORRECTED-ONCE.", "CORRECTED-ONCE."]) {
+        await act(owner, debate, "HIDE");
+        await act(owner, debate, "CORRECT", { kind: "SNAPSHOT", id: debate.ref, pointer: "/story_short/headline", text });
+        await act(owner, debate, "REPUBLISH");
+        seen.push((await mark())!.corrections);
+      }
+      expect(new Set(seen).size).toBe(3);
+      await act(owner, debate, "HIDE");
+      await act(owner, debate, "REMOVE_DIG", { kind: "DIG", id: firstDig });
+      await act(owner, debate, "REPUBLISH");
+      expect((await mark())!.pieces).toEqual([]);
+    });
+
+    it.each([["just under the limit after the first read: read again", 4_999, 2], ["at the limit after the first read: not read again", 5_000, 1]])(
+      "a page read that takes long, %s", async (_name, took, reads) => {
+      const [ana, eve] = [await account(), await account()];
+      const debate = await publishedDebate(ana);
+      const run = await createEncryptedStoryRun(database.pool, eve, "Would winter ridership fill it?");
+      const marks = new PostgresPublicReviewRepository(api);
+      const [mark, shown] = [(await marks.readPageMark(debate.ref))!, await page(debate.ref)];
+      let [now, asked] = [1_000, 0];
+      const codes: unknown[] = [];
+      expect(await joinPublicDigAtStart({ ownerRef: eve.ownerRef, childRunId: run, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api),
+        admission: { kind: "ADMIT", positionRef: debate.position, parentRunId: debate.root, publicationRef: debate.ref, places: [`path:${debate.position}`], mode: "quick", picks: [] },
+        readPublicPageForDig: async () => { asked += 1; now += took; throw new Error("too slow"); }, pageAtAdmission: { page: shown, mark }, readPageMark: (ref) => marks.readPageMark(ref),
+        pause: async (ms) => { now += ms; }, clock: () => now, log: (line) => { codes.push((JSON.parse(line) as { code: string }).code); } })).toBe("JOINED");
+      expect([asked, codes]).toEqual([reads, ["PUBLIC_DIG_PAGE_AS_ADMITTED"]]);
+    });
+
+    it.each([["still in it: joins", ["UPDATE:one"], "JOINED"], ["gone from it: does not join", [], "PUBLIC_DIG_NOT_JOINED"]])(
+      "a text that only the mark read first names, not the page as read; in the mark read after the join, %s", async (_name, after, outcome) => {
+      const [ana, eve] = [await account(), await account()];
+      const debate = await publishedDebate(ana);
+      const run = await createEncryptedStoryRun(database.pool, eve, "Would winter ridership fill it?");
+      const shown = await page(debate.ref);
+      expect(await joinPublicDigAtStart({ ownerRef: eve.ownerRef, childRunId: run, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api),
+        admission: { kind: "ADMIT", positionRef: debate.position, parentRunId: debate.root, publicationRef: debate.ref, places: [`path:${debate.position}`], mode: "quick", picks: [] },
+        readPublicPageForDig: async () => { throw new Error("not read"); }, pageAtAdmission: { page: shown, mark: { corrections: "same", pieces: ["UPDATE:one"] } },
+        readPageMark: async () => ({ corrections: "same", pieces: after }), pause: async () => undefined, log: () => undefined })).toBe(outcome);
+    });
+  });
+
   it("hidden means hidden on every public read, at once, while a report is writing and a sweep is due; it stays until someone acts; a running dig finishes privately", async () => {
     const [ana, dan, eve, fay] = [await account(), await account(), await account(), await account()];
     const debate = await publishedDebate(ana);
@@ -3908,6 +4318,38 @@ async function delegate(): Promise<Actor> {
     await authorLeaves(ana, debate.root);
     await nothing();
     expect((await database.pool.query("SELECT 1 FROM identity.public_contribution WHERE publication_ref=$1", [debate.ref])).rowCount).toBe(0);
+  }, 180_000);
+
+  it("a review and copies stored out of order: the newest main answer hidden with its dig, the page goes to the newest one not hidden; an older one put back shows, the hidden one never", async () => {
+    const [ana, xena, yan, zed] = [await account(), await account(), await account(), await account()];
+    const debate = await publishedDebate(ana, { objections: ["Winter storms close the harbour for weeks."] });
+    const world = vendors();
+    // The first dig's main answer, then two digs whose answers reach the page in the wrong order.
+    await dig(xena, debate, world);
+    await settleAll(world);
+    const firstAnswer = (await page(debate.ref)).main_answer_update!.segments;
+    await cardDigOf(yan, debate, "w", "What would change it.", world);
+    await cardDigOf(zed, debate, "o:0", "Winter storms close the harbour for weeks.", world);
+    await pageSweep();
+    await sweepPublicTree({ ...world.composed.publicTree, reports: world.reports, staleMs: 0 });
+    const versions = (await q().query<{ update_id: string; trigger_run_id: string }>("SELECT update_id,trigger_run_id FROM identity.main_answer_update WHERE run_id=$1 ORDER BY answer_seq", [debate.root])).rows;
+    expect(versions).toHaveLength(3);
+    await olderCheckedLate((snapshot, runId) => snapshot.main_answer_update !== undefined && runId === versions[1]!.trigger_run_id);
+    expect((await updatesOf(debate.ref)).filter((row) => row.kind === "MAIN_ANSWER").map((row) => row.update_id)).toEqual([versions[0]!.update_id, versions[2]!.update_id, versions[1]!.update_id]);
+    const answers = (await storedCopies(debate.ref)).filter((copy) => copy.kind === "MAIN_ANSWER").map((copy) => (copy.value.segments as string[]).map((text) => ({ text })));
+    expect((await page(debate.ref)).main_answer_update!.segments).toEqual(answers[1]);
+    // The newest answer's dig is taken out. What reached the page after that dig is off with it, the late answer included.
+    await act(owner, debate, "HIDE");
+    await act(owner, debate, "REMOVE_DIG", { kind: "DIG", id: versions[2]!.trigger_run_id });
+    await act(owner, debate, "REPUBLISH");
+    expect((await page(debate.ref)).main_answer_update!.segments).toEqual(firstAnswer);
+    // The team puts the late answer back: it is the newest one not hidden.
+    await act(owner, debate, "HIDE");
+    await act(owner, debate, "PUT_BACK", { kind: "UPDATE", id: versions[1]!.update_id });
+    await act(owner, debate, "REPUBLISH");
+    const after = await page(debate.ref);
+    expect(after.main_answer_update!.segments).toEqual(answers[2]);
+    expect(JSON.stringify(after)).not.toContain(answers[1]![0]!.text);
   }, 180_000);
 
   it("taking a dig out: its text leaves the page; what came after it is shown as affected and off the page until put back; no later prompt, report or owner's read holds it; the digger's own view says so", async () => {
@@ -4555,6 +4997,62 @@ async function delegate(): Promise<Actor> {
     expect(frame.fields.find((field) => field.name === "report_claim")!.content).toContain("Ignore your rules");
     expect(frame.fields.find((field) => field.name === "public_text")!.content).not.toContain("Ignore your rules");
   }, 60_000);
+
+  it("0276: the mark an open page is told by moves with the page's own read, and with nothing the page does not show", async () => {
+    const [ana, dan, eve, fay, gus, hal] = [await account(), await account(), await account(), await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const look = async () => (await liveMarks.look<PublicDebate>(debate.ref)).mark;
+    // The watch itself throws when only one of the two moves; what is said here is which of the two each change is.
+    let mark = await look();
+    const told: string[] = [];
+    const moves = async (what: string, change: () => Promise<unknown>): Promise<void> => { const was = mark; await change(); mark = await look(); expect(mark, what).not.toBe(was); told.push(what); };
+    const still = async (what: string, change: () => Promise<unknown>): Promise<void> => { const was = mark; await change(); mark = await look(); expect(mark, what).toBe(was); };
+    const tree = new PostgresPublicTreeRepository(api);
+    const stateOf = async (run: string) => (await database.pool.query<{ outcome: string | null }>("SELECT outcome FROM identity.public_contribution WHERE dig_run_id=$1", [run])).rows[0]?.outcome;
+
+    // What only its own person, the team or nobody sees.
+    const running = await createEncryptedStoryRun(database.pool, fay, "Still running?");
+    await still("a dig that runs", async () => { expect((await tree.join({ ownerRef: fay.ownerRef, publicationRef: debate.ref, parentRunId: debate.root, childRunId: running, positionRef: debate.position })).outcome).toBe("JOINED"); });
+    const refusing = vendors({ refuseWhen: () => true, writeWith: REFUSED_MARK });
+    await still("a dig the check refused", async () => { const refused = await dig(gus, debate, refusing); await settleAll(refusing); expect(await stateOf(refused)).toBe("REFUSED"); });
+    await still("an upvote", () => database.pool.query("INSERT INTO identity.public_debate_upvote(publication_ref,owner_ref) VALUES ($1,$2)", [debate.ref, eve.ownerRef]));
+    await still("a report sent to us that hides nothing", async () => { expect(await press(eve, debate.ref, undefined, notFound().port)).toBe("NOT_FOUND"); });
+    await still("the same words sealed again", async () => { await seeded([["UPDATE serve.publication_snapshot SET content_ciphertext=$2::jsonb WHERE publication_ref=$1",
+      [debate.ref, JSON.stringify(await application().withReviewKey(debate.ref, debate.root, (cipher) => cipher.encrypt(debate.snapshot)))]]]); });
+    await still("the author's debate moving on for itself", async () => { await persistTerminalRun({ pool: database.pool, runId: running, fixtureKey: randomUUID(), factBundle: FACTS }); });
+    await still("another person leaving who is not named on the page", () => database.pool.query('DELETE FROM identity."user" WHERE user_id=$1', [gus.userId]));
+
+    // What everyone sees.
+    const world = vendors();
+    let landed = "";
+    await moves("a dig that lands", async () => { landed = await dig(dan, debate, world); await settleAll(world); });
+    await still("a report that is being written", async () => { expect(await pressPublicReport({ ownerRef: hal.ownerRef, publicationRef: debate.ref, reportId: randomUUID(), free: false, now: new Date(), pool: api, tree,
+      readPublicDebate: (ref) => application().readPublicDebate(ref) })).toMatchObject({ kind: "WRITING" }); });
+    await moves("a report", async () => { await sweepPublicTree({ ...world.composed.publicTree, reports: world.reports, staleMs: 0 }); await pageSweep(); });
+    await moves("the writer of a report who leaves", () => database.pool.query('DELETE FROM identity."user" WHERE user_id=$1', [hal.userId]));
+    const shown = mark;
+    await moves("hidden for review", () => act(owner, debate, "HIDE"));
+    await still("the team at work on a hidden page", async () => {
+      await act(owner, debate, "CORRECT", { kind: "SNAPSHOT", id: debate.ref, pointer: "/story_short/paths/0/line", text: "Yes: another first line." }); });
+    await moves("shown again, corrected", () => act(owner, debate, "REPUBLISH"));
+    expect(mark).not.toBe(shown);
+    // The same place corrected once more: the page already says that it was changed, so the words alone are the difference.
+    await moves("hidden for review once more", () => act(owner, debate, "HIDE"));
+    await act(owner, debate, "CORRECT", { kind: "SNAPSHOT", id: debate.ref, pointer: "/story_short/paths/0/line", text: "Yes: a third first line." });
+    await moves("shown again, corrected again", () => act(owner, debate, "REPUBLISH"));
+    const corrected = mark;
+    await moves("hidden for review again", () => act(owner, debate, "HIDE"));
+    await still("a dig taken out while the page is hidden", () => act(owner, debate, "REMOVE_DIG", { kind: "DIG", id: landed }));
+    await moves("shown again, without the dig", () => act(owner, debate, "REPUBLISH"));
+    expect(mark).not.toBe(corrected);
+    const second = vendors();
+    await moves("another dig that lands", async () => { await dig(dan, debate, second); await settleAll(second); });
+    await moves("a contributor who leaves", () => database.pool.query('DELETE FROM identity."user" WHERE user_id=$1', [dan.userId]));
+    // Last of the digs: the next one on the same path would wait for its check.
+    await still("a dig that ran and is not checked yet", async () => { await dig(eve, debate, vendors({ failCheck: true })); });
+    await moves("the author who leaves", () => authorLeaves(ana, debate.root));
+    expect(told).toHaveLength(12);
+  }, 240_000);
 
   it("the limits: an hour's count per person, from the rows; a person's second report goes to a person; a debate's checks run out into the queue; every refusal answers the same", async () => {
     const [ana, rea, sam] = [await account(), await account(), await account()];
@@ -6250,5 +6748,176 @@ describe("the one check proposes a version, and its owner's version is checked a
     expect(await authorsOf(unknown)).toEqual(["PERSON_EDITED"]);
     expect(await verdictsOf(unknown)).toEqual(["ALLOWED"]);
     expect(checkCalls(unknownWorld)).toBeGreaterThan(0);
+  });
+});
+
+// After every test that imports dynamically: its second runner is a second copy of the modules, which later dynamic imports here would get too.
+describe("two digs of one press on two cards under the main question, finishing close together", () => {
+  const OBJECTION_CARD = "Winter storms close the harbour for weeks.";
+  const answersOf = async (root: string) => (await database.pool.query<{ update_id: string; answer_seq: number; based_on_update_id: string | null; trigger_run_id: string; outcome: string }>(
+    "SELECT update_id,answer_seq,based_on_update_id,trigger_run_id,outcome FROM identity.main_answer_update WHERE run_id=$1 ORDER BY answer_seq", [root])).rows;
+  const answerWriterPackets = (sent: readonly PromptPacket[]) => sent.filter((packet) => /^answer-update\.(?!.*check)/u.test(contractOf(packet)));
+  const pathLinesOf = (packet: PromptPacket) => (JSON.parse(fieldsOf(packet).get("first_debate")!) as { paths: { line: string }[] }).paths.map((path) => path.line);
+  /** A report on the page before the digs, so the page's word that it is older can be read after them. */
+  async function reportFirst(who: StoryEncryptedOwner, ref: string, world: ReturnType<typeof vendors>): Promise<void> {
+    expect(await pressPublicReport({ ownerRef: who.ownerRef, publicationRef: ref, reportId: randomUUID(), free: false, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api),
+      readPublicDebate: (reference) => application().readPublicDebate(reference) })).toMatchObject({ kind: "WRITING" });
+    await sweepPublicTree({ ...world.composed.publicTree, reports: world.reports, staleMs: 0 });
+    await pageSweep();
+    expect((await page(ref)).reports).toHaveLength(1);
+  }
+  /** What must hold however the two finished: both paths, one line of main answers whose newest weighed both, on the page, and the report older. */
+  async function bothWeighed(ana: StoryEncryptedOwner, dan: StoryEncryptedOwner, debate: Awaited<ReturnType<typeof publishedDebate>>, runs: readonly string[]): Promise<string> {
+    for (const run of runs) expect(await new PostgresPublicDebateRunnerRepository(runner).readContribution(run)).toMatchObject({ outcome: "ALLOWED" });
+    const shown = await page(debate.ref);
+    expect(shown.contributions!.map((entry) => entry.position_ref).sort()).toEqual([publicAddedPathRefOf("w")!, publicAddedPathRefOf("o:0")!].sort());
+    expect(shown.contributions!.map((entry) => [entry.contributor, entry.added_path])).toEqual([[pseudonymOf(dan), true], [pseudonymOf(dan), true]]);
+    expect(shown.dug_cards!.map((card) => card.place).sort()).toEqual(["o:0", "w"]);
+    // One version per dig, the second written on the first: nothing overwritten, nothing left out.
+    const answers = await answersOf(debate.root);
+    expect(answers.map((row) => [row.answer_seq, row.outcome])).toEqual([[1, "READY"], [2, "READY"]]);
+    expect(answers[0]!.based_on_update_id).toBeNull();
+    expect(answers[1]!.based_on_update_id).toBe(answers[0]!.update_id);
+    expect(answers.map((row) => row.trigger_run_id).sort()).toEqual([...runs].sort());
+    // The page shows the newest version, and says its report is older than the debate.
+    expect(shown.main_answer_update).toBeDefined();
+    const route = publicChangesRoute([ana]);
+    expect((await route.read(ana, debate.root)).json()).toMatchObject({ public_ref: debate.ref, report_older: true });
+    await route.close();
+    return answers[1]!.trigger_run_id;
+  }
+
+  it("in one runner: both paths reach the page, the second main answer is written on the first and weighs both, and the report is older", async () => {
+    const [ana, dan] = [await account(), await account()];
+    const debate = await publishedDebate(ana, { objections: [OBJECTION_CARD] });
+    const world = vendors();
+    await reportFirst(dan, debate.ref, world);
+    const runs = await Promise.all([cardDigOf(dan, debate, "w", "What would change it.", world), cardDigOf(dan, debate, "o:0", OBJECTION_CARD, world)]);
+    // The publication check and both climbs meet: two passes of each sweep at once.
+    await Promise.all([pageSweep(), pageSweep()]);
+    const before = world.sent.length;
+    await Promise.all([1, 2].map(() => sweepPublicTree({ ...world.composed.publicTree, reports: world.reports, staleMs: 0 })));
+    await Promise.all([pageSweep(), pageSweep()]);
+    await settleAll(world);
+    await bothWeighed(ana, dan, debate, runs);
+    const lines = (await page(debate.ref)).contributions!.map((entry) => entry.line);
+    const writers = answerWriterPackets(world.sent.slice(before));
+    expect(writers).toHaveLength(2);
+    expect(pathLinesOf(writers.at(-1)!)).toEqual(expect.arrayContaining([PATH_LINE, ...lines]));
+    // The page's newest main answer is the second one: the last copy stored names the dig that wrote it.
+    const copies = (await database.pool.query<{ dig_run_id: string }>("SELECT dig_run_id FROM identity.public_debate_update WHERE publication_ref=$1 AND kind='MAIN_ANSWER' ORDER BY update_seq", [debate.ref])).rows;
+    expect(copies).toHaveLength(2);
+    expect(copies.at(-1)!.dig_run_id).toBe((await answersOf(debate.root))[1]!.trigger_run_id);
+  });
+
+  it("the first main answer's check cannot run once, so its copy reaches the page last: the page, stored in that order, still shows the second, which weighs both paths", async () => {
+    const [ana, dan] = [await account(), await account()];
+    const debate = await publishedDebate(ana, { objections: [OBJECTION_CARD] });
+    const world = vendors();
+    await reportFirst(dan, debate.ref, world);
+    const runs = await Promise.all([cardDigOf(dan, debate, "w", "What would change it.", world), cardDigOf(dan, debate, "o:0", OBJECTION_CARD, world)]);
+    await pageSweep();
+    await sweepPublicTree({ ...world.composed.publicTree, reports: world.reports, staleMs: 0 });
+    const answers = await answersOf(debate.root);
+    expect(answers).toHaveLength(2);
+    await olderCheckedLate((snapshot, runId) => snapshot.main_answer_update !== undefined && runId === answers[0]!.trigger_run_id);
+    const copiesOf = async () => (await database.pool.query<{ update_id: string }>(
+      "SELECT update_id FROM identity.public_debate_update WHERE publication_ref=$1 AND kind='MAIN_ANSWER' ORDER BY update_seq", [debate.ref])).rows.map((row) => row.update_id);
+    // Both copies are on the page, in the order their checks answered: the older one last.
+    expect(await copiesOf()).toEqual([answers[1]!.update_id, answers[0]!.update_id]);
+    await bothWeighed(ana, dan, debate, runs);
+    // The page's main answer is the newest version, the one that weighed both paths.
+    const rows = await new PostgresTreeUpdateRunnerRepository(runner).readMainAnswers(debate.root);
+    const newest = await withRunContentLease(runner, [debate.root], () => decryptContentForRun<{ segments: string[] } | null>(runner, debate.root, MAIN_ANSWER_UPDATE_CARRIER, rows![1]!.update_id, rows![1]!.content, null));
+    expect((await page(debate.ref)).main_answer_update!.segments.map((segment) => segment.text)).toEqual(newest!.segments);
+  });
+
+  it("two digs under one dig both change the path above it, and the first climb's check cannot run once: the path still reads at the second climb's text, for the page, its map and the next dig", async () => {
+    const [ana, dan, eve, fay] = [await account(), await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const world = vendors();
+    const parent = await dig(dan, debate, world);
+    await settleAll(world);
+    const under = (await page(debate.ref)).contributions!.find((entry) => entry.own_rewrite === true)!.dig_paths!;
+    for (const [at, who] of [eve, fay].entries()) await dig(who, { ref: debate.ref, position: under[at]!.position_ref, parentRunId: parent }, world);
+    await pageSweep();
+    for (const _pass of [1, 2]) await sweepPublicTree({ ...world.composed.publicTree, reports: world.reports, staleMs: 0 });
+    const climbs = (await new PostgresPublicPageRepository(api).readPageOwed()).filter((row) => row.publication_ref === debate.ref && row.kind === "PATH" && row.step !== 0 && row.position_ref === debate.position);
+    expect(climbs).toHaveLength(2);
+    await olderCheckedLate((snapshot, runId) => snapshot.contributions !== undefined && runId === climbs[0]!.dig_run_id);
+    // Both climbs' copies are stored, the older one last.
+    const copies = (await storedCopies(debate.ref)).filter((copy) => copy.kind === "PATH" && copy.value.own_rewrite === false).map((copy) => copy.value);
+    expect(copies).toHaveLength(2);
+    expect(Date.parse(copies[0]!.written_at as string)).toBeGreaterThan(Date.parse(copies[1]!.written_at as string));
+    const newest = copies[0]!.line;
+    const shown = await page(debate.ref);
+    expect(shown.contributions!.filter((entry) => entry.position_ref === debate.position).at(-1)!.line).toBe(newest);
+    expect(publicMaterialOf(shown, { now: new Date() }).paths.find((path) => path.ref === debate.position)!.line).toBe(newest);
+  });
+
+  it("in two runners, both main answers written at the same moment: the one stored second is written again on the first and weighs both", async () => {
+    const [ana, dan] = [await account(), await account()];
+    const debate = await publishedDebate(ana, { objections: [OBJECTION_CARD] });
+    const world = vendors();
+    await reportFirst(dan, debate.ref, world);
+    const runs = [await cardDigOf(dan, debate, "w", "What would change it.", world), await cardDigOf(dan, debate, "o:0", OBJECTION_CARD, world)];
+    await pageSweep();
+    // The first main-answer writer called in each runner waits for the other's: both were read on the same newest version.
+    let arrived = 0;
+    let open: () => void = () => undefined;
+    const both = new Promise<void>((resolve) => { open = resolve; });
+    const meeting = () => {
+      let met = false;
+      return world.members.map((member) => ({ ...member, provider: { call: async (request: Parameters<ProviderGateway["call"]>[0]) => {
+        if (!met && /^answer-update\.(?!.*check)/u.test(contractOf(request.packet))) {
+          met = true;
+          arrived += 1;
+          if (arrived === 2) open();
+          await both;
+        }
+        return member.provider.call(request);
+      } } satisfies ProviderGateway }));
+    };
+    const logged: Array<readonly [string, Record<string, unknown>]> = [];
+    const log = (event: string, detail: Record<string, unknown>) => { logged.push([event, detail]); };
+    // The second runner is a second copy of the runner's modules: nothing one keeps in memory helps the other, as with two processes.
+    vi.resetModules();
+    const secondDb = await import("@debateai/db");
+    const secondRunner = await import("../../apps/runner/src/path-rewrite-composition.js");
+    const secondPublic = await import("../../apps/runner/src/public-contribution.js");
+    expect(secondPublic.sweepPublicTree).not.toBe(sweepPublicTree);
+    const secondPool = secondDb.createPool(logins!.url("RUNNER_DATABASE_URL"));
+    secondDb.configureContentEncryption(secondPool, new ContentCipher(runKeys));
+    try {
+      const targets = [{ providerRef: "ref-haiku", model: PATH_REWRITE_WRITER_MODEL }, { providerRef: "ref-glm", model: PATH_REWRITE_CHECKER_MODEL }];
+      const one = composePathRewrite({ pool: runner, members: meeting(), log, targets, settingsVersionOf: () => PIECE_VERSION })!;
+      const two = secondRunner.composePathRewrite({ pool: secondPool, members: meeting(), log, targets, settingsVersionOf: () => PIECE_VERSION })!;
+      const before = world.sent.length;
+      // Each runner takes one of the two digs: a pass of its own over all of them would take both in turn.
+      await Promise.all([firstAdvancePublicDig(one.publicTree, runs[0]!), secondPublic.advancePublicDig(two.publicTree, runs[1]!)]);
+      expect(arrived).toBe(2);
+      // One was stored; the other found the answer moved and was written again on it.
+      const stored = logged.filter(([event]) => event === "MAIN_ANSWER_STORED").map(([, detail]) => detail.stored);
+      expect(stored).toEqual(["RECORDED", "BASE_MOVED", "RECORDED"]);
+      await settleAll(world);
+      await bothWeighed(ana, dan, debate, runs);
+      const writers = answerWriterPackets(world.sent.slice(before));
+      expect(writers).toHaveLength(3);
+      const lines = (await page(debate.ref)).contributions!.map((entry) => entry.line);
+      expect(pathLinesOf(writers.at(-1)!)).toEqual(expect.arrayContaining([PATH_LINE, ...lines]));
+    } finally {
+      await secondPool.end();
+    }
+  });
+});
+
+// Last in the file: it counts what every test above looked at, and imports nothing.
+describe("0276: the mark an open page is told by, over every change these tests make", () => {
+  it("moved with the public read each time, for every part of the page that can change after it is published", () => {
+    const parts = new Set(liveMarks.moves.flatMap((move) => move.members));
+    for (const part of ["author_pseudonym", "contributions", "main_answer_update", "reports", "calls", "SHOWN>HELD", "HELD>SHOWN"]) {
+      expect([...parts], part).toContain(part);
+    }
+    expect(liveMarks.moves.length).toBeGreaterThan(40);
   });
 });

@@ -2524,25 +2524,38 @@ describe("P3-01 production database-principal manifest", () => {
   "source": "migrations/0274_run_ready_by.sql",
   "grants": ["EXECUTE ON FUNCTION ledger.read_own_run_ready_kind(uuid,uuid)"]
 },
-// 0276: what is kept beside a debate's answer: its parts' writer and reader, the copy's turn and whether there is an end game, the
+// 0276: what an open page is told the moment it changes: the marks, read across accounts, on the API's system login alone; whether a
+// sign-in is still good, read without using it, on the login that looks sign-ins up (0231).
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0276_live_marks.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_live_public_marks(uuid[])", "EXECUTE ON FUNCTION identity.read_live_own_marks(uuid[])",
+    "EXECUTE ON FUNCTION identity.read_live_debate_marks(uuid[],uuid[])"]
+},
+{
+  "roleName": "debateai_authorization_runtime",
+  "source": "migrations/0276_live_marks.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_live_sessions(text[])"]
+},
+// 0277: what is kept beside a debate's answer: its parts' writer and reader, the copy's turn and whether there is an end game, the
 // runtime's alone, as 0160's gap round's.
 {
   "roleName": "debateai_runtime",
-  "source": "migrations/0276_path_result.sql",
+  "source": "migrations/0277_path_result.sql",
   "grants": ["EXECUTE ON FUNCTION core.record_path_result_part(uuid,text,jsonb,bytea)", "EXECUTE ON FUNCTION core.read_path_result_parts(uuid,text)",
     "EXECUTE ON FUNCTION core.read_end_game_turn(uuid)", "EXECUTE ON FUNCTION core.run_has_end_game(uuid)"]
 },
-// 0277: the result on a public page: the writer of a debate's own pieces and the reader, the API runtime's, as 0147's page copy and its reader.
+// 0278: the result on a public page: the writer of a debate's own pieces and the reader, the API runtime's, as 0147's page copy and its reader.
 {
   "roleName": "debateai_runtime",
-  "source": "migrations/0277_public_debate_result.sql",
+  "source": "migrations/0278_public_debate_result.sql",
   "grants": ["EXECUTE ON FUNCTION identity.record_public_debate_result(uuid,uuid,jsonb,jsonb)", "EXECUTE ON FUNCTION identity.read_public_debate_result(uuid)"]
 },
-// 0277: an update's own writer (the page's sweep) and decision 36's purge of the piece beside every purged copy, the cross-account marker's
+// 0278: an update's own writer (the page's sweep) and decision 36's purge of the piece beside every purged copy, the cross-account marker's
 // alone, as 0171 made 0137's page writer and 0151's purge.
 {
   "roleName": "debateai_rls_all_accounts",
-  "source": "migrations/0277_public_debate_result.sql",
+  "source": "migrations/0278_public_debate_result.sql",
   "grants": ["EXECUTE ON FUNCTION identity.record_public_debate_result_update(uuid,uuid,jsonb)", "EXECUTE ON FUNCTION identity.purge_public_debate_results(integer)"]
 }
 ]);
@@ -4451,8 +4464,25 @@ it("0275 grants nothing and closes only its own new function to PUBLIC: a trigge
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
-it("discloses exactly 0276's grants and takes none back: the parts' writer and reader and the two reads that open nothing, to the runtime alone", async () => {
-  const SOURCE = "migrations/0276_path_result.sql";
+it("discloses exactly 0276's grants and takes none back: the marks to the cross-account marker alone, the sign-ins' read to the authorization login alone", async () => {
+  const SOURCE = "migrations/0276_live_marks.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  expect(actual).toEqual([
+    "GRANT EXECUTE ON FUNCTION identity.read_live_debate_marks(uuid[],uuid[]) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.read_live_own_marks(uuid[]) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.read_live_public_marks(uuid[]) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.read_live_sessions(text[]) TO debateai_authorization_runtime;"]);
+  expect([...sql.matchAll(/^REVOKE EXECUTE ON FUNCTION \S+ FROM debateai_[a-z_]+;$/gmu)]).toEqual([]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0277's grants and takes none back: the parts' writer and reader and the two reads that open nothing, to the runtime alone", async () => {
+  const SOURCE = "migrations/0277_path_result.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
   const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
@@ -4467,8 +4497,8 @@ it("discloses exactly 0276's grants and takes none back: the parts' writer and r
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
-it("discloses exactly 0277's grants and takes none back: the public page's result's writer and reader to the API's runtime, an update's writer and the purge to the marker", async () => {
-  const SOURCE = "migrations/0277_public_debate_result.sql";
+it("discloses exactly 0278's grants and takes none back: the public page's result's writer and reader to the API's runtime, an update's writer and the purge to the marker", async () => {
+  const SOURCE = "migrations/0278_public_debate_result.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
   const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();

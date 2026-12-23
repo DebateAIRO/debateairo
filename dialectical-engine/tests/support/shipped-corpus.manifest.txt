@@ -177,6 +177,7 @@ apps/api/src/preview-origin.ts
 apps/api/src/private-copy.ts
 apps/api/src/provider-discovery.ts
 apps/api/src/public-flag.ts
+apps/api/src/public-key-alarm.ts
 apps/api/src/public-page-counts.ts
 apps/api/src/public-tree.ts
 apps/api/src/public-vote-sweep.ts
@@ -221,6 +222,11 @@ apps/api/src/registration.ts
 apps/api/src/release-loops.ts
 apps/api/src/release-state.ts
 apps/api/src/improve-setting.ts
+apps/api/src/live/engine.ts
+apps/api/src/live/limits.ts
+apps/api/src/live/marks.ts
+apps/api/src/live/routes.ts
+apps/api/src/live/token.ts
 apps/api/src/report-mail.ts
 apps/api/src/report-pdf.ts
 apps/api/src/restore-fence.ts
@@ -271,6 +277,9 @@ apps/api/src/staff/webauthn-verifier.ts
 apps/api/src/staff/webauthn.ts
 apps/api/src/start-paths-at-ask.ts
 apps/api/src/start-step/charge.ts
+apps/api/src/start-step/gates.ts
+apps/api/src/start-step/keeping.ts
+apps/api/src/start-step/resume.ts
 apps/api/src/start-step/seats.ts
 apps/api/src/start-step/signing.ts
 apps/api/src/start-step/step.ts
@@ -1488,6 +1497,7 @@ packages/contract/src/http-error.ts
 packages/contract/src/index.ts
 packages/contract/src/investigation-report.ts
 packages/contract/src/lineage.ts
+packages/contract/src/live-line.ts
 packages/contract/src/locale.ts
 packages/contract/src/map-view.ts
 packages/contract/src/mfa-recovery.ts
@@ -1718,6 +1728,7 @@ packages/db/src/migration-transaction.ts
 packages/db/src/moderation-statement.ts
 packages/db/src/obs-schema.ts
 packages/db/src/onboarding-evidence.ts
+packages/db/src/one-pass.ts
 packages/db/src/outbound-mail.ts
 packages/db/src/owner-recovery.ts
 packages/db/src/passage-retention.ts
@@ -1745,6 +1756,7 @@ packages/db/src/registration-country.ts
 packages/db/src/release-state.ts
 packages/db/src/remembered-device.ts
 packages/db/src/ai-work-reading.ts
+packages/db/src/migration-forward0276.ts
 packages/db/src/report-mail-wish.ts
 packages/db/src/restore-fence.ts
 packages/db/src/run-cost-substitution.ts
