@@ -1544,7 +1544,7 @@
   "v4.pick.againReplaces": "Acest pas se scade din cotă și înlocuiește textul dumneavoastră.",
   "v4.pick.replaces": "Acest pas înlocuiește textul dumneavoastră.",
   "v4.pick.keep": "Păstrați acest text",
-  "v4.pick.failed": "Modelul de IA nu a reușit să o scrie de data aceasta. Încearcă din nou când porniți. Dacă nu reușește nici atunci, căile sunt totuși cercetate împreună, fiecare cu propriile cuvinte.",
+  "v4.pick.failed": "Modelul de IA nu a reușit să o scrie de data aceasta. Va încerca din nou când porniți. Dacă nu reușește nici atunci, căile sunt totuși cercetate împreună, fiecare cu propriile cuvinte.",
   "v4.pick.failedKept": "Modelul de IA nu a reușit să o scrie de data aceasta. Textul dumneavoastră a rămas neschimbat.",
   "v4.pick.tryAgain": "Încercați din nou",
   "v4.pick.self": "O scriu eu",

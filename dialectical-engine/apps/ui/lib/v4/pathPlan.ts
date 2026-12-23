@@ -969,6 +969,9 @@ const holdTwins = (from: readonly PlanPath[]): boolean => {
 type LinkedWords = Readonly<{ own: PlanWordsFor | null; ai: PlanLinked["ai"] }>;
 const NO_WORDS: LinkedWords = Object.freeze({ own: null, ai: null });
 
+const sameText = (one: Readonly<{ title: string; question: string }>, other: Readonly<{ title: string; question: string }>): boolean =>
+  one.title === other.title && one.question === other.question;
+
 /**
  * `path` as these linked paths under these words: the person's, else the AI's while they were written for exactly these paths,
  * else the points' joined words. `at`: the path whose place it holds (the first one's, when that one is not here any more).
@@ -1321,7 +1324,7 @@ function shownWords(path: PlanPath): PlanWordsFor | null {
 /**
  * The person types in the joined path's boxes: from the first letter the words are theirs, written for the paths the words they
  * changed were written for. An empty box is kept as typed (Start asks for words: pathPlanEmptyJoined); the AI's very words typed
- * back are the AI's again.
+ * back are the AI's again, still kept if the person had kept them.
  */
 function setJoinedWords(plan: PathPlan, key: string, title: string, question: string): PathPlanResult {
   const words = { title: title.replace(/\s*[\r\n]+\s*/gu, " "), question };
@@ -1329,7 +1332,7 @@ function setJoinedWords(plan: PathPlan, key: string, title: string, question: st
   return withLinked(plan, key, (path, held) => {
     const shown = shownWords(path);
     if (shown === null || (shown.title === words.title && shown.question === words.question)) return null;
-    const theAis = held.ai !== null && held.ai.title === words.title && held.ai.question === words.question;
+    const theAis = held.ai !== null && sameText(held.ai, words) && sameKeys(held.ai.paths, shown.paths);
     return linkedPath(path, held.from, held.at, { own: theAis ? null : { ...words, paths: shown.paths }, ai: held.ai });
   }, true);
 }
@@ -1441,7 +1444,7 @@ function wordsOfLinked(plan: PathPlan, path: PlanPath, held: PlanLinked): Joined
   return {
     state: "WRITTEN", by: path.wording === "PERSON" ? "PERSON" : "AI", title: shown!.title, question: shown!.question,
     changed: changedSince(plan, held.from, shown!.paths), hasAiWords: held.ai !== null,
-    asAiWrote: held.ai !== null && held.ai.title === shown!.title && held.ai.question === shown!.question, failed
+    asAiWrote: held.ai !== null && sameText(held.ai, shown!), failed
   };
 }
 

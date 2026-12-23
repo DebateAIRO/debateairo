@@ -317,6 +317,20 @@ describe("the joined words", () => {
     expect(written(reduced(failed, { type: "WRITE_MYSELF", key: KEY }))).toMatchObject({ by: "PERSON", changed: null, hasAiWords: false, asAiWrote: false });
   });
 
+  it("words the person kept carry the AI's mark until a letter changes, and again once the text is what the AI wrote; they stay kept throughout", () => {
+    const kept = reduced(WRITTEN, { type: "LINK", key: "kp05", withKey: KEY }, { type: "KEEP_JOINED_WORDS", key: KEY });
+    const linked = kept.paths.find((path) => path.linked !== undefined)!.key;
+    const type = (plan: PathPlan, title: string, question: string): PathPlan => reduced(plan, { type: "SET_JOINED_WORDS", key: linked, title, question });
+    expect(written(kept)).toMatchObject({ asAiWrote: true, changed: null });
+    for (const [title, question] of [[`${AI.title}.`, AI.question], [AI.title, `${AI.question} `]] as const) {
+      const changed = type(kept, title, question);
+      expect(written(changed)).toMatchObject({ asAiWrote: false, by: "PERSON", changed: null });
+      const back = type(changed, AI.title, AI.question);
+      expect(written(back)).toMatchObject({ asAiWrote: true, changed: null });
+      expect(pathPlanToWrite(back)).toEqual([]);
+    }
+  });
+
   it("an empty box is kept as typed and named for Start; the AI's words typed back are the AI's; too long a text is refused", () => {
     const empty = reduced(WRITTEN, { type: "SET_JOINED_WORDS", key: KEY, title: AI.title, question: " " });
     expect(pathPlanEmptyJoined(empty)).toEqual({ key: KEY, field: "QUESTION" });

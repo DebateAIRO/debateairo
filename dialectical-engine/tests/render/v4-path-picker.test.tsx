@@ -434,7 +434,18 @@ describe("the joined words", () => {
     // Kept, and not a letter changed: they are what the AI wrote.
     expect(bandText()).toContain("Written by an AI.");
     expect(bandText()).not.toContain("Changed by you.");
-    expect((named("textbox", "Title") as HTMLTextAreaElement).dataset.aiGenerated).toBe("true");
+    const title = named("textbox", "Title") as HTMLTextAreaElement;
+    expect(title.dataset.aiGenerated).toBe("true");
+    // A real change of a letter is theirs, and only that; the AI's very words typed back are the AI's again, and still kept.
+    await type(title, `${AI.title}!`);
+    expect(bandText()).toContain("Changed by you.");
+    expect(bandText()).not.toContain("Written by an AI.");
+    expect(title.dataset.aiGenerated).toBeUndefined();
+    await type(title, AI.title);
+    expect(bandText()).toContain("Written by an AI.");
+    expect(bandText()).not.toContain("Changed by you.");
+    expect(bandText()).not.toContain("was linked after this was written");
+    expect(title.dataset.aiGenerated).toBe("true");
     await button("Link one more");
     await button(/with “Whole-system costs”/u);
     expect(bandText()).toContain("That counts on your quota and replaces your words.");
