@@ -3998,14 +3998,71 @@ describe('the end game in the guide: the way back, what people and the team see'
   it('says what the switch does, what one company\'s debate says, and that the translations come first', () => {
     const told = flat(policy);
     for (const words of ['stops only new ones', 'writes the whole answer again', 'AIs of one company', 'until the page is loaded again',
-      'are in all 35 languages of the site', 'the owner has read the Romanian lines', 'still stand in English in the other languages']) expect(told, words).toContain(words);
+      'are in all 35 languages of the site', 'have the owner read the Romanian lines', 'still stand in English in the other languages']) expect(told, words).toContain(words);
     const languages = readdirSync(join(ROOT, 'apps/ui/messages')).filter(name => /^[a-z]{2}(?:-[A-Za-z]+)?$/u.test(name));
     expect(languages).toHaveLength(35);
   });
 
+  // Final review of stage 1, Important 1: releases are made from the shared branch by several sessions, so this list is what holds them back.
+  const stopList = policy.slice(policy.indexOf('\n### Before the first upload with results\n') + 1, policy.indexOf('\n### What people see after the switch\n'));
+  /** One point of the stop list, from its letter to the next point (or the list's end). */
+  const stopPoint = (letter: string): string => stopList.split(/\n(?=- \*\*\([a-z]\) )/u).find(part => part.startsWith(`- **(${letter}) `)) ?? '';
+
+  it('stops every upload that holds the end game until the owner\'s written yes, wherever an upload begins', () => {
+    const told = flat(stopList);
+    for (const sentence of ['**The first upload that carries this work (the end game: database steps 0280 and 0281) does NOT begin without the owner\'s written yes for that upload, given after every point below is done.**',
+      'An upload of anything else from the shared branch carries this work too.', 'So until that yes, no upload is made from a commit that holds it.',
+      'A commit holds it when its `migrations` folder has `0280_path_result.sql`.']) expect(told, sentence).toContain(sentence);
+    // The steps by their numbers: a step that takes another number at a merge takes it here too.
+    expect(readdirSync(join(ROOT, 'migrations')).filter(name => /^028[01]_/u.test(name)).sort()).toEqual(['0280_path_result.sql', '0281_public_debate_result.sql']);
+    // Every upload begins at the side-by-side section, whatever it carries: the stop stands there before the first step.
+    const begins = flat(sideBySide.slice(0, sideBySide.indexOf('**How each step runs.**')));
+    expect(begins).toContain('**First, before any step:** a commit that holds the end game (database steps 0280 and 0281) is not uploaded without the owner\'s written yes, whatever the upload is for.');
+    expect(begins).toContain('"Before the first upload with results"');
+  });
+
+  it('names every point to finish before that yes, (a) to (h), each true to the code', () => {
+    expect([...stopList.matchAll(/^- \*\*\(([a-z])\) /gmu)].map(match => match[1])).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']);
+    const points: Record<string, readonly string[]> = {
+      a: ['Change the privacy page\'s words, and have the owner approve them.', 'becomes untrue with this upload'],
+      b: ['five questions of the design\'s section 10 with real AIs', 'The owner orders this trial, because it costs money.', 'No real AI has answered any of the new instructions.'],
+      c: ['in a browser', 'on a phone too', 'in one right-to-left language'],
+      d: ['Rehearse this upload and the way back once', 'on a copy of the site\'s database', 'with the real release before', 'one debate paused at a person\'s month limit and one failed debate'],
+      e: ['Check which release is live that day.', 'The way-back proof holds for release `835a6d892` only', 'the proof is made again for that one first'],
+      f: ['Translate the lines still in English, and have the owner read the Romanian lines.'],
+      g: ['`final-review-stage1.md`, under "Pile 2", in the build ledger `2026-12-21-intent-first`', 'WBCOUNT counts such a debate, so its count may not reach 0 for weeks',
+        'What to do then is the owner\'s decision: ask before going back.', 'A failed debate of the new kind must NOT be continued while the release before serves,',
+        'That release may open it again', 'Two such failures end its chance to continue for good', 'List these debates before going back, and tell the team.'],
+      h: ['whole on the head that is uploaded', 'because GitHub does not run them']
+    };
+    for (const [letter, sentences] of Object.entries(points)) for (const sentence of sentences) expect(flat(stopPoint(letter)), `(${letter}) ${sentence}`).toContain(sentence);
+    // (a) The sentence the guide quotes is the privacy page's own, still today.
+    expect(stopPoint('a')).toContain('"When you press Next, several AIs, …"');
+    expect(read('apps/ui/legal/en/privacy-policy.md'), 'The privacy page no longer says it. When its new words are approved, take point (a) off the guide\'s list.')
+      .toContain('When you press Next, several AIs, ');
+    // (e) The release the way-back proof was made for.
+    expect(read('tests/fixtures/way-back-835a6d892/strict-shapes.ts')).toContain('WAY_BACK_RELEASE = "835a6d892"');
+    expect(stopPoint('e')).toContain('`tests/unit/way-back-end-game.test.ts`');
+    expect(read('tests/unit/way-back-end-game.test.ts')).toContain('fixtures/way-back-835a6d892/strict-shapes.js');
+    // (g) A paused debate's work item stays open (READY, or CLAIMED with its time run out), and WBCOUNT sets no paused debate apart.
+    const count = sideBySide.slice(sideBySide.indexOf('# WBCOUNT: '), sideBySide.indexOf('echo WBCOUNT_DONE'));
+    expect(count).toContain('PREVIEW_UNFINISHED_RUNS_SQL');
+    expect(count).not.toContain('run_work_is_parked');
+    // (h) The three files are there, and no list GitHub runs names one of them.
+    const chain = [...stopPoint('h').matchAll(/`(tests\/integration\/[a-z-]+\.test\.ts)`/gu)].map(match => match[1]!);
+    expect(chain).toEqual(['migration-database-ahead', 'forward-chain-replay-verifiers', 'migration-per-step'].map(name => `tests/integration/${name}.test.ts`));
+    const lists = readdirSync(join(ROOT, 'tests')).filter(name => /^ci-integration-.*\.txt$/u.test(name));
+    expect(lists.length).toBeGreaterThan(0);
+    for (const file of chain) {
+      expect(existsSync(join(ROOT, file)), file).toBe(true);
+      for (const list of lists) expect(read(`tests/${list}`), `${file} is in tests/${list} now: say so in the guide's point (h)`).not.toContain(file);
+    }
+    // The ledger is named by its folder's name alone: no path of one computer.
+    expect(stopList).not.toMatch(/\/Users\/|\/home\/|~\//u);
+  });
+
   it('names exactly the lines that still stand in English in the other languages, and none of the end game\'s own', () => {
-    const start = policy.indexOf('### Before the first upload with results: the languages');
-    const section = policy.slice(start, policy.indexOf('\n### ', start + 1));
+    const section = stopPoint('f');
     const named = [...section.matchAll(/`((?:v4|public)\.[A-Za-z0-9_.]+(?:\.\*)?)`/gu)].map(match => match[1]!);
     expect(named.length).toBeGreaterThan(0);
     const names = (key: string, name: string): boolean => name.endsWith('.*') ? key.startsWith(name.slice(0, -1)) : key === name;
@@ -4016,7 +4073,7 @@ describe('the end game in the guide: the way back, what people and the team see'
     const others = readdirSync(join(ROOT, 'apps/ui/messages')).filter(name => /^[a-z]{2}(?:-[A-Za-z]+)?$/u.test(name) && name !== 'en' && name !== 'ro').map(catalog);
     const meantToBe = (key: string): boolean => key === 'v4.header.nav.label' || /^v4\.(?:askText|digText)\./u.test(key);
     const stillEnglish = Object.keys(english).filter(key => !meantToBe(key) && /[a-z] [a-z]/iu.test(english[key]!) && others.every(texts => (texts[key] ?? english[key]) === english[key]));
-    const where = 'deploy/preview-release/v1/README.md, "Before the first upload with results: the languages"';
+    const where = 'deploy/preview-release/v1/README.md, "Before the first upload with results", point (f)';
     expect(stillEnglish.filter(key => !named.some(name => names(key, name))),
       `These lines are in English in every other language, and the guide does not say so. Translate them, or add their keys to the list in ${where}.`).toEqual([]);
     expect(named.filter(name => !stillEnglish.some(key => names(key, name))),

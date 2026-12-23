@@ -134,9 +134,9 @@ import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
 import {
   combineMembersKey, pathPlanCombineMembers, pathPlanFromMenu, pathPlanReduce, pathPlanToStartPaths, type PathPlan, type PathPlanAction
 } from "../../apps/ui/lib/v4/pathPlan.js";
-import { boxOf, boxPlace } from "../../apps/ui/lib/v4/questionBox.js";
+import { boxLine, boxOf, boxPlace } from "../../apps/ui/lib/v4/questionBox.js";
 import { savedDocOf } from "../../apps/ui/lib/v4/savedQuestion.js";
-import type { V4StartKept, V4StartReading } from "../../apps/ui/lib/v4/startKept.js";
+import type { V4StartKept, V4StartListsFor, V4StartReading } from "../../apps/ui/lib/v4/startKept.js";
 import { NUCLEAR_MENU, START_FIXTURE_QUESTION, signedList, signedMenu } from "../support/v4-start-menu.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -188,18 +188,22 @@ function shapedPlan(own = "Fish in the Danube"): PathPlan {
 
 const BOX_2050 = boxPlace(boxOf(Q), { key: "Until when?", text: "Until when? Up to 2050." }, ["Until when?"]);
 
+/** What the lists were asked for at "Show me the paths": the box's line and the answer ticked in it. */
+const LISTS_FOR: V4StartListsFor = { line: boxLine(BOX_2050), answers: [{ question: "Until when?", answer: "Up to 2050." }] };
+
 function keptOf(plan: PathPlan = shapedPlan(), over: Partial<V4StartKept> = {}): V4StartKept {
   return {
     v: 1, readLine: Q, box: BOX_2050, sentGoal: { answers: [{ question: "Until when?", answer: "Up to 2050.", other: false }], matters: "" },
     clarify: AI, check: { ref: "chk.sig" }, menu: signedMenu(NUCLEAR_MENU), lists: [], lateLists: [signedList(3)], end: "READY",
-    plan, width: 5, mode: "thorough", carryOn: true, ...over
+    plan, width: 5, mode: "thorough", carryOn: true, listsAsked: true, listsFor: LISTS_FOR, ...over
   };
 }
 
 function readingOf(kept: V4StartKept): V4StartReading {
   return {
     check: kept.check, menu: kept.menu, lateLists: kept.lateLists, end: kept.end, ...(kept.noneReason === undefined ? {} : { noneReason: kept.noneReason }),
-    checkedLine: kept.readLine, readingLevel: "background", language: { code: "en", name: "English" }, seats: 4
+    checkedLine: kept.readLine, readingLevel: "background", language: { code: "en", name: "English" }, seats: 4,
+    listsAsked: kept.listsAsked !== false, listsFor: kept.listsFor ?? null
   };
 }
 
