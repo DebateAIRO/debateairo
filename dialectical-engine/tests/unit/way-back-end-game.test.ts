@@ -12,7 +12,7 @@ import { z } from "zod";
 import {
   AnswerLengthSchema, DIG_MODEL_LIMITS, DepthModeSchema, INVESTIGATION_REPORT_LIMITS, InvestigationReportAnswerSchema, InvestigationReportPathSchema,
   InvestigationReportSourceSchema, InvestigationReportStorySchema, PathIdSchema, PathOutcomeSchema, PathTextSchema, PointOfViewVerdictSchema,
-  PurposeLinesSchema, ScrutinySchema, TrustWordSchema, EndGameSchema, endGamePlainTexts, type EndGame
+  PurposeLinesSchema, ScrutinySchema, StoryBodySchema, TrustWordSchema, EndGameSchema, endGamePlainTexts, type AnswerStory, type EndGame
 } from "@debateai/contract";
 import { PATH_RESULT_LIMITS, START_PATH_AUTHORS, START_PATHS_SOURCES, START_STEP_LIMITS } from "@debateai/kernel";
 import {
@@ -151,6 +151,15 @@ const whatThePreviousReleaseReads = (endGame: EndGame) => {
   return { composed_text: texts.map((text, at) => ({ segment_id: `segment-${String(at + 1)}`, text, load_bearing: at === 0, served_number_refs: [] })),
     segments: texts.map((text) => ({ text })) };
 };
+/** A made-up story of that debate, by the shape both releases store and read (packages/contract/src/story.ts is the same file at both). */
+const cited = (text: string) => ({ text, node_refs: [] });
+const STORY_BODY = StoryBodySchema.parse({ shape_id: "made-up", short: { headline: "It is worth baking.", summary: "The AIs agree on a short bake.",
+  confidence: "Fairly sure.", paths: [{ position_ref: "p1", fate: "HELD_UP", line: "Bake it with butter.", node_refs: [] }], change: cited("A dry crumb.") },
+why: { reasons: [cited("Butter keeps it soft.")] },
+long: { sections: ["One", "Two", "Three"].map((title) => ({ title, paragraphs: [cited(`${title}: what the AIs said.`)] })) }, reviewer_note: null });
+/** Only a ready story has a body. */
+const storyOf = (status: AnswerStory["status"]): AnswerStory => ({ status,
+  story: status === "READY" || status === "READY_WITH_RESERVATION" ? STORY_BODY : null } as AnswerStory);
 const previousStrictAnswer = z.object({ composed_text: z.array(wayBack.ComposedSegmentSchema), segments: wayBack.MainAnswerSegmentsSchema }).strict();
 
 describe(`the way back to ${wayBack.WAY_BACK_RELEASE}: the answer of an end game, as text`, () => {
@@ -159,11 +168,29 @@ describe(`the way back to ${wayBack.WAY_BACK_RELEASE}: the answer of an end game
     expect(read.success, JSON.stringify(read.error?.issues)).toBe(true);
   });
 
-  it("its page shows each line as a paragraph of its own, an open line with its other option", () => {
+  it("an answer written again after a dig: its card splits the text, each line a paragraph of its own, an open line with its other option", () => {
     const paragraphs = wayBack.pageParagraphs(whatThePreviousReleaseReads(RECIPE).segments.map((segment) => segment.text));
     expect(paragraphs).toEqual(["Butter cake", "Ingredients", "Butter: 180 g", "Sugar: 150 g (120 g)", "Bake for 40 minutes.",
       "It stays soft for days.", "It needs a long rest.", "Bake a half first.", "Butter, not oil — It keeps the crumb short.",
       "How long it keeps", "A yeast dough — It takes a day more.", "Less sugar."]);
+  });
+
+  it("the first answer: story first, so the private page shows the thing itself only when there is no story; the public page folds it below", () => {
+    const { composed_text } = whatThePreviousReleaseReads(RECIPE);
+    const ready = storyOf("READY");
+    const shown = wayBack.privatePageWords({ composed_text }, ready);
+    expect(shown).toMatchObject({ headline: "It is worth baking.", summary: "The AIs agree on a short bake.", paths: ["Bake it with butter."], fallbackText: null });
+    expect(JSON.stringify(shown)).not.toContain("Butter: 180 g");
+    expect(wayBack.privatePageWords({ composed_text }, storyOf("READY_WITH_RESERVATION")).fallbackText).toBeNull();
+    // No story, one still being written, or one that failed: the text itself, whole.
+    for (const story of [null, storyOf("WRITING"), storyOf("UNAVAILABLE")]) {
+      const text = wayBack.privatePageWords({ composed_text }, story).fallbackText;
+      expect(text).toBe(composed_text.map((segment) => segment.text).join("\n\n"));
+      expect(text).toContain("Butter: 180 g");
+    }
+    const page = { answer: { summary_segments: composed_text } };
+    expect(wayBack.publicPageWords(page, { summary: "The AIs agree on a short bake." }).sections[0]!.paragraphs).toContain("Butter: 180 g");
+    expect(wayBack.publicPageWords(page, undefined).fallbackText).toContain("Butter: 180 g");
   });
 
   it("the advice line is no part of the text, so that release shows such an answer without it", () => {
