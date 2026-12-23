@@ -51,8 +51,11 @@ function withContributions(contributions: readonly PublicContribution[]): Public
 
 describe("the public mix's shape (contract)", () => {
   it("is strict counts only: the four trust words and the points not checked, whole numbers from zero", () => {
-    expect(Object.keys(PublicTrustCountsSchema.shape)).toEqual(["sure", "sure_for_case", "still_argued", "didnt_hold", "unchecked"]);
+    expect(Object.keys(PublicTrustCountsSchema.shape)).toEqual(["sure", "sure_for_case", "still_argued", "didnt_hold", "unchecked", "same_company_agreed"]);
     expect(PublicTrustCountsSchema.parse(ZERO)).toEqual(ZERO);
+    // The points only the writer's own company agreed with: last, and there only when there is one.
+    expect(PublicTrustCountsSchema.parse({ ...ZERO, same_company_agreed: 2 })).toEqual({ ...ZERO, same_company_agreed: 2 });
+    for (const bad of [0, -1, 1.5, null]) expect(PublicTrustCountsSchema.safeParse({ ...ZERO, same_company_agreed: bad }).success, String(bad)).toBe(false);
     for (const bad of [{ ...ZERO, sure: -1 }, { ...ZERO, unchecked: 1.5 }, { ...ZERO, still_argued: "2" }, { ...ZERO, didnt_hold: null },
       { sure: 1, sure_for_case: 1, still_argued: 1, didnt_hold: 1 }, { ...ZERO, node_ids: ["p-fares"] }, { ...ZERO, score: 0.7 }]) {
       expect(PublicTrustCountsSchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);

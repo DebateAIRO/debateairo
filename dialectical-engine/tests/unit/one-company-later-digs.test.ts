@@ -143,21 +143,28 @@ describe("the reverse case on the owner's answer: a main-answer version a one-co
 });
 
 // The public list counts a row's "how sure" mix without the page's one-company fact (it reads no receipt); the page counts it with. They
-// agree because that fact changes only a point a second AI agreed on, and a one-company debate has none: the database refuses a review by
-// the point's own maker (tests/integration/database.test.ts, PRODUCER_GRADING_FORBIDDEN). This pins the rule's half.
+// agree because each published point names the company that wrote it and the one that checked it, and those two decide; the fact is read
+// only for a point whose companies cannot be, and the database keeps no check without both on record (ledger.raw_artifact.maker).
 describe("the public list's mix and its page's agree on a one-company debate", () => {
   const seeded = PublicDebateSchema.parse(seedPublicDebates()[0]);
-  const withReviews = (outcomes: readonly (string | null)[]): PublicDebate => PublicDebateSchema.parse({ ...seeded,
+  const withReviews = (outcomes: readonly (string | null)[], checker: string): PublicDebate => PublicDebateSchema.parse({ ...seeded,
     answer: { ...seeded.answer, nodes: (seeded.answer.nodes ?? []).map((node, at) => {
       const outcome = outcomes[at % outcomes.length]!;
-      return { ...node, review: outcome === null ? null : { ...(node.review ?? {}), outcome } };
+      return { ...node, maker_lineage: { maker: "DeepSeek", model_id: "made-up-writer" }, review: outcome === null ? null
+        : { ...(node.review ?? {}), outcome, reasons: ["A reason."], provenance_ref: "REDACTED_OWNER_ONLY",
+          reviewer_lineage: { maker: at % 2 === 0 ? checker : "DeepSeek", model_id: "made-up-checker" } } };
     }) } });
 
-  it("with no point a second AI agreed on, the mix is the same with the fact and without it; an agreeing review is what would part them", () => {
+  it("the mix is the same with the fact and without it, whatever the checks said and whoever made them", () => {
     expect((seeded.answer.nodes ?? []).length).toBeGreaterThan(2);
-    const unreviewed = withReviews([null, "dispute", "cannot-assess"]);
-    expect(publicTrustCounts(unreviewed)).toEqual(publicTrustCounts({ ...unreviewed, one_company: true }));
-    const agreed = withReviews(["agree"]);
-    expect(publicTrustCounts(agreed)).not.toEqual(publicTrustCounts({ ...agreed, one_company: true }));
+    for (const checker of ["DeepSeek", "Anthropic"]) {
+      for (const outcomes of [[null], [null, "dispute", "cannot-assess"], ["agree"], ["agree", null, "dispute", "agree"]]) {
+        const page = withReviews(outcomes, checker);
+        expect(publicTrustCounts(page), JSON.stringify([checker, outcomes])).toEqual(publicTrustCounts({ ...page, one_company: true }));
+      }
+    }
+    const nodes = seeded.answer.nodes!.length;
+    expect(publicTrustCounts(withReviews(["agree"], "DeepSeek"))?.same_company_agreed).toBe(nodes);
+    expect(publicTrustCounts(withReviews(["agree"], "Anthropic"))?.same_company_agreed).toBe(Math.floor(nodes / 2));
   });
 });
