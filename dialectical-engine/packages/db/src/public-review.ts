@@ -27,7 +27,8 @@ export type PublicReviewNoticeClaim = Readonly<{ notice_id: string; kind: "PUBLI
 export type PublicReviewOverlayRead = Readonly<{ changed: boolean; corrections: readonly Readonly<{ piece_kind: "SNAPSHOT" | "UPDATE" | "REPORT"; piece_key: string; pointer: string; content: CryptoEnvelope }>[] }>;
 /**
  * What a public page shows, by reference and never by word: `corrections`, a digest of what reviews corrected; `pieces`, the digs' texts and
- * the reports on it. A review step that corrects changes the first; one that takes a dig or a report out takes its pieces from the second.
+ * the reports on it, by the page's own names for them (`UPDATE:<update_ref>`, `REPORT:<report_version>`). A review step that corrects changes
+ * the first; one that takes a dig or a report out takes its pieces from the second.
  */
 export type PublicPageMark = Readonly<{ corrections: string; pieces: readonly string[] }>;
 
