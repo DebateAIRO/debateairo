@@ -1,4 +1,4 @@
-import type { TaxEngine, TaxStatus } from "@debateai/billing-core";
+import type { TaxEngine, TaxQuote, TaxStatus } from "@debateai/billing-core";
 import type { BillingCurrency } from "@debateai/contract";
 import { TypedDomainError } from "@debateai/kernel";
 import { planNetPrice, priceCurrencyFor, type BillingPlans, type BillingPolicy, type PlanId } from "@debateai/register";
@@ -33,8 +33,12 @@ export interface DisplayedTaxPort {
 
 type Entry = { value: DisplayedTax | null; freshUntil: number; pending: Promise<DisplayedTax | null> | null };
 
-/** Rates change by law, a few times a year; a quarter of a day keeps a change from waiting past the next morning. */
-const FRESH_MS = 6 * 60 * 60 * 1_000;
+/**
+ * Rates change by law, a few times a year, and Quaderno bills every call, whoever opened the page: a day keeps bots'
+ * visits from using up the calls. The checkout's quote always asks Quaderno itself, so a card a day behind a new rate
+ * never decides what a person pays.
+ */
+const FRESH_MS = 24 * 60 * 60 * 1_000;
 /** A place the tax service could not price is asked again after a minute, never on every visit. */
 const RETRY_MS = 60 * 1_000;
 /**
@@ -51,6 +55,21 @@ const MAX_PLACES = 4_096;
 /** An answer that is not the plan's net, or not in the place's currency: never shown as the place's price. */
 const ANSWER_MISMATCH = "TAX_ANSWER_MISMATCH";
 
+/** The micro-units in one cent. */
+const CENT_MICROS = 10_000n;
+
+/**
+ * The tax on `netMicros` at the rate `quote` answered, or null when it is not a whole number of cents: how the tax
+ * service rounds is its own rule, never guessed here. Zero wherever the answer added no tax (a place we are not
+ * registered in, say), whatever rate it names.
+ */
+function taxAtRateOf(quote: TaxQuote, netMicros: number): number | null {
+  if (quote.taxMicros === 0) return 0;
+  // The rate comes in basis points with up to two decimals (8.875% is 887.5): whole hundredths keep the sum exact.
+  const millionths = BigInt(netMicros) * BigInt(Math.round(quote.taxRateBasisPoints * 100));
+  return millionths % (1_000_000n * CENT_MICROS) === 0n ? Number(millionths / 1_000_000n) : null;
+}
+
 /** The audit line's content-free codes: the tax engine's own (P4's detail beside it), or the mismatch. */
 function failureFields(error: unknown): Readonly<Record<string, string>> {
   if (error instanceof TypedDomainError && error.code === ANSWER_MISMATCH) return { code: ANSWER_MISMATCH };
@@ -64,7 +83,8 @@ function failureFields(error: unknown): Readonly<Record<string, string>> {
  * The plans list's tax, per place, from the tax engine the quote asks (Quaderno), with the place as the location: the
  * country, and in the US and Canada the postal code the checkout's quote also sends, so the card and the checkout
  * agree. One answer per place is kept for `FRESH_MS`, one request at a time asks for it, and a failed refresh keeps
- * the last answer, so a tax-service outage leaves the cards as they were.
+ * the last answer, so a tax-service outage leaves the cards as they were. A place costs one call: the highest price is
+ * asked, and the other plans' tax is worked out from its rate wherever that is exact to the cent.
  */
 export class DisplayedTaxReader implements DisplayedTaxPort {
   readonly #entries = new Map<string, Entry>();
@@ -119,9 +139,7 @@ export class DisplayedTaxReader implements DisplayedTaxPort {
     const location = Object.freeze({
       country, region: null, postalCode: place.postalCode, city: null, street: null, ip: null
     });
-    const quotes = await Promise.all(this.deps.plans.plans.map(async (plan) => {
-      const netMicros = planNetPrice(plan, currency);
-      if (netMicros === 0) return { planId: plan.planId, quote: null };
+    const ask = async (netMicros: number): Promise<TaxQuote> => {
       const quote = await this.deps.tax.quote({
         netMicros, currency, location, taxId: null, taxCode: this.deps.policy.taxCode, date
       });
@@ -130,13 +148,24 @@ export class DisplayedTaxReader implements DisplayedTaxPort {
         || priceCurrencyFor(this.deps.plans, quote.taxCountry) !== currency) {
         throw new TypedDomainError(ANSWER_MISMATCH, ANSWER_MISMATCH);
       }
-      return { planId: plan.planId, quote };
+      return quote;
+    };
+    const nets = this.deps.plans.plans.map((plan) => ({ planId: plan.planId, netMicros: planNetPrice(plan, currency) }));
+    const highest = Math.max(...nets.map((plan) => plan.netMicros));
+    if (!(highest > 0)) throw new TypedDomainError(ANSWER_MISMATCH, ANSWER_MISMATCH);
+    const asked = await ask(highest);
+    // A rate that does not give back the tax it came with (two taxes added up, say) prices nothing else: each plan is
+    // then asked for itself, as is a plan whose tax at the rate is not in whole cents.
+    const rateHolds = taxAtRateOf(asked, highest) === asked.taxMicros;
+    const totals = await Promise.all(nets.map(async ({ planId, netMicros }): Promise<[PlanId, number]> => {
+      if (netMicros === 0) return [planId, 0];
+      if (netMicros === highest) return [planId, asked.totalMicros];
+      const taxMicros = rateHolds ? taxAtRateOf(asked, netMicros) : null;
+      return [planId, taxMicros === null ? (await ask(netMicros)).totalMicros : netMicros + taxMicros];
     }));
-    const first = quotes.find((priced) => priced.quote !== null)?.quote;
-    if (first === undefined) throw new TypedDomainError(ANSWER_MISMATCH, ANSWER_MISMATCH);
     return Object.freeze({
-      country, currency, taxName: first.taxName, taxRateBasisPoints: first.taxRateBasisPoints, status: first.status,
-      totalMicros: new Map(quotes.map((priced) => [priced.planId, priced.quote?.totalMicros ?? 0]))
+      country, currency, taxName: asked.taxName, taxRateBasisPoints: asked.taxRateBasisPoints, status: asked.status,
+      totalMicros: new Map(totals)
     });
   }
 }
