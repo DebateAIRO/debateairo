@@ -904,6 +904,7 @@ apps/ui/components/v4/V4EndGame.tsx
 apps/ui/components/v4/V4FailedScreen.tsx
 apps/ui/components/v4/V4FinishedMailTick.tsx
 apps/ui/components/v4/V4Header.tsx
+apps/ui/components/v4/V4JoinedText.tsx
 apps/ui/components/v4/V4KeepPrivateBox.tsx
 apps/ui/components/v4/V4LeaveQuestion.tsx
 apps/ui/components/v4/V4LevelTabs.tsx
@@ -925,7 +926,9 @@ apps/ui/components/v4/V4Outline.tsx
 apps/ui/components/v4/V4PaidPlanBand.tsx
 apps/ui/components/v4/V4Panel.tsx
 apps/ui/components/v4/V4PathLineFold.tsx
+apps/ui/components/v4/V4PathPicker.tsx
 apps/ui/components/v4/V4PathRewrite.tsx
+apps/ui/components/v4/V4PathRow.tsx
 apps/ui/components/v4/V4PendingMap.tsx
 apps/ui/components/v4/V4PendingMapLazy.tsx
 apps/ui/components/v4/V4PicksClearedNote.tsx
@@ -976,6 +979,7 @@ apps/ui/components/v4/V4TrustBar.tsx
 apps/ui/components/v4/V4TypedTextNote.tsx
 apps/ui/components/v4/V4UndoNote.tsx
 apps/ui/components/v4/V4WaitCard.tsx
+apps/ui/components/v4/V4WordsKept.tsx
 apps/ui/components/v4/digAbout.tsx
 apps/ui/components/v4/mapDigHelpers.ts
 apps/ui/components/v4/useMapReport.tsx
@@ -1266,6 +1270,7 @@ apps/ui/lib/v4/digBriefWide.ts
 apps/ui/lib/v4/digCheck.ts
 apps/ui/lib/v4/digDock.ts
 apps/ui/lib/v4/digIndex.ts
+apps/ui/lib/v4/digPageChange.ts
 apps/ui/lib/v4/digPathPlan.ts
 apps/ui/lib/v4/digProgress.ts
 apps/ui/lib/v4/digQuota.ts
@@ -1292,6 +1297,7 @@ apps/ui/lib/v4/oneCompany.ts
 apps/ui/lib/v4/oneCompanyFollow.ts
 apps/ui/lib/v4/openNow.ts
 apps/ui/lib/v4/ownWords.ts
+apps/ui/lib/v4/pageRedraw.ts
 apps/ui/lib/v4/pathPlan.ts
 apps/ui/lib/v4/personalDetailsRefusal.ts
 apps/ui/lib/v4/privateCopy.ts
@@ -1359,6 +1365,7 @@ apps/ui/lib/v4/useV4Ask.tsx
 apps/ui/lib/v4/useVisitMemory.ts
 apps/ui/lib/v4/useWaitPolling.ts
 apps/ui/lib/v4/web.ts
+apps/ui/lib/v4/wordsInBoxes.ts
 apps/ui/middleware.ts
 apps/ui/next-env.d.ts
 apps/ui/next.config.mjs

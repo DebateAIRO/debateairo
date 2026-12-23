@@ -18,6 +18,7 @@ import {
   copyDigHomes, PrivateCopyProvider, privateCopyHref, unfinishedDigs, readPrivateCopyDebate, readPrivateCopyPage, retryPrivateCopyDig, runOfDigRefIn, type PrivateCopyDebateRead,
   calendarDay, type CopyDeleted, type PrivateCopyLane, type PrivateCopyRead
 } from "@/lib/v4/privateCopy";
+import { NEVER_DRAWN, type ReadPageUnseen } from "@/lib/v4/pageRedraw";
 
 /*
  * A person's private copy of a public debate: the same view as the public debate, with their private digs' changes in place and their digs
@@ -136,7 +137,11 @@ function CopyPage({ publicRef, locale, storyLocale, storyCatalog, publicCatalog,
     onStarted: again
   }, [read, debate, publicRef, client, again]);
   const title = useRef<HTMLHeadingElement>(null);
-  const laneConfig: V4PublicLaneConfig = { catalog: v4Catalog, homeCatalog, newDebateCatalog, locale, crisisCountryHint };
+  // A dig of the copy refused because the page is out of date: the copy is read again, as after every press here. When
+  // that is on screen is not known here, so the reason says nothing of what the page shows.
+  const readCopyUnseen: ReadPageUnseen = async () => { again(); return NEVER_DRAWN; };
+  const laneConfig: V4PublicLaneConfig = { catalog: v4Catalog, homeCatalog, newDebateCatalog, locale, crisisCountryHint,
+    readAgain: readCopyUnseen };
   const toPublic = <Link className="btn out" href={`/public/debate/${encodeURIComponent(publicRef)}`} data-private-copy-to-public="">
     {t(v4Catalog, "v4.privateCopy.toPublic")}</Link>;
 

@@ -748,6 +748,8 @@ button.mp-pOpenB:focus-visible{outline-offset:4px}
 .toast.mp-sToast{position:relative;left:auto;bottom:auto;z-index:auto;width:min(460px,100%);min-width:0}
 .mp-sToast :focus-visible{outline-color:var(--surface)}
 .mp-sToast a{color:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+/* words typed for a dig whose place went: the name over each box is read on the toast's own ground */
+.mp-sToast label{color:inherit}
 /* the words take the row and wrap within it; the action and the close mark stay beside them, on the same row */
 .mp-sToast .row > .mp-sToastText{flex:1 1 0;min-width:0;white-space:normal;overflow-wrap:anywhere}
 .mp-sToast .row > :is(button,a){flex:none}

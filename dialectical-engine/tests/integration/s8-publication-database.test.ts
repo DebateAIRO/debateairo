@@ -1,7 +1,7 @@
 import { withMailLocale } from '../../packages/db/src/mail-locale.js';
 import { randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Pool, PoolClient } from "pg";
 import {
   ContentCipher,
@@ -35,6 +35,7 @@ import {
   routeLeaseBodyQueries,
   withRunContentLease,
   crossAccount,
+  outsideRequestScope,
   requestScopeActive,
   runInRequestScope,
   type LoginIdentityRecord
@@ -52,6 +53,7 @@ import { buildFairShapedAnswer } from "../support/v2uiFixtures.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 import { apiTestPools, createSystemTwin, inAccountRequest, provisionRlsLogins, type RlsLogins } from "../support/rls-logins.js";
 import { PostgresPublicationApplication } from "../../apps/api/src/publications.js";
+import { buildApi as buildRouteApi } from "../../apps/api/src/index.js";
 import { MadeByNewerReleaseError } from "../../apps/api/src/made-by-newer-release.js";
 import { MemoryRepository } from "@debateai/memory";
 import { buildApi, type AskApplication } from "@debateai/api";
@@ -3397,6 +3399,161 @@ describe("NV-21 public reads share the publication lease and read on its connect
     await expect(withPublicationContentLease(database.pool, [publicationRef], () =>
       withPublicationContentLease(database.pool, [publicationRef], async () => 1, "shared"), "shared"))
       .resolves.toBe(1);
+  });
+});
+
+describe("a public debate that cannot be read for the moment is a retryable 503, never the route's 'not found'", () => {
+  type Overrides = Partial<Readonly<{ repository: PostgresPublicationRepository; cipher: PublicationCipher; page: ConstructorParameters<typeof PostgresPublicationApplication>[7];
+    held: () => boolean }>>;
+  const published = async (label: string) => {
+    const identity = await createIdentity(label);
+    const runId = await createRun(identity, label);
+    const publicationRef = randomUUID();
+    const occurredAt = new Date("2026-08-24T00:00:00.000Z");
+    const grantToken = await grant(identity, runId, "PUBLISH", "z", occurredAt);
+    expect(await repository.publish({ runId, userId: identity.userId, ownerRef: identity.ownerRef, sessionId: identity.sessionId,
+      grantTokenHash: hashToken("step-up-grant", grantToken), occurredAt, source, publicationRef, expectedPseudonym: identity.pseudonym,
+      contentCiphertext: await encryptedSnapshot(publicationRef, runId, label) })).toBe(true);
+    return { identity, runId, publicationRef };
+  };
+  const takenBack = async (label: string) => {
+    const debate = await published(label);
+    const at = new Date();
+    const token = await grant(debate.identity, debate.runId, "UNPUBLISH", "y", at);
+    expect(await repository.unpublish({ runId: debate.runId, userId: debate.identity.userId, ownerRef: debate.identity.ownerRef,
+      sessionId: debate.identity.sessionId, grantTokenHash: hashToken("step-up-grant", token), occurredAt: at, source })).toBe(debate.publicationRef);
+    return debate;
+  };
+  /** What a visitor gets: the status, every header that is not the moment's own, and the body. */
+  async function answered(publicationRef: string, over: Overrides = {}): Promise<Readonly<{ status: number; retryAfter: unknown; all: string }>> {
+    const application = new PostgresPublicationApplication(over.repository ?? repository, over.cipher ?? publicationCipher, undefined, undefined, undefined, undefined,
+      null, over.page ?? null, over.held);
+    const api = buildRouteApi({ application: {} as never, publications: application });
+    try {
+      const reply = await api.inject({ method: "GET", url: `/v1/public/debates/${publicationRef}` });
+      const { date: _date, ...headers } = reply.headers;
+      return { status: reply.statusCode, retryAfter: reply.headers["retry-after"], all: JSON.stringify([reply.statusCode, headers, reply.body]) };
+    } finally {
+      await api.close();
+    }
+  }
+  const busy = { status: 503, retryAfter: "2" };
+  const failing = (name: "open", error: Error) => new Proxy(publicationCipher, { get: (target, key) => {
+    if (key === name) return async () => { throw error; };
+    const own = Reflect.get(target, key) as unknown;
+    return typeof own === "function" ? own.bind(target) : own;
+  } });
+  const over = (part: Partial<PostgresPublicationRepository>): PostgresPublicationRepository => Object.assign(Object.create(repository) as PostgresPublicationRepository, part);
+  let lines: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => { lines = vi.spyOn(console, "error").mockImplementation(() => undefined); });
+  afterEach(() => { lines.mockRestore(); });
+
+  it("a debate taken back, one never made public and an address that never existed are the same 'not found', to the last byte", async () => {
+    const back = await takenBack("busy-back");
+    const answers = await Promise.all([back.publicationRef, back.runId, randomUUID()].map((ref) => answered(ref)));
+    expect(answers[0]).toMatchObject({ status: 404 });
+    expect(new Set(answers.map((one) => one.all)).size).toBe(1);
+    expect(answers[0]!.all).toContain("DEBATE_NOT_FOUND");
+  });
+
+  it("public reads held after a restore: the same 503 for every address, public or not, and the debate again once released", async () => {
+    const [shown, back] = [await published("busy-held"), await takenBack("busy-held-back")];
+    let held = true;
+    const answers = await Promise.all([shown.publicationRef, back.publicationRef, randomUUID()].map((ref) => answered(ref, { held: () => held })));
+    expect(answers[0]).toMatchObject(busy);
+    expect(new Set(answers.map((one) => one.all)).size).toBe(1);
+    expect(answers[0]!.all).not.toContain("DEBATE");
+    held = false;
+    expect((await answered(shown.publicationRef, { held: () => held })).status).toBe(200);
+  });
+
+  it("a content lease held longer than the wait: 503 for a debate that is public; one taken back, whose key is being cleaned up, is 'not found'", async () => {
+    const [shown, back] = [await published("busy-lease"), await takenBack("busy-lease-back")];
+    const exclusive = await acquirePublicationContentLease(database.pool, [shown.publicationRef, back.publicationRef]);
+    try {
+      const [first, second, never] = await Promise.all([answered(shown.publicationRef), answered(back.publicationRef), answered(randomUUID())]);
+      expect(first).toMatchObject(busy);
+      expect(second!.all).toBe(never!.all);
+      expect(never!.status).toBe(404);
+    } finally {
+      await exclusive.release();
+    }
+    expect((await answered(shown.publicationRef)).status).toBe(200);
+  }, 30_000);
+
+  it("the key store fails for a moment: 503; a key that is no longer there: 'not found', as before", async () => {
+    const shown = await published("busy-key");
+    expect(await answered(shown.publicationRef, { cipher: failing("open", new Error("EIO")) })).toMatchObject(busy);
+    expect((await answered(randomUUID(), { cipher: failing("open", new Error("EIO")) })).status).toBe(404);
+    await publicationCipher.destroy(shown.publicationRef);
+    expect((await answered(shown.publicationRef)).status).toBe(404);
+  });
+
+  it("a stored copy that does not open with its key stays 'not found': that does not pass", async () => {
+    const [shown, other] = [await published("busy-copy"), await published("busy-copy-other")];
+    const readPublic = async (ref: string, executor?: never) => {
+      const row = await repository.readPublic(ref, executor);
+      return row === null ? null : { ...row, contentCiphertext: (await repository.readPublic(other.publicationRef))!.contentCiphertext };
+    };
+    expect((await answered(shown.publicationRef, { repository: over({ readPublic }) })).status).toBe(404);
+  });
+
+  it("the database fails while the page is read: 503, at each of the reads", async () => {
+    const shown = await published("busy-db");
+    const failures: unknown[] = [];
+    // The server really ends the read's own connection, and the next statement on it fails.
+    const ended = async (_run: string, ref: string, executor?: Pick<PoolClient, "query">): Promise<boolean> => {
+      const { rows } = await executor!.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+      await outsideRequestScope(() => database.pool.query("SELECT pg_terminate_backend($1)", [rows[0]!.pid]));
+      return repository.revalidatePublic(_run, ref, executor).catch((error: unknown) => {
+        failures.push(error);
+        throw error;
+      });
+    };
+    expect(await answered(shown.publicationRef, { repository: over({ revalidatePublic: ended as never }) })).toMatchObject(busy);
+    expect(String(failures[0])).toMatch(/terminat/iu);
+    // Only the statement is ended (a time limit); the connection lives, and its lease is given back.
+    const cancelled = async (_run: string, _ref: string, executor?: Pick<PoolClient, "query">): Promise<boolean> => {
+      await executor!.query("DO $$ BEGIN RAISE EXCEPTION 'cancelled' USING ERRCODE='57014'; END $$");
+      return true;
+    };
+    expect(await answered(shown.publicationRef, { repository: over({ revalidatePublic: cancelled as never }) })).toMatchObject(busy);
+    // Down altogether, it cannot say what is public: every address gets the same.
+    const down = over({ readPublic: async () => {
+      await outsideRequestScope(() => database.pool.query("DO $$ BEGIN RAISE EXCEPTION 'down' USING ERRCODE='57P03'; END $$"));
+      return null;
+    } });
+    const answers = await Promise.all([shown.publicationRef, randomUUID()].map((ref) => answered(ref, { repository: down })));
+    expect(answers[0]).toMatchObject(busy);
+    expect(answers[1]!.all).toBe(answers[0]!.all);
+    // A fault that is not the database's is no passing one.
+    expect((await answered(shown.publicationRef, { repository: over({ readPublic: async () => { throw new TypeError("a bug"); } }) })).status).toBe(500);
+  });
+
+  it("what the review changed cannot be read: 503, never the text it may have corrected; hidden under review is said, also then", async () => {
+    const shown = await published("busy-review");
+    const page = { readUpdates: async () => [], readReports: async () => [], readOverlay: async () => { throw new Error("unread"); } };
+    expect(await answered(shown.publicationRef, { page })).toMatchObject(busy);
+    const corrected = { ...page, readOverlay: async () => ({ changed: true, corrections: [] }), readUpdates: async () => { throw new Error("unread"); } };
+    expect(await answered(shown.publicationRef, { page: corrected })).toMatchObject(busy);
+    expect((await answered(shown.publicationRef, { page: { ...page, readOverlay: async () => null } })).status).toBe(404);
+    expect((await answered(shown.publicationRef, { page: { ...page, isHeld: async () => true } })).status).toBe(410);
+    expect((await answered(shown.publicationRef, { held: () => true, page: { ...page, isHeld: async () => true } })).status).toBe(410);
+  });
+
+  it("a debate taken back between the failure and the answer is 'not found', not 503", async () => {
+    const shown = await published("busy-race");
+    let reads = 0;
+    const readPublic = async (ref: string, executor?: never) => ((reads += 1) === 1 ? repository.readPublic(ref, executor) : null);
+    expect((await answered(shown.publicationRef, { repository: over({ readPublic }), cipher: failing("open", new Error("EIO")) })).status).toBe(404);
+    expect(reads).toBe(2);
+  });
+
+  it("every other reader of the page still gets nothing, as before", async () => {
+    const shown = await published("busy-others");
+    const application = new PostgresPublicationApplication(repository, failing("open", new Error("EIO")));
+    await expect(application.readPublicDebate(shown.publicationRef)).resolves.toBeNull();
+    await expect(application.readPublicDebateAsOf(shown.publicationRef, { seq: 0, at: new Date().toISOString() }, [])).resolves.toBeNull();
   });
 });
 

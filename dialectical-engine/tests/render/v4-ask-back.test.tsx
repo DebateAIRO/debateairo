@@ -124,7 +124,7 @@ const KEPT = "Your question is kept. Press Next, then Show me the paths.";
 const LEAVE = "Leave this page? The paths the AIs suggested will be lost.";
 const STARTED = "This question has started.";
 const OPEN_MAP = "Open its map";
-const CANCELLED = "Cancelled. Nothing more was used.";
+const CANCELLED = "Cancelled. Your debate did not start.";
 
 /** Made-up shares of today for 1..7 paths. */
 const START_STEP = { lists: "ON", widths: { options: [3, 5, 7], default: 5 }, share_by_paths: [6, 9, 12, 15, 18, 21, 24] };

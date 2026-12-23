@@ -486,6 +486,8 @@ export type DigView = Readonly<{
    * (lib/v4/failedRun.ts). Absent: the server did not say, so the page says nothing about the quota.
    */
   quotaUntouched?: true;
+  /** FAILED, and the server said that some of the person's quota was used for it. Absent: it did not say so. */
+  quotaSomeUsed?: true;
   /**
    * V4 start step, Task 57i (the owner's answer of 7 Nov afternoon, "Continue the same dig"): FAILED, and its own run read says
    * Continue would continue it where it stopped (the contract's `continuable`), so "Try this dig again" continues this dig. Absent:
