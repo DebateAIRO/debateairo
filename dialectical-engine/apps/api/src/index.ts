@@ -419,7 +419,7 @@ import { START_STEP_TIMING, type StartStepTiming } from "@debateai/map";
 import { detectArgumentLanguage } from "@debateai/kernel";
 import { briefCandidatesHash, briefLineHash, digBriefLineHashes, digBriefSlotsOf, signDigBriefWords, startDigTryRefOf, startTryRefOfCheck, verifyStartMergeRequest, type StartStepKey } from "./start-step/signing.js";
 import { createStartKeeping } from "./start-step/keeping.js";
-import { resumeStoppedReadings, type StartResumeDeps } from "./start-step/resume.js";
+import { createStartResume, type StartResumeDeps } from "./start-step/resume.js";
 import { startStepBindingOf, type StartCombineInput, type StartStepContext, type StartStepPort } from "./start-step/step.js";
 import { openStartStream, startClientGoneOf, type StartStream, type StartStreamStop } from "./start-step/stream.js";
 // V4 start step, Task 39e: the questions not started yet (saved questions spec 2026-11-04), their five routes and the removal at Start.
@@ -1926,8 +1926,8 @@ declare module "fastify" {
   interface FastifyInstance {
     carryOnTick(): Promise<CarryOnTick>;
     /**
-     * One pass over the kept questions whose reading stopped with its server (./start-step/resume.ts): how many it took up. Decorated by
-     * buildApi; main.ts runs it for a while after this release becomes current. Without ApiOptions.keptQuestionOwners it takes up none.
+     * One pass over the kept questions whose reading stopped before its end (./start-step/resume.ts): how many it took up. Decorated by
+     * buildApi; main.ts runs it every whole minute while this release is current. Without ApiOptions.activeAccountOf it takes up none.
      */
     startResumeTick(): Promise<number>;
     /** The report by email: the owner's current finished report, as the PDF route reads it (./report-mail.ts). */
@@ -2451,8 +2451,11 @@ export interface ApiOptions {
    * names one. Absent: the five routes are mounted all the same and answer 503 SAVED_QUESTIONS_UNAVAILABLE; Start removes nothing.
    */
   readonly savedQuestions?: SavedQuestionService;
-  /** Whose kept questions `startResumeTick` looks through: the accounts that keep one, and the active account behind each (null: none). */
-  readonly keptQuestionOwners?: Readonly<{ list(): Promise<readonly string[]>; userOf(ownerRef: string): Promise<string | null> }>;
+  /**
+   * The active account behind an owner_ref (null: closed, frozen or gone), asked before the server does anything for a kept question with
+   * nobody there: before `startResumeTick` opens one, and before the last step of a reading whose page has gone.
+   */
+  readonly activeAccountOf?: (ownerRef: string) => Promise<string | null>;
   /**
    * Settings' "Help us improve" (0235, ./improve-setting.ts): the person's own switch, on unless they turn it off, shown only
    * while the server's IMPROVE_READING_OFFERED is on. Absent: the three routes are mounted all the same and answer 503
@@ -4245,8 +4248,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     sessionOf: (request) => request.authenticatedSession,
     sourceFor: (request) => sourceFor(request)
   });
+  /** Whether an AI may be asked for this account with nobody there: the site's own rule on who may, and the data consent as it stands now. */
+  const mayAskAlone = async ({ userId }: Readonly<{ userId: string }>): Promise<boolean> =>
+    previewAskAdmits(previewConfig, options.previewTeamUserIds, options.previewAsksOpen, userId)
+    && options.sessions?.readSensitiveDataConsent !== undefined && await options.sessions.readSensitiveDataConsent({ userId }) === "given";
   /** The answers the AIs give before Start, kept on the account as they come, and whose they are. */
-  const startKeeping = createStartKeeping({ savedQuestions: options.savedQuestions, readPersonPool: options.askRoom?.readPersonPool?.bind(options.askRoom),
+  const startKeeping = createStartKeeping({ savedQuestions: options.savedQuestions,
+    mayAskAlone: async (caller) => await mayAskAlone(caller)
+      && (options.activeAccountOf === undefined || await options.activeAccountOf(caller.ownerRef) === caller.userId),
+    readPersonPool: options.askRoom?.readPersonPool?.bind(options.askRoom),
     bindingOf: async (ownerRef) => startStepBindingOf({ ownerRef, askBilling: options.askBilling, registerVersion: (await admissionView()).registerVersion }) });
   /**
    * Whether a question read at Next will be public, by the rule Start reads (askTextGoesPublic): a new question, on the plan its binding
@@ -7462,15 +7472,14 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   // routes' own steps (askPreflight, askAsOwner, writeReportAsOwner) and the room's look; ./carry-on.ts drives them. The person acts
   // with no live sign-in: the first debate's session, and each dig's server principal carries its carry-on dig (the one place a
   // principal gets one), so 0163 provisions its key from that debate's binding. Without the marks the tick answers zeros.
-  const { keptQuestionOwners, startStep: resumedStep, savedQuestions: resumedFrom } = options;
-  if (keptQuestionOwners === undefined || resumedStep?.resume === undefined || resumedFrom?.takeUp === undefined) {
+  const { activeAccountOf, startStep: resumedStep, savedQuestions: resumedFrom } = options;
+  if (activeAccountOf === undefined || resumedStep?.resume === undefined || resumedFrom?.takeUp === undefined) {
     api.decorate("startResumeTick", async (): Promise<number> => 0);
   } else {
     const deps: StartResumeDeps = {
-      owners: () => keptQuestionOwners.list(), userOf: (ownerRef) => keptQuestionOwners.userOf(ownerRef),
+      userOf: (ownerRef) => activeAccountOf(ownerRef),
       savedQuestions: resumedFrom, step: resumedStep, keeping: startKeeping,
-      mayAsk: async ({ userId }) => previewAskAdmits(previewConfig, options.previewTeamUserIds, options.previewAsksOpen, userId)
-        && options.sessions?.readSensitiveDataConsent !== undefined && await options.sessions.readSensitiveDataConsent({ userId }) === "given",
+      mayAsk: mayAskAlone,
       bindingOf: async (ownerRef) => startStepBindingOf({ ownerRef, askBilling: options.askBilling, registerVersion: (await admissionView()).registerVersion }),
       readPersonPool: async (ownerRef, now) => options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
         : options.askRoom.readPersonPool(ownerRef, now),
@@ -7479,7 +7488,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       clock: () => new Date(),
       report: (line) => { console.error(JSON.stringify(line)); }
     };
-    api.decorate("startResumeTick", () => outsideRequestScope(() => resumeStoppedReadings(deps)));
+    const pass = createStartResume(deps);
+    api.decorate("startResumeTick", () => outsideRequestScope(pass));
   }
   const carryOnMarks = options.carryOn;
   if (carryOnMarks === undefined) {

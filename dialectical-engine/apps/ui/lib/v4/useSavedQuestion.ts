@@ -216,6 +216,11 @@ export function useSavedQuestion(input: Readonly<{
     const box = held.current;
     const cameOn = input.enabled && !box.enabled;
     box.enabled = input.enabled;
+    if (cameOn && box.stopped === "FULL") {
+      // The account kept 20. The person was on step 1 since, where one can be deleted, so the next save asks once more.
+      box.stopped = null;
+      setStopped(null);
+    }
     if (!input.enabled || box.stopped !== null) return;
     if (input.doc === null || text === null) {
       setState((now) => now === "OFF" ? "IDLE" : now);

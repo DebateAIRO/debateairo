@@ -1,13 +1,13 @@
 import { createHash, randomBytes } from "node:crypto";
 import {
-  START_STEP_LIMITS, StartCombineResponseSchema, StartMenuSchema, purposeAnswerSentence, type QuestionLanguageOffer, type SignedStartList,
+  START_STEP_LIMITS, StartCombineResponseSchema, StartMenuSchema, crisisCheckTexts, purposeAnswerSentence, type QuestionLanguageOffer, type SignedStartList,
   type StartCombineRequest, type StartCombineResponse, type StartFitRequest, type StartFitResponse, type StartListsEvent,
   type PurposeAnswer, type SignedStartMenu, type StartListsRequest, type StartMenu, type StartMergeRequest, type StartMergeResponse, type StartStepNoneReason
 } from "@debateai/contract";
 import type { FundingBasis, QuestionLanguage } from "@debateai/kernel";
 import {
   START_STEP_TIMING, mapCombineStart, mapFitOwnPath, mapMergeStartLists, mapPlanStartAngles, mapRunStartLists, startCodeMenu, type MapCaller,
-  type MapAngle, type MapSeat, type StartClock, type StartPlanned, type StartStepTiming
+  type MapAngle, type MapCallOutcome, type MapCallRequest, type MapSeat, type StartClock, type StartPlanned, type StartStepTiming
 } from "@debateai/map";
 import type { PreviewProviderTestConfig } from "@debateai/providers";
 import { debateShapePlanKeyOf, debateShapeStartStepOf, type DebateShapePlanKey, type DebateShapePolicy } from "@debateai/register";
@@ -58,7 +58,8 @@ import type { StartCallEnd, StartTransport } from "./transport.js";
  *
  * Memory only, in this process: the books (the prepared words, the readings, the merges, the combines), each keyed by a hash under a
  * per-process key (32 random bytes, never logged), so a key can never be read back as words and never answers one person with another's
- * reading. No signed reference is ever a key (a ref's MAC has more than one spelling): a merge is keyed by what its references verified.
+ * reading. A reading itself holds the question's words and whose they are while the step may still have to put its lists together: they go
+ * as soon as its lists have ended and are together, and ten minutes after its end at the latest. No signed reference is ever a key (a ref's MAC has more than one spelling): a merge is keyed by what its references verified.
  * Nothing here logs the question, a list or a person: the timing lines carry a step, a time and a model.
  */
 type NamedLanguage = QuestionLanguage;
@@ -96,9 +97,15 @@ export interface StartKeeper {
   lists(soFar: StartListsSoFar): void;
   /** The lists put together by the step itself. */
   menu(checkRef: string, menu: SignedStartMenu): void;
-  /** Whether the person's allowance still has room, asked before a call the step makes itself. */
+  /** Whether the person may still be asked for (active, consenting) and has room in the allowance, asked before a call the step makes itself. */
   mayAsk(): Promise<boolean>;
 }
+
+/**
+ * DONE: its paths are there. UNREACHED: no AI could be reached, so nothing was spent and it is worth another try later. NOT_NOW: nothing
+ * was asked, for a reason that may pass (no room, the step off). LEFT: what is missing is for the person's own Next.
+ */
+export type StartResumed = "DONE" | "UNREACHED" | "NOT_NOW" | "LEFT";
 
 export interface StartStepPort {
   readonly route: "PREVIEW" | "NONE";
@@ -107,8 +114,11 @@ export interface StartStepPort {
    * itself, the step puts the lists together when one listens at the cut: that is the last step of the reading the person started.
    */
   lists(input: StartListsInput, emit: (e: StartListsEvent) => void, signal: AbortSignal, keeper?: StartKeeper): Promise<void>;
-  /** A reading that stopped with its server goes on from the account's copy, with no page: resolved at its end, its paths put together. */
-  resume(input: StartListsInput, keeper: StartKeeper): Promise<void>;
+  /**
+   * A reading that stopped goes on from the account's copy, with no page: resolved at its end, with how it went. `last`: no later try will
+   * come, so the lists that are there are put together even when no other AI could be reached.
+   */
+  resume(input: StartListsInput, keeper: StartKeeper, last: boolean): Promise<StartResumed>;
   /** The account just made its copy of the question this check is of: whatever its AIs gave before the copy was there goes into it. */
   copyMade(checkRef: string): void;
   /** `join_only`: the first merge of the same reading, whatever answers it was asked with, while it runs or is kept; it starts none. */
@@ -163,10 +173,23 @@ type Reading = { readonly key: string; readonly createdAt: number; firstAt: numb
   /** Who is listening: the page that asked (PAGE, which asks for the merge itself), one that came back (JOINED), or the server alone. */
   readonly listeners: Map<(event: StartListsEvent) => void, Listener>;
   /** The latest asker's way to the account's copy, and the angles once they are planned. */
-  keeper: StartKeeper | null; angles: readonly MapAngle[]; readonly input: StartListsInput;
-  /** The step's own merge of it (putTogether), asked at most once. */
-  own: Promise<unknown> | null };
+  keeper: StartKeeper | null; angles: readonly MapAngle[];
+  /** What was asked, for the step's own merge; null once that is over (release). */
+  input: StartListsInput | null;
+  readonly calls: Calls;
+  /** The step's own merge of it (putTogether), one at a time, and how the last one went. */
+  own: Promise<unknown> | null; ownEnded: StartResumed | null;
+  /** The last try of a reading taken up again. */
+  last: boolean };
 type Listener = "PAGE" | "JOINED" | "SERVER";
+/**
+ * How the calls ended: `paid`, an AI answered and it counted, `unusable` those of them whose answer could not be used; `unreached`, no answer
+ * came and nothing was spent.
+ */
+type Calls = { paid: number; unusable: number; unreached: number };
+const noCalls = (): Calls => ({ paid: 0, unusable: 0, unreached: 0 });
+/** Nobody listens but the server itself. */
+const alone = (reading: Reading): boolean => [...reading.listeners.values()].every((one) => one === "SERVER");
 
 /** A page that heard the cut asks for the merge at once; when none has asked by then it is gone, and the step puts the lists together. */
 const PAGE_MERGES_WITHIN_MS = 5_000;
@@ -174,8 +197,11 @@ const PAGE_MERGES_WITHIN_MS = 5_000;
 /** Where a reading goes on from: what the account's copy holds, with what its check stands for. */
 type ReadFrom = Readonly<{ kept: StartListsKept; lock: Readonly<{ language: NamedLanguage }>; tryRef: string; settingsVersion: number }>;
 
-/** The reading's own signal: a listener's abort never reaches the calls (Calls item 8). */
-const RUNS_ON: AbortSignal = new AbortController().signal;
+/**
+ * The reading's own signal: a listener's abort never reaches the calls (Calls item 8). A new one each time: what waits on a signal is held by
+ * it, the question's words with it, and one shared by every reading would hold them all for as long as this process runs.
+ */
+const runsOn = (): AbortSignal => new AbortController().signal;
 /** A kept event is shared by every listener: frozen where it is made (each is a fresh object), so none can change another's. */
 const frozen = (event: StartListsEvent): StartListsEvent => {
   Object.freeze(event.data);
@@ -214,6 +240,8 @@ const haikuOf = (transport: StartTransport): MapSeat | null =>
 const clarifyLinesOf = (clarify: StartMergeRequest["clarify"]): readonly string[] => Object.freeze([
   ...(clarify?.answers ?? []).map(purposeAnswerSentence), ...(clarify?.matters === undefined ? [] : [clarify.matters])]);
 type MergeVerified = ReturnType<typeof verifyStartMergeRequest>;
+/** A merge the step asks for itself: how its call ended, and whether an AI that cannot be reached is waited for (nobody listens). */
+type OwnMerge = Readonly<{ calls: Calls; waits(): boolean }>;
 /** A merge or a combine kept or running under its key: `settledAt` null while it runs (it is joined), else since its answer. */
 type Kept<T> = { settledAt: number | null; readonly answer: Promise<T> };
 
@@ -252,10 +280,33 @@ export function createStartStep(deps: Readonly<{
    * Each call charged to this person (the first asker of a kept answer), through its kind's seam; a call's end is one code line. Task 57c:
    * each charge names the try it was made for (signing.ts), so Start gives it to its debate and a failed debate gives it back (0165).
    */
-  const callerOf = (transport: StartTransport, config: PreviewProviderTestConfig, who: StartStepContext, tryRef: string | null): MapCaller =>
-    transport.callerFor({ config, busy, onCallEnd: callEnded,
-      seamFor: (kind, target) => deps.charges.seamFor({ ownerRef: who.ownerRef, funding: who.funding, kind, target,
-        ...(tryRef === null ? {} : { tryRef }) }) });
+  const callerOf = (transport: StartTransport, config: PreviewProviderTestConfig, who: StartStepContext, tryRef: string | null, calls?: Calls): MapCaller => {
+    const { ownerRef, funding } = who;
+    const callerWith = (onPaid: () => void): MapCaller => transport.callerFor({ config, busy, onCallEnd: callEnded,
+      seamFor: (kind, target) => {
+        const seam = deps.charges.seamFor({ ownerRef, funding, kind, target, ...(tryRef === null ? {} : { tryRef }) });
+        return calls === undefined ? seam : Object.freeze({ ...seam, recordCall: (observed: Parameters<typeof seam.recordCall>[0]) => {
+          onPaid();
+          return seam.recordCall(observed);
+        } });
+      } });
+    if (calls === undefined) return callerWith(() => undefined);
+    return Object.freeze({ async call<T>(request: MapCallRequest<T>): Promise<MapCallOutcome<T>> {
+      let paid = false;
+      let usable = false;
+      try {
+        const outcome = await callerWith(() => { paid = true; }).call(request);
+        usable = outcome.kind === "OK";
+        return outcome;
+      } finally {
+        if (!paid && !usable) calls.unreached += 1;
+        else {
+          calls.paid += 1;
+          if (!usable) calls.unusable += 1;
+        }
+      }
+    } });
+  };
   const newMenuId = deps.newMenuId ?? ((): string => randomBytes(16).toString("base64url"));
 
   // Task 29: the step's own clock for the deadlines of step 2 (the map's merge, combine and fit have none; wave-3 note a).
@@ -387,10 +438,27 @@ export function createStartStep(deps: Readonly<{
     for (const [key, entry] of prepared) if (at - entry.at >= timing.serverCacheTtlMs) prepared.delete(key);
   };
 
-  /** Everything a reading's AIs have given so far, to the account's copy. Not before the check has passed, and never a reason that is no answer. */
-  const tellKeeper = (reading: Reading, ended: boolean): void => {
-    const { keeper } = reading;
+  /** The question's words and whose they are go from memory once the step has nothing more to do with them. */
+  const release = (reading: Reading): void => {
+    reading.input = null;
+    reading.keeper = null;
+  };
+  /** Its lists have all ended and are put together, by the page or by the step itself. */
+  const releaseWhenDone = (reading: Reading): void => {
+    if (!reading.ended || reading.input === null) return;
+    const checked = reading.events.find((event) => event.event === "check");
+    const first = checked?.event === "check" ? firstMergeKeyOf(reading.input, checked.data.check_ref) : null;
+    if (first !== null && (firstMerges.get(first)?.settledAt ?? null) !== null) release(reading);
+  };
+
+  /**
+   * Everything a reading's AIs have given so far, to the account's copy. Not before the check has passed, and never a reason that is no
+   * answer. With nobody listening, lists that were not written because no AI could be reached are not told as ended: they are asked for later.
+   */
+  const tellKeeper = (reading: Reading, atEnd: boolean): void => {
+    const { keeper, calls } = reading;
     if (keeper === null) return;
+    const ended = atEnd && !(alone(reading) && calls.unreached > 0 && calls.unusable === 0);
     let checkRef: string | null = null;
     let noneReason: StartStepNoneReason | null = null;
     const lists: SignedStartList[] = [];
@@ -399,35 +467,53 @@ export function createStartStep(deps: Readonly<{
       else if (event.event === "list" || event.event === "late_list") lists.push(event.data.list);
       else if (event.event === "none") noneReason = event.data.reason;
     }
-    if (checkRef === null || (noneReason === "NOT_ASKED" && ended)) return;
+    if (checkRef === null || (noneReason === "NOT_ASKED" && atEnd)) return;
     try {
-      keeper.lists(Object.freeze({ checkRef, angles: reading.angles, lists: Object.freeze(lists), ended, noneReason }));
+      keeper.lists(Object.freeze({ checkRef, angles: reading.angles, lists: Object.freeze(lists), ended, noneReason: ended ? noneReason : null }));
     } catch {
       // Keeping it is the route's; the reading goes on either way.
     }
   };
   /**
    * The lists in by the cut put together by the step itself, once per reading, with the answers the person's copy holds; only while the
-   * account keeps the question and has room in its allowance. It never throws.
+   * account keeps the question, may be asked for with nobody there, and has room in its allowance. The answers are the person's words, so they
+   * are read for crisis words as the page's own request for this step is. With nobody listening, an AI that could not be reached is waited
+   * for instead of the code's own menu: nothing is kept, and `again` (a reading taken up again) may ask once more. It never throws.
    */
-  const putTogether = (reading: Reading): void => {
-    const { keeper, input } = reading;
+  const putTogether = (reading: Reading, again = false): void => {
+    const { keeper, input, calls } = reading;
     const checked = reading.events.find((event) => event.event === "check");
-    if (keeper === null || checked?.event !== "check") return;
+    if (keeper === null || input === null || checked?.event !== "check") return;
     const checkRef = checked.data.check_ref;
     const lists = reading.events.flatMap((event) => event.event === "list" ? [event.data.list] : []);
     const first = firstMergeKeyOf(input, checkRef);
-    if (first === null || reading.own !== null || lists.length === 0 || keptIn(firstMerges, first) !== null) return;
+    if (first === null || lists.length === 0 || keptIn(firstMerges, first) !== null) return;
+    if (reading.own !== null && !(again && (reading.ownEnded === "UNREACHED" || reading.ownEnded === "NOT_NOW"))) return;
+    // No AI could be reached just now: not one more is tried, and the lists wait for the others.
+    if (alone(reading) && calls.unreached > 0 && calls.paid === 0 && !reading.last) return;
+    reading.ownEnded = null;
     reading.own = keep(ownMerges, first, (async (): Promise<StartMergeResponse> => {
+      const nothing = (how: StartResumed): StartMergeResponse => {
+        reading.ownEnded = how;
+        return noneOf("NOT_ASKED");
+      };
       const copy = await keeper.kept();
-      if (copy === null || copy.menu || !await keeper.mayAsk()) return noneOf("NOT_ASKED");
+      if (copy === null) return nothing("LEFT");
+      if (copy.menu) return nothing("DONE");
+      if (crisisCheckTexts([input.question_line, ...copy.answers.map((given) => given.answer)])) return nothing("LEFT");
+      if (!await keeper.mayAsk()) return nothing("NOT_NOW");
       const { ownerRef, ownerScope, planKey, settingsVersion, funding, question_line, reading_level } = input;
+      const merging = noCalls();
       const asked = await mergeOf({ ownerRef, ownerScope, planKey, settingsVersion, funding, question_line, reading_level, check_ref: checkRef, lists,
-        ...(copy.answers.length === 0 ? {} : { clarify: { answers: [...copy.answers] } }) });
+        ...(copy.answers.length === 0 ? {} : { clarify: { answers: [...copy.answers] } }) }, { calls: merging, waits: () => alone(reading) });
       const answer = typeof asked === "function" ? await asked() : asked;
+      reading.ownEnded = answer.source !== "NONE" ? "DONE" : merging.unreached > 0 ? "UNREACHED" : merging.paid > 0 ? "LEFT" : "NOT_NOW";
       if (answer.source !== "NONE") keeper.menu(checkRef, answer.menu);
       return answer;
-    })().catch(() => noneOf("TRANSPORT")));
+    })().catch(() => {
+      reading.ownEnded = "LEFT";
+      return noneOf("TRANSPORT");
+    }));
   };
 
   /** One event of a reading: kept in order, sent to everyone listening; its end drops a reading that answered none. */
@@ -446,13 +532,15 @@ export function createStartStep(deps: Readonly<{
     if (kept.event === "list" || kept.event === "late_list" || kept.event === "end") tellKeeper(reading, kept.event === "end");
     if (kept.event === "cut" && reading.keeper !== null) {
       // Before a page that came back is told the cut, so that its question about the merge finds one.
-      if ([...reading.listeners.values()].includes("PAGE")) void sleep(PAGE_MERGES_WITHIN_MS, RUNS_ON).then(() => { putTogether(reading); });
+      if ([...reading.listeners.values()].includes("PAGE")) void sleep(PAGE_MERGES_WITHIN_MS, runsOn()).then(() => { putTogether(reading); });
       else putTogether(reading);
     }
     for (const listener of [...reading.listeners.keys()]) listener(kept);
     if (kept.event === "end") {
       reading.ended = true;
       if (reading.answeredNone) unbook(reading);
+      releaseWhenDone(reading);
+      setTimeout(() => { unbook(reading); release(reading); }, timing.serverCacheTtlMs).unref?.();
     }
   };
   /**
@@ -462,7 +550,7 @@ export function createStartStep(deps: Readonly<{
   const listen = async (reading: Reading, emit: (event: StartListsEvent) => void, signal: AbortSignal, as: Listener): Promise<void> => {
     if (signal.aborted) return;
     // A page that came back after the cut: the page that heard it may have gone before it asked for the merge.
-    if (as === "JOINED" && reading.events.some((event) => event.event === "cut")) putTogether(reading);
+    if (as !== "PAGE" && reading.events.some((event) => event.event === "cut")) putTogether(reading, as === "SERVER");
     for (const event of reading.events) emit(event);
     if (reading.ended) return;
     await new Promise<void>((resolve, reject) => {
@@ -540,17 +628,23 @@ export function createStartStep(deps: Readonly<{
     // of the question: the calls already started finish and count, and nothing new starts. The reading ends none, so it is not kept; the
     // planner and the check stay for the same words.
     tellKeeper(reading, false);
-    reading.angles = (await entry.planned).angles;
+    const planned = await entry.planned;
+    if (planned.fallback && alone(reading) && reading.calls.unreached > 0 && reading.calls.paid === 0 && !reading.last) {
+      // The first AI could not be reached and nobody waits: the plan is asked for again later, and no list is written from the fixed angles.
+      for (const [key, one] of prepared) if (one === entry) prepared.delete(key);
+      for (const event of none("NOT_ASKED")) publish(reading, event);
+      return;
+    }
+    reading.angles = planned.angles;
     tellKeeper(reading, false);
-    const alone = [...reading.listeners.values()].every((one) => one === "SERVER");
-    if (alone && (await reading.keeper?.kept().catch(() => null) ?? null) === null) {
+    if (alone(reading) && (await reading.keeper?.kept().catch(() => null) ?? null) === null) {
       for (const event of none("NOT_ASKED")) publish(reading, event);
       return;
     }
     // Step 8: the lists, streamed. The planner's record is the run's own (result.calls); nothing here records it again. In STREAM a run
     // with no list tells its cut (0) at its return: no cut frame is ever sent before `none NO_LISTS`.
     const result = await mapRunStartLists({ questionLine: input.question_line, languageName: lock.language.name, languageTag: lock.language.code,
-      readingLevel: input.reading_level, seats, planner, caller, ...withClock, signal: RUNS_ON, cut: "STREAM", planned: entry.planned,
+      readingLevel: input.reading_level, seats, planner, caller, ...withClock, signal: runsOn(), cut: "STREAM", planned: entry.planned,
       ...(have === null ? {} : { have: { lists: have.lists.map((one) => one.list), ended: have.ended } }),
       onSeatDone: (answered, of) => { publish(reading, { event: "progress", data: { answered, of } }); },
       onList: (list, late) => {
@@ -593,7 +687,7 @@ export function createStartStep(deps: Readonly<{
         : from.kept.lists.flatMap((one) => one.list.angles).map((angle) => Object.freeze({ angleId: angle.angle_id, kind: angle.kind, label: angle.label, focus: angle.label })));
       ready = { at: startedAt, tryRef, planned: planned !== null
         ? Promise.resolve(Object.freeze({ angles: planned, fallback: false, calls: Object.freeze([]) }))
-        : mapPlanStartAngles({ questionLine: words, planner, caller: run.callerFor(tryRef), ...withClock, signal: RUNS_ON }), checks: new Map(), decided: null };
+        : mapPlanStartAngles({ questionLine: words, planner, caller: run.callerFor(tryRef), ...withClock, signal: runsOn() }), checks: new Map(), decided: null };
       prepared.set(preparedKey, ready);
       while (prepared.size > START_PREPARED.entries) prepared.delete(prepared.keys().next().value!);
     }
@@ -610,7 +704,7 @@ export function createStartStep(deps: Readonly<{
     // (the judgement's kind and the line, as two members, so no line can spell another's key), so a plan that changed never reuses
     // the other.
     const textGoesPublic = input.textGoesPublic;
-    const checkKeyOf = (line: string): string => JSON.stringify([textGoesPublic ? "PUBLIC_TEXT" : "PRIVATE", line]);
+    const checkKeyOf = (line: string): string => keyOf([textGoesPublic ? "PUBLIC_TEXT" : "PRIVATE", line]);
     const checkedOnce = (line: string): Promise<QuestionCheckOutcome | null> => {
       const key = checkKeyOf(line);
       const known = entry.checks.get(key);
@@ -676,18 +770,24 @@ export function createStartStep(deps: Readonly<{
   };
 
   /** A merge asked now: kept under its own request, and a first one also as its reading's. */
-  const mergeAsked = (input: StartMergeInput, verified: MergeVerified, key: string, config: PreviewProviderTestConfig, transport: StartTransport): Promise<StartMergeResponse> => {
+  const mergeAsked = (input: StartMergeInput, verified: MergeVerified, key: string, config: PreviewProviderTestConfig, transport: StartTransport,
+    own: OwnMerge | undefined): Promise<StartMergeResponse> => {
     // Two at once with the same request: the second one joins the first.
     const already = keptIn(merges, key);
     if (already !== null) return already;
-    const answer = keep(merges, key, mergeOnce(input, verified, callerOf(transport, config, input, startTryRefOfCheck(deps.key, input.ownerScope, input.check_ref)),
-      haikuOf(transport)).catch(() => noneOf("TRANSPORT")));
+    const answer = keep(merges, key, mergeOnce(input, verified, callerOf(transport, config, input, startTryRefOfCheck(deps.key, input.ownerScope, input.check_ref), own?.calls),
+      haikuOf(transport)).then((made) => made.source === "CODE" && own !== undefined && own.calls.unreached > 0 && own.waits() ? noneOf("TRANSPORT") : made)
+      .catch(() => noneOf("TRANSPORT")));
     const first = verified.prior === null ? firstMergeKeyOf(input, input.check_ref) : null;
-    if (first !== null) void keep(firstMerges, first, answer);
+    if (first !== null) {
+      void keep(firstMerges, first, answer);
+      // `keep` has marked it settled by then; the reading it is of has nothing more to do.
+      void answer.then((made) => { if (made.source !== "NONE") for (const reading of [...book.values()]) releaseWhenDone(reading); });
+    }
     return answer;
   };
   /** A merge's request, checked: its references verified, the step on. Its answer when it is kept or running, or how to ask for it. */
-  const mergeOf = async (input: StartMergeInput): Promise<StartMergeResponse | (() => Promise<StartMergeResponse>)> => {
+  const mergeOf = async (input: StartMergeInput, own?: OwnMerge): Promise<StartMergeResponse | (() => Promise<StartMergeResponse>)> => {
     const transport = deps.transport;
     if (deps.route === "NONE" || transport === null) return noneOf("OFF");
     // The line read at Next is compared, the version is not (answer Q8); every list and the menu so far are of the check's reading.
@@ -699,11 +799,12 @@ export function createStartStep(deps: Readonly<{
     // ask-f9: the same request from the same person, keyed by what its references verified, never by how they are spelled (wave-3 note b).
     const key = keyOf([input.ownerScope, startCanonicalJson({ question_line: input.question_line, reading_level: input.reading_level,
       clarify: input.clarify ?? null, check: { lock: verified.lock, version: verified.readingVersion }, lists: verified.lists, prior: verified.prior })]);
-    return keptIn(merges, key) ?? (() => mergeAsked(input, verified, key, ready.config, transport));
+    return keptIn(merges, key) ?? (() => mergeAsked(input, verified, key, ready.config, transport, own));
   };
 
   /** The lists of a request, or of a reading the server takes up again by itself: the same reading either way. */
-  const listsFor = async (input: StartListsInput, emit: (event: StartListsEvent) => void, signal: AbortSignal, keeper: StartKeeper | undefined, as: Listener): Promise<Reading | void> => {
+  const listsFor = async (input: StartListsInput, emit: (event: StartListsEvent) => void, signal: AbortSignal, keeper: StartKeeper | undefined, as: Listener,
+    last = false): Promise<Reading | void> => {
     if (signal.aborted) return;
     const answer = (events: readonly StartListsEvent[]): void => { for (const event of events) emit(event); };
     // Step 1: the step is off here, or for this plan.
@@ -734,15 +835,17 @@ export function createStartStep(deps: Readonly<{
     const kept = book.get(key);
     if (kept !== undefined) {
       timed("REUSED", now());
-      if (keeper !== undefined) kept.keeper = keeper;
+      if (keeper !== undefined && kept.input !== null) kept.keeper = keeper;
+      if (as === "SERVER") kept.last = last;
       await listen(kept, emit, signal, as);
       return kept;
     }
     if (as === "JOINED") return answer(none("NOT_ASKED"));
     // Task 57c: every call of the reading is charged to its try. Task 57d: the try is the prepared words' random id (read picks it).
-    const callerFor = (tryRef: string): MapCaller => callerOf(transport, config, input, tryRef);
+    const calls = noCalls();
+    const callerFor = (tryRef: string): MapCaller => callerOf(transport, config, input, tryRef, calls);
     const reading: Reading = { key, createdAt: at, firstAt: null, events: [], bytes: 0, answeredNone: false, ended: false, inBook: true,
-      listeners: new Map(), keeper: keeper ?? null, angles: [], input, own: null };
+      listeners: new Map(), keeper: keeper ?? null, angles: [], input, calls, own: null, ownEnded: null, last };
     book.set(key, reading);
     while (book.size > START_LISTS_REUSE.entries) oldestOut();
     const listening = listen(reading, emit, signal, as);
@@ -765,9 +868,15 @@ export function createStartStep(deps: Readonly<{
     async lists(input, emit, signal, keeper) {
       await listsFor(input, emit, signal, keeper, input.join_only === true ? "JOINED" : "PAGE");
     },
-    async resume(input, keeper) {
-      const reading = await listsFor(input, () => undefined, RUNS_ON, keeper, "SERVER");
-      if (reading !== undefined) await reading.own;
+    async resume(input, keeper, last) {
+      const reading = await listsFor(input, () => undefined, runsOn(), keeper, "SERVER", last);
+      if (reading === undefined) return "NOT_NOW";
+      // An AI may have answered after the others could not be reached at the cut.
+      if (reading.own === null) putTogether(reading);
+      await reading.own;
+      if (reading.ownEnded !== null) return reading.ownEnded;
+      if (reading.input === null) return "DONE";
+      return reading.calls.paid === 0 && reading.calls.unreached > 0 ? "UNREACHED" : "LEFT";
     },
     copyMade(checkRef) {
       const reading = [...book.values()].find((one) => one.events.some((event) => event.event === "check" && event.data.check_ref === checkRef));

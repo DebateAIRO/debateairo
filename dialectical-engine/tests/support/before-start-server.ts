@@ -85,6 +85,9 @@ export async function beforeStartServer(options: Readonly<{
   const key = newStartStepKey();
   const asked: { kind: AiKind; line: string }[] = [];
   const held = new Map<AiKind, Array<() => void>>();
+  /** The AIs of these kinds cannot be reached: each call ends at once, unanswered and unpaid. Counted apart, as nothing was bought. */
+  const outOfReach = new Set<AiKind>();
+  let unanswered = 0;
   const answered = (kind: AiKind): Promise<void> => {
     const waiting = held.get(kind);
     return waiting === undefined ? Promise.resolve() : new Promise((resolve) => { waiting.push(resolve); });
@@ -100,6 +103,11 @@ export async function beforeStartServer(options: Readonly<{
         const target = targetOf(model)!;
         const seam = input.seamFor(kind as never, target);
         await seam.assertCallAllowed(PROJECTION);
+        if (outOfReach.has(kind)) {
+          unanswered += 1;
+          input.onCallEnd({ callSiteKey: request.callSiteKey, model, outcome: "FAILED", ms: 1 });
+          return { kind: "FAILED", code: "TEST_OUT_OF_REACH" };
+        }
         asked.push({ kind, line: JSON.stringify(request.spec.material) });
         await answered(kind);
         await seam.recordCall({ providerRef: target.providerRef, usage: USAGE, projection: PROJECTION });
@@ -135,17 +143,28 @@ export async function beforeStartServer(options: Readonly<{
   const users = new MemoryUserDekStore();
   for (const identity of identities) await users.store(identity.authenticated.userId, generateDek());
   const keys = new MemorySavedQuestionKeyStore(users);
+  /** Every use of a question's key, by the question's id: a kept copy is opened with it and in no other way. */
+  const opens: string[] = [];
+  const load = keys.load.bind(keys);
+  keys.load = async (id, identity) => {
+    opens.push(id);
+    return load(id, identity);
+  };
+  /** What the account's settings answer now. */
+  const account = { consents: true, room: true };
   /** The active accounts, by their owner_ref. */
   const owners = new Map(identities.map(({ authenticated }) => [authenticated.ownerRef, authenticated.userId]));
   const reports: string[] = [];
   const service = createSavedQuestionService({ store, keys, key, report: (code: string) => { reports.push(code); } });
-  const { finish: _finish, keptReading: _kept, interrupted: _stopped, takeUp: _takeUp, ...before } = service;
+  const { finish: _finish, keptReading: _kept, stopped: _stopped, takeUp: _takeUp, takenUp: _takenUp, ...before } = service;
   const savedQuestions = options.finishesKept === false ? before : service;
   const view: AdmissionView = Object.freeze({ registerVersion: SAVED_ACTIVE, modelScorecardInForce: false });
   const api = buildApi({
-    application: { readRunAnswer: async () => null } as unknown as AskApplication, sessions: testSessionApplication(identities),
+    application: { readRunAnswer: async () => null } as unknown as AskApplication,
+    sessions: { ...testSessionApplication(identities), readSensitiveDataConsent: async () => account.consents ? "given" as const : "withdrawn" as const },
+    askRoom: { readPersonPool: async () => ({ empty: !account.room, funding: null }) },
     allowedOrigin: TEST_APP_ORIGIN, startStep: step, startStepKey: key, admissionView: async () => view, savedQuestions, askClarify,
-    keptQuestionOwners: { list: () => keys.owners(), userOf: async (ownerRef: string) => owners.get(ownerRef) ?? null }
+    activeAccountOf: async (ownerRef: string) => owners.get(ownerRef) ?? null
   } as never);
   await api.listen({ port: 0, host: "127.0.0.1" });
   const { port } = api.server.address() as AddressInfo;
@@ -181,7 +200,7 @@ export async function beforeStartServer(options: Readonly<{
   return {
     /** The pass the server makes by itself, once a minute after it starts, over the readings that stopped with the one before. */
     resumeTick: (): Promise<number> => api.startResumeTick(),
-    owners, maria, key, store, keys, step, service, api, reports, fetchAs,
+    owners, opens, account, outOfReach, unanswered: (): number => unanswered, maria, key, store, keys, step, service, api, reports, fetchAs,
     /** How many times an AI was asked, of one kind or of all. */
     asked: (kind?: AiKind): number => asked.filter((one) => kind === undefined || one.kind === kind).length,
     /** What the AIs of one kind were given to read, all of them together. */

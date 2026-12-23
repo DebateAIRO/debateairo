@@ -463,6 +463,117 @@ describe("a restart of the server in the middle of a reading", () => {
   });
 });
 
+describe("which kept questions the server opens by itself, with nobody there", () => {
+  /** A pass each minute, as the server makes them; how many readings they took up. */
+  const passes = async (minutes: number): Promise<number> => {
+    let taken = 0;
+    for (let minute = 0; minute < minutes; minute += 1) {
+      later(60_000);
+      const now = await server.resumeTick();
+      // What it kept is written before the clock goes on.
+      if (now > 0) await quiet();
+      taken += now;
+    }
+    return taken;
+  };
+
+  it("never a finished one, however new", async () => {
+    await open();
+    await mount();
+    await ask(A);
+    await until("the paths", () => paths() === 5 && keptHere() && says(CLARIFY_WHEN));
+    await quiet();
+    await leave();
+    const opened = server.opens.length;
+    expect(await passes(30)).toBe(0);
+    expect(server.opens).toHaveLength(opened);
+    expect(bought()).toEqual(ONE_READING);
+  });
+
+  it("a stopped one only while its account is active, consents and has room; deleted, never; and then just once, that one", async () => {
+    await stoppedAfter(2);
+    const [mine] = await copies();
+    const opened = server.opens.length;
+    const { ownerRef, userId } = caller();
+    for (const [why, off, on] of [
+      ["the account closed or frozen", () => { server.owners.clear(); }, () => { server.owners.set(ownerRef, userId); }],
+      ["the consent withdrawn", () => { server.account.consents = false; }, () => { server.account.consents = true; }],
+      ["no room in the allowance", () => { server.account.room = false; }, () => { server.account.room = true; }]
+    ] as const) {
+      off();
+      expect(await passes(10), why).toBe(0);
+      expect(server.opens.length, why).toBe(opened);
+      expect(bought(), why).toEqual(STOPPED);
+      on();
+    }
+    expect(await passes(1)).toBe(1);
+    await quiet();
+    expect(bought()).toEqual({ ...ONE_READING, LIST: 5 + 3 });
+    expect(new Set(server.opens.slice(opened))).toEqual(new Set([mine!.id]));
+    const after = server.opens.length;
+    expect(await passes(20)).toBe(0);
+    expect(server.opens).toHaveLength(after);
+  });
+
+  it("deleted by the person: nothing is opened and nothing asked", async () => {
+    await stoppedAfter(2);
+    for (const one of await copies()) await server.service.remove(caller(), one.id);
+    const opened = server.opens.length;
+    expect(await passes(10)).toBe(0);
+    expect(server.opens).toHaveLength(opened);
+    expect(bought()).toEqual(STOPPED);
+  });
+
+  it("the consent withdrawn, or the account frozen, while the last lists are written with the page closed: the last step is not asked", async () => {
+    for (const off of [() => { server.account.consents = false; }, () => { server.owners.clear(); }]) {
+      await open();
+      server.hold("LIST");
+      await mount();
+      await ask(A);
+      await until("the AIs to be asked", () => server.asked("LIST") === 5 && keptHere() && says(CLARIFY_WHEN));
+      await leave();
+      off();
+      server.letGo("LIST");
+      await quiet();
+      expect(bought()).toEqual(STOPPED);
+      await server.close();
+    }
+  });
+
+  it("no AI to be reached: tried once and not again for a quarter of an hour, nothing spent; then the four that were missing, and never more", async () => {
+    await stoppedAfter(2);
+    for (const kind of ["ANGLES", "LIST", "MERGE", "CLARIFY"] as const) server.outOfReach.add(kind);
+    expect(await passes(17)).toBe(1);
+    expect(server.unanswered()).toBe(3);
+    expect(bought()).toEqual(STOPPED);
+    expect((await copies())[0]!.doc.reading.late_lists).toHaveLength(2);
+    server.outOfReach.clear();
+    expect(await passes(3)).toBe(1);
+    await quiet();
+    expect(bought()).toEqual({ ...ONE_READING, LIST: 5 + 3 });
+    expect((await copies())[0]!.doc.reading.menu).not.toBeNull();
+    expect(await passes(30)).toBe(0);
+    expect(bought()).toEqual({ ...ONE_READING, LIST: 5 + 3 });
+  });
+
+  it("no AI to be reached for hours: three tries in all, and the person's own Next still asks only for what is missing", async () => {
+    await stoppedAfter(2);
+    for (const kind of ["ANGLES", "LIST", "MERGE", "CLARIFY"] as const) server.outOfReach.add(kind);
+    expect(await passes(180)).toBe(3);
+    // Three lists each time, and at the last try the step that puts together the two that are there.
+    expect(server.unanswered()).toBe(3 * 3 + 1);
+    server.outOfReach.clear();
+    expect(await passes(30)).toBe(0);
+    expect(bought()).toEqual(STOPPED);
+    await mount();
+    await until("step 2 again", onStepTwo);
+    await nextAgain();
+    await until("the paths", () => paths() === 5);
+    await quiet();
+    expect(bought()).toEqual({ ...ONE_READING, LIST: 5 + 3 });
+  });
+});
+
 describe("a reload and Pick up ask no AI by themselves; the person's own Next asks only for what is missing", () => {
   for (const [name, comeBack] of WAYS_BACK) {
     it(`${name} after a restart that came when 3 of 7 answers were given, before the server took it up: 0 calls; Next then asks for the 4 that are missing, and the server does not ask again`, async () => {

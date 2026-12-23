@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import type { AskClarifyResponse, SavedQuestionDoc } from "@debateai/contract";
 import { MemorySavedQuestionKeyStore, generateDek } from "../../packages/crypto/src/index.js";
-import { INTERRUPTED_READING, createSavedQuestionService, type SavedQuestionBinding, type SavedQuestionFinished } from "../../apps/api/src/saved-questions/service.js";
+import { STOPPED_READING, createSavedQuestionService, type SavedQuestionBinding, type SavedQuestionFinished } from "../../apps/api/src/saved-questions/service.js";
 import { newStartTryRef, signStartMenu } from "../../apps/api/src/start-step/signing.js";
 import {
   FakeSavedQuestionStore, MemoryUserDekStore, SAVED_ACTIVE, SAVED_OTHER_Q, SAVED_Q, newSavedPerson, newStartStepKey, savedDocOf, savedScopeOf, savedSigner,
@@ -25,7 +25,14 @@ async function world() {
   const store = new FakeSavedQuestionStore(() => new Date());
   const users = new MemoryUserDekStore();
   const reported: string[] = [];
-  const service = createSavedQuestionService({ store, keys: new MemorySavedQuestionKeyStore(users), key: KEY, report: (code) => { reported.push(code); } });
+  const keys = new MemorySavedQuestionKeyStore(users);
+  /** Each use of a question's key: a copy is opened in no other way. */
+  const opens: string[] = [];
+  const load = keys.load.bind(keys);
+  keys.load = async (id, who) => { opens.push(id); return load(id, who); };
+  const server = () => createSavedQuestionService({ store, keys, key: KEY, report: (code) => { reported.push(code); } });
+  /** Two servers side by side, as during an upload: one database, one folder of keys. */
+  const [service, other] = [server(), server()];
   const person = async () => {
     const who: SavedPerson = newSavedPerson();
     await users.store(who.userId, generateDek());
@@ -44,7 +51,7 @@ async function world() {
         lists: nos.map((no) => signs.late(no)), angles: [], ended: true, noneReason: null })
     };
   };
-  return { store, service, reported, person };
+  return { store, keys, opens, service, other, reported, person };
 }
 const ANGLES = [{ angleId: "g1", kind: "OPPOSITE_CASE" as const, label: "The case against", focus: "Why it could be a mistake." }];
 const readingOf = (read: Readonly<{ doc: unknown }>): SavedQuestionDoc["reading"] => (read.doc as SavedQuestionDoc).reading;
@@ -105,7 +112,7 @@ describe("the lists the AIs finished", () => {
     w.store.save = async (...given) => {
       if (first) {
         first = false;
-        await w.service.save(ana.who, id, { revision: 1, doc: { ...now, page: { ...now.page, width: 3 } } }, ana.gate);
+        await w.other.save(ana.who, id, { revision: 1, doc: { ...now, page: { ...now.page, width: 3 } } }, ana.gate);
       }
       return save(...given);
     };
@@ -167,29 +174,149 @@ describe("a page's own save beside what the server keeps", () => {
   });
 });
 
-describe("a reading that stopped with its server", () => {
-  it("is told by the time it was last heard of, taken up by one server and once ever, and never for another person", async () => {
+describe("a reading that stopped before its end", () => {
+  const later = (ms: number): Date => new Date(Date.now() + ms);
+  const QUIET = STOPPED_READING.quietMs + 5_000;
+  const half = (one: Awaited<ReturnType<Awaited<ReturnType<typeof world>>["person"]>>, nos: readonly number[] = [1]) =>
+    ({ ...one.lists(nos), angles: ANGLES, ended: false }) as SavedQuestionFinished;
+  const dueOf = async (w: Awaited<ReturnType<typeof world>>, now: Date) => (await w.service.stopped(now, true)).due.map((one) => one.id);
+
+  it("is told by its mark alone, with no copy opened; it is taken up by one server at a time and never for another person", async () => {
     const w = await world();
     const ana = await w.person();
     const bo = await w.person();
     const id = await ana.keep();
-    const now = Date.now();
-    const at = (ms: number): Date => new Date(now + ms);
-    // A copy kept before the server wrote how far a reading is, is nobody's to take up.
-    expect(await w.service.interrupted(ana.who, at(INTERRUPTED_READING.quietMs + 1_000))).toEqual([]);
-    await w.service.finish(ana.who, ana.binding, { ...ana.lists([1]), angles: ANGLES, ended: false } as SavedQuestionFinished);
-    expect(await w.service.interrupted(ana.who, at(1_000))).toEqual([]);
-    const later = at(INTERRUPTED_READING.quietMs + 5_000);
-    expect(await w.service.interrupted(ana.who, later)).toEqual([id]);
-    expect(await w.service.interrupted(ana.who, at(INTERRUPTED_READING.withinMs + 5_000))).toEqual([]);
-    expect(await w.service.interrupted(bo.who, later)).toEqual([]);
-    expect(await w.service.takeUp(bo.who, bo.binding, id, later)).toBeNull();
-    const both = await Promise.all([w.service.takeUp(ana.who, ana.binding, id, later), w.service.takeUp(ana.who, ana.binding, id, later)]);
+    // A copy whose reading the server has not begun to write has no mark: it is nobody's to take up.
+    expect(await w.service.stopped(later(QUIET), true)).toEqual({ due: [], waiting: false });
+    await w.service.finish(ana.who, ana.binding, half(ana));
+    const opened = w.opens.length;
+    expect(await w.service.stopped(later(1_000), true)).toEqual({ due: [], waiting: true });
+    expect(await w.service.stopped(later(QUIET), true)).toEqual({ due: [{ id, ownerRef: ana.who.ownerRef, tries: 0 }], waiting: true });
+    expect(w.opens).toHaveLength(opened);
+    const both = await Promise.all([w.service.takeUp(ana.who, ana.binding, id, later(QUIET)), w.service.takeUp(ana.who, ana.binding, id, later(QUIET))]);
     expect(both.filter((one) => one !== null)).toEqual([{ readLine: SAVED_Q, readingLevel: "plain", choice: null, clarifyMissing: true }]);
-    expect(await w.service.interrupted(ana.who, at(3 * INTERRUPTED_READING.quietMs))).toEqual([]);
-    // Heard of again after that, it is still never taken up a second time.
-    await w.service.finish(ana.who, ana.binding, { ...ana.lists([1, 2]), angles: ANGLES, ended: false } as SavedQuestionFinished);
-    expect(await w.service.interrupted(ana.who, at(3 * INTERRUPTED_READING.quietMs))).toEqual([]);
+    expect(await dueOf(w, later(3 * STOPPED_READING.againMs))).toEqual([]);
+    // Heard of again after that, it is still taken: a server that stops in the middle of it is not followed by another.
+    await w.service.finish(ana.who, ana.binding, half(ana, [1, 2]));
+    expect(await dueOf(w, later(3 * STOPPED_READING.againMs))).toEqual([]);
+    const bos = await bo.keep();
+    await w.service.finish(bo.who, bo.binding, half(bo));
+    const before = w.opens.length;
+    expect(await w.service.takeUp(ana.who, ana.binding, bos, later(QUIET))).toBeNull();
+    expect(w.opens).toHaveLength(before);
+    expect(await dueOf(w, later(QUIET))).toEqual([bos]);
+  });
+
+  it("after a day the mark goes, and nothing is opened for it", async () => {
+    const w = await world();
+    const ana = await w.person();
+    await ana.keep();
+    await w.service.finish(ana.who, ana.binding, half(ana));
+    const opened = w.opens.length;
+    expect(await w.service.stopped(later(STOPPED_READING.withinMs + 5_000), true)).toEqual({ due: [], waiting: false });
+    expect(await w.keys.listUnfinished()).toEqual([]);
+    expect(w.opens).toHaveLength(opened);
+  });
+
+  it("a finished reading has no mark: not when the server puts the lists together, not when the page saves its own paths, not when no list came", async () => {
+    const menu = (ana: { binding: SavedQuestionBinding }) => ({ menu: NUCLEAR_MENU, ref: signStartMenu(KEY, { ownerScope: ana.binding.ownerScope, questionLine: SAVED_Q,
+      planKey: "premium", settingsVersion: SAVED_ACTIVE, menu: NUCLEAR_MENU }) });
+    for (const way of ["server", "page", "none"] as const) {
+      const w = await world();
+      const ana = await w.person();
+      const id = await ana.keep();
+      await w.service.finish(ana.who, ana.binding, way === "none" ? { ...half(ana, []) } as SavedQuestionFinished : half(ana));
+      expect(await w.keys.listUnfinished(), way).toHaveLength(1);
+      if (way === "server") {
+        await w.service.finish(ana.who, ana.binding, { kind: "MENU", readLine: SAVED_Q, readingLevel: "plain", checkRef: ana.signs.check({ tryRef: TRY }), menu: menu(ana) });
+      } else if (way === "none") {
+        await w.service.finish(ana.who, ana.binding, { ...half(ana, []), ended: true, noneReason: "NO_LISTS" } as SavedQuestionFinished);
+      } else {
+        const { doc, revision } = await ana.read(id) as { doc: SavedQuestionDoc; revision: number };
+        const { unfinished: _server, ...reading } = doc.reading;
+        // Refused first (another revision): the mark is still there, as the copy still is unfinished.
+        await expect(w.service.save(ana.who, id, { revision: 1, doc: { ...doc, reading: { ...reading, menu: menu(ana), late_lists: [], end: "READY" } } }, ana.gate)).rejects.toThrow("SAVED_QUESTION_REVISION");
+        expect(await w.keys.listUnfinished()).toHaveLength(1);
+        await w.service.save(ana.who, id, { revision, doc: { ...doc, reading: { ...reading, menu: menu(ana), late_lists: [], end: "READY" } } }, ana.gate);
+      }
+      expect(await w.keys.listUnfinished(), way).toEqual([]);
+      const opened = w.opens.length;
+      expect(await w.service.stopped(later(QUIET), true), way).toEqual({ due: [], waiting: false });
+      expect(await w.service.takeUp(ana.who, ana.binding, id, later(QUIET)), way).toBeNull();
+      expect(w.opens.length, way).toBe(opened);
+    }
+  });
+
+  it("deleted, it has no mark and nothing is opened, also when it is deleted between the look and the taking up", async () => {
+    const w = await world();
+    const ana = await w.person();
+    const id = await ana.keep();
+    await w.service.finish(ana.who, ana.binding, half(ana));
+    expect(await dueOf(w, later(QUIET))).toEqual([id]);
+    await w.service.remove(ana.who, id);
+    const opened = w.opens.length;
+    expect(await w.service.takeUp(ana.who, ana.binding, id, later(QUIET))).toBeNull();
+    expect(await w.service.stopped(later(QUIET), true)).toEqual({ due: [], waiting: false });
+    await w.service.takenUp({ id, ownerRef: ana.who.ownerRef, tries: 0 }, "AGAIN", new Date());
+    expect(await w.keys.listUnfinished()).toEqual([]);
+    expect(w.opens).toHaveLength(opened);
+  });
+
+  it("read on another plan than today's, or signed for another person: not taken up, and not opened a second time", async () => {
+    for (const over of [{ planKey: "plus" as const }, { ownerScope: "owner:someone-else" }]) {
+      const w = await world();
+      const ana = await w.person();
+      const id = await ana.keep();
+      await w.service.finish(ana.who, ana.binding, half(ana));
+      const opened = w.opens.length;
+      expect(await w.service.takeUp(ana.who, { ...ana.binding, ...over }, id, later(QUIET))).toBeNull();
+      expect(w.opens).toHaveLength(opened + 1);
+      expect(await w.service.stopped(later(QUIET), true)).toEqual({ due: [], waiting: false });
+    }
+  });
+
+  it("with no AI to be reached it comes back later and later, three times in all; once an AI answered, never", async () => {
+    const w = await world();
+    const ana = await w.person();
+    const id = await ana.keep();
+    await w.service.finish(ana.who, ana.binding, half(ana));
+    let now = Date.now() + QUIET;
+    for (const tries of [0, 1, 2]) {
+      const [due] = (await w.service.stopped(new Date(now), true)).due;
+      expect(due).toEqual({ id, ownerRef: ana.who.ownerRef, tries });
+      expect(await w.service.takeUp(ana.who, ana.binding, id, new Date(now))).not.toBeNull();
+      await w.service.takenUp(due!, "AGAIN", new Date(now));
+      expect(await dueOf(w, new Date(now + STOPPED_READING.againMs - 1_000))).toEqual([]);
+      now += STOPPED_READING.againMs;
+    }
+    expect(await w.service.stopped(new Date(now), true)).toEqual({ due: [], waiting: false });
+
+    const other = await world();
+    const bo = await other.person();
+    const bos = await bo.keep();
+    await other.service.finish(bo.who, bo.binding, half(bo));
+    expect(await other.service.takeUp(bo.who, bo.binding, bos, later(QUIET))).not.toBeNull();
+    await other.service.takenUp({ id: bos, ownerRef: bo.who.ownerRef, tries: 0 }, "OVER", later(QUIET));
+    expect(await other.service.stopped(later(2 * STOPPED_READING.againMs), true)).toEqual({ due: [], waiting: false });
+  });
+
+  it("with no mark there is nothing to look at: the marks are read again only when this process made one, or is told to look", async () => {
+    const w = await world();
+    const ana = await w.person();
+    let looks = 0;
+    const list = w.keys.listUnfinished.bind(w.keys);
+    w.keys.listUnfinished = async () => { looks += 1; return list(); };
+    await w.service.stopped(new Date(), false);
+    await w.service.stopped(new Date(), false);
+    expect(looks).toBe(1);
+    await w.service.stopped(new Date(), true);
+    expect(looks).toBe(2);
+    await ana.keep();
+    await w.service.finish(ana.who, ana.binding, half(ana));
+    for (const times of [3, 4]) {
+      expect((await w.service.stopped(new Date(), false)).waiting).toBe(true);
+      expect(looks).toBe(times);
+    }
   });
 });
 

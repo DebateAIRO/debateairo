@@ -122,9 +122,9 @@ describe("side-by-side C7 the API's background loops run only on the current rel
     expect(main).toContain("carryOnLoop = everyWholeMinute(gatedTrigger(releaseWatcher, triggerCarryOn));");
     expect(main).toContain("const triggerCarryOn = createSingleFlightErasureReconciler(async () => { await api.carryOnTick(); }, () => console.error(\"[CARRY_ON_TICK_PENDING]\"));");
     expect(main).toContain("api.addHook(\"onClose\",async () => carryOnLoop?.stop());");
-    // The readings before Start that stopped with their server: the same tick, only for a while after the release becomes current.
+    // The readings before Start that stopped before their end: the same tick.
     expect(main).toContain("startResumeLoop = everyWholeMinute(gatedTrigger(releaseWatcher, triggerStartResume));");
-    expect(main).toContain("if (Date.now() < startResumeUntil) await api.startResumeTick();");
+    expect(main).toContain("const triggerStartResume = createSingleFlightErasureReconciler(async () => { await api.startResumeTick(); }, () => console.error(\"[START_RESUME_TICK_PENDING]\"));");
     expect(main).toContain("api.addHook(\"onClose\",async () => startResumeLoop?.stop());");
   });
 

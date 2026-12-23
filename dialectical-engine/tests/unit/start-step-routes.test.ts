@@ -80,7 +80,7 @@ function portOf(key: StartStepKey, script: Script = {}): Readonly<{ port: StartS
       emit({ event: "list", data: { list: signedList(key, 1) } });
       emit({ event: "end", data: { reason: "DONE" } });
     },
-    resume: async () => undefined,
+    resume: async () => "LEFT" as const,
     copyMade: () => undefined,
     async merge(input: StartMergeInput, signal: AbortSignal) {
       seen.merges.push(input);
