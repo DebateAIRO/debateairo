@@ -90,6 +90,15 @@ export function pricingPlace(input: Readonly<{
   return Object.freeze({ country, status: PRICED_REGION_COUNTRIES.has(country) ? "TAX_AT_PAYMENT" as const : "READY" as const });
 }
 
+/** Which of `pricingPlace`'s sources named the country, in its order. */
+export function pricingCountrySource(input: Readonly<{
+  geo: GeoLookup | undefined; ip: string; country: string | undefined; accountCountry?: string | null;
+}>): "CHOSEN" | "ACCOUNT" | "CONNECTION" | "DEFAULT" {
+  if (input.country !== undefined) return "CHOSEN";
+  if (input.accountCountry != null) return "ACCOUNT";
+  return connectionCountry({ geo: input.geo, ip: input.ip }) !== null ? "CONNECTION" : "DEFAULT";
+}
+
 /**
  * Spec 2026-10-05 §2.16.1: the currency a visitor's connection pays in; a connection in no known country pays in the
  * rule's default.

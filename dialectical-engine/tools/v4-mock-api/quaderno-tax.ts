@@ -34,7 +34,9 @@ export function quadernoPricing(o: Readonly<{
     // The development register's tax code (billing-policy.ts), as the API's quote sends it.
     policy: { taxCode: "saas" },
     audit: (event, fields) => o.log?.(`${JSON.stringify({ mock: event, ...fields })}\n`),
-    clock: () => new Date()
+    clock: () => new Date(),
+    // The mock closes no country for payment, so every country the page offers may be asked once.
+    questionsADay: 1_000
   });
   return async (place) => {
     const read = await reader.read(place);
