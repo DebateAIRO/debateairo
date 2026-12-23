@@ -188,6 +188,53 @@ describe("the last one left", () => {
   });
 });
 
+describe("no check closes the gate, whatever its answer cannot show yet", () => {
+  /** A gate's state as its server gives it: one answer is used for a second. */
+  function keptASecond(): (gate: string) => Promise<ReturnType<typeof gateStateFor>> {
+    let kept: { at: number; state: Promise<ReturnType<typeof gateStateFor>> } | null = null;
+    return (gate) => {
+      if (kept === null || Date.now() - kept.at >= 1_000) kept = { at: Date.now(), state: gates.readNow(gate) };
+      return kept.state;
+    };
+  }
+  /** Debates at once whose checks nobody can be reached for, each asked down its list; every one of them ends. */
+  async function allLost(over: { debates: number; down: string; readGate: Parameters<typeof createOwnCompanyChecks>[0]["readGate"] }) {
+    const { debate, ask, sent } = world(new Set(over.down), { readGate: over.readGate });
+    await Promise.all(Array.from({ length: over.debates }, async () => {
+      const one = debate("AB");
+      for (let n = 0; n < 6; n += 1) for (const ref of ["B", "A"]) if (await ask(one, ref, check("A")) === "ANSWERED") break;
+      for (let n = 0; n < 3; n += 1) for (const ref of ["B", "A"]) if (await ask(one, ref, answer("A")) === "ANSWERED") break;
+    }));
+    return { lost: sent.filter((ref) => over.down.includes(ref)).length, now: await gates.figures("deepinfra") };
+  }
+
+  it("three debates, both models out of reach, the gate's answer up to a second old: it stays open", async () => {
+    const { lost, now } = await allLost({ debates: 3, down: "AB", readGate: keptASecond() });
+    expect(lost).toBeGreaterThan(0);
+    expect(now).toMatchObject({ state: "active" });
+    expect(now.count).toBeLessThanOrEqual(4);
+  }, 60_000);
+
+  it("eight debates at once, the first check of each lost: they do not all leave on one look at the gate", async () => {
+    const { lost, now } = await allLost({ debates: 8, down: "B", readGate: keptASecond() });
+    expect(lost).toBeGreaterThan(0);
+    expect(now).toMatchObject({ state: "active", count: 0 });
+  }, 60_000);
+
+  it("a gate that cannot be read: what was lost here is its count, and an answer clears it", async () => {
+    const unread = () => Promise.reject(new Error("no answer"));
+    const { lost, now } = await allLost({ debates: 3, down: "AB", readGate: unread });
+    expect([lost, now.state, now.count]).toEqual([4, "active", 4]);
+    gates.close();
+    const down = new Set(["A"]);
+    const { debate, ask } = world(down, { readGate: unread });
+    for (let n = 0; n < 4; n += 1) expect(await ask(debate("A"), "A", OTHER_CALL)).toBe("NOT_REACHED");
+    expect(await ask(debate("A"), "A", check("A"))).toBe("NOT_SENT");
+    down.clear();
+    expect([await ask(debate("A"), "A", OTHER_CALL), await ask(debate("A"), "A", check("A"))]).toEqual(["ANSWERED", "ANSWERED"]);
+  }, 60_000);
+});
+
 describe("how fast the checks leave", () => {
   const TURN = 7_000;
   const after = (ms: number) => new Promise<void>((done) => { setTimeout(done, ms); });

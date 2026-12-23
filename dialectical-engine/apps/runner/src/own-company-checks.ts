@@ -10,7 +10,9 @@
  *    answered in between, answers other calls only: it is asked for no more checks in that debate.
  *  - BY THE LAST ONE LEFT, which nobody stands behind, keeps its one resend after a minute. The checks that fail in the same minute, in
  *    every debate, wait for that ONE resend. When it is not delivered either, that model is asked for no check until it answered a call.
- *  - is not sent, first or again, when the gate counts so many that this one could close it.
+ *  - is not sent, first or again, when the gate counts so many that this one could close it. The gate's own answer may be a second old, so
+ *    the undelivered calls it cannot show yet and the checks under way at that gate, of every debate here, are counted with it. While they
+ *    make too many, the check waits until they are settled and looks again. When the gate cannot be read, what was lost here is the count.
  *  - BY A MODEL THAT HAS NOT YET ANSWERED one goes first, alone; the debate's others of that model and kind wait, holding no place among
  *    the debate's calls. Once it answered, or has been under way for a turn's seconds (`callTurns`) without news, they leave as every
  *    other call does, under the call lane's limits alone, as long as the gate counts nothing. The gate counts calls that were under way
@@ -39,6 +41,8 @@ export const CHECK_NOT_SENT_LEDGER_REF = "CHECK_NOT_SENT_NOT_ON_LEDGER" as const
 const RESEND_AFTER_MS = 60_000;
 /** The undelivered calls in a row that close a gate (UNSENT_HALT_STREAK in packages/providers/ops/preview_budget_authority.py). */
 const GATE_CLOSES_AT = 5;
+/** Checks of another model's words that may be under way one by one at a gate, of every debate: were they all lost, the writer's own model could still be asked. */
+const OTHERS_WORDS_AT_ONCE = 2;
 /** A gate's state answer may be this old (its server reuses one for a second), so it may not count a failure just met. */
 const STATE_ANSWER_MAX_AGE_MS = 1_100;
 /** How long a model that could not be reached is left out of the checks when nothing of it answers in between. */
@@ -83,6 +87,17 @@ interface FirstAlone {
   release: () => void;
 }
 
+/** What this runner knows of a gate before the gate's own answer shows it. */
+interface GateNews {
+  /** The calls that could not be delivered since something was answered there; `fresh` while the gate's answer may not count one yet. */
+  losses: { fresh: boolean }[];
+  /** The checks under way that left one by one; `young` for a turn's seconds. */
+  readonly underWay: Set<{ young: boolean }>;
+  /** Settles at the next change of either; then there is a new one. */
+  changed: Promise<void>;
+  tell: () => void;
+}
+
 function notSent(providerRef: string): ProviderCallFailedError {
   return new ProviderCallFailedError(new TypedDomainError(CHECK_NOT_SENT, `${providerRef} is not asked to check: its company could not be reached`),
     0, "FAILED", CHECK_NOT_SENT_LEDGER_REF);
@@ -90,7 +105,7 @@ function notSent(providerRef: string): ProviderCallFailedError {
 
 export function createOwnCompanyChecks(input: Readonly<{
   subjects: CallSubjectResolver;
-  /** Reads a gate (`createPreviewGateStateRpcPort(...).state`). One that cannot be read holds no check back: only a count it gave does. */
+  /** Reads a gate (`createPreviewGateStateRpcPort(...).state`). While it cannot be read, the calls lost here since the last answer are its count. */
   readGate: (gate: string) => Promise<PreviewGateState>;
   sleep?: (milliseconds: number) => Promise<void>;
   now?: () => number;
@@ -108,7 +123,54 @@ export function createOwnCompanyChecks(input: Readonly<{
   /** By model, the one resend under way; it settles when that ended. */
   const resends = new Map<string, Promise<void>>();
   const unreached = (model: string): boolean => now() - (unreachedAt.get(model) ?? Number.NEGATIVE_INFINITY) < UNREACHED_FOR_MS;
-  const missed = (gate: string | null): void => { if (gate !== null) gateMissedAt.set(gate, now()); };
+  const newsByGate = new Map<string, GateNews>();
+  const newsOf = (gate: string): GateNews => {
+    const kept = newsByGate.get(gate);
+    if (kept !== undefined) return kept;
+    const made: GateNews = { losses: [], underWay: new Set(), changed: Promise.resolve(), tell: () => undefined };
+    newsByGate.set(gate, made);
+    expectChange(made);
+    return made;
+  };
+  const expectChange = (news: GateNews): void => { news.changed = new Promise<void>((resolve) => { news.tell = resolve; }); };
+  const tellChange = (news: GateNews): void => { const tell = news.tell; expectChange(news); tell(); };
+  const missed = (gate: string | null): void => {
+    if (gate === null) return;
+    gateMissedAt.set(gate, now());
+    const news = newsOf(gate);
+    const loss = { fresh: true };
+    news.losses.push(loss);
+    setTimeout(() => { loss.fresh = false; tellChange(news); }, STATE_ANSWER_MAX_AGE_MS).unref();
+  };
+  const stateOf = (gate: string): Promise<PreviewGateState | null> => input.readGate(gate).catch(() => null);
+  /**
+   * A place for one more check at a gate, or null when it is not to be sent. A check of the writer's own model must not be the call that
+   * closes the gate; one of another model's words is sent only to an open gate that counts nothing. The one that got a place gives it back
+   * when it ended. `together`: one of those that leave together, which take no place while nothing is lost.
+   */
+  const placeAt = async (gate: string, together: boolean, turnMs: number, ownWords = true): Promise<(() => void) | null> => {
+    const room = ownWords ? GATE_CLOSES_AT - 1 : OTHERS_WORDS_AT_ONCE;
+    const news = newsOf(gate);
+    for (;;) {
+      const freshBefore = news.losses.filter((loss) => loss.fresh);
+      const state = await stateOf(gate);
+      if (state !== null && !ownWords && !gateTakesCalls(gate, state)) return null;
+      const unseen = news.losses.filter((loss) => loss.fresh || freshBefore.includes(loss));
+      const lost = (state === null ? news.losses.length - unseen.length : state.counts.unsent_streak) + unseen.length;
+      if (together && lost === 0) return () => undefined;
+      const underWay = [...news.underWay].filter((one) => lost > 0 || one.young).length;
+      if (lost + underWay < room) {
+        const mine = { young: true };
+        news.underWay.add(mine);
+        const aged = setTimeout(() => { mine.young = false; tellChange(news); }, turnMs);
+        aged.unref();
+        return () => { clearTimeout(aged); news.underWay.delete(mine); tellChange(news); };
+      }
+      if (unseen.length === 0 && underWay === 0) return null;
+      // One that settled while the gate was read has told its change already: the next look counts it.
+      if (unseen.every((loss) => loss.fresh)) await news.changed;
+    }
+  };
 
   const ofDebate = (checkOf: (request: ProviderCallRequest) => OwnCheck | null): CompanyChecksOfDebate => {
     const turns = callTurns();
@@ -149,6 +211,7 @@ export function createOwnCompanyChecks(input: Readonly<{
         const answered = (): void => {
           unreachedAt.delete(model);
           answers.set(model, answersOf(model) + 1);
+          if (gate !== null) { const news = newsOf(gate); news.losses = []; tellChange(news); }
           if (check !== null) missedHere.delete(model);
           leaveTogether(mine);
         };
@@ -164,45 +227,52 @@ export function createOwnCompanyChecks(input: Readonly<{
           clearTimeout(noNews);
         }
       };
-      const stateNow = (): Promise<PreviewGateState | null> => input.readGate(gate!).catch(() => null);
-      const couldCloseTheGate = async (): Promise<boolean> => ((await stateNow())?.counts.unsent_streak ?? 0) >= GATE_CLOSES_AT - 1;
-      const withSomebodyBehind = async (request: ProviderCallRequest, check: OwnCheck, ownWords: boolean): Promise<ProviderCallResult> => {
-        const assertAskable = (): void => {
-          if (out(model) || (!ownWords && now() - (gateMissedAt.get(gate!) ?? Number.NEGATIVE_INFINITY) < STATE_ANSWER_MAX_AGE_MS)) throw notSent(providerRef);
-        };
-        assertAskable();
-        if (ownWords) {
-          if (await couldCloseTheGate()) throw notSent(providerRef);
-        } else {
-          const state = await stateNow();
-          if (state !== null && !gateTakesCalls(gate!, state)) throw notSent(providerRef);
-        }
-        assertAskable();
-        const leftAt = moment += 1;
+      /** Sends a check that has a place at the gate, and gives the place back when it ended. */
+      const sendIn = async (place: () => void, request: ProviderCallRequest, check: OwnCheck): Promise<ProviderCallResult> => {
         try {
           return await send(request, check);
+        } finally {
+          place();
+        }
+      };
+      const withSomebodyBehind = async (request: ProviderCallRequest, check: OwnCheck, ownWords: boolean, together: boolean): Promise<ProviderCallResult> => {
+        const askable = (): boolean =>
+          !out(model) && (ownWords || now() - (gateMissedAt.get(gate!) ?? Number.NEGATIVE_INFINITY) >= STATE_ANSWER_MAX_AGE_MS);
+        if (!askable()) throw notSent(providerRef);
+        const place = await placeAt(gate!, together, turns.turnMs, ownWords);
+        if (place === null) throw notSent(providerRef);
+        if (!askable()) { place(); throw notSent(providerRef); }
+        const leftAt = moment += 1;
+        try {
+          return await sendIn(place, request, check);
         } catch (error) {
           if (providerCallGateUnsent(error)) missedCheck(model, leftAt);
           throw error;
         }
       };
-      const byTheLastLeft = async (request: ProviderCallRequest, check: OwnCheck): Promise<ProviderCallResult> => {
+      const byTheLastLeft = async (request: ProviderCallRequest, check: OwnCheck, together: boolean): Promise<ProviderCallResult> => {
         await resends.get(model);
-        if (unreached(model) || await couldCloseTheGate()) throw notSent(providerRef);
-        return send(request, check).catch(async (error: unknown) => {
+        const place = await placeAt(gate!, together, turns.turnMs);
+        if (place === null) throw notSent(providerRef);
+        if (unreached(model)) { place(); throw notSent(providerRef); }
+        return sendIn(place, request, check).catch(async (error: unknown) => {
           if (!providerCallGateUnsent(error)) throw error;
+          const sendAgain = async (): Promise<ProviderCallResult> => {
+            const again = await placeAt(gate!, false, turns.turnMs);
+            if (again === null) throw error;
+            return sendIn(again, request, check);
+          };
           const underWay = resends.get(model);
           if (underWay !== undefined) {
             await underWay;
             if (unreached(model)) throw error;
-            return send(request, check);
+            return sendAgain();
           }
           let ended = (): void => undefined;
           resends.set(model, new Promise<void>((resolve) => { ended = resolve; }));
           try {
             await sleep(RESEND_AFTER_MS);
-            if (await couldCloseTheGate()) throw error;
-            return await send(request, check);
+            return await sendAgain();
           } finally {
             resends.delete(model);
             ended();
@@ -213,14 +283,15 @@ export function createOwnCompanyChecks(input: Readonly<{
         const check = checkOf(request);
         if (check === null || gate === null) return send(request, null);
         const mine = firsts.get(firstsKey(model, check));
-        const nothingCounted = mine?.together === true && (await stateNow())?.counts.unsent_streak === 0;
-        const over = nothingCounted && mine?.together === true ? (): void => undefined : await turns.take(gate);
+        const nothingCounted = mine?.together === true && (await stateOf(gate))?.counts.unsent_streak === 0;
+        const together = nothingCounted && mine?.together === true;
+        const over = together ? (): void => undefined : await turns.take(gate);
         const once = Object.freeze({ ...request, undeliveredOnce: true as const });
         try {
           const writersModel = subjectOf(check.writerRef).model;
           const ownWords = model === writersModel;
           const last = ownWords ? check.writerIsLast || ![...models].some((other) => other !== model && !out(other)) : out(writersModel);
-          return await (last ? byTheLastLeft(once, check) : withSomebodyBehind(once, check, ownWords));
+          return await (last ? byTheLastLeft(once, check, together) : withSomebodyBehind(once, check, ownWords, together));
         } finally {
           over();
         }
