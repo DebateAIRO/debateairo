@@ -443,6 +443,30 @@ describe("the page still reads its answers", () => {
     expect(web.loads()).toBe(1);
   });
 
+  it("shown again with words the page keeps: they are saved, and it loads once the save is answered", async () => {
+    const heads = globalThis.fetch;
+    const sent: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (address: string, init?: RequestInit) => {
+      if (init?.method === "HEAD") return heads(address, init);
+      sent.push(address);
+      await new Promise((next) => { setTimeout(next, 300); });
+      return new Response(new ReadableStream({ start: (whole) => { setTimeout(() => whole.close(), 300); } }));
+    }));
+    function Kept() {
+      load.useWordsKeptForNewVersion(true, () => new Set(["Why not trams?"]), async () => (await window.fetch("/kept", { method: "PUT" })).ok);
+      return <textarea defaultValue="Why not trams?" />;
+    }
+    await open(<Kept />);
+    await act(async () => { watch.noteReleaseHeader(releaseOf(NEW_CODE)); });
+    await wait(1);
+    await act(showTab);
+    await wait(500);
+    expect(web.loads()).toBe(0);
+    await wait(500);
+    expect(sent).toEqual(["/kept"]);
+    expect(web.loads()).toBe(1);
+  });
+
   it("shown again with typed words: nothing, and nothing is said", async () => {
     await open(<textarea defaultValue="Why not trams?" />);
     await act(async () => { watch.noteReleaseHeader(releaseOf(NEW_CODE)); });

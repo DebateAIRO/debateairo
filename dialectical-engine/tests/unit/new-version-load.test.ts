@@ -32,6 +32,7 @@ let answerMs: number;
 /** How long the page's own requests still take, and how long what the page keeps takes to be saved. */
 let settleMs: number;
 let keepMs: number;
+let keeps: number;
 /** What `busy` was asked: whether the tab was shown a moment ago. */
 let askedAsShown: boolean[];
 
@@ -48,7 +49,7 @@ async function open(build: string): Promise<void> {
     ask: async () => { asked += 1; if (answerMs > 0) await new Promise((done) => { setTimeout(done, answerMs); }); if (site === null) throw new Error("offline"); return site; },
     busy: (shown) => { askedAsShown.push(shown); return busy; },
     holdsOnLeaving: () => holds,
-    keep: async () => { if (keepMs > 0) await new Promise((done) => { setTimeout(done, keepMs); }); return kept; },
+    keep: async () => { keeps += 1; if (keepMs > 0) await new Promise((done) => { setTimeout(done, keepMs); }); return kept; },
     settled: async () => { if (settleMs > 0) await new Promise((done) => { setTimeout(done, settleMs); }); },
     loadedFor: () => marker, rememberLoad: (code) => { marker = code; },
     load: () => { loads.push(site ?? "?"); },
@@ -60,7 +61,7 @@ const wait = (ms: number): Promise<unknown> => vi.advanceTimersByTimeAsync(ms);
 
 beforeEach(async () => {
   vi.useFakeTimers();
-  site = A; marker = null; busy = false; holds = false; kept = true; loads = []; asked = 0; answerMs = 0; settleMs = 0; keepMs = 0; askedAsShown = [];
+  site = A; marker = null; busy = false; holds = false; kept = true; loads = []; asked = 0; answerMs = 0; settleMs = 0; keepMs = 0; keeps = 0; askedAsShown = [];
   // In the middle of the spread: each wait is exactly the one named.
   vi.spyOn(Math, "random").mockReturnValue(0.5);
   await open(A);
@@ -181,7 +182,7 @@ describe("a read was refused", () => {
       watch.announceNewerVersion("UNREADABLE");
       await wait(1);
       let waited = 0;
-      while (asked < 2) { await wait(100); waited += 100; }
+      while (asked < 2 && waited < 60_000) { await wait(100); waited += 100; }
       at.push(waited);
     }
     expect(at[0]).toBeLessThan(8_000);
@@ -231,17 +232,35 @@ describe("a read was refused", () => {
     expect(loads).toEqual([B]);
   });
 
+  it("while the page's requests take long, the looks do not pile up: what it keeps is saved once", async () => {
+    site = B; settleMs = 5_000; kept = false;
+    watch.announceNewerVersion("UNREADABLE");
+    await wait(5_000 + module.WAITING_LOOK_MS);
+    expect(keeps).toBe(1);
+  });
+
   it("a watch that was stopped loads nothing and asks nothing more", async () => {
     settleMs = 500;
     site = B;
     watch.announceNewerVersion("UNREADABLE");
     await wait(1);
     loader!.stop();
-    const before = asked;
+    let before = asked;
     await wait(60 * 60_000);
     expect(loads).toEqual([]);
     expect(asked).toBe(before);
     expect(loader!.leaving()).toBe(false);
+    // Stopped while the website is being asked again.
+    await open(A);
+    site = null;
+    watch.announceNewerVersion("UNREADABLE");
+    await wait(module.SITE_ASK_SOON_MS[0] - 100);
+    answerMs = 500;
+    await wait(200);
+    loader!.stop();
+    before = asked;
+    await wait(60 * 60_000);
+    expect(asked).toBe(before);
   });
 
   it("only the tab shown a moment ago is taken as not being read", async () => {

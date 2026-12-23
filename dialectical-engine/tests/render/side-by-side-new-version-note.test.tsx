@@ -82,6 +82,9 @@ describe("NewVersionNote", () => {
     watch.announceNewerVersion("MADE_BY_NEWER");
     await mount(<NewVersionNote />);
     expect(container.textContent).toContain(MADE_BY_NEWER);
+    // The newer version serves again: the page is about to load it, and the line has nothing more to say.
+    await act(async () => { watch.announceNewerVersion("NEWER_BUILD"); });
+    expect(container.innerHTML).toBe("");
   });
 
   it("renders nothing on the server, so the first paint matches every page", async () => {

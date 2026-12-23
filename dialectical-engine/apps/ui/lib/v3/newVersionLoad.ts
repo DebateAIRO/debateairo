@@ -112,7 +112,7 @@ export function createVersionLoader(around: VersionSurroundings): VersionLoader 
       if (!may()) return;
       await around.settled(OWN_READS_MS);
       if (around.now() - askedAt > ANSWER_FRESH_MS) await ask();
-      if (!may() || !await around.keep()) return;
+      if (!await around.keep()) return;
       // The save's own request, a moment after its answer.
       await around.settled(WAITING_LOOK_MS);
       if (!may()) return;
