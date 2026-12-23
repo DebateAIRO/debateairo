@@ -67,7 +67,6 @@
   "legal.providers.retentionNetopia": "NETOPIA, Visa and Mastercard are names; keep them. Facts NETOPIA gave us in writing and in its notice for payers: keep every number (5 years, the first 6 and last 4 digits), add nothing.",
   "legal.archive.textId": "{id} is the first 12 characters of the text's fingerprint (letters a–f and digits); copy it unchanged.",
   "legal.archive.title": "{version} is a document version number such as 2.0; keep it as a number.",
-  "chrome.release.reload": "A button that reloads the page (the browser's reload). Use the usual short word for reloading or refreshing a page.",
   "chrome.release.madeByNewer": "Shown instead of something (a public debate, a report) this version of the website cannot display, because a newer version made it and that version is not serving at the moment. The page shows it by itself once the newer version is back; do not ask the person to do anything. 'Site' means this website.",
   "chrome.release.updated": "Never shown: read aloud by a screen reader after the page loaded a new version of this website by itself, so the person knows why it started again. 'Site' means this website. Keep it very short.",
   "runFailure.CHOICE_GONE": "Shown for a question that waited in line while the website was updated; one of the options the person picked (for example an AI model) is no longer offered. 'Site' means this website. 'Quota' is the person's plan quota of debates, not money: say it did not count against it. Use the same word for 'quota' as the rest of the catalogue.",

@@ -73,7 +73,6 @@
   "chrome.footer.consumerProtection": "Forbrugerbeskyttelse",
   "chrome.footer.madeIn": "Lavet med {heart} i Rumænien {flag}",
   "chrome.footer.madeInSpoken": "Lavet med kærlighed i Rumænien",
-  "chrome.release.reload": "Genindlæs",
   "chrome.release.madeByNewer": "This was made by a newer version of the site. It appears here as soon as that version is back.",
   "chrome.release.updated": "The site was updated.",
   "chrome.newPasskey.label": "Ny adgangsnøgle",

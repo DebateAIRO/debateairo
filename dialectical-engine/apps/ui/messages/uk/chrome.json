@@ -73,7 +73,6 @@
   "chrome.footer.consumerProtection": "Захист прав споживачів",
   "chrome.footer.madeIn": "Зроблено з {heart} у Румунії {flag}",
   "chrome.footer.madeInSpoken": "Зроблено з любов’ю в Румунії",
-  "chrome.release.reload": "Перезавантажити",
   "chrome.release.madeByNewer": "This was made by a newer version of the site. It appears here as soon as that version is back.",
   "chrome.release.updated": "The site was updated.",
   "chrome.newPasskey.label": "Новий ключ доступу",

@@ -73,7 +73,6 @@
   "chrome.footer.consumerProtection": "Bảo vệ người tiêu dùng",
   "chrome.footer.madeIn": "Được tạo ra với {heart} tại Romania {flag}",
   "chrome.footer.madeInSpoken": "Được tạo ra với tình yêu tại Romania",
-  "chrome.release.reload": "Tải lại",
   "chrome.release.madeByNewer": "This was made by a newer version of the site. It appears here as soon as that version is back.",
   "chrome.release.updated": "The site was updated.",
   "chrome.newPasskey.label": "Khóa truy cập mới",

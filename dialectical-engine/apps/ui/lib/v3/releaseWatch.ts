@@ -53,16 +53,17 @@ export function noteReleaseHeader(value: string | null): void {
   announceNewerVersion("NEWER_BUILD");
 }
 
-/** Something a newer release made was asked for, and the page has not said so in its own place. */
-let unsaid = false;
+/** The address of the page that asked for something a newer release made, and has not said so in its own place. */
+let unsaidAt: string | null = null;
+const address = (): string => typeof window === "undefined" ? "" : window.location.pathname;
 
 /**
  * Another build serves, and the server refuses what this page asks for as made by a newer one: together, UNREADABLE. `saidInPage`: the
  * page's own content already says that a newer release made it, so no line above the page is to say it again.
  */
 export function announceNewerVersion(next: NewerVersionReason, saidInPage = false): void {
-  const more = next === "MADE_BY_NEWER" && !saidInPage && !unsaid;
-  if (more) unsaid = true;
+  const more = next === "MADE_BY_NEWER" && !saidInPage && unsaidAt !== address();
+  if (more) unsaidAt = address();
   if ((reason === next && !more) || reason === "UNREADABLE") return;
   reason = reason === null || reason === next ? next : "UNREADABLE";
   for (const listener of [...listeners]) listener(reason);
@@ -72,9 +73,9 @@ export function newerVersionReason(): NewerVersionReason | null {
   return reason;
 }
 
-/** Whether the line for something a newer release made is to be drawn above the page. */
-export function madeByNewerUnsaid(): boolean {
-  return reason === "MADE_BY_NEWER" && unsaid;
+/** The page above which the line for something a newer release made is to be drawn; null: none. */
+export function madeByNewerUnsaidAt(): string | null {
+  return reason === "MADE_BY_NEWER" ? unsaidAt : null;
 }
 
 /** Calls `listener` with each new reason; returns the unsubscribe function. */

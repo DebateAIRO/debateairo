@@ -73,7 +73,6 @@
   "chrome.footer.consumerProtection": "Verbraucherschutz",
   "chrome.footer.madeIn": "Mit {heart} in Rumänien entwickelt {flag}",
   "chrome.footer.madeInSpoken": "Mit Liebe in Rumänien entwickelt",
-  "chrome.release.reload": "Neu laden",
   "chrome.release.madeByNewer": "This was made by a newer version of the site. It appears here as soon as that version is back.",
   "chrome.release.updated": "The site was updated.",
   "chrome.newPasskey.label": "Neuer Passkey",

@@ -73,7 +73,6 @@
   "chrome.footer.consumerProtection": "消費者保護",
   "chrome.footer.madeIn": "ルーマニアで{heart}を込めて制作 {flag}",
   "chrome.footer.madeInSpoken": "ルーマニアで愛を込めて制作",
-  "chrome.release.reload": "再読み込み",
   "chrome.release.madeByNewer": "This was made by a newer version of the site. It appears here as soon as that version is back.",
   "chrome.release.updated": "The site was updated.",
   "chrome.newPasskey.label": "新しいパスキー",

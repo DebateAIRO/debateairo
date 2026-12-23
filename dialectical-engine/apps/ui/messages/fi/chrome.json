@@ -73,7 +73,6 @@
   "chrome.footer.consumerProtection": "Kuluttajansuoja",
   "chrome.footer.madeIn": "Tehty {heart} Romaniassa {flag}",
   "chrome.footer.madeInSpoken": "Tehty rakkaudella Romaniassa",
-  "chrome.release.reload": "Lataa uudelleen",
   "chrome.release.madeByNewer": "This was made by a newer version of the site. It appears here as soon as that version is back.",
   "chrome.release.updated": "The site was updated.",
   "chrome.newPasskey.label": "Uusi pääsyavain",

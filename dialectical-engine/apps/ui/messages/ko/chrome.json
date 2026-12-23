@@ -73,7 +73,6 @@
   "chrome.footer.consumerProtection": "소비자 보호",
   "chrome.footer.madeIn": "루마니아에서 {heart}을 담아 만들었습니다 {flag}",
   "chrome.footer.madeInSpoken": "루마니아에서 사랑을 담아 만들었습니다",
-  "chrome.release.reload": "새로고침",
   "chrome.release.madeByNewer": "This was made by a newer version of the site. It appears here as soon as that version is back.",
   "chrome.release.updated": "The site was updated.",
   "chrome.newPasskey.label": "새 패스키",

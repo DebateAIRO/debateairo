@@ -78,7 +78,8 @@ type Contract = typeof import("@debateai/contract");
 const answer = buildFairShapedAnswer();
 const DEBATE_READ_BANNER = debateChromeEnglish["requestFailure.subject.DEBATE_READ"];
 const REPLAY_UNAVAILABLE = "Recorded event replay unavailable";
-const RELOAD = chromeEnglish["chrome.release.reload"];
+/** No page asks for a reload, in any words. */
+const RELOAD = /reload/iu;
 const MADE_BY_NEWER = chromeEnglish["chrome.release.madeByNewer"];
 const CONNECTING = debateChromeEnglish["debateChrome.progress.connecting"];
 
@@ -182,7 +183,7 @@ describe("an old open page waits quietly for the new version", () => {
     const page = await openOldPage(({ ContractHttpError }) => new ContractHttpError("INVALID_RESPONSE", 200, "x"), "reread");
     expect(mocks.readRun).toHaveBeenCalled();
     const text = page.textContent ?? "";
-    expect(text).not.toContain(RELOAD);
+    expect(text).not.toMatch(RELOAD);
     expect(text).not.toContain(DEBATE_READ_BANNER);
     expect(text).not.toContain("INVALID_RESPONSE");
     expect(page.querySelector('[role="alert"]')).toBeNull();
@@ -198,6 +199,7 @@ describe("an old open page waits quietly for the new version", () => {
     );
     const text = page.textContent ?? "";
     expect(text).toContain(MADE_BY_NEWER);
+    expect(text).not.toMatch(RELOAD);
     expect(text).not.toContain(DEBATE_READ_BANNER);
     expect(text).not.toContain("MADE_BY_NEWER_RELEASE");
     expect(page.querySelector('[role="alert"]')).toBeNull();
@@ -208,7 +210,7 @@ describe("an old open page waits quietly for the new version", () => {
     expect(mocks.readEvents).toHaveBeenCalled();
     await openHonesty(page);
     const text = page.textContent ?? "";
-    expect(text).not.toContain(RELOAD);
+    expect(text).not.toMatch(RELOAD);
     expect(text).not.toContain(REPLAY_UNAVAILABLE);
     expect(text).not.toContain("INVALID_RESPONSE");
   });
@@ -218,7 +220,7 @@ describe("an old open page waits quietly for the new version", () => {
     expect(mocks.streamEvents).toHaveBeenCalledTimes(1);
     const text = page.textContent ?? "";
     expect(text).toContain(debateChromeEnglish["debateChrome.loading"]);
-    expect(text).not.toContain(RELOAD);
+    expect(text).not.toMatch(RELOAD);
     expect(text).not.toContain(CONNECTING);
     expect(text).not.toContain(DEBATE_READ_BANNER);
     expect(text).not.toContain("INVALID_RESPONSE");
@@ -231,7 +233,7 @@ describe("an old open page waits quietly for the new version", () => {
   it("every other refusal keeps its banner and its replay line", async () => {
     const reread = await openOldPage(({ ContractHttpError }) => new ContractHttpError("SERVER_FAILURE", 503, "x"), "reread");
     expect(reread.textContent).toContain(DEBATE_READ_BANNER);
-    expect(reread.textContent).not.toContain(RELOAD);
+    expect(reread.textContent).not.toMatch(RELOAD);
     await act(async () => root!.unmount());
     root = null;
     document.body.replaceChildren();
@@ -239,6 +241,6 @@ describe("an old open page waits quietly for the new version", () => {
     const replay = await openOldPage(({ ContractHttpError }) => new ContractHttpError("SERVER_FAILURE", 503, "x"), "replay");
     await openHonesty(replay);
     expect(replay.textContent).toContain(`${REPLAY_UNAVAILABLE}: SERVER_FAILURE`);
-    expect(replay.textContent).not.toContain(RELOAD);
+    expect(replay.textContent).not.toMatch(RELOAD);
   });
 });

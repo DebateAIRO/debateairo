@@ -73,7 +73,6 @@
   "chrome.footer.consumerProtection": "הגנת הצרכן",
   "chrome.footer.madeIn": "נוצר עם {heart} ברומניה {flag}",
   "chrome.footer.madeInSpoken": "נוצר באהבה ברומניה",
-  "chrome.release.reload": "טעינה מחדש",
   "chrome.release.madeByNewer": "This was made by a newer version of the site. It appears here as soon as that version is back.",
   "chrome.release.updated": "The site was updated.",
   "chrome.newPasskey.label": "מפתח גישה חדש",

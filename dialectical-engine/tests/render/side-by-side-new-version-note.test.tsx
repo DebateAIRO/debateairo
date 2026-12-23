@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NEW_CODE, OLD_CODE, websiteServing } from "../support/new-version.js";
+import { setPathname } from "./stubs/next-navigation.js";
 import chromeEnglish from "../../apps/ui/messages/en/chrome.json" with { type: "json" };
 
 /**
@@ -56,7 +57,6 @@ afterEach(async () => {
 
 describe("NewVersionNote", () => {
   it("English strings say it plainly", () => {
-    expect(chromeEnglish["chrome.release.reload"]).toBe("Reload");
     expect(MADE_BY_NEWER).toBe("This was made by a newer version of the site. It appears here as soon as that version is back.");
   });
 
@@ -81,10 +81,57 @@ describe("NewVersionNote", () => {
     const { watch, NewVersionNote } = await freshPage();
     watch.announceNewerVersion("MADE_BY_NEWER");
     await mount(<NewVersionNote />);
-    expect(container.textContent).toContain(MADE_BY_NEWER);
+    // The sentence alone: nothing is asked of the person.
+    expect(container.textContent).toBe(MADE_BY_NEWER);
+    expect(container.querySelector("button, a")).toBeNull();
     // The newer version serves again: the page is about to load it, and the line has nothing more to say.
     await act(async () => { watch.announceNewerVersion("NEWER_BUILD"); });
     expect(container.innerHTML).toBe("");
+  });
+
+  it("the sentence above a page comes true by itself: long after, the page still looks, and loads the newer version once it is back", async () => {
+    vi.useFakeTimers();
+    try {
+      const { watch, NewVersionNote } = await freshPage();
+      const site = { code: OLD_CODE };
+      const web = websiteServing(site);
+      await mount(<NewVersionNote />);
+      await act(async () => { watch.announceNewerVersion("MADE_BY_NEWER"); });
+      const wait = (ms: number): Promise<void> => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+      await wait(20 * 60_000);
+      expect(container.textContent).toBe(MADE_BY_NEWER);
+      expect(web.loads()).toBe(0);
+      site.code = NEW_CODE;
+      for (let second = 0; second < 80; second += 1) await wait(1_000);
+      expect(web.loads()).toBe(1);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("the sentence stays with the page it speaks of: gone on the next page of the site, there again when that one is refused too", async () => {
+    const goTo = async (path: string): Promise<void> => {
+      window.history.replaceState(null, "", path);
+      setPathname(path);
+      await act(async () => { root!.render(<NewVersionNote />); });
+    };
+    const { watch, NewVersionNote } = await freshPage();
+    try {
+      window.history.replaceState(null, "", "/debate/one");
+      setPathname("/debate/one");
+      await mount(<NewVersionNote />);
+      await act(async () => { watch.announceNewerVersion("MADE_BY_NEWER"); });
+      expect(container.textContent).toBe(MADE_BY_NEWER);
+      await goTo("/settings");
+      expect(container.innerHTML).toBe("");
+      await goTo("/debate/two");
+      await act(async () => { watch.announceNewerVersion("MADE_BY_NEWER"); });
+      expect(container.textContent).toBe(MADE_BY_NEWER);
+    } finally {
+      window.history.replaceState(null, "", "/");
+      setPathname("/");
+    }
   });
 
   it("renders nothing on the server, so the first paint matches every page", async () => {

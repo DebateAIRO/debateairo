@@ -73,7 +73,6 @@
   "chrome.footer.consumerProtection": "उपभोक्ता संरक्षण",
   "chrome.footer.madeIn": "रोमानिया में {heart} से बनाया गया {flag}",
   "chrome.footer.madeInSpoken": "रोमानिया में प्यार से बनाया गया",
-  "chrome.release.reload": "फिर से लोड करें",
   "chrome.release.madeByNewer": "This was made by a newer version of the site. It appears here as soon as that version is back.",
   "chrome.release.updated": "The site was updated.",
   "chrome.newPasskey.label": "नई पासकी",

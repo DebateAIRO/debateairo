@@ -73,7 +73,6 @@
   "chrome.footer.consumerProtection": "消费者保护",
   "chrome.footer.madeIn": "用 {heart} 打造于罗马尼亚 {flag}",
   "chrome.footer.madeInSpoken": "用爱打造于罗马尼亚",
-  "chrome.release.reload": "重新加载",
   "chrome.release.madeByNewer": "This was made by a newer version of the site. It appears here as soon as that version is back.",
   "chrome.release.updated": "The site was updated.",
   "chrome.newPasskey.label": "新通行密钥",

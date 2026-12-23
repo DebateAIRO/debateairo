@@ -73,7 +73,6 @@
   "chrome.footer.consumerProtection": "Patērētāju tiesību aizsardzība",
   "chrome.footer.madeIn": "Radīts ar {heart} Rumānijā {flag}",
   "chrome.footer.madeInSpoken": "Radīts ar mīlestību Rumānijā",
-  "chrome.release.reload": "Pārlādēt",
   "chrome.release.madeByNewer": "This was made by a newer version of the site. It appears here as soon as that version is back.",
   "chrome.release.updated": "The site was updated.",
   "chrome.newPasskey.label": "Jauna piekļuves atslēga",

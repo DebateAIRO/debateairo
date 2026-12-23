@@ -73,7 +73,6 @@
   "chrome.footer.consumerProtection": "Konsumentskydd",
   "chrome.footer.madeIn": "Gjord med {heart} i Rumänien {flag}",
   "chrome.footer.madeInSpoken": "Gjord med kärlek i Rumänien",
-  "chrome.release.reload": "Ladda om",
   "chrome.release.madeByNewer": "This was made by a newer version of the site. It appears here as soon as that version is back.",
   "chrome.release.updated": "The site was updated.",
   "chrome.newPasskey.label": "Ny nyckel",

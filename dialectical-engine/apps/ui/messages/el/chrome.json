@@ -73,7 +73,6 @@
   "chrome.footer.consumerProtection": "Προστασία καταναλωτών",
   "chrome.footer.madeIn": "Φτιαγμένο με {heart} στη Ρουμανία {flag}",
   "chrome.footer.madeInSpoken": "Φτιαγμένο με αγάπη στη Ρουμανία",
-  "chrome.release.reload": "Επαναφόρτωση",
   "chrome.release.madeByNewer": "This was made by a newer version of the site. It appears here as soon as that version is back.",
   "chrome.release.updated": "The site was updated.",
   "chrome.newPasskey.label": "Νέο κλειδί πρόσβασης",

@@ -366,9 +366,10 @@ export function Assistant({
 
   useEffect(() => { listenersRef.current.onBusyChange?.(busy); },[busy]);
 
-  // A new version of the site is not loaded over a reply being written, nor over a saved conversation: what continues it is held here
-  // only. In the widget the panel goes with the person from page to page, so at a link neither.
-  useHoldNewVersion(busy || savedConversation !== null,!fullPage);
+  // A new version of the site is not loaded over a reply being written, in the widget nor at a link: the panel goes with the person from
+  // page to page. What continues a saved conversation is held here only, so nothing loads over that by itself either; a link does.
+  useHoldNewVersion(busy,!fullPage);
+  useHoldNewVersion(savedConversation !== null);
 
   function enterPhase(phase: RestorePhase): void {
     restorePhaseRef.current = phase;

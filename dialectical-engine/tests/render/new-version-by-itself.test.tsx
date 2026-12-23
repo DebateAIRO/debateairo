@@ -561,14 +561,24 @@ describe("what the site's own parts hold", () => {
     expect(document.querySelector("textarea")!.value).toBe(words);
   });
 
-  it("the helper: a reply being written holds it with the cursor elsewhere, and so does a saved conversation", async () => {
+  it("the helper: a reply being written holds it with the cursor elsewhere, a link too; a saved conversation holds it until a link", async () => {
     let reply = (_response: Response): void => undefined;
     answerAll((address) => {
       if (address.includes("/support/messages")) return new Promise<Response>((resolve) => { reply = resolve; });
       return json({}, 401);
     });
     const { Assistant } = await import("../../apps/ui/components/support/Assistant.js");
-    await open(<p>A debate</p>, "/public/debate/one", <aside><Assistant /></aside>);
+    await open(<a id="other" href="/debates">Debates</a>, "/public/debate/one", <aside><Assistant /></aside>);
+    /** Whether a link inside the site is left to the browser, which loads the new version in full. */
+    const linkLoads = async (): Promise<boolean> => {
+      const anchor = host.querySelector<HTMLAnchorElement>("#other")!;
+      let target: string | null = null;
+      const seen = (event: Event): void => { target = anchor.getAttribute("target"); event.preventDefault(); };
+      window.addEventListener("click", seen);
+      await act(async () => { anchor.click(); });
+      window.removeEventListener("click", seen);
+      return target === "_top";
+    };
     await wait(100);
     const field = host.querySelector<HTMLInputElement>("[name=support-message]")!;
     await act(async () => { typed(field, "How do I add a passkey?"); });
@@ -579,12 +589,13 @@ describe("what the site's own parts hold", () => {
     await refuse();
     await wait(60_000);
     expect(web.loads()).toBe(0);
+    expect(await linkLoads()).toBe(false);
     await act(async () => { reply(json({ outcome: "ANSWER_GROUNDED", text: "Go to Settings.", conversation: "c".repeat(43), reference: "ABCD2345", sources: [], actions: [] })); });
     await wait(60_000);
     expect(host.textContent).toContain("Go to Settings.");
     expect(web.loads()).toBe(0);
-    // Nor at a link: moving inside the site keeps it.
-    expect(load.holdsOnLeaving()).toBe(true);
+    // Nothing is under way any more: the next link brings the new version, as on every page.
+    expect(await linkLoads()).toBe(true);
   });
 
   it("\"Download PDF\": the file comes first", async () => {
