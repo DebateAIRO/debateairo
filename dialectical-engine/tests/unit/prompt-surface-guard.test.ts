@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { buildFramedPrompt, readPromptFrame } from "@debateai/providers";
 import {
-  ASK_CLARIFY_INSTRUCTION, DIG_BRIEF_INSTRUCTION, Judge, PanelPathJudge, askComparingJudge, framedAskClarify, framedDigBrief, framedPublicContributionCheck, framedPublicDigCheck,
+  ASK_CLARIFY_INSTRUCTION, DIG_BRIEF_INSTRUCTION, Judge, PanelPathJudge, askComparingJudge, framedAskClarify, framedCleanCheck, framedCleanProposal, framedDigBrief, framedPublicContributionCheck, framedPublicDigCheck,
   framedPublicReportCheck
 } from "@debateai/judgement";
 import { buildSynthesisRolePrompt } from "@debateai/runner";
@@ -251,8 +251,8 @@ describe("V-BLIND-CONTEXT — the judgement prompt surface withholds authorship"
       .map((entry) => readFileSync(`${JUDGEMENT_SRC}/${entry}`, "utf8"))
       .join("\n");
     // Plus step 2's small call, framed before any debate exists, the check on a contribution to a public debate, the one check on a dig of
-    // a public debate, the check on a report of one and the dig brief: their own rows below.
-    expect(source.split(/\bbuildFramedPrompt\(\{/u).length - 1).toBe(BUILDERS.length + 5);
+    // a public debate, the check on a report of one, the dig brief, and the two calls of a cleaned version: their own rows below.
+    expect(source.split(/\bbuildFramedPrompt\(\{/u).length - 1).toBe(BUILDERS.length + 7);
     // ...and no builder may go back to assembling a packet by hand.
     expect(source.split(/\brole: "system"/u).length - 1).toBe(0);
     expect(source).toContain("argumentLanguageDirective");
@@ -290,6 +290,20 @@ describe("V-BLIND-CONTEXT — the judgement prompt surface withholds authorship"
     expect(Object.entries(WITHHELD).filter(([, sentinel]) => contents.some((content) => content.includes(sentinel)))).toEqual([]);
     expect(packet.messages.find((message) => message.role === "system")!.content).not.toContain(STATEMENT);
     expect(DIG_BRIEF_INSTRUCTION).not.toMatch(/\bmaker\b|\bauthor\b|\bprovider\b/iu);
+  });
+
+  it("the two calls of a cleaned version read the debate's texts inside the fence, and name no author and no company", () => {
+    const propose = framedCleanProposal({ language: "en", question: QUESTION_LINE, refusedFor: ["PERSONAL"], known: [], texts: [{ ref: "t1", text: STATEMENT, mayGo: false }], sources: [], refused: [] });
+    const check = framedCleanCheck({ texts: [{ ref: "t1", text: STATEMENT, was: TARGET_STATEMENT }], takenOut: [], context: [] });
+    expect([propose, check].map((packet) => readPromptFrame(packet).contractId)).toEqual(["publication.debate-clean.v1", "publication.debate-clean-check.v1"]);
+    for (const packet of [propose, check]) {
+      expect(packet.messages.filter((message) => message.role === "system")).toHaveLength(1);
+      const contents = packet.messages.map((message) => message.content);
+      expect(contents[0]).not.toContain(STATEMENT);
+      expect(contents[1]).toContain(STATEMENT);
+      expect(Object.entries(WITHHELD).filter(([, sentinel]) => contents.some((content) => content.includes(sentinel)))).toEqual([]);
+      expect(contents[0]).not.toMatch(/\bmaker\b|\bprovider\b|claude|anthropic|openai|gpt|deepseek/iu);
+    }
   });
 
   it("the check on a contribution to a public debate reads the text it judges and names no one (decision 13)", () => {

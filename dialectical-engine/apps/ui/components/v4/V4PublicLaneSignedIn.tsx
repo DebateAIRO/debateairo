@@ -14,13 +14,14 @@ import { publicDebateLevel, readingLevelOf } from "@/lib/v4/debateLevel";
 import { countedBeforeDig, typedInBrief } from "@/lib/v4/digBrief";
 import { digBriefWideOf, digPathsPercentOf, type DigBriefWide } from "@/lib/v4/digBriefWide";
 import { publicDigPeriodLine } from "@/lib/v4/digQuota";
-import { addDig, addRefusedDig, DIG_UNDO_MS, digTargetKey, readDigUndo, type DigTypedWords, type DigUndoResult } from "@/lib/v4/digUndo";
+import { addDig, addDigs, addRefusedDig, DIG_UNDO_MS, digTargetKey, readDigUndo, type AddDigInput, type DigTypedWords, type DigUndoResult } from "@/lib/v4/digUndo";
 import { redrawnDigCauseKey } from "@/lib/v4/digPageChange";
 import { NOT_DRAWN, type ReadPageAgain } from "@/lib/v4/pageRedraw";
 import { cardLabel, firstByOf } from "@/lib/v4/mapLooks";
 import { digTypicalShare, sharePeriodOf, typicalShareLine } from "@/lib/v4/money";
 import { publicDigParentKey, publicDigShare, publicSuggestionsFor, rememberPublicDig, waitingPublicDig } from "@/lib/v4/publicDig";
 import { pressPublicReport, publicDigAsk, publicReportWaitLine, type PublicPathView } from "@/lib/v4/publicPage";
+import { timesShare } from "@/lib/v4/severalDigs";
 import type { DigMode, PendingDig } from "@/lib/v4/types";
 import { useDigClickCheck } from "@/lib/v4/useDigClickCheck";
 import { usePublicDigRooms } from "@/lib/v4/useDigQuota";
@@ -169,16 +170,14 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
     addRefusedDig({ parentRunId: publicDigParentKey(publicRef, path.digRef), runIds: [], publicRef, message, typed,
       dig: { target: named.target, mode: "quick", sendsAt: Date.now() } });
   }, [publicRef, question, catalog, locale, language]);
-  const startDig = useCallback(async (path: PublicPathView, press: DigPress): Promise<number | DigRefused | null> => {
-    const failed: DigRefused = { kind: "REFUSED", message: t(catalog, "v4.dig.failed") };
-    // One waiting dig per box: a second press while it waits is the same dig.
-    const waiting = waitingPublicDig(readDigUndo(), publicRef, path);
-    if (waiting !== null) return waiting.id;
+  /** One dig as it will be sent, with what its click checks read; null when nothing could be built to send. `several`: one of a press of several cards. */
+  const prepareDig = useCallback((path: PublicPathView, press: DigPress, several = false):
+    Readonly<{ place: string; words: readonly string[]; input: () => AddDigInput }> | null => {
     // Owner N13: Free has no Thorough; its digs are quick looks.
     const mode = effectiveDigMode(press.mode, planTier);
     const sent = publicDigAsk({ publicRef, question, path, views: press.views, chips: press.chips, mode, catalog, locale, language,
       ...(press.brief === undefined ? {} : { brief: press.brief }), ...(press.whole === true ? { whole: true } : {}) });
-    if (sent === null) return failed;
+    if (sent === null) return null;
     // What goes to the server: inside the copy always private (a dig of the person's own private dig under a place it found, else the
     // page's dig asked to be kept private); on the public page, kept private when the box was ticked; else the public dig, as before.
     const inCopy = copyRef.current;
@@ -192,11 +191,7 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
     // now, while this page can show them; the words are exactly the ones the send reads. Nothing waits until both pass.
     const place = `${publicDigParentKey(publicRef, path.digRef)}|${digTargetKey(sent.target)}`;
     // A brief's words the person wrote (an edited question, an answer of their own) are theirs, read with their views.
-    if (!await clickCheck(place, [...crisisWordsOf("dig", "", sent.parent), ...(press.brief?.ownWords ?? [])])) return null;
-    if (!mounted.current) return null;
-    // A dig of this box that started counting meanwhile is the same dig.
-    const counting = waitingPublicDig(readDigUndo(), publicRef, path);
-    if (counting !== null) return counting.id;
+    const words = [...crisisWordsOf("dig", "", sent.parent), ...(press.brief?.ownWords ?? [])];
     // The question check's screen can only come with the server's answer, after the Undo window, so it names
     // the path the dig is about ("About your dig on “…”:"; the path's words are AI text).
     const about = placeAboutLine({ text: cardLabel(path.line), ai: true }, catalog);
@@ -233,10 +228,14 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
         // The page is out of date: it is read again and redrawn first, so the reason is said beside what it speaks of. A box still there
         // takes the refusal over with the words still in it; one that went leaves them in the site's note.
         const typed = outcome.pageChanged === undefined ? [] : [...typedViews(press.views), ...typedInBrief(press.brief)];
-        const shown = outcome.pageChanged !== undefined && mounted.current ? await readAgain(outcome.pageChanged, digBoxAt(placeKeyOf(path))) : NOT_DRAWN;
+        const own = several ? document.querySelector("[data-several-cards]") : digBoxAt(placeKeyOf(path));
+        const shown = outcome.pageChanged !== undefined && mounted.current ? await readAgain(outcome.pageChanged, own) : NOT_DRAWN;
         const redrawn = outcome.pageChanged === undefined ? null : redrawnDigCauseKey(outcome.pageChanged, shown, sent.parent.places);
         return { kind: "REFUSED", message: redrawn === null ? outcome.message : t(catalog, redrawn), ...(typed.length === 0 ? {} : { typed }), ...(outcome.startPathsStale === true && press.brief !== undefined ? { briefStale: true as const } : {}),
-          ...(outcome.startPathsStale === true && press.brief !== undefined && goesPrivate ? { onPrivateCopy: true as const } : {}) };
+          ...(outcome.startPathsStale === true && press.brief !== undefined && goesPrivate ? { onPrivateCopy: true as const } : {}),
+          // "Its path is on the page now" is said only once the page shows what was read.
+          ...(outcome.cardTaken === undefined || (outcome.cardTaken === "DUG" && shown.kind !== "DRAWN" && shown.kind !== "SAME") ? {} : { cardTaken: outcome.cardTaken }),
+          ...(shown.kind === "GONE" ? { debateGone: true as const } : {}) };
       }
       // Only one company's AIs can be reached: the dig's note shows the notice, and may send this same dig again.
       if (outcome.kind === "STOPPED" && outcome.oneCompany !== undefined) {
@@ -272,7 +271,7 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
       return { kind: "STARTED", childRunId: outcome.runId, startedAt };
     };
     const sharePeriod = sharePeriodOf(room);
-    return addDig({
+    const input = (): AddDigInput => ({
       parentRunId: publicDigParentKey(publicRef, path.digRef),
       runIds: [],
       dig: { target: sent.target, mode, sendsAt: Date.now() + DIG_UNDO_MS },
@@ -292,7 +291,41 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
       unconfirmedLine: t(catalog, "v4.public.dig.unconfirmed"),
       alive: () => mounted.current
     });
-  }, [publicRef, question, language, catalog, locale, planTier, share, room, clickCheck, shareFor, digRooms, readAgain]);
+    return { place, words, input };
+  }, [publicRef, question, language, catalog, locale, planTier, share, room, shareFor, digRooms, readAgain]);
+  const startDig = useCallback(async (path: PublicPathView, press: DigPress): Promise<number | DigRefused | null> => {
+    // One waiting dig per box: a second press while it waits is the same dig.
+    const waiting = waitingPublicDig(readDigUndo(), publicRef, path);
+    if (waiting !== null) return waiting.id;
+    const dig = prepareDig(path, press);
+    if (dig === null) return { kind: "REFUSED", message: t(catalog, "v4.dig.failed") };
+    if (!await clickCheck(dig.place, dig.words)) return null;
+    if (!mounted.current) return null;
+    // A dig of this box that started counting meanwhile is the same dig.
+    const counting = waitingPublicDig(readDigUndo(), publicRef, path);
+    return counting !== null ? counting.id : addDig(dig.input());
+  }, [publicRef, catalog, clickCheck, prepareDig]);
+  // Several cards under the main question: a dig of its own for each, with one click check and one Undo window for all of them.
+  const startSeveral = useCallback(async (cards: readonly PublicPathView[], mode: DigMode): Promise<DigRefused | null> => {
+    const digs = cards.map((card) => prepareDig(card, { chips: [], views: [], mode }, true));
+    const ready = digs.filter((dig) => dig !== null);
+    if (ready.length === 0 || ready.length < digs.length) return { kind: "REFUSED", message: t(catalog, "v4.dig.failed") };
+    if (!await clickCheck(`${publicRef}|several`, ready.flatMap((dig) => dig.words)) || !mounted.current) return null;
+    // A card whose own dig is already waiting is that dig, never a second one: the press then starts nothing.
+    if (cards.some((card) => waitingPublicDig(readDigUndo(), publicRef, card) !== null)) return null;
+    addDigs(ready.map((dig) => dig.input()), Date.now() + DIG_UNDO_MS);
+    return null;
+  }, [publicRef, catalog, clickCheck, prepareDig]);
+  // What so many digs take together: the usual share of one so many times, else "up to" the sum of their shares.
+  const severalShare = useCallback((count: number, mode: DigMode): string | null => {
+    const digRoom = digRooms[effectiveDigMode(mode, planTier)];
+    const typical = digTypicalShare(digRoom);
+    // A first estimate's sentence speaks of one dig.
+    const line = typical === null || typical.basis === "FIRST" ? null : typicalShareLine(timesShare(typical, count), "publicDig", locale);
+    if (line !== null) return t(catalog, line.key, line.values);
+    const percent = publicDigShare(digRoom) ?? share;
+    return percent === null ? null : `${t(catalog, "v4.undo.barShare", { percent: percent * count })} ${publicDigPeriodLine(digRoom ?? room, catalog)}`;
+  }, [digRooms, planTier, locale, catalog, share, room]);
   const writeReport = useCallback(() => pressPublicReport(debate.public_ref, { catalog, room, locale }), [debate.public_ref, catalog, room, locale]);
   const suggestionsFor = useCallback((path: PublicPathView) => publicSuggestionsFor(debate, path), [debate]);
   // Task 56c (public-f25): a further report waits for the reset once a report already shows; the button then says when.
@@ -302,9 +335,9 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
   }, [room, debate, locale, catalog]);
   const actions = useMemo<LaneActions>(() => ({
     signedIn: true, returnPath, planTier, busy: submitting, publicRef, level: linkLevel, share, periodLine, typicalLine, suggestionsFor, digBriefWide,
-    shareFor, startDig, readAgain, sayLeftBehind, writeReport, reportWait, alternative, typedNotes, privateCopyOffered
+    shareFor, startDig, startSeveral, severalShare, readAgain, sayLeftBehind, writeReport, reportWait, alternative, typedNotes, privateCopyOffered
   }), [returnPath, planTier, submitting, publicRef, linkLevel, share, periodLine, typicalLine, suggestionsFor, digBriefWide, shareFor, startDig,
-    readAgain, sayLeftBehind, writeReport, reportWait, alternative, typedNotes, privateCopyOffered]);
+    startSeveral, severalShare, readAgain, sayLeftBehind, writeReport, reportWait, alternative, typedNotes, privateCopyOffered]);
   useEffect(() => {
     onActions(actions);
   }, [actions, onActions]);
