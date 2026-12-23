@@ -1,0 +1,102 @@
+{
+ "invented": true,
+ "id": "small-letters-en",
+ "language": "en",
+ "covers": "A question typed without capitals, so the name in it has none; the AIs wrote it with them, once by the surname alone.",
+ "refused": [
+  {
+   "kind": "QUESTION",
+   "refused_for": [
+    "PERSONAL"
+   ]
+  },
+  {
+   "kind": "ARGUMENTS",
+   "refused_for": [
+    "PERSONAL"
+   ]
+  }
+ ],
+ "question": "should i sue odile brackenfold now or ask her once more for the ladder?",
+ "summary": [
+  "Ask once more in writing, because a claim over one ladder costs more time than it is worth."
+ ],
+ "objections": [
+  "Brackenfold may say that the ladder was a gift."
+ ],
+ "would_change": "A message in which she promises the ladder back would change the answer.",
+ "points": [
+  {
+   "text": "Odile Brackenfold borrowed the ladder on 3 May and has not returned it.",
+   "review": [
+    "A date without a message is weak proof."
+   ],
+   "sources": []
+  },
+  {
+   "text": "A small claim takes about 5 months.",
+   "review": [
+    "That depends on the court."
+   ],
+   "sources": []
+  },
+  {
+   "text": "The ladder cost 80 euros, and Brackenfold knows it.",
+   "review": [],
+   "sources": []
+  }
+ ],
+ "story": {
+  "headline": "Ask in writing before any claim",
+  "summary": "Did Brackenfold keep the ladder on purpose? Nothing shows it yet.",
+  "line": "The written request decides most of it.",
+  "change": "A promise in writing would change it."
+ },
+ "expect": {
+  "outcome": "READY",
+  "gone": [
+   "Odile",
+   "odile",
+   "Brackenfold",
+   "brackenfold"
+  ],
+  "stays": [
+   "3 May",
+   "80 euros",
+   "5 months",
+   "was a gift",
+   "on purpose",
+   "ask her once more"
+  ]
+ },
+ "stand_in": {
+  "details": [
+   {
+    "reason": "PRIVATE_PERSON",
+    "role": "NEIGHBOUR",
+    "forms": [
+     "odile brackenfold",
+     "Odile Brackenfold",
+     "Brackenfold"
+    ]
+   }
+  ],
+  "edits": [
+   {
+    "words": "odile brackenfold",
+    "role": "NEIGHBOUR",
+    "put": "a neighbour"
+   },
+   {
+    "words": "Odile Brackenfold",
+    "role": "NEIGHBOUR",
+    "put": "the neighbour"
+   },
+   {
+    "words": "Brackenfold",
+    "role": "NEIGHBOUR",
+    "put": "the neighbour"
+   }
+  ]
+ }
+}
