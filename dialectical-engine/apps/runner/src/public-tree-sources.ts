@@ -331,7 +331,7 @@ export function publicEndGameInputOf(input: Readonly<{ page: PublicMaterial; aga
     newer: new Map(input.rows.map(({ ref, written_at, line, summary, fate }) => [ref.toLowerCase(), { written_at, line, summary, fate }] as const)),
     earlier: again.earlier ?? pageAnswerOf(page) });
   return Object.freeze({ input: withReadingLevel(tree, readingLevelOf(input.ask.depthParams)), free: input.ask.planTier === "free", questionLine: page.question,
-    result: null, endGame: again.basis });
+    endGame: again.basis });
 }
 
 /** What the climb reads for one public dig (`climbFrom` and `writePublicDigLevel`'s ports). The copy is read once per dig. */

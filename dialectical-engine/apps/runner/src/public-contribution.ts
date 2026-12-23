@@ -867,7 +867,7 @@ export function composePublicReport(input: Readonly<{
         const material = await openPublicMaterial(pool, closing.investigationId);
         if (material === null) return null;
         const row = rows.get(closing.investigationId.toLowerCase());
-        // A public debate's report is written over the page's material: no result is told to it (part 3a keeps the private report's only).
+        // A public debate's report is written over the page's material: no end game is told to it (a private debate's report only).
         return Object.freeze({ input: publicReportDossierOf(material), free: row?.free ?? true, questionLine: material.question,
           endGame: null });
       }

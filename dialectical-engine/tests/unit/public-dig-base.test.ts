@@ -267,7 +267,9 @@ describe("the run ids meet (carried point 21): the climb names the debate by its
 
   it("the reading level and the plan are the dig's own, and the question the page's", async () => {
     const { read } = await readOf();
-    expect(read).toMatchObject({ free: true, questionLine: SNAPSHOT.question, result: null });
+    expect(read).toMatchObject({ free: true, questionLine: SNAPSHOT.question });
+    // The older one result is not part of what a dig writes from, and neither is what only a report is told.
+    for (const none of ["result", "answerEndGame"]) expect(read).not.toHaveProperty(none);
   });
 });
 
