@@ -69,7 +69,9 @@ export function usePageSession(readSession: () => Promise<unknown>, follow: bool
       reads += 1;
       held = heldSessionCookie();
       if (signedIn === true) {
-        latest.current.wordsLost?.(goes(false));
+        // Their parts go also from a page that keeps no words.
+        const lost = goes(false);
+        latest.current.wordsLost?.(lost);
         if (tell) tellBar();
       } else {
         signedIn = false;

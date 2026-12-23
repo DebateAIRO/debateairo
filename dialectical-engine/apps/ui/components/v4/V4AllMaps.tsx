@@ -8,6 +8,7 @@ import { Beam, CardGo, Mix, Note, Says, State, Tile, cx } from "@/components/ui/
 import { BusyMark, PendingMark } from "@/components/ui/PendingMark";
 import { shelfStateText, useMapShelf } from "@/components/v4/V4MapShelf";
 import { V4SavedDeleteNotes } from "@/components/v4/V4NotStarted";
+import { V4OwnPageSession } from "@/components/v4/V4OwnPageSession";
 import { V4TitleFade } from "@/components/v4/V4TitleFade";
 import { howSureSentence } from "@/components/v4/V4TrustBar";
 import { V4Totals } from "@/components/v4/V4Totals";
@@ -21,6 +22,7 @@ import { pickUpHref } from "@/lib/v4/savedQuestion";
 import { refusalWhyKey } from "@/lib/v4/refusalWords";
 import { whenText } from "@/lib/v4/stateWords";
 import type { ReadingLevel, TrustCounts } from "@/lib/v4/types";
+import { useOwnSavedList } from "@/lib/v4/useOwnSavedList";
 import { useSavedDeletes } from "@/lib/v4/useSavedQuestion";
 import { calendarDay, privateCopyHref, usePrivateCopyList } from "@/lib/v4/privateCopy";
 import type { PrivateCopyListEntry } from "@debateai/contract";
@@ -111,6 +113,9 @@ function keptOffLine(kept: KeptOff, catalog: MessageCatalog): string {
     : t(catalog, "v4.public.digCard.keptPrivateWhy", { why: t(catalog, refusalWhyKey(kept.refusal)) });
 }
 
+/** What is still to be decided about a dig made on a public page: it may yet be kept off it. */
+const STILL_OPEN: ReadonlySet<AnswerContribution["state"]> = new Set(["CHECKING", "DELAYED", "OFF_THE_PAGE_FOR_REVIEW"]);
+
 /** How many answers "My questions" reads at once to find the digs kept off a public page. */
 const KEPT_OFF_AT_ONCE = 3;
 
@@ -125,9 +130,10 @@ function mayBeKeptOff(map: ShelfMap): boolean {
  * its page reads it, KEPT_OFF_AT_ONCE at a time. The list is drawn at once and never waits for them: a card stays where it is until its
  * answer says it was kept off its page, then moves to the part after the list (so no card above it moves); a read that fails leaves it.
  * The answer list's row does not say what became of such a dig, so its own answer is the one read that does. Leaving the page stops the
- * queue: no read starts after it.
+ * queue: no read starts after it. `listReadAt`: when the list was last read; a dig whose end was not known then, or could not be read, is
+ * asked about again each time the list is.
  */
-function useKeptOff(maps: readonly ShelfMap[]): ReadonlyMap<string, KeptOff> {
+function useKeptOff(maps: readonly ShelfMap[], listReadAt: number): ReadonlyMap<string, KeptOff> {
   const [kept, setKept] = useState<ReadonlyMap<string, KeptOff>>(new Map());
   const asked = useRef<Set<string>>(new Set());
   const queue = useRef<string[]>([]);
@@ -137,7 +143,10 @@ function useKeptOff(maps: readonly ShelfMap[]): ReadonlyMap<string, KeptOff> {
     live.current = true;
     return () => { live.current = false; };
   }, []);
+  const open = useRef<Set<string>>(new Set());
   useEffect(() => {
+    for (const runId of open.current) asked.current.delete(runId);
+    open.current.clear();
     const fresh = maps.filter((map) => mayBeKeptOff(map) && !asked.current.has(map.runId)).map((map) => map.runId);
     for (const runId of fresh) asked.current.add(runId);
     queue.current.push(...fresh);
@@ -148,15 +157,16 @@ function useKeptOff(maps: readonly ShelfMap[]): ReadonlyMap<string, KeptOff> {
         running.current += 1;
         void Promise.resolve().then(() => contractClient.readRunAnswer(runId)).then((answer) => {
           const contribution = answer.contribution;
+          if (contribution !== undefined && STILL_OPEN.has(contribution.state)) open.current.add(runId);
           if (live.current && isKeptOff(contribution)) setKept((now) => new Map([...now, [runId, contribution]]));
-        }, () => undefined).finally(() => {
+        }, () => { open.current.add(runId); }).finally(() => {
           running.current -= 1;
           pump();
         });
       }
     };
     pump();
-  }, [maps]);
+  }, [maps, listReadAt]);
   return kept;
 }
 
@@ -357,7 +367,7 @@ function DeletedLine({ news, catalog }: Readonly<{ news: DeletedNews; catalog: M
 function AllMapsView({ catalog, locale, deleted, privateCopyOn }: Readonly<{ catalog: MessageCatalog; locale: string; deleted: DeletedNews | null;
   privateCopyOn: boolean }>) {
   const [want, setWant] = useState(ALL_MAPS_STEP);
-  const { load, busy, retry } = useMapShelf({ enabled: true, want, catalog });
+  const { load, busy, retry, readAt } = useMapShelf({ enabled: true, want, catalog });
   const go = useGo();
   const keptOffId = useId();
   const [picked, setPicked] = useState<string | null>(null);
@@ -365,9 +375,9 @@ function AllMapsView({ catalog, locale, deleted, privateCopyOn }: Readonly<{ cat
   const cardLinks = (): HTMLElement[] => [...(main.current?.querySelectorAll<HTMLElement>("[data-maps-list] .mq-card .cardLink") ?? [])];
   const maps = load.status === "READ" ? load.read.maps : [];
   // A dig on a public debate that was kept private is shown apart, after the list, with why.
-  const kept = useKeptOff(maps);
-  const listed = useMemo(() => maps.filter((map) => !kept.has(map.runId)), [maps, kept]);
-  const keptOff = useMemo(() => maps.filter((map) => kept.has(map.runId)), [maps, kept]);
+  const kept = useKeptOff(maps, readAt);
+  const listed = useMemo(() => maps.filter((map) => !kept.has(map.runId) || !mayBeKeptOff(map)), [maps, kept]);
+  const keptOff = useMemo(() => maps.filter((map) => kept.has(map.runId) && mayBeKeptOff(map)), [maps, kept]);
   // Keyboard audit 2026-11-12 (V4A-12): "Show more" is off while it reads (and goes when nothing more is left); once the
   // cards come, focus goes to the first new one, the thing asked for, unless the person has moved on meanwhile.
   const moreFrom = useRef<number | null>(null);
@@ -378,22 +388,10 @@ function AllMapsView({ catalog, locale, deleted, privateCopyOn }: Readonly<{ cat
     moreFrom.current = null;
     if (focusIsLost()) cardLinks()[from]?.focus();
   }, [shownCount]);
-  const [saved, setSaved] = useState<readonly SavedQuestionSummary[]>([]);
-  useEffect(() => {
-    let live = true;
-    void (async () => {
-      try {
-        const read = await contractClient.listSavedQuestions();
-        if (live) setSaved(read.questions);
-      } catch {
-        // Nothing to show: the page stays without the block.
-      }
-    })();
-    return () => { live = false; };
-  }, []);
+  const { list: saved, gone: savedGone } = useOwnSavedList(true);
   const { waiting, deleteSaved, undoDelete, holdDelete } = useSavedDeletes({
     client: contractClient,
-    onGone: (id) => setSaved((now) => now.filter((one) => one.id !== id)),
+    onGone: savedGone,
     lines: main,
     // The last kept question went with focus on its note: the control just before where the block was ("Show more", else
     // the last map), or the page's own content on a page with no map.
@@ -481,6 +479,10 @@ export function V4AllMaps({ catalog, newDebateCatalog, locale, deleted = null, p
   privateCopyOn?: boolean;
 }>) {
   return (
-    <AuthGate catalog={newDebateCatalog}>{() => <AllMapsView catalog={catalog} locale={locale} deleted={deleted} privateCopyOn={privateCopyOn} />}</AuthGate>
+    <AuthGate catalog={newDebateCatalog}>{() => (
+      <V4OwnPageSession catalog={newDebateCatalog}>
+        <AllMapsView catalog={catalog} locale={locale} deleted={deleted} privateCopyOn={privateCopyOn} />
+      </V4OwnPageSession>
+    )}</AuthGate>
   );
 }

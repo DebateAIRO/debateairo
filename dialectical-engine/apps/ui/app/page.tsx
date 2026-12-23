@@ -10,6 +10,7 @@ import { DebatesBuffer, PublicDebatesBuffer } from "@/components/DebatesBuffer";
 import { LibraryLists } from "@/components/LibraryLists";
 import { DebateLanguages } from "@/components/DebateLanguages";
 import { RemovalNoticeTake } from "@/components/CheckRemovalNotice";
+import { OwnHomeCount, OwnHomeList, OwnHomeSession } from "@/components/OwnHomeLive";
 import { SynthesisHoldRefresher } from "@/components/SynthesisHoldRefresher";
 import { LandingPage } from "@/components/landing/LandingPage";
 import type { LandingPlanCards } from "@/components/landing/LandingPricing";
@@ -31,7 +32,7 @@ import { availablePaymentMarks, netopiaLogoAddress } from "@/lib/billing/payment
 import type { SiteFooterBilling } from "@/lib/billing/footerBilling";
 import { signInHref } from "@/lib/returnPath";
 import { DIG_FAILURE_KEYS } from "@/lib/v4/failedRun";
-import { homeCardsOf } from "@/lib/v4/homeList";
+import { homeCardsOf, homeIndexMark } from "@/lib/v4/homeList";
 import { I } from "@/components/ui/kit";
 
 const WarnIcon = I.warn;
@@ -306,19 +307,21 @@ export default async function HomePage({
 
       {/* The tabs, the count and the list: a press on a tab answers at once, with the cards' outline until the list is there. */}
       <LibraryLists tab={tab} label={t(catalog, "chrome.debateLibrary")} yoursLabel={t(catalog, "home.yourDebates")}
-        publicLabel={t(catalog, "home.publicDebates")} count={t(catalog, "home.totalCount", { count })}
+        publicLabel={t(catalog, "home.publicDebates")}
+        count={tab === "yours" ? <OwnHomeCount>{t(catalog, "home.totalCount", { count })}</OwnHomeCount> : t(catalog, "home.totalCount", { count })}
         loadingLabel={t(v4Catalog, "v4.common.loading")}
         tools={tab === "public" && sessionConfirmed
           ? <DebateLanguages own={ownLanguage} added={languages.slice(1)} counts={published.languages ?? []} catalog={languageWords} locale={locale} />
           : null}>
         {tab === "yours" ? (
           sessionConfirmed ? (
-            <>
+            <OwnHomeList mark={ownRead.ok && ownRead.value.index !== undefined ? homeIndexMark(ownRead.value.index) : null} signedOutText={t(catalog, "home.signInHint")}>
+              {/* A finished answer's last check may end only because its time ran out, which no other sign tells. */}
               <SynthesisHoldRefresher active={debates.some((debate) => debate.synthesis_check === "CHECKING")} />
               <DebatesBuffer debates={debates} catalog={catalog} timeCatalog={timeCatalog} locale={locale} cardWords={cardWords}
                 checkingLabel={t(publicCatalog, "public.publication.checkingDebate")}
                 {...(onlyCopyDigs ? { emptyText: t(v4Catalog, "v4.home.onlyCopyDigs") } : {})} />
-            </>
+            </OwnHomeList>
           ) : (
             <p className="t2">{t(catalog, "home.signInHint")}</p>
           )
@@ -343,5 +346,6 @@ export default async function HomePage({
     </div>
   );
   // While documents are owed the accept screen shows first; the composer and the library only after acceptance.
-  return legalGateCatalog === null ? home : <LegalAcceptGate catalog={legalGateCatalog}>{home}</LegalAcceptGate>;
+  const page = legalGateCatalog === null ? home : <LegalAcceptGate catalog={legalGateCatalog}>{home}</LegalAcceptGate>;
+  return sessionConfirmed ? <OwnHomeSession>{page}</OwnHomeSession> : page;
 }

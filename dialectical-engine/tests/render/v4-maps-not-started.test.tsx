@@ -50,6 +50,9 @@ vi.mock("@/lib/api", async () => {
   const account = createContractClient("http://localhost/", ((input: unknown, init?: RequestInit) => net.fetch(input, init)) as typeof fetch);
   return {
     COOKIE_SESSION_MARKER: "cookie-session",
+    heldSessionCookie: () => null,
+    holdsNoSession: () => false,
+    validateSession: async () => undefined,
     contractClient: {
       listSavedQuestions: account.listSavedQuestions,
       readSavedQuestion: account.readSavedQuestion,

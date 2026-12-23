@@ -10,8 +10,10 @@ import { V4Totals } from "@/components/v4/V4Totals";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { allMapsHref } from "@/lib/v4/allMaps";
 import { readMapShelf, shelfCardHref, shelfDigHref, shelfStateText, type DigLinkCache, type ShelfDig, type ShelfMap, type ShelfPause, type ShelfRead, type ShelfState } from "@/lib/v4/mapShelf";
+import { same } from "@/lib/v4/pageRedraw";
 import { stateWordText, whenText } from "@/lib/v4/stateWords";
 import type { ReadingLevel } from "@/lib/v4/types";
+import { useOwnListNews } from "@/lib/v4/useOwnListNews";
 
 /*
  * "Your maps" (owner pick ask-d5 B, 3 Nov 2026; lib/v4/mapShelf.ts reads it). On the ask page: the heading, the person's
@@ -47,30 +49,43 @@ export type ShelfLoad =
 /**
  * The shelf for `want` questions, read once `enabled` (a signed-in person). A larger `want` reads further back and keeps
  * the cards shown meanwhile; the dig links already read are kept for the page's life (in memory only). `retry` reads again.
+ * A change made elsewhere is read and drawn by itself (useOwnListNews), a failed first read included. `readAt`: when the newest
+ * read that is in was sent, also one that changed nothing here. Not `enabled` any more (a sign-out): nothing of the shelf is kept.
  */
 export function useMapShelf(input: Readonly<{ enabled: boolean; want: number; catalog: MessageCatalog }>): Readonly<{
-  load: ShelfLoad; busy: boolean; retry: () => void;
+  load: ShelfLoad; busy: boolean; retry: () => void; readAt: number;
 }> {
   const { enabled, want, catalog } = input;
   const [load, setLoad] = useState<ShelfLoad>({ status: "LOADING" });
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const cache = useRef<DigLinkCache>(new Map());
+  const { sent, stands, readAt } = useOwnListNews<ShelfRead>({
+    on: enabled,
+    read: () => readMapShelf(want, catalog, { cache: cache.current }),
+    same: (next) => load.status === "READ" && same(load.read, next),
+    draw: (read) => setLoad({ status: "READ", read })
+  });
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) {
+      cache.current = new Map();
+      setLoad((known) => (known.status === "LOADING" ? known : { status: "LOADING" }));
+      return;
+    }
     let active = true;
     setBusy(true);
+    const mine = sent();
     readMapShelf(want, catalog, { cache: cache.current }).then(
-      (read) => { if (active) setLoad({ status: "READ", read }); },
+      (read) => { if (active && stands(mine)) setLoad({ status: "READ", read }); },
       () => { if (active) setLoad((known) => (known.status === "READ" ? known : { status: "FAILED" })); }
     ).finally(() => { if (active) setBusy(false); });
     return () => { active = false; };
-  }, [enabled, want, catalog, attempt]);
+  }, [enabled, want, catalog, attempt, sent, stands]);
   const retry = useCallback(() => {
     setLoad({ status: "LOADING" });
     setAttempt((value) => value + 1);
   }, []);
-  return { load, busy, retry };
+  return { load, busy, retry, readAt };
 }
 
 /** The one state word, shared with every list (lib/v4/mapShelf.ts). */

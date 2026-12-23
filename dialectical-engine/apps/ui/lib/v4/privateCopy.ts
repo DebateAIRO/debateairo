@@ -7,6 +7,8 @@ import { contractClient } from "../contractClient.js";
 import { formatDate } from "../i18n/translate.js";
 import { RUN_FAILURE_CODES, RUN_FAILURE_FULL_CODES, runFailureKind, type RunFailureKind } from "../v3/runFailure.js";
 import { isOneCompanyAtPickup } from "./oneCompany.js";
+import { same } from "./pageRedraw.js";
+import { useOwnListNews } from "./useOwnListNews.js";
 
 /*
  * A person's private copy of a public debate, as the pages read and press it. A dig kept private changes nothing on the public page: it
@@ -131,19 +133,31 @@ export async function readPrivateCopyList(client: Pick<ContractClient, "readPriv
 }
 
 /**
- * The person's list of private copies for "My questions": read once (and again on `retry`) only while the website's switch is on (`on`);
- * null while it is read and while nothing is read.
+ * The person's list of private copies for "My questions": read once (and again on `retry`, and by itself after a change made elsewhere) only
+ * while the website's switch is on (`on`); null while it is read and while nothing is read.
  */
 export function usePrivateCopyList(on: boolean, client: Pick<ContractClient, "readPrivateCopies"> = contractClient):
   Readonly<{ read: PrivateCopyListRead | null; retry: () => void }> {
   const [read, setRead] = useState<PrivateCopyListRead | null>(null);
   const [round, setRound] = useState(0);
+  const { sent, stands } = useOwnListNews<PrivateCopyListRead>({
+    on,
+    read: async () => {
+      const answer = await readPrivateCopyList(client);
+      // What is shown stays, and the read is tried again.
+      if (answer.kind === "FAILED") throw new Error("PRIVATE_COPIES_NOT_READ");
+      return answer;
+    },
+    same: (next) => same(read, next),
+    draw: setRead
+  });
   useEffect(() => {
     if (!on) return undefined;
     let active = true;
-    void readPrivateCopyList(client).then((answer) => { if (active) setRead(answer); });
+    const mine = sent();
+    void readPrivateCopyList(client).then((answer) => { if (active && stands(mine)) setRead(answer); });
     return () => { active = false; };
-  }, [on, client, round]);
+  }, [on, client, round, sent, stands]);
   return { read: on ? read : null, retry: () => { setRead(null); setRound((at) => at + 1); } };
 }
 

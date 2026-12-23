@@ -14,6 +14,7 @@ import type { DebateDetail, DebateSummary } from "./types.js";
 import { debateDetailFromAnswer, debateSummariesFromIndex } from "./v3/adapter.js";
 import { readAnswerFloor } from "./v3/floorAnswer.js";
 import { readAnswerMapView } from "./v3/mapView.js";
+import { HOME_INDEX_ROWS } from "./v4/homeList.js";
 import composeEnglish from "../messages/en/compose.json" with { type: "json" };
 import type { MessageCatalog } from "./i18n/translate.js";
 
@@ -122,7 +123,7 @@ export async function settled<T>(read: () => Promise<T>): Promise<Readonly<{ ok:
  * many index rows one screen asks for), not a served data value; the page
  * renders "shown of total" honestly so truncation is never silent.
  */
-export const HOME_PAGE_SIZE = 50;
+export const HOME_PAGE_SIZE = HOME_INDEX_ROWS;
 
 export type DebateListPage = {
   summaries: DebateSummary[];

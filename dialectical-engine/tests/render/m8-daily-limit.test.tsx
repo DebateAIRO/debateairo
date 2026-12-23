@@ -30,7 +30,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./stubs/next-navigation.js")>()),
-  useRouter: () => ({ push: mocks.push }),
+  useRouter: () => ({ push: mocks.push, refresh: vi.fn() }),
   useSearchParams: () => new URLSearchParams()
 }));
 vi.mock("@/lib/api", () => ({

@@ -705,6 +705,7 @@ apps/ui/components/ModerationNotices.tsx
 apps/ui/components/NewPasskeyNotice.tsx
 apps/ui/components/NewVersionNote.tsx
 apps/ui/components/NodeDetailDrawer.tsx
+apps/ui/components/OwnHomeLive.tsx
 apps/ui/components/OwnerPossessionPanel.tsx
 apps/ui/components/PasswordResetFlow.tsx
 apps/ui/components/PhoneProfileCard.tsx
@@ -737,6 +738,7 @@ apps/ui/components/SynthesisHoldRefresher.tsx
 apps/ui/components/SynthesisPanel.tsx
 apps/ui/components/TeamAllowancePanel.tsx
 apps/ui/components/TeamLimitPanel.tsx
+apps/ui/components/ToLogIn.tsx
 apps/ui/components/Toast.tsx
 apps/ui/components/TopBar.tsx
 apps/ui/components/VerdictBanner.tsx
@@ -926,6 +928,7 @@ apps/ui/components/v4/V4MonthPause.tsx
 apps/ui/components/v4/V4NotStarted.tsx
 apps/ui/components/v4/V4OneCompanyNotice.tsx
 apps/ui/components/v4/V4Outline.tsx
+apps/ui/components/v4/V4OwnPageSession.tsx
 apps/ui/components/v4/V4PageChangedLine.tsx
 apps/ui/components/v4/V4PaidPlanBand.tsx
 apps/ui/components/v4/V4Panel.tsx
@@ -1358,6 +1361,8 @@ apps/ui/lib/v4/useLiveChanges.ts
 apps/ui/lib/v4/useMapKeys.ts
 apps/ui/lib/v4/useOncePersonActs.ts
 apps/ui/lib/v4/useOpenSide.ts
+apps/ui/lib/v4/useOwnListNews.ts
+apps/ui/lib/v4/useOwnSavedList.ts
 apps/ui/lib/v4/usePageSession.ts
 apps/ui/lib/v4/useParentDigRetry.ts
 apps/ui/lib/v4/usePausedBarJob.ts

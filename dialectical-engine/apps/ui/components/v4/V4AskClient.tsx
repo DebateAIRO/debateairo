@@ -82,6 +82,8 @@ import type { OneCompanyAsk } from "@/lib/v4/oneCompany";
 import { useAskClarify } from "@/lib/v4/useAskClarify";
 import { useLeaveSiteGuard } from "@/lib/v4/useLeaveGuard";
 import { savedQuestionGone, useSavedDeletes, useSavedQuestion } from "@/lib/v4/useSavedQuestion";
+import { same } from "@/lib/v4/pageRedraw";
+import { useOwnListNews } from "@/lib/v4/useOwnListNews";
 import { useStartPaths } from "@/lib/v4/useStartPaths";
 import { useV4Ask, type V4AskOutcome } from "@/lib/v4/useV4Ask";
 
@@ -1019,19 +1021,23 @@ function V4AskForm({
   // this page holds is not listed, nor one waiting out its Delete.
   const listOffered = session === "IN" && startRoom !== null && reopening === null;
   const onStepOne = step === "ask";
+  // One kept, started or deleted elsewhere joins or leaves the list by itself; only the list is drawn again, never the question box.
+  const { sent: savedReadSent, stands: savedReadStands } = useOwnListNews({ on: onStepOne && listOffered, read: () => contractClient.listSavedQuestions(),
+    same: (read) => same(read.questions, savedList), draw: (read) => setSavedList(read.questions) });
   useEffect(() => {
     if (!onStepOne || !listOffered) return undefined;
     let live = true;
     void (async () => {
+      const mine = savedReadSent();
       try {
         const read = await contractClient.listSavedQuestions();
-        if (live) setSavedList(read.questions);
+        if (live && savedReadStands(mine)) setSavedList(read.questions);
       } catch {
         // Nothing to show: the list stays as it was.
       }
     })();
     return () => { live = false; };
-  }, [onStepOne, listOffered, savedListReads]);
+  }, [onStepOne, listOffered, savedListReads, savedReadSent, savedReadStands]);
   const heldSavedId = readLine === null ? null : savedId;
   const notStartedItems = useMemo(() => (savedList ?? [])
     .filter((one) => one.id !== heldSavedId && !waitingDeletes.some((waiting) => waiting.item.id === one.id)), [savedList, heldSavedId, waitingDeletes]);

@@ -13,6 +13,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setPathname } from "next/navigation";
 import { ContractHttpError, type RunProjection } from "@debateai/contract";
 import { V4RunDock } from "../../apps/ui/components/v4/V4RunDock.js";
+import { announceSessionChange } from "../../apps/ui/components/support/sessionChange.js";
+import { LINGER_MS, SETTLE_MS, TELL_GAP_MS } from "../../apps/ui/lib/v4/liveLine.js";
+import { liveLineFetch, LiveLineStandIn } from "../../tools/v4-mock-api/live-line.js";
 
 const EN = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/v4.json"), "utf8")) as Record<string, string>;
 const RUN = "55555555-5555-4555-8555-555555550024";
@@ -194,6 +197,39 @@ describe("the bar at the foot of every page", () => {
       act(() => { window.dispatchEvent(event); });
       expect(ready()).toBe(false);
     });
+  });
+
+  it("signed out in another tab: the bar goes at once and asks nothing more, on whatever page it is", async () => {
+    await mount("/pricing");
+    expect(dock()).not.toBeNull();
+    server.signedOut = true;
+    server.reads = [];
+    act(() => announceSessionChange());
+    expect(dock()).toBeNull();
+    await flush(120_000);
+    expect(server.reads).toEqual([]);
+  });
+
+  it("a finished debate deleted on another page leaves the bar", async () => {
+    const line = new LiveLineStandIn();
+    vi.stubGlobal("fetch", liveLineFetch(line, () => true));
+    vi.spyOn(document, "cookie", "get").mockReturnValue(`__Host-debateai-csrf=${"a".repeat(43)}`);
+    await mount("/pricing");
+    server.run = running("SETTLED");
+    await flush(10_000);
+    await flush(SETTLE_MS);
+    expect(dock()?.textContent).toContain("Your answer is ready");
+    line.change("LIST");
+    await flush(TELL_GAP_MS);
+    expect(dock()?.textContent).toContain("Your answer is ready");
+    server.notTheirs = true;
+    line.change("LIST");
+    await flush(TELL_GAP_MS);
+    await flush();
+    expect(dock()).toBeNull();
+    // Nothing is listened to for a bar that says nothing.
+    await flush(LINGER_MS + SETTLE_MS);
+    expect(line.openLines).toBe(0);
   });
 
   it("signed out, a new page asks again, as a page opened afresh does", async () => {

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import type { RunProjection } from "@debateai/contract";
+import { onConversationReset } from "@/components/support/sessionChange";
 import { announce } from "@/components/Toast";
 import { Beam, I } from "@/components/ui/kit";
 import { contractClient, holdsNoSession, isNotFound } from "@/lib/contractClient";
@@ -11,6 +12,7 @@ import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { ownWords } from "@/lib/v4/ownWords";
 import { dockMeterOf, dockWordsOf, ownDebateOf, runStillOpen } from "@/lib/v4/runDock";
 import { clockText } from "@/lib/v4/stateWords";
+import { useLiveChanges } from "@/lib/v4/useLiveChanges";
 import { useWaitPolling } from "@/lib/v4/useWaitPolling";
 import { V4RunMeter } from "./V4RunMeter";
 
@@ -136,6 +138,13 @@ export function V4RunDock({ catalog, locale }: Readonly<{ catalog: MessageCatalo
 
   // Signed out, or somebody else signed in, without a new page: the last person's debates leave the bar at once, and the list is read afresh
   // for whoever holds the session now.
+  /** A finished debate that is no longer there for whoever holds the session now leaves the bar. */
+  const lookAtEnded = useCallback((): void => {
+    if (holdsNoSession()) return;
+    for (const { runId } of endedRef.current) {
+      void contractClient.readRun(runId).catch((failure: unknown) => { if (isNotFound(failure)) dismiss(runId); });
+    }
+  }, [dismiss]);
   useEffect(() => {
     const over = (): void => {
       liveRef.current = [];
@@ -145,22 +154,26 @@ export function V4RunDock({ catalog, locale }: Readonly<{ catalog: MessageCatalo
       setSignedOut(holdsNoSession());
       setShownAgain((count) => count + 1);
     };
-    const changed = (event: Event): void => {
+    const changed = (event: Event | null): void => {
       if ((event instanceof CustomEvent && (event.detail as { ended?: unknown } | null)?.ended === true) || holdsNoSession()) return over();
       // A session takes the last one's place. Most often it is the same person's, so what the bar says stays; what is not theirs goes.
       setSignedOut(false);
       setShownAgain((count) => count + 1);
-      for (const { runId } of endedRef.current) {
-        void contractClient.readRun(runId).catch((failure: unknown) => { if (isNotFound(failure)) dismiss(runId); });
-      }
+      lookAtEnded();
     };
+    // Another tab of this browser signed out, or in.
+    const stopHearing = onConversationReset((reason) => { if (reason === "session-change") changed(null); });
     window.addEventListener("debateai:staff-session-ended", changed);
     window.addEventListener("debateai:session-changed", over);
     return () => {
+      stopHearing();
       window.removeEventListener("debateai:staff-session-ended", changed);
       window.removeEventListener("debateai:session-changed", over);
     };
-  }, [dismiss]);
+  }, [lookAtEnded]);
+  // A debate that ended stays on the bar until it is pressed or closed: one deleted meanwhile, on any page, leaves it too.
+  const endedReadAt = ended.reduce((oldest, each) => Math.min(oldest, each.at ?? oldest), Number.POSITIVE_INFINITY);
+  useLiveChanges(ended.length === 0 || signedOut ? null : { list: true, readAt: Number.isFinite(endedReadAt) ? endedReadAt : 0 }, lookAtEnded);
 
   // A new page closes the opened bar.
   useEffect(() => {

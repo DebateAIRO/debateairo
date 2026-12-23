@@ -80,3 +80,22 @@ export async function homeCardsOf(first: HomePage, readPage: (offset: number) =>
   }
   return { cards, onlyCopyDigs: cards.length === 0 && copyDigs };
 }
+
+/** How many rows the home list's first page asks for: the server as it draws the page, and the browser as it looks whether the list changed. */
+export const HOME_INDEX_ROWS = 50;
+
+/**
+ * What a read of the home list's first page said, as a short text that differs once any of it does. Null when the drawn list shows more than
+ * that read says, so that only a new drawing tells: a waiting debate's expected start, and cards that come from a later page.
+ */
+export function homeIndexMark(index: AnswerIndex): string | null {
+  if (index.open_runs.some((run) => run.state === "WAITING") || (index.total > 0 && [...index.items, ...index.open_runs].every(isPrivateCopyDigRow))) return null;
+  const said = JSON.stringify(index);
+  let [a, b] = [0xdeadbeef, 0x41c6ce57];
+  for (let at = 0; at < said.length; at += 1) {
+    const unit = said.charCodeAt(at);
+    a = Math.imul(a ^ unit, 2654435761);
+    b = Math.imul(b ^ unit, 1597334677);
+  }
+  return `${said.length.toString(36)}.${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`;
+}
