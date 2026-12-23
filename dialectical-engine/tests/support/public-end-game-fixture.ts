@@ -48,3 +48,12 @@ export function textsOfEndGame(game: EndGame): readonly string[] {
     ...game.open.flatMap((item) => [item.text, item.would_change]), ...game.set_aside.flatMap((item) => [item.what, item.why]), game.checking_changed,
     ...(game.builds_on ?? []).flatMap((page) => [page.title, page.site, page.link])].filter((text): text is string => text !== null && text !== "");
 }
+
+/** What a scripted vendor writes when a dig has the whole answer written again: each settled amount of the notebook it was given is said once more, so code asks for no repair. */
+export function endGameReply(notebook: string, title: string): string {
+  const entries = JSON.parse(notebook) as ReadonlyArray<{ ref: string; text: string }>;
+  const amounts = entries.filter(({ text }) => /: \d/u.test(text)).map(({ ref, text }) => ({ text, state: "settled", other: null, why: null, rests_on: [ref] }));
+  return JSON.stringify({ title, parts: [{ heading: null, lines: [{ text: `What ${title} says.`, state: "not_argued", other: null, why: null, rests_on: [] }, ...amounts] }], choices: [],
+    entries: entries.map(({ ref }) => ({ entry: ref, used: true, why: null })), why_this_version: "It rests on what the paths settled.", stands_against: "", what_next: "Bake it once.",
+    moved: "The dig weighed the winter.", settled: "", still_open: null });
+}

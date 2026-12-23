@@ -46,7 +46,7 @@ import { GraphRepository } from "@debateai/graph";
 import { LedgerRepository } from "@debateai/ledger";
 import { PATH_RESULT_CARRIERS, PostgresPathResultsRepository, endGamePartOf, notebookPartOf } from "@debateai/db";
 import { outcomeFixture } from "../support/branchesFixture.js";
-import { PUBLIC_SETTLED, endGameAnswer, publicEndGame, textsOfEndGame } from "../support/public-end-game-fixture.js";
+import { PUBLIC_SETTLED, endGameAnswer, endGameReply, publicEndGame, textsOfEndGame } from "../support/public-end-game-fixture.js";
 import { judgeCallValue } from "../../apps/api/src/publication-check/verdict.js";
 import { createSynthesisPublishGate } from "../../apps/api/src/synthesis-check/publish-gate.js";
 import { createSynthesisAnswerAccess } from "../../apps/api/src/synthesis-check/hold.js";
@@ -284,6 +284,9 @@ function vendors(script: Script = {}) {
         : isChecker(packet) && script.rewriteCheckUnusable?.() === true ? "not json"
         : isChecker(packet) && script.rewriteCheckObjects?.() === true ? OBJECTION
         : /^(?:report\.answer-check|answer-update-check)/u.test(contract) && script.answerCheckUnusable?.() === true ? "not json"
+        : contract === "end-game.check.v1" ? JSON.stringify({ gaps: [] })
+        // A dig on a page with an end game has the whole answer written again.
+        : contract === "end-game.write.after-dig.v1" ? endGameReply(fieldsOf(packet).get("notebook")!, `Version ${String(++texts)}`)
         : contract.includes("check") || isChecker(packet) ? SATISFIED
         : contract.startsWith("report.") ? JSON.stringify({ segments: [{ text: `The whole debate now points to version ${String(++texts)}.`, rests_on: [] }] })
         // The main-answer update's own writer: the answer, and what moved in it.
@@ -379,6 +382,7 @@ const sweepEndGames = () => ({
   readEndGame: (runId: string, version: string) => new PostgresPathResultsRepository(api).readEndGame(runId, version),
   readNotebook: (runId: string, version: string) => new PostgresPathResultsRepository(api).readNotebook(runId, version),
   recordPiece: (ref: string, updateId: string, content: CryptoEnvelope) => new PostgresPublicPageRepository(api).recordUpdateResult(ref, updateId, content),
+  changedByReview: async (ref: string) => (await new PostgresPublicReviewRepository(api).readOverlay(ref))?.changed === true,
   nodeIdsOf: async (ref: string) => (await application().readPublicDebate(ref, { withOneCompany: false }))?.answer.nodes?.map((node) => node.node_id) ?? null
 });
 /** Each page copy's counts, as main.ts reads them: the published debate and the copy's dig, on the sweep's own login. */
@@ -488,7 +492,7 @@ async function dig(digger: StoryEncryptedOwner, target: Readonly<{ ref: string; 
   const admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> = { kind: "ADMIT", positionRef: target.position, parentRunId: parent, publicationRef: target.ref, places: [`path:${target.position}`], mode: "quick",
     picks: picks.map((text) => ({ kind: "OWN_VIEW" as const, suggestion_id: null, place: `path:${target.position}`, text })) };
   const joined = await joinPublicDigAtStart({ ownerRef: digger.ownerRef, childRunId: run, admission, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api),
-    readPublicDebate: (ref) => application().readPublicDebate(ref), log: () => undefined, ...(startDecision === undefined ? {} : { startDecision }) });
+    readPublicPageForDig: (ref) => application().readPublicPageForDig(ref), log: () => undefined, ...(startDecision === undefined ? {} : { startDecision }) });
   expect(joined).toBe("JOINED");
   const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
   expect(await runDigPathRewrite(world.composed.settings, settledSnapshot(run, world, workItemId))).toBe(true);
@@ -516,7 +520,7 @@ async function cardDigOf(digger: StoryEncryptedOwner, debate: Readonly<{ ref: st
   const admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> = { kind: "ADMIT", positionRef: publicAddedPathRefOf(place)!, parentRunId: parent, publicationRef: debate.ref,
     places: [place], mode: "quick", picks: [], card: { place, text } };
   expect(await joinPublicDigAtStart({ ownerRef: digger.ownerRef, childRunId: run, admission, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api),
-    contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref), log: () => undefined })).toBe("JOINED");
+    contributions: new PostgresPublicDebateRepository(api), readPublicPageForDig: (ref) => application().readPublicPageForDig(ref), log: () => undefined })).toBe("JOINED");
   const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
   expect(await runDigPathRewrite(world.composed.settings, settledSnapshot(run, world, workItemId))).toBe(true);
   return run;
@@ -1120,7 +1124,7 @@ describe("a Thorough dig on a public debate searches as Thorough", () => {
       places: [`path:${debate.position}`], mode: "thorough",
       picks: [{ kind: "OWN_VIEW", suggestion_id: null, place: `path:${debate.position}`, text: "Tourists keep the ferries full all year." }] };
     expect(await joinPublicDigAtStart({ ownerRef: dan.ownerRef, childRunId: run, admission, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api),
-      contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref), log: () => undefined })).toBe("JOINED");
+      contributions: new PostgresPublicDebateRepository(api), readPublicPageForDig: (ref) => application().readPublicPageForDig(ref), log: () => undefined })).toBe("JOINED");
     const read = await postgresWebStepRunReaders(runner).dig(run);
     expect(read?.picks.map((pick) => pick.text)).toEqual(["Tourists keep the ferries full all year."]);
     // No member row holds a public dig's mode: the reader says so, and never guesses Quick for a Thorough dig.
@@ -1180,7 +1184,7 @@ describe("a dig on a card under the main question adds one path to the public de
     const admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> = { kind: "ADMIT", positionRef: publicAddedPathRefOf(place)!, parentRunId: parent, publicationRef: debate.ref,
       places: [place], mode: "quick", picks, ...(card === undefined ? {} : { card: { place, text: card } }) };
     expect(await joinPublicDigAtStart({ ownerRef: digger.ownerRef, childRunId: run, admission, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api),
-      contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref), log: () => undefined })).toBe("JOINED");
+      contributions: new PostgresPublicDebateRepository(api), readPublicPageForDig: (ref) => application().readPublicPageForDig(ref), log: () => undefined })).toBe("JOINED");
     await settledDig(run, world);
     return run;
   }
@@ -1295,7 +1299,7 @@ describe("a dig on a card under the main question adds one path to the public de
     world.digResult.still_open = NEWER;
     const run = await createEncryptedStoryRun(database.pool, eve, "Does the summer peak last past the season?");
     expect(await joinPublicDigAtStart({ ownerRef: eve.ownerRef, childRunId: run, admission: admitted as Extract<PublicDigAdmission, { kind: "ADMIT" }>, now: new Date(),
-      pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref),
+      pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), readPublicPageForDig: (ref) => application().readPublicPageForDig(ref),
       log: () => undefined })).toBe("JOINED");
     await settledDig(run, world);
     await settleAll(world);
@@ -1395,7 +1399,8 @@ describe("a dig on a card under the main question, through the asks route", () =
     } as unknown as ApiOptions["application"];
     const route = buildApi({ application: app, sessions: testSessionApplication([...identities.values()]), allowedOrigin: TEST_APP_ORIGIN, publications: application() as never,
       questionCheck: { check: async () => ({ outcome: "PASS" }) } as never,
-      publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref) } });
+      publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref),
+        readPublicPageForDig: (ref) => application().readPublicPageForDig(ref) } });
     const ask = (who: StoryEncryptedOwner, parent: Parameters<typeof askWith>[0]) => route.inject({ method: "POST", url: "/v1/asks",
       headers: testSessionHeaders(identities.get(who.ownerRef)!, true), payload: askWith(parent) });
     return { route, ask, started, startedBy };
@@ -1855,6 +1860,7 @@ describe("a public debate whose owner leaves stays open to everyone's digs and r
     const http = buildApi({ application: app, sessions: testSessionApplication([identity]), allowedOrigin: TEST_APP_ORIGIN, publications: application() as never,
       questionCheck: { check: async () => ({ outcome: "PASS" }) } as never,
       publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref),
+        readPublicPageForDig: (ref) => application().readPublicPageForDig(ref),
         ...(ownReportCarrier === undefined ? {} : { ownReportCarrier }) } });
     return { http, identity };
   }
@@ -3344,7 +3350,8 @@ describe("over HTTP", () => {
       session: { ...base.authenticated.session, session_id: ana.sessionId, asker_id: `owner:${ana.ownerRef}` } } };
     const app = { submit, withContentLease: <T>(_id: string, use: () => Promise<T>) => use() } as unknown as ApiOptions["application"];
     const api2 = buildApi({ application: app, sessions: testSessionApplication([identity]), allowedOrigin: TEST_APP_ORIGIN, publications: application() as never, questionCheck: { check: async () => ({ outcome: "PASS" }) } as never,
-      publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref) },
+      publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref),
+        readPublicPageForDig: (ref) => application().readPublicPageForDig(ref) },
       ...(askRoom === undefined ? {} : { askRoom }) });
     return { api2, identity };
   }
@@ -3543,7 +3550,8 @@ describe("what the independent review found", () => {
     const http = buildApi({ application: { submit: async () => ({ run_ref: run, status: "QUEUED" }) } as unknown as ApiOptions["application"], sessions: testSessionApplication([identity]), allowedOrigin: TEST_APP_ORIGIN, publications: application() as never,
       questionCheck: { check: async () => ({ outcome: "PASS" }) } as never,
       publicTree: { pool: api, tree: { readDigParent: (a: string, b: string | null) => real.readDigParent(a, b), readTreeOfRun: (a: string) => real.readTreeOfRun(a), join: async () => { throw new Error("STORE_DOWN"); } } as never,
-        contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref) } });
+        contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref),
+        readPublicPageForDig: (ref) => application().readPublicPageForDig(ref) } });
     const answer = await http.inject({ method: "POST", url: "/v1/asks", headers: testSessionHeaders(identity, true), payload: { question_line: "Would winter ridership fill it?", risk_tier: "standard", tier_source: "MACHINE_DEFAULT",
       tier_provenance_ref: "machine:deployment-floor", composition_budget_tier: "low", depth_params: { depth: 1 }, decision_scope: "test-layer scope", as_of: "2026-08-07T00:00:00.000Z", steering_presets: [], plan_tier: "free", steering_annotations: [],
       public_parent: { public_ref: debate.ref, places: [`path:${debate.position}`], mode: "quick", picks: [{ kind: "OWN_VIEW", suggestion_id: null, place: `path:${debate.position}`, text: "My view." }] } } });
@@ -3629,7 +3637,8 @@ describe("what a stranger can press is limited, and Free's notice counts only on
     let refuse = false;
     const admission = { configured: () => true, decide: (scope: string) => { decided.push(scope); return refuse ? { allowed: false, retryAfterMs: 60_000, windowMs: 60_000, reason: "FIXTURE" } : { allowed: true }; } } as unknown as ApiOptions["admission"];
     const options = { application: app, sessions: testSessionApplication([identity]), allowedOrigin: TEST_APP_ORIGIN, publications: application() as never, questionCheck: { check: async () => ({ outcome: "PASS" }) } as never, admission,
-      publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref: string) => application().readPublicDebate(ref) } } as ApiOptions;
+      publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref: string) => application().readPublicDebate(ref),
+        readPublicPageForDig: (ref: string) => application().readPublicPageForDig(ref) } } as ApiOptions;
     const http = buildApi(options);
     const ask = (planTier: "free" | "premium") => http.inject({ method: "POST", url: "/v1/asks", headers: testSessionHeaders(identity, true), payload: { question_line: "A question of mine?", risk_tier: "standard", tier_source: "MACHINE_DEFAULT",
       tier_provenance_ref: "machine:deployment-floor", composition_budget_tier: "low", depth_params: { depth: 1 }, decision_scope: "test-layer scope", as_of: "2026-08-07T00:00:00.000Z", steering_presets: [], plan_tier: planTier, steering_annotations: [], free_public_notice: true } });
@@ -4575,6 +4584,10 @@ async function delegate(): Promise<Actor> {
     const world = vendors({ writeWith: REMOVED });
     const xRun = await dig(xena, debate, world);
     await settleAll(world);
+    // The dig wrote the whole answer again: its version's end game is a piece of the page too.
+    const versionOf = (await q().query<{ update_id: string }>("SELECT update_id FROM identity.main_answer_update WHERE trigger_run_id=$1", [xRun])).rows.map((row) => row.update_id);
+    expect(versionOf).toHaveLength(1);
+    expect([...(await storedPiecesOf(debate.ref)).keys()].sort()).toEqual([versionOf[0]!, "advice", "first"].sort());
     // The author's export holds the main answer this stranger's dig caused, until the review closes it (the export's real run).
     const exportId = randomUUID(), workerId = randomUUID();
     await q().query(`INSERT INTO identity.data_export(export_id,user_id,session_id,locale,status,requested_at,attempts,lease_owner,lease_until) VALUES ($1,$2,$3,'en','PREPARING',clock_timestamp(),1,$4,clock_timestamp()+interval '1 minute')`, [exportId, ana.userId, randomUUID(), workerId]);
@@ -4607,8 +4620,8 @@ async function delegate(): Promise<Actor> {
     await q().query("ALTER TABLE identity.public_material ENABLE TRIGGER guard_public_tree_record");
     const pass = await sweep();
     expect(pass.purged).toBeGreaterThan(0);
-    // 0276: the same pass took the end game beside the purged first copy; the page's flag alone is left.
-    expect(pass.results).toBe(1);
+    // The same pass took the end games beside the purged first copy and the emptied version; the page's flag alone is left.
+    expect(pass.results).toBe(2);
     expect([...(await storedPiecesOf(debate.ref)).keys()]).toEqual(["advice"]);
     expect(await namesOf()).toEqual(["advice"]);
     // The snapshot now holds what the page shows; the original is gone, its digest kept. The dig's copies are empty.
@@ -4788,25 +4801,26 @@ async function delegate(): Promise<Actor> {
     servesNoHidden(corrected, "the answer");
     await correct(other, "/answer/summary_segments/1/text", "Shorter reasons.");
     expect((await page(other.ref)).end_game).toEqual({ harm: false, corrected: { answer: paragraphs(endGamePlainTexts(RECIPE)[0]), details: ["Shorter reasons."] } });
-    // The answer moves on after the correction: the newer version's piece is written, and the page serves its plain text alone.
+    // The answer moves on after the correction: no page would show the newer version's structure, so none is kept, and the page serves its plain text alone.
     const later = publicEndGame({ title: "Overnight panettone" });
     const updateId = await newerVersion(one, later);
     await pageSweep();
-    expect((await storedPiecesOf(one.ref)).has(updateId)).toBe(true);
+    expect((await storedPiecesOf(one.ref)).has(updateId)).toBe(false);
     const moved = await page(one.ref);
     servesNoHidden(moved, "a newer version");
     expect(moved).not.toHaveProperty("end_game");
     expect(moved.main_answer_update!.segments.map((segment) => segment.text)).toEqual(endGamePlainTexts(later));
-    // Six months on the first copy is cleaned and its piece gone; the newer version's piece is still there, and still not served.
+    // Six months on the first copy is cleaned and its piece gone: the flag alone is left.
     await sixMonths(one);
-    expect([...(await storedPiecesOf(one.ref)).keys()].sort()).toEqual(["advice", updateId].sort());
+    expect([...(await storedPiecesOf(one.ref)).keys()]).toEqual(["advice"]);
     const cleaned = await page(one.ref);
     servesNoHidden(cleaned, "a newer version, cleaned");
     expect(cleaned).not.toHaveProperty("end_game");
     // The newer version corrected in its turn, by its own id: its corrected words.
     await correct(one, "/segments/0", "Overnight panettone\n\nButter: 170 g", { kind: "UPDATE", id: updateId });
     const fixed = await page(one.ref);
-    expect(fixed.end_game).toEqual({ harm: false, corrected: { answer: ["Overnight panettone", "Butter: 170 g"], details: paragraphs(endGamePlainTexts(later)[1]) } });
+    expect(fixed).not.toHaveProperty("end_game");
+    expect(fixed.main_answer_update!.segments.map((segment) => segment.text)).toEqual(["Overnight panettone\n\nButter: 170 g", endGamePlainTexts(later)[1]]);
     servesNoHidden(fixed, "the newer version corrected");
   }, 240_000);
 
@@ -5189,7 +5203,7 @@ describe("a paid dig's result is never lost to a failure on our side", () => {
     const admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> = { kind: "ADMIT", positionRef: target.position, parentRunId: parent, publicationRef: target.ref,
       places: [`path:${target.position}`], mode: "quick", picks: [{ kind: "OWN_VIEW" as const, suggestion_id: null, place: `path:${target.position}`, text: "My own view: tourists keep it full." }] };
     expect(await joinPublicDigAtStart({ ownerRef: digger.ownerRef, childRunId: run, admission, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api),
-      contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref), log: () => undefined })).toBe("JOINED");
+      contributions: new PostgresPublicDebateRepository(api), readPublicPageForDig: (ref) => application().readPublicPageForDig(ref), log: () => undefined })).toBe("JOINED");
     await beforeSettle?.(run);
     const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
     return { run, workItemId };
@@ -5442,7 +5456,7 @@ describe("another attempt at a dig's last step (0196)", () => {
     const admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> = { kind: "ADMIT", positionRef: target.position, parentRunId: parent, publicationRef: target.ref,
       places: [`path:${target.position}`], mode: "quick", picks: [{ kind: "OWN_VIEW" as const, suggestion_id: null, place: `path:${target.position}`, text: "My own view: tourists keep it full." }] };
     expect(await joinPublicDigAtStart({ ownerRef: digger.ownerRef, childRunId: run, admission, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api),
-      contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref), log: () => undefined })).toBe("JOINED");
+      contributions: new PostgresPublicDebateRepository(api), readPublicPageForDig: (ref) => application().readPublicPageForDig(ref), log: () => undefined })).toBe("JOINED");
     await beforeSettle?.(run);
     const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
     return { run, workItemId, parent };
@@ -6106,7 +6120,7 @@ describe("the one check proposes a version, and its owner's version is checked a
       const admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> = { kind: "ADMIT", positionRef: debate.position, parentRunId: debate.root, publicationRef: debate.ref,
         places: [`path:${debate.position}`], mode: "quick", picks: [...picks] };
       expect(await joinPublicDigAtStart({ ownerRef: digger.ownerRef, childRunId: run, admission, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api),
-        contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref), log: () => undefined, startDecision })).toBe("JOINED");
+        contributions: new PostgresPublicDebateRepository(api), readPublicPageForDig: (ref) => application().readPublicPageForDig(ref), log: () => undefined, startDecision })).toBe("JOINED");
       await before?.(run, digger);
       const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
       expect(await runDigPathRewrite(world.composed.settings, settledSnapshot(run, world, workItemId))).toBe(true);

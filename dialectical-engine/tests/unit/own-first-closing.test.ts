@@ -122,6 +122,7 @@ function apiOver(world: World, input: Readonly<{ ownClosings?: boolean; publicFl
         }
       } as never,
       contributions: {} as never,
+      readPublicPageForDig: async () => null,
       readPublicDebate: async (publicationRef: string) => publicationRef === PUBLICATION ? ({ public_ref: PUBLICATION } as never) : null
     },
     // 0151's read of the run a publication is of (`PostgresPublicFlagRepository.readTarget`).

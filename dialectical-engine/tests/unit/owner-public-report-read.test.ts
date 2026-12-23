@@ -122,6 +122,7 @@ function apiOver(world: World) {
         }
       } as never,
       contributions: {} as never,
+      readPublicPageForDig: async () => null,
       readPublicDebate: async (publicationRef: string) => publicationRef === PUBLICATION
         ? ({ public_ref: PUBLICATION, reports: pageReports(world) } as never) : null
     },
