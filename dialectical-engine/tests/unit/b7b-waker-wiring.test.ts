@@ -26,7 +26,8 @@ describe("B7b the API root wakes the line", () => {
   it("runs a single-flight tick right after listen, then on every whole minute, stopped on close", async () => {
     const main = await readFile("apps/api/src/main.ts", "utf8");
     expect(main).toContain("const triggerAskWake = createSingleFlightErasureReconciler(");
-    expect(main).toContain("async () => { await application.wakeWaitingRuns(); }");
+    // The line first; then the kept questions of the debates that have started, a pass whose failure never stops the waker.
+    expect(main).toMatch(/createSingleFlightErasureReconciler\(\s*async \(\) => \{\s*await application\.wakeWaitingRuns\(\);[\s\S]{0,200}?await savedQuestions\.removeStarted\?\.\(\(ownerRef\) => readActiveAccountOf\(pool, ownerRef\)\)\s*\.catch\(/u);
     expect(main).toContain("let askWaker: Readonly<{ stop(): void }> | undefined;");
     expect(main).toContain('api.addHook("onClose",async () => askWaker?.stop());');
     const listen = main.indexOf('await startup.run("listen"');
