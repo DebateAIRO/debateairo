@@ -2524,12 +2524,12 @@ describe("P3-01 production database-principal manifest", () => {
   "source": "migrations/0274_run_ready_by.sql",
   "grants": ["EXECUTE ON FUNCTION ledger.read_own_run_ready_kind(uuid,uuid)"]
 },
-// 0276: what was made before Start comes back when we stop the debate. The tables for the writer's owner, as 0165's try table, with the three core
+// 0277: what was made before Start comes back when we stop the debate. The tables for the writer's owner, as 0165's try table, with the three core
 // questions its readers ask; the writer on the system login alone, as 0171 made 0144's; the link and the person's readers, which ask whose
 // connection it is, on the shared runtime role.
 {
   "roleName": "debateai_staff_security_owner",
-  "source": "migrations/0276_before_start_link.sql",
+  "source": "migrations/0277_before_start_link.sql",
   "grants": [
     "SELECT, INSERT ON identity.ask_clarify_try",
     "SELECT, INSERT ON identity.before_start_link",
@@ -2540,14 +2540,14 @@ describe("P3-01 production database-principal manifest", () => {
 },
 {
   "roleName": "debateai_rls_all_accounts",
-  "source": "migrations/0276_before_start_link.sql",
+  "source": "migrations/0277_before_start_link.sql",
   "grants": [
     "EXECUTE ON FUNCTION identity.record_ask_clarify_try_charge(uuid,uuid,uuid,uuid,text,date,bigint,bigint,bigint,text)"
   ]
 },
 {
   "roleName": "debateai_runtime",
-  "source": "migrations/0276_before_start_link.sql",
+  "source": "migrations/0277_before_start_link.sql",
   "grants": [
     "EXECUTE ON FUNCTION identity.link_before_start_calls(uuid,text,uuid)",
     "EXECUTE ON FUNCTION identity.read_before_start_spent(uuid,timestamptz,timestamptz)",
@@ -4461,8 +4461,8 @@ it("0275 grants nothing and closes only its own new function to PUBLIC: a trigge
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
-it("discloses exactly 0276's grants and takes none back: the writer to the system login alone, no grant on an earlier object, none for the team's total", async () => {
-  const SOURCE = "migrations/0276_before_start_link.sql";
+it("discloses exactly 0277's grants and takes none back: the writer to the system login alone, no grant on an earlier object, none for the team's total", async () => {
+  const SOURCE = "migrations/0277_before_start_link.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
   const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement).sort();

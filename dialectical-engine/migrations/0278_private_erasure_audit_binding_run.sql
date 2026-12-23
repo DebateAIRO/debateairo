@@ -1,4 +1,4 @@
--- 0277 · identity.private_erasure_audit_binding by run_id (migrations/lineage/README.md "Deletes by debate (0277)"): 0276's rule asks of each
+-- 0278 · identity.private_erasure_audit_binding by run_id (migrations/lineage/README.md "Deletes by debate (0278)"): 0277's rule asks of each
 -- debate a person's calls before Start were given to when its person deleted it (core.run_deleted_by_person_at). Without the index that read
 -- goes through the whole table, every person's Deletes, once per debate.
 --

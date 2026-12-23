@@ -4,9 +4,9 @@ import { migrate } from "@debateai/db";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
 /**
- * 0277, Deletes by debate, on a real database (migrations/lineage/README.md "Deletes by debate (0277)"). What was made before Start is given
+ * 0278, Deletes by debate, on a real database (migrations/lineage/README.md "Deletes by debate (0278)"). What was made before Start is given
  * back or not by when the person deleted the debate, asked once per debate; that read must not go through every person's Deletes. The index is
- * there, valid, on its table and with its column, and PostgreSQL, asked for the plan of the read 0276's function makes with whole-table reads
+ * there, valid, on its table and with its column, and PostgreSQL, asked for the plan of the read 0277's function makes with whole-table reads
  * made its last choice, answers with a search of it.
  */
 type Plan = { "Node Type": string; "Index Name"?: string; "Index Cond"?: string; Plans?: Plan[] };
@@ -23,7 +23,7 @@ beforeAll(async () => {
 });
 afterAll(async () => { client?.release(); await database?.stop(); });
 
-describe("0277: when a debate was deleted is read through its own index", () => {
+describe("0278: when a debate was deleted is read through its own index", () => {
   it("identity.private_erasure_audit_binding_run is there, valid, on identity.private_erasure_audit_binding (run_id)", async () => {
     const built = (await client.query<{ definition: string; valid: boolean; ready: boolean; relation: string }>(`
       SELECT pg_get_indexdef(i.indexrelid) AS definition, i.indisvalid AS valid, i.indisready AS ready,

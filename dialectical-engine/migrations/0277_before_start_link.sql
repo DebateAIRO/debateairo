@@ -1,5 +1,5 @@
--- 0276 · What was made before Start comes back when we stop the debate (migrations/lineage/README.md "What was made before Start comes back
--- when we stop the debate (0276)").
+-- 0277 · What was made before Start comes back when we stop the debate (migrations/lineage/README.md "What was made before Start comes back
+-- when we stop the debate (0277)").
 --
 -- Plain words. Before a debate or a dig exists, small AI calls already work for the person: the clarifying questions, and a dig's brief. Each
 -- counts in the person's quota the moment it is made (0144's charge), and it stays counted when the person never starts. When WE stop the
@@ -451,12 +451,12 @@ BEGIN
         AND t.tgname = 'reject_truncate' AND NOT t.tgisinternal)
       OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger AS t WHERE t.tgrelid = pg_catalog.to_regclass(v_name)
         AND t.tgname = 'guard_before_start_rows' AND NOT t.tgisinternal AND t.tgenabled = 'O') THEN
-      RAISE EXCEPTION 'BEFORE_START_LINK_0276_CONTRACT table %', v_name;
+      RAISE EXCEPTION 'BEFORE_START_LINK_0277_CONTRACT table %', v_name;
     END IF;
     FOREACH v_role IN ARRAY ARRAY['debateai_runtime', 'debateai_billing_runtime', 'debateai_authorization_runtime', 'debateai_erasure_runtime',
       'debateai_replay', 'debateai_data_export_worker', 'debateai_content_provision', 'debateai_rls_all_accounts'] LOOP
       IF pg_catalog.has_table_privilege(v_role, v_name, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') THEN
-        RAISE EXCEPTION 'BEFORE_START_LINK_0276_CONTRACT table privilege % %', v_name, v_role;
+        RAISE EXCEPTION 'BEFORE_START_LINK_0277_CONTRACT table privilege % %', v_name, v_role;
       END IF;
     END LOOP;
   END LOOP;
@@ -479,7 +479,7 @@ BEGIN
         AND (v_item.owner_role IS NULL OR pg_catalog.pg_get_userbyid(p.proowner) = v_item.owner_role)
         AND (SELECT pg_catalog.array_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_catalog.pg_get_userbyid(a.grantee)::text END)
           FROM pg_catalog.aclexplode(p.proacl) AS a WHERE a.grantee <> p.proowner) IS NOT DISTINCT FROM CASE WHEN v_item.caller IS NULL THEN NULL ELSE ARRAY[v_item.caller] END) THEN
-      RAISE EXCEPTION 'BEFORE_START_LINK_0276_CONTRACT %', v_item.signature;
+      RAISE EXCEPTION 'BEFORE_START_LINK_0277_CONTRACT %', v_item.signature;
     END IF;
   END LOOP;
 END

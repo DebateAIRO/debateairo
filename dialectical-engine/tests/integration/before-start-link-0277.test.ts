@@ -1,5 +1,5 @@
-// tests/integration/before-start-link-0276.test.ts
-// Migration 0276 on real PostgreSQL: what was made before Start (the clarifying questions and a dig's brief, and the path list) comes back when
+// tests/integration/before-start-link-0277.test.ts
+// Migration 0277 on real PostgreSQL: what was made before Start (the clarifying questions and a dig's brief, and the path list) comes back when
 // we stop the debate it was for, and for nothing else. Each way a debate ends is one row of a table: the same question asked by a subscriber
 // and by a team member, its calls written by the product's own writers and given to its debate at Start, then the debate taken to that end, and
 // what each reader counts read before and after. Failures, Continues and Ends are the product's own (packages/battery, 0261's); a set-aside, a
@@ -223,7 +223,7 @@ afterAll(async () => {
   if (owner !== undefined) await releaseStoryEncryptedOwner(owner);
 });
 
-describe("0276 changes nothing the release before reads", () => {
+describe("0277 changes nothing the release before reads", () => {
   it("with no call of the new writer and no link of the new kind, the new readers answer what the older ones answer, but for a dig that is stopped and can still continue", async () => {
     const plain = async (runId: string | null, menu = false): Promise<void> => {
       const tryRef = newTry();
@@ -321,7 +321,7 @@ const CASES: readonly Case[] = [
   { name: "a code that only starts like the person's own cancel", small: false, lists: false, becomes: (run) => stopped(run, `${CANCELLED}_LATE`) }
 ];
 
-describe("0276 what comes back, by what became of the debate", () => {
+describe("0277 what comes back, by what became of the debate", () => {
   it("a question never started counts at once and stays counted (a refusal before Start, such as personal details, is this case)", async () => {
     const before = await counted();
     await question();
@@ -363,7 +363,7 @@ describe("0276 what comes back, by what became of the debate", () => {
   }, 120_000);
 });
 
-describe("0276 the person's Delete", () => {
+describe("0277 the person's Delete", () => {
   /** We stopped it first. What each reader counts just before the Delete is what it counts after it, and after anything later. */
   const STOPPED_FIRST: ReadonlyArray<readonly [string, boolean, boolean, boolean, (runId: string) => Promise<unknown>]> = [
     ["never set up", true, false, false, (run) => stopped(run, "RUN_SETUP_FAILED:DISPATCH")],
@@ -572,7 +572,7 @@ describe("0276 the person's Delete", () => {
   }, 120_000);
 });
 
-describe("0276 a debate re-admitted as a new run", () => {
+describe("0277 a debate re-admitted as a new run", () => {
   it("is read by its newest run: a stop of the new run gives everything back, though its calls are linked to the old one; the older readers never do", async () => {
     const before = await counted();
     const olderBefore = await older();
@@ -612,7 +612,7 @@ describe("0276 a debate re-admitted as a new run", () => {
   }, 120_000);
 });
 
-describe("0276 the question goes back to the person and is started again", () => {
+describe("0277 the question goes back to the person and is started again", () => {
   /** A question whose first debate the person took back, given to a second one. */
   async function secondStart(readmit = false): Promise<Readonly<{ before: Counted; first: string; second: string; tryRef: string }>> {
     const before = await counted();
@@ -742,7 +742,7 @@ describe("0276 the question goes back to the person and is started again", () =>
   }, 120_000);
 });
 
-describe("0276 the link", () => {
+describe("0277 the link", () => {
   it("takes a call recorded after Start when it is asked again for the same debate, and gives a cancelled debate its own calls only once", async () => {
     const before = await counted();
     const tryRef = await question();
@@ -818,7 +818,7 @@ describe("0276 the link", () => {
   }, 120_000);
 });
 
-describe("0276 when a call was made decides where its give-back counts", () => {
+describe("0277 when a call was made decides where its give-back counts", () => {
   it("an ended month goes down by the call, the current one does not move, and a later Continue never brings it back", async () => {
     const at = new Date(Date.now() - 45 * 86_400_000);
     const past: Window = [new Date(at.getTime() - 60_000), new Date(at.getTime() + 60_000)];
@@ -881,7 +881,7 @@ describe("0276 when a call was made decides where its give-back counts", () => {
  * Random histories of one question whose first calls were made in a month that has ended. After every event each total of the person and of the
  * team member, over the ended month, over the days since and whole, is at most what it was: only a new call adds to one, exactly itself.
  */
-describe("0276 a month that has ended may be lowered by a give-back of ours, never raised", () => {
+describe("0277 a month that has ended may be lowered by a give-back of ours, never raised", () => {
   const SEED = 20_261_223, HISTORIES = 600;
   const BOUNDARY = 20 * 86_400_000;
   const FINAL = ["RUN_SETUP_FAILED:DISPATCH", "RUN_SETUP_FAILED:PLAN_CHANGED", "PATHS_SET_MISSING"];
@@ -1006,7 +1006,7 @@ describe("0276 a month that has ended may be lowered by a give-back of ours, nev
   }, 900_000);
 });
 
-describe("0276 who may do what", () => {
+describe("0277 who may do what", () => {
   it("each function is a definer callable by its one role; no login touches a table", async () => {
     const roles = ["debateai_runtime", "debateai_billing_runtime", "debateai_authorization_runtime", "debateai_erasure_runtime", "debateai_replay", "debateai_data_export_worker",
       "debateai_content_provision", "debateai_rls_all_accounts", "debateai_staff_security_owner"];
@@ -1087,7 +1087,7 @@ describe("0276 who may do what", () => {
 
   it("applies a second time over itself and keeps what was written", async () => {
     const before = await counted();
-    await database.pool.query(await readFile(new URL("../../migrations/0276_before_start_link.sql", import.meta.url), "utf8"));
+    await database.pool.query(await readFile(new URL("../../migrations/0277_before_start_link.sql", import.meta.url), "utf8"));
     expect(await counted()).toEqual(before);
     await migrate(database.pool);
   }, 120_000);

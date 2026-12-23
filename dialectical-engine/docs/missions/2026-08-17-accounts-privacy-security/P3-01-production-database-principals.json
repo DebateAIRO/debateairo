@@ -4666,7 +4666,7 @@
     },
     {
       "roleName": "debateai_staff_security_owner",
-      "source": "migrations/0276_before_start_link.sql",
+      "source": "migrations/0277_before_start_link.sql",
       "grants": [
         "SELECT, INSERT ON identity.ask_clarify_try",
         "SELECT, INSERT ON identity.before_start_link",
@@ -4677,14 +4677,14 @@
     },
     {
       "roleName": "debateai_rls_all_accounts",
-      "source": "migrations/0276_before_start_link.sql",
+      "source": "migrations/0277_before_start_link.sql",
       "grants": [
         "EXECUTE ON FUNCTION identity.record_ask_clarify_try_charge(uuid,uuid,uuid,uuid,text,date,bigint,bigint,bigint,text)"
       ]
     },
     {
       "roleName": "debateai_runtime",
-      "source": "migrations/0276_before_start_link.sql",
+      "source": "migrations/0277_before_start_link.sql",
       "grants": [
         "EXECUTE ON FUNCTION identity.link_before_start_calls(uuid,text,uuid)",
         "EXECUTE ON FUNCTION identity.read_before_start_spent(uuid,timestamptz,timestamptz)",

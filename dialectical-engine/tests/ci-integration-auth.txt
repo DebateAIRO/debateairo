@@ -383,11 +383,11 @@ tests/integration/run-ready-by-0274.test.ts
 # Who may review a point (0275): the same company only inside a debate whose own receipt says one company, with another text of that debate;
 # every other review answered as 0019's own function answers it; the receipt never changes afterwards and no login writes a run row itself.
 tests/integration/same-company-review-0275.test.ts
-# What was made before Start comes back when we stop the debate (0276): each way a debate ends, on a real database: which small calls and path
+# What was made before Start comes back when we stop the debate (0277): each way a debate ends, on a real database: which small calls and path
 # lists still count for a subscriber, a team member and the team, across a re-admission; whose connection may ask; the older readers' answers unchanged.
-tests/integration/before-start-link-0276.test.ts
-# Deletes by debate (0277): the index is there, valid and on its table, and 0276's question of when a debate was deleted searches it.
-tests/integration/private-erasure-audit-binding-run-0277.test.ts
+tests/integration/before-start-link-0277.test.ts
+# Deletes by debate (0278): the index is there, valid and on its table, and 0277's question of when a debate was deleted searches it.
+tests/integration/private-erasure-audit-binding-run-0278.test.ts
 # A copy of a debate that ended while its work was still finishing: a graph write between its inserts and its last check fails
 # that check at once and rolls back, so the next writer gets the run's lock; work that ends or starts later uses a lease of its own.
 tests/integration/aborted-copy-graph-write.test.ts
