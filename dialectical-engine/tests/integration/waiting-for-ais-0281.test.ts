@@ -353,6 +353,8 @@ describe("0281: what changed while it waited", () => {
     world.count = 2;
     expect(await tick()).toEqual([]);
     expect([await forAis(run), await marks(run)]).toEqual(["BUSY", ["BUSY", "REACHED", "BUSY"]]);
+    // The day it waited for the month is not counted as a wait for AIs.
+    expect((await new RunWaitRepository(pools.runtime).countWaitingForAis(now)).oldestSeconds).toBeLessThan(120);
     await othersAreAnswered();
     expect(await tick()).toEqual([run]);
   });
@@ -363,9 +365,25 @@ describe("0281: what changed while it waited", () => {
     world.down.add(DEEPSEEK).add(GLM);
     const debate = (await press(ana)).run_ref;
     const { dig } = await publicDigOf(bo, cy);
+    // How long they have waited is counted from when they took their places, straight through the upload and its undoing.
+    const line = new RunWaitRepository(pools.runtime);
+    const sinceTheyWait = async () => {
+      const began = await one<Date>("SELECT min(waiting_since) AS value FROM core.run_wait WHERE run_id = ANY($1::uuid[])", [[debate, dig]]);
+      const seconds = Math.floor((now.getTime() - began.getTime()) / 1_000);
+      expect(await line.countWaitingForAis(now)).toEqual({ debates: 1, digs: 1, people: 2, oldestSeconds: seconds });
+      return seconds;
+    };
+    later(5);
+    expect(await sinceTheyWait()).toBeGreaterThanOrEqual(300);
     await switchTo(NEW, OLD);
     expect(await tick(NEW)).toEqual([]);
     expect([await forAis(debate), await forAis(dig)]).toEqual(["BUSY", "BUSY"]);
+    await switchTo(OLD, NEW);
+    expect(await tick(OLD)).toEqual([]);
+    await switchTo(NEW, OLD);
+    expect(await tick(NEW)).toEqual([]);
+    later(6);
+    expect(await sinceTheyWait()).toBeGreaterThanOrEqual(660);
     await othersAreAnswered();
     // One at a look: the second waits for what the first one's checks say, so no gate is asked more than it can lose.
     // They began to wait at one moment here, so either may be first.
