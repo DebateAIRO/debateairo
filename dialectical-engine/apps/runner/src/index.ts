@@ -6803,9 +6803,9 @@ export class WalkingSkeletonRunner {
     });
     const sitOutMaker = <T extends ConfiguredSeatMaker>(maker: T): T => {
       const sittingOut = sitOut === null ? maker.provider : sitOut.gateway(maker.providerRef, maker.provider);
-      const placed = throughCallLane(maker.providerRef, sittingOut);
-      const laned = ownChecks !== null && ownPanelRefs.has(maker.providerRef) ? ownChecks.inTurn(maker.providerRef, placed) : placed;
-      const provider = sitOut === null ? laned : observedFailures(laned);
+      const laned = throughCallLane(maker.providerRef, sittingOut);
+      const inTurn = ownChecks !== null && ownPanelRefs.has(maker.providerRef) ? ownChecks.inTurn(maker.providerRef, laned) : laned;
+      const provider = sitOut === null ? inTurn : observedFailures(inTurn);
       if (provider === maker.provider) return maker;
       return Object.freeze({ ...maker, provider, judge: new Judge(provider) });
     };

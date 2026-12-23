@@ -651,9 +651,9 @@ describe("the runner's wiring (source pins)", () => {
     // step, Task 53: a path debate (which runs no map and no map web step) does the same for its start steps' and gap
     // round's map-only seats and for its own web step — so still once per run. A one-company debate's checker that is off its
     // panel is wrapped from its UNWRAPPED maker once, and kept (`checkersHeld`): the record of earlier copies is read first; only a call
-    // it does not hold is asked of the shared guard, last, once the call has its place; its refusals read as that AI's failure.
+    // it does not hold is asked of the shared guard, last, once the call has its place, and leaves only while the debate still runs; its refusals read as that AI's failure.
     expect(code.match(/\bsitOutMaker\(/gu) ?? []).toHaveLength(7);
-    expect(code).toContain("const recordFirst = replayedMaker(Object.freeze({ ...configured!,\n          provider: others?.guarded(run.runId, providerRef, configured!.provider) ?? neverAsked(providerRef) }));");
+    expect(code).toContain("const recordFirst = replayedMaker(Object.freeze({ ...configured!,\n          provider: others?.guarded(run.runId, providerRef, leavesWhileTheDebateRuns(configured!.provider, () => keepAlive.assertMayCall())) ?? neverAsked(providerRef) }));");
     expect(code).toContain("const laned = sitOutMaker(Object.freeze({ ...recordFirst, provider: outsideCallAsFailed(recordFirst.provider) }));");
     expect(code).toContain("const provider = others?.inTurn(providerRef, laned.provider) ?? laned.provider;");
     expect(code).toContain("checkersHeld.set(providerRef, made);");
@@ -674,7 +674,7 @@ describe("the runner's wiring (source pins)", () => {
     // (spec 2026-10-14): on a run taken over from an earlier copy each maker's gateway is first wrapped by the replay
     // gateway, the innermost wrapper — it lanes nothing; a recorded call it answers still took its slot above it, and
     // asks the debate's keep-alive first, as a real call does.
-    expect(code).toContain("const configuredByProviderRef = new Map(this.#configuredMakers.map((maker) => [maker.providerRef, replayedMaker(maker)] as const));");
+    expect(code).toContain("const configuredByProviderRef = new Map(this.#configuredMakers.map((maker) => [maker.providerRef, replayedMaker(guardedMaker(maker))] as const));");
     // V4 start step, Task 57f: the replay gateway also hands the site a call an earlier copy paid for and this copy buys again (waiveCalls).
     expect(code).toContain("const provider = replayingGateway(replayBook, maker.provider, () => keepAlive.assertMayCall(), structureReplay, waiveCalls, waiveMadeAgain);\n      return Object.freeze({ ...maker, provider, judge: new Judge(provider) });");
     // Refused-repair salvage (Task 6 review): the replay reads A1 and B calls only on a run whose structure-repair route is
