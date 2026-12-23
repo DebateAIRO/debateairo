@@ -269,6 +269,22 @@ describe("Start refused because the page is out of date", () => {
     expect([...kept(), ...(box() === null ? [] : [view().value])]).toEqual([typed]);
   });
 
+  it("the same, once the person has gone to another path: the note keeps the words, to copy", async () => {
+    let answer: (outcome: unknown) => void = () => undefined;
+    lane.submit = vi.fn(() => new Promise((done) => { answer = done; }));
+    await mount();
+    await openBox();
+    await write(typed);
+    await start();
+    await undoRunsOut();
+    await click(host!.querySelector<HTMLElement>('[data-row="path:p-service"], [data-row^="path:p-service@"]')!);
+    expect(box()).toBeNull();
+    await act(async () => { answer({ kind: "REFUSED", message: V4["v4.undo.cancelled"]!, signInEnded: true }); });
+    await flush();
+    expect(note()!.textContent).toContain("Cancelled. Your dig did not start.");
+    expect(kept()).toEqual([typed]);
+  });
+
   it("the sign-in was asked for and declined after the press: the dig that waited is not sent, and keeps its words", async () => {
     const unhost = hostSignInAgain({ client: { readSession: async () => { throw new Error("not read"); } }, onSignInChange: () => () => undefined, later: () => () => undefined });
     lane.submit = vi.fn(async () => ({ kind: "STARTED", runId: "unused" }));

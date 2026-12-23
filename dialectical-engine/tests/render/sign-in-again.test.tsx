@@ -1071,6 +1071,22 @@ describe("the recovery-codes card a sign-in in the dialog owes", () => {
     await click(document.body, auth["auth.afterSignIn.notNow"]);
   });
 
+  it("waits for a request that goes again by itself, until that one is answered", async () => {
+    codesLeft(0);
+    let answered: (value: unknown) => void = () => undefined;
+    await show(<AuthCatalogProvider catalog={auth}><CodesCardLater /></AuthCatalogProvider>);
+    signedIn(null);
+    const request = vi.fn().mockRejectedValueOnce(http(401, "SESSION_REQUIRED")).mockImplementation(() => new Promise((resolve) => { answered = resolve; }));
+    void throughSignIn(request);
+    await settle();
+    await press("[data-sign-in-again-passkey]");
+    expect(request).toHaveBeenCalledTimes(2);
+    expect([codesCardOwed(), codesCardDue()]).toEqual([true, false]);
+    await act(async () => { answered("done"); });
+    await settle();
+    expect(codesCardDue()).toBe(true);
+  });
+
   it("an account with codes sees no card", async () => {
     codesLeft(7);
     await showPage();
