@@ -1,6 +1,7 @@
 import {
   START_STEP_NONE_REASONS,
   type AskClarifyResponse,
+  type QuestionLanguageChoice,
   type SignedStartList,
   type SignedStartMenu,
   type StartCheck,
@@ -28,6 +29,27 @@ export type V4StartEnd = "READY" | "NONE" | "LEFT_EARLY";
 export type V4StartWritten = Readonly<{ members: string; title: string; question: string; combineRef: string }>;
 
 /**
+ * The try a question's reading is: one random id per question, made by the page at Next and kept with the question (in the tab's own
+ * history entry until the account keeps it, then in the kept copy), so a reload, or the same words typed again, go on under the same
+ * one. `at`: when its AIs were last asked, by this device's clock (0: not known).
+ */
+export type V4StartTry = Readonly<{ id: string; at: number }>;
+
+/** The answer to the language offer a reading was asked with: asked again with it, the server knows the request as the same one. */
+export type V4StartChoice = Pick<QuestionLanguageChoice, "check_ref" | "choice">;
+
+/**
+ * How a kept reading that had not finished goes on when it is opened. LAND: its menu is there, so it only has to be shown. JOIN (a reload
+ * or Pick up): its AIs were asked a few minutes ago, so the page listens to what they still write or have just written, and asks none.
+ * ASK (the person pressed Next): the same request is sent, and the server asks only the AIs whose answers the copy does not hold. AGAIN:
+ * the copy no longer stands on today's plan and the person pressed Next, so the words are read anew.
+ */
+export type V4StartGoOn = "LAND" | "JOIN" | "ASK" | "AGAIN";
+
+/** The server remembers a reading for ten minutes from its first word; a page that counts from Next stays a minute inside that. */
+export const START_JOIN_WITHIN_MS = 540_000;
+
+/**
  * Step 2 as kept. `readLine` is the line the check read at Next: the person's words, or after an accepted language rewrite the
  * rewrite, whose words before it are then `check.original_question_line` (as Start sends the check). `clarify`: step 2's
  * questions as shown, so they come back without a call (null: none had come). `lists`: only the signed lists the menu does not
@@ -51,6 +73,11 @@ export type V4StartKept = Readonly<{
   mode: DigMode;
   carryOn: boolean;
   written?: readonly V4StartWritten[];
+  /** Absent in a copy kept before questions carried a try. */
+  tried?: V4StartTry;
+  choice?: V4StartChoice;
+  /** Set as the copy is opened, never kept: how its reading goes on, and the level it is read at (startGoOnOf). */
+  goOn?: Readonly<{ how: V4StartGoOn; level: ReadingLevel }>;
 }>;
 
 /** The question's language as the lists stream's check event names it. */
@@ -72,11 +99,61 @@ export type V4StartReading = Readonly<{
   readingLevel: ReadingLevel;
   language: V4StartLanguage | null;
   seats: number | null;
+  choice?: V4StartChoice;
 }>;
 
 /** The person's words a kept step 2 was read for: its check's own words before an accepted rewrite, else the line read. */
 export function keptLineOf(kept: V4StartKept): string {
   return kept.check.original_question_line ?? kept.readLine;
+}
+
+/** The words with their spaces closed up, as one question typed twice is told. */
+export function sameWords(line: string): string {
+  return line.normalize("NFC").trim().replace(/\s+/gu, " ");
+}
+
+/** The same with their capitals closed up too: a question typed again in other capitals is the same one, unless the very words are kept as well. */
+export function closedWords(line: string): string {
+  return sameWords(line).toLocaleLowerCase();
+}
+
+/** Whether a kept reading's AIs were asked recently enough for the server to answer the same request from memory. */
+export function startJoinable(kept: V4StartKept, now: number): boolean {
+  const age = kept.tried === undefined || kept.tried.at === 0 ? -1 : now - kept.tried.at;
+  // An accepted rewrite is asked for with the answer to its offer; without that answer the request would not be the same one.
+  return age >= 0 && age < START_JOIN_WITHIN_MS && (kept.check.original_question_line === undefined || kept.choice !== undefined);
+}
+
+/**
+ * How a kept reading goes on as it is opened; null: as it was kept. `pressed`: the person pressed Next on its words, the only thing that
+ * ever asks an AI; a reload or Pick up only shows what is there or listens to what is still being written. `readable`: its references
+ * still hold on today's plan.
+ */
+export function startGoOnOf(kept: V4StartKept, input: Readonly<{ pressed: boolean; readable: boolean; now: number }>): V4StartGoOn | null {
+  if (!input.readable) return input.pressed ? "AGAIN" : null;
+  if (kept.end === "READY") return null;
+  if (kept.menu !== null) return "LAND";
+  if (input.pressed) return "ASK";
+  // TRANSPORT: the page lost its connection, which says nothing about the AIs.
+  if (kept.end === "NONE" && kept.noneReason !== "TRANSPORT") return null;
+  return startJoinable(kept, input.now) ? "JOIN" : null;
+}
+
+function finiteTime(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+/** A try as kept (in the tab's history entry or the kept copy), else undefined: any other shape is simply not there. */
+export function startTryOf(value: unknown): V4StartTry | undefined {
+  const held = recordOf(value);
+  return held !== null && words(held.id) && held.id.length <= 64 && finiteTime(held.at) ? { id: held.id, at: held.at } : undefined;
+}
+
+/** The answer to a language offer as kept, else undefined. */
+export function startChoiceOf(value: unknown): V4StartChoice | undefined {
+  const held = recordOf(value);
+  return held !== null && words(held.check_ref) && (held.choice === "USE_REWRITE" || held.choice === "KEEP_MINE")
+    ? { check_ref: held.check_ref, choice: held.choice } : undefined;
 }
 
 const ENDS: ReadonlySet<unknown> = new Set<V4StartEnd>(["READY", "NONE", "LEFT_EARLY"]);

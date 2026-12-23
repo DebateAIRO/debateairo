@@ -282,6 +282,9 @@ apps/api/src/staff/webauthn-verifier.ts
 apps/api/src/staff/webauthn.ts
 apps/api/src/start-paths-at-ask.ts
 apps/api/src/start-step/charge.ts
+apps/api/src/start-step/gates.ts
+apps/api/src/start-step/keeping.ts
+apps/api/src/start-step/resume.ts
 apps/api/src/start-step/seats.ts
 apps/api/src/start-step/signing.ts
 apps/api/src/start-step/step.ts
@@ -1713,6 +1716,7 @@ packages/db/src/migration-transaction.ts
 packages/db/src/moderation-statement.ts
 packages/db/src/obs-schema.ts
 packages/db/src/onboarding-evidence.ts
+packages/db/src/one-pass.ts
 packages/db/src/outbound-mail.ts
 packages/db/src/owner-recovery.ts
 packages/db/src/passage-retention.ts
