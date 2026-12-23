@@ -81,7 +81,7 @@ function room(extra: Partial<AskRoom> = {}): AskRoom {
 }
 
 /** Every pick box under the main question, in the order drawn. */
-const boxes = (): HTMLInputElement[] => [...panel().querySelectorAll<HTMLInputElement>(".mp-pRows input[type=checkbox]")];
+const boxes = (): HTMLInputElement[] => [...panel().querySelectorAll<HTMLInputElement>(".mp-pRows input[type=checkbox], [data-pick-box]")];
 const tick = async (...at: number[]): Promise<void> => {
   for (const one of at) await click(boxes()[one]!);
 };
@@ -598,7 +598,7 @@ describe("the same picks where they still go together in one dig", () => {
     expect(panel().querySelector("[data-several-each]")).toBeNull();
     await tick(0, 1);
     expect(flat(digButton())).toBe(CATALOG["v4.dig.yourPicks.other"]);
-    expect(panel().querySelector(".m4DigPaths")).not.toBeNull();
+    expect(panel().querySelector("[data-dig-cards]")).not.toBeNull();
     expect(tray()?.getAttribute("aria-label")).toBe(CATALOG["v4.dig.trayLabel"]);
     expect(flat(tray()?.querySelector(".m4DebTrayHint"))).toBe(CATALOG["v4.suggest.onePath"]);
     await click(digButton());

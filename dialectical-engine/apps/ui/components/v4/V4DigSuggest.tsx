@@ -15,6 +15,7 @@ import {
   type V4PlanTier
 } from "@/lib/v4/suggestions";
 import type { V4DigDraft, V4DigPick, V4OpenQuestion, V4Path } from "@/lib/v4/types";
+import type { DigCards } from "@/lib/v4/useDigCards";
 import type { TypedWords } from "@/lib/v4/useLeaveGuard";
 import { V4DigPaths, type V4DigPathsProps } from "./V4DigPaths";
 import { V4TypedTextNote, type TypedNote } from "./V4TypedTextNote";
@@ -87,6 +88,11 @@ export type V4DigChoice = Readonly<{
   onToggleMainPick?: (pick: V4DigPick) => void;
   /** V4 start step, Task 79: a path debate's dig (each pick a path: its words at most 1,000 characters). Absent: today's dig. */
   pathsParent?: boolean;
+  /**
+   * The ticked list of the cards, where each is a path of the dig and may be linked: the place it is of shows it in place of its pick
+   * boxes and rows. Absent: the boxes alone.
+   */
+  cards?: DigCards;
   /** Task 79: the dig's path rows, drawn under the picks (two picks or more that make paths). Absent: no rows. */
   digPaths?: Omit<V4DigPathsProps, "catalog">;
   /**
@@ -497,62 +503,10 @@ function sectionFallback(section: HTMLElement | null): HTMLElement | null {
 /** One suggestion in the panel: its pick box, its text (or the person's wording), and "Edit this path". */
 function PanelSuggestion(props: Readonly<{ path: V4Path; suggestion: DigSuggestion; choice: V4DigChoice; catalog: MessageCatalog }>) {
   const { path, suggestion, choice, catalog } = props;
-  const id = useId();
   const key = `suggestion:${suggestion.suggestion_id}`;
   const pick = choice.draft.picks.find((candidate) => candidate.key === key);
-  // dig-f23: a wording being edited stays in the page while the person looks at another question.
-  const typedKey = `edit:${suggestion.suggestion_id}`;
-  const [editing, setEditingNow] = useState<string | null>(() => choice.typed?.get(typedKey) ?? null);
-  const [problem, setProblem] = useState<PickRefusal | null>(null);
-  const refusal = pick !== undefined ? null : choice.refusalFor(path.id, true);
   const editedText = pick?.kind === "SUGGESTION" && isEdited(pick) ? pick.text : null;
-  const startText = pick?.kind === "SUGGESTION" ? pick.text : suggestion.text;
-  // The wording the box starts with is not "typed words": only a change is kept as worth asking about.
-  const setEditing = (text: string | null): void => {
-    setEditingNow(text);
-    choice.typed?.set(typedKey, text, startText);
-  };
-  // dig-f14: whether starting the edit ticked the box, so Cancel can put the tick back as it was. Kept beside the typed
-  // wording in the page's memory (its text equals its start, so it never counts as typed words), never in the browser.
-  const tickedKey = `edit-ticked:${suggestion.suggestion_id}`;
-  const setTickedByEdit = (ticked: boolean): void => {
-    choice.typed?.set(tickedKey, ticked ? "yes" : null, "yes");
-  };
-  const [tickedByEdit, setTickedByEditNow] = useState(() => choice.typed?.get(tickedKey) === "yes");
   const row = useRef<HTMLLIElement | null>(null);
-  const focus = useBoxFocus(row);
-  const startEdit = (): void => {
-    // Editing a suggestion picks it, so the wording the person writes is what is sent.
-    const ticks = pick === undefined;
-    if (ticks) choice.onToggleSuggestion(path.id, suggestion);
-    setTickedByEditNow(ticks);
-    setTickedByEdit(ticks);
-    setProblem(null);
-    setEditing(startText);
-    focus.focusBox();
-  };
-  const saveEdit = (): void => {
-    if (editing === null) return;
-    // Picks cleared while the wording waited in the page: editing picks it again, as starting the edit did.
-    if (pick === undefined) choice.onToggleSuggestion(path.id, suggestion);
-    const refused = choice.onEditPick(key, editing);
-    setProblem(refused);
-    if (refused === null) {
-      setEditing(null);
-      setTickedByEditNow(false);
-      setTickedByEdit(false);
-      focus.focusOpener();
-    }
-  };
-  const cancelEdit = (): void => {
-    // dig-f14: an edit that ticked the box gives the tick back on Cancel; a box ticked before the edit stays ticked.
-    if (tickedByEdit && pick !== undefined) choice.onToggleSuggestion(path.id, suggestion);
-    setTickedByEditNow(false);
-    setTickedByEdit(false);
-    setProblem(null);
-    setEditing(null);
-    focus.focusOpener();
-  };
   return (
     <li ref={row} className={cx("mp-pSug m4SugRow", pick !== undefined && "m4SugPicked")}>
       <div className="mp-pOpen m4SugRowHead">
@@ -566,36 +520,106 @@ function PanelSuggestion(props: Readonly<{ path: V4Path; suggestion: DigSuggesti
         </p>
       </div>
       {pick === undefined ? null : <TypedPickNote pickKey={key} choice={choice} catalog={catalog} />}
-      {editing === null ? (
-        refusal === null ? (
-          <button ref={focus.opener} type="button" className="link sm mp-pLinkBtn mp-pUnder m4Link m4SugEdit" onClick={startEdit}>{t(catalog, "v4.suggest.edit")}</button>
-        ) : null
-      ) : (
-        <div className="field mp-pEditor mp-pUnder m4SugEditor">
-          <label className="sr" htmlFor={`${id}-edit`}>{t(catalog, "v4.suggest.editLabel")}</label>
-          <textarea
-            ref={focus.box}
-            id={`${id}-edit`}
-            className="textarea m4SugInput"
-            dir="auto"
-            value={editing}
-            maxLength={PICK_TEXT_MAX}
-            rows={3}
-            onChange={(event) => setEditing(event.target.value)}
-          />
-          {problem !== null ? <p className="err m4SugProblem" role="alert"><I.warn /><span>{refusalLine(problem, choice.planTier, catalog, choice.pathsParent === true)}</span></p> : null}
-          <div className="row g8 m4SugEditorActions">
-            <button type="button" className="btn sm m4Btn" onClick={saveEdit}>{t(catalog, "v4.suggest.editDone")}</button>
-            <button type="button" className="btn quiet sm m4Link" onClick={cancelEdit}>{t(catalog, "v4.suggest.cancel")}</button>
-          </div>
-        </div>
-      )}
+      <SuggestionWording suggestion={suggestion} text={pick?.kind === "SUGGESTION" ? pick.text : suggestion.text} ticked={pick !== undefined}
+        refused={pick === undefined && choice.refusalFor(path.id, true) !== null} onTick={() => choice.onToggleSuggestion(path.id, suggestion)}
+        row={row} choice={choice} catalog={catalog} />
     </li>
   );
 }
 
+/** "Change the wording" of a suggestion, and the box it opens: the words written there are what is dug. */
+export function SuggestionWording(props: Readonly<{
+  suggestion: DigSuggestion;
+  /** Its words as they are now, the AI's or the person's. */
+  text: string;
+  ticked: boolean;
+  /** It cannot be ticked now, so its words cannot be changed either. */
+  refused: boolean;
+  /** Ticks it, or takes the tick back. */
+  onTick: (on: boolean) => void;
+  row?: RefObject<HTMLElement | null>;
+  choice: V4DigChoice;
+  catalog: MessageCatalog;
+}>) {
+  const { suggestion, text: startText, ticked, choice, catalog } = props;
+  const id = useId();
+  const key = `suggestion:${suggestion.suggestion_id}`;
+  // dig-f23: a wording being edited stays in the page while the person looks at another question.
+  const typedKey = `edit:${suggestion.suggestion_id}`;
+  const [editing, setEditingNow] = useState<string | null>(() => choice.typed?.get(typedKey) ?? null);
+  const [problem, setProblem] = useState<PickRefusal | null>(null);
+  // The wording the box starts with is not "typed words": only a change is kept as worth asking about.
+  const setEditing = (text: string | null): void => {
+    setEditingNow(text);
+    choice.typed?.set(typedKey, text, startText);
+  };
+  // dig-f14: whether starting the edit ticked the box, so Cancel can put the tick back as it was. Kept beside the typed
+  // wording in the page's memory (its text equals its start, so it never counts as typed words), never in the browser.
+  const tickedKey = `edit-ticked:${suggestion.suggestion_id}`;
+  const setTickedByEdit = (by: boolean): void => {
+    choice.typed?.set(tickedKey, by ? "yes" : null, "yes");
+  };
+  const [tickedByEdit, setTickedByEditNow] = useState(() => choice.typed?.get(tickedKey) === "yes");
+  const focus = useBoxFocus(props.row);
+  const startEdit = (): void => {
+    // Editing a suggestion picks it, so the wording the person writes is what is sent.
+    if (!ticked) props.onTick(true);
+    setTickedByEditNow(!ticked);
+    setTickedByEdit(!ticked);
+    setProblem(null);
+    setEditing(startText);
+    focus.focusBox();
+  };
+  const saveEdit = (): void => {
+    if (editing === null) return;
+    // Picks cleared while the wording waited in the page: editing picks it again, as starting the edit did.
+    if (!ticked) props.onTick(true);
+    const refused = choice.onEditPick(key, editing);
+    setProblem(refused);
+    if (refused === null) {
+      setEditing(null);
+      setTickedByEditNow(false);
+      setTickedByEdit(false);
+      focus.focusOpener();
+    }
+  };
+  const cancelEdit = (): void => {
+    // dig-f14: an edit that ticked the box gives the tick back on Cancel; a box ticked before the edit stays ticked.
+    if (tickedByEdit && ticked) props.onTick(false);
+    setTickedByEditNow(false);
+    setTickedByEdit(false);
+    setProblem(null);
+    setEditing(null);
+    focus.focusOpener();
+  };
+  if (editing === null) {
+    return props.refused ? null
+      : <button ref={focus.opener} type="button" className="link sm mp-pLinkBtn mp-pUnder m4Link m4SugEdit" onClick={startEdit}>{t(catalog, "v4.suggest.edit")}</button>;
+  }
+  return (
+    <div className="field mp-pEditor mp-pUnder m4SugEditor">
+      <label className="sr" htmlFor={`${id}-edit`}>{t(catalog, "v4.suggest.editLabel")}</label>
+      <textarea
+        ref={focus.box}
+        id={`${id}-edit`}
+        className="textarea m4SugInput"
+        dir="auto"
+        value={editing}
+        maxLength={PICK_TEXT_MAX}
+        rows={3}
+        onChange={(event) => setEditing(event.target.value)}
+      />
+      {problem !== null ? <p className="err m4SugProblem" role="alert"><I.warn /><span>{refusalLine(problem, choice.planTier, catalog, choice.pathsParent === true)}</span></p> : null}
+      <div className="row g8 m4SugEditorActions">
+        <button type="button" className="btn sm m4Btn" onClick={saveEdit}>{t(catalog, "v4.suggest.editDone")}</button>
+        <button type="button" className="btn quiet sm m4Link" onClick={cancelEdit}>{t(catalog, "v4.suggest.cancel")}</button>
+      </div>
+    </div>
+  );
+}
+
 /** The check's note under a pick the person typed, when its dig was refused for details that could identify a person in it. */
-function TypedPickNote(props: Readonly<{ pickKey: string; choice: V4DigChoice; catalog: MessageCatalog }>) {
+export function TypedPickNote(props: Readonly<{ pickKey: string; choice: V4DigChoice; catalog: MessageCatalog }>) {
   const note = props.choice.typedNotes?.get(props.pickKey);
   if (note === undefined) return null;
   return (
@@ -721,9 +745,10 @@ export { V4MoneyLines } from "@/components/v4/V4MoneyLines";
 /**
  * The panel of a path: "Choose what to dig". Its suggestions by kind, each with a pick box and "Edit this path"; "Add your
  * own view"; the one-path line, and Free's cap. Another path's picks waiting: one plain line and "Clear", nothing else.
+ * `list`: the path's cards as the ticked list, in place of its boxes and rows.
  */
-export function V4DigCompose(props: Readonly<{ path: V4Path; choice: V4DigChoice; catalog: MessageCatalog; locale: string }>) {
-  const { path, choice, catalog } = props;
+export function V4DigCompose(props: Readonly<{ path: V4Path; choice: V4DigChoice; catalog: MessageCatalog; locale: string; list?: ReactNode }>) {
+  const { path, choice, catalog, list } = props;
   const section = useRef<HTMLElement | null>(null);
   if (!choice.canDig) return null;
   const suggestions = path.suggestions ?? [];
@@ -735,7 +760,7 @@ export function V4DigCompose(props: Readonly<{ path: V4Path; choice: V4DigChoice
   return (
     <section ref={section} className="mp-sec m4PanelSection m4Sugs" aria-labelledby={`v4-sug-${path.id}`}>
       <h3 className="h-sec m4PanelH3" id={`v4-sug-${path.id}`}>{t(catalog, "v4.suggest.heading")}</h3>
-      <p className="sm mut m4PanelHint">{t(catalog, "v4.suggest.onePath")}</p>
+      {list === undefined ? <p className="sm mut m4PanelHint">{t(catalog, "v4.suggest.onePath")}</p> : null}
       {choice.planTier === "free" ? (
         <p className="sm mut m4PanelHint">{t(catalog, "v4.suggest.freeCap", { count: picksMax("free") })}</p>
       ) : null}
@@ -762,11 +787,11 @@ export function V4DigCompose(props: Readonly<{ path: V4Path; choice: V4DigChoice
       ) : null}
       {/* dig-f22: the reason sits right above the boxes it greys (Free's cap is said above already). */}
       {full && choice.planTier !== "free" ? <p className="sm mut m4PanelHint">{t(catalog, "v4.suggest.full")}</p> : null}
-      {pathsFull ? <p className="sm mut m4PanelHint">{refusalLine("PATHS_FULL", choice.planTier, catalog)}</p> : null}
+      {list === undefined && pathsFull ? <p className="sm mut m4PanelHint">{refusalLine("PATHS_FULL", choice.planTier, catalog)}</p> : null}
       {suggestions.length === 0
         // A failure to make suggestions is said as one, never as "none offered"; the person can still add their own view.
         ? <p className="sm t2">{t(catalog, path.suggestionsFailed === true ? "v4.suggest.failed" : "v4.suggest.none")}</p>
-        : suggestionsByKind(suggestions).map((group) => (
+        : list !== undefined ? null : suggestionsByKind(suggestions).map((group) => (
           <div key={group.group} className="stack g8 m4SugGroup">
             <h4 className="sm b m4PanelSmallHead">{t(catalog, group.key)}</h4>
             <ul className="mp-pRows m4SugList">
@@ -782,9 +807,9 @@ export function V4DigCompose(props: Readonly<{ path: V4Path; choice: V4DigChoice
             </ul>
           </div>
         ))}
-      <OtherPicks picks={mine} choice={choice} section={section} catalog={catalog} />
+      {list ?? <OtherPicks picks={mine} choice={choice} section={section} catalog={catalog} />}
       {/* Task 79 (dig-f35): the picks as path rows, under the picks. */}
-      {choice.digPaths !== undefined && mine.length > 0 ? <V4DigPaths {...choice.digPaths} catalog={catalog} /> : null}
+      {list === undefined && choice.digPaths !== undefined && mine.length > 0 ? <V4DigPaths {...choice.digPaths} catalog={catalog} /> : null}
       {elsewhere ? null : <OwnView key={`own/${path.id}`} path={path} choice={choice} section={section} catalog={catalog} />}
       {/* journey-f23 (owner's screen review): no "N picked" count; the picks are marked above and shown as chips in the tray. */}
     </section>

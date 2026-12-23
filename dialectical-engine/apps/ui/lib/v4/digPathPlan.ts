@@ -46,7 +46,7 @@ export function digPickText(pick: V4DigPick): string {
 /** The person's own words: their own view, or their wording of a suggestion. */
 const isOwnPick = (pick: V4DigPick): boolean => pick.kind === "OWN_VIEW" || isEdited(pick);
 
-function pickViewpoint(pick: V4DigPick, pickNo: number): PlanViewpoint {
+export function pickViewpoint(pick: V4DigPick, pickNo: number): PlanViewpoint {
   return { key: pick.key, source: { kind: "PICK", pickNo }, title: null, question: digPickText(pick), angleId: null };
 }
 
@@ -56,7 +56,7 @@ const questionOf = (viewpoint: PlanViewpoint): string => cutText(viewpoint.quest
 const inPickWords = (path: PlanPath, viewpoint: PlanViewpoint): boolean => path.title === titleOf(viewpoint) && path.question === questionOf(viewpoint);
 
 /** One pick as its own path, in its own words: the person's own view (or their wording) is theirs, an AI suggestion the AIs'. */
-function pickPath(key: string, viewpoint: PlanViewpoint, pick: V4DigPick): PlanPath {
+export function pickPath(key: string, viewpoint: PlanViewpoint, pick: V4DigPick): PlanPath {
   return {
     key, title: titleOf(viewpoint), question: questionOf(viewpoint), viewpoints: [viewpoint], wording: isOwnPick(pick) ? "PERSON" : "AI",
     combineRef: null, menuPathRef: null, isNew: false, tag: pick.kind === "OWN_VIEW" ? "ADDED_BY_YOU" : null, askReword: false

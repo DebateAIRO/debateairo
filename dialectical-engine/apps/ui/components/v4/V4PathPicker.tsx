@@ -1,15 +1,15 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { I } from "@/components/ui/kit";
 import { focusIsLost } from "@/lib/focusGuard";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import {
-  PATH_PLAN_LIMITS, pathPlanCanLink, pathPlanHasWords, pathPlanMembersKey, pathPlanOverlaps, pathPlanReduce, pathPlanRows, type PathLinkAction, type PathPlan, type PathPlanRefusal, type PathPlanRow
+  PATH_PLAN_LIMITS, pathPlanCanLink, pathPlanHasWords, pathPlanMembersKey, pathPlanOverlaps, pathPlanReduce, pathPlanRows, type PathLinkAction, type PathPlan, type PathPlanRefusal, type PathPlanRow, type PlanPath
 } from "@/lib/v4/pathPlan";
 import { useBrowserLayoutEffect } from "@/lib/v4/useBrowserLayoutEffect";
 import { V4JoinedText } from "./V4JoinedText";
-import { namesOf, V4PathGroup, V4PathRow, type LinkingRole, type RowActs } from "./V4PathRow";
+import { namesOf, V4PathGroup, V4PathRow, type LinkingRole, type RowActs, type RowExtras } from "./V4PathRow";
 
 /*
  * The list the person ticks paths on. A tick means "look into this", and every ticked path is one of its own; Link joins it to
@@ -32,8 +32,8 @@ export type V4PathPickerProps = Readonly<{
   place: "QUESTION" | "DIG";
   /** "Tick the first": the widths offered. */
   widths?: readonly number[];
-  /** One change to the plan; its refusal, or null. */
-  dispatch(action: PathLinkAction): PathPlanRefusal | null;
+  /** One change to the plan; its refusal, or null. CARDS_FULL: a dig takes no more cards, linked or not (`cardsFull` says so). */
+  dispatch(action: PathLinkAction): PickerRefusal | null;
   /** The key of the row being linked, or null, and its change. */
   linking: string | null;
   onLinking(key: string | null): void;
@@ -43,7 +43,14 @@ export type V4PathPickerProps = Readonly<{
   asked?: ReadonlySet<string>;
   /** Asked with the words of an own path before it is added; true: the page has taken over (its help screen), and nothing is added. */
   stopOwn?(text: string): boolean | Promise<boolean>;
+  /** Whether two rows may be linked; absent: the plan's own rule. */
+  canLink?(key: string, withKey: string): boolean;
+  /** What CARDS_FULL says. */
+  cardsFull?: string;
+  /** What a dig's card says above its words, and what it offers under them. */
+  extras?(path: PlanPath): RowExtras;
 }>;
+export type PickerRefusal = PathPlanRefusal | "CARDS_FULL";
 
 const DEFAULT_WIDTHS: readonly number[] = Object.freeze([3, 5, 7]);
 const GLIDE_MS = 380;
@@ -63,7 +70,8 @@ const nameOf = (row: PathPlanRow): string => row.kind === "LINKED" ? namesOf(row
 const pathsIn = (row: PathPlanRow): readonly string[] => row.kind === "LINKED" ? row.from.map((path) => path.key) : [row.key];
 
 export function V4PathPicker(props: V4PathPickerProps) {
-  const { plan, catalog, locale, max, place, widths = DEFAULT_WIDTHS, dispatch, linking, onLinking, empty = null } = props;
+  const { plan, catalog, locale, max, place, widths = DEFAULT_WIDTHS, dispatch, linking, onLinking, empty = null, cardsFull = "" } = props;
+  const canLink = props.canLink ?? ((key: string, withKey: string): boolean => pathPlanCanLink(plan, key, withKey));
   const root = useRef<HTMLDivElement>(null);
   const rows = pathPlanRows(plan);
   const overlaps = pathPlanOverlaps(plan);
@@ -89,7 +97,7 @@ export function V4PathPicker(props: V4PathPickerProps) {
   };
 
   /** Send one change and say what came of it: `line` reads the list as it then is. */
-  const change = (action: PathLinkAction, pressed: string | null, focus: NextFocus | null, line: (rows: readonly PathPlanRow[], count: number) => string): PathPlanRefusal | null => {
+  const change = (action: PathLinkAction, pressed: string | null, focus: NextFocus | null, line: (rows: readonly PathPlanRow[], count: number) => string): PickerRefusal | null => {
     const after = pathPlanReduce(plan, action);
     measure(pressed);
     const refusal = dispatch(action);
@@ -118,7 +126,7 @@ export function V4PathPicker(props: V4PathPickerProps) {
       }
       const refusal = change({ type: "TICK", key, max }, key, { part: "BOX", path: key }, (after, count) =>
         t(catalog, "v4.pick.say.ticked", { title: titleOf(key), n: rowOf(after, key)?.n ?? count, total: total(count) }));
-      if (refusal !== null) refuse(key, t(catalog, "v4.pick.full", { max, ticked: plan.paths.length, title: titleOf(key) }));
+      if (refusal !== null) refuse(key, refusal === "CARDS_FULL" ? cardsFull : t(catalog, "v4.pick.full", { max, ticked: plan.paths.length, title: titleOf(key) }));
     },
     startLinking(key) {
       setNote(null);
@@ -141,7 +149,7 @@ export function V4PathPicker(props: V4PathPickerProps) {
       });
       if (refusal !== null) {
         next.current = { part: "BESIDE", path: linking };
-        if (source !== undefined) refuse(source.key, t(catalog, refusal === "OWN_WORDS_FULL" ? "v4.pick.ownFull" : `v4.start.refusal.${refusal}`, { count: PATH_PLAN_LIMITS.questionMaxChars }));
+        if (source !== undefined) refuse(source.key, refusal === "CARDS_FULL" ? cardsFull : t(catalog, refusal === "OWN_WORDS_FULL" ? "v4.pick.ownFull" : `v4.start.refusal.${refusal}`, { count: PATH_PLAN_LIMITS.questionMaxChars }));
       }
       onLinking(null);
     },
@@ -302,13 +310,18 @@ export function V4PathPicker(props: V4PathPickerProps) {
   const source = linking === null ? undefined : rowOf(rows, linking);
   const linkingName = source === undefined ? null : nameOf(source);
   const roleOf = (row: PathPlanRow): LinkingRole => source === undefined ? null
-    : row === source ? "SOURCE" : pathPlanCanLink(plan, source.key, row.key) ? "TARGET" : "AWAY";
-  const linkable = (row: PathPlanRow): boolean => rows.some((other) => pathPlanCanLink(plan, row.key, other.key));
+    : row === source ? "SOURCE" : canLink(source.key, row.key) ? "TARGET" : "AWAY";
+  const linkable = (row: PathPlanRow): boolean => rows.some((other) => canLink(row.key, other.key));
   /** The row a path overlaps with, unless they are linked together already. */
   const overlapOf = (path: string): Readonly<{ title: string; withLinking: boolean }> | null => {
     const other = overlaps.get(path);
     return other === undefined ? null : { title: titleOf(other), withLinking: source !== undefined && pathsIn(source).includes(other) };
   };
+  // A dig has no bar of its own to say what to press next: it is said under the row being linked.
+  const prompt = (row: PathPlanRow) => place !== "DIG" || linking === null || row !== source ? null : (
+    <li className="pk-askRow"><V4PathLinkPrompt plan={plan} linking={linking} catalog={catalog} /></li>
+  );
+  const extrasOf = (path: PlanPath): RowExtras => props.extras?.(path) ?? {};
   const quick = place === "QUESTION" ? widths.filter((width) => width <= max && width <= rows.flatMap(pathsIn).length) : [];
   return (
     <div ref={root} className="pk" data-pick-linking={linking === null ? undefined : "true"}>
@@ -335,15 +348,19 @@ export function V4PathPicker(props: V4PathPickerProps) {
           const role = roleOf(row);
           if (row.kind === "PATH") {
             return (
-              <V4PathRow
-                key={row.key} path={row.path} n={row.n} ticked={row.n !== null} own={row.own} linkedOf={null} role={role} linking={linkingName} linkable={linkable(row)}
-                overlap={overlapOf(row.key)} note={noteNow?.key === row.key ? noteNow.text : null} catalog={catalog} acts={acts}
-              />
+              <Fragment key={row.key}>
+                <V4PathRow
+                  path={row.path} n={row.n} ticked={row.n !== null} own={row.own} linkedOf={null} role={role} linking={linkingName} linkable={linkable(row)}
+                  overlap={overlapOf(row.key)} note={noteNow?.key === row.key ? noteNow.text : null} whole={place === "DIG"} {...extrasOf(row.path)} catalog={catalog} acts={acts}
+                />
+                {prompt(row)}
+              </Fragment>
             );
           }
           return (
+            <Fragment key={row.key}>
             <V4PathGroup
-              key={row.key} row={row} role={role} linking={linkingName} linkable={linkable(row)} overlaps={row.from.some((path) => overlapOf(path.key)?.withLinking === true)}
+              row={row} role={role} linking={linkingName} linkable={linkable(row)} overlaps={row.from.some((path) => overlapOf(path.key)?.withLinking === true)}
               note={noteNow?.key === row.key ? noteNow.text : null} catalog={catalog} locale={locale} acts={acts}
               joined={(
                 <V4JoinedText
@@ -355,10 +372,12 @@ export function V4PathPicker(props: V4PathPickerProps) {
               {row.from.map((path) => (
                 <V4PathRow
                   key={path.key} path={path} n={null} ticked own={false} linkedOf={row.from.length} role={null} linking={linkingName} linkable={false}
-                  overlap={overlapOf(path.key)} note={null} catalog={catalog} acts={acts}
+                  overlap={overlapOf(path.key)} note={null} whole={place === "DIG"} {...extrasOf(path)} catalog={catalog} acts={acts}
                 />
               ))}
             </V4PathGroup>
+            {prompt(row)}
+            </Fragment>
           );
         })}
       </ul>
@@ -440,9 +459,9 @@ function OwnPath({ catalog, inert, onAdd, stop }: Readonly<{
   );
 }
 
-/** What to press next, for the page's bar while a path is being linked: its name, that it is free, and Cancel. */
+/** What to press next while a path is being linked: its name, that it is free, and Cancel (absent: the row being linked has it). */
 export function V4PathLinkPrompt({ plan, linking, catalog, onCancel }: Readonly<{
-  plan: PathPlan; linking: string | null; catalog: MessageCatalog; onCancel(): void;
+  plan: PathPlan; linking: string | null; catalog: MessageCatalog; onCancel?(): void;
 }>) {
   const row = linking === null ? undefined : rowOf(pathPlanRows(plan), linking);
   if (row === undefined) return null;
@@ -452,7 +471,7 @@ export function V4PathLinkPrompt({ plan, linking, catalog, onCancel }: Readonly<
         <b>{t(catalog, "v4.pick.prompt", { title: nameOf(row) })}</b>
         <span className="sm">{t(catalog, "v4.pick.free")}</span>
       </div>
-      <button type="button" className="btn out pk-askNo" onClick={onCancel}>{t(catalog, "v4.start.rewrite.cancel")}</button>
+      {onCancel === undefined ? null : <button type="button" className="btn out pk-askNo" onClick={onCancel}>{t(catalog, "v4.start.rewrite.cancel")}</button>}
     </div>
   );
 }

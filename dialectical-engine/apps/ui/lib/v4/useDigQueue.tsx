@@ -105,9 +105,12 @@ export function useDigQueue(input: Readonly<{
   digsRest: boolean;
   /**
    * Task 79 review: at the send, a path debate's dig's paths as they go (components/v4/V4DigPaths.tsx settledPaths: the AI's
-   * words for a row still being written at the press, when they came meanwhile). Absent: as pressed.
+   * words for a row still being written at the press, when they came meanwhile). Absent: as pressed. It may wait for the words of a
+   * linked path nobody wrote (lib/v4/useDigCards.ts settled, which never rejects).
    */
-  settlePaths?: (paths: StartPaths) => StartPaths;
+  settlePaths?: (paths: StartPaths) => StartPaths | Promise<StartPaths>;
+  /** A dig of this map started: before its picks are taken off the tray. */
+  onStarted?: (target: DigTarget) => void;
   catalog: MessageCatalog;
   locale: string;
   /**
@@ -137,11 +140,13 @@ export function useDigQueue(input: Readonly<{
   } = input;
   const keptPrivateRef = useRef(input.onKeptPrivate);
   const pageChangedRef = useRef(input.onPageChanged);
+  const startedRef = useRef(input.onStarted);
   const mapRef = useRef(map);
   useEffect(() => {
     mapRef.current = map;
     keptPrivateRef.current = input.onKeptPrivate;
     pageChangedRef.current = input.onPageChanged;
+    startedRef.current = input.onStarted;
   });
   const restRef = useRef(digsRest);
   useEffect(() => {
@@ -159,7 +164,8 @@ export function useDigQueue(input: Readonly<{
   const send = async (dig: PendingDig, parentRunId: string, parentQuestionLine: string): Promise<DigUndoResult> => {
     let outcome: V4AskOutcome;
     // The paths as they go now (a combined question written during the Undo window goes with them).
-    const paths = dig.paths === undefined ? undefined : settlePaths?.(dig.paths) ?? dig.paths;
+    const settled = dig.paths === undefined ? undefined : settlePaths?.(dig.paths) ?? dig.paths;
+    const paths = settled instanceof Promise ? await settled : settled;
     try {
       // ASK-4: a dig carries AI-written text, so it is sent as a dig (no client crisis pop-up on AI words). W3-4: with its
       // parent (the debate it digs, the places, the mode and the picks as sent).
@@ -225,6 +231,7 @@ export function useDigQueue(input: Readonly<{
       // Shown at once (as working); the dig loop reads its real state straight away.
       setVisitLinks((previous) => [...previous.filter((known) => known.childRunId !== link.childRunId), link]);
       // The picks it was made of are taken off the tray (picks made during the send stay).
+      startedRef.current?.(dig.target);
       const sentKeys = digPickedKeys(dig.target);
       if (sentKeys.length > 0) commitDraft(sentKeys.reduce((left, key) => removePick(left, key), draftRef.current));
       // dig-f10: the person stays where they are; the note says it started, with [See it].

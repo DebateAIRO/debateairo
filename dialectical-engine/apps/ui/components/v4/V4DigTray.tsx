@@ -114,6 +114,8 @@ export function V4DigTray(props: Readonly<{
   rest?: string | null;
   /** public-f26: on a debate whose page is public, "This adds to your public debate." (null or absent: nothing). */
   publicNote?: string | null;
+  /** What the tray's dig costs beside its share: said before the press (null or absent: nothing). */
+  digNote?: string | null;
   /**
    * Cards that are a dig each: what is said of them in place of the lines on picks that go together in one dig, where the tray starts
    * them; the panel's own dig block says it where that starts them.
@@ -164,6 +166,7 @@ export function V4DigTray(props: Readonly<{
           : waiting ? null : <V4MoneyLines lines={props.money} catalog={catalog} />
         : null}
       {props.publicNote === null || props.publicNote === undefined ? null : <p className="sm t2 m4DebTrayPublic">{props.publicNote}</p>}
+      {!props.withDig || props.digNote === null || props.digNote === undefined ? null : <p className="sm t2 m4DebTrayHint" data-dig-note="">{props.digNote}</p>}
       {props.withDig && props.keepPrivate !== undefined ? (
         <V4KeepPrivateBox checked={props.keepPrivate.checked} onChange={props.keepPrivate.onChange} disabled={greyed} catalog={catalog}
           {...(props.keepPrivate.hold === undefined ? {} : { hold: props.keepPrivate.hold })} />

@@ -1402,13 +1402,37 @@ function firstRowIs(plan: PathPlan, kept: PlanPath, swap: PathPlanQuestionSwap, 
   return relisted({ ...plan, rows: [kept.key, ...rowOrder(plan)] }, [kept, ...plan.paths], plan.more, { nextKey, questionSwap: swap });
 }
 
-const isOwnOnly = (path: PlanPath): boolean => path.viewpoints.length > 0 && path.viewpoints.every((viewpoint) => viewpoint.source.kind === "OWN");
+/** Only the person's own words: a path they added, or a dig's view of their own. */
+const isOwnOnly = (path: PlanPath): boolean => path.viewpoints.length > 0 && path.viewpoints.every((viewpoint) => viewpoint.source.kind === "OWN"
+  || (viewpoint.source.kind === "PICK" && path.tag === "ADDED_BY_YOU"));
 
 /** Remove a path the person added (never one of the AIs'): its row goes. */
 function removeOwnPath(plan: PathPlan, key: string): PathPlanResult {
   const path = [...plan.paths, ...plan.more].find((one) => one.key === key);
   if (path === undefined || !isOwnOnly(path) || adopted(path).linked !== undefined) return unchanged(plan);
   return relisted(plan, plan.paths.filter((one) => one !== path), plan.more.filter((one) => one !== path));
+}
+
+/**
+ * The plan with other words for some of its paths (`now`, by path key), as when the person changes a card's wording elsewhere on the
+ * page. A linked path's own words, and an AI's, were written for the words before: the person's stay, said to be out of date, and an
+ * AI's are written again. The Undo steps get the same words, so going back never brings back a wording the person has changed since.
+ */
+export function pathPlanReworded(plan: PathPlan, now: ReadonlyMap<string, PlanPath>): PathPlan {
+  if (now.size === 0) return plan;
+  const keys = keyCounter(plan.nextKey);
+  const before = <Words extends PlanWordsFor>(words: Words): Words => ({ ...words, paths: words.paths.map((key) => now.has(key) ? `${key}~` : key) });
+  const reworded = (listed: PlanPath): PlanPath => {
+    const path = adopted(listed);
+    if (path.linked === undefined) return now.get(path.key) ?? listed;
+    if (!path.linked.from.some((one) => now.has(one.key))) return listed;
+    const { own, ai } = linkedWords(path);
+    const kept = path.wording === "WRITING" ? { ...path, key: keys.next() } : path;
+    return linkedPath(kept, path.linked.from.map((one) => now.get(one.key) ?? one), path.linked.at,
+      { own: own === null ? null : before(own), ai: ai === null ? null : before(ai) });
+  };
+  const undo = plan.undo.map((step) => ({ ...step, paths: step.paths.map(reworded), more: step.more.map(reworded) }));
+  return { ...plan, paths: plan.paths.map(reworded), more: plan.more.map(reworded), undo, nextKey: keys.value };
 }
 
 /** What changed since the shown words were written: one path linked, one taken out, or anything else. */
