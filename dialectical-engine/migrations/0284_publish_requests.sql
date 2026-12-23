@@ -37,7 +37,7 @@
 --   identity.read_publish_requests_waiting   how many wait for the AIs, and since when: for the team's alarm.
 --   identity.read_publish_request_list_marks, identity.read_publish_request_debate_marks   what an open page is told of (0276's marks).
 -- The erasure (debateai_erasure_runtime): erasure_publish_request.forget_erased_debate, in a schema of its own, owned by the migration
--- executor as 0262's erasure_held_copy is: every release counts, when it starts, each function the erasure login may run in the schemas it
+-- executor, as the erasure's other late schemas are: every release counts, when it starts, each function the erasure login may run in the schemas it
 -- knows, so one more in identity would keep the release before from starting beside this step; it never looks in this one. The person's export
 -- (debateai_data_export_worker): identity.read_data_export_publish_requests.
 --
