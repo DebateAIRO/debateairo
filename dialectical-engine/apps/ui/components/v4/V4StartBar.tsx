@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from "react";
-import type { StartStepRoom } from "@debateai/contract";
 import { I } from "@/components/ui/kit";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { SHARE_DELTA_SHOW_MS, shareDeltaLine, startPathsShareLine, type MoneyLine } from "@/lib/v4/money";
@@ -10,12 +9,14 @@ import { DIG_MODES, type DigMode, type ReadingLevel } from "@/lib/v4/types";
 /*
  * V4 start step, Task 75 (read-d5, choose-f16, read-f9, choose-f14, read-f24, choose-d5, choose-f4, choose-f10, r2-2, r2-3,
  * the owner's 2-second request, owner answers Q9 and Q10; 4 Nov night: ask-d2, ask-f3, read-f17): step 2's bottom bar.
- *  - What the person gets, never the answers again (r2-3): "You'll get: a plain answer from 5 paths." ("an answer" at
- *    Expert); without the card (the start step off), R22's line.
+ *  - What the person gets, never the answers again (r2-3): once the list is there, the paths ticked on it (V4TickedPaths:
+ *    "You will investigate 3 paths: …", the room left, and what keeps Start waiting or counts at Start); before it, or without
+ *    one, "You'll get: a plain answer from 5 paths." ("an answer" at Expert); without the card (the start step off), R22's line.
+ *  - While the person links a path (`linkPrompt`), what to press next and Cancel stand in Start's place, as in the drawing.
  *  - One share line (choose-f14): "about 18% of today" (Free: "of this month"). Its number rolls to a new value (the "roll"
  *    move; with reduced motion it changes at once, with the 1-second highlight), and the change shows in grey for
  *    SHARE_DELTA_SHOW_MS ("+4%", never red). Never a price, never what would be left (r2-2).
- *  - How wide (only with more than one width) and Quick look / Thorough, neither on Free (N13).
+ *  - Quick look / Thorough, not on Free (N13). How many paths is the ticked list's own ("Tick the first 3 / 5 / 7").
  *  - Start waits for the paths (chat answer): "Paths coming…" until the list, "Start investigating" once it can go. Under it
  *    "Just answer it" (answer Q9: the page hides it after the first change; answer Q10: greyed like Start until the list).
  *  - ask-f3 (4 Nov night): with crisis words (`helpFirst`) Start and the link stay pressable whatever the state, with their
@@ -30,7 +31,7 @@ import { DIG_MODES, type DigMode, type ReadingLevel } from "@/lib/v4/types";
  * screen, read-f9 keeps notices out of it). On a computer the same pieces are one plain row, no card ("On a computer, Next
  * sits right under the box"), the declined line right under Next, and the late lines after the row (ask-f16).
  * Design Document v2 (16a, 16b): Next and Start are the orange call to action (.v4Cta). On a computer step 2's bar is the
- * page's foot: what the person gets and the share (with a small meter of it) at the start, "How wide", the mode and Start
+ * page's foot: what the person gets and the share (with a small meter of it) at the start, the mode and Start
  * at the end; the Free notice keeps its own line right above them.
  */
 
@@ -102,13 +103,12 @@ export type V4StartBarProps = Readonly<{
   /** The page's planIsFree (read-f3): an unknown plan is never Free. */
   freePlan: boolean;
   level: ReadingLevel;
-  widths: StartStepRoom["widths"] | null;
-  width: number;
-  onWidth(width: number): void;
   mode: DigMode;
   onMode(mode: DigMode): void;
   /** The paths Start would send; null: no card (the start step is off). */
   pathCount: number | null;
+  /** The ticked list as the bar says it (V4TickedPaths), in place of "You'll get…"; null: no list yet. */
+  ticked: ReactNode | null;
   sharePercent: number | null;
   /** The last change of the share, shown in grey for SHARE_DELTA_SHOW_MS; null: none. */
   shareDelta: number | null;
@@ -137,8 +137,8 @@ export type V4StartBarProps = Readonly<{
   publicNotice: ReactNode;
   /** The room and error lines: before the bar, outside its sticky box (read-f9). */
   above: ReactNode;
-  /** The card's combine line (Task 72), above a slimmer Start bar. */
-  combineLine: ReactNode | null;
+  /** What to press next while the person links a path (V4PathLinkPrompt), in place of the share, the choices and Start; null: no path is being linked. */
+  linkPrompt: ReactNode | null;
   narrow: boolean;
   /** An input or textarea has focus (answer buttons never count): the bar steps aside. */
   textFocused: boolean;
@@ -146,6 +146,8 @@ export type V4StartBarProps = Readonly<{
   helpFirst: boolean;
 }>;
 
+/** The most of the window's height the pinned bar may take. */
+const TALLEST_PINNED = 0.8;
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 /** Stands in for the share's number in its catalogue line, so the number alone can roll. */
 const NUMBER_MARK = "\u0000";
@@ -194,22 +196,31 @@ function useShareDelta(percent: number | null, delta: number | null): number | n
 /**
  * Keyboard audit 2026-11-12 (V4A-16, WCAG 2.4.11): the bar's real height on the page root (--v4-start-bar-room, as the map
  * page's stack publishes --v4-stack-room). While the bar is pinned, app/design/screens/10-ask.css keeps that much of the window's foot free, so
- * a control the keyboard reaches is scrolled clear of the bar, never under it.
+ * a control the keyboard reaches is scrolled clear of the bar, never under it. True when the bar would leave less than a
+ * fifth of the window to the page (long path names on a phone, a low window): it then belongs in the page, not pinned.
  */
-function useBarRoom(ref: RefObject<HTMLDivElement | null>, narrow: boolean): void {
+function useBarRoom(ref: RefObject<HTMLDivElement | null>, narrow: boolean): boolean {
+  const [tall, setTall] = useState(false);
   useEffect(() => {
     const element = ref.current;
     const root = document.documentElement;
     if (element === null) return undefined;
-    const set = (): void => root.style.setProperty("--v4-start-bar-room", `${Math.ceil(element.getBoundingClientRect().height)}px`);
+    const set = (): void => {
+      const height = Math.ceil(element.getBoundingClientRect().height);
+      root.style.setProperty("--v4-start-bar-room", `${height}px`);
+      setTall(height > window.innerHeight * TALLEST_PINNED);
+    };
     set();
     const observer = typeof ResizeObserver === "function" ? new ResizeObserver(set) : null;
     observer?.observe(element);
+    window.addEventListener("resize", set);
     return () => {
       observer?.disconnect();
+      window.removeEventListener("resize", set);
       root.style.removeProperty("--v4-start-bar-room");
     };
   }, [ref, narrow]);
+  return tall;
 }
 
 /** Task 75b: the bar's two jobs, Start on step 2 (Task 75) and Next on step 1. */
@@ -219,8 +230,8 @@ export function V4StartBar(props: V4StartBarProps | V4NextBarProps) {
 
 function StartBar(props: V4StartBarProps) {
   const {
-    catalog, locale, freePlan, level, widths, width, onWidth, mode, onMode, pathCount, sharePercent, shareDelta, state, onStart,
-    justAnswer, carryOnOffered, carryOn, onCarryOn, readyNote, onReadyNote, publicNotice, above, combineLine, narrow, textFocused,
+    catalog, locale, freePlan, level, mode, onMode, pathCount, ticked, sharePercent, shareDelta, state, onStart,
+    justAnswer, carryOnOffered, carryOn, onCarryOn, readyNote, onReadyNote, publicNotice, above, linkPrompt, narrow, textFocused,
     helpFirst
   } = props;
   const ids = useId();
@@ -229,7 +240,7 @@ function StartBar(props: V4StartBarProps) {
   const changes = useShareChanges(sharePercent);
   const delta = useShareDelta(sharePercent, shareDelta);
   const barBox = useRef<HTMLDivElement>(null);
-  useBarRoom(barBox, narrow);
+  const tall = useBarRoom(barBox, narrow);
   // Keyboard audit round 4 (A5): "Your paths are ready" stays while it has focus, past its 4 seconds, and goes once focus
   // has left it, so it never vanishes under the person. Anyone not on it sees it go on time, as before.
   const [readyHeld, setReadyHeld] = useState(false);
@@ -269,7 +280,7 @@ function StartBar(props: V4StartBarProps) {
   const pressable = helpFirst || state === "READY";
   const startWords = helpFirst ? t(catalog, "v4.start.start")
     : state === "PATHS_COMING" ? t(catalog, "v4.start.pathsComing")
-      : state === "WRITING_WAIT" ? t(catalog, "v4.start.writingWait")
+      : state === "WRITING_WAIT" ? t(catalog, "v4.start.ticked.writesFirst")
         : state === "SENDING" ? t(catalog, "v4.ask.starting")
           : state === "CHECKING_PLAN" ? t(catalog, "v4.ask.checkingPlan")
             : t(catalog, "v4.start.start");
@@ -303,21 +314,7 @@ function StartBar(props: V4StartBarProps) {
     </button>
   ) : null;
 
-  // The design's two choices on the slab (10-ask.js startBar): a label and a segmented row of pressed buttons each.
-  const widthOptions = freePlan || widths === null ? [] : widths.options;
-  const howWide = widthOptions.length > 1 ? (
-    <div className="ap-opt a4StartBarWidths">
-      <span className="sm mut" aria-hidden="true">{t(catalog, "v4.start.howWide")}</span>
-      <span className="ap-seg" role="group" aria-label={t(catalog, "v4.start.howWide")}>
-        {widthOptions.map((option) => (
-          <button key={option} type="button" className={option === width ? "on" : undefined} aria-pressed={option === width} onClick={() => onWidth(option)}>
-            {tPlural(catalog, "v4.start.pathCount", option, locale)}
-          </button>
-        ))}
-      </span>
-    </div>
-  ) : null;
-
+  // The design's choice on the slab (10-ask.js startBar): a label and a segmented row of pressed buttons.
   // Owner N13: Free has no Quick look / Thorough choice (askConfig sends every Free ask as a quick look).
   const modeSwitch = freePlan ? null : (
     <div className="ap-opt a4AskMode">
@@ -348,34 +345,38 @@ function StartBar(props: V4StartBarProps) {
     </button>
   ) : null;
 
+  // In the page, not pinned: a text box has focus, or the bar is too tall. "Your paths are ready" only helps where it is seen.
+  const aside = textFocused || (tall && readyButton === null);
+  const linking = linkPrompt !== null;
+
   // The redesign (10-ask.js, AskPaths): the start bar is the page's foot at every width, a dark slab that sticks to the bottom
-  // of the window: what the person gets and the share with its meter, the carry-on box, "How wide", "How deep to look" and
-  // Start, with "Just answer it" under it. The lines above it (the room and error lines) sit before it, outside its sticky box (read-f9); the combine line,
+  // of the window: what the person gets and the share with its meter, the carry-on box, "How deep to look" and
+  // Start, with "Just answer it" under it. The lines above it (the room and error lines) sit before it, outside its sticky box (read-f9);
   // "Your paths are ready" and the Free notice sit right above the slab. A focused text box puts the bar in the page.
   return (
     <>
       {above}
-      <div ref={barBox} className={textFocused ? "ap-start a4StartBar a4StartBar--aside" : "ap-start a4StartBar"} {...(textFocused ? { "data-aside": "" } : {})}>
+      <div ref={barBox} className={textFocused ? "ap-start a4StartBar a4StartBar--aside" : "ap-start a4StartBar"} {...(aside ? { "data-aside": "" } : {})}>
         <div className="ap-startAbove">
-          {combineLine}
           {readyButton}
           {publicNotice}
         </div>
         <div className="slab ap-startIn a4StartBarBody">
+          {/* While a path is being linked the bar only says what to press and what is ticked: the list needs the window. */}
+          {linking ? <div className="ap-startLink">{linkPrompt}</div> : null}
           <div className="stack g8 a4StartBarInfo">
-            <p className="b a4StartBarGet">{youGet}</p>
-            {share === null ? null : (
+            {ticked ?? <p className="b a4StartBarGet">{youGet}</p>}
+            {linking || share === null ? null : (
               <p className="sm t2 a4StartBarShare">{meter}{share}{deltaMark}</p>
             )}
-            {props.impact}
-            {carryOnBox}
+            {linking ? null : props.impact}
+            {linking ? null : carryOnBox}
           </div>
-          {howWide}
-          {modeSwitch}
-          {startButton}
+          {linking ? null : modeSwitch}
+          {linking ? null : startButton}
           {/* "Just answer it" stays under Start (answers Q9, Q10): the slab's last line, at its end, so the design's columns keep
               their widths. */}
-          {justLink === null ? null : <div className="ap-just a4StartBarGo">{justLink}</div>}
+          {justLink === null || linking ? null : <div className="ap-just a4StartBarGo">{justLink}</div>}
         </div>
       </div>
     </>

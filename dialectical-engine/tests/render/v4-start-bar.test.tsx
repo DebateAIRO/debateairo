@@ -18,7 +18,7 @@ import { NUCLEAR_MENU, START_FIXTURE_QUESTION } from "../support/v4-start-menu.j
 /*
  * V4 start step, Task 75 (read-d5, choose-f16, read-f9, choose-f14, read-f24, choose-d5, choose-f4, choose-f10, r2-2, r2-3,
  * the 2-second request, owner answers Q9 and Q10; 4 Nov night: ask-d2, ask-f3, read-f17): step 2's bottom bar. It says what
- * the person gets (never the answers again), one share line whose number rolls with its grey change for 2 seconds, How wide,
+ * the person gets (never the answers again), one share line whose number rolls with its grey change for 2 seconds,
  * Quick look / Thorough (never on Free), a Start that waits for the paths, "Just answer it" under it, the carry-on box once it
  * is built, and on a phone two pinned lines with an Options sheet. It steps aside for the keyboard and for the cookie bar.
  */
@@ -33,7 +33,6 @@ const NOTICE = "Made-up public notice.";
 type Props = Parameters<typeof V4StartBar>[0];
 
 const calls = {
-  onWidth: vi.fn((_width: number) => undefined),
   onMode: vi.fn((_mode: DigMode) => undefined),
   onStart: vi.fn(() => undefined),
   onJust: vi.fn(() => undefined),
@@ -47,9 +46,7 @@ function props(over: Partial<Props> = {}): Props {
     locale: "en",
     freePlan: false,
     level: "plain" as ReadingLevel,
-    widths: { options: [3, 5, 7], default: 5 },
-    width: 5,
-    onWidth: calls.onWidth,
+    ticked: null,
     mode: "quick" as DigMode,
     onMode: calls.onMode,
     pathCount: 5,
@@ -65,7 +62,7 @@ function props(over: Partial<Props> = {}): Props {
     onReadyNote: calls.onReadyNote,
     publicNotice: null,
     above: null,
-    combineLine: null,
+    linkPrompt: null,
     narrow: false,
     textFocused: false,
     helpFirst: false,
@@ -156,7 +153,7 @@ describe("one share line, its roll and its grey change", () => {
   it("about 18% of today; Free: about 16% of this month", async () => {
     await mount(props());
     expect(text()).toContain("about 18% of today");
-    await rerender(props({ freePlan: true, sharePercent: 16, widths: { options: [3], default: 3 }, width: 3, pathCount: 3 }));
+    await rerender(props({ freePlan: true, sharePercent: 16, pathCount: 3 }));
     expect(text()).toContain("about 16% of this month");
     expect(text()).not.toContain("of today");
   });
@@ -185,19 +182,11 @@ describe("one share line, its roll and its grey change", () => {
   });
 });
 
-describe("How wide and Quick look / Thorough", () => {
-  it("one button per width with aria-pressed, and a press says the width", async () => {
+describe("Quick look / Thorough", () => {
+  it("no number of paths is chosen in the bar: the ticks say it", async () => {
     await mount(props());
-    const group = host!.querySelector('[role="group"][aria-label="How wide"]')!;
-    expect(buttons(group).map((one) => [one.textContent, one.getAttribute("aria-pressed")]))
-      .toEqual([["3 paths", "false"], ["5 paths", "true"], ["7 paths", "false"]]);
-    await press(buttonNamed("7 paths", group)!);
-    expect(calls.onWidth).toHaveBeenCalledWith(7);
-  });
-
-  it("no How wide with one option", async () => {
-    await mount(props({ widths: { options: [3], default: 3 }, width: 3, pathCount: 3 }));
     expect(host!.querySelector('[aria-label="How wide"]')).toBeNull();
+    expect(text()).not.toContain("How wide");
   });
 
   it("the mode switch on paid plans", async () => {
@@ -206,8 +195,8 @@ describe("How wide and Quick look / Thorough", () => {
     expect(calls.onMode).toHaveBeenCalledWith("thorough");
   });
 
-  it("Free: no width, no mode, the month's share", async () => {
-    await mount(props({ freePlan: true, widths: { options: [3, 5], default: 3 }, width: 3, pathCount: 3, sharePercent: 16 }));
+  it("Free: no mode, the month's share", async () => {
+    await mount(props({ freePlan: true, pathCount: 3, sharePercent: 16 }));
     expect(host!.querySelector('[aria-label="How wide"]')).toBeNull();
     expect(buttonNamed("Quick look")).toBeUndefined();
     expect(buttonNamed("Thorough")).toBeUndefined();
@@ -240,7 +229,7 @@ describe("Start waits for the paths", () => {
       seen.push([state, startButton().textContent, startButton().disabled]);
     }
     expect(seen).toEqual([
-      ["WRITING_WAIT", "Starting once the combined question is written", true],
+      ["WRITING_WAIT", "First, an AI writes the joined path.", true],
       ["PENDING", "Start investigating", true],
       ["SENDING", "Starting…", true],
       ["OFFLINE", "Start investigating", true],
@@ -348,11 +337,10 @@ describe("the public notice, the lines above, the keyboard and the cookie bar", 
  * other; the two pinned lines and the Options sheet are gone with the old look.
  */
 describe("on a phone: the same slab as on a computer", () => {
-  it("the pinned element holds what the computer's bar holds: You'll get, the share, How wide, the mode, the box, Start and the link", async () => {
+  it("the pinned element holds what the computer's bar holds: You'll get, the share, the mode, the box, Start and the link", async () => {
     await mount(props({ narrow: true, carryOnOffered: true }));
     const slab = bar().querySelector(".a4StartBarBody")!;
     expect(slab.textContent).toContain("You'll get: a plain answer from 5 paths.");
-    expect(slab.querySelector('[aria-label="How wide"]')).not.toBeNull();
     expect(buttonNamed("Thorough", slab)).toBeDefined();
     expect(slab.querySelector('input[type="checkbox"]')).not.toBeNull();
     expect(slab.contains(startButton())).toBe(true);
@@ -361,19 +349,40 @@ describe("on a phone: the same slab as on a computer", () => {
     expect(sheet()).toBeNull();
   });
 
-  it("Free: no width, no mode, the month's share", async () => {
-    await mount(props({ narrow: true, freePlan: true, widths: { options: [3], default: 3 }, width: 3, pathCount: 3, sharePercent: 16 }));
-    expect(bar().querySelector('[aria-label="How wide"]')).toBeNull();
+  it("Free: no mode, the month's share", async () => {
+    await mount(props({ narrow: true, freePlan: true, pathCount: 3, sharePercent: 16 }));
     expect(buttonNamed("Thorough")).toBeUndefined();
     expect(bar().querySelector(".a4StartBarShare")!.textContent).toContain("about 16% of this month");
   });
 
-  it("the combine line sits right above the slab, before Start", async () => {
-    await mount(props({ narrow: true, combineLine: <p className="made-up-combine">Made-up combine line.</p> }));
-    const line = host!.querySelector(".made-up-combine")!;
-    expect(bar().contains(line)).toBe(true);
-    expect(bar().querySelector(".a4StartBarBody")!.contains(line)).toBe(false);
-    expect(follows(line, startButton())).toBe(true);
+});
+
+describe("the ticked list in the bar", () => {
+  const ticked = <p className="made-up-ticked">Made-up list.</p>;
+  const linkPrompt = <p className="made-up-prompt">Made-up prompt.</p>;
+
+  it("takes the place of You'll get; the share, the mode, the box and Start stay", async () => {
+    await mount(props({ ticked, carryOnOffered: true }));
+    expect(bar().querySelector(".a4StartBarBody .made-up-ticked")).not.toBeNull();
+    expect(text()).not.toContain("You'll get");
+    expect(text()).toContain("about 18% of today");
+    expect(buttonNamed("Thorough")).toBeDefined();
+    expect(host!.querySelector('input[type="checkbox"]')).not.toBeNull();
+    expect(startButton()).not.toBeNull();
+  });
+
+  it("while a path is being linked: what to press first, then the list; nothing to choose, and no Start, until it is done", async () => {
+    await mount(props({ ticked, linkPrompt, carryOnOffered: true, impact: <p className="made-up-impact">Made-up time.</p> }));
+    expect(follows(host!.querySelector(".made-up-prompt")!, host!.querySelector(".made-up-ticked")!)).toBe(true);
+    expect(startButton()).toBeNull();
+    expect(justLink()).toBeUndefined();
+    expect(buttonNamed("Thorough")).toBeUndefined();
+    expect(host!.querySelector('input[type="checkbox"]')).toBeNull();
+    expect(host!.querySelector(".made-up-impact")).toBeNull();
+    expect(bar().querySelector(".a4StartBarShare")).toBeNull();
+    await rerender(props({ ticked, carryOnOffered: true }));
+    expect(startButton()).not.toBeNull();
+    expect(host!.querySelector('input[type="checkbox"]')).not.toBeNull();
   });
 });
 
@@ -402,6 +411,27 @@ describe("the bar's room at the window's foot (V4A-16)", () => {
     expect(room()).toBe("");
   });
 
+  it("a bar that would leave less than a fifth of the window is in the page, not pinned, but not while it says the paths are ready", async () => {
+    let height = 600;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: height, width: 0, height: this.classList.contains("a4StartBar") ? height : 0, toJSON: () => ({}) } as DOMRect;
+    });
+    vi.stubGlobal("innerHeight", 800);
+    const measure = (tall: number): Promise<void> => act(async () => { height = tall; window.dispatchEvent(new Event("resize")); });
+    await mount(props({ narrow: true }));
+    expect(bar().hasAttribute("data-aside")).toBe(false);
+    await measure(640);
+    expect(bar().hasAttribute("data-aside")).toBe(false);
+    await measure(641);
+    expect(bar().hasAttribute("data-aside")).toBe(true);
+    await rerender(props({ narrow: true, readyNote: true }));
+    expect(bar().hasAttribute("data-aside")).toBe(false);
+    await rerender(props({ narrow: true }));
+    await measure(600);
+    expect(bar().hasAttribute("data-aside")).toBe(false);
+    vi.unstubAllGlobals();
+  });
+
   it("step 1's Next bar too", async () => {
     measured();
     await mount({
@@ -425,7 +455,7 @@ describe("the typical line: what similar finished debates usually take, in place
   });
 
   it("Free: of this month alone", async () => {
-    await mount(props({ freePlan: true, widths: { options: [3], default: 3 }, width: 3, pathCount: 3, sharePercent: 16,
+    await mount(props({ freePlan: true, pathCount: 3, sharePercent: 16,
       typicalLine: typicalShareLine({ month_permille: 51, month_high_permille: 71 }, "debate", "en") }));
     expect(bar().querySelector(".a4StartBarShare")!.textContent).toBe("Usually about 5.1% of this month, rarely more than 7.1%.");
   });

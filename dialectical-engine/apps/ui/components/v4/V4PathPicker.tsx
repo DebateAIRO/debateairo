@@ -39,6 +39,8 @@ export type V4PathPickerProps = Readonly<{
   onLinking(key: string | null): void;
   /** Start found a joined path without words (pathPlanEmptyJoined): the box is shown and takes the focus. A new object asks again. */
   empty?: Readonly<{ key: string; field: "TITLE" | "QUESTION" }> | null;
+  /** Asked with the words of an own path before it is added; true: the page has taken over (its help screen), and nothing is added. */
+  stopOwn?(text: string): boolean | Promise<boolean>;
 }>;
 
 const DEFAULT_WIDTHS: readonly number[] = Object.freeze([3, 5, 7]);
@@ -357,14 +359,16 @@ export function V4PathPicker(props: V4PathPickerProps) {
           );
         })}
       </ul>
-      {place === "DIG" ? null : <OwnPath catalog={catalog} inert={linking !== null} onAdd={addOwn} />}
+      {place === "DIG" ? null : <OwnPath catalog={catalog} inert={linking !== null} onAdd={addOwn} {...(props.stopOwn === undefined ? {} : { stop: props.stopOwn })} />}
       <p className="sr" role="status">{said}</p>
     </div>
   );
 }
 
 /** "Add your own path": a button, then one box; `onAdd` answers why the words cannot be added, or null. */
-function OwnPath({ catalog, inert, onAdd }: Readonly<{ catalog: MessageCatalog; inert: boolean; onAdd(text: string): string | null }>) {
+function OwnPath({ catalog, inert, onAdd, stop }: Readonly<{
+  catalog: MessageCatalog; inert: boolean; onAdd(text: string): string | null; stop?: V4PathPickerProps["stopOwn"];
+}>) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
@@ -383,9 +387,23 @@ function OwnPath({ catalog, inert, onAdd }: Readonly<{ catalog: MessageCatalog; 
     setText("");
     setRefused(null);
   };
-  const submit = (event: FormEvent): void => {
+  // The list may change while the page looks at the words, so they are added to the list as it then is, once.
+  const add = useRef(onAdd);
+  add.current = onAdd;
+  const asked = useRef(false);
+  const submit = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
-    const why = onAdd(text);
+    if (asked.current) return;
+    const stopped = text.trim() === "" || stop === undefined ? false : stop(text.trim());
+    if (stopped !== false) {
+      asked.current = true;
+      try {
+        if (stopped === true || await stopped) return;
+      } finally {
+        asked.current = false;
+      }
+    }
+    const why = add.current(text);
     if (why === null) {
       setOpen(false);
       setText("");
@@ -401,7 +419,7 @@ function OwnPath({ catalog, inert, onAdd }: Readonly<{ catalog: MessageCatalog; 
   return (
     <div className="pk-own" inert={inert}>
       {!open ? <button ref={opener} type="button" className="btn out" data-pick-act="own" onClick={() => setOpen(true)}><I.plus />{t(catalog, "v4.start.own.label")}</button> : (
-        <form noValidate onSubmit={submit} onKeyDown={onKeyDown}>
+        <form noValidate onSubmit={(event) => void submit(event)} onKeyDown={onKeyDown}>
           <label className="label" htmlFor={id}>{t(catalog, "v4.start.own.hint")}</label>
           <input
             ref={box} id={id} className="input" dir="auto" autoComplete="off" maxLength={PATH_PLAN_LIMITS.ownTextMaxChars} value={text}

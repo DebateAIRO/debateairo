@@ -3,18 +3,20 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 /*
- * The words of the ticked list, its linked paths and the joined words' box, letter for letter in English and in Romanian, so a
+ * The words of the ticked list, its linked paths, the joined words' box and the bar under them, letter for letter in English and in Romanian, so a
  * change to one of them is made on purpose, here too. A language with no translation of its own carries the English: when one
  * is translated, it goes into TRANSLATED.
  */
 
 const MESSAGES = resolve("apps/ui/messages");
 const read = (locale: string) => JSON.parse(readFileSync(resolve(MESSAGES, locale, "v4.json"), "utf8")) as Record<string, string>;
-const pick = (locale: string) => Object.fromEntries(Object.entries(read(locale)).filter(([key]) => key.startsWith("v4.pick.")).map(([key, text]) => [key.slice("v4.pick.".length), text]));
+const under = (locale: string, prefix: string) =>
+  Object.fromEntries(Object.entries(read(locale)).filter(([key]) => key.startsWith(prefix)).map(([key, text]) => [key.slice(prefix.length), text]));
 
 const TRANSLATED: readonly string[] = ["en", "ro"];
 /** English, Romanian; null: a plural form English does not have. */
-const WORDS: Readonly<Record<string, readonly [string | null, string]>> = {
+type Words = Readonly<Record<string, readonly [string | null, string]>>;
+const PICK: Words = {
   "intro": ["Every ticked path is investigated on its own. To make two into one path, link them.", "Fiecare cale bifată este cercetată separat. Ca să faceți o singură cale din două, legați-le."],
   "digIntro": ["Tick the cards you want the AIs to dig into. Each one is its own path. To make two into one path, link them.", "Bifați cardurile pe care vreți să le aprofundeze modelele de IA. Fiecare este o cale separată. Ca să faceți o singură cale din două, legați-le."],
   "first": ["Tick the first", "Bifați primele"],
@@ -86,7 +88,31 @@ const WORDS: Readonly<Record<string, readonly [string | null, string]>> = {
   "say.kept": ["Kept as your words.", "Textul rămâne așa, ca formulare a dumneavoastră."],
 };
 
-describe("the ticked list's words", () => {
+const BAR: Words = {
+  "paths.one": ["You will investigate 1 path: {names}.", "Veți cerceta o cale: {names}."],
+  "paths.few": [null, "Veți cerceta {count} căi: {names}."],
+  "paths.other": ["You will investigate {count} paths: {names}.", "Veți cerceta {count} de căi: {names}."],
+  "together": ["{names} together", "{names} împreună"],
+  "room.one": ["room for 1 more", "mai este loc pentru una"],
+  "room.few": [null, "mai este loc pentru {count}"],
+  "room.other": ["room for {count} more", "mai este loc pentru {count}"],
+  "full": ["all {count} places are taken", "toate cele {count} locuri sunt ocupate"],
+  "over.one": ["1 too many", "una în plus"],
+  "over.few": [null, "{count} în plus"],
+  "over.other": ["{count} too many", "{count} în plus"],
+  "none": ["Nothing ticked yet. Tick at least one path to start.", "Încă nu ați bifat nimic. Bifați cel puțin o cale ca să începeți."],
+  "overLine.one": ["Your plan allows up to {max}. To start, untick 1 or link some together.", "Planul dumneavoastră permite cel mult {max}. Ca să începeți, debifați una sau legați unele între ele."],
+  "overLine.few": [null, "Planul dumneavoastră permite cel mult {max}. Ca să începeți, debifați {count} sau legați unele între ele."],
+  "overLine.other": ["Your plan allows up to {max}. To start, untick {count} or link some together.", "Planul dumneavoastră permite cel mult {max}. Ca să începeți, debifați {count} sau legați unele între ele."],
+  "written.one": ["The joined path is written when you start. That counts on your quota.", "Calea unită se scrie când porniți. Acest pas se scade din cotă."],
+  "written.few": [null, "Cele {count} căi unite se scriu când porniți. Acest pas se scade din cotă."],
+  "written.other": ["{count} joined paths are written when you start. That counts on your quota.", "Cele {count} de căi unite se scriu când porniți. Acest pas se scade din cotă."],
+  "writesFirst": ["First, an AI writes the joined path.", "Mai întâi, un model de IA scrie calea unită."],
+};
+
+describe.each([["the ticked list", "v4.pick.", PICK], ["the bar", "v4.start.ticked.", BAR]] as const)("the words of %s", (_name, prefix, WORDS) => {
+  const pick = (locale: string) => under(locale, prefix);
+
   it("are these in English and in Romanian", () => {
     expect(pick("en")).toEqual(Object.fromEntries(Object.entries(WORDS).flatMap(([key, [en]]) => en === null ? [] : [[key, en]])));
     expect(pick("ro")).toEqual(Object.fromEntries(Object.entries(WORDS).map(([key, [, ro]]) => [key, ro])));

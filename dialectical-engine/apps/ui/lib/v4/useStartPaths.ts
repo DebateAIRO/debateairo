@@ -37,6 +37,8 @@ import {
   pathPlanOwnWords,
   pathPlanReduce,
   pathPlanToStartPaths,
+  pathPlanToWrite,
+  pathPlanWidthFor,
   pathPlanWithRevision,
   type PathPlan,
   type PathPlanAction,
@@ -71,15 +73,16 @@ import { useBrowserLayoutEffect } from "./useBrowserLayoutEffect.js";
  *    new paths go to the end of "+ N more", marked new, and never onto the list. Lists wait while there is no menu yet or a
  *    late merge runs, and go with Start (late_lists) until merged. A late merge that brings nothing is asked once more with
  *    the same lists; none after revision 9.
- *  - Each new path being written gets one combine call; the AI's words are kept in the page's memory for this reading, so
- *    putting the same viewpoints together again (after Undo, say) asks nothing. No words, a failure or the combine wait:
- *    the joined words stay (FALLBACK), and the next time asks again.
+ *  - No change of the list asks an AI, linking and Undo included. Only the person's "Write the joined path" does, one combine call
+ *    for that path, and Start, one for each linked path with no words of the person's and none of an AI's for the paths it now
+ *    has. The AI's words are kept in the page's memory for this reading, so linking the same paths again asks nothing. No words,
+ *    a failure or the combine wait: the joined words stay (FALLBACK), and the next time asks again.
  *  - A stale reading starts no new call (the calls already asked finish), and is read again on Back, then Next (read-f1).
  *  - "Use my words instead" (ask-f13): after an accepted rewrite, the person's own words are read fresh with KEEP_MINE.
  * Task 76e (owner answers Q8 and S1 A; saved-questions spec §3.5): a kept step 2 (`kept`, from the account through the page's
  * restore) opens as it was, READY with its menu, lists and plan, or NONE (also when the person had left before the list),
- * and posts nothing: no lists, no merge, no combine. A path still being written shows its joined words (no call; combining
- * again is the person's choice) and nothing is left picked. `reading` is what the server signed for this reading, which
+ * and posts nothing: no lists, no merge, no combine. A path still being written is one with no words yet again (no call) and
+ * nothing is left picked. `reading` is what the server signed for this reading, which
  * Task 76f saves.
  * Every call is the contract client's; nothing is kept in the browser.
  *  - A kept step 2 whose reading had not finished goes on from where it was (`kept.goOn`, startGoOnOf): its menu is shown, the page
@@ -264,12 +267,13 @@ function writtenOf(written: ReadonlyMap<string, Written>): readonly V4StartWritt
 }
 
 /**
- * Task 76e (saved-questions spec §3.5): the kept plan as it opens. A path still being written takes its joined words (FALLBACK:
- * no call; combining again is the person's choice and is counted), and nothing stays picked. Neither is an Undo step.
+ * Task 76e (saved-questions spec §3.5): the kept plan as it opens. A path still being written takes the person's own words again, or
+ * the joined ones (no call: writing it again is the person's choice, or Start's, and is counted), with no failure told, as it was
+ * only stopped; and nothing stays picked. Neither is an Undo step.
  */
 function settledPlan(plan: PathPlan): PathPlan {
   const writing = [...plan.paths, ...plan.more].filter((path) => path.wording === "WRITING").map((path) => path.key);
-  const answered = writing.reduce((held, key) => pathPlanReduce(held, { type: "COMBINE_FAILED", key }).plan, plan);
+  const answered = writing.reduce((held, key) => pathPlanReduce(held, { type: "COMBINE_FAILED", key, quiet: true }).plan, plan);
   return pathPlanReduce(answered, { type: "CLEAR_SELECTION" }).plan;
 }
 
@@ -340,8 +344,12 @@ function keptWritten(kept: V4StartKept): ReadonlyMap<string, Written> {
   const { plan } = kept;
   for (const step of [...plan.undo, plan]) {
     for (const path of [...step.paths, ...step.more]) {
-      if (path.wording !== "COMBINED" || path.combineRef === null) continue;
-      written.set(combineMembersKey(pathPlanCombineMembers(path)), { title: path.title, question: path.question, combineRef: path.combineRef });
+      // A linked path keeps the AI's words also under the person's own: they are for these members only while they are not out of date.
+      const ai = path.linked?.ai ?? null;
+      const inDate = ai !== null && path.linked!.from.length === ai.paths.length && path.linked!.from.every((one) => ai.paths.includes(one.key));
+      const words = path.wording === "COMBINED" && path.combineRef !== null ? { title: path.title, question: path.question, combineRef: path.combineRef }
+        : inDate ? { title: ai.title, question: ai.question, combineRef: ai.combineRef } : null;
+      if (words !== null) written.set(combineMembersKey(pathPlanCombineMembers(path)), words);
     }
   }
   return written;
@@ -443,11 +451,37 @@ export function widthBeforeLanding(wanted: number | null, room: StartStepRoom | 
   return pendingWidthOf(room, freePlan);
 }
 
+/** The most paths the person's plan allows of the widths the site offers (Free 3). */
+export function startPathsMax(widths: StartStepRoom["widths"], freePlan: boolean): number {
+  const widest = Math.max(...widths.options);
+  return freePlan ? Math.min(widest, START_STEP_LIMITS.freePathsMax) : widest;
+}
+
 /** The most paths the room allows now (Free 3); null without a room. */
 function widestOf(room: StartStepRoom | null, freePlan: boolean): number | null {
-  if (room === null) return null;
-  const widest = Math.max(...room.widths.options);
-  return freePlan ? Math.min(widest, START_STEP_LIMITS.freePathsMax) : widest;
+  return room === null ? null : startPathsMax(room.widths, freePlan);
+}
+
+/** The width Start sends: the smallest one offered that holds the ticked paths (Free: at most 3). */
+function sentWidthOf(plan: PathPlan, room: StartStepRoom | null, freePlan: boolean): number {
+  const width = pathPlanWidthFor(plan.paths.length, room?.widths.options);
+  return freePlan ? Math.min(width, START_STEP_LIMITS.freePathsMax) : width;
+}
+
+/** The keys of the linked paths Start would ask an AI to write, by the paths they are made of. */
+function toWriteBy(plan: PathPlan): ReadonlyMap<string, string> {
+  return new Map(pathPlanToWrite(plan).map((path) => [combineMembersKey(pathPlanCombineMembers(path)), path.key]));
+}
+
+/** A change's plan, with the AI's words this reading already has for paths the change has just linked: nothing is asked again. */
+function withKnownWords(before: PathPlan, after: PathPlan, written: ReadonlyMap<string, Written>): PathPlan {
+  const had = toWriteBy(before);
+  let plan = after;
+  for (const [members, key] of toWriteBy(after)) {
+    const words = had.has(members) ? undefined : written.get(members);
+    if (words !== undefined) plan = pathPlanReduce(plan, { type: "JOINED_WORDS_KNOWN", key, ...words }).plan;
+  }
+  return plan;
 }
 
 function narrowedToOf(plan: PathPlan | null, room: StartStepRoom | null, freePlan: boolean): number | null {
@@ -917,23 +951,24 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     if (deltaTimer.current !== null) clearTimeout(deltaTimer.current);
   }, []);
 
-  /** COMBINE_FAILED (the joined words stay) for the path still being written with the members its call was asked for. */
-  const failCombine = useCallback((run: Run, key: string, members: string): void => {
+  /** COMBINE_FAILED (the person's own words are back, or the joined ones stay) for the path still being written with these members. */
+  const failCombine = useCallback((run: Run, key: string, members: string, quiet = false): void => {
     commit(run, (current) => {
       if (current.plan === null || !writingWith(current.plan, key, members)) return current;
-      const plan = pathPlanReduce(current.plan, { type: "COMBINE_FAILED", key }).plan;
+      const plan = pathPlanReduce(current.plan, { type: "COMBINE_FAILED", key, ...(quiet ? { quiet: true as const } : {}) }).plan;
       return plan === current.plan ? current : { ...current, plan };
     });
   }, [commit]);
 
   /**
    * The paths being written (choose-d2, choose-f10): the AI's words already written in this reading for the same members land
-   * at once (COMBINE_WRITTEN, no call); a path on the list with none and no call for its members gets one combine call, with
-   * the read line, the check and the menu id. Its AI words are kept for these members and land; NONE, a failure or the
-   * combine wait (the call stopped first, so a late answer cannot land) keep the joined words (FALLBACK), and the next time
-   * asks again. A stale reading starts no call; a call already asked finishes.
+   * at once (COMBINE_WRITTEN, no call). `may`: the person pressed "Write the joined path", or Start: a path on the list with no
+   * words and no call for its members then gets one combine call, with the read line, the check and the menu id. Its AI words are
+   * kept for these members and land; NONE, a failure or the combine wait (the call stopped first, so a late answer cannot land)
+   * keep the joined words (FALLBACK), and the next time asks again. A stale reading starts no call; a call already asked finishes.
+   * A path left with no call (an Undo back to a writing that failed since) is not being written any more: it says so at once.
    */
-  const combine = useCallback((run: Run): void => {
+  const combine = useCallback((run: Run, may: boolean): void => {
     const current = readingRef.current;
     if (current === null || runRef.current !== run || current.plan === null) return;
     /** One combine call for one path being written. */
@@ -951,7 +986,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
           run.written.set(membersKey, { title: answer.title, question: answer.question, combineRef: answer.combine_ref });
           // Task 76m: the card's state holds them too (saved even when the path was undone before they came).
           commit(run, (now) => ({ ...now, written: writtenOf(run.written) }));
-          combine(run);
+          combine(run, false);
         } else {
           failCombine(run, key, membersKey);
         }
@@ -981,9 +1016,12 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
         });
         continue;
       }
+      if (run.combining.get(path.key)?.members === membersKey) continue;
       const now = readingRef.current;
-      if (!onList.has(path) || run.combining.get(path.key)?.members === membersKey || now === null || now.phase === "STALE"
-        || now.menu === null || now.checkRef === null || now.checkedLine === null) continue;
+      if (!may || !onList.has(path) || now === null || now.phase === "STALE" || now.menu === null || now.checkRef === null || now.checkedLine === null) {
+        failCombine(run, path.key, membersKey, !may);
+        continue;
+      }
       ask(path.key, members, membersKey, { kind: "MENU", question_line: now.checkedLine, check_ref: now.checkRef, menu_id: now.menu.menu.menu_id });
     }
   }, [commit, endStale, failCombine]);
@@ -1000,11 +1038,15 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
       }
       return null;
     }
-    const result = pathPlanReduce(current.plan, action);
-    if (result.plan !== current.plan) {
-      commit(run, (now) => ({ ...now, plan: result.plan }));
-      combine(run);
+    const before = current.plan;
+    const result = pathPlanReduce(before, action);
+    if (result.plan !== before) {
+      // Undo gives back what was there: words that came since are not put into it.
+      const plan = action.type === "UNDO" ? result.plan : withKnownWords(before, result.plan, run.written);
+      commit(run, (now) => ({ ...now, plan }));
+      combine(run, action.type === "WRITE_JOINED");
     }
+    // An own path a full list left unticked is both: the changed plan, and why.
     return result.refusal;
   }, [combine, commit]);
 
@@ -1070,10 +1112,17 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
   }, [endStale]);
 
   /**
-   * Paths still being written get at most the combine wait, then their joined words (FALLBACK). Each one's call (Task 71) is
-   * stopped first, so an answer for its members cannot land on it later.
+   * Start asks an AI for every linked path that has no words, or an AI's words for other paths; never for one in the person's own.
+   * Paths still being written then get at most the combine wait, then their joined words (FALLBACK), so nothing that fails here
+   * holds the debate back. Each one's call (Task 71) is stopped first, so an answer for its members cannot land on it later.
    */
   const writtenOrJoined = useCallback(async (run: Run): Promise<void> => {
+    commit(run, (now) => {
+      if (now.plan === null) return now;
+      const plan = pathPlanToWrite(now.plan).reduce((held, path) => pathPlanReduce(held, { type: "WRITE_JOINED", key: path.key, atStart: true }).plan, now.plan);
+      return plan === now.plan ? now : { ...now, plan };
+    });
+    combine(run, true);
     const writing = (): boolean => readingRef.current?.plan?.paths.some((path) => path.wording === "WRITING") === true;
     if (writing()) {
       await new Promise<void>((resolve) => {
@@ -1095,11 +1144,11 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
       const result = pathPlanReduce(current.plan, { type: "COMBINE_FAILED", key });
       if (result.plan !== current.plan) commit(run, (now) => ({ ...now, plan: result.plan }));
     }
-  }, [commit]);
+  }, [combine, commit]);
 
   /**
    * What Start sends (Task 68's V4StartHandOver). `questionLine` is the box's line; the check is the read line's, exactly as
-   * it was given. PERSON at READY: the plan (paths still being written wait at most the combine wait). AIS ("Just answer
+   * it was given. PERSON at READY: the plan (paths being written, asked now or before, wait at most the combine wait). AIS ("Just answer
    * it"): the menu's top paths at How wide, never the shaped plan. With no list: the check alone; before the reading: the
    * line alone. Never asked while Start is greyed (answer Q10).
    */
@@ -1138,7 +1187,8 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     // Review of Task 71: a late merge may land during the wait, so the menu, the plan and late_lists are all read now, from
     // one reading: the menu from before the wait with late_lists counted against the newer one would hold a list nowhere.
     const late = lateListsOf(now);
-    const startPaths: StartPaths = { source: "MENU", menu: now.menu, paths: [...pathPlanToStartPaths(plan)], width: plan.width, chosen_by: "PERSON",
+    const startPaths: StartPaths = { source: "MENU", menu: now.menu, paths: [...pathPlanToStartPaths(plan)],
+      width: sentWidthOf(plan, given.room, given.freePlan), chosen_by: "PERSON",
       ...(late.length === 0 ? {} : { late_lists: [...late] }),
       ...(plan.questionSwap === null ? {} : { question_swap: { card_id: plan.questionSwap.cardId, original_question_line: plan.questionSwap.original } }) };
     return { questionLine: questionLineOut, ...withCheck, startPaths, ownWords: [...pathPlanOwnWords(plan)] };
