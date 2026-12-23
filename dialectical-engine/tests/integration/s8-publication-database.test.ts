@@ -2766,7 +2766,7 @@ describe("DPD-S01 delete public debates at account erasure", () => {
     expect(await publicationCipher.exists(refs[0]!)).toBe(true);
   });
 
-  /** 0276: the end game and the advice flag beside a published debate's first copy, under the publication's own key. */
+  /** 0277: the end game and the advice flag beside a published debate's first copy, under the publication's own key. */
   async function recordPieces(identity:Identity,published:Readonly<{runId:string;ref:string}>) {
     const key=await publicationCipher.open(published.ref,published.runId);
     try {
@@ -2779,7 +2779,7 @@ describe("DPD-S01 delete public debates at account erasure", () => {
     "SELECT piece,content_ciphertext FROM identity.public_debate_result WHERE publication_ref=$1 ORDER BY piece",[ref])).rows;
   const servedPieces=async (ref:string)=>(await new PostgresPublicPageRepository(database.pool).readResult(ref)).map((one)=>one.piece).sort();
 
-  it("0276: an account erased with its public debates: no piece is served and no row of any of them opens, one it had unpublished before included",async ()=>{
+  it("0277: an account erased with its public debates: no piece is served and no row of any of them opens, one it had unpublished before included",async ()=>{
     const fixture=await identityWithGrant("pieces-remove");
     const [current,earlier]=[await publish(fixture.identity,"pieces-1"),await publish(fixture.identity,"pieces-2")];
     for (const one of [current,earlier]) await recordPieces(fixture.identity,one);
@@ -2814,7 +2814,7 @@ describe("DPD-S01 delete public debates at account erasure", () => {
     }
   });
 
-  it("0276: an account erased that keeps its public debates (R22 decision 21): their pieces stay with the page, under the page's own key",async ()=>{
+  it("0277: an account erased that keeps its public debates (R22 decision 21): their pieces stay with the page, under the page's own key",async ()=>{
     const fixture=await identityWithGrant("pieces-keep");
     const one=await publish(fixture.identity,"pieces-kept");
     await recordPieces(fixture.identity,one);

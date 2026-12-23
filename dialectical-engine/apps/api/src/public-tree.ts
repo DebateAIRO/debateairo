@@ -83,7 +83,7 @@ export type PublicPathCopy = Readonly<{
 }>;
 /**
  * A main-answer version as the page keeps it; `moved`, what moved in the answer because of the dig (absent on one written before). Its end
- * game is no member: it is kept beside the copy, in a piece of its own (0276).
+ * game is no member: it is kept beside the copy, in a piece of its own (0277).
  * `one_company`, the dig that wrote it ran on one company (as on a path's copy).
  */
 export type PublicAnswerCopy = Readonly<{ v: 1; segments: readonly string[]; written_at: string; counts_ref?: StoredPageCounts; first_searches?: number; moved?: string;
@@ -169,7 +169,7 @@ const AUTHOR_GONE = "a contributor";
  * What is stored for a public debate: the debate without its first author's name. The name is read from the account at each read
  * (`publicDebateOfStoredCopy`), as a contribution's and a report's are, so erasing the account leaves no name in any stored copy.
  * Nor its end game, what its paths settled for it, or the advice line: the release before parses this copy strictly, so they go in rows of
- * their own beside it (migration 0276) and the page merges them in (`mergedPublicPage`'s `pieces`).
+ * their own beside it (migration 0277) and the page merges them in (`mergedPublicPage`'s `pieces`).
  */
 export function storedPublicCopyOf(debate: PublicDebate): Omit<PublicDebate, "author_pseudonym" | "author_name_gone" | "end_game" | "advice_line" | "result"> {
   const { author_pseudonym: _name, author_name_gone: _gone, end_game: _endGame, advice_line: _advice, result: _result, ...stored } = debate;
@@ -216,7 +216,7 @@ type MergedPublicPageInput = Readonly<{
    */
   reportOutcomes?: readonly PublicReportOutcomeRead[];
   /**
-   * Migration 0276: the pieces beside the page's copies, opened, each by its name: "first" (the end game of the first copy's text, with what
+   * Migration 0277: the pieces beside the page's copies, opened, each by its name: "first" (the end game of the first copy's text, with what
    * its paths settled), "advice" (whether the page carries the advice line) and a later version's end game under that version's public
    * reference. One that does not read as the contract's is none.
    */
@@ -961,8 +961,8 @@ export type PublicPageSweepDeps = Readonly<{
 
 /**
  * Stage 1, Task 13: what the sweep reads and writes for a later version's end game. `readEndGame` and `readNotebook`: the version's two parts,
- * by its own id, under the debate it is sealed under (0275); null when there is none, a throw when they cannot be read now. `recordPiece`: the
- * version's piece on the page (0276), before the version itself. `nodeIdsOf`: the points the page lists now; null when the page cannot be read
+ * by its own id, under the debate it is sealed under (0276); null when there is none, a throw when they cannot be read now. `recordPiece`: the
+ * version's piece on the page (0277), before the version itself. `nodeIdsOf`: the points the page lists now; null when the page cannot be read
  * now, and the version then waits for the next pass.
  */
 export type PublicEndGameSweep = Readonly<{

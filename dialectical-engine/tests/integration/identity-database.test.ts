@@ -145,7 +145,7 @@ describe("S2 identity schema on real PostgreSQL", () => {
       // 0206: the runner's check's reason for a contribution it refused, a code; it goes with its contribution.
       "public_contribution_refusal",
       "public_debate_report",
-      // 0276: the end games a public page shows and its advice flag, sealed under the publication's key beside its copies, once per piece.
+      // 0277: the end games a public page shows and its advice flag, sealed under the publication's key beside its copies, once per piece.
       "public_debate_result",
       "public_debate_update",
       // 0194 upvotes on public debates: one row per account per public debate; the row leaves with the account.

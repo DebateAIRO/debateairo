@@ -13,7 +13,7 @@ export * from "./end-game-parts.js";
  * A path debate's results per path (migration 0160; V4 start step, spec 2026-11-03 §2.7, §4.3), through 0160's six definers only, on the
  * runner's pool (debateai_runtime): which root argued each chosen path (ids and codes only), each path's answer so far and the debate's gap
  * round, the last two sealed under the debate's own run key inside withRunContentLease and opened through prepareLeasedContentEncryptionForRun.
- * Stage 1 "one answer" (migration 0275, through its definers): each answer version's end game and the notebook it was written from, sealed the
+ * Stage 1 "one answer" (migration 0276, through its definers): each answer version's end game and the notebook it was written from, sealed the
  * same way as two parts, both written in one statement (`recordEndGame` the first answer's; a later version's by that version's own writer,
  * end-game-parts.ts), once per version.
  *
@@ -24,7 +24,7 @@ export * from "./end-game-parts.js";
  * What 0160's readers read is not parsed here: callers parse it against the contract. An end game and a notebook are parsed here: a stored
  * one that does not open or does not parse reads as none.
  *
- * THE WAY BACK (0275's `core.path_result_part`, bound to its part): the release before reads 0160's answer so far and 0136's report
+ * THE WAY BACK (0276's `core.path_result_part`, bound to its part): the release before reads 0160's answer so far and 0136's report
  * strictly, so nothing it does not know is ever written there. What a result debate's path settles (`PathOutcome.settled`) is kept in
  * its own part ("settled:b1"), written in the SAME statement as the path's 0160 row, which holds the answer so far without it; every
  * read here puts it back (`readPathOutcomes`), so the code of this release reads the outcome as it was written. The result a private
@@ -244,7 +244,7 @@ export class PostgresPathResultsRepository implements PathResultsStore {
     return Object.freeze({ turn: read.turn, retried: read.retried, reopened: read.reopened, failedContinues: read.failed_continues });
   }
 
-  /** Whether any version of the debate's answer has an end game: its parts' names alone are asked (0275), so nothing is opened. */
+  /** Whether any version of the debate's answer has an end game: its parts' names alone are asked (0276), so nothing is opened. */
   async readHasEndGame(runId: string): Promise<boolean> {
     return (await this.pool.query<{ has: boolean }>("SELECT core.run_has_end_game($1) AS has", [runId])).rows[0]?.has === true;
   }

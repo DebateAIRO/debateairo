@@ -8,17 +8,17 @@ import { parseN1Header } from "../../packages/db/src/migration-n1.js";
 import { auditMigrationReplaySafety, definedRelationNames } from "../../tools/orphan-audit/src/index.js";
 
 /**
- * 0275 (intent first, part 3a; reshaped by stage 1 "one answer", Task 4): what is kept beside a debate's answer, in one table of sealed
+ * 0276 (intent first, part 3a; reshaped by stage 1 "one answer", Task 4): what is kept beside a debate's answer, in one table of sealed
  * parts, `core.path_result_part`, each written once under the debate's own key and bound to its name: an answer version's end game and the
  * notebook it was written from, and (final review C1, the way back) what a result debate's path settles and the result a report was told of,
  * all where the release before never looks. Copied from 0160's sealed tables trigger for trigger; access as 0160's gap round's stands after
  * 0171: definers only, no role reads the table, the runtime alone runs the definers. Expand.
  */
-const NAME = "0275_path_result.sql";
+const NAME = "0276_path_result.sql";
 const SQL_PATH = `migrations/${NAME}`;
-const MANIFEST_PATH = "migrations/lineage/path-result-forward0275.json";
-const PREVIOUS = "0274_run_ready_by.sql";
-const PREVIOUS_MANIFEST_PATH = "migrations/lineage/run-ready-by-forward0274.json";
+const MANIFEST_PATH = "migrations/lineage/path-result-forward0276.json";
+const PREVIOUS = "0275_same_company_review.sql";
+const PREVIOUS_MANIFEST_PATH = "migrations/lineage/same-company-review-forward0275.json";
 const VERIFIER_130 = "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57";
 const ROOT = new URL("../../", import.meta.url);
 const read = (path: string): string => readFileSync(new URL(path, ROOT), "utf8");
@@ -42,28 +42,28 @@ const bodyOf = (sql: string, name: string): string => {
   return at < 0 ? "" : sql.slice(at, sql.indexOf("$$;", sql.indexOf("AS $$", at)));
 };
 
-describe("0275: what is kept beside a debate's answer", () => {
-  it("is a step of the chain, after 0274, with its own loader and no amendment", async () => {
+describe("0276: what is kept beside a debate's answer", () => {
+  it("is a step of the chain, after 0275, with its own loader and no amendment", async () => {
     const chain = read("packages/db/src/migration-forward-chain.ts");
-    expect(chain).toContain("import { loadForward0275 } from './migration-forward0275.js';");
-    expect(chain).toContain("loadForward0274,loadForward0275");
+    expect(chain).toContain("import { loadForward0276 } from './migration-forward0276.js';");
+    expect(chain).toContain("loadForward0275,loadForward0276");
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((step) => step.name);
     expect(names.slice(names.indexOf(NAME) - 1, names.indexOf(NAME) + 1)).toEqual([PREVIOUS, NAME]);
     expect(plan.forwardChain.find((step) => step.name === NAME)!.amendsPostconditionsOf).toEqual([]);
-    const loader = read("packages/db/src/migration-forward0275.ts");
+    const loader = read("packages/db/src/migration-forward0276.ts");
     for (const name of [TABLE, ...GUARDS.map((guard) => `${guard}()`), ...DEFINERS]) {
       expect(loader, name).toContain(`"${name}"`);
     }
-    expect(loader).toContain("MIGRATION_FORWARD0275_");
+    expect(loader).toContain("MIGRATION_FORWARD0276_");
     expect(loader).toContain(`const PREVIOUS = "${PREVIOUS}";`);
   });
 
-  it("is bound to 0274's manifest and to the verifier in force", () => {
+  it("is bound to 0275's manifest and to the verifier in force", () => {
     const manifest = JSON.parse(read(MANIFEST_PATH)) as Record<string, unknown>;
     const previous = JSON.parse(read(PREVIOUS_MANIFEST_PATH)) as { baseRecipeSha256: string };
     expect(manifest).toEqual({
-      version: "path-result-forward0275-v1",
+      version: "path-result-forward0276-v1",
       baseRecipeSha256: previous.baseRecipeSha256,
       previous: { name: PREVIOUS, manifestSha256: sha256(read(PREVIOUS_MANIFEST_PATH)), verifierSha256: VERIFIER_130 },
       migration: { name: NAME, sha256: sha256(read(SQL_PATH)) },
@@ -179,10 +179,10 @@ describe("0275: what is kept beside a debate's answer", () => {
 
   it("is documented and listed", () => {
     const corpus = read("tests/support/shipped-corpus.manifest.txt").split("\n");
-    for (const path of ["packages/db/src/migration-forward0275.ts", "packages/db/src/path-results.ts", "packages/db/src/end-game-parts.ts"]) expect(corpus, path).toContain(path);
+    for (const path of ["packages/db/src/migration-forward0276.ts", "packages/db/src/path-results.ts", "packages/db/src/end-game-parts.ts"]) expect(corpus, path).toContain(path);
     const readme = read("migrations/lineage/README.md").replace(/\s+/gu, " ");
-    for (const needle of ["(0275, below) the one hundred and sixty-third", "## The result a debate hands over (0275)", "`loadForward0275`",
-      "MIGRATION_FORWARD0275_", "-- n1: expand", "-- n1: keeps-verifier", "tests/architecture/path-result-0275-contract.test.ts"]) {
+    for (const needle of ["(0276, below) the one hundred and sixty-fourth", "## The result a debate hands over (0276)", "`loadForward0276`",
+      "MIGRATION_FORWARD0276_", "-- n1: expand", "-- n1: keeps-verifier", "tests/architecture/path-result-0276-contract.test.ts"]) {
       expect(readme, needle).toContain(needle);
     }
   });

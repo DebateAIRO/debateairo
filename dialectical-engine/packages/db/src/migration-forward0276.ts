@@ -4,18 +4,18 @@ import type { PoolClient } from "pg";
 import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-chain.js";
 
 /**
- * 0275, what is kept beside a debate's answer (expand; migrations/lineage/README.md "The result a debate hands over (0275)"; intent first,
+ * 0276, what is kept beside a debate's answer (expand; migrations/lineage/README.md "The result a debate hands over (0276)"; intent first,
  * part 3a, and stage 1 "one answer"): one table of sealed parts (`core.path_result_part`: each answer version's end game and notebook, what
  * a path settles, the result a report was told of; sealed under the debate's key, bound to the part's name, insert-once) and six functions:
  * its two content guards, its writer, its reader and two reads that open nothing (the copy's turn, whether there is an end game), the last
  * four keeping the migration's owner and granted to the runtime only. No table, trigger, function or grant of an earlier step changes, so
  * it amends none. It keeps 0130's verifier and has no replayVerifierSql: its check is its postcondition, compared on every later migrate().
  */
-const NAME = "0275_path_result.sql";
-const VERSION = "path-result-forward0275-v1";
-const MANIFEST_PATH = "lineage/path-result-forward0275.json";
+const NAME = "0276_path_result.sql";
+const VERSION = "path-result-forward0276-v1";
+const MANIFEST_PATH = "lineage/path-result-forward0276.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
-const PREVIOUS = "0274_run_ready_by.sql";
+const PREVIOUS = "0275_same_company_review.sql";
 /** The six functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
   "core.enforce_content_ciphertext_path_result_part()",
@@ -28,7 +28,7 @@ const FUNCTIONS: readonly string[] = [
 /** The table the step creates, digested whole (owner, ACL, columns, constraints, indexes, triggers, rules). */
 const TABLES: readonly string[] = ["core.path_result_part"];
 const AMENDS: readonly never[] = [];
-const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0275_${detail}`); };
+const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0276_${detail}`); };
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 const exactKeys = (value: unknown, keys: readonly string[]): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -56,7 +56,7 @@ async function postconditionEvidence(client: PoolClient): Promise<string> {
   return sha(JSON.stringify({ functions, tables }));
 }
 
-export async function loadForward0275(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {
+export async function loadForward0276(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {
   const directory = new URL("../../../migrations/", import.meta.url);
   const bytes = await readFile(new URL(MANIFEST_PATH, directory));
   const raw: unknown = JSON.parse(bytes.toString("utf8"));

@@ -88,7 +88,7 @@ export interface InvestigationReportPorts {
   openRootContent(rootRunId: string, items: readonly ReportContentItem[]): Promise<readonly unknown[] | null>;
   /**
    * Intent first, part 3a, Task 8, and the way back (final review C-I1): the result each version's answer was told of, by report id
-   * (lower-case), kept beside the report under the ROOT's key, never in its content (0275's part, `readReportResults`). A read that fails
+   * (lower-case), kept beside the report under the ROOT's key, never in its content (0276's part, `readReportResults`). A read that fails
    * reads as none, so a version is served without its result, never as FAILED. Absent: no version serves one.
    */
   readReportResults?(rootRunId: string): Promise<ReadonlyMap<string, DebateResult>>;

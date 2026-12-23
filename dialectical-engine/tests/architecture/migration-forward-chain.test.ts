@@ -5242,22 +5242,22 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     }
   });
 
-  it("chains the result a debate hands over 0275 after 0274 as an expand step that adds one sealed insert-once table and its six functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+  it("chains the result a debate hands over 0276 after 0275 as an expand step that adds one sealed insert-once table and its six functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
-    const at = names.indexOf("0275_path_result.sql");
-    expect(names.slice(at - 1, at + 1)).toEqual(["0274_run_ready_by.sql", "0275_path_result.sql"]);
+    const at = names.indexOf("0276_path_result.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0275_same_company_review.sql", "0276_path_result.sql"]);
     const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
-    expect(JSON.parse((await bytesOf("lineage/path-result-forward0275.json")).toString("utf8"))).toEqual({
-      version: "path-result-forward0275-v1",
+    expect(JSON.parse((await bytesOf("lineage/path-result-forward0276.json")).toString("utf8"))).toEqual({
+      version: "path-result-forward0276-v1",
       baseRecipeSha256: plan.recipeSha256,
-      previous: { name: "0274_run_ready_by.sql", manifestSha256: sha256(await bytesOf("lineage/run-ready-by-forward0274.json")),
+      previous: { name: "0275_same_company_review.sql", manifestSha256: sha256(await bytesOf("lineage/same-company-review-forward0275.json")),
         verifierSha256: previous.verifierSha256 },
-      migration: { name: "0275_path_result.sql", sha256: sha256(await bytesOf("0275_path_result.sql")) },
+      migration: { name: "0276_path_result.sql", sha256: sha256(await bytesOf("0276_path_result.sql")) },
       verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
       amendsPostconditionsOf: []
     });
-    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/path-result-forward0275.json")));
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/path-result-forward0276.json")));
     expect(step.previousName).toBe(previous.name);
     expect(step.previousManifestSha256).toBe(previous.manifestSha256);
     expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
@@ -5282,42 +5282,42 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n")
       .replace(/'[^']*'/gu, "''");
     expect(statements).not.toMatch(/\bbilling\.|\bALTER\b|\bUPDATE\b(?! OR DELETE ON)|\bEXECUTE format\b/u);
-    const loader = await readFile(new URL("migration-forward0275.ts", DB_SOURCE), "utf8");
-    expect(loader).toContain('const PREVIOUS = "0274_run_ready_by.sql";');
+    const loader = await readFile(new URL("migration-forward0276.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0275_same_company_review.sql";');
     for (const name of ["core.path_result_part", ...DEFINERS]) expect(loader, name).toContain(`"${name}"`);
     const readme = (await bytesOf("lineage/README.md")).toString("utf8");
-    const section = readme.slice(readme.indexOf("## The result a debate hands over (0275)"));
-    expect(section.startsWith("## The result a debate hands over (0275)")).toBe(true);
-    for (const needle of ["0160", "0171", "0274", "run-ready-by-forward0274.json", "0275_path_result.sql", "path-result-forward0275.json",
-      "packages/db/src/migration-forward0275.ts", "MIGRATION_FORWARD0275_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier",
+    const section = readme.slice(readme.indexOf("## The result a debate hands over (0276)"));
+    expect(section.startsWith("## The result a debate hands over (0276)")).toBe(true);
+    for (const needle of ["0160", "0171", "0275", "same-company-review-forward0275.json", "0276_path_result.sql", "path-result-forward0276.json",
+      "packages/db/src/migration-forward0276.ts", "MIGRATION_FORWARD0276_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier",
       "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "debateai_runtime",
-      "tests/architecture/path-result-0275-contract.test.ts", ...DEFINERS, "CONTENT_CARRIERS"
+      "tests/architecture/path-result-0276-contract.test.ts", ...DEFINERS, "CONTENT_CARRIERS"
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
-    expect(flat).toMatch(/and the result a debate hands over \(0275, below\) the one hundred and sixty-third[.,]/u);
+    expect(flat).toMatch(/and the result a debate hands over \(0276, below\) the one hundred and sixty-fourth[.,]/u);
     // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
-    if (names.at(-1) === "0275_path_result.sql") {
-      expect(flat).toContain("(0275, below) the one hundred and sixty-third. A step is added");
-      for (const needle of ["(after 0275: 0275, `path-result-forward0275.json`, and", "0131 to 0275 keep 0130's"]) expect(flat, needle).toContain(needle);
+    if (names.at(-1) === "0276_path_result.sql") {
+      expect(flat).toContain("(0276, below) the one hundred and sixty-fourth. A step is added");
+      for (const needle of ["(after 0276: 0276, `path-result-forward0276.json`, and", "0131 to 0276 keep 0130's"]) expect(flat, needle).toContain(needle);
     }
   });
 
-  it("chains the result on a public page 0276 after 0275 as an expand step that adds one sealed insert-once table beside the page's copies and its five functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+  it("chains the result on a public page 0277 after 0276 as an expand step that adds one sealed insert-once table beside the page's copies and its five functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
-    const at = names.indexOf("0276_public_debate_result.sql");
-    expect(names.slice(at - 1, at + 1)).toEqual(["0275_path_result.sql", "0276_public_debate_result.sql"]);
+    const at = names.indexOf("0277_public_debate_result.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0276_path_result.sql", "0277_public_debate_result.sql"]);
     const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
-    expect(JSON.parse((await bytesOf("lineage/public-debate-result-forward0276.json")).toString("utf8"))).toEqual({
-      version: "public-debate-result-forward0276-v1",
+    expect(JSON.parse((await bytesOf("lineage/public-debate-result-forward0277.json")).toString("utf8"))).toEqual({
+      version: "public-debate-result-forward0277-v1",
       baseRecipeSha256: plan.recipeSha256,
-      previous: { name: "0275_path_result.sql", manifestSha256: sha256(await bytesOf("lineage/path-result-forward0275.json")),
+      previous: { name: "0276_path_result.sql", manifestSha256: sha256(await bytesOf("lineage/path-result-forward0276.json")),
         verifierSha256: previous.verifierSha256 },
-      migration: { name: "0276_public_debate_result.sql", sha256: sha256(await bytesOf("0276_public_debate_result.sql")) },
+      migration: { name: "0277_public_debate_result.sql", sha256: sha256(await bytesOf("0277_public_debate_result.sql")) },
       verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
       amendsPostconditionsOf: []
     });
-    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/public-debate-result-forward0276.json")));
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/public-debate-result-forward0277.json")));
     expect(step.previousName).toBe(previous.name);
     expect(step.previousManifestSha256).toBe(previous.manifestSha256);
     expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
@@ -5350,23 +5350,23 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     expect(statements).not.toMatch(/\bbilling\.|\bALTER\b|\b(?:DISABLE|ENABLE) TRIGGER\b|session_replication_role|\bUPDATE\b(?! ON identity\.public_debate_result\n)/u);
     expect(step.sql).toContain("CREATE TRIGGER reject_mutation BEFORE UPDATE ON identity.public_debate_result\nFOR EACH STATEMENT EXECUTE FUNCTION core.reject_mutation();");
     expect(step.sql).toContain(`CREATE TRIGGER reject_unpurged_delete BEFORE DELETE ON identity.public_debate_result\nFOR EACH ROW EXECUTE FUNCTION ${GUARD};`);
-    const loader = await readFile(new URL("migration-forward0276.ts", DB_SOURCE), "utf8");
-    expect(loader).toContain('const PREVIOUS = "0275_path_result.sql";');
+    const loader = await readFile(new URL("migration-forward0277.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0276_path_result.sql";');
     for (const name of ["identity.public_debate_result", ...DEFINERS, UPDATE_WRITER, PURGE, GUARD]) expect(loader, name).toContain(`"${name}"`);
     const readme = (await bytesOf("lineage/README.md")).toString("utf8");
-    const section = readme.slice(readme.indexOf("## The result on a public page (0276)"));
-    expect(section.startsWith("## The result on a public page (0276)")).toBe(true);
-    for (const needle of ["0147", "0275", "path-result-forward0275.json", "0276_public_debate_result.sql", "public-debate-result-forward0276.json",
-      "packages/db/src/migration-forward0276.ts", "MIGRATION_FORWARD0276_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier",
+    const section = readme.slice(readme.indexOf("## The result on a public page (0277)"));
+    expect(section.startsWith("## The result on a public page (0277)")).toBe(true);
+    for (const needle of ["0147", "0276", "path-result-forward0276.json", "0277_public_debate_result.sql", "public-debate-result-forward0277.json",
+      "packages/db/src/migration-forward0277.ts", "MIGRATION_FORWARD0277_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier",
       "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "debateai_runtime",
-      "tests/architecture/public-debate-result-0276-contract.test.ts", ...DEFINERS, UPDATE_WRITER, PURGE, "identity.public_review_purged", "identity.public_debate_report"
+      "tests/architecture/public-debate-result-0277-contract.test.ts", ...DEFINERS, UPDATE_WRITER, PURGE, "identity.public_review_purged", "identity.public_debate_report"
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
-    expect(flat).toMatch(/and the result on a public page \(0276, below\) the one hundred and sixty-fourth[.,]/u);
+    expect(flat).toMatch(/and the result on a public page \(0277, below\) the one hundred and sixty-fifth[.,]/u);
     // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
-    if (names.at(-1) === "0276_public_debate_result.sql") {
-      expect(flat).toContain("(0276, below) the one hundred and sixty-fourth. A step is added");
-      for (const needle of ["(after 0276: 0276, `public-debate-result-forward0276.json`, and", "0131 to 0276 keep 0130's"]) expect(flat, needle).toContain(needle);
+    if (names.at(-1) === "0277_public_debate_result.sql") {
+      expect(flat).toContain("(0277, below) the one hundred and sixty-fifth. A step is added");
+      for (const needle of ["(after 0277: 0277, `public-debate-result-forward0277.json`, and", "0131 to 0277 keep 0130's"]) expect(flat, needle).toContain(needle);
     }
   });
 

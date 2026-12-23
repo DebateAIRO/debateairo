@@ -439,7 +439,7 @@ async function readPublishableCalls(
 export type PublicDebateBody = Omit<PublicDebate, "public_ref" | "author_pseudonym" | "published_at">;
 
 /**
- * Stage 1, Task 13: a debate's end game as the publish reads it (0275). `readEndGame`: the end game of the debate's FIRST version, by that
+ * Stage 1, Task 13: a debate's end game as the publish reads it (0276). `readEndGame`: the end game of the debate's FIRST version, by that
  * version's own name; null when there is none or it does not read. `runHasEndGame`: whether the debate asked for a thing at all.
  */
 export type PublicEndGameReader = Readonly<{
@@ -534,7 +534,7 @@ export async function buildPublicDebate(input: PublicBodyInput): Promise<Readonl
     // Each path's AI calls (contract run-calls.ts), counts only, on a path debate; none when they cannot be read.
     ...(calls === null ? {} : { calls }),
     // The end game of the text above, with what each path settled for it (on the paths), so the publication check reads them (material.ts).
-    // Neither is stored in the first copy (storedPublicCopyOf): they go beside it (0276), and a debate that asked for nothing keeps its bytes.
+    // Neither is stored in the first copy (storedPublicCopyOf): they go beside it (0277), and a debate that asked for nothing keeps its bytes.
     ...(endGame === null ? {} : { end_game: endGame })
   });
   return Object.freeze({ body, advice });
@@ -554,9 +554,9 @@ export type PublicationContentLease = Readonly<{
   readAnswer(): Promise<Answer | null>;
 }>;
 
-/** Migration 0276: what is written beside a page's first copy, each sealed under the publication's key. */
+/** Migration 0277: what is written beside a page's first copy, each sealed under the publication's key. */
 type SealedPagePieces = Readonly<{ first: CryptoEnvelope | null; advice: CryptoEnvelope }>;
-/** 0276's own check of a row's content, its 2 MiB bound included; an envelope sealed here meets every other part of it. */
+/** 0277's own check of a row's content, its 2 MiB bound included; an envelope sealed here meets every other part of it. */
 const refusedBySize = (error: unknown): boolean => typeof error === "object" && error !== null
   && (error as { readonly code?: unknown }).code === "23514" && (error as { readonly constraint?: unknown }).constraint === "public_debate_result_content_check";
 /**
@@ -610,12 +610,12 @@ export type PublicPageReader = Readonly<{
   readOverlay?(publicationRef: string): Promise<PublicReviewOverlay | null>;
   isHeld?(publicationRef: string): Promise<boolean>;
   /**
-   * Migration 0276: the pieces beside the page's copies, each sealed under the publication's key: "first", "advice", and a later version's under
+   * Migration 0277: the pieces beside the page's copies, each sealed under the publication's key: "first", "advice", and a later version's under
    * its public reference. Absent, or a read that fails: the page shows its plain text.
    */
   readResult?(publicationRef: string): Promise<readonly PublicResultPieceRead[]>;
   /**
-   * Migration 0276: the one write of the debate's own two pieces, right after the publish, by the debate's owner `ownerRef` (their own request,
+   * Migration 0277: the one write of the debate's own two pieces, right after the publish, by the debate's owner `ownerRef` (their own request,
    * or a publishing sweep): its first end game (null: none to keep) and its advice flag.
    */
   recordResult?(publicationRef: string, ownerRef: string, first: CryptoEnvelope | null, advice: CryptoEnvelope): Promise<"RECORDED" | "ALREADY" | "NOT_FOUND">;
@@ -1107,7 +1107,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
   }
 
   /**
-   * Migration 0276: the debate's own pieces, written beside the first copy right after the publish. It never fails the publish: a write that
+   * Migration 0277: the debate's own pieces, written beside the first copy right after the publish. It never fails the publish: a write that
    * fails, or that the database does not record, is told with a code and no text. A write that fails is asked once more, the same. The end
    * game is left out only when the database refuses its size: the advice flag then goes alone, so the page keeps its line under its plain text.
    */
@@ -1135,7 +1135,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
   }
 
   /**
-   * Migration 0276: the pieces as their rows hold them, read beside the page's other copies; none when they cannot be read (told once,
+   * Migration 0277: the pieces as their rows hold them, read beside the page's other copies; none when they cannot be read (told once,
    * content-free): the page is then served as its plain text. Never throws.
    */
   async #sealedPiecesOf(publicationRef: string): Promise<readonly PublicResultPieceRead[]> {

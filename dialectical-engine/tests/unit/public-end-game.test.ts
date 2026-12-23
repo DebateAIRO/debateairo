@@ -1,7 +1,7 @@
 // Stage 1 "one answer", Task 13: a published debate's page shows its end game. The structure is that of the text the page shows, read by its
 // own name and never from the version in force (a private dig's); it goes through the publication check with the body, is never stored in the
 // page's first copy (the release before parses that copy strictly), goes in rows of its own beside it right after the publish (migration
-// 0276), and is merged into the page at each read. Once staff corrected any text of a page, the page serves none of the end game's texts that staff's
+// 0277), and is merged into the page at each read. Once staff corrected any text of a page, the page serves none of the end game's texts that staff's
 // page does not show: no structure, no settled line; the advice line outlives both a correction and the clean-up. Made-up data only.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -614,7 +614,7 @@ describe("the application writes the pieces beside the first copy right after ea
   // Carried point 4: the publishing check reads every text under one deadline.
   it("a very long end game: many calls, eight at a time, in one deadline; past it nothing is published and nothing written", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    // 60 set-aside items of about 12,000 characters: close to the most 0275 stores for one end game (1 MiB, sealed).
+    // 60 set-aside items of about 12,000 characters: close to the most 0276 stores for one end game (1 MiB, sealed).
     const long = publicEndGame({ set_aside: Array.from({ length: 60 }, (_, at) => ({ what: `${String(at)} ${"x".repeat(11_900)}`, why: "Not used.", reason: null })) });
     const answer = recipe({ text: long });
     const material = packJudgeCalls(extractCheckedText(await pageOf(answer, partsOf(long))));
@@ -930,7 +930,7 @@ describe("final review C-M5: the mock's public report freezes the page's result"
   });
 });
 
-describe("decision 36's sweep takes the piece beside every purged copy (0276)", () => {
+describe("decision 36's sweep takes the piece beside every purged copy (0277)", () => {
   const REF = "e6000000-0000-4000-8000-0000000000a1";
   const cipher = keys();
   const withKey = async <T,>(publicationRef: string, runId: string, use: (cipher: Awaited<ReturnType<PublicationCipher["open"]>>) => T): Promise<T> => {

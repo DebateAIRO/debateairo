@@ -105,7 +105,7 @@ export async function readAnswerBranches(ports: BranchReadPorts, runId: string, 
 
 /**
  * `runHasEndGame`: whether the debate's answer is the thing its person asked for: any version ever had an end game, from the parts' names
- * (0275), nothing opened, an erased debate's too; or its receipt holds one (`end_game_attackers`) and it was too wide to be written as one, or
+ * (0276), nothing opened, an erased debate's too; or its receipt holds one (`end_game_attackers`) and it was too wide to be written as one, or
  * nobody could write it to the last try, so it was given the ordinary answer and keeps no part (apps/runner end-game.ts).
  */
 export type EndGameReadPorts = Pick<PathResultsStore, "readEndGame">
@@ -177,7 +177,7 @@ export async function endGameMembersOf(ports: EndGameReadPorts, input: Readonly<
 }
 
 /**
- * The end-game reads on the runtime's pool: 0275's parts and 0138's purpose lines, each opened under the debate's key in the lease that is
+ * The end-game reads on the runtime's pool: 0276's parts and 0138's purpose lines, each opened under the debate's key in the lease that is
  * held. Lines that open and are not lines read as none; a debate erased before its lines are read throws PRIVATE_CONTENT_ERASED.
  */
 export function postgresEndGameReadPorts(pool: Pool): EndGameReadPorts {

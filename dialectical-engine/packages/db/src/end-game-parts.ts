@@ -3,7 +3,7 @@ import { TypedDomainError } from "@debateai/kernel";
 import type { WebSealed } from "./web-evidence.js";
 
 /**
- * An answer version's end game and notebook, as the two sealed parts that stand beside its text (0275's `core.path_result_part`). The first
+ * An answer version's end game and notebook, as the two sealed parts that stand beside its text (0276's `core.path_result_part`). The first
  * answer's are written by PostgresPathResultsRepository.recordEndGame. A later version's are written by that version's own writer, in the
  * same statement (`writeAnswerVersion`), which undoes itself when a part is not kept: a version and its parts are kept together or not at
  * all, also when the parts are kept with another debate than the one the writer checks.
@@ -18,7 +18,7 @@ export type AnswerVersionKey = "first" | string;
 /** A version's two parts, each sealed under the debate they are kept with, for the carrier `core.path_result_part` and its own part name. */
 export type EndGameParts = Readonly<{ endGame: WebSealed; notebook: WebSealed }>;
 
-/** 0275's bound for each of the two, measured on the sealed envelope as text. */
+/** 0276's bound for each of the two, measured on the sealed envelope as text. */
 const END_GAME_PART_MAX_BYTES = 1_048_576;
 
 /** The part that keeps a version's end game. */
@@ -26,7 +26,7 @@ export const endGamePartOf = (version: AnswerVersionKey): string => `endgame:${v
 /** The part that keeps the notebook a version was written from. */
 export const notebookPartOf = (version: AnswerVersionKey): string => `notebook:${version.toLowerCase()}`;
 
-/** 0275's own size check. */
+/** 0276's own size check. */
 const SIZE_CHECK = "path_result_part_content_size";
 const refusedBySize = (error: unknown): boolean => typeof error === "object" && error !== null
   && (error as { readonly code?: unknown }).code === "23514" && (error as { readonly constraint?: unknown }).constraint === SIZE_CHECK;

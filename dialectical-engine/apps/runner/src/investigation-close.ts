@@ -197,7 +197,7 @@ export type InvestigationCloseSettings = Readonly<{
   /**
    * Intent first, part 3a, Task 8 (decision 10) and the way back (final review C-I1): the result a private report's answer was told of,
    * as it was then, frozen with the version (a later dig's result never changes it). It is never part of the report's content, which the
-   * release before reads strictly: it is kept beside it, under the ROOT's key, once per report (0275's part "report:<report id>",
+   * release before reads strictly: it is kept beside it, under the ROOT's key, once per report (0276's part "report:<report id>",
    * `PostgresPathResultsRepository.recordReportResult`), right after the report is stored. Absent: none is kept.
    */
   recordReportResult?: (rootRunId: string, reportId: string, result: DebateResult) => Promise<"RECORDED" | "ALREADY" | "RUN_ERASED">;

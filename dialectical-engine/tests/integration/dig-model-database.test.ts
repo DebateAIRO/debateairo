@@ -264,7 +264,7 @@ describe("0134 the dig level", () => {
   }, 180_000);
 });
 
-describe("0275 whether the debate dug from has an end game (stage 1, Task 4)", () => {
+describe("0276 whether the debate dug from has an end game (stage 1, Task 4)", () => {
   it("E1 a root with an end game says so to a dig of it and to itself, also once erased; one without says no", async () => {
     const owner = await account();
     const digs = new PostgresDigModelRepository(asking(owner));

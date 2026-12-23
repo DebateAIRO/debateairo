@@ -76,7 +76,7 @@ export class PostgresPublicFlagRepository {
       [input.publicationRef, input.pieceKind, input.pieceId, input.mode, input.upToRevision, JSON.stringify(input.content), input.originalSha256]) as "PURGED" | "ALREADY" | "NOT_DUE";
   }
   /**
-   * Migration 0276: decision 36 reaches the pieces beside the page's copies. Deletes the piece beside every copy 0151's purge took, the first
+   * Migration 0277: decision 36 reaches the pieces beside the page's copies. Deletes the piece beside every copy 0151's purge took, the first
    * one's and an update's (at most `limit`, 1 to 100), never a page's advice flag, and says how many went; 0 when none is left. The
    * cross-account marker's alone, as the purge is.
    */

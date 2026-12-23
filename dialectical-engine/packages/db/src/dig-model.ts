@@ -123,7 +123,7 @@ export class PostgresDigModelRepository {
   }
 
   /**
-   * Intent first, part 3a (Task 8 review, fix 1): whether the debate a dig of `runId` digs into has an end game (0275's
+   * Intent first, part 3a (Task 8 review, fix 1): whether the debate a dig of `runId` digs into has an end game (0276's
    * `core.run_has_end_game` of its investigation's root, else of `runId` itself, a first debate not yet in one). Only the parts' names are
    * read; nothing is opened, and an erased root still answers. Asked after the dig's admission: of the person's own parent, or, for a dig on a
    * public page or on a private copy of one, of the page's first debate, whoever's it is.

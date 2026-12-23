@@ -294,7 +294,7 @@ export type PublicPageOwed = Readonly<{
   step: number | null; recorded_at: string; fate_before: string | null; content: CryptoEnvelope;
 }>;
 export type PublicReportOwed = Readonly<{ report_id: string; publication_ref: string; report_version: number; carrier_run_id: string; recorded_at: string; content: CryptoEnvelope }>;
-/** 0276: a piece beside a public page's copies: "first", "advice", or the public reference of the version whose piece it is. */
+/** 0277: a piece beside a public page's copies: "first", "advice", or the public reference of the version whose piece it is. */
 export type PublicResultPieceRead = Readonly<{ piece: string; recorded_at: string; content: CryptoEnvelope }>;
 export type PublicReportCopyRead = Readonly<{ report_version: number; recorded_at: string; requested_at: string; writer: string | null; content: CryptoEnvelope }>;
 
@@ -302,7 +302,7 @@ export type PublicReportCopyRead = Readonly<{ report_version: number; recorded_a
  * The API's sweep and its anonymous read. The sweep's methods (`readChecksPassed`, `readPageOwed`, `readReportsOwed`, `recordReportCopy`,
  * `recordSkip`, `recordReportCheck`, `readFreeOwner`) need the cross-account marker (debateai_rls_all_accounts), which the runner, the scheduler and
  * the API's system pool outside a request hold and the API's request login does not (0171), so they run outside a request; `readReports` (the public
- * page's read) stays debateai_runtime's, which the API's roles inherit. Of 0276's pieces beside the page's copies, `recordResult` (a debate's own
+ * page's read) stays debateai_runtime's, which the API's roles inherit. Of 0277's pieces beside the page's copies, `recordResult` (a debate's own
  * two) and `readResult` are debateai_runtime's too: the publish that calls the writer runs on the request login or the system login, both of
  * which hold it. `recordUpdateResult` (an update's piece) is the sweep's, so the marker's.
  */
@@ -331,7 +331,7 @@ export class PostgresPublicPageRepository {
   }
 
   /**
-   * 0276: a published debate's own two pieces, each sealed under the publication's key, in one call: its first end game (null: it has none to
+   * 0277: a published debate's own two pieces, each sealed under the publication's key, in one call: its first end game (null: it has none to
    * keep) and its advice flag. RECORDED (a piece was written), ALREADY (the first ones stay) or NOT_FOUND (no such publication, it is not
    * public now, its first copy was purged, or the connection is not its owner's: `ownerRef` in their own request, or a login with the
    * cross-account marker).
@@ -343,7 +343,7 @@ export class PostgresPublicPageRepository {
   }
 
   /**
-   * 0276: the piece of one later version of the answer, by the version's own id, written before that version goes on the page. NOT_FOUND: the
+   * 0277: the piece of one later version of the answer, by the version's own id, written before that version goes on the page. NOT_FOUND: the
    * page is not public now, or the version is not one it may show (no allowed contribution on this page caused it, it failed, a review closed
    * it, or its copy was purged). The cross-account marker's alone.
    */
@@ -352,14 +352,14 @@ export class PostgresPublicPageRepository {
       "SELECT identity.record_public_debate_result_update($1,$2,$3::jsonb) AS outcome", [publicationRef, updateId, JSON.stringify(content)])).rows[0]!.outcome;
   }
 
-  /** 0276: the pieces of the versions the page shows, and its advice flag, while the debate is public; none when it has none or is not public now. */
+  /** 0277: the pieces of the versions the page shows, and its advice flag, while the debate is public; none when it has none or is not public now. */
   async readResult(publicationRef: string): Promise<readonly PublicResultPieceRead[]> {
     return (await this.pool.query<{ pieces: PublicResultPieceRead[] | null }>(
       "SELECT identity.read_public_debate_result($1) AS pieces", [publicationRef])).rows[0]?.pieces ?? [];
   }
 
   /**
-   * Whether the debate asked for a thing: a part of an end game is kept with it (0275, whose names outlive its erasure), or its receipt says
+   * Whether the debate asked for a thing: a part of an end game is kept with it (0276, whose names outlive its erasure), or its receipt says
    * it writes one, also when its answer came out an ordinary one. The rule the owner's own answer reads by (packages/serve, branches.ts).
    */
   async runHasEndGame(runId: string): Promise<boolean> {
