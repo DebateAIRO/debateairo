@@ -1327,6 +1327,74 @@ has closed parts, the older gate refuses every call until the next Bucharest day
 `LEDGER_INVALID`): it cannot read a day in parts, and it refuses rather than count the open file as the whole day. A
 day with fewer than 256 finished calls has no parts, and the older gate reads it as before.
 
+## A gate that opens itself again: installing this change
+
+**What changes, before a halt.** A gate counts the calls in a row that never reached its company, and halts at five. Until
+now any call could be the fifth. Now no call of the site can: at a count of three the gate lets one call go at a time, and at
+four none. It turns the others away as a full gate does, so the site waits and sends again. 30 seconds after the fourth
+failure the gate sends one small call of its own. Answered (or told that the company is busy): the count is 0 again and
+calls go. Never reached: that is the fifth, and the gate halts, with its email. Sent, but with no
+clear answer: the company was reached, so calls go again too, and the limits on lost calls watch over them as before. Only
+when the gate was restarted during that call, or its money for the day is used up, does it go on holding calls back and ask
+again after 1, 2, 4 and 8 minutes, then every 15. `status` shows `holding_back` `true` meanwhile. At a count of 0, 1 or 2 nothing is held back: calls that are out together count as one failure.
+
+**What changes, after such a halt.** Until now the gate stayed halted until
+the Owner re-opened it. Now it asks its company by itself, with one small call of its own: 2 minutes after the
+halt, then after 4, 8 and 15 more minutes, then every 15 minutes (98 times in a whole day of outage). When the company
+answers, the gate is `active` again and its count of failures starts at 0. When it does not, the gate stays halted.
+
+**The trial call** is the probe's own fixed text ("Reply exactly: OK") to the enabled model with the smallest hold, with
+the gate's own key. It carries nothing of any debate. A trial that never reached the company costs nothing; an answered one
+costs what those few words cost, and it is in the gate's pot for the day. It is in no count of calls, and a trial of a halted
+gate never adds to the count of failures. `status` shows it
+apart: `today_trials` and `today_trials_usd`. Its entry in the day's record has `"trial": true` and an id that starts with
+`preview-trial:`, and its journal line is `preview_provider_trial_call`.
+
+**What still waits for the Owner:** every other halt, and a `provider_unreachable` halt when
+- one of its five failures was an answer (an error that bills nothing), not a call that never arrived. Anthropic and
+  Perplexity answer so for a request they cannot take, too: four of those in a row hold calls back as above;
+- a halt of another kind came after it (your `stop` too: so `stop` also ends the trials);
+- the Team page's three re-opens of that day were already used when it halted;
+- it was written before this change (its record does not say which failures it counted);
+- a trial brought an odd answer (a bill the gate cannot price, a refused key, another model): that becomes the halt.
+The gate also tries nothing while the GO on disk is not the one last activated, or after the 31 days. `trial` in `status`
+is `null` for a halt that gets no trials.
+
+**What the gate now says when it turns a call away.** Beside the code it always gave, the answer carries `turned_away`, one
+of ten words: `gate_shut`, `gate_not_open` (its window ended, its GO changed, a restart is due or it is stopping),
+`day_calls_used`, `day_money_used`, `day_money_held` (calls on their way hold the room; it frees as they finish),
+`day_money_too_little` (this call is too large for what is left; a smaller one may fit), `all_places_taken`,
+`model_resting`, `not_served`, `company_not_reached` (held back as above; its code is that of a full gate). The gate counts them for the day in its memory, so a restart starts that count again.
+
+**What the gate says about its day's limit.** To a reader that asks for it, `/state` also tells how many calls the limit refused
+today, since when it has taken none, whether the newest would have been refused without the calls still running too, and the
+share of the limit that ended calls used: a share, never an amount. The app that runs now does not ask, and it reads
+`/state` by an exact list, so it gets exactly the answer it got before. An older gate refuses the longer question, and the
+new app then asks it the old way. So the gate files go up first, but the site does not depend on it.
+
+**Installing it.** The change is in `preview_budget_authority.py` only; `preview_budget_helper.py` is the same file as
+before, and no limit, unit, key, GO member or address list changes. Every installed gate takes it (DeepInfra, Anthropic,
+Perplexity, NanoGPT and OpenAI), one gate at a time, when no debate is running, in the six steps of "Redeploy
+(2026-10-12)" with that gate's own `G`, `GO`, `P` and service. In an upload that is piece 1 of the release guide. The old
+site works with the new gate, and the new site with the old gate, so the gates may be changed before the site.
+
+**Is the new program running?** This only reads, and prints no amount. It says, for each gate, whether the installed program
+is the new one and whether the service was started after it was installed:
+
+```sh
+for X in deepinfra-budget-v3:provider-deepinfra-authority-v3:provider-budget anthropic-budget-v1:provider-anthropic-authority-v1:anthropic-budget perplexity-budget-v1:provider-perplexity-authority-v1:perplexity-budget nanogpt-budget-v1:provider-nanogpt-authority-v1:nanogpt-budget openai-budget-v1:provider-openai-authority-v1:openai-budget; do IFS=: read -r F S U <<<"$X"; A=/opt/debateai-v3-preview/operator/$F/preview_budget_authority.py; [ -f "$A" ] || { echo "$U: not installed"; continue; }; W=$(/usr/bin/python3 -I "$A" status --private "/var/lib/debateai-v3-preview/$S" | jq -r '(if has("today_trials") then "new program installed" else "OLD program installed" end) + "; state " + .state'); E=$(ps -o etimes= -p "$(systemctl show -p MainPID --value "debateai-preview-$U.service")" | tr -d ' '); [ -n "$E" ] && [ $(( $(date +%s) - E )) -ge "$(stat -c %Y "$A")" ] && R='running since then' || R='NOT RESTARTED since it was installed'; echo "$U: $W; $R"; done
+```
+
+Each installed gate must print `new program installed; state active; running since then`. `NOT RESTARTED` means step 5 of
+that gate is missing.
+
+**To go back**, per gate, as "Redeploy (2026-10-12)" says: `stop`, the three files from that gate's copy folder back,
+restart, `activate`. Nothing in the state needs changing: the older program keeps the new members as they are and does not
+read them. A gate that was halted stays halted until you `activate` it, as before this change. On the day of the going back
+the older program counts that day's trials as ordinary calls (a few more in `today_posts`).
+
+To keep one gate from asking its company by itself, without going back: `stop`. After a `stop` no such call is sent.
+
 ## Daily operations
 
 **How much did we spend today? Is the gate open?** This only reads; it writes nothing. Look at:
@@ -1341,6 +1409,13 @@ day with fewer than 256 finished calls has no parts, and the older gate reads it
 - `state`, `reason` and `halts`;
 - `today_web_reopens` and `reopens`: how many times the Team page re-opened the gate today (at most three) and the newest
   of those re-opens (when, the halt it cleared, and the asking uid);
+- `trial`: for a halt because the company could not be reached, the gate's own trial calls ("A gate that opens itself
+  again"): how many it sent (`asked`), when the next is due (`next_at`) and what the last one found (`last_result`:
+  `not_reached`, `refused`, `charge_unknown`, or `no_room` for a pot without room; `answered` when
+  the company answered but the gate could not open yet, for example because it was stopping); `null` when the halt waits
+  for you;
+- `holding_back`: `true` while the gate turns every call away after four failures in a row and asks its company itself;
+- `today_trials`, `today_trials_usd`, `trial_in_flight` and `self_reopens` (the newest times the gate opened itself again);
 - `window_open` and `open_until_utc`;
 - `enabled_models`.
 
@@ -1348,7 +1423,8 @@ day with fewer than 256 finished calls has no parts, and the older gate reads it
 /usr/bin/python3 -I /opt/debateai-v3-preview/operator/deepinfra-budget-v3/preview_budget_authority.py status --private /var/lib/debateai-v3-preview/provider-deepinfra-authority-v3
 ```
 
-**Re-open after a halt (or after the 31 days).**
+**Re-open after a halt (or after the 31 days).** A `provider_unreachable` halt whose `trial` is not `null` opens by itself
+once the company answers; you may still re-open it sooner.
 1. Read `reason` and `halts` in `status` first.
 2. If a call was uncertain (`uncertain_charge`, `interrupted_call_uncertain`), check the
    DeepInfra billing page for that time before re-opening. Its full worst-case cost stays

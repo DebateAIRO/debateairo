@@ -1443,6 +1443,34 @@ const PREVIEW_DAILY_REFUSALS: ReadonlySet<string> = new Set(["TEAM_DAILY_BUDGET_
 const PREVIEW_NOT_SERVED_REFUSALS: ReadonlySet<string> = new Set<PreviewNotServedRefusal>([
   "MODEL_NOT_ALLOWED", "RESERVATION_MISMATCH"
 ]);
+/**
+ * Why the gate turned a call away before it reserved anything, in the gate's own closed list (`turned_away`, beside its
+ * `error`): it is shut; it is not open (its window ended, its GO changed, or it is stopping); the day's calls are used up;
+ * the day's money is used up, is held by calls on their way, or is too little for this one call; every place is taken; this
+ * model rests; it does not serve this model or price; or its company was not reached several times in a row just now, so the
+ * gate holds calls back while it asks the company itself (sent with the code of a full gate, so it reads as busy).
+ */
+export const PREVIEW_TURNED_AWAY = Object.freeze(["gate_shut", "gate_not_open", "day_calls_used", "day_money_used", "day_money_held",
+  "day_money_too_little", "all_places_taken", "model_resting", "not_served", "company_not_reached"] as const);
+export type PreviewTurnedAway = typeof PREVIEW_TURNED_AWAY[number];
+const turnedAwayErrors = new WeakMap<object, PreviewTurnedAway>();
+/** Keeps the gate's reason beside the error its refusal is read as; a gate that says none, or an unknown one, leaves it as it is. */
+function withTurnedAway<E extends Error>(error: E, status: number | undefined, row: unknown): E {
+  const why = status === 409 && typeof row === "object" && row !== null ? (row as Record<string, unknown>).turned_away : undefined;
+  const known = PREVIEW_TURNED_AWAY.find((one) => one === why);
+  if (known !== undefined) turnedAwayErrors.set(error, known);
+  return error;
+}
+/** The gate's reason for turning this call away, from the error or what caused it; undefined when the gate did not say one. */
+export function previewTurnedAwayOf(error: unknown): PreviewTurnedAway | undefined {
+  let at = error;
+  for (let step = 0; step < 5 && typeof at === "object" && at !== null; step += 1) {
+    const why = turnedAwayErrors.get(at);
+    if (why !== undefined) return why;
+    at = (at as { cause?: unknown }).cause;
+  }
+  return undefined;
+}
 const PREVIEW_TRANSIENT_REFUSALS: ReadonlySet<string> = new Set(["CONCURRENCY_LIMIT_REACHED", "PROVIDER_NOT_REACHED", "PROVIDER_REFUSED_UNBILLED", "PROVIDER_ERROR_UNBILLED", "MODEL_COOLING"]);
 function previewAuthorityRefusal(status: number | undefined, row: unknown): TypedDomainError {
   const code = status === 409 && typeof row === "object" && row !== null && !Array.isArray(row)
@@ -1633,12 +1661,13 @@ export function createPreviewBudgetRpcPort(
           let result: unknown; try { result = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { reject(new TypedDomainError("PROVIDER_USAGE_UNREPORTED", "Private preview authority response invalid")); return; }
           const row = result as Record<string, unknown>;
           if (response.statusCode !== 200 || typeof row !== "object" || row === null || !Number.isInteger(row.status) || typeof row.body !== "string") {
-            const refusal = previewAuthorityRefusal(response.statusCode, row);
+            const said = <E extends Error>(error: E): E => withTurnedAway(error, response.statusCode, row);
+            const refusal = said(previewAuthorityRefusal(response.statusCode, row));
             if (!previewAuthorityStopped(response.statusCode, row)) { reject(refusal); return; }
             // Fix (c): STOPPED asks whether the gate itself is halted; a failed read keeps today's mapping.
             remaining.remaining(signal).then(
-              (gate) => reject(gate.state !== "active" || !gate.windowOpen ? new PreviewGateUnavailable()
-                : refusal.code === "RUN_COST_ENVELOPE_MONEY_REACHED" ? new PreviewAuthorityStoppedWhileActive() : refusal),
+              (gate) => reject(said(gate.state !== "active" || !gate.windowOpen ? new PreviewGateUnavailable()
+                : refusal.code === "RUN_COST_ENVELOPE_MONEY_REACHED" ? new PreviewAuthorityStoppedWhileActive() : refusal)),
               () => reject(refusal)
             );
             return;

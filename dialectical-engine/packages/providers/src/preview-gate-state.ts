@@ -11,6 +11,7 @@
 import { request as httpRequest } from "node:http";
 import { TypedDomainError } from "@debateai/kernel";
 import { PREVIEW_GATE_UNREACHABLE } from "./preview-remaining.js";
+import { PREVIEW_TURNED_AWAY, type PreviewTurnedAway } from "./preview-test.js";
 
 /** Why a gate refuses a re-open from the website, in the gate's own words (the same check the gate's `/state` reports). */
 export const PREVIEW_GATE_REOPEN_REFUSALS = Object.freeze(["REOPEN_NOT_OFFERED", "REOPEN_NOT_HALTED", "REOPEN_HALT_CHANGED",
@@ -33,6 +34,44 @@ export type PreviewGateHaltEntry = Readonly<{
   reservedAt: string | null;
 }>;
 
+/** What came of the gate's last trial call for its current halt. */
+export const PREVIEW_GATE_TRIAL_RESULTS = Object.freeze(["answered", "not_reached", "refused", "charge_unknown", "odd_answer", "no_room"] as const);
+export type PreviewGateTrialResult = typeof PREVIEW_GATE_TRIAL_RESULTS[number];
+/**
+ * The gate's own trial calls: whether it holds every call back after four failures in a row to reach its vendor, while it asks the
+ * vendor itself (`holdingBack`); and after a halt where its vendor could not be reached: whether it tries by itself now (`waiting`; if
+ * not, a halted gate waits for the Owner), when next, how many it sent for this halt and what the last one found, today's
+ * count, and the times it opened itself again, newest first (at most 10).
+ */
+export type PreviewGateTrials = Readonly<{
+  holdingBack: boolean;
+  waiting: boolean;
+  nextAt: string | null;
+  asked: number;
+  lastAt: string | null;
+  lastResult: PreviewGateTrialResult | null;
+  today: number;
+  reopened: readonly Readonly<{ at: string; haltedAt: string }>[];
+}>;
+/** How many calls the running gate turned away today, by its reason, counted since `since` (a restart starts it again). */
+export type PreviewGateTurnedAway = Readonly<{
+  since: string;
+  reasons: readonly Readonly<{ why: PreviewTurnedAway; count: number; lastAt: string }>[];
+}>;
+
+/**
+ * The day's own limit of the gate, money or calls: how many calls it refused today, the newest one, and since when: the first such
+ * refusal after which the gate took no call (null once it took one). `withoutRunning`: the newest would have been refused with no
+ * call still running too; false: it may fit again once those end. Kept in the gate's memory: a restart starts it again.
+ */
+export type PreviewGateLimitRefusals = Readonly<{
+  today: number;
+  since: string | null;
+  lastAt: string | null;
+  why: "DAY_BUDGET" | "DAY_CALLS" | null;
+  withoutRunning: boolean | null;
+}>;
+
 /** One gate's `/state` answer. Every moment is the gate's own text, kept byte for byte (a re-open names its halt by it). */
 export type PreviewGateState = Readonly<{
   provider: string;
@@ -53,6 +92,12 @@ export type PreviewGateState = Readonly<{
   /** The website's re-opens, newest first (at most 10). */
   reopens: readonly Readonly<{ at: string; reason: string }>[];
   serverCommand: string;
+  /** These four: only from a port that asks (`details`) and a gate that knows the question; absent means the gate did not say. */
+  trials?: PreviewGateTrials;
+  turnedAway?: PreviewGateTurnedAway;
+  limitRefusals?: PreviewGateLimitRefusals;
+  /** How much of the day's limit ended calls used, the larger of money and calls, in hundredths of a percent (0 to 10000). */
+  endedShare?: number;
 }>;
 
 export interface PreviewGateStatePort {
@@ -119,9 +164,58 @@ function parseHaltEntry(value: unknown): PreviewGateHaltEntry | null | undefined
     httpStatus: httpStatus as number | null, invalidReason: invalidReason as string | null, elapsedSeconds: elapsedSeconds as number | null, reservedAt });
 }
 
-/** The gate's `/state` answer, read strictly; undefined for any other shape. */
-export function parsePreviewGateState(value: unknown): PreviewGateState | undefined {
-  if (!isObject(value) || !exactKeys(value, STATE_KEYS)) return undefined;
+const TRIALS_KEYS = Object.freeze(["asked", "holding_back", "last_at", "last_result", "next_at", "reopened", "today", "waiting"]);
+function parseTrials(value: unknown): PreviewGateTrials | undefined {
+  if (!isObject(value) || !exactKeys(value, TRIALS_KEYS) || typeof value.waiting !== "boolean" || typeof value.holding_back !== "boolean" || !count(value.asked) || !count(value.today)
+    || !optionalInstant(value.next_at) || !optionalInstant(value.last_at) || value.waiting !== (value.next_at !== null)
+    || !Array.isArray(value.reopened) || value.reopened.length > 10) return undefined;
+  const lastResult = PREVIEW_GATE_TRIAL_RESULTS.find((one) => one === value.last_result) ?? null;
+  if (lastResult === null && value.last_result !== null) return undefined;
+  const reopened: { at: string; haltedAt: string }[] = [];
+  for (const one of value.reopened) {
+    if (!isObject(one) || !exactKeys(one, ["at", "halted_at"]) || !instant(one.at) || !instant(one.halted_at)) return undefined;
+    reopened.push(Object.freeze({ at: one.at, haltedAt: one.halted_at }));
+  }
+  return Object.freeze({ holdingBack: value.holding_back, waiting: value.waiting, nextAt: value.next_at, asked: value.asked, lastAt: value.last_at, lastResult,
+    today: value.today, reopened: Object.freeze(reopened) });
+}
+/** A reason this release does not know is left out: the others still count. */
+function parseTurnedAway(value: unknown): PreviewGateTurnedAway | undefined {
+  if (!isObject(value) || !exactKeys(value, ["reasons", "since"]) || !instant(value.since) || !Array.isArray(value.reasons)
+    || value.reasons.length > 64) return undefined;
+  const reasons: { why: PreviewTurnedAway; count: number; lastAt: string }[] = [];
+  for (const one of value.reasons) {
+    if (!isObject(one) || !exactKeys(one, ["count", "last_at", "why"]) || typeof one.why !== "string" || !count(one.count)
+      || !instant(one.last_at)) return undefined;
+    const why = PREVIEW_TURNED_AWAY.find((known) => known === one.why);
+    if (why !== undefined) reasons.push(Object.freeze({ why, count: one.count, lastAt: one.last_at }));
+  }
+  return Object.freeze({ since: value.since, reasons: Object.freeze(reasons) });
+}
+function parseLimitRefusals(value: unknown): PreviewGateLimitRefusals | undefined {
+  if (!isObject(value) || !exactKeys(value, ["last_at", "since", "today", "why", "without_running"]) || !count(value.today)
+    || !optionalInstant(value.since) || !optionalInstant(value.last_at)) return undefined;
+  const { why, without_running: withoutRunning } = value;
+  if ((why !== null && why !== "DAY_BUDGET" && why !== "DAY_CALLS") || (withoutRunning !== null && typeof withoutRunning !== "boolean")) return undefined;
+  if (value.today === 0 ? value.since !== null || value.last_at !== null || why !== null || withoutRunning !== null
+    : value.last_at === null || why === null || withoutRunning === null) return undefined;
+  return Object.freeze({ today: value.today, since: value.since, lastAt: value.last_at, why, withoutRunning });
+}
+const FULL_SHARE = 10_000;
+
+/**
+ * The gate's `/state` answer, read strictly; undefined for any other shape. `asked`: the request asked for the details
+ * (trials, calls turned away, the day's limit), so all four members are there (and only then).
+ */
+export function parsePreviewGateState(value: unknown, asked = false): PreviewGateState | undefined {
+  if (!isObject(value)) return undefined;
+  if (asked) {
+    const { trials: saidTrials, turned_away: saidTurnedAway, limit_refusals: saidLimit, ended_share: endedShare, ...plain } = value;
+    const [state, trials, turnedAway, limitRefusals] = [parsePreviewGateState(plain), parseTrials(saidTrials), parseTurnedAway(saidTurnedAway), parseLimitRefusals(saidLimit)];
+    return state === undefined || trials === undefined || turnedAway === undefined || limitRefusals === undefined || !count(endedShare) || endedShare > FULL_SHARE
+      ? undefined : Object.freeze({ ...state, trials, turnedAway, limitRefusals, endedShare });
+  }
+  if (!exactKeys(value, STATE_KEYS)) return undefined;
   const { provider, state, today, counts, halts, reopens } = value;
   if (typeof provider !== "string" || !PROVIDER.test(provider)) return undefined;
   if (typeof state !== "string" || !STATES.has(state)) return undefined;
@@ -179,8 +273,13 @@ function reopenRefusalOf(value: unknown): PreviewGateReopenRefusalCode | undefin
     ? value.error as PreviewGateReopenRefusalCode : undefined;
 }
 
+/** The gate answered 409 to a read of its state: what a gate from before a question was known answers to it. */
+class StateQuestionRefused extends TypedDomainError {
+  constructor() { super(PREVIEW_GATE_UNREACHABLE, "Private preview gate state read failed: refused"); }
+}
+
 /** One POST over the gate's socket: the gate's answer on 200, its re-open refusal on a 409 that names one (`refusals`), else unreachable. */
-function post(socketPath: string, path: "/state" | "/reopen", body: unknown, timeoutMs: number, refusals: boolean, signal?: AbortSignal): Promise<PreviewGateState> {
+function post(socketPath: string, path: "/state" | "/reopen", body: unknown, timeoutMs: number, refusals: boolean, signal?: AbortSignal, asked = false): Promise<PreviewGateState> {
   const data = JSON.stringify(body);
   return new Promise<PreviewGateState>((resolve, reject) => {
     const request = httpRequest({ socketPath, path, method: "POST",
@@ -203,8 +302,9 @@ function post(socketPath: string, path: "/state" | "/reopen", body: unknown, tim
           reject(refusal === undefined ? unreachable("refused") : new PreviewGateReopenRefusal(refusal));
           return;
         }
+        if (response.statusCode === 409 && asked) { reject(new StateQuestionRefused()); return; }
         if (response.statusCode !== 200) { reject(unreachable(`status ${String(response.statusCode)}`)); return; }
-        const state = parsePreviewGateState(parsed);
+        const state = parsePreviewGateState(parsed, asked);
         if (state === undefined) { reject(unreachable("reply shape invalid")); return; }
         resolve(state);
       });
@@ -226,17 +326,22 @@ function post(socketPath: string, path: "/state" | "/reopen", body: unknown, tim
 /**
  * Local IPC only, on the gate's own socket and peer allow-list. `state` is read-only; `reopen` sends exactly the halt it
  * means and is never sent again by this port: a re-open that got no answer may or may not have happened, and only a new
- * read of `/state` can tell.
+ * read of `/state` can tell. With `details`, `state` also asks for the gate's trial calls, the calls it turned
+ * away and its day's limit; a gate that does not know the question refuses it, and is asked once more without it, so all are absent.
  */
 export function createPreviewGateStateRpcPort(
   config: Readonly<{ budget_socket: string; scope_id: string }>,
-  timeouts: Readonly<{ stateMs?: number; reopenMs?: number }> = {}
+  timeouts: Readonly<{ stateMs?: number; reopenMs?: number }> = {},
+  asks: Readonly<{ details?: boolean }> = {}
 ): PreviewGateStatePort {
   const socketPath = config.budget_socket;
   const stateMs = timeouts.stateMs ?? PREVIEW_GATE_STATE_TIMEOUT_MS;
   const reopenMs = timeouts.reopenMs ?? PREVIEW_GATE_REOPEN_TIMEOUT_MS;
+  const plain = (signal?: AbortSignal) => post(socketPath, "/state", { scope_id: config.scope_id }, stateMs, false, signal);
   return Object.freeze({
-    state: (signal?: AbortSignal) => post(socketPath, "/state", { scope_id: config.scope_id }, stateMs, false, signal),
+    state: (signal?: AbortSignal) => asks.details !== true ? plain(signal)
+      : post(socketPath, "/state", { scope_id: config.scope_id, details: true }, stateMs, false, signal, true)
+        .catch((error: unknown) => { if (error instanceof StateQuestionRefused) return plain(signal); throw error; }),
     reopen: (halt: Readonly<{ haltedAt: string; reason: string }>, signal?: AbortSignal) =>
       post(socketPath, "/reopen", { scope_id: config.scope_id, halted_at: halt.haltedAt, reason: halt.reason }, reopenMs, true, signal)
   });

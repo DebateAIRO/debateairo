@@ -77,11 +77,14 @@ async function passes(minutes: number): Promise<Record<RealGate, number>> {
 const ACTIVE = { state: "active", reason: null };
 
 describe("the stand-ins count as the real thing does", () => {
-  it("five calls that never reach the vendor stop the real gate, and it stays stopped with the vendor back", async () => {
-    for (let call = 1; call <= 5; call += 1) {
+  it("four calls that never reach the vendor make the real gate hold every other back; its own call is the fifth that stops it", async () => {
+    for (let call = 1; call <= 4; call += 1) {
       expect(await gates.figures("anthropic")).toEqual({ ...ACTIVE, count: call - 1 });
       expect(await gates.ordinary("anthropic", false)).not.toBe("ANSWERED");
     }
+    expect(await gates.ordinary("anthropic")).toBe("CONCURRENCY_LIMIT_REACHED");
+    expect(await gates.figures("anthropic")).toEqual({ ...ACTIVE, count: 4 });
+    expect(await gates.own("anthropic", false)).toBe("not_reached");
     expect(await gates.figures("anthropic")).toEqual({ state: "halted", reason: "provider_unreachable", count: 5 });
     expect(await gates.ordinary("anthropic")).toBe("AUTHORITY_HALTED");
     expect(await gates.ordinary("deepinfra")).toBe("ANSWERED");
@@ -232,9 +235,12 @@ describe("a gate whose count is not zero before the pass", () => {
         expect([server.opens.length, server.unanswered(), server.asked()]).toEqual([0, 0, 0]);
         expect(await gates.figures(vendor)).toEqual({ ...ACTIVE, count: already });
         expect((await server.keys.listUnfinished()).map((one) => one.tries)).toEqual([0, 0]);
-        // Somebody's answered call puts the count back to zero: both questions then end.
+        // An answered call puts the count back to zero: both questions then end. At four only the gate's own call goes.
         server.outOfReach.clear();
-        expect(await gates.ordinary(vendor)).toBe("ANSWERED");
+        if (already === 4) {
+          expect(await gates.ordinary(vendor)).toBe("CONCURRENCY_LIMIT_REACHED");
+          expect(await gates.own(vendor)).toBe("answered");
+        } else expect(await gates.ordinary(vendor)).toBe("ANSWERED");
         await passes(10);
         expect(await marks()).toBe(0);
       }, 120_000);
@@ -243,7 +249,9 @@ describe("a gate whose count is not zero before the pass", () => {
 
   it("a stopped gate: nothing is asked of any vendor, and no question opened", async () => {
     await stopped(2, "LISTS");
-    for (let call = 0; call < 5; call += 1) await gates.ordinary("deepinfra", false);
+    for (let call = 0; call < 4; call += 1) await gates.ordinary("deepinfra", false);
+    expect(await gates.own("deepinfra", false)).toBe("not_reached");
+    expect((await gates.figures("deepinfra")).state).toBe("halted");
     const opened = server.opens.length;
     await passes(60);
     expect([server.asked(), server.unanswered(), server.opens.length]).toEqual([0, 0, opened]);

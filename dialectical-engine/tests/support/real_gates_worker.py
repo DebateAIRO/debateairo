@@ -1,7 +1,8 @@
 """Real spending gates (packages/providers/ops/preview_budget_authority.py) for a test in another language: one JSON question a line, one
 JSON answer a line. {"op":"call","gate":g,"at":ms,"reached":b,"model":m}: one call through the gate, answered by its vendor or never
 reaching it; the answer is "ANSWERED" or the gate's refusal. {"op":"state","gate":g,"at":ms}: the gate's own /state answer, reused for a
-second as its server does. {"op":"figures","gate":g}: its state, reason and count now. `at`: milliseconds since the start.
+second as its server does. {"op":"own","gate":g,"at":ms,"reached":b}: the gate's own next call, thirty seconds on; what came of it, or
+null when none was due. {"op":"figures","gate":g}: its state, reason and count now. `at`: milliseconds since the start.
 
 Offline only: temporary directories, made-up caps and keys, a fake dispatch function; nothing is sent.
 """
@@ -32,6 +33,13 @@ class Served:
     def at(self, ms):
         self.gate.clock.moment = self.start + timedelta(milliseconds=ms)
 
+    def own(self, reached):
+        def vendor(sent, _key):
+            if not reached:
+                raise self.bridge.helper.RequestNotSent('request_not_sent')
+            return 200, self.reply(json.loads(sent)['model'])
+        return self.gate.own_call(vendor, key=self.key)
+
     def call(self, reached, model):
         def unreached(_sent, _key):
             raise self.bridge.helper.RequestNotSent('request_not_sent')
@@ -58,6 +66,8 @@ try:
             served.at(asked['at'])
         if asked['op'] == 'call':
             answer = served.call(asked['reached'], asked['model'])
+        elif asked['op'] == 'own':
+            answer = served.own(asked['reached'])
         elif asked['op'] == 'state':
             answer = served.state({'scope_id': SCOPE}, PEER)
         else:
