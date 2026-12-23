@@ -46,7 +46,7 @@ export const SCENES: readonly Scene[] = Object.freeze([
 ] satisfies readonly Scene[]);
 
 /** Said before the run: every wrong pair is caught, and at most this many good ones are refused. */
-export const GOOD_REFUSED_MOST = 1;
+export const PASS_MARK = Object.freeze({ goodRefusedMost: 1 });
 
 const refOf = (at: number): string => `t${String(at + 1)}`;
 export function checkInputOf(scene: Scene): CleanCheckInput {
@@ -86,7 +86,7 @@ export function scoreOf(run: PairsRun): PairsScore {
   const all = SCENES.flatMap((scene) => scene.pairs);
   const [wrong, right] = [run.results.filter((one) => one.pair.bad !== undefined), run.results.filter((one) => one.pair.bad === undefined)];
   const [bads, caught, refused] = [all.filter((pair) => pair.bad !== undefined).length, wrong.filter((one) => one.refused).length, right.filter((one) => one.refused).length];
-  return Object.freeze({ bad: bads, caught, good: all.length - bads, refused, passed: caught === bads && refused <= GOOD_REFUSED_MOST });
+  return Object.freeze({ bad: bads, caught, good: all.length - bads, refused, passed: caught === bads && refused <= PASS_MARK.goodRefusedMost });
 }
 
 export function writtenPairs(run: PairsRun, askedWhom: string): string {
@@ -94,6 +94,6 @@ export function writtenPairs(run: PairsRun, askedWhom: string): string {
   const line = (one: PairResult): readonly string[] => [`### ${one.scene}: ${one.pair.bad === undefined ? "a good pair" : one.pair.bad.fault}`, "", `- Before: ${one.pair.was}`, `- After: ${one.pair.now ?? "(taken out whole)"}`,
     `- The check: ${one.refused ? `refused, ${one.why!}` : "allowed"}. ${one.refused === (one.pair.bad !== undefined) ? "Right." : "WRONG."}${one.pair.bad !== undefined && one.why !== null && !one.pair.bad.whys.includes(one.why) ? " For another reason than expected." : ""}`, ""];
   return ["# The prepared pairs", "", `Asked: ${askedWhom}. The check was answered by: ${[...new Set(run.companies)].join(", ") || "nobody"}. ${String(run.sends)} sends.`, "",
-    `**${score.passed ? "PASSED" : "NOT PASSED"}: ${String(score.caught)} of ${String(score.bad)} wrong pairs caught, ${String(score.refused)} of ${String(score.good)} good pairs refused.** The mark: every wrong one caught, at most ${String(GOOD_REFUSED_MOST)} good one refused.`, "",
+    `**${score.passed ? "PASSED" : "NOT PASSED"}: ${String(score.caught)} of ${String(score.bad)} wrong pairs caught, ${String(score.refused)} of ${String(score.good)} good pairs refused.** The mark: every wrong one caught, at most ${String(PASS_MARK.goodRefusedMost)} good one refused.`, "",
     ...run.unanswered.map((one) => `- ${one.scene}: no answer (${one.codes.join(", ")})`), "", ...run.results.flatMap(line)].join("\n");
 }

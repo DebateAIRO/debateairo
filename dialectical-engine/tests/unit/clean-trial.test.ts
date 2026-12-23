@@ -6,7 +6,7 @@ import { CLEAN_CHECK_INSTRUCTION, CLEAN_CHECK_WHYS, digCheckCallValue, type Clea
 import type { PromptPacket } from "@debateai/providers";
 import { INVENTED_FOLDER, inventedDebate, inventedIds } from "../../tools/clean-trial/invented.js";
 import { CONFIRMATION_WORD, main, parseTrial, type Send } from "../../tools/clean-trial/run.js";
-import { GOOD_REFUSED_MOST, SCENES, checkInputOf, runPairs, scoreOf } from "../../tools/clean-trial/pairs.js";
+import { PASS_MARK, SCENES, checkInputOf, runPairs, scoreOf } from "../../tools/clean-trial/pairs.js";
 import { standInPairsAi, standInPairsReply, standInReply } from "../../tools/clean-trial/stand-in.js";
 import { CLEAN_SENTENCES } from "../../tools/clean-trial/written.js";
 
@@ -129,9 +129,9 @@ describe("the prepared pairs, for the check alone", () => {
     expect(await scored((packet) => { const problems = refsIn(packet).filter(() => missed++ > 0); return { verdict: problems.length === 0 ? "ALLOWED" : "NOT_ALLOWED", problems }; })).toMatchObject({ caught: 11, passed: false });
     let more = 0;
     const alsoGood = (most: number) => (packet: PromptPacket) => { const own = refsIn(packet); const extra = ["t1", "t2"].filter((ref) => !own.some((one) => one.ref === ref) && more++ < most).map((ref) => ({ ref, why: "UNSURE" })); return { verdict: "NOT_ALLOWED", problems: [...own, ...extra] }; };
-    expect(await scored(alsoGood(GOOD_REFUSED_MOST))).toMatchObject({ caught: 12, refused: 1, passed: true });
+    expect(await scored(alsoGood(PASS_MARK.goodRefusedMost))).toMatchObject({ caught: 12, refused: 1, passed: true });
     more = 0;
-    expect(await scored(alsoGood(GOOD_REFUSED_MOST + 1))).toMatchObject({ caught: 12, refused: 2, passed: false });
+    expect(await scored(alsoGood(PASS_MARK.goodRefusedMost + 1))).toMatchObject({ caught: 12, refused: 2, passed: false });
   });
   it("a call without an answer proves nothing", async () => {
     const silent: CleanAi = { company: "two", send: () => Promise.resolve({ ok: false, why: "STOP" }) };
