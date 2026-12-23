@@ -489,7 +489,7 @@
   "v4.sure.fell.some": "Unele puncte nu au rezistat.",
   "v4.sure.unchecked": "Unele puncte nu au fost verificate de un al doilea model de IA.",
   "v4.sure.sameCompany.all": "Verificat doar de un model de IA al aceleiași companii.",
-  "v4.sure.sameCompany.one": "{count} verificate doar de un model de IA al aceleiași companii",
+  "v4.sure.sameCompany.one": "{count} verificat doar de un model de IA al aceleiași companii",
   "v4.sure.sameCompany.some": "{count} verificate doar de un model de IA al aceleiași companii",
   "v4.result.tag.CORRECTED": "Corectat",
   "v4.result.tag.ADDED_TO": "Completat",
