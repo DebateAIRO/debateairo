@@ -3866,11 +3866,20 @@ describe('the way back while a result debate is unfinished: WBCOUNT, before WB2'
     const two = run('2');
     expect(two.status).toBe(1);
     expect(two.out.at(-1)).toMatch(/^WBCOUNT_NOT_DONE: 2 debate\(s\) that the release before may not read are still running: wait and run this step again/);
-    // A question in line starts by itself, so the step is not done while one waits; both numbers are always printed.
+    // Questions in line never stop a way back (a line can stand for weeks, and nothing in it starts when the new release is broken): a note alone.
     const inLine = run('0', undefined, '3');
-    expect(inLine.status).toBe(1);
-    expect(inLine.out.slice(0, 2)).toEqual(['questions waiting in line: 3', 'debates that the release before may not read and are still running: 0']);
-    expect(inLine.out.at(-1)).toMatch(/^WBCOUNT_NOT_DONE: 3 question\(s\) waiting in line/);
+    expect(inLine.status).toBe(0);
+    expect(inLine.out).toEqual(['questions waiting in line: 3', 'debates that the release before may not read and are still running: 0',
+      'note: 3 question(s) wait in line; one may start by itself while WB2 runs. If the old release cannot read it, every new question is refused until that debate ends; nothing is lost',
+      'WBCOUNT_DONE']);
+    // The debates alone decide: with one unfinished it is a stop, whatever the line holds.
+    const both = run('2', undefined, '3');
+    expect(both.status).toBe(1);
+    expect(both.out.at(-1)).toMatch(/^WBCOUNT_NOT_DONE: 2 debate\(s\)/);
+    // A line that cannot be read is still a stop: no answer, or an answer that is no number.
+    const garbled = run('0', undefined, 'x');
+    expect(garbled.status).toBe(1);
+    expect(garbled.out.at(-1)).toMatch(/^WBCOUNT_NOT_DONE: a count is unreadable \(x, 0\)/);
     const unread = run('0', undefined, 'down');
     expect(unread.status).toBe(1);
     expect(unread.out.at(-1)).toMatch(/^WBCOUNT_NOT_DONE: the database did not answer/);
@@ -3925,6 +3934,10 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(flat(open)).toContain('Then skip ASKS_OPEN, and do not run ASKS_CLOSE');
     expect(open.indexOf('Look first')).toBeLessThan(open.indexOf('Both end in 0: ASKS_OPEN'));
     expect(open).toContain('REVIEW_OPEN');
+    // The new release's own files stay closed: said for the day the same release serves again, with the same look at its label.
+    expect(flat(open)).toContain('If step 2 closed questions and this same new release serves again later');
+    expect(open).toContain('`. /root/preview-archive/rNN-names.sh; grep -c \'^PREVIEW_ASKS_OPEN_TO=\' "$E/api-$LABEL.env" "$E/runner-$LABEL.env"`');
+    expect(flat(open)).toContain('If both end in 0, run ASKS_OPEN');
     // What makes it true: ASKS_CLOSE edits the current release's two files alone, and ASKS_OPEN refuses on the line and names ASKS_CLOSE.
     expect(mainSite).toContain("Edits the current release's two files");
     expect(mainSite).toContain('! grep -q \'^PREVIEW_ASKS_OPEN_TO=\' "$A" "$RF" || { echo "ASKS_OPEN_NOT_DONE: already open: ASKS_CLOSE first"');
@@ -3933,11 +3946,13 @@ describe('the end game in the guide: the way back, what people and the team see'
 
   it('says what the steps do to questions in line, to the review window and to everyone outside, and until when a way back is possible', () => {
     const told = flat(wayBackSection);
-    for (const words of ['shown as "not started"', 'starts by itself, whatever the password', 'go back only when no question stands in line',
-      'only the minutes WB2 takes are left', 'argued by the AIs of one company, because a release from before those debates cannot read their cost record',
+    for (const words of ['shown as "not started"', 'starts by itself, whatever the password', 'That number does not stop you',
+      'If the line is short and gets shorter, wait a few minutes', 'Otherwise go on', 'only the minutes WB2 takes are left', 'argued by the AIs of one company, because a release from before those debates cannot read their cost record',
       'that wait is not needed', 'closes the NETOPIA review window', 'everyone without the site password is shut out',
       '7.5 hours after WB2', 'Once the old release is archived (SB15) there is no switch back']) expect(told, words).toContain(words);
     expect(told).not.toContain('no outage');
+    // Nothing in the guide makes an empty line a condition of going back.
+    expect(told).not.toMatch(/both (?:its )?numbers|nobody (?:waits )?in line|no question (?:stands|waits) in line/u);
     expect(flat(guide)).not.toContain('Once the old release is retired there is no switch back');
     expect(mainSite).toContain('(they are recorded failed and shown as "not started")');
     // The 7.5 hours are the switch's own (27,000 s, said with SB13).

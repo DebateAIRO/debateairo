@@ -118,8 +118,13 @@ vi.mock("../../tools/preview-practice/practice-throwaway-db.js", () => ({
         }
         // Task 91e: the debate's panel, its receipt and its stored set, as the practice reads them after the debate.
         if (text.includes("SELECT discovered_panel FROM core.run")) return { rows: [{ discovered_panel: seen.panel }] };
-        if (/SELECT (?:depth_params, )?envelope_basis FROM core\.run/u.test(text)) {
+        // Two readers, each by its exact query: practice-shape.ts (readPracticeShapeFacts) reads the depth too, practice-end-game.ts
+        // and the length, judge and story readers the receipt alone. Any other wording finds no row.
+        if (text === "SELECT depth_params, envelope_basis FROM core.run WHERE run_id=$1") {
           return { rows: seen.basis === null ? [] : [{ depth_params: { depth: 1 }, envelope_basis: seen.basis }] };
+        }
+        if (text === "SELECT envelope_basis FROM core.run WHERE run_id=$1") {
+          return { rows: seen.basis === null ? [] : [{ envelope_basis: seen.basis }] };
         }
         if (text.includes("core.start_path_set")) return { rows: seen.pathSet };
         return { rows: [] };
