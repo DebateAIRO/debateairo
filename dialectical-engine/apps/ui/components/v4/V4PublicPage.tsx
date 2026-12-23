@@ -16,13 +16,13 @@ import { DIG_RETURN_PARAM, DIG_RETURN_UNDER_PARAM } from "./V4PublicSession";
 import { glowOnPage, PublicPathLeadContext } from "./V4PublicDig";
 import { shortText, V4MapTree, type MapPiecesProps, type V4SubPath } from "./V4MapTree";
 import { V4Outline } from "./V4Outline";
-import { answerPathName, V4AnswerCard, type OpenNowPlace } from "./V4AnswerCard";
+import { answerPathName, V4AnswerCard, V4AnswerHistory, type OpenNowPlace } from "./V4AnswerCard";
 import { V4AnswerTeasers } from "./V4AnswerTeasers";
 import { openNowSelection, stillOpenSelection } from "@/lib/v4/openNow";
 import { V4PaidPlanBand } from "./V4PaidPlanBand";
 import { V4Totals } from "./V4Totals";
-import { V4ResultBlock } from "./V4ResultBlock";
-import { v4ResultOf } from "@/lib/v4/resultModel";
+import { V4EndGameCard, V4EndGameDetails } from "./V4EndGame";
+import { v4EndGameOf } from "@/lib/v4/endGameModel";
 import { PublicHowSure, publicBandCalls, shadesOf, V4PublicPanel } from "./V4PublicPanel";
 import { digFromWords, useDigMakers } from "./V4PublicLane";
 
@@ -32,6 +32,9 @@ import { digFromWords, useDigMakers } from "./V4PublicLane";
  *   - the answer now, in the owner's own answer card (V4AnswerCard): the short answer in large type, "Read the whole answer", how sure, what
  *     would change it now and the earlier versions; this page's reads fill it (its changed main answer, the floor answer, the debate's own
  *     word and the storyteller's sentence for how sure);
+ *     When the person asked for a thing (a recipe, a plan), that thing stands there instead (V4EndGame.tsx), never folded, with what could
+ *     still change it, why this version and what was set aside, and the debate's story after the map; one the team corrected shows their
+ *     plain lines and says so. An ordinary answer to a question that could harm carries the line that it is no professional advice;
  *   - the map, the body: the owner's map drawing (V4MapTree on a computer, V4Outline on a phone and a tablet) fed from the public read, with a
  *     side panel (V4PublicPanel) that reads a path, an open point or a path a dig found, and digs it: every open point and path offers its dig
  *     with its brief to a signed-in reader, and "To dig into this: Create a free account · Log in" to a visitor, which comes back to the same
@@ -437,9 +440,19 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
   const bandCalls = props.plansHref === undefined ? null : publicBandCalls(debate, map);
   const update = debate.main_answer_update;
   const firstPaths = update === undefined ? [] : (debate.story_short?.paths ?? []).map((path) => path.line.trim()).filter((line) => line.length > 0);
-  // Intent first, part 3b (spec §5 "directly under the question, above the story"): the thing the person asked for, open, above the
-  // answer card; the AI's words in the debate's language. None without a result: the page reads as before.
-  const result = v4ResultOf(debate.result, storyLocale);
+  // The thing the person asked for, in the answer's place; the AIs' words in the debate's language. None: the answer card, as always.
+  const endGame = v4EndGameOf(debate.end_game, storyLocale, catalog);
+  const changed = update === undefined ? null : { at: update.updated_at, segments: update.segments.map((segment) => segment.text), moved: update.moved };
+  // Among the earlier versions, the first answer keeps its paths as they first read (the sealed snapshot's lines).
+  const firstPathLines = firstPaths.length === 0 ? null : (
+    <ul className="stack g4 sm t2" data-ai-generated="true" lang={storyLocale} data-public-first-paths>
+      {firstPaths.map((line, at) => <li key={at} dir="auto">{line}</li>)}
+    </ul>
+  );
+  const howSure = <AnswerHowSure map={map} words={words} catalog={catalog} storyLocale={storyLocale} />;
+  const reviewDetails = props.reviewDoors === undefined ? null : (
+    <p className="sm"><button type="button" className="pd-plain link publicDetailsAction" onClick={props.reviewDoors.onDetails}>{t(publicCatalog, "public.overview.details")}</button></p>
+  );
   const panel = (
     <V4PublicPanel debate={debate} map={map} views={views} subs={subs} subById={subById} selected={selected} onSelect={select} words={words}
       catalog={catalog} publicCatalog={publicCatalog} storyLocale={storyLocale} locale={locale} actions={props.actions} headingRef={headingRef}
@@ -452,8 +465,24 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
     <div className="pd-wrap" data-public-answer-first>
       {/* The reader's page has the totals line in its head; a publication review, which has no such head, keeps it here. */}
       {props.reviewDoors === undefined ? null : <V4Totals totals={debate.calls?.totals} catalog={catalog} locale={locale} className="pd-totals" />}
-      {result === null ? null : <V4ResultBlock result={result} catalog={catalog} locale={locale} folded={false} />}
-      <div data-public-answer>
+      <div data-public-answer {...(endGame === null ? {} : { className: "stack g24" })}>
+      {endGame !== null ? (
+        <>
+          <V4EndGameCard game={endGame} catalog={catalog} locale={locale} folded={false} updatedAfterDig={false} howSure={(
+            <>
+              {howSure}
+              {debate.one_company === true || map.answerOneCompany === true
+                ? <p className="sm t2 m4AnswerNote" data-one-company-trust="">{t(catalog, "v4.oneCompany.trust")}</p> : null}
+            </>
+          )} />
+          <V4EndGameDetails game={endGame} catalog={catalog} />
+          <V4AnswerHistory map={map} mainAnswer={null} answeredAt={debate.answer.as_of ?? null} update={changed} firstMore={firstPathLines}
+            firstText={debate.answer.summary_segments.map((segment) => segment.text.trim()).filter((text) => text.length > 0).join("\n\n") || null}
+            lang={storyLocale} catalog={catalog} locale={locale}>
+            {reviewDetails}
+          </V4AnswerHistory>
+        </>
+      ) : (
       <V4AnswerCard
         map={map}
         mainAnswer={null}
@@ -462,19 +491,16 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
         onUnfold={() => undefined}
         catalog={catalog}
         locale={locale}
-        update={update === undefined ? null : { at: update.updated_at, segments: update.segments.map((segment) => segment.text), moved: update.moved }}
+        update={changed}
         firstWords={(lead) => (
           <>
             <AnswerWords debate={debate} map={map} catalog={catalog} storyCatalog={storyCatalog} storyLocale={storyLocale} place={lead ? "slab" : "first"} />
-            {/* Among the earlier versions, the first answer keeps its paths as they first read (the sealed snapshot's lines). */}
-            {lead || firstPaths.length === 0 ? null : (
-              <ul className="stack g4 sm t2" data-ai-generated="true" lang={storyLocale} data-public-first-paths>
-                {firstPaths.map((line, at) => <li key={at} dir="auto">{line}</li>)}
-              </ul>
-            )}
+            {lead ? null : firstPathLines}
           </>
         )}
-        sure={<AnswerHowSure map={map} words={words} catalog={catalog} storyLocale={storyLocale} />}
+        sure={howSure}
+        // A question that asked for a thing on a subject that could harm, answered in plain text: the warning line above its paragraphs.
+        adviceLine={debate.advice_line === true}
         lang={storyLocale}
         oneCompany={debate.one_company === true}
         openNow={debate.open_now ?? null}
@@ -493,10 +519,9 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
           onOpenMap: () => mapRef.current?.scrollIntoView?.({ block: "start" })
         } : {})}
       >
-        {props.reviewDoors === undefined ? null : (
-          <p className="sm"><button type="button" className="pd-plain link publicDetailsAction" onClick={props.reviewDoors.onDetails}>{t(publicCatalog, "public.overview.details")}</button></p>
-        )}
+        {reviewDetails}
       </V4AnswerCard>
+      )}
       </div>
       {/* A publication review keeps its "Read" doors on the strongest point of each side; a reader's page has the map for that. */}
       {props.reviewDoors !== undefined && hasSides ? (
@@ -523,6 +548,17 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
           </div>
         </PublicPathLeadContext.Provider>
       </section>
+
+      {/* Where the thing asked for is the answer, the debate's own short answer is its story, read after the map. */}
+      {endGame === null || debate.story_short === undefined ? null : (
+        <section className="mp-inl m4AnswerMore m4EndGameStory" data-end-game-story="">
+          <Fold head={t(catalog, "v4.report.fullStoryHeading")}>
+            <div className="mp-inB m4AnswerMoreBody">
+              <AnswerWords debate={debate} map={map} catalog={catalog} storyCatalog={storyCatalog} storyLocale={storyLocale} place="first" />
+            </div>
+          </Fold>
+        </section>
+      )}
 
       {bandCalls === null || props.plansHref === undefined ? null : (
         <V4PaidPlanBand calls={bandCalls} plansHref={props.plansHref} catalog={catalog} locale={locale} />
