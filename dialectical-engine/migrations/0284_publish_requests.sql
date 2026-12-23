@@ -168,7 +168,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
     ELSE p_request.stage END
 $$;
 
--- Ends an open request with its reason. True when it was open.
+-- Ends an open request with its reason. True when it was open. The migrator may call it too, so a later step's own function can end a
+-- request in its transaction.
 CREATE OR REPLACE FUNCTION identity.end_publish_request_internal(p_run_id uuid, p_reason text, p_statement jsonb) RETURNS boolean
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
@@ -727,7 +728,8 @@ BEGIN
   END LOOP;
   EXECUTE pg_catalog.format('GRANT EXECUTE ON FUNCTION identity.open_publish_request_internal(uuid,uuid,uuid,uuid,text,integer,text,text), '
     || 'identity.publish_request_open_already_internal(uuid), identity.publish_request_subject_internal(uuid), '
-    || 'identity.claim_publish_request_internal(uuid,uuid), identity.finish_publish_request_internal(uuid,uuid) TO %I', current_user);
+    || 'identity.claim_publish_request_internal(uuid,uuid), identity.finish_publish_request_internal(uuid,uuid), '
+    || 'identity.end_publish_request_internal(uuid,text,jsonb) TO %I', current_user);
   EXECUTE pg_catalog.format('GRANT EXECUTE ON FUNCTION serve.publish_request_review(uuid,text,integer,timestamptz) TO %I', v_owner);
   FOREACH v_name IN ARRAY ARRAY['identity."user"', 'identity.consumer_passkey_credential', 'identity.account_erasure_request', 'identity.account_security_hold',
     'identity.consumer_recovery_gate', 'identity.backup_email_control', 'core.run', 'core.run_ownership_event', 'serve.private_run_erasure_tombstone'] LOOP

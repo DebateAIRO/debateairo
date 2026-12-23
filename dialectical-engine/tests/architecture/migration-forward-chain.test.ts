@@ -5336,6 +5336,9 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+)/gmu)].map((match) => match[1])).toEqual(["identity.publish_request"]);
     const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
     expect(statements).not.toMatch(/\bbilling\.|\bDROP\b|(?:INSERT INTO|UPDATE|DELETE FROM) identity\.publish_wait\b/u);
+    // A later step's function that deletes a debate ends its request with this one, so the login that owns that function may call it.
+    const given = step.sql.slice(step.sql.indexOf("GRANT EXECUTE ON FUNCTION identity.open_publish_request_internal"), step.sql.indexOf("TO %I', current_user)"));
+    expect(given).toContain("identity.end_publish_request_internal(uuid,text,jsonb)");
     // The loader digests the table and every function the step creates.
     const loader = await readFile(new URL("migration-forward0284.ts", DB_SOURCE), "utf8");
     expect(loader).toContain('const PREVIOUS = "0276_live_marks.sql";');

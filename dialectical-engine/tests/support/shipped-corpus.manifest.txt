@@ -1175,6 +1175,7 @@ apps/ui/lib/publicDebatePresentation.test.mjs
 apps/ui/lib/publicDebatePresentation.ts
 apps/ui/lib/publicReviewApi.ts
 apps/ui/lib/publication/publishDebate.ts
+apps/ui/lib/publication/publishRequest.ts
 apps/ui/lib/recommendation.test.mjs
 apps/ui/lib/recommendation.ts
 apps/ui/lib/recoveryPermitsApi.ts
