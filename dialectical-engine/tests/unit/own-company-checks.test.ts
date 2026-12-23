@@ -201,12 +201,12 @@ describe("the last one left", () => {
     expect([one.passedOver("A", "B"), await ask(one, "A", check("B")), sent]).toEqual([false, "ANSWERED", ["B", "A"]]);
   });
 
-  it("no check is sent, first or again, that could close the gate; the gate at three takes one, at four none", async () => {
-    for (const [counted, sends] of [[2, 2], [3, 1], [4, 0]] as const) {
+  it("no check is sent, first or again, that could leave the gate counting four; the gate at two takes one, at three none", async () => {
+    for (const [counted, sends] of [[1, 2], [2, 1], [3, 0], [4, 0]] as const) {
       const { debate, ask, sent } = world(new Set(["A"]));
       await gates.alreadyAt("deepinfra", MODEL.C!, counted);
       expect(await ask(debate("A"), "A", check("A")), String(counted)).toBe(sends === 0 ? "NOT_SENT" : "NOT_REACHED");
-      expect([sent.length, await gates.figures("deepinfra")], String(counted)).toMatchObject([sends, { state: "active", count: 4 }]);
+      expect([sent.length, await gates.figures("deepinfra")], String(counted)).toMatchObject([sends, { state: "active", count: counted + sends }]);
       gates.close();
     }
   });
@@ -230,7 +230,7 @@ describe("no check closes the gate, whatever its answer cannot show yet", () => 
     };
   }
   /** Debates at once whose checks nobody can be reached for, each asked down its list; every one of them ends. */
-  async function allLost(over: { debates: number; down: string; readGate: Parameters<typeof createOwnCompanyChecks>[0]["readGate"] }) {
+  async function allLost(over: { debates: number; down: string; readGate: (gate: string) => Promise<ReturnType<typeof gateStateFor>> }) {
     const { debate, ask, sent } = world(new Set(over.down), { readGate: over.readGate });
     await Promise.all(Array.from({ length: over.debates }, async () => {
       const one = debate("AB");
@@ -274,7 +274,7 @@ describe("no check closes the gate, whatever its answer cannot show yet", () => 
   it("a gate that cannot be read: what was lost here is its count, and an answer clears it", async () => {
     const unread = () => Promise.reject(new Error("no answer"));
     const { lost, now } = await allLost({ debates: 3, down: "AB", readGate: unread });
-    expect([lost, now.state, now.count]).toEqual([4, "active", 4]);
+    expect([lost, now.state, now.count]).toEqual([3, "active", 3]);
     gates.close();
     const down = new Set(["A"]);
     const { debate, ask } = world(down, { readGate: unread });
@@ -359,10 +359,11 @@ describe("how fast the checks leave", () => {
   });
 
   it("while the gate counts an undelivered call, or cannot be read, the last one left goes one by one although it answers", async () => {
-    for (const state of [() => gateStateFor("deepinfra", { unsent: 1 }), () => null]) {
+    for (const [state, leaves] of [[() => gateStateFor("deepinfra", { unsent: 1 }), [0, 7, 20, 27]], [() => null, [0, 7, 14, 21]]] as const) {
       const { all, left } = timed({ takes: 20_000, state });
       await all(Array.from({ length: 4 }, () => ["A", answer("A")] as const));
-      expect(left.map((call) => call.at)).toEqual([0, 7, 14, 21]);
+      // Beside a count of one the third waits for the first to end: were all three lost, the last try would not be left to a person's press.
+      expect(left.map((call) => call.at)).toEqual(leaves);
     }
   });
 

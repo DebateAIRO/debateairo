@@ -16,6 +16,7 @@ import type { DebateShapeSettings } from "@debateai/contract";
 import { postgresPurposeLines } from "../../apps/api/src/purpose-lines.js";
 import { searchCallSubject } from "../../apps/runner/src/call-lane-gateway.js";
 import type { OtherCompanyCheckers } from "../../apps/runner/src/other-company-checkers.js";
+import type { ChecksSpareGates } from "../../apps/runner/src/checks-spare-gates.js";
 import type { OwnCompanyChecks } from "../../apps/runner/src/own-company-checks.js";
 import type { WebStepRunnerSettings } from "../../apps/runner/src/web-step.js";
 import { framedPromptsOf, scriptedShapeAnswers, type ShapePrompt } from "./debate-shape-harness.js";
@@ -155,6 +156,8 @@ export type PathsDebateOptions = Readonly<{
   otherCheckers?: (() => readonly NamedForTest[]) | OtherCompanyCheckers;
   /** The runner's shared book of the debate's own company's checks; absent, its own over gates that are always open. */
   ownChecks?: OwnCompanyChecks;
+  /** The runner's rule that no check closes a gate, one for every debate of a runner; absent, checks are made as any other call. */
+  checksSpareGates?: ChecksSpareGates;
   /** No rotation pin: the debate's answer roles are the register's own refs (a one-company debate never has one). */
   noRotation?: true;
   /** Each model's claim probes in turn (the stubs' `probeScripts`: UNBILLED makes the member absent at the claim); absent, all OK. */
@@ -250,6 +253,7 @@ export async function composedPathsRunner(harness: PathsHarness, debate: Admitte
     ...(options.otherCheckers === undefined ? {} : { oneCompanyOtherCheckers:
       typeof options.otherCheckers === "function" ? otherCompanyCheckersOf(options.otherCheckers) : options.otherCheckers }),
     ...(options.ownChecks === undefined ? {} : { oneCompanyOwnChecks: options.ownChecks }),
+    ...(options.checksSpareGates === undefined ? {} : { checksSpareGates: options.checksSpareGates }),
     ...(options.pathRewrite === true ? { pathRewrite: true } : {})
   });
   return { gates, composed, web };

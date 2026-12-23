@@ -327,6 +327,9 @@ describe("S10 carrier erasure — RED acceptance contracts", () => {
       // member's gateway it wraps, once a slot is free, in the caller's own async context (its lease and keep-alive).
       // It opens no lease and reads no content.
       "apps/runner/src/call-lane-gateway.ts",
+      // Every check of the runner, held to its gate's count: sent, sent once more, or refused before anything is sent. It opens no lease and
+      // reads no content.
+      "apps/runner/src/checks-spare-gates.ts",
       "apps/runner/src/index.ts",
       // W5-1: the closing sends each answer, story and check call through the configured member's gateway (or the replay
       // book over it), naming the investigation's root run. It reads no content itself; its sources and its seal open and

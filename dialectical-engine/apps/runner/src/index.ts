@@ -3164,6 +3164,12 @@ export interface WalkingSkeletonSettings {
    */
   readonly oneCompanyOwnChecks?: OwnCompanyChecks;
   /**
+   * The gateways hold a check back rather than let it close its gate (checks-spare-gates.ts), and have sent one that was not delivered
+   * once more already: such a review is not tried again with that reviewer, the point goes to one of another company. Absent (no spending
+   * gates): the site is tried once more after its hold, as ever.
+   */
+  readonly checksSpareTheirGates?: true;
+  /**
    * The provider refs whose gateway has the vendor's own count of a packet (main.ts: `targetCountsTokens`, a target on Anthropic's
    * wire). A path story's checker that the 100K line kept from its draft asks a backup checker among these before the draft is served
    * not checked. Absent: none.
@@ -6351,9 +6357,9 @@ export class WalkingSkeletonRunner {
         // Finding 4 (review, 2026-10-12): the book judges it — a failure of the kind AND of a member that sat out through
         // its own gateway — so a busy failure the book never saw keeps the hold. `sitOut` is built at claim, below,
         // before any site is attempted; R-d: the gate's own unbilled refusals never sit a member out, so they hold.
-        // A one-company debate's check that could not be delivered is not tried again: `own-company-checks.ts` decided what may be sent.
+        // A review that could not be delivered is not tried again: `own-company-checks.ts` or `checks-spare-gates.ts` decided what may be sent.
         ...(input.asksOnce === true ? { haltsAtOnce: () => true }
-          : ownChecks !== null && input.failureScope === "REVIEW"
+          : (ownChecks !== null || settings.checksSpareTheirGates === true) && input.failureScope === "REVIEW"
             ? { haltsAtOnce: (error: ProviderCallFailedError) => checkNotDelivered(error) || sitOut?.haltsAtOnce(error) === true }
             : sitOut === null ? {} : { haltsAtOnce: sitOut.haltsAtOnce }),
         // A15d (controller carry 3, the ruling's preferred option): the site's
@@ -7289,7 +7295,7 @@ export class WalkingSkeletonRunner {
         try {
           return await provider.call(request);
         } catch (error) {
-          if (providerCallGateUnsent(error)) settings.oneCompanyOwnChecks?.undelivered(request.providerRef);
+          if (providerCallGateUnsent(error)) settings.oneCompanyOwnChecks?.undelivered(request.providerRef, error);
           const stop = envelopeStopKind(error);
           const notAsked = error instanceof TypedDomainError && error.code === OTHER_COMPANY_NOT_ASKED;
           throw notAsked || stop === "MONEY" || stop === "DAILY" ? new ProviderCallFailedError(error, 0, "FAILED", NO_REVIEWER_LEDGER_ENTRY_REF) : error;
@@ -9795,6 +9801,11 @@ export class WalkingSkeletonRunner {
      * attempts, so a review given up on them records them as a halted review records its transport's.
      */
     const refusedReviewReplies = new Map<string, Readonly<{ ledgerEntryRef: string; attempts: number }>>();
+    /**
+     * Per node of a debate of several companies, the last review of it that could not be delivered or was not sent
+     * (`checksSpareTheirGates`), already recorded as halted: with no other reviewer left the node ends unreviewed on it.
+     */
+    const undeliveredReviews = new Map<string, HaltedExpansionRecord>();
     /** The reviewer seat chosen for one node, with the member it calls first. */
     interface ReviewerChoice {
       readonly seat: RunSeat;
@@ -9840,7 +9851,7 @@ export class WalkingSkeletonRunner {
     /**
      * Today's reviewer choice for ONE node, given the latest reviewer of its author's maker. "MEMBERS_SAT_OUT" ends
      * the arguing (`membersSatOutStop`); a node no maker but its author's could review throws, as always. A node whose every
-     * other reviewer's reply was refused is "REFUSED_BY_EVERY_REVIEWER": its review is given up (`reviewGivenUp`).
+     * other reviewer's reply was refused, or could not be asked for, is "REFUSED_BY_EVERY_REVIEWER": its review is given up (`reviewGivenUp`).
      * A one-company debate asks the first of its ordered list; with nobody left on it the review is given up the same way, and
      * neither ends the arguing.
      */
@@ -9855,6 +9866,8 @@ export class WalkingSkeletonRunner {
         const first = reviewerCandidates[0];
         return first === undefined ? { kind: "REFUSED_BY_EVERY_REVIEWER" } : { kind: "REVIEW", reviewer: first };
       }
+      // Its last reviewer could not be reached: the node ends unreviewed, as when there was no other to offer it to, and the arguing goes on.
+      if (reviewerCandidates.length === 0 && undeliveredReviews.has(authoredNode.nodeId)) return { kind: "REFUSED_BY_EVERY_REVIEWER" };
       // Fix (d): every reviewer that could judge this node sits out — the same state as too few members left, so
       // the arguing ends here and the node keeps its own panel's footing (`membersSatOutStop`), never a dead run.
       // Finding 3 (review, 2026-10-12): only when a reviewer seat's member actually sat out; a node that never had a
@@ -9911,6 +9924,8 @@ export class WalkingSkeletonRunner {
      */
     const reviewGivenUp = async (authoredNode: AuthoredDebateNode): Promise<Extract<ReviewCallOutcome, { readonly kind: "HIDDEN" }>> => {
       const refused = refusedReviewReplies.get(authoredNode.nodeId);
+      const undelivered = undeliveredReviews.get(authoredNode.nodeId);
+      if (refused === undefined && undelivered !== undefined) return { kind: "HIDDEN", record: undelivered };
       const policy = settings.runDeathPolicy;
       if (policy === undefined || (refused === undefined && !oneCompany)) throw reviewUnavailable(authoredNode);
       const hold = runHoldRecorder;
@@ -10007,6 +10022,8 @@ export class WalkingSkeletonRunner {
        * maker's money refusal travels (`callBodyRoleWithFallback`), a stop, never a refused reply.
        */
       const asked: { member: SeatMember | null } = { member: null };
+      /** Whether the call that failed last never reached its company, or was not sent for its gate's sake. */
+      let undelivered = false;
       try {
         // B9: a review that has to move never moves onto the node's ACTUAL author. A one-company debate's may move to any of its AIs
         // but those already passed over for this node.
@@ -10049,6 +10066,9 @@ export class WalkingSkeletonRunner {
               // S3-1: this ONE call measures every edge the node sources.
               edges: authoredNode.sourcedEdges
             })
+          }).catch((error: unknown) => {
+            undelivered = settings.checksSpareTheirGates === true && error instanceof ProviderCallFailedError && checkNotDelivered(error);
+            throw error;
           })
         });
         if (reviewAttempt.kind === "HALTED") {
@@ -10065,6 +10085,11 @@ export class WalkingSkeletonRunner {
           // its reviewer was; it is offered to another reviewer once this pass ends (the one that sat out is left
           // out of the choice), unless too few members are left to argue.
           if (seatSitsOut(reviewer.seat) && !tooFewLeftToArgue()) return { kind: "GIVEN_BACK" };
+          // So is one that could not be reached: its company is set aside for this node.
+          if (undelivered && asked.member !== null) {
+            undeliveredReviews.set(authoredNode.nodeId, reviewAttempt.record);
+            if (offeredToAnotherReviewer(authoredNode, asked.member)) return { kind: "GIVEN_BACK" };
+          }
           return { kind: "HIDDEN", record: reviewAttempt.record };
         }
         // A15: the key the ledger holds for this review, seat marker included.
