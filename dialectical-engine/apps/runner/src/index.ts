@@ -6699,9 +6699,12 @@ export class WalkingSkeletonRunner {
      */
     const reviewedWriters = new Map<string, string>();
     let finalWriterRef: string | null = null;
-    const ownChecks = !oneCompany || settings.oneCompanyOwnChecks === undefined ? null : settings.oneCompanyOwnChecks.ofDebate((request) =>
-      reviewedWriters.get(seatBaseCallSiteKey(request.callSiteKey))
-        ?? (/^(?:PATH_OUTCOME:CHECKER|POST_COMPOSE_R9:EVALUATOR|STORY:CHECKER):/u.test(request.callSiteKey) ? finalWriterRef : null));
+    const ownChecks = !oneCompany || settings.oneCompanyOwnChecks === undefined ? null : settings.oneCompanyOwnChecks.ofDebate((request) => {
+      const pointWriter = reviewedWriters.get(seatBaseCallSiteKey(request.callSiteKey));
+      if (pointWriter !== undefined) return { writerRef: pointWriter, writerIsLast: false };
+      return finalWriterRef !== null && /^(?:PATH_OUTCOME:CHECKER|POST_COMPOSE_R9:EVALUATOR|STORY:CHECKER):/u.test(request.callSiteKey)
+        ? { writerRef: finalWriterRef, writerIsLast: true } : null;
+    });
     const ownPanelRefs = new Set(ownChecks === null ? [] : run.discoveredPanel.map((member) => member.provider_ref));
     const guardedMaker = <T extends ConfiguredSeatMaker>(maker: T): T => {
       if (ownChecks === null || !ownPanelRefs.has(maker.providerRef)) return maker;

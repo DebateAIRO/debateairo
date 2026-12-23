@@ -11,10 +11,14 @@ const MODEL: Readonly<Record<string, string>> = { A: "deepseek-ai/DeepSeek-V4.1-
 const subjects = { subjectOf: (ref: string) => ({ model: MODEL[ref]!, vendor: "deepinfra", gate: "deepinfra" }) } as never;
 const RESULT = { content: "{}" } as unknown as ProviderCallResult;
 const unsent = () => new ProviderCallFailedError(new PreviewGateUnsent(), 1, "FAILED", "row");
-/** A check of `writer`'s words, or any other call. */
+/** A check of a point `writer` wrote (`check`) or of an answer (`answer`), or any other call. */
 const check = (writer: string) => ({ callSiteKey: `check:${writer}` }) as unknown as ProviderCallRequest;
+const answer = (writer: string) => ({ callSiteKey: `answer:${writer}` }) as unknown as ProviderCallRequest;
 const OTHER_CALL = { callSiteKey: "write" } as unknown as ProviderCallRequest;
-const writerOf = (request: ProviderCallRequest) => /^check:(.)$/u.exec(request.callSiteKey)?.[1] ?? null;
+const checkOf = (request: ProviderCallRequest) => {
+  const [, kind, writerRef] = /^(check|answer):(.)$/u.exec(request.callSiteKey) ?? [];
+  return writerRef === undefined ? null : { writerRef, writerIsLast: kind === "answer" };
+};
 
 let gates: ReturnType<typeof realGates>;
 afterEach(() => { gates?.close(); });
@@ -27,7 +31,7 @@ function world(down: ReadonlySet<string>, over: Partial<Parameters<typeof create
   const book = createOwnCompanyChecks({ subjects, readGate: gates.readNow, sleep: async (ms) => { waits.push(ms); }, ...over });
   const through = (ref: string): ProviderGateway => ({ call: async (request) => {
     sent.push(ref);
-    expect(request.undeliveredOnce).toBe(writerOf(request) === null ? undefined : true);
+    expect(request.undeliveredOnce).toBe(checkOf(request) === null ? undefined : true);
     const answered = await gates.call("deepinfra", MODEL[ref]!, !down.has(ref));
     most = Math.max(most, (await gates.figures("deepinfra")).count);
     if (answered !== "ANSWERED") throw unsent();
@@ -36,7 +40,13 @@ function world(down: ReadonlySet<string>, over: Partial<Parameters<typeof create
   const ask = (debate: CompanyChecksOfDebate, ref: string, request: ProviderCallRequest) => debate.inTurn(ref, debate.guarded(ref, through(ref))).call(request)
     .then(() => "ANSWERED", (error: unknown) => error instanceof ProviderCallFailedError && error.cause instanceof PreviewGateUnsent ? "NOT_REACHED"
       : checkNotDelivered(error as ProviderCallFailedError) ? "NOT_SENT" : String(error));
-  return { book, debate: () => book.ofDebate(writerOf), ask, sent, waits, most: () => most };
+  /** A debate of `refs`: the runner guards each of its AIs when the debate starts. */
+  const debate = (refs = "ABC"): CompanyChecksOfDebate => {
+    const one = book.ofDebate(checkOf);
+    for (const ref of refs) one.guarded(ref, through(ref));
+    return one;
+  };
+  return { book, debate, ask, sent, waits, most: () => most };
 }
 
 describe("another model than the writer's", () => {
@@ -82,6 +92,20 @@ describe("another model than the writer's", () => {
     now += 1_100;
     expect(await ask(one, "B", check("A"))).toBe("ANSWERED");
   });
+
+  it("a model that wrote the point itself: once unreached in this debate it is not asked again, although it answers other calls; the next checks its words even while the gate counts", async () => {
+    const down = new Set(["B"]);
+    const { debate, ask, sent } = world(down);
+    const one = debate("AB");
+    // The other model's check is not sent while the gate counts a call, so the writer's own model is asked, once.
+    await gates.alreadyAt("deepinfra", MODEL.C!, 1);
+    expect([await ask(one, "A", check("B")), await ask(one, "B", check("B")), sent]).toEqual(["NOT_SENT", "NOT_REACHED", ["B"]]);
+    expect(await ask(one, "A", check("B"))).toBe("ANSWERED");
+    down.clear();
+    expect(await ask(one, "B", OTHER_CALL)).toBe("ANSWERED");
+    expect([await ask(one, "B", check("B")), await ask(one, "B", check("A"))]).toEqual(["NOT_SENT", "NOT_SENT"]);
+    expect(sent).toEqual(["B", "A", "B"]);
+  });
 });
 
 describe("the last one left", () => {
@@ -89,14 +113,14 @@ describe("the last one left", () => {
     let now = 1_000_000;
     const down = new Set(["A"]);
     const { debate, ask, sent, waits, most } = world(down, { now: () => now });
-    const [one, two] = [debate(), debate()];
+    const [one, two] = [debate("A"), debate("A")];
     const ends = await Promise.all([one, two].flatMap((debateOf) => Array.from({ length: 6 }, () => ask(debateOf, "A", check("A")))));
     expect(ends.filter((end) => end === "NOT_REACHED").length).toBeLessThanOrEqual(2);
     expect(sent.length).toBeLessThanOrEqual(3);
     expect(most()).toBeLessThanOrEqual(3);
     expect(waits).toEqual([60_000]);
     const before = sent.length;
-    expect(await ask(debate(), "A", check("A"))).toBe("NOT_SENT");
+    expect(await ask(debate("A"), "A", check("A"))).toBe("NOT_SENT");
     down.clear();
     expect([await ask(one, "A", OTHER_CALL), await ask(one, "A", check("A"))]).toEqual(["ANSWERED", "ANSWERED"]);
     expect(sent.length).toBe(before + 2);
@@ -110,7 +134,7 @@ describe("the last one left", () => {
   it("one undelivered call, then the company is back: the check is answered by the resend", async () => {
     const down = new Set(["A"]);
     const { debate, ask, sent } = world(down, { sleep: async () => { down.clear(); } });
-    expect([await ask(debate(), "A", check("A")), sent]).toEqual(["ANSWERED", ["A", "A"]]);
+    expect([await ask(debate("A"), "A", check("A")), sent]).toEqual(["ANSWERED", ["A", "A"]]);
   });
 
   it("while the writer's own model cannot be reached, another model is the last one left: it is asked although the gate counts a call", async () => {
@@ -124,9 +148,17 @@ describe("the last one left", () => {
     for (const [counted, sends] of [[2, 2], [3, 1], [4, 0]] as const) {
       const { debate, ask, sent } = world(new Set(["A"]));
       await gates.alreadyAt("deepinfra", MODEL.C!, counted);
-      expect(await ask(debate(), "A", check("A")), String(counted)).toBe(sends === 0 ? "NOT_SENT" : "NOT_REACHED");
+      expect(await ask(debate("A"), "A", check("A")), String(counted)).toBe(sends === 0 ? "NOT_SENT" : "NOT_REACHED");
       expect([sent.length, await gates.figures("deepinfra")], String(counted)).toMatchObject([sends, { state: "active", count: 4 }]);
       gates.close();
     }
+  });
+
+  it("the writer of an answer is the last one whoever was not sent before it: it keeps its resend", async () => {
+    const down = new Set(["A"]);
+    const { debate, ask, sent } = world(down, { sleep: async () => { down.clear(); } });
+    await gates.alreadyAt("deepinfra", MODEL.C!, 1);
+    const one = debate("AB");
+    expect([await ask(one, "B", answer("A")), await ask(one, "A", answer("A")), sent]).toEqual(["NOT_SENT", "ANSWERED", ["A", "A"]]);
   });
 });

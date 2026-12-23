@@ -209,18 +209,21 @@ describe("the company's own gate, which carries the debate", () => {
     }
   }, 1_800_000);
 
-  it("another company's AI behind that gate and the company's other model, both out of reach: everything is checked, and the gate never counts four", async () => {
+  it("another company's AI behind that gate and the company's other model, both out of reach: everything is checked, and the gate never counts three", async () => {
     gates = realGates();
     let most = 0;
     const fails = (request: GateRequest) => isCheck(request) && (request.model === MIMO || request.model === DS_OLDER_MODEL);
-    const run = await debateOf("own-gate-two", { ...own(), otherCheckers: shared(() => [MIMO_AI]), before: counted((request) => {
+    const { ownChecks } = own();
+    const told: string[] = [];
+    const run = await debateOf("own-gate-two", { ...TWO, ownChecks: { ...ownChecks, undelivered: (ref) => { told.push(ref); ownChecks.undelivered(ref); } }, otherCheckers: shared(() => [MIMO_AI]), before: counted((request) => {
       void gates!.figures("deepinfra").then(({ count }) => { most = Math.max(most, count); });
       return fails(request) ? NOT_REACHED : null;
     }) });
     expect(checks(run, MIMO)).toBe(1);
-    // As the other model at most once; as the last one left (its own words, while the gate counts MiMo's call) the call and its resend.
-    expect(checks(run, DS_OLDER_MODEL)).toBeLessThanOrEqual(3);
-    expect(most).toBeLessThanOrEqual(3);
+    // The company's own checks hear of it at once: the gate's state answer may still be a second old.
+    expect(told).toEqual([MIMO_AI.providerRef]);
+    expect(checks(run, DS_OLDER_MODEL)).toBeLessThanOrEqual(1);
+    expect(most).toBeLessThanOrEqual(2);
     expect(await gates.figures("deepinfra")).toMatchObject({ state: "active", count: 0 });
     await expectEverythingChecked(run);
   }, 900_000);
@@ -414,5 +417,13 @@ describe("the ordered list and the company's other AIs", () => {
     expect(failing.points).toHaveLength(by.points.length);
     for (const point of failing.points) expect(point.checker === null, point.writer).toBe(point.writer !== HAIKU_AI.providerRef);
     expect(failing.served).toEqual(["SERVED"]);
+  }, 900_000);
+
+  it("a debate of several companies keeps every send it has today: a review its one reviewer never got is sent four times", async () => {
+    const run = await debateOf("several-unreached", { panelRefs: [DS, DS_OLDER, HAIKU_AI.providerRef], makers: 2, enabledModels: ENABLED, resilience: true,
+      before: (request, chat) => request.kind === "REVIEW" && request.model === HAIKU ? NOT_REACHED : agreeing(request, chat) });
+    const waiting = (await checkedBy(run)).points.filter((point) => point.writer !== HAIKU_AI.providerRef);
+    expect(waiting.length).toBeGreaterThan(1);
+    expect(run.gates.requests.filter((request) => request.kind === "REVIEW" && request.model === HAIKU)).toHaveLength(4 * waiting.length);
   }, 900_000);
 });

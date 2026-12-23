@@ -3,13 +3,13 @@
  *
  * That gate carries the debate itself and every other debate the company serves. It closes after five calls in a row that never
  * reached the company, and only the Owner opens it again. So a check (a point's review, or the check of an answer or of the story):
- *  - BY ANOTHER MODEL than the writer's is not sent while the gate counts an undelivered call or is not open, and is sent once when it
- *    cannot be delivered (`ProviderCallRequest.undeliveredOnce`). After one undelivered check the debate does not ask that model for
- *    such a check again: the next on the list checks, at last the writer's own model.
- *  - BY THE LAST ONE LEFT, which nobody stands behind (the writer's own model; another one while the writer's cannot be reached), keeps
- *    its one resend after a minute. The checks that fail in the same minute, in every debate, wait for that ONE resend. When it is not
- *    delivered either, that model is asked for no check until it answered a call. Neither the call nor the resend is sent when the gate
- *    counts so many that this one could close it.
+ *  - BY ANOTHER MODEL than the writer's is not sent while the gate counts an undelivered call or is not open.
+ *  - BY A MODEL SOMEBODY STILL STANDS BEHIND, the writer's own included, is sent once when it cannot be delivered
+ *    (`ProviderCallRequest.undeliveredOnce`). After one undelivered check the debate does not ask that model again: the next on the list
+ *    checks, at last the writer's own model.
+ *  - BY THE LAST ONE LEFT, which nobody stands behind, keeps its one resend after a minute. The checks that fail in the same minute, in
+ *    every debate, wait for that ONE resend. When it is not delivered either, that model is asked for no check until it answered a call.
+ *  - is not sent, first or again, when the gate counts so many that this one could close it.
  *  - leaves one by one for its debate, as the other companies' checks do (`callTurns`), so the news of a failure comes first.
  * Nothing changes for the debate's other calls: they only tell the book which model answered, and which could not be reached.
  * A check that is not sent ends as this AI's failure (`CHECK_NOT_SENT`): the next on the list is asked.
@@ -39,9 +39,17 @@ const STATE_ANSWER_MAX_AGE_MS = 1_100;
 /** How long a model that could not be reached is left out of the checks when nothing of it answers in between. */
 const UNREACHED_FOR_MS = 600_000;
 
+/** A call that checks somebody's words. */
+export interface OwnCheck {
+  /** The AI whose words it checks. */
+  readonly writerRef: string;
+  /** The writer's own model is asked last and nobody after it, whoever was not sent before it: the answers and the story. */
+  readonly writerIsLast: boolean;
+}
+
 /** One debate's checks by its own company. */
 export interface CompanyChecksOfDebate {
-  /** Whether a check by this AI would not be sent while somebody else is left to ask, as far as is known now. Never waits. */
+  /** Whether another model than the writer's would not be sent this check while somebody else is left, as far as is known now. Never waits. */
   passedOver(providerRef: string, writerRef: string): boolean;
   /** The AI's own gateway, guarded: asked last, when the call is about to leave. */
   guarded(providerRef: string, provider: ProviderGateway): ProviderGateway;
@@ -50,8 +58,8 @@ export interface CompanyChecksOfDebate {
 }
 
 export interface OwnCompanyChecks {
-  /** `writerOf`: the AI whose words this call checks, or null for a call that is no check. */
-  ofDebate(writerOf: (request: ProviderCallRequest) => string | null): CompanyChecksOfDebate;
+  /** `checkOf`: what this call checks, or null for a call that is no check. */
+  ofDebate(checkOf: (request: ProviderCallRequest) => OwnCheck | null): CompanyChecksOfDebate;
   /** A call of another company's AI could not be delivered: its gate may be this company's too. */
   undelivered(providerRef: string): void;
 }
@@ -84,20 +92,20 @@ export function createOwnCompanyChecks(input: Readonly<{
   const unreached = (model: string): boolean => now() - (unreachedAt.get(model) ?? Number.NEGATIVE_INFINITY) < UNREACHED_FOR_MS;
   const missed = (gate: string | null): void => { if (gate !== null) gateMissedAt.set(gate, now()); };
 
-  const ofDebate = (writerOf: (request: ProviderCallRequest) => string | null): CompanyChecksOfDebate => {
+  const ofDebate = (checkOf: (request: ProviderCallRequest) => OwnCheck | null): CompanyChecksOfDebate => {
     const turns = callTurns();
-    /** The models whose check of another model's words was not delivered: not asked for such a check again in this debate. */
+    /** The debate's own models, and those a check could not be delivered to while somebody else was left. */
+    const models = new Set<string>();
     const missedHere = new Set<string>();
-    const lastLeft = (providerRef: string, writerRef: string): boolean => {
-      const writersModel = subjectOf(writerRef).model;
-      return subjectOf(providerRef).model === writersModel || unreached(writersModel);
-    };
+    const out = (model: string): boolean => missedHere.has(model) || unreached(model);
     const passedOver = (providerRef: string, writerRef: string): boolean => {
       const { model } = subjectOf(providerRef);
-      return !lastLeft(providerRef, writerRef) && (missedHere.has(model) || unreached(model));
+      const writersModel = subjectOf(writerRef).model;
+      return model !== writersModel && !out(writersModel) && out(model);
     };
     const guarded = (providerRef: string, provider: ProviderGateway): ProviderGateway => {
       const { model, gate } = subjectOf(providerRef);
+      models.add(model);
       const send = async (request: ProviderCallRequest): Promise<ProviderCallResult> => {
         try {
           const result = await provider.call(request);
@@ -109,13 +117,19 @@ export function createOwnCompanyChecks(input: Readonly<{
           throw error;
         }
       };
-      const byAnotherModel = async (request: ProviderCallRequest, writerRef: string): Promise<ProviderCallResult> => {
+      const stateNow = (): Promise<PreviewGateState | null> => input.readGate(gate!).catch(() => null);
+      const couldCloseTheGate = async (): Promise<boolean> => ((await stateNow())?.counts.unsent_streak ?? 0) >= GATE_CLOSES_AT - 1;
+      const withSomebodyBehind = async (request: ProviderCallRequest, ownWords: boolean): Promise<ProviderCallResult> => {
         const assertAskable = (): void => {
-          if (passedOver(providerRef, writerRef) || now() - (gateMissedAt.get(gate!) ?? Number.NEGATIVE_INFINITY) < STATE_ANSWER_MAX_AGE_MS) throw notSent(providerRef);
+          if (out(model) || (!ownWords && now() - (gateMissedAt.get(gate!) ?? Number.NEGATIVE_INFINITY) < STATE_ANSWER_MAX_AGE_MS)) throw notSent(providerRef);
         };
         assertAskable();
-        const state = await input.readGate(gate!).catch(() => null);
-        if (state !== null && !gateTakesCalls(gate!, state)) throw notSent(providerRef);
+        if (ownWords) {
+          if (await couldCloseTheGate()) throw notSent(providerRef);
+        } else {
+          const state = await stateNow();
+          if (state !== null && !gateTakesCalls(gate!, state)) throw notSent(providerRef);
+        }
         assertAskable();
         try {
           return await send(request);
@@ -125,10 +139,6 @@ export function createOwnCompanyChecks(input: Readonly<{
         }
       };
       const byTheLastLeft = async (request: ProviderCallRequest): Promise<ProviderCallResult> => {
-        const couldCloseTheGate = async (): Promise<boolean> => {
-          const state = await input.readGate(gate!).catch(() => null);
-          return state !== null && state.counts.unsent_streak >= GATE_CLOSES_AT - 1;
-        };
         await resends.get(model);
         if (unreached(model) || await couldCloseTheGate()) throw notSent(providerRef);
         return send(request).catch(async (error: unknown) => {
@@ -152,12 +162,15 @@ export function createOwnCompanyChecks(input: Readonly<{
         });
       };
       return Object.freeze({ call: async (request: ProviderCallRequest): Promise<ProviderCallResult> => {
-        const writerRef = writerOf(request);
-        if (writerRef === null || gate === null) return send(request);
+        const check = checkOf(request);
+        if (check === null || gate === null) return send(request);
         const over = await turns.take(gate);
         const once = Object.freeze({ ...request, undeliveredOnce: true as const });
         try {
-          return await (lastLeft(providerRef, writerRef) ? byTheLastLeft(once) : byAnotherModel(once, writerRef));
+          const writersModel = subjectOf(check.writerRef).model;
+          const ownWords = model === writersModel;
+          const last = ownWords ? check.writerIsLast || ![...models].some((other) => other !== model && !out(other)) : out(writersModel);
+          return await (last ? byTheLastLeft(once) : withSomebodyBehind(once, ownWords));
         } finally {
           over();
         }
@@ -166,7 +179,7 @@ export function createOwnCompanyChecks(input: Readonly<{
     const inTurn = (providerRef: string, provider: ProviderGateway): ProviderGateway => Object.freeze({
       call: async (request: ProviderCallRequest): Promise<ProviderCallResult> => {
         const { gate } = subjectOf(providerRef);
-        if (gate !== null && writerOf(request) !== null) await turns.free(gate);
+        if (gate !== null && checkOf(request) !== null) await turns.free(gate);
         return provider.call(request);
       }
     });
