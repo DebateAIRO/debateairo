@@ -37,7 +37,7 @@ import {readConsumerRecoveryPolicy} from "@debateai/register";
 import {SendmailConsumerAccountSender} from "./mail-channel.js";
 import { ConsumerSecurityService } from "./consumer-security.js";
 import { PostgresConsumerSecurityRepository } from "@debateai/db";
-import { PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicTreeRepository, PostgresWebResearchedRepository, PostgresDigModelRepository, PostgresDigPicksRepository, PostgresInvestigationReportRepository, PostgresInvestigationRepository } from "@debateai/db";
+import { PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicTreeRepository, readPublicCards, PostgresWebResearchedRepository, PostgresDigModelRepository, PostgresDigPicksRepository, PostgresInvestigationReportRepository, PostgresInvestigationRepository } from "@debateai/db";
 import { PostgresDigCheckRunnerRepository } from "@debateai/db";
 import { expireHelpChats, PostgresHelpChatReadRepository, PostgresHelpChatRepository } from "@debateai/db";
 import { PostgresLateWorkMailRepository, PostgresLateWorkOwnerRepository, PostgresLateWorkRoomRepository, PostgresLateWorkStaffRepository, PostgresPublishWaitRepository } from "@debateai/db";
@@ -1576,6 +1576,7 @@ const publicationKeyCustody = publicationCipher === undefined || !publicationCus
         readUpdates: (publicationRef) => new PostgresPublicDebateRunnerRepository(pool).readPageUpdates(publicationRef),
         readReports: (publicationRef) => new PostgresPublicPageRepository(pool).readReports(publicationRef),
         readReportOutcomes: (publicationRef) => new PostgresPublicPageRepository(pool).readReportOutcomes(publicationRef),
+        readCards: (publicationRef) => readPublicCards(pool, publicationRef),
         readOverlay: (publicationRef) => new PostgresPublicReviewRepository(pool).readOverlay(publicationRef),
         isHeld: (publicationRef) => new PostgresPublicReviewRepository(pool).isHeld(publicationRef)
       },

@@ -4,7 +4,7 @@
 // added from. The card's text is the API's own read, never what the dig sent; it goes into the dig's copy only. Made-up words and ids.
 import { describe, expect, it } from "vitest";
 import { PublicDebateSchema, PublicMaterialSchema, type DigPick, type PublicDebate, type PublicDigParent } from "@debateai/contract";
-import type { PublicCardState } from "@debateai/db";
+import type { PublicCardTaken } from "@debateai/db";
 import { admitPublicDig, publicMaterialOf } from "../../apps/api/src/public-tree.js";
 import { seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 
@@ -16,8 +16,8 @@ const PAGE: PublicDebate = { ...(snapshot as PublicDebate),
 const WOULD_CHANGE = PAGE.story_short!.change.text.trim();
 const LEFT_OUT = "Would night trains help more than free fares?";
 
-/** The ports as the asks route gives them; `states` answers the card's state by its reference (FREE when not named). */
-function portsOf(page: PublicDebate, input: Readonly<{ states?: Readonly<Record<string, PublicCardState | null>>; leftOut?: Readonly<Record<string, string>> | "NONE" }> = {}) {
+/** The ports as the asks route gives them; `states` names the cards that are not free, by reference; null: the debate is not public. */
+function portsOf(page: PublicDebate, input: Readonly<{ states?: Readonly<Record<string, PublicCardTaken>> | null; leftOut?: Readonly<Record<string, string>> | "NONE" }> = {}) {
   const asked: string[] = [];
   return {
     asked,
@@ -25,7 +25,7 @@ function portsOf(page: PublicDebate, input: Readonly<{ states?: Readonly<Record<
       readPublicDebate: async () => page,
       tree: {
         readDigParent: async () => ({ root_run_id: ROOT, parent_run_id: ROOT, level: 1, writing: false }),
-        readCardState: async (_ref: string, positionRef: string) => { asked.push(positionRef); return input.states !== undefined && positionRef in input.states ? input.states[positionRef]! : "FREE"; }
+        readCards: async (ref: string) => { asked.push(ref); return input.states === null ? null : { taken: new Map(Object.entries(input.states ?? {})), arriving: new Set<string>(), joined: [] }; }
       },
       ...(input.leftOut === "NONE" ? {} : { leftOutText: async (place: string) => (input.leftOut === undefined || input.leftOut === "NONE" ? undefined : input.leftOut[place]) ?? null })
     }
@@ -90,12 +90,12 @@ describe("a dig on a card under a public debate's main question", () => {
     const taken = portsOf(PAGE, { states: { "added:w": "DIGGING", "added:o:0": "DUG" } });
     expect(await admitPublicDig({ parent: parentAt(["w"]), free: false }, taken.ports)).toEqual({ kind: "CARD_TAKEN", state: "DIGGING" });
     expect(await admitPublicDig({ parent: parentAt(["o:0"]), free: false }, taken.ports)).toEqual({ kind: "CARD_TAKEN", state: "DUG" });
-    expect(taken.asked).toEqual(["added:w", "added:o:0"]);
-    // Kept private or finally failed: the database answers FREE again.
-    expect(await admitPublicDig({ parent: parentAt(["w"]), free: false }, portsOf(PAGE, { states: { "added:w": "FREE" } }).ports))
+    expect(taken.asked).toEqual([PAGE.public_ref, PAGE.public_ref]);
+    // Kept private or finally failed: the database names the card no more.
+    expect(await admitPublicDig({ parent: parentAt(["w"]), free: false }, portsOf(PAGE, { states: { "added:o:0": "DUG" } }).ports))
       .toMatchObject({ kind: "ADMIT", positionRef: "added:w" });
     // A debate no longer public by then.
-    expect(await admitPublicDig({ parent: parentAt(["w"]), free: false }, portsOf(PAGE, { states: { "added:w": null } }).ports)).toEqual({ kind: "NOT_FOUND" });
+    expect(await admitPublicDig({ parent: parentAt(["w"]), free: false }, portsOf(PAGE, { states: null }).ports)).toEqual({ kind: "NOT_FOUND" });
   });
 
   it("a guessed path the page does not have still needs a path; the checks before stay first", async () => {

@@ -1,7 +1,9 @@
 import type { Pool } from "pg";
 
 /** A mark is a digest of rows, compared as a whole. It says THAT something moved, never what. */
-export type LivePublicMark = Readonly<{ publicationRef: string; state: "SHOWN" | "HELD"; mark: string }>;
+export type LivePublicMark = Readonly<{ publicationRef: string; state: "SHOWN" | "HELD"; mark: string;
+  /** 0286: which of its cards are being dug, a mark of its own: a page says it beside what the page's own mark covers. */
+  cards: string }>;
 export type LiveDebateMark = Readonly<{ ownerRef: string; runId: string; publicationRef: string | null; mark: string }>;
 export type LiveSession = Readonly<{ tokenHash: string; sessionId: string; userId: string; ownerRef: string; csrfTokenHash: string }>;
 
@@ -28,7 +30,7 @@ const joined = (names: readonly string[] = [], asked: string, keys: string): Rea
 };
 
 /**
- * The marks of 0276, read across accounts, so on the API's system login only. One statement for each kind, however many are asked at once.
+ * The marks of 0276, with 0286's of a public page's cards, read across accounts, so on the API's system login only. One statement for each kind, however many are asked at once.
  */
 export class PostgresLiveMarksRepository {
   readonly #list: string;
@@ -43,9 +45,10 @@ export class PostgresLiveMarksRepository {
   /** A row for each debate that is public now under that reference; the others are left out, all alike. */
   async publicMarks(publicationRefs: readonly string[]): Promise<readonly LivePublicMark[]> {
     if (publicationRefs.length === 0) return [];
-    const result = await this.pool.query<{ publication_ref: string; state: "SHOWN" | "HELD"; mark: string }>(
-      limited("SELECT publication_ref,state,mark FROM identity.read_live_public_marks($1::uuid[])", [[...publicationRefs]]));
-    return result.rows.map((row) => Object.freeze({ publicationRef: row.publication_ref, state: row.state, mark: row.mark }));
+    const result = await this.pool.query<{ publication_ref: string; state: "SHOWN" | "HELD"; mark: string; cards: string }>(
+      limited(`SELECT publication_ref,page.state,page.mark,cards.mark AS cards FROM identity.read_live_public_marks($1::uuid[]) AS page
+        JOIN identity.read_live_card_marks($1::uuid[]) AS cards USING (publication_ref)`, [[...publicationRefs]]));
+    return result.rows.map((row) => Object.freeze({ publicationRef: row.publication_ref, state: row.state, mark: row.mark, cards: row.cards }));
   }
 
   async ownMarks(ownerRefs: readonly string[]): Promise<ReadonlyMap<string, string>> {

@@ -37,7 +37,7 @@ import { RecoveryEmailError, type RecoveryEmailService } from "./recovery-email.
 import { moderationStatementsOf, type ModerationStatementPorts } from "./moderation-statements.js";
 import { pressPublicFlag, type PublicFlagPorts } from "./public-flag.js";
 import { ownVoteRefsOf, type PublicVotePorts } from "./public-vote.js";
-import type { OwnDigRefusal, OwnReportRefusal, PostgresPublicDebateRepository, PostgresPublicTreeRepository, PostgresReportMailWishRepository, ProfileSession, PublicContributionRead, PublicPageMark } from "@debateai/db";
+import type { OwnDigRefusal, OwnReportRefusal, PublicCardTaken, PostgresPublicDebateRepository, PostgresPublicTreeRepository, PostgresReportMailWishRepository, ProfileSession, PublicContributionRead, PublicPageMark } from "@debateai/db";
 import { reasonOfRecord, withRefusals } from "./refusal-reasons.js";
 import { readOwnDigCheck, sendDigVersion, type DigCheckRoutePorts } from "./dig-check.js";
 import { outsideRequestScope, runInRequestScope, setRequestCredential, PasskeyNotYetTrustedError } from "@debateai/db";
@@ -53,7 +53,7 @@ import {
 } from "./question-check/typed-texts.js";
 import { loadShippedDigFraming, shippedDigFraming } from "./question-check/dig-framing.js";
 import { questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
-import { admitPublicDig, ownerPublicChangesOf, joinPublicDigAtStart, pressPublicReport, publicDigStartKept, type PageAtAdmission, type PublicDigAdmission, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
+import { admitPublicDig, cardRefsOfDig, cardsOfDig, heldCardsOf, ownerPublicChangesOf, withoutCards, joinPublicDigAtStart, pressPublicReport, publicDigStartKept, type PageAtAdmission, type PublicDigAdmission, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
 import {
   hiddenCopyDigsOf, joinPrivateCopyAtStart, logHiddenDigUnread, privateCopyBriefScopeRead, privateCopyCheck, privateCopyDebateFrom, privateCopyDebateOf, privateCopyDelete,
   privateCopyDigsOf, privateCopyHeldParentRefusal, privateCopyListOf, privateCopyOwnDigOf, privateCopyOwnRowOf, privateCopyPageOf, privateCopyParentOf,
@@ -108,7 +108,11 @@ import {
   PublishWaitCancelledSchema,
   PublishWaitingSchema,
   RunVisibilitySchema,
+  LINKED_PUBLIC_CARDS_OFFERED,
   OwnerPublicChangesSchema,
+  READS_CARDS_QUERY,
+  publicAddedPathPlaceOf,
+  type OwnerPublicChanges,
   DIG_NOT_PUBLISHABLE,
   DigNotPublishableSchema,
   PublicDebateListSchema,
@@ -2259,6 +2263,8 @@ export interface ApiOptions {
   readonly digPicks?: DigPicksPort;
   /** Decision 13: digs and reports on a public debate, by anyone with credit (./public-tree.ts); absent: only the first snapshot is readable. */
   readonly publicTree?: PublicTreeOptions;
+  /** Whether a dig may be made of several linked cards of a public debate. Absent: the site's one switch (LINKED_PUBLIC_CARDS_OFFERED). */
+  readonly linkedPublicCards?: boolean;
   /**
    * A person's private copy of a public debate (0256, ./private-copy.ts): its switch, the person's doors and the reader of whether a run is
    * a dig on a copy. Absent or switched off: a dig asked to be kept private is refused (KEEP_PRIVATE_NOT_OFFERED), nothing of the copy is
@@ -4232,6 +4238,21 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     return { public_ref: tree.publication_ref, ...(tree.dig_update_id === null ? {} : { dig_ref: tree.dig_update_id }), places: ask.parent.places, mode: ask.parent.mode,
       ...(ask.parent.picks === undefined ? {} : { picks: ask.parent.picks }) };
   };
+  const linkedCards = options.linkedPublicCards ?? LINKED_PUBLIC_CARDS_OFFERED;
+  /**
+   * What a page's read says of the cards under its main question, for a page that says it reads them (`READS_CARDS_QUERY`): which are being dug
+   * now, and whether several may be linked. A page that does not say so gets the read without a member it would refuse.
+   */
+  const withCardsFor = async <T extends PublicDebate | OwnerPublicChanges>(request: Readonly<{ query: unknown }>, publicationRef: string, debate: PublicDebate, read: T): Promise<T> => {
+    if ((request.query as Readonly<Record<string, unknown>> | null)?.[READS_CARDS_QUERY] !== "1") return withoutCards(read);
+    const held = heldCardsOf(debate, await options.publications?.readPublicCards?.(publicationRef) ?? null);
+    return { ...read, ...(held === undefined ? {} : { held_cards: held }), ...(linkedCards ? { cards_link: true } : {}) };
+  };
+  /** One card adds one path: refused before anything is charged, while someone digs it or once its path was added; of several cards, which. */
+  const cardTakenAnswer = (state: PublicCardTaken, place?: string): Readonly<{ status: 409; body: Readonly<Record<string, unknown>> }> => {
+    const code = state === "DIGGING" ? "PUBLIC_DIG_CARD_DIGGING" : "PUBLIC_DIG_CARD_DUG";
+    return { status: 409, body: PublicDebateRefusedSchema.parse({ error: code, message: code, ...(place === undefined ? {} : { card: place }) }) };
+  };
   // V4 start step, Task 56: the refusal is answered as data (askAsOwner's, shared with the carry-on), never sent here.
   const publicDigRefusal = async (request: AskerOfRequest, parent: PublicDigParent,
     settings: Pick<AskRequest, "plan_tier" | "composition_budget_tier" | "depth_params" | "parent" | "public_parent">
@@ -4247,7 +4268,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       (await options.application.readRunAnswer(ownMap.parent_run_id, request.session, ownershipFor(request)))?.branches?.more.find((item) => item.more_id === place)?.question ?? null;
     let page: PublicDebate | null = null;
     const admission = await admitPublicDig({ parent, free: decided.settings.plan_tier === "free" },
-      { tree: store.tree, readPublicDebate: async (ref) => (page = await store.readPublicDebate(ref)), ...(leftOutText === undefined ? {} : { leftOutText }),
+      { tree: store.tree, linkedCards, readPublicDebate: async (ref) => (page = await store.readPublicDebate(ref)), ...(leftOutText === undefined ? {} : { leftOutText }),
         ...(options.publications?.isUnderReview === undefined ? {} : { isUnderReview: (ref: string) => options.publications!.isUnderReview!(ref) }) });
     switch (admission.kind) {
       case "ADMIT": {
@@ -4263,11 +4284,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       case "TOO_DEEP": return { refused: { status: 409, body: DigTooDeepSchema.parse({ error: DIG_TOO_DEEP, message: DIG_TOO_DEEP, level_max: DIG_LEVEL_MAX }) } };
       case "NEEDS_A_PATH": return { refused: { status: 400, body: PublicDebateRefusedSchema.parse({ error: "PUBLIC_DIG_NEEDS_A_PATH",
         message: admission.cause ?? "PUBLIC_DIG_NEEDS_A_PATH" }) } };
-      // One card adds one path: refused before anything is charged, while someone digs it or once its path was added.
-      case "CARD_TAKEN": {
-        const code = admission.state === "DIGGING" ? "PUBLIC_DIG_CARD_DIGGING" : "PUBLIC_DIG_CARD_DUG";
-        return { refused: { status: 409, body: PublicDebateRefusedSchema.parse({ error: code, message: code }) } };
-      }
+      case "CARD_TAKEN": return { refused: cardTakenAnswer(admission.state, admission.place) };
       case "MALFORMED": return { refused: admission.reason === "FREE_PICKS_OVER"
         ? { status: 400, body: DigFreePicksMaxSchema.parse({ error: DIG_FREE_PICKS_MAX, message: DIG_FREE_PICKS_MAX, picks_max: FREE_DIG_PICKS_MAX }) }
         : { status: 400, body: DigPicksOnePathSchema.parse({ error: DIG_PICKS_ONE_PATH, message: DIG_PICKS_ONE_PATH }) } };
@@ -4630,7 +4647,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         const counted = await Promise.resolve().then(() => publications.readVoteCount?.(publicationRef.data) ?? null)
           .catch(() => null);
         const shown = typeof counted === "number" && Number.isSafeInteger(counted) && counted >= 0;
-        return reply.send(PublicDebateSchema.parse(shown ? { ...debate, vote_count: counted } : debate));
+        return reply.send(PublicDebateSchema.parse({ ...(await withCardsFor(request, publicationRef.data, debate, debate)), ...(shown ? { vote_count: counted } : {}) }));
       }
       // Decision 33: hidden under review. Gone for now, no-store, and nothing of it: the page says one plain line. Whether it is may not be
       // readable for the moment: then nothing is said of the debate, the same for every address that shows none.
@@ -5253,19 +5270,26 @@ export function buildApi(options: ApiOptions): FastifyInstance {
    * `public_dig_not_joined` included) or REFUSED (the route's refusal; `body.error` is its code). `extras.principal` is set only by
    * the carry-on ports (a server principal's carry-on dig); `extras.savedQuestionId` only by the route.
    */
-  type AskReservation = { held: Readonly<{ ports: PrivateCopyPorts; ownerRef: string; id: string }> | null };
+  type AskReservation = { held: Readonly<{ ports: PrivateCopyPorts; ownerRef: string; id: string }> | null;
+    /** The cards of a public debate this Start holds for the run it makes, until its dig has joined with them. */
+    cards: Readonly<{ tree: PublicTreeOptions["tree"]; ownerRef: string; runId: string }> | null };
   /**
    * A dig kept private reserves its place on the person's copy before the question check; from then until its run is made, every way out of
    * Start (a refusal, a throw anywhere) gives the reservation back, awaited, so the copy's Delete never waits for a dig that was not started.
    * A give-back that fails is logged with its code (the reservation then holds the Delete back for an hour at most). Once the run is made
-   * the reservation is the join's, and is never given back.
+   * the reservation is the join's, and is never given back. The cards of a public debate are held the same way, and given back whenever the
+   * dig did not join; a give-back that fails is logged, and the hold then ends by itself within minutes.
    */
   const askAsOwner = async (asker: AskAsker, ask: AskRequest, extras: Readonly<{ savedQuestionId?: string; digBriefRef?: string; readsTypedTexts?: true;
     principal?: Pick<Extract<AskPrincipal, { kind: "server" }>, "carryOn"> }> = {}): Promise<AskAsOwnerOutcome> => {
-    const reservation: AskReservation = { held: null };
+    const reservation: AskReservation = { held: null, cards: null };
     try {
       return await askAsOwnerHolding(asker, ask, extras, reservation);
     } finally {
+      const cards = reservation.cards;
+      if (cards !== null) await cards.tree.releaseCards(cards.ownerRef, cards.runId).catch((error: unknown) => {
+        console.error(JSON.stringify(Object.freeze({ event: "api.public_cards.not_released", run_id: cards.runId, diagnostic: apiOperationalErrorDiagnostic(error) })));
+      });
       const unused = reservation.held;
       reservation.held = null;
       if (unused !== null) {
@@ -5379,6 +5403,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         return refusedWith(tooDeep ? privateCopyRefusedAnswer("KEEP_PRIVATE_TOO_DEEP") : refused.refused);
       }
       publicAdmission = refused.admission;
+      // A private copy keeps, and reads again, one card of a dig: several linked are not kept on one.
+      if (keepPrivate && publicAdmission.card?.linked !== undefined) {
+        return refusedWith({ status: 400, body: PublicDebateRefusedSchema.parse({ error: "PUBLIC_DIG_NEEDS_A_PATH", message: "PUBLIC_DIG_NEEDS_A_PATH" }) });
+      }
       pageAtAdmission = mark === null || refused.page === null ? null : Object.freeze({ page: refused.page, mark });
       if (keepPrivate && owner !== null) {
         // A place a public dig found is named by the page's public reference of that dig, as the page and the admission name it; the copy's
@@ -5533,8 +5561,13 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       // A suggestion is compared with the one the server stored: on the person's own map, their debate's answer (which they may read); on
       // someone else's page, the suggestions that public page offers, word for word. A suggestion the server holds nowhere counts as typed.
       const ownParent = ask.parent;
-      const storedSuggestions = await storedSuggestionsOfPublicDig(publicAdmission.picks, ownParent === undefined ? { pageSuggestions: debate.suggestions }
+      const suggestions = await storedSuggestionsOfPublicDig(publicAdmission.picks, ownParent === undefined ? { pageSuggestions: debate.suggestions }
         : { ownSuggestionText: (suggestionId) => digSuggestionText(owner.ownerRef, ownParent.parent_run_id, suggestionId) });
+      const cards = publicAdmission.card === undefined ? [] : cardsOfDig(publicAdmission.card);
+      // A linked card is sent as a pick on the card itself, under its place: its words are then the page's, as admission read them.
+      const cardWordsOf = (pick: DigPick): string | undefined => cards.length < 2 || pick.suggestion_id !== pick.place ? undefined
+        : cards.find((card) => card.place === pick.place)?.text;
+      const storedSuggestions = suggestions.map((suggestion, at) => cardWordsOf(publicAdmission.picks[at]!) ?? suggestion);
       const asStored = (pick: DigPick, at: number): boolean => pickAsStored(pick, storedSuggestions[at] ?? null);
       const paths = ask.start_paths === undefined ? null : start?.verified?.paths ?? null;
       // The dig's question line: the lines the server can prove are not the person's go as context (the brief it signed for this person,
@@ -5552,7 +5585,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       // Only the texts a person reads on the page prove anything: never its ids, dates, numbers or links. The dug card and the picks taken as
       // stored are the page's own words whatever their shape (a one-word suggestion is still one).
       const proven = eitherProven(provenTextsOf(debate.texts, true),
-        provenTextsOf([...(publicAdmission.card === undefined ? [] : [publicAdmission.card.text]), ...publicAdmission.picks.filter(asStored).map((pick) => pick.text)]));
+        provenTextsOf([...cards.map((card) => card.text), ...publicAdmission.picks.filter(asStored).map((pick) => pick.text)]));
       // A line that is a typed pick or path, whole, is that text's own judging; never a line of one on its own (the words sent decide nothing).
       const typedWords = provenTextsOf([...publicAdmission.picks.filter((pick, at) => !asStored(pick, at)).map((pick) => pick.text),
         ...(paths ?? []).flatMap((path) => path.ownWords)].map((text) => text.replace(/\s+/gu, " ").trim()));
@@ -5563,7 +5596,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         storedSuggestions,
         paths,
         question: question.typed,
-        context: [...(publicAdmission.card === undefined ? [] : [publicAdmission.card.text]), ...debate.question, ...question.known]
+        context: [...cards.map((card) => card.text), ...debate.question, ...question.known]
       });
       // Start's decision for the one check after the dig, kept with it at the join: made apart from what the check before Start reads, and
       // stricter. The question counts as not typed only when it is exactly the one the server builds itself from a brief written from the
@@ -5583,7 +5616,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         picks: publicAdmission.picks, pageSuggestions: debate.suggestionsById,
         questionIsServers: isServersDigQuestion({ questionLine: ask.question_line, pageQuestion: debate.question[0] ?? "", slots, hashOf: briefLineHash }),
         purposeLinesSent: ask.purpose_lines !== undefined, startCheckSent: ask.start_check !== undefined, startPathsSent: ask.start_paths !== undefined,
-        startPathsOfBrief, paths, cardPlace: publicAdmission.card?.place ?? null,
+        startPathsOfBrief, paths, cardPlace: publicAdmission.card?.place ?? null, cardsLinked: cards.length > 1,
         members: { decisionScope: ask.decision_scope, tierProvenanceRef: ask.tier_provenance_ref, steeringPresets: ask.steering_presets,
           steeringAnnotations: ask.steering_annotations },
         judgeTyped: judged.forJudge.typed.length
@@ -5623,8 +5656,20 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       : Object.freeze({ kind: "server" as const, userId: owner.userId, ownerRef: owner.ownerRef, ...extras.principal });
     // A dig's level, and a reserved dig's run id, come fifth, after the hand-over (undefined in its place when there is none); an ask that is
     // no dig is submitted as before.
-    const admittedTail = digLevel === undefined && heldRunId === undefined ? undefined
-      : Object.freeze({ ...(digLevel === undefined ? {} : { digLevel }), ...(heldRunId === undefined ? {} : { runId: heldRunId }) });
+    // A dig on cards of a public debate takes them all now, right before its run is made and charged: of two people who press in the same
+    // instant one has the cards, and the other is told, and pays nothing.
+    if (publicAdmission?.card !== undefined && held === null && owner !== null && options.publicTree !== undefined) {
+      const { tree } = options.publicTree;
+      const cards = cardsOfDig(publicAdmission.card);
+      const runId = randomUUID();
+      const taken = await tree.holdCards({ ownerRef: owner.ownerRef, publicationRef: publicAdmission.publicationRef, runId, positionRefs: cardRefsOfDig(publicAdmission.card) });
+      if (taken.outcome === "CARD_TAKEN") return refusedWith(cardTakenAnswer(taken.state, cards.length === 1 ? undefined : publicAddedPathPlaceOf(taken.cardRef) ?? undefined));
+      if (taken.outcome === "NOT_PUBLIC") return refusedWith({ status: 404, body: PublicDigNotFoundSchema.parse({ error: "RUN_NOT_FOUND", message: "PUBLIC_DIG_NOT_PUBLIC" }) });
+      reservation.cards = Object.freeze({ tree, ownerRef: owner.ownerRef, runId });
+    }
+    const chosenRunId = heldRunId ?? reservation.cards?.runId;
+    const admittedTail = digLevel === undefined && chosenRunId === undefined ? undefined
+      : Object.freeze({ ...(digLevel === undefined ? {} : { digLevel }), ...(chosenRunId === undefined ? {} : { runId: chosenRunId }) });
     const tail = (admittedTail === undefined ? handOver : [handOver[0], admittedTail]) as
       readonly [startHandOver?: AskStartHandOver, admitted?: Readonly<{ digLevel?: number; runId?: string }>];
     const submitted = await options.application.submit(ask, request.session, principal, ...tail);
@@ -5706,6 +5751,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       // A join admitted a moment ago is refused now only by a race (the page or its root made private meanwhile, a climb past level 10) or a store that failed in between, and that
       // can only be said plainly: the debate runs as the person's own, a dig all the same by its row above, and the page is left alone.
       if (joined !== "JOINED" && joined !== "ALREADY") return Object.freeze({ kind: "ACCEPTED", status: 202, body: { ...accepted, public_dig_not_joined: true } });
+      reservation.cards = null;
     }
     // Decision 13: the page showed the Free notice, on the Free plan: this debate goes public when finished, after the AI check. A dig is a contribution instead; a paid plan's flag means nothing.
     // V4 start step, Task 36: the plan the lock decided, when it did (no second call).
@@ -6965,7 +7011,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         : await readPublicDebateNow(options.publications, visibility.public_ref);
       if (debate === "UNAVAILABLE") return publicDebateUnavailable(reply);
       if (debate === null) return reply.status(404).send({ error: "DEBATE_NOT_FOUND" });
-      return reply.header("Cache-Control", "no-store").send(OwnerPublicChangesSchema.parse(ownerPublicChangesOf(debate)));
+      return reply.header("Cache-Control", "no-store").send(OwnerPublicChangesSchema.parse(
+        await withCardsFor(request, visibility.public_ref!, debate, ownerPublicChangesOf(debate))));
     }
   );
   api.get<{ Params: { id: string } }>("/v1/runs/:id/answer", routePolicy("GET /v1/runs/{id}/answer"), async (request, reply) => {

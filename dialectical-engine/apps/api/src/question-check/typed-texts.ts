@@ -339,6 +339,8 @@ export function publicDigStartDecision(input: Readonly<{
   startPathsOfBrief: boolean;
   paths: readonly TypedPath[] | null;
   cardPlace: string | null;
+  /** The dig puts several cards together: which ones is the person's own thought, so it is never a dig where nothing was typed. */
+  cardsLinked?: boolean;
   members: Readonly<{ decisionScope: string; tierProvenanceRef: string; steeringPresets: readonly string[]; steeringAnnotations: readonly string[] }>;
   judgeTyped: number;
 }>): Readonly<{ picks: readonly PublicDigPickKept[]; nothingTyped: boolean }> {
@@ -353,7 +355,7 @@ export function publicDigStartDecision(input: Readonly<{
   const card = input.cardPlace === null || input.cardPlace === "w" || input.cardPlace.startsWith("o:");
   const members = input.members.decisionScope === PAGE_ASK_DEFAULTS.decisionScope && PAGE_ASK_DEFAULTS.tierProvenanceRefs.includes(input.members.tierProvenanceRef)
     && input.members.steeringPresets.length === 0 && input.members.steeringAnnotations.length === 0;
-  const nothingTyped = picks.every((pick) => pick.asOffered) && input.questionIsServers && !input.purposeLinesSent && !input.startCheckSent
+  const nothingTyped = input.cardsLinked !== true && picks.every((pick) => pick.asOffered) && input.questionIsServers && !input.purposeLinesSent && !input.startCheckSent
     && !pathsOwn && card && members && input.judgeTyped === 0;
   return Object.freeze({ picks: Object.freeze(picks), nothingTyped });
 }

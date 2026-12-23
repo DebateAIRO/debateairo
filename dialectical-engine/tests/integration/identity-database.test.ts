@@ -136,6 +136,8 @@ describe("S2 identity schema on real PostgreSQL", () => {
       "private_erasure_audit_binding",
       // 0171 (the security review, F4a): the forget scopes, one row while a definer's deletes run under an append-only guard.
       "private_forget_scope",
+      // 0286: the cards a Start holds until its dig has joined, and the other cards of a dig made of several.
+      "public_card_hold", "public_dig_also_card",
       // 0137 public debates: the public debates' contributions, updates and report charges. 0147 the public tree: the sealed copy, a dig's paths, the
       // AI check's pass, the climb's end, the answer's versions, a report and its copy, the skipped texts.
       "public_answer_update",

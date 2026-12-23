@@ -92,6 +92,13 @@ describe("Start's decision on what was typed, kept with the dig", () => {
     pageSuggestions: page, questionIsServers: true, purposeLinesSent: false, startCheckSent: false, startPathsSent: false, startPathsOfBrief: false, paths: null, cardPlace: null,
     members: MEMBERS, judgeTyped: 0, ...more });
 
+  it("several cards a person put together are their own thought: never a dig where nothing was typed, even when every word is the page's", () => {
+    expect(decide([]).nothingTyped).toBe(true);
+    expect(decide([], { cardPlace: "w" }).nothingTyped).toBe(true);
+    expect(decide([], { cardPlace: "w", cardsLinked: false }).nothingTyped).toBe(true);
+    expect(decide([], { cardPlace: "w", cardsLinked: true }).nothingTyped).toBe(false);
+  });
+
   it("the question the server builds itself from the brief is not typed; answers and the note may be left out, never moved, repeated or added to", () => {
     expect(isServers(servers)).toBe(true);
     expect(isServers(`${BRIEF.goal_question}\n\n“${PAGE_Q}”\n${BRIEF.note_for_debaters}`)).toBe(true);

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { DIG_RESULT_LIMITS, DigResultFields, DigResultSchema, OpenNowSchema } from "./dig-result.js";
-import { MENU_PATH_REF_PATTERN, READING_LEVELS } from "@debateai/kernel";
+import { MENU_PATH_REF_PATTERN, READING_LEVELS, START_STEP_LIMITS } from "@debateai/kernel";
 import { ACCOUNT_MEMORY_LIMITS, DigLinkModeSchema, DigLinkPlaceSchema, DigLinkRecordSchema } from "./account-memory.js";
 import { PublicDigCallsSchema } from "./call-counts.js";
 import { CatalogLocaleCodeSchema } from "./locale.js";
@@ -162,6 +162,31 @@ export function publicAddedPathPlaceOf(ref: string): string | null {
 export function isPublicAddedPathRef(ref: string): boolean {
   return publicAddedPathPlaceOf(ref) !== null;
 }
+
+/**
+ * CARDS UNDER THE MAIN QUESTION OF A PUBLIC DEBATE, as a page reads them. Only a request that says it reads them (`READS_CARDS_QUERY`) gets
+ * these members: a page of a release before them parses its reads strictly, and one unknown member would make its whole read fail.
+ *  - `held_cards`: the places of the cards somebody is digging now, or whose path is about to reach the page. Never who, never how many people.
+ *    A card in it cannot be dug: Start refuses it, so its button rests. Absent: the states could not be read just now, and nothing is claimed.
+ *  - `joined_cards`: on a path one dig added from several cards the person linked: the places of all of them, the card that names the path
+ *    first. Absent: a path from one card.
+ *  - `cards_link`: true while two to `LINKED_PUBLIC_CARDS_MAX` of these cards may be linked into one dig. Absent: not offered.
+ */
+export const READS_CARDS_QUERY = "reads_cards" as const;
+/** Two to this many cards in one dig: what one path holds of a person's picks (START_STEP_LIMITS). */
+export const LINKED_PUBLIC_CARDS_MAX = START_STEP_LIMITS.ownWordsAndPicksPerPathMax;
+/**
+ * THE ONE SWITCH of linked cards. False: a dig that names several cards under the main question of a public debate is refused as one was
+ * before they could be linked, and no page is told that they can be. It goes to true only once no release from before linked cards serves
+ * beside this one: such a release does not see the second card of a running linked dig, and would let someone dig it.
+ */
+export const LINKED_PUBLIC_CARDS_OFFERED: boolean = false;
+export const PublicCardPlaceSchema = z.string().max(160).refine((place) => publicAddedPathRefOf(place) !== null, { message: "a card under the main question" });
+const JoinedCardsSchema = z.array(PublicCardPlaceSchema).min(2).max(LINKED_PUBLIC_CARDS_MAX);
+export const PublicCardsFields = {
+  held_cards: z.array(PublicCardPlaceSchema).max(DIG_RESULT_LIMITS.openNowMax).optional(),
+  cards_link: z.literal(true).optional()
+};
 
 /** How much of a page was read: the whole text, only a preview (Perplexity's short text), or an abstract page. */
 export const WEB_READ_DEPTHS = ["WHOLE", "PREVIEW_ONLY", "ABSTRACT_ONLY"] as const;
@@ -1674,6 +1699,8 @@ export const PublicContributionSchema = z.object({
   // Migration 0260: a dig's own rewrite whose second AI could never be asked (our own size line kept the call from being sent), served
   // with no check and then passed by the publication check: the page says "A second AI could not check this answer." Absent: checked.
   not_checked: z.literal(true).optional(),
+  // The cards under the main question this dig put together into the path it added (`joined_cards`, above). Only on `added_path`.
+  joined_cards: JoinedCardsSchema.optional(),
   // This contribution added its path to the page: a dig on a card under the main question, the first on that card (its reference names
   // the card, PUBLIC_ADDED_PATH_PREFIX). Later contributions on the same path change it as on any other. Absent: an existing path.
   added_path: z.literal(true).optional(),
@@ -1726,6 +1753,7 @@ export const OwnerPublicChangesSchema = z.object({
     fate: StoryFateSchema,
     added_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u),
     added_by: z.string().trim().min(1).nullable(),
+    joined_cards: JoinedCardsSchema.optional(),
     // What the dig that added it gave back (./dig-result.ts): the word that stands where the card stood, what it settled and the
     // narrower point it left open. Absent: added before these were kept.
     ...DigResultFields
@@ -1733,7 +1761,8 @@ export const OwnerPublicChangesSchema = z.object({
   report_older: z.literal(true).optional(),
   // What would change the answer now on the page (./dig-result.ts `openNowOf`): the narrower points the digs left open and the cards no
   // dig took. Absent: nothing to say beyond the first answer (no dig gave back anything yet).
-  open_now: OpenNowSchema.optional()
+  open_now: OpenNowSchema.optional(),
+  ...PublicCardsFields
 }).strict();
 export type OwnerPublicChanges = z.infer<typeof OwnerPublicChangesSchema>;
 
@@ -1820,7 +1849,10 @@ export const PublicMaterialSchema = z.object({
    * owner's own list (a path left out before Start), never from what the dig sent. The new path is written from it. A runner of a release
    * before this member cannot read such a copy and leaves the dig for a runner that can.
    */
-  card: z.object({ place: z.string().min(1).max(160), text: MaterialTextSchema }).strict().optional()
+  card: z.object({ place: z.string().min(1).max(160), text: MaterialTextSchema,
+    /** Only on a dig of several linked cards: the others, in their fixed order. The new path is written from all of them. */
+    linked: z.array(z.object({ place: z.string().min(1).max(160), text: MaterialTextSchema }).strict()).min(1).max(LINKED_PUBLIC_CARDS_MAX - 1).optional()
+  }).strict().optional()
 }).strict();
 export type PublicMaterial = z.infer<typeof PublicMaterialSchema>;
 export type PublicMaterialPath = z.infer<typeof PublicMaterialPathSchema>;
@@ -1874,7 +1906,9 @@ export const PublicDebateRefusedSchema = z.object({
   // the page (or about to be), so the path is what can be dug.
   error: z.enum(["PUBLIC_DEBATE_ONGOING", "PUBLIC_DEBATE_NO_CARRIER", "PUBLIC_DEBATE_WAITS_FOR_RESET", "PUBLIC_DEBATE_REPORT_WRITING", "PUBLIC_DIG_NEEDS_A_PATH",
     "PUBLIC_DIG_CARD_DIGGING", "PUBLIC_DIG_CARD_DUG"]),
-  message: z.string()
+  message: z.string(),
+  /** Which of the linked cards is not free, by its place. Only on the refusal of a dig that named several, which no older page sends. */
+  card: PublicCardPlaceSchema.optional()
 }).strict();
 export type PublicDebateRefused = z.infer<typeof PublicDebateRefusedSchema>;
 /**

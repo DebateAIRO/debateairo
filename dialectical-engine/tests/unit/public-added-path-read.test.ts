@@ -172,7 +172,7 @@ describe("the runner's copy and a later dig", () => {
 
   it("admits a later dig on the added path; the card it was dug from is taken, its path dug instead", async () => {
     const ports = { readPublicDebate: async () => page, tree: { readDigParent: async () => ({ root_run_id: id(90), parent_run_id: id(90), level: 0, writing: false }),
-      readCardState: async () => "DUG" as const } };
+      readCards: async () => ({ taken: new Map([["added:w", "DUG" as const]]), arriving: new Set<string>(), joined: [] }) } };
     const pick = (place: string) => [{ kind: "OWN_VIEW" as const, suggestion_id: null, place, text: "My view." }];
     const onPath = await admitPublicDig({ parent: { public_ref: page.public_ref, places: [`path:${ADDED}`], mode: "quick", picks: pick(`path:${ADDED}`) }, free: true }, ports);
     expect(onPath).toMatchObject({ kind: "ADMIT", positionRef: ADDED });

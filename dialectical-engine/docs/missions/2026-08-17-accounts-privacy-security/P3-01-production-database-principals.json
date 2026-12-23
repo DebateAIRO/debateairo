@@ -4672,6 +4672,29 @@
       "grants": [
         "EXECUTE ON FUNCTION identity.read_live_sessions(text[])"
       ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0286_linked_public_cards.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.hold_public_cards(uuid,uuid,uuid,text[])",
+        "EXECUTE ON FUNCTION identity.join_public_cards(uuid,uuid,uuid,uuid,text[])",
+        "EXECUTE ON FUNCTION identity.release_public_cards(uuid,uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_runtime",
+      "source": "migrations/0286_linked_public_cards.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.read_public_cards(uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0286_linked_public_cards.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.read_live_card_marks(uuid[])"
+      ]
     }
   ],
   "privilegeRevocations": [

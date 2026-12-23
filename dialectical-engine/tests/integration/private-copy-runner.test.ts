@@ -300,7 +300,7 @@ async function everythingShared(debate: Debate): Promise<string> {
     page: await page(debate.ref),
     list: await rowsOf("SELECT * FROM serve.read_public_listing(500,0)", []),
     ongoing: await rowsOf("SELECT identity.public_tree_ongoing($1) AS ongoing", [debate.ref]),
-    cards: [await new PostgresPublicTreeRepository(api).readCardState(debate.ref, publicAddedPathRefOf("w")!), await new PostgresPublicTreeRepository(api).readCardState(debate.ref, debate.position)],
+    cards: [await rowsOf("SELECT identity.read_public_card_state($1,$2) AS state", [debate.ref, publicAddedPathRefOf("w")!]), await rowsOf("SELECT identity.read_public_cards($1) AS cards", [debate.ref])],
     turns: await rowsOf(`SELECT * FROM identity.path_update_turn WHERE parent_run_id = $2 OR run_id IN ${copyDigs} ORDER BY update_id`, [debate.ref, debate.root]),
     rows: await rowsOf(`SELECT update_id, run_id, outcome FROM identity.path_update WHERE parent_run_id = $2 OR run_id IN ${copyDigs} ORDER BY update_id`, [debate.ref, debate.root]),
     pageRows: await rowsOf("SELECT update_seq, update_id, kind, dig_run_id FROM identity.public_debate_update WHERE publication_ref = $1 ORDER BY update_seq", [debate.ref]),

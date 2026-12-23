@@ -33,11 +33,30 @@ export const PUBLIC_REPORT_CARRIER_MARK = "public_report_carrier" as const;
 export type PublicDigParentRead = Readonly<{ root_run_id: string; parent_run_id: string; level: number; writing: boolean }>;
 export type PublicTreeJoinOutcome = "JOINED" | "ALREADY" | "NOT_OWNED" | "NOT_PUBLIC" | "PARENT_PRIVATE" | "CONFLICT" | "TOO_DEEP";
 /**
- * 0202: a card under a public debate's main question. FREE: nobody digs it and the page shows no path added from it; DIGGING: a dig on it
- * has no decided result yet; DUG: a dig on it was allowed and its path is on the page, or about to be (its copy not written yet, and not
+ * 0202 and 0286: a card under a public debate's main question that is not free. DIGGING: a dig on it, alone or with other cards, has no decided
+ * result yet, or a Start holds it; DUG: a dig on it was allowed and its path is on the page, or about to be (its copy not written yet, and not
  * given up on).
  */
-export type PublicCardState = "FREE" | "DIGGING" | "DUG";
+export type PublicCardTaken = "DIGGING" | "DUG";
+/**
+ * 0286: what is known of a public debate's cards, by their paths' references. `taken`: the state of every card that is not free. `arriving`:
+ * the DUG ones whose path is not on the page yet. `joined`: the cards of each path one dig made of several, the one that names it first.
+ */
+export type PublicCardsRead = Readonly<{ taken: ReadonlyMap<string, PublicCardTaken>; arriving: ReadonlySet<string>; joined: readonly (readonly string[])[] }>;
+export type PublicCardsHold = Readonly<{ outcome: "HELD" }> | Readonly<{ outcome: "NOT_PUBLIC" }>
+  | Readonly<{ outcome: "CARD_TAKEN"; cardRef: string; state: PublicCardTaken }>;
+
+/**
+ * 0286: every card of a public debate that is not free, and which paths came from several; null when the debate is not public now. On
+ * debateai_runtime, as the public page's own readers, so on any login of the API.
+ */
+export async function readPublicCards(pool: Executor, publicationRef: string): Promise<PublicCardsRead | null> {
+  type Read = Readonly<{ cards: readonly Readonly<{ card: string; state: "DIGGING" | "ARRIVING" | "DUG" }>[]; joined: readonly (readonly string[])[] }>;
+  const read = (await pool.query<{ cards: Read | null }>("SELECT identity.read_public_cards($1) AS cards", [publicationRef])).rows[0]?.cards ?? null;
+  return read === null ? null : Object.freeze({
+    taken: new Map(read.cards.map((one) => [one.card, one.state === "DIGGING" ? "DIGGING" as const : "DUG" as const])),
+    arriving: new Set(read.cards.filter((one) => one.state === "ARRIVING").map((one) => one.card)), joined: read.joined });
+}
 export type PublicReportOpened = Readonly<{
   outcome: "OPENED" | "WRITING" | "ONGOING" | "NOT_PUBLIC" | "NO_CARRIER"; reportId: string | null; reportVersion: number | null; carrierRunId: string | null;
 }>;
@@ -78,9 +97,36 @@ export class PostgresPublicTreeRepository {
     return Object.freeze({ outcome: row.outcome, digLevel: row.dig_level });
   }
 
-  /** 0202: whether a card under the debate's main question may be dug; null when the debate is not public now or the reference names no card. */
-  async readCardState(publicationRef: string, positionRef: string): Promise<PublicCardState | null> {
-    return (await this.pool.query<{ state: PublicCardState | null }>("SELECT identity.read_public_card_state($1,$2) AS state", [publicationRef, positionRef])).rows[0]?.state ?? null;
+  /** 0286: which cards under the debate's main question are not free (`readPublicCards`). */
+  async readCards(publicationRef: string): Promise<PublicCardsRead | null> {
+    return readPublicCards(this.pool, publicationRef);
+  }
+
+  /**
+   * 0286: takes every card a dig is about for the run Start makes next (`runId`, chosen here), or none: the first that is not free, with why.
+   * Two Starts in the same instant: one has the cards and the other is told. Given back by `releaseCards`, or by the dig's own join.
+   */
+  async holdCards(input: Readonly<{ ownerRef: string; publicationRef: string; runId: string; positionRefs: readonly string[] }>): Promise<PublicCardsHold> {
+    const row = (await this.pool.query<{ outcome: PublicCardsHold["outcome"]; card_ref: string | null; card_state: PublicCardTaken | null }>(
+      "SELECT outcome,card_ref,card_state FROM identity.hold_public_cards($1,$2,$3,$4::text[])",
+      [input.ownerRef, input.publicationRef, input.runId, [...input.positionRefs]])).rows[0]!;
+    if (row.outcome !== "CARD_TAKEN") return Object.freeze({ outcome: row.outcome });
+    if (row.card_ref === null || row.card_state === null) throw new Error("PUBLIC_CARD_TAKEN_UNNAMED");
+    return Object.freeze({ outcome: row.outcome, cardRef: row.card_ref, state: row.card_state });
+  }
+
+  /** 0286: `join` of a dig on one or several cards, all of them recorded with it, the first naming its path. CARD_TAKEN: no hold, and one is not free. */
+  async joinCards(input: Readonly<{ ownerRef: string; publicationRef: string; parentRunId: string; childRunId: string; positionRefs: readonly string[] }>):
+    Promise<Readonly<{ outcome: PublicTreeJoinOutcome | "CARD_TAKEN"; digLevel: number | null }>> {
+    const row = (await this.pool.query<{ outcome: PublicTreeJoinOutcome | "CARD_TAKEN"; dig_level: number | null }>(
+      "SELECT outcome,dig_level FROM identity.join_public_cards($1,$2,$3,$4,$5::text[])",
+      [input.ownerRef, input.publicationRef, input.parentRunId, input.childRunId, [...input.positionRefs]])).rows[0]!;
+    return Object.freeze({ outcome: row.outcome, digLevel: row.dig_level });
+  }
+
+  /** 0286: a Start that made no contribution gives its cards back. */
+  async releaseCards(ownerRef: string, runId: string): Promise<"RELEASED" | "NONE"> {
+    return (await this.pool.query<{ outcome: "RELEASED" | "NONE" }>("SELECT identity.release_public_cards($1,$2) AS outcome", [ownerRef, runId])).rows[0]!.outcome;
   }
 
   /**
