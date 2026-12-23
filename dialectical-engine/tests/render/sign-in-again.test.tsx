@@ -17,6 +17,7 @@ import { CodesCardLater } from "../../apps/ui/components/auth/CodesCardLater.js"
 import { announceSessionChange } from "../../apps/ui/components/support/sessionChange.js";
 import { V4DeletePrivate } from "../../apps/ui/components/v4/V4DeletePrivate.js";
 import { V4DigCheck } from "../../apps/ui/components/v4/V4DigCheck.js";
+import { V4PublicFlag } from "../../apps/ui/components/v4/V4PublicFlag.js";
 import { V4MakePublic } from "../../apps/ui/components/v4/V4MakePublic.js";
 import { V4PrivateCopyDelete } from "../../apps/ui/components/v4/V4PrivateCopyDelete.js";
 import { codesCardDue, codesCardOwed } from "../../apps/ui/lib/codesCardLater.js";
@@ -644,6 +645,43 @@ describe("a dig's words", () => {
     await press("[data-dig-check-send]");
     expect(JSON.stringify({ ...window.sessionStorage, ...window.localStorage })).not.toContain("bus runs emptier");
     expect(document.querySelector<HTMLAnchorElement>("[data-sign-in-again-page]")!.href).not.toContain("bus");
+  });
+});
+
+describe("a report about a public debate", () => {
+  const CLAIM = "The main answer names a person who asked not to be named.";
+  const showForm = async () => {
+    const send = signedInOnly(() => ({ state: "WITH_A_PERSON" }));
+    const host = await show(<V4PublicFlag publicRef={PAGE} catalog={C} where="The main answer" send={send as never} readSession={async () => ({})} />);
+    await act(async () => { host.querySelector<HTMLButtonElement>("button")!.click(); });
+    await settle();
+    const claim = document.querySelector<HTMLTextAreaElement>("[data-public-flag-scrim] textarea")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(claim, CLAIM);
+      claim.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { document.querySelector<HTMLInputElement>("[data-public-flag-scrim] input[type=checkbox]")!.click(); });
+    signedIn(null);
+    await press("[data-public-flag-scrim] button[type=submit]");
+    expect(words()).toContain(C["v4.signInAgain.after.REQUEST"]);
+    return send;
+  };
+
+  it("signed in again: the same report goes once more", async () => {
+    const send = await showForm();
+    await press("[data-sign-in-again-passkey]");
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
+    expect(JSON.stringify(send.mock.calls[1])).toContain(CLAIM);
+  });
+
+  it("Escape closes the sign-in alone: the report's own dialog stays, with the words in it", async () => {
+    const send = await showForm();
+    await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    await settle();
+    expect(dialog()).toBeNull();
+    expect(document.querySelector<HTMLTextAreaElement>("[data-public-flag-scrim] textarea")!.value).toBe(CLAIM);
+    expect(send).toHaveBeenCalledTimes(1);
   });
 });
 
