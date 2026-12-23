@@ -1773,10 +1773,7 @@
   "v4.signInAgain.after.VERSION": "Once you are signed in, your version is sent by itself.",
   "v4.signInAgain.after.START": "Once you are signed in, your question starts by itself.",
   "v4.signInAgain.after.DIG": "Once you are signed in, your dig starts by itself.",
-  "v4.signInAgain.after.DELETE": "Once you are signed in, you confirm once more and the debate is deleted.",
-  "v4.signInAgain.after.DELETE_DIG": "Once you are signed in, you confirm once more and the dig is deleted.",
-  "v4.signInAgain.after.DELETE_COPY": "Once you are signed in, you confirm once more and your private copy is deleted.",
-  "v4.signInAgain.after.PUBLISH": "Once you are signed in, you confirm once more and the debate becomes public.",
+  "v4.signInAgain.after.CONFIRM": "Once you are signed in, you confirm once more.",
   "v4.signInAgain.after.REQUEST": "Once you are signed in, what you asked for goes on by itself.",
   "v4.signInAgain.pressAgain": "You are signed in. Nothing was sent by itself. Press the button again when you are ready."
 }

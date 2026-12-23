@@ -198,7 +198,7 @@ describe("Delete, the sign-in ended while the page was open", () => {
     expect(dialog()!.querySelector("h2")!.textContent).toBe(TITLE);
     expect(words()).toContain(TEXT);
     expect(document.querySelector("[data-delete-private-dialog]")).toBeNull();
-    expect(words()).toContain(C["v4.signInAgain.after.DELETE"]);
+    expect(words()).toContain(C["v4.signInAgain.after.CONFIRM"]);
     // The device is asked nothing without a press of the person's.
     expect(device.authenticate).not.toHaveBeenCalled();
     net.asked.length = 0;
@@ -1133,9 +1133,17 @@ describe("the sentences, as approved", () => {
     ]);
   });
 
-  it("the sentence for a version that goes by itself", () => {
-    expect(`${C["v4.signInAgain.text"]} ${C["v4.signInAgain.after.VERSION"]}`)
-      .toBe("You were signed out. Everything on this page stays as it is. Once you are signed in, your version is sent by itself.");
+  it("what goes on after the sign-in: one sentence for each purpose, and one for everything the person confirms once more", () => {
+    const after = (words: Record<string, string>) => Object.fromEntries(Object.entries(words).filter(([key]) => /^v4\.signInAgain\.(?:after\.|pressAgain$)/u.test(key)).map(([key, text]) => [key.slice("v4.signInAgain.".length), text]));
+    expect(after(C)).toEqual({
+      "after.VERSION": "Once you are signed in, your version is sent by itself.",
+      "after.START": "Once you are signed in, your question starts by itself.",
+      "after.DIG": "Once you are signed in, your dig starts by itself.",
+      "after.CONFIRM": "Once you are signed in, you confirm once more.",
+      "after.REQUEST": "Once you are signed in, what you asked for goes on by itself.",
+      pressAgain: PRESS_AGAIN
+    });
+    expect(after(romanian as Record<string, string>)["after.CONFIRM"]).toBe("După ce vă autentificați, confirmați încă o dată.");
   });
 
   it("a sign-out that failed is said with the sentence the site already has for it, in every language", () => {

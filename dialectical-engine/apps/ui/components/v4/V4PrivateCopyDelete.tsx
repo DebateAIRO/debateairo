@@ -87,7 +87,7 @@ export function V4PrivateCopyDelete({ publicRef, deleteTarget, digRunning, catal
       return;
     }
     if (answer === "SIGNED_OUT") {
-      const how = await askSignInAgain({ pressedAtMs: confirmedAt, purpose: "DELETE_COPY", returnFocus: returnTo });
+      const how = await askSignInAgain({ pressedAtMs: confirmedAt, purpose: "CONFIRM", returnFocus: returnTo });
       if (!live.current) return;
       if (how === "CANNOT_ASK") {
         setPhase({ kind: "REFUSED", answer: "NOT_ACCEPTED" });
@@ -178,7 +178,7 @@ function DeleteDialog({ phase, target, digRunning, acknowledged, onAcknowledge, 
           <div className="stack g12" tabIndex={-1} data-private-copy-delete-confirm="" aria-label={t(authCatalog, "auth.security.title")}>
             <p className="b">{t(authCatalog, "auth.security.title")}</p>
             {/* The security check says its own errors and is tried again in place; only Cancel or a confirmation ends this step. */}
-            <SignedInSecurityConfirmation purpose="DELETE_COPY" ranOut={phase.ranOut === true} v4Catalog={catalog} destructive catalog={authCatalog} client={client}
+            <SignedInSecurityConfirmation purpose="CONFIRM" ranOut={phase.ranOut === true} v4Catalog={catalog} destructive catalog={authCatalog} client={client}
               authorization={{ action: "DELETE_PRIVATE_DEBATE", target_run_id: target }} disabled={!acknowledged}
               onConfirmed={onConfirmed} onCancel={onClose} />
           </div>

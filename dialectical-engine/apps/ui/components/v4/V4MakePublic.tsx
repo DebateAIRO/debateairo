@@ -249,7 +249,7 @@ function MakePublicDialog({ runId, phase, penName, client, catalog, publicCatalo
             <p className="b">{t(authCatalog, "auth.security.title")}</p>
             {/* The security check says its own errors (a wrong code, too many tries, a passkey left unfinished) and is tried again in
                 place, a sign-in that ended is asked for over it; only Cancel or a confirmation ends this step. */}
-            <SignedInSecurityConfirmation purpose="PUBLISH" ranOut={phase.ranOut === true} v4Catalog={catalog} catalog={authCatalog} client={client}
+            <SignedInSecurityConfirmation purpose="CONFIRM" ranOut={phase.ranOut === true} v4Catalog={catalog} catalog={authCatalog} client={client}
               authorization={{ action: "PUBLISH", target_run_id: runId }}
               onConfirmed={onConfirmed} onCancel={onClose} />
           </div>
@@ -364,8 +364,8 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
     backToOpener.current = true;
     setSaid("");
     const [read, account] = await Promise.all([
-      throughSignIn(() => client.readRunVisibility(runId), { purpose: "PUBLISH", returnFocus: returnTo }).catch((failure: unknown) => (signInHasEnded(failure) ? "SIGNED_OUT" as const : null)),
-      throughSignIn(() => client.readAccountEmail(), { purpose: "PUBLISH", returnFocus: returnTo }).catch(() => null)
+      throughSignIn(() => client.readRunVisibility(runId), { purpose: "CONFIRM", returnFocus: returnTo }).catch((failure: unknown) => (signInHasEnded(failure) ? "SIGNED_OUT" as const : null)),
+      throughSignIn(() => client.readAccountEmail(), { purpose: "CONFIRM", returnFocus: returnTo }).catch(() => null)
     ]);
     if (!live.current) return;
     if (read === "SIGNED_OUT") {
@@ -425,7 +425,7 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
     if (outcome.kind === "SIGNED_OUT") {
       setSaid("");
       setWaitHidden(false);
-      const how = await askSignInAgain({ pressedAtMs: confirmedAt, purpose: "PUBLISH", returnFocus: returnTo });
+      const how = await askSignInAgain({ pressedAtMs: confirmedAt, purpose: "CONFIRM", returnFocus: returnTo });
       if (!live.current) return;
       backToOpener.current = true;
       if (how === "GO_ON") setPhase({ kind: "CONFIRM" });
