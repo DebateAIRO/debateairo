@@ -39,7 +39,7 @@ import { contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, createPrevie
 import { PostgresPublicationApplication, type FreeEndCheck } from "../../apps/api/src/publications.js";
 import { readPageCounts } from "../../apps/api/src/public-page-counts.js";
 import { readRunReceiptOneCompany } from "../../apps/api/src/web-researched.js";
-import { PUBLIC_PAGE_SWEEP_DEFAULTS, admitPublicDig, backedOffContentCheck, checksInTurn, freeSweepCursor, joinPublicDigAtStart, ownDigRewriteOf, ownDigStandingOf, pressPublicReport, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage, type PublicDigAdmission, type PublicDigStartDecision } from "../../apps/api/src/public-tree.js";
+import { PUBLIC_PAGE_SWEEP_DEFAULTS, admitPublicDig, backedOffContentCheck, checksInTurn, freeSweepCursor, joinPublicDigAtStart, ownDigRewriteOf, ownDigStandingOf, pressPublicReport, publicMaterialOf, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage, type PublicDigAdmission, type PublicDigStartDecision } from "../../apps/api/src/public-tree.js";
 import { pageSuggestionsByIdOf, publicDigStartDecision } from "../../apps/api/src/question-check/typed-texts.js";
 import { digPathsForStore } from "../../apps/runner/src/path-rewrite-sources.js";
 import { GraphRepository } from "@debateai/graph";
@@ -368,6 +368,21 @@ async function pageSweep(check: PublicationContentCheck = allowEverything, extra
     pageCounts, ...extra, withPublicationKey: (ref, use) => application().withPublicationKey(ref, use) });
 }
 const page = async (ref: string): Promise<PublicDebate> => (await application().readPublicDebate(ref))!;
+/**
+ * The page's copies of what is owed, in the site's own order of checks (checksInTurn), a pass every 15 s for three minutes; the first check
+ * of `late` gives no answer, once, so its copy reaches the page after the newer ones.
+ */
+async function olderCheckedLate(late: (snapshot: PublicDebate, runId: string) => boolean): Promise<void> {
+  let clock = 0;
+  let unanswered = 0;
+  const inTurn = checksInTurn(backedOffContentCheck({ check: async ({ runId, snapshot }) => {
+    if (unanswered > 0 || !late(snapshot, runId)) return { outcome: "ALLOW" };
+    unanswered += 1;
+    return { outcome: "UNAVAILABLE", cause: "JUDGE_ANSWER_NOT_JSON" };
+  } }, { now: () => clock }), { now: () => clock });
+  for (; clock <= 180_000; clock += 15_000) await inTurn.pass(() => pageSweep(inTurn.check));
+  expect(unanswered).toBe(1);
+}
 /**
  * A run's receipt saying only AIs from one company take part (its `one_company` member), as the ask writes it. Set on a dig only while
  * nothing of the runner's reads it (these fixtures' AIs are of several companies, and a one-company dig's runner keeps to one): the marks
@@ -3823,6 +3838,38 @@ async function delegate(): Promise<Actor> {
     expect((await database.pool.query("SELECT 1 FROM identity.public_contribution WHERE publication_ref=$1", [debate.ref])).rowCount).toBe(0);
   }, 180_000);
 
+  it("a review and copies stored out of order: the newest main answer hidden with its dig, the page goes to the newest one not hidden; an older one put back shows, the hidden one never", async () => {
+    const [ana, xena, yan, zed] = [await account(), await account(), await account(), await account()];
+    const debate = await publishedDebate(ana, { objections: ["Winter storms close the harbour for weeks."] });
+    const world = vendors();
+    // The first dig's main answer, then two digs whose answers reach the page in the wrong order.
+    await dig(xena, debate, world);
+    await settleAll(world);
+    const firstAnswer = (await page(debate.ref)).main_answer_update!.segments;
+    await cardDigOf(yan, debate, "w", "What would change it.", world);
+    await cardDigOf(zed, debate, "o:0", "Winter storms close the harbour for weeks.", world);
+    await pageSweep();
+    await sweepPublicTree({ ...world.composed.publicTree, reports: world.reports, staleMs: 0 });
+    const versions = (await q().query<{ update_id: string; trigger_run_id: string }>("SELECT update_id,trigger_run_id FROM identity.main_answer_update WHERE run_id=$1 ORDER BY answer_seq", [debate.root])).rows;
+    expect(versions).toHaveLength(3);
+    await olderCheckedLate((snapshot, runId) => snapshot.main_answer_update !== undefined && runId === versions[1]!.trigger_run_id);
+    expect((await updatesOf(debate.ref)).filter((row) => row.kind === "MAIN_ANSWER").map((row) => row.update_id)).toEqual([versions[0]!.update_id, versions[2]!.update_id, versions[1]!.update_id]);
+    const answers = (await storedCopies(debate.ref)).filter((copy) => copy.kind === "MAIN_ANSWER").map((copy) => (copy.value.segments as string[]).map((text) => ({ text })));
+    expect((await page(debate.ref)).main_answer_update!.segments).toEqual(answers[1]);
+    // The newest answer's dig is taken out. What reached the page after that dig is off with it, the late answer included.
+    await act(owner, debate, "HIDE");
+    await act(owner, debate, "REMOVE_DIG", { kind: "DIG", id: versions[2]!.trigger_run_id });
+    await act(owner, debate, "REPUBLISH");
+    expect((await page(debate.ref)).main_answer_update!.segments).toEqual(firstAnswer);
+    // The team puts the late answer back: it is the newest one not hidden.
+    await act(owner, debate, "HIDE");
+    await act(owner, debate, "PUT_BACK", { kind: "UPDATE", id: versions[1]!.update_id });
+    await act(owner, debate, "REPUBLISH");
+    const after = await page(debate.ref);
+    expect(after.main_answer_update!.segments).toEqual(answers[2]);
+    expect(JSON.stringify(after)).not.toContain(answers[1]![0]!.text);
+  }, 180_000);
+
   it("taking a dig out: its text leaves the page; what came after it is shown as affected and off the page until put back; no later prompt, report or owner's read holds it; the digger's own view says so", async () => {
     const [ana, xena, yan, zed, wes] = [await account(), await account(), await account(), await account(), await account()];
     const debate = await publishedDebate(ana);
@@ -5722,6 +5769,51 @@ describe("two digs of one press on two cards under the main question, finishing 
     const copies = (await database.pool.query<{ dig_run_id: string }>("SELECT dig_run_id FROM identity.public_debate_update WHERE publication_ref=$1 AND kind='MAIN_ANSWER' ORDER BY update_seq", [debate.ref])).rows;
     expect(copies).toHaveLength(2);
     expect(copies.at(-1)!.dig_run_id).toBe((await answersOf(debate.root))[1]!.trigger_run_id);
+  });
+
+  it("the first main answer's check cannot run once, so its copy reaches the page last: the page, stored in that order, still shows the second, which weighs both paths", async () => {
+    const [ana, dan] = [await account(), await account()];
+    const debate = await publishedDebate(ana, { objections: [OBJECTION_CARD] });
+    const world = vendors();
+    await reportFirst(dan, debate.ref, world);
+    const runs = await Promise.all([cardDigOf(dan, debate, "w", "What would change it.", world), cardDigOf(dan, debate, "o:0", OBJECTION_CARD, world)]);
+    await pageSweep();
+    await sweepPublicTree({ ...world.composed.publicTree, reports: world.reports, staleMs: 0 });
+    const answers = await answersOf(debate.root);
+    expect(answers).toHaveLength(2);
+    await olderCheckedLate((snapshot, runId) => snapshot.main_answer_update !== undefined && runId === answers[0]!.trigger_run_id);
+    const copiesOf = async () => (await database.pool.query<{ update_id: string }>(
+      "SELECT update_id FROM identity.public_debate_update WHERE publication_ref=$1 AND kind='MAIN_ANSWER' ORDER BY update_seq", [debate.ref])).rows.map((row) => row.update_id);
+    // Both copies are on the page, in the order their checks answered: the older one last.
+    expect(await copiesOf()).toEqual([answers[1]!.update_id, answers[0]!.update_id]);
+    await bothWeighed(ana, dan, debate, runs);
+    // The page's main answer is the newest version, the one that weighed both paths.
+    const rows = await new PostgresTreeUpdateRunnerRepository(runner).readMainAnswers(debate.root);
+    const newest = await withRunContentLease(runner, [debate.root], () => decryptContentForRun<{ segments: string[] } | null>(runner, debate.root, MAIN_ANSWER_UPDATE_CARRIER, rows![1]!.update_id, rows![1]!.content, null));
+    expect((await page(debate.ref)).main_answer_update!.segments.map((segment) => segment.text)).toEqual(newest!.segments);
+  });
+
+  it("two digs under one dig both change the path above it, and the first climb's check cannot run once: the path still reads at the second climb's text, for the page, its map and the next dig", async () => {
+    const [ana, dan, eve, fay] = [await account(), await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const world = vendors();
+    const parent = await dig(dan, debate, world);
+    await settleAll(world);
+    const under = (await page(debate.ref)).contributions!.find((entry) => entry.own_rewrite === true)!.dig_paths!;
+    for (const [at, who] of [eve, fay].entries()) await dig(who, { ref: debate.ref, position: under[at]!.position_ref, parentRunId: parent }, world);
+    await pageSweep();
+    for (const _pass of [1, 2]) await sweepPublicTree({ ...world.composed.publicTree, reports: world.reports, staleMs: 0 });
+    const climbs = (await new PostgresPublicPageRepository(api).readPageOwed()).filter((row) => row.publication_ref === debate.ref && row.kind === "PATH" && row.step !== 0 && row.position_ref === debate.position);
+    expect(climbs).toHaveLength(2);
+    await olderCheckedLate((snapshot, runId) => snapshot.contributions !== undefined && runId === climbs[0]!.dig_run_id);
+    // Both climbs' copies are stored, the older one last.
+    const copies = (await storedCopies(debate.ref)).filter((copy) => copy.kind === "PATH" && copy.value.own_rewrite === false).map((copy) => copy.value);
+    expect(copies).toHaveLength(2);
+    expect(Date.parse(copies[0]!.written_at as string)).toBeGreaterThan(Date.parse(copies[1]!.written_at as string));
+    const newest = copies[0]!.line;
+    const shown = await page(debate.ref);
+    expect(shown.contributions!.filter((entry) => entry.position_ref === debate.position).at(-1)!.line).toBe(newest);
+    expect(publicMaterialOf(shown, { now: new Date() }).paths.find((path) => path.ref === debate.position)!.line).toBe(newest);
   });
 
   it("in two runners, both main answers written at the same moment: the one stored second is written again on the first and weighs both", async () => {

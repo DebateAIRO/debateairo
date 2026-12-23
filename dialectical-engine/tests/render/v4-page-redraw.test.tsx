@@ -163,6 +163,17 @@ describe("the public page", () => {
     readPublicDebate.mockResolvedValueOnce({ ...OLD, open_now } as PublicDebate);
     expect((await read(null)).kind).toBe("DRAWN");
   });
+  it("a main answer written later whose copy reached the page earlier than the one shown is a new version: drawn, and held while someone writes", async () => {
+    const next: PublicDebate = { ...OLD, main_answer_update: { updated_at: "2026-12-01T10:05:00.000Z", segments: [{ text: "The newer version." }] } };
+    const now: PublicDebate = { ...next, main_answer_update: { updated_at: "2026-12-01T10:07:00.000Z", segments: [{ text: "The older version." }] } };
+    readPublicDebate.mockResolvedValueOnce(next).mockResolvedValueOnce(next).mockResolvedValueOnce(next);
+    await render(<PublicPage other={false} drawn={now} />);
+    expect((await read(at("own"))).kind).toBe("DRAWN");
+    expect((await read(at("own"))).kind).toBe("SAME");
+    await render(<PublicPage other={false} drawn={{ ...now }} />);
+    write("report", "Half a thought.");
+    expect((await read(at("own"))).kind).toBe("HELD");
+  });
   it("an upvote alone is drawn when nobody writes, and is no new version for someone who does", async () => {
     await render(<PublicPage other />);
     readPublicDebate.mockResolvedValue({ ...OLD, vote_count: 41 });
