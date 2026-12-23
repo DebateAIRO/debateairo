@@ -12,6 +12,7 @@ import { ThreadsHost } from "../ui/ThreadsCanvas";
 import { useChromeI18n } from "../../lib/i18n/I18nProvider";
 import { catalogLocale, type LocaleCode } from "../../lib/i18n/locales";
 import { t } from "../../lib/i18n/translate";
+import { useHoldNewVersion } from "../../lib/v3/newVersionLoad";
 import { AiBanner } from "../AiNotice";
 import { CrisisHelpNumbers,browserLanguages } from "../CrisisHelp.js";
 import { HarmHelpLine } from "../HarmHelpLine.js";
@@ -364,6 +365,10 @@ export function Assistant({
   listenersRef.current = { onBusyChange,onReply };
 
   useEffect(() => { listenersRef.current.onBusyChange?.(busy); },[busy]);
+
+  // A new version of the site is not loaded over a reply being written, nor over a saved conversation: what continues it is held here
+  // only. In the widget the panel goes with the person from page to page, so at a link neither.
+  useHoldNewVersion(busy || savedConversation !== null,!fullPage);
 
   function enterPhase(phase: RestorePhase): void {
     restorePhaseRef.current = phase;

@@ -29,6 +29,11 @@ let loads: string[];
 let asked: number;
 /** How long the website takes to answer. */
 let answerMs: number;
+/** How long the page's own requests still take, and how long what the page keeps takes to be saved. */
+let settleMs: number;
+let keepMs: number;
+/** What `busy` was asked: whether the tab was shown a moment ago. */
+let askedAsShown: boolean[];
 
 /** A page of build `build`, opened in this tab: its module state is new, the tab's history entry is not. */
 async function open(build: string): Promise<void> {
@@ -41,7 +46,10 @@ async function open(build: string): Promise<void> {
   const around: VersionSurroundings = {
     own: () => own,
     ask: async () => { asked += 1; if (answerMs > 0) await new Promise((done) => { setTimeout(done, answerMs); }); if (site === null) throw new Error("offline"); return site; },
-    busy: () => busy, holdsOnLeaving: () => holds, keep: async () => kept,
+    busy: (shown) => { askedAsShown.push(shown); return busy; },
+    holdsOnLeaving: () => holds,
+    keep: async () => { if (keepMs > 0) await new Promise((done) => { setTimeout(done, keepMs); }); return kept; },
+    settled: async () => { if (settleMs > 0) await new Promise((done) => { setTimeout(done, settleMs); }); },
     loadedFor: () => marker, rememberLoad: (code) => { marker = code; },
     load: () => { loads.push(site ?? "?"); },
     now: () => Date.now()
@@ -52,12 +60,15 @@ const wait = (ms: number): Promise<unknown> => vi.advanceTimersByTimeAsync(ms);
 
 beforeEach(async () => {
   vi.useFakeTimers();
-  site = A; marker = null; busy = false; holds = false; kept = true; loads = []; asked = 0; answerMs = 0;
+  site = A; marker = null; busy = false; holds = false; kept = true; loads = []; asked = 0; answerMs = 0; settleMs = 0; keepMs = 0; askedAsShown = [];
+  // In the middle of the spread: each wait is exactly the one named.
+  vi.spyOn(Math, "random").mockReturnValue(0.5);
   await open(A);
 });
 afterEach(() => {
   loader?.stop();
   loader = null;
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.resetModules();
@@ -124,14 +135,21 @@ describe("a read was refused", () => {
     expect(loads).toEqual([B]);
   });
 
-  it("the website is still the one this page is from: no load, a slow look, and the load when the website follows", async () => {
+  it("the website is still the one this page is from: no load, a few looks soon, then slow ones, and the load when the website follows", async () => {
     watch.announceNewerVersion("UNREADABLE");
     await wait(1);
     expect(loads).toEqual([]);
     expect(loader!.leaving()).toBe(false);
     expect(asked).toBe(1);
+    const soon = module.SITE_ASK_SOON_MS;
+    for (const [at, ms] of soon.entries()) {
+      await wait(ms - 2);
+      expect(asked).toBe(1 + at);
+      await wait(2);
+      expect(asked).toBe(2 + at);
+    }
     await wait(3 * module.SITE_ASK_EVERY_MS);
-    expect(asked).toBe(4);
+    expect(asked).toBe(4 + soon.length);
     expect(loads).toEqual([]);
     site = B;
     await wait(module.SITE_ASK_EVERY_MS + module.WAITING_LOOK_MS);
@@ -143,6 +161,100 @@ describe("a read was refused", () => {
     watch.announceNewerVersion("UNREADABLE");
     await wait(60_000);
     expect(loads).toEqual([]);
+  });
+
+  it("a website that fails once at the change-over: asked again within seconds, and the page loads", async () => {
+    site = null;
+    watch.announceNewerVersion("UNREADABLE");
+    await wait(1);
+    site = B;
+    await wait(15_000);
+    expect(loads).toEqual([B]);
+  });
+
+  it("pages left open do not all ask again at the same moment", async () => {
+    const at: number[] = [];
+    for (const random of [0, 0.999]) {
+      vi.spyOn(Math, "random").mockReturnValue(random);
+      await open(A);
+      asked = 0;
+      watch.announceNewerVersion("UNREADABLE");
+      await wait(1);
+      let waited = 0;
+      while (asked < 2) { await wait(100); waited += 100; }
+      at.push(waited);
+    }
+    expect(at[0]).toBeLessThan(8_000);
+    expect(at[1]).toBeGreaterThan(12_000);
+    expect(at[1]).toBeLessThan(13_000);
+  });
+
+  it("the website that answered another version names none, or none that can be told, just before the load: nothing is loaded", async () => {
+    site = B; busy = true;
+    watch.announceNewerVersion("UNREADABLE");
+    await wait(module.ANSWER_FRESH_MS + 1);
+    site = null; busy = false;
+    await wait(module.WAITING_LOOK_MS);
+    expect(loads).toEqual([]);
+    expect(loader!.leaving()).toBe(false);
+  });
+
+  it("typing that begins while the page's requests end, while the website is asked, or while the words are saved: nothing is loaded", async () => {
+    for (const slow of ["settle", "ask", "keep"] as const) {
+      settleMs = slow === "settle" ? 500 : 0;
+      keepMs = slow === "keep" ? 500 : 0;
+      await open(A);
+      site = B; busy = true; loads = [];
+      watch.announceNewerVersion("UNREADABLE");
+      await wait(module.ANSWER_FRESH_MS + 1);
+      answerMs = slow === "ask" ? 500 : 0;
+      busy = false;
+      await wait(module.WAITING_LOOK_MS + 100);
+      expect(loads, slow).toEqual([]);
+      busy = true;
+      await wait(60_000);
+      expect(loads, slow).toEqual([]);
+      answerMs = 0;
+    }
+  });
+
+  it("two reasons to load at once: one load", async () => {
+    site = B; settleMs = 500;
+    watch.announceNewerVersion("UNREADABLE");
+    await wait(1);
+    marker = null;
+    loader!.shown();
+    loader!.shown();
+    await wait(400);
+    expect(loads).toEqual([]);
+    await wait(60_000);
+    expect(loads).toEqual([B]);
+  });
+
+  it("a watch that was stopped loads nothing and asks nothing more", async () => {
+    settleMs = 500;
+    site = B;
+    watch.announceNewerVersion("UNREADABLE");
+    await wait(1);
+    loader!.stop();
+    const before = asked;
+    await wait(60 * 60_000);
+    expect(loads).toEqual([]);
+    expect(asked).toBe(before);
+    expect(loader!.leaving()).toBe(false);
+  });
+
+  it("only the tab shown a moment ago is taken as not being read", async () => {
+    site = B; busy = true;
+    watch.noteReleaseHeader(keyOf(B));
+    await wait(1);
+    loader!.shown();
+    await wait(1);
+    expect(new Set(askedAsShown)).toEqual(new Set([true]));
+    askedAsShown = [];
+    watch.announceNewerVersion("UNREADABLE");
+    await wait(module.WAITING_LOOK_MS);
+    expect(new Set(askedAsShown)).toEqual(new Set([false]));
   });
 
   it("something a newer version made, from another website: loaded; from this same one: nothing to load", async () => {

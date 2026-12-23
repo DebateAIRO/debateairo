@@ -3,13 +3,18 @@ import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NEW_CODE, OLD_CODE, websiteServing } from "../support/new-version.js";
 import chromeEnglish from "../../apps/ui/messages/en/chrome.json" with { type: "json" };
 
 /**
  * A page opened under another release says nothing about it: it loads the version now serving by itself (new-version-by-itself.test.tsx).
  * Something a newer release made says so in a plain sentence instead of "not found".
  */
-const mocks = vi.hoisted(() => ({ readPublicDebate: vi.fn() }));
+const mocks = vi.hoisted(() => ({ readPublicDebate: vi.fn(), refresh: vi.fn() }));
+vi.mock("next/navigation", async (importOriginal) => {
+  const router = { push: () => undefined, refresh: mocks.refresh };
+  return { ...(await importOriginal<Record<string, unknown>>()), useRouter: () => router };
+});
 vi.mock("@/lib/serverApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../apps/ui/lib/serverApi.js")>()),
   createServerContractClient: () => ({ readPublicDebate: mocks.readPublicDebate })
@@ -52,7 +57,7 @@ afterEach(async () => {
 describe("NewVersionNote", () => {
   it("English strings say it plainly", () => {
     expect(chromeEnglish["chrome.release.reload"]).toBe("Reload");
-    expect(MADE_BY_NEWER).toBe("This was made by a newer version of the site. Reload the page, or try again in a few minutes.");
+    expect(MADE_BY_NEWER).toBe("This was made by a newer version of the site. It appears here as soon as that version is back.");
   });
 
   it("renders nothing while no newer version is known", async () => {
@@ -107,6 +112,64 @@ describe("the public debate page", () => {
       const html = await publicPage(failure);
       expect(html).toContain(MADE_BY_NEWER);
       expect(html).toContain('role="status"');
+    }
+  });
+
+  it("the statement is said once, and the page looks again by itself: every minute and when its tab is shown, never in a hidden tab", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.resetModules();
+      mocks.refresh.mockReset();
+      const web = websiteServing({ code: OLD_CODE });
+      const { NewVersionNote } = await import("../../apps/ui/components/NewVersionNote.js");
+      const { MadeByNewerRelease } = await import("../../apps/ui/app/public/debate/[id]/MadeByNewerRelease.js");
+      const v4 = (await import("../../apps/ui/messages/en/v4.json", { with: { type: "json" } })).default;
+      await mount(<><NewVersionNote /><MadeByNewerRelease catalog={chromeEnglish} v4Catalog={v4} signedIn={false} /></>);
+      expect(container.textContent!.split(MADE_BY_NEWER)).toHaveLength(2);
+      const wait = (ms: number): Promise<void> => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+      await wait(59_000);
+      expect(mocks.refresh).not.toHaveBeenCalled();
+      await wait(1_100);
+      expect(mocks.refresh).toHaveBeenCalledTimes(1);
+      const seen = (state: string): Promise<void> => act(async () => {
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await seen("hidden");
+      await wait(10 * 60_000);
+      expect(mocks.refresh).toHaveBeenCalledTimes(1);
+      await seen("visible");
+      await wait(1);
+      expect(mocks.refresh).toHaveBeenCalledTimes(2);
+      expect(web.loads()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("the newer version is back: the page loads it, and is not merely read again", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.resetModules();
+      mocks.refresh.mockReset();
+      const site = { code: OLD_CODE };
+      const web = websiteServing(site);
+      const { NewVersionNote } = await import("../../apps/ui/components/NewVersionNote.js");
+      const { MadeByNewerRelease } = await import("../../apps/ui/app/public/debate/[id]/MadeByNewerRelease.js");
+      await mount(<><NewVersionNote /><MadeByNewerRelease catalog={chromeEnglish} v4Catalog={{}} signedIn={false} /></>);
+      const wait = (ms: number): Promise<void> => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+      // Long after the first quick looks, it still looks about every minute.
+      await wait(20 * 60_000);
+      expect(web.loads()).toBe(0);
+      const read = mocks.refresh.mock.calls.length;
+      site.code = NEW_CODE;
+      for (let second = 0; second < 80; second += 1) await wait(1_000);
+      expect(web.loads()).toBe(1);
+      expect(mocks.refresh.mock.calls.length).toBe(read);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
     }
   });
 

@@ -723,4 +723,70 @@ describe("a new version of the site while step 2 is open", () => {
     await wait(60_000);
     expect(web.loads()).toBe(0);
   });
+
+  const typeIn = async (field: HTMLTextAreaElement | HTMLInputElement, text: string): Promise<void> => {
+    await act(async () => {
+      field.focus();
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!.call(field, text);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { field.blur(); });
+  };
+
+  it("a path typed in \"Add your own path\" and not added, the cursor elsewhere: no load, until it is on the list and saved", async () => {
+    vi.useFakeTimers();
+    keep();
+    await pickedUp();
+    const field = host!.querySelector<HTMLTextAreaElement>(".a4StartOwnField")!;
+    await typeIn(field, "What would the unions accept?");
+    await updated();
+    await wait(60_000);
+    expect(web.loads()).toBe(0);
+    expect(field.value).toBe("What would the unions accept?");
+    await typeIn(field, "");
+    await wait(20_000);
+    expect(web.loads()).toBe(1);
+  });
+
+  it("a path's open Rewrite with changed words, the cursor elsewhere: no load; with the words as saved, it loads", async () => {
+    vi.useFakeTimers();
+    keep();
+    await pickedUp();
+    await click(host!.querySelector<HTMLButtonElement>("button[aria-label='More for path 2']")!);
+    await click([...host!.querySelectorAll<HTMLButtonElement>(".a4StartMenu button, .a4StartMenu [role=menuitem]")].find((one) => /rewrite/iu.test(one.textContent ?? ""))!);
+    const field = host!.querySelector<HTMLTextAreaElement>("textarea.a4StartRewriteField")!;
+    const saved = field.value;
+    await typeIn(field, "Who guards the plants in wartime?");
+    await updated();
+    await wait(60_000);
+    expect(web.loads()).toBe(0);
+    await typeIn(field, saved);
+    await wait(20_000);
+    expect(web.loads()).toBe(1);
+  });
+
+  it("while a saved question is being opened: no load", async () => {
+    vi.useFakeTimers();
+    keep();
+    window.history.replaceState({ __NA: true, v4ask: { step: "read", words: Q, savedId: PICKED } }, "", "/debates?step=2");
+    const fetchNow = net.fetch;
+    let answer = (): void => undefined;
+    const waiting = new Promise<void>((resolve) => { answer = resolve; });
+    net.fetch = async (input, init) => {
+      if (String(input).endsWith(PICKED)) await waiting;
+      return fetchNow(input, init);
+    };
+    try {
+      await mount();
+      await updated();
+      await wait(20_000);
+      expect(web.loads()).toBe(0);
+      answer();
+      await wait(20_000);
+      await wait(WAITING_LOOK_MS);
+      expect(web.loads()).toBe(1);
+    } finally {
+      net.fetch = fetchNow;
+    }
+  });
 });

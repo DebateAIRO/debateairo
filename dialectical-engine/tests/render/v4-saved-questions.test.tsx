@@ -844,7 +844,10 @@ describe("a new version of the site while the AIs read the question", () => {
       await emit(list(1));
       for (let look = 0; look < 5; look += 1) await wait(WAITING_LOOK_MS);
       expect(web.loads()).toBe(0);
+      // Both lists are here and the site merges them.
       await emit(list(2), cut(2));
+      for (let look = 0; look < 20; look += 1) await wait(WAITING_LOOK_MS);
+      expect(web.loads()).toBe(0);
       await answerMerge();
       for (let look = 0; look < 3; look += 1) await wait(WAITING_LOOK_MS);
       expect(web.loads()).toBe(1);

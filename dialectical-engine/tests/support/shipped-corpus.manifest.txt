@@ -626,6 +626,7 @@ apps/ui/app/privacy/versions/[sha256]/page.tsx
 apps/ui/app/privacy/versions/page.tsx
 apps/ui/app/providers/page.tsx
 apps/ui/app/public/debate/[id]/CouldNotLoad.tsx
+apps/ui/app/public/debate/[id]/MadeByNewerLook.tsx
 apps/ui/app/public/debate/[id]/MadeByNewerRelease.tsx
 apps/ui/app/public/debate/[id]/PublicDebatePageClient.tsx
 apps/ui/app/public/debate/[id]/PublicPageNote.tsx
@@ -992,6 +993,7 @@ apps/ui/components/v4/useV4Ready.tsx
 apps/ui/content-security-policy.d.mts
 apps/ui/content-security-policy.mjs
 apps/ui/edge-upgrade.mjs
+apps/ui/instrumentation-client.ts
 apps/ui/lib/about/people.ts
 apps/ui/lib/afterPageLoad.ts
 apps/ui/lib/ageConfirmation.ts
@@ -1237,7 +1239,6 @@ apps/ui/lib/v3/adapter.ts
 apps/ui/lib/v3/answerExport.ts
 apps/ui/lib/v3/census.ts
 apps/ui/lib/v3/floorAnswer.ts
-apps/ui/lib/v3/inFlightWrites.ts
 apps/ui/lib/v3/labels.ts
 apps/ui/lib/v3/liveEvents.ts
 apps/ui/lib/v3/mapView.ts
@@ -1253,6 +1254,7 @@ apps/ui/lib/v3/storyTablesSample.ts
 apps/ui/lib/v3/storyView.ts
 apps/ui/lib/v3/storyWords.ts
 apps/ui/lib/v3/tokenUnlock.ts
+apps/ui/lib/v3/underWay.ts
 apps/ui/lib/v3/useAnswerStory.ts
 apps/ui/lib/v3/useStoryLocaleReady.ts
 apps/ui/lib/v4/accountMemory.ts

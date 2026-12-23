@@ -82,6 +82,7 @@ import type { OneCompanyAsk } from "@/lib/v4/oneCompany";
 import { useAskClarify } from "@/lib/v4/useAskClarify";
 import { useLeaveSiteGuard } from "@/lib/v4/useLeaveGuard";
 import { useHoldNewVersion, useWordsKeptForNewVersion } from "@/lib/v3/newVersionLoad";
+import { textsOf } from "@/lib/v3/underWay";
 import { savedQuestionGone, useSavedDeletes, useSavedQuestion } from "@/lib/v4/useSavedQuestion";
 import { useStartPaths } from "@/lib/v4/useStartPaths";
 import { useV4Ask, type V4AskOutcome } from "@/lib/v4/useV4Ask";
@@ -119,7 +120,7 @@ import { useV4Ask, type V4AskOutcome } from "@/lib/v4/useV4Ask";
  * typed answer keeps its own question's words, and one it no longer offers is set aside where its question was, until "Put it
  * back"; a reading that brings nothing back keeps the earlier questions and answers exactly as they were.
  * When the site is updated while the page is open, the page loads the
- * new version by itself (lib/v3/newVersionLoad.ts): on step 2 once the account keeps the latest change, on step 1 never while a
+ * new version by itself (lib/v3/newVersionLoad.ts): on step 2 once the account keeps every word on it, on step 1 never while a
  * question is typed. Step 1 sends nothing until Next. Step 2 is never written into the tab's history: the account keeps it
  * (Task 76f), and the page's restore (restoreStepTwo) opens it exactly as kept, with no clarifying call, no lists and no merge,
  * its questions drawn at once, and the room read fresh (fewer paths allowed now: combine or remove first).
@@ -2209,11 +2210,12 @@ function V4AskForm({
     return accountKeeps ? changeUnsaved : stepTwoAtRisk();
   }
   useLeaveSiteGuard(() => stepOneAtRisk() || stepTwoLeaveRisk(), leaving);
-  // An automatic load of a new version of the site waits while the AIs read the question or a press is on its way. On step 2 the
-  // account keeps the words, so they do not hold it: the latest change is saved first, and the page opens step 2 again as it was.
+  // An automatic load of a new version of the site waits while the AIs read the question or a press is on its way. On step 2 the words
+  // the account already holds do not hold it: the latest change is saved first, and the page opens step 2 again as it was. Words typed
+  // there and not yet part of the question (a path not added, a rewrite not saved) hold it as anywhere.
   useHoldNewVersion(busy || nextPress !== "IDLE" || reopening !== null
     || (step === "read" && ["CHECKING", "LANGUAGE_CHOICE", "READING", "MERGING"].includes(start.phase)));
-  useWordsKeptForNewVersion(step === "read" && accountKeeps, stepTwo, async () => await save.flush() === "SAVED");
+  useWordsKeptForNewVersion(step === "read" && accountKeeps, () => textsOf(save.keptText()), async () => await save.flush() === "SAVED");
 
   /**
    * Task 76c: puts step 2's entry (back) on top of this tab's history; the address says only that it is step 2. Task 76f: with the

@@ -14,7 +14,6 @@
  */
 import { ContractHttpError, type ContractClient } from "@debateai/contract";
 import { clientPartNow, fetchClientPart, fetchClientPartForPage, type ClientPart } from "./contractClientLate.js";
-import { countedWrite } from "./v3/inFlightWrites.js";
 import { noteReleaseHeader, withNewerVersionWatch } from "./v3/releaseWatch.js";
 
 /**
@@ -178,8 +177,7 @@ function sessionRequiredResponse(): Response {
  * advisory A4: a Request input would silently drop method, headers, and body
  * under rewriting, so it is refused loudly instead of forwarded wrong.
  * Side-by-side spec §7 (plan C13): every answer's x-debateai-release is read,
- * so a page built by an older release learns that a newer one is out. A request that changes something is counted while
- * it is on its way: the page does not load the newer one meanwhile.
+ * so a page built by an older release learns that a newer one is out.
  */
 export function createSameOriginFetch(
   apiBase: string,
@@ -193,13 +191,11 @@ export function createSameOriginFetch(
       );
     }
     const contractUrl = new URL(String(input));
-    const reads = (init?.method ?? "GET").toUpperCase() === "GET";
-    if (reads && SESSION_ONLY_READS.has(contractUrl.pathname) && holdsNoSession()) {
+    if ((init?.method ?? "GET").toUpperCase() === "GET" && SESSION_ONLY_READS.has(contractUrl.pathname) && holdsNoSession()) {
       return Promise.resolve(sessionRequiredResponse());
     }
     const heldBefore = heldSessionCookie();
-    const answered = fetchImplementation(`${sameOriginApiPath}${contractUrl.pathname}${contractUrl.search}`, init);
-    return (reads ? answered : countedWrite(answered))
+    return fetchImplementation(`${sameOriginApiPath}${contractUrl.pathname}${contractUrl.search}`, init)
       .then(async (response) => {
         noteReleaseHeader(response.headers.get("x-debateai-release"));
         // Before the caller sees the refusal, so whatever it does next already finds no session here.
@@ -327,7 +323,7 @@ export function createBrowserContractClient(
 ): ContractClient {
   const contractOrigin = typeof window === "undefined" ? "http://localhost" : window.location.origin;
   const sameOriginFetch = createSameOriginFetch(apiBase, shareInFlightGets(fetchImplementation));
-  // An answer this page cannot read, or one a newer release made, also tells the watch.
+  // Side-by-side spec §7 (plan C13): an answer this page cannot read, or one a newer release made, also tells the watch.
   const make = (part: ClientPart): ContractClient =>
     withNewerVersionWatch(part.createContractClient(contractOrigin, sameOriginFetch, { mode: "cookie" }));
   const part = clientPartNow();
