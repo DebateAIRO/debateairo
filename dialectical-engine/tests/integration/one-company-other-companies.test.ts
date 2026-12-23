@@ -11,7 +11,7 @@ import { migrate } from "@debateai/db";
 import { TypedDomainError, firstCheckerKeyOfBackup } from "@debateai/kernel";
 import type { ProviderCostEnvelopeSeam } from "@debateai/providers";
 import { runPathsDebate, type PathsDebateOptions } from "../support/paths-run-harness.js";
-import { gateStateFor, otherCompanyCheckersOf, realGates, type NamedForTest, type RealGate } from "../support/other-company-gates.js";
+import { otherCompanyCheckersOf, ownCompanyChecksOf, realGates, type NamedForTest, type RealGate } from "../support/other-company-gates.js";
 import {
   DEEPSEEK, GLM, HAIKU, MIMO, QWEN, TARGETS, previewDebateHarness, type PreviewRunnerMoney
 } from "../support/preview-debate-harness.js";
@@ -99,6 +99,13 @@ async function expectCompanyCheckedAll(run: Run, checker: string, name = ""): Pr
   expect(by.served, name).toEqual(["SERVED"]);
   expect(by.story, name).toEqual([{ outcome: "READY", checker }]);
 }
+/** Every point and answer checked by one of the company's models and everything served: which one also hangs on when a gate's count was read. */
+async function expectEverythingChecked(run: Run, name = ""): Promise<void> {
+  const by = await checkedBy(run);
+  expect(by.points.length, name).toBeGreaterThan(10);
+  expect([...by.points.map((point) => point.checker), ...by.answers].filter((ref) => ref !== DS && ref !== DS_OLDER), name).toEqual([]);
+  expect([by.answers.length, by.paths, by.served, by.story.map((row) => row.outcome)], name).toEqual([5, ["READY", "READY", "READY"], ["SERVED"], ["READY"]]);
+}
 const shared = (named: () => readonly NamedForTest[]) => otherCompanyCheckersOf(named, gates!.readGate);
 
 describe("other companies whose vendor cannot be reached", () => {
@@ -116,7 +123,8 @@ describe("other companies whose vendor cannot be reached", () => {
       expect({ anthropic: gates.unreached("anthropic"), deepinfra: gates.unreached("deepinfra") }, name).toEqual(undelivered);
       expect(await gates.figures("anthropic"), name).toEqual({ state: "active", reason: null, count: 1 });
       expect(await gates.figures("deepinfra"), name).toEqual({ state: "active", reason: null, count: 0 });
-      if (name !== "one-at-the-answers") await expectCompanyCheckedAll(run, DS_OLDER, name);
+      if (name === "one") await expectCompanyCheckedAll(run, DS_OLDER, name);
+      else if (name !== "one-at-the-answers") await expectEverythingChecked(run, name);
       else expect((await checkedBy(run)).answers).toEqual([DS_OLDER, DS_OLDER, DS_OLDER, DS_OLDER, DS_OLDER]);
       gates.close();
     }
@@ -141,7 +149,7 @@ describe("other companies whose vendor cannot be reached", () => {
     const before = counted((request) => isOther(request) && isCheck(request) ? NOT_REACHED : null);
     const runs = await Promise.all(["a", "b", "c"].map((label) => debateOf(`together-${label}`, { ...TWO, otherCheckers, before })));
     expect([gates.unreached("anthropic"), gates.unreached("deepinfra")]).toEqual([1, 1]);
-    for (const run of runs) await expectCompanyCheckedAll(run, DS_OLDER);
+    for (const run of runs) await expectEverythingChecked(run);
   }, 1_800_000);
 
   it("one that goes away after its seventh check, and is named again after a good look: asked until then, and again from then on", async () => {
@@ -149,12 +157,7 @@ describe("other companies whose vendor cannot be reached", () => {
     let checks = 0;
     let seenAt = 1;
     let away = false;
-    // The gate's own count, read past the one second its state answer may be old: this debate takes less.
-    const countNow = async (gate: string) => {
-      const { state, count } = await gates!.figures(gate as RealGate);
-      return gateStateFor(gate, { state, unsent: count });
-    };
-    const run = await debateOf("comes-back", { ...TWO, callConcurrency: null, otherCheckers: otherCompanyCheckersOf(() => [{ ...HAIKU_AI, seenAt }], countNow),
+    const run = await debateOf("comes-back", { ...TWO, callConcurrency: null, otherCheckers: otherCompanyCheckersOf(() => [{ ...HAIKU_AI, seenAt }], gates!.readNow),
       before: counted((request) => {
         if (away && request.kind === "PATH_OUTCOME_WRITER") {
           // A look of ours went through its gate and was answered.
@@ -183,6 +186,105 @@ describe("other companies whose vendor cannot be reached", () => {
     const by = await checkedBy(run);
     expect(new Set(by.points.map((point) => point.checker))).toEqual(new Set([QWEN_AI.providerRef]));
     expect(new Set(by.answers)).toEqual(new Set([QWEN_AI.providerRef]));
+  }, 900_000);
+});
+
+describe("the company's own gate, which carries the debate", () => {
+  const checks = (run: Run, model: string) => run.gates.requests.filter((request) => request.model === model && isCheck(request)).length;
+  const own = () => ({ ...TWO, ownChecks: ownCompanyChecksOf(gates!.readNow) });
+
+  it("its other model cannot be reached at the checks, or only at the answers: one undelivered call, and the writer's model checks the rest", async () => {
+    for (const [name, failsAt] of [["checks", isCheck], ["answers", (request: GateRequest) => ANSWER_CHECKS.includes(request.kind)]] as const) {
+      gates = realGates();
+      const run = await debateOf(`own-gate-${name}`, { ...own(), before: counted((request) => request.model === DS_OLDER_MODEL && failsAt(request) ? NOT_REACHED : null) });
+      expect(gates.unreached("deepinfra"), name).toBe(1);
+      expect(await gates.figures("deepinfra"), name).toMatchObject({ state: "active", reason: null, count: 0 });
+      const by = await checkedBy(run);
+      expect(by.points.length, name).toBeGreaterThan(10);
+      expect(by.answers, name).toEqual([DS, DS, DS, DS, DS]);
+      expect([by.paths, by.served, by.story], name).toEqual([["READY", "READY", "READY"], ["SERVED"], [{ outcome: "READY", checker: DS }]]);
+      if (name === "answers") expect(by.points.map((point) => point.checker)).toEqual(by.points.map((point) => otherOf(point.writer)));
+      else for (const point of by.points) expect([DS]).toContain(point.checker);
+      gates.close();
+    }
+  }, 1_800_000);
+
+  it("another company's AI behind that gate and the company's other model, both out of reach: everything is checked, and the gate never counts four", async () => {
+    gates = realGates();
+    let most = 0;
+    const fails = (request: GateRequest) => isCheck(request) && (request.model === MIMO || request.model === DS_OLDER_MODEL);
+    const run = await debateOf("own-gate-two", { ...own(), otherCheckers: shared(() => [MIMO_AI]), before: counted((request) => {
+      void gates!.figures("deepinfra").then(({ count }) => { most = Math.max(most, count); });
+      return fails(request) ? NOT_REACHED : null;
+    }) });
+    expect(checks(run, MIMO)).toBe(1);
+    // As the other model at most once; as the last one left (its own words, while the gate counts MiMo's call) the call and its resend.
+    expect(checks(run, DS_OLDER_MODEL)).toBeLessThanOrEqual(3);
+    expect(most).toBeLessThanOrEqual(3);
+    expect(await gates.figures("deepinfra")).toMatchObject({ state: "active", count: 0 });
+    await expectEverythingChecked(run);
+  }, 900_000);
+
+  it("three debates at once, one runner's book between them: at most one undelivered call each, and the gate stays open", async () => {
+    gates = realGates();
+    const ownChecks = ownCompanyChecksOf(gates.readNow);
+    const before = counted((request) => request.model === DS_OLDER_MODEL && isCheck(request) ? NOT_REACHED : null);
+    const runs = await Promise.all(["a", "b", "c"].map((label) => debateOf(`own-gate-together-${label}`, { ...TWO, ownChecks, before })));
+    expect(gates.unreached("deepinfra")).toBeLessThanOrEqual(3);
+    for (const run of runs) {
+      expect(checks(run, DS_OLDER_MODEL)).toBeLessThanOrEqual(1);
+      await expectEverythingChecked(run);
+    }
+    // One debate may read the gate's count just before another's call is counted, so the gate can count two of these for a moment.
+    expect(await gates.figures("deepinfra")).toMatchObject({ state: "active", count: 0 });
+  }, 1_800_000);
+
+  it("a gate that counts an undelivered call of somebody else's all along: no model checks another's words, each point and answer is checked by its writer's model", async () => {
+    gates = realGates();
+    const run = await debateOf("own-gate-counted", { ...TWO, ownChecks: ownCompanyChecksOf(gates.readNow), before: (request, chat) => {
+      const answer = counted(() => null)(request, chat);
+      if (request.kind !== "PROBE") void gates!.alreadyAt("deepinfra", QWEN, 1);
+      return answer;
+    } });
+    const by = await checkedBy(run);
+    expect(checks(run, DS_OLDER_MODEL)).toBe(by.points.filter((point) => point.writer === DS_OLDER).length);
+    expect(by.points.length).toBeGreaterThan(10);
+    // Each point by its writer's own model.
+    expect(by.points.map((point) => point.checker)).toEqual(by.points.map((point) => point.writer));
+    expect([by.answers, by.served]).toEqual([[DS, DS, DS, DS, DS], ["SERVED"]]);
+  }, 900_000);
+
+  it("its other model can be reached: it is asked first, for every point and answer", async () => {
+    gates = realGates();
+    const run = await debateOf("own-gate-reached", { ...own(), before: counted(() => null) });
+    await expectCompanyCheckedAll(run, DS_OLDER);
+    expect(gates.unreached("deepinfra")).toBe(0);
+  }, 900_000);
+
+  it("nobody of the company can be reached any more, from the first check on: the checks add three undelivered calls at most, one model two", async () => {
+    for (const [name, panelRefs, most] of [["one-model", [DS], 2], ["two-models", [DS, DS_OLDER], 3]] as const) {
+      gates = realGates();
+      let gone = false;
+      const run = await debateOf(`own-gate-gone-${name}`, { ...own(), panelRefs, before: counted((request) => {
+        gone ||= request.kind === "REVIEW";
+        // The debate's other calls go the way of every debate and are not counted here.
+        return gone && request.kind !== "PROBE" ? NOT_REACHED : null;
+      }) });
+      const undelivered = run.gates.requests.filter(isCheck).length;
+      expect(undelivered, name).toBeGreaterThan(0);
+      expect(undelivered, name).toBeLessThanOrEqual(most);
+      const by = await checkedBy(run);
+      expect(by.points.every((point) => point.checker === null), name).toBe(true);
+      gates.close();
+    }
+  }, 1_800_000);
+
+  it("one undelivered call at the writer's own check of an answer is resent: the answer is checked and served", async () => {
+    let missed = 0;
+    const run = await debateOf("own-gate-blip", { ...TWO, panelRefs: [DS], before: (request, chat) =>
+      ANSWER_CHECKS.includes(request.kind) && (missed += 1) === 1 ? NOT_REACHED : agreeing(request, chat) });
+    const by = await checkedBy(run);
+    expect([by.answers, by.paths, by.served, by.story]).toEqual([[DS, DS, DS, DS, DS], ["READY", "READY", "READY"], ["SERVED"], [{ outcome: "READY", checker: DS }]]);
   }, 900_000);
 });
 
@@ -266,7 +368,8 @@ describe("money, limits and errors of ours", () => {
       before: (request, chat) => { answering ||= request.kind === "PATH_OUTCOME_WRITER"; return agreeing(request, chat); } });
     expect(answering).toBe(true);
     const by = await checkedBy(run);
-    expect(by.points.map((point) => point.checker)).toEqual(by.points.map((point) => otherOf(point.writer)));
+    // Another path's last points may still be under way when the first answer is written.
+    expect(by.points.every((point) => point.checker === null || point.checker === otherOf(point.writer))).toBe(true);
     expect(run.gates.requests.filter((request) => request.kind === "PATH_OUTCOME_CHECKER")).toEqual([]);
     expect(by.paths).toEqual(["FAILED", "FAILED", "FAILED"]);
   }, 900_000);

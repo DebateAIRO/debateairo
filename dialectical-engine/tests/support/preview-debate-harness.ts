@@ -105,6 +105,7 @@ import {
   type RunSettingsVersions
 } from "../../apps/runner/src/run-settings.js";
 import type { OtherCompanyCheckers } from "../../apps/runner/src/other-company-checkers.js";
+import { createOwnCompanyChecks, type OwnCompanyChecks } from "../../apps/runner/src/own-company-checks.js";
 import {
   startPreviewGateStubs,
   type GateDebateScripts,
@@ -421,6 +422,8 @@ export function previewDebateHarness(input: Readonly<{
       retirement?: Pick<RunnerRetirementSignal, "claimsStopped" | "callsStopped">;
       /** The AIs of other companies that head a one-company debate's list of checkers (`otherCompanyCheckersOf`); absent, none. */
       oneCompanyOtherCheckers?: OtherCompanyCheckers;
+      /** One runner's own-company checks between several runners; absent, each runner its own, over gates that are always open. */
+      oneCompanyOwnChecks?: OwnCompanyChecks;
       /**
        * Side-by-side spec §13 (Task S19): the runner composed PER SETTINGS VERSION, as apps/runner/src/main.ts composes it
        * from the loader's cache (apps/runner/src/run-settings.ts): the site version's debate members spread once
@@ -646,6 +649,9 @@ export function previewDebateHarness(input: Readonly<{
       callSubjects: previewCallSubjects(PREVIEW),
       ...(options.releaseKey === undefined ? {} : { releaseKey: options.releaseKey }),
       ...(options.retirement === undefined ? {} : { retirement: options.retirement }),
+      // As main.ts, over gates that are always open.
+      oneCompanyOwnChecks: options.oneCompanyOwnChecks ?? createOwnCompanyChecks({ subjects: previewCallSubjects(PREVIEW),
+        readGate: async () => { throw new Error("test: no gate state is given"); }, sleep: async (milliseconds) => { callSleeps.push(milliseconds); } }),
       ...(options.oneCompanyOtherCheckers === undefined ? {} : { oneCompanyOtherCheckers: options.oneCompanyOtherCheckers }),
       // Side-by-side spec §13 (Task S19), as main.ts's literal: the site version's debate members, then every debate on its
       // own stamped version through the cache and the run → version map; hosted, the targets' prices and the band's fallback.

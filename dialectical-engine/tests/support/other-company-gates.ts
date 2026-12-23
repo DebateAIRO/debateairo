@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { createOtherCompanyCheckers, type OtherCompanyCheckers } from "../../apps/runner/src/other-company-checkers.js";
+import { createOwnCompanyChecks, type OwnCompanyChecks } from "../../apps/runner/src/own-company-checks.js";
 import type { CallSubjectResolver } from "../../apps/runner/src/call-lane-gateway.js";
 import { parsePreviewGateState, previewModelRowForRef, type PreviewGateState } from "@debateai/providers";
 
@@ -29,6 +30,10 @@ export function otherCompanyCheckersOf(named: () => readonly NamedForTest[],
   readGate: (gate: string) => Promise<PreviewGateState> = async (gate) => gateStateFor(gate)): OtherCompanyCheckers {
   return createOtherCompanyCheckers({ named: () => named().map((checker) => ({ seenAt: 1, ...checker })), subjects, readGate });
 }
+
+/** The runner's own-company checks, one per process, over gates `readGate` reads; the minute before a resend is not waited. */
+export const ownCompanyChecksOf = (readGate: (gate: string) => Promise<PreviewGateState> = async (gate) => gateStateFor(gate),
+  sleep: (milliseconds: number) => Promise<void> = async () => undefined): OwnCompanyChecks => createOwnCompanyChecks({ subjects, readGate, sleep });
 
 export function realGates() {
   const worker = spawn("/usr/bin/python3", [resolve("tests/support/other_company_gates_worker.py")], { stdio: ["pipe", "pipe", "pipe"],
@@ -60,6 +65,11 @@ export function realGates() {
       const state = parsePreviewGateState(await ask({ op: "state", gate, at: at() }));
       if (state === undefined) throw new Error("not a gate's state");
       return state;
+    },
+    /** The gate's own count, read past the one second its state answer may be old: a scripted debate takes less. */
+    readNow: async (gate: string): Promise<PreviewGateState> => {
+      const now = await ask({ op: "figures", gate }) as Readonly<{ state: string; count: number }>;
+      return gateStateFor(gate, { state: now.state, unsent: now.count });
     },
     sent,
     unreached: (gate: RealGate): number => sent[gate].filter((call) => !call.reached).length,

@@ -3,6 +3,7 @@ import {
   PERPLEXITY_SEARCH_MODEL,
   PERPLEXITY_SEARCH_VENDOR,
   PREVIEW_PROVIDER_SOCKET_KEYS,
+  createPreviewGateStateRpcPort,
   createPreviewRemainingRpcPort,
   previewCallTierOf,
   previewGateSocket,
@@ -15,6 +16,7 @@ import {
   type PreviewGateName,
   type PreviewGateRemaining,
   type PreviewGateSettings,
+  type PreviewGateState,
   type PreviewProviderName,
   type ProviderGateway,
   type StructureRepairRoute
@@ -224,6 +226,19 @@ export function previewGateRemainingReaders(config: PreviewGateSettings): readon
     const port = createPreviewRemainingRpcPort({ budget_socket: previewProviderSocket(config, gate)!, scope_id: config.scope_id });
     return Object.freeze({ gate, remaining: () => port.remaining() });
   }));
+}
+
+/** Reads one gate's state (its `/state`, on the gate's own socket): refused for a gate this configuration names no socket of. */
+export function previewGateStateReader(config: PreviewGateSettings): (gate: string) => Promise<PreviewGateState> {
+  const ports = new Map<string, () => Promise<PreviewGateState>>(previewGateNames(config).map((gate) => {
+    const port = createPreviewGateStateRpcPort({ budget_socket: previewProviderSocket(config, gate)!, scope_id: config.scope_id });
+    return [gate, () => port.state()] as const;
+  }));
+  return async (gate) => {
+    const read = ports.get(gate);
+    if (read === undefined) throw new TypeError("PREVIEW_GATE_UNNAMED");
+    return read();
+  };
 }
 
 /**

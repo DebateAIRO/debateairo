@@ -70,8 +70,28 @@ function passesOver(error: unknown): "GATE" | "MODEL" | null {
 }
 
 /** Whether a gate may be called: on, its day open, and no call counted that never reached its company. */
-function open(gate: string, state: PreviewGateState | null): boolean {
+export function gateTakesCalls(gate: string, state: PreviewGateState | null): boolean {
   return state !== null && state.provider === gate && state.state === "active" && state.windowOpen && state.counts.unsent_streak === 0;
+}
+
+/** Turns by gate: a call takes one before it leaves, and holds the next one back until it ended or `OTHER_COMPANY_TURN_MS` passed. */
+export function callTurns(): Readonly<{ free(gate: string): Promise<void>; take(gate: string): Promise<() => void> }> {
+  const turns = new Map<string, Promise<void>>();
+  const free = async (gate: string): Promise<void> => { while (turns.has(gate)) await turns.get(gate); };
+  const take = async (gate: string): Promise<() => void> => {
+    while (turns.has(gate)) await turns.get(gate);
+    let settle = (): void => undefined;
+    const turn = new Promise<void>((resolve) => { settle = resolve; });
+    turns.set(gate, turn);
+    const over = (): void => {
+      clearTimeout(held);
+      if (turns.get(gate) === turn) turns.delete(gate);
+      settle();
+    };
+    const held = setTimeout(over, OTHER_COMPANY_TURN_MS);
+    return over;
+  };
+  return Object.freeze({ free, take });
 }
 
 export function createOtherCompanyCheckers(input: Readonly<{
@@ -84,8 +104,7 @@ export function createOtherCompanyCheckers(input: Readonly<{
 }>): OtherCompanyCheckers {
   const now = input.now ?? Date.now;
   const passedOverAt = new Map<string, number>();
-  /** By gate, the turn of the call that left last: settles when that call ended, or no longer holds the next one back. */
-  const turns = new Map<string, Promise<void>>();
+  const turns = callTurns();
   const gateKey = (gate: string): string => `gate:${gate}`;
   const modelKey = (providerRef: string): string => `model:${input.subjects.subjectOf(providerRef).model}`;
   const passOver = (key: string): void => { passedOverAt.set(key, Math.max(now(), passedOverAt.get(key) ?? 0)); };
@@ -113,18 +132,10 @@ export function createOtherCompanyCheckers(input: Readonly<{
       };
       assertAskable();
       if (gate === null) return ask();
-      while (turns.has(gate)) await turns.get(gate);
-      assertAskable();
-      let settle = (): void => undefined;
-      const turn = new Promise<void>((resolve) => { settle = resolve; });
-      turns.set(gate, turn);
-      const over = (): void => {
-        if (turns.get(gate) === turn) turns.delete(gate);
-        settle();
-      };
-      const held = setTimeout(over, OTHER_COMPANY_TURN_MS);
+      const over = await turns.take(gate);
       try {
-        if (!open(gate, await input.readGate(gate).catch(() => null))) {
+        assertAskable();
+        if (!gateTakesCalls(gate, await input.readGate(gate).catch(() => null))) {
           passOver(gateKey(gate));
           throw notAsked(providerRef);
         }
@@ -132,7 +143,6 @@ export function createOtherCompanyCheckers(input: Readonly<{
         assertAskable();
         return await ask();
       } finally {
-        clearTimeout(held);
         over();
       }
     }
@@ -140,7 +150,7 @@ export function createOtherCompanyCheckers(input: Readonly<{
   const inTurn = (providerRef: string, provider: ProviderGateway): ProviderGateway => Object.freeze({
     call: async (request: ProviderCallRequest): Promise<ProviderCallResult> => {
       const { gate } = input.subjects.subjectOf(providerRef);
-      while (gate !== null && turns.has(gate)) await turns.get(gate);
+      if (gate !== null) await turns.free(gate);
       return provider.call(request);
     }
   });

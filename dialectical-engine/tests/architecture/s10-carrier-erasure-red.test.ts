@@ -339,6 +339,8 @@ describe("S10 carrier erasure — RED acceptance contracts", () => {
       // A one-company debate's checks by other companies' AIs: each call goes to the member's gateway it wraps, marked to be sent once, or is
       // refused before anything is sent. It opens no lease and reads no content.
       "apps/runner/src/other-company-checkers.ts",
+      // The same for that debate's checks by its own company's AIs: sent, resent once, or refused before anything is sent.
+      "apps/runner/src/own-company-checks.ts",
       // R22 decision 7: the bottom gateway's wrapper names a passage on record and passes the call on, leased as it came.
       "apps/runner/src/passage-record.ts",
       // Dig-model revision W3-5: the path rewrite sends each writer and checker call through the member gateway the

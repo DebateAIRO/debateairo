@@ -300,6 +300,12 @@ export interface ProviderCallRequest {
    */
   readonly singleSend?: true;
   /**
+   * True when a call its gate proves undelivered must not go out again by itself: the call policy resends it after no such refusal (a
+   * busy model keeps its wait and its resend), and no later try of this call follows an unbilled refusal. Set by the runner on a check
+   * in a one-company debate (apps/runner/src/own-company-checks.ts), which decides itself what is asked next. Absent: as today. Never sent.
+   */
+  readonly undeliveredOnce?: true;
+  /**
    * LG-A (spec 2026-10-15, L32, L33; INTERFACE §2.4-§2.5): set ONLY by `withStructureRepair` (./structure-repair.ts), never
    * by a step. A routed call sends at most 2 POSTs (R22: a judge call's full re-ask after its patch is a third,
    * `fullReAskAfterPatch`). A refused reply's class decides the follow-up to the same AI while a send is left: CONTENT gets
@@ -3700,6 +3706,7 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
           && (error.code === PROVIDER_CONTENT_REFUSED || error.code === PROVIDER_REPLY_UNSUPPORTED)) break;
         // All-steps format robustness (2026-10-12): a call whose later POSTs are for content repairs only ends here.
         if (request.retryOnlyAfterContentRejection === true) break;
+        if (request.undeliveredOnce === true && error instanceof ProviderUnbilledRefusal) break;
       }
       // L4-F2: an oversized packet is deterministic — resending it would burn the ceiling for
       // an identical refusal, so the loop stops on the attempt that refused it.

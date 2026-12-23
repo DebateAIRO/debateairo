@@ -135,6 +135,7 @@ import {
   OpenAICompatibleProviderGateway,
   PROMPT_CHECK_REFUSALS,
   PROVIDER_USAGE_CAP,
+  providerCallGateUnsent,
   ProviderCallFailedError,
   ProviderContentUnacceptedError,
   ProviderStructureUnrepairedError,
@@ -365,6 +366,7 @@ import {
 import { holdRunPassages, passageRecordedRequest, releaseRunPassages } from "./passage-record.js";
 import { isMonthPausedStop, RUN_MONTH_PAUSED } from "./month-pause.js";
 import { neverAsked, OTHER_COMPANY_NOT_ASKED, type OtherCompanyCheckers } from "./other-company-checkers.js";
+import { CHECK_NOT_SENT_LEDGER_REF, checkNotDelivered, type OwnCompanyChecks } from "./own-company-checks.js";
 import {
   alarmOwnErrorSkip, createOwnErrorSkipBook, isOwnErrorStepStop, ownErrorSkipsOneAi, saveFailureSkipsOneTurn, seatPlaceOf, type OwnErrorSkipStep,
   type OwnErrorStepCover, type OwnErrorTurnRecord, type OwnErrorTurnSkip
@@ -3155,6 +3157,12 @@ export interface WalkingSkeletonSettings {
    * are asked, so what one debate learnt of a gate holds for all. Read for a one-company debate only. Absent: no other company's.
    */
   readonly oneCompanyOtherCheckers?: OtherCompanyCheckers;
+  /**
+   * How a one-company debate asks its OWN company's AIs to check, so that an AI of it that cannot be reached never closes the gate the
+   * debate stands on (own-company-checks.ts). ONE object for the whole process. Read for a one-company debate only. Absent (no spending
+   * gates): every check is made as any other call.
+   */
+  readonly oneCompanyOwnChecks?: OwnCompanyChecks;
   /**
    * The provider refs whose gateway has the vendor's own count of a packet (main.ts: `targetCountsTokens`, a target on Anthropic's
    * wire). A path story's checker that the 100K line kept from its draft asks a backup checker among these before the draft is served
@@ -6343,7 +6351,11 @@ export class WalkingSkeletonRunner {
         // Finding 4 (review, 2026-10-12): the book judges it — a failure of the kind AND of a member that sat out through
         // its own gateway — so a busy failure the book never saw keeps the hold. `sitOut` is built at claim, below,
         // before any site is attempted; R-d: the gate's own unbilled refusals never sit a member out, so they hold.
-        ...(input.asksOnce === true ? { haltsAtOnce: () => true } : sitOut === null ? {} : { haltsAtOnce: sitOut.haltsAtOnce }),
+        // A one-company debate's check that could not be delivered is not tried again: `own-company-checks.ts` decided what may be sent.
+        ...(input.asksOnce === true ? { haltsAtOnce: () => true }
+          : ownChecks !== null && input.failureScope === "REVIEW"
+            ? { haltsAtOnce: (error: ProviderCallFailedError) => checkNotDelivered(error) || sitOut?.haltsAtOnce(error) === true }
+            : sitOut === null ? {} : { haltsAtOnce: sitOut.haltsAtOnce }),
         // A15d (controller carry 3, the ruling's preferred option): the site's
         // ONE final retry. A seat key past the sequence bound has spent it, so
         // the member answering here gets none when its partner's key has.
@@ -6681,7 +6693,22 @@ export class WalkingSkeletonRunner {
       const provider = replayingGateway(replayBook, maker.provider, () => keepAlive.assertMayCall(), structureReplay, waiveCalls, waiveMadeAgain);
       return Object.freeze({ ...maker, provider, judge: new Judge(provider) });
     };
-    const configuredByProviderRef = new Map(this.#configuredMakers.map((maker) => [maker.providerRef, replayedMaker(maker)] as const));
+    /**
+     * A one-company debate's checks by its own AIs (`oneCompanyOwnChecks`), and whose words each checks: a point's writer by the review's
+     * call site, set before the review is asked, and the final answers' writer once the final seats are known. Null on every other run.
+     */
+    const reviewedWriters = new Map<string, string>();
+    let finalWriterRef: string | null = null;
+    const ownChecks = !oneCompany || settings.oneCompanyOwnChecks === undefined ? null : settings.oneCompanyOwnChecks.ofDebate((request) =>
+      reviewedWriters.get(seatBaseCallSiteKey(request.callSiteKey))
+        ?? (/^(?:PATH_OUTCOME:CHECKER|POST_COMPOSE_R9:EVALUATOR|STORY:CHECKER):/u.test(request.callSiteKey) ? finalWriterRef : null));
+    const ownPanelRefs = new Set(ownChecks === null ? [] : run.discoveredPanel.map((member) => member.provider_ref));
+    const guardedMaker = <T extends ConfiguredSeatMaker>(maker: T): T => {
+      if (ownChecks === null || !ownPanelRefs.has(maker.providerRef)) return maker;
+      const provider = ownChecks.guarded(maker.providerRef, maker.provider);
+      return Object.freeze({ ...maker, provider, judge: new Judge(provider) });
+    };
+    const configuredByProviderRef = new Map(this.#configuredMakers.map((maker) => [maker.providerRef, replayedMaker(guardedMaker(maker))] as const));
     const absentAtClaim: Array<{ readonly member: DiscoveredPanelMember; readonly failureCode: string }> = [];
     const configuredMakers: Array<{
       readonly judge: Judge;
@@ -6773,7 +6800,8 @@ export class WalkingSkeletonRunner {
     });
     const sitOutMaker = <T extends ConfiguredSeatMaker>(maker: T): T => {
       const sittingOut = sitOut === null ? maker.provider : sitOut.gateway(maker.providerRef, maker.provider);
-      const laned = throughCallLane(maker.providerRef, sittingOut);
+      const placed = throughCallLane(maker.providerRef, sittingOut);
+      const laned = ownChecks !== null && ownPanelRefs.has(maker.providerRef) ? ownChecks.inTurn(maker.providerRef, placed) : placed;
       const provider = sitOut === null ? laned : observedFailures(laned);
       if (provider === maker.provider) return maker;
       return Object.freeze({ ...maker, provider, judge: new Judge(provider) });
@@ -7258,6 +7286,7 @@ export class WalkingSkeletonRunner {
         try {
           return await provider.call(request);
         } catch (error) {
+          if (providerCallGateUnsent(error)) settings.oneCompanyOwnChecks?.undelivered(request.providerRef);
           const stop = envelopeStopKind(error);
           const notAsked = error instanceof TypedDomainError && error.code === OTHER_COMPANY_NOT_ASKED;
           throw notAsked || stop === "MONEY" || stop === "DAILY" ? new ProviderCallFailedError(error, 0, "FAILED", NO_REVIEWER_LEDGER_ENTRY_REF) : error;
@@ -7302,7 +7331,8 @@ export class WalkingSkeletonRunner {
         otherCompanies: [...otherCompaniesNow().flatMap((other) => checkerOfRef(other.providerRef, other.model) ?? []),
           ...checkersOfRefs(input.answeredHere.filter((ref) => !company.some((member) => member.providerRef === ref)))],
         ...(input.firstModel === undefined ? {} : { firstModel: input.firstModel }),
-        passedOver: (ref) => sitOut?.sitsOut(ref) === true || input.passedOver?.(ref) === true });
+        passedOver: (ref) => sitOut?.sitsOut(ref) === true || input.passedOver?.(ref) === true
+          || (ownPanelRefs.has(ref) && !input.answeredHere.includes(ref) && ownChecks?.passedOver(ref, input.writerRef) === true) });
     };
     /**
      * Debate shape (spec §3.3 step 1): the run's shape context — its frozen sizes, its settings and the sealed map
@@ -9751,6 +9781,11 @@ export class WalkingSkeletonRunner {
      * at all, or that spent its tries there, is in it too (`reviewerKeyOf`).
      */
     const refusedReviewers = new Map<string, Set<string>>();
+    /**
+     * Per point of a one-company debate, the company's AIs its review was not sent to while somebody else was left (`own-company-checks.ts`).
+     * When nobody else is left they are offered it once more, as the last ones; null: they were.
+     */
+    const reviewersNotSent = new Map<string, Set<string> | null>();
     const reviewerKeyOf = (member: SeatIdentity): string => oneCompany ? member.providerRef : member.maker;
     /**
      * Per node, its refused review replies in this copy of the run: the last one's FAILED ledger row and every refused call's
@@ -9846,7 +9881,13 @@ export class WalkingSkeletonRunner {
       refused.add(reviewerKeyOf(refusedReviewer));
       refusedReviewers.set(authoredNode.nodeId, refused);
       const reviewCallSiteKey = `JUDGE:review:${replayBook.siteNodeId(authoredNode.nodeId)}`;
-      return !tooFewLeftToArgue() && reviewerCandidatesOf(authoredNode, reviewCallSiteKey).candidates.length > 0;
+      if (tooFewLeftToArgue()) return false;
+      const someoneLeft = (): boolean => reviewerCandidatesOf(authoredNode, reviewCallSiteKey).candidates.length > 0;
+      const notSent = reviewersNotSent.get(authoredNode.nodeId) ?? null;
+      if (someoneLeft() || notSent === null) return someoneLeft();
+      reviewersNotSent.set(authoredNode.nodeId, null);
+      for (const ref of notSent) refused.delete(ref);
+      return someoneLeft();
     };
     /**
      * Whether a node offered to another reviewer after a refused reply had its next reviewer's call refused unsent at
@@ -9966,7 +10007,10 @@ export class WalkingSkeletonRunner {
       try {
         // B9: a review that has to move never moves onto the node's ACTUAL author. A one-company debate's may move to any of its AIs
         // but those already passed over for this node.
-        if (oneCompany) movedCallBars.set(callSiteKey, (member) => refusedReviewers.get(authoredNode.nodeId)?.has(member.providerRef) !== true);
+        if (oneCompany) {
+          movedCallBars.set(callSiteKey, (member) => refusedReviewers.get(authoredNode.nodeId)?.has(member.providerRef) !== true);
+          reviewedWriters.set(callSiteKey, authoredNode.member.providerRef);
+        }
         else reviewAuthorMakers.set(callSiteKey, authoredNode.maker);
         const reviewAttempt = await cooldownAttempt({
           callSiteKey,
@@ -10005,6 +10049,9 @@ export class WalkingSkeletonRunner {
           })
         });
         if (reviewAttempt.kind === "HALTED") {
+          if (reviewAttempt.record.lastLedgerEntryRef === CHECK_NOT_SENT_LEDGER_REF && reviewersNotSent.get(authoredNode.nodeId) !== null) {
+            reviewersNotSent.set(authoredNode.nodeId, new Set([...reviewersNotSent.get(authoredNode.nodeId) ?? [], reviewer.seat.main.providerRef]));
+          }
           // A one-company debate: the AI could not answer, so the node goes to the next on its list, if any. An error of ours would meet
           // the next one too: the point is left unchecked.
           if (oneCompany && reviewAttempt.record.haltedBy !== "OWN_ERROR" && offeredToAnotherReviewer(authoredNode, reviewer.seat.main)) {
@@ -11614,6 +11661,7 @@ export class WalkingSkeletonRunner {
       return writer === undefined || checker === undefined || writer.maker === checker.maker ? null
         : Object.freeze({ writer: seat(writer), checker: seat(checker) });
     })();
+    if (oneCompany) finalWriterRef = pathsFinalSeats?.writer.providerRef ?? null;
     /**
      * Who may check an answer of a one-company debate whose step starts now (`answeredHere`: who an earlier copy asked to check it and got
      * answered), off the same ordered list as its points' reviewers and to its end: the other companies' AIs, at most
