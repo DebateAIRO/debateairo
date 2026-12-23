@@ -3,7 +3,7 @@
  * the right person's, the right reading's, the reading's half only; never a new copy. Every question and path is made up.
  */
 import { describe, expect, it } from "vitest";
-import { personHalfOf, savedQuestionFromStore, type AskClarifyResponse, type SavedQuestionDoc } from "@debateai/contract";
+import { personHalfOf, savedClarifyOf, savedQuestionFromStore, type AskClarifyResponse, type SavedQuestionDoc } from "@debateai/contract";
 import { MemorySavedQuestionKeyStore, decrypt, encrypt, generateDek } from "../../packages/crypto/src/index.js";
 import { STOPPED_READING, SavedQuestionUnwritableError, createSavedQuestionService, savedQuestionAad, savedQuestionOpener, type SavedQuestionBinding, type SavedQuestionFinished } from "../../apps/api/src/saved-questions/service.js";
 import { newStartTryRef, signStartList, signStartMenu, startBoxHashOf } from "../../apps/api/src/start-step/signing.js";
@@ -521,6 +521,56 @@ describe("the lists put together, and the clarifying questions", () => {
     const last = (await ana.read(id)).doc as SavedQuestionDoc;
     expect(last.reading.clarify).toEqual(others);
     expect(last.page).not.toHaveProperty("kept_clarify");
+  });
+
+  // A page whose own call failed has "no questions" (one open since before an upload still saves that): it never stands for the AI's reply.
+  const NONE: AskClarifyResponse = { source: "NONE" };
+  /** An outcome question alone: a page keeps it whole beside a reading that says "no questions", all the release before can read of it. */
+  const OUTCOME_ALONE = { source: "AI", questions: [], outcome: (WITH_OUTCOME as { outcome: unknown }).outcome } as AskClarifyResponse;
+  for (const [name, reply] of [["the questions", CLARIFY], ["the questions with the outcome one", WITH_OUTCOME], ["the outcome question alone", OUTCOME_ALONE]] as const) {
+    const whole = savedClarifyOf(reply);
+    const holds = async (ana: Awaited<ReturnType<Awaited<ReturnType<typeof world>>["person"]>>, id: string): Promise<void> => {
+      const { doc } = await ana.read(id) as { doc: SavedQuestionDoc };
+      expect(doc.reading.clarify).toEqual(whole.clarify);
+      expect(doc.page.kept_clarify).toEqual(whole.kept_clarify);
+    };
+
+    it(`a page's "no questions" never takes the AI's reply from the copy, for the same paths or for others: ${name}`, async () => {
+      const w = await world();
+      const ana = await w.person();
+      const id = await ana.keep();
+      const { doc } = await ana.read(id) as { doc: SavedQuestionDoc };
+      await w.service.finish(ana.who, ana.binding, { kind: "CLARIFY", readLine: SAVED_Q, clarify: reply });
+      const failed = { ...doc, reading: { ...doc.reading, clarify: NONE } };
+      await w.service.save(ana.who, id, { revision: 2, doc: { ...failed, page: { ...doc.page, width: 3 } } }, ana.gate);
+      await holds(ana, id);
+      // The copy says what its paths were asked for, and the page then asks for them with other answers.
+      await w.service.finish(ana.who, ana.binding, { ...ana.lists([]), angles: ANGLES, ended: false } as SavedQuestionFinished);
+      const { revision } = await ana.read(id);
+      expect(readingOf(await ana.read(id)).asked_for).toEqual(ASKED_FOR);
+      await w.service.save(ana.who, id, { revision, doc: { ...failed, page: { ...doc.page, lists_asked: true, lists_for: { line: SAVED_Q, answers: [] } } } }, ana.gate);
+      await holds(ana, id);
+      expect(readingOf(await ana.read(id)).asked_for).toBeUndefined();
+    });
+
+    it(`the AI's reply goes in over a page's "no questions", whichever came first: ${name}`, async () => {
+      const w = await world();
+      const ana = await w.person();
+      const id = await ana.keep({ clarify: NONE });
+      const finished: SavedQuestionFinished = { kind: "CLARIFY", readLine: SAVED_Q, clarify: reply };
+      expect(await w.service.finish(ana.who, ana.binding, finished)).toBe("KEPT");
+      await holds(ana, id);
+      expect(await w.service.finish(ana.who, ana.binding, finished)).toBe("NOTHING");
+    });
+  }
+
+  it("a copy that says 'no questions' and has no reply beside it goes on saying it", async () => {
+    const w = await world();
+    const ana = await w.person();
+    const id = await ana.keep({ clarify: NONE });
+    const { doc } = await ana.read(id) as { doc: SavedQuestionDoc };
+    await w.service.save(ana.who, id, { revision: 1, doc: { ...doc, page: { ...doc.page, width: 3 } } }, ana.gate);
+    expect(readingOf(await ana.read(id)).clarify).toEqual(NONE);
   });
 });
 

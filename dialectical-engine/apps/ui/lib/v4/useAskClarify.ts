@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ContractHttpError, type AskClarifyEarlier, type AskClarifyResponse } from "@debateai/contract";
+import { ContractHttpError, crisisCheckTexts, type AskClarifyEarlier, type AskClarifyResponse } from "@debateai/contract";
 import { contractClient } from "@/lib/contractClient";
 import { ASK_CLARIFY_PAGE_WAIT_MS } from "@/lib/v4/clarifyWait";
 
@@ -13,6 +13,14 @@ import { ASK_CLARIFY_PAGE_WAIT_MS } from "@/lib/v4/clarifyWait";
 export { ASK_CLARIFY_PAGE_WAIT_MS };
 
 const NONE: AskClarifyResponse = Object.freeze({ source: "NONE" });
+/**
+ * Whether `reply` answers the line, or only says that it could not be asked. The AI always writes at least the question about the purpose, so
+ * "no questions" is never its own answer: it is the quiet answer to a person in crisis (the same words, screened as the server screens them),
+ * and otherwise a call that failed on the way or on the server, or that a limit refused.
+ */
+function answers(reply: AskClarifyResponse, line: string, earlier: AskClarifyEarlier | null): boolean {
+  return reply.source === "AI" || crisisCheckTexts([line, ...(earlier?.answers ?? []).map((given) => given.answer)]);
+}
 
 /**
  * One clarifying call: its line, the earlier wording's questions and answers it was sent with (Task 76g; null: none), when the
@@ -89,6 +97,7 @@ function clarifyCall(question: string, earlier: AskClarifyEarlier | null, joinOn
  * knows when the reading of a new line has landed (null: no reply yet).
  * Task 76e (owner answer S1 A; read-f23): `seed`, a reply the page already holds for `question` (a kept step 2's questions as
  * shown), is that line's reply at once: no call, never waiting. An AI seed is then known for the line, as an answer would be.
+ * `answered`: whether `reply` is an answer to the line, or none could be had (`answers` above); a seed is as it was kept.
  * `joinOnly`: a page that came back while the questions may still be on their way: it hears them if so, and no AI is asked for it.
  */
 export function useAskClarify(input: Readonly<{
@@ -96,6 +105,7 @@ export function useAskClarify(input: Readonly<{
 }>): Readonly<{
   reply: AskClarifyResponse | null;
   line: string | null;
+  answered: boolean;
   waiting: boolean;
   startedAt: number | null;
   retry(): void;
@@ -105,9 +115,10 @@ export function useAskClarify(input: Readonly<{
   // Task 76g: the earlier wording's questions and answers as the page has them now; a call takes them when it starts.
   const earlier = useRef<AskClarifyEarlier | null>(null);
   earlier.current = input.earlier ?? null;
-  // Task 76g: the reply together with the line it answers.
-  const [replied, setReplied] = useState<Readonly<{ reply: AskClarifyResponse; line: string }> | null>(null);
-  const setReply = useCallback((reply: AskClarifyResponse, line: string): void => setReplied({ reply, line }), []);
+  // Task 76g: the reply together with the line it answers (`asked`: the answers of the earlier wording its call was sent with).
+  const [replied, setReplied] = useState<Readonly<{ reply: AskClarifyResponse; line: string; answered: boolean }> | null>(null);
+  const setReply = useCallback((reply: AskClarifyResponse, line: string, asked: AskClarifyEarlier | null = null): void =>
+    setReplied({ reply, line, answered: answers(reply, line, asked) }), []);
   const [waiting, setWaiting] = useState(false);
   const [startedAt, setStartedAt] = useState<number | null>(null);
   // Task 76h: one more ask of the same line ("Try again").
@@ -196,7 +207,7 @@ export function useAskClarify(input: Readonly<{
     let shown = true;
     void call.answer.then((answer) => {
       if (!shown || answer === null) return;
-      setReply(answer, call.question);
+      setReply(answer, call.question, call.earlier);
       setWaiting(false);
       setStartedAt(null);
     });
@@ -215,5 +226,5 @@ export function useAskClarify(input: Readonly<{
     setAsks((count) => count + 1);
   }, [settled]);
 
-  return { reply: replied?.reply ?? null, line: replied?.line ?? null, waiting, startedAt, retry };
+  return { reply: replied?.reply ?? null, line: replied?.line ?? null, answered: replied?.answered ?? false, waiting, startedAt, retry };
 }

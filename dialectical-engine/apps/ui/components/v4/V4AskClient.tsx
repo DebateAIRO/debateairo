@@ -889,10 +889,11 @@ function V4AskForm({
   const clarify = useAskClarify({ active: step === "read" && clarifyLine !== null, question: clarifyLine ?? "", mayCall: consented, earlier,
     joinOnly: clarifyGoOn === "JOIN",
     ...(clarifySeed === undefined ? {} : { seed: clarifySeed }) });
-  // Task 76f: the clarifying reply as the account keeps it. That a page which asked for none has none says nothing of the question, so it is
-  // kept as not come yet: a late reply still goes into the copy, and Next still asks.
-  const nobodyAsked = restored !== null && restored.clarify === null && clarifyLine === restored.readLine && clarifyGoOn !== "ASK";
-  const clarifyToKeep = clarify.line === null || clarify.line !== clarifyLine || clarify.waiting || (nobodyAsked && clarify.reply?.source === "NONE") ? null : clarify.reply;
+  // Task 76f: the clarifying reply as the account keeps it. Questions that could not be had (nobody asked, or the call failed or was refused)
+  // are kept as not come yet: a late reply still goes into the copy, and the next opening asks once more while no path was asked for. A copy
+  // that already says "no questions" goes on saying it.
+  const clarifyToKeep = clarify.line === null || clarify.line !== clarifyLine || clarify.waiting ? null
+    : clarify.answered ? clarify.reply : clarifySeed === undefined ? null : restored!.clarify;
   // Task 76d (r2-5): the site's country, first among the answers of the question that asks where, never ticked. It is named in the
   // site's language (the page knows no other for the question before its paths come).
   const questionLanguage = catalogLocale(isLocale(locale) ? locale : "en");
@@ -2173,7 +2174,7 @@ function V4AskForm({
     const otherCapitals = typed !== undefined && sameWords(typed) !== sameWords(words);
     takeQuestion({ id: read.id, revision: read.revision,
       page: how === "AGAIN" || otherCapitals ? null : pageHalfText(read.doc) ?? null });
-    // Questions that were lost before any path was asked for are asked for now: the button for the paths would else come without them.
+    // Questions that were lost, or failed, before any path was asked for are asked for now, once: the button for the paths would else come without them.
     const questionsFirst = kept.clarify === null && kept.listsAsked === false && read.state === "READY";
     setClarifyGoOn(by === "NEXT" || questionsFirst ? "ASK" : startJoinable(kept, now) ? "JOIN" : null);
     staleOnOpen.current = read.state === "NEEDS_READING" && how === null ? kept.check.ref : null;

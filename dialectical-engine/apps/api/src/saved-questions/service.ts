@@ -231,6 +231,16 @@ function withKeptClarify(doc: SavedQuestionDoc, whole: AskClarifyResponse | unde
   return whole === undefined ? doc : { ...doc, page: { ...doc.page, kept_clarify: whole } };
 }
 
+/** Whether a copy holds a clarifying reply of the AI: one the release before can only read as "no questions" stands beside it, whole. */
+const holdsReply = (doc: SavedQuestionDoc): boolean => doc.reading.clarify?.source === "AI" || doc.page.kept_clarify !== undefined;
+/**
+ * The clarifying half of a page's save: the page's own, but where it has none, or has "no questions" (what a failed call leaves on a page
+ * opened before an upload) while the copy holds the AI's reply, the copy's.
+ */
+function clarifyOf(sent: SavedQuestionDoc, kept: SavedQuestionDoc): SavedQuestionDoc["reading"]["clarify"] {
+  return sent.reading.clarify === null || (!holdsReply(sent) && holdsReply(kept)) ? kept.reading.clarify : sent.reading.clarify;
+}
+
 /** A copy the page saves at the same moment moves its revision on; it is read again and completed as it then is, at most this often. */
 const FINISH_TRIES = 4;
 
@@ -246,7 +256,7 @@ function finishedReading(key: StartStepKey, ownerScope: string, copy: SavedQuest
   SavedQuestionDoc["reading"] | null {
   const { reading } = copy;
   if (reading.read_line !== finished.readLine) return null;
-  if (finished.kind === "CLARIFY") return reading.clarify !== null ? null : { ...reading, clarify: savedClarifyOf(finished.clarify).clarify };
+  if (finished.kind === "CLARIFY") return holdsReply(copy) ? null : { ...reading, clarify: savedClarifyOf(finished.clarify).clarify };
   const tried = startTryRefOfCheck(key, ownerScope, finished.checkRef);
   if (tried === null || startTryRefOfCheck(key, ownerScope, reading.check.ref) !== tried || reading.reading_level !== finished.readingLevel) return null;
   const box = finished.kind === "MENU" ? startBoxHashOfRef(key, finished.menu.ref) : startBoxHashOf(finished.askedFor.line, finished.askedFor.answers);
@@ -299,7 +309,7 @@ function withWhatIsThere(key: StartStepKey, ownerScope: string, sent: SavedQuest
     || mine.reading_level !== there.reading_level) return mine;
   const box = boxOfCopy(key, sent);
   const boxThere = boxOfCopy(key, kept);
-  if (box !== null && boxThere !== null && box !== boxThere) return { ...mine, clarify: mine.clarify ?? there.clarify };
+  if (box !== null && boxThere !== null && box !== boxThere) return { ...mine, clarify: clarifyOf(sent, kept) };
   const sameMenu = mine.menu === null || there.menu === null || mine.menu.menu.menu_id === there.menu.menu.menu_id;
   if (!sameMenu) return mine;
   const later = there.menu !== null && (mine.menu === null || there.menu.menu.revision > mine.menu.menu.revision);
@@ -310,7 +320,7 @@ function withWhatIsThere(key: StartStepKey, ownerScope: string, sent: SavedQuest
   const waits = menu === null ? lists.size > 0 : mine.menu === null;
   const unfinished = menu === null ? there.unfinished : undefined;
   const askedFor = menu === null || !pageSaysAskedFor(sent) ? there.asked_for : undefined;
-  return { ...rest, clarify: mine.clarify ?? there.clarify, menu, late_lists: [...lists.values()].slice(0, START_STEP_LIMITS.lateListsMax),
+  return { ...rest, clarify: clarifyOf(sent, kept), menu, late_lists: [...lists.values()].slice(0, START_STEP_LIMITS.lateListsMax),
     end: waits ? "LEFT_EARLY" : mine.end, ...(waits || reason === undefined ? {} : { none_reason: reason }), ...(unfinished === undefined ? {} : { unfinished }),
     ...(askedFor === undefined ? {} : { asked_for: askedFor }) };
 }
@@ -462,8 +472,8 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
     // Another revision: the save itself is refused.
     if (there === null || there.revision !== revision) return sent;
     const reading = withWhatIsThere(key, binding.ownerScope, raw, there.raw);
-    // The questions the copy had and the page does not: with the whole reply that stands beside them there.
-    const whole = withKeptClarify({ ...raw, reading }, raw.reading.clarify === null && reading.clarify !== null ? there.raw.page.kept_clarify : undefined);
+    // Questions taken from the copy come with the whole reply that stands beside them there.
+    const whole = withKeptClarify({ ...raw, reading }, reading.clarify !== raw.reading.clarify ? there.raw.page.kept_clarify : undefined);
     const checked = SavedQuestionDocSchema.safeParse(whole);
     if (!checked.success || savedQuestionDocFits(whole) !== "FITS") return sent;
     try {
