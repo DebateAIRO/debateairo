@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { MemoryPublicationKeyStore, PublicationCipher, loadKek } from "../../packages/crypto/src/index.js";
 import { joinPublicDigAtStart } from "../../apps/api/src/public-tree.js";
-import { PostgresPublicationApplication } from "../../apps/api/src/publications.js";
+import { PostgresPublicationApplication, PublicDebateUnavailableError } from "../../apps/api/src/publications.js";
 import type { PostgresPublicationRepository } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
 
@@ -57,17 +57,23 @@ describe("NV-07 the public read hold", () => {
   });
 
   it("a database error in a dig's own read never fails its Start: the dig stays the person's own, nothing of the page is kept for it", async () => {
-    const { application, withContentLease } = harness(() => false);
-    withContentLease.mockRejectedValueOnce(Object.assign(new Error("test: the connection ended"), { code: "57P01" }));
+    const { application, withContentLease, readPublic } = harness(() => false);
+    const gone = Object.assign(new Error("test: the connection ended"), { code: "57P01" });
+    withContentLease.mockRejectedValue(gone);
+    readPublic.mockRejectedValue(gone);
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const recordMaterial = vi.fn(async () => "RECORDED");
     const recordPicks = vi.fn(async () => "RECORDED");
     const lines: string[] = [];
-    const read = vi.fn((ref: string) => application.readPublicPageForDig(ref));
+    // As the server wires it: a page that cannot be read is said so, and read again before the dig is left out.
+    const read = vi.fn((ref: string, asked: Readonly<{ sayUnavailable: true }>) => application.readPublicPageForDig(ref, undefined, asked));
     expect(await joinPublicDigAtStart({ ownerRef: randomUUID(), childRunId: randomUUID(), now: new Date(), pool: {} as never,
       admission: { kind: "ADMIT", publicationRef: randomUUID(), parentRunId: randomUUID(), positionRef: "p1", places: ["path:p1"], mode: "quick", picks: [] },
       tree: { join: async () => ({ outcome: "JOINED" }), recordMaterial } as never, contributions: { recordPicks } as never,
-      readPublicPageForDig: read, log: (line) => { lines.push(line); } })).toBe("PUBLIC_DIG_NOT_JOINED");
-    await expect(read.mock.results[0]!.value).rejects.toMatchObject({ code: "57P01" });
+      readPublicPageForDig: read, pause: async () => undefined, log: (line) => { lines.push(line); } })).toBe("PUBLIC_DIG_NOT_JOINED");
+    logged.mockRestore();
+    expect(read).toHaveBeenCalledTimes(3);
+    for (const one of read.mock.results) await expect(one.value).rejects.toBeInstanceOf(PublicDebateUnavailableError);
     expect(lines.map((line) => JSON.parse(line) as unknown)).toEqual([{ kind: "DEBATEAI_PUBLIC_DIG", code: "PUBLIC_DIG_NOT_JOINED" }]);
     expect([recordMaterial.mock.calls, recordPicks.mock.calls]).toEqual([[], []]);
   });
