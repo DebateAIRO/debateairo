@@ -372,7 +372,7 @@ const TRY = { id: expect.stringMatching(/^[0-9a-f-]{36}$/u) as string, at: expec
 
 /**
  * Next, the check (the first save), "Show me the paths" (Task 7), then the lists as they land and the list put together (each saved at
- * once). The lists' own save is taken off the record here, so each test below counts the saves after the list.
+ * once, the press too). The press's and the lists' own saves are taken off the record here, so each test below counts the saves after the list.
  */
 async function toSaved(): Promise<void> {
   await mount();
@@ -383,11 +383,13 @@ async function toSaved(): Promise<void> {
   await emit(list(1), list(2), cut(2));
   await answerMerge();
   expect(writes("POST")).toHaveLength(1);
-  const [lists, ready, ...more] = writes("PUT");
+  const [asked, lists, ready, ...more] = writes("PUT");
   expect(more).toEqual([]);
+  expect(asked!.body!.doc!.page).toMatchObject({ lists_asked: true, lists_for: { line: Q } });
+  expect(asked!.body!.doc!.reading).toMatchObject({ end: "LEFT_EARLY", menu: null, late_lists: [] });
   expect(lists!.body!.doc!.reading).toMatchObject({ end: "LEFT_EARLY", late_lists: [signedList(1), signedList(2)] });
   expect(ready!.body!.doc!.reading.end).toBe("READY");
-  net.calls.splice(net.calls.indexOf(lists!), 1);
+  for (const one of [asked!, lists!]) net.calls.splice(net.calls.indexOf(one), 1);
 }
 
 describe("the first save (owner card 'When saved': automatically after Next; spec §3.3)", () => {
@@ -419,11 +421,13 @@ describe("the first save (owner card 'When saved': automatically after Next; spe
     await showPaths();
     await emit(list(1), list(2), cut(2));
     await answerMerge();
-    const puts = writes("PUT");
-    // The lists as they landed, then the list put together.
+    const [asked, ...puts] = writes("PUT");
+    // The press: what the paths were asked for, and nothing of them yet. Then the lists as they landed, then the list put together.
+    expect(asked!.body!.doc!.page).toMatchObject({ lists_asked: true, lists_for: { line: Q, answers: [] } });
+    expect(asked!.body!.doc!.reading).toMatchObject({ end: "LEFT_EARLY", menu: null, late_lists: [] });
     expect(puts).toHaveLength(2);
-    expect(puts.map((put) => put.path)).toEqual([`${SAVED}/${ID}`, `${SAVED}/${ID}`]);
-    expect(puts.map((put) => put.body!.revision)).toEqual([1, 2]);
+    expect([asked!, ...puts].map((put) => put.path)).toEqual([`${SAVED}/${ID}`, `${SAVED}/${ID}`, `${SAVED}/${ID}`]);
+    expect([asked!, ...puts].map((put) => put.body!.revision)).toEqual([1, 2, 3]);
     expect(puts[0]!.body!.doc!.reading).toMatchObject({ end: "LEFT_EARLY", late_lists: [signedList(1), signedList(2)] });
     expect(puts[1]!.body!.doc!.reading.end).toBe("READY");
     expect(puts[1]!.body!.doc!.reading.menu).toEqual(signedMenu(NUCLEAR_MENU));
@@ -442,7 +446,7 @@ describe("the first save (owner card 'When saved': automatically after Next; spe
     expect(writes("PUT")).toHaveLength(1);
     await wait(1);
     expect(writes("PUT")).toHaveLength(2);
-    expect(writes("PUT")[1]!.body!.revision).toBe(3);
+    expect(writes("PUT")[1]!.body!.revision).toBe(4);
     expect(writes("PUT")[1]!.body!.doc!.page.box.text).toBe(`${Q}\n\nUntil when? Up to 2050.`);
     await click(buttonNamed("Up to 2030.")!);
     await wait(300);

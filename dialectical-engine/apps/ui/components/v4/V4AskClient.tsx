@@ -1065,9 +1065,10 @@ function V4AskForm({
     return savedDocOf({ kept, reading: signed });
   }, [reading, tried, savedExtras, box, sentGoal, clarifyToKeep, plan, freePlan, start.width, mode, carryOn, start.written]);
   // What goes at once (spec §3.3): each part an AI has written as it lands (a list, the clarifying questions, the lists put together, a
-  // late merge), the reading's end, and a path's AI words written or given up (COMBINE_WRITTEN, COMBINE_FAILED), so a reload in the next
-  // moment loses none of them. Every other change waits SAVE_PAUSE_MS.
-  const savedMoment = `${reading?.end ?? ""} ${reading?.menu?.ref ?? ""} ${reading?.lateLists.length ?? 0} ${clarifyToKeep?.source ?? ""}`;
+  // late merge), the reading's end, a press for the paths (that they were asked for, and when), and a path's AI words written or given up
+  // (COMBINE_WRITTEN, COMBINE_FAILED), so a reload in the next moment loses none of them. Every other change waits SAVE_PAUSE_MS.
+  const savedMoment = `${reading?.end ?? ""} ${reading?.menu?.ref ?? ""} ${reading?.lateLists.length ?? 0} ${clarifyToKeep?.source ?? ""} `
+    + `${String(reading?.listsAsked ?? false)} ${String(tried?.at ?? 0)}`;
   const writingKeys = useMemo(() => plan === null ? [] : [...plan.paths, ...plan.more].filter((path) => path.wording === "WRITING").map((path) => path.key),
     [plan]);
   const [saveAtOnce, setSaveAtOnce] = useState(0);

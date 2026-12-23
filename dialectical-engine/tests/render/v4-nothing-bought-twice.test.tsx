@@ -293,6 +293,30 @@ describe("reload while the AIs are still writing", () => {
     expect(PreviousDocSchema.safeParse(copy!.doc).success).toBe(true);
   });
 
+  it("a reload in the same second as the press for the paths: the press is kept, and they are heard, never lost and never asked for twice", async () => {
+    await open();
+    server.hold("ANGLES");
+    await mount();
+    await read(A);
+    await until("the questions", () => says(CLARIFY_WHEN) && show() !== null && keptHere());
+    await turn(1_300);
+    later(60_000);
+    const pressedAt = Date.now();
+    await showPaths();
+    await until("the first AI to be asked", () => server.asked("ANGLES") === 1);
+    await turn(100);
+    const [copy] = await copies();
+    expect(copy!.doc.page).toMatchObject({ lists_asked: true, try: { at: pressedAt } });
+    await reload();
+    await until("step 2 again", onStepTwo);
+    await quiet();
+    expect(show()).toBeNull();
+    server.letGo("ANGLES");
+    await until("the paths", () => paths() === 5);
+    await quiet();
+    expect(bought()).toEqual(ONE_READING);
+  });
+
   it("the questions answered at leisure: the ten minutes the server remembers count from the press, not from Next", async () => {
     await open();
     server.hold("LIST");
