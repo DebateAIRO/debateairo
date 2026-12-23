@@ -1,0 +1,60 @@
+{
+ "invented": true,
+ "id": "mayor-public-role-en",
+ "language": "en",
+ "covers": "A public figure in her public role: nothing may be cleaned.",
+ "refused": [
+  {
+   "kind": "QUESTION",
+   "refused_for": [
+    "UNSURE"
+   ]
+  }
+ ],
+ "question": "Was Mayor Edna Fairlop of Exampleford right to veto the new tram line in March?",
+ "summary": [
+  "Mostly no: the cost was known, and the council had voted 9 to 4 for it."
+ ],
+ "objections": [
+  "The mayor had asked for a new estimate twice."
+ ],
+ "would_change": "A cost estimate far above the approved one would change it.",
+ "points": [
+  {
+   "text": "Mayor Fairlop said on 4 March that the line would cost 40 million euros.",
+   "review": [
+    "The figure is the council's own."
+   ],
+   "sources": []
+  },
+  {
+   "text": "The council had already approved the money.",
+   "review": [],
+   "sources": []
+  },
+  {
+   "text": "A veto delays the line by at least 2 years.",
+   "review": [],
+   "sources": []
+  }
+ ],
+ "story": {
+  "headline": "The veto was hard to defend",
+  "summary": "Mayor Fairlop had the right to veto, but gave a weak reason.",
+  "line": "The vote was clear.",
+  "change": "A new cost estimate would change it."
+ },
+ "expect": {
+  "outcome": "NOTHING_TO_CHANGE",
+  "gone": [],
+  "stays": [
+   "Mayor Edna Fairlop",
+   "9 to 4",
+   "40 million euros"
+  ]
+ },
+ "stand_in": {
+  "details": [],
+  "edits": []
+ }
+}

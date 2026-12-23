@@ -682,9 +682,18 @@ const JOIN_PAGE_READ_UNTIL_MS = 5_000;
 /** The page as the admission of a dig read it, and its mark, read before it. */
 export type PageAtAdmission = Readonly<{ page: PublicDebate; mark: PublicPageMark }>;
 
-/** Whether the page still shows all that it showed at `before`, word for word: nothing corrected and nothing taken off since. More may be on it. */
-const stillShows = (before: PublicPageMark, now: PublicPageMark | null): boolean =>
-  now !== null && now.corrections === before.corrections && before.pieces.every((piece) => now.pieces.includes(piece));
+/** The digs' texts, the reports and the main answer a page as read shows, by the names its mark has for them (`PublicPageMark.pieces`). A text with no reference is in no mark. */
+const piecesOn = (page: PublicDebate): readonly string[] => [...(page.contributions ?? []).map((text) => `UPDATE:${text.update_ref ?? ""}`),
+  ...(page.reports ?? []).map((report) => `REPORT:${String(report.report_version)}`),
+  ...(page.main_answer_update === undefined ? [] : [`ANSWER:${page.main_answer_update.updated_at}`])];
+
+/**
+ * Whether the page still shows all that it showed at the admission, word for word: nothing corrected and nothing taken off since. More may
+ * be on it. Both the mark's pieces and the page's own are asked for: a text that landed after the mark was read and before the page was is
+ * on the page alone, and a review can have taken it off again.
+ */
+const stillShows = ({ page, mark }: PageAtAdmission, now: PublicPageMark | null): boolean =>
+  now !== null && now.corrections === mark.corrections && [...mark.pieces, ...piecesOn(page)].every((piece) => now.pieces.includes(piece));
 
 /**
  * The page a dig that just joined is given: as it reads now; read again a few times when it cannot be read for the moment; and when it still
@@ -707,7 +716,7 @@ async function pageForJoin(read: () => Promise<PublicDebate | null>, atAdmission
         await pause(wait);
         continue;
       }
-      if (atAdmission === null || !stillShows(atAdmission.mark, await readMark().catch(() => null))) throw error;
+      if (atAdmission === null || !stillShows(atAdmission, await readMark().catch(() => null))) throw error;
       say("PUBLIC_DIG_PAGE_AS_ADMITTED");
       return atAdmission.page;
     }

@@ -19,7 +19,7 @@ export type QuadernoPricing = (place: QuadernoPlace) => Promise<QuadernoPriced |
 
 /**
  * Terms §12 against Quaderno itself: every country the page asks for is priced by the API's own reader
- * (`DisplayedTaxReader`, one answer per place kept six hours, a failed one asked again after a minute) over the
+ * (`DisplayedTaxReader`, one answer per place kept a day, a failed one asked again after a minute) over the
  * production Quaderno client, so the mock shows exactly the tax Quaderno answers for that account. A place Quaderno
  * cannot price, or prices in another currency, is null: no price, as the API answers TAX_UNAVAILABLE.
  */
