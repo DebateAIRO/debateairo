@@ -169,6 +169,8 @@ async function publishedDebate(author: StoryEncryptedOwner, shape: Readonly<{ st
   objections?: readonly string[];
   /** The objections the author's own stored answer holds, and whether an AI of another company disputes the page's one point. */
   ownObjections?: readonly string[]; pointDisputed?: true;
+  /** What would change the answer, as the author's story and the page say it. */
+  change?: string;
   /** What the author does while the debate is still private, once its story is written (a private dig of its path, say). */
   whilePrivate?: (root: string, position: string) => Promise<void> }> = {}): Promise<Readonly<{ root: string; ref: string; position: string; snapshot: PublicDebate }>> {
   const root = await createEncryptedStoryRun(database.pool, author, shape.ownQuestion ?? QUESTION);
@@ -178,7 +180,7 @@ async function publishedDebate(author: StoryEncryptedOwner, shape: Readonly<{ st
   const ref = randomUUID();
   const at = new Date();
   const story = StoryBodySchema.parse({ shape_id: "general", short: { headline: "Headline.", summary: "Summary.", confidence: "Fairly sure.",
-    paths: [{ position_ref: position, fate: "HELD_UP", line: PATH_LINE, node_refs: [position, POINT] }], change: { text: "What would change it.", node_refs: [position] } },
+    paths: [{ position_ref: position, fate: "HELD_UP", line: PATH_LINE, node_refs: [position, POINT] }], change: { text: shape.change ?? "What would change it.", node_refs: [position] } },
     why: { reasons: [{ text: "A paragraph.", node_refs: [position] }] }, long: { sections: ["One", "Two", "Three"].map((title) => ({ title, paragraphs: [{ text: "A paragraph.", node_refs: [position] }] })) }, reviewer_note: null });
   // The author's own story, private, as a first debate keeps it.
   expect(await new StoryRepository(database.pool).insert({ runId: root, answerId, answerVersion: 1, outcome: "READY", failureCode: null, shapeId: "general", packVersion: "2026-09-26.1", packFingerprint: "f".repeat(64),
@@ -1402,6 +1404,36 @@ function routeFor(people: readonly StoryEncryptedOwner[], debate: Readonly<{ roo
   const ask = (who: StoryEncryptedOwner, parent: Parameters<typeof askWith>[0]) => route.inject({ method: "POST", url: "/v1/asks",
     headers: testSessionHeaders(identities.get(who.ownerRef)!, true), payload: askWith(parent) });
   return { route, ask, started, startedBy };
+}
+/**
+ * The asks route for one signed-in person, over this file's database: their own answer read as the site reads it, their story, and both
+ * kinds of dig joined and kept by the product's own code. Only the run a press starts is the fixture's, and the check before Start is `check`.
+ */
+function askSite(who: StoryEncryptedOwner, check: (...asked: readonly unknown[]) => Promise<unknown> = async () => ({ outcome: "PASS" })) {
+  const base = testHttpIdentity(randomUUID());
+  const identity = { ...base, authenticated: { ...base.authenticated, userId: who.userId, ownerRef: who.ownerRef,
+    session: { ...base.authenticated.session, session_id: who.sessionId, asker_id: `owner:${who.ownerRef}` } } };
+  const key = newStartStepKey();
+  const http = buildApi({ application: {
+    submit: async () => ({ run_ref: await outsideRequestScope(() => createEncryptedStoryRun(database.pool, who, "What would change the answer?")), status: "QUEUED" }),
+    withContentLease: <T>(_id: string, use: () => Promise<T>) => use(),
+    readRunAnswer: (runId: string, _session: unknown, ownership: Readonly<{ ownerRef: string | null }>) =>
+      ownership.ownerRef === who.ownerRef ? outsideRequestScope(() => ownersAnswer(who, runId)) : Promise.resolve(null)
+  } as unknown as ApiOptions["application"],
+    sessions: testSessionApplication([identity]), allowedOrigin: TEST_APP_ORIGIN, publications: application() as never, startStepKey: key,
+    questionCheck: { check } as never, stories: new RepositoryAnswerStoryApplication(new StoryRepository(api)),
+    digModel: { readDigLevel: (ownerRef: string, runId: string) => new PostgresDigModelRepository(api).readDigLevel(ownerRef, runId), readPause: async () => null, resume: async () => "NOT_OWNED" } as never,
+    investigations: new PostgresInvestigationRepository(api), digPicks: new PostgresDigPicksRepository(api),
+    publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref) } });
+  const press = (parent: Parameters<typeof askWith>[0], more: Readonly<Record<string, unknown>> = {}) =>
+    http.inject({ method: "POST", url: "/v1/asks", headers: testSessionHeaders(identity, true), payload: { ...askWith(parent), ...more } });
+  const ask = async (...sent: Parameters<typeof press>): Promise<string> => {
+    const answered = await press(...sent);
+    expect(answered.statusCode, answered.body).toBe(202);
+    expect(answered.json().public_dig_not_joined).toBeUndefined();
+    return answered.json().run_ref as string;
+  };
+  return { press, ask, key, close: () => http.close() };
 }
 /** The copy of the page sealed for a dig, as the runner opens it. */
 async function copyOf(run: string): Promise<Readonly<{ card?: Readonly<{ place: string; text: string }> }>> {
@@ -3870,6 +3902,61 @@ async function delegate(): Promise<Actor> {
     expect(started).toEqual([]);
     await close();
   });
+
+  it("words a review took out of the page never start a dig unjudged from the author's own map, which still shows them; the page's words now are its own", async () => {
+    const SECRET = "Ileana Popescu of 5 Quay Street";
+    const OLD = { change: `${SECRET} could change it.`, objection: `${SECRET} says storms close it.`, narrower: `Whether ${SECRET} was right about September.` };
+    const NOW = { change: "A person could change it.", objection: "A person says storms close it.", narrower: "Whether a person was right about September." };
+    const judged: string[][] = [];
+    // As a real judge would: refused with each typed text that names the person.
+    const check = async (_line: unknown, asked?: unknown) => {
+      const typed = (asked as Readonly<{ typed?: Readonly<{ typed: readonly Readonly<{ id: string; text: string }>[] }> }> | undefined)?.typed?.typed ?? [];
+      const picks = typed.filter((one) => one.id.startsWith("pick:")).map((one) => one.text);
+      judged.push(picks);
+      const found = typed.filter((one) => one.text.includes(SECRET)).map((one) => ({ id: one.id }));
+      return found.length === 0 ? { outcome: "PASS" } : { outcome: "REFUSE", kind: "PERSONAL_DETAILS", screen: "REFUSE", emergencyNumber: false, found };
+    };
+    const [ana, dan] = [await account(), await account()];
+    const debate = await publishedDebate(ana, { change: OLD.change, ownObjections: [OLD.objection], objections: [OLD.objection] });
+    const world = vendors({ digResult: { settled: "Winter crossings fall by half.", still_open: { text: OLD.narrower, would_settle: "September counts." } } });
+    await dig(dan, debate, world);
+    await settleAll(world);
+    const pickOf = (place: string, text: string): DigPick => openQuestionPickOf({ place, text })!;
+    const picksOf = (words: typeof OLD) => [pickOf("w", words.change), pickOf("o:0", words.objection), pickOf(`open:${debate.position}`, words.narrower)];
+    const own = askSite(ana, check);
+    const press = (pick: DigPick) => own.press({ parent: { parent_run_id: debate.root, places: [pick.place], mode: "quick", picks: [pick] } });
+    // Before the review the map and the page say the same: the page's words, and no pick is judged.
+    const before = await press(picksOf(OLD)[2]!);
+    expect([before.statusCode, judged.splice(0).flat()]).toEqual([202, []]);
+
+    await act(owner, debate, "HIDE");
+    await act(owner, debate, "CORRECT", { kind: "SNAPSHOT", id: debate.ref, pointer: "/story_short/change/text", text: NOW.change });
+    await act(owner, debate, "CORRECT", { kind: "SNAPSHOT", id: debate.ref, pointer: "/answer/residual_objections/0", text: NOW.objection });
+    for (const row of (await updatesOf(debate.ref)).filter((entry) => entry.kind === "PATH")) {
+      await act(owner, debate, "CORRECT", { kind: "UPDATE", id: row.update_id, pointer: "/still_open/text", text: NOW.narrower });
+    }
+    await act(owner, debate, "REPUBLISH");
+    expect(JSON.stringify(await page(debate.ref))).not.toContain(SECRET);
+    // Her own map still holds the old words, and sends what it shows.
+    expect((await ownersAnswer(ana, debate.root)).residual_objections).toEqual([OLD.objection]);
+    for (const pick of picksOf(OLD)) {
+      const answered = await press(pick);
+      expect([answered.statusCode, judged.splice(0)], pick.place).toEqual([422, [[pick.text]]]);
+    }
+    for (const pick of picksOf(NOW)) {
+      const answered = await press(pick);
+      expect([answered.statusCode, judged.splice(0).flat()], pick.place).toEqual([202, []]);
+    }
+    // The same words in a question a brief wrote from her own debate, with no pick at all.
+    const goal = `Is ${SECRET} right that storms close it?`;
+    const words = { goal_question: goal, candidates: ["Yes", "No"], done_when: "When it is clear.", already_found: [],
+      questions: [{ text: "Which winters?", answers: ["The last five", "Any"] }, { text: "Which boats?", answers: ["Small ones"] }], needs_facts: false, note_for_debaters: "Weigh both candidates." } satisfies DigBrief;
+    const briefed = signDigBriefWords(own.key, { ownerScope: `owner:${ana.ownerRef}`, parentRunId: debate.root, place: `path:${debate.position}`, publicationRef: debate.ref }, digBriefLinesOf(words), new Date());
+    const asked = await own.press({ parent: { parent_run_id: debate.root, places: [`path:${debate.position}`], mode: "quick" } },
+      { question_line: `${goal}\n\n“${QUESTION}”\n${words.note_for_debaters}`, dig_brief_ref: briefed });
+    expect([asked.statusCode, asked.json().error, judged.length], asked.body).toEqual([422, "QUESTION_NOT_STARTED", 1]);
+    await own.close();
+  }, 60_000);
 
   describe("a review in the moments between a dig's admission and its join", () => {
     const SECRET = "Ileana Popescu of 5 Quay Street";
@@ -6345,34 +6432,6 @@ describe("an open question sent as a pick, through the asks route", () => {
   const brief: DigBrief = { goal_question: goal, candidates: ["Yes", "No"], done_when: "When it is clear.", already_found: [],
     questions: [{ text: "Which winters?", answers: ["The last five", "Any"] }, { text: "Which boats?", answers: ["Small ones"] }], needs_facts: false, note_for_debaters: "Weigh both candidates." };
 
-  /**
-   * The asks route for one signed-in person, over this file's database: their own answer read as the site reads it, their story, and both
-   * kinds of dig joined and kept by the product's own code. Only the run a press starts is the fixture's.
-   */
-  function site(who: StoryEncryptedOwner) {
-    const base = testHttpIdentity(randomUUID());
-    const identity = { ...base, authenticated: { ...base.authenticated, userId: who.userId, ownerRef: who.ownerRef,
-      session: { ...base.authenticated.session, session_id: who.sessionId, asker_id: `owner:${who.ownerRef}` } } };
-    const key = newStartStepKey();
-    const http = buildApi({ application: {
-      submit: async () => ({ run_ref: await outsideRequestScope(() => createEncryptedStoryRun(database.pool, who, "What would change the answer?")), status: "QUEUED" }),
-      withContentLease: <T>(_id: string, use: () => Promise<T>) => use(),
-      readRunAnswer: (runId: string, _session: unknown, ownership: Readonly<{ ownerRef: string | null }>) =>
-        ownership.ownerRef === who.ownerRef ? outsideRequestScope(() => ownersAnswer(who, runId)) : Promise.resolve(null)
-    } as unknown as ApiOptions["application"],
-      sessions: testSessionApplication([identity]), allowedOrigin: TEST_APP_ORIGIN, publications: application() as never, startStepKey: key,
-      questionCheck: { check: async () => ({ outcome: "PASS" }) } as never, stories: new RepositoryAnswerStoryApplication(new StoryRepository(api)),
-      digModel: { readDigLevel: (ownerRef: string, runId: string) => new PostgresDigModelRepository(api).readDigLevel(ownerRef, runId), readPause: async () => null, resume: async () => "NOT_OWNED" } as never,
-      investigations: new PostgresInvestigationRepository(api), digPicks: new PostgresDigPicksRepository(api),
-      publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref) } });
-    const ask = async (parent: Parameters<typeof askWith>[0], more: Readonly<Record<string, unknown>> = {}): Promise<string> => {
-      const answered = await http.inject({ method: "POST", url: "/v1/asks", headers: testSessionHeaders(identity, true), payload: { ...askWith(parent), ...more } });
-      expect(answered.statusCode, answered.body).toBe(202);
-      expect(answered.json().public_dig_not_joined).toBeUndefined();
-      return answered.json().run_ref as string;
-    };
-    return { ask, key, close: () => http.close() };
-  }
   const authorsOf = async (run: string): Promise<string[]> => (await database.pool.query<{ author: string }>(
     "SELECT author FROM identity.dig_pick WHERE run_id=$1 ORDER BY pick_no", [run])).rows.map((row) => row.author);
   const nothingTypedOf = async (run: string): Promise<boolean> => (await database.pool.query<{ nothing_typed: boolean }>(
@@ -6382,7 +6441,7 @@ describe("an open question sent as a pick, through the asks route", () => {
     const ana = await account();
     let asked = 0;
     await publishedDebate(ana, { ownObjections: OBJECTIONS, whilePrivate: async (root) => {
-      const { ask, close } = site(ana);
+      const { ask, close } = askSite(ana);
       const picks = [pickOf("w", CHANGE_TEXT), pickOf("o:0", OBJECTIONS[0]), pickOf("o:1", OBJECTIONS[1])];
       const dug = async (sent: readonly DigPick[]) => authorsOf(await ask({ parent: { parent_run_id: root, places: sent.map((pick) => pick.place), mode: "quick", picks: sent } }));
       for (const pick of picks) {
@@ -6402,8 +6461,8 @@ describe("an open question sent as a pick, through the asks route", () => {
     await dig(await account(), debate, world);
     await settleAll(world);
     expect((await page(debate.ref)).open_now).toContainEqual(expect.objectContaining({ kind: "STILL_OPEN", place: `open:${debate.position}`, text: NARROWER }));
-    const sites = [[site(dan), (picks: readonly DigPick[]) => ({ public_parent: { public_ref: debate.ref, places: picks.map((pick) => pick.place), mode: "quick", picks } })],
-      [site(ana), (picks: readonly DigPick[]) => ({ parent: { parent_run_id: debate.root, places: picks.map((pick) => pick.place), mode: "quick", picks } })]] as const;
+    const sites = [[askSite(dan), (picks: readonly DigPick[]) => ({ public_parent: { public_ref: debate.ref, places: picks.map((pick) => pick.place), mode: "quick", picks } })],
+      [askSite(ana), (picks: readonly DigPick[]) => ({ parent: { parent_run_id: debate.root, places: picks.map((pick) => pick.place), mode: "quick", picks } })]] as const;
     const picks = [pickOf(`p:${POINT}`, POINT_TEXT), pickOf(`open:${debate.position}`, NARROWER)];
     for (const [one, parentOf] of sites) {
       expect(await authorsOf(await one.ask(parentOf(picks)))).toEqual(["AI_SUGGESTION", "AI_SUGGESTION"]);
@@ -6417,7 +6476,7 @@ describe("an open question sent as a pick, through the asks route", () => {
     const [ana, dan] = [await account(), await account()];
     const digOn = async (pick: DigPick): Promise<string> => {
       const debate = await publishedDebate(ana, { objections: OBJECTIONS });
-      const { ask, key, close } = site(dan);
+      const { ask, key, close } = askSite(dan);
       const briefed = signDigBriefWords(key, { ownerScope: `owner:${dan.ownerRef}`, parentRunId: debate.root, place: pick.place, publicationRef: debate.ref },
         digBriefLinesOf(brief), new Date(), digBriefSlotLinesOf(brief, false));
       const run = await ask({ public_parent: { public_ref: debate.ref, places: [pick.place], mode: "quick", picks: [pick] } },

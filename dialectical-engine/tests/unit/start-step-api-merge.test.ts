@@ -586,6 +586,30 @@ describe("the combine: one question for points put together", () => {
       expect(h.requests).toHaveLength(1);
     });
 
+    it("one call that hangs keeps the others only until its own deadline: from then on they are told at once, and it is neither cut nor joined by another", async () => {
+      const h = harness({ times: { COMBINE: 10 * START_STEP_TIMING.combineDeadlineMs } });
+      const { gates } = gated();
+      const other = (question: string) => h.step.combine(inputOf(h, gates, { members: [PICKS[0]!, { ...PICKS[1]!, question }] }), live());
+      const hung = h.step.combine(inputOf(h, gates), live());
+      await vi.advanceTimersByTimeAsync(START_STEP_TIMING.combineDeadlineMs / 3);
+      const waited = other("Would the fares change it?");
+      await vi.advanceTimersByTimeAsync(START_STEP_TIMING.combineDeadlineMs * 2 / 3 + 10);
+      expect(await hung).toEqual({ source: "NONE", reason: "DEADLINE" });
+      // The one who waited has time left, and does not sit it out.
+      expect(await Promise.race([waited, Promise.resolve("STILL WAITS")])).toEqual({ source: "NONE", reason: "TRANSPORT" });
+      const later = other("Would the tides change it?");
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await Promise.race([later, Promise.resolve("STILL WAITS")])).toEqual({ source: "NONE", reason: "TRANSPORT" });
+      expect(h.requests).toHaveLength(1);
+      // Its answer comes after all, and is charged; the next press is sent again.
+      await vi.advanceTimersByTimeAsync(10 * START_STEP_TIMING.combineDeadlineMs);
+      expect(h.entries).toHaveLength(1);
+      const next = other("Would the storms change it?");
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(h.requests).toHaveLength(2);
+      await after(next);
+    });
+
     it("without the debate or the gates the route read, nothing is asked", async () => {
       const h = harness();
       const { gates } = gated();

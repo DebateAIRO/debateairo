@@ -278,7 +278,7 @@ type MergeVerified = ReturnType<typeof verifyStartMergeRequest>;
 /** A merge the step asks for itself: how its call ended, whether an AI that cannot be reached is waited for (nobody listens), and its gates. */
 type OwnMerge = Readonly<{ calls: Calls; waits(): boolean; gates: StartPassGates | null }>;
 /** How a call goes through its gate when the gate's own count is asked first: one the server makes by itself, or a stranger's press on a public debate. */
-type Through = Readonly<{ gates: StartPassGates; queue: boolean; wanted(): boolean }>;
+type Through = Readonly<{ gates: StartPassGates; queue: boolean; keepsOthersMs?: number; wanted(): boolean }>;
 const HELD_CALL = Object.freeze({ kind: "STOPPED" as const, code: "START_STEP_CALL_HELD" });
 /** A merge or a combine kept or running under its key: `settledAt` null while it runs (it is joined), else since its answer. */
 type Kept<T> = { settledAt: number | null; readonly answer: Promise<T> };
@@ -348,9 +348,9 @@ export function createStartStep(deps: Readonly<{
     };
     return Object.freeze({ async call<T>(request: MapCallRequest<T>): Promise<MapCallOutcome<T>> {
       if (through === undefined) return (await counted(request)).value;
-      const { gates, queue, wanted } = through;
+      const { gates, ...how } = through;
       calls.set(request.callSiteKey, { how: "HELD", outcome: null });
-      const asked = await gates.call(startModelOfSeat(request.seat.aiRef), { queue, wanted, send: () => counted(request) });
+      const asked = await gates.call(startModelOfSeat(request.seat.aiRef), { ...how, send: () => counted(request) });
       return asked === "HELD" ? HELD_CALL : asked.value;
     } });
   };
@@ -495,7 +495,8 @@ export function createStartStep(deps: Readonly<{
     if (input.publicDig === undefined) return noneOf("NOT_ASKED");
     const calls: Calls = new Map();
     let over = false;
-    const caller = callerOf(transport, config, input, tryRef, calls, { gates: input.publicDig.gates, queue: true, wanted: () => !over });
+    const caller = callerOf(transport, config, input, tryRef, calls, { gates: input.publicDig.gates, queue: true, keepsOthersMs: timing.combineDeadlineMs,
+      wanted: () => !over });
     try {
       const answer = await combineOnce(input, main, context, membersHash, caller, haikuOf(transport));
       return answer.source === "NONE" && answer.reason === "UNREADABLE" && anyCall(calls, "HELD", "UNREACHED") ? noneOf("TRANSPORT") : answer;

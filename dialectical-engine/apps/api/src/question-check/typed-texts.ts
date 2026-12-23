@@ -206,8 +206,8 @@ export function pickAsStored(pick: DigPick, stored: string | null): boolean {
 
 /**
  * The suggestion the server holds for each pick of a dig on a public debate, in the server's own words, or null where it holds none (an own
- * view; an id or text it never offered; a read that fails). On the person's own map, their debate's answer by the pick's suggestion id
- * (`ownSuggestionText`); on someone else's page, the suggestion that page offers whose words, spaces closed up, are the pick's
+ * view; an id or text it never offered; a read that fails). On the person's own map, by the pick's suggestion id, what the page serves
+ * or else their debate's answer (`ownSuggestionText`); on someone else's page, the suggestion that page offers whose words, spaces closed up, are the pick's
  * (`pageSuggestions`, suggestionTextsOf), or the open question that page shows under the pick's id (`openQuestions`,
  * ../open-question-picks.ts). The words given back are the server's, never the pick's, so a pick whose own words differ from
  * them in any character (a line break, an odd space) is not taken as stored (`pickAsStored`).

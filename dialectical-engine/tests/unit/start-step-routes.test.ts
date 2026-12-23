@@ -604,6 +604,21 @@ describe("POST /v1/asks/paths/combine and …/fit", () => {
       }
     });
 
+    it("a page whose question reads as a person in crisis goes to no AI, as at Start, whose line quotes it", async () => {
+      const key = newStartStepKey();
+      const { port, seen } = portOf(key);
+      const api = apiOver(key, port, { publicTree: treeOf({ question: CRISIS }), publicDigGates: gates() });
+      try {
+        const answered = await post(api, "combine", body({ public_ref: PAGE_REF, places: ["path:b2"] }));
+        expect([answered.statusCode, answered.json()]).toEqual([200, { source: "NONE", reason: "NOT_ASKED" }]);
+        const started = await api.inject({ method: "POST", url: "/v1/asks", headers: HEADERS, payload: { question_line: `Do the winters decide it?\n\n“${CRISIS}”` } });
+        expect(started.json().error).toBe("CRISIS_SUPPORT_OFFERED");
+        expect(seen.combines).toEqual([]);
+      } finally {
+        await api.close();
+      }
+    });
+
     it("what it cannot dig is refused as Start refuses it, before anything is asked", async () => {
       const key = newStartStepKey();
       const { port, seen } = portOf(key);
