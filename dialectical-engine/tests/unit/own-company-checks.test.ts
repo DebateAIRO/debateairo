@@ -117,6 +117,23 @@ describe("another model than the writer's", () => {
     expect([await ask(one, "A", OTHER_CALL), await ask(one, "B", OTHER_CALL), await ask(one, "B", check("A"))]).toEqual(["ANSWERED", "ANSWERED", "ANSWERED"]);
   });
 
+  it("an answer to a call that had left before the loss says nothing: the model is not asked again for it", async () => {
+    const down = new Set<string>();
+    let now = 1_000_000;
+    const { debate, ask } = world(down, { now: () => now });
+    const one = debate("AB");
+    let heard = (): void => undefined;
+    const write = one.guarded("B", { call: () => new Promise((resolve) => { heard = () => { resolve(RESULT); }; }) }).call(OTHER_CALL);
+    down.add("B");
+    expect(await ask(one, "B", check("A"))).toBe("NOT_REACHED");
+    down.clear();
+    now += 1_100;
+    heard();
+    await write;
+    expect([await ask(one, "A", OTHER_CALL), await ask(one, "B", check("A")), one.passedOver("B", "A")]).toEqual(["ANSWERED", "NOT_SENT", true]);
+    expect([await ask(one, "B", OTHER_CALL), await ask(one, "B", check("A"))]).toEqual(["ANSWERED", "ANSWERED"]);
+  });
+
   it("a model that answers other calls and misses the checks: a second check is tried, and no third; the gate never counts two", async () => {
     const down = new Set(["B"]);
     let now = 1_000_000;
@@ -221,6 +238,24 @@ describe("no check closes the gate, whatever its answer cannot show yet", () => 
     expect(now).toMatchObject({ state: "active", count: 0 });
   }, 60_000);
 
+  it("an answer heard only after later calls were lost does not hide them", async () => {
+    // The gate's answer to a look stays what it was before the losses.
+    const { debate, ask, sent } = world(new Set(["B"]), { readGate: async () => gateStateFor("deepinfra") });
+    let heard = (): void => undefined;
+    const write = debate("AB").guarded("A", { call: async () => {
+      await gates.call("deepinfra", MODEL.A!, true);
+      await new Promise<void>((resolve) => { heard = resolve; });
+      return RESULT;
+    } }).call(OTHER_CALL);
+    for (let n = 0; n < 4; n += 1) expect(await ask(debate("AB"), "B", OTHER_CALL)).toBe("NOT_REACHED");
+    heard();
+    await write;
+    const checked = ask(debate("AB"), "A", check("A"));
+    await new Promise((resolve) => { setTimeout(resolve, 200); });
+    expect(sent.filter((ref) => ref === "A")).toEqual([]);
+    expect(await checked).toBe("ANSWERED");
+  });
+
   it("a gate that cannot be read: what was lost here is its count, and an answer clears it", async () => {
     const unread = () => Promise.reject(new Error("no answer"));
     const { lost, now } = await allLost({ debates: 3, down: "AB", readGate: unread });
@@ -238,8 +273,8 @@ describe("no check closes the gate, whatever its answer cannot show yet", () => 
 describe("how fast the checks leave", () => {
   const TURN = 7_000;
   const after = (ms: number) => new Promise<void>((done) => { setTimeout(done, ms); });
-  /** One debate's checks through the real scheduler and lane, on a clock moved by hand: each call takes `takes` (by its place among those sent), and how it ends. */
-  function timed(over: { takes: number | ((place: number) => number); state?: () => ReturnType<typeof gateStateFor> | null; lost?: (ref: string, place: number) => boolean }) {
+  /** One debate's checks through the real scheduler and lane, on a clock moved by hand: each call takes `takes`, and how it ends. */
+  function timed(over: { takes: number; state?: () => ReturnType<typeof gateStateFor> | null; lost?: (ref: string) => boolean }) {
     vi.useFakeTimers({ now: 1_800_000_000_000 });
     const start = Date.now();
     const at = () => Math.round((Date.now() - start) / 100) / 10;
@@ -255,12 +290,12 @@ describe("how fast the checks leave", () => {
     } });
     const debate = book.ofDebate(checkOf);
     const vendor = (ref: string): ProviderGateway => ({ call: async (request) => {
-      const place = left.push({ ref, key: request.callSiteKey, at: at() }) - 1;
+      left.push({ ref, key: request.callSiteKey, at: at() });
       running[ref]! += 1;
       most = Math.max(most, running[ref]!);
-      await after(typeof over.takes === "number" ? over.takes : over.takes(place));
+      await after(over.takes);
       running[ref]! -= 1;
-      if (over.lost?.(ref, place) === true) throw unsent();
+      if (over.lost?.(ref) === true) throw unsent();
       return RESULT;
     } });
     const through = (ref: string, guard: boolean): ProviderGateway => {
@@ -327,16 +362,36 @@ describe("how fast the checks leave", () => {
     expect([left.length, (await Promise.all(checks)).filter((end) => end === "ANSWERED").length]).toEqual([4, 1]);
   });
 
-  it("after a lost check the next one goes alone again, although a writing call of that model answered just after the loss", async () => {
-    // The first check opens the way; a writing call takes eight seconds; the two checks beside it are lost.
-    const { gateway, left } = timed({ takes: (place) => place === 1 ? 8_000 : 5_000, lost: (_ref, place) => place === 2 || place === 3 });
-    const checks = Array.from({ length: 6 }, () => gateway.B!.call(check("A")).then(() => "ANSWERED", () => "NOT"));
-    await vi.advanceTimersByTimeAsync(4_000);
-    const write = gateway.B!.call(OTHER_CALL);
-    await vi.advanceTimersByTimeAsync(3_600_000);
-    await write;
-    expect(left.map((call) => call.at)).toEqual([0, 4, 5, 5, 12, 17, 22]);
-    expect((await Promise.all(checks)).filter((end) => end === "NOT")).toHaveLength(2);
+  it("two checks lost together are one miss; once the model answered again the next check goes alone, although an earlier one is still under way", async () => {
+    let now = 1_000_000;
+    const { debate, ask } = world(new Set(), { now: () => now, readGate: async () => gateStateFor("deepinfra") });
+    const one = debate("AB");
+    let left = 0;
+    const held = () => {
+      let answer = (): void => undefined;
+      let lose = (): void => undefined;
+      const reply = new Promise<ProviderCallResult>((resolve, reject) => { answer = () => { resolve(RESULT); }; lose = () => { reject(unsent()); }; });
+      const ended = one.inTurn("B", one.guarded("B", { call: () => { left += 1; return reply; } })).call(check("A")).then(() => "ANSWERED", () => "LOST");
+      return { answer, lose, ended };
+    };
+    const soon = () => new Promise((resolve) => { setTimeout(resolve, 20); });
+    const [first, long, lost, lostToo] = [held(), held(), held(), held()];
+    await soon();
+    expect(left).toBe(1);
+    first.answer();
+    await soon();
+    expect(left).toBe(4);
+    lost.lose();
+    lostToo.lose();
+    expect([await lost.ended, await lostToo.ended, one.passedOver("B", "A")]).toEqual(["LOST", "LOST", true]);
+    now += 1_100;
+    expect([await ask(one, "B", OTHER_CALL), one.passedOver("B", "A")]).toEqual(["ANSWERED", false]);
+    const next = [held(), held(), held()];
+    await soon();
+    expect(left).toBe(5);
+    for (const each of next) each.answer();
+    long.answer();
+    expect(await Promise.all([...next, long].map((each) => each.ended))).toEqual(Array(4).fill("ANSWERED"));
   });
 
   it("the real gate counts what is lost together as one, whatever the number", async () => {

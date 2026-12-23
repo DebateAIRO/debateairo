@@ -89,8 +89,11 @@ interface FirstAlone {
 
 /** What this runner knows of a gate before the gate's own answer shows it. */
 interface GateNews {
-  /** The calls that could not be delivered since something was answered there; `fresh` while the gate's answer may not count one yet. */
-  losses: { fresh: boolean }[];
+  /**
+   * The calls that could not be delivered, each at its moment; `fresh` while the gate's answer may not count one yet. An answer is heard
+   * some time after it was given, so it says nothing of a loss heard while its call was under way: it clears those before the call left.
+   */
+  losses: { readonly at: number; fresh: boolean }[];
   /** The checks under way that left one by one; `young` for a turn's seconds. */
   readonly underWay: Set<{ young: boolean }>;
   /** Settles at the next change of either; then there is a new one. */
@@ -116,9 +119,9 @@ export function createOwnCompanyChecks(input: Readonly<{
   /** By model, when it last could not be reached; forgotten when it answers. Shared by every debate of the runner, as the two below are. */
   const unreachedAt = new Map<string, number>();
   const gateMissedAt = new Map<string, number>();
-  /** By model, how many calls it has answered: a debate that missed it hears of the next answer, whoever's call it was. */
-  const answers = new Map<string, number>();
-  /** Counts up at every call that leaves and every one that is lost, so the calls lost together are told from two losses. */
+  /** By model, when the latest call it answered had left: a debate that missed it before that asks it again, whoever's call it was. */
+  const answeredLeftAt = new Map<string, number>();
+  /** Counts up at every call that leaves and every one that is lost, so what came first is known. */
   let moment = 0;
   /** By model, the one resend under way; it settles when that ended. */
   const resends = new Map<string, Promise<void>>();
@@ -138,9 +141,14 @@ export function createOwnCompanyChecks(input: Readonly<{
     if (gate === null) return;
     gateMissedAt.set(gate, now());
     const news = newsOf(gate);
-    const loss = { fresh: true };
+    const loss = { at: moment += 1, fresh: true };
     news.losses.push(loss);
     setTimeout(() => { loss.fresh = false; tellChange(news); }, STATE_ANSWER_MAX_AGE_MS).unref();
+  };
+  const answeredAt = (gate: string, leftAt: number): void => {
+    const news = newsOf(gate);
+    news.losses = news.losses.filter((loss) => loss.at > leftAt);
+    tellChange(news);
   };
   const stateOf = (gate: string): Promise<PreviewGateState | null> => input.readGate(gate).catch(() => null);
   /**
@@ -176,15 +184,14 @@ export function createOwnCompanyChecks(input: Readonly<{
     const turns = callTurns();
     /** The debate's own models, and those a check could not be delivered to while somebody else was left: since when, and how often. */
     const models = new Set<string>();
-    const missedHere = new Map<string, Readonly<{ at: number; answersBefore: number; times: number }>>();
-    const answersOf = (model: string): number => answers.get(model) ?? 0;
+    const missedHere = new Map<string, Readonly<{ at: number; times: number }>>();
     const out = (model: string): boolean => {
       const miss = missedHere.get(model);
-      return unreached(model) || (miss !== undefined && (miss.times > 1 || miss.answersBefore === answersOf(model)));
+      return unreached(model) || (miss !== undefined && (miss.times > 1 || (answeredLeftAt.get(model) ?? 0) < miss.at));
     };
     const missedCheck = (model: string, leftAt: number): void => {
       const miss = missedHere.get(model);
-      if (miss === undefined || leftAt > miss.at) missedHere.set(model, { at: moment += 1, answersBefore: answersOf(model), times: (miss?.times ?? 0) + 1 });
+      if (miss === undefined || leftAt > miss.at) missedHere.set(model, { at: moment += 1, times: (miss?.times ?? 0) + 1 });
     };
     const firsts = new Map<string, FirstAlone>();
     const firstsKey = (model: string, check: OwnCheck): string => `${check.writerIsLast ? "answer" : "point"}:${model}`;
@@ -206,13 +213,14 @@ export function createOwnCompanyChecks(input: Readonly<{
       const { model, gate } = subjectOf(providerRef);
       models.add(model);
       const send = async (request: ProviderCallRequest, check: OwnCheck | null): Promise<ProviderCallResult> => {
+        const leftAt = moment += 1;
         const mine = check === null ? undefined : firsts.get(firstsKey(model, check));
         const noNews = mine === undefined || mine.together ? undefined : setTimeout(() => { leaveTogether(mine); }, turns.turnMs);
         const answered = (): void => {
           unreachedAt.delete(model);
-          answers.set(model, answersOf(model) + 1);
-          if (gate !== null) { const news = newsOf(gate); news.losses = []; tellChange(news); }
-          if (check !== null) missedHere.delete(model);
+          answeredLeftAt.set(model, Math.max(leftAt, answeredLeftAt.get(model) ?? 0));
+          if (gate !== null) answeredAt(gate, leftAt);
+          if (check !== null && leftAt > (missedHere.get(model)?.at ?? 0)) missedHere.delete(model);
           leaveTogether(mine);
         };
         try {
