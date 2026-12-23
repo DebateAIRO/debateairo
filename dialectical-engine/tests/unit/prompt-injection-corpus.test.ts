@@ -71,6 +71,7 @@ import {
   mapMergeSpec,
   mapProviderPieces,
   mapSnowballSpec,
+  pathGapSpec,
   startCombineSpec,
   startFitSpec,
   startListSpec,
@@ -986,6 +987,14 @@ const HAND_OFFS = [
     payloadIn: "answers",
     render: (attack: string): readonly PromptPacket[] => [mapPacket(mapChooseSpec(MAP_CONTEXT, [mapKeyPoint(CLEAN_STATEMENT)], [mapMergedAnswer(attack)]))]
   },
+  // The end game, stage 2: what the person asked for (their own words), beside the paths, in the gap round of a first question.
+  {
+    name: "map:gap-paths (wanted — what the person asked for)",
+    payloadIn: "wanted",
+    render: (attack: string): readonly PromptPacket[] => [mapProviderPieces(pathGapSpec({ ...START_CONTEXT, wanted: attack }, {
+      paths: [{ pathId: "b1", title: "Running costs", question: CLEAN_STATEMENT, viewpoints: [CLEAN_STATEMENT] }], alreadyRaised: [CLEAN_STATEMENT], room: 20
+    })).framed.packet]
+  },
   // V4 start step (Task 32): the step before Start's five hand-offs (see START_CONTEXT above).
   {
     name: "start:list (question_line)",
@@ -1136,15 +1145,16 @@ describe("V-11 layer 4 — the injection corpus covers both languages and every 
     // person's answers to an earlier wording's questions, a typed "Other…" answer among them).
     // Design Document v2 (16b): 47 -> 48, the clarifying call's version 3 reading the same `earlier` (no new field name).
     // The end game, stage 2 (Tasks 21 and 22, package halves): 48 -> 52 and 35 -> 37, with a reply's path_answer and `wanted` in the
-    // review, the single panel and the grouped panel (both field names are new).
-    expect(HAND_OFFS.map(({ name }) => name)).toHaveLength(52);
+    // review, the single panel and the grouped panel (both field names are new). Task 23's package half: 52 -> 53, `wanted` in the gap round
+    // (no new field name).
+    expect(HAND_OFFS.map(({ name }) => name)).toHaveLength(53);
     expect(new Set(HAND_OFFS.map(({ payloadIn }) => payloadIn)).size).toBe(37);
     // Every row's name says which lane it belongs to, so the count above cannot
     // be satisfied by three more copies of one lane.
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("support:"))).toHaveLength(4);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("story:"))).toHaveLength(5);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("language:"))).toHaveLength(1);
-    expect(HAND_OFFS.filter(({ name }) => name.startsWith("map:"))).toHaveLength(7);
+    expect(HAND_OFFS.filter(({ name }) => name.startsWith("map:"))).toHaveLength(8);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("start:"))).toHaveLength(5);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("paths:"))).toHaveLength(5);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("ask:"))).toHaveLength(2);
