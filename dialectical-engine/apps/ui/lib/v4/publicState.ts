@@ -129,21 +129,23 @@ function sameStage(a: PublicStage | null, b: PublicStage | null): boolean {
     && (a.kind !== "KEPT_PRIVATE" || (b.kind === "KEPT_PRIVATE" && JSON.stringify(a.reason ?? null) === JSON.stringify(b.reason ?? null)));
 }
 
+/** Makes `read` of what the page of `runId` changed and draws it; `wanted` says whether that is still asked for once it answers. */
+export type ReadOwnerChanges = (runId: string, read: () => Promise<OwnerPublicChanges>, wanted: () => boolean) => void;
+
 /**
  * The owner's own map of a public debate: what its page shows that the answer does not (GET /v1/runs/{id}/public-changes: the paths digs
- * added from its cards, and whether its report is older), handed to `onRead` with the run it is of, each time it is read: when `runId`
- * changes (null: not a public debate's first map, so nothing is read) and when `readAgain` changes. A read that fails changes nothing.
+ * added from its cards, and whether its report is older), read when `runId` changes (null: not a public debate's first map, so nothing is
+ * read) and when `readAgain` changes. The read is handed to `take`, which makes it and draws it by the page's own rules (pageRedraw.ts
+ * readTimed: held while someone writes). A read that fails changes nothing.
  */
-export function useOwnerPublicChanges(runId: string | null, readAgain: unknown, onRead: (runId: string, changes: OwnerPublicChanges) => void,
+export function useOwnerPublicChanges(runId: string | null, readAgain: unknown, take: ReadOwnerChanges,
   client: Pick<ContractClient, "readOwnerPublicChanges"> = contractClient): void {
   useEffect(() => {
     if (runId === null) return;
     let active = true;
-    void Promise.resolve().then(() => client.readOwnerPublicChanges(runId)).then((changes) => {
-      if (active) onRead(runId, changes);
-    }, () => undefined);
+    take(runId, async () => client.readOwnerPublicChanges(runId), () => active);
     return () => {
       active = false;
     };
-  }, [runId, readAgain, onRead, client]);
+  }, [runId, readAgain, take, client]);
 }

@@ -967,6 +967,7 @@ apps/ui/components/v4/V4TrustBar.tsx
 apps/ui/components/v4/V4TypedTextNote.tsx
 apps/ui/components/v4/V4UndoNote.tsx
 apps/ui/components/v4/V4WaitCard.tsx
+apps/ui/components/v4/V4WordsKept.tsx
 apps/ui/components/v4/digAbout.tsx
 apps/ui/components/v4/mapDigHelpers.ts
 apps/ui/components/v4/useMapReport.tsx
@@ -1257,6 +1258,7 @@ apps/ui/lib/v4/digBriefWide.ts
 apps/ui/lib/v4/digCheck.ts
 apps/ui/lib/v4/digDock.ts
 apps/ui/lib/v4/digIndex.ts
+apps/ui/lib/v4/digPageChange.ts
 apps/ui/lib/v4/digPathPlan.ts
 apps/ui/lib/v4/digProgress.ts
 apps/ui/lib/v4/digQuota.ts
@@ -1283,6 +1285,7 @@ apps/ui/lib/v4/oneCompany.ts
 apps/ui/lib/v4/oneCompanyFollow.ts
 apps/ui/lib/v4/openNow.ts
 apps/ui/lib/v4/ownWords.ts
+apps/ui/lib/v4/pageRedraw.ts
 apps/ui/lib/v4/pathPlan.ts
 apps/ui/lib/v4/personalDetailsRefusal.ts
 apps/ui/lib/v4/privateCopy.ts
@@ -1349,6 +1352,7 @@ apps/ui/lib/v4/useV4Ask.tsx
 apps/ui/lib/v4/useVisitMemory.ts
 apps/ui/lib/v4/useWaitPolling.ts
 apps/ui/lib/v4/web.ts
+apps/ui/lib/v4/wordsInBoxes.ts
 apps/ui/middleware.ts
 apps/ui/next-env.d.ts
 apps/ui/next.config.mjs

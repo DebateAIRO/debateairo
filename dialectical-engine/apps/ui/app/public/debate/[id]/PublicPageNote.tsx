@@ -16,7 +16,7 @@ const MARKS: Readonly<Record<string, Readonly<{ icon: IconName; kind: TileKind }
  * the ask page. Kept out of search engines, like the under-review answer. The redesign (18-public-help.js): the sentence is the shared statement card
  * (kit Says), the page's own title, its mark chosen by what it says; the ways on are its buttons.
  */
-export function PublicPageNote({ kind, v4Catalog, line, signedIn, waysOn = true, retry, children }: Readonly<{
+export function PublicPageNote({ kind, v4Catalog, line, signedIn, waysOn = true, retry, after, children }: Readonly<{
   /** Which note this is, for tests and the click-test: "under-review", "newer-release" or "could-not-load". */
   kind: string;
   v4Catalog: MessageCatalog;
@@ -29,6 +29,8 @@ export function PublicPageNote({ kind, v4Catalog, line, signedIn, waysOn = true,
   waysOn?: boolean;
   /** What the person can do here (the couldn't-load note's "Try again"). */
   retry?: ReactNode;
+  /** Shown under the note (the words the person had typed on the page it replaced). */
+  after?: ReactNode;
   children?: ReactNode;
 }>) {
   const mark = MARKS[kind] ?? { icon: "info", kind: "tell" };
@@ -53,6 +55,7 @@ export function PublicPageNote({ kind, v4Catalog, line, signedIn, waysOn = true,
         {/* The sentence is told to a screen reader as it comes (a status), and nothing else of the card is. */}
         <Says icon={mark.icon} kind={mark.kind} tag="h1" title={<span role="status">{line}</span>} acts={acts} />
       </div>
+      {after}
     </div>
   );
 }

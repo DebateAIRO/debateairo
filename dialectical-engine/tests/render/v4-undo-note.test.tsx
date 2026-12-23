@@ -11,7 +11,7 @@ import { DIG_UNDO_MS } from "../../apps/ui/lib/v4/digUndo.js";
 /*
  * THE Undo note in jsdom: a quiet line shrinks over the Undo window, no ticking number, and with reduced motion the line
  * stands still and words say it. Focus moves to Undo, Esc undoes, one screen-reader line, focus back afterwards; after
- * Undo, "Cancelled. Nothing was used."
+ * Undo, "Cancelled. Your dig did not start."
  */
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -22,7 +22,7 @@ const WORDS = {
   stillLine: "Starts in a few seconds",
   announce: "Your dig starts in a few seconds. Undo is selected.",
   sendingLine: "Starting your dig…",
-  confirmedLine: "Cancelled. Nothing was used."
+  confirmedLine: "Cancelled. Your dig did not start."
 } as const;
 
 let root: Root | null = null;
@@ -113,7 +113,7 @@ describe("the shared Undo note", () => {
     expect(page.querySelector(".v4UndoStill")?.textContent).toContain(WORDS.stillLine);
   });
 
-  it("Esc undoes (and stops there), says 'Cancelled. Nothing was used.', and gives focus back to the dig button", () => {
+  it("Esc undoes (and stops there), says 'Cancelled. Your dig did not start.', and gives focus back to the dig button", () => {
     const onUndo = vi.fn();
     const outer = vi.fn();
     document.addEventListener("keydown", outer);
