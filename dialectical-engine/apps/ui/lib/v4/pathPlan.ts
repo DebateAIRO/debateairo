@@ -1416,7 +1416,7 @@ export type JoinedPathChange = Readonly<{ kind: "LINKED" | "TAKEN_OUT"; title: s
 /** Where a linked path's words stand. `failed`: the last writing in place of the person's words failed, and theirs are back. */
 export type JoinedPathWords = Readonly<
   | { state: "NONE" | "WRITING" | "FAILED" }
-  | { state: "WRITTEN"; by: "AI" | "PERSON"; title: string; question: string; changed: JoinedPathChange | null; hasAiWords: boolean; failed: boolean }
+  | { state: "WRITTEN"; by: "AI" | "PERSON"; title: string; question: string; changed: JoinedPathChange | null; hasAiWords: boolean; asAiWrote: boolean; failed: boolean }
 >;
 /** One row of the ticked list. `n`: the path's number among the ticked ones; `from`: the paths a linked path was made of. */
 export type PathPlanRow =
@@ -1440,7 +1440,8 @@ function wordsOfLinked(plan: PathPlan, path: PlanPath, held: PlanLinked): Joined
   if (path.wording === "FALLBACK" && (failed || shown === null)) return { state: failed ? "FAILED" : "NONE" };
   return {
     state: "WRITTEN", by: path.wording === "PERSON" ? "PERSON" : "AI", title: shown!.title, question: shown!.question,
-    changed: changedSince(plan, held.from, shown!.paths), hasAiWords: held.ai !== null, failed
+    changed: changedSince(plan, held.from, shown!.paths), hasAiWords: held.ai !== null,
+    asAiWrote: held.ai !== null && held.ai.title === shown!.title && held.ai.question === shown!.question, failed
   };
 }
 

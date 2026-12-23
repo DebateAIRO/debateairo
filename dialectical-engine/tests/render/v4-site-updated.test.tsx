@@ -114,7 +114,7 @@ const BILLING = messages("billing");
 const Q = START_FIXTURE_QUESTION;
 const UPDATED = "We've updated the site. Reload to get the newest version; your question and your paths stay.";
 const RELOAD_LINE = "Reloading this page reads your question again.";
-const NARROWED_5 = "We've updated the site: it now looks into up to 5 paths. Combine or remove paths down to 5 to start.";
+const NARROWED_5 = "We've updated the site: it now looks into up to 5 paths. Untick paths or link some together until 5 are left.";
 const AI = { source: "AI", questions: [{ text: "Which region?", answers: ["The north.", "The south."] }] } as const satisfies AskClarifyResponse;
 
 /** Made-up shares of today for 1..7 paths. */

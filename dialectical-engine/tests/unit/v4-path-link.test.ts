@@ -217,7 +217,7 @@ describe("the joined words", () => {
   it("are written at the person's press for the paths linked then", () => {
     const writing = reduced(LINKED, { type: "WRITE_JOINED", key: KEY });
     expect(wordsOf(writing)).toEqual({ state: "WRITING" });
-    expect(written(WRITTEN)).toEqual({ state: "WRITTEN", by: "AI", title: AI.title, question: AI.question, changed: null, hasAiWords: true, failed: false });
+    expect(written(WRITTEN)).toEqual({ state: "WRITTEN", by: "AI", title: AI.title, question: AI.question, changed: null, hasAiWords: true, asAiWrote: true, failed: false });
     expect(linkedRow(WRITTEN).path).toMatchObject({ wording: "COMBINED", combineRef: AI.combineRef });
   });
 
@@ -310,11 +310,11 @@ describe("the joined words", () => {
   it("back to the AI's words, keep these words, write it myself", () => {
     expect(written(reduced(EDITED, { type: "BACK_TO_AI_WORDS", key: KEY }))).toMatchObject({ by: "AI", title: AI.title });
     const kept = reduced(WRITTEN, { type: "LINK", key: "kp05", withKey: KEY }, { type: "KEEP_JOINED_WORDS", key: KEY });
-    expect(written(kept)).toMatchObject({ by: "PERSON", title: AI.title, changed: null, hasAiWords: true });
+    expect(written(kept)).toMatchObject({ by: "PERSON", title: AI.title, changed: null, hasAiWords: true, asAiWrote: true });
     expect(written(reduced(kept, { type: "BACK_TO_AI_WORDS", key: KEY }))).toMatchObject({ by: "AI", changed: { kind: "LINKED" } });
     const failed = reduced(LINKED, { type: "WRITE_JOINED", key: KEY }, { type: "COMBINE_FAILED", key: KEY });
     expect(wordsOf(failed)).toEqual({ state: "FAILED" });
-    expect(written(reduced(failed, { type: "WRITE_MYSELF", key: KEY }))).toMatchObject({ by: "PERSON", changed: null, hasAiWords: false });
+    expect(written(reduced(failed, { type: "WRITE_MYSELF", key: KEY }))).toMatchObject({ by: "PERSON", changed: null, hasAiWords: false, asAiWrote: false });
   });
 
   it("an empty box is kept as typed and named for Start; the AI's words typed back are the AI's; too long a text is refused", () => {

@@ -534,7 +534,7 @@ describe("'Another way to see it' (spec §2 item 4; read-d3, choose-d2)", () => 
     expect(latest).toBe(full);
     expect(onMakeMyQuestion).not.toHaveBeenCalled();
     expect(way("cd1").querySelector(".a4StartWayNoRoom")?.textContent)
-      .toBe("Your earlier question needs a place on the list. Remove or combine a path first.");
+      .toBe("Your earlier question needs a place on the list. Untick a path or link two together first.");
   });
 
   it("is the design's grid of two cards, one column on a phone (CSS)", () => {

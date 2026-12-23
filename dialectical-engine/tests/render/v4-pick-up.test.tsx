@@ -153,7 +153,7 @@ const AI = { source: "AI", questions: [{ text: "Until when?", answers: ["Up to 2
 const KEPT_LINE = "Your paths are kept. Press Next to see them.";
 const READ_AGAIN = "We need to read your question again. Press Back, then Next.";
 const LEFT_EARLY = "The AIs had not finished when you left. Start still works: the debate will choose its own paths.";
-const NARROWED_5 = "We've updated the site: it now looks into up to 5 paths. Combine or remove paths down to 5 to start.";
+const NARROWED_5 = "We've updated the site: it now looks into up to 5 paths. Untick paths or link some together until 5 are left.";
 /** The try a kept question is opened under, beside its words in this tab's entry. */
 const TRY = { id: expect.stringMatching(/^[0-9a-f-]{36}$/u) as string, at: expect.any(Number) as number };
 const RELOAD_LINE = "Reloading this page reads your question again.";

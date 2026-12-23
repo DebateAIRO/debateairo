@@ -7,9 +7,10 @@ import { useBrowserLayoutEffect } from "@/lib/v4/useBrowserLayoutEffect";
 
 /*
  * The words of a linked path, under the paths it was made of, so the person can compare them: the button that asks an AI to
- * write them (with what it costs, before the press; no cost is named where the words are here already), the wait, the AI's words in two boxes the person may change, the note
- * once the linked paths are not the ones the words were written for, and what to do when no words came. The words are the
- * plan's; nothing is asked or kept from here.
+ * write them (with what it costs, before the press; no cost is named where the words are here already), the wait, the AI's words
+ * in two boxes the person may change, whose words they are (one line: the AI's, or changed by the person), the note once the
+ * linked paths are not the ones the words were written for, and what to do when no words came. The words are the plan's;
+ * nothing is asked or kept from here.
  */
 
 export type V4JoinedTextProps = Readonly<{
@@ -60,7 +61,8 @@ function WrittenWords({ pathKey, words, counts, catalog, empty, act }: Readonly<
   const title = useOwnHeight(words.title);
   const question = useOwnHeight(words.question);
   const missing = empty !== null && (empty === "TITLE" ? words.title : words.question).trim() === "" ? empty : null;
-  const ai = words.by === "AI" ? "true" : undefined;
+  // Words the person kept without changing a letter are still the AI's text: "Changed by you." is said only of words they changed.
+  const ai = words.asAiWrote ? "true" : undefined;
   const typed = (next: Readonly<{ title?: string; question?: string }>): void =>
     act({ type: "SET_JOINED_WORDS", key: pathKey, title: next.title ?? words.title, question: next.question ?? words.question });
   // A title is one line, however many it wraps to.
@@ -68,7 +70,7 @@ function WrittenWords({ pathKey, words, counts, catalog, empty, act }: Readonly<
   return (
     <>
       <h3>{t(catalog, "v4.pick.joined")}</h3>
-      {words.hasAiWords && words.changed === null ? <p>{t(catalog, "v4.pick.byAi")}</p> : null}
+      {words.asAiWrote && words.changed === null ? <p>{t(catalog, "v4.pick.byAi")}</p> : null}
       {words.changed === null ? null : (
         <div className="pk-old">
           {words.failed ? <p>{t(catalog, "v4.pick.failedKept")}</p> : null}
@@ -91,7 +93,7 @@ function WrittenWords({ pathKey, words, counts, catalog, empty, act }: Readonly<
         aria-invalid={missing === "QUESTION" ? true : undefined} aria-describedby={missing === "QUESTION" ? `${id}e` : undefined}
       />
       <p className="pk-err" id={`${id}e`} role="alert">{missing === null ? null : t(catalog, words.hasAiWords ? "v4.pick.empty" : "v4.start.refusal.EMPTY")}</p>
-      {words.by !== "PERSON" || !words.hasAiWords ? null : (
+      {words.asAiWrote || !words.hasAiWords ? null : (
         <div className="pk-mine">
           <span>{t(catalog, "v4.pick.byYou")}</span>
           <button type="button" className="btn quiet pk-quiet" data-pick-act="back" onClick={() => act({ type: "BACK_TO_AI_WORDS", key: pathKey })}>{t(catalog, "v4.pick.back")}</button>

@@ -387,6 +387,7 @@ describe("the joined words", () => {
     expect(focusName()).toBe("The joined path");
     expect(said()).toBe(`Written: ${AI.title}. ${AI.question} You can change it.`);
     expect(bandText()).toContain("Written by an AI. Check it against the paths above, and change anything you like.");
+    expect(bandText()).not.toContain("Changed by you.");
     for (const [label, value] of [["Title", AI.title], ["What the AIs will look into", AI.question]] as const) {
       const box = named("textbox", label) as HTMLTextAreaElement;
       expect([box.value, box.dataset.aiGenerated, box.getAttribute("dir")]).toEqual([value, "true", "auto"]);
@@ -403,9 +404,15 @@ describe("the joined words", () => {
     expect(document.activeElement).toBe(box);
     expect(box.dataset.aiGenerated).toBeUndefined();
     expect(bandText()).toContain("Changed by you.");
+    expect(bandText()).not.toContain("Written by an AI.");
     await button("Back to the AI's words");
+    expect(bandText()).toContain("Written by an AI.");
+    expect(bandText()).not.toContain("Changed by you.");
     expect((named("textbox", "What the AIs will look into") as HTMLTextAreaElement).value).toBe(AI.question);
     expect([focusName(), said()]).toEqual(["The joined path", "The AI's words are back."]);
+    await type(named("textbox", "Title"), "My flat in winter");
+    expect(bandText()).toContain("Changed by you.");
+    expect(bandText()).not.toContain("Written by an AI.");
   });
 
   it("a path linked after the words were written: the note says which, both ways on work, and replacing the person's words is said before the press", async () => {
@@ -421,6 +428,10 @@ describe("the joined words", () => {
     await button("Keep these words");
     expect(bandText()).not.toContain("was linked after this was written");
     expect([focusName(), said()]).toEqual(["The joined path", "Kept as your words."]);
+    // Kept, and not a letter changed: they are what the AI wrote.
+    expect(bandText()).toContain("Written by an AI.");
+    expect(bandText()).not.toContain("Changed by you.");
+    expect((named("textbox", "Title") as HTMLTextAreaElement).dataset.aiGenerated).toBe("true");
     await button("Link one more");
     await button(/with “Whole-system costs”/u);
     expect(bandText()).toContain("That counts on your quota and replaces your words.");
