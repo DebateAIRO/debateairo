@@ -410,22 +410,39 @@ describe("a debate taken up again in the middle of its reviews", () => {
   }, 900_000);
 
   it("a pause met while checks wait for their turn, the company's own or another company's, and Continue at once: none of them leaves the copy that ended", async () => {
-    // Each check reads its gate's state before it leaves; read slowly, the checks behind the one that meets the wall are still waiting at Continue.
-    const slowly = async (gate: string) => { await new Promise((resolve) => { setTimeout(resolve, 200); }); return gateStateFor(gate); };
-    for (const [name, extra] of [["own", { ...TWO, ownChecks: ownCompanyChecksOf(slowly) }],
-      ["other", { ...TWO, otherCheckers: otherCompanyCheckersOf(() => [{ ...MIMO_AI, seenAt: Date.now() }], slowly) }]] as const) {
+    // Each check reads its gate's state before it leaves: from the wall on, those answers come only once the debate was continued.
+    for (const name of ["own", "other"] as const) {
       let wall = false;
       let reviews = 0;
-      const opts = options(`turns-${name}`, { ...extra, money: hostedMoney(() => wall && !(wall = false)), before: (request) => {
+      let waiting = 0;
+      let answerGates = (): void => undefined;
+      let held: Promise<void> | null = null;
+      const readGate = async (gate: string) => {
+        await new Promise((resolve) => { setTimeout(resolve, 200); });
+        if (held !== null) { waiting += 1; await held; }
+        return gateStateFor(gate);
+      };
+      const metTheWall = (): boolean => {
+        if (!wall) return false;
+        wall = false;
+        held = new Promise((resolve) => { answerGates = resolve; });
+        return true;
+      };
+      const opts = options(`turns-${name}`, { ...TWO, ...(name === "own" ? { ownChecks: ownCompanyChecksOf(readGate) }
+        : { otherCheckers: otherCompanyCheckersOf(() => [{ ...MIMO_AI, seenAt: Date.now() }], readGate) }), money: hostedMoney(metTheWall), before: (request) => {
         if (request.kind === "REVIEW" && (reviews += 1) === 3) wall = true;
         return null;
       } });
       const { debate } = await admittedPathsRun(harness, database.pool, opts);
       const { composed } = await composedPathsRunner(harness, debate, opts);
       expect(await composed.runner.executeWorkItem(debate.workItemId), name).toMatchObject({ kind: "MONTH_PAUSED" });
+      // A check that was already being sent when the debate paused still reaches the gate.
+      await new Promise((resolve) => { setTimeout(resolve, 1_000); });
       const left = reviews;
+      expect(waiting, name).toBeGreaterThan(0);
       expect(await continuePausedRun({ ...personOf(debate), now: new Date(Date.now() + 7_200_000) }, new PostgresDigModelRepository(personal),
         { monthHasRoom: async () => true }), name).toEqual({ kind: "CONTINUING" });
+      answerGates();
       await new Promise((resolve) => { setTimeout(resolve, 4_000); });
       expect(reviews, name).toBe(left);
     }

@@ -217,9 +217,10 @@ describe("the company's own gate, which carries the debate", () => {
     }
   }, 1_800_000);
 
-  it("one lost check of its other model, which answers everything else: that model goes on checking, and is asked for each check once", async () => {
+  it("one lost check of its other model, which then answers a call of another debate: that model goes on checking, and is asked for each check once", async () => {
     gates = realGates();
     let lost = 0;
+    let answered = false;
     // Each look at this clock is a second and a tenth later: the gate's answer is never too old.
     let clock = 1_000_000;
     const { ofDebate, undelivered } = ownCompanyChecksOf(gates.readNow, undefined, () => (clock += 1_100));
@@ -230,7 +231,15 @@ describe("the company's own gate, which carries the debate", () => {
         const guarded = debate.inTurn(ref, provider);
         return { call: (request) => { if (checkOf(request) !== null) asked.push(`${ref} ${request.callSiteKey}`); return guarded.call(request); } };
       } };
-    } }, before: counted((request) => request.model === DS_OLDER_MODEL && request.kind === "REVIEW" && (lost += 1) === 1 ? NOT_REACHED : null) });
+    } }, before: counted((request) => {
+      if (request.model === DS_OLDER_MODEL && request.kind === "REVIEW" && (lost += 1) === 1) return NOT_REACHED;
+      // Beside it, the same runner's next debate has a call answered by that model: the only news of it, for this debate's writing is over.
+      if (lost > 0 && !answered && request.kind === "REVIEW") {
+        answered = true;
+        void ofDebate(() => null).guarded(DS_OLDER, { call: async () => ({ content: "{}" }) as never }).call({ callSiteKey: "JUDGE" } as never);
+      }
+      return null;
+    }) });
     expect(gates.unreached("deepinfra")).toBe(1);
     const by = await checkedBy(run);
     expect(by.points.filter((point) => point.checker === DS_OLDER).length).toBeGreaterThan(0);
