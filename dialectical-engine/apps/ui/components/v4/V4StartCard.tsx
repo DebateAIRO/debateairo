@@ -336,11 +336,6 @@ export type V4StartCardProps = Readonly<{
   /** read-d4 A: the person first acted on a path, once per card (the page folds the answered questions). */
   onPathsUsed?(): void;
   /**
-   * Task 76e (owner, 4 Nov, card "Reload line": "Hide the old line"): true while the site-update banner shows, so only the banner
-   * speaks; Task 76f adds its own reason. Absent or false: the reload line shows as Task 73 says.
-   */
-  hideReloadLine?: boolean;
-  /**
    * Design Document v2 (16b): filled by the card while the list shows (else null) with its own send and its own refusal
    * notice, for the combine line the page draws in its foot (V4StartCombineBar).
    */
@@ -547,8 +542,6 @@ export function V4StartCard(props: V4StartCardProps) {
   // While the AIs read, it says one thing: the round mark with its ring turning, the dots of the AIs that answered, the words,
   // and the places the paths will take. Then the head (a map tile, the title, the hint), the paths as living cards, "more to
   // explore" and Undo, "Another way to see it", and "Add your own path". The v4Start* classes are hooks, styled by nothing.
-  const reloadLine = start.menu !== null && props.hideReloadLine !== true
-    ? <p className="sm mut a4StartCardLine">{t(catalog, "v4.start.reloadLine")}</p> : null;
   if (waiting) {
     return (
       <section ref={card} className="panel lit crest stack g24 a4StartCard" aria-labelledby={titleId}>
@@ -556,7 +549,6 @@ export function V4StartCard(props: V4StartCardProps) {
         {freePlan && !props.questionsShown
           ? <p className="sm mut a4StartCardLine">{tPlural(catalog, "v4.start.freeLine", PATH_PLAN_LIMITS.freePathsMax, locale)}</p>
           : null}
-        {reloadLine}
         <p className="sr a4StartSpoken" role="status" aria-live="polite"><LineText line={spoken} /></p>
       </section>
     );
@@ -621,7 +613,6 @@ export function V4StartCard(props: V4StartCardProps) {
           offerIfCrisis={props.offerIfCrisis}
         />
       ) : null}
-      {reloadLine}
       <p className="sr a4StartSpoken" role="status" aria-live="polite"><LineText line={spoken} /></p>
     </section>
   );

@@ -2524,6 +2524,19 @@ describe("P3-01 production database-principal manifest", () => {
   "source": "migrations/0274_run_ready_by.sql",
   "grants": ["EXECUTE ON FUNCTION ledger.read_own_run_ready_kind(uuid,uuid)"]
 },
+// 0276: what an open page is told the moment it changes: the marks, read across accounts, on the API's system login alone; whether a
+// sign-in is still good, read without using it, on the login that looks sign-ins up (0231).
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0276_live_marks.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_live_public_marks(uuid[])", "EXECUTE ON FUNCTION identity.read_live_own_marks(uuid[])",
+    "EXECUTE ON FUNCTION identity.read_live_debate_marks(uuid[],uuid[])"]
+},
+{
+  "roleName": "debateai_authorization_runtime",
+  "source": "migrations/0276_live_marks.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_live_sessions(text[])"]
+ },
 // 0279: a waiting debate or dig started in the new release on the same run: the start and the read of a waiting dig's place, on the API's
 // login. The hop itself is nobody's to call.
 {
@@ -4434,6 +4447,23 @@ it("0275 grants nothing and closes only its own new function to PUBLIC: a trigge
   expect([...sql.matchAll(/^(?:GRANT|REVOKE|ALTER) [^\n]+;$/gmu)].map(([statement]) => statement))
     .toEqual(["REVOKE ALL ON FUNCTION ledger.reject_same_maker_node_review_v2() FROM PUBLIC;"]);
   expect(manifest.privilegeDisclosures.filter((entry) => entry.source === SOURCE)).toEqual([]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0276's grants and takes none back: the marks to the cross-account marker alone, the sign-ins' read to the authorization login alone", async () => {
+  const SOURCE = "migrations/0276_live_marks.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  expect(actual).toEqual([
+    "GRANT EXECUTE ON FUNCTION identity.read_live_debate_marks(uuid[],uuid[]) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.read_live_own_marks(uuid[]) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.read_live_public_marks(uuid[]) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.read_live_sessions(text[]) TO debateai_authorization_runtime;"]);
+  expect([...sql.matchAll(/^REVOKE EXECUTE ON FUNCTION \S+ FROM debateai_[a-z_]+;$/gmu)]).toEqual([]);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 

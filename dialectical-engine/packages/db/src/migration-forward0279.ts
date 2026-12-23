@@ -14,7 +14,7 @@ const NAME = "0279_waiting_run_handover.sql";
 const VERSION = "waiting-run-handover-forward0279-v1";
 const MANIFEST_PATH = "lineage/waiting-run-handover-forward0279.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
-const PREVIOUS = "0275_same_company_review.sql";
+const PREVIOUS = "0276_live_marks.sql";
 /** The three functions the step creates, digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
   "identity.record_run_handover(uuid,text,bigint)",
