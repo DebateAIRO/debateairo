@@ -186,7 +186,25 @@ export function publicDebateOfStoredCopy(stored: unknown, author: string | null)
  */
 export type AddedPageUpdate = Readonly<{ update: Omit<PublicPageUpdateRead, "content">; value: unknown }>;
 
-/** The page as it reads now: the first snapshot, then each copy in order, each with its corrections. A copy that does not open is left out, whatever it was. */
+/**
+ * The page's copies, each opened, in the order their texts were WRITTEN (`written_at`, the database's own time of the version the copy was
+ * made from), which is not always the order they reached the page (`update_seq`): a copy whose check could not run waits, and a newer one
+ * passes it. Two of the same moment keep the order they reached the page, which is the order the sweep read them in, oldest first. A copy
+ * that names no time counts from when it reached the page.
+ */
+export function inWrittenOrder<T extends Readonly<{ update: Pick<PublicPageUpdateRead, "update_seq" | "recorded_at">; opened: unknown }>>(copies: readonly T[]): readonly T[] {
+  const writtenAt = ({ update, opened }: T): number => {
+    const at = isRecord(opened) && typeof opened.written_at === "string" ? Date.parse(opened.written_at) : Number.NaN;
+    return Number.isFinite(at) ? at : Date.parse(update.recorded_at);
+  };
+  return copies.map((copy) => ({ copy, at: writtenAt(copy) })).sort((a, b) => a.at - b.at || a.copy.update.update_seq - b.copy.update.update_seq).map(({ copy }) => copy);
+}
+
+/**
+ * The page as it reads now: the first snapshot, then each copy in the order it was written (`inWrittenOrder`), each with its corrections, so
+ * a path and the main answer read at their newest written text among the copies given. A copy a review took off is not among them
+ * (0150's read leaves it out). A copy that does not open is left out, whatever it was.
+ */
 export function mergedPublicDebate(firstSnapshot: PublicDebate, input: MergedPublicPageInput): PublicDebate {
   return mergedPublicPage(firstSnapshot, input).debate;
 }
@@ -229,14 +247,15 @@ export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPubli
   const addedRefs = new Set<string>();
   // When each change the page shows was recorded, for the reports' notice below.
   const shownAt: number[] = [];
-  const rows: Array<Readonly<{ update: Omit<PublicPageUpdateRead, "content">; open: () => unknown }>> = [
-    ...input.updates.map((update) => ({ update, open: () => correctedPiece(input.open(update.content), correctionsOf("UPDATE", update.update_id)) })),
-    ...(input.added ?? []).map((added) => ({ update: added.update, open: () => added.value }))];
-  for (const { update, open } of rows) {
-    let row: unknown;
-    try { row = open(); } catch { continue; }
-    if (!isRecord(row)) continue;
-    const opened = row;
+  // The main answer's copies in the order their versions were written, each with its place in the order they reached the page.
+  const answers: Array<Readonly<{ seq: number; recordedAt: number }>> = [];
+  const copies = inWrittenOrder(input.updates.flatMap((update) => {
+    try { return [{ update, opened: correctedPiece(input.open(update.content), correctionsOf("UPDATE", update.update_id)) }]; } catch { return []; }
+  }));
+  const rows: ReadonlyArray<Readonly<{ update: Omit<PublicPageUpdateRead, "content">; opened: unknown }>> = [
+    ...copies, ...(input.added ?? []).map((added) => ({ update: added.update, opened: added.value }))];
+  for (const { update, opened } of rows) {
+    if (!isRecord(opened)) continue;
     if (update.kind === "MAIN_ANSWER") {
       const moved = movedOf(opened);
       const parsed = PublicDebateSchema.shape.main_answer_update.safeParse({ updated_at: new Date(update.recorded_at).toISOString(),
@@ -246,7 +265,7 @@ export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPubli
         main = parsed.data;
         if (opened.one_company !== true) severalCompanyDigShown = true;
         mainCounts = { seq: update.update_seq, counts: pageCountsIn(opened) };
-        shownAt.push(Date.parse(update.recorded_at));
+        answers.push({ seq: update.update_seq, recordedAt: Date.parse(update.recorded_at) });
       }
       continue;
     }
@@ -275,6 +294,8 @@ export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPubli
       if (adds) addedRefs.add(update.position_ref);
     }
   }
+  // A version that reached the page after a newer one changed nothing on it, so no report is older for it.
+  for (const [at, answer] of answers.entries()) if (!answers.slice(at + 1).some((newer) => newer.seq < answer.seq)) shownAt.push(answer.recordedAt);
   for (const one of [...contributionCounts, ...(mainCounts === null ? [] : [mainCounts])].sort((a, b) => a.seq - b.seq)) shownCounts.push(one.counts);
   // The totals line counts the debate as published and every dig the page shows, as their copies counted them.
   const totals = pageTotalsOf(snapshot.calls?.totals, shownCounts);
