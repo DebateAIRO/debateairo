@@ -22,9 +22,10 @@
  * The rules it keeps:
  * - No packs (Free, the web off, a path the planner left alone, an old run): every function hands back what it was
  *   given, the same object, so every prompt is today's, byte for byte.
- * - The cut is a code rule, the same bytes every time: a pack's pages in the pick's rank, then its extracts in the pick's
- *   rank of their page and, within a page, in the pack's own order; each extract is kept when the pack still fits in
- *   WEB_PACK_LIMITS.bytes, and left out when it does not (a later, shorter one may still fit).
+ * - The cut is a code rule, the same bytes every time: a pack's pages in the pick's rank, then its complete examples, then its
+ *   other extracts, each group in the pick's rank of their page and, within a page, in the pack's own order; each extract is kept
+ *   when the pack still fits in WEB_PACK_LIMITS.bytes, and left out when it does not (a later, shorter one may still fit).
+ * - A complete example (stage 2, Task 28: a whole recipe or plan, in its page's words) is shown whole or not at all, never cut.
  * - Page texts never reach here: a pack holds quotes, titles, sites and dates only (W3-0).
  */
 import { z } from "zod";
@@ -71,17 +72,24 @@ const storedPackSchema = z.object({
     page_id: text, rank: z.number().int().min(1), title: z.string().nullable(), site: text, date: z.string().nullable(),
     read_depth: z.enum(["whole", "preview", "abstract"]),
     /** Decision 8: reader 1's note; absent on a page it wrote none for. */
-    note: z.string().nullable().optional()
+    note: z.string().nullable().optional(),
+    /** Stage 2, Task 28: the page holds a complete example the pack does not keep; absent on every other page. */
+    example_lost: z.boolean().optional()
   })),
-  extracts: z.array(z.object({ label: z.string().regex(/^S[1-9][0-9]*-[1-9][0-9]*$/u), page_id: text, quote: text }))
+  extracts: z.array(z.object({ label: z.string().regex(/^S[1-9][0-9]*-[1-9][0-9]*$/u), page_id: text, quote: text,
+    /** Stage 2, Task 28: the extract is a complete example of what the person asked for; absent on every other extract. */
+    example: z.boolean().optional() }))
 });
 
 export type WebPackPage = Readonly<{
   pageId: string; rank: number; title: string | null; site: string; date: string | null; readDepth: "whole" | "preview" | "abstract";
   note?: string;
+  /** The page holds a complete example that was found and not kept (too long, past the path's number, or no room). */
+  exampleLost?: true;
 }>;
-export type WebPackExtract = Readonly<{ label: string; pageId: string; quote: string }>;
-/** One path's pack: its top pages, best first, and its checked extracts in the pack's own order. */
+/** `example`: the extract is a complete example of what the person asked for, whole, in its page's own words. */
+export type WebPackExtract = Readonly<{ label: string; pageId: string; quote: string; example?: true }>;
+/** One path's pack: its top pages, best first, then the pages that stand there for an example, and its checked extracts in the pack's own order. */
 export type WebPack = Readonly<{ pathRef: string; pages: readonly WebPackPage[]; extracts: readonly WebPackExtract[] }>;
 
 /** A stored pack's opened value as a pack, or null when it is not one (that pack is left out, never failing the run). */
@@ -93,10 +101,12 @@ export function webPackOf(value: unknown): WebPack | null {
   return Object.freeze({
     pathRef: parsed.data.path_ref,
     pages: Object.freeze(pages.map((page) => Object.freeze({ pageId: page.page_id, rank: page.rank, title: page.title, site: page.site,
-      date: page.date, readDepth: page.read_depth, ...(typeof page.note === "string" && page.note !== "" ? { note: page.note } : {}) }))),
+      date: page.date, readDepth: page.read_depth, ...(typeof page.note === "string" && page.note !== "" ? { note: page.note } : {}),
+      ...(page.example_lost === true ? { exampleLost: true as const } : {}) }))),
     // An extract of a page the pack does not list has no page to name: left out.
     extracts: Object.freeze(parsed.data.extracts.filter((extract) => known.has(extract.page_id))
-      .map((extract) => Object.freeze({ label: extract.label, pageId: extract.page_id, quote: extract.quote })))
+      .map((extract) => Object.freeze({ label: extract.label, pageId: extract.page_id, quote: extract.quote,
+        ...(extract.example === true ? { example: true as const } : {}) })))
   });
 }
 
@@ -111,8 +121,9 @@ type ShownPack = Readonly<{
 const bytesOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value), "utf8");
 
 /**
- * THE CUT: the pack as a leg reads it, within `limit` (a first debate's: WEB_PACK_LIMITS.bytes). Pages in the pick's rank, then extracts in the
- * pick's rank of their page and the pack's own order; each kept while the whole still fits, a later one still tried.
+ * THE CUT: the pack as a leg reads it, within `limit` (a first debate's: WEB_PACK_LIMITS.bytes). Pages in the pick's rank, then the complete
+ * examples, then the other extracts, each group in the pick's rank of their page and the pack's own order; each kept while the whole still
+ * fits, a later one still tried. No mark is shown: the AIs' instructions name none.
  * Pure: the same pack gives the same bytes every time.
  */
 export function webPackShown(pack: WebPack, limit: number = WEB_PACK_LIMITS.bytes): ShownPack {
@@ -129,7 +140,8 @@ export function webPackShown(pack: WebPack, limit: number = WEB_PACK_LIMITS.byte
   const pages = Object.freeze(shownPages);
   // An extract of a page left out has no page to name: left out with it.
   const ordered = pack.extracts.filter((extract) => rankOf.has(extract.pageId)).map((extract, order) => ({ extract, order }))
-    .sort((left, right) => rankOf.get(left.extract.pageId)! - rankOf.get(right.extract.pageId)! || left.order - right.order);
+    .sort((left, right) => Number(right.extract.example === true) - Number(left.extract.example === true)
+      || rankOf.get(left.extract.pageId)! - rankOf.get(right.extract.pageId)! || left.order - right.order);
   const kept: Readonly<{ id: string; page: number; quote: string }>[] = [];
   for (const { extract } of ordered) {
     const entry = Object.freeze({ id: extract.label, page: rankOf.get(extract.pageId)!, quote: extract.quote });

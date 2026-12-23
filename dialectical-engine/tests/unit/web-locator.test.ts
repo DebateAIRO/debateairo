@@ -69,6 +69,13 @@ describe("the locator check (W4-1)", () => {
       wayOfKnowingDowngrade: { claimedWayOfKnowing: "LOOKED_UP", resolvedWayOfKnowing: "REASONING" } });
   });
 
+  it("a complete example's id is one of ours like any other, and what is cited is the example with its page (stage 2, Task 28)", () => {
+    const packs = debateWebPacks([{ ...PACKS[0]!, extracts: [{ label: "S1-1", pageId: "p-1", quote: "Flour 500 g, butter 180 g.", example: true }] }])!;
+    expect(resolveWayOfKnowing("LOOKED_UP", "S1-1", packs.extractIds)).toEqual({ wayOfKnowing: "LOOKED_UP", locator: "S1-1" });
+    expect(packs.citedExtract("S1-1")).toEqual({ id: "S1-1", quote: "Flour 500 g, butter 180 g.", title: "Nurse pay in Bavaria",
+      site: "stat.example.de", date: "2026-03-01" });
+  });
+
   it("a debate with no packs keeps today's rule: any locator keeps 'looked up', none loses it", async () => {
     expect(debateWebPacks([])).toBeNull();
     expect(resolveWayOfKnowing("LOOKED_UP", "Bavarian Hospital Society, 2024", undefined)).toEqual({
