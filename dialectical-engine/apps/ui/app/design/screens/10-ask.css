@@ -391,3 +391,134 @@ span.ap-vp{min-height:36px}
 .btn.a4StartBarStart[aria-busy="true"]{transform:translateY(4px);box-shadow:0 1px 0 var(--ap-cta-edge)}
 .ap-start .ap-startIn{padding-bottom:5px}
 @media (prefers-reduced-motion:reduce){.btn.a4StartBarStart{transition:none}.btn.a4StartBarStart:not(:disabled):hover,.btn.a4StartBarStart:not(:disabled):active,.btn.a4StartBarStart[aria-busy="true"]{transform:none}.btn.a4StartBarStart:hover::after{animation:none}}
+/* The ticked list (V4PathPicker): a margin for each path's number, then its card. A tick is the whole row; the second control beside
+   it links the path to another. Linked paths share one number, one blue band and one bracket, a plus on each seam, and the joined
+   words under an equals sign. */
+.pk{--pk-gut:40px;--pk-edge:color-mix(in srgb,var(--ink) 55%,var(--surface))}
+.pk-intro{margin:0;max-width:68ch;color:var(--text-2)}
+.pk-quick{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;min-height:44px;margin-top:8px;font-size:.875rem;color:var(--text-2)}
+.pk .btn{height:auto;min-height:44px;white-space:normal;text-align:start}
+.pk-quick .btn{padding:0 14px;font-size:.875rem}
+.pk-quick .btn.out{min-width:46px}
+.pk .btn.pk-quiet{padding:0 10px;font-size:.875rem}
+.pk .btn.pk-quiet:hover{background:color-mix(in srgb,var(--ink) 7%,transparent)}
+.pk .btn svg{flex:none;width:16px;height:16px}
+.pk-list,.pk-gRows{margin:0;padding:0;list-style:none}
+.pk-list{display:flex;flex-direction:column;gap:8px;margin-block-start:14px;margin-inline-start:-4px}
+.pk-row,.pk-group{position:relative;display:grid;grid-template-columns:var(--pk-gut) minmax(0,1fr)}
+.pk-gut{display:grid;place-items:center}
+.pk-num{position:relative;z-index:1;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--ink);color:var(--surface);font-size:.9375rem;font-weight:600;font-variant-numeric:tabular-nums}
+.pk-card{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 60px;border:1px solid var(--line);border-radius:16px;transition:background-color .2s var(--ease),border-color .2s var(--ease)}
+.pk-pick{position:relative;display:grid;grid-template-columns:24px minmax(0,1fr);gap:0 12px;padding-block:13px;padding-inline:14px 4px;border-radius:16px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+/* The real check box lies under the whole row, so a focused row is scrolled whole into view. */
+.pk-pick input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:inherit}
+.pk-pick:has(input:focus-visible){outline:2px solid var(--pro);outline-offset:2px}
+.pk-box{display:grid;place-items:center;width:24px;height:24px;border:1.5px solid var(--pk-edge);border-radius:7px;background:var(--surface);color:transparent;transition:background-color .15s,border-color .15s}
+.pk-box svg{width:14px;height:14px}
+.pk-pick input:checked ~ .pk-box{border-color:var(--ink);background:var(--ink);color:var(--surface)}
+.pk-tx{min-width:0;overflow-wrap:anywhere}
+.pk-ti{display:block;font-weight:600;line-height:1.5}
+.pk-de{display:block;font-size:.875rem;line-height:1.45;color:var(--text-2)}
+.pk-ov{display:flex;gap:6px;margin-top:3px;font-size:.875rem;line-height:1.45;color:var(--muted)}
+.pk-ov svg{flex:none;width:14px;height:14px;margin-top:3px}
+.pk-ov span{min-width:0}
+.pk-row--on > .pk-card{background:var(--surface);border-color:var(--ink)}
+@media (hover:hover){.pk-row:not(.pk-row--on) > .pk-card:hover{background:var(--surface);border-color:var(--line-strong)}}
+.pk-lk{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:0;min-height:56px;padding:4px 2px;border:0;border-radius:14px;background:none;color:var(--pro);font-size:.8125rem;font-weight:600;line-height:1.1;text-align:center;overflow-wrap:anywhere;cursor:pointer}
+.pk-lk > span{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;box-shadow:inset 0 0 0 1.5px currentColor}
+.pk-lk svg{width:16px;height:16px}
+.pk-lk:hover > span{background:var(--pro-bg)}
+.pk-lk--plain{color:var(--text-2)}
+.pk-lk--plain > span,.pk-lk--plain:hover > span{box-shadow:none;background:color-mix(in srgb,var(--ink) 7%,transparent)}
+.pk-lk:focus-visible{outline-offset:-3px;border-radius:14px}
+.pk-lk--here{width:52px;justify-self:center}
+.pk-lk--here > span{background:var(--pro);color:var(--surface);box-shadow:none}
+.pk-bracket{position:relative;display:grid;place-items:center;width:100%;padding:0;border:0;background:none;cursor:pointer}
+.pk-bracket:disabled{cursor:default}
+.pk-bracket::before{content:"";position:absolute;inset-block:10px;inset-inline:19px 0;border:3px solid var(--pro);border-inline-end:0;border-start-start-radius:12px;border-end-start-radius:12px}
+.pk-bracket .pk-num{width:32px;height:32px;margin-inline-start:1px;background:var(--pro);box-shadow:0 0 0 4px var(--bg)}
+.pk-bracket .pk-num b{font-weight:600}
+.pk-bracket .pk-num svg{display:none;width:17px;height:17px}
+@media (hover:hover){.pk-bracket:not(:disabled):hover .pk-num b{display:none}.pk-bracket:not(:disabled):hover .pk-num svg{display:block}}
+.pk-band{min-width:0;border-radius:18px;background:var(--pro-bg);outline-offset:3px}
+.pk-band:focus-visible{border-radius:18px}
+.pk-gHead{display:flex;align-items:center;gap:8px;margin:0;padding:11px 14px 7px;font-size:.875rem;font-weight:600;line-height:1.4;color:var(--pro)}
+.pk-gHead svg{flex:none;width:16px;height:16px}
+.pk-gHead em{display:inline-flex;align-items:center;gap:6px;margin-inline-start:auto;padding-block:3px;padding-inline:9px 11px;border-radius:999px;background:var(--pro);color:var(--surface);font-style:normal;font-size:.8125rem}
+.pk-gHead em svg{width:14px;height:14px}
+.pk-gRows{margin-inline:6px}
+.pk-gRows .pk-row{display:block}
+.pk-gRows .pk-row > .pk-card{border-color:transparent;border-radius:13px;background:var(--surface)}
+.pk-gRows .pk-row + .pk-row{margin-top:6px}
+.pk-gRows .pk-row + .pk-row::before,.pk-join::before{position:absolute;z-index:2;top:-15px;inset-inline-start:12px;width:24px;height:24px;border-radius:50%;background:var(--pro);color:var(--surface);font-weight:600;font-size:1.125rem;line-height:23px;text-align:center}
+.pk-gRows .pk-row + .pk-row::before{content:"+";content:"+" / ""}
+.pk-join::before{content:"=";content:"=" / ""}
+.pk-gFoot{padding:4px 14px;font-size:.875rem;line-height:1.45;color:var(--text-2)}
+.pk-gFoot[data-away]{visibility:hidden}
+.pk-gNote{margin:6px 0 4px;padding:9px 12px;border-radius:10px;background:var(--con-bg);color:var(--ink)}
+.pk-acts{display:flex;flex-wrap:wrap;gap:0 4px;margin-inline-start:-10px}
+.pk-gFoot .btn.pk-quiet,.pk-join .btn.pk-quiet{color:var(--pro)}
+.pk-join{position:relative;margin:8px 6px 0;padding:14px 14px 10px;border:1.5px dashed color-mix(in srgb,var(--pro) 55%,transparent);border-radius:13px;font-size:.875rem;line-height:1.45;color:var(--text-2);outline-offset:3px;overflow-wrap:anywhere}
+.pk-join:focus-visible{border-radius:13px}
+.pk-join--has{border:1.5px solid var(--pro);background:var(--surface)}
+.pk-join p{margin:0}
+.pk-join h3{margin:0;font-size:.875rem;font-weight:600;line-height:1.45;color:var(--ink)}
+.pk-join .btn.pk-write{margin-top:4px;padding-block:8px;background:var(--pro);color:var(--surface);font-size:.9375rem}
+.pk-join .btn.pk-write + p{margin-top:7px}
+.pk-join .btn.pk-quiet{margin-inline-start:-10px}
+.pk-join label{display:block;margin:10px 0 4px;font-weight:600;color:var(--ink)}
+.pk-join .textarea{min-height:44px;padding:9px 12px;border-color:var(--pk-edge);font-size:1rem;line-height:1.45;resize:none;overflow:hidden}
+.pk-join .pk-title{font-weight:600}
+.pk-join .pk-question{min-height:76px}
+.pk-join .textarea[aria-invalid="true"],.pk-own .input[aria-invalid="true"]{border-color:var(--bad);box-shadow:inset 0 0 0 1px var(--bad)}
+.pk .pk-err{margin:5px 0 0;font-size:.875rem;line-height:1.45;color:var(--bad)}
+.pk .pk-err:empty{display:none}
+.pk-mine{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px;min-height:44px;margin-top:4px}
+.pk-old{margin:10px 0 2px;padding:11px 12px;border-radius:10px;background:var(--con-bg);color:var(--ink)}
+.pk-old p + p{margin-top:6px}
+.pk-old .btn.pk-write{margin-top:9px}
+.pk-join .pk-old .btn.pk-quiet{margin-block:2px -6px;color:var(--ink)}
+.pk-join--wait{padding-bottom:16px}
+.pk-join--wait i{display:block;height:12px;margin-top:10px;border-radius:6px;background:color-mix(in srgb,var(--pro) 22%,transparent)}
+.pk-join--wait i:nth-of-type(2){width:86%}
+.pk-join--wait i:nth-of-type(3){width:58%}
+/* Choosing what to link with: every row that can be linked is one big target, and the rest of the list waits. */
+.pk-over{position:absolute;z-index:4;inset:0;inset-inline-start:var(--pk-gut);padding:0;border:1.5px dashed color-mix(in srgb,var(--pro) 60%,transparent);border-radius:16px;background:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.pk-group > .pk-over{border-radius:18px}
+.pk-over:hover,.pk-over--best{border:2px solid var(--pro)}
+.pk-over:focus-visible{outline-offset:2px;border-radius:16px}
+.pk-row--target > .pk-card,.pk-row--target.pk-row--on > .pk-card{border-color:transparent}
+.pk-row--source > .pk-card,.pk-row--source.pk-row--on > .pk-card{border-color:var(--pro);background:var(--pro-bg);box-shadow:inset 0 0 0 1px var(--pro)}
+.pk-row--source .pk-ov{color:var(--text-2)}
+.pk-group--source > .pk-band{box-shadow:inset 0 0 0 2px var(--pro)}
+.pk-row--away > .pk-card{opacity:.5}
+.pk-cap{grid-column:2;margin-top:6px;padding:12px 14px 6px;border-radius:14px;background:var(--con-bg);font-size:.875rem;line-height:1.45;overflow-wrap:anywhere}
+.pk-cap p{margin:0}
+.pk-cap .pk-acts{margin-top:4px}
+.pk-own{margin-block-start:8px;margin-inline-start:36px}
+.pk-own form{padding:12px 14px;border:1px solid var(--line-strong);border-radius:16px;background:var(--surface)}
+.pk-own .label{display:block;margin-bottom:6px}
+.pk-ownActs{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+/* What to press next, in the page's dark bar. */
+.pk-ask{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;align-items:center;padding-block:10px;padding-inline:14px 8px;border-radius:14px;background:color-mix(in srgb,var(--pro) 38%,var(--slab-ink));color:var(--slab);overflow-wrap:anywhere}
+.pk-ask b,.pk-ask .sm{display:block}
+.pk-ask b{font-weight:600;line-height:1.35}
+.pk-ask .btn.pk-askNo{height:auto;min-height:44px;border-color:color-mix(in srgb,var(--slab) 55%,transparent);color:inherit}
+.pk-ask .pk-askNo:focus-visible{outline-color:var(--slab);outline-offset:-4px}
+@keyframes pk-pop{from{transform:scale(.6)}}
+@keyframes pk-draw{from{clip-path:inset(50% 0)}to{clip-path:inset(0)}}
+@keyframes pk-rise{from{opacity:0;transform:translateY(6px)}}
+@keyframes pk-pulse{50%{opacity:.25}}
+@media (prefers-reduced-motion:no-preference){
+  .pk-num{animation:pk-pop .38s var(--spring)}
+  .pk-pick input:checked ~ .pk-box svg{animation:pk-pop .3s var(--spring)}
+  .pk-bracket::before{animation:pk-draw .42s var(--ease)}
+  .pk-gRows .pk-row + .pk-row::before{animation:pk-pop .45s var(--spring) .12s backwards}
+  .pk-join,.pk-ask,.pk-cap{animation:pk-rise .3s var(--ease)}
+  .pk-join--wait i{animation:pk-pulse 1.4s ease-in-out infinite}
+  .pk-join--wait i:nth-of-type(2){animation-delay:.15s}
+  .pk-join--wait i:nth-of-type(3){animation-delay:.3s}
+}
+@media (prefers-reduced-motion:reduce){.pk-card,.pk-box{transition:none}}
+@media (min-width:600px){.pk-card{grid-template-columns:minmax(0,1fr) 92px}.pk-lk--here{width:auto}}
+@media (max-width:599px){.pk-pick{gap:0 10px;padding-inline-start:12px}}

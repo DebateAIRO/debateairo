@@ -7,7 +7,7 @@ import { isAuthorityFault } from "../authority-fault.js";
 import type { StaffAuthentication } from "./access.js";
 
 /**
- * "RIGHT NOW", over HTTP (migration 0276): whether debates can start, how many wait, which company answers and how much of its day each
+ * "RIGHT NOW", over HTTP (migration 0277): whether debates can start, how many wait, which company answers and how much of its day each
  * company's gate has used, from the counts the site writes once a minute.
  *
  * Who may read: any current member of the team, the Owner or not. The database's door decides, before anything is read and again at the

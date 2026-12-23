@@ -4,11 +4,11 @@ import { describe, expect, it } from "vitest";
 import { RightNowPageSchema } from "@debateai/contract";
 
 /**
- * The counts of each minute (migration 0276) can hold no question, no answer, no person, no account, no debate's or call's id and no
+ * The counts of each minute (migration 0277) can hold no question, no answer, no person, no account, no debate's or call's id and no
  * amount of money, because no column has room for one. Every column of the five tables is named here with its type and, for a text, the
  * rule that closes it; a column added, renamed or loosened fails, and whoever adds it must say here what it is.
  */
-const sql = readFileSync(fileURLToPath(new URL("../../migrations/0276_right_now_counts.sql", import.meta.url)), "utf8");
+const sql = readFileSync(fileURLToPath(new URL("../../migrations/0277_right_now_counts.sql", import.meta.url)), "utf8");
 const COLUMNS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   right_now_minute: { minute: "timestamptz", written_at: "timestamptz", release_key: "text", release_since: "timestamptz", running: "integer", places: "integer" },
   right_now_waiting: { minute: "timestamptz", reason: "text", debates: "integer", digs: "integer", people: "integer", oldest_seconds: "integer" },

@@ -128,6 +128,7 @@ export const API_DATABASE_POOLS = Object.freeze({
   // and the ask-time discovery's record of each provider probe it makes (X37), one short statement per provider probed in a round that
   // runs one at a time, which needs no more; nor do a Report button press's settlement (X38, one short statement after its judge) and
   // the V4 merge's seal of a stranger's report (X29, one lease and one statement, on the press that opens the report).
+  // The lines of open pages (0276) add one loop here, one connection at a time however many pages are open, so it needs no more.
   system: budget("api:system", 8, 5_000),
   // The security review's 0171 (X36): inside a signed-in request too, what hands out a sign-in's secret, a passkey's credential
   // read and its sign-in and a recovery's proof read and its proof, and the recovery mail's lease, which holds one across a send

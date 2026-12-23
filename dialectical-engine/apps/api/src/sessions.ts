@@ -274,6 +274,17 @@ function safeTokenHash(kind: TokenKind, token: string): string | null {
   }
 }
 
+/** The hash a sign-in's token is looked up by; null for what cannot be a token. */
+export const sessionTokenHash = (sessionToken: string): string | null => safeTokenHash("session", sessionToken);
+
+/** The signed-in person of a session row. */
+export function authenticatedSessionOf(
+  record: Readonly<{ sessionId: string; userId: string; ownerRef: string; csrfTokenHash: string }>, tokenHash: string
+): AuthenticatedSession {
+  return Object.freeze({ session: sessionFor(record.ownerRef, record.sessionId), userId: record.userId, ownerRef: record.ownerRef,
+    tokenHash, csrfTokenHash: record.csrfTokenHash, authKind: "cookie" as const });
+}
+
 /**
  * The two purpose labels. Written out in full so a reader — and the source
  * invariant in tests/unit/session-key-derivation.test.ts — can see exactly
