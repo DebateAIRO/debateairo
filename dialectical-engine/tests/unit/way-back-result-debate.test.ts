@@ -60,7 +60,7 @@ describe(`the way back to ${wayBack.WAY_BACK_RELEASE}: the shapes it shares with
   // The copy cannot drift, so today's own shape is pinned too: any other new member of a report's path fails here, before that release
   // refuses a whole report over it.
   it("today's report path, without the one known new mark on a point, is still that release's", () => {
-    const today = structureOf(InvestigationReportPathSchema) as { properties: { points: { items: { properties: Record<string, unknown> } } } };
+    const today = structureOf(InvestigationReportPathSchema) as unknown as { properties: { points: { items: { properties: Record<string, unknown> } } } };
     const point = today.properties.points.items.properties;
     expect(point.mark).toEqual({ type: "string", enum: ["SAME_COMPANY_AGREED"] });
     delete point.mark;
