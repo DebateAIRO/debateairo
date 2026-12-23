@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ContractHttpError, crisisCheckTexts, type AskClarifyEarlier, type AskClarifyResponse } from "@debateai/contract";
+import { ContractHttpError, type AskClarifyEarlier, type AskClarifyResponse } from "@debateai/contract";
 import { contractClient } from "@/lib/contractClient";
+import { crisisCheckNow } from "@/lib/crisisCheck";
 import { ASK_CLARIFY_PAGE_WAIT_MS } from "@/lib/v4/clarifyWait";
 
 /**
@@ -15,11 +16,15 @@ export { ASK_CLARIFY_PAGE_WAIT_MS };
 const NONE: AskClarifyResponse = Object.freeze({ source: "NONE" });
 /**
  * Whether `reply` answers the line, or only says that it could not be asked. The AI always writes at least the question about the purpose, so
- * "no questions" is never its own answer: it is the quiet answer to a person in crisis (the same words, screened as the server screens them),
- * and otherwise a call that failed on the way or on the server, or that a limit refused.
+ * "no questions" is never its own answer: it is the quiet answer to a person in crisis (the words sent, each read by the page's own check),
+ * and otherwise a call that failed on the way or on the server, or that a limit refused. The check is read through its loader, never plainly:
+ * its lists are a script fetched after the page. Before it is here, and for words past the server's cap, which the page's check has not, the
+ * reply counts as no answer: nothing is kept, and asked again the server answers the same words as before, with no AI call.
  */
 function answers(reply: AskClarifyResponse, line: string, earlier: AskClarifyEarlier | null): boolean {
-  return reply.source === "AI" || crisisCheckTexts([line, ...(earlier?.answers ?? []).map((given) => given.answer)]);
+  if (reply.source === "AI") return true;
+  const check = crisisCheckNow();
+  return check !== null && [line, ...(earlier?.answers ?? []).map((given) => given.answer)].some((words) => check.readsAsCrisis(words));
 }
 
 /**

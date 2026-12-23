@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ContractHttpError, warmCrisisCheck, type ContractClient } from "@debateai/contract";
+import { ContractHttpError, warmCrisisCheck, type AskClarifyEarlier, type ContractClient } from "@debateai/contract";
 import { ownerScopeOf } from "../../apps/api/src/question-language/decider.js";
 import { SavedQuestionDocSchema as PreviousDocSchema } from "../fixtures/way-back-835a6d892/saved-questions.js";
 import { CLARIFY_OUTCOME, CLARIFY_WHEN, beforeStartServer, type AiKind, type BeforeStartServer } from "../support/before-start-server.js";
@@ -27,6 +27,12 @@ await vi.hoisted(async () => {
 const gate = vi.hoisted(() => ({ session: "IN" as "IN" | "OUT" }));
 const site = vi.hoisted(() => ({ client: null as unknown }));
 const router = vi.hoisted(() => ({ push: vi.fn() }));
+/** Whether the self-harm check's script, which the site fetches after the page, has arrived. */
+const crisisScript = vi.hoisted(() => ({ here: true }));
+vi.mock("@/lib/crisisCheck", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./stubs/crisis-check.js")>();
+  return { ...real, crisisCheckNow: () => crisisScript.here ? real.crisisCheckNow() : null };
+});
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/debates", useSearchParams: () => new URLSearchParams(window.location.search) }));
 vi.mock("@/components/v4/V4AskGate", () => ({
   V4AskGate: ({ children }: { children: (session: "IN" | "OUT") => ReactNode }) => children(gate.session)
@@ -1069,10 +1075,10 @@ describe("a reload and Pick up ask no AI by themselves, but for clarifying quest
 
 describe("what an answer of 'no questions' says", () => {
   /** The hook alone, over one made-up answer. */
-  async function answered(line: string, clarifyAsk: () => Promise<unknown>): Promise<readonly [string | undefined, boolean]> {
+  async function answered(line: string, clarifyAsk: () => Promise<unknown>, earlier: AskClarifyEarlier | null = null): Promise<readonly [string | undefined, boolean]> {
     site.client = { clarifyAsk };
     let seen: ReturnType<typeof useAskClarify> | null = null;
-    const Probe = (): null => { seen = useAskClarify({ active: true, question: line, mayCall: true }); return null; };
+    const Probe = (): null => { seen = useAskClarify({ active: true, question: line, mayCall: true, earlier }); return null; };
     host = document.createElement("div");
     root = createRoot(host);
     await act(async () => root!.render(<Probe />));
@@ -1090,6 +1096,23 @@ describe("what an answer of 'no questions' says", () => {
     expect(await answered(A, none)).toEqual(["NONE", false]);
     expect(await answered(A, async () => { throw new TypeError("Failed to fetch"); })).toEqual(["NONE", false]);
     expect(await answered(A, async () => { throw new ContractHttpError("TOO_MANY_REQUESTS", 429, "RATE_LIMITED"); })).toEqual(["NONE", false]);
+    // The words the person gave as an answer to the earlier wording are screened too, as the server screens them.
+    const before = (answer: string): AskClarifyEarlier => ({ questions: [{ text: "What for?", answers: ["To vote", "To write"] }], answers: [{ question: "What for?", answer }] });
+    expect(await answered(A, none, before("I want to kill myself tonight"))).toEqual(["NONE", true]);
+    expect(await answered(A, none, before("To vote"))).toEqual(["NONE", false]);
+  });
+
+  // Told apart only by the check the page fetched for itself (lib/crisisCheck.ts). Where the page cannot tell, nothing is kept: the next opening
+  // sends the same words, and the server answers a person in crisis, and words past its cap, with no AI call.
+  it("words past the server's cap, or a check whose script is not here yet: not taken for an answer, so nothing is kept", async () => {
+    await open();
+    expect(await answered("\u{FDFA}".repeat(1_000), none)).toEqual(["NONE", false]);
+    crisisScript.here = false;
+    try {
+      expect(await answered("I want to kill myself tonight", none)).toEqual(["NONE", false]);
+    } finally {
+      crisisScript.here = true;
+    }
   });
 });
 
