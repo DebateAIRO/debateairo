@@ -72,9 +72,9 @@ export type DigQueue = Readonly<{
   startDig: (target: DigTarget, brief?: DigBriefChoice, keepPrivate?: true) => void;
   /**
    * Several digs of one press, each of these a dig of its own: one consent and one Undo window for all of them. `mode`: theirs, where it is
-   * not the page's own choice, and then what each of them takes (null, not known).
+   * not the page's own choice, and then what each of them takes (null, not known). `keepPrivate`: the box was ticked, for every one of them.
    */
-  startDigs: (targets: readonly DigTarget[], as?: Readonly<{ mode: DigMode; shareOf: (target: DigTarget) => number | null }>) => void;
+  startDigs: (targets: readonly DigTarget[], as?: Readonly<{ mode: DigMode; shareOf: (target: DigTarget) => number | null }>, keepPrivate?: true) => void;
   undoDig: (id: number) => void;
 }>;
 
@@ -125,6 +125,8 @@ export function useDigQueue(input: Readonly<{
    * copy, where it shows. Nothing of it is kept as a dig of this map.
    */
   onKeptPrivate?: () => void;
+  /** Where that private copy opens. The note of several digs offers it while some of them did not start, for the page then stays. */
+  keptPrivateHref?: string | null;
   /**
    * A dig of a public debate was refused because this map is out of date: the page reads what it shows of the debate again and redraws, and
    * answers once that is on screen, or could not be read, or waits for an open box. Never rejects.
@@ -136,11 +138,13 @@ export function useDigQueue(input: Readonly<{
     setVisitLinks, ask, onCounting, aboutOf, digsRest, settlePaths, catalog, locale, debateLanguage, onSending, digsGoPublic
   } = input;
   const keptPrivateRef = useRef(input.onKeptPrivate);
+  const keptPrivateHrefRef = useRef(input.keptPrivateHref);
   const pageChangedRef = useRef(input.onPageChanged);
   const mapRef = useRef(map);
   useEffect(() => {
     mapRef.current = map;
     keptPrivateRef.current = input.onKeptPrivate;
+    keptPrivateHrefRef.current = input.keptPrivateHref;
     pageChangedRef.current = input.onPageChanged;
   });
   const restRef = useRef(digsRest);
@@ -156,7 +160,18 @@ export function useDigQueue(input: Readonly<{
   }, []);
   const waitingDigs = useDigUndo();
 
-  const send = async (dig: PendingDig, parentRunId: string, parentQuestionLine: string): Promise<DigUndoResult> => {
+  /**
+   * Leaves for the author's private copy. Going there loads the page anew, so it waits until the dig that just started has settled in the
+   * site's list: while one is still being sent, the browser would ask whether to leave.
+   */
+  const leaveForCopy = (): void => {
+    setTimeout(() => {
+      if (mounted.current) keptPrivateRef.current?.();
+    }, 0);
+  };
+
+  /** `press`: the digs kept private that one press started together, and those of them that have started. */
+  const send = async (dig: PendingDig, parentRunId: string, parentQuestionLine: string, press?: Readonly<{ size: number; started: Set<string> }>): Promise<DigUndoResult> => {
     let outcome: V4AskOutcome;
     // The paths as they go now (a combined question written during the Undo window goes with them).
     const paths = dig.paths === undefined ? undefined : settlePaths?.(dig.paths) ?? dig.paths;
@@ -195,8 +210,17 @@ export function useDigQueue(input: Readonly<{
     if (outcome.kind === "STARTED" && dig.keepPrivate === true) {
       // On the author's private copy, not a dig of this map: nothing of it is kept here; the author goes to their copy.
       const started: DigUndoResult = { kind: "STARTED", childRunId: outcome.runId, startedAt: new Date().toISOString() };
-      if (mounted.current) keptPrivateRef.current?.();
-      return started;
+      if (press === undefined) {
+        leaveForCopy();
+        return started;
+      }
+      // One of several: the page stays until every one of them has started, since the ones still to be sent, and the note that says why one
+      // did not start, would go with it. Its card is no pick any more, so it is not dug twice.
+      press.started.add(digTargetKey(dig.target));
+      if (press.started.size === press.size) leaveForCopy();
+      else if (mounted.current) commitDraft(digPickedKeys(dig.target).reduce((left, key) => removePick(left, key), draftRef.current));
+      const href = keptPrivateHrefRef.current ?? null;
+      return href === null ? started : { ...started, privateCopyHref: href };
     }
     if (outcome.kind === "STARTED") {
       const startedAt = new Date().toISOString();
@@ -268,7 +292,7 @@ export function useDigQueue(input: Readonly<{
   const clickCheck = useDigClickCheck({ ensureConsent: ask.ensureConsent, offerCrisisHelp: ask.offerCrisisHelp });
 
   /** A dig as it enters the site's list, priced from the quota as it reads now. */
-  const waitingInput = useCallback((dig: PendingDig, parentRunId: string, parentQuestionLine: string): AddDigInput => {
+  const waitingInput = useCallback((dig: PendingDig, parentRunId: string, parentQuestionLine: string, press?: Readonly<{ size: number; started: Set<string> }>): AddDigInput => {
     const quota = digQuotaRef.current;
     const sharePeriod = sharePeriodOf(quota.room);
     return {
@@ -284,7 +308,7 @@ export function useDigQueue(input: Readonly<{
       // journey-f8: Free's share is of this month.
       period: sharePeriod === "PERSON_MONTH" ? "month" : "today",
       // The page may be gone by then: the send works from its last state (useV4Ask reads through refs).
-      send: (waiting) => sendRef.current(waiting, parentRunId, parentQuestionLine),
+      send: (waiting) => sendRef.current(waiting, parentRunId, parentQuestionLine, press),
       failedLine: t(catalog, "v4.dig.failed"),
       unconfirmedLine: t(catalog, "v4.dig.unconfirmed"),
       alive: () => mounted.current
@@ -315,7 +339,7 @@ export function useDigQueue(input: Readonly<{
     });
   }, [map, canDig, servedRunId, servedQuestionLine, digQuotaRef, clickCheck, digsRest, waitingInput]);
 
-  const startDigs = useCallback((targets: readonly DigTarget[], as?: Readonly<{ mode: DigMode; shareOf: (target: DigTarget) => number | null }>): void => {
+  const startDigs = useCallback((targets: readonly DigTarget[], as?: Readonly<{ mode: DigMode; shareOf: (target: DigTarget) => number | null }>, keepPrivate?: true): void => {
     if (map === null || !canDig || servedRunId === null || servedQuestionLine === null || digsRest) return;
     const parentRunId = servedRunId;
     const parentQuestionLine = servedQuestionLine;
@@ -328,7 +352,9 @@ export function useDigQueue(input: Readonly<{
     void clickCheck("several", words).then((agreed) => {
       if (!agreed || restRef.current || held()) return;
       const sendsAt = Date.now() + DIG_UNDO_MS;
-      addDigs(targets.map((target) => waitingInput({ target, mode, sendsAt, ...(as === undefined ? {} : { sharePercent: as.shareOf(target) }) }, parentRunId, parentQuestionLine)), sendsAt);
+      const press = keepPrivate === true ? { size: targets.length, started: new Set<string>() } : undefined;
+      addDigs(targets.map((target) => waitingInput({ target, mode, sendsAt, ...(as === undefined ? {} : { sharePercent: as.shareOf(target) }),
+        ...(keepPrivate === true ? { keepPrivate } : {}) }, parentRunId, parentQuestionLine, press)), sendsAt);
     });
   }, [map, canDig, servedRunId, servedQuestionLine, digQuotaRef, clickCheck, digsRest, sentDigMode, waitingInput]);
 

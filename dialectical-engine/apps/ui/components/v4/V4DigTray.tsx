@@ -12,7 +12,7 @@ import { V4PickChips } from "./V4ChoiceChips";
 import { DigButtonWords, labelParts, V4MoneyLines } from "./V4DigSuggest";
 import { pathTitle, TitleText } from "./V4MapTree";
 import { V4ShareChange } from "./V4ShareChange";
-import { V4KeepPrivateBox } from "./V4KeepPrivateBox";
+import { V4KeepPrivateBox, type KeepPrivateTick } from "./V4KeepPrivateBox";
 
 /*
  * The tray of picks on the map page (row D decision 1), moved out of V4DebateClient so the page only wires it.
@@ -123,7 +123,7 @@ export function V4DigTray(props: Readonly<{
   withDig: boolean;
   onDig: () => void;
   /** The author's map of their public debate, offered to keep a dig private: the box beside the tray's own dig button, the page's tick. */
-  keepPrivate?: Readonly<{ checked: boolean; onChange: (on: boolean) => void; hold?: Readonly<{ key: string; on: (key: string) => () => void }> }>;
+  keepPrivate?: KeepPrivateTick;
   onClear: () => void;
   /** The Clear button (dig-f23: focus comes back to it after "Picks cleared" is undone). */
   clearRef?: Ref<HTMLButtonElement>;
@@ -165,8 +165,7 @@ export function V4DigTray(props: Readonly<{
         : null}
       {props.publicNote === null || props.publicNote === undefined ? null : <p className="sm t2 m4DebTrayPublic">{props.publicNote}</p>}
       {props.withDig && props.keepPrivate !== undefined ? (
-        <V4KeepPrivateBox checked={props.keepPrivate.checked} onChange={props.keepPrivate.onChange} disabled={greyed} catalog={catalog}
-          {...(props.keepPrivate.hold === undefined ? {} : { hold: props.keepPrivate.hold })} />
+        <V4KeepPrivateBox {...props.keepPrivate} disabled={greyed} catalog={catalog} />
       ) : null}
       <div className="mp-go m4DebTrayActions">
         {props.withDig ? (

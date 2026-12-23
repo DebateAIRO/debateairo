@@ -768,7 +768,13 @@ describe("T9-C4 landing content", () => {
       plans: GERMANY_PLANS.plans.map((plan) => ({ ...plan, total_price: plan.net_prices.USD }))
     };
     const hawaii = { ...korea, purchase: "REGION_CLOSED", place: { country: "US", status: "PRICED" } };
+    // The API prices no closed country, so this is the answer a closed country's visitor gets.
+    const unasked = {
+      ...korea, place: { country: "KR", status: "TAX_UNAVAILABLE" }, tax: null,
+      plans: korea.plans.map((plan) => ({ ...plan, total_price: null }))
+    };
     const cases: Array<[unknown, string]> = [
+      [unasked, "Paid plans aren't available in South Korea yet. You can keep using the Free plan."],
       [korea, "Paid plans aren't available in South Korea yet. You can keep using the Free plan."],
       [hawaii, billingEnglish["billing.checkout.regionUnavailable"]],
       [{ ...hawaii, purchase: "REGION_TERMS_EXCLUDED" }, billingEnglish["billing.checkout.regionTermsExcluded"]]

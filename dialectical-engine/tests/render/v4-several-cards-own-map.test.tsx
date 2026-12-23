@@ -96,7 +96,7 @@ const parents = (): Omit<AskParent, "parent_run_id">[] => harness.submit.mock.ca
 const LEFT_OUT = (at: number): Omit<AskParent, "parent_run_id"> => ({ places: [MORE[at]!.more_id], mode: "quick",
   picks: [{ kind: "HELPS_MAIN_QUESTION", suggestion_id: MORE[at]!.more_id, place: MORE[at]!.more_id, text: MORE[at]!.question }] });
 
-async function mount(width: 1600 | 375 = 1600, more: Readonly<{ privateCopyOn?: boolean }> = {}): Promise<string> {
+async function mount(width: 1600 | 375 = 1600, more: Readonly<{ privateCopyOn?: boolean; goTo?: (href: string) => void }> = {}): Promise<string> {
   const runId = crypto.randomUUID();
   harness.answer = ownAnswer(runId);
   await mountMap(width, runId, null, "background", null, undefined, more);
@@ -127,8 +127,7 @@ describe("several cards under the main question of the person's own public debat
     expect(panel().querySelector(".m4DigPaths")).toBeNull();
     expect(flat(digButton())).toBe(START(3));
     expect(flat(panel().querySelector("[data-several-no-link]"))).toBe(CATALOG["v4.cards.noLink"]);
-    // "Keep this dig private" speaks of one dig.
-    expect(page().querySelector("[data-private-copy-keep]")).toBeNull();
+    expect(page().querySelectorAll("[data-private-copy-keep]")).toHaveLength(1);
   });
 
   it("no ticked card is said to be picked to dig together, in sight or read out: each keeps its own line", async () => {
@@ -577,17 +576,164 @@ describe("a dig of several cards made before the debate was public", () => {
   });
 });
 
-describe("the box on keeping a dig private, which speaks of one dig", () => {
-  it.each([1600, 375] as const)("at %i px it is offered for one card and not for several, in the panel, the tray and the bar", async (width) => {
+describe("the box on keeping digs private, for one ticked card and for several", () => {
+  const COPY = `/public/debate/${PUBLIC_REF}/private-copy`;
+  const keepBoxes = () => [...page().querySelectorAll<HTMLInputElement>("[data-private-copy-keep]")];
+  const keepWords = () => flat(page().querySelector("[data-private-copy-box]"));
+  const terms = () => flat(page().querySelector("[data-private-copy-dig-terms]"));
+  const bar = () => page().querySelector<HTMLButtonElement>(".m4StackPhone .m4DebPhoneDig")!;
+  const openAnotherPath = async (): Promise<void> => { await click(page().querySelector<HTMLButtonElement>('[data-path-card="b2"] .m4PathCardMain')!); };
+  const PRIVATE = (at: number) => ({ ...LEFT_OUT(at), keep_private: true });
+  const startedPrivate = (n: number): V4AskOutcome => ({ kind: "STARTED", runId: `f6100000-0000-4000-8000-0000000000${String(10 + n)}`, onPrivateCopy: true });
+  /** Whether the browser would ask before the page is left, at each time the page left for the private copy. */
+  const leaving = () => {
+    const asked: boolean[] = [];
+    return { asked, goTo: vi.fn(() => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      asked.push(event.defaultPrevented);
+    }) };
+  };
+
+  it.each([1600, 375] as const)("at %i px the box stays when a second card is ticked, and its words speak of all the digs", async (width) => {
     await mount(width, { privateCopyOn: true });
     await tick(0);
-    expect(page().querySelectorAll("[data-private-copy-keep]")).toHaveLength(1);
+    expect(keepWords()).toBe(CATALOG["v4.privateCopy.dig.keepPrivate"]);
     await tick(1);
-    expect(page().querySelector("[data-private-copy-keep]")).toBeNull();
+    expect(keepBoxes()).toHaveLength(1);
+    expect(keepWords()).toBe(CATALOG["v4.privateCopy.digs.keepPrivate"]);
+    expect(terms()).toBe("");
+    await click(keepBoxes()[0]!);
+    expect(terms()).toBe(CATALOG["v4.privateCopy.digs.terms"]);
+    expect([CATALOG["v4.privateCopy.digs.keepPrivate"], CATALOG["v4.privateCopy.digs.terms"]]).toStrictEqual(["Keep these digs private",
+      "These use your own quota. They go on your private copy of this debate, which only you can see. The public page does not change."]);
     if (width === 1600) {
-      await click(page().querySelector<HTMLButtonElement>('[data-path-card="b2"] .m4PathCardMain')!);
-      expect(tray()!.querySelector("[data-private-copy-keep]")).toBeNull();
+      await openAnotherPath();
+      expect(flat(tray()!.querySelector("[data-private-copy-box]"))).toBe(CATALOG["v4.privateCopy.digs.keepPrivate"]);
     }
+  });
+
+  it.each([1600, 375] as const)("at %i px a ticked box stays ticked when another card is ticked or unticked, and the words follow the count", async (width) => {
+    await mount(width, { privateCopyOn: true });
+    await tick(0);
+    await click(keepBoxes()[0]!);
+    expect(terms()).toBe(CATALOG["v4.privateCopy.dig.terms"]);
+    await tick(1);
+    expect(keepBoxes()[0]!.checked).toBe(true);
+    expect(terms()).toBe(CATALOG["v4.privateCopy.digs.terms"]);
+    await tick(2);
+    expect(keepBoxes()[0]!.checked).toBe(true);
+    await tick(2);
+    await tick(0);
+    expect(keepBoxes()[0]!.checked).toBe(true);
+    expect(terms()).toBe(CATALOG["v4.privateCopy.dig.terms"]);
+    await click(width === 1600 ? digButton() : bar());
+    await advance(DIG_UNDO_MS + 100);
+    expect(parents()).toStrictEqual([PRIVATE(1)]);
+  });
+
+  it("with no card left ticked the tick goes, and does not come back with the next card", async () => {
+    await mount(1600, { privateCopyOn: true });
+    await tick(0, 1);
+    await click(keepBoxes()[0]!);
+    await tick(0, 1);
+    await tick(2);
+    expect(keepBoxes().map((box) => box.checked)).toStrictEqual([false]);
+  });
+
+  it("the tick stays while the person opens a path to read it, and is the ticked cards' alone: that path's own box is unticked", async () => {
+    await mount(1600, { privateCopyOn: true });
+    await tick(0, 1);
+    await click(keepBoxes()[0]!);
+    await openAnotherPath();
+    const inTray = tray()!.querySelector<HTMLInputElement>("[data-private-copy-keep]")!;
+    expect(inTray.checked).toBe(true);
+    expect(panel().querySelector<HTMLInputElement>("[data-private-copy-keep]")?.checked ?? false).toBe(false);
+    // "This adds to your public debate." is not said of digs kept private.
+    expect(tray()!.querySelector(".m4DebTrayPublic")).toBeNull();
+    await click(inTray);
+    expect(flat(tray()!.querySelector(".m4DebTrayPublic"))).toBe(CATALOG["v4.publicMark.addsToPublic"]);
+  });
+
+  it.each([1600, 375] as const)("at %i px every dig of the press asks to be kept private; the page leaves for the copy once, after the last has started", async (width) => {
+    const { asked, goTo } = leaving();
+    const waiting: ((outcome: V4AskOutcome) => void)[] = [];
+    harness.submit.mockImplementation(() => new Promise<V4AskOutcome>((done) => { waiting.push(done); }));
+    await mount(width, { privateCopyOn: true, goTo });
+    await tick(0, 1, 2);
+    await click(keepBoxes()[0]!);
+    const share = width === 1600 ? flat(panel().querySelector(".m4DigPeriod")) : flat(bar());
+    await click(keepBoxes()[0]!);
+    expect(width === 1600 ? flat(panel().querySelector(".m4DigPeriod")) : flat(bar())).toBe(share);
+    await click(keepBoxes()[0]!);
+    await click(width === 1600 ? digButton() : bar());
+    expect(readDigUndo()).toHaveLength(3);
+    await advance(DIG_UNDO_MS + 100);
+    for (const at of [0, 1, 2]) {
+      expect(harness.submit).toHaveBeenCalledTimes(at + 1);
+      expect(goTo).not.toHaveBeenCalled();
+      await act(async () => { waiting[at]!(startedPrivate(at)); await Promise.resolve(); });
+      await advance(50);
+    }
+    expect(parents()).toStrictEqual([PRIVATE(0), PRIVATE(1), PRIVATE(2)]);
+    expect(goTo.mock.calls).toStrictEqual([[COPY]]);
+    expect(asked).toStrictEqual([false]);
+  });
+
+  it("one dig kept private: the page leaves without the browser asking whether to", async () => {
+    const { asked, goTo } = leaving();
+    harness.submit.mockResolvedValue(startedPrivate(0));
+    await mount(1600, { privateCopyOn: true, goTo });
+    await tick(0);
+    await click(keepBoxes()[0]!);
+    await click(digButton());
+    await advance(DIG_UNDO_MS + 100);
+    expect(goTo.mock.calls).toStrictEqual([[COPY]]);
+    expect(asked).toStrictEqual([false]);
+  });
+
+  it("unticked, the digs go as they do today", async () => {
+    await mount(1600, { privateCopyOn: true });
+    await tick(0, 1);
+    await click(digButton());
+    await advance(DIG_UNDO_MS + 100);
+    expect(parents()).toStrictEqual([LEFT_OUT(0), LEFT_OUT(1)]);
+  });
+
+  it("when one of them is refused the page stays: the note says why and offers the copy, and only that card is still ticked", async () => {
+    const { goTo } = leaving();
+    harness.submit.mockResolvedValueOnce(startedPrivate(0))
+      .mockResolvedValueOnce({ kind: "REFUSED", message: CATALOG["v4.privateCopy.refused.PRIVATE_COPY_UNAVAILABLE"]! } as V4AskOutcome)
+      .mockResolvedValueOnce(startedPrivate(2));
+    await mount(1600, { privateCopyOn: true, goTo });
+    await tick(0, 1, 2);
+    await click(keepBoxes()[0]!);
+    await click(digButton());
+    await advance(DIG_UNDO_MS + 100);
+    expect(harness.submit).toHaveBeenCalledTimes(3);
+    expect(goTo).not.toHaveBeenCalled();
+    expect(flat(note())).toContain(word("v4.cards.started.other", { count: 2, total: 3 }));
+    expect(flat(note())).toContain(CATALOG["v4.privateCopy.refused.PRIVATE_COPY_UNAVAILABLE"]!);
+    const link = note()!.querySelector<HTMLAnchorElement>("[data-private-copy-note-link]")!;
+    expect([flat(link), link.getAttribute("href")]).toStrictEqual([CATALOG["v4.privateCopy.openCopy"], COPY]);
+    expect(boxes().map((box) => box.checked).slice(0, 3)).toStrictEqual([false, true, false]);
+  });
+
+  it("held for the one-company notice and then started with it, each is still private, and the page then leaves for the copy", async () => {
+    const { goTo } = leaving();
+    const held = { kind: "STOPPED", oneCompany: { code: "HELD" } } as unknown as V4AskOutcome;
+    harness.submit.mockResolvedValueOnce(held).mockResolvedValueOnce(held);
+    await mount(1600, { privateCopyOn: true, goTo });
+    await tick(0, 1);
+    await click(keepBoxes()[0]!);
+    await click(digButton());
+    await advance(DIG_UNDO_MS + 100);
+    expect(goTo).not.toHaveBeenCalled();
+    harness.submit.mockResolvedValueOnce(startedPrivate(0)).mockResolvedValueOnce(startedPrivate(1));
+    await click(buttonNamed(CATALOG["v4.oneCompany.ask.start"]!, note()!));
+    await advance(100);
+    expect(parents()).toStrictEqual([PRIVATE(0), PRIVATE(1), PRIVATE(0), PRIVATE(1)]);
+    expect(goTo.mock.calls).toStrictEqual([[COPY]]);
   });
 });
 

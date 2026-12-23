@@ -782,9 +782,9 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
       )}
       {several === null || starting !== null ? null : <p className="sm t2 m4PanelHint" data-several-no-link="">{t(panel.catalog, "v4.cards.noLink")}</p>}
       {/* The author's map of their public debate: the same box as the public page's Dig press, for a person it is offered to. Ticked, the
-          dig goes on their private copy, and the block says so. It speaks of one dig, so several cards are not offered it. */}
-      {panel.keepPrivate !== undefined && starting === null && several === null ? (
-        <V4KeepPrivateBox checked={panel.keepPrivate.tickedFor(props.target)} disabled={waiting || resting} catalog={panel.catalog}
+          dig goes on their private copy, and the block says so. Where the button starts several digs, it keeps every one of them private. */}
+      {panel.keepPrivate !== undefined && starting === null ? (
+        <V4KeepPrivateBox checked={panel.keepPrivate.tickedFor(props.target)} several={several !== null} disabled={waiting || resting} catalog={panel.catalog}
           onChange={(on) => panel.keepPrivate?.onTick(props.target, on)} hold={{ key: panel.keepPrivate.keyOf(props.target), on: panel.keepPrivate.hold }} />
       ) : null}
       {briefOpen ? (
