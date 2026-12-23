@@ -1,0 +1,220 @@
+// HOW A ONE-COMPANY DEBATE ASKS ANOTHER COMPANY'S AI TO CHECK (apps/runner/src/other-company-checkers.ts), over the two REAL gate programs
+// (offline): however many checks of however many debates want an AI whose company cannot be reached, its gate counts at most one more
+// undelivered call, none when it already counts one, and stays open; and the preview's call policy sends such a check once.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { TypedDomainError } from "@debateai/kernel";
+import {
+  PreviewGateUnsent, PreviewUnbilledRefusal, PreviewVendorRefusedUnbilled, ProviderCallFailedError, ProviderContentUnacceptedError,
+  buildFramedPrompt, parsePreviewProviderTestConfig, withPreviewProviderCallPolicy, type ProviderCallRequest, type ProviderCallResult, type ProviderGateway
+} from "@debateai/providers";
+import { STORY_CHECKER_V4_CONTRACT_ID } from "@debateai/story";
+import { OTHER_COMPANY_NOT_ASKED, neverAsked, type OtherCompanyCheckers } from "../../apps/runner/src/other-company-checkers.js";
+import { gateStateFor, otherCompanyCheckersOf, realGates, type NamedForTest, type RealGate } from "../support/other-company-gates.js";
+
+const HAIKU = "preview:claude-haiku-5-5";
+const MIMO = "preview:mimo-v2-6-pro";
+const QWEN = "preview:qwen-3-8-flash";
+const DEEPSEEK_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
+const MODEL_OF: Readonly<Record<string, string>> = { [HAIKU]: "claude-haiku-5-5", [MIMO]: "XiaomiMiMo/MiMo-V2.6-Pro", [QWEN]: "Qwen/Qwen3.8-Flash" };
+const GATE_OF: Readonly<Record<string, RealGate>> = { [HAIKU]: "anthropic", [MIMO]: "deepinfra", [QWEN]: "deepinfra" };
+const named = (ref: string, seenAt = 1): NamedForTest => ({ providerRef: ref, maker: `maker of ${ref}`, model: MODEL_OF[ref]!, seenAt });
+const REQUEST = { runId: "run", subjectItemId: "item", callSiteKey: "JUDGE:review:one" } as unknown as ProviderCallRequest;
+const RESULT = { content: "{}" } as unknown as ProviderCallResult;
+const failed = (cause: unknown): ProviderCallFailedError => new ProviderCallFailedError(cause, 1, "FAILED", "row");
+const settled = async (calls: readonly Promise<unknown>[]) => (await Promise.allSettled(calls)).map((end) => end.status === "fulfilled" ? "ANSWERED"
+  : end.reason instanceof TypedDomainError && end.reason.code === OTHER_COMPANY_NOT_ASKED ? "NOT_ASKED" : "FAILED");
+const pause = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
+
+let gates: ReturnType<typeof realGates> | undefined;
+afterEach(() => { gates?.close(); gates = undefined; vi.useRealTimers(); });
+
+/** An AI's gateway whose calls leave through its real gate; `reached` false: the gate cannot connect to its company. */
+const through = (ref: string, reached: () => boolean): ProviderGateway => ({ call: async () => {
+  const answered = await gates!.call(GATE_OF[ref]!, MODEL_OF[ref]!, reached());
+  await pause(5);
+  if (answered !== "ANSWERED") throw failed(new PreviewGateUnsent());
+  return RESULT;
+} });
+const asks = (checkers: OtherCompanyCheckers, runId: string, ref: string, provider: ProviderGateway) =>
+  checkers.inTurn(ref, checkers.guarded(runId, ref, provider));
+
+describe("an AI whose company cannot be reached, asked by every check at once", () => {
+  it("adds one undelivered call to its gate, whatever the number of checks and of debates; the gate stays open", async () => {
+    gates = realGates();
+    const checkers = otherCompanyCheckersOf(() => [named(HAIKU)], gates.readGate);
+    const ends = await settled(["a", "b", "c"].flatMap((run) => Array.from({ length: 20 }, () => asks(checkers, run, HAIKU, through(HAIKU, () => false)).call(REQUEST))));
+    expect(ends.filter((end) => end === "FAILED")).toHaveLength(1);
+    expect(ends.filter((end) => end === "NOT_ASKED")).toHaveLength(59);
+    expect(checkers.askableNow("a")).toEqual([]);
+    expect(await settled([asks(checkers, "later", HAIKU, through(HAIKU, () => false)).call(REQUEST)])).toEqual(["NOT_ASKED"]);
+    expect(gates.sent.anthropic).toHaveLength(1);
+    expect(await gates.figures("anthropic")).toEqual({ state: "active", reason: null, count: 1 });
+  });
+
+  it("two AIs behind one gate, which also carries the company that writes: one undelivered call between them", async () => {
+    gates = realGates();
+    const checkers = otherCompanyCheckersOf(() => [named(MIMO), named(QWEN), named(HAIKU)], gates.readGate);
+    await gates.call("deepinfra", DEEPSEEK_MODEL, true);
+    const ends = await settled([MIMO, QWEN, HAIKU, MIMO, QWEN, HAIKU].map((ref) => asks(checkers, "run", ref, through(ref, () => false)).call(REQUEST)));
+    expect(ends.filter((end) => end === "FAILED")).toHaveLength(2);
+    expect([gates.unreached("deepinfra"), gates.unreached("anthropic")]).toEqual([1, 1]);
+    expect(await gates.figures("deepinfra")).toMatchObject({ state: "active", count: 1 });
+  });
+
+  it("a gate that already counts undelivered calls (1, 3 or 4), or is stopped, or cannot be read, is not called at all", async () => {
+    for (const before of [1, 3, 4, 5]) {
+      gates = realGates();
+      await gates.alreadyAt("anthropic", MODEL_OF[HAIKU]!, before);
+      const checkers = otherCompanyCheckersOf(() => [named(HAIKU)], gates.readGate);
+      expect(await settled(Array.from({ length: 4 }, () => asks(checkers, "run", HAIKU, through(HAIKU, () => false)).call(REQUEST))), String(before))
+        .toEqual(Array.from({ length: 4 }, () => "NOT_ASKED"));
+      expect(gates.sent.anthropic, String(before)).toEqual([]);
+      expect(await gates.figures("anthropic")).toMatchObject({ state: before === 5 ? "halted" : "active", count: before });
+      gates.close();
+    }
+    const never = vi.fn(async () => RESULT);
+    for (const state of [gateStateFor("anthropic", { state: "halted" }), gateStateFor("anthropic", { windowOpen: false }), gateStateFor("deepinfra"), null]) {
+      const checkers = otherCompanyCheckersOf(() => [named(HAIKU)], async () => { if (state === null) throw new Error("no answer"); return state; });
+      expect(await settled([asks(checkers, "run", HAIKU, { call: never }).call(REQUEST)])).toEqual(["NOT_ASKED"]);
+      expect(checkers.askableNow("run")).toEqual([]);
+    }
+    expect(never).not.toHaveBeenCalled();
+  });
+
+  it("is asked again once it is named on a look made after the failure, and not on an older one", async () => {
+    gates = realGates();
+    let seenAt = Date.now();
+    let reached = false;
+    const checkers = otherCompanyCheckersOf(() => [named(HAIKU, seenAt)], gates.readGate);
+    const ask = () => settled([asks(checkers, "run", HAIKU, through(HAIKU, () => reached)).call(REQUEST)]);
+    await pause(5);
+    expect(await ask()).toEqual(["FAILED"]);
+    reached = true;
+    expect(await ask()).toEqual(["NOT_ASKED"]);
+    // The good look itself went through the gate and was answered.
+    await gates.call("anthropic", MODEL_OF[HAIKU]!, true);
+    await pause(1_100);
+    seenAt = Date.now();
+    expect(checkers.askableNow("run")).toHaveLength(1);
+    expect(await ask()).toEqual(["ANSWERED"]);
+    expect(await gates.figures("anthropic")).toMatchObject({ state: "active", count: 0 });
+  });
+});
+
+describe("when a call leaves, and what passes an AI over", () => {
+  const slow = () => {
+    const ends: ((error?: unknown) => void)[] = [];
+    const provider: ProviderGateway = { call: () => new Promise((resolve, reject) => { ends.push((error) => error === undefined ? resolve(RESULT) : reject(error)); }) };
+    return { ends, provider };
+  };
+
+  it("calls leave one by one, the others waiting outside the lane: the next when the one before ended, or after its turn's seconds", async () => {
+    vi.useFakeTimers();
+    const checkers = otherCompanyCheckersOf(() => [named(HAIKU)]);
+    const { ends, provider } = slow();
+    let inLane = 0;
+    const lane = checkers.guarded("run", HAIKU, provider);
+    const asked = checkers.inTurn(HAIKU, { call: (request) => { inLane += 1; return lane.call(request); } });
+    const calls = [asked.call(REQUEST)];
+    await vi.advanceTimersByTimeAsync(1);
+    calls.push(asked.call(REQUEST));
+    await vi.advanceTimersByTimeAsync(1);
+    expect([inLane, ends.length]).toEqual([1, 1]);
+    ends[0]!();
+    await vi.advanceTimersByTimeAsync(1);
+    expect([inLane, ends.length]).toEqual([2, 2]);
+    calls.push(asked.call(REQUEST));
+    await vi.advanceTimersByTimeAsync(7_000 - 2);
+    expect([inLane, ends.length]).toEqual([2, 2]);
+    await vi.advanceTimersByTimeAsync(2);
+    expect([inLane, ends.length]).toEqual([3, 3]);
+    ends.slice(1).forEach((end) => end());
+    expect(await settled(calls)).toEqual(["ANSWERED", "ANSWERED", "ANSWERED"]);
+  });
+
+  it("an address that does not answer: every call under way when the gate gives up left at least a second before, and none leaves after", async () => {
+    vi.useFakeTimers();
+    for (const givesUpAfter of [15_000, 30_000, 45_000, 60_000]) {
+      const checkers = otherCompanyCheckersOf(() => [named(HAIKU)]);
+      const left: number[] = [];
+      const began = Date.now();
+      const calls = Array.from({ length: 30 }, () => asks(checkers, "run", HAIKU, { call: async () => {
+        left.push(Date.now() - began);
+        await pause(givesUpAfter);
+        throw failed(new PreviewGateUnsent());
+      } }).call(REQUEST));
+      const ends = settled(calls);
+      await vi.advanceTimersByTimeAsync(givesUpAfter * 3);
+      expect((await ends).filter((end) => end === "FAILED")).toHaveLength(left.length);
+      expect(Math.max(...left)).toBeLessThanOrEqual(givesUpAfter - 1_000);
+    }
+  });
+
+  it("a check that waited for a place looks again just before it leaves", async () => {
+    const checkers = otherCompanyCheckersOf(() => [named(HAIKU)]);
+    const sent = vi.fn(async () => { throw failed(new PreviewGateUnsent()); });
+    let place = (): void => undefined;
+    const waited = new Promise<void>((resolve) => { place = resolve; });
+    const guarded = checkers.guarded("one", HAIKU, { call: sent });
+    const waiting = checkers.inTurn(HAIKU, { call: async (request) => { await waited; return guarded.call(request); } }).call(REQUEST);
+    expect(await settled([asks(checkers, "two", HAIKU, { call: sent }).call(REQUEST)])).toEqual(["FAILED"]);
+    place();
+    expect(await settled([waiting])).toEqual(["NOT_ASKED"]);
+    expect(sent).toHaveBeenCalledTimes(1);
+  });
+
+  it("no answer passes the AI over for every debate; an unusable reply, full places, a person's limit and an error of ours only end that check", async () => {
+    const PASSED = [failed(new TypedDomainError("PROVIDER_HTTP_ERROR", "500")), failed(new PreviewVendorRefusedUnbilled()),
+      new TypedDomainError("DAILY_COST_ENVELOPE_REACHED", "its gate's day")];
+    const KEPT = [new ProviderContentUnacceptedError(1, "SCHEMA_FAILED" as never, "unusable", "artifact", "row"),
+      failed(new PreviewUnbilledRefusal()), new TypedDomainError("PERSON_ALLOWANCE_REACHED", "their limit"),
+      new TypedDomainError("RUN_COST_ENVELOPE_MONEY_REACHED", "this debate's"), new Error("ours")];
+    for (const [errors, left] of [[PASSED, [QWEN]], [KEPT, [MIMO, QWEN]]] as const) for (const error of errors) {
+      const checkers = otherCompanyCheckersOf(() => [named(MIMO), named(QWEN)]);
+      const ended = await asks(checkers, "one", MIMO, { call: async () => { throw error; } }).call(REQUEST).then(() => null, (reason: unknown) => reason);
+      expect(ended, String(error)).toBe(error);
+      expect(checkers.askableNow("another").map((checker) => checker.providerRef), String(error)).toEqual(left);
+    }
+  });
+
+  it("an AI nobody names is never called", async () => {
+    const never = vi.fn(async () => RESULT);
+    expect(await settled([asks(otherCompanyCheckersOf(() => []), "run", HAIKU, { call: never }).call(REQUEST), neverAsked(HAIKU).call(REQUEST)]))
+      .toEqual(["NOT_ASKED", "NOT_ASKED"]);
+    expect(never).not.toHaveBeenCalled();
+  });
+});
+
+describe("the preview's call policy and a check marked for one send", () => {
+  const MODEL = "zai-org/GLM-5.3-Flash";
+  const CONFIG = parsePreviewProviderTestConfig(JSON.stringify({ deployment: "v3-preview", free_model_ids: [MODEL], requested_thinking_level: "high",
+    budget_socket: "/run/debateai-v3-preview/provider-budget.sock", scope_id: "preview-single-send" }))!;
+  const REVIEW = { ...REQUEST, role: "JUDGE", lane: "body", bound: { maxAttempts: 3, tokenCeiling: 2_048, deadlineMs: 5_000 }, contractHash: "c",
+    providerRef: MIMO, packet: { messages: [] } } as unknown as ProviderCallRequest;
+  const framed = buildFramedPrompt({ contract: { contractId: STORY_CHECKER_V4_CONTRACT_ID, instruction: "Check the story.", answerForm: "One JSON object." },
+    material: [{ name: "story_material", content: "One position." }] });
+  const STORY_CHECK = { ...REVIEW, callSiteKey: "STORY:CHECKER:1", role: "EVALUATOR", lane: "story", preferredResponseFormat: "json_object", packet: framed.packet,
+    classifyContent: () => ({ parseStatus: "OK" }), buildRepairPacket: () => framed.packet } as unknown as ProviderCallRequest;
+  const sends = async (request: ProviderCallRequest, cause: Error) => {
+    const seen: ProviderCallRequest[] = [];
+    const sleep = vi.fn(async () => undefined);
+    const admit = vi.fn(async () => undefined);
+    const busy = { admit, answered: () => undefined, refusedBusy: async () => "PROBE", probeOutcome: () => undefined } as never;
+    await withPreviewProviderCallPolicy({ call: async (sent) => { seen.push(sent); throw failed(cause); } }, CONFIG, { model: MODEL }, { sleep, busy })
+      .call(request).catch(() => undefined);
+    return { seen, slept: sleep.mock.calls.length, admitted: admit.mock.calls.length };
+  };
+
+  it("is sent once, waits for nothing, and only a refused reply gets its repair; every other call keeps its resend", async () => {
+    for (const cause of [new PreviewGateUnsent(), new PreviewVendorRefusedUnbilled(), new PreviewUnbilledRefusal()]) {
+      const kept = await sends(REVIEW, cause);
+      expect([kept.seen.length, kept.slept, kept.admitted]).toEqual([2, 1, 1]);
+      const once = await sends({ ...REVIEW, singleSend: true }, cause);
+      expect([once.seen.length, once.slept, once.admitted]).toEqual([1, 0, 0]);
+    }
+    const [story] = (await sends(STORY_CHECK, new PreviewGateUnsent())).seen;
+    const [once] = (await sends({ ...STORY_CHECK, singleSend: true }, new PreviewGateUnsent())).seen;
+    expect(once!.maxAttemptsThisCall).toBe(story!.maxAttemptsThisCall);
+    expect([story!.retryOnlyAfterContentRejection, once!.retryOnlyAfterContentRejection]).toEqual([undefined, true]);
+  });
+});

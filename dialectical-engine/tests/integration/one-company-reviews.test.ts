@@ -509,29 +509,30 @@ describe("another company's AI at the head of the list", () => {
     expectEachReviewedOnce(await pointsOf(run.debate.runId), otherOf);
   }, 900_000);
 
-  it("that cannot check the first, a middle and the last point: the company's own AI checks those three, and each mark follows who really checked", async () => {
-    // Its reviews in order: each point's text the first time it is asked about it.
-    const inOrder: string[] = [];
+  it("that cannot use its answer on one point, then does not answer: the company's own AI checks that point and every point from then on, and each mark follows who really checked", async () => {
+    // The points it was asked to review, one after another; asked to repair its reply, it is still on the same one.
+    let asked = 0;
     const reviewedBy = (failing: (at: number) => GateOverride | null) => (request: GateRequest, chat: string): GateOverride | null => {
       if (request.kind !== "REVIEW") return null;
       if (request.model !== MIMO) return reviewSaying("agree", chat);
-      const point = readFramedMaterial(wirePacket(chat)).fields.find((field) => field.name === "statement")!.content;
-      if (!inOrder.includes(point)) inOrder.push(point);
-      return failing(inOrder.indexOf(point)) ?? reviewSaying("agree", chat);
+      if (!readFramedMaterial(wirePacket(chat)).fields.some((field) => field.name === "machine_rejection_code")) asked += 1;
+      return failing(asked - 1) ?? reviewSaying("agree", chat);
     };
     const one = { ...TWO, otherCheckers: () => [MIMO_AI], callConcurrency: null };
     await runPathsDebate(harness, database.pool, options("other-counts", { ...one, before: reviewedBy(() => null) }));
-    const last = inOrder.splice(0).length - 1;
-    expect(last).toBeGreaterThan(3);
-    // Unreachable, a reply nobody can use, and a gate with no money for it.
-    const failures = new Map<number, GateOverride>([[0, { vendorStatus: 500 }], [Math.floor(last / 2), { content: "not a review" }],
-      [last, { gateRefuses: "PREVIEW_TEST_AUTHORITY_STOPPED" }]]);
+    const all = asked;
+    asked = 0;
+    expect(all).toBeGreaterThan(4);
+    // A reply nobody can use says nothing of the next point; a server error passes the AI over until it is seen answering again.
+    const fails = Math.floor(all / 2);
+    const failures = new Map<number, GateOverride>([[1, { content: "not a review" }], [fails, { vendorStatus: 500 }]]);
     const run = await runPathsDebate(harness, database.pool, options("other-fails-some", { ...one, before: reviewedBy((at) => failures.get(at) ?? null) }));
-    expect(inOrder).toHaveLength(last + 1);
+    expect(asked).toBe(fails + 1);
     const points = await pointsOf(run.debate.runId);
     expect(points.map((point) => point.reviews)).toEqual(points.map(() => 1));
     const own = points.filter((point) => point.checker !== MIMO_REF);
-    expect(own).toHaveLength(3);
+    expect(points).toHaveLength(all);
+    expect(own).toHaveLength(all - fails + 1);
     expect(own.map((point) => point.checker)).toEqual(own.map((point) => otherOf(point.writer)));
     const { page, report } = await wordsOf(run.debate.runId);
     expect(report).toEqual(page);
@@ -551,9 +552,9 @@ describe("another company's AI at the head of the list", () => {
     let failing: string | null = null;
     const run = await runPathsDebate(harness, database.pool, options("other-one-answer", { ...TWO, otherCheckers: () => [MIMO_AI], before: (request, chat) => {
       if (request.kind !== "PATH_OUTCOME_CHECKER" || request.model !== MIMO) return agreeing(request, chat);
-      const asked = JSON.stringify(readFramedMaterial(wirePacket(chat)).fields);
-      failing ??= asked;
-      return asked === failing ? { vendorStatus: 500 } : null;
+      const path = readFramedMaterial(wirePacket(chat)).fields.find((field) => field.name === "path")!.content;
+      failing ??= path;
+      return path === failing ? { content: "not a check" } : null;
     } }));
     const checks = [...(await answerChecksOf(run.debate.runId)).values()];
     expect(checks).toHaveLength(5);
@@ -561,9 +562,10 @@ describe("another company's AI at the head of the list", () => {
     expect(checks.filter((by) => by.join() === DS_OLDER)).toHaveLength(1);
   }, 900_000);
 
-  it("that can check no answer (unreachable, no money, an unusable reply, two of them): the company's own checker checks each path's answer, the main answer and the story", async () => {
+  it("that can check no answer (unreachable, a server error, no money, an unusable reply, two of them): the company's own checker checks each path's answer, the main answer and the story", async () => {
     for (const [name, panel, heads, failure, own] of [
-      ["unreachable", TWO, [MIMO_AI], { vendorStatus: 500 }, DS_OLDER],
+      ["unreachable", TWO, [MIMO_AI], { gateRefuses: "PROVIDER_NOT_REACHED" }, DS_OLDER],
+      ["a server error", TWO, [MIMO_AI], { vendorStatus: 500 }, DS_OLDER],
       ["no money at its gate", TWO, [MIMO_AI], { gateRefuses: "PREVIEW_TEST_AUTHORITY_STOPPED" }, DS_OLDER],
       ["one model, which wrote the answer", ONE, [MIMO_AI], { content: "not a check" }, DS],
       ["two other companies", TWO, [HAIKU_AI, MIMO_AI], { vendorStatus: 500 }, DS_OLDER]

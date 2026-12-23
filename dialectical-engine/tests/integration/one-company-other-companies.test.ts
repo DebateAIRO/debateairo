@@ -1,0 +1,287 @@
+// WHAT ONE-COMPANY DEBATES DO TO THE OTHER COMPANIES' GATES, AND WHO CHECKS WHEN CHECKERS FAIL. Whole path debates on real PostgreSQL with
+// the REAL runner, call policy, lane and sit-out book, scripted vendors, and every call counted by the two REAL gate programs (offline):
+//  1. another company's AI whose vendor cannot be reached: at most one undelivered call per gate, whatever the debate asks of it, none at a
+//     gate that already counts one, one between debates that run together; every point and answer is still checked by the debate's company;
+//  2. an answer whose checker fails is checked by the next on the list, to the writer's own model: the person gets every answer;
+//  3. a real stop of the person's limit or of the site's money stops the debate also when it is met at another company's AI, and an error
+//     of ours is not carried on to the next AI.
+// Integration suites are skipped by the CI gate: run this file by hand, alone. Every question and figure is made up.
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { migrate } from "@debateai/db";
+import { TypedDomainError, firstCheckerKeyOfBackup } from "@debateai/kernel";
+import type { ProviderCostEnvelopeSeam } from "@debateai/providers";
+import { runPathsDebate, type PathsDebateOptions } from "../support/paths-run-harness.js";
+import { gateStateFor, otherCompanyCheckersOf, realGates, type NamedForTest, type RealGate } from "../support/other-company-gates.js";
+import {
+  DEEPSEEK, GLM, HAIKU, MIMO, QWEN, TARGETS, previewDebateHarness, type PreviewRunnerMoney
+} from "../support/preview-debate-harness.js";
+import type { GateOverride, GateRequest } from "../support/preview-gate-stubs.js";
+import { reviewArtifact, withRequestDerivedBearings } from "../support/reviewBearings.js";
+import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
+import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
+
+let database: TestDatabase;
+let owner: StoryEncryptedOwner | undefined;
+let gates: ReturnType<typeof realGates> | undefined;
+const stubClosers: (() => Promise<void>)[] = [];
+const harness = previewDebateHarness({ pool: () => database.pool, database: () => database, stubClosers });
+beforeAll(async () => {
+  database = await startTestDatabase();
+  await migrate(database.pool);
+  owner = await provisionStoryEncryptedOwner(database.pool);
+}, 600_000);
+afterEach(async () => {
+  gates?.close();
+  gates = undefined;
+  await Promise.all(stubClosers.splice(0).map((close) => close()));
+});
+afterAll(async () => {
+  await database?.stop();
+  if (owner !== undefined) await releaseStoryEncryptedOwner(owner);
+});
+
+const DS = "preview:deepseek-v4-1-flash-1017";
+const DS_OLDER = "preview:deepseek-v4-1-flash";
+const DS_OLDER_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash";
+const MIMO_AI = Object.freeze({ providerRef: "preview:mimo-v2-6-pro", maker: "Xiaomi", model: MIMO });
+const HAIKU_AI = Object.freeze({ providerRef: "preview:claude-haiku-5-5", maker: "Anthropic", model: HAIKU });
+const QWEN_AI = Object.freeze({ providerRef: "preview:qwen-3-8-flash", maker: "Alibaba", model: QWEN });
+const ENABLED = Object.freeze({ deepinfra: [GLM, DEEPSEEK, DS_OLDER_MODEL, MIMO, QWEN], anthropic: [HAIKU] });
+const TWO = Object.freeze({ panelRefs: [DS, DS_OLDER], enabledModels: ENABLED, oneCompany: true as const, resilience: true });
+const ANSWER_CHECKS: readonly string[] = ["PATH_OUTCOME_CHECKER", "REPORT_ANSWER_CHECK", "STORY_PATHS_CHECK"];
+const isCheck = (request: GateRequest) => request.kind === "REVIEW" || ANSWER_CHECKS.includes(request.kind);
+const isOther = (request: GateRequest) => request.model === HAIKU || request.model === MIMO || request.model === QWEN;
+const NOT_REACHED: GateOverride = Object.freeze({ gateRefuses: "PROVIDER_NOT_REACHED" });
+
+type Before = NonNullable<PathsDebateOptions["before"]>;
+const agreeing: Before = (request, chat) => request.kind === "REVIEW"
+  ? { content: withRequestDerivedBearings(reviewArtifact("agree", ["It was read once more."]), chat) } : null;
+/** Each call of the debate also counted by its real gate, delivered unless `fail` says that its company could not be reached. */
+const counted = (fail: (request: GateRequest) => GateOverride | null): Before => (request, chat) => {
+  const answer = fail(request);
+  const unreached = answer !== null && "gateRefuses" in answer && answer.gateRefuses === "PROVIDER_NOT_REACHED";
+  // The real gate's own settings name one DeepSeek model: both stand on its count, which is per gate.
+  if (request.kind !== "PROBE" && (answer === null || unreached)) {
+    void gates!.call(request.provider as RealGate, request.model === DS_OLDER_MODEL ? DEEPSEEK : request.model, !unreached);
+  }
+  return answer ?? agreeing(request, chat);
+};
+const debateOf = (label: string, extra: Partial<PathsDebateOptions>) => runPathsDebate(harness, database.pool,
+  { label: `others-${label}`, owner: owner!, question: `preview-one-company-others-${label}`, ...extra });
+
+type Run = Awaited<ReturnType<typeof runPathsDebate>>;
+const rows = async (sql: string, runId: string) => (await database.pool.query(sql, [runId])).rows;
+/** Who reviewed the points (each once), who checked each answer, whether every answer was written, and the story's row. */
+async function checkedBy(run: Run) {
+  const runId = run.debate.runId;
+  const points = await rows(`SELECT writer.provider_ref AS writer, checker.provider_ref AS checker FROM core.node AS node
+      JOIN ledger.raw_artifact AS writer ON writer.raw_artifact_id = node.provenance_ref
+      LEFT JOIN ledger.node_review AS review ON review.node_id = node.node_id
+      LEFT JOIN ledger.raw_artifact AS checker ON checker.raw_artifact_id = review.review_raw_artifact_ref
+     WHERE node.run_id=$1 AND node.generation_status <> 'stale'`, runId) as { writer: string; checker: string | null }[];
+  const checks = run.calls.filter((call) => /^(PATH_OUTCOME:CHECKER|POST_COMPOSE_R9:EVALUATOR|STORY:CHECKER):/u.test(call.call_site_key) && call.outcome === "OK");
+  const answers = new Map(checks.map((call) => [firstCheckerKeyOfBackup(call.call_site_key) ?? call.call_site_key, call.actor_ref] as const));
+  return {
+    points, answers: [...answers.keys()].sort().map((key) => answers.get(key)!),
+    paths: (await rows("SELECT state FROM core.path_outcome WHERE run_id=$1 ORDER BY path_id", runId)).map((row) => row.state as string),
+    served: (await rows("SELECT terminal FROM serve.answer WHERE run_id=$1", runId)).map((row) => row.terminal as string),
+    story: await rows("SELECT outcome, checker_lineage->>'provider_ref' AS checker FROM serve.answer_story WHERE run_id=$1", runId)
+  };
+}
+const otherOf = (writer: string): string => writer === DS ? DS_OLDER : DS;
+/** The whole debate checked by the company alone, its answers by `checker`, and everything served. */
+async function expectCompanyCheckedAll(run: Run, checker: string, name = ""): Promise<void> {
+  const by = await checkedBy(run);
+  expect(by.points.length, name).toBeGreaterThan(10);
+  expect(by.points.map((point) => point.checker), name).toEqual(by.points.map((point) => otherOf(point.writer)));
+  expect(by.answers, name).toEqual([checker, checker, checker, checker, checker]);
+  expect(by.paths, name).toEqual(["READY", "READY", "READY"]);
+  expect(by.served, name).toEqual(["SERVED"]);
+  expect(by.story, name).toEqual([{ outcome: "READY", checker }]);
+}
+const shared = (named: () => readonly NamedForTest[]) => otherCompanyCheckersOf(named, gates!.readGate);
+
+describe("other companies whose vendor cannot be reached", () => {
+  it("one or two of them, at the points or only at the answers: one undelivered call per gate, and the company checks everything", async () => {
+    for (const [name, heads, failsAt, undelivered] of [
+      ["one", [HAIKU_AI], isCheck, { anthropic: 1, deepinfra: 0 }],
+      ["one-at-the-answers", [HAIKU_AI], (request: GateRequest) => ANSWER_CHECKS.includes(request.kind), { anthropic: 1, deepinfra: 0 }],
+      // MiMo stands behind the gate that also carries DeepSeek, the company that writes.
+      ["two", [HAIKU_AI, MIMO_AI], isCheck, { anthropic: 1, deepinfra: 1 }],
+      ["three-two-behind-one-gate", [HAIKU_AI, MIMO_AI, QWEN_AI], isCheck, { anthropic: 1, deepinfra: 1 }]
+    ] as const) {
+      gates = realGates();
+      const run = await debateOf(`unreached-${name}`, { ...TWO, otherCheckers: shared(() => heads),
+        before: counted((request) => isOther(request) && failsAt(request) ? NOT_REACHED : null) });
+      expect({ anthropic: gates.unreached("anthropic"), deepinfra: gates.unreached("deepinfra") }, name).toEqual(undelivered);
+      expect(await gates.figures("anthropic"), name).toEqual({ state: "active", reason: null, count: 1 });
+      expect(await gates.figures("deepinfra"), name).toEqual({ state: "active", reason: null, count: 0 });
+      if (name !== "one-at-the-answers") await expectCompanyCheckedAll(run, DS_OLDER, name);
+      else expect((await checkedBy(run)).answers).toEqual([DS_OLDER, DS_OLDER, DS_OLDER, DS_OLDER, DS_OLDER]);
+      gates.close();
+    }
+  }, 1_800_000);
+
+  it("a gate that already counts 3 or 4 undelivered calls: none is added, and nothing is asked of it", async () => {
+    for (const before of [3, 4]) {
+      gates = realGates();
+      await gates.alreadyAt("anthropic", HAIKU, before);
+      const run = await debateOf(`already-${String(before)}`, { ...TWO, otherCheckers: shared(() => [HAIKU_AI]),
+        before: counted((request) => isOther(request) ? NOT_REACHED : null) });
+      expect(gates.sent.anthropic).toEqual([]);
+      expect(await gates.figures("anthropic")).toEqual({ state: "active", reason: null, count: before });
+      await expectCompanyCheckedAll(run, DS_OLDER, String(before));
+      gates.close();
+    }
+  }, 1_800_000);
+
+  it("three debates at once, one runner's book between them: one undelivered call between them", async () => {
+    gates = realGates();
+    const otherCheckers = shared(() => [HAIKU_AI, MIMO_AI]);
+    const before = counted((request) => isOther(request) && isCheck(request) ? NOT_REACHED : null);
+    const runs = await Promise.all(["a", "b", "c"].map((label) => debateOf(`together-${label}`, { ...TWO, otherCheckers, before })));
+    expect([gates.unreached("anthropic"), gates.unreached("deepinfra")]).toEqual([1, 1]);
+    for (const run of runs) await expectCompanyCheckedAll(run, DS_OLDER);
+  }, 1_800_000);
+
+  it("one that goes away after its seventh check, and is named again after a good look: asked until then, and again from then on", async () => {
+    gates = realGates();
+    let checks = 0;
+    let seenAt = 1;
+    let away = false;
+    // The gate's own count, read past the one second its state answer may be old: this debate takes less.
+    const countNow = async (gate: string) => {
+      const { state, count } = await gates!.figures(gate as RealGate);
+      return gateStateFor(gate, { state, unsent: count });
+    };
+    const run = await debateOf("comes-back", { ...TWO, callConcurrency: null, otherCheckers: otherCompanyCheckersOf(() => [{ ...HAIKU_AI, seenAt }], countNow),
+      before: counted((request) => {
+        if (away && request.kind === "PATH_OUTCOME_WRITER") {
+          // A look of ours went through its gate and was answered.
+          away = false;
+          void gates!.call("anthropic", HAIKU, true);
+          seenAt = Date.now() + 1;
+        }
+        if (!isOther(request)) return null;
+        checks += 1;
+        if (checks === 8) away = true;
+        return away ? NOT_REACHED : null;
+      }) });
+    expect(gates.unreached("anthropic")).toBe(1);
+    const by = await checkedBy(run);
+    expect(by.points.filter((point) => point.checker === HAIKU_AI.providerRef)).toHaveLength(7);
+    expect(by.points.filter((point) => point.checker !== HAIKU_AI.providerRef).map((point) => point.checker))
+      .toEqual(by.points.filter((point) => point.checker !== HAIKU_AI.providerRef).map((point) => otherOf(point.writer)));
+    // The main answer's and the story's checks start after the look.
+    expect(by.answers.slice(3)).toEqual([HAIKU_AI.providerRef, HAIKU_AI.providerRef]);
+    expect(await gates.figures("anthropic")).toMatchObject({ state: "active", count: 0 });
+  }, 900_000);
+
+  it("a third company behind two that failed at the points is asked for the answers", async () => {
+    const run = await debateOf("third", { ...TWO, otherCheckers: () => [HAIKU_AI, MIMO_AI, QWEN_AI],
+      before: (request, chat) => isCheck(request) && (request.model === HAIKU || request.model === MIMO) ? { vendorStatus: 500 } : agreeing(request, chat) });
+    const by = await checkedBy(run);
+    expect(new Set(by.points.map((point) => point.checker))).toEqual(new Set([QWEN_AI.providerRef]));
+    expect(new Set(by.answers)).toEqual(new Set([QWEN_AI.providerRef]));
+  }, 900_000);
+});
+
+describe("an answer whose checkers fail", () => {
+  const failingAnswers = (models: readonly string[], failure: GateOverride): Before => (request, chat) =>
+    ANSWER_CHECKS.includes(request.kind) && models.includes(request.model) ? failure : agreeing(request, chat);
+
+  it("the company's own first checker (a server error, an unusable reply, not reached): the writer's model checks, and all is served", async () => {
+    for (const [name, failure] of [["error", { vendorStatus: 500 }], ["unusable", { content: "not a check" }], ["unreached", NOT_REACHED]] as const) {
+      await expectCompanyCheckedAll(await debateOf(`own-${name}`, { ...TWO, before: failingAnswers([DS_OLDER_MODEL], failure) }), DS, name);
+    }
+  }, 1_800_000);
+
+  it("one path's only: that one is checked by the writer's model, the others as planned", async () => {
+    let failing: unknown = null;
+    const run = await debateOf("own-one-path", { ...TWO, before: (request, chat) => {
+      if (request.kind !== "PATH_OUTCOME_CHECKER" || request.model !== DS_OLDER_MODEL) return agreeing(request, chat);
+      failing ??= chat;
+      return failing === chat ? { vendorStatus: 500 } : null;
+    } });
+    const by = await checkedBy(run);
+    expect([...by.answers].sort()).toEqual([DS_OLDER, DS_OLDER, DS_OLDER, DS_OLDER, DS].sort());
+    expect([by.paths, by.served, by.story]).toEqual([["READY", "READY", "READY"], ["SERVED"], [{ outcome: "READY", checker: DS_OLDER }]]);
+  }, 900_000);
+
+  it("two other companies' and the company's own first: both others are asked, then the writer's model checks everything", async () => {
+    const run = await debateOf("everybody-but-the-writer", { ...TWO, otherCheckers: () => [HAIKU_AI, MIMO_AI],
+      before: failingAnswers([HAIKU, MIMO, DS_OLDER_MODEL], { content: "not a check" }) });
+    const by = await checkedBy(run);
+    expect(by.answers).toEqual([DS, DS, DS, DS, DS]);
+    expect([by.paths, by.served, by.story]).toEqual([["READY", "READY", "READY"], ["SERVED"], [{ outcome: "READY", checker: DS }]]);
+    for (const kind of ANSWER_CHECKS) {
+      expect(new Set(run.gates.requests.filter((request) => request.kind === kind).map((request) => request.model)), kind)
+        .toEqual(new Set([HAIKU, MIMO, DS_OLDER_MODEL, DEEPSEEK]));
+    }
+  }, 900_000);
+});
+
+describe("money, limits and errors of ours", () => {
+  /** The 6th call or later of the debate's body by an AI `whom` names is refused with `error`; its answers and story have money. */
+  const stopAt = (error: () => Error, whom: (ref: string) => boolean): PreviewRunnerMoney => {
+    let calls = 0;
+    const open: ProviderCostEnvelopeSeam = { assertCallAllowed: () => undefined, recordCall: () => undefined, assertUsageReported: () => undefined };
+    return { buildCostEnvelopeSeam: (ref) => (_run, phase) => ({ ...open, assertCallAllowed: () => {
+      if (phase !== "BODY") return;
+      calls += 1;
+      if (calls >= 6 && whom(ref)) throw error();
+    } }), buildStoryCostEnvelopeSeam: () => () => open, buildDigStepsCostEnvelopeSeam: () => () => open,
+    providerPrices: new Map(TARGETS.map((target) => [target.providerRef, { inputMicrosPerMillionTokens: 1_000_000, outputMicrosPerMillionTokens: 1_000_000 }])) };
+  };
+  const HEAD = HAIKU_AI.providerRef;
+  const stopped = (label: string, code: string, whom: (ref: string) => boolean, extra: Partial<PathsDebateOptions> = {}) =>
+    debateOf(`stop-${label}`, { ...TWO, otherCheckers: () => [HAIKU_AI], money: stopAt(() => new TypedDomainError(code, "made up"), whom), before: agreeing, ...extra });
+
+  it("the person's own limit met at the other company's AI stops the arguing; so does a real stop of the debate or of the site's day", async () => {
+    const whole = (await checkedBy(await debateOf("stop-none", { ...TWO, otherCheckers: () => [HAIKU_AI], before: agreeing }))).points.length;
+    for (const [label, code, whom] of [["person-at-the-head", "PERSON_ALLOWANCE_REACHED", (ref: string) => ref === HEAD], ["person", "PERSON_ALLOWANCE_REACHED", () => true],
+      ["debate", "RUN_COST_ENVELOPE_MONEY_REACHED", () => true], ["day", "DAILY_COST_ENVELOPE_REACHED", () => true]] as const) {
+      expect((await checkedBy(await stopped(label, code, whom))).points.length, label).toBeLessThan(whole);
+    }
+    // Its own gate or price without money is no stop of the debate.
+    for (const code of ["RUN_COST_ENVELOPE_MONEY_REACHED", "DAILY_COST_ENVELOPE_REACHED"]) {
+      expect((await checkedBy(await stopped(`head-${code.slice(0, 3)}`, code, (ref) => ref === HEAD))).points.length, code).toBe(whole);
+    }
+  }, 1_800_000);
+
+  it("the company's own money stop, met by a check, stops the debate: it is not read as that checker's failure", async () => {
+    const run = await stopped("own-check", "RUN_COST_ENVELOPE_MONEY_REACHED", (ref) => ref === DS_OLDER, { otherCheckers: () => [] });
+    const by = await checkedBy(run);
+    expect(by.points.some((point) => point.checker === null)).toBe(true);
+    expect(by.points.every((point) => point.checker === null || point.checker === otherOf(point.writer))).toBe(true);
+  }, 900_000);
+
+  it("an error of ours at a check leaves that point unchecked: the next AI is not asked, and the debate goes on", async () => {
+    let met = 0;
+    const run = await stopped("ours", "unused", () => false, { callConcurrency: null,
+      money: stopAt(() => new TypedDomainError("MADE_UP_DEFECT", "ours"), (ref) => ref === HEAD && (met += 1) === 1) });
+    const by = await checkedBy(run);
+    expect(by.points.filter((point) => point.checker === null)).toHaveLength(1);
+    expect(by.points.filter((point) => point.checker !== null).every((point) => point.checker === HEAD)).toBe(true);
+    expect(by.served).toEqual(["SERVED"]);
+  }, 900_000);
+});
+
+describe("the ordered list and the company's other AIs", () => {
+  it("one of the company's own that is busy sits out: it is left off the list, not refused again at every point", async () => {
+    const run = await debateOf("own-busy", { ...TWO, callConcurrency: null, before: (request, chat) =>
+      request.kind === "REVIEW" && request.model === DS_OLDER_MODEL ? { unbilled: true } : agreeing(request, chat) });
+    const by = await checkedBy(run);
+    expect(by.points.length).toBeGreaterThan(3);
+    expect(by.points.every((point) => point.checker === DS)).toBe(true);
+    // At most the checks of the three paths that had already chosen it.
+    expect(run.holdRecords.filter((record) => record.state === "REVIEW_HALTED").length).toBeLessThanOrEqual(3);
+  }, 900_000);
+
+  it("a debate of several companies that holds two models of one: no point is checked by its writer's company", async () => {
+    const run = await debateOf("several", { panelRefs: [DS, DS_OLDER, HAIKU_AI.providerRef], makers: 2, enabledModels: ENABLED, resilience: true, before: agreeing });
+    const by = await checkedBy(run);
+    expect(by.points.length).toBeGreaterThan(3);
+    for (const point of by.points) expect(point.checker === HAIKU_AI.providerRef, point.writer).toBe(point.writer !== HAIKU_AI.providerRef);
+  }, 900_000);
+});

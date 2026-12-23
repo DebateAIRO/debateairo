@@ -23,6 +23,7 @@ import { scriptedShapeAnswers } from "../support/debate-shape-harness.js";
 import { CLOSING_RESERVES, contractOf, fittingAnswer, fittingStory, fittingUpdate, satisfiedCheck, type Script } from "../support/investigation-close-world.js";
 import { OTHER_COMPANY, pointChecks } from "../support/one-company-checks.js";
 import { DEEPSEEK, GLM, HAIKU, MIMO, OWNER_CALL_CONCURRENCY, PANEL_REFS, QWEN, previewDebateHarness } from "../support/preview-debate-harness.js";
+import { otherCompanyCheckersOf } from "../support/other-company-gates.js";
 import { PATHS_SETTINGS, materialOf, pathsShapeOf, runPathsDebate, storedPathsOf } from "../support/paths-run-harness.js";
 import { newGradingReceipt } from "../support/newGradingSettings.js";
 import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
@@ -157,7 +158,7 @@ describe("a one-company dig's rewrite and the main-answer update it climbs to", 
       ? { gateRefuses: "PROVIDER_NOT_REACHED" } : checks.before(request, chat) ?? scripted(request, chat), undefined, undefined, WITH_OLDER_DEEPSEEK);
     const composed = await harness.previewRunner(gates, "resend", { callConcurrency: OWNER_CALL_CONCURRENCY,
       debateShape: { mapContractHash: mapPromptContractHash() }, engine: { engineContractHash: engineContractHash() }, pathRewrite: true,
-      oneCompanyOtherCheckers: checks.otherCheckers });
+      oneCompanyOtherCheckers: otherCompanyCheckersOf(checks.otherCheckers) });
     await harness.completedRun(composed, dig, gates);
     await expectCheckedByBoth(dig.runId);
     const later = gates.requests.filter((request) => ["PATH_REWRITE_WRITER", "PATH_REWRITE_CHECKER", "REPORT_ANSWER", "REPORT_ANSWER_CHECK", "SUGGESTIONS"]

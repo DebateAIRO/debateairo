@@ -15,6 +15,7 @@ import { debateShapePolicyStartValues, resolveDebateShapeV2, type DebateShapePla
 import type { DebateShapeSettings } from "@debateai/contract";
 import { postgresPurposeLines } from "../../apps/api/src/purpose-lines.js";
 import { searchCallSubject } from "../../apps/runner/src/call-lane-gateway.js";
+import type { OtherCompanyCheckers } from "../../apps/runner/src/other-company-checkers.js";
 import type { WebStepRunnerSettings } from "../../apps/runner/src/web-step.js";
 import { framedPromptsOf, scriptedShapeAnswers, type ShapePrompt } from "./debate-shape-harness.js";
 import { readFramedMaterial, wirePacket } from "./framed-packet.js";
@@ -22,6 +23,7 @@ import {
   OWNER_CALL_CONCURRENCY, PANEL_REFS, RUN_RESILIENCE, type AdmittedRun, type PreviewGates, type PreviewRunnerMoney, type previewDebateHarness
 } from "./preview-debate-harness.js";
 import { NEW_GRADING_RUNNER, newGradingReceipt } from "./newGradingSettings.js";
+import { otherCompanyCheckersOf, type NamedForTest } from "./other-company-gates.js";
 import { stubChatBody, type GateOverride, type GateRequest } from "./preview-gate-stubs.js";
 import type { StoryEncryptedOwner } from "./storyEncryptedOwner.js";
 import { perplexity, searchMoney } from "./web-step-world.js";
@@ -148,8 +150,8 @@ export type PathsDebateOptions = Readonly<{
    * member. Absent: a debate of several companies.
    */
   oneCompany?: true;
-  /** The AIs of other companies that head a one-company debate's list of checkers (the runner's setting); absent, none. */
-  otherCheckers?: () => readonly Readonly<{ providerRef: string; maker: string; model: string }>[];
+  /** The AIs of other companies that head a one-company debate's list of checkers, or the runner's shared setting itself; absent, none. */
+  otherCheckers?: (() => readonly NamedForTest[]) | OtherCompanyCheckers;
   /** No rotation pin: the debate's answer roles are the register's own refs (a one-company debate never has one). */
   noRotation?: true;
   /** Each model's claim probes in turn (the stubs' `probeScripts`: UNBILLED makes the member absent at the claim); absent, all OK. */
@@ -242,7 +244,8 @@ export async function composedPathsRunner(harness: PathsHarness, debate: Admitte
     ...(options.resilience === true ? { resilience: RUN_RESILIENCE } : {}),
     ...(options.reword === undefined ? {} : { reword: options.reword }),
     ...(options.money === undefined ? {} : { money: options.money }),
-    ...(options.otherCheckers === undefined ? {} : { oneCompanyOtherCheckers: options.otherCheckers }),
+    ...(options.otherCheckers === undefined ? {} : { oneCompanyOtherCheckers:
+      typeof options.otherCheckers === "function" ? otherCompanyCheckersOf(options.otherCheckers) : options.otherCheckers }),
     ...(options.pathRewrite === true ? { pathRewrite: true } : {})
   });
   return { gates, composed, web };

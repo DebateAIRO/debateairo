@@ -268,6 +268,17 @@ describe("late, not lost: a debate's story", () => {
     expect("checkerBackupCandidates" in again(before)).toBe(false);
     expect(lateStoryMaterialFrom({ ...kept, checkerBackupRefs: [7] })).toBeNull();
     expect("checkerBackupRefs" in lateStoryMaterialOf({ ...SNAPSHOT }, null)).toBe(false);
+    // Another company's AIs were asked for the first write only: a later try starts at the company's own, and waits for no other gate.
+    const third = member("ref-c", "C");
+    const own2 = member("ref-a", "A");
+    const later = JSON.parse(JSON.stringify(lateStoryMaterialOf({ ...input, checkerBackupCandidates: [third, own, own2],
+      firstWriteOnlyRefs: ["ref-b", "ref-c"] }, null))) as Record<string, unknown>;
+    expect(later.roleRefs).toEqual({ storyteller: "ref-a", checker: "ref-a-2" });
+    expect(later.checkerBackupRefs).toEqual(["ref-a"]);
+    expect(later.allowedRefs).toEqual(["ref-a", "ref-a-2"]);
+    expect(JSON.stringify(later)).not.toMatch(/ref-b|ref-c/u);
+    const ownFirst = lateStoryMaterialOf({ ...input, roleMakers: { storyteller: writer, checker: own }, checkerBackupCandidates: [own2], firstWriteOnlyRefs: [] }, null);
+    expect([ownFirst.roleRefs!.checker, ownFirst.checkerBackupRefs]).toEqual(["ref-a-2", ["ref-a"]]);
   });
 
   it("asks only the members the first write could ask: the policy's roles as the run's own resolver answered them, never another configured AI", () => {

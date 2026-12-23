@@ -127,7 +127,7 @@ function safe(log: Log | undefined): Log {
 
 /** The members of a write that are not data: the runner's functions and gateways, taken again at each try. */
 const NOT_DATA: ReadonlySet<string> = new Set(["resolveProvider", "stepLease", "costFallback", "roleMakers", "backupCandidates",
-  "checkerBackupCandidates", "backupMakers", "randomBytes", "fenceSeed", "judgeArtifactRefs"]);
+  "checkerBackupCandidates", "firstWriteOnlyRefs", "backupMakers", "randomBytes", "fenceSeed", "judgeArtifactRefs"]);
 
 /**
  * What is sealed for a late story: every data member of its write as the debate handed it over (`input`), each node's judge
@@ -141,7 +141,7 @@ export type LateStoryMaterial = Readonly<{
   judgeArtifactRefs: readonly (readonly [string, string])[];
   roleRefs: Readonly<{ storyteller: string | null; checker: string | null }> | null;
   backupRefs: readonly string[] | null;
-  /** Who takes the check over in a one-company debate (`checkerBackupCandidates`). Absent: none, and on every material kept before it. */
+  /** Who takes the check over in a one-company debate (`checkerBackupCandidates`, the company's own only). Absent: none, and on every material kept before it. */
   checkerBackupRefs?: readonly string[];
   backupMakers: readonly StoryBackupMaker[] | null;
   resolvedRoles: readonly (readonly [string, string | null])[];
@@ -160,10 +160,18 @@ export function lateStoryMaterialOf(input: StoryWriteInput, fenceSeed: Buffer | 
   const data = Object.fromEntries(Object.entries(input).filter(([key]) => !NOT_DATA.has(key)));
   // The run's own resolver (its claim-eligible members) answers for the policy's roles now, once; a later try never asks it again.
   const resolvedRoles = policyRoleRefs(input).map((roleRef) => Object.freeze([roleRef, input.resolveProvider?.(roleRef)?.providerRef ?? null] as const));
+  // A one-company debate's checkers of other companies were asked for the first write only: a later try, which waits for the gates of
+  // everyone it may ask and repeats for a day, starts at the first of the company's own.
+  const later = (refs: readonly string[]): readonly string[] => refs.filter((ref) => input.firstWriteOnlyRefs?.includes(ref) !== true);
+  const backupCheckers = later((input.checkerBackupCandidates ?? []).map((candidate) => candidate.providerRef));
+  const firstChecker = input.roleMakers?.checker?.providerRef;
+  const moved = firstChecker !== undefined && later([firstChecker]).length === 0;
+  const laterChecker = moved ? backupCheckers[0] : firstChecker;
+  const laterBackups = moved ? backupCheckers.slice(1) : backupCheckers;
   const roleRefs = input.roleMakers === undefined ? null
-    : Object.freeze({ storyteller: input.roleMakers.storyteller?.providerRef ?? null, checker: input.roleMakers.checker?.providerRef ?? null });
+    : Object.freeze({ storyteller: input.roleMakers.storyteller?.providerRef ?? null, checker: laterChecker ?? null });
   const backupRefs = input.backupCandidates === undefined ? null : Object.freeze(input.backupCandidates.map((candidate) => candidate.providerRef));
-  const checkerBackupRefs = input.checkerBackupCandidates?.map((candidate) => candidate.providerRef);
+  const checkerBackupRefs = input.checkerBackupCandidates === undefined ? undefined : laterBackups;
   const allowedRefs = [...new Set([roleRefs?.storyteller, roleRefs?.checker, ...(backupRefs ?? []), ...(checkerBackupRefs ?? []), ...resolvedRoles.map(([, ref]) => ref)]
     .filter((ref): ref is string => typeof ref === "string" && ref.length > 0))].sort();
   return Object.freeze({

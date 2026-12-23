@@ -293,6 +293,13 @@ export interface ProviderCallRequest {
    */
   readonly retryOnlyAfterContentRejection?: boolean;
   /**
+   * True when somebody else is asked as soon as THIS call cannot be delivered or answered: the preview's call policy then sends it
+   * once, with no resend after an unbilled refusal and no wait for a busy model. Only a reply its classifier refused still gets the
+   * step's repair. Set by the runner on a check asked of another company's AI (apps/runner/src/other-company-checkers.ts), so one
+   * check never adds two undelivered calls to that company's gate. Absent: the policy's one resend. Never sent.
+   */
+  readonly singleSend?: true;
+  /**
    * LG-A (spec 2026-10-15, L32, L33; INTERFACE §2.4-§2.5): set ONLY by `withStructureRepair` (./structure-repair.ts), never
    * by a step. A routed call sends at most 2 POSTs (R22: a judge call's full re-ask after its patch is a third,
    * `fullReAskAfterPatch`). A refused reply's class decides the follow-up to the same AI while a send is left: CONTENT gets

@@ -338,7 +338,7 @@ import {
   askAnswerBackups, backupAnswerRequest, plannedAfterAnswerBackups, type AnswerBackups
 } from "./answer-backups.js";
 import {
-  type CheckerOfACompany, oneCompanyCheckersOf, oneCompanyWriterSeat, pathsRootHandOver, shapeDistinctMakers, shapeHandOverRoot, shapeMakerBar, shapeRootMakerBar, shapeSeatOrder, shapeSpareForRefusedRoot,
+  oneCompanyCheckersOf, oneCompanyWriterSeat, pathsRootHandOver, shapeDistinctMakers, shapeHandOverRoot, shapeMakerBar, shapeRootMakerBar, shapeSeatOrder, shapeSpareForRefusedRoot,
   shapeSpareThatAnswered, shapeWriterSeat
 } from "./shape-seats.js";
 // V4 start step, Task 53: a path debate's set, plan, roots and progress marks.
@@ -364,6 +364,7 @@ import {
 } from "./run-replay.js";
 import { holdRunPassages, passageRecordedRequest, releaseRunPassages } from "./passage-record.js";
 import { isMonthPausedStop, RUN_MONTH_PAUSED } from "./month-pause.js";
+import { neverAsked, OTHER_COMPANY_NOT_ASKED, type OtherCompanyCheckers } from "./other-company-checkers.js";
 import {
   alarmOwnErrorSkip, createOwnErrorSkipBook, isOwnErrorStepStop, ownErrorSkipsOneAi, saveFailureSkipsOneTurn, seatPlaceOf, type OwnErrorSkipStep,
   type OwnErrorStepCover, type OwnErrorTurnRecord, type OwnErrorTurnSkip
@@ -3150,9 +3151,10 @@ export interface WalkingSkeletonSettings {
   /**
    * The AIs of OTHER companies (first asked first) that can be asked now to check a point or an answer of a debate admitted on one
    * company's AIs: they head its ordered list of checkers (shape-seats.ts `oneCompanyCheckersOf`). Asked each time a check starts, so
-   * the answer may change while the debate runs; it must not wait. Read for a one-company debate only. Absent: no other company's.
+   * the answer may change while the debate runs. ONE object for the whole process (`createOtherCompanyCheckers`): it is also how they
+   * are asked, so what one debate learnt of a gate holds for all. Read for a one-company debate only. Absent: no other company's.
    */
-  readonly oneCompanyOtherCheckers?: (runId: string) => readonly CheckerOfACompany[];
+  readonly oneCompanyOtherCheckers?: OtherCompanyCheckers;
   /**
    * The provider refs whose gateway has the vendor's own count of a packet (main.ts: `targetCountsTokens`, a target on Anthropic's
    * wire). A path story's checker that the 100K line kept from its draft asks a backup checker among these before the draft is served
@@ -6235,6 +6237,8 @@ export class WalkingSkeletonRunner {
       readonly retrySeatMember?: () => SeatMember | null;
       /** R22: a reply's or a cross-exchange's refused content halts the leg (`withCooldownRetry`), never the debate. */
       readonly haltsOnContentRefusal?: boolean;
+      /** The site's AI is asked once: a failure halts the site at once, whatever it was (another AI is asked next). */
+      readonly asksOnce?: boolean;
       /**
        * An error of ours in this AI's turn skips the AI for this step (own-error-skip.ts): the seat the turn was asked of, and
        * the member it asked last, for the team's alarm. Absent (root 0, a root the debate cannot do without), it travels as today.
@@ -6339,7 +6343,7 @@ export class WalkingSkeletonRunner {
         // Finding 4 (review, 2026-10-12): the book judges it — a failure of the kind AND of a member that sat out through
         // its own gateway — so a busy failure the book never saw keeps the hold. `sitOut` is built at claim, below,
         // before any site is attempted; R-d: the gate's own unbilled refusals never sit a member out, so they hold.
-        ...(sitOut === null ? {} : { haltsAtOnce: sitOut.haltsAtOnce }),
+        ...(input.asksOnce === true ? { haltsAtOnce: () => true } : sitOut === null ? {} : { haltsAtOnce: sitOut.haltsAtOnce }),
         // A15d (controller carry 3, the ruling's preferred option): the site's
         // ONE final retry. A seat key past the sequence bound has spent it, so
         // the member answering here gets none when its partner's key has.
@@ -7239,21 +7243,24 @@ export class WalkingSkeletonRunner {
     /**
      * An AI that may check in a one-company debate, by its ref: a panel member that passed the claim's probe, or any other AI this runner
      * holds (through this debate's lane, sit-out book and, when calls refused for money move, that same rule), each in a reviewer seat of
-     * its own. Kept once made, so an AI has one seat for the whole debate. Empty on every other run.
+     * its own. One outside the panel answers from the record first, and any call it needs is made as `other-company-checkers.ts` says.
+     * Kept once made, so an AI has one seat for the whole debate. Empty on every other run.
      */
     const checkersHeld = new Map<string, Readonly<{ providerRef: string; maker: string; model: string; provider: ProviderGateway; seat: RunSeat }>>();
     /**
      * An AI outside the panel stands on its own gate, which this debate holds no money on: a call its gate or its price has no money for
      * is that AI's failure, so the next on the list is asked, never the debate's own money stop (the company's next call meets that
-     * itself when it is true). The month's pause and a person's own limit travel as they are.
+     * itself when it is true). So is a call that is not made because the AI is passed over or its gate takes none. The month's pause and
+     * a person's own limit travel as they are.
      */
-    const unaffordableAsFailed = (provider: ProviderGateway): ProviderGateway => Object.freeze({
+    const outsideCallAsFailed = (provider: ProviderGateway): ProviderGateway => Object.freeze({
       call: async (request: ProviderCallRequest): Promise<ProviderCallResult> => {
         try {
           return await provider.call(request);
         } catch (error) {
           const stop = envelopeStopKind(error);
-          throw stop === "MONEY" || stop === "DAILY" ? new ProviderCallFailedError(error, 0, "FAILED", NO_REVIEWER_LEDGER_ENTRY_REF) : error;
+          const notAsked = error instanceof TypedDomainError && error.code === OTHER_COMPANY_NOT_ASKED;
+          throw notAsked || stop === "MONEY" || stop === "DAILY" ? new ProviderCallFailedError(error, 0, "FAILED", NO_REVIEWER_LEDGER_ENTRY_REF) : error;
         }
       }
     });
@@ -7261,12 +7268,16 @@ export class WalkingSkeletonRunner {
       const held = checkersHeld.get(providerRef);
       if (held !== undefined) return held;
       const onPanel = configuredMakers.find((maker) => maker.providerRef === providerRef);
-      const configured = configuredByProviderRef.get(providerRef);
+      const configured = this.#configuredMakers.find((maker) => maker.providerRef === providerRef);
       if (onPanel === undefined && configured === undefined) return null;
       const maker = onPanel ?? ((): ConfiguredSeatMaker => {
-        const wrapped = sitOutMaker(Object.freeze({ ...configured!, provider: unaffordableAsFailed(configured!.provider) }));
-        return settings.bodyCostFallback === true
-          ? Object.freeze({ ...wrapped, judge: new Judge(bodyGatewayFor(wrapped, wrapped.provider)) }) : wrapped;
+        const others = settings.oneCompanyOtherCheckers;
+        const recordFirst = replayedMaker(Object.freeze({ ...configured!,
+          provider: others?.guarded(run.runId, providerRef, configured!.provider) ?? neverAsked(providerRef) }));
+        const laned = sitOutMaker(Object.freeze({ ...recordFirst, provider: outsideCallAsFailed(recordFirst.provider) }));
+        const provider = others?.inTurn(providerRef, laned.provider) ?? laned.provider;
+        return Object.freeze({ ...laned, provider,
+          judge: new Judge(settings.bodyCostFallback === true ? bodyGatewayFor(laned, provider) : provider) });
       })();
       const seatIndex = checkersHeld.size;
       const made = Object.freeze({ providerRef, maker: maker.maker, provider: maker.provider,
@@ -7276,7 +7287,7 @@ export class WalkingSkeletonRunner {
       return made;
     };
     /** THE HEAD OF EVERY ONE-COMPANY LIST: the AIs of other companies that can be asked now, first asked first. */
-    const otherCompaniesNow = (): readonly CheckerOfACompany[] => settings.oneCompanyOtherCheckers?.(run.runId) ?? [];
+    const otherCompaniesNow = () => settings.oneCompanyOtherCheckers?.askableNow(run.runId) ?? [];
     const checkersOfRefs = (refs: readonly string[]) => refs.flatMap((ref) => checkerOfRef(ref) ?? []);
     /**
      * Who may check one point or one answer of a one-company debate now, in the order they are asked (`oneCompanyCheckersOf`): the AIs of
@@ -9964,6 +9975,8 @@ export class WalkingSkeletonRunner {
           failureScope: "REVIEW",
           seatMember: reviewer.plan.seatMember,
           retrySeatMember: reviewer.plan.retryMember,
+          // Another company's AI in a one-company debate is asked once: the next on the list takes the point.
+          asksOnce: oneCompany && !configuredMakers.some((member) => member.providerRef === reviewer.seat.main.providerRef),
           // An error of ours in the reviewer's turn gives this point's review up as a reviewer that could not answer does
           // (own-error-skip.ts): the point is disclosed as unreviewed and the debate goes on.
           ownErrorSkip: { seat: reviewer.seat, asked: () => asked.member },
@@ -11603,16 +11616,15 @@ export class WalkingSkeletonRunner {
     })();
     /**
      * Who may check an answer of a one-company debate whose step starts now (`answeredHere`: who an earlier copy asked to check it and got
-     * answered), off the same ordered list as its points' reviewers: the other companies' AIs, then the company's own checker, where the
-     * answers' list ends (its own AI's work is not checked twice over). At most ANSWER_BACKUPS_PER_SITE others stand before it, so an
-     * answer's checks, that many backups at most, always reach it.
+     * answered), off the same ordered list as its points' reviewers and to its end: the other companies' AIs, at most
+     * ANSWER_BACKUPS_PER_SITE of them, the company's other models, then the writer's own.
      */
     const pathsCheckersNow = (answeredHere: readonly string[]): ReturnType<typeof oneCompanyCheckers> => {
       if (!oneCompany || pathsFinalSeats === null) return [];
       const inOrder = oneCompanyCheckers({ writerRef: pathsFinalSeats.writer.providerRef, company: pathsFinalMembers.map((member) => member.providerRef),
         firstModel: PREVIEW_V2_FINAL_SEATS.checker, answeredHere });
-      const own = inOrder.findIndex((checker) => checker.maker === pathsFinalSeats.writer.maker);
-      return [...inOrder.slice(0, own < 0 ? undefined : own).slice(0, ANSWER_BACKUPS_PER_SITE), ...(own < 0 ? [] : [inOrder[own]!])];
+      const others = inOrder.filter((checker) => checker.maker !== pathsFinalSeats.writer.maker).slice(0, ANSWER_BACKUPS_PER_SITE);
+      return inOrder.filter((checker) => checker.maker === pathsFinalSeats.writer.maker || others.includes(checker));
     };
     /** The final seats with the first of those checkers; with nobody on the list, and on every other run, the seats above. */
     const pathsSeatsWith = ([checker]: ReturnType<typeof pathsCheckersNow>): PathOutcomesJob["seats"] | null =>
@@ -14190,8 +14202,10 @@ export class WalkingSkeletonRunner {
             storyteller: Object.freeze({ provider: final.writer.provider, providerRef: final.writer.providerRef }),
             checker: Object.freeze({ provider: checker.provider, providerRef: checker.providerRef })
           }),
-          // Who takes the check over when another company's AI cannot complete it.
-          checkerBackupCandidates: next.map((member) => Object.freeze({ provider: member.provider, providerRef: member.providerRef, maker: member.maker }))
+          // Who takes the check over when the first cannot complete it.
+          checkerBackupCandidates: next.map((member) => Object.freeze({ provider: member.provider, providerRef: member.providerRef, maker: member.maker })),
+          // Asked for this story only: a later try of it, hours on, is checked by the company's own.
+          firstWriteOnlyRefs: [checker, ...next].filter((member) => member.maker !== final.writer.maker).map((member) => member.providerRef)
         });
       })();
       if (storyWriter !== undefined && (answerCarriesLabel || floorRecorded)) {
@@ -14239,7 +14253,8 @@ export class WalkingSkeletonRunner {
               // Its story is told from its paths or not at all: a path story whose input failed is a FAILED story, never the classic one,
               // whose roles are no seats of a one-company debate.
               ...(oneCompany ? { backupSameCompany: true as const, pathsRequired: true as const,
-                checkerBackupCandidates: pathsStoryRoles?.checkerBackupCandidates ?? [] } : {}),
+                checkerBackupCandidates: pathsStoryRoles?.checkerBackupCandidates ?? [],
+                firstWriteOnlyRefs: pathsStoryRoles?.firstWriteOnlyRefs ?? [] } : {}),
               // Beside the backups: the refs whose vendor counts a packet itself, so a checker the 100K line kept from the draft can be
               // followed by one that counts it.
               ...(settings.countedProviderRefs !== undefined ? { countedRefs: settings.countedProviderRefs } : {}),

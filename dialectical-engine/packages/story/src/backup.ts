@@ -189,8 +189,7 @@ export function pickBackupChecker(input: Readonly<{
  * The lists a wrapper hands over for its backup checker: the run's members in their order, and every member's company.
  * `sameCompany`: a one-company debate. Handed over as backup WRITERS, any member but the writer and the checker may write
  * (`pickBackupStoryteller`'s rule). Handed over as backup CHECKERS, the candidates are who follows the planned checker on the debate's
- * own ordered list, asked in that order (`pickBackupChecker`'s rule): only when another company's AI was asked first, and ending with
- * the company's own checker, so no company checks its own AI's work twice over.
+ * own ordered list, asked in that order (`pickBackupChecker`'s rule) to its end, where the draft writer's own model stands.
  */
 export type StoryCheckerBackups = Readonly<{
   candidates: readonly StoryBackupCandidate[];

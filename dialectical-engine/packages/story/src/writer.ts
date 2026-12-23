@@ -301,10 +301,12 @@ export type StoryWriteInput = StoryRunSnapshot & {
    */
   readonly backupSameCompany?: true;
   /**
-   * A one-company debate whose story is checked by another company's AI: who follows it on the debate's own ordered list, asked in that
-   * order when its check cannot be completed (`pickBackupChecker`'s `sameCompany`). Absent: `backupCandidates`, by today's rule.
+   * A one-company debate: who follows the story's checker on the debate's own ordered list, asked in that order when its check cannot
+   * be completed (`pickBackupChecker`'s `sameCompany`). Absent: `backupCandidates`, by today's rule.
    */
   readonly checkerBackupCandidates?: readonly StoryBackupCandidate[];
+  /** The checkers among them that only this write may ask: the AIs of other companies, whom a later try (late-work.ts) leaves out. */
+  readonly firstWriteOnlyRefs?: readonly string[];
   /**
    * A path debate's story that is never told the classic way (a one-company debate: the classic story's roles are no seats of its): when
    * its `paths` could not be built, the story is FAILED (STORY_PATHS_INVALID), with no call. Absent: today's rule (no `paths`, the
