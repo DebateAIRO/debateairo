@@ -798,13 +798,9 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   "v4.share.live.betweenTiny",
   "v4.share.live.overAboutDig",
   "v4.share.live.overBetweenDig",
-  "v4.share.reportAddedTiny",
-  // Intent first, part 3b (spec 2026-12-21 list P): the lines of that list the end game still says; RESULT_LINES below pins them word for
-  // word.
-  "v4.result.buildsOn",
-  "v4.result.ownKnowledge",
-  "v4.result.amountsNote",
-  "v4.result.notAdvice"
+  "v4.share.reportAddedTiny"
+  // Intent first's four result lines (RESULT_LINES below) left this list: approved word for word (owner 22 Dec 2026, design 2026-12-22,
+  // wording P').
 ]);
 
 /**
@@ -821,7 +817,7 @@ const RESULT_LINES: Readonly<Record<string, string>> = Object.freeze({
 
 /**
  * The end game (design 2026-12-22, wording P', approved 22 Dec 2026): the words around the answer that is the thing asked for, on the
- * debate page. English in every catalogue until the translation wave (Task 16), and approved, so not among the drafts above.
+ * debate page. Approved, so not among the drafts above.
  */
 const END_GAME_LINES: Readonly<Record<string, string>> = Object.freeze({
   "v4.endGame.askedFor": "You asked for: {what}",
@@ -849,46 +845,70 @@ const END_GAME_LINES: Readonly<Record<string, string>> = Object.freeze({
 const placeholdersOf = (line: string): string[] => [...line.matchAll(/\{[^{}]*\}/gu)].map((match) => match[0]).sort();
 
 /**
- * The lines of the intent-first translation wave (translation-worklist.md §2) still in use: the end game's in the PDF (public.json) and on
- * the page (v4.json), and the ask screen's two buttons and two lines.
- */
-const INTENT_FIRST_TRANSLATED: Readonly<Record<"public" | "v4", readonly string[]>> = Object.freeze({
-  public: Object.keys(RESULT_LINES).map((key) => key.replace(/^v4\.result\./u, "public.report.result.")),
-  v4: [...Object.keys(RESULT_LINES), "v4.read.showPaths", "v4.read.pathsAgain", "v4.read.freePaths", "v4.ask.pathsKeptShow"]
-});
-
-/**
- * The PDF reads the question's language, so it has its own copy of the lines it prints (`public.report.endGame.*`), the same words as their
- * `v4.endGame.*` twins. A page never folds and no dig of its reader's wrote it, so it has neither "Show all" nor "Updated after your dig".
+ * The PDF reads the question's language, so it has its own copy of the lines it prints (`public.report.endGame.*`), in English the same words
+ * as their `v4.endGame.*` twins. A page never folds and no dig of its reader's wrote it, so it has neither "Show all" nor "Updated after your dig".
  */
 const PDF_END_GAME_LINES: Readonly<Record<string, string>> = Object.freeze(Object.fromEntries(
   Object.entries(END_GAME_LINES)
     .filter(([key]) => key.startsWith("v4.endGame.") && key !== "v4.endGame.showAll" && key !== "v4.endGame.updatedAfterDig")
     .map(([key, words]) => [key.replace(/^v4\./u, "public.report."), words])));
 
+/** Every key the end game added or changed, in the page's file and in the PDF's: a translation in each of the 34 other languages. */
+const END_GAME_KEYS: Readonly<Record<"public" | "v4", readonly string[]>> = Object.freeze({
+  public: [...Object.keys(PDF_END_GAME_LINES), "public.report.result.amountsNote"],
+  v4: [...Object.keys(END_GAME_LINES), "v4.result.amountsNote"]
+});
+
+/**
+ * The lines of the intent-first and end-game translation waves: the end game's in the PDF (public.json) and on the page (v4.json), and the
+ * ask screen's two buttons and two lines.
+ */
+const INTENT_FIRST_TRANSLATED: Readonly<Record<"public" | "v4", readonly string[]>> = Object.freeze({
+  public: [...new Set([...Object.keys(RESULT_LINES).map((key) => key.replace(/^v4\.result\./u, "public.report.result.")), ...END_GAME_KEYS.public])],
+  v4: [...new Set([...Object.keys(RESULT_LINES), ...END_GAME_KEYS.v4,
+    "v4.read.showPaths", "v4.read.pathsAgain", "v4.read.freePaths", "v4.ask.pathsKeptShow"])]
+});
+
 describe("the end game's words", () => {
-  it("the PDF's copy is the page's words, in English in every catalogue until the translation wave", () => {
+  const locales = readdirSync(join(ui, "messages")).filter((entry) => statSync(join(ui, "messages", entry)).isDirectory());
+  const readLocale = (locale: string, file: "public" | "v4") =>
+    JSON.parse(readFileSync(join(ui, "messages", locale, `${file}.json`), "utf8")) as Record<string, string>;
+  /** The keys a language lacks, leaves empty or still says in English. */
+  const untranslated = (locale: string, file: "public" | "v4", keys: readonly string[]): string[] => {
+    const english = readLocale("en", file);
+    const words = readLocale(locale, file);
+    return keys.filter((key) => (words[key]?.trim() ?? "") === "" || words[key] === english[key]);
+  };
+
+  it("the PDF's copy is the page's words in English, and every catalogue holds exactly its keys", () => {
     expect(Object.keys(PDF_END_GAME_LINES)).toHaveLength(13);
-    for (const locale of readdirSync(join(ui, "messages")).filter((entry) => statSync(join(ui, "messages", entry)).isDirectory())) {
-      const words = JSON.parse(readFileSync(join(ui, "messages", locale, "public.json"), "utf8")) as Record<string, string>;
-      expect(Object.fromEntries(Object.keys(words).filter((key) => key.startsWith("public.report.endGame.")).map((key) => [key, words[key]])), locale)
-        .toEqual(PDF_END_GAME_LINES);
+    const english = readLocale("en", "public");
+    expect(Object.fromEntries(Object.keys(english).filter((key) => key.startsWith("public.report.endGame.")).map((key) => [key, english[key]])))
+      .toEqual(PDF_END_GAME_LINES);
+    for (const locale of locales) {
+      expect(Object.keys(readLocale(locale, "public")).filter((key) => key.startsWith("public.report.endGame.")), locale)
+        .toEqual(Object.keys(english).filter((key) => key.startsWith("public.report.endGame.")));
     }
     // The four lines both keep are the same words in English too.
-    const english = JSON.parse(readFileSync(join(ui, "messages", "en", "public.json"), "utf8")) as Record<string, string>;
     for (const [key, words] of Object.entries(RESULT_LINES)) expect(english[key.replace(/^v4\./u, "public.report.")], key).toBe(words);
   });
 
-  it("are the approved words, whole, in English in every catalogue, and no draft", () => {
-    expect(Object.fromEntries(Object.keys(catalog).filter((key) => key.startsWith("v4.endGame.") || key in END_GAME_LINES).map((key) => [key, catalog[key]])))
-      .toEqual(END_GAME_LINES);
-    const locales = readdirSync(join(ui, "messages")).filter((entry) => statSync(join(ui, "messages", entry)).isDirectory());
+  it("are the approved words, whole, in English, no draft, and every catalogue holds exactly their keys", () => {
+    const own = (words: Record<string, string>) => Object.keys(words).filter((key) => key.startsWith("v4.endGame.") || key in END_GAME_LINES);
+    expect(Object.fromEntries(own(catalog).map((key) => [key, catalog[key]]))).toEqual(END_GAME_LINES);
     expect(locales.length).toBe(35);
-    for (const locale of locales) {
-      const words = JSON.parse(readFileSync(join(ui, "messages", locale, "v4.json"), "utf8")) as Record<string, string>;
-      expect(Object.fromEntries(Object.keys(END_GAME_LINES).map((key) => [key, words[key]])), locale).toEqual(END_GAME_LINES);
-    }
+    for (const locale of locales) expect(own(readLocale(locale, "v4")), locale).toEqual(own(catalog));
     expect(Object.keys(END_GAME_LINES).filter((key) => DRAFTED_UNTIL_CLICK_TEST.includes(key))).toEqual([]);
+  });
+
+  it.each(locales.filter((locale) => locale !== "en"))("are translated, page and PDF, with the English placeholders: %s", (locale) => {
+    expect({ public: untranslated(locale, "public", END_GAME_KEYS.public), v4: untranslated(locale, "v4", END_GAME_KEYS.v4) })
+      .toEqual({ public: [], v4: [] });
+    for (const file of ["public", "v4"] as const) {
+      const english = readLocale("en", file);
+      const words = readLocale(locale, file);
+      for (const key of END_GAME_KEYS[file]) expect(placeholdersOf(words[key] ?? ""), `${file}:${key}`).toEqual(placeholdersOf(english[key] ?? ""));
+    }
   });
 
   it("each has a note for the translators", () => {
@@ -902,7 +922,7 @@ describe("intent first, part 3b: the lines of its result the end game still says
   const readLocale = (locale: string, file: "public" | "v4") =>
     JSON.parse(readFileSync(join(ui, "messages", locale, `${file}.json`), "utf8")) as Record<string, string>;
 
-  it("are list P's words in English and a translation in each of the 34 other catalogs, each a draft until the click-test", () => {
+  it("are list P's words in English and a translation in each of the 34 other catalogs, approved, so no draft", () => {
     expect(locales.length).toBe(35);
     expect(Object.fromEntries(Object.keys(RESULT_LINES).map((key) => [key, catalog[key]]))).toEqual(RESULT_LINES);
     for (const locale of locales.filter((entry) => entry !== "en")) {
@@ -913,7 +933,7 @@ describe("intent first, part 3b: the lines of its result the end game still says
         expect(placeholdersOf(words[key] ?? ""), `${locale}:${key}`).toEqual(placeholdersOf(english));
       }
     }
-    expect(Object.keys(RESULT_LINES).filter((key) => !DRAFTED_UNTIL_CLICK_TEST.includes(key))).toEqual([]);
+    expect(Object.keys(RESULT_LINES).filter((key) => DRAFTED_UNTIL_CLICK_TEST.includes(key))).toEqual([]);
   });
 
   it("keep exactly the English placeholders, each as often, in every language's PDF and page lines of the translation wave", () => {
