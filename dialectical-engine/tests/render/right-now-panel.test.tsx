@@ -122,7 +122,7 @@ describe("the drawn page: one company left, and a line that grows", () => {
 });
 
 describe("the server's own answer", () => {
-  /** What the read answers at 14:10 of the scripted afternoon, from a real database (tests/integration/right-now-counts-0277.test.ts holds it to the letter). */
+  /** What the read answers at 14:10 of the scripted afternoon, from a real database (tests/integration/right-now-counts-0280.test.ts holds it to the letter). */
   const REAL: unknown = JSON.parse(readFileSync(resolve(import.meta.dirname, "../fixtures/right-now-read-1410.json"), "utf8"));
   it("draws the drawn page's headline and figures, with the real names", async () => {
     await mount(server({ status: 200, body: REAL }), english);
