@@ -205,7 +205,7 @@ const PageListsForSchema = z.object({ line: z.string().min(1), answers: z.array(
 function boxOfReading(key: StartStepKey, reading: SavedQuestionDoc["reading"]): string | null {
   const signed = reading.menu?.ref ?? reading.late_lists[0]?.ref;
   if (signed !== undefined) return startBoxHashOfRef(key, signed);
-  const asked = reading.unfinished?.asked_for;
+  const asked = reading.asked_for;
   return asked === undefined ? null : startBoxHashOf(asked.line, asked.answers);
 }
 /**
@@ -218,9 +218,11 @@ function boxOfCopy(key: StartStepKey, doc: SavedQuestionDoc): string | null {
   const asked = PageListsForSchema.safeParse((doc.page as Readonly<{ lists_for?: unknown }>).lists_for);
   return asked.success ? startBoxHashOf(asked.data.line, asked.data.answers) : null;
 }
+/** Whether the page's own half says what its paths were asked for. The server never writes in that half: an open page would take it for another window's change. */
+const pageSaysAskedFor = (doc: SavedQuestionDoc): boolean => (doc.page as Readonly<{ lists_for?: unknown }>).lists_for !== undefined;
 /** The reading as a page may send it: what only the server writes is left out. */
 function fromPage(doc: SavedQuestionDoc): SavedQuestionDoc {
-  const { unfinished: _server, ...reading } = doc.reading;
+  const { unfinished: _server, asked_for: _askedFor, ...reading } = doc.reading;
   return { ...doc, reading };
 }
 
@@ -245,34 +247,38 @@ function finishedReading(key: StartStepKey, ownerScope: string, copy: SavedQuest
   const box = finished.kind === "MENU" ? startBoxHashOfRef(key, finished.menu.ref) : startBoxHashOf(finished.askedFor.line, finished.askedFor.answers);
   const copyBox = boxOfCopy(key, copy);
   if (copyBox !== null && copyBox !== box) return null;
-  const { none_reason: _missing, unfinished: _unfinished, ...rest } = reading;
+  const { none_reason: _missing, unfinished: _unfinished, asked_for: askedBefore, ...rest } = reading;
   if (finished.kind === "MENU") {
     const { menu } = finished;
     const before = reading.menu;
     if (before !== null && (before.menu.menu_id !== menu.menu.menu_id || before.menu.revision >= menu.menu.revision)) return null;
     const held = new Set(startListNosOfMenu(menu.menu));
-    return { ...rest, menu, late_lists: reading.late_lists.filter((one) => !held.has(one.list.list_no)), end: before === null ? "LEFT_EARLY" : reading.end };
+    // A page that went right after "Show me the paths" had not saved what the lists were asked for: the copy goes on saying it.
+    const askedFor = pageSaysAskedFor(copy) ? undefined : askedBefore;
+    return { ...rest, menu, late_lists: reading.late_lists.filter((one) => !held.has(one.list.list_no)), end: before === null ? "LEFT_EARLY" : reading.end,
+      ...(askedFor === undefined ? {} : { asked_for: askedFor }) };
   }
   const before = reading.unfinished;
   const unfinished = reading.menu !== null ? undefined : {
     angles: finished.angles.length === 0 ? before?.angles ?? []
       : finished.angles.map((angle) => ({ angle_id: angle.angleId, kind: angle.kind, label: angle.label, focus: angle.focus })),
-    lists_ended: finished.ended, ...(finished.failed.length === 0 ? {} : { lists_failed: [...finished.failed] }), at: now.toISOString(),
-    asked_for: { line: finished.askedFor.line, answers: finished.askedFor.answers.map((answer) => ({ ...answer })) } };
+    lists_ended: finished.ended, ...(finished.failed.length === 0 ? {} : { lists_failed: [...finished.failed] }), at: now.toISOString() };
+  const soFar = unfinished === undefined ? {}
+    : { unfinished, asked_for: { line: finished.askedFor.line, answers: finished.askedFor.answers.map((answer) => ({ ...answer })) } };
   const further = unfinished !== undefined && (before === undefined || unfinished.lists_ended !== before.lists_ended
     || (unfinished.lists_failed ?? []).join() !== (before.lists_failed ?? []).join()
     || (unfinished.angles.length > 0 && before.angles.length === 0) || now.getTime() - Date.parse(before.at) >= HEARD_AGAIN_MS);
   if (finished.lists.length === 0) {
     if (finished.noneReason !== null && reading.end === "LEFT_EARLY" && reading.menu === null && reading.late_lists.length === 0) {
-      return { ...reading, ...(unfinished === undefined ? {} : { unfinished }), end: "NONE", none_reason: finished.noneReason };
+      return { ...reading, ...soFar, end: "NONE", none_reason: finished.noneReason };
     }
-    return further ? { ...reading, unfinished } : null;
+    return further ? { ...reading, ...soFar } : null;
   }
   const there = new Set([...(reading.menu === null ? [] : startListNosOfMenu(reading.menu.menu)), ...reading.late_lists.map((one) => one.list.list_no)]);
   const fresh = finished.lists.filter((one) => !there.has(one.list.list_no)).slice(0, Math.max(0, START_STEP_LIMITS.lateListsMax - reading.late_lists.length));
-  if (fresh.length === 0) return further ? { ...reading, unfinished } : null;
+  if (fresh.length === 0) return further ? { ...reading, ...soFar } : null;
   return reading.menu !== null ? { ...reading, late_lists: [...reading.late_lists, ...fresh] }
-    : { ...rest, late_lists: [...reading.late_lists, ...fresh], ...(unfinished === undefined ? {} : { unfinished }), end: "LEFT_EARLY" };
+    : { ...rest, late_lists: [...reading.late_lists, ...fresh], ...soFar, end: "LEFT_EARLY" };
 }
 
 /**
@@ -298,8 +304,10 @@ function withWhatIsThere(key: StartStepKey, ownerScope: string, sent: SavedQuest
   const { none_reason: reason, ...rest } = mine;
   const waits = menu === null ? lists.size > 0 : mine.menu === null;
   const unfinished = menu === null ? there.unfinished : undefined;
+  const askedFor = menu === null || !pageSaysAskedFor(sent) ? there.asked_for : undefined;
   return { ...rest, clarify: mine.clarify ?? there.clarify, menu, late_lists: [...lists.values()].slice(0, START_STEP_LIMITS.lateListsMax),
-    end: waits ? "LEFT_EARLY" : mine.end, ...(waits || reason === undefined ? {} : { none_reason: reason }), ...(unfinished === undefined ? {} : { unfinished }) };
+    end: waits ? "LEFT_EARLY" : mine.end, ...(waits || reason === undefined ? {} : { none_reason: reason }), ...(unfinished === undefined ? {} : { unfinished }),
+    ...(askedFor === undefined ? {} : { asked_for: askedFor }) };
 }
 
 export function createSavedQuestionService(deps: SavedQuestionServiceDeps): SavedQuestionService {
@@ -472,10 +480,7 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
       if (!SavedQuestionDocSchema.safeParse(raw).success) return "OTHER";
       const reading = finishedReading(key, binding.ownerScope, raw, finished, clock());
       if (reading === null) return "OTHER";
-      // A page that went right after "Show me the paths" had not saved what the lists were asked for. The unfinished part that held it goes as
-      // the menu comes, so the page's half takes it: the page opens the menu with the answers it was written for.
-      const askedFor = finished.kind === "MENU" && raw.page.lists_for === undefined ? raw.reading.unfinished?.asked_for : undefined;
-      const doc: SavedQuestionDoc = { ...raw, reading, ...(askedFor === undefined ? {} : { page: { ...raw.page, lists_asked: true, lists_for: askedFor } }) };
+      const doc: SavedQuestionDoc = { ...raw, reading };
       const parsed = SavedQuestionDocSchema.safeParse(doc);
       if (!parsed.success || savedQuestionDocFits(doc) !== "FITS") return "OTHER";
       // The same proof a save asks for: this person's one reading, signed by this server.
@@ -578,7 +583,7 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
         if (held === null || !toFinish(held.raw.reading)) return nothing();
         const { reading } = held.raw;
         // A copy of the release before does not say what its paths were asked for: the person's own Next goes on with it.
-        const askedFor = reading.unfinished!.asked_for;
+        const askedFor = reading.asked_for;
         if (askedFor === undefined) return nothing();
         const heardAt = Date.parse(reading.unfinished!.at);
         if (now.getTime() - heardAt < STOPPED_READING.quietMs) {

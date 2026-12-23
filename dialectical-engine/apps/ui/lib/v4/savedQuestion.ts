@@ -127,7 +127,7 @@ export function keptOfSaved(doc: SavedQuestionDoc): V4StartKept | null {
     const entry = recordOf(one);
     return { members: entry?.members, title: entry?.title, question: entry?.question, combineRef: entry?.combine_ref };
   }) : undefined;
-  const askedFor = reading.menu === null ? recordOf(reading.unfinished)?.asked_for : undefined;
+  const askedFor = reading.asked_for;
   const listsAsked = askedFor !== undefined || (reading.menu !== null && reading.menu !== undefined) ? true : page.lists_asked;
   const listsFor = askedFor ?? page.lists_for;
   const tried = startTryOf(page.try);

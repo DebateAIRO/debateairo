@@ -272,6 +272,21 @@ describe("withUndoTrimmed (saved-questions spec §3.14: the oldest Undo steps go
 describe("the material the lists were asked for (intent first, Task 7 review)", () => {
   const ANSWER = { question: "Until when?", answer: "Up to 2050." };
 
+  it("a page that went right after its press had saved neither: what the server kept of that reading says the lists were asked, and for what", () => {
+    const pressed = keptOf(pathPlanFromMenu(NUCLEAR_MENU, 5, false), { menu: null, lateLists: [], end: "LEFT_EARLY", listsAsked: false, listsFor: null });
+    const saved = savedDocOf({ kept: { ...pressed, plan: { ...pressed.plan, paths: [], more: [] } }, reading: readingOf({ menu: null, lateLists: [], end: "LEFT_EARLY", listsAsked: false }) });
+    expect(keptOfSaved(saved)).toMatchObject({ listsAsked: false });
+    const askedFor = { line: Q, answers: [ANSWER] };
+    const unfinished = { angles: [], lists_ended: false, at: "2026-12-23T10:00:00.000Z" };
+    const kept: SavedQuestionDoc = { ...saved, reading: { ...saved.reading, late_lists: [signedList(1)], unfinished, asked_for: askedFor } };
+    expect(SavedQuestionDocSchema.safeParse(kept).success).toBe(true);
+    expect(keptOfSaved(kept)).toMatchObject({ listsAsked: true, listsFor: askedFor, menu: null });
+    // The paths came since, with no page there.
+    const landed: SavedQuestionDoc = { ...saved, reading: { ...saved.reading, menu: signedMenu(NUCLEAR_MENU), asked_for: askedFor } };
+    expect(SavedQuestionDocSchema.safeParse(landed).success).toBe(true);
+    expect(keptOfSaved(landed)).toMatchObject({ listsAsked: true, listsFor: askedFor });
+  });
+
   it("a kept step 2 with whole material opens as asked, with it", () => {
     const back = startKeptOf(keptOf(shapedPlan(), { listsAsked: true, listsFor: { line: Q, answers: [ANSWER] } }))!;
     expect(back.listsAsked).toBe(true);

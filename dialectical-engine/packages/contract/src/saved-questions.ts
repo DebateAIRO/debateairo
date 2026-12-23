@@ -58,17 +58,24 @@ export const SavedQuestionIdSchema = z.uuid().refine((id) => id === id.toLowerCa
  * How far a reading with no paths yet has come, as the server keeps it for itself: the angles its first AI planned (what a list still to
  * be written is written from; none yet: it had not answered), whether every list writer has ended, which of them answered something that
  * could not be used (paid, so not asked again), and when the server last had something of it to keep. Only the server writes it, and it goes
- * once the paths are there. `asked_for`: the question box and the answers the person asked these paths for ("Show me the paths"), as the
- * page's own `lists_for` has them; the lists still missing are written for these and no others, also when the page left before it saved them.
- * Absent in a copy of the release before, whose lists were asked at Next for the question alone: its reading is never finished from here.
+ * once the paths are there.
  */
 export const SavedQuestionUnfinishedSchema = z.object({
   angles: z.array(StartAngleSchema.extend({ label: z.string().min(1).max(650), focus: z.string().min(1).max(2_000) })).max(L.anglesMax),
   lists_ended: z.boolean(),
   lists_failed: z.array(z.number().int().min(1).max(L.listsMax)).max(L.listsMax).optional(),
-  at: z.iso.datetime(),
-  asked_for: z.object({ line: z.string().min(1).max(S.boxMaxBytes),
-    answers: z.array(PurposeAnswerSchema).max(WEB_CONTRACT_LIMITS.clarifyAnswersGivenMax) }).strict().optional()
+  at: z.iso.datetime()
+}).strict();
+
+/**
+ * The question box and the answers the person asked the paths for ("Show me the paths"), as the server keeps them for itself, in the words of
+ * the page's own `lists_for`: the lists still missing are written for these and no others, also when the page left before it saved them. Only
+ * the server writes it. It goes once the paths are there and the page's own half says the same. Absent in a copy of the release before, whose
+ * lists were asked at Next for the question alone: its reading is never finished from here.
+ */
+export const SavedQuestionAskedForSchema = z.object({
+  line: z.string().min(1).max(S.boxMaxBytes),
+  answers: z.array(PurposeAnswerSchema).max(WEB_CONTRACT_LIMITS.clarifyAnswersGivenMax)
 }).strict();
 
 /** The half the server signed at Next: the line the AIs read, the proof it passed its check, the lists and how the reading ended. */
@@ -86,7 +93,8 @@ export const SavedQuestionReadingSchema = z.object({
   late_lists: z.array(SignedStartListSchema).max(L.lateListsMax),
   end: z.enum(SAVED_QUESTION_ENDS),
   none_reason: z.enum(START_STEP_NONE_REASONS).optional(),
-  unfinished: SavedQuestionUnfinishedSchema.optional()
+  unfinished: SavedQuestionUnfinishedSchema.optional(),
+  asked_for: SavedQuestionAskedForSchema.optional()
 }).strict();
 
 /**
