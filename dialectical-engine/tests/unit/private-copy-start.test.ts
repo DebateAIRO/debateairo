@@ -680,6 +680,19 @@ describe("the join after Start: \"nothing typed\" is never kept for a dig that h
     expect(kept.map((material) => (material as { card?: unknown }).card)).toEqual([{ place: "o:0", text: "The corrected objection." }, undefined]);
   });
 
+  it("a page read that fails, for the copy's first dig and a later one: the dig is on the copy all the same, its picks kept, no material, and a code in the log", async () => {
+    for (const digOrder of [1, 2]) {
+      const kept: string[] = [];
+      const lines: string[] = [];
+      const well = ports(async () => { kept.push("picks"); return "RECORDED"; }, { digOrder, holdsPrivateText: false });
+      const failing: PrivateCopyPorts = { ...well, readPublicPageForDig: async () => { throw Object.assign(new Error("test: the connection ended"), { code: "57P01" }); },
+        copies: { ...well.copies, recordMaterial: async () => { kept.push("material"); return "RECORDED"; } } };
+      expect((await joinPrivateCopyAtStart(failing, { ...input, log: (line: string) => { lines.push(line); } })).outcome).toBe("JOINED");
+      expect(kept).toEqual(["picks"]);
+      expect(lines.map((line) => JSON.parse(line) as unknown)).toEqual([{ kind: "DEBATEAI_PRIVATE_COPY_DIG", code: "PRIVATE_COPY_MATERIAL_FAILED" }]);
+    }
+  });
+
   it("the copy's first dig keeps Start's decision; a later one is kept as typed", async () => {
     const seen: boolean[] = [];
     const record: PrivateCopyPorts["copies"]["recordPicks"] = async (_owner, _run, _picks, nothingTyped) => { seen.push(nothingTyped); return "RECORDED"; };
@@ -827,6 +840,11 @@ describe("a dig's \"try again\" keeps missing material before its re-open", () =
     const unreadPage = { ...portsAnswering("REOPENED", failing), readPublicPageForDig: async () => { failing.push("readPublicPageForDig"); return null; } } as PrivateCopyPorts;
     expect(await privateCopyRetry(unreadPage, { ownerRef: OWNER, publicationRef: PUBLIC_REF, runId: RUN_ID, now: new Date() })).toBe("UNAVAILABLE");
     expect(failing).toEqual(["readOwnTextRevision", "readPublicPageForDig"]);
+    // A read that fails is the same as one that finds nothing.
+    const thrown: string[] = [];
+    const failedPage = { ...portsAnswering("REOPENED", thrown), readPublicPageForDig: async () => { thrown.push("readPublicPageForDig"); throw Object.assign(new Error("test: the connection ended"), { code: "57P01" }); } } as unknown as PrivateCopyPorts;
+    expect(await privateCopyRetry(failedPage, { ownerRef: OWNER, publicationRef: PUBLIC_REF, runId: RUN_ID, now: new Date() })).toBe("UNAVAILABLE");
+    expect(thrown).toEqual(["readOwnTextRevision", "readPublicPageForDig"]);
   });
 });
 

@@ -873,6 +873,20 @@ describe("the public read merges the pieces in, and serves the page without them
     expect(page).not.toHaveProperty("end_game");
   });
 
+  it("a dig on a page whose later copies cannot be read, nothing changed by staff: it starts from the first copy's plain text; nothing for a debate that never had an end game", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const readOf = async (had: boolean) => (await readHarness(rows(HEALTHY), () => ({ readOverlay: async () => ({ changed: false, corrections: [] }), runHasEndGame: async () => had,
+      readUpdates: async (): Promise<never> => { throw new Error("connection reset"); } }), null, HEALTH)).readPublicPageForDig(PUBLICATION);
+    const read = await readOf(true);
+    expect(read?.debate).toMatchObject({ public_ref: PUBLICATION, advice_line: true });
+    const linesOf = (text: string) => text.split("\n").map((line) => line.trim()).filter((line) => line !== "");
+    const [answer, ...details] = endGamePlainTexts(HEALTH);
+    // Nothing is known of the thing's harm here, so the warning is kept.
+    expect(read?.endGameBase).toMatchObject({ end_game: { harm: true, corrected: { answer: linesOf(answer!), details: details.flatMap(linesOf) } }, notebook: { rests_on: [], written: null } });
+    expect(JSON.stringify(read?.endGameBase)).not.toContain("asked_for");
+    expect(await readOf(false)).toMatchObject({ debate: { public_ref: PUBLICATION }, endGameBase: null });
+  });
+
   it("a dig's own read of a page that cannot be read for the moment: nothing, never a throw; the same page is read a moment later", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const passing = async (): Promise<never> => { throw new Error("connection reset"); };
