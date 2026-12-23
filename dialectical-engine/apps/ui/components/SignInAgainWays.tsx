@@ -23,6 +23,12 @@ export type SignInAgainWaysClient = Pick<ContractClient, "beginLogin"> & Passkey
 /** How long the dialog says it is checking after a sign-in was made; a browser that did not keep it is asked again. */
 const CHECKS_FOR_MS = 10_000;
 
+/** The page, the other tabs and the top bar, which heard a sign-out made in the dialog, ask anew who is signed in. */
+function tellOfSignIn(): void {
+  announceSessionChange();
+  window.dispatchEvent(new Event("debateai:session-changed"));
+}
+
 /** One request whose answer can be the sign-in itself, with the site told of it as the answer arrives. */
 function told<Input extends unknown[], Answer extends object>(ask: (...input: Input) => Promise<Answer>): (...input: Input) => Promise<Answer> {
   return async (...input) => {
@@ -31,7 +37,7 @@ function told<Input extends unknown[], Answer extends object>(ask: (...input: In
       if ("status" in answer && answer.status === "authenticated") {
         signInMadeHere();
         clearStoredSupportConversation();
-        announceSessionChange();
+        tellOfSignIn();
       }
       return answer;
     } catch (failure) {
@@ -39,7 +45,7 @@ function told<Input extends unknown[], Answer extends object>(ask: (...input: In
         clearStoredSupportConversation();
         // A browser that holds a session took the sign-in, whatever became of its answer: the page and the other tabs are told, dialog or not.
         if (holdsNoSession()) lookWhoIsSignedIn();
-        else announceSessionChange();
+        else tellOfSignIn();
       }
       throw failure;
     }

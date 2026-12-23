@@ -12,6 +12,7 @@ import { AuthCatalogProvider } from "../../apps/ui/components/AuthCatalogProvide
 import { LoginFlow } from "../../apps/ui/components/LoginFlow.js";
 import { SignInAgainHost } from "../../apps/ui/components/SignInAgainHost.js";
 import { SUPPORT_CONVERSATION_STORAGE_KEY } from "../../apps/ui/components/support/conversation.js";
+import { useSessionState } from "../../apps/ui/components/TopBar.js";
 import { onConversationReset, SESSION_CHANGE_CHANNEL } from "../../apps/ui/components/support/sessionChange.js";
 import { contractClient, heldSessionCookie } from "../../apps/ui/lib/contractClient.js";
 import { shortEmail } from "../../apps/ui/lib/emailShape.js";
@@ -516,6 +517,9 @@ describe("Close or Escape while the site checks: nobody walks away signed in wit
     "the password on a remembered device": async () => { site.remembered = true; return [FIELD.code, () => password()] as const; },
     "the passkey": async () => [FIELD.passkey, () => press("[data-sign-in-again-passkey]")] as const
   };
+  function Bar() { return <i data-bar={useSessionState("IN")} />; }
+  /** What the site's top bar goes by; it has heard that somebody was signed out here. */
+  const bar = () => document.querySelector("[data-bar]")!.getAttribute("data-bar");
   const midway = async (way: keyof typeof upTo) => {
     const told = vi.fn();
     const otherTab = new BroadcastChannel(SESSION_CHANGE_CHANNEL);
@@ -524,6 +528,10 @@ describe("Close or Escape while the site checks: nobody walks away signed in wit
     cleanups.push(() => otherTab.close(), onConversationReset(told));
     if (way === "the passkey") site.passkey = true;
     const page = await asked();
+    const top = await mount(<Bar />);
+    cleanups.push(() => unmount(top.root, top.host));
+    await act(async () => { window.dispatchEvent(new CustomEvent("debateai:staff-session-ended", { detail: { ended: true } })); });
+    expect(bar()).toBe("OUT");
     const [route, send] = await upTo[way]();
     let arrives: (value: unknown) => void = () => undefined;
     // Held at its last request only, once that one has left.
@@ -547,6 +555,7 @@ describe("Close or Escape while the site checks: nobody walks away signed in wit
     expect(chat()).toBeNull();
     expect(told.mock.calls).toEqual([["session-change"]]);
     expect(tabs).toEqual([{ type: "session-change" }]);
+    expect(bar()).toBe("IN");
     expect(dialog()).toBeNull();
     expect(request).toHaveBeenCalledTimes(1);
     // The next press is theirs, and goes.
@@ -562,6 +571,7 @@ describe("Close or Escape while the site checks: nobody walks away signed in wit
     expect(answers).toEqual(["refused"]);
     await arrives();
     expect([who, chat(), told.mock.calls, tabs]).toEqual(["ANA", null, [["session-change"]], [{ type: "session-change" }]]);
+    expect(bar()).toBe("IN");
     expect(dialog()).toBeNull();
   });
 
@@ -570,7 +580,7 @@ describe("Close or Escape while the site checks: nobody walks away signed in wit
     site.refuse = { [route]: [401] };
     await press("[data-sign-in-again-close]");
     await arrives();
-    expect([who, chat(), told.mock.calls, tabs]).toEqual([null, "a chat with the helper", [], []]);
+    expect([who, chat(), told.mock.calls, tabs, bar()]).toEqual([null, "a chat with the helper", [], [], "OUT"]);
   });
 
   it("with the dialog still open, a sign-in whose answer was lost is told to the other tabs too, and the request goes", async () => {
