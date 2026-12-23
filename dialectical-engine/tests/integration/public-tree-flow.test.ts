@@ -37,6 +37,7 @@ import { createPublicationContentCheck } from "../../apps/api/src/publication-ch
 import { createPartJudgeStub } from "../support/hs-s02-judge-stub.js";
 import { contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, createPreviewPublicationJudgeTransport } from "../../apps/api/src/publication-check/gate-transport.js";
 import { PostgresPublicationApplication, type FreeEndCheck, type PublicPageReader } from "../../apps/api/src/publications.js";
+import { withPublicReports } from "../../apps/api/src/investigation-report.js";
 import { readPageCounts } from "../../apps/api/src/public-page-counts.js";
 import { readRunReceiptOneCompany } from "../../apps/api/src/web-researched.js";
 import { PUBLIC_PAGE_SWEEP_DEFAULTS, admitPublicDig, backedOffContentCheck, checksInTurn, freeSweepCursor, publicPageSweepMemory, textPiecesOf, joinPublicDigAtStart, ownDigRewriteOf, ownDigStandingOf, pressPublicReport, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage, type PublicDigAdmission, type PublicDigStartDecision } from "../../apps/api/src/public-tree.js";
@@ -4839,6 +4840,8 @@ async function delegate(): Promise<Actor> {
   it("0277: the shown answer corrected is served as corrected, on the page and its report, and nothing hidden is; a newer version's piece is not served either, also one written later", async () => {
     const [one, other] = [await endGamePage(), await endGamePage()];
     await reportOn(one);
+    // Written, as the runner records it: the database then says the report is on the page to those who may ask.
+    await seeded([["UPDATE identity.public_report AS report SET outcome='READY',recorded_at=clock_timestamp(),content_ciphertext=copy.content_ciphertext FROM identity.public_debate_report AS copy WHERE copy.report_id=report.report_id AND report.publication_ref=$1", [one.ref]]]);
     await correct(one, "/answer/summary_segments/0/text", "Two-day panettone\n\nButter: 190 g");
     const corrected = await page(one.ref);
     const expected = { harm: false, corrected: { answer: ["Two-day panettone", "Butter: 190 g"], details: paragraphs(endGamePlainTexts(RECIPE)[1]) } };
@@ -4846,6 +4849,14 @@ async function delegate(): Promise<Actor> {
     expect(corrected.reports![0]!.end_game).toEqual(expected);
     expect(JSON.stringify(corrected)).not.toContain("Butter: 180 g");
     servesNoHidden(corrected, "the answer");
+    // The owner's own read of that report, made from the page's and the database's word on where it stands: the corrected words, and no other.
+    const states = (await new PostgresPublicTreeRepository(api).readReportStates(one.ana.ownerRef, one.ref))!;
+    expect(states.map((entry) => [entry.state, entry.own])).toEqual([["ON_PAGE", true]]);
+    const owners = withPublicReports({ investigation_id: null, root_run_id: one.root, state: "OPEN", digs: 0, versions: [], current: null },
+      { publicationRef: one.ref, states, reports: corrected.reports! });
+    expect(owners.versions.at(-1)).toMatchObject({ state: "READY", end_game: expected });
+    expect(owners.versions.at(-1)).not.toHaveProperty("advice_line");
+    for (const text of [...HIDDEN, "Butter: 180 g"]) expect(JSON.stringify(owners), text).not.toContain(JSON.stringify(text).slice(1, -1));
     await correct(other, "/answer/summary_segments/1/text", "Shorter reasons.");
     expect((await page(other.ref)).end_game).toEqual({ harm: false, corrected: { answer: paragraphs(endGamePlainTexts(RECIPE)[0]), details: ["Shorter reasons."] } });
     // The answer moves on after the correction: the newer version's piece is written, and the page serves its plain text alone.

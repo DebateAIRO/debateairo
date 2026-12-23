@@ -10,6 +10,7 @@ import { EndGameSchema, InvestigationReportsSchema, PublicReportVersionSchema, t
 import type { InvestigationRead, InvestigationReportEntry, OwnClosingsStore, PublicReportState } from "@debateai/db";
 import { withPublicReports, type InvestigationReportPorts } from "../../apps/api/src/investigation-report.js";
 import { publicReportCopyOf } from "../../apps/api/src/public-tree.js";
+import { PublicDebateUnavailableError } from "../../apps/api/src/publications.js";
 import { canAskForReport, reportStageOf } from "../../apps/ui/lib/v4/reportWriting.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 
@@ -54,6 +55,8 @@ type World = {
   reports: InvestigationReportEntry[];
   /** Whether a private investigation was opened (0133's open). */
   opened: boolean;
+  /** The public page cannot be read for the moment: the public read is null, or says so to a caller that asks it to (publications.ts). */
+  pageUnread?: boolean;
 };
 const worldOf = (partial: Partial<World> = {}): World => ({ waitsForReset: false, publicPresses: [], closings: [], reports: [], opened: false, ...partial });
 
@@ -133,8 +136,10 @@ function apiOver(world: World) {
         }
       } as never,
       contributions: {} as never,
-      readPublicDebate: async (publicationRef: string) => publicationRef === PUBLICATION
-        ? ({ public_ref: PUBLICATION, reports: pageReports(world) } as never) : null
+      readPublicDebate: async (publicationRef: string, read?: Readonly<{ sayUnavailable?: true }>) => {
+        if (world.pageUnread === true && read?.sayUnavailable === true) throw new PublicDebateUnavailableError();
+        return publicationRef === PUBLICATION && world.pageUnread !== true ? ({ public_ref: PUBLICATION, reports: pageReports(world) } as never) : null;
+      }
     },
     publicFlags: { repository: { readTarget: async (publicationRef: string) => publicationRef === PUBLICATION ? RUN : null } } as never,
     ownClosings: closingsStore(world)
@@ -221,6 +226,26 @@ describe("the owner's read of their public debate", () => {
     const mailed = await api.readReportForMail(OWNER.authenticated.ownerRef, RUN);
     expect(mailed!.version.report_version).toBe(2);
     expect(saidBy(mailed!.version)).toEqual(says);
+    await api.close();
+  });
+
+  // The public page itself answers "busy" then; these two reads do not: the person still has their own report.
+  it("a public page that cannot be read for the moment: the owner's read and the mailed PDF are the private read alone, never an error", async () => {
+    const world = worldOf({
+      closings: [{ report_version: 1, closed_at: at(1), reopened_at: null, report_ref: null, report_written_at: null }],
+      reports: [{ report_version: 1, report_id: REPORT_ID, outcome: "READY", story_outcome: "READY", failure_code: null, covered_rewrite_id: null,
+        covered_rewrite_recorded_at: null, ladder_step: 1, left_out: 0, spent_micros: 0, recorded_at: at(2), content: { sealed: true } }],
+      publicPresses: [{ writer: OWNER.authenticated.ownerRef, outcome: "READY", shown: true, says: { end_game: HARMFUL } }], pageUnread: true
+    });
+    const api = apiOver(world);
+    const read = await readOf(api);
+    expect(read.versions).toEqual([expect.objectContaining({ report_version: 1, state: "READY", answer: CONTENT.answer })]);
+    expect(read).toMatchObject({ investigation_id: INVESTIGATION, current: 1 });
+    expect(read).not.toHaveProperty("public_debate");
+    expect((await api.readReportForMail(OWNER.authenticated.ownerRef, RUN))!.version).toEqual(read.versions[0]);
+    // The page reads again: its report is there, as before.
+    world.pageUnread = false;
+    expect((await readOf(api)).versions.map((version) => saidBy(version))).toEqual([{}, { end_game: HARMFUL }]);
     await api.close();
   });
 

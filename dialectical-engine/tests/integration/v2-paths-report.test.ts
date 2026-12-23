@@ -715,9 +715,14 @@ describe("the report of a debate that asks for a thing (the end game, stage 1, T
   }, 2_400_000);
 
   it("is told nothing of a first answer its page holds back, one of its numbers being out of force, and says the line; a dig's newer answer is told as ever", async () => {
-    const root = (await runs.parentOf("v2-report-end-game-evicted", { purposeLines: { ...runs.RESULT_LINES, harm: true } as PurposeLines })).debate.runId;
+    /** A line of the answer that no path settled, so only the answer itself could tell it. */
+    const ONLY_THE_ANSWER = "Bollards: one every 7 metres";
+    const root = (await runs.parentOf("v2-report-end-game-evicted", { purposeLines: { ...runs.RESULT_LINES, harm: true } as PurposeLines,
+      before: (request, chat) => runs.answerAs("The quay plan", [ONLY_THE_ANSWER])(request) ?? runs.settling(request, chat) })).debate.runId;
     const investigationId = await opened(root);
-    expect((await runs.servedAnswer(root)).end_game).toBeDefined();
+    const first = (await runs.servedAnswer(root)).end_game!;
+    expect(first.title).toBe("The quay plan");
+    expect(first.parts.flatMap((part) => part.lines.map((line) => line.text))).toContain(ONLY_THE_ANSWER);
     const numbers = await q(database.pool, "SELECT served_number_id::text AS id FROM serve.served_number WHERE run_id=$1", root);
     expect(numbers).toHaveLength(1);
     await new ServeRepository(database.pool).recordReplayEviction(numbers[0]!.id as string);
@@ -730,6 +735,10 @@ describe("the report of a debate that asks for a thing (the end game, stage 1, T
     const report = await writeReport(root, investigationId, held.log);
     expect(contractsOf(report.vendors)[0]).toBe("report.answer.v6");
     expect(askedFor(report)).toEqual([undefined, undefined]);
+    // Nor in any other field: no AI the report asked was sent the withheld answer's title or its line.
+    const packets = [...report.vendors.haiku.requests, ...report.vendors.haiku.graphicRequests, ...report.vendors.glm.requests].map((request) => JSON.stringify(request.packet));
+    expect(packets.length).toBeGreaterThanOrEqual(4);
+    for (const packet of packets) for (const withheld of [first.title, ONLY_THE_ANSWER]) expect(packet).not.toContain(withheld);
     expect(held.detailsOf("INVESTIGATION_REPORT_END_GAME_UNREAD")).toEqual([{ runId: root, version: "first", code: "NUMBER_EVICTED" }]);
     const [version] = await reportsOf(root);
     expect(version).toMatchObject({ state: "READY", advice_line: true });

@@ -5,7 +5,7 @@
 // answer is no professional advice. No call is added, and a copy that goes on buys nothing twice. Data made up.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  EndGameSchema, InvestigationReportsSchema, type EndGame, type PathOutcome
+  CorrectedEndGameSchema, EndGameSchema, InvestigationReportsSchema, type EndGame, type PathOutcome
 } from "@debateai/contract";
 import type { PathId } from "@debateai/kernel";
 import {
@@ -320,6 +320,15 @@ describe("the owner's report read", () => {
     expect(told()).toEqual([]);
     expect(membersOf(await readOf({ readReportEndGames: thrown, readAdviceLine: saying(true).readAdviceLine }, ["READY"]))).toEqual([said]);
     expect(told()).toEqual([toldUnread]);
+  });
+
+  it("one as staff corrected it is a public page's alone: kept on a private report it is not served as its end game, and the line is said", async () => {
+    const told = errorsTold();
+    const corrected = CorrectedEndGameSchema.parse({ harm: true, corrected: { answer: ["A corrected timetable"], details: ["A corrected reason."] } });
+    const versions = await readOf({ readReportEndGames: kept(corrected, END_GAME), readAdviceLine: saying(true).readAdviceLine }, ["READY", "READY"]);
+    expect(membersOf(versions)).toEqual([[undefined, true], [END_GAME, undefined]]);
+    expect(JSON.stringify(versions)).not.toContain("A corrected");
+    expect(told()).toEqual([]);
   });
 
   it("a line that cannot be asked for is said only where the debate is known to have had an end game, never on a judgement debate's report", async () => {
