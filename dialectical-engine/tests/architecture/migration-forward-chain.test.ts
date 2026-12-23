@@ -5242,7 +5242,7 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     }
   });
 
-  it("chains what an open page is told the moment it changes 0277 after 0275 as an expand step that adds four reads, keeps 0130's verifier, amends nothing, and documents it", async () => {
+  it("chains what an open page is told the moment it changes 0277 after 0275 as an expand step that adds four reads and their three helpers, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     const at = names.indexOf("0277_live_marks.sql");
@@ -5266,29 +5266,34 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
     expect(step.replayVerifierSql).toBeUndefined();
     expect(step.amendsPostconditionsOf ?? []).toEqual([]);
-    // Four new reads and nothing else: no table, index or trigger, nothing earlier replaced, nothing written.
+    // Four new reads, three helpers no login may run, and nothing else: no table, index or trigger, nothing earlier replaced, nothing written.
     const MARKS = ["identity.read_live_public_marks(uuid[])", "identity.read_live_own_marks(uuid[])", "identity.read_live_debate_marks(uuid[],uuid[])"];
     const SESSIONS = "identity.read_live_sessions(text[])";
-    expect([...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]))
-      .toEqual([...MARKS, SESSIONS].map((name) => name.slice(0, name.indexOf("("))));
+    const HELPERS = ["identity.live_page_mark(uuid,boolean,integer,timestamptz)", "identity.live_private_things(uuid)", "identity.live_private_page(uuid,uuid)"];
+    expect([...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]).sort())
+      .toEqual([...MARKS, SESSIONS, ...HELPERS].map((name) => name.slice(0, name.indexOf("("))).sort());
+    const revoke = /^REVOKE ALL ON FUNCTION [^;]+;$/mu.exec(step.sql)?.[0] ?? "";
+    for (const name of [...MARKS, SESSIONS, ...HELPERS]) expect(revoke, name).toContain(name);
+    for (const login of ["PUBLIC", "debateai_runtime", "debateai_authorization_runtime", "debateai_rls_all_accounts"]) expect(revoke.slice(revoke.indexOf(" FROM ")), login).toContain(login);
     expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
       ...MARKS.map((name) => `GRANT EXECUTE ON FUNCTION ${name} TO debateai_rls_all_accounts;`),
       `GRANT EXECUTE ON FUNCTION ${SESSIONS} TO debateai_authorization_runtime;`]);
     const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
     expect(statements).not.toMatch(/\bCREATE (?:TABLE|INDEX|TRIGGER|POLICY|VIEW|SCHEMA)\b|\bbilling\.|\b(?:DROP|ALTER|DELETE FROM|INSERT INTO|VOLATILE|FOR SHARE|FOR KEY SHARE)\b|\bUPDATE [a-z]/u);
     // The public mark names no sealed text, vote or complaint: only a digest of those would tell something the page does not show.
-    const publicMark = statements.slice(statements.indexOf("read_live_public_marks("), statements.indexOf("CREATE OR REPLACE FUNCTION identity.read_live_own_marks("));
+    const publicMark = statements.slice(statements.indexOf("CREATE OR REPLACE FUNCTION identity.live_page_mark("), statements.indexOf("CREATE OR REPLACE FUNCTION identity.live_private_things("));
+    expect(publicMark).toContain("CREATE OR REPLACE FUNCTION identity.read_live_public_marks(");
     expect(publicMark).not.toMatch(/ciphertext|upvote|public_flag|public_page_skip|refusal|checked_at/u);
     const loader = await readFile(new URL("migration-forward0277.ts", DB_SOURCE), "utf8");
     expect(loader).toContain('const PREVIOUS = "0275_same_company_review.sql";');
-    for (const name of [...MARKS, SESSIONS]) expect(loader, name).toContain(`"${name}"`);
+    for (const name of [...MARKS, SESSIONS, ...HELPERS]) expect(loader, name).toContain(`"${name}"`);
     const readme = (await bytesOf("lineage/README.md")).toString("utf8");
     const section = readme.slice(readme.indexOf("## What an open page is told the moment it changes (0277)"));
     expect(section.startsWith("## What an open page is told the moment it changes (0277)")).toBe(true);
     for (const needle of ["0275", "same-company-review-forward0275.json", "0277_live_marks.sql", "live-marks-forward0277.json",
       "packages/db/src/migration-forward0277.ts", "MIGRATION_FORWARD0277_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier",
       "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber",
-      "debateai_rls_all_accounts", "debateai_authorization_runtime", "tests/integration/live-marks-0277.test.ts", ...MARKS, SESSIONS
+      "debateai_rls_all_accounts", "debateai_authorization_runtime", "tests/integration/live-marks-0277.test.ts", ...MARKS, SESSIONS, ...HELPERS
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
     expect(flat).toMatch(/and what an open page is told the moment it changes \(0277, below\) the one hundred and sixty-fourth[.,]/u);
