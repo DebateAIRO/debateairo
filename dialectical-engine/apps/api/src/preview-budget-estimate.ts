@@ -97,6 +97,11 @@ function bucharestParts(instant: Date): Readonly<Record<"year" | "month" | "day"
     .filter((part) => part.type !== "literal").map((part) => [part.type, Number(part.value)]));
   return parts as Record<"year" | "month" | "day" | "hour" | "minute" | "second", number>;
 }
+/** The day it is in Bucharest at `now`, as "2026-12-23": the day a gate's limit counts for. */
+export function bucharestDayOf(now: Date): string {
+  const { year, month, day } = bucharestParts(now);
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
 const BUCHAREST_WINTER_OFFSET_HOURS = 2;
 const BUCHAREST_SUMMER_OFFSET_HOURS = 3;
 const BUCHAREST_UTC_OFFSET_HOURS: readonly number[] = Object.freeze([BUCHAREST_WINTER_OFFSET_HOURS, BUCHAREST_SUMMER_OFFSET_HOURS]);
@@ -960,7 +965,7 @@ function addPathOutcomeBackups(input: Readonly<{
  * its final calls (the main answer, every path's answer so far, the story) are made by the panel's own members, never by the fixed
  * final seats, which belong to other companies. The estimate does not know which member writes and which checks, so they are
  * priced as a rotated debate's: on every gate at its dearest member for each kind. Its reviews are priced as the receipt bills them,
- * like every other path debate's. Every other receipt is priced exactly as before.
+ * in full on every gate, since a member may check its own points there. Every other receipt is priced exactly as before.
  * Fractions are kept exact: every numerator is over the one `denominator`.
  */
 export function previewCallShares(input: Readonly<{
@@ -1074,9 +1079,11 @@ export function previewCallShares(input: Readonly<{
       // is charged, at its dearest panel member,
       // every review its members could take: all of them when it has two or more panel members, else the
       // reviews of the other members' nodes (a member never reviews its own maker's nodes, an even
-      // 1/members of them). The careful side: with two gates a review is counted on both.
+      // 1/members of them). The careful side: with two gates a review is counted on both. A one-company debate's points
+      // are checked by that company's own AIs, by the very AI that wrote them when it is the only one, so each gate
+      // carries every review there too: with one member an even share would hold none.
       for (const { model, gateMembers } of dearestPanelMemberPerGate(panelModels)) {
-        addDebate(model, (BigInt(sites.reviewer) - investigationSites) * debate * (gateMembers >= 2 ? members : members - 1n));
+        addDebate(model, (BigInt(sites.reviewer) - investigationSites) * debate * (oneCompany || gateMembers >= 2 ? members : members - 1n));
       }
       if (engineSites !== null) {
         // R2: the engine's sites on each gate's dearest member (see above): a gate of g members can hold at most

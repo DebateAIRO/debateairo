@@ -122,6 +122,10 @@ describe("side-by-side C7 the API's background loops run only on the current rel
     expect(main).toContain("carryOnLoop = everyWholeMinute(gatedTrigger(releaseWatcher, triggerCarryOn));");
     expect(main).toContain("const triggerCarryOn = createSingleFlightErasureReconciler(async () => { await api.carryOnTick(); }, () => console.error(\"[CARRY_ON_TICK_PENDING]\"));");
     expect(main).toContain("api.addHook(\"onClose\",async () => carryOnLoop?.stop());");
+    // The counts of each minute: one writer among the releases side by side, single flight, stopped on close.
+    expect(main).toContain("rightNowLoop = everyWholeMinute(gatedTrigger(releaseWatcher, triggerRightNow));");
+    expect(main).toContain("const triggerRightNow = createSingleFlightErasureReconciler(");
+    expect(main).toContain("api.addHook(\"onClose\", async () => rightNowLoop?.stop());");
   });
 
   it("hands each runtime's start the watcher as its `when`", () => {

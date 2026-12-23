@@ -138,6 +138,26 @@ describe("reading a debate's path progress", () => {
     everyParses(progress ?? []);
   });
 
+  it("lists beside the findings the points only their writer's own company checked and agreed with, by their own words and no trust word", async () => {
+    const read = readOf([["b1", "ARGUING"]], [mark("b1", "n-11", "PUT_FORWARD"), mark("b1", "n-11", "CHECKED"), mark("b2", "n-21", "CHECKED"),
+      mark("b3", "n-31", "PUT_FORWARD"), mark("b3", "n-31", "CHECKED"), mark("b3", "n-30", "PUT_FORWARD"), mark("b3", "n-32", "CHECKED"),
+      mark("b3", "n-32", "FOUND", "STILL_ARGUED")]);
+    const outcomes = new Map<PathId, PathOutcome>([["b2", FAILED], ["b3", READY]]);
+    const { ports, opened } = portsOf(true, IDS, read, outcomes);
+    const asked: (readonly string[])[] = [];
+    const agreeing = (agreed: readonly string[]): PathProgressReadPorts => ({ ...ports,
+      sameCompanyAgreedOf: async (_runId, nodeIds) => { asked.push([...nodeIds]); return new Set(agreed); } });
+    const progress = await readRunPathProgress(agreeing(["n-31"]), RUN_ID);
+    // Asked of the one checked point without a word on a path that is done; not of a path still at work, nor of one that failed.
+    expect(asked).toEqual([["n-31"]]);
+    expect(opened).toEqual([["n-32", "n-31"]]);
+    expect(progress?.[2]).toEqual({ path_id: "b3", step: null, points: [], findings: [{ node_ref: "n-32", text: "Grid upgrades come on top of the plant.", trust: "STILL_ARGUED" }],
+      same_company_agreed: [{ node_ref: "n-31", text: "Storage adds about a third to the cost." }] });
+    everyParses(progress ?? []);
+    // None of them agreed by the same company (every debate of several companies): the same bytes as without the question.
+    expect(JSON.stringify(await readRunPathProgress(agreeing([]), RUN_ID))).toBe(JSON.stringify(await readRunPathProgress(ports, RUN_ID)));
+  });
+
   it("opens no words when no path shows findings", async () => {
     const { ports, calls } = portsOf(true, IDS, readOf([["b1", "FINDING_SOURCES"]], [mark("b1", "n-11", "PUT_FORWARD")]));
     expect((await readRunPathProgress(ports, RUN_ID))?.map((entry) => entry.points)).toEqual([["PUT_FORWARD"], [], []]);

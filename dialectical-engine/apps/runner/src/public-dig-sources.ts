@@ -4,7 +4,7 @@ import {
   prepareLeasedContentEncryptionForRun, type CryptoEnvelope, type Pool
 } from "@debateai/db";
 import { citedCodesOf, lookedUpChecked, serveWebEvidence } from "@debateai/serve";
-import { readPointTrustFacts, readRunOneCompany, type PointTrustFacts } from "./trust-words.js";
+import { readPointTrustFacts, readRunOneCompany, trustRulePointOf, type PointTrustFacts } from "./trust-words.js";
 
 /**
  * THE SOURCES UNDER A PUBLIC DIG'S PATHS. While a dig argues, the web step labels each checked extract it keeps "S<path>-<n>" ("S1-22"), and the
@@ -102,7 +102,7 @@ export async function readPublicDigChecked(pool: Pool, digRunId: string, free: b
   if (ids.length === 0) return new Map();
   const facts = await reads.facts(digRunId, ids);
   const served = await reads.served(digRunId);
-  // A dig run on the AIs of one company (its own receipt) has no "Sure" point, so nothing is marked checked.
+  // A point of a one-company dig is "Sure", and so marked checked, only when an AI of another company checked it (`checkedBySameCompany`).
   return publicDigCheckedOf(paths, facts, served, free, await reads.oneCompany(digRunId));
 }
 
@@ -133,8 +133,7 @@ export function publicDigCheckedOf(paths: readonly Readonly<{ positionRef: strin
       if (fact === undefined || fact.locator === null || at + 1 > WEB_CONTRACT_LIMITS.publicPointsMax) return [];
       const review = fact.outcome === null ? null : { outcome: fact.outcome };
       const checked = lookedUpChecked({ way_of_knowing: fact.wayOfKnowing as Node["way_of_knowing"], locator: fact.locator, review }, served);
-      const placed = trustOfPoint({ review, staleness_state: fact.staleness, way_of_knowing: fact.wayOfKnowing, looked_up_checked: checked },
-        { free, fell: false, oneCompany });
+      const placed = trustOfPoint(trustRulePointOf(fact, checked), { free, fell: false, oneCompany });
       return placed.basis === "WEB_CHECKED_AND_AGREED" ? [Object.freeze({ place: at + 1, extract_id: fact.locator })] : [];
     });
     if (marks.length > 0) result.set(path.positionRef, Object.freeze(marks));

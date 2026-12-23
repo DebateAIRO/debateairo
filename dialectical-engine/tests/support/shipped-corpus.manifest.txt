@@ -225,6 +225,9 @@ apps/api/src/report-mail.ts
 apps/api/src/report-pdf.ts
 apps/api/src/restore-fence.ts
 apps/api/src/retention-purge.ts
+apps/api/src/right-now-mail.ts
+apps/api/src/right-now-writer.ts
+apps/api/src/right-now.ts
 apps/api/src/risk-signal-identity.ts
 apps/api/src/run-continue.ts
 apps/api/src/run-event-streams.ts
@@ -259,6 +262,7 @@ apps/api/src/staff/public-review.ts
 apps/api/src/staff/recovery-permits.ts
 apps/api/src/staff/ai-work-read.ts
 apps/api/src/staff/help-chat-read.ts
+apps/api/src/staff/right-now.ts
 apps/api/src/staff/routes.ts
 apps/api/src/staff/runtime.ts
 apps/api/src/staff/team-alarms.ts
@@ -566,6 +570,7 @@ apps/runner/src/web-researched-read.ts
 apps/runner/src/web-researched.ts
 apps/runner/src/web-reuse.ts
 apps/runner/src/web-step.ts
+apps/runner/src/writer-trust.ts
 apps/scheduler/src/cli.ts
 apps/scheduler/src/index.ts
 apps/ui/app/about/page.tsx
@@ -1274,6 +1279,9 @@ apps/ui/lib/v4/finishedMail.ts
 apps/ui/lib/v4/foldMove.ts
 apps/ui/lib/v4/highlight.ts
 apps/ui/lib/v4/homeList.ts
+apps/ui/lib/v4/liveLine.ts
+apps/ui/lib/v4/liveReading.ts
+apps/ui/lib/v4/liveWire.ts
 apps/ui/lib/v4/load.ts
 apps/ui/lib/v4/mapLooks.ts
 apps/ui/lib/v4/mapModel.ts
@@ -1331,6 +1339,7 @@ apps/ui/lib/v4/useDigsBelow.ts
 apps/ui/lib/v4/useFailedDigs.ts
 apps/ui/lib/v4/useFocusHandOff.ts
 apps/ui/lib/v4/useLeaveGuard.ts
+apps/ui/lib/v4/useLiveChanges.ts
 apps/ui/lib/v4/useMapKeys.ts
 apps/ui/lib/v4/useOpenSide.ts
 apps/ui/lib/v4/useParentDigRetry.ts
@@ -1463,6 +1472,7 @@ packages/contract/src/dig-result.ts
 packages/contract/src/disclosure.ts
 packages/contract/src/failed-task-door.ts
 packages/contract/src/failed-tasks.ts
+packages/contract/src/gate-names.ts
 packages/contract/src/generate.ts
 packages/contract/src/harm-helpline.ts
 packages/contract/src/http-error.ts
@@ -1480,6 +1490,7 @@ packages/contract/src/publication-review.ts
 packages/contract/src/question-check.ts
 packages/contract/src/question-language.ts
 packages/contract/src/refusal-reason.ts
+packages/contract/src/right-now.ts
 packages/contract/src/romania-address.ts
 packages/contract/src/run-calls.ts
 packages/contract/src/run-paths.ts
@@ -1682,6 +1693,7 @@ packages/db/src/migration-forward0272.ts
 packages/db/src/migration-forward0273.ts
 packages/db/src/migration-forward0274.ts
 packages/db/src/migration-forward0275.ts
+packages/db/src/migration-forward0276.ts
 packages/db/src/migration-forward108.ts
 packages/db/src/migration-forward110.ts
 packages/db/src/migration-forward111.ts
@@ -1721,6 +1733,7 @@ packages/db/src/remembered-device.ts
 packages/db/src/ai-work-reading.ts
 packages/db/src/report-mail-wish.ts
 packages/db/src/restore-fence.ts
+packages/db/src/right-now-rows.ts
 packages/db/src/run-cost-substitution.ts
 packages/db/src/run-failures.ts
 packages/db/src/run-supersession.ts
@@ -1814,6 +1827,7 @@ packages/liveness/src/index.ts
 packages/mail-templates/src/frame.ts
 packages/mail-templates/src/index.ts
 packages/mail-templates/src/locales.ts
+packages/mail-templates/src/notice.ts
 packages/mail-templates/src/order-text.ts
 packages/mail-templates/src/render.ts
 packages/mail-templates/src/templates.ts

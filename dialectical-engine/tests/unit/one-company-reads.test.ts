@@ -63,19 +63,23 @@ describe("the totals of a one-company debate count its models", () => {
 describe("the dig brief reads a point by the one-company trust rule", () => {
   const answer = {
     question_line: "Is it so?",
-    nodes: [{ node_id: "n1", claim: "An agreed point.", review: { outcome: "agree" }, staleness_state: "FRESH", way_of_knowing: "REASONING" }],
+    nodes: [{ node_id: "n1", claim: "An agreed point.", review: { outcome: "agree" }, staleness_state: "FRESH", way_of_knowing: "REASONING" },
+      { node_id: "n2", claim: "A disputed point.", review: { outcome: "dispute" }, staleness_state: "FRESH", way_of_knowing: "REASONING" }],
     edges: [],
     composed_text: [{ text: "The answer." }],
     reversal_point: "",
     residual_objections: []
   } as unknown as Answer;
 
+  /** What stays open: the disputed point alone; the agreed one is no open question, whichever company's AI agreed with it. */
+  const OPEN = [{ id: "n2", text: "A disputed point.", stillArgued: true }];
+
   it("the owner's brief reads the fact from the debate's own receipt (the application's read), by the debate's id", async () => {
     const asked: string[] = [];
     const reads = (oneCompany: boolean) => ({ readRunOneCompanyShown: async (runId: string) => { asked.push(runId); return oneCompany; } });
-    expect((await ownBriefSourceOf(reads(true), RUN, answer, null)).loosePoints).toEqual([{ id: "n1", text: "An agreed point.", stillArgued: true }]);
-    expect((await ownBriefSourceOf(reads(false), RUN, answer, null)).loosePoints).toEqual([]);
-    expect((await ownBriefSourceOf({}, RUN, answer, null)).loosePoints).toEqual([]);
+    expect((await ownBriefSourceOf(reads(true), RUN, answer, null)).loosePoints).toEqual(OPEN);
+    expect((await ownBriefSourceOf(reads(false), RUN, answer, null)).loosePoints).toEqual(OPEN);
+    expect((await ownBriefSourceOf({}, RUN, answer, null)).loosePoints).toEqual(OPEN);
     expect(asked).toEqual([RUN, RUN]);
   });
 
@@ -84,9 +88,9 @@ describe("the dig brief reads a point by the one-company trust rule", () => {
       .toContain("source = await ownBriefSourceOf(options.application, asked.parent_run_id, answer, story?.body ?? null);");
   });
 
-  it("an agreed point is not still argued for several companies, and is for one company", () => {
-    expect(briefSourceOfAnswer(answer, null).loosePoints).toEqual([]);
-    expect(briefSourceOfAnswer(answer, null, true).loosePoints).toEqual([{ id: "n1", text: "An agreed point.", stillArgued: true }]);
+  it("an agreed point is no open question, for several companies and for one", () => {
+    expect(briefSourceOfAnswer(answer, null).loosePoints).toEqual(OPEN);
+    expect(briefSourceOfAnswer(answer, null, true).loosePoints).toEqual(OPEN);
   });
 });
 
