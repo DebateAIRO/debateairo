@@ -6,6 +6,7 @@ import { createPool,migrate,type MigrateReport } from '@debateai/db';
 import { loadMigrationPlan } from '../../packages/db/src/migration-lineage.js';
 import type {PoolClient} from 'pg';
 import { startTestDatabase, type TestDatabase } from '../support/testDatabase.js';
+import { wholeChainLimit } from '../support/whole-chain-limit.js';
 
 const installedNames = JSON.parse(await readFile(new URL('../fixtures/auth106-ledger-names.json',import.meta.url),'utf8')) as string[];
 const devNames = JSON.parse(await readFile(new URL('../fixtures/dev95-ledger-names.json',import.meta.url),'utf8')) as string[];
@@ -112,7 +113,7 @@ describe('native auth106 to Dev integration lineage',()=>{
    }
    expect((await target.pool.query("SELECT name FROM public.debateai_schema_migration WHERE name IN ('0025_evaluator_domain_refusal_receipts.sql','0029_evaluator_dev_menu_grants.sql')")).rows).toEqual([]);
   }finally{await target.stop();}
- },120000);
+ },wholeChainLimit());
  it('serializes concurrent fresh migrators with exactly two declared wrapper resolutions',async()=>{
   const target=await startTestDatabase(),second=createPool(target.connectionString,{max:1});
   try{
@@ -123,7 +124,7 @@ describe('native auth106 to Dev integration lineage',()=>{
    ]);
    expect((await target.pool.query("SELECT count(*)::int n FROM public.debateai_schema_migration WHERE name='0107_auth_dev_integration.sql'")).rows[0].n).toBe(1);
   }finally{await second.end();await target.stop();}
- },120000);
+ },wholeChainLimit());
  it('rejects a partially removed fresh resolution set instead of reapplying a wrapped original',async()=>{
   const target=await startTestDatabase();
   try{
@@ -134,7 +135,7 @@ describe('native auth106 to Dev integration lineage',()=>{
    expect((await target.pool.query('SELECT name,applied_at FROM public.debateai_schema_migration ORDER BY name')).rows).toEqual(ledger);
    expect((await target.pool.query('SELECT logical_name FROM public.debateai_schema_migration_resolution')).rows).toEqual([{logical_name:'0025_evaluator_domain_refusal_receipts.sql'}]);
   }finally{await target.stop();}
- },120000);
+ },wholeChainLimit());
  it('refuses a fresh-lineage replay after an inherited API raw internal-table grant',async()=>{
   const target=await startTestDatabase();
   try{
@@ -157,7 +158,7 @@ describe('native auth106 to Dev integration lineage',()=>{
    expect((await target.pool.query('SELECT name,applied_at FROM public.debateai_schema_migration ORDER BY name')).rows).toEqual(before);
    expect((await target.pool.query('SELECT * FROM public.debateai_schema_migration_resolution ORDER BY logical_name')).rows).toEqual(receipts);
   }finally{await target.stop();}
- },120000);
+ },wholeChainLimit());
  it('refuses an Auth106 compatibility replay after a column-only API raw internal grant',async()=>{
   const target=await startTestDatabase();
   try{
@@ -174,7 +175,7 @@ describe('native auth106 to Dev integration lineage',()=>{
    expect((await target.pool.query('SELECT name,applied_at FROM public.debateai_schema_migration ORDER BY name')).rows).toEqual(before);
    expect((await target.pool.query('SELECT * FROM public.debateai_schema_migration_resolution ORDER BY logical_name')).rows).toEqual(receipts);
   }finally{await target.stop();}
- },120000);
+ },wholeChainLimit());
  it('rejects owner drift for every API-only definer on fresh replay while preserving its ledger and receipts',async()=>{
   const target=await startTestDatabase();
   try{
@@ -204,7 +205,7 @@ describe('native auth106 to Dev integration lineage',()=>{
    await migrate(target.pool);
    expect(await ownerAgeAsApi(target)).toBe(false);
   }finally{await target.stop();}
- },120000);
+ },wholeChainLimit());
  it('keeps the API age helper usable after an actual Auth106 upgrade and rejects later owner drift',async()=>{
   const target=await startTestDatabase();
   try{
@@ -218,7 +219,7 @@ describe('native auth106 to Dev integration lineage',()=>{
    await expect(migrate(target.pool)).rejects.toThrow('MIGRATION_EFFECTIVE_CAPABILITY_DRIFT');
    expect(await migrationState(target)).toBe(upgraded);
   }finally{await target.stop();}
- },120000);
+ },wholeChainLimit());
  it('rejects a preexisting Dev95 API definer owner drift before the integrated upgrade',async()=>{
   const target=await startTestDatabase();
   try{
@@ -270,7 +271,7 @@ describe('native auth106 to Dev integration lineage',()=>{
    }
    await migrate(target.pool);
   }finally{await target.stop();}
- },120000);
+ },wholeChainLimit());
  it('accepts a quoted mixed-case executor with matching anchors before and after a lowercase role appears',async()=>{
   const target=await startTestDatabase();let mixed:ReturnType<typeof createPool>|undefined;
   try{
@@ -286,7 +287,7 @@ describe('native auth106 to Dev integration lineage',()=>{
    await migrate(mixed);
    expect(await migrationState(target)).toBe(before);
   }finally{await mixed?.end();await target.stop();}
- },120000);
+ },wholeChainLimit());
  it('refuses a mixed-case executor when a distinct lowercase role owns the original installation',async()=>{
   const target=await startTestDatabase();let lower:ReturnType<typeof createPool>|undefined,mixed:ReturnType<typeof createPool>|undefined;
   try{
@@ -332,7 +333,7 @@ describe('native auth106 to Dev integration lineage',()=>{
    await expect(migrate(target.pool)).rejects.toThrow('AUTH_DEV_107_RECOVERY_COHORT_DRIFT');
    expect(await migrationState(target)).toBe(before);
   }finally{await target.stop();}
- },120000);
+ },wholeChainLimit());
  it('rejects MFA owner membership before an actual Auth106 compatibility upgrade with its ledger intact',async()=>{
   const target=await startTestDatabase();
   try{
@@ -363,7 +364,7 @@ describe('native auth106 to Dev integration lineage',()=>{
    await expect(migrate(target.pool)).rejects.toThrow('AUTH_DEV_107_RECOVERY_COHORT_DRIFT');
    expect(await migrationState(target)).toBe(before);
   }finally{await target.stop();}
- },120000);
+ },wholeChainLimit());
  it('executes actual historical SQL, then records one explicit compatibility resolution and replays without mutation',async()=>{
   db=await startTestDatabase();
   await seedInstalled106(db);
@@ -460,7 +461,7 @@ describe('native auth106 to Dev integration lineage',()=>{
   await db.pool.query(helper);
   expect((await db.pool.query('SELECT name,applied_at FROM public.debateai_schema_migration ORDER BY name')).rows).toEqual(ledger);
   expect((await db.pool.query('SELECT * FROM public.debateai_schema_migration_resolution')).rows).toEqual(receiptRows);
- });
+ },wholeChainLimit());
  it('refuses every retained Dev95 withdrawal state before changing the ledger or account rows',async()=>{
   const dev=await startTestDatabase();
   try{
@@ -493,7 +494,7 @@ describe('native auth106 to Dev integration lineage',()=>{
    expect((await dev.pool.query("SELECT name FROM public.debateai_schema_migration WHERE name='0107_auth_dev_integration.sql'")).rows).toEqual([{name:'0107_auth_dev_integration.sql'}]);
    expect((await dev.pool.query('SELECT * FROM public.debateai_schema_migration_resolution')).rows).toEqual([]);
   }finally{await dev.stop();}
- });
+ },wholeChainLimit());
  it('snapshots pre-lock commits and excludes insert commands queued behind the migration lock',async()=>{
   const prior=await startTestDatabase();
   try{
@@ -534,7 +535,7 @@ describe('native auth106 to Dev integration lineage',()=>{
    expect((await after.pool.query('SELECT user_id FROM identity.mfa_recovery_legacy_cohort WHERE user_id=$1',[user])).rows).toEqual([]);
    expect((await after.pool.query('SELECT identity.mfa_recovery_eligible($1) allowed',[user])).rows[0].allowed).toBe(false);
   }finally{if(barrierOpen)await barrier.query('ROLLBACK').catch(()=>{});await Promise.allSettled([migration,insert]);barrier.release();writer.release();await after.stop();}
- },120000);
+ },wholeChainLimit(2));
  it('rolls back the compatibility execution and receipt when a late cohort-owner gate refuses',async()=>{
   const target=await startTestDatabase();
   try{
@@ -548,7 +549,7 @@ describe('native auth106 to Dev integration lineage',()=>{
    await migrate(target.pool);
    expect((await target.pool.query('SELECT logical_name FROM public.debateai_schema_migration_resolution')).rows).toEqual([{logical_name:'0093_billing_runtime_role.sql'}]);
   }finally{await target.stop();}
- },120000);
+ },wholeChainLimit());
  it('serializes two native migrators into one compatibility execution and receipt',async()=>{
   const target=await startTestDatabase();
   const second=createPool(target.connectionString,{max:1});
@@ -558,5 +559,5 @@ describe('native auth106 to Dev integration lineage',()=>{
    expect((await target.pool.query('SELECT logical_name FROM public.debateai_schema_migration_resolution')).rows).toEqual([{logical_name:'0093_billing_runtime_role.sql'}]);
    expect((await target.pool.query("SELECT count(*)::int n FROM public.debateai_schema_migration WHERE name='0107_auth_dev_integration.sql'")).rows[0].n).toBe(1);
   }finally{await second.end();await target.stop();}
- },120000);
+ },wholeChainLimit());
 });
