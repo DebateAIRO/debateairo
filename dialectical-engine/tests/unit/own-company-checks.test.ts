@@ -1,9 +1,11 @@
 // HOW A ONE-COMPANY DEBATE ASKS ITS OWN COMPANY'S AIs TO CHECK (apps/runner/src/own-company-checks.ts), over the REAL gate program (offline): a
-// company with three models A, B and C behind one gate. Another model than the writer's adds at most one undelivered call a debate, none
-// while the gate counts one; the last one left keeps one resend, shared by every debate; and no check is ever the call that closes the gate.
-import { afterEach, describe, expect, it } from "vitest";
+// company with three models A, B and C behind one gate. A check of another model than the writer's goes first alone, so one that is away
+// adds one undelivered call, none while the gate counts one; once it answered, the checks take the time they take without the guard; the last one left keeps one resend, shared by every debate; and no check is ever the call that closes the gate.
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { PreviewGateUnsent, ProviderCallFailedError, type ProviderCallRequest, type ProviderCallResult, type ProviderGateway } from "@debateai/providers";
 import { checkNotDelivered, createOwnCompanyChecks, type CompanyChecksOfDebate } from "../../apps/runner/src/own-company-checks.js";
+import { createCallScheduler } from "../../apps/runner/src/call-scheduler.js";
+import { laneGateway } from "../../apps/runner/src/call-lane-gateway.js";
 import { gateStateFor, realGates } from "../support/other-company-gates.js";
 
 // The gate serves these three; that one company makes them all is made up.
@@ -21,7 +23,7 @@ const checkOf = (request: ProviderCallRequest) => {
 };
 
 let gates: ReturnType<typeof realGates>;
-afterEach(() => { gates?.close(); });
+afterEach(() => { gates?.close(); vi.useRealTimers(); });
 
 function world(down: ReadonlySet<string>, over: Partial<Parameters<typeof createOwnCompanyChecks>[0]> = {}) {
   gates = realGates();
@@ -160,5 +162,106 @@ describe("the last one left", () => {
     await gates.alreadyAt("deepinfra", MODEL.C!, 1);
     const one = debate("AB");
     expect([await ask(one, "B", answer("A")), await ask(one, "A", answer("A")), sent]).toEqual(["NOT_SENT", "ANSWERED", ["A", "A"]]);
+  });
+});
+
+describe("how fast the checks leave", () => {
+  const TURN = 7_000;
+  const after = (ms: number) => new Promise<void>((done) => { setTimeout(done, ms); });
+  /** One debate's checks through the real scheduler and lane, on a clock moved by hand: each call takes `takes`, and how it ends. */
+  function timed(over: { takes: number; state?: () => ReturnType<typeof gateStateFor> | null; lost?: (ref: string) => boolean }) {
+    vi.useFakeTimers({ now: 1_800_000_000_000 });
+    const start = Date.now();
+    const at = () => Math.round((Date.now() - start) / 100) / 10;
+    const left: { ref: string; key: string; at: number }[] = [];
+    const running: Record<string, number> = { A: 0, B: 0 };
+    let most = 0;
+    const scheduler = createCallScheduler({ policy: { perDebate: 12, perModelPerDebate: 3, perModelPerRunner: { default: 50 } } as never });
+    const lane = scheduler.openLane("debate");
+    const book = createOwnCompanyChecks({ subjects, readGate: async () => {
+      const state = over.state === undefined ? gateStateFor("deepinfra") : over.state();
+      if (state === null) throw new Error("no answer");
+      return state;
+    } });
+    const debate = book.ofDebate(checkOf);
+    const vendor = (ref: string): ProviderGateway => ({ call: async (request) => {
+      left.push({ ref, key: request.callSiteKey, at: at() });
+      running[ref]! += 1;
+      most = Math.max(most, running[ref]!);
+      await after(over.takes);
+      running[ref]! -= 1;
+      if (over.lost?.(ref) === true) throw unsent();
+      return RESULT;
+    } });
+    const through = (ref: string, guard: boolean): ProviderGateway => {
+      const lanes = (provider: ProviderGateway) => laneGateway({ lane, scheduler, subject: (subjects as { subjectOf(of: string): never }).subjectOf(ref), provider });
+      return guard ? debate.inTurn(ref, lanes(debate.guarded(ref, vendor(ref)))) : lanes(vendor(ref));
+    };
+    const gateway = Object.fromEntries(["A", "B"].flatMap((ref) => [[ref, through(ref, true)], [`${ref} unguarded`, through(ref, false)]])) as Record<string, ProviderGateway>;
+    /** Every call asked now; when the last of them ended, in seconds. */
+    const all = async (calls: readonly (readonly [string, ProviderCallRequest])[]): Promise<number> => {
+      let last = 0;
+      const ended = Promise.all(calls.map(([ref, request]) => gateway[ref]!.call(request).then(() => undefined, () => undefined).then(() => { last = at(); })));
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      await ended;
+      return last;
+    };
+    return { gateway, all, left, most: () => most };
+  }
+  /** `count` points, half by each model, each checked by the other. */
+  const points = (count: number, how = "") => Array.from({ length: count }, (_, n) => n % 2 === 0 ? [`B${how}`, check("A")] as const : [`A${how}`, check("B")] as const);
+
+  it("a healthy company's checks end a turn after the same calls without the guard, each AI's first alone; never more at once than the lane lets", async () => {
+    for (const [count, takes, turns] of [[15, 8_000, 1], [15, 20_000, 1], [15, 40_000, 1], [30, 20_000, 2]] as const) {
+      const unguarded = await timed({ takes }).all(points(count, " unguarded"));
+      const guarded = timed({ takes });
+      const ended = await guarded.all(points(count));
+      expect(ended - unguarded, `${String(count)} of ${String(takes)}`).toBeLessThanOrEqual((turns * TURN) / 1_000 + 0.1);
+      expect(guarded.most()).toBe(3);
+    }
+  });
+
+  it("the checks that wait for the first one hold no place: the debate's writing calls by that model leave at once", async () => {
+    const { gateway, left } = timed({ takes: 5_000 });
+    const checks = Array.from({ length: 10 }, () => gateway.B!.call(check("A")));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(left).toHaveLength(1);
+    const writes = [0, 1].map(() => gateway.B!.call(OTHER_CALL));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(left.slice(1)).toEqual([{ ref: "B", key: "write", at: 1 }, { ref: "B", key: "write", at: 1 }]);
+    // Answered, the first lets the others go together, as far as there are places.
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(left.filter((call) => call.key !== "write").length).toBe(2);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(left.filter((call) => call.key !== "write").length).toBe(4);
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    await Promise.all([...checks, ...writes]);
+  });
+
+  it("while the gate counts an undelivered call, or cannot be read, the last one left goes one by one although it answers", async () => {
+    for (const state of [() => gateStateFor("deepinfra", { unsent: 1 }), () => null]) {
+      const { all, left } = timed({ takes: 20_000, state });
+      await all(Array.from({ length: 4 }, () => ["A", answer("A")] as const));
+      expect(left.map((call) => call.at)).toEqual([0, 7, 14, 21]);
+    }
+  });
+
+  it("a company that goes away under the checks: only those under way are lost, and no other check of that model leaves", async () => {
+    let away = false;
+    const { gateway, left } = timed({ takes: 5_000, lost: (ref) => ref === "B" && away });
+    const checks = Array.from({ length: 12 }, () => gateway.B!.call(check("A")).then(() => "ANSWERED", () => "NOT"));
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(left).toHaveLength(4);
+    away = true;
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect([left.length, (await Promise.all(checks)).filter((end) => end === "ANSWERED").length]).toEqual([4, 1]);
+  });
+
+  it("the real gate counts what is lost together as one, whatever the number", async () => {
+    gates = realGates();
+    expect(await gates.lostTogether("deepinfra", ["A", "B", "A", "B", "A", "B"].map((ref) => MODEL[ref]!))).toEqual(Array(6).fill("PROVIDER_NOT_REACHED"));
+    expect(await gates.figures("deepinfra")).toMatchObject({ state: "active", count: 1 });
+    await gates.alreadyAt("deepinfra", MODEL.A!, 1);
+    expect(await gates.figures("deepinfra")).toMatchObject({ state: "active", count: 2 });
   });
 });

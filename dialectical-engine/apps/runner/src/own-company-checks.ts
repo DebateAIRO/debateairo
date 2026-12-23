@@ -10,7 +10,11 @@
  *  - BY THE LAST ONE LEFT, which nobody stands behind, keeps its one resend after a minute. The checks that fail in the same minute, in
  *    every debate, wait for that ONE resend. When it is not delivered either, that model is asked for no check until it answered a call.
  *  - is not sent, first or again, when the gate counts so many that this one could close it.
- *  - leaves one by one for its debate, as the other companies' checks do (`callTurns`), so the news of a failure comes first.
+ *  - BY A MODEL THAT HAS NOT YET ANSWERED one goes first, alone; the debate's others of that model and kind wait, holding no place among
+ *    the debate's calls. Once it answered, or has been under way for a turn's seconds (`callTurns`) without news, they leave as every
+ *    other call does, under the call lane's limits alone, as long as the gate counts nothing. The gate counts calls that were under way
+ *    together as one failure, so what is lost together when a company goes away adds one. After it the next goes alone again.
+ *    One that does not leave together with others leaves one by one with the debate's other models too (`callTurns`).
  * Nothing changes for the debate's other calls: they only tell the book which model answered, and which could not be reached.
  * A check that is not sent ends as this AI's failure (`CHECK_NOT_SENT`): the next on the list is asked.
  */
@@ -53,7 +57,7 @@ export interface CompanyChecksOfDebate {
   passedOver(providerRef: string, writerRef: string): boolean;
   /** The AI's own gateway, guarded: asked last, when the call is about to leave. */
   guarded(providerRef: string, provider: ProviderGateway): ProviderGateway;
-  /** The gateway a check calls: it waits for its turn BEFORE asking for a place among the debate's calls. */
+  /** The gateway a check calls: while another goes first alone, it waits BEFORE asking for a place among the debate's calls. */
   inTurn(providerRef: string, provider: ProviderGateway): ProviderGateway;
 }
 
@@ -67,6 +71,15 @@ export interface OwnCompanyChecks {
 /** A failure after which this AI is not asked for the same check again: its call was not delivered, or was not sent. */
 export function checkNotDelivered(error: ProviderCallFailedError): boolean {
   return providerCallGateUnsent(error) || (error.cause instanceof TypedDomainError && error.cause.code === CHECK_NOT_SENT);
+}
+
+/** One kind of check by one model in a debate, while any of them is wanted: whether they may leave together, and the one that goes first. */
+interface FirstAlone {
+  wanted: number;
+  together: boolean;
+  /** The one that goes first, while the others wait for it: settles when it ended, or when they need not wait any longer. */
+  first: Promise<void> | null;
+  release: () => void;
 }
 
 function notSent(providerRef: string): ProviderCallFailedError {
@@ -98,6 +111,17 @@ export function createOwnCompanyChecks(input: Readonly<{
     const models = new Set<string>();
     const missedHere = new Set<string>();
     const out = (model: string): boolean => missedHere.has(model) || unreached(model);
+    const firsts = new Map<string, FirstAlone>();
+    const firstsKey = (model: string, check: OwnCheck): string => `${check.writerIsLast ? "answer" : "point"}:${model}`;
+    const leaveTogether = (one: FirstAlone | undefined): void => {
+      if (one === undefined) return;
+      one.together = true;
+      one.first = null;
+      one.release();
+    };
+    const goAloneAgain = (model: string): void => {
+      for (const [key, one] of firsts) if (key.endsWith(`:${model}`)) one.together = false;
+    };
     const passedOver = (providerRef: string, writerRef: string): boolean => {
       const { model } = subjectOf(providerRef);
       const writersModel = subjectOf(writerRef).model;
@@ -106,20 +130,28 @@ export function createOwnCompanyChecks(input: Readonly<{
     const guarded = (providerRef: string, provider: ProviderGateway): ProviderGateway => {
       const { model, gate } = subjectOf(providerRef);
       models.add(model);
-      const send = async (request: ProviderCallRequest): Promise<ProviderCallResult> => {
+      const send = async (request: ProviderCallRequest, check: OwnCheck | null): Promise<ProviderCallResult> => {
+        const mine = check === null ? undefined : firsts.get(firstsKey(model, check));
+        const noNews = mine === undefined || mine.together ? undefined : setTimeout(() => { leaveTogether(mine); }, turns.turnMs);
+        const answered = (): void => {
+          unreachedAt.delete(model);
+          leaveTogether(mine);
+        };
         try {
           const result = await provider.call(request);
-          unreachedAt.delete(model);
+          answered();
           return result;
         } catch (error) {
-          if (error instanceof ProviderContentUnacceptedError) unreachedAt.delete(model);
-          if (providerCallGateUnsent(error)) { unreachedAt.set(model, now()); missed(gate); }
+          if (error instanceof ProviderContentUnacceptedError) answered();
+          if (providerCallGateUnsent(error)) { unreachedAt.set(model, now()); missed(gate); goAloneAgain(model); }
           throw error;
+        } finally {
+          clearTimeout(noNews);
         }
       };
       const stateNow = (): Promise<PreviewGateState | null> => input.readGate(gate!).catch(() => null);
       const couldCloseTheGate = async (): Promise<boolean> => ((await stateNow())?.counts.unsent_streak ?? 0) >= GATE_CLOSES_AT - 1;
-      const withSomebodyBehind = async (request: ProviderCallRequest, ownWords: boolean): Promise<ProviderCallResult> => {
+      const withSomebodyBehind = async (request: ProviderCallRequest, check: OwnCheck, ownWords: boolean): Promise<ProviderCallResult> => {
         const assertAskable = (): void => {
           if (out(model) || (!ownWords && now() - (gateMissedAt.get(gate!) ?? Number.NEGATIVE_INFINITY) < STATE_ANSWER_MAX_AGE_MS)) throw notSent(providerRef);
         };
@@ -132,29 +164,29 @@ export function createOwnCompanyChecks(input: Readonly<{
         }
         assertAskable();
         try {
-          return await send(request);
+          return await send(request, check);
         } catch (error) {
           if (providerCallGateUnsent(error)) missedHere.add(model);
           throw error;
         }
       };
-      const byTheLastLeft = async (request: ProviderCallRequest): Promise<ProviderCallResult> => {
+      const byTheLastLeft = async (request: ProviderCallRequest, check: OwnCheck): Promise<ProviderCallResult> => {
         await resends.get(model);
         if (unreached(model) || await couldCloseTheGate()) throw notSent(providerRef);
-        return send(request).catch(async (error: unknown) => {
+        return send(request, check).catch(async (error: unknown) => {
           if (!providerCallGateUnsent(error)) throw error;
           const underWay = resends.get(model);
           if (underWay !== undefined) {
             await underWay;
             if (unreached(model)) throw error;
-            return send(request);
+            return send(request, check);
           }
           let ended = (): void => undefined;
           resends.set(model, new Promise<void>((resolve) => { ended = resolve; }));
           try {
             await sleep(RESEND_AFTER_MS);
             if (await couldCloseTheGate()) throw error;
-            return await send(request);
+            return await send(request, check);
           } finally {
             resends.delete(model);
             ended();
@@ -163,14 +195,16 @@ export function createOwnCompanyChecks(input: Readonly<{
       };
       return Object.freeze({ call: async (request: ProviderCallRequest): Promise<ProviderCallResult> => {
         const check = checkOf(request);
-        if (check === null || gate === null) return send(request);
-        const over = await turns.take(gate);
+        if (check === null || gate === null) return send(request, null);
+        const mine = firsts.get(firstsKey(model, check));
+        const nothingCounted = mine?.together === true && (await stateNow())?.counts.unsent_streak === 0;
+        const over = nothingCounted && mine?.together === true ? (): void => undefined : await turns.take(gate);
         const once = Object.freeze({ ...request, undeliveredOnce: true as const });
         try {
           const writersModel = subjectOf(check.writerRef).model;
           const ownWords = model === writersModel;
           const last = ownWords ? check.writerIsLast || ![...models].some((other) => other !== model && !out(other)) : out(writersModel);
-          return await (last ? byTheLastLeft(once) : withSomebodyBehind(once, ownWords));
+          return await (last ? byTheLastLeft(once, check) : withSomebodyBehind(once, check, ownWords));
         } finally {
           over();
         }
@@ -178,9 +212,31 @@ export function createOwnCompanyChecks(input: Readonly<{
     };
     const inTurn = (providerRef: string, provider: ProviderGateway): ProviderGateway => Object.freeze({
       call: async (request: ProviderCallRequest): Promise<ProviderCallResult> => {
-        const { gate } = subjectOf(providerRef);
-        if (gate !== null && checkOf(request) !== null) await turns.free(gate);
-        return provider.call(request);
+        const { model, gate } = subjectOf(providerRef);
+        const check = checkOf(request);
+        if (gate === null || check === null) return provider.call(request);
+        const key = firstsKey(model, check);
+        const mine: FirstAlone = firsts.get(key) ?? { wanted: 0, together: false, first: null, release: () => undefined };
+        firsts.set(key, mine);
+        mine.wanted += 1;
+        try {
+          // One that is not to be sent any more need not wait: `guarded` refuses it.
+          while (!mine.together && mine.first !== null && !out(model)) await mine.first;
+          if (mine.together || mine.first !== null) return await provider.call(request);
+          let release = (): void => undefined;
+          const first = new Promise<void>((resolve) => { release = resolve; });
+          mine.first = first;
+          mine.release = release;
+          try {
+            return await provider.call(request);
+          } finally {
+            if (mine.first === first) mine.first = null;
+            release();
+          }
+        } finally {
+          mine.wanted -= 1;
+          if (mine.wanted === 0) firsts.delete(key);
+        }
       }
     });
     return Object.freeze({ passedOver, guarded, inTurn });

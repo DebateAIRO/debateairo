@@ -75,7 +75,7 @@ export function gateTakesCalls(gate: string, state: PreviewGateState | null): bo
 }
 
 /** Turns by gate: a call takes one before it leaves, and holds the next one back until it ended or `OTHER_COMPANY_TURN_MS` passed. */
-export function callTurns(): Readonly<{ free(gate: string): Promise<void>; take(gate: string): Promise<() => void> }> {
+export function callTurns(): Readonly<{ turnMs: number; free(gate: string): Promise<void>; take(gate: string): Promise<() => void> }> {
   const turns = new Map<string, Promise<void>>();
   const free = async (gate: string): Promise<void> => { while (turns.has(gate)) await turns.get(gate); };
   const take = async (gate: string): Promise<() => void> => {
@@ -91,7 +91,7 @@ export function callTurns(): Readonly<{ free(gate: string): Promise<void>; take(
     const held = setTimeout(over, OTHER_COMPANY_TURN_MS);
     return over;
   };
-  return Object.freeze({ free, take });
+  return Object.freeze({ turnMs: OTHER_COMPANY_TURN_MS, free, take });
 }
 
 export function createOtherCompanyCheckers(input: Readonly<{

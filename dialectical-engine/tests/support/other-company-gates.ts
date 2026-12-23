@@ -61,6 +61,8 @@ export function realGates() {
     async alreadyAt(gate: RealGate, model: string, count: number): Promise<void> {
       for (let one = 0; one < count; one += 1) await ask({ op: "call", gate, at: at(), reached: false, model });
     },
+    /** Calls under way at once when their company went away: none of them reaches it. The gate's refusal of each. */
+    lostTogether: async (gate: RealGate, models: readonly string[]) => await ask({ op: "together", gate, at: at(), models }) as readonly string[],
     readGate: async (gate: string): Promise<PreviewGateState> => {
       const state = parsePreviewGateState(await ask({ op: "state", gate, at: at() }));
       if (state === undefined) throw new Error("not a gate's state");

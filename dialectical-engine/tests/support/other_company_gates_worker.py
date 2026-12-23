@@ -1,7 +1,8 @@
 """Real spending gates (packages/providers/ops/preview_budget_authority.py) for a test in TypeScript (other-company-gates.ts): one JSON question a line, one
 JSON answer a line. {"op":"call","gate":g,"at":ms,"reached":b,"model":m}: one call through the gate, answered by its vendor or never
 reaching it; the answer is "ANSWERED" or the gate's refusal. {"op":"state","gate":g,"at":ms}: the gate's own /state answer, reused for a
-second as its server does. {"op":"figures","gate":g}: its state, reason and count now. `at`: milliseconds since the start.
+second as its server does. {"op":"together","gate":g,"at":ms,"models":[m]}: these calls under way at once, none reaching the vendor; the
+answer is the gate's refusals, one a call. {"op":"figures","gate":g}: its state, reason and count now. `at`: milliseconds since the start.
 
 Offline only: temporary directories, made-up caps and keys, a fake dispatch function; nothing is sent.
 """
@@ -45,6 +46,25 @@ class Served:
         except self.bridge.helper.SafetyError as refusal:
             return str(refusal)
 
+    def lost_together(self, models):
+        """Each call is reserved while the ones before it are under way; then they fail, a moment apart."""
+        said = []
+
+        def unreached(_sent, _key):
+            self.gate.clock.moment += timedelta(milliseconds=5)
+            if models[1:]:
+                said.extend(self.lost_together(models[1:]))
+            self.gate.clock.moment += timedelta(milliseconds=5)
+            raise self.bridge.helper.RequestNotSent('request_not_sent')
+        self.calls += 1
+        try:
+            self.bridge.execute_request(
+                self.gate.private, self.gate.go_path, self.envelope_of(models[0], 'op-%d' % self.calls), peer_uid=PEER, slots=self.gate.slots,
+                dispatch=unreached, key_loader=lambda _private: self.key, host=HOST, platform='linux', now=self.gate.clock, slot_wait=0.2)
+        except self.bridge.helper.SafetyError as refusal:
+            said.append(str(refusal))
+        return said
+
 
 GATES = {'anthropic': Served(anthropic.bridge, anthropic.KEY, lambda model, op: anthropic.envelope(anthropic.request(model=model), op),
                              lambda model: anthropic.message(model=model), provider='anthropic', enabled_models=[anthropic.HAIKU]),
@@ -58,6 +78,8 @@ try:
             served.at(asked['at'])
         if asked['op'] == 'call':
             answer = served.call(asked['reached'], asked['model'])
+        elif asked['op'] == 'together':
+            answer = served.lost_together(asked['models'])
         elif asked['op'] == 'state':
             answer = served.state({'scope_id': SCOPE}, PEER)
         else:
