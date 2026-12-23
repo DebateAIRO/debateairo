@@ -5307,6 +5307,53 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     }
   });
 
+  it("chains Deletes by debate 0277 after 0276 as an outside-transaction step of one concurrent index that keeps 0130's verifier, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // Found by name, so a later step leaves this test as it is; while it is the chain head it also pins the list's end and the
+    // step-before pointer, below.
+    const at = names.indexOf("0277_private_erasure_audit_binding_run.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0276_before_start_link.sql", "0277_private_erasure_audit_binding_run.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: true,
+      concurrentIndex: { schema: "identity", table: "private_erasure_audit_binding", name: "private_erasure_audit_binding_run" } });
+    expect(step.sql.split("\n").filter((line) => line.trim() !== "" && !line.startsWith("--"))).toEqual([
+      "CREATE INDEX CONCURRENTLY IF NOT EXISTS private_erasure_audit_binding_run ON identity.private_erasure_audit_binding (run_id);"]);
+    expect(JSON.parse((await bytesOf("lineage/private-erasure-audit-binding-run-forward0277.json")).toString("utf8"))).toEqual({
+      version: "private-erasure-audit-binding-run-forward0277-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0276_before_start_link.sql", manifestSha256: sha256(await bytesOf("lineage/before-start-link-forward0276.json")),
+        verifierSha256: previous.verifierSha256 },
+      migration: { name: "0277_private_erasure_audit_binding_run.sql", sha256: sha256(await bytesOf("0277_private_erasure_audit_binding_run.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) }
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/private-erasure-audit-binding-run-forward0277.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.verifierSha256).toBe(previous.verifierSha256);
+    expect(step.replayVerifierSql).toBeUndefined();
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    const loader = await readFile(new URL("migration-forward0277.ts", DB_SOURCE), "utf8");
+    for (const needle of ["name:'0277_private_erasure_audit_binding_run.sql'", "previous:'0276_before_start_link.sql'", "refusal:'MIGRATION_FORWARD0277_'",
+      "schema:'identity',table:'private_erasure_audit_binding',index:'private_erasure_audit_binding_run'", "loadConcurrentIndexStep"]) expect(loader, needle).toContain(needle);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## Deletes by debate (0277)"));
+    expect(section.startsWith("## Deletes by debate (0277)")).toBe(true);
+    for (const needle of ["0276", "0277_private_erasure_audit_binding_run.sql", "private-erasure-audit-binding-run-forward0277.json",
+      "packages/db/src/migration-forward0277.ts", "packages/db/src/migration-forward-concurrent-index.ts", "MIGRATION_FORWARD0277_",
+      "`identity.private_erasure_audit_binding_run`", "-- n1: expand", "-- n1: outside-transaction", "-- n1: keeps-verifier", "replayVerifierSql",
+      "previous.manifestSha256", "migration.sha256", "MIGRATION_OUTSIDE_TRANSACTION_INDEX_INVALID", "verify-effective-capabilities-130.sql",
+      "renumber", "tests/integration/private-erasure-audit-binding-run-0277.test.ts"]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and Deletes by debate \(0277, below\) the one hundred and sixty-fifth[.,]/u);
+    // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
+    if (names.at(-1) === "0277_private_erasure_audit_binding_run.sql") {
+      expect(flat).toContain("(0277, below) the one hundred and sixty-fifth. A step is added");
+      for (const needle of ["(after 0277: 0277, `private-erasure-audit-binding-run-forward0277.json`, and", "0131 to 0277 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
   it("chains a private copy's material by review revision 0266 after 0265 as a drained step that keeps 0130's verifier, declares its two amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
