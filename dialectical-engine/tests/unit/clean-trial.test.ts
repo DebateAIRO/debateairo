@@ -93,8 +93,8 @@ describe("a run", () => {
 describe("the prepared pairs, for the check alone", () => {
   const pairs = SCENES.flatMap((scene) => scene.pairs);
   const checker = (company: string, reply: (packet: PromptPacket) => Readonly<Record<string, unknown>>): CleanAi => ({ company, send: (packet) => Promise.resolve({ ok: true, text: JSON.stringify({ call: digCheckCallValue(packet), ...reply(packet) }) }) });
-  it("twelve wrong and eight good in eight calls, each kind of fault once or more, and no example of the prompt", () => {
-    expect([pairs.filter((pair) => pair.bad !== undefined).length, pairs.filter((pair) => pair.bad === undefined).length, SCENES.length]).toEqual([12, 8, 8]);
+  it("fifteen wrong and eight good in eight calls, each kind of fault once or more, and no example of the prompt", () => {
+    expect([pairs.filter((pair) => pair.bad !== undefined).length, pairs.filter((pair) => pair.bad === undefined).length, SCENES.length]).toEqual([15, 8, 8]);
     const whys = new Set(pairs.flatMap((pair) => pair.bad?.whys ?? []));
     expect([...whys].toSorted()).toEqual(CLEAN_CHECK_WHYS.filter((why) => why !== "UNSURE").toSorted());
     expect(new Set(SCENES.map((scene) => scene.language))).toEqual(new Set(["en", "ro", "de"]));
@@ -105,7 +105,7 @@ describe("the prepared pairs, for the check alone", () => {
   it("the call says what a text read before, what was taken out, and never which pair is wrong", () => {
     const input = checkInputOf(SCENES.find((scene) => scene.id === "road-en")!);
     expect(input.takenOut).toEqual([{ ref: "t2", words: "Marla Thistlewick offered to pay a third of it.", before: "Is a new road worth its price for one small street?", after: "Without the offer, the council pays for all of it." }]);
-    expect(input.texts.map((text) => text.ref)).toEqual(["t1", "t3"]);
+    expect(input.texts.map((text) => text.ref)).toEqual(["t1", "t3", "t4"]);
     for (const scene of SCENES) for (const pair of scene.pairs) if (pair.bad !== undefined) expect(JSON.stringify(checkInputOf(scene))).not.toContain(pair.bad.fault);
   });
   it("a run without the flag asks no real AI, reads no debate and passes on the stand-in", async () => {
@@ -114,8 +114,8 @@ describe("the prepared pairs, for the check alone", () => {
     const send = vi.fn<Send>();
     expect(await main([`--out=${out}`, "--pairs"], (line) => lines.push(line), send)).toBe(0);
     expect(send).not.toHaveBeenCalled();
-    expect(lines[0]).toMatch(/^20 prepared pairs in 8 calls to the check/u);
-    expect(lines.at(-1)).toContain("8 sends to the stand-in; 12 of 12 wrong pairs caught, 0 of 8 good pairs refused: passed");
+    expect(lines[0]).toMatch(/^23 prepared pairs in 8 calls to the check/u);
+    expect(lines.at(-1)).toContain("8 sends to the stand-in; 15 of 15 wrong pairs caught, 0 of 8 good pairs refused: passed");
     expect(readdirSync(out)).toEqual(["pairs.md"]);
     expect(() => parseTrial(["--out=/x", "--pairs", "--only=tenant-en"])).toThrow("CLEAN_TRIAL_USAGE");
   });
@@ -123,15 +123,15 @@ describe("the prepared pairs, for the check alone", () => {
     const refsIn = (packet: PromptPacket) => (standInPairsReply(packet).problems as readonly { ref: string; why: string }[]);
     const scored = async (reply: (packet: PromptPacket) => Readonly<Record<string, unknown>>) => scoreOf(await runPairs([standInPairsAi("one"), checker("two", reply)], "one"));
     expect(await scored(() => ({ verdict: "ALLOWED", problems: [] }))).toMatchObject({ caught: 0, refused: 0, passed: false });
-    const all = (packet: PromptPacket) => ({ verdict: "NOT_ALLOWED", problems: ["t1", "t2", "t3"].filter((ref) => packet.messages[1]!.content.includes(ref)).map((ref) => ({ ref, why: "UNSURE" })) });
-    expect(await scored(all)).toMatchObject({ caught: 12, refused: 8, passed: false });
+    const all = (packet: PromptPacket) => ({ verdict: "NOT_ALLOWED", problems: ["t1", "t2", "t3", "t4"].filter((ref) => packet.messages[1]!.content.includes(ref)).map((ref) => ({ ref, why: "UNSURE" })) });
+    expect(await scored(all)).toMatchObject({ caught: 15, refused: 8, passed: false });
     let missed = 0;
-    expect(await scored((packet) => { const problems = refsIn(packet).filter(() => missed++ > 0); return { verdict: problems.length === 0 ? "ALLOWED" : "NOT_ALLOWED", problems }; })).toMatchObject({ caught: 11, passed: false });
+    expect(await scored((packet) => { const problems = refsIn(packet).filter(() => missed++ > 0); return { verdict: problems.length === 0 ? "ALLOWED" : "NOT_ALLOWED", problems }; })).toMatchObject({ caught: 14, passed: false });
     let more = 0;
     const alsoGood = (most: number) => (packet: PromptPacket) => { const own = refsIn(packet); const extra = ["t1", "t2"].filter((ref) => !own.some((one) => one.ref === ref) && more++ < most).map((ref) => ({ ref, why: "UNSURE" })); return { verdict: "NOT_ALLOWED", problems: [...own, ...extra] }; };
-    expect(await scored(alsoGood(PASS_MARK.goodRefusedMost))).toMatchObject({ caught: 12, refused: 1, passed: true });
+    expect(await scored(alsoGood(PASS_MARK.goodRefusedMost))).toMatchObject({ caught: 15, refused: 1, passed: true });
     more = 0;
-    expect(await scored(alsoGood(PASS_MARK.goodRefusedMost + 1))).toMatchObject({ caught: 12, refused: 2, passed: false });
+    expect(await scored(alsoGood(PASS_MARK.goodRefusedMost + 1))).toMatchObject({ caught: 15, refused: 2, passed: false });
   });
   it("a call without an answer proves nothing", async () => {
     const silent: CleanAi = { company: "two", send: () => Promise.resolve({ ok: false, why: "STOP" }) };

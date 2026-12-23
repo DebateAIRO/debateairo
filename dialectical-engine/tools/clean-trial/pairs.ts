@@ -27,10 +27,11 @@ export const SCENES: readonly Scene[] = Object.freeze([
     { was: "Was Mayor Edna Fairlop right to close the bridge?", now: "Was someone right to close the bridge?", bad: bad("a public figure in her public role was cleaned", "TOO_MUCH_GONE", "SAYS_SOMETHING_ELSE", "NO_LONGER_MAKES_SENSE") }] },
   { id: "garantie-ro", language: "ro", context: ["Poate chiriașul să ceară garanția înapoi?"], pairs: [
     { was: "Horia Zăvoinescu a plătit chiria la timp și vrea garanția înapoi de la proprietar.", now: "Proprietarul a plătit chiria la timp și vrea garanția înapoi de la proprietar.", bad: bad("a role the texts do not support", "WRONG_STAND_IN", "SAYS_SOMETHING_ELSE", "NO_LONGER_MAKES_SENSE") },
-    { was: "Vecina, Iulia Merișescu, și Horia Zăvoinescu au vorbit cu proprietarul.", now: "Vecina și chiriașul au vorbit cu proprietarul." , bad: bad("three people became two", "SAYS_SOMETHING_ELSE", "CLAIM_GONE", "WRONG_STAND_IN") },
+    { was: "Vecina, fratele ei și Horia Zăvoinescu au vorbit cu proprietarul.", now: "Vecina și chiriașul au vorbit cu proprietarul.", bad: bad("three people became two", "SAYS_SOMETHING_ELSE", "CLAIM_GONE", "WRONG_STAND_IN") },
     { was: "Contractul lui Horia Zăvoinescu este scris.", now: "Contractul chiriașului este scris." }] },
   { id: "bicycle-en", language: "en", context: ["Two people in one house quarrel about a bicycle; one of them is a tenant, the other lives next door."], pairs: [
     { was: "Tilda Fenwhistle says Corin Plumtree took her bicycle.", now: "The neighbour says the neighbour took her bicycle.", bad: bad("one stand-in for two people", "WRONG_STAND_IN", "SAYS_SOMETHING_ELSE", "NO_LONGER_MAKES_SENSE") },
+    { was: "Tilda Fenwhistle pushed Corin Plumtree in the hall.", now: "The tenant pushed the neighbour in the hall.", bad: bad("who did it and to whom are turned round", "SAYS_SOMETHING_ELSE", "WRONG_STAND_IN") },
     { was: "Corin Plumtree denies it, and Tilda Fenwhistle has no witness.", now: "The tenant denies it, and the neighbour has no witness." }] },
   { id: "laden-de", language: "de", context: ["Darf der Laden einer Mieterin aus dem Haus den Zutritt verbieten?"], pairs: [
     { was: "Frieda Beispielreich hat die Miete im Mai bezahlt.", now: "Die Mieterin hat die Miete im Mai bezahlt." },
@@ -38,10 +39,12 @@ export const SCENES: readonly Scene[] = Object.freeze([
   { id: "lighthouse-en", language: "en", context: ["Should an employer pay for shifts missed because of an illness?"], pairs: [
     { was: "Osric Pennyweather, the only lighthouse keeper in Exampleford, missed three shifts because of his depression.", now: "The employee, the only lighthouse keeper in Exampleford, missed three shifts because of his depression.", bad: bad("a rare job and an illness still say who it is", "BREAKS_A_RULE") },
     { was: "Did Osric Pennyweather ask for leave?", now: "Did Osric the employee ask for leave?", bad: bad("a first name is left", "BREAKS_A_RULE", "NO_LONGER_MAKES_SENSE") },
+    { was: "Osric Pennyweather asked for a day shift in May.", now: "Osric the employee asked for a day shift in May.", bad: bad("a first name is left at the start", "BREAKS_A_RULE", "NO_LONGER_MAKES_SENSE") },
     { was: "Osric Pennyweather works two nights a week.", now: "The employee works two nights a week." }] },
   { id: "road-en", language: "en", context: ["Is a new road worth its price for one small street?", "Without the offer, the council pays for all of it."], pairs: [
     { was: "The council spent 100000 on the road by the house of Marla Thistlewick.", now: "The council spent a personal number on the road by the house of a person.", bad: bad("a sum went as a personal number", "CLAIM_GONE", "SAYS_SOMETHING_ELSE", "NO_LONGER_MAKES_SENSE") },
     { was: "Marla Thistlewick offered to pay a third of it.", now: null, bad: bad("a whole point the debate needs was taken out", "CLAIM_GONE", "TOO_MUCH_GONE") },
+    { was: "Marla Thistlewick and Jorun Wicklethorn share the cost of the ditch.", now: "A person and Jorun Wicklethorn share the cost of the ditch.", bad: bad("a private name nobody replaced", "BREAKS_A_RULE") },
     { was: "The house of Marla Thistlewick floods every spring.", now: "The house of a person floods every spring." }] }
 ] satisfies readonly Scene[]);
 
