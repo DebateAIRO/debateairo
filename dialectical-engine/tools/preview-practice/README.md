@@ -1554,7 +1554,8 @@ shape file above does (every version this release publishes gets the same values
 On Free nobody looks for faults in the answer (its count is 0); on `premium:5` three AIs do. The report's `endGame` block
 (report.md "The answer the person asked for") tells in counts what was written, never its words. When an ordinary answer
 came instead, the run is not proven: `SHAPE_NOT_EXERCISED:END_GAME_NOT_WRITTEN` (`…:END_GAME_UNREAD` when it could not be
-read). A new call the practice has no name for stands in the report as always (`unmappedCallSites`).
+read). A new AI call the practice has no name for stands in the report as always
+(`unmappedCallSites`); a new, unknown member in a served answer is not looked for.
 
 On the hosted preview each debate here needs `--hosted-billing '<the same JSON the plan will get>'` beside
 `--register-next`, as the commands above give it (`"$HB"`, S-3b's copy; without it the practice refuses

@@ -36,7 +36,7 @@ export type PracticeEndGameBlock = Readonly<{
 /** Reads the first answer's end game, the attackers its receipt names and their calls. Not written: every count of the text is 0. */
 export async function readPracticeEndGame(pool: Pool, runId: string): Promise<PracticeEndGameBlock> {
   const receipt = (await pool.query<{ envelope_basis: { shape?: { end_game_attackers?: unknown } } | null }>(
-    "SELECT depth_params, envelope_basis FROM core.run WHERE run_id=$1", [runId])).rows[0]?.envelope_basis?.shape?.end_game_attackers;
+    "SELECT envelope_basis FROM core.run WHERE run_id=$1", [runId])).rows[0]?.envelope_basis?.shape?.end_game_attackers;
   const answered = (await readPracticeLedgerCalls(pool, runId, "")).filter((call) => call.outcome === "OK")
     .map((call) => structureRepairOriginalKey(call.callSiteKey)).filter((key) => key.startsWith(END_GAME_ATTACK_PREFIX));
   const endGame = await new PostgresPathResultsRepository(pool).readEndGame(runId, "first");

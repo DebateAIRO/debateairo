@@ -118,7 +118,7 @@ vi.mock("../../tools/preview-practice/practice-throwaway-db.js", () => ({
         }
         // Task 91e: the debate's panel, its receipt and its stored set, as the practice reads them after the debate.
         if (text.includes("SELECT discovered_panel FROM core.run")) return { rows: [{ discovered_panel: seen.panel }] };
-        if (text.includes("SELECT depth_params, envelope_basis FROM core.run")) {
+        if (/SELECT (?:depth_params, )?envelope_basis FROM core\.run/u.test(text)) {
           return { rows: seen.basis === null ? [] : [{ depth_params: { depth: 1 }, envelope_basis: seen.basis }] };
         }
         if (text.includes("core.start_path_set")) return { rows: seen.pathSet };
