@@ -629,6 +629,7 @@ apps/ui/app/public/debate/[id]/CouldNotLoad.tsx
 apps/ui/app/public/debate/[id]/MadeByNewerRelease.tsx
 apps/ui/app/public/debate/[id]/PublicDebatePageClient.tsx
 apps/ui/app/public/debate/[id]/PublicPageNote.tsx
+apps/ui/app/public/debate/[id]/UnderReviewNote.tsx
 apps/ui/app/public/debate/[id]/loading.tsx
 apps/ui/app/public/debate/[id]/page.tsx
 apps/ui/app/public/debate/[id]/private-copy/PrivateCopyPageClient.tsx
@@ -1291,6 +1292,7 @@ apps/ui/lib/v4/finishedMail.ts
 apps/ui/lib/v4/foldMove.ts
 apps/ui/lib/v4/highlight.ts
 apps/ui/lib/v4/homeList.ts
+apps/ui/lib/v4/keptPage.ts
 apps/ui/lib/v4/liveLine.ts
 apps/ui/lib/v4/liveReading.ts
 apps/ui/lib/v4/liveTokenHeader.ts

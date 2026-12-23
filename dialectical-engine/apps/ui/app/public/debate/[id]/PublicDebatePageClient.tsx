@@ -30,6 +30,7 @@ import { usePublicPageLive } from "@/lib/v4/usePublicPageLive";
 import { useWordsKept } from "@/lib/v4/wordsInBoxes";
 import { V4WordsKept } from "@/components/v4/V4WordsKept";
 import { takeRetried } from "./CouldNotLoad";
+import LoadingPublicDebate from "./loading";
 import { PublicPageNote } from "./PublicPageNote";
 
 /*
@@ -120,7 +121,7 @@ function PublicDebatePage({ debate: drawn, liveToken, wordsKept, locale, storyLo
   // What says that this page is out of date (a refused dig, a change someone else made) reads the debate again and draws it in place.
   const page = useReadPublicPageAgain(drawn, wordsKept.keep);
   const { debate, gone } = page;
-  const { readAgain, showNow } = usePublicPageLive(page, liveToken, useLookAtPublicSession());
+  const { readAgain, showNow, first, tryAgain } = usePublicPageLive(page, liveToken, useLookAtPublicSession());
   const fieldWrittenIn = useFieldWrittenIn();
   // The reader's own report hid the debate: the same as a refusal that says it is under review, and the report's answer is said here.
   const [reportHidIt, setReportHidIt] = useState(false);
@@ -129,7 +130,6 @@ function PublicDebatePage({ debate: drawn, liveToken, wordsKept, locale, storyLo
     void readAgain({ cause: "PUBLIC_DIG_UNDER_REVIEW" }, null);
   }, [readAgain]);
   const { words, ownOnly } = wordsKept;
-  const kept = <V4WordsKept typed={words} onClose={wordsKept.forget} catalog={v4Catalog} />;
   // The box they were typed in went from under the person's eyes: they are taken to where their words are now.
   useEffect(() => {
     if (wordsKept.words.length === 0) return undefined;
@@ -152,8 +152,17 @@ function PublicDebatePage({ debate: drawn, liveToken, wordsKept, locale, storyLo
     before.current = gone;
     // Back after a review: what the person's own report said of it is over.
     if (gone === null) setReportHidIt(false);
-    if (focusIsLost()) document.getElementById("page-content")?.focus();
+    // Someone at their kept words keeps their place in them; the box is the same one before and after.
+    const box = document.querySelector("[data-words-kept]");
+    if (box !== null && (box.contains(document.activeElement) || box.contains(document.getSelection()?.anchorNode ?? null))) box.scrollIntoView?.({ block: "nearest" });
+    else if (focusIsLost()) document.getElementById("page-content")?.focus();
   }, [gone]);
+  // The page comes after "couldn't load", which went with its button.
+  const firstBefore = useRef(first);
+  useEffect(() => {
+    if (firstBefore.current === "FAILED" && first === null && focusIsLost()) document.getElementById("page-content")?.focus();
+    firstBefore.current = first;
+  }, [first]);
   // Decision 13: the first author's account is gone: the name went, and the page says so in its own words.
   const author = debate.author_name_gone === true ? t(v4Catalog, "v4.public.aContributor") : debate.author_pseudonym;
   // Keyboard audit 2026-11-12: brought by "Try again" on the couldn't-load note, which went with the note: focus goes to
@@ -178,24 +187,20 @@ function PublicDebatePage({ debate: drawn, liveToken, wordsKept, locale, storyLo
   const ownRunId = ownRead.runId;
   // One lane for the head's report button and the body's presses (PublicDebateOverview's own provider then adds nothing).
   // The debate went from the page: nothing of it stays on screen; the lane stays, so the site's note keeps the reason and the typed words.
-  if (gone !== null) {
-    return (
-      <V4PublicLaneProvider debate={debate} lane={lane} gone>
-        <PublicPageNote kind={gone === "UNDER_REVIEW" ? "under-review" : "no-longer-public"} v4Catalog={v4Catalog} signedIn={signedIn === true}
-          line={t(v4Catalog, gone === "UNDER_REVIEW" ? "v4.public.underReview" : "v4.public.refusal.notPublic")}
-          after={<>{reportHidIt && gone === "UNDER_REVIEW" ? <V4ReportHidIt catalog={v4Catalog} /> : null}{kept}</>} />
-      </V4PublicLaneProvider>
-    );
-  }
-  return (
-    <V4PublicLaneProvider debate={debate} lane={lane} pageLine={showNow === null ? null : <V4PageChangedLine showNow={showNow} field={fieldWrittenIn} catalog={v4Catalog} />}>
+  // The words the person typed stand between the two, one place in the tree for both: a debate that goes or comes back does not take them out
+  // of the person's hands.
+  const note = gone === null ? null : (
+    <PublicPageNote kind={gone === "UNDER_REVIEW" ? "under-review" : "no-longer-public"} v4Catalog={v4Catalog} signedIn={signedIn === true}
+      line={t(v4Catalog, gone === "UNDER_REVIEW" ? "v4.public.underReview" : "v4.public.refusal.notPublic")}
+      after={reportHidIt && gone === "UNDER_REVIEW" ? <V4ReportHidIt catalog={v4Catalog} /> : null} />
+  );
+  const body = gone !== null ? null : (
       <ReadPageAgainContext.Provider value={readAgain}>
       <PublicReportHidItContext.Provider value={onReportHidIt}>
       {/* The layout already holds the one <main>; the top bar above it shows the quota ring to a signed-in reader, as on every page. */}
       <div className="main wide" data-public-page id="page-content" tabIndex={-1}>
         <div className="pd-wrap">
           <div className="stack g16">
-            {kept}
             {/* The debate's head, the same at the owner's own address (components/v4/V4DebateHead.tsx). */}
             <V4DebateHead
               question={debate.question}
@@ -245,7 +250,24 @@ function PublicDebatePage({ debate: drawn, liveToken, wordsKept, locale, storyLo
       </div>
       </PublicReportHidItContext.Provider>
       </ReadPageAgainContext.Provider>
-    </V4PublicLaneProvider>
+  );
+  return (
+    <>
+      {first === "READING" ? <div className="pd-first"><LoadingPublicDebate /></div> : null}
+      {first === "FAILED" ? (
+        <PublicPageNote kind="could-not-load" v4Catalog={v4Catalog} line={t(v4Catalog, "v4.public.couldNotLoad")} signedIn={signedIn === true} waysOn={false}
+          retry={<button type="button" className="btn" data-public-retry="" onClick={tryAgain}>{t(v4Catalog, "v4.common.retry")}</button>} />
+      ) : null}
+      {/* Until it has been read again it is there but not seen, so that the reading place, and what stands in its boxes, are kept. */}
+      <div style={{ display: first === "FAILED" ? "none" : "contents", ...(first === "READING" ? { visibility: "hidden" } : {}) }}>
+        <V4PublicLaneProvider debate={debate} lane={lane} gone={gone !== null}
+          pageLine={showNow === null || gone !== null ? null : <V4PageChangedLine showNow={showNow} field={fieldWrittenIn} catalog={v4Catalog} />}>
+          {note}
+          <div className={gone === null ? "pd-kept" : "pd-kept narrow"}><V4WordsKept typed={words} onClose={wordsKept.forget} catalog={v4Catalog} /></div>
+          {body}
+        </V4PublicLaneProvider>
+      </div>
+    </>
   );
 }
 

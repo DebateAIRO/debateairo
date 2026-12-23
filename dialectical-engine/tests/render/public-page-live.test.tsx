@@ -20,6 +20,7 @@ const lane = vi.hoisted(() => ({
   readSession: vi.fn(),
   readOwnPublicDebate: vi.fn(),
   submit: vi.fn(),
+  refresh: vi.fn(),
   /** Every read made with the person's session, by name. */
   own: [] as string[]
 }));
@@ -38,7 +39,7 @@ const client = vi.hoisted(() => {
     saveReadingLevel: async () => ({ reading_level: "plain" })
   };
 });
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: () => lane.refresh() }) }));
 vi.mock("@/components/support/SupportWidget", () => ({ SupportWidget: () => null }));
 vi.mock("@/lib/contractClient", async (original) => ({ ...await original<Record<string, unknown>>(), contractClient: client, validateSession: () => client.readSession() }));
 vi.mock("@/lib/v4/useV4Ask", () => ({
@@ -47,9 +48,11 @@ vi.mock("@/lib/v4/useV4Ask", () => ({
 }));
 
 import { PublicDebatePageClient } from "../../apps/ui/app/public/debate/[id]/PublicDebatePageClient.js";
+import { UnderReviewNote } from "../../apps/ui/app/public/debate/[id]/UnderReviewNote.js";
 import { announceSessionChange, installSessionChangeReceiver } from "../../apps/ui/components/support/sessionChange.js";
 import { HIDDEN_CLOSE_MS, LINGER_MS, LOOK_EVERY_MS, RETURN_LONGEST_MS, SETTLE_MS, SILENT_DEAD_MS, TELL_GAP_MS } from "../../apps/ui/lib/v4/liveLine.js";
 import { addDig, addRefusedDig, DIG_UNDO_MS, readDigUndo, resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
+import { resetKeptPages } from "../../apps/ui/lib/v4/keptPage.js";
 import { publicDigRound, rememberPublicDig, resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
 import * as readingPlace from "../../apps/ui/lib/v4/readingPlace.js";
 import { STILL_HERE_MS } from "../../apps/ui/lib/v4/useOncePersonActs.js";
@@ -80,10 +83,10 @@ let serverHolds: PublicDebate;
 
 const pass = async (ms: number): Promise<void> => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
 const flush = async (): Promise<void> => { for (let i = 0; i < 6; i += 1) await pass(0); };
-async function mount(token = server.publicToken(PUBLIC_REF)): Promise<void> {
+async function mount(token = server.publicToken(PUBLIC_REF), drawn = page()): Promise<void> {
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
-  await act(async () => root!.render(<PublicDebatePageClient debate={page()} liveToken={token} locale="en" storyLocale="en" storyCatalog={publicEnglish}
+  await act(async () => root!.render(<PublicDebatePageClient debate={drawn} liveToken={token} locale="en" storyLocale="en" storyCatalog={publicEnglish}
     publicCatalog={publicEnglish} homeCatalog={homeEnglish} chromeCatalog={chromeEnglish} v4Catalog={V4} newDebateCatalog={{}} />));
   await pass(SETTLE_MS);
   await flush();
@@ -148,6 +151,8 @@ beforeEach(() => {
   serverHolds = page();
   resetDigUndo();
   resetPublicDigs();
+  resetKeptPages();
+  lane.refresh.mockReset();
   lane.own = [];
   lane.readPublicDebate.mockReset().mockImplementation(async () => structuredClone(serverHolds));
   lane.readOwnPublicDebate.mockReset().mockImplementation(async () => ({ run_id: null }));
@@ -616,6 +621,323 @@ describe("a debate that comes back after its review", () => {
     await leaves("NOT_PUBLIC");
     await pass(LINGER_MS + SETTLE_MS);
     expect(server.openLines).toBe(0);
+  });
+});
+
+describe("a page the router kept, on the screen again by Back", () => {
+  let drawn: PublicDebate;
+  let token: string | null;
+  beforeEach(() => {
+    drawn = page();
+    token = server.publicToken(PUBLIC_REF);
+  });
+  const leave = async (): Promise<void> => {
+    await act(async () => root!.unmount());
+    host.remove();
+  };
+  /** What a person sees of the page: nothing that is hidden. */
+  const seen = (): string => (host.querySelector<HTMLElement>("[style*='visibility: hidden'], [style*='display: none']") === null ? onScreen() : "");
+  /** The page is on the screen before anything it asks for has answered. */
+  const back = async (answer?: Promise<PublicDebate>): Promise<void> => {
+    if (answer !== undefined) lane.readPublicDebate.mockImplementation(() => answer);
+    await mount(token, drawn);
+  };
+  const waiting = (): Readonly<{ answer: Promise<PublicDebate>; says: (debate: PublicDebate) => Promise<void>; fails: (why: unknown) => Promise<void> }> => {
+    const { promise, resolve, reject } = Promise.withResolvers<PublicDebate>();
+    return { answer: promise, says: async (debate) => { resolve(debate); await flush(); }, fails: async (why) => { reject(why); await flush(); } };
+  };
+  const outline = (): Element | null => host.querySelector("[data-public-loading]");
+  const note = (): string | null => host.querySelector("[data-public-note]")?.getAttribute("data-public-note") ?? null;
+
+  it.each([["UNDER_REVIEW", "under-review"], ["NOT_PUBLIC", "no-longer-public"]] as const)("a debate it had seen go (%s) is gone from the first moment, and read once", async (why, kind) => {
+    await mount(token, drawn);
+    await leaves(why);
+    await leave();
+    const reads = lane.readPublicDebate.mock.calls.length;
+    const read = waiting();
+    await back(read.answer);
+    expect(note()).toBe(kind);
+    expect(onScreen()).not.toContain(drawn.question);
+    expect(lane.readPublicDebate).toHaveBeenCalledTimes(reads + 1);
+    await read.fails(why === "UNDER_REVIEW" ? gone(410, "DEBATE_UNDER_REVIEW") : gone(404, "DEBATE_NOT_FOUND"));
+    expect(note()).toBe(kind);
+    expect(onScreen()).not.toContain(drawn.question);
+  });
+
+  it("the same while there is no line, which would have told the page a minute later", async () => {
+    await mount(token, drawn);
+    await leaves();
+    server.mode = "OLD";
+    server.closeAll();
+    await pass(RETURN_LONGEST_MS);
+    await leave();
+    await back();
+    expect(note()).toBe("under-review");
+    expect(onScreen()).not.toContain(drawn.question);
+  });
+
+  it("a review that ended meanwhile: the debate is back with that one read, and is then remembered as there", async () => {
+    await mount(token, drawn);
+    await leaves();
+    await leave();
+    await back(Promise.resolve(page(NEW)));
+    expect(title()).toBe(NEW);
+    await leave();
+    const read = waiting();
+    await back(read.answer);
+    expect(note()).toBeNull();
+    expect(outline()).not.toBeNull();
+    await read.says(page(NEW));
+    expect(seen()).toContain(NEW);
+  });
+
+  it("a debate hidden while the person was elsewhere: nothing of it is seen before the read says so", async () => {
+    await mount(token, drawn);
+    expect(seen()).toContain(drawn.question);
+    await leave();
+    const read = waiting();
+    await back(read.answer);
+    expect(seen()).toBe("");
+    expect(outline()).not.toBeNull();
+    await read.fails(gone(410, "DEBATE_UNDER_REVIEW"));
+    expect(note()).toBe("under-review");
+    expect(seen()).toContain(V4["v4.public.underReview"]);
+    expect(onScreen()).not.toContain(drawn.question);
+    expect(outline()).toBeNull();
+  });
+
+  it("a debate that is there: seen as soon as it is read, in its newest version", async () => {
+    await mount(token, drawn);
+    await leave();
+    const read = waiting();
+    await back(read.answer);
+    await read.says(page(NEW));
+    expect(outline()).toBeNull();
+    expect(seen()).toContain(NEW);
+    expect(host.querySelector("#page-content")).toBe(host.querySelector("[data-public-page]"));
+  });
+
+  it("a read that does not come through shows nothing of it and says so; \"Try again\" and time both ask again", async () => {
+    await mount(token, drawn);
+    await leave();
+    lane.readPublicDebate.mockImplementation(async () => { throw new ContractHttpError("SERVER_FAILURE", 503, "x"); });
+    await back();
+    expect(note()).toBe("could-not-load");
+    expect(host.querySelector("[data-public-note]")!.textContent).toContain(V4["v4.public.couldNotLoad"]);
+    expect(seen()).toBe("");
+    const reads = lane.readPublicDebate.mock.calls.length;
+    await pass(2 * TELL_GAP_MS);
+    expect(lane.readPublicDebate.mock.calls.length).toBeGreaterThan(reads);
+    expect(note()).toBe("could-not-load");
+    lane.readPublicDebate.mockImplementation(async () => page(NEW));
+    const button = host.querySelector<HTMLButtonElement>("[data-public-retry]")!;
+    button.focus();
+    await click(button);
+    expect(note()).toBeNull();
+    expect(seen()).toContain(NEW);
+    expect(document.activeElement).toBe(host.querySelector("#page-content"));
+  });
+
+  it("a page the server draws anew is shown as it is, whatever was known of its debate", async () => {
+    await mount(token, drawn);
+    await leaves();
+    await leave();
+    lane.readPublicDebate.mockClear();
+    await mount();
+    expect(note()).toBeNull();
+    expect(seen()).toContain(drawn.question);
+    expect(lane.readPublicDebate).not.toHaveBeenCalled();
+  });
+
+  describe("put away and taken out by the browser itself", () => {
+    const fires = async (name: "pagehide" | "pageshow", persisted = true): Promise<void> => {
+      await act(async () => { window.dispatchEvent(Object.assign(new Event(name), { persisted })); });
+    };
+
+    it("nothing of the debate is seen from the moment it is put away until it is read; what stands in its boxes stays", async () => {
+      signIn("a", "ana");
+      await mount(token, drawn);
+      await openBox();
+      await write(view(), TYPED);
+      const field = view();
+      await fires("pagehide");
+      expect(seen()).toBe("");
+      const read = waiting();
+      lane.readPublicDebate.mockImplementation(() => read.answer);
+      await fires("pageshow");
+      await flush();
+      expect(seen()).toBe("");
+      await read.says(page());
+      expect(seen()).toContain(drawn.question);
+      expect(view()).toBe(field);
+      expect(field.value).toBe(TYPED);
+    });
+
+    it("a debate hidden meanwhile is gone, and never seen", async () => {
+      await mount(token, drawn);
+      await fires("pagehide");
+      lane.readPublicDebate.mockImplementation(async () => { throw gone(410, "DEBATE_UNDER_REVIEW"); });
+      await fires("pageshow");
+      await flush();
+      expect(note()).toBe("under-review");
+      expect(onScreen()).not.toContain(drawn.question);
+    });
+
+    it("an answer from before it was put away says nothing of now", async () => {
+      const [old, now] = [waiting(), waiting()];
+      await mount(token, drawn);
+      lane.readPublicDebate.mockImplementationOnce(() => old.answer).mockImplementation(() => now.answer);
+      await changed();
+      await fires("pagehide");
+      await fires("pageshow");
+      await old.says(page(NEW));
+      expect(seen()).toBe("");
+      await now.fails(gone(410, "DEBATE_UNDER_REVIEW"));
+      expect(note()).toBe("under-review");
+    });
+
+    it("a page that is left for good, or loaded, is not touched", async () => {
+      await mount(token, drawn);
+      await fires("pagehide", false);
+      await fires("pageshow", false);
+      expect(seen()).toContain(drawn.question);
+      expect(lane.readPublicDebate).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe("the words kept to copy, as their debate goes and comes back", () => {
+  beforeEach(() => signIn("a", "ana"));
+  const field = (): HTMLTextAreaElement => host.querySelector<HTMLTextAreaElement>("[data-words-kept] textarea")!;
+  const wordsBox = (): HTMLElement => host.querySelector<HTMLElement>("[data-words-kept]")!;
+  const returns = async (): Promise<void> => {
+    lane.readPublicDebate.mockImplementation(async () => structuredClone(serverHolds));
+    await changed();
+    await pass(TELL_GAP_MS);
+    expect(title()).toBe(NEW);
+  };
+  const scrolled = vi.fn();
+  beforeEach(async () => {
+    await mount();
+    await openBox();
+    await write(view(), TYPED);
+    await leaves();
+    Element.prototype.scrollIntoView = function (this: Element) { scrolled(this); };
+    scrolled.mockClear();
+  });
+  afterEach(() => { delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView; });
+
+  it("the box is the same one: the cursor and what is selected in it stay, and it is brought into view", async () => {
+    const [before, around] = [field(), wordsBox()];
+    before.focus();
+    before.setSelectionRange(2, 7);
+    await returns();
+    expect(field()).toBe(before);
+    expect(document.activeElement).toBe(before);
+    expect([before.selectionStart, before.selectionEnd]).toEqual([2, 7]);
+    // The map goes to the place in the address as it is drawn again; the box has the last word.
+    expect(scrolled.mock.lastCall).toEqual([around]);
+  });
+
+  it("text selected beside its fields counts as being in it", async () => {
+    (document.activeElement as HTMLElement).blur();
+    act(() => document.getSelection()!.selectAllChildren(wordsBox().querySelector("label")!));
+    await returns();
+    expect(scrolled.mock.lastCall).toEqual([wordsBox()]);
+    expect(document.activeElement).toBe(document.body);
+    document.getSelection()!.removeAllRanges();
+  });
+
+  it("someone who is not in it is not taken to it", async () => {
+    (document.activeElement as HTMLElement).blur();
+    document.getSelection()!.removeAllRanges();
+    await returns();
+    expect(kept()).toEqual([TYPED]);
+    expect(scrolled.mock.calls.flat()).not.toContain(wordsBox());
+  });
+});
+
+describe("focus, as a debate goes and comes back", () => {
+  it("that was on the part which went rests on the page that took its place, both ways", async () => {
+    await mount();
+    host.querySelector<HTMLElement>("[data-public-page] button")!.focus();
+    await leaves();
+    expect(document.activeElement).toBe(host.querySelector("[data-public-note='under-review']"));
+    const way = host.querySelector<HTMLElement>("[data-public-note] a")!;
+    way.focus();
+    lane.readPublicDebate.mockImplementation(async () => structuredClone(serverHolds));
+    await changed();
+    expect(title()).toBe(NEW);
+    expect(document.activeElement).toBe(host.querySelector("[data-public-page]"));
+  });
+});
+
+describe("a page opened while its debate is under review", () => {
+  const drawing = { public_ref: PUBLIC_REF };
+  async function mountNote(of = { ...drawing }): Promise<void> {
+    host = document.body.appendChild(document.createElement("div"));
+    root = createRoot(host);
+    await act(async () => root!.render(<UnderReviewNote drawing={of} v4Catalog={V4} signedIn={false} />));
+    await pass(SETTLE_MS);
+    await flush();
+  }
+  const kind = (): string | null => host.querySelector("[data-public-note]")!.getAttribute("data-public-note");
+  const hidden = (): void => { lane.readPublicDebate.mockImplementation(async () => { throw gone(410, "DEBATE_UNDER_REVIEW"); }); };
+  beforeEach(() => {
+    hidden();
+    // Its line is refused while the review lasts.
+    server.mode = "OLD";
+  });
+
+  it("looks once a minute, and asks the server for the debate once it can be read", async () => {
+    await mountNote();
+    expect(kind()).toBe("under-review");
+    await pass(2 * LOOK_EVERY_MS);
+    expect(lane.refresh).not.toHaveBeenCalled();
+    const reads = lane.readPublicDebate.mock.calls.length;
+    expect(reads).toBeGreaterThan(0);
+    expect(reads).toBeLessThanOrEqual(3);
+    lane.readPublicDebate.mockImplementation(async () => page());
+    await pass(LOOK_EVERY_MS + TELL_GAP_MS);
+    expect(lane.refresh).toHaveBeenCalledOnce();
+  });
+
+  it("one made private after its review is said to be no longer public, and is not looked at again", async () => {
+    await mountNote();
+    lane.readPublicDebate.mockImplementation(async () => { throw gone(404, "DEBATE_NOT_FOUND"); });
+    await pass(LOOK_EVERY_MS + TELL_GAP_MS);
+    expect(kind()).toBe("no-longer-public");
+    expect(host.textContent).toContain(V4["v4.public.refusal.notPublic"]);
+    const reads = lane.readPublicDebate.mock.calls.length;
+    await pass(5 * LOOK_EVERY_MS);
+    expect(lane.readPublicDebate).toHaveBeenCalledTimes(reads);
+    expect(lane.refresh).not.toHaveBeenCalled();
+  });
+
+  it("a server out of reach says nothing of the debate: the note stays, and it is asked again", async () => {
+    await mountNote();
+    lane.readPublicDebate.mockImplementation(async () => { throw new ContractHttpError("SERVER_FAILURE", 503, "x"); });
+    await pass(LOOK_EVERY_MS + TELL_GAP_MS);
+    expect(kind()).toBe("under-review");
+    expect(lane.refresh).not.toHaveBeenCalled();
+    lane.readPublicDebate.mockImplementation(async () => page());
+    await pass(2 * LOOK_EVERY_MS);
+    expect(lane.refresh).toHaveBeenCalled();
+  });
+
+  it("a note the router kept is read at once when it is back on the screen", async () => {
+    const kept = { ...drawing };
+    await mountNote(kept);
+    await act(async () => root!.unmount());
+    host.remove();
+    await pass(LINGER_MS + SETTLE_MS);
+    lane.readPublicDebate.mockReset().mockImplementation(async () => page());
+    host = document.body.appendChild(document.createElement("div"));
+    root = createRoot(host);
+    await act(async () => root!.render(<UnderReviewNote drawing={kept} v4Catalog={V4} signedIn={false} />));
+    await flush();
+    expect(lane.readPublicDebate).toHaveBeenCalledOnce();
+    expect(lane.refresh).toHaveBeenCalledOnce();
   });
 });
 

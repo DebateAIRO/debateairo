@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContractHttpError, createContractClient, PublicDebateSchema, type OwnerPublicChanges, type PublicDebate } from "@debateai/contract";
 import { goneChangeOf, useReadOwnMapAgain, useReadPublicPageAgain, writingOutside, type PageRedraw, type ReadPageAgain } from "../../apps/ui/lib/v4/pageRedraw.js";
+import { resetKeptPages } from "../../apps/ui/lib/v4/keptPage.js";
 import type { ReadOwnerChanges } from "../../apps/ui/lib/v4/publicState.js";
 import { DIG_REDRAW_WAIT_MS } from "../../apps/ui/lib/v4/digPageChange.js";
 import type { DigTypedWords } from "../../apps/ui/lib/v4/digUndo.js";
@@ -95,6 +96,7 @@ beforeEach(() => {
   root = createRoot(host);
   mapDrawn = [];
   lost = [];
+  resetKeptPages();
   for (const mock of [readPublicDebate, readOwnerPublicChanges, readDigs, readStage]) mock.mockClear();
 });
 afterEach(async () => {
