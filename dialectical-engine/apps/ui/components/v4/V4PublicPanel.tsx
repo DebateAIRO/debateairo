@@ -47,9 +47,9 @@ function aiText(storyLocale: string): Readonly<{ "data-ai-generated": "true"; la
   return { "data-ai-generated": "true", lang: storyLocale, dir: "auto" };
 }
 
-/** The four counts as the design's shades (kit.mix). */
-export function shadesOf(counts: TrustCounts): Parameters<typeof Mix>[0] {
-  return { sure: counts.SURE, cased: counts.SURE_FOR_CASE, argued: counts.STILL_ARGUED, fell: counts.DIDNT_HOLD };
+/** The points' counts as the design's shades (kit.mix), those with the grey mark as its grey part. */
+export function shadesOf({ counts, sameCompanyAgreed = 0 }: Readonly<{ counts: TrustCounts; sameCompanyAgreed?: number }>): Parameters<typeof Mix>[0] {
+  return { sure: counts.SURE, cased: counts.SURE_FOR_CASE, same: sameCompanyAgreed, argued: counts.STILL_ARGUED, fell: counts.DIDNT_HOLD };
 }
 
 /**
@@ -58,8 +58,8 @@ export function shadesOf(counts: TrustCounts): Parameters<typeof Mix>[0] {
  */
 export function PublicHowSure({ of, catalog }: Readonly<{ of: PointCounts & Readonly<{ oneCompany?: true }>; catalog: MessageCatalog }>) {
   const sentence = howSureSentence(of.counts, catalog, of.unchecked, of.oneCompany === true, of.sameCompanyAgreed);
-  return sentence.length === 0 ? <div className="howSure"><Mix {...shadesOf(of.counts)} /></div>
-    : <HowSure label={t(catalog, "v4.panel.confidence")} sentence={sentence} shares={shadesOf(of.counts)} />;
+  return sentence.length === 0 ? <div className="howSure"><Mix {...shadesOf(of)} /></div>
+    : <HowSure label={t(catalog, "v4.panel.confidence")} sentence={sentence} shares={shadesOf(of)} />;
 }
 
 /** The page's date, as written on it (a calendar day, read in UTC so it never moves a day), in the long form with the year. */
@@ -211,7 +211,7 @@ export function PathHowSure({ path, view, words, catalog, publicCatalog }: Reado
   return (
     <div className="howSure" {...(sure.kind === "word" ? { "data-public-how-sure": sure.word } : { "data-public-path-fate": sure.fate })}>
       <p className="sm"><span className="mut">{t(catalog, "v4.panel.confidence")}</span> <span className="b">{said}</span></p>
-      {sure.kind === "word" && words && path.points.some((point) => point.trust !== null) ? <Mix {...shadesOf(path.counts)} /> : null}
+      {sure.kind === "word" && words && path.points.some((point) => point.trust !== null) ? <Mix {...shadesOf(path)} /> : null}
     </div>
   );
 }

@@ -6,7 +6,7 @@ import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { teaserOf } from "@/lib/v4/answerTeasers";
 import { OPEN_NOW_SHOWN } from "@/lib/v4/digResult";
 import { cardLabel } from "@/lib/v4/mapLooks";
-import { companyLineKey } from "@/lib/v4/oneCompany";
+import { companyLineKey, SAME_COMPANY_MARK_KEY } from "@/lib/v4/oneCompany";
 import type { V4Map } from "@/lib/v4/types";
 import { scrollerOf, V4AnswerTeasers } from "./V4AnswerTeasers";
 import { shortText } from "./V4MapTree";
@@ -530,6 +530,7 @@ export function V4AnswerCard(props: Readonly<{
                   cased={t(catalog, "v4.trust.SURE_FOR_CASE")}
                   argued={t(catalog, "v4.trust.STILL_ARGUED")}
                   fell={t(catalog, "v4.trust.DIDNT_HOLD")}
+                  {...((map.sameCompanyAgreed ?? 0) > 0 ? { same: t(catalog, SAME_COMPANY_MARK_KEY) } : {})}
                   // A one-company debate: only the shades its map shows (never "Sure" nor "Sure, for the case named").
                   {...(map.oneCompany === true ? { only: wordsOfMap(map) } : {})}
                 />

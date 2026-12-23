@@ -8,7 +8,7 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { localeDirection } from "@/lib/i18n/questionLocale";
 import { floorAnswerView, publicFloorHost, resolveFloor } from "@/lib/v3/floorAnswer";
 import { cardLabel } from "@/lib/v4/mapLooks";
-import { stillArguedMeaningKey } from "@/lib/v4/oneCompany";
+import { SAME_COMPANY_MARK_KEY, stillArguedMeaningKey } from "@/lib/v4/oneCompany";
 import { publicHasWords, publicMapOf, publicSidesOf, publicStillOpenPlace, publicSubId, type PublicSide, type PublicSub } from "@/lib/v4/publicMap";
 import { useOpenSide } from "@/lib/v4/useOpenSide";
 import { basisKey, TRUST_WORDS, type TrustWord, type V4Map, type V4Point, type V4Selection } from "@/lib/v4/types";
@@ -140,14 +140,15 @@ function AnswerHowSure({ map, words, catalog, storyLocale }: Readonly<{ map: V4M
   const key = words ? (
     <>
       <ShadeKey sure={t(catalog, "v4.trust.SURE")} cased={t(catalog, "v4.trust.SURE_FOR_CASE")}
-        argued={t(catalog, "v4.trust.STILL_ARGUED")} fell={t(catalog, "v4.trust.DIDNT_HOLD")} {...(map.oneCompany === true ? { only: wordsOfMap(map) } : {})} />
+        argued={t(catalog, "v4.trust.STILL_ARGUED")} fell={t(catalog, "v4.trust.DIDNT_HOLD")}
+        {...((map.sameCompanyAgreed ?? 0) > 0 ? { same: t(catalog, SAME_COMPANY_MARK_KEY) } : {})} {...(map.oneCompany === true ? { only: wordsOfMap(map) } : {})} />
       <TrustWordsMeaning catalog={catalog} points={map.points} {...(map.oneCompany === true ? { shown: wordsOfMap(map) } : {})} />
     </>
   ) : null;
   if (word === null && story === null) {
     // The answer as it stands is one company's while the points are several companies': the count of the points never speaks for it (it
     // could say "Sure."), so the shades are drawn with no sentence.
-    if (map.answerOneCompany === true) return words ? <><Mix {...shadesOf(map.counts)} />{key}</> : null;
+    if (map.answerOneCompany === true) return words ? <><Mix {...shadesOf(map)} />{key}</> : null;
     return words ? <><PublicHowSure of={map} catalog={catalog} />{key}</> : null;
   }
   return (
@@ -155,12 +156,12 @@ function AnswerHowSure({ map, words, catalog, storyLocale }: Readonly<{ map: V4M
       {word === null ? null : (
         <div className="howSure" data-public-how-sure={word}>
           <p className="sm"><span className="mut">{t(catalog, "v4.panel.confidence")}</span> <span className="b">{answerSureSentence(word, catalog, map.sameCompanyAgreed)}</span></p>
-          {words ? <Mix {...shadesOf(map.counts)} /> : null}
+          {words ? <Mix {...shadesOf(map)} /> : null}
         </div>
       )}
       {story}
-      {/* The points with the grey mark are in no shade: their sentence stands with the bar (it never says that the answer is sure). */}
-      {word === null && words ? map.sameCompanyAgreed === undefined ? <Mix {...shadesOf(map.counts)} /> : <PublicHowSure of={map} catalog={catalog} /> : null}
+      {/* With grey points the sentence stands with the bar (it never says that the answer is sure). */}
+      {word === null && words ? map.sameCompanyAgreed === undefined ? <Mix {...shadesOf(map)} /> : <PublicHowSure of={map} catalog={catalog} /> : null}
       {key}
     </>
   );

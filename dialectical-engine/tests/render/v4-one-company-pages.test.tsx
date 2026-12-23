@@ -174,11 +174,11 @@ describe("the owner's debate page", () => {
       // The same debate, its points checked by a second AI of the writers' company: what its bar must say is worked out from its own map.
       const seeded = seededAnswer(runId);
       const checkedInHouse = sameCompanyBody("TWO_MODELS", seeded, () => undefined) as typeof seeded;
-      // Its key: only the shades the capped map shows.
+      // Its key: only the shades the capped map shows, and the grey one.
       const cappedMap = buildV4Map({ runId, answer: checkedInHouse, story: harness.story, oneCompany: true });
       expect(cappedMap.sameCompanyAgreed).toBeGreaterThan(1);
       const cappedKey = drawn(<ShadeKey sure={CATALOG["v4.trust.SURE"]!} cased={CATALOG["v4.trust.SURE_FOR_CASE"]!}
-        argued={CATALOG["v4.trust.STILL_ARGUED"]!} fell={CATALOG["v4.trust.DIDNT_HOLD"]!} only={wordsOfMap(cappedMap)} />).firstElementChild!.outerHTML;
+        argued={CATALOG["v4.trust.STILL_ARGUED"]!} fell={CATALOG["v4.trust.DIDNT_HOLD"]!} same={CATALOG["v4.trust.sameCompany"]!} only={wordsOfMap(cappedMap)} />).firstElementChild!.outerHTML;
 
       one.company = true;
       harness.answer = checkedInHouse;

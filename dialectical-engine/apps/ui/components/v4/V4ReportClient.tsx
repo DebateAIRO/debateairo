@@ -981,11 +981,12 @@ function Part({ id, title, after, children }: Readonly<{ id: string; title: stri
   );
 }
 
-/** What the four shades mean, in the trust words (kit.key). `only`: a one-company debate's, only the shades it shows. */
-function Key({ catalog, only }: Readonly<{ catalog: MessageCatalog; only?: ReadonlySet<TrustWord> }>) {
+/** What the shades mean, in the trust words (kit.key). `only`: a one-company debate's, only the shades it shows; `grey`: how many points are the bars' grey part. */
+function Key({ catalog, only, grey = 0 }: Readonly<{ catalog: MessageCatalog; only?: ReadonlySet<TrustWord>; grey?: number | undefined }>) {
   return (
     <ShadeKey sure={t(catalog, "v4.trust.SURE")} cased={t(catalog, "v4.trust.SURE_FOR_CASE")}
-      argued={t(catalog, "v4.trust.STILL_ARGUED")} fell={t(catalog, "v4.trust.DIDNT_HOLD")} {...(only === undefined ? {} : { only })} />
+      argued={t(catalog, "v4.trust.STILL_ARGUED")} fell={t(catalog, "v4.trust.DIDNT_HOLD")}
+      {...(grey > 0 ? { same: t(catalog, SAME_COMPANY_MARK_KEY) } : {})} {...(only === undefined ? {} : { only })} />
   );
 }
 
@@ -999,14 +1000,14 @@ function Word({ word, catalog }: Readonly<{ word: TrustWord; catalog: MessageCat
 
 /** The four-shade bar (kit.mix) with its words for a screen reader: shades and words only, never a count (report-f18). */
 function Bar({ counts, unchecked = 0, sameCompanyAgreed, catalog, oneCompany = false }: Readonly<{ counts: TrustCounts; unchecked?: number;
-  /** How many points carry the grey mark: in no shade, named in the words. */
+  /** How many points carry the grey mark: the bar's grey part, named in the words. */
   sameCompanyAgreed?: number | undefined; catalog: MessageCatalog;
   /** One company's AIs wrote it: its words never say that it is sure. */
   oneCompany?: boolean }>) {
   const sentence = howSureSentence(counts, catalog, unchecked, oneCompany, sameCompanyAgreed);
   return (
     <>
-      <Mix sure={counts.SURE} cased={counts.SURE_FOR_CASE} argued={counts.STILL_ARGUED} fell={counts.DIDNT_HOLD} />
+      <Mix sure={counts.SURE} cased={counts.SURE_FOR_CASE} same={sameCompanyAgreed ?? 0} argued={counts.STILL_ARGUED} fell={counts.DIDNT_HOLD} />
       {sentence.length === 0 ? null : <span className="sr" data-report-bar="">{t(catalog, "v4.bar.label", { counts: sentence })}</span>}
     </>
   );
@@ -1159,7 +1160,7 @@ function FirstAnswer({ map, level, locale, catalog, language, ids, folded, mapHr
 
       {map.paths.length > 0 ? (
         <Part id={`${ids}paths`} title={t(catalog, "v4.report.pathsHeading")}
-          after={<Key catalog={catalog} {...(map.oneCompany === true ? { only: wordsOfMap(map) } : {})} />}>
+          after={<Key catalog={catalog} grey={map.sameCompanyAgreed} {...(map.oneCompany === true ? { only: wordsOfMap(map) } : {})} />}>
           <ReportWebNote note={map.webNote} catalog={catalog} />
           <ol className="cards two rp-paths">
             {map.paths.map((path) => (
@@ -2030,7 +2031,8 @@ function VersionPaths({ paths, isCurrent, mapHref, language, catalog, publicWord
   if (paths.length === 0) return null;
   return (
     <Part id="rp-paths" title={t(catalog, "v4.investigation.heading.paths")}
-      after={<Key catalog={catalog} {...(oneCompany ? { only: wordsOfReportPaths(paths) } : {})} />}>
+      after={<Key catalog={catalog} grey={paths.flatMap((path) => path.points ?? []).filter((point) => point.mark !== undefined).length}
+        {...(oneCompany ? { only: wordsOfReportPaths(paths) } : {})} />}>
       <ol className="cards two rp-paths" data-report-paths="">
         {versionPathGroups(paths).map((group, at) => (
           <VersionPathCard key={at} group={group} mapHref={mapHref} language={language} catalog={catalog} publicWords={publicWords} oneCompany={oneCompany} />
@@ -2105,7 +2107,7 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
   const { story } = version;
   const ai = aiProps(language);
   const sure = versionCounts(version);
-  const shares = sure === null ? {} : { sure: sure.counts.SURE, cased: sure.counts.SURE_FOR_CASE, argued: sure.counts.STILL_ARGUED, fell: sure.counts.DIDNT_HOLD };
+  const shares = sure === null ? {} : { sure: sure.counts.SURE, cased: sure.counts.SURE_FOR_CASE, same: sure.sameCompanyAgreed ?? 0, argued: sure.counts.STILL_ARGUED, fell: sure.counts.DIDNT_HOLD };
   // The answer's own word, as this version kept it, is the cover's sentence, as on the map's answer card: the count of the points can
   // say "Mostly sure" over an answer that is still argued. The bar under it keeps the points' shades.
   const stored = versionAnswerWord(version.paths, oneCompany);
@@ -2149,7 +2151,7 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
                     {/* Quiet: the same bar without its line; the shades are hidden from a screen reader, so nothing stands in for it. */}
                     {quiet ? <div className="howSure"><Mix {...shares} /></div>
                       : <HowSure label={t(catalog, "v4.panel.confidence")} sentence={sentence} shares={shares} />}
-                    <Key catalog={catalog} {...(oneCompany ? { only: wordsOfReportPaths(version.paths) } : {})} />
+                    <Key catalog={catalog} grey={sure.sameCompanyAgreed} {...(oneCompany ? { only: wordsOfReportPaths(version.paths) } : {})} />
                   </>
                 )}
               </div>

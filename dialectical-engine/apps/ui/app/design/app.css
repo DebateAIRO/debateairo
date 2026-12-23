@@ -281,6 +281,7 @@ svg{flex:none}
 /* trust words and shades keep their meaning on the dark slab */
 .slab .sh-sure{background:var(--slab-ink)}
 .slab .sh-case{box-shadow:inset 0 0 0 1.5px var(--slab-ink)}
+.slab .sh-same{background:var(--slab-3)}
 .slab .sh-fell{background:repeating-linear-gradient(135deg,var(--slab-3) 0 2px,transparent 2px 6px);box-shadow:inset 0 0 0 1px var(--slab-3)}
 .slab .t-sure{background:var(--slab-ink);border-color:var(--slab-ink);color:var(--slab)}
 .slab .t-case{color:var(--slab-ink);border-color:var(--slab-ink)}
@@ -306,6 +307,8 @@ svg{flex:none}
 .mix > span{border-radius:2px;min-width:3px}
 .sh-sure{background:var(--ink)}
 .sh-case{box-shadow:inset 0 0 0 1.5px var(--ink)}
+/* agreed with only by an AI of the writer's own company: the grey of its mark, never one of the four shades */
+.sh-same{background:color-mix(in srgb,var(--muted) 76%,var(--surface))}
 .sh-argued{background:var(--con)}
 .sh-fell{background:repeating-linear-gradient(135deg,var(--muted) 0 2px,transparent 2px 6px);box-shadow:inset 0 0 0 1px var(--muted)}
 .key{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:.875rem;line-height:1.45;color:var(--text-2)}

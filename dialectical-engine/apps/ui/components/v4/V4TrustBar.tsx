@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { answerSureKey, howSureKeys, sameCompanyCountKey } from "@/lib/v4/mapLooks";
 import { TRUST_WORDS, type TrustCounts, type TrustWord } from "@/lib/v4/types";
@@ -5,7 +6,8 @@ import { TRUST_WORDS, type TrustCounts, type TrustWord } from "@/lib/v4/types";
 /*
  * V4 initial (2026-10-28): the four-shade bar (row D decision 2). Sure = solid ink, Sure for the case named = a softer
  * ink, Still argued = gold hatching, Didn't hold = an outline only. Points no second AI checked stay out of the bar
- * (decision 6); they are only named in words.
+ * (decision 6); they are only named in words. Points only an AI of the writer's own company agreed with are a grey part of their own, there
+ * only when there are any: without it a path with one argued point would look argued through and through, and an all-grey one empty.
  * V4 screen review (3 Nov): map-f28 drops the number captions ("3 sure · 6 sure for the case named · …"): the bar's words
  * are map-f8's "How sure" sentence, built only from the trust words. dig-d4 B: every word keeps its slot (an empty one
  * has no width), so when a dig moves the shares the bar on a map card slides to the new ones (app/design/screens/12-map.css).
@@ -46,7 +48,7 @@ export function answerSureSentence(word: TrustWord, catalog: MessageCatalog, sam
 export function V4TrustBar(props: Readonly<{
   counts: TrustCounts;
   unchecked?: number;
-  /** How many of the points carry the grey mark: never drawn in the shades, named in the sentence. Absent: none. */
+  /** How many of the points carry the grey mark: the bar's grey part, never one of the four shades, and named in the sentence. Absent: none. */
   sameCompanyAgreed?: number | undefined;
   catalog: MessageCatalog;
   size?: "small" | "large";
@@ -71,7 +73,8 @@ export function V4TrustBar(props: Readonly<{
   const { counts, catalog } = props;
   const unchecked = props.unchecked ?? 0;
   const size = props.size ?? "small";
-  const total = TRUST_WORDS.reduce((sum, word) => sum + counts[word], 0);
+  const grey = props.sameCompanyAgreed ?? 0;
+  const total = TRUST_WORDS.reduce((sum, word) => sum + counts[word], grey);
   const answerWord = props.answerWord ?? null;
   const sentence = answerWord === null ? howSureSentence(counts, catalog, unchecked, props.oneCompany === true, props.sameCompanyAgreed)
     : answerSureSentence(answerWord, catalog, props.sameCompanyAgreed);
@@ -88,11 +91,13 @@ export function V4TrustBar(props: Readonly<{
   const bar = (
     <span className={`mix m4BarTrack${total === 0 ? " mp-mixEmpty m4BarEmpty" : ""}`} {...named}>
       {TRUST_WORDS.map((word) => (
-        <span
-          key={word}
-          className={counts[word] > 0 ? `${SEGMENT_CLASS[word]} m4BarSeg` : "m4BarSlot"}
-          style={{ flexGrow: counts[word] }}
-        />
+        <Fragment key={word}>
+          {word === "STILL_ARGUED" && grey > 0 ? <span className="sh-same m4BarSame m4BarSeg" style={{ flexGrow: grey }} /> : null}
+          <span
+            className={counts[word] > 0 ? `${SEGMENT_CLASS[word]} m4BarSeg` : "m4BarSlot"}
+            style={{ flexGrow: counts[word] }}
+          />
+        </Fragment>
       ))}
     </span>
   );
