@@ -904,6 +904,7 @@ apps/ui/components/v4/V4DigUndo.tsx
 apps/ui/components/v4/V4FailedScreen.tsx
 apps/ui/components/v4/V4FinishedMailTick.tsx
 apps/ui/components/v4/V4Header.tsx
+apps/ui/components/v4/V4JoinedText.tsx
 apps/ui/components/v4/V4KeepPrivateBox.tsx
 apps/ui/components/v4/V4LeaveQuestion.tsx
 apps/ui/components/v4/V4LevelTabs.tsx
@@ -925,7 +926,9 @@ apps/ui/components/v4/V4Outline.tsx
 apps/ui/components/v4/V4PaidPlanBand.tsx
 apps/ui/components/v4/V4Panel.tsx
 apps/ui/components/v4/V4PathLineFold.tsx
+apps/ui/components/v4/V4PathPicker.tsx
 apps/ui/components/v4/V4PathRewrite.tsx
+apps/ui/components/v4/V4PathRow.tsx
 apps/ui/components/v4/V4PendingMap.tsx
 apps/ui/components/v4/V4PendingMapLazy.tsx
 apps/ui/components/v4/V4PicksClearedNote.tsx
