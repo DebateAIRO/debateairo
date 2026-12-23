@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildApi, type AskApplication } from "@debateai/api";
 import { isAuthorityFault } from "../../apps/api/src/authority-fault.js";
 import { rightNowLineUpOf } from "../../apps/api/src/right-now-writer.js";
+import { apiOperationalErrorDiagnostic } from "../../apps/api/src/index.js";
 import { SessionService } from "../../apps/api/src/sessions.js";
 import { registerRightNowRoutes } from "../../apps/api/src/staff/right-now.js";
 import { StaffAccessService, staffTokenHash } from "../../apps/api/src/staff/access.js";
@@ -42,7 +43,7 @@ async function ask(url: string, wrong?: Readonly<{ at: number; error?: Error; sa
     readActionProof: async () => null, readInvitationContext: async () => null, readOwnerPossessionContext: async () => null
   } as never, sessions as never);
   const server = buildApi({ application, sessions, allowedOrigin: TEST_APP_ORIGIN, staffPolicyVersion: 2, staffAccess: access,
-    staff: { access, sessions, rightNow: { repository: { read: step("counts", afternoonFacts("14:10")) }, lineUp, clock: () => at("14:10") },
+    staff: { access, sessions, rightNow: { repository: { read: step("counts", afternoonFacts("14:10")) }, lineUp, diagnosticOf: apiOperationalErrorDiagnostic, clock: () => at("14:10") },
       publicationReviews: { list: async () => ({ items: [], order: "ASKED_AT_ASC" }) } } } as never);
   try {
     const base = testSessionHeaders(account);

@@ -184,6 +184,7 @@ import { FundingAwarePersonAllowanceSource } from "@debateai/billing-core";
 import { SELLER_COMPANY } from "@debateai/billing-core";
 import { createHelpCorpusSnapshotLookup,loadHelpCorpus } from "@debateai/support-kb";
 import {
+  apiOperationalErrorDiagnostic,
   buildApi,
   createReleaseNotServedAlert,
   installPublicationJudgeSwitchSignal,
@@ -1458,7 +1459,7 @@ const staffHttp = staffAccess === undefined || staffAlerts === undefined ? undef
   failedTaskDoor: { offered: environment.IMPROVE_READING_OFFERED === "true", repository: new PostgresFailedTaskDoorRepository(pool), openSealed: openFailedTaskItem },
   teamAlarms: { repository: new PostgresTeamAlarmsStaffRepository(pool), readingOffered: environment.IMPROVE_READING_OFFERED === "true" },
   // The counts of each minute (0276), for any current member of the team, on the API's billing role; no gate is asked.
-  ...(rightNowLineUp === undefined ? {} : { rightNow: { repository: new PostgresRightNowStaffRepository(pool), lineUp: rightNowLineUp } }),
+  ...(rightNowLineUp === undefined ? {} : { rightNow: { repository: new PostgresRightNowStaffRepository(pool), lineUp: rightNowLineUp, diagnosticOf: apiOperationalErrorDiagnostic } }),
   helpChats: { repository: new PostgresHelpChatReadRepository(pool),
     openTurns: (conversationId: string, wrappedKey: string, turns: Parameters<typeof openHelpChatTurns>[3]) => openHelpChatTurns(supportKeys, conversationId, wrappedKey, turns) },
   // The Owner's spending gates, on the preview only: each gate's socket in the gate settings, and 0209's door (the key proof
@@ -2737,7 +2738,7 @@ api.addHook("onClose", async () => clearInterval(failedTaskSweepTimer));
 // release is current, on the pool outside any request (the system login). It reads the gates' own state and the database, and calls no AI.
 const rightNowWriter = rightNowGates === undefined || rightNowLineUp === undefined ? undefined : new RightNowWriter({
   repository: new PostgresRightNowRepository(pool), gates: rightNowGates, gateOfRef: gateOfEveryRef(), releaseKey: environment.RELEASE_KEY,
-  places: SITE_CONCURRENT_DEBATES, lineUp: rightNowLineUp,
+  places: SITE_CONCURRENT_DEBATES, lineUp: rightNowLineUp, diagnosticOf: apiOperationalErrorDiagnostic,
   ...(environment.LATE_WORK_NOTICE_TO === undefined ? {} : { mail: { channel: failedTaskMail, to: environment.LATE_WORK_NOTICE_TO, publicAppUrl: environment.PUBLIC_APP_URL } })
 });
 const triggerRightNow = createSingleFlightErasureReconciler(async () => { await rightNowWriter?.pass(); }, () => console.error("[RIGHT_NOW_COUNTS_PENDING]"));

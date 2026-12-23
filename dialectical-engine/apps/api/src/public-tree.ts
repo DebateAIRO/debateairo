@@ -2,7 +2,7 @@ import { readRunReceiptOneCompany } from "./web-researched.js";
 import {
   DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, isPublicAddedPathRef, publicAddedPathPlaceOf, publicAddedPathRefOf, InvestigationReportAnswerSchema, InvestigationReportPathSchema, InvestigationReportSourceSchema, InvestigationReportStorySchema, PublicDebateSchema,
   PublicDigSourceSchema, PublicMaterialSchema, PublicReportVersionSchema, WEB_CONTRACT_LIMITS, publicDigCheckedPoints, type PublicDigCheckedPoint, type AnswerContribution, StoryFateSchema, cutQuoteAtWordEdge, type AskParent, type DigPick, type PublicContribution, type PublicDebate, type PublicDigParent, type PublicMainAnswer, type PublicMaterial,
-  OwnerPublicChangesSchema, type OwnerPublicChanges, type PublicDigSource, type PublicMaterialPath, type PublicMaterialPoint, type PublicReportVersion, type ReadingLevel, type StoryFate,
+  OwnerPublicChangesSchema, type OwnerPublicChanges, type PublicDigRefusalCause, type PublicDigSource, type PublicMaterialPath, type PublicMaterialPoint, type PublicReportVersion, type ReadingLevel, type StoryFate,
   DIG_RESULT_LIMITS, DigResultFields, DugCardSchema, OpenNowItemSchema, openNowOf, openPointPathOf, type DigResult, type DigResultBasis, type DigStillOpen, type DugCard,
   type OpenNow, DIG_CHECK_LIMITS, PublicDigTextEditSchema, type PublicDigTextEdit
 } from "@debateai/contract";
@@ -511,9 +511,11 @@ export type PublicDigAdmission =
     readingLevel?: ReadingLevel;
     /** A dig on a card under the main question: the card it adds a path from (`positionRef` names it), its text sealed into the dig's copy. */
     card?: PublicCard }>
-  | Readonly<{ kind: "NOT_FOUND" }>
+  /** `cause`: which of the three it is, when the server is sure; absent, nothing is claimed (a page that could not be read just now). */
+  | Readonly<{ kind: "NOT_FOUND"; cause?: Extract<PublicDigRefusalCause, "PUBLIC_DIG_UNDER_REVIEW" | "PUBLIC_DIG_NOT_PUBLIC" | "PUBLIC_DIG_PARENT_GONE"> }>
   | Readonly<{ kind: "TOO_DEEP" }>
-  | Readonly<{ kind: "NEEDS_A_PATH" }>
+  /** `cause`: what the dig names went from the page, or its open question is another one now; absent, the dig names no one path or card. */
+  | Readonly<{ kind: "NEEDS_A_PATH"; cause?: Extract<PublicDigRefusalCause, "PUBLIC_DIG_PARENT_GONE" | "PUBLIC_DIG_PLACE_GONE" | "PUBLIC_DIG_QUESTION_CHANGED"> }>
   /** One card adds one path: someone is digging it now (DIGGING), or its path is on the page, or about to be (DUG). */
   | Readonly<{ kind: "CARD_TAKEN"; state: Exclude<PublicCardState, "FREE"> }>
   | Readonly<{ kind: "MALFORMED"; reason: "FREE_PICKS_OVER" | "PICKS_NOT_ON_ONE_PATH" }>;
@@ -540,6 +542,25 @@ export async function cardTextOf(debate: PublicDebate, place: string, leftOutTex
 }
 
 /**
+ * Why a dig finds no page to land on. A review is said first, as the page itself says it to everyone. A page the database holds as public but
+ * that could not be read just now is neither: no cause is claimed for it, nor when the review check itself fails.
+ */
+async function notFoundCause(parent: PublicDigParent, ports: Readonly<{
+  tree: Pick<PostgresPublicTreeRepository, "readDigParent">; isUnderReview?: (publicationRef: string) => Promise<boolean>;
+}>): Promise<Extract<PublicDigAdmission, { kind: "NOT_FOUND" }>> {
+  const unknown = Object.freeze({ kind: "NOT_FOUND" as const });
+  if (ports.isUnderReview === undefined) return unknown;
+  try {
+    if (await ports.isUnderReview(parent.public_ref)) return Object.freeze({ kind: "NOT_FOUND", cause: "PUBLIC_DIG_UNDER_REVIEW" });
+    if (await ports.tree.readDigParent(parent.public_ref, null) === null) return Object.freeze({ kind: "NOT_FOUND", cause: "PUBLIC_DIG_NOT_PUBLIC" });
+    return parent.dig_ref !== undefined && await ports.tree.readDigParent(parent.public_ref, parent.dig_ref) === null
+      ? Object.freeze({ kind: "NOT_FOUND", cause: "PUBLIC_DIG_PARENT_GONE" }) : unknown;
+  } catch {
+    return unknown;
+  }
+}
+
+/**
  * A dig named by a public page, before anything is charged: is the page public, is the parent on it, one path, one the page shows. A dig whose
  * places hang under the main question is admitted only as a dig on one card there, which adds one path named after the card
  * (`publicAddedPathRefOf`): no dig under a contribution, every place and every pick's place that one card, of one of the three kinds, a card
@@ -552,14 +573,16 @@ export async function admitPublicDig(input: Readonly<{ parent: PublicDigParent; 
   tree: Pick<PostgresPublicTreeRepository, "readDigParent" | "readCardState">;
   /** The question of a path left out before Start, from the debate's owner's own stored list, read with the asking person's own access. */
   leftOutText?: (place: string) => Promise<string | null>;
+  /** Whether the page is hidden while the team reviews it; absent, a page that is not there is refused with no cause. */
+  isUnderReview?: (publicationRef: string) => Promise<boolean>;
 }>): Promise<PublicDigAdmission> {
   const { parent } = input;
   if (input.free && (parent.picks?.length ?? 0) > FREE_DIG_PICKS_MAX) return Object.freeze({ kind: "MALFORMED", reason: "FREE_PICKS_OVER" });
   const read = await ports.tree.readDigParent(parent.public_ref, parent.dig_ref ?? null);
-  if (read === null) return Object.freeze({ kind: "NOT_FOUND" });
+  if (read === null) return notFoundCause(parent, ports);
   if (read.level > DIG_LEVEL_MAX) return Object.freeze({ kind: "TOO_DEEP" });
   const debate = await ports.readPublicDebate(parent.public_ref);
-  if (debate === null) return Object.freeze({ kind: "NOT_FOUND" });
+  if (debate === null) return notFoundCause(parent, ports);
   const index = publicPathIndexOf(debate, parent.dig_ref ?? null);
   const shape = { parent_run_id: "00000000-0000-4000-8000-000000000000", places: parent.places, mode: parent.mode, ...(parent.picks === undefined ? {} : { picks: parent.picks }) } as AskParent;
   if (!digPicksOnOnePath(shape, index)) return Object.freeze({ kind: "MALFORMED", reason: "PICKS_NOT_ON_ONE_PATH" });
@@ -568,22 +591,34 @@ export async function admitPublicDig(input: Readonly<{ parent: PublicDigParent; 
     ...(debate.reading_level === undefined ? {} : { readingLevel: debate.reading_level }), ...(card === undefined ? {} : { card }) });
   const positionRef = digAnchorOf(shape, index);
   if (positionRef !== null) {
-    // A place the page does not show is a guess: it has no path to land on.
-    if (!(index ?? []).some((path) => path.pathId === positionRef)) return Object.freeze({ kind: "NEEDS_A_PATH" });
+    // A place the page does not show (gone since the page was opened, or a guess) has no path to land on.
+    if (!(index ?? []).some((path) => path.pathId === positionRef)) {
+      // The database still holds the dig above but the page does not show it (a change after a review): it is that dig that is gone.
+      const digGone = parent.dig_ref !== undefined && !(debate.contributions ?? []).some((one) => one.update_ref === parent.dig_ref);
+      return Object.freeze({ kind: "NEEDS_A_PATH", cause: digGone ? "PUBLIC_DIG_PARENT_GONE" : "PUBLIC_DIG_PLACE_GONE" });
+    }
     // A narrower point a dig left open ("open:<path>") is dug only while the page shows one open on that path: it lands on the path.
     const openPoint = parent.places.some((place) => openPointPathOf(place) !== null);
-    if (openPoint && !(debate.open_now ?? []).some((item) => item.kind === "STILL_OPEN" && item.under === positionRef)) return Object.freeze({ kind: "NEEDS_A_PATH" });
+    if (openPoint && !(debate.open_now ?? []).some((item) => item.kind === "STILL_OPEN" && item.under === positionRef)) {
+      return Object.freeze({ kind: "NEEDS_A_PATH", cause: "PUBLIC_DIG_QUESTION_CHANGED" });
+    }
     return admitted(positionRef);
   }
   // Under the main question: one card, named by every place and every pick, on the debate itself.
   const places = new Set([...parent.places, ...(parent.picks ?? []).map((pick) => pick.place)]);
   const place = parent.places[0];
   const cardRef = place === undefined || places.size !== 1 || parent.dig_ref !== undefined ? null : publicAddedPathRefOf(place);
-  if (place === undefined || cardRef === null) return Object.freeze({ kind: "NEEDS_A_PATH" });
+  if (place === undefined || cardRef === null) {
+    // One checked point the page no longer holds went with its path; a point still there that no path cites only has no path to dig.
+    const node = place !== undefined && places.size === 1 && place.startsWith("p:") ? place.slice("p:".length) : null;
+    const gone = node !== null && parent.dig_ref === undefined && !(debate.answer.nodes ?? []).some((one) => one.node_id === node);
+    return Object.freeze(gone ? { kind: "NEEDS_A_PATH", cause: "PUBLIC_DIG_PLACE_GONE" } : { kind: "NEEDS_A_PATH" });
+  }
   const text = await cardTextOf(debate, place, ports.leftOutText);
-  if (text.length === 0) return Object.freeze({ kind: "NEEDS_A_PATH" });
+  // The owner's stored list of paths left out before Start never changes: an empty read of it is no proof that the card went.
+  if (text.length === 0) return Object.freeze(place.startsWith("more-") ? { kind: "NEEDS_A_PATH" } : { kind: "NEEDS_A_PATH", cause: "PUBLIC_DIG_PLACE_GONE" });
   const state = await ports.tree.readCardState(parent.public_ref, cardRef);
-  if (state === null) return Object.freeze({ kind: "NOT_FOUND" });
+  if (state === null) return notFoundCause(parent, ports);
   if (state !== "FREE") return Object.freeze({ kind: "CARD_TAKEN", state });
   return admitted(cardRef, { place, text });
 }

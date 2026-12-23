@@ -70,6 +70,9 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   // The report by email: the box where "Write it" is pressed, and the waiting card's line after a ticked press. English
   // drafts (Romanian carries them in English until the release's translation).
   "v4.reportStrip.emailMe", "v4.reportWait.emailed",
+  // Over the words a person typed in a box that went from the page; and the team's line on a failed debate or dig that took nothing (the
+  // approved line without its promise to give back).
+  "v4.wordsKept", "v4.failed.keepsFailingUntouched", "v4.digFailed.keepsFailingUntouched",
   // The line beside a public debate's "Update my report" on the report page, saying what the press does (English draft).
   "v4.report.updateWhat",
   // The wave-2 checks (4 Nov): a public dig's period line without the map's "you can still finish your report". The owner's
@@ -699,7 +702,6 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   "v4.start.undo.note",
   "v4.start.undo.noteNoShare",
   "v4.start.undo.announce",
-  "v4.start.undo.done",
   "v4.ask.checkingPlan",
   "v4.ask.planUnknown",
   // V4 start step, Task 76c (read-f2, choose-f2, choose-f21; the spec's words for answers Q2 and Q3): step 1's line after Back,
@@ -1219,8 +1221,9 @@ describe("the owner's questions 42 A and 43 A (7 Nov): the stopped page's reason
  */
 const KEEPS_FAILING_LINES: Readonly<Record<string, string>> = Object.freeze({
   "v4.digFailed.keepsFailingContinues":
-    "Our team is looking into it. Once it is fixed, this dig continues from where it stopped, by itself. You can still write your report now; it uses everything that finished.",
-  "v4.failed.keepsFailing": "Our team is looking into it. Once it is fixed, this debate continues from where it stopped, by itself. You don't need to press anything.",
+    "We're working on fixing this. Your dig then continues on its own from where it stopped. If we can't reuse what the AIs already found, we give back what this dig took from your quota.",
+  "v4.failed.keepsFailing":
+    "We're working on fixing this. Your debate then continues on its own from where it stopped. If we can't reuse what the AIs already found, we give back what this debate took from your quota.",
   "v4.finishedMail.tick": "Email me when it has finished",
   "v4.finishedMail.ticked": "We'll email you when it has finished.",
   "v4.finishedMail.failed": "We couldn't save that just now. Please try again."
@@ -1231,6 +1234,98 @@ describe("migration 0257: after two continues that fail, the dig's and the debat
     expect(Object.fromEntries(Object.keys(KEEPS_FAILING_LINES).map((key) => [key, catalog[key]]))).toEqual(KEEPS_FAILING_LINES);
     for (const key of Object.keys(KEEPS_FAILING_LINES)) expect(DRAFTED_UNTIL_CLICK_TEST, key).not.toContain(key);
     expect(catalog["v4.digFailed.keepsFailing"]).toBe("This keeps failing. Write your report; it uses everything that finished.");
+  });
+});
+
+/** The approved sentences for a dig that cannot start, for work kept after a stop, and before Start; word for word, in both of the owner's languages. */
+const REASONS_AND_KEPT_LINES: Readonly<Record<"en" | "ro", Readonly<Record<string, string>>>> = Object.freeze({
+ en: {
+  "v4.public.refusal.underReview":
+    "This debate is under review, so it can't be dug for now.",
+  "v4.public.refusal.notPublic":
+    "This debate is no longer public, so it can't be dug.",
+  "v4.public.refusal.digGone":
+    "The dig you wanted to continue from is no longer on this page.",
+  "v4.public.refusal.placeGone":
+    "What you chose is no longer in this debate.",
+  "v4.public.refusal.placeGoneRedrawn":
+    "What you chose is no longer in this debate. The page now shows what is there.",
+  "v4.public.refusal.questionChanged":
+    "This open question has changed.",
+  "v4.public.refusal.questionChangedRedrawn":
+    "This open question has changed. The page now shows the new one.",
+  "v4.failed.stoppedKept":
+    "What the AIs already found is kept, and you can continue from there. If we can't use it again, we give back what this debate took from your quota.",
+  "v4.digFailed.stoppedKept":
+    "What the AIs already found is kept, and you can continue from there. If we can't use it again, we give back what this dig took from your quota.",
+  "v4.undo.cancelled":
+    "Cancelled. Your dig did not start.",
+  "v4.start.undo.done":
+    "Cancelled. Your debate did not start.",
+  "v4.ask.personalDetails.nothingUsed":
+    "Nothing was started.",
+  "v4.digBrief.ready":
+    "Here is what this dig will try to settle. The dig has not started yet."
+ },
+ ro: {
+  "v4.public.refusal.underReview":
+    "Această dezbatere este în curs de examinare, așa că deocamdată nu poate fi aprofundată.",
+  "v4.public.refusal.notPublic":
+    "Această dezbatere nu mai este publică, așa că nu poate fi aprofundată.",
+  "v4.public.refusal.digGone":
+    "Aprofundarea de la care voiați să continuați nu mai este pe această pagină.",
+  "v4.public.refusal.placeGone":
+    "Ce ați ales nu mai este în această dezbatere.",
+  "v4.public.refusal.placeGoneRedrawn":
+    "Ce ați ales nu mai este în această dezbatere. Pagina arată acum ce există.",
+  "v4.public.refusal.questionChanged":
+    "Această întrebare deschisă s-a schimbat.",
+  "v4.public.refusal.questionChangedRedrawn":
+    "Această întrebare deschisă s-a schimbat. Pagina o arată acum pe cea nouă.",
+  "v4.failed.stoppedKept":
+    "Ce au găsit deja modelele de IA este păstrat și puteți continua de acolo. Dacă nu îl mai putem folosi, vă dăm înapoi ce a consumat această dezbatere din cota dumneavoastră.",
+  "v4.digFailed.stoppedKept":
+    "Ce au găsit deja modelele de IA este păstrat și puteți continua de acolo. Dacă nu îl mai putem folosi, vă dăm înapoi ce a consumat această aprofundare din cota dumneavoastră.",
+  "v4.undo.cancelled":
+    "Anulat. Aprofundarea dumneavoastră nu a pornit.",
+  "v4.start.undo.done":
+    "Anulat. Dezbaterea dumneavoastră nu a pornit.",
+  "v4.ask.personalDetails.nothingUsed":
+    "Nu am pornit nimic.",
+  "v4.digBrief.ready":
+    "Iată ce va încerca să lămurească această aprofundare. Aprofundarea nu a pornit încă."
+ }
+});
+
+describe("why a dig cannot start, what a stop keeps, and what is said before Start", () => {
+  it("are the approved lines, in English and Romanian; none asks to reload, and none says that nothing was used", () => {
+    for (const locale of ["en", "ro"] as const) {
+      const messages = JSON.parse(readFileSync(join(ui, `messages/${locale}/v4.json`), "utf8")) as Record<string, string>;
+      const lines = REASONS_AND_KEPT_LINES[locale];
+      expect(Object.fromEntries(Object.keys(lines).map((key) => [key, messages[key]]))).toEqual(lines);
+      for (const [key, line] of Object.entries(lines)) expect(line, key).not.toMatch(/reload|refresh|reîncărc|nothing was used|nu s-a (?:folosit|consumat) nimic/iu);
+    }
+    for (const key of ["v4.nest.publicCardDigging", "v4.nest.publicCardDug", "v4.nest.publicQuestionNotYet", "v4.public.refusal.cardDigging",
+      "v4.public.refusal.cardDug", "v4.public.refusal.notFound", "v4.public.refusal.needsAPath"]) expect(catalog[key], key).not.toMatch(/quota|reload|refresh/iu);
+  });
+  it("the team's line without its promise is the approved one up to there, in both languages", () => {
+    for (const locale of ["en", "ro"] as const) {
+      const messages = JSON.parse(readFileSync(join(ui, "messages", locale, "v4.json"), "utf8")) as Record<string, string>;
+      for (const [short, whole] of [["v4.failed.keepsFailingUntouched", "v4.failed.keepsFailing"], ["v4.digFailed.keepsFailingUntouched", "v4.digFailed.keepsFailingContinues"]] as const) {
+        expect(messages[whole]!.startsWith(`${messages[short]!} `)).toBe(true);
+      }
+    }
+  });
+  it("the new ones are in all 35 languages, in English until they are translated", () => {
+    const added = ["v4.public.refusal.underReview", "v4.public.refusal.notPublic", "v4.public.refusal.digGone", "v4.public.refusal.placeGone",
+      "v4.public.refusal.placeGoneRedrawn", "v4.public.refusal.questionChanged", "v4.public.refusal.questionChangedRedrawn", "v4.failed.stoppedKept",
+      "v4.digFailed.stoppedKept", "v4.wordsKept", "v4.failed.keepsFailingUntouched", "v4.digFailed.keepsFailingUntouched"];
+    const languages = readdirSync(join(ui, "messages")).filter((name) => statSync(join(ui, "messages", name)).isDirectory());
+    expect(languages).toHaveLength(35);
+    for (const language of languages) {
+      const messages = JSON.parse(readFileSync(join(ui, "messages", language, "v4.json"), "utf8")) as Record<string, string>;
+      for (const key of added) expect(messages[key]?.trim(), `${language} ${key}`).toBeTruthy();
+    }
   });
 });
 

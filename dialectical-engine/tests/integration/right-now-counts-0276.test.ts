@@ -7,8 +7,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { RightNowPageSchema, type RightNowPage } from "@debateai/contract";
+import { RIGHT_NOW_LIMITS, RightNowPageSchema, type RightNowPage } from "@debateai/contract";
 import { PostgresRightNowRepository, PostgresRightNowStaffRepository, createPool, runInRequestScope, setCrossAccountTarget, type Pool } from "@debateai/db";
+import { apiOperationalErrorDiagnostic as diagnosticOf } from "../../apps/api/src/index.js";
 import { MailDeliveryError, type TemplatedMail } from "../../apps/api/src/mail-channel.js";
 import { alarmFactsOf, alarmReadFrom, allClearMail, earlyLimitMail, oneHourMail, sendAlarmMail, tenMinutesMail, type RightNowMail } from "../../apps/api/src/right-now-mail.js";
 import { RightNowWriter, gateOfEveryRef, rightNowLineUpOf, type RightNowWriterOptions } from "../../apps/api/src/right-now-writer.js";
@@ -96,13 +97,13 @@ let clock = at("09:05");
 const channel = { sendTemplated: async (mail: TemplatedMail) => { sent.push({ at: clock.toISOString(), mail }); } };
 const repository = () => new PostgresRightNowRepository(api);
 const options = (more: Partial<RightNowWriterOptions> = {}): RightNowWriterOptions => ({
-  repository: repository(), gates: afternoonGates(() => clock, asked), gateOfRef: gateOfEveryRef(), releaseKey: releaseAt(clock), places: 16, lineUp,
+  repository: repository(), gates: afternoonGates(() => clock, asked), gateOfRef: gateOfEveryRef(), releaseKey: releaseAt(clock), places: 16, lineUp, diagnosticOf,
   waitingForAis: async (minute) => waitingForAisAt(minute), mail: { channel, to: TO, publicAppUrl: APP }, clock: () => clock, askAgainMs: 0, ...more
 });
 const page = async (now: string, actor: Actor = member): Promise<RightNowPage> => {
   const handlers = new Map<string, (request: never, reply: never) => Promise<unknown>>();
   registerRightNowRoutes((method, path, handler) => { handlers.set(`${method} ${path}`, handler as never); },
-    () => ({ repository: new PostgresRightNowStaffRepository(api), lineUp, clock: () => at(now) }),
+    () => ({ repository: new PostgresRightNowStaffRepository(api), lineUp, diagnosticOf, clock: () => at(now) }),
     () => ({ context: actor.context, baseSession: { tokenHash: hash(actor.sessionId) } }) as never);
   const headers: Record<string, string> = {};
   const answer = await runInRequestScope(() => handlers.get("GET /v1/admin/right-now")!({} as never, { header: (name: string, value: string) => { headers[name] = value; } } as never));
@@ -177,9 +178,9 @@ describe("0276: the scripted afternoon, read at 14:10", () => {
     expect(slow!.ais[0]!.model).toBe(MODEL_OF[SLOW]);
   });
   it("says how much of its day each company used and when the rest is used up", () => {
-    expect(now.companies.map(({ limit }) => [limit.used_percent, limit.at_limit, limit.nearly, limit.turns_all_away, limit.reached_at, limit.early_percent, limit.forecast, limit.days_at_limit])).toEqual([
-      [100, true, false, true, iso("13:42"), 80, { kind: "USED_UP", at: null }, 3], [61, false, false, false, null, 80, { kind: "LASTS_THE_DAY", at: null }, 0],
-      [58, false, false, false, null, 80, { kind: "RUNS_OUT", at: iso("20:30") }, 0], [23, false, false, false, null, 80, { kind: "LASTS_THE_DAY", at: null }, 0]]);
+    expect(now.companies.map(({ limit }) => [limit.used_percent, limit.with_running_percent, limit.at_limit, limit.nearly, limit.reached_at, limit.early_percent, limit.forecast, limit.days_at_limit])).toEqual([
+      [100, 100, true, false, iso("13:42"), 80, { kind: "USED_UP", at: null }, 3], [61, 61, false, false, null, 80, { kind: "LASTS_THE_DAY", at: null }, 0],
+      [58, 58, false, false, null, 80, { kind: "RUNS_OUT", at: iso("20:30") }, 0], [23, 23, false, false, null, 80, { kind: "LASTS_THE_DAY", at: null }, 0]]);
   });
   it("tells the day's changes in order, with the companies that still answered", () => {
     const quiet = { company: null, reason: null, still_answering: [WELL], email: null, until: null };
@@ -316,41 +317,70 @@ describe("0276: a gate with little room left", () => {
       VALUES (ledger.allocate_sequence(),$1,$2,'MODEL_CALL','JUDGE:x','report-1','UNASSIGNED',$3,$4,'input','contract',$5,$6,$7)`,
       [randomUUID(), randomUUID(), outcome, REF_OF[WELL], artifact, new Date(ended - seconds * 1000), new Date(ended)]]]);
   };
-  it("is nearly at its limit until it turns a call away itself, stays at it, and turns every call away only while none is answered", async () => {
-    const gates = afternoonGates(() => clock);
-    const tight = { ...gates, [WELL]: { state: gates[WELL]!.state, remaining: async () => ({ ...(await gates[WELL]!.remaining()), remainingNanoUsd: 50n }) } };
-    const stands = async (minute: string) => {
-      clock = at(minute);
-      const { mail: _none, ...bare } = options({ gates: tight });
-      expect(await new RightNowWriter(bare).pass()).toBe("WRITTEN");
-      const { status, limit } = (await page(minute)).companies.find((company) => company.company === WELL)!;
-      return [status === "AT_LIMIT", limit.used_percent, limit.at_limit, limit.nearly, limit.turns_all_away];
-    };
-    // A reply that was no answer, and a call that failed only after half a minute, are not the gate's refusal.
-    await call("16:34", "FAILED", 1, randomUUID());
-    await call("16:34", "FAILED", 30, null);
-    expect(await stands("16:34")).toEqual([false, 99, false, true, false]);
+  /** The third company's gate with room for less than its largest call, and what the newest check of its AI kept. */
+  const stands = async (minute: string, counts: Record<string, number> = {}, left = 50n) => {
+    clock = at(minute);
+    const gates = afternoonGates(() => clock), said = async () => gates[WELL]!.state();
+    const tight = { ...gates, [WELL]: { state: async () => { const state = await said(); return { ...state, counts: { ...state.counts, ...counts } }; }, remaining: async () => ({ ...(await gates[WELL]!.remaining()), remainingNanoUsd: left }) } };
+    const { mail: _none, ...bare } = options({ gates: tight });
+    expect(await new RightNowWriter(bare).pass()).toBe("WRITTEN");
+    const { status, limit } = (await page(minute)).companies.find((company) => company.company === WELL)!;
+    return [status === "AT_LIMIT", limit.used_percent, limit.with_running_percent, limit.at_limit, limit.nearly];
+  };
+  const checked = (minute: string, code: string | null) => seeded([[`INSERT INTO core.provider_probe (provider_ref, maker, state, model_id, failure_code, probed_at) VALUES ($1,'A maker',$2,$3,$4,$5)`,
+    [REF_OF[WELL], code === null ? "HEALTHY" : "ABSENT", code === null ? "a-model" : null, code, at(minute)]]]);
+  it("is nearly at its limit whatever calls fail, and at it once the gate refused a check for it, until it takes calls again", async () => {
+    // Calls that failed at once and with nothing: a company's quick error and a gate's refusal are kept alike, so they tell nothing.
+    for (let count = 0; count < 6; count += 1) await call("16:34", "FAILED", 0.2, null);
+    expect(await stands("16:34")).toEqual([false, 99, 99, false, true]);
+    const failing = (await page("16:34")).companies.find((company) => company.company === WELL)!;
+    expect([failing.status, failing.last_hour.why.map(({ why }) => why)]).toEqual(["FAILING", ["FAILED"]]);
+    // One more in the last minute before the limit is told as what it was, not as the limit.
     await call("16:35", "FAILED", 0.2, null);
-    expect(await stands("16:35")).toEqual([true, 100, true, false, false]);
-    await call("16:37", "FAILED", 0.2, null);
-    expect(await stands("16:37")).toEqual([true, 100, true, false, true]);
-    // Nothing turned away in the last two minutes, and a smaller call answered: still at its limit, and no longer every call.
-    await call("16:40", "OK", 5, randomUUID());
-    expect(await stands("16:40")).toEqual([true, 100, true, false, false]);
+    await checked("16:35", "PROVIDER_PROBE_GATE_REFUSED");
+    expect(await stands("16:35")).toEqual([true, 100, 100, true, false]);
+    // From the next minute on, what fails while the gate is at its limit is told as the limit.
+    await call("16:36", "FAILED", 0.2, null);
+    expect(await stands("16:37")).toEqual([true, 100, 100, true, false]);
+    expect((await page("16:37")).companies.find((company) => company.company === WELL)!.last_hour.why).toEqual([{ why: "FAILED", calls: 7 }, { why: "AT_LIMIT", calls: 1 }]);
+    // The gate took a call since the minute before.
+    expect(await stands("16:38", { today_posts: 41 })).toEqual([false, 99, 99, false, true]);
+    expect((await page("16:38")).changes.slice(-2).map((change) => [change.kind, change.company])).toEqual([["LIMIT_REACHED", WELL], ["LIMIT_ROOM_AGAIN", WELL]]);
   });
-  it("keeps how many minutes in a row were past 80%, and sends the early email in the third", async () => {
-    const mails: string[] = [], gates = afternoonGates(() => clock);
-    // Four calls run, each holding a twentieth of the day: 85% with them, 65% without.
-    const busy = { ...gates, [SEARCH]: { state: async () => ({ ...(await gates[SEARCH]!.state()), counts: { ...(await gates[SEARCH]!.state()).counts, in_flight: 4 } }), remaining: async () => ({ ...(await gates[SEARCH]!.remaining()), remainingNanoUsd: 150_000n, largestReservationNanoUsd: 50_000n }) } };
-    await db().query("DELETE FROM core.right_now_mail WHERE kind = 'EARLY' AND gate = $1", [SEARCH]);
-    const seen: unknown[] = [];
-    for (const minute of ["16:41", "16:42", "16:43"]) {
+  /** When the second company used 80% of its day, as the page tells it. */
+  const eighty = async (minute: string): Promise<string[]> => (await page(minute)).changes.filter((change) => change.kind === "LIMIT_80" && change.company === SLOW).map((change) => change.at);
+  it("many large calls running with a quarter of the day used: nearly at its limit in the third minute, no email, no 80% and no day at the limit", async () => {
+    const mails: string[] = [], shown: unknown[] = [];
+    // Its minutes above 80% in the tests before are taken back, so that only these can be told.
+    await db().query("UPDATE core.right_now_gate SET used_share = 2500, held_share = 2500 WHERE gate = $1 AND used_share >= 8000", [SLOW]);
+    // Fifteen calls run, each holding a twentieth of the day: all of it with them, a quarter without.
+    for (const minute of ["16:41", "16:42", "16:43", "16:44"]) {
       clock = at(minute);
-      await new RightNowWriter(options({ gates: busy, mail: { channel: { sendTemplated: async (mail) => { mails.push(`${minute} ${mail.params.subject!}`); } }, to: TO, publicAppUrl: APP } })).pass();
-      seen.push((await db().query("SELECT early_minutes FROM core.right_now_gate WHERE minute=$1 AND gate=$2", [clock, SEARCH])).rows[0].early_minutes);
+      const gates = afternoonGates(() => clock);
+      const busy = { ...gates, [SLOW]: { state: async () => ({ ...(await gates[SLOW]!.state()), counts: { ...(await gates[SLOW]!.state()).counts, in_flight: 15 } }), remaining: async () => ({ ...(await gates[SLOW]!.remaining()), remainingNanoUsd: 0n, largestReservationNanoUsd: 50_000n }) } };
+      await call(minute, "FAILED", 0.2, null);
+      await new RightNowWriter(options({ gates: busy, mail: { channel: { sendTemplated: async (mail) => { mails.push(mail.params.subject!); } }, to: TO, publicAppUrl: APP } })).pass();
+      const { limit } = (await page(minute)).companies.find((company) => company.company === SLOW)!;
+      shown.push([limit.used_percent, limit.with_running_percent, limit.at_limit, limit.nearly, limit.days_at_limit]);
     }
-    expect(seen).toEqual([1, 2, 3]);
-    expect(mails.filter((mail) => mail.includes("Perplexity"))).toEqual(["16:43 Perplexity has used 85% of its limit for today"]);
+    expect(shown).toEqual([[25, 99, false, false, 0], [25, 99, false, false, 0], [25, 99, false, true, 0], [25, 99, false, true, 0]]);
+    expect(mails).toEqual([]);
+    expect(await eighty("16:44")).toEqual([]);
+  });
+  it("the early email goes at 80% by the calls that have ended, with that figure, whatever runs beside them", async () => {
+    const mails: string[] = [];
+    await db().query("DELETE FROM core.right_now_mail WHERE kind = 'EARLY' AND gate = $1", [SLOW]);
+    const passed = async (minute: string, left: bigint) => {
+      clock = at(minute);
+      const gates = afternoonGates(() => clock);
+      const busy = { ...gates, [SLOW]: { state: async () => ({ ...(await gates[SLOW]!.state()), counts: { ...(await gates[SLOW]!.state()).counts, in_flight: 2 } }), remaining: async () => ({ ...(await gates[SLOW]!.remaining()), remainingNanoUsd: left, largestReservationNanoUsd: 50_000n }) } };
+      await new RightNowWriter(options({ gates: busy, mail: { channel: { sendTemplated: async (mail) => { mails.push(`${minute} ${mail.params.subject!}`); } }, to: TO, publicAppUrl: APP } })).pass();
+      return (await db().query("SELECT used_share, held_share FROM core.right_now_gate WHERE minute=$1 AND gate=$2", [clock, SLOW])).rows[0];
+    };
+    expect([await passed("16:45", 101_000n), mails]).toEqual([{ used_share: 7990, held_share: 8990 }, []]);
+    expect([await passed("16:46", 90_000n), mails]).toEqual([{ used_share: 8100, held_share: 9100 }, ["16:46 Anthropic has used 81% of its limit for today"]]);
+    expect(await eighty("16:46")).toEqual([at("16:46").toISOString()]);
+    expect(RIGHT_NOW_LIMITS.earlyPercent).toBe(80);
   });
 });
 
@@ -394,8 +424,8 @@ describe("0276: who may read and write", () => {
     };
     expect(await call(undefined)).toEqual([404, "NOT_FOUND"]);
     const facts = afternoonFacts("14:10");
-    expect(await call({ repository: { read: async () => ({ ...facts, gates: facts.gates.map((gate) => ({ ...gate, status: "SOMETHING_NEW" })) }) }, lineUp })).toEqual([503, "STAFF_UNAVAILABLE"]);
-    expect(await call({ repository: { read: async () => { throw Object.assign(new Error("slow"), { code: "57014" }); } }, lineUp })).toEqual([503, "STAFF_UNAVAILABLE"]);
+    expect(await call({ repository: { read: async () => ({ ...facts, gates: facts.gates.map((gate) => ({ ...gate, status: "SOMETHING_NEW" })) }) }, lineUp, diagnosticOf })).toEqual([503, "STAFF_UNAVAILABLE"]);
+    expect(await call({ repository: { read: async () => { throw Object.assign(new Error("slow"), { code: "57014" }); } }, lineUp, diagnosticOf })).toEqual([503, "STAFF_UNAVAILABLE"]);
   });
 });
 
@@ -478,6 +508,6 @@ describe("0276: thirty days, and the step itself", () => {
     expect(new Date(measured.complete_from).toISOString()).toBe(iso("16:55"));
     clock = at("17:03");
     await new RightNowWriter(options()).pass();
-    expect((await db().query("SELECT min(minute) AS first FROM core.right_now_calls WHERE minute > $1", [at("16:40")])).rows[0].first.toISOString()).toBe(iso("16:55"));
+    expect((await db().query("SELECT min(minute) AS first FROM core.right_now_calls WHERE minute > $1", [at("16:45")])).rows[0].first.toISOString()).toBe(iso("16:55"));
   });
 });
