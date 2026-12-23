@@ -22,8 +22,8 @@ import { branchFixture, branchesFixture, outcomeFixture } from "../support/branc
 import * as wayBack from "../fixtures/way-back-835a6d892/strict-shapes.js";
 
 /** A shape's structure, as zod describes it (as tests/unit/way-back-release-reads-public-copies.test.ts digests it). */
-const digestOf = (schema: z.ZodType): string =>
-  createHash("sha256").update(JSON.stringify(z.toJSONSchema(schema, { unrepresentable: "any", io: "input" }))).digest("hex").slice(0, 16);
+const structureOf = (schema: z.ZodType) => z.toJSONSchema(schema, { unrepresentable: "any", io: "input" });
+const digestOf = (schema: z.ZodType): string => createHash("sha256").update(JSON.stringify(structureOf(schema))).digest("hex").slice(0, 16);
 const valueDigestOf = (value: unknown): string => createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 16);
 
 /**
@@ -53,6 +53,16 @@ describe(`the way back to ${wayBack.WAY_BACK_RELEASE}: the shapes it shares with
 
   it("a report's path is no longer shared (a point may hold a grey mark here): the copy it is read by is that release's own", () => {
     expect(digestOf(wayBack.InvestigationReportPathSchema)).toBe("ecfe0e2543eb56a6");
+  });
+
+  // The copy cannot drift, so today's own shape is pinned too: any other new member of a report's path fails here, before that release
+  // refuses a whole report over it.
+  it("today's report path, without the one known new mark on a point, is still that release's", () => {
+    const today = structureOf(InvestigationReportPathSchema) as { properties: { points: { items: { properties: Record<string, unknown> } } } };
+    const point = today.properties.points.items.properties;
+    expect(point.mark).toEqual({ type: "string", enum: ["SAME_COMPANY_AGREED"] });
+    delete point.mark;
+    expect(valueDigestOf(today)).toBe("ecfe0e2543eb56a6");
   });
 
   it("the limits and lists its shapes are built from are its own", () => {
