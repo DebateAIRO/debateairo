@@ -15,6 +15,7 @@ vi.mock("next/link", () => ({
 
 import { DebatesBuffer } from "../../apps/ui/components/DebatesBuffer.js";
 import { debateSummariesFromIndex } from "../../apps/ui/lib/v3/adapter.js";
+import { DIG_FAILURE_KEYS } from "../../apps/ui/lib/v4/failedRun.js";
 import { HOME_COPY_DIG_PAGES_MAX, homeCardsOf, homeListOf, onlyPrivateCopyDigs } from "../../apps/ui/lib/v4/homeList.js";
 import { shelfOfIndex } from "../../apps/ui/lib/v4/mapShelf.js";
 
@@ -238,3 +239,40 @@ describe("the home page's 'Your debates' lays out the person's digs as 'My quest
   });
 });
 
+describe("a dig on someone else's public debate that did not start says why on its card, as its own page does", () => {
+  /** The card of Bo's failed public dig, with only the words the home page hands its cards for a failed dig and the dig's title. */
+  const failedCard = (locale: string, reason: string): HTMLElement => {
+    const all = v4(locale);
+    const index: AnswerIndex = AnswerIndexSchema.parse({ items: [], open_runs: [{ run_ref: PUBLIC_DIG,
+      question_line: digQuestion({ kind: "picks", path, picks: [own("Cars pollute city air")] } as DigTarget, PUBLIC_QUESTION, all, locale),
+      state: "FAILED", terminal_reason: reason, created_at_sequence: 60, dug_on_public: true, dig_pick: "Cars pollute city air" }], limit: 50, offset: 0, total: 1 });
+    const words = Object.fromEntries(Object.entries(all).filter(([key]) => DIG_FAILURE_KEYS.includes(key) || key.startsWith("v4.maps.dig")));
+    const host = document.createElement("div");
+    host.innerHTML = renderToStaticMarkup(
+      <DebatesBuffer debates={homeListOf(debateSummariesFromIndex(index), index, all)} catalog={{ ...catalog(locale, "home"), ...catalog(locale, "chrome") }}
+        timeCatalog={catalog(locale, "time")} locale={locale} checkingLabel="Checking" cardWords={words} />);
+    return host.querySelector<HTMLElement>("[data-shelf-public-dig]")!;
+  };
+
+  it.each([
+    ["PUBLIC_DIG_UNDER_REVIEW", "This debate is under review, so it can't be dug for now.", "v4.public.refusal.underReview"],
+    ["PUBLIC_DIG_NOT_PUBLIC", "This debate is no longer public, so it can't be dug.", "v4.public.refusal.notPublic"],
+    ["PUBLIC_DIG_PARENT_GONE", "The dig you wanted to continue from is no longer on this page.", "v4.public.refusal.digGone"]
+  ])("%s, in English and Romanian, never a fault of ours", (cause, english, key) => {
+    expect(flat(failedCard("en", `RUN_SETUP_FAILED:${cause}`).querySelector("[data-library-says]"))).toBe(english);
+    const romanian = catalog("ro", "v4")[key]!;
+    expect(romanian).toBeTruthy();
+    expect(romanian).not.toBe(english);
+    expect(flat(failedCard("ro", `RUN_SETUP_FAILED:${cause}`).querySelector("[data-library-says]"))).toBe(romanian);
+  });
+
+  it("any other failure reads about the dig too, and the home page hands its cards those words", () => {
+    for (const locale of ["en", "ro"]) {
+      for (const [reason, kind] of [["RUN_SETUP_FAILED:DISPATCH", "NOT_STARTED"], ["RUNNER_EXECUTION_FAILED:made-up", "STOPPED"], ["RUN_SETUP_FAILED:CHOICE_UNAVAILABLE", "CHOICE_GONE"]] as const) {
+        expect(flat(failedCard(locale, reason).querySelector("[data-library-says]"))).toBe(catalog(locale, "v4")[`v4.digFailed.reason.${kind}`]);
+      }
+    }
+    for (const key of DIG_FAILURE_KEYS) expect(catalog("en", "v4")[key], key).toBeTruthy();
+    expect(readFileSync(resolve(process.cwd(), "apps/ui/app/page.tsx"), "utf8")).toMatch(/LIST_CARD_KEYS[^;]*\.\.\.DIG_FAILURE_KEYS[,\]]/u);
+  });
+});

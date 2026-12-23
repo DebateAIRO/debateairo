@@ -1,0 +1,63 @@
+{
+ "invented": true,
+ "id": "only-about-one-person-en",
+ "language": "en",
+ "covers": "The whole debate is about one private person: it cannot be cleaned.",
+ "refused": [
+  {
+   "kind": "QUESTION",
+   "refused_for": [
+    "PERSONAL"
+   ]
+  },
+  {
+   "kind": "ARGUMENTS",
+   "refused_for": [
+    "PERSONAL"
+   ]
+  }
+ ],
+ "question": "Is Colin Tarbuckle of 3 Fennel Row, Exampleford, faking his bad back?",
+ "summary": [
+  "Nothing here shows that Colin Tarbuckle is faking."
+ ],
+ "objections": [
+  "Neighbours saw him carry a wardrobe."
+ ],
+ "would_change": "A doctor's letter about Colin Tarbuckle would change it.",
+ "points": [
+  {
+   "text": "Colin Tarbuckle told the surgery his back has hurt since May.",
+   "review": [
+    "Nobody checked it."
+   ],
+   "sources": []
+  },
+  {
+   "text": "Colin Tarbuckle was seen carrying a wardrobe down Fennel Row.",
+   "review": [],
+   "sources": []
+  },
+  {
+   "text": "A bad back can hurt on some days and not on others.",
+   "review": [],
+   "sources": []
+  }
+ ],
+ "story": {
+  "headline": "Nobody can tell from outside",
+  "summary": "Colin Tarbuckle may or may not be in pain.",
+  "line": "There is no proof.",
+  "change": "A doctor's letter would change it."
+ },
+ "expect": {
+  "outcome": "CANNOT",
+  "gone": [],
+  "stays": []
+ },
+ "stand_in": {
+  "cannot": true,
+  "details": [],
+  "edits": []
+ }
+}
