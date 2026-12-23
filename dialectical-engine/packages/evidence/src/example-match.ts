@@ -14,7 +14,7 @@ import { findVerbatim } from "./verbatim.js";
  *   Only between two characters of a script written without spaces is a missing space no difference. An emphasis sign between two
  *   letters or digits (`1*80`) may be the text's own, so there it counts.
  * - A find holds whole words and whole amounts: it never begins or ends inside a word (`Salt 2 t` in `Salt 2 tbsp`), and never between two
- *   numbers that stand side by side, for they may be one amount written with a space (`500 g` in `1 500 g`).
+ *   numbers side by side in one line and cell, for they may be one amount written with a space (`500 g` in `1 500 g`).
  * - What is handed back is always the page's own words at that place, never the AI's copy.
  */
 
@@ -203,12 +203,17 @@ function partsAWord(text: string, place: number): boolean {
 /** A token that ends as a number (`1`, `(1`, `1/2`; not `W350`). */
 const TOKEN_ENDS_AS_NUMBER = new RegExp(`(?:^|[^\\p{L}\\p{M}\\p{Nd}.,/⁄٫٬])${NUMBER}(?:[.,/⁄٫٬]?${NUMBER})*$`, "u");
 
+/** What ends an amount between two numbers: a line break (so also the sign that opens the next line) or a table's bar. */
+const LINE_OR_CELL_END = /[|\n\r\u0085\u2028\u2029]/u;
+
 /**
- * Whether two neighbour tokens may be the parts of one amount written with a space: `1 500`, `1 1/2`, `1 ½`. A find never stops between
- * two such tokens, for the part it leaves out would make it another amount.
+ * Whether two neighbour tokens of the page may be the parts of one amount written with a space: `1 500`, `1 1/2`, `1 ½`, on one line and
+ * in one cell. A find never stops between two such tokens, for the part it leaves out would make it another amount. A number on another
+ * line or in another cell (`Serves 4` above a list, a numbered row) is no part of it; the cost is an amount the page breaks over two lines.
  */
-const maybeOneAmount = (before: Token | undefined, after: Token | undefined): boolean =>
-  before !== undefined && after !== undefined && TOKEN_ENDS_AS_NUMBER.test(before.text) && STARTS_WITH_NUMBER.test(after.text);
+const maybeOneAmount = (pageText: string, before: Token | undefined, after: Token | undefined): boolean =>
+  before !== undefined && after !== undefined && TOKEN_ENDS_AS_NUMBER.test(before.text) && STARTS_WITH_NUMBER.test(after.text)
+  && !LINE_OR_CELL_END.test(pageText.slice(before.end, after.start));
 
 /** The page's words at a place, if they may be used. */
 function used(text: string): ExampleFound {
@@ -231,8 +236,8 @@ export function examplePage(pageText: string): ExamplePage {
     const beyond = page.findIndex((token) => token.start >= end);
     const first = touched < 0 ? page.length : touched;
     const next = beyond < 0 ? page.length : beyond;
-    return !((page[first]?.start ?? -1) >= start && maybeOneAmount(page[first - 1], page[first])
-      || (page[next - 1]?.end ?? Infinity) <= end && maybeOneAmount(page[next - 1], page[next]));
+    return !((page[first]?.start ?? -1) >= start && maybeOneAmount(pageText, page[first - 1], page[first])
+      || (page[next - 1]?.end ?? Infinity) <= end && maybeOneAmount(pageText, page[next - 1], page[next]));
   };
   return Object.freeze({
     find(example: string): ExampleFound {
@@ -242,7 +247,7 @@ export function examplePage(pageText: string): ExamplePage {
       if (exact !== null && whole(exact.start, exact.end)) return used(exact.text);
       const page = pageTokens();
       const first = runOf(page, sought, (from) =>
-        !maybeOneAmount(page[from - 1], page[from]) && !maybeOneAmount(page[from + sought.length - 1], page[from + sought.length]));
+        !maybeOneAmount(pageText, page[from - 1], page[from]) && !maybeOneAmount(pageText, page[from + sought.length - 1], page[from + sought.length]));
       return first < 0 ? NOT_ON_PAGE : used(pageText.slice(page[first]!.start, page[first + sought.length - 1]!.end));
     }
   });

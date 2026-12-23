@@ -115,6 +115,22 @@ describe("an exact find never begins or ends inside a word, and an amount never 
     }
   });
 
+  it("a number on the line or in the cell beside it is no part of the amount", () => {
+    const list = "500 g flour\n180 g butter";
+    expect(findExample(`Serves 4\n${list}`, list)).toEqual({ kind: "FOUND", text: list });
+    expect(findExample("Serves 4\n\n- 500 g flour\n- 180 g butter", list)).toEqual({ kind: "FOUND", text: "500 g flour\n- 180 g butter" });
+    expect(findExample("| 1 | 500 g | flour |", "500 g flour")).toEqual({ kind: "FOUND", text: "500 g | flour" });
+    // The same after it, by the exact check and by the token check.
+    expect(findExample("Eggs: 2\r\n500 g flour", "Eggs: 2")).toEqual({ kind: "FOUND", text: "Eggs: 2" });
+    expect(findExample("| Eggs | 2 |\n| 500 g | flour |", "Eggs 2")).toEqual({ kind: "FOUND", text: "Eggs | 2" });
+    expect(findExample("| Eggs | 2 | 500 g | flour |", "Eggs 2")).toEqual({ kind: "FOUND", text: "Eggs | 2" });
+  });
+
+  it("the known cost of that: an amount the page itself breaks over two lines can lose its first part", () => {
+    expect(findExample("Use 1\n500 g flour", "500 g flour")).toEqual({ kind: "FOUND", text: "500 g flour" });
+    expect(findExample("Use 1 500 g flour", "500 g flour")).toEqual(NOT_ON_PAGE);
+  });
+
   it("an ordinary example after a sentence that ends in a word is found, and one whose whole amount stands further down", () => {
     expect(findExample("Weigh the flour. 500 g flour, 180 g butter. Then mix.", "500 g flour, 180 g butter")).toEqual({ kind: "FOUND", text: "500 g flour, 180 g butter" });
     expect(kindOf("Here is what you need\n| 500 g | flour |", "500 g flour")).toBe("FOUND");
