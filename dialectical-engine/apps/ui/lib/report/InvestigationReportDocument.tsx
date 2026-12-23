@@ -6,8 +6,8 @@ import { REPORT_FONT_FAMILIES } from "./reportFonts.js";
 import { reportLineBreaker } from "./reportLineBreaks.js";
 import { reportLayout, reportPrintedText, type ReportLayout } from "./reportLayout.js";
 import { ReportGraphicBlock } from "./ReportGraphic.js";
-import { resultLeadOf } from "../v4/resultModel.js";
-import type { InvestigationReportPdfModel, InvestigationReportPdfPath, InvestigationReportPdfResult } from "./investigationReportModel.js";
+import { resultLeadOf } from "../v4/endGameModel.js";
+import type { InvestigationReportPdfEndGame, InvestigationReportPdfModel, InvestigationReportPdfPath } from "./investigationReportModel.js";
 
 /**
  * The report's PDF (plan 2026-10-31 decision 17): a plain document over InvestigationReportPdfModel, one flow of pages. It follows
@@ -19,11 +19,14 @@ import type { InvestigationReportPdfModel, InvestigationReportPdfPath, Investiga
  * Decision 27: a path carries its points, each with its trust word beside it; a dig's first path opens with what was dug. A big tree
  * flows across pages: a row may break between pages, each row keeps a little of itself ahead, and a deep path stops moving in at four steps.
  * Round 2 r2-20 (owner, 3 Nov 2026): the column beside a path holds its one trust word, never an outcome tag.
- * Intent first, part 3b (plan decisions 3 to 7): the result prints first, under the notes and above what the debate points to. Each line is
- * its own text: a row is its name at the line's start and its amount at its end, the amount always read left to right (its own text, set
+ * The end game (design 2026-12-22): the thing the person asked for prints first, under the notes, whole: what was asked for, the warning, its
+ * title and what it builds on, its headings and lines, then what could still change it, why this version (with the report's own text at its
+ * end), what was set aside, the paths, the story and the sources, the debate page's order. One the team corrected prints its plain lines and
+ * the report as before. With neither, the report is as it was, with the warning line above what the debate points to where the read gives it.
+ * A line's mark stands under it, in the site's words. Each line is its own text: a row is its name at the line's start and its amount at its end, the amount always read left to right (its own text, set
  * "ltr"), with one column for the "*" so the amounts line up. The direction of the rest is the report's, never a line's first character: in
  * a right-to-left report a plain line that starts with an amount ("500 g קמח") is drawn as that amount, one left-to-right piece, and the rest,
- * the same two pieces the page draws (lib/v4/resultModel.ts resultLeadOf), since textkit would read "500 g" as two runs and print "g 500".
+ * the same two pieces the page draws (lib/v4/endGameModel.ts resultLeadOf), since textkit would read "500 g" as two runs and print "g 500".
  * Final review C-I2: a right-to-left row's amount is split the same way (its leading number one left-to-right piece, the rest in the
  * report's direction); a left-to-right report prints every amount as one text, as before.
  */
@@ -44,7 +47,7 @@ const TRUST_COLUMN = 76;
 const LEVEL_INDENT = 14;
 const LEVEL_INDENT_STEPS = 4;
 const NEVER_BREAK_BETWEEN_RUNS = 10000;
-/** The result's "*" column: one width on every line, so the amounts end on one edge whether or not a line is marked. */
+/** The "*" column: one width on every line, so the amounts end on one edge whether or not a line is marked. */
 const RESULT_MARK_COLUMN = 8;
 const WARN = "#C2410C";
 
@@ -93,6 +96,10 @@ const styles = StyleSheet.create({
   resultLead: { paddingLeft: 4, fontSize: BODY, lineHeight: 1.5 },
   resultAmountBox: { maxWidth: "60%", paddingLeft: 12 },
   resultAmountRest: { flexShrink: 1, fontSize: BODY, lineHeight: 1.5 },
+  resultTitle: { fontWeight: 700, fontSize: 16, lineHeight: 1.3, color: STRONG, marginTop: 14, marginBottom: 4 },
+  resultAsked: { fontSize: BODY, lineHeight: 1.5, color: TEXT_2, marginTop: 18 },
+  resultStates: { fontSize: 8.5, lineHeight: 1.4, color: MUTED, marginBottom: 2 },
+  resultChoice: { fontWeight: 700, fontSize: BODY, lineHeight: 1.5 },
   resultMark: { width: RESULT_MARK_COLUMN, paddingLeft: 2, fontSize: BODY, lineHeight: 1.5 },
   resultListTitle: { fontWeight: 700, fontSize: 9.5, lineHeight: 1.4, color: TEXT_2, marginTop: 10, marginBottom: 3 },
   resultText: { fontSize: BODY, lineHeight: 1.55, marginBottom: 6 },
@@ -114,7 +121,7 @@ type Look = Readonly<{
   fate: Style;
   /** The dig's rule and its inset run from the reading side. */
   digBox: Style;
-  /** The result's warning edge and its amounts sit on the side a line starts and ends on. */
+  /** The warning's edge and the amounts sit on the side a line starts and ends on. */
   resultWarn: Style;
   resultAmount: Style;
   resultMark: Style;
@@ -253,7 +260,9 @@ function Amount({ style, text }: { style: TextStyle; text: string }): JSX.Elemen
   );
 }
 
-function ResultLine({ look, line }: { look: Look; line: InvestigationReportPdfResult["parts"][number]["lines"][number] }): JSX.Element {
+type EndGameRow = InvestigationReportPdfEndGame["rows"][number];
+
+function ResultLine({ look, line }: { look: Look; line: EndGameRow }): JSX.Element {
   // Only a right-to-left report needs the amount a plain line starts with apart: left to right, the line reads in order as it is.
   const rtl = look.layout.direction === "rtl";
   const lead = rtl && line.amount === null ? resultLeadOf(line.name, true) : null;
@@ -262,7 +271,7 @@ function ResultLine({ look, line }: { look: Look; line: InvestigationReportPdfRe
   // be a range, a time, a fraction or a decimal there ("20–25", "9:30", "½"): resultLeadOf's right-to-left rule, the page's own.
   const amountLead = rtl && line.amount !== null ? resultLeadOf(line.amount, true) : null;
   const amountRest = amountLead === null ? "" : amountLead.rest.trimStart();
-  return (
+  const row = (
     <View style={[styles.resultLine, look.row, line.amount === null ? {} : styles.resultRow]} wrap={false}>
       {lead === null ? null : <Amount style={styles.resultLead} text={lead.amount} />}
       <Words look={look} style={styles.resultName} text={lead === null ? line.name : lead.rest.trimStart()} />
@@ -274,57 +283,109 @@ function ResultLine({ look, line }: { look: Look; line: InvestigationReportPdfRe
             <Words look={look} style={styles.resultAmountRest} text={amountRest} />
           </View>
         )}
-      <View style={[styles.resultMark, look.resultMark]}>{line.mark ? <Words look={look} style={{}} text="*" /> : null}</View>
+      <View style={[styles.resultMark, look.resultMark]}>{line.star ? <Words look={look} style={{}} text="*" /> : null}</View>
     </View>
+  );
+  // The mark stays with the line it speaks of.
+  return line.mark === null ? row : <View wrap={false}>{row}<Words look={look} style={styles.resultStates} text={line.mark} /></View>;
+}
+
+/** The warning on a subject that could harm, in its edged box. */
+function Warning({ look, text }: { look: Look; text: string }): JSX.Element {
+  return <View wrap={false} style={[styles.resultWarn, look.resultWarn]}><Words look={look} style={styles.resultWarnText} text={text} /></View>;
+}
+
+/** The rows, a heading kept on one page with the line under it. */
+function Rows({ look, rows }: { look: Look; rows: readonly EndGameRow[] }): JSX.Element {
+  const headed = (at: number): boolean => rows[at - 1]?.heading === true;
+  return (
+    <>
+      {rows.map((row, at) => row.heading ? (
+        <View key={at} wrap={false}>
+          <Words look={look} style={styles.resultPart} text={row.name} />
+          {rows[at + 1] === undefined || rows[at + 1]!.heading ? null : <ResultLine look={look} line={rows[at + 1]!} />}
+        </View>
+      ) : headed(at) ? null : <ResultLine key={at} look={look} line={row} />)}
+    </>
   );
 }
 
-function ResultList({ look, list }: { look: Look; list: NonNullable<InvestigationReportPdfResult["stillArgued"]> }): JSX.Element {
+/** What was asked for, the warning, the title and what it builds on, the rows, then the site's lines on it; the corrected reasons last. */
+function EndGame({ look, game }: { look: Look; game: InvestigationReportPdfEndGame }): JSX.Element {
   return (
     <>
-      {list.items.map((item, at) => (
+      <View wrap={false}>
+        {game.askedFor === null ? null : <Words look={look} style={styles.resultAsked} text={game.askedFor} />}
+        {game.warning === null ? null : <Warning look={look} text={game.warning} />}
+        {game.title === null ? <View style={{ marginTop: 14 }} /> : <Words look={look} style={[styles.resultTitle, look.heading]} text={game.title} />}
+        {game.basis === null ? null : <Words look={look} style={styles.resultLabel} text={game.basis} />}
+      </View>
+      <Rows look={look} rows={game.rows} />
+      {game.correctedNote === null ? null : <Words look={look} style={[styles.note, { marginTop: 8 }]} text={game.correctedNote} />}
+      {game.amountsNote === null ? null : <Words look={look} style={[styles.note, { marginTop: 8 }]} text={game.amountsNote} />}
+      {game.details.map((line, at) => <Words key={at} look={look} style={styles.paragraph} text={line} />)}
+    </>
+  );
+}
+
+/** Under it: what could still change it, why this version (with the report's own text at its end), what was set aside. */
+function EndGameDetails({ look, game }: { look: Look; game: InvestigationReportPdfEndGame }): JSX.Element {
+  const { couldChange, why, setAside } = game;
+  return (
+    <>
+      {couldChange?.items.map((item, at) => (
         <View key={at} wrap={false}>
-          {at > 0 ? null : <Words look={look} style={styles.resultListTitle} text={list.title} />}
+          {/* The heading never ends a page alone: it stays with its first item. */}
+          {at > 0 ? null : <Heading look={look} title={couldChange.title} />}
           <View style={[styles.listRow, look.row]}>
             <Words look={look} style={styles.listMark} text="•" />
-            <Words look={look} style={styles.listText} text={item} />
+            <View style={{ flex: 1 }}>
+              <Words look={look} style={{ fontSize: BODY, lineHeight: 1.55 }} text={item.text} />
+              <Words look={look} style={styles.resultStates} text={item.mark} />
+            </View>
           </View>
         </View>
+      ))}
+      {why === null ? null : (
+        <>
+          <Heading look={look} title={why.title} />
+          {why.reasons.map((reason, at) => <Words key={at} look={look} style={styles.paragraph} text={reason} />)}
+          {why.choices.map((one, at) => (
+            <Fragment key={at}>
+              <View wrap={false} minPresenceAhead={18}><Words look={look} style={styles.resultChoice} text={one.choice} /></View>
+              <Words look={look} style={styles.resultText} text={one.why} />
+            </Fragment>
+          ))}
+          {why.checkingChanged === null ? null : (
+            <>
+              <View wrap={false} minPresenceAhead={18}><Words look={look} style={styles.resultListTitle} text={why.checkingChanged.title} /></View>
+              <Words look={look} style={styles.resultText} text={why.checkingChanged.text} />
+            </>
+          )}
+          {look.model.pointsTo.paragraphs.map((paragraph, at) => <Words key={at} look={look} style={styles.paragraph} text={paragraph} />)}
+          {look.model.pointsTo.reservation === null ? null : <Words look={look} style={styles.note} text={look.model.pointsTo.reservation} />}
+        </>
+      )}
+      {setAside?.items.map((item, at) => (
+        <Fragment key={at}>
+          <View wrap={false} minPresenceAhead={18}>
+            {at > 0 ? null : <Heading look={look} title={setAside.title} />}
+            <Words look={look} style={styles.resultChoice} text={item.what} />
+          </View>
+          <Words look={look} style={styles.resultText} text={item.why} />
+        </Fragment>
       ))}
     </>
   );
 }
 
-/** Plan decision 3's order: the warning, the heading with its label, the parts, the two lists, what testing changed, the note. */
-function Result({ look, result }: { look: Look; result: InvestigationReportPdfResult }): JSX.Element {
-  return (
+function Paths({ look }: { look: Look }): JSX.Element | null {
+  const { paths } = look.model;
+  return paths === null ? null : (
     <>
-      <View wrap={false}>
-        {result.warning === null ? null : (
-          <View style={[styles.resultWarn, look.resultWarn]}><Words look={look} style={styles.resultWarnText} text={result.warning} /></View>
-        )}
-        <Heading look={look} title={result.heading} />
-        {result.label === null ? null : <Words look={look} style={styles.resultLabel} text={result.label} />}
-      </View>
-      {result.parts.map((part, at) => (
-        <Fragment key={at}>
-          {/* A part's heading never ends a page alone: it stays with its first line. */}
-          <View wrap={false}>
-            {part.heading === null ? null : <Words look={look} style={styles.resultPart} text={part.heading} />}
-            {part.lines[0] === undefined ? null : <ResultLine look={look} line={part.lines[0]} />}
-          </View>
-          {part.lines.slice(1).map((line, index) => <ResultLine key={index} look={look} line={line} />)}
-        </Fragment>
-      ))}
-      {result.stillArgued === null ? null : <ResultList look={look} list={result.stillArgued} />}
-      {result.notArgued === null ? null : <ResultList look={look} list={result.notArgued} />}
-      {result.testingChanged === null ? null : (
-        <View wrap={false}>
-          <Words look={look} style={styles.resultListTitle} text={result.testingChanged.title} />
-          <Words look={look} style={styles.resultText} text={result.testingChanged.text} />
-        </View>
-      )}
-      {result.amountsNote === null ? null : <Words look={look} style={styles.note} text={result.amountsNote} />}
+      <Heading look={look} title={paths.title} />
+      <Words look={look} style={styles.note} text={paths.intro} />
+      {paths.items.map((path, at) => <PathRow key={at} look={look} path={path} />)}
     </>
   );
 }
@@ -344,6 +405,9 @@ function pageWords(model: InvestigationReportPdfModel, page: number, total: numb
 export function InvestigationReportDocument({ model }: { model: InvestigationReportPdfModel }): JSX.Element {
   const look = lookOf(model);
   const pagesLeft = look.layout.pageNumberSide === "left";
+  const game = model.endGame;
+  // The thing asked for with all it was built from; one the team corrected is above the report as it always reads.
+  const first = game !== null && game.why !== null;
   return (
     <Document
       title={model.documentTitle}
@@ -364,16 +428,25 @@ export function InvestigationReportDocument({ model }: { model: InvestigationRep
         {model.webNote === null ? null : <Words look={look} style={styles.meta} text={model.webNote} />}
         {model.oneCompany === undefined ? null : <Words look={look} style={styles.meta} text={model.oneCompany} />}
         {model.shortened === null ? null : <Words look={look} style={styles.meta} text={model.shortened} />}
-        {model.result === null ? null : <Result look={look} result={model.result} />}
+        {game === null ? null : <EndGame look={look} game={game} />}
+        {first ? (
+          <>
+            {model.totals === null ? null : <Words look={look} style={styles.note} text={model.totals} />}
+            <EndGameDetails look={look} game={game!} />
+            <Paths look={look} />
+          </>
+        ) : null}
+        {model.adviceLine === null ? null : <Warning look={look} text={model.adviceLine} />}
 
-        <Heading look={look} title={model.pointsTo.title} />
+        {/* Under the thing asked for, the story comes after the paths: its short answer and the graphics, the report's own text being above. */}
+        {first && model.pointsTo.lead === null && model.graphics.length === 0 ? null : <Heading look={look} title={model.pointsTo.title} />}
         {model.pointsTo.lead === null ? null : <Words look={look} style={styles.lead} text={model.pointsTo.lead} />}
         {model.pointsTo.storyNotChecked === null ? null : <Words look={look} style={styles.note} text={model.pointsTo.storyNotChecked} />}
         <Graphic look={look} at={0} />
-        {model.totals === null ? null : <Words look={look} style={styles.note} text={model.totals} />}
-        {model.pointsTo.paragraphs.map((paragraph, at) => <Words key={at} look={look} style={styles.paragraph} text={paragraph} />)}
+        {first || model.totals === null ? null : <Words look={look} style={styles.note} text={model.totals} />}
+        {first ? null : model.pointsTo.paragraphs.map((paragraph, at) => <Words key={at} look={look} style={styles.paragraph} text={paragraph} />)}
         <Graphic look={look} at={1} />
-        {model.pointsTo.reservation === null ? null : <Words look={look} style={styles.note} text={model.pointsTo.reservation} />}
+        {first || model.pointsTo.reservation === null ? null : <Words look={look} style={styles.note} text={model.pointsTo.reservation} />}
 
         {model.wouldChange === null ? null : (
           <>
@@ -382,13 +455,7 @@ export function InvestigationReportDocument({ model }: { model: InvestigationRep
           </>
         )}
 
-        {model.paths === null ? null : (
-          <>
-            <Heading look={look} title={model.paths.title} />
-            <Words look={look} style={styles.note} text={model.paths.intro} />
-            {model.paths.items.map((path, at) => <PathRow key={at} look={look} path={path} />)}
-          </>
-        )}
+        {first ? null : <Paths look={look} />}
 
         {model.howItWent === null ? null : (
           <>
