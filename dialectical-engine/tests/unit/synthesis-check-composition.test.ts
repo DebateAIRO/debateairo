@@ -38,7 +38,9 @@ describe("synthesis check production composition", () => {
   it("wires Publish and the worker to the owner-scoped answer read beneath the public hold", () => {
     const read = source.slice(source.indexOf("const readSynthesisAnswer ="),
       source.indexOf("const synthesisCheckWorker ="));
-    expect(read).toContain("application.readAnswer(answerId, ownerSession(ownerRef");
+    // The application itself, without the debates their person is deleting: no check is asked about one.
+    expect(source).toContain("const standingDebates = withoutLeavingDebates(application, debateDeletion);");
+    expect(read).toContain("standingDebates.readAnswer(answerId, ownerSession(ownerRef");
     expect(read).not.toContain("readOwnerAnswer(");
     // An answer's first version is its debate's register version, so the versions are read down from the newest.
     expect(read).toContain("readSynthesisTexts(maxVersion,");
