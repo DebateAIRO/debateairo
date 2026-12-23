@@ -4866,6 +4866,24 @@ export interface MakerPositionDisclosureRoot {
   readonly maker: string;
 }
 
+/** The reason a debate whose AIs all come from one company carries on its two answer marks. */
+const ONE_COMPANY_REASON = "MONO_MAKER_RUN";
+
+/**
+ * An answer's marks and records without what says that no other company's AI took part: a record whose reason says only that goes with
+ * its mark, and one that says more keeps the rest. The two stay in step, as the answer's save asks.
+ */
+export function withoutOneCompanyRecords<M extends string>(input: Readonly<{ conditionMarks: readonly M[]; records: readonly ConditionMarkRecord[] }>): typeof input {
+  const records = input.records.flatMap((record) => {
+    const parts = record.reason.split("|");
+    if (!parts.includes(ONE_COMPANY_REASON)) return [record];
+    const rest = parts.filter((part) => part !== ONE_COMPANY_REASON);
+    return rest.length === 0 ? [] : [Object.freeze({ ...record, reason: rest.join("|") })];
+  });
+  const gone = new Set<string>(input.records.map((record) => record.mark).filter((mark) => !records.some((record) => record.mark === mark)));
+  return Object.freeze({ conditionMarks: Object.freeze(input.conditionMarks.filter((mark) => !gone.has(mark))), records: Object.freeze(records) });
+}
+
 /**
  * RE-REVIEW 2(a) — WHAT AN ANSWER MAY SAY ABOUT THE MAKER POSITIONS BEHIND IT.
  *
@@ -12149,7 +12167,7 @@ export class WalkingSkeletonRunner {
             mark: "SINGLE-LINEAGE",
             scope: "answer",
             subjectRef: monoServedRoot.nodeId,
-            reason: "MONO_MAKER_RUN",
+            reason: ONE_COMPANY_REASON,
             liftPath: "RUN_DIFFERENT_MAKER_CRITIQUE",
             servedRootRule: null,
             affectedNodeIds: Object.freeze([monoServedRoot.nodeId])
@@ -12163,7 +12181,7 @@ export class WalkingSkeletonRunner {
                 `CLAIM_PANEL_REVISED:${absentAtClaim.map(({ member, failureCode }) => `${member.provider_ref}=${failureCode}`).join(",")}`
               ]),
               // A path debate run on one company's AIs is argued to its depth: what it lacks is only another company's check.
-              oneCompany ? "MONO_MAKER_RUN" : `MONO_LINEAGE_DEPTH_NOT_EXPANDED:requested_depth=${expansionDepth}`
+              oneCompany ? ONE_COMPANY_REASON : `MONO_LINEAGE_DEPTH_NOT_EXPANDED:requested_depth=${expansionDepth}`
             ].join("|"),
             liftPath: "RUN_DIFFERENT_MAKER_CRITIQUE",
             servedRootRule: null,
@@ -12789,6 +12807,8 @@ export class WalkingSkeletonRunner {
      * and the last failure that escaped a role call and can end the loop on a
      * complete round. Read after the chain; never by the prompt.
      */
+    /** Whose check the served main answer of a path debate has; null: nobody's. */
+    let answerCheckerRef: string | null = null;
     const servedDrafts = new Map<string, Readonly<{
       segments: readonly ComposedSegment[];
       round: number;
@@ -13350,6 +13370,7 @@ export class WalkingSkeletonRunner {
         const written = main?.written.outcome ?? null;
         const servedRoundOf = written !== null && written.outcome !== "FAILED" ? main!.written.rounds.find((round) => round.round === written.servedRound) : undefined;
         if (main !== null && servedRoundOf !== undefined && main.segments.length > 0) {
+          answerCheckerRef = servedRoundOf.checker?.lineage.provider_ref ?? null;
           pathsServed = Object.freeze({ segments: main.segments, artifactRef: servedRoundOf.writer.artifactRef, attempt: servedRoundOf.round,
             checkRefs: Object.freeze(main.written.rounds.filter((round) => round.round <= servedRoundOf.round)
               .flatMap((round) => round.checker === null ? [] : [round.checker.artifactRef])) });
@@ -14077,6 +14098,12 @@ export class WalkingSkeletonRunner {
       // R22 (owner ruling 2026-10-30): every position a spare debater wrote after its seat's answer was refused.
       spareAnswers
     }, servedRoot.nodeId);
+    // An AI of another company checked the answer one company wrote: its record no longer says that none did.
+    if (oneCompany && answerCheckerRef !== null && !run.discoveredPanel.some((member) => member.provider_ref === answerCheckerRef)) {
+      const kept = withoutOneCompanyRecords({ conditionMarks: result.conditionMarks, records: conditionMarkRecords });
+      conditionMarkRecords = kept.records;
+      result = { ...result, conditionMarks: kept.conditionMarks };
+    }
     if (backupRecords.length > 0) {
       conditionMarkRecords = Object.freeze([...conditionMarkRecords, ...backupRecords]);
       if (!result.conditionMarks.includes(BACKUP_MODEL_USED_MARK)) {

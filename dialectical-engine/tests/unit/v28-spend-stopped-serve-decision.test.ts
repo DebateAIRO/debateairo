@@ -10,7 +10,8 @@ import {
   ENVELOPE_STOP_REASONS,
   decideMakerPositionServe,
   projectJudgedStanding,
-  runBodyStopDisclosure
+  runBodyStopDisclosure,
+  withoutOneCompanyRecords
 } from "../../apps/runner/src/index.js";
 import { serveCutShortRun } from "../support/servedChainDouble.js";
 
@@ -316,6 +317,18 @@ describe("the two footings that already existed are exactly as they were", () =>
     expect(decision.standing.hiddenNodeIds).toEqual([]);
     expect(decision.disclosure.conditionMarks).toEqual([...MONO_MARKS]);
     expect(decision.disclosure.records.map((record) => record.reason)).toEqual(["MONO_MAKER_RUN", "MONO_MAKER_RUN"]);
+  });
+
+  it("once another company's AI checked the answer, only what says none did is dropped, mark and record together", () => {
+    const one = monoRecords(ROOT_0);
+    const revised: ConditionMarkRecord = { ...one[0]!, reason: "CLAIM_PANEL_REVISED:CLAIM:1|MONO_MAKER_RUN" };
+    const other: ConditionMarkRecord = { ...one[0]!, mark: "UNRESOLVED-DISPUTE", reason: "SOMETHING_ELSE" };
+    const marks = [...MONO_MARKS, "UNRESOLVED-DISPUTE"] as const;
+    expect(withoutOneCompanyRecords({ conditionMarks: marks, records: [...one, other] })).toEqual({ conditionMarks: ["UNRESOLVED-DISPUTE"], records: [other] });
+    // What else the record says stays, and its mark with it.
+    expect(withoutOneCompanyRecords({ conditionMarks: marks, records: [revised, one[1]!, other] }))
+      .toEqual({ conditionMarks: ["SINGLE-LINEAGE", "UNRESOLVED-DISPUTE"], records: [{ ...revised, reason: "CLAIM_PANEL_REVISED:CLAIM:1" }, other] });
+    expect(withoutOneCompanyRecords({ conditionMarks: ["UNRESOLVED-DISPUTE"], records: [other] })).toEqual({ conditionMarks: ["UNRESOLVED-DISPUTE"], records: [other] });
   });
 
   it("a multi-maker run with every root excluded after review still refuses, under its own code", () => {
