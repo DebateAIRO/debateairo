@@ -73,9 +73,6 @@ import { CorrectedEndGameSchema, EndGameSchema } from "./end-game.js";
 export * from "./end-game.js";
 export * from "./notebook.js";
 export * from "./public-notebook.js";
-// Intent first, part 3a: the result a debate hands the person, when they asked to be given a thing.
-import { DebateResultSchema } from "./result.js";
-export * from "./result.js";
 import { InvestigationReopenRequestSchema, InvestigationReopenedSchema, InvestigationReportAcceptedSchema, InvestigationReportsSchema,
   InvestigationReportWritingSchema, PublicReportVersionSchema } from "./investigation-report.js";
 export * from "./investigation-report.js";
@@ -2327,10 +2324,7 @@ export const PublicDebateSchema = z.object({
   end_game: z.union([EndGameSchema, CorrectedEndGameSchema]).optional(),
   // Right after it: the page has no end game to say it, and still says that the answer is no professional advice. Worked out at each read,
   // never stored in a copy, and never beside `end_game`, whose own `harm` says it.
-  advice_line: z.literal(true).optional(),
-  // Intent first, part 3a (./result.ts): the result the person asked to be given, when the debate built one. Last and optional: every
-  // snapshot published before it parses, and a page without it shows no result.
-  result: DebateResultSchema.optional()
+  advice_line: z.literal(true).optional()
 }).strict();
 export type PublicDebate = z.infer<typeof PublicDebateSchema>;
 
@@ -2525,10 +2519,7 @@ export const AnswerSchema = z.object({
   end_game: EndGameSchema.optional(),
   // Right after it: this version has no end game to say it (an earlier release wrote it, it cannot be read, or the debate was too
   // wide for one), and the page still says that the answer is no professional advice. Never beside `end_game`, whose own `harm` says it.
-  advice_line: z.literal(true).optional(),
-  // Intent first, part 3a (./result.ts), last: the result the person asked to be given, when the debate built one; absent on every answer
-  // that asked for no thing, and on one whose build failed.
-  result: DebateResultSchema.optional()
+  advice_line: z.literal(true).optional()
 }).strict().superRefine((answer, context) => {
   // W1-6: the server's checked flag stands only on a looked-up point whose locator is one of its own sources.
   for (const node of answer.nodes) {
