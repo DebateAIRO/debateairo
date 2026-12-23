@@ -11,9 +11,9 @@ import { cardTakenOf } from "../../apps/ui/lib/v4/digPageChange.js";
 import { cardDigsOf, notesOf, runningNow, severalFit, severalOutcome, severalPercent, severalPhase, timesShare } from "../../apps/ui/lib/v4/severalDigs.js";
 import type { OneCompanyAsk } from "../../apps/ui/lib/v4/oneCompany.js";
 import { withSeveralDigs, type V4DigQuota } from "../../apps/ui/lib/v4/digQuota.js";
-import { openPick, type V4DigPick } from "../../apps/ui/lib/v4/suggestions.js";
+import { openPick } from "../../apps/ui/lib/v4/suggestions.js";
 import type { TypicalShare } from "../../packages/contract/src/index.js";
-import type { DigTarget, V4OpenQuestion, V4Path } from "../../apps/ui/lib/v4/types.js";
+import type { DigTarget, V4DigPick, V4OpenQuestion, V4Path } from "../../apps/ui/lib/v4/types.js";
 
 /*
  * Several digs of one press: one window and one Undo for all, each sent on its own, one after another, and one note that stays whole until

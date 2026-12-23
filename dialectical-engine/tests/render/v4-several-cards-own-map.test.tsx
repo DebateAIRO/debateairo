@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AnswerSchema, ContractHttpError, type Answer, type AnswerBranch, type AnswerBranches, type AskParent } from "@debateai/contract";
 import type { AskRoom } from "../../apps/ui/lib/billing/room.js";
 import type { V4AskOutcome } from "../../apps/ui/lib/v4/useV4Ask.js";
+import { DIG_ANSWERS, DIG_RUNS } from "../../tools/v4-mock-api/rewrite-seed.js";
 import { DIG_UNDO_MS, readDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
 import { advance, buttonNamed, buttonsNamed, CATALOG, click, harness, mountMap, openPath, page, panel, PATHS, resetHarness, seededAnswer, settle, tray, unmountMap } from "./v4-debate-harness.js";
 
@@ -75,6 +76,8 @@ const boxes = (): HTMLInputElement[] => [...panel().querySelectorAll<HTMLInputEl
 const tick = async (...at: number[]): Promise<void> => {
   for (const one of at) await click(boxes()[one]!);
 };
+/** The tree's own pick box of the first open card of the main question. */
+const boxOnMap = (): HTMLInputElement => page().querySelector<HTMLInputElement>(".m4MapRootLeaves .m4MapPick input[type=checkbox]")!;
 const digButton = (): HTMLButtonElement => panel().querySelector<HTMLButtonElement>(".m4PanelDigBtn")!;
 const note = (): HTMLElement | null => page().querySelector<HTMLElement>(".m4Undo");
 const parents = (): Omit<AskParent, "parent_run_id">[] => harness.submit.mock.calls.map((call) => {
@@ -195,6 +198,20 @@ describe("several cards under the main question of the person's own public debat
     expect(harness.ensureConsent).toHaveBeenCalledTimes(1);
   });
 
+  it("a card pressed alone and then among others, before the consent is answered, is dug once", async () => {
+    let answer: (yes: boolean) => void = () => {};
+    harness.ensureConsent = vi.fn(() => new Promise<boolean>((resolve) => { answer = resolve; }));
+    await mount();
+    await tick(0);
+    await click(digButton());
+    await tick(1);
+    await click(digButton());
+    expect(readDigUndo()).toHaveLength(0);
+    answer(true);
+    await settle();
+    expect(readDigUndo().map((entry) => entry.targetKey)).toStrictEqual([`picks:root/more:${MORE[0]!.more_id}`]);
+  });
+
   it("a card dug alone while others wait is a dig of its own; one that waits already is never dug twice", async () => {
     await mount();
     await tick(0, 1);
@@ -242,9 +259,9 @@ describe("several cards under the main question of the person's own public debat
   it("on Free more than three cards can be ticked: the cap is on the picks of one dig, and these are a dig each", async () => {
     harness.planTier = "free";
     await mount();
-    await tick(0, 1, 2, 3);
-    expect(boxes().filter((box) => box.checked)).toHaveLength(4);
-    expect(flat(digButton())).toBe(START(4));
+    await tick(0, 1, 2, 3, MORE.length);
+    expect(boxes().filter((box) => box.checked)).toHaveLength(5);
+    expect(flat(digButton())).toBe(START(5));
   });
 
   it("a card another dig took is named with its reason and unticked; one refused for another reason stays ticked", async () => {
@@ -318,6 +335,18 @@ describe("several cards under the main question of the person's own public debat
     await click(page().querySelector<HTMLButtonElement>('[data-path-card="b2"] .m4PathCardMain')!);
     expect(panel().classList.contains("m4Panel-root")).toBe(false);
     expect(flat(tray()!.querySelector(".m4DebTrayHint"))).toBe(CATALOG["v4.cards.noLink"]);
+    stage.running = 4;
+    await settle(61_000);
+    await click(boxOnMap());
+    await click(boxOnMap());
+    await settle(50);
+    const start = buttonNamed(START(2), tray()!);
+    expect(start.getAttribute("aria-disabled")).toBe("true");
+    expect(flat(tray()!.querySelector("[data-dig-rest]"))).toBe(word("v4.cards.full", { count: 4 }));
+    await click(start);
+    expect(readDigUndo()).toHaveLength(0);
+    stage.running = 0;
+    await settle(11_000);
     await click(buttonNamed(START(2), tray()!));
     await advance(DIG_UNDO_MS + 100);
     expect(parents()).toStrictEqual([LEFT_OUT(0), LEFT_OUT(1)]);
@@ -338,6 +367,15 @@ describe("several cards under the main question of the person's own public debat
     await click(bar());
     await advance(DIG_UNDO_MS + 100);
     expect(parents()).toStrictEqual([LEFT_OUT(0), LEFT_OUT(1)]);
+  });
+
+  it("on a phone the list of the picks is not named as picked to dig together either", async () => {
+    await mount(375);
+    await tick(0, 1);
+    await click(page().querySelector<HTMLButtonElement>(".m4DebPhoneMap")!);
+    const list = page().querySelector(".m4DebTrayList");
+    expect(list?.getAttribute("aria-label")).toBe(CATALOG["v4.bar.yourPicks"]);
+    expect(list?.querySelector("ul")?.getAttribute("aria-label")).toBe(CATALOG["v4.bar.yourPicks"]);
   });
 
   it("only one company's AIs can be reached: the notice is said once, for both, and one press starts both", async () => {
@@ -390,8 +428,10 @@ describe("the same picks where they still go together in one dig", () => {
 
   it("on the map of a dig, whatever its debate's stage", async () => {
     const runId = crypto.randomUUID();
-    harness.records = { parent: { parent_run_id: crypto.randomUUID(), child_run_id: runId, places: ["path:n-mix"], mode: "quick", created_at: "2026-10-28T10:00:00.000Z" }, children: [] };
-    harness.answer = ownAnswer(runId);
+    // A dig of the debate that is public, as the dig's own answer says.
+    const dig = DIG_ANSWERS[DIG_RUNS.levelOne]!;
+    harness.ancestors = { [dig.parent_run_id]: seededAnswer(dig.parent_run_id) };
+    harness.answer = AnswerSchema.parse({ ...ownAnswer(runId), dig });
     await mountMap(1600, runId);
     await settle();
     expect(panel().querySelector("[data-several-each]")).toBeNull();

@@ -177,6 +177,11 @@ describe("B5: the phone's stack in a short window", () => {
       expect(at(stackNote, height, whereBar) - at(note, height, whereBar)).toBe(77);
     }
     expect(at(note, 256, 77)).toBe(120);
+    // The line before it, for a browser without dvh, says the same in vh.
+    for (const selector of [stackNote, note]) {
+      const [older, newer] = body(selector).split(";max-height:");
+      expect(older!.replace("max-height:", "").replaceAll("vh", "dvh")).toBe(newer);
+    }
     // The report's strip still shows whole, and the note's rule outranks the one it has outside the stack.
     expect(map.indexOf(`${stackNote}{`)).toBeLessThan(map.indexOf(".mp-sStackPhone:has(.m4RepStrip-bottom){"));
     expect(map.indexOf(`${note}{`)).toBeGreaterThan(map.indexOf("\n.toast.mp-sPress{"));
