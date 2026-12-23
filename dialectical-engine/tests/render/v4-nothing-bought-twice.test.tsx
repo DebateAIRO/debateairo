@@ -735,7 +735,8 @@ describe("which kept questions the server opens by itself, with nobody there", (
   });
 });
 
-describe("a reload and Pick up ask no AI by themselves; the person's own Next asks only for what is missing", () => {
+describe("a reload and Pick up ask no AI by themselves, but for clarifying questions that were lost before any path was asked for; the person's own Next "
+  + "asks only for what is missing", () => {
   for (const [name, comeBack] of WAYS_BACK) {
     it(`${name} after a restart that came when 3 of 7 answers were given, before the server took it up: 0 calls; Next then asks for the 4 that are missing, and the server does not ask again`, async () => {
       await stoppedAfter(2);
@@ -774,7 +775,7 @@ describe("a reload and Pick up ask no AI by themselves; the person's own Next as
       expect(bought()).toEqual({ ...ONE_READING, MERGE: 2 });
     });
 
-    it(`${name} when the clarifying questions never came: 0 calls and no path; Next then asks for the questions alone, and the press for the paths`, async () => {
+    it(`${name} when the clarifying questions never came: they are asked for as it opens, once, and the button for the paths comes after them, never before`, async () => {
       await open();
       server.hold("CLARIFY");
       await mount();
@@ -784,11 +785,29 @@ describe("a reload and Pick up ask no AI by themselves; the person's own Next as
       await leave();
       server.restarted();
       server.letGo("CLARIFY");
+      server.hold("CLARIFY");
+      const from = server.asked("CLARIFY");
+      await comeBack();
+      await until("step 2 again", onStepTwo);
+      await until("the questions to be asked for", () => server.asked("CLARIFY") === from + 1);
+      await quiet();
+      expect(show()).toBeNull();
+      // Again while they are on their way: they are waited for, not asked for twice.
+      await leave();
       await comeBack();
       await until("step 2 again", onStepTwo);
       await quiet();
-      expect(bought()).toEqual({ ANGLES: 0, LIST: 0, MERGE: 0, CLARIFY: 1 });
-      expect(says(CLARIFY_WHEN)).toBe(false);
+      expect(show()).toBeNull();
+      server.letGo("CLARIFY");
+      await until("the questions", () => says(CLARIFY_WHEN));
+      await until("Show me the paths", () => show() !== null);
+      await quiet();
+      expect(bought()).toEqual({ ANGLES: 0, LIST: 0, MERGE: 0, CLARIFY: 2 });
+      // They are in the copy: later, and with Next, nothing more is asked.
+      later();
+      await leave();
+      await comeBack();
+      await until("the questions", () => says(CLARIFY_WHEN));
       await nextAgain();
       await until("the questions", () => says(CLARIFY_WHEN));
       await quiet();
@@ -799,6 +818,60 @@ describe("a reload and Pick up ask no AI by themselves; the person's own Next as
       expect(bought()).toEqual({ ...ONE_READING, CLARIFY: 2 });
     });
   }
+
+  it("clarifying questions that cannot be had as it opens: asked for once, the paths can be asked for all the same, and another reload asks no more", async () => {
+    await open();
+    server.hold("CLARIFY");
+    await mount();
+    await read(A);
+    await until("the questions to be asked for", () => server.asked("CLARIFY") === 1 && keptHere());
+    await leave();
+    server.restarted();
+    server.letGo("CLARIFY");
+    server.outOfReach.add("CLARIFY");
+    await mount();
+    await until("Show me the paths", () => show() !== null);
+    await turn(1_300);
+    const asked = bought().CLARIFY;
+    later();
+    await reload();
+    await until("Show me the paths", () => show() !== null);
+    await quiet();
+    expect(bought().CLARIFY).toBe(asked);
+  });
+
+  it("a page that only listened for them, or was given none, never keeps 'no questions': late ones still go in, and the person's own Next still asks", async () => {
+    await open();
+    server.hold("CLARIFY");
+    await mount();
+    await read(A);
+    await until("the questions to be asked for", () => server.asked("CLARIFY") === 1 && keptHere());
+    await quiet();
+    await leave();
+    server.restarted();
+    server.letGo("CLARIFY");
+    // As a copy is whose paths were asked for at Next: the page opens it and asks for nothing.
+    const [copy] = await copies();
+    const { lists_asked: _asked, lists_for: _for, ...page } = copy!.doc.page as unknown as Record<string, unknown>;
+    await server.service.save(caller(), copy!.id, { revision: copy!.revision, doc: { ...copy!.doc, page } }, gateOf());
+    for (const wait of [0, LATER_MS]) {
+      later(wait);
+      await mount();
+      await until("step 2 again", onStepTwo);
+      await quiet();
+      const quick = [...host!.querySelectorAll<HTMLElement>("[role='radio'], button, input[type='radio']")].find((one) => (one.closest("label") ?? one).textContent?.includes(wait === 0 ? "Quick look" : "Thorough"))!;
+      await click(quick);
+      await turn(1_300);
+      const [now] = await copies();
+      expect((now!.doc.page as unknown as { mode: string }).mode).toBe(wait === 0 ? "quick" : "thorough");
+      expect(now!.doc.reading.clarify).toBeNull();
+      if (wait === 0) await leave();
+    }
+    expect(bought()).toEqual({ ANGLES: 0, LIST: 0, MERGE: 0, CLARIFY: 1 });
+    await nextAgain();
+    await until("the questions", () => says(CLARIFY_WHEN));
+    expect(bought().CLARIFY).toBe(2);
+  });
 
   it("a server from before this change refuses to be only listened to: the page shows what is kept, and nothing is asked", async () => {
     await open(false);

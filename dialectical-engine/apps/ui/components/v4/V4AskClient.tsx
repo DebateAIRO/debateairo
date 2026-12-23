@@ -704,7 +704,8 @@ function V4AskForm({
   const [restored, setRestored] = useState<V4StartKept | null>(null);
   /**
    * The restored step 2's clarifying questions had not come. JOIN: the server may still have them, so the page listens and asks no AI; ASK:
-   * the person pressed Next, so they are asked for; null: the page shows none.
+   * they are asked for, by the call Next makes (the server lets it join one still on its way): the person pressed Next, or no path was asked
+   * for yet, and the questions come before the paths; null: the page shows none.
    */
   const [clarifyGoOn, setClarifyGoOn] = useState<"JOIN" | "ASK" | null>(null);
   // Task 76f (owner answers S1 A, S3 A): the question the account keeps for the step 2 this page holds (its first save's answer,
@@ -888,6 +889,10 @@ function V4AskForm({
   const clarify = useAskClarify({ active: step === "read" && clarifyLine !== null, question: clarifyLine ?? "", mayCall: consented, earlier,
     joinOnly: clarifyGoOn === "JOIN",
     ...(clarifySeed === undefined ? {} : { seed: clarifySeed }) });
+  // Task 76f: the clarifying reply as the account keeps it. That a page which asked for none has none says nothing of the question, so it is
+  // kept as not come yet: a late reply still goes into the copy, and Next still asks.
+  const nobodyAsked = restored !== null && restored.clarify === null && clarifyLine === restored.readLine && clarifyGoOn !== "ASK";
+  const clarifyToKeep = clarify.line === null || clarify.line !== clarifyLine || clarify.waiting || (nobodyAsked && clarify.reply?.source === "NONE") ? null : clarify.reply;
   // Task 76d (r2-5): the site's country, first among the answers of the question that asks where, never ticked. It is named in the
   // site's language (the page knows no other for the question before its paths come).
   const questionLanguage = catalogLocale(isLocale(locale) ? locale : "en");
@@ -1048,7 +1053,7 @@ function V4AskForm({
     const extras = savedExtras !== null && savedExtras.ref === reading.check.ref ? savedExtras : null;
     const signed: V4StartReading = { ...reading, language: reading.language ?? extras?.language ?? null, seats: reading.seats ?? extras?.seats ?? null };
     const kept: V4StartKept = {
-      v: 1, readLine: reading.checkedLine, box, sentGoal, clarify: clarifyReplyShown, check: reading.check, menu: reading.menu, lists: [],
+      v: 1, readLine: reading.checkedLine, box, sentGoal, clarify: clarifyToKeep, check: reading.check, menu: reading.menu, lists: [],
       lateLists: reading.lateLists, end: reading.end, ...(reading.noneReason === undefined ? {} : { noneReason: reading.noneReason }),
       plan: plan ?? { ...pathPlanFromPicks([], freePlan), width: start.width }, width: start.width, mode, carryOn,
       // Task 76m (spec §3.2): the AI's combined words of the reading, also a combine undone before this save.
@@ -1058,11 +1063,11 @@ function V4AskForm({
       ...(tried === null ? {} : { tried })
     };
     return savedDocOf({ kept, reading: signed });
-  }, [reading, tried, savedExtras, box, sentGoal, clarifyReplyShown, plan, freePlan, start.width, mode, carryOn, start.written]);
+  }, [reading, tried, savedExtras, box, sentGoal, clarifyToKeep, plan, freePlan, start.width, mode, carryOn, start.written]);
   // What goes at once (spec §3.3): each part an AI has written as it lands (a list, the clarifying questions, the lists put together, a
   // late merge), the reading's end, and a path's AI words written or given up (COMBINE_WRITTEN, COMBINE_FAILED), so a reload in the next
   // moment loses none of them. Every other change waits SAVE_PAUSE_MS.
-  const savedMoment = `${reading?.end ?? ""} ${reading?.menu?.ref ?? ""} ${reading?.lateLists.length ?? 0} ${clarifyReplyShown?.source ?? ""}`;
+  const savedMoment = `${reading?.end ?? ""} ${reading?.menu?.ref ?? ""} ${reading?.lateLists.length ?? 0} ${clarifyToKeep?.source ?? ""}`;
   const writingKeys = useMemo(() => plan === null ? [] : [...plan.paths, ...plan.more].filter((path) => path.wording === "WRITING").map((path) => path.key),
     [plan]);
   const [saveAtOnce, setSaveAtOnce] = useState(0);
@@ -2125,7 +2130,7 @@ function V4AskForm({
    * verifies (NEEDS_READING), marked to be read again (Back, then Next). Pick up puts step 1's entry behind step 2's (`push`);
    * a reload is already on step 2's entry. A reading that had not finished goes on from where it was (startGoOnOf). `by`: how the person
    * came to it. Only Next with its words ("NEXT", `typed` as the person typed them) asks for what is missing, and only for that; a reload
-   * and Pick up ask no AI.
+   * and Pick up ask no AI, but for clarifying questions that never came to a question whose paths were not asked for yet.
    */
   async function openSaved(read: SavedQuestionRead, by: "PICK_UP" | "RELOAD" | "NEXT", typed?: string): Promise<"OPENED" | "UNREADABLE" | "HELP"> {
     const checked = SavedQuestionDocSchema.safeParse(read.doc);
@@ -2167,7 +2172,9 @@ function V4AskForm({
     const otherCapitals = typed !== undefined && sameWords(typed) !== sameWords(words);
     takeQuestion({ id: read.id, revision: read.revision,
       page: how === "AGAIN" || otherCapitals ? null : pageHalfText(read.doc) ?? null });
-    setClarifyGoOn(by === "NEXT" ? "ASK" : startJoinable(kept, now) ? "JOIN" : null);
+    // Questions that were lost before any path was asked for are asked for now: the button for the paths would else come without them.
+    const questionsFirst = kept.clarify === null && kept.listsAsked === false && read.state === "READY";
+    setClarifyGoOn(by === "NEXT" || questionsFirst ? "ASK" : startJoinable(kept, now) ? "JOIN" : null);
     staleOnOpen.current = read.state === "NEEDS_READING" && how === null ? kept.check.ref : null;
     if (!restoreStepTwo(kept)) return "UNREADABLE";
     if (otherCapitals) {
