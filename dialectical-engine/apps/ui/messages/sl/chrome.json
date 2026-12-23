@@ -73,7 +73,6 @@
   "chrome.footer.consumerProtection": "Varstvo potrošnikov",
   "chrome.footer.madeIn": "Narejeno z {heart} v Romuniji {flag}",
   "chrome.footer.madeInSpoken": "Narejeno z ljubeznijo v Romuniji",
-  "chrome.release.newerVersion": "Spletno mesto je bilo posodobljeno. Znova naložite stran.",
   "chrome.release.reload": "Znova naloži",
   "chrome.release.madeByNewer": "To razpravo je ustvarila novejša različica spletnega mesta. Znova naložite stran ali poskusite znova čez nekaj minut.",
   "chrome.newPasskey.label": "Nov ključ za dostop",

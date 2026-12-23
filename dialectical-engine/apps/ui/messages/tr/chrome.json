@@ -73,7 +73,6 @@
   "chrome.footer.consumerProtection": "Tüketicinin korunması",
   "chrome.footer.madeIn": "Romanya’da {heart} ile yapıldı {flag}",
   "chrome.footer.madeInSpoken": "Romanya’da sevgiyle yapıldı",
-  "chrome.release.newerVersion": "Site güncellendi. Lütfen sayfayı yeniden yükleyin.",
   "chrome.release.reload": "Yeniden yükle",
   "chrome.release.madeByNewer": "Bu tartışma, sitenin daha yeni bir sürümü tarafından oluşturuldu. Sayfayı yeniden yükleyin veya birkaç dakika sonra tekrar deneyin.",
   "chrome.newPasskey.label": "Yeni geçiş anahtarı",

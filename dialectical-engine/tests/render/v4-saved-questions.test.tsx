@@ -146,6 +146,9 @@ import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
 import { TopBar } from "../../apps/ui/components/TopBar.js";
 import { DIG_UNDO_MS } from "../../apps/ui/lib/v4/digUndo.js";
 import { combineMembersKey } from "../../apps/ui/lib/v4/pathPlan.js";
+import { LOADED_FOR_KEY, WAITING_LOOK_MS, watchForNewVersion } from "../../apps/ui/lib/v3/newVersionLoad.js";
+import { announceNewerVersion } from "../../apps/ui/lib/v3/releaseWatch.js";
+import { NEW_CODE, websiteServing } from "../support/new-version.js";
 import { NUCLEAR_MENU, START_FIXTURE_QUESTION, signedList, signedMenu } from "../support/v4-start-menu.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -820,6 +823,36 @@ describe("storage", () => {
     for (const file of ["lib/v4/savedQuestion.ts", "lib/v4/useSavedQuestion.ts", "components/v4/V4NotStarted.tsx"]) {
       const source = readFileSync(resolve(import.meta.dirname, "../../apps/ui", file), "utf8");
       expect(source, file).not.toMatch(/\.setItem\(|localStorage|sessionStorage|indexedDB|document\.cookie/u);
+    }
+  });
+});
+
+/** Last in this file: that a read was refused is known for as long as the page is open. */
+describe("a new version of the site while the AIs read the question", () => {
+  it("nothing loads until the list is there, although the account keeps the question; then it does", async () => {
+    vi.useFakeTimers();
+    await mount();
+    host!.id = "main-content";
+    await click(nextButton());
+    await emit(CHECK);
+    await wait(0);
+    expect(writes("POST")).toHaveLength(1);
+    const web = websiteServing({ code: NEW_CODE });
+    const stop = watchForNewVersion();
+    try {
+      await act(async () => { announceNewerVersion("UNREADABLE"); });
+      await emit(list(1));
+      for (let look = 0; look < 5; look += 1) await wait(WAITING_LOOK_MS);
+      expect(web.loads()).toBe(0);
+      await emit(list(2), cut(2));
+      await answerMerge();
+      for (let look = 0; look < 3; look += 1) await wait(WAITING_LOOK_MS);
+      expect(web.loads()).toBe(1);
+      expect(window.history.state).toMatchObject({ v4ask: { step: "read", savedId: ID }, [LOADED_FOR_KEY]: NEW_CODE });
+    } finally {
+      stop();
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
     }
   });
 });

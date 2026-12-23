@@ -1234,9 +1234,11 @@ apps/ui/lib/v3/adapter.ts
 apps/ui/lib/v3/answerExport.ts
 apps/ui/lib/v3/census.ts
 apps/ui/lib/v3/floorAnswer.ts
+apps/ui/lib/v3/inFlightWrites.ts
 apps/ui/lib/v3/labels.ts
 apps/ui/lib/v3/liveEvents.ts
 apps/ui/lib/v3/mapView.ts
+apps/ui/lib/v3/newVersionLoad.ts
 apps/ui/lib/v3/releaseWatch.ts
 apps/ui/lib/v3/requestFailure.ts
 apps/ui/lib/v3/runFailure.test.mjs

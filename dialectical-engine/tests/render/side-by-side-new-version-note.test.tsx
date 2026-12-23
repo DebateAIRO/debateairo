@@ -6,9 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import chromeEnglish from "../../apps/ui/messages/en/chrome.json" with { type: "json" };
 
 /**
- * Side-by-side uploads spec 2026-10-21 §7 (plan C13): a page opened under another release shows one small, plain,
- * non-blocking line — "The site was updated. Please reload the page." with a Reload button — instead of failing; a public
- * debate made by a newer release says so in a plain sentence instead of "not found".
+ * A page opened under another release says nothing about it: it loads the version now serving by itself (new-version-by-itself.test.tsx).
+ * Something a newer release made says so in a plain sentence instead of "not found".
  */
 const mocks = vi.hoisted(() => ({ readPublicDebate: vi.fn() }));
 vi.mock("@/lib/serverApi", async (importOriginal) => ({
@@ -19,7 +18,6 @@ vi.mock("@/lib/serverApi", async (importOriginal) => ({
 type ReleaseWatch = typeof import("../../apps/ui/lib/v3/releaseWatch.js");
 type NoteModule = typeof import("../../apps/ui/components/NewVersionNote.js");
 
-const NEWER = chromeEnglish["chrome.release.newerVersion"];
 const MADE_BY_NEWER = chromeEnglish["chrome.release.madeByNewer"];
 
 let root: Root | null = null;
@@ -53,8 +51,6 @@ afterEach(async () => {
 
 describe("NewVersionNote", () => {
   it("English strings say it plainly", () => {
-    // Final fix wave W4: neutral — after a way back the site is older, so the note never says "newer".
-    expect(NEWER).toBe("The site was updated. Please reload the page.");
     expect(chromeEnglish["chrome.release.reload"]).toBe("Reload");
     expect(MADE_BY_NEWER).toBe("This was made by a newer version of the site. Reload the page, or try again in a few minutes.");
   });
@@ -65,20 +61,15 @@ describe("NewVersionNote", () => {
     expect(container.innerHTML).toBe("");
   });
 
-  it("after a newer build is announced, shows one status line with the sentence and a Reload button that reloads", async () => {
-    const { watch, NewVersionNote } = await freshPage();
-    const reload = vi.fn();
-    vi.spyOn(window, "location", "get").mockReturnValue({ ...window.location, reload } as Location);
-    await mount(<NewVersionNote />);
-    await act(async () => { watch.announceNewerVersion("NEWER_BUILD"); });
-    const status = container.querySelectorAll('[role="status"]');
-    expect(status).toHaveLength(1);
-    expect(status[0]!.textContent).toContain(NEWER);
-    const button = [...container.querySelectorAll("button")].find((candidate) => candidate.textContent === "Reload");
-    expect(button).toBeDefined();
-    expect(button!.type).toBe("button");
-    await act(async () => { button!.click(); });
-    expect(reload).toHaveBeenCalledTimes(1);
+  it("another build, or an answer this page cannot read: not a word, and no button asking for a reload", async () => {
+    for (const reason of ["NEWER_BUILD", "UNREADABLE"] as const) {
+      const { watch, NewVersionNote } = await freshPage();
+      await mount(<NewVersionNote />);
+      await act(async () => { watch.announceNewerVersion(reason); });
+      expect(container.innerHTML, reason).toBe("");
+      await act(async () => { root!.unmount(); });
+      root = null;
+    }
   });
 
   it("says a newer version made it when that is the reason", async () => {
@@ -86,7 +77,6 @@ describe("NewVersionNote", () => {
     watch.announceNewerVersion("MADE_BY_NEWER");
     await mount(<NewVersionNote />);
     expect(container.textContent).toContain(MADE_BY_NEWER);
-    expect(container.textContent).not.toContain(NEWER);
   });
 
   it("renders nothing on the server, so the first paint matches every page", async () => {

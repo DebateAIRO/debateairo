@@ -73,7 +73,6 @@
   "chrome.footer.consumerProtection": "Tarbijakaitse",
   "chrome.footer.madeIn": "Tehtud {heart} Rumeenias {flag}",
   "chrome.footer.madeInSpoken": "Tehtud armastusega Rumeenias",
-  "chrome.release.newerVersion": "Veebisait on uuendatud. Laadige leht uuesti.",
   "chrome.release.reload": "Laadige uuesti",
   "chrome.release.madeByNewer": "Selle väitluse tegi veebisaidi uuem versioon. Laadige leht uuesti või proovige mõne minuti pärast veel kord.",
   "chrome.newPasskey.label": "Uus pääsuvõti",

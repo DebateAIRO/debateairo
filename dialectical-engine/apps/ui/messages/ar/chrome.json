@@ -73,7 +73,6 @@
   "chrome.footer.consumerProtection": "حماية المستهلك",
   "chrome.footer.madeIn": "صُنع بـ {heart} في رومانيا {flag}",
   "chrome.footer.madeInSpoken": "صُنع بحب في رومانيا",
-  "chrome.release.newerVersion": "تم تحديث الموقع. أعد تحميل الصفحة.",
   "chrome.release.reload": "إعادة تحميل",
   "chrome.release.madeByNewer": "أُنشئت هذه المناظرة بنسخة أحدث من الموقع. أعد تحميل الصفحة، أو حاول مرة أخرى بعد بضع دقائق.",
   "chrome.newPasskey.label": "مفتاح مرور جديد",

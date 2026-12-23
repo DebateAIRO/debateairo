@@ -35,7 +35,7 @@ const server = vi.hoisted(() => ({
   fits: [] as FitCall[],
   createDebate: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ id: "run-1" }))
 }));
-/** What happened, in order: the saves and the page reloads (the banner's Reload must send the latest change first). */
+/** What happened, in order: the saves and the full load of a new version (which must come after the latest change is saved). */
 const order = vi.hoisted(() => [] as string[]);
 const net = vi.hoisted(() => {
   const json = (status: number, body: unknown): Response =>
@@ -44,6 +44,8 @@ const net = vi.hoisted(() => {
     calls: [] as NetCall[],
     list: [] as unknown[],
     reads: {} as Record<string, unknown>,
+    /** The account answers no save. */
+    refusePuts: false,
     json,
     async fetch(input: unknown, init?: RequestInit): Promise<Response> {
       const url = new URL(String(input));
@@ -55,6 +57,7 @@ const net = vi.hoisted(() => {
       if (call.path === base && call.method === "GET") return json(200, { questions: state.list });
       if (call.path === base && call.method === "POST") return json(201, { id: "5a1c0f3e-2b7d-4c9e-8f00-000000000a01", revision: 1 });
       const id = decodeURIComponent(call.path.slice(base.length + 1));
+      if (call.method === "PUT" && state.refusePuts) return json(503, { error: "UNAVAILABLE", message: "UNAVAILABLE" });
       if (call.method === "PUT") return json(200, { id, revision: (call.body?.revision ?? 0) + 1 });
       if (call.method === "DELETE") return new Response(null, { status: 204 });
       const read = state.reads[id];
@@ -73,10 +76,6 @@ vi.mock("@/components/v4/V4Header", () => ({ V4Header: () => null }));
 vi.mock("@/components/SensitiveDataConsent", () => ({
   isSensitiveDataConsentRefusal: () => false,
   useSensitiveDataConsent: () => ({ ensureConsent: async () => true, declined: false, dialog: null })
-}));
-vi.mock("@/lib/v4/siteVersion", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../apps/ui/lib/v4/siteVersion.js")>()),
-  reloadPage: () => { order.push("RELOAD"); }
 }));
 vi.mock("@/lib/v4/startUndo", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../apps/ui/lib/v4/startUndo.js")>()), START_UNDO_MS: 0
@@ -132,6 +131,9 @@ import {
 import { boxOf, boxPlace } from "../../apps/ui/lib/v4/questionBox.js";
 import { savedDocOf } from "../../apps/ui/lib/v4/savedQuestion.js";
 import type { V4StartKept, V4StartReading } from "../../apps/ui/lib/v4/startKept.js";
+import { LOADED_FOR_KEY, WAITING_LOOK_MS, watchForNewVersion } from "../../apps/ui/lib/v3/newVersionLoad.js";
+import { announceNewerVersion } from "../../apps/ui/lib/v3/releaseWatch.js";
+import { NEW_CODE, websiteServing } from "../support/new-version.js";
 import { NUCLEAR_MENU, START_FIXTURE_QUESTION, signedList, signedMenu } from "../support/v4-start-menu.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -228,6 +230,7 @@ beforeEach(() => {
   net.calls = [];
   net.list = [];
   net.reads = {};
+  net.refusePuts = false;
   order.length = 0;
   router.push.mockReset();
   heldRowsSeen = 0;
@@ -655,23 +658,69 @@ describe("a reload on step 2 reopens it from the account (owner answer S1 A)", (
     expect(window.location.search).toBe("");
     noAiCall();
   });
+});
 
-  it("the banner's Reload sends the waiting change before the page reloads", async () => {
+/**
+ * Another version of the site serves and a read of this page was refused: the page loads the new version by itself. Last in this file:
+ * that a read was refused is known for as long as the page is open.
+ */
+describe("a new version of the site while step 2 is open", () => {
+  let stop: () => void = () => undefined;
+  let web: ReturnType<typeof websiteServing>;
+  async function updated(): Promise<void> {
+    // The site's frame draws every page inside this element.
+    host!.id = "main-content";
+    web = websiteServing({ code: NEW_CODE }, () => { order.push("LOAD"); });
+    stop = watchForNewVersion();
+    await act(async () => { announceNewerVersion("UNREADABLE"); });
+    await settle();
+  }
+  afterEach(() => {
+    stop();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("the account keeps the question: the waiting change is saved first, then the page loads, and step 2 opens again as it was", async () => {
     vi.useFakeTimers();
     keep();
     await pickedUp();
     await click(buttonNamed("Up to 2030.", host!)!);
-    server.roomAnswer = () => Promise.resolve(room({ settings_version: 32 }));
-    await act(async () => { window.dispatchEvent(new Event("focus")); });
-    await settle();
-    const reload = buttonNamed("Reload", host!);
-    expect(reload).toBeDefined();
-    expect(order.filter((one) => one === "PUT")).toEqual([]);
-    await click(reload!);
-    expect(order.slice(-2)).toEqual(["PUT", "RELOAD"]);
+    await updated();
+    // The page saves a change a second after it; until it is saved nothing loads.
+    expect(web.loads()).toBe(0);
+    await wait(WAITING_LOOK_MS + 100);
+    await wait(WAITING_LOOK_MS);
+    expect(web.loads()).toBe(1);
+    expect(order.slice(-2)).toEqual(["PUT", "LOAD"]);
     const put = accountCalls().find((call) => call.method === "PUT")!;
-    expect(put.path).toBe(`${SAVED}/${PICKED}`);
-    expect(put.body!.revision).toBe(3);
     expect(put.body!.doc!.page.box.text).toContain("Up to 2030.");
+    // What the load leaves in the tab: step 2 and the kept question, beside the mark of the version it loaded for.
+    expect(window.history.state).toMatchObject({ v4ask: { step: "read", savedId: PICKED }, [LOADED_FOR_KEY]: NEW_CODE });
+    expect(window.location.search).toBe("?step=2");
+  });
+
+  it("the change could not be saved: no load, the words stay on the page", async () => {
+    vi.useFakeTimers();
+    keep();
+    await pickedUp();
+    net.refusePuts = true;
+    await click(buttonNamed("Up to 2030.", host!)!);
+    await updated();
+    await wait(20_000);
+    expect(web.loads()).toBe(0);
+    expect(box().value).toContain("Up to 2030.");
+  });
+
+  it("step 1 with a typed question: no load while it is there", async () => {
+    vi.useFakeTimers();
+    await mount(null);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(stepOneBox(), Q);
+      stepOneBox().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await updated();
+    await wait(60_000);
+    expect(web.loads()).toBe(0);
   });
 });
