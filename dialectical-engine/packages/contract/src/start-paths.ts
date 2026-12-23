@@ -3,7 +3,7 @@ import {
   ANGLE_ID_PATTERN, CARD_ID_PATTERN, MENU_ID_PATTERN, MENU_PATH_REF_PATTERN, PATH_ID_PATTERN, START_CARD_KINDS, START_PATH_AUTHORS,
   START_PATHS_SOURCES, START_REF_PATTERN, START_STEP_LIMITS, SUGGESTION_ID_PATTERN, VIEWPOINT_ID_PATTERN
 } from "@debateai/kernel";
-import { AccountReadingLevelSchema } from "./account-memory.js";
+import { ACCOUNT_MEMORY_LIMITS, AccountReadingLevelSchema, DigLinkPlaceSchema } from "./account-memory.js";
 import { NamedLanguageSchema, QuestionLanguageChoiceSchema, QuestionLanguageOfferSchema, SiteLanguageSchema } from "./question-language.js";
 import { PurposeAnswerSchema, WEB_CONTRACT_LIMITS } from "./web.js";
 
@@ -295,7 +295,10 @@ export const StartCombineRequestSchema = z.object({
   context: z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("MENU"), question_line: z.string().trim().min(1), check_ref: StartRefSchema,
       menu_id: z.string().regex(MENU_ID_PATTERN) }).strict(),
-    z.object({ kind: z.literal("DIG"), parent_run_id: z.uuid() }).strict()
+    z.object({ kind: z.literal("DIG"), parent_run_id: z.uuid() }).strict(),
+    // A dig on somebody else's public debate, named as its page names it (PublicDigParentSchema's members): never by a run id.
+    z.object({ kind: z.literal("PUBLIC_DIG"), public_ref: z.uuid(), dig_ref: z.uuid().optional(),
+      places: z.array(DigLinkPlaceSchema).min(1).max(ACCOUNT_MEMORY_LIMITS.digPlacesMax) }).strict()
   ]),
   reading_level: AccountReadingLevelSchema,
   members: z.array(StartCombineMemberSchema).min(2).max(L.pathMembersMax)

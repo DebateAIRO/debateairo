@@ -208,14 +208,18 @@ export function pickAsStored(pick: DigPick, stored: string | null): boolean {
  * The suggestion the server holds for each pick of a dig on a public debate, in the server's own words, or null where it holds none (an own
  * view; an id or text it never offered; a read that fails). On the person's own map, their debate's answer by the pick's suggestion id
  * (`ownSuggestionText`); on someone else's page, the suggestion that page offers whose words, spaces closed up, are the pick's
- * (`pageSuggestions`, suggestionTextsOf). The words given back are the server's, never the pick's, so a pick whose own words differ from
+ * (`pageSuggestions`, suggestionTextsOf), or the open question that page shows under the pick's id (`openQuestions`,
+ * ../open-question-picks.ts). The words given back are the server's, never the pick's, so a pick whose own words differ from
  * them in any character (a line break, an odd space) is not taken as stored (`pickAsStored`).
  */
-export async function storedSuggestionsOfPublicDig(picks: readonly DigPick[], from: Readonly<{ pageSuggestions: ReadonlySet<string> }>
+export async function storedSuggestionsOfPublicDig(picks: readonly DigPick[], from: Readonly<{ pageSuggestions: ReadonlySet<string>;
+  openQuestions?: ReadonlyMap<string, string | null> }>
   | Readonly<{ ownSuggestionText: (suggestionId: string) => Promise<string | null> }>): Promise<readonly (string | null)[]> {
   return Object.freeze(await Promise.all(picks.map(async (pick) => {
     if (pick.suggestion_id === null) return null;
-    if ("pageSuggestions" in from) return from.pageSuggestions.has(oneLine(pick.text)) ? oneLine(pick.text) : null;
+    if ("pageSuggestions" in from) {
+      return from.pageSuggestions.has(oneLine(pick.text)) ? oneLine(pick.text) : from.openQuestions?.get(pick.suggestion_id) ?? null;
+    }
     return await from.ownSuggestionText(pick.suggestion_id).catch(() => null);
   })));
 }
@@ -318,7 +322,7 @@ export type PublicDigPickKept = Readonly<{ asOffered: boolean; text: string; sug
 /**
  * Start's decision on what the person typed in a dig on a public debate, as the dig keeps it for the one check after it. Made from the server's
  * own records only, never from what the page says about its texts:
- * - each pick is taken as the page's own only when its suggestion id names a suggestion the PUBLIC page offers now and its words are that
+ * - each pick is taken as the page's own only when its suggestion id names a suggestion or an open question the PUBLIC page offers now and its words are that
  *   suggestion's exactly (trimmed); its kept words are then the page's, never the bytes sent. Any other pick is the person's, kept in their
  *   words, and a suggestion id the server could not match is not kept as sent (`PUBLIC_DIG_UNMATCHED_SUGGESTION`).
  * - nothing was typed only when: every pick is the page's own (no own view); the question is exactly the one the server builds itself from a

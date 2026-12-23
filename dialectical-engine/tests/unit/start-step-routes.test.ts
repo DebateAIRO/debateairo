@@ -91,7 +91,7 @@ function portOf(key: StartStepKey, script: Script = {}): Readonly<{ port: StartS
       seen.combines.push(input);
       if (script.combine !== undefined) return script.combine(input, signal);
       const context = input.context.kind === "MENU" ? { kind: "MENU" as const, menuId: input.context.menu_id }
-        : { kind: "DIG" as const, parentRunId: input.context.parent_run_id };
+        : { kind: "DIG" as const, parentRunId: input.context.kind === "DIG" ? input.context.parent_run_id : input.publicDig!.parentRunId };
       return { source: "AI" as const, title: "Queues and winters", question: "Do the queues and the winters decide it?",
         combine_ref: signStartCombine(key, { ownerScope: SCOPE, context, membersHash: startMembersHash(input.members), title: "Queues and winters",
           question: "Do the queues and the winters decide it?" }) };
