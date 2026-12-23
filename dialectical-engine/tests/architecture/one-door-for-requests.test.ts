@@ -34,7 +34,8 @@ const NAMED: Readonly<Record<string, string>> = {
   "components/support/Assistant.tsx": "asks who is signed in",
   "components/support/sessionChange.ts": "asks who is signed in",
   "lib/ageConfirmation.ts": "through the door",
-  "lib/v4/liveWire.ts": "through the door"
+  "lib/v4/liveWire.ts": "through the door",
+  "lib/lateSignIn.ts": "ends a sign-in made after the person closed the dialog, whosever it is, with that sign-in's own code"
 };
 /** A maker of a client that hands `fetch` to `createSameOriginFetch`, whose requests go through the door. */
 const handsItToTheDoor = (code: string): boolean => {

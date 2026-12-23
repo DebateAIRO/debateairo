@@ -70,6 +70,8 @@ export function SignInAgainDialog({ view, catalog, client = contractClient, brow
   const close = (): void => {
     if (leaving.current) return;
     if (step !== "OTHER_ACCOUNT") {
+      // The text box that has the focus is let go of first: the page would otherwise hold on to it, and to the password in it, after it is gone.
+      title.current?.focus();
       closeSignInAgain();
       return;
     }

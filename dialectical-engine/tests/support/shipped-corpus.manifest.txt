@@ -1083,6 +1083,7 @@ apps/ui/lib/i18n/settings.test.mjs
 apps/ui/lib/i18n/support.test.mjs
 apps/ui/lib/i18n/translate.test.mjs
 apps/ui/lib/i18n/translate.ts
+apps/ui/lib/lateSignIn.ts
 apps/ui/lib/legal/ar/privacyPolicy.ts
 apps/ui/lib/legal/ar/termsOfService.ts
 apps/ui/lib/legal/archive.ts

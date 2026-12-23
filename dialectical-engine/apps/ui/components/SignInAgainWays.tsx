@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { ContractHttpError, type ContractClient } from "@debateai/contract";
+import { ContractHttpError, type AuthenticationResponse, type ContractClient } from "@debateai/contract";
 import { CodeForm, EmailCodeChoice, EmailedCode, OtherCodes, PasskeyChoice, PasswordForm, SignInEnded } from "@/components/auth/SignInStepParts";
 import {
   signInRefusalText, usePasskeyStep, usePasswordStep, useSecondStep, useSignInRun, type PasskeyStepClient, type SecondStepClient, type SignInRefusal
@@ -10,11 +10,12 @@ import { clearStoredSupportConversation } from "@/components/support/conversatio
 import { announceSessionChange } from "@/components/support/sessionChange";
 import { I, Note, Spinner, Tile, type IconName, type TileKind } from "@/components/ui/kit";
 import type { ConsumerWebAuthnBrowser } from "@/lib/consumerWebAuthn";
-import { holdsNoSession } from "@/lib/contractClient";
+import { heldSessionCookie } from "@/lib/contractClient";
 import { shortEmail } from "@/lib/emailShape";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
-import { leaveToSignIn, lookWhoIsSignedIn, signInMadeHere, type SignInAgainView } from "@/lib/signInAgain";
+import { endLateSignIn, hearSignIns, keepLateSignIn, type LateSignIn } from "@/lib/lateSignIn";
+import { dialogOfNow, leaveToSignIn, lookWhoIsSignedIn, sayStillSignedIn, signInMadeHere, type SignInAgainView } from "@/lib/signInAgain";
 import { signInHrefHere } from "@/lib/signInWayBack";
 import { documentNonce } from "@/lib/turnstile";
 
@@ -29,33 +30,62 @@ function tellOfSignIn(): void {
   window.dispatchEvent(new Event("debateai:session-changed"));
 }
 
-/** One request whose answer can be the sign-in itself, with the site told of it as the answer arrives. */
-function told<Input extends unknown[], Answer extends object>(ask: (...input: Input) => Promise<Answer>): (...input: Input) => Promise<Answer> {
+/** A sign-in was made and stays: the help chat of before goes, and everybody hears of it. */
+function tellItStays(): void {
+  clearStoredSupportConversation();
+  tellOfSignIn();
+}
+
+/** What a cancelled sign-in's own step is told: no sign-in, as for one the site refused. */
+const cancelled = (): ContractHttpError => new ContractHttpError("SESSION_REQUIRED", 401, "The dialog was closed", "SESSION_REQUIRED");
+
+/**
+ * One request whose answer can be the sign-in itself, with the site told of it as the answer arrives. One that arrives after the person closed
+ * the dialog is ended again instead (lib/lateSignIn.ts). `ticked`: whether this one also asks to remember the device.
+ */
+function told<Input extends unknown[], Answer extends object>(ask: (...input: Input) => Promise<Answer>, ticked: (input: Input) => boolean = () => false): (...input: Input) => Promise<Answer> {
   return async (...input) => {
+    const dialog = dialogOfNow();
+    const before = heldSessionCookie();
+    const others = hearSignIns();
+    const endIt = (late: LateSignIn): Promise<void> => endLateSignIn(late, () => {
+      tellItStays();
+      return sayStillSignedIn(dialog.returnFocus);
+    });
     try {
-      const answer = await ask(...input);
-      if ("status" in answer && answer.status === "authenticated") {
+      const answer = await ask(...input).catch(async (failure: unknown) => {
+        if (failure instanceof ContractHttpError && failure.status >= 400 && failure.status < 500) throw failure;
+        // A browser that holds a session took the sign-in, whatever became of its answer: the page and the other tabs are told, dialog or not, and
+        // the help chat goes. One that holds none signed nobody in, so the person's own chat stays, as on the sign-in page.
+        const held = heldSessionCookie();
+        if (held === null) lookWhoIsSignedIn();
+        else if (!dialog.closed()) tellItStays();
+        // Another than before, and nobody was heard to sign in: it is this one's.
+        else if (held !== before && !others.heard(held)) await endIt({ code: held, session: null, remembered: ticked(input) });
+        throw failure;
+      });
+      if (!("status" in answer) || answer.status !== "authenticated") return answer;
+      if (!dialog.closed()) {
         signInMadeHere();
-        clearStoredSupportConversation();
-        tellOfSignIn();
+        tellItStays();
+        return answer;
       }
-      return answer;
-    } catch (failure) {
-      if (!(failure instanceof ContractHttpError && failure.status >= 400 && failure.status < 500)) {
-        clearStoredSupportConversation();
-        // A browser that holds a session took the sign-in, whatever became of its answer: the page and the other tabs are told, dialog or not.
-        if (holdsNoSession()) lookWhoIsSignedIn();
-        else tellOfSignIn();
-      }
-      throw failure;
+      const { csrf_token: code, session } = answer as unknown as AuthenticationResponse;
+      const late: LateSignIn = { code, session, remembered: ticked(input) };
+      if (heldSessionCookie() === code && await others.account() === session.asker_id) {
+        await keepLateSignIn(late);
+        tellItStays();
+      } else await endIt(late);
+      throw cancelled();
+    } finally {
+      others.stop();
     }
   };
 }
 
 /**
- * The same requests, with the site told of a sign-in as its answer arrives: one made after the person closed the dialog is told too, so the
- * help chat is still cleared and no part of the page takes them for signed out. An answer that was lost, not refused, may be a sign-in as
- * well, and the server says whether it is.
+ * The same requests, with the site told of a sign-in as its answer arrives. An answer that was lost, not refused, may be a sign-in as well, and
+ * the server says whether it is.
  *
  * Each is named, never copied over with `...client`: the site's own client (lib/contractClient.ts) is a stand-in without members to copy.
  */
@@ -63,11 +93,11 @@ function tellingTheSite(client: SignInAgainWaysClient): SignInAgainWaysClient {
   const { beginPasskeyLogin, completePasskeyLogin, sendEmailSignInCode, completeEmailSignInCode } = client;
   return {
     beginLogin: told((...input: Parameters<ContractClient["beginLogin"]>) => client.beginLogin(...input)),
-    completeLogin: told((...input: Parameters<ContractClient["completeLogin"]>) => client.completeLogin(...input)),
+    completeLogin: told((...input: Parameters<ContractClient["completeLogin"]>) => client.completeLogin(...input), ([, , remember]) => remember === true),
     ...(beginPasskeyLogin === undefined ? {} : { beginPasskeyLogin }),
     ...(completePasskeyLogin === undefined ? {} : { completePasskeyLogin: told(completePasskeyLogin) }),
     ...(sendEmailSignInCode === undefined ? {} : { sendEmailSignInCode }),
-    ...(completeEmailSignInCode === undefined ? {} : { completeEmailSignInCode: told(completeEmailSignInCode) })
+    ...(completeEmailSignInCode === undefined ? {} : { completeEmailSignInCode: told(completeEmailSignInCode, ([, , remember]) => remember === true) })
   };
 }
 
