@@ -12,7 +12,7 @@ import { structureRepairOriginalKey } from "@debateai/providers";
 import { END_GAME_ATTACK_PREFIX } from "@debateai/story";
 import { readPracticeLedgerCalls } from "./practice-web.js";
 
-/** The switch (debate mode only, with --start-step). */
+/** The flag, for debate mode only and with --start-step. */
 export const PRACTICE_WANTS_THING_SWITCH = "--wants-thing";
 
 const WISH = Object.freeze({
