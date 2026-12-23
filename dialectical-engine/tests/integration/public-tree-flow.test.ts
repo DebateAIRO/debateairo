@@ -6,7 +6,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { CostEnvelopeGuard, PostgresModelSpendStore } from "@debateai/budget";
 import { AnswerSchema, ModerationStatementsSchema, PublicDebateSchema, StoryBodySchema, publicAddedPathRefOf, type Answer, type ModerationGround, type ModerationSource, type PathId, type PublicDebate, type DigPick } from "@debateai/contract";
 import {
@@ -56,7 +56,7 @@ import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL, composePathRewri
 import { pathUpdateIdOf, roundUpdateIdOf } from "../../apps/runner/src/path-climb.js";
 import { runDigPathRewrite } from "../../apps/runner/src/path-rewrite.js";
 import { postgresPathRewriteSources } from "../../apps/runner/src/path-rewrite-sources.js";
-import { DIG_CHECK_OFFER_READER_MODEL, composePublicReport, sweepPublicTree } from "../../apps/runner/src/public-contribution.js";
+import { DIG_CHECK_OFFER_READER_MODEL, advancePublicDig as firstAdvancePublicDig, composePublicReport, sweepPublicTree } from "../../apps/runner/src/public-contribution.js";
 import { DIG_NODES, OBJECTION, SATISFIED, digSnapshot, fieldsOf, fittingRewrite, isChecker } from "../support/path-rewrite-world.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 import { inAccountRequest, provisionRlsLogins, type RlsLogins } from "../support/rls-logins.js";
@@ -5662,5 +5662,120 @@ describe("the one check proposes a version, and its owner's version is checked a
     expect(await authorsOf(unknown)).toEqual(["PERSON_EDITED"]);
     expect(await verdictsOf(unknown)).toEqual(["ALLOWED"]);
     expect(checkCalls(unknownWorld)).toBeGreaterThan(0);
+  });
+});
+
+// Last in the file: its second runner is a second copy of the modules, which later dynamic imports here would get too.
+describe("two digs of one press on two cards under the main question, finishing close together", () => {
+  const OBJECTION_CARD = "Winter storms close the harbour for weeks.";
+  const answersOf = async (root: string) => (await database.pool.query<{ update_id: string; answer_seq: number; based_on_update_id: string | null; trigger_run_id: string; outcome: string }>(
+    "SELECT update_id,answer_seq,based_on_update_id,trigger_run_id,outcome FROM identity.main_answer_update WHERE run_id=$1 ORDER BY answer_seq", [root])).rows;
+  const answerWriterPackets = (sent: readonly PromptPacket[]) => sent.filter((packet) => /^answer-update\.(?!.*check)/u.test(contractOf(packet)));
+  const pathLinesOf = (packet: PromptPacket) => (JSON.parse(fieldsOf(packet).get("first_debate")!) as { paths: { line: string }[] }).paths.map((path) => path.line);
+  /** A report on the page before the digs, so the page's word that it is older can be read after them. */
+  async function reportFirst(who: StoryEncryptedOwner, ref: string, world: ReturnType<typeof vendors>): Promise<void> {
+    expect(await pressPublicReport({ ownerRef: who.ownerRef, publicationRef: ref, reportId: randomUUID(), free: false, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api),
+      readPublicDebate: (reference) => application().readPublicDebate(reference) })).toMatchObject({ kind: "WRITING" });
+    await sweepPublicTree({ ...world.composed.publicTree, reports: world.reports, staleMs: 0 });
+    await pageSweep();
+    expect((await page(ref)).reports).toHaveLength(1);
+  }
+  /** What must hold however the two finished: both paths, one line of main answers whose newest weighed both, on the page, and the report older. */
+  async function bothWeighed(ana: StoryEncryptedOwner, dan: StoryEncryptedOwner, debate: Awaited<ReturnType<typeof publishedDebate>>, runs: readonly string[]): Promise<string> {
+    for (const run of runs) expect(await new PostgresPublicDebateRunnerRepository(runner).readContribution(run)).toMatchObject({ outcome: "ALLOWED" });
+    const shown = await page(debate.ref);
+    expect(shown.contributions!.map((entry) => entry.position_ref).sort()).toEqual([publicAddedPathRefOf("w")!, publicAddedPathRefOf("o:0")!].sort());
+    expect(shown.contributions!.map((entry) => [entry.contributor, entry.added_path])).toEqual([[pseudonymOf(dan), true], [pseudonymOf(dan), true]]);
+    expect(shown.dug_cards!.map((card) => card.place).sort()).toEqual(["o:0", "w"]);
+    // One version per dig, the second written on the first: nothing overwritten, nothing left out.
+    const answers = await answersOf(debate.root);
+    expect(answers.map((row) => [row.answer_seq, row.outcome])).toEqual([[1, "READY"], [2, "READY"]]);
+    expect(answers[0]!.based_on_update_id).toBeNull();
+    expect(answers[1]!.based_on_update_id).toBe(answers[0]!.update_id);
+    expect(answers.map((row) => row.trigger_run_id).sort()).toEqual([...runs].sort());
+    // The page shows the newest version, and says its report is older than the debate.
+    expect(shown.main_answer_update).toBeDefined();
+    const route = publicChangesRoute([ana]);
+    expect((await route.read(ana, debate.root)).json()).toMatchObject({ public_ref: debate.ref, report_older: true });
+    await route.close();
+    return answers[1]!.trigger_run_id;
+  }
+
+  it("in one runner: both paths reach the page, the second main answer is written on the first and weighs both, and the report is older", async () => {
+    const [ana, dan] = [await account(), await account()];
+    const debate = await publishedDebate(ana, { objections: [OBJECTION_CARD] });
+    const world = vendors();
+    await reportFirst(dan, debate.ref, world);
+    const runs = await Promise.all([cardDigOf(dan, debate, "w", "What would change it.", world), cardDigOf(dan, debate, "o:0", OBJECTION_CARD, world)]);
+    // The publication check and both climbs meet: two passes of each sweep at once.
+    await Promise.all([pageSweep(), pageSweep()]);
+    const before = world.sent.length;
+    await Promise.all([1, 2].map(() => sweepPublicTree({ ...world.composed.publicTree, reports: world.reports, staleMs: 0 })));
+    await Promise.all([pageSweep(), pageSweep()]);
+    await settleAll(world);
+    await bothWeighed(ana, dan, debate, runs);
+    const lines = (await page(debate.ref)).contributions!.map((entry) => entry.line);
+    const writers = answerWriterPackets(world.sent.slice(before));
+    expect(writers).toHaveLength(2);
+    expect(pathLinesOf(writers.at(-1)!)).toEqual(expect.arrayContaining([PATH_LINE, ...lines]));
+    // The page's newest main answer is the second one: the last copy stored names the dig that wrote it.
+    const copies = (await database.pool.query<{ dig_run_id: string }>("SELECT dig_run_id FROM identity.public_debate_update WHERE publication_ref=$1 AND kind='MAIN_ANSWER' ORDER BY update_seq", [debate.ref])).rows;
+    expect(copies).toHaveLength(2);
+    expect(copies.at(-1)!.dig_run_id).toBe((await answersOf(debate.root))[1]!.trigger_run_id);
+  });
+
+  it("in two runners, both main answers written at the same moment: the one stored second is written again on the first and weighs both", async () => {
+    const [ana, dan] = [await account(), await account()];
+    const debate = await publishedDebate(ana, { objections: [OBJECTION_CARD] });
+    const world = vendors();
+    await reportFirst(dan, debate.ref, world);
+    const runs = [await cardDigOf(dan, debate, "w", "What would change it.", world), await cardDigOf(dan, debate, "o:0", OBJECTION_CARD, world)];
+    await pageSweep();
+    // The first main-answer writer called in each runner waits for the other's: both were read on the same newest version.
+    let arrived = 0;
+    let open: () => void = () => undefined;
+    const both = new Promise<void>((resolve) => { open = resolve; });
+    const meeting = () => {
+      let met = false;
+      return world.members.map((member) => ({ ...member, provider: { call: async (request: Parameters<ProviderGateway["call"]>[0]) => {
+        if (!met && /^answer-update\.(?!.*check)/u.test(contractOf(request.packet))) {
+          met = true;
+          arrived += 1;
+          if (arrived === 2) open();
+          await both;
+        }
+        return member.provider.call(request);
+      } } satisfies ProviderGateway }));
+    };
+    const logged: Array<readonly [string, Record<string, unknown>]> = [];
+    const log = (event: string, detail: Record<string, unknown>) => { logged.push([event, detail]); };
+    // The second runner is a second copy of the runner's modules: nothing one keeps in memory helps the other, as with two processes.
+    vi.resetModules();
+    const secondDb = await import("@debateai/db");
+    const secondRunner = await import("../../apps/runner/src/path-rewrite-composition.js");
+    const secondPublic = await import("../../apps/runner/src/public-contribution.js");
+    expect(secondPublic.sweepPublicTree).not.toBe(sweepPublicTree);
+    const secondPool = secondDb.createPool(logins!.url("RUNNER_DATABASE_URL"));
+    secondDb.configureContentEncryption(secondPool, new ContentCipher(runKeys));
+    try {
+      const targets = [{ providerRef: "ref-haiku", model: PATH_REWRITE_WRITER_MODEL }, { providerRef: "ref-glm", model: PATH_REWRITE_CHECKER_MODEL }];
+      const one = composePathRewrite({ pool: runner, members: meeting(), log, targets, settingsVersionOf: () => PIECE_VERSION })!;
+      const two = secondRunner.composePathRewrite({ pool: secondPool, members: meeting(), log, targets, settingsVersionOf: () => PIECE_VERSION })!;
+      const before = world.sent.length;
+      // Each runner takes one of the two digs: a pass of its own over all of them would take both in turn.
+      await Promise.all([firstAdvancePublicDig(one.publicTree, runs[0]!), secondPublic.advancePublicDig(two.publicTree, runs[1]!)]);
+      expect(arrived).toBe(2);
+      // One was stored; the other found the answer moved and was written again on it.
+      const stored = logged.filter(([event]) => event === "MAIN_ANSWER_STORED").map(([, detail]) => detail.stored);
+      expect(stored).toEqual(["RECORDED", "BASE_MOVED", "RECORDED"]);
+      await settleAll(world);
+      await bothWeighed(ana, dan, debate, runs);
+      const writers = answerWriterPackets(world.sent.slice(before));
+      expect(writers).toHaveLength(3);
+      const lines = (await page(debate.ref)).contributions!.map((entry) => entry.line);
+      expect(pathLinesOf(writers.at(-1)!)).toEqual(expect.arrayContaining([PATH_LINE, ...lines]));
+    } finally {
+      await secondPool.end();
+    }
   });
 });
