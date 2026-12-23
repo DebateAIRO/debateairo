@@ -1121,7 +1121,8 @@ describe("a reading that stopped with its server goes on from the account's copy
   it("an AI that cannot be reached while a page that only came back listens: its list still waits for a later try", async () => {
     const { key, copy } = await plannedOnly();
     const kept = copyOf(copy);
-    const h = harness({ key, times: slow(25), downMs: 10_000, down: (site) => site === "START:list:2" });
+    // The last one, so nothing else is left to wait for.
+    const h = harness({ key, times: slow(25), downMs: 10_000, down: (site) => site === "START:list:5" });
     const resumed = h.step.resume(PREMIUM, kept.keeper, gatesOf());
     await vi.advanceTimersByTimeAsync(6_000);
     void h.read({ ...PREMIUM, join_only: true }, undefined, kept.keeper);
