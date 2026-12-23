@@ -147,6 +147,7 @@ export const RESULT_LEG_SEALED_CONTRACTS: readonly PromptContract[] = Object.fre
  * keeps its contract, byte for byte. In their own frozen list, ANSWER_LEG_SEALED_CONTRACTS, never in the judge seal.
  */
 export type AnswerLeg = "POINT" | "REPLY" | "THROUGH";
+const ANSWER_LEGS: readonly AnswerLeg[] = Object.freeze(["POINT", "REPLY", "THROUGH"]);
 
 // OWNER WORDING — APPROVED 22 Dec 2026.
 const WORDING_D_PRIME_ATTACK = "An answer is only worth having if it survives being tested. Find the one thing most likely to make the answer "
@@ -183,6 +184,8 @@ export function judgeAnswerLegPromptContract(input: Readonly<{
   leg: AnswerLeg; polarity: JudgeConsiderationLegKind; claim: Claim; considered: boolean; sourced: boolean;
 }>): PromptContract {
   const { leg, polarity, claim, considered, sourced } = input;
+  // An unknown mark would be asked as a test of the answer itself, beside material that may hold something else.
+  if (!ANSWER_LEGS.includes(leg)) throw new TypedDomainError("JUDGE_RESULT_LEG_UNLENGTHED", "A leg on the answer is a POINT, a REPLY or a THROUGH");
   if (leg !== "POINT" && (polarity !== "attack" || considered)) {
     throw new TypedDomainError("JUDGE_RESULT_LEG_UNLENGTHED", "A reply or a test through a defending point is an attack without a consideration");
   }

@@ -387,6 +387,17 @@ describe("which contract and which fields a leg on the answer is framed under", 
     }
   });
 
+  it("a mark that is none of the three is refused, never asked as a test of the answer itself", () => {
+    const refused = refusedWith("JUDGE_RESULT_LEG_UNLENGTHED");
+    for (const answer of ["reply", "point", "", "toString", null, true]) {
+      for (const leg of [pointLeg, replyLeg, { ...pointLeg, kind: "support" }, { ...pointLeg, sources: SOURCES }, { ...pointLeg, consideration: CONSIDERATION }]) {
+        expect(() => judgeLegFrameSpec({ ...leg, answer } as unknown as JudgeLeg, "unknown", true), String(answer)).toThrowError(refused);
+        expect(() => frameOf({ ...leg, answer } as unknown as JudgeLeg), String(answer)).toThrowError(refused);
+      }
+      expect(() => contractOf(answer as unknown as AnswerLeg, "unknown"), String(answer)).toThrowError(refused);
+    }
+  });
+
   it("a wrong shape is refused by its typed code: a reply that supports or builds on a consideration, two marks, no length", () => {
     const refused = refusedWith("JUDGE_RESULT_LEG_UNLENGTHED");
     for (const leg of [replyLeg, throughLeg]) {
