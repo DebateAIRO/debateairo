@@ -11,7 +11,7 @@ import { apiOperationalErrorDiagnostic as diagnosticOf } from "../../apps/api/sr
 import { MailDeliveryError } from "../../apps/api/src/mail-channel.js";
 import { limitForecastOf, rightNowChangesOf, rightNowPageOf } from "../../apps/api/src/right-now.js";
 import { RightNowWriter, checkWhyOf, gateOfEveryRef, gateRowsOf, gateStatusOf, rightNowGateReadsOf, rightNowLineUpOf, usedShareOf, type RightNowGateReads,
-  type RightNowWriterOptions } from "../../apps/api/src/right-now-writer.js";
+  type RightNowRefusal, type RightNowWriterOptions } from "../../apps/api/src/right-now-writer.js";
 import { AFTERNOON_GATES, FULL, MODEL_OF, NEXT_MIDNIGHT, ROSTER, SEARCH, SLOW, WELL, afternoonFacts, afternoonGates, at } from "../support/rightNowAfternoon.js";
 
 const NOW = at("14:10");
@@ -118,7 +118,7 @@ describe("how a company stands", () => {
 
 const measured = (more: Partial<RightNowMeasured> = {}): RightNowMeasured => ({ waiting: [], running: 0, calls: [], complete_from: at("14:00").toISOString(), seconds: [], checks: [], previous: null, ...more });
 /** The gate's row at 14:10 with `used` of 1,000 used, a largest call of `largest`, `running` calls and what the call record says. */
-const rowsOf = (used: number, before: RightNowPreviousGate | undefined, { today = "2026-12-16", running = 0, posts = 0, largest = 5n, minute = NOW, settled, ...more }: { today?: string; running?: number; posts?: number; largest?: bigint; minute?: Date; settled?: Map<string, Readonly<{ day: string; nanoUsd: bigint }>> } & Partial<RightNowMeasured> = {}) => gateRowsOf({ minute, gates: [WELL], usual: new Map(), ...(settled === undefined ? {} : { settled }),
+const rowsOf = (used: number, before: RightNowPreviousGate | undefined, { today = "2026-12-16", running = 0, posts = 0, largest = 5n, minute = NOW, settled, refusals, ...more }: { today?: string; running?: number; posts?: number; largest?: bigint; minute?: Date; settled?: Map<string, Readonly<{ day: string; nanoUsd: bigint }>>; refusals?: Map<string, RightNowRefusal> } & Partial<RightNowMeasured> = {}) => gateRowsOf({ minute, gates: [WELL], usual: new Map(), ...(settled === undefined ? {} : { settled }), ...(refusals === undefined ? {} : { refusals }),
   answers: new Map([[WELL, { state: state({ today, counts: { today_posts: posts, max_paid_posts_per_day: 1000, today_unbilled_releases: 0, in_flight: running } }), remaining: remaining({ remainingNanoUsd: BigInt(1000 - used), largestReservationNanoUsd: largest }) }]]),
   measured: measured({ ...more, previous: before === undefined ? null : { minute: new Date(minute.getTime() - 60_000).toISOString(), release_key: "r", release_since: null, gates: [before] } }) })[0]!;
 describe("a gate's row of a minute", () => {
@@ -136,19 +136,54 @@ describe("a gate's row of a minute", () => {
     expect(rowsOf(970, previous({ tight_minutes: 2 }), { running: 18, largest: 40n, calls: [calls(1, 8, 0, 0, 1)] })).toMatchObject({ status: "ANSWERING", used_share: 2500, held_share: 9700, at_limit: false, near_limit: true });
     expect(rowsOf(1000, previous({ tight_minutes: 2 }), { running: 18, largest: 40n })).toMatchObject({ used_share: 2800, held_share: 9999, at_limit: false, near_limit: true });
   });
+  /** The gate's refusal of a check, seen for the third minute without a call since. */
+  const seen = (clock: string) => ({ refusals: new Map([[WELL, { at: at(clock).toISOString(), calls: 0, since: at("14:08").getTime() }]]) });
   it("is at its limit too once the gate refused a check for it, while the ended calls leave no room for its largest call", () => {
-    expect(rowsOf(997, previous(), { ...answered, ...check("14:00") })).toMatchObject({ status: "AT_LIMIT", used_share: 10_000, at_limit: true, near_limit: false });
+    expect(rowsOf(997, previous(), { ...answered, ...check("14:00"), ...seen("14:00") })).toMatchObject({ status: "AT_LIMIT", used_share: 10_000, at_limit: true, near_limit: false });
     // Another cause, an older refusal, yesterday's one, room for every call, or room taken only by a running call: no limit.
-    expect(rowsOf(997, previous(), { ...answered, ...check("14:00", "PROVIDER_PROBE_HTTP_500") }).at_limit).toBe(false);
-    expect(rowsOf(997, previous(), { ...answered, ...check("13:50") }).at_limit).toBe(false);
+    expect(rowsOf(997, previous(), { ...answered, ...check("14:00", "PROVIDER_PROBE_HTTP_500"), ...seen("14:00") }).at_limit).toBe(false);
+    expect(rowsOf(997, previous(), { ...answered, ...check("13:50"), ...seen("13:50") }).at_limit).toBe(false);
     expect(rowsOf(997, previous({ at_limit: true }), { minute: at("00:01"), checks: [{ gate: WELL, at: new Date(at("00:00").getTime() - 60_000).toISOString(), answered: false, code: "PROVIDER_PROBE_GATE_REFUSED" }] }).at_limit).toBe(false);
-    expect(rowsOf(900, previous(), { ...answered, ...check("14:00") })).toMatchObject({ status: "ANSWERING", at_limit: false, near_limit: false });
-    expect(rowsOf(997, previous(), { ...answered, ...check("14:00"), running: 1 }).at_limit).toBe(false);
+    expect(rowsOf(900, previous(), { ...answered, ...check("14:00"), ...seen("14:00") })).toMatchObject({ status: "ANSWERING", at_limit: false, near_limit: false });
+    expect(rowsOf(997, previous(), { ...answered, ...check("14:00"), ...seen("14:00"), running: 1 }).at_limit).toBe(false);
     // It stays so while nothing changes, and no longer once the gate took a call or a newer check says something else.
     expect(rowsOf(997, atIt, check("13:00")).at_limit).toBe(true);
     expect(rowsOf(997, { ...atIt, calls_today: 40 }, { ...check("14:00"), posts: 41 }).at_limit).toBe(false);
     expect(rowsOf(997, { ...atIt, calls_today: 40 }, { ...check("14:00"), posts: 40 }).at_limit).toBe(true);
     expect(rowsOf(997, atIt, { checks: [{ gate: WELL, at: at("14:05").toISOString(), answered: true, code: null }] }).at_limit).toBe(false);
+  });
+  describe("whose gate refused a check, minute by minute", () => {
+    /** The minutes from 14:08 at 99.7% of the day used: how many calls the gate had taken by each, and the check it refused last. `restarted` forgets what the program knew before each of those minutes. */
+    const minutesOfIt = (taken: readonly number[], refusedAt: (index: number) => string = () => "14:07", restarted: readonly number[] = []) => {
+      const refusals = new Map<string, RightNowRefusal>();
+      let before = previous();
+      return taken.map((posts, index) => {
+        if (restarted.includes(index)) refusals.clear();
+        const row = rowsOf(997, before, { minute: new Date(at("14:08").getTime() + index * 60_000), posts, refusals, ...check(refusedAt(index)) });
+        before = previous({ status: row.status, status_since: row.status_since, at_limit: row.at_limit, calls_today: row.calls_today, tight_minutes: row.tight_minutes });
+        return row.at_limit ? "at" : row.near_limit ? "nearly" : "room";
+      });
+    };
+    const twenty = (calls: (index: number) => number) => Array.from({ length: 20 }, (_, index) => calls(index));
+    it("is at its limit from the third minute without a call, and no more once it took one, however quiet it is after", () => {
+      expect(minutesOfIt([40, 40, 40, 40, 41, 41, 41, 41, 41, 41])).toEqual(["nearly", "nearly", "at", "at", ...Array<string>(6).fill("nearly")]);
+    });
+    it("does not come and go while the gate takes a call every other minute, whichever minute is the quiet one and however often a check is refused", () => {
+      for (const taken of [twenty((index) => 40 + Math.floor(index / 2)), twenty((index) => 40 + Math.ceil(index / 2))])
+        for (const refusedAt of [() => "14:07", (index: number) => `14:${String(7 + index - index % 5).padStart(2, "0")}`]) expect(minutesOfIt(taken, refusedAt)).toEqual(Array(20).fill("nearly"));
+    });
+    it("a refusal after a taken call counts anew, by its own three minutes", () => {
+      expect(minutesOfIt([40, 41, 41, 41, 41, 41, 41], (index) => index < 3 ? "14:07" : "14:11")).toEqual(["nearly", "nearly", "nearly", "nearly", "nearly", "at", "at"]);
+    });
+    it("stays at its limit through a newer refusal and a restart, unless a call was taken in that very minute", () => {
+      expect(minutesOfIt([40, 40, 40, 40, 40], (index) => index < 3 ? "14:07" : "14:11", [4])).toEqual(["nearly", "nearly", "at", "at", "at"]);
+      expect(minutesOfIt([40, 40, 40, 41, 41, 41, 41], (index) => index < 3 ? "14:07" : "14:11")).toEqual(["nearly", "nearly", "at", ...Array<string>(4).fill("nearly")]);
+      expect(minutesOfIt([40, 40, 40, 41, 41, 41], () => "14:07", [3])).toEqual(["nearly", "nearly", "at", "nearly", "nearly", "nearly"]);
+    });
+    it("begins only within fifteen minutes of the refused check", () => {
+      expect(minutesOfIt([40, 40, 40], () => "13:54")).toEqual(["nearly", "nearly", "nearly"]);
+      expect(minutesOfIt([40, 40, 40], () => "13:55")).toEqual(["nearly", "nearly", "at"]);
+    });
   });
   it("is nearly at its limit once its largest call has not fitted for three counted minutes in a row, and at once where the ended calls alone leave no room", () => {
     const minutes = (used: number, running: number, before: Partial<RightNowPreviousGate>, more = {}) => { const row = rowsOf(used, previous(before), { running, ...answered, ...more }); return [row.tight_minutes, row.near_limit]; };

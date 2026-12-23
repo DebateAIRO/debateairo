@@ -173,12 +173,17 @@ export function gateStatusOf(input: Readonly<{
   return inTrouble && seenAt !== null && minute - seenAt < TROUBLE_KEPT_MS ? { status: previous!.status as RightNowStatus, seenAt } : { status: "NO_CALLS", seenAt };
 }
 
+/** A check a gate refused for its limit: when it was made, how many calls the gate had taken when the refusal was first seen, and since when that is. */
+export type RightNowRefusal = Readonly<{ at: string; calls: number; since: number }>;
+
 /** One minute's row of each gate, from what the gates said and what the database measured. */
 export function gateRowsOf(input: Readonly<{
   minute: Date; gates: readonly GateName[]; answers: ReadonlyMap<GateName, RightNowGateAnswer | null>; measured: RightNowMeasured;
   usual: ReadonlyMap<string, number>;
   /** What each gate's ended calls are known to have used today, from earlier minutes; this minute's reading is added to it. */
   settled?: Map<string, Readonly<{ day: string; nanoUsd: bigint }>>;
+  /** The newest refused check of each gate, from earlier minutes; this minute's is added to it. */
+  refusals?: Map<string, RightNowRefusal>;
 }>): RightNowGateRow[] {
   const minute = input.minute.getTime();
   const { measured } = input;
@@ -191,11 +196,21 @@ export function gateRowsOf(input: Readonly<{
     if (used !== null) input.settled?.set(gate, { day, nanoUsd: used.settledNanoUsd });
     const before = previous?.day === day ? previous : undefined;
     // At its limit by the gate's own word only: a failed call never tells it, because a company's quick failure is kept the same way as a
-    // refusal of the gate. A check it refused counts while the ended calls leave no room for its largest call and it took no call since.
-    const refused = check?.code === CHECK_REFUSED_FOR_THE_LIMIT && bucharestDayOf(new Date(check.at)) === day
-      && (before?.at_limit === true || minute - new Date(check.at).getTime() <= CHECK_COUNTS_MS);
-    const tookOne = before?.calls_today != null && answer !== null && answer.state.counts.today_posts > before.calls_today;
-    const atLimit = used !== null && (used.full || (used.settledShort && refused && !tookOne));
+    // refusal of the gate. A check it refused counts while the ended calls leave no room for its largest call and it has taken no call
+    // since the refusal was first seen: one call taken ends that refusal for good. It begins to count in the third minute without a call,
+    // because a gate that refuses its largest calls and takes a smaller one every minute or two is not used up.
+    const calls = answer?.state.counts.today_posts, stood = before?.at_limit === true;
+    let quiet = false;
+    if (check?.code === CHECK_REFUSED_FOR_THE_LIMIT && bucharestDayOf(new Date(check.at)) === day && calls !== undefined) {
+      let refusal = input.refusals?.get(gate);
+      if (refusal?.at !== check.at) {
+        // A gate that stood at its limit the minute before stays there through a newer refusal, and through a restart of this program.
+        refusal = { at: check.at, calls: stood ? before.calls_today ?? calls : calls, since: minute };
+        input.refusals?.set(gate, refusal);
+      }
+      quiet = calls <= refusal.calls && (stood || (minute - refusal.since >= (TIGHT_MINUTES - 1) * MINUTE && minute - new Date(check.at).getTime() <= CHECK_COUNTS_MS));
+    }
+    const atLimit = used !== null && (used.full || (used.settledShort && quiet));
     const inARow = before !== undefined && new Date(measured.previous!.minute).getTime() === minute - MINUTE ? before.tight_minutes : 0;
     const tightMinutes = used === null || !used.short || used.held < EARLY_SHARE ? 0 : used.settledShort ? TIGHT_MINUTES : Math.min(TIGHT_MINUTES, inARow + 1);
     const { status, seenAt } = gateStatusOf({ gate, minute, answer, atLimit, previous, calls: measured.calls, check });
@@ -246,6 +261,7 @@ export class RightNowWriter {
   #lastRetire: number | null = null;
   #usual: Readonly<{ at: number; seconds: ReadonlyMap<string, number> }> | null = null;
   readonly #settled = new Map<string, Readonly<{ day: string; nanoUsd: bigint }>>();
+  readonly #refusals = new Map<string, RightNowRefusal>();
   constructor(private readonly options: RightNowWriterOptions) {}
 
   /** What went wrong and in which part, for whoever reads the site's log: a code from a closed list, never the error's own words. */
@@ -307,7 +323,7 @@ export class RightNowWriter {
       running: measured.running, places: this.options.places,
       waiting: forAis === undefined ? measured.waiting
         : [...measured.waiting.filter((row) => row.reason !== "AIS"), ...(forAis.debates + forAis.digs === 0 ? [] : [{ reason: "AIS", ...forAis }])],
-      gates: gateRowsOf({ minute, gates, answers, measured, usual: this.#usual.seconds, settled: this.#settled }),
+      gates: gateRowsOf({ minute, gates, answers, measured, usual: this.#usual.seconds, settled: this.#settled, refusals: this.#refusals }),
       calls: measured.calls.filter((row) => new Date(row.minute).getTime() >= complete && (gates as readonly string[]).includes(row.gate))
     };
     const wrote = await repository.record(minute, counts);
