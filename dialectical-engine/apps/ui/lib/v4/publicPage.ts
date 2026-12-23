@@ -441,7 +441,10 @@ function reportRefusedWords(catalog: MessageCatalog, room: AskRoom | null, local
   return t(catalog, shown.key, shown.values);
 }
 
-export type PublicReportPress = Readonly<{ kind: "WRITING"; version: number }> | Readonly<{ kind: "REFUSED"; message: string }>;
+/**
+ * `notThere`: the API found no such public debate, which it also answers when it only could not read it: the page's own read says which.
+ */
+export type PublicReportPress = Readonly<{ kind: "WRITING"; version: number }> | Readonly<{ kind: "REFUSED"; message: string; notThere?: true }>;
 
 /** "Write a report": what the API said, in the page's words. */
 export async function pressPublicReport(publicRef: string, input: Readonly<{ catalog: MessageCatalog; room: AskRoom | null; locale: string }>,
@@ -458,7 +461,8 @@ export async function pressPublicReport(publicRef: string, input: Readonly<{ cat
       case "PUBLIC_DEBATE_WAITS_FOR_RESET": return { kind: "REFUSED", message: reportRefusedWords(catalog, room, locale) };
       default: return refused("v4.public.report.failed");
     }
-  } catch {
-    return refused("v4.public.report.failed");
+  } catch (failure) {
+    const notThere = failure instanceof ContractHttpError && failure.status === 404 && failure.serverCode === "DEBATE_NOT_FOUND";
+    return { kind: "REFUSED", message: t(catalog, "v4.public.report.failed"), ...(notThere ? { notThere: true as const } : {}) };
   }
 }

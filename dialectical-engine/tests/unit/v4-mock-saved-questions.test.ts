@@ -365,3 +365,36 @@ describe("V4 mock API: server.ts serves the saved questions (Task 80b)", () => {
     expect(removal).toBeLessThan(ask.indexOf("const runRef = randomUUID();"));
   });
 });
+
+describe("V4 mock API: a page that goes while the AIs write", () => {
+  it("the lists, and the clarifying questions, wait in the kept question; the page's own half stays as it was", async () => {
+    vi.useFakeTimers({ now: T0 });
+    const line = "Should our town plant more trees by the river?";
+    const script = step.mockStartListsScript(line, "PLUS");
+    const check = script[0]!.event;
+    if (check.event !== "check") throw new Error("the check comes first");
+    const whole = docOf("PLUS", line);
+    const doc: SavedQuestionDoc = { ...whole, reading: { ...whole.reading, menu: null, end: "LEFT_EARLY" }, page: { ...whole.page, plan: { paths: [], more: [], undo: [] } } };
+    const written = SavedQuestionWrittenSchema.parse(jsonOf(await call("POST", ROOT, { doc })));
+
+    const ask = async (path: string, body: unknown) => {
+      const res = new FakeResponse();
+      const done = step.routeStartStep(fakeRequest("POST", JSON.stringify(body)), res as unknown as ServerResponse, path, "POST", { plan: "PLUS" });
+      await vi.advanceTimersByTimeAsync(700);
+      res.destroyed = true;
+      res.emit("close");
+      await done;
+    };
+    await ask("/v1/asks/paths/lists", { question_line: line, site_language: "en", reading_level: "plain" });
+    await ask("/v1/asks/clarify", { question_line: line });
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    const read = SavedQuestionReadSchema.parse(jsonOf(await call("GET", `${ROOT}/${written.id}`)));
+    const now = read.doc as SavedQuestionDoc;
+    expect(read.revision).toBe(3);
+    expect(now.reading.late_lists).toEqual([...listsOf(script, "list"), ...listsOf(script, "late_list")]);
+    expect(now.reading.clarify?.source).toBe("AI");
+    expect(JSON.stringify(now.page)).toBe(JSON.stringify(doc.page));
+    expect(step.mockWritten().clarifies).toBe(1);
+  });
+});

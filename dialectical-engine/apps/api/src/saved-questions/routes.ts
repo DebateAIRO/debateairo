@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest, RouteShorthandOptions } from "fastify";
 import {
   CRISIS_SUPPORT_OFFERED, SAVED_QUESTION_LIMITS, SavedQuestionIdSchema, SavedQuestionListSchema, SavedQuestionReadSchema,
-  SavedQuestionWrittenSchema
+  SavedQuestionWrittenSchema, type SavedQuestionCreate
 } from "@debateai/contract";
 import {
   SavedQuestionRefused, type SavedQuestionBinding, type SavedQuestionCaller, type SavedQuestionGate, type SavedQuestionRefusedCode,
@@ -26,6 +26,8 @@ export const SAVED_QUESTION_ROUTES = Object.freeze([
 export type SavedQuestionRoute = typeof SAVED_QUESTION_ROUTES[number];
 
 export type SavedQuestionRouteDeps = Readonly<{
+  /** A copy was just made of the question this check is of. */
+  created?(checkRef: string): void;
   routePolicy: (route: SavedQuestionRoute) => RouteShorthandOptions;
   service: SavedQuestionService | undefined;
   /** The signed-in account (null: none), from the session, never from the body. */
@@ -99,7 +101,12 @@ export function registerSavedQuestionRoutes(api: FastifyInstance, deps: SavedQue
       reply.send(SavedQuestionListSchema.parse(await service.list(caller, gate)))));
   api.post("/v1/account/saved-questions", saveLimit("POST /v1/account/saved-questions"),
     handled("POST /v1/account/saved-questions", async ({ caller, service, gate }, reply) =>
-      reply.status(201).send(SavedQuestionWrittenSchema.parse(await service.create(caller, reply.request.body, gate)))));
+{
+      const written = await service.create(caller, reply.request.body, gate);
+      // Its AIs may have answered before there was a copy to keep it in. The body is read here only once the service took it.
+      deps.created?.((reply.request.body as SavedQuestionCreate).doc.reading.check.ref);
+      return reply.status(201).send(SavedQuestionWrittenSchema.parse(written));
+    }));
   api.put("/v1/account/saved-questions/:id", saveLimit("PUT /v1/account/saved-questions/{id}"),
     handled("PUT /v1/account/saved-questions/{id}", async ({ caller, service, gate, id }, reply) =>
       reply.send(SavedQuestionWrittenSchema.parse(await service.save(caller, id!, reply.request.body, gate)))));

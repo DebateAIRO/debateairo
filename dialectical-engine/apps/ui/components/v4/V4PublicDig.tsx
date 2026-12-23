@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useId, useState } from "react";
 import type { DigSuggestion } from "@debateai/contract";
 import { V4DigUndoHost } from "@/components/v4/V4DigUndo";
@@ -11,6 +10,7 @@ import {
   newWordMarks, progressSettled, publicDigAnchor, publicPathAnchor, readPublicDigCheckStop, readPublicDigProgress, secondStopNeedsCheckRead, stopsReached,
   type PublicDigCheckStop, type PublicDigProgress, type PublicDigStarted, type PublicDigSuggestion
 } from "@/lib/v4/publicDig";
+import { ReadPageAgainContext } from "@/lib/v4/pageRedraw";
 import type { WaitState } from "@/lib/v4/stateWords";
 import { V4WaitCard } from "./V4WaitCard";
 import { V4RefusalFacts } from "./V4RefusalFacts";
@@ -37,9 +37,9 @@ import { DIG_MODES, type DigMode } from "@/lib/v4/types";
 
 /**
  * The public page's way to a path it does not show yet: the path's card opened, and once the page read again draws it, glowed and focused
- * (V4PublicAnswerFirst). Null outside that page.
+ * (V4PublicAnswerFirst); called with null, it no longer waits for one. Null outside that page.
  */
-export const PublicPathLeadContext = createContext<((ref: string) => void) | null>(null);
+export const PublicPathLeadContext = createContext<((ref: string | null) => void) | null>(null);
 
 /** Whether one company wrote the debate this page shows, or its main answer as it stands: a dig on it is never said to confirm its answer. */
 export const PublicOneCompanyContext = createContext(false);
@@ -172,6 +172,8 @@ function Stops({ progress, check, catalog }: Readonly<{ progress: PublicDigProgr
     </ol>
   );
 }
+/** What a dig says once a review touched its debate's page. */
+const AFTER_A_REVIEW: ReadonlySet<PublicDigProgress["kind"]> = new Set(["REMOVED", "KEPT_BY_REVIEW", "OFF_FOR_REVIEW"]);
 /** Before the dig's first read: it is being looked into. */
 const LOOKING: WaitState = Object.freeze({ kind: "LOOKING" });
 
@@ -185,12 +187,14 @@ const LOOKING: WaitState = Object.freeze({ kind: "LOOKING" });
 export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
   dig: PublicDigStarted; openHref: string; catalog: MessageCatalog; locale: string;
 }>) {
-  const router = useRouter();
+  const readPageAgain = useContext(ReadPageAgainContext);
   const leadTo = useContext(PublicPathLeadContext);
   const oneCompany = useContext(PublicOneCompanyContext);
   const [progress, setProgress] = useState<PublicDigProgress | null>(null);
   /** What the dig's own check read said for the second stop; null until it answers. */
   const [check, setCheck] = useState<PublicDigCheckStop | null>(null);
+  /** The last press on "See it on the page" could not read the page: said in the page's own words for it, beside the button. */
+  const [pageUnread, setPageUnread] = useState(false);
   const settled = progressSettled(progress);
   // Something is still to be read: the outcome, or, with the outcome settled, the second stop's check read.
   const listening = !settled || (secondStopNeedsCheckRead(progress) && check === null);
@@ -201,8 +205,10 @@ export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
     void readPublicDigProgress(dig.childRunId, dig.before).then((next) => {
       setProgress(next);
       if (secondStopNeedsCheckRead(next)) readCheck();
+      // A review hid the debate, or took something off its page: the page's own read says which, and the page shows it.
+      if (AFTER_A_REVIEW.has(next.kind)) void readPageAgain?.({ cause: null }, null);
     }, () => undefined);
-  }, [dig.childRunId, dig.before, readCheck]);
+  }, [dig.childRunId, dig.before, readCheck, readPageAgain]);
   useEffect(() => {
     if (dig.notJoined || !listening) return;
     // Settled: the read that settled it already asked for the check, so nothing is read now; coming back reads the check alone.
@@ -240,7 +246,14 @@ export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
       <p className="sm"><button type="button" className="pd-plain link" onClick={() => {
         // The page is read again, so the path shows its new text; the path glows once where it is. A card's dig added a path the page did not
         // show when it was drawn: that path is opened, then glowed and focused once the page read again draws it.
-        router.refresh();
+        // Held while someone writes on the page: the press asked to see it, so it is drawn, and words whose box goes are kept to be copied.
+        setPageUnread(false);
+        void readPageAgain?.({ cause: null }, null).then((answer) => {
+          setPageUnread(answer.kind === "NOT_DRAWN");
+          if (answer.kind === "HELD") answer.showNow();
+          // Nothing new was drawn, so a path not on the page is not waited for.
+          else if (answer.kind !== "DRAWN") leadTo?.(null);
+        });
         // A dig on a still-argued point rewrote the point's path: that path is what shows its result.
         const shown = dig.addsPath ?? dig.rewritesPath;
         if (shown !== undefined && leadTo !== null) leadTo(shown);
@@ -248,6 +261,7 @@ export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
       }}>
         {t(catalog, "v4.public.digCard.seeOnPage")}
       </button></p>
+      {pageUnread ? <p className="sm t2" role="status" data-public-dig-page-unread="">{t(catalog, "v4.public.couldNotLoad")}</p> : null}
     </>
   ) : progress.kind === "CONFIRMED" ? (
     // journey-f10 (WHOLE-8, the wave-2 checks): the one win sentence, from "What your digs did" (V4ChangesBar), never a copy. In a debate one

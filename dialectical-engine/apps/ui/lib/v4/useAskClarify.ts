@@ -22,13 +22,14 @@ const NONE: AskClarifyResponse = Object.freeze({ source: "NONE" });
 type ClarifyCall = Readonly<{
   question: string;
   earlier: AskClarifyEarlier | null;
+  joinOnly: boolean;
   startedAt: number;
   answer: Promise<AskClarifyResponse | null>;
   stop: () => void;
 }>;
 
 /** Asks once for `question`. The whole wait is bounded: whatever the network does, the page carries on. */
-function clarifyCall(question: string, earlier: AskClarifyEarlier | null, startedAt: number,
+function clarifyCall(question: string, earlier: AskClarifyEarlier | null, joinOnly: boolean, startedAt: number,
   settled: (call: ClarifyCall, answer: AskClarifyResponse) => void): ClarifyCall {
   const controller = new AbortController();
   let giveUp: ReturnType<typeof setTimeout> | undefined;
@@ -38,11 +39,12 @@ function clarifyCall(question: string, earlier: AskClarifyEarlier | null, starte
       resolve(NONE);
       controller.abort();
     }, ASK_CLARIFY_PAGE_WAIT_MS);
-    contractClient.clarifyAsk({ question_line: question, ...(earlier === null ? {} : { earlier }) }, controller.signal).then(resolve, () => resolve(NONE));
+    contractClient.clarifyAsk({ question_line: question, ...(earlier === null ? {} : { earlier }), ...(joinOnly ? { join_only: true } : {}) }, controller.signal).then(resolve, () => resolve(NONE));
   });
   const call: ClarifyCall = {
     question,
     earlier,
+    joinOnly,
     startedAt,
     answer: asked.then((answer) => {
       clearTimeout(giveUp);
@@ -75,9 +77,10 @@ function clarifyCall(question: string, earlier: AskClarifyEarlier | null, starte
  * knows when the reading of a new line has landed (null: no reply yet).
  * Task 76e (owner answer S1 A; read-f23): `seed`, a reply the page already holds for `question` (a kept step 2's questions as
  * shown), is that line's reply at once: no call, never waiting. An AI seed is then known for the line, as an answer would be.
+ * `joinOnly`: a page that came back while the questions may still be on their way: it hears them if so, and no AI is asked for it.
  */
 export function useAskClarify(input: Readonly<{
-  active: boolean; question: string; mayCall: boolean; earlier?: AskClarifyEarlier | null; seed?: AskClarifyResponse
+  active: boolean; question: string; mayCall: boolean; earlier?: AskClarifyEarlier | null; seed?: AskClarifyResponse; joinOnly?: boolean
 }>): Readonly<{
   reply: AskClarifyResponse | null;
   line: string | null;
@@ -86,6 +89,7 @@ export function useAskClarify(input: Readonly<{
   retry(): void;
 }> {
   const { active, question, mayCall, seed } = input;
+  const joinOnly = input.joinOnly === true;
   // Task 76g: the earlier wording's questions and answers as the page has them now; a call takes them when it starts.
   const earlier = useRef<AskClarifyEarlier | null>(null);
   earlier.current = input.earlier ?? null;
@@ -112,7 +116,7 @@ export function useAskClarify(input: Readonly<{
   // Task 76h (read-f23): what this hook is asked for is known while the page draws, so its first frame for a new line already
   // waits (and a reply it already holds shows at once), before the effect below asks.
   // Task 76e: a seed's first frame already shows it.
-  const asking = active ? `${seed !== undefined ? "SEED" : mayCall ? "ASK" : "NO"}\n${question}` : null;
+  const asking = active ? `${seed !== undefined ? "SEED" : !mayCall ? "NO" : joinOnly ? "JOIN" : "ASK"}\n${question}` : null;
   const [drawnFor, setDrawnFor] = useState<string | null>(null);
   if (asking !== drawnFor) {
     setDrawnFor(asking);
@@ -168,7 +172,12 @@ export function useAskClarify(input: Readonly<{
       running.current.stop();
       running.current = null;
     }
-    const call = running.current ?? clarifyCall(question, earlier.current, Date.now(), settled);
+    // One that only listens gives way to one that asks (Next pressed): the server lets the second join the same reading.
+    if (running.current !== null && running.current.joinOnly && !joinOnly) {
+      running.current.stop();
+      running.current = null;
+    }
+    const call = running.current ?? clarifyCall(question, earlier.current, joinOnly, Date.now(), settled);
     running.current = call;
     setWaiting(true);
     setStartedAt(call.startedAt);
@@ -180,7 +189,7 @@ export function useAskClarify(input: Readonly<{
       setStartedAt(null);
     });
     return () => { shown = false; };
-  }, [active, question, mayCall, asks, settled, setReply, seed]);
+  }, [active, question, mayCall, asks, settled, setReply, seed, joinOnly]);
 
   /**
    * Task 76h (ask-d3): "Try again". The wait keeps its start (its words stay as they are); only the page's own wait starts again.
@@ -190,7 +199,7 @@ export function useAskClarify(input: Readonly<{
     const call = running.current;
     if (call === null) return;
     call.stop();
-    running.current = clarifyCall(call.question, call.earlier, call.startedAt, settled);
+    running.current = clarifyCall(call.question, call.earlier, call.joinOnly, call.startedAt, settled);
     setAsks((count) => count + 1);
   }, [settled]);
 

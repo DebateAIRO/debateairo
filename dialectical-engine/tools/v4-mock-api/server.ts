@@ -56,7 +56,7 @@ import { SAME_COMPANY_MODES, sameCompanyBody, type SameCompanyMode } from "./sam
 import { mockRunCalls, mockRunTotals } from "./calls-seed.js";
 import { CARD_DIG, CARD_DIG_ANSWER, cardDigParentPart } from "./card-dig-seed.js";
 import {
-  routeStartStep, setStartRoomScene, setStartStepLogging, startAskPersonalRefusal, startAskRefusal, startRoomReadOutcome, startRoomScene, startSettingsVersion, startStepCounters,
+  forgetBeforeStart, mockAsksOnce, mockWritten, routeStartStep, setStartRoomScene, setStartStepLogging, startAskPersonalRefusal, startAskRefusal, startRoomReadOutcome, startRoomScene, startSettingsVersion, startStepCounters,
   startStepRoomPart, startStepSelfCheck, startStepUsedPercent, START_ROOM_SCENES
 } from "./start-step.js";
 import {
@@ -2287,7 +2287,7 @@ function mockState() {
     free_notices: freeNotices,
     // V4 start step, Task 80: the calls before Start so far (a replayed reading counts none), what they add to the usage read,
     // the room scene and the settings version the room names now.
-    start_step: { ...startStepCounters(), used_percent: startStepUsedPercent(), room_scene: startRoomScene(), settings_version: startSettingsVersion(now) },
+    start_step: { ...startStepCounters(), ...mockWritten(), used_percent: startStepUsedPercent(), room_scene: startRoomScene(), settings_version: startSettingsVersion(now) },
     // V4 start step, Task 80b: the saved-question calls so far (first saves, later saves, Pick ups, Deletes), how many are kept, the scene.
     savedQuestions: { ...savedQuestionCounters(), kept: savedQuestionsKept(), scene: savedQuestionsScene() },
     // Upvotes (public-votes.ts): the casts, withdrawals and own-vote reads so far, and how many pages the mock's person upvotes now.
@@ -2399,6 +2399,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         if (room !== null) roomMode = choice("room", room, ROOM_MODES, roomMode);
         if (ask !== null) askMode = choice("ask", ask, ASK_MODES, askMode);
         const briefSetting = url.searchParams.get("brief");
+        // beforestart=FORGET: as ten minutes later, when nothing asked before Start is remembered.
+        if (url.searchParams.get("beforestart") === "FORGET") forgetBeforeStart();
         if (briefSetting !== null) digBriefScene = choice("brief", briefSetting, DIG_BRIEF_SCENES, digBriefScene);
         if (plan !== null) planMode = choice("plan", plan, PLAN_MODES, planMode);
         if (usage !== null) usageMode = choice("usage", usage, USAGE_MODES, usageMode);
@@ -2490,7 +2492,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       } catch (failure) {
         // The detail goes to the mock's log, never into the reply (CodeQL js/stack-trace-exposure, PR #224).
         process.stderr.write(`[mock] setting refused: ${failure instanceof Error ? failure.message : String(failure)}\n`);
-        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, plan, usage, buyer, pause, expected, report, dig, live, climb, public, publicstate, publicpage, publicdigcheck, publicdigshare, digstale, digstaleat, onecompany, samecompany, mixed, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, digcheck, digchecksend, privatecopy, privatecopystart, privatecopylist, edited, roomscene, saved, failed, session, newpasskey, emailcodes or codes; see the mock's log." });
+        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, beforestart, plan, usage, buyer, pause, expected, report, dig, live, climb, public, publicstate, publicpage, publicdigcheck, publicdigshare, digstale, digstaleat, onecompany, samecompany, mixed, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, digcheck, digchecksend, privatecopy, privatecopystart, privatecopylist, edited, roomscene, saved, failed, session, newpasskey, emailcodes or codes; see the mock's log." });
       }
       return sendJson(req, res, 200, mockState());
     }
@@ -2501,7 +2503,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (parts[1] === "sign-out" && isGet) {
       return sendJson(req, res, 200, { signed_in: false }, undefined, { "set-cookie": clearedSessionCookies() });
     }
-    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publicdigcheck=&publicdigshare=&digstale=&digstaleat=&onecompany=&samecompany=&mixed=&publish=&publishdelay=&refusal=&keptoff=&reservation=&keptoffreport=&digcheck=&digchecksend=&privatecopy=&privatecopystart=&privatecopylist=&edited=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/live-line?mode=&spread=&change=&ref=&drop=ALL, /__mock/sign-in, /__mock/sign-out");
+    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&beforestart=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publicdigcheck=&publicdigshare=&digstale=&digstaleat=&onecompany=&samecompany=&mixed=&publish=&publishdelay=&refusal=&keptoff=&reservation=&keptoffreport=&digcheck=&digchecksend=&privatecopy=&privatecopystart=&privatecopylist=&edited=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/live-line?mode=&spread=&change=&ref=&drop=ALL, /__mock/sign-in, /__mock/sign-out");
   }
 
   // ---- the website edge's readiness probe (server.mjs /readyz forwards to <API>/readyz) ----
@@ -2757,6 +2759,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const openNow: readonly any[] = ("parent_run_id" in request ? runs.get(request.parent_run_id)?.answer?.open_now : publicDebates.get(request.public_ref)?.open_now) ?? [];
       return openNow.some((item) => item.kind === "STILL_OPEN" && item.under === under);
     });
+    if (answer.status === 200) mockAsksOnce("briefs", JSON.stringify(body));
     if (answer.delayMs > 0) await new Promise((resolveWait) => setTimeout(resolveWait, answer.delayMs));
     return sendJson(req, res, answer.status, answer.body, answer.status === 200 ? C.DigBriefResponseSchema : undefined);
   }

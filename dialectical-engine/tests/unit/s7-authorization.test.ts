@@ -128,6 +128,8 @@ const EXPECTED_AUTHORIZATION_MATRIX = Object.freeze([
   { route: "DELETE /v1/debates/{id}", auth: "user", resource: "run-owner", action: "erase-private" },
   { route: "GET /v1/public/debates", auth: "public", resource: "public-debate", action: "list" },
   { route: "GET /v1/public/debates/{id}", auth: "public", resource: "public-debate", action: "read" },
+  { route: "GET /v1/public/debates/{id}/live", auth: "public", resource: "public-debate", action: "watch" },
+  { route: "GET /v1/live", auth: "user", session: "unextended", resource: "session-self", action: "watch" },
   // Side-by-side §13 addition D24 (owner 2026-10-22): the companies the declared provider targets reach, public.
   { route: "GET /v1/public/ai-providers", auth: "public", resource: "deployment", action: "read-ai-providers" },
   { route: "POST /v1/public/debates/{id}/report", auth: "user", resource: "public-debate", action: "write-report" },
@@ -529,7 +531,8 @@ describe("S7 deny-by-default authorization", () => {
     // GET /v1/account/private-copy-offer, DELETE /v1/account/private-copies/{id}, POST …/digs/{run_id}/retry): 278.
     // The list of a person's private copies (0264), for "My questions" (GET /v1/account/private-copies): 279.
     // Apple's form-post return (POST /v1/auth/social/apple/callback) left with Apple sign-in; Google is the one company: 278.
-    expect(contractInventory.routes).toHaveLength(278);
+    // The line an open page keeps (GET /v1/public/debates/{id}/live, GET /v1/live): 280.
+    expect(contractInventory.routes).toHaveLength(280);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);
   });
 

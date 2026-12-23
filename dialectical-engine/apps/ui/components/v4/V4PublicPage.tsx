@@ -402,7 +402,11 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
   // "See it on the page" of a dig's card: the path it changed or added is opened in the panel, which glows once. A path the page does not
   // have yet waits for the page read again; a read that comes back without it gives up.
   const leading = useRef<Readonly<{ ref: string; map: V4Map }> | null>(null);
-  const leadTo = useCallback((ref: string): void => {
+  const leadTo = useCallback((ref: string | null): void => {
+    if (ref === null) {
+      leading.current = null;
+      return;
+    }
     const path = map.paths.find((one) => one.id === ref || one.positionRef === ref);
     if (path === undefined) {
       leading.current = { ref, map };

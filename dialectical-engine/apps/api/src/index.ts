@@ -37,11 +37,11 @@ import { RecoveryEmailError, type RecoveryEmailService } from "./recovery-email.
 import { moderationStatementsOf, type ModerationStatementPorts } from "./moderation-statements.js";
 import { pressPublicFlag, type PublicFlagPorts } from "./public-flag.js";
 import { ownVoteRefsOf, type PublicVotePorts } from "./public-vote.js";
-import type { OwnDigRefusal, OwnReportRefusal, PostgresPublicDebateRepository, PostgresPublicTreeRepository, PostgresReportMailWishRepository, ProfileSession, PublicContributionRead } from "@debateai/db";
+import type { OwnDigRefusal, OwnReportRefusal, PostgresPublicDebateRepository, PostgresPublicTreeRepository, PostgresReportMailWishRepository, ProfileSession, PublicContributionRead, PublicPageMark } from "@debateai/db";
 import { reasonOfRecord, withRefusals } from "./refusal-reasons.js";
 import { readOwnDigCheck, sendDigVersion, type DigCheckRoutePorts } from "./dig-check.js";
-import { runInRequestScope, setRequestCredential, PasskeyNotYetTrustedError } from "@debateai/db";
-import { DIG_CHECK_LIMITS } from "@debateai/contract";
+import { outsideRequestScope, runInRequestScope, setRequestCredential, PasskeyNotYetTrustedError } from "@debateai/db";
+import { DIG_CHECK_LIMITS, LIVE_TOKEN_HEADER } from "@debateai/contract";
 import { EmailConfirmCodeCompleteRequestSchema, EmailConfirmCodeSendRequestSchema, EmailConfirmCodeSentResponseSchema, PASSKEY_NOT_YET_TRUSTED, PasskeyNotYetTrustedSchema } from "@debateai/contract";
 import { normalizeManualPhone } from "./phone-profile.js";
 import { answerForOutcome, withoutAlternative, type AskQuestionCheck } from "./question-check/ask-gate.js";
@@ -53,7 +53,7 @@ import {
 } from "./question-check/typed-texts.js";
 import { loadShippedDigFraming, shippedDigFraming } from "./question-check/dig-framing.js";
 import { questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
-import { admitPublicDig, ownerPublicChangesOf, joinPublicDigAtStart, pressPublicReport, publicDigStartKept, type PublicDigAdmission, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
+import { admitPublicDig, ownerPublicChangesOf, joinPublicDigAtStart, pressPublicReport, publicDigStartKept, type PageAtAdmission, type PublicDigAdmission, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
 import {
   hiddenCopyDigsOf, joinPrivateCopyAtStart, logHiddenDigUnread, privateCopyBriefScopeRead, privateCopyCheck, privateCopyDebateFrom, privateCopyDebateOf, privateCopyDelete,
   privateCopyDigsOf, privateCopyHeldParentRefusal, privateCopyListOf, privateCopyOwnDigOf, privateCopyOwnRowOf, privateCopyPageOf, privateCopyParentOf,
@@ -419,24 +419,27 @@ import {
 import { START_STEP_TIMING, type StartStepTiming } from "@debateai/map";
 import { detectArgumentLanguage } from "@debateai/kernel";
 import { briefCandidatesHash, briefLineHash, digBriefLineHashes, digBriefSlotsOf, signDigBriefWords, startDigTryRefOf, startTryRefOfCheck, verifyStartMergeRequest, type StartStepKey } from "./start-step/signing.js";
+import { createStartKeeping } from "./start-step/keeping.js";
+import type { StartGates } from "./start-step/gates.js";
+import { createStartResume, type StartResumeDeps } from "./start-step/resume.js";
 import { startStepBindingOf, type StartCombineInput, type StartStepContext, type StartStepPort } from "./start-step/step.js";
 import { openStartStream, startClientGoneOf, type StartStream, type StartStreamStop } from "./start-step/stream.js";
 // V4 start step, Task 39e: the questions not started yet (saved questions spec 2026-11-04), their five routes and the removal at Start.
 import { registerSavedQuestionRoutes } from "./saved-questions/routes.js";
 import { registerImproveSettingRoutes, type ImproveSettingApplication } from "./improve-setting.js";
-import type { SavedQuestionService } from "./saved-questions/service.js";
+import type { SavedQuestionBinding, SavedQuestionFinished, SavedQuestionService } from "./saved-questions/service.js";
 import { digParentOfAsk, engineForAsk, webSitesForAsk } from "./engine-ask.js";
 import type { WebSites } from "@debateai/register";
 import { lengthAnswerWordsFor, lengthGuidanceForAsk } from "./length-guidance-ask.js";
 import type { MfaApplication } from "./mfa.js";
 import type { AuthSourceContext } from "@debateai/db";
-import type { AuthenticatedSession, SessionApplication, LoginResult } from "./sessions.js";
+import { authenticatedSessionOf, sessionTokenHash, type AuthenticatedSession, type SessionApplication, type LoginResult } from "./sessions.js";
 import type { StaffCapability } from "@debateai/kernel";
 import { registerStaffRoutes, staffAuthorizationPolicyInventory, type StaffHttpApplication } from "./staff/routes.js";
 import { previewBuyerVerdict, type PreviewApprovedBuyers } from "./preview-approved-buyers.js";
 import { exactStaffCookie, exactStaffCsrfPair, STAFF_COOKIE_NAME, STAFF_CSRF_COOKIE_NAME, STAFF_CSRF_HEADER, streamAuthorizedEvents, type StaffAccessApplication, type StaffAuthentication } from "./staff/access.js";
 export { staffRoutePolicy, staffCookies, clearStaffCookies, STAFF_COOKIE_NAME, STAFF_CSRF_COOKIE_NAME, STAFF_CSRF_HEADER } from "./staff/access.js";
-import { PublicDebateUnavailableError, type PublicationApplication } from "./publications.js";
+import { PublicDebateUnavailableError, storyReadDiagnostic, type PublicationApplication } from "./publications.js";
 import { MadeByNewerReleaseError, madeByNewerRelease } from "./made-by-newer-release.js";
 import type { PublicationContentCheck } from "./publication-check/check.js";
 import { UNCONFIGURED_SYNTHESIS_PUBLISH_GATE, type SynthesisPublishGate } from "./synthesis-check/publish-gate.js";
@@ -449,7 +452,7 @@ import { answerNodeIds, type AnswerMapViewApplication } from "./map-views.js";
 import type { AccountErasureApplication } from "./account-erasure.js";
 import type { DataExportApplication } from "./data-export/service.js";
 import {
-  readOwnerRun, readOwnerRunAnswer, readOwnerAnswer, readOwnerInspection, unlessRemovedByCheck, hiddenByReview, ownerAnswerShown,
+  readOwnerRun, servedOwnerRun, readOwnerRunAnswer, readOwnerAnswer, readOwnerInspection, unlessRemovedByCheck, hiddenByReview, ownerAnswerShown,
   readOwnerLedgerDigest, readOwnerStory, readOwnerDisclosure, readOwnerNode
 } from "./owner-read.js";
 import type { LegalAcceptanceApplication } from "./legal.js";
@@ -485,6 +488,10 @@ import {
   type RunEventMark, type RunEventTailClock, type RunEventTailTiming
 } from "./run-event-tail.js";
 import { RUN_EVENT_STREAM_REFUSAL, RunEventStreamSlots } from "./run-event-streams.js";
+import { createLiveLineAnswer, type LiveLinePorts } from "./live/routes.js";
+
+/** How long the public read waits for its token; past it the page is answered without one. */
+const PUBLIC_READ_TOKEN_WAIT_MS = 500;
 
 type RouteAuthPolicy = "public" | "user" | "operator" | "staff";
 type RouteOriginPolicy = "trusted";
@@ -492,8 +499,10 @@ type RouteOriginPolicy = "trusted";
  * How a public route looks at a session. "optional": a presented session is checked, and a failed lookup fails the
  * request. "best-effort" (GET only): a presented session is used when it can be read, and the request is otherwise
  * answered as a visitor's; it never fails the request and never refreshes the cookie.
+ * "unextended" (a user route, GET only): the session must be good, but the request is not a use of it: neither its end nor its cookie
+ * moves. For the line of an open page, which would otherwise keep its reader signed in for as long as the page stays open.
  */
-type RouteSessionPolicy = "optional" | "best-effort";
+type RouteSessionPolicy = "optional" | "best-effort" | "unextended";
 
 // ─── BEGIN OPERATIONAL DIAGNOSTIC ALPHABET ─────────────────────────────────────
 // TWIN COPY. This block is byte-identical in apps/api/src/index.ts and
@@ -1659,6 +1668,10 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "GET /v1/public/debates/{id}", auth: "public", resource: "public-debate", action: "read" },
   // Addition D24 (owner 2026-10-22): the companies the declared provider targets reach, for the "AI providers" page.
   { route: "GET /v1/public/ai-providers", auth: "public", resource: "deployment", action: "read-ai-providers" },
+  // The line an open page keeps, so that it learns at once that what it shows has changed: a public debate's, for a visitor, and an
+  // account's, with the one debate on screen.
+  { route: "GET /v1/public/debates/{id}/live", auth: "public", resource: "public-debate", action: "watch" },
+  { route: "GET /v1/live", auth: "user", session: "unextended", resource: "session-self", action: "watch" },
   // Decision 13: a report on a public debate, by a signed-in person with credit.
   { route: "POST /v1/public/debates/{id}/report", auth: "user", resource: "public-debate", action: "write-report" },
   { route: "POST /v1/public/debates/{id}/flag", auth: "user", resource: "public-debate", action: "flag" },
@@ -1924,6 +1937,12 @@ declare module "fastify" {
   // every whole minute while this release is current. Without ApiOptions.carryOn it answers zeros.
   interface FastifyInstance {
     carryOnTick(): Promise<CarryOnTick>;
+    /**
+     * One pass over the kept questions whose reading stopped before its end (./start-step/resume.ts): how many it took up. Decorated by
+     * buildApi; main.ts runs it every whole minute while this release is current. Without ApiOptions.activeAccountOf, startGates or
+     * startPassesOneAtATime it takes up none.
+     */
+    startResumeTick(): Promise<number>;
     /** The report by email: the owner's current finished report, as the PDF route reads it (./report-mail.ts). */
     readReportForMail(ownerRef: string, runId: string): Promise<ReportForMail | null>;
   }
@@ -2059,7 +2078,10 @@ export type PublicTreeOptions = Readonly<{
   pool: Pool;
   tree: PostgresPublicTreeRepository;
   contributions: PostgresPublicDebateRepository;
-  readPublicDebate: (publicationRef: string) => Promise<PublicDebate | null>;
+  /** With `sayUnavailable`, a debate that cannot be read for the moment throws instead of answering null. */
+  readPublicDebate: (publicationRef: string, read?: Readonly<{ sayUnavailable?: true }>) => Promise<PublicDebate | null>;
+  /** What the page shows now, by reference; null when it is not on show. Absent: no earlier read of a page ever stands in for a later one. */
+  readPageMark?: (publicationRef: string) => Promise<PublicPageMark | null>;
   /**
    * V4 start step, Task 56h: a run of the presser's own, made only to carry their report of a public debate nothing else can carry (its author left, nobody's
    * dig is here); its id, or null when none can be made. Absent: such a press answers PUBLIC_DEBATE_NO_CARRIER, as before.
@@ -2343,6 +2365,8 @@ export interface ApiOptions {
    * Absent in production (run-event-tail.ts RUN_EVENT_TAIL_TIMING); tests shorten them.
    */
   readonly runEventTail?: Partial<RunEventTailTiming> & { readonly clock?: RunEventTailClock };
+  /** The lines of open pages. Absent: both routes answer 503, a public read names no token, and the pages look slowly instead. */
+  readonly liveLine?: LiveLinePorts;
   /** Budget spec §2.7 (B7a): the room read. Absent (local mode, or no band) answers FITS. */
   readonly askRoom?: AskRoomReader;
   /**
@@ -2445,6 +2469,15 @@ export interface ApiOptions {
    * names one. Absent: the five routes are mounted all the same and answer 503 SAVED_QUESTIONS_UNAVAILABLE; Start removes nothing.
    */
   readonly savedQuestions?: SavedQuestionService;
+  /**
+   * The active account behind an owner_ref (null: closed, frozen or gone), asked before the server does anything for a kept question with
+   * nobody there: before `startResumeTick` opens one, and before the last step of a reading whose page has gone.
+   */
+  readonly activeAccountOf?: (ownerRef: string) => Promise<string | null>;
+  /** What the calls `startResumeTick` makes go through (./start-step/gates.ts). Absent: it makes none. */
+  readonly startGates?: StartGates;
+  /** Runs one pass of `startResumeTick` unless another server is making one (packages/db/src/one-pass.ts). Absent: it makes none. */
+  readonly startPassesOneAtATime?: StartResumeDeps["oneAtATime"];
   /**
    * Settings' "Help us improve" (0235, ./improve-setting.ts): the person's own switch, on unless they turn it off, shown only
    * while the server's IMPROVE_READING_OFFERED is on. Absent: the three routes are mounted all the same and answer 503
@@ -3107,6 +3140,12 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   const runEventStreams = new RunEventStreamSlots();
   /** NV-20: one refusal line per route, reason and Retry-After window; never one per request, never an id or address. */
   const runEventRefusalAuditedUntil = new Map<string, number>();
+  const answerLiveLine = options.liveLine === undefined ? null
+    : createLiveLineAnswer(options.liveLine, () => (options.admissionClock?.() ?? new Date()).getTime());
+  if (options.liveLine !== undefined) {
+    const { engine } = options.liveLine;
+    api.addHook("preClose", async () => { engine.close(); });
+  }
   const ADMISSION_ALLOWED: AdmissionDecision = Object.freeze({ allowed: true as const });
   /**
    * B10: refuses when the sealed admission budget for `key` is spent. The
@@ -3226,6 +3265,23 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       && rawCookie.split(";").some((member) => member.trimStart().startsWith(`${SESSION_COOKIE_NAME}=`));
     if (request.headers[RETIRED_DEV_HEADER] !== undefined || (authPolicy === "staff" && request.headers.authorization !== undefined)) {
       return reply.status(401).send({ error: "SESSION_REQUIRED" });
+    }
+    if (request.routeOptions.config.session === "unextended") {
+      const sessionToken = cookieWasPresented ? exactCookie(rawCookie, SESSION_COOKIE_NAME) : null;
+      const tokenHash = sessionToken === null ? null : sessionTokenHash(sessionToken);
+      if (sessionToken === null || tokenHash === null || request.method !== "GET") return reply.status(401).send({ error: "SESSION_REQUIRED" });
+      if (options.liveLine === undefined) return reply.status(503).send({ error: "LIVE_LINE_UNAVAILABLE" });
+      const record = await options.liveLine.readSession(tokenHash).catch((error: unknown) => {
+        options.liveLine?.engine.noteFailure("SESSIONS", error);
+        return undefined;
+      });
+      // The sign-in could not be read: the page returns shortly. It says nothing of whether the sign-in is good.
+      if (record === undefined) return reply.status(503).headers({ "cache-control": "no-store", "retry-after": "5" }).send({ error: "LIVE_LINE_UNAVAILABLE", message: "LIVE_LINE_UNAVAILABLE" });
+      if (record === null) return reply.status(401).send({ error: "SESSION_REQUIRED" });
+      setRequestCredential(sessionToken);
+      request.authenticatedSession = authenticatedSessionOf(record, tokenHash);
+      request.session = request.authenticatedSession.session;
+      return;
     }
     if (cookieWasPresented) {
       const sessionToken = exactCookie(rawCookie, SESSION_COOKIE_NAME);
@@ -4179,7 +4235,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   // V4 start step, Task 56: the refusal is answered as data (askAsOwner's, shared with the carry-on), never sent here.
   const publicDigRefusal = async (request: AskerOfRequest, parent: PublicDigParent,
     settings: Pick<AskRequest, "plan_tier" | "composition_budget_tier" | "depth_params" | "parent" | "public_parent">
-  ): Promise<Readonly<{ refused: RouteAnswer }> | Readonly<{ admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> }>> => {
+  ): Promise<Readonly<{ refused: RouteAnswer }> | Readonly<{ admission: Extract<PublicDigAdmission, { kind: "ADMIT" }>; page: PublicDebate | null }>> => {
     const ownerRef = request.authenticatedSession?.ownerRef;
     const store = options.publicTree;
     if (ownerRef === undefined || store === undefined) return { refused: { status: 404, body: { error: "RUN_NOT_FOUND" } } };
@@ -4189,8 +4245,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const ownMap = settings.public_parent === undefined ? settings.parent : undefined;
     const leftOutText = ownMap === undefined ? undefined : async (place: string): Promise<string | null> =>
       (await options.application.readRunAnswer(ownMap.parent_run_id, request.session, ownershipFor(request)))?.branches?.more.find((item) => item.more_id === place)?.question ?? null;
+    let page: PublicDebate | null = null;
     const admission = await admitPublicDig({ parent, free: decided.settings.plan_tier === "free" },
-      { tree: store.tree, readPublicDebate: store.readPublicDebate, ...(leftOutText === undefined ? {} : { leftOutText }),
+      { tree: store.tree, readPublicDebate: async (ref) => (page = await store.readPublicDebate(ref)), ...(leftOutText === undefined ? {} : { leftOutText }),
         ...(options.publications?.isUnderReview === undefined ? {} : { isUnderReview: (ref: string) => options.publications!.isUnderReview!(ref) }) });
     switch (admission.kind) {
       case "ADMIT": {
@@ -4198,7 +4255,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         if ((await roomOfPerson(request, ownerRef)).waitsForReset) {
           return { refused: { status: 409, body: PublicDebateRefusedSchema.parse({ error: "PUBLIC_DEBATE_WAITS_FOR_RESET", message: "PUBLIC_DEBATE_WAITS_FOR_RESET" }) } };
         }
-        return { admission };
+        return { admission, page };
       }
       // The cause goes beside the code the refusal always had, so a page from before the causes still reads the refusal it knows.
       case "NOT_FOUND": return { refused: { status: 404, body: admission.cause === undefined ? { error: "RUN_NOT_FOUND" }
@@ -4257,7 +4314,25 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     sessionOf: (request) => request.authenticatedSession,
     sourceFor: (request) => sourceFor(request)
   });
+  /** Whether an AI may be asked for this account with nobody there: the site's own rule on who may, and the data consent as it stands now. */
+  const mayAskAlone = async ({ userId }: Readonly<{ userId: string }>): Promise<boolean> =>
+    previewAskAdmits(previewConfig, options.previewTeamUserIds, options.previewAsksOpen, userId)
+    && options.sessions?.readSensitiveDataConsent !== undefined && await options.sessions.readSensitiveDataConsent({ userId }) === "given";
+  /** The answers the AIs give before Start, kept on the account as they come, and whose they are. */
+  const startKeeping = createStartKeeping({ savedQuestions: options.savedQuestions,
+    mayAskAlone: async (caller) => await mayAskAlone(caller)
+      && (options.activeAccountOf === undefined || await options.activeAccountOf(caller.ownerRef) === caller.userId),
+    readPersonPool: options.askRoom?.readPersonPool?.bind(options.askRoom),
+    bindingOf: async (ownerRef) => startStepBindingOf({ ownerRef, askBilling: options.askBilling, registerVersion: (await admissionView()).registerVersion }) });
+  /**
+   * Whether a question read at Next will be public, by the rule Start reads (askTextGoesPublic): a new question, on the plan its binding
+   * decided; the page shows the Free notice to every Free person before Start, and Start refuses a Free question sent without it.
+   */
+  const nextTextGoesPublic = (planKey: string): boolean => askTextGoesPublic({ newQuestion: true, publicPages: options.publicTree !== undefined,
+    freePlan: planKey === "free", noticeShown: true, joinsPublicDebate: false, serverCarryOn: false });
+  const callerOfAsker = (asker: AuthenticatedSession) => Object.freeze({ ownerRef: asker.ownerRef, userId: asker.userId });
   registerSavedQuestionRoutes(api, {
+    created: (checkRef) => { options.startStep?.copyMade?.(checkRef); },
     routePolicy: (route) => routePolicy(route),
     service: options.savedQuestions,
     callerOf: (request) => request.authenticatedSession === undefined ? null
@@ -4541,10 +4616,14 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       if (!publicationRef.success || options.publications === undefined) {
         return reply.status(404).send({ error: "DEBATE_NOT_FOUND" });
       }
+      // Taken before the read, so that a change between the two is told on the line and never missed. A header, because a page of the
+      // release before refuses an answer with a member it does not know.
+      const liveToken = await options.liveLine?.engine.publicToken(publicationRef.data.toLowerCase(), PUBLIC_READ_TOKEN_WAIT_MS) ?? null;
       // A debate that only cannot be read for the moment: the review is still asked, since a hidden one is said to be hidden.
       const read = await readPublicDebateNow(options.publications, publicationRef.data);
       const debate = read === "UNAVAILABLE" ? null : read;
       if (debate !== null) {
+        if (liveToken !== null) reply.header(LIVE_TOKEN_HEADER, liveToken);
         // The page's upvote count (owner, 30 Nov 2026), read after the page and apart from it, here and not in readPublicDebate,
         // which the public list calls once per row. A count that cannot be read is left out, never a failed page.
         const publications = options.publications;
@@ -4553,14 +4632,64 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         const shown = typeof counted === "number" && Number.isSafeInteger(counted) && counted >= 0;
         return reply.send(PublicDebateSchema.parse(shown ? { ...debate, vote_count: counted } : debate));
       }
-      // Decision 33: hidden under review. Gone for now, no-store, and nothing of it: the page says one plain line.
-      if (await options.publications.isUnderReview?.(publicationRef.data).catch(() => false)) {
-        return reply.status(410).header("Cache-Control", "no-store").send({ error: "DEBATE_UNDER_REVIEW" });
-      }
-      if (read === "UNAVAILABLE") return publicDebateUnavailable(reply);
+      // Decision 33: hidden under review. Gone for now, no-store, and nothing of it: the page says one plain line. Whether it is may not be
+      // readable for the moment: then nothing is said of the debate, the same for every address that shows none.
+      const underReview = await Promise.resolve().then(() => options.publications?.isUnderReview?.(publicationRef.data) ?? false)
+        .catch((error: unknown) => {
+          console.error(JSON.stringify({ event: "api.publication.review_unasked", id: publicationRef.data, diagnostic: storyReadDiagnostic(error) }));
+          return "UNREAD" as const;
+        });
+      if (underReview === true) return reply.status(410).header("Cache-Control", "no-store").send({ error: "DEBATE_UNDER_REVIEW" });
+      if (read === "UNAVAILABLE" || underReview === "UNREAD") return publicDebateUnavailable(reply);
       return reply.status(404).send({ error: "DEBATE_NOT_FOUND" });
     }
   );
+  const liveHeaders = Object.freeze({ ...SECURITY_HEADERS, ...(options.releaseKey === undefined ? {} : { "x-debateai-release": options.releaseKey }) });
+  /** A page of another site may not open lines in a reader's name: their number is limited. The site's own pages send no origin, or ours. */
+  const fromElsewhere = (request: FastifyRequest): boolean =>
+    request.headers.origin !== undefined && !exactOrigin(request.headers.origin, allowedOrigin);
+  api.get<{ Params: { id: string }; Querystring: Record<string, unknown> }>(
+    "/v1/public/debates/:id/live",
+    routePolicy("GET /v1/public/debates/{id}/live"),
+    async (request, reply) => {
+      if (fromElsewhere(request)) return reply.status(403).send({ error: "CSRF_VALIDATION_FAILED" });
+      const publicationRef = ResourceIdSchema.safeParse(request.params.id);
+      if (!publicationRef.success || options.publications === undefined) return reply.status(404).send({ error: "DEBATE_NOT_FOUND" });
+      if (answerLiveLine === null) return reply.status(503).send({ error: "LIVE_LINE_UNAVAILABLE" });
+      const debate = publicationRef.data.toLowerCase();
+      return answerLiveLine({
+        route: "GET /v1/public/debates/{id}/live", request, reply, address: clientIpNetworkScope(sourceFor(request).ip), person: null, debate,
+        once: request.query.once === "1", watch: async () => ({ ownerRef: null, publicationRef: debate }), missing: "DEBATE_NOT_FOUND", headers: liveHeaders
+      });
+    }
+  );
+  api.get<{ Querystring: Record<string, unknown> }>("/v1/live", routePolicy("GET /v1/live"), async (request, reply) => {
+    const authenticated = request.authenticatedSession;
+    if (authenticated === undefined) return reply.status(401).send({ error: "SESSION_REQUIRED" });
+    if (fromElsewhere(request)) return reply.status(403).send({ error: "CSRF_VALIDATION_FAILED" });
+    if (answerLiveLine === null) return reply.status(503).send({ error: "LIVE_LINE_UNAVAILABLE" });
+    const { publication, run } = request.query;
+    const missing = run === undefined ? "DEBATE_NOT_FOUND" : "RUN_NOT_FOUND";
+    const asked = publication ?? run;
+    const debate = asked === undefined ? null : ResourceIdSchema.safeParse(asked);
+    if ((publication !== undefined && run !== undefined) || debate?.success === false
+      || (publication !== undefined && options.publications === undefined)) return reply.status(404).send({ error: missing });
+    const { ownerRef } = authenticated;
+    const id = debate === null ? null : debate.data.toLowerCase();
+    return answerLiveLine({
+      route: "GET /v1/live", request, reply, address: clientIpNetworkScope(sourceFor(request).ip),
+      person: { sessionId: authenticated.session.session_id, ownerRef, tokenHash: authenticated.tokenHash }, debate: id,
+      once: request.query.once === "1", missing, headers: liveHeaders,
+      watch: async () => {
+        if (id === null) return { ownerRef };
+        if (run === undefined) return { ownerRef, publicationRef: id };
+        // Kept apart from the request, because the line asks again long after it: who asks is fixed when the line opens.
+        const [session, ownership] = [request.session, ownershipFor(request)];
+        return { ownerRef, runId: (await resolvedRunId(options, id)).toLowerCase(), askedId: id,
+          served: () => servedOwnerRun(options, id, (asked) => resolvedRunId(options, asked), session, ownership) };
+      }
+    });
+  });
   // 0157 (DSA Art 17; D1): the person's own statements of reasons, with the facts the mail leaves out. Theirs only; no-store.
   api.get("/v1/account/moderation-statements", routePolicy("GET /v1/account/moderation-statements"), async (request, reply) => {
     const authenticated = request.authenticatedSession;
@@ -5237,16 +5366,20 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       }
     }
     let publicAdmission: Extract<PublicDigAdmission, { kind: "ADMIT" }> | null = null;
+    let pageAtAdmission: PageAtAdmission | null = null;
     if (publicParentRef !== null) {
       if (keepPrivate && await copyOffered!.isUnderReview(publicParentRef.public_ref)) {
         return refusedWith(privateCopyRefusedAnswer("KEEP_PRIVATE_DEBATE_HIDDEN"));
       }
+      // Read before the page is, so that a review step after either is told; one that cannot be read refuses nothing here.
+      const mark = keepPrivate ? null : await options.publicTree?.readPageMark?.(publicParentRef.public_ref).catch(() => null) ?? null;
       const refused = await publicDigRefusal(request, publicParentRef, ask);
       if ("refused" in refused) {
         const tooDeep = keepPrivate && (refused.refused.body as Readonly<{ error?: unknown }>).error === DIG_TOO_DEEP;
         return refusedWith(tooDeep ? privateCopyRefusedAnswer("KEEP_PRIVATE_TOO_DEEP") : refused.refused);
       }
       publicAdmission = refused.admission;
+      pageAtAdmission = mark === null || refused.page === null ? null : Object.freeze({ page: refused.page, mark });
       if (keepPrivate && owner !== null) {
         // A place a public dig found is named by the page's public reference of that dig, as the page and the admission name it; the copy's
         // reservation below resolves it. Whether the place may be kept on the copy is decided there, once, before anything is paid for.
@@ -5566,7 +5699,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       // question refuses the join (the dig is then charged and not joined). While it is off nothing is asked.
       const privateCopy = copyOffered;
       const joined = await joinPublicDigAtStart({ ownerRef: digOwner, childRunId: accepted.run_ref, admission: publicAdmission, now: new Date(), pool: options.publicTree.pool, tree: options.publicTree.tree,
-        contributions: options.publicTree.contributions, readPublicDebate: options.publicTree.readPublicDebate,
+        contributions: options.publicTree.contributions, readPublicDebate: options.publicTree.readPublicDebate, pageAtAdmission,
+        ...(options.publicTree.readPageMark === undefined ? {} : { readPageMark: options.publicTree.readPageMark }),
         startDecision: typed === null ? null : typed.decision,
         ...(privateCopy === null ? {} : { onPrivateCopy: async (runId: string) => (await privateCopy.digOfRun(runId)) !== null }) });
       // A join admitted a moment ago is refused now only by a race (the page or its root made private meanwhile, a climb past level 10) or a store that failed in between, and that
@@ -5618,10 +5752,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       && await options.sessions.readSensitiveDataConsent(asker) === "given";
     if (!mayAsk) return reply.send(none);
     // A pool that cannot be read is treated as empty: nothing is spent that cannot be counted, and the person carries on.
+    // A page that came back only hears what is still being written or was just written: it spends nothing, so no pool is read for it.
+    if (body.data.join_only === true) return reply.send(AskClarifyResponseSchema.parse(await options.askClarify!.joined?.(asker.ownerRef, question) ?? none));
     const pool = options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
       : await options.askRoom.readPersonPool(asker.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
     if (pool.empty) return reply.send(none);
-    return reply.send(AskClarifyResponseSchema.parse(await options.askClarify!.read(asker.ownerRef, question, pool.funding, earlier)));
+    const answer = AskClarifyResponseSchema.parse(await options.askClarify!.read(asker.ownerRef, question, pool.funding, earlier));
+    // An answer given is kept with the question at once, whether or not the page is still there to save it.
+    if (answer.source === "AI") void startKeeping.finish(callerOfAsker(asker), null, { kind: "CLARIFY", readLine: question, clarify: answer });
+    return reply.send(answer);
   });
 
   /**
@@ -5898,7 +6037,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
    */
   const startStepAdmitted = (reply: FastifyReply, route: AuthorizationRoute, asker: AuthenticatedSession): boolean =>
     options.admission?.configured("startStepCalls") !== true || admitOrRefuse(reply, "startStepCalls", route, asker.ownerRef);
-  const startFront = async (request: FastifyRequest, asker: AuthenticatedSession, ownWords: readonly string[]): Promise<StartFront> => {
+  const startFront = async (request: FastifyRequest, asker: AuthenticatedSession, ownWords: readonly string[], joinOnly = false): Promise<StartFront> => {
     // The person's words are screened together under the same caps as the ask's (crisisCheckTexts): a text or a request past
     // its cap is answered as a crisis would be, none NOT_ASKED.
     const mayAsk = !crisisCheckTexts(ownWords)
@@ -5915,7 +6054,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       registerVersion: (await admissionView()).registerVersion });
     if (binding === null) return { none: "OFF" };
     // A pool that cannot be read is treated as empty, as the clarify call's: nothing is spent that cannot be counted.
-    const pool = options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
+    // A page that only joins spends nothing, so an empty pool never keeps from it what was already written.
+    const pool = joinOnly || options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
       : await options.askRoom.readPersonPool(asker.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
     if (pool.empty) return { none: "POOL_EMPTY" };
     return { port, key, context: Object.freeze({ ownerRef: asker.ownerRef, ...binding, funding: pool.funding }) };
@@ -5955,7 +6095,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (!body.success || startLineTooLong(body.data.question_line)) return startMalformed(reply);
     const asked = body.data;
     const original = asked.question_language_choice?.original_question_line;
-    const front = await startFront(request, asker, original === undefined ? [asked.question_line] : [asked.question_line, original]);
+    const front = await startFront(request, asker, original === undefined ? [asked.question_line] : [asked.question_line, original], asked.join_only === true);
     // Draining: the lists end DRAINING (the page reads again from the next process); past the stream's longest life: none DEADLINE.
     const stream = startStreamOf(request, reply, clientGone, front, (cause, open) => {
       if (cause === "DRAINING") open.end("end", { reason: "DRAINING" });
@@ -5970,11 +6110,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       else stream.write(read.data.event, read.data.data);
     };
     try {
-      // Whether this question will be public, by the rule Start reads (askTextGoesPublic): a new question, on the plan this binding
-      // decided; the page shows the Free notice to every Free person before Start, and Start refuses a Free question sent without it.
-      const textGoesPublic = askTextGoesPublic({ newQuestion: true, publicPages: options.publicTree !== undefined,
-        freePlan: front.context.planKey === "free", noticeShown: true, joinsPublicDebate: false, serverCarryOn: false });
-      await front.port.lists({ ...asked, ...front.context, country: edgeCountry(request.headers), textGoesPublic }, send, stream.signal);
+      const textGoesPublic = nextTextGoesPublic(front.context.planKey);
+      const keeper = startKeeping.keeperFor(callerOfAsker(asker), { ownerScope: front.context.ownerScope, planKey: front.context.planKey },
+        { readLine: asked.question_line, readingLevel: asked.reading_level });
+      await front.port.lists({ ...asked, ...front.context, country: edgeCountry(request.headers), textGoesPublic }, send, stream.signal, keeper);
     } catch {
       startStepFailed("POST /v1/asks/paths/lists");
     }
@@ -5991,7 +6130,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const asked = body.data;
     // The person's own words: the line, their answers to the clarifying questions and what matters to them (the lists are the AIs').
     const front = await startFront(request, asker, [asked.question_line, ...(asked.clarify?.answers ?? []).map((one) => one.answer),
-      ...(asked.clarify?.matters === undefined ? [] : [asked.clarify.matters])]);
+      ...(asked.clarify?.matters === undefined ? [] : [asked.clarify.matters])], asked.join_only === true);
     // Verified before the stream opens, as the step will verify them: the line read at Next compared, the version not (answer Q8).
     if (!("none" in front)) {
       try {
@@ -6013,6 +6152,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     } catch {
       startStepFailed("POST /v1/asks/paths/merge");
       answer = { source: "NONE", reason: "TRANSPORT" };
+    }
+    if (answer.source !== "NONE") {
+      void startKeeping.finish(callerOfAsker(asker), front.context, { kind: "MENU", readLine: asked.question_line, readingLevel: asked.reading_level,
+        checkRef: asked.check_ref, menu: answer.menu });
     }
     // A stream already ended (drained, too old, the page gone) writes nothing more; a menu the contract refuses: none TRANSPORT.
     const read = StartMergeEventSchema.safeParse(answer.source === "NONE" ? { event: "none", data: { reason: answer.reason } }
@@ -7458,6 +7601,25 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   // routes' own steps (askPreflight, askAsOwner, writeReportAsOwner) and the room's look; ./carry-on.ts drives them. The person acts
   // with no live sign-in: the first debate's session, and each dig's server principal carries its carry-on dig (the one place a
   // principal gets one), so 0163 provisions its key from that debate's binding. Without the marks the tick answers zeros.
+  const { activeAccountOf, startGates, startPassesOneAtATime: oneAtATime, startStep: resumedStep, savedQuestions: resumedFrom } = options;
+  if (activeAccountOf === undefined || startGates === undefined || oneAtATime === undefined || resumedStep?.resume === undefined || resumedFrom?.takeUp === undefined) {
+    api.decorate("startResumeTick", async (): Promise<number> => 0);
+  } else {
+    const deps: StartResumeDeps = {
+      userOf: (ownerRef) => activeAccountOf(ownerRef),
+      savedQuestions: resumedFrom, step: resumedStep, gates: startGates, oneAtATime, keeping: startKeeping,
+      mayAsk: mayAskAlone,
+      bindingOf: async (ownerRef) => startStepBindingOf({ ownerRef, askBilling: options.askBilling, registerVersion: (await admissionView()).registerVersion }),
+      readPersonPool: async (ownerRef, now) => options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
+        : options.askRoom.readPersonPool(ownerRef, now),
+      textGoesPublic: (planKey) => nextTextGoesPublic(planKey),
+      clarify: async (ownerRef, line, funding) => options.askClarify === undefined ? { source: "NONE" } : options.askClarify.read(ownerRef, line, funding),
+      clock: () => new Date(),
+      report: (line) => { console.error(JSON.stringify(line)); }
+    };
+    const pass = createStartResume(deps);
+    api.decorate("startResumeTick", () => outsideRequestScope(pass));
+  }
   const carryOnMarks = options.carryOn;
   if (carryOnMarks === undefined) {
     api.decorate("carryOnTick", async (): Promise<CarryOnTick> => Object.freeze({ begun: 0, digs: 0, pressed: 0, waiting: 0 }));

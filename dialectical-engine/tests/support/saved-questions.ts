@@ -58,7 +58,10 @@ export class FakeSavedQuestionStore implements SavedQuestionStore {
   removeFails = false;
   #clock = Date.parse("2026-11-04T09:00:00.000Z");
 
+  constructor(private readonly clock?: () => Date) {}
+
   #now(): Date {
+    if (this.clock !== undefined) return this.clock();
     this.#clock += 60_000;
     return new Date(this.#clock);
   }
@@ -121,13 +124,16 @@ export class FakeSavedQuestionStore implements SavedQuestionStore {
 }
 
 /** How one reference is signed: whose, for which line, plan and version, under which key (the defaults: the test's own). */
-export type SavedSigning = Readonly<{ person?: SavedPerson; questionLine?: string; planKey?: DebateShapePlanKey; settingsVersion?: number; key?: StartStepKey }>;
+export type SavedSigning = Readonly<{ person?: SavedPerson; questionLine?: string; planKey?: DebateShapePlanKey; settingsVersion?: number; key?: StartStepKey;
+  /** The reading's try, carried by its check (none unless a case says so). */
+  tryRef?: string }>;
 
 export function savedSigner(key: StartStepKey, person: SavedPerson) {
   const bound = (signing: SavedSigning = {}) => ({ ownerScope: savedScopeOf(signing.person ?? person), questionLine: signing.questionLine ?? SAVED_Q,
     planKey: signing.planKey ?? "premium" as DebateShapePlanKey, settingsVersion: signing.settingsVersion ?? SAVED_ACTIVE });
   return Object.freeze({
-    check: (signing: SavedSigning = {}): string => signStartCheck(signing.key ?? key, { ...bound(signing), lock: SAVED_LOCK, originalQuestionLine: null }),
+    check: (signing: SavedSigning = {}): string => signStartCheck(signing.key ?? key, { ...bound(signing), lock: SAVED_LOCK, originalQuestionLine: null,
+      ...(signing.tryRef === undefined ? {} : { tryRef: signing.tryRef }) }),
     menu: (signing: SavedSigning = {}): SignedStartMenu => ({ menu: NUCLEAR_MENU, ref: signStartMenu(signing.key ?? key, { ...bound(signing), menu: NUCLEAR_MENU }) }),
     late: (n: number, signing: SavedSigning = {}): SignedStartList => {
       const list = signedList(n).list;

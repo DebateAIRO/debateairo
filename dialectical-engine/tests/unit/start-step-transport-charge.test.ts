@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { PreStartChargeEntry } from "@debateai/budget";
 import { START_STEP_TIMING, type MapCallRequest, type MapStepSpec } from "@debateai/map";
 import {
-  PREVIEW_GLM_DEADLINE_MS, PREVIEW_GLM_GENERATION_TOKEN_FLOOR, PREVIEW_REVIEWED_PROVIDER_REFS, PreviewVendorRefusedUnbilled, createPreviewGuardedFetch,
+  PREVIEW_GLM_DEADLINE_MS, PREVIEW_GLM_GENERATION_TOKEN_FLOOR, PREVIEW_REVIEWED_PROVIDER_REFS, PreviewGateUnsent, PreviewVendorRefusedUnbilled, createPreviewGuardedFetch,
   parsePreviewProviderTestConfig, parseProviderDiscoveryTargets, previewModelRow, previewTargetJsonRow, type PreviewBudgetExecution, type ProviderDiscoveryTarget
 } from "@debateai/providers";
 import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
@@ -239,6 +239,26 @@ describe("the preview transport", () => {
       .toEqual([["pre-start:list:deepinfra:zai-org/GLM-5.3-Flash", 100, 20]]);
     expect(ends).toEqual([{ callSiteKey: "START:list:3", model: QWEN, outcome: "BUSY", ms: 250 },
       { callSiteKey: "START:list:6", model: GLM, outcome: "OK", ms: 250 }]);
+  });
+
+  it("a call the server makes by itself is never sent a second time to a vendor that was not reached; a person's own is, a minute later", async () => {
+    for (const [once, sends] of [[true, 1], [undefined, 2]] as const) {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        let sent = 0;
+        const transport = createStartTransport({ fetch: createPreviewGuardedFetch({ execute: async () => { sent += 1; throw new PreviewGateUnsent(); } }), targets: TARGETS });
+        const money = charges();
+        const caller = transport.callerFor({ config: CONFIG, busy: createStartBusyBook(), onCallEnd: () => undefined, ...(once === undefined ? {} : { once }),
+          seamFor: (kind, target) => money.book.seamFor({ ownerRef: OWNER, funding: null, kind, target }) });
+        const outcome = caller.call(request("START:list:1", GLM, "Z.AI"));
+        await vi.advanceTimersByTimeAsync(120_000);
+        expect(await outcome).toMatchObject({ kind: "FAILED", code: "PROVIDER_CALL_FAILED" });
+        expect(sent).toBe(sends);
+        expect(money.entries).toEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
+    }
   });
 
   it("hands each kind's own bound to the preview call policy, which raises it on the preview (at least 8,192 tokens, the gate's deadline)", async () => {
