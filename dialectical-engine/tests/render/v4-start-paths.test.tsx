@@ -430,6 +430,32 @@ describe("tick and link: who asks an AI, and what the bar says before the press"
     expect(sentPaths()[0]).toMatchObject({ title: WORDS.title, combine_ref: "cmb.sig" });
   });
 
+  it("written again over the person's words, then undone: the box says only that a press replaces their words, and the press asks nothing more", async () => {
+    await toStepTwo();
+    await toReady();
+    await link("kp01", "kp02");
+    await click(groupButton("kp01", "write"));
+    await act(async () => { server.combines[0]!.answer(WORDS); });
+    await settle();
+    await type(joinedField("kp01", "TITLE"), "Bills and long nights");
+    await link("kp03", linkedKey("kp01"));
+    const box = (): string => linkedGroup("kp01").textContent ?? "";
+    expect(box()).toContain("That counts on your quota and replaces your words.");
+    expect(box()).not.toContain("This replaces your words.");
+    await click(groupButton("kp01", "again"));
+    expect(server.combines).toHaveLength(2);
+    await act(async () => { server.combines[1]!.answer({ ...WORDS, title: "Three things together", combine_ref: "cmb3.sig" }); });
+    await settle();
+    await click(host!.querySelector(".a4StartTools .a4StartUndo")!);
+    expect(joinedField("kp01", "TITLE").value).toBe("Bills and long nights");
+    expect(box()).toContain("This replaces your words.");
+    expect(box()).not.toContain("quota");
+    await click(groupButton("kp01", "again"));
+    await settle();
+    expect(joinedField("kp01", "TITLE").value).toBe("Three things together");
+    expect(server.combines).toHaveLength(2);
+  });
+
   it("asked, then undone, and no words come: it is said again that Start asks an AI, and that it counts", async () => {
     await toStepTwo();
     await toReady();

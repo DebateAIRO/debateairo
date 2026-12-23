@@ -242,11 +242,14 @@ describe("the cost beside the button", () => {
     const third = reduced(written, { type: "LINK", key: "kp03", withKey: linked(written).key });
     const mine = reduced(written, { type: "SET_JOINED_WORDS", key: linked(written).key, title: "Mine", question: "My words?" });
     const mineThird = reduced(mine, { type: "LINK", key: "kp03", withKey: linked(mine).key });
-    for (const [name, plan, line] of [["not written", one, "v4.pick.writeCost"], ["failed", failed, "v4.pick.counts"], ["the AI's, out of date", third, "v4.pick.counts"],
-      ["the person's, out of date", mineThird, "v4.pick.againReplaces"]] as const) {
-      expect(await again(plan, false), name).toContain(EN[line]);
+    for (const [name, plan, line, free] of [["not written", one, "v4.pick.writeCost", null], ["failed", failed, "v4.pick.counts", null],
+      ["the AI's, out of date", third, "v4.pick.counts", null], ["the person's, out of date", mineThird, "v4.pick.againReplaces", "This replaces your words."]] as const) {
+      const cost = await again(plan, false);
+      expect(cost, name).toContain(EN[line]);
+      expect(cost, name).not.toContain("This replaces your words.");
       const text = await again(plan, true);
       expect(text, name).not.toContain("quota");
+      expect(text.includes("This replaces your words."), name).toBe(free !== null);
       expect(document.querySelector('[data-pick-act="write"],[data-pick-act="again"]'), name).not.toBeNull();
     }
   });

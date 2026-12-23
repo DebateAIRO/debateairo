@@ -63,6 +63,9 @@ function WrittenWords({ pathKey, words, counts, catalog, empty, act }: Readonly<
   const missing = empty !== null && (empty === "TITLE" ? words.title : words.question).trim() === "" ? empty : null;
   // Words the person kept without changing a letter are still the AI's text: "Changed by you." is said only of words they changed.
   const ai = words.asAiWrote ? "true" : undefined;
+  // What the press does, said before it: that it counts, that the person's words are replaced, both in one line, or nothing.
+  const theirs = words.by === "PERSON";
+  const before = counts ? theirs ? "v4.pick.againReplaces" : "v4.pick.counts" : theirs ? "v4.pick.replaces" : null;
   const typed = (next: Readonly<{ title?: string; question?: string }>): void =>
     act({ type: "SET_JOINED_WORDS", key: pathKey, title: next.title ?? words.title, question: next.question ?? words.question });
   // A title is one line, however many it wraps to.
@@ -76,7 +79,7 @@ function WrittenWords({ pathKey, words, counts, catalog, empty, act }: Readonly<
           {words.failed ? <p>{t(catalog, "v4.pick.failedKept")}</p> : null}
           <p>{changedLine(words.changed, catalog)}</p>
           <button type="button" className="btn pk-write" data-pick-act="again" onClick={() => act({ type: "WRITE_JOINED", key: pathKey })}><PenIcon />{t(catalog, "v4.pick.again")}</button>
-          {counts ? <p>{t(catalog, words.by === "PERSON" ? "v4.pick.againReplaces" : "v4.pick.counts")}</p> : null}
+          {before === null ? null : <p>{t(catalog, before)}</p>}
           <button type="button" className="btn quiet pk-quiet" data-pick-act="keep" onClick={() => act({ type: "KEEP_JOINED_WORDS", key: pathKey })}>{t(catalog, "v4.pick.keep")}</button>
         </div>
       )}

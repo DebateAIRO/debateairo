@@ -1578,6 +1578,7 @@
   "v4.pick.again": "Write it again",
   "v4.pick.counts": "That counts on your quota.",
   "v4.pick.againReplaces": "That counts on your quota and replaces your words.",
+  "v4.pick.replaces": "This replaces your words.",
   "v4.pick.keep": "Keep these words",
   "v4.pick.failed": "The AI could not write it this time. It tries again when you start. If that fails too, the paths are still looked into together, each in its own words.",
   "v4.pick.failedKept": "The AI could not write it this time. Your words are kept.",
