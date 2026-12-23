@@ -545,6 +545,16 @@ export function mainAnswerWithCompanies(main: AnswerMainAnswer, triggers: Readon
   return { ...main, current: main.current === null ? null : marked(main.current), history: main.history.map(marked) };
 }
 
+/** The main answer with whose dig each version was written after, by its number; a version not in `dugBy` says nobody's. The same object when none is. */
+export function mainAnswerWithDiggers(main: AnswerMainAnswer, dugBy: ReadonlyMap<number, "OWNER" | "VISITOR">): AnswerMainAnswer {
+  if (!main.history.some((version) => dugBy.has(version.version))) return main;
+  const marked = (version: MainAnswerVersion): MainAnswerVersion => {
+    const by = dugBy.get(version.version);
+    return by === undefined ? version : { ...version, dug_by: by };
+  };
+  return { ...main, current: main.current === null ? null : marked(main.current), history: main.history.map(marked) };
+}
+
 /* ----------------------------------------------------------------- the answer's rewrites */
 
 /**
