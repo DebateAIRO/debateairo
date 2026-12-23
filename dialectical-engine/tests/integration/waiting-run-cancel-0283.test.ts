@@ -240,6 +240,11 @@ describe("0283: a person takes back what waits", () => {
     expect(await inside(eve, () => new RunWaitRepository(pools.runtime).cancel(bo.ownerRef, run))).toEqual(notFound);
     expect(await cancelled(bo, randomUUID())).toEqual(notFound);
     expect([await waits(run), await jobs(run)]).toEqual([true, []]);
+    // Deleted by its person while it waited: there is no such debate any more.
+    await seeded([["INSERT INTO serve.private_run_key_cleanup_intent (request_ref,user_id,run_id,requested_at,cleanup_publication_refs) VALUES ($1,$2,$3,clock_timestamp(),'{}')",
+      [randomUUID(), bo.userId, run]]]);
+    expect(await cancelled(bo, run)).toEqual(notFound);
+    expect(await jobs(run)).toEqual([]);
   }, 300_000);
 
   it("already started, or closed for another reason: told which, nothing written, and what we gave back stays as it is", async () => {
@@ -312,6 +317,22 @@ describe("0283: cancel and start at the same moment", () => {
     await expect(api(upload ? NEW : OLD).wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
     expect(await cancel).toEqual({ outcome: "STARTED", questionKept: false });
     expect(await outcomeOf(run)).toEqual({ started: 1, jobs: ["READY"] });
+  }, 300_000);
+
+  it("the run's own row in line is held by whoever moves the run: the cancel waits for it, then takes effect", async () => {
+    const bo = await account();
+    const run = await pressed(OLD, bo);
+    const holder = await database.pool.connect();
+    let cancel: Promise<unknown>;
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT 1 FROM core.run_wait WHERE run_id=$1 FOR UPDATE", [run]);
+      cancel = cancelled(bo, run);
+      await waiting(1);
+      expect(await jobs(run)).toEqual([]);
+      await holder.query("COMMIT");
+    } finally { holder.release(); }
+    expect(await cancel).toEqual({ outcome: "CANCELLED", questionKept: false });
   }, 300_000);
 
   it("twenty debates, each cancelled as the line starts them, with nothing arranged: every one is started or cancelled, never both, never neither", async () => {
