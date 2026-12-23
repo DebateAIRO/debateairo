@@ -650,7 +650,7 @@ export async function runEndGame(input: EndGameRunInput): Promise<EndGameServed 
   const finished = finish(draft, standingOf(written.standing), await buildsOnOf([...restsOn, ...draft.entries.filter((entry) => entry.used).map((entry) => entry.entry)],
     built, input.pageLinkOf));
   const writing = { artifact_ref: written.writerArtifactRef, attempt: written.attempt, check_refs: [...written.checkerArtifactRefs], checked: written.checked };
-  const endGame = endGameAsReadBack(finished.endGame);
+  const endGame = endGameAsReadBack(written.checked ? finished.endGame : { ...finished.endGame, unchecked: true });
   const answer = servedOf(input, endGame, finished.notebook, writing);
   try {
     const recorded = await input.store.recordEndGame({ runId: input.runId, version: "first", endGame,

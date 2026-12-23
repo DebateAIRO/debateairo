@@ -364,6 +364,16 @@ describe("after any correction by staff a visitor reads no text of the end game 
     servesNoHidden(fixed, "a corrected version");
   });
 
+  it("an answer no AI could check: the page and its report are served the mark with the whole form; a corrected one is not", async () => {
+    const snapshot = await storied();
+    const pieces = { ...ALL, first: pieceOf({ ...GAME, unchecked: true }) };
+    const page = merged(snapshot, { pieces, reports: [reportRow(REPORT_COPY)] });
+    for (const holder of [page, page.reports![0]!]) expect(holder.end_game).toEqual({ ...GAME, unchecked: true });
+    const [text] = endGamePlainTexts(GAME);
+    const corrected = merged(snapshot, { pieces, reports: [reportRow(REPORT_COPY)], corrections: [{ pointer: pointerTo(snapshot, text), text: "Two-day panettone" }] });
+    for (const holder of [corrected, corrected.reports![0]!]) expect(Object.keys(holder.end_game!)).toEqual(["harm", "corrected"]);
+  });
+
   it("(7) a page never corrected is served as it was, also when staff took out a dig or a report from it", async () => {
     const snapshot = await storied();
     const page = merged(snapshot, { pieces: ALL, reports: [reportRow(REPORT_COPY)] });

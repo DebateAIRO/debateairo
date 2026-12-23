@@ -27,6 +27,13 @@ const game = (more: Partial<EndGame> = {}): EndGame => EndGameSchema.parse({
 });
 const viewOf = (value: Parameters<typeof v4EndGameOf>[0], lang: string | undefined = "en") => v4EndGameOf(value, lang, CATALOG)!;
 
+describe("an answer no AI could check", () => {
+  // Every page, the report and its PDF draw an end game from this view alone. What they should say of it is the owner's to decide.
+  it("is drawn as any other: nothing of it reaches a page yet", () => {
+    expect(viewOf({ ...game(), unchecked: true })).toEqual(viewOf(game()));
+  });
+});
+
 describe("resultRowOf, over the list the runner's check reads too", () => {
   it("reads every shared sample line as the runner's check does", () => {
     for (const [text, isRow] of ROW_SAMPLES) expect(resultRowOf(text) !== null, text).toBe(isRow);

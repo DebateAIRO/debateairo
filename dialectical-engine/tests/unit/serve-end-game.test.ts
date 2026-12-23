@@ -130,6 +130,11 @@ describe("what of the two an answer carries (endGameMembersOf)", () => {
     }
   });
 
+  it("one that says no AI could check it is served saying so", async () => {
+    const unchecked: EndGame = { ...FIRST, unchecked: true };
+    expect(await endGameMembersOf(portsOf({ first: unchecked }).ports, base)).toEqual({ end_game: unchecked });
+  });
+
   it("a structure whose own plain texts are not the served text, of any version: withheld as one that does not read, told by a code and the run alone", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const [answer, details] = endGamePlainTexts(FIRST);

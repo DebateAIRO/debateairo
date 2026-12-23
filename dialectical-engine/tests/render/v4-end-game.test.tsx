@@ -54,6 +54,21 @@ beforeEach(() => { vi.useFakeTimers(); resetHarness(); });
 afterEach(async () => { await unmountMap(); vi.useRealTimers(); });
 
 describe("(a) a debate whose answer is the thing asked for", () => {
+  it("an answer no AI could check reads word for word as one that was checked", async () => {
+    const texts: string[] = [];
+    for (const mark of [{}, { unchecked: true as const }]) {
+      const runId = "77777777-7777-4777-8777-777777777777";
+      const answer = answerOf("RECIPE", runId);
+      harness.answer = AnswerSchema.parse({ ...answer, end_game: { ...answer.end_game!, ...mark } });
+      await mountMap(1600, runId);
+      // React numbers its generated ids on from one drawing to the next.
+      texts.push(page().innerHTML.replace(/_r_[0-9a-z]+_/gu, "id"));
+      await unmountMap();
+    }
+    expect(texts[1]).toBe(texts[0]);
+    expect(texts[0]).toContain("Two-day panettone");
+  });
+
   it("in order: the question, what was asked for, the thing, what could change it, why, what was set aside, the paths, the story", async () => {
     const runId = crypto.randomUUID();
     harness.answer = answerOf("RECIPE", runId);

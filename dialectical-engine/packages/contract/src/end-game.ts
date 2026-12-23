@@ -17,7 +17,9 @@ import { WEB_CONTRACT_LIMITS } from "./web.js";
  *  - `set_aside`: what the answer does not use, with why, or NOT_READ_IN_FULL (an example too long for the writer's call);
  *  - `checking_changed`: the repair's sentence on what checking changed; null when there was no repair;
  *  - `builds_on`: the pages the answer rests on; null = written from the AIs' own knowledge (no page was given); [] = it names none;
- *  - `harm`: the question was marked as able to harm the person's health, legal position or money.
+ *  - `harm`: the question was marked as able to harm the person's health, legal position or money;
+ *  - `unchecked`: no AI could check the debate's first answer, so it stands as its writer left it. Absent in every other. Kept and served,
+ *    and drawn nowhere yet: what a page should say of it is not decided.
  *
  * An open item's text and a set-aside item's name hold a whole notebook entry, and the two lists as many of them as there are, so neither
  * has an upper limit: what is bounded is the size of the whole as it is stored (packages/db, 0277).
@@ -107,7 +109,8 @@ export const EndGameSchema = z.object({
   set_aside: z.array(EndGameSetAsideSchema),
   checking_changed: words(L.checkingChangedMaxChars).nullable(),
   builds_on: z.array(EndGameSourceSchema).max(L.buildsOnMax).nullable(),
-  harm: z.boolean()
+  harm: z.boolean(),
+  unchecked: z.literal(true).optional()
 }).strict();
 export type EndGame = z.infer<typeof EndGameSchema>;
 

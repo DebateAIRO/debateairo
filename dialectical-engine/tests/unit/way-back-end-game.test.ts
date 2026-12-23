@@ -90,6 +90,18 @@ describe(`the way back to ${wayBack.WAY_BACK_RELEASE}: what a result debate stor
     expect([...store.endGames.values()]).toEqual([END_GAME]);
   });
 
+  it("an answer no AI could check: the mark is only in what is kept beside it, so that release reads the report and the text as ever", async () => {
+    const unchecked: EndGame = { ...END_GAME, unchecked: true };
+    const store = memoryReports();
+    expect(await closeInvestigation(settingsOver({ store, vendors: team(), endGame: unchecked }), closingOf())).toBe("RECORDED");
+    const [content] = [...store.contents.values()];
+    expect(wayBack.InvestigationReportContentSchema.safeParse(content).success).toBe(true);
+    expect(JSON.stringify(content)).not.toContain("unchecked");
+    expect([...store.endGames.values()]).toEqual([unchecked]);
+    expect(whatThePreviousReleaseReads(unchecked)).toEqual(whatThePreviousReleaseReads(END_GAME));
+    expect(previousStrictAnswer.safeParse(whatThePreviousReleaseReads(unchecked)).success).toBe(true);
+  });
+
   it("the release before refuses a report content holding an end game: the reason it is kept beside it", () => {
     const content = { v: 1, answer: { segments: ["Bake it at 180 degrees."] }, story: null, sources: [], shortened: false };
     expect(wayBack.InvestigationReportContentSchema.safeParse(content).success).toBe(true);

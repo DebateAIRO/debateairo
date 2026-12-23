@@ -141,6 +141,15 @@ describe("the end game's shape", () => {
     expect(EndGameSchema.safeParse({ ...game, builds_on: [{ title: null, site: "example.org", link: "ftp://example.org/a" }] }).success).toBe(false);
   });
 
+  it("may say that no AI could check it: only `true`, in the whole form alone, and never in its plain texts", () => {
+    expect(EndGameSchema.parse({ ...game, unchecked: true })).toEqual({ ...game, unchecked: true });
+    expect(EndGameSchema.parse(game)).not.toHaveProperty("unchecked");
+    for (const unchecked of [false, null, "true"]) expect(EndGameSchema.safeParse({ ...game, unchecked }).success).toBe(false);
+    expect(CorrectedEndGameSchema.safeParse({ ...correctedGame, unchecked: true }).success).toBe(false);
+    expect(Object.keys(CorrectedEndGameSchema.shape)).toEqual(["harm", "corrected"]);
+    expect(endGamePlainTexts({ ...game, unchecked: true })).toEqual(endGamePlainTexts(game));
+  });
+
   it("a corrected one carries the corrected texts and the harm mark, and no text staff do not see", () => {
     expect(CorrectedEndGameSchema.parse(correctedGame)).toEqual(correctedGame);
     for (const hidden of [{ parts: game.parts }, { asked_for: game.asked_for }, { builds_on: game.builds_on }]) expect(CorrectedEndGameSchema.safeParse({ ...correctedGame, ...hidden }).success).toBe(false);
