@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0277_live_marks.sql",
-    "sha256": "622ae9973bc097633e4f059f9cfb995904bbc17985783150e23ace1c2630ed36"
+    "sha256": "ff0a39fe26238bc3a3a145cc6f31ca9ca7148027233211f7dab24cac298922b7"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

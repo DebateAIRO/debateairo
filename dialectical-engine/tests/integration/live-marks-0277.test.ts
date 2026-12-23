@@ -14,8 +14,11 @@ import { inAccountRequest, provisionRlsLogins, seedSessionAccount, type ApiTestP
 import { persistTerminalRun } from "../support/settledRun.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
-const FUNCTIONS = ["identity.read_live_public_marks(uuid[])", "identity.read_live_own_marks(uuid[])", "identity.read_live_debate_marks(uuid[],uuid[])",
+const READS = ["identity.read_live_public_marks(uuid[])", "identity.read_live_own_marks(uuid[])", "identity.read_live_debate_marks(uuid[],uuid[])",
   "identity.read_live_sessions(text[])"] as const;
+/** The helpers of the reads: no login runs them. */
+const HELPERS = ["identity.live_page_mark(uuid,boolean,integer,timestamp with time zone)", "identity.live_private_things(uuid)", "identity.live_private_page(uuid,uuid)"] as const;
+const FUNCTIONS = [...READS, ...HELPERS] as const;
 const FACTS = { facts: [], residualObjections: [], badges: [], conditionMarks: ["DEFECT"], reversalPoint: "none",
   buildsOnPrevious: { value: false, answerRef: null }, memoryDisclosure: null } as const;
 
@@ -102,7 +105,7 @@ async function moved(change: () => Promise<unknown>): Promise<string> {
   await change();
   const after = await seen();
   expect(after.his, "another account's marks").toBe(before.his);
-  expect(after.list, "the list has a mark").toMatch(/^[0-9a-f]{64}$/u);
+  expect(after.list, "the list has a mark").toMatch(/^[0-9a-f]{64}(?:\.|$)/u);
   return [after.list === before.list ? null : "LIST", JSON.stringify(after.debate) === JSON.stringify(before.debate) ? null : "DEBATE",
     JSON.stringify(after.other) === JSON.stringify(before.other) ? null : "OTHER"].filter((name) => name !== null).join("+") || "NOTHING";
 }
@@ -143,12 +146,14 @@ describe("an account's own marks", () => {
     expect(await moved(() => rows(visibility(debate, ref, "PRIVATE")))).toBe("LIST+DEBATE");
   });
 
-  it("move when a debate is deleted: its line on the list goes, and its page is the same nothing as one that never was", async () => {
+  it("move when a debate is deleted, erased, removed by the end check or replaced: whatever its own read stops serving it for", async () => {
     expect(await moved(() => rows(["INSERT INTO serve.private_run_key_cleanup_intent(request_ref,user_id,run_id,requested_at,cleanup_publication_refs) VALUES ($1,$2,$3,now(),'{}')",
       [randomUUID(), ana.userId, debate]]))).toBe("LIST+DEBATE");
-    expect((await seen()).debate).toBeNull();
-    // The end of the deletion says nothing more.
-    expect(await moved(() => rows(["INSERT INTO serve.private_run_erasure_tombstone (run_id,completed_at,destroyed_key_count,already_absent_key_count) VALUES ($1,clock_timestamp(),1,0)", [debate]]))).toBe("NOTHING");
+    // The debate is still this account's: whether its page is served is the read's to say, and the mark moves with each thing that decides it.
+    expect((await seen()).debate).not.toBeNull();
+    expect(await moved(() => rows(["INSERT INTO serve.private_run_erasure_tombstone (run_id,completed_at,destroyed_key_count,already_absent_key_count) VALUES ($1,clock_timestamp(),1,0)", [debate]]))).toBe("DEBATE");
+    debate = await run(ana);
+    expect(await moved(() => rows(["INSERT INTO serve.synthesis_check_removal_request (request_id,result_id,run_id) VALUES ($1,$2,$3)", [randomUUID(), randomUUID(), debate]]))).toBe("LIST+DEBATE");
     expect(await moved(() => rows(["INSERT INTO core.run_supersession(old_run_id,new_run_id,reason) VALUES ($1,$2,'READMITTED')", [hers, randomUUID()]]))).toBe("LIST+OTHER");
   });
 
@@ -202,6 +207,54 @@ describe("an account's own marks", () => {
   });
 });
 
+describe("the public page's mark", () => {
+  it("is about its own debate alone: nothing that happens to another one moves it, whether that is published, hidden, shown, dug or made private", async () => {
+    const mine = await publish(debate);
+    const markOf = async (ref: string) => (await marks.publicMarks([ref]))[0]?.mark;
+    const mark = await markOf(mine);
+    expect(mark).toBeDefined();
+    const other = await publish(his);
+    expect(await markOf(mine)).toBe(mark);
+    const changes: readonly (() => Promise<unknown>)[] = [() => hide(other), () => rows(contribution(hers, ana, other, his)),
+      () => rows(visibility(his, other, "PRIVATE")), async () => publish(his)];
+    for (const change of changes) {
+      await change();
+      expect(await markOf(mine)).toBe(mark);
+    }
+    expect(await marks.publicMarks([other])).toEqual([]);
+  });
+});
+
+describe("a mark function that a later step adds", () => {
+  it("is joined in the same statement: it moves the mark it is about, and whoever it says nothing of keeps the mark they had", async () => {
+    const plain = await seen();
+    await database.pool.query(`CREATE SCHEMA IF NOT EXISTS later; CREATE TABLE later.request (owner_ref uuid, run_id uuid, state text);
+      CREATE FUNCTION later.list_marks(uuid[]) RETURNS TABLE(owner_ref uuid, mark text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS
+        $$ SELECT r.owner_ref, md5(string_agg(r.run_id||r.state, ',' ORDER BY r.run_id)) FROM later.request AS r WHERE r.owner_ref = ANY($1) GROUP BY r.owner_ref $$;
+      CREATE FUNCTION later.debate_marks(uuid[],uuid[]) RETURNS TABLE(owner_ref uuid, run_id uuid, mark text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS
+        $$ SELECT r.owner_ref, r.run_id, md5(r.state) FROM ROWS FROM (unnest($1),unnest($2)) AS asked(owner_ref,run_id) JOIN later.request AS r USING (owner_ref,run_id) $$;
+      GRANT USAGE ON SCHEMA later TO debateai_rls_all_accounts`);
+    const before = marks;
+    try {
+      let statements = 0;
+      const counted = { query: ((...args: Parameters<typeof pools.system.query>) => { statements += 1; return pools.system.query(...args); }) as typeof pools.system.query };
+      marks = new PostgresLiveMarksRepository(counted, { list: ["later.list_marks"], debate: ["later.debate_marks"] });
+      // Nothing is asked for yet: every mark is the one it was, so no open page is told of the new release.
+      expect(await seen()).toEqual(plain);
+      expect(statements).toBe(2);
+      const ask: Statement = ["INSERT INTO later.request VALUES ($1,$2,'ASKED')", [ana.ownerRef, debate]];
+      expect(await moved(() => rows(ask))).toBe("LIST+DEBATE");
+      expect(await moved(() => rows(["UPDATE later.request SET state='REFUSED' WHERE run_id=$1", [debate]]))).toBe("LIST+DEBATE");
+      expect(await moved(() => rows(workItem(debate, "READY")))).toBe("LIST+DEBATE");
+      expect(await moved(() => rows(["DELETE FROM later.request", []]))).toBe("LIST+DEBATE");
+      expect(() => new PostgresLiveMarksRepository(pools.system, { list: ["later.list_marks($1); --"] })).toThrow("LIVE_MARK_FUNCTION_INVALID");
+    } finally {
+      marks = before;
+      await database.pool.query("DROP SCHEMA later CASCADE");
+    }
+  });
+});
+
 describe("a sign-in read without using it", () => {
   it("is there while the sign-in is good, gone once it is over in any way, and never written", async () => {
     const reader = new PostgresLiveSessionReader(pools.authorizationSystem);
@@ -240,7 +293,7 @@ describe("the step", () => {
       expect(await may("public", name), name).toBe(false);
       const allowed: string[] = [];
       for (const role of roles) if (!owners.has(role) && await may(role, name)) allowed.push(role);
-      expect(allowed, name).toEqual([name === FUNCTIONS[3] ? "debateai_authorization_runtime" : "debateai_rls_all_accounts"]);
+      expect(allowed, name).toEqual(HELPERS.some((helper) => helper === name) ? [] : [name === READS[3] ? "debateai_authorization_runtime" : "debateai_rls_all_accounts"]);
     }
     // The login that answers one person's requests has no way to ask, whatever it names.
     await expect(inAccountRequest(ana.token, () => pools.runtime.query("SELECT * FROM identity.read_live_own_marks(ARRAY[$1]::uuid[])", [ana.ownerRef]))).rejects.toThrow(/permission denied/u);
@@ -260,7 +313,7 @@ describe("the step", () => {
     expect(await read("Pacific/Auckland")).toBe(await read("America/Lima"));
   });
 
-  it("only adds: with it and without it the database differs by four functions, and applied again it changes nothing", async () => {
+  it("only adds: with it and without it the database differs by its seven functions, and applied again it changes nothing", async () => {
     const catalog = async (): Promise<ReadonlySet<string>> => new Set((await database.pool.query<{ line: string }>(`
       SELECT 'function '||p.oid::regprocedure::text||' '||md5(pg_get_functiondef(p.oid))||' '||coalesce(p.proacl::text,'')||' '||p.proowner::regrole::text AS line
         FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND p.prokind IN ('f','p')
@@ -286,10 +339,10 @@ describe("the step", () => {
       await database.pool.query(step);
     } finally { await database.pool.query("DROP EVENT TRIGGER step_watch"); }
     expect((await database.pool.query<{ tag: string }>("SELECT tag FROM step_watch.command ORDER BY at")).rows.map((row) => row.tag))
-      .toEqual([...FUNCTIONS.map(() => "CREATE FUNCTION"), "REVOKE", ...FUNCTIONS.map(() => "GRANT")]);
+      .toEqual([...FUNCTIONS.map(() => "CREATE FUNCTION"), "REVOKE", ...READS.map(() => "GRANT")]);
     await database.pool.query("DROP SCHEMA step_watch CASCADE");
     expect(await catalog()).toEqual(withIt);
     expect([...without].filter((line) => !withIt.has(line))).toEqual([]);
-    expect([...withIt].filter((line) => !without.has(line)).map((line) => line.split(" ")[1]).sort()).toEqual([...FUNCTIONS].sort());
+    expect([...withIt].filter((line) => !without.has(line)).map((line) => /^function (.+?\)) /u.exec(line)?.[1]).sort()).toEqual([...FUNCTIONS].sort());
   });
 });

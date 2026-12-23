@@ -2316,6 +2316,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.authenticate_session_t9_v2(text,timestamp with time zone,timestamp with time zone)",
     // 0231's beside them, gated as they are by the session token's hash it is handed; what it cannot answer from the stored row it hands to v2.
     "identity.authenticate_session_t9_v3(text,timestamp with time zone,timestamp with time zone)",
+    // 0277's read of the same row, gated as they are by the session tokens' hashes it is handed: which of them are good, with no write.
+    "identity.read_live_sessions(text[])",
     "identity.begin_consumer_passkey_enrollment(jsonb,jsonb,jsonb)", "identity.begin_consumer_passkey_login(jsonb)",
     "identity.begin_consumer_security_step_up(jsonb)", "identity.begin_recovery_enrollment(jsonb,jsonb)",
     "identity.begin_secure_totp_enrollment(jsonb,jsonb)", "identity.begin_social_flow(jsonb)", "identity.begin_social_step_up_passkey(jsonb)",

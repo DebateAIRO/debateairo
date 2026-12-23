@@ -15,12 +15,15 @@ const VERSION = "live-marks-forward0277-v1";
 const MANIFEST_PATH = "lineage/live-marks-forward0277.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0275_same_company_review.sql";
-/** The four functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
+/** The functions the step creates, the four reads and the three helpers no login runs, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
   "identity.read_live_public_marks(uuid[])",
   "identity.read_live_own_marks(uuid[])",
   "identity.read_live_debate_marks(uuid[],uuid[])",
-  "identity.read_live_sessions(text[])"
+  "identity.read_live_sessions(text[])",
+  "identity.live_page_mark(uuid,boolean,integer,timestamptz)",
+  "identity.live_private_things(uuid)",
+  "identity.live_private_page(uuid,uuid)"
 ];
 const AMENDS: readonly never[] = [];
 const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0277_${detail}`); };

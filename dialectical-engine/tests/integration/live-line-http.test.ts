@@ -10,13 +10,16 @@ import { buildApi, PostgresAskApplication } from "@debateai/api";
 import { WorkItemRepository } from "@debateai/battery";
 import { RunRepository, migrate, outsideRequestScope, type Pool } from "@debateai/db";
 import { ADMISSION_POLICY_REGISTER_ROW, admissionPolicyFromValue } from "@debateai/register";
+import { SynthesisCheckRepository } from "@debateai/serve";
 import { AdmissionLimiter } from "../../apps/api/src/admission.js";
 import { LiveLineEngine, type LiveLineTiming, type LivePeer, type LiveWatch } from "../../apps/api/src/live/engine.js";
 import { LIVE_LINE_LIMITS, LiveLineSlots, type LiveLineLimits } from "../../apps/api/src/live/limits.js";
 import { PostgresLiveMarksRepository, PostgresLiveSessionReader } from "../../apps/api/src/live/marks.js";
 import { liveTokenKeyFrom } from "../../apps/api/src/live/token.js";
+import { createSynthesisAnswerAccess } from "../../apps/api/src/synthesis-check/hold.js";
 import { fixtureDiscoveredPanel } from "../support/discoveredPanel.js";
 import { TEST_APP_ORIGIN, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
+import { openLiveLine } from "../support/live-line-reader.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
 import { httpIdentityFor, provisionRlsLogins, seedSessionAccount, type ApiTestPools, type RlsLogins, type RlsTestAccount } from "../support/rls-logins.js";
 import { persistTerminalRun } from "../support/settledRun.js";
@@ -103,24 +106,30 @@ function counted(pool: Pool): Readonly<{ pool: Pick<Pool, "query">; count: { sta
   const count = { statements: 0 };
   return { count, pool: { query: ((...args: Parameters<Pool["query"]>) => { count.statements += 1; return pool.query(...args); }) as Pool["query"] } };
 }
-function enginePorts(limits: Partial<LiveLineLimits> = {}, timing: Partial<LiveLineTiming> = {}, state: { draining?: boolean } = {}) {
+/** What the test may take away from a running process; `log` set: the engine writes its own journal. */
+type ProcessState = { draining?: boolean; marksDown?: boolean; signInsDown?: boolean; readsDown?: boolean; log?: true };
+const away = (): Promise<never> => Promise.reject(Object.assign(new Error("away"), { code: "ECONNREFUSED" }));
+function enginePorts(limits: Partial<LiveLineLimits> = {}, timing: Partial<LiveLineTiming> = {}, state: ProcessState = {}) {
   const marks = counted(pools.system);
   const signIns = counted(pools.authorizationSystem);
   const repository = new PostgresLiveMarksRepository(marks.pool);
   const sessions = new PostgresLiveSessionReader(signIns.pool);
-  const engine = new LiveLineEngine({ key: KEY, timing: { ...QUICK, ...timing }, draining: () => state.draining === true, log: () => undefined,
-    source: { publicMarks: (refs) => repository.publicMarks(refs), ownMarks: (refs) => repository.ownMarks(refs), debateMarks: (pairs) => repository.debateMarks(pairs),
-      sessions: (hashes) => sessions.read(hashes) } });
+  const engine = new LiveLineEngine({ key: KEY, timing: { ...QUICK, ...timing }, draining: () => state.draining === true, ...(state.log ? {} : { log: () => undefined }),
+    source: { publicMarks: (refs) => state.marksDown ? away() : repository.publicMarks(refs), ownMarks: (refs) => state.marksDown ? away() : repository.ownMarks(refs),
+      debateMarks: (pairs) => state.marksDown ? away() : repository.debateMarks(pairs), sessions: (hashes) => state.signInsDown ? away() : sessions.read(hashes) } });
   const slots = new LiveLineSlots({ ...LIVE_LINE_LIMITS, openingsPerAddress: 1_000, looksPerAddress: 1_000, ...limits });
   return { engine, slots, marks: marks.count, signIns: signIns.count,
-    ports: { engine, slots, readSession: async (hash: string) => (await sessions.read([hash])).get(hash) ?? null } };
+    ports: { engine, slots, readSession: async (hash: string) => state.signInsDown ? away() : (await sessions.read([hash])).get(hash) ?? null } };
 }
 /** One API process: its own engine, its own limits, the shared database. */
-async function startApi(options: Readonly<{ limits?: Partial<LiveLineLimits>; timing?: Partial<LiveLineTiming>; state?: { draining?: boolean }; without?: true }> = {}) {
+async function startApi(options: Readonly<{ limits?: Partial<LiveLineLimits>; timing?: Partial<LiveLineTiming>; state?: ProcessState; without?: true }> = {}) {
   const live = enginePorts(options.limits, options.timing, options.state);
+  const application = new PostgresAskApplication(pools.runtime, {} as never, { releaseKey: TEST_RELEASE_KEY, registerVersion: 1 } as never, undefined,
+    pools.contentProvision, { server: pools.serverAskAdmission, legacy: pools.legacyAskAdmission });
+  const readRun = application.readRun.bind(application);
+  application.readRun = (...args) => options.state?.readsDown ? away() : readRun(...args);
   const api = buildApi({
-    application: new PostgresAskApplication(pools.runtime, {} as never, { releaseKey: TEST_RELEASE_KEY, registerVersion: 1 } as never, undefined,
-      pools.contentProvision, { server: pools.serverAskAdmission, legacy: pools.legacyAskAdmission }),
+    application, synthesisAnswerAccess: createSynthesisAnswerAccess({ repository: new SynthesisCheckRepository(pools.runtime), deadlineMs: 3_600_000 }),
     sessions: testSessionApplication([ana, ion].map(httpIdentityFor)), allowedOrigin: TEST_APP_ORIGIN, releaseKey: TEST_RELEASE_KEY,
     admission: new AdmissionLimiter(admissionPolicyFromValue(ADMISSION_POLICY_REGISTER_ROW.value, ADMISSION_POLICY_REGISTER_ROW.sourceRef)),
     publications: { readPublicDebate: pageRead, isUnderReview: async (ref: string) => (await pageState(ref)) === "HELD" } as never,
@@ -145,25 +154,7 @@ async function pageRead(ref: string) {
       residual_objections: [], reversal_point: "none", as_of: at, nodes: [], edges: [], tree_included: true } };
 }
 
-type Reader = Readonly<{ response: Response; text: () => string; events: () => readonly string[]; token: () => string; ended: () => boolean;
-  until: (what: (text: string, ended: boolean) => boolean, ms?: number) => Promise<void>; leave: () => void }>;
-async function open(base: string, path: string, headers: Readonly<Record<string, string>> = {}): Promise<Reader> {
-  const leaving = new AbortController();
-  const response = await fetch(`${base}${path}`, { headers: { accept: "text/event-stream", ...headers }, signal: leaving.signal });
-  closing.push(async () => { leaving.abort(); });
-  let text = "";
-  let ended = response.body === null;
-  if (response.ok && response.headers.get("content-type")?.includes("text/event-stream")) {
-    void (async () => {
-      const decoder = new TextDecoder();
-      try { for await (const chunk of response.body!) text += decoder.decode(chunk as Uint8Array, { stream: true }); } catch { /* the test left */ }
-      ended = true;
-    })();
-  }
-  return { response, text: () => text, ended: () => ended, leave: () => leaving.abort(),
-    events: () => [...text.matchAll(/^event: (.+)$/gmu)].map((match) => match[1]!), token: () => [...text.matchAll(/^id: (.*)$/gmu)].at(-1)?.[1] ?? "",
-    until: (what, ms = 10_000) => vi.waitFor(() => { if (!what(text, ended)) throw new Error(`still waiting; so far:\n${text}`); }, { timeout: ms, interval: 10 }) };
-}
+const open = (base: string, path: string, headers: Readonly<Record<string, string>> = {}) => openLiveLine(closing, base, path, headers);
 const as = (who: RlsTestAccount, more: Readonly<Record<string, string>> = {}): Record<string, string> => ({ ...testSessionHeaders(httpIdentityFor(who)), ...more });
 const line = (ref: string): string => `/v1/public/debates/${ref}/live`;
 /** Long enough for several looks: what has not been said by then is not said. */
@@ -339,7 +330,7 @@ describe("a signed-in account", () => {
     expect(slots.held().signedIn).toBe(1);
   });
 
-  it("on its own debate made public: DEBATE says so, then PAGE for what the public page shows; a debate deleted says DEBATE and the line stays", async () => {
+  it("on its own debate made public: DEBATE says so, then PAGE for what the public page shows", async () => {
     const mine = await run(ana);
     await finish(mine);
     const { base } = await startApi();
@@ -356,9 +347,86 @@ describe("a signed-in account", () => {
     await rename(ana);
     await reader.until(() => reader.events().length > said);
     expect(reader.events().slice(said)).toEqual(["PAGE"]);
-    await seeded([["INSERT INTO serve.private_run_key_cleanup_intent(request_ref,user_id,run_id,requested_at,cleanup_publication_refs) VALUES ($1,$2,$3,now(),'{}')", [randomUUID(), ana.userId, mine]]]);
-    await reader.until(() => reader.events().slice(said + 1).includes("DEBATE"));
+  });
+
+  it("is served its own debate exactly while the debate's own read serves it: at the opening, at a slow look and while the line is open", async () => {
+    const { base, slots } = await startApi();
+    const answers = async (runId: string, who: RlsTestAccount) => {
+      const read = await fetch(`${base}/v1/runs/${runId}`, { headers: as(who) });
+      const once = await fetch(`${base}/v1/live?run=${runId}&once=1`, { headers: as(who) });
+      const line_ = await open(base, `/v1/live?run=${runId}`, as(who));
+      line_.leave();
+      const body = await once.json();
+      expect([once.status, line_.response.status]).toEqual(read.status === 200 ? [200, 200] : [404, 404]);
+      if (read.status !== 200) expect(body).toEqual({ error: "RUN_NOT_FOUND" });
+      return read.status;
+    };
+    // What may happen to a debate, and whether its read still answers then. This one's text is not sealed, so its read answers until its rows
+    // are gone; a sealed one, whose read stops with its key, is deleted in tests/integration/private-copy-routes-e2e.test.ts.
+    const ends: ReadonlyArray<readonly [string, boolean, (runId: string) => Promise<unknown>]> = [
+      ["being deleted", true, (runId) => seeded([["INSERT INTO serve.private_run_key_cleanup_intent(request_ref,user_id,run_id,requested_at,cleanup_publication_refs) VALUES ($1,$2,$3,now(),'{}')",
+        [randomUUID(), ana.userId, runId]]])],
+      ["erased", true, (runId) => seeded([["INSERT INTO serve.private_run_erasure_tombstone (run_id,completed_at,destroyed_key_count,already_absent_key_count) VALUES ($1,clock_timestamp(),1,0)", [runId]]])],
+      ["removed by the end check", false, (runId) => seeded([["INSERT INTO serve.synthesis_check_removal_request (request_id,result_id,run_id) VALUES ($1,$2,$3)", [randomUUID(), randomUUID(), runId]]])],
+      ["handed to another account", false, (runId) => database.pool.query("SELECT core.append_run_ownership_event($1,$2)", [runId, ion.ownerRef])]
+    ];
+    for (const [what, served, end] of ends) {
+      const mine = await run(ana);
+      expect(await answers(mine, ana), what).toBe(200);
+      expect(await answers(mine, ion), what).toBe(404);
+      const reader = await open(base, `/v1/live?run=${mine}`, as(ana));
+      await reader.until((text) => text.includes("id: "));
+      await end(mine);
+      await reader.until(() => reader.events().includes("DEBATE"));
+      expect(await answers(mine, ana), what).toBe(served ? 200 : 404);
+      await quiet();
+      expect([what, reader.ended(), reader.events().filter((event) => event !== "LIST")]).toEqual([what, !served, ["DEBATE"]]);
+      reader.leave();
+    }
+    // Its answer held while it is checked at the end: the read serves the debate and says so, and the line stays.
+    const held = await run(ana);
+    const reader = await open(base, `/v1/live?run=${held}`, as(ana));
+    await reader.until((text) => text.includes("id: "));
+    const settled = await finish(held);
+    await seeded([["INSERT INTO serve.synthesis_check_request(request_id,run_id,answer_id,answer_version) VALUES ($1,$2,$3,1)", [randomUUID(), held, settled.answerId]]]);
+    await reader.until(() => reader.events().includes("DEBATE"));
+    expect((await (await fetch(`${base}/v1/runs/${held}`, { headers: as(ana) })).json() as { synthesis_check?: string }).synthesis_check).toBe("CHECKING");
+    expect(await answers(held, ana)).toBe(200);
+    await quiet();
     expect(reader.ended()).toBe(false);
+    reader.leave();
+    await vi.waitFor(() => expect(slots.held().names).toBe(0));
+  });
+
+  it("a debate replaced by a newer run is watched under the newer one, and a line on the older one ends", async () => {
+    const { base } = await startApi();
+    const [old, newer] = [await run(ana), await run(ana)];
+    const reader = await open(base, `/v1/live?run=${old}`, as(ana));
+    await reader.until((text) => text.includes("id: "));
+    await seeded([["INSERT INTO core.run_supersession(old_run_id,new_run_id,reason) VALUES ($1,$2,'READMITTED')", [old, newer]]]);
+    await reader.until((_text, ended) => ended);
+    expect(reader.events()).toContain("DEBATE");
+    const back = await open(base, `/v1/live?run=${old}`, as(ana));
+    await back.until((text) => text.includes("id: "));
+    const said = back.events().length;
+    await finish(newer);
+    await back.until(() => back.events().slice(said).includes("DEBATE"));
+    expect(back.ended()).toBe(false);
+  });
+
+  it("when the database is away a returning page is asked to come back shortly, never told that its sign-in or its debate is gone", async () => {
+    const state: ProcessState = {};
+    const { base } = await startApi({ state });
+    const mine = await run(ana);
+    const answer = async () => { const response = await fetch(`${base}/v1/live?run=${mine}`, { headers: as(ana) });
+      return [response.status, response.headers.get("retry-after"), await response.json()]; };
+    const SHORTLY = [503, "5", { error: "LIVE_LINE_UNAVAILABLE", message: "LIVE_LINE_UNAVAILABLE" }];
+    for (const part of ["signInsDown", "marksDown", "readsDown"] as const) {
+      state[part] = true;
+      expect(await answer(), part).toEqual(SHORTLY);
+      state[part] = false;
+    }
+    expect((await open(base, `/v1/live?run=${mine}`, as(ana))).response.status).toBe(200);
   });
 
   it("needs a good sign-in, is never a use of it, and ends soon after it is over", async () => {
@@ -440,6 +508,58 @@ describe("the limits", () => {
     expect([await status(noVisitors.base, line(a)), await status(noVisitors.base, `/v1/live?publication=${a}`, as(ana))]).toEqual([429, 200]);
   });
 
+  it("visitors who fill every place, the debates and an address's openings and looks take nothing from a signed-in person there", async () => {
+    const [a, b, c] = [await publish(await run(ana)), await publish(await run(ana)), await publish(await run(ana))];
+    const mine = await run(ana);
+    const { base } = await startApi({ limits: { visitors: 2, perAddress: 2, perDebate: 1, debates: 2, openingsPerAddress: 3, looksPerAddress: 1 } });
+    const status = async (path: string, headers = {}) => (await open(base, path, headers)).response.status;
+    expect([await status(line(a)), await status(line(b)), await status(line(c)), await status(`${line(c)}?once=1`), await status(`${line(c)}?once=1`)]).toEqual([200, 200, 429, 200, 429]);
+    // The same address: the debate a visitor holds, and her own, which no visitor watches.
+    expect([await status(`/v1/live?publication=${a}`, as(ana)), await status(`/v1/live?run=${mine}`, as(ana)), await status("/v1/live?once=1", as(ana))]).toEqual([200, 200, 200]);
+  });
+
+  it("the journal says which limit or which read, and nothing that joins a person with a debate: no address, account, sign-in, debate or token", async () => {
+    const said: string[] = [];
+    const spies = (["error", "warn", "log", "info"] as const).map((name) => vi.spyOn(console, name).mockImplementation((...args: unknown[]) => { said.push(args.map(String).join(" ")); }));
+    const [ref, mine] = [await publish(await run(ana)), await run(ana)];
+    const tokens: string[] = [];
+    try {
+      const paths = [[line(ref), {}], [`/v1/live?publication=${ref}`, as(ana)], [`/v1/live?run=${mine}`, as(ana)], ["/v1/live", as(ion)]] as const;
+      const each = { visitors: ["VISITORS"], signedIn: ["SIGNED_IN"], perAddress: ["ADDRESS", "ADDRESS"], perSession: ["SESSION"], perAccount: ["ACCOUNT"], perDebate: ["DEBATE", "DEBATE"],
+        debates: ["DEBATES", "DEBATES"], openingsPerAddress: ["OPENINGS", "OPENINGS"] } as const;
+      for (const limit of Object.keys(each) as (keyof typeof each)[]) {
+        const { base } = await startApi({ limits: { [limit]: 0 }, state: { log: true } });
+        for (const [path, headers] of paths) { const reader = await open(base, path, headers); tokens.push(reader.response.headers.get(TOKEN) ?? ""); }
+      }
+      const looks = await startApi({ limits: { looksPerAddress: 0 } });
+      for (const [path, headers] of paths) await fetch(`${looks.base}${path}${path.includes("?") ? "&" : "?"}once=1`, { headers });
+      // And while each of the three reads is away, at an opening and under an open line.
+      for (const part of ["signInsDown", "marksDown", "readsDown"] as const) {
+        const state: ProcessState = { log: true };
+        const { base } = await startApi({ state });
+        const readers = [];
+        for (const [path, headers] of paths) { const reader = await open(base, path, headers); readers.push(reader); tokens.push(reader.response.headers.get(TOKEN) ?? ""); }
+        state[part] = true;
+        await seeded([["INSERT INTO core.run_wait_reason(reason_id,run_id,evaluated_at,waits_for,recorded_at) VALUES ($1,$2,now(),$3,clock_timestamp())", [randomUUID(), mine, part === "readsDown" ? "SITE" : "SITE_BUSY"]]]);
+        for (const [path, headers] of paths) await open(base, path, headers);
+        await quiet();
+      }
+    } finally { for (const spy of spies) spy.mockRestore(); }
+    const rows = said.filter((text) => text.includes("live_line")).map((text) => JSON.parse(text) as Record<string, unknown>);
+    const refusals = rows.filter((row) => row.event === "api.live_line.refused");
+    expect(new Set(refusals.map((row) => row.reason))).toEqual(new Set(["VISITORS", "SIGNED_IN", "ADDRESS", "SESSION", "ACCOUNT", "DEBATE", "DEBATES", "OPENINGS", "LOOKS"]));
+    for (const row of refusals) expect(row).toEqual({ event: "api.live_line.refused", route: expect.stringMatching(/^GET \/v1\/(?:public\/debates\/\{id\}\/live|live)$/u), reason: expect.any(String), windowMs: 300_000 });
+    const failures = rows.filter((row) => row.event === "api.live_lines.look_failed");
+    expect(new Set(failures.map((row) => row.what))).toEqual(new Set(["LOOK", "SESSIONS", "DEBATE"]));
+    for (const row of failures) expect(row).toEqual({ event: "api.live_lines.look_failed", what: expect.any(String), code: "ECONNREFUSED" });
+    for (const row of rows.filter((one) => !refusals.includes(one) && !failures.includes(one))) expect(row).toEqual({ event: "api.live_lines.open", visitors: expect.any(Number), signedIn: expect.any(Number) });
+    const everything = said.join("\n");
+    const parts = tokens.flatMap((token) => token.split(".")).filter((part) => part !== "");
+    expect(parts.length).toBeGreaterThan(5);
+    for (const secret of [ref, mine, ana.ownerRef, ana.userId, ana.sessionId, ana.token, ana.tokenHash, ion.ownerRef, ion.userId, ion.sessionId, ion.token, "127.0.0.1", "::1", ...parts])
+      expect(everything).not.toContain(secret);
+  });
+
   it("openings and slow looks have their own budgets, apart from the page's reads", async () => {
     const ref = await publish(await run(ana));
     const { base } = await startApi({ limits: { openingsPerAddress: 2, looksPerAddress: 1 } });
@@ -501,7 +621,7 @@ describe("what a look costs", () => {
   it("a member's own debate that is public costs three statements a look, and that is the most any mix can cost", async () => {
     const mine = await run(ana);
     const ref = await publish(mine);
-    const mixed = await lines(60, (index) => [{ ownerRef: ana.ownerRef, runId: mine }, { ownerRef: ion.ownerRef, publicationRef: ref }, { ownerRef: null, publicationRef: ref }][index % 3] as LiveWatch);
+    const mixed = await lines(60, (index) => [{ ownerRef: ana.ownerRef, runId: mine, askedId: mine, served: async () => mine }, { ownerRef: ion.ownerRef, publicationRef: ref }, { ownerRef: null, publicationRef: ref }][index % 3] as LiveWatch);
     expect(mixed.looks).toBeLessThanOrEqual(3 * mixed.most);
     expect(mixed.looks).toBeGreaterThan(mixed.most);
   });

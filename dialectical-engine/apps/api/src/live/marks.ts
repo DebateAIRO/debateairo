@@ -13,10 +13,32 @@ const limited = (text: string, values: unknown[]): { text: string; values: unkno
   ({ text, values, query_timeout: LIVE_READ_LIMIT_MS }) as { text: string; values: unknown[] };
 
 /**
+ * Mark functions a later database step adds beside 0277's, each of 0277's shape: `list` takes the accounts and gives (owner_ref, mark), `debate`
+ * takes the pairs and gives (owner_ref, run_id, mark). One gives a row only where it has something to say: whoever it says nothing of keeps
+ * the mark, and so the token, it had.
+ */
+export type LiveMarksBeside = Readonly<{ list?: readonly string[]; debate?: readonly string[] }>;
+/** The base mark, joined with those beside it: one mark still, so neither the token nor an event tells that there are several. */
+const joined = (names: readonly string[] = [], asked: string, keys: string): Readonly<{ mark: string; from: string }> => {
+  for (const name of names) if (!/^[a-z_]+\.[a-z0-9_]+$/u.test(name)) throw new TypeError("LIVE_MARK_FUNCTION_INVALID");
+  return Object.freeze({
+    mark: names.length === 0 ? "base.mark" : `concat_ws('.',base.mark,${names.map((_, index) => `m${index}.mark`).join(",")})`,
+    from: names.map((name, index) => ` LEFT JOIN ${name}(${asked}) AS m${index} USING (${keys})`).join("")
+  });
+};
+
+/**
  * The marks of 0277, read across accounts, so on the API's system login only. One statement for each kind, however many are asked at once.
  */
 export class PostgresLiveMarksRepository {
-  constructor(private readonly pool: Pick<Pool, "query">) {}
+  readonly #list: string;
+  readonly #debate: string;
+
+  constructor(private readonly pool: Pick<Pool, "query">, beside: LiveMarksBeside = {}) {
+    const [list, debate] = [joined(beside.list, "$1::uuid[]", "owner_ref"), joined(beside.debate, "$1::uuid[],$2::uuid[]", "owner_ref,run_id")];
+    this.#list = `SELECT owner_ref,${list.mark} AS mark FROM identity.read_live_own_marks($1::uuid[]) AS base${list.from}`;
+    this.#debate = `SELECT owner_ref,run_id,base.publication_ref,${debate.mark} AS mark FROM identity.read_live_debate_marks($1::uuid[],$2::uuid[]) AS base${debate.from}`;
+  }
 
   /** A row for each debate that is public now under that reference; the others are left out, all alike. */
   async publicMarks(publicationRefs: readonly string[]): Promise<readonly LivePublicMark[]> {
@@ -29,16 +51,15 @@ export class PostgresLiveMarksRepository {
   async ownMarks(ownerRefs: readonly string[]): Promise<ReadonlyMap<string, string>> {
     if (ownerRefs.length === 0) return new Map();
     const result = await this.pool.query<{ owner_ref: string; mark: string }>(
-      limited("SELECT owner_ref,mark FROM identity.read_live_own_marks($1::uuid[])", [[...ownerRefs]]));
+      limited(this.#list, [[...ownerRefs]]));
     return new Map(result.rows.map((row) => [row.owner_ref, row.mark]));
   }
 
-  /** A row for each pair where the account owns the debate and the debate is still there. */
+  /** A row for each pair where the account owns the debate. */
   async debateMarks(pairs: readonly Readonly<{ ownerRef: string; runId: string }>[]): Promise<readonly LiveDebateMark[]> {
     if (pairs.length === 0) return [];
     const result = await this.pool.query<{ owner_ref: string; run_id: string; publication_ref: string | null; mark: string }>(
-      limited("SELECT owner_ref,run_id,publication_ref,mark FROM identity.read_live_debate_marks($1::uuid[],$2::uuid[])",
-        [pairs.map((pair) => pair.ownerRef), pairs.map((pair) => pair.runId)]));
+      limited(this.#debate, [pairs.map((pair) => pair.ownerRef), pairs.map((pair) => pair.runId)]));
     return result.rows.map((row) => Object.freeze({
       ownerRef: row.owner_ref, runId: row.run_id, publicationRef: row.publication_ref, mark: row.mark }));
   }

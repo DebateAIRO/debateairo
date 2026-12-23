@@ -76,6 +76,8 @@ async function openLine(engine: LiveLineEngine, watch: LiveWatch, presented?: st
   const line = engine.attach({ watch, view, presented, peer, sessionTokenHash });
   return { reader, line, view, header: engine.opening(view, presented).token };
 }
+/** An account's own debate, served by its read for as long as `served` says so. */
+const ownDebate = (ownerRef: string, runId: string, served: () => Promise<string | null> = async () => runId, askedId = runId): LiveWatch => ({ ownerRef, runId, askedId, served });
 const pass = (ms: number): Promise<unknown> => vi.advanceTimersByTimeAsync(ms);
 
 describe("the token", () => {
@@ -113,8 +115,6 @@ describe("the limits", () => {
     expect(slots.open(visitor("third", "a"))).toBe("DEBATE");
     open(visitor("third", "b"));
     expect(slots.open(visitor("fourth", "b"))).toBe("VISITORS");
-    // Members have places of their own, but the debates are counted together.
-    expect(slots.open(person("s1", "ana", "x", "c"))).toBe("DEBATES");
     const first = open(person("s1", "ana"));
     open(person("s1", "ana"));
     expect(slots.open(person("s1", "ana"))).toBe("SESSION");
@@ -140,11 +140,34 @@ describe("the limits", () => {
     expect(typeof slots.open(visitor("c", "c"))).toBe("object");
   });
 
+  it("whatever visitors use up, a signed-in person's line, opening and look keep their room, on the same debate and behind the same address", () => {
+    const limits = { ...small, perAddress: 2, perDebate: 2, debates: 2, openingsPerAddress: 1, looksPerAddress: 1 };
+    const slots = new LiveLineSlots(limits);
+    for (const debate of ["a", "b"]) expect(typeof slots.open(visitor("office", debate))).toBe("object");
+    expect(slots.open(visitor("office", "a"))).toBe("ADDRESS");
+    expect(typeof slots.open(visitor("elsewhere", "a"))).toBe("object");
+    expect(slots.open(visitor("third", "a"))).toBe("DEBATE");
+    expect(slots.open(visitor("third", "c"))).toBe("DEBATES");
+    expect([slots.ask("OPENINGS", "VISITORS", "office", 0), slots.ask("LOOKS", "VISITORS", "office", 0)]).toEqual([null, null]);
+    expect(slots.ask("OPENINGS", "VISITORS", "office", 0)).not.toBeNull();
+    expect(slots.ask("LOOKS", "VISITORS", "office", 0)).not.toBeNull();
+    // The member: the debate the visitors filled, and one of their own that no visitor watches.
+    expect(typeof slots.open(person("s1", "ana", "office", "a"))).toBe("object");
+    expect(typeof slots.open(person("s2", "ion", "office", "own"))).toBe("object");
+    expect([slots.ask("OPENINGS", "SIGNED_IN", "office", 0), slots.ask("LOOKS", "SIGNED_IN", "office", 0)]).toEqual([null, null]);
+    // And their own limits hold for them.
+    expect(slots.open(person("s3", "eva", "office", "a"))).toBe("ADDRESS");
+    expect(slots.open(person("s3", "eva", "home", "other"))).toBe("DEBATES");
+  });
+
   it("counts openings and slow looks of one address apart, in a window, and says how long is left", () => {
     const slots = new LiveLineSlots({ ...small, openingsPerAddress: 2, looksPerAddress: 1, windowSeconds: 10 });
-    expect([slots.ask("OPENINGS", "home", 1_000), slots.ask("OPENINGS", "home", 2_000), slots.ask("OPENINGS", "home", 3_000)]).toEqual([null, null, 8_000]);
-    expect([slots.ask("LOOKS", "home", 3_000), slots.ask("LOOKS", "home", 3_000), slots.ask("OPENINGS", "other", 3_000)]).toEqual([null, 8_000, null]);
-    expect(slots.ask("OPENINGS", "home", 11_000)).toBeNull();
+    const ask = (what: "OPENINGS" | "LOOKS", address: string, now: number) => slots.ask(what, "VISITORS", address, now);
+    expect([ask("OPENINGS", "home", 1_000), ask("OPENINGS", "home", 2_000), ask("OPENINGS", "home", 3_000)]).toEqual([null, null, 8_000]);
+    expect([ask("LOOKS", "home", 3_000), ask("LOOKS", "home", 3_000), ask("OPENINGS", "other", 3_000)]).toEqual([null, 8_000, null]);
+    expect(ask("OPENINGS", "home", 11_000)).toBeNull();
+    // An office of two hundred open pages without a line, each looking once a minute, is within the default.
+    expect(LIVE_LINE_LIMITS.looksPerAddress).toBeGreaterThanOrEqual(200 * LIVE_LINE_LIMITS.windowSeconds / 60);
   });
 
   it("are the operator's to change, one or all, and a wrong one is refused at the start", () => {
@@ -185,7 +208,7 @@ describe("the loop", () => {
     w.pages.set("a", { state: "SHOWN", mark: "1" });
     w.lists.set(ANA, "1");
     const { engine } = engineOn(w.source);
-    const { reader } = await openLine(engine, { ownerRef: ANA, runId: "run" });
+    const { reader } = await openLine(engine, ownDebate(ANA, "run"));
     w.debates.set("run", { ownerRef: ANA, mark: "2", publicationRef: "a" });
     w.pages.set("a", { state: "SHOWN", mark: "2" });
     w.lists.set(ANA, "2");
@@ -201,7 +224,7 @@ describe("the loop", () => {
     const w = world();
     w.debates.set("run", { ownerRef: ANA, mark: "1", publicationRef: null });
     const { engine } = engineOn(w.source);
-    const { reader } = await openLine(engine, { ownerRef: ANA, runId: "run" });
+    const { reader } = await openLine(engine, ownDebate(ANA, "run"));
     w.pages.set("a", { state: "SHOWN", mark: "1" });
     w.debates.set("run", { ownerRef: ANA, mark: "2", publicationRef: "a" });
     await pass(2_000);
@@ -213,6 +236,64 @@ describe("the loop", () => {
     await pass(2_000);
     expect(eventsOf(reader.text)).toEqual(["DEBATE", "PAGE", "DEBATE"]);
     expect(reader.ended).toBe(false);
+  });
+
+  it("an own debate that moved is told with the read's decision: refused, replaced, failed or never answered ends the line after DEBATE; nothing is asked while nothing moves", async () => {
+    const answers: ReadonlyArray<readonly [string, () => Promise<string | null>, boolean]> = [["served", async () => "run", false], ["refused", async () => null, true],
+      ["replaced by a newer run", async () => "newer", true], ["failed", async () => { throw Object.assign(new Error("away"), { code: "ECONNREFUSED" }); }, true]];
+    for (const [what, answer, ends] of answers) {
+      const w = world();
+      w.debates.set("run", { ownerRef: ANA, mark: "1", publicationRef: null });
+      const { engine, journal } = engineOn(w.source);
+      const served = vi.fn(answer);
+      const { reader } = await openLine(engine, ownDebate(ANA, "run", served));
+      await pass(10_000);
+      expect(served, what).not.toHaveBeenCalled();
+      w.debates.set("run", { ownerRef: ANA, mark: "2", publicationRef: null });
+      await pass(2_000);
+      expect([what, eventsOf(reader.text), reader.ended, served.mock.calls.length]).toEqual([what, ["DEBATE"], ends, 1]);
+      expect(journal.filter((row) => row.event === "api.live_lines.look_failed").map((row) => row.detail)).toEqual(what === "failed" ? [{ what: "DEBATE", code: "ECONNREFUSED" }] : []);
+      engine.close();
+    }
+    const w = world();
+    w.debates.set("run", { ownerRef: ANA, mark: "1", publicationRef: null });
+    const { engine } = engineOn(w.source);
+    const { reader } = await openLine(engine, ownDebate(ANA, "run", () => new Promise(() => undefined)));
+    const list = await openLine(engine, { ownerRef: ANA });
+    w.debates.set("run", { ownerRef: ANA, mark: "2", publicationRef: null });
+    w.lists.set(ANA, "2");
+    await pass(4_000);
+    // Awaited: this line says nothing yet, and nobody else waits for it.
+    expect([eventsOf(reader.text), eventsOf(list.reader.text)]).toEqual([[], ["LIST"]]);
+    await pass(10_000);
+    expect([eventsOf(reader.text), reader.ended, list.reader.ended]).toEqual([["DEBATE", "LIST"], true, false]);
+  });
+
+  it("asks the decision once for all the lines of one account on one debate, a few debates at once, and tells later what moved while it was awaited", async () => {
+    const w = world();
+    const waiting: (() => void)[] = [];
+    let running = 0;
+    let most = 0;
+    const served = vi.fn((runId: string) => new Promise<string>((resolve) => { running += 1; most = Math.max(most, running); waiting.push(() => { running -= 1; resolve(runId); }); }));
+    const { engine } = engineOn(w.source);
+    const lines = [];
+    for (let debate = 0; debate < 6; debate += 1) {
+      w.debates.set(`r${debate}`, { ownerRef: ANA, mark: "1", publicationRef: null });
+      for (let tab = 0; tab < 3; tab += 1) lines.push(await openLine(engine, ownDebate(ANA, `r${debate}`, () => served(`r${debate}`))));
+    }
+    for (let debate = 0; debate < 6; debate += 1) w.debates.set(`r${debate}`, { ownerRef: ANA, mark: "2", publicationRef: null });
+    await pass(2_000);
+    expect([served.mock.calls.length, most]).toEqual([4, 4]);
+    w.debates.set("r0", { ownerRef: ANA, mark: "3", publicationRef: null });
+    await pass(2_000);
+    expect(served).toHaveBeenCalledTimes(4);
+    while (waiting.length > 0) { waiting.shift()!(); await pass(0); }
+    expect([served.mock.calls.length, most]).toEqual([6, 4]);
+    expect(lines.map(({ reader }) => eventsOf(reader.text))).toEqual(lines.map(() => ["DEBATE"]));
+    await pass(2_000);
+    while (waiting.length > 0) { waiting.shift()!(); await pass(0); }
+    expect(served).toHaveBeenCalledTimes(7);
+    expect(lines.map(({ reader }) => eventsOf(reader.text).length)).toEqual(lines.map((_, index) => index < 3 ? 2 : 1));
   });
 
   it("a public debate that is gone is told as any change, and a visitor's line then ends; a member's stays for the list", async () => {
@@ -443,7 +524,7 @@ describe("an opening", () => {
     const sent: { status: number; body: unknown } = { status: 200, body: undefined };
     const reply = { status: (code: number) => { sent.status = code; return reply; }, headers: () => reply, send: (body: unknown) => { sent.body = body; return reply; } };
     await createLiveLineAnswer({ engine, slots, readSession: async () => null })({ route: "GET /v1/live", request: { headers: {} } as never, reply: reply as never, address: "home",
-      person: { sessionId: "s1", ownerRef: ANA, tokenHash: "hash" }, debate: "r1", once: false, watch: async () => ({ ownerRef: ANA, runId: "r1" }), missing: "RUN_NOT_FOUND", headers: {}, ...more });
+      person: { sessionId: "s1", ownerRef: ANA, tokenHash: "hash" }, debate: "r1", once: false, watch: async () => ownDebate(ANA, "r1"), missing: "RUN_NOT_FOUND", headers: {}, ...more });
     return sent;
   }
 
@@ -455,6 +536,20 @@ describe("an opening", () => {
     expect(await ask(engine, slots, {})).toEqual({ status: 404, body: { error: "RUN_NOT_FOUND" } });
     debates.set("r1", { ownerRef: ION, mark: "1", publicationRef: null });
     expect(await ask(engine, slots, { once: true })).toEqual({ status: 404, body: { error: "RUN_NOT_FOUND" } });
+    expect(slots.held().names).toBe(0);
+  });
+
+  it("of an own debate asks its read's decision after the look; one that cannot be made is a failure of ours, never a debate that is not there", async () => {
+    const { source, debates } = world();
+    const { engine, journal } = engineOn(source);
+    const slots = new LiveLineSlots();
+    debates.set("r1", { ownerRef: ANA, mark: "1", publicationRef: null });
+    const with_ = (served: () => Promise<string | null>) => ask(engine, slots, { once: true, watch: async () => ownDebate(ANA, "r1", served) });
+    expect((await with_(async () => "r1")).status).toBe(200);
+    for (const refused of [null, "r2"]) expect(await with_(async () => refused)).toEqual({ status: 404, body: { error: "RUN_NOT_FOUND" } });
+    expect((await with_(async () => { throw new Error("away"); })).status).toBe(503);
+    expect((await ask(engine, slots, { watch: async () => { throw new Error("away"); } })).status).toBe(503);
+    expect(journal.map((row) => row.detail)).toEqual([{ what: "DEBATE", code: "UNKNOWN" }]);
     expect(slots.held().names).toBe(0);
   });
 

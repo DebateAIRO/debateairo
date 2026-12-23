@@ -5334,19 +5334,24 @@ again through its normal route. To know that something changed, the API compares
 This step adds the reads of the marks.
 
 - `0277_live_marks.sql`, `live-marks-forward0277.json`, `packages/db/src/migration-forward0277.ts`
-  (`loadForward0277`, appended last to `STEPS`, `MIGRATION_FORWARD0277_` refusals): four functions, `SECURITY DEFINER` and kept by the
-  migration's owner, as 0274's read. No table, index or trigger: a mark is worked out from rows the product writes anyway, so a write by the
+  (`loadForward0277`, appended last to `STEPS`, `MIGRATION_FORWARD0277_` refusals): four reads and three helpers no login runs, `SECURITY
+  DEFINER` and kept by the migration's owner, as 0274's read. No table, index or trigger: a mark is worked out from rows the product writes anyway, so a write by the
   release before moves it exactly as one by this release does.
   - `identity.read_live_public_marks(uuid[])`: one row for each asked publication that is public now under that very reference, `SHOWN` with
     the mark of what its page shows, or `HELD` with one fixed word. The mark moves when, and only when, the public read's answer changes
     (the number of upvotes aside): it holds the names, contributions, main answer, reports, corrections and notices the page shows, and
     leaves out what the page does not show (a dig that runs or was refused, a report being written, votes, complaints, a team action with no
     result on the page, a newer sealing of the same words).
-  - `identity.read_live_own_marks(uuid[])`: one row for each asked account, the mark of its own list.
+  - `identity.read_live_own_marks(uuid[])`: one row for each asked account, the mark of its own list, its private copies with it: what a
+    review of a public debate did to a copy there moves it.
   - `identity.read_live_debate_marks(uuid[],uuid[])`: an account and a debate in pairs; one row for each pair where the account is the
-    debate's latest owner and the debate is still there, the mark of the debate with its digs, and the public page it has now.
+    debate's latest owner, the mark of the debate with its digs, and the public page it has now. Whether the owner is still served the debate
+    is the API's read to decide; whatever that depends on moves the mark. For a dig of a private copy the mark holds the copy's page too, with
+    the public part it rests on.
   - `identity.read_live_sessions(text[])`: the sign-ins among the asked token hashes that are good now, under 0231's conditions and without
     its writes, so an open page never keeps anyone signed in.
+  - `identity.live_page_mark(uuid,boolean,integer,timestamptz)`, `identity.live_private_things(uuid)`, `identity.live_private_page(uuid,uuid)`:
+    the helpers: a public page's digest, now or as of a copy's moment; what a person keeps beside public debates; what they are told of one.
   - Digests only: no text and no name leaves a function, and no id that was not asked with, except a debate's own public reference and a
     sign-in's own ids.
 - Grants: the three mark reads go to `debateai_rls_all_accounts` alone (they read across accounts; the API's system login), the sign-ins'
@@ -5354,7 +5359,7 @@ This step adds the reads of the marks.
 - Its behaviour on real rows: `tests/integration/live-marks-0277.test.ts`. `tests/integration/public-tree-flow.test.ts` holds every look it
   takes at a public page against that page's mark, and fails when one of the two moves without the other.
 
-Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: four new functions the release before never calls; no earlier table,
+Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: seven new functions the release before never calls; no earlier table,
 trigger, function or grant changes. No billing relation or function, so its manifest names 0130's verifier
 (`verify-effective-capabilities-130.sql`) as both `previous.verifierSha256` and its own. It amends no earlier step and has no
 `replayVerifierSql`: its check is its postcondition digest (each function's owner, definer flag, settings, volatility, body and ACL), which

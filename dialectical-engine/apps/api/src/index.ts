@@ -448,7 +448,7 @@ import { answerNodeIds, type AnswerMapViewApplication } from "./map-views.js";
 import type { AccountErasureApplication } from "./account-erasure.js";
 import type { DataExportApplication } from "./data-export/service.js";
 import {
-  readOwnerRun, readOwnerRunAnswer, readOwnerAnswer, readOwnerInspection, unlessRemovedByCheck, hiddenByReview, ownerAnswerShown,
+  readOwnerRun, servedOwnerRun, readOwnerRunAnswer, readOwnerAnswer, readOwnerInspection, unlessRemovedByCheck, hiddenByReview, ownerAnswerShown,
   readOwnerLedgerDigest, readOwnerStory, readOwnerDisclosure, readOwnerNode
 } from "./owner-read.js";
 import type { LegalAcceptanceApplication } from "./legal.js";
@@ -3233,7 +3233,12 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       const tokenHash = sessionToken === null ? null : sessionTokenHash(sessionToken);
       if (sessionToken === null || tokenHash === null || request.method !== "GET") return reply.status(401).send({ error: "SESSION_REQUIRED" });
       if (options.liveLine === undefined) return reply.status(503).send({ error: "LIVE_LINE_UNAVAILABLE" });
-      const record = await options.liveLine.readSession(tokenHash);
+      const record = await options.liveLine.readSession(tokenHash).catch((error: unknown) => {
+        options.liveLine?.engine.noteFailure("SESSIONS", error);
+        return undefined;
+      });
+      // The sign-in could not be read: the page returns shortly. It says nothing of whether the sign-in is good.
+      if (record === undefined) return reply.status(503).headers({ "cache-control": "no-store", "retry-after": "5" }).send({ error: "LIVE_LINE_UNAVAILABLE", message: "LIVE_LINE_UNAVAILABLE" });
       if (record === null) return reply.status(401).send({ error: "SESSION_REQUIRED" });
       setRequestCredential(sessionToken);
       request.authenticatedSession = authenticatedSessionOf(record, tokenHash);
@@ -4610,12 +4615,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       watch: async () => {
         if (id === null) return { ownerRef };
         if (run === undefined) return { ownerRef, publicationRef: id };
-        // The same checks as the running debate's own events, so an id is answered here as it is there.
-        const runId = await resolvedRunId(options, id);
-        if ((runId.toLowerCase() !== id && await hiddenByReview(options, runId)) || await unlessRemovedByCheck(options, runId,
-          () => options.application.readRun(runId, request.session, ownershipFor(request))) === null) return null;
-        const access = options.synthesisAnswerAccess ?? OPEN_SYNTHESIS_ANSWER_ACCESS;
-        return await access.stateOf({ runId }) === "SHOW" ? { ownerRef, runId: runId.toLowerCase() } : null;
+        // Kept apart from the request, because the line asks again long after it: who asks is fixed when the line opens.
+        const [session, ownership] = [request.session, ownershipFor(request)];
+        return { ownerRef, runId: (await resolvedRunId(options, id)).toLowerCase(), askedId: id,
+          served: () => servedOwnerRun(options, id, (asked) => resolvedRunId(options, asked), session, ownership) };
       }
     });
   });

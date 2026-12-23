@@ -24,8 +24,8 @@ export type LiveLineRequest = Readonly<{
   debate: string | null;
   /** A slow look: the token as it is now, and no line. */
   once: boolean;
-  /** What to watch, or null when there is nothing this reader may see. Asked after the limits, so a refused opening reads nothing. */
-  watch: () => Promise<LiveWatch | null>;
+  /** What to watch. Asked after the limits, so a refused opening reads nothing. */
+  watch: () => Promise<LiveWatch>;
   /** The answer for nothing to see: the same words as the page's own read. */
   missing: string;
   /** The headers every raw answer of the API carries. */
@@ -62,17 +62,23 @@ export function createLiveLineAnswer(ports: LiveLinePorts, now: () => number = (
     let kept = false;
     try {
       const what = input.once ? "LOOKS" : "OPENINGS";
-      const waitMs = slots.ask(what, input.address, now());
+      const waitMs = slots.ask(what, person === null ? "VISITORS" : "SIGNED_IN", input.address, now());
       if (waitMs !== null) return refuse(input, what, waitMs / 1_000);
-      const watch = await input.watch();
-      if (watch === null) return reply.status(404).headers(LIVE_HEADERS).send({ error: input.missing });
+      const unread = (error: unknown): undefined => { engine.noteFailure("DEBATE", error); return undefined; };
+      const watch = await input.watch().catch(unread);
+      if (watch === undefined) return unavailable(reply);
       const view = await engine.look(watch).catch(() => null);
       if (view === null) return unavailable(reply);
       if (watch.publicationRef !== undefined && view.page === null) return reply.status(404).headers(LIVE_HEADERS).send({ error: input.missing });
       if (watch.publicationRef !== undefined && view.page?.state === "HELD") {
         return reply.status(410).headers(LIVE_HEADERS).send({ error: "DEBATE_UNDER_REVIEW" });
       }
-      if (watch.ownerRef !== null && watch.runId !== undefined && !view.debate) return reply.status(404).headers(LIVE_HEADERS).send({ error: input.missing });
+      if ("served" in watch) {
+        // Asked after the look: a debate hidden in between has moved its mark, and the line's next look finds that.
+        const served = await engine.served(watch.served).catch(unread);
+        if (served === undefined) return unavailable(reply);
+        if (served !== watch.runId || !view.debate) return reply.status(404).headers(LIVE_HEADERS).send({ error: input.missing });
+      }
       if (input.once) {
         const token = liveTokenOf(view.parts);
         return reply.headers({ ...LIVE_HEADERS, [LIVE_TOKEN_HEADER]: token }).send(LiveLineLookSchema.parse({ token }));

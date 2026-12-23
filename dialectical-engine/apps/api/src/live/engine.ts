@@ -23,9 +23,12 @@ export type LiveMarksSource = Readonly<{
 /** What one line watches: a public debate, or the account and with it at most one debate, public or the account's own. */
 export type LiveWatch =
   | Readonly<{ ownerRef: null; publicationRef: string }>
-  | Readonly<{ ownerRef: string; publicationRef?: string; runId?: string }>;
+  | Readonly<{ ownerRef: string; publicationRef?: string }>
+  | Readonly<{ ownerRef: string; publicationRef?: undefined; runId: string;
+    /** The id the page holds, and the run its own read serves for it now (null: none). The line asks at its opening and whenever the debate's mark moved. */
+    askedId: string; served: () => Promise<string | null> }>;
 
-/** What was there at one look. `debate` null: not this account's, or gone. `page` null: not public. */
+/** What was there at one look. `debate` false: not this account's. `page` null: not public. */
 export type LiveView = Readonly<{
   page: Readonly<{ publicationRef: string; state: LivePublicMark["state"] }> | null;
   debate: boolean;
@@ -44,13 +47,17 @@ export type LiveLineTiming = Readonly<{
   lifeSpreadMs: number;
   /** How long an opening, or a slow look, waits for its look. */
   openingWaitMs: number;
+  /** How long the read's own decision about a debate that moved may take: past it the line ends, and the page asks the read itself. */
+  servedWaitMs: number;
 }>;
 export const LIVE_LINE_TIMING: LiveLineTiming = Object.freeze({
-  lookMs: 2_000, heartbeatMs: 15_000, sessionMs: 15_000, sessionGraceMs: 60_000, lifeMs: 30 * 60_000, lifeSpreadMs: 5 * 60_000, openingWaitMs: 5_000
+  lookMs: 2_000, heartbeatMs: 15_000, sessionMs: 15_000, sessionGraceMs: 60_000, lifeMs: 30 * 60_000, lifeSpreadMs: 5 * 60_000, openingWaitMs: 5_000, servedWaitMs: 10_000
 });
 
 /** Openings taken into one look; the rest go into the next, so a rush never makes one look large. */
 const OPENINGS_IN_ONE_LOOK = 500;
+/** The read's decisions asked at once: they cost as much as a page's read, so a burst of changes waits here and not at the database. */
+const DECISIONS_AT_ONCE = 4;
 /** A reader who takes nothing for so long that this much waits is cut: the page returns and is told what it missed. */
 const WAITING_BYTES_LIMIT = 64 * 1_024;
 /** One line in the journal for this long, with totals only. */
@@ -78,7 +85,11 @@ export type LiveLineInput = Readonly<{ watch: LiveWatch; view: LiveView; present
 type Line = {
   readonly watch: LiveWatch; readonly peer: LivePeer; readonly sessionTokenHash: string | null; readonly endsAt: number;
   parts: LiveParts; page: LiveView["page"]; wroteAt: number;
+  /** Its debate moved and the read's decision is awaited: the line is told with the answer, and what moves meanwhile is seen after it. */
+  deciding: boolean;
 };
+type OwnDebateWatch = Extract<LiveWatch, { served: unknown }>;
+type Decision = Readonly<{ served: OwnDebateWatch["served"]; settle: (runId: string | null) => void }>;
 /** The parts as they stand between two frames: a part that is gone is there with no value. */
 type LiveTelling = Readonly<Partial<Record<LivePartKind, string | undefined>>>;
 type Opening = Readonly<{ watch: LiveWatch; found: (view: LiveView) => void; failed: (error: unknown) => void }>;
@@ -88,6 +99,7 @@ export class LiveLineUnavailable extends Error {
 }
 
 const pairKey = (ownerRef: string, runId: string): string => `${ownerRef}:${runId}`;
+const ownDebateOf = (watch: LiveWatch): OwnDebateWatch | null => "served" in watch ? watch : null;
 const comment = (text: string): string => `: ${text}\n\n`;
 
 export class LiveLineEngine {
@@ -103,6 +115,8 @@ export class LiveLineEngine {
   readonly #apart = AsyncLocalStorage.snapshot();
   readonly #lines = new Set<Line>();
   readonly #openings: Opening[] = [];
+  readonly #decisions: Decision[] = [];
+  #decisionsRunning = 0;
   readonly #stop = new AbortController();
   #loopRuns = false;
   #lookRuns = false;
@@ -136,6 +150,9 @@ export class LiveLineEngine {
 
   get lines(): number { return this.#lines.size; }
   closed(): boolean { return this.#stop.signal.aborted || this.#draining(); }
+
+  /** What stopped a read of the lines, for the journal: a code only, once a minute. */
+  noteFailure(what: "LOOK" | "SESSIONS" | "DEBATE", error: unknown): void { this.#failed(what, error); }
 
   /** What is there now, from a look that begins after this call. Openings that come together share one look. */
   look(watch: LiveWatch, waitMs = this.#timing.openingWaitMs): Promise<LiveView> {
@@ -180,7 +197,7 @@ export class LiveLineEngine {
     const now = this.#clock.now();
     const { bytes } = this.opening(input.view, input.presented);
     const line: Line = { watch: input.watch, peer: input.peer, sessionTokenHash: input.sessionTokenHash,
-      endsAt: now + this.#timing.lifeMs + this.#random() * this.#timing.lifeSpreadMs, parts: input.view.parts, page: input.view.page, wroteAt: now };
+      endsAt: now + this.#timing.lifeMs + this.#random() * this.#timing.lifeSpreadMs, parts: input.view.parts, page: input.view.page, wroteAt: now, deciding: false };
     this.#lines.add(line);
     this.#write(line, bytes);
     if (!this.#loopRuns) {
@@ -243,7 +260,7 @@ export class LiveLineEngine {
           if (lines.length > 0) await this.#checkSessions(lines);
           const viewOf = await this.#read([...openings, ...lines].map((one) => one.watch));
           for (const opening of openings) opening.found(viewOf(opening.watch));
-          for (const line of lines) if (this.#lines.has(line)) this.#tell(line, viewOf(line.watch));
+          this.#tellAll(lines, viewOf);
         } catch (error) {
           for (const opening of openings) opening.failed(new LiveLineUnavailable());
           this.#failed("LOOK", error);
@@ -263,7 +280,8 @@ export class LiveLineEngine {
       if (watch.publicationRef !== undefined) pages.add(watch.publicationRef);
       if (watch.ownerRef === null) continue;
       owners.add(watch.ownerRef);
-      if (watch.runId !== undefined) pairs.set(pairKey(watch.ownerRef, watch.runId), { ownerRef: watch.ownerRef, runId: watch.runId });
+      const own = ownDebateOf(watch);
+      if (own !== null) pairs.set(pairKey(own.ownerRef, own.runId), { ownerRef: own.ownerRef, runId: own.runId });
     }
     const debates = new Map(pairs.size === 0 ? [] : (await this.#source.debateMarks([...pairs.values()]))
       .map((row) => [pairKey(row.ownerRef, row.runId), row] as const));
@@ -272,7 +290,8 @@ export class LiveLineEngine {
     const shown = new Map(held || pages.size === 0 ? [] : (await this.#source.publicMarks([...pages])).map((row) => [row.publicationRef, row] as const));
     const lists = owners.size === 0 ? new Map<string, string>() : await this.#source.ownMarks([...owners]);
     return (watch) => {
-      const debate = watch.ownerRef === null || watch.runId === undefined ? undefined : debates.get(pairKey(watch.ownerRef, watch.runId));
+      const own = ownDebateOf(watch);
+      const debate = own === null ? undefined : debates.get(pairKey(own.ownerRef, own.runId));
       const page = shown.get(watch.publicationRef ?? debate?.publicationRef ?? "");
       const list = watch.ownerRef === null ? undefined : lists.get(watch.ownerRef);
       return Object.freeze({
@@ -285,6 +304,62 @@ export class LiveLineEngine {
         })
       });
     };
+  }
+
+  /**
+   * Tells each line what moved. A person's own debate that moved is told only with the read's own decision about it: whatever makes that read
+   * refuse (hidden by a review, removed, deleted, replaced by a newer run) moves the mark first, so the decision is asked then, once for all
+   * the lines of that account on it, and never while nothing moves. The other lines do not wait for it.
+   */
+  #tellAll(lines: readonly Line[], viewOf: (watch: LiveWatch) => LiveView): void {
+    const asking = new Map<string, Readonly<{ watch: OwnDebateWatch; told: [Line, LiveView][] }>>();
+    for (const line of lines) {
+      if (!this.#lines.has(line) || line.deciding) continue;
+      const [view, own] = [viewOf(line.watch), ownDebateOf(line.watch)];
+      if (own === null || line.parts.d === view.parts.d) {
+        this.#tell(line, view);
+        continue;
+      }
+      const key = `${pairKey(own.ownerRef, own.runId)}:${own.askedId}`;
+      const same = asking.get(key) ?? { watch: own, told: [] };
+      asking.set(key, same);
+      same.told.push([line, view]);
+      line.deciding = true;
+    }
+    for (const { watch, told } of asking.values()) {
+      const settle = (runId: string | null): void => {
+        for (const [line, view] of told) {
+          line.deciding = false;
+          if (!this.#lines.has(line)) continue;
+          this.#tell(line, view);
+          // Nothing more is said of a debate the read no longer serves: the page reads, and has the read's own answer.
+          if (runId !== watch.runId) this.#end(line);
+        }
+      };
+      this.#decisions.push({ served: watch.served, settle });
+    }
+    this.#decide();
+  }
+
+  /** The decisions that wait, a few at once, each with its limit. One that fails or takes too long ends its lines like a refusal: never served on a guess. */
+  #decide(): void {
+    while (this.#decisionsRunning < DECISIONS_AT_ONCE && this.#decisions.length > 0) {
+      const { served, settle } = this.#decisions.shift()!;
+      this.#decisionsRunning += 1;
+      void this.served(served).catch((error: unknown) => { this.#failed("DEBATE", error); return null; }).then((runId) => {
+        this.#decisionsRunning -= 1;
+        settle(runId);
+        this.#decide();
+      });
+    }
+  }
+
+  /** The read's decision, outside the request that opened the line and with its limit. */
+  served(decision: OwnDebateWatch["served"]): Promise<string | null> {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new LiveLineUnavailable()), this.#timing.servedWaitMs);
+      this.#apart(async () => decision()).then(resolve, reject).finally(() => clearTimeout(timer));
+    });
   }
 
   #tell(line: Line, view: LiveView): void {
@@ -344,7 +419,7 @@ export class LiveLineEngine {
   }
 
   /** One journal line a minute while looks fail, with a code only. The lines stay, and the next look that works tells what moved. */
-  #failed(what: "LOOK" | "SESSIONS", error: unknown): void {
+  #failed(what: "LOOK" | "SESSIONS" | "DEBATE", error: unknown): void {
     const now = this.#clock.now();
     if (now < this.#failureToldUntil) return;
     this.#failureToldUntil = now + 60_000;
