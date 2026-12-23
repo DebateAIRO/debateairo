@@ -18,14 +18,17 @@ await vi.hoisted(async () => {
   const dom = new JSDOM("<!DOCTYPE html><html><body></body></html>", { url: "http://localhost:3000/debate/1", pretendToBeVisual: true });
   populateGlobal(globalThis, dom.window, { bindFunctions: true });
 });
-const lane = vi.hoisted(() => ({ digBrief: null as null | ((...args: unknown[]) => Promise<unknown>), submit: null as null | ((...args: unknown[]) => Promise<unknown>) }));
+const lane = vi.hoisted(() => ({ who: "maria" as string | null, digBrief: null as null | ((...args: unknown[]) => Promise<unknown>), submit: null as null | ((...args: unknown[]) => Promise<unknown>) }));
 const GOAL = "Which change to fares is realistic in small towns?";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => undefined, refresh: () => undefined }) }));
 vi.mock("@/lib/api", async (original) => ({
   ...await original<Record<string, unknown>>(),
   validateSession: async () => undefined,
   contractClient: {
-    readSession: async () => ({ asker_id: "maria" }),
+    readSession: async () => {
+      if (lane.who === null) throw new TypeError("offline");
+      return { asker_id: lane.who };
+    },
     readOwnPublicDebate: async () => ({ run_id: null }),
     readRun: async () => ({ state: "RUNNING", hold_until: null }),
     readRunAnswer: async () => { throw new Error("not settled"); },
@@ -108,6 +111,7 @@ async function openBox(): Promise<void> {
 beforeEach(async () => {
   freshTab();
   refs.length = 0;
+  lane.who = "maria";
   server = await beforeStartServer({ digs: { publicDebate: DEBATE, brief: { goal_question: GOAL, candidates: ["Fares fall", "Fares stay"], done_when: "Each has a likelihood.",
     already_found: [], questions: [], needs_facts: false, note_for_debaters: "Weigh both." } } });
   const api: ContractClient = createContractClient("http://server.test/", server.fetchInside(server.maria));
@@ -147,6 +151,28 @@ describe("a reload with a public debate's dig box open", () => {
     // The dig started: nothing of its box is in this tab any more.
     expect(tab()).not.toContain("Towns differ.");
     expect(tab()).not.toContain(GOAL);
+  });
+
+  it("the server cannot say for a while who is signed in, and the person opens the box again: the view of before joins the new one", async () => {
+    await mount();
+    await openBox();
+    await write("Towns differ.");
+    await wait(400);
+    lane.who = null;
+    await leave();
+    resetDigKept();
+    resetTabKept();
+    await mount();
+    await wait(5_000);
+    if (box() === null) await openBox();
+    expect(view().value).toBe("");
+    await write("Buses matter too.");
+    lane.who = "maria";
+    await wait(10_000);
+    const views = (): string[] => [...box()!.querySelectorAll<HTMLTextAreaElement>("textarea[aria-describedby$='-public']")].map((one) => one.value);
+    expect(views()).toEqual(["Buses matter too.", "Towns differ."]);
+    await wait(400);
+    for (const text of views()) expect(tab()).toContain(text);
   });
 
   it("with \"Keep this dig private\" ticked: ticked again, and neither kind of brief is asked for again", async () => {

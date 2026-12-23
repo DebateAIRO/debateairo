@@ -6,7 +6,7 @@ import { I } from "@/components/ui/kit";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { candidateStartPaths, useDigBrief, type DigBriefRefusal } from "@/lib/v4/digBrief";
 import type { DigBriefWide } from "@/lib/v4/digBriefWide";
-import { digWordsOf, keepDigWords, openDigKept } from "@/lib/v4/digKept";
+import { digWordsLate, digWordsOf, keepDigWords, openDigKept, useDigKeptLate } from "@/lib/v4/digKept";
 import type { DigBriefChoice } from "@/lib/v4/types";
 
 /** The sentence for a brief the dig's own admission refused: a card someone is digging, or one already dug. */
@@ -23,8 +23,8 @@ const QUESTION_MAX_CHARS = 1_000;
 type Given = Readonly<{ answer: string; other: boolean }>;
 
 /** What the person gave in the box, as this tab kept it (lib/v4/digKept.ts); anything of another shape is as if not given. */
-function givenKept(keptAt: string | undefined): Readonly<{ question: string | null; editing: boolean; answers: ReadonlyMap<string, Given>; each: boolean }> {
-  const held = keptAt === undefined ? null : digWordsOf(keptAt);
+function givenKept(keptAt: string | undefined, wordsOf = digWordsOf): Readonly<{ question: string | null; editing: boolean; answers: ReadonlyMap<string, Given>; each: boolean }> {
+  const held = keptAt === undefined ? null : wordsOf(keptAt);
   const answers = new Map<string, Given>();
   for (const one of Array.isArray(held?.answers) ? held.answers as unknown[] : []) {
     if (!Array.isArray(one)) continue;
@@ -142,6 +142,18 @@ export function V4DigBrief(props: Readonly<{
   useEffect(() => {
     if (keptAt !== undefined) keepDigWords(keptAt, { question, editing, answers: [...answers], each: perCandidate });
   }, [keptAt, question, editing, answers, perCandidate]);
+  // What the tab kept of this box came only after it was opened again: what the person has given since stays, and the rest comes back.
+  const late = useDigKeptLate();
+  const lateSeen = useRef(late);
+  useEffect(() => {
+    if (lateSeen.current === late) return;
+    lateSeen.current = late;
+    const held = givenKept(keptAt, digWordsLate);
+    setQuestion((now) => now ?? held.question);
+    setEditing((now) => now || held.editing);
+    setAnswers((now) => new Map([...held.answers, ...now]));
+    if (held.each) setPerCandidateAt((now) => now ?? place);
+  }, [late, keptAt, place]);
   const setPerCandidate = (on: boolean): void => setPerCandidateAt(on ? place : null);
   // The wider dig goes only with the note that tells its debaters what each path argues, and is offered only with its own share known:
   // never one path's share for it, and never none.

@@ -24,9 +24,10 @@ import {
 } from "../../apps/ui/lib/v4/tabKept.js";
 import { announceSessionChange, installSessionChangeReceiver, SESSION_CHANGE_CHANNEL } from "../../apps/ui/components/support/sessionChange.js";
 import { endSession } from "../../apps/ui/lib/endSession.js";
+import { bringDigKeptBack, digKeptBack, digWordsOf, dropDigKept, keepDigWords, openDigKept, resetDigKept, writeDigKept } from "../../apps/ui/lib/v4/digKept.js";
 
 const WORDS = "Should my own clinic close its night ward?";
-const BOX = { kept: [["box|run|path", { words: { question: "My private worry" } }]] };
+const BOX = { kept: [["box|run|path", { tried: { id: "try-1", at: 1 }, at: 1, open: false, briefs: [], words: { question: "My private worry" } }]] };
 const item = (): string | null => window.sessionStorage.getItem(TAB_KEPT_ITEM);
 const settle = async (): Promise<void> => { for (let turn = 0; turn < 40; turn += 1) await Promise.resolve(); };
 /** The same tab, its page loaded anew. */
@@ -40,6 +41,7 @@ beforeEach(() => {
   session.reads = 0;
   session.hold = null;
   resetTabKept();
+  resetDigKept();
   window.sessionStorage.clear();
   window.localStorage.clear();
 });
@@ -112,6 +114,119 @@ describe("what a tab keeps comes back after a reload", () => {
     await settle();
     expect(wordsKeptInTab(key)).toBe(WORDS);
     full.mockRestore();
+  });
+});
+
+describe("the server cannot say for a while who is signed in, as the page loads", () => {
+  const [FIRST, SECOND] = ["box|run|first", "box|run|second"];
+  /** Maria's first box in the tab; the page loads anew and goes on without an answer; a second box is opened and written in. */
+  async function goesOnWithoutAnswer(): Promise<string> {
+    const key = keepWordsInTab(WORDS);
+    openDigKept(FIRST);
+    keepDigWords(FIRST, { question: "My private worry" });
+    writeDigKept();
+    await settle();
+    expect(item()).toContain("My private worry");
+    vi.useFakeTimers();
+    session.who = "UNREAD";
+    resetTabKept();
+    resetDigKept();
+    bringDigKeptBack();
+    expect(digKeptBack()).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(4_100);
+    expect(digKeptBack()).toBeNull();
+    openDigKept(SECOND);
+    keepDigWords(SECOND, { question: "My second worry" });
+    await vi.advanceTimersByTimeAsync(400);
+    // The first is where it was, the second in memory: neither is shown to be anyone's yet.
+    expect(digWordsOf(FIRST)).toBeNull();
+    expect(item()).toContain("My private worry");
+    expect(item()).not.toContain("My second worry");
+    return key;
+  }
+
+  it("the same person after all: both boxes are there, in the page and in the tab, and the question's words too", async () => {
+    const key = await goesOnWithoutAnswer();
+    session.who = "maria";
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(digWordsOf(FIRST)).toEqual({ question: "My private worry" });
+    expect(digWordsOf(SECOND)).toEqual({ question: "My second worry" });
+    expect(wordsKeptInTab(key)).toBe(WORDS);
+    for (const text of [WORDS, "My private worry", "My second worry"]) expect(item()).toContain(text);
+  });
+
+  it("another person: the first one's box and words go unseen, and what was written since is the other's own", async () => {
+    const key = await goesOnWithoutAnswer();
+    session.who = "ion";
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(digWordsOf(FIRST)).toBeNull();
+    expect(wordsKeptInTab(key)).toBeNull();
+    expect(JSON.parse(item()!)).toMatchObject({ owner: "ion" });
+    expect(item()).toContain("My second worry");
+    for (const text of [WORDS, "My private worry"]) expect(item()).not.toContain(text);
+  });
+
+  it("no one: nothing of it is left in the tab, and nothing is written", async () => {
+    await goesOnWithoutAnswer();
+    session.who = null;
+    await vi.advanceTimersByTimeAsync(10_000);
+    keepDigWords(SECOND, { question: "Another" });
+    await vi.advanceTimersByTimeAsync(400);
+    expect(digWordsOf(FIRST)).toBeNull();
+    expect(item()).toBeNull();
+  });
+
+  it("the same box opened again meanwhile: what was written since stays, the rest comes back; a box whose dig started meanwhile does not", async () => {
+    await goesOnWithoutAnswer();
+    openDigKept(FIRST);
+    keepDigWords(FIRST, { question: null, editing: false, answers: [["When?", { answer: "In winter", other: false }]] });
+    session.who = "maria";
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(digWordsOf(FIRST)).toEqual({ question: "My private worry", editing: false, answers: [["When?", { answer: "In winter", other: false }]] });
+    vi.useRealTimers();
+    resetTabKept();
+    resetDigKept();
+    window.sessionStorage.clear();
+    session.who = "maria";
+    await goesOnWithoutAnswer();
+    openDigKept(FIRST);
+    dropDigKept(FIRST);
+    session.who = "maria";
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(digWordsOf(FIRST)).toBeNull();
+    expect(item()).not.toContain("My private worry");
+  });
+
+  it("the answer is slow, not missing: the page goes on after 4 seconds all the same, and both boxes are there once it comes", async () => {
+    await keepBoth();
+    vi.useFakeTimers();
+    let answer = (): void => undefined;
+    session.hold = new Promise((resolve) => { answer = resolve; });
+    resetTabKept();
+    resetDigKept();
+    bringDigKeptBack();
+    await vi.advanceTimersByTimeAsync(3_900);
+    expect(digKeptBack()).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(digKeptBack()).toBeNull();
+    openDigKept(SECOND);
+    keepDigWords(SECOND, { question: "My second worry" });
+    await vi.advanceTimersByTimeAsync(20_000);
+    answer();
+    await vi.advanceTimersByTimeAsync(0);
+    for (const text of ["My private worry", "My second worry"]) expect(item()).toContain(text);
+  });
+
+  it("it stops asking after a while, and asks again with the next thing it keeps", async () => {
+    await goesOnWithoutAnswer();
+    await vi.advanceTimersByTimeAsync(300_000);
+    const before = session.reads;
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(session.reads).toBe(before);
+    session.who = "maria";
+    keepDigWords(SECOND, { question: "My second worry, longer" });
+    await vi.advanceTimersByTimeAsync(400);
+    for (const text of ["My private worry", "My second worry, longer"]) expect(item()).toContain(text);
   });
 });
 
@@ -197,11 +312,138 @@ describe("a sign-out empties it, for good", () => {
 
   it("the server cannot say who is signed in after the message: it is let go, not kept on a guess", async () => {
     await keepBoth();
+    vi.useFakeTimers();
+    const told = vi.fn();
+    const stop = onTabForgotten(told);
     session.who = "UNREAD";
     announceSessionChange();
     await settle();
     expect(item()).toBeNull();
+    // A read that failed for a moment loses nothing.
+    await vi.advanceTimersByTimeAsync(500);
+    expect(told).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(told).toHaveBeenCalledTimes(1);
+    expect(item()).toBeNull();
     expect(boxesKeptInTab()).toBeNull();
+    stop();
+  });
+
+  it("two changes heard one right after the other, the same person still there: nothing is lost", async () => {
+    const key = await keepBoth();
+    resetTabKept();
+    announceSessionChange();
+    announceSessionChange();
+    await settle();
+    expect(wordsKeptInTab(key)).toBe(WORDS);
+    expect(item()).toContain("My private worry");
+  });
+});
+
+describe("what is on screen, for a person who is gone", () => {
+  let told: ReturnType<typeof vi.fn<() => void>>;
+  let stop = (): void => undefined;
+  beforeEach(() => {
+    told = vi.fn<() => void>();
+    stop = onTabForgotten(told);
+  });
+  afterEach(() => { stop(); });
+  const change = async (who: string | null): Promise<void> => {
+    session.who = who;
+    announceSessionChange();
+    await settle();
+  };
+
+  it("one open tab, several people one after another: the page is told each time one of them is gone, never when one comes", async () => {
+    await keepBoth();
+    await change(null);
+    expect(told).toHaveBeenCalledTimes(1);
+    for (const [who, times] of [["ion", 1], ["ion", 1], [null, 2], [null, 2], ["maria", 2], ["ion", 3], [null, 4]] as const) {
+      await change(who);
+      expect(told, String(who)).toHaveBeenCalledTimes(times);
+      keepWordsInTab("Typed since?");
+      await settle();
+      expect(item()).toBeNull();
+    }
+  });
+
+  it("a page that kept nothing is told as well, once the person it was for is gone; a visitor's page is not when someone signs in", async () => {
+    await tabKeptReady();
+    await change(null);
+    expect(told).toHaveBeenCalledTimes(1);
+    resetTabKept();
+    await tabKeptReady();
+    await change("ion");
+    expect(told).toHaveBeenCalledTimes(1);
+    await change(null);
+    expect(told).toHaveBeenCalledTimes(2);
+  });
+
+  it("brought back whole by the browser after a sign-out on a later page: nothing is written into the tab again, and the page is told", async () => {
+    for (const who of [null, "ion"]) {
+      session.who = "maria";
+      resetTabKept();
+      told.mockClear();
+      await keepBoth();
+      const uninstall = installSessionChangeReceiver();
+      window.sessionStorage.clear();
+      session.who = who;
+      window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+      keepBoxesInTab(BOX);
+      expect(item()).toBeNull();
+      await settle();
+      expect(item(), String(who)).toBeNull();
+      expect(told, String(who)).toHaveBeenCalledTimes(1);
+      uninstall();
+    }
+  });
+
+  it("brought back for the same person, also while the server cannot be asked: nothing is lost and nothing is let go", async () => {
+    const key = await keepBoth();
+    vi.useFakeTimers();
+    const uninstall = installSessionChangeReceiver();
+    session.who = "UNREAD";
+    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    keepWordsInTab("Typed since?");
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(told).not.toHaveBeenCalled();
+    expect(item()).not.toContain("Typed since?");
+    session.who = "maria";
+    await vi.advanceTimersByTimeAsync(30_000);
+    for (const text of [WORDS, "My private worry", "Typed since?"]) expect(item()).toContain(text);
+    expect(wordsKeptInTab(key)).toBe(WORDS);
+    expect(told).not.toHaveBeenCalled();
+    uninstall();
+  });
+
+  it("brought back after a later page of the same tab kept a box of its own: both stay", async () => {
+    openDigKept("box|run|here");
+    keepDigWords("box|run|here", { question: "Of this page" });
+    bringDigKeptBack();
+    writeDigKept();
+    await settle();
+    const uninstall = installSessionChangeReceiver();
+    const mine = JSON.parse(item()!) as { boxes: { kept: unknown[] } };
+    const later = ["box|run|later", { tried: { id: "try-2", at: 2 }, at: 2, open: true, briefs: [], words: { question: "Of the later page" } }];
+    window.sessionStorage.setItem(TAB_KEPT_ITEM, JSON.stringify({ ...mine, boxes: { kept: [...mine.boxes.kept, later] } }));
+    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    keepDigWords("box|run|here", { question: "Of this page, longer" });
+    await settle();
+    writeDigKept();
+    for (const text of ["Of this page, longer", "Of the later page"]) expect(item()).toContain(text);
+    uninstall();
+  });
+
+  it("a visitor's page brought back: nothing is asked and nothing let go", async () => {
+    session.who = null;
+    await tabKeptReady();
+    const reads = session.reads;
+    const uninstall = installSessionChangeReceiver();
+    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    await settle();
+    expect(session.reads).toBe(reads);
+    expect(told).not.toHaveBeenCalled();
+    uninstall();
   });
 });
 

@@ -6,21 +6,31 @@ import { contractClient } from "../contractClient.js";
  * the tab's history entries, askHistory.ts) and what they see and write in a dig's box before they start it (digKept.ts). It is one item of
  * the tab's own storage, the only one the V4 pages have: other tabs and sites cannot read it, and it goes when the tab closes.
  *  - It is the person's: the item says whose it is, and nothing of it is shown before the server has said who is signed in. For anyone
- *    else, or nobody, it is emptied.
+ *    else, or nobody, it is emptied. While the server cannot say, the item stays as it is and what the page adds stays in memory; the two
+ *    are put together once it can.
  *  - A sign-out empties it, here and in every tab that hears of it, whatever page that tab shows; nothing is kept again until the page is
  *    loaded anew. No older place of the tab still holds any of it, because the history entries carry only a key.
+ *  - The page on screen lets go of what it shows, too, whenever the person it was for is gone (onTabForgotten), however often that happens
+ *    in one open tab, and also when the browser brings a page back as it was left.
  */
 
 /** The one item, in this tab's sessionStorage. */
 export const TAB_KEPT_ITEM = "debateai.v4.kept";
 /** The questions' words kept at once, the newest. */
 const WORDS_MAX = 20;
-/** Whether anyone is signed in could not be read (the network, a server starting): it is read again after each of these. */
-const READ_AGAIN_MS: readonly number[] = [1_000, 3_000];
+/** Whether anyone is signed in could not be read (the network, a server starting): it is read again after each of these; the last repeats. */
+const READ_AGAIN_MS: readonly number[] = [1_000, 3_000, 5_000, 10_000, 20_000, 30_000];
+/** A page does not wait longer than this for the answer, slow or failed: it goes on, and what the tab keeps joins it when the answer comes. */
+const PAGE_WAITS_MS = 4_000;
+/** Reads before a page stops asking; the next thing it keeps asks again. */
+const PAGE_READS = READ_AGAIN_MS.length + 1;
+/** Reads after a change of session was heard, before what is held is let go. */
+const CHANGE_READS = 3;
 
 type Json = Readonly<Record<string, unknown>>;
 type Words = Readonly<Record<string, string>>;
 
+/** Whose this page is, as the server last said; also after a sign-out, when nothing is written any more. */
 let owner: string | null = null;
 let words: Words = {};
 let boxes: Json | null = null;
@@ -29,12 +39,23 @@ let closed = false;
 /** A change of session was heard and who is signed in is being read: nothing is written meanwhile. */
 let paused = false;
 let known = false;
+/** What the item held is in this page's memory, which is from then on the newer of the two. */
+let joined = false;
 /** The server said no one is signed in: nothing is written (signing in loads a page anew). */
 let nobody = false;
 let opening: Promise<void> | null = null;
 /** One more on every change of session heard, so that an answer read before it decides nothing. */
 let life = 0;
+/** The item's text while a change of session is looked into and the item itself is out of the tab. */
+let aside: string | null = null;
+/** After a sign-out, the server could not say who is there now: the next one no longer there may have used this page. */
+let unsure = false;
+/** The page is being loaded anew because its person is gone: nothing asks them whether to leave. */
+let afresh = false;
 const forgotten = new Set<() => void>();
+/** How the boxes the tab kept join those already in this page's memory (digKept.ts); null: no page has any. */
+let joinBoxes: ((part: Json, newer: boolean) => Json | null) | null = null;
+let forgetBoxes: (() => void) | null = null;
 
 const recordOf = (value: unknown): Json | null => (value !== null && typeof value === "object" && !Array.isArray(value) ? value as Json : null);
 const store = (): Storage | null => {
@@ -76,13 +97,9 @@ function write(): void {
   put(Object.keys(words).length === 0 && boxes === null ? null : JSON.stringify({ v: 1, owner, words, ...(boxes === null ? {} : { boxes }) }));
 }
 function writeOnceKnown(): void {
-  if (owner !== null || closed || nobody) {
-    write();
-    return;
-  }
+  if (owner !== null || closed || nobody) write();
   // Not read yet, or it could not be read before: `open` writes what is held once it knows.
-  known = false;
-  void tabKeptReady();
+  else void readOwner();
 }
 
 /** The signed-in person's id; NOBODY: the server says no one is; UNKNOWN: it could not be read. */
@@ -95,15 +112,37 @@ async function whoIsSignedIn(): Promise<Readonly<{ id: string }> | "NOBODY" | "U
   }
 }
 
+/** The same, read again while it could not be read, at most `reads` times or until another change is heard. */
+async function askWho(mine: number, reads: number): ReturnType<typeof whoIsSignedIn> {
+  for (let failed = 1; ; failed += 1) {
+    const who = await whoIsSignedIn();
+    if (who !== "UNKNOWN" || mine !== life) return who;
+    if (failed >= reads) return who;
+    await new Promise((resolve) => { setTimeout(resolve, READ_AGAIN_MS[Math.min(failed, READ_AGAIN_MS.length) - 1]); });
+    if (mine !== life) return "UNKNOWN";
+  }
+}
+
+/**
+ * What the item held, put together with what this page has added since: nothing of either is lost. Once this page has had the item in its
+ * memory, that is the newer of the two, and only what a later page of the tab added is taken.
+ */
+function takeBack(held: NonNullable<ReturnType<typeof heldIn>>): void {
+  words = Object.fromEntries(Object.entries({ ...held.words, ...words }).slice(-WORDS_MAX));
+  if (held.boxes !== null) boxes = joinBoxes === null ? boxes ?? held.boxes : joinBoxes(held.boxes, joined);
+  joined = true;
+}
+
 async function open(): Promise<void> {
   const mine = life;
-  let who = await whoIsSignedIn();
-  for (const pause of READ_AGAIN_MS) {
-    if (who !== "UNKNOWN" || mine !== life) break;
-    await new Promise((resolve) => { setTimeout(resolve, pause); });
-    who = await whoIsSignedIn();
-  }
-  if (mine !== life || closed || who === "UNKNOWN") return;
+  const who = await askWho(mine, PAGE_READS);
+  // Told meanwhile by the page's own read (tabIsOf), or no longer the question.
+  if (mine !== life || closed || owner !== null || who === "UNKNOWN") return;
+  belongsTo(who);
+}
+
+/** What the tab keeps, now that the server has said who is signed in. */
+function belongsTo(who: Readonly<{ id: string }> | "NOBODY"): void {
   const held = heldIn(stored());
   if (who === "NOBODY" || (held !== null && held.owner !== who.id)) put(null);
   if (who === "NOBODY") {
@@ -111,11 +150,35 @@ async function open(): Promise<void> {
     return;
   }
   owner = who.id;
-  if (held?.owner === who.id) {
-    words = { ...held.words, ...words };
-    boxes ??= held.boxes;
-  }
+  if (held?.owner === who.id) takeBack(held);
+  joined = true;
   write();
+}
+
+function readOwner(): Promise<void> {
+  const mine = life;
+  opening ??= new Promise((resolve) => {
+    const goOn = (): void => {
+      if (mine === life) known = true;
+      resolve();
+    };
+    const waited = setTimeout(goOn, PAGE_WAITS_MS);
+    void open().finally(() => {
+      clearTimeout(waited);
+      if (mine === life) opening = null;
+      goOn();
+    });
+  });
+  return opening;
+}
+
+/** A page's own read of the session said who is signed in: whose page this is, with no read of its own. */
+export function tabIsOf(session: Readonly<{ asker_id?: unknown }> | null | undefined): void {
+  const id = session?.asker_id;
+  if (typeof window === "undefined" || typeof id !== "string" || owner !== null || paused) return;
+  known = true;
+  if (closed) owner = id;
+  else belongsTo({ id });
 }
 
 /** Whether the tab's item is there at all: with none, a page has nothing to wait for. */
@@ -123,16 +186,12 @@ export function tabKeepsAnything(): boolean {
   return stored() !== null;
 }
 
-/** Resolves once this tab knows whose what it keeps is, and has it back; null: it already does. Nothing of it is there to read before. */
+/**
+ * Resolves once this tab knows whose what it keeps is, and has it back, or once the page has waited long enough for that; null: nothing to
+ * wait for. Nothing of it is there to read before.
+ */
 export function tabKeptReady(): Promise<void> | null {
-  if (known || typeof window === "undefined") return null;
-  const mine = life;
-  opening ??= open().finally(() => {
-    if (mine !== life) return;
-    opening = null;
-    known = true;
-  });
-  return opening;
+  return known || typeof window === "undefined" ? null : readOwner();
 }
 
 /** The words of a question, kept under a key; the same words have one key. */
@@ -157,22 +216,65 @@ export function boxesKeptInTab(): Json | null {
   return boxes;
 }
 
-function forget(): void {
+/** `next`: who is signed in now, whose page this is from here on. */
+function forget(next: string | null): void {
   life += 1;
   closed = true;
   paused = false;
   known = true;
+  nobody = false;
   opening = null;
-  owner = null;
+  owner = next;
+  aside = null;
   words = {};
   boxes = null;
   put(null);
+  forgetBoxes?.();
   for (const listener of [...forgotten]) listener();
 }
 
 /** The person signed out on this page. */
 export function tabSignedOut(): void {
-  if (typeof window !== "undefined") forget();
+  if (typeof window !== "undefined") forget(null);
+}
+
+/** Who is signed in is read anew: the same person keeps everything; anyone else, or nobody, finds nothing of theirs. */
+function lookAnew(reads: number): void {
+  const before = owner ?? heldIn(aside)?.owner ?? null;
+  life += 1;
+  const mine = life;
+  opening = null;
+  known = closed;
+  nobody = false;
+  // Nothing kept, and no page on screen that is anyone's: nothing to decide.
+  if (before === null && forgotten.size === 0) return;
+  known = false;
+  owner = before;
+  paused = true;
+  void askWho(mine, reads).then((who) => {
+    if (mine !== life) return;
+    const id = typeof who === "string" ? null : who.id;
+    if (closed && before === null && who === "NOBODY" && !unsure) {
+      // Emptied before, and no one has been here since.
+      paused = false;
+      known = true;
+      return;
+    }
+    unsure = who === "UNKNOWN";
+    if (id === null || (before !== null && id !== before)) {
+      forget(id);
+      return;
+    }
+    const held = heldIn(aside ?? stored());
+    aside = null;
+    paused = false;
+    known = true;
+    owner = id;
+    if (closed) return;
+    if (held?.owner === id) takeBack(held);
+    joined = true;
+    write();
+  });
 }
 
 /**
@@ -180,34 +282,43 @@ export function tabSignedOut(): void {
  * item is taken out at once, and put back only when the server says the same person is still signed in.
  */
 export function tabSessionChanged(): void {
-  if (typeof window === "undefined" || closed) return;
-  const text = stored();
-  const before = owner ?? heldIn(text)?.owner ?? null;
-  life += 1;
-  const mine = life;
-  opening = null;
-  known = false;
-  nobody = false;
-  if (before === null) return;
-  owner = before;
-  paused = true;
-  put(null);
-  void whoIsSignedIn().then((who) => {
-    if (mine !== life) return;
-    if (typeof who === "string" || who.id !== before) {
-      forget();
-      return;
-    }
-    paused = false;
-    const held = heldIn(text);
-    words = { ...held?.words, ...words };
-    boxes ??= held?.boxes ?? null;
-    known = true;
-    write();
-  });
+  if (typeof window === "undefined") return;
+  if (!closed) {
+    aside = stored() ?? aside;
+    put(null);
+  }
+  lookAnew(CHANGE_READS);
 }
 
-/** Told when what this tab kept went because the person did, so a page that shows it lets it go too. */
+/**
+ * The browser brought this page back as it was left, or woke it: it may have missed a sign-out, so nothing is written before the server has
+ * said who is signed in, however long that takes. A page that was no one's has nothing to let go.
+ */
+export function tabWoke(): void {
+  if (typeof window === "undefined" || owner === null) return;
+  lookAnew(Number.POSITIVE_INFINITY);
+}
+
+/** The page is loaded anew because its person is gone: the surest way for a page to let go of everything it shows. */
+export function startPageAfresh(): void {
+  afresh = true;
+  window.location.reload();
+}
+/** Whether the page is on its way to that: a question about leaving would keep it, and what it shows, on screen. */
+export function pageStartsAfresh(): boolean {
+  return afresh;
+}
+
+/**
+ * digKept.ts says how the boxes the tab kept join the ones in this page's memory, and answers what the item holds from then on. `newer`: this
+ * page has had them before, so its own are the newer. `forgetThem`: the person is gone, and so are the boxes in memory.
+ */
+export function joinBoxesWith(join: (part: Json, newer: boolean) => Json | null, forgetThem: () => void): void {
+  joinBoxes = join;
+  forgetBoxes = forgetThem;
+}
+
+/** For a page that shows what is a person's: told when that person is gone, so that it lets go of it too. */
 export function onTabForgotten(listener: () => void): () => void {
   forgotten.add(listener);
   return () => { forgotten.delete(listener); };
@@ -224,4 +335,8 @@ export function resetTabKept(): void {
   known = false;
   nobody = false;
   opening = null;
+  aside = null;
+  joined = false;
+  unsure = false;
+  afresh = false;
 }

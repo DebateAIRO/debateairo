@@ -2,7 +2,7 @@ import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DIG_UNDO_MS, resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
 import { digBoxKey, digTryOf, resetDigKept } from "../../apps/ui/lib/v4/digKept.js";
-import { TAB_KEPT_ITEM, resetTabKept } from "../../apps/ui/lib/v4/tabKept.js";
+import { TAB_KEPT_ITEM, pageStartsAfresh, resetTabKept } from "../../apps/ui/lib/v4/tabKept.js";
 import { announceSessionChange } from "../../apps/ui/components/support/sessionChange.js";
 import { endSession } from "../../apps/ui/lib/endSession.js";
 import { beforeStartServer, type BeforeStartServer } from "../support/before-start-server.js";
@@ -179,6 +179,55 @@ describe("a reload with a dig's box open", () => {
     expect(digTryOf(digBoxKey(runId, "path:n-smr"))).toEqual(tried);
   });
 
+  it("the server cannot say for a while who is signed in, and the person opens another box: both boxes are kept, with their briefs", async () => {
+    await open();
+    await openBox();
+    await click(box()!.querySelector<HTMLButtonElement>("[data-dig-brief-edit-open]")!);
+    await typeInto(box()!.querySelector<HTMLTextAreaElement>("[data-dig-brief-edit]")!, "Which storage covers a cold week?");
+    const reads = site.client.readSession;
+    site.client = { ...site.client, readSession: async () => { throw new TypeError("offline"); } };
+    await leave();
+    await mountMap(1600, runId, null, "background", null, undefined, { reload: true });
+    await advance(5_000);
+    await openPath(PATHS.renew);
+    await openBox();
+    expect(asked()).toBe(2);
+    await click(box()!.querySelector<HTMLButtonElement>("[data-dig-brief-edit-open]")!);
+    await typeInto(box()!.querySelector<HTMLTextAreaElement>("[data-dig-brief-edit]")!, "What does a new grid cost?");
+    await advance(400);
+    site.client = { ...site.client, readSession: reads };
+    await advance(10_000);
+    // Nothing opened or changed under the person's hands.
+    expect(box()!.querySelector<HTMLTextAreaElement>("[data-dig-brief-edit]")!.value).toBe("What does a new grid cost?");
+    for (const text of ["Which storage covers a cold week?", "What does a new grid cost?"]) expect(tab()).toContain(text);
+    await openPath(PATHS.smr);
+    if (box() === null) await openBox();
+    expect(box()!.querySelector<HTMLTextAreaElement>("[data-dig-brief-edit]")!.value).toBe("Which storage covers a cold week?");
+    expect(asked()).toBe(2);
+  });
+
+  it("the same, and the person opens the very same box again: its words come back into it, and what they gave since stays", async () => {
+    await open();
+    await openBox();
+    await click(box()!.querySelector<HTMLButtonElement>("[data-dig-brief-edit-open]")!);
+    await typeInto(box()!.querySelector<HTMLTextAreaElement>("[data-dig-brief-edit]")!, "Which storage covers a cold week?");
+    const reads = site.client.readSession;
+    site.client = { ...site.client, readSession: async () => { throw new TypeError("offline"); } };
+    await leave();
+    await mountMap(PHONE, runId, null, "background", null, undefined, { reload: true });
+    await advance(5_000);
+    if (box() === null) await openBox();
+    await click(answer("A winter week"));
+    site.client = { ...site.client, readSession: reads };
+    await advance(10_000);
+    expect(box()!.querySelector<HTMLTextAreaElement>("[data-dig-brief-edit]")!.value).toBe("Which storage covers a cold week?");
+    expect(answer("A winter week").checked).toBe(true);
+    await advance(400);
+    await reload();
+    expect(box()!.querySelector<HTMLTextAreaElement>("[data-dig-brief-edit]")!.value).toBe("Which storage covers a cold week?");
+    expect(answer("A winter week").checked).toBe(true);
+  });
+
   it("nothing kept in this tab: the brief is asked for at once, also while who is signed in cannot be read", async () => {
     site.client = { ...site.client, readSession: () => new Promise(() => undefined) };
     await open();
@@ -271,11 +320,30 @@ describe("whose the box is", () => {
     }
   });
 
+  const asksBeforeLeaving = (): boolean => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+
+  it("signed out in another tab: a page with the person's debate on it is loaded anew, whatever stands on it, and nothing asks to stay", async () => {
+    runId = await mountMap(1600, crypto.randomUUID(), "n-smr");
+    await click(buttonsNamed(CATALOG["v4.suggest.ownView"]!, panel())[0]!);
+    await typeInto(panel().querySelector<HTMLTextAreaElement>(".m4SugEditor textarea")!, "Not added yet.");
+    expect(asksBeforeLeaving()).toBe(true);
+    // The same person still there: the page stays as it is.
+    await act(async () => { announceSessionChange(); });
+    await turns();
+    expect(pageStartsAfresh()).toBe(false);
+    signedIn(ion);
+    await act(async () => { announceSessionChange(); });
+    await turns();
+    expect(pageStartsAfresh()).toBe(true);
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
   it("signed out in another tab with the box still on screen: it has no try any more, and nothing typed in it is kept again", async () => {
     await openAndWrite();
     signedIn(null);
     await act(async () => { announceSessionChange(); });
     await turns();
+    expect(pageStartsAfresh()).toBe(true);
     expect(digTryOf(digBoxKey(runId, "path:n-smr"))).toBeNull();
     await typeInto(box()!.querySelector<HTMLTextAreaElement>("[data-dig-brief-edit]")!, `${WORRY}, and more`);
     await act(async () => { window.dispatchEvent(new Event("beforeunload")); });
@@ -295,6 +363,30 @@ describe("a reload with picks put together for a dig", () => {
     expect(titles()).toEqual(before);
     expect(page().textContent).toContain("People forget the grid.");
     expect(server.asked("COMBINE")).toBe(1);
+  });
+
+  it("the server cannot say for a while who is signed in, and the person picks again: the picks of before join the new one, and nothing is combined again", async () => {
+    await putTogether();
+    await advance(400);
+    const reads = site.client.readSession;
+    site.client = { ...site.client, readSession: async () => { throw new TypeError("offline"); } };
+    await leave();
+    await mountMap(1600, runId, null, "background", null, undefined, { reload: true });
+    await advance(5_000);
+    const own = (): boolean => page().textContent!.includes("People forget the grid.");
+    expect(own()).toBe(false);
+    await openPath(PATHS.renew);
+    await click(buttonsNamed(CATALOG["v4.suggest.ownView"]!, panel())[0]!);
+    await typeInto(panel().querySelector<HTMLTextAreaElement>(".m4SugEditor textarea")!, "Dams age as well.");
+    await click(buttonsNamed(CATALOG["v4.suggest.ownViewAdd"]!, panel())[0]!);
+    site.client = { ...site.client, readSession: reads };
+    await advance(10_000);
+    expect(own()).toBe(true);
+    expect(titles().join(" ")).toContain(COMBINED);
+    expect(rows()).toHaveLength(3);
+    expect(server.asked("COMBINE")).toBe(1);
+    await advance(400);
+    for (const text of ["People forget the grid.", "Dams age as well.", COMBINED]) expect(tab()).toContain(text);
   });
 
   it("another person signs in from another tab while the map stays open: nothing of the first one's picks is written under their id", async () => {

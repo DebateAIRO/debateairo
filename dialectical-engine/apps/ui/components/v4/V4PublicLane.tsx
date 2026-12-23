@@ -34,7 +34,7 @@ import type { DigBriefChoice, DigMode, ReadingLevel } from "@/lib/v4/types";
 import { V4DigBrief } from "@/components/v4/V4DigBrief";
 import { V4TypedTextNote, type TypedNote } from "@/components/v4/V4TypedTextNote";
 import type { DigBriefWide } from "@/lib/v4/digBriefWide";
-import { closeDigKept, digBoxKey, digWordsOf, keepDigWords, reopenedDigBox, reopensDigBox, useDigKeptVersion } from "@/lib/v4/digKept";
+import { closeDigKept, digBoxKey, digWordsLate, digWordsOf, keepDigWords, reopenedDigBox, reopensDigBox, useDigKeptLate, useDigKeptVersion } from "@/lib/v4/digKept";
 import { useDigKept } from "@/lib/v4/useDigKept";
 import { useDigClickCheck } from "@/lib/v4/useDigClickCheck";
 import { V4PublicDigCalls } from "./V4Calls";
@@ -375,6 +375,28 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
     setKeepPrivate(held.keepPrivate === true && copy === null);
     setOpen(true);
   }, [keptAt, keptVersion, chipsHere, copy, offersPrivate]);
+  // It came only after the box was opened again: what the person has given since stays, and the rest comes back.
+  const late = useDigKeptLate();
+  const lateSeen = useRef(late);
+  useEffect(() => {
+    if (lateSeen.current === late || chipsHere === null) return;
+    lateSeen.current = late;
+    const held = keptAt === undefined ? null : digWordsLate(keptAt);
+    if (held === null) return;
+    const texts = Array.isArray(held.views) ? held.views.filter((text): text is string => typeof text === "string" && text.trim().length > 0) : [];
+    const first = nextView.current;
+    nextView.current += texts.length;
+    setViews((now) => {
+      const fresh = texts.map((text, at) => ({ id: first + at, text })).filter((one) => !now.some((view) => view.text === one.text));
+      return fresh.length === 0 ? now : [...now.filter((view) => view.text.trim().length > 0), ...fresh];
+    });
+    if (Array.isArray(held.chosen)) {
+      const back = chipsHere.map((chip) => chip.suggestion).filter((one) => (held.chosen as unknown[]).includes(one.suggestion_id));
+      setChosen((now) => [...now, ...back.filter((one) => !now.some((mine) => mine.suggestion_id === one.suggestion_id))]);
+    }
+    if (held.writing === true) setWriting(true);
+    if (held.keepPrivate === true && copy === null && offersPrivate) setKeepPrivate(true);
+  }, [late, keptAt, chipsHere, copy, offersPrivate]);
   useEffect(() => {
     if (keptAt !== undefined && open) keepDigWords(keptAt, { views: views.map((view) => view.text), chosen: chosen.map((one) => one.suggestion_id), writing, mode, keepPrivate });
   }, [keptAt, open, views, chosen, writing, mode, keepPrivate]);

@@ -192,7 +192,8 @@ export async function beforeStartServer(options: Readonly<{
         privateCopy: { offered: true, digOfRun: async () => null, isUnderReview: async () => false, readPublicDebate: async () => digs.publicDebate,
           copies: { readOwnCopy: async () => null, checkDig: async () => ({ outcome: "ALLOWED", digLevel: 1 }) } } }) }),
     sessions: { ...testSessionApplication(identities), readSensitiveDataConsent: async () => account.consents ? "given" as const : "withdrawn" as const },
-    askRoom: { readPersonPool: async () => ({ empty: !account.room, funding: null }) },
+    // A public debate's page asks the room for more than this one answer; its tests need none.
+    ...(digs?.publicDebate === undefined ? { askRoom: { readPersonPool: async () => ({ empty: !account.room, funding: null }) } } : {}),
     allowedOrigin: TEST_APP_ORIGIN, startStep: step, startStepKey: key, admissionView: async () => view, savedQuestions, askClarify,
     activeAccountOf: async (ownerRef: string) => owners.get(ownerRef) ?? null
   } as never);

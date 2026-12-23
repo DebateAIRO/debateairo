@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { pageStartsAfresh } from "./tabKept.js";
 
 /*
  * V4 screen review, 3 Nov (dig-f23, journey-d4 A): words the person typed are never lost without a question.
@@ -50,7 +51,7 @@ export function useLeaveSiteGuard(unsaved: () => boolean, disarmed?: Readonly<{ 
   });
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent): void => {
-      if (disarmed?.current === true || !unsavedRef.current()) return;
+      if (disarmed?.current === true || pageStartsAfresh() || !unsavedRef.current()) return;
       event.preventDefault();
       // Older browsers ask only when returnValue is set; every browser shows its own words.
       event.returnValue = "";

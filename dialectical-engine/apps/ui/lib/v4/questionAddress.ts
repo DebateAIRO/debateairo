@@ -1,6 +1,6 @@
 import { WEB_CONTRACT_LIMITS, WEB_REF_PATTERN } from "@debateai/contract";
 import { uniqueOpenQuestions } from "./mapModel.js";
-import { addPick, EMPTY_DRAFT, openPick, suggestionPick } from "./suggestions.js";
+import { addPick, EMPTY_DRAFT, openPick, ownViewPick, pickRefusal, suggestionPick, type V4PlanTier } from "./suggestions.js";
 import type { V4DigDraft, V4DigPick, V4Map, V4Selection } from "./types.js";
 
 /*
@@ -151,6 +151,28 @@ export function draftWithKept(map: V4Map, kept: unknown, now: V4DigDraft): V4Dig
       .map((fresh) => (fresh.kind === "SUGGESTION" ? { ...fresh, text: pick.text } : fresh));
   });
   return back.length === 0 ? null : { group: back[0]!.group ?? group, picks: back };
+}
+
+/**
+ * The picks made on a page and, after them, those this tab had kept, which came only later: of the same path (a dig's picks are of one), as
+ * many as the plan allows, each once. An own view numbered like a kept one is numbered anew, so neither takes the other's place. Null: the
+ * page's own picks stay as they are.
+ */
+export function draftsTogether(now: V4DigDraft, kept: V4DigDraft | null, planTier: V4PlanTier): V4DigDraft | null {
+  if (kept === null || kept.group !== now.group) return null;
+  const taken = new Set([...now.picks, ...kept.picks].map((pick) => pick.key));
+  const picks = now.picks.map((pick) => {
+    if (pick.kind !== "OWN_VIEW" || !kept.picks.some((one) => one.key === pick.key && one.kind === "OWN_VIEW" && one.text !== pick.text)) return pick;
+    let serial = 1;
+    while (taken.has(ownViewPick(pick.group, pick.text, serial).key)) serial += 1;
+    const anew = ownViewPick(pick.group, pick.text, serial);
+    taken.add(anew.key);
+    return anew;
+  });
+  for (const pick of kept.picks) {
+    if (!picks.some((one) => one.key === pick.key) && pickRefusal({ group: now.group, picks }, now.group, planTier) === null) picks.push(pick);
+  }
+  return { group: now.group, picks };
 }
 
 /**

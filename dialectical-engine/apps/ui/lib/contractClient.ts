@@ -362,8 +362,8 @@ export function isNotFound(failure: unknown): boolean {
 }
 
 /** readSession proves the browser's HttpOnly cookie names a real asker identity. */
-export async function validateSession(client: ContractClient = contractClient): Promise<void> {
-  await client.readSession();
+export async function validateSession(client: ContractClient = contractClient): Promise<Awaited<ReturnType<ContractClient["readSession"]>>> {
+  return client.readSession();
 }
 
 // The maker's script for this page: at once when the browser holds a session, else once the page has loaded.

@@ -1,6 +1,6 @@
 import { contractClient, forgetEndedSession, heldSessionCookie, holdsNoSession } from "../../lib/contractClient.js";
 import { clearPendingExport } from "../../lib/dataExportPending.js";
-import { tabSessionChanged } from "../../lib/v4/tabKept.js";
+import { tabSessionChanged, tabWoke } from "../../lib/v4/tabKept.js";
 import {
   browserSupportConversationStorage,
   clearStoredSupportConversation,
@@ -267,6 +267,7 @@ export function installSessionChangeReceiver(): () => void {
   const wake = () => {
     open();
     generation += 1;
+    tabWoke();
     notifyWake();
   };
   const onPageHide = (event: Event) => {

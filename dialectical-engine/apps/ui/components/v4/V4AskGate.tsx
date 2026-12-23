@@ -7,7 +7,7 @@ import { ContractHttpError } from "@debateai/contract";
 import { contractClient, validateSession } from "@/lib/contractClient";
 import { focusIsLost } from "@/lib/focusGuard";
 import type { MessageCatalog } from "@/lib/i18n/translate";
-import { onTabForgotten } from "@/lib/v4/tabKept";
+import { onTabForgotten, tabIsOf } from "@/lib/v4/tabKept";
 
 /*
  * The ask page's session (owner picks ask-d1 D and ask-f16, 3 Nov 2026). The first frame is the real page — header,
@@ -60,12 +60,15 @@ export function V4AskGate({ catalog, locale, children }: Readonly<{
     let active = true;
     // Inside the promise chain on purpose: a client that throws at once is a failed read (OUT), never a crash.
     void Promise.resolve().then(() => validateSession()).then(
-      async () => {
+      async (read) => {
         if (await ageConfirmationRequired()) {
           window.location.replace(ageConfirmationHref(`${window.location.pathname}${window.location.search}`));
           return;
         }
-        if (active) setSession("IN");
+        if (!active) return;
+        setSession("IN");
+        // Whose page this is, so that it starts afresh once they are gone, whatever they had typed by then.
+        tabIsOf(read);
       },
       (error: unknown) => {
         if (!active) return;

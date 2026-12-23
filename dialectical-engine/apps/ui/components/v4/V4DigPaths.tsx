@@ -13,8 +13,8 @@ import {
 import { EMPTY_DRAFT, pickPointsOf, pickRefusal, type V4PlanTier } from "@/lib/v4/suggestions";
 import type { DigTarget, ReadingLevel, V4DigDraft, V4DigPick, V4Map } from "@/lib/v4/types";
 import { START_PAGE_WAITS } from "@/lib/v4/useStartPaths";
-import { digPicksKey, digWordsOf, dropDigKept, keepDigWords, openDigKept, useDigKeptVersion } from "@/lib/v4/digKept";
-import { draftWithKept } from "@/lib/v4/questionAddress";
+import { digPicksKey, digWordsLate, digWordsOf, dropDigKept, keepDigWords, openDigKept, useDigKeptLate, useDigKeptVersion } from "@/lib/v4/digKept";
+import { draftsTogether, draftWithKept } from "@/lib/v4/questionAddress";
 import { startRefusalLine } from "./V4StartCard";
 import { V4StartCombineBar } from "./V4StartCombineBar";
 import { V4StartList, type StartPlanProps } from "./V4StartRow";
@@ -300,17 +300,25 @@ export function useDigPaths(input: DigPathsInput): DigPaths {
     openDigKept(keptKey);
     keepDigWords(keptKey, { draft: draftRef.current, shaped, apart: [...keptApart], written: [...written.current] });
   };
+  // They may also come late, once the person has picked again: picks of the same path are then put together, and rows shaped since stay.
+  const late = useDigKeptLate();
+  const lateSeen = useRef(late);
   useEffect(() => {
-    if (keptVersion === null || map === null || keptKey === null || broughtBack.current === keptKey) return;
+    if (keptVersion === null || map === null || keptKey === null || (broughtBack.current === keptKey && lateSeen.current === late)) return;
     broughtBack.current = keptKey;
-    const held = digWordsOf(keptKey);
-    const back = held === null ? null : draftWithKept(map, held.draft, draftRef.current);
+    lateSeen.current = late;
+    const before = digWordsLate(keptKey);
+    const held = before ?? digWordsOf(keptKey);
+    const now = draftRef.current;
+    const back = held === null ? null
+      : before !== null && now.picks.length > 0 ? draftsTogether(now, draftWithKept(map, before.draft, EMPTY_DRAFT), planTier) : draftWithKept(map, held.draft, now);
     if (held === null || back === null) return;
+    const { picks } = back;
     for (const [members, words] of Array.isArray(held.written) ? held.written as [string, Written][] : []) written.current.set(members, words);
-    if (Array.isArray(held.apart)) setKeptApart(new Set(held.apart as string[]));
-    if (held.shaped !== null && typeof held.shaped === "object") settle(digPathPlanWithPicks(held.shaped as PathPlan, back.picks));
+    if (Array.isArray(held.apart)) setKeptApart((pairs) => new Set([...pairs, ...held.apart as string[]]));
+    if (held.shaped !== null && typeof held.shaped === "object" && (before === null || shaped === null)) settle(digPathPlanWithPicks(held.shaped as PathPlan, picks));
     commitDraft(back);
-  }, [keptVersion, map, keptKey, draftRef, commitDraft, settle]);
+  }, [keptVersion, late, map, keptKey, draftRef, commitDraft, planTier, settle, shaped]);
   useEffect(() => {
     keptNow.current();
   }, [draft, shaped, keptApart, holding, keptVersion]);

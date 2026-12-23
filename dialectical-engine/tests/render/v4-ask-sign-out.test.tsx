@@ -129,6 +129,35 @@ describe("the question's words after a sign-out", () => {
     });
   }
 
+  it("one tab left open, two people one after another, both signing in and out elsewhere: neither one's question stays on screen", async () => {
+    const elsewhere = async (who: string | null): Promise<void> => {
+      server.who = who;
+      await act(async () => { announceSessionChange(); });
+      await settle();
+    };
+    const type = async (words: string): Promise<void> => {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box(), words);
+        box().dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await settle();
+      expect(box().value).toBe(words);
+    };
+    await mount();
+    // Typed only: no Next, so the tab's storage never had it.
+    await type(Q);
+    await elsewhere(null);
+    expect(everything()).not.toContain(Q);
+    await elsewhere("ion");
+    const his = "Should I leave my own job in May?";
+    await type(his);
+    await elsewhere("ion");
+    expect(box().value).toBe(his);
+    await elsewhere(null);
+    expect(everything()).not.toContain(his);
+    expect(box().value).toBe("");
+  });
+
   it("signed out while the tab showed nothing of the site: a page opened from its history has no words, for no one and for the next person", async () => {
     await toStepTwo();
     await leave();

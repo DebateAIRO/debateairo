@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { DigBriefRequest } from "@debateai/contract";
 import type { DigBriefState } from "./digBrief.js";
-import { boxesKeptInTab, keepBoxesInTab, onTabForgotten, tabKeepsAnything, tabKeptReady } from "./tabKept.js";
+import { boxesKeptInTab, joinBoxesWith, keepBoxesInTab, tabKeepsAnything, tabKeptReady } from "./tabKept.js";
 
 /*
  * WHAT A DIG'S BOX HOLDS, KEPT OVER A RELOAD. A dig's box holds work an AI was asked for (its brief, picks put together into one
@@ -33,6 +33,13 @@ let version = 0;
 let closed = false;
 let bringing: Promise<void> | null = null;
 let broughtBack = false;
+/**
+ * The server could not say in time who is signed in, so the page went on, and what the tab kept came after: `late` counts it, `lateWords` is
+ * what the tab kept of a box the person had opened again meanwhile, and `startedSince` the boxes whose dig started meanwhile.
+ */
+let late = 0;
+const lateWords = new Map<string, Json>();
+const startedSince = new Set<string>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 
 /** A dig's box, by its debate and its place on it. */
@@ -47,14 +54,19 @@ function changed(): void {
 
 const recordOf = (value: unknown): Json | null => (value !== null && typeof value === "object" && !Array.isArray(value) ? value as Json : null);
 
+/** What memory holds, as the tab's item holds it: the newest boxes there is room for; null: none. */
+function partOfTab(): Json | null {
+  const newest = [...kept.entries()].sort((one, other) => other[1].at - one[1].at).slice(0, KEPT_MAX);
+  while (newest.length > 0 && JSON.stringify(newest).length > KEPT_MAX_CHARS) newest.pop();
+  return newest.length === 0 ? null : { kept: newest };
+}
+
 /** What memory holds goes into the tab's item now. */
 export function writeDigKept(): void {
   if (timer !== null) clearTimeout(timer);
   timer = null;
   if (typeof window === "undefined" || bringing !== null) return;
-  const newest = [...kept.entries()].sort((one, other) => other[1].at - one[1].at);
-  while (newest.length > 0 && JSON.stringify(newest).length > KEPT_MAX_CHARS) newest.pop();
-  keepBoxesInTab(newest.length === 0 ? null : { kept: newest });
+  keepBoxesInTab(partOfTab());
 }
 
 function writeSoon(): void {
@@ -70,16 +82,6 @@ function set(key: string, next: Kept): void {
   }
   writeSoon();
 }
-
-/** The person signed out, or another one signed in: nothing of it stays, and nothing is kept again until the page is loaded anew. */
-onTabForgotten(() => {
-  closed = true;
-  kept.clear();
-  toOpen.clear();
-  if (timer !== null) clearTimeout(timer);
-  timer = null;
-  changed();
-});
 
 const isTry = (value: unknown): value is DigTry => {
   const one = recordOf(value);
@@ -115,33 +117,62 @@ export function bringDigKeptBack(): void {
   // Nothing kept: a box opened now asks for its brief at once, whoever is signed in.
   const wait = tabKeepsAnything() ? tabKeptReady() : null;
   if (wait === null) {
-    bringBack();
+    bringBack(boxesKeptInTab());
     changed();
+    // Whose page this is, so that it can be let go once they are gone.
+    void tabKeptReady();
     return;
   }
   const run = wait.then(() => {
     if (bringing !== run) return;
     bringing = null;
-    bringBack();
+    if (!broughtBack) bringBack(boxesKeptInTab());
     changed();
   });
   bringing = run;
 }
 
-function bringBack(): void {
+joinBoxesWith((part, newer) => {
+  const cameLate = broughtBack && !newer;
+  bringBack(part, newer);
+  if (cameLate) late += 1;
+  changed();
+  return partOfTab();
+}, () => {
+  // The person signed out, or another one signed in: nothing of it stays, and nothing is kept again until the page is loaded anew.
+  closed = true;
+  kept.clear();
+  toOpen.clear();
+  lateWords.clear();
+  if (timer !== null) clearTimeout(timer);
+  timer = null;
+  changed();
+});
+
+/** What a person gave, without the parts of a box they have not touched. */
+const givenOf = (words: Json): Json => Object.fromEntries(Object.entries(words).filter(([, value]) => Array.isArray(value)
+  ? value.some((one) => one !== "") : value !== null && value !== false && value !== ""));
+
+/** `newer`: this page's own boxes are the newer, so only one it does not know is taken. */
+function bringBack(part: Json | null, newer = false): void {
+  const cameLate = broughtBack;
   broughtBack = true;
   if (closed) return;
-  const part = boxesKeptInTab();
   for (const one of Array.isArray(part?.kept) ? part.kept as unknown[] : []) {
     const read = Array.isArray(one) && typeof one[0] === "string" ? keptOf(one[1]) : null;
     if (read === null) continue;
     const key = (one as [string, unknown])[0];
     const now = kept.get(key);
+    if (startedSince.has(key) || (newer && now !== undefined)) continue;
+    if (cameLate && now !== undefined) lateWords.set(key, read.words);
     // A box the person opened before this came is the same box: its try, and the brief already written, go on.
     if (now === undefined) kept.set(key, read);
-    else kept.set(key, { ...now, tried: read.tried, briefs: [...read.briefs.filter((brief) => !now.briefs.some((newer) => newer.of === brief.of)), ...now.briefs] });
-    if (read.open) toOpen.add(key);
+    else kept.set(key, { ...now, tried: read.tried, words: cameLate ? { ...now.words, ...read.words, ...givenOf(now.words) } : now.words,
+      briefs: [...read.briefs.filter((brief) => !now.briefs.some((newer) => newer.of === brief.of)), ...now.briefs] });
+    // The person has gone on meanwhile: nothing opens by itself any more.
+    if (read.open && !cameLate) toOpen.add(key);
   }
+  if (!newer) startedSince.clear();
   if (kept.size > 0) writeSoon();
 }
 
@@ -162,6 +193,19 @@ export function useDigKeptVersion(): number | null {
     () => (version === 0 || bringing !== null ? null : version),
     () => null
   );
+}
+
+/** Goes up when what the tab kept joins a page that has gone on without it: a box on screen then takes what it lacks (digWordsLate). */
+export function useDigKeptLate(): number {
+  return useSyncExternalStore(
+    (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    () => late,
+    () => 0
+  );
+}
+/** What the tab kept of a box that was opened again before it came; null: nothing. */
+export function digWordsLate(key: string): Json | null {
+  return lateWords.get(key) ?? null;
 }
 
 /** A box opened (or picks put together): its try, made now unless it has one. */
@@ -227,6 +271,8 @@ export function dropDigBriefs(key: string): void {
 /** The dig started (or its picks were cleared): nothing of the box is kept. */
 export function dropDigKept(key: string): void {
   if (!kept.delete(key)) return;
+  startedSince.add(key);
+  lateWords.delete(key);
   toOpen.delete(key);
   writeSoon();
 }
@@ -237,6 +283,9 @@ export function resetDigKept(): void {
   toOpen.clear();
   bringing = null;
   broughtBack = false;
+  late = 0;
+  lateWords.clear();
+  startedSince.clear();
   closed = false;
   version = 0;
   if (timer !== null) clearTimeout(timer);
