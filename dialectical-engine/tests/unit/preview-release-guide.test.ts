@@ -4016,9 +4016,13 @@ describe('the end game in the guide: the way back, what people and the team see'
     const others = readdirSync(join(ROOT, 'apps/ui/messages')).filter(name => /^[a-z]{2}(?:-[A-Za-z]+)?$/u.test(name) && name !== 'en' && name !== 'ro').map(catalog);
     const meantToBe = (key: string): boolean => key === 'v4.header.nav.label' || /^v4\.(?:askText|digText)\./u.test(key);
     const stillEnglish = Object.keys(english).filter(key => !meantToBe(key) && /[a-z] [a-z]/iu.test(english[key]!) && others.every(texts => (texts[key] ?? english[key]) === english[key]));
-    expect(stillEnglish.filter(key => !named.some(name => names(key, name)))).toEqual([]);
-    expect(named.filter(name => !stillEnglish.some(key => names(key, name)))).toEqual([]);
-    expect(stillEnglish.filter(key => /^v4\.(?:result|endGame)\./u.test(key))).toEqual([]);
+    const where = 'deploy/preview-release/v1/README.md, "Before the first upload with results: the languages"';
+    expect(stillEnglish.filter(key => !named.some(name => names(key, name))),
+      `These lines are in English in every other language, and the guide does not say so. Translate them, or add their keys to the list in ${where}.`).toEqual([]);
+    expect(named.filter(name => !stillEnglish.some(key => names(key, name))),
+      `These lines are translated by now, or are gone. Take their names off the list in ${where}.`).toEqual([]);
+    expect(stillEnglish.filter(key => /^v4\.(?:result|endGame)\./u.test(key)),
+      'These are the end game\'s own lines, which the guide says are in every language. Translate them: they do not go on the list.').toEqual([]);
   });
 
   it('every code of the team\'s table is written by the code it names', () => {
