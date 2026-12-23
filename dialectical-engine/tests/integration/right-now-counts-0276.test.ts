@@ -142,6 +142,10 @@ describe("0276: the scripted afternoon, read at 14:10", () => {
   let now: RightNowPage;
   beforeAll(async () => { now = await page("14:10"); });
 
+  it("is, to the letter, the answer the Team page is drawn from in tests/render/right-now-panel.test.tsx", async () => {
+    expect(now).toEqual(JSON.parse(await readFile(new URL("../fixtures/right-now-read-1410.json", import.meta.url), "utf8")));
+  });
+
   it("says that no debate can start, who waits, how many run and the day", () => {
     expect([now.read_at, now.as_of, now.stale, now.day, now.resets_at]).toEqual([iso("14:10"), iso("14:10"), false, DAY, NEXT_MIDNIGHT.toISOString()]);
     expect(now.verdict).toMatchObject({ state: "CANNOT_START", needed: 2, companies_answering: [WELL], companies_not_answering: [FULL, SLOW] });

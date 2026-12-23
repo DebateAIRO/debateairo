@@ -1,7 +1,7 @@
 import { dateLocale, formatDate, formatNumber, t, tPlural, type MessageCatalog } from "../../lib/i18n/translate.js";
 import { CLOCK_24H } from "../../lib/v4/clock.js";
-import { asUsual, carriesMoreSince, gapsOf, isFailing, makersAnswering, verdictOf, waitingCount, type Hint } from "../../lib/rightNow.js";
-import type { NowChange, NowCompany, NowPoint, RightNowPage } from "../../lib/rightNowApi.js";
+import { RIGHT_NOW_LIMITS, type RightNowChange, type RightNowCompany, type RightNowPage } from "@debateai/contract";
+import { asUsual, carriesMoreSince, gapsOf, isFailing, makersAnswering, verdictOf, waitingCount, type Hint, type LinePoint } from "../../lib/rightNow.js";
 import { gateName, haltWhy } from "./gateWords.js";
 
 /*
@@ -22,7 +22,7 @@ export function rightNowWords(catalog: MessageCatalog, locale: string) {
   const clock = (at: string): string => formatDate(locale, at, { ...CLOCK_24H, timeZone: BUCHAREST });
   const percent = (whole: number): string => formatNumber(locale, whole / 100, { style: "percent" });
   const list = (items: readonly string[]): string => new Intl.ListFormat(dateLocale(locale), { type: "conjunction" }).format(items);
-  const name = (company: NowCompany["company"]): string => gateName(catalog, company);
+  const name = (company: RightNowCompany["company"]): string => gateName(catalog, company);
 
   /** "12 min", "2 h", "9 h 50 min". */
   function span(minutes: number): string {
@@ -82,8 +82,8 @@ export function rightNowWords(catalog: MessageCatalog, locale: string) {
     }
     if (verdict === "BLOCKED" && makers.length > 0) said.push({ key: "why.carryOn" });
     if (verdict === "WAITING") said.push({ key: "why.startsSoon" });
-    if (verdict === "WEAKER" && page.verdict.companies_answering.length > 0) {
-      said.push({ key: "why.stillStart", vars: { companies: list(page.verdict.companies_answering.map(name)) } });
+    if (verdict === "WEAKER" && makers.length > 0) {
+      said.push({ key: "why.stillStart", vars: { companies: list(makers.map((each) => maker(page, each))) } });
       if (page.verdict.state === "ONLY_JUST") said.push({ key: "why.onlyJust" });
     }
     return said;
@@ -154,7 +154,7 @@ export function rightNowWords(catalog: MessageCatalog, locale: string) {
   /** What the line's graph shows, for a reader who does not see it. */
   function lineLabel(page: RightNowPage): string {
     const { points, from, to } = page.line;
-    const counted = points.filter((point): point is NowPoint & { waiting: number } => point.waiting !== null);
+    const counted = points.filter((point): point is LinePoint & { waiting: number } => point.waiting !== null);
     const most = Math.max(0, ...counted.map((point) => point.waiting));
     const first = counted.find((point) => point.waiting > 0);
     const now = counted.at(-1)?.waiting ?? 0;
@@ -164,7 +164,7 @@ export function rightNowWords(catalog: MessageCatalog, locale: string) {
   }
 
   /** What a company's row says under its name: how it is, then how long an answer takes, then that it carries more. */
-  function companySays(page: RightNowPage, company: NowCompany): string {
+  function companySays(page: RightNowPage, company: RightNowCompany): string {
     const { status, since, seconds } = company;
     const told: string[] = [];
     const timed = seconds.usual !== null;
@@ -186,7 +186,7 @@ export function rightNowWords(catalog: MessageCatalog, locale: string) {
     if (makers.length > 1) told.push(say("who.makers", { makers: list(makers) }));
     return told.join(" ");
   }
-  function companyCalls({ last_hour }: NowCompany): string {
+  function companyCalls({ last_hour }: RightNowCompany): string {
     const all = last_hour.answered + last_hour.not_answered;
     if (all === 0) return say("calls.none");
     const reasons = last_hour.why.filter((each) => each.calls > 0).map((each) => say(`reason.${each.why}`, { count: each.calls }));
@@ -194,7 +194,7 @@ export function rightNowWords(catalog: MessageCatalog, locale: string) {
     return reasons.length === 0 ? calls : `${calls} ${say("calls.why", { reasons: reasons.join(", ") })}`;
   }
 
-  function limitLine(page: RightNowPage, { limit }: NowCompany): string {
+  function limitLine(page: RightNowPage, { limit }: RightNowCompany): string {
     const wait = until(page, page.resets_at);
     if (limit.used_percent === null) return say("limits.silent");
     if (limit.at_limit || limit.forecast.kind === "USED_UP") return limit.reached_at === null ? say("limits.USED_UP.noTime", { wait }) : say("limits.USED_UP", { time: clock(limit.reached_at), wait });
@@ -202,10 +202,10 @@ export function rightNowWords(catalog: MessageCatalog, locale: string) {
     return limit.forecast.kind === "LASTS_THE_DAY" ? say("limits.LASTS_THE_DAY") : say("limits.UNKNOWN", { wait });
   }
 
-  const earlyPercent = (page: RightNowPage, company: NowChange["company"]): string =>
-    percent((page.companies.find((each) => each.company === company) ?? page.companies[0])?.limit.early_percent ?? 80);
+  const earlyPercent = (page: RightNowPage, company: RightNowChange["company"]): string =>
+    percent((page.companies.find((each) => each.company === company) ?? page.companies[0])?.limit.early_percent ?? RIGHT_NOW_LIMITS.earlyPercent);
   /** A change in one line of the day's list: what happened, and who still answered after it. */
-  function change(page: RightNowPage, { kind, company, reason, still_answering, email, until: ended }: NowChange): string {
+  function change(page: RightNowPage, { kind, company, reason, still_answering, email, until: ended }: RightNowChange): string {
     const vars = { company: company === null ? "" : name(company), percent: earlyPercent(page, company) };
     if (kind === "EMAIL_SENT") return say(`email.${email ?? "DAILY"}`);
     if (kind === "NO_COUNTS") return ended === null ? say("change.NO_COUNTS.noTime") : say("change.NO_COUNTS", { time: clock(ended) });
@@ -218,7 +218,7 @@ export function rightNowWords(catalog: MessageCatalog, locale: string) {
     return `${what} ${left.length === 0 ? say("left.none") : left.length === 1 ? say("left.one", { company: left[0]! }) : say("left.some", { companies: list(left) })}`;
   }
   /** The same change in a few words, for the numbers under the line's graph. */
-  function mark(page: RightNowPage, { kind, company, reason }: NowChange): string {
+  function mark(page: RightNowPage, { kind, company, reason }: RightNowChange): string {
     return say(kind === "STOPPED_ANSWERING" && reason === "TOO_SLOW" ? "mark.TOO_SLOW" : `mark.${kind}`, { company: company === null ? "" : name(company), percent: earlyPercent(page, company) });
   }
 

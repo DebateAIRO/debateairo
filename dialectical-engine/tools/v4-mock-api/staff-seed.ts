@@ -205,10 +205,10 @@ export function routeStaff(req: IncomingMessage, parts: readonly string[], metho
     send(200, aiProblemsPage(days), "AiProblemsTabSchema");
     return true;
   }
-  // What is going on right now (right-now-seed.ts), in the scene set with /__mock/set?rightnow=. The contract does not hold its schema yet.
+  // What is going on right now (right-now-seed.ts), in the scene set with /__mock/set?rightnow=.
   if (path === "/right-now") {
     const answer = rightNowAnswer(rightNowScene);
-    send(answer.status, answer.body);
+    send(answer.status, answer.body, answer.status === 200 ? "RightNowPageSchema" : undefined);
     return true;
   }
   // What the debates of the last 30 days were expected to take beside what they took (0243); it takes no question.

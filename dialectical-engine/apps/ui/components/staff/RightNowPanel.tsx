@@ -1,12 +1,12 @@
 "use client";
 import { Fragment, useEffect, useMemo, useRef, useState, type JSX, type MouseEvent, type ReactNode } from "react";
-import { ContractHttpError } from "@debateai/contract";
+import { ContractHttpError, RIGHT_NOW_LIMITS, type RightNowPage, type RightNowStatus } from "@debateai/contract";
 import { holdsNoStaffSession } from "../../lib/contractClient.js";
 import { t, type MessageCatalog } from "../../lib/i18n/translate.js";
 import type { LocaleCode } from "../../lib/i18n/locales.js";
 import { startOnScreenRefresh } from "../../lib/onScreenRefresh.js";
 import { gapsOf, hintsOf, isUncounted, lineRows, marksOf, verdictOf, type Verdict } from "../../lib/rightNow.js";
-import { createRightNowClient, type NowStatus, type RightNowClient, type RightNowPage } from "../../lib/rightNowApi.js";
+import { createRightNowClient, type RightNowClient } from "../../lib/rightNowApi.js";
 import staffEnglish from "../../messages/en/staff.json";
 import { Failed, Tray, withSlot } from "./StaffParts";
 import { CompanyChart, LineChart } from "./RightNowCharts";
@@ -26,7 +26,7 @@ const ICONS: Readonly<Record<Kind, string>> = {
 };
 const ALERT = "M8 1.2 15.4 14H.6zM7.2 6v4h1.6V6zm0 5v1.6h1.6V11z";
 const VERDICT_KIND: Readonly<Record<Verdict, Kind>> = { UNKNOWN: "none", BLOCKED: "bad", PARTLY: "warn", WAITING: "warn", WEAKER: "warn", WELL: "ok" };
-const STATUS_KIND: Readonly<Record<NowStatus, Kind>> = { ANSWERING: "ok", NO_CALLS: "none", AT_LIMIT: "bad", TOO_SLOW: "warn", BUSY: "warn", FAILING: "bad", GATE_STOPPED: "bad", GATE_CLOSED: "bad", GATE_SILENT: "bad" };
+const STATUS_KIND: Readonly<Record<RightNowStatus, Kind>> = { ANSWERING: "ok", NO_CALLS: "none", AT_LIMIT: "bad", TOO_SLOW: "warn", BUSY: "warn", FAILING: "bad", GATE_STOPPED: "bad", GATE_CLOSED: "bad", GATE_SILENT: "bad" };
 
 /** A state in a word, with its own shape beside it: the colour is never the only sign. */
 function StateTag({ kind, icon, children }: { kind: Kind; icon?: string; children: ReactNode }): JSX.Element {
@@ -81,12 +81,20 @@ function Doing({ page, words, catalog, gatesTab }: { page: RightNowPage; words: 
   </section>;
 }
 
+/**
+ * The team session ended while the tab was open. The access card beside it does not know that yet and has no button to verify
+ * the key with, so the link opens the Team page anew, which asks for the key and then shows this tab.
+ */
+function Ended({ words }: { words: RightNowWords }): JSX.Element {
+  return <div className="stack g8"><p>{words.say("ended")}</p><p><a className="link" href="/admin/team?tab=right-now">{words.say("ended.again")}</a></p></div>;
+}
+
 /** The page itself, from one answer of the server. */
 function Drawn({ page, words, catalog, gatesTab }: { page: RightNowPage; words: RightNowWords; catalog: MessageCatalog; gatesTab: boolean }): JSX.Element {
   const verdict = verdictOf(page);
   const marks = marksOf(page);
   const others = words.others(page);
-  const early = page.companies[0]?.limit.early_percent ?? 80;
+  const early = page.companies[0]?.limit.early_percent ?? RIGHT_NOW_LIMITS.earlyPercent;
   const sentence = ({ key, company, vars }: Named): ReactNode => company === undefined ? words.say(key, vars) : withSlot(catalog, `${K}.${key}`, "company", <b>{company}</b>, vars);
   return <div className="rn-grid" data-right-now-verdict={verdict}>
     <section className="panel rn-stack rn-full" aria-labelledby="rn-verdict">
@@ -217,7 +225,7 @@ export function RightNowPanel({ client, catalog = staffEnglish, locale = "en" }:
     <Tray id="right-now" icon={verdict === "BLOCKED" ? "warn" : "clock"} kind={verdict === "BLOCKED" ? "bad" : "tell"} title={words.say("title")} attrs={{ "data-right-now": "" }}
       hint={page === null || trouble === "ENDED" ? undefined : <><span data-as-of="">{words.asOf(page.as_of ?? page.read_at)}</span>{" "}<span data-updates="">{updates}</span></>}>
       <div role="status" className="sf-contents" data-right-now-said="">
-        {trouble === null ? null : <div className="panel">{trouble === "LOCKED" ? <p>{words.say("locked")}</p> : trouble === "ENDED" ? <p>{t(catalog, "staff.denied")}</p>
+        {trouble === null ? null : <div className="panel">{trouble === "LOCKED" ? <p>{words.say("locked")}</p> : trouble === "ENDED" ? <Ended words={words}/>
           : <Failed>{page === null ? words.say("failed") : words.say("failedKept", { time: words.clock(page.read_at) })}</Failed>}</div>}
       </div>
       {page === null ? null : <Drawn page={page} words={words} catalog={catalog} gatesTab={gatesTab}/>}

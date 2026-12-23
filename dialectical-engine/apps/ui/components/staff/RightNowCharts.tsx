@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type JSX, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { barTicks, gapsOf, isUncounted, lineTicks, marksOf } from "../../lib/rightNow.js";
-import type { NowCompany, RightNowPage } from "../../lib/rightNowApi.js";
+import type { RightNowCompany, RightNowPage } from "@debateai/contract";
 import type { RightNowWords } from "./rightNowWords";
 
 /*
@@ -137,7 +137,7 @@ export function LineChart({ page, words }: { page: RightNowPage; words: RightNow
 
 const BARS = { height: 104, left: 28, top: 6, bottom: 22 };
 /** One company's calls in five-minute bars: answered from the ground up, not answered on top of them, on every company's one scale. */
-export function CompanyChart({ page, company, words }: { page: RightNowPage; company: NowCompany; words: RightNowWords }): JSX.Element {
+export function CompanyChart({ page, company, words }: { page: RightNowPage; company: RightNowCompany; words: RightNowWords }): JSX.Element {
   const box = useRef<HTMLDivElement>(null);
   const width = useWidth(box);
   const ticks = barTicks(page.companies);

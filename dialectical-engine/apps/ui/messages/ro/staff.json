@@ -1061,6 +1061,8 @@
   "staff.rightNow.failed": "This could not be read just now. The page tries again by itself every 30 seconds.",
   "staff.rightNow.failedKept": "This could not be read just now. What is shown is from {time}. The page tries again by itself every 30 seconds.",
   "staff.rightNow.locked": "Team tools are locked, so this cannot be read now. It comes back by itself once they are unlocked.",
+  "staff.rightNow.ended": "Your team session has ended, so this tab no longer updates. \"Your access\" may still say \"Verified\": that is from before.",
+  "staff.rightNow.ended.again": "Verify your security key again",
   "staff.rightNow.tag.UNKNOWN": "Not known right now",
   "staff.rightNow.tag.BLOCKED": "New debates cannot start",
   "staff.rightNow.tag.PARTLY": "Some new debates cannot start",

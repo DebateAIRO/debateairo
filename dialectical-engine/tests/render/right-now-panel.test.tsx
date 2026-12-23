@@ -6,7 +6,8 @@ import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RIGHT_NOW_EVERY_MS, RIGHT_NOW_REST_AFTER_MS, RightNowPanel } from "../../apps/ui/components/staff/RightNowPanel.js";
 import { TeamTab } from "../../apps/ui/components/staff/TeamNav.js";
-import { createRightNowClient, type NowCompany, type RightNowPage } from "../../apps/ui/lib/rightNowApi.js";
+import type { RightNowCompany, RightNowPage } from "@debateai/contract";
+import { createRightNowClient } from "../../apps/ui/lib/rightNowApi.js";
 import english from "../../apps/ui/messages/en/staff.json";
 import romanian from "../../apps/ui/messages/ro/staff.json";
 import { at, rightNowAnswer, rightNowPage, type RightNowScene } from "../../tools/v4-mock-api/right-now-seed.js";
@@ -118,6 +119,41 @@ describe("the drawn page: one company left, and a line that grows", () => {
   });
 });
 
+describe("the server's own answer", () => {
+  /** What the read answers at 14:10 of the scripted afternoon, from a real database (tests/integration/right-now-counts-0276.test.ts holds it to the letter). */
+  const REAL: unknown = JSON.parse(readFileSync(resolve(import.meta.dirname, "../fixtures/right-now-read-1410.json"), "utf8"));
+  it("draws the drawn page's headline and figures, with the real names", async () => {
+    await mount(server({ status: 200, body: REAL }), english);
+    expect(verdict()).toEqual({ state: "New debates cannot start", head: "4 debates and 2 digs are waiting, and the line is growing",
+      why: "Only one company answers, OpenAI, and a debate needs two. DeepInfra has used up its limit for today, since 13:42. Anthropic has been too slow to answer since 13:56. Debates that already run carry on with the AIs that answer." });
+    expect(text("[data-as-of]")).toBe("As of 14:10, Wednesday, Bucharest time.");
+    expect(all("[data-tile]").map((tile) => [...tile.children].map((part) => part.textContent))).toEqual([
+      ["Waiting", "6", "10 minutes ago: 1"], ["The oldest has waited", "12 min", "since 13:58"],
+      ["People waiting", "5", "they were told it starts by itself"], ["Running now", "9 of 16", "7 places are free, so that is not the cause"]]);
+    expect(hints().map(([when, title]) => [when, title])).toEqual([["Fixes it now", "Raise DeepInfra's limit for today"], ["May fix itself", "Wait for Anthropic"],
+      ["For next time", "Raise DeepInfra's limit for good, or add an AI of another company"]]);
+    expect(one("[data-line-chart]").getAttribute("aria-label")).toContain("nobody until 13:58, at most 6, 6 now");
+    expect(all("[data-line-legend] li").map((mark) => mark.textContent)).toEqual(["1DeepInfra at its limit", "2Anthropic too slow", "3Email sent"]);
+    expect(all("[data-company]").map((each) => [each.querySelector("h4")!.textContent, each.querySelector(".rn-tag")!.textContent, each.querySelector("[data-company-says]")!.textContent, each.querySelector("[data-company-calls]")!.textContent])).toEqual([
+      ["DeepInfra", "At its limit for today", "Has turned every call away since 13:42.", "170 of 208 calls answered. Not answered: 37 at its limit, 1 too slow."],
+      ["Anthropic", "Slow", "An answer usually takes 21 seconds. In the last 15 minutes: 96 seconds.", "193 of 243 calls answered. Not answered: 34 too slow, 16 busy."],
+      ["OpenAI", "Answering", "An answer takes 14 seconds, as usual. It gets more calls since 13:42.", "238 of 239 calls answered. Not answered: 1 too slow."],
+      [S["staff.gates.name.perplexity"], "Answering", "Web searches are answered.", "90 of 90 calls answered."]]);
+    expect(all("[data-limit]").map((limit) => [limit.querySelector("b")!.textContent, limit.querySelector("p")!.textContent])).toEqual([
+      ["100%", "Used up at 13:42. Starts again in 9 h 50 min."], ["61%", "At this pace it lasts the day."], ["58%", "At this pace it is used up at about 20:30."], ["23%", "At this pace it lasts the day."]]);
+    expect(all("[data-change]").map((change) => `${change.querySelector("time")!.textContent} ${change.dataset.change!}`)).toEqual(
+      ["09:12 UPLOAD", "12:55 LIMIT_80", "13:42 LIMIT_REACHED", "13:56 STOPPED_ANSWERING", "13:58 LINE_STARTED", "14:08 EMAIL_SENT"]);
+  });
+  it("draws the same with nobody in the line, as long as nothing counts one", async () => {
+    const page = REAL as RightNowPage;
+    await mount(server({ ...page, waiting: { ...page.waiting, debates: 0, digs: 0, people: 0, oldest_since: null, ten_minutes_ago: 0, trend: "EMPTY" },
+      line: { ...page.line, points: page.line.points.map((point) => ({ ...point, waiting: 0 })) }, changes: page.changes.filter((change) => change.kind !== "LINE_STARTED") }), english);
+    expect(verdict().state).toBe("New debates cannot start");
+    expect(verdict().head).toBe("Nobody is waiting yet, but a new debate would have to wait");
+    expect(all("[data-tile]").map((tile) => tile.dataset.tile)).toEqual(["waiting", "running"]);
+  });
+});
+
 describe("the other states", () => {
   it("all is well", async () => {
     await scene("WELL");
@@ -127,9 +163,17 @@ describe("the other states", () => {
     expect(all("[data-tile]").map((tile) => tile.dataset.tile)).toEqual(["waiting", "running"]);
     expect(text("[data-tile=running] .rn-d")).toBe("7 places are free");
   });
+  it("nobody waiting reads as calm, also while something does not answer", async () => {
+    await scene("LIMIT");
+    expect(one("[data-tile=waiting]").textContent).toBe("Waiting010 minutes ago: 0");
+    expect(all("[data-tile]").map((tile) => tile.dataset.tile)).toEqual(["waiting", "running"]);
+    expect(verdict().head).toBe("Nobody is waiting");
+    expect(one("[data-line-chart]").getAttribute("aria-label")).toContain("nobody waited");
+    expect(host.textContent).not.toMatch(/the line is|starts by itself/u);
+  });
   it("a company nobody asked: nothing fails, and the page does not claim that everything answers", async () => {
     const page = rightNowPage("WELL");
-    await mount(server({ ...page, companies: page.companies.map((each, index): NowCompany => index === 0 ? { ...each, status: "NO_CALLS", seconds: { usual: 18, now: null }, last_hour: { answered: 0, not_answered: 0, why: [] } } : each) }));
+    await mount(server({ ...page, companies: page.companies.map((each, index): RightNowCompany => index === 0 ? { ...each, status: "NO_CALLS", seconds: { usual: 18, now: null }, last_hour: { answered: 0, not_answered: 0, why: [] } } : each) }));
     expect(verdict().head).toBe("Nothing is failing. Nobody is waiting.");
     expect(row("anthropic").querySelector(".rn-tag")!.textContent).toBe("Too few calls to tell");
     expect(row("anthropic").querySelector("[data-company-calls]")!.textContent).toBe("No calls in the last hour.");
@@ -137,13 +181,13 @@ describe("the other states", () => {
   it("one gate at its limit: debates still start", async () => {
     await scene("LIMIT");
     expect(verdict()).toEqual({ state: "Debates still start", head: "Nobody is waiting",
-      why: "Alder has used up its limit for today, since 13:42. Debates still start, with Birch and Cedar. If one more stops answering, some new debates have to wait." });
+      why: "Alder has used up its limit for today, since 13:42. Debates still start, with OpenAI (through Birch) and Z.AI (through Cedar). If one more stops answering, some new debates have to wait." });
     expect(hints().map(([, title, body]) => [title, body]).slice(0, 2)).toEqual([["Raise Alder's limit for today", "Debates start without it too. This gives them one more company."],
       ["Wait until 00:00", "Alder's own limit starts again at 00:00."]]);
   });
   it("one slow, and another that will not last the day", async () => {
     await scene("SLOW");
-    expect(verdict().why).toMatch(/^Birch has been too slow to answer since 13:56\. Debates still start, with Alder and Cedar\./u);
+    expect(verdict().why).toMatch(/^Birch has been too slow to answer since 13:56\. Debates still start, with Anthropic \(through Alder\) and Z\.AI \(through Cedar\)\./u);
     expect(hints().map(([when, title, body]) => [when, title, body])).toEqual([["May fix itself", "Wait for Birch", "The site keeps checking it. Last check at 14:09: no answer in time."],
       ["Before it happens", "Raise Alder's limit for today before 16:20", "It has used 86%. At this pace it is used up at about 16:20."]]);
   });
@@ -212,7 +256,7 @@ describe("the other states", () => {
     const kinds = ["UPLOAD", "LIMIT_80", "LIMIT_REACHED", "LIMIT_ROOM_AGAIN", "STOPPED_ANSWERING", "ANSWERING_AGAIN", "GATE_STOPPED", "GATE_REOPENED", "LINE_STARTED", "LINE_EMPTY", "EMAIL_SENT", "NO_COUNTS"] as const;
     for (const catalog of [english, romanian]) {
       for (const status of statuses) for (const since of [null, at("13:42")]) {
-        const companies = page.companies.map((each): NowCompany => ({ ...each, status, since, stop_reason: status === "GATE_STOPPED" ? "a_code_nobody_knows" : null, seconds: { usual: null, now: null },
+        const companies = page.companies.map((each): RightNowCompany => ({ ...each, status, since, stop_reason: status === "GATE_STOPPED" ? "a_code_nobody_knows" : null, seconds: { usual: null, now: null },
           last_hour: { answered: 1, not_answered: 5, why: (["AT_LIMIT", "GATE_STOPPED", "TOO_SLOW", "BUSY", "FAILED"] as const).map((why) => ({ why, calls: 1 })) }, limit: { ...each.limit, used_percent: null } }));
         const actions = (["RAISE_LIMIT_TODAY", "REOPEN_GATE", "LOOK_AT_THE_STOP", "LOOK_AT_THE_GATE", "WAIT_FOR_COMPANY", "MORE_ROOM_FOR_GOOD"] as const).map((kind) =>
           ({ when: "NOW" as const, kind, company: "anthropic" as const, reason: status, last_check: { at: at("14:09"), answered: false, why: "GATE" as const }, days_at_limit: 2 }));
@@ -357,12 +401,31 @@ describe("who sees it, and how it keeps itself up to date", () => {
     await wait(RIGHT_NOW_EVERY_MS);
     expect(verdict().state).toBe("All is well");
   });
+  it("an answer that does not fit the contract is a read that failed, never half a page", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-12-22T12:10:20Z") });
+    const page = rightNowPage("LINE");
+    const odd = [{ ...page, extra: 1 }, { ...page, companies: [{ ...page.companies[0], status: "A_NEW_ONE" }] }, { ...page, line: { ...page.line, points: page.line.points.slice(1) } }, null];
+    for (const body of odd) {
+      await mount(server({ status: 200, body }));
+      expect(text("[data-right-now-said]")).toMatch(/^This could not be read just now\./u);
+      expect(one("[data-right-now-verdict]")).toBeNull();
+      await act(async () => root.unmount()); root = createRoot(host);
+    }
+    await mount(server(page, { status: 200, body: odd[1] }));
+    await wait(RIGHT_NOW_EVERY_MS);
+    expect(text("[data-right-now-said]")).toContain("What is shown is from 14:10.");
+    expect(all("[data-company]")).toHaveLength(4);
+  });
   it("a team session that ends while the page is read is said, and nothing more is asked", async () => {
     vi.useFakeTimers({ now: Date.parse("2026-12-22T12:10:20Z") });
     const api = server(rightNowPage("WELL"), { status: 401, body: { error: "STAFF_AUTHORITY_INVALID" } });
     await mount(api);
     await wait(RIGHT_NOW_EVERY_MS);
-    expect(text("[data-right-now-said]")).toBe(S["staff.denied"]);
+    // The access card still says "Verified" then and offers no way to verify, so the tab says so and has the way itself.
+    expect(text("[data-right-now-said] p")).toBe("Your team session has ended, so this tab no longer updates. \"Your access\" may still say \"Verified\": that is from before.");
+    const again = one("[data-right-now-said] a");
+    expect([again.textContent, again.getAttribute("href")]).toEqual(["Verify your security key again", "/admin/team?tab=right-now"]);
+    expect(one("[data-right-now-verdict]")).toBeNull();
     await wait(10 * RIGHT_NOW_EVERY_MS);
     expect(api.calls).toHaveLength(2);
   });

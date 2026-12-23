@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { asUsual, barTicks, bringsOf, carriesMoreSince, gapsOf, hintsOf, isUncounted, lineRows, lineTicks, marksOf, verdictOf } from "../../apps/ui/lib/rightNow.js";
-import type { NowAction, NowCompany, RightNowPage } from "../../apps/ui/lib/rightNowApi.js";
+import type { RightNowAction, RightNowCompany, RightNowPage } from "@debateai/contract";
 import { at, rightNowPage } from "../../tools/v4-mock-api/right-now-seed.js";
 
 /*
@@ -14,8 +14,8 @@ const SLOW = rightNowPage("SLOW");
 const STOPPED = rightNowPage("STOPPED");
 const OLD = rightNowPage("OLD");
 const hints = (page: RightNowPage) => hintsOf(page).map((hint) => `${hint.when} ${hint.kind}${hint.company === null ? "" : ` ${hint.company.company}`}`);
-const company = (page: RightNowPage, name: string): NowCompany => page.companies.find((each) => each.company === name)!;
-const act = (when: NowAction["when"], kind: NowAction["kind"], name: NowAction["company"], changes: Partial<NowAction> = {}): NowAction =>
+const company = (page: RightNowPage, name: string): RightNowCompany => page.companies.find((each) => each.company === name)!;
+const act = (when: RightNowAction["when"], kind: RightNowAction["kind"], name: RightNowAction["company"], changes: Partial<RightNowAction> = {}): RightNowAction =>
   ({ when, kind, company: name, reason: null, last_check: null, days_at_limit: null, ...changes });
 const upload = (clock: string): RightNowPage["changes"][number] => ({ at: at(clock), kind: "UPLOAD", company: null, reason: null, still_answering: [], email: null, until: null });
 
@@ -54,7 +54,7 @@ describe("what the team can do, from the facts", () => {
     expect(hintsOf(SLOW)[0]!.newDayFor).toBeUndefined();
   });
   it("past the early mark but lasting the day, or not past it: nothing ahead", () => {
-    const with_ = (changes: Partial<NowCompany["limit"]>) => hints({ ...SLOW, companies: SLOW.companies.map((each) => each.company === "anthropic" ? { ...each, limit: { ...each.limit, ...changes } } : each) });
+    const with_ = (changes: Partial<RightNowCompany["limit"]>) => hints({ ...SLOW, companies: SLOW.companies.map((each) => each.company === "anthropic" ? { ...each, limit: { ...each.limit, ...changes } } : each) });
     expect(with_({ forecast: { kind: "LASTS_THE_DAY", at: null } })).toEqual(["SELF WAIT_FOR_COMPANY openai"]);
     expect(with_({ used_percent: 79 })).toEqual(["SELF WAIT_FOR_COMPANY openai"]);
   });

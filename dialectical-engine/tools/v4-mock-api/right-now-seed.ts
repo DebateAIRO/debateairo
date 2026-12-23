@@ -13,7 +13,7 @@
  *   LOCKED    the server asks for the team tools' unlock before it answers.
  *   REFUSED   the server refuses this person: no tab.
  */
-import type { NowAction, NowChange, NowCompany, RightNowPage } from "../../apps/ui/lib/rightNowApi.js";
+import type { RightNowAction, RightNowChange, RightNowCompany, RightNowPage } from "@debateai/contract";
 
 export const RIGHT_NOW_SCENES = ["LINE", "WELL", "LIMIT", "SLOW", "STOPPED", "GAP", "OLD", "LOCKED", "REFUSED"] as const;
 export type RightNowScene = (typeof RIGHT_NOW_SCENES)[number];
@@ -24,48 +24,48 @@ const later = (instant: string, minutes: number): string => new Date(Date.parse(
 const FROM = at("13:10");
 const sum = (values: readonly number[]): number => values.reduce((all, value) => all + value, 0);
 
-type Calls = Readonly<{ yes: readonly number[]; no: readonly number[]; why: NowCompany["last_hour"]["why"] }>;
-const calls = ({ yes, no, why }: Calls): Pick<NowCompany, "bars" | "last_hour"> => ({
+type Calls = Readonly<{ yes: readonly number[]; no: readonly number[]; why: RightNowCompany["last_hour"]["why"] }>;
+const calls = ({ yes, no, why }: Calls): Pick<RightNowCompany, "bars" | "last_hour"> => ({
   bars: yes.map((answered, index) => ({ from: later(FROM, index * 5), answered, not_answered: no[index]! })),
   last_hour: { answered: sum(yes), not_answered: sum(no), why }
 });
 const NONE = Array.from({ length: 12 }, () => 0);
-const limit = (used_percent: number, forecast: NowCompany["limit"]["forecast"], changes: Partial<NowCompany["limit"]> = {}): NowCompany["limit"] =>
+const limit = (used_percent: number, forecast: RightNowCompany["limit"]["forecast"], changes: Partial<RightNowCompany["limit"]> = {}): RightNowCompany["limit"] =>
   ({ used_percent, at_limit: false, reached_at: null, early_percent: 80, forecast, days_at_limit: 0, ...changes });
 const LASTS = { kind: "LASTS_THE_DAY", at: null } as const;
 
-const USED_UP: NowCompany = {
+const USED_UP: RightNowCompany = {
   company: "anthropic", kind: "AI", ais: [{ model: "example-small-model", maker: "Anthropic" }], status: "AT_LIMIT", since: at("13:42"), stop_reason: null,
   ...calls({ yes: [24, 26, 25, 28, 27, 29, 11, 0, 0, 0, 0, 0], no: [0, 0, 1, 0, 0, 0, 14, 9, 8, 6, 0, 0], why: [{ why: "AT_LIMIT", calls: 37 }, { why: "TOO_SLOW", calls: 1 }] }),
   seconds: { usual: 18, now: null }, last_check: null,
   limit: limit(100, { kind: "USED_UP", at: null }, { at_limit: true, reached_at: at("13:42"), days_at_limit: 3 })
 };
-const SLOW: NowCompany = {
+const SLOW: RightNowCompany = {
   company: "openai", kind: "AI", ais: [{ model: "example-other-model", maker: "OpenAI" }], status: "TOO_SLOW", since: at("13:56"), stop_reason: null,
   ...calls({ yes: [18, 20, 19, 21, 20, 22, 21, 19, 14, 8, 6, 5], no: [0, 1, 0, 0, 1, 0, 1, 3, 7, 13, 13, 11], why: [{ why: "TOO_SLOW", calls: 34 }, { why: "BUSY", calls: 16 }] }),
   seconds: { usual: 21, now: 96 }, last_check: { at: at("14:09"), answered: false, why: "TOO_SLOW" }, limit: limit(61, LASTS)
 };
-const STEADY: NowCompany = {
+const STEADY: RightNowCompany = {
   company: "deepinfra", kind: "AI", ais: [{ model: "example/model-one", maker: "Z.AI" }], status: "ANSWERING", since: null, stop_reason: null,
   ...calls({ yes: [15, 16, 15, 17, 16, 18, 17, 22, 24, 26, 25, 27], no: [0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0], why: [{ why: "TOO_SLOW", calls: 1 }] }),
   seconds: { usual: 14, now: 14 }, last_check: null, limit: limit(58, { kind: "RUNS_OUT", at: at("20:30") })
 };
-const SEARCH: NowCompany = {
+const SEARCH: RightNowCompany = {
   company: "perplexity", kind: "WEB_SEARCH", ais: [], status: "ANSWERING", since: null, stop_reason: null,
   ...calls({ yes: [9, 8, 10, 9, 11, 10, 9, 8, 6, 4, 3, 3], no: NONE, why: [] }), seconds: { usual: null, now: null }, last_check: null, limit: limit(23, LASTS)
 };
-const WELL_A: NowCompany = { ...USED_UP, status: "ANSWERING", since: null, ...calls({ yes: [24, 26, 25, 28, 27, 29, 25, 26, 24, 27, 26, 28], no: NONE, why: [] }), seconds: { usual: 18, now: 17 }, limit: limit(44, LASTS) };
-const WELL_B: NowCompany = { ...SLOW, status: "ANSWERING", since: null, ...calls({ yes: [18, 20, 19, 21, 20, 22, 21, 19, 20, 18, 21, 20], no: [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], why: [{ why: "BUSY", calls: 1 }] }), seconds: { usual: 21, now: 22 }, last_check: null };
-const WELL_C: NowCompany = { ...STEADY, ...calls({ yes: [15, 16, 15, 17, 16, 18, 17, 16, 15, 17, 16, 15], no: NONE, why: [] }), limit: limit(41, LASTS) };
+const WELL_A: RightNowCompany = { ...USED_UP, status: "ANSWERING", since: null, ...calls({ yes: [24, 26, 25, 28, 27, 29, 25, 26, 24, 27, 26, 28], no: NONE, why: [] }), seconds: { usual: 18, now: 17 }, limit: limit(44, LASTS) };
+const WELL_B: RightNowCompany = { ...SLOW, status: "ANSWERING", since: null, ...calls({ yes: [18, 20, 19, 21, 20, 22, 21, 19, 20, 18, 21, 20], no: [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], why: [{ why: "BUSY", calls: 1 }] }), seconds: { usual: 21, now: 22 }, last_check: null };
+const WELL_C: RightNowCompany = { ...STEADY, ...calls({ yes: [15, 16, 15, 17, 16, 18, 17, 16, 15, 17, 16, 15], no: NONE, why: [] }), limit: limit(41, LASTS) };
 
-const change = (clock: string, kind: NowChange["kind"], changes: Partial<NowChange> = {}): NowChange =>
+const change = (clock: string, kind: RightNowChange["kind"], changes: Partial<RightNowChange> = {}): RightNowChange =>
   ({ at: at(clock), kind, company: null, reason: null, still_answering: [], email: null, until: null, ...changes });
-const action = (when: NowAction["when"], kind: NowAction["kind"], company: NowCompany, changes: Partial<NowAction> = {}): NowAction =>
+const action = (when: RightNowAction["when"], kind: RightNowAction["kind"], company: RightNowCompany, changes: Partial<RightNowAction> = {}): RightNowAction =>
   ({ when, kind, company: company.company, reason: company.status, last_check: null, days_at_limit: null, ...changes });
 const points = (waiting: (minute: number) => number | null): RightNowPage["line"] =>
   ({ from: FROM, to: later(FROM, 60), points: Array.from({ length: 61 }, (_, minute) => ({ at: later(FROM, minute), waiting: waiting(minute) })) });
 const nobody: RightNowPage["waiting"] = { debates: 0, digs: 0, people: 0, oldest_since: null, ten_minutes_ago: 0, trend: "EMPTY", for_other_reasons: { debates: 0, digs: 0 } };
-const plans = (...answering: readonly string[]): RightNowPage["verdict"]["plans"] => (["free", "premium"] as const).map((plan) =>
+const plans = (...answering: string[]): RightNowPage["verdict"]["plans"] => (["free", "premium"] as const).map((plan) =>
   ({ plan, can_start: answering.length >= 2, makers: ["Anthropic", "OpenAI", "Z.AI"], makers_answering: answering }));
 const UPLOAD = change("09:12", "UPLOAD");
 
@@ -81,11 +81,11 @@ const REACHED = change("13:42", "LIMIT_REACHED", { company: "anthropic", still_a
 const RAISE = action("NOW", "RAISE_LIMIT_TODAY", USED_UP);
 const FOR_GOOD = action("NEXT_TIME", "MORE_ROOM_FOR_GOOD", USED_UP, { days_at_limit: 3 });
 const WAIT_SLOW = action("MAY_FIX_ITSELF", "WAIT_FOR_COMPANY", SLOW, { last_check: SLOW.last_check });
-const HALTED: NowCompany = { ...WELL_A, status: "GATE_STOPPED", since: at("13:50"), stop_reason: "provider_unreachable",
+const HALTED: RightNowCompany = { ...WELL_A, status: "GATE_STOPPED", since: at("13:50"), stop_reason: "provider_unreachable",
   ...calls({ yes: [24, 26, 25, 28, 27, 29, 25, 20, 0, 0, 0, 0], no: [0, 0, 0, 0, 0, 0, 0, 5, 6, 4, 3, 5], why: [{ why: "GATE_STOPPED", calls: 18 }, { why: "FAILED", calls: 5 }] }), seconds: { usual: 18, now: null } };
 
 /** The same companies with nothing counted in some of the hour's bars. */
-const without = (uncounted: (bar: number) => boolean): readonly NowCompany[] => WELL.companies.map((company) => {
+const without = (uncounted: (bar: number) => boolean): RightNowCompany[] => WELL.companies.map((company) => {
   const kept = (values: readonly number[]) => values.map((value, bar) => uncounted(bar) ? 0 : value);
   return { ...company, ...calls({ yes: kept(company.bars.map((bar) => bar.answered)), no: kept(company.bars.map((bar) => bar.not_answered)), why: company.last_hour.why }) };
 });
