@@ -873,6 +873,23 @@ describe("the public read merges the pieces in, and serves the page without them
     expect(page).not.toHaveProperty("end_game");
   });
 
+  it("a dig's own read of a page that cannot be read for the moment: nothing, never a throw; the same page is read a moment later", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const passing = async (): Promise<never> => { throw new Error("connection reset"); };
+    // A first copy alone is no page to dig from once staff changed it, and an unreadable review may have changed it.
+    for (const unread of [{ readOverlay: async () => ({ changed: true, corrections: [] }), readUpdates: passing }, { readOverlay: passing }]) {
+      const reader = await readHarness(rows(ALL), () => unread);
+      await expect(reader.readPublicDebate(PUBLICATION, { sayUnavailable: true })).rejects.toBeInstanceOf(PublicDebateUnavailableError);
+      expect(await reader.readPublicPageForDig(PUBLICATION)).toBeNull();
+      expect(await reader.readPublicPageForDig(PUBLICATION, { asOf: { seq: 1, at: AT }, added: [] })).toBeNull();
+    }
+    // The key is there and its store does not answer, once.
+    const keyed = await readHarness(rows(ALL));
+    vi.spyOn(PublicationCipher.prototype, "open").mockRejectedValueOnce(new Error("the key store does not answer"));
+    expect(await keyed.readPublicPageForDig(PUBLICATION)).toBeNull();
+    expect(await keyed.readPublicPageForDig(PUBLICATION)).toMatchObject({ debate: { public_ref: PUBLICATION, end_game: GAME } });
+  });
+
   it("no readable flag and the question itself fails: the advice line is shown (Ruling 37), on a debate with paths only and never in the list", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const failing = { runHasEndGame: async (): Promise<never> => { throw new Error("connection reset"); } };

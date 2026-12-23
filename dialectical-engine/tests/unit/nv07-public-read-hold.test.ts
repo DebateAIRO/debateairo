@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { MemoryPublicationKeyStore, PublicationCipher, loadKek } from "../../packages/crypto/src/index.js";
 import { PostgresPublicationApplication } from "../../apps/api/src/publications.js";
 import type { PostgresPublicationRepository } from "@debateai/db";
+import { TypedDomainError } from "@debateai/kernel";
 
 function harness(held: () => boolean) {
   const cipher = new PublicationCipher(new MemoryPublicationKeyStore(loadKek(Buffer.alloc(32, 0xd7))));
@@ -37,6 +38,21 @@ describe("NV-07 the public read hold", () => {
     expect(withContentLease).not.toHaveBeenCalled();
     expect(readPublic).not.toHaveBeenCalled();
     expect(listPublicRefs).not.toHaveBeenCalled();
+  });
+
+  it("a dig's own read of the page, as it is now or as of a moment, finds nothing while held and touches no lease, pool or key", async () => {
+    const { application, withContentLease, readPublic } = harness(() => true);
+    await expect(application.readPublicPageForDig(randomUUID())).resolves.toBeNull();
+    await expect(application.readPublicPageForDig(randomUUID(), { asOf: { seq: 1, at: "2026-10-28T00:00:00.000Z" }, added: [] })).resolves.toBeNull();
+    expect(withContentLease).not.toHaveBeenCalled();
+    expect(readPublic).not.toHaveBeenCalled();
+  });
+
+  it("a dig's own read that does not get the page's lease in time finds nothing, and throws nothing", async () => {
+    const { application, withContentLease } = harness(() => false);
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    withContentLease.mockRejectedValueOnce(new TypedDomainError("PUBLICATION_LEASE_CONTENDED", "test: the lease is held"));
+    try { await expect(application.readPublicPageForDig(randomUUID())).resolves.toBeNull(); } finally { logged.mockRestore(); }
   });
 
   it("reads as before when not held", async () => {
