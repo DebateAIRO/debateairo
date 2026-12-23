@@ -390,12 +390,15 @@ describe("after any correction by staff a visitor reads no text of the end game 
     const read = (changed: boolean) => mergedPublicDebate(snapshot, { updates: [updateRow(1, answerCopy(later))], reports: [reportRow(REPORT_COPY)], open: (envelope) => envelope,
       pieces: new Map(Object.entries({ ...HEALTHY, [UPDATE_ID]: pieceOf(later, {}) })), overlay: { changed, corrections: [] } });
     expect(JSON.stringify(read(false))).toContain(ADA);
+    expect(read(false).branches!.paths.map((path) => path.settled)).toEqual([PUBLIC_SETTLED.b1, PUBLIC_SETTLED.b2]);
     const page = read(true);
     expect(JSON.stringify(page)).not.toContain(ADA);
     for (const holder of [page, page.reports![0]!]) {
       expect(holder).not.toHaveProperty("end_game");
       expect(holder.advice_line).toBe(true);
     }
+    // What the paths settled goes with it, also on a path no dig wrote again.
+    expect(page.branches!.paths.map((path) => path.settled)).toEqual([undefined, undefined]);
     expect(page.main_answer_update!.segments.map((one) => one.text)).toEqual(endGamePlainTexts(later));
   });
 

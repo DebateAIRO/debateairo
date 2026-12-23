@@ -421,17 +421,17 @@ export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPubli
   const calls = totals === undefined ? (snapshot.calls === undefined ? undefined : publishedCalls) : { ...publishedCalls, totals };
   const pieceOfVersion = (version: string): unknown => input.added?.find((added) => added.update.update_id === version)?.piece ?? input.pieces?.get(version);
   // The end game of the version shown, never another version's; where none is served, the advice line of a debate that had one (Ruling 37).
-  const endGame = servedEndGameOf(pieceOfVersion(shownAnswer.piece), shownAnswer,
-    opened.length > 0 || (input.overlay?.changed === true && shownAnswer.piece !== "first"));
+  const plainOnly = opened.length > 0 || (input.overlay?.changed === true && shownAnswer.piece !== "first");
+  const endGame = servedEndGameOf(pieceOfVersion(shownAnswer.piece), shownAnswer, plainOnly);
   const advice = PublicAdvicePieceSchema.safeParse(input.pieces?.get("advice"));
   const answerMembers = endGame !== null ? { end_game: endGame }
     : (advice.success ? advice.data.harm === 1 : input.hadEndGame === true) ? { advice_line: true as const } : {};
-  // What each path settled, which staff's page does not show either: none once staff corrected any text of the page, and none on a path a
-  // contribution under the main question rewrote.
+  // What each path settled, which staff's page does not show either: none where the page serves its plain texts alone (`plainOnly`), and none
+  // on a path a contribution under the main question rewrote.
   const firstPiece = PublicEndGamePieceSchema.safeParse(input.pieces?.get("first"));
   const rewrittenPaths = new Set(contributions.filter((contribution) => (contribution.on_ref ?? null) === null).map((contribution) => contribution.position_ref));
   const branches = snapshot.branches === undefined ? undefined : branchesSettledBy(snapshot.branches, (pathId) =>
-    !firstPiece.success || opened.length > 0 || rewrittenPaths.has(pathId) ? undefined : (firstPiece.data.settled as Readonly<Record<string, string>>)[pathId]);
+    !firstPiece.success || plainOnly || rewrittenPaths.has(pathId) ? undefined : (firstPiece.data.settled as Readonly<Record<string, string>>)[pathId]);
   const reports: PublicReportVersion[] = [];
   let newestReport: PublicReportCopyRead | null = null;
   for (const report of input.reports) {
