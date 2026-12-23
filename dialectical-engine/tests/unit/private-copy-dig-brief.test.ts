@@ -16,6 +16,7 @@ import {
 import type { AskBilling } from "../../apps/api/src/ask-billing.js";
 import type { PrivateCopyDig, PrivateCopyPorts } from "../../apps/api/src/private-copy.js";
 import { signBriefCandidatePaths, type AskStartHandOver } from "../../apps/api/src/start-paths-at-ask.js";
+import { readableIn } from "../support/startReferences.js";
 import { digBriefLinesOf } from "../../apps/api/src/question-check/typed-texts.js";
 import { briefLineHash, digBriefLineHashes, digBriefSlotsOf, newStartStepKey, signDigBriefWords } from "../../apps/api/src/start-step/signing.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
@@ -345,9 +346,13 @@ describe("the copy's brief is signed for the copy", () => {
 
   it("its lines vouch for a dig on this copy only, never for the public page or another copy, and never that nothing was typed", async () => {
     const h = apiOver();
-    const answer = DigBriefResponseSchema.parse((await h.brief(copyAt("path:pos-a"))).json());
+    const response = await h.brief(copyAt("path:pos-a"));
+    const answer = DigBriefResponseSchema.parse(response.json());
     await h.api.close();
     if (answer.source !== "AI" || answer.words_ref === undefined) throw new Error("a signed brief was expected");
+    // The run behind the public page the copy was made from is told nowhere, inside a reference neither.
+    expect(readableIn(response.body)).toContain("brief_copy");
+    expect(readableIn(response.body)).not.toContain(PUBLIC_ROOT.toLowerCase());
     const binding = { ownerScope: SCOPE, parentRunId: PUBLIC_ROOT, place: "path:pos-a", publicationRef: PUBLIC_REF, copy: copyBinding };
     const now = new Date();
     expect(digBriefLineHashes(KEY, binding, answer.words_ref, now)).toEqual(new Set(digBriefLinesOf(BRIEF).map(briefLineHash)));

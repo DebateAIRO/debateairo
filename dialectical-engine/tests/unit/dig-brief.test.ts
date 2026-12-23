@@ -21,9 +21,10 @@ import { briefSourceOfAnswer, briefSourceOfPublic, digBriefMaterialOf, languageN
 import { AI_GENERATED_HEADER, AI_GENERATED_HEADER_VALUE } from "../../apps/api/src/ai-generated.js";
 import { engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
 import { signBriefCandidatePaths } from "../../apps/api/src/start-paths-at-ask.js";
-import { briefLineHash, digBriefLineHashes, newStartStepKey, type StartStepKey } from "../../apps/api/src/start-step/signing.js";
+import { briefLineHash, digBriefLineHashes, newStartStepKey, signDigBriefWords, type StartStepKey } from "../../apps/api/src/start-step/signing.js";
 import { digBriefLinesOf } from "../../apps/api/src/question-check/typed-texts.js";
 import { buildFairShapedAnswer } from "../support/v2uiFixtures.js";
+import { payloadOfRef, readableIn, signedByReleaseBefore } from "../support/startReferences.js";
 import { READS_REF, publicReadsDebate } from "../support/publicPageReadsFixture.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 
@@ -399,6 +400,38 @@ describe("POST /v1/asks/dig-brief", () => {
     const { api } = apiOver();
     expect((await post(api, { parent_run_id: PARENT, place: "w", reads_words_ref: true })).json()).not.toHaveProperty("words_ref");
     await api.close();
+  });
+  it("nobody reads the run behind a public page in its brief, in the clear or inside a reference; the references still hold for that debate only", async () => {
+    const key = newStartStepKey();
+    const ownerScope = `owner:${IDENTITY.authenticated.ownerRef}`;
+    const PUBLIC_RUN = "44444444-4444-4444-8444-444444444444";
+    const { api } = apiOver({ startStepKey: key, publicRun: PUBLIC_RUN });
+    const response = await post(api, { public_ref: READS_REF, place: "w", reads_words_ref: true });
+    await api.close();
+    const answer = DigBriefResponseSchema.parse(response.json());
+    if (answer.source !== "AI" || answer.words_ref === undefined || answer.candidate_paths === undefined) throw new Error("a signed brief was expected");
+    const readable = readableIn(response.body);
+    // The payloads really were opened: both kinds of context are in what was searched.
+    expect(readable).toContain("brief_words");
+    expect(readable.match(/\\"kind\\":\\"brief\\"/gu)).toHaveLength(BRIEF.candidates.length);
+    for (const form of [PUBLIC_RUN, PUBLIC_RUN.replaceAll("-", "")]) expect(readable).not.toContain(form);
+    // Nor a value anybody could work out from a run they guess: another key, or another person, gives another.
+    const runIn = (ref: string) => (JSON.parse(payloadOfRef(ref).c as string) as { run: string }).run;
+    const elsewhere = (signer: StartStepKey, owner: string) => runIn(signBriefCandidatePaths(signer, { ownerScope: owner, parentRunId: PUBLIC_RUN, place: "w" }, BRIEF.candidates)[0]!.ref);
+    expect(runIn(answer.words_ref)).toBe(elsewhere(key, ownerScope));
+    expect(new Set([runIn(answer.words_ref), elsewhere(newStartStepKey(), ownerScope), elsewhere(key, `owner:${OWNER}`)]).size).toBe(3);
+  });
+  it("a brief's lines signed by the release before, in a page open through the upload, still vouch for the same debate only", () => {
+    const key = newStartStepKey();
+    const binding = { ownerScope: `owner:${OWNER}`, parentRunId: PARENT, place: "w", publicationRef: READS_REF };
+    const now = new Date();
+    for (const at of [binding, { ...binding, publicationRef: null }, { ...binding, copy: { copyId: OWNER, version: 1, restsOnSeq: 2, textRevision: 3 } }]) {
+      const older = signedByReleaseBefore(key, signDigBriefWords(key, at, digBriefLinesOf(BRIEF), now), PARENT);
+      expect(readableIn(older)).toContain(PARENT);
+      expect(digBriefLineHashes(key, at, older, now)).toEqual(new Set(digBriefLinesOf(BRIEF).map(briefLineHash)));
+      expect(digBriefLineHashes(key, { ...at, parentRunId: OWNER }, older, now)).toBeNull();
+      expect(digBriefLineHashes(newStartStepKey(), at, older, now)).toBeNull();
+    }
   });
   it("a page open since before the upload (it does not say it reads them): the brief's old shape, which that page parses", async () => {
     const { api } = apiOver({ startStepKey: newStartStepKey() });

@@ -33,6 +33,7 @@ import { provisionRlsLogins, seedLiveSession, type RlsLogins } from "../support/
 import { persistTerminalRun } from "../support/settledRun.js";
 import { createEncryptedStoryRun, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
+import { readableIn } from "../support/startReferences.js";
 
 const FACTS = { facts: [], residualObjections: [], badges: [], conditionMarks: ["DEFECT"], reversalPoint: "none",
   buildsOnPrevious: { value: false, answerRef: null }, memoryDisclosure: null } as const;
@@ -257,6 +258,8 @@ describe("a dig's brief inside the copy, after a review removed a part of the pu
     // Before the review: the brief of what would change the answer reads her copy, her dig's climb on c2 included.
     const before = await anas.brief({ public_ref: debate.ref, place: "w", keep_private: true, reads_words_ref: true });
     expect(before.statusCode, before.body).toBe(200);
+    expect(readableIn(before.body)).toContain("brief_words");
+    expect(readableIn(before.body)).not.toContain(debate.root);
     expect(words(anas.sent.at(-1))).toContain(SHOWN_LINE);
     expect(words(anas.sent.at(-1))).toContain(HIDDEN_CLIMB);
     // The team removes Dan's dig: her dig made on it is hidden, with the climb it caused.
