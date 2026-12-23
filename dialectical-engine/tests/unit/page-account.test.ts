@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { createContractClient } from "@debateai/contract";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRecoveryFetch, createSameOriginFetch } from "../../apps/ui/lib/contractClient.js";
 import { accountOfPage, noteSessionAnswer, pageLoaded, pageMustLoadAnew, pageOwnerIsOpen, pageTakenOver, sendAsThisPage, sessionNamed, throughPageDoor } from "../../apps/ui/lib/pageAccount.js";
 
@@ -367,5 +367,45 @@ describe("the three ways a page's part can send go through it", () => {
         "/v1/auth/passkeys/login/options",
       ]
     `);
+  });
+});
+
+describe("a page whose person the server could not name before their session was over", () => {
+  // The site's own client reads the browser's readable cookie, so this browser shows its session there too.
+  beforeEach(() => { vi.spyOn(document, "cookie", "get").mockImplementation(() => cookie === null ? "" : `__Host-debateai-csrf=${cookie}`); });
+  afterEach(() => { vi.restoreAllMocks(); });
+  const client = (): typeof fetch => createSameOriginFetch("/api", (async (address: string) => {
+    if (address.endsWith("/v1/session")) return who();
+    sent.push(`${address} as ${cookie === null ? "nobody" : accounts[cookie]}`);
+    return new Response(null, { status: 204 });
+  }) as unknown as typeof fetch);
+  const readsWho = (from: typeof fetch) => from("http://localhost/v1/session").then((said) => said.status, () => "NETWORK");
+  const press = (from: typeof fetch) => from("http://localhost/v1/runs", { method: "POST" }).then((said) => said.status);
+
+  it.each([
+    ["a server that could not say (503)", () => who.mockImplementationOnce(async () => new Response(null, { status: 503 })), 503],
+    ["an answer cut short", () => who.mockImplementationOnce(async () => new Response("{", { status: 200 })), 200],
+    ["a lost answer", () => who.mockImplementationOnce(async () => { throw new TypeError("Failed to fetch"); }), "NETWORK"]
+  ] as const)("%s, then the session over: the next person's requests do not leave from it", async (_name, fails, first) => {
+    const own = signIn(ANA, "a".repeat(43));
+    open();
+    const from = client();
+    fails();
+    expect(await readsWho(from)).toBe(first);
+    over.add(own);
+    expect(await readsWho(from)).toBe(401);
+    signIn(MARIA, "m".repeat(43));
+    expect(await press(from)).toBe(401);
+    expect(sent).toEqual([]);
+    expect(accountOfPage()).toBeNull();
+  });
+
+  it("a visitor whose old session was over from the first answer: the page is theirs who signs in next", async () => {
+    over.add(signIn(ANA, "a".repeat(43)));
+    open();
+    const from = client();
+    expect(await readsWho(from)).toBe(401);
+    signIn(MARIA, "m".repeat(43));
+    expect(await press(from)).toBe(204);
   });
 });
