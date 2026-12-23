@@ -284,11 +284,15 @@ describe("0286: several cards of a public debate in one dig, and which cards are
     expect((await cardsOf(debate.ref)).joined).toEqual([]);
   }, 300_000);
 
-  it("a dig whose person's account is gone frees its cards", async () => {
+  it("a dig its person deleted, and one whose person's account is not live, free their cards", async () => {
     const [ana, bo] = [await account(), await account()];
     const debate = await publishedDebate(ana);
+    const deleted = await started(bo, debate, PAIR);
+    await seeded([["INSERT INTO serve.private_run_erasure_tombstone (run_id,completed_at,destroyed_key_count,already_absent_key_count) VALUES ($1,now(),1,0)", [deleted]]]);
+    expect(await takenOf(debate.ref)).toEqual({});
     await started(bo, debate, PAIR);
-    await seeded([[`UPDATE identity."user" SET state='erased' WHERE user_id=$1`, [bo.userId]]]);
+    expect(await takenOf(debate.ref)).toEqual({ "added:w": "DIGGING", "added:o:0": "DIGGING" });
+    await seeded([[`UPDATE identity."user" SET state='suspended' WHERE user_id=$1`, [bo.userId]]]);
     expect(await takenOf(debate.ref)).toEqual({});
     expect(await stateOf(debate.ref, "added:w", ana)).toBe("FREE");
   }, 300_000);
@@ -310,6 +314,7 @@ describe("0286: several cards of a public debate in one dig, and which cards are
     expect((await markOf(debate.ref)).cards).toBe(held.cards);
     // The path lands: the page's mark moves, and the cards are no longer being dug.
     await copiedRow(debate, run, "added:w", row);
+    await seeded([["INSERT INTO identity.public_update_ref (update_id,public_ref) VALUES ($1,$2)", [row, randomUUID()]]]);
     const landed = await markOf(debate.ref);
     expect(landed.mark).not.toBe(empty.mark);
     expect(landed.cards).toBe(empty.cards);
