@@ -573,8 +573,10 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
       }
       firstPointRuns.push([root, paths.flatMap((path) => path.points.map((point) => point.id))]);
       // Spec §4.4: a path the person left out before Start ("+ N more") is dug under the main question, and shows up as a new first-level
-      // path: each of that dig's own paths joins the chosen ones (in the order the digs settled), named by the item its pick named, and
+      // path: each of that dig's own paths joins the chosen ones (in the order the digs joined), named by the item its pick named, and
       // the digs dug from it hang under it. The dig itself is no card. A dig there that is no path debate stays a card, as on R22.
+      // Only a dig whose paths all have an outcome is given names, so a second dig of an item is "#2" only once the first one has them too:
+      // an update of a debate without an end game finds the path its dig added by the item's bare name, and stores its result word by it.
       const taken = new Set(paths.map((path) => path.ref));
       const moved = new Map<string, Readonly<{ parentRunId: string; positionRef: string }>>();
       const moreDigs = [...digs].filter((dig) => dig.positionRef === null && dig.parentRunId.toLowerCase() === root.toLowerCase())
