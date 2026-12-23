@@ -75,6 +75,7 @@ export function wordsPutAway(kept: (words: string) => boolean): boolean {
   return any;
 }
 
+/** Typing, and also a tick or a choice in a list. */
 function onInput(event: Event): void {
   workedAt = window.location.pathname;
   const field = event.target;
@@ -172,9 +173,8 @@ export function watchUnderWay(): () => void {
   if (watching === 1) {
     const onPress = (): void => { pressedAt = performance.now(); actedAt = pressedAt; };
     const onMove = (): void => { movedAt = performance.now(); };
-    const onChange = (): void => { workedAt = window.location.pathname; };
     const heard: readonly (readonly [string, (event: Event) => void])[] = [
-      ["pointerdown", onPress], ["keydown", onPress], ["input", onInput], ["change", onChange], ["focusin", onFocus],
+      ["pointerdown", onPress], ["keydown", onPress], ["input", onInput], ["focusin", onFocus],
       ["wheel", onMove], ["touchmove", onMove], ["scroll", onMove]
     ];
     for (const [name, listener] of heard) document.addEventListener(name, listener, { capture: true, passive: true });

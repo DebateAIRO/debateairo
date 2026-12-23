@@ -270,6 +270,36 @@ describe("a read was refused", () => {
     expect(load.busyForLoad()).toBe(false);
   });
 
+  it("a box opened again and closed without a change holds it as before", async () => {
+    await open(<textarea id="words" />);
+    const first = host.querySelector<HTMLTextAreaElement>("#words")!;
+    await act(async () => { typed(first, "Why not trams?"); });
+    first.remove();
+    const second = document.createElement("textarea");
+    second.value = "Why not trams?";
+    host.append(second);
+    await act(async () => { second.focus(); });
+    second.remove();
+    await wait(60_000);
+    expect(load.busyForLoad()).toBe(true);
+  });
+
+  it("a part of the site that took `fetch` for itself as its script started is seen as well", async () => {
+    const told = requestsTold();
+    // Next runs this file before any other script of the page.
+    await import("../../apps/ui/instrumentation-client.js");
+    const taken = window.fetch;
+    await open(<p>x</p>);
+    expect(window.fetch).toBe(taken);
+    void taken("/api/v1/staff/x", { method: "POST" });
+    await refuse();
+    await wait(60_000);
+    expect(web.loads()).toBe(0);
+    await act(async () => { told[0]!.answer(new Response("{}")); });
+    await wait(load.WAITING_LOOK_MS);
+    expect(web.loads()).toBe(1);
+  });
+
   it("a password, a code and the box that searches a list are nobody's words once their field is gone", async () => {
     await open(<><input type="password" /><input autoComplete="one-time-code" /><input type="search" /></>);
     for (const field of [...host.querySelectorAll("input")]) {

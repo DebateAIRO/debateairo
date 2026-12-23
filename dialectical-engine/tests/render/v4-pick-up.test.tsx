@@ -712,6 +712,24 @@ describe("a new version of the site while step 2 is open", () => {
     expect(box().value).toContain("Up to 2030.");
   });
 
+  it("a change that is no text (a path taken off) and could not be saved: no load", async () => {
+    vi.useFakeTimers();
+    keep();
+    await pickedUp();
+    net.refusePuts = true;
+    await click(host!.querySelector<HTMLButtonElement>("button[aria-label='More for path 2']")!);
+    await click([...host!.querySelectorAll<HTMLButtonElement>(".a4StartMenu button, .a4StartMenu [role=menuitem]")].find((one) => /remove/iu.test(one.textContent ?? ""))!);
+    expect(rows()).toHaveLength(4);
+    await updated();
+    await wait(60_000);
+    expect(web.loads()).toBe(0);
+    net.refusePuts = false;
+    await click(buttonNamed("Up to 2030.", host!)!);
+    // In steps: the page draws "saved" only between two waits.
+    for (let seconds = 0; seconds < 6; seconds += 1) await wait(1_000);
+    expect(web.loads()).toBe(1);
+  });
+
   it("step 1 with a typed question: no load while it is there", async () => {
     vi.useFakeTimers();
     await mount(null);
