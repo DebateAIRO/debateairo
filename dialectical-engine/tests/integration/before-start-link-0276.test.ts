@@ -224,7 +224,7 @@ afterAll(async () => {
 });
 
 describe("0276 changes nothing the release before reads", () => {
-  it("with no call of the new writer and no link of the new kind, the new readers answer what the older ones answer, whatever became of each debate", async () => {
+  it("with no call of the new writer and no link of the new kind, the new readers answer what the older ones answer, but for a dig that is stopped and can still continue", async () => {
     const plain = async (runId: string | null, menu = false): Promise<void> => {
       const tryRef = newTry();
       await recordAskClarifyCharge(system, { spendId: randomUUID(), ownerRef: owner.ownerRef, grant: null, providerRef: ASK_CLARIFY_SPEND_REF, chargedOn: today(), chargeMicros: 11, inputTokens: 1, outputTokens: 1 });
@@ -249,15 +249,17 @@ describe("0276 changes nothing the release before reads", () => {
     await stopped(refusal, "PATHS_SET_MISSING");
     const before = await older();
     expect(before.small).toBe(99);
-    // Waiting for nothing, running, finished and stopped with its paths kept count their lists; the five others do not.
+    // Waiting for nothing, running, finished and stopped with its paths kept count their lists; the five others do not. The new readers count the
+    // stopped dig's too, for it can still continue.
     expect(before.lists).toBe(4 * 77);
     const [from, to] = now();
-    expect(await number(personal, "identity.read_before_start_spent($1,$2,$3)", [owner.ownerRef, from, to])).toBe(before.small + before.lists);
+    expect(await number(personal, "identity.read_before_start_spent($1,$2,$3)", [owner.ownerRef, from, to])).toBe(before.small + before.lists + 77);
     for (const whole of [false, true]) {
-      expect(await number(personal, "identity.read_before_start_given_back($1,$2,$3,$4,$5,$6)", [owner.ownerRef, grant.grantId, grant.grantEventId, from, to, whole])).toBe(0);
+      expect(await number(personal, "identity.read_before_start_given_back($1,$2,$3,$4,$5,$6)", [owner.ownerRef, grant.grantId, grant.grantEventId, from, to, whole])).toBe(-770);
     }
-    expect(await number(database.pool, "staff.read_team_before_start_given_back($1,$2)", [from, to])).toBe(0);
-    for (const runId of runs) expect(await quota(runId), runId).toBe(await olderQuota(runId));
+    expect(await number(database.pool, "staff.read_team_before_start_given_back($1,$2)", [from, to])).toBe(-770);
+    for (const runId of runs.filter((run) => run !== stop)) expect(await quota(runId), runId).toBe(await olderQuota(runId));
+    expect([await olderQuota(stop), await quota(stop)]).toEqual(["NONE", "SOME"]);
     expect([await quota(running), await quota(setup)]).toEqual(["SOME", "NONE"]);
   }, 300_000);
 
@@ -280,7 +282,7 @@ const CASES: readonly Case[] = [
   { name: "waits for its turn", small: true, lists: true, becomes: async () => undefined },
   { name: "runs", small: true, lists: true, becomes: claimed },
   { name: "finished", small: true, lists: true, becomes: async (run) => finishes(await claimed(run)) },
-  { name: "stopped on our side, a dig: can still continue", small: true, lists: false, becomes: (run) => stopped(run, OURS) },
+  { name: "stopped on our side, a dig: can still continue", small: true, lists: true, becomes: (run) => stopped(run, OURS) },
   { name: "stopped on our side, a debate that keeps its chosen paths: can still continue", small: true, lists: true, menu: true, becomes: (run) => stopped(run, OURS) },
   { name: "one company left at a later pickup: can still continue", small: true, lists: true, menu: true,
     becomes: (run) => stopped(run, "RUNNER_EXECUTION_FAILED:ONE_COMPANY_LEFT_LATER") },
@@ -311,7 +313,7 @@ const CASES: readonly Case[] = [
   ...[...RUN_PATH_SET_REFUSALS].map((code): Case => ({ name: `its stored paths can never run: ${code}`, small: false, lists: false, menu: true, becomes: (run) => stopped(run, code) })),
   ...[...RUN_STOP_CODES_NOT_OURS].filter((code) => !RUN_PATH_SET_REFUSALS.has(code)).flatMap((code): readonly Case[] => [
     { name: `not our stop: ${code}, its chosen paths kept`, small: true, lists: true, menu: true, becomes: (run) => stopped(run, `RUNNER_EXECUTION_FAILED:${code}`) },
-    { name: `not our stop: ${code}, a dig (the lists by 0165's rule)`, small: true, lists: false, becomes: (run) => stopped(run, code) }]),
+    { name: `not our stop: ${code}, a dig`, small: true, lists: true, becomes: (run) => stopped(run, code) }]),
   { name: "the person took it back while it waited", small: true, lists: true, menu: true, becomes: (run) => stopped(run, CANCELLED) },
   { name: "the person took a dig back while it waited", small: true, lists: true, becomes: (run) => stopped(run, CANCELLED) },
   ...["RUN_SETUP_FAILED:DELETED_BY_PERSON", "DELETED_BY_PERSON", "RUNNER_EXECUTION_FAILED:DELETED_BY_PERSON"].map((code): Case => ({
@@ -375,7 +377,7 @@ describe("0276 the person's Delete", () => {
       await ends(run);
     }],
     ["stopped on our side with its paths kept: counted, and stays counted", true, true, true, (run) => stopped(run, OURS)],
-    ["a dig stopped on our side: its lists stay given back", false, true, false, (run) => stopped(run, OURS)]
+    ["a dig stopped on our side: counted, and stays counted", false, true, true, (run) => stopped(run, OURS)]
   ];
   it.each(STOPPED_FIRST)("our stop, then their Delete: %s", async (_name, menu, smallCounts, lists, becomes) => {
     const before = await counted();
@@ -563,6 +565,17 @@ describe("0276 the question goes back to the person and is started again", () =>
     expect(await quota(run)).toBe("SOME");
     // The new ones count both, and the team member's correction adds the lists again.
     expect(minus(await counted(), before)).toEqual(adds(true, true));
+  }, 120_000);
+
+  it("0168's readers give a dig's path list back while the dig is stopped and can continue; the new ones do not", async () => {
+    const [olderBefore, before] = [await older(), await counted()];
+    const run = await debate();
+    await link(await question(), run);
+    await stopped(run, "PERSON_ALLOWANCE_REACHED");
+    const olderAfter = await older();
+    expect([olderAfter.lists - olderBefore.lists, olderAfter.small - olderBefore.small, olderAfter.member - olderBefore.member]).toEqual([0, SMALL, TEAM_SMALL]);
+    expect(minus(await counted(), before)).toEqual(adds(true, true));
+    expect(await quota(run)).toBe("SOME");
   }, 120_000);
 
   it("a second debate we stop gives everything back; one that finishes does not", async () => {

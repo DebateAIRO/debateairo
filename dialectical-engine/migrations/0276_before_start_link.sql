@@ -27,8 +27,8 @@
 --   set aside by an update, or stopped with the       everything recorded before the set-aside (0168's bound), also after the person
 --   quota given back (one company left)               continues it.
 --   ended by the team or the site (0261)              everything, for good.
---   stopped on our side and can still continue, or    the small calls stay counted (Continue uses what they made); the path list's calls keep
---   stopped at a limit of the person's own            0165's rule (given back while it is stopped, unless its chosen paths are kept).
+--   stopped on our side and can still continue, or    nothing, of either kind: Continue uses what they made. 0168's readers, unchanged, give a
+--   stopped at a limit of the person's own            path list back while such a debate is stopped and keeps no chosen paths (0165's rule).
 --   taken back by the person while it waited          nothing. The question goes back to them with its paths, so its calls may be given to
 --   (RUN_SETUP_FAILED:CANCELLED_BY_PERSON)            the next debate they start from it, and that debate then decides.
 --   deleted by the person                             what we had given back before stays given back; nothing more is, whatever becomes of
@@ -161,9 +161,9 @@ AS $$
 $$;
 
 -- For exactly this run: a call made before its Start and recorded before this time is given back ('-infinity': none is, 'infinity': all are).
--- The small calls (p_lists false): all when the debate was never set up or its stored paths can never run (both final, never continued), else
--- 0168's bound, which 0261 makes 'infinity' once the debate is ended. A debate that failed and can still continue so keeps them counted.
--- The path list's calls (p_lists true): 0168's own rule, all while a failed debate keeps nothing they bought, else the same bound.
+-- All are when the debate was never set up or its stored paths can never run (both final, never continued), else 0168's bound, which 0261
+-- makes 'infinity' once the debate is ended. A debate that failed and can still continue so keeps them counted, whoever stopped it. p_lists
+-- says which kind is asked about, the path list's calls (true) or the small ones (false): the answer is the same for both.
 -- A stop that is the person's own act gives nothing back, of either kind. After the person's Delete only what we stopped before it counts as
 -- our stop: what was given back stays given back, and nothing that happens to the run afterwards gives anything back. The last lines are
 -- 0261's ledger.spend_waived_until as it stood at the Delete. A failure with no time on record is read as before it, so that a Delete
@@ -179,8 +179,7 @@ AS $$
       AND NOT core.run_stop_is_the_persons(item.terminal_reason)
       AND COALESCE(item.failed_at < deleted.at, true)
       AND (item.terminal_reason LIKE 'RUN_SETUP_FAILED:%'
-        OR item.terminal_reason IN ('PATHS_SET_MISSING', 'START_MENU_INVALID', 'PATHS_OVER_RECEIPT')
-        OR (p_lists AND NOT core.run_pre_start_kept(p_run_id)))) THEN 'infinity'::timestamptz
+        OR item.terminal_reason IN ('PATHS_SET_MISSING', 'START_MENU_INVALID', 'PATHS_OVER_RECEIPT'))) THEN 'infinity'::timestamptz
     WHEN deleted.at IS NULL THEN ledger.spend_waived_until(p_run_id)
     WHEN EXISTS (SELECT 1 FROM ledger.run_end_waiver AS ended WHERE ended.run_id = p_run_id AND ended.recorded_at < deleted.at) THEN 'infinity'::timestamptz
     WHEN NOT EXISTS (SELECT 1 FROM ledger.model_spend_waiver AS waiver WHERE waiver.run_id = p_run_id AND waiver.recorded_at < deleted.at) THEN '-infinity'::timestamptz
