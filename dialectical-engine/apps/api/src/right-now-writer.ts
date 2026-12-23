@@ -34,6 +34,9 @@ const RETIRE_EVERY_MS = 60 * MINUTE;
 /** A state no call and no check has borne out for this long is not said any more. */
 const TROUBLE_KEPT_MS = 30 * MINUTE;
 const CHECK_COUNTS_MS = 15 * MINUTE;
+/** The calls that tell how a company stands: those of the last five minutes, or of the last fifteen when those were few. */
+const JUST_NOW_MS = 5 * MINUTE;
+const LATELY_MS = 15 * MINUTE;
 const CALLS_THAT_TELL = 5;
 /** Below half answered a company stops answering; it answers again only from 70% on, so it does not flicker around one line (percent). */
 const STOPS_BELOW = 50;
@@ -124,8 +127,8 @@ export function gateStatusOf(input: Readonly<{
   // Calls and checks from before the gate had room, or was open, again say nothing about the company now.
   const from = previous === undefined ? Number.NEGATIVE_INFINITY : GATE_SAYS.has(previous.status) ? minute : previous.status === "NO_CALLS" && since !== null ? since : Number.NEGATIVE_INFINITY;
   const inTrouble = previous?.status === "TOO_SLOW" || previous?.status === "BUSY" || previous?.status === "FAILING";
-  for (const minutes of [5, 15]) {
-    const calls = tally(input.calls, gate, Math.max(from, minute - minutes * MINUTE));
+  for (const stretch of [JUST_NOW_MS, LATELY_MS]) {
+    const calls = tally(input.calls, gate, Math.max(from, minute - stretch));
     const all = calls.answered + calls.timedOut + calls.refused + calls.failed;
     if (all < CALLS_THAT_TELL) continue;
     const share = calls.answered * 100 / all;
