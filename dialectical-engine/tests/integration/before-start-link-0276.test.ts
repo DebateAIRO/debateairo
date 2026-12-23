@@ -757,6 +757,135 @@ describe("0276 when a call was made decides where its give-back counts", () => {
   }, 120_000);
 });
 
+/**
+ * Random histories of one question whose first calls were made in a month that has ended. After every event each total of the person and of the
+ * team member, over the ended month, over the days since and whole, is at most what it was: only a new call adds to one, exactly itself.
+ */
+describe("0276 a month that has ended may be lowered by a give-back of ours, never raised", () => {
+  const SEED = 20_261_223, HISTORIES = 600;
+  const BOUNDARY = 20 * 86_400_000;
+  const FINAL = ["RUN_SETUP_FAILED:DISPATCH", "RUN_SETUP_FAILED:PLAN_CHANGED", "PATHS_SET_MISSING"];
+  const CONTINUABLE = [OURS, "PERSON_ALLOWANCE_REACHED", "RUN_SET_ASIDE:BACKSTOP", "RUNNER_EXECUTION_FAILED:RUN_SET_ASIDE:BACKSTOP"];
+  const MOVES = ["call", "start", "start", "link", "readmit", "cancel", "stop", "stop", "stop", "final", "their stop", "continue", "continue", "continue", "finish", "end", "delete"] as const;
+  type Story = { run: string; menu: boolean; item: string | null; state: "WAITING" | "OPEN" | "FAILED" | "OVER"; reason: string; deleted: boolean; reopened: number };
+
+  it(`over ${HISTORIES} random histories with the month's end inside`, async () => {
+    let state = SEED;
+    // mulberry32: the same histories on every run.
+    const random = (): number => {
+      state = (state + 0x6d2b79f5) | 0;
+      let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+      mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+      return ((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296;
+    };
+    const pick = <T,>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
+    const seen = new Map<string, number>();
+    let lowered = 0;
+    for (let history = 0; history < HISTORIES; history += 1) {
+      const who = await plainAccount();
+      const [grantId, eventId, tryRef] = [randomUUID(), randomUUID(), newTry()];
+      const stories: Story[] = [];
+      const log: string[] = [];
+      const call = async (ended: boolean): Promise<Readonly<{ team: boolean; micros: number }>> => {
+        const [lists, team, micros, id] = [random() < 0.5, random() < 0.4, 1 + Math.floor(random() * 999), randomUUID()];
+        const kind = lists ? "pre_start" : "ask_clarify";
+        await seeded([`INSERT INTO identity.${kind}_charge (charge_id,owner_ref,${lists ? "kind," : ""}funding_kind,internal_grant_id,internal_grant_event_id,charge_micros,recorded_at)
+          VALUES ($1,$2,${lists ? "'LIST'," : ""}$3,$4,$5,$6,clock_timestamp()-make_interval(days => $7))`,
+        [id, who.ownerRef, team ? "INTERNAL" : "SUBSCRIPTION", team ? grantId : null, team ? eventId : null, micros, ended ? 40 : 0]],
+        [`INSERT INTO identity.${kind}_try (charge_id,owner_ref,try_ref) VALUES ($1,$2,$3)`, [id, who.ownerRef, tryRef]]);
+        log.push(`call ${kind}${team ? " team" : ""}${ended ? " ended month" : ""} ${micros}`);
+        return { team, micros };
+      };
+      const made = async (menu: boolean): Promise<string> => {
+        const run = randomUUID();
+        await seeded(["INSERT INTO core.run_ownership_event (run_id,owner_ref,at_seq) VALUES ($1,$2,ledger.allocate_sequence())", [run, who.ownerRef]]);
+        if (menu) await keepsPaths(run);
+        return run;
+      };
+      const linked = (story: Story) => link(tryRef, story.run, runner, who.ownerRef);
+      const fail = async (story: Story, reason: string): Promise<void> => {
+        story.item ??= await claimed(story.run);
+        await seeded(["UPDATE core.work_item SET state='FAILED', claimed_by=NULL, claim_deadline=NULL, terminal_reason=$2, failed_at=clock_timestamp() WHERE work_item_id=$1", [story.item, reason]],
+          ...(reason.includes("RUN_SET_ASIDE:") ? [["INSERT INTO ledger.model_spend_waiver (run_id,reason) VALUES ($1,'BACKSTOP') ON CONFLICT (run_id) DO NOTHING", [story.run]] as const] : []));
+        [story.state, story.reason] = ["FAILED", reason];
+      };
+      const totals = async (): Promise<readonly number[]> => {
+        const [start, split, end] = [new Date(0), new Date(Date.now() - BOUNDARY), new Date(Date.now() + 60_000)];
+        const read: number[] = [];
+        for (const [from, to] of [[start, split], [split, end], [start, end]] as const) {
+          read.push(await number(runner, "identity.read_before_start_spent($1,$2,$3)", [who.ownerRef, from, to]),
+            await number(runner, "billing.read_internal_grant_spent($1,$2,$3,$4,$5,false) - identity.read_before_start_given_back($1,$2,$3,$4,$5,false)", [who.ownerRef, grantId, eventId, from, to]));
+        }
+        read.push(await number(runner, "billing.read_internal_grant_spent($1,$2,$3,$4,$5,true) - identity.read_before_start_given_back($1,$2,$3,$4,$5,true)", [who.ownerRef, grantId, eventId, start, split]));
+        return read;
+      };
+      const first = 2 + Math.floor(random() * 3);
+      for (let at = 0; at < first; at += 1) await call(at < 2);
+      let last = await totals();
+      // An event that cannot happen to the debate as it stands is passed over and is no step.
+      const steps = 6 + Math.floor(random() * 9);
+      for (let step = 0; step < steps;) {
+        const move = pick(MOVES);
+        const story = stories.length === 0 ? null : pick(stories);
+        // What the event adds to [person ended, member ended, person since, member since, person whole, member whole, grant whole].
+        let added = [0, 0, 0, 0, 0, 0, 0];
+        if (move === "call") {
+          const { team, micros } = await call(false);
+          added = team ? [0, 0, 0, micros, 0, micros, micros] : [0, 0, micros, 0, micros, 0, 0];
+        } else if (move === "start") {
+          if (stories.length === 3) continue;
+          const menu = random() < 0.5;
+          const next: Story = { run: await made(menu), menu, item: null, state: "WAITING", reason: "", deleted: false, reopened: 0 };
+          stories.push(next);
+          log.push(`start ${stories.length} takes ${await linked(next)}`);
+        } else if (story === null) continue;
+        else {
+          const name = `${move} ${stories.indexOf(story) + 1}`;
+          const [live, open] = [!story.deleted, story.state === "WAITING" || story.state === "OPEN"];
+          if (move === "link") log.push(`${name} takes ${await linked(story)}`);
+          else if (move === "readmit" && live && story.state === "WAITING" && story.item === null) {
+            const next = await made(story.menu);
+            await seeded(["INSERT INTO core.run_supersession (old_run_id,new_run_id,reason) VALUES ($1,$2,'READMITTED')", [story.run, next]]);
+            story.run = next;
+          } else if (move === "cancel" && live && open) await fail(story, CANCELLED);
+          else if (move === "stop" && open) { await fail(story, pick(CONTINUABLE)); log.push(story.reason); }
+          else if (move === "final" && open) { await fail(story, pick(FINAL)); log.push(story.reason); }
+          else if (move === "their stop" && open) await fail(story, "DELETED_BY_PERSON");
+          else if (move === "finish" && open) { await finishes(story.item ??= await claimed(story.run)); story.state = "OVER"; }
+          else if (move === "continue" && live && story.state === "FAILED" && CONTINUABLE.includes(story.reason)) {
+            story.reopened += 1;
+            await seeded(["UPDATE core.work_item SET state='CLAIMED', terminal_reason=NULL, claimed_by=$2, claim_deadline=clock_timestamp()+interval '5 minutes' WHERE work_item_id=$1", [story.item, WORKER]],
+              ...(story.reason.includes("RUN_SET_ASIDE:") ? [["INSERT INTO ledger.set_aside_continue (work_item_id,reopen_no,run_id) VALUES ($1,$2,$3)", [story.item, story.reopened, story.run]] as const] : []));
+            story.state = "OPEN";
+          } else if (move === "end" && live && story.state === "FAILED" && story.reason === OURS) {
+            await seeded(["INSERT INTO ledger.model_spend_waiver (run_id,reason) VALUES ($1,'RUN_ENDED') ON CONFLICT (run_id) DO NOTHING", [story.run]], ["INSERT INTO ledger.run_end_waiver (run_id) VALUES ($1)", [story.run]]);
+            story.state = "OVER";
+          } else if (move === "delete" && live) {
+            await seeded([`INSERT INTO identity.private_erasure_audit_binding (request_ref,user_id,session_id,run_id,grant_id,audit_id,audit_actor_ref,audit_target_ref,created_at)
+              VALUES (gen_random_uuid(),$1,gen_random_uuid(),$2,gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),clock_timestamp())`, [who.userId, story.run]]);
+            story.deleted = true;
+          } else continue;
+          log.push(name);
+        }
+        step += 1;
+        seen.set(move, (seen.get(move) ?? 0) + 1);
+        const next = await totals();
+        for (const [at, value] of next.entries()) {
+          const story = `history ${history}, total ${at}: ${log.join("; ")}`;
+          expect(value, story).toBeGreaterThanOrEqual(0);
+          expect(value, story).toBeLessThanOrEqual(last[at]! + added[at]!);
+          if (move === "call") expect(value, story).toBe(last[at]! + added[at]!);
+        }
+        if (next[0]! < last[0]! || next[1]! < last[1]!) lowered += 1;
+        last = next;
+      }
+    }
+    // Every kind of event happened many times, and an ended month was lowered many times: the rule was tried, not passed by.
+    for (const move of new Set(MOVES)) expect(seen.get(move) ?? 0, move).toBeGreaterThan(9);
+    expect(lowered).toBeGreaterThan(30);
+  }, 900_000);
+});
+
 describe("0276 who may do what", () => {
   it("each function is a definer callable by its one role; no login touches a table", async () => {
     const roles = ["debateai_runtime", "debateai_billing_runtime", "debateai_authorization_runtime", "debateai_erasure_runtime", "debateai_replay", "debateai_data_export_worker",

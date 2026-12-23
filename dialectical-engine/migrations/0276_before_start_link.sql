@@ -34,8 +34,11 @@
 --   deleted by the person                             what we had given back before stays given back; nothing more is, whatever becomes of
 --                                                     the run afterwards.
 --   anything else                                     nothing: never started, waiting, running or finished.
--- A give-back counts in the window the call was made in, as 0165's: an ended month can only go down by a small call's, and the current month
--- is not credited. The site's day keeps every call.
+-- A give-back counts in the window the call was made in, as 0165's, so the current month is not credited for an older call. A month that has
+-- ended may be lowered by a give-back of ours, never raised: a stop gives a call back only when the debate can never continue, a set-aside's
+-- give-back outlives its Continue (0168's bound), and a call given back is not moved to another debate (§4). One instant is outside the rule:
+-- a stop of ours written while the person's Delete of the same debate is being written is read as ours until that Delete commits, then as
+-- after it. The site's day keeps every call.
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: expand

@@ -5367,7 +5367,9 @@ through 0165's try. This step gives the small calls the same, and readers that g
   it, for it is a team amount). Those that take a person refuse another connection (0171's `identity.request_owner_matches`).
 - A step that runs beside the release before replaces nothing, so 0140's `billing.reserve_internal_provider_call`, 0142's
   `staff.read_team_room` and the two staff pages still count a small call that was given back. A later drained step may restate them.
-- A give-back counts in the window its call was made in, as 0165's: an ended month can go down by it, and the current month is not credited.
+- A give-back counts in the window its call was made in, as 0165's, so the current month is not credited for an older call. A month that has
+  ended may be lowered by a give-back of ours, never raised (the test over random histories in the file below). The one exception is an
+  instant long: a stop of ours written while the person's Delete of the same debate is being written counts again once that Delete commits.
 - Its behaviour on real rows: `tests/integration/before-start-link-0276.test.ts`.
 
 Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: two new tables and new functions, which the release before never names. The
