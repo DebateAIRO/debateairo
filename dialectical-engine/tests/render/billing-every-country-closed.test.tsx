@@ -34,19 +34,18 @@ import WithdrawPage from "../../apps/ui/app/withdraw/page.js";
 
 /**
  * GET /v1/billing/plans as the API answers it with every country closed (the integration suite's answer for a German
- * connection: that stack prices every country in US dollars, with Germany's 19 % in each paid price, Terms §12, and
- * says the country is closed for payment).
+ * connection: that stack prices in US dollars, asks no tax for a country closed for payment, and says it is closed).
  */
 const PLANS = Object.freeze({
   currency: "USD" as const,
   purchase: "COUNTRY_CLOSED" as const,
-  place: { country: "DE", status: "PRICED" as const },
-  tax: { country: "DE", tax_name: "MwSt.", tax_rate_bp: 1_900, tax_status: "TAXABLE" as const },
+  place: { country: "DE", status: "TAX_UNAVAILABLE" as const },
+  tax: null,
   plans: [
-    { plan_id: "FREE" as const, net_prices: { USD: "0.00", EUR: "0.00", RON: "0.00" }, total_price: "0.00", allowance_vs_plus: "0.04" },
-    { plan_id: "PLUS" as const, net_prices: { USD: "20.00", EUR: "20.00", RON: "100.00" }, total_price: "23.80", allowance_vs_plus: "1" },
-    { plan_id: "PRO" as const, net_prices: { USD: "50.00", EUR: "50.00", RON: "250.00" }, total_price: "59.50", allowance_vs_plus: "3" },
-    { plan_id: "MAX" as const, net_prices: { USD: "200.00", EUR: "200.00", RON: "1000.00" }, total_price: "238.00", allowance_vs_plus: "15" }
+    { plan_id: "FREE" as const, net_prices: { USD: "0.00", EUR: "0.00", RON: "0.00" }, total_price: null, allowance_vs_plus: "0.04" },
+    { plan_id: "PLUS" as const, net_prices: { USD: "20.00", EUR: "20.00", RON: "100.00" }, total_price: null, allowance_vs_plus: "1" },
+    { plan_id: "PRO" as const, net_prices: { USD: "50.00", EUR: "50.00", RON: "250.00" }, total_price: null, allowance_vs_plus: "3" },
+    { plan_id: "MAX" as const, net_prices: { USD: "200.00", EUR: "200.00", RON: "1000.00" }, total_price: null, allowance_vs_plus: "15" }
   ]
 });
 /** The full footer's billing links; owner, 2 Dec 2026: cancel and withdraw are done in Settings, under Subscription. */
