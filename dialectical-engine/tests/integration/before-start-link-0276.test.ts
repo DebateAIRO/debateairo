@@ -163,10 +163,10 @@ async function setAside(runId: string, waiver: "BACKSTOP" | "OWNER_STOPPED" | "S
   return id;
 }
 /** The Continue of a set-aside debate, as 0168's re-open leaves it once the debate moved to the release now current. */
-const continuesSetAside = (runId: string, workItemId: string) => seeded(
+const continuesSetAside = (runId: string, workItemId: string, time = 1) => seeded(
   ["UPDATE core.work_item SET state='CLAIMED', terminal_reason=NULL, claimed_by=$2, claim_deadline=clock_timestamp()+interval '5 minutes' WHERE work_item_id=$1", [workItemId, WORKER]],
-  ["INSERT INTO core.work_item_reopen (work_item_id,reopen_no,run_id) VALUES ($1,1,$2)", [workItemId, runId]],
-  ["INSERT INTO ledger.set_aside_continue (work_item_id,reopen_no,run_id) VALUES ($1,1,$2)", [workItemId, runId]]);
+  ["INSERT INTO core.work_item_reopen (work_item_id,reopen_no,run_id) VALUES ($1,$3,$2)", [workItemId, runId, time]],
+  ["INSERT INTO ledger.set_aside_continue (work_item_id,reopen_no,run_id) VALUES ($1,$3,$2)", [workItemId, runId, time]]);
 /** 0261's own end, as the site ends a debate nobody continued for a year. */
 async function ends(runId: string): Promise<void> {
   expect((await database.pool.query<{ ended: { outcome: string } }>("SELECT core.end_failed_run_internal($1,$2,$3,'WAITED_A_YEAR','YEAR',NULL,NULL) AS ended",
@@ -437,6 +437,35 @@ describe("0276 the person's Delete", () => {
       expect(minus(await counted(), before)).toEqual(both);
     }, 120_000);
 
+  it("the newest job says whose stop it was: their own act after an earlier stop of ours gives nothing back, though a waiver is written", async () => {
+    const before = await counted();
+    const run = await debate();
+    await link(await question(), run);
+    await stopped(run, OURS);
+    await setAside(run, "BACKSTOP", "DELETED_BY_PERSON");
+    expect(minus(await counted(), before)).toEqual(adds(true, true));
+    expect(await quota(run)).toBe("SOME");
+  }, 120_000);
+
+  it.each(["their own act", "their Delete while it runs"])("set aside and continued twice, then %s: what the second set-aside gave back stays given back too", async (then) => {
+    const before = await counted();
+    const tryRef = await question();
+    const run = await debate();
+    await link(tryRef, run);
+    const id = await setAside(run, "BACKSTOP", "RUN_SET_ASIDE:BACKSTOP");
+    await continuesSetAside(run, id);
+    await small(tryRef, 55);
+    await link(tryRef, run);
+    await fails(run, id, "RUN_SET_ASIDE:BACKSTOP");
+    await continuesSetAside(run, id, 2);
+    // Only what is recorded after the second Continue counts.
+    await small(tryRef, 7);
+    await link(tryRef, run);
+    if (then === "their own act") await fails(run, id, "DELETED_BY_PERSON");
+    else { await deletes(run); await finishes(id); }
+    expect(minus(await counted(), before)).toEqual({ person: 7, member: 0, memberTotal: 0, team: 0 });
+  }, 120_000);
+
   it("set aside, continued and then stopped by their own Delete: the first give-back stays, and what came after it counts", async () => {
     const before = await counted();
     const tryRef = await question();
@@ -671,6 +700,22 @@ describe("0276 the question goes back to the person and is started again", () =>
     await finishes(await claimed(second));
     expect(minus(await counted(), before)).toEqual(only);
     expect([await quota(first), await quota(second)]).toEqual(["NONE", "SOME"]);
+  }, 120_000);
+
+  it("a call given back on the run a waiting debate was moved to is not moved to the next debate either", async () => {
+    const before = await counted();
+    const tryRef = await question();
+    const first = await debate();
+    await link(tryRef, first);
+    const moved = await readmitted(first);
+    const id = await setAside(moved, "BACKSTOP", "RUN_SET_ASIDE:BACKSTOP");
+    await continuesSetAside(moved, id);
+    await fails(moved, id, CANCELLED);
+    expect(minus(await counted(), before)).toEqual(adds(false, false));
+    const second = await debate();
+    expect(await link(tryRef, second)).toBe(0);
+    await finishes(await claimed(second));
+    expect(minus(await counted(), before)).toEqual(adds(false, false));
   }, 120_000);
 
   it("a call another debate used is never moved: that debate finished, so a stop of the next one from the same question gives nothing back", async () => {

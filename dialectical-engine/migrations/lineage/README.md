@@ -5380,6 +5380,14 @@ postcondition digest (both tables and every function, whole), which every later 
 
 The database step goes first: a release that calls these functions is refused by a database without this step.
 
+"Never raised" relies on two things the step cannot enforce:
+
+- Work that puts a set-aside or stopped debate back in line keeps the same run. The rule reads the newest run, and a replacement run has no
+  waiver: a debate set aside, continued and then replaced by a new run would count again what the set-aside gave back.
+- `core.continue_failed_run` refuses the person's own codes. Today it refuses only those that begin with `RUN_SETUP_FAILED:`, and no code
+  writes the others: whatever first writes `DELETED_BY_PERSON` or `RUNNER_EXECUTION_FAILED:DELETED_BY_PERSON` makes Continue refuse them. A
+  waiver written with such a stop would otherwise give everything back at the Continue, and the next stop would count it again.
+
 Its `previous` is 0275, so its `previous.manifestSha256` is the SHA-256 of `same-company-review-forward0275.json`. Until the step is applied
 anywhere its SQL may still change; after an SQL edit recompute `migration.sha256` in its manifest (the one-liner of 0184's section, with
 this step's manifest). When another step reaches `origin/dev` before it, set this step's `previous` to that step and recompute
