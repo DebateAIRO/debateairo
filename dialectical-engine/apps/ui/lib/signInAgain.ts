@@ -1,0 +1,289 @@
+import type { AuthMethodsResponse, ContractClient, Session } from "@debateai/contract";
+import { holdCodesCard, oweCodesCard } from "./codesCardLater.js";
+import { contractClient, holdsNoSession } from "./contractClient.js";
+import { signInHasEnded } from "./signInEnded.js";
+
+/*
+ * A request whose sign-in ended asks the person to sign in again over the page they are on (components/SignInAgainHost.tsx draws the one
+ * dialog), and goes on by itself once the page's own account is signed in. The page is never left, so everything typed on it stays.
+ *
+ * Which account is signed in is always the server's word (GET /v1/session), compared with the one it named when the page opened: never a
+ * read of the page's debate, which is also refused to its own person once the debate is gone. With another account nothing is sent, and
+ * what the page showed is taken off the screen while that account is there.
+ *
+ * Only a press asks. Nothing here is kept outside this page's memory.
+ */
+
+/**
+ * How the asking ended: signed in with the page's own account, and the request may go; signed in, but the person presses again (too long
+ * after the press, or the page's account is not known); not signed in (the person closed the dialog, or left the page); or the dialog could
+ * not be shown, so whoever asked says the refusal in its own words.
+ */
+export type SignInAnswer = "GO_ON" | "PRESS_AGAIN" | "CLOSED" | "CANNOT_ASK";
+
+/** What goes on after the sign-in, for the dialog's last sentence (`v4.signInAgain.after.*`). */
+export type SignInPurpose = "VERSION" | "START" | "DIG" | "DELETE" | "DELETE_DIG" | "DELETE_COPY" | "PUBLISH" | "REQUEST";
+
+/** The dialog: sign in; another account is signed in; signed in, but the request does not go by itself. */
+export type SignInAgainStep = "SIGNED_OUT" | "OTHER_ACCOUNT" | "PRESS_AGAIN";
+
+export type SignInAgainView = Readonly<{
+  step: SignInAgainStep;
+  purpose: SignInPurpose;
+  /** Whether the page's account has a passkey: false only when the account itself said it has none. */
+  mayHavePasskey: boolean;
+  /** The control focus goes back to when the pressed one cannot take it. */
+  returnFocus: Readonly<{ current: HTMLElement | null }> | undefined;
+}>;
+
+export type WhoIsSignedIn = "SAME" | "OTHER" | "NOBODY" | "SOMEBODY" | "UNKNOWN";
+export type SignInAgainClient = Pick<ContractClient, "readSession"> & Partial<Pick<ContractClient, "authMethods">>;
+/** What the part of the page that draws the dialog hands in (components/SignInAgainHost.tsx). */
+export type SignInAgainHosting = Readonly<{
+  client: SignInAgainClient;
+  /** Calls `listener` when a sign-in or sign-out is announced, in this tab or another; returns the canceller. */
+  onSignInChange: (listener: () => void) => () => void;
+  /** Calls `look` once more after a while, or as the page is seen or the network is back; returns the canceller. */
+  later: (look: () => void, tries: number) => () => void;
+}>;
+
+/** Who is signed in on this browser, as the server says it; SOMEBODY when the page's own account is not known. */
+export async function whoIsSignedIn(readSession: () => Promise<Pick<Session, "asker_id">>, pageAccount: string | null): Promise<WhoIsSignedIn> {
+  if (holdsNoSession()) return "NOBODY";
+  try {
+    const { asker_id: account } = await readSession();
+    if (pageAccount === null) return "SOMEBODY";
+    return account === pageAccount ? "SAME" : "OTHER";
+  } catch (failure) {
+    return signInHasEnded(failure) ? "NOBODY" : "UNKNOWN";
+  }
+}
+
+/** How long after the person's press a request that waited for a sign-in still goes by itself. Later, the person presses again. */
+export const GOES_BY_ITSELF_MS = 30 * 60_000;
+
+/** Whether a request pressed at `pressedAtMs` may still go by itself; a clock that was set back since says nothing, so then it may not. */
+export function goesByItself(pressedAtMs: number, nowMs: number = Date.now()): boolean {
+  return nowMs >= pressedAtMs && nowMs - pressedAtMs <= GOES_BY_ITSELF_MS;
+}
+
+type Asked = Readonly<{ promise: Promise<SignInAnswer>; pressedAtMs: number; purpose: SignInPurpose; returnFocus: SignInAgainView["returnFocus"];
+  answer: (how: SignInAnswer) => void }>;
+type PageOpen = { account: string | null };
+
+let hosting: SignInAgainHosting | null = null;
+let page: PageOpen = { account: null };
+/** The last account read, and whether it has a passkey (null: not known). */
+let passkeys: { account: string; some: boolean | null } | null = null;
+let asked: Asked | null = null;
+let view: SignInAgainView | null = null;
+/** When the person last closed the dialog, or was told to press again: presses made before that are over too. */
+let endedAtMs = Number.NEGATIVE_INFINITY;
+/** A sign-in was made in the dialog, so the reminder that follows a sign-in is owed (lib/codesCardLater.ts). */
+let signedInHere = false;
+let stopLooking: (() => void) | null = null;
+let lookNow: () => void = () => undefined;
+const listeners = new Set<() => void>();
+
+function show(next: SignInAgainView | null): void {
+  view = next;
+  for (const listener of [...listeners]) listener();
+}
+
+export const readSignInAgain = (): SignInAgainView | null => view;
+export function onSignInAgain(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+/** Whether a press made at `pressedAtMs` was already answered with "not now", so the next one in a line of requests does not ask again. */
+export function signInWasDeclinedSince(pressedAtMs: number): boolean {
+  return pressedAtMs <= endedAtMs;
+}
+
+function readPage(): void {
+  const here = page;
+  if (holdsNoSession()) return;
+  const from = hosting?.client;
+  if (from === undefined) return;
+  void Promise.resolve().then(() => from.readSession()).then((session) => {
+    if (page !== here || here.account !== null || typeof session?.asker_id !== "string") return;
+    here.account = session.asker_id;
+    if (passkeys?.account === here.account || from.authMethods === undefined) return;
+    const known = { account: here.account, some: null as boolean | null };
+    passkeys = known;
+    // Asked while the person is signed in: once the sign-in has ended the account can no longer be asked.
+    void from.authMethods().then((methods: AuthMethodsResponse) => { known.some = methods.methods.some((method) => method.type === "passkey"); },
+      () => { if (passkeys === known) passkeys = null; });
+  }).catch(() => undefined);
+}
+
+/** The page changed (or opened): it belongs to the account signed in now, and nothing pressed on the page before goes on. */
+export function signInAgainPageOpened(): void {
+  finish("CLOSED");
+  page = { account: null };
+  readPage();
+}
+
+/** The part of every page that draws the dialog is there; without one nothing can ask, and a request fails as it would have. */
+export function hostSignInAgain(using: SignInAgainHosting): () => void {
+  hosting = using;
+  // A page opened by nobody belongs to the person who then signs in on it.
+  const stop = using.onSignInChange(() => { if (page.account === null && asked === null) readPage(); });
+  return () => {
+    stop();
+    if (hosting !== using) return;
+    finish("CLOSED");
+    hosting = null;
+    page = { account: null };
+    passkeys = null;
+    endedAtMs = Number.NEGATIVE_INFINITY;
+  };
+}
+
+/** The dialog could not be fetched: whoever asked says the refusal as it would have without it. */
+export function signInAgainCannotShow(): void {
+  finish("CANNOT_ASK");
+}
+
+function finish(how: SignInAnswer): void {
+  const waiting = asked;
+  stopLooking?.();
+  asked = null;
+  if (view !== null) show(null);
+  if (waiting === null) return;
+  if (how === "CLOSED" || how === "PRESS_AGAIN") endedAtMs = Date.now();
+  if (signedInHere && (how === "GO_ON" || how === "PRESS_AGAIN")) oweCodesCard();
+  signedInHere = false;
+  waiting.answer(how);
+}
+
+function showStep(step: SignInAgainStep): void {
+  if (asked === null || view?.step === step) return;
+  show({ step, purpose: asked.purpose, returnFocus: asked.returnFocus, mayHavePasskey: passkeys === null || passkeys.account !== page.account || passkeys.some !== false });
+}
+
+/** Acts on who is signed in; false when that could not be read. */
+function decide(who: WhoIsSignedIn): boolean {
+  if (asked === null) return true;
+  if (who === "UNKNOWN") return false;
+  if (who === "SAME" && goesByItself(asked.pressedAtMs)) finish("GO_ON");
+  else if (who === "SAME" || who === "SOMEBODY") {
+    stopLooking?.();
+    showStep("PRESS_AGAIN");
+  } else {
+    if (who === "OTHER") signedInHere = false;
+    showStep(who === "OTHER" ? "OTHER_ACCOUNT" : "SIGNED_OUT");
+  }
+  return true;
+}
+
+const who = (): Promise<WhoIsSignedIn> => {
+  const from = hosting?.client ?? contractClient;
+  return whoIsSignedIn(() => from.readSession(), page.account);
+};
+
+/**
+ * While the dialog asks: who is signed in is read again when a sign-in or sign-out is announced (this tab or another) and when the person
+ * comes back to this page; an answer that could not be had is asked for again by itself.
+ */
+function startLooking({ onSignInChange, later }: SignInAgainHosting): void {
+  let over = false;
+  let tries = 0;
+  let stopRecheck: () => void = () => undefined;
+  const look = (): void => {
+    stopRecheck();
+    void who().then((now) => {
+      if (over || decide(now)) return;
+      stopRecheck();
+      stopRecheck = later(look, tries);
+      tries += 1;
+    });
+  };
+  const onVisible = (): void => { if (document.visibilityState === "visible") look(); };
+  const stopHearing = onSignInChange(look);
+  window.addEventListener("focus", look);
+  document.addEventListener("visibilitychange", onVisible);
+  lookNow = look;
+  stopLooking = () => {
+    over = true;
+    stopLooking = null;
+    lookNow = () => undefined;
+    stopRecheck();
+    stopHearing();
+    window.removeEventListener("focus", look);
+    document.removeEventListener("visibilitychange", onVisible);
+  };
+}
+
+export type SignInAsk = Readonly<{ pressedAtMs: number; purpose?: SignInPurpose; returnFocus?: SignInAgainView["returnFocus"] }>;
+
+/**
+ * Asks for the sign-in, for a press made at `pressedAtMs`. GO_ON at once, with no dialog, when the page's own account already is signed in
+ * (another tab signed in). Never rejects. Asked twice at once, it is one dialog, with the first press's time.
+ */
+export function askSignInAgain({ pressedAtMs, purpose = "REQUEST", returnFocus }: SignInAsk): Promise<SignInAnswer> {
+  if (asked !== null) return asked.promise;
+  const at = hosting;
+  if (at === null) return Promise.resolve("CANNOT_ASK");
+  if (signInWasDeclinedSince(pressedAtMs)) return Promise.resolve("CLOSED");
+  let answer: (how: SignInAnswer) => void = () => undefined;
+  const promise = new Promise<SignInAnswer>((resolve) => { answer = resolve; });
+  asked = { promise, pressedAtMs, purpose, returnFocus, answer };
+  const mine = asked;
+  void who().then((now) => {
+    if (asked !== mine) return;
+    startLooking(at);
+    if (decide(now)) return;
+    showStep("SIGNED_OUT");
+    lookNow();
+  });
+  return promise;
+}
+
+/**
+ * Sends `request`; when its sign-in has ended, asks, and sends it once more after the sign-in, never a third time. Only for a request made by
+ * a press that the API refuses before its own work, and that holds nothing of the ended sign-in (a confirmation's grant belongs to its
+ * session). Anything but a sign-in with the page's own account fails with the refusal the first send got.
+ */
+export async function throughSignIn<T>(request: () => Promise<T>, ask: Omit<SignInAsk, "pressedAtMs"> = {}): Promise<T> {
+  const pressedAtMs = Date.now();
+  try {
+    return await request();
+  } catch (failure) {
+    if (!signInHasEnded(failure)) throw failure;
+    // The reminder after a sign-in waits for the request.
+    const release = holdCodesCard();
+    try {
+      if (await askSignInAgain({ pressedAtMs, ...ask }) !== "GO_ON") throw failure;
+      return await request();
+    } finally {
+      release();
+    }
+  }
+}
+
+/** Cancel, Escape, or "Close" once the person has to press again. With another account signed in the page is not this one's: see the dialog. */
+export function closeSignInAgain(): void {
+  finish(view?.step === "PRESS_AGAIN" ? "PRESS_AGAIN" : "CLOSED");
+}
+
+/** The person leaves the page to the other account: what was pressed is over, and the page stays off the screen until it has loaded anew. */
+export function leaveToOtherAccount(): void {
+  const waiting = asked;
+  stopLooking?.();
+  asked = null;
+  signedInHere = false;
+  endedAtMs = Date.now();
+  waiting?.answer("CLOSED");
+}
+
+/** A sign-in was made in the dialog. Who it was is still the server's to say. */
+export function signInMadeHere(): void {
+  signedInHere = asked !== null;
+}
+
+/** Reads now who is signed in: after a sign-in whose answer was lost. */
+export function lookWhoIsSignedIn(): void {
+  lookNow();
+}

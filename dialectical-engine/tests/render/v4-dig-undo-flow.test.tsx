@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { askSignInAgain, closeSignInAgain, hostSignInAgain } from "../../apps/ui/lib/signInAgain.js";
 import type { AskRoom } from "../../apps/ui/lib/billing/room.js";
 import { addDig, DIG_UNDO_MS, readDigUndo, type DigUndoResult } from "../../apps/ui/lib/v4/digUndo.js";
 import { noArrow, unDot } from "../../apps/ui/components/v4/V4MapUndoNote.js";
@@ -104,6 +105,59 @@ describe("several digs, each with its own Undo (dig-d3 A)", () => {
     expect(panel().textContent).not.toContain(CATALOG["v4.panel.digStarting"]);
     await advance(20_000);
     expect(harness.submit).not.toHaveBeenCalled();
+  });
+});
+
+describe("a dig whose sign-in ended, and the person did not sign in again", () => {
+  const CANCELLED = CATALOG["v4.undo.cancelled"]!;
+  /** The dialog over the page, as a request meets it: asked, then closed by the person. */
+  const declined = async (): Promise<V4AskOutcome> => {
+    const answered = askSignInAgain({ pressedAtMs: Date.now(), purpose: "DIG" });
+    await Promise.resolve();
+    closeSignInAgain();
+    expect(await answered).toBe("CLOSED");
+    return { kind: "REFUSED", message: CANCELLED, signInEnded: true };
+  };
+  let unhost: () => void = () => undefined;
+  beforeEach(() => {
+    unhost = hostSignInAgain({ client: { readSession: async () => { throw new Error("not read"); } }, onSignInChange: () => () => undefined, later: () => () => undefined });
+  });
+  afterEach(() => { unhost(); });
+
+  it("its note says that it did not start, with the words written in its brief", async () => {
+    harness.brief = "NONE";
+    harness.submit = vi.fn(declined);
+    await mountMap();
+    await openPath(PATHS.smr);
+    await press(buttonNamed(CATALOG["v4.panel.dig"]!, panel()));
+    await typeInto(panel().querySelector<HTMLTextAreaElement>("[data-dig-brief-edit]")!, "Which small reactors run today, and at what cost?");
+    await press(panel().querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
+    await advance(DIG_UNDO_MS + 100);
+    await settle();
+    expect(harness.submit).toHaveBeenCalledTimes(1);
+    expect(notes().map((one) => one.textContent).join(" ")).toContain(CANCELLED);
+    expect([...page().querySelectorAll<HTMLTextAreaElement>("[data-dig-typed-kept] textarea")].map((field) => field.value))
+      .toEqual(["Which small reactors run today, and at what cost?"]);
+  });
+
+  it("the digs that waited behind it are not asked about one by one, nor sent: each says that it did not start", async () => {
+    harness.submit = vi.fn(declined);
+    await mountMap();
+    await openPath(PATHS.smr);
+    await press(buttonNamed(CATALOG["v4.panel.dig"]!, panel()));
+    await openPath(PATHS.nuclear);
+    await press(buttonNamed(CATALOG["v4.panel.dig"]!, panel()));
+    await advance(DIG_UNDO_MS + 100);
+    await settle();
+    expect(harness.submit).toHaveBeenCalledTimes(1);
+    expect(readDigUndo().map((entry) => entry.phase)).toEqual(["REFUSED", "REFUSED"]);
+    // A dig pressed afterwards is asked about again.
+    await advance(1_000);
+    await openPath(PATHS.renew);
+    await press(buttonNamed(CATALOG["v4.panel.dig"]!, panel()));
+    await advance(DIG_UNDO_MS + 100);
+    await settle();
+    expect(harness.submit).toHaveBeenCalledTimes(2);
   });
 });
 

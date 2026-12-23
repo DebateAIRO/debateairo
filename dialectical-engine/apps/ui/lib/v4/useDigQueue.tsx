@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, type Dispatch, type ReactNode, type Set
 import type { StartPaths } from "@debateai/contract";
 import type { AskRoom } from "@/lib/billing/room";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { signInWasDeclinedSince } from "@/lib/signInAgain";
 import { recordDig } from "./accountMemory.js";
 import { crisisWordsOf, digLanguageOf, digQuestion, digTargetQuestions, ownWords } from "./askText.js";
 import {
@@ -145,7 +146,21 @@ export function useDigQueue(input: Readonly<{
   }, []);
   const waitingDigs = useDigUndo();
 
+  // The brief closed at Start, so what was written in it goes with the note of a dig that did not start. A view still picked at a place the
+  // map still shows stays there and is not said twice; one whose path went from the map has no other place left.
+  const typedIn = (dig: PendingDig): readonly DigTypedWords[] => {
+    const placeShown = dig.target.kind !== "picks" || dig.target.path === null
+      || (mapRef.current !== null && findPath(mapRef.current, dig.target.path.id) !== null);
+    const onTray = new Set(mounted.current && placeShown ? draftRef.current.picks.map((pick) => pick.key) : []);
+    const views = dig.target.kind !== "picks" ? [] : dig.target.picks.flatMap((pick): readonly DigTypedWords[] =>
+      (pick.kind === "OWN_VIEW" && !onTray.has(pick.key) ? [{ of: "VIEW", text: pick.text }] : []));
+    return [...views, ...typedInBrief(dig.brief)];
+  };
+  const notStarted = (message: string, typed: readonly DigTypedWords[]): DigUndoResult => ({ kind: "REFUSED", message, ...(typed.length === 0 ? {} : { typed }) });
+
   const send = async (dig: PendingDig, parentRunId: string, parentQuestionLine: string): Promise<DigUndoResult> => {
+    // The sign-in this dig needs was asked for and declined after its press (for another dig): it is not asked for twice.
+    if (dig.oneCompany === undefined && signInWasDeclinedSince(dig.sendsAt - DIG_UNDO_MS)) return notStarted(t(catalog, "v4.undo.cancelled"), typedIn(dig));
     let outcome: V4AskOutcome;
     // The paths as they go now (a combined question written during the Undo window goes with them).
     const paths = dig.paths === undefined ? undefined : settlePaths?.(dig.paths) ?? dig.paths;
@@ -224,19 +239,12 @@ export function useDigQueue(input: Readonly<{
       return started;
     }
     if (outcome.kind === "REFUSED") {
+      if (outcome.signInEnded === true) return notStarted(outcome.message, typedIn(dig));
       if (outcome.pageChanged === undefined) return { kind: "REFUSED", message: outcome.message };
       // This map is out of date: it is read again and redrawn first, so the reason is said beside what it speaks of.
       const shown = mounted.current ? await pageChangedRef.current?.(outcome.pageChanged, null) ?? NOT_DRAWN : NOT_DRAWN;
       const redrawn = redrawnDigCauseKey(outcome.pageChanged, shown, askParentOf(parentRunId, dig.target, dig.mode)?.places ?? []);
-      // The brief closed at Start, so what was written in it goes with the note. A view still picked at a place the map still shows stays
-      // there and is not said twice; one whose path went from the map has no other place left.
-      const placeShown = dig.target.kind !== "picks" || dig.target.path === null
-        || (mapRef.current !== null && findPath(mapRef.current, dig.target.path.id) !== null);
-      const onTray = new Set(mounted.current && placeShown ? draftRef.current.picks.map((pick) => pick.key) : []);
-      const views = dig.target.kind !== "picks" ? [] : dig.target.picks.flatMap((pick): readonly DigTypedWords[] =>
-        (pick.kind === "OWN_VIEW" && !onTray.has(pick.key) ? [{ of: "VIEW", text: pick.text }] : []));
-      const typed = [...views, ...typedInBrief(dig.brief)];
-      return { kind: "REFUSED", message: redrawn === null ? outcome.message : t(catalog, redrawn), ...(typed.length === 0 ? {} : { typed }) };
+      return notStarted(redrawn === null ? outcome.message : t(catalog, redrawn), typedIn(dig));
     }
     // Only one company's AIs can be reached: the dig's note shows the notice, and may send this same dig again.
     if (outcome.oneCompany !== undefined) return { kind: "REFUSED", message: t(catalog, "v4.oneCompany.dig.body"), oneCompany: outcome.oneCompany };

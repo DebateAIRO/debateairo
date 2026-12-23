@@ -726,6 +726,8 @@ apps/ui/components/SecuritySettings.tsx
 apps/ui/components/SensitiveDataConsent.tsx
 apps/ui/components/SessionControls.tsx
 apps/ui/components/SettingsPageClient.tsx
+apps/ui/components/SignInAgainDialog.tsx
+apps/ui/components/SignInAgainHost.tsx
 apps/ui/components/SignUpFlow.tsx
 apps/ui/components/SiteFooter.tsx
 apps/ui/components/SkipLink.tsx
@@ -743,6 +745,7 @@ apps/ui/components/accountNavigation.source-test.mjs
 apps/ui/components/auth/AgeConfirmBox.tsx
 apps/ui/components/auth/AuthParts.tsx
 apps/ui/components/auth/BotCheck.tsx
+apps/ui/components/auth/CodesCardLater.tsx
 apps/ui/components/auth/EmailCodeForm.tsx
 apps/ui/components/auth/EmailPendingScreen.tsx
 apps/ui/components/auth/EphemeralCodes.tsx
@@ -752,14 +755,17 @@ apps/ui/components/auth/LockoutPrompt.tsx
 apps/ui/components/auth/OnboardingEvidence.tsx
 apps/ui/components/auth/PasskeyFirstSignIn.tsx
 apps/ui/components/auth/PhoneField.tsx
+apps/ui/components/auth/RecoveryCodesCard.tsx
 apps/ui/components/auth/RecoveryFlow.tsx
 apps/ui/components/auth/RecoveryHelpFlow.tsx
 apps/ui/components/auth/SecurityActionResume.tsx
 apps/ui/components/auth/SecurityConfirmation.tsx
 apps/ui/components/auth/SecurityEnrollment.tsx
+apps/ui/components/auth/SignedInSecurityConfirmation.tsx
 apps/ui/components/auth/SocialCompleteFlow.tsx
 apps/ui/components/auth/SocialProviderButtons.tsx
 apps/ui/components/auth/TurnstileChallenge.tsx
+apps/ui/components/auth/useHoldCodesCard.ts
 apps/ui/components/auth/VerificationResend.tsx
 apps/ui/components/auth/continueFeedback.ts
 apps/ui/components/auth/timedStep.tsx
@@ -1017,6 +1023,7 @@ apps/ui/lib/billing/room.ts
 apps/ui/lib/billing/roomCatalog.ts
 apps/ui/lib/billing/serverBilling.ts
 apps/ui/lib/billing/usage.ts
+apps/ui/lib/codesCardLater.ts
 apps/ui/lib/consent.ts
 apps/ui/lib/consumerWebAuthn.ts
 apps/ui/lib/contractClient.ts
@@ -1159,8 +1166,10 @@ apps/ui/lib/modelStrength.ts
 apps/ui/lib/models.ts
 apps/ui/lib/navigationPending.ts
 apps/ui/lib/observability/suspiciousScoring.ts
+apps/ui/lib/otherAccountSign.ts
 apps/ui/lib/passkeyFirstSignIn.ts
 apps/ui/lib/passkeyNames.ts
+apps/ui/lib/passkeySignIn.ts
 apps/ui/lib/phoneCompletionDraft.ts
 apps/ui/lib/phoneCompletionDraftClear.ts
 apps/ui/lib/previewAskProxyCeiling.ts
@@ -1216,6 +1225,8 @@ apps/ui/lib/serverApi.test.mjs
 apps/ui/lib/serverApi.ts
 apps/ui/lib/sessionProxy.test.mjs
 apps/ui/lib/settingsNav.ts
+apps/ui/lib/signInAgain.ts
+apps/ui/lib/signInEnded.ts
 apps/ui/lib/signInWayBack.ts
 apps/ui/lib/sixDigitCode.ts
 apps/ui/lib/socialStepUpHandoff.ts

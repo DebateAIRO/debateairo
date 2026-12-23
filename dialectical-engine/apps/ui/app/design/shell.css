@@ -174,3 +174,10 @@
   .topSwitchWords{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 }
 @media (forced-colors: active){.topSwitch{border:1px solid CanvasText}.topSwitch .topLink.on{outline:2px solid Highlight}}
+
+/* While another account than the page's own is signed in (components/SignInAgainHost.tsx): nothing of the page is drawn, only the
+   dialog that says so. The page keeps its place, so nothing on it has moved when its own person is back. */
+body[data-other-account] > :not([data-sign-in-again-scrim]),
+body[data-other-account] > :not([data-sign-in-again-scrim]) *{visibility:hidden !important}
+/* That dialog's one wide button takes a second line where a phone is too narrow for its words. */
+[data-sign-in-again] .btn.wide{height:auto;min-height:44px;padding-block:10px;white-space:normal;text-align:center}

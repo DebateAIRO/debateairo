@@ -2,13 +2,17 @@
 
 import { useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
 import { ContractHttpError, type ContractClient, type RunVisibility } from "@debateai/contract";
+import { useHoldCodesCard } from "@/components/auth/useHoldCodesCard";
 import { contractClient } from "@/lib/contractClient";
+import { askSignInAgain } from "@/lib/signInAgain";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { confirmationRanOut, signInHasEnded } from "@/lib/signInEnded";
 import type { DeletedNews } from "@/lib/v4/allMaps";
 import type { ConfirmedSecurityAction } from "@/lib/securityConfirmation";
 import { useSelectedAuthCatalog } from "@/components/AuthShell";
-import { SecurityConfirmation, type SecurityConfirmationClient } from "@/components/auth/SecurityConfirmation";
+import type { SecurityConfirmationClient } from "@/components/auth/SecurityConfirmation";
+import { SignedInSecurityConfirmation } from "@/components/auth/SignedInSecurityConfirmation";
 import { useHideOutside } from "@/components/dialogSurface";
 import { useModalSurface } from "@/components/consent/modalSemantics";
 import { AgreeBox } from "@/components/PublicationReviewPanel";
@@ -45,6 +49,10 @@ import publicEnglish from "@/messages/en/public.json";
  * A 404 is not one of them: the API answers 404 NOT_FOUND also for a deletion that was marked but could not be verified
  * (INVALID_EVIDENCE, apps/api/src/account-erasure.ts), so it says, like an answer that is lost or a failure with no refusal of the
  * server's (no connection, a 5xx, a proxy error), only that the delete could not be confirmed.
+ *
+ * A sign-in that ended is asked for over the page (lib/signInAgain.ts) and the delete goes on after it. A confirmation belongs
+ * to the sign-in it was given in and is good for five minutes, so after a new sign-in, or once it ran out, only the security check is
+ * asked again.
  */
 
 type Client = Pick<ContractClient, "readRunVisibility" | "deletePrivateDebate"> & SecurityConfirmationClient;
@@ -57,7 +65,8 @@ type Phase =
   | Readonly<{ kind: "IDLE" }>
   | Readonly<{ kind: "OPENING" }>
   | Readonly<{ kind: "WARN" }>
-  | Readonly<{ kind: "CONFIRM" }>
+  /** `ranOut`: asked once more, because the confirmation given before was over its five minutes. */
+  | Readonly<{ kind: "CONFIRM"; ranOut?: boolean }>
   | Readonly<{ kind: "WORKING" }>
   | Readonly<{ kind: "REFUSED"; refusal: Refusal }>;
 
@@ -170,17 +179,20 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
   const digNow = useRef(digWorking);
   digNow.current = digWorking;
 
-  /** The visibility as the server says it now; null when it cannot be read. */
-  const readNow = (): Promise<RunVisibility | null> => Promise.resolve().then(() => client.readRunVisibility(runId)).catch(() => null);
+  useHoldCodesCard(phase.kind !== "IDLE");
+  /** The visibility as the server says it now; SIGNED_OUT when the sign-in ended, null when it cannot be read. */
+  const readNow = (): Promise<RunVisibility | "SIGNED_OUT" | null> => Promise.resolve().then(() => client.readRunVisibility(runId))
+    .catch((failure: unknown) => (signInHasEnded(failure) ? "SIGNED_OUT" : null));
   const isDig = dig !== undefined;
   const digRule = useRef(dig);
   digRule.current = dig;
   /**
    * Whether Delete is offered now, by the read's word and, for a dig, by the page's own as well: null when it is, else why not
-   * (READ_FAILED when either could not be read).
+   * (READ_FAILED when either could not be read, SIGNED_OUT when the sign-in ended).
    */
-  const offerNow = async (): Promise<Refusal | null> => {
+  const offerNow = async (): Promise<Refusal | "SIGNED_OUT" | null> => {
     const read = await readNow();
+    if (read === "SIGNED_OUT") return "SIGNED_OUT";
     if (read === null) return "READ_FAILED";
     const rule = digRule.current;
     if (rule === undefined) return offeredBy(read) ? null : notOfferedRefusal(read);
@@ -203,20 +215,48 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
     setPhase({ kind: "REFUSED", refusal });
   };
 
+  /** The person closed the sign-in dialog, or signed in too long after the press: nothing was deleted, and the line is as it was. */
+  const notDeleted = (): void => {
+    setSaid(t(catalog, "v4.deletePrivate.cancelled"));
+    setAcknowledged(false);
+    setPhase({ kind: "IDLE" });
+  };
+  /** The sign-in ended before anything was deleted: the sign-in dialog, then the security check once more (the grant belonged to that sign-in). */
+  const signInThenConfirm = async (pressedAtMs: number): Promise<void> => {
+    setSaid("");
+    const how = await askSignInAgain({ pressedAtMs, purpose: isDig ? "DELETE_DIG" : "DELETE", returnFocus: returnTo });
+    if (!live.current) return;
+    if (how === "GO_ON") setPhase({ kind: "CONFIRM" });
+    else if (how === "CANNOT_ASK") refuse("NOT_ACCEPTED");
+    else notDeleted();
+  };
+
   /** The warning opens on a fresh read: a debate no longer offered (public now, or its Make public waiting) is said so instead. */
   const open = async (): Promise<void> => {
+    const pressedAtMs = Date.now();
     setAcknowledged(false);
     setSaid("");
     setPhase({ kind: "OPENING" });
-    const refusal = await offerNow();
+    let refusal = await offerNow();
+    if (refusal === "SIGNED_OUT") {
+      const how = await askSignInAgain({ pressedAtMs, purpose: isDig ? "DELETE_DIG" : "DELETE", returnFocus: returnTo });
+      if (!live.current) return;
+      if (how !== "GO_ON") {
+        if (how === "CANNOT_ASK") refuse("READ_FAILED");
+        else notDeleted();
+        return;
+      }
+      refusal = await offerNow();
+    }
     if (!live.current) return;
-    if (refusal !== null) refuse(refusal);
+    if (refusal !== null) refuse(refusal === "SIGNED_OUT" ? "READ_FAILED" : refusal);
     else setPhase({ kind: "WARN" });
   };
 
   const confirmed = async (result: ConfirmedSecurityAction): Promise<void> => {
     setPhase({ kind: "WORKING" });
     setSaid(t(catalog, "v4.deletePrivate.deleting"));
+    const confirmedAt = Date.now();
     // Nothing is sent while a dig works, or once the debate is no longer offered: the confirmation stays unused.
     if (digNow.current) {
       refuse("DIG_STARTED");
@@ -224,6 +264,10 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
     }
     const refusal = await offerNow();
     if (!live.current) return;
+    if (refusal === "SIGNED_OUT") {
+      await signInThenConfirm(confirmedAt);
+      return;
+    }
     if (refusal !== null) {
       refuse(refusal);
       return;
@@ -249,6 +293,19 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
         // Once a send said PENDING the deletion may be marked already, and the background finishes it: never "nothing was deleted",
         // but for the must-be-private and dig refusals, which the server gives only when nothing is marked (the head of this file).
         if (pendingSeen && !(failure instanceof ContractHttpError && NOTHING_MARKED.has(failure.serverCode ?? ""))) break;
+        if (signInHasEnded(failure)) {
+          await signInThenConfirm(confirmedAt);
+          return;
+        }
+        if (failure instanceof ContractHttpError && failure.status === 404 && confirmationRanOut(confirmedAt)) {
+          const offeredStill = await offerNow() === null;
+          if (!live.current) return;
+          if (offeredStill) {
+            setSaid("");
+            setPhase({ kind: "CONFIRM", ranOut: true });
+            return;
+          }
+        }
         refuse(refusalOfSend(failure));
         return;
       }
@@ -362,9 +419,9 @@ function DeleteDialog({ runId, phase, acknowledged, onAcknowledge, digWorking, w
         {phase.kind === "CONFIRM" && !digWorking ? (
           <div className="stack g12" tabIndex={-1} data-delete-private-confirm="" aria-label={t(authCatalog, "auth.security.title")}>
             <p className="b">{t(authCatalog, "auth.security.title")}</p>
-            {/* No onError: the security check says its own errors (a wrong code, too many tries, a session that ended) and is tried
-                again in place; only Cancel or a confirmation ends this step. */}
-            <SecurityConfirmation destructive catalog={authCatalog} client={client}
+            {/* The security check says its own errors (a wrong code, too many tries) and is tried again in place, a sign-in that ended is
+                asked for over it; only Cancel or a confirmation ends this step. */}
+            <SignedInSecurityConfirmation purpose={isDig ? "DELETE_DIG" : "DELETE"} ranOut={phase.ranOut === true} v4Catalog={catalog} destructive catalog={authCatalog} client={client}
               authorization={{ action: "DELETE_PRIVATE_DEBATE", target_run_id: runId }} disabled={!acknowledged}
               onConfirmed={onConfirmed} onCancel={onClose} />
           </div>

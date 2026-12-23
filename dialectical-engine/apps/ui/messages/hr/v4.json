@@ -1674,5 +1674,19 @@
   "v4.privateCopy.listClosedDeleteOn": "Closed. It will be deleted on {date}.",
   "v4.privateCopy.listChangedByReview": "Part of the public debate changed after a review.",
   "v4.privateCopy.retried.HIDDEN_BY_REVIEW": "This dig is hidden because the part it was made on was removed after a review. Nothing was started.",
-  "v4.privateCopy.listClosed": "Closed. The public debate was taken off the site."
+  "v4.privateCopy.listClosed": "Closed. The public debate was taken off the site.",
+  "v4.signInAgain.title": "Sign in to go on",
+  "v4.signInAgain.text": "You were signed out. Everything on this page stays as it is.",
+  "v4.signInAgain.otherAccount": "This page belongs to another account, so nothing was sent. Sign in with that account to go on.",
+  "v4.signInAgain.confirmationRanOut": "Your security confirmation is good for five minutes, and it ran out. Confirm once more and we go on.",
+  "v4.signInAgain.signOutFailed": "Odjava nije dovršena. Pokušajte ponovno.",
+  "v4.signInAgain.after.VERSION": "Once you are signed in, your version is sent by itself.",
+  "v4.signInAgain.after.START": "Once you are signed in, your question starts by itself.",
+  "v4.signInAgain.after.DIG": "Once you are signed in, your dig starts by itself.",
+  "v4.signInAgain.after.DELETE": "Once you are signed in, you confirm once more and the debate is deleted.",
+  "v4.signInAgain.after.DELETE_DIG": "Once you are signed in, you confirm once more and the dig is deleted.",
+  "v4.signInAgain.after.DELETE_COPY": "Once you are signed in, you confirm once more and your private copy is deleted.",
+  "v4.signInAgain.after.PUBLISH": "Once you are signed in, you confirm once more and the debate becomes public.",
+  "v4.signInAgain.after.REQUEST": "Once you are signed in, what you asked for goes on by itself.",
+  "v4.signInAgain.pressAgain": "You are signed in. Nothing was sent by itself. Press the button again when you are ready."
 }
