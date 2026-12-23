@@ -23,7 +23,7 @@ import { mapPromptContractHash } from "@debateai/map";
 import {
   engineSettingsOf, engineVersionPolicyStartValues, lengthGuidancePolicyStartValues, resolveLengthGuidance
 } from "@debateai/register";
-import { postgresEndGameReadPorts, readAdviceLine, serveMainAnswer } from "@debateai/serve";
+import { ServeRepository, postgresEndGameReadPorts, readAdviceLine, serveMainAnswer } from "@debateai/serve";
 import { endGameText } from "@debateai/story";
 import { investigationReportContentOpener, readInvestigationReports } from "../../apps/api/src/investigation-report.js";
 import { postgresPurposeLines } from "../../apps/api/src/purpose-lines.js";
@@ -712,6 +712,37 @@ describe("the report of a debate that asks for a thing (the end game, stage 1, T
     expect(down.detailsOf("INVESTIGATION_REPORT_INPUT_UNREAD")).toEqual([{ runId: root, code: "DATABASE:57P01" }]);
     expect(down.detailsOf("INVESTIGATION_REPORT_LATE")).toMatchObject([{ failureCode: "INVESTIGATION_REPORT_INPUT_UNREAD", kept: "OPENED" }]);
     expect(await storedVersions()).toEqual([1, 2]);
+  }, 2_400_000);
+
+  it("is told nothing of a first answer its page holds back, one of its numbers being out of force, and says the line; a dig's newer answer is told as ever", async () => {
+    const root = (await runs.parentOf("v2-report-end-game-evicted", { purposeLines: { ...runs.RESULT_LINES, harm: true } as PurposeLines })).debate.runId;
+    const investigationId = await opened(root);
+    expect((await runs.servedAnswer(root)).end_game).toBeDefined();
+    const numbers = await q(database.pool, "SELECT served_number_id::text AS id FROM serve.served_number WHERE run_id=$1", root);
+    expect(numbers).toHaveLength(1);
+    await new ServeRepository(database.pool).recordReplayEviction(numbers[0]!.id as string);
+    const page = await runs.servedAnswer(root);
+    expect(page).toMatchObject({ composed_text: [], advice_line: true });
+    expect(page).not.toHaveProperty("end_game");
+
+    const held = logOf();
+    await closeAgain(investigationId);
+    const report = await writeReport(root, investigationId, held.log);
+    expect(contractsOf(report.vendors)[0]).toBe("report.answer.v6");
+    expect(askedFor(report)).toEqual([undefined, undefined]);
+    expect(held.detailsOf("INVESTIGATION_REPORT_END_GAME_UNREAD")).toEqual([{ runId: root, version: "first", code: "NUMBER_EVICTED" }]);
+    const [version] = await reportsOf(root);
+    expect(version).toMatchObject({ state: "READY", advice_line: true });
+    expect(version).not.toHaveProperty("end_game");
+
+    // The page serves a dig's newer answer whole, whatever became of the first one's number: so does the next report.
+    await investigations().reopen(own().ownerRef, investigationId);
+    await runs.cardDigOf(root, "v2-report-end-game-evicted-dig", runs.answerAs("The quay plan, again"));
+    const second = (await runs.servedAnswer(root)).end_game!;
+    expect(second.title).toBe("The quay plan, again");
+    await closeAgain(investigationId);
+    expect(askedFor(await writeReport(root, investigationId))).toEqual([endGameText(second), endGameText(second)]);
+    expect(endGamesOf(await reportsOf(root))).toEqual([null, second]);
   }, 2_400_000);
 
   it("a debate whose lines name no harm says no line on a version told of none; the page's served answer is not touched by its reports", async () => {

@@ -125,7 +125,8 @@ const diagnosticOf = (error: unknown): string => {
 
 /**
  * Whether `endGame` is the structure of `text`, a version's segments as they were stored: only when they are its own two plain texts, character
- * for character. The one rule the page and the report withhold a structure by.
+ * for character. The page and the report withhold a structure by it, and that of a first answer one of whose numbers was put out of force
+ * (`readAnswerProjection`; the runner's investigation-close-sources.ts).
  */
 export function endGameIsOfText(endGame: EndGame, text: readonly string[]): boolean {
   const own = endGamePlainTexts(endGame);

@@ -423,13 +423,19 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
     if (error instanceof CryptoAuthenticationError) return null;
     throw error;
   });
-  /** The first answer's texts as they were stored, the newest served one's. */
-  const firstTextOf = async (root: string): Promise<readonly string[]> => {
-    const row = (await pool.query<{ composed_text_id: string; segments: unknown; content_ciphertext: CryptoEnvelope | null }>(
-      `SELECT composed.composed_text_id::text AS composed_text_id, composed.segments, composed.content_ciphertext
+  /**
+   * The first answer's texts as they were stored, the newest served one's; "WITHHELD" when a number it was served with was put out of force: the
+   * page then holds back its text and its structure (packages/serve `readAnswerProjection`), never an older answer's in their place.
+   */
+  const firstTextOf = async (root: string): Promise<readonly string[] | "WITHHELD"> => {
+    const row = (await pool.query<{ composed_text_id: string; segments: unknown; content_ciphertext: CryptoEnvelope | null; withheld: boolean }>(
+      `SELECT composed.composed_text_id::text AS composed_text_id, composed.segments, composed.content_ciphertext,
+              EXISTS (SELECT 1 FROM serve.served_number AS number JOIN serve.served_number_event AS event ON event.served_number_id = number.served_number_id
+                WHERE number.answer_id = answer.answer_id AND number.answer_version = answer.answer_version AND event.status = 'EVICTED') AS withheld
          FROM serve.answer AS answer JOIN serve.composed_text AS composed ON composed.composed_text_id = answer.composed_text_id
         WHERE answer.run_id = $1 ORDER BY answer.answer_version DESC LIMIT 1`, [root])).rows[0];
     if (row === undefined) return [];
+    if (row.withheld) return "WITHHELD";
     const opened = await openedOrNull(root, () => decryptContentForRun<unknown>(pool, root, "serve.composed_text", row.composed_text_id, row.content_ciphertext,
       { segments: row.segments }));
     return isRecord(opened) && Array.isArray(opened.segments)
@@ -438,8 +444,9 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
 
   /**
    * The end game a report is told of: that of the version in force, and of no other; no notebook is read for it. Null when the debate never had
-   * one, and, told by the run and the version alone, when this version has none that reads or its structure is not the served text's own, which
-   * the page withholds too (`endGameIsOfText`). A failure of the database is thrown: the report is then tried later, never written without.
+   * one, and, told by the run, the version and a code alone, when this version has none that reads or the page withholds its structure too: it is
+   * not the served text's own (`endGameIsOfText`), or a number of the first answer was put out of force. A failure of the database is thrown:
+   * the report is then tried later, never written without.
    */
   const answerEndGameOf = async (root: string): Promise<EndGame | null> => {
     if (!await pathResults.readHasEndGame(root)) return null;
@@ -452,8 +459,8 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
     }
     const text = row === null ? await firstTextOf(root) : storedVersionTextOf([{ row, opened: await openedOrNull(root, () =>
       decryptContentForRun<unknown>(pool, root, MAIN_ANSWER_UPDATE_CARRIER, row.update_id, row.content!, null)) }], version);
-    if (endGameIsOfText(endGame, text)) return endGame;
-    log?.("INVESTIGATION_REPORT_END_GAME_UNREAD", { runId: root, version, code: "TEXT_MISMATCH" });
+    if (text !== "WITHHELD" && endGameIsOfText(endGame, text)) return endGame;
+    log?.("INVESTIGATION_REPORT_END_GAME_UNREAD", { runId: root, version, code: text === "WITHHELD" ? "NUMBER_EVICTED" : "TEXT_MISMATCH" });
     return null;
   };
 
