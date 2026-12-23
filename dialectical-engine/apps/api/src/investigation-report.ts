@@ -318,7 +318,10 @@ export function withPublicReports(read: InvestigationReports, input: Readonly<{
           ...(report.paths === undefined ? {} : { paths: report.paths }), shortened: report.shortened,
           // 0259, 0260: a story or an answer served not checked, as the page read it beside the report's copy.
           ...(report.story_not_checked === true && report.story !== null ? { story_not_checked: true as const } : {}),
-          ...(report.answer_not_checked === true && report.state === "READY_WITH_RESERVATION" ? { answer_not_checked: true as const } : {}) };
+          ...(report.answer_not_checked === true && report.state === "READY_WITH_RESERVATION" ? { answer_not_checked: true as const } : {}),
+          // The page's end game, or its advice line, never both: only what the page's report carries already, so nothing is served
+          // here that the page itself holds back once staff changed it. Nothing is read for it.
+          ...(report.end_game !== undefined ? { end_game: report.end_game } : report.advice_line === true ? { advice_line: true as const } : {}) };
       }
       default: return exhaustive(entry);
     }

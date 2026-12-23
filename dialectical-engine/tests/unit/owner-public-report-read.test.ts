@@ -6,7 +6,7 @@
 // and the public read; made-up texts only.
 import { describe, expect, it } from "vitest";
 import { buildApi, type AskApplication } from "@debateai/api";
-import { InvestigationReportsSchema, PublicReportVersionSchema, type InvestigationReports, type PublicReportVersion } from "@debateai/contract";
+import { EndGameSchema, InvestigationReportsSchema, PublicReportVersionSchema, type CorrectedEndGame, type EndGame, type InvestigationReports, type PublicReportVersion } from "@debateai/contract";
 import type { InvestigationRead, InvestigationReportEntry, OwnClosingsStore, PublicReportState } from "@debateai/db";
 import { withPublicReports, type InvestigationReportPorts } from "../../apps/api/src/investigation-report.js";
 import { publicReportCopyOf } from "../../apps/api/src/public-tree.js";
@@ -27,13 +27,23 @@ const DIG_UPDATE = "88888888-8888-4888-8888-888888888888";
 
 const STORY = { short_answer: "A made-up short answer.", what_would_change: "A made-up line on what would change it.", how_it_went: [], still_open: [] };
 const CONTENT = { v: 1, answer: { segments: ["The made-up private answer."] }, story: STORY, sources: [], shortened: false };
+/** What the public page's report says of the thing the person asked for: its end game, a corrected one, or the advice line alone. */
+type PageSays = Pick<PublicReportVersion, "end_game" | "advice_line">;
+const HARMLESS: EndGame = EndGameSchema.parse({
+  asked_for: "A made-up loaf", title: "A made-up two-day loaf",
+  parts: [{ heading: null, lines: [{ text: "Flour: 500 g", state: "SETTLED", other: null, why: null, unargued_amount: false }] }],
+  choices: [], reasons: { why_this_version: "It rises in a home oven.", stands_against: "", what_next: "Bake one loaf first." },
+  open: [], set_aside: [], checking_changed: null, builds_on: null, harm: false
+});
+const HARMFUL: EndGame = { ...HARMLESS, harm: true };
+const CORRECTED: CorrectedEndGame = { harm: true, corrected: { answer: ["A made-up corrected loaf"], details: ["A made-up corrected reason."] } };
 const at = (minute: number) => `2026-11-05T09:${String(minute).padStart(2, "0")}:00.000Z`;
 
 /**
  * A report press on the public page, as 0147 keeps it: its writer and outcome (null: being written), whether the page shows it, and whether
  * the page's sweep left it off (0147's page skip).
  */
-type PublicPress = { writer: string; outcome: "READY" | "FAILED" | null; shown: boolean; keptOff?: boolean;
+type PublicPress = { writer: string; outcome: "READY" | "FAILED" | null; shown: boolean; keptOff?: boolean; says?: PageSays;
   /** Migration 0206: the page's check refused it (a skip REFUSED), with its record's codes (null: the record is not there). */
   refused?: { outcome: "BLOCK" | "UNSURE"; rules: number[]; ground: string } | null };
 type World = {
@@ -91,12 +101,13 @@ const statesOf = (world: World, asker: string): PublicReportState[] => world.pub
 /** The public page's reports as the public read serves them: the shown ones, with their numbers on the page. */
 const pageReports = (world: World): PublicReportVersion[] => world.publicPresses.flatMap((version, index) => version.shown ? [{
   report_version: index + 1, written_at: at(20 + index), writer: version.writer === VISITOR.authenticated.ownerRef ? "visitor-pseudonym" : "owner-pseudonym",
-  answer: { segments: [`The made-up public answer ${String(index + 1)}.`] }, story: null, sources: [], shortened: false
+  answer: { segments: [`The made-up public answer ${String(index + 1)}.`] }, story: null, sources: [], shortened: false, ...version.says
 }] : []);
 
 function apiOver(world: World) {
   return buildApi({
-    application: {} as unknown as AskApplication,
+    // The first question and its run, as the mailed PDF reads them; no other read of the application is asked here.
+    application: { readRunAnswer: async () => ({ question_line: "A made-up question?" }), readRun: async () => ({}) } as unknown as AskApplication,
     sessions: testSessionApplication([OWNER, VISITOR]),
     allowedOrigin: TEST_APP_ORIGIN,
     investigationReports: reportPorts(world),
@@ -138,6 +149,9 @@ const readOf = async (api: Api, who = OWNER, runId = RUN): Promise<Investigation
   expect(response.statusCode).toBe(200);
   return InvestigationReportsSchema.parse(response.json());
 };
+/** What one version says of the thing the person asked for, and nothing else of it. */
+const saidBy = (version: InvestigationReports["versions"][number] | undefined): object =>
+  Object.fromEntries(Object.entries(version ?? {}).filter(([key]) => key === "end_game" || key === "advice_line"));
 /** The runner writes the report, and the page's sweep copies it onto the public page. */
 const written = (world: World) => {
   const version = world.publicPresses.find((entry) => entry.outcome === null)!;
@@ -182,6 +196,31 @@ describe("the owner's read of their public debate", () => {
     expect(read.versions[0]).toMatchObject({ report_version: 1, state: "READY", answer: { segments: ["The made-up public answer 1."] }, story: null });
     expect(reportStageOf(read)).toEqual({ kind: "DONE", version: 1 });
     expect(canAskForReport(reportStageOf(read))).toBe(false);
+    await api.close();
+  });
+
+  // Stage 1 "one answer": what the page's report says of the thing the person asked for, the owner's own read and the mailed PDF say too.
+  it.each([
+    ["its end game, one that can harm", { end_game: HARMFUL }],
+    ["its end game, a harmless one", { end_game: HARMLESS }],
+    ["the end game as staff corrected it", { end_game: CORRECTED }],
+    ["the advice line alone", { advice_line: true }],
+    ["neither", {}]
+  ] satisfies [string, PageSays][])("the page's report says %s: so do the owner's read, beside a private version, and the mailed PDF", async (_name, says) => {
+    const world = worldOf({
+      closings: [{ report_version: 1, closed_at: at(1), reopened_at: null, report_ref: null, report_written_at: null }],
+      reports: [{ report_version: 1, report_id: REPORT_ID, outcome: "READY", story_outcome: "READY", failure_code: null, covered_rewrite_id: null,
+        covered_rewrite_recorded_at: null, ladder_step: 1, left_out: 0, spent_micros: 0, recorded_at: at(2), content: { sealed: true } }],
+      publicPresses: [{ writer: OWNER.authenticated.ownerRef, outcome: "READY", shown: true, says }]
+    });
+    const api = apiOver(world);
+    const read = await readOf(api);
+    expect(read.versions.map((version) => [version.report_version, version.state])).toEqual([[1, "READY"], [2, "READY"]]);
+    expect(saidBy(read.versions[0])).toEqual({});
+    expect(saidBy(read.versions[1])).toEqual(says);
+    const mailed = await api.readReportForMail(OWNER.authenticated.ownerRef, RUN);
+    expect(mailed!.version.report_version).toBe(2);
+    expect(saidBy(mailed!.version)).toEqual(says);
     await api.close();
   });
 
@@ -385,6 +424,16 @@ describe("withPublicReports", () => {
       reports: [report(1), { ...report(2), state: "READY_WITH_RESERVATION", web_checked: false }] });
     expect(read.versions.map((version) => version.state)).toEqual(["READY", "READY_WITH_RESERVATION"]);
     expect(InvestigationReportsSchema.safeParse(read).success).toBe(true);
+  });
+
+  it("copies the end game or the advice line of the page's report, never both, on every version that is on the page", () => {
+    const says: readonly PageSays[] = [{ end_game: HARMFUL }, { end_game: HARMLESS }, { end_game: CORRECTED }, { advice_line: true }, {},
+      { end_game: CORRECTED, advice_line: true }];
+    const read = withPublicReports(empty, { publicationRef: PUBLICATION, states: says.map((_, index) => state(index + 1, "ON_PAGE")),
+      reports: says.map((said, index) => ({ ...report(index + 1), ...said })) });
+    expect(read.versions.map(saidBy)).toEqual([{ end_game: HARMFUL }, { end_game: HARMLESS }, { end_game: CORRECTED }, { advice_line: true }, {},
+      { end_game: CORRECTED }]);
+    expect(read.current).toBe(6);
   });
 
   it("the page's copy keeps neither the report's state nor its web flag, whatever the runner sealed: the release before parses it strictly", () => {

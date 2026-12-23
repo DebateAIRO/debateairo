@@ -254,6 +254,9 @@ describe("where the end game rides: optional", () => {
     const finished = { ...text, report_version: 2, closed_at: "2026-12-21T09:00:00.000Z", state: "READY" };
     expect(InvestigationReportVersionSchema.parse(finished)).toEqual(finished);
     expect(InvestigationReportVersionSchema.parse({ ...finished, end_game: game })).toEqual({ ...finished, end_game: game });
+    // The owner's read of a public report: the end game as staff corrected it, in its strict shape, and nothing hidden beside it.
+    expect(InvestigationReportVersionSchema.parse({ ...finished, end_game: correctedGame })).toEqual({ ...finished, end_game: correctedGame });
+    expect(InvestigationReportVersionSchema.safeParse({ ...finished, end_game: { ...correctedGame, asked_for: game.asked_for } }).success).toBe(false);
     const shown = { ...text, report_version: 1, writer: "Quiet Heron" };
     expect(PublicReportVersionSchema.parse(shown)).toEqual(shown);
     expect(PublicReportVersionSchema.parse({ ...shown, end_game: game })).toEqual({ ...shown, end_game: game });

@@ -257,8 +257,11 @@ function finishedVersion<S extends "READY" | "READY_WITH_RESERVATION">(state: S)
     answer_not_checked: z.literal(true).optional(),
     /** The graphics the PDF draws (design 2026-12-17), served on the current version only. Absent: none was drawn, or an older server. */
     graphics: ReportGraphicsSchema.optional(),
-    /** The end game (./end-game.ts) the report opens with. Absent: none, or an older server. */
-    end_game: EndGameSchema.optional(),
+    /**
+     * The end game (./end-game.ts) the report opens with; on a public debate the page's own, as corrected once staff corrected its text (a
+     * private report never has a corrected one). Absent: none, or an older server.
+     */
+    end_game: z.union([EndGameSchema, CorrectedEndGameSchema]).optional(),
     /**
      * This version has no end game to say it (it was told of none, or its own cannot be read), and the page still says that the answer is no
      * professional advice. Worked out at the read, never stored; never beside `end_game`, whose own `harm` says it. Absent: nothing to say, or
