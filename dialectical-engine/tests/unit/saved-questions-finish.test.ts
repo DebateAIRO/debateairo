@@ -3,15 +3,17 @@
  * the right person's, the right reading's, the reading's half only; never a new copy. Every question and path is made up.
  */
 import { describe, expect, it } from "vitest";
-import { personHalfOf, type AskClarifyResponse, type SavedQuestionDoc } from "@debateai/contract";
+import { personHalfOf, savedQuestionFromStore, type AskClarifyResponse, type SavedQuestionDoc } from "@debateai/contract";
 import { MemorySavedQuestionKeyStore, decrypt, encrypt, generateDek } from "../../packages/crypto/src/index.js";
-import { STOPPED_READING, SavedQuestionUnwritableError, createSavedQuestionService, savedQuestionAad, type SavedQuestionBinding, type SavedQuestionFinished } from "../../apps/api/src/saved-questions/service.js";
+import { STOPPED_READING, SavedQuestionUnwritableError, createSavedQuestionService, savedQuestionAad, savedQuestionOpener, type SavedQuestionBinding, type SavedQuestionFinished } from "../../apps/api/src/saved-questions/service.js";
 import { newStartTryRef, signStartList, signStartMenu, startBoxHashOf } from "../../apps/api/src/start-step/signing.js";
 import {
   FakeSavedQuestionStore, MemoryUserDekStore, SAVED_ACTIVE, SAVED_OTHER_Q, SAVED_Q, newSavedPerson, newStartStepKey, savedDocOf, savedScopeOf, savedSigner,
   type SavedPerson
 } from "../support/saved-questions.js";
-import { SavedQuestionDocSchema as PreviousDocSchema } from "../fixtures/way-back-835a6d892/saved-questions.js";
+import {
+  SavedQuestionDocSchema as PreviousDocSchema, exportedQuestion as previousExport
+} from "../fixtures/way-back-835a6d892/saved-questions.js";
 import { NUCLEAR_MENU } from "../support/v4-start-menu.js";
 
 const KEY = newStartStepKey();
@@ -316,7 +318,7 @@ describe("a reading that stopped before its end", () => {
     const sealed = w.store.rows.get(id)!;
     const key = await w.keys.load(id, ana.who);
     const aad = savedQuestionAad("content", id, ana.who.ownerRef);
-    const doc = JSON.parse(Buffer.from(decrypt(key, sealed.content, aad)).toString("utf8")) as SavedQuestionDoc;
+    const doc = savedQuestionFromStore(JSON.parse(Buffer.from(decrypt(key, sealed.content, aad)).toString("utf8"))) as SavedQuestionDoc;
     expect(doc.reading.unfinished).toMatchObject({ lists_ended: false });
     const menu = { menu: NUCLEAR_MENU, ref: signStartMenu(KEY, { ownerScope: ana.binding.ownerScope, questionLine: SAVED_Q, planKey: "premium",
       settingsVersion: SAVED_ACTIVE, menu: NUCLEAR_MENU }) };
@@ -576,11 +578,52 @@ describe("the answers the paths are asked for", () => {
     const sealed = w.store.rows.get(id)!;
     const key = await w.keys.load(id, ana.who);
     const aad = savedQuestionAad("content", id, ana.who.ownerRef);
-    const doc = JSON.parse(Buffer.from(decrypt(key, sealed.content, aad)).toString("utf8")) as SavedQuestionDoc;
+    const doc = savedQuestionFromStore(JSON.parse(Buffer.from(decrypt(key, sealed.content, aad)).toString("utf8"))) as SavedQuestionDoc;
     const { asked_for: said, ...reading } = doc.reading;
     expect(said).toEqual(ASKED_FOR);
     w.store.rows.set(id, { ...sealed, content: encrypt(key, Buffer.from(JSON.stringify({ ...doc, reading }), "utf8"), aad) });
     expect(await w.service.takeUp(ana.who, ana.binding, id, new Date(Date.now() + STOPPED_READING.quietMs + 5_000))).toBeNull();
     expect(readingOf(await ana.read(id)).late_lists).toHaveLength(1);
+  });
+
+  // The way back: tests/unit/way-back-saved-questions.test.ts holds the same for what the page saves.
+  it("at every step the account stores a copy that the release before can open and export, and serves the page the same as ever", async () => {
+    const w = await world();
+    const ana = await w.person();
+    const opener = savedQuestionOpener(w.keys);
+    const id = await ana.keep();
+    /** The stored text, through that release's own form and its data export. */
+    const before = async (step: string): Promise<SavedQuestionDoc> => {
+      const row = w.store.rows.get(id)!;
+      const text = (await opener(ana.who.userId, ana.who.ownerRef, id, "content", row.content))!;
+      const read = PreviousDocSchema.safeParse(JSON.parse(text));
+      expect(read.success, `${step}: ${JSON.stringify(read.error?.issues)}`).toBe(true);
+      expect(previousExport(text, { created_at: "a", updated_at: "b" }), step).toMatchObject({ read_question: SAVED_Q });
+      return JSON.parse(text) as SavedQuestionDoc;
+    };
+    await before("kept at Next");
+    await w.service.finish(ana.who, ana.binding, { kind: "CLARIFY", readLine: SAVED_Q, clarify: WITH_OUTCOME });
+    await before("the questions came");
+    await w.service.finish(ana.who, ana.binding, { ...listsFor(ana, [1], ASKED_FOR), ended: false, angles: ANGLES } as SavedQuestionFinished);
+    const stored = await before("the first list came");
+    expect(stored.reading).not.toHaveProperty("asked_for");
+    const served = await ana.read(id);
+    expect(served.state).toBe("READY");
+    expect(readingOf(served)).toMatchObject({ asked_for: ASKED_FOR, unfinished: { lists_ended: false } });
+    expect((served.doc as SavedQuestionDoc).page).not.toHaveProperty("kept_by_server");
+    // A server that stopped is followed by another, which writes the copy before it asks.
+    expect(await w.service.takeUp(ana.who, ana.binding, id, new Date(Date.now() + STOPPED_READING.quietMs + 5_000))).toMatchObject({ askedFor: ASKED_FOR });
+    await before("taken up");
+    // The page saves its own next change, and cannot write the server's part, in either place.
+    const { revision, doc } = await ana.read(id) as { revision: number; doc: SavedQuestionDoc };
+    await w.service.save(ana.who, id, { revision, doc: { ...doc, page: { ...doc.page, width: 3, kept_by_server: { asked_for: OTHERWISE } } } }, ana.gate);
+    await before("saved by the page");
+    expect(readingOf(await ana.read(id))).toMatchObject({ asked_for: ASKED_FOR, unfinished: { lists_ended: false } });
+    await w.service.finish(ana.who, ana.binding, menuFor(ana, ASKED_FOR));
+    await before("the paths came");
+    expect(readingOf(await ana.read(id))).toMatchObject({ asked_for: ASKED_FOR, menu: { menu: { revision: expect.any(Number) } } });
+    const made = await w.service.create(ana.who, { doc: { ...doc, page: { ...doc.page, kept_by_server: { asked_for: OTHERWISE } } } }, ana.gate);
+    expect(readingOf(await ana.read(made.id)).asked_for).toBeUndefined();
+    expect(w.reported).toEqual([]);
   });
 });

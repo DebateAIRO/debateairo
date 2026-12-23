@@ -16,6 +16,7 @@ import { renderReadme } from "../../apps/api/src/data-export/readme.js";
 import { MemorySavedQuestionKeyStore, SavedQuestionKeyUnresolvedError, generateDek } from "../../packages/crypto/src/index.js";
 import { assertDataExportDatabaseRoles, PostgresDataExportSource } from "../../packages/db/src/data-export.js";
 import { createSavedQuestionService, savedQuestionOpener, type SavedQuestionGate } from "../../apps/api/src/saved-questions/service.js";
+import { newStartTryRef } from "../../apps/api/src/start-step/signing.js";
 import { combineMembersKey } from "../../apps/ui/lib/v4/pathPlan.js";
 import {
   FakeSavedQuestionStore, MemoryUserDekStore, SAVED_BOX_TEXT, SAVED_Q, SAVED_TRAILING_TITLE, newSavedPerson, newStartStepKey, savedDocOf,
@@ -24,6 +25,7 @@ import {
 import { readZip } from "../support/zip-reader.js";
 
 const KEY = newStartStepKey();
+const TRY = newStartTryRef();
 const ANA = newSavedPerson();
 const ANA_SIGNS = savedSigner(KEY, ANA);
 const GATE: SavedQuestionGate = { teamAdmits: true, consentGiven: async () => true,
@@ -111,6 +113,18 @@ describe("the questions not started yet in account.json", () => {
     expect(entry!.own_words).toEqual([...savedQuestionOwnWords(doc)]);
     const text = JSON.stringify(entry);
     for (const ai of ["Floods and gas", "Gas bought abroad", "cmb2.sig", "viewpoint_id", "combine"]) expect(text).not.toContain(ai);
+  });
+
+  it("a question whose paths were still being written: exported like any other", async () => {
+    const w = await world();
+    const made = savedDocOf(ANA_SIGNS, { check: { tryRef: TRY }, menu: null, late: [] });
+    await w.service.create(ANA, { doc: { ...made, reading: { ...made.reading, end: "LEFT_EARLY" } } }, GATE);
+    const binding = (await GATE.bindingOf())!;
+    expect(await w.service.finish(ANA, binding, { kind: "LISTS", readLine: SAVED_Q, readingLevel: "plain", checkRef: ANA_SIGNS.check({ tryRef: TRY }),
+      askedFor: { line: SAVED_Q, answers: [] }, lists: [], angles: [], failed: [], ended: false, noneReason: null })).toBe("KEPT");
+    const snapshot = await collect(rawRows(w.store.exportRows(ANA.ownerRef)), savedQuestionOpener(w.keys));
+    expect(snapshot.account.questions_not_started).toHaveLength(1);
+    expect(JSON.stringify(snapshot.account.questions_not_started)).not.toContain("kept_by_server");
   });
 
   it("carries no reference, hash, key name or envelope: the archive's forbidden-key scan passes and no value names saved-question:", async () => {

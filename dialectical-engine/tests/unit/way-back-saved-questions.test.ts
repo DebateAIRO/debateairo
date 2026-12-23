@@ -8,7 +8,8 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
   AccountReadingLevelSchema, AskClarifyResponseSchema, NamedLanguageSchema, START_STEP_LIMITS, START_STEP_NONE_REASONS, SavedQuestionDocSchema,
-  SignedStartListSchema, SignedStartMenuSchema, StartCheckSchema, StartCombineMemberSchema, WEB_CONTRACT_LIMITS, savedQuestionDocFits,
+  SignedStartListSchema, SignedStartMenuSchema, StartCheckSchema, StartCombineMemberSchema, WEB_CONTRACT_LIMITS, savedQuestionDocFits, savedQuestionFromStore,
+  savedQuestionToStore,
   type AskClarifyResponse, type SavedQuestionDoc
 } from "@debateai/contract";
 import { pathPlanFromMenu } from "../../apps/ui/lib/v4/pathPlan.js";
@@ -141,17 +142,29 @@ describe(`the way back to ${WAY_BACK_RELEASE}: a question this release's page sa
     expect(keptOfSaved(older)!.clarify).toEqual(reply);
   });
 
-  // The gap that stays (the release guide says so): what the server keeps for itself while the paths are being written stands in the strict half.
-  it("a question whose paths were still being written is refused there whole: what the server keeps of that reading is not known to it", () => {
+  // What the server keeps for itself of a reading (how far it has come, what its paths were asked for) belongs to the reading, which that
+  // release holds to its own members. So it is stored beside the page's own state, where that release lets a member it does not know through.
+  it("what the server keeps for itself stands, as the account stores it, where that release reads over it; and comes back where it belongs", () => {
     const doc = JSON.parse(savedText(null)) as SavedQuestionDoc;
-    const askedFor = { line: BOX.text, answers: LISTS_FOR.answers };
+    const asked_for = { line: BOX.text, answers: LISTS_FOR.answers };
+    const unfinished = { angles: [{ angle_id: "g1", kind: "GENERAL" as const, label: "Made up", focus: "Made up." }], lists_ended: false, at: TIMES.created_at };
     const waiting = { ...doc.reading, menu: null, late_lists: [], end: "LEFT_EARLY" as const };
-    for (const reading of [{ ...waiting, asked_for: askedFor }, { ...waiting, unfinished: { angles: [], lists_ended: false, at: TIMES.created_at } },
-      { ...doc.reading, asked_for: askedFor }]) {
-      const held = { ...doc, reading };
-      expect(SavedQuestionDocSchema.safeParse(held).success).toBe(true);
+    for (const reading of [{ ...waiting, asked_for, unfinished }, { ...waiting, unfinished }, { ...doc.reading, asked_for }]) {
+      const held: SavedQuestionDoc = { ...doc, reading };
       expect(wayBack.SavedQuestionDocSchema.safeParse(held).success).toBe(false);
-      expect(() => wayBack.exportedQuestion(JSON.stringify(held), TIMES)).toThrow();
+      const text = JSON.stringify(savedQuestionToStore(held));
+      const read = wayBack.SavedQuestionDocSchema.safeParse(JSON.parse(text));
+      expect(read.success, JSON.stringify(read.error?.issues)).toBe(true);
+      expect(wayBack.exportedQuestion(text, TIMES)).toMatchObject({ question: BOX.text, read_question: Q });
+      expect(wayBack.keptOfSaved(JSON.parse(text) as wayBack.SavedQuestionDoc)).toMatchObject({ readLine: Q, box: BOX, end: reading.end });
+      const back = savedQuestionFromStore(JSON.parse(text)) as SavedQuestionDoc;
+      expect(back).toEqual(held);
+      expect(JSON.stringify(back.page)).toBe(JSON.stringify(doc.page));
+      // One stored before this change is read as it is.
+      expect(savedQuestionFromStore(held)).toEqual(held);
     }
+    // Nothing of the server's own: stored as sent, byte for byte. What is no kept question is given back as it is.
+    expect(JSON.stringify(savedQuestionToStore(doc))).toBe(JSON.stringify(doc));
+    for (const other of [null, "text", [], {}, { v: 2, page: null }, { v: 1, reading: {}, page: { kept_by_server: { unknown: 1 } } }]) expect(savedQuestionFromStore(other)).toEqual(other);
   });
 });

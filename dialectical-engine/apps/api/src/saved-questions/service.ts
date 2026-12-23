@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
   CRISIS_SUPPORT_OFFERED, PurposeAnswerSchema, QuestionLanguageChoiceSchema, SAVED_QUESTION_LIMITS, SENSITIVE_DATA_CONSENT_REQUIRED, START_PATHS_STALE, SavedQuestionCreateSchema,
-  SavedQuestionDocSchema, SavedQuestionSaveSchema, crisisCheckOverlong, detectCrisis, savedClarifyOf, savedQuestionDocFits, savedQuestionOwnWords, savedQuestionTitleOf,
+  SavedQuestionDocSchema, SavedQuestionSaveSchema, crisisCheckOverlong, detectCrisis, savedClarifyOf, savedQuestionDocFits, savedQuestionFromPage,
+  savedQuestionFromStore, savedQuestionOwnWords, savedQuestionTitleOf, savedQuestionToStore,
   START_STEP_LIMITS, startListNosOfMenu, type AskClarifyResponse, type PurposeAnswer, type QuestionLanguageChoice, type SavedQuestionDoc, type SavedQuestionList, type SavedQuestionRead,
   type SavedQuestionRefusal, type SavedQuestionWritten, type SignedStartList, type SignedStartMenu, type StartStepNoneReason
 } from "@debateai/contract";
@@ -223,12 +224,6 @@ function boxOfCopy(key: StartStepKey, doc: SavedQuestionDoc): string | null {
  * which a page leaves out when it compares: an open page would take anything else for another window's change.
  */
 const pageSaysAskedFor = (doc: SavedQuestionDoc): boolean => (doc.page as Readonly<{ lists_for?: unknown }>).lists_for !== undefined;
-/** The reading as a page may send it: what only the server writes is left out. */
-function fromPage(doc: SavedQuestionDoc): SavedQuestionDoc {
-  const { unfinished: _server, asked_for: _askedFor, ...reading } = doc.reading;
-  return { ...doc, reading };
-}
-
 /** `doc` with a clarifying reply kept whole beside its reading (`kept_clarify`); as it is where there is none to keep. */
 function withKeptClarify(doc: SavedQuestionDoc, whole: AskClarifyResponse | undefined): SavedQuestionDoc {
   return whole === undefined ? doc : { ...doc, page: { ...doc.page, kept_clarify: whole } };
@@ -375,7 +370,7 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
     const shape = first ? SavedQuestionCreateSchema.safeParse(body) : SavedQuestionSaveSchema.safeParse(body);
     if (!shape.success) return refused("MALFORMED_REQUEST");
     // The document as received: what is stored, and what is measured (a parse is a check, never the stored value).
-    const raw = fromPage((body as Readonly<{ doc: SavedQuestionDoc }>).doc);
+    const raw = savedQuestionFromPage((body as Readonly<{ doc: SavedQuestionDoc }>).doc);
     const parsed = shape.data.doc;
     if (savedQuestionDocFits(raw) !== "FITS") return refused("SAVED_QUESTION_TOO_LARGE");
     // Only the person's own words. Each text is held to the check's cap for one text (a text that spells past it is answered as
@@ -391,12 +386,12 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
     return Object.freeze({ raw, parsed, revision });
   }
 
-  /** Step 9: both parts sealed under the question's own key; the title as its UTF-8 text (at most 300 code units), the content as sent. */
+  /** Step 9: both parts sealed under the question's own key; the title as its UTF-8 text (at most 300 code units), the content as sent (savedQuestionToStore). */
   function sealed(key: Uint8Array, id: string, caller: SavedQuestionCaller, raw: SavedQuestionDoc, parsed: Parsed):
     Readonly<{ title: CryptoEnvelope; content: CryptoEnvelope }> {
     return Object.freeze({
       title: encrypt(key, Buffer.from(savedQuestionTitleOf(parsed), "utf8"), savedQuestionAad("title", id, caller.ownerRef)),
-      content: encrypt(key, Buffer.from(JSON.stringify(raw), "utf8"), savedQuestionAad("content", id, caller.ownerRef))
+      content: encrypt(key, Buffer.from(JSON.stringify(savedQuestionToStore(raw)), "utf8"), savedQuestionAad("content", id, caller.ownerRef))
     });
   }
 
@@ -449,7 +444,7 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
     const own = await keyOf(caller, id);
     if (typeof own === "string") return null;
     try {
-      const raw = JSON.parse(opened(own, row.content, "content", id, caller)) as SavedQuestionDoc;
+      const raw = savedQuestionFromStore(JSON.parse(opened(own, row.content, "content", id, caller))) as SavedQuestionDoc;
       return SavedQuestionDocSchema.safeParse(raw).success ? Object.freeze({ revision: row.revision, raw }) : null;
     } finally {
       own.fill(0);
@@ -486,7 +481,7 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
     const own = await keyOf(caller, id);
     if (typeof own === "string") return "OTHER";
     try {
-      const raw = JSON.parse(opened(own, row.content, "content", id, caller)) as SavedQuestionDoc;
+      const raw = savedQuestionFromStore(JSON.parse(opened(own, row.content, "content", id, caller))) as SavedQuestionDoc;
       if (!SavedQuestionDocSchema.safeParse(raw).success) return "OTHER";
       const reading = finishedReading(key, binding.ownerScope, raw, finished, clock());
       if (reading === null) return "OTHER";
@@ -751,8 +746,8 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
       } finally {
         key.fill(0);
       }
-      // Sent as stored: the page checks it; a parse here only decides the state (a document of another shape needs a new reading).
-      const doc: unknown = JSON.parse(text);
+      // Sent as stored, with the server's own part in the reading: the page checks it; a parse here only decides the state (a document of another shape needs a new reading).
+      const doc = savedQuestionFromStore(JSON.parse(text));
       const parsed = SavedQuestionDocSchema.safeParse(doc);
       let state: SavedQuestionRead["state"] = "NEEDS_READING";
       if (parsed.success) {

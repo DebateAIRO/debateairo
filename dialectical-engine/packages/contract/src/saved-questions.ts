@@ -204,6 +204,35 @@ export function personHalfOf(page: SavedQuestionDoc["page"]): SavedQuestionDoc["
   return own;
 }
 
+/**
+ * What only the server writes in a reading: how far one with no paths yet has come, and what its paths were asked for. The release before
+ * (835a6d892) holds a reading to its own members and would refuse the whole question over these, so the account STORES them in the page's
+ * half, as `kept_by_server`, where that release reads over what it does not know. Only the stored text has it: they are part of the reading
+ * everywhere else, a page is sent them there, and `kept_by_server` from a page is never taken (savedQuestionFromPage).
+ */
+const KeptByServerSchema = z.object({ unfinished: SavedQuestionUnfinishedSchema.optional(), asked_for: SavedQuestionAskedForSchema.optional() }).strict();
+/** A kept question as the account stores it; as it is where the server keeps nothing of its own in it. */
+export function savedQuestionToStore(doc: SavedQuestionDoc): SavedQuestionDoc {
+  const { unfinished, asked_for, ...reading } = doc.reading;
+  if (unfinished === undefined && asked_for === undefined) return doc;
+  return { ...doc, reading, page: { ...doc.page,
+    kept_by_server: { ...(unfinished === undefined ? {} : { unfinished }), ...(asked_for === undefined ? {} : { asked_for }) } } };
+}
+/** The document the account stored, with what the server keeps back in its reading. Anything that holds no such part is given back as it is. */
+export function savedQuestionFromStore(stored: unknown): unknown {
+  const doc = stored as Partial<SavedQuestionDoc> | null;
+  if (typeof doc !== "object" || doc === null || typeof doc.page !== "object" || doc.page === null || typeof doc.reading !== "object") return stored;
+  const { kept_by_server: kept, ...page } = doc.page;
+  const held = KeptByServerSchema.safeParse(kept);
+  return held.success ? { ...doc, reading: { ...doc.reading, ...held.data }, page } : stored;
+}
+/** The document as a page may send it: without what only the server writes. */
+export function savedQuestionFromPage(doc: SavedQuestionDoc): SavedQuestionDoc {
+  const { unfinished: _unfinished, asked_for: _askedFor, ...reading } = doc.reading;
+  const { kept_by_server: _kept, ...page } = doc.page;
+  return { ...doc, reading, page };
+}
+
 /** POST /v1/account/saved-questions: the first save. */
 export const SavedQuestionCreateSchema = z.object({ doc: SavedQuestionDocSchema }).strict();
 export type SavedQuestionCreate = z.infer<typeof SavedQuestionCreateSchema>;
