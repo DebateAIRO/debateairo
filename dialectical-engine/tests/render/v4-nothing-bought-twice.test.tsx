@@ -920,6 +920,24 @@ describe("a reload and Pick up ask no AI by themselves, but for clarifying quest
   });
 });
 
+describe("two kept copies of the same words", () => {
+  it("a newer one asked for with other answers: Next goes on from the lists of its own copy, and asks only for what is missing", async () => {
+    await stoppedAfter(2);
+    const [mine] = await copies();
+    const { late_lists: _lists, unfinished: _unfinished, asked_for: _asked, ...reading } = mine!.doc.reading as unknown as Record<string, unknown>;
+    later(60_000);
+    await server.service.create(caller(), { doc: { ...mine!.doc, reading: { ...reading, late_lists: [] },
+      page: { ...mine!.doc.page, lists_for: { line: A, answers: [{ question: "Until when?", answer: "Up to 2030" }] } } } } as never, gateOf());
+    expect(await copies()).toHaveLength(2);
+    await mount();
+    await until("step 2 again", onStepTwo);
+    await nextAgain();
+    await until("the paths", () => paths() === 5);
+    await quiet();
+    expect(bought()).toEqual({ ...ONE_READING, LIST: 5 + 3 });
+  });
+});
+
 describe("what the account's copy holds is never lost to the page's own saves", () => {
   it("a page that lost its connection but stays: the person's next change does not take the lists the server kept with it", async () => {
     await open();

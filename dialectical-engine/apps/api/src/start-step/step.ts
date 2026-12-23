@@ -117,10 +117,13 @@ export type StartListsSoFar = Readonly<{ checkRef: string; askedFor: Readonly<{ 
 export type StartListsKept = Readonly<{ checkRef: string; menu: boolean; angles: readonly MapAngle[] | null; lists: readonly SignedStartList[];
   failed: readonly number[]; ended: boolean; boxHash: string | null; begun: boolean }>;
 
+/** Which reading asks for its copy: its try, and the box material its paths are asked for (startBoxHashOf). */
+export type StartKeptOf = Readonly<{ tryRef: string; boxHash: string }>;
+
 /** The copy the account keeps of the question being read, as the step uses it. Nothing here ever fails a reading. */
 export interface StartKeeper {
-  /** What the copy already holds for these very words at this level, still valid on today's plan; null: no such copy. */
-  kept(): Promise<StartListsKept | null>;
+  /** What the copy of this very reading (these words, this level, its try and its answers) already holds, still valid on today's plan; null: no such copy. */
+  kept(of: StartKeptOf): Promise<StartListsKept | null>;
   /** Each answer as it comes: everything given so far, told again whole. */
   lists(soFar: StartListsSoFar): void;
   /** The lists put together by the step itself. */
@@ -212,8 +215,8 @@ type Reading = { readonly key: string; readonly createdAt: number; firstAt: numb
   /** The server began it by itself (resume), and whether the person's own Next has taken it over since: nothing more is asked or told here. */
   readonly byServer: boolean; takenOver: boolean;
   readonly seats: readonly MapSeat[];
-  /** The box material its lists are written from (startBoxHashOf), and the key its planner's answer is kept under, once it is asked. */
-  readonly boxHash: string; plan: string | null;
+  /** The try its check carries, the box material its lists are written from (startBoxHashOf), and the key its planner's answer is kept under, once it is asked. */
+  readonly tryRef: string; readonly boxHash: string; plan: string | null;
   readonly listeners: Set<Hearing>;
   /** The latest asker's way to the account's copy, and the angles once they are planned. */
   keeper: StartKeeper | null; angles: readonly MapAngle[];
@@ -619,7 +622,7 @@ export function createStartStep(deps: Readonly<{
         reading.ownEnded = how;
         return noneOf("NOT_ASKED");
       };
-      const copy = await keeper.kept();
+      const copy = await keeper.kept(reading);
       if (copy === null || (copy.boxHash !== null && copy.boxHash !== reading.boxHash)) return nothing("LEFT");
       if (copy.menu) return nothing("DONE");
       const { answers } = input.said;
@@ -889,7 +892,7 @@ export function createStartStep(deps: Readonly<{
    */
   const leftForGood = async (reading: Reading): Promise<boolean> => {
     if (!alone(reading)) return false;
-    const kept = await reading.keeper?.kept().catch(() => null) ?? null;
+    const kept = await reading.keeper?.kept(reading).catch(() => null) ?? null;
     return alone(reading) && (kept === null || (kept.boxHash !== null && kept.boxHash !== reading.boxHash));
   };
 
@@ -1073,7 +1076,7 @@ export function createStartStep(deps: Readonly<{
     const calls: Calls = new Map();
     const through: Through | undefined = gates === null ? undefined : { gates, queue: true, wanted: () => !reading.ended };
     const mine = callerOf(transport, config, input, tryRef, calls, through);
-    const reading: Reading = { key, boxHash, createdAt: at, firstAt: null, events: [], bytes: 0, answeredNone: false, ended: false, inBook: true, byServer: as === "SERVER",
+    const reading: Reading = { key, tryRef, boxHash, createdAt: at, firstAt: null, events: [], bytes: 0, answeredNone: false, ended: false, inBook: true, byServer: as === "SERVER",
       takenOver: false, seats: theirs?.seats ?? seats, plan: null, listeners: new Set(), keeper: keeper ?? null, angles: [], input, calls, failed: [], own: null,
       ownEnded: null, gates };
     const soFar = theirs === null ? null : takeOver(theirs);
@@ -1089,7 +1092,7 @@ export function createStartStep(deps: Readonly<{
       settingsVersion: readingVersion });
     void (async () => {
       const of = { tryRef, readingVersion, boxHash };
-      const from = soFar !== null ? readFromOf(input, soFar, of) : keeper === undefined ? null : readFromOf(input, await keeper.kept().catch(() => null), of);
+      const from = soFar !== null ? readFromOf(input, soFar, of) : keeper === undefined ? null : readFromOf(input, await keeper.kept(of).catch(() => null), of);
       if (reading.takenOver) return;
       let caller = mine;
       if (theirs !== null && soFar !== null && from !== null) {

@@ -205,7 +205,8 @@ function harness(options: Readonly<{
    * the box holding the question alone and nothing said unless given. A question the account keeps a reading of is asked again under
    * that reading's check, as the page posts it.
    */
-  const checkOfCopy = async (keeper: StartKeeper | undefined): Promise<string | undefined> => (await keeper?.kept().catch(() => null))?.checkRef;
+  const checkOfCopy = async (keeper: StartKeeper | undefined): Promise<string | undefined> =>
+    (await keeper?.kept({ tryRef: "", boxHash: "" }).catch(() => null))?.checkRef;
   const read = (input: Ask, signal: AbortSignal = new AbortController().signal, keeper?: StartKeeper) => {
     const events: StartListsEvent[] = [];
     const done = (async () => {

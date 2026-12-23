@@ -363,6 +363,32 @@ describe("a reading that stopped before its end", () => {
     expect(w.opens.slice(gone).filter((id) => id === second)).toEqual([]);
   });
 
+  it("two copies of the same words: the reading goes on from the one of its own try and its own answers, whichever is newer", async () => {
+    const w = await world();
+    const ana = await w.person();
+    const line = { readLine: SAVED_Q, readingLevel: "plain" };
+    const mine = { tryRef: TRY, boxHash: startBoxHashOf(ASKED_FOR.line, ASKED_FOR.answers) };
+    const id = await ana.keep();
+    // The planned angles alone, so each copy's answers are what it says it was asked for.
+    expect(await w.service.finish(ana.who, ana.binding, half(ana, []), id)).toBe("KEPT");
+    const held = await w.service.keptReading(ana.who, ana.binding, line, id);
+    expect(held).toMatchObject({ boxHash: mine.boxHash, begun: true });
+    // Newer ones: of another try; of the same try and other answers; of the same try, whose paths were not asked for yet.
+    const otherTry = await ana.keep({}, OTHER_TRY);
+    expect(await w.service.finish(ana.who, ana.binding, { ...half(ana, []), checkRef: ana.signs.check({ tryRef: OTHER_TRY }) } as SavedQuestionFinished, otherTry)).toBe("KEPT");
+    expect(await w.service.keptReading(ana.who, ana.binding, { ...line, of: mine })).toEqual(held);
+    const otherAnswers = await ana.keep();
+    expect(await w.service.finish(ana.who, ana.binding, { ...half(ana, []), askedFor: { line: SAVED_Q, answers: [] } } as SavedQuestionFinished, otherAnswers)).toBe("KEPT");
+    expect(await w.service.keptReading(ana.who, ana.binding, { ...line, of: mine })).toEqual(held);
+    await ana.keep();
+    expect(await w.service.keptReading(ana.who, ana.binding, { ...line, of: mine })).toEqual(held);
+    // Its own gone: the one that does not say its answers is what is left, and neither of the others ever is.
+    await w.service.remove(ana.who, id);
+    expect(await w.service.keptReading(ana.who, ana.binding, { ...line, of: mine })).toMatchObject({ boxHash: null, begun: false });
+    expect(await w.service.keptReading(ana.who, ana.binding, { ...line, of: mine }, otherTry)).toBeNull();
+    expect(await w.service.keptReading(ana.who, ana.binding, { ...line, of: mine }, otherAnswers)).toBeNull();
+  });
+
   it("held at a gate, it comes back without having used a try", async () => {
     const w = await world();
     const ana = await w.person();

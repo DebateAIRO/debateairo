@@ -19,7 +19,7 @@ import {
   type StartStepKey
 } from "../start-step/signing.js";
 import type { MapAngle } from "@debateai/map";
-import type { StartListsKept, StartListsSoFar } from "../start-step/step.js";
+import type { StartKeptOf, StartListsKept, StartListsSoFar } from "../start-step/step.js";
 import type { SavedQuestionStore, SavedQuestionWrite } from "./store.js";
 
 /**
@@ -79,9 +79,11 @@ export interface SavedQuestionService {
   finish(caller: SavedQuestionCaller, binding: SavedQuestionBinding, finished: SavedQuestionFinished, id?: string): Promise<"KEPT" | "NOTHING">;
   /**
    * How far the reading of these very words at this level has come, as this person's kept copy holds it; null: no such copy, or one that
-   * no longer verifies on today's plan. `id`: the one copy to look at, where that is known. Never throws.
+   * no longer verifies on today's plan. `id`: the one copy to look at, where that is known. `of`: the reading that asks, by its try and
+   * the box material of its paths. The account may keep these words more than once: a copy of another try or of other answers is then
+   * passed over, and one that does not say its answers yet is taken only when no copy says these. Never throws.
    */
-  keptReading(caller: SavedQuestionCaller, binding: SavedQuestionBinding, asked: Readonly<{ readLine: string; readingLevel: string }>, id?: string):
+  keptReading(caller: SavedQuestionCaller, binding: SavedQuestionBinding, asked: Readonly<{ readLine: string; readingLevel: string; of?: StartKeptOf }>, id?: string):
     Promise<StartListsKept | null>;
   /**
    * The readings that stopped before their end and may be taken up now, told by the mark beside each one's key alone: no question is opened,
@@ -504,15 +506,20 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
   }
 
   return Object.freeze({
-    async keptReading(caller: SavedQuestionCaller, binding: SavedQuestionBinding, asked: Readonly<{ readLine: string; readingLevel: string }>, only?: string):
+    async keptReading(caller: SavedQuestionCaller, binding: SavedQuestionBinding, asked: Readonly<{ readLine: string; readingLevel: string; of?: StartKeptOf }>, only?: string):
       Promise<StartListsKept | null> {
       const { key } = deps;
       if (key === undefined) return null;
+      const { of } = asked;
+      let unsaid: StartListsKept | null = null;
       try {
         for (const id of await copiesOf(caller, only)) {
           const held = await openedDoc(caller, id).catch(() => null);
           const reading = held?.raw.reading;
           if (held === null || reading === undefined || reading.read_line !== asked.readLine || reading.reading_level !== asked.readingLevel) continue;
+          if (of !== undefined && startTryRefOfCheck(key, binding.ownerScope, reading.check.ref) !== of.tryRef) continue;
+          const boxHash = boxOfCopy(key, held.raw);
+          if (of !== undefined && (boxHash === null ? unsaid !== null : boxHash !== of.boxHash)) continue;
           try {
             if (readingOf(key, binding, SavedQuestionDocSchema.parse(held.raw).reading) !== "READY") continue;
           } catch (error) {
@@ -520,14 +527,16 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
             throw error;
           }
           const angles = (reading.unfinished?.angles ?? []).map((angle): MapAngle => ({ angleId: angle.angle_id, kind: angle.kind, label: angle.label, focus: angle.focus }));
-          return Object.freeze({ checkRef: reading.check.ref, menu: reading.menu !== null, angles: angles.length === 0 ? null : angles,
+          const kept = Object.freeze({ checkRef: reading.check.ref, menu: reading.menu !== null, angles: angles.length === 0 ? null : angles,
             lists: reading.menu === null ? reading.late_lists : [], ended: reading.unfinished?.lists_ended ?? false,
-            failed: reading.unfinished?.lists_failed ?? [], boxHash: boxOfCopy(key, held.raw), begun: boxOfReading(key, reading) !== null });
+            failed: reading.unfinished?.lists_failed ?? [], boxHash, begun: boxOfReading(key, reading) !== null });
+          if (of === undefined || boxHash !== null) return kept;
+          unsaid = kept;
         }
       } catch {
         deps.report("api.saved_question.kept_reading_failed");
       }
-      return null;
+      return unsaid;
     },
 
     async stopped(now: Date, look: boolean): Promise<Readonly<{ due: readonly StoppedReading[]; waiting: boolean }>> {
