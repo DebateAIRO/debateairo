@@ -75,7 +75,10 @@ vi.mock("@debateai/db", async (importOriginal) => ({
     async reopen() { return "ALREADY_OPEN"; }
   },
   PostgresDigPicksRepository: class { async record(input: unknown) { seen.digPicks.push(input); return "RECORDED"; } },
-  PostgresPathResultsRepository: class { async readEndGame(_runId: string, version: string) { return version === "first" ? seen.endGame : null; } }
+  PostgresPathResultsRepository: class { async readEndGame(_runId: string, version: string) {
+    if (seen.endGame === "UNREAD") throw new Error("made up: the stored part does not open");
+    return version === "first" ? seen.endGame : null;
+  } }
 }));
 vi.mock("@debateai/register", async (importOriginal) => ({
   ...await importOriginal<typeof import("@debateai/register")>(),
@@ -660,11 +663,12 @@ describe("Task 91b: a dry run on fake gates (Free, 3 paths, 1 dig)", () => {
       expect(seen.said).toEqual([{ answers: lines.answers }]);
       expect(dig!.request).not.toHaveProperty("purpose_lines");
       expect(result).toMatchObject({ endGame: { written: true, attackers: 3, attacksAnswered: 2, parts: 2, lines: 3, linesStillOpen: 1, choices: 1, checkingChanged: true } });
-      // A call nobody told the practice about would stand here (the member is left out when there is none).
-      expect(result.unmappedCallSites).toBeUndefined();
+      // A call nobody told the practice about would stand here.
+      expect(result.unmappedCallSites).toEqual([]);
       const report = reportOf(result);
       expect(report).toMatchObject({ verdict: "PASS", reasons: [], endGame: { written: true } });
-      const page = reportMarkdown(report);
+      // The stand-in runner counts no calls at once, so that block (not this test's) is left out of the page.
+      const page = reportMarkdown({ ...report, parallel: undefined });
       expect(page).toContain("The answer the person asked for:");
       expect(page).toContain("2 of 3 AIs that looked for faults answered");
       for (const words of ["Count the riders", "A made-up plan", "Ask the drivers"]) expect(JSON.stringify(report) + page).not.toContain(words);
@@ -674,6 +678,13 @@ describe("Task 91b: a dry run on fake gates (Free, 3 paths, 1 dig)", () => {
       const result = await practiceDebateWithStandIns({ start, attacks: 0 });
       expect(result.endGame).toEqual({ written: false, attackers: 3, attacksAnswered: 0, parts: 0, lines: 0, linesStillOpen: 0, choices: 0, checkingChanged: false });
       expect(reportOf(result)).toMatchObject({ verdict: "NOT_PROVEN", reasons: ["SHAPE_NOT_EXERCISED:END_GAME_NOT_WRITTEN"] });
+    });
+
+    it("an end game that cannot be read costs only its block: NOT_PROVEN, and the page says so", async () => {
+      seen.endGame = "UNREAD";
+      const report = reportOf(await practiceDebateWithStandIns({ start }));
+      expect(report).toMatchObject({ endGame: null, verdict: "NOT_PROVEN", reasons: ["SHAPE_NOT_EXERCISED:END_GAME_UNREAD"] });
+      expect(reportMarkdown({ ...report, parallel: undefined })).toContain("- could not be read");
     });
 
     it("without the switch nothing is asked for and the report keeps its keys", async () => {

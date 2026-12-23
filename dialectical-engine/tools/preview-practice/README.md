@@ -1547,6 +1547,15 @@ open (`PRACTICE_GATE_NOT_OPEN: perplexity: ...`); the log says `web: this Plus d
 settings name none, it refuses before anything is spent (`PRACTICE_SEARCH_GATE_REQUIRED`): the Plus run is there to
 search, so it never runs with the web off. The report's web table (report.md "Web search per path") shows each path's
 searches; the month's `DEBATE` line counts their search fees. `--gate-status-perplexity` is refused on any other run.
+To see an answer that is the very thing a person asks for (a plan, a recipe), add `--wants-thing` to any of these commands:
+the practice person then answers step 2's question about what they want to get with "a plan", in the question's language.
+The version must write such answers, or the run refuses before anything is spent (`PRACTICE_END_GAME_NOT_IN_FORCE`): the
+shape file above does (every version this release publishes gets the same values), SHAPEON's `$P/shape-on.json` may not.
+On Free nobody looks for faults in the answer (its count is 0); on `premium:5` three AIs do. The report's `endGame` block
+(report.md "The answer the person asked for") tells in counts what was written, never its words. When an ordinary answer
+came instead, the run is not proven: `SHAPE_NOT_EXERCISED:END_GAME_NOT_WRITTEN` (`…:END_GAME_UNREAD` when it could not be
+read). A new call the practice has no name for stands in the report as always (`unmappedCallSites`).
+
 On the hosted preview each debate here needs `--hosted-billing '<the same JSON the plan will get>'` beside
 `--register-next`, as the commands above give it (`"$HB"`, S-3b's copy; without it the practice refuses
 `PRACTICE_REGISTER_NEXT_HOSTED_BILLING_REQUIRED` before anything is spent).
@@ -1621,7 +1630,8 @@ Optional flags:
   debate, word for word" above), `--shape-policy FILE`, `--depth-mode fixed|adaptive`, `--scrutiny standard|deep|exhaustive`
   and `--answer-length short|standard|detailed` (see "The new debate shape"; debate only), `--line-up FILE` (see "Trying a
   new line-up before an activation"; every mode that reads the settings), `--start-step free:N|premium:N` (N paths: Free
-  1 to 3, premium 1 to 7, and How wide of the version must offer N) and `--digs 0|1|2` (with `--start-step` only; see
+  1 to 3, premium 1 to 7, and How wide of the version must offer N), `--wants-thing` (with `--start-step` only: the person
+  asks for a plan) and `--digs 0|1|2` (with `--start-step` only; see
   "The Free month and the end-of-debate step" above; debate only, refused in every other mode before anything is read,
   naming the flag and never the value; the version must carry a debate-shape row with `startStep` and an engine row in
   force, else `PRACTICE_START_STEP_NOT_IN_FORCE` before any AI is asked). The register is copied only
@@ -2029,6 +2039,8 @@ well as the reports. Keep it private, and remove it with `rm -rf "$P"` when the 
 - `practice-start-step.ts`: `--start-step` and `--digs` (V4 Task 91b): the step before Start, Start with the menu's top
   paths, the digs, Step 4's shape file, and the month's lines in `start-month.jsonl` (their builder is in
   `practice-verdict.ts`). Test: `tests/unit/practice-start-step-flag.test.ts`.
+- `practice-end-game.ts`: `--wants-thing`: step 2's answer of a person who asks for a plan, and the report's `endGame` block
+  (counts only). Test: `tests/unit/practice-start-step-flag.test.ts`.
 - `practice-settings-switch.ts`: the settings text for a version that carries the line-up (the gate part alone, as S-2's
   python writes it; Task 90's world uses it); `practice-gate-figures.ts`: Task 90's private gate-figures file from S-3's and
   S-3b's files (V4 Task 90b). Test: `tests/unit/practice-settings-switch.test.ts` (it also runs S-1's, S-2's and S-3b's
