@@ -1,0 +1,267 @@
+/**
+ * The site's own server for the part before Start, with every AI stood in and COUNTED: the real API (buildApi) over the real start step,
+ * the real clarifying port and the real saved-question service, listening on this computer. Only the AIs' answers, the database (a store
+ * in memory) and the account's settings are stood in, so "how many AIs were asked" is the server's own answer, its ten-minute memory
+ * included. `hold(kind)` keeps an AI's answer back until `letGo(kind)`, so a page can be reloaded while the AIs are still writing;
+ * `restarted()` ends the server's process: an answer still held then never comes, and nothing asked before Start is remembered.
+ */
+import { request as httpRequest } from "node:http";
+import type { AddressInfo } from "node:net";
+import { buildApi, type AdmissionView, type AskApplication } from "@debateai/api";
+import type { StartListsEvent } from "@debateai/contract";
+import { MemorySavedQuestionKeyStore, generateDek } from "../../packages/crypto/src/index.js";
+import type { MapCallOutcome, MapCallRequest } from "@debateai/map";
+import {
+  PREVIEW_REVIEWED_PROVIDER_REFS, parsePreviewProviderTestConfig, parseProviderDiscoveryTargets, previewModelRow, previewTargetJsonRow,
+  type ProviderDiscoveryTarget
+} from "@debateai/providers";
+import { debateShapePolicyStartValues, debateShapeStartStepStartValues } from "@debateai/register";
+import { createAskClarify } from "../../apps/api/src/ask-clarify.js";
+import type { QuestionLanguageLock } from "../../apps/api/src/question-language/decider.js";
+import { createSavedQuestionService } from "../../apps/api/src/saved-questions/service.js";
+import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
+import { createStartGates } from "../../apps/api/src/start-step/gates.js";
+import { startModelOfSeat } from "../../apps/api/src/start-step/seats.js";
+import { newStartStepKey } from "../../apps/api/src/start-step/signing.js";
+import { createStartStep } from "../../apps/api/src/start-step/step.js";
+import { preStartKindOfCallSite, type StartTransport } from "../../apps/api/src/start-step/transport.js";
+import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders, type TestHttpIdentity } from "./httpSession.js";
+import { FakeSavedQuestionStore, MemoryUserDekStore, SAVED_ACTIVE } from "./saved-questions.js";
+
+const HAIKU = "claude-haiku-5-5";
+const LINE_UP = [HAIKU, "zai-org/GLM-5.3-Flash", "Qwen/Qwen3.8-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "XiaomiMiMo/MiMo-V2.6-Pro"];
+/** Made-up prices and counts: never a real figure. */
+const PRICE = Object.freeze({ inputMicrosPerMillionTokens: 1_000_000, outputMicrosPerMillionTokens: 2_000_000 });
+const PROJECTION = Object.freeze({ requestBytes: 4_000, completionTokenCeiling: 8_192 });
+const USAGE = Object.freeze({ prompt_tokens: 1_000, completion_tokens: 500 });
+const STOP = { finishReason: "stop" };
+const TARGETS: readonly ProviderDiscoveryTarget[] = parseProviderDiscoveryTargets(
+  JSON.stringify(PREVIEW_REVIEWED_PROVIDER_REFS.map(previewTargetJsonRow)),
+  PREVIEW_REVIEWED_PROVIDER_REFS.map((providerRef) => {
+    const row = previewModelRow(previewTargetJsonRow(providerRef).model)!;
+    return { providerRef, maker: row.maker, adapterKind: row.adapterKind };
+  }));
+const CONFIG = parsePreviewProviderTestConfig(JSON.stringify({
+  deployment: "v3-preview", requested_thinking_level: "high", scope_id: "before-start-fixture",
+  budget_socket: "/run/debateai-v3-preview/deepinfra-budget-v3.sock", anthropic_budget_socket: "/run/debateai-v3-preview/anthropic-budget-v1.sock",
+  free_model_ids: LINE_UP.slice(0, 2), premium_model_ids: LINE_UP
+}))!;
+const LOCK: QuestionLanguageLock = Object.freeze({ language: Object.freeze({ code: "en", name: "English" }), source: "ELD_SITE" as const, siteLanguage: "en",
+  rewriteAccepted: false, originalQuestionLine: null, trace: Object.freeze({ eld: null, fast: null, contractHash: null }), recordCode: "ELD_SITE", localReason: null });
+
+export type AiKind = "ANGLES" | "LIST" | "MERGE" | "MERGE_LATE" | "COMBINE" | "FIT" | "CLARIFY";
+type Material = readonly Readonly<{ name: string; content: string }>[];
+const fieldOf = (material: Material, name: string): unknown => JSON.parse(material.find((entry) => entry.name === name)?.content ?? "null");
+const TITLES = ["Queues at the old pier", "Ferries in the winter", "Building costs"];
+const idsOf = (material: Material, name: string): string[] => (fieldOf(material, name) as { id: string }[]).map((one) => one.id);
+
+function replyOf(kind: AiKind, request: MapCallRequest<unknown>): string {
+  const material = request.spec.material;
+  if (kind === "ANGLES") return JSON.stringify({ question_language: "en", angles: [
+    { angle_id: "against", kind: "OPPOSITE_CASE", label: "The case against a second pier", focus: "Why a second pier could be a mistake." },
+    { angle_id: "worry", kind: "ASKER_WORRY", label: "What the town is worried about", focus: "What the people asking are afraid of." },
+    { angle_id: "do", kind: "PRACTICAL", label: "What building it would take", focus: "What building and running it would need." },
+    { angle_id: "winter", kind: "SPECIFIC", label: "The quiet winter months", focus: "How the pier is used when few ferries run." }] });
+  if (kind === "LIST") {
+    const angles = fieldOf(material, "angles") as { angle_id: string }[];
+    return JSON.stringify({ paths: TITLES.map((title, at) => ({ angle_id: angles[at % angles.length]!.angle_id, title: `${title} ${request.seat.aiRef}`.slice(0, 60),
+      question: `Would ${title.toLowerCase()} change whether the second pier is worth building?`, why: "It decides whether the second pier pays off for the town." })) });
+  }
+  if (kind === "MERGE") return JSON.stringify({ repeats: [], cards: [], suggestions: [],
+    paths: idsOf(material, "suggestions").map((id) => ({ ids: [id], title: null, question: null })) });
+  if (kind === "MERGE_LATE") return JSON.stringify({ repeats: [], fits: [],
+    paths: idsOf(material, "new_suggestions").map((id) => ({ ids: [id], title: null, question: null })) });
+  if (kind === "COMBINE") return JSON.stringify({ title: "Queues and winters together", question: "Would the queues and the winters, taken together, decide it?" });
+  return JSON.stringify({ fits: null });
+}
+
+type Provider = "anthropic" | "deepinfra";
+/** The gates the calls go through: told of each call and whether its vendor was reached, and asked for their state (real-gates.ts: the real ones). */
+export interface StandInGates {
+  readonly ports: NonNullable<Parameters<typeof createStartGates>[0]>;
+  sent(provider: string, model: string, reached: boolean): Promise<void>;
+}
+/** Gates that count as the real ones do: calls never reached with no answer in between, the fifth of which stops the gate. */
+function countingGates(): StandInGates & Readonly<{ counts: Record<Provider, number> }> {
+  const counts: Record<Provider, number> = { anthropic: 0, deepinfra: 0 };
+  const port = (provider: Provider) => ({ state: async () => ({ provider, state: counts[provider] >= 5 ? "halted" : "active", windowOpen: true,
+    counts: { unsent_streak: counts[provider] } }) as never });
+  return { counts, ports: { anthropic: port("anthropic"), deepinfra: port("deepinfra") },
+    sent: async (provider, _model, reached) => { counts[provider as Provider] = reached ? 0 : counts[provider as Provider] + 1; } };
+}
+
+export const CLARIFY_WHEN = "Until when?";
+
+export async function beforeStartServer(options: Readonly<{
+  /** false: a server from before the kept copy was finished by itself. */
+  finishesKept?: boolean; identities?: readonly TestHttpIdentity[]; gates?: StandInGates;
+  /** The wait until a gate's reading counts a call (stand-in gates count it at once). */
+  gatePause?: (ms: number) => Promise<void>;
+  /** Which of several servers makes the pass (the database's lock); none given: this is the only one. */
+  oneAtATime?: <T>(pass: (mine: () => boolean) => Promise<T>) => Promise<T | null>;
+  /** What the process before it left: the database, the folder of keys, the key it signed with and its person. */
+  from?: Readonly<{ maria: TestHttpIdentity; store: FakeSavedQuestionStore; keys: MemorySavedQuestionKeyStore; key: ReturnType<typeof newStartStepKey> }>;
+}> = {}) {
+  const maria = options.from?.maria ?? testHttpIdentity("before-start-maria");
+  const identities = [maria, ...(options.identities ?? [])];
+  const key = options.from?.key ?? newStartStepKey();
+  const asked: { kind: AiKind; line: string }[] = [];
+  const held = new Map<AiKind, Array<() => void>>();
+  /** The AIs of these kinds, or of these vendors, cannot be reached: each call ends at once, unanswered and unpaid. Counted apart, as nothing was bought. */
+  const outOfReach = new Set<AiKind | Provider>();
+  const standIns = countingGates();
+  const gates = options.gates ?? standIns;
+  let unanswered = 0;
+  const answered = (kind: AiKind): Promise<void> => {
+    const waiting = held.get(kind);
+    return waiting === undefined ? Promise.resolve() : new Promise((resolve) => { waiting.push(resolve); });
+  };
+  const charges = createStartCharges({ record: async () => undefined, priceOf: () => PRICE, clock: () => new Date(), report: () => undefined });
+  const targetOf = (model: string): ProviderDiscoveryTarget | null => TARGETS.find((target) => target.model === model) ?? null;
+  const transport: StartTransport = Object.freeze({
+    targetOf,
+    callerFor: (input) => Object.freeze({
+      async call<T>(request: MapCallRequest<T>): Promise<MapCallOutcome<T>> {
+        const kind = preStartKindOfCallSite(request.callSiteKey) as AiKind;
+        const model = startModelOfSeat(request.seat.aiRef);
+        const target = targetOf(model)!;
+        const seam = input.seamFor(kind as never, target);
+        await seam.assertCallAllowed(PROJECTION);
+        const { provider } = previewModelRow(model)!;
+        if (outOfReach.has(kind) || outOfReach.has(provider as Provider)) {
+          unanswered += 1;
+          await gates.sent(provider, model, false);
+          // The policy's one resend, which only a call made once goes without.
+          if (input.once !== true) await gates.sent(provider, model, false);
+          input.onCallEnd({ callSiteKey: request.callSiteKey, model, outcome: "FAILED", ms: 1 });
+          return { kind: "FAILED", code: "TEST_OUT_OF_REACH" };
+        }
+        asked.push({ kind, line: JSON.stringify(request.spec.material) });
+        await answered(kind);
+        await gates.sent(provider, model, true);
+        await seam.recordCall({ providerRef: target.providerRef, usage: USAGE, projection: PROJECTION });
+        const reply = replyOf(kind, request as MapCallRequest<unknown>);
+        const outcome: MapCallOutcome<T> = request.spec.classify(reply, STOP).parseStatus === "PARSED"
+          ? { kind: "OK", value: request.spec.read(reply, STOP) } : { kind: "FAILED", code: "TEST_UNPARSED" };
+        input.onCallEnd({ callSiteKey: request.callSiteKey, model, outcome: outcome.kind, ms: 1 });
+        return outcome;
+      }
+    })
+  });
+  const fresh = () => createStartStep({ route: "PREVIEW", key, transport, charges, report: () => undefined,
+    settingsFor: async () => Object.freeze({ debateShapePolicy: { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() },
+      previewConfig: CONFIG, questionLanguage: Object.freeze({ decide: async () => LOCK }) }),
+    questionCheck: { check: async () => ({ outcome: "PASS" as const }) } });
+  let running = fresh();
+  /** One step for the API, over whichever process answers now. */
+  const step: ReturnType<typeof fresh> = { route: running.route, lists: (...given) => running.lists(...given), merge: (...given) => running.merge(...given),
+    combine: (...given) => running.combine(...given), resume: (...given) => running.resume(...given), copyMade: (...given) => { running.copyMade(...given); },
+    fit: (...given) => running.fit(...given), asks: (...given) => running.asks(...given) };
+  const freshClarify = () => createAskClarify({ limits: { perHour: 50, perDay: 100 },
+    transportFor: (onUsage) => async ({ packet }) => {
+      if (outOfReach.has("CLARIFY") || outOfReach.has("anthropic")) {
+        unanswered += 1;
+        await gates.sent("anthropic", HAIKU, false);
+        throw new Error("out of reach");
+      }
+      asked.push({ kind: "CLARIFY", line: JSON.stringify(packet) });
+      await answered("CLARIFY");
+      await gates.sent("anthropic", HAIKU, true);
+      await onUsage({ inputTokens: 100, outputTokens: 50, projected: false });
+      return JSON.stringify({ questions: [{ text: CLARIFY_WHEN, answers: ["Up to 2030", "Up to 2050"] }],
+        purpose: { text: "What do you want the answer for?", answers: ["To vote on it", "To write to the council"] } });
+    },
+    reserve: async () => undefined, record: async () => undefined, clock: () => new Date(), report: () => undefined, sealed: [] });
+  let clarifying = freshClarify();
+  const askClarify: ReturnType<typeof freshClarify> = { read: (...given) => clarifying.read(...given), joined: (...given) => clarifying.joined!(...given) };
+  const store = options.from?.store ?? new FakeSavedQuestionStore(() => new Date());
+  const users = new MemoryUserDekStore();
+  for (const identity of identities) await users.store(identity.authenticated.userId, generateDek());
+  const keys = options.from?.keys ?? new MemorySavedQuestionKeyStore(users);
+  /** Every use of a question's key, by the question's id: a kept copy is opened with it and in no other way. */
+  const opens: string[] = [];
+  const load = keys.load.bind(keys);
+  keys.load = async (id, identity) => {
+    opens.push(id);
+    return load(id, identity);
+  };
+  /** What the account's settings answer now. */
+  const account = { consents: true, room: true };
+  /** The active accounts, by their owner_ref. */
+  const owners = new Map(identities.map(({ authenticated }) => [authenticated.ownerRef, authenticated.userId]));
+  const reports: string[] = [];
+  const service = createSavedQuestionService({ store, keys, key, report: (code: string) => { reports.push(code); } });
+  const { finish: _finish, keptReading: _kept, stopped: _stopped, takeUp: _takeUp, takenUp: _takenUp, ...before } = service;
+  const savedQuestions = options.finishesKept === false ? before : service;
+  const view: AdmissionView = Object.freeze({ registerVersion: SAVED_ACTIVE, modelScorecardInForce: false });
+  const api = buildApi({
+    application: { readRunAnswer: async () => null } as unknown as AskApplication,
+    sessions: { ...testSessionApplication(identities), readSensitiveDataConsent: async () => account.consents ? "given" as const : "withdrawn" as const },
+    askRoom: { readPersonPool: async () => ({ empty: !account.room, funding: null }) },
+    allowedOrigin: TEST_APP_ORIGIN, startStep: step, startStepKey: key, admissionView: async () => view, savedQuestions, askClarify,
+    activeAccountOf: async (ownerRef: string) => owners.get(ownerRef) ?? null, startGates: createStartGates(gates.ports, options.gatePause ?? (async () => undefined)),
+    startPassesOneAtATime: options.oneAtATime ?? (async (pass: (mine: () => boolean) => Promise<unknown>) => pass(() => true))
+  } as never);
+  await api.listen({ port: 0, host: "127.0.0.1" });
+  const { port } = api.server.address() as AddressInfo;
+
+  /** `fetch` as the page uses it, over node's own http: a body that streams, and an abort that closes the connection. */
+  const fetchAs = (identity: TestHttpIdentity): typeof fetch => (async (input: unknown, init: RequestInit = {}): Promise<Response> => {
+    const url = new URL(String(input));
+    const method = (init.method ?? "GET").toUpperCase();
+    const headers = { ...Object.fromEntries(new Headers(init.headers)), ...testSessionHeaders(identity, method !== "GET") };
+    return new Promise<Response>((resolve, reject) => {
+      // An abort with a reason of its own is a connection that broke, not one the page closed.
+      const gone = (): Error => init.signal?.reason instanceof TypeError ? init.signal.reason : new DOMException("The operation was aborted.", "AbortError");
+      if (init.signal?.aborted === true) { reject(gone()); return; }
+      const out = httpRequest({ host: "127.0.0.1", port, method, path: `${url.pathname}${url.search}`, headers }, (incoming) => {
+        const status = incoming.statusCode ?? 500;
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            incoming.on("data", (chunk: Buffer) => { controller.enqueue(new Uint8Array(chunk)); });
+            incoming.on("end", () => { controller.close(); });
+            incoming.on("error", () => { try { controller.error(gone()); } catch { /* already closed */ } });
+          }
+        });
+        const plain = Object.entries(incoming.headers).flatMap(([name, value]) => typeof value === "string" ? [[name, value] as [string, string]] : []);
+        resolve(new Response(status === 204 ? null : body, { status, headers: plain }));
+      });
+      out.on("error", (error) => { reject(init.signal?.aborted === true ? gone() : new TypeError(String(error))); });
+      init.signal?.addEventListener("abort", () => { out.destroy(); reject(gone()); }, { once: true });
+      if (typeof init.body === "string") out.write(init.body);
+      out.end();
+    });
+  }) as typeof fetch;
+
+  return {
+    /** The pass the server makes by itself, once a minute after it starts, over the readings that stopped with the one before. */
+    resumeTick: (): Promise<number> => api.startResumeTick(),
+    /** The count of each stand-in gate: calls that never reached its vendor, with no answer in between. */
+    counts: standIns.counts,
+    owners, opens, account, outOfReach, unanswered: (): number => unanswered, maria, key, store, keys, step, service, api, reports, fetchAs,
+    /** How many times an AI was asked, of one kind or of all. */
+    asked: (kind?: AiKind): number => asked.filter((one) => kind === undefined || one.kind === kind).length,
+    /** What the AIs of one kind were given to read, all of them together. */
+    wordsOf: (kind: AiKind): string => asked.filter((one) => one.kind === kind).map((one) => one.line).join("\n"),
+    /** The server is another process now (an upload, a restart): nothing asked before Start is remembered, and what was still being written never comes. */
+    restarted: (): void => {
+      running = fresh();
+      clarifying = freshClarify();
+      for (const kind of held.keys()) held.set(kind, []);
+    },
+    hold: (kind: AiKind): void => { if (!held.has(kind)) held.set(kind, []); },
+    /** Every answer held of this kind, or only the first `count` of them (the others stay held). */
+    letGo: (kind: AiKind, count?: number): void => {
+      const waiting = held.get(kind) ?? [];
+      if (count === undefined) held.delete(kind);
+      for (const go of waiting.splice(0, count ?? waiting.length)) go();
+    },
+    close: async (): Promise<void> => {
+      for (const kind of [...held.keys()]) for (const go of held.get(kind) ?? []) go();
+      api.server.closeAllConnections();
+      await api.close();
+    }
+  };
+}
+export type BeforeStartServer = Awaited<ReturnType<typeof beforeStartServer>>;
+export type { StartListsEvent };

@@ -381,12 +381,12 @@ describe("the lines above and below the list", () => {
     expect(cardText()).not.toContain("Free looks into");
   });
 
-  it("the reload line, quiet, under the title once a menu is held (choose-f2)", async () => {
+  it("no line says that a reload reads the question again, before a menu is held or after", async () => {
     await mount({ phase: "READING", progress: { answered: 1, of: 4 } });
     expect(cardText()).not.toContain("Reloading this page");
     await act(async () => control!.land(pathPlanFromMenu(NUCLEAR_MENU, 5, false)));
-    const line = [...card()!.querySelectorAll(".a4StartCardLine")].map((one) => one.textContent);
-    expect(line).toEqual(["Reloading this page reads your question again."]);
+    expect(cardText()).not.toContain("Reloading this page");
+    expect(card()!.querySelectorAll(".a4StartCardLine")).toHaveLength(0);
   });
 
   it("a late revision: 'New ideas arrived in More to explore' once under the list, and the spoken line once", async () => {
@@ -596,13 +596,12 @@ describe("press the ones that belong together (UX review finding 21, the pile)",
     expect(hint()).toBeNull();
     await act(async () => control!.land(pathPlanFromMenu(NUCLEAR_MENU, 5, false)));
     expect(hint()).toBe("5 paths, most important first, press the ones that belong together");
-    // It sits on the title's line, and what the card said under the title is still said.
+    // It sits on the title's line.
     const head = card()!.querySelector<HTMLElement>(".a4StartCardHead")!;
     // The redesign (10-ask.js AskPaths): the head is a tile, then the title with the hint under it.
     expect(head.querySelector("h2")!.textContent).toBe("What we'll look into");
     expect(head.querySelector("h2")!.nextElementSibling!.textContent).toBe("5 paths, most important first, press the ones that belong together");
     expect(card()!.getAttribute("aria-labelledby")).toBe(head.querySelector("h2")!.id);
-    expect([...card()!.querySelectorAll(".a4StartCardLine")].map((one) => one.textContent)).toEqual(["Reloading this page reads your question again."]);
     // The count follows the list.
     await rowMenu(5, "Remove");
     expect(hint()).toBe("4 paths, most important first, press the ones that belong together");

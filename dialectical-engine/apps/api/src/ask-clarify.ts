@@ -101,6 +101,8 @@ export interface AskClarifyPort {
    * changes which reply is reused: the same person's same line within the cache's time is the same reading.
    */
   read(ownerRef: string, questionLine: string, funding: FundingBasis | null, earlier?: AskClarifyEarlier | null): Promise<AskClarifyResponse>;
+  /** The same person's same line, while it is still being read or its reply is kept: that reply. NONE otherwise; no AI is ever asked. */
+  joined?(ownerRef: string, questionLine: string): Promise<AskClarifyResponse>;
 }
 
 const NONE: AskClarifyResponse = Object.freeze({ source: "NONE" });
@@ -407,12 +409,21 @@ export function createAskClarify(deps: Readonly<{
       clearTimeout(timer);
     }
   };
+  const keyOf = (ownerRef: string, questionLine: string): string =>
+    createHash("sha256").update(cacheKey).update(ownerRef).update("\0").update(questionLine).digest("base64url");
   return Object.freeze({
+    async joined(ownerRef: string, questionLine: string): Promise<AskClarifyResponse> {
+      const key = keyOf(ownerRef, questionLine);
+      const known = cache.get(key);
+      if (known !== undefined && deps.clock().getTime() - known.at < CACHE.ttlMs) return known.answer;
+      return running.get(key) ?? NONE;
+    },
+
     async read(ownerRef: string, questionLine: string, funding: FundingBasis | null, earlier?: AskClarifyEarlier | null): Promise<AskClarifyResponse> {
       const transportFor = deps.transportFor;
       if (transportFor === null) return NONE;
       const now = deps.clock().getTime();
-      const key = createHash("sha256").update(cacheKey).update(ownerRef).update("\0").update(questionLine).digest("base64url");
+      const key = keyOf(ownerRef, questionLine);
       const known = cache.get(key);
       if (known !== undefined && now - known.at < CACHE.ttlMs) return known.answer;
       cache.delete(key);

@@ -1,6 +1,6 @@
 import { SAVED_QUESTION_LIMITS, SavedQuestionIdSchema, savedQuestionPartBytes, type SavedQuestionDoc } from "@debateai/contract";
 import { pathPlanChanged, type PathPlan, type PathPlanSnapshot } from "./pathPlan.js";
-import { startKeptOf, type V4StartKept, type V4StartReading, type V4StartWritten } from "./startKept.js";
+import { startChoiceOf, startKeptOf, startTryOf, type V4StartKept, type V4StartReading, type V4StartWritten } from "./startKept.js";
 
 /*
  * V4 start step, Task 76f (saved-questions spec 2026-11-04 §3.2, §3.3, §3.14; owner answers S1 A and S3 A): step 2 as the
@@ -44,7 +44,8 @@ type SavedPage = SavedQuestionDoc["page"];
  * the reading ended) and the page's own state (the box, the answers, the plan with its Undo steps, How wide, the mode and the
  * carry-on tick). The oldest Undo steps go first when the page's half would not fit (withUndoTrimmed); when it does not fit
  * even with none, every step goes and the save itself finds the document too large. Task 76m: then the AI's combined words of
- * the reading (`combined_written`), in the room the rest leaves (writtenThatFits).
+ * the reading (`combined_written`), in the room the rest leaves (writtenThatFits). `try` is the question's try, with the
+ * answer to the language offer its reading was asked with: part of the page's own half, which a server from before keeps as it keeps the rest of it.
  */
 export function savedDocOf(input: Readonly<{ kept: V4StartKept; reading: V4StartReading }>): SavedQuestionDoc {
   const { kept, reading } = input;
@@ -53,7 +54,8 @@ export function savedDocOf(input: Readonly<{ kept: V4StartKept; reading: V4Start
     sent_goal: { answers: kept.sentGoal.answers.map((answer) => ({ ...answer })), matters: kept.sentGoal.matters },
     width: kept.width,
     mode: kept.mode,
-    carry_on: kept.carryOn
+    carry_on: kept.carryOn,
+    ...(kept.tried === undefined ? {} : { try: { ...kept.tried, ...(reading.choice === undefined ? {} : { choice: { ...reading.choice } }) } })
   };
   const plan = withUndoTrimmed(kept.plan, SAVED_QUESTION_LIMITS.pageMaxBytes, rest) ?? { ...kept.plan, undo: [] };
   const combined = writtenThatFits(kept.written ?? [], SAVED_QUESTION_LIMITS.pageMaxBytes, { ...rest, plan });
@@ -120,6 +122,8 @@ export function keptOfSaved(doc: SavedQuestionDoc): V4StartKept | null {
     const entry = recordOf(one);
     return { members: entry?.members, title: entry?.title, question: entry?.question, combineRef: entry?.combine_ref };
   }) : undefined;
+  const tried = startTryOf(page.try);
+  const choice = startChoiceOf(recordOf(page.try)?.choice);
   return startKeptOf({
     v: 1,
     readLine: reading.read_line,
@@ -136,6 +140,8 @@ export function keptOfSaved(doc: SavedQuestionDoc): V4StartKept | null {
     width: page.width,
     mode: page.mode,
     carryOn: page.carry_on,
+    ...(tried === undefined ? {} : { tried }),
+    ...(choice === undefined ? {} : { choice }),
     ...(written === undefined ? {} : { written })
   });
 }
