@@ -1,0 +1,17 @@
+-- 0278 · identity.private_erasure_audit_binding by run_id (migrations/lineage/README.md "Deletes by debate (0278)"): 0277's rule asks of each
+-- debate a person's calls before Start were given to when its person deleted it (core.run_deleted_by_person_at). Without the index that read
+-- goes through the whole table, every person's Deletes, once per debate.
+--
+-- n1 (side-by-side spec §5, the database rule):
+-- n1: expand
+-- n1: keeps-verifier
+-- n1: outside-transaction
+--   expand               additive only: one new index on an existing table. CONCURRENTLY takes SHARE UPDATE
+--                        EXCLUSIVE only, so the release before keeps reading and writing the table during the build.
+--   keeps-verifier       no billing relation or billing function, so the effective-capability verifier in force
+--                        (0130's, migrations/lineage/README.md step 3) stays in force and the manifest names it.
+--   outside-transaction  a concurrent build cannot run inside a transaction block, so this is its own step and its
+--                        whole body is the one statement below. migrate() builds it on its session first, then
+--                        records the step in a step transaction that refuses unless the index is valid and on this
+--                        table (packages/db/src/migration-forward-chain.ts runOutsideTransactionStep).
+CREATE INDEX CONCURRENTLY IF NOT EXISTS private_erasure_audit_binding_run ON identity.private_erasure_audit_binding (run_id);
