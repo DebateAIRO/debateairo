@@ -255,6 +255,12 @@ function finishedVersion<S extends "READY" | "READY_WITH_RESERVATION">(state: S)
     graphics: ReportGraphicsSchema.optional(),
     /** The end game (./end-game.ts) the report opens with. Absent: none, or an older server. */
     end_game: EndGameSchema.optional(),
+    /**
+     * This version has no end game to say it (it was told of none, or its own cannot be read), and the page still says that the answer is no
+     * professional advice. Worked out at the read, never stored; never beside `end_game`, whose own `harm` says it. Absent: nothing to say, or
+     * an older server.
+     */
+    advice_line: z.literal(true).optional(),
     /** Intent first, part 3a (./result.ts): the result the report's answer was told of, printed above it. Absent: none, or an older server. */
     result: DebateResultSchema.optional()
   }).strict();
