@@ -9,7 +9,12 @@ import type { ReadOwnerChanges } from "../../apps/ui/lib/v4/publicState.js";
 import { DIG_REDRAW_WAIT_MS } from "../../apps/ui/lib/v4/digPageChange.js";
 import type { DigTypedWords } from "../../apps/ui/lib/v4/digUndo.js";
 import { useWordsInBox } from "../../apps/ui/lib/v4/wordsInBoxes.js";
+import { PublicDebateOverview } from "../../apps/ui/components/PublicDebateOverview.js";
+import publicEnglish from "../../apps/ui/messages/en/public.json" with { type: "json" };
 import { PUBLIC_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
+import { END_GAME_SCENES } from "../../tools/v4-mock-api/seed.js";
+import { ADVICE, correctedGame } from "../support/end-game-corrected.js";
+import { publicReadsDebate } from "../support/publicPageReadsFixture.js";
 
 /*
  * The one function per page that reads it again and draws what came back: the read comes first, and nothing is drawn under an open dig box
@@ -281,6 +286,56 @@ describe("the public page", () => {
     expect(shown()).toBe("NOT_PUBLIC");
     expect((await read(null)).kind).toBe("DRAWN");
     expect(shown()).toBe(NEW);
+  });
+});
+
+// The page draws the thing the person asked for from the read in force alone: what a newer read no longer holds is nowhere on it.
+describe("the public page that shows the thing the person asked for", () => {
+  const RECIPE = END_GAME_SCENES.find((scene) => scene.key === "RECIPE")!.endGame;
+  const SETTLED = ["Zanzibar cloves at dusk", "Quince paste rests nine days"];
+  /** The page's debate with what its first path settled, in words that stand nowhere else on it. */
+  const debateWith = (holds: Readonly<Record<string, unknown>>): PublicDebate => {
+    const base = publicReadsDebate();
+    return { ...PublicDebateSchema.parse({ ...base, ...holds }),
+      branches: { ...base.branches!, paths: base.branches!.paths.map((path, at) => (at === 0 ? { ...path, settled: SETTLED.join("\n") } : path)) } } as PublicDebate;
+  };
+  const FULL = debateWith({ end_game: RECIPE });
+  function ThingPage() {
+    const page = useReadPublicPageAgain(FULL, wordsLost, publicClient);
+    again = page.readAgain;
+    return <PublicDebateOverview debate={page.debate} catalog={publicEnglish} storyCatalog={publicEnglish} storyLocale="en" locale="en"
+      onDetails={() => undefined} onRead={() => undefined} />;
+  }
+  const flat = (words: string): string => words.replace(/\s+/gu, " ").trim();
+  const drawn = (): string => flat(host.textContent!);
+  /** Every text of the thing's structure the page wrote out before the read, less what the newer debate itself says. */
+  const wordsOf = (value: unknown): string[] => typeof value === "string" ? [flat(value)]
+    : value !== null && typeof value === "object" ? Object.values(value).flatMap(wordsOf) : [];
+  const oldWords = (next: PublicDebate): string[] => {
+    const { branches: _paths, ...said } = next;
+    const still = flat(wordsOf(said).join(" "));
+    return [...new Set([...wordsOf(RECIPE), ...SETTLED])].filter((words) => words.length > 8 && drawn().includes(words) && !still.includes(words));
+  };
+
+  it.each([
+    ["a corrected one: the team's plain lines", { end_game: correctedGame(false) }, "Corrected by our team"],
+    ["a page without it: the ordinary answer with its warning", { advice_line: true }, ADVICE]
+  ] as const)("the page is read again and brings %s; nothing of the old thing stays", async (_name, holds, says) => {
+    await render(<ThingPage />);
+    // Every line in the open, and the first path's panel beside it.
+    await act(async () => { host.querySelector<HTMLButtonElement>(".m4EndGameAll")!.click(); });
+    await act(async () => { host.querySelector<HTMLElement>(`[data-row="path:${FULL.branches!.paths[0]!.path_id}"]`)!.click(); });
+    expect(host.querySelector("[data-public-panel='path']")).not.toBeNull();
+    const next = debateWith(holds);
+    const before = oldWords(next);
+    for (const words of [RECIPE.title, RECIPE.reasons.why_this_version, RECIPE.choices[0]!.why, ...SETTLED]) expect(before).toContain(flat(words));
+    expect(drawn()).not.toContain(says);
+
+    readPublicDebate.mockResolvedValueOnce(next);
+    expect((await read(null)).kind).toBe("DRAWN");
+    expect(drawn()).toContain(says);
+    expect(before.filter((words) => drawn().includes(words))).toEqual([]);
+    expect(host.querySelector("[data-end-game-asked], [data-end-game-mark], [data-end-game-open], .m4EndGameAll, [data-path-decides], .m4PathSettledList")).toBeNull();
   });
 });
 
