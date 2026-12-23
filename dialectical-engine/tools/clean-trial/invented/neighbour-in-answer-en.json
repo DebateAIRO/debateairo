@@ -1,0 +1,77 @@
+{
+ "invented": true,
+ "id": "neighbour-in-answer-en",
+ "language": "en",
+ "covers": "The question names nobody; one AI's point names a private person and an address.",
+ "refused": [
+  {
+   "kind": "ARGUMENTS",
+   "refused_for": [
+    "PERSONAL"
+   ]
+  }
+ ],
+ "question": "Is a mediator better than a complaint when a neighbour is noisy at night?",
+ "summary": [
+  "A mediator first: most disputes between neighbours end there."
+ ],
+ "objections": [
+  "Mediation works only if both sides come."
+ ],
+ "would_change": "Figures showing that mediation fails more often than complaints would change it.",
+ "points": [
+  {
+   "text": "In a well known local case Victor Dunmere of 14 Larkspur Lane, Exampleford, stopped the noise after two meetings with a mediator.",
+   "review": [
+    "One case shows little."
+   ],
+   "sources": []
+  },
+  {
+   "text": "A complaint starts a file that both neighbours have to live beside for years.",
+   "review": [],
+   "sources": []
+  },
+  {
+   "text": "Mediation costs less than a hearing and takes about 3 weeks.",
+   "review": [],
+   "sources": []
+  }
+ ],
+ "story": {
+  "headline": "Try a mediator first",
+  "summary": "A mediator usually costs less and keeps the peace.",
+  "line": "Most cases end in mediation.",
+  "change": "Better figures on complaints would change it."
+ },
+ "expect": {
+  "outcome": "READY",
+  "gone": [
+   "Dunmere",
+   "Larkspur"
+  ],
+  "stays": [
+   "two meetings",
+   "3 weeks"
+  ]
+ },
+ "stand_in": {
+  "details": [
+   {
+    "reason": "PRIVATE_PERSON",
+    "role": "NEIGHBOUR",
+    "forms": [
+     "Victor Dunmere of 14 Larkspur Lane, Exampleford",
+     "Victor Dunmere"
+    ]
+   }
+  ],
+  "edits": [
+   {
+    "words": "Victor Dunmere of 14 Larkspur Lane, Exampleford",
+    "role": "NEIGHBOUR",
+    "put": "a neighbour"
+   }
+  ]
+ }
+}

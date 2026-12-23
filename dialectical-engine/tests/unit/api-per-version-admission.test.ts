@@ -57,7 +57,7 @@ import {
 } from "@debateai/providers";
 import {
   BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, computeStructuralCeilingBasis, debateShapePolicyStartValues,
-  lengthGuidancePolicyStartValues
+  lengthGuidancePolicyStartValues, type PlanId
 } from "@debateai/register";
 import { ServeRepository } from "@debateai/serve";
 import type { Pool, PoolClient, QueryResult } from "pg";
@@ -1456,8 +1456,10 @@ describe("(S13) a waiting debate started after an activation is re-admitted on t
    * figure), line entries, start marks, reasons and supersession edges.
    */
   function s13Room(input: Readonly<{
-    active: () => number; passed?: (version: number) => boolean; line?: readonly WaitingRun[]; daySpent?: number;
+    active: () => number; passed?: (version: number) => boolean; line?: readonly WaitingRun[]; daySpent?: number; current?: boolean; expectedHigh?: number;
+    dig?: "OPEN" | "UNDER_REVIEW" | "NOT_PUBLIC" | "PARENT_GONE" | null; handOver?: Awaited<ReturnType<NonNullable<AskRoomLine["startInRelease"]>>>;
   }>) {
+    const moves: string[] = [];
     const steps: string[] = [];
     const holds: Array<Readonly<{ runId: string; heldMicros: number }>> = [];
     const entered: string[] = [];
@@ -1477,7 +1479,7 @@ describe("(S13) a waiting debate started after an activation is re-admitted on t
       siteConcurrentDebates: 8,
       ownReleaseIsCurrent: async (executor, version) => {
         steps.push(`release:${String(version)}:${where(executor)}`);
-        return version === undefined || (input.passed?.(version) ?? true);
+        return input.current !== false && (version === undefined || (input.passed?.(version) ?? true));
       },
       activeDebates: async () => 0,
       activeSettingsVersion: async (executor) => {
@@ -1488,7 +1490,8 @@ describe("(S13) a waiting debate started after an activation is re-admitted on t
     const spend: AskRoomSpend = {
       readDaySpentMicros: async () => input.daySpent ?? 0, readSiteCountedHoldsMicros: async () => 0,
       readOwnerSpentMicros: async () => 0, readOwnerCountedHoldsMicros: async () => 0,
-      openHold: async (_client, hold) => { holds.push(Object.freeze({ runId: hold.runId, heldMicros: hold.heldMicros })); }
+      openHold: async (_client, hold) => { holds.push(Object.freeze({ runId: hold.runId, heldMicros: hold.heldMicros })); },
+      ...(input.expectedHigh === undefined ? {} : { readExpectedHighMicros: async () => input.expectedHigh! })
     };
     const line: AskRoomLine = {
       // One page: the whole line from the start, nothing after a cursor (the waker reads until a page comes back empty).
@@ -1499,7 +1502,12 @@ describe("(S13) a waiting debate started after an activation is re-admitted on t
       isWaiting: async (_executor, runId) => (input.line ?? []).some((run) => run.runId === runId),
       enterWait: async (_client, runId) => { entered.push(runId); },
       recordReason: async (_client, runId, reason) => { reasons.push(`${runId}:${reason.waitsFor}`); },
-      markStarted: async (_client, runId) => { started.push(runId); }
+      markStarted: async (_client, runId) => { started.push(runId); },
+      ...(input.dig === undefined ? {} : { readWaitingDig: async () => input.dig! }),
+      startInRelease: async (executor, move) => {
+        moves.push(`${move.runId}->${move.toReleaseKey}@${String(move.toRegisterVersion)}:${where(executor)}`);
+        return input.handOver ?? "STARTED";
+      }
     };
     const room = new AskRoom({
       lockPool: { connect: vi.fn(async () => client) } as unknown as Pool,
@@ -1508,7 +1516,7 @@ describe("(S13) a waiting debate started after an activation is re-admitted on t
       personAllowance: { read: async () => [] }, entitlements: null,
       dailyCeilingMicros: 100_000, closeBasisPoints: 9_500, waitingLinePerPerson: 1, clock: () => NOW, gate
     });
-    return { room, steps, holds, entered, started, reasons, edges, client };
+    return { room, steps, holds, entered, started, reasons, edges, client, moves };
   }
 
   function waiting(extra: Partial<WaitingRun> = {}): WaitingRun {
@@ -1605,6 +1613,96 @@ describe("(S13) a waiting debate started after an activation is re-admitted on t
     const r = s13Room({ active: () => SITE, line: [run], passed: (version) => version !== ACTIVE });
     await expect(r.room.startWaiting(run, never)).resolves.toMatchObject({ kind: "NEEDS_READMISSION" });
     expect(r.steps).toEqual(["pointer:tx", "release:undefined:tx"]);
+  });
+
+  /** 0279: the plan the waker hands the room when the waiting run itself goes on in this release. */
+  const handOverOn = (version: number, planId: PlanId | null = null): Readmission => ({ plan: { kind: "HAND_OVER", planId },
+    createRun: async () => { throw new Error("test: a hand-over makes no new run"); }, registerVersion: version });
+  const OLDER = testReleaseKey(15);
+
+  it("(0279) HAND_OVER: the waiting run itself moves to this release and starts, held at its own version's estimate, its first job last", async () => {
+    const run = waiting({ releaseKey: OLDER, registerVersion: SITE });
+    const r = s13Room({ active: () => ACTIVE, line: [run], dig: "OPEN" });
+    await expect(r.room.startWaiting(run, never)).resolves.toMatchObject({ kind: "NEEDS_READMISSION", dig: true });
+    const outcome = await r.room.startWaiting(run, async (tx, runId) => {
+      expect(tx).toBe(r.client);
+      expect([r.moves.length, r.holds.length]).toEqual([1, 1]);
+      return `job:${runId}`;
+    }, handOverOn(ACTIVE));
+    expect(outcome).toEqual({ kind: "STARTED", runId: run.runId, value: `job:${run.runId}` });
+    expect(r.moves).toEqual([`${run.runId}->${RELEASE}@${String(ACTIVE)}:tx`]);
+    expect(r.holds).toEqual([{ runId: run.runId, heldMicros: ESTIMATES[SITE] }]);
+    // One start: the database's own statement wrote it, so the room writes no second one, no edge, no place in line and no reason to wait.
+    expect([r.started, r.edges, r.entered, r.reasons]).toEqual([[], [], [], []]);
+  });
+
+  it("(0279) a hand-over the database answers otherwise holds nothing and queues nothing: gone from the line, or a switch came between", async () => {
+    for (const [answer, kind] of [["NOT_WAITING", "GONE"], ["NOT_CURRENT", "SWITCHING"], ["VERSION_NOT_PASSED", "SWITCHING"], ["VERSION_FIXED", "SWITCHING"]] as const) {
+      const run = waiting({ releaseKey: OLDER, registerVersion: SITE });
+      const r = s13Room({ active: () => ACTIVE, line: [run], dig: "OPEN", handOver: answer });
+      await expect(r.room.startWaiting(run, never, handOverOn(ACTIVE)), answer).resolves.toEqual({ kind });
+      expect(r.holds, answer).toEqual([]);
+    }
+  });
+
+  it("(0279) a hand-over planned on another version or billing plan than the one in force plans again; with no room it keeps its place, unmoved", async () => {
+    const run = waiting({ releaseKey: OLDER, registerVersion: SITE });
+    const moved = s13Room({ active: () => 19, line: [run], dig: "OPEN" });
+    await expect(moved.room.startWaiting(run, never, handOverOn(ACTIVE))).resolves.toEqual({ kind: "NEEDS_READMISSION", planId: null });
+    const plan = s13Room({ active: () => ACTIVE, line: [run], dig: "OPEN" });
+    await expect(plan.room.startWaiting(run, never, handOverOn(ACTIVE, "PLUS"))).resolves.toEqual({ kind: "NEEDS_READMISSION", planId: null });
+    const full = s13Room({ active: () => ACTIVE, line: [run], dig: "OPEN", daySpent: 100_000 });
+    await expect(full.room.startWaiting(run, never, handOverOn(ACTIVE))).resolves.toEqual({ kind: "SITE_FULL" });
+    for (const r of [moved, plan, full]) expect([r.moves, r.holds]).toEqual([[], []]);
+  });
+
+  it("(0279) a dig of this release starts on its own version though another is active; a debate there is re-admitted, as before", async () => {
+    const run = waiting({ registerVersion: SITE });
+    const dig = s13Room({ active: () => ACTIVE, line: [run], dig: "OPEN" });
+    await expect(dig.room.startWaiting(run, async () => "job")).resolves.toEqual({ kind: "STARTED", runId: run.runId, value: "job" });
+    expect(dig.steps).toEqual(["pointer:tx", `release:${String(SITE)}:tx`]);
+    expect([dig.started, dig.moves]).toEqual([[run.runId], []]);
+    const debate = s13Room({ active: () => ACTIVE, line: [run], dig: null });
+    await expect(debate.room.startWaiting(run, never)).resolves.toMatchObject({ kind: "NEEDS_READMISSION" });
+  });
+
+  it("(0279) a dig whose own version this release no longer passes is closed when its turn comes, not left at the head of the line; a switch still ends the pass", async () => {
+    const run = waiting({ registerVersion: SITE });
+    const notSite = (version: number): boolean => version !== SITE;
+    const r = s13Room({ active: () => ACTIVE, line: [run], dig: "OPEN", passed: notSite });
+    await expect(r.room.startWaiting(run, never)).resolves.toEqual({ kind: "ASK_AGAIN" });
+    expect([r.holds, r.started, r.moves, r.reasons]).toEqual([[], [], [], []]);
+    // Its turn has not come: it waits as any run does. Its place went meanwhile: that is said instead. Started or ended meanwhile: nothing.
+    const full = s13Room({ active: () => ACTIVE, line: [run], dig: "OPEN", passed: notSite, daySpent: 100_000 });
+    await expect(full.room.startWaiting(run, never)).resolves.toEqual({ kind: "SITE_FULL" });
+    const hidden = s13Room({ active: () => ACTIVE, line: [run], dig: "UNDER_REVIEW", passed: notSite });
+    await expect(hidden.room.startWaiting(run, never)).resolves.toEqual({ kind: "DIG_PLACE_GONE", place: "UNDER_REVIEW" });
+    const gone = s13Room({ active: () => ACTIVE, line: [], dig: "OPEN", passed: notSite });
+    await expect(gone.room.startWaiting(run, never)).resolves.toEqual({ kind: "GONE" });
+    // The release itself is not current, or the active version is the one refused: nothing here is this dig's fault.
+    const switching = s13Room({ active: () => ACTIVE, line: [run], dig: "OPEN", passed: () => false, current: false });
+    await expect(switching.room.startWaiting(run, never)).resolves.toEqual({ kind: "SWITCHING" });
+    const onActive = waiting({ registerVersion: ACTIVE });
+    const refused = s13Room({ active: () => ACTIVE, line: [onActive], dig: "OPEN", passed: () => false });
+    await expect(refused.room.startWaiting(onActive, never)).resolves.toEqual({ kind: "SWITCHING" });
+  });
+
+  it("(0279) a run handed over is held at the figure its person was asked with, when one was stored", async () => {
+    const run = waiting({ releaseKey: OLDER, registerVersion: SITE });
+    const r = s13Room({ active: () => ACTIVE, line: [run], dig: "OPEN", expectedHigh: 4_321 });
+    await expect(r.room.startWaiting(run, async () => "job", handOverOn(ACTIVE))).resolves.toMatchObject({ kind: "STARTED" });
+    expect(r.holds).toEqual([{ runId: run.runId, heldMicros: 4_321 }]);
+  });
+
+  it("(0279) a dig whose place is gone never starts, whichever release admitted it and whether or not there is room", async () => {
+    for (const place of ["UNDER_REVIEW", "NOT_PUBLIC", "PARENT_GONE"] as const) {
+      for (const releaseKey of [RELEASE, OLDER]) {
+        const run = waiting({ releaseKey, registerVersion: SITE });
+        const r = s13Room({ active: () => SITE, line: [run], dig: place, daySpent: 100_000 });
+        await expect(r.room.startWaiting(run, never), place).resolves.toEqual({ kind: "DIG_PLACE_GONE", place });
+        expect([r.holds, r.started, r.moves, r.reasons]).toEqual([[], [], [], []]);
+      }
+    }
   });
 
   it("(5, the real gate) the pointer is read on the client it is given, with the one SQL constant; NULL is the site version", async () => {
