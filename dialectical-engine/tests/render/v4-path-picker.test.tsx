@@ -118,7 +118,7 @@ describe("the ticked list", () => {
     const box = named("checkbox", WINTER) as HTMLInputElement;
     expect(box.checked).toBe(true);
     const described = box.getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)!.textContent).join(" ");
-    expect(described).toContain(`Overlaps with "${LESS}"`);
+    expect(described).toContain(`Overlaps with “${LESS}”`);
     expect(document.body.textContent).toContain(EN["v4.pick.intro"]);
   });
 
@@ -134,7 +134,7 @@ describe("the ticked list", () => {
   it("a full plan says so under the row, with Link beside it; Escape closes the note and the box keeps the focus", async () => {
     await show();
     await tick("Building delays");
-    const note = 'Your plan allows up to 5 paths, and you have 5. To add "Building delays", untick another path, or link it to one you ticked: linked paths count as one.';
+    const note = 'Your plan allows up to 5 paths, and you have 5. To add “Building delays”, untick another path, or link it to one you ticked: linked paths count as one.';
     expect(document.querySelector("[data-pick-note]")!.textContent).toContain(note);
     expect(said()).toBe(note);
     expect((named("checkbox", "Building delays") as HTMLInputElement).checked).toBe(false);
@@ -146,6 +146,15 @@ describe("the ticked list", () => {
     await button(/with “Unproven designs and risk”/u);
     expect(page.plan.paths).toHaveLength(5);
     expect(bandText()).toContain("Building delays");
+  });
+
+  it("the note goes when the list changes from outside it (Undo in the page's bar)", async () => {
+    await show({ start: pathPlanReduce(pathPlanFromMenu(NUCLEAR_MENU, 5, false), { type: "UNTICK", key: "kp05" }).plan });
+    await tick("Unproven designs and risk");
+    await tick("Building delays");
+    expect(document.querySelector("[data-pick-note]")).not.toBeNull();
+    await act(async () => page.act({ type: "UNDO" }));
+    expect(document.querySelector("[data-pick-note]")).toBeNull();
   });
 
   it("Tick the first and Clear all work from the keyboard, and the focus stays on the page", async () => {
@@ -185,11 +194,41 @@ describe("the ticked list", () => {
   });
 });
 
+describe("two paths that ask the very same", () => {
+  it("the person's own path is refused when the list has it already, whatever its letters and spaces; it says so in the box", async () => {
+    await show({ max: 7 });
+    await button(EN["v4.start.own.label"]!);
+    await type(document.activeElement as HTMLElement, "  falling   PRICES ");
+    await button(EN["v4.start.own.add"]!);
+    const alert = document.querySelector(".pk-own [role=alert]")!;
+    expect(alert.textContent).toBe("This path is already on the list.");
+    expect(document.activeElement!.getAttribute("aria-describedby")).toBe(alert.id);
+    expect(page.actions).toEqual([]);
+  });
+
+  it("Link does not offer a path that asks the very same, nor stands on a path with nothing to be linked with", async () => {
+    const two = [1, 2].map((pickNo) => ({ pickNo, title: `Card ${pickNo}`, question: `What of card ${pickNo}?`, own: false }));
+    const plan = pathPlanFromPicks(two, false);
+    const twin = { ...plan.paths[0]!, key: "p9" };
+    await show({ place: "DIG", max: 7, start: { ...plan, paths: [...plan.paths, twin] } });
+    await press(document.querySelector<HTMLElement>('[data-pick-row="p1"] [data-pick-act="link"]')!);
+    expect([...document.querySelectorAll<HTMLElement>("[data-pick-target]")].map((one) => one.dataset.pickTarget)).toEqual(["p2"]);
+    await key("Escape");
+    await act(async () => { page.act({ type: "UNTICK", key: "p2" }); });
+    await press(document.querySelector<HTMLElement>('[data-pick-row="p1"] [data-pick-act="link"]')!);
+    await act(async () => root!.unmount());
+    root = null;
+    document.body.replaceChildren();
+    await show({ place: "DIG", max: 7, start: { ...plan, paths: [plan.paths[0]!, twin] } });
+    expect(document.querySelector('[data-pick-act="link"]')).toBeNull();
+  });
+});
+
 describe("linking", () => {
   it("Link makes every other row one target, the overlapping one first; the rest of the list waits; the bar says what to press", async () => {
     await show();
     await button(`Link “${WINTER}” with another path`);
-    expect(document.querySelector("#bar")!.textContent).toContain(`Tap the path that goes with "${WINTER}".`);
+    expect(document.querySelector("#bar")!.textContent).toContain(`Tap the path that goes with “${WINTER}”.`);
     expect(document.querySelector("#bar")!.textContent).toContain("Linking is free. You can take them apart again.");
     expect(focusName()).toBe(`Link “${WINTER}” with “${LESS}”. They overlap.`);
     expect(document.querySelectorAll("[data-pick-target]")).toHaveLength(8);
@@ -322,7 +361,7 @@ describe("the joined words", () => {
     await act(async () => page.act({ type: "COMBINE_WRITTEN", key: linkedKey, ...AI }));
     await button("Link one more");
     await button(/with “Unproven designs and risk”/u);
-    expect(bandText()).toContain('"Unproven designs and risk" was linked after this was written, so these words may miss it.');
+    expect(bandText()).toContain('“Unproven designs and risk” was linked after this was written, so these words may miss it.');
     expect(said()).toMatch(/The joined path is out of date\.$/u);
     expect(bandText()).toContain("That counts on your quota.");
     expect(bandText()).not.toContain("replaces your words");
@@ -334,6 +373,67 @@ describe("the joined words", () => {
     expect(bandText()).toContain("That counts on your quota and replaces your words.");
     await button("Write it again");
     expect(bandText()).toContain("An AI is writing one path from these 4…");
+  });
+
+  it("Write it again over the person's words fails: the box says so, with their words in it, and it is read out", async () => {
+    await show();
+    const linkedKey = await write();
+    await act(async () => page.act({ type: "COMBINE_WRITTEN", key: linkedKey, ...AI }));
+    await type(named("textbox", "Title"), "My weeks");
+    await button("Link one more");
+    await button(/with “Unproven designs and risk”/u);
+    const before = bandText();
+    await button("Write it again");
+    await act(async () => page.act({ type: "COMBINE_FAILED", key: linkedKey }));
+    expect(before).not.toContain("could not write it");
+    expect(bandText()).toContain("The AI could not write it this time. Your words are kept.");
+    expect(bandText()).not.toContain("It tries again when you start");
+    expect(said()).toBe("The AI could not write it this time. Your words are kept.");
+    expect((named("textbox", "Title") as HTMLTextAreaElement).value).toBe("My weeks");
+    named("button", "Write it again");
+    await type(named("textbox", "Title"), "My week");
+    expect(bandText()).not.toContain("could not write it");
+  });
+
+  it("a writing taken back with Undo, or stopped, is not told as words out of date; the person's own that are, are", async () => {
+    await show();
+    await linkThem();
+    for (const back of [{ type: "UNDO" }, { type: "COMBINE_FAILED", key: "", quiet: true }] as const) {
+      await button("Write the joined path");
+      const key = pathPlanRows(page.plan).find((row) => row.kind === "LINKED")!.key;
+      const asked = said();
+      await act(async () => page.act(back.type === "UNDO" ? back : { ...back, key }));
+      expect(bandText()).toContain("Write the joined path");
+      expect(said()).toBe(asked);
+    }
+    const linkedKey = await (async () => { await button("Write the joined path"); return pathPlanRows(page.plan).find((row) => row.kind === "LINKED")!.key; })();
+    await act(async () => page.act({ type: "COMBINE_WRITTEN", key: linkedKey, ...AI }));
+    await button("Link one more");
+    await button(/with “Unproven designs and risk”/u);
+    await button("Write it again");
+    await act(async () => page.act({ type: "UNDO" }));
+    expect(said()).toBe("The joined path is out of date.");
+  });
+
+  it("two linked paths that both hold the person's words: linked, both are in the boxes", async () => {
+    await show({ max: 7 });
+    const own = async (title: string, question: string): Promise<void> => {
+      const row = pathPlanRows(page.plan).filter((one) => one.kind === "LINKED").at(-1)!;
+      await act(async () => {
+        page.act({ type: "WRITE_JOINED", key: row.key });
+        page.act({ type: "COMBINE_WRITTEN", key: row.key, ...AI });
+        page.act({ type: "SET_JOINED_WORDS", key: row.key, title, question });
+      });
+    };
+    await act(async () => { page.act({ type: "LINK", key: "kp01", withKey: "kp02" }); });
+    await own("My costs", "What will I pay?");
+    await act(async () => { page.act({ type: "LINK", key: "kp04", withKey: "kp05" }); });
+    await own("My risks", "What can go wrong here?");
+    await press([...document.querySelectorAll<HTMLElement>('[data-pick-act="more"]')][0]!);
+    await press(document.querySelector<HTMLElement>("[data-pick-group] [data-pick-target], [data-pick-group] > .pk-over")!);
+    expect(document.querySelectorAll("[data-pick-band]")).toHaveLength(1);
+    expect((named("textbox", "Title") as HTMLTextAreaElement).value).toBe("My risks + My costs");
+    expect((named("textbox", "What the AIs will look into") as HTMLTextAreaElement).value).toBe("What can go wrong here?\nWhat will I pay?");
   });
 
   it("no words came: it is read out, with Try again and Write it myself, which goes to the title", async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  combineMembersKey, pathPlanCombineMembers, pathPlanEmptyJoined, pathPlanFromMenu, pathPlanFromPicks, pathPlanOverlaps, pathPlanReduce, pathPlanRows,
+  combineMembersKey, pathPlanCanLink, pathPlanCombineMembers, pathPlanEmptyJoined, pathPlanFromMenu, pathPlanFromPicks, pathPlanOverlaps, pathPlanOwnWords, pathPlanReduce, pathPlanRows,
   pathPlanToStartPaths, pathPlanToWrite, pathPlanWidthFor, type JoinedPathWords, type PathPlan, type PathPlanAction, type PathPlanRow, type PlanPath
 } from "../../apps/ui/lib/v4/pathPlan.js";
 import { StartPathChoiceSchema } from "../../packages/contract/src/index.js";
@@ -143,6 +143,18 @@ describe("linking", () => {
     expect(pathPlanReduce(plan, { type: "LINK", key: "p5", withKey: linkedRow(plan).key }).refusal).toBe("OWN_WORDS_FULL");
   });
 
+  it("two paths that ask the very same are not linked: an AI would have nothing to join; nor is one linked with a link that holds its twin", () => {
+    const own = reduced(START, { type: "ADD_OWN_PATH", text: "Fish in the Danube", max: 7 });
+    const fish = own.paths.at(-1)!;
+    const twins: PathPlan = { ...own, paths: [...own.paths, { ...fish, key: "twin", viewpoints: fish.viewpoints.map((point) => ({ ...point, key: "w9" })) }] };
+    expect(pathPlanCanLink(twins, fish.key, "twin")).toBe(false);
+    expect(pathPlanReduce(twins, { type: "LINK", key: fish.key, withKey: "twin" }).plan).toBe(twins);
+    const held = reduced(twins, { type: "LINK", key: "kp01", withKey: fish.key });
+    expect(pathPlanCanLink(held, linkedRow(held).key, "twin")).toBe(false);
+    expect(pathPlanCanLink(held, linkedRow(held).key, "kp02")).toBe(true);
+    expect([pathPlanCanLink(START, "kp06", "kp07"), pathPlanCanLink(START, "kp01", "kp01"), pathPlanCanLink(START, "kp01", "nope")]).toEqual([false, false, false]);
+  });
+
   it("a point two linked paths share is sent once, and Start's choices pass the contract", () => {
     const kp06 = START.more.find((path) => path.key === "kp06")!;
     const shared: PathPlan = { ...START, paths: START.paths.map((path) => path.key === "kp05" ? { ...path, viewpoints: [...path.viewpoints, ...kp06.viewpoints] } : path) };
@@ -252,6 +264,32 @@ describe("the joined words", () => {
     expect(pathPlanReduce(EDITED, { type: "WRITE_JOINED", key: KEY }).plan).toBe(EDITED);
   });
 
+  it("two links that both hold the person's words, linked: both are there, whichever row was pressed first", () => {
+    const two = (question: string, title = "My costs"): PathPlan => {
+      const plan = reduced(EDITED, { type: "LINK", key: "kp01", withKey: "kp03" });
+      const other = pathPlanRows(plan).find((row) => row.kind === "LINKED" && row.key !== KEY)!.key;
+      return reduced(plan, { type: "WRITE_JOINED", key: other }, { type: "COMBINE_WRITTEN", key: other, ...AI_2 }, { type: "SET_JOINED_WORDS", key: other, title, question });
+    };
+    const plan = two("What will I pay?");
+    const other = pathPlanRows(plan).find((row) => row.kind === "LINKED" && row.key !== KEY)!.key;
+    const all = reduced(plan, { type: "LINK", key: other, withKey: KEY });
+    expect(written(all)).toMatchObject({ by: "PERSON", title: "My weeks + My costs", question: `${MINE.question}\nWhat will I pay?`, changed: null });
+    expect(written(reduced(plan, { type: "LINK", key: KEY, withKey: other }))).toMatchObject({ title: "My costs + My weeks", question: `What will I pay?\n${MINE.question}` });
+    expect(pathPlanRows(undone(all))).toEqual(pathPlanRows(plan));
+    // The same words twice are there once.
+    expect(written(reduced(two(MINE.question, MINE.title), { type: "LINK", key: other, withKey: KEY }))).toMatchObject(MINE);
+    // No room for both titles in one: the second stands above its question.
+    const long = two("What will I pay?", "x".repeat(115));
+    expect(written(reduced(long, { type: "LINK", key: other, withKey: KEY }))).toMatchObject({ title: "My weeks", question: `${MINE.question}\n${"x".repeat(115)}\nWhat will I pay?` });
+    // No room for both at all: nothing is linked, and nothing is lost.
+    const full = two("y".repeat(990));
+    expect(pathPlanReduce(full, { type: "LINK", key: other, withKey: KEY })).toMatchObject({ refusal: "TOO_LONG" });
+    expect(pathPlanReduce(full, { type: "LINK", key: other, withKey: KEY }).plan).toBe(full);
+    // An AI's words never take the place of the person's, from either side.
+    const ai = reduced(plan, { type: "BACK_TO_AI_WORDS", key: other });
+    for (const [key, withKey] of [[other, KEY], [KEY, other]] as const) expect(written(reduced(ai, { type: "LINK", key, withKey }))).toMatchObject({ by: "PERSON", ...MINE });
+  });
+
   it("words the page already has land only where there are none for these paths, and are no Undo step", () => {
     const known = reduced(LINKED, { type: "JOINED_WORDS_KNOWN", key: KEY, ...AI });
     expect(written(known)).toMatchObject({ by: "AI", title: AI.title, changed: null });
@@ -302,6 +340,11 @@ describe("the person's own path", () => {
     expect(shown(reduced(full.plan, { type: "REMOVE_OWN_PATH", key: row.key }))).toEqual(shown(START));
     expect(pathPlanReduce(START, { type: "REMOVE_OWN_PATH", key: "kp06" }).plan).toBe(START);
     expect(pathPlanReduce(START, { type: "ADD_OWN_PATH", text: "  ", max: 7 }).refusal).toBe("EMPTY");
+    // The same path twice adds nothing: ticked, waiting or linked, by its title or its question.
+    for (const text of ["fish  in the DANUBE", "Falling prices", "Using less power first", START.paths[0]!.question]) {
+      const plan = reduced(room.plan, { type: "LINK", key: "kp02", withKey: "kp04" });
+      expect(pathPlanReduce(plan, { type: "ADD_OWN_PATH", text, max: 7 }).plan).toBe(plan);
+    }
   });
 });
 
@@ -392,14 +435,20 @@ describe("any order of presses", () => {
         // Undo of any press gives back the list before it.
         if (after.undo.length === plan.undo.length + 1) expect(pathPlanRows(undone(after)), at).toEqual(rows);
         // The person's words: whatever is linked, taken out, answered or asked at Start, they are still there, letter for letter;
-        // only a press on them (typing, Write it again, Back to the AI's words) or a link with a path whose words are theirs too changes them.
+        // only a press on them (typing, Write it again, Back to the AI's words) changes them;
+        // two links that both hold their words hold them together once linked.
         for (const row of linked) {
           if (row.words.state !== "WRITTEN" || row.words.by !== "PERSON") continue;
           seen.person += 1;
           const theirPress = action.type === "SET_JOINED_WORDS" || action.type === "BACK_TO_AI_WORDS" || (action.type === "WRITE_JOINED" && action.atStart === undefined);
           if (theirPress && action.key === row.key) continue;
           const same = now.find((one) => one.key === row.key && one.kind === "LINKED");
-          if (action.type === "LINK" && (same === undefined || linked.some((one) => one !== row && [action.key, action.withKey].includes(one.key)))) continue;
+          if (action.type === "LINK" && after !== plan && [action.key, action.withKey].includes(row.key)) {
+            const holds = now.find((one) => one.kind === "LINKED" && row.from.every((path) => one.from.some((other) => other.key === path.key)));
+            const words = holds?.kind === "LINKED" && holds.words.state === "WRITTEN" && holds.words.by === "PERSON" ? `${holds.words.title}\n${holds.words.question}` : "";
+            expect([words.includes(row.words.title), words.includes(row.words.question)], at).toEqual([true, true]);
+            continue;
+          }
           if (same === undefined) {
             expect(["TAKE_APART", "TAKE_OUT", "UNTICK", "TICK_FIRST"], at).toContain(action.type);
             continue;
@@ -415,5 +464,82 @@ describe("any order of presses", () => {
     }
     // The runs did meet what they are about.
     expect(Math.min(seen.person, seen.startAsked, seen.linked, seen.apart)).toBeGreaterThan(50);
+  }, 60_000);
+});
+
+/** What every ticked row shows against what Start sends for it, once Start has asked for what is still to be written and got no words. */
+function shownAndSent(plan: PathPlan): readonly (readonly [unknown, unknown])[] {
+  const sent = pathPlanToStartPaths(plan);
+  const toWrite = new Set(pathPlanToWrite(plan).map((path) => path.key));
+  return pathPlanRows(plan).filter((row) => row.n !== null).flatMap((row) => {
+    const choice = sent[row.n! - 1]!;
+    if (row.kind === "PATH") return [[[row.path.title, row.path.question], [choice.title, choice.question]] as const];
+    // Words an AI is still to write, or is writing, show no words that would be sent: Start says so instead.
+    if (row.words.state !== "WRITTEN" || toWrite.has(row.key)) return [];
+    return [[[row.words.title, row.words.question], [choice.title, choice.question]] as const];
+  });
+}
+
+describe("what is shown is what is sent", () => {
+  /** What a page of a release that knows no linking does as it opens a kept question: a writing that was under way has not come. */
+  const openedByAnOlderRelease = (plan: PathPlan): PathPlan => ({
+    ...plan, paths: plan.paths.map((path) => path.wording === "WRITING" ? { ...path, wording: "FALLBACK" as const, combineRef: null } : path)
+  });
+
+  it("the person's words, held while an AI wrote in their place, are theirs again after an older release opened the question", () => {
+    const asked = reduced(EDITED, { type: "LINK", key: "kp05", withKey: KEY }, { type: "WRITE_JOINED", key: KEY });
+    const back = openedByAnOlderRelease(asked);
+    expect(written(back)).toMatchObject({ by: "PERSON", ...MINE });
+    const place = linkedRow(back).n - 1;
+    expect(pathPlanToStartPaths(back)[place]).toMatchObject(MINE);
+    expect(pathPlanOwnWords(back)).toEqual(expect.arrayContaining([MINE.title, MINE.question]));
+    expect(pathPlanToWrite(back)).toEqual([]);
+    const emptied = openedByAnOlderRelease(reduced(asked, { type: "COMBINE_FAILED", key: KEY }, { type: "SET_JOINED_WORDS", key: KEY, title: MINE.title, question: "" }, { type: "WRITE_JOINED", key: KEY }));
+    expect(pathPlanEmptyJoined(emptied)).toEqual({ key: KEY, field: "QUESTION" });
+  });
+
+  it("whatever was pressed here or in an older release, in any order, and after Start asked for the rest", () => {
+    let compared = 0;
+    for (let seed = 1; seed <= 400; seed += 1) {
+      const next = source(seed * 7_919);
+      let plan = pathPlanFromMenu(NUCLEAR_MENU, 5, false);
+      for (let press = 0; press < 40; press += 1) {
+        const rows = pathPlanRows(plan);
+        const linked = rows.filter((row) => row.kind === "LINKED");
+        const anyKey = (): string => rows[next(rows.length)]!.key;
+        const joined = linked.length === 0 ? "none" : linked[next(linked.length)]!.key;
+        const path = plan.paths[next(Math.max(1, plan.paths.length))];
+        const listed = path?.key ?? "none";
+        const chip = path?.viewpoints[next(path.viewpoints.length)]?.key ?? "none";
+        const text = `${seed}.${press}`;
+        const ai = { title: `AI ${text}`, question: `AI question ${text}?`, combineRef: `cmb.${text}` };
+        const actions = [
+          { type: "TICK", key: anyKey(), max: 7 }, { type: "UNTICK", key: anyKey() }, { type: "LINK", key: anyKey(), withKey: anyKey() }, { type: "LINK", key: anyKey(), withKey: joined },
+          { type: "LINK", key: joined, withKey: anyKey() }, { type: "TAKE_APART", key: joined }, { type: "WRITE_JOINED", key: joined }, { type: "WRITE_JOINED", key: joined },
+          { type: "COMBINE_WRITTEN", key: joined, ...ai }, { type: "COMBINE_FAILED", key: joined }, { type: "SET_JOINED_WORDS", key: joined, title: `Mine ${text}`, question: `My question ${text}?` },
+          { type: "SET_JOINED_WORDS", key: joined, title: `Mine ${text}`, question: `My question ${text}?` }, { type: "KEEP_JOINED_WORDS", key: joined }, { type: "BACK_TO_AI_WORDS", key: joined },
+          { type: "ADD_OWN_PATH", text: `Own ${text}`, max: 7 }, { type: "UNDO" }, "OPENED THERE", "OPENED THERE",
+          { type: "REWRITE", key: listed, title: `There ${text}`, question: `Written there ${text}?` }, { type: "SPLIT", key: listed }, { type: "MOVE_CHIP", chipKey: chip, toPathKey: next(2) === 0 ? "NEW" : anyKey() },
+          { type: "MOVE", key: listed, to: next(5) }, { type: "KEEP_WORDING", key: listed }, { type: "REWORD", key: listed }, { type: "SET_WIDTH", width: 3 + next(5) }
+        ] satisfies (PathPlanAction | "OPENED THERE")[];
+        const action = actions[next(actions.length)]!;
+        plan = action === "OPENED THERE" ? openedByAnOlderRelease(JSON.parse(JSON.stringify(plan)) as PathPlan) : pathPlanReduce(plan, action).plan;
+        const asked = pathPlanToWrite(plan).reduce((held, one) => pathPlanReduce(held, { type: "WRITE_JOINED", key: one.key, atStart: true }).plan, plan);
+        const started = pathPlanToWrite(plan).reduce((held, one, place) => pathPlanReduce(held, place % 2 === 0 ? { type: "COMBINE_FAILED", key: one.key } : { type: "COMBINE_WRITTEN", key: one.key, ...ai }).plan, asked);
+        for (const now of [plan, started]) {
+          const at = `seed ${seed}, press ${press}: ${JSON.stringify(action)}`;
+          for (const [onScreen, sent] of shownAndSent(now)) {
+            expect(sent, at).toEqual(onScreen);
+            compared += 1;
+          }
+          // The personal details check reads every word of the person's that is on screen.
+          const own = pathPlanOwnWords(now);
+          for (const row of pathPlanRows(now)) {
+            if (row.kind === "LINKED" && row.words.state === "WRITTEN" && row.words.by === "PERSON") expect(own, at).toEqual(expect.arrayContaining([row.words.title, row.words.question]));
+          }
+        }
+      }
+    }
+    expect(compared).toBeGreaterThan(50_000);
   }, 60_000);
 });

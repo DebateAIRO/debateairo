@@ -78,6 +78,8 @@ export type V4PathRowProps = Readonly<{
   role: LinkingRole;
   /** What is being linked, by name, while something is. */
   linking: string | null;
+  /** There is a row it can be linked with. */
+  linkable: boolean;
   /** The title of the path it overlaps with, and whether that one is the path being linked. */
   overlap: Readonly<{ title: string; withLinking: boolean }> | null;
   /** Why a press here did nothing, with a way on. */
@@ -87,7 +89,7 @@ export type V4PathRowProps = Readonly<{
 }>;
 
 export function V4PathRow(props: V4PathRowProps) {
-  const { path, n, ticked, own, linkedOf, role, linking, overlap, note, catalog, acts } = props;
+  const { path, n, ticked, own, linkedOf, role, linking, linkable, overlap, note, catalog, acts } = props;
   const id = useId();
   const { key, title, question } = path;
   const classes = ["pk-row"];
@@ -100,7 +102,7 @@ export function V4PathRow(props: V4PathRowProps) {
     second = <div className="pk-lk pk-lk--here" aria-hidden="true"><span><LinkIcon /></span>{t(catalog, "v4.pick.linkHere")}</div>;
   } else if (linking === null && linkedOf !== null && linkedOf > 2) {
     second = <SecondControl act="out" plain label={t(catalog, "v4.pick.takeOut")} name={t(catalog, "v4.pick.a11y.takeOut", { title })} onPress={() => acts.takeOut(key)}><UnlinkIcon /></SecondControl>;
-  } else if (linking === null && linkedOf === null && ticked) {
+  } else if (linking === null && linkedOf === null && ticked && linkable) {
     second = <SecondControl act="link" plain={false} label={t(catalog, "v4.pick.link")} name={t(catalog, "v4.pick.a11y.link", { title })} onPress={() => acts.startLinking(key)}><LinkIcon /></SecondControl>;
   } else if (linking === null && own && !ticked) {
     second = <SecondControl act="remove" plain label={t(catalog, "v4.start.menu.remove")} name={t(catalog, "v4.pick.a11y.remove", { title })} onPress={() => acts.remove(key)}><I.x /></SecondControl>;
@@ -137,7 +139,7 @@ export function V4PathRow(props: V4PathRowProps) {
         <div className="pk-cap" data-pick-note={key}>
           <p>{note}</p>
           <div className="pk-acts">
-            <button type="button" className="btn quiet pk-quiet" data-pick-act="capLink" aria-label={t(catalog, "v4.pick.a11y.link", { title })} onClick={() => acts.startLinking(key)}><LinkIcon />{t(catalog, "v4.pick.link")}</button>
+            {!linkable ? null : <button type="button" className="btn quiet pk-quiet" data-pick-act="capLink" aria-label={t(catalog, "v4.pick.a11y.link", { title })} onClick={() => acts.startLinking(key)}><LinkIcon />{t(catalog, "v4.pick.link")}</button>}
             <button type="button" className="btn quiet pk-quiet" data-pick-act="capNo" onClick={() => acts.dismissNote(key)}>{t(catalog, "v4.start.rewrite.cancel")}</button>
           </div>
         </div>
@@ -150,6 +152,7 @@ export type V4PathGroupProps = Readonly<{
   row: Extract<PathPlanRow, { kind: "LINKED" }>;
   role: LinkingRole;
   linking: string | null;
+  linkable: boolean;
   /** One of its paths overlaps with what is being linked. */
   overlaps: boolean;
   /** Why the last link was not made. */
@@ -164,7 +167,7 @@ export type V4PathGroupProps = Readonly<{
 }>;
 
 export function V4PathGroup(props: V4PathGroupProps) {
-  const { row, role, linking, overlaps, note, catalog, locale, acts } = props;
+  const { row, role, linking, linkable, overlaps, note, catalog, locale, acts } = props;
   const names = namesOf(row.from);
   const away = role === "TARGET" || role === "AWAY";
   return (
@@ -187,7 +190,7 @@ export function V4PathGroup(props: V4PathGroupProps) {
               <button type="button" className="btn quiet pk-quiet" data-pick-act="cancel" onClick={acts.cancelLinking}><I.x />{t(catalog, "v4.start.rewrite.cancel")}</button>
             ) : (
               <>
-                <button type="button" className="btn quiet pk-quiet" data-pick-act="more" onClick={() => acts.startLinking(row.key)}><LinkIcon />{t(catalog, "v4.pick.linkMore")}</button>
+                {!linkable ? null : <button type="button" className="btn quiet pk-quiet" data-pick-act="more" onClick={() => acts.startLinking(row.key)}><LinkIcon />{t(catalog, "v4.pick.linkMore")}</button>}
                 <button type="button" className="btn quiet pk-quiet" data-pick-act="apart" aria-label={t(catalog, "v4.pick.a11y.takeApart", { titles: names })} onClick={() => acts.takeApart(row.key)}><UnlinkIcon />{t(catalog, "v4.pick.takeApart")}</button>
               </>
             )}

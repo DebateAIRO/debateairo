@@ -475,6 +475,7 @@ span.ap-vp{min-height:36px}
 .pk .pk-err:empty{display:none}
 .pk-mine{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px;min-height:44px;margin-top:4px}
 .pk-old{margin:10px 0 2px;padding:11px 12px;border-radius:10px;background:var(--con-bg);color:var(--ink)}
+.pk-old p + p{margin-top:6px}
 .pk-old .btn.pk-write{margin-top:9px}
 .pk-join .pk-old .btn.pk-quiet{margin-block:2px -6px;color:var(--ink)}
 .pk-join--wait{padding-bottom:16px}
@@ -488,6 +489,7 @@ span.ap-vp{min-height:36px}
 .pk-over:focus-visible{outline-offset:2px;border-radius:16px}
 .pk-row--target > .pk-card,.pk-row--target.pk-row--on > .pk-card{border-color:transparent}
 .pk-row--source > .pk-card,.pk-row--source.pk-row--on > .pk-card{border-color:var(--pro);background:var(--pro-bg);box-shadow:inset 0 0 0 1px var(--pro)}
+.pk-row--source .pk-ov{color:var(--text-2)}
 .pk-group--source > .pk-band{box-shadow:inset 0 0 0 2px var(--pro)}
 .pk-row--away > .pk-card{opacity:.5}
 .pk-cap{grid-column:2;margin-top:6px;padding:12px 14px 6px;border-radius:14px;background:var(--con-bg);font-size:.875rem;line-height:1.45;overflow-wrap:anywhere}
@@ -501,8 +503,8 @@ span.ap-vp{min-height:36px}
 .pk-ask{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;align-items:center;padding-block:10px;padding-inline:14px 8px;border-radius:14px;background:color-mix(in srgb,var(--pro) 38%,var(--slab-ink));color:var(--slab);overflow-wrap:anywhere}
 .pk-ask b,.pk-ask .sm{display:block}
 .pk-ask b{font-weight:600;line-height:1.35}
-.pk-ask .btn.out,.slab .pk-ask .btn.out{height:auto;min-height:44px;border-color:color-mix(in srgb,var(--slab) 55%,transparent);color:inherit}
-.pk-ask .btn:focus-visible{outline-color:var(--slab);outline-offset:-4px}
+.pk-ask .btn.pk-askNo{height:auto;min-height:44px;border-color:color-mix(in srgb,var(--slab) 55%,transparent);color:inherit}
+.pk-ask .pk-askNo:focus-visible{outline-color:var(--slab);outline-offset:-4px}
 @keyframes pk-pop{from{transform:scale(.6)}}
 @keyframes pk-draw{from{clip-path:inset(50% 0)}to{clip-path:inset(0)}}
 @keyframes pk-rise{from{opacity:0;transform:translateY(6px)}}
