@@ -5,8 +5,9 @@
  * reached the company, and only the Owner opens it again. So a check (a point's review, or the check of an answer or of the story):
  *  - BY ANOTHER MODEL than the writer's is not sent while the gate counts an undelivered call or is not open.
  *  - BY A MODEL SOMEBODY STILL STANDS BEHIND, the writer's own included, is sent once when it cannot be delivered
- *    (`ProviderCallRequest.undeliveredOnce`). After one undelivered check the debate does not ask that model again: the next on the list
- *    checks, at last the writer's own model.
+ *    (`ProviderCallRequest.undeliveredOnce`). After an undelivered check the debate does not ask that model for another until the model
+ *    answered a call: the next on the list checks, at last the writer's own model. A model that then misses a check again, with no check
+ *    answered in between, answers other calls only: it is asked for no more checks in that debate.
  *  - BY THE LAST ONE LEFT, which nobody stands behind, keeps its one resend after a minute. The checks that fail in the same minute, in
  *    every debate, wait for that ONE resend. When it is not delivered either, that model is asked for no check until it answered a call.
  *  - is not sent, first or again, when the gate counts so many that this one could close it.
@@ -100,6 +101,10 @@ export function createOwnCompanyChecks(input: Readonly<{
   /** By model, when it last could not be reached; forgotten when it answers. Shared by every debate of the runner, as the two below are. */
   const unreachedAt = new Map<string, number>();
   const gateMissedAt = new Map<string, number>();
+  /** By model, how many calls it has answered: a debate that missed it hears of the next answer, whoever's call it was. */
+  const answers = new Map<string, number>();
+  /** Counts up at every call that leaves and every one that is lost, so the calls lost together are told from two losses. */
+  let moment = 0;
   /** By model, the one resend under way; it settles when that ended. */
   const resends = new Map<string, Promise<void>>();
   const unreached = (model: string): boolean => now() - (unreachedAt.get(model) ?? Number.NEGATIVE_INFINITY) < UNREACHED_FOR_MS;
@@ -107,10 +112,18 @@ export function createOwnCompanyChecks(input: Readonly<{
 
   const ofDebate = (checkOf: (request: ProviderCallRequest) => OwnCheck | null): CompanyChecksOfDebate => {
     const turns = callTurns();
-    /** The debate's own models, and those a check could not be delivered to while somebody else was left. */
+    /** The debate's own models, and those a check could not be delivered to while somebody else was left: since when, and how often. */
     const models = new Set<string>();
-    const missedHere = new Set<string>();
-    const out = (model: string): boolean => missedHere.has(model) || unreached(model);
+    const missedHere = new Map<string, Readonly<{ at: number; answersBefore: number; times: number }>>();
+    const answersOf = (model: string): number => answers.get(model) ?? 0;
+    const out = (model: string): boolean => {
+      const miss = missedHere.get(model);
+      return unreached(model) || (miss !== undefined && (miss.times > 1 || miss.answersBefore === answersOf(model)));
+    };
+    const missedCheck = (model: string, leftAt: number): void => {
+      const miss = missedHere.get(model);
+      if (miss === undefined || leftAt > miss.at) missedHere.set(model, { at: moment += 1, answersBefore: answersOf(model), times: (miss?.times ?? 0) + 1 });
+    };
     const firsts = new Map<string, FirstAlone>();
     const firstsKey = (model: string, check: OwnCheck): string => `${check.writerIsLast ? "answer" : "point"}:${model}`;
     const leaveTogether = (one: FirstAlone | undefined): void => {
@@ -135,6 +148,8 @@ export function createOwnCompanyChecks(input: Readonly<{
         const noNews = mine === undefined || mine.together ? undefined : setTimeout(() => { leaveTogether(mine); }, turns.turnMs);
         const answered = (): void => {
           unreachedAt.delete(model);
+          answers.set(model, answersOf(model) + 1);
+          if (check !== null) missedHere.delete(model);
           leaveTogether(mine);
         };
         try {
@@ -163,10 +178,11 @@ export function createOwnCompanyChecks(input: Readonly<{
           if (state !== null && !gateTakesCalls(gate!, state)) throw notSent(providerRef);
         }
         assertAskable();
+        const leftAt = moment += 1;
         try {
           return await send(request, check);
         } catch (error) {
-          if (providerCallGateUnsent(error)) missedHere.add(model);
+          if (providerCallGateUnsent(error)) missedCheck(model, leftAt);
           throw error;
         }
       };

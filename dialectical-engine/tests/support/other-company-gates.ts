@@ -31,9 +31,13 @@ export function otherCompanyCheckersOf(named: () => readonly NamedForTest[],
   return createOtherCompanyCheckers({ named: () => named().map((checker) => ({ seenAt: 1, ...checker })), subjects, readGate });
 }
 
-/** The runner's own-company checks, one per process, over gates `readGate` reads; the minute before a resend is not waited. */
+/**
+ * The runner's own-company checks, one per process, over gates `readGate` reads; the minute before a resend is not waited. `now`: its clock,
+ * for a scripted debate that is over before the second a gate's answer may be old has passed.
+ */
 export const ownCompanyChecksOf = (readGate: (gate: string) => Promise<PreviewGateState> = async (gate) => gateStateFor(gate),
-  sleep: (milliseconds: number) => Promise<void> = async () => undefined): OwnCompanyChecks => createOwnCompanyChecks({ subjects, readGate, sleep });
+  sleep: (milliseconds: number) => Promise<void> = async () => undefined, now: () => number = Date.now): OwnCompanyChecks =>
+  createOwnCompanyChecks({ subjects, readGate, sleep, now });
 
 export function realGates() {
   const worker = spawn("/usr/bin/python3", [resolve("tests/support/other_company_gates_worker.py")], { stdio: ["pipe", "pipe", "pipe"],

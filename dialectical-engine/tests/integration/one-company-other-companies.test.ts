@@ -193,13 +193,19 @@ describe("the company's own gate, which carries the debate", () => {
   const checks = (run: Run, model: string) => run.gates.requests.filter((request) => request.model === model && isCheck(request)).length;
   const own = () => ({ ...TWO, ownChecks: ownCompanyChecksOf(gates!.readNow) });
 
-  it("its other model cannot be reached at the checks, only at the answers, or only at the story: one undelivered call, no hold, and the writer's model checks the rest", async () => {
-    for (const [name, failsAt, answers] of [["checks", isCheck, [DS, DS, DS, DS, DS]],
-      ["answers", (request: GateRequest) => ANSWER_CHECKS.includes(request.kind), [DS, DS, DS, DS, DS]],
-      ["story", (request: GateRequest) => request.kind === "STORY_PATHS_CHECK", [DS, DS_OLDER, DS_OLDER, DS_OLDER, DS_OLDER]]] as const) {
+  it("its other model cannot be reached at the checks, only at the answers, or only at the story: one undelivered call, a second at most where it answers others in between, no hold, and the writer's model checks the rest", async () => {
+    for (const [name, failsAt, answers, atMost] of [["checks", isCheck, [DS, DS, DS, DS, DS], 2],
+      ["answers", (request: GateRequest) => ANSWER_CHECKS.includes(request.kind), [DS, DS, DS, DS, DS], 1],
+      ["story", (request: GateRequest) => request.kind === "STORY_PATHS_CHECK", [DS, DS_OLDER, DS_OLDER, DS_OLDER, DS_OLDER], 1]] as const) {
       gates = realGates();
-      const run = await debateOf(`own-gate-${name}`, { ...own(), before: counted((request) => request.model === DS_OLDER_MODEL && failsAt(request) ? NOT_REACHED : null) });
-      expect(gates.unreached("deepinfra"), name).toBe(1);
+      let most = 0;
+      const run = await debateOf(`own-gate-${name}`, { ...own(), before: counted((request) => {
+        void gates!.figures("deepinfra").then(({ count }) => { most = Math.max(most, count); });
+        return request.model === DS_OLDER_MODEL && failsAt(request) ? NOT_REACHED : null;
+      }) });
+      expect(gates.unreached("deepinfra"), name).toBeGreaterThan(0);
+      expect(gates.unreached("deepinfra"), name).toBeLessThanOrEqual(atMost);
+      expect(most, name).toBeLessThanOrEqual(1);
       expect(run.holdRecords.filter((record) => record.state === "COOLDOWN_HOLD"), name).toEqual([]);
       expect(await gates.figures("deepinfra"), name).toMatchObject({ state: "active", reason: null, count: 0 });
       const by = await checkedBy(run);
@@ -210,6 +216,20 @@ describe("the company's own gate, which carries the debate", () => {
       gates.close();
     }
   }, 1_800_000);
+
+  it("one lost check of its other model, which answers everything else: that model goes on checking", async () => {
+    gates = realGates();
+    let lost = 0;
+    // Each look at this clock is a second and a tenth later: the gate's answer is never too old.
+    let clock = 1_000_000;
+    const run = await debateOf("own-gate-one-lost", { ...TWO, ownChecks: ownCompanyChecksOf(gates.readNow, undefined, () => (clock += 1_100)),
+      before: counted((request) => request.model === DS_OLDER_MODEL && request.kind === "REVIEW" && (lost += 1) === 1 ? NOT_REACHED : null) });
+    expect(gates.unreached("deepinfra")).toBe(1);
+    const by = await checkedBy(run);
+    expect(by.points.filter((point) => point.checker === DS_OLDER).length).toBeGreaterThan(0);
+    expect(by.points.every((point) => point.checker !== null)).toBe(true);
+    expect([by.answers, by.paths, by.served]).toEqual([[DS_OLDER, DS_OLDER, DS_OLDER, DS_OLDER, DS_OLDER], ["READY", "READY", "READY"], ["SERVED"]]);
+  }, 900_000);
 
   it("another company's AI behind that gate and the company's other model, both out of reach: everything is checked, and the gate never counts three", async () => {
     gates = realGates();
@@ -224,20 +244,20 @@ describe("the company's own gate, which carries the debate", () => {
     expect(checks(run, MIMO)).toBe(1);
     // The company's own checks hear of it at once: the gate's state answer may still be a second old.
     expect(told).toEqual([MIMO_AI.providerRef]);
-    expect(checks(run, DS_OLDER_MODEL)).toBeLessThanOrEqual(1);
+    expect(checks(run, DS_OLDER_MODEL)).toBeLessThanOrEqual(2);
     expect(most).toBeLessThanOrEqual(2);
     expect(await gates.figures("deepinfra")).toMatchObject({ state: "active", count: 0 });
     await expectEverythingChecked(run);
   }, 900_000);
 
-  it("three debates at once, one runner's book between them: at most one undelivered call each, and the gate stays open", async () => {
+  it("three debates at once, one runner's book between them: at most two undelivered calls each, and the gate stays open", async () => {
     gates = realGates();
     const ownChecks = ownCompanyChecksOf(gates.readNow);
     const before = counted((request) => request.model === DS_OLDER_MODEL && isCheck(request) ? NOT_REACHED : null);
     const runs = await Promise.all(["a", "b", "c"].map((label) => debateOf(`own-gate-together-${label}`, { ...TWO, ownChecks, before })));
-    expect(gates.unreached("deepinfra")).toBeLessThanOrEqual(3);
+    expect(gates.unreached("deepinfra")).toBeLessThanOrEqual(6);
     for (const run of runs) {
-      expect(checks(run, DS_OLDER_MODEL)).toBeLessThanOrEqual(1);
+      expect(checks(run, DS_OLDER_MODEL)).toBeLessThanOrEqual(2);
       await expectEverythingChecked(run);
     }
     // One debate may read the gate's count just before another's call is counted, so the gate can count two of these for a moment.

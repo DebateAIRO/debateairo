@@ -58,7 +58,6 @@ describe("another model than the writer's", () => {
     const ends = await Promise.all(Array.from({ length: 12 }, () => ask(one, "B", check("A"))));
     expect([ends.filter((end) => end === "NOT_REACHED").length, ends.filter((end) => end === "NOT_SENT").length, sent.length, most()]).toEqual([1, 11, 1, 1]);
     expect(one.passedOver("B", "A")).toBe(true);
-    // The model answering another call does not bring it back in this debate; a new debate may ask it.
     expect(await ask(one, "A", OTHER_CALL)).toBe("ANSWERED");
     expect([one.passedOver("C", "A"), one.passedOver("A", "C"), one.passedOver("A", "A")]).toEqual([false, false, false]);
   });
@@ -95,18 +94,42 @@ describe("another model than the writer's", () => {
     expect(await ask(one, "B", check("A"))).toBe("ANSWERED");
   });
 
-  it("a model that wrote the point itself: once unreached in this debate it is not asked again, although it answers other calls; the next checks its words even while the gate counts", async () => {
+  it("one lost check: the model is asked again once it answered any call, and goes on checking; the next checks meanwhile, even while the gate counts", async () => {
     const down = new Set(["B"]);
-    const { debate, ask, sent } = world(down);
+    let now = 1_000_000;
+    const { debate, ask, sent } = world(down, { now: () => now });
     const one = debate("AB");
     // The other model's check is not sent while the gate counts a call, so the writer's own model is asked, once.
     await gates.alreadyAt("deepinfra", MODEL.C!, 1);
     expect([await ask(one, "A", check("B")), await ask(one, "B", check("B")), sent]).toEqual(["NOT_SENT", "NOT_REACHED", ["B"]]);
+    // The gate's answer may be a second old: a check of another's words waits that long after a loss.
+    now += 1_100;
     expect(await ask(one, "A", check("B"))).toBe("ANSWERED");
     down.clear();
-    expect(await ask(one, "B", OTHER_CALL)).toBe("ANSWERED");
-    expect([await ask(one, "B", check("B")), await ask(one, "B", check("A"))]).toEqual(["NOT_SENT", "NOT_SENT"]);
-    expect(sent).toEqual(["B", "A", "B"]);
+    expect([await ask(one, "B", check("A")), await ask(one, "B", check("B")), one.passedOver("B", "A")]).toEqual(["NOT_SENT", "NOT_SENT", true]);
+    expect([await ask(one, "B", OTHER_CALL), one.passedOver("B", "A")]).toEqual(["ANSWERED", false]);
+    for (let again = 0; again < 3; again += 1) expect([await ask(one, "B", check("A")), await ask(one, "B", answer("A"))]).toEqual(["ANSWERED", "ANSWERED"]);
+    // A later loss is a first one again: a check was answered in between.
+    down.add("B");
+    expect(await ask(one, "B", check("A"))).toBe("NOT_REACHED");
+    down.clear();
+    now += 1_100;
+    expect([await ask(one, "A", OTHER_CALL), await ask(one, "B", OTHER_CALL), await ask(one, "B", check("A"))]).toEqual(["ANSWERED", "ANSWERED", "ANSWERED"]);
+  });
+
+  it("a model that answers other calls and misses the checks: a second check is tried, and no third; the gate never counts two", async () => {
+    const down = new Set(["B"]);
+    let now = 1_000_000;
+    const { debate, ask, sent, most } = world(down, { now: () => now });
+    const one = debate("AB");
+    const answersAnother = async () => { now += 1_100; down.clear(); expect(await ask(one, "B", OTHER_CALL)).toBe("ANSWERED"); down.add("B"); };
+    const ends: string[] = [];
+    for (let again = 0; again < 5; again += 1) { ends.push(await ask(one, "B", check("A"))); await answersAnother(); }
+    expect(ends).toEqual(["NOT_REACHED", "NOT_REACHED", "NOT_SENT", "NOT_SENT", "NOT_SENT"]);
+    expect([sent.length, most(), one.passedOver("B", "A")]).toEqual([7, 1, true]);
+    // Another debate asks it again.
+    down.clear();
+    expect(await ask(debate("AB"), "B", check("A"))).toBe("ANSWERED");
   });
 });
 
