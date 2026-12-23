@@ -1,7 +1,7 @@
 import { namedBefore, numberBeside, numberIsNamed, numberProblem, type NumberProblem } from "./cleaned-version-numbers.js";
 import {
-  AMOUNT, ARTICLE_BEFORE_A_NAME, commaMayGoBefore, endsAsAStreet, endsWithATitle, foldWord, heavyWordsOf, isAddressWord, isAndOrWord, isArticle, isKinWord, isOfficeHolder, isPlaceLink, isPossessive, isRoleWord, isSpaceless, isStreetWord,
-  goesOnAfterAComma, knowsAndOr, languageOf, monthsOf, opensAQuestion, sameWord, saysTheRole, weekdaysOf, wordsOf, type Word
+  AMOUNT, ARTICLE_BEFORE_A_NAME, bendsItsNouns, commaMayGoBefore, endsAsAStreet, endsWithATitle, foldWord, heavyWordsOf, isAddressWord, isAlsoAName, isAndOrWord, isArticle, isGermanNounBeforeAName, isInAPlace, isKinWord, isOfficeHolder, isPlaceLink, isPossessive, isRoleWord, isSpaceless, knowsOpeners, isStreetWord,
+  goesOnAfterAComma, knowsAndOr, languageOf, monthsOf, opensAQuestion, opensAsWhoActs, opensSentences, sameWord, saysTheRole, weekdaysOf, wordsOf, type Word
 } from "./cleaned-version-words.js";
 import { isPersonRole, standInsOf, type StandInRole } from "./cleaned-version-stand-ins.js";
 
@@ -148,14 +148,12 @@ function startsASentence(text: string, at: number): boolean {
  */
 const capitalOfAName = (text: string, word: Word, page: PageWords, language: string): boolean =>
   ((/[\p{L}\p{N}]/u.test(text.slice(Math.max(0, word.start - 40), word.start)) && !startsASentence(text, word.start)) || page.names.has(word.fold)) && !isADay(text, word, language);
-/** Months that are also first names in English: they are a month only after "in" and the like. */
-const NAMES_TOO: ReadonlySet<string> = new Set(["april", "may", "june", "august"]);
-/** "On Monday Popescu paid", "In March Popescu paid". */
+/** "On Monday Popescu paid", "In March Popescu paid", "On 5 May Popescu paid". A month or a day that is also a first name ("June", "Jan") is one only after "in" or a figure. */
 function isADay(text: string, word: Word, language: string): boolean {
-  if (weekdaysOf(language).has(word.fold)) return true;
-  if (!monthsOf(language).has(word.fold)) return false;
+  if (!weekdaysOf(language).has(word.fold) && !monthsOf(language).has(word.fold)) return false;
+  if (!isAlsoAName(word.fold, language)) return true;
   const before = wordsOf(text.slice(Math.max(0, word.start - 40), word.start), language).at(-1);
-  return !NAMES_TOO.has(word.fold) || (before !== undefined && isPlaceLink(before.fold, language));
+  return before !== undefined && (isInAPlace(before.fold, language) || hasDigit(before));
 }
 
 type Wanted = Readonly<{ detail: CleanDetail; form: string; words: readonly Word[]; together: string; digits: string; sureAlone: boolean; overEnds: boolean }>;
@@ -418,6 +416,8 @@ export function spanProblem(span: string, language: string, ordinary: ReadonlySe
     // The first word may owe its capital to the sentence, and in a title every word does.
     // After two words of a name a third that the page also writes small is no name either: "Ana Pop Fraud".
     if (names.some((word, at) => (inTitle || at === 0 || at > 1) && ordinary.has(word.fold))) return "HOLDS_OTHER_WORDS";
+    // "Did Popescu": the word is the sentence's, not the name's.
+    if (names.length > 1 && opensSentences(names[0]!.fold, language, true) && !isAlsoAName(names[0]!.fold, language)) return "HOLDS_OTHER_WORDS";
     // All in capitals nothing tells a name from a verb: "ANA POP LIED".
     if (!/\p{Ll}/u.test(span) && names.filter((word) => lettersOf(word) > 1).length > 2) return "HOLDS_OTHER_WORDS";
     if (names.length > (inTitle ? CASELESS_NAME_WORDS : CLEAN_LIMITS.namesMax)) return "HOLDS_OTHER_WORDS";
@@ -476,16 +476,53 @@ function placesOf(text: string, words: string, language: string): readonly numbe
   return found;
 }
 
-/** One name word that comes right after somebody's first name, which no list and no other text of the page shows to be an ordinary word. */
-function partOfAName(text: string, place: number, words: string, language: string, page: PageWords): boolean {
-  if (languageOf(language) === "de" || wordsOf(words, language).length !== 1) return false;
+/** "van der" between a first name and a surname. */
+const NAME_PARTICLES = /\s(?:van|von|bin|ibn)(?: (?:der|den|de|la))?\s$/u;
+/**
+ * Whether a part of a name would be left beside some words when they go: a first name or initials nobody named, right before them ("Radu
+ * Popescu", "R. Popescu", "Dr. Radu Popescu"), or initials right after them ("Popescu R."). A first name beside a role still says who it is.
+ *
+ * Inside a sentence a capital says that the word before is a name. The first word of a sentence always has one, so there it is a name unless
+ * something shows that it is not: the page writes it small too, it is a day or a month, or it is one of the words sentences begin with. The
+ * same holds for German nouns anywhere, where a role, a title or a listed noun may stand before a surname ("dem Anwalt Popescu"). A word no
+ * list knows counts as a name, and the place is left for another proposal or the person's own words.
+ */
+function partOfANameLeft(text: string, place: number, words: string, detail: CleanDetail, language: string, page: PageWords, others: readonly DetailHit[]): boolean {
+  const [own, person, german] = [wordsOf(words, language), isPersonRole(detail.role), languageOf(language) === "de"];
+  if (person && /^\s\p{Lu}(?:\.|\p{Ll}?\.(?=\s*\p{Ll}))/u.test(text.slice(place + words.length, place + words.length + 12))) return true;
   const from = Math.max(0, place - 80);
-  const lead = text.slice(from, place);
-  const word = wordsOf(lead, language).at(-1);
-  return word !== undefined && word.capital && lettersOf(word) > 1 && /^[\s-]+$/u.test(lead.slice(word.end)) && !page.ordinary.has(word.fold)
-    && capitalOfAName(text, { ...word, start: from + word.start, end: from + word.end }, page, language)
-    && !isArticle(word.fold, language) && !isPlaceLink(word.fold, language) && !isAddressWord(word.fold, language) && !isPossessive(word.fold, language) && !isRoleWord(word.fold, language);
+  const near = text.slice(from, place);
+  const lead = german ? near : near.replace(NAME_PARTICLES, " ");
+  const last = wordsOf(lead, language).at(-1);
+  if (last === undefined) return false;
+  const [word, gap, letters] = [{ ...last, start: from + last.start, end: from + last.end }, lead.slice(last.end), lettersOf(last)];
+  // A title or a public office there is told by its own rule.
+  if (isAddressWord(word.fold, language) || isOfficeHolder(word.fold, language)) return false;
+  if (person && word.capital && letters <= 2 && /^\.[\s\-]*$/u.test(gap)) return true;
+  if (!/^[\s\-"”»]+$/u.test(gap)) return false;
+  const opener = opensSentences(word.fold, language, /^[^.!?…\n]*\?/u.test(text.slice(place, place + 400)));
+  // "Hans" is somebody's name, and "his" before a surname says nothing.
+  const said = isArticle(word.fold, language) || isPlaceLink(word.fold, language) || isRoleWord(word.fold, language) || (isPossessive(word.fold, language) && word.fold !== "hans");
+  if (said || (letters === 1 && opener)) return false;
+  // Typed without capitals, "radu popescu" shows only by what the lists know.
+  if (!word.capital) return person && own.length === 1 && !own[0]!.capital && /\p{Ll}/u.test(words) && !opener && !isAndOrWord(word.fold, language) && !goesOnAfterAComma(word.fold, language);
+  if (own.length > 1 && (!person || !own[0]!.capital || others.some((hit) => hit.sure && hit.id !== detail.id && hit.end === word.end))) return false;
+  if (isADay(text, word, language) || (page.ordinary.has(word.fold) && !isAlsoAName(word.fold, language))) return false;
+  const inside = capitalOfAName(text, word, page, language);
+  if (!person) return !german && inside && letters > 1;
+  if (german) return !opener && !isGermanNounBeforeAName(word.fold);
+  // "In Exampleford Ana Pop paid": a town. In a title every word has a capital.
+  if (inside && own.length > 1 && isInAPlace(wordsOf(lead, language).at(-2)?.fold ?? "", language)) return false;
+  if (inside && tellsNames(text, wordsOf(text, language))) return true;
+  // Before two words of a name a third is rare, and a noun is not: "Poziția Anei Pop".
+  if (own.length > 1 && (!knowsOpeners(language) || isBentIn(own[0]!, detail, language)) && !isAlsoAName(word.fold, language) && !/-/u.test(gap)) return false;
+  return !opener;
 }
+/** Whether a first name stands in a form that says "of" or "to", which another form of the detail shows: "Anei Pop" beside "Ana Pop". */
+const isBentIn = (word: Word, detail: CleanDetail, language: string): boolean => detail.forms.some((form) => {
+  const other = wordsOf(form, language)[0]?.fold ?? "";
+  return other !== word.fold && sameWord(word.fold, other, language) && (word.fold.startsWith(other) || (/[aая]$/u.test(other) && !/[aая]$/u.test(word.fold)));
+});
 
 /** The words right before a place, and right after it, with what stands between. */
 function besideOf(text: string, start: number, end: number, language: string) {
@@ -499,8 +536,9 @@ const PAIRED = /^\s*[,–—]\s*$/u;
  * is the landlord, "sora mea, Ana Pop, care …". The word before must say this detail's own role, or a relation ("my sister"). Then
  * - in brackets, or between a comma and the end of the sentence, or between two commas where nothing goes on with a list ("the landlord,
  *   Ana Pop, and Eva" may be three people), or
- * - with no mark at all, only where those words open the sentence: "My sister Ana Pop sued". Never "She told the landlord Ana Pop stole it",
- *   and never with a comma only before: "With the help of the neighbour, Ana Pop stole the bike".
+ * - with no mark at all, only where those words open the sentence as who acts: "My sister Ana Pop sued". Never "She told the landlord Ana Pop
+ *   stole it", never after a bent word ("Surorii mele Ana Pop i-a furat banii"), and never with a comma only before: "With the help of the
+ *   neighbour, Ana Pop stole the bike".
  */
 function sameAsBefore(text: string, start: number, end: number, role: StandInRole, language: string): boolean {
   const { lead, before, after, gap, next } = besideOf(text, start, end, language);
@@ -509,9 +547,10 @@ function sameAsBefore(text: string, start: number, end: number, role: StandInRol
   while (at > 0 && isPossessive(before[at]!.fold, language) && !says(before[at])) at--;
   if (!says(before[at])) at = whoseBefore(before, at, language);
   if (!says(before[at])) return false;
+  const who = before[at]!;
   // Only spaces between the words that say who it is.
   if (!/^[\p{L}\p{M}\s]*$/u.test(lead.slice(before[at]!.end, before.at(-1)!.end))) return false;
-  while (at > 0 && (isPossessive(before[at - 1]!.fold, language) || isArticle(before[at - 1]!.fold, language)) && /^\s+$/u.test(lead.slice(before[at - 1]!.end, before[at]!.start))) at--;
+  while (at > 0 && (isPossessive(before[at - 1]!.fold, language) || isBareArticle(lead, before[at - 1]!, language)) && /^\s+$/u.test(lead.slice(before[at - 1]!.end, before[at]!.start))) at--;
   const first = before[at]!;
   if (/^\s*\($/u.test(gap)) return next.startsWith(")");
   if (PAIRED.test(gap)) {
@@ -529,6 +568,7 @@ function sameAsBefore(text: string, start: number, end: number, role: StandInRol
       && !heavyWordsOf(word.fold, language).some((heavy) => heavy.kind === "NEGATION");
   }
   if (!/^\s+$/u.test(gap) || after.length === 0 || !/^\s|^,\s/u.test(next)) return false;
+  if (!opensAsWhoActs(who.fold, language)) return false;
   const opens = (word: Word): boolean => opensASentence(lead.slice(0, word.start)) && (word.start > 0 || start <= 200);
   return opens(first) || (at > 0 && opensAQuestion(before[at - 1]!.fold, language) && opens(before[at - 1]!) && /^\s+$/u.test(lead.slice(before[at - 1]!.end, first.start)));
 }
@@ -539,10 +579,38 @@ function whoseBefore(before: readonly Word[], at: number, language: string): num
   const thing = isArticle(before[at - 1]!.fold, language) || isPossessive(before[at - 1]!.fold, language) ? at - 2 : at - 1;
   return thing > 0 && before[thing]!.fold === "of" ? thing - 1 : at;
 }
+/** An article and nothing more: in Portuguese "À minha irmã" is "to my sister", though without its accent it reads like "a". */
+const isBareArticle = (text: string, word: Word, language: string): boolean => isArticle(word.fold, language) && !/\u0300/u.test(text.slice(word.start, word.end).normalize("NFD"));
+
 type Named = Readonly<{ start: number; end: number; role: StandInRole }>;
-/** How many people some places of a text name: each place is one, unless it says again who the words before it name. */
-const peopleAt = (text: string, places: readonly Named[], language: string): number =>
-  places.filter((place) => isPersonRole(place.role) && !sameAsBefore(text, place.start, place.end, place.role, language)).length;
+/** Romanian words in a form that says "to" or "of" somebody: "surorii", "fratelui", "vecinei", "vecinilor". */
+const TO_OR_OF_SOMEBODY = /(?:ei|ii|lui|lor)$/u;
+/**
+ * How many people some places of a text name, each place one, unless the text itself shows that the words before it are the same person: by a
+ * mark on both sides of the name, or, with no mark, by a sentence that has nothing before the name but words for that person, none of them in
+ * a form that could be somebody else's. It is a second reading, made of the signs and the grammar and not of `sameAsBefore`, so that a fault
+ * there still shows as a person missing here.
+ */
+const peopleAt = (text: string, places: readonly Named[], language: string): number => places.filter((place) => isPersonRole(place.role) && !readsAsOne(text, place, language)).length;
+function readsAsOne(text: string, { start, end, role }: Named, language: string): boolean {
+  const { lead, before, after, gap, next } = besideOf(text, start, end, language);
+  const person = (word: Word | undefined): boolean => word !== undefined && (saysTheRole(word.fold, role, language) || isKinWord(word.fold, language));
+  let at = before.length - 1;
+  while (at > 0 && isPossessive(before[at]!.fold, language)) at--;
+  if (!person(before[at])) at = whoseBefore(before, at, language);
+  if (!person(before[at])) return false;
+  const [open, close] = [gap.trim(), next.trim()[0] ?? ""];
+  if (open === "(") return close === ")";
+  if (open !== "") return [",", "–", "—"].includes(open) && [",", "–", "—", ".", "!", "?", "…"].includes(close) && !(after[0] !== undefined && [",", "–", "—"].includes(close) && isAndOrWord(after[0].fold, language));
+  if (bendsItsNouns(language) && !(languageOf(language) === "ro" && !TO_OR_OF_SOMEBODY.test(before[at]!.fold))) return false;
+  return before.slice(0, at).every((word) => word.end <= sentenceStart(lead) || isBareArticle(lead, word, language) || isPossessive(word.fold, language) || opensAQuestion(word.fold, language));
+}
+/** Where the last sentence of some words begins. */
+function sentenceStart(lead: string): number {
+  let at = lead.length;
+  while (at > 0 && !/[.!?…:;\n]/u.test(lead[at - 1]!)) at--;
+  return at;
+}
 
 /** Why a stand-in may not stand at a place, or null: what is left beside it would say an office, a title, an article or the role twice. */
 function besideProblem(text: string, start: number, end: number, put: string, role: StandInRole, language: string): EditProblem | null {
@@ -554,6 +622,9 @@ function besideProblem(text: string, start: number, end: number, put: string, ro
     if (endsWithATitle(before, language)) return "TITLE_LEFT";
   }
   if (put === "") return null;
+  // "Edna Fairlop, the mayor, closed it".
+  const office = [",", "(", "–", "—"].includes(next.trim()) ? after.find((one) => !isArticle(one.fold, language)) : undefined;
+  if (office !== undefined && isPersonRole(role) && isOfficeHolder(office.fold, language) && /^(?:\s?[,.;)!?–—]|$)/u.test(text.slice(end + office.end, end + office.end + 2))) return "HOLDS_AN_OFFICE";
   if (word !== undefined && /^\s+$/u.test(gap) && isArticle(word.fold, language) && isArticle(wordsOf(put, language)[0]!.fold, language)) return "TWO_ARTICLES";
   if (!isPersonRole(role)) return null;
   const following = after.find((one) => !isArticle(one.fold, language));
@@ -620,8 +691,8 @@ export function editedTextOf(text: string, edits: readonly CleanEdit[], details:
       // "lui Ion": the article is the name's.
       const start = Math.min(place, ...hits.filter((hit) => hit.id === detail.id && hit.sure && hit.end >= end).map((hit) => hit.start));
       if (start < place && !/^\p{Ll}{1,5}\s$/u.test(text.slice(start, place))) return no("DETAIL_LEFT");
-      // A surname alone after a first name nobody named: "Radu Pop left" is about somebody else, or about a name not fully given.
-      if (partOfAName(text, place, words, language, page) && !hits.some((hit) => hit.id === detail.id && hit.sure && hit.start < place)) return no("ANOTHER_DETAIL");
+      // A surname alone beside a first name nobody named: "Radu Pop left" is about somebody else, or about a name not fully given.
+      if (partOfANameLeft(text, place, words, detail, language, page, inText) && !hits.some((hit) => hit.id === detail.id && hit.sure && hit.start < place)) return no("ANOTHER_DETAIL");
       // Initials keep their last full stop: "A.P. paid" is not "A.P" and a new sentence.
       if (/\.\p{L}$/u.test(words) && text[end] === ".") return no("WORDS_NOT_THERE");
       // The words are one person's: a form of somebody else in them would make one person of two.
@@ -653,7 +724,7 @@ export function editedTextOf(text: string, edits: readonly CleanEdit[], details:
     after = cut.put === "" ? joinedEmpty(left, right, own) : `${left}${cut.put}${right}`;
     if (cut.put !== "") standing.push({ fromEnd: right.length + cut.put.length, length: cut.put.length, role: cut.role });
   }
-  // As many people as before: nobody went who was somebody else than the one named beside, and no stand-in came to stand for two.
+  // As many people as before, counted from the names the text had: nobody went who was somebody else than the one named beside, and no stand-in came to stand for two.
   const people = peopleAt(text, cuts.map((cut) => ({ start: cut.start, end: cut.end - cut.closing, role: cut.role })), own);
   if (peopleAt(after, standing.map(({ fromEnd, length, role }) => ({ start: after.length - fromEnd, end: after.length - fromEnd + length, role })), own) !== people) return no("PEOPLE_CHANGED");
   if (holdsDetail(after, details, language, page)) return no("DETAIL_LEFT");

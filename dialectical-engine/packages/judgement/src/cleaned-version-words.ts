@@ -2,6 +2,7 @@ import { foldLookAlike } from "./public-dig-check-prompt.js";
 import {
   ADDRESS_WORDS, AND_OR_WORDS, ARTICLES, CONTACT_WORDS, KIN_WORDS, OFFICE_HOLDERS, PLACE_LINKS, POSSESSIVES, QUESTION_OPENERS, STAND_IN_LANGUAGES, STREET_WORDS, TITLE_WORDS, isPersonRole, standInsOf, type StandInRole
 } from "./cleaned-version-stand-ins.js";
+import { GERMAN_NOUNS_BEFORE_A_NAME, IN_A_PLACE, NAMES_IN_ING, NAMES_THAT_ARE_WORDS, OPENING_WORDS_ACT, ROMANIAN_WHO_ACTS, SENTENCE_OPENERS } from "./cleaned-version-name-words.js";
 
 /**
  * WHAT CODE KNOWS OF WORDS when it holds a cleaned version of a debate to its rules (cleaned-version-guards.ts): how a text splits into
@@ -187,6 +188,34 @@ export const isKinWord = isKin;
 /** Whether a word says who a person is by role or family: "my sister", "the tenant", "vecina". */
 export const isRoleWord = (word: string, language: string): boolean => isKin(word, language) || ROLE_WORDS.get(languageOf(language))?.has(word) === true;
 
+const actsInRomanian: ReadonlySet<string> = new Set(list(ROMANIAN_WHO_ACTS));
+const openingWordsAct: ReadonlySet<string> = new Set(OPENING_WORDS_ACT.split(" "));
+/**
+ * Whether a word for a relative or a role, opening a sentence, can only be who the sentence says something about. "Surorii mele Ana Pop i-a
+ * furat banii": there the bent word is whom Ana Pop stole from. Where code cannot tell the form of the word, the answer is no.
+ */
+export const opensAsWhoActs = (word: string, language: string): boolean => openingWordsAct.has(languageOf(language)) || (languageOf(language) === "ro" && actsInRomanian.has(word));
+
+/* ----------------------------------------------------------------- a first word before a surname */
+
+const isOpener = inLanguage(SENTENCE_OPENERS);
+export const knowsOpeners = (language: string): boolean => SENTENCE_OPENERS[languageOf(language)] !== undefined;
+const namesEverywhere: ReadonlySet<string> = new Set(list(NAMES_THAT_ARE_WORDS["*"]!));
+const isNameOfItsLanguage = inLanguage(NAMES_THAT_ARE_WORDS);
+/** Whether a word is a first name too, whatever else it means: "Mark", "Will", "Rosa". */
+export const isAlsoAName = (word: string, language: string): boolean => namesEverywhere.has(word) || isNameOfItsLanguage(word, language);
+/** English and German questions open with these ("Will Popescu pay?"); any other sentence that does opens with a name. */
+const ONLY_IN_A_QUESTION: ReadonlySet<string> = new Set(["will", "may"]);
+const namesInIng: ReadonlySet<string> = new Set(NAMES_IN_ING.split(" "));
+/** Whether a word is one that sentences begin with, and no first name: "Did", "Dacă", "Knowing". */
+export const opensSentences = (word: string, language: string, isQuestion: boolean): boolean => ONLY_IN_A_QUESTION.has(word) ? isQuestion && isOpener(word, language)
+  : isOpener(word, language) || (languageOf(language) === "en" && word.length > 4 && word.endsWith("ing") && !namesInIng.has(word));
+const germanNouns: readonly string[] = list(GERMAN_NOUNS_BEFORE_A_NAME);
+/** Whether a German noun says what the person named after it is, or what of theirs is meant: "Rechtsanwalt", "Fall". */
+export const isGermanNounBeforeAName = (word: string): boolean => germanNouns.some((noun) => word === noun || (noun.length > 5 && word.endsWith(noun)));
+/** "In March", "în Cluj": a month or a town follows, never a person. */
+export const isInAPlace = inLanguage(IN_A_PLACE);
+
 /**
  * How a name bends, by language: endings written after the whole name (`after`) and endings that take the place of its last vowel (`swap`:
  * "Ana", "Anei"). Only the common ones; a name whose middle changes ("Petar", "Petra") is not found, so the AI is asked for every form it sees.
@@ -203,6 +232,8 @@ const BENDS: ReadonlyMap<string, Bends> = new Map(Object.entries({
   el: bends("", "α ας η ης ο ος ου ον ε ες"), lt: bends("", "o ui ą e ai os ės ei ę io iui į y"), lv: bends("", "a am u ā as ai e es ei ē i im ī"), mt: bends("", ""), ga: bends("", "")
 }));
 const PLAIN_BENDS = bends("s", "");
+/** Whether a language writes who does something and to whom onto the noun: there the same word before a name may be either. */
+export const bendsItsNouns = (language: string): boolean => { const own = BENDS.get(languageOf(language)) ?? PLAIN_BENDS; return own.after.length + own.swap.length > FEW_BENDS; };
 /** Whether a word is a name's word, bent or not. A figure is only itself. */
 export function sameWord(word: string, name: string, language: string): boolean {
   if (word === name) return true;

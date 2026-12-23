@@ -296,44 +296,70 @@ describe("READY", () => {
     expect(outcomes.get("INCOMPLETE") ?? 0).toBeGreaterThan(50);
   }, 300_000);
   /**
-   * What a proposer and a check without a mistake reach. Debates about one, two or three people, where three sentences in ten open with a
-   * common word right before the surname: code must not take that word for somebody's first name and send the debate back to the person.
+   * Debates about one, two or three people, where three sentences in ten open with a common word right before the surname and two more with the
+   * full name, so that a first name may stand at the start of sentences alone.
    */
-  it.each([
-    ["en", ["Did SUR lie?", "If SUR pays, stop.", "Yesterday SUR paid.", "Should SUR return the deposit?", "According to him SUR left.", "Perhaps SUR will settle.", "Because SUR waited, the claim is late."], ["the tenant", "the landlord", "the neighbour"], "Mostly it depends on the lease."],
-    ["ro", ["Dacă SUR pleacă, plătim.", "Ieri SUR a plătit.", "Poate SUR are dreptate.", "Când SUR a semnat, era târziu.", "Oare SUR a mințit?", "Atunci SUR a spus nu."], ["chiriașa", "proprietarul", "vecina"], "Totul depinde de contract."]
-  ] as const)("almost every debate of a faultless proposer and check ends READY, in %s", async (language, openings, stand, plain) => {
-    const plainly = language === "en" ? ["Then NAME kept the deposit of 300 euros.", "I met NAME on 4 March, and SUR agreed.", "The lease was signed by NAME in 2021.", "We know that SUR paid."] : ["Apoi NAME a păstrat garanția de 300 de euro.", "Pe 4 martie a venit NAME, iar SUR a fost de acord.", "Se știe că SUR a plătit."];
-    const shares: number[] = [];
-    for (const count of [1, 2, 3]) {
-      let [ready, debates] = [0, 0];
-      for (let round = 0; round < 300; round++) {
-        const line = (): string => { const who = pick(count); const form = pick(10); return (form < 3 ? openings[pick(openings.length)]! : form < 8 ? plainly[pick(plainly.length)]! : plain).replace("NAME", FULL[who]!).replace("SUR", SURNAME[who]!); };
-        const debate = base({ language, question: line(), summary: [line(), line()], objections: [line()], would_change: line(), points: Array.from({ length: 4 }, () => ({ text: line(), review: [line()], sources: [] })),
-          story: { headline: plain, summary: line(), line: line(), change: line() }, refused: [{ kind: "QUESTION", refused_for: ["PERSONAL"] }, { kind: "ARGUMENTS", refused_for: ["PERSONAL"] }] });
-        const faultless = (packet: PromptPacket): Readonly<Record<string, unknown>> => {
-          const known = materialOf(packet).known as readonly { id: string; role: string }[];
-          const idOf = (role: string): string => known.find((one) => one.role === role)?.id ?? role;
-          const texts = textsOf(packet);
-          const here = PEOPLE.slice(0, count).filter((_, who) => texts.some(({ text }) => text.includes(SURNAME[who]!)));
-          const replacements = texts.flatMap(({ ref, text }) => {
-            const edits = PEOPLE.slice(0, count).flatMap(([name, role], who) => [name, SURNAME[who]!].filter((words, at_) => (at_ === 0 ? text : text.replaceAll(name, "")).includes(words))
-              .map((words) => ({ words, detail: idOf(role), form: (standInsOf(language)[role] ?? []).indexOf(stand[who]!) + 1 })));
-            return edits.length === 0 ? [] : [{ ref, edits }];
+  const LANGUAGES = {
+    en: { stand: ["the tenant", "the landlord", "the neighbour"], plain: "Mostly it depends on the lease.",
+      openings: ["Did SUR lie?", "If SUR pays, stop.", "Yesterday SUR paid.", "Should SUR return the deposit?", "According to him SUR left.", "Perhaps SUR will settle.", "Because SUR waited, the claim is late."],
+      full: ["NAME kept the deposit of 300 euros.", "NAME's flat is cold."], within: ["Then NAME kept the deposit of 300 euros.", "I met NAME on 4 March, and SUR agreed.", "The lease was signed by NAME in 2021.", "We know that SUR paid."] },
+    ro: { stand: ["chiriașa", "proprietarul", "vecina"], plain: "Totul depinde de contract.",
+      openings: ["Dacă SUR pleacă, plătim.", "Ieri SUR a plătit.", "Poate SUR are dreptate.", "Când SUR a semnat, era târziu.", "Oare SUR a mințit?", "Atunci SUR a spus nu."],
+      full: ["NAME a păstrat garanția.", "NAME a plecat ieri."], within: ["Apoi NAME a păstrat garanția de 300 de euro.", "Pe 4 martie a venit NAME, iar SUR a fost de acord.", "Se știe că SUR a plătit."] },
+    de: { stand: ["die Mieterin", "der Vermieter", "die Nachbarin"], plain: "Das meiste hängt vom Vertrag ab.",
+      openings: ["Hat SUR gelogen?", "Wenn SUR zahlt, ist es gut.", "Gestern hat SUR bezahlt.", "Vielleicht hat SUR recht.", "Als SUR kam, war es zu spät.", "Darf SUR das?"],
+      full: ["NAME hat die Kaution behalten.", "NAME wohnt oben."], within: ["Dann hat NAME die Kaution von 300 Euro behalten.", "Am 4. März kam NAME, und SUR war einverstanden.", "Man weiß, dass SUR bezahlt hat."] }
+  } as const;
+  /** `slips`: how often in ten the proposer copies the surname alone where the full name stands. The check finds nothing. */
+  const runOf = async (language: keyof typeof LANGUAGES, count: number, rounds: number, slips: number) => {
+    const { stand, plain, openings, full, within } = LANGUAGES[language];
+    const of = (list: readonly string[]): string => list[pick(list.length)]!;
+    const run = { debates: 0, ready: 0, slipped: 0 };
+    for (let round = 0; round < rounds; round++) {
+      const line = (): string => { const who = pick(count); const form = pick(10); return (form < 3 ? of(openings) : form < 5 ? of(full) : form < 8 ? of(within) : plain).replace("NAME", FULL[who]!).replace("SUR", SURNAME[who]!); };
+      const debate = base({ language, question: line(), summary: [line(), line()], objections: [line()], would_change: line(), points: Array.from({ length: 4 }, () => ({ text: line(), review: [line()], sources: [] })),
+        story: { headline: plain, summary: line(), line: line(), change: line() }, refused: [{ kind: "QUESTION", refused_for: ["PERSONAL"] }, { kind: "ARGUMENTS", refused_for: ["PERSONAL"] }] });
+      const proposing = (packet: PromptPacket): Readonly<Record<string, unknown>> => {
+        const known = materialOf(packet).known as readonly { id: string; role: string }[];
+        const idOf = (role: string): string => known.find((one) => one.role === role)?.id ?? role;
+        const texts = textsOf(packet);
+        const copied = new Map<string, Set<string>>();
+        const replacements = texts.flatMap(({ ref, text }) => {
+          const edits = PEOPLE.slice(0, count).flatMap(([name, role], who) => {
+            const slip = text.includes(name) && pick(10) < slips;
+            if (slip) run.slipped++;
+            return [name, SURNAME[who]!].filter((words) => words === name ? text.includes(name) && !slip : (slip ? text : text.replaceAll(name, "")).includes(words))
+              .map((words) => { copied.set(role, (copied.get(role) ?? new Set()).add(words)); return { words, detail: idOf(role), form: (standInsOf(language)[role] ?? []).indexOf(stand[who]!) + 1 }; });
           });
-          if (replacements.length === 0) return { outcome: "NOTHING_TO_CHANGE", ...NOTHING };
-          return cleaned({ details: here.map(([name, role]) => ({ id: idOf(role), reason: "PRIVATE_PERSON", role, forms: [name, name.split(" ")[1]!].filter((form) => texts.some(({ text }) => text.includes(form))) })), replacements });
-        };
-        const { version } = await done(debate, [answering("one", faultless), answering("two", () => ALLOWED)]);
-        // No name in the two refused kinds: there was nothing to clean.
-        if (version.outcome === "NOTHING_TO_CHANGE") continue;
-        debates++;
-        if (version.outcome === "READY") ready++;
-        for (const place of version.places) if (place.action === "REWRITTEN") for (const surname of SURNAME) expect(place.after).not.toContain(surname);
-      }
-      shares.push(ready / debates);
+          return edits.length === 0 ? [] : [{ ref, edits }];
+        });
+        if (replacements.length === 0) return { outcome: "NOTHING_TO_CHANGE", ...NOTHING };
+        return cleaned({ details: [...copied].map(([role, forms]) => ({ id: idOf(role), reason: "PRIVATE_PERSON", role, forms: [...forms] })), replacements });
+      };
+      const input = cleanInputOf(debate);
+      const { version } = await done(debate, [answering("one", proposing), answering("two", () => ALLOWED)], input);
+      // No name in the two refused kinds: there was nothing to clean.
+      if (version.outcome === "NOTHING_TO_CHANGE") continue;
+      run.debates++;
+      if (version.outcome !== "READY") continue;
+      run.ready++;
+      // A name nobody ever copied is not known to code; one it changed anywhere must be gone whole.
+      const gone = PEOPLE.slice(0, count).filter(([, role]) => version.details.some((detail) => detail.role === role));
+      for (const text of publicTextsOf(input, version)) for (const [name] of gone) for (const part of name.split(" ")) expect(text).not.toContain(part);
     }
+    return run;
+  };
+  it.each(["en", "ro", "de"] as const)("almost every debate of a faultless proposer and check ends READY, in %s", async (language) => {
+    const shares: number[] = [];
+    for (const count of [1, 2, 3]) { const run = await runOf(language, count, 300, 0); shares.push(run.ready / run.debates); }
     for (const share of shares) expect(share, shares.join(" ")).toBeGreaterThanOrEqual(READY_FLOOR);
+  }, 300_000);
+  it.each(["en", "ro", "de"] as const)("no first name stays in a READY version where the proposer copies only the surname now and then, in %s", async (language) => {
+    const runs = [];
+    for (const count of [1, 2, 3]) runs.push(await runOf(language, count, 300, 1));
+    // The slips happened, and most of those debates still ended READY.
+    expect(runs.reduce((sum, run) => sum + run.slipped, 0)).toBeGreaterThan(300);
+    for (const run of runs) expect(run.ready / run.debates, JSON.stringify(runs)).toBeGreaterThan(0.8);
   }, 300_000);
   it("a name found only after the first check is looked for everywhere, and the maybe it leaves is read", async () => {
     const debate = base({ question: "May a landlord keep the deposit?", refused: [{ kind: "QUESTION", refused_for: ["PERSONAL"] }, { kind: "ARGUMENTS", refused_for: ["PERSONAL"] }],

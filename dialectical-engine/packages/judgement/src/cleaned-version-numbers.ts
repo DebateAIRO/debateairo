@@ -37,7 +37,8 @@ const dayAndMonth = (a: string, b: string): boolean => (upTo(a, 31) && upTo(b, 1
 function readsAsADate(groups: readonly string[]): boolean {
   if (groups.every(isYear)) return true;
   const [a, b, c] = groups;
-  if (groups.length === 1) return /^(?:19|20)\d{6}$/u.test(a!) && dayAndMonth(a!.slice(4, 6), a!.slice(6));
+  // "19900403", "03041990".
+  if (groups.length === 1) return a!.length === 8 && ((isYear(a!.slice(0, 4)) && dayAndMonth(a!.slice(4, 6), a!.slice(6))) || (isYear(a!.slice(4)) && dayAndMonth(a!.slice(0, 2), a!.slice(2, 4))));
   if (groups.length === 2) return (isYear(a!) && b!.length === 2) || (upTo(a!, 12) && isYear(b!));
   if (groups.length === 3 && dayAndMonth(a!, b!) && c!.length === 2) return true;
   // A whole date inside a longer run: "12.03.2021 - 15.04.2022".
