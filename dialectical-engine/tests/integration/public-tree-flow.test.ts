@@ -1591,6 +1591,42 @@ describe("the debate's owner, on their own map of the public debate (GET /v1/run
     await route.close();
   });
 
+  it("a stranger's one-company dig on a card of a several-company debate: its added path says one company; a later dig's result says it or not by that dig's own companies", async () => {
+    const [ana, dan, eve, wes] = [await account(), await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const route = publicChangesRoute([ana]);
+    const added = async () => {
+      const answer = await route.read(ana, debate.root);
+      expect(answer.statusCode).toBe(200);
+      const paths = (answer.json() as { added_paths: Record<string, unknown>[] }).added_paths;
+      expect(paths).toHaveLength(1);
+      return paths[0]!;
+    };
+    const world = vendors();
+    await settleOneCompanyDig(world, await cardDigOf(dan, debate, "w", CHANGE_TEXT, world));
+    // The debate itself is no one-company debate: only the path the dig added says it, as its contribution does on the page.
+    expect(await page(debate.ref)).not.toHaveProperty("one_company");
+    expect((await page(debate.ref)).contributions![0]).toMatchObject({ added_path: true, one_company: true });
+    expect(await added()).toMatchObject({ position_ref: publicAddedPathRefOf("w"), added_by: pseudonymOf(dan), result: "NARROWED", one_company: true });
+
+    // A later dig of several companies gives the path its newer result, and the mark goes with the older one.
+    const several = vendors({ digResult: { settled: "Winter crossings fall by half.", still_open: null } });
+    await dig(eve, { ref: debate.ref, position: publicAddedPathRefOf("w")! }, several);
+    await settleAll(several);
+    const second = (await page(debate.ref)).contributions!.at(-1)!;
+    expect(second).toMatchObject({ contributor: pseudonymOf(eve), own_rewrite: true, settled: "Winter crossings fall by half." });
+    const replaced = await added();
+    expect(replaced).toMatchObject({ added_by: pseudonymOf(dan), line: second.line, result: second.result, settled: second.settled });
+    expect(replaced).not.toHaveProperty("one_company");
+
+    // And one more on one company: set again with its result.
+    const again = vendors();
+    await settleOneCompanyDig(again, await dig(wes, { ref: debate.ref, position: publicAddedPathRefOf("w")! }, again));
+    expect((await page(debate.ref)).contributions!.at(-1)).toMatchObject({ contributor: pseudonymOf(wes), one_company: true });
+    expect(await added()).toMatchObject({ line: (await page(debate.ref)).contributions!.at(-1)!.line, one_company: true });
+    await route.close();
+  });
+
   it("a card dig the check refused adds nothing; a private debate is no public debate here", async () => {
     const [ana, dan] = [await account(), await account()];
     const debate = await publishedDebate(ana);
