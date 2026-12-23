@@ -327,6 +327,7 @@ apps/api/src/turnstile.ts
 apps/api/src/ui-api-proof.ts
 apps/api/src/unfinished-signup-expiry.ts
 apps/api/src/verification-email.ts
+apps/api/src/waiting-handover.ts
 apps/api/src/web-researched.ts
 apps/evaluator-worker/src/index.ts
 apps/observation-agent/src/core/custody.ts
@@ -1708,6 +1709,9 @@ packages/db/src/migration-forward0272.ts
 packages/db/src/migration-forward0273.ts
 packages/db/src/migration-forward0274.ts
 packages/db/src/migration-forward0275.ts
+packages/db/src/migration-forward0277.ts
+packages/db/src/migration-forward0278.ts
+packages/db/src/migration-forward0279.ts
 packages/db/src/migration-forward108.ts
 packages/db/src/migration-forward110.ts
 packages/db/src/migration-forward111.ts
