@@ -69,6 +69,7 @@ function WrittenWords({ pathKey, words, catalog, empty, act }: Readonly<{
       {words.hasAiWords && words.changed === null ? <p>{t(catalog, "v4.pick.byAi")}</p> : null}
       {words.changed === null ? null : (
         <div className="pk-old">
+          {words.failed ? <p>{t(catalog, "v4.pick.failedKept")}</p> : null}
           <p>{changedLine(words.changed, catalog)}</p>
           <button type="button" className="btn pk-write" data-pick-act="again" onClick={() => act({ type: "WRITE_JOINED", key: pathKey })}><PenIcon />{t(catalog, "v4.pick.again")}</button>
           <p>{t(catalog, words.by === "PERSON" ? "v4.pick.againReplaces" : "v4.pick.counts")}</p>

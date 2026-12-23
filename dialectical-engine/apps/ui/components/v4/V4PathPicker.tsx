@@ -5,7 +5,7 @@ import { I } from "@/components/ui/kit";
 import { focusIsLost } from "@/lib/focusGuard";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import {
-  PATH_PLAN_LIMITS, pathPlanOverlaps, pathPlanReduce, pathPlanRows, type PathLinkAction, type PathPlan, type PathPlanRefusal, type PathPlanRow
+  PATH_PLAN_LIMITS, pathPlanCanLink, pathPlanHasWords, pathPlanOverlaps, pathPlanReduce, pathPlanRows, type PathLinkAction, type PathPlan, type PathPlanRefusal, type PathPlanRow
 } from "@/lib/v4/pathPlan";
 import { useBrowserLayoutEffect } from "@/lib/v4/useBrowserLayoutEffect";
 import { V4JoinedText } from "./V4JoinedText";
@@ -65,7 +65,9 @@ export function V4PathPicker(props: V4PathPickerProps) {
   const overlaps = pathPlanOverlaps(plan);
   const [said, setSaid] = useState("");
   /** The row whose press was refused, and why. */
-  const [note, setNote] = useState<Readonly<{ key: string; text: string }> | null>(null);
+  const [note, setNote] = useState<Readonly<{ key: string; text: string; ticked: number }> | null>(null);
+  /** The note as long as it is true: a change from outside the list (Undo in the page's bar) may tick or untick paths. */
+  const noteNow = note?.ticked === plan.paths.length ? note : null;
   const next = useRef<NextFocus | null>(null);
   /** Where each row was before a change, and the one pressed. */
   const before = useRef<Readonly<{ tops: ReadonlyMap<string, number>; pressed: string | null }> | null>(null);
@@ -99,7 +101,7 @@ export function V4PathPicker(props: V4PathPickerProps) {
   const outOfDate = (row: PathPlanRow | undefined): string =>
     row?.kind === "LINKED" && row.words.state === "WRITTEN" && row.words.changed !== null ? ` ${t(catalog, "v4.pick.say.outOfDate")}` : "";
   const refuse = (key: string, text: string): void => {
-    setNote({ key, text });
+    setNote({ key, text, ticked: plan.paths.length });
     say(text);
   };
 
@@ -135,7 +137,7 @@ export function V4PathPicker(props: V4PathPickerProps) {
       });
       if (refusal !== null) {
         next.current = { part: "BESIDE", path: linking };
-        if (source !== undefined) refuse(source.key, t(catalog, refusal === "OWN_WORDS_FULL" ? "v4.pick.ownFull" : `v4.start.refusal.${refusal}`));
+        if (source !== undefined) refuse(source.key, t(catalog, refusal === "OWN_WORDS_FULL" ? "v4.pick.ownFull" : `v4.start.refusal.${refusal}`, { count: PATH_PLAN_LIMITS.questionMaxChars }));
       }
       onLinking(null);
     },
@@ -168,6 +170,7 @@ export function V4PathPicker(props: V4PathPickerProps) {
 
   /** The person's own path: its row is there also when the plan has no room for it, unticked, with what to do about it. */
   const addOwn = (text: string): string | null => {
+    if (text.trim() !== "" && pathPlanHasWords(plan, text)) return t(catalog, "v4.pick.ownTwice");
     const action: PathLinkAction = { type: "ADD_OWN_PATH", text, max };
     const after = pathPlanReduce(plan, action);
     const refusal = dispatch(action);
@@ -257,7 +260,7 @@ export function V4PathPicker(props: V4PathPickerProps) {
   useEffect(() => { if (gone) onLinking(null); });
 
   // Escape gives up the linking, or closes the note a full list put under a row.
-  const noted = note?.key ?? null;
+  const noted = noteNow?.key ?? null;
   useEffect(() => {
     if (linking === null && noted === null) return undefined;
     const onKey = (event: KeyboardEvent): void => {
@@ -278,8 +281,11 @@ export function V4PathPicker(props: V4PathPickerProps) {
     for (const row of rows) {
       if (row.kind !== "LINKED" || was.get(row.key) !== "WRITING" || row.words.state === "WRITING") continue;
       if (row.words.state === "FAILED") say(t(catalog, "v4.pick.failed"));
-      else if (row.words.state === "WRITTEN" && row.words.by === "AI") say(t(catalog, "v4.pick.say.written", { title: row.words.title, question: row.words.question }));
-      else say(t(catalog, "v4.pick.say.outOfDate"));
+      // Stopped, or taken back with Undo, before any words came: there is nothing to be out of date.
+      if (row.words.state !== "WRITTEN") continue;
+      if (row.words.failed) say(t(catalog, "v4.pick.failedKept"));
+      else if (row.words.changed !== null) say(t(catalog, "v4.pick.say.outOfDate"));
+      else if (row.words.by === "AI") say(t(catalog, "v4.pick.say.written", { title: row.words.title, question: row.words.question }));
     }
   });
 
@@ -290,9 +296,9 @@ export function V4PathPicker(props: V4PathPickerProps) {
 
   const source = linking === null ? undefined : rowOf(rows, linking);
   const linkingName = source === undefined ? null : nameOf(source);
-  const sourceTicked = source !== undefined && source.n !== null;
   const roleOf = (row: PathPlanRow): LinkingRole => source === undefined ? null
-    : row === source ? "SOURCE" : sourceTicked || row.n !== null ? "TARGET" : "AWAY";
+    : row === source ? "SOURCE" : pathPlanCanLink(plan, source.key, row.key) ? "TARGET" : "AWAY";
+  const linkable = (row: PathPlanRow): boolean => rows.some((other) => pathPlanCanLink(plan, row.key, other.key));
   /** The row a path overlaps with, unless they are linked together already. */
   const overlapOf = (path: string): Readonly<{ title: string; withLinking: boolean }> | null => {
     const other = overlaps.get(path);
@@ -325,15 +331,15 @@ export function V4PathPicker(props: V4PathPickerProps) {
           if (row.kind === "PATH") {
             return (
               <V4PathRow
-                key={row.key} path={row.path} n={row.n} ticked={row.n !== null} own={row.own} linkedOf={null} role={role} linking={linkingName}
-                overlap={overlapOf(row.key)} note={note?.key === row.key ? note.text : null} catalog={catalog} acts={acts}
+                key={row.key} path={row.path} n={row.n} ticked={row.n !== null} own={row.own} linkedOf={null} role={role} linking={linkingName} linkable={linkable(row)}
+                overlap={overlapOf(row.key)} note={noteNow?.key === row.key ? noteNow.text : null} catalog={catalog} acts={acts}
               />
             );
           }
           return (
             <V4PathGroup
-              key={row.key} row={row} role={role} linking={linkingName} overlaps={row.from.some((path) => overlapOf(path.key)?.withLinking === true)}
-              note={note?.key === row.key ? note.text : null} catalog={catalog} locale={locale} acts={acts}
+              key={row.key} row={row} role={role} linking={linkingName} linkable={linkable(row)} overlaps={row.from.some((path) => overlapOf(path.key)?.withLinking === true)}
+              note={noteNow?.key === row.key ? noteNow.text : null} catalog={catalog} locale={locale} acts={acts}
               joined={(
                 <V4JoinedText
                   pathKey={row.key} words={row.words} count={row.from.length} catalog={catalog} locale={locale} inert={linking !== null}
@@ -343,7 +349,7 @@ export function V4PathPicker(props: V4PathPickerProps) {
             >
               {row.from.map((path) => (
                 <V4PathRow
-                  key={path.key} path={path} n={null} ticked own={false} linkedOf={row.from.length} role={null} linking={linkingName}
+                  key={path.key} path={path} n={null} ticked own={false} linkedOf={row.from.length} role={null} linking={linkingName} linkable={false}
                   overlap={overlapOf(path.key)} note={null} catalog={catalog} acts={acts}
                 />
               ))}
@@ -425,7 +431,7 @@ export function V4PathLinkPrompt({ plan, linking, catalog, onCancel }: Readonly<
         <b>{t(catalog, "v4.pick.prompt", { title: nameOf(row) })}</b>
         <span className="sm">{t(catalog, "v4.pick.free")}</span>
       </div>
-      <button type="button" className="btn out" onClick={onCancel}>{t(catalog, "v4.start.rewrite.cancel")}</button>
+      <button type="button" className="btn out pk-askNo" onClick={onCancel}>{t(catalog, "v4.start.rewrite.cancel")}</button>
     </div>
   );
 }
