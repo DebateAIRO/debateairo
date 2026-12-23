@@ -165,6 +165,15 @@ describe("the one guard on the copy's size (Ruling 38)", () => {
     expect(logged.map((line) => JSON.parse(line) as unknown)).toEqual([{ kind: "DEBATEAI_PUBLIC_DIG", code: "DIG_MATERIAL_TOO_LARGE", bytes: expect.any(Number) as unknown }]);
   });
 
+  it("a page too long for the table even with the plain texts: that is logged too, under a code of its own, and the table decides", async () => {
+    const logged: string[] = [];
+    // Sealed, even the plain texts come out longer than the table takes (many long texts on the page, none of them the end game's).
+    const kept = await sealedDigMaterial({ page: large, now: NOW, seal: async () => ({ envelope: { ciphertext: "A".repeat(4_200_000) }, attestation: "00" }) as unknown as WebSealed, log: (line) => { logged.push(line); } });
+    expect(kept).not.toBeNull();
+    expect(logged.map((line) => (JSON.parse(line) as { code: string }).code)).toEqual(["DIG_MATERIAL_TOO_LARGE", "DIG_MATERIAL_STILL_TOO_LARGE"]);
+    expect(logged.join()).not.toContain("panettone");
+  });
+
   it("any other copy is sealed once, whole; one that cannot be sealed is none", async () => {
     seal.mockClear();
     const page = pageForDig();
@@ -204,7 +213,7 @@ describe("which answer a dig writes again", () => {
 
   it("a debate without an end game writes as before; a copy without its base, of a debate that had one, is refused: no prose is written over a recipe", async () => {
     expect(await basis({}, null, false)).toBeNull();
-    await expect(basis({})).rejects.toMatchObject({ code: "END_GAME_NOTEBOOK_UNREAD" });
+    await expect(basis({})).rejects.toMatchObject({ code: "MAIN_ANSWER_COPY_OUTDATED" });
   });
 });
 

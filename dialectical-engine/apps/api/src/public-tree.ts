@@ -637,10 +637,16 @@ export async function sealedDigMaterial(input: Readonly<{ page: PublicPageForDig
   };
   const whole = await sealedWith(endGameBase);
   if (whole === null || endGameBase === null) return whole;
-  const bytes = Buffer.byteLength(JSON.stringify(whole.sealed.envelope), "utf8");
+  const bytesOf = (sealed: WebSealed): number => Buffer.byteLength(JSON.stringify(sealed.envelope), "utf8");
+  const bytes = bytesOf(whole.sealed);
   if (bytes <= DIG_MATERIAL_ENVELOPE_MAX_BYTES) return whole;
-  (input.log ?? ((line: string) => console.error(line)))(JSON.stringify({ kind: "DEBATEAI_PUBLIC_DIG", code: "DIG_MATERIAL_TOO_LARGE", bytes }));
-  return sealedWith(plainEndGameBaseOf(debate, endGameBase.end_game.harm));
+  const say = (code: string, size: number): void => { (input.log ?? ((line: string) => console.error(line)))(JSON.stringify({ kind: "DEBATEAI_PUBLIC_DIG", code, bytes: size })); };
+  say("DIG_MATERIAL_TOO_LARGE", bytes);
+  const plain = await sealedWith(plainEndGameBaseOf(debate, endGameBase.end_game.harm));
+  const plainBytes = plain === null ? 0 : bytesOf(plain.sealed);
+  // Still too large: handed on as it is, and its table decides, as for a page that never had an end game.
+  if (plainBytes > DIG_MATERIAL_ENVELOPE_MAX_BYTES) say("DIG_MATERIAL_STILL_TOO_LARGE", plainBytes);
+  return plain;
 }
 
 /** The paths a dig may land on: the debate's, or those of the contribution it is dug under. Points' ids as the place rule reads them. */

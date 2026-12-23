@@ -862,6 +862,11 @@ describe("a dig's \"try again\" after a review reads the page as it reads now (0
     const sealing: string[] = [];
     expect(await retry(portsAnswering(sealing, { reviewed: true }))).toBe("UNAVAILABLE");
     expect(sealing).not.toContain("reopenDig");
+    // The caller's own log is told, where it hands one over: a code, never a text.
+    const lines: string[] = [];
+    expect(await privateCopyRetry(portsAnswering([], { reviewed: true, pageFails: true }), { ownerRef: OWNER, publicationRef: PUBLIC_REF, runId: RUN_ID, now: new Date(),
+      log: (line) => { lines.push(line); } })).toBe("UNAVAILABLE");
+    expect(lines.map((line) => JSON.parse(line) as unknown)).toEqual([{ kind: "DEBATEAI_PRIVATE_COPY_DIG", code: "PRIVATE_COPY_MATERIAL_FAILED" }]);
   });
 
   it("with no door for material after a review, only material never kept is kept, as before", async () => {

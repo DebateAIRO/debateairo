@@ -800,8 +800,8 @@ async function cardNowOf(page: PublicDebate, card: PublicCard): Promise<PublicCa
  * written with the page's text revision the page was read at, so a review step landing meanwhile makes the door refuse (READ_AGAIN). KEPT
  * when nothing was needed or it is done; FAILED when it could not be done (nothing re-opened then, so no retry is used up).
  */
-async function materialAfterReview(ports: PrivateCopyPorts, copy: OwnHeldCopy, input: Readonly<{ ownerRef: string; publicationRef: string; runId: string; now: Date }>):
-  Promise<"KEPT" | "FAILED" | "NONE"> {
+async function materialAfterReview(ports: PrivateCopyPorts, copy: OwnHeldCopy, input: Readonly<{ ownerRef: string; publicationRef: string; runId: string; now: Date;
+  log?: (line: string) => void }>): Promise<"KEPT" | "FAILED" | "NONE"> {
   const { readOwnNewestMaterial: readNewest, confirmMaterial: confirm, recordFreshMaterial: recordFresh } = ports.copies;
   if (readNewest === undefined || confirm === undefined || recordFresh === undefined) return "KEPT";
   try {
@@ -817,7 +817,7 @@ async function materialAfterReview(ports: PrivateCopyPorts, copy: OwnHeldCopy, i
     const card = keptCard === undefined ? null : await cardNowOf(page.debate, keptCard);
     // Sealed before it is compared: only a sealed copy tells whether it fits, and what is compared is what would be kept.
     const materialId = randomUUID();
-    const fresh = await sealedDigMaterial({ page, now: input.now, ...(card === null ? {} : { card }),
+    const fresh = await sealedDigMaterial({ page, now: input.now, ...(card === null ? {} : { card }), ...(input.log === undefined ? {} : { log: input.log }),
       seal: materialSealer(ports.pool, input.runId, HELD_COPY_FRESH_MATERIAL_CARRIER, materialId) });
     if (fresh === null) return "FAILED";
     if (materialWordsOf(kept) === materialWordsOf(fresh.material)) {
@@ -839,7 +839,7 @@ async function materialAfterReview(ports: PrivateCopyPorts, copy: OwnHeldCopy, i
  * page or the owner's list no longer has it) is left out of the material, so the dig ends with its final reason, the card unread.
  */
 async function firstMaterial(ports: PrivateCopyPorts, copy: OwnHeldCopy, input: Readonly<{ ownerRef: string; publicationRef: string; runId: string;
-  now: Date; leftOutText?: (rootRunId: string, place: string) => Promise<string | null> }>): Promise<"KEPT" | "FAILED"> {
+  now: Date; leftOutText?: (rootRunId: string, place: string) => Promise<string | null>; log?: (line: string) => void }>): Promise<"KEPT" | "FAILED"> {
   try {
     const revision = await ports.copies.readOwnTextRevision(input.ownerRef, input.runId);
     if (revision === null) return "KEPT";
@@ -855,7 +855,7 @@ async function firstMaterial(ports: PrivateCopyPorts, copy: OwnHeldCopy, input: 
     }
     // The first material is bound to the dig's own id, as Start binds it.
     const materialId = input.runId.toLowerCase();
-    const first = await sealedDigMaterial({ page, now: input.now, ...(card === null ? {} : { card }),
+    const first = await sealedDigMaterial({ page, now: input.now, ...(card === null ? {} : { card }), ...(input.log === undefined ? {} : { log: input.log }),
       seal: materialSealer(ports.pool, input.runId, HELD_COPY_MATERIAL_CARRIER, materialId) });
     if (first === null) return "FAILED";
     const recorded = await ports.copies.recordMaterial(input.ownerRef, materialId, input.runId, first.sealed, revision);
@@ -873,7 +873,7 @@ async function firstMaterial(ports: PrivateCopyPorts, copy: OwnHeldCopy, input: 
  * public read that keeps failing keeps that answer. `leftOutText`: the reader of the debate's owner's own list, as Start's.
  */
 export async function privateCopyRetry(ports: PrivateCopyPorts, input: Readonly<{ ownerRef: string; publicationRef: string; runId: string; now: Date;
-  leftOutText?: (rootRunId: string, place: string) => Promise<string | null> }>): Promise<PrivateCopyRetryAnswer | "NOT_FOUND" | "UNAVAILABLE"> {
+  leftOutText?: (rootRunId: string, place: string) => Promise<string | null>; log?: (line: string) => void }>): Promise<PrivateCopyRetryAnswer | "NOT_FOUND" | "UNAVAILABLE"> {
   const page = await ports.copies.readOwnPage(input.ownerRef, input.publicationRef);
   const end = page?.ends.find((one) => one.run_id.toLowerCase() === input.runId.toLowerCase());
   const copy = page?.copy ?? null;
@@ -885,7 +885,7 @@ export async function privateCopyRetry(ports: PrivateCopyPorts, input: Readonly<
     // No material is left (never kept, or its page text was deleted after a review): it is kept now, as Start keeps it.
     const ready = reviewed === "NONE" ? await firstMaterial(ports, copy, input) : reviewed;
     if (ready === "FAILED") {
-      console.error(JSON.stringify({ kind: "DEBATEAI_PRIVATE_COPY_DIG", code: "PRIVATE_COPY_MATERIAL_FAILED" }));
+      (input.log ?? ((line: string) => console.error(line)))(JSON.stringify({ kind: "DEBATEAI_PRIVATE_COPY_DIG", code: "PRIVATE_COPY_MATERIAL_FAILED" }));
       return "UNAVAILABLE";
     }
   }
