@@ -3842,7 +3842,7 @@ whose `activate` went wrong in piece 1 answers `window open false`, or no answer
 redeploy, restart or `activate` a gate now.
 
 **AMAZONROWS: no sealed version seats or plans Amazon's Luna** (read-only, before the yes, after GATEREADY and
-GATELIVE, and before REMOVALSCHECK). The new code no longer knows Amazon's Luna (`preview:gpt-6-luna`, model `us.openai.gpt-6-luna`). It accepts
+GATELIVE, and before REMOVALSCHECK and LINELOOK). The new code no longer knows Amazon's Luna (`preview:gpt-6-luna`, model `us.openai.gpt-6-luna`). It accepts
 a sealed register version that lists it only in `configuredProviderSet` and `providerFamilyMap` (it seats nothing there).
 A sealed version that names it in any other row (its line-up policy, a role, a seat or a thinking-table entry) would
 not load in the new code: the site's settings version and the base are refused at SB3 already, but a debate or a retry

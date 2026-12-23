@@ -183,7 +183,7 @@ describe('the operator\'s read-only looks', () => {
       `date() { [ "$*" = '-d since +%s' ] && echo "$STARTED"; }`, `stat() { [ "$*" = '-c %Y /live/Caddyfile' ] && echo 100; }`,
       `ps() { [ "$*" = '-ww -o args= -p 77' ] && echo "$ARGS"; }`,
       `timeout() { [ "$1" = 120 ] || return 9; shift; [ "$JOURNAL" != hangs ] || return 124; "$@"; }`,
-      `journalctl() { [ "$JOURNAL" = answers ] || return 1; case "$*" in '_SYSTEMD_INVOCATION_ID=abc --no-pager -o short-iso') printf '%s\\n' "$NOW_LINES";; '-u caddy --no-pager -o short-iso') printf '%s\\n' "$ALL_LINES";; *) return 9;; esac; }`
+      `journalctl() { [ "$JOURNAL" != fails ] || return 1; case "$*" in '_SYSTEMD_INVOCATION_ID=abc --no-pager -o short-iso') printf '%s\\n' "$NOW_LINES";; '-u caddy --no-pager -o short-iso') printf '%s\\n' "$ALL_LINES";; *) return 9;; esac; }`
     ].join('\n');
     const result = spawnSync('bash', ['-c', look.replace('. /root/preview-archive/rNN-names.sh', () => stand)], {
       encoding: 'utf8',
@@ -191,6 +191,7 @@ describe('the operator\'s read-only looks', () => {
     });
     // Whatever it answers, it shows neither what Caddy read out of its file nor a line of the journal.
     for (const tells of [HASH, 'providers', DEBATE, ADDRESS, SECRET, 'aborting']) expect(result.stdout + result.stderr, tells).not.toContain(tells);
+    expect(result.stderr).toBe('');
     return { status: result.status, out: result.stdout, last: result.stdout.trim().split('\n').at(-1) };
   };
 
