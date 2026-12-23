@@ -244,6 +244,12 @@ describe("a reading that stopped before its end", () => {
       expect(await w.service.stopped(later(QUIET), true), way).toEqual({ due: [], waiting: false });
       expect(await w.service.takeUp(ana.who, ana.binding, id, later(QUIET)), way).toBeNull();
       expect(w.opens.length, way).toBe(opened);
+      // A mark left behind by a server that stopped between the two writes: the copy is opened once, left as it is, and the mark goes.
+      const before = await ana.read(id);
+      await w.keys.markUnfinished(id, { at: new Date(), tries: 0, taken: false });
+      expect(await w.service.takeUp(ana.who, ana.binding, id, later(QUIET)), way).toBeNull();
+      expect(await w.keys.listUnfinished(), way).toEqual([]);
+      expect(await ana.read(id), way).toEqual(before);
     }
   });
 
