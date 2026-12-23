@@ -611,7 +611,7 @@ describe("0276 the question goes back to the person and is started again", () =>
     expect(minus(await counted(), before)).toEqual(adds(true, true));
   }, 120_000);
 
-  it("0168's readers give a dig's path list back while the dig is stopped and can continue; the new ones do not", async () => {
+  it("0168's readers give the path list of a dig that stopped at the person's own quota back; the new ones do not", async () => {
     const [olderBefore, before] = [await older(), await counted()];
     const run = await debate();
     await link(await question(), run);

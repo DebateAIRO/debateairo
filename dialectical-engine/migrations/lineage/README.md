@@ -5354,7 +5354,7 @@ through 0165's try. This step gives the small calls the same, and readers that g
 | `RUN_SETUP_FAILED:` any code but the one below; `PATHS_SET_MISSING`, `START_MENU_INVALID`, `PATHS_OVER_RECEIPT` | given back | given back |
 | set aside (0123's waiver, one company at pickup included), also after a Continue | what was recorded before 0168's bound: given back | the same |
 | ended (0261's `ledger.run_end_waiver`) | given back | given back |
-| failed on our side and can still continue, or at a limit of the person's own | counted | counted (0168's readers give it back while failed, unless `core.run_pre_start_kept`) |
+| failed on our side and can still continue; stopped at a limit (the person's quota, the debate's own, the site's day), which no Continue takes up | counted | counted (0168's readers give it back while failed, unless `core.run_pre_start_kept`) |
 | stopped by the person: `RUN_SETUP_FAILED:CANCELLED_BY_PERSON`, or one of the three `DELETED_BY_PERSON` codes of `core.run_stop_is_the_persons(text)`; also when a waiver is written for it | counted, but for what a set-aside gave back before a Continue | the same (0168's readers would give it back) |
 | deleted by the person (`core.run_deleted_by_person_at(uuid)`, over `identity.private_erasure_audit_binding`) | as it stood at the Delete: given back only for a stop of ours before it | the same |
 | none, waiting, running, finished | counted | counted |

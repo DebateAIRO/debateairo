@@ -27,15 +27,17 @@
 --   set aside by an update, or stopped with the       everything recorded before the set-aside (0168's bound), also after the person
 --   quota given back (one company left)               continues it.
 --   ended by the team or the site (0261)              everything, for good.
---   stopped on our side and can still continue, or    nothing, of either kind: Continue uses what they made. 0168's readers, unchanged, give a
---   stopped at a limit of the person's own            path list back while such a debate is stopped and keeps no chosen paths (0165's rule).
+--   stopped on our side and can still continue        nothing: Continue uses what they made.
+--   stopped at a limit (the person's quota, the       nothing: it is not a stop on our side, and no Continue is offered for it. For both of
+--   debate's own, the site's day)                     these 0168's readers, unchanged, give a path list back when the debate keeps no chosen
+--                                                     paths (0165's rule).
 --   taken back by the person while it waited          nothing. The question goes back to them with its paths, so its calls may be given to
 --   (RUN_SETUP_FAILED:CANCELLED_BY_PERSON)            the next debate they start from it, and that debate then decides.
 --   deleted by the person                             what we had given back before stays given back; nothing more is, whatever becomes of
 --                                                     the run afterwards.
 --   anything else                                     nothing: never started, waiting, running or finished.
 -- A give-back counts in the window the call was made in, as 0165's, so the current month is not credited for an older call. A month that has
--- ended may be lowered by a give-back of ours, never raised: a stop gives a call back only when the debate can never continue, a set-aside's
+-- ended may be lowered by a give-back of ours, never raised: a stop gives a call back only when that debate never runs again, a set-aside's
 -- give-back outlives its Continue (0168's bound), and a call given back is not moved to another debate (§4). One instant is outside the rule:
 -- a stop of ours written while the person's Delete of the same debate is being written is read as ours until that Delete commits, then as
 -- after it. The site's day keeps every call.
@@ -166,8 +168,8 @@ $$;
 
 -- For exactly this run: a call made before its Start and recorded before this time is given back ('-infinity': none is, 'infinity': all are).
 -- All are when the debate was never set up or its stored paths can never run (both final, never continued), else 0168's bound, which 0261
--- makes 'infinity' once the debate is ended. A debate that failed and can still continue so keeps them counted, whoever stopped it. p_lists
--- says which kind is asked about, the path list's calls (true) or the small ones (false): the answer is the same for both.
+-- makes 'infinity' once the debate is ended. A debate that failed otherwise so keeps them counted. p_lists says which kind is asked about, the
+-- path list's calls (true) or the small ones (false): the answer is the same for both.
 -- A stop that is the person's own act gives nothing back, of either kind, also when a give-back is recorded with it or after it
 -- (ledger.model_spend_waiver, ledger.run_end_waiver): only what a set-aside gave back before a Continue stays given back. After the person's
 -- Delete only what we stopped before it counts as our stop: what was given back stays given back, and nothing that happens to the run
