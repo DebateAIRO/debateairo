@@ -6,14 +6,17 @@
 // the copy of the page its AIs read, the small charges made before it started, its email tick) is proven to be there untouched. Also: the
 // upload undone before the start and after it; two processes at once; a choice or the dig's AIs gone; a public debate hidden or taken back
 // while the dig waited; who may call what. People, debates and digs are made up; no AI is asked anything.
+import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { PostgresAskApplication, type RunCreationSettings } from "@debateai/api";
-import { PostgresModelSpendStore, type PersonWindow } from "@debateai/budget";
-import { PLAN_TIER_ROSTERS, PublicDebateSchema, type AskRequest, type PathId, type Session } from "@debateai/contract";
+import type { PostgresAskApplication } from "@debateai/api";
+import { costEnvelopeDay, withSpendDecisionLock, type PersonWindow } from "@debateai/budget";
+import { PublicDebateSchema, type AskRequest, type PathId, type Session } from "@debateai/contract";
 import {
   ContentCipher, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, loadKek
 } from "../../packages/crypto/src/index.js";
@@ -21,11 +24,7 @@ import {
   configureContentEncryption, contentCipherFor, EntitlementRepository, migrate, PostgresDigModelRepository, PostgresDigPicksRepository,
   PostgresInvestigationRepository, PostgresPublicTreeRepository, PostgresStartPathsStore, RunRepository, RunWaitRepository, type Pool
 } from "@debateai/db";
-import {
-  BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, computeStructuralCeilingBasis, debateShapePolicyStartValues,
-  debateShapeStartStepStartValues, engineVersionPolicyStartValues, lengthGuidancePolicyStartValues, parseDebateShapePolicy, type BillingPlans
-} from "@debateai/register";
-import { AskRoom, type AskRoomOptions } from "../../apps/api/src/ask-room.js";
+import { debateShapePolicyStartValues, debateShapeStartStepStartValues, parseDebateShapePolicy } from "@debateai/register";
 import { PostgresAskAdmissionGate } from "../../apps/api/src/release-state.js";
 import { postgresRunnerRetirementStore } from "../../apps/runner/src/runner-retirement.js";
 import { PostgresHeldCopyRepository } from "../../packages/db/src/held-copy.js";
@@ -34,20 +33,16 @@ import { inAccountRequest, provisionRlsLogins, seedLiveSession, type ApiTestPool
 import { persistTerminalRun } from "../support/settledRun.js";
 import { createEncryptedStoryRun, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
+import { WAITING_LINE_ESTIMATE, waitingLineApi, type WaitingLineApiInput } from "../support/waitingLineApi.js";
+import type { WakerOrders } from "../support/waitingLineWakerChild.js";
 
 // Built from pieces, so no line pairs a *_KEY name with a literal (gitleaks).
 const OLD = ["r16", "0123456789ab"].join("-");
 const NEW = ["r17", "0123456789ab"].join("-");
-const versionOf = (release: string): number => Number(/^r(\d+)-/u.exec(release)![1]);
-const ESTIMATE = 1_000;
 /** The month's credit in these cases, which the person's earlier debate used up. */
 const MONTH = 100_000;
-const PLANS: BillingPlans = billingPlansFromValue(BILLING_PLANS_DEPLOYMENT_REGISTER_ROW.value, BILLING_PLANS_DEPLOYMENT_REGISTER_ROW.sourceRef);
 const FACTS = { facts: [], residualObjections: [], badges: [], conditionMarks: ["DEFECT"], reversalPoint: "none",
   buildsOnPrevious: { value: false, answerRef: null }, memoryDisclosure: null } as const;
-const CEILING_TERMS = Object.freeze({ judgeMaxAttempts: 3, organMaxAttempts: 3, maxRecompose: 1, maxCooldownHoldsPerRun: 1,
-  finalRetryAttempts: 1, branchingFactor: 2, compositionSegmentCap: 4, fixedOrgansPerComposition: 6, reviewerCallsPerNode: 1,
-  synthesizerMaxRounds: 3, evaluatorMaxRounds: 3, maxDepth: 5 });
 
 let database: TestDatabase;
 let logins: RlsLogins | undefined;
@@ -56,6 +51,8 @@ let runner: Pool;
 let secretRoot: string;
 let runKeys: FileRunContentKeyStore;
 let userDeks: FileUserDekStore;
+/** The key every process of the site opens the people's keys with. */
+const kek = generateDek();
 let now = new Date("2034-05-01T10:00:00.000Z");
 /** Whether the clock is still in the month every person here has used up; else in the next one, which begins now. */
 let monthSpent = true;
@@ -131,36 +128,8 @@ const takeBack = (debate: Debate) => seeded([[`INSERT INTO core.run_visibility_e
 const month = (): readonly PersonWindow[] => [Object.freeze({ scope: "PERSON_MONTH" as const, limitMicros: MONTH,
   periodStart: monthSpent ? new Date(now.getTime() - 86_400_000) : now, resetsAt: new Date(now.getTime() + 86_400_000), closeBasisPoints: 9_500, finishBasisPoints: 11_500 })];
 
-/** One release's API, as main.ts composes the parts a waiting run meets: its own logins, the room, the gate that asks which release is current. */
-function api(release: string, input: Readonly<{ dispatched?: string[]; probes?: string[]; extra?: Partial<RunCreationSettings>; room?: Partial<AskRoomOptions> }> = {}): PostgresAskApplication {
-  const room = new AskRoom({
-    lockPool: pools.roomDecision, spend: new PostgresModelSpendStore(pools.runtime), line: new RunWaitRepository(pools.runtime),
-    estimator: { estimateMicros: async () => ESTIMATE }, personAllowance: { read: async () => month() },
-    entitlements: new EntitlementRepository(pools.runtime), billingPlans: PLANS, dailyCeilingMicros: 10_000_000, closeBasisPoints: 9_500,
-    waitingLinePerPerson: 5, clock: () => now,
-    gate: new PostgresAskAdmissionGate({ releaseKey: release, hosted: true, siteVersion: versionOf(release) }), ...input.room
-  });
-  const settings: RunCreationSettings = {
-    strangerSampleRate: 0, registerVersion: versionOf(release), releaseKey: release, batteryVersion: "waiting-handover", settlementWatchHandle: "waiting-handover",
-    resolveDiscoveredPanel: async () => {
-      input.probes?.push(release);
-      return PLAN_TIER_ROSTERS.free.map((modelId, at) => Object.freeze({ provider_ref: `provider:h:${String(at)}`, maker: `maker:h:${String(at)}`, model_id: modelId,
-        probe_evidence_ref: randomUUID(), probed_at: "2026-10-22T00:00:00.000Z" }));
-    },
-    resolveEnvelopeBasis: async ({ depthParams, panelSize, backupSequencesProvisioned, shape, shapeV2, length, engine, web }) =>
-      computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize, depth: Number(depthParams.depth), backupSequencesProvisioned,
-        ...(shape === null ? {} : { shape }), ...(shapeV2 == null ? {} : { shapeV2 }), ...(length === null ? {} : { length }), engine, ...(web === null ? {} : { web }) }),
-    resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({
-      effectiveRiskTier, tierSource: tierSource as "ASKER" | "MACHINE_DEFAULT" | "DEPLOYMENT_POLICY", tierProvenanceRef }),
-    room, waitingLine: room,
-    debateShapePolicy: { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() },
-    engineVersionPolicy: engineVersionPolicyStartValues(), lengthGuidancePolicy: lengthGuidancePolicyStartValues(),
-    startPaths: new PostgresStartPathsStore(pools.runtime),
-    ...input.extra
-  };
-  return new PostgresAskApplication(pools.runtime, { dispatch: async ({ runId }) => { input.dispatched?.push(runId); } }, settings, undefined,
-    pools.contentProvision, { server: pools.serverAskAdmission, legacy: pools.legacyAskAdmission });
-}
+/** One release's API on this file's logins, clock and month (tests/support/waitingLineApi.ts). */
+const api = (release: string, input: WaitingLineApiInput = {}): PostgresAskApplication => waitingLineApi(pools, { release, now: () => now, month }, input);
 
 const ASK: AskRequest = {
   question_line: "Would winter ridership fill the second pier?", risk_tier: "casual", tier_source: "ASKER", tier_provenance_ref: "asker-declaration:handover",
@@ -266,6 +235,32 @@ const switchTo = async (release: string, from: string | null) => {
   await database.pool.query("SELECT core.record_release_switch($1,$2,now(),'test',NULL)", [release, from]);
 };
 const minuteLater = (): void => { now = new Date(now.getTime() + 60_000); };
+type WakerDone = Readonly<{ pid: number; tick: Readonly<{ started: number; failed: number }>; dispatched: readonly string[] }>;
+/** One release's API in an operating-system process of its own (tests/support/waitingLineWakerChild.ts), at this file's hour and month. */
+function wakerProcess(name: string, release: string): Readonly<{ ready: Promise<unknown>; done: Promise<WakerDone>; go: () => void; stop: () => void }> {
+  const child = spawn(process.execPath, ["--import", "tsx", fileURLToPath(new URL("../support/waitingLineWakerChild.ts", import.meta.url))], { stdio: ["pipe", "pipe", "pipe"] });
+  let errors = "";
+  child.stderr.setEncoding("utf8").on("data", (chunk: string) => { errors += chunk; });
+  const answers = new Map<string, (value: unknown) => void>();
+  const answer = <T>(word: string) => new Promise<T>((resolve, reject) => {
+    answers.set(word, resolve as (value: unknown) => void);
+    child.once("error", reject);
+    child.once("exit", (code) => reject(new Error(`${name} ended (${String(code)}) before ${word}: ${errors}`)));
+  });
+  const [ready, done] = [answer<number>("READY"), answer<WakerDone>("DONE")];
+  // Awaited one after the other: a process that ends early must not leave the second one unhandled.
+  done.catch(() => undefined);
+  createInterface({ input: child.stdout }).on("line", (line) => {
+    const space = line.indexOf(" ");
+    answers.get(line.slice(0, space))?.(JSON.parse(line.slice(space + 1)));
+  });
+  const orders: WakerOrders = { name, release, now: now.toISOString(),
+    month: month().map((window) => ({ ...window, periodStart: window.periodStart.toISOString(), resetsAt: window.resetsAt.toISOString() })),
+    urls: { runtime: logins!.url("DATABASE_URL"), system: logins!.url("API_SYSTEM_DATABASE_URL"), contentProvision: logins!.url("CONTENT_PROVISION_DATABASE_URL") },
+    secretRoot, kek: Buffer.from(kek).toString("base64"), users: [...users] };
+  child.stdin.write(`${JSON.stringify(orders)}\n`);
+  return Object.freeze({ ready, done, go: () => { child.stdin.write("GO\n"); }, stop: () => { if (child.exitCode === null) child.kill("SIGKILL"); } });
+}
 /** What a start of a waiting run writes about it in the release that admitted it. */
 const OWN_START = { "core.run_wait_start": 1, "core.work_item": 1, "ledger.model_spend_hold": 1 };
 
@@ -273,7 +268,7 @@ beforeAll(async () => {
   database = await startTestDatabase();
   await migrate(database.pool);
   secretRoot = await mkdtemp(join(tmpdir(), "debateai-waiting-handover-"));
-  userDeks = new FileUserDekStore(secretRoot, loadKek(generateDek()));
+  userDeks = new FileUserDekStore(secretRoot, loadKek(new Uint8Array(kek)));
   runKeys = new FileRunContentKeyStore(secretRoot, userDeks, async (candidate) => {
     const userId = users.get(candidate);
     if (userId === undefined) throw new Error("OWNER_REF_UNRESOLVED");
@@ -341,7 +336,7 @@ describe("0279: work that waits through an upload starts in the new release on t
       expect(written, kind).toEqual({ ...OWN_START, "identity.run_handover": 1 });
       expect(await jobs(run)).toEqual([{ state: "READY", terminal_reason: null }]);
       expect([await releaseNow(run), await versionNow(run), await waits(run)]).toEqual([NEW, 17, false]);
-      expect(await one<string>("SELECT held_micros::text AS value FROM ledger.model_spend_hold WHERE run_id=$1", [run])).toBe(String(ESTIMATE));
+      expect(await one<string>("SELECT held_micros::text AS value FROM ledger.model_spend_hold WHERE run_id=$1", [run])).toBe(String(WAITING_LINE_ESTIMATE));
       expect(await rows("core.run_supersession", "old_run_id", run)).toBe(0);
     }
     // The runner of the new release takes it, the old one's does not: both ask the same reader before a claim.
@@ -424,7 +419,7 @@ describe("0279: work that waits through an upload starts in the new release on t
     }
   }, 300_000);
 
-  it("two processes of the new release at once: one hand-over, one start, one job, one hold", async () => {
+  it("three applications of the new release at once in one process: one hand-over, one start, one job, one hold", async () => {
     const [ana, bo] = [await account(), await account()];
     const run = await publicDig(OLD, bo, await publishedDebate(ana));
     await switchTo(NEW, OLD);
@@ -435,6 +430,37 @@ describe("0279: work that waits through an upload starts in the new release on t
     expect(ticks.reduce((sum, tick) => sum + tick.started, 0)).toBe(1);
     expect(ticks.reduce((sum, tick) => sum + tick.failed, 0)).toBe(0);
     expect(dispatched).toEqual([run]);
+    expect([await rows("identity.run_handover", "run_id", run), await rows("core.run_wait_start", "run_id", run), await rows("core.work_item", "run_id", run),
+      await rows("ledger.model_spend_hold", "run_id", run)]).toEqual([1, 1, 1, 1]);
+  }, 300_000);
+
+  it("two operating-system processes of the new release, both waiting for the same decision: one hand-over, one start, one job, one hold", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const run = await publicDig(OLD, bo, await publishedDebate(ana));
+    await switchTo(NEW, OLD);
+    monthSpent = false;
+    minuteLater();
+    const names = ["waker-one", "waker-two"];
+    const wakers = names.map((name) => wakerProcess(name, NEW));
+    try {
+      await Promise.all(wakers.map((waker) => waker.ready));
+      // Both are let go while this process holds the lock a start is decided under, and it lets go only once both wait for it: neither
+      // pass can be over before the other has begun.
+      await withSpendDecisionLock(pools.roomDecision, { day: costEnvelopeDay(now), ownerRef: null }, async () => {
+        for (const waker of wakers) waker.go();
+        await vi.waitFor(async () => expect((await database.pool.query<{ name: string }>(
+          "SELECT application_name AS name FROM pg_stat_activity WHERE application_name = ANY($1) AND wait_event_type='Lock' ORDER BY 1", [names])).rows.map((row) => row.name)).toEqual(names),
+        { timeout: 60_000, interval: 50 });
+      });
+      const done = await Promise.all(wakers.map((waker) => waker.done));
+      expect(new Set([process.pid, ...done.map((each) => each.pid)]).size).toBe(3);
+      expect(done.map((each) => each.tick.started).sort()).toEqual([0, 1]);
+      expect(done.map((each) => each.tick.failed)).toEqual([0, 0]);
+      expect(done.flatMap((each) => each.dispatched)).toEqual([run]);
+    } finally {
+      for (const waker of wakers) waker.stop();
+    }
+    expect(await releaseNow(run)).toBe(NEW);
     expect([await rows("identity.run_handover", "run_id", run), await rows("core.run_wait_start", "run_id", run), await rows("core.work_item", "run_id", run),
       await rows("ledger.model_spend_hold", "run_id", run)]).toEqual([1, 1, 1, 1]);
   }, 300_000);

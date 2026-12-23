@@ -82,11 +82,15 @@ export function keepsFailingReason(reason: string | null | undefined, catalog: M
   return continuingReason(reason, catalog);
 }
 
-/** The set-up codes a waiting dig is closed with when its place on a public debate went while it waited (the API's waker). */
-const DIG_PLACE_GONE: ReadonlySet<string> = new Set([
-  "RUN_SETUP_FAILED:PUBLIC_DIG_UNDER_REVIEW", "RUN_SETUP_FAILED:PUBLIC_DIG_NOT_PUBLIC", "RUN_SETUP_FAILED:PUBLIC_DIG_PARENT_GONE"
+/**
+ * The set-up codes a waiting dig is closed with when its place on a public debate went while it waited (the API's waker), each with the
+ * sentence a dig pressed there now is refused with (lib/v4/digPageChange.ts).
+ */
+const DIG_PLACE_GONE: ReadonlyMap<string, string> = new Map([
+  ["RUN_SETUP_FAILED:PUBLIC_DIG_UNDER_REVIEW", "v4.public.refusal.underReview"],
+  ["RUN_SETUP_FAILED:PUBLIC_DIG_NOT_PUBLIC", "v4.public.refusal.notPublic"],
+  ["RUN_SETUP_FAILED:PUBLIC_DIG_PARENT_GONE", "v4.public.refusal.digGone"]
 ]);
-const digPlaceGone = (reason: string | null | undefined): boolean => DIG_PLACE_GONE.has(reason?.trim() ?? "");
 
 /**
  * The line of a run that stopped partway and can be continued: what the AIs already found is kept, and what the run took is given back if
@@ -104,8 +108,6 @@ export function stoppedKeptKey(reason: string | null | undefined, some: boolean,
  * "Nothing was taken from your quota for this." (NONE) only; a dig that used some says nothing about it (dig-f12).
  */
 export function failedQuotaKey(run: RunProjection, isDig: boolean): string | null {
-  // Its reason (digFailureMessage) already says that nothing was used.
-  if (isDig && digPlaceGone(run.terminal_reason)) return null;
   if (sayNothingTaken(run.terminal_reason, quotaUntouched(run))) return isDig ? "v4.digFailed.nothingTaken" : "v4.debate.failedNothingTaken";
   if (!isDig && saySomeUsed(run.terminal_reason, quotaSomeUsed(run))) return "v4.debate.failedSomeTaken";
   return null;
@@ -123,7 +125,8 @@ export function digFailureMessage(reason: string | null | undefined, catalog: Me
   if (isOneCompanyAtPickup(reason)) return t(catalog, "v4.digFailed.reason.oneCompanyAtPickup");
   // The public debate it was pressed on was hidden or taken back while it waited: what the page answers a dig pressed there now, never
   // "something went wrong on our side".
-  if (digPlaceGone(reason)) return t(catalog, "v4.public.refusal.notFound");
+  const placeGone = DIG_PLACE_GONE.get(reason?.trim() ?? "");
+  if (placeGone !== undefined) return t(catalog, placeGone);
   const kind = runFailureKind(reason);
   if (keepsFailing && kind === "MODELS_UNAVAILABLE") return t(catalog, "v4.digFailed.unavailableKeepsFailing");
   return t(catalog, `v4.digFailed.reason.${kind}`);

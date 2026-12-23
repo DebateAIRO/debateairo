@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import * as fixture from "../../apps/ui/lib/v3/storyFixture.js";
+import { publicDigCauseKey } from "../../apps/ui/lib/v4/digPageChange.js";
 import { digTargetQuestions } from "../../apps/ui/lib/v4/askText.js";
 import { digRetryOf, rebuildDigTarget, retryPending, sameDig } from "../../apps/ui/lib/v4/digRetry.js";
 import { rememberSentDig, sentDigOf } from "../../apps/ui/lib/v4/useSentDigs.js";
@@ -111,10 +112,13 @@ describe("the failed page (wait-f11, map-f30)", () => {
   });
 
   it("a dig whose public debate was hidden or taken back while it waited reads as the page's own refusal, never as a fault of ours", () => {
-    for (const code of ["PUBLIC_DIG_UNDER_REVIEW", "PUBLIC_DIG_NOT_PUBLIC", "PUBLIC_DIG_PARENT_GONE"]) {
-      expect(digFailureMessage(`RUN_SETUP_FAILED:${code}`, CATALOG), code).toBe(CATALOG["v4.public.refusal.notFound"]);
-      // That sentence says nothing was used, so no second line does.
-      expect(failedQuotaKey(failedRun({ quota_used: "NONE" }, `RUN_SETUP_FAILED:${code}`), true), code).toBeNull();
+    for (const cause of ["PUBLIC_DIG_UNDER_REVIEW", "PUBLIC_DIG_NOT_PUBLIC", "PUBLIC_DIG_PARENT_GONE"] as const) {
+      const said = CATALOG[publicDigCauseKey(cause)]!;
+      expect(digFailureMessage(`RUN_SETUP_FAILED:${cause}`, CATALOG), cause).toBe(said);
+      expect(digFailureMessage(`RUN_SETUP_FAILED:${cause}`, CATALOG, true), cause).toBe(said);
+      // That sentence does not speak of the quota, so the shared line does, only where the server says nothing was used.
+      expect(failedQuotaKey(failedRun({ quota_used: "NONE" }, `RUN_SETUP_FAILED:${cause}`), true), cause).toBe("v4.digFailed.nothingTaken");
+      expect(failedQuotaKey(failedRun({}, `RUN_SETUP_FAILED:${cause}`), true), cause).toBeNull();
     }
     expect(digFailureMessage("RUN_SETUP_FAILED:PUBLIC_DIG_SOMETHING_ELSE", CATALOG)).toBe(CATALOG["v4.digFailed.reason.NOT_STARTED"]);
   });
