@@ -5564,8 +5564,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       const suggestions = await storedSuggestionsOfPublicDig(publicAdmission.picks, ownParent === undefined ? { pageSuggestions: debate.suggestions }
         : { ownSuggestionText: (suggestionId) => digSuggestionText(owner.ownerRef, ownParent.parent_run_id, suggestionId) });
       const cards = publicAdmission.card === undefined ? [] : cardsOfDig(publicAdmission.card);
-      // A linked card is sent as a pick on the card itself, under its place: its words are then the page's, as admission read them.
-      const cardWordsOf = (pick: DigPick): string | undefined => cards.length < 2 || pick.suggestion_id !== pick.place ? undefined
+      // A linked card is sent as a pick on the card itself, its id the card's place with the sign an id may not hold (":") written "-": its
+      // words are then the page's, as admission read them.
+      const cardWordsOf = (pick: DigPick): string | undefined => cards.length < 2 || pick.suggestion_id !== pick.place.replaceAll(":", "-") ? undefined
         : cards.find((card) => card.place === pick.place)?.text;
       const storedSuggestions = suggestions.map((suggestion, at) => cardWordsOf(publicAdmission.picks[at]!) ?? suggestion);
       const asStored = (pick: DigPick, at: number): boolean => pickAsStored(pick, storedSuggestions[at] ?? null);

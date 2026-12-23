@@ -1633,8 +1633,8 @@ describe("a dig on a card under the main question, through the asks route", () =
       const owners = publicChangesRoute([ana]);
       expect((await pageRead(route, debate.ref)).json()).toMatchObject({ held_cards: [], cards_link: true });
       // Named in the other order: the path is named by the cards' own order, not by the person's clicks.
-      const answer = await ask(eve, askCards(debate.ref, ["o:0", "w"], { picks: [{ kind: "UNDOCUMENTED", suggestion_id: "w", place: "w", text: CHANGE_TEXT },
-        { kind: "UNDOCUMENTED", suggestion_id: "o:0", place: "o:0", text: OBJECTION }] }));
+      const answer = await ask(eve, askCards(debate.ref, ["o:0", "w"], { picks: [{ kind: "HELPS_MAIN_QUESTION", suggestion_id: "w", place: "w", text: CHANGE_TEXT },
+        { kind: "HELPS_MAIN_QUESTION", suggestion_id: "o-0", place: "o:0", text: OBJECTION }] }));
       expect(answer.statusCode, answer.body).toBe(202);
       expect(answer.json().public_dig_not_joined).toBeUndefined();
       const run = answer.json().run_ref as string;
