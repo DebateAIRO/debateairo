@@ -48,8 +48,8 @@ import { answerForOutcome, withoutAlternative, type AskQuestionCheck } from "./q
 import { askTextGoesPublic } from "./question-check/public-text.js";
 import { questionCheckFirstPart } from "./question-check/verdict.js";
 import {
-  digBriefLinesOf, digBriefSlotLinesOf, eitherProven, isServersDigQuestion, pageSuggestionsByIdOf, pickAsStored, provenTextsOf, publicDigStartDecision,
-  questionLineTypedPart, storedSuggestionsOfPublicDig, stringsOf, suggestionTextsOf, typedTextsOfPublicDig
+  digBriefLinesOf, digBriefSlotLinesOf, eitherProven, isServersDigQuestion, linkedCardWordsOf, pageSuggestionsByIdOf, pickAsStored, provenTextsOf,
+  publicDigStartDecision, questionLineTypedPart, storedSuggestionsOfPublicDig, stringsOf, suggestionTextsOf, typedTextsOfPublicDig
 } from "./question-check/typed-texts.js";
 import { loadShippedDigFraming, shippedDigFraming } from "./question-check/dig-framing.js";
 import { questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
@@ -5565,11 +5565,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       const suggestions = await storedSuggestionsOfPublicDig(publicAdmission.picks, ownParent === undefined ? { pageSuggestions: debate.suggestions }
         : { ownSuggestionText: (suggestionId) => digSuggestionText(owner.ownerRef, ownParent.parent_run_id, suggestionId) });
       const cards = publicAdmission.card === undefined ? [] : cardsOfDig(publicAdmission.card);
-      // A linked card is sent as a pick on the card itself, its id the card's place with the sign an id may not hold (":") written "-": its
-      // words are then the page's, as admission read them.
-      const cardWordsOf = (pick: DigPick): string | undefined => cards.length < 2 || pick.suggestion_id !== pick.place.replaceAll(":", "-") ? undefined
-        : cards.find((card) => card.place === pick.place)?.text;
-      const storedSuggestions = suggestions.map((suggestion, at) => cardWordsOf(publicAdmission.picks[at]!) ?? suggestion);
+      const storedSuggestions = suggestions.map((suggestion, at) => linkedCardWordsOf(publicAdmission.picks[at]!, cards) ?? suggestion);
       const asStored = (pick: DigPick, at: number): boolean => pickAsStored(pick, storedSuggestions[at] ?? null);
       const paths = ask.start_paths === undefined ? null : start?.verified?.paths ?? null;
       // The dig's question line: the lines the server can prove are not the person's go as context (the brief it signed for this person,
