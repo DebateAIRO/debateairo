@@ -5,8 +5,8 @@
 // run is compared before and after, so whatever is stored about a dig (its link, its picks, its place on a public debate or on a private copy,
 // the copy of the page its AIs read, the small charges made before it started, its email tick) is proven to be there untouched. Also: the
 // upload undone before the start and after it; two processes at once; a choice or the dig's AIs gone; a public debate hidden or taken back
-// while the dig waited; what an open page is told of a start and of a closed dig (0276's marks); who may call what. People, debates and
-// digs are made up; no AI is asked anything.
+// while the dig waited; what an open page is told of a start and of a closed dig (0276's marks); what becomes of the calls made before Start
+// (0277's rule); who may call what. People, debates and digs are made up; no AI is asked anything.
 import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -16,7 +16,8 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PostgresAskApplication } from "@debateai/api";
-import { costEnvelopeDay, withSpendDecisionLock, type PersonWindow } from "@debateai/budget";
+import { WorkItemRepository } from "@debateai/battery";
+import { costEnvelopeDay, preStartSpendRef, recordPreStartCharge, withSpendDecisionLock, type PersonWindow } from "@debateai/budget";
 import { PLAN_TIER_ROSTERS, PublicDebateSchema, type AskRequest, type PathId, type Session } from "@debateai/contract";
 import {
   ContentCipher, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, loadKek
@@ -28,6 +29,8 @@ import {
 import { debateShapePolicyStartValues, debateShapeStartStepStartValues, parseDebateShapePolicy } from "@debateai/register";
 import { DEBATE_ROLES } from "@debateai/kernel";
 import { PostgresAskAdmissionGate } from "../../apps/api/src/release-state.js";
+import { ASK_CLARIFY_SPEND_REF } from "../../apps/api/src/ask-clarify.js";
+import { RUN_STOP_CODES_NOT_OURS } from "../../apps/api/src/failed-tasks.js";
 import { PostgresLiveMarksRepository } from "../../apps/api/src/live/marks.js";
 import { postgresRunnerRetirementStore } from "../../apps/runner/src/runner-retirement.js";
 import { PostgresHeldCopyRepository } from "../../packages/db/src/held-copy.js";
@@ -742,6 +745,140 @@ describe("0279: what an open page is told of it", () => {
     const waiting = await marksOf(bo, run);
     expect(await one<string>("SELECT identity.record_run_handover($1,$2,17) AS value", [run, NEW])).toBe("MOVED");
     expect(await marksOf(bo, run)).toEqual(waiting);
+  }, 300_000);
+});
+
+/** One question's calls before Start, by the product's own writers: a clarifying question or a dig's brief, and a path list. */
+const [SMALL_CALL, PATH_LIST] = [22, 33];
+async function askedBeforeStart(who: StoryEncryptedOwner): Promise<string> {
+  const tryRef = randomBytes(32).toString("hex");
+  const chargedOn = new Date().toISOString().slice(0, 10);
+  expect((await pools.system.query<{ outcome: string }>("SELECT identity.record_ask_clarify_try_charge($1,$2,NULL,NULL,$3,$4::date,$5,7,9,$6) AS outcome",
+    [randomUUID(), who.ownerRef, ASK_CLARIFY_SPEND_REF, chargedOn, SMALL_CALL, tryRef])).rows[0]!.outcome).toBe("RECORDED");
+  await recordPreStartCharge(pools.system, { spendId: randomUUID(), ownerRef: who.ownerRef, grant: null, kind: "LIST",
+    providerRef: preStartSpendRef("LIST", "deepinfra", "zai-org/GLM-5.3-Flash"), chargedOn, chargeMicros: PATH_LIST, inputTokens: 7, outputTokens: 9, tryRef });
+  return tryRef;
+}
+const given = (who: StoryEncryptedOwner, tryRef: string, run: string) => inside(who, async () =>
+  (await pools.runtime.query<{ given: number }>("SELECT identity.link_before_start_calls($1,$2,$3) AS given", [who.ownerRef, tryRef, run])).rows[0]!.given);
+/** What the person is told: how much of their quota the calls before Start took, and whether this run took any. */
+const beforeStart = (who: StoryEncryptedOwner, run: string) => inside(who, async () => {
+  const read = (await pools.runtime.query<{ spent: string; quota: string }>(`SELECT identity.read_before_start_spent($1,now()-interval '1 hour',now()+interval '1 hour')::text AS spent,
+    identity.read_run_quota_used_v2($1,$2) AS quota`, [who.ownerRef, run])).rows[0]!;
+  return [Number(read.spent), read.quota];
+});
+const [COUNTED, GIVEN_BACK] = [[SMALL_CALL + PATH_LIST, "SOME"], [0, "NONE"]];
+const finish = (run: string) => seeded([["UPDATE core.work_item SET state='DONE', claimed_by=NULL, claim_deadline=NULL WHERE run_id=$1", [run]]]);
+
+describe("0279: the calls made before Start, through a hand-over (0277's rule)", () => {
+  /** Each kind of work asked, its calls given to it, through the upload to its start in the new release; they count at every point. */
+  async function handedOver(kinds: ReadonlyArray<"debate" | "private" | "public" | "copy">) {
+    const page = await publishedDebate(await account());
+    const work: Array<Readonly<{ who: StoryEncryptedOwner; run: string; tryRef: string }>> = [];
+    for (const kind of kinds) {
+      const who = await account();
+      const tryRef = await askedBeforeStart(who);
+      const run = kind === "debate" ? await pressed(OLD, who) : kind === "private" ? await privateDig(OLD, who)
+        : kind === "public" ? await publicDig(OLD, who, page) : await copyDig(OLD, who, page);
+      expect(await given(who, tryRef, run)).toBe(2);
+      expect(await beforeStart(who, run)).toEqual(COUNTED);
+      work.push({ who, run, tryRef });
+    }
+    await switchTo(NEW, OLD);
+    for (const { who, run } of work) expect(await beforeStart(who, run)).toEqual(COUNTED);
+    monthSpent = false;
+    minuteLater();
+    await expect(api(NEW).wakeWaitingRuns()).resolves.toMatchObject({ started: kinds.length, failed: 0 });
+    for (const { who, run, tryRef } of work) {
+      expect([await releaseNow(run), await one<number>("SELECT count(*)::int AS value FROM core.run_line($1)", [run])]).toEqual([NEW, 1]);
+      expect(await beforeStart(who, run)).toEqual(COUNTED);
+      // The link asked again after the hand-over gives nothing a second time: the calls are this run's already.
+      expect(await given(who, tryRef, run)).toBe(0);
+    }
+    return work;
+  }
+
+  it("set aside by us after the start: they come back once, and stay back through the person's Continue in the older release and to the end", async () => {
+    const work = await handedOver(["debate", "private", "public", "copy"]);
+    await switchTo(OLD, NEW);
+    expect(await postgresRunnerRetirementStore(runner, { releaseKey: NEW, workerId: "handover-test" }).setAsideOpenWork(NEW, "BACKSTOP")).toBe(4);
+    for (const { who, run, tryRef } of work) {
+      expect(await beforeStart(who, run)).toEqual(GIVEN_BACK);
+      expect(await given(who, tryRef, run)).toBe(0);
+      expect(await inside(who, () => new PostgresDigModelRepository(pools.runtime).continueFailedRun(who.ownerRef, run, OLD, 16))).toBe("RECORDED");
+      expect([await releaseNow(run), await rows("identity.run_handover", "run_id", run)]).toEqual([OLD, 2]);
+      expect(await beforeStart(who, run)).toEqual(GIVEN_BACK);
+      await finish(run);
+      expect(await beforeStart(who, run)).toEqual(GIVEN_BACK);
+    }
+  }, 300_000);
+
+  it("finished in the new release: they stay counted", async () => {
+    for (const { who, run } of await handedOver(["debate", "private", "public", "copy"])) {
+      await finish(run);
+      expect(await beforeStart(who, run)).toEqual(COUNTED);
+    }
+  }, 300_000);
+
+  it("stopped on our side in the new release: counted while it can still continue, back once when it is ended", async () => {
+    const reason = "RUNNER_EXECUTION_FAILED:PROVIDER_PAGE_TEXT_UNPLACED";
+    const failure = { code: "PROVIDER_PAGE_TEXT_UNPLACED", step: "ARGUING", pathRef: "b1", callSiteKey: "JUDGE", place: ["packages/providers/src/sent-form.ts:10 unplaced"], refusedPromptId: null };
+    const items = new WorkItemRepository(runner, { releaseKey: NEW, workerId: "handover-test" });
+    for (const { who, run } of await handedOver(["debate", "private"])) {
+      const workItemId = await one<string>("SELECT work_item_id AS value FROM core.work_item WHERE run_id=$1", [run]);
+      // The start, then the person's two Continues, each stopped on our side: the third time it is with the team.
+      for (let stop = 0; stop < 3; stop += 1) {
+        if (stop > 0) expect(await inside(who, () => new PostgresDigModelRepository(pools.runtime).continueFailedRun(who.ownerRef, run, null, null))).toBe("RECORDED");
+        await seeded([["UPDATE core.work_item SET state='CLAIMED', claimed_by='handover-test', claim_deadline=clock_timestamp()+interval '5 minutes' WHERE run_id=$1", [run]]]);
+        expect(await items.recordTerminalFailure({ runId: run, workItemId, reason, failure } as never)).toBe(true);
+        expect(await beforeStart(who, run)).toEqual(COUNTED);
+      }
+      expect((await one<{ outcome: string }>("SELECT core.end_failed_run_internal($1,$2,$3,'WAITED_A_YEAR','YEAR',NULL,NULL) AS value", [run, reason, RUN_STOP_CODES_NOT_OURS])).outcome).toBe("ENDED");
+      expect(await beforeStart(who, run)).toEqual(GIVEN_BACK);
+    }
+  }, 300_000);
+
+  it("a waiting dig closed when its turn comes in the new release: they come back", async () => {
+    const [ana, bo, cy] = [await account(), await account(), await account()];
+    const page = await publishedDebate(ana);
+    const work: Array<readonly [StoryEncryptedOwner, string]> = [];
+    for (const [who, press] of [[bo, () => publicDig(OLD, bo, page)], [cy, () => privateDig(OLD, cy)]] as const) {
+      const tryRef = await askedBeforeStart(who);
+      const run = await press();
+      expect(await given(who, tryRef, run)).toBe(2);
+      work.push([who, run]);
+    }
+    await takeBack(page);
+    await seeded([["UPDATE core.run SET discovered_panel=(SELECT jsonb_agg(m || jsonb_build_object('model_id', 'gone:' || (m->>'model_id'))) FROM jsonb_array_elements(discovered_panel) m) WHERE run_id=$1", [work[1]![1]]]]);
+    await switchTo(NEW, OLD);
+    for (const [who, run] of work) expect(await beforeStart(who, run)).toEqual(COUNTED);
+    monthSpent = false;
+    minuteLater();
+    await expect(api(NEW).wakeWaitingRuns()).resolves.toMatchObject({ started: 0, failed: 2 });
+    for (const [who, run] of work) expect(await beforeStart(who, run)).toEqual(GIVEN_BACK);
+  }, 300_000);
+
+  it("a debate asked again as a new run, because its AIs are gone: they follow it, counted when it finishes and back when it is set aside", async () => {
+    for (const end of ["finished", "set aside"] as const) {
+      const bo = await account();
+      const tryRef = await askedBeforeStart(bo);
+      const run = await pressed(OLD, bo);
+      expect(await given(bo, tryRef, run)).toBe(2);
+      await seeded([["UPDATE core.run SET discovered_panel=(SELECT jsonb_agg(m || jsonb_build_object('model_id', 'gone:' || (m->>'model_id'))) FROM jsonb_array_elements(discovered_panel) m) WHERE run_id=$1", [run]]]);
+      await switchTo(NEW, OLD);
+      monthSpent = false;
+      minuteLater();
+      await expect(api(NEW).wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
+      const next = await one<string>("SELECT new_run_id AS value FROM core.run_supersession WHERE old_run_id=$1", [run]);
+      expect(await rows("identity.run_handover", "run_id", run)).toBe(0);
+      expect(await beforeStart(bo, next)).toEqual(COUNTED);
+      if (end === "finished") await finish(next);
+      await switchTo(OLD, NEW);
+      expect(await postgresRunnerRetirementStore(runner, { releaseKey: NEW, workerId: "handover-test" }).setAsideOpenWork(NEW, "BACKSTOP")).toBe(end === "finished" ? 0 : 1);
+      expect(await beforeStart(bo, next)).toEqual(end === "finished" ? COUNTED : GIVEN_BACK);
+      monthSpent = true;
+      minuteLater();
+    }
   }, 300_000);
 });
 
