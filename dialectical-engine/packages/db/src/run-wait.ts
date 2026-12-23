@@ -137,6 +137,20 @@ const PERSON_BLOCK_MAY_HAVE_LIFTED = `(line.person_recheck_at <= $1
       AND (event.recorded_at > line.reason_recorded_at OR event.effective_at > line.reason_at)
   ))`;
 
+/**
+ * Migration 0279: what became of a waiting dig's place while it waited. OPEN: it may start (a private dig always is; its own debate takes
+ * it along when it is deleted). UNDER_REVIEW: the team hid the public debate, now or since put back. NOT_PUBLIC: the public debate was
+ * deleted or taken back, or the person's private copy of it is closed for good or deleted. PARENT_GONE: a review hid what a dig on a
+ * private copy stands on.
+ */
+export type WaitingDigPlace = "OPEN" | "UNDER_REVIEW" | "NOT_PUBLIC" | "PARENT_GONE";
+
+/** Migration 0279's start of a waiting run in the current release: STARTED, or nothing was written. */
+export type WaitingStartInRelease = "STARTED" | "NOT_WAITING" | "NOT_CURRENT" | "VERSION_NOT_PASSED" | "VERSION_FIXED";
+
+const WAITING_DIG_PLACES: ReadonlySet<unknown> = new Set(["OPEN", "UNDER_REVIEW", "NOT_PUBLIC", "PARENT_GONE"]);
+const WAITING_STARTS: ReadonlySet<unknown> = new Set(["STARTED", "NOT_WAITING", "NOT_CURRENT", "VERSION_NOT_PASSED", "VERSION_FIXED"]);
+
 function validInstant(value: unknown): value is Date {
   return value instanceof Date && !Number.isNaN(value.getTime());
 }
@@ -173,6 +187,28 @@ export class RunWaitRepository {
   /** The waker started it, in the same locked transaction as its hold. */
   async markStarted(client: Pick<PoolClient, "query">, runId: string, at: Date): Promise<void> {
     await client.query("INSERT INTO core.run_wait_start (run_id, started_at) VALUES ($1, $2)", [runId, at]);
+  }
+
+  /**
+   * Migration 0279: the waker starts a run another release admitted, on the same run: its move to `toReleaseKey` (0143's record) and its
+   * start in line are one statement, both or neither, in the locked transaction that opens its hold and queues its first job.
+   */
+  async startInRelease(client: Pick<PoolClient, "query">, input: Readonly<{
+    runId: string; at: Date; toReleaseKey: string; toRegisterVersion: number;
+  }>): Promise<WaitingStartInRelease> {
+    const outcome = (await client.query<{ outcome: unknown }>(
+      "SELECT identity.start_waiting_run_in_release($1,$2,$3,$4) AS outcome",
+      [input.runId, input.at, input.toReleaseKey, input.toRegisterVersion]
+    )).rows[0]?.outcome;
+    if (!WAITING_STARTS.has(outcome)) throw new TypeError("RUN_WAIT_START_OUTCOME_INVALID");
+    return outcome as WaitingStartInRelease;
+  }
+
+  /** Migration 0279: a waiting dig's place, now; null for a run that is no dig. */
+  async readWaitingDig(executor: Pick<PoolClient, "query">, runId: string): Promise<WaitingDigPlace | null> {
+    const place = (await executor.query<{ place: unknown }>("SELECT identity.read_waiting_dig($1) AS place", [runId])).rows[0]?.place ?? null;
+    if (place !== null && !WAITING_DIG_PLACES.has(place)) throw new TypeError("RUN_WAIT_DIG_PLACE_INVALID");
+    return place as WaitingDigPlace | null;
   }
 
   async isWaiting(executor: Pick<PoolClient, "query">, runId: string): Promise<boolean> {
