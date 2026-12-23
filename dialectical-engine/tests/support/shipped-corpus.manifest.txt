@@ -1162,6 +1162,7 @@ apps/ui/lib/legal/zh/termsOfService.ts
 apps/ui/lib/lateWorkApi.ts
 apps/ui/lib/legalDocument.ts
 apps/ui/lib/lensBranchRendering.test.mjs
+apps/ui/lib/loadPageAnew.ts
 apps/ui/lib/lockoutRisk.ts
 apps/ui/lib/makerIdentity.ts
 apps/ui/lib/mfaEnrollment.ts
@@ -1172,6 +1173,8 @@ apps/ui/lib/models.ts
 apps/ui/lib/navigationPending.ts
 apps/ui/lib/observability/suspiciousScoring.ts
 apps/ui/lib/otherAccountSign.ts
+apps/ui/lib/pageAccount.ts
+apps/ui/lib/pageOffDocument.ts
 apps/ui/lib/passkeyFirstSignIn.ts
 apps/ui/lib/passkeyNames.ts
 apps/ui/lib/phoneCompletionDraft.ts
@@ -1231,6 +1234,7 @@ apps/ui/lib/sessionProxy.test.mjs
 apps/ui/lib/settingsNav.ts
 apps/ui/lib/signInAgain.ts
 apps/ui/lib/signInEnded.ts
+apps/ui/lib/signInMoment.ts
 apps/ui/lib/signInWayBack.ts
 apps/ui/lib/sixDigitCode.ts
 apps/ui/lib/socialStepUpHandoff.ts

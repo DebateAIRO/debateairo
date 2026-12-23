@@ -13,6 +13,7 @@
  * goes out through the real client, so no caller can tell the two apart except by the wait.
  */
 import { ContractHttpError, type ContractClient } from "@debateai/contract";
+import { noteSessionAnswer, pageLoaded, sendAsThisPage, sessionNamed, throughPageDoor } from "./pageAccount.js";
 import { clientPartNow, fetchClientPart, fetchClientPartForPage, type ClientPart } from "./contractClientLate.js";
 import { noteReleaseHeader, withNewerVersionWatch } from "./v3/releaseWatch.js";
 
@@ -102,6 +103,7 @@ export async function forgetEndedSession(path: string, response: Response, heldB
     return;
   }
   if (code !== "SESSION_REQUIRED" || heldSessionCookie() !== heldBefore) return;
+  if (path === "/v1/session") sessionNamed(heldBefore, null);
   document.cookie = `${CSRF_COOKIE_NAME}=; Path=/; Max-Age=0; Secure; SameSite=Lax`;
 }
 
@@ -154,7 +156,8 @@ export function createRecoveryFetch(apiBase: string = API_BASE, fetchImplementat
         headers: { "content-type": "application/json" }
       }));
     }
-    return (fetchImplementation ?? fetch)(input, init);
+    const send = fetchImplementation ?? fetch;
+    return typeof input === "string" ? throughPageDoor(send)(input, init) : send(input, init);
   }) as typeof fetch;
 }
 
@@ -178,6 +181,8 @@ function sessionRequiredResponse(): Response {
  * under rewriting, so it is refused loudly instead of forwarded wrong.
  * Side-by-side spec §7 (plan C13): every answer's x-debateai-release is read,
  * so a page built by an older release learns that a newer one is out.
+ *
+ * Every request goes through the page's one door (lib/pageAccount.ts): none leaves while another account is signed in.
  */
 export function createSameOriginFetch(
   apiBase: string,
@@ -194,15 +199,29 @@ export function createSameOriginFetch(
     if ((init?.method ?? "GET").toUpperCase() === "GET" && SESSION_ONLY_READS.has(contractUrl.pathname) && holdsNoSession()) {
       return Promise.resolve(sessionRequiredResponse());
     }
-    const heldBefore = heldSessionCookie();
-    return fetchImplementation(`${sameOriginApiPath}${contractUrl.pathname}${contractUrl.search}`, init)
-      .then(async (response) => {
-        noteReleaseHeader(response.headers.get("x-debateai-release"));
-        // Before the caller sees the refusal, so whatever it does next already finds no session here.
-        await forgetEndedSession(contractUrl.pathname, response, heldBefore);
-        return response;
-      });
+    const send = (path: string, given: RequestInit | undefined): Promise<Response> => {
+      const heldBefore = heldSessionCookie();
+      return fetchImplementation(`${sameOriginApiPath}${path}`, given)
+        .then(async (response) => {
+          noteReleaseHeader(response.headers.get("x-debateai-release"));
+          // Before the caller sees the refusal, so whatever it does next already finds no session here.
+          await forgetEndedSession(contractUrl.pathname, response, heldBefore);
+          // Every answer that names who is signed in tells the page's door too, so it seldom has to ask for itself.
+          if (contractUrl.pathname === "/v1/session") await noteSessionAnswer(heldBefore, response);
+          return response;
+        });
+    };
+    return sendAsThisPage(contractUrl.pathname, () => readSessionThrough(fetchImplementation, sameOriginApiPath),
+      () => send(`${contractUrl.pathname}${contractUrl.search}`, init));
   }) as typeof fetch;
+}
+
+/** Asks who is signed in, in the shape the client's own read has, so that one on its way is shared (`shareInFlightGets`). */
+async function readSessionThrough(fetchImplementation: typeof fetch, base: string): Promise<Response> {
+  const heldBefore = heldSessionCookie();
+  const response = await fetchImplementation(`${base}/v1/session`, { headers: new Headers(), cache: "no-store", credentials: "same-origin" });
+  await forgetEndedSession("/v1/session", response, heldBefore);
+  return response;
 }
 
 /** The request settings a shared read may carry; a request with any other setting is always sent on its own. */
@@ -331,6 +350,7 @@ export function createBrowserContractClient(
 }
 
 export const contractClient: ContractClient = createBrowserContractClient();
+if (typeof document !== "undefined") pageLoaded(heldSessionCookie, window.location.pathname);
 
 /** Reads only non-HttpOnly CSRF cookies; duplicates or malformed members grant no header. */
 export function readBrowserCsrfCookie(

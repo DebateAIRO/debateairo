@@ -1,0 +1,352 @@
+// @vitest-environment jsdom
+
+import { createContractClient } from "@debateai/contract";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createRecoveryFetch, createSameOriginFetch } from "../../apps/ui/lib/contractClient.js";
+import { accountOfPage, noteSessionAnswer, pageLoaded, pageMustLoadAnew, pageOwnerIsOpen, pageTakenOver, sendAsThisPage, sessionNamed, throughPageDoor } from "../../apps/ui/lib/pageAccount.js";
+
+/*
+ * Whose an open page is, and the one door every request of it goes through (apps/ui/lib/pageAccount.ts). The browser below holds one session
+ * cookie at a time, each session with a value of its own, and the stand-in server answers "who is signed in" by it.
+ */
+const ANA = "owner:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const MARIA = "owner:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+let cookie: string | null = null;
+let accounts: Record<string, string> = {};
+/** The server says these sessions are over. */
+let over: Set<string>;
+let down = false;
+let asked = 0;
+let sent: string[] = [];
+
+const who = vi.fn(async (): Promise<Response> => {
+  asked += 1;
+  const held = cookie;
+  await Promise.resolve();
+  if (down) throw new TypeError("Failed to fetch");
+  return held === null || over.has(held) ? Response.json({ error: "SESSION_REQUIRED" }, { status: 401 }) : Response.json({ asker_id: accounts[held] });
+});
+const ask = async (path = "/v1/runs"): Promise<number | "NETWORK"> => {
+  try {
+    return (await sendAsThisPage(path, who, async () => { sent.push(`${path} as ${cookie === null ? "nobody" : accounts[cookie]}`); return new Response(null, { status: 204 }); })).status;
+  } catch {
+    return "NETWORK";
+  }
+};
+const signIn = (account: string, value = `${account}-${Object.keys(accounts).length}`): string => { cookie = value; accounts[value] = account; return value; };
+const open = (path = "/debates/1"): void => pageLoaded(() => cookie, path);
+
+beforeEach(() => {
+  accounts = {};
+  over = new Set();
+  down = false;
+  asked = 0;
+  sent = [];
+  cookie = null;
+  who.mockClear();
+});
+
+describe("a page opened by somebody signed in", () => {
+  beforeEach(() => { sessionNamed(signIn(ANA), ANA); open(); sessionNamed(cookie, ANA); });
+
+  it("sends at once and asks nobody while the session is the one it was opened with", async () => {
+    expect(await ask()).toBe(204);
+    expect(asked).toBe(0);
+    expect(accountOfPage()).toBe(ANA);
+  });
+
+  it("another account signs in: nothing leaves, and it reads as an ended sign-in", async () => {
+    signIn(MARIA);
+    for (const path of ["/v1/asks", "/v1/runs", "/v1/support/conversations"]) expect(await ask(path), path).toBe(401);
+    expect(sent).toEqual([]);
+    // One question to the server is enough for this session.
+    expect(asked).toBe(1);
+    expect(accountOfPage()).toBe(ANA);
+  });
+
+  it("its refusal is the one the API gives to an ended sign-in", async () => {
+    signIn(MARIA);
+    const answer = await sendAsThisPage("/v1/runs", who, async () => new Response(null));
+    expect([answer.status, await answer.json()]).toEqual([401, { error: "SESSION_REQUIRED" }]);
+  });
+
+  it("the same account with a new session: asked once, then everything goes", async () => {
+    signIn(ANA);
+    expect([await ask(), await ask()]).toEqual([204, 204]);
+    expect(asked).toBe(1);
+    signIn(ANA);
+    expect(await ask()).toBe(204);
+    expect(asked).toBe(2);
+  });
+
+  it("another account, then the page's own again: the page goes on", async () => {
+    signIn(MARIA);
+    expect(await ask()).toBe(401);
+    signIn(ANA);
+    expect(await ask()).toBe(204);
+    expect(sent).toEqual([`/v1/runs as ${ANA}`]);
+  });
+
+  it("many at once ask the server once", async () => {
+    signIn(MARIA);
+    expect(await Promise.all([ask(), ask(), ask(), ask()])).toEqual([401, 401, 401, 401]);
+    expect(asked).toBe(1);
+    expect(sent).toEqual([]);
+  });
+
+  it("who is signed in cannot be read: the request fails as a lost connection does and nothing leaves; later it is asked again", async () => {
+    signIn(MARIA);
+    down = true;
+    expect(await ask()).toBe("NETWORK");
+    down = false;
+    expect(await ask()).toBe(401);
+    expect(sent).toEqual([]);
+  });
+
+  it("another account signs in while the server is being asked about the first: neither answer lets the request go", async () => {
+    signIn(ANA);
+    who.mockImplementationOnce(async () => { const named = accounts[cookie!]; signIn(MARIA); return Response.json({ asker_id: named }); });
+    expect(await ask()).toBe(401);
+    expect(sent).toEqual([]);
+  });
+
+  it("a session that keeps changing under the question sends nothing", async () => {
+    signIn(ANA);
+    for (let i = 0; i < 3; i += 1) who.mockImplementationOnce(async () => { signIn(i === 2 ? MARIA : ANA); return Response.json({ asker_id: ANA }); });
+    expect(await ask()).toBe(401);
+    expect(sent).toEqual([]);
+  });
+
+  it("the page's own person gets yet another session while the server is being asked: asked again, and the request goes", async () => {
+    signIn(ANA);
+    who.mockImplementationOnce(async () => { signIn(ANA); return Response.json({ asker_id: ANA }); });
+    expect(await ask()).toBe(204);
+    expect(sent).toEqual([`/v1/runs as ${ANA}`]);
+  });
+
+  it("the server cannot say for a moment (503): a lost connection, not a sign-out", async () => {
+    signIn(ANA);
+    who.mockImplementationOnce(async () => new Response(null, { status: 503 }));
+    expect(await ask()).toBe("NETWORK");
+    expect(sent).toEqual([]);
+    expect(await ask()).toBe(204);
+  });
+
+  it("nobody signed in any more: the request goes to the API, which refuses it", async () => {
+    cookie = null;
+    expect(await ask()).toBe(204);
+    expect(sent).toEqual(["/v1/runs as nobody"]);
+  });
+
+  it("the new session is over by the server's word, with its cookie still there: nothing leaves", async () => {
+    over.add(signIn(MARIA));
+    expect(await ask()).toBe(401);
+    expect(sent).toEqual([]);
+  });
+
+  it("an answer that arrives after the session changed names nobody", async () => {
+    const first = cookie!;
+    signIn(MARIA);
+    sessionNamed(first, ANA);
+    expect(await ask()).toBe(401);
+  });
+
+  it("signing in, signing out and asking who is signed in always reach the server; nothing beside them does", async () => {
+    signIn(MARIA);
+    for (const path of ["/v1/session", "/v1/auth/login", "/v1/auth/login/mfa", "/v1/auth/passkeys/login/options", "/v1/auth/passkeys/login/complete", "/v1/auth/logout"]) {
+      expect(await ask(path), path).toBe(204);
+    }
+    for (const path of ["/v1/sessions", "/v1/auth/logout-all", "/v1/auth/step-up", "/v1/auth/passkeys/register/options", "/v1/auth/account-email", "/v1/auth/loginx"]) {
+      expect(await ask(path), path).toBe(401);
+    }
+  });
+});
+
+describe("a page whose person was never named", () => {
+  it("goes on with its own session, and learns the person when the server says", async () => {
+    signIn(ANA);
+    open();
+    expect(pageOwnerIsOpen()).toBe(true);
+    expect(await ask()).toBe(204);
+    sessionNamed(cookie, ANA);
+    expect([accountOfPage(), pageOwnerIsOpen()]).toEqual([ANA, false]);
+  });
+
+  it("an answer that names the next person, asked for while the first was still here, does not make the page theirs", async () => {
+    const first = signIn(ANA);
+    open();
+    signIn(MARIA);
+    await noteSessionAnswer(first, Response.json({ asker_id: MARIA }));
+    expect(accountOfPage()).toBeNull();
+    expect(await ask()).toBe(401);
+  });
+
+  it("another session: nothing leaves whoever it is, for nothing can tell the two apart", async () => {
+    signIn(ANA);
+    open();
+    const next = signIn(MARIA);
+    expect(await ask()).toBe(401);
+    sessionNamed(next, MARIA);
+    expect(accountOfPage()).toBeNull();
+    expect(await ask()).toBe(401);
+    expect(sent).toEqual([]);
+  });
+
+  it("the person read that somebody is signed in and goes on: the page is theirs from then on", async () => {
+    signIn(ANA);
+    open();
+    const next = signIn(MARIA);
+    pageTakenOver("not the cookie held", MARIA);
+    expect(await ask()).toBe(401);
+    pageTakenOver(next, MARIA);
+    expect([await ask(), accountOfPage()]).toEqual([204, MARIA]);
+  });
+
+  it("a page whose person is known is never taken over", async () => {
+    sessionNamed(signIn(ANA), ANA);
+    open();
+    sessionNamed(cookie, ANA);
+    pageTakenOver(signIn(MARIA), MARIA);
+    expect([await ask(), accountOfPage()]).toEqual([401, ANA]);
+  });
+});
+
+describe("a page opened with nobody signed in", () => {
+  it("belongs to the person who then signs in, and to nobody else after", async () => {
+    open();
+    expect(await ask()).toBe(204);
+    sessionNamed(signIn(ANA), ANA);
+    expect([await ask(), accountOfPage()]).toEqual([204, ANA]);
+    signIn(MARIA);
+    expect(await ask()).toBe(401);
+  });
+
+  it("the first request after the sign-in ties it, though nobody has said yet who that is", async () => {
+    open();
+    signIn(ANA);
+    expect(await ask()).toBe(204);
+    signIn(MARIA);
+    expect(await ask()).toBe(401);
+  });
+
+  it("so does a page opened with a session that was over already", async () => {
+    over.add(signIn(ANA));
+    open();
+    sessionNamed(cookie, null);
+    signIn(MARIA);
+    expect(await ask()).toBe(204);
+  });
+});
+
+describe("the pages where one signs in are nobody's", () => {
+  it.each(["/login", "/sign-up", "/social/complete", "/reset-password", "/recover/help", "/recover-authenticator", "/verify-email"])("%s sends whoever is signed in", async (path) => {
+    signIn(ANA);
+    open(path);
+    sessionNamed(cookie, ANA);
+    signIn(MARIA);
+    expect(await ask()).toBe(204);
+  });
+
+  it("also when the server never said who that was", async () => {
+    signIn(ANA);
+    open("/login");
+    signIn(MARIA);
+    expect([await ask(), asked]).toEqual([204, 0]);
+  });
+
+  it("a page whose name only begins alike is somebody's", async () => {
+    signIn(ANA);
+    open("/recovery-codes");
+    signIn(MARIA);
+    expect(await ask()).toBe(401);
+  });
+});
+
+describe("moving to another page without a full load", () => {
+  const read = async (): Promise<string> => { if (down) throw new TypeError("x"); return accounts[cookie!]!; };
+  beforeEach(() => { signIn(ANA); open(); sessionNamed(cookie, ANA); });
+
+  it("the same person: the page stays loaded", async () => {
+    expect(await pageMustLoadAnew("/settings", read)).toBe(false);
+    signIn(ANA);
+    expect(await pageMustLoadAnew("/debates", read)).toBe(false);
+  });
+  it("another person: it is loaded anew, whether or not the server was asked before", async () => {
+    signIn(MARIA);
+    expect(await pageMustLoadAnew("/settings", read)).toBe(true);
+    expect(await pageMustLoadAnew("/debates", read)).toBe(true);
+  });
+  it("not known who: it stays, and still sends nothing", async () => {
+    signIn(MARIA);
+    down = true;
+    expect(await pageMustLoadAnew("/settings", read)).toBe(false);
+    down = false;
+    expect(await ask()).toBe(401);
+  });
+  it("to a page where one signs in: loaded anew, so nothing of the person's stays in it", async () => {
+    expect(await pageMustLoadAnew("/login", read)).toBe(true);
+  });
+  it("from a page where one signs in, by whoever did: it is theirs", async () => {
+    open("/login");
+    signIn(MARIA);
+    expect(await pageMustLoadAnew("/", read)).toBe(false);
+    expect(await ask()).toBe(204);
+    signIn(ANA);
+    expect(await ask()).toBe(401);
+  });
+});
+
+describe("the three ways a page's part can send go through it", () => {
+  const net = vi.fn(async (address: string | URL | Request) => {
+    if (String(address) === "/api/v1/session") return who();
+    sent.push(String(address));
+    return new Response("{}", { status: 200 });
+  });
+  beforeEach(() => { net.mockClear(); signIn(ANA); open(); sessionNamed(cookie, ANA); });
+
+  it.each([
+    ["the client's", () => createSameOriginFetch("/api", net as typeof fetch)("http://contract.invalid/v1/runs", { method: "POST" })],
+    ["a part's own", () => throughPageDoor(net as typeof fetch)("/api/v1/support/availability?x=/v1/session")],
+    ["the recovery pages'", () => createRecoveryFetch("/api", net as typeof fetch)("/api/v1/auth/password-reset/session")]
+  ] as const)("%s: sent for the page's own account, refused here for another", async (_name, send) => {
+    expect((await send()).status).toBe(200);
+    expect(sent).toHaveLength(1);
+    signIn(MARIA);
+    expect((await send()).status).toBe(401);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("every request the client can make: sent for the page's own account, and for another only what signs a person in or out", async () => {
+    // Each member is called with made-up arguments, in a few shapes, until one is sent; the server's answers do not matter here.
+    const id = "11111111-1111-4111-8111-111111111111";
+    const shapes: readonly unknown[][] = [[], [id], [id, id], [id, id, id], [id, {}], [{}], [{}, id], [id, id, {}], ["cookie"], [id, "cookie"], [5, 0], [id, "quick", {}], [id, 1, {}]];
+    const reach = async (): Promise<Map<string, string>> => {
+      const reached = new Map<string, string>();
+      const client = createContractClient("http://contract.invalid", createSameOriginFetch("/api", net as typeof fetch)) as unknown as Record<string, (...given: unknown[]) => Promise<unknown>>;
+      for (const name of Object.keys(client)) {
+        if (typeof client[name] !== "function") continue;
+        for (const shape of shapes) {
+          sent = [];
+          try { await client[name](...shape); } catch { /* an answer it cannot read, or arguments it refuses */ }
+          if (sent.length > 0) { reached.set(name, sent[0]!); break; }
+        }
+      }
+      return reached;
+    };
+    const own = await reach();
+    signIn(MARIA);
+    const others = await reach();
+    expect(own.size).toBeGreaterThan(120);
+    expect([...others.values()].map((address) => address.replace(/^\/api/u, "")).sort()).toMatchInlineSnapshot(`
+      [
+        "/v1/auth/login",
+        "/v1/auth/login",
+        "/v1/auth/login/email-code/complete",
+        "/v1/auth/login/email-code/send",
+        "/v1/auth/logout",
+        "/v1/auth/passkeys/login/complete",
+        "/v1/auth/passkeys/login/options",
+      ]
+    `);
+  });
+});

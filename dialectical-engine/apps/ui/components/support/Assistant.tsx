@@ -6,6 +6,7 @@ import { redactSupportText } from "@debateai/kernel";
 import type { SupportAction } from "@debateai/support-kb/catalog";
 import { resolveSupportActions } from "@debateai/support-kb/navigation";
 import { forgetEndedSession, heldSessionCookie, holdsNoSession } from "../../lib/contractClient.js";
+import { pageFetch } from "../../lib/pageAccount.js";
 import { requestPreferences } from "../../lib/consent.js";
 import { Beam,CardGo,I,State,Tile,type IconName,type TileKind } from "../ui/kit";
 import { ThreadsHost } from "../ui/ThreadsCanvas";
@@ -593,7 +594,7 @@ export function Assistant({
   useEffect(() => {
     if (!fullPage || !persistent) return;
     let active = true;
-    void fetch("/api/v1/support/status",{
+    void pageFetch("/api/v1/support/status",{
       method: "GET",cache: "no-store",credentials: "same-origin"
     }).then(async (response) => {
       if (!response.ok) throw new Error("SUPPORT_STATUS_UNAVAILABLE");

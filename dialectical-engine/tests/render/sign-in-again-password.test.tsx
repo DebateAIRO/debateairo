@@ -13,8 +13,9 @@ import { LoginFlow } from "../../apps/ui/components/LoginFlow.js";
 import { SignInAgainHost } from "../../apps/ui/components/SignInAgainHost.js";
 import { SUPPORT_CONVERSATION_STORAGE_KEY } from "../../apps/ui/components/support/conversation.js";
 import { onConversationReset } from "../../apps/ui/components/support/sessionChange.js";
-import { contractClient } from "../../apps/ui/lib/contractClient.js";
+import { contractClient, heldSessionCookie } from "../../apps/ui/lib/contractClient.js";
 import { shortEmail } from "../../apps/ui/lib/emailShape.js";
+import { pageLoaded } from "../../apps/ui/lib/pageAccount.js";
 import { readSignInAgain, throughSignIn } from "../../apps/ui/lib/signInAgain.js";
 import type { TurnstileRenderOptions } from "../../apps/ui/lib/turnstile.js";
 import { holdSessionCookies } from "../support/sessionCookie.js";
@@ -57,10 +58,12 @@ const site = { passkey: false, password: true as boolean | null, emailReads: tru
   refuse: {} as Record<string, Array<number | "LOST" | "LOST_BUT_MADE" | readonly [number, string]>>, held: null as Promise<unknown> | null, next: "ANA" as keyof typeof ACCOUNT, keeps: true };
 let who: keyof typeof ACCOUNT | null = null;
 let cookies: Readonly<{ drop(): void }> | null = null;
+/** Every sign-in makes a session with a cookie value of its own, as the API does. */
+let sessions = 0;
 const signedIn = (account: typeof who): void => {
   who = account;
   cookies?.drop();
-  cookies = account === null ? null : holdSessionCookies();
+  cookies = account === null ? null : holdSessionCookies(sessions += 1);
 };
 const session = (account: keyof typeof ACCOUNT) => ({ asker_id: ACCOUNT[account], session_id: "22222222-2222-4222-8222-222222222222", caller_scope: "ASKER", ownership_provenance: "server_session", provisional_identity_model: false });
 const minutes = (count: number) => new Date(Date.now() + count * 60_000).toISOString();
@@ -99,6 +102,7 @@ beforeEach(() => {
   device.authenticate = vi.fn(async () => ({ id: "AQID", rawId: "AQID", type: "public-key", response: {} }));
   vi.stubGlobal("PublicKeyCredential", class {});
   signedIn("ANA");
+  pageLoaded(heldSessionCookie, "/debates/1");
 });
 afterEach(async () => {
   vi.useRealTimers();
@@ -394,6 +398,7 @@ describe("refusals and lockouts", () => {
     const there = await walk(() => page.host, true);
     await unmount(page.root, page.host);
     signedIn("ANA");
+    pageLoaded(heldSessionCookie, "/debates/1");
     vi.stubGlobal("PublicKeyCredential", class {});
     await asked();
     const here = await walk(() => dialog()!, false);

@@ -175,8 +175,8 @@
 }
 @media (forced-colors: active){.topSwitch{border:1px solid CanvasText}.topSwitch .topLink.on{outline:2px solid Highlight}}
 
-/* While another account than the page's own is signed in (components/SignInAgainHost.tsx): nothing of the page is drawn, only the
-   dialog that says so. The page keeps its place, so nothing on it has moved when its own person is back. */
+/* While another account than the page's own is signed in (components/SignInAgainHost.tsx) the page is out of the document. Should
+   anything still be put beside the dialog that says so, it is not drawn. */
 body[data-other-account] > :not([data-sign-in-again-scrim]),
 body[data-other-account] > :not([data-sign-in-again-scrim]) *{visibility:hidden !important}
 /* The place for a refusal is in that dialog before it says anything, and takes no room until it does. */

@@ -14,6 +14,7 @@ import { DocumentTitle } from "../../apps/ui/components/DocumentTitle.js";
 import { SignInAgainDialog } from "../../apps/ui/components/SignInAgainDialog.js";
 import { SignInAgainHost } from "../../apps/ui/components/SignInAgainHost.js";
 import { CodesCardLater } from "../../apps/ui/components/auth/CodesCardLater.js";
+import { SUPPORT_CONVERSATION_STORAGE_KEY } from "../../apps/ui/components/support/conversation.js";
 import { announceSessionChange } from "../../apps/ui/components/support/sessionChange.js";
 import { V4DeletePrivate } from "../../apps/ui/components/v4/V4DeletePrivate.js";
 import { V4DigCheck } from "../../apps/ui/components/v4/V4DigCheck.js";
@@ -22,6 +23,8 @@ import { V4MakePublic } from "../../apps/ui/components/v4/V4MakePublic.js";
 import { V4PrivateCopyDelete } from "../../apps/ui/components/v4/V4PrivateCopyDelete.js";
 import { codesCardDue, codesCardOwed } from "../../apps/ui/lib/codesCardLater.js";
 import { askSignInAgain, GOES_BY_ITSELF_MS, goesByItself, signInWasDeclinedSince, throughSignIn, whoIsSignedIn, type SignInAnswer } from "../../apps/ui/lib/signInAgain.js";
+import { contractClient, heldSessionCookie } from "../../apps/ui/lib/contractClient.js";
+import { accountOfPage, pageFetch, pageLoaded } from "../../apps/ui/lib/pageAccount.js";
 import { confirmationRanOut, signInHasEnded } from "../../apps/ui/lib/signInEnded.js";
 import { digCheckReadOf } from "../../tools/v4-mock-api/dig-check-seed.js";
 import { holdSessionCookies } from "../support/sessionCookie.js";
@@ -43,6 +46,11 @@ const net = vi.hoisted(() => {
 const device = vi.hoisted(() => ({ authenticate: null as unknown as ReturnType<typeof vi.fn>, cancel: null as unknown as ReturnType<typeof vi.fn> }));
 vi.mock("@/lib/consumerWebAuthn", () => ({ createConsumerWebAuthnBrowser: () => ({ supportsConditional: async () => false,
   authenticate: (...given: unknown[]) => device.authenticate(...given), register: vi.fn(), cancel: () => { device.cancel(); } }) }));
+const ending = vi.hoisted(() => ({ asked: [] as unknown[] }));
+vi.mock("@/lib/endSession", async (original) => {
+  const real = await original<typeof import("../../apps/ui/lib/endSession.js")>();
+  return { ...real, endSession: (...given: Parameters<typeof real.endSession>) => { ending.asked.push(given[1]); return real.endSession(...given); } };
+});
 const nav = vi.hoisted(() => ({ path: "/" }));
 vi.mock("next/navigation", () => ({ usePathname: () => nav.path, useRouter: () => ({ push: vi.fn() }) }));
 
@@ -70,10 +78,12 @@ const cleanups: Array<() => void | Promise<void>> = [];
 let cookies: Readonly<{ drop(): void }> | null = null;
 /** Who is signed in on this browser. */
 let who: "OWNER" | "OTHER" | null = null;
+/** Every sign-in makes a session with a cookie value of its own, as the API does. */
+let sessions = 0;
 const signedIn = (account: typeof who): void => {
   who = account;
   cookies?.drop();
-  cookies = account === null ? null : holdSessionCookies();
+  cookies = account === null ? null : holdSessionCookies(sessions += 1);
 };
 
 const ACCOUNT = { OWNER: "owner:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", OTHER: "owner:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" } as const;
@@ -124,6 +134,7 @@ const passkeyOf = (account: "OWNER" | "OTHER") => (step: "options" | "complete")
 beforeEach(() => {
   nav.path = HERE;
   net.asked.length = 0;
+  ending.asked.length = 0;
   net.session = sessionAnswer;
   net.login = passkeyOf("OWNER");
   net.methods = ["passkey"];
@@ -138,6 +149,7 @@ beforeEach(() => {
   vi.stubGlobal("PublicKeyCredential", class {});
   window.history.replaceState(null, "", HERE);
   signedIn("OWNER");
+  pageLoaded(heldSessionCookie, HERE);
 });
 afterEach(async () => {
   while (cleanups.length) await cleanups.pop()!();
@@ -253,6 +265,8 @@ describe("Delete, the sign-in ended while the page was open", () => {
     expect(signOut.textContent).toBe("Sign out");
     await press("[data-sign-in-again-sign-out]");
     expect(net.asked).toEqual(["POST /api/v1/auth/logout"]);
+    // The page is not left for the sign-in page.
+    expect(ending.asked).toEqual([{ redirectTo: null }]);
     expect(dialog()!.getAttribute("data-sign-in-again")).toBe("SIGNED_OUT");
     expect(words()).toContain(TEXT);
     expect(document.activeElement).toBe(dialog()!.querySelector("h2"));
@@ -316,6 +330,20 @@ describe("Delete, the sign-in ended while the page was open", () => {
     await press("[data-sign-in-again-close]");
     await press("[data-delete-private-open]");
     expect(document.querySelector("[data-delete-private-step=WARN]")).not.toBeNull();
+  });
+
+  it.each(["OWNER", "OTHER"] as const)("the page's first reading of its account was lost and %s signs in elsewhere: a later press never goes by itself as them", async (account) => {
+    net.session = () => new Response(null, { status: 503 });
+    const client = clientFor("DELETE_PRIVATE_DEBATE");
+    await showDelete(client);
+    net.session = sessionAnswer;
+    await signsIn(account);
+    expect(dialog()).toBeNull();
+    client.readRunVisibility.mockRejectedValueOnce(http(401, "SESSION_REQUIRED"));
+    await press("[data-delete-private-open]");
+    expect(dialog()!.getAttribute("data-sign-in-again")).toBe("PRESS_AGAIN");
+    expect(client.readRunVisibility.mock.calls.length).toBeLessThanOrEqual(2);
+    expect(document.querySelector("[data-delete-private-dialog]")).toBeNull();
   });
 
   it("closed by the person: nothing was deleted, and the line is as it was", async () => {
@@ -467,6 +495,19 @@ describe("Make public", () => {
       expect(client.publishRun).toHaveBeenCalledTimes(2);
       expect(onPublished).toHaveBeenCalledTimes(1);
     });
+
+  it("the sign-in closed: nothing was published, and nothing is said to have failed", async () => {
+    const client = clientFor("PUBLISH");
+    const { host, onPublished } = await showPublic(client);
+    signedIn(null);
+    await press("[data-make-public-open]");
+    await press("[data-sign-in-again-close]");
+    expect(dialog()).toBeNull();
+    expect(document.querySelector("[data-make-public-dialog]")).toBeNull();
+    expect(host.querySelector("[role=alert]")?.textContent ?? "").toBe("");
+    expect(host.querySelector("[data-make-public-open]")).not.toBeNull();
+    expect(onPublished).not.toHaveBeenCalled();
+  });
 
   it("another account signs in: nothing is published, before or after closing", async () => {
     const client = clientFor("PUBLISH");
@@ -891,6 +932,46 @@ describe("the dialog", () => {
     expect(sends).toHaveBeenCalledTimes(1);
   });
 
+  it("another account: the page is out of the document, with what is typed on it, and back as it was when that account is signed out", async () => {
+    await showPage();
+    const field = document.querySelector<HTMLTextAreaElement>("[data-words]")!;
+    await act(async () => { field.value = "a driver told me"; });
+    field.scrollTop = 40;
+    await endAndPress();
+    expect(document.contains(field)).toBe(true);
+    await signsIn("OTHER");
+    expect(document.contains(field)).toBe(false);
+    expect(document.body.innerHTML).not.toMatch(/Are buses emptier|typed words|a driver told me/u);
+    expect([...document.body.children].map((one) => one.hasAttribute("data-sign-in-again-scrim"))).toEqual([true]);
+    net.answer = () => { signedIn(null); return new Response(null, { status: 204 }); };
+    await press("[data-sign-in-again-sign-out]");
+    expect(document.querySelector("[data-words]")).toBe(field);
+    expect([field.value, field.scrollTop]).toEqual(["a driver told me", 40]);
+  });
+
+  it("another account: Escape does nothing, so the words are not lost by a key; Close still leaves", async () => {
+    const load = vi.fn();
+    await showPage({ load: async () => (props) => <SignInAgainDialog {...props} load={load} /> });
+    await endAndPress();
+    await signsIn("OTHER");
+    await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    await settle();
+    expect(dialog()!.getAttribute("data-sign-in-again")).toBe("OTHER_ACCOUNT");
+    expect(load).not.toHaveBeenCalled();
+    await press("[data-sign-in-again-close]");
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(document.body.innerHTML).not.toContain("Are buses emptier");
+  });
+
+  it("the helper's conversation of whoever was here before is gone once somebody signs in with the dialog", async () => {
+    await showPage();
+    window.sessionStorage.setItem(SUPPORT_CONVERSATION_STORAGE_KEY, "what was asked before");
+    await endAndPress();
+    await press("[data-sign-in-again-passkey]");
+    expect(dialog()).toBeNull();
+    expect(window.sessionStorage.getItem(SUPPORT_CONVERSATION_STORAGE_KEY)).toBeNull();
+  });
+
   it("the page's rule hides everything but the dialog, and keeps its place", () => {
     const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/shell.css"), "utf8");
     const rule = /(body\[data-other-account\][^{]*)\{([^}]*)\}/u.exec(css)!;
@@ -914,6 +995,54 @@ describe("the dialog", () => {
     await signsIn("OWNER");
     expect(await sent).toBe("refused");
     expect(sends).toHaveBeenCalledTimes(1);
+  });
+
+  it("a page opened by nobody: whoever signs in meanwhile, what was pressed before does not go by itself, and the next press does", async () => {
+    signedIn(null);
+    pageLoaded(heldSessionCookie, HERE);
+    const { sends } = await showPage();
+    await press("[data-go]");
+    expect(dialog()!.getAttribute("data-sign-in-again")).toBe("SIGNED_OUT");
+    // Another part of the page reads who that is first, so the page is theirs before the dialog looks.
+    signedIn("OTHER");
+    await contractClient.readSession();
+    expect(accountOfPage()).toBe(ACCOUNT.OTHER);
+    await act(async () => { announceSessionChange(); });
+    await settle();
+    expect(dialog()!.getAttribute("data-sign-in-again")).toBe("PRESS_AGAIN");
+    expect(sends).toHaveBeenCalledTimes(1);
+    await press("[data-sign-in-again-close]");
+    await press("[data-go]");
+    expect(sends).toHaveBeenCalledTimes(2);
+  });
+
+  it("the page's person was never known: its other requests wait too, until the person has read that they are to press again", async () => {
+    net.session = () => new Response(null, { status: 503 });
+    await showPage();
+    net.session = sessionAnswer;
+    await endAndPress();
+    await signsIn("OWNER");
+    expect(dialog()!.getAttribute("data-sign-in-again")).toBe("PRESS_AGAIN");
+    expect((await pageFetch("/api/v1/runs")).status).toBe(401);
+    expect(net.asked).not.toContain("GET /api/v1/runs");
+    await press("[data-sign-in-again-close]");
+    expect(accountOfPage()).toBe(ACCOUNT.OWNER);
+    await pageFetch("/api/v1/runs");
+    expect(net.asked).toContain("GET /api/v1/runs");
+  });
+
+  it("the person moves to another page with another account signed in by now: the page is loaded anew; with their own it is not", async () => {
+    const loadAnew = vi.fn();
+    const { host, root } = await mount(<SignInAgainHost catalog={HOST_WORDS} loadAnew={loadAnew} />);
+    cleanups.push(() => unmount(root, host));
+    await settle();
+    const moves = async (path: string) => { nav.path = path; await act(async () => { root.render(<SignInAgainHost catalog={HOST_WORDS} loadAnew={loadAnew} />); }); await settle(); };
+    signedIn("OWNER");
+    await moves("/settings");
+    expect(loadAnew).not.toHaveBeenCalled();
+    signedIn("OTHER");
+    await moves("/debates");
+    expect(loadAnew).toHaveBeenCalledTimes(1);
   });
 
   it("the tab was hidden for an hour: nothing goes by itself, the page says to press again, and that press goes", async () => {

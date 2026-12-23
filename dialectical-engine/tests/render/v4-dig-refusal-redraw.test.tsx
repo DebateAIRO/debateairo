@@ -286,7 +286,7 @@ describe("Start refused because the page is out of date", () => {
   });
 
   it("the sign-in was asked for and declined after the press: the dig that waited is not sent, and keeps its words", async () => {
-    const unhost = hostSignInAgain({ client: { readSession: async () => { throw new Error("not read"); } }, onSignInChange: () => () => undefined, later: () => () => undefined });
+    const unhost = hostSignInAgain({ client: { readSession: async () => { throw new Error("not read"); } }, onSignInChange: () => () => undefined, later: () => () => undefined, loadAnew: () => undefined });
     lane.submit = vi.fn(async () => ({ kind: "STARTED", runId: "unused" }));
     // Another request of the page asks as the Undo window ends, and the person closes the dialog.
     const line = vi.fn(() => { void askSignInAgain({ pressedAtMs: Date.now() }); closeSignInAgain(); });

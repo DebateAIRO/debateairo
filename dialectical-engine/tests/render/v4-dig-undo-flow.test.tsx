@@ -120,7 +120,7 @@ describe("a dig whose sign-in ended, and the person did not sign in again", () =
   };
   let unhost: () => void = () => undefined;
   beforeEach(() => {
-    unhost = hostSignInAgain({ client: { readSession: async () => { throw new Error("not read"); } }, onSignInChange: () => () => undefined, later: () => () => undefined });
+    unhost = hostSignInAgain({ client: { readSession: async () => { throw new Error("not read"); } }, onSignInChange: () => () => undefined, later: () => () => undefined, loadAnew: () => undefined });
   });
   afterEach(() => { unhost(); });
 
