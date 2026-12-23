@@ -3434,6 +3434,8 @@ export interface PublicationKeyStore {
   store(publicationRef: string, key: Uint8Array): Promise<void>;
   load(publicationRef: string): Promise<LoadedPublicationKey>;
   exists(publicationRef: string): Promise<boolean>;
+  /** Whether the store itself is where it should be. Absent: a store that cannot go missing. */
+  storePresent?(): Promise<boolean>;
   destroy(publicationRef: string): Promise<KeyDestroyResult>;
 }
 
@@ -3699,6 +3701,16 @@ export class FilePublicationKeyStore implements PublicationKeyStore {
     }
   }
 
+  async storePresent(): Promise<boolean> {
+    try {
+      await this.fileSystem.lstat(join(this.root, "publications"));
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+      throw error;
+    }
+  }
+
   async destroy(publicationRef: string): Promise<KeyDestroyResult> {
     assertPublicationRef(publicationRef);
     const publications = join(this.root, "publications");
@@ -3828,6 +3840,15 @@ export class PublicationCipher {
 
   exists(publicationRef: string): Promise<boolean> {
     return this.keys.exists(publicationRef);
+  }
+
+  /**
+   * For a key that could not be opened: PRESENT, its record's folder is there; GONE, the store is there and holds none for this debate;
+   * STORE_ABSENT, the store itself is missing, so nothing is known of the key.
+   */
+  async keyState(publicationRef: string): Promise<"PRESENT" | "GONE" | "STORE_ABSENT"> {
+    if (await this.keys.exists(publicationRef)) return "PRESENT";
+    return await this.keys.storePresent?.() === false ? "STORE_ABSENT" : "GONE";
   }
 
   async keyReadable(publicationRef: string): Promise<boolean> {

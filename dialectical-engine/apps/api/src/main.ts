@@ -2516,7 +2516,8 @@ const api = buildApi({
     erase: privateCopyEraseOf({ erasurePool, auditContext: auditContextHasher, runKeys: runKeyStore, publications: publicationCipher }) }) }),
   ...(publications === undefined ? {} : { publicTree: {
     pool, tree: new PostgresPublicTreeRepository(pool), contributions: new PostgresPublicDebateRepository(pool),
-    readPublicDebate: (publicationRef: string) => publications.readPublicDebate(publicationRef),
+    readPublicDebate: (publicationRef: string, read?: Readonly<{ sayUnavailable?: true }>) => publications.readPublicDebate(publicationRef, read),
+    readPageMark: (publicationRef: string) => publicReviewRepository.readPageMark(publicationRef),
     // 0242: the person's own reports on a public page still late read so on their own read of the page.
     readOwnLateReports: (ownerRef: string, publicationRef: string) => lateWorkOwner.readOwnPublicReports(ownerRef, publicationRef),
     // Task 56h-port (owner, 7 Nov; coordinator, 8 Nov option A): a report nothing else can carry goes on a run of the presser's own, made for it as an

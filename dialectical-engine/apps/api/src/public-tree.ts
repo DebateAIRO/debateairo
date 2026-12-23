@@ -9,7 +9,7 @@ import {
 import type { CryptoEnvelope, PreparedPublicationCipher } from "@debateai/crypto";
 import {
   DIG_PICK_CARRIER, PATH_UPDATE_CARRIER, PostgresDigAttemptRunnerRepository, type PostgresDigCheckRunnerRepository, PostgresPublicTreeRunnerRepository, PUBLIC_MATERIAL_CARRIER, PUBLIC_REPORT_CARRIER, PUBLIC_REPORT_CARRIER_MARK, crossAccount, type StartRunInput, decryptContentForRun, encryptAttestedContentForRun, withRunContentLease, type Pool,
-  type PostgresPublicDebateRepository, type PostgresPublicDebateRunnerRepository, type PostgresPublicPageRepository, type PostgresPublicTreeRepository, type PublicCardState, type PublicPageOwed, type PublicPageUpdateRead,
+  type PostgresPublicDebateRepository, type PostgresPublicDebateRunnerRepository, type PostgresPublicPageRepository, type PostgresPublicTreeRepository, type PublicCardState, type PublicPageMark, type PublicPageOwed, type PublicPageUpdateRead,
   type PublicReportCopyRead, type PublicReportOutcomeRead, type WebSealed
 } from "@debateai/db";
 import { exhaustive, parseReleaseKey } from "@debateai/kernel";
@@ -674,17 +674,61 @@ export function publicDigStartKept(picks: readonly DigPick[], decision: PublicDi
   return Object.freeze({ picks: Object.freeze(kept), nothingTyped: whole !== null && whole.nothingTyped && kept.every((pick) => pick.author === "AI_SUGGESTION") });
 }
 
+/** The pauses before the join reads again a page that could not be read for the moment. */
+const JOIN_PAGE_READ_PAUSES_MS = [200, 800] as const;
+/** Past this long since the join's first read, the page is not read again. */
+const JOIN_PAGE_READ_UNTIL_MS = 5_000;
+
+/** The page as the admission of a dig read it, and its mark, read before it. */
+export type PageAtAdmission = Readonly<{ page: PublicDebate; mark: PublicPageMark }>;
+
+/** Whether the page still shows all that it showed at `before`, word for word: nothing corrected and nothing taken off since. More may be on it. */
+const stillShows = (before: PublicPageMark, now: PublicPageMark | null): boolean =>
+  now !== null && now.corrections === before.corrections && before.pieces.every((piece) => now.pieces.includes(piece));
+
+/**
+ * The page a dig that just joined is given: as it reads now; read again a few times when it cannot be read for the moment; and when it still
+ * cannot, as the admission read it a moment before (`atAdmission`), as if the dig had joined then. Null: the read says that the debate is no
+ * longer there to show (taken back, or hidden), which no earlier read stands in for.
+ *
+ * Words a review removed never travel on: the earlier read stands in only when the page still shows all of it (`readMark`, asked after the
+ * dig joined), and not when that cannot be told. A review that begins after the join settles the dig off the page itself, for every step of a
+ * review but the first needs the debate hidden, and hiding it settles each joined dig.
+ */
+async function pageForJoin(read: () => Promise<PublicDebate | null>, atAdmission: PageAtAdmission | null, readMark: () => Promise<PublicPageMark | null>,
+  pause: (ms: number) => Promise<void>, clock: () => number, say: (code: string) => string): Promise<PublicDebate | null> {
+  const began = clock();
+  for (let failed = 0; ; failed += 1) {
+    try {
+      return await read();
+    } catch (error) {
+      const wait = JOIN_PAGE_READ_PAUSES_MS[failed];
+      if (wait !== undefined && clock() - began < JOIN_PAGE_READ_UNTIL_MS) {
+        await pause(wait);
+        continue;
+      }
+      if (atAdmission === null || !stillShows(atAdmission.mark, await readMark().catch(() => null))) throw error;
+      say("PUBLIC_DIG_PAGE_AS_ADMITTED");
+      return atAdmission.page;
+    }
+  }
+}
+
 /**
  * At start: the dig joins the public tree, keeps its copy of the page, and its picks, each under its own run key. Never throws: a dig that cannot join stays what it is, the person's own
  * private debate, and leaves the page alone (one code line, never a text). `startDecision`: what Start decided the person typed (`publicDigStartKept`);
- * absent or null, the dig counts as typed.
+ * absent or null, the dig counts as typed. `pageAtAdmission`: the page as the admission read it, for a read here that fails; it is
+ * used only with `readPageMark` (`pageForJoin`). `pause` and `clock`: the time the repeats are held to.
  * `onPrivateCopy`: whether the run is a dig kept on someone's private copy of a public debate. Such a run never joins the public tree, and a
  * question that cannot be answered refuses the join too. The database's own join refuses such a run as well (0263: a dig of a copy, a stray,
  * or a run a reservation names), so this question is a second guard, asked first.
  */
 export async function joinPublicDigAtStart(input: Readonly<{ ownerRef: string; childRunId: string; admission: Extract<PublicDigAdmission, { kind: "ADMIT" }>; now: Date; pool: Pool;
   tree: Pick<PostgresPublicTreeRepository, "join" | "recordMaterial">; contributions: Pick<PostgresPublicDebateRepository, "recordPicks">;
-  readPublicDebate: (publicationRef: string) => Promise<PublicDebate | null>; log?: (line: string) => void; startDecision?: PublicDigStartDecision | null;
+  /** Throws when the debate cannot be read for the moment; null when it is not there to show. */
+  readPublicDebate: (publicationRef: string, read: Readonly<{ sayUnavailable: true }>) => Promise<PublicDebate | null>;
+  pageAtAdmission?: PageAtAdmission | null; readPageMark?: (publicationRef: string) => Promise<PublicPageMark | null>;
+  pause?: (ms: number) => Promise<void>; clock?: () => number; log?: (line: string) => void; startDecision?: PublicDigStartDecision | null;
   onPrivateCopy?: (runId: string) => Promise<boolean> }>): Promise<string> {
   const log = input.log ?? ((line: string) => console.error(line));
   const say = (code: string): string => { log(JSON.stringify({ kind: "DEBATEAI_PUBLIC_DIG", code })); return code; };
@@ -698,11 +742,17 @@ export async function joinPublicDigAtStart(input: Readonly<{ ownerRef: string; c
     // in the same instant both join: the first allowed adds the path, the later one changes it, and each person's dig reaches the page.
     const joined = await input.tree.join({ ownerRef: input.ownerRef, publicationRef: admission.publicationRef, parentRunId: admission.parentRunId, childRunId: input.childRunId, positionRef: admission.positionRef });
     if (joined.outcome !== "JOINED" && joined.outcome !== "ALREADY") return say(`PUBLIC_DIG_${joined.outcome}`);
-    const debate = await input.readPublicDebate(admission.publicationRef);
+    const debate = await pageForJoin(() => input.readPublicDebate(admission.publicationRef, { sayUnavailable: true }), input.pageAtAdmission ?? null,
+      async () => await input.readPageMark?.(admission.publicationRef) ?? null, input.pause ?? ((ms) => new Promise((done) => { setTimeout(done, ms); })),
+      input.clock ?? (() => performance.now()), say);
     if (debate === null) return say("PUBLIC_DIG_PAGE_UNREAD");
-    // The card's text goes into this dig's copy only: the runner writes the new path from it, never from what the dig sent.
+    // The card's text goes into this dig's copy only: the runner writes the new path from it, never from what the dig sent. A card of the
+    // page's own is read from the page the copy is made of, so a text corrected since the admission is copied as corrected.
+    const card = admission.card === undefined ? undefined
+      : { place: admission.card.place, text: await cardTextOf(debate, admission.card.place, async () => admission.card!.text) };
+    if (card?.text === "") return say("PUBLIC_DIG_CARD_GONE");
     const sealed = await sealFor(input.pool, input.childRunId, PUBLIC_MATERIAL_CARRIER, input.childRunId,
-      publicMaterialOf(debate, { now: input.now, ...(admission.card === undefined ? {} : { card: admission.card }) }));
+      publicMaterialOf(debate, { now: input.now, ...(card === undefined ? {} : { card }) }));
     if (sealed === null) return say("PUBLIC_DIG_NOT_SEALED");
     await input.tree.recordMaterial(input.childRunId, input.childRunId, admission.publicationRef, "DIG", sealed);
     // Each pick keeps its author, words and suggestion id by Start's decision, and the decision that nothing was typed is stored with them,
