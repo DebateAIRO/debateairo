@@ -85,12 +85,16 @@ import {
   judgePathRootV2PromptContract
 } from "./path-root-prompts.js";
 import {
+  JUDGE_PATH_ANSWER_MATERIAL_FIELDS,
+  JUDGE_PATH_ANSWER_SOURCES_MATERIAL_FIELDS,
+  judgeAnswerLegPromptContract,
   judgePathRootResultPromptContract,
   judgePathRootResultSourcesPromptContract,
   judgeResultConsiderationPromptContract,
   judgeResultConsiderationSourcesPromptContract,
   judgeResultLegPromptContract,
-  judgeResultSourcesPromptContract
+  judgeResultSourcesPromptContract,
+  type AnswerLeg
 } from "./result-leg-prompts.js";
 import {
   PANEL_PATH_LENGTH_PROMPT_CONTRACT,
@@ -147,7 +151,8 @@ export * from "./prompts.js";
 export * from "./web-prompts.js";
 // V4 start step, Task 46: the path root writer's drafts.
 export * from "./path-root-prompts.js";
-// Intent first, part 2: the result debate's opening, attack and support (sealed by the engine seal).
+// Intent first, part 2: the result debate's opening, attack and support (sealed by the engine seal). The end game, stage 2: every
+// round on the answer itself (in no seal yet).
 export * from "./result-leg-prompts.js";
 // Intent first, part 2: the result debate's path planner and page readers (sealed by the engine seal).
 export * from "./web-prompts-result.js";
@@ -379,6 +384,17 @@ export type JudgeLeg =
        * thing. Present: the result variant (wording D or E in place of the directive; lengthed only). Absent: today's leg, byte for byte.
        */
       readonly result?: true;
+      /**
+       * The end game, stage 2 (plan Rulings 40 to 42): what this leg's `positionUnderDebate` is to the path's answer, on a leg that works
+       * on the answer: the answer itself, a point against it, or one that defends it (`AnswerLeg`). Present: that leg's contract (lengthed
+       * only, never with `result`). Absent: the leg as before, byte for byte.
+       */
+      readonly answer?: AnswerLeg;
+      /**
+       * The path's opening statement as it was first given (field `path_answer`), exactly on a REPLY and a THROUGH; a blank one is none.
+       * The closed table refuses it on any other leg, and refuses those two without it.
+       */
+      readonly pathAnswer?: string | undefined;
     }
   | {
       readonly kind: "cross-root";
@@ -641,6 +657,20 @@ export function judgeLegFrameSpec(
       materialFields: leg.readingLevel === null ? Object.freeze(table.filter((name) => name !== READER_FIELD)) : table
     });
   }
+  // The end game, stage 2: a leg that works on the answer takes the contract of what it argues about, lengthed only. On the answer itself
+  // it sends the closed table of the leg it replaces; on a point below it, the table with the path's first answer.
+  if ((leg.kind === "support" || leg.kind === "attack") && leg.answer !== undefined) {
+    if (!lengthed) throw new TypedDomainError("JUDGE_RESULT_LEG_UNLENGTHED", "A leg that works on the answer is always told its length");
+    if (leg.result === true) throw new TypedDomainError("JUDGE_RESULT_LEG_UNLENGTHED", "A leg is marked result or answer, never both");
+    const considered = leg.consideration !== undefined;
+    const sourced = leg.sources !== undefined;
+    return Object.freeze({
+      contract: judgeAnswerLegPromptContract({ leg: leg.answer, polarity: leg.kind, claim, considered, sourced }),
+      materialFields: leg.answer !== "POINT" ? (sourced ? JUDGE_PATH_ANSWER_SOURCES_MATERIAL_FIELDS : JUDGE_PATH_ANSWER_MATERIAL_FIELDS)
+        : sourced ? judgeSourcesMaterialFields(leg.kind, considered)
+          : (considered ? JUDGE_LEG_CONSIDERATION_LENGTH_MATERIAL_FIELDS : JUDGE_LEG_LENGTH_MATERIAL_FIELDS)[leg.kind]
+    });
+  }
   // Intent first, part 2: a result debate's round-1 point takes its result variant (wording D or E in place of the directive), lengthed
   // only, with the closed table of the leg it replaces (consideration, sources, both or neither).
   if ((leg.kind === "support" || leg.kind === "attack") && leg.result === true) {
@@ -725,6 +755,8 @@ function judgeLegMaterial(
         ? [
             { name: "question_line", content: questionLine },
             { name: "position_under_debate", content: leg.positionUnderDebate },
+            // The end game, stage 2: a blank first answer is none, so L19 and L36 never stand beside an empty field.
+            ...(leg.pathAnswer === undefined || leg.pathAnswer.trim() === "" ? [] : [{ name: "path_answer", content: leg.pathAnswer }]),
             ...(leg.consideration === undefined ? [] : [{ name: "consideration", content: leg.consideration }])
           ]
         : leg.kind === "path-root"

@@ -2,9 +2,9 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { LENGTH_GUIDANCE_START, LENGTH_SENTENCE_WRITING, type LengthGuide } from "@debateai/kernel";
 import {
-  JUDGE_LEG_KINDS, JUDGE_LEG_LENGTH_MATERIAL_FIELDS, JUDGE_LEG_MATERIAL_FIELDS, JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT,
+  ANSWER_LEG_SEALED_CONTRACTS, JUDGE_LEG_KINDS, JUDGE_LEG_LENGTH_MATERIAL_FIELDS, JUDGE_LEG_MATERIAL_FIELDS, JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT,
   JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT_V2, Judge, PANEL_LENGTH_PROMPT_CONTRACT, PANEL_PROMPT_CONTRACT,
-  firstPositionCallProjections, framedJudgePromptForTest, judgeConsiderationPromptContract, judgePromptContract,
+  firstPositionCallProjections, framedJudgePromptForTest, judgeConsiderationPromptContract, judgeLegLengthStep, judgePromptContract,
   reviewPromptContract, type JudgeLeg
 } from "@debateai/judgement";
 import {
@@ -67,6 +67,16 @@ describe("a lengthed judge call (spec §3.2)", () => {
     expect(frame.fields[2]!.content).toBe("about 250 words");
     const unlengthed = readPromptFrame(framedJudgePromptForTest(leg, "Q?", "Romanian", "resolved").packet);
     expect(unlengthed.contractId).toBe("judge.attack.resolved.v1");
+  });
+
+  it("a leg that works on the answer is told its length like today's: the same field in the same place, after the path's answer and the sources", () => {
+    const leg: JudgeLeg = { kind: "attack", positionUnderDebate: "Take 180 g.", answer: "REPLY", pathAnswer: "Take 200 g.", sources: "[]" };
+    const frame = readPromptFrame(framedJudgePromptForTest(leg, "Q?", "Romanian", "resolved", { code: "ro", name: "Romanian" }, GUIDE).packet);
+    expect(frame.contractId).toBe("judge.reply.answer.resolved.sources.v1");
+    expect(frame.fields.map((field) => field.name)).toEqual(["question_line", "position_under_debate", "path_answer", "sources", "length", "question_language"]);
+    expect(frame.fields[4]!.content).toBe("about 250 words");
+    for (const contract of ANSWER_LEG_SEALED_CONTRACTS) expect(contract.instruction.endsWith(` ${LENGTH_SENTENCE_WRITING}`), contract.contractId).toBe(true);
+    expect(judgeLegLengthStep(leg)).toBe("pros_cons");
   });
 
   it("sends guidedWords only with a target", async () => {

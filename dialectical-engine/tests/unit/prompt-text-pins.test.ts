@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import { LENGTH_SENTENCE_WRITING } from "@debateai/kernel";
 import {
   COMPARING_JUDGE_SOURCES_PROMPT_CONTRACT,
   PANEL_PROMPT_CONTRACT,
@@ -11,11 +12,13 @@ import {
   WEB_PREPICK_SEALED_CONTRACTS,
   WEB_WORDING_V2_SEALED_CONTRACTS,
   judgeSourcesSealedContracts,
+  judgeAnswerLegPromptContract,
   judgeConsiderationPromptContract,
   judgePromptContract,
   reviewPromptContract,
   JUDGE_CONSIDERATION_SENTENCE,
-  JUDGE_LEG_KINDS
+  JUDGE_LEG_KINDS,
+  type AnswerLeg
 } from "@debateai/judgement";
 import {
   EVALUATOR_INSTRUCTIONS,
@@ -222,6 +225,17 @@ describe("REVIEW ITEM 4 — every judge leg's instruction text, pinned exactly",
       expect(judgeConsiderationPromptContract(leg, "resolved").instruction)
         .toBe(`${LEG_DIRECTIVES[leg]} ${JUDGE_CONSIDERATION_SENTENCE} ${JUDGE_SHARED_RULES} ${CLAIM_TYPE_RESOLVED}`);
     }
+  });
+
+  // The end game, stage 2, Task 21: the owner's words of 22 December (D′, E′, R) and 23 December (L19, L36), each as ONE literal.
+  it("pins the five approved wordings that work on the answer itself, exactly", () => {
+    const asked = (leg: AnswerLeg, polarity: "support" | "attack") =>
+      judgeAnswerLegPromptContract({ leg, polarity, claim: "unknown", considered: false, sourced: false }).instruction;
+    const rest = `${JUDGE_SHARED_RULES} ${CLAIM_TYPE_UNKNOWN} ${LENGTH_SENTENCE_WRITING}`;
+    expect(asked("POINT", "attack")).toBe(`An answer is only worth having if it survives being tested. Find the one thing most likely to make the answer named in position_under_debate fail or be wrong for this person, say why, and give the exact change that fixes it, with its amounts where it has them. ${rest}`);
+    expect(asked("POINT", "support")).toBe(`State and defend the strongest evidence that the answer named in position_under_debate holds as written for this person. ${rest}`);
+    expect(asked("REPLY", "attack")).toBe(`The point named in position_under_debate objects to an answer given to this person, or offers a fix for it. Say whether the objection really makes that answer fail or be wrong for them. If it does, give the answer as it should now stand, with its amounts where it has them. If it does not, say why the answer still holds. Say plainly whether you take the fix, and if not, why. The answer, as it was first given, is in path_answer. Where position_under_debate speaks of a corrected version of it, that version counts. ${rest}`);
+    expect(asked("THROUGH", "attack")).toBe(`The point named in position_under_debate defends the answer given in path_answer, or gives that answer as it should now stand after an objection. An answer is only worth having if it survives being tested. Find the one thing most likely to make the answer, as it now stands, fail or be wrong for this person in spite of that point, say why, and give the exact change that fixes it, with its amounts where it has them. ${rest}`);
   });
 
   it("keeps the judge's answer form byte-identical to base", () => {
