@@ -90,6 +90,38 @@ describe("one changed amount means not found", () => {
   });
 });
 
+describe("an exact find never begins or ends inside a word, and an amount never loses a part", () => {
+  it("a unit or a word cut short is not the page's: a letter, digit or mark on both sides of an edge", () => {
+    for (const [page, copy] of [["Water 1.5 lb", "Water 1.5 l"], ["Salt 2 tbsp", "Salt 2 t"],
+      ["unsalted butter 180 g and flour", "salted butter 180 g and flour"], ["Cre\u0300me 200 g", "Cre"], ["Salt 2 t\u00ADbsp", "Salt 2 t"],
+      ["un**salted** butter 180 g", "salted** butter 180 g"], ["黄油180克", "黄油"]] as const) {
+      expect(findExample(page, copy), copy).toEqual(NOT_ON_PAGE);
+    }
+    expect(findExample("| Milk | 10 ml |", "Milk 10 m")).toEqual(NOT_ON_PAGE);
+  });
+
+  it("a mark of the sentence, an emphasis sign or a script without spaces may stand at the edge", () => {
+    expect(kindOf("Then (butter 180 g), and salt.", "butter 180 g")).toBe("FOUND");
+    expect(kindOf("**Butter 180 g**", "Butter 180 g")).toBe("FOUND");
+    expect(kindOf("先加黄油180克面粉", "黄油180克")).toBe("FOUND");
+  });
+
+  it("an amount written with a space keeps all its parts, by the exact check and by the token check", () => {
+    for (const [page, copy] of [["Use 1 500 g flour", "500 g flour"], ["Use 1 1/2 cups milk", "1/2 cups milk"], ["Use 1 ½ cups milk", "½ cups milk"],
+      ["Use (1\u202F500 g flour)", "500 g flour"], ["Use 1 500g flour", "500g flour"], ["Use 1 **500** g flour", "500 g flour"],
+      ["Flour 1 500 g", "Flour 1"], ["Milk 1 1/2 cups", "Milk 1"], ["Milk 1 ½ cups", "Milk 1"],
+      ["| Use | 1 500 g | flour |", "500 g flour"], ["| Milk | 1 1/2 | cups |", "1/2 cups"], ["| Flour | 1 500 g |", "Flour 1"]] as const) {
+      expect(findExample(page, copy), `${page} / ${copy}`).toEqual(NOT_ON_PAGE);
+    }
+  });
+
+  it("an ordinary example after a sentence that ends in a word is found, and one whose whole amount stands further down", () => {
+    expect(findExample("Weigh the flour. 500 g flour, 180 g butter. Then mix.", "500 g flour, 180 g butter")).toEqual({ kind: "FOUND", text: "500 g flour, 180 g butter" });
+    expect(kindOf("Here is what you need\n| 500 g | flour |", "500 g flour")).toBe("FOUND");
+    expect(kindOf("Use 1 500 g flour\nor 500 g flour", "500 g flour")).toBe("FOUND");
+  });
+});
+
 describe("spaces that carry no meaning in some scripts, and signs nobody sees", () => {
   it("a missing space is no difference only between two characters of Han, kana, Thai, Lao, Khmer or Myanmar", () => {
     expect(kindOf("黄油 180 克", "黄油180克")).toBe("NOT_READ");
@@ -131,8 +163,9 @@ describe("the limits", () => {
   it("an example on the page over 40,000 bytes is too long, by the exact check and by the token check", () => {
     const line = "Fold the dough and rest it. ";
     const pageOf = (chars: number) => line.repeat(Math.ceil(chars / line.length)).slice(0, chars);
-    expect(findExample(pageOf(41_000), pageOf(40_001))).toEqual(TOO_LONG);
-    expect(findExample(`${pageOf(40_000)}!`, pageOf(39_999)).kind).toBe("FOUND");
+    // 40,001 bytes and 40,000, each ending on a whole word (a copy that ends inside one is not on the page).
+    expect(findExample(`${"a ".repeat(20_500)}b`, `${"a ".repeat(20_000)}b`)).toEqual(TOO_LONG);
+    expect(findExample(`${"a ".repeat(20_500)}bc`, `${"a ".repeat(19_999)}bc`).kind).toBe("FOUND");
     const rows = Array.from({ length: 2_000 }, (_, index) => `| Step ${String(index)} | fold it |`);
     expect(findExample(rows.join("\n"), rows.map((row) => row.replaceAll("|", " ")).join("\n"))).toEqual(TOO_LONG);
     // Bytes, not letters: 20,001 letters of two bytes each.
@@ -154,6 +187,8 @@ describe("the limits", () => {
   it("nothing to look for is not on the page", () => {
     for (const empty of ["", "  \n", "|---|---|", "**", "\u200B"]) expect(findExample(`${TABLE} ** \u200B`, empty), JSON.stringify(empty)).toEqual(NOT_ON_PAGE);
     expect(findExample("", "Butter 180 g")).toEqual(NOT_ON_PAGE);
+    // Words of the copy that are a table's rule on the page: no token of the page to look at, and no failure.
+    expect(findExample("|--|--|", "--")).toEqual({ kind: "FOUND", text: "--" });
   });
 
   it("a page made to be slow is read in one pass", () => {

@@ -13,6 +13,8 @@ import { findVerbatim } from "./verbatim.js";
  * - An amount is never changed: tokens parted on the page are never read as one (`1 | 80 g` is not `180 g`), and one is never read as two.
  *   Only between two characters of a script written without spaces is a missing space no difference. An emphasis sign between two
  *   letters or digits (`1*80`) may be the text's own, so there it counts.
+ * - A find holds whole words and whole amounts: it never begins or ends inside a word (`Salt 2 t` in `Salt 2 tbsp`), and never between two
+ *   numbers that stand side by side, for they may be one amount written with a space (`500 g` in `1 500 g`).
  * - What is handed back is always the page's own words at that place, never the AI's copy.
  */
 
@@ -142,8 +144,11 @@ function tokensOf(text: string): readonly Token[] {
   return Object.freeze(tokens);
 }
 
-/** Where `sought` stands in `page` as one unbroken run: the index of its first token, or -1. One pass (Knuth, Morris, Pratt). */
-function runOf(page: readonly Token[], sought: readonly Token[]): number {
+/**
+ * Where `sought` stands in `page` as one unbroken run that `taken` lets through: the index of its first token, or -1. One pass (Knuth,
+ * Morris, Pratt).
+ */
+function runOf(page: readonly Token[], sought: readonly Token[], taken: (first: number) => boolean): number {
   const back: number[] = [0];
   for (let at = 1, matched = 0; at < sought.length; at += 1) {
     while (matched > 0 && sought[at]!.text !== sought[matched]!.text) matched = back[matched - 1]!;
@@ -154,7 +159,10 @@ function runOf(page: readonly Token[], sought: readonly Token[]): number {
     if (page[at]!.far) matched = 0;
     while (matched > 0 && page[at]!.text !== sought[matched]!.text) matched = back[matched - 1]!;
     if (page[at]!.text === sought[matched]!.text) matched += 1;
-    if (matched === sought.length) return at - matched + 1;
+    if (matched === sought.length) {
+      if (taken(at - matched + 1)) return at - matched + 1;
+      matched = back[matched - 1]!;
+    }
   }
   return -1;
 }
@@ -168,12 +176,39 @@ const ENDS_WITH_NUMBER = new RegExp(`${NUMBER}$`, "u");
 const NUMBER_BEFORE = new RegExp(`(?:${NUMBER}[.,/⁄٫٬−–-]?|[^\\p{White_Space}][ \\t]*[−-])$`, "u");
 const NUMBER_AFTER = new RegExp(`^[.,/⁄٫٬−–-]?${NUMBER}`, "u");
 
-/** Whether the exact check's place begins or ends inside a number of the page: `80 g` in `180 g` is another amount. */
+/** Whether the exact check's place begins or ends inside a number of the page that holds a sign: `5 kg` in `1.5 kg` is another amount. */
 function cutsANumber(pageText: string, start: number, end: number): boolean {
   const found = pageText.slice(start, end);
   return STARTS_WITH_NUMBER.test(found) && NUMBER_BEFORE.test(pageText.slice(Math.max(0, start - 8), start))
     || ENDS_WITH_NUMBER.test(found.slice(-2)) && NUMBER_AFTER.test(pageText.slice(end, end + 4));
 }
+
+/** The nearest character before (-1) or after (1) a place, emphasis signs and signs nobody sees passed over; "" when there is none. */
+function characterBeside(text: string, place: number, side: -1 | 1): string {
+  for (let at = place; ;) {
+    const pair = side === 1 ? text.slice(at, at + 2) : text.slice(Math.max(0, at - 2), at);
+    const character = (side === 1 ? [...pair][0] : [...pair].at(-1)) ?? "";
+    if (character === "" || !EMPHASIS.test(character) && !UNSEEN.test(character)) return character;
+    at += side * character.length;
+  }
+}
+
+/** Whether a place parts a word: a letter, digit or mark on both sides, unless both are of a script written without spaces. */
+function partsAWord(text: string, place: number): boolean {
+  const before = characterBeside(text, place, -1);
+  const after = characterBeside(text, place, 1);
+  return LETTER_OR_DIGIT.test(before) && LETTER_OR_DIGIT.test(after) && !(UNSPACED.test(before) && UNSPACED.test(after));
+}
+
+/** A token that ends as a number (`1`, `(1`, `1/2`; not `W350`). */
+const TOKEN_ENDS_AS_NUMBER = new RegExp(`(?:^|[^\\p{L}\\p{M}\\p{Nd}.,/⁄٫٬])${NUMBER}(?:[.,/⁄٫٬]?${NUMBER})*$`, "u");
+
+/**
+ * Whether two neighbour tokens may be the parts of one amount written with a space: `1 500`, `1 1/2`, `1 ½`. A find never stops between
+ * two such tokens, for the part it leaves out would make it another amount.
+ */
+const maybeOneAmount = (before: Token | undefined, after: Token | undefined): boolean =>
+  before !== undefined && after !== undefined && TOKEN_ENDS_AS_NUMBER.test(before.text) && STARTS_WITH_NUMBER.test(after.text);
 
 /** The page's words at a place, if they may be used. */
 function used(text: string): ExampleFound {
@@ -185,15 +220,29 @@ function used(text: string): ExampleFound {
 export type ExamplePage = Readonly<{ find: (example: string) => ExampleFound }>;
 
 export function examplePage(pageText: string): ExamplePage {
-  let page: readonly Token[] | null = null;
+  let read: readonly Token[] | null = null;
+  const pageTokens = (): readonly Token[] => read ??= tokensOf(pageText);
+  /** Whether the exact check's place holds whole words and whole amounts of the page. */
+  const whole = (start: number, end: number): boolean => {
+    if (cutsANumber(pageText, start, end) || partsAWord(pageText, start) || partsAWord(pageText, end)) return false;
+    const page = pageTokens();
+    // The tokens the place touches; a token it holds only a part of (`45` of `45.`) goes on without a space, so it is no amount's part.
+    const touched = page.findIndex((token) => token.end > start);
+    const beyond = page.findIndex((token) => token.start >= end);
+    const first = touched < 0 ? page.length : touched;
+    const next = beyond < 0 ? page.length : beyond;
+    return !((page[first]?.start ?? -1) >= start && maybeOneAmount(page[first - 1], page[first])
+      || (page[next - 1]?.end ?? Infinity) <= end && maybeOneAmount(page[next - 1], page[next]));
+  };
   return Object.freeze({
     find(example: string): ExampleFound {
       const sought = tokensOf(example);
       if (sought.length === 0) return NOT_ON_PAGE;
       const exact = findVerbatim(pageText, example);
-      if (exact !== null && !cutsANumber(pageText, exact.start, exact.end)) return used(exact.text);
-      page ??= tokensOf(pageText);
-      const first = runOf(page, sought);
+      if (exact !== null && whole(exact.start, exact.end)) return used(exact.text);
+      const page = pageTokens();
+      const first = runOf(page, sought, (from) =>
+        !maybeOneAmount(page[from - 1], page[from]) && !maybeOneAmount(page[from + sought.length - 1], page[from + sought.length]));
       return first < 0 ? NOT_ON_PAGE : used(pageText.slice(page[first]!.start, page[first + sought.length - 1]!.end));
     }
   });
