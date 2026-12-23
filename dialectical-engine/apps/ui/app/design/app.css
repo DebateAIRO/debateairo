@@ -482,6 +482,11 @@ button.cardLink{display:block;width:100%;padding:0;border:0;background:none;font
 .fold.open > .foldB > *{visibility:visible;transition-delay:0s}
 .fold.open > .foldB{grid-template-rows:1fr}
 .fold.open > .foldB > *{padding-bottom:16px}
+/* a fold on the dark slab (dark in the light theme too): its heading, arrow and lines in the slab's own inks. A fold drawn as a line of
+   words (.mp-inl, .pd-mini) keeps the words' colour around it. */
+.slab .foldH{color:var(--slab-ink)}
+.slab .foldH > svg{color:var(--slab-3)}
+.slab .fold,.slab .fold:last-child{border-color:var(--slab-line)}
 
 /* ---------- the upvote box: the shape the owner approved (26 Nov 2026), drawn in this design's own ink.
    The first drawing was green, as approved for today's app; on 27 Nov the owner said the green does not hold with
