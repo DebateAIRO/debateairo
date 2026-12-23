@@ -9,8 +9,9 @@
 --                            calls, the AIs it serves, how long an answer takes, and the newest check of whether it answers;
 --   core.right_now_calls     how many calls each gate's company answered and how many not, in each minute, by what became of them;
 --   core.right_now_mail      which alarm email went out, when, and for the early one for which company and day.
--- Nothing here can hold a question, an answer, a person, an account, a debate's or a call's id, or an amount of money: no column has room
--- for one. Every text column is a closed list, a gate's code, a release's key, a model's name or a language-free word.
+-- Nothing here is made to hold a question, an answer, a person, an account, a debate's or a call's id, or an amount of money: there is no
+-- column for one. Every text column is a closed list, a gate's code, a release's key or a model's name; the two last are kept to their
+-- own letters and length, which no sentence fits, and the writer takes them from the site's settings and the gates alone.
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: expand
@@ -61,7 +62,13 @@ CREATE TABLE IF NOT EXISTS core.right_now_gate (
   may_reopen boolean NOT NULL,
   -- The share of the day's limit used, in hundredths of a percent: 8000 is 80%. Null: the gate did not say.
   used_share integer CONSTRAINT right_now_gate_used CHECK (used_share BETWEEN 0 AND 10000),
+  -- The gate has turned a call away for its limit, or has nothing left of it.
   at_limit boolean NOT NULL,
+  -- Its largest call would not fit any more, and it has turned none away yet.
+  near_limit boolean NOT NULL DEFAULT false,
+  -- For how many counted minutes in a row the share has been past the early email's mark, up to 3; 3 at once where the calls that have
+  -- ended are past it by themselves. A call still running holds the most it may cost, so one minute past the mark can be a busy minute.
+  early_minutes integer NOT NULL DEFAULT 0 CONSTRAINT right_now_gate_early_minutes CHECK (early_minutes BETWEEN 0 AND 3),
   calls_today integer CONSTRAINT right_now_gate_calls CHECK (calls_today >= 0),
   calls_max integer CONSTRAINT right_now_gate_calls_max CHECK (calls_max >= 0),
   calls_out integer CONSTRAINT right_now_gate_calls_out CHECK (calls_out >= 0),
@@ -98,7 +105,7 @@ CREATE TABLE IF NOT EXISTS core.right_now_mail (
   kind text NOT NULL CONSTRAINT right_now_mail_kind CHECK (kind IN ('EARLY','TEN_MINUTES','ONE_HOUR','DAILY','ALL_CLEAR')),
   gate text CONSTRAINT right_now_mail_gate CHECK (gate ~ '^[a-z][a-z0-9]{1,31}$'),
   day date NOT NULL,
-  tries smallint NOT NULL CONSTRAINT right_now_mail_tries CHECK (tries BETWEEN 1 AND 3),
+  tries smallint NOT NULL CONSTRAINT right_now_mail_tries CHECK (tries BETWEEN 1 AND 5),
   claimed_at timestamptz NOT NULL,
   sent_at timestamptz,
   failed_at timestamptz,
@@ -116,12 +123,13 @@ SELECT core.install_truncate_guard('core.right_now_mail');
 --   p_rows          how many of the newest rows of the call record may be looked at (1 to 50,000). They are taken by the record's own
 --                   order, which its unique index already holds, so no new index is needed; minutes that lie past them are left out.
 -- {waiting: [{reason, debates, digs, people, oldest_seconds}], running, calls: [{minute, gate, answered, timed_out, refused, failed}],
---  complete_from, seconds: [{gate, seconds}] (the middle of the last 15 minutes' calls, only of 5 or more), checks: [{gate, at, answered,
---  code}], previous: the newest counted minute before this one with its gates}.
+--  complete_from, turned_away: [{gate, at}] (the newest call of the last two minutes that came back within two seconds with no reply kept,
+--  as the gate's own refusal does), seconds: [{gate, seconds}] (the middle of the last 15 minutes' calls, only of 5 or more), checks:
+--  [{gate, at, answered, code}], previous: the newest counted minute before this one with its gates}.
 CREATE OR REPLACE FUNCTION core.right_now_measure(p_minute timestamptz, p_gates jsonb, p_search_gate text, p_since timestamptz, p_rows integer) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
-  v_waiting jsonb; v_running integer; v_calls jsonb; v_complete timestamptz; v_seconds jsonb; v_checks jsonb; v_previous jsonb;
+  v_waiting jsonb; v_running integer; v_calls jsonb; v_complete timestamptz; v_turned_away jsonb; v_seconds jsonb; v_checks jsonb; v_previous jsonb;
   v_last timestamptz;
 BEGIN
   IF p_minute IS NULL OR pg_catalog.date_trunc('minute', p_minute, 'UTC') <> p_minute OR p_gates IS NULL OR pg_catalog.jsonb_typeof(p_gates) <> 'object'
@@ -140,17 +148,18 @@ BEGIN
   SELECT pg_catalog.count(DISTINCT work.run_id)::integer INTO v_running FROM core.work_item AS work
     WHERE work.state IN ('READY','CLAIMED') AND work.run_id IS NOT NULL AND NOT identity.run_work_is_parked(work.run_id, work.state, work.claim_deadline);
   WITH newest AS MATERIALIZED (
-    SELECT entry.sequence, entry.run_id, entry.action_kind, entry.actor_ref, entry.outcome, entry.started_at, entry.finished_at
+    SELECT entry.sequence, entry.run_id, entry.action_kind, entry.actor_ref, entry.outcome, entry.started_at, entry.finished_at, entry.raw_artifact_ref
     FROM ledger.ledger_entry AS entry ORDER BY entry.sequence DESC LIMIT p_rows
   ), made AS (
     -- An answer our own content check stopped is still an answer of the company; one our own budget skipped was never asked.
     SELECT p_gates->>newest.actor_ref AS gate, newest.finished_at, newest.started_at,
-      CASE newest.outcome WHEN 'OK' THEN 'ANSWERED' WHEN 'BLOCKED' THEN 'ANSWERED' ELSE newest.outcome END AS outcome
+      CASE newest.outcome WHEN 'OK' THEN 'ANSWERED' WHEN 'BLOCKED' THEN 'ANSWERED' ELSE newest.outcome END AS outcome,
+      newest.outcome = 'FAILED' AND newest.raw_artifact_ref IS NULL AND newest.finished_at - newest.started_at < interval '2 seconds' AS at_once
     FROM newest WHERE newest.action_kind = 'MODEL_CALL' AND p_gates ? newest.actor_ref AND newest.outcome <> 'SKIPPED_BY_BUDGET'
       AND newest.finished_at < p_minute
     UNION ALL
     -- A search our own personal-data check held back was never sent.
-    SELECT p_search_gate, search.searched_at, NULL, CASE WHEN search.outcome = 'FAILED' THEN 'FAILED' ELSE 'ANSWERED' END
+    SELECT p_search_gate, search.searched_at, NULL, CASE WHEN search.outcome = 'FAILED' THEN 'FAILED' ELSE 'ANSWERED' END, false
     FROM identity.web_search AS search
     WHERE p_search_gate IS NOT NULL AND search.run_id IN (SELECT DISTINCT newest.run_id FROM newest WHERE newest.run_id IS NOT NULL)
       AND search.outcome <> 'REFUSED' AND search.searched_at >= p_since AND search.searched_at < p_minute
@@ -165,11 +174,14 @@ BEGIN
     -- With every allowed row looked at, the oldest of them may stand in a minute that was not read to its beginning.
     (SELECT CASE WHEN pg_catalog.count(*) < p_rows THEN p_since
         ELSE GREATEST(p_since, pg_catalog.date_trunc('minute', pg_catalog.min(newest.finished_at), 'UTC') + interval '1 minute') END FROM newest),
+    (SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('gate', refused.gate, 'at', refused.at)), '[]'::jsonb)
+      FROM (SELECT made.gate, pg_catalog.max(made.finished_at) AS at FROM made WHERE made.at_once AND made.finished_at >= p_minute - interval '2 minutes'
+        GROUP BY made.gate) AS refused),
     (SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('gate', middle.gate, 'seconds', middle.seconds)), '[]'::jsonb)
       FROM (SELECT made.gate, pg_catalog.round(pg_catalog.percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(epoch FROM made.finished_at - made.started_at)::double precision))::integer AS seconds
         FROM made WHERE made.started_at IS NOT NULL AND made.outcome IN ('ANSWERED','TIMED_OUT') AND made.finished_at >= p_minute - interval '15 minutes'
         GROUP BY made.gate HAVING pg_catalog.count(*) >= 5) AS middle)
-  INTO v_calls, v_complete, v_seconds;
+  INTO v_calls, v_complete, v_turned_away, v_seconds;
   SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('gate', newest.gate, 'at', newest.probed_at, 'answered', newest.state = 'HEALTHY',
       'code', newest.failure_code)), '[]'::jsonb) INTO v_checks
   FROM (SELECT DISTINCT ON (named.value) named.value AS gate, probe.probed_at, probe.state, probe.failure_code
@@ -181,11 +193,11 @@ BEGIN
   IF v_last IS NOT NULL THEN
     SELECT pg_catalog.jsonb_build_object('minute', counted.minute, 'release_key', counted.release_key, 'release_since', counted.release_since,
         'gates', (SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('gate', gate.gate, 'day', gate.day, 'status', gate.status,
-            'status_since', gate.status_since, 'seen_at', gate.seen_at, 'used_share', gate.used_share, 'at_limit', gate.at_limit, 'usual_seconds', gate.usual_seconds,
+            'status_since', gate.status_since, 'seen_at', gate.seen_at, 'used_share', gate.used_share, 'at_limit', gate.at_limit, 'early_minutes', gate.early_minutes, 'usual_seconds', gate.usual_seconds,
             'models', pg_catalog.to_jsonb(gate.models))), '[]'::jsonb) FROM core.right_now_gate AS gate WHERE gate.minute = counted.minute))
       INTO v_previous FROM core.right_now_minute AS counted WHERE counted.minute = v_last;
   END IF;
-  RETURN pg_catalog.jsonb_build_object('waiting', v_waiting, 'running', v_running, 'calls', v_calls, 'complete_from', v_complete, 'seconds', v_seconds,
+  RETURN pg_catalog.jsonb_build_object('waiting', v_waiting, 'running', v_running, 'calls', v_calls, 'complete_from', v_complete, 'turned_away', v_turned_away, 'seconds', v_seconds,
     'checks', v_checks, 'previous', v_previous);
 END
 $$;
@@ -225,13 +237,13 @@ BEGIN
   INSERT INTO core.right_now_waiting (minute, reason, debates, digs, people, oldest_seconds)
   SELECT p_minute, line.reason, line.debates, line.digs, line.people, line.oldest_seconds
   FROM pg_catalog.jsonb_to_recordset(p_counts->'waiting') AS line(reason text, debates integer, digs integer, people integer, oldest_seconds integer);
-  INSERT INTO core.right_now_gate (minute, gate, day, status, status_since, seen_at, stop_reason, may_reopen, used_share, at_limit, calls_today, calls_max,
-    calls_out, unbilled_refusals, models, usual_seconds, now_seconds, check_at, check_answered, check_why)
+  INSERT INTO core.right_now_gate (minute, gate, day, status, status_since, seen_at, stop_reason, may_reopen, used_share, at_limit, near_limit, early_minutes,
+    calls_today, calls_max, calls_out, unbilled_refusals, models, usual_seconds, now_seconds, check_at, check_answered, check_why)
   SELECT p_minute, gate.gate, gate.day, gate.status, gate.status_since, gate.seen_at, gate.stop_reason, gate.may_reopen, gate.used_share, gate.at_limit,
-    gate.calls_today, gate.calls_max, gate.calls_out, gate.unbilled_refusals, gate.models, gate.usual_seconds, gate.now_seconds, gate.check_at,
+    gate.near_limit, gate.early_minutes, gate.calls_today, gate.calls_max, gate.calls_out, gate.unbilled_refusals, gate.models, gate.usual_seconds, gate.now_seconds, gate.check_at,
     gate.check_answered, gate.check_why
   FROM pg_catalog.jsonb_to_recordset(p_counts->'gates') AS gate(gate text, day date, status text, status_since timestamptz, seen_at timestamptz,
-    stop_reason text, may_reopen boolean, used_share integer, at_limit boolean, calls_today integer, calls_max integer, calls_out integer,
+    stop_reason text, may_reopen boolean, used_share integer, at_limit boolean, near_limit boolean, early_minutes integer, calls_today integer, calls_max integer, calls_out integer,
     unbilled_refusals integer, models text[], usual_seconds integer, now_seconds integer, check_at timestamptz, check_answered boolean, check_why text);
   INSERT INTO core.right_now_calls (minute, gate, answered, timed_out, refused, failed)
   SELECT made.minute, made.gate, made.answered, made.timed_out, made.refused, made.failed
@@ -242,8 +254,9 @@ END
 $$;
 
 -- The alarm emails' record.
---   CLAIM   before the early email of a company's day is sent: true at most once, and again (at most three times in all) only after a try
---           that is known to have failed. Never for a gate that was already at its limit that day: then there is nothing early to say.
+--   CLAIM   before the early email of a company's day is sent: true at most once, and again only after a try that is known to have failed,
+--           five in all: 1, 5, 15 and 45 minutes after the one before, so a mail program that is down for an hour loses no email.
+--           Never for a gate that was already at its limit that day: then there is nothing early to say.
 --   SENT, FAILED   how that try ended.
 --   NOTE    another alarm email went out at p_at.
 CREATE OR REPLACE FUNCTION core.right_now_mail_step(p_step text, p_kind text, p_gate text, p_day date, p_at timestamptz) RETURNS boolean
@@ -257,7 +270,7 @@ BEGIN
     IF EXISTS (SELECT 1 FROM core.right_now_gate AS gate WHERE gate.gate = p_gate AND gate.day = p_day AND gate.at_limit) THEN RETURN false; END IF;
     INSERT INTO core.right_now_mail AS mail (kind, gate, day, tries, claimed_at) VALUES ('EARLY', p_gate, p_day, 1, p_at)
     ON CONFLICT (gate, day) WHERE kind = 'EARLY' DO UPDATE SET tries = mail.tries + 1, claimed_at = EXCLUDED.claimed_at, failed_at = NULL
-      WHERE mail.failed_at IS NOT NULL AND mail.tries < 3;
+      WHERE mail.tries < 5 AND mail.failed_at <= p_at - (ARRAY[1,5,15,45])[mail.tries] * interval '1 minute';
   ELSIF p_step = 'NOTE' THEN
     INSERT INTO core.right_now_mail (kind, day, tries, claimed_at, sent_at) VALUES (p_kind, p_day, 1, p_at, p_at);
   ELSE
@@ -321,9 +334,14 @@ BEGIN
       WHERE step.before IS NOT NULL AND (step.waits <> step.waited OR step.release_changed OR step.minute - step.before >= interval '3 minutes')),
     'gates', (SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.to_jsonb(stood) - 'minute' || pg_catalog.jsonb_build_object(
           'passed_80_at', (SELECT pg_catalog.min(today.minute) FROM core.right_now_gate AS today WHERE today.gate = stood.gate AND today.day = v_day
-            AND today.minute >= v_day_start AND today.minute <= v_as_of AND today.used_share >= 8000),
+            AND today.minute >= v_day_start AND today.minute <= v_as_of AND (today.early_minutes = 3 OR today.at_limit)),
           'reached_at', (SELECT pg_catalog.min(today.minute) FROM core.right_now_gate AS today WHERE today.gate = stood.gate AND today.day = v_day
             AND today.minute <= v_as_of AND today.at_limit),
+          -- Whether calls were answered, or not, since the gate reached the limit it is at.
+          'since_limit', CASE WHEN stood.at_limit THEN (SELECT pg_catalog.jsonb_build_object('answered', COALESCE(pg_catalog.sum(made.answered), 0),
+              'not_answered', COALESCE(pg_catalog.sum(made.timed_out + made.refused + made.failed), 0))
+            FROM core.right_now_calls AS made WHERE made.gate = stood.gate AND made.minute < v_as_of AND made.minute >= COALESCE(stood.status_since,
+              (SELECT pg_catalog.min(today.minute) FROM core.right_now_gate AS today WHERE today.gate = stood.gate AND today.day = stood.day AND today.at_limit))) END,
           'days_at_limit', (SELECT pg_catalog.count(DISTINCT past.day) FROM core.right_now_gate AS past WHERE past.gate = stood.gate AND past.at_limit
             AND past.day > v_day - 7 AND past.day <= v_day),
           'hour_ago', (SELECT pg_catalog.jsonb_build_object('at', earlier.minute, 'used_share', earlier.used_share) FROM core.right_now_gate AS earlier

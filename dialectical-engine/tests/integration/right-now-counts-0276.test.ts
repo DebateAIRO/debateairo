@@ -102,7 +102,7 @@ const options = (more: Partial<RightNowWriterOptions> = {}): RightNowWriterOptio
 const page = async (now: string, actor: Actor = member): Promise<RightNowPage> => {
   const handlers = new Map<string, (request: never, reply: never) => Promise<unknown>>();
   registerRightNowRoutes((method, path, handler) => { handlers.set(`${method} ${path}`, handler as never); },
-    () => ({ repository: new PostgresRightNowStaffRepository(api), lineUp, clock: () => at(now) }), () => ({ assertCurrent: async () => undefined }) as never,
+    () => ({ repository: new PostgresRightNowStaffRepository(api), lineUp, clock: () => at(now) }),
     () => ({ context: actor.context, baseSession: { tokenHash: hash(actor.sessionId) } }) as never);
   const headers: Record<string, string> = {};
   const answer = await runInRequestScope(() => handlers.get("GET /v1/admin/right-now")!({} as never, { header: (name: string, value: string) => { headers[name] = value; } } as never));
@@ -146,10 +146,10 @@ describe("0276: the scripted afternoon, read at 14:10", () => {
     expect(now).toEqual(JSON.parse(await readFile(new URL("../fixtures/right-now-read-1410.json", import.meta.url), "utf8")));
   });
 
-  it("says that no debate can start, who waits, how many run and the day", () => {
+  it("says that a debate waits or starts with one company, who waits, how many run and the day", () => {
     expect([now.read_at, now.as_of, now.stale, now.day, now.resets_at]).toEqual([iso("14:10"), iso("14:10"), false, DAY, NEXT_MIDNIGHT.toISOString()]);
-    expect(now.verdict).toMatchObject({ state: "CANNOT_START", needed: 2, companies_answering: [WELL], companies_not_answering: [FULL, SLOW] });
-    expect(now.verdict.plans.map((plan) => [plan.plan, plan.can_start, plan.makers.length, plan.makers_answering.length])).toEqual([["free", false, 3, 1], ["premium", false, 3, 1]]);
+    expect(now.verdict).toMatchObject({ state: "ONE_COMPANY", needed: 2, companies_answering: [WELL], companies_not_answering: [FULL, SLOW] });
+    expect(now.verdict.plans.map((plan) => [plan.plan, plan.can_start, plan.can_start_with_one, plan.makers.length, plan.makers_answering.length])).toEqual([["free", false, true, 3, 1], ["premium", false, true, 3, 1]]);
     expect(now.waiting).toEqual({ debates: 4, digs: 2, people: 5, oldest_since: iso("13:58"), ten_minutes_ago: 1, trend: "GROWING", for_other_reasons: { debates: 0, digs: 0 } });
     expect([now.running, now.gates_stopped]).toEqual([{ now: 9, places: 16 }, 0]);
   });
@@ -177,9 +177,9 @@ describe("0276: the scripted afternoon, read at 14:10", () => {
     expect(slow!.ais[0]!.model).toBe(MODEL_OF[SLOW]);
   });
   it("says how much of its day each company used and when the rest is used up", () => {
-    expect(now.companies.map(({ limit }) => [limit.used_percent, limit.at_limit, limit.reached_at, limit.early_percent, limit.forecast, limit.days_at_limit])).toEqual([
-      [100, true, iso("13:42"), 80, { kind: "USED_UP", at: null }, 3], [61, false, null, 80, { kind: "LASTS_THE_DAY", at: null }, 0],
-      [58, false, null, 80, { kind: "RUNS_OUT", at: iso("20:30") }, 0], [23, false, null, 80, { kind: "LASTS_THE_DAY", at: null }, 0]]);
+    expect(now.companies.map(({ limit }) => [limit.used_percent, limit.at_limit, limit.nearly, limit.turns_all_away, limit.reached_at, limit.early_percent, limit.forecast, limit.days_at_limit])).toEqual([
+      [100, true, false, true, iso("13:42"), 80, { kind: "USED_UP", at: null }, 3], [61, false, false, false, null, 80, { kind: "LASTS_THE_DAY", at: null }, 0],
+      [58, false, false, false, null, 80, { kind: "RUNS_OUT", at: iso("20:30") }, 0], [23, false, false, false, null, 80, { kind: "LASTS_THE_DAY", at: null }, 0]]);
   });
   it("tells the day's changes in order, with the companies that still answered", () => {
     const quiet = { company: null, reason: null, still_answering: [WELL], email: null, until: null };
@@ -192,10 +192,11 @@ describe("0276: the scripted afternoon, read at 14:10", () => {
       { ...quiet, at: new Date(at("14:08").getTime() + 20).toISOString(), kind: "EMAIL_SENT", email: "TEN_MINUTES" }]);
   });
   it("gives the facts of what the team can do, in order", () => {
+    const brings = { kind: "ENOUGH", state: "ONLY_JUST", plans: ["free", "premium"] };
     expect(now.actions).toEqual([
-      { when: "NOW", kind: "RAISE_LIMIT_TODAY", company: FULL, reason: "AT_LIMIT", last_check: null, days_at_limit: null },
-      { when: "MAY_FIX_ITSELF", kind: "WAIT_FOR_COMPANY", company: SLOW, reason: "TOO_SLOW", last_check: { at: iso("14:09"), answered: false, why: "TOO_SLOW" }, days_at_limit: null },
-      { when: "NEXT_TIME", kind: "MORE_ROOM_FOR_GOOD", company: FULL, reason: "AT_LIMIT", last_check: null, days_at_limit: 3 }]);
+      { when: "NOW", kind: "RAISE_LIMIT_TODAY", company: FULL, reason: "AT_LIMIT", last_check: null, days_at_limit: null, brings },
+      { when: "MAY_FIX_ITSELF", kind: "WAIT_FOR_COMPANY", company: SLOW, reason: "TOO_SLOW", last_check: { at: iso("14:09"), answered: false, why: "TOO_SLOW" }, days_at_limit: null, brings },
+      { when: "NEXT_TIME", kind: "MORE_ROOM_FOR_GOOD", company: FULL, reason: "AT_LIMIT", last_check: null, days_at_limit: 3, brings: null }]);
   });
 });
 
@@ -206,7 +207,7 @@ describe("0276: the emails of the afternoon", () => {
 
   it("four went out: early at 12:55, then ten minutes, one hour and the all clear when the alarm asked", () => {
     expect(sent.map((one) => [one.at.slice(11, 16), one.mail.to, one.mail.templateId, one.mail.params.headline])).toEqual([
-      ["10:55", TO, "AI_LINE_NOTICE", "DeepInfra has used 80% of its limit for today"], ["12:08", TO, "AI_LINE_NOTICE", "New debates cannot start"],
+      ["10:55", TO, "AI_LINE_NOTICE", "DeepInfra has used 80% of its limit for today"], ["12:08", TO, "AI_LINE_NOTICE", "New debates have to wait or start with one company"],
       ["12:58", TO, "AI_LINE_NOTICE", "Still waiting after one hour"], ["13:06", TO, "AI_LINE_NOTICE", "Nothing is waiting any more"]]);
   });
   it("each equals the drawing's", () => {
@@ -279,12 +280,15 @@ describe("0276: one writer a minute, and a pause", () => {
 
 describe("0276: the early email, at most once a company a day", () => {
   const claim = (day: string, now: string, gate: string = WELL) => repository().claimEarlyMail(gate, day, at(now));
-  it("is claimed once; a failed try may be made again, three in all; a sent one never", async () => {
+  it("is claimed once; a failed try may be made again after 1, 5, 15 and 45 minutes, five in all; a sent one never", async () => {
     expect([await claim("2026-12-17", "16:20"), await claim("2026-12-17", "16:21")]).toEqual([true, false]);
-    for (const [again, minute] of [[true, "16:22"], [true, "16:23"], [false, "16:24"]] as const) {
-      await repository().settleEarlyMail(WELL, "2026-12-17", false, at(minute));
-      expect(await claim("2026-12-17", minute), minute).toBe(again);
+    // A try that failed at the first moment: not again a minute before the wait is over, and again when it is.
+    for (const [fails, early, due] of [["12:00", "12:00", "12:01"], ["12:01", "12:05", "12:06"], ["12:06", "12:20", "12:21"], ["12:21", "13:05", "13:06"]] as const) {
+      await repository().settleEarlyMail(WELL, "2026-12-17", false, at(fails));
+      expect([await claim("2026-12-17", early), await claim("2026-12-17", due), await claim("2026-12-17", due)], fails).toEqual([false, true, false]);
     }
+    await repository().settleEarlyMail(WELL, "2026-12-17", false, at("13:06"));
+    expect(await claim("2026-12-17", "16:24")).toBe(false);
     expect(await claim("2026-12-18", "16:25")).toBe(true);
     await repository().settleEarlyMail(WELL, "2026-12-18", true, at("16:25"));
     expect(await claim("2026-12-18", "16:26")).toBe(false);
@@ -301,6 +305,52 @@ describe("0276: the early email, at most once a company a day", () => {
     const writer = new RightNowWriter(options({ gates: nearly, mail: { channel: failing("SENDMAIL_TIMEOUT"), to: TO, publicAppUrl: APP } }));
     for (const minute of ["16:30", "16:31", "16:32", "16:33"]) { clock = at(minute); await writer.pass(); }
     expect(tries).toBe(2);
+  });
+});
+
+describe("0276: a gate with little room left", () => {
+  /** A call of the third company that ended half a minute before `clock`. */
+  const call = (minute: string, outcome: string, seconds: number, artifact: string | null): Promise<void> => {
+    const ended = at(minute).getTime() - 30_000;
+    return seeded([[`INSERT INTO ledger.ledger_entry (sequence, run_id, attempt_id, action_kind, call_site_key, subject_item_id, stance_at_action, outcome, actor_ref, input_hash, contract_hash, raw_artifact_ref, started_at, finished_at)
+      VALUES (ledger.allocate_sequence(),$1,$2,'MODEL_CALL','JUDGE:x','report-1','UNASSIGNED',$3,$4,'input','contract',$5,$6,$7)`,
+      [randomUUID(), randomUUID(), outcome, REF_OF[WELL], artifact, new Date(ended - seconds * 1000), new Date(ended)]]]);
+  };
+  it("is nearly at its limit until it turns a call away itself, stays at it, and turns every call away only while none is answered", async () => {
+    const gates = afternoonGates(() => clock);
+    const tight = { ...gates, [WELL]: { state: gates[WELL]!.state, remaining: async () => ({ ...(await gates[WELL]!.remaining()), remainingNanoUsd: 50n }) } };
+    const stands = async (minute: string) => {
+      clock = at(minute);
+      const { mail: _none, ...bare } = options({ gates: tight });
+      expect(await new RightNowWriter(bare).pass()).toBe("WRITTEN");
+      const { status, limit } = (await page(minute)).companies.find((company) => company.company === WELL)!;
+      return [status === "AT_LIMIT", limit.used_percent, limit.at_limit, limit.nearly, limit.turns_all_away];
+    };
+    // A reply that was no answer, and a call that failed only after half a minute, are not the gate's refusal.
+    await call("16:34", "FAILED", 1, randomUUID());
+    await call("16:34", "FAILED", 30, null);
+    expect(await stands("16:34")).toEqual([false, 99, false, true, false]);
+    await call("16:35", "FAILED", 0.2, null);
+    expect(await stands("16:35")).toEqual([true, 100, true, false, false]);
+    await call("16:37", "FAILED", 0.2, null);
+    expect(await stands("16:37")).toEqual([true, 100, true, false, true]);
+    // Nothing turned away in the last two minutes, and a smaller call answered: still at its limit, and no longer every call.
+    await call("16:40", "OK", 5, randomUUID());
+    expect(await stands("16:40")).toEqual([true, 100, true, false, false]);
+  });
+  it("keeps how many minutes in a row were past 80%, and sends the early email in the third", async () => {
+    const mails: string[] = [], gates = afternoonGates(() => clock);
+    // Four calls run, each holding a twentieth of the day: 85% with them, 65% without.
+    const busy = { ...gates, [SEARCH]: { state: async () => ({ ...(await gates[SEARCH]!.state()), counts: { ...(await gates[SEARCH]!.state()).counts, in_flight: 4 } }), remaining: async () => ({ ...(await gates[SEARCH]!.remaining()), remainingNanoUsd: 150_000n, largestReservationNanoUsd: 50_000n }) } };
+    await db().query("DELETE FROM core.right_now_mail WHERE kind = 'EARLY' AND gate = $1", [SEARCH]);
+    const seen: unknown[] = [];
+    for (const minute of ["16:41", "16:42", "16:43"]) {
+      clock = at(minute);
+      await new RightNowWriter(options({ gates: busy, mail: { channel: { sendTemplated: async (mail) => { mails.push(`${minute} ${mail.params.subject!}`); } }, to: TO, publicAppUrl: APP } })).pass();
+      seen.push((await db().query("SELECT early_minutes FROM core.right_now_gate WHERE minute=$1 AND gate=$2", [clock, SEARCH])).rows[0].early_minutes);
+    }
+    expect(seen).toEqual([1, 2, 3]);
+    expect(mails.filter((mail) => mail.includes("Perplexity"))).toEqual(["16:43 Perplexity has used 85% of its limit for today"]);
   });
 });
 
@@ -338,7 +388,7 @@ describe("0276: who may read and write", () => {
   it("the route says 404 where no gate is, and 503 to counts that make no page", async () => {
     const call = async (service: unknown) => {
       let handler: ((request: never, reply: never) => Promise<unknown>) | undefined;
-      registerRightNowRoutes((_method, _path, value) => { handler = value as never; }, () => service as never, () => ({ assertCurrent: async () => undefined }) as never,
+      registerRightNowRoutes((_method, _path, value) => { handler = value as never; }, () => service as never,
         () => ({ context: member.context, baseSession: { tokenHash: hash(member.sessionId) } }) as never);
       return handler!({} as never, { header: () => undefined } as never).catch((error: unknown) => error instanceof RightNowHttpError ? [error.status, error.code] : error);
     };
@@ -351,18 +401,21 @@ describe("0276: who may read and write", () => {
 
 describe("0276: the real waiting line, and the writer's cost", () => {
   it("counts what the line's own view says, by reason, and never lets an id out", async () => {
-    const runs = [await fixture.createLegacyRun("A made-up question"), await fixture.createLegacyRun("Another made-up question")];
+    const runs = [await fixture.createLegacyRun("A made-up question"), await fixture.createLegacyRun("Another made-up question"), await fixture.createLegacyRun("A third made-up question")];
     await seeded(runs.flatMap((runId, index) => [
-      ["INSERT INTO core.run_wait (run_id, waiting_since) VALUES ($1,$2)", [runId, at(index === 0 ? "16:50" : "16:55")]] as const,
-      ["INSERT INTO core.run_wait_reason (reason_id, run_id, waits_for, evaluated_at, recorded_at) VALUES ($1,$2,$3,$4,$4)", [randomUUID(), runId, index === 0 ? "SITE_BUSY" : "SITE", at("16:56")]] as const]));
+      ["INSERT INTO core.run_wait (run_id, waiting_since) VALUES ($1,$2)", [runId, at(["16:50", "16:55", "16:58"][index]!)]] as const,
+      // Nobody wrote down yet what the third one waits for.
+      ...(index === 2 ? [] : [
+      ["INSERT INTO core.run_wait_reason (reason_id, run_id, waits_for, evaluated_at, recorded_at) VALUES ($1,$2,$3,$4,$4)", [randomUUID(), runId, index === 0 ? "SITE_BUSY" : "SITE", at("16:56")]] as const])]));
     const measured = await repository().measure(at("17:00"), gateOfEveryRef(), SEARCH, at("16:50"), 5000);
     expect([...measured.waiting].sort((a, b) => a.reason.localeCompare(b.reason))).toEqual([
+      { reason: "OTHER", debates: 1, digs: 0, people: 1, oldest_seconds: 120 },
       { reason: "SITE", debates: 1, digs: 0, people: 1, oldest_seconds: 300 }, { reason: "SITE_BUSY", debates: 1, digs: 0, people: 1, oldest_seconds: 600 }]);
     expect(JSON.stringify(measured)).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/u);
     clock = at("17:00");
     const { waitingForAis: _none, ...bare } = options();
     expect(await new RightNowWriter(bare).pass()).toBe("WRITTEN");
-    expect((await page("17:00")).waiting).toMatchObject({ debates: 0, digs: 0, for_other_reasons: { debates: 2, digs: 0 } });
+    expect((await page("17:00")).waiting).toMatchObject({ debates: 0, digs: 0, for_other_reasons: { debates: 3, digs: 0 } });
   });
   it("asked each gate its two reads once a minute and nothing else", () => {
     const passes = minutesOf("15:10") - minutesOf("09:05") + 1;

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderMail } from "@debateai/mail-templates";
 import { alarmFactsOf, allClearMail, dailyMail, earlyLimitMail, oneHourMail, sendAlarmMail, sendRightNowMail, tenMinutesMail, type AlarmFacts, type RightNowMail } from "../../apps/api/src/right-now-mail.js";
 import { rightNowLineUpOf } from "../../apps/api/src/right-now-writer.js";
-import { AFTERNOON_GATES, FULL, NEXT_MIDNIGHT, ROSTER, SEARCH, SLOW, WELL, afternoonFacts, afternoonGates, at } from "../support/rightNowAfternoon.js";
+import { AFTERNOON_GATES, FULL, MODEL_OF, NEXT_MIDNIGHT, ROSTER, SEARCH, SLOW, WELL, afternoonFacts, afternoonGates, at } from "../support/rightNowAfternoon.js";
 
 /**
  * The team's emails about debates that wait for AIs, word for word, from the scripted afternoon of tests/support/rightNowAfternoon.ts:
@@ -43,9 +43,9 @@ describe("the ten-minute email, 14:08", () => {
     const mail = await rendered(tenMinutesMail(factsAt("14:08"), APP));
     expect(mail.subject).toBe("5 waiting: only one AI company answers (DeepInfra at its limit, Anthropic slow)");
     expect(body(mail.text)).toBe([
-      "New debates cannot start",
+      "New debates have to wait or start with one company",
       "3 debates and 2 digs are waiting, from 4 people. The oldest has waited 10 minutes, and the line is growing.",
-      "A debate needs two companies that answer. Now only OpenAI does.",
+      "Only one company answers, OpenAI. A new debate waits for the others, unless its person chooses to start with one company.",
       "What you can do",
       "Raise DeepInfra's limit for today. Then the line starts by itself within a minute or two. Or wait for Anthropic: the site keeps checking it.",
       LINK,
@@ -85,7 +85,7 @@ describe("the one-hour email, 14:58", () => {
       "9 debates and 5 digs are waiting, from 9 people. The oldest has waited one hour. When the first email went out, 5 were waiting.",
       "Nothing has changed since then. DeepInfra is still at its limit for today, and Anthropic still does not answer in time.",
       "What you can do",
-      "Raise that company's limit or add another AI. Nothing starts until two companies answer.",
+      "Raise that company's limit or add another AI. Debates that wait start when two companies answer.",
       "The quickest is DeepInfra's limit for today. If nobody raises it, the line can stay until 00:00, when the limit starts again.",
       LINK,
       "How many were waiting",
@@ -123,6 +123,44 @@ describe("the other emails, and other causes", () => {
     const mail = dailyMail({ ...facts, waiting: { ...facts.waiting, oldestMinutes: 25 * 60 + 3 } }, APP);
     expect([mail.kind, mail.subject, mail.headline]).toEqual(["DAILY", "STILL WAITING: debates have waited for AIs for 25 hours and 3 minutes", "Still waiting after 25 hours"]);
   });
+  const only = (facts: AlarmFacts, statuses: Partial<Record<string, string>>): AlarmFacts => ({ ...facts, companies: facts.companies.map((company) => ({ ...company, status: (statuses[company.company] ?? company.status) as never })) });
+  it("while no company answers, new debates cannot start, and nothing does", () => {
+    const facts = only(factsAt("14:08"), { [WELL]: "GATE_SILENT" });
+    const mail = tenMinutesMail(facts, APP), words = JSON.stringify(mail.blocks);
+    expect(mail.headline).toBe("New debates cannot start");
+    expect(words).toContain("A debate needs two companies that answer. Now none does.");
+    expect(words).not.toContain("one company");
+    expect(JSON.stringify(oneHourMail(only(factsAt("14:58"), { [WELL]: "GATE_SILENT" }), APP).blocks)).toContain("Nothing starts until two companies answer.");
+  });
+  it("where one plan has two companies and the other one, it says so of that plan alone", () => {
+    const own = { ...lineUp, plans: [{ plan: "free", models: [MODEL_OF[FULL]!, MODEL_OF[WELL]!] }, { plan: "premium", models: ROSTER }] } as const;
+    const facts = only(alarmFactsOf(afternoonFacts("14:08"), own, at("14:08"), NEXT_MIDNIGHT), { [SLOW]: "ANSWERING" });
+    const mail = tenMinutesMail(facts, APP);
+    expect(mail.headline).toBe("New debates on the Free plan have to wait or start with one company");
+    expect(JSON.stringify(mail.blocks)).toContain("Now Anthropic and OpenAI answer, but new debates on the Free plan have only one company that answers. A new debate waits for the others, unless its person chooses to start with one company.");
+  });
+  it("where one plan has one company and the other none, it says each", () => {
+    const own = { ...lineUp, plans: [{ plan: "free", models: [MODEL_OF[FULL]!, MODEL_OF[SLOW]!] }, { plan: "premium", models: ROSTER }] } as const;
+    const mail = tenMinutesMail(alarmFactsOf(afternoonFacts("14:08"), own, at("14:08"), NEXT_MIDNIGHT), APP);
+    expect(mail.headline).toBe("New debates on the Free plan cannot start, and new debates on the paid plans have to wait or start with one company");
+  });
+  it("the all clear says what still holds a new debate back", () => {
+    const facts = factsAt("14:58");
+    expect(JSON.stringify(allClearMail({ ...facts, waiting: { debates: 0, digs: 0, people: 0, oldestMinutes: null } }, APP).blocks)).toContain("For now new debates have to wait or start with one company.");
+  });
+  it("says every call only of a limit that turned every call away, and nearly of one that turned none", () => {
+    const facts = factsAt("14:58");
+    const limit = (more: Partial<AlarmFacts["companies"][number]["limit"]>, status = "AT_LIMIT") => JSON.stringify(oneHourMail({ ...facts, companies: facts.companies.map((company) => company.company === FULL ? { ...company, status: status as never, limit: { ...company.limit, ...more } } : company) }, APP).blocks);
+    expect(limit({})).toContain("It turns every call away until its limit is raised");
+    expect(limit({ turns_all_away: false })).toContain("It turns calls away until its limit is raised");
+    expect(limit({ turns_all_away: false, at_limit: false, nearly: true, used_percent: 99 }, "ANSWERING")).toContain("It is nearly at its limit for today: it has used 99% of it.");
+  });
+  it("a gate that is not in use is in no email", () => {
+    const facts = afternoonFacts("14:08"), kept = { ...lineUp, gates: [...lineUp.gates, "nanogpt" as const] };
+    const read = alarmFactsOf({ ...facts, gates: [...facts.gates, { ...facts.gates[1]!, gate: "nanogpt", status: "GATE_SILENT", models: [] }] }, kept, at("14:08"), NEXT_MIDNIGHT);
+    expect(read.companies.map((company) => company.company)).toEqual([FULL, SLOW, WELL, SEARCH]);
+    expect(tenMinutesMail(read, APP).subject).toBe("5 waiting: only one AI company answers (DeepInfra at its limit, Anthropic slow)");
+  });
   it("says that the cause is not known when the counts do not tell it", () => {
     const facts = factsAt("14:08");
     const unclear: AlarmFacts = { ...facts, companies: facts.companies.map((company) => company.company === SLOW ? { ...company, status: "FAILING" } : company) };
@@ -148,7 +186,11 @@ describe("the other emails, and other causes", () => {
     expect(words(limited("UNKNOWN"), SEARCH)).toContain("the AIs get no answers from the web search until then");
     // With only one other company left, no debate starts after the limit.
     const lone: AlarmFacts = { ...facts, companies: facts.companies.map((company) => company.company === SLOW ? { ...company, status: "TOO_SLOW" } : company) };
-    expect(words(lone)).toContain("After that, new debates wait.");
+    expect(words(lone)).toContain("After that, new debates have to wait or start with one company.");
+    expect(words({ ...lone, waiting: { debates: 1, digs: 0, people: 1, oldestMinutes: 1 } })).not.toContain("cannot start");
+    // With no company left at all, nothing can start.
+    const alone: AlarmFacts = { ...facts, companies: facts.companies.map((company) => company.company === FULL || company.company === SEARCH ? company : { ...company, status: "TOO_SLOW" }) };
+    expect(words(alone)).toContain("After that, new debates wait.");
     expect(words(lone)).toContain("Nothing is waiting. Anthropic does not answer in time.");
   });
 });
@@ -170,7 +212,7 @@ describe("what an email can hold", () => {
       channel: { sendTemplated: async (mail: { params: Readonly<Record<string, string>> }) => { if (fails) throw new Error("no mail program"); steps.push(`send ${mail.params.headline!}`); } },
       to: "team-mailbox@example.test", publicAppUrl: APP, lineUp, resetsAt: () => NEXT_MIDNIGHT, now: at("14:08"), kind: "TEN_MINUTES" as const });
     await sendAlarmMail(input(false));
-    expect(steps).toEqual(["read", "send New debates cannot start", "note TEN_MINUTES"]);
+    expect(steps).toEqual(["read", "send New debates have to wait or start with one company", "note TEN_MINUTES"]);
     steps.length = 0;
     await expect(sendAlarmMail(input(true))).rejects.toThrow("no mail program");
     expect(steps).toEqual(["read"]);

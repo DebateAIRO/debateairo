@@ -70,6 +70,14 @@ export function callsOf(facts: RightNowFacts, gate: string, from: number, to: nu
   return { answered, not_answered: reasons.reduce((sum, reason) => sum + reason.calls, 0), why: reasons };
 }
 
+/**
+ * Whether any plan offered now has an AI behind this gate, by the site's settings. One that has none may still be named in them, as a gate
+ * that was switched off is. Every debate searches the web, whatever its plan.
+ */
+export function gateInUse(lineUp: RightNowLineUp, gate: string): boolean {
+  return gate === WEB_SEARCH_GATE || lineUp.plans.some(({ models }) => models.some((model) => lineUp.modelOf(model)?.gate === gate));
+}
+
 /** What changed from `from` on, oldest first. */
 export function rightNowChangesOf(facts: RightNowFacts, gates: readonly GateName[], from: number): RightNowChange[] {
   const changes: RightNowChange[] = [];
@@ -141,18 +149,28 @@ export function plansThatStart(facts: RightNowFacts, lineUp: RightNowLineUp, ans
   return lineUp.plans.filter(({ models }) => makersOf(lineUp, models, serves).length >= RIGHT_NOW_LIMITS.makersNeeded).map(({ plan }) => plan);
 }
 
+/**
+ * The plans no debate of which can start with two makers, if exactly these gates answered, while one maker does answer: the site offers
+ * the person to start with that one, or to wait for the others.
+ */
+export function plansThatStartWithOne(facts: RightNowFacts, lineUp: RightNowLineUp, answering: ReadonlySet<GateName>): ("free" | "premium")[] {
+  const serves = (gate: GateName, model: string): boolean =>
+    answering.has(gate) && facts.gates.some((row) => row.gate === gate && row.models.includes(model));
+  return lineUp.plans.filter(({ models }) => makersOf(lineUp, models, serves).length === 1).map(({ plan }) => plan);
+}
+
 function verdictOf(facts: RightNowFacts, lineUp: RightNowLineUp, stale: boolean): RightNowPage["verdict"] {
-  const gates = new Map(facts.gates.map((gate) => [gate.gate, gate]));
+  const gates = new Map(facts.gates.filter((gate) => gateInUse(lineUp, gate.gate)).map((gate) => [gate.gate, gate]));
   const ai = lineUp.gates.filter((gate) => gate !== WEB_SEARCH_GATE && gates.has(gate));
   const answering = ai.filter((gate) => ableToAnswer(gates.get(gate)!.status));
-  const start = new Set(plansThatStart(facts, lineUp, new Set(answering)));
+  const start = new Set(plansThatStart(facts, lineUp, new Set(answering))), withOne = new Set(plansThatStartWithOne(facts, lineUp, new Set(answering)));
   const plans = lineUp.plans.map(({ plan, models }) => ({
-    plan, can_start: start.has(plan), makers: makersOf(lineUp, models, () => true),
+    plan, can_start: start.has(plan), can_start_with_one: withOne.has(plan), makers: makersOf(lineUp, models, () => true),
     makers_answering: makersOf(lineUp, models, (gate, model) => answering.includes(gate) && gates.get(gate)!.models.includes(model))
   }));
   /** One more company that fails would stop a plan. */
   const narrow = answering.some((lost) => plansThatStart(facts, lineUp, new Set(answering.filter((gate) => gate !== lost))).length < plans.length);
-  const state = stale || plans.length === 0 ? "UNKNOWN" : start.size === 0 ? "CANNOT_START" : start.size < plans.length || narrow ? "ONLY_JUST" : "CAN_START";
+  const state = stale || plans.length === 0 ? "UNKNOWN" : start.size === 0 ? (withOne.size > 0 ? "ONE_COMPANY" : "CANNOT_START") : start.size < plans.length || narrow ? "ONLY_JUST" : "CAN_START";
   return { state, needed: RIGHT_NOW_LIMITS.makersNeeded, plans, companies_answering: answering, companies_not_answering: ai.filter((gate) => !answering.includes(gate)) };
 }
 
@@ -165,7 +183,8 @@ export function rightNowCompanyOf(facts: RightNowFacts, gate: RightNowReadGate, 
       const row = lineUp.modelOf(model);
       return row === undefined ? [] : [{ model, maker: row.maker }];
     }),
-    status: gate.status as RightNowStatus,
+    in_use: gateInUse(lineUp, gate.gate),
+    status: gateInUse(lineUp, gate.gate) ? gate.status as RightNowStatus : "NOT_IN_USE",
     since: isoOrNull(gate.status_since),
     stop_reason: gate.stop_reason,
     bars: Array.from({ length: 12 }, (_, index) => {
@@ -178,30 +197,45 @@ export function rightNowCompanyOf(facts: RightNowFacts, gate: RightNowReadGate, 
     last_check: lastCheckOf(gate),
     limit: {
       used_percent: gate.at_limit ? 100 : gate.used_share === null ? null : Math.floor(gate.used_share / 100),
-      at_limit: gate.at_limit, reached_at: gate.at_limit ? isoOrNull(gate.reached_at) : null, early_percent: RIGHT_NOW_LIMITS.earlyPercent,
+      at_limit: gate.at_limit, nearly: gate.near_limit,
+      turns_all_away: gate.since_limit !== null && gate.since_limit.answered === 0 && gate.since_limit.not_answered > 0,
+      reached_at: gate.at_limit ? isoOrNull(gate.reached_at) : null, early_percent: RIGHT_NOW_LIMITS.earlyPercent,
       forecast: limitForecastOf({ usedShare: gate.used_share, atLimit: gate.at_limit, hourAgo: gate.hour_ago, asOf, resetsAt }),
       days_at_limit: gate.days_at_limit
     }
   };
 }
 
+/** What follows if this company alone answers again: the same verdict, drawn from the same counts with that one changed. */
+function bringsOf(facts: RightNowFacts, lineUp: RightNowLineUp, now: RightNowPage["verdict"], company: RightNowCompany): RightNowAction["brings"] {
+  if (now.state === "UNKNOWN") return null;
+  if (company.kind === "WEB_SEARCH") return { kind: "SEARCH", state: now.state, plans: [] };
+  // A gate that never said which AIs it serves is taken to serve the plans' own.
+  const itsModels = lineUp.plans.flatMap(({ models }) => models.filter((model) => lineUp.modelOf(model)?.gate === company.company));
+  const then = verdictOf({ ...facts, gates: facts.gates.map((gate) => gate.gate !== company.company ? gate
+    : { ...gate, status: "ANSWERING", models: gate.models.length === 0 ? itsModels : gate.models }) }, lineUp, false);
+  const plans = then.plans.filter((plan, index) => plan.can_start && !now.plans[index]!.can_start).map(({ plan }) => plan);
+  return { kind: plans.length > 0 ? "ENOUGH" : now.plans.some((plan) => plan.can_start) ? "ONE_MORE" : "ONE_TOO_FEW", state: then.state, plans };
+}
+
 /** What the team can do, in the order to do it: facts only, the page has the words. */
-export function rightNowActionsOf(companies: readonly RightNowCompany[], mayReopen: (company: GateName) => boolean): RightNowAction[] {
+export function rightNowActionsOf(companies: readonly RightNowCompany[], mayReopen: (company: GateName) => boolean, brings: (company: RightNowCompany) => RightNowAction["brings"]): RightNowAction[] {
   const act = (company: RightNowCompany, when: RightNowAction["when"], kind: RightNowAction["kind"], more: Partial<RightNowAction> = {}): RightNowAction =>
-    ({ when, kind, company: company.company, reason: company.stop_reason ?? company.status, last_check: null, days_at_limit: null, ...more });
+    ({ when, kind, company: company.company, reason: company.stop_reason ?? company.status, last_check: null, days_at_limit: null,
+      brings: when === "NEXT_TIME" ? null : brings(company), ...more });
   const now = companies.flatMap((company): RightNowAction[] => {
     switch (company.status) {
       case "AT_LIMIT": return [act(company, "NOW", "RAISE_LIMIT_TODAY")];
       case "GATE_STOPPED": return [act(company, "NOW", mayReopen(company.company) ? "REOPEN_GATE" : "LOOK_AT_THE_STOP")];
       case "GATE_SILENT": case "GATE_CLOSED": return [act(company, "NOW", "LOOK_AT_THE_GATE")];
-      case "ANSWERING": case "NO_CALLS": case "TOO_SLOW": case "BUSY": case "FAILING": return [];
+      case "ANSWERING": case "NO_CALLS": case "TOO_SLOW": case "BUSY": case "FAILING": case "NOT_IN_USE": return [];
       default: return exhaustive(company.status);
     }
   });
   const later = companies.filter((company) => company.status === "TOO_SLOW" || company.status === "BUSY" || company.status === "FAILING")
     .map((company) => act(company, "MAY_FIX_ITSELF", "WAIT_FOR_COMPANY", { last_check: company.last_check }));
   // Once is an unusual day; twice in a week is a limit that is too small.
-  const forGood = companies.filter((company) => company.limit.days_at_limit >= 2)
+  const forGood = companies.filter((company) => company.status !== "NOT_IN_USE" && company.limit.days_at_limit >= 2)
     .map((company) => act(company, "NEXT_TIME", "MORE_ROOM_FOR_GOOD", { reason: "AT_LIMIT", days_at_limit: company.limit.days_at_limit }));
   return [...now, ...later, ...forGood];
 }
@@ -219,15 +253,16 @@ export function rightNowPageOf(facts: RightNowFacts, lineUp: RightNowLineUp, now
   const total = forAis.debates + forAis.digs;
   const earlier = points[50]!.waiting;
   const order = (gate: string): number => lineUp.gates.indexOf(gate as GateName);
-  // The companies that do not answer first, the web search last.
+  // The companies that do not answer first, the web search after the AIs, and last a gate that is not in use.
   const companies = facts.gates.filter((gate) => order(gate.gate) >= 0)
     .map((gate) => rightNowCompanyOf(facts, gate, lineUp, asOf, resetsAt.getTime()))
-    .sort((a, b) => Number(a.kind === "WEB_SEARCH") - Number(b.kind === "WEB_SEARCH")
+    .sort((a, b) => Number(a.status === "NOT_IN_USE") - Number(b.status === "NOT_IN_USE") || Number(a.kind === "WEB_SEARCH") - Number(b.kind === "WEB_SEARCH")
       || Number(ableToAnswer(a.status)) - Number(ableToAnswer(b.status)) || order(a.company) - order(b.company));
+  const verdict = verdictOf(facts, lineUp, stale);
   const reopenable = new Set(facts.gates.filter((gate) => gate.may_reopen).map((gate) => gate.gate));
   return RightNowPageSchema.parse({
     read_at: iso(now), as_of: isoOrNull(facts.as_of), stale, day: facts.day, resets_at: iso(resetsAt),
-    verdict: verdictOf(facts, lineUp, stale),
+    verdict: verdict,
     waiting: {
       debates: forAis.debates, digs: forAis.digs, people: forAis.people,
       oldest_since: total === 0 || forAis.oldest_seconds === null ? null : iso(asOf - forAis.oldest_seconds * 1000),
@@ -238,8 +273,8 @@ export function rightNowPageOf(facts: RightNowFacts, lineUp: RightNowLineUp, now
     running: facts.minute === null || facts.minute.running === null || facts.minute.places === null ? null : { now: facts.minute.running, places: facts.minute.places },
     line: { from: points[0]!.at, to: points[60]!.at, points },
     companies,
-    changes: rightNowChangesOf(facts, lineUp.gates, ms(facts.day_start)).slice(-100),
-    actions: rightNowActionsOf(companies, (company) => reopenable.has(company)).slice(0, 20),
+    changes: rightNowChangesOf(facts, lineUp.gates.filter((gate) => gateInUse(lineUp, gate)), ms(facts.day_start)).slice(-100),
+    actions: rightNowActionsOf(companies, (company) => reopenable.has(company), (company) => bringsOf(facts, lineUp, verdict, company)).slice(0, 20),
     gates_stopped: companies.filter((company) => company.status === "GATE_STOPPED").length
   });
 }

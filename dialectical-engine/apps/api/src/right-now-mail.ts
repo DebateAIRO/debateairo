@@ -4,7 +4,7 @@ import type { NoticeBlock, NoticeWords } from "@debateai/mail-templates";
 import { exhaustive } from "@debateai/kernel";
 import { randomUUID } from "node:crypto";
 import type { TemplatedMailChannel } from "./mail-channel.js";
-import { WEB_SEARCH_GATE, ableToAnswer, callsOf, plansThatStart, rightNowChangesOf, rightNowCompanyOf, type RightNowLineUp } from "./right-now.js";
+import { WEB_SEARCH_GATE, ableToAnswer, callsOf, gateInUse, plansThatStart, plansThatStartWithOne, rightNowChangesOf, rightNowCompanyOf, type RightNowLineUp } from "./right-now.js";
 
 /**
  * The team's emails about debates that wait for AIs: the early one about a company's daily limit, the ones at ten minutes, at an hour and
@@ -21,6 +21,19 @@ const NAMES: Readonly<Record<GateName, string>> = Object.freeze({
 });
 const PLAN_NAMES = Object.freeze({ free: "Free", premium: "paid" } as const);
 type Plan = keyof typeof PLAN_NAMES;
+
+/**
+ * What the emails say while a new debate has one company's AIs only: it waits for the others, or its person chooses to start with that one.
+ * These words stand here alone, so that they can be changed in one place. While no company answers, the other words are the true ones.
+ */
+export const ONE_COMPANY_WORDS = Object.freeze({
+  /** After "New debates", or "New debates on the Free plan". */
+  cannot: "have to wait or start with one company",
+  only: (company: string): string => `Only one company answers, ${company}.`,
+  choice: "A new debate waits for the others, unless its person chooses to start with one company.",
+  line: "Debates that wait start when two companies answer.",
+  until: (reset: string): string => `have to wait until ${reset}, when the limit starts again, or start with one company`
+});
 
 export type RightNowMail = Readonly<{ kind: RightNowMailKind; subject: string; headline: string; blocks: readonly NoticeBlock[] }>;
 
@@ -40,12 +53,14 @@ export type AlarmFacts = Readonly<{
   waitingAt: (at: Date) => number | null;
   lineSince: Date | null;
   mostWaiting: number;
-  /** Every company the site can ask, the ones that do not answer first. */
+  /** Every company the site can ask, the ones that do not answer first; without a gate that is not in use. */
   companies: readonly AlarmCompany[];
   windows: Readonly<{ before: readonly [Date, Date]; now: readonly [Date, Date] }>;
   plans: readonly Plan[];
   /** The plans whose debates could start if exactly these companies answered. */
   startsWith: (answering: readonly GateName[]) => readonly Plan[];
+  /** The plans whose debates could then start with one company only, if their person chooses so. */
+  startsWithOne: (answering: readonly GateName[]) => readonly Plan[];
   /** Every change the counts hold, oldest first. */
   changes: readonly RightNowChange[];
   lastUpload: Date | null;
@@ -70,7 +85,7 @@ export function alarmFactsOf(facts: RightNowFacts, lineUp: RightNowLineUp, now: 
   const total = waits.debates + waits.digs;
   const order = (company: GateName): number => lineUp.gates.indexOf(company);
   const companies = facts.gates.filter((gate) => order(gate.gate as GateName) >= 0)
-    .map((gate) => rightNowCompanyOf(facts, gate, lineUp, asOf, resetsAt.getTime()));
+    .map((gate) => rightNowCompanyOf(facts, gate, lineUp, asOf, resetsAt.getTime())).filter((company) => company.in_use);
   const troubles = companies.filter((company) => company.kind === "AI" && !ableToAnswer(company.status) && company.since !== null).map((company) => new Date(company.since!).getTime());
   const nowTo = floorTo(now.getTime(), 5), beforeTo = floorTo(Math.min(nowTo - 10 * MINUTE, ...troubles), 5);
   const windows = { before: [new Date(beforeTo - 30 * MINUTE), new Date(beforeTo)], now: [new Date(nowTo - 10 * MINUTE), new Date(nowTo)] } as const;
@@ -78,7 +93,7 @@ export function alarmFactsOf(facts: RightNowFacts, lineUp: RightNowLineUp, now: 
     const { answered, not_answered } = callsOf(facts, gate, start.getTime(), end.getTime());
     return { answered, not_answered };
   };
-  const changes = rightNowChangesOf(facts, lineUp.gates, from);
+  const changes = rightNowChangesOf(facts, lineUp.gates.filter((gate) => gateInUse(lineUp, gate)), from);
   const started = [...changes].reverse().find((change) => change.kind === "LINE_STARTED");
   const lineSince = started === undefined ? null : new Date(started.at);
   const ofLine = facts.line.filter((point) => lineSince !== null && new Date(point.minute) >= lineSince).map((point) => point.waiting);
@@ -94,6 +109,7 @@ export function alarmFactsOf(facts: RightNowFacts, lineUp: RightNowLineUp, now: 
       .sort((a, b) => Number(a.kind === "WEB_SEARCH") - Number(b.kind === "WEB_SEARCH") || rank(a) - rank(b) || order(a.company) - order(b.company)),
     windows, plans: lineUp.plans.map(({ plan }) => plan),
     startsWith: (answering) => plansThatStart(facts, lineUp, new Set(answering)),
+    startsWithOne: (answering) => plansThatStartWithOne(facts, lineUp, new Set(answering)),
     changes, lastUpload: facts.minute?.release_since == null ? null : new Date(facts.minute.release_since),
     firstMail: first === undefined ? null : { at: new Date(first.at), waiting: waitingAt(new Date(first.at)) }
   };
@@ -130,6 +146,16 @@ const silentOf = (facts: AlarmFacts): AlarmCompany[] => facts.companies.filter((
 const starts = (facts: AlarmFacts, companies: readonly AlarmCompany[]): readonly Plan[] => facts.startsWith(companies.map((company) => company.company));
 const kindOfDebates = (facts: AlarmFacts, plans: readonly Plan[]): string =>
   plans.length === facts.plans.length ? "new debates" : `new debates on the ${list(plans.map((plan) => PLAN_NAMES[plan]))} ${plans.length === 1 && plans[0] === "free" ? "plan" : "plans"}`;
+/** The plans of `stopped` whose debates can still start with one company, and the ones that cannot start at all. */
+const parted = (facts: AlarmFacts, companies: readonly AlarmCompany[], stopped: readonly Plan[]): Readonly<{ one: readonly Plan[]; none: readonly Plan[] }> => {
+  const withOne = facts.startsWithOne(companies.map((company) => company.company));
+  return { one: stopped.filter((plan) => withOne.includes(plan)), none: stopped.filter((plan) => !withOne.includes(plan)) };
+};
+/** "new debates cannot start", or what their person can still do, for the plans that have too few companies. */
+const cannotStart = (facts: AlarmFacts, companies: readonly AlarmCompany[], stopped: readonly Plan[]): string => {
+  const { one, none } = parted(facts, companies, stopped);
+  return [...(none.length === 0 ? [] : [`${kindOfDebates(facts, none)} cannot start`]), ...(one.length === 0 ? [] : [`${kindOfDebates(facts, one)} ${ONE_COMPANY_WORDS.cannot}`])].join(", and ");
+};
 const upper = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1);
 
 /** "Alder at its limit", for a subject line. */
@@ -142,7 +168,7 @@ const shortly = (company: AlarmCompany): string => {
     case "GATE_STOPPED": return `${company.name}'s gate stopped`;
     case "GATE_CLOSED": return `${company.name}'s gate closed`;
     case "GATE_SILENT": return `${company.name}'s gate silent`;
-    case "ANSWERING": case "NO_CALLS": return company.name;
+    case "ANSWERING": case "NO_CALLS": case "NOT_IN_USE": return company.name;
     default: return exhaustive(company.status);
   }
 };
@@ -159,11 +185,12 @@ const stands = (company: AlarmCompany, still: boolean): string => {
     case "GATE_SILENT": return `${company.name}'s gate ${does} not answer the site`;
     case "ANSWERING": return `${company.name} answers`;
     case "NO_CALLS": return `nobody has asked ${company.name} lately`;
+    case "NOT_IN_USE": return `${company.name}'s gate is not in use`;
     default: return exhaustive(company.status);
   }
 };
 const stateOf = (company: AlarmCompany, now: Date): string => {
-  const since = company.since === null || ableToAnswer(company.status) ? "" : ` since ${moment(company.since, now)}`;
+  const since = company.since === null || company.status === "NOT_IN_USE" || ableToAnswer(company.status) ? "" : ` since ${moment(company.since, now)}`;
   switch (company.status) {
     case "AT_LIMIT": return `at its limit for today${since}`;
     case "TOO_SLOW": return `too slow${since}`;
@@ -174,13 +201,14 @@ const stateOf = (company: AlarmCompany, now: Date): string => {
     case "GATE_SILENT": return `its gate has not answered the site${since}`;
     case "ANSWERING": return "answering";
     case "NO_CALLS": return "no calls lately";
+    case "NOT_IN_USE": return "not in use";
     default: return exhaustive(company.status);
   }
 };
 const noteOf = (company: AlarmCompany, facts: AlarmFacts, long: boolean): string | null => {
   const reset = clock(facts.resetsAt);
   switch (company.status) {
-    case "AT_LIMIT": return long ? `It turns every call away until its limit is raised or starts again at ${reset}.` : `The limit starts again at ${reset}.`;
+    case "AT_LIMIT": return long ? `It turns ${company.limit.turns_all_away ? "every call" : "calls"} away until its limit is raised or starts again at ${reset}.` : `The limit starts again at ${reset}.`;
     case "TOO_SLOW": return company.seconds.usual !== null && company.seconds.now !== null && company.seconds.now > company.seconds.usual
       ? `An answer usually takes ${many(company.seconds.usual, "second")}; now ${company.seconds.now}.` : `We cannot tell why ${company.name} does not answer in time.`;
     case "BUSY": return "It turns calls away because it is too busy.";
@@ -188,7 +216,9 @@ const noteOf = (company: AlarmCompany, facts: AlarmFacts, long: boolean): string
     case "GATE_STOPPED": return company.stop_reason === null ? null : `The reason the gate gives: ${company.stop_reason}.`;
     case "GATE_CLOSED": return "The gate takes no calls outside its open hours or before it is switched on.";
     case "GATE_SILENT": return "The program that guards this company's limit does not answer. Look at the server.";
-    case "ANSWERING": case "NO_CALLS": return company.limit.used_percent === null ? null : `It has used ${company.limit.used_percent}% of its limit for today.`;
+    case "ANSWERING": case "NO_CALLS": return company.limit.used_percent === null ? null
+      : company.limit.nearly ? `It is nearly at its limit for today: it has used ${company.limit.used_percent}% of it.` : `It has used ${company.limit.used_percent}% of its limit for today.`;
+    case "NOT_IN_USE": return null;
     default: return exhaustive(company.status);
   }
 };
@@ -213,8 +243,10 @@ function whyTheyWait(facts: AlarmFacts): string {
   const answering = answeringOf(facts), start = starts(facts, answering);
   if (facts.plans.length > 0 && start.length === facts.plans.length) return "By the last minute's counts, enough companies answer again, so the line should start by itself.";
   if (answering.length === 0) return "A debate needs two companies that answer. Now none does.";
-  if (answering.length === 1 && start.length === 0) return `A debate needs two companies that answer. Now only ${answering[0]!.name} does.`;
-  const stopped = facts.plans.filter((plan) => !start.includes(plan));
+  const stopped = facts.plans.filter((plan) => !start.includes(plan)), { one, none } = parted(facts, answering, stopped);
+  if (answering.length === 1 && one.length === facts.plans.length) return `${ONE_COMPANY_WORDS.only(answering[0]!.name)} ${ONE_COMPANY_WORDS.choice}`;
+  if (answering.length === 1 && start.length === 0 && one.length === 0) return `A debate needs two companies that answer. Now only ${answering[0]!.name} does.`;
+  if (none.length === 0) return `Now ${names(answering)} ${answering.length === 1 ? "answers" : "answer"}, but ${kindOfDebates(facts, one)} have only one company that answers. ${ONE_COMPANY_WORDS.choice}`;
   return `A debate needs AIs from two makers that answer. Now ${names(answering)} ${answering.length === 1 ? "answers" : "answer"}, which is not enough for ${kindOfDebates(facts, stopped)}.`;
 }
 
@@ -223,7 +255,7 @@ const act = (company: AlarmCompany): string | null => {
     case "AT_LIMIT": return `Raise ${company.name}'s limit for today.`;
     case "GATE_STOPPED": return `Look at why ${company.name}'s gate stopped, and reopen it.`;
     case "GATE_CLOSED": case "GATE_SILENT": return `Look at ${company.name}'s gate on the server.`;
-    case "ANSWERING": case "NO_CALLS": case "TOO_SLOW": case "BUSY": case "FAILING": return null;
+    case "ANSWERING": case "NO_CALLS": case "TOO_SLOW": case "BUSY": case "FAILING": case "NOT_IN_USE": return null;
     default: return exhaustive(company.status);
   }
 };
@@ -289,12 +321,12 @@ const subject = (words: string): string => words.length <= 200 ? words : `${word
 
 /** The email when the oldest debate or dig has waited ten minutes for AIs. */
 export function tenMinutesMail(facts: AlarmFacts, publicAppUrl: string): RightNowMail {
-  const start = starts(facts, answeringOf(facts)), stopped = facts.plans.filter((plan) => !start.includes(plan));
+  const answering = answeringOf(facts), start = starts(facts, answering), stopped = facts.plans.filter((plan) => !start.includes(plan));
   const trend = facts.trend === "GROWING" ? ", and the line is growing." : facts.trend === "SHRINKING" ? ", and the line is getting shorter." : ".";
   return {
     kind: "TEN_MINUTES",
     subject: subject(`${facts.waiting.debates + facts.waiting.digs} waiting: ${subjectWhy(facts)}`),
-    headline: stopped.length === 0 ? "Debates are waiting for AIs" : `${upper(kindOfDebates(facts, stopped))} cannot start`,
+    headline: stopped.length === 0 ? "Debates are waiting for AIs" : upper(cannotStart(facts, answering, stopped)),
     blocks: [
       paragraph(...waitingWords(facts), ...(facts.waiting.oldestMinutes === null ? [] : [trend])),
       paragraph(whyTheyWait(facts)),
@@ -323,6 +355,9 @@ function stillWaitingMail(facts: AlarmFacts, publicAppUrl: string, kind: "ONE_HO
   const theirs = silent.filter((company) => act(company) === null);
   const reset = clock(facts.resetsAt);
   const oldest = facts.waiting.oldestMinutes;
+  const answering = answeringOf(facts), start = starts(facts, answering);
+  // "Nothing starts" is true only while no plan has a company that answers.
+  const nothing = start.length === 0 && parted(facts, answering, facts.plans).one.length === 0;
   const first = full.length > 0 ? `Raise ${full.length === 1 ? "that company's" : "one of those companies'"} limit or add another AI.`
     : stoppedGates.length > 0 ? `Look at ${list(stoppedGates.map((company) => `${company.name}'s`))} ${stoppedGates.length === 1 ? "gate" : "gates"} or add another AI.` : "Add another AI.";
   const quickest = full.length > 0
@@ -338,7 +373,7 @@ function stillWaitingMail(facts: AlarmFacts, publicAppUrl: string, kind: "ONE_HO
         ...(facts.firstMail === null || facts.firstMail.waiting === null ? [] : [` When the first email went out, ${facts.firstMail.waiting} ${facts.firstMail.waiting === 1 ? "was" : "were"} waiting.`])),
       ...sinceTheFirst(facts),
       heading("What you can do"),
-      paragraph({ bold: `${first} Nothing starts until two companies answer.` }), paragraph(quickest), button(publicAppUrl),
+      paragraph({ bold: `${first} ${nothing ? "Nothing starts until two companies answer." : ONE_COMPANY_WORDS.line}` }), paragraph(quickest), button(publicAppUrl),
       heading("How many were waiting"), columns(facts, 10, 5),
       ...whoAnswers(facts, true)
     ]
@@ -362,7 +397,7 @@ export function allClearMail(facts: AlarmFacts, publicAppUrl: string): RightNowM
     blocks: [
       paragraph("No debate and no dig is waiting for AIs now.", ...lasted),
       paragraph(silent.length === 0 ? "Every AI company answers. There is nothing you need to do."
-        : `${upper(list(silent.map((company) => stands(company, true))))}. ${start.length === facts.plans.length ? `Debates start with ${names(answering)}.` : `For now ${kindOfDebates(facts, facts.plans.filter((plan) => !start.includes(plan)))} cannot start.`}`),
+        : `${upper(list(silent.map((company) => stands(company, true))))}. ${start.length === facts.plans.length ? `Debates start with ${names(answering)}.` : `For now ${cannotStart(facts, answering, facts.plans.filter((plan) => !start.includes(plan)))}.`}`),
       button(publicAppUrl),
       ...whoAnswers(facts, false)
     ]
@@ -394,8 +429,10 @@ export function earlyLimitMail(facts: AlarmFacts, company: GateName, publicAppUr
     // The companies left whose failure would then stop debates.
     const needed = rest.filter((lost) => starts(facts, rest.filter((candidate) => candidate !== lost)).length < start.length);
     if (stopped.length > 0) {
-      after = ` After that, ${kindOfDebates(facts, stopped)} wait.`;
-      choice = ` If nobody raises it, ${kindOfDebates(facts, stopped)} wait until ${reset}, when the limit starts again.`;
+      const { none } = parted(facts, rest, stopped), kinds = kindOfDebates(facts, stopped);
+      // Where one plan has a company left and another has none, what is true of both is said: they wait.
+      after = none.length === 0 ? ` After that, ${kinds} ${ONE_COMPANY_WORDS.cannot}.` : ` After that, ${kinds} wait.`;
+      choice = none.length === 0 ? ` If nobody raises it, ${kinds} ${ONE_COMPANY_WORDS.until(reset)}.` : ` If nobody raises it, ${kinds} wait until ${reset}, when the limit starts again.`;
     } else {
       const condition = needed.length === 0 ? "" : needed.length < rest.length ? `, as long as ${names(needed)} ${needed.length === 1 ? "answers" : "answer"}`
         : rest.length === 1 ? ", as long as it answers" : `, as long as ${rest.length === 2 ? "both" : "they all"} answer`;

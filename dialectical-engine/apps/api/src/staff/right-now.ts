@@ -3,7 +3,9 @@ import type { PostgresRightNowStaffRepository, RightNowFacts } from "@debateai/d
 import type { RightNowPage } from "@debateai/contract";
 import { rightNowPageOf, type RightNowLineUp } from "../right-now.js";
 import { nextBucharestMidnight } from "../preview-budget-estimate.js";
-import type { StaffAccessApplication, StaffAuthentication } from "./access.js";
+import { isAuthorityFault } from "../authority-fault.js";
+import { apiOperationalErrorDiagnostic } from "../index.js";
+import type { StaffAuthentication } from "./access.js";
 
 /**
  * "RIGHT NOW", over HTTP (migration 0276): whether debates can start, how many wait, which company answers and how much of its day each
@@ -13,6 +15,10 @@ import type { StaffAccessApplication, StaffAuthentication } from "./access.js";
  * end. It needs no capability, because it holds counts, codes, shares and the names of companies and AIs: no person, no question, no
  * debate and no amount of money. Reading needs no unlock, as no read on the Team page does; every action it points to keeps its own rule.
  * It asks no gate and no company, so opening the page, or leaving it open, costs one read of the database.
+ *
+ * The team opens this page while something fails, so a fault of the database is never told as a refusal here: 401 and 403 are only for a
+ * session or a membership that is really gone, and every fault, in this read and in the checks before and after it, is a 503 the page
+ * tries again after.
  */
 export class RightNowHttpError extends Error {
   constructor(readonly status: number, readonly code: string) { super(code); }
@@ -24,14 +30,14 @@ export interface RightNowStaffService {
 }
 
 type Route = (method: "GET" | "POST" | "DELETE", path: string, handler: (request: FastifyRequest, reply: FastifyReply) => Promise<unknown>) => void;
+export const RIGHT_NOW_ROUTE = "GET /v1/admin/right-now";
 const UNAVAILABLE = () => new RightNowHttpError(503, "STAFF_UNAVAILABLE");
 
-export function registerRightNowRoutes(route: Route, service: () => RightNowStaffService | undefined, access: () => StaffAccessApplication,
+export function registerRightNowRoutes(route: Route, service: () => RightNowStaffService | undefined,
   auth: (request: FastifyRequest) => StaffAuthentication): void {
   route("GET", "/v1/admin/right-now", async (request, reply): Promise<RightNowPage> => {
     reply.header("Cache-Control", "no-store");
     const authentication = auth(request);
-    await access().assertCurrent(authentication);
     // Off the preview the site has no gate, so nothing counts and there is nothing to read.
     const value = service();
     if (value === undefined) throw new RightNowHttpError(404, "NOT_FOUND");
@@ -40,12 +46,14 @@ export function registerRightNowRoutes(route: Route, service: () => RightNowStaf
     try {
       facts = await value.repository.read(authentication.context, authentication.baseSession.tokenHash, now);
     } catch (error) {
-      // A read the database stopped at its time limit is the server's fault; every other failure stays the staff routes' own to name.
-      if ((error as { code?: unknown } | null)?.code === "57014") throw UNAVAILABLE();
-      throw error;
+      // Only the door's own refusal is one.
+      if (!isAuthorityFault(error)) throw error;
+      console.error(JSON.stringify({ event: "api.right_now.read_failed", diagnostic: apiOperationalErrorDiagnostic(error) }));
+      throw UNAVAILABLE();
     }
     try {
-      return rightNowPageOf(facts, value.lineUp, now, nextBucharestMidnight(now));
+      // The limits start again at the end of the day the counts are of, which in the first minute of a day is still the day before.
+      return rightNowPageOf(facts, value.lineUp, now, nextBucharestMidnight(facts.as_of === null ? now : new Date(facts.as_of)));
     } catch {
       // Counts that do not make a page (another release's words, say) are no page, never half of one.
       console.error("[RIGHT_NOW_PAGE_INVALID]");
