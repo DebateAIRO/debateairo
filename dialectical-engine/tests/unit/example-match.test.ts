@@ -91,6 +91,17 @@ describe("one changed amount means not found", () => {
 });
 
 describe("an exact find never begins or ends inside a word, and an amount never loses a part", () => {
+  it("an apostrophe that parts thousands belongs to its amount, straight or typographic, at both ends of a find", () => {
+    for (const sign of ["'", "’"]) {
+      expect(findExample(`1${sign}500 g flour`, "500 g flour"), sign).toEqual(NOT_ON_PAGE);
+      expect(findExample(`| Flour | 1${sign}500 g |`, "500 g"), sign).toEqual(NOT_ON_PAGE);
+      expect(findExample(`Flour 1${sign}500 g`, "Flour 1"), sign).toEqual(NOT_ON_PAGE);
+      // The whole amount is the page's, and so is an amount that only stands in quote marks.
+      expect(kindOf(`Use 1${sign}500 g flour`, `1${sign}500 g flour`), sign).toBe("FOUND");
+      expect(kindOf(`Use ${sign}500 g flour${sign}`, "500 g flour"), sign).toBe("FOUND");
+    }
+  });
+
   it("a unit or a word cut short is not the page's: a letter, digit or mark on both sides of an edge", () => {
     for (const [page, copy] of [["Water 1.5 lb", "Water 1.5 l"], ["Salt 2 tbsp", "Salt 2 t"],
       ["unsalted butter 180 g and flour", "salted butter 180 g and flour"], ["Cre\u0300me 200 g", "Cre"], ["Salt 2 t\u00ADbsp", "Salt 2 t"],

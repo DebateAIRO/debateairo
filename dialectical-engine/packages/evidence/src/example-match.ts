@@ -172,9 +172,9 @@ function runOf(page: readonly Token[], sought: readonly Token[], taken: (first: 
 const NUMBER = "[\\p{Nd}¼-¾⅐-⅞]";
 const STARTS_WITH_NUMBER = new RegExp(`^${NUMBER}`, "u");
 const ENDS_WITH_NUMBER = new RegExp(`${NUMBER}$`, "u");
-/** A number still going on before a place: a digit, one sign of a number after a digit, or a minus that does not open its line. */
-const NUMBER_BEFORE = new RegExp(`(?:${NUMBER}[.,/⁄٫٬−–-]?|[^\\p{White_Space}][ \\t]*[−-])$`, "u");
-const NUMBER_AFTER = new RegExp(`^[.,/⁄٫٬−–-]?${NUMBER}`, "u");
+/** A number still going on before a place: a digit, one sign of a number after a digit (`1'500` too), or a minus that does not open its line. */
+const NUMBER_BEFORE = new RegExp(`(?:${NUMBER}[.,'’/⁄٫٬−–-]?|[^\\p{White_Space}][ \\t]*[−-])$`, "u");
+const NUMBER_AFTER = new RegExp(`^[.,'’/⁄٫٬−–-]?${NUMBER}`, "u");
 
 /** Whether the exact check's place begins or ends inside a number of the page that holds a sign: `5 kg` in `1.5 kg` is another amount. */
 function cutsANumber(pageText: string, start: number, end: number): boolean {
