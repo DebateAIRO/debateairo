@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PathIdSchema } from "./start-paths.js";
 import { WEB_CONTRACT_LIMITS } from "./web.js";
 
 /**
@@ -57,6 +58,8 @@ export const oneLineText = (max: number) => z.string().trim().min(1).max(max).re
 /** A text that holds a whole notebook entry: never empty, never bounded. */
 export const wholeText = z.string().trim().min(1);
 const words = (max: number) => wholeText.max(max);
+/** The number of an entry in the notebook (./notebook.ts): N1, N2, … */
+export const NotebookEntryRefSchema = z.string().regex(/^N[1-9][0-9]*$/u);
 
 /** One page the answer builds on, as the page names it: its title, its site and its address (each as the sources carry them). */
 export const EndGameSourceSchema = z.object({
@@ -111,7 +114,8 @@ export const EndGameSchema = z.object({
     text: wholeText,
     mark: z.enum(["STILL_OPEN", "NOT_CHECKED", "SETTLED_LEFT_OUT", "FOUND_LEFT_OUT"]),
     would_change: words(L.noteMaxChars).nullable(),
-    dig: z.object({ ref: z.string().min(1).nullable(), path_id: z.string().min(1).nullable(), only_you: z.literal(true).optional() }).strict().optional()
+    // Names of places, which the publication check does not read, so each is held to its form and can carry no text.
+    dig: z.object({ ref: NotebookEntryRefSchema.nullable(), path_id: PathIdSchema.nullable(), only_you: z.literal(true).optional() }).strict().optional()
   }).strict()),
   set_aside: z.array(EndGameSetAsideSchema),
   checking_changed: words(L.checkingChangedMaxChars).nullable(),

@@ -286,6 +286,37 @@ describe("the answer serves the end game of the version whose text it serves", (
     }
   });
 
+  it("a judgement debate's whole answer is today's, member for member and in today's order", async () => {
+    const answer = await answerOf(await settled({ lines: linesOf(true) }, ["The ordinary answer.", "Its reasons."]));
+    const pathOf = (order: number, title: string, question: string, state: string, outcome: Readonly<Record<string, unknown>>) => ({ path_id: `b${String(order)}`, order, title, question,
+      author: "AI_SUGGESTION", viewpoints: [{ title, question, own: false }], state, root_node_id: null, outcome });
+    const ready = { state: "READY", text: { line: "The costs come before the savings.", summary: "Building takes ten years; savings come later.", fate: "HELD_UP" },
+      what_changed: ["The costs were checked against two sources."], view: null, trust: "SURE_FOR_CASE", rests_on: ["n1"] };
+    // Written out from what the commit before stage 2's shapes (04abbd609) served for this very debate; only its ids and its moment differ.
+    const todays = {
+      answer_id: answer.answer_id, answer_version: 1, run_ref: answer.run_ref, question_line: "How do I bake a panettone at home?", terminal: "COMPONENTS_ONLY",
+      verdict_state: null, verdict_unavailable: { reason_ref: "serve-gate:COMPONENTS_ONLY_DEFECT" }, confidence_band: null, band_ceiling: null, answer_form: null,
+      serve_state: "COMPONENTS_ONLY",
+      composed_text: [{ segment_id: "s1", text: "The ordinary answer.", load_bearing: true, served_number_refs: [] },
+        { segment_id: "s2", text: "Its reasons.", load_bearing: false, served_number_refs: [] }],
+      number_slots: [], abstention: null, shadow_suppressions: [], nodes: [], edges: [], badges: [], residual_objections: [], value_hinges: [], condition_marks: ["DEFECT"],
+      condition_mark_records: [], reversal_point: "none", builds_on_previous: { value: false, answer_ref: null }, memory_disclosure: null, risk_tier: "casual",
+      tier_source: "ASKER", tier_provenance_ref: "s1t10:serve",
+      cost_envelope: { basis: { kind: "COMPUTED_STRUCTURAL_CEILING", depth: 1, hold_cap: 1, serve_leg: { selected: "SYNTHESIS_LOOP", synthesis_loop_sites: 6 },
+        call_sites: { panel: 0, serve: 6, author: 1, reviewer: 0 }, panel_size: 1, formula_version: "DR-185-shape-v2", bounds_source_ref: "test:engine+register",
+        per_site_attempts: { judge: 1, organ: 1, panel_member: 1, cooldown_site: 3 }, max_model_attempts: 10, final_retry_attempts: 1 },
+      state: "WITHIN", consumed_model_attempts: 0, protected_core: "NEVER_SKIPPABLE" },
+      composition_budget_tier: "low", conformance_outcome: "NOT_RUN", ledger_digest_handle: `ledger:${answer.run_ref}`, inspection_handle: `inspection:${answer.answer_id}`,
+      as_of: "2026-12-22T00:00:00.000Z", staleness_state: "FRESH", relevant_as_of: answer.relevant_as_of,
+      purpose_lines: { answers: [{ question: "What should the debate give you?", answer: "A recipe I can bake", result: true, brief: "A full recipe." }], harm: true },
+      branches: { source: "RUN_BUILT", width: 3, paths: [pathOf(1, "Dough", "What about the dough?", "ARGUED", ready), pathOf(2, "Rise", "What about the rise?", "ARGUED", ready),
+        pathOf(3, "Oven", "What about the oven?", "FAILED", { state: "FAILED", text: null, what_changed: [], view: null, trust: null, rests_on: [] })],
+      more: [], also_raised: [], main_trust: "SURE_FOR_CASE", carry_on_to_report: false }
+    };
+    expect(answer).toEqual(todays);
+    expect(Object.keys(answer)).toEqual(Object.keys(todays));
+  });
+
   it("where the first text is withheld (its number was evicted) its structure is too, and the line stays; a newer version's text keeps its own", async () => {
     const runId = await settled({ endGame: endGameOf("A dose", true), lines: linesOf(true) });
     const { answer_id: answerId, answer_version: answerVersion } = await answerOf(runId);

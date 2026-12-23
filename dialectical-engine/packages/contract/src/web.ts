@@ -345,7 +345,8 @@ export const AskParentSchema = z.object({
   keep_private: z.boolean().optional(),
   /**
    * The end game, stage 2: the page showed the open point this dig starts from as one only the person sees (`EndGame.open[].dig.only_you`). The
-   * page only repeats it: the server works it out again, and where the two differ the dig is refused as from an old page. Absent: not said.
+   * page only repeats it. The server reads it from Task 31b on: it then works it out again, and where the two differ the dig is refused as from
+   * an old page; until then it is accepted and nothing reads it. Absent: not said.
    */
   only_you: z.literal(true).optional()
 }).strict();

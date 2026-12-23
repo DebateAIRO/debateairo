@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { PATH_RESULT_LIMITS } from "@debateai/kernel";
-import { END_GAME_LIMITS, EndGameSourceSchema, oneLineText, wholeText } from "./end-game.js";
+import { END_GAME_LIMITS, EndGameSourceSchema, NotebookEntryRefSchema, oneLineText, wholeText } from "./end-game.js";
 import { TypedPathIdSchema } from "./path-outcome.js";
 
 /**
@@ -39,10 +39,8 @@ export const NOTEBOOK_LIMITS = Object.freeze({ otherMaxChars: 1_000,
 const id = z.string().min(1);
 const words = wholeText.max(END_GAME_LIMITS.entryTextMaxChars);
 
-const entryRef = z.string().regex(/^N[1-9][0-9]*$/u);
-
 const NotebookEntrySchema = z.object({
-  ref: entryRef,
+  ref: NotebookEntryRefSchema,
   kind: NotebookKindSchema,
   status: NotebookStatusSchema,
   path_id: id.nullable(),
@@ -56,7 +54,7 @@ const NotebookEntrySchema = z.object({
   leftover: z.enum(NOTEBOOK_LEFTOVER_ORDER).optional(),
   argument: wholeText.max(NOTEBOOK_LIMITS.argumentMaxChars).optional(),
   reply: wholeText.max(NOTEBOOK_LIMITS.argumentMaxChars).optional(),
-  about: z.array(entryRef).length(2).optional(),
+  about: z.array(NotebookEntryRefSchema).length(2).optional(),
   belongs_to: TypedPathIdSchema.optional(),
   what: oneLineText(PATH_RESULT_LIMITS.settlesWhatMaxChars).optional(),
   extract: z.object({ dig: id.nullable(), path_id: id, label: id }).strict().optional()

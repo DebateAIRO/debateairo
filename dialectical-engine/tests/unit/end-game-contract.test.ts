@@ -4,7 +4,7 @@
 // made up.
 import { describe, expect, it } from "vitest";
 import {
-  AnswerBranchSchema, AnswerSchema, AskParentSchema, CorrectedEndGameSchema, DIG_CHECK_POINTER, DIG_OPEN_POINT_GONE, DigLinkPlaceSchema, DigOpenPointGoneSchema,
+  AnswerBranchSchema, AnswerSchema, AskParentSchema, CorrectedEndGameSchema, DIG_CHECK_POINTER, DIG_OPEN_POINT_GONE, DigLinkPlaceSchema, DigOpenPointGoneSchema, contractInventory,
   END_GAME_LIMITS, EndGameSchema, InvestigationReportVersionSchema, NOTEBOOK_LEFTOVER_ORDER, NOTEBOOK_LIMITS, NotebookSchema, OwnerPublicChangesSchema,
   PUBLIC_DIG_TEXT_POINTER, PublicBranchesSchema, PublicDebateSchema, PublicReportVersionSchema, endGamePlaceOf, endGamePlainFits, endGamePlainTexts, parseEndGamePlace,
   publicBranchesOf, settledItemsOf, type CorrectedEndGame, type EndGame, type EndGameLine, type Notebook, type NotebookEntry
@@ -296,6 +296,13 @@ describe("stage 2: what an end game may say beside its texts", () => {
     for (const dig of [null, {}, { ref: "N5" }, { path_id: "b1" }, { ref: "", path_id: null }, { ref: "N5", path_id: "b1", only_you: false }, { ref: "N5", path_id: "b1", place: "w" }]) {
       expect(refused(EndGameSchema, gameWithDig(dig)), JSON.stringify(dig)).toBe(true);
     }
+    // Both are names of places, which the publication check does not read, so neither can carry a text (Task 19 review, finding 2).
+    for (const ref of ["N", "N0", "N05", "n5", "N5 ", "N5\n", "the butter", "N5: the butter", "b1"]) {
+      expect(refused(EndGameSchema, gameWithDig({ ref, path_id: "b1" })), JSON.stringify(ref)).toBe(true);
+    }
+    for (const pathId of ["b0", "b9", "b1 ", "b1\n", "B1", "path-1", "the first dough", "N5"]) {
+      expect(refused(EndGameSchema, gameWithDig({ ref: "N5", path_id: pathId })), JSON.stringify(pathId)).toBe(true);
+    }
     for (const mark of [false, null, "true"]) {
       expect(refused(EndGameSchema, { ...game, shortened: mark })).toBe(true);
       expect(refused(EndGameSchema, { ...game, parts: [{ heading: null, lines: [{ ...line("Salt: 10 g"), changed: mark }] }] })).toBe(true);
@@ -316,6 +323,12 @@ describe("stage 2: what an end game may say beside its texts", () => {
 });
 
 describe("stage 2: the place of an open point", () => {
+  it("the refusal of a dig from a point that is gone is in the contract's list of shapes, beside its two sisters", () => {
+    const names = Object.keys(contractInventory.resources);
+    const at = names.indexOf("DigPicksOnePathSchema");
+    expect(names.slice(at, at + 3)).toEqual(["DigPicksOnePathSchema", "DigFreePicksMaxSchema", "DigOpenPointGoneSchema"]);
+  });
+
   it("names the version and the point's index, both ways, and is a place a dig may send", () => {
     expect(endGamePlaceOf({ version: "first", index: 3 })).toBe("eg:first:3");
     for (const place of [{ version: "first", index: 3 }, { version: "first", index: 0 }, { version: UPDATE_ID, index: 399 }]) {
