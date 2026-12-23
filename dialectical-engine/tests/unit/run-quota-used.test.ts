@@ -33,9 +33,9 @@ describe("the run read's quota_used (contract)", () => {
     // Task 57f's `continuable` of a failed run (57e's `reusable`, renamed) comes after it, then Task 57m's `keeps_failing` and (0257)
     // beside it the person's "Email me when it has finished" tick, `finished_mail`, then a finished run's share of the month, then
     // (0243) what the debate was expected to take and what a running one used so far. 0261: `ended` follows the tick.
-    // Finding 24: when a running one is usually ready (`ready_by`) is last.
-    expect(Object.keys(RunProjectionSchema.shape).slice(-10)).toEqual(["quota_used", "continuable", "keeps_failing", "finished_mail", "ended",
-      "quota_share_basis_points", "quota_expected", "quota_so_far_basis_points", "quota_own_work_basis_points", "ready_by"]);
+    // Finding 24: when a running one is usually ready (`ready_by`) follows, and what a waiting one waits for (`waits_for_ais`) is last.
+    expect(Object.keys(RunProjectionSchema.shape).slice(-11)).toEqual(["quota_used", "continuable", "keeps_failing", "finished_mail", "ended",
+      "quota_share_basis_points", "quota_expected", "quota_so_far_basis_points", "quota_own_work_basis_points", "ready_by", "waits_for_ais"]);
   });
 });
 

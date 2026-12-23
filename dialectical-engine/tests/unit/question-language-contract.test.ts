@@ -49,7 +49,10 @@ describe("the ask's question-language fields (question-language spec 2026-10-13)
       // A dig started from its brief: the brief's lines as the server signed them, read by the question check alone, the last optional key.
       "dig_brief_ref",
       // Whether the page reads a refusal named text by text, the last optional key.
-      "reads_typed_texts"
+      "reads_typed_texts",
+      // The page can show an ask that waits for its AIs, and the person's choice to wait for another company's, later optional keys.
+      "may_wait",
+      "wait_for_others"
     ]);
     expect(AskRequestSchema.shape.site_language.safeParse(undefined).success).toBe(true);
     expect(AskRequestSchema.shape.question_language_choice.safeParse(undefined).success).toBe(true);
