@@ -8,7 +8,7 @@ import { parseCanonicalRegisterJson } from "@debateai/register";
 import type { StaffAccessApplication, StaffAuthentication } from "./access.js";
 import type { StaffAlertIntentProducer } from "./alerts.js";
 import { StaffAlertError } from "./alerts.js";
-import { correctedPiece, publicDebateOfStoredCopy, textPiecesOf } from "../public-tree.js";
+import { correctedPiece, inWrittenOrder, publicDebateOfStoredCopy, textPiecesOf } from "../public-tree.js";
 
 /**
  * A PUBLIC DEBATE UNDER REVIEW over HTTP (plan 2026-10-31-r22-owner-changes decision 33; migration 0150). The two accounts of decision 24 only, the same authority and no other role. Every change needs that
@@ -58,16 +58,21 @@ export function publicReviewPageOf(publicationRef: string, material: PublicRevie
   let snapshot: unknown = null;
   let snapshotUnreadable = false;
   try { snapshot = open(material.snapshot.content); } catch { snapshotUnreadable = true; }
+  const opened = material.updates.map((row) => {
+    try { return { update: row, opened: open(row.content) }; } catch { /* A row that does not open shows no text. */ return { update: row, opened: null as unknown }; }
+  });
+  // Each path row's text before it: the one written before it on that path, as the page reads them (`inWrittenOrder`).
   const before = new Map<string, string>();
-  const updates = material.updates.map((row) => {
-    let opened: unknown = null;
-    try { opened = open(row.content); } catch { /* A row that does not open shows no text. */ }
-    const line = typeof opened === "object" && opened !== null && typeof (opened as { line?: unknown }).line === "string" ? (opened as { line: string }).line : null;
-    const key = row.position_ref ?? "";
-    const earlier = row.kind === "PATH" ? before.get(key) ?? null : null;
-    if (row.kind === "PATH" && line !== null) before.set(key, line);
+  const earlierOf = new Map<string, string | null>();
+  for (const { update, opened: value } of inWrittenOrder(opened)) {
+    if (update.kind !== "PATH") continue;
+    const key = update.position_ref ?? "";
+    earlierOf.set(update.update_id, before.get(key) ?? null);
+    if (typeof value === "object" && value !== null && typeof (value as { line?: unknown }).line === "string") before.set(key, (value as { line: string }).line);
+  }
+  const updates = opened.map(({ update: row, opened: value }) => {
     return { update_id: row.update_id, update_seq: row.update_seq, dig_run_id: row.dig_run_id, kind: row.kind, position_ref: row.position_ref, recorded_at: iso(row.recorded_at),
-      state: row.own_dig_removed ? "ITS_DIG_REMOVED" as const : row.off ? "AFFECTED" as const : "ON_THE_PAGE" as const, before: earlier, pieces: pieces("UPDATE", row.update_id, opened) };
+      state: row.own_dig_removed ? "ITS_DIG_REMOVED" as const : row.off ? "AFFECTED" as const : "ON_THE_PAGE" as const, before: earlierOf.get(row.update_id) ?? null, pieces: pieces("UPDATE", row.update_id, value) };
   });
   const reports = material.reports.map((row) => {
     let opened: unknown = null;

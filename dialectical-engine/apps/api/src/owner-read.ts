@@ -78,6 +78,24 @@ export async function readOwnerRun(
   return RunProjectionSchema.parse(state === "HELD" ? { ...run, synthesis_check: "CHECKING" } : run);
 }
 
+/**
+ * The debate the caller's own read of `askedId` (GET /v1/runs/{id}) serves now, or null when it serves none: asked through the read's own
+ * decisions, the hidden dig first, then the newest run the id stands for, then the read itself, so that whatever makes the read refuse
+ * refuses here at the same moment. A debate whose content is erased is none; a decision that cannot be made throws.
+ */
+export async function servedOwnerRun(
+  d: OwnerReadDeps, askedId: string, resolved: (id: string) => Promise<string>, session: Session, ownership: RunOwnershipAccess
+): Promise<string | null> {
+  if (await hiddenByReview(d, askedId)) return null;
+  const runId = await resolved(askedId);
+  try {
+    return await readOwnerRun(d, runId, session, ownership) === null ? null : runId.toLowerCase();
+  } catch (error) {
+    if (error instanceof TypedDomainError && error.code === "PRIVATE_CONTENT_ERASED") return null;
+    throw error;
+  }
+}
+
 export async function readOwnerRunAnswer(
   d: OwnerReadDeps, runId: string, session: Session, ownership: RunOwnershipAccess
 ): Promise<Answer | null> {
