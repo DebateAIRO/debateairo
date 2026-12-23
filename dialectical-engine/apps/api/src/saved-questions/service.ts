@@ -250,10 +250,10 @@ const FINISH_TRIES = 4;
  * lists still missing are written from; a menu is taken when there is none yet, or as a later revision of the one there. With lists and no
  * menu yet the reading is unfinished (LEFT_EARLY), whatever the page last heard; a page from before opens such a copy as it always did.
  * Paths written again for other answers are of the same check and try, so what is given is also held to the box material (`b`) the copy is
- * for: lists written for one set of answers never stand beside another's.
+ * for: lists written for one set of answers never stand beside another's. A copy that does not say what it is for is UNSAID, unless `unsaidToo`.
  */
-function finishedReading(key: StartStepKey, ownerScope: string, copy: SavedQuestionDoc, finished: SavedQuestionFinished, now: Date):
-  SavedQuestionDoc["reading"] | null {
+function finishedReading(key: StartStepKey, ownerScope: string, copy: SavedQuestionDoc, finished: SavedQuestionFinished, now: Date, unsaidToo: boolean):
+  SavedQuestionDoc["reading"] | "UNSAID" | null {
   const { reading } = copy;
   if (reading.read_line !== finished.readLine) return null;
   if (finished.kind === "CLARIFY") return holdsReply(copy) ? null : { ...reading, clarify: savedClarifyOf(finished.clarify).clarify };
@@ -261,6 +261,7 @@ function finishedReading(key: StartStepKey, ownerScope: string, copy: SavedQuest
   if (tried === null || startTryRefOfCheck(key, ownerScope, reading.check.ref) !== tried || reading.reading_level !== finished.readingLevel) return null;
   const box = finished.kind === "MENU" ? startBoxHashOfRef(key, finished.menu.ref) : startBoxHashOf(finished.askedFor.line, finished.askedFor.answers);
   const copyBox = boxOfCopy(key, copy);
+  if (copyBox === null && !unsaidToo) return "UNSAID";
   if (copyBox !== null && copyBox !== box) return null;
   const { none_reason: _missing, unfinished: _unfinished, asked_for: askedBefore, ...rest } = reading;
   if (finished.kind === "MENU") {
@@ -485,9 +486,12 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
     return { raw: whole, parsed: checked.data };
   }
 
-  /** One kept copy completed with what the AIs finished: KEPT, not this copy's (OTHER), or saved by the page meanwhile (AGAIN). */
+  /**
+   * One kept copy completed with what the AIs finished: KEPT, not this copy's (OTHER), saved by the page meanwhile (AGAIN), or of the same
+   * reading and silent on the answers its paths are for (UNSAID, unless `unsaidToo`).
+   */
   async function finishOne(key: StartStepKey, caller: SavedQuestionCaller, binding: SavedQuestionBinding, id: string,
-    finished: SavedQuestionFinished): Promise<"KEPT" | "OTHER" | "AGAIN"> {
+    finished: SavedQuestionFinished, unsaidToo: boolean): Promise<"KEPT" | "OTHER" | "AGAIN" | "UNSAID"> {
     const row = await store.read(caller.ownerRef, id);
     if (row === null || row.content === null) return "OTHER";
     const own = await keyOf(caller, id);
@@ -495,8 +499,9 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
     try {
       const raw = savedQuestionFromStore(JSON.parse(opened(own, row.content, "content", id, caller))) as SavedQuestionDoc;
       if (!SavedQuestionDocSchema.safeParse(raw).success) return "OTHER";
-      const reading = finishedReading(key, binding.ownerScope, raw, finished, clock());
+      const reading = finishedReading(key, binding.ownerScope, raw, finished, clock(), unsaidToo);
       if (reading === null) return "OTHER";
+      if (reading === "UNSAID") return reading;
       const doc = withKeptClarify({ ...raw, reading }, finished.kind === "CLARIFY" ? savedClarifyOf(finished.clarify).kept_clarify : undefined);
       const parsed = SavedQuestionDocSchema.safeParse(doc);
       if (!parsed.success || savedQuestionDocFits(doc) !== "FITS") return "OTHER";
@@ -660,16 +665,21 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
         deps.report("api.saved_question.finish_failed");
         return "NOTHING";
       }
-      for (const id of copies) {
-        // One copy that cannot be read never keeps another from being completed.
-        try {
-          for (let tries = 0; tries < FINISH_TRIES; tries += 1) {
-            const outcome = await finishOne(deps.key, caller, binding, id, finished);
-            if (outcome === "KEPT") return "KEPT";
-            if (outcome === "OTHER") break;
+      // First the copies that are for these very answers, whichever is newer; only then those that do not say what they are for.
+      const unsaid: string[] = [];
+      for (const [ids, unsaidToo] of [[copies, false], [unsaid, true]] as const) {
+        for (const id of ids) {
+          // One copy that cannot be read never keeps another from being completed.
+          try {
+            for (let tries = 0; tries < FINISH_TRIES; tries += 1) {
+              const outcome = await finishOne(deps.key, caller, binding, id, finished, unsaidToo);
+              if (outcome === "KEPT") return "KEPT";
+              if (outcome === "UNSAID") unsaid.push(id);
+              if (outcome !== "AGAIN") break;
+            }
+          } catch {
+            deps.report("api.saved_question.finish_failed", id);
           }
-        } catch {
-          deps.report("api.saved_question.finish_failed", id);
         }
       }
       return "NOTHING";

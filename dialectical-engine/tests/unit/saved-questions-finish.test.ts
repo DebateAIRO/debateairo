@@ -604,6 +604,28 @@ describe("the answers the paths are asked for", () => {
     expect(await w.service.finish(ana.who, ana.binding, menuFor(ana, ASKED_FOR))).toBe("KEPT");
   });
 
+  it("two copies of the same words and try: what the AIs give goes into the one of its own answers, and into one that does not say only when there is none", async () => {
+    const w = await world();
+    const ana = await w.person();
+    const says = await ana.keep();
+    const { doc } = await ana.read(says) as { doc: SavedQuestionDoc };
+    await w.service.save(ana.who, says, { revision: 1, doc: { ...doc, page: { ...doc.page, lists_asked: true, lists_for: ASKED_FOR } } }, ana.gate);
+    // The newer one was opened in another window, whose press the account has not heard of.
+    const newer = await ana.keep();
+    const held = async (id: string): Promise<readonly [number, boolean]> => {
+      const reading = readingOf(await ana.read(id));
+      return [reading.late_lists.length, reading.menu !== null];
+    };
+    expect(await w.service.finish(ana.who, ana.binding, listsFor(ana, [1, 2], ASKED_FOR))).toBe("KEPT");
+    expect([await held(says), await held(newer)]).toEqual([[2, false], [0, false]]);
+    expect(await w.service.finish(ana.who, ana.binding, menuFor(ana, ASKED_FOR))).toBe("KEPT");
+    expect([await held(says), await held(newer)]).toEqual([[expect.any(Number), true], [0, false]]);
+    // For answers neither says: the one that does not say.
+    expect(await w.service.finish(ana.who, ana.binding, listsFor(ana, [1], OTHERWISE))).toBe("KEPT");
+    expect(await held(newer)).toEqual([1, false]);
+    expect((await held(says))[1]).toBe(true);
+  });
+
   it("the paths asked for again with other answers replace the old ones: a save never brings the old paths back over them, and keeps the clarifying questions", async () => {
     const w = await world();
     const ana = await w.person();
