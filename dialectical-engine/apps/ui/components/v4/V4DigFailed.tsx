@@ -32,8 +32,7 @@ export type V4FailedDigs = Readonly<{
   /** Starts the retry (the page's usual Undo window). */
   onRetry: (dig: DigView) => void;
   /**
-   * The button's own words, where a press does not simply send the same dig again, and why it cannot be pressed now (`rest`). Null or
-   * absent: "Try this dig again".
+   * The button's own words, with what the press takes, and why it cannot be pressed now (`rest`). Null or absent: "Try this dig again".
    */
   pressOf?: (dig: DigView) => Readonly<{ label: string; rest: string | null }> | null;
   /**

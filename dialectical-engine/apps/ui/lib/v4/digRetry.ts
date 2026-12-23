@@ -62,13 +62,16 @@ export function dugSince(dig: DigView, digs: readonly DigView[]): ReadonlySet<st
 }
 
 /**
- * The dig a finished dig of open questions makes when it is dug again: those still on the map; null when none is. `apart`: each card is a
- * dig of its own there and adds one path, once, so the cards a later dig looked into are left out.
+ * The dig a finished dig of open questions makes when it is dug again: those still on the map, a path each, as the same cards ticked again
+ * are; null when none is. More than one dig may look into (`most`): together one path, as that dig had. `apart`: each card is a dig of its
+ * own there and adds one path, once, so the cards a later dig looked into are left out.
  */
-export function digAgainTarget(dig: DigView, digs: readonly DigView[], map: V4Map, apart: boolean): DigTarget | null {
+export function digAgainTarget(dig: DigView, digs: readonly DigView[], map: V4Map, apart: boolean, most: number): DigTarget | null {
   const gone: ReadonlySet<string> = apart ? dugSince(dig, digs) : new Set();
   const questions = dig.link.openQuestionIds.flatMap((id) => (gone.has(id) ? [] : findOpenQuestion(map, id) ?? []));
-  return questions.length === 0 ? null : Object.freeze({ kind: "open", questions });
+  if (questions.length === 0) return null;
+  return questions.length === 1 || questions.length > most ? Object.freeze({ kind: "open", questions })
+    : Object.freeze({ kind: "picks", path: null, picks: questions.map(openPick) });
 }
 
 /** Whether two digs dug the same: the same earlier debate, the same places (in any order) and the same texts (in order). */

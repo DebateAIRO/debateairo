@@ -224,8 +224,7 @@ describe("Task 79b: the tray's share follows the number of paths the dig looks i
     expect(buttonsNamed(trayButton(10), tray()!)).toHaveLength(1);
   });
 
-  // Independent review (Task 79b): an open question the person picks stays a place in the dig's question, never a path (spec
-  // 2026-11-03 §4.4; the page sends it in `places`, never in `picks`, so the server makes no path of it). So it never counts.
+  // Each ticked card is a path of the dig, an open question too: it goes in `picks` beside the others, and counts.
   it("an open question picked beside two suggestions is a path too: the share of three paths", async () => {
     const runId = crypto.randomUUID();
     harness.answer = v2Answer(runId);
@@ -584,6 +583,27 @@ describe("Task 79: a dig's picks become paths on the choosing step's rows (spec 
     await addOwnView("My view number 8.");
     expect(digRows()).toHaveLength(7);
     expect(harness.submit).not.toHaveBeenCalled();
+  });
+
+  it("an open question is one of the seven: with six ticked, a seventh ticked while a view is being written refuses the view", async () => {
+    await mountV2([LAND]);
+    await expandBranch(PATHS.renew);
+    await click(branch(PATHS.renew).querySelector<HTMLInputElement>(".m4MapLeafOpen input[type=checkbox]")!);
+    for (let n = 1; n <= 5; n += 1) await addOwnView(`My view number ${String(n)}.`);
+    expect(digRows()).toHaveLength(6);
+    await click(buttonsNamed(CATALOG["v4.suggest.ownView"]!, panel())[0]!);
+    await typeInto(panel().querySelector<HTMLTextAreaElement>(".m4SugEditor textarea")!, "One view too many.");
+    await pickInPanel(1);
+    expect(digRows()).toHaveLength(7);
+    const add = buttonsNamed(CATALOG["v4.suggest.ownViewAdd"]!, panel())[0];
+    if (add !== undefined) await click(add);
+    expect(digRows()).toHaveLength(7);
+    expect(rowTitles()).not.toContain("One view too many.");
+    expect(panel().textContent).toContain(CATALOG["v4.digPaths.full"]!);
+    expect(add).toBeDefined();
+    // The limit closes what adds a path, never what takes one away.
+    await click([...panel().querySelectorAll<HTMLInputElement>(".m4Sugs input[type=checkbox]:checked")].find((box) => box.closest("label, li")?.textContent?.includes(LAND.text))!);
+    expect(digRows()).toHaveLength(6);
   });
 
   // Independent review (wave 16): ⋯ Remove on a dig's row takes its pick out of the dig (its box is unticked; a dig has no

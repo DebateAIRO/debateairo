@@ -1,14 +1,14 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { openQuestionPickOf, type DigSuggestion } from "../../packages/contract/src/index.js";
+import { openQuestionPickOf, START_STEP_LIMITS, type DigSuggestion } from "../../packages/contract/src/index.js";
 import { digQuestion } from "../../apps/ui/lib/v4/askText.js";
 import { digPathPlanOf, digStartPaths } from "../../apps/ui/lib/v4/digPathPlan.js";
-import { rebuildDigTarget } from "../../apps/ui/lib/v4/digRetry.js";
+import { digAgainTarget, rebuildDigTarget } from "../../apps/ui/lib/v4/digRetry.js";
 import {
   askParentOf, digPathsOfTarget, digPickKeysOf, isPointDigTarget, openPick, ownViewPick, pathPicksOf, placesOf, pointDigTarget, suggestionPick
 } from "../../apps/ui/lib/v4/suggestions.js";
-import type { DigLink, DigTarget, V4DigPick, V4Map, V4OpenQuestion, V4Path } from "../../apps/ui/lib/v4/types.js";
+import type { DigLink, DigTarget, DigView, V4DigPick, V4Map, V4OpenQuestion, V4Path } from "../../apps/ui/lib/v4/types.js";
 
 /*
  * Each ticked card is a path of its own: open questions too, once two or more cards are ticked for one dig. They go as picks in the words
@@ -89,6 +89,10 @@ describe("their rows in the dig's list of paths", () => {
     expect(paths.map((path) => path.members.map((member) => (member as { pick_no?: number }).pick_no))).toStrictEqual([[1], [2], [3]]);
     expect(plan.paths.map((path) => path.viewpoints[0]!.question).slice(0, 2)).toStrictEqual(target.picks!.map((pick) => pick.text));
     expect(plan.paths.map((path) => path.wording)).toStrictEqual(["AI", "AI", "PERSON"]);
+    // A very long one goes cut as the server cuts its own copy: uncut, it would be taken for the person's own words, or refused.
+    const [first] = target.picks!;
+    expect(first!.text).toBe(openQuestionPickOf({ place: "o:0", text: `${"Many words. ".repeat(120)}End.` })!.text);
+    expect(first!.text.length).toBeLessThanOrEqual(START_STEP_LIMITS.pathQuestionMaxChars);
   });
 
   it("an open question alone makes no row", () => {
@@ -112,5 +116,16 @@ describe("a dig from another visit, tried again", () => {
     expect([isPointDigTarget(point), digPathsOfTarget(point)]).toStrictEqual([true, 1]);
     const mixed = again(["path:b1", "p:n-cost"], [POINT.text, ANGLE.text, "My own view."]);
     expect([isPointDigTarget(mixed), digPathsOfTarget(mixed)]).toStrictEqual([false, 3]);
+  });
+
+  it("a finished dig of several cards, dug again, is a path for each; of more than one dig may look into, one path as it was", () => {
+    const dig = { link: { childRunId: "c", openQuestionIds: ["w", "gone", "o:1"] }, state: "DONE" } as unknown as DigView;
+    const of = (most: number): DigTarget => digAgainTarget(dig, [dig], map, false, most)!;
+    expect(digPathsOfTarget(of(2))).toBe(2);
+    expect(sent(of(2)).picks!.map((pick) => pick.suggestion_id)).toStrictEqual(["w", "o-1"]);
+    expect(of(1)).toStrictEqual({ kind: "open", questions: [CHANGE, OBJECTION] });
+    expect(sent(of(1))).toStrictEqual({ parent_run_id: RUN, places: ["w", "o:1"], mode: "quick" });
+    const one = { ...dig, link: { ...dig.link, openQuestionIds: ["w"] } } as DigView;
+    expect(digAgainTarget(one, [one], map, false, 7)).toStrictEqual({ kind: "open", questions: [CHANGE] });
   });
 });

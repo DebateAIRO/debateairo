@@ -7,6 +7,7 @@ import { pointSourceTargets } from "@/lib/v4/sourceCodes";
 import { formatDate, t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { addedLines, ownWords } from "@/lib/v4/askText";
 import type { DigProgress } from "@/lib/v4/digProgress";
+import { digPathsMax } from "@/lib/v4/digPathPlan";
 import { digAgainTarget } from "@/lib/v4/digRetry";
 import { isFinishedRewrite } from "@/lib/v4/mapModel";
 import { digWords, type V4DigQuota } from "@/lib/v4/digQuota";
@@ -1489,7 +1490,7 @@ function DigAgain(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolve
       </button>
     );
   }
-  const target = digAgainTarget(dig, panel.digs, panel.map, panel.choice.cardsApart === true);
+  const target = digAgainTarget(dig, panel.digs, panel.map, panel.choice.cardsApart === true, digPathsMax(panel.choice.planTier === "free"));
   return target === null ? null : <DigBlock target={target} panel={panel} again />;
 }
 

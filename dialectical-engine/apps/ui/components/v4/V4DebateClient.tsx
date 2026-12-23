@@ -85,7 +85,7 @@ import { panelDigsPicks, trayShows } from "@/lib/v4/digDock";
 import { askAgainHref } from "@/lib/v4/failedRun";
 import { digLinksFor, digParentOf, mergeIndex, readQuestionIndex, type IndexEntry } from "@/lib/v4/digIndex";
 import { addRefusedDig, DIG_UNDO_MS, digTargetKey, useClaimDigNotes, waitingDigFor, type DigTypedWords } from "@/lib/v4/digUndo";
-import { isPathsParent } from "@/lib/v4/digPathPlan";
+import { digPathsMax, isPathsParent } from "@/lib/v4/digPathPlan";
 import { startedThisVisit, useDigQueue } from "@/lib/v4/useDigQueue";
 import { useFailedDigs } from "@/lib/v4/useFailedDigs";
 import { useParentDigRetry, type ParentDigRetryReads } from "@/lib/v4/useParentDigRetry";
@@ -134,7 +134,6 @@ import {
   morePick,
   openPick,
   ownViewPick,
-  pathPicksOf,
   pickedOpenIds,
   pickRefusal,
   removePick,
@@ -1068,8 +1067,11 @@ function V4Debate({
     const isDraft = (target: DigTarget): boolean => target.kind === "picks" && target.picks.map((pick) => pick.key).join("\n") === draftPickKeys;
     const pathsOf = (target: DigTarget): number => (digPaths !== undefined && isDraft(target) ? digPaths : digPathsOfTarget(target));
     const byPaths = quotaByPaths({ quota: readQuota, room: digRoomRead, pathsOf, catalog, locale });
-    // A point's button with its angles ticked keeps "Dig here" (the draft's own picks keep their words).
-    const placed = withPlaceWords(byPaths, (target) => !isDraft(target) && isPointDigTarget(target), catalog, locale);
+    // A point's button with its angles ticked, and a finished dig's with its own cards, keep "Dig here" (the draft's own picks keep their
+    // words): the person ticked nothing there.
+    const ofPlace = (target: DigTarget): boolean => isPointDigTarget(target)
+      || (target.kind === "picks" && target.path === null && target.picks.length > 1 && target.picks.every((pick) => pick.kind === "OPEN"));
+    const placed = withPlaceWords(byPaths, (target) => !isDraft(target) && ofPlace(target), catalog, locale);
     return { room: digRoomRead, quota: withSeveralDigs(placed, digsOf, catalog, locale) };
   }, [readQuota, digRoomRead, digPaths, draftPickKeys, digsOf, catalog, locale]);
   // A point's angles, ticked on the page, so the panel's dig button and the phone's pinned bar dig the same thing.
@@ -1630,10 +1632,9 @@ function V4Debate({
     // Task 79 (spec §4.4): on a path debate one more pick that makes a path than the dig may look into is refused (PATHS_FULL).
     // Cards that are a dig each have no plan's cap on the picks of one dig: how many digs may run at once is said at the button.
     const tierOf = (group: string | null) => (cardsApart && group === null ? "premium" as const : planTier);
-    const pathPicks = (picks: readonly V4DigPick[]): number => pathPicksOf(picks).length;
     const keep = (change: Readonly<{ draft: V4DigDraft; refused: ReturnType<typeof pickRefusal> }>) => {
       if (change.refused !== null) return change.refused;
-      if (digPathPlan.newPickRefusal !== null && pathPicks(change.draft.picks) > pathPicks(draftRef.current.picks)) return digPathPlan.newPickRefusal;
+      if (digPathPlan.newPickRefusal !== null && change.draft.picks.length > draftRef.current.picks.length) return digPathPlan.newPickRefusal;
       commitDraft(change.draft);
       return null;
     };
@@ -1820,7 +1821,7 @@ function V4Debate({
   // Several digs of one press: how many debates and digs run now decides whether they fit beside them.
   const trayDigs = trayTarget === null ? null : digsOf(trayTarget);
   // The dig open in the panel, dug again: a dig for each of its cards too, where they are digs of their own.
-  const openDigAgain = openDig === null || openDig.state === "FAILED" || map === null ? null : digAgainTarget(openDig, digs, map, cardsApart);
+  const openDigAgain = openDig === null || openDig.state === "FAILED" || map === null ? null : digAgainTarget(openDig, digs, map, cardsApart, digPathsMax(planTier === "free"));
   const openDigStarts = openDig?.state === "FAILED" ? failedDigsRead?.startsOf(openDig) : openDigAgain === null ? null : digsOf(openDigAgain);
   const runningNow = useRunningNow(Math.max(trayDigs?.length ?? 0, openDigStarts?.length ?? 0), `${servedRunId ?? ""}#${String(waitingDigs.length)}#${draftPickKeys}`);
   /** What a press that starts several digs says beside its button; null for a press that starts one. `full`: they do not fit now. */
@@ -1828,10 +1829,18 @@ function V4Debate({
     const starts = digsOf(target);
     return starts === null ? null : { full: severalFit(runningNow, starts.length) ? null : t(catalog, "v4.cards.full", { count: runningNow ?? 0 }) };
   };
-  // Tried again as a dig for each card: the button says how many it starts and their whole share, and rests while they cannot start.
+  // Tried again: the button says what it takes, as every dig button does, and rests while it cannot start; as a dig for each card, also how
+  // many it starts. A dig that continues pays only for what has not run yet, so nothing is said of it.
   const failedDigs = failedDigsRead === undefined ? undefined : { ...failedDigsRead, pressOf: (dig: DigView) => {
     const starts = failedDigsRead.startsOf(dig);
-    if (starts === null || starts.length === 0) return null;
+    if (starts === null) {
+      const retry = failedDigsRead.retryOf(dig);
+      if (retry.kind !== "OFFER" || retry.continues === true) return null;
+      const its = shareAt(retry.target, failedDepth ?? sentDigMode, (retry.brief?.paths ?? retry.paths)?.paths.length);
+      const again = t(catalog, "v4.digFailed.retry");
+      return { label: pageQuota.waitLine === null ? withShare(again, its, catalog) : again, rest: pageQuota.waitLine };
+    }
+    if (starts.length === 0) return null;
     const target: DigTarget = starts.length === 1 ? starts[0]!
       : { kind: "picks", path: null, picks: starts.flatMap((one) => (one.kind === "picks" ? one.picks : [])) };
     const share = starts.reduce<number | null>((all, one) => {
