@@ -2022,7 +2022,6 @@ packages/story/src/plain-words.ts
 packages/story/src/public.ts
 packages/story/src/report-graphics.ts
 packages/story/src/repository.ts
-packages/story/src/result-prompts.ts
 packages/story/src/status.ts
 packages/story/src/validate.ts
 packages/story/src/writer.ts

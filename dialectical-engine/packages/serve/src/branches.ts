@@ -123,10 +123,25 @@ const diagnosticOf = (error: unknown): string => {
   return typeof code === "string" && /^[A-Z0-9][A-Z0-9_]{0,95}$/u.test(code) ? code : error instanceof Error ? error.name : "UNKNOWN";
 };
 
+/**
+ * Whether `endGame` is the structure of `text`, a version's segments as they were stored: only when they are its own two plain texts, character
+ * for character. The one rule the page and the report withhold a structure by.
+ */
+export function endGameIsOfText(endGame: EndGame, text: readonly string[]): boolean {
+  const own = endGamePlainTexts(endGame);
+  return text.length === own.length && own.every((one, at) => one === text[at]);
+}
+
 /** One structure withheld, told by the run and a code or a class, never by a text. */
 const tellEndGameUnread = (runId: string, diagnostic: string): void => {
   console.error(JSON.stringify({ event: "serve.end_game_unread", run_id: runId, diagnostic }));
 };
+
+/** A failed read of a debate's end game or its line, told as above by the failure's code or class; the debate's erasure is no fault and is not told. */
+export function tellEndGameReadFailed(runId: string, error: unknown): void {
+  if (error instanceof TypedDomainError && error.code === "PRIVATE_CONTENT_ERASED") return;
+  tellEndGameUnread(runId, diagnosticOf(error));
+}
 
 /**
  * The end game of `version`, and of no other: a version without one has none, never an older version's under its newer text. One that cannot
@@ -168,8 +183,7 @@ export async function endGameMembersOf(ports: EndGameReadPorts, input: Readonly<
   if (!await ports.runHasEndGame(input.runId)) return {};
   const endGame = input.version === null ? null : await readEndGameOf(ports, input.runId, input.version);
   if (endGame !== null) {
-    const own = endGamePlainTexts(endGame);
-    if (input.text.length === own.length && own.every((one, at) => one === input.text[at])) return { end_game: endGame };
+    if (endGameIsOfText(endGame, input.text)) return { end_game: endGame };
     tellEndGameUnread(input.runId, "TEXT_MISMATCH");
   }
   const said = await readAdviceLine({ ...ports, runHasEndGame: async () => true }, input.runId);

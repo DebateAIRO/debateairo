@@ -51,6 +51,38 @@ export async function withinPartSize<T>(version: AnswerVersionKey, parts: EndGam
   }
 }
 
+/** The part that keeps the end game report `reportId` was told of. */
+export const reportEndGamePartOf = (reportId: string): string => `report:${reportId.toLowerCase()}`;
+
+/** The end game a report's answer was told of, sealed under the debate it is kept with, for `core.path_result_part` and the report's part name. */
+export type ReportEndGamePart = Readonly<{ runId: string; sealed: WebSealed }>;
+
+const REPORT_PART_REFUSED = /REPORT_END_GAME_PART:([A-Z_]+)/u;
+
+/**
+ * Runs the writer of a report: one SELECT that answers one row with an `outcome`. With an end game, its part is written in the same statement,
+ * only when it answers RECORDED: a report stands with the end game it was told of or not at all, and one that stands already is given none.
+ * When the part answers anything else the statement undoes itself, as an answer version's does, and END_GAME_PARTS_NOT_KEPT is thrown.
+ * Without one the statement is sent as it is.
+ */
+export async function writeReportWithEndGame<Row extends Readonly<{ outcome: string }>>(pool: Pick<Pool, "query">,
+  writer: Readonly<{ sql: string; values: readonly unknown[] }>, reportId: string, endGame: ReportEndGamePart | null): Promise<Row["outcome"]> {
+  if (endGame === null) return (await pool.query<Row>(writer.sql, [...writer.values])).rows[0]!.outcome;
+  const next = writer.values.length + 1;
+  const sql = `WITH written AS MATERIALIZED (${writer.sql}), kept AS MATERIALIZED (SELECT written.outcome, CASE WHEN written.outcome = 'RECORDED' `
+    + `THEN core.record_path_result_part($${next},$${next + 1},$${next + 2}::jsonb,$${next + 3}) END AS end_game FROM written) SELECT kept.outcome, `
+    + "CASE WHEN kept.outcome = 'RECORDED' AND kept.end_game <> 'RECORDED' THEN ('REPORT_END_GAME_PART:' || kept.end_game)::integer END AS refused FROM kept";
+  try {
+    return (await pool.query<Row>(sql, [...writer.values, endGame.runId, reportEndGamePartOf(reportId), JSON.stringify(endGame.sealed.envelope),
+      endGame.sealed.attestation])).rows[0]!.outcome;
+  } catch (error) {
+    const refused = (error as { readonly code?: unknown } | null)?.code === "22P02" ? REPORT_PART_REFUSED.exec(String((error as Error).message)) : null;
+    if (refused === null) throw error;
+    console.warn(JSON.stringify({ kind: "END_GAME_PARTS_NOT_KEPT", run_id: endGame.runId, report_id: reportId, end_game: refused[1] }));
+    throw new TypedDomainError("END_GAME_PARTS_NOT_KEPT", "A report was not written: the end game it was told of could not be kept with it");
+  }
+}
+
 /** The words the statement refuses with when a version would stand without both its parts: the outcome each part answered. */
 const PARTS_REFUSED = /END_GAME_PARTS:([A-Z_]+),([A-Z_]+)/u;
 /** What each part answered, when `error` is that refusal (a cast made to fail, 22P02); null for every other error. */

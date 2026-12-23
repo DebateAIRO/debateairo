@@ -6,7 +6,7 @@ import {
 import { TypedDomainError, withQuestionLanguageField, withReaderField } from "@debateai/kernel";
 import { buildFramedPrompt, underLineByCount, type FramedMaterialField, type PromptPacket, type SentPacketCount } from "@debateai/providers";
 import {
-  ANSWER_RESULT_FIELD, REPORT_STORY_V4_PROMPT_CONTRACT, reportOrdinaryRefWordsOf, type ReportAnswerDraft, type ReportCallMaterial, type ReportStoryDraft
+  ANSWER_ASKED_FOR_FIELD, REPORT_STORY_V4_PROMPT_CONTRACT, reportOrdinaryRefWordsOf, type ReportAnswerDraft, type ReportCallMaterial, type ReportStoryDraft
 } from "@debateai/story";
 import {
   PATH_REWRITE_TOKEN_LINE, pathRewriteBodyBytes, pathRewriteBodyFits, type PathRewriteDigPath, type PathRewritePick, type PathRewritePoint,
@@ -238,11 +238,11 @@ export type DossierInput = Readonly<{
    */
   answerWords?: number;
   /**
-   * Intent first, part 3a (plan decision 4): the result the person asked for, as its text (`debateResultText`): the answer's writer and
-   * its check read it in one field (`ANSWER_RESULT_FIELD`) right after the dossier's shared fields, and every fit counts it. Absent:
-   * today's material, byte for byte.
+   * The end game, stage 1, a report only: the thing the person asked for, as its text (`endGameText`): the answer's writer and its check
+   * read it in one field (`ANSWER_ASKED_FOR_FIELD`) right after the dossier's shared fields, and every fit counts it. Absent: today's
+   * material, byte for byte.
    */
-  result?: string;
+  answerAskedFor?: string;
 }>;
 
 /* ----------------------------------------------------------------- the output */
@@ -920,32 +920,31 @@ function pathsInMaterial(input: DossierInput, cards: readonly DossierDig[]): num
   return input.first.paths.length + cards.reduce((sum, dig) => sum + cardPathsOf(dig).length, 0);
 }
 
-/** The result's field (part 3a), when the input holds a result: none, today's material. */
-const resultFieldsOf = (input: DossierInput): readonly FramedMaterialField[] =>
-  input.result === undefined ? [] : [field(ANSWER_RESULT_FIELD, input.result)];
+/** The end game's field, when the input holds its text; none: today's material. */
+const answerAskedForFieldsOf = (input: DossierInput): readonly FramedMaterialField[] =>
+  input.answerAskedFor === undefined ? [] : [field(ANSWER_ASKED_FOR_FIELD, input.answerAskedFor)];
 
 /**
- * The storyteller's first packet over `fields`, as the guard measures it (the largest first packet of a step). With a result (part 3a)
- * the answer's writer and its check read it too, so the measure carries it: the largest packet is never the result's less.
+ * The storyteller's first packet over `fields`, as the guard measures it (the largest first packet of a step). An end game is read by the
+ * answer's writer and its check, so the measure carries it too: the largest packet is never the end game's less.
  */
 function storyFirstBytes(input: DossierInput, fields: readonly FramedMaterialField[]): number {
-  const storyFirst = closingFields(input, [...fields, ...resultFieldsOf(input), field("answer", answerJson(placeholderAnswer))]);
+  const storyFirst = closingFields(input, [...fields, ...answerAskedForFieldsOf(input), field("answer", answerJson(placeholderAnswer))]);
   return pathRewriteBodyBytes(buildFramedPrompt({ contract: REPORT_STORY_V4_PROMPT_CONTRACT, material: storyFirst }).packet);
 }
 
 /**
- * The material over the dossier's shared fields, with `asked` right after them when the writer asked. Part 3a: the result, when there is
- * one, right after the shared fields (before `asked`), in the answer writer's and its check's material only; the report's story is told
- * nothing of it (decision 10).
+ * The material over the dossier's shared fields, with `asked` right after them when the writer asked. The end game, when there is one, right
+ * after the shared fields (before `asked`), in the answer writer's and its check's material only; the report's story is told nothing of it.
  */
 function materialOf(input: DossierInput, dossier: readonly FramedMaterialField[], index: ReportCallMaterial["index"], answerLength: string,
   asked: FramedMaterialField | null, deeper: ReportCallMaterial["deeper"] | undefined): ReportCallMaterial {
   const after = asked === null ? [] : [asked];
-  const result = resultFieldsOf(input);
+  const askedFor = answerAskedForFieldsOf(input);
   return Object.freeze({
-    answerWriter: closingFields(input, [...dossier, ...result, ...after, field("answer_length", answerLength)]),
+    answerWriter: closingFields(input, [...dossier, ...askedFor, ...after, field("answer_length", answerLength)]),
     // The approved checker (decision 4) has no length sentence, so it is given no length to read.
-    answerCheckerOf: (candidate: ReportAnswerDraft) => closingFields(input, [...dossier, ...result, ...after, field("candidate_answer", JSON.stringify(candidate))]),
+    answerCheckerOf: (candidate: ReportAnswerDraft) => closingFields(input, [...dossier, ...askedFor, ...after, field("candidate_answer", JSON.stringify(candidate))]),
     storyWriterOf: (answer: ReportAnswerDraft) => closingFields(input, [...dossier, ...after, field("answer", answerJson(answer))]),
     storyCheckerOf: (answer: ReportAnswerDraft, candidate: ReportStoryDraft) => closingFields(input, [...dossier, ...after,
       field("answer", answerJson(answer)), field("story", JSON.stringify(candidate))]),
@@ -1000,7 +999,7 @@ export function buildInvestigationDossier(input: DossierInput, options: DossierB
       for (let capAt = 0; capAt < ASK_POINT_CAPS.length; capAt += 1) {
         const material = askedAt(asked, capAt);
         const bytes = pathRewriteBodyBytes(buildFramedPrompt({ contract: REPORT_STORY_V4_PROMPT_CONTRACT,
-          material: [...material.storyWriterOf(placeholderAnswer), ...resultFieldsOf(input)] }).packet);
+          material: [...material.storyWriterOf(placeholderAnswer), ...answerAskedForFieldsOf(input)] }).packet);
         if (!pathRewriteBodyFits(bytes + INVESTIGATION_REPORT_ROUND_TWO_ROOM_BYTES)) continue;
         if (options.askedFits === undefined || await options.askedFits(material)) return material;
       }
@@ -1070,8 +1069,8 @@ export function withThisDig(material: ReportCallMaterial, thisDig: ThisDig): Rep
 /** The dossier's opening fields alone (what every step's first packet starts with), for the tests' byte checks. */
 export function dossierFieldsOf(dossier: Dossier): readonly FramedMaterialField[] {
   const writer = dossier.material.answerWriter;
-  // The result's field (part 3a) is the answer's, not the dossier's.
-  const at = writer.findIndex((entry) => entry.name === "answer_length" || entry.name === ANSWER_RESULT_FIELD);
+  // The end game's field is the answer's, not the dossier's.
+  const at = writer.findIndex((entry) => entry.name === "answer_length" || entry.name === ANSWER_ASKED_FOR_FIELD);
   return Object.freeze(writer.slice(0, at < 0 ? writer.length : at));
 }
 

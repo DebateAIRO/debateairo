@@ -61,8 +61,12 @@ const TWELVE: readonly (readonly [id: string, hash: string])[] = [
   ["report.answer.later.follow-ups.end-game.v1", "900c741fe4e5e5074a880f25cc6d35da716305c04726f4958e6d809435462f1e"],
   ["report.answer-check.end-game.v1", "9dc92a39c9e7e3a20f61a8e151c1746542af481f3f039c181b4a8ac3a6003652"]
 ];
-/** The engine seal before this task: every earlier contract, byte for byte. */
-const HASH_BEFORE_THIS_TASK = "8b000afd05a694ce1db40842ed3060b149c63c623de26af326032a175a086311";
+/**
+ * The engine seal before the twelve: every earlier contract, byte for byte. It was
+ * 8b000afd05a694ce1db40842ed3060b149c63c623de26af326032a175a086311 until the fourteen contracts of the older result left the seal (Task 12);
+ * this is the same list without those fourteen, computed while they were still in it (tests/unit/end-game-report.test.ts).
+ */
+const HASH_BEFORE_THIS_TASK = "a3a29000f7232b19181b7c62b514ca07510b09b67aadf6c8161013c0dbdbf959";
 
 const hashOf = (contract: PromptContract): string => createHash("sha256").update(promptContractFingerprintText(contract)).digest("hex");
 const formOf = (...lines: readonly string[]): string => [STRICT_LINE, ...lines].join("\n");

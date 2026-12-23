@@ -82,7 +82,7 @@ function reportPorts(world: World): InvestigationReportPorts {
       reopen: async () => "ALREADY_OPEN" as const
     },
     owns: async (ownerRef, runId) => isOwner(ownerRef) && owned(runId),
-    openRootContent: async (_root, items) => items.map(() => CONTENT)
+    openRootContent: async (_root, items) => items.map(() => CONTENT), readReportEndGames: async () => new Map(), readAdviceLine: async () => null
   };
 }
 

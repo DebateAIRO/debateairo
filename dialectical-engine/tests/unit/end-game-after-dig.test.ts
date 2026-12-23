@@ -126,7 +126,7 @@ function treeOf(input: Readonly<{ script?: Says; basis?: EndGameBasis | null; fr
     },
     pagesOf: async () => ({ packs: PACKS, pageLinkOf: async () => PAGE.link }),
     openMainAnswer: async () => ["The answer before."],
-    answerInputOf: async (_root, earlier) => ({ input: { ...treeInput(input.paths, input.digs), earlier }, free: input.free === true, questionLine: treeInput().question.line, result: null,
+    answerInputOf: async (_root, earlier) => ({ input: { ...treeInput(input.paths, input.digs), earlier }, free: input.free === true, questionLine: treeInput().question.line,
       endGame: input.basis === undefined ? basisOf() : input.basis }),
     payerOf: async () => null, answerSpentMicros: async () => 0,
     addedPathOf: async () => ({ rootRunId: ROOT, positionRef: "b1", free: input.free === true }),
@@ -233,7 +233,7 @@ describe("what the calls read", () => {
   });
 
   it("a version without a structure is read as its stored text, and the owner's own says what was asked", async () => {
-    const ordinary = treeOf({ basis: basisOf({ endGame: null, version: FIRST_VERSION }), over: { answerInputOf: async () => ({ free: false, questionLine: "Q", result: null,
+    const ordinary = treeOf({ basis: basisOf({ endGame: null, version: FIRST_VERSION }), over: { answerInputOf: async () => ({ free: false, questionLine: "Q",
       input: { ...treeInput(), earlier: { version: 1, segments: ["Stored one.", "Stored two."] } }, endGame: basisOf({ endGame: null, version: FIRST_VERSION }) }) } });
     await ordinary.run();
     expect(fieldsOf(ordinary.callOf(WRITE)).get("earlier_answer")).toBe("Stored one.\n\nStored two.");

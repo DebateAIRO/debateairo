@@ -118,7 +118,7 @@ describe("Task 57p: the runner hands every lane the one run → version map, and
     expect(index.match(/settingsVersion: settings\.runSettingsVersions\?\.versionOf\(run\.runId\) \?\? null/gu)).toHaveLength(2);
   });
   it("each lane stamps the run its calls were charged to: the root (closing), the dig (rewrite, tree, check), the carrier (as the closing's root), the page's run", () => {
-    expect(read("apps/runner/src/investigation-close.ts")).toContain("settings.reports.record({ ...record, settingsVersion: settings.settingsVersionOf?.(closing.rootRunId) ?? null })");
+    expect(read("apps/runner/src/investigation-close.ts")).toContain("settings.reports.record({ ...record, settingsVersion: settings.settingsVersionOf?.(closing.rootRunId) ?? null }, endGame)");
     const rewriteLane = read("apps/runner/src/path-rewrite.ts");
     expect(rewriteLane).toContain("const noted = { ...record, settingsVersion: settings.settingsVersionOf?.(digRunId) ?? null };");
     expect(rewriteLane).toContain("await settings.turns.recordRewrite(noted) : await settings.line.recordRewriteInLine(front.lineBase, noted);");

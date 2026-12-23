@@ -217,7 +217,7 @@ const NO_MATERIAL: ReportCallMaterial = Object.freeze({
 function tooLarge(): OverallAnswerWritten {
   const outcome = Object.freeze({ outcome: "FAILED" as const, failureCode: PATHS_MAIN_ANSWER_DOSSIER_TOO_LARGE,
     cause: PATHS_MAIN_ANSWER_DOSSIER_TOO_LARGE, rounds: Object.freeze([]) });
-  return Object.freeze({ outcome, rounds: outcome.rounds, backup: null, material: NO_MATERIAL, askArtifactRef: null, resultObjection: null });
+  return Object.freeze({ outcome, rounds: outcome.rounds, backup: null, material: NO_MATERIAL, askArtifactRef: null });
 }
 
 /** The main answer: its material, the writer's and the checker's rounds, and its segments (none when it FAILED). */
