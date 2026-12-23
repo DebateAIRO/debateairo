@@ -126,6 +126,10 @@ describe("side-by-side C7 the API's background loops run only on the current rel
     expect(main).toContain("startResumeLoop = everyWholeMinute(gatedTrigger(releaseWatcher, triggerStartResume));");
     expect(main).toContain("const triggerStartResume = createSingleFlightErasureReconciler(async () => { await api.startResumeTick(); }, () => console.error(\"[START_RESUME_TICK_PENDING]\"));");
     expect(main).toContain("api.addHook(\"onClose\",async () => startResumeLoop?.stop());");
+    // The team's alarms about work that waits too long: the same tick, single flight, stopped on close.
+    expect(main).toContain("workAlarmLoop = everyWholeMinute(gatedTrigger(releaseWatcher, triggerWorkAlarms));");
+    expect(main).toContain("const triggerWorkAlarms = createSingleFlightErasureReconciler(async () => { await workAlarms.pass(); }, () => console.error(\"[WORK_ALARMS_PENDING]\"));");
+    expect(main).toContain("api.addHook(\"onClose\", async () => workAlarmLoop?.stop());");
   });
 
   it("hands each runtime's start the watcher as its `when`", () => {

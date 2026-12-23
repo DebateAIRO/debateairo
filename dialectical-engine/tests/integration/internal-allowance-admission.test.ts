@@ -1,6 +1,6 @@
 import { PostgresAskApplication } from "@debateai/api";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { createPool, migrate, EntitlementRepository, PostgresInternalAllowanceRepository, RunWaitRepository, recordSpendWaiver, type Pool } from "@debateai/db";
+import { createPool, migrate, EntitlementRepository, PostgresInternalAllowanceRepository, RunWaitRepository, PostgresWorkAlarmRepository, recordSpendWaiver, type Pool } from "@debateai/db";
 import { PostgresModelSpendStore } from "@debateai/budget";
 import * as billing from "@debateai/billing-core";
 import { BILLING_PLANS_DEPLOYMENT_REGISTER_ROW,billingPlansFromValue } from "@debateai/register";
@@ -91,7 +91,11 @@ describe("actual grant-aware room and waiting admission",()=>{
   const actor=await fixture.fundedActor(),command=fixture.configureCommand(actor);await fixture.configure(actor,command);const funding=source(),r=room(funding,1),line=new RunWaitRepository(runtime),runId=await fixture.run(actor.ownerRef);
   await database.pool.query("INSERT INTO ledger.model_spend(spend_id,spend_source,provider_ref,charged_on,charge_micros,input_tokens,output_tokens) VALUES(gen_random_uuid(),'SUPPORT','fake-provider',(clock_timestamp() AT TIME ZONE 'UTC')::date,1,1,1)");
   await r.decide({access:{ownerRef:actor.ownerRef,legacyAskerId:null},settingsClass},async({tx,now})=>r.enterWait(tx,runId,now));const pin=await new EntitlementRepository(runtime).readRunFundingBasis(runId);
+  // The team's alarms count it while the site holds it back, and no longer once its person's account is under a hold (0282).
+  const heldBySite=async()=>(await new PostgresWorkAlarmRepository(runtime).waitingLine(new Date())).map(row=>[row.reason,row.runId]);
+  expect((await line.readWaiting(runId))?.waitsFor).toBe("SITE");expect(await heldBySite()).toEqual([["SITE",runId]]);
   await database.pool.query("INSERT INTO identity.account_security_hold(user_id,held) VALUES($1,true)",[actor.userId]);
+  expect(await heldBySite()).toEqual([]);
   expect(await room(funding).startWaiting((await line.readWaiting(runId))!,async()=>"must-not-dispatch")).toEqual({kind:"ACCOUNT_HELD"});
   expect((await line.readWaiting(runId))?.waitsFor).toBe("PERSON");expect(await line.siteLineBlocking(new Date(Date.now()+120000))).toBe(false);
   expect((await database.pool.query("SELECT count(*)::int AS n FROM core.work_item WHERE run_id=$1",[runId])).rows[0].n).toBe(0);

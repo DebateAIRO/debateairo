@@ -116,6 +116,7 @@ import { decryptContentForRun, PostgresAiWorkReadRepository, PostgresImproveSett
 import { createTeamAlarmRowWriter, decryptLeasedContentForRun, PostgresFailedTaskDoorRepository, PostgresTeamAlarmsStaffRepository, prepareLeasedContentEncryptionForRun } from "@debateai/db";
 import { PostgresAiCostRepository, PostgresAiProblemsRepository, PostgresGateReopenRepository, PostgresToolsUnlockRepository, PostgresFailedDigStepsRepository, PostgresPublicFlagRepository, PostgresPublicReviewRepository, PostgresTeamLimitRepository, PostgresPreviewBuyerRepository, PostgresRecoveryPermitRepository, PostgresRecoveryPermitStaffRepository, AcceptanceRepository, AccountErasureCoordinator, API_DATABASE_POOLS, BillingJobQueries, BillingRepository, assertAccountErasureDatabaseRole, assertContentProvisionDatabaseRole, assertPublicationCleanupDatabaseRole, assertPublicationDatabaseRoleSeparation, assertSupportDatabaseRole, assertSupportKeyCoverage, configureContentEncryption, createPool, createSupportControlPlanePool, EntitlementRepository, PostgresInternalAllowanceRepository, PostgresAccountErasureRepository, PostgresAuthenticationRiskSignalRepository, PostgresEmailChangeRepository, PostgresIdentityRepository, PostgresPrivateRunErasureRepository, PostgresPublicationCheckRecordRepository, PostgresPublicationRepository, PostgresRecoveryStartRepository, PostgresSessionRepository, PostgresStaffPrerequisiteProducer, PostgresStaffRepository, PostgresSupportShredRepository, PrivateRunErasureCoordinator, ProviderProbeRepository, RunWaitRepository, ServeDisclosureRepository, PostgresThreatReportRepository, SynthesisCheckErasureCoordinator, PostgresSynthesisCheckErasureRepository, PostgresCheckDeletedPublicPageRepository } from "@debateai/db";
 import { recordSpendWaiver } from "@debateai/db";
+import { PostgresWorkAlarmRepository } from "@debateai/db";
 import { crossAccount, crossAccountPool, outsideRequestScope, setCrossAccountTarget } from "@debateai/db";
 import { PostgresRegistrationCountryReader } from "@debateai/db";
 import { PostgresPublicDebateUpvoteRepository } from "@debateai/db";
@@ -186,6 +187,7 @@ import { FundingAwarePersonAllowanceSource } from "@debateai/billing-core";
 import { SELLER_COMPANY } from "@debateai/billing-core";
 import { createHelpCorpusSnapshotLookup,loadHelpCorpus } from "@debateai/support-kb";
 import {
+  apiOperationalErrorDiagnostic,
   buildApi,
   createReleaseNotServedAlert,
   installPublicationJudgeSwitchSignal,
@@ -289,6 +291,7 @@ import { assertPreviewAsksOpenBoot, previewAsksOpenBootLine, previewListedBuyers
 import { installStartupResourceOwner } from "./startup-resource-owner.js";
 import { PostgresAskAdmissionGate, PostgresReleaseStateReader, ReleaseWatcher, settingsVersionPassed, siteCapBootLine } from "./release-state.js";
 import { gatedInterval, gatedTrigger } from "./release-loops.js";
+import { WorkAlarms, waitingLineSources } from "./work-alarms.js";
 import { PostgresEvaluatorDevMenuRepository } from "@debateai/evaluator";
 import { RecoveryStartService } from "./recovery.js";
 import {
@@ -2711,6 +2714,14 @@ const triggerCarryOn = createSingleFlightErasureReconciler(async () => { await a
 // minute while this release is current. A pass reads the marks beside the questions' keys, and nothing at all while there are none.
 const triggerStartResume = createSingleFlightErasureReconciler(async () => { await api.startResumeTick(); }, () => console.error("[START_RESUME_TICK_PENDING]"));
 let startResumeLoop: Readonly<{ stop(): void }> | undefined;
+// The team hears of work that waits too long (0282, ./work-alarms.ts): one look at each source, every whole minute while this release is
+// current, on the pool outside any request (the system login). It reads counts, asks no AI and changes nothing that waits.
+const workAlarmRows = new PostgresWorkAlarmRepository(pool);
+const workAlarms = new WorkAlarms({ repository: workAlarmRows, diagnosticOf: apiOperationalErrorDiagnostic,
+  sources: [...waitingLineSources({ readLine: (now) => workAlarmRows.waitingLine(now) })] });
+const triggerWorkAlarms = createSingleFlightErasureReconciler(async () => { await workAlarms.pass(); }, () => console.error("[WORK_ALARMS_PENDING]"));
+let workAlarmLoop: Readonly<{ stop(): void }> | undefined;
+api.addHook("onClose", async () => workAlarmLoop?.stop());
 let carryOnLoop: Readonly<{ stop(): void }> | undefined;
 // The report by email (0198): every minute while this release is current, one pass at a time, on the pool outside any request
 // (the system login, which the sweep's functions are granted to). The report is read as the owner's own download reads it and the
@@ -2890,6 +2901,7 @@ if (askRoom !== undefined) askWaker = everyWholeMinute(gatedTrigger(releaseWatch
 // V4 start step, Task 56: the carry-on's whole-minute tick, gated the same way (its claims and DONE marks are single in the database).
 carryOnLoop = everyWholeMinute(gatedTrigger(releaseWatcher, triggerCarryOn));
 startResumeLoop = everyWholeMinute(gatedTrigger(releaseWatcher, triggerStartResume));
+workAlarmLoop = everyWholeMinute(gatedTrigger(releaseWatcher, triggerWorkAlarms));
 // Decision 13: what allowed contributions wrote goes on the public page, and a finished Free debate goes public. Single-flight, gated: rows are claimed by what they already say, so an overlap at a
 // switch copies nothing twice.
 if (publications !== undefined) {

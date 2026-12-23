@@ -421,3 +421,6 @@ tests/integration/unsaved-answer-run.test.ts
 # logins, the upload undone before and after the start, two processes at once, and a public debate hidden or taken back meanwhile.
 # No AI is asked anything (no network, no keys). About one minute alone on the Mac.
 tests/integration/waiting-run-handover-0279.test.ts
+# The team's alarms about work that waits too long: ten minutes, one hour, each further day and the all clear at most once each, two senders
+# at once, emails that fail, the real waiting line's reasons, and nothing that waits is changed. No AI is asked anything (no network, no keys).
+tests/integration/waiting-alarms-0282.test.ts

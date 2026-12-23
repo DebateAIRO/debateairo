@@ -1,0 +1,129 @@
+import { describe, expect, it } from "vitest";
+import type { WaitingLineCount, WorkAlarmLevel, WorkAlarmLook, WorkAlarmSeen } from "@debateai/db";
+import { teamAlarmLine } from "@debateai/kernel";
+import { MailDeliveryError } from "../../apps/api/src/mail-channel.js";
+import {
+  WORK_ALARM_TIMES, WorkAlarms, waitingLineSources, workAlarmSource, type AnyWorkAlarmSource, type WaitingDebates, type WaitingWork
+} from "../../apps/api/src/work-alarms.js";
+
+/*
+ * The loop that asks what waits and hands the team's emails to the mail program, with a stand-in for the database's decisions (which have
+ * their own test on PostgreSQL, tests/integration/waiting-alarms-0282.test.ts).
+ */
+const NOW = new Date("2026-10-22T14:10:00.000Z");
+const RUN = "0a0a0a0a-1111-4222-8333-444444444444";
+const ago = (minutes: number): Date => new Date(NOW.getTime() - minutes * 60_000);
+const waits = (items: number, minutes = 10): WaitingWork => ({ items, oldestSince: items === 0 ? null : ago(minutes), runId: items === 0 ? null : RUN });
+
+function setUp(sources: readonly AnyWorkAlarmSource[], database: Readonly<{ seen?: WorkAlarmSeen; claims?: readonly WorkAlarmLevel[]; settleFails?: boolean; lookFails?: string }> = {}) {
+  const looks: WorkAlarmLook[] = [], settled: [string, boolean][] = [], raised: unknown[] = [], log: Record<string, unknown>[] = [], claimed: string[] = [];
+  const claims = [...database.claims ?? []];
+  const alarms = new WorkAlarms({
+    repository: {
+      look: async (input) => { looks.push(input); if (database.lookFails === input.kind) throw new Error("secret words"); return database.seen ?? { raised: null, closed: false }; },
+      claim: async (kind) => { claimed.push(kind); const level = claims.shift(); return level === undefined ? null : { claimId: `claim-${String(claims.length)}`, level }; },
+      settle: async (claimId, _at, sent) => { if (database.settleFails === true) throw new Error("gone"); settled.push([claimId, sent]); }
+    },
+    sources, diagnosticOf: () => "CODE", clock: () => NOW, raise: (alarm, facts) => { raised.push([alarm, facts]); }, log: (line) => { log.push(JSON.parse(line) as Record<string, unknown>); }
+  });
+  return { alarms, looks, settled, raised, log, claimed };
+}
+
+describe("the look at work that waits too long", () => {
+  it("tells ten minutes, one hour, each day, and ten quiet minutes before it is over", () => {
+    expect(WORK_ALARM_TIMES).toEqual({ firstMinutes: 10, loudMinutes: 60, againMinutes: 1440, quietMinutes: 10 });
+  });
+
+  it("writes one team alarm for the level the database raised, with the kind, the count, since when and the debate only", async () => {
+    const run = setUp([workAlarmSource({ kind: "DEBATES_WAITING", waiting: async () => waits(3, 12) })], { seen: { raised: "TEN_MINUTES", closed: false } });
+    await run.alarms.pass();
+    expect(run.looks).toEqual([{ kind: "DEBATES_WAITING", at: NOW, ...waits(3, 12), times: WORK_ALARM_TIMES }]);
+    expect(run.raised).toEqual([["WORK_WAITS_TOO_LONG", { code: "DEBATES_WAITING", level: "TEN_MINUTES", items: 3, oldestMinutes: 12, since: ago(12).toISOString(), runId: RUN }]]);
+    // The alarm line shows every one of them: nothing in it reads as a text it would hide.
+    const [alarm, facts] = run.raised[0] as [string, Parameters<typeof teamAlarmLine>[1]];
+    expect(Object.values(teamAlarmLine(alarm, facts))).not.toContain("UNSHOWN");
+    // No email to send with: the alarm stands, and no email is claimed that nobody would send.
+    expect(run.claimed).toEqual([]);
+  });
+
+  it("says nothing while the database raises nothing, and says once that it is over", async () => {
+    const quiet = setUp([workAlarmSource({ kind: "PUBLISH_WAITING", waiting: async () => waits(1, 3) })]);
+    await quiet.alarms.pass();
+    expect(quiet.raised).toEqual([]);
+    const over = setUp([workAlarmSource({ kind: "PUBLISH_WAITING", waiting: async () => waits(0) })], { seen: { raised: "ALL_CLEAR", closed: true } });
+    await over.alarms.pass();
+    expect(over.raised).toEqual([["WORK_WAITS_NO_LONGER", { code: "PUBLISH_WAITING" }]]);
+  });
+
+  it("sends the claimed level with this look's own counts, and notes how it ended", async () => {
+    const mails: unknown[] = [];
+    const source = workAlarmSource({ kind: "DEBATES_WAITING", waiting: async () => waits(2, 61), mail: async (level, waiting, now) => { mails.push([level, waiting, now]); } });
+    const run = setUp([source], { claims: ["ONE_HOUR"] });
+    await run.alarms.pass();
+    expect(mails).toEqual([["ONE_HOUR", waits(2, 61), NOW]]);
+    expect(run.settled).toEqual([["claim-0", true]]);
+    await run.alarms.pass();
+    expect(mails).toHaveLength(1);
+  });
+
+  it("notes a refused email as failed, one the mail program did not answer for as sent, and never writes an error's own words", async () => {
+    const failing = (error: Error) => setUp([workAlarmSource({ kind: "DEBATES_WAITING", waiting: async () => waits(1), mail: async () => { throw error; } })], { claims: ["TEN_MINUTES"] });
+    const refused = failing(new Error("mailbox team@example.test refused"));
+    await refused.alarms.pass();
+    expect(refused.settled).toEqual([["claim-0", false]]);
+    expect(refused.log).toEqual([{ event: "api.work_alarm.mail_failed", kind: "DEBATES_WAITING", diagnostic: "CODE" }]);
+    const slow = failing(new MailDeliveryError("SENDMAIL_TIMEOUT"));
+    await slow.alarms.pass();
+    expect(slow.settled).toEqual([["claim-0", true]]);
+  });
+
+  it("an email that went out and could not be noted is only said in the journal", async () => {
+    const run = setUp([workAlarmSource({ kind: "DEBATES_WAITING", waiting: async () => waits(1), mail: async () => undefined })], { claims: ["TEN_MINUTES"], settleFails: true });
+    await run.alarms.pass();
+    expect(run.log).toEqual([{ event: "api.work_alarm.mail_record_failed", kind: "DEBATES_WAITING", diagnostic: "CODE" }]);
+  });
+
+  it("a source that cannot count is never taken for an empty line, and holds back no other source", async () => {
+    const run = setUp([
+      workAlarmSource({ kind: "DEBATES_WAITING", waiting: async () => { throw new Error("no answer"); } }),
+      workAlarmSource({ kind: "DELETE_NOT_FINISHED", waiting: async () => waits(1) }),
+      workAlarmSource({ kind: "PUBLISH_WAITING", waiting: async () => waits(1) })
+    ], { lookFails: "DELETE_NOT_FINISHED" });
+    await run.alarms.pass();
+    expect(run.looks.map((look) => look.kind)).toEqual(["DELETE_NOT_FINISHED", "PUBLISH_WAITING"]);
+    expect(run.log).toEqual([{ event: "api.work_alarm.look_failed", kind: "DEBATES_WAITING", diagnostic: "CODE" }, { event: "api.work_alarm.look_failed", kind: "DELETE_NOT_FINISHED", diagnostic: "CODE" }]);
+  });
+});
+
+describe("the waiting line's two sources", () => {
+  const row = (reason: string, minutes: number, debates: number, digs: number, runId: string): WaitingLineCount => ({ reason, debates, digs, people: 1, oldestSince: ago(minutes), runId });
+  const lookAt = async (sources: readonly AnyWorkAlarmSource[]) => Object.fromEntries(await Promise.all(sources.map(async (source) => [source.kind, (await source.look(NOW)).waiting] as const)));
+
+  it("puts busy AIs in one and everything the site itself holds back in the other, each with its own oldest", async () => {
+    const seen = await lookAt(waitingLineSources({ readLine: async () => [row("AIS", 14, 1, 2, "ais"), row("NONE", 2, 1, 0, "none"), row("SITE", 33, 1, 0, "site"), row("SITE_BUSY", 21, 2, 1, "busy"), row("SWITCHING", 1, 0, 1, "switch")] }));
+    expect(seen).toEqual({
+      DEBATES_WAITING: { items: 3, debates: 1, digs: 2, people: 1, oldestSince: ago(14), runId: "ais" },
+      DEBATES_HELD_BY_SITE: { items: 6, debates: 4, digs: 2, people: 4, oldestSince: ago(33), runId: "site" }
+    });
+  });
+
+  it("an empty line is nothing in both", async () => {
+    const nothing = { items: 0, debates: 0, digs: 0, people: 0, oldestSince: null, runId: null };
+    expect(await lookAt(waitingLineSources({ readLine: async () => [], waitingForAis: async () => ({ debates: 0, digs: 0, people: 0, oldest_seconds: null }) })))
+      .toEqual({ DEBATES_WAITING: nothing, DEBATES_HELD_BY_SITE: nothing });
+  });
+
+  it("the count handed in for busy AIs is used in place of the line's own", async () => {
+    const seen = await lookAt(waitingLineSources({ readLine: async () => [row("AIS", 90, 9, 9, "line")], waitingForAis: async (now) => { expect(now).toBe(NOW); return { debates: 4, digs: 2, people: 5, oldest_seconds: 720 }; } }));
+    expect(seen.DEBATES_WAITING).toEqual({ items: 6, debates: 4, digs: 2, people: 5, oldestSince: ago(12), runId: null });
+    expect(seen.DEBATES_HELD_BY_SITE).toMatchObject({ items: 0 });
+  });
+
+  it("each email goes to its own source only", async () => {
+    const mails: [string, WorkAlarmLevel, WaitingDebates][] = [];
+    const [ais, site] = waitingLineSources({ readLine: async () => [row("AIS", 11, 1, 0, "ais")], mailForAis: async (level, waiting) => { mails.push(["AIS", level, waiting]); } });
+    await (await ais!.look(NOW)).mail!("TEN_MINUTES");
+    expect(mails).toEqual([["AIS", "TEN_MINUTES", expect.objectContaining({ items: 1, debates: 1 })]]);
+    expect((await site!.look(NOW)).mail).toBeNull();
+  });
+});
