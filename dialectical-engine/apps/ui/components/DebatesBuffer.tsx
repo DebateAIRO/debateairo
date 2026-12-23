@@ -5,7 +5,7 @@ import { isComplete, relativeTime, statusLabel } from "@/lib/format";
 import type { DebateSummary } from "@/lib/types";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { runFailureMessage } from "@/lib/v3/runFailure";
-import { ownFailureSentence } from "@/lib/v4/failedRun";
+import { digFailureMessage, ownFailureSentence } from "@/lib/v4/failedRun";
 import { ResetSentence } from "@/components/billing/ResetSentence";
 
 /**
@@ -124,12 +124,15 @@ export function DebatesBuffer({
         // Budget spec §2.11: a waiting debate says when it will start (C). The time is formatted in the reader's browser, in
         // their own zone. Final review Part 1b, Important 1: one that waits only for its person's own running debates says so
         // in C's place, with no time. A failed row says what happened in the reader's words; its terminal reason code is for
-        // operators and never reaches the page.
+        // operators and never reaches the page. A dig on someone else's public page says it about the dig, as its own page does.
+        const publicDig = debate.shelf?.kind === "PUBLIC_DIG";
         const says: ReactNode = waitsUntil !== null && debate.waits_for === "OWN_DEBATES"
           ? t(catalog, "home.status.waitingOwnDebates")
           : waitsUntil !== null
             ? <ResetSentence text={t(catalog, "home.status.waiting", { time: RESET_TIME_MARK })} at={waitsUntil} locale={locale} />
-            : failed ? ownFailureSentence(debate.terminal_reason, cardWords) ?? runFailureMessage(debate.terminal_reason, catalog) : null;
+            : !failed ? null
+              : publicDig ? digFailureMessage(debate.terminal_reason, cardWords)
+                : ownFailureSentence(debate.terminal_reason, cardWords) ?? runFailureMessage(debate.terminal_reason, catalog);
         const flagged = !checking && debate.synthesis_flag?.verdict === "FLAGGED";
         const labelKey = debate.publication_review?.review_state === "UNDER_REVIEW" ? "home.flagLine.underReview"
           : debate.publication_review?.review_state === "APPROVED" ? "home.flagLine.approved"
@@ -139,7 +142,6 @@ export function DebatesBuffer({
           : waits(debate.status) ? "waiting" : "generating";
         const running = state === "generating" && !checking;
         const shelf = debate.shelf;
-        const publicDig = shelf?.kind === "PUBLIC_DIG";
         const digOn = shelf !== undefined && shelf.kind === "PUBLIC_DIG" && shelf.mainQuestion !== null
           ? t(cardWords, "v4.maps.digOn", { question: shelf.mainQuestion }) : null;
         return (
