@@ -527,14 +527,15 @@ describe("step 1's \"Just answer it\" after the reading step", () => {
     expect(lane()?.startCheck).toBeUndefined();
     expect(lane()?.startPaths).toBeUndefined();
   }
-  /** Typed words, then Next: step 2 is open and its reading was asked for. */
+  /** Typed words, then Next: step 2 is open and its question check was asked for (the reading's first call; the lists wait for "Show me the paths"). */
   async function nextWith(words: string): Promise<void> {
     await mount();
     await typeQuestion(words);
     await click(host!.querySelector<HTMLButtonElement>(".a4AskActions .a4StartBarNext")!);
     await agreeIfAsked();
     expect(onStepTwo()).toBe(true);
-    expect(server.lists).toHaveLength(1);
+    expect(server.checks).toHaveLength(1);
+    expect(server.lists).toEqual([]);
   }
   const first = { busy: [CATALOG["v4.askError.aisBusy"]], held: `${CATALOG["v4.oneCompany.ask.title"]}${CATALOG["v4.oneCompany.ask.body"]}` };
   const after = { busy: [CATALOG["v4.askError.aisBusyAtStart"]], held: `${CATALOG["v4.oneCompany.ask.title"]}${CATALOG["v4.oneCompany.ask.bodyAtStart"]}` };
@@ -571,6 +572,24 @@ describe("step 1's \"Just answer it\" after the reading step", () => {
     else expect(noticeText()).toBe(after.held);
   });
 
+  it.each([["busy", BUSY], ["held", HELD]] as const)("\"Show me the paths\", then Back while the lists are still being written, the same words (%s): the same, and no late list is sent with it", async (kind, refusal) => {
+    server.createDebate.mockRejectedValueOnce(refusal());
+    await nextWith(Q);
+    await act(async () => {
+      server.checks[0]!.onEvent({ event: "check", data: { check_ref: "chk.sig", language: { code: "en", name: "English" }, seats: 4 } });
+      server.checks[0]!.onEvent({ event: "end", data: { reason: "DONE" } });
+    });
+    await settle();
+    await click(buttonNamed(CATALOG["v4.read.showPaths"]!, host!)!);
+    expect(server.lists, "the lists are being written").toHaveLength(1);
+    await browserBack();
+    await justAnswer();
+    // The question was read, so the account keeps it and the ask names that copy; nothing of the lists goes with it.
+    expect(Object.keys(lane() ?? {})).toEqual(["savedQuestionId"]);
+    if (kind === "busy") expect(refusals()).toEqual(after.busy);
+    else expect(noticeText()).toBe(after.held);
+  });
+
   it.each([["busy", BUSY], ["held", HELD]] as const)("other words after Back (%s): a first ask, whose lines name the quota as before", async (kind, refusal) => {
     server.createDebate.mockRejectedValueOnce(refusal());
     keep();
@@ -585,7 +604,7 @@ describe("step 1's \"Just answer it\" after the reading step", () => {
   it.each([["busy", BUSY], ["held", HELD]] as const)("step 2's Start after a reading that ended before its check (%s): the short lines there too", async (kind, refusal) => {
     server.createDebate.mockRejectedValueOnce(refusal());
     await nextWith(Q);
-    await act(async () => { server.lists[0]!.onEvent({ event: "none", data: { reason: "CHECK_UNAVAILABLE" } }); });
+    await act(async () => { server.checks[0]!.onEvent({ event: "none", data: { reason: "CHECK_UNAVAILABLE" } }); });
     await settle();
     await press(startButton());
     await agreeIfAsked();

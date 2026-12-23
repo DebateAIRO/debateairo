@@ -383,6 +383,25 @@ tests/integration/run-ready-by-0274.test.ts
 # Who may review a point (0275): the same company only inside a debate whose own receipt says one company, with another text of that debate;
 # every other review answered as 0019's own function answers it; the receipt never changes afterwards and no login writes a run row itself.
 tests/integration/same-company-review-0275.test.ts
+# The end game kept beside a debate's answer (0276): its sealed parts written once under the debate's key and bound to their names, read by
+# the runner alone, gone with the debate's key; the debate's own count of its tries.
+tests/integration/path-results-repository.test.ts
+# The end game as the owner reads it (0276): always the structure of exactly the version whose text is served, the advice line where there
+# is none, nothing to a stranger or after an erasure, and whether the answer is being written or checked.
+tests/integration/end-game-serve-database.test.ts
+# The end game on a public page (0277): the pieces kept beside the page's copies, who may write, read and delete them; and, with the
+# publication's own rules, what an account's erasure does to them.
+tests/integration/public-debate-result-0277.test.ts
+tests/integration/s8-publication-database.test.ts
+# The end game of whole debates, on real migrations behind stand-in gates (no network, no keys): written, checked, attacked and repaired,
+# stopped and tried again, its last try, who pays; through the ask's own door; within one company; and stopped because one company was
+# left, then continued. About 95, 16, 20 and 40 s alone on the Mac.
+tests/integration/v2-paths-run.test.ts
+tests/integration/one-company-result-door.test.ts
+tests/integration/one-company-run.test.ts
+tests/integration/one-company-later-continue.test.ts
+# Reports and main-answer updates of a path debate, behind the same stand-ins. About 20 s alone on the Mac.
+tests/integration/v2-paths-report.test.ts
 # A copy of a debate that ended while its work was still finishing: a graph write between its inserts and its last check fails
 # that check at once and rolls back, so the next writer gets the run's lock; work that ends or starts later uses a lease of its own.
 tests/integration/aborted-copy-graph-write.test.ts

@@ -9,11 +9,12 @@
 // replaced is dev at 835a6d892. Of the files copied here only packages/register/src/debate-shape-v2.ts changed since 18864f597, and in the
 // copied part only the receipt's `graders`, which now takes 0 (a one-company debate's, whose whole receipt says `one_company`); the
 // receipt's formula, its other members and `isShapeReceiptV2` are as before, so a result receipt is still no shape receipt there.
+// Integration step 5 (dev at 57662029b joined): dev's report paths may hold a point's grey mark (`mark`), which 835a6d892 does not know, so
+// its path shape is no longer shared: it is copied here, and its copy is pinned to the same digest.
 import { z } from "zod";
 import {
-  AnswerLengthSchema, DepthModeSchema, INVESTIGATION_REPORT_LIMITS, InvestigationReportAnswerSchema, InvestigationReportPathSchema,
-  InvestigationReportSourceSchema, InvestigationReportStorySchema, PathIdSchema, PathTextSchema, PointOfViewVerdictSchema, ScrutinySchema,
-  TrustWordSchema
+  AnswerLengthSchema, DepthModeSchema, INVESTIGATION_REPORT_LIMITS, InvestigationReportAnswerSchema, InvestigationReportSourceSchema,
+  InvestigationReportStorySchema, PathIdSchema, PathTextSchema, PointOfViewVerdictSchema, ScrutinySchema, StoryFateSchema, TrustWordSchema
 } from "@debateai/contract";
 import { PATH_RESULT_LIMITS, START_PATH_AUTHORS, START_PATHS_SOURCES, START_STEP_LIMITS, pathIdOf } from "@debateai/kernel";
 import { DEBATE_SHAPE_PLAN_KEYS } from "@debateai/register";
@@ -104,6 +105,53 @@ export const AnswerBranchesSchema = z.object({
   }
   const more = branches.more.map((item) => item.more_id);
   if (new Set(more).size !== more.length) context.addIssue({ code: "custom", path: ["more"], message: "each more item is listed once" });
+});
+
+/* ---------------------------------------------------------------- packages/contract/src/investigation-report.ts (a report's path) */
+
+const Part = z.string().trim().min(1).max(INVESTIGATION_REPORT_LIMITS.partMaxChars);
+
+export const InvestigationReportPathSchema = z.object({
+  line: Part,
+  summary: Part.nullable(),
+  fate: StoryFateSchema.nullable(),
+  level: z.number().int().min(0).max(INVESTIGATION_REPORT_LIMITS.pathLevelMax),
+  /** Every point argued on the path; `sources` are places in the version's `sources`. */
+  points: z.array(z.object({
+    text: Part,
+    trust: TrustWordSchema.nullable(),
+    side: z.enum(["for", "against"]).nullable(),
+    sources: z.array(z.number().int().min(0).max(INVESTIGATION_REPORT_LIMITS.sourcesMax)).max(40)
+  }).strict()).max(INVESTIGATION_REPORT_LIMITS.pathPointsMax).optional(),
+  /** On a dig's first path: what was dug, the person's own words and their verdict, what the dig changed. */
+  dig: z.object({
+    picks: z.array(Part).max(INVESTIGATION_REPORT_LIMITS.digPicksMax),
+    own_words: z.array(Part).max(INVESTIGATION_REPORT_LIMITS.digPicksMax),
+    view: z.object({ outcome: z.enum(["HELPED", "DID_NOT_HELP", "NOT_SETTLED"]), reason: Part }).strict().nullable(),
+    changed: z.array(Part).max(INVESTIGATION_REPORT_LIMITS.pathChangedMax)
+  }).strict().optional(),
+  /** V4 start step, Task 55b, on a path debate's first-level path only: its path id (b<n>; a path dug from "+ N more" has none). */
+  path_id: PathIdSchema.optional(),
+  /** Its answer so far's trust word (null: none), on a path debate's first-level path only. */
+  trust: TrustWordSchema.nullable().optional(),
+  /** The person's own words on it, in order, with the verdict on them (null: none written yet), on a path debate's first-level path only. */
+  own: z.object({
+    own_words: z.array(Part).min(1).max(INVESTIGATION_REPORT_LIMITS.pathOwnWordsMax),
+    view: z.object({ outcome: z.enum(["HELPED", "DID_NOT_HELP", "NOT_SETTLED"]), scope: z.enum(["PATH", "MAIN_QUESTION"]), reason: Part }).strict().nullable()
+  }).strict().optional(),
+  /**
+   * V4 start step, Task 55f: on each path of a dig on the main question itself (not on one of its paths), and on each path of the digs
+   * dug from it, so the page and the PDF place that dig, with the paths dug from it, under the question rather than under the last path.
+   * Absent on every other path, a dig the walk did not reach among them, and on every version written before it.
+   */
+  under: z.literal("QUESTION").optional()
+}).strict().superRefine((path, context) => {
+  if (path.level !== 0 && (path.path_id !== undefined || path.trust !== undefined || path.own !== undefined)) {
+    context.addIssue({ code: "custom", message: "a path's id, trust word and own words are kept on a first-level path only" });
+  }
+  if (path.level === 0 && path.under !== undefined) {
+    context.addIssue({ code: "custom", message: "a first-level path is the first debate's own, never dug from the question" });
+  }
 });
 
 /* ---------------------------------------------------------------- apps/api/src/investigation-report.ts (a private report's content) */

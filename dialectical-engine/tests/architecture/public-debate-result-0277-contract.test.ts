@@ -264,5 +264,8 @@ describe("0277: the result on a public page", () => {
       "MIGRATION_FORWARD0277_", "-- n1: expand", "-- n1: keeps-verifier", "tests/architecture/public-debate-result-0277-contract.test.ts"]) {
       expect(readme, needle).toContain(needle);
     }
+    // Its database tests run on every pull request.
+    const onEveryChange = read("tests/ci-integration-auth.txt").split("\n");
+    for (const file of ["public-debate-result-0277", "s8-publication-database"]) expect(onEveryChange, file).toContain(`tests/integration/${file}.test.ts`);
   });
 });
