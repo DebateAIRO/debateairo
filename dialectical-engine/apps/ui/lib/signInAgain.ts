@@ -97,6 +97,8 @@ let stopReading: () => void = () => undefined;
 let stopLooking: (() => void) | null = null;
 let lookNow: () => void = () => undefined;
 const listeners = new Set<() => void>();
+/** The askings the person closed, or left with the page. */
+const closed = new WeakSet<Asked>();
 
 function show(next: SignInAgainView | null): void {
   view = next;
@@ -194,6 +196,7 @@ function finish(how: SignInAnswer): void {
   asked = null;
   if (view !== null) show(null);
   if (waiting === null) return;
+  if (how === "CLOSED") closed.add(waiting);
   if (how === "CLOSED" || how === "PRESS_AGAIN") endedAtMs = Date.now();
   if (signedInHere && (how === "GO_ON" || how === "PRESS_AGAIN")) oweCodesCard();
   signedInHere = false;
@@ -342,6 +345,23 @@ export function leaveToOtherAccount(): void {
 /** A sign-in was made in the dialog. Who it was is still the server's to say. */
 export function signInMadeHere(): void {
   signedInHere = asked !== null;
+}
+
+/** For a sign-in that is being sent: whether the person closed the dialog it was typed in since. */
+export function dialogOfNow(): Readonly<{ closed: () => boolean; returnFocus: SignInAgainView["returnFocus"] }> {
+  const mine = asked;
+  return { closed: () => mine !== null && closed.has(mine), returnFocus: mine?.returnFocus };
+}
+
+/**
+ * Somebody is signed in although the person closed the dialog, and the site could not sign them out: the page says so, in the words for a
+ * request that has to be pressed again. Null where no dialog can be drawn, or while one already asks: that one finds out who it is.
+ */
+export function sayStillSignedIn(returnFocus: SignInAgainView["returnFocus"]): Readonly<{ open: () => boolean; close: () => void }> | null {
+  if (hosting === null || asked !== null || view !== null || pageIsForSigningIn()) return null;
+  const mine: SignInAgainView = { step: "PRESS_AGAIN", purpose: "REQUEST", returnFocus, mayHavePasskey: false, password: null, email: null };
+  show(mine);
+  return { open: () => view === mine, close: () => { if (view === mine) show(null); } };
 }
 
 /** Reads now who is signed in: after a sign-in whose answer was lost. */
