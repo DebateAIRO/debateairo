@@ -30,7 +30,8 @@ export function V4OneCompanyNotice({ kind, busy = false, afterReading = false, o
   if (kind === "dig") {
     return (
       <span className="stack g8 m4OneCompany" data-one-company-notice="dig">
-        <span className="b">{title}</span>
+        {/* The note's own ink: the kit's bold (.b) sets the page's, which cannot be read on the note's ground. */}
+        <b>{title}</b>
         <span>{body}</span>
         <span className="row g8">
           <button type="button" className="m4UndoBtn" data-one-company-start="" aria-busy={busy ? "true" : undefined}

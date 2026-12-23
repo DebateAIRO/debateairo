@@ -1,4 +1,5 @@
 import type { PageRedraw } from "./pageRedraw.js";
+import type { CardTaken } from "./severalDigs.js";
 import { ContractHttpError, PublicDigRefusalCauseSchema, type OpenNow, type PublicDigRefusalCause } from "@debateai/contract";
 
 /*
@@ -34,7 +35,13 @@ export function publicDigCauseKey(cause: PublicDigRefusalCause): string {
 /** What a refusal says of the page: it changed, and why the dig could not start (null: no cause named, or a card taken). */
 export type DigPageChange = Readonly<{ cause: PublicDigRefusalCause | null }>;
 
-const CARD_TAKEN = ["PUBLIC_DIG_CARD_DIGGING", "PUBLIC_DIG_CARD_DUG"];
+const CARD_TAKEN: ReadonlyMap<string, CardTaken> = new Map([["PUBLIC_DIG_CARD_DIGGING", "DIGGING"], ["PUBLIC_DIG_CARD_DUG", "DUG"]]);
+
+/** Whether the refusal says that another dig already took the card, and how; null for any other failure. */
+export function cardTakenOf(failure: unknown): CardTaken | null {
+  if (!(failure instanceof ContractHttpError) || failure.status !== 409) return null;
+  return CARD_TAKEN.get(failure.serverCode ?? "") ?? null;
+}
 
 /**
  * Whether the refusal means the page on screen is out of date. On a public page a refusal that names no cause (an older server's 404 or
@@ -45,7 +52,7 @@ export function digPageChangeOf(failure: unknown, where: "MAP" | "PUBLIC"): DigP
   if (!(failure instanceof ContractHttpError)) return null;
   const cause = publicDigRefusalCauseOf(failure);
   if (cause !== null) return Object.freeze({ cause });
-  const taken = failure.status === 409 && CARD_TAKEN.includes(failure.serverCode ?? "");
+  const taken = cardTakenOf(failure) !== null;
   const gone = where === "PUBLIC" && (failure.status === 404 || (failure.status === 400 && failure.serverCode === "PUBLIC_DIG_NEEDS_A_PATH"));
   return taken || gone ? Object.freeze({ cause: null }) : null;
 }

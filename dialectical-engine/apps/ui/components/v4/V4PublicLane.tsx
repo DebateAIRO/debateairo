@@ -153,6 +153,13 @@ export type LaneActions = Readonly<{
    * or null when a screen took over (the help screen, a "No" to the consent) and nothing waits.
    */
   startDig(path: PublicPathView, press: DigPress): Promise<number | DigRefused | null>;
+  /**
+   * The same for several cards under the main question: a dig of its own for each, all in one Undo window. Null once they wait (or a
+   * screen took over). Absent: the cards are dug one at a time.
+   */
+  startSeveral?(cards: readonly PublicPathView[], mode: DigMode): Promise<DigRefused | null>;
+  /** What that many digs take together, in the words one dig's share is said in; null: not known. */
+  severalShare?(count: number, mode: DigMode): string | null;
   /** A brief was refused because the page is out of date: the page is read again and redrawn (V4PublicLaneConfig readAgain). */
   readAgain?: ReadPageAgain;
   /** The box of `path` went with the redraw: the site's note says why, with what was typed in it. */
@@ -187,6 +194,11 @@ export function placeKeyOf(path: PublicPathView): string {
 }
 
 const LaneContext = createContext<LaneActions | null>(null);
+
+/** What the page offers this reader; null outside a lane (a publication review). */
+export function useLaneActions(): LaneActions | null {
+  return useContext(LaneContext);
+}
 
 /** public-f23: who made each dig on the page, by the dig's reference, so a deeper level can say "From Quiet Heron's dig". */
 const DigMakersContext = createContext<ReadonlyMap<string, string | null>>(new Map());
@@ -319,10 +331,12 @@ type FocusTarget = Readonly<{ kind: "FIELD"; id: number }> | Readonly<{ kind: "O
  * Undo window; nothing is sent before it ends. The redesign: a form, so it stays still; a suggestion is pressed in and out, "How this
  * works" is a small fold.
  */
-export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: PublicPathView; catalog: MessageCatalog; locale: string }>) {
+export function V4PublicDigBox({ path, catalog, locale, openAtFirst = false }: Readonly<{ path: PublicPathView; catalog: MessageCatalog; locale: string;
+  /** "Dig here" was already pressed for this place, on another part of the page. */
+  openAtFirst?: boolean }>) {
   const actions = useContext(LaneContext);
   const ids = useId();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(openAtFirst);
   const [views, setViews] = useState<readonly ViewBox[]>([{ id: 0, text: "" }]);
   // A closed box keeps its views for when it is opened again.
   const typedViews: readonly DigTypedWords[] = views.map((view) => ({ of: "VIEW", text: view.text }));
@@ -357,7 +371,7 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
   const openButton = useRef<HTMLButtonElement>(null);
   const firstChip = useRef<HTMLButtonElement | null>(null);
   const fields = useRef(new Map<number, HTMLTextAreaElement>());
-  const focusNext = useRef<FocusTarget | null>(null);
+  const focusNext = useRef<FocusTarget | null>(openAtFirst ? { kind: "FIRST", scroll: false } : null);
   const signedIn = actions?.signedIn ?? null;
   const publicRef = actions?.publicRef ?? "";
   const entries = useDigUndo();
