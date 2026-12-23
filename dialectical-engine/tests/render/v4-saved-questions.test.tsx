@@ -146,6 +146,8 @@ vi.mock("@/lib/api", async () => {
 import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
 import { TopBar } from "../../apps/ui/components/TopBar.js";
 import { freshTab, stateAsRead, tabLeftOn } from "../support/v4-tab-kept.js";
+import { toGoogleAndBack } from "../support/sign-in-trip.js";
+import { resetTabKept } from "../../apps/ui/lib/v4/tabKept.js";
 import { DIG_UNDO_MS } from "../../apps/ui/lib/v4/digUndo.js";
 import { combineMembersKey } from "../../apps/ui/lib/v4/pathPlan.js";
 import { NUCLEAR_MENU, START_FIXTURE_QUESTION, signedList, signedMenu } from "../support/v4-start-menu.js";
@@ -372,6 +374,80 @@ async function toSaved(): Promise<void> {
   expect(ready!.body!.doc!.reading.end).toBe("READY");
   net.calls.splice(net.calls.indexOf(lists!), 1);
 }
+
+describe("the tab goes to Google for the sign-in and comes back while a Start is on its way", () => {
+  const held = () => new Promise<never>(() => undefined);
+  const back = async (pressedAtMs = Date.now()) => {
+    server.createDebate.mockReset();
+    server.createDebate.mockImplementation(async () => ({ id: "run-1" }));
+    const trip = await toGoogleAndBack({ purpose: "START", pressedAtMs, leave: async () => { await unmount(); resetTabKept(); }, load: async () => { await mount(); } });
+    for (let i = 0; i < 6; i += 1) await act(async () => { await new Promise((done) => setTimeout(done, 5)); });
+    await settle();
+    return trip;
+  };
+  /** The copy the account keeps, as the last save left it. */
+  const accountKeeps = () => {
+    const doc = writes("PUT").at(-1)!.body!.doc!;
+    net.answer = (call) => (call.method === "GET" && call.path === `${SAVED}/${ID}` ? net.json(200, { id: ID, revision: 3, saved_at: "2026-11-20T09:00:00.000Z", doc }) : undefined);
+  };
+
+  it("step 2 is as it was, a change the account had not kept yet too, and the same Start goes once by itself", async () => {
+    await toSaved();
+    accountKeeps();
+    server.createDebate.mockImplementation(held);
+    await type(stepTwoBox(), `${Q} Until 2040.`);
+    await press(startButton());
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    const first = server.createDebate.mock.calls[0]!;
+    const lists = server.lists.length;
+    const trip = await back();
+    expect([trip.left, trip.after]).toEqual([true, null]);
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    const again = server.createDebate.mock.calls[0]!;
+    expect(again[0]).toBe(first[0]);
+    expect(again[0]).toContain("Until 2040.");
+    expect((again[8] as Record<string, unknown>).savedQuestionId).toBe(ID);
+    expect(JSON.stringify(again[8])).toBe(JSON.stringify(first[8]));
+    // The paths are those the person had: no AI was asked again.
+    expect(server.lists).toHaveLength(lists);
+  });
+
+  it("too long after the press: step 2 is back with every word and nothing is started", async () => {
+    await toSaved();
+    accountKeeps();
+    server.createDebate.mockImplementation(held);
+    await type(stepTwoBox(), `${Q} Until 2040.`);
+    await press(startButton());
+    await back(Date.now() - 31 * 60_000);
+    expect(onStepTwo()).toBe(true);
+    expect(stepTwoBox().value).toBe(`${Q} Until 2040.`);
+    expect(server.createDebate).not.toHaveBeenCalled();
+  });
+
+  it("\"Just answer it\" on step 1: the words are in the box and it goes once by itself", async () => {
+    server.createDebate.mockImplementation(held);
+    await mount();
+    await type(stepOneBox(), "Should Romania plant more forests by 2040?");
+    await press(host!.querySelector(".a4AskActions .a4AskJust")!);
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    const first = server.createDebate.mock.calls[0]!;
+    await back();
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect(server.createDebate.mock.calls[0]![0]).toBe(first[0]);
+    expect(first[0]).toContain("Should Romania plant more forests by 2040?");
+  });
+
+  it("a consent that is no longer given stops it, as it stops a press", async () => {
+    server.createDebate.mockImplementation(held);
+    await mount();
+    await type(stepOneBox(), "Should Romania plant more forests by 2040?");
+    await press(host!.querySelector(".a4AskActions .a4AskJust")!);
+    consent.yes = false;
+    await back();
+
+    expect(server.createDebate).not.toHaveBeenCalled();
+  });
+});
 
 describe("the first save (owner card 'When saved': automatically after Next; spec §3.3)", () => {
   it("nothing reaches the account before the check; at the check one POST (chk.sig, LEFT_EARLY); the list's PUT says READY", async () => {

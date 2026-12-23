@@ -5,10 +5,11 @@ import type { StartPaths } from "@debateai/contract";
 import type { AskRoom } from "@/lib/billing/room";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { signInWasDeclinedSince } from "@/lib/signInAgain";
+import { useSignInTrip } from "@/lib/signInTrip";
 import { recordDig } from "./accountMemory.js";
 import { crisisWordsOf, digLanguageOf, digQuestion, digTargetQuestions, ownWords } from "./askText.js";
 import {
-  addDig, DIG_UNDO_MS, digTargetKey, readDigUndo, undoDig as undoWaitingDig, useDigUndo, waitingDigFor, type DigTypedWords, type DigUndoEntry,
+  addDig, DIG_UNDO_MS, digTargetKey, readDigUndo, undoDig as undoWaitingDig, useDigUndo, waitingDigFor, waitingDigsHere, type DigTypedWords, type DigUndoEntry,
   type DigUndoResult
 } from "./digUndo.js";
 import type { V4DigQuota } from "./digQuota.js";
@@ -54,6 +55,19 @@ export type VisitDig = Readonly<{ link: DigLink; parentQuestion: string }>;
 export const startedThisVisit = new Map<string, VisitDig>();
 
 type DigAsk = Pick<ReturnType<typeof useV4Ask>, "submit" | "ensureConsent" | "offerCrisisHelp">;
+
+/** A dig put aside while the tab is away for a sign-in: its path is named, and taken from the map again. */
+type DigAside = Readonly<{ dig: PendingDig; pathId: string | null }>;
+function digAside(dig: PendingDig): DigAside {
+  const { target } = dig;
+  if (target.kind === "open" || target.path === null) return { dig, pathId: null };
+  return { dig: { ...dig, target: { ...target, path: null } as unknown as DigTarget }, pathId: target.path.id };
+}
+function digFromAside({ dig, pathId }: DigAside, map: V4Map): PendingDig | null {
+  if (pathId === null) return dig;
+  const path = findPath(map, pathId);
+  return path === null ? null : { ...dig, target: { ...dig.target, path } as DigTarget };
+}
 
 const STOPPED: DigUndoResult = Object.freeze({ kind: "STOPPED" });
 
@@ -314,6 +328,21 @@ export function useDigQueue(input: Readonly<{
       });
     });
   }, [map, canDig, servedRunId, servedQuestionLine, aboveRunIds, digQuotaRef, planTier, catalog, clickCheck, digsRest]);
+
+  // The digs that waited when the tab went to Google for a sign-in are pressed again once the map is back, each with its Undo.
+  useSignInTrip(`digs:${servedRunId ?? ""}`, {
+    carry: () => {
+      const mine = waitingDigsHere((entry) => entry.publicRef === undefined && entry.parentRunId === servedRunId);
+      return mine.length === 0 ? null : { for: "DIG", data: mine.map((entry) => digAside(entry.dig)) };
+    },
+    ready: map !== null && canDig && servedRunId !== null && servedQuestionLine !== null && !digsRest,
+    putBack: (data, goes) => {
+      if (!goes) return;
+      const digs = (data as readonly DigAside[]).map((one) => digFromAside(one, map!));
+      if (digQuotaRef.current.quota.waitLine !== null || digs.some((dig) => dig === null)) throw new Error("DIG_NOT_POSSIBLE_NOW");
+      for (const dig of digs) queueDig({ ...dig!, sendsAt: Date.now() + DIG_UNDO_MS });
+    }
+  });
 
   const startDig = useCallback((target: DigTarget, brief?: DigBriefChoice, keepPrivate?: true): void => {
     // How wide, one path for each candidate: the brief's signed candidates go as the dig's paths (DIG_PICKS), each the AI's.

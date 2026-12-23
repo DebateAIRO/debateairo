@@ -7,6 +7,7 @@ import { useHideOutside } from "@/components/dialogSurface";
 import { contractClient, validateSession } from "@/lib/contractClient";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { throughSignIn } from "@/lib/signInAgain";
+import { useSignInTrip } from "@/lib/signInTrip";
 import { I, Spot, Tile } from "@/components/ui/kit";
 import { usePublicSignedIn } from "@/components/v4/V4PublicSession";
 import { usePrivateCopyLane } from "@/lib/v4/privateCopy";
@@ -112,6 +113,28 @@ export function V4PublicFlag({ publicRef, catalog, where: whereShown, placement 
   useEffect(() => {
     if (open && signedIn === true) whereField.current?.focus();
   }, [open, signedIn]);
+  // A page left for a sign-in with Google comes back with the words as typed, and a report that was being sent goes again. The form in the
+  // page's head takes them all: one at the foot of a question is there only while that question is open.
+  const [sendsAgain, setSendsAgain] = useState(false);
+  const written = where !== (whereShown ?? "").slice(0, 300) || claim.trim() !== "";
+  const carry = () => (sending || (open && written) ? { for: sending ? "REQUEST" as const : null, data: { where, claim, goodFaith }, to: `report:${publicRef}` } : null);
+  useSignInTrip(placement === "top" ? `report:${publicRef}` : `report:${publicRef}:${ids}`, {
+    carry,
+    ready: placement === "top" && signedIn === true && !inPrivateCopy,
+    putBack: (data, goes) => {
+      const kept = data as Readonly<{ where: string; claim: string; goodFaith: boolean }>;
+      setWhere(kept.where);
+      setClaim(kept.claim);
+      setGoodFaith(kept.goodFaith);
+      setOpen(true);
+      setSendsAgain(goes);
+    }
+  });
+  useEffect(() => {
+    if (!sendsAgain) return;
+    setSendsAgain(false);
+    sendButton.current?.form?.requestSubmit();
+  }, [sendsAgain]);
   function close() {
     setOpen(false);
     setTooShort({ where: false, claim: false, goodFaith: false });

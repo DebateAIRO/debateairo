@@ -1235,6 +1235,7 @@ apps/ui/lib/settingsNav.ts
 apps/ui/lib/signInAgain.ts
 apps/ui/lib/signInEnded.ts
 apps/ui/lib/signInMoment.ts
+apps/ui/lib/signInTrip.ts
 apps/ui/lib/signInWayBack.ts
 apps/ui/lib/sixDigitCode.ts
 apps/ui/lib/socialStepUpHandoff.ts
@@ -1352,6 +1353,7 @@ apps/ui/lib/v4/startUndo.ts
 apps/ui/lib/v4/stateWords.ts
 apps/ui/lib/v4/storage.ts
 apps/ui/lib/v4/suggestions.ts
+apps/ui/lib/v4/tabItem.ts
 apps/ui/lib/v4/tabKept.ts
 apps/ui/lib/v4/trust.ts
 apps/ui/lib/v4/types.ts

@@ -5,6 +5,7 @@ import type { ContractClient } from "@debateai/contract";
 import { useHoldCodesCard } from "@/components/auth/useHoldCodesCard";
 import { contractClient } from "@/lib/contractClient";
 import { askSignInAgain } from "@/lib/signInAgain";
+import { useSignInTrip } from "@/lib/signInTrip";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { confirmationRanOut } from "@/lib/signInEnded";
@@ -75,6 +76,15 @@ export function V4PrivateCopyDelete({ publicRef, deleteTarget, digRunning, catal
     return () => { live.current = false; };
   }, []);
   useHoldCodesCard(phase.kind !== "IDLE");
+  useSignInTrip(`delete-copy:${publicRef}`, {
+    carry: () => (phase.kind === "IDLE" || phase.kind === "REFUSED" ? null : { for: "CONFIRM", data: null }),
+    ready: deleteTarget !== null && phase.kind === "IDLE",
+    putBack: (_data, goes) => {
+      if (!goes) return;
+      setAcknowledged(false);
+      setPhase({ kind: "WARN" });
+    }
+  });
   if (deleteTarget === null) return null;
 
   const confirmed = async (result: ConfirmedSecurityAction): Promise<void> => {

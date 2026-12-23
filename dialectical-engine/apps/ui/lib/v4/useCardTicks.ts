@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { contractClient } from "@/lib/contractClient";
+import { useSignInTrip } from "@/lib/signInTrip";
 import { publicDigParentKey } from "./publicDig";
 import { useDigUndo } from "./digUndo";
 import { runningNow, severalFit } from "./severalDigs";
@@ -9,7 +10,7 @@ import { runningNow, severalFit } from "./severalDigs";
 /*
  * The cards a person ticked under the main question of a public debate, for as long as the page is open: they stay ticked while another
  * place is read in the panel. A card whose dig started, or that another dig took, is unticked; one that did not start for any other
- * reason stays ticked, so the person can press again. Memory only.
+ * reason stays ticked, so the person can press again. Memory only, but for the while the tab is away for a sign-in (lib/signInTrip.ts).
  */
 
 export type CardTicks = Readonly<{
@@ -40,6 +41,11 @@ export function useCardTicks(publicRef: string, cards: readonly string[]): CardT
     return next;
   }), []);
   const clear = useCallback((): void => setChosen(new Set()), []);
+  useSignInTrip(`ticks:${publicRef}`, {
+    carry: () => (chosen.size === 0 ? null : { for: null, data: [...chosen] }),
+    ready: cards.length > 0,
+    putBack: (data) => setChosen((now) => new Set([...now, ...data as readonly string[]]))
+  });
   const ticked = useMemo(() => cards.filter((card) => chosen.has(card)), [cards, chosen]);
   return useMemo(() => ({ ticked, toggle, clear }), [ticked, toggle, clear]);
 }

@@ -449,7 +449,7 @@ export async function pressPublicReport(publicRef: string, input: Readonly<{ cat
   const { catalog, room, locale } = input;
   const refused = (key: string): PublicReportPress => ({ kind: "REFUSED", message: t(catalog, key) });
   try {
-    const answer = await throughSignIn(async () => client.writePublicReport(publicRef));
+    const answer = await throughSignIn(async () => client.writePublicReport(publicRef), { again: { call: "writePublicReport", args: [publicRef] } });
     if ("state" in answer) return { kind: "WRITING", version: answer.report_version };
     switch (answer.error) {
       case "PUBLIC_DEBATE_ONGOING": return refused("v4.public.report.ongoing");

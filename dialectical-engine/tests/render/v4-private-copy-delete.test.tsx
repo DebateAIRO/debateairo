@@ -7,6 +7,7 @@ import auth from "../../apps/ui/messages/en/auth.json";
 import v4 from "../../apps/ui/messages/en/v4.json" with { type: "json" };
 import { V4PrivateCopyDelete } from "../../apps/ui/components/v4/V4PrivateCopyDelete.js";
 import { click, input, mount, unmount } from "./task11-harness.js";
+import { toGoogleAndBack } from "../support/sign-in-trip.js";
 
 vi.mock("@/lib/consumerWebAuthn", () => ({ createConsumerWebAuthnBrowser: () => ({ supportsConditional: async () => false, authenticate: vi.fn(), register: vi.fn(), cancel: vi.fn() }) }));
 
@@ -54,6 +55,21 @@ async function deleteIt(host: HTMLElement): Promise<void> {
   await input(document.body, "[name=security-code]", "123456");
   await settle();
 }
+
+describe("the tab goes to Google for the sign-in and comes back", () => {
+  it("the warning is open again, not ticked, and nothing was deleted: the person confirms once more", async () => {
+    window.history.replaceState(null, "", `/public/debate/${PUBLIC_REF}/private-copy`);
+    const { host } = await shown(clientWith(async () => ({ state: "DELETED", dig_count: 0 })));
+    await click(host, C["v4.privateCopy.delete.open"]!);
+    await act(async () => document.querySelector<HTMLInputElement>("[data-private-copy-delete-ack]")!.click());
+    await click(document.body, C["v4.privateCopy.delete.press"]!);
+    const client = clientWith(async () => ({ state: "DELETED", dig_count: 0 }));
+    const trip = await toGoogleAndBack({ purpose: "CONFIRM", leave: async () => { while (cleanups.length) await cleanups.pop()!(); }, load: async () => { await shown(client); await settle(); } });
+    expect([trip.left, trip.after]).toEqual([true, null]);
+    expect(document.querySelector<HTMLInputElement>("[data-private-copy-delete-ack]")!.checked).toBe(false);
+    expect([client.stepUp.mock.calls, client.deletePrivateCopy.mock.calls]).toEqual([[], []]);
+  });
+});
 
 describe("the private copy's one Delete", () => {
   it("nothing to delete: nothing is drawn", async () => {

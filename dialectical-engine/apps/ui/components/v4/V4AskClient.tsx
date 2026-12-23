@@ -38,6 +38,7 @@ import { focusIsLost } from "@/lib/focusGuard";
 import type { AskRoom } from "@/lib/billing/room";
 import { catalogLocale, isLocale, type LocaleCode } from "@/lib/i18n/locales";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { signInTripNotSent, useSignInTrip } from "@/lib/signInTrip";
 import { currentReturnPath, signInHrefFor } from "@/lib/signInWayBack";
 import { askHistoryOf, loadPage, namesAskWords, stepOneAddress, stepTwoAddress, withAskHistory, withoutAskHistory } from "@/lib/v4/askHistory";
 import { tabKeptReady } from "@/lib/v4/tabKept";
@@ -384,6 +385,11 @@ type PendingSend = PendingStart & Readonly<{
 type HeldOneCompany = Readonly<{
   ask: OneCompanyAsk; sending: PendingSend; handOver: V4StartHandOver | undefined; paths: ReturnType<typeof pendingPathsOf>;
 }>;
+
+/** What a Start on its way needs to be pressed again after a sign-in took the tab away: the step's own document, as the account keeps it. */
+type StartAside = Readonly<{ press: StartPress; words: string; level: ReadingLevel; savedId: string | null; doc: SavedQuestionDoc | null }>;
+/** How long the page back from that sign-in may take until the button can be pressed. */
+const PRESSED_AGAIN_WITHIN_MS = 20_000;
 
 /** Finding 22 (design C): no depth's room read yet. */
 const NO_DEPTH_ROOMS: Readonly<{ quick: AskRoom | null; thorough: AskRoom | null }> = Object.freeze({ quick: null, thorough: null });
@@ -796,7 +802,10 @@ function V4AskForm({
   // 2's entry naming the question the account keeps reopens step 2 from the account (below), with no AI call.
   // The words come back once the server has said that the person who wrote them is still the one signed in (lib/v4/tabKept.ts).
   const reopenEntry = useRef((): void => undefined);
+  // Back from a sign-in that took the tab away (lib/signInTrip.ts): the step as it was is put back from there, newer than what the account keeps.
+  const backFromSignIn = useRef(false);
   reopenEntry.current = () => {
+    if (backFromSignIn.current) return;
     const held = askHistoryOf(window.history.state);
     if (held === null) {
       // Its words went with a sign-out: the entry is a plain step 1.
@@ -1855,6 +1864,72 @@ function V4AskForm({
     }
   }
 
+  // The page was left for a sign-in with Google while a Start was on its way, and is back: the step opens as it was (the paths, the box and the
+  // answers, also a change the account had not kept yet), and the same button is pressed again.
+  const [pressAgainAs, setPressAgainAs] = useState<StartPress | null>(null);
+  async function backToStart(left: StartAside, goes: boolean): Promise<void> {
+    const readAt = READING_LEVELS.find((one) => one === left.level);
+    if (readAt !== undefined) setLevel(readAt);
+    if (left.press === "quick") {
+      setStartedRun(null);
+      setQuestion(left.words);
+      if (goes) setPressAgainAs("quick");
+      return;
+    }
+    const checked = SavedQuestionDocSchema.safeParse(left.doc);
+    const held = checked.success ? keptOfSaved(left.doc as SavedQuestionDoc) : null;
+    const copy = held === null || left.savedId === null ? null : await contractClient.readSavedQuestion(left.savedId).catch(() => null);
+    if (!alive.current) return;
+    if (!checked.success || held === null) {
+      setQuestion(left.words);
+      signInTripNotSent();
+      return;
+    }
+    const words = keptLineOf(held);
+    const keptTry = held.tried ?? { id: crypto.randomUUID(), at: 0 };
+    const signed = checked.data.reading;
+    setTried(keptTry);
+    heldTry.current = null;
+    setSavedExtras({ ref: signed.check.ref, language: signed.language ?? null, seats: signed.seats ?? null });
+    // What the page holds now is a change to send to the copy the account keeps, or its first save.
+    takeQuestion(copy === null ? null : { id: copy.id, revision: copy.revision, page: null });
+    setClarifyGoOn(null);
+    window.history.replaceState(withAskHistory(window.history.state, { step: "read", words, ...(copy === null ? {} : { savedId: copy.id }), tried: keptTry }), "",
+      stepTwoAddress(window.location.search));
+    restoreStepTwo(held);
+    if (goes) setPressAgainAs(left.press);
+  }
+  useSignInTrip("start", {
+    carry: () => {
+      const sending = pendingRef.current ?? (oneCompanyBusy ? oneCompany?.sending ?? null : null);
+      if (sending === null) return null;
+      if (sending.press !== "quick" && savedDoc === null) return "STAYS";
+      const left: StartAside = { press: sending.press, words: question, level, savedId: savedIdRef.current, doc: sending.press === "quick" ? null : savedDoc };
+      return { for: "START", data: left };
+    },
+    ready: session === "IN" && reopening === null && ask.planState !== "LOADING" && pending === null,
+    putBack: (data, goes) => {
+      backFromSignIn.current = true;
+      void backToStart(data as StartAside, goes);
+    }
+  });
+  useEffect(() => {
+    if (pressAgainAs === null) return;
+    if (pressAgainAs === "quick" ? step !== "ask" || justGreyed : step !== "read" || barState !== "READY" || busy) return;
+    setPressAgainAs(null);
+    if (pressAgainAs === "quick") void justAnswer();
+    else void pressStart(pressAgainAs === "start" ? "PERSON" : "AIS");
+  });
+  useEffect(() => {
+    if (pressAgainAs === null) return undefined;
+    // Its button stays greyed for a reason the page shows: the person presses it when they can.
+    const timer = setTimeout(() => {
+      setPressAgainAs(null);
+      signInTripNotSent();
+    }, PRESSED_AGAIN_WITHIN_MS);
+    return () => clearTimeout(timer);
+  }, [pressAgainAs]);
+
   // Answer Q8: once the paths fit the site's new widest again, the narrowed refusal has nothing more to say.
   const wasNarrowed = useRef(false);
   useEffect(() => {
@@ -2022,6 +2097,7 @@ function V4AskForm({
     const inCrisis = own.length > 0 && ask.offerCrisisHelp([...own]);
     if (inCrisis === true) return "HELP";
     if (inCrisis !== false && (await inCrisis || !alive.current)) return "HELP";
+    if (by === "RELOAD" && backFromSignIn.current) return "OPENED";
     const words = keptLineOf(kept);
     const goesOnTry: V4StartTry = how === "AGAIN" || how === "ASK" ? { id: keptTry.id, at: now } : keptTry;
     setTried(goesOnTry);

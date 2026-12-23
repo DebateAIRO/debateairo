@@ -14,11 +14,11 @@ import { holdsNoSession } from "@/lib/contractClient";
 import { shortEmail } from "@/lib/emailShape";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
-import { lookWhoIsSignedIn, signInMadeHere, type SignInAgainView } from "@/lib/signInAgain";
+import { leaveToSignIn, lookWhoIsSignedIn, signInMadeHere, type SignInAgainView } from "@/lib/signInAgain";
 import { signInHrefHere } from "@/lib/signInWayBack";
 import { documentNonce } from "@/lib/turnstile";
 
-export type SignInAgainWaysClient = Pick<ContractClient, "beginLogin"> & PasskeyStepClient & SecondStepClient;
+export type SignInAgainWaysClient = Pick<ContractClient, "beginLogin"> & Partial<Pick<ContractClient, "beginSocialLogin">> & PasskeyStepClient & SecondStepClient;
 
 /** How long the dialog says it is checking after a sign-in was made; a browser that did not keep it is asked again. */
 const CHECKS_FOR_MS = 10_000;
@@ -97,13 +97,15 @@ export function DialogHead({ icon, kind, id, title, children }: Readonly<{
  * Everything typed lives in this part alone. It leaves the page with the dialog and with every other step of it, and the password is emptied
  * on the way back to the passkey too.
  *
- * An account without a password (it signs in with Google) has the sign-in page in a new tab, where this page waits for it.
+ * An account without a password or a passkey signs in with Google: the same tab goes there and comes back to this page as it was
+ * (lib/signInTrip.ts). Where the page could not be put back, or Google cannot be reached, the sign-in page opens in a new tab and this page
+ * waits for it.
  */
-export function SignInAgainWays({ view, catalog, client: given, browser, passkeysHere, botCheckSiteKey, titleId, textId, title, start, onClose }: Readonly<{
+export function SignInAgainWays({ view, catalog, client: given, browser, passkeysHere, botCheckSiteKey, titleId, textId, title, start, leave, onClose }: Readonly<{
   view: SignInAgainView; catalog: MessageCatalog; client: SignInAgainWaysClient; browser?: ConsumerWebAuthnBrowser; passkeysHere: boolean; botCheckSiteKey: string;
   titleId: string; textId: string; title: RefObject<HTMLHeadingElement | null>;
   /** Where the dialog puts the focus as it opens: the first field where there is one, else its title. */
-  start: RefObject<HTMLElement | null>; onClose: () => void;
+  start: RefObject<HTMLElement | null>; leave: (address: string) => void; onClose: () => void;
 }>) {
   const { locale } = useChromeI18n();
   const client = useMemo(() => tellingTheSite(given), [given]);
@@ -167,6 +169,42 @@ export function SignInAgainWays({ view, catalog, client: given, browser, passkey
   const page = (className: string) => (
     <a className={className} href={signInHrefHere()} target="_blank" rel="noopener" data-sign-in-again-page="">{t(catalog, "v4.digCheck.signIn")}</a>
   );
+  // An account with a passkey uses it: this road is for one that has nothing else to sign in with here.
+  const [googleFailed, setGoogleFailed] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const googleFlight = useRef(false);
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    // Back from Google with the page as it was left: the button is there to be pressed again.
+    const here = (): void => { googleFlight.current = false; setLeaving(false); };
+    window.addEventListener("pageshow", here);
+    return () => {
+      live.current = false;
+      window.removeEventListener("pageshow", here);
+    };
+  }, []);
+  const byGoogle = view.trip !== null && !withPasskey && !googleFailed && given.beginSocialLogin !== undefined;
+  const toGoogle = async (): Promise<void> => {
+    if (googleFlight.current) return;
+    googleFlight.current = true;
+    setLeaving(true);
+    // Google is asked nothing about the page; the way back to it stays in this tab.
+    const address = await given.beginSocialLogin!("google", { next: "/new" }).then((begun) => begun.authorization_url, () => null);
+    // Cancelled while it was asked: the page is not left.
+    if (!live.current) return;
+    if (address !== null && leaveToSignIn(address, leave)) return;
+    googleFlight.current = false;
+    setLeaving(false);
+    setGoogleFailed(true);
+  };
+  const google = (className: string) => (
+    <button type="button" className={className} aria-disabled={leaving || undefined} aria-busy={leaving || undefined} onClick={() => { void toGoogle(); }}
+      data-sign-in-again-google="">
+      {leaving ? <Spinner /> : null}<span>{t(catalog, "auth.social.continue", { provider: "Google" })}</span>
+    </button>
+  );
+  const elsewhere = (className: string) => (byGoogle ? google(className) : page(className));
   const toPassword = (): void => {
     // The device's own window may still be open: whatever it answers is dropped.
     run.end();
@@ -193,7 +231,8 @@ export function SignInAgainWays({ view, catalog, client: given, browser, passkey
     ? ["mail", "tell", t(catalog, "auth.emailCode.title"), t(catalog, "auth.emailCode.sentTo", { email: address })]
     : stage === "ended" ? ["clock", "ask", t(catalog, "auth.login.twoStepVerification"), after]
       : second.continuation !== null ? ["lock", "tell", t(catalog, "auth.login.twoStepVerification"), after]
-        : ["user", "ask", t(catalog, "v4.signInAgain.title"), `${t(catalog, "v4.signInAgain.text")} ${after}`];
+        : ["user", "ask", t(catalog, "v4.signInAgain.title"), stage === "ways" && byGoogle && view.trip?.words === true ? t(catalog, "v4.signInAgain.wordsSafe")
+          : `${t(catalog, "v4.signInAgain.text")} ${after}`];
 
   return (
     <>
@@ -201,7 +240,8 @@ export function SignInAgainWays({ view, catalog, client: given, browser, passkey
       <p className="sm t2" id={textId}>{text}</p>
       {/* In the page before it says anything, so a screen reader hears it. */}
       <div role="alert" data-sign-in-again-failed="">
-        {run.refusal === null ? null : <Note kind="bad">{refusalText(catalog, run.refusal)}</Note>}
+        {run.refusal !== null ? <Note kind="bad">{refusalText(catalog, run.refusal)}</Note>
+          : googleFailed ? <Note kind="bad">{t(catalog, "auth.social.unavailable")}</Note> : null}
       </div>
       <div ref={box} className="stack g16" data-sign-in-again-stage={stage.split(":")[0]}>
         {stage === "made" ? <p className="row g8 sm" role="status"><Spinner /><span>{t(catalog, "auth.login.checking")}</span></p>
@@ -229,7 +269,7 @@ export function SignInAgainWays({ view, catalog, client: given, browser, passkey
                   ) : null}
                   <a className="link sm" href="/reset-password" target="_blank" rel="noopener" data-sign-in-again-forgot="">
                     {t(catalog, "auth.login.help.passwordLink")} {t(catalog, "v4.common.newTab")}</a>
-                  {view.password === null ? page("link sm") : null}
+                  {view.password === null ? elsewhere(byGoogle ? "link sm au-txt" : "link sm") : null}
                 </>
               ) : (
                 <>
@@ -240,7 +280,7 @@ export function SignInAgainWays({ view, catalog, client: given, browser, passkey
                       {run.busy ? <Spinner /> : <I.key />}<span>{t(catalog, run.busy ? "auth.login.checking" : "auth.passkey.signIn")}</span>
                     </button>
                   ) : null}
-                  {view.password === true ? null : page(withPasskey ? "link sm" : "btn wide")}
+                  {view.password === true ? null : elsewhere(withPasskey ? "link sm" : "btn wide")}
                 </>
               )}
       </div>

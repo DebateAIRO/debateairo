@@ -72,6 +72,7 @@ import { useMapReport } from "@/components/v4/useMapReport";
 import { digAboutLine } from "@/components/v4/digAbout";
 import { phoneBarJob, picksPlaceOf, placeOf as digPlaceOf, showChoices, type PhoneTarget } from "@/components/v4/mapDigHelpers";
 import { contractClient, isNotFound } from "@/lib/contractClient";
+import { useSignInTrip } from "@/lib/signInTrip";
 import { isSignedOut, signInHrefHere } from "@/lib/signInWayBack";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { ownWords, parseDigQuestion } from "@/lib/v4/askText";
@@ -984,6 +985,12 @@ function V4Debate({
   // dig-f23: typed words kept in the page; the ticks kept in the address (ids only); "Clear" with an Undo window; and a
   // question before a link loses typed words (the browser's own one before a reload or a closed tab).
   const typed = useTypedWords();
+  // Words typed here and not added yet have no box to go back to once the tab was away for a sign-in: they stand on the page, to be copied.
+  useSignInTrip(`typed:${runId}`, {
+    carry: () => (typed.any() ? { for: null, data: typed.all() } : null),
+    ready: map !== null,
+    putBack: (data) => wordsKept.keep((data as readonly string[]).map((text) => ({ of: "VIEW" as const, text })))
+  });
   const addressPicks = useAddressPicks({ map, canDig, draft, commit: commitDraft });
   const picksUndo = usePicksUndo({ draft, current: draftRef, commit: commitDraft });
   const { clear: clearPicks, dismiss: dismissPicksUndo } = picksUndo;

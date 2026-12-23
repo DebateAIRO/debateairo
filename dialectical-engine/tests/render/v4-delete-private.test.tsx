@@ -13,6 +13,7 @@ import { SecurityActionResume } from "../../apps/ui/components/auth/SecurityActi
 import { allMapsDeletedHref, deletedNewsOf } from "../../apps/ui/lib/v4/allMaps.js";
 import { click, input, mount, unmount } from "./task11-harness.js";
 import { installFocusFixup } from "./kbd-focus-fixup.js";
+import { toGoogleAndBack } from "../support/sign-in-trip.js";
 
 vi.mock("@/lib/consumerWebAuthn", () => ({ createConsumerWebAuthnBrowser: () => ({ supportsConditional: async () => false, authenticate: vi.fn(), register: vi.fn(), cancel: vi.fn() }) }));
 
@@ -98,6 +99,27 @@ async function deleteIt(host: HTMLElement): Promise<void> {
   await toConfirm(host);
   await prove();
 }
+
+describe("the tab goes to Google for the sign-in and comes back", () => {
+  it("the warning is open again, not ticked, and nothing was deleted: the person confirms once more", async () => {
+    window.history.replaceState(null, "", `/debates/${RUN}`);
+    const { host } = await shown(clientWith());
+    await toConfirm(host);
+    const client = clientWith();
+    const trip = await toGoogleAndBack({ purpose: "CONFIRM", leave: async () => { while (cleanups.length) await cleanups.pop()!(); }, load: async () => { await shown(client); await settle(); } });
+    expect([trip.left, trip.after]).toEqual([true, null]);
+    expect(document.querySelector<HTMLInputElement>("[data-delete-private-ack]")!.checked).toBe(false);
+    expect([client.stepUp.mock.calls, client.deletePrivateDebate.mock.calls]).toEqual([[], []]);
+  });
+
+  it("too long after the press: no dialog opens by itself", async () => {
+    window.history.replaceState(null, "", `/debates/${RUN}`);
+    const { host } = await shown(clientWith());
+    await toConfirm(host);
+    await toGoogleAndBack({ purpose: "CONFIRM", pressedAtMs: Date.now() - 31 * 60_000, leave: async () => { while (cleanups.length) await cleanups.pop()!(); }, load: async () => { await shown(clientWith()); await settle(); } });
+    expect(dialog()).toBeNull();
+  });
+});
 
 describe("where Delete is offered (the visibility read as the server sends it)", () => {
   it.each([

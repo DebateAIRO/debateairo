@@ -54,6 +54,7 @@ import { resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
 import { PUBLIC_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 import { rulesFor, stylesheet } from "./kbd-r4-e-css.js";
 import { holdSessionCookies } from "../support/sessionCookie.js";
+import { toGoogleAndBack } from "../support/sign-in-trip.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -143,6 +144,41 @@ afterEach(async () => {
   resetPublicDigs();
   vi.useRealTimers();
   window.history.replaceState(null, "", "/");
+});
+
+describe("the tab goes to Google for the sign-in and comes back", () => {
+  const leave = async (): Promise<void> => { await act(async () => root?.unmount()); host?.remove(); root = null; resetDigUndo(); resetPublicDigs(); };
+  beforeEach(() => { window.history.replaceState(null, "", `/public/debate/${PUBLIC_REF}`); });
+
+  it("the digs of one press are pressed again together, with one Undo, each sent once", async () => {
+    lane.submit = vi.fn(() => new Promise(() => undefined));
+    await mount();
+    await tick("o:0", "o:2");
+    await click(startButton());
+    await undoRunsOut();
+    expect(placesSent()).toHaveLength(1);
+    answers({});
+    const trip = await toGoogleAndBack({ purpose: "DIG", leave, load: mount });
+    expect([trip.left, trip.after]).toEqual([true, null]);
+    expect(notes()).toHaveLength(1);
+    expect(new Set(readDigUndo().map((entry) => entry.batch?.id)).size).toBe(1);
+    expect(lane.submit).not.toHaveBeenCalled();
+    await undoRunsOut();
+    expect(placesSent().map((sent) => (sent as { places: string[] }).places)).toEqual([["o:0"], ["o:2"]]);
+  });
+
+  it("cards that were only ticked are ticked again, and nothing is sent", async () => {
+    await mount();
+    await tick("o:0", "o:2");
+    const { signInTripFor } = await import("../../apps/ui/lib/signInTrip.js");
+    // Something else on the page asked for the sign-in.
+    expect(signInTripFor({ account: "maria", purpose: "REQUEST", pressedAtMs: Date.now(), request: { call: "writePublicReport", args: [PUBLIC_REF] } })).toEqual({ words: false });
+    const trip = await toGoogleAndBack({ purpose: "REQUEST", request: { call: "writePublicReport", args: [PUBLIC_REF] }, leave, load: mount });
+    expect(trip.left).toBe(true);
+    expect(ticked()).toEqual(["o:0", "o:2"]);
+    await undoRunsOut();
+    expect(lane.submit).not.toHaveBeenCalled();
+  });
 });
 
 describe("the cards under the question", () => {

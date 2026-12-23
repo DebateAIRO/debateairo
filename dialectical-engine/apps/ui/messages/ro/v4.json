@@ -1687,5 +1687,6 @@
   "v4.signInAgain.after.REQUEST": "După ce vă autentificați, ce ați cerut continuă de la sine.",
   "v4.signInAgain.usePassword": "Folosiți parola",
   "v4.signInAgain.otherEmail": "Folosiți altă adresă de e-mail",
+  "v4.signInAgain.wordsSafe": "Sesiunea dumneavoastră s-a încheiat, așa că încă nu s-a trimis nimic. Cuvintele dumneavoastră sunt în siguranță și le trimitem imediat ce vă autentificați.",
   "v4.signInAgain.pressAgain": "V-ați autentificat. Nu s-a trimis nimic de la sine. Apăsați din nou butonul când sunteți gata."
 }

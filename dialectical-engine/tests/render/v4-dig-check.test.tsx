@@ -7,6 +7,7 @@ import v4 from "../../apps/ui/messages/en/v4.json" with { type: "json" };
 import { V4DigCheck } from "../../apps/ui/components/v4/V4DigCheck.js";
 import { digCheckNothingNewReadOf, digCheckReadOf } from "../../tools/v4-mock-api/dig-check-seed.js";
 import { mount, unmount } from "./task11-harness.js";
+import { toGoogleAndBack } from "../support/sign-in-trip.js";
 
 /*
  * The one check on the person's own dig of a public debate, as the dig's page shows it under its note (V4DigCheck), with the shapes the
@@ -67,6 +68,43 @@ const send = async (host: HTMLElement) => {
   await settle();
 };
 const http = (status: number, code: string | null) => new ContractHttpError(status === 404 ? "NOT_FOUND" : "SERVER_FAILURE", status, "x", code);
+
+describe("the tab goes to Google for the sign-in and comes back", () => {
+  const OWN = "The dig looked at small towns. A driver says the bus runs emptier.";
+  const gone = async () => { while (cleanups.length) await cleanups.pop()!(); };
+  const typedOwn = async (client: ReturnType<typeof clientWith>) => {
+    window.history.replaceState(null, "", `/public/debate/${PUBLIC_REF}`);
+    const host = await shown(client);
+    await choose(host, "summary", "OWN");
+    await type(host, "summary", OWN);
+    return host;
+  };
+
+  it("the version that was being sent goes once more, as it was typed", async () => {
+    const waits = clientWith([digCheckReadOf("REFUSED")]);
+    waits.sendDigCheckVersion = vi.fn(() => new Promise<never>(() => undefined));
+    await send(await typedOwn(waits));
+    const client = clientWith([digCheckReadOf("REFUSED"), { ...digCheckReadOf("CHECKING"), own_edits_left: 2 }], [{ state: "CHECKING", round: 2 }]);
+    let host!: HTMLElement;
+    const trip = await toGoogleAndBack({ purpose: "VERSION", leave: gone, load: async () => { host = await shown(client); } });
+    expect([trip.left, trip.after]).toEqual([true, null]);
+    await settle();
+    expect(client.sendDigCheckVersion.mock.calls).toEqual([[RUN, { round: 2, texts: [{ pointer: "summary", text: OWN }] }]]);
+    expect(host.querySelector("[data-dig-check='CHECKING']")).not.toBeNull();
+  });
+
+  it("too long after the press: the words are in their box again and nothing is sent", async () => {
+    const waits = clientWith([digCheckReadOf("REFUSED")]);
+    waits.sendDigCheckVersion = vi.fn(() => new Promise<never>(() => undefined));
+    await send(await typedOwn(waits));
+    const client = clientWith([digCheckReadOf("REFUSED")]);
+    let host!: HTMLElement;
+    await toGoogleAndBack({ purpose: "VERSION", pressedAtMs: Date.now() - 31 * 60_000, leave: gone, load: async () => { host = await shown(client); } });
+    await settle();
+    expect(textOf(host, "summary").querySelector<HTMLTextAreaElement>("[data-dig-check-own]")!.value).toBe(OWN);
+    expect(client.sendDigCheckVersion).not.toHaveBeenCalled();
+  });
+});
 
 describe("the check's proposed version, to take, change and send", () => {
   it("shows each named text as it is and as proposed, the reason, the page left out, the tries and the share of the proposed version", async () => {

@@ -48,6 +48,7 @@ import { resetDigKept } from "../../apps/ui/lib/v4/digKept.js";
 import { resetTabKept } from "../../apps/ui/lib/v4/tabKept.js";
 import { beforeStartServer, type BeforeStartServer } from "../support/before-start-server.js";
 import { freshTab } from "../support/v4-tab-kept.js";
+import { toGoogleAndBack } from "../support/sign-in-trip.js";
 import { resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
 import { seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 
@@ -132,6 +133,33 @@ afterEach(async () => {
   await leave();
   vi.useRealTimers();
   await server.close();
+});
+
+describe("the tab goes to Google for the sign-in and comes back", () => {
+  it("the box is there with the person's view, and the dig is pressed again as it was: sent once, no brief asked for again", async () => {
+    window.history.replaceState(null, "", `/public/debate/${DEBATE.public_ref}`);
+    await mount();
+    await openBox();
+    await write("Towns differ.");
+    await wait(400);
+    lane.submit = vi.fn(() => new Promise(() => undefined));
+    await click(box()!.querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
+    await wait(DIG_UNDO_MS + 400);
+    const first = lane.submit as ReturnType<typeof vi.fn>;
+    expect(first).toHaveBeenCalledTimes(1);
+    const again = vi.fn(async () => ({ kind: "STARTED", runId: "99999999-9999-4999-8999-999999999999" }));
+    lane.submit = again;
+    const trip = await toGoogleAndBack({ purpose: "DIG",
+      leave: async () => { await leave(); resetDigKept(); resetTabKept(); resetDigUndo(); resetPublicDigs(); }, load: mount });
+    expect([trip.left, trip.after]).toEqual([true, null]);
+    expect(trip.aside).toContain("Towns differ.");
+    await wait(400);
+    expect(again).not.toHaveBeenCalled();
+    await wait(DIG_UNDO_MS + 400);
+    expect(again.mock.calls).toEqual([first.mock.calls[0]]);
+    expect(asked()).toBe(1);
+    expect(tab()).not.toContain("Towns differ.");
+  });
 });
 
 describe("a reload with a public debate's dig box open", () => {

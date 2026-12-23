@@ -23,21 +23,27 @@ export type TypedWords = Readonly<{
   get(key: string): string | null;
   /** Keeps `text` under `key` (null: forgets it). `from` is what the box started with: words equal to it are not typed. */
   set(key: string, text: string | null, from?: string): void;
-  /** Whether any kept words differ from what their box started with. */
+  /** Whether any kept words differ from what their box started with, and those words. */
   any(): boolean;
+  all(): readonly string[];
 }>;
 
 /** The page's typed words: one stable object (writing to it never re-renders the page). */
 export function useTypedWords(): TypedWords {
   const kept = useRef(new Map<string, Readonly<{ text: string; from: string }>>());
-  return useMemo<TypedWords>(() => Object.freeze({
-    get: (key: string) => kept.current.get(key)?.text ?? null,
-    set: (key: string, text: string | null, from = "") => {
-      if (text === null) kept.current.delete(key);
-      else kept.current.set(key, { text, from });
-    },
-    any: () => [...kept.current.values()].some((entry) => oneLine(entry.text).length > 0 && oneLine(entry.text) !== oneLine(entry.from))
-  }), []);
+  return useMemo<TypedWords>(() => {
+    const typed = (): readonly string[] => [...kept.current.values()].filter((entry) => oneLine(entry.text).length > 0 && oneLine(entry.text) !== oneLine(entry.from))
+      .map((entry) => entry.text);
+    return Object.freeze({
+      get: (key: string) => kept.current.get(key)?.text ?? null,
+      set: (key: string, text: string | null, from = "") => {
+        if (text === null) kept.current.delete(key);
+        else kept.current.set(key, { text, from });
+      },
+      any: () => typed().length > 0,
+      all: typed
+    });
+  }, []);
 }
 
 /**

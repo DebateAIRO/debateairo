@@ -312,7 +312,8 @@ export type CopyRetried = PrivateCopyRetryAnswer["state"] | "NOT_FOUND" | "UNAVA
 export async function retryPrivateCopyDig(publicRef: string, runId: string, client: Pick<ContractClient, "retryPrivateCopyDig"> = contractClient):
   Promise<CopyRetried> {
   try {
-    return (await throughSignIn(async () => client.retryPrivateCopyDig(publicRef, runId))).state;
+    return (await throughSignIn(async () => client.retryPrivateCopyDig(publicRef, runId),
+      { again: { call: "retryPrivateCopyDig", args: [publicRef, runId] } })).state;
   } catch (failure) {
     if (failure instanceof ContractHttpError && failure.status === 404) return "NOT_FOUND";
     if (failure instanceof ContractHttpError && failure.status === 503 && failure.serverCode === "PRIVATE_COPY_UNAVAILABLE") return "UNAVAILABLE";

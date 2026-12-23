@@ -5,6 +5,7 @@ import type { ContractClient, PublicationPartKind, PublicationRefusalStatement, 
 import { useHoldCodesCard } from "@/components/auth/useHoldCodesCard";
 import { contractClient } from "@/lib/contractClient";
 import { askSignInAgain, throughSignIn } from "@/lib/signInAgain";
+import { useSignInTrip } from "@/lib/signInTrip";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { publishDebate, type PublishFailure, type PublishVisibility } from "@/lib/publication/publishDebate";
@@ -390,11 +391,17 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
     setPhase({ kind: "WARN" });
   };
 
+  useSignInTrip(`make-public:${runId}`, {
+    carry: () => (phase.kind === "IDLE" || phase.kind === "RESULT" || phase.kind === "DONE" ? null : { for: "CONFIRM", data: null }),
+    ready: offered === true && phase.kind === "IDLE",
+    putBack: (_data, goes) => { if (goes) void open(); }
+  });
+
   /** "Stop waiting": the wait ends and nothing goes public; what the server says afterwards is what the mark shows. */
   const stop = async (): Promise<void> => {
     setStopping(true);
     setSaid("");
-    const stopped = await throughSignIn(async () => client.cancelPublishWait(runId)).catch(() => null);
+    const stopped = await throughSignIn(async () => client.cancelPublishWait(runId), { again: { call: "cancelPublishWait", args: [runId] } }).catch(() => null);
     const read = await readNow();
     if (!live.current) return;
     setStopping(false);

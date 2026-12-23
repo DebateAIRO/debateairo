@@ -9,6 +9,7 @@ import { V4PublicSessionProvider } from "../../apps/ui/components/v4/V4PublicSes
 import { V4PublicTopMenu } from "../../apps/ui/components/v4/V4PublicPage.js";
 import { V4CopyLink } from "../../apps/ui/components/v4/V4PublicMark.js";
 import { pressPublicFlag, type PublicFlagPorts } from "../../apps/api/src/public-flag.js";
+import { toGoogleAndBack } from "../support/sign-in-trip.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock("next/link", () => ({ default: ({ href, children, className }: { href: string; children: unknown; className?: string }) => <a href={href} className={className}>{children as never}</a> }));
@@ -49,6 +50,24 @@ async function fill(where: string, claim: string, inGoodFaith = true) {
   });
   await act(async () => { host!.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
 }
+
+describe("the tab goes to Google for the sign-in and comes back", () => {
+  it("the report that was being sent goes once more, with its words and its tick", async () => {
+    window.history.replaceState(null, "", `/public/debate/${REF}`);
+    await mount(true, vi.fn(() => new Promise(() => undefined)) as never);
+    await fill("The first path", "It names a private person's home.");
+    const send = vi.fn(async () => ({ state: "WITH_A_PERSON" as const }));
+    const trip = await toGoogleAndBack({ purpose: "REQUEST", leave: async () => { act(() => root?.unmount()); host?.remove(); }, load: async () => {
+      host = document.body.appendChild(document.createElement("div"));
+      root = createRoot(host);
+      await act(async () => { root!.render(<V4PublicFlag publicRef={REF} catalog={V4} send={send as never} readSession={async () => undefined} />); });
+      await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+    } });
+    expect([trip.left, trip.after]).toEqual([true, null]);
+    expect(send.mock.calls).toEqual([[REF, { where: "The first path", claim: "It names a private person's home.", good_faith: true }]]);
+    expect(said()).toBe(V4["v4.public.flag.WITH_A_PERSON"]);
+  });
+});
 
 describe("Report a problem on a public page", () => {
   it("the link reads \"Report a problem\" (r2-14)", async () => {

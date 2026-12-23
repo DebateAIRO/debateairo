@@ -16,6 +16,9 @@ import {
   advance, branch, buttonNamed, buttonsNamed, CATALOG, click, expandBranch, harness, mountMap, openPath, page, panel, PATHS,
   resetHarness, seededAnswer, seededStory, settle, typeInto, unmountMap
 } from "./v4-debate-harness.js";
+import { resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
+import { digPart, HARNESS_BRIEF } from "./v4-debate-harness.js";
+import { toGoogleAndBack } from "../support/sign-in-trip.js";
 
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
 vi.mock("@/components/v4/V4Header", async () => (await import("./v4-debate-harness.js")).headerMock);
@@ -201,6 +204,74 @@ describe("the screens a dig may need are asked at the press, before its Undo win
     await act(async () => { await vi.advanceTimersByTimeAsync(DIG_UNDO_MS + 100); });
     expect(harness.submit).toHaveBeenCalledTimes(1);
     expect(readDigUndo()[0]?.result).toEqual({ kind: "REFUSED", message: CATALOG["v4.dig.notStartedAway"] });
+  });
+});
+
+describe("the tab goes to Google for the sign-in and comes back", () => {
+  const RUN = "33333333-3333-4333-8333-333333333333";
+  const back = (runId: string, pressedAtMs = Date.now()) => toGoogleAndBack({ purpose: "DIG", pressedAtMs,
+    leave: async () => { await unmountMap(); resetDigUndo(); },
+    load: async () => { await mountMap(1600, runId, null, "background", null, undefined, { reload: true }); } });
+
+  it("the dig that waited is pressed again on the same path, with its Undo, and is sent once as it was", async () => {
+    harness.submit = vi.fn(() => new Promise<V4AskOutcome>(() => undefined));
+    await mountMap(1600, RUN);
+    await openPath(PATHS.smr);
+    await press(buttonNamed(CATALOG["v4.panel.dig"]!, panel()));
+    await advance(DIG_UNDO_MS + 100);
+    const before = harness.submit.mock.calls[0]!;
+    harness.submit = vi.fn<typeof harness.submit>(async () => ({ kind: "STARTED", runId: "99999999-9999-4999-8999-999999999999" }));
+    const trip = await back(RUN);
+    expect([trip.left, trip.after]).toEqual([true, null]);
+    // The person's own page: the trip keeps the path's name, not the whole map.
+    expect(trip.aside).toContain("n-smr");
+    expect(trip.aside.length).toBeLessThan(2_000);
+    expect(notes()).toHaveLength(1);
+    expect(noteUndos()).toHaveLength(1);
+    expect(harness.submit).not.toHaveBeenCalled();
+    await advance(DIG_UNDO_MS + 100);
+    expect(harness.submit).toHaveBeenCalledTimes(1);
+    expect(harness.submit.mock.calls[0]).toEqual(before);
+  });
+
+  it("a brief as the person changed it goes as they left it", async () => {
+    harness.brief = "AI";
+    harness.submit = vi.fn(() => new Promise<V4AskOutcome>(() => undefined));
+    await mountMap(1600, RUN);
+    await openPath(PATHS.smr);
+    await press(buttonNamed(CATALOG["v4.panel.dig"]!, panel()));
+    await press(panel().querySelector<HTMLElement>("[data-dig-brief-start]") ?? digPart()!.querySelector<HTMLElement>("[data-dig-brief-start]")!);
+    await advance(DIG_UNDO_MS + 100);
+    const before = harness.submit.mock.calls[0]!;
+    expect(JSON.stringify(before)).toContain(HARNESS_BRIEF.goal_question);
+    harness.submit = vi.fn<typeof harness.submit>(async () => ({ kind: "STARTED", runId: "99999999-9999-4999-8999-999999999999" }));
+    await back(RUN);
+    await advance(DIG_UNDO_MS + 100);
+    expect(harness.submit.mock.calls).toEqual([before]);
+  });
+
+  it("too long after the press: the map is back and nothing is sent", async () => {
+    harness.submit = vi.fn(() => new Promise<V4AskOutcome>(() => undefined));
+    await mountMap(1600, RUN);
+    await openPath(PATHS.smr);
+    await press(buttonNamed(CATALOG["v4.panel.dig"]!, panel()));
+    await advance(DIG_UNDO_MS + 100);
+    harness.submit = vi.fn<typeof harness.submit>(async () => ({ kind: "STARTED", runId: "99999999-9999-4999-8999-999999999999" }));
+    await back(RUN, Date.now() - 31 * 60_000);
+    await advance(60_000);
+    expect(harness.submit).not.toHaveBeenCalled();
+    expect(notes()).toHaveLength(0);
+  });
+
+  it("a dig still waiting from another page: that page cannot be put back here, so this one is not left", async () => {
+    harness.submit = vi.fn(() => new Promise<V4AskOutcome>(() => undefined));
+    await mountMap(1600, RUN);
+    await openPath(PATHS.smr);
+    await press(buttonNamed(CATALOG["v4.panel.dig"]!, panel()));
+    await advance(DIG_UNDO_MS + 100);
+    await unmountMap();
+    await mountMap(1600, "44444444-4444-4444-8444-444444444444");
+    expect((await back("44444444-4444-4444-8444-444444444444")).left).toBe(false);
   });
 });
 
