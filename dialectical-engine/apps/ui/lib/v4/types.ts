@@ -533,7 +533,8 @@ export type DigTarget =
   | Readonly<{ kind: "path"; path: V4Path }>
   | Readonly<{ kind: "open"; questions: readonly V4OpenQuestion[] }>
   /** `path`: the path the picks belong to (null: the main question), whose line the dig's question names first. */
-  | Readonly<{ kind: "picks"; path: V4Path | null; picks: readonly V4DigPick[] }>;
+  // `ofPoint`: made by a point's own button with angles ticked for it: the first pick is the point the dig hangs under, never a path.
+  | Readonly<{ kind: "picks"; path: V4Path | null; picks: readonly V4DigPick[]; ofPoint?: true }>;
 
 /**
  * The dig brief as the person started it: the question the dig will try to settle (the brief's, edited or not, or the point's own

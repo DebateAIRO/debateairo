@@ -3,15 +3,15 @@ import { joinedPathWords } from "@debateai/kernel";
 import {
   cutText, PATH_PLAN_LIMITS, pathPlanFromPicks, pathPlanToStartPaths, type PathPlan, type PlanPath, type PlanViewpoint
 } from "./pathPlan.js";
-import { isEdited } from "./suggestions.js";
+import { isEdited, openAsPick, pathPicksOf } from "./suggestions.js";
 import type { V4DigPick } from "./types.js";
 
 /*
  * V4 start step, Task 79 (spec 2026-11-03 §4.4; dig-f35 "Do not build it twice", r2-1, choose-d3; owner answers Q18 A and Q19 A):
- * a dig's picks as paths. On a path debate (a parent whose answer has branches) each pick that is not an open question becomes
- * its own path, in pick order, on the start step's own plan (pathPlan.ts: the same rows, the same Combine, Split apart, Rewrite,
- * Move and Undo). Open questions stay places in the dig's question and are never paths. Plain words:
- *  - A pick's number is its place among the picks the ask sends (suggestions.ts sends every pick but the open questions, in
+ * a dig's picks as paths. On a path debate (a parent whose answer has branches) each pick becomes its own
+ * path (suggestions.ts pathPicksOf: an open question too, unless it is dug alone), in pick order, on the start step's own plan (pathPlan.ts: the same rows, the same Combine, Split apart, Rewrite,
+ * Move and Undo). Plain words:
+ *  - A pick's number is its place among the picks the ask sends (suggestions.ts pathPicksOf, in
  *    order), so `pick_no` names the same pick on the page and on the server. A chip is known by its pick's key, so a pick added
  *    or taken away keeps the rows already shaped (digPathPlanWithPicks): a new pick comes last, a pick gone leaves its path (a
  *    combined path keeps the rest by the start step's words rule), and later picks are numbered again.
@@ -34,17 +34,15 @@ export function isPathsParent(answer: Answer): boolean {
   return answer.branches !== undefined;
 }
 
-/** A pick's words as the ask sends them (suggestions.ts digPickOf): its text trimmed; a "+ N more" item's question. */
+/** A pick's words as the ask sends them (suggestions.ts digPickOf): its text trimmed; a "+ N more" item's question; an open question's own. */
 export function digPickText(pick: V4DigPick): string {
   switch (pick.kind) {
-    case "OPEN": return pick.question.text.trim();
+    case "OPEN": return openAsPick(pick.question)?.text ?? pick.question.text.trim();
     case "MORE": return pick.more.question.trim();
     default: return pick.text.trim();
   }
 }
 
-/** The picks a dig sends as picks (every one but the open questions), in pick order: each one a path. */
-const pathPicksOf = (picks: readonly V4DigPick[]): readonly V4DigPick[] => picks.filter((pick) => pick.kind !== "OPEN");
 /** The person's own words: their own view, or their wording of a suggestion. */
 const isOwnPick = (pick: V4DigPick): boolean => pick.kind === "OWN_VIEW" || isEdited(pick);
 
@@ -146,7 +144,7 @@ export function digPathPlanWithPicks(plan: PathPlan, picks: readonly V4DigPick[]
   return { ...plan, paths, more: [], selected, nextKey };
 }
 
-/** The plan of a dig's picks: pathPlanFromPicks over the picks that are not open questions, in pick order (past the most a dig may send, they still come, last). */
+/** The plan of a dig's picks: pathPlanFromPicks over the picks that are paths, in pick order (past the most a dig may send, they still come, last). */
 export function digPathPlanOf(picks: readonly V4DigPick[], freePlan: boolean): PathPlan {
   const first = pathPicksOf(picks).slice(0, digPathsMax(freePlan));
   const base = pathPlanFromPicks(first.map((pick, at) => ({ pickNo: at + 1, title: null, question: digPickText(pick), own: isOwnPick(pick) })), freePlan);
@@ -172,7 +170,7 @@ export function digPairKey(a: string, b: string): string {
 
 /**
  * Owner answer Q18 A: the pairs of picks that rest on one point of the map (`pointsOf`, Task 79a's pickPointsOf), in pick order,
- * leaving out the pairs kept apart (digPairKey) and the open questions (they are places, never paths). No AI call.
+ * leaving out the pairs kept apart (digPairKey). No AI call.
  */
 export function digOverlaps(
   picks: readonly V4DigPick[], pointsOf: (pick: V4DigPick) => readonly string[], keptApart: ReadonlySet<string>

@@ -132,6 +132,7 @@ import {
   morePick,
   openPick,
   ownViewPick,
+  pathPicksOf,
   pickedOpenIds,
   pickRefusal,
   removePick,
@@ -1044,11 +1045,10 @@ function V4Debate({
   // picks' share is the room read's own for that many paths (`digShareLine(room, paths)`): a change of the count moves it at once,
   // without another read, and its grey change shows for SHARE_DELTA_SHOW_MS (V4ShareChange). A wait for a reset keeps its own words;
   // an R22 debate's dig, or a read with no share per path count, keeps today's single share.
-  // Independent review (Task 79b): an open question picked stays a place in the dig's question, never a path (spec 2026-11-03 §4.4;
-  // the ask sends it in `places`, not in `picks`, so the server makes no path of it), so it is not counted; a dig of open questions
-  // alone, or of a whole path, sends no picks and argues one path, so its share is the one-path entry.
+  // An open question picked beside other cards is a path as they are; a dig of one open question alone, or of a whole path, sends no
+  // picks and argues one path, so its share is the one-path entry.
   // V4 start step, Task 79 (spec §4.4, dig-f35; answer Q19): the count is the dig plan's paths (components/v4/V4DigPaths.tsx
-  // useDigPaths: the picks that are not open questions, as the person combined and split them), which travels with the draft.
+  // useDigPaths: the picks that are paths, as the person combined and split them), which travels with the draft.
   // Coordinator ruling (7 Nov, the wave-16 review of Task 79): where the start step runs, the server argues EVERY dig of picks as paths,
   // an R22 debate's too (apps/api/src/index.ts digRuns), and its room read then names a share per path count; so the page follows it.
   const digPathsParent = served !== null && (isPathsParent(served.answer) || digRoomRead?.dig_share_by_paths !== undefined);
@@ -1614,8 +1614,10 @@ function V4Debate({
     const question = uniqueOpenQuestions(map).find((candidate) => candidate.id === openQuestionId);
     // A point a dig left open is never a pick: it is dug through its path.
     if (question === undefined || question.stillOpen !== undefined) return;
+    // Among other picks an open question is a path of the dig, so the most paths of one dig holds for it as for them.
+    if (digPathPlan.newPickRefusal !== null && !pickedOpenIds(draftRef.current).has(openQuestionId)) return;
     commitDraft(toggleDraftPick(draftRef.current, openPick(question), cardsApart && question.pathId === null ? "premium" : planTier).draft);
-  }, [map, canDig, planTier, commitDraft, cardsApart]);
+  }, [map, canDig, planTier, commitDraft, cardsApart, digPathPlan.newPickRefusal]);
   // Task 62 (spec §2.5): what the main question offers first when you dig (on a path debate, the menu paths left out).
   // On a public debate a card is dug once: one of its own digs has it already.
   const mainQuestionPicks = useMemo(() => (served === null ? [] : digSuggestionsWithMore(served.answer, [])
@@ -1626,7 +1628,7 @@ function V4Debate({
     // Task 79 (spec §4.4): on a path debate one more pick that makes a path than the dig may look into is refused (PATHS_FULL).
     // Cards that are a dig each have no plan's cap on the picks of one dig: how many digs may run at once is said at the button.
     const tierOf = (group: string | null) => (cardsApart && group === null ? "premium" as const : planTier);
-    const pathPicks = (picks: readonly V4DigPick[]): number => picks.filter((pick) => pick.kind !== "OPEN").length;
+    const pathPicks = (picks: readonly V4DigPick[]): number => pathPicksOf(picks).length;
     const keep = (change: Readonly<{ draft: V4DigDraft; refused: ReturnType<typeof pickRefusal> }>) => {
       if (change.refused !== null) return change.refused;
       if (digPathPlan.newPickRefusal !== null && pathPicks(change.draft.picks) > pathPicks(draftRef.current.picks)) return digPathPlan.newPickRefusal;

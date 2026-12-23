@@ -426,6 +426,20 @@ describe("the same picks where they still go together in one dig", () => {
     expect(stage.reads).toBe(0);
   });
 
+  it("on a private debate open questions and left-out paths together: one dig, a path for each of them", async () => {
+    stage.public = false;
+    await mount();
+    await tick(0, MORE.length, MORE.length + 1);
+    await click(digButton());
+    await advance(DIG_UNDO_MS + 100);
+    expect(harness.submit).toHaveBeenCalledTimes(1);
+    const parent = harness.submit.mock.calls[0]![3] as AskParent;
+    expect(parent.picks!.map((pick) => pick.place)).toStrictEqual(parent.places);
+    expect(parent.picks).toHaveLength(3);
+    expect((harness.submit.mock.calls[0]![6] as { startPaths: { paths: { members: unknown }[] } }).startPaths.paths.map((path) => path.members))
+      .toStrictEqual([[{ pick_no: 1 }], [{ pick_no: 2 }], [{ pick_no: 3 }]]);
+  });
+
   it("on the map of a dig, whatever its debate's stage", async () => {
     const runId = crypto.randomUUID();
     // A dig of the debate that is public, as the dig's own answer says.

@@ -12,7 +12,8 @@ import { DIG_UNDO_MS } from "../../apps/ui/lib/v4/digUndo.js";
 import { SHARE_DELTA_SHOW_MS } from "../../apps/ui/lib/v4/money.js";
 import { suggestionPick } from "../../apps/ui/lib/v4/suggestions.js";
 import {
-  AnswerSchema, type Answer, type AnswerBranch, type DigSuggestion, type PathOutcome, type StartCombineRequest, type StartCombineResponse
+  AnswerSchema, type Answer, type AnswerBranch, type DigSuggestion, type PathOutcome, type StartCombineRequest, type StartCombineResponse,
+  openQuestionPickOf
 } from "../../packages/contract/src/index.js";
 import {
   advance, branch, buttonsNamed, CATALOG, click, expandBranch, harness, mountMap, openPath, page, panel, PATHS, resetHarness, seededAnswer, settle,
@@ -224,7 +225,7 @@ describe("Task 79b: the tray's share follows the number of paths the dig looks i
 
   // Independent review (Task 79b): an open question the person picks stays a place in the dig's question, never a path (spec
   // 2026-11-03 §4.4; the page sends it in `places`, never in `picks`, so the server makes no path of it). So it never counts.
-  it("an open question picked beside two suggestions is a place, not a path: the share of two paths", async () => {
+  it("an open question picked beside two suggestions is a path too: the share of three paths", async () => {
     const runId = crypto.randomUUID();
     harness.answer = v2Answer(runId);
     harness.room = room({ dig_share_percent: 10, dig_share_by_paths: [3, 5, 6] });
@@ -236,11 +237,11 @@ describe("Task 79b: the tray's share follows the number of paths the dig looks i
     const open = branch(PATHS.renew).querySelector<HTMLInputElement>(".m4MapLeafOpen input[type=checkbox]");
     expect(open).not.toBeNull();
     await click(open!);
-    expect(buttonsOf(tray()!), JSON.stringify(buttonsOf(tray()!))).toContain(trayButton(5));
-    expect(buttonsOf(page())).not.toContain(trayButton(6));
+    expect(buttonsOf(tray()!), JSON.stringify(buttonsOf(tray()!))).toContain(trayButton(6));
+    expect(buttonsOf(page())).not.toContain(trayButton(5));
   });
 
-  // An open question picked is a place, never a path of its own; a dig that names no other pick argues one path (the server's rule
+  // An open question picked alone is a place, not a path of its own; a dig that names no other pick argues one path (the server's rule
   // for a dig that sends no picks, apps/api/src/debate-shape-ask.ts DIG_RUN_BUILT), so its share is the one-path entry.
   it("an open question alone makes no path of its own: the dig argues one path and reads the one-path share", async () => {
     const runId = crypto.randomUUID();
@@ -479,14 +480,49 @@ describe("Task 79: a dig's picks become paths on the choosing step's rows (spec 
     expect(sent?.startPaths.width).toBe(2);
   });
 
-  it("one pick beside an open question makes no rows (an open question stays a place, never a path)", async () => {
+  it("one pick beside an open question is two rows, and the dig goes with a path for each, in the words the server knows the question by", async () => {
     await mountV2([LAND, COST]);
     await pickInPanel(1);
     await expandBranch(PATHS.renew);
     const open = branch(PATHS.renew).querySelector<HTMLInputElement>(".m4MapLeafOpen input[type=checkbox]");
     expect(open).not.toBeNull();
     await click(open!);
-    expect(page().querySelector(".m4DigPaths")).toBeNull();
+    expect(digRows()).toHaveLength(2);
+    expect(rowTitles()[0]).toBe("How much land is needed?");
+    await click(picksButton());
+    await advance(DIG_UNDO_MS + 100);
+    expect(harness.submit).toHaveBeenCalledTimes(1);
+    const picks = (harness.submit.mock.calls[0]![3] as { picks: { place: string; text: string }[] }).picks;
+    expect(picks).toHaveLength(2);
+    expect(picks[1]).toStrictEqual(openQuestionPickOf(picks[1]!));
+    const paths = (handOverOf(0) as { startPaths: { paths: { question: string; members: unknown }[] } }).startPaths.paths;
+    expect(paths.map((path) => [path.question, path.members])).toStrictEqual(picks.map((pick, at) => [pick.text, [{ pick_no: at + 1 }]]));
+  });
+
+  it("a dig at its most paths takes no open question either: its box is closed with the reason, and pressing it adds nothing", async () => {
+    await mountV2([LAND]);
+    for (let n = 1; n <= 7; n += 1) await addOwnView(`My view number ${String(n)}.`);
+    await expandBranch(PATHS.renew);
+    const open = branch(PATHS.renew).querySelector<HTMLInputElement>(".m4MapLeafOpen input[type=checkbox]")!;
+    expect(open.disabled).toBe(true);
+    open.disabled = false;
+    await click(open);
+    expect(digRows()).toHaveLength(7);
+    expect(page().querySelectorAll(".m4MapLeafOpen input[type=checkbox]:checked")).toHaveLength(0);
+  });
+
+  it("an open question ticked before the dig is at its most paths can still be unticked", async () => {
+    await mountV2([LAND]);
+    await expandBranch(PATHS.renew);
+    const open = (): HTMLInputElement => branch(PATHS.renew).querySelector<HTMLInputElement>(".m4MapLeafOpen input[type=checkbox]")!;
+    await click(open());
+    for (let n = 1; n <= 6; n += 1) await addOwnView(`My view number ${String(n)}.`);
+    expect(digRows()).toHaveLength(7);
+    expect(open().checked).toBe(true);
+    expect(open().disabled).toBe(false);
+    await click(open());
+    expect(open().checked).toBe(false);
+    expect(digRows()).toHaveLength(6);
   });
 
   it("two picks resting on one point: 'Dig them as one?' once; Combine makes one row being written", async () => {

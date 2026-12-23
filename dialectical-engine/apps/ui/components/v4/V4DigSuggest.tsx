@@ -274,7 +274,7 @@ export function pickReasonPlaces(groups: readonly PickGroup[], picked: ReadonlyS
     for (const question of group.open) {
       // A point a dig left open has no pick box (it is dug through its path), so no reason line goes above it.
       if (question.stillOpen !== undefined) continue;
-      const reason = picked.has(question.id) ? null : choice.refusalFor(question.pathId);
+      const reason = picked.has(question.id) ? null : choice.refusalFor(question.pathId, true);
       if (reason !== null) {
         found = { reason, before: question.id };
         break;
