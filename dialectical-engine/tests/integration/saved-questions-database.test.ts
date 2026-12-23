@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPool, migrate, type Pool } from "@debateai/db";
+import { onePassAtATime } from "../../packages/db/src/one-pass.js";
 import {
   SavedQuestionAccountInvalidError,
   readActiveAccountOf,
@@ -433,7 +434,7 @@ describe("0162 what the AIs finished once the page had gone", () => {
   }
   const listsOf = (one: Readonly<{ signs: ReturnType<typeof savedSigner>; tryRef: string; doc: Readonly<{ reading: Readonly<{ read_line: string }> }> }>, tryRef = one.tryRef) => ({
     kind: "LISTS" as const, readLine: one.doc.reading.read_line, readingLevel: "plain", checkRef: one.signs.check({ tryRef }), lists: [one.signs.late(1), one.signs.late(2)],
-    angles: [], ended: true, noneReason: null });
+    angles: [], failed: [], ended: true, noneReason: null });
 
   it("D14 the lists land in the copy of that person and that try only: no other person's, no other reading's, and none is made for a question not kept", async () => {
     const { service, ana, ben } = await twoPeople();
@@ -491,6 +492,33 @@ describe("0162 what the AIs finished once the page had gone", () => {
     expect(await due(later)).toEqual([]);
     expect((await keys.listUnfinished()).map((one) => one.id)).toEqual([ana.id]);
     expect(await service.takeUp(ben.person, ben.binding, ben.id, later)).toBeNull();
+  });
+
+  it("D18 of servers that begin the pass in the same moment one makes it, and the others wait for nothing; its turn ends with it, also when it fails or its connection breaks", async () => {
+    const key = `test.one-pass.${randomUUID()}`;
+    let end!: () => void;
+    const ends = new Promise<void>((resolve) => { end = resolve; });
+    const began: number[] = [];
+    const pass = (no: number) => onePassAtATime(database.pool, key, async (mine) => { began.push(no); await ends; return [no, mine()] as const; });
+    const all = [1, 2, 3].map(pass);
+    // The two that did not get it answer while the one that did still runs.
+    const others = await new Promise<number>((resolve) => { let done = 0; for (const one of all) void one.then((made) => { if (made === null && (done += 1) === 2) resolve(done); }); });
+    expect([others, began.length]).toEqual([2, 1]);
+    end();
+    expect((await Promise.all(all)).filter((made) => made !== null)).toEqual([[began[0], true]]);
+    await expect(onePassAtATime(database.pool, key, async () => { throw new Error("made up"); })).rejects.toThrow("made up");
+    // Its connection is ended by the database in the middle: it hears of it, and another server's turn can come.
+    const broken = await onePassAtATime(database.pool, key, async (mine) => {
+      expect(await onePassAtATime(database.pool, key, async () => "too early")).toBeNull();
+      const held = await database.pool.query<{ pid: number }>("SELECT pid FROM pg_locks WHERE locktype='advisory' AND granted AND ((classid::bigint << 32) | objid::bigint) = hashtextextended($1,0)", [key]);
+      expect(held.rows).toHaveLength(1);
+      await database.pool.query("SELECT pg_terminate_backend($1)", [held.rows[0]!.pid]);
+      const until = Date.now() + 10_000;
+      while (mine() && Date.now() < until) await new Promise((resolve) => { setTimeout(resolve, 20); });
+      return [mine(), await onePassAtATime(database.pool, key, async () => "the next")];
+    });
+    expect(broken).toEqual([false, "the next"]);
+    expect(await onePassAtATime(database.pool, key, async (mine) => mine())).toBe(true);
   });
 
   it("D17 with nobody there only an active account is asked for: not one frozen, suspended, deleted or not yet confirmed, nor one that is not there", async () => {

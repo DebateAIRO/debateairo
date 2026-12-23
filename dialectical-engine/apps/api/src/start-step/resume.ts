@@ -21,8 +21,9 @@ import type { StartStepBinding, StartStepPort } from "./step.js";
  * How often. The marks are looked at each minute while there are any; with none, nothing is read at all, except for a while after this
  * process begins to answer, as the one before it may still leave one. A reading is taken up once, by one server; only when an AI could not be
  * reached does it get another try, a few times and far apart. The first call that is not answered ends the pass, whosever question it was
- * for, and a question whose gates let nothing of ours through waits unopened, with no try used. Questions go one after another, and one
- * pass begins none after `PASS_BEGINS_FOR_MS`, so that a release that is no longer the current one soon stops.
+ * for, and a question whose gates let nothing of ours through waits unopened, with no try used. Of all the site's servers one makes a pass
+ * at a time (`oneAtATime`). Questions go one after another, and one pass begins none after `ONE_PASS.beginsForMs`, so that a release that is
+ * no longer the current one soon stops. The person's own Next in the middle of one takes it over, with whatever has come (step.ts takeOver).
  */
 export type StartResumeDeps = Readonly<{
   /** The active account behind an owner_ref; null: closed, frozen or gone. */
@@ -35,6 +36,8 @@ export type StartResumeDeps = Readonly<{
   textGoesPublic(planKey: StartStepBinding["planKey"]): boolean;
   step: Pick<StartStepPort, "resume" | "asks">;
   gates: StartGates;
+  /** Runs `pass` unless another server is making one (null). `mine`: whether it still is this one's turn. */
+  oneAtATime<T>(pass: (mine: () => boolean) => Promise<T>): Promise<T | null>;
   clarify(ownerRef: string, line: string, funding: FundingBasis | null): Promise<AskClarifyResponse>;
   keeping: StartKeeping;
   clock(): Date;
@@ -48,7 +51,7 @@ export type StartResumeDeps = Readonly<{
  */
 export const LOOK_FOR_OTHERS = Object.freeze({ forMs: 600_000, pauseMs: 300_000 });
 /** A pass begins no further question this long after it began; the next pass goes on with them. */
-export const PASS_BEGINS_FOR_MS = 60_000;
+export const ONE_PASS = Object.freeze({ beginsForMs: 60_000 });
 /** After a pass that could write nothing: how long none begins, twice as long each time in a row, up to the most. */
 export const CANNOT_WRITE = Object.freeze({ firstMs: 120_000, mostMs: 3_600_000 });
 
@@ -93,16 +96,18 @@ export function createStartResume(deps: StartResumeDeps): () => Promise<number> 
     if (lastPass === null || began - lastPass > LOOK_FOR_OTHERS.pauseMs) lookUntil = began + LOOK_FOR_OTHERS.forMs;
     lastPass = began;
     if (began < waitUntil) return 0;
-    const gates = deps.gates.pass();
+    let over = false;
     let taken = 0;
     let cannotWrite = false;
     const failed = (): void => { deps.report({ event: "api.start_step.resume_failed" }); };
     try {
       const { due } = await deps.savedQuestions.stopped(deps.clock(), began < lookUntil);
-      // Every reading needs the AI that puts its lists together: with that one's gate shut nothing else is asked about anyone.
-      if (due.length > 0 && await gates.ready([START_STEP_HAIKU_MODEL])) {
+      if (due.length > 0) await deps.oneAtATime(async (mine) => {
+        const gates = deps.gates.pass(mine);
+        // Every reading needs the AI that puts its lists together: with that one's gate shut nothing else is asked about anyone.
+        if (!await gates.ready([START_STEP_HAIKU_MODEL])) return;
         for (const stopped of [...due].sort((a, b) => a.tries - b.tries)) {
-          if (gates.over() || deps.clock().getTime() - began >= PASS_BEGINS_FOR_MS) break;
+          if (gates.over() || deps.clock().getTime() - began >= ONE_PASS.beginsForMs) break;
           try {
             if (await one(stopped, gates) === "TAKEN") taken += 1;
           } catch (error) {
@@ -110,11 +115,12 @@ export function createStartResume(deps: StartResumeDeps): () => Promise<number> 
             if (error instanceof SavedQuestionUnwritableError) cannotWrite = true;
           }
         }
-      }
+        over = gates.over();
+      });
     } catch {
       failed();
     }
-    if (gates.over()) waitUntil = deps.clock().getTime() + STOPPED_READING.againMs;
+    if (over) waitUntil = deps.clock().getTime() + STOPPED_READING.againMs;
     if (taken > 0) unwritten = 0;
     else if (cannotWrite) {
       waitUntil = deps.clock().getTime() + Math.min(CANNOT_WRITE.mostMs, CANNOT_WRITE.firstMs * 2 ** unwritten);

@@ -1929,7 +1929,8 @@ declare module "fastify" {
     carryOnTick(): Promise<CarryOnTick>;
     /**
      * One pass over the kept questions whose reading stopped before its end (./start-step/resume.ts): how many it took up. Decorated by
-     * buildApi; main.ts runs it every whole minute while this release is current. Without ApiOptions.activeAccountOf or startGates it takes up none.
+     * buildApi; main.ts runs it every whole minute while this release is current. Without ApiOptions.activeAccountOf, startGates or
+     * startPassesOneAtATime it takes up none.
      */
     startResumeTick(): Promise<number>;
     /** The report by email: the owner's current finished report, as the PDF route reads it (./report-mail.ts). */
@@ -2460,6 +2461,8 @@ export interface ApiOptions {
   readonly activeAccountOf?: (ownerRef: string) => Promise<string | null>;
   /** What the calls `startResumeTick` makes go through (./start-step/gates.ts). Absent: it makes none. */
   readonly startGates?: StartGates;
+  /** Runs one pass of `startResumeTick` unless another server is making one (packages/db/src/one-pass.ts). Absent: it makes none. */
+  readonly startPassesOneAtATime?: StartResumeDeps["oneAtATime"];
   /**
    * Settings' "Help us improve" (0235, ./improve-setting.ts): the person's own switch, on unless they turn it off, shown only
    * while the server's IMPROVE_READING_OFFERED is on. Absent: the three routes are mounted all the same and answer 503
@@ -7500,13 +7503,13 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   // routes' own steps (askPreflight, askAsOwner, writeReportAsOwner) and the room's look; ./carry-on.ts drives them. The person acts
   // with no live sign-in: the first debate's session, and each dig's server principal carries its carry-on dig (the one place a
   // principal gets one), so 0163 provisions its key from that debate's binding. Without the marks the tick answers zeros.
-  const { activeAccountOf, startGates, startStep: resumedStep, savedQuestions: resumedFrom } = options;
-  if (activeAccountOf === undefined || startGates === undefined || resumedStep?.resume === undefined || resumedFrom?.takeUp === undefined) {
+  const { activeAccountOf, startGates, startPassesOneAtATime: oneAtATime, startStep: resumedStep, savedQuestions: resumedFrom } = options;
+  if (activeAccountOf === undefined || startGates === undefined || oneAtATime === undefined || resumedStep?.resume === undefined || resumedFrom?.takeUp === undefined) {
     api.decorate("startResumeTick", async (): Promise<number> => 0);
   } else {
     const deps: StartResumeDeps = {
       userOf: (ownerRef) => activeAccountOf(ownerRef),
-      savedQuestions: resumedFrom, step: resumedStep, gates: startGates, keeping: startKeeping,
+      savedQuestions: resumedFrom, step: resumedStep, gates: startGates, oneAtATime, keeping: startKeeping,
       mayAsk: mayAskAlone,
       bindingOf: async (ownerRef) => startStepBindingOf({ ownerRef, askBilling: options.askBilling, registerVersion: (await admissionView()).registerVersion }),
       readPersonPool: async (ownerRef, now) => options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }

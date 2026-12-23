@@ -1601,9 +1601,10 @@ function V4AskForm({
     // try, and no AI is asked again. The same question is the same words however they are spaced, and whatever their capitals unless the
     // very words are kept as a question of their own.
     const heldAlready = readLine !== null && sameWords(readLine) === sameWords(plain);
-    // Step 2 as this page holds it has no paths, though more may have come or can be asked for: the copy the account keeps says which.
-    const unfinished = heldAlready && savedIdRef.current !== null && start.phase === "NONE"
-      && (restored !== null || start.noneReason === "TRANSPORT" || start.noneReason === "DEADLINE" || start.noneReason === "DRAINING");
+    // Step 2 as this page holds it has no paths, though more may have come or can be asked for: the copy the account keeps says which. So
+    // too while the page only hears a reading: this press asks for it, and it goes at a person's own pace from here on.
+    const unfinished = heldAlready && savedIdRef.current !== null && (start.onlyHears?.() === true || (start.phase === "NONE"
+      && (restored !== null || start.noneReason === "TRANSPORT" || start.noneReason === "DEADLINE" || start.noneReason === "DRAINING")));
     let sameButCapitals = false;
     if (!heldAlready || unfinished) {
       const found = await keptQuestionOf(plain, unfinished);

@@ -3,7 +3,7 @@
  * the first that is not answered. Beside a whole pass and the real gate program: start-step-real-gate.test.ts.
  */
 import { describe, expect, it } from "vitest";
-import { GATE_READING_SETTLES_MS, createStartGates } from "../../apps/api/src/start-step/gates.js";
+import { GATE_READING, GATE_TRIES, createStartGates } from "../../apps/api/src/start-step/gates.js";
 
 const HAIKU = "claude-haiku-5-5";
 const GLM = "zai-org/GLM-5.3-Flash";
@@ -24,10 +24,11 @@ function world(states: Partial<Record<"anthropic" | "deepinfra", State | "SILENT
     if (is === "SILENT") throw new Error("PREVIEW_GATE_UNREACHABLE");
     return { provider: is.provider ?? gate, state: is.state ?? "active", windowOpen: is.windowOpen ?? true, counts: { unsent_streak: is.count ?? 0 } } as never;
   } });
+  const clock = { ms: 1_000_000 };
   const gates = createStartGates({ anthropic: port("anthropic"), deepinfra: port("deepinfra") },
-    (ms) => { pauses.push(ms); return new Promise((resolve) => { letOn.push(resolve); }); });
+    (ms) => { pauses.push(ms); return new Promise((resolve) => { letOn.push(resolve); }); }, () => clock.ms);
   const settle = async () => { for (let round = 0; round < 20; round += 1) { for (const go of letOn.splice(0)) go(); await Promise.resolve(); } };
-  return { gates, slow, now, reads, pauses, letOn, settle };
+  return { gates, clock, slow, now, reads, pauses, letOn, settle };
 }
 /** One call held open until `end`. */
 function call(pass: ReturnType<ReturnType<typeof createStartGates>["pass"]>, model: string, over: Partial<{ queue: boolean; wanted(): boolean }> = {}) {
@@ -99,8 +100,8 @@ describe("the gates before a call the server makes by itself", () => {
     first.end(true);
     await turns();
     expect(second.seen.sent).toBe(false);
-    expect(w.pauses).toEqual([GATE_READING_SETTLES_MS]);
-    expect(GATE_READING_SETTLES_MS).toBeGreaterThan(1_000);
+    expect(w.pauses).toEqual([GATE_READING.settlesMs]);
+    expect(GATE_READING.settlesMs).toBeGreaterThan(1_000);
     const waits = call(pass, GLM, { queue: false });
     await w.settle();
     expect(second.seen.sent).toBe(true);
@@ -162,6 +163,77 @@ describe("the gates before a call the server makes by itself", () => {
       expect(w.reads).toHaveLength(2);
       expect(pass.over()).toBe(count > 0);
     }
+  });
+
+  it("a gate that counted one call gets one of ours as a try, an hour after it was found so or after our own last one; answered, the pass goes on", async () => {
+    expect(GATE_TRIES.afterMs).toEqual([60 * 60_000]);
+    const HOUR = GATE_TRIES.afterMs[0]!;
+    const w = world({ deepinfra: { count: 1 } });
+    const found = async () => w.gates.pass().ready([GLM]);
+    expect(await found()).toBe(false);
+    w.clock.ms += HOUR - 1;
+    expect(await found()).toBe(false);
+    w.clock.ms += 1;
+    expect(await found()).toBe(true);
+    // One, though two wait: not answered, it is the pass's last, and the next hour begins at its end.
+    const pass = w.gates.pass();
+    const [first, second] = [call(pass, GLM), call(pass, QWEN)];
+    await turns();
+    expect([first.seen.sent, second.seen.sent]).toEqual([true, false]);
+    w.clock.ms += HOUR;
+    first.end(false);
+    await turns();
+    await w.settle();
+    await second.done;
+    expect([second.seen.sent, pass.over()]).toEqual([false, true]);
+    expect(await found()).toBe(false);
+    w.clock.ms += HOUR - 1;
+    expect(await found()).toBe(false);
+    w.clock.ms += 1;
+    const again = w.gates.pass();
+    const [third, fourth] = [call(again, GLM), call(again, QWEN)];
+    await turns();
+    expect(third.seen.sent).toBe(true);
+    w.now.deepinfra = {};
+    third.end(true);
+    await turns();
+    await w.settle();
+    expect(fourth.seen.sent).toBe(true);
+    fourth.end(true);
+    await fourth.done;
+    await w.settle();
+    // Counting again later: another hour from when it is found.
+    expect(await found()).toBe(true);
+    w.clock.ms += 5 * HOUR;
+    w.now.deepinfra = { count: 1 };
+    expect(await found()).toBe(false);
+  });
+
+  it("a gate that counted two or more, or that is stopped, gets no try, however long it was left alone", async () => {
+    for (const shut of [{ count: 2 }, { count: 3 }, { count: 4 }, { count: 1, state: "halted" }, { count: 1, windowOpen: false }]) {
+      const w = world({ deepinfra: shut });
+      for (let hour = 0; hour < 30; hour += 1) {
+        expect(await w.gates.pass().ready([GLM])).toBe(false);
+        w.clock.ms += 60 * 60_000;
+      }
+    }
+  });
+
+  it("a pass whose turn is over sends nothing more, also a call whose gate was being asked", async () => {
+    const w = world();
+    let mine = true;
+    const pass = w.gates.pass(() => mine);
+    let answers!: () => void;
+    w.slow.anthropic = new Promise((resolve) => { answers = resolve; });
+    const asking = call(pass, HAIKU);
+    await turns();
+    mine = false;
+    answers();
+    await turns();
+    const later = call(pass, GLM);
+    await Promise.all([asking.done, later.done]);
+    expect([asking.seen, later.seen]).toEqual([{ sent: false, how: "HELD" }, { sent: false, how: "HELD" }]);
+    expect([pass.over(), await pass.ready([GLM])]).toEqual([true, false]);
   });
 
   it("a call no longer wanted when its turn comes is not sent, and the gate is free for the next", async () => {

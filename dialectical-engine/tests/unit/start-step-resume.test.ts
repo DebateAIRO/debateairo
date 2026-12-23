@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { STOPPED_READING, SavedQuestionUnwritableError, type StoppedReading } from "../../apps/api/src/saved-questions/service.js";
 import { createStartGates } from "../../apps/api/src/start-step/gates.js";
-import { CANNOT_WRITE, LOOK_FOR_OTHERS, PASS_BEGINS_FOR_MS, createStartResume, type StartResumeDeps } from "../../apps/api/src/start-step/resume.js";
+import { CANNOT_WRITE, LOOK_FOR_OTHERS, ONE_PASS, createStartResume, type StartResumeDeps } from "../../apps/api/src/start-step/resume.js";
 import type { StartResumed } from "../../apps/api/src/start-step/step.js";
 
 const BINDING = { ownerScope: "scope", planKey: "premium", settingsVersion: 30 } as never;
@@ -42,6 +42,7 @@ function world(over: Partial<StartResumeDeps> = {}, due: readonly StoppedReading
       return end;
     } },
     gates: createStartGates({ anthropic: port("anthropic"), deepinfra: port("deepinfra") }, async () => undefined),
+    oneAtATime: async (pass) => pass(() => true),
     clarify: async (_ownerRef, line) => { clarified.push(line); return { source: "NONE" }; },
     keeping: { finish: async () => undefined, keeperFor: (...given) => { keepers.push(given.at(-1)); return {} as never; } },
     clock: () => new Date(state.now), report: (line) => { reported.push(line); }, ...over
@@ -60,6 +61,23 @@ describe("the passes over the readings that stopped before their end", () => {
     expect(w.clarified).toEqual(["line of q1"]);
     expect([...w.ended].sort()).toEqual(["q1 OVER", "q2 OVER", "q3 OVER"]);
     expect(w.reported).toEqual([{ event: "api.start_step.resumed", readings: 3 }]);
+  });
+
+  it("another server makes the pass: nothing is asked and nothing opened here; with no reading that stopped, the turn is not even asked for", async () => {
+    let turns = 0;
+    const w = world({ oneAtATime: async () => { turns += 1; return null; } });
+    expect(await w.pass()).toBe(0);
+    expect([turns, w.asked, w.ended, w.reported]).toEqual([1, [], [], []]);
+    const none = world({ oneAtATime: async () => { turns += 1; return null; } }, []);
+    await none.pass();
+    expect(turns).toBe(1);
+  });
+
+  it("the turn lost in the middle: no further question is begun, and none after it is asked about", async () => {
+    let mine = true;
+    const w = world({ oneAtATime: async (pass) => pass(() => mine) }, readings(3), () => { mine = false; return "DONE"; });
+    expect(await w.pass()).toBe(1);
+    expect(w.resumed).toHaveLength(1);
   });
 
   it("the account, the consent, the plan, the gates and the allowance are asked before a copy is opened, and any of them says no for it", async () => {
@@ -117,7 +135,7 @@ describe("the passes over the readings that stopped before their end", () => {
   it("one after another, and none is begun once the pass has run for a minute: the next pass goes on with them", async () => {
     const w = world({}, readings(5), () => { w.state.now += 25_000; return "DONE"; });
     expect(await w.pass()).toBe(3);
-    expect(PASS_BEGINS_FOR_MS).toBe(MINUTE);
+    expect(ONE_PASS.beginsForMs).toBe(MINUTE);
     expect(w.resumed).toEqual(["ana: line of q0", "ana: line of q1", "ana: line of q2"]);
   });
 

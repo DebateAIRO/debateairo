@@ -421,6 +421,27 @@ describe("a restart of the server in the middle of a reading", () => {
     expect(after.check).toEqual((before as unknown as { check: unknown }).check);
   });
 
+  it("the person's own Next while the server still finishes it: the lists not asked for yet go out beside the one that is, and every path comes, none asked for twice", async () => {
+    await stoppedAfter(2);
+    server.hold("LIST");
+    later(4 * 60_000);
+    const pass = server.resumeTick();
+    await until("the first of the three to be asked for", () => server.asked("LIST") === 6);
+    await mount();
+    await until("step 2 again", onStepTwo);
+    await quiet();
+    expect(server.asked("LIST")).toBe(6);
+    await nextAgain();
+    await until("the other two beside it", () => server.asked("LIST") === 8);
+    expect(await pass).toBe(1);
+    server.letGo("LIST");
+    await until("the paths", () => paths() === 5);
+    await quiet();
+    expect(bought()).toEqual({ ...ONE_READING, LIST: 5 + 3 });
+    later(4 * 60_000);
+    expect(await server.resumeTick()).toBe(0);
+  });
+
   it("one resume for a reading, not a loop: a second restart leaves the rest to the person's own Next, which asks only for it", async () => {
     await stoppedAfter(2);
     server.hold("LIST");
@@ -543,7 +564,7 @@ describe("which kept questions the server opens by itself, with nobody there", (
   /** Somebody's ordinary call answered: the gates' counts are back at zero. */
   const answeredSomebody = (): void => { server.counts.anthropic = 0; server.counts.deepinfra = 0; };
 
-  it("no AI to be reached: one call, and nothing more while its gate counts it, nothing spent; then the four that were missing, and never more", async () => {
+  it("no AI to be reached: one call, and nothing more for an hour, nothing spent; then one try, which is answered, and the four that were missing, and never more", async () => {
     await stoppedAfter(2);
     for (const kind of ["ANGLES", "LIST", "MERGE", "CLARIFY"] as const) server.outOfReach.add(kind);
     expect(await passes(17)).toBe(1);
@@ -552,10 +573,10 @@ describe("which kept questions the server opens by itself, with nobody there", (
     expect((await copies())[0]!.doc.reading.late_lists).toHaveLength(2);
     server.outOfReach.clear();
     const opened = server.opens.length;
-    expect(await passes(60)).toBe(0);
+    expect(await passes(40)).toBe(0);
     expect([server.opens.length, server.unanswered()]).toEqual([opened, 1]);
-    answeredSomebody();
-    expect(await passes(3)).toBe(1);
+    // Nobody is on the site, so nobody's answer clears the count.
+    expect(await passes(20)).toBe(1);
     await quiet();
     expect(bought()).toEqual({ ...ONE_READING, LIST: 5 + 3 });
     expect((await copies())[0]!.doc.reading.menu).not.toBeNull();

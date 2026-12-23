@@ -186,11 +186,12 @@ export type StartListsResult = Readonly<{
  * signal returns at once with what is in, and nothing more is asked or told (`onSeatDone`, `onList`, `onCut`); it is never passed to the
  * calls already asked. More than nine seats is refused (START_SEATS_INVALID) before any call, the planner's included. `have`: the lists of
  * this same reading that were written before (a restart came in between); they are in from the start, their writers are not asked again,
- * and with `ended` no other is asked either.
+ * nor are those of `failed` (their answer was paid and could not be used), and with `ended` no other is asked either. `capped` false: the
+ * run has no end of its own; every list it asked for is waited for, as long as its own call takes.
  */
 export async function mapRunStartLists(run: Readonly<{ questionLine: string; languageName: string; languageTag: string; readingLevel: ReadingLevel | null;
   seats: readonly MapSeat[]; planner: MapSeat; caller: MapCaller; clock?: StartClock; signal: AbortSignal; cut: "STREAM" | "WAIT_ALL";
-  planned?: Promise<StartPlanned>; have?: Readonly<{ lists: readonly StartList[]; ended: boolean }>;
+  planned?: Promise<StartPlanned>; have?: Readonly<{ lists: readonly StartList[]; ended: boolean; failed?: readonly number[] }>; capped?: boolean;
   onSeatDone(answered: number, of: number): void; onList(list: StartList, late: boolean): void;
   onCut(listsIn: number): void }>): Promise<StartListsResult> {
   if (run.seats.length > L.listsMax) throw new TypedDomainError("START_SEATS_INVALID", "START_SEATS_INVALID: at most nine list writers");
@@ -229,7 +230,8 @@ export async function mapRunStartLists(run: Readonly<{ questionLine: string; lan
   const ctx = startContextOf(run);
   const deal = startDealAngles(angles, run.seats);
   const have = run.have?.lists ?? [];
-  const toWrite = run.have?.ended === true && have.length > 0 ? [] : deal.lists.filter((one) => have.every((list) => list.list_no !== one.listNo));
+  const notAgain = new Set([...have.map((list) => list.list_no), ...(run.have?.ended === true ? [] : run.have?.failed ?? [])]);
+  const toWrite = run.have?.ended === true && have.length > 0 ? [] : deal.lists.filter((one) => !notAgain.has(one.listNo));
   for (const angle of deal.dropped) notes.push(Object.freeze({ note: "LIST_DROPPED" as const, step: "START_LIST" as const, detail: `angle:${angle.angleId}` }));
 
   type Ended = Readonly<{ assignment: StartListAssignment; record: MapCallRecord; list: StartList | null }>;
@@ -251,7 +253,8 @@ export async function mapRunStartLists(run: Readonly<{ questionLine: string; lan
 
   const of = have.length + toWrite.length;
   const sinceStart = (ms: number): number => Math.max(0, startedAt + ms - clock.now());
-  const capped = clock.sleep(sinceStart(START_STEP_TIMING.listsHardCapMs), waits.signal).then(() => "CAP" as const);
+  const capped = run.capped === false ? null
+    : clock.sleep(sinceStart(START_STEP_TIMING.listsHardCapMs), waits.signal).then(() => "CAP" as const);
   let cutTime: Promise<"CUT_TIME"> | null = run.cut === "STREAM"
     ? clock.sleep(sinceStart(START_STEP_TIMING.cutAtMs), waits.signal).then(() => "CUT_TIME" as const) : null;
   let cutTimePassed = false;
@@ -290,7 +293,7 @@ export async function mapRunStartLists(run: Readonly<{ questionLine: string; lan
       continue;
     }
     const next = new Promise<"ENDED">((resolve) => { wake = () => { resolve("ENDED"); }; });
-    const event = await Promise.race([next, capped, aborted, ...(cutTime === null ? [] : [cutTime])]);
+    const event = await Promise.race([next, aborted, ...(capped === null ? [] : [capped]), ...(cutTime === null ? [] : [cutTime])]);
     if (event === "ABORTED" || run.signal.aborted) return result();
     if (event === "CAP") break;
     if (event === "CUT_TIME") {

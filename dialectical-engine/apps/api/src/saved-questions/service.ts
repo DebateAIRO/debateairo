@@ -228,8 +228,9 @@ function finishedReading(key: StartStepKey, ownerScope: string, reading: SavedQu
   const unfinished = reading.menu !== null ? undefined : {
     angles: finished.angles.length === 0 ? before?.angles ?? []
       : finished.angles.map((angle) => ({ angle_id: angle.angleId, kind: angle.kind, label: angle.label, focus: angle.focus })),
-    lists_ended: finished.ended, at: now.toISOString() };
+    lists_ended: finished.ended, ...(finished.failed.length === 0 ? {} : { lists_failed: [...finished.failed] }), at: now.toISOString() };
   const further = unfinished !== undefined && (before === undefined || unfinished.lists_ended !== before.lists_ended
+    || (unfinished.lists_failed ?? []).join() !== (before.lists_failed ?? []).join()
     || (unfinished.angles.length > 0 && before.angles.length === 0) || now.getTime() - Date.parse(before.at) >= HEARD_AGAIN_MS);
   if (finished.lists.length === 0) {
     if (finished.noneReason !== null && reading.end === "LEFT_EARLY" && reading.menu === null && reading.late_lists.length === 0) {
@@ -481,7 +482,8 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
           }
           const angles = (reading.unfinished?.angles ?? []).map((angle): MapAngle => ({ angleId: angle.angle_id, kind: angle.kind, label: angle.label, focus: angle.focus }));
           return Object.freeze({ checkRef: reading.check.ref, menu: reading.menu !== null, angles: angles.length === 0 ? null : angles,
-            lists: reading.menu === null ? reading.late_lists : [], ended: reading.unfinished?.lists_ended ?? false, answers: answersOf(held.raw.page) });
+            lists: reading.menu === null ? reading.late_lists : [], ended: reading.unfinished?.lists_ended ?? false,
+            failed: reading.unfinished?.lists_failed ?? [], answers: answersOf(held.raw.page) });
         }
       } catch {
         deps.report("api.saved_question.kept_reading_failed");

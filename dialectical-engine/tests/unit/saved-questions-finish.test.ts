@@ -48,7 +48,7 @@ async function world() {
       },
       read: async (id: string) => (await service.read(who, id, gate))!,
       lists: (nos: readonly number[], tryRef = TRY): SavedQuestionFinished => ({ kind: "LISTS", readLine: SAVED_Q, readingLevel: "plain", checkRef: signs.check({ tryRef }),
-        lists: nos.map((no) => signs.late(no)), angles: [], ended: true, noneReason: null })
+        lists: nos.map((no) => signs.late(no)), angles: [], failed: [], ended: true, noneReason: null })
     };
   };
   return { store, keys, opens, service, other, reported, person };
@@ -121,6 +121,21 @@ describe("the lists the AIs finished", () => {
     expect(read.revision).toBe(3);
     expect((read.doc as SavedQuestionDoc).page.width).toBe(3);
     expect(readingOf(read).late_lists).toHaveLength(1);
+  });
+
+  it("which lists were paid and could not be used is kept beside those that came, and told to the reading that goes on; gone with the paths", async () => {
+    const w = await world();
+    const ana = await w.person();
+    const id = await ana.keep();
+    const some = { ...ana.lists([1]), angles: ANGLES, ended: false } as SavedQuestionFinished;
+    const asked = { readLine: SAVED_Q, readingLevel: "plain" };
+    expect(await w.service.finish(ana.who, ana.binding, some)).toBe("KEPT");
+    expect(await w.service.keptReading(ana.who, ana.binding, asked)).toMatchObject({ failed: [], ended: false });
+    // Nothing else is new: that alone is worth keeping.
+    expect(await w.service.finish(ana.who, ana.binding, { ...some, failed: [2, 4] } as SavedQuestionFinished)).toBe("KEPT");
+    expect(await w.service.keptReading(ana.who, ana.binding, asked)).toMatchObject({ failed: [2, 4], ended: false });
+    expect(readingOf(await ana.read(id)).late_lists).toHaveLength(1);
+    expect(await w.service.finish(ana.who, ana.binding, { ...some, failed: [2, 4] } as SavedQuestionFinished)).toBe("NOTHING");
   });
 
   it("none came: the copy says why, and only while it has nothing else", async () => {
