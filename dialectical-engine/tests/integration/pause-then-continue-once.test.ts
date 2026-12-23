@@ -243,6 +243,66 @@ it("an answer that lands after Continue is used, and until it lands nobody else 
   expect(run.kept.boughtTwice).toEqual([]);
 }, 900_000);
 
+it("a debate that another runner takes up after Continue: it finds every answer on record, and buys none again", async () => {
+  const slow = (request: GateRequest) => request.kind === "PROBE" ? 0 : 3_000;
+  const options = optionsOf("pause-elsewhere", { extra: ONE_COMPANY }, { money: hostedMoney(wallAt(7)), delayMs: slow });
+  const { debate } = await admittedPathsRun(harness, database.pool, options);
+  const first = await composedPathsRunner(harness, debate, options);
+  const second = await composedPathsRunner(harness, debate, { ...options, money: hostedMoney(() => false), delayMs: spread() });
+  const work = new WorkItemRepository(database.pool);
+  const store = new PostgresDigModelRunnerRepository(database.pool);
+  // The first runner's task ends with its paused copy, as a runner that is being replaced: the work item is then anybody's.
+  const task = new AbortController();
+  const paused = first.composed.runner.executeWorkItem(debate.workItemId, { executionLimitMs: 3_600_000, signal: task.signal });
+  for (const until = Date.now() + 120_000; (await store.readPause(debate.runId))?.state !== "PAUSED";) {
+    if (Date.now() > until) throw new Error("test: never paused");
+    await sleep(5);
+  }
+  await sleep(500);
+  task.abort();
+  expect(first.gates.arrivals.filter((arrival) => arrival.kind !== "PROBE" && arrival.answeredAt === null).length).toBeGreaterThan(0);
+  expect(await continuePausedRun({ ownerRef: owner!.ownerRef, runId: debate.runId, now: new Date() }, new PostgresDigModelRepository(database.pool),
+    { monthHasRoom: async () => true })).toEqual({ kind: "CONTINUING" });
+  for (const until = Date.now() + 60_000; (await work.claimableWorkItemOfRun(debate.runId)) === null;) {
+    if (Date.now() > until) throw new Error("test: never claimable");
+    await sleep(20);
+  }
+  expect(await second.composed.runner.executeWorkItem(debate.workItemId)).toMatchObject({ kind: "COMPLETED" });
+  expect(await paused).toEqual({ kind: "MONTH_PAUSED" });
+  expect((await kept(debate, second.gates)).boughtTwice).toEqual([]);
+}, 900_000);
+
+it("a call that reaches its admission only once the debate was continued leaves once, and its answer is used", async () => {
+  // One call already in its place in the line is held before its admission until after Continue, as a check that reads its gate first.
+  const site = new AsyncLocalStorage<string>();
+  const sends: string[] = [];
+  let held: string | null = null;
+  let admitted = 0;
+  const base = hostedMoney(wallAt(16));
+  const store = new PostgresDigModelRunnerRepository(database.pool);
+  const money: PreviewRunnerMoney = { ...base, buildCostEnvelopeSeam: (providerRef: string) => (runId, phase, sharedWall) => {
+    const seam = base.buildCostEnvelopeSeam(providerRef)(runId, phase, sharedWall);
+    return { ...seam, assertCallAllowed: async (projection: Parameters<typeof seam.assertCallAllowed>[0]) => {
+      if (phase === "BODY" && sharedWall !== "EXEMPT" && (admitted += 1) === 14) {
+        held = site.getStore() ?? null;
+        for (let seen = false, until = Date.now() + 60_000; Date.now() < until; await sleep(20)) {
+          const now = (await store.readPause(runId))?.state;
+          if (now === "PAUSED") seen = true; else if (seen) break;
+        }
+      }
+      return seam.assertCallAllowed(projection);
+    } };
+  } };
+  const run = await pausedThenContinued("pause-late-admission", {}, 0, 3_000, { money,
+    reword: (request) => { site.enterWith(request.callSiteKey); sends.push(request.callSiteKey); return request; } });
+  expect(held).not.toBeNull();
+  // The paused copy still held the debate at Continue, for this call; it left once, and the copy that went on did not send it again.
+  expect(run.woken).toBe(0);
+  expect(run.ends).toEqual(["COMPLETED"]);
+  expect(sends.filter((key) => key === held)).toHaveLength(1);
+  expect(run.kept.boughtTwice).toEqual([]);
+}, 900_000);
+
 it("a debate that met its time limit with calls on their way, taken up at once by the same runner: every call is bought once", async () => {
   const whole = await unbroken("limit-whole");
   const task = new AbortController();
