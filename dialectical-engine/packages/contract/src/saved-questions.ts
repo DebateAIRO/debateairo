@@ -209,6 +209,10 @@ export function personHalfOf(page: SavedQuestionDoc["page"]): SavedQuestionDoc["
  * (835a6d892) holds a reading to its own members and would refuse the whole question over these, so the account STORES them in the page's
  * half, as `kept_by_server`, where that release reads over what it does not know. Only the stored text has it: they are part of the reading
  * everywhere else, a page is sent them there, and `kept_by_server` from a page is never taken (savedQuestionFromPage).
+ *
+ * ACCEPTED KNOWINGLY: reading it from storage trusts it. The release before stores a page's half as it was sent, so after a way back to it a
+ * hand-made request could plant a `kept_by_server` that this release then reads. It reaches only the sender's own question, and that still
+ * needs a check this server validly signed for them. To tell it apart would take a server's mark on it, a mechanism of its own.
  */
 const KeptByServerSchema = z.object({ unfinished: SavedQuestionUnfinishedSchema.optional(), asked_for: SavedQuestionAskedForSchema.optional() }).strict();
 /** A kept question as the account stores it; as it is where the server keeps nothing of its own in it. */
