@@ -80,7 +80,10 @@ overrides:
   # 2026-12-23: GHSA-6746-99mh-37fc (axios >=1.7.6 <1.21.0, an uncaught exception in the fetch adapter's
   # signal cleanup, through the Hatchet SDK) turned pnpm audit red. The floor rises to 1.21.1, published
   # 2026-11-09: cooldown satisfied, no exclusion.
-  'axios@>=1.0.0 <1.21.1': '1.21.1'
+  # 2026-12-23, later the same day: GHSA-26pv-57r2-4g6r (axios >=1.0.0 <1.22.0, a request that an absolute address
+  # can send away from a slash-only base address, through the Hatchet SDK) turned pnpm audit red again. The
+  # floor rises to 1.22.0, published 2026-12-02: cooldown satisfied, no exclusion.
+  'axios@>=1.0.0 <1.22.0': '1.22.0'
   '@grpc/grpc-js@>=1.14.0 <1.14.5': '1.14.5'
   'fast-uri@<3.1.9': '3.1.9'
   'fast-uri@>=4.0.0 <4.2.3': '4.2.3'
