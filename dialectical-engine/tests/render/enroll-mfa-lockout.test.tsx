@@ -3,7 +3,7 @@
 // after MFA set-up, before they are sent on; with codes or a passkey they are sent on at once.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 const state = vi.hoisted(() => ({ assign: vi.fn(), authMethods: vi.fn() }));
 vi.mock('@/lib/i18n/I18nProvider', () => ({ useChromeI18n: () => ({ locale: 'en', catalog: {} }) }));
 vi.mock('@/lib/mfaEnrollment', () => ({ takeFragmentToken: () => 't'.repeat(43), verifyMfaEmail: async () => undefined, verifyMfaEmailWithPassword: async () => undefined, MfaEnrollmentHttpError: class extends Error {} }));
@@ -17,10 +17,14 @@ vi.mock('@debateai/kernel', async (original) => ({ ...await original<typeof impo
 vi.mock('@/components/auth/TurnstileChallenge', async () => { const { useEffect } = await import('react'); return { TurnstileChallenge: ({ onToken }: { onToken: (token: string) => void }) => { useEffect(() => onToken('proof'), []); return null; } }; });
 import EnrollMfaPage from '../../apps/ui/app/enroll-mfa/page';
 import { SocialCompleteFlow } from '../../apps/ui/components/auth/SocialCompleteFlow';
+import { loadClientLegalDocument } from '../../apps/ui/components/consent/useLegalDocument';
 
 const TITLE = "Don't get locked out";
 const totp = (codes: number) => ({ methods: [{ factor_id: '11111111-1111-4111-8111-111111111111', type: 'totp', label: null, created_at: '2026-10-01T10:00:00Z', last_used_at: null, removable: false }], recovery_codes_remaining: codes, available_step_up_methods: ['password_totp'], step_up_providers: [] });
 let root: Root;
+// The sign-up sends nothing before it knows the two documents a person accepts. No layout serves their summaries here, so the form
+// fetches the texts: they are there before the first test, or a submit could come before them.
+beforeAll(async () => { await Promise.all([loadClientLegalDocument('en', 'privacy'), loadClientLegalDocument('en', 'terms')]); });
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   document.body.innerHTML = '<div id="root"></div>'; root = createRoot(document.getElementById('root')!);
