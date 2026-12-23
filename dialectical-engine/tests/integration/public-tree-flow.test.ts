@@ -739,6 +739,8 @@ describe("a stranger's dig on a public debate", () => {
     expect(main.history.slice(0, before).every((version) => version.one_company === undefined)).toBe(true);
     expect(main.history.slice(before).every((version) => version.one_company === true)).toBe(true);
     expect(main.current).toMatchObject({ one_company: true });
+    // Whose dig wrote each version (the real query): the owner's own.
+    expect([main.current, ...main.history].map((version) => version!.dug_by)).toEqual(Array(main.history.length + 1).fill("OWNER"));
   });
 
   // A visitor's dig on the owner's public page writes versions of the owner's main answer too, though the owner's request cannot see the
@@ -765,6 +767,9 @@ describe("a stranger's dig on a public debate", () => {
       expect(main.current, String(outside)).toMatchObject({ one_company: true });
       expect(JSON.stringify(read)).not.toContain(dansDig);
       expect(JSON.stringify(read)).not.toContain(evesDig);
+      // Whose dig wrote each version: two visitors', and neither is named.
+      expect([main.current, ...main.history].map((version) => version!.dug_by), String(outside)).toEqual(Array(main.history.length + 1).fill("VISITOR"));
+      for (const visitor of [dan, eve]) expect(JSON.stringify(read)).not.toContain(visitor.ownerRef);
     }
     // Outside a request (the report mail's path) the reader's login sees every run, so the first read's owner key is what sends the
     // visitors' runs to the second read: one more statement, naming exactly the versions' runs that are not Ana's, and answering only
@@ -790,6 +795,19 @@ describe("a stranger's dig on a public debate", () => {
     // The page says the same of its copy, and the public list's row says it of the answer the page shows now, from that same read.
     expect((await page(debate.ref)).main_answer_update).toMatchObject({ one_company: true });
     expect((await application().list(100, 0)).items.find((item) => item.public_ref === debate.ref)).toMatchObject({ main_answer_one_company: true });
+    // The owner digs too, and then Dan's account goes: each version says whose it was, and Dan's says nothing.
+    await ownDig(ana, debate.root, debate.position, vendors());
+    const seqs = (await database.pool.query<{ answer_seq: number; trigger_run_id: string }>("SELECT answer_seq, trigger_run_id FROM identity.main_answer_update WHERE run_id=$1", [debate.root])).rows;
+    const wroteOf = (seq: number) => seqs.find((row) => row.answer_seq === seq)!.trigger_run_id;
+    const saysOf = (gone: boolean) => (run: string) => (run === evesDig ? "VISITOR" : run === dansDig ? gone ? undefined : "VISITOR" : "OWNER");
+    const said = async (outside: boolean) => (await ownersAnswer(ana, debate.root, outside)).main_answer!.history.map((version) => [version.version, version.dug_by]);
+    const expected = (gone: boolean) => [...seqs].map((row) => row.answer_seq).sort((a, b) => a - b).map((seq) => [seq, saysOf(gone)(wroteOf(seq))]);
+    for (const outside of [false, true]) expect(await said(outside), String(outside)).toEqual(expected(false));
+    expect(expected(false).map(([, who]) => who)).toEqual(expect.arrayContaining(["OWNER", "VISITOR"]));
+    await seeded([["INSERT INTO serve.private_run_erasure_tombstone (run_id,completed_at,destroyed_key_count,already_absent_key_count) VALUES ($1,clock_timestamp(),1,0)", [dansDig]]]);
+    for (const forget of ["forget_erased_debate_public", "forget_erased_debate_tree_updates", "forget_erased_debate_public_tree"]) await erasure.query(`SELECT identity.${forget}($1)`, [dansDig]);
+    await database.pool.query('DELETE FROM identity."user" WHERE user_id=$1', [dan.userId]);
+    for (const outside of [false, true]) expect(await said(outside), `gone ${String(outside)}`).toEqual(expected(true));
   });
 
   it("0260: a dig's own rewrite whose checker could never be asked is served marked; the one check still reads it, and the page shows it with the line", async () => {
