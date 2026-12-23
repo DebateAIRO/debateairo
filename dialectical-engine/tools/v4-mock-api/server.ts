@@ -23,7 +23,7 @@ import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
-  askedEndGameOf, createSeed, END_GAME_FAILED, END_GAME_SCENES, endGameAnswerPart, endGameFailedRunPart, RESULT_SCENES, resultSceneInvestigation,
+  askedEndGameOf, createSeed, END_GAME_FAILED, END_GAME_SCENES, endGameAnswerPart, endGameFailedRunPart, endGameSceneInvestigation,
   SEED_NODE_IDS, STORY_CHANGE_TEXT, type StoryStatus
 } from "./seed.js";
 import {
@@ -635,16 +635,6 @@ settledRun({
   runRef: ARABIC_RUN.runRef, answerId: ARABIC_RUN.answerId, seq: 40, web: "PAID", question: ARABIC_RUN.question,
   askedAt: Date.parse("2026-10-30T09:00:00.000Z"), settleAt: Date.parse("2026-10-30T09:20:00.000Z"), storyReadyAt: 0
 }).language = Object.freeze({ tag: "ar", name: "Arabic" });
-// Intent first, part 3b (seed.ts RESULT_SCENES): the debates that asked to be given a thing and carry the older `result`, which the report
-// page, its PDF and the public page still draw: a paid recipe, a Free health plan (the warning, no pages) and a Hebrew recipe.
-for (const scene of RESULT_SCENES) {
-  const run = settledRun({
-    runRef: scene.runRef, answerId: scene.answerId, seq: scene.seq, web: scene.web, question: scene.question,
-    askedAt: Date.parse(scene.askedAt), settleAt: Date.parse(scene.settledAt), storyReadyAt: 0
-  });
-  run.answer.result = structuredClone(scene.result);
-  if (scene.language !== null) run.language = Object.freeze({ ...scene.language });
-}
 // The end game (end-game-seed.ts): the debates whose answer is the thing the person asked for, and one whose answer could not be written.
 for (const scene of END_GAME_SCENES) {
   const run = settledRun({
@@ -879,14 +869,11 @@ openInvestigation(RUN_RUNNING);
 openInvestigation(RUN_WAITING);
 openInvestigation(RUN_PAUSED);
 openInvestigation(ARABIC_RUN.runRef, [{ report_version: 1, closed_at: "2026-10-30T10:00:00.000Z", report: "READY", answer_id: ARABIC_RUN.answerId }], "CLOSED");
-// Part 3b, Task 3: the recipe and the Hebrew loaf have their report, its one version frozen with the result (investigationReports), so the
-// report page and its PDF print it; the Free plan's investigation stays open.
-for (const scene of RESULT_SCENES) {
-  const opened = resultSceneInvestigation(scene);
-  openInvestigation(scene.runRef, opened.closings.map((closing) => ({ ...closing })), opened.state);
-}
+// The end game's recipe and Hebrew loaf have their report, whose version carries the thing (investigationReports), so the report page and
+// its PDF open with it; the other two investigations stay open.
 for (const scene of END_GAME_SCENES) {
-  openInvestigation(scene.runRef);
+  const opened = endGameSceneInvestigation(scene);
+  openInvestigation(scene.runRef, opened.closings.map((closing) => ({ ...closing })), opened.state);
   if (scene.dug !== null) {
     linkDig(scene.runRef, { child_run_id: scene.dug.digRunId, places: [`path:${scene.dug.path_id}`], mode: "quick" }, Date.parse(scene.dug.askedAt));
   }
@@ -1549,9 +1536,9 @@ function mayPublish(run: MockRun): boolean {
 /** GET /v1/runs/{id}/investigation as the website reads it (R22 W5-1): each closing as a report version, the current one the newest finished. */
 function investigationReports(investigation: Investigation) {
   const root = runs.get(investigation.root_run_id);
-  // Intent first, part 3b: a debate that built a result has it frozen in each report version written over it (rewrite-seed.ts).
+  // Each version carries the answer's end game, or else its advice line, as the API puts them on it at the read (rewrite-seed.ts).
   const versions = investigation.closings.map((closing) => servedReportVersion(closing,
-    { free: root?.web === "FREE", arabic: root?.language?.tag === "ar", result: root?.answer?.result }));
+    { free: root?.web === "FREE", arabic: root?.language?.tag === "ar", end_game: root?.answer?.end_game, advice_line: root?.answer?.advice_line }));
   const finished = investigation.closings.filter((closing) => closing.report === "READY").at(-1);
   return {
     investigation_id: investigation.investigation_id, root_run_id: investigation.root_run_id, state: investigation.state, digs: investigation.digs.length,
@@ -2721,8 +2708,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (publicMode === "REPORT_STUCK") return sendJson(req, res, 202, { state: "WRITING", report_version: version }, C.PublicReportAcceptedSchema);
     const written = setTimeout(() => {
       publicReportsWriting.set(debate.public_ref, (publicReportsWriting.get(debate.public_ref) ?? 1) - 1);
-      // Final review C-M5: the version carries the page's result as the page shows it now (none once staff corrected its first copy), frozen.
-      debate.reports = [...(debate.reports ?? []), writtenReport(version, iso(Date.now()), mockReviewed(debate).result)];
+      // The version carries what the page shows now: the thing asked for (the plain texts once staff corrected it), or else the advice line.
+      debate.reports = [...(debate.reports ?? []), writtenReport(version, iso(Date.now()), mockReviewed(debate))];
       // The new report covers the page as it is now.
       delete debate.report_older;
     }, PUBLIC_REPORT_MS);

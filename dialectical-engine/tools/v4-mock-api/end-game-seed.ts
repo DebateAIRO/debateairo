@@ -3,7 +3,7 @@
  * drawing it. Four finished ones (a paid recipe of 31 lines with every mark, a Free health plan with the warning, a Hebrew loaf, a plan
  * rewritten after a dig), one whose answer could not be written though its paths were argued, and the made-up thing a new question gets
  * when Start's answers ask for one. Every text is made up; every page is on an `.example` site. server.ts serves them, check.ts reads
- * them, README.md names each address. The older `result` scenes (seed.ts RESULT_SCENES) stay for the report, the PDF and the public page.
+ * them, README.md names each address. The recipe and the Hebrew loaf have a finished report too, whose version carries the thing.
  */
 import {
   endGamePlainTexts, mainAnswerTrustWordOf, pathIdOf, type AnswerBranches, type AnswerWeb, type EndGame, type EndGameLineState, type RunProjection, type TrustWord
@@ -19,6 +19,8 @@ type SceneDug = Readonly<{ path_id: string; digRunId: string; digAnswerId: strin
 export type EndGameScene = Readonly<{
   key: "RECIPE" | "FREE_HEALTH" | "HEBREW" | "DUG"; runRef: string; answerId: string; seq: number; web: WebCase;
   language: Readonly<{ tag: string; name: string }> | null; question: string; askedAt: string; settledAt: string;
+  /** When its report was written (its one version carries the thing); null: its investigation is open, no report yet. */
+  reportAt: string | null;
   paths: readonly ScenePath[]; endGame: EndGame; dug: SceneDug | null;
 }>;
 
@@ -42,7 +44,7 @@ const RECIPE_PATHS: readonly ScenePath[] = [
 export const END_GAME_SCENES: readonly EndGameScene[] = Object.freeze([
   {
     key: "RECIPE", runRef: "b5000000-0000-4000-8000-000000000011", answerId: "aaaab500-0000-4000-8000-000000000011", seq: 60, web: "PAID", language: null,
-    question: "How do I bake a panettone for a home baking contest?", askedAt: "2026-12-21T18:00:00.000Z", settledAt: "2026-12-21T18:40:00.000Z",
+    question: "How do I bake a panettone for a home baking contest?", askedAt: "2026-12-21T18:00:00.000Z", settledAt: "2026-12-21T18:40:00.000Z", reportAt: "2026-12-21T18:50:00.000Z",
     paths: RECIPE_PATHS, dug: null,
     endGame: {
       asked_for: "a complete recipe you can bake",
@@ -98,7 +100,7 @@ export const END_GAME_SCENES: readonly EndGameScene[] = Object.freeze([
   },
   {
     key: "FREE_HEALTH", runRef: "b5000000-0000-4000-8000-000000000012", answerId: "aaaab500-0000-4000-8000-000000000012", seq: 61, web: "FREE", language: null,
-    question: "How should I start walking to lower my blood pressure?", askedAt: "2026-12-21T19:00:00.000Z", settledAt: "2026-12-21T19:20:00.000Z",
+    question: "How should I start walking to lower my blood pressure?", askedAt: "2026-12-21T19:00:00.000Z", settledAt: "2026-12-21T19:20:00.000Z", reportAt: null,
     paths: [
       { title: "How much", question: "How much walking is enough to begin with?", line: "Start short and add ten minutes every two weeks.",
         summary: "Most plans that lasted began with less than people wanted.", settled: "Weeks 1 and 2: 15 minutes a day\nWeeks 3 and 4: 25 minutes a day" },
@@ -123,7 +125,7 @@ export const END_GAME_SCENES: readonly EndGameScene[] = Object.freeze([
   {
     key: "HEBREW", runRef: "b5000000-0000-4000-8000-000000000013", answerId: "aaaab500-0000-4000-8000-000000000013", seq: 62, web: "PAID",
     language: { tag: "he", name: "Hebrew" },
-    question: "איך אופים לחם מחמצת בבית?", askedAt: "2026-12-21T20:00:00.000Z", settledAt: "2026-12-21T20:25:00.000Z",
+    question: "איך אופים לחם מחמצת בבית?", askedAt: "2026-12-21T20:00:00.000Z", settledAt: "2026-12-21T20:25:00.000Z", reportAt: "2026-12-21T20:35:00.000Z",
     paths: [
       { title: "הבצק", question: "כמה קמח, מים ומחמצת?", line: "בצק לא רטוב מדי קל יותר ללישה.", summary: "הכמות הנמוכה של המים הצליחה בכל פעם.", settled: "קמח: 500 גרם\nמים: 350 גרם" },
       { title: "האפייה", question: "באיזה חום וכמה זמן?", line: "תנור חם מאוד בהתחלה, ואז פחות.", summary: "סיר סגור שומר על האדים.", settled: "אפייה: 45 דקות" }
@@ -147,7 +149,7 @@ export const END_GAME_SCENES: readonly EndGameScene[] = Object.freeze([
   },
   {
     key: "DUG", runRef: "b5000000-0000-4000-8000-000000000014", answerId: "aaaab500-0000-4000-8000-000000000014", seq: 63, web: "PAID", language: null,
-    question: "How do we start a tool library in our street?", askedAt: "2026-12-21T08:00:00.000Z", settledAt: "2026-12-21T08:30:00.000Z",
+    question: "How do we start a tool library in our street?", askedAt: "2026-12-21T08:00:00.000Z", settledAt: "2026-12-21T08:30:00.000Z", reportAt: null,
     paths: [
       { title: "Where the tools stand", question: "Where can the tools be kept so everyone can reach them?", line: "A shared garage works better than a shed.",
         summary: "A garage is dry and somebody is near it.", settled: "Place: a shared garage\nOpen: Saturday mornings" },
@@ -176,6 +178,17 @@ export const END_GAME_SCENES: readonly EndGameScene[] = Object.freeze([
     }
   }
 ] satisfies readonly EndGameScene[]);
+
+/**
+ * How a scene's investigation opens (server.ts): with its report written at `reportAt`, one finished closing over its answer, CLOSED; with
+ * none, OPEN and no closing.
+ */
+export function endGameSceneInvestigation(scene: EndGameScene): Readonly<{
+  state: "OPEN" | "CLOSED"; closings: readonly Readonly<{ report_version: number; closed_at: string; report: "READY"; answer_id: string }>[];
+}> {
+  return scene.reportAt === null ? { state: "OPEN", closings: [] }
+    : { state: "CLOSED", closings: [{ report_version: 1, closed_at: scene.reportAt, report: "READY", answer_id: scene.answerId }] };
+}
 
 /** The debate whose answer could not be written: its paths were argued, and Continue would go on from there. */
 export const END_GAME_FAILED = Object.freeze({

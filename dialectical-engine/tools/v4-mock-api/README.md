@@ -18,8 +18,6 @@ On 4 Nov 2026 (V4 screen review, dig-f1) the first debate gained its main answer
 
 On 6 Nov 2026 (V4 start step, Task 80) it gained the step before Start: the AIs' lists as they come, the merge into the paths list, late ideas, combine and fit, a room read that says How wide and each path count's share, the Free notice lock and the paths read back at Start, usage that moves before Start, and the clarifying questions' new members. See "The step before Start" below.
 
-On 21 Dec 2026 (intent first, part 3b) it gained three finished debates with a result, so the "Your result" block can be seen: see "Debates with a result" below.
-
 On 22 Dec 2026 (the end game, stage 1) it gained the debates whose answer is the very thing the person asked for: see "Debates whose answer is the thing asked for" below.
 
 ## Files
@@ -27,7 +25,7 @@ On 22 Dec 2026 (the end game, stage 1) it gained the debates whose answer is the
 | File | What it is |
 |---|---|
 | `server.ts` | The mock server (plain Node, no extra packages). |
-| `seed.ts` | The seeded English debate (nuclear vs renewables), built from the website's own story sample (`apps/ui/lib/v3/storyFixture.ts`), and the debates with a result (`RESULT_SCENES`, see "Debates with a result" below). |
+| `seed.ts` | The seeded English debate (nuclear vs renewables), built from the website's own story sample (`apps/ui/lib/v3/storyFixture.ts`). |
 | `end-game-seed.ts` | The debates whose answer is the thing asked for (`END_GAME_SCENES`), the one whose answer could not be written (`END_GAME_FAILED`), and the made-up thing a new question gets. See "Debates whose answer is the thing asked for" below. |
 | `web-draft.ts` | The shapes of the web search, dig suggestions and investigations, imported from the contract (W1-6), and how they would be held back from a contract that does not know them. See "Draft fields" below. |
 | `web-seed.ts` | The made-up web pages of the seeded debates (all on `.example` sites; no real article is quoted). |
@@ -147,22 +145,12 @@ When the person asked to be given a thing (a recipe, a plan), that thing is the 
 | `b5000000-0000-4000-8000-000000000011` | **A recipe** of 31 lines and headings: the first 15, then "Show all"; butter still open ("or 200 g"), yeast still open, salt and vanilla not argued, each amount with a `*`; every kind of open point; two things set aside, one not read in full; "Builds on:" two pages. | paid |
 | `b5000000-0000-4000-8000-000000000012` | **A health plan asked on Free**: the warning first, then "Written from the AIs' own knowledge…"; short, so nothing is folded. | Free |
 | `b5000000-0000-4000-8000-000000000013` | **A recipe in Hebrew**, right to left, folded, with its marks in the site's language. | paid |
-| `b5000000-0000-4000-8000-000000000014` | **A plan after a dig**: "Updated after your dig", the earlier answer under it, and a dug path that keeps "Decides:" and no longer says what it settled. | paid |
+| `b5000000-0000-4000-8000-000000000014` | **A plan after a dig**: what the dig moved and the earlier answer under it ("Updated after your dig" shows once the answer says whose dig it was, `dug_by`), and a dug path that keeps "Decides:" and no longer says what it settled. | paid |
 | `b5000000-0000-4000-8000-000000000016` | **A debate whose answer could not be written**: the usual sentence, "Continue where it stopped", and its two paths under them. | paid |
 
 A new question whose answers at Start ask for a thing (the clarifying scene `#thing`) says "Writing what you asked for" once its paths are done, then "Other AIs are checking it", and gives a short made-up plan as its answer.
 
-## Debates with a result (intent first, part 3b)
-
-This is the older form, which the report page, its PDF and the public page still show as "Your result"; the debate page no longer draws it. Three finished debates carry one (`seed.ts` `RESULT_SCENES`; the answer's `result`, checked against the contract when the mock starts). The rest of each map is the English seed above, as the Arabic debate's is; only the question, the plan, the language and the result change. All the pages they name are on `.example` sites.
-
-| Run id | What you see | Plan |
-|---|---|---|
-| `b5000000-0000-4000-8000-000000000001` | **A recipe** (the spec's panettone): "Builds on:" two pages, one a link; two doughs whose amounts stand in a column, a schedule, a line that starts with an amount; "Still argued", "Not argued in this debate", "What testing changed", and the salt line marked `*` with the note that some amounts were not argued. Answer id `aaaab500-…-000000000001`. | paid |
-| `b5000000-0000-4000-8000-000000000002` | **A plan on a health question, asked on Free**: the warning "This is not professional advice…" first, then "Written from the AIs' own knowledge. No sources were checked."; no "Builds on", no link. Answer id `aaaab500-…-000000000002`. | Free |
-| `b5000000-0000-4000-8000-000000000003` | **A recipe in Hebrew** (its run read says the question is in Hebrew): the result reads right to left, its first line `500 g קמח` keeps "500 g" in one piece, a Hebrew row keeps its amount whole, and a row with a Hebrew unit (`20 גרם`) keeps only its number apart, the unit read right to left; pages were given and the result names none, so neither label shows. Answer id `aaaab500-…-000000000003`. | paid |
-
-Open them at `http://127.0.0.1:3011/debates/<run id>`. The recipe and the Hebrew loaf have a finished report (Task 3, 21 Dec 2026; `seed.ts` `reportAt`): its version carries the result, so the report page (`/debates/<run id>/report`) shows "Your result" under the cover and above the report's answer, and the PDF prints it first, under the notes (in Hebrew, right to left, `500 g` one piece). The Free plan's investigation is open (no report yet). `check.ts` reads each one through the website's client, reads its result in the debate's language, and checks that a report's version carries the result. On the public side, the page of a later school start has a result; "Write my report" there gives a report whose version carries that result as it stood when written (final review C-M5), so a page with both a result and a report can be seen.
+The recipe and the Hebrew loaf have a finished report (`reportAt`): its version carries the thing, so the report page (`/debates/<run id>/report`) opens with it whole, with no "Show all", and the PDF prints it first (in Hebrew, right to left, `500 g` one piece). The other two investigations are open (no report yet). `check.ts` reads each one through the website's client and checks that a report's version carries it. On the public side, the page of a later school start (`f1000000-0000-4000-8000-000000000002`) has one as its answer; once a reviewer corrects a text of that page it shows the plain lines and "Corrected by our team", and "Write my report" there gives a report that carries what the page showed when it was written.
 
 ## Draft fields (web search, dig suggestions, investigations)
 

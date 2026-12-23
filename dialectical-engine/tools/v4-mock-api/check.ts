@@ -29,16 +29,16 @@
  * It waits 30 s for them.
  * Upvotes (public-votes.ts): it reads the list's counts and casts and withdraws a vote twice each on the author-gone page, hides it (the list
  * leaves it out, a cast is not found, the vote is kept) and puts it back, and shows a stranger's three vote calls refused (SESSION_REQUIRED).
- * Intent first, part 3b (seed.ts RESULT_SCENES): it reads each debate with a result through the website's client (which parses the result
- * with the contract) and draws it with the map builder in the debate's language, as the debate page does; a debate with a report reads its
- * investigation and checks that the report's version carries the same result (Task 3).
+ * The end game (end-game-seed.ts): it reads each debate whose answer is the thing asked for through the website's client (which parses it with
+ * the contract) and draws it in the debate's language, as the debate page does; a debate with a report reads its investigation and checks that
+ * the report's version carries the same thing.
  */
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { FAILED_DIGS } from "./failed-seed.js";
 import { MOCK_PICKUP_IDS } from "./saved-questions.js";
-import { END_GAME_FAILED, END_GAME_SCENES, RESULT_SCENES } from "./seed.js";
+import { END_GAME_FAILED, END_GAME_SCENES } from "./seed.js";
 import { mockStartListsScript, mockStartMenu } from "./start-step.js";
 
 const ROUTE = join("app", "api", "[...path]", "route.ts");
@@ -60,8 +60,6 @@ const route: any = await import(pathToFileURL(join(UI, ROUTE)).href);
 const contract: any = await import(pathToFileURL(join(UI, "..", "..", "packages", "contract", "generated", "client.ts")).href);
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const mapModel: any = await import(pathToFileURL(join(UI, "lib", "v4", "mapModel.ts")).href);
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const resultModel: any = await import(pathToFileURL(join(UI, "lib", "v4", "resultModel.ts")).href);
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const endGameModel: any = await import(pathToFileURL(join(UI, "lib", "v4", "endGameModel.ts")).href);
 
@@ -953,29 +951,6 @@ await step("the Arabic debate says its language, and its report is in Arabic", a
   return read.versions[0].story.short_answer;
 }, (value: string) => value);
 
-// ---- Intent first, part 3b: the debates with the older result, read as the report page and the public page read it ----
-for (const scene of RESULT_SCENES) {
-  await step(`the debate with a result (${scene.key})`, async () => {
-    const run: Loose = await client.readRun(scene.runRef);
-    const language: string | null = run.argument_language?.tag ?? null;
-    must(language === (scene.language?.tag ?? "en"), "the question's language");
-    const answer: Loose = await client.readRunAnswer(scene.runRef);
-    must(JSON.stringify(answer.result) === JSON.stringify(scene.result), "the answer carries its result as seeded");
-    const result: Loose = resultModel.v4ResultOf(answer.result, language);
-    must(result !== null && result.lang === language, "the result is marked with the debate's language");
-    must((result.buildsOn === null) === (scene.result.builds_on === null) && result.harm === scene.result.harm, "its pages and its warning");
-    if (scene.reportAt !== null) {
-      // Task 3: its report's version carries the same result, for the report page and the PDF.
-      const reports: Loose = await client.readInvestigation(scene.runRef);
-      const current = reports.versions.find((one: Loose) => one.report_version === reports.current);
-      must(JSON.stringify(current?.result) === JSON.stringify(scene.result), "the report version carries the result as seeded");
-    }
-    const rows = result.parts.flatMap((part: Loose) => part.lines).filter((line: Loose) => line.row !== null).length;
-    return `${result.parts.length} parts, ${rows} rows, lang ${language}, `
-      + `${result.buildsOn === null ? "own knowledge" : `builds on ${result.buildsOn.length}`}${result.harm ? ", the warning" : ""}`;
-  }, (value: string) => value);
-}
-
 // ---- The end game: the debates whose answer is the thing asked for, read and drawn as the debate page reads and draws them ----
 for (const scene of END_GAME_SCENES) {
   await step(`the debate whose answer is the thing asked for (${scene.key})`, async () => {
@@ -983,12 +958,17 @@ for (const scene of END_GAME_SCENES) {
     const language: string | null = run.argument_language?.tag ?? null;
     must(language === (scene.language?.tag ?? "en"), "the question's language");
     const answer: Loose = await client.readRunAnswer(scene.runRef);
-    must(JSON.stringify(answer.end_game) === JSON.stringify(scene.endGame) && answer.result === undefined, "the answer carries the thing as seeded, and no older result");
+    must(JSON.stringify(answer.end_game) === JSON.stringify(scene.endGame), "the answer carries the thing as seeded");
     const game: Loose = endGameModel.v4EndGameOf(answer.end_game, language ?? undefined, {});
     must(game !== null && game.lang === language && game.harm === scene.endGame.harm, "it is marked with the debate's language and holds its warning");
     const map: Loose = mapModel.buildV4Map({ runId: scene.runRef, answer, story: await client.readAnswerStory(answer.answer_id) });
     must(map.paths.every((path: Loose) => path.branch.decides.question === path.branch.question), "each path says what it decides");
     must(scene.dug === null || map.paths[0].branch.decides.settled.length === 0, "a path a dig rewrote no longer says what it settled");
+    if (scene.reportAt !== null) {
+      const reports: Loose = await client.readInvestigation(scene.runRef);
+      const current = reports.versions.find((one: Loose) => one.report_version === reports.current);
+      must(JSON.stringify(current?.end_game) === JSON.stringify(scene.endGame), "its report's version carries the thing as seeded");
+    }
     return `${game.lineCount} lines and headings, ${game.open.length} open, ${game.setAside.length} set aside, lang ${language}`;
   }, (value: string) => value);
 }
