@@ -207,12 +207,20 @@ export function startListNosOfMenu(menu: StartMenu): readonly number[] {
   return Object.freeze([...numbers].sort((a, b) => a - b));
 }
 
+/**
+ * A page that comes back (a reload, Pick up) asks with this: the server answers with what is still being written, or was just written,
+ * for the same question, and asks no AI for it. Nothing there: none NOT_ASKED. A server from before refuses the request, and then asks no
+ * AI either; the page never sends it again without this by itself.
+ */
+const JoinOnlySchema = z.literal(true);
+
 /** POST of the lists stream: the three ask members the language step reads, plus the person's reading level. */
 export const StartListsRequestSchema = z.object({
   question_line: z.string().trim().min(1),
   site_language: SiteLanguageSchema.optional(),
   reading_level: AccountReadingLevelSchema,
-  question_language_choice: QuestionLanguageChoiceSchema.optional()
+  question_language_choice: QuestionLanguageChoiceSchema.optional(),
+  join_only: JoinOnlySchema.optional()
 }).strict();
 export type StartListsRequest = z.infer<typeof StartListsRequestSchema>;
 
@@ -244,7 +252,8 @@ export const StartMergeRequestSchema = z.object({
     answers: z.array(PurposeAnswerSchema).max(WEB_CONTRACT_LIMITS.clarifyQuestionsMax + 2).optional(),
     matters: z.string().trim().min(1).max(WEB_CONTRACT_LIMITS.purposeLineMaxChars).optional()
   }).strict().optional(),
-  prior_menu: SignedStartMenuSchema.optional()
+  prior_menu: SignedStartMenuSchema.optional(),
+  join_only: JoinOnlySchema.optional()
 }).strict();
 export type StartMergeRequest = z.infer<typeof StartMergeRequestSchema>;
 export const StartMergeEventSchema = z.discriminatedUnion("event", [

@@ -187,3 +187,19 @@ describe("the outcome and \"Dig done\" never wait for the check read", () => {
     }
   });
 });
+
+describe("a dig whose debate went while it waited", () => {
+  it("waits on the card as before, then reads \"Didn't finish\" with the way to its own page, which says why; nothing more is read", async () => {
+    card.readRun = vi.fn(async () => ({ state: "WAITING", hold_until: null, waits_until: null, waits_for: "UPDATE" }));
+    await mount();
+    expect(host!.querySelector("[data-public-dig-card]")!.getAttribute("data-public-dig-card")).toBe("RUNNING");
+    expect(outcome().textContent).toBe("");
+    card.readRun = vi.fn(async () => ({ state: "FAILED", hold_until: null, terminal_reason: "RUN_SETUP_FAILED:PUBLIC_DIG_NOT_PUBLIC" }));
+    await comesBack();
+    expect(outcome().textContent).toBe((v4 as Record<string, string>)["v4.state.DIDNT_FINISH"]);
+    expect(host!.querySelector("[data-public-dig-open-it] a")!.getAttribute("href")).toBe("/debates/x");
+    await comesBack();
+    expect(card.readRun).toHaveBeenCalledTimes(1);
+    expect(card.readRunAnswer).not.toHaveBeenCalled();
+  });
+});

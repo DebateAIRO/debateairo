@@ -180,6 +180,16 @@ describe("a gate's row of a minute", () => {
       expect(minutesOfIt([40, 40, 40, 41, 41, 41, 41], (index) => index < 3 ? "14:07" : "14:11")).toEqual(["nearly", "nearly", "at", ...Array<string>(4).fill("nearly")]);
       expect(minutesOfIt([40, 40, 40, 41, 41, 41], () => "14:07", [3])).toEqual(["nearly", "nearly", "at", "nearly", "nearly", "nearly"]);
     });
+    it("measures the fifteen minutes from the newest refused check, not from the first one", () => {
+      // Checks are refused from 14:00 on while running calls hold the room; at 14:20 those calls have ended and used it up.
+      const at20 = (refusedAt: (index: number) => string) => {
+        const refusals = new Map<string, RightNowRefusal>(), clockOf = (index: number) => `14:${String(index).padStart(2, "0")}`;
+        return Array.from({ length: 21 }, (_, index) => rowsOf(index < 20 ? 900 : 997, previous(), { minute: at(clockOf(index)), posts: 40, refusals, ...check(refusedAt(index)) }).at_limit);
+      };
+      const until20 = Array<boolean>(20).fill(false);
+      expect(at20((index) => `14:${String(index).padStart(2, "0")}`)).toEqual([...until20, true]);
+      expect(at20((index) => `14:${String(Math.min(index, 4)).padStart(2, "0")}`)).toEqual([...until20, false]);
+    });
     it.each([1, 2, 3, 5])("is at its limit from the third minute and stays so while a Start is refused every %i minutes", (every) => {
       expect(minutesOfIt(twenty(() => 40), (index) => `14:${String(7 + index - index % every).padStart(2, "0")}`)).toEqual(["nearly", "nearly", ...Array<string>(18).fill("at")]);
     });

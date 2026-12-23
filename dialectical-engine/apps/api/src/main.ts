@@ -62,7 +62,9 @@ import { createStartStep, startStepRouteOf } from "./start-step/step.js";
 import { PostgresStartPathsStore } from "@debateai/db";
 // V4 start step, Task 56b: Task 53a's counts of a public debate's report versions, for the person's own closings of it.
 import { PostgresOwnClosingsReader } from "@debateai/db";
+import { onePassAtATime } from "../../../packages/db/src/one-pass.js";
 import { RunRepository as ReportRunRepository, withOwnerAskAdmissionLease as withReportRunAdmissionLease } from "@debateai/db";
+import { createStartGates } from "./start-step/gates.js";
 import { createStartTransport } from "./start-step/transport.js";
 import { continuedRunWake, runHandoverOf } from "./month-pause.js";
 // V4 start step, Task 57f: Continue on a failed debate, and the room for the rest.
@@ -273,7 +275,7 @@ import { MapChoiceRepository } from "@debateai/map";
 import { RepositoryAnswerMapViewApplication, runOwnerCheckFrom } from "./map-views.js";
 import { accountMemoryStoreFrom } from "./account-memory.js";
 // V4 start step, Task 39e: the questions not started yet, 0162's store of rows and the service over it and the question keys.
-import { savedQuestionStoreFrom } from "./saved-questions/store.js";
+import { readActiveAccountOf, savedQuestionStoreFrom } from "./saved-questions/store.js";
 import { createSavedQuestionService, savedQuestionOpener } from "./saved-questions/service.js";
 import { StoryRepository } from "@debateai/story";
 import { SendmailRecoveryEmailMailSender, SendmailEmailChangeMailSender, SendmailMailSender, SendmailSecurityNotificationSender, TemplatedMailSender } from "./mail-channel.js";
@@ -1188,8 +1190,9 @@ const runKeyStore = boot.runSync("run-content-key-store", () =>
   ));
 // V4 start step, Task 39e (saved questions spec 2026-11-04 §3.1; owner answer S4 A): each question not started yet has a key of its own,
 // wrapped by the person's user key exactly as a debate's run key is, in its own saved-questions/ folder under the same root. It opens a
-// key only with the caller's own { userId, ownerRef } (the session's, or the export claim's), so it looks no owner up: no cross-account
-// site. The account closing, the saved-question service and the data export all use this one store.
+// key only with the caller's own { userId, ownerRef } (the session's, the export claim's, or the account startResumeTick finishes a stopped
+// reading for), so it looks no owner up itself: no cross-account site. The account closing, the saved-question service and the data export
+// all use this one store.
 const savedQuestionKeys = boot.runSync("saved-question-key-store", () => new FileSavedQuestionKeyStore(environment.USER_DEK_STORE_PATH, dekStore));
 if (environment.CONTENT_ENCRYPTION_ENABLED === "true") {
   configureContentEncryption(pool, new ContentCipher(runKeyStore));
@@ -1420,7 +1423,7 @@ const failedTaskReopen: Omit<FailedTaskReopenPorts, "repository"> = {
   handover: { destinationOf: (runId) => failedTaskAcross(() => failedTaskHandover.destinationOf(runId)), resumeInRelease: failedTaskHandover.resumeInRelease },
   wake: { wake: (runId) => failedTaskAcross(() => failedTaskWake.wake(runId)) }
 };
-// "What is going on right now" (0277): each gate's two reads, and the AIs of each plan by this release's settings. Off the preview: none.
+// "What is going on right now" (0280): each gate's two reads, and the AIs of each plan by this release's settings. Off the preview: none.
 const rightNowGates = previewGate === undefined ? undefined : rightNowGateReadsOf(previewGate);
 const rightNowLineUp = rightNowGates === undefined ? undefined
   : rightNowLineUpOf(rightNowGates, previewPlanTierRosters(siteAdmission.previewConfig, PLAN_TIER_ROSTERS));
@@ -1462,7 +1465,7 @@ const staffHttp = staffAccess === undefined || staffAlerts === undefined ? undef
   // openFailedTaskItem. The team alarms' list (0258), under the late-work list's rule.
   failedTaskDoor: { offered: environment.IMPROVE_READING_OFFERED === "true", repository: new PostgresFailedTaskDoorRepository(pool), openSealed: openFailedTaskItem },
   teamAlarms: { repository: new PostgresTeamAlarmsStaffRepository(pool), readingOffered: environment.IMPROVE_READING_OFFERED === "true" },
-  // The counts of each minute (0277), for any current member of the team, on the API's billing role; no gate is asked.
+  // The counts of each minute (0280), for any current member of the team, on the API's billing role; no gate is asked.
   ...(rightNowLineUp === undefined ? {} : { rightNow: { repository: new PostgresRightNowStaffRepository(pool), lineUp: rightNowLineUp, diagnosticOf: apiOperationalErrorDiagnostic } }),
   helpChats: { repository: new PostgresHelpChatReadRepository(pool),
     openTurns: (conversationId: string, wrappedKey: string, turns: Parameters<typeof openHelpChatTurns>[3]) => openHelpChatTurns(supportKeys, conversationId, wrappedKey, turns) },
@@ -2542,6 +2545,10 @@ const api = buildApi({
   ownClosings: new PostgresOwnClosingsReader(pool),
   // V4 start step, Task 39e: the questions not started yet, their five routes and the removal at Start.
   savedQuestions,
+  // Read outside any request, for a kept question whose page has gone (startResumeTick below), so on the API's system login.
+  activeAccountOf: (ownerRef) => readActiveAccountOf(pool, ownerRef),
+  ...(previewGate === undefined ? {} : { startGates: createStartGates(gateStatePortsOf(previewGate)) }),
+  startPassesOneAtATime: (pass) => onePassAtATime(pool, "debateai.start-step.resume", pass),
   // V4 start step, Task 56 ("Let the AIs carry on to the report"): the carry-on marks on the same chosen paths store, and the one room
   // (the same object as `askRoom` below) for the look before each dig; the tick below drives them.
   carryOn: startPaths,
@@ -2711,6 +2718,10 @@ const api = buildApi({
 // V4 start step, Task 56 ("Let the AIs carry on to the report"): one carry-on pass at a time (single flight: an overlapping tick is
 // only said, content-free), every whole minute while this release is current (below, beside the ask waker); stopped on close.
 const triggerCarryOn = createSingleFlightErasureReconciler(async () => { await api.carryOnTick(); }, () => console.error("[CARRY_ON_TICK_PENDING]"));
+// A reading before Start that stopped before its end is finished by this process (./start-step/resume.ts): one pass at a time, every whole
+// minute while this release is current. A pass reads the marks beside the questions' keys, and nothing at all while there are none.
+const triggerStartResume = createSingleFlightErasureReconciler(async () => { await api.startResumeTick(); }, () => console.error("[START_RESUME_TICK_PENDING]"));
+let startResumeLoop: Readonly<{ stop(): void }> | undefined;
 let carryOnLoop: Readonly<{ stop(): void }> | undefined;
 // The report by email (0198): every minute while this release is current, one pass at a time, on the pool outside any request
 // (the system login, which the sweep's functions are granted to). The report is read as the owner's own download reads it and the
@@ -2753,7 +2764,7 @@ const failedTaskSweepTimer = startFailedTaskSweeps({
   retire: new PostgresRunFailureMailRepository(pool)
 }, releaseWatcher);
 api.addHook("onClose", async () => clearInterval(failedTaskSweepTimer));
-// The counts of each minute (0277) and the early email about a company's daily limit: one pass at a time, every whole minute while this
+// The counts of each minute (0280) and the early email about a company's daily limit: one pass at a time, every whole minute while this
 // release is current, on the pool outside any request (the system login). It reads the gates' own state and the database, and calls no AI.
 const rightNowWriter = rightNowGates === undefined || rightNowLineUp === undefined ? undefined : new RightNowWriter({
   repository: new PostgresRightNowRepository(pool), gates: rightNowGates, gateOfRef: gateOfEveryRef(), releaseKey: environment.RELEASE_KEY,
@@ -2805,6 +2816,7 @@ api.addHook("onClose",async () => clearInterval(askClarifyReservationSweepTimer)
 api.addHook("onClose",async () => clearInterval(unfinishedSignupExpiryTimer));
 api.addHook("onClose",async () => askWaker?.stop());
 api.addHook("onClose",async () => carryOnLoop?.stop());
+api.addHook("onClose",async () => startResumeLoop?.stop());
 api.addHook("onClose",async () => staffAlerts?.close());
 api.addHook("onClose",async()=>{
  if(emailSignInMailTimer)clearInterval(emailSignInMailTimer);
@@ -2899,6 +2911,7 @@ if (askRoom !== undefined) askWaker = everyWholeMinute(gatedTrigger(releaseWatch
 // V4 start step, Task 56: the carry-on's whole-minute tick, gated the same way (its claims and DONE marks are single in the database).
 carryOnLoop = everyWholeMinute(gatedTrigger(releaseWatcher, triggerCarryOn));
 if (rightNowWriter !== undefined) rightNowLoop = everyWholeMinute(gatedTrigger(releaseWatcher, triggerRightNow));
+startResumeLoop = everyWholeMinute(gatedTrigger(releaseWatcher, triggerStartResume));
 // Decision 13: what allowed contributions wrote goes on the public page, and a finished Free debate goes public. Single-flight, gated: rows are claimed by what they already say, so an overlap at a
 // switch copies nothing twice.
 if (publications !== undefined) {

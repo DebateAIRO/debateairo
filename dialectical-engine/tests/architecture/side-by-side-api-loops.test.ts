@@ -126,6 +126,10 @@ describe("side-by-side C7 the API's background loops run only on the current rel
     expect(main).toContain("rightNowLoop = everyWholeMinute(gatedTrigger(releaseWatcher, triggerRightNow));");
     expect(main).toContain("const triggerRightNow = createSingleFlightErasureReconciler(");
     expect(main).toContain("api.addHook(\"onClose\", async () => rightNowLoop?.stop());");
+    // The readings before Start that stopped before their end: the same tick.
+    expect(main).toContain("startResumeLoop = everyWholeMinute(gatedTrigger(releaseWatcher, triggerStartResume));");
+    expect(main).toContain("const triggerStartResume = createSingleFlightErasureReconciler(async () => { await api.startResumeTick(); }, () => console.error(\"[START_RESUME_TICK_PENDING]\"));");
+    expect(main).toContain("api.addHook(\"onClose\",async () => startResumeLoop?.stop());");
   });
 
   it("hands each runtime's start the watcher as its `when`", () => {

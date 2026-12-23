@@ -1,5 +1,5 @@
-// tests/integration/right-now-counts-0277.test.ts
-// Migration 0277 on real PostgreSQL. A scripted afternoon (tests/support/rightNowAfternoon.ts) runs through the real writer, one pass a
+// tests/integration/right-now-counts-0280.test.ts
+// Migration 0280 on real PostgreSQL. A scripted afternoon (tests/support/rightNowAfternoon.ts) runs through the real writer, one pass a
 // minute from 09:05 to 15:10 on a driven clock: calls in the call record, checks of the AIs, a line that grows, gates that say what a real
 // gate says. The team's read at 14:10 and the emails of 12:55, 14:08 and 14:58 are then what the owner accepted, number for number. Then:
 // two writers at once, a pause, the early email once a company a day, who may call what, what no column can hold, the thirty days' removal,
@@ -140,7 +140,7 @@ beforeAll(async () => {
 }, 900_000);
 afterAll(async () => { await api?.end(); await system?.end(); await fixture?.stop(); });
 
-describe("0277: the scripted afternoon, read at 14:10", () => {
+describe("0280: the scripted afternoon, read at 14:10", () => {
   let now: RightNowPage;
   beforeAll(async () => { now = await page("14:10"); });
 
@@ -202,7 +202,7 @@ describe("0277: the scripted afternoon, read at 14:10", () => {
   });
 });
 
-describe("0277: the emails of the afternoon", () => {
+describe("0280: the emails of the afternoon", () => {
   const params = (mail: RightNowMail) => ({ subject: mail.subject, headline: mail.headline, body: JSON.stringify(mail.blocks) });
   // The same emails composed from the script itself, without a database (tests/unit/right-now-mail.test.ts holds them word for word).
   const scripted = (now: string) => alarmFactsOf(afternoonFacts(now), lineUp, at(now), NEXT_MIDNIGHT);
@@ -231,7 +231,7 @@ describe("0277: the emails of the afternoon", () => {
   });
 });
 
-describe("0277: one writer a minute, and a pause", () => {
+describe("0280: one writer a minute, and a pause", () => {
   it("of two writers at the same minute one writes, the other learns that it did not, and one early email goes out", async () => {
     // Another company passes 80% in the very minute both count.
     clock = at("15:11");
@@ -280,7 +280,7 @@ describe("0277: one writer a minute, and a pause", () => {
   });
 });
 
-describe("0277: the early email, at most once a company a day", () => {
+describe("0280: the early email, at most once a company a day", () => {
   const claim = (day: string, now: string, gate: string = WELL) => repository().claimEarlyMail(gate, day, at(now));
   it("is claimed once; a failed try may be made again after 1, 5, 15 and 45 minutes, five in all; a sent one never", async () => {
     expect([await claim("2026-12-17", "16:20"), await claim("2026-12-17", "16:21")]).toEqual([true, false]);
@@ -310,7 +310,7 @@ describe("0277: the early email, at most once a company a day", () => {
   });
 });
 
-describe("0277: a gate with little room left", () => {
+describe("0280: a gate with little room left", () => {
   /** A call of the third company that ended half a minute before `clock`. */
   const call = (minute: string, outcome: string, seconds: number, artifact: string | null): Promise<void> => {
     const ended = at(minute).getTime() - 30_000;
@@ -410,7 +410,7 @@ describe("0277: a gate with little room left", () => {
   });
 });
 
-describe("0277: who may read and write", () => {
+describe("0280: who may read and write", () => {
   it("the team reads, the Owner or not; a signed-in person outside it, an ended session and a member taken off it get nothing", async () => {
     expect((await page("14:10", owner)).as_of).toBe(iso("14:10"));
     expect((await page("14:10", member)).as_of).toBe(iso("14:10"));
@@ -455,7 +455,7 @@ describe("0277: who may read and write", () => {
   });
 });
 
-describe("0277: the real waiting line, and the writer's cost", () => {
+describe("0280: the real waiting line, and the writer's cost", () => {
   it("counts what the line's own view says, by reason, and never lets an id out", async () => {
     const runs = [await fixture.createLegacyRun("A made-up question"), await fixture.createLegacyRun("Another made-up question"), await fixture.createLegacyRun("A third made-up question")];
     await seeded(runs.flatMap((runId, index) => [
@@ -482,7 +482,7 @@ describe("0277: the real waiting line, and the writer's cost", () => {
   });
 });
 
-describe("0277: thirty days, and the step itself", () => {
+describe("0280: thirty days, and the step itself", () => {
   it("what is older than thirty days goes with the hour's pass of the site itself, and nothing younger", async () => {
     const left = async () => (await db().query(`SELECT (SELECT count(*)::int FROM core.right_now_minute) AS minutes, (SELECT count(*)::int FROM core.right_now_gate) AS gates,
       (SELECT count(*)::int FROM core.right_now_calls) AS calls, (SELECT count(*)::int FROM core.right_now_mail) AS mails`)).rows[0];
@@ -509,7 +509,7 @@ describe("0277: thirty days, and the step itself", () => {
   it("applies a second time and changes nothing", async () => {
     const state = async () => (await db().query("SELECT count(*)::int AS n, max(minute) AS last FROM core.right_now_minute")).rows[0];
     const before = await state();
-    await db().query(await readFile(new URL("../../migrations/0277_right_now_counts.sql", import.meta.url), "utf8"));
+    await db().query(await readFile(new URL("../../migrations/0280_right_now_counts.sql", import.meta.url), "utf8"));
     expect(await state()).toEqual(before);
   });
   it("stays quick with thirty days of counts and a long call record", async () => {
@@ -537,7 +537,7 @@ describe("0277: thirty days, and the step itself", () => {
     expect((await db().query("SELECT min(minute) AS first FROM core.right_now_calls WHERE minute > $1", [at("16:45")])).rows[0].first.toISOString()).toBe(iso("16:55"));
   });
 });
-describe("0277: a used-up gate as the real gate program tells it, minute by minute", () => {
+describe("0280: a used-up gate as the real gate program tells it, minute by minute", () => {
   const NEARLY = "nearly", AT = "used up";
   /**
    * What the page says of the third company in each minute from `from` on, and the day's lines about its limit in them. In the minute before,

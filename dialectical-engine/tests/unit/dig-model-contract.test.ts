@@ -385,7 +385,7 @@ describe("W2-7 old answers read unchanged; the inventory and the no-number rule"
     // The list of a person's private copies (0264): GET /v1/account/private-copies.
     // Apple's form-post return left with Apple sign-in: POST /v1/auth/social/apple/callback.
     // The line an open page keeps: GET /v1/public/debates/{id}/live, GET /v1/live.
-    // What is going on right now (0277): GET /v1/admin/right-now.
+    // What is going on right now (0280): GET /v1/admin/right-now.
     expect(contractInventory.routes).toHaveLength(281);
   });
 });

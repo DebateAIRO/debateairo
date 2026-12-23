@@ -40,7 +40,7 @@ import { ownVoteRefsOf, type PublicVotePorts } from "./public-vote.js";
 import type { OwnDigRefusal, OwnReportRefusal, PostgresPublicDebateRepository, PostgresPublicTreeRepository, PostgresReportMailWishRepository, ProfileSession, PublicContributionRead, PublicPageMark } from "@debateai/db";
 import { reasonOfRecord, withRefusals } from "./refusal-reasons.js";
 import { readOwnDigCheck, sendDigVersion, type DigCheckRoutePorts } from "./dig-check.js";
-import { runInRequestScope, setRequestCredential, PasskeyNotYetTrustedError } from "@debateai/db";
+import { outsideRequestScope, runInRequestScope, setRequestCredential, PasskeyNotYetTrustedError } from "@debateai/db";
 import { DIG_CHECK_LIMITS, LIVE_TOKEN_HEADER } from "@debateai/contract";
 import { EmailConfirmCodeCompleteRequestSchema, EmailConfirmCodeSendRequestSchema, EmailConfirmCodeSentResponseSchema, PASSKEY_NOT_YET_TRUSTED, PasskeyNotYetTrustedSchema } from "@debateai/contract";
 import { normalizeManualPhone } from "./phone-profile.js";
@@ -383,6 +383,7 @@ import {
 import {
   keepStartForReadmission, keepsEveryStoredChoice, planReadmission, readmittedArgumentLanguage, readmittedAskContract, type ReadmissionPlan
 } from "./readmission.js";
+import { planWaitingHandover, readWaitingRunAdmission, releaseTakesHandovers, type WaitingHandoverPlan } from "./waiting-handover.js";
 import {
   ASK_SIGN_IN_REQUIRED,
   appliedAskOf,
@@ -419,12 +420,15 @@ import {
 import { START_STEP_TIMING, type StartStepTiming } from "@debateai/map";
 import { detectArgumentLanguage } from "@debateai/kernel";
 import { briefCandidatesHash, briefLineHash, digBriefLineHashes, digBriefSlotsOf, signDigBriefWords, startDigTryRefOf, startTryRefOfCheck, verifyStartMergeRequest, type StartStepKey } from "./start-step/signing.js";
+import { createStartKeeping } from "./start-step/keeping.js";
+import type { StartGates } from "./start-step/gates.js";
+import { createStartResume, type StartResumeDeps } from "./start-step/resume.js";
 import { startStepBindingOf, type StartCombineInput, type StartStepContext, type StartStepPort } from "./start-step/step.js";
 import { openStartStream, startClientGoneOf, type StartStream, type StartStreamStop } from "./start-step/stream.js";
 // V4 start step, Task 39e: the questions not started yet (saved questions spec 2026-11-04), their five routes and the removal at Start.
 import { registerSavedQuestionRoutes } from "./saved-questions/routes.js";
 import { registerImproveSettingRoutes, type ImproveSettingApplication } from "./improve-setting.js";
-import type { SavedQuestionService } from "./saved-questions/service.js";
+import type { SavedQuestionBinding, SavedQuestionFinished, SavedQuestionService } from "./saved-questions/service.js";
 import { digParentOfAsk, engineForAsk, webSitesForAsk } from "./engine-ask.js";
 import type { WebSites } from "@debateai/register";
 import { lengthAnswerWordsFor, lengthGuidanceForAsk } from "./length-guidance-ask.js";
@@ -1944,6 +1948,12 @@ declare module "fastify" {
   // every whole minute while this release is current. Without ApiOptions.carryOn it answers zeros.
   interface FastifyInstance {
     carryOnTick(): Promise<CarryOnTick>;
+    /**
+     * One pass over the kept questions whose reading stopped before its end (./start-step/resume.ts): how many it took up. Decorated by
+     * buildApi; main.ts runs it every whole minute while this release is current. Without ApiOptions.activeAccountOf, startGates or
+     * startPassesOneAtATime it takes up none.
+     */
+    startResumeTick(): Promise<number>;
     /** The report by email: the owner's current finished report, as the PDF route reads it (./report-mail.ts). */
     readReportForMail(ownerRef: string, runId: string): Promise<ReportForMail | null>;
   }
@@ -2470,6 +2480,15 @@ export interface ApiOptions {
    * names one. Absent: the five routes are mounted all the same and answer 503 SAVED_QUESTIONS_UNAVAILABLE; Start removes nothing.
    */
   readonly savedQuestions?: SavedQuestionService;
+  /**
+   * The active account behind an owner_ref (null: closed, frozen or gone), asked before the server does anything for a kept question with
+   * nobody there: before `startResumeTick` opens one, and before the last step of a reading whose page has gone.
+   */
+  readonly activeAccountOf?: (ownerRef: string) => Promise<string | null>;
+  /** What the calls `startResumeTick` makes go through (./start-step/gates.ts). Absent: it makes none. */
+  readonly startGates?: StartGates;
+  /** Runs one pass of `startResumeTick` unless another server is making one (packages/db/src/one-pass.ts). Absent: it makes none. */
+  readonly startPassesOneAtATime?: StartResumeDeps["oneAtATime"];
   /**
    * Settings' "Help us improve" (0235, ./improve-setting.ts): the person's own switch, on unless they turn it off, shown only
    * while the server's IMPROVE_READING_OFFERED is on. Absent: the three routes are mounted all the same and answer 503
@@ -4325,7 +4344,25 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     sessionOf: (request) => request.authenticatedSession,
     sourceFor: (request) => sourceFor(request)
   });
+  /** Whether an AI may be asked for this account with nobody there: the site's own rule on who may, and the data consent as it stands now. */
+  const mayAskAlone = async ({ userId }: Readonly<{ userId: string }>): Promise<boolean> =>
+    previewAskAdmits(previewConfig, options.previewTeamUserIds, options.previewAsksOpen, userId)
+    && options.sessions?.readSensitiveDataConsent !== undefined && await options.sessions.readSensitiveDataConsent({ userId }) === "given";
+  /** The answers the AIs give before Start, kept on the account as they come, and whose they are. */
+  const startKeeping = createStartKeeping({ savedQuestions: options.savedQuestions,
+    mayAskAlone: async (caller) => await mayAskAlone(caller)
+      && (options.activeAccountOf === undefined || await options.activeAccountOf(caller.ownerRef) === caller.userId),
+    readPersonPool: options.askRoom?.readPersonPool?.bind(options.askRoom),
+    bindingOf: async (ownerRef) => startStepBindingOf({ ownerRef, askBilling: options.askBilling, registerVersion: (await admissionView()).registerVersion }) });
+  /**
+   * Whether a question read at Next will be public, by the rule Start reads (askTextGoesPublic): a new question, on the plan its binding
+   * decided; the page shows the Free notice to every Free person before Start, and Start refuses a Free question sent without it.
+   */
+  const nextTextGoesPublic = (planKey: string): boolean => askTextGoesPublic({ newQuestion: true, publicPages: options.publicTree !== undefined,
+    freePlan: planKey === "free", noticeShown: true, joinsPublicDebate: false, serverCarryOn: false });
+  const callerOfAsker = (asker: AuthenticatedSession) => Object.freeze({ ownerRef: asker.ownerRef, userId: asker.userId });
   registerSavedQuestionRoutes(api, {
+    created: (checkRef) => { options.startStep?.copyMade?.(checkRef); },
     routePolicy: (route) => routePolicy(route),
     service: options.savedQuestions,
     callerOf: (request) => request.authenticatedSession === undefined ? null
@@ -5745,10 +5782,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       && await options.sessions.readSensitiveDataConsent(asker) === "given";
     if (!mayAsk) return reply.send(none);
     // A pool that cannot be read is treated as empty: nothing is spent that cannot be counted, and the person carries on.
+    // A page that came back only hears what is still being written or was just written: it spends nothing, so no pool is read for it.
+    if (body.data.join_only === true) return reply.send(AskClarifyResponseSchema.parse(await options.askClarify!.joined?.(asker.ownerRef, question) ?? none));
     const pool = options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
       : await options.askRoom.readPersonPool(asker.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
     if (pool.empty) return reply.send(none);
-    return reply.send(AskClarifyResponseSchema.parse(await options.askClarify!.read(asker.ownerRef, question, pool.funding, earlier)));
+    const answer = AskClarifyResponseSchema.parse(await options.askClarify!.read(asker.ownerRef, question, pool.funding, earlier));
+    // An answer given is kept with the question at once, whether or not the page is still there to save it.
+    if (answer.source === "AI") void startKeeping.finish(callerOfAsker(asker), null, { kind: "CLARIFY", readLine: question, clarify: answer });
+    return reply.send(answer);
   });
 
   /**
@@ -6025,7 +6067,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
    */
   const startStepAdmitted = (reply: FastifyReply, route: AuthorizationRoute, asker: AuthenticatedSession): boolean =>
     options.admission?.configured("startStepCalls") !== true || admitOrRefuse(reply, "startStepCalls", route, asker.ownerRef);
-  const startFront = async (request: FastifyRequest, asker: AuthenticatedSession, ownWords: readonly string[]): Promise<StartFront> => {
+  const startFront = async (request: FastifyRequest, asker: AuthenticatedSession, ownWords: readonly string[], joinOnly = false): Promise<StartFront> => {
     // The person's words are screened together under the same caps as the ask's (crisisCheckTexts): a text or a request past
     // its cap is answered as a crisis would be, none NOT_ASKED.
     const mayAsk = !crisisCheckTexts(ownWords)
@@ -6042,7 +6084,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       registerVersion: (await admissionView()).registerVersion });
     if (binding === null) return { none: "OFF" };
     // A pool that cannot be read is treated as empty, as the clarify call's: nothing is spent that cannot be counted.
-    const pool = options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
+    // A page that only joins spends nothing, so an empty pool never keeps from it what was already written.
+    const pool = joinOnly || options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
       : await options.askRoom.readPersonPool(asker.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
     if (pool.empty) return { none: "POOL_EMPTY" };
     return { port, key, context: Object.freeze({ ownerRef: asker.ownerRef, ...binding, funding: pool.funding }) };
@@ -6082,7 +6125,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (!body.success || startLineTooLong(body.data.question_line)) return startMalformed(reply);
     const asked = body.data;
     const original = asked.question_language_choice?.original_question_line;
-    const front = await startFront(request, asker, original === undefined ? [asked.question_line] : [asked.question_line, original]);
+    const front = await startFront(request, asker, original === undefined ? [asked.question_line] : [asked.question_line, original], asked.join_only === true);
     // Draining: the lists end DRAINING (the page reads again from the next process); past the stream's longest life: none DEADLINE.
     const stream = startStreamOf(request, reply, clientGone, front, (cause, open) => {
       if (cause === "DRAINING") open.end("end", { reason: "DRAINING" });
@@ -6097,11 +6140,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       else stream.write(read.data.event, read.data.data);
     };
     try {
-      // Whether this question will be public, by the rule Start reads (askTextGoesPublic): a new question, on the plan this binding
-      // decided; the page shows the Free notice to every Free person before Start, and Start refuses a Free question sent without it.
-      const textGoesPublic = askTextGoesPublic({ newQuestion: true, publicPages: options.publicTree !== undefined,
-        freePlan: front.context.planKey === "free", noticeShown: true, joinsPublicDebate: false, serverCarryOn: false });
-      await front.port.lists({ ...asked, ...front.context, country: edgeCountry(request.headers), textGoesPublic }, send, stream.signal);
+      const textGoesPublic = nextTextGoesPublic(front.context.planKey);
+      const keeper = startKeeping.keeperFor(callerOfAsker(asker), { ownerScope: front.context.ownerScope, planKey: front.context.planKey },
+        { readLine: asked.question_line, readingLevel: asked.reading_level });
+      await front.port.lists({ ...asked, ...front.context, country: edgeCountry(request.headers), textGoesPublic }, send, stream.signal, keeper);
     } catch {
       startStepFailed("POST /v1/asks/paths/lists");
     }
@@ -6118,7 +6160,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const asked = body.data;
     // The person's own words: the line, their answers to the clarifying questions and what matters to them (the lists are the AIs').
     const front = await startFront(request, asker, [asked.question_line, ...(asked.clarify?.answers ?? []).map((one) => one.answer),
-      ...(asked.clarify?.matters === undefined ? [] : [asked.clarify.matters])]);
+      ...(asked.clarify?.matters === undefined ? [] : [asked.clarify.matters])], asked.join_only === true);
     // Verified before the stream opens, as the step will verify them: the line read at Next compared, the version not (answer Q8).
     if (!("none" in front)) {
       try {
@@ -6140,6 +6182,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     } catch {
       startStepFailed("POST /v1/asks/paths/merge");
       answer = { source: "NONE", reason: "TRANSPORT" };
+    }
+    if (answer.source !== "NONE") {
+      void startKeeping.finish(callerOfAsker(asker), front.context, { kind: "MENU", readLine: asked.question_line, readingLevel: asked.reading_level,
+        checkRef: asked.check_ref, menu: answer.menu });
     }
     // A stream already ended (drained, too old, the page gone) writes nothing more; a menu the contract refuses: none TRANSPORT.
     const read = StartMergeEventSchema.safeParse(answer.source === "NONE" ? { event: "none", data: { reason: answer.reason } }
@@ -7585,6 +7631,25 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   // routes' own steps (askPreflight, askAsOwner, writeReportAsOwner) and the room's look; ./carry-on.ts drives them. The person acts
   // with no live sign-in: the first debate's session, and each dig's server principal carries its carry-on dig (the one place a
   // principal gets one), so 0163 provisions its key from that debate's binding. Without the marks the tick answers zeros.
+  const { activeAccountOf, startGates, startPassesOneAtATime: oneAtATime, startStep: resumedStep, savedQuestions: resumedFrom } = options;
+  if (activeAccountOf === undefined || startGates === undefined || oneAtATime === undefined || resumedStep?.resume === undefined || resumedFrom?.takeUp === undefined) {
+    api.decorate("startResumeTick", async (): Promise<number> => 0);
+  } else {
+    const deps: StartResumeDeps = {
+      userOf: (ownerRef) => activeAccountOf(ownerRef),
+      savedQuestions: resumedFrom, step: resumedStep, gates: startGates, oneAtATime, keeping: startKeeping,
+      mayAsk: mayAskAlone,
+      bindingOf: async (ownerRef) => startStepBindingOf({ ownerRef, askBilling: options.askBilling, registerVersion: (await admissionView()).registerVersion }),
+      readPersonPool: async (ownerRef, now) => options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
+        : options.askRoom.readPersonPool(ownerRef, now),
+      textGoesPublic: (planKey) => nextTextGoesPublic(planKey),
+      clarify: async (ownerRef, line, funding) => options.askClarify === undefined ? { source: "NONE" } : options.askClarify.read(ownerRef, line, funding),
+      clock: () => new Date(),
+      report: (line) => { console.error(JSON.stringify(line)); }
+    };
+    const pass = createStartResume(deps);
+    api.decorate("startResumeTick", () => outsideRequestScope(pass));
+  }
   const carryOnMarks = options.carryOn;
   if (carryOnMarks === undefined) {
     api.decorate("carryOnTick", async (): Promise<CarryOnTick> => Object.freeze({ begun: 0, digs: 0, pressed: 0, waiting: 0 }));
@@ -8631,28 +8696,8 @@ export async function evaluateAskAdmission(
   if (missing.length > 0 && roleRotation === null && !oneCompany) planModelsUnavailable();
   let envelopeBasis: Readonly<Record<string, unknown>>;
   try {
-    const makers = new Set(filteredPanel.map((entry) => entry.maker)).size;
-    // V4 start step, Task 34: with a start and two makers or more, shape receipt v2 (no v1 shape, so engine 2's answer
-    // check is 0: the map no longer opens the debate); otherwise today's shape.
-    const { shape, shapeV2 } = askShapesForPanel(settings.debateShapePolicy, ask.depth_params, shapePlan, makers, start, oneCompany);
-    // Length guidance (spec 2026-10-15 §3.1): the plan's numbers at the asked length, frozen on the receipt.
-    const length = lengthGuidanceForAsk(settings.lengthGuidancePolicy, ask.depth_params, shapePlan);
-    const engine = engineForAsk({ policy: settings.engineVersionPolicy, length, makers, mapOpening: shape !== null });
-    envelopeBasis = await settings.resolveEnvelopeBasis({
-      // A one-company debate's receipt carries the member, written here, before the structure-repair and money checks read it.
-      ...(oneCompany ? { oneCompany: true as const } : {}),
-      depthParams: ask.depth_params,
-      riskTier: risk.effectiveRiskTier,
-      panelSize: filteredPanel.length,
-      // F17: no pinned assignment, so no runner-up: DR-184-v4 exactly, as today (and receipt v2's backup 0).
-      backupSequencesProvisioned: 0,
-      shape,
-      shapeV2,
-      length,
-      // Engine redesign (R1d; INTERFACE §1.4): as admitWithScorecard's resolveBasis.
-      engine,
-      web: webOfAsk(settings, ask, shape, shapeV2)
-    });
+    envelopeBasis = await rosterReceiptOf({ settings, ask, shapePlan, start, panel: filteredPanel,
+      effectiveRiskTier: risk.effectiveRiskTier, oneCompany });
   } catch (error) {
     markAskRefusal(error);
   }
@@ -8688,6 +8733,58 @@ export async function evaluateAskAdmission(
     discoveredPanel: filteredPanel,
     criticUnavailableCap: applyCriticUnavailableCap(makerAvailability),
     ...(roleRotation === null ? {} : { roleRotation })
+  };
+}
+
+/** The receipt of an ask admitted on its plan's roster (no scorecard assignment), for the panel it runs on. Asks no AI. */
+async function rosterReceiptOf(input: Readonly<{
+  settings: RunCreationSettings; ask: AskRequest; shapePlan: DebateShapePlanKey; start: AskStartShape | null;
+  panel: readonly DiscoveredPanelMember[]; effectiveRiskTier: RiskTier; oneCompany: boolean;
+}>): Promise<Readonly<Record<string, unknown>>> {
+  const { settings, ask, shapePlan, start, panel, effectiveRiskTier, oneCompany } = input;
+  const makers = new Set(panel.map((entry) => entry.maker)).size;
+  // V4 start step, Task 34: with a start and two makers or more, shape receipt v2 (no v1 shape, so engine 2's answer
+  // check is 0: the map no longer opens the debate); otherwise today's shape.
+  const { shape, shapeV2 } = askShapesForPanel(settings.debateShapePolicy, ask.depth_params, shapePlan, makers, start, oneCompany);
+  // Length guidance (spec 2026-10-15 §3.1): the plan's numbers at the asked length, frozen on the receipt.
+  const length = lengthGuidanceForAsk(settings.lengthGuidancePolicy, ask.depth_params, shapePlan);
+  const engine = engineForAsk({ policy: settings.engineVersionPolicy, length, makers, mapOpening: shape !== null });
+  return settings.resolveEnvelopeBasis({
+    // A one-company debate's receipt carries the member, written here, before the structure-repair and money checks read it.
+    ...(oneCompany ? { oneCompany: true as const } : {}),
+    depthParams: ask.depth_params,
+    riskTier: effectiveRiskTier,
+    panelSize: panel.length,
+    // F17: no pinned assignment, so no runner-up: DR-184-v4 exactly, as today (and receipt v2's backup 0).
+    backupSequencesProvisioned: 0,
+    shape,
+    shapeV2,
+    length,
+    // Engine redesign (R1d; INTERFACE §1.4): as admitWithScorecard's resolveBasis.
+    engine,
+    web: webOfAsk(settings, ask, shape, shapeV2)
+  });
+}
+
+/**
+ * Migration 0279: a waiting run's ask, asked of this version over the AIs the run keeps, so that a choice this version refuses for good is
+ * found before the run is started here. No discovery and no probe, no day's envelope and no gate budget: a run that waited through no upload
+ * is asked none of them at its start either, and the run keeps the receipt it was admitted with (this one is thrown away).
+ */
+function evaluateCarriedRun(
+  settings: RunCreationSettings, panel: readonly DiscoveredPanelMember[], oneCompany: boolean
+): (ask: AskRequest, shapePlan: DebateShapePlanKey, start?: AskStartShape) => Promise<PlannedAskAdmission | AskRefusal> {
+  return async (ask, shapePlan, start) => {
+    try {
+      const risk = settings.resolveRisk(ask.risk_tier, ask.tier_source, ask.tier_provenance_ref);
+      const envelopeBasis = await rosterReceiptOf({ settings, ask, shapePlan, start: start ?? null, panel,
+        effectiveRiskTier: risk.effectiveRiskTier, oneCompany });
+      return Object.freeze({ risk, envelopeBasis, discoveredPanel: panel, criticUnavailableCap: applyCriticUnavailableCap(makerAvailabilityFor(panel)) });
+    } catch (error) {
+      if (error instanceof AskRefusal) return error;
+      if (error instanceof TypedDomainError) return new AskRefusal(error);
+      throw error;
+    }
   };
 }
 
@@ -8753,11 +8850,17 @@ type RunSetupStep =
   | "ADMISSION_RELEASE" | "MEMORY_QUESTION" | "WORK_QUEUE" | "DISPATCH" | "WAITING_LINE" | "ROOM_HOLD" | "PLAN_CHANGED"
   | "COST_RECORD" | "MODEL_ASSIGNMENT" | "ROLE_ROTATION" | "START_PATHS";
 
+/** What a waiting dig is closed with when its place went while it waited (0279's `read_waiting_dig`). */
+const DIG_PLACE_GONE_CODES = Object.freeze({
+  UNDER_REVIEW: "PUBLIC_DIG_UNDER_REVIEW", NOT_PUBLIC: "PUBLIC_DIG_NOT_PUBLIC", PARENT_GONE: "PUBLIC_DIG_PARENT_GONE"
+} as const);
+
 /**
  * Every code `#recordRunSetupFailure` writes, each classified in ./run-continue.ts (whether the support mailbox is told of it): a step
  * added above and not classified there does not compile here.
  */
-type RecordedSetupCode = RunSetupStep | "FUNDING_ENDED" | "CHOICE_UNAVAILABLE" | "READMISSION" | typeof PREVIEW_TEAM_ONLY;
+type RecordedSetupCode = RunSetupStep | "FUNDING_ENDED" | "CHOICE_UNAVAILABLE" | "READMISSION" | typeof PREVIEW_TEAM_ONLY
+  | (typeof DIG_PLACE_GONE_CODES)[keyof typeof DIG_PLACE_GONE_CODES];
 const SETUP_CODES_CLASSIFIED: Readonly<Record<RecordedSetupCode, unknown>> = RUN_SETUP_CODES;
 void SETUP_CODES_CLASSIFIED;
 
@@ -9731,11 +9834,18 @@ export class PostgresAskApplication implements AskApplication {
           await this.#recordRunSetupFailure(run.runId, "PLAN_CHANGED");
           continue;
         }
-        // Side-by-side C11: one of its choices is no longer offered. It never started and used none of the person's
+        // Side-by-side C11: one of its choices is no longer offered, or (0279) the settings a dig was asked with. It never started and used none of the person's
         // allowance; the debate page says so and asks them to ask again (CHOICE_GONE).
         if (outcome.kind === "ASK_AGAIN") {
           failed += 1;
           await this.#recordRunSetupFailure(run.runId, "CHOICE_UNAVAILABLE");
+          continue;
+        }
+        // 0279: the public debate, or the person's private copy of it, that this dig was pressed on is not there for it any more.
+        // It never started and used none of the person's allowance.
+        if (outcome.kind === "DIG_PLACE_GONE") {
+          failed += 1;
+          await this.#recordRunSetupFailure(run.runId, DIG_PLACE_GONE_CODES[outcome.place]);
           continue;
         }
         if (outcome.kind !== "STARTED") {
@@ -9744,6 +9854,8 @@ export class PostgresAskApplication implements AskApplication {
         }
         if (outcome.runId !== run.runId) {
           console.info(JSON.stringify(Object.freeze({ event: "api.wait.readmitted", runId: run.runId, newRunId: outcome.runId })));
+        } else if (readmitted.startedRunId !== undefined) {
+          console.info(JSON.stringify(Object.freeze({ event: "api.wait.handed_over", runId: run.runId })));
         }
         try {
           await this.dispatcher.dispatch({ runId: outcome.runId, workItemId: outcome.value });
@@ -9830,13 +9942,16 @@ export class PostgresAskApplication implements AskApplication {
     const startPaths = settings.startPaths === undefined ? null : await settings.startPaths.readStartPaths(run.runId);
     // A waiting run admitted on one company (its receipt's member) keeps the sign its person gave; nothing else carries it.
     const oneCompanySigned = await readRunReceiptOneCompany(this.pool, run.runId);
-    const plan = await planReadmission({
-      stored, planId: first.planId, settings,
-      evaluate: (ask, shapePlan, start) => evaluationOrRefusal(settings, ask, personRoom, shapePlan, start ?? null),
-      ...(oneCompanySigned ? { oneCompanySigned: true } : {}),
-      startPaths,
-      startWidths: (shapePlan) => startStepWidthsFor({ policy: settings.debateShapePolicy ?? null,
+    const choices = {
+      stored, planId: first.planId, settings, startPaths,
+      startWidths: (shapePlan: DebateShapePlanKey) => startStepWidthsFor({ policy: settings.debateShapePolicy ?? null,
         scorecardInForce: settings.modelPicker?.scorecard.state === "VALID", serverPrincipal: stored.contentEncrypted && run.ownerRef !== null }, shapePlan)
+    };
+    const handover = await this.#planHandover(run, settings, choices, first.dig === true);
+    const plan = handover.kind !== "NOT_CARRIED" ? handover : await planReadmission({
+      ...choices,
+      evaluate: (ask, shapePlan, start) => evaluationOrRefusal(settings, ask, personRoom, shapePlan, start ?? null),
+      ...(oneCompanySigned ? { oneCompanySigned: true } : {})
     });
     if (plan.kind === "NOT_NOW") {
       console.info(JSON.stringify(Object.freeze({ event: "api.wait.readmission_not_now", runId: run.runId, code: plan.code })));
@@ -9845,7 +9960,8 @@ export class PostgresAskApplication implements AskApplication {
     const principal = readmissionPrincipalOf(run, stored);
     const admissionPool = principal.kind === "readmitted-owner" ? this.#serverAskAdmissionPool : this.#legacyAskAdmissionPool;
     return withOwnerAskAdmissionLease(admissionPool, accessOfWaitingRun(run), async (lease) => {
-      if (principal.kind === "legacy") await this.#closeUnstartedReadmissions(run.runId);
+      // Before a hand-over too: once the run itself has started, nothing else would ever close a re-admission of it left by a crash.
+      if (principal.kind === "legacy" || plan.kind === "HAND_OVER") await this.#closeUnstartedReadmissions(run.runId);
       try {
         const outcome = await line.startWaiting(run, enqueue, {
           plan,
@@ -9867,6 +9983,32 @@ export class PostgresAskApplication implements AskApplication {
         throw error;
       }
     });
+  }
+
+  /**
+   * Migration 0279: whether the waiting run itself starts in this release (`planWaitingHandover`), asked before a re-admission is planned.
+   * Only a signed-in person's run another release admitted, under a release 0143's record can name; NOT_CARRIED for every other, which is
+   * re-admitted as before. A debate is also not carried while a scorecard picks the seats: a new admission picks them. A dig that cannot be
+   * carried is closed, never re-admitted: a new run would be no dig.
+   */
+  async #planHandover(
+    run: WaitingRun, settings: RunCreationSettings,
+    choices: Omit<Parameters<typeof planWaitingHandover>[0], "admission" | "offered" | "evaluate">, dig: boolean
+  ): Promise<WaitingHandoverPlan> {
+    const notCarried: WaitingHandoverPlan = Object.freeze({ kind: "NOT_CARRIED" });
+    if (!choices.stored.contentEncrypted || run.ownerRef === null || run.releaseKey === settings.releaseKey || !releaseTakesHandovers(settings.releaseKey)) {
+      return notCarried;
+    }
+    if (!dig && settings.modelPicker?.scorecard.state === "VALID") return notCarried;
+    const admission = await readWaitingRunAdmission(this.pool, run.runId);
+    const tier = choices.stored.planTier;
+    if (admission === null || tier === null) return notCarried;
+    const plan = await planWaitingHandover({
+      ...choices, admission,
+      offered: previewPlanTierRosters(validatePreviewProviderTestConfig(settings.previewProviderTestConfig), PLAN_TIER_ROSTERS)[tier],
+      evaluate: (panel, oneCompany) => evaluateCarriedRun(settings, panel, oneCompany)
+    });
+    return dig && plan.kind === "NOT_CARRIED" ? Object.freeze({ kind: "ASK_AGAIN" }) : plan;
   }
 
   /**
