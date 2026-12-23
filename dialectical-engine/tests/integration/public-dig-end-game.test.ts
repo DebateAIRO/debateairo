@@ -198,6 +198,8 @@ const storedPieces = async (debate: Debate): Promise<readonly string[]> =>
 
 const contractOf = (packet: PromptPacket): string => readPromptFrame({ messages: packet.messages.slice(0, 2) }).contractId;
 const [WRITE, CHECK] = ["end-game.write.after-dig.v1", "end-game.check.v1"] as const;
+/** The checker of a dig's own rewrite, and the writer and checker of the level above it. */
+const [OWN_CHECK, LEVEL_WRITE, LEVEL_CHECK] = ["path-rewrite.checker.v4", "path-rewrite.climb-writer.v1", "path-rewrite.checker.v3"] as const;
 /** What each dig's own rewrite says of its two paths (tests/support/path-rewrite-world.ts). */
 const [FIRST_LINE, SECOND_LINE] = ["Winter ridership falls.", "Winter crowds fill both piers."] as const;
 /** The final codes of an update whose own material may not be written from. */
@@ -205,8 +207,11 @@ const [COPY_OUTDATED, PAGE_REVIEWED] = ["MAIN_ANSWER_COPY_OUTDATED", "MAIN_ANSWE
 let drafts = 0;
 /** Runs what another process would do: outside the content lease a call of this one is made under. */
 const inAnotherProcess = AsyncLocalStorage.snapshot();
-/** `title`: of the answers this world writes. `line`: what each rewritten path says. `checkEndGame` false: the answer's checker gives nothing usable. */
-type Script = { title: string; line?: string; checkEndGame?: boolean; result?: Readonly<Record<string, unknown>>;
+/**
+ * `title`: of the answers this world writes. `line`: what each rewritten path says. `checkEndGame` false: the answer's checker gives nothing usable;
+ * `checkOwn` false: nor does the checker of a dig's own rewrite; `checkLevel` false: nor that of the level above a dig.
+ */
+type Script = { title: string; line?: string; checkEndGame?: boolean; checkOwn?: boolean; checkLevel?: boolean; result?: Readonly<Record<string, unknown>>;
   /** Run before each reply: what another copy of the runner does meanwhile. */
   meanwhile?: (contract: string) => Promise<void> };
 function world(script: Script) {
@@ -220,6 +225,8 @@ function world(script: Script) {
     if (contract === CHECK) return script.checkEndGame === false ? "not json" : JSON.stringify({ gaps: [] });
     if (contract === WRITE) return endGameReply(fieldsOf(packet).get("notebook")!, script.title);
     if (contract === "answer-update-check.v1" && script.checkEndGame === false) return "not json";
+    if (contract === OWN_CHECK && script.checkOwn === false) return "not json";
+    if (contract === LEVEL_CHECK && script.checkLevel === false) return "not json";
     if (contract.includes("check") || isChecker(packet)) return SATISFIED;
     if (contract.startsWith("answer-update.")) return JSON.stringify({ segments: [{ text: "An ordinary newer answer.", rests_on: [] }], moved: "The dig weighed the winter.", settled: "", still_open: null });
     drafts += 1;
@@ -274,8 +281,8 @@ async function sweeps(by: World): Promise<void> {
   await pageSweep();
 }
 
-type Place = Readonly<{ card?: string; free?: boolean; copyOfTheReleaseBefore?: boolean }>;
-/** A visitor's dig on the page, as the asks route starts one, then settled with everything after it: on the debate's path, or on a card. */
+type Place = Readonly<{ card?: string; free?: boolean; copyOfTheReleaseBefore?: boolean; under?: Readonly<{ run: string; position: string }> }>;
+/** A visitor's dig on the page, as the asks route starts one, then settled with everything after it: on the debate's path, on a card, or under another dig. */
 async function visitorDig(debate: Debate, by: World, place: Place = {}, digger?: StoryEncryptedOwner): Promise<Readonly<{ run: string; who: StoryEncryptedOwner; material: PublicMaterial }>> {
   const dig = await visitorStarts(debate, place, digger);
   await settled(dig.run, by, place.copyOfTheReleaseBefore === true ? {} : undefined);
@@ -286,8 +293,9 @@ async function visitorDig(debate: Debate, by: World, place: Place = {}, digger?:
 async function visitorStarts(debate: Debate, place: Place = {}, digger?: StoryEncryptedOwner): Promise<Readonly<{ run: string; who: StoryEncryptedOwner; material: PublicMaterial }>> {
   const who = digger ?? await account();
   const run = await createEncryptedStoryRun(database.pool, who, "Would a longer rise help?", undefined, { digRun: true, planTier: place.free === true ? "free" : "premium" });
-  const parent = (await new PostgresPublicTreeRepository(api).readDigParent(debate.ref, null))!.parent_run_id;
-  const on = place.card === undefined ? { positionRef: debate.position, places: [`path:${debate.position}`] } : { positionRef: publicAddedPathRefOf(place.card)!, places: [place.card], card: { place: place.card, text: CARD_TEXT } };
+  const parent = place.under?.run ?? (await new PostgresPublicTreeRepository(api).readDigParent(debate.ref, null))!.parent_run_id;
+  const position = place.under?.position ?? debate.position;
+  const on = place.card === undefined ? { positionRef: position, places: [`path:${position}`] } : { positionRef: publicAddedPathRefOf(place.card)!, places: [place.card], card: { place: place.card, text: CARD_TEXT } };
   const admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> = { kind: "ADMIT", parentRunId: parent, publicationRef: debate.ref, mode: "quick", picks: [], ...on };
   expect(await joinPublicDigAtStart({ ownerRef: who.ownerRef, childRunId: run, admission, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api),
     readPublicPageForDig: async (ref) => {
@@ -741,6 +749,201 @@ describe("a later attempt at a dig's main answer, after staff changed the page",
     expect(await attemptsOf(run)).toEqual([[2, "CLIMB", "FINISHED"]]);
     expect((await page(debate)).end_game).toMatchObject({ title: "The old page's loaf" });
   }, 300_000);
+
+  it("the page is hidden while the answer's material is read: nothing is read, for a later pass; put back, it is a page staff changed", async () => {
+    const debate = await published();
+    const { run } = await failedForGood(debate);
+    const ports = publicTreePortsOf(runner, run);
+    expect(await ports.answerInputOf(debate.root, null)).not.toBeNull();
+    // Null is the road of an input that could not be read: path-climb.ts keeps the version for a later pass.
+    await act(debate, "HIDE");
+    expect(await ports.answerInputOf(debate.root, null)).toBeNull();
+    await act(debate, "REPUBLISH");
+    await expect(ports.answerInputOf(debate.root, null)).rejects.toMatchObject({ code: PAGE_REVIEWED });
+  }, 300_000);
+
+  it.each(["KEY_GONE", "UNREADABLE"])("a dig's row the page's sweep skipped (%s), staff having done nothing: its later attempt is never told that staff changed the page", async (code) => {
+    const debate = await published();
+    const script: Script = { title: "Not staff's doing", checkEndGame: false };
+    const by = world(script);
+    const { run } = await visitorStarts(debate);
+    await settled(run, by);
+    await sweepPublicTree({ ...by.composed.publicTree, staleMs: 0, now: later(25) });
+    expect((await versionBy(debate, run)).failure_code).toBe("MAIN_ANSWER_CHECK_UNAVAILABLE");
+    const own = (await rowsOf<{ update_id: string }>("SELECT update_id FROM identity.path_update WHERE run_id=$1 AND outcome LIKE 'READY%'", [run]))[0]!.update_id;
+    expect(await new PostgresPublicPageRepository(api).recordSkip(own, debate.ref, "PATH", code)).toBe("RECORDED");
+    script.checkEndGame = true;
+    await triedAgain(run, by);
+    expect((await versionsOf(debate)).map((row) => [row.outcome, row.failure_code])).toEqual([["FAILED", "MAIN_ANSWER_CHECK_UNAVAILABLE"], ["READY", null]]);
+  }, 300_000);
+
+  it.each([["a correction, whole", "a later attempt"], ["the page hidden so far", "a later attempt"], ["a correction, whole", "the dig's first update"]] as const)(
+    "%s, while the answer is being checked (%s): what was written is not kept, neither its text nor its parts", async (step, when) => {
+      const debate = await published();
+      let acted = false;
+      const whileChecking = async (contract: string): Promise<void> => {
+        if (contract !== CHECK || acted) return;
+        acted = true;
+        if (step === "a correction, whole") await correct(debate);
+        else await act(debate, "HIDE");
+      };
+      const parts = await partsOf(debate.root);
+      let run: string;
+      if (when === "a later attempt") {
+        const failed = await failedForGood(debate);
+        run = failed.run;
+        failed.script.meanwhile = whileChecking;
+        await triedAgain(run, failed.by);
+        expect(await attemptsOf(run)).toEqual([[2, "CLIMB", "FAILED"]]);
+      } else ({ run } = await visitorDig(debate, world({ title: "Written meanwhile", meanwhile: whileChecking })));
+      expect(acted).toBe(true);
+      expect(await versionBy(debate, run)).toMatchObject({ outcome: "FAILED", failure_code: PAGE_REVIEWED });
+      expect(await rowsOf("SELECT 1 FROM identity.main_answer_update WHERE trigger_run_id=$1 AND content_ciphertext IS NOT NULL", [run])).toEqual([]);
+      expect(await partsOf(debate.root)).toEqual(parts);
+    }, 300_000);
+});
+
+describe("a dig under another dig, after staff changed the page", () => {
+  const later = (hours: number) => () => new Date(Date.now() + hours * 60 * 60_000);
+  const levelsOf = (run: string) => rowsOf<{ attempt: number; outcome: string | null; failure_code: string | null; kept: boolean }>(
+    `SELECT turn.attempt, path_update.outcome, path_update.failure_code, path_update.content_ciphertext IS NOT NULL AS kept FROM identity.path_update_turn AS turn
+       LEFT JOIN identity.path_update AS path_update ON path_update.update_id = turn.update_id WHERE turn.run_id=$1 AND turn.climb_step > 0 ORDER BY turn.taken_at`, [run]);
+  const attemptsOf = async (run: string) => (await new PostgresDigAttemptRunnerRepository(runner).read(run)).map((row) => [row.attempt, row.step, row.end_outcome]);
+  const boughtBy = async (run: string) => [await callsOf(run, "PATH_CLIMB"), await callsOf(run, "ANSWER_UPDATE"), await spentOf(run, "PATH_CLIMB"), await spentOf(run, "ANSWER_UPDATE")];
+  const NOT_CHECKED = { attempt: 1, outcome: "FAILED", failure_code: "PATH_REWRITE_CHECK_UNAVAILABLE", kept: false };
+  /** A dig under another visitor's dig, on the page, whose level above nobody could check: failed for good. */
+  async function levelFailed(): Promise<Readonly<{ debate: Debate; run: string; script: Script; by: World; under: Place }>> {
+    const debate = await published();
+    const above = await visitorDig(debate, world({ title: "The dig above" }));
+    const under = { under: { run: above.run, position: (await page(debate)).contributions!.find((one) => one.own_rewrite === true)!.dig_paths![0]!.position_ref } };
+    const script: Script = { title: "From under a dig", checkLevel: false };
+    const by = world(script);
+    const { run } = await visitorDig(debate, by, under);
+    await sweepPublicTree({ ...by.composed.publicTree, staleMs: 0, now: later(25) });
+    await pageSweep();
+    expect(await levelsOf(run)).toEqual([NOT_CHECKED]);
+    script.checkLevel = true;
+    return { debate, run, script, by, under };
+  }
+  async function triedAgain(run: string, by: World, now = later(26)): Promise<void> {
+    expect(await new PostgresDigAttemptRunnerRepository(runner).open({ runId: run, step: "CLIMB", releaseKey: `fix2-${run}` })).toEqual({ outcome: "OPENED", attempt: 2 });
+    await sweepPublicTree({ ...by.composed.publicTree, staleMs: 0, now });
+    await pageSweep();
+  }
+
+  // With a dig of someone else's after the correction, the debate between has text of its own again, and a level could be written from the old copy.
+  it.each([["a correction", false], ["a correction, then another visitor's dig there", true]] as const)("the level above failed, then %s: the later attempt writes neither that level nor the answer, buys nothing, and the page stays as it was", async (_step, another) => {
+    const { debate, run, by, under } = await levelFailed();
+    await correct(debate);
+    if (another) await visitorDig(debate, world({ title: "After the correction" }), under);
+    const [bought, sent, versions, shown] = [await boughtBy(run), by.sent.length, await versionsOf(debate), JSON.stringify(await page(debate))];
+    await triedAgain(run, by);
+    expect([await boughtBy(run), by.sent.length]).toEqual([bought, sent]);
+    expect(await levelsOf(run)).toEqual([NOT_CHECKED]);
+    expect(await versionsOf(debate)).toEqual(versions);
+    expect(await attemptsOf(run)).toEqual([[2, "CLIMB", "FAILED"]]);
+    expect(JSON.stringify(await page(debate))).toBe(shown);
+    expect(by.logged.join("\n")).toContain("PUBLIC_DIG_PAGE_REVIEWED");
+  }, 600_000);
+
+  it("staff changed nothing: the later attempt writes the level above and the answer", async () => {
+    const { debate, run, by } = await levelFailed();
+    await triedAgain(run, by);
+    expect(await levelsOf(run)).toEqual([NOT_CHECKED, { attempt: 2, outcome: "READY", failure_code: null, kept: true }]);
+    expect(await versionBy(debate, run)).toMatchObject({ outcome: "READY" });
+    expect(await attemptsOf(run)).toEqual([[2, "CLIMB", "FINISHED"]]);
+    expect(by.logged.join("\n")).not.toContain("PUBLIC_DIG_PAGE_REVIEWED");
+  }, 600_000);
+
+  it("the later attempt already waits on that level when staff act: its place in the path's line is given up, so the next dig's own level is written", async () => {
+    const { debate, run, script, by, under } = await levelFailed();
+    script.checkLevel = false;
+    await triedAgain(run, by, () => new Date());
+    const waiting = { attempt: 2, outcome: null, failure_code: null, kept: false };
+    expect(await levelsOf(run)).toEqual([NOT_CHECKED, waiting]);
+    script.checkLevel = true;
+    const [bought, sent] = [await boughtBy(run), by.sent.length];
+    // A pass while the page is hidden leaves the attempt as it is.
+    await act(debate, "HIDE");
+    await sweepPublicTree({ ...by.composed.publicTree, staleMs: 0, now: later(26) });
+    expect([await levelsOf(run), await attemptsOf(run)]).toEqual([[NOT_CHECKED, waiting], [[2, "CLIMB", null]]]);
+    await act(debate, "CORRECT", { kind: "SNAPSHOT", id: debate.ref, pointer: "/answer/summary_segments/0/text", text: "Corrected words" });
+    await act(debate, "REPUBLISH");
+    await sweepPublicTree({ ...by.composed.publicTree, staleMs: 0, now: later(26) });
+    expect([await boughtBy(run), by.sent.length]).toEqual([bought, sent]);
+    expect(await levelsOf(run)).toEqual([NOT_CHECKED, { ...waiting, outcome: "FAILED", failure_code: PAGE_REVIEWED }]);
+    expect(await attemptsOf(run)).toEqual([[2, "CLIMB", "FAILED"]]);
+    const next = await visitorDig(debate, world({ title: "The dig after" }), under);
+    expect(await levelsOf(next.run)).toEqual([{ attempt: 1, outcome: "READY", failure_code: null, kept: true }]);
+  }, 600_000);
+
+  it.each(["a correction, whole", "the page hidden so far"])("%s, while the level above is being written: its text is not kept, and nothing above it is bought", async (step) => {
+    const { debate, run, script, by } = await levelFailed();
+    let acted = false;
+    script.meanwhile = async (contract) => {
+      if (contract !== LEVEL_WRITE && contract !== LEVEL_CHECK || acted) return;
+      acted = true;
+      if (step === "a correction, whole") await correct(debate);
+      else await act(debate, "HIDE");
+    };
+    const [versions, answers] = [await versionsOf(debate), await callsOf(run, "ANSWER_UPDATE")];
+    await triedAgain(run, by);
+    expect(acted).toBe(true);
+    expect(await levelsOf(run)).toEqual([NOT_CHECKED, { attempt: 2, outcome: "FAILED", failure_code: PAGE_REVIEWED, kept: false }]);
+    if (step === "the page hidden so far") {
+      await act(debate, "REPUBLISH");
+      await sweepPublicTree({ ...by.composed.publicTree, staleMs: 0, now: later(27) });
+    }
+    expect(await levelsOf(run)).toHaveLength(2);
+    expect([await versionsOf(debate), await callsOf(run, "ANSWER_UPDATE")]).toEqual([versions, answers]);
+    expect(await attemptsOf(run)).toEqual([[2, "CLIMB", "FAILED"]]);
+  }, 600_000);
+});
+
+describe("a dig whose own rewrite failed on our side before staff changed the page", () => {
+  const later = (hours: number) => () => new Date(Date.now() + hours * 60 * 60_000);
+  const outcomeOf = async (run: string) => (await new PostgresPublicDebateRunnerRepository(runner).readContribution(run))!.outcome;
+
+  it.each([["a correction", true], ["a dig taken out", true], ["a report hidden", true], ["nothing", false], ["hidden and put back, nothing changed", false]] as const)(
+    "%s, then another attempt at its rewrite (ends at once: %s)", async (step, ends) => {
+      const debate = await published();
+      const other = await visitorDig(debate, world({ title: "The dig before" }), { card: "w" });
+      const script: Script = { title: "From the old page", checkOwn: false };
+      const by = world(script);
+      const { run } = await visitorDig(debate, by);
+      await sweepPublicTree({ ...by.composed.publicTree, staleMs: 0, now: later(25) });
+      const rows = () => rowsOf("SELECT outcome,failure_code FROM identity.path_update WHERE run_id=$1 ORDER BY recorded_at", [run]);
+      expect(await rows()).toEqual([{ outcome: "FAILED", failure_code: "PATH_REWRITE_CHECK_UNAVAILABLE" }]);
+      expect(await outcomeOf(run)).toBe("UNAVAILABLE");
+      script.checkOwn = true;
+      if (step === "a correction") await correct(debate);
+      else if (step === "a dig taken out") await reviewed(debate, "REMOVE_DIG", { kind: "DIG", id: other.run });
+      else if (step === "a report hidden") await reviewed(debate, "HIDE_REPORT", { kind: "REPORT", id: await reportOn(debate) });
+      else if (step !== "nothing") {
+        await act(debate, "HIDE");
+        await act(debate, "REPUBLISH");
+      }
+      const [sent, versions, shown] = [by.sent.length, await versionsOf(debate), JSON.stringify(await page(debate))];
+      // On the runner's own login, as the release sweep and the team's "try again" open one.
+      expect(await new PostgresDigAttemptRunnerRepository(runner).open({ runId: run, step: "CONTRIBUTION", releaseKey: `fix2-${run}` })).toEqual({ outcome: "OPENED", attempt: 2 });
+      for (const hours of [26, 27]) {
+        await sweepPublicTree({ ...by.composed.publicTree, staleMs: 0, now: later(hours) });
+        await pageSweep();
+      }
+      if (!ends) {
+        expect(await rows()).toEqual([{ outcome: "FAILED", failure_code: "PATH_REWRITE_CHECK_UNAVAILABLE" }, { outcome: "READY", failure_code: null }]);
+        expect(await outcomeOf(run)).toBe("ALLOWED");
+        expect(await versionBy(debate, run)).toMatchObject({ outcome: "READY" });
+        expect(by.logged.join("\n")).not.toContain("PUBLIC_DIG_PAGE_REVIEWED");
+        return;
+      }
+      expect(by.sent).toHaveLength(sent);
+      expect(await rows()).toHaveLength(1);
+      expect(await outcomeOf(run)).toBe("UNAVAILABLE");
+      expect(await versionsOf(debate)).toEqual(versions);
+      expect(JSON.stringify(await page(debate))).toBe(shown);
+      expect(by.logged.join("\n")).toContain("PUBLIC_DIG_PAGE_REVIEWED");
+    }, 600_000);
 });
 
 /* ----------------------------------------------------------------- a dig on a private copy */
