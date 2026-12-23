@@ -19,7 +19,7 @@ import {
   type PublicationKeyFileSystem,
   type PublicationKeyStore
 } from "../../packages/crypto/src/index.js";
-import { PostgresPublicationApplication } from "../../apps/api/src/publications.js";
+import { PostgresPublicationApplication, PublicDebateUnavailableError } from "../../apps/api/src/publications.js";
 import { publicDebateOfStoredCopy } from "../../apps/api/src/public-tree.js";
 import { MadeByNewerReleaseError } from "../../apps/api/src/index.js";
 import type { AuthenticatedSession } from "../../apps/api/src/sessions.js";
@@ -1201,11 +1201,23 @@ describe("S8 publication crypto and projection", () => {
     await expect(harness.application.readPublicDebate(ref)).resolves.toMatchObject({ public_ref: ref, one_company: true });
     oneCompany = false;
     expect(await harness.application.readPublicDebate(ref)).not.toHaveProperty("one_company");
-    // A read of the fact that fails says nothing (the page as before), never a page that cannot be read.
-    const failing = publicationHarness({ ownReleaseKey: "r1-000000000000", readRunReleaseKey: async () => null,
-      readRunOneCompany: async () => { throw new Error("down"); } });
-    const other = (await failing.publish(answerWithTree())).transition.public_ref;
-    expect(await failing.application.readPublicDebate(other)).not.toHaveProperty("one_company");
+  });
+
+  it("a one-company fact that cannot be read for the moment: the page is not served without it; a row of the list is", async () => {
+    let down = false;
+    const harness = publicationHarness({ ownReleaseKey: "r1-000000000000", readRunReleaseKey: async () => null,
+      readRunOneCompany: async () => { if (down) throw new Error("down"); return true; } });
+    const ref = (await harness.publish(answerWithTree())).transition.public_ref;
+    down = true;
+    await expect(harness.application.readPublicDebate(ref, { sayUnavailable: true })).rejects.toBeInstanceOf(PublicDebateUnavailableError);
+    // A caller that shows nothing of the difference gets no debate, never one that says less.
+    expect(await harness.application.readPublicDebate(ref)).toBeNull();
+    const row = (await harness.application.list(10, 0)).items[0]!;
+    expect(row).toMatchObject({ public_ref: ref });
+    expect(row).not.toHaveProperty("one_company");
+    down = false;
+    await expect(harness.application.readPublicDebate(ref, { sayUnavailable: true })).resolves.toMatchObject({ public_ref: ref, one_company: true });
+    expect((await harness.application.list(10, 0)).items[0]).toMatchObject({ public_ref: ref, one_company: true });
   });
 
   it("the list never counts as sure a point its writer's own company alone checked, whether or not both companies can be read", async () => {

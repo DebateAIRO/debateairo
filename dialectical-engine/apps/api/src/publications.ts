@@ -1363,15 +1363,16 @@ export class PostgresPublicationApplication implements PublicationApplication {
   }
 
   /**
-   * `unlessSeveral: true`: the published run's receipt is not read for a debate whose own points two companies wrote (`mayBeOneCompanys`),
-   * so a list asks it only for the few debates it can be true of. The debate served is the same.
+   * `listRow: true`: read for a row of the list. The published run's receipt is then asked only for a debate it can be true of
+   * (`mayBeOneCompanys`), which changes nothing in what is served; and what cannot be read for the moment leaves the row with what could
+   * be (the snapshot alone, no one-company fact), where a page that would show less is not served.
    */
-  async readPublicDebate(publicationRef: string, read?: Readonly<{ unlessSeveral?: true; sayUnavailable?: true }>): Promise<PublicDebate | null> {
-    if (read?.sayUnavailable !== true) return this.#readPublicDebateOrNull(publicationRef, null, read?.unlessSeveral === true);
+  async readPublicDebate(publicationRef: string, read?: Readonly<{ listRow?: true; sayUnavailable?: true }>): Promise<PublicDebate | null> {
+    if (read?.sayUnavailable !== true) return this.#readPublicDebateOrNull(publicationRef, null, read?.listRow === true);
     // Said of every address alike, before the database is asked: a restored one may hold as public what no longer is.
     if (this.publicReadsHeld()) throw new PublicDebateUnavailableError();
     try {
-      return await this.#readPublicDebate(publicationRef, null, read.unlessSeveral === true);
+      return await this.#readPublicDebate(publicationRef, null, read.listRow === true);
     } catch (error) {
       if (!(error instanceof PublicDebateUnavailableError) && !databaseFailed(error)) throw error;
       console.error(JSON.stringify({ event: "api.publication.unavailable", id: publicationRef,
@@ -1384,9 +1385,9 @@ export class PostgresPublicationApplication implements PublicationApplication {
 
   /** The read for a caller that shows nothing of the difference: a debate that cannot be read for the moment is null too. */
   async #readPublicDebateOrNull(publicationRef: string, view: Readonly<{ asOf: PublicPageAsOf; added: readonly AddedPageUpdate[] }> | null,
-    unlessSeveral = false): Promise<PublicDebate | null> {
+    listRow = false): Promise<PublicDebate | null> {
     if (this.publicReadsHeld()) return null;
-    return this.#readPublicDebate(publicationRef, view, unlessSeveral).catch((error: unknown) => {
+    return this.#readPublicDebate(publicationRef, view, listRow).catch((error: unknown) => {
       if (error instanceof PublicDebateUnavailableError) return null;
       throw error;
     });
@@ -1402,7 +1403,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
   }
 
   async #readPublicDebate(publicationRef: string, view: Readonly<{ asOf: PublicPageAsOf; added: readonly AddedPageUpdate[] }> | null,
-    unlessSeveral = false): Promise<PublicDebate | null> {
+    listRow = false): Promise<PublicDebate | null> {
     return this.repository.withContentLease(publicationRef,async (client) => {
       const snapshot = await this.repository.readPublic(publicationRef, client);
       if (snapshot === null) return null;
@@ -1442,13 +1443,17 @@ export class PostgresPublicationApplication implements PublicationApplication {
       }
       const publicDebate = publicDebateOfStoredCopy(decrypted, snapshot.authorPseudonym);
       if (publicDebate.success) {
-        const page = await this.#withPage(publicDebate.data, publicationRef, snapshot.runId, view, !withOneCompany);
+        const page = await this.#withPage(publicDebate.data, publicationRef, snapshot.runId, view, listRow);
         if (page === null) return null;
         // Only AIs from one company took part, as the page shows it (the owner's rule for later digs, "drop the notes"): the published
         // run's own receipt, read at each read and never sealed in a copy, while the page shows no copy of a several-company dig.
-        return (unlessSeveral && !mayBeOneCompanys(publicDebate.data)) || page.severalCompanyDigShown
-          || !(await this.#runOneCompany(snapshot.runId)) ? page.debate
-          : PublicDebateSchema.parse({ ...page.debate, one_company: true });
+        // When it cannot be read for the moment, the page cannot either: without it an open page would lose what it says.
+        const oneCompany = !(listRow && !mayBeOneCompanys(publicDebate.data)) && !page.severalCompanyDigShown
+          && await this.#runOneCompany(snapshot.runId).catch((error: unknown) => {
+            if (listRow) return false;
+            throw new PublicDebateUnavailableError({ cause: error });
+          });
+        return oneCompany ? PublicDebateSchema.parse({ ...page.debate, one_company: true }) : page.debate;
       }
       const readKey = await this.#runReleaseKey(snapshot.runId);
       const releaseKey = readKey ?? null;
@@ -1489,26 +1494,26 @@ export class PostgresPublicationApplication implements PublicationApplication {
   }
 
   /**
-   * The snapshot run's release key, or null when none is wired, there is no such run, or the read fails (P5).
-   * Row-level security (X10, merge of security fixes run 3): the run is the author's, another account than the public
-   * reader's, so the read runs in the X10 frame, on the runtime pool's cross-account target; there NV-31's router runs
-   * it on the shared lease's own connection (taken on that target), so the read still holds one connection.
+   * The snapshot run's release key, or null when none is wired or there is no such run (P5). Undefined: the read failed.
    */
-  /** The published run's one-company fact, in the same cross-account frame as its release key; a read that fails says nothing. */
-  async #runOneCompany(runId: string): Promise<boolean> {
-    const read = this.releases?.readRunOneCompany;
-    return read === undefined ? false : this.#runRead(() => read(runId), false);
-  }
-
-  /** Undefined: the read failed. */
   async #runReleaseKey(runId: string): Promise<string | null | undefined> {
     const releases = this.releases;
-    return releases === null ? null : this.#runRead<string | null | undefined>(() => releases.readRunReleaseKey(runId), undefined);
+    return releases === null ? null : this.#runRead(() => releases.readRunReleaseKey(runId)).catch(() => undefined);
   }
 
-  /** One read of the published run's own row (its release key, its one-company fact), in the X10 frame; a read that fails gives `none`. */
-  async #runRead<T>(read: () => Promise<T>, none: T): Promise<T> {
-    return Promise.resolve().then(() => crossAccount("X10", read)).catch(() => none);
+  /** The published run's one-company fact, in the same cross-account frame as its release key. Throws when it cannot be read. */
+  async #runOneCompany(runId: string): Promise<boolean> {
+    const read = this.releases?.readRunOneCompany;
+    return read === undefined ? false : this.#runRead(() => read(runId));
+  }
+
+  /**
+   * One read of the published run's own row. Row-level security (X10, merge of security fixes run 3): the run is the author's, another
+   * account than the public reader's, so the read runs in the X10 frame, on the runtime pool's cross-account target; there NV-31's router
+   * runs it on the shared lease's own connection (taken on that target), so the read still holds one connection.
+   */
+  async #runRead<T>(read: () => Promise<T>): Promise<T> {
+    return crossAccount("X10", read);
   }
 
   async list(limit: number, offset: number, languages?: readonly string[]): Promise<Readonly<{
@@ -1552,7 +1557,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
         next += 1;
         // Side-by-side C14: a newer release's snapshot is skipped here like an unreadable one; `total` stays the count.
         // A row says when one company ran its debate, as its page does; the receipt is read only for a debate it can be true of.
-        debates[place] = await this.readPublicDebate(page.refs[place]!, { unlessSeveral: true }).catch((error: unknown) => {
+        debates[place] = await this.readPublicDebate(page.refs[place]!, { listRow: true }).catch((error: unknown) => {
           if (error instanceof MadeByNewerReleaseError) return null;
           failed = true;
           throw error;

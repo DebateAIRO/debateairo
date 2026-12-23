@@ -3382,7 +3382,7 @@ describe("NV-21 public reads share the publication lease and read on its connect
 
 describe("a public debate that cannot be read for the moment is a retryable 503, never the route's 'not found'", () => {
   type Overrides = Partial<Readonly<{ repository: PostgresPublicationRepository; cipher: PublicationCipher; page: ConstructorParameters<typeof PostgresPublicationApplication>[7];
-    held: () => boolean }>>;
+    held: () => boolean; releases: ConstructorParameters<typeof PostgresPublicationApplication>[6] }>>;
   const published = async (label: string) => {
     const identity = await createIdentity(label);
     const runId = await createRun(identity, label);
@@ -3405,7 +3405,7 @@ describe("a public debate that cannot be read for the moment is a retryable 503,
   /** What a visitor gets: the status, every header that is not the moment's own, and the body. */
   async function answered(publicationRef: string, over: Overrides = {}): Promise<Readonly<{ status: number; retryAfter: unknown; all: string }>> {
     const application = new PostgresPublicationApplication(over.repository ?? repository, over.cipher ?? publicationCipher, undefined, undefined, undefined, undefined,
-      null, over.page ?? null, over.held);
+      over.releases ?? null, over.page ?? null, over.held);
     const api = buildRouteApi({ application: {} as never, publications: application });
     try {
       const reply = await api.inject({ method: "GET", url: `/v1/public/debates/${publicationRef}` });
@@ -3504,8 +3504,33 @@ describe("a public debate that cannot be read for the moment is a retryable 503,
     expect(opened).toBe(2);
     const application = new PostgresPublicationApplication(repository, publicationCipher, undefined, undefined, undefined, undefined, null, { ...page, readUpdates: unread });
     await expect(application.readPublicDebate(shown.publicationRef)).resolves.toBeNull();
-    const row = await application.readPublicDebate(shown.publicationRef, { withOneCompany: false });
+    const row = await application.readPublicDebate(shown.publicationRef, { listRow: true });
     expect(row?.public_ref).toBe(shown.publicationRef);
+  });
+
+  it("whether one company ran the debate cannot be read: 503, never the page without it; a row of the list keeps the debate and says it when it can", async () => {
+    const shown = await published("busy-company");
+    const unread = async () => { throw new Error("unread"); };
+    const page = { readUpdates: async () => [], readReports: async () => [] };
+    let company: () => Promise<boolean> = async () => true;
+    const releases = { ownReleaseKey: "r1-000000000000", readRunReleaseKey: async () => null, readRunOneCompany: () => company() };
+    const said = await answered(shown.publicationRef, { page, releases });
+    expect(said.status).toBe(200);
+    expect(said.all).toContain("one_company");
+    const reads = (added: typeof page) => new PostgresPublicationApplication(repository, publicationCipher, undefined, undefined, undefined, undefined, releases, added);
+    const rowOf = (added: typeof page) => reads(added).readPublicDebate(shown.publicationRef, { listRow: true });
+    // The row's page could not be read for what digs added: the first version alone, which one company ran, says so; the page is not served.
+    expect(await rowOf({ ...page, readUpdates: unread })).toMatchObject({ public_ref: shown.publicationRef, one_company: true });
+    expect(await answered(shown.publicationRef, { page: { ...page, readUpdates: unread }, releases })).toMatchObject(busy);
+
+    // The receipt's own statement fails on the read's connection; the lease is given back and the next read is served.
+    company = async () => { await database.pool.query("DO $$ BEGIN RAISE EXCEPTION 'cancelled' USING ERRCODE='57014'; END $$"); return true; };
+    expect(await answered(shown.publicationRef, { page, releases })).toMatchObject(busy);
+    const row = await rowOf(page);
+    expect(row?.public_ref).toBe(shown.publicationRef);
+    expect(row).not.toHaveProperty("one_company");
+    company = async () => true;
+    expect((await answered(shown.publicationRef, { page, releases })).all).toBe(said.all);
   });
 
   it("a stored copy that does not open with its key stays 'not found': that does not pass", async () => {
