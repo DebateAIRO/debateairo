@@ -19,7 +19,8 @@ import {
   DIG_RETURN_PARAM, DIG_RETURN_UNDER_PARAM, publicDigReturnPath, signInHrefs, usePublicSignedIn
 } from "@/components/v4/V4PublicSession";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
-import { dismissDig, undoDig, useDigUndo } from "@/lib/v4/digUndo";
+import { dismissDig, undoDig, useDigUndo, type DigTypedWords } from "@/lib/v4/digUndo";
+import { useWordsInBox } from "@/lib/v4/wordsInBoxes";
 import { cardLabel } from "@/lib/v4/mapLooks";
 import { publicDigAnchor, publicPathAnchor, usePublicDigsStarted, waitingPublicDig, type PublicDigSuggestion } from "@/lib/v4/publicDig";
 import { digSourceTargets, type PublicAddition, type PublicPathView, type PublicReportPress } from "@/lib/v4/publicPage";
@@ -32,6 +33,7 @@ import { levelHref } from "@/lib/v4/storage";
 import { picksMax } from "@/lib/v4/suggestions";
 import type { DigBriefChoice, DigMode, ReadingLevel } from "@/lib/v4/types";
 import { V4DigBrief } from "@/components/v4/V4DigBrief";
+import type { ReadPageAgain, ReadPageUnseen } from "@/lib/v4/pageRedraw";
 import { V4TypedTextNote, type TypedNote } from "@/components/v4/V4TypedTextNote";
 import type { DigBriefWide } from "@/lib/v4/digBriefWide";
 import { useDigClickCheck } from "@/lib/v4/useDigClickCheck";
@@ -94,6 +96,12 @@ export type V4PublicLaneConfig = Readonly<{
   privateCopyOffered?: boolean;
   /** A dig kept private was started from this page: the page reads the person's own copy again (its quiet line to it). */
   onPrivateDigStarted?: () => void;
+  /**
+   * A dig was refused because the page is out of date: the page reads the debate again and draws what it finds, and answers once that is on
+   * screen, with what it found, or NOT_DRAWN once the read failed (the page then stays as it is). Never rejects. A private copy's page
+   * never knows when it is (ReadPageUnseen). Absent: no read of its own.
+   */
+  readAgain?: ReadPageAgain | ReadPageUnseen;
 }>;
 
 /** A press that could not be put in its Undo window: nothing was built to send (the plain line). */
@@ -145,6 +153,10 @@ export type LaneActions = Readonly<{
    * or null when a screen took over (the help screen, a "No" to the consent) and nothing waits.
    */
   startDig(path: PublicPathView, press: DigPress): Promise<number | DigRefused | null>;
+  /** A brief was refused because the page is out of date: the page is read again and redrawn (V4PublicLaneConfig readAgain). */
+  readAgain?: ReadPageAgain;
+  /** The box of `path` went with the redraw: the site's note says why, with what was typed in it. */
+  sayLeftBehind?(path: PublicPathView, message: string, typed: readonly DigTypedWords[]): void;
   writeReport(): Promise<PublicReportPress>;
   /**
    * V4 start step, Task 56c (public-f25; owner answer Q20 B): once the debate already shows a report and new starts wait for the reset,
@@ -312,6 +324,9 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
   const ids = useId();
   const [open, setOpen] = useState(false);
   const [views, setViews] = useState<readonly ViewBox[]>([{ id: 0, text: "" }]);
+  // A closed box keeps its views for when it is opened again.
+  const typedViews: readonly DigTypedWords[] = views.map((view) => ({ of: "VIEW", text: view.text }));
+  useWordsInBox(typedViews);
   const [chosen, setChosen] = useState<readonly DigSuggestion[]>([]);
   // public-d2: with chips, "Or write your own" is folded until tapped.
   const [writing, setWriting] = useState(false);
@@ -670,6 +685,8 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
           shareLine={actions.shareFor?.(mode)?.line ?? (actions.share === null ? null
             : actions.typicalLine ?? `${t(catalog, "v4.undo.barShare", { percent: actions.share })}${actions.periodLine === null ? "" : ` ${actions.periodLine}`}`)}
           onStart={(choice) => start(choice)} onCancel={close} round={briefRound}
+          {...(actions.readAgain === undefined ? {} : { onPageChanged: actions.readAgain })}
+          onLeftBehind={(message, typed) => actions.sayLeftBehind?.(path, message, [...(showViews ? typedViews.filter((view) => view.text.trim() !== "") : []), ...typed])}
           {...(briefAgain === null ? {} : { againWords: againWordsOf(briefAgain.onCopy) })} />
         {/* dig-f8: while it waits, the box says so, with the same Undo as the note. */}
         {waiting === null ? null : <V4DigStartingLine entry={waiting} onUndo={(id) => void undoDig(id)} catalog={catalog} />}
