@@ -433,7 +433,8 @@ export function mockStartCombine(request: StartCombineRequest, plan: StartMockPl
   const line = request.context.kind === "MENU" ? request.context.question_line : "";
   const texts = [line, ...request.members.flatMap((member) => [member.title ?? "", member.question])];
   if (texts.some((text) => /#failcombine/iu.test(text))) return { source: "NONE", reason: "TRANSPORT" };
-  const fallback: RefBinding = { question: lineHash(request.context.kind === "MENU" ? line : request.context.parent_run_id), plan,
+  const fallback: RefBinding = { question: lineHash(request.context.kind === "MENU" ? line
+    : request.context.kind === "DIG" ? request.context.parent_run_id : request.context.public_ref), plan,
     version: startSettingsVersion() };
   const binding = request.context.kind === "MENU" ? bindingOf(request.context.check_ref, fallback) : fallback;
   const titles = request.members.map((member) => member.title ?? cutAtWord(member.question, 40));

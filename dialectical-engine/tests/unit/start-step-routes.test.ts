@@ -26,6 +26,7 @@ import {
 import {
   startStepBindingOf, type StartCombineInput, type StartFitInput, type StartListsInput, type StartMergeInput, type StartStepPort
 } from "../../apps/api/src/start-step/step.js";
+import { createStartGates } from "../../apps/api/src/start-step/gates.js";
 import { START_STREAM_DRAIN_POLL_MS, openStartStream, type StartStream } from "../../apps/api/src/start-step/stream.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 import { AI_GENERATED_HEADER, AI_GENERATED_HEADER_VALUE } from "../../apps/api/src/ai-generated.js";
@@ -91,7 +92,7 @@ function portOf(key: StartStepKey, script: Script = {}): Readonly<{ port: StartS
       seen.combines.push(input);
       if (script.combine !== undefined) return script.combine(input, signal);
       const context = input.context.kind === "MENU" ? { kind: "MENU" as const, menuId: input.context.menu_id }
-        : { kind: "DIG" as const, parentRunId: input.context.parent_run_id };
+        : { kind: "DIG" as const, parentRunId: input.context.kind === "DIG" ? input.context.parent_run_id : input.publicDig!.parentRunId };
       return { source: "AI" as const, title: "Queues and winters", question: "Do the queues and the winters decide it?",
         combine_ref: signStartCombine(key, { ownerScope: SCOPE, context, membersHash: startMembersHash(input.members), title: "Queues and winters",
           question: "Do the queues and the winters decide it?" }) };
@@ -110,6 +111,9 @@ type Over = Readonly<{
   port?: StartStepPort | null; key?: StartStepKey | null; version?: number | null; consent?: "given" | "required"; country?: string | null;
   offTeam?: boolean; pool?: () => Promise<Readonly<{ empty: boolean; funding: null }>>; draining?: () => boolean;
   timing?: Readonly<{ heartbeatMs?: number; streamMaxLifeMs?: number }>; run?: RunProjection | null;
+  /** The public debates' reads, for a dig on somebody else's page, and the gates its one call goes through. */
+  publicTree?: Readonly<Record<string, unknown>>; publicDigGates?: ReturnType<typeof createStartGates>;
+  publications?: Readonly<Record<string, unknown>>;
 }>;
 /** The UI's proof: the edge's country is honoured only from a request that carries it. */
 const UI_PROOF = "s".repeat(43);
@@ -126,7 +130,10 @@ function apiOver(key: StartStepKey, port: StartStepPort | undefined, over: Over 
     ...(over.country === undefined ? {} : { countryGate: { ask: () => over.country, recordedCountry: () => null, record: () => undefined } as never }),
     ...(over.offTeam === true ? { previewProviderTestConfig: PREVIEW_CONFIG, previewTeamUserIds: [] } : {}),
     ...(over.draining === undefined ? {} : { readiness: { readiness: () => { throw new Error("not read"); }, draining: over.draining } as never }),
-    ...(over.timing === undefined ? {} : { startStepTiming: over.timing })
+    ...(over.timing === undefined ? {} : { startStepTiming: over.timing }),
+    ...(over.publicTree === undefined ? {} : { publicTree: over.publicTree as never }),
+    ...(over.publicDigGates === undefined ? {} : { publicDigGates: over.publicDigGates }),
+    ...(over.publications === undefined ? {} : { publications: over.publications as never })
   });
 }
 type Api = ReturnType<typeof apiOver>;
@@ -545,6 +552,125 @@ describe("POST /v1/asks/paths/combine and …/fit", () => {
       await api.close();
       await unnamed.close();
     }
+  });
+
+  describe("on somebody else's public debate, named by its page", () => {
+    const PAGE_REF = "1a2b3c4d-5e6f-4a70-8b81-c2d3e4f50617";
+    const HIDDEN_REF = "2b3c4d5e-6f70-4a81-8b92-d3e4f5061728";
+    const NO_REF = "3c4d5e6f-7081-4a92-8ba3-e4f506172839";
+    const DIG_REF = "4d5e6f70-8192-4aa3-8bb4-f50617283940";
+    const PUBLIC_RUN = "5e6f7081-92a3-4ab4-8bc5-061728394a5b";
+    const DIG_RUN = "6f708192-a3b4-4ac5-8bd6-1728394a5b6c";
+    const PICKS = [{ viewpoint_id: null, pick_no: 1, title: null, question: "Do rents rise faster than wages?" },
+      { viewpoint_id: null, pick_no: 2, title: null, question: "Does the study count people who left?" }];
+    const gates = () => createStartGates({});
+    const treeOf = (over: Readonly<{ language?: string; question?: string; level?: number; cardState?: string }> = {}) => ({
+      tree: {
+        readTreeOfRun: async () => null,
+        readDigParent: async (ref: string, dig: string | null) => ref !== PAGE_REF ? null
+          : { root_run_id: PUBLIC_RUN, parent_run_id: dig === null ? PUBLIC_RUN : DIG_RUN, level: over.level ?? 1, writing: false },
+        readCardState: async () => over.cardState ?? "FREE"
+      },
+      readPublicDebate: async (ref: string) => ref !== PAGE_REF ? null : {
+        question: over.question ?? "Should the harbour town build a second ferry pier?", ...("language" in over ? { language: over.language } : { language: "en" }),
+        story_short: { change: { text: "Five full winters." }, paths: [{ position_ref: "b2", node_refs: [] }] }, answer: { residual_objections: ["Storms."], reversal_point: "x" },
+        contributions: [{ update_ref: DIG_REF, position_ref: "b2", dig_paths: [{ position_ref: "d1" }] }] }
+    });
+    const body = (context: Readonly<Record<string, unknown>>) => ({ context: { kind: "PUBLIC_DIG", ...context }, reading_level: "plain", members: PICKS });
+
+    it("a stranger's points are put together under the page's question, in its language, for the run its admission reads, never a run the page names", async () => {
+      const key = newStartStepKey();
+      const { port, seen } = portOf(key);
+      const api = apiOver(key, port, { publicTree: treeOf(), publicDigGates: gates() });
+      const other = apiOver(key, port, { publicTree: treeOf({ language: "und", question: "Ar trebui orașul să construiască un al doilea debarcader?" }), publicDigGates: gates() });
+      try {
+        const answered = await post(api, "combine", body({ public_ref: PAGE_REF, places: ["path:b2"] }));
+        expect(answered.statusCode).toBe(200);
+        expect(answered.json()).toMatchObject({ source: "AI", title: "Queues and winters" });
+        expect(answered.headers[AI_GENERATED_HEADER]).toBe(AI_GENERATED_HEADER_VALUE);
+        expect(seen.combines[0]).toMatchObject({ ownerRef: OWNER, digParent: { questionLine: "Should the harbour town build a second ferry pier?",
+          language: { code: "en", name: "English" } }, publicDig: { parentRunId: PUBLIC_RUN } });
+        // Nothing of the run behind the page goes back to the person.
+        expect(answered.body).not.toContain(PUBLIC_RUN);
+        // Under a dig on the page: the run of that dig, as Start reads it.
+        await post(api, "combine", body({ public_ref: PAGE_REF, dig_ref: DIG_REF, places: ["path:d1"] }));
+        expect(seen.combines[1]!.publicDig!.parentRunId).toBe(DIG_RUN);
+        // A page with no language that can be named: the question's own words tell it.
+        await post(other, "combine", body({ public_ref: PAGE_REF, places: ["path:b2"] }));
+        expect(seen.combines[2]!.digParent!.language).toEqual({ code: "ro", name: "Romanian" });
+      } finally {
+        await api.close();
+        await other.close();
+      }
+    });
+
+    it("what it cannot dig is refused as Start refuses it, before anything is asked", async () => {
+      const key = newStartStepKey();
+      const { port, seen } = portOf(key);
+      const start = { question_line: Q, risk_tier: "standard", tier_source: "MACHINE_DEFAULT", tier_provenance_ref: "machine:deployment-floor",
+        composition_budget_tier: "low", depth_params: { depth: 1 }, decision_scope: "personal", as_of: "2026-08-07T00:00:00.000Z", steering_presets: [],
+        plan_tier: "premium", steering_annotations: [] };
+      const cases: readonly [string, Readonly<Record<string, unknown>>, Parameters<typeof treeOf>[0], number, string][] = [
+        ["under review", { public_ref: HIDDEN_REF, places: ["path:b2"] }, {}, 404, "RUN_NOT_FOUND"],
+        ["no public debate", { public_ref: NO_REF, places: ["path:b2"] }, {}, 404, "RUN_NOT_FOUND"],
+        ["a path not on the page", { public_ref: PAGE_REF, places: ["path:b9"] }, {}, 400, "PUBLIC_DIG_NEEDS_A_PATH"],
+        ["places on two paths", { public_ref: PAGE_REF, places: ["path:b2", "w"] }, {}, 400, "DIG_PICKS_ONE_PATH"],
+        ["a card someone is digging", { public_ref: PAGE_REF, places: ["w"] }, { cardState: "DIGGING" }, 409, "PUBLIC_DIG_CARD_DIGGING"],
+        ["the deepest level", { public_ref: PAGE_REF, places: ["path:b2"] }, { level: 11 }, 409, "DIG_TOO_DEEP"]
+      ];
+      for (const [name, place, tree, status, code] of cases) {
+        const publications = { isUnderReview: async (ref: string) => ref === HIDDEN_REF };
+        const api = apiOver(key, port, { publicTree: treeOf(tree), publicDigGates: gates(), publications });
+        try {
+          const combined = await post(api, "combine", body(place));
+          expect([combined.statusCode, combined.json().error], name).toEqual([status, code]);
+          const started = await api.inject({ method: "POST", url: "/v1/asks", headers: HEADERS, payload: { ...start, public_parent: { ...place, mode: "quick" } } });
+          expect([combined.statusCode, combined.json()], name).toEqual([started.statusCode, started.json()]);
+        } finally {
+          await api.close();
+        }
+      }
+      expect(seen.combines).toEqual([]);
+    });
+
+    it("a site with no public debates answers as for a debate that is not there; one with no gates to ask answers none OFF", async () => {
+      const key = newStartStepKey();
+      const { port, seen } = portOf(key);
+      const none = apiOver(key, port, { publicDigGates: gates() });
+      const gateless = apiOver(key, port, { publicTree: treeOf() });
+      try {
+        const absent = await post(none, "combine", body({ public_ref: PAGE_REF, places: ["path:b2"] }));
+        expect([absent.statusCode, absent.json()]).toEqual([404, { error: "RUN_NOT_FOUND" }]);
+        expect((await post(gateless, "combine", body({ public_ref: PAGE_REF, places: ["path:b2"] }))).json()).toEqual({ source: "NONE", reason: "OFF" });
+        expect(seen.combines).toEqual([]);
+      } finally {
+        await none.close();
+        await gateless.close();
+      }
+    });
+
+    it("the front door first, so a closed one says nothing of the debate; a run id, a missing place or an unknown member: 400", async () => {
+      const key = newStartStepKey();
+      const { port, seen } = portOf(key);
+      const consent = apiOver(key, port, { publicTree: treeOf(), publicDigGates: gates(), consent: "required" });
+      const empty = apiOver(key, port, { publicTree: treeOf(), publicDigGates: gates(), pool: async () => ({ empty: true, funding: null }) });
+      const api = apiOver(key, port, { publicTree: treeOf(), publicDigGates: gates() });
+      try {
+        for (const ref of [PAGE_REF, HIDDEN_REF, NO_REF]) {
+          expect((await post(consent, "combine", body({ public_ref: ref, places: ["path:b2"] }))).json()).toEqual({ source: "NONE", reason: "NOT_ASKED" });
+          expect((await post(empty, "combine", body({ public_ref: ref, places: ["path:b2"] }))).json()).toEqual({ source: "NONE", reason: "POOL_EMPTY" });
+        }
+        for (const context of [{ public_ref: PAGE_REF, places: [] }, { public_ref: PAGE_REF }, { public_ref: PAGE_REF, places: ["w"], parent_run_id: PUBLIC_RUN },
+          { public_ref: "not a reference", places: ["w"] }]) {
+          expect((await post(api, "combine", body(context))).statusCode).toBe(400);
+        }
+        expect(seen.combines).toEqual([]);
+      } finally {
+        await consent.close();
+        await empty.close();
+        await api.close();
+      }
+    });
   });
 
   it.each([

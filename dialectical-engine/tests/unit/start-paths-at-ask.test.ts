@@ -28,7 +28,7 @@ import {
   digPathTitleOf, storedSetOf, verifyStartCheckAtAsk, verifyStartPathsAtAsk
 } from "../../apps/api/src/start-paths-at-ask.js";
 import {
-  newStartStepKey, signStartCheck, signStartCombine, signStartList, signStartMenu, startMembersHash, type StartStepKey
+  newStartStepKey, signStartCheck, signStartCombine, signStartList, signStartMenu, startDigTryRefOf, startMembersHash, startPublicDigContextOf, type StartStepKey
 } from "../../apps/api/src/start-step/signing.js";
 
 const KEY = newStartStepKey();
@@ -484,6 +484,25 @@ describe("verifyStartPathsAtAsk: the paths signed at Next, read back at Start (s
       const edited = verify(digAsk({ start_paths: { source: "DIG_PICKS", paths: [{ ...P_PICK1, question: "Who pays for delays?" }], width: 1,
         chosen_by: "PERSON" } }), { dig });
       expect(edited.paths[0]!.author).toBe("PERSON_EDITED");
+    });
+
+    it("a combined question written on somebody else's public debate is the AI's only for a dig of that debate, by that person, over those picks and words", () => {
+      const membersHash = startMembersHash([1, 2].map((no) => ({ viewpoint_id: null, pick_no: no, title: null, question: [P1, P2][no - 1]!.text })));
+      const refFor = (over: Partial<{ ownerScope: string; parentRunId: string }> = {}, words = COMBINED) => {
+        const who = { ownerScope: OWNER, parentRunId: PARENT_RUN_ID, ...over };
+        return signStartCombine(KEY, { ownerScope: who.ownerScope, context: startPublicDigContextOf(KEY, who), membersHash, ...words });
+      };
+      const authorWith = (combine_ref: string, words = COMBINED) => verify(digAsk({ start_paths: { source: "DIG_PICKS",
+        paths: [{ ...words, members: [{ pick_no: 1 }, { pick_no: 2 }], combine_ref }], width: 1, chosen_by: "PERSON" } }), { dig }).paths[0]!.author;
+      expect(authorWith(refFor())).toBe("AI_COMBINED");
+      expect(authorWith(refFor({ parentRunId: "0d9c8b7a-6f5e-4d3c-8b2a-190807060504" }))).toBe("PERSON_EDITED");
+      expect(authorWith(refFor({ ownerScope: OTHER_OWNER }))).toBe("PERSON_EDITED");
+      expect(authorWith(refFor(), { ...COMBINED, question: `${COMBINED.question} Really?` })).toBe("PERSON_EDITED");
+      // Whoever holds the reference can read its payload: the run behind the page is not in it, nor the try its call is charged to.
+      const payload = Buffer.from(refFor().split(".")[0]!, "base64url").toString("utf8");
+      expect(payload).toContain("PUBLIC_DIG");
+      expect(payload).not.toContain(PARENT_RUN_ID);
+      expect(payload).not.toContain(startDigTryRefOf(KEY, { ownerScope: OWNER, parentRunId: PARENT_RUN_ID }));
     });
 
     /*

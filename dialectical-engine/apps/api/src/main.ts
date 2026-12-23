@@ -2536,7 +2536,8 @@ const api = buildApi({
   savedQuestions,
   // Read outside any request, for a kept question whose page has gone (startResumeTick below), so on the API's system login.
   activeAccountOf: (ownerRef) => readActiveAccountOf(pool, ownerRef),
-  ...(previewGate === undefined ? {} : { startGates: createStartGates(gateStatePortsOf(previewGate)) }),
+  ...(previewGate === undefined ? {} : { startGates: createStartGates(gateStatePortsOf(previewGate)),
+    publicDigGates: createStartGates(gateStatePortsOf(previewGate)) }),
   startPassesOneAtATime: (pass) => onePassAtATime(pool, "debateai.start-step.resume", pass),
   // V4 start step, Task 56 ("Let the AIs carry on to the report"): the carry-on marks on the same chosen paths store, and the one room
   // (the same object as `askRoom` below) for the look before each dig; the tick below drives them.

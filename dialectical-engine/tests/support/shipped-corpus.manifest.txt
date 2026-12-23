@@ -162,6 +162,7 @@ apps/api/src/moderation-statements.ts
 apps/api/src/month-pause.ts
 apps/api/src/onboarding-evidence.ts
 apps/api/src/one-company-tree.ts
+apps/api/src/open-question-picks.ts
 apps/api/src/outbound-mail-gate.ts
 apps/api/src/owner-read.ts
 apps/api/src/password-reset-mail.ts
@@ -1492,6 +1493,7 @@ packages/contract/src/live-line.ts
 packages/contract/src/locale.ts
 packages/contract/src/map-view.ts
 packages/contract/src/mfa-recovery.ts
+packages/contract/src/open-question-pick.ts
 packages/contract/src/password-reset.ts
 packages/contract/src/path-outcome.ts
 packages/contract/src/plan-tiers.ts
