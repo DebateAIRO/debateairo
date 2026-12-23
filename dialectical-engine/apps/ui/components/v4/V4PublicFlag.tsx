@@ -7,7 +7,7 @@ import { useHideOutside } from "@/components/dialogSurface";
 import { contractClient, validateSession } from "@/lib/contractClient";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { I, Spot, Tile } from "@/components/ui/kit";
-import { usePublicSignedIn } from "@/components/v4/V4PublicSession";
+import { usePublicSessionTurn, usePublicSignedIn } from "@/components/v4/V4PublicSession";
 import { usePrivateCopyLane } from "@/lib/v4/privateCopy";
 import { useWordsInBox } from "@/lib/v4/wordsInBoxes";
 
@@ -72,8 +72,11 @@ function FlagDialog({ id, label, closeLabel, asks, onClose, toggle, initialFocus
     </div>
   );
 }
-export function V4PublicFlag({ publicRef, catalog, where: whereShown, placement = "top", send = (ref, body) => contractClient.flagPublicDebate(ref, body),
-  readSession = validateSession }: Readonly<{
+export function V4PublicFlag(props: FlagProps) {
+  // Somebody else on the page: a form of their own, closed.
+  return <Flag key={usePublicSessionTurn()} {...props} />;
+}
+type FlagProps = Readonly<{
   publicRef: string; catalog: MessageCatalog;
   /** At the foot of a question: that question, already written in "Where is the problem?" (the person can still change it). */
   where?: string;
@@ -81,7 +84,10 @@ export function V4PublicFlag({ publicRef, catalog, where: whereShown, placement 
   placement?: "top" | "foot";
   send?: (publicRef: string, body: Readonly<{ where: string; claim: string; good_faith: true }>) => Promise<PublicFlagAnswer>;
   readSession?: () => Promise<unknown>;
-}>) {
+}>;
+
+function Flag({ publicRef, catalog, where: whereShown, placement = "top", send = (ref, body) => contractClient.flagPublicDebate(ref, body),
+  readSession = validateSession }: FlagProps) {
   const ids = useId();
   const signedIn = usePublicSignedIn(readSession);
   const hidIt = useContext(PublicReportHidItContext);

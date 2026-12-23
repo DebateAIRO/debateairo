@@ -117,7 +117,7 @@ export function usePublicDigsOnPage(publicRef: string): readonly PublicDigStarte
   return useMemo(() => all.filter((dig) => dig.publicRef === publicRef), [all, publicRef]);
 }
 
-/** Tests only: forgets this visit's started digs. */
+/** Forgets this visit's started digs: somebody else is on the page now. */
 export function resetPublicDigs(): void {
   started = EMPTY;
   emit();

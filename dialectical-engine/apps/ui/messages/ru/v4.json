@@ -328,6 +328,8 @@
   "v4.dig.seeIt": "Посмотреть",
   "v4.dig.close": "Закрыть",
   "v4.wordsKept": "Your words are kept here so you can copy them.",
+  "v4.page.changed": "This debate has changed. The new version appears when you finish here.",
+  "v4.page.showNow": "Show now",
   "v4.undo.digShare": "до {percent}% сегодняшней квоты",
   "v4.undo.barShare": "до {percent}%",
   "v4.undo.digShare.PERSON_WEEK": "до {percent}% квоты на эту неделю",

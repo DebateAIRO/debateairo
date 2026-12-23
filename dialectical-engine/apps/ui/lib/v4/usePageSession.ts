@@ -1,0 +1,145 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { ContractHttpError } from "@debateai/contract";
+import { onConversationReset, onConversationWake } from "../../components/support/sessionChange.js";
+import { heldSessionCookie } from "../contractClient.js";
+import { dismissDig, readDigUndo, undoDig, type DigTypedWords } from "./digUndo.js";
+import { liveLine } from "./liveLine.js";
+import { resetPublicDigs } from "./publicDig.js";
+import { wordsLostTo } from "./wordsInBoxes.js";
+
+/*
+ * Who is signed in on a page that stays open for hours. The page itself is the same for everyone and stays as it is; its parts for a
+ * signed-in person follow the session: they go when it ends, in this tab or another, and are read afresh for whoever signs in next. What
+ * the person had typed in those parts is handed over first, to be shown to copy.
+ */
+
+export type PageSession = Readonly<{
+  /** Null while it is not known. */
+  signedIn: boolean | null;
+  /** Another number once the person on the page is not the one before: a part that holds what one person typed or ticked starts afresh. */
+  turn: number;
+}>;
+
+const accountOf = (answer: unknown): string | null => {
+  const account = typeof answer === "object" && answer !== null ? (answer as { asker_id?: unknown }).asker_id : null;
+  return typeof account === "string" ? account : null;
+};
+
+/** The digs the last person pressed here: none of them is sent or shown as the next one's. A note that holds their typed words stays, to be copied. */
+function forgetDigs(): void {
+  for (const { id, phase, result } of readDigUndo()) {
+    if (phase === "COUNTING") undoDig(id);
+    else if (result?.kind !== "REFUSED" || (result.typed ?? []).length === 0) dismissDig(id);
+  }
+  resetPublicDigs();
+}
+
+/**
+ * `follow` false: the session is read once and never again. `look` compares the session this browser holds with the one the page shows, and
+ * asks the server only when they differ; it is called when the tab is looked at, and by the page before it draws anything new.
+ */
+export function usePageSession(readSession: () => Promise<unknown>, follow: boolean, wordsLost: (words: readonly DigTypedWords[]) => void):
+  Readonly<{ session: PageSession; look: () => void }> {
+  const [session, setSession] = useState<PageSession>({ signedIn: null, turn: 0 });
+  const latest = useRef(wordsLost);
+  useEffect(() => { latest.current = wordsLost; });
+  const looking = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    let here = true;
+    let reads = 0;
+    let signedIn: boolean | null = null;
+    /** The session the page shows; undefined: the server could not be asked, so the next look asks. */
+    let held: string | null | undefined;
+    /** Whose it was last; undefined: nobody signed in yet. */
+    let account: string | null | undefined;
+
+    const goes = (next: false | null): void => {
+      signedIn = next;
+      latest.current(wordsLostTo(() => flushSync(() => setSession((now) => ({ signedIn: next, turn: now.turn + 1 })))));
+    };
+    /** The site's top bar hears of this tab's own sign-out by itself, and of nothing else. */
+    const tellBar = (): void => { window.dispatchEvent(new Event("debateai:session-changed")); };
+    const signedOut = (tell: boolean): void => {
+      // A read on its way is of a session that is over.
+      reads += 1;
+      held = heldSessionCookie();
+      if (signedIn === true) {
+        goes(false);
+        if (tell) tellBar();
+      } else {
+        signedIn = false;
+        setSession((now) => (now.signedIn === false ? now : { ...now, signedIn: false }));
+      }
+    };
+    const signedInAs = (who: string | null): void => {
+      const known = signedIn;
+      if (account !== undefined && account !== who) {
+        forgetDigs();
+        // Their parts are off the page before the next person's are read.
+        if (known === true) goes(null);
+      }
+      if (known !== null && (known === false || account !== who)) tellBar();
+      account = who;
+      signedIn = true;
+      setSession((now) => (now.signedIn === true ? now : { ...now, signedIn: true }));
+    };
+    const read = async (): Promise<void> => {
+      const turn = (reads += 1);
+      const asked = heldSessionCookie();
+      try {
+        const who = accountOf(await readSession());
+        if (!here || turn !== reads) return;
+        held = asked;
+        signedInAs(who);
+      } catch (failure) {
+        if (!here || turn !== reads) return;
+        const over = failure instanceof ContractHttpError && failure.status === 401;
+        // No answer says nothing of the session: who is on the page stays, and the next look asks again.
+        if (over || signedIn === null) signedOut(true);
+        if (!over) held = undefined;
+      }
+    };
+    const look = (): void => {
+      const now = heldSessionCookie();
+      if (now === null && held !== null && held !== undefined) signedOut(true);
+      else if (now !== held && now !== null) void read();
+    };
+    void read();
+    if (!follow) return () => { here = false; };
+    /** Something said that the session changed: a browser that holds none any more needs no answer from the server. */
+    const changed = (): void => {
+      if (heldSessionCookie() === null && typeof held === "string") signedOut(true);
+      else void read();
+    };
+
+    looking.current = look;
+    const seen = (): void => { if (document.visibilityState !== "hidden") look(); };
+    const inThisTab = (event: Event): void => {
+      if (event instanceof CustomEvent && (event.detail as { ended?: unknown } | null)?.ended === true) signedOut(false);
+      else changed();
+    };
+    const stopHearing = [
+      // Another tab of this browser signed out, or in.
+      onConversationReset((reason) => { if (reason === "session-change") changed(); }),
+      onConversationWake(look),
+      // The line learns first of a session that ended by itself: it is refused, and the browser's cookie goes.
+      liveLine().onOpenChange(() => queueMicrotask(() => { if (here) look(); }))
+    ];
+    window.addEventListener("debateai:staff-session-ended", inThisTab);
+    window.addEventListener("focus", look);
+    document.addEventListener("visibilitychange", seen);
+    return () => {
+      here = false;
+      looking.current = null;
+      for (const stop of stopHearing) stop();
+      window.removeEventListener("debateai:staff-session-ended", inThisTab);
+      window.removeEventListener("focus", look);
+      document.removeEventListener("visibilitychange", seen);
+    };
+  }, [readSession, follow]);
+  const look = useCallback((): void => looking.current?.(), []);
+  return { session, look };
+}

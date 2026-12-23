@@ -11,6 +11,7 @@ import { newsHeadlineOf, stopsOfChanges } from "@/lib/v4/readyMoment";
 import { usePublicStage, type PublicStage } from "@/lib/v4/publicState";
 import { useOwnerPublicNotes, type OwnerDigStanding } from "@/lib/v4/publicOwner";
 import type { V4Selection } from "@/lib/v4/types";
+import { useOncePersonActs } from "@/lib/v4/useOncePersonActs";
 import { V4ChangesBar } from "./V4ChangesBar";
 import { shortText } from "./V4MapTree";
 import { V4PublicMark } from "./V4PublicMark";
@@ -76,7 +77,8 @@ function standingKey(standing: OwnerDigStanding): string {
 export function V4PublicOwnerNotes({ runId, debate, catalog, locale }: Readonly<{
   runId: string; debate: PublicDebate; catalog: MessageCatalog; locale: string;
 }>) {
-  const notes = useOwnerPublicNotes(runId, debate);
+  // Read with the owner's session: a page that changed by itself on a screen nobody is at waits for them.
+  const notes = useOwnerPublicNotes(runId, useOncePersonActs(debate));
   // One of the owner's digs is off the page for a review: the debate itself may be hidden, which the page's own read says.
   const readPageAgain = useContext(ReadPageAgainContext);
   const offForReview = notes?.elsewhere.some((entry) => entry.standing === "OFF_THE_PAGE_FOR_REVIEW") === true;

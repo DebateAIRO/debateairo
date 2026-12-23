@@ -9,7 +9,8 @@ import { PublicReportHidItContext, V4ReportHidIt } from "@/components/v4/V4Publi
 import { V4PublicLaneProvider, V4PublicReportBar, type V4PublicLaneConfig } from "@/components/v4/V4PublicLane";
 import { V4PublicOwnerHead, V4PublicOwnerNotes } from "@/components/v4/V4PublicOwner";
 import { V4Totals } from "@/components/v4/V4Totals";
-import { usePublicSignedIn, V4PublicSessionProvider } from "@/components/v4/V4PublicSession";
+import { useLookAtPublicSession, usePublicSignedIn, V4PublicSessionProvider } from "@/components/v4/V4PublicSession";
+import { V4PageChangedLine } from "@/components/v4/V4PageChangedLine";
 import { PublicDebateOverview } from "@/components/PublicDebateOverview";
 import { SupportWidget } from "@/components/support/SupportWidget";
 import { ThreadsHost } from "@/components/ui/ThreadsCanvas";
@@ -23,6 +24,7 @@ import v4English from "@/messages/en/v4.json";
 import { contractClient } from "@/lib/contractClient";
 import { focusIsLost } from "@/lib/focusGuard";
 import { ReadPageAgainContext, useReadPublicPageAgain } from "@/lib/v4/pageRedraw";
+import { usePublicPageLive } from "@/lib/v4/usePublicPageLive";
 import { useWordsKept } from "@/lib/v4/wordsInBoxes";
 import { V4WordsKept } from "@/components/v4/V4WordsKept";
 import { takeRetried } from "./CouldNotLoad";
@@ -52,6 +54,7 @@ import { PublicPageNote } from "./PublicPageNote";
  */
 export function PublicDebatePageClient({
   debate,
+  liveToken = null,
   locale,
   storyLocale,
   storyCatalog,
@@ -65,6 +68,8 @@ export function PublicDebatePageClient({
   privateCopyOn = false
 }: {
   debate: PublicDebate;
+  /** What the server's read of the debate answered with beside it (`x-debateai-live`); null from an API that sends none. */
+  liveToken?: string | null;
   locale: LocaleCode;
   /** The locale of the language the debate was argued in (spec 2026-09-26 §14.3); the reader's own when the snapshot does not say. */
   storyLocale: LocaleCode;
@@ -90,9 +95,10 @@ export function PublicDebatePageClient({
   privateCopyOn?: boolean;
 }) {
   const lane: V4PublicLaneConfig = { catalog: v4Catalog, homeCatalog, newDebateCatalog, locale, crisisCountryHint };
+  const wordsKept = useWordsKept();
   return (
-    <V4PublicSessionProvider>
-      <PublicDebatePage debate={debate} locale={locale} storyLocale={storyLocale} storyCatalog={storyCatalog} publicCatalog={publicCatalog}
+    <V4PublicSessionProvider follow wordsLost={wordsKept.keep}>
+      <PublicDebatePage debate={debate} liveToken={liveToken} wordsKept={wordsKept} locale={locale} storyLocale={storyLocale} storyCatalog={storyCatalog} publicCatalog={publicCatalog}
         homeCatalog={homeCatalog} chromeCatalog={chromeCatalog} v4Catalog={v4Catalog} lane={lane} privateCopyOn={privateCopyOn}
         {...(plansHref === undefined ? {} : { plansHref })} />
       <SupportWidget />
@@ -101,14 +107,15 @@ export function PublicDebatePageClient({
 }
 
 /** The page inside the session's one read, so the owner's own read can follow it. */
-function PublicDebatePage({ debate: drawn, locale, storyLocale, storyCatalog, publicCatalog, homeCatalog, chromeCatalog, v4Catalog, lane: baseLane, plansHref,
+function PublicDebatePage({ debate: drawn, liveToken, wordsKept, locale, storyLocale, storyCatalog, publicCatalog, homeCatalog, chromeCatalog, v4Catalog, lane: baseLane, plansHref,
   privateCopyOn }: Readonly<{
-  debate: PublicDebate; locale: LocaleCode; storyLocale: LocaleCode; storyCatalog: MessageCatalog; publicCatalog: MessageCatalog;
+  debate: PublicDebate; liveToken: string | null; wordsKept: ReturnType<typeof useWordsKept>; locale: LocaleCode; storyLocale: LocaleCode; storyCatalog: MessageCatalog; publicCatalog: MessageCatalog;
   homeCatalog: MessageCatalog; chromeCatalog: MessageCatalog; v4Catalog: MessageCatalog; lane: V4PublicLaneConfig; plansHref?: string; privateCopyOn: boolean;
 }>) {
-  // What says that this page is out of date (a refused dig) reads the debate again and draws it in place.
-  const wordsKept = useWordsKept();
-  const { debate, gone, readAgain } = useReadPublicPageAgain(drawn, wordsKept.keep);
+  // What says that this page is out of date (a refused dig, a change someone else made) reads the debate again and draws it in place.
+  const page = useReadPublicPageAgain(drawn, wordsKept.keep);
+  const { debate, gone } = page;
+  const { readAgain, showNow } = usePublicPageLive(page, liveToken, useLookAtPublicSession());
   // The reader's own report hid the debate: the same as a refusal that says it is under review, and the report's answer is said here.
   const [reportHidIt, setReportHidIt] = useState(false);
   const onReportHidIt = useCallback((): void => {
@@ -116,6 +123,12 @@ function PublicDebatePage({ debate: drawn, locale, storyLocale, storyCatalog, pu
     void readAgain({ cause: "PUBLIC_DIG_UNDER_REVIEW" }, null);
   }, [readAgain]);
   const kept = <V4WordsKept typed={wordsKept.words} onClose={wordsKept.forget} catalog={v4Catalog} />;
+  // The box they were typed in went from under the person's eyes: they are taken to where their words are now.
+  useEffect(() => {
+    if (wordsKept.words.length === 0) return undefined;
+    const drawnBy = setTimeout(() => document.querySelector("[data-words-kept]")?.scrollIntoView?.({ block: "nearest" }), 0);
+    return () => clearTimeout(drawnBy);
+  }, [wordsKept.words]);
   useEffect(() => {
     if (gone !== null && focusIsLost()) document.getElementById("page-content")?.focus();
   }, [gone]);
@@ -153,7 +166,7 @@ function PublicDebatePage({ debate: drawn, locale, storyLocale, storyCatalog, pu
     );
   }
   return (
-    <V4PublicLaneProvider debate={debate} lane={lane}>
+    <V4PublicLaneProvider debate={debate} lane={lane} pageLine={showNow === null ? null : <V4PageChangedLine showNow={showNow} catalog={v4Catalog} />}>
       <ReadPageAgainContext.Provider value={readAgain}>
       <PublicReportHidItContext.Provider value={onReportHidIt}>
       {/* The layout already holds the one <main>; the top bar above it shows the quota ring to a signed-in reader, as on every page. */}

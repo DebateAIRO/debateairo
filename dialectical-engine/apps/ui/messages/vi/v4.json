@@ -313,6 +313,8 @@
   "v4.dig.seeIt": "Xem",
   "v4.dig.close": "Đóng",
   "v4.wordsKept": "Your words are kept here so you can copy them.",
+  "v4.page.changed": "This debate has changed. The new version appears when you finish here.",
+  "v4.page.showNow": "Show now",
   "v4.undo.digShare": "tối đa {percent}% hạn mức hôm nay",
   "v4.undo.barShare": "tối đa {percent}%",
   "v4.undo.digShare.PERSON_WEEK": "tối đa {percent}% hạn mức tuần này",

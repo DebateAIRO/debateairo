@@ -8,13 +8,15 @@ import { boundedRead, openPlacesOf, type DigPageChange } from "./digPageChange.j
 import type { DigTypedWords } from "./digUndo.js";
 import { publicStillOpenPlace } from "./publicMap.js";
 import type { ReadOwnerChanges } from "./publicState.js";
+import { keepReadingPlace } from "./readingPlace.js";
 import { wordsLostTo } from "./wordsInBoxes.js";
 
 /*
  * How an open page reads itself again and draws what came back, in place: one function for the public page (useReadPublicPageAgain) and one
  * for the owner's own map (useReadOwnMapAgain). Whatever says that the page is out of date calls these, never the router's refresh: that
  * replaces a page whose debate is gone, and the words typed on it go too. The read comes first; only then is anything drawn, and never
- * under an open dig box or a field with words or focus: the new version is held until they are done, and the page keeps what it shows.
+ * under an open dig box or dialog, a field with words or focus, or selected text: the new version is held until they are done, and the page
+ * keeps what it shows.
  *
  * A debate that was hidden or is no longer public is the exception: it leaves the screen the moment the page knows, whatever is open, and
  * the server's own refusal is enough to know. What a drawing takes away of the person's words is handed over, to be shown to copy.
@@ -104,12 +106,24 @@ function goneBy(change: DigPageChange): DebateGone | null {
 
 /** What a person has open to dig: a dig box, its brief, or a list with cards ticked in it. */
 const BOXES = "[data-public-dig], [data-dig-brief], [data-several-ticked]";
+/** A dialog is something begun; the map of an own debate, which a phone opens as one, is only read. */
+const DIALOGS = '[aria-modal="true"]:not(.m4DebSheet)';
 const FIELDS = "textarea, input:not([type]), input[type=text], input[type=search], input[type=email]";
 
-/** Whether the person has a dig box open, or a field with words or focus, anywhere outside `own`. */
+/** What holds the selected text, or null when none is selected. */
+function selectedIn(): Element | null {
+  const selection = document.getSelection();
+  if (selection === null || selection.isCollapsed || selection.toString().trim() === "") return null;
+  const { anchorNode } = selection;
+  return anchorNode instanceof Element ? anchorNode : anchorNode?.parentElement ?? null;
+}
+
+/** Whether the person has a dig box or a dialog open, a field with words or focus, or text selected, anywhere outside `own`. */
 export function writingOutside(own: Element | null): boolean {
   const outside = (element: Element): boolean => own === null || !own.contains(element) && !element.contains(own);
-  if ([...document.querySelectorAll(BOXES)].some(outside)) return true;
+  if ([...document.querySelectorAll(`${BOXES}, ${DIALOGS}`)].some(outside)) return true;
+  const selected = selectedIn();
+  if (selected !== null && outside(selected)) return true;
   return [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(FIELDS)].some((field) => outside(field) && !field.readOnly && !field.disabled
     && (field.value.trim() !== "" || field === document.activeElement));
 }
@@ -140,6 +154,7 @@ function useHeldDraw(): Readonly<{ drawOrHold: (draw: () => PageRedraw, own: Ele
       closed.disconnect();
       document.removeEventListener("input", look);
       document.removeEventListener("focusout", look);
+      document.removeEventListener("selectionchange", look);
     }, showNow: (): void => {
       letGo();
       draw();
@@ -148,6 +163,7 @@ function useHeldDraw(): Readonly<{ drawOrHold: (draw: () => PageRedraw, own: Ele
     closed.observe(document.body, { childList: true, subtree: true });
     document.addEventListener("input", look);
     document.addEventListener("focusout", look);
+    document.addEventListener("selectionchange", look);
     return { kind: "HELD", showNow: () => held.current?.showNow() };
   }, [letGo]);
   return { drawOrHold, letGo };
@@ -187,7 +203,10 @@ export function useReadPublicPageAgain(drawn: PublicDebate, wordsLost: (words: r
   const order = useReadOrder();
   const readAgain = useCallback<ReadPageAgain>(async (change, own) => {
     // On screen before this answers: what a refusal says is said on the page it speaks of.
-    const show = (draw: () => void): void => latest.current.wordsLost(wordsLostTo(() => flushSync(draw)));
+    const show = (draw: () => void): void => {
+      const lost = wordsLostTo(() => flushSync(draw));
+      if (lost.length > 0) flushSync(() => latest.current.wordsLost(lost));
+    };
     const at = latest.current.drawn;
     const remove = (why: DebateGone): PageRedraw => {
       // Known now, so every read begun until now is older.
@@ -219,10 +238,10 @@ export function useReadPublicPageAgain(drawn: PublicDebate, wordsLost: (words: r
       return order.stand(turn, { kind: "SAME", openPlaces });
     }
     return order.stand(turn, drawOrHold(() => {
-      show(() => {
+      keepReadingPlace(() => show(() => {
         setGoneNow(null);
         setReadSince({ drawn: at, debate: next });
-      });
+      }));
       return { kind: "DRAWN", openPlaces };
     }, own));
   }, [client, drawOrHold, letGo, order]);

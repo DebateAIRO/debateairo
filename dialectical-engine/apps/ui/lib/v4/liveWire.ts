@@ -1,4 +1,5 @@
 import { API_BASE, forgetEndedSession, heldSessionCookie } from "../contractClient.js";
+import { LIVE_TOKEN_HEADER } from "./liveTokenHeader.js";
 
 /*
  * The live line's wire form, and nothing else: which address is opened, what a frame looks like, what each refusal means. The API's
@@ -17,8 +18,7 @@ export const LIVE_KINDS = ["PAGE", "CARDS", "DEBATE", "LIST"] as const;
 /** What reads differently: the public page, a card's state on it, the own debate on screen, the person's own list. */
 export type LiveKind = typeof LIVE_KINDS[number];
 
-/** The header the token travels in: on the public debate's read, on the line's opening and on `?once=1`. */
-export const LIVE_TOKEN_HEADER = "x-debateai-live";
+export { LIVE_TOKEN_HEADER };
 /** The server may ask the readers of a crowded debate to spread their reads over at most this long. */
 export const LIVE_SPREAD_MAX_MS = 30_000;
 /** No frame comes near this; an answer that does is not our line. */

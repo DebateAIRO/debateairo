@@ -925,6 +925,7 @@ apps/ui/components/v4/V4MonthPause.tsx
 apps/ui/components/v4/V4NotStarted.tsx
 apps/ui/components/v4/V4OneCompanyNotice.tsx
 apps/ui/components/v4/V4Outline.tsx
+apps/ui/components/v4/V4PageChangedLine.tsx
 apps/ui/components/v4/V4PaidPlanBand.tsx
 apps/ui/components/v4/V4Panel.tsx
 apps/ui/components/v4/V4PathLineFold.tsx
@@ -1287,6 +1288,7 @@ apps/ui/lib/v4/highlight.ts
 apps/ui/lib/v4/homeList.ts
 apps/ui/lib/v4/liveLine.ts
 apps/ui/lib/v4/liveReading.ts
+apps/ui/lib/v4/liveTokenHeader.ts
 apps/ui/lib/v4/liveWire.ts
 apps/ui/lib/v4/load.ts
 apps/ui/lib/v4/mapLooks.ts
@@ -1314,6 +1316,7 @@ apps/ui/lib/v4/questionAddress.ts
 apps/ui/lib/v4/questionBox.ts
 apps/ui/lib/v4/quotaPulse.ts
 apps/ui/lib/v4/readRestatement.ts
+apps/ui/lib/v4/readingPlace.ts
 apps/ui/lib/v4/readyMoment.ts
 apps/ui/lib/v4/refusalWords.ts
 apps/ui/lib/v4/reportPaths.ts
@@ -1350,11 +1353,14 @@ apps/ui/lib/v4/useFocusHandOff.ts
 apps/ui/lib/v4/useLeaveGuard.ts
 apps/ui/lib/v4/useLiveChanges.ts
 apps/ui/lib/v4/useMapKeys.ts
+apps/ui/lib/v4/useOncePersonActs.ts
 apps/ui/lib/v4/useOpenSide.ts
+apps/ui/lib/v4/usePageSession.ts
 apps/ui/lib/v4/useParentDigRetry.ts
 apps/ui/lib/v4/usePausedBarJob.ts
 apps/ui/lib/v4/usePicksUndo.ts
 apps/ui/lib/v4/usePointAngles.ts
+apps/ui/lib/v4/usePublicPageLive.ts
 apps/ui/lib/v4/useQuestionAddress.ts
 apps/ui/lib/v4/useQuotaMoments.ts
 apps/ui/lib/v4/useReportVersions.ts

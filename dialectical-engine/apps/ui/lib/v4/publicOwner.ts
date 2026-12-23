@@ -37,7 +37,11 @@ export function usePublicOwnRead(publicRef: string, signedIn: boolean | null,
   : Readonly<{ runId: string | null; keptOffReports: OwnKeptOffReports; lateReports: OwnLateReports }> {
   const [own, setOwn] = useState<Readonly<{ publicRef: string; runId: string | null; keptOffReports: OwnKeptOffReports; lateReports: OwnLateReports }> | null>(null);
   useEffect(() => {
-    if (signedIn !== true) return undefined;
+    if (signedIn !== true) {
+      // The next person signed in is not shown what was read for this one.
+      setOwn(null);
+      return undefined;
+    }
     let active = true;
     void Promise.resolve().then(() => client.readOwnPublicDebate(publicRef)).then(
       (answer) => { if (active) setOwn({ publicRef, runId: answer.run_id, keptOffReports: answer.kept_off_reports ?? [], lateReports: answer.late_reports ?? [] }); },

@@ -318,6 +318,8 @@
   "v4.dig.seeIt": "See it",
   "v4.dig.close": "Close",
   "v4.wordsKept": "Your words are kept here so you can copy them.",
+  "v4.page.changed": "This debate has changed. The new version appears when you finish here.",
+  "v4.page.showNow": "Show now",
   "v4.undo.digShare": "up to {percent}% of today",
   "v4.undo.barShare": "up to {percent}%",
   "v4.undo.digShare.PERSON_WEEK": "up to {percent}% of this week",

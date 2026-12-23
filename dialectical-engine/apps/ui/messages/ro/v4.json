@@ -323,6 +323,8 @@
   "v4.dig.seeIt": "Vedeți-o",
   "v4.dig.close": "Închideți",
   "v4.wordsKept": "Cuvintele dumneavoastră sunt păstrate aici, ca să le puteți copia.",
+  "v4.page.changed": "Această dezbatere s-a schimbat. Noua versiune apare când terminați aici.",
+  "v4.page.showNow": "Arătați acum",
   "v4.undo.digShare": "până la {percent}% din cota de azi",
   "v4.undo.barShare": "până la {percent}%",
   "v4.undo.digShare.PERSON_WEEK": "până la {percent}% din cota acestei săptămâni",

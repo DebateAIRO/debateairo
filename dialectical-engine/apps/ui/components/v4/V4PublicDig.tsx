@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { createContext, useCallback, useContext, useEffect, useId, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { DigSuggestion } from "@debateai/contract";
 import { V4DigUndoHost } from "@/components/v4/V4DigUndo";
 import { Beam, I, State } from "@/components/ui/kit";
@@ -11,6 +11,7 @@ import {
   type PublicDigCheckStop, type PublicDigProgress, type PublicDigStarted, type PublicDigSuggestion
 } from "@/lib/v4/publicDig";
 import { ReadPageAgainContext } from "@/lib/v4/pageRedraw";
+import { useLiveChanges } from "@/lib/v4/useLiveChanges";
 import type { WaitState } from "@/lib/v4/stateWords";
 import { V4WaitCard } from "./V4WaitCard";
 import { V4RefusalFacts } from "./V4RefusalFacts";
@@ -175,8 +176,8 @@ const AFTER_A_REVIEW: ReadonlySet<PublicDigProgress["kind"]> = new Set(["REMOVED
 const LOOKING: WaitState = Object.freeze({ kind: "LOOKING" });
 
 /**
- * public-d2 A: the card under the path for one dig this visit started. It reads the dig's own run when it appears and
- * when the person comes back to the page, until there is an outcome; nothing else moves it. Once the outcome says the dig
+ * public-d2 A: the card under the path for one dig this visit started. It reads the dig's own run when it appears, when
+ * the person comes back to the page and when the live line says that something of theirs moved, until there is an outcome. Once the outcome says the dig
  * went on the page, its own check is read for the second stop: the outcome and "Dig done" show at once, and the second
  * stop is left out until that read answers. A read that fails is made again when the person comes back, and only that
  * read: the outcome shown is not read again.
@@ -197,7 +198,9 @@ export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
   const readCheck = useCallback(() => {
     void readPublicDigCheckStop(dig.childRunId).then(setCheck, () => undefined);
   }, [dig.childRunId]);
+  const readAt = useRef(Date.now());
   const read = useCallback(() => {
+    readAt.current = Date.now();
     void readPublicDigProgress(dig.childRunId, dig.before).then((next) => {
       setProgress(next);
       if (secondStopNeedsCheckRead(next)) readCheck();
@@ -220,6 +223,7 @@ export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
       window.removeEventListener("pageshow", back);
     };
   }, [dig.notJoined, listening, settled, read, readCheck]);
+  useLiveChanges(dig.notJoined || settled ? null : { list: true, readAt: readAt.current }, read);
   const openIt = <Link className="link" href={openHref}>{t(catalog, "v4.public.dig.openIt")}</Link>;
   if (dig.notJoined) {
     // public-f10: it runs as the person's own private debate; the page is unchanged. A calm note on the blue tint (we tell), never the red box.
@@ -309,10 +313,12 @@ export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
 }
 
 /** journey-f21 / dig-f25: the site's one Undo note on a public page, which sits outside the V4 pages' own layout. */
-export function V4PublicDigNotes({ catalog, locale }: Readonly<{ catalog: MessageCatalog; locale: string }>) {
+export function V4PublicDigNotes({ catalog, locale, pageLine = null }: Readonly<{ catalog: MessageCatalog; locale: string;
+  /** What the page itself has to say at the window's foot, above the notes. */
+  pageLine?: ReactNode }>) {
   return (
     <div className="v4Root pd-notes">
-      <V4DigUndoHost catalog={catalog} locale={locale} />
+      <V4DigUndoHost catalog={catalog} locale={locale} above={pageLine} />
     </div>
   );
 }

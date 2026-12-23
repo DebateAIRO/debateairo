@@ -44,7 +44,11 @@ export function usePrivateCopyOfferRead(on: boolean, signedIn: boolean | null,
   client: Pick<ContractClient, "readPrivateCopyOffer"> = contractClient): PrivateCopyOfferRead | null {
   const [read, setRead] = useState<PrivateCopyOfferRead | null>(null);
   useEffect(() => {
-    if (!on || signedIn !== true) return undefined;
+    if (!on || signedIn !== true) {
+      // The next person signed in is not shown what was read for this one.
+      setRead(null);
+      return undefined;
+    }
     let active = true;
     void readPrivateCopyOffer(client).then((answer) => { if (active) setRead(answer); });
     return () => { active = false; };
@@ -100,7 +104,10 @@ export function useHasPrivateCopy(publicRef: string, offer: PrivateCopyOfferRead
   const answered = offer?.kind === "ANSWERED";
   const [has, setHas] = useState<Readonly<{ publicRef: string; has: boolean }> | null>(null);
   useEffect(() => {
-    if (!answered) return undefined;
+    if (!answered) {
+      setHas(null);
+      return undefined;
+    }
     let active = true;
     void readPrivateCopyPage(publicRef, client).then((read) => { if (active) setHas({ publicRef, has: read.kind === "READ" }); });
     return () => { active = false; };

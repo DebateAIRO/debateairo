@@ -133,6 +133,28 @@ describe("the public page", () => {
     expect(writingOutside(own)).toBe(false);
     expect(writingOutside(null)).toBe(true);
   });
+  it("selected text holds it, and so does an open dialog; the own map, which a phone opens as one, does not", async () => {
+    await render(<PublicPage other={false} />);
+    await act(async () => { host.querySelector("#own")!.removeAttribute("data-public-dig"); });
+    document.getSelection()!.selectAllChildren(host.querySelector("h1")!);
+    expect((await read(null)).kind).toBe("HELD");
+    expect(shown()).toBe(OLD.question);
+    await act(async () => { document.getSelection()!.removeAllRanges(); document.dispatchEvent(new Event("selectionchange")); });
+    await settle();
+    expect(shown()).toBe(NEW);
+    const dialog = document.body.appendChild(document.createElement("div"));
+    dialog.setAttribute("aria-modal", "true");
+    expect(writingOutside(null)).toBe(true);
+    readPublicDebate.mockResolvedValueOnce(debate("Newer still?"));
+    expect((await read(null)).kind).toBe("HELD");
+    await act(async () => { dialog.remove(); });
+    await settle();
+    expect(shown()).toBe("Newer still?");
+    dialog.className = "m4DebSheet";
+    document.body.append(dialog);
+    expect(writingOutside(null)).toBe(false);
+    dialog.remove();
+  });
   it("showNow draws the newest version held, once, whichever read gave it", async () => {
     await render(<PublicPage other />);
     const first = await read(at("own"));

@@ -328,6 +328,8 @@
   "v4.dig.seeIt": "Žiūrėti",
   "v4.dig.close": "Uždaryti",
   "v4.wordsKept": "Your words are kept here so you can copy them.",
+  "v4.page.changed": "This debate has changed. The new version appears when you finish here.",
+  "v4.page.showNow": "Show now",
   "v4.undo.digShare": "iki {percent}% šiandienos kvotos",
   "v4.undo.barShare": "iki {percent}%",
   "v4.undo.digShare.PERSON_WEEK": "iki {percent}% šios savaitės kvotos",

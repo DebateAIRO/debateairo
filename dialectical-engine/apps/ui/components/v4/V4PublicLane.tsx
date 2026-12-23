@@ -15,7 +15,7 @@ import { sourcesLine } from "@/components/v4/V4Sources";
 import { V4WaitCard } from "@/components/v4/V4WaitCard";
 import { focusIsLost } from "@/lib/focusGuard";
 import {
-  DIG_RETURN_PARAM, DIG_RETURN_UNDER_PARAM, publicDigReturnPath, signInHrefs, usePublicSignedIn
+  DIG_RETURN_PARAM, DIG_RETURN_UNDER_PARAM, publicDigReturnPath, signInHrefs, usePublicSessionTurn, usePublicSignedIn
 } from "@/components/v4/V4PublicSession";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { dismissDig, undoDig, useDigUndo, type DigTypedWords } from "@/lib/v4/digUndo";
@@ -211,7 +211,9 @@ export function useDigMakers(): ReadonlyMap<string, string | null> {
 }
 
 /** The session comes from the page's one read (public-f13): a stranger's page is served alike to everyone, so what it offers is decided in the browser. */
-export function V4PublicLaneProvider({ debate, lane, children }: Readonly<{ debate: PublicDebate; lane: V4PublicLaneConfig; children: ReactNode }>) {
+export function V4PublicLaneProvider({ debate, lane, pageLine = null, children }: Readonly<{ debate: PublicDebate; lane: V4PublicLaneConfig;
+  /** A line of the page's own at the window's foot, above the notes of the digs pressed here. */
+  pageLine?: ReactNode; children: ReactNode }>) {
   // The debate's page holds one lane around its head (the report button) and its body; the body's own provider then adds nothing.
   const outer = useContext(LaneContext);
   const signedIn = usePublicSignedIn();
@@ -244,7 +246,7 @@ export function V4PublicLaneProvider({ debate, lane, children }: Readonly<{ deba
       {/* One place in the tree for the page, signed in or not: what it offers changes, the page is not drawn afresh. */}
       <LaneContext.Provider value={signedIn === true && signedActions !== null ? signedActions : quiet}>{children}</LaneContext.Provider>
       {/* journey-f21 / dig-f25: a dig pressed here keeps the site's one Undo note, bottom-left, as on the V4 pages. */}
-      <V4PublicDigNotes catalog={lane.catalog} locale={lane.locale} />
+      <V4PublicDigNotes catalog={lane.catalog} locale={lane.locale} pageLine={pageLine} />
     </DigMakersContext.Provider>
   );
 }
@@ -330,9 +332,17 @@ type FocusTarget = Readonly<{ kind: "FIELD"; id: number }> | Readonly<{ kind: "O
  * Undo window; nothing is sent before it ends. The redesign: a form, so it stays still; a suggestion is pressed in and out, "How this
  * works" is a small fold.
  */
-export function V4PublicDigBox({ path, catalog, locale, openAtFirst = false }: Readonly<{ path: PublicPathView; catalog: MessageCatalog; locale: string;
+export function V4PublicDigBox(props: DigBoxProps) {
+  // Somebody else on the page: a box of their own, closed.
+  const turn = usePublicSessionTurn();
+  const [first] = useState(turn);
+  return <DigBox key={turn} {...props} openAtFirst={props.openAtFirst === true && turn === first} />;
+}
+type DigBoxProps = Readonly<{ path: PublicPathView; catalog: MessageCatalog; locale: string;
   /** "Dig here" was already pressed for this place, on another part of the page. */
-  openAtFirst?: boolean }>) {
+  openAtFirst?: boolean }>;
+
+function DigBox({ path, catalog, locale, openAtFirst = false }: DigBoxProps) {
   const actions = useContext(LaneContext);
   const ids = useId();
   const [open, setOpen] = useState(openAtFirst);
