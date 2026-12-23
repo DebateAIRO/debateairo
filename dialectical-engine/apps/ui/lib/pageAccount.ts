@@ -26,6 +26,8 @@ let asking: Readonly<{ cookie: string; answer: Promise<void> }> | null = null;
 const SIGN_IN_PAGES = /^\/(?:login|sign-up|social|recover|recover-authenticator|reset-password|enroll-mfa|verify-email|verify-backup-email|verify-recovery-email)(?:\/|$)/u;
 /** What signs a person in or out, and the question who is signed in: these must reach the server whoever that is. */
 const SAYS_WHO = /^\/v1\/(?:session|auth\/login(?:\/.+)?|auth\/passkeys\/login\/.+|auth\/logout)$/u;
+/** The security checks: a passed one gives the same person a new session, and with it a new cookie value. */
+const RENEWS_THE_SESSION = /\/step-up(?:\/|$)/u;
 
 /** This page was loaded: it is tied to the session the browser holds now. `held` reads the readable cookie's value. */
 export function pageLoaded(held: () => string | null, path: string): void {
@@ -138,8 +140,11 @@ function askWho(cookie: string, readSession: () => Promise<Response>): Promise<v
 export function sendAsThisPage(path: string, readSession: () => Promise<Response>, send: () => Promise<Response>): Promise<Response> {
   if (typeof document === "undefined" || SAYS_WHO.test(path)) return send();
   const now = mayGo(heldNow());
-  if (now !== null) return now ? send() : Promise.resolve(refusedHere());
+  // Once the cookie has changed, a page whose person was never named could not tell them from anyone else: it learns who they are before.
+  const nameFirst = now === true && RENEWS_THE_SESSION.test(path) && pageOwnerIsOpen();
+  if (now !== null && !nameFirst) return now ? send() : Promise.resolve(refusedHere());
   return (async () => {
+    if (nameFirst) await askWho(heldNow()!, readSession).catch(() => undefined);
     // Asked again when the cookie changed while the answer was on its way.
     for (let tries = 0; tries < 3; tries += 1) {
       const cookie = heldNow();
