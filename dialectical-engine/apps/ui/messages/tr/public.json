@@ -112,7 +112,7 @@
   "public.report.point.checkUnsure": "İkinci bir yapay zekâ modeli ({model}) bu noktayı kontrol etti ancak bir karara varamadı.",
   "public.report.point.checkAgreedSameCompany": "An AI model from the same company ({model}) checked it and agreed.",
   "public.report.point.checkDisagreedSameCompany": "An AI model from the same company ({model}) checked it and disagreed.",
-  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it but could not tell either way.",
+  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it and could not tell either way.",
   "public.report.point.checkModelNotRecorded": "model kaydedilmedi",
   "public.report.point.notChecked": "Bu noktayı ikinci bir yapay zekâ modeli kontrol etmedi.",
   "public.report.point.setAsideUnweighed": "Sonuçta hesaba katılmadı: tartılamadı.",

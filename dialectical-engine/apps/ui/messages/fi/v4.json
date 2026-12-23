@@ -55,6 +55,7 @@
   "v4.report.checkedHeading": "Miten tämä tarkistettiin",
   "v4.report.checkedSecondAi": "Toinen tekoälymalli tarkisti jokaisen kohdan. Kohdat, joita se ei tarkistanut, näkyvät harmaalla.",
   "v4.report.checkedOneCompany": "Only AIs from one company took part, so the points were checked only by the same company's AI. Points it agreed with, and points nobody checked, are shown in grey, each with its own mark.",
+  "v4.report.checkedMixed": "AIs from one company wrote the points, and AIs from another company joined in to check them. Points that only the same company's AI agreed with, and points nobody checked, are shown in grey, each with its own mark.",
   "v4.report.checkedWordsIntro": "Mitä neljä sanaa tarkoittavat:",
   "v4.report.checkedWordsIntroFree": "Mitä nämä sanat tarkoittavat:",
   "v4.report.word.SURE": "Toinen tekoälymalli oli samaa mieltä, ja kohta kertoo, mistä se on peräisin tai miten siihen päädyttiin, eikä esitä pelkkää perustelua.",

@@ -55,6 +55,7 @@
   "v4.report.checkedHeading": "Kā tas tika pārbaudīts",
   "v4.report.checkedSecondAi": "Otrs MI modelis pārbaudīja katru punktu. Punkti, kurus tas nepārbaudīja, ir parādīti pelēkā krāsā.",
   "v4.report.checkedOneCompany": "Only AIs from one company took part, so the points were checked only by the same company's AI. Points it agreed with, and points nobody checked, are shown in grey, each with its own mark.",
+  "v4.report.checkedMixed": "AIs from one company wrote the points, and AIs from another company joined in to check them. Points that only the same company's AI agreed with, and points nobody checked, are shown in grey, each with its own mark.",
   "v4.report.checkedWordsIntro": "Ko nozīmē šie četri vārdi:",
   "v4.report.checkedWordsIntroFree": "Ko nozīmē šie vārdi:",
   "v4.report.word.SURE": "Otrs MI modelis piekrita, un punktā norādīts, no kurienes tas nāk vai kā tas aprēķināts, nevis tikai arguments.",

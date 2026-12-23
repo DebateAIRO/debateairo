@@ -112,7 +112,7 @@
   "public.report.point.checkUnsure": "Een tweede AI-model ({model}) heeft het gecontroleerd, maar kon geen uitsluitsel geven.",
   "public.report.point.checkAgreedSameCompany": "An AI model from the same company ({model}) checked it and agreed.",
   "public.report.point.checkDisagreedSameCompany": "An AI model from the same company ({model}) checked it and disagreed.",
-  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it but could not tell either way.",
+  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it and could not tell either way.",
   "public.report.point.checkModelNotRecorded": "model niet vastgelegd",
   "public.report.point.notChecked": "Geen tweede AI-model heeft dit punt gecontroleerd.",
   "public.report.point.setAsideUnweighed": "Buiten de conclusie gelaten: het kon niet worden afgewogen.",

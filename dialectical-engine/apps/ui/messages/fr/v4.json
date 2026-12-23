@@ -55,6 +55,7 @@
   "v4.report.checkedHeading": "Comment cela a été vérifié",
   "v4.report.checkedSecondAi": "Un second modèle d’IA a vérifié chaque point. Les points qu’il n’a pas vérifiés apparaissent en gris.",
   "v4.report.checkedOneCompany": "Only AIs from one company took part, so the points were checked only by the same company's AI. Points it agreed with, and points nobody checked, are shown in grey, each with its own mark.",
+  "v4.report.checkedMixed": "AIs from one company wrote the points, and AIs from another company joined in to check them. Points that only the same company's AI agreed with, and points nobody checked, are shown in grey, each with its own mark.",
   "v4.report.checkedWordsIntro": "Ce que signifient les quatre mots :",
   "v4.report.checkedWordsIntroFree": "Ce que signifient ces mots :",
   "v4.report.word.SURE": "Un second modèle d’IA est d’accord, et le point indique d’où il vient ou comment il a été établi : il ne repose pas seulement sur un argument.",

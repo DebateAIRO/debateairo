@@ -112,7 +112,7 @@
   "public.report.point.checkUnsure": "Sheiceáil samhail IS eile ({model}) é ach níorbh fhéidir léi a rá ar bhealach amháin ná ar bhealach eile.",
   "public.report.point.checkAgreedSameCompany": "An AI model from the same company ({model}) checked it and agreed.",
   "public.report.point.checkDisagreedSameCompany": "An AI model from the same company ({model}) checked it and disagreed.",
-  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it but could not tell either way.",
+  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it and could not tell either way.",
   "public.report.point.checkModelNotRecorded": "níor taifeadadh an tsamhail",
   "public.report.point.notChecked": "Níor sheiceáil aon samhail IS eile an pointe seo.",
   "public.report.point.setAsideUnweighed": "Fágadh as an gconclúid é: níorbh fhéidir é a mheá.",

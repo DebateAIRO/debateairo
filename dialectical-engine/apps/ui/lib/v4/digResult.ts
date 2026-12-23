@@ -8,8 +8,12 @@ import type { DigView, V4Map } from "./types.js";
  * every page then shows it exactly as before.
  */
 
-/** One dig's result as a page shows it. `basis` null: the read did not say what it rests on. */
+/**
+ * One dig's result as a page shows it. `basis` null: the read did not say what it rests on. `unchanged`: the dig's rewrite left the path's
+ * text as it was; absent when it changed it, and when the read does not say.
+ */
 export type V4DigResultView = Readonly<{
+  unchanged?: true;
   result: DigResult;
   basis: DigResultBasis | null;
   settled: string | null;
@@ -39,7 +43,9 @@ function finished(rewrite: PathRewrite): rewrite is Extract<PathRewrite, { state
 
 /** The result of one rewrite: only a finished rewrite of a dig's own carries one. */
 export function rewriteResultOf(rewrite: PathRewrite | null | undefined): V4DigResultView | null {
-  return rewrite === null || rewrite === undefined || !finished(rewrite) ? null : digResultViewOf(rewrite);
+  if (rewrite === null || rewrite === undefined || !finished(rewrite)) return null;
+  const view = digResultViewOf(rewrite);
+  return view === null || rewrite.changed ? view : { ...view, unchanged: true };
 }
 
 /**
@@ -62,8 +68,18 @@ export function earlierRewriteResults(history: readonly PathRewrite[] | undefine
   });
 }
 
-/** The result word's catalogue key: "Settled by reasoning" when a settled result rests on the AIs' reasoning alone. */
-export function resultWordKey(view: Pick<V4DigResultView, "result" | "basis">): string {
+/**
+ * Whether a page keeps a dig's result word to itself: in a debate one company wrote (`oneCompany`), "Settled" and "Settled by reasoning"
+ * would call the path sure on that company's word. This is the one place that decides it, for the cards, the panels and the public page;
+ * "Narrowed" and "Nothing moved" claim nothing sure and always stand.
+ */
+export function resultWordWithheld(view: Pick<V4DigResultView, "result">, oneCompany: boolean): boolean {
+  return oneCompany && view.result === "SETTLED";
+}
+
+/** The result word's catalogue key: "Settled by reasoning" when a settled result rests on the AIs' reasoning alone; null: withheld. */
+export function resultWordKey(view: Pick<V4DigResultView, "result" | "basis">, oneCompany: boolean): string | null {
+  if (resultWordWithheld(view, oneCompany)) return null;
   return settledByReasoning(view) ? "v4.digResult.word.SETTLED_BY_REASONING" : `v4.digResult.word.${view.result}`;
 }
 

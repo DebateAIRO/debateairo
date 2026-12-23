@@ -55,6 +55,7 @@
   "v4.report.checkedHeading": "Cách các mục này được kiểm tra",
   "v4.report.checkedSecondAi": "Một AI thứ hai đã kiểm tra từng luận điểm. Các luận điểm chưa được kiểm tra được hiển thị màu xám.",
   "v4.report.checkedOneCompany": "Only AIs from one company took part, so the points were checked only by the same company's AI. Points it agreed with, and points nobody checked, are shown in grey, each with its own mark.",
+  "v4.report.checkedMixed": "AIs from one company wrote the points, and AIs from another company joined in to check them. Points that only the same company's AI agreed with, and points nobody checked, are shown in grey, each with its own mark.",
   "v4.report.checkedWordsIntro": "Bốn từ này có nghĩa là:",
   "v4.report.checkedWordsIntroFree": "Các từ này có nghĩa là:",
   "v4.report.word.SURE": "Một AI thứ hai đã đồng ý, và luận điểm nêu rõ nguồn gốc hoặc cách suy ra nó, chứ không chỉ dựa vào lập luận.",

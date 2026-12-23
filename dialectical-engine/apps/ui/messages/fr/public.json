@@ -112,7 +112,7 @@
   "public.report.point.checkUnsure": "Un second modèle d’IA ({model}) l’a vérifié mais n’a pas pu trancher.",
   "public.report.point.checkAgreedSameCompany": "An AI model from the same company ({model}) checked it and agreed.",
   "public.report.point.checkDisagreedSameCompany": "An AI model from the same company ({model}) checked it and disagreed.",
-  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it but could not tell either way.",
+  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it and could not tell either way.",
   "public.report.point.checkModelNotRecorded": "modèle non enregistré",
   "public.report.point.notChecked": "Aucun second modèle d’IA n’a vérifié ce point.",
   "public.report.point.setAsideUnweighed": "Écarté de la conclusion : il n’a pas pu être pesé.",

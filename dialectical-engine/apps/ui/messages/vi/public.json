@@ -112,7 +112,7 @@
   "public.report.point.checkUnsure": "Một mô hình AI thứ hai ({model}) đã kiểm tra nhưng không thể kết luận theo hướng nào.",
   "public.report.point.checkAgreedSameCompany": "An AI model from the same company ({model}) checked it and agreed.",
   "public.report.point.checkDisagreedSameCompany": "An AI model from the same company ({model}) checked it and disagreed.",
-  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it but could not tell either way.",
+  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it and could not tell either way.",
   "public.report.point.checkModelNotRecorded": "không ghi nhận mô hình",
   "public.report.point.notChecked": "Không có mô hình AI thứ hai nào kiểm tra luận điểm này.",
   "public.report.point.setAsideUnweighed": "Không được đưa vào kết luận: không thể cân nhắc luận điểm này.",

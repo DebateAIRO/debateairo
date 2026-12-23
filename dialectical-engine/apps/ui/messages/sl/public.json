@@ -112,7 +112,7 @@
   "public.report.point.checkUnsure": "Drugi model UI ({model}) jo je preveril, a se ni mogel odločiti ne v eno ne v drugo smer.",
   "public.report.point.checkAgreedSameCompany": "An AI model from the same company ({model}) checked it and agreed.",
   "public.report.point.checkDisagreedSameCompany": "An AI model from the same company ({model}) checked it and disagreed.",
-  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it but could not tell either way.",
+  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it and could not tell either way.",
   "public.report.point.checkModelNotRecorded": "model ni zabeležen",
   "public.report.point.notChecked": "Te točke ni preveril noben drugi model UI.",
   "public.report.point.setAsideUnweighed": "Izpuščena iz sklepa: ni je bilo mogoče pretehtati.",

@@ -112,7 +112,7 @@
   "public.report.point.checkUnsure": "מודל בינה מלאכותית נוסף ({model}) בדק אותה, אך לא הצליח להכריע.",
   "public.report.point.checkAgreedSameCompany": "An AI model from the same company ({model}) checked it and agreed.",
   "public.report.point.checkDisagreedSameCompany": "An AI model from the same company ({model}) checked it and disagreed.",
-  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it but could not tell either way.",
+  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it and could not tell either way.",
   "public.report.point.checkModelNotRecorded": "המודל לא תועד",
   "public.report.point.notChecked": "אף מודל בינה מלאכותית נוסף לא בדק את הנקודה הזו.",
   "public.report.point.setAsideUnweighed": "לא נכללה במסקנה: לא ניתן היה לשקול אותה.",

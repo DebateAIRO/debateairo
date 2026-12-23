@@ -291,6 +291,23 @@ describe("the owner's map", () => {
     expect(flat(page().querySelector(".m4PanelGroupSTILL_ARGUED"))).toContain("A made-up doubted finding.");
   });
 
+  it("at Plain words a running debate says nothing of what a grey point rests on (it may rest on a page); a finished one does", async () => {
+    const own = CATALOG["v4.web.ownKnowledgeSameCompany"]!.split(" · ")[0]!;
+    harness.level = "plain";
+    harness.run = { run_ref: RUN, question_line: "Should the harbour light the pier?", state: "RUNNING", terminal_reason: null, hold_until: null, one_company: true,
+      branches: branchesFixture([branchFixture(1), branchFixture(2)]),
+      path_progress: [{ path_id: "b1", step: null, points: [], findings: [], same_company_agreed: [{ node_ref: "f2", text: "A made-up agreed finding." }] }] } as never;
+    await mountMap(1600, RUN, "b1", "plain");
+    expect(flat(page())).toContain("A made-up agreed finding.");
+    expect(flat(page())).not.toContain(own);
+    await unmountMap();
+    resetHarness();
+    harness.level = "plain";
+    harness.answer = oneCompanyAnswer("ONE_MODEL");
+    await mountMap(1600, RUN, "n-mix", "plain");
+    expect(flat(page().querySelector(".m4PanelGroupSAME_COMPANY"))).toContain(own);
+  });
+
   it("a dig's points under the path it rewrote: a grey point stands in its own group", () => {
     const base = { basis: null, reasons: [], answeredBy: null, asOf: null, sources: [] };
     const points = [{ ...base, id: "d1", text: "A made-up agreed dig point.", trust: null, mark: "SAME_COMPANY_AGREED", sameCompany: true },
@@ -327,7 +344,7 @@ describe("the owner's map", () => {
     const grey = drawn(true);
     expect(grey.panel).toContain("The dig didn't change this path.");
     expect(grey.pathCard).toBe("The dig didn't change this path.");
-    expect(grey.digCard).toContain("done");
+    expect(grey.digCard).toContain("The dig didn't change this path.");
     for (const said of Object.values(grey)) {
       expect(said).not.toContain("Nothing new");
       expect(said).not.toContain("Confirmed");
@@ -447,7 +464,7 @@ describe("the report", () => {
       const printed = said(models);
       expect(printed).toMatch(/An AI model from the same company \([^)]+\) checked it and agreed\./u);
       expect(printed).toMatch(/An AI model from the same company \([^)]+\) checked it and disagreed\./u);
-      expect(printed).toMatch(/An AI model from the same company \([^)]+\) checked it but could not tell either way\./u);
+      expect(printed).toMatch(/An AI model from the same company \([^)]+\) checked it and could not tell either way\./u);
       expect(printed).toMatch(/A second AI model \([^)]+\) checked it and agreed\./u);
       expect(printed).toMatch(/A second AI model \([^)]+\) checked it and disagreed\./u);
     }

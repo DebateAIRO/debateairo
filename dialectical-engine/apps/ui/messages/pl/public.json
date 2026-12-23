@@ -112,7 +112,7 @@
   "public.report.point.checkUnsure": "Drugi model AI ({model}) sprawdził ten punkt, ale nie potrafił rozstrzygnąć, czy jest trafny.",
   "public.report.point.checkAgreedSameCompany": "An AI model from the same company ({model}) checked it and agreed.",
   "public.report.point.checkDisagreedSameCompany": "An AI model from the same company ({model}) checked it and disagreed.",
-  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it but could not tell either way.",
+  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it and could not tell either way.",
   "public.report.point.checkModelNotRecorded": "nie zapisano modelu",
   "public.report.point.notChecked": "Żaden drugi model AI nie sprawdził tego punktu.",
   "public.report.point.setAsideUnweighed": "Pominięty we wniosku: nie dało się go zważyć.",

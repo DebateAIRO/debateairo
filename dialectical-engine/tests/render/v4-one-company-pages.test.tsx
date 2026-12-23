@@ -346,9 +346,17 @@ describe("the report", () => {
       const runId = crypto.randomUUID();
       one.reports = investigation(runId);
       one.company = true;
+      // Every point checked by an AI of the company that wrote it.
+      const seeded = seededAnswer(runId);
+      harness.answer = { ...seeded, nodes: seeded.nodes.map((node) => (node.review === null ? node : { ...node, review: { ...node.review, reviewer_lineage: node.maker_lineage } })) } as typeof seeded;
       const fact = await mountReport(runId);
       expect(flat(fact.querySelector(".rp-covFoot [data-report-one-company]"))).toBe(S6);
       expect(flat(fact.querySelector("#rp-checked [data-report-one-company]"))).toBe(S9);
+      await act(async () => root?.unmount());
+      host?.remove();
+      // The same debate, its points checked by another company's AIs: the report says so.
+      harness.answer = seeded;
+      expect(flat((await mountReport(runId)).querySelector("#rp-checked [data-report-one-company]"))).toBe(CATALOG["v4.report.checkedMixed"]);
       await act(async () => root?.unmount());
       host?.remove();
       one.company = false;

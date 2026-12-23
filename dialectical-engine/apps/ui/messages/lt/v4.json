@@ -55,6 +55,7 @@
   "v4.report.checkedHeading": "Kaip tai buvo patikrinta",
   "v4.report.checkedSecondAi": "Kiekvieną punktą patikrino antrasis DI modelis. Punktai, kurių jis nepatikrino, rodomi pilkai.",
   "v4.report.checkedOneCompany": "Only AIs from one company took part, so the points were checked only by the same company's AI. Points it agreed with, and points nobody checked, are shown in grey, each with its own mark.",
+  "v4.report.checkedMixed": "AIs from one company wrote the points, and AIs from another company joined in to check them. Points that only the same company's AI agreed with, and points nobody checked, are shown in grey, each with its own mark.",
   "v4.report.checkedWordsIntro": "Ką reiškia šie keturi žodžiai:",
   "v4.report.checkedWordsIntroFree": "Ką reiškia šie žodžiai:",
   "v4.report.word.SURE": "Antrasis DI modelis pritarė, o punkte nurodyta, iš kur tai žinoma arba kaip apskaičiuota, ne vien argumentas.",

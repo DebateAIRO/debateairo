@@ -12,9 +12,9 @@ import { stillArguedMeaningKey } from "@/lib/v4/oneCompany";
 import { publicHasWords, publicMapOf, publicSidesOf, publicStillOpenPlace, publicSubId, type PublicSide, type PublicSub } from "@/lib/v4/publicMap";
 import { useOpenSide } from "@/lib/v4/useOpenSide";
 import { basisKey, TRUST_WORDS, type TrustWord, type V4Map, type V4Point, type V4Selection } from "@/lib/v4/types";
-import { wordsOfMap } from "@/lib/v4/trust";
+import { mainAnswerOneCompany, wordsOfMap } from "@/lib/v4/trust";
 import { DIG_RETURN_PARAM, DIG_RETURN_UNDER_PARAM } from "./V4PublicSession";
-import { glowOnPage, PublicPathLeadContext } from "./V4PublicDig";
+import { glowOnPage, PublicOneCompanyContext, PublicPathLeadContext } from "./V4PublicDig";
 import { shortText, V4MapTree, type MapPiecesProps, type V4SubPath } from "./V4MapTree";
 import { V4Outline } from "./V4Outline";
 import { answerPathName, V4AnswerCard, type OpenNowPlace } from "./V4AnswerCard";
@@ -509,6 +509,7 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
 
       <section ref={mapRef} className="stack g16 pd-mapSec" aria-labelledby="public-map-title" data-public-map data-drawing={layout} id="public-map" tabIndex={-1}>
         <div className="pd-secH"><h2 className="h-sec" id="public-map-title">{t(catalog, "v4.debate.mapTitle")}</h2></div>
+        <PublicOneCompanyContext.Provider value={debate.one_company === true || mainAnswerOneCompany(debate.main_answer_update)}>
         <PublicPathLeadContext.Provider value={leadTo}>
           {/* The map's own parts read the V4 pages' root (their tokens); the page around them is the design's. */}
           <div className={`v4Root pd-mapRoot m4DebLayout-${layout}`}>
@@ -522,6 +523,7 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
             </div>
           </div>
         </PublicPathLeadContext.Provider>
+        </PublicOneCompanyContext.Provider>
       </section>
 
       {bandCalls === null || props.plansHref === undefined ? null : (

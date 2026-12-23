@@ -104,22 +104,42 @@ describe("dig-d4 / journey-f11: what a finished dig did", () => {
     const unread = { rewrite: null } as const;
     for (const points of [[grey], [grey, argued]]) {
       const own = dig("c", "DONE", ["w"], { ...unread, points });
-      expect(digOutcome(own)).toBeNull();
+      expect(digOutcome(own)).toBe("UNCHANGED");
       expect([...settledIds([own])]).toEqual([]);
-      expect(digOutcome(dig("c", "DONE", ["path:p0"], { rewrite: rewrite(false), points }))).toBeNull();
+      expect(digOutcome(dig("c", "DONE", ["path:p0"], { rewrite: rewrite(false), points }))).toBe("UNCHANGED");
     }
     // Another company's word decides as always, whatever stands beside it; and nothing agreed with is still nothing new.
     expect(digOutcome(dig("c", "DONE", ["w"], { ...unread, points: [grey, point("d3", "SURE")] }))).toBe("CONFIRMED");
     expect(digOutcome(dig("c", "DONE", ["w"], { ...unread, points: [argued] }))).toBe("NOTHING_NEW");
     // The same from the dig's counts, and from the points its rewrite rests on, when its own points were not read.
-    expect(digOutcome(dig("c", "DONE", ["w"], { ...unread, counts: counts(0, 0, 1, 0), sameCompanyAgreed: 2 }))).toBeNull();
+    expect(digOutcome(dig("c", "DONE", ["w"], { ...unread, counts: counts(0, 0, 1, 0), sameCompanyAgreed: 2 }))).toBe("UNCHANGED");
     expect(digOutcome(dig("c", "DONE", ["w"], { ...unread, counts: counts(0, 0, 1, 0) }))).toBe("NOTHING_NEW");
     const resting = (rests: string[]) => rewrite(false, "HELD_UP", "HELD_UP", { rests_on: rests,
       trust: [{ node_id: "d1", word: null, mark: "SAME_COMPANY_AGREED" }, { node_id: "p1", word: "STILL_ARGUED" }] });
-    expect(rewriteOutcome(resting(["d1"]), null)).toBeNull();
+    expect(rewriteOutcome(resting(["d1"]), null)).toBe("UNCHANGED");
     expect(rewriteOutcome(resting(["p1"]), null)).toBe("NOTHING_NEW");
     // A dig that changed the text is told by the change, as before.
     expect(rewriteOutcome(rewrite(true, "HELD_UP", "HELD_UP"), "SAME_COMPANY")).toBe("ADDED_TO");
+  });
+
+  it("one company wrote the debate: a dig that changed nothing never confirms it, also when another company agreed with a point of the dig", () => {
+    const sure = [point("d1", "SURE")];
+    expect(digOutcome(dig("c", "DONE", ["w"], { rewrite: null, points: sure }), true)).toBe("UNCHANGED");
+    expect(digOutcome(dig("c", "DONE", ["path:p0"], { rewrite: rewrite(false), points: sure }), true)).toBe("UNCHANGED");
+    expect(rewriteOutcome(rewrite(false), true, true)).toBe("UNCHANGED");
+    // Its own result word would call the path settled, which is withheld there; the words that claim nothing sure change nothing.
+    expect(rewriteOutcome(rewrite(false, "HELD_UP", "HELD_UP", { result: "SETTLED" }), null, true)).toBe("UNCHANGED");
+    expect(rewriteOutcome(rewrite(false, "HELD_UP", "HELD_UP", { result: "SETTLED" }), null)).toBeNull();
+    expect(rewriteOutcome(rewrite(false, "HELD_UP", "HELD_UP", { result: "UNMOVED" }), null, true)).toBeNull();
+    // What it changed, or did not find, is said as in every debate.
+    expect(rewriteOutcome(rewrite(true, "PARTLY_HELD", "HELD_UP"), true, true)).toBe("CORRECTED");
+    expect(rewriteOutcome(rewrite(true, "HELD_UP", "HELD_UP"), true, true)).toBe("ADDED_TO");
+    expect(rewriteOutcome(rewrite(false), false, true)).toBe("NOTHING_NEW");
+    // A path's card reads the path's own fact.
+    const path = { rewrites: { original: { line: "P", fate: null }, changedBelow: false, history: [rewrite(false)] } } as unknown as V4Path;
+    const digs = [dig(rewrite(false).dig_run_id, "DONE", ["path:p0"], { points: sure })];
+    expect(pathOutcome(path, digs)?.outcome).toBe("CONFIRMED");
+    expect(pathOutcome({ ...path, oneCompany: true }, digs)?.outcome).toBe("UNCHANGED");
   });
 
   it("a dig: nothing while it works or failed, nothing for one from before R22, its own points for one of the question's own", () => {

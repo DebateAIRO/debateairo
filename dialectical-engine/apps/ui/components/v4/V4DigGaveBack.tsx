@@ -21,33 +21,39 @@ function aiMarks(lang: string | undefined): Readonly<{ "data-ai-generated": "tru
 }
 
 /** The result word on a card ("Settled", "Settled by reasoning", "Narrowed", "Nothing moved"): a quiet tag, the word itself. */
-export function DigResultWord(props: Readonly<{ view: V4DigResultView; catalog: MessageCatalog }>) {
+export function DigResultWord(props: Readonly<{ view: V4DigResultView; catalog: MessageCatalog;
+  /** One company wrote the debate: a word that calls the path sure is withheld (nothing is drawn). */
+  oneCompany: boolean }>) {
   const { view } = props;
-  return (
+  const key = resultWordKey(view, props.oneCompany);
+  return key === null ? null : (
     <span className="tag" data-dig-result={view.result}>
-      {t(props.catalog, resultWordKey(view))}
+      {t(props.catalog, key)}
     </span>
   );
 }
 
 /**
  * The panel's lines. `word`: the word's own box first (a path's or a dig's panel); false where the page already says the word on its line
- * (the public page's "After the dig:").
+ * (the public page's "After the dig:"). `oneCompany`: one company wrote the debate; where its word is withheld, the box says only that the
+ * path did not change, and there is no box when the dig did change it (the line on its rewriting says so).
  */
-export function V4DigGaveBack(props: Readonly<{ view: V4DigResultView; catalog: MessageCatalog; word?: boolean; lang?: string | undefined }>) {
+export function V4DigGaveBack(props: Readonly<{ view: V4DigResultView; catalog: MessageCatalog; oneCompany: boolean; word?: boolean; lang?: string | undefined }>) {
   const { view, catalog } = props;
-  const Glyph = I[RESULT_ICONS[view.result]];
+  const wordKey = resultWordKey(view, props.oneCompany);
+  const said = wordKey ?? (view.unchanged === true ? "v4.rewrite.state.NO_CHANGE" : null);
+  const Glyph = I[wordKey === null ? "info" : RESULT_ICONS[view.result]];
   const reasoning = settledByReasoning(view);
   const still = view.stillOpen;
   return (
     <section className="mp-sec" data-dig-gave-back={view.result}>
-      {props.word === false ? (
+      {props.word === false || said === null ? (
         reasoning ? <p className="sm t2" data-dig-result-reasoning="">{t(catalog, "v4.digResult.reasoningNote")}</p> : null
       ) : (
         <div className="note mp-pResult" role="status">
           <Glyph />
           <div className="stack g4">
-            <p className="b" data-dig-result-word={view.result}>{t(catalog, resultWordKey(view))}</p>
+            <p className="b" {...(wordKey === null ? {} : { "data-dig-result-word": view.result })}>{t(catalog, said)}</p>
             {reasoning ? <p className="sm t2" data-dig-result-reasoning="">{t(catalog, "v4.digResult.reasoningNote")}</p> : null}
           </div>
         </div>

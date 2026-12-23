@@ -112,7 +112,7 @@
   "public.report.point.checkUnsure": "Ein zweites KI-Modell ({model}) hat ihn überprüft, konnte sich aber nicht festlegen.",
   "public.report.point.checkAgreedSameCompany": "An AI model from the same company ({model}) checked it and agreed.",
   "public.report.point.checkDisagreedSameCompany": "An AI model from the same company ({model}) checked it and disagreed.",
-  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it but could not tell either way.",
+  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it and could not tell either way.",
   "public.report.point.checkModelNotRecorded": "Modell nicht erfasst",
   "public.report.point.notChecked": "Kein zweites KI-Modell hat diesen Punkt überprüft.",
   "public.report.point.setAsideUnweighed": "Nicht in die Schlussfolgerung eingeflossen: Er konnte nicht abgewogen werden.",

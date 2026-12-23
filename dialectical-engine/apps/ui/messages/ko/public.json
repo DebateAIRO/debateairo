@@ -112,7 +112,7 @@
   "public.report.point.checkUnsure": "두 번째 AI 모델({model})이 확인했지만 어느 쪽으로도 판단하지 못했습니다.",
   "public.report.point.checkAgreedSameCompany": "An AI model from the same company ({model}) checked it and agreed.",
   "public.report.point.checkDisagreedSameCompany": "An AI model from the same company ({model}) checked it and disagreed.",
-  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it but could not tell either way.",
+  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it and could not tell either way.",
   "public.report.point.checkModelNotRecorded": "모델 기록 없음",
   "public.report.point.notChecked": "이 쟁점을 확인한 두 번째 AI 모델이 없습니다.",
   "public.report.point.setAsideUnweighed": "결론에서 제외됨: 따져 볼 수 없었습니다.",

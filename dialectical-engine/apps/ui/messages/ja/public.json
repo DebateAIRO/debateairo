@@ -112,7 +112,7 @@
   "public.report.point.checkUnsure": "別のAIモデル（{model}）が確認しましたが、どちらとも判断できませんでした。",
   "public.report.point.checkAgreedSameCompany": "An AI model from the same company ({model}) checked it and agreed.",
   "public.report.point.checkDisagreedSameCompany": "An AI model from the same company ({model}) checked it and disagreed.",
-  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it but could not tell either way.",
+  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it and could not tell either way.",
   "public.report.point.checkModelNotRecorded": "モデル名の記録なし",
   "public.report.point.notChecked": "この論点を確認した別のAIモデルはありません。",
   "public.report.point.setAsideUnweighed": "結論からは除外：比較検討できませんでした。",

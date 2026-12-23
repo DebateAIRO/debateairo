@@ -47,7 +47,7 @@ import {
   type PointCounts
 } from "@/lib/v4/trust";
 import { digQuestionIsAi } from "@/lib/v4/mapLooks";
-import { companyLineKey, companyStateOf, SAME_COMPANY_MARK_KEY, stillArguedMeaningKey } from "@/lib/v4/oneCompany";
+import { companyLineKey, reportCheckedKey, SAME_COMPANY_MARK_KEY, stillArguedMeaningKey } from "@/lib/v4/oneCompany";
 import { mergeDigLinks, readDigRecords } from "@/lib/v4/accountMemory";
 import { waitForDigs } from "@/lib/v4/digUndo";
 import { loadedLevelOf } from "@/lib/v4/debateLevel";
@@ -1192,12 +1192,14 @@ function FirstAnswer({ map, level, locale, catalog, language, ids, folded, mapHr
 /**
  * "How this was checked": what the four words mean, each under its own shade of the bar. report-f18: no counts, in words
  * only. report-f15: on Free only the words that can appear there (Free never looks anything up, so its best word is "Sure,
- * for the case named"). `oneCompany`: only AIs from one company took part, so its lead says who checked the points and what is shown in
- * grey, in place of "A second AI checked each point."; absent or false, as before.
+ * for the case named"). Its lead says who checked the points, read from the points themselves (reportCheckedKey). `oneCompany`: only AIs
+ * from one company wrote the debate.
  */
-export function CheckedSection({ free, oneCompany = false, shown, points = [], catalog }: Readonly<{ free: boolean; oneCompany?: boolean;
-  /** The debate's own points: who checked those still argued says whose words explain "Still argued". */
+export function CheckedSection({ free, oneCompany = false, shown, points = [], paths, catalog }: Readonly<{ free: boolean; oneCompany?: boolean;
+  /** The debate's own points: who checked them says which sentence leads, and whose words explain "Still argued". */
   points?: readonly V4Point[];
+  /** The shown version's paths: its points also say who checked them (a dig's points are only there). */
+  paths?: FinishedReportVersion["paths"] | undefined;
   /**
    * With `oneCompany`: the trust words this report shows. Only those are explained (a one-company debate must not explain "Sure" as if it
    * could appear), under "What these words mean:"; none shown, no list at all. Ignored on any other debate, which lists its words as before.
@@ -1207,13 +1209,12 @@ export function CheckedSection({ free, oneCompany = false, shown, points = [], c
   const words = oneCompany && shown !== undefined ? TRUST_WORDS.filter((word) => shown.has(word) && !(free && word === "SURE"))
     : free ? TRUST_WORDS.filter((word) => word !== "SURE") : TRUST_WORDS;
   const fewer = free || (oneCompany && shown !== undefined);
+  const lead = reportCheckedKey([...points, ...(paths ?? []).flatMap((path) => path.points ?? [])], oneCompany);
   return (
     <section className="rp-part" id="rp-checked" aria-labelledby="rp-checked-h">
       <div className="rp-row rp-ch rp-lead">
         <h2 className="q big" id="rp-checked-h">{t(catalog, "v4.report.checkedHeading")}</h2>
-        <p className="rp-text" {...(oneCompany ? { "data-report-one-company": "" } : {})}>
-          {t(catalog, companyLineKey(companyStateOf(oneCompany), "REPORT_WORDS") ?? "v4.report.checkedSecondAi")}
-        </p>
+        {lead === null ? null : <p className="rp-text" {...(oneCompany ? { "data-report-one-company": "" } : {})}>{t(catalog, lead)}</p>}
       </div>
       {words.length === 0 ? null : <div className="tray rp-wordsTray">
         <div className="trayTop"><p className="b">{t(catalog, fewer ? "v4.report.checkedWordsIntroFree" : "v4.report.checkedWordsIntro")}</p></div>
@@ -1557,7 +1558,7 @@ function ReportArea({ runId, investigation, mainAnswers, runningDig, webNote, pu
     : null;
   // A one-company debate's "How this was checked" explains only the words its page shows: the first answer's, and the shown version's.
   const checkedWith = (version: FinishedReportVersion | null) => (
-    <CheckedSection free={free} oneCompany={oneCompany} points={points} catalog={catalog}
+    <CheckedSection free={free} oneCompany={oneCompany} points={points} paths={version?.paths} catalog={catalog}
       {...(oneCompany ? { shown: new Set([...firstWords, ...wordsOfReportPaths(version === null ? undefined : oneCompanyReportPaths(version.paths))]) } : {})} />
   );
   const checked = checkedWith(null);

@@ -55,6 +55,7 @@
   "v4.report.checkedHeading": "So wurde geprüft",
   "v4.report.checkedSecondAi": "Ein zweites KI-Modell hat jeden Punkt geprüft. Punkte, die es nicht geprüft hat, sind grau dargestellt.",
   "v4.report.checkedOneCompany": "Only AIs from one company took part, so the points were checked only by the same company's AI. Points it agreed with, and points nobody checked, are shown in grey, each with its own mark.",
+  "v4.report.checkedMixed": "AIs from one company wrote the points, and AIs from another company joined in to check them. Points that only the same company's AI agreed with, and points nobody checked, are shown in grey, each with its own mark.",
   "v4.report.checkedWordsIntro": "Was die vier Wörter bedeuten:",
   "v4.report.checkedWordsIntroFree": "Was diese Wörter bedeuten:",
   "v4.report.word.SURE": "Ein zweites KI-Modell hat zugestimmt, und der Punkt nennt, woher er stammt oder wie er hergeleitet wurde, nicht nur ein Argument.",

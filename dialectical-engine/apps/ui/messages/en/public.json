@@ -114,7 +114,7 @@
   "public.report.point.checkUnsure": "A second AI model ({model}) checked it but could not tell either way.",
   "public.report.point.checkAgreedSameCompany": "An AI model from the same company ({model}) checked it and agreed.",
   "public.report.point.checkDisagreedSameCompany": "An AI model from the same company ({model}) checked it and disagreed.",
-  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it but could not tell either way.",
+  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it and could not tell either way.",
   "public.report.point.checkModelNotRecorded": "model not recorded",
   "public.report.point.notChecked": "No second AI model checked this point.",
   "public.report.point.setAsideUnweighed": "Left out of the conclusion: it could not be weighed.",

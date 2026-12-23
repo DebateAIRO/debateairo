@@ -7,6 +7,7 @@ import { loadStory } from "./load.js";
 import { buildV4Map, rewriteByDig } from "./mapModel.js";
 import { useQuotaRefresh } from "./quotaPulse.js";
 import { pathResults, readyNewsOf, type PathResult } from "./readyMoment.js";
+import { oneCompanyMap } from "./trust.js";
 import type { SeenSnapshot, V4Change, V4Map, V4Path } from "./types.js";
 
 /*
@@ -136,7 +137,8 @@ export async function readOwnerPublicNotes(runId: string, debate: PublicDebate, 
   const [visit, answer, runs] = await Promise.all([client.readLastVisit(runId), client.readRunAnswer(runId), readDigRuns(runId, client)]);
   // A dig writes no story; an older debate's paths are its story's.
   const story = answer.dig !== undefined ? null : await client.readStory(answer);
-  const map = buildV4Map({ runId, answer, story, storyGaveUp: true });
+  const built = buildV4Map({ runId, answer, story, storyGaveUp: true });
+  const map = debate.one_company === true ? oneCompanyMap(built) : built;
   const now: Record<string, string> = Object.fromEntries(Object.entries(snapshotItems(map, [])).filter(([id]) => id.startsWith("dig:")));
   for (const { digRunId, run } of runs) if (!(`dig:${digRunId}` in now)) now[`dig:${digRunId}`] = runWord(run);
   const before = visit === null ? null : Object.fromEntries(Object.entries(visit.items).filter(([id]) => id.startsWith("dig:")));

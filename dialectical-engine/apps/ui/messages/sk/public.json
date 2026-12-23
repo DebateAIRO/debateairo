@@ -112,7 +112,7 @@
   "public.report.point.checkUnsure": "Druhý model AI ({model}) bod skontroloval, ale nedokázal sa rozhodnúť ani jedným smerom.",
   "public.report.point.checkAgreedSameCompany": "An AI model from the same company ({model}) checked it and agreed.",
   "public.report.point.checkDisagreedSameCompany": "An AI model from the same company ({model}) checked it and disagreed.",
-  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it but could not tell either way.",
+  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it and could not tell either way.",
   "public.report.point.checkModelNotRecorded": "model nezaznamenaný",
   "public.report.point.notChecked": "Tento bod neskontroloval žiadny druhý model AI.",
   "public.report.point.setAsideUnweighed": "Vynechaný zo záveru: nebolo možné ho zvážiť.",

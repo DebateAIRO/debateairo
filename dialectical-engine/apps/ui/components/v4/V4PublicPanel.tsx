@@ -199,10 +199,11 @@ export function PathHowSure({ path, view, words, catalog, publicCatalog }: Reado
   if (sure === null) return null;
   if (sure.kind === "counts") return <PublicHowSure of={path} catalog={catalog} />;
   if (sure.kind === "result") {
+    const resultKey = resultWordKey(sure.result, path.oneCompany === true);
     // What the newest dig that rewrote or added it gave back, in place of the story's fate word ("Set aside" never shows beside it).
     return (
       <div className="howSure" data-public-path-result={sure.result.result}>
-        <p className="sm"><span className="mut">{t(catalog, "v4.digResult.label")}</span> <span className="b">{t(catalog, resultWordKey(sure.result))}</span></p>
+        <p className="sm"><span className="mut">{t(catalog, "v4.digResult.label")}</span> <span className="b">{resultKey === null ? null : t(catalog, resultKey)}</span></p>
       </div>
     );
   }
@@ -374,7 +375,7 @@ function PathBody(props: PublicPanelProps & Readonly<{ path: V4Path; label: stri
           <PathHowSure path={path} view={view} words={props.words} catalog={catalog} publicCatalog={props.publicCatalog} />
         )}
         {/* What the dig gave back: the word is on the line above; its note, what it settled and what is still open here. */}
-        {path.result === undefined ? null : <V4DigGaveBack view={path.result} catalog={catalog} word={pathSureOf(path, view)?.kind !== "result"} lang={storyLocale} />}
+        {path.result === undefined ? null : <V4DigGaveBack view={path.result} catalog={catalog} oneCompany={path.oneCompany === true} word={pathSureOf(path, view)?.kind !== "result"} lang={storyLocale} />}
         {path.result !== undefined && (view?.edited?.settled === true || view?.edited?.stillOpen === true) ? <V4EditedByAuthor catalog={catalog} /> : null}
         {view === undefined ? null : <V4PublicPathNote path={view} catalog={catalog} locale={locale} actions={props.actions} onOpenSub={onOpenSub}
           level={publicDebateLevel(debate)} />}
@@ -504,7 +505,7 @@ function SubBody(props: PublicPanelProps & Readonly<{ sub: PublicSub; path: V4Pa
       <section className="mp-sec m4PanelSection" data-public-sub={sub.id}>
         <p className="sm mut" data-public-dig-from>{digFromWords(makers, sub.digRef, catalog)}</p>
         {sub.view.edited?.line === true ? <V4EditedByAuthor catalog={catalog} /> : null}
-        {sub.view.result === undefined ? null : <V4DigGaveBack view={sub.view.result} catalog={catalog} lang={props.storyLocale} />}
+        {sub.view.result === undefined ? null : <V4DigGaveBack view={sub.view.result} catalog={catalog} oneCompany={debate.one_company === true} lang={props.storyLocale} />}
         <V4PublicPathNote path={sub.view} catalog={catalog} locale={locale} actions={props.actions} depth={1} level={publicDebateLevel(debate)} />
       </section>
       {dig === undefined ? null : <V4PublicDigCalls calls={dig.calls} catalog={catalog} />}

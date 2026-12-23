@@ -112,7 +112,7 @@
   "public.report.point.checkUnsure": "Mudell ieħor tal-IA ({model}) iċċekkjah, iżda ma setax jgħid la mod u lanqas ieħor.",
   "public.report.point.checkAgreedSameCompany": "An AI model from the same company ({model}) checked it and agreed.",
   "public.report.point.checkDisagreedSameCompany": "An AI model from the same company ({model}) checked it and disagreed.",
-  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it but could not tell either way.",
+  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it and could not tell either way.",
   "public.report.point.checkModelNotRecorded": "mudell mhux irreġistrat",
   "public.report.point.notChecked": "L-ebda mudell ieħor tal-IA ma ċċekkja dan il-punt.",
   "public.report.point.setAsideUnweighed": "Tħalla barra mill-konklużjoni: ma setax jintiżen.",

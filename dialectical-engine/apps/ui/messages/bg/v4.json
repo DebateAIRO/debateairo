@@ -55,6 +55,7 @@
   "v4.report.checkedHeading": "Как беше проверено",
   "v4.report.checkedSecondAi": "Втори модел с ИИ провери всяка точка. Точките, които не е проверил, са показани в сиво.",
   "v4.report.checkedOneCompany": "Only AIs from one company took part, so the points were checked only by the same company's AI. Points it agreed with, and points nobody checked, are shown in grey, each with its own mark.",
+  "v4.report.checkedMixed": "AIs from one company wrote the points, and AIs from another company joined in to check them. Points that only the same company's AI agreed with, and points nobody checked, are shown in grey, each with its own mark.",
   "v4.report.checkedWordsIntro": "Какво означават четирите думи:",
   "v4.report.checkedWordsIntroFree": "Какво означават тези думи:",
   "v4.report.word.SURE": "Втори модел с ИИ е бил съгласен и точката посочва откъде идва или как е стигнато до нея, а не само аргумент.",

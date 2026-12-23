@@ -1,5 +1,6 @@
 import { openPointPathOf, type PathRewrite } from "@debateai/contract";
 import { sameItemText } from "./askText.js";
+import { resultWordWithheld, rewriteResultOf } from "./digResult.js";
 import { isFinishedRewrite, uniqueOpenQuestions } from "./mapModel.js";
 import {
   TRUST_WORDS, type DigTarget, type DigView, type TrustCounts, type TrustWord, type V4DigPick, type V4Map, type V4OpenQuestion, type V4Path
@@ -88,8 +89,11 @@ export function answerSureKey(word: TrustWord): string {
 /** journey-f11 (3 Nov): the three result tags; "Still open" is gone (it read like "Still argued" and "Open"). */
 export const DIG_RESULTS = ["CORRECTED", "ADDED_TO", "CONFIRMED"] as const;
 export type DigResult = (typeof DIG_RESULTS)[number];
-/** A finished dig's outcome: one of the three tags, or nothing new found (no tag: "Nothing new was found"). */
-export type DigOutcome = DigResult | "NOTHING_NEW";
+/**
+ * A finished dig's outcome: one of the three tags, or nothing new found (no tag: "Nothing new was found"), or UNCHANGED (no tag): it changed
+ * no text, and neither "Confirmed" nor "nothing new" may be said of it, so the page says only that the path did not change.
+ */
+export type DigOutcome = DigResult | "NOTHING_NEW" | "UNCHANGED";
 
 /** A dig still at work: waiting, running, or rewriting the path it came from (as the map's dig cards tell it). */
 export function digIsWorking(dig: DigView): boolean {
@@ -124,37 +128,50 @@ function restingPointsHeld(rewrite: Extract<PathRewrite, { state: "READY" | "REA
   return heldOf(resting.some((point) => point.word === "SURE" || point.word === "SURE_FOR_CASE"), resting.some((point) => point.mark !== undefined));
 }
 
-/** What a dig that changed no text came to: null when only the writer's own company agreed (the page says neither result), or it cannot tell. */
-function unchangedOutcome(held: PointsHeld): DigOutcome | null {
-  return held === null || held === "SAME_COMPANY" ? null : held ? "CONFIRMED" : "NOTHING_NEW";
+/** The points a rewrite rests on held only for the writer's own company: an AI of it agreed with them, and no other company's did. */
+export function restsOnSameCompanyOnly(rewrite: PathRewrite): boolean {
+  return isFinishedRewrite(rewrite) && restingPointsHeld(rewrite) === "SAME_COMPANY";
+}
+
+/**
+ * What a dig that changed no text came to. `oneCompany`: one company wrote the debate, so nothing says that its answer or a path is
+ * confirmed, also when another company agreed with a point of the dig (that point says so itself).
+ */
+function unchangedOutcome(held: PointsHeld, oneCompany: boolean): DigOutcome | null {
+  if (held === null) return null;
+  if (held === "SAME_COMPANY" || (held && oneCompany)) return "UNCHANGED";
+  return held ? "CONFIRMED" : "NOTHING_NEW";
 }
 
 /**
  * dig-d4 A's rules, with journey-f11's three tags: a rewrite that changed the path's text is "Corrected" when the path's
  * outcome moved with it, else "Added to"; a rewrite that changed nothing is "Confirmed" when at least one point the dig
- * found came out sure, else nothing new was found. null: the rewrite is not finished, only the writer's own company agreed with what the
- * dig found (the page then says only that the path did not change), or the page cannot tell.
+ * found came out sure, else nothing new was found. UNCHANGED: only the writer's own company agreed with what the dig found, or one company
+ * wrote the debate (`oneCompany`) and the dig would read "Confirmed" (or its own result word, withheld there, says it settled something).
+ * null: the rewrite is not finished, or the page cannot tell.
  */
-export function rewriteOutcome(rewrite: PathRewrite, held: PointsHeld): DigOutcome | null {
+export function rewriteOutcome(rewrite: PathRewrite, held: PointsHeld, oneCompany = false): DigOutcome | null {
   if (!isFinishedRewrite(rewrite)) return null;
   if (rewrite.changed) return rewrite.fate_before !== rewrite.text.fate ? "CORRECTED" : "ADDED_TO";
-  return unchangedOutcome(held ?? restingPointsHeld(rewrite));
+  const result = rewriteResultOf(rewrite);
+  if (result !== null && resultWordWithheld(result, oneCompany)) return "UNCHANGED";
+  return unchangedOutcome(held ?? restingPointsHeld(rewrite), oneCompany);
 }
 
 /**
  * What a finished dig did. A dig of one of the main question's own open questions rewrites no path and changes no text,
  * so the same rule as an unchanged rewrite applies to its own points. null while it works, when it (or its rewrite)
  * failed, for a dig from before R22 (it wrote its own story and is told by its headline), and for a dig of a path whose
- * rewrite the page has not read yet.
+ * rewrite the page has not read yet. `oneCompany`: one company wrote the debate the dig is of (its map's `oneCompany`).
  */
-export function digOutcome(dig: DigView): DigOutcome | null {
+export function digOutcome(dig: DigView, oneCompany = false): DigOutcome | null {
   if (dig.state !== "DONE" || dig.rewrite === undefined) return null;
   if (dig.rewrite === null) {
     // A dig of a path, or of a narrower point left open on one, is told by its path's rewrite.
     if (dig.link.openQuestionIds.some((place) => place.startsWith("path:") || openPointPathOf(place) !== null)) return null;
-    return unchangedOutcome(digPointsHeld(dig));
+    return unchangedOutcome(digPointsHeld(dig), oneCompany);
   }
-  return rewriteOutcome(dig.rewrite, digPointsHeld(dig));
+  return rewriteOutcome(dig.rewrite, digPointsHeld(dig), oneCompany);
 }
 
 /** The newest finished rewrite of a path and its outcome (the tag its card carries), or null when none. */
@@ -162,7 +179,7 @@ export function pathOutcome(path: V4Path, digs: readonly DigView[]): Readonly<{ 
   const newest = (path.rewrites?.history ?? []).filter(isFinishedRewrite).at(-1);
   if (newest === undefined) return null;
   const dig = digs.find((candidate) => candidate.link.childRunId === newest.dig_run_id);
-  const outcome = rewriteOutcome(newest, dig === undefined ? null : digPointsHeld(dig));
+  const outcome = rewriteOutcome(newest, dig === undefined ? null : digPointsHeld(dig), path.oneCompany === true);
   return outcome === null ? null : { rewrite: newest, outcome };
 }
 

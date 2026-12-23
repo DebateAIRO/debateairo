@@ -112,7 +112,7 @@
   "public.report.point.checkUnsure": "एक दूसरे AI मॉडल ({model}) ने इसकी जाँच की, पर वह किसी भी ओर तय नहीं कर सका।",
   "public.report.point.checkAgreedSameCompany": "An AI model from the same company ({model}) checked it and agreed.",
   "public.report.point.checkDisagreedSameCompany": "An AI model from the same company ({model}) checked it and disagreed.",
-  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it but could not tell either way.",
+  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it and could not tell either way.",
   "public.report.point.checkModelNotRecorded": "मॉडल दर्ज नहीं",
   "public.report.point.notChecked": "किसी दूसरे AI मॉडल ने इस बिंदु की जाँच नहीं की।",
   "public.report.point.setAsideUnweighed": "निष्कर्ष से बाहर रखा गया: इसे तौला नहीं जा सका।",

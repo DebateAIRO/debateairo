@@ -1,7 +1,7 @@
 import { PUBLIC_STORY_NOT_CHECKED_BADGE, cutQuoteAtWordEdge, publicAddedPathPlaceOf, publicFellPositions, publicTrustCounts, type PublicDebate, type StoryFate } from "@debateai/contract";
 import { buildPublicDebatePresentation } from "../publicDebatePresentation.js";
 import type { MessageCatalog } from "../i18n/translate.js";
-import { dugCardPlaces, stillOpenItems } from "./digResult.js";
+import { dugCardPlaces, resultWordWithheld, stillOpenItems } from "./digResult.js";
 import { restarMap, withoutDugCards, withStillOpen } from "./mapModel.js";
 import { publicPathViews, type PublicPathView } from "./publicPage.js";
 import { answerOneCompanyMap, countTrust, emptyCounts, mainAnswerOneCompany, oneCompanyMap, pointsOfNodes, pointWasChecked, publicCountsOf } from "./trust.js";
@@ -291,7 +291,7 @@ export function publicSidesOf(debate: PublicDebate, catalog: MessageCatalog): Re
  *  - "fate": a path a contribution rewrote has no word that speaks of its new line, and its points are the old line's: what the
  *    dig came to, in the story's fate words ("Partly held"), and no bar sentence;
  *  - "counts": a path with neither, whose published points are checked: the sentence over its points, as before;
- *  - null: nothing to say.
+ *  - null: nothing to say (also of a path a dig rewrote in a debate one company wrote, when the word would be that it settled or held up).
  */
 export type PathSure =
   | Readonly<{ kind: "word"; word: NonNullable<V4Path["trust"]> }>
@@ -304,7 +304,8 @@ export type PathSure =
 export function pathSureOf(path: V4Path, view: PublicPathView | undefined): PathSure {
   const word = path.trust ?? null;
   if (word !== null) return { kind: "word", word };
-  if (path.result !== undefined) return { kind: "result", result: path.result };
-  if (view !== undefined && view.additions.length > 0) return { kind: "fate", fate: view.fate };
+  const oneCompany = path.oneCompany === true;
+  if (path.result !== undefined && !resultWordWithheld(path.result, oneCompany)) return { kind: "result", result: path.result };
+  if (view !== undefined && view.additions.length > 0) return oneCompany && view.fate === "HELD_UP" ? null : { kind: "fate", fate: view.fate };
   return path.points.some(pointWasChecked) ? { kind: "counts" } : null;
 }

@@ -55,6 +55,7 @@
   "v4.report.checkedHeading": "这些内容是如何核查的",
   "v4.report.checkedSecondAi": "每个要点都经过第二个 AI 核查。未经核查的要点以灰色显示。",
   "v4.report.checkedOneCompany": "Only AIs from one company took part, so the points were checked only by the same company's AI. Points it agreed with, and points nobody checked, are shown in grey, each with its own mark.",
+  "v4.report.checkedMixed": "AIs from one company wrote the points, and AIs from another company joined in to check them. Points that only the same company's AI agreed with, and points nobody checked, are shown in grey, each with its own mark.",
   "v4.report.checkedWordsIntro": "这四个词的含义：",
   "v4.report.checkedWordsIntroFree": "这些词的含义：",
   "v4.report.word.SURE": "第二个 AI 表示认同，而且该要点说明了出处或推算方法，而不只是一个论证。",

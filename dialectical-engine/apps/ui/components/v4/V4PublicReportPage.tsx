@@ -164,7 +164,7 @@ export function V4PublicReportPage({ debate, version, pdfOffered, catalog, publi
           })} /> : null : <p className="sm t2 rp-noPrint" role="status">{t(catalog, "v4.investigation.pdfUnavailable")}</p>} />
         {/* A one-company debate explains only the words this report shows (lib/v4/trust.ts). */}
         <CheckedSection free={!webChecked} oneCompany={debate.one_company === true} catalog={catalog}
-          {...(debate.one_company === true ? { points: publicMapOf(debate).map.points } : {})}
+          points={publicMapOf(debate).map.points} paths={asFinishedReport(shown).paths}
           {...(debate.one_company === true ? { shown: wordsOfReportPaths(oneCompanyReportPaths(asFinishedReport(shown).paths)) } : {})} />
       </article>
     </ReportFrame>

@@ -16,7 +16,7 @@ import type { DigView, ReadingLevel, RewriteState, TrustWord, V4Map, V4Path, V4P
 import { pointSourceTargets } from "@/lib/v4/sourceCodes";
 import { CitedText } from "./V4CitedText";
 import { V4DigGaveBack } from "./V4DigGaveBack";
-import { earlierRewriteResults, rewriteResultOf } from "@/lib/v4/digResult";
+import { earlierRewriteResults, resultWordWithheld, rewriteResultOf } from "@/lib/v4/digResult";
 import { V4SourcesFold } from "./V4Sources";
 
 /*
@@ -94,7 +94,7 @@ function cardLine(path: V4Path, digs: readonly DigView[], catalog: MessageCatalo
       return t(catalog, "v4.rewrite.state.WRITING");
     case "NO_CHANGE": {
       // A dig that gave back its result word says it on the card already (Settled, Nothing moved…).
-      if (path.result !== undefined) return null;
+      if (path.result !== undefined && !resultWordWithheld(path.result, path.oneCompany === true)) return null;
       const outcome = pathOutcome(path, digs)?.outcome ?? null;
       if (outcome === "CONFIRMED") return t(catalog, "v4.result.card.CONFIRMED");
       if (outcome === "NOTHING_NEW") return t(catalog, "v4.result.card.NOTHING_NEW");
@@ -236,10 +236,11 @@ export function V4RewriteDigPoints(props: Readonly<{ points: readonly V4Point[];
 const RESULT_BOX_KEYS: Readonly<Record<Exclude<DigOutcome, "CONFIRMED">, string>> = Object.freeze({
   CORRECTED: "v4.result.tag.CORRECTED",
   ADDED_TO: "v4.result.tag.ADDED_TO",
-  NOTHING_NEW: "v4.result.box.NOTHING_NEW"
+  NOTHING_NEW: "v4.result.box.NOTHING_NEW",
+  UNCHANGED: "v4.rewrite.state.NO_CHANGE"
 });
 /** dig-d4 A: a result is a shape and a word, never colour alone: each outcome's icon (the design draws icons, not glyphs). */
-const RESULT_BOX_ICONS: Readonly<Record<DigOutcome, IconName>> = Object.freeze({ CORRECTED: "refresh", ADDED_TO: "plus", CONFIRMED: "tick", NOTHING_NEW: "info" });
+const RESULT_BOX_ICONS: Readonly<Record<DigOutcome, IconName>> = Object.freeze({ CORRECTED: "refresh", ADDED_TO: "plus", CONFIRMED: "tick", NOTHING_NEW: "info", UNCHANGED: "info" });
 
 /**
  * dig-d4 A (3 Nov): what the newest finished dig found, first in the panel: "Corrected" or "Added to" (the sentences of
@@ -273,19 +274,21 @@ function ResultBox(props: Readonly<{ outcome: DigOutcome; holds: boolean; catalo
  * dig found ("Corrected", "Added to", "Confirmed: this path holds…", or nothing new). Only for a dig whose rewrite of a
  * path is finished and whose path is on this map; null otherwise (its panel then reads as before).
  */
-export function V4DigResult(props: Readonly<{ dig: DigView; path: V4Path | null; catalog: MessageCatalog }>) {
-  const outcome = digResultOf(props.dig, props.path);
+export function V4DigResult(props: Readonly<{ dig: DigView; path: V4Path | null; catalog: MessageCatalog;
+  /** One company wrote the debate the dig is of. */
+  oneCompany: boolean }>) {
+  const outcome = digResultOf(props.dig, props.path, props.oneCompany);
   if (outcome === null || props.path === null) return null;
   return <ResultBox outcome={outcome} holds={pathHolds(props.path)} catalog={props.catalog} />;
 }
 
 /** What V4DigResult shows for a dig (null: no box, as for a dig still at work or one that rewrote no path here). */
-export function digResultOf(dig: DigView, path: V4Path | null): DigOutcome | null {
+export function digResultOf(dig: DigView, path: V4Path | null, oneCompany: boolean): DigOutcome | null {
   const rewrite = dig.rewrite ?? null;
   if (dig.state !== "DONE" || path === null || rewrite === null || !isFinishedRewrite(rewrite)) return null;
   // A dig that kept its result word says that instead (V4DigGaveBack).
   if (rewriteResultOf(rewrite) !== null) return null;
-  return digOutcome(dig);
+  return digOutcome(dig, oneCompany);
 }
 
 const STATE_KEYS: Readonly<Partial<Record<RewriteState, string>>> = Object.freeze({
@@ -338,7 +341,7 @@ export function V4PathRewrite(props: Readonly<{
   return (
     <section className={`mp-sec mp-pRewrite m4Rewrite${state === null ? "" : ` m4Rewrite${state}`}`} aria-label={t(catalog, "v4.rewrite.whatChanged")}>
       {result === null ? null : <V4RewriteResult path={path} digs={props.digs} catalog={catalog} />}
-      {gave === null ? null : <V4DigGaveBack view={gave} catalog={catalog} />}
+      {gave === null ? null : <V4DigGaveBack view={gave} catalog={catalog} oneCompany={path.oneCompany === true} />}
       {props.asked === undefined || props.asked === null || latest === null ? null : (
         <p className="sm t2 m4RewriteAsked">{asked.before}{props.asked}{asked.after}</p>
       )}
@@ -371,7 +374,7 @@ export function V4PathRewrite(props: Readonly<{
               {earlierResults.map((entry) => (
                 <li key={entry.rewrite.rewrite_id} className="stack g4">
                   <span className="sm b m4PanelSmallHead">{t(catalog, "v4.digResult.earlierDig", { date: day(locale, entry.rewrite.dig_finished_at) })}</span>
-                  <V4DigGaveBack view={entry.view} catalog={catalog} />
+                  <V4DigGaveBack view={entry.view} catalog={catalog} oneCompany={path.oneCompany === true} />
                 </li>
               ))}
             </ol>

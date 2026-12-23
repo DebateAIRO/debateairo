@@ -112,7 +112,7 @@
   "public.report.point.checkUnsure": "Друга модель ШІ ({model}) перевірила її, але не змогла дійти певного висновку.",
   "public.report.point.checkAgreedSameCompany": "An AI model from the same company ({model}) checked it and agreed.",
   "public.report.point.checkDisagreedSameCompany": "An AI model from the same company ({model}) checked it and disagreed.",
-  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it but could not tell either way.",
+  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it and could not tell either way.",
   "public.report.point.checkModelNotRecorded": "модель не зазначено",
   "public.report.point.notChecked": "Цю тезу не перевіряла друга модель ШІ.",
   "public.report.point.setAsideUnweighed": "Не ввійшла до висновку: її не вдалося зважити.",

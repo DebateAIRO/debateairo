@@ -55,6 +55,7 @@
   "v4.report.checkedHeading": "Jak to bylo ověřeno",
   "v4.report.checkedSecondAi": "Druhý model AI ověřil každý bod. Body, které neověřil, jsou zobrazeny šedě.",
   "v4.report.checkedOneCompany": "Only AIs from one company took part, so the points were checked only by the same company's AI. Points it agreed with, and points nobody checked, are shown in grey, each with its own mark.",
+  "v4.report.checkedMixed": "AIs from one company wrote the points, and AIs from another company joined in to check them. Points that only the same company's AI agreed with, and points nobody checked, are shown in grey, each with its own mark.",
   "v4.report.checkedWordsIntro": "Co znamenají ta čtyři slova:",
   "v4.report.checkedWordsIntroFree": "Co znamenají tato slova:",
   "v4.report.word.SURE": "Druhý model AI souhlasil a bod uvádí, odkud pochází nebo jak se k němu došlo, nikoli jen argument.",

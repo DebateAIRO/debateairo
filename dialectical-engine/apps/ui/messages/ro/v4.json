@@ -55,6 +55,7 @@
   "v4.report.checkedHeading": "Cum s-a verificat",
   "v4.report.checkedSecondAi": "Un al doilea model de IA a verificat fiecare punct. Punctele pe care nu le-a verificat apar în gri.",
   "v4.report.checkedOneCompany": "Au participat doar modele de IA de la o singură companie, așa că punctele au fost verificate doar de un model de IA al aceleiași companii. Punctele cu care a fost de acord și cele pe care nu le-a verificat nimeni apar în gri, fiecare cu semnul lui.",
+  "v4.report.checkedMixed": "Modele de IA de la o singură companie au scris punctele, iar modele de IA de la altă companie li s-au alăturat ca să le verifice. Punctele cu care a fost de acord doar un model de IA al aceleiași companii și cele pe care nu le-a verificat nimeni apar în gri, fiecare cu semnul lui.",
   "v4.report.checkedWordsIntro": "Ce înseamnă cele patru calificative:",
   "v4.report.checkedWordsIntroFree": "Ce înseamnă aceste calificative:",
   "v4.report.word.SURE": "Un al doilea model de IA a fost de acord, iar punctul nu oferă doar un argument, ci arată de unde provine sau cum s-a ajuns la el.",

@@ -112,7 +112,7 @@
   "public.report.point.checkUnsure": "Model AI kedua ({model}) memeriksanya, tetapi tidak dapat memastikan ke arah mana pun.",
   "public.report.point.checkAgreedSameCompany": "An AI model from the same company ({model}) checked it and agreed.",
   "public.report.point.checkDisagreedSameCompany": "An AI model from the same company ({model}) checked it and disagreed.",
-  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it but could not tell either way.",
+  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it and could not tell either way.",
   "public.report.point.checkModelNotRecorded": "model tidak tercatat",
   "public.report.point.notChecked": "Tidak ada model AI kedua yang memeriksa poin ini.",
   "public.report.point.setAsideUnweighed": "Tidak dimasukkan ke dalam kesimpulan: poin ini tidak dapat ditimbang.",

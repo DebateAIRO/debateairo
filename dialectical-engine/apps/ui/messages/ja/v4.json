@@ -55,6 +55,7 @@
   "v4.report.checkedHeading": "確認の方法",
   "v4.report.checkedSecondAi": "各論点は別のAIが確認しました。確認されなかった論点はグレーで表示されています。",
   "v4.report.checkedOneCompany": "Only AIs from one company took part, so the points were checked only by the same company's AI. Points it agreed with, and points nobody checked, are shown in grey, each with its own mark.",
+  "v4.report.checkedMixed": "AIs from one company wrote the points, and AIs from another company joined in to check them. Points that only the same company's AI agreed with, and points nobody checked, are shown in grey, each with its own mark.",
   "v4.report.checkedWordsIntro": "4つの言葉の意味：",
   "v4.report.checkedWordsIntroFree": "これらの言葉の意味：",
   "v4.report.word.SURE": "別のAIが同意し、その論点は主張だけでなく、出典や導き方も示しています。",

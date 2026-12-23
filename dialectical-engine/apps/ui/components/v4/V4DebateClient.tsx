@@ -2766,6 +2766,7 @@ function V4Debate({
               // V4B-F1 (keyboard audit 2026-11-12): with nothing left of the section, focus goes on to the map's question card.
               focusAfter={firstCardHeading}
               results={pathResults(map)}
+              answerOneCompany={map.answerOneCompany}
               catalog={catalog}
             />
           )}

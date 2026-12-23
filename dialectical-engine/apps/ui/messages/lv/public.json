@@ -112,7 +112,7 @@
   "public.report.point.checkUnsure": "Otrs MI modelis ({model}) to pārbaudīja, taču nevarēja pateikt ne tā, ne citādi.",
   "public.report.point.checkAgreedSameCompany": "An AI model from the same company ({model}) checked it and agreed.",
   "public.report.point.checkDisagreedSameCompany": "An AI model from the same company ({model}) checked it and disagreed.",
-  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it but could not tell either way.",
+  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it and could not tell either way.",
   "public.report.point.checkModelNotRecorded": "modelis nav reģistrēts",
   "public.report.point.notChecked": "Neviens otrs MI modelis šo punktu nepārbaudīja.",
   "public.report.point.setAsideUnweighed": "Neiekļauts secinājumā: to nevarēja izsvērt.",

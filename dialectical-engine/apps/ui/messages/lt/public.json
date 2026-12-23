@@ -112,7 +112,7 @@
   "public.report.point.checkUnsure": "Kitas DI modelis ({model}) jį patikrino, bet negalėjo pasakyti nei taip, nei kitaip.",
   "public.report.point.checkAgreedSameCompany": "An AI model from the same company ({model}) checked it and agreed.",
   "public.report.point.checkDisagreedSameCompany": "An AI model from the same company ({model}) checked it and disagreed.",
-  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it but could not tell either way.",
+  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it and could not tell either way.",
   "public.report.point.checkModelNotRecorded": "modelis neužfiksuotas",
   "public.report.point.notChecked": "Joks kitas DI modelis šio punkto netikrino.",
   "public.report.point.setAsideUnweighed": "Neįtrauktas į išvadą: jo nepavyko pasverti.",

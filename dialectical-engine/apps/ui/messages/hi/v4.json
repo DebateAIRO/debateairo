@@ -55,6 +55,7 @@
   "v4.report.checkedHeading": "इसे कैसे जाँचा गया",
   "v4.report.checkedSecondAi": "हर बिंदु को एक दूसरे AI ने जाँचा। जिन बिंदुओं को उसने नहीं जाँचा, वे धूसर रंग में दिखाए गए हैं।",
   "v4.report.checkedOneCompany": "Only AIs from one company took part, so the points were checked only by the same company's AI. Points it agreed with, and points nobody checked, are shown in grey, each with its own mark.",
+  "v4.report.checkedMixed": "AIs from one company wrote the points, and AIs from another company joined in to check them. Points that only the same company's AI agreed with, and points nobody checked, are shown in grey, each with its own mark.",
   "v4.report.checkedWordsIntro": "चारों शब्दों का अर्थ:",
   "v4.report.checkedWordsIntroFree": "इन शब्दों का अर्थ:",
   "v4.report.word.SURE": "एक दूसरा AI सहमत था, और बिंदु केवल तर्क नहीं देता, बल्कि बताता है कि वह कहाँ से आया है या कैसे निकाला गया।",

@@ -295,8 +295,9 @@ function pointMore(props: Readonly<{ point: V4Point; word: TrustWord | null; lev
   const ownKnowledge = level === "plain" && (point.sources ?? []).length === 0 && point.basis !== null && SECOND_AI_CHECKED.has(point.basis)
     ? basisLine(point, catalog, props.locale)
     : null;
-  // A point with the grey mark has no check line of its own to open: its own-knowledge line stands plain, not folded.
-  const greyKnowledge = level === "plain" && (point.sources ?? []).length === 0 && point.mark !== undefined;
+  // A point with the grey mark has no check line of its own to open: its own-knowledge line stands plain, not folded. A running debate's
+  // points do not say yet what they rest on (`sources` is absent), so nothing is said of it there.
+  const greyKnowledge = level === "plain" && point.sources !== undefined && point.sources.length === 0 && point.mark !== undefined;
   const knowledgeWords = dotParts(t(catalog, point.sameCompany === true ? "v4.web.ownKnowledgeSameCompany" : "v4.web.ownKnowledge")).join(", ");
   const reasons = level === "expert" ? point.reasons.filter((reason) => reason.trim().length > 0) : [];
   const answeredBy = level === "expert" && word === "DIDNT_HOLD" && point.answeredBy !== null ? point.answeredBy : null;
@@ -470,7 +471,7 @@ function DigLinkRow(props: Readonly<{ dig: DigView; map: V4Map; onSelect: PanelP
         <span className="mp-pRowB">
           <TitleText className="b m4PanelRowTitle" title={digTitle(dig, props.catalog, 70, props.map)} catalog={props.catalog} />
           <span className={`state ${paused ? "wait" : working ? "run" : dig.state === "FAILED" ? "bad" : "done"} m4MapNote`}>
-            <i aria-hidden="true" /><span>{dotParts(digNote(dig, props.catalog, props.locale)).join(" ")}</span>
+            <i aria-hidden="true" /><span>{dotParts(digNote(dig, props.catalog, props.locale, props.map.oneCompany === true)).join(" ")}</span>
           </span>
         </span>
         <I.right />
@@ -1209,7 +1210,7 @@ function PathBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolve
       )}
       {/* A path no dig of this debate rewrote but whose dig gave back a result (one its public page added): what that dig gave back. */}
       {run || path.result === undefined || pathRewriteState(path) !== null || path.rewrites?.changedBelow === true ? null
-        : <V4DigGaveBack view={path.result} catalog={panel.catalog} />}
+        : <V4DigGaveBack view={path.result} catalog={panel.catalog} oneCompany={path.oneCompany === true} />}
       {skip && !run ? <SkipToDig targetId={digId} catalog={panel.catalog} /> : null}
       {run ? null : path.web !== undefined
         ? <V4SearchNote search={path.web.search} catalog={panel.catalog} />
@@ -1535,12 +1536,13 @@ function DigBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolved
   // dig-d1 B / dig-f32: a dig at work (running, or rewriting its path) shows the running dig's own panel; a dig still
   // waiting keeps its line (dig-f28), and one held at the month wall its pause block.
   const running = pause === null && dig.state !== "WAITING" && digWorking(dig);
+  const oneCompany = panel.map.oneCompany === true;
   // What the dig gave back, when it kept its result: its word, what it settled and what is still open, first.
   const gave = running ? null : digViewResult(dig, panel.map, panel.digs);
   // A dig of a card writes no rewrite (so no "what the dig changed"): what moved in the answer because of it says why, from its version.
   const moved = gave === null || (dig.rewrite ?? null) !== null ? null : cardResultOfDig(dig, panel.map, panel.digs)?.moved ?? null;
   // dig-f32: a finished dig opens with the same result box as the path it rewrote (its mode word follows the box).
-  const boxed = gave !== null || digResultOf(dig, props.resolved.home.path) !== null;
+  const boxed = gave !== null || digResultOf(dig, props.resolved.home.path, oneCompany) !== null;
   // A finished dig's AI calls, all of them (its paths' and its own), one folded line.
   const digCalls = useRunCalls(dig.link.childRunId, dig.state === "DONE" && !running);
   const modeTag = dig.link.mode !== null && panel.showDigModes !== false
@@ -1550,7 +1552,7 @@ function DigBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolved
     <>
       {boxed ? (
         <>
-          {gave === null ? <V4DigResult dig={dig} path={props.resolved.home.path} catalog={panel.catalog} /> : <V4DigGaveBack view={gave} catalog={panel.catalog} />}
+          {gave === null ? <V4DigResult dig={dig} path={props.resolved.home.path} catalog={panel.catalog} oneCompany={oneCompany} /> : <V4DigGaveBack view={gave} catalog={panel.catalog} oneCompany={oneCompany} />}
           {/* Migration 0260: a rewrite served with no check, its checker never asked; our own words, so not marked as AI text. */}
           {finished?.not_checked === true ? <p className="sm t2 m4PanelHint" data-rewrite-not-checked="">{t(panel.catalog, "v4.answer.notChecked")}</p> : null}
           {moved === null ? null : (
@@ -1596,7 +1598,7 @@ function DigBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolved
             <i aria-hidden="true" />
             <span>
               {rewrite !== undefined && dig.state === "DONE"
-                ? dotParts(digNote(dig, panel.catalog, panel.locale)).join(" ")
+                ? dotParts(digNote(dig, panel.catalog, panel.locale, oneCompany)).join(" ")
                 : dig.state === "WAITING"
                   ? <WaitingLine key={dig.link.childRunId} startedAt={dig.link.startedAt} catalog={panel.catalog} />
                   : t(panel.catalog, `v4.panel.digState.${dig.state}`)}

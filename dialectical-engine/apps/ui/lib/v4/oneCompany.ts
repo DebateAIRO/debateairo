@@ -68,6 +68,24 @@ export function stillArguedMeaningKey(points: readonly Pick<V4Point, "trust" | "
   return same ? "v4.report.word.sameCompany.STILL_ARGUED" : "v4.report.word.STILL_ARGUED";
 }
 
+/** Who checked a point, as far as the point itself says it. */
+type CheckedPoint = Readonly<{ trust: V4Point["trust"]; basis?: V4Point["basis"]; mark?: V4Point["mark"]; sameCompany?: true }>;
+
+/**
+ * Over the report's words, who checked the points it stands on: every point a second AI (another company's) checked, unless a point says
+ * otherwise. In a debate one company wrote, the same company's AI alone, or, once one point was checked by another company's, both. null: no
+ * sentence is true of these points (several companies wrote the debate, or a dig of it, and some of its points only the writer's own
+ * company checked), so none is shown.
+ */
+export function reportCheckedKey(points: readonly CheckedPoint[], oneCompany: boolean): string | null {
+  const same = (point: CheckedPoint): boolean => point.sameCompany === true || point.mark !== undefined;
+  // A sure word is only ever another company's check; "Still argued" is one when the point says what it rests on. "Didn't hold" is no check.
+  const other = (point: CheckedPoint): boolean => !same(point) && (point.trust === "SURE" || point.trust === "SURE_FOR_CASE"
+    || (point.trust === "STILL_ARGUED" && point.basis !== undefined && point.basis !== null));
+  if (oneCompany) return points.some(other) ? "v4.report.checkedMixed" : companyLineKey("ONE", "REPORT_WORDS");
+  return points.some(same) ? null : "v4.report.checkedSecondAi";
+}
+
 /** Over a point's reasons: whose they are. */
 export function pointReasonsKey(point: Pick<V4Point, "sameCompany">): string {
   return point.sameCompany === true ? "v4.panel.reasonsSameCompany" : "v4.panel.reasons";

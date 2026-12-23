@@ -112,7 +112,7 @@
   "public.report.point.checkUnsure": "Egy második MI-modell ({model}) ellenőrizte, de egyik irányban sem tudott dönteni.",
   "public.report.point.checkAgreedSameCompany": "An AI model from the same company ({model}) checked it and agreed.",
   "public.report.point.checkDisagreedSameCompany": "An AI model from the same company ({model}) checked it and disagreed.",
-  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it but could not tell either way.",
+  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it and could not tell either way.",
   "public.report.point.checkModelNotRecorded": "a modell nincs rögzítve",
   "public.report.point.notChecked": "Ezt a pontot nem ellenőrizte második MI-modell.",
   "public.report.point.setAsideUnweighed": "Kimaradt a következtetésből: nem lehetett mérlegelni.",

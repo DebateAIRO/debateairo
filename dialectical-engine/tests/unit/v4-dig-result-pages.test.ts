@@ -44,11 +44,16 @@ const doneDig = (childRunId: string, places: readonly string[], rewrite: PathRew
 
 describe("the result word", () => {
   it("is Settled, Settled by reasoning, Narrowed or Nothing moved; only a settled result on reasoning alone says so", () => {
-    expect(resultWordKey({ result: "SETTLED", basis: "SOURCES" })).toBe("v4.digResult.word.SETTLED");
-    expect(resultWordKey({ result: "SETTLED", basis: null })).toBe("v4.digResult.word.SETTLED");
-    expect(resultWordKey({ result: "SETTLED", basis: "REASONING" })).toBe("v4.digResult.word.SETTLED_BY_REASONING");
-    expect(resultWordKey({ result: "NARROWED", basis: "REASONING" })).toBe("v4.digResult.word.NARROWED");
-    expect(resultWordKey({ result: "UNMOVED", basis: "REASONING" })).toBe("v4.digResult.word.UNMOVED");
+    expect(resultWordKey({ result: "SETTLED", basis: "SOURCES" }, false)).toBe("v4.digResult.word.SETTLED");
+    expect(resultWordKey({ result: "SETTLED", basis: null }, false)).toBe("v4.digResult.word.SETTLED");
+    expect(resultWordKey({ result: "SETTLED", basis: "REASONING" }, false)).toBe("v4.digResult.word.SETTLED_BY_REASONING");
+    expect(resultWordKey({ result: "NARROWED", basis: "REASONING" }, false)).toBe("v4.digResult.word.NARROWED");
+    expect(resultWordKey({ result: "UNMOVED", basis: "REASONING" }, false)).toBe("v4.digResult.word.UNMOVED");
+    // One company wrote the debate: only the two words that call the path sure are withheld.
+    expect(resultWordKey({ result: "SETTLED", basis: "SOURCES" }, true)).toBeNull();
+    expect(resultWordKey({ result: "SETTLED", basis: "REASONING" }, true)).toBeNull();
+    expect(resultWordKey({ result: "NARROWED", basis: "REASONING" }, true)).toBe("v4.digResult.word.NARROWED");
+    expect(resultWordKey({ result: "UNMOVED", basis: "REASONING" }, true)).toBe("v4.digResult.word.UNMOVED");
     expect(settledByReasoning({ result: "NARROWED", basis: "REASONING" })).toBe(false);
     // A read with no result word carries none, whatever else it says.
     expect(digResultViewOf({ settled: "Something." })).toBeNull();

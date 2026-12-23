@@ -55,6 +55,7 @@
   "v4.report.checkedHeading": "Hoe dit is nagegaan",
   "v4.report.checkedSecondAi": "Een tweede AI heeft elk punt nagegaan. Punten die niet zijn nagegaan, worden grijs weergegeven.",
   "v4.report.checkedOneCompany": "Only AIs from one company took part, so the points were checked only by the same company's AI. Points it agreed with, and points nobody checked, are shown in grey, each with its own mark.",
+  "v4.report.checkedMixed": "AIs from one company wrote the points, and AIs from another company joined in to check them. Points that only the same company's AI agreed with, and points nobody checked, are shown in grey, each with its own mark.",
   "v4.report.checkedWordsIntro": "Wat de vier woorden betekenen:",
   "v4.report.checkedWordsIntroFree": "Wat deze woorden betekenen:",
   "v4.report.word.SURE": "Een tweede AI was het eens, en het punt zegt waar het vandaan komt of hoe het is afgeleid, niet alleen een redenering.",

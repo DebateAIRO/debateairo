@@ -112,7 +112,7 @@
   "public.report.point.checkUnsure": "Drugi model umjetne inteligencije ({model}) provjerio ju je, ali se nije mogao opredijeliti ni za ni protiv.",
   "public.report.point.checkAgreedSameCompany": "An AI model from the same company ({model}) checked it and agreed.",
   "public.report.point.checkDisagreedSameCompany": "An AI model from the same company ({model}) checked it and disagreed.",
-  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it but could not tell either way.",
+  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it and could not tell either way.",
   "public.report.point.checkModelNotRecorded": "model nije zabilježen",
   "public.report.point.notChecked": "Nijedan drugi model umjetne inteligencije nije provjerio ovu točku.",
   "public.report.point.setAsideUnweighed": "Izostavljena iz zaključka: nije ju bilo moguće odvagnuti.",

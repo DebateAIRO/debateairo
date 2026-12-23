@@ -112,7 +112,7 @@
   "public.report.point.checkUnsure": "En anden AI-model ({model}) kontrollerede det, men kunne ikke afgøre det i nogen retning.",
   "public.report.point.checkAgreedSameCompany": "An AI model from the same company ({model}) checked it and agreed.",
   "public.report.point.checkDisagreedSameCompany": "An AI model from the same company ({model}) checked it and disagreed.",
-  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it but could not tell either way.",
+  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it and could not tell either way.",
   "public.report.point.checkModelNotRecorded": "model ikke registreret",
   "public.report.point.notChecked": "Ingen anden AI-model kontrollerede dette punkt.",
   "public.report.point.setAsideUnweighed": "Holdt uden for konklusionen: det kunne ikke vejes.",

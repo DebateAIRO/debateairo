@@ -112,7 +112,7 @@
   "public.report.point.checkUnsure": "Ένα δεύτερο μοντέλο ΤΝ ({model}) το έλεγξε, αλλά δεν μπόρεσε να καταλήξει.",
   "public.report.point.checkAgreedSameCompany": "An AI model from the same company ({model}) checked it and agreed.",
   "public.report.point.checkDisagreedSameCompany": "An AI model from the same company ({model}) checked it and disagreed.",
-  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it but could not tell either way.",
+  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it and could not tell either way.",
   "public.report.point.checkModelNotRecorded": "το μοντέλο δεν καταγράφηκε",
   "public.report.point.notChecked": "Κανένα δεύτερο μοντέλο ΤΝ δεν έλεγξε αυτό το σημείο.",
   "public.report.point.setAsideUnweighed": "Δεν συμπεριλήφθηκε στο συμπέρασμα: δεν ήταν δυνατό να σταθμιστεί.",

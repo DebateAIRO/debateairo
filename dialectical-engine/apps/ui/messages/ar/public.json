@@ -112,7 +112,7 @@
   "public.report.point.checkUnsure": "تحقّق منها نموذج ذكاء اصطناعي ثانٍ ({model})، لكنه لم يستطع الحسم في أي من الاتجاهين.",
   "public.report.point.checkAgreedSameCompany": "An AI model from the same company ({model}) checked it and agreed.",
   "public.report.point.checkDisagreedSameCompany": "An AI model from the same company ({model}) checked it and disagreed.",
-  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it but could not tell either way.",
+  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it and could not tell either way.",
   "public.report.point.checkModelNotRecorded": "النموذج غير مسجّل",
   "public.report.point.notChecked": "لم يتحقّق أي نموذج ذكاء اصطناعي ثانٍ من هذه النقطة.",
   "public.report.point.setAsideUnweighed": "استُبعدت من الاستنتاج: تعذّرت موازنتها.",

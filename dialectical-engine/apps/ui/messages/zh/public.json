@@ -112,7 +112,7 @@
   "public.report.point.checkUnsure": "另一个 AI 模型（{model}）核对后无法做出判断。",
   "public.report.point.checkAgreedSameCompany": "An AI model from the same company ({model}) checked it and agreed.",
   "public.report.point.checkDisagreedSameCompany": "An AI model from the same company ({model}) checked it and disagreed.",
-  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it but could not tell either way.",
+  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it and could not tell either way.",
   "public.report.point.checkModelNotRecorded": "模型未记录",
   "public.report.point.notChecked": "没有其他 AI 模型核对过这个要点。",
   "public.report.point.setAsideUnweighed": "未纳入结论：无法对它进行权衡。",

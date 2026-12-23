@@ -55,6 +55,7 @@
   "v4.report.checkedHeading": "확인 방법",
   "v4.report.checkedSecondAi": "두 번째 AI가 각 쟁점을 확인했습니다. 확인하지 않은 쟁점은 회색으로 표시됩니다.",
   "v4.report.checkedOneCompany": "Only AIs from one company took part, so the points were checked only by the same company's AI. Points it agreed with, and points nobody checked, are shown in grey, each with its own mark.",
+  "v4.report.checkedMixed": "AIs from one company wrote the points, and AIs from another company joined in to check them. Points that only the same company's AI agreed with, and points nobody checked, are shown in grey, each with its own mark.",
   "v4.report.checkedWordsIntro": "네 가지 표현의 뜻:",
   "v4.report.checkedWordsIntroFree": "이 표현들의 뜻:",
   "v4.report.word.SURE": "두 번째 AI가 동의했고, 이 쟁점은 논증만이 아니라 출처나 도출 과정도 밝히고 있습니다.",

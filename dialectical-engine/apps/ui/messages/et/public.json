@@ -112,7 +112,7 @@
   "public.report.point.checkUnsure": "Teine tehisintellektimudel ({model}) kontrollis seda, kuid ei osanud kummaski suunas otsustada.",
   "public.report.point.checkAgreedSameCompany": "An AI model from the same company ({model}) checked it and agreed.",
   "public.report.point.checkDisagreedSameCompany": "An AI model from the same company ({model}) checked it and disagreed.",
-  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it but could not tell either way.",
+  "public.report.point.checkUnsureSameCompany": "An AI model from the same company ({model}) checked it and could not tell either way.",
   "public.report.point.checkModelNotRecorded": "mudelit ei salvestatud",
   "public.report.point.notChecked": "Ükski teine tehisintellektimudel seda punkti ei kontrollinud.",
   "public.report.point.setAsideUnweighed": "Jäeti järeldusest välja: seda ei saanud kaaluda.",
