@@ -725,7 +725,8 @@ async function tryOf(ports: TreeUpdatePorts, runId: string, base: string, lease:
   return Object.freeze({ subject, book });
 }
 
-function failedLevel(updateId: string, base: PathLineBase | null, fateBefore: StoryFate, failureCode: string, written: PathRewriteWritten | null): PathUpdateRecord {
+/** A level that ends with nothing to read: no text, and its turn no longer holds the path. */
+export function failedLevel(updateId: string, base: PathLineBase | null, fateBefore: StoryFate, failureCode: string, written: PathRewriteWritten | null): PathUpdateRecord {
   const rounds = written?.rounds ?? [];
   const last = rounds.at(-1);
   return Object.freeze({

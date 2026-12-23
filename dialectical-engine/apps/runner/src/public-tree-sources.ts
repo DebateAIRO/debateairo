@@ -2,7 +2,7 @@ import {
   StoryFateSchema, cutQuoteAtWordEdge, isPublicAddedPathRef, publicAddedPathPlaceOf, readingLevelOf, type PublicMaterial, type PublicMaterialPath, type StoryFate
 } from "@debateai/contract";
 import {
-  MAIN_ANSWER_UPDATE_CARRIER, PATH_UPDATE_CARRIER, PostgresDigAttemptRunnerRepository, PostgresPathResultsRepository, PUBLIC_ANSWER_UPDATE_CARRIER, PUBLIC_DIG_INPUT_CARRIER, PostgresDigPicksRunnerRepository, PostgresPublicDebateRunnerRepository,
+  MAIN_ANSWER_UPDATE_CARRIER, PATH_UPDATE_CARRIER, PostgresDigAttemptRunnerRepository, PostgresPathResultsRepository, PUBLIC_ANSWER_UPDATE_CARRIER, PUBLIC_DIG_INPUT_CARRIER, PostgresDigPicksRunnerRepository, PostgresPublicDebateRunnerRepository, PostgresPublicReviewRepository,
   PostgresPublicTreeRunnerRepository, PostgresTreeUpdateRunnerRepository, RunRepository, decryptContentForRun, encryptAttestedContentForRun, withRunContentLease,
   type MainAnswerTimeRead, type MainAnswerUpdateRead, type PathLineEntry, type Pool, type PublicContributionRead, type WebSealed
 } from "@debateai/db";
@@ -368,6 +368,28 @@ export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts
     return sealed;
   });
   /**
+   * Where the text of the dig's own turn stands on its path's line (its newest such turn, as `ownTurnOf` reads it). REVIEWED: staff acted on
+   * the page after it was written, or took the dig out: 0150 then hands a finished row over without its content, and nothing else does (a row
+   * the page's sweep skipped is hidden too, but keeps its content). NO_LINE: the page is not public now, so nobody can tell. STANDS: anything
+   * else, a dig with no turn too.
+   */
+  const ownTextOf = async (parentRunId: string): Promise<"STANDS" | "REVIEWED" | "NO_LINE"> => {
+    const line = await publicTree.readLine(parentRunId);
+    if (line === null) return "NO_LINE";
+    const own = line.filter((entry) => entry.source === "PATH_UPDATE" && entry.kind === "PUBLIC_DIG" && same(entry.run_id, digRunId)).at(-1);
+    return own !== undefined && own.changed !== null && own.content === null ? "REVIEWED" : "STANDS";
+  };
+  /**
+   * Whether staff acted on the page since what is about to be stored was begun. A page still hidden counts: whatever is stored while it is
+   * hidden, 0150 closes when it is put back. The instant between this read and the store is the database's to close.
+   */
+  const reviewedMeanwhile = async (): Promise<boolean> => {
+    const contribution = await contributions.readContribution(digRunId);
+    if (contribution === null) return false;
+    const own = await ownTextOf(contribution.parent_run_id);
+    return own === "REVIEWED" || (own === "NO_LINE" && await new PostgresPublicReviewRepository(pool).isHeld(contribution.publication_ref));
+  };
+  /**
    * The version a public dig opens from `row`, with the run whose key it is under; null: the page's own answer stands. By `openMainAnswer`'s
    * rules below, which every reader of a version here goes through.
    */
@@ -409,12 +431,22 @@ export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts
     tree: Object.freeze({
       takeTurn: (input) => publicTree.takeTurn(input),
       readTurn: (updateId) => publicTree.readTurn(updateId),
-      record: (record) => publicTree.record(record),
+      record: async (record) => {
+        // A level above, written from this dig's copy of the page. The dig's own row needs no such look: hiding a page takes every unsettled dig off it (0150).
+        const climbs = record.outcome !== "FAILED" && (await publicTree.readTurn(record.updateId))?.kind === "CLIMB";
+        if (!climbs || !await reviewedMeanwhile()) return publicTree.record(record);
+        const stored = await publicTree.record({ ...record, outcome: "FAILED", failureCode: MAIN_ANSWER_PAGE_REVIEWED, changed: null, fateAfter: null, writerLineage: null, checkerLineage: null, content: null, notChecked: null });
+        // The row there is not the one the climb wrote: ALREADY has it read what the row says, so nothing above is written.
+        return stored === "RECORDED" ? "ALREADY" : stored;
+      },
       readLine: (runId) => publicTree.readLine(runId),
       readClimbNext: (runId) => publicTree.readClimbNext(runId),
       markDigSettled: (runId) => liveTree.markDigSettled(runId),
       readMainAnswers: async (runId) => (await liveTree.readMainAnswers(runId)) ?? publicTree.readGoneAnswers(runId),
-      recordMainAnswer: async (record) => {
+      recordMainAnswer: async (written) => {
+        const { endGameParts: _parts, ...bare } = written;
+        const record = written.outcome === "FAILED" || !await reviewedMeanwhile() ? written
+          : { ...bare, outcome: "FAILED" as const, failureCode: MAIN_ANSWER_PAGE_REVIEWED, writerLineage: null, checkerLineage: null, content: null };
         if (await rootLives(liveTree, record.rootRunId)) return liveTree.recordMainAnswer(record);
         const stored = await publicTree.recordGoneAnswer(record);
         return Object.freeze({ outcome: stored.outcome === "NOT_PUBLIC" ? "NOT_LIVE" as const : stored.outcome, answerSeq: stored.answerSeq });
@@ -476,11 +508,11 @@ export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts
       const contribution = await contributions.readContribution(digRunId);
       const ask = await runs.readStoredAsk(digRunId);
       if (contribution === null || ask === null) return null;
-      // Staff acted on the page after this dig's material was made (0150 then hides its own step-0 row and takes its content away): the copy
-      // may hold what they took out, so a later attempt writes nothing from it. Its newest such turn is its own, as `ownTurnOf` reads it.
-      const ownTurn = ((await publicTree.readLine(contribution.parent_run_id)) ?? []).filter((entry) => entry.source === "PATH_UPDATE" && entry.kind === "PUBLIC_DIG"
-        && same(entry.run_id, digRunId)).at(-1);
-      if (ownTurn !== undefined && (ownTurn.hidden || ownTurn.content === null)) {
+      // Staff acted on the page after this dig's material was made: the copy may hold what they took out, so nothing is written from it. While
+      // the page is not public nobody can tell: an input not read, for a later pass.
+      const own = await ownTextOf(contribution.parent_run_id);
+      if (own === "NO_LINE") return null;
+      if (own === "REVIEWED") {
         throw new TypedDomainError(MAIN_ANSWER_PAGE_REVIEWED, "Staff changed the page after this dig's own copy of it was made");
       }
       const again = await publicEndGameBasisOf({ material: page, hasEndGame: () => new PostgresPathResultsRepository(pool).readHasEndGame(rootRunId),
