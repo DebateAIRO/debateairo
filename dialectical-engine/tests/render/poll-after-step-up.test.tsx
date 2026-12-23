@@ -6,6 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DataExportCard } from "../../apps/ui/components/DataExportCard.js";
 import { createBrowserContractClient } from "../../apps/ui/lib/api.js";
+import { heldSessionCookie } from "../../apps/ui/lib/contractClient.js";
 import { pageLoaded } from "../../apps/ui/lib/pageAccount.js";
 import settings from "../../apps/ui/messages/en/settings.json" with { type: "json" };
 
@@ -61,8 +62,8 @@ afterEach(async () => {
 });
 
 async function settle(): Promise<void> {
-  // The client reads the answer's body before the card sees it: a few turns of real time.
-  for (let turn = 0; turn < 4; turn += 1) await new Promise((resolve) => { setTimeout(resolve, 0); });
+  // The client reads the answer's body before the card sees it: a few turns of real time, and a few more when the page asks who is signed in first.
+  for (let turn = 0; turn < 12; turn += 1) await new Promise((resolve) => { setTimeout(resolve, 0); });
 }
 async function mount(view: ReactNode): Promise<HTMLDivElement> {
   host = document.createElement("div"); document.body.append(host); root = createRoot(host);
@@ -75,7 +76,7 @@ async function advance(ms: number): Promise<void> {
 
 /** The page as the browser opened it: tied to the session, and told whose it is. */
 async function openedPage(fetchImplementation: typeof fetch) {
-  pageLoaded(held, "/settings");
+  pageLoaded(heldSessionCookie, "/settings");
   const client = createBrowserContractClient(fetchImplementation);
   await client.readSession();
   return client;
