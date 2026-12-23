@@ -188,6 +188,42 @@ describe("a failed dig that can continue: 'Try this dig again' continues the sam
   });
 });
 
+describe("what a dig that stopped partway keeps", () => {
+  const KEPT = CATALOG["v4.digFailed.stoppedKept"]!;
+  async function panelOf(extra: Partial<DigView>): Promise<string> {
+    const runId = crypto.randomUUID();
+    recordDig(runId, crypto.randomUUID(), ["path:n-mix"], "thorough");
+    harness.digView = (link) => failedDig(link, { questionLine: pathDigQuestion(runId, "n-mix"), ...extra });
+    await mountMap(1600, runId);
+    await openDig(PATHS.mix);
+    return panel().textContent ?? "";
+  }
+  it("some of the quota used, and its button continues it: what was found is kept, and given back if it cannot be used again", async () => {
+    const said = await panelOf({ continuable: true, quotaSomeUsed: true });
+    expect(said).toContain(KEPT);
+    expect(said).not.toContain(CATALOG["v4.digFailed.nothingTaken"]);
+  });
+  it("not when nothing was used, when the try starts afresh, or when it stopped at a limit of its own", async () => {
+    for (const extra of [{ continuable: true, quotaUntouched: true }, { quotaSomeUsed: true },
+      { continuable: true, quotaSomeUsed: true, terminalReason: "RUNNER_EXECUTION_FAILED:RUN_CEILING_BELOW_FIRST_CALL" }] as readonly Partial<DigView>[]) {
+      expect(await panelOf(extra), JSON.stringify(extra)).not.toContain(KEPT);
+      await unmountMap();
+    }
+  });
+  it("with the team and nothing taken: that is said, and nothing is promised back", async () => {
+    const said = await panelOf({ keepsFailing: true, quotaUntouched: true });
+    expect(said).toContain(CATALOG["v4.digFailed.keepsFailingUntouched"]);
+    expect(said).toContain(CATALOG["v4.digFailed.nothingTaken"]);
+    expect(said).not.toMatch(/give back/iu);
+  });
+  it("with the team: its own line says what becomes of the quota, and no other quota line stands beside it", async () => {
+    const said = await panelOf({ keepsFailing: true, quotaSomeUsed: true });
+    expect(said).toContain(CATALOG["v4.digFailed.keepsFailingContinues"]);
+    expect(said).not.toContain(CATALOG["v4.digFailed.nothingTaken"]);
+    expect(said).not.toContain(KEPT);
+  });
+});
+
 describe("a failed dig that cannot continue: today's fresh 'Try this dig again', unchanged (Task 57i)", () => {
   it("queues a new dig of the same picks after the Undo, and never continues", async () => {
     const { runId } = await mountFailedDig(false);
@@ -210,7 +246,7 @@ describe("a failed dig that cannot continue: today's fresh 'Try this dig again',
  */
 // The owner's approved line (migration 0257), in place of the earlier draft.
 const KEEPS_FAILING_DIG =
-  "Our team is looking into it. Once it is fixed, this dig continues from where it stopped, by itself. You can still write your report now; it uses everything that finished.";
+  "We're working on fixing this. Your dig then continues on its own from where it stopped. If we can't reuse what the AIs already found, we give back what this dig took from your quota.";
 
 describe("a failed dig that keeps failing after two continues (Task 57m)", () => {
   it("drafts the dig's line in the catalogue", () => {
