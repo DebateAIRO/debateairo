@@ -61,14 +61,14 @@ const STAND_INS: Readonly<Record<string, RoleForms>> = Object.freeze({
     RELATIVE: ruda | rudei | o rudă | unei rude | rudă
     FRIEND: prietena | prietenei | prietenul | prietenului | o prietenă | unei prietene | un prieten | unui prieten | prietenă | prieten
     COLLEAGUE: colega | colegei | colegul | colegului | o colegă | unei colege | un coleg | unui coleg | colegă | coleg
-    EMPLOYER: angajatoarea | angajatoarei | angajatorul | angajatorului | un angajator | unui angajator | angajator
+    EMPLOYER: angajatoarea | angajatoarei | angajatorul | angajatorului | un angajator | unui angajator | angajator | o angajatoare | unei angajatoare | angajatoare
     EMPLOYEE: angajata | angajatei | angajatul | angajatului | o angajată | unei angajate | un angajat | unui angajat | angajată | angajat
     CUSTOMER: clienta | clientei | clientul | clientului | o clientă | unei cliente | un client | unui client | clientă | client
-    SELLER: vânzătoarea | vânzătoarei | vânzătorul | vânzătorului | un vânzător | unui vânzător | vânzător
-    BUYER: cumpărătoarea | cumpărătoarei | cumpărătorul | cumpărătorului | un cumpărător | unui cumpărător | cumpărător
-    DOCTOR: medicul | medicului | un medic | unui medic | medic
+    SELLER: vânzătoarea | vânzătoarei | vânzătorul | vânzătorului | un vânzător | unui vânzător | vânzător | o vânzătoare | unei vânzătoare | vânzătoare
+    BUYER: cumpărătoarea | cumpărătoarei | cumpărătorul | cumpărătorului | un cumpărător | unui cumpărător | cumpărător | o cumpărătoare | unei cumpărătoare | cumpărătoare
+    DOCTOR: medicul | medicului | un medic | unui medic | medic | doctorița | doctoriței | o doctoriță | unei doctorițe | doctoriță
     TEACHER: profesoara | profesoarei | profesorul | profesorului | o profesoară | unei profesoare | un profesor | unui profesor | profesoară | profesor
-    MANAGER: administratoarea | administratoarei | administratorul | administratorului | un administrator | unui administrator | administrator
+    MANAGER: administratoarea | administratoarei | administratorul | administratorului | un administrator | unui administrator | administrator | o administratoare | unei administratoare | administratoare
     COMPANY: o firmă | unei firme | firma | firmei
     SHOP: un magazin | unui magazin | magazinul | magazinului | magazin
     PHARMACY: o farmacie | unei farmacii | farmacia | farmaciei
@@ -660,44 +660,56 @@ export const PLACE_LINKS: Readonly<Record<string, string>> = Object.freeze({
   nl: "van in op aan te bij", sv: "i på vid från", da: "i på ved fra", uk: "у в на зі з із", ru: "в на из с", pl: "w we na z ze", bg: "в във на от", cs: "v ve na z ze", sk: "v vo na z zo", hr: "u na iz", sl: "v na iz",
   el: "στο στη στην στον από", id: "di", vi: "ở tại", tr: "", hu: "", lt: "iš", lv: "no", et: "", fi: "", ga: "i in as", mt: "fi f", ar: "في من", he: "", hi: "में के की का", ko: "", zh: "的 在", ja: "の"
 });
-/** Words of an address, a workplace, a contact or a form of address: with a name or a number beside them they are the detail, not a claim. */
-export const ADDRESS_WORDS: Readonly<Record<string, string>> = Object.freeze({
-  en: "street st road rd lane avenue ave square court close row drive terrace way house flat apartment apt floor block building village town city county postcode no number phone tel telephone mobile email mail pharmacy school hospital clinic shop bakery restaurant company firm bank hotel office church ltd inc mr mrs ms miss dr prof",
-  ro: "strada str bulevardul bd aleea calea piața nr numărul bloc bl scara sc etaj et apartament apartamentul ap casa sat satul comuna oraș orașul județ județul sector sectorul cod telefon tel mobil email mail cnp farmacia farmacie școala școală liceul grădinița spitalul spital clinica magazinul firma banca hotelul restaurantul brutăria srl sa domnul doamna dl d-l dna d-na dr prof",
-  de: "straße strasse str weg platz allee gasse haus wohnung etage stock block nr nummer dorf stadt telefon tel handy email mail apotheke schule krankenhaus klinik geschäft laden firma bank hotel restaurant bäckerei gmbh ag herr herrn frau dr prof",
-  fr: "rue avenue av boulevard bd place chemin allée impasse quai maison appartement apt étage bâtiment bat village ville no numéro téléphone tél tel portable email mail pharmacie école lycée hôpital clinique magasin société entreprise banque hôtel restaurant boulangerie sarl sa monsieur m madame mme mademoiselle mlle dr pr",
-  es: "calle c avenida av avda plaza paseo camino carretera casa piso puerta planta bloque edificio pueblo ciudad número núm teléfono tel móvil email correo farmacia escuela colegio instituto hospital clínica tienda empresa banco hotel restaurante panadería sl sa señor sr señora sra don doña dr dra prof",
-  it: "via viale v piazza corso vicolo casa appartamento piano scala palazzo paese città numero n telefono tel cellulare email mail farmacia scuola liceo ospedale clinica negozio ditta azienda banca albergo ristorante panificio srl spa signor signore sig signora dott dottor dottoressa prof",
-  pt: "rua r avenida av praça travessa estrada casa apartamento apto andar bloco prédio aldeia vila cidade número nº telefone tel telemóvel celular email farmácia escola hospital clínica loja empresa banco hotel restaurante padaria lda sa senhor sr senhora sra dom dona dr dra prof",
-  nl: "straat laan weg plein gracht huis flat verdieping nummer nr dorp stad telefoon tel mobiel email mail apotheek school ziekenhuis kliniek winkel bedrijf bank hotel restaurant bakkerij bv nv meneer dhr mevrouw mevr mw dr prof",
-  sv: "gata gatan väg vägen torg torget hus lägenhet lgh våning nr nummer by stad telefon tel mobil epost mail apotek apoteket skola skolan sjukhus sjukhuset klinik butik företag bank hotell restaurang bageri ab herr fru dr prof",
-  da: "gade gaden vej vejen plads torv hus lejlighed etage nr nummer landsby by telefon tlf mobil email mail apotek apoteket skole skolen hospital hospitalet klinik butik firma bank hotel restaurant bageri aps hr fru dr prof",
-  uk: "вулиця вулиці вулицю вул проспект просп площа провулок пров бульвар будинок буд квартира кв поверх село селі місто місті області область район номер телефон тел пошта аптека аптеки аптеці школа школи школі лікарня лікарні магазин магазину фірма банк готель ресторан пан пана пані др проф",
-  ru: "улица улице улицы ул проспект просп площадь переулок пер бульвар дом д квартира кв этаж село город городе г область район номер телефон тел почта аптека аптеки аптеке школа школы школе больница больницы магазин фирма банк отель ресторан господин госпожа др проф",
-  pl: "ulica ulicy ul aleja al plac pl dom mieszkanie m piętro blok wieś miasto numer nr telefon tel komórka email mail apteka apteki aptece szkoła szkoły szkole szpital szpitala klinika sklep firma bank hotel restauracja piekarnia pan pana pani dr prof",
-  bg: "улица ул булевард бул площад пл къща апартамент ап етаж ет блок бл село град номер телефон тел аптека училище болница магазин фирма банка хотел господин г-н госпожа г-жа др проф",
-  cs: "ulice ulici ul náměstí nám třída dům byt patro blok vesnice město číslo č telefon tel mobil email lékárna lékárně škola škole nemocnice obchod firma banka hotel pan pana paní dr prof",
-  sk: "ulica ulici ul námestie nám trieda dom byt poschodie blok dedina mesto číslo č telefón tel mobil email lekáreň lekárni škola škole nemocnica obchod firma banka hotel pán pána pani dr prof",
-  hr: "ulica ulici ul trg cesta kuća stan kat blok selo grad broj br telefon tel mobitel email ljekarna ljekarni škola školi bolnica trgovina tvrtka banka hotel gospodin g gospođa gđa dr prof",
-  sl: "ulica ulici ul trg cesta hiša stanovanje nadstropje blok vas mesto številka št telefon tel email lekarna lekarni šola šoli bolnišnica trgovina podjetje banka hotel gospod g gospa ga dr prof",
-  el: "οδός οδό λεωφόρος πλατεία σπίτι διαμέρισμα όροφος χωριό πόλη αριθμός αρ τηλέφωνο τηλ κινητό φαρμακείο σχολείο νοσοκομείο κατάστημα εταιρεία τράπεζα κύριος κύριο κυρία κ δρ",
-  hu: "utca u út tér körút ház lakás emelet épület falu város szám sz telefon tel mobil email gyógyszertár iskola kórház üzlet bolt cég bank szálloda úr asszony dr prof",
-  lt: "gatvė gatvėje g prospektas aikštė namas butas aukštas kaimas miestas numeris nr telefonas tel vaistinė mokykla ligoninė parduotuvė įmonė bankas ponas ponia dr prof",
-  lv: "iela ielā prospekts laukums māja dzīvoklis dz stāvs ciems pilsēta numurs nr tālrunis tel aptieka skola slimnīca veikals uzņēmums banka kungs kundze dr prof",
-  et: "tänav tn tee väljak maja korter krt korrus küla linn number nr telefon tel apteek kool haigla pood ettevõte pank härra hr proua pr dr prof",
-  fi: "katu tie tori talo asunto as kerros kylä kaupunki numero nro puhelin puh apteekki koulu sairaala kauppa yritys pankki herra rouva tri prof",
-  ga: "sráid bóthar ascaill teach árasán urlár sráidbhaile baile cathair uimhir fón cógaslann scoil ospidéal siopa comhlacht banc an tuasal bean dr",
-  mt: "triq sqaq pjazza dar appartament sular raħal belt numru telefon spiżerija skola sptar ħanut kumpanija bank sur sinjura dr",
-  tr: "sokak sok sk cadde caddesi cad mahalle mahallesi mah bulvar ev daire kat blok köy şehir numara no telefon tel eczane eczanesi okul okulu hastane hastanesi dükkan şirket banka otel bay bayan bey hanım dr prof",
-  id: "jalan jl gang rumah apartemen lantai blok desa kota nomor no telepon telp hp email apotek sekolah rumah sakit toko perusahaan bank hotel bapak pak ibu bu dr prof",
-  vi: "đường phố ngõ số nhà căn hộ tầng tòa làng thành phố quận huyện xã điện thoại email hiệu thuốc trường bệnh viện cửa hàng công ty ngân hàng khách sạn ông bà anh chị cô",
-  ar: "شارع طريق ساحة بيت منزل شقة طابق مبنى قرية مدينة رقم هاتف صيدلية مدرسة مستشفى متجر شركة بنك فندق السيد السيدة الدكتور الدكتورة",
-  he: "רחוב רח שדרות כיכר בית דירה קומה בניין כפר עיר מספר טלפון טל בית מרקחת בית ספר בית חולים חנות חברה בנק מלון מר גברת גב דר",
-  hi: "सड़क मार्ग गली मकान फ्लैट मंज़िल गाँव शहर नंबर फ़ोन दवाखाना स्कूल अस्पताल दुकान कंपनी बैंक होटल श्री श्रीमती डॉ",
-  zh: "路 街 巷 号 號 楼 樓 室 层 村 镇 市 区 县 省 小区 电话 药店 学校 小学 中学 医院 商店 公司 银行 酒店 先生 女士 小姐 太太",
-  ja: "通り 丁目 番地 号 階 室 村 町 市 区 県 電話 薬局 学校 小学校 中学校 病院 店 会社 銀行 ホテル さん 様 氏 君",
-  ko: "길 로 동 호 층 아파트 마을 도시 시 구 번지 번호 전화 약국 학교 병원 가게 회사 은행 호텔 씨 님"
+/**
+ * Words of an address, a workplace, a contact or a form of address: with a name or a number beside them they are the detail, not a claim.
+ * Four groups a line: where somebody lives ; how somebody is reached ; workplaces ; what stands before a name.
+ */
+const ADDRESS_LINES: Readonly<Record<string, string>> = Object.freeze({
+  en: "street st road rd lane avenue ave square court close row drive terrace way house flat apartment apt floor block building village town city county postcode no number ; phone tel telephone mobile email mail ; pharmacy school hospital clinic shop bakery restaurant company firm bank hotel office church ltd inc ; mr mrs ms miss dr prof",
+  ro: "strada str bulevardul bd aleea calea piața nr numărul bloc bl scara sc etaj et apartament apartamentul ap casa sat satul comuna oraș orașul județ județul sector sectorul cod ; telefon tel mobil email mail cnp ; farmacia farmacie școala școală liceul grădinița spitalul spital clinica magazinul firma banca hotelul restaurantul brutăria srl sa ; domnul domnului doamna doamnei dl d-l dna d-na dr prof",
+  de: "straße strasse str weg platz allee gasse haus wohnung etage stock block nr nummer dorf stadt ; telefon tel handy email mail ; apotheke schule krankenhaus klinik geschäft laden firma bank hotel restaurant bäckerei gmbh ag ; herr herrn frau dr prof",
+  fr: "rue avenue av boulevard bd place chemin allée impasse quai maison appartement apt étage bâtiment bat village ville no numéro ; téléphone tél tel portable email mail ; pharmacie école lycée hôpital clinique magasin société entreprise banque hôtel restaurant boulangerie sarl sa ; monsieur m madame mme mademoiselle mlle dr pr",
+  es: "calle c avenida av avda plaza paseo camino carretera casa piso puerta planta bloque edificio pueblo ciudad número núm ; teléfono tel móvil email correo ; farmacia escuela colegio instituto hospital clínica tienda empresa banco hotel restaurante panadería sl sa ; señor sr señora sra don doña dr dra prof",
+  it: "via viale v piazza corso vicolo casa appartamento piano scala palazzo paese città numero n ; telefono tel cellulare email mail ; farmacia scuola liceo ospedale clinica negozio ditta azienda banca albergo ristorante panificio srl spa ; signor signore sig signora dott dottor dottoressa prof",
+  pt: "rua r avenida av praça travessa estrada casa apartamento apto andar bloco prédio aldeia vila cidade número nº ; telefone tel telemóvel celular email ; farmácia escola hospital clínica loja empresa banco hotel restaurante padaria lda sa ; senhor sr senhora sra dom dona dr dra prof",
+  nl: "straat laan weg plein gracht huis flat verdieping nummer nr dorp stad ; telefoon tel mobiel email mail ; apotheek school ziekenhuis kliniek winkel bedrijf bank hotel restaurant bakkerij bv nv ; meneer dhr mevrouw mevr mw dr prof",
+  sv: "gata gatan väg vägen torg torget hus lägenhet lgh våning nr nummer by stad ; telefon tel mobil epost mail ; apotek apoteket skola skolan sjukhus sjukhuset klinik butik företag bank hotell restaurang bageri ab ; herr fru dr prof",
+  da: "gade gaden vej vejen plads torv hus lejlighed etage nr nummer landsby by ; telefon tlf mobil email mail ; apotek apoteket skole skolen hospital hospitalet klinik butik firma bank hotel restaurant bageri aps ; hr fru dr prof",
+  uk: "вулиця вулиці вулицю вул проспект просп площа провулок пров бульвар будинок буд квартира кв поверх село селі місто місті області область район номер ; телефон тел пошта ; аптека аптеки аптеці школа школи школі лікарня лікарні магазин магазину фірма банк готель ресторан ; пан пана пані др проф",
+  ru: "улица улице улицы ул проспект просп площадь переулок пер бульвар дом д квартира кв этаж село город городе г область район номер ; телефон тел почта ; аптека аптеки аптеке школа школы школе больница больницы магазин фирма банк отель ресторан ; господин госпожа др проф",
+  pl: "ulica ulicy ul aleja al plac pl dom mieszkanie m piętro blok wieś miasto numer nr ; telefon tel komórka email mail ; apteka apteki aptece szkoła szkoły szkole szpital szpitala klinika sklep firma bank hotel restauracja piekarnia ; pan pana pani dr prof",
+  bg: "улица ул булевард бул площад пл къща апартамент ап етаж ет блок бл село град номер ; телефон тел ; аптека училище болница магазин фирма банка хотел ; господин г-н госпожа г-жа др проф",
+  cs: "ulice ulici ul náměstí nám třída dům byt patro blok vesnice město číslo č ; telefon tel mobil email ; lékárna lékárně škola škole nemocnice obchod firma banka hotel ; pan pana paní dr prof",
+  sk: "ulica ulici ul námestie nám trieda dom byt poschodie blok dedina mesto číslo č ; telefón tel mobil email ; lekáreň lekárni škola škole nemocnica obchod firma banka hotel ; pán pána pani dr prof",
+  hr: "ulica ulici ul trg cesta kuća stan kat blok selo grad broj br ; telefon tel mobitel email ; ljekarna ljekarni škola školi bolnica trgovina tvrtka banka hotel ; gospodin g gospođa gđa dr prof",
+  sl: "ulica ulici ul trg cesta hiša stanovanje nadstropje blok vas mesto številka št ; telefon tel email ; lekarna lekarni šola šoli bolnišnica trgovina podjetje banka hotel ; gospod g gospa ga dr prof",
+  el: "οδός οδό λεωφόρος πλατεία σπίτι διαμέρισμα όροφος χωριό πόλη αριθμός αρ ; τηλέφωνο τηλ κινητό ; φαρμακείο σχολείο νοσοκομείο κατάστημα εταιρεία τράπεζα ; κύριος κύριο κυρία κ δρ",
+  hu: "utca u út tér körút ház lakás emelet épület falu város szám sz ; telefon tel mobil email ; gyógyszertár iskola kórház üzlet bolt cég bank szálloda ; úr asszony dr prof",
+  lt: "gatvė gatvėje g prospektas aikštė namas butas aukštas kaimas miestas numeris nr ; telefonas tel ; vaistinė mokykla ligoninė parduotuvė įmonė bankas ; ponas ponia dr prof",
+  lv: "iela ielā prospekts laukums māja dzīvoklis dz stāvs ciems pilsēta numurs nr ; tālrunis tel ; aptieka skola slimnīca veikals uzņēmums banka ; kungs kundze dr prof",
+  et: "tänav tn tee väljak maja korter krt korrus küla linn number nr ; telefon tel ; apteek kool haigla pood ettevõte pank ; härra hr proua pr dr prof",
+  fi: "katu tie tori talo asunto as kerros kylä kaupunki numero nro ; puhelin puh ; apteekki koulu sairaala kauppa yritys pankki ; herra rouva tri prof",
+  ga: "sráid bóthar ascaill teach árasán urlár sráidbhaile baile cathair uimhir ; fón ; cógaslann scoil ospidéal siopa comhlacht banc ; an tuasal bean dr",
+  mt: "triq sqaq pjazza dar appartament sular raħal belt numru ; telefon ; spiżerija skola sptar ħanut kumpanija bank ; sur sinjura dr",
+  tr: "sokak sok sk cadde caddesi cad mahalle mahallesi mah bulvar ev daire kat blok köy şehir numara no ; telefon tel ; eczane eczanesi okul okulu hastane hastanesi dükkan şirket banka otel ; bay bayan bey hanım dr prof",
+  id: "jalan jl gang rumah apartemen lantai blok desa kota nomor no ; telepon telp hp email ; apotek sekolah rumah sakit toko perusahaan bank hotel ; bapak pak ibu bu dr prof",
+  vi: "đường phố ngõ số nhà căn hộ tầng tòa làng thành phố quận huyện xã ; điện thoại email ; hiệu thuốc trường bệnh viện cửa hàng công ty ngân hàng khách sạn ; ông bà anh chị cô",
+  ar: "شارع طريق ساحة بيت منزل شقة طابق مبنى قرية مدينة رقم ; هاتف ; صيدلية مدرسة مستشفى متجر شركة بنك فندق ; السيد السيدة الدكتور الدكتورة",
+  he: "רחוב רח שדרות כיכר בית דירה קומה בניין כפר עיר מספר ; טלפון טל ; בית מרקחת בית ספר בית חולים חנות חברה בנק מלון ; מר גברת גב דר",
+  hi: "सड़क मार्ग गली मकान फ्लैट मंज़िल गाँव शहर नंबर ; फ़ोन ; दवाखाना स्कूल अस्पताल दुकान कंपनी बैंक होटल ; श्री श्रीमती डॉ",
+  zh: "路 街 巷 号 號 楼 樓 室 层 村 镇 市 区 县 省 小区 ; 电话 ; 药店 学校 小学 中学 医院 商店 公司 银行 酒店 ; 先生 女士 小姐 太太",
+  ja: "通り 丁目 番地 号 階 室 村 町 市 区 県 ; 電話 ; 薬局 学校 小学校 中学校 病院 店 会社 銀行 ホテル ; さん 様 氏 君",
+  ko: "길 로 동 호 층 아파트 마을 도시 시 구 번지 번호 ; 전화 ; 약국 학교 병원 가게 회사 은행 호텔 ; 씨 님"
 });
+
+const groupOf = (group: number): Readonly<Record<string, string>> => Object.freeze(Object.fromEntries(Object.entries(ADDRESS_LINES).map(([language, line]) => [language, line.split(" ; ")[group]!])));
+export const ADDRESS_WORDS: Readonly<Record<string, string>> = Object.freeze(Object.fromEntries(Object.entries(ADDRESS_LINES).map(([language, line]) => [language, line.replaceAll(" ; ", " ")])));
+/** Only beside one of these is a short figure a house number, a flat or a postcode. */
+export const STREET_WORDS = groupOf(0);
+/** A figure after one of these is somebody's number. */
+export const CONTACT_WORDS = groupOf(1);
+/** "Mrs", "domnul": it goes with the name or it stands alone in front of a stand-in. */
+export const TITLE_WORDS = groupOf(3);
 
 /** Words for a relative, and "my", "her": a name right after them ("my sister Ana Pop") may simply go. */
 export const KIN_WORDS: Readonly<Record<string, string>> = Object.freeze({
@@ -710,5 +722,25 @@ export const KIN_WORDS: Readonly<Record<string, string>> = Object.freeze({
   zh: "姐姐 妹妹 哥哥 弟弟 母亲 父亲 儿子 女儿 妻子 丈夫", ja: "姉 妹 兄 弟 母 父 息子 娘 妻 夫"
 });
 export const POSSESSIVES: Readonly<Record<string, string>> = Object.freeze({
-  en: "my your his her our their", ro: "mea meu mei mele ta tău sa său lui ei noastră nostru voastră vostru lor", uk: "мій моя мого мою моєї його її наш наша", ru: "мой моя моего мою моей его её наш наша", id: "saya", vi: "tôi", ar: "", he: "שלי שלו שלה"
+  en: "my your his her our their", ro: "mea meu mei mele ta tău sa său lui ei noastră nostru voastră vostru lor", de: "mein meine meinen meiner meinem dein deine deinen deiner deinem sein seine seinen seiner seinem ihr ihre ihren ihrer ihrem unser unsere unseren unserer unserem euer eure", fr: "mon ma ton ta son sa notre votre leur",
+  es: "mi tu su nuestra nuestro vuestra vuestro", it: "mia mio tua tuo sua suo nostra nostro vostra vostro", pt: "meu minha teu tua seu sua nosso nossa", nl: "mijn jouw uw zijn haar ons onze hun", sv: "min din sin hans hennes vår er deras", da: "min din sin hans hendes vores jeres deres",
+  uk: "мій моя мого мою моєї його її наш наша", ru: "мой моя моего мою моей его её наш наша", id: "saya", vi: "tôi", ar: "", he: "שלי שלו שלה"
+});
+/**
+ * After what is set apart by commas these words go on with a list or turn to somebody else: "the landlord, Ana Pop, and Eva" may be three
+ * people. A language that is not here writes them another way, and there nothing goes between commas without a stand-in.
+ */
+export const AND_OR_WORDS: Readonly<Record<string, string>> = Object.freeze({
+  en: "and or nor but plus as with", ro: "și sau ori nici dar iar ci plus precum cu", de: "und oder noch aber sondern sowie mit", fr: "et ou ni mais ainsi avec", es: "y e o u ni pero sino con", it: "e ed o od né ma con", pt: "e ou nem mas com", nl: "en of noch maar met", sv: "och eller men samt med",
+  da: "og eller men samt med", uk: "і й та або чи ні але а з", ru: "и или ни но а с", pl: "i oraz lub albo ani ale a z", bg: "и или ни но а с", cs: "a i nebo ani ale s", sk: "a i alebo ani ale s", hr: "i ili ni ali a s", sl: "in ali ne pa s", el: "και κι ή ούτε αλλά με", hu: "és vagy sem de meg",
+  lt: "ir arba ar nei bet su", lv: "un vai ne bet ar", et: "ja või ega aga ning", fi: "ja tai eikä mutta sekä", ga: "agus nó ná ach", mt: "u jew lanqas imma", tr: "ve veya ya ne ama ile", id: "dan atau tetapi tapi serta dengan", vi: "và hoặc hay nhưng cùng với", hi: "और या न लेकिन पर"
+});
+/** An English question's first word: "Should my sister Ana Pop sue?" can only mean that they are one person. */
+export const QUESTION_OPENERS: Readonly<Record<string, string>> = Object.freeze({ en: "should shall can could will would may might must did does do is are was were has have had" });
+/** A public office held by one person, by its beginning: right before a name it says that the name is a public one. The bodies ("court", "police") are not here. */
+export const OFFICE_HOLDERS: Readonly<Record<string, string>> = Object.freeze({
+  en: "mayor minister president senator judge prosecutor governor ambassador ombudsman councillor chancellor", ro: "primarul primarului primăriț viceprimar ministrul ministrului ministra ministre președint judecător procuror prefect senator ambasador consilier", de: "bürgermeister oberbürgermeister minister präsident richter staatsanwält senator kanzler botschafter",
+  es: "alcald ministr president juez jueza fiscal senador gobernador embajador", fr: "maire ministr président juge procureur préfet sénateur ambassadeur", it: "sindac ministr president giudic procurator prefett senator ambasciat", pt: "prefeit ministr president juiz juíza procurador senador governador embaixador",
+  nl: "burgemeester minister president rechter senator ambassadeur", sv: "borgmästar minister statsminister president domare åklagare ambassadör", da: "borgmester minister statsminister præsident dommer anklager ambassadør", uk: "мер= мера= міністр президент суддя судді прокурор губернатор посол", ru: "мэр= мэра= министр президент судья судьи прокурор губернатор посол",
+  pl: "burmistrz prezydent minister ministra sędzia sędzie prokurator wojewoda senator ambasador"
 });

@@ -7,6 +7,7 @@ import {
   framedCleanCheck, framedCleanProposal, readCleanCheck, readCleanProposal, type CleanCheckInput, type CleanCheckReply, type CleanProposalReply, type CleanProposeInput,
   type CleanReading, type RefusedFor
 } from "./cleaned-version-prompt.js";
+import { numberIsNamed } from "./cleaned-version-numbers.js";
 import { withWordsKept, wordsOf } from "./cleaned-version-words.js";
 
 /**
@@ -138,7 +139,7 @@ class Work {
 
   constructor(readonly page: CleanPage, private readonly refusedKinds: ReadonlyMap<CleanKind, ReadonlySet<RefusedFor>>) {
     this.textOf = new Map(page.texts.map((text) => [text.ref, text]));
-this.words = pageWordsOf([...page.texts.map((text) => text.text), ...page.sources.map(sourceText)], page.language);
+    this.words = pageWordsOf([...page.texts.map((text) => text.text), ...page.sources.map(sourceText)], page.language);
   }
 
   get everyDetail(): readonly CleanDetail[] { return [...this.details, ...this.rejected.map((one) => one.detail)]; }
@@ -172,13 +173,13 @@ this.words = pageWordsOf([...page.texts.map((text) => text.text), ...page.source
     /** What the AI called a detail and is none: it holds other words than a name, an address or a number. */
     const notDetails: Array<Readonly<{ form: string; why: string; reason: CleanDetailReason }>> = [];
     for (const named of reply.details) {
+      const known = this.details.some((detail) => detail.id === named.id);
       const forms: string[] = [];
       for (const form of named.forms.map((one) => one.trim()).filter((one) => material.some((text) => text.includes(one)))) {
-        const why = spanProblem(form, language, this.words.ordinary, false);
+        const why = spanProblem(form, language, this.words.ordinary, false, material.some((text) => numberIsNamed(text, form, language)));
         if (why === null) forms.push(form);
         else if (wordsOf(form, language).length > 1) notDetails.push({ form, why, reason: named.reason });
       }
-      const known = this.details.some((detail) => detail.id === named.id);
       if (forms.length === 0) { if (!known) idOf.delete(named.id); continue; }
       const found = { reason: named.reason, role: named.role, forms };
       const joined = joinedDetails(this.details, found, language, known ? named.id : undefined);

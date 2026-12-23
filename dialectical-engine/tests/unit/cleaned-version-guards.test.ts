@@ -4,8 +4,10 @@ import {
   quotationsOf, spanProblem, standInsOf, type CleanDetail, type CleanText, type StandInRole
 } from "@debateai/judgement";
 import { PUBLICATION_PART_KINDS } from "@debateai/contract";
+import { createHash } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { CHECKED_TEXT_PATHS, extractCheckedText } from "../../apps/api/src/publication-check/material.js";
+import { ADDRESS_WORDS, AND_OR_WORDS, ARTICLES, CONTACT_WORDS, KIN_WORDS, OFFICE_HOLDERS, PLACE_LINKS, POSSESSIVES, QUESTION_OPENERS, STREET_WORDS, TITLE_WORDS } from "../../packages/judgement/src/cleaned-version-stand-ins.js";
 import { correctedPiece } from "../../apps/api/src/public-tree.js";
 import { foldWord, heavyWordsOf, sameWord, wordsOf } from "../../packages/judgement/src/cleaned-version-words.js";
 import { publicReadsDebate } from "../support/publicPageReadsFixture.js";
@@ -60,16 +62,143 @@ describe("a stand-in goes exactly where the detail stood", () => {
 });
 
 describe("nothing in place of a detail", () => {
+  const boss = detail(["Ana Pop"], "MANAGER");
+  const LANDLORD = detail(["Ana Pop"], "LANDLORD");
+  const NEXT_DOOR = detail(["Ana Pop"], "NEIGHBOUR");
   it.each([
-    ["after a word that says who it is", "My sister Ana Pop pays.", "My sister pays."],
-    ["set apart by commas", "My manager, Ana Pop, should resign.", "My manager should resign."],
-    ["the same, before who", "My sister, Ana Pop, who works, left.", "My sister, who works, left."],
-    ["the same, in a list", "My sister, Ana Pop, and my brother left.", "My sister, and my brother left."],
-    ["in brackets", "The other one (Ana Pop) left.", "The other one left."],
-    ["at the end", "I asked my tenant, Ana Pop.", "I asked my tenant."]
-  ])("%s", (_what, text, after) => { expect(became(text, [["Ana Pop", ANA, 0]])).toBe(after); });
-  it.each(["Ana Pop hit him in the hall.", "He hit Ana Pop in the hall.", "Dan and Ana Pop left.", "He said that Ana Pop, his boss, left.", "Dan, Ana Pop, and Eva left."])("never where it would change who did what: %s", (text) => {
-    expect(became(text, [["Ana Pop", ANA, 0]])).toBe("MAY_NOT_BE_EMPTY");
+    ["en", "words that open the sentence", "My sister Ana Pop pays.", ANA, "My sister pays."],
+    ["en", "words that open a question", "Should my sister Ana Pop, who works, sue?", ANA, "Should my sister, who works, sue?"],
+    ["en", "their own role, in a question", "Can my tenant Ana Pop refuse?", ANA, "Can my tenant refuse?"],
+    ["en", "set apart by commas", "The landlord, Ana Pop, should pay.", LANDLORD, "The landlord should pay."],
+    ["en", "the same, inside a sentence", "I told the landlord, Ana Pop, who left.", LANDLORD, "I told the landlord, who left."],
+    ["en", "somebody of something", "The manager of our block, Ana Pop, should resign.", boss, "The manager of our block should resign."],
+    ["en", "in brackets", "The landlord (Ana Pop) left.", LANDLORD, "The landlord left."],
+    ["en", "at the end of a sentence", "I asked my tenant, Ana Pop. She agreed.", ANA, "I asked my tenant. She agreed."],
+    ["ro", "between commas", "Sora mea, Ana Pop, care lucrează, a plătit.", ANA, "Sora mea, care lucrează, a plătit."],
+    ["ro", "between commas, before să", "E corect ca administratorul blocului nostru, Ana Pop, să plece?", boss, "E corect ca administratorul blocului nostru să plece?"],
+    ["ro", "words that open the sentence", "Vecina noastră Ana Pop a plătit.", NEXT_DOOR, "Vecina noastră a plătit."],
+    ["de", "between commas", "Meine Schwester, Ana Pop, hat bezahlt.", ANA, "Meine Schwester hat bezahlt."]
+  ] as const)("in %s, only for who the words before it name: %s", (language, _what, text, one, after) => { expect(became(text, [["Ana Pop", one, 0]], language)).toBe(after); });
+  it.each([
+    ["en", "She told the landlord Ana Pop stole the money.", LANDLORD], ["en", "When she met the landlord Ana Pop cried.", LANDLORD], ["en", "With the help of the neighbour, Ana Pop stole the bike.", NEXT_DOOR],
+    ["en", "Unlike my sister, Ana Pop never paid.", ANA], ["en", "The clinic told my sister Ana Pop has cancer.", ANA], ["en", "The landlord, Ana Pop, and Eva left the flat.", LANDLORD], ["en", "The neighbour, Ana Pop, not Dan, paid.", NEXT_DOOR],
+    ["en", "The neighbour, Ana Pop, or Dan paid.", NEXT_DOOR], ["en", "The neighbour, Ana Pop, my brother and Dan paid.", NEXT_DOOR], ["en", "The neighbour, Ana Pop, the tenant and Dan paid.", NEXT_DOOR], ["en", "The neighbour, Ana Pop, Dan and Eva paid.", NEXT_DOOR],
+    ["en", "Eva, the landlord, Ana Pop, who paid, left.", LANDLORD], ["en", "Unlike my sister, Ana Pop, however, never paid.", ANA], ["ro", "Spre deosebire de sora mea, Ana Pop, însă, a plătit.", ANA],
+    // The landlord is somebody else than the tenant Ana Pop.
+    ["en", "The landlord, Ana Pop, who paid, left.", ANA], ["en", "The landlord (Ana Pop) left.", ANA], ["en", "The other one (Ana Pop) left.", ANA],
+    ["en", "Ana Pop hit him in the hall.", ANA], ["en", "He hit Ana Pop in the hall.", ANA], ["en", "Dan and Ana Pop left.", ANA], ["en", "He said that Ana Pop, his boss, left.", ANA], ["en", "Dan, Ana Pop, and Eva left.", ANA],
+    ["ro", "I-a spus proprietarului Ana Pop a furat banii.", LANDLORD], ["ro", "Cu ajutorul vecinei, Ana Pop a furat bicicleta.", NEXT_DOOR], ["ro", "Proprietara, Ana Pop, și Eva au plecat.", LANDLORD], ["ro", "Vecina, Ana Pop, nu Dan, a plătit.", NEXT_DOOR],
+    ["ro", "Spre deosebire de sora mea, Ana Pop nu a plătit.", ANA], ["ro", "Clinica i-a spus surorii mele Ana Pop are cancer.", ANA],
+    // How this language goes on with a list is not known to code.
+    ["he", "השכן, Ana Pop, x", NEXT_DOOR]
+  ] as const)("in %s, never where somebody would be lost: %s", (language, text, one) => { expect(became(text, [["Ana Pop", one, 0]], language)).toBe("MAY_NOT_BE_EMPTY"); });
+  it("a stand-in in the same places keeps everybody", () => {
+    expect(became("She told the landlord Ana Pop stole the money.", [["Ana Pop", ANA, 1]])).toBe("She told the landlord the tenant stole the money.");
+    expect(became("The landlord, Ana Pop, and Eva left the flat.", [["Ana Pop", ANA, 1]])).toBe("The landlord, the tenant, and Eva left the flat.");
+    expect(became("Proprietara, Ana Pop, și Eva au plecat.", [["Ana Pop", ANA, 1]], "ro")).toBe("Proprietara, chiriașa, și Eva au plecat.");
+  });
+  it("one that goes may not make the next name one with the words before", () => {
+    // Before: the sister Ana Pop, and Eva Lup who lied. After: the sister would be the neighbour who lied.
+    expect(became("My sister Ana Pop, Eva Lup, who lied, left.", [["Ana Pop", ANA, 0], ["Eva Lup", EVA, 1]])).toBe("PEOPLE_CHANGED");
+    expect(became("Sora mea Ana Pop, Eva Lup, care a mințit, au plecat.", [["Ana Pop", ANA, 0], ["Eva Lup", EVA, 1]], "ro")).toBe("PEOPLE_CHANGED");
+  });
+  it("as many people as before, on many sentences about two or three of them", () => {
+    let seed = 7;
+    const pick = <T>(of: readonly T[]): T => { seed = (seed * 48271) % 2147483647; return of[seed % of.length]!; };
+    const people = { en: [["Ana Pop", "TENANT", "the tenant"], ["Eva Lup", "NEIGHBOUR", "the neighbour"], ["Ion Lunca", "LANDLORD", "the landlord"]], ro: [["Ana Pop", "TENANT", "chiriașa"], ["Eva Lup", "NEIGHBOUR", "vecina"], ["Ion Lunca", "LANDLORD", "proprietara"]] } as const;
+    /** `N`: a name; `R`: the words of its own role; `S`: a relation. The number: how many people the sentence is about. */
+    const shapes = { en: [["N left.", 1], ["R, N, who paid, left.", 1], ["R, N, and N left.", 2], ["R and N left.", 2], ["He told R N lied.", 2], ["With the help of R, N paid.", 2], ["My sister N left.", 1], ["My sister, N, and N left.", 3], ["N, N and N left.", 3], ["R (N) met N.", 2]],
+      ro: [["N a plecat.", 1], ["R, N, care a plătit, a plecat.", 1], ["R, N, și N au plecat.", 3], ["Cu ajutorul lor, R, N a plătit.", 2], ["Sora mea N a plecat.", 1], ["N, N și N au plecat.", 3], ["R (N) s-a certat cu N.", 2]] } as const;
+    const made = new Map<string, number>();
+    for (let round = 0; round < 3000; round++) {
+      const language = pick(["en", "ro"] as const);
+      const [shape] = pick<readonly [string, number]>(shapes[language]);
+      const names = people[language].map((one) => one).toSorted(() => pick([-1, 1]));
+      let next = 0;
+      const first = names[0]!;
+      const text = shape.replace("R", pick([first, names[2]!])[2]).replace(/N/gu, () => names[next++]![0]).replace(/^\p{Ll}/u, (letter) => letter.toUpperCase());
+      const asked = names.slice(0, next).map(([name, role], at) => [name, detail([name], role, `d${String(at)}`), pick([0, 1])] as const);
+      const result = edited(text, asked, language);
+      made.set(result.ok ? "MADE" : result.problem, (made.get(result.ok ? "MADE" : result.problem) ?? 0) + 1);
+      if (!result.ok) continue;
+      // Who is in a sentence: the people its names and role words stand for. Counted from the words alone, by a list of its own.
+      const whoIn = (of: string): string[] => {
+        const found = names.filter(([name, , role]) => of.includes(name) || of.toLowerCase().includes(role)).map(([name]) => name);
+        return found.toSorted();
+      };
+      const lost = asked.filter(([, , form]) => form === 0);
+      expect(whoIn(result.text), `${text} -> ${result.text}`).toEqual(whoIn(text).filter((name) => !lost.some(([gone]) => gone === name) || !/(?:My sister|Sora mea)/u.test(text)));
+      for (const [, one] of lost) expect(/My sister|Sora mea/u.test(text) || result.text.toLowerCase().includes(people[language].find((person) => person[1] === one.role)![2]), `${text} -> ${result.text}`).toBe(true);
+    }
+    expect(made.get("MADE")).toBeGreaterThan(700);
+    expect(made.get("MAY_NOT_BE_EMPTY")).toBeGreaterThan(300);
+  });
+});
+
+describe("the first word of a sentence", () => {
+  const [en, ro, fr] = [detail(["Ion Popescu"], "LANDLORD"), detail(["Ana Popescu"]), detail(["Ana Pop"])];
+  it.each([
+    ["en", "Did Popescu lie?", en, 1, "Did the landlord lie?"], ["en", "If Popescu pays, stop.", en, 1, "If the landlord pays, stop."], ["en", "It is late. Yesterday Popescu paid.", en, 1, "It is late. Yesterday the landlord paid."],
+    ["en", "“Did Popescu lie?”", en, 1, "“Did the landlord lie?”"], ["ro", "Dacă Popescu pleacă, plătim.", ro, 1, "Dacă chiriașa pleacă, plătim."], ["ro", "Contractul Popescu este vechi.", ro, 2, "Contractul chiriașei este vechi."],
+    ["fr", "Selon Pop, c'est faux.", fr, 1, null], ["en", "In March Popescu paid, in May Popescu stopped.", en, 1, "In March the landlord paid, in May the landlord stopped."], ["en", "She says that last Monday Popescu paid.", en, 1, "She says that last Monday the landlord paid."],
+    // June may be somebody's first name.
+    ["en", "We told June Popescu.", en, 1, "NAMES_NO_DETAIL"]
+  ] as const)("is no first name of somebody's (%s): %s", (language, text, one, form, after) => {
+    expect(became(text, [[one.forms[0]!.split(" ")[1]!, one, form]], language)).toBe(after ?? text.replace("Pop", standInsOf("fr").TENANT![0]!));
+  });
+  it("is one where another text of the page shows it as a name", () => {
+    const page = pageWordsOf(["The minister, Radu Pop, signed it."], "en");
+    const made = editedTextOf("Radu Pop left.", [{ words: "Pop", detail: ANA, form: 1 }], [ANA], "en", page);
+    expect(made).toEqual({ ok: false, problem: "NAMES_NO_DETAIL" });
+    const twoSurnames = detail(["Ana Pop Lunca"]);
+    expect(editedTextOf("Radu Pop-Lunca left.", [{ words: "Lunca", detail: twoSurnames, form: 1 }], [twoSurnames], "en", page).ok).toBe(false);
+  });
+});
+
+describe("a figure that is what the debate says", () => {
+  const NUMBER = detail(["0722 123 456"], "NUMBER");
+  const STREET = detail(["Elm Street"], "ADDRESS");
+  const change = (text: string, words: string, one: CleanDetail, language = "en") => became(text, [[words, { ...one, forms: [...one.forms, words] }, 1]], language);
+  it.each([
+    ["The lease ended on 12.03.2021 and she left.", "12.03.2021", NUMBER, "HOLDS_A_DATE"], ["Ana Pop, 12.03.2021, signed the lease.", "Ana Pop, 12.03.2021", ANA, "HOLDS_A_DATE"], ["In 2019-2021 the rent rose.", "2019-2021", NUMBER, "HOLDS_A_DATE"],
+    ["The council spent 100000 on it.", "100000", NUMBER, "HOLDS_A_NUMBER"], ["Elm Street 5000 euros were paid.", "Elm Street 5000", STREET, "HOLDS_A_NUMBER"], ["On Elm Street 50 euros were paid.", "Elm Street 50", STREET, "HOLDS_AN_AMOUNT"],
+    ["On Elm Street 50 people met.", "Elm Street 50", STREET, "HOLDS_A_NUMBER"], ["On Elm Street 5 of them met.", "Elm Street 5", STREET, "HOLDS_A_NUMBER"], ["He owns 5 Elm Street flats.", "5 Elm Street", STREET, "HOLDS_A_NUMBER"], ["On Elm Street 5 hundred met.", "Elm Street 5", STREET, "HOLDS_A_NUMBER"],
+    ["In Elm Street 5 March was cold.", "Elm Street 5", STREET, "HOLDS_A_DATE"], ["He paid $5 Elm Street prices.", "5 Elm Street", STREET, "HOLDS_AN_AMOUNT"],
+    ["In 2021 Elm Street flooded.", "2021 Elm Street", STREET, "HOLDS_A_DATE"], ["The debt is 100.000 now.", "100", NUMBER, "HOLDS_A_NUMBER"], ["He lives at Elm Street 5-7.", "Elm Street 5", STREET, "HOLDS_A_NUMBER"], ["Call 0722 123 456 7.", "0722 123 456", NUMBER, "HOLDS_A_NUMBER"]
+  ] as const)("stays, and the place is the person's: %s", (text, words, one, code) => { expect(change(text, words, one)).toBe(code); });
+  it.each([
+    ["en", ["12.03.2021", "2021-03-12", "12/3/21", "3/2021", "2019/20", "20210312", "12 March 2021", "March 12, Elm Street", "Ana Pop, born 1984", "Ana Pop, 12.03.1984", "12.03.2021 - 15.04.2022", "Elm Street 10:30", "1999", "Elm Street, 1999"]],
+    ["ro", ["12 martie 2021", "strada Lungă, 12 martie", "CNP 12.03.2021"]], ["de", ["12. März 2021", "Musterstraße, 3. Mai"]], ["uk", ["12 березня 2021", "вулиця Вигадана, 5 травня"]], ["ja", ["2021年3月12日"]]
+  ] as const)("in %s, never a date or a year, a birth date included", (language, spans) => {
+    for (const span of spans) expect([span, ["HOLDS_A_DATE", "HOLDS_OTHER_WORDS"].includes(spanProblem(span, language, new Set(), false) ?? "")]).toEqual([span, true]);
+  });
+  it.each(["100000", "1 000 000", "100.000", "5000000", "1.234.567.890", "612345678", "7", "45", "Ana Pop 71", "Ana Pop, 71, of Teasel Court", "71 of Elm Street", "Elm Street 100000", "Elm Street 61234", "Elm Street 5, 6123456", "Elm Street 5.000", "Elm Street 5,000", "Elm Street 5000", "phone 612 345 000", "account 100000", "Dr. Marrow 14"])("never a sum, a count, an age or a figure code cannot tell: %s", (span) => {
+    expect(["HOLDS_A_NUMBER", "HOLDS_AN_AMOUNT"]).toContain(spanProblem(span, "en", new Set(), false));
+  });
+  it.each(["0722 123 456", "+40 722 123 456", "+1 (555) 010-4477", "(021) 555 01 02", "1990101999999", "phone 612 345 678", "tel. 555 0104", "IBAN XX49 AAAA 1B31 0075 9384 0000", "XX49AAAA1B31007593840000", "AB123456", "14 Larkspur Lane", "Elm Street 5",
+    "Elm Street, 5", "14, Elm Street", "Elm Street 5, flat 12, 400001 Exampleford", "Elm Street no. 2021", "1600 Elm Avenue", "ana.pop1984@mail.example"])("a number a person is known by may go: %s", (span) => { expect(spanProblem(span, "en", new Set(), false)).toBeNull(); });
+  it("a number the text names as somebody's may go without the word that names it", () => {
+    const phone = detail(["612 345 678"], "PHONE");
+    expect(became("Her phone number is 612 345 678 now.", [["612 345 678", phone, 1]])).toBe("Her phone number is a phone number now.");
+    expect(became("Pay into account no. 12345678.", [["12345678", detail(["12345678"], "NUMBER"), 1]])).toBe("Pay into account no. a personal number.");
+    expect(became("The town spent 612 345 678 now.", [["612 345 678", phone, 1]])).toBe("HOLDS_AN_AMOUNT");
+    expect(became("Telefon: 612 345 678.", [["612 345 678", phone, 1]], "ro")).toBe("Telefon: un număr de telefon.");
+  });
+});
+
+describe("what would be left beside a stand-in", () => {
+  const EDNA = detail(["Edna Fairlop"], "PERSON");
+  it.each([
+    ["en", "Was Mayor Edna Fairlop right to close the bridge?", "Edna Fairlop", EDNA, "HOLDS_AN_OFFICE"], ["ro", "A greșit primarul Edna Fairlop?", "Edna Fairlop", EDNA, "HOLDS_AN_OFFICE"], ["de", "Hat Bürgermeisterin Edna Fairlop recht?", "Edna Fairlop", EDNA, "HOLDS_AN_OFFICE"],
+    ["en", "Then Mrs Ana Pop left.", "Ana Pop", ANA, "TITLE_LEFT"], ["en", "Then Dr. Ana Pop left.", "Ana Pop", ANA, "TITLE_LEFT"], ["ro", "Apoi doamna Ana Pop a plecat.", "Ana Pop", ANA, "TITLE_LEFT"], ["ro", "Contractul doamnei Pop este vechi.", "Pop", ANA, "TITLE_LEFT"], ["de", "Dann ging Frau Ana Pop.", "Ana Pop", ANA, "TITLE_LEFT"],
+    ["en", "We saw the Ana Pop of old.", "Ana Pop", ANA, "TWO_ARTICLES"], ["de", "Das Haus der Ana Pop ist alt.", "Ana Pop", ANA, "TWO_ARTICLES"],
+    ["en", "Her tenant Ana Pop kept it.", "Ana Pop", ANA, "ROLE_TWICE"], ["en", "Her tenant, Ana Pop, who left, kept it.", "Ana Pop", ANA, "ROLE_TWICE"], ["en", "Ana Pop, the tenant, kept it.", "Ana Pop", ANA, "ROLE_TWICE"], ["ro", "Chiriașa Ana Pop a plecat.", "Ana Pop", ANA, "ROLE_TWICE"], ["en", "The other tenant and Ana Pop left.", "Ana Pop", ANA, "ROLE_TWICE"], ["en", "Then Ana Pop and the tenant left.", "Ana Pop", ANA, "ROLE_TWICE"]
+  ] as const)("in %s: %s", (language, text, words, one, code) => { expect(became(text, [[words, one, 1]], language)).toBe(code); });
+  it("a body, a verb and a wife are neither an office nor a title", () => {
+    expect(became("She told the court Ana Pop lied.", [["Ana Pop", ANA, 1]])).toBe("She told the court the tenant lied.");
+    expect(became("Then I miss Ana Pop.", [["Ana Pop", ANA, 1]])).toBe("Then I miss the tenant.");
+    expect(became("Dann kam meine Frau Ana Pop.", [["Ana Pop", ANA, 1]], "de")).toBe("Dann kam meine Frau die Mieterin.");
+    expect(became("Then Mrs Ana Pop left.", [["Mrs Ana Pop", ANA, 1]])).toBe("Then the tenant left.");
   });
 });
 
@@ -80,7 +209,7 @@ describe("what an AI could try", () => {
     ["words that are no detail", "The landlord cheated Ana Pop.", [["landlord", ANA, 1]], "HOLDS_OTHER_WORDS"],
     ["a name that is no detail", "Edna Fairlop met Ana Pop.", [["Edna Fairlop", ANA, 1]], "NAMES_NO_DETAIL"],
     ["a surname beside another first name", "Then Radu Pop left.", [["Pop", ANA, 1]], "NAMES_NO_DETAIL"],
-    ["the same at the start of the text", "Radu Pop left.", [["Pop", ANA, 1]], "ANOTHER_DETAIL"],
+    ["a surname of two words beside another first name", "Then Radu Pop-Lunca left.", [["Lunca", detail(["Ana Lunca"]), 1]], "NAMES_NO_DETAIL"],
     ["a claim with the name", "Ana Pop, who lied to us, wants the deposit.", [["Ana Pop, who lied to us", ANA, 1]], "HOLDS_OTHER_WORDS"],
     ["an act with the name", "Ana Pop stole the money.", [["Ana Pop stole", ANA, 1]], "HOLDS_OTHER_WORDS"],
     ["a form that is not in the list", "Ana Pop left.", [["Ana Pop", ANA, 9]], "NO_SUCH_FORM"],
@@ -123,7 +252,7 @@ describe("what a detail may hold", () => {
   });
   it.each([
     ["Ana Pop, who never paid", "HOLDS_A_NEGATION"], ["Ana Pop who lied", "HOLDS_OTHER_WORDS"], ["Ana Pop in court", "HOLDS_OTHER_WORDS"], ["Ana Pop stole@night", "HOLDS_OTHER_WORDS"], ["flat near deposit bakery", "HOLDS_OTHER_WORDS"], ["Deposit", "HOLDS_OTHER_WORDS"],
-    ["Ana Pop 1,200 euros", "HOLDS_AN_AMOUNT"], ["Ana Pop EUR 5,000", "HOLDS_AN_AMOUNT"], ["Ana Pop 40%", "HOLDS_OTHER_SIGNS"], ["Ana Pop 40 percent", "HOLDS_AN_AMOUNT"], ["Ana Pop 2 years", "HOLDS_A_NUMBER"], ["Ana Pop three", "HOLDS_A_NUMBER"], ["Ana Pop 2019", "HOLDS_A_NUMBER"],
+    ["Ana Pop 1,200 euros", "HOLDS_AN_AMOUNT"], ["Ana Pop EUR 5,000", "HOLDS_AN_AMOUNT"], ["Ana Pop 40%", "HOLDS_OTHER_SIGNS"], ["Ana Pop 40 percent", "HOLDS_AN_AMOUNT"], ["Ana Pop 2 years", "HOLDS_A_NUMBER"], ["Ana Pop three", "HOLDS_A_NUMBER"], ["Ana Pop 2019", "HOLDS_A_DATE"], ["Ana Pop Guilty", "HOLDS_OTHER_WORDS"], ["ANA POP LIED", "HOLDS_OTHER_WORDS"],
     ["Mayor Edna Fairlop", "HOLDS_AN_OFFICE"], ["Ana Pop!", "HOLDS_OTHER_SIGNS"], ["Ana Pop 🤥", "HOLDS_OTHER_SIGNS"], ["Ana < Pop", "HOLDS_OTHER_SIGNS"], ["“Ana Pop", "HOLDS_OTHER_SIGNS"], [", Ana Pop", "HOLDS_OTHER_SIGNS"],
     ["Ana Pop.", "HOLDS_OTHER_SIGNS"], ["Ana Pop. Eva Lup", "OVER_A_SENTENCE"], ["at Ana Pop", "HOLDS_OTHER_WORDS"], ["Ana Pop at", "HOLDS_OTHER_WORDS"], ["the", "NO_NAME_IN_IT"], ["...", "NO_NAME_IN_IT"],
     ["Ana Eva Dan Ion Ada Ida Una", "HOLDS_OTHER_WORDS"], [`Ana ${"P".repeat(CLEAN_LIMITS.formMaxChars)}`, "TOO_LONG"]
@@ -144,6 +273,16 @@ describe("what a detail may hold", () => {
   });
 });
 
+/** Each language's stand-ins, as a hash of every role and form in order. Read the whole list of a language before its line here is changed. */
+const READ_STAND_INS: Readonly<Record<string, string>> = {
+  en: "c0f79beba2598e23", ro: "1b8b93d2fb27869c", de: "058baa7676ee82c9", fr: "0d8d944af71964ed", es: "3e9f31e524fbfae4", it: "ee4e3ac29c810cce",
+  pt: "30c7ac87dbc5e80a", nl: "b70f3fec806b0148", sv: "53d6b0480be4db09", da: "453db4db05c4af0a", uk: "e08a2faf4f558910", ru: "b9f0bc25e8257b06",
+  pl: "516df1bba2dbd04a", id: "79adb0ecb3ad3a34", vi: "8ebc0808c0a803e6", zh: "84baa354952aa83e", ja: "3d9f7074c161ddea", ko: "124f752e042b061c",
+  tr: "faefca92ab48ce9f", bg: "91be0c502686ceea", el: "c18e7cf48de5334b", cs: "9c2c0e038991f47b", sk: "805de322b5b79187", hr: "f8c7b68eec94813c",
+  sl: "9ef5b60bf31b5c32", hu: "c43eed1e2ec3724f", lt: "23143a353e5d74f4", lv: "295da637b3bb1801", et: "392aa29ee6b8ffef", fi: "a0696d2e9f0cd25b",
+  ga: "2945ae667343bf14", mt: "7dce910535760cbb", ar: "dcdbc437809084fb", he: "ac0d3ada480c4f99", hi: "1f53ca35157a5e2d"
+};
+
 describe("the stand-ins", () => {
   const site = readdirSync(new URL("../../apps/ui/messages", import.meta.url)).filter((name) => /^[a-z]{2}(?:-|$)/u.test(name));
   it("exist for every language of the site, with a person and another person in each", () => {
@@ -155,6 +294,12 @@ describe("the stand-ins", () => {
     const thin = new Set<string>(THIN_STAND_INS);
     for (const language of ["en", "ro", "de", "fr", "es", "it", "pt", "nl", "sv", "da"]) expect(rolesOf(language), language).toBe(STAND_IN_ROLES.length);
     for (const language of STAND_IN_LANGUAGES) expect(rolesOf(language) >= 18, language).toBe(!thin.has(language));
+  });
+  it("are the lists that were read by a person: a word that changes in one shows here", () => {
+    const hash = (value: unknown): string => createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 16);
+    expect(Object.fromEntries(STAND_IN_LANGUAGES.map((language) => [language, hash(standInsOf(language))]))).toEqual(READ_STAND_INS);
+    // What a detail may hold, and which words say who somebody is.
+    expect(hash([ADDRESS_WORDS, STREET_WORDS, CONTACT_WORDS, TITLE_WORDS, ARTICLES, PLACE_LINKS, KIN_WORDS, POSSESSIVES, AND_OR_WORDS, QUESTION_OPENERS, OFFICE_HOLDERS])).toBe("4cea36200943f4bb");
   });
   it("are plain words: no figure, no mark, no not, no number, no office, and no two roles alike", () => {
     for (const language of STAND_IN_LANGUAGES) {
@@ -294,6 +439,20 @@ describe("the details of several answers", () => {
     expect(joinedDetails(known, detail(["Eva Lup"]), "en")).toEqual({ ok: false, problem: "ROLE_SHARED" });
     expect(joinedDetails(known, detail(["Eva Lup"], "NEIGHBOUR"), "en")).toMatchObject({ ok: true, id: "d2" });
     expect(joinedDetails([detail(["Elm Street"], "STREET")], detail(["Oak Street"], "STREET"), "en")).toMatchObject({ ok: true, id: "d2" });
+  });
+  it("a role of another kind than the words is refused", () => {
+    for (const [forms, role] of [[["14 Elm Street"], "TENANT"], [["Elm Street"], "PERSON"], [["0722 123 456"], "TENANT"], [["ana.pop@mail.example"], "TENANT"], [["Ana Pop"], "PHONE"], [["Ana Pop"], "NUMBER"], [["Ana Pop"], "EMAIL"]] as const) {
+      expect(joinedDetails([], detail(forms, role), "en"), `${forms[0]} ${role}`).toEqual({ ok: false, problem: "ROLE_OF_ANOTHER_KIND" });
+    }
+    for (const [forms, role] of [[["Ana Pop of 14 Elm Street"], "TENANT"], [["Ana Pop", "ana.pop@mail.example"], "TENANT"], [["Dr. Helen Marrow of Quill Street"], "DOCTOR"], [["Exampleford"], "TOWN"], [["ana pop"], "TENANT"]] as const) {
+      expect(joinedDetails([], detail(forms, role), "en").ok, `${forms[0]} ${role}`).toBe(true);
+    }
+  });
+  it("in German, where every noun has a capital, a form that holds the name and more is none", () => {
+    // Also where the AI lists the longer words as a form.
+    for (const [words, after] of [["Ana Pop Betrug", "HOLDS_OTHER_WORDS"], ["Diebstahl der Ana Pop", "HOLDS_OTHER_WORDS"], ["Frau Ana Pop", "Man kennt die Mieterin gut."], ["Ana Pop, Musterstraße 5", "Man kennt die Mieterin gut."]] as const) {
+      expect(became(`Man kennt ${words} gut.`, [[words, detail(["Ana Pop", words]), 1]], "de"), words).toBe(after);
+    }
   });
   it("the forms of a whole debate have a limit", () => {
     const full = detail(Array.from({ length: CLEAN_LIMITS.formsInAllMax }, (_, at) => `Ana Pop${"abcdefghij"[at % 10]!}${"klmnopqr"[Math.floor(at / 10)]!}`));

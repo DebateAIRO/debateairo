@@ -36,12 +36,18 @@ describe("the check is asked in words for what code cannot tell", () => {
   });
   it.each([
     ["a claim gone with a name", /CLAIM_GONE: did something the debate says go together with a name: an act, an accusation, an opinion, a condition, a date or time of something that happened, an amount, a "not"\?/u],
+    ["a claim that has a capital, as every noun has in German", /look like a name because they have capitals, as every noun has in German: "Lena Musterlich Betrug an der Bank ist bekannt" that became "Die Mieterin an der Bank ist bekannt" lost the accusation of fraud/u],
+    ["a part of a name that is left", /a part of a name left beside the words that now stand there, such as a first name, a title or initials/u],
+    ["a person lost", /how many people it is about/u],
     ["a stand-in that judges or is wrong", /WRONG_STAND_IN: does a word that now stands for somebody judge them, or give them a role or a relation the texts do not support/u],
     ["too much gone", /TOO_MUCH_GONE: did more go than the words that identify a private person\?/u],
     ["a person still recognisable", /Could a reader still recognise the private person from what remains/u],
     ["a question that asks nothing any more", /a question that no longer asks anything worth reading/u],
     ["a whole text taken out", /Judge also each entry of taken_out: a whole text that would no longer be on the page, with its words and the texts that stood around it/u]
   ])("%s", (_what, words) => { expect(CLEAN_CHECK_INSTRUCTION).toMatch(words); });
+  it("the proposer is told what no detail may hold, and where nothing may stand", () => {
+    for (const words of ["a date or a year (a birth date too), an amount, a count, an age, a public office", "a title in front of it", "nor in a list", "never the same word twice"]) expect(CLEAN_PROPOSE_INSTRUCTION).toContain(words);
+  });
   it("is never told that a detail gone is no different claim", () => { expect(CLEAN_CHECK_INSTRUCTION).not.toMatch(/not a different claim/u); });
 });
 

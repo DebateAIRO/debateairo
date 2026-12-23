@@ -5,6 +5,7 @@
 import { detailHitsOf, digCheckCallValue, standInsOf, type CleanAi, type CleanDetail } from "@debateai/judgement";
 import { readPromptFrame, type PromptPacket } from "@debateai/providers";
 import type { InventedDebate } from "./invented.js";
+import { SCENES } from "./pairs.js";
 
 export type StandInAnswers = InventedDebate["stand_in"];
 type Shown = Readonly<{ ref: string; text?: string }> & Readonly<Record<string, unknown>>;
@@ -53,3 +54,16 @@ export function standInReply(answers: StandInAnswers, packet: PromptPacket, lang
 /** An AI that answers from an invented debate. `company`: a made-up company's name. */
 export const standInAi = (company: string, answers: StandInAnswers, language: string): CleanAi => Object.freeze({ company,
   send: (packet: PromptPacket) => Promise.resolve({ ok: true as const, text: JSON.stringify({ call: digCheckCallValue(packet), ...standInReply(answers, packet, language) }) }) });
+
+/** What the prepared pairs expect of the check, as its answer to a call: it finds a pair by its words before. */
+export function standInPairsReply(packet: PromptPacket): Readonly<Record<string, unknown>> {
+  const material = materialOf(packet);
+  const pairs = SCENES.flatMap((scene) => scene.pairs);
+  const problems = [...(material.would_be_public as readonly Shown[]), ...(material.taken_out as readonly Shown[])].flatMap((shown) => {
+    const pair = pairs.find((one) => one.was === (shown.was ?? shown.words));
+    return pair?.bad === undefined ? [] : [{ ref: shown.ref, why: pair.bad.whys[0]! }];
+  });
+  return { verdict: problems.length === 0 ? "ALLOWED" : "NOT_ALLOWED", problems };
+}
+export const standInPairsAi = (company: string): CleanAi => Object.freeze({ company,
+  send: (packet: PromptPacket) => Promise.resolve({ ok: true as const, text: JSON.stringify({ call: digCheckCallValue(packet), ...standInPairsReply(packet) }) }) });

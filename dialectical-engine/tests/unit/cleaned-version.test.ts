@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  CLEAN_CALLS, CLEAN_LIMITS, askCleanCall, cleanAisFor, digCheckCallValue, nextCleanStep, prepareCleanedVersion, type CleanAi, type CleanAnswer, type CleanInput, type CleanPlace, type CleanSend, type CleanedVersion
+  CLEAN_CALLS, CLEAN_LIMITS, askCleanCall, cleanAisFor, digCheckCallValue, nextCleanStep, prepareCleanedVersion, standInsOf, type CleanAi, type CleanAnswer, type CleanInput, type CleanPlace, type CleanSend, type CleanedVersion
 } from "@debateai/judgement";
 import type { PromptPacket } from "@debateai/providers";
 import { cleanInputOf, inventedDebate, inventedIds, type InventedDebate } from "../../tools/clean-trial/invented.js";
@@ -231,6 +231,7 @@ describe("text that may be illegal", () => {
 });
 
 describe("READY", () => {
+  const READY_FLOOR = 0.99;
   /** Three private people, and a public one who shares a surname with the first. */
   const PEOPLE = [["Ana Popescu", "TENANT"], ["Ion Dunmere", "LANDLORD"], ["Eva Lupescu", "NEIGHBOUR"]] as const;
   const [FULL, SURNAME] = [PEOPLE.map(([name]) => name), PEOPLE.map(([name]) => name.split(" ")[1]!)];
@@ -294,9 +295,49 @@ describe("READY", () => {
     expect(late).toBeGreaterThan(5);
     expect(outcomes.get("INCOMPLETE") ?? 0).toBeGreaterThan(50);
   }, 300_000);
+  /**
+   * What a proposer and a check without a mistake reach. Debates about one, two or three people, where three sentences in ten open with a
+   * common word right before the surname: code must not take that word for somebody's first name and send the debate back to the person.
+   */
+  it.each([
+    ["en", ["Did SUR lie?", "If SUR pays, stop.", "Yesterday SUR paid.", "Should SUR return the deposit?", "According to him SUR left.", "Perhaps SUR will settle.", "Because SUR waited, the claim is late."], ["the tenant", "the landlord", "the neighbour"], "Mostly it depends on the lease."],
+    ["ro", ["Dacă SUR pleacă, plătim.", "Ieri SUR a plătit.", "Poate SUR are dreptate.", "Când SUR a semnat, era târziu.", "Oare SUR a mințit?", "Atunci SUR a spus nu."], ["chiriașa", "proprietarul", "vecina"], "Totul depinde de contract."]
+  ] as const)("almost every debate of a faultless proposer and check ends READY, in %s", async (language, openings, stand, plain) => {
+    const plainly = language === "en" ? ["Then NAME kept the deposit of 300 euros.", "I met NAME on 4 March, and SUR agreed.", "The lease was signed by NAME in 2021.", "We know that SUR paid."] : ["Apoi NAME a păstrat garanția de 300 de euro.", "Pe 4 martie a venit NAME, iar SUR a fost de acord.", "Se știe că SUR a plătit."];
+    const shares: number[] = [];
+    for (const count of [1, 2, 3]) {
+      let [ready, debates] = [0, 0];
+      for (let round = 0; round < 300; round++) {
+        const line = (): string => { const who = pick(count); const form = pick(10); return (form < 3 ? openings[pick(openings.length)]! : form < 8 ? plainly[pick(plainly.length)]! : plain).replace("NAME", FULL[who]!).replace("SUR", SURNAME[who]!); };
+        const debate = base({ language, question: line(), summary: [line(), line()], objections: [line()], would_change: line(), points: Array.from({ length: 4 }, () => ({ text: line(), review: [line()], sources: [] })),
+          story: { headline: plain, summary: line(), line: line(), change: line() }, refused: [{ kind: "QUESTION", refused_for: ["PERSONAL"] }, { kind: "ARGUMENTS", refused_for: ["PERSONAL"] }] });
+        const faultless = (packet: PromptPacket): Readonly<Record<string, unknown>> => {
+          const known = materialOf(packet).known as readonly { id: string; role: string }[];
+          const idOf = (role: string): string => known.find((one) => one.role === role)?.id ?? role;
+          const texts = textsOf(packet);
+          const here = PEOPLE.slice(0, count).filter((_, who) => texts.some(({ text }) => text.includes(SURNAME[who]!)));
+          const replacements = texts.flatMap(({ ref, text }) => {
+            const edits = PEOPLE.slice(0, count).flatMap(([name, role], who) => [name, SURNAME[who]!].filter((words, at_) => (at_ === 0 ? text : text.replaceAll(name, "")).includes(words))
+              .map((words) => ({ words, detail: idOf(role), form: (standInsOf(language)[role] ?? []).indexOf(stand[who]!) + 1 })));
+            return edits.length === 0 ? [] : [{ ref, edits }];
+          });
+          if (replacements.length === 0) return { outcome: "NOTHING_TO_CHANGE", ...NOTHING };
+          return cleaned({ details: here.map(([name, role]) => ({ id: idOf(role), reason: "PRIVATE_PERSON", role, forms: [name, name.split(" ")[1]!].filter((form) => texts.some(({ text }) => text.includes(form))) })), replacements });
+        };
+        const { version } = await done(debate, [answering("one", faultless), answering("two", () => ALLOWED)]);
+        // No name in the two refused kinds: there was nothing to clean.
+        if (version.outcome === "NOTHING_TO_CHANGE") continue;
+        debates++;
+        if (version.outcome === "READY") ready++;
+        for (const place of version.places) if (place.action === "REWRITTEN") for (const surname of SURNAME) expect(place.after).not.toContain(surname);
+      }
+      shares.push(ready / debates);
+    }
+    for (const share of shares) expect(share, shares.join(" ")).toBeGreaterThanOrEqual(READY_FLOOR);
+  }, 300_000);
   it("a name found only after the first check is looked for everywhere, and the maybe it leaves is read", async () => {
     const debate = base({ question: "May a landlord keep the deposit?", refused: [{ kind: "QUESTION", refused_for: ["PERSONAL"] }, { kind: "ARGUMENTS", refused_for: ["PERSONAL"] }],
-      points: [{ text: "Her landlord Ion Dunmere kept the deposit.", review: [], sources: [] }], story: { headline: "Ask first", summary: "Dunmere has a bad name in the street.", line: "The minister, Radu Dunmere, wrote the law.", change: "Proof would change it." } });
+      points: [{ text: "Then Ion Dunmere kept the deposit.", review: [], sources: [] }], story: { headline: "Ask first", summary: "Dunmere has a bad name in the street.", line: "The minister, Radu Dunmere, wrote the law.", change: "Proof would change it." } });
     const landlord = { id: "l", reason: "PRIVATE_PERSON", role: "LANDLORD", forms: ["Ion Dunmere"] };
     let asked = 0;
     const one = answering("one", (packet) => {
