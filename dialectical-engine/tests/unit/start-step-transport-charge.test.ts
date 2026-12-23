@@ -262,7 +262,7 @@ describe("the preview transport", () => {
     }
   });
 
-  it("nine calls of a person's own to a vendor out of reach, each sent again a minute later: the gate counts four and never the fifth, and nothing is charged", async () => {
+  it("nine calls of a person's own to a vendor out of reach, each sent again a minute later: the gate counts three and keeps its last try, and nothing is charged", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     try {
       let count = 0;
@@ -275,11 +275,11 @@ describe("the preview transport", () => {
         seamFor: (kind, target) => money.book.seamFor({ ownerRef: OWNER, funding: null, kind, target }) });
       const outcomes = Promise.all(Array.from({ length: 9 }, (_, at) => caller.call(request(`START:list:${String(at + 1)}`, at % 2 === 0 ? GLM : QWEN, "Z.AI"))));
       await vi.advanceTimersByTimeAsync(5_000);
-      // The five the guard did not let through ended then, as with a gate that is shut; the four that were sent wait for their minute.
-      expect([count, ends.length]).toEqual([4, 5]);
+      // The six the guard did not let through ended then, as with a gate that is shut; the three that were sent wait for their minute.
+      expect([count, ends.length]).toEqual([3, 6]);
       await vi.advanceTimersByTimeAsync(120_000);
       expect((await outcomes).map((one) => one.kind)).toEqual(Array.from({ length: 9 }, () => "FAILED"));
-      expect([count, money.entries.length]).toEqual([4, 0]);
+      expect([count, money.entries.length]).toEqual([3, 0]);
     } finally {
       vi.useRealTimers();
     }
