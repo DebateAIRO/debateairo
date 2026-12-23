@@ -88,8 +88,15 @@ function emit(): void {
   for (const listener of [...listeners]) listener();
 }
 
-/** A public dig that started (the send's answer). Kept for this visit only. */
-export function rememberPublicDig(dig: PublicDigStarted): void {
+/** Another number each time started digs were forgotten: a dig sent before that is not remembered when its answer comes. */
+let round = 0;
+export function publicDigRound(): number {
+  return round;
+}
+
+/** A public dig that started (the send's answer). Kept for this visit only. `sentIn`: the round it was sent in. */
+export function rememberPublicDig(dig: PublicDigStarted, sentIn = round): void {
+  if (sentIn !== round) return;
   started = Object.freeze([...started.filter((known) => known.childRunId !== dig.childRunId), Object.freeze({ ...dig })]);
   emit();
 }
@@ -119,7 +126,15 @@ export function usePublicDigsOnPage(publicRef: string): readonly PublicDigStarte
 
 /** Forgets this visit's started digs: somebody else is on the page now. */
 export function resetPublicDigs(): void {
+  round += 1;
   started = EMPTY;
+  emit();
+}
+
+/** The debate left its page: the digs started on it are forgotten, with what they say of it. */
+export function forgetPublicDigsOf(publicRef: string): void {
+  round += 1;
+  started = Object.freeze(started.filter((dig) => dig.publicRef !== publicRef));
   emit();
 }
 

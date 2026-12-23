@@ -97,6 +97,8 @@ function digShareKey(entry: DigUndoEntry): string {
  */
 export function digNoteLabel(entry: DigUndoEntry, catalog: MessageCatalog, locale: string,
   several?: Readonly<{ more: number; percent: number | null }>): ReactNode {
+  // Its debate left the page: nothing of it is named.
+  if (entry.debateGone === true) return null;
   const { target, mode } = entry.dig;
   const more = several?.more ?? digTargetQuestions(target).length - 1;
   const percent = several === undefined ? entry.sharePercent : several.percent;

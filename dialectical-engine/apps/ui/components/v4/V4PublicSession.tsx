@@ -4,8 +4,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { V4Header } from "@/components/v4/V4Header";
 import { validateSession } from "@/lib/contractClient";
 import type { MessageCatalog } from "@/lib/i18n/translate";
-import type { DigTypedWords } from "@/lib/v4/digUndo";
-import { usePageSession, type PageSession } from "@/lib/v4/usePageSession";
+import { usePageSession, type PageSession, type PageSessionHost } from "@/lib/v4/usePageSession";
 
 /*
  * public-f13 (owner screen review, 3 Nov): one sign-in check for the whole public page. The page reads the session once,
@@ -31,11 +30,10 @@ function useSessionRead(readSession: () => Promise<unknown>, skip: boolean): boo
 
 const nothingKept = (): void => undefined;
 
-/** `wordsLost`: takes what the person had typed in the parts that go when they sign out. */
-export function V4PublicSessionProvider({ children, readSession = validateSession, follow = false, wordsLost = nothingKept }: Readonly<{
-  children: ReactNode; readSession?: () => Promise<unknown>; follow?: boolean; wordsLost?: (words: readonly DigTypedWords[]) => void;
-}>) {
-  const { session, look } = usePageSession(readSession, follow, wordsLost);
+export function V4PublicSessionProvider({ children, readSession = validateSession, follow = false, ...host }: Readonly<{
+  children: ReactNode; readSession?: () => Promise<unknown>; follow?: boolean;
+}> & PageSessionHost) {
+  const { session, look } = usePageSession(readSession, follow, host);
   return <PublicSessionContext.Provider value={useMemo(() => ({ ...session, look }), [session, look])}>{children}</PublicSessionContext.Provider>;
 }
 

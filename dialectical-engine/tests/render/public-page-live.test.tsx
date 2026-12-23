@@ -20,6 +20,8 @@ const lane = vi.hoisted(() => ({
   readSession: vi.fn(),
   readOwnPublicDebate: vi.fn(),
   submit: vi.fn(),
+  /** Whether a debate comes back by itself after its review. */
+  comesBack: false,
   /** Every read made with the person's session, by name. */
   own: [] as string[]
 }));
@@ -41,16 +43,18 @@ const client = vi.hoisted(() => {
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("@/components/support/SupportWidget", () => ({ SupportWidget: () => null }));
 vi.mock("@/lib/contractClient", async (original) => ({ ...await original<Record<string, unknown>>(), contractClient: client, validateSession: () => client.readSession() }));
+vi.mock("@/lib/v4/afterReview", () => ({ get COMES_BACK_BY_ITSELF() { return lane.comesBack; } }));
 vi.mock("@/lib/v4/useV4Ask", () => ({
-  useV4Ask: () => ({ planTier: "premium", room: null, submit: (...args: unknown[]) => lane.submit(...args), submitting: false, dialogs: null,
+  useV4Ask: () => ({ planTier: "premium", room: null, submit: (...args: unknown[]) => lane.submit(...args), submitting: false, dialogs: "A dialog about the path.",
     flagsCrisis: () => false, ensureConsent: async () => true, offerCrisisHelp: () => false })
 }));
 
 import { PublicDebatePageClient } from "../../apps/ui/app/public/debate/[id]/PublicDebatePageClient.js";
 import { announceSessionChange, installSessionChangeReceiver } from "../../apps/ui/components/support/sessionChange.js";
 import { HIDDEN_CLOSE_MS, LINGER_MS, LOOK_EVERY_MS, RETURN_LONGEST_MS, SETTLE_MS, SILENT_DEAD_MS, TELL_GAP_MS } from "../../apps/ui/lib/v4/liveLine.js";
-import { readDigUndo, resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
-import { rememberPublicDig, resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
+import { addDig, addRefusedDig, DIG_UNDO_MS, readDigUndo, resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
+import { publicDigRound, rememberPublicDig, resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
+import * as readingPlace from "../../apps/ui/lib/v4/readingPlace.js";
 import { STILL_HERE_MS } from "../../apps/ui/lib/v4/useOncePersonActs.js";
 import { PUBLIC_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 
@@ -109,6 +113,21 @@ async function openBox(): Promise<void> {
   await click(host.querySelector(`[data-row="${PATH}"], [data-row^="${PATH}@"]`));
   await click(host.querySelector("[data-public-panel] [data-public-dig-open]"));
 }
+const card = (): Element | null => host.querySelector(`[data-row="${PATH}"], [data-row^="${PATH}@"]`);
+const startDig = async (): Promise<void> => { await click(host.querySelector("[data-public-dig] .cta")); };
+/** All that can be read on the page: its text, what its notes read out, and what stands in its fields. */
+const onScreen = (): string => [document.body.textContent, ...[...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")].map((field) => field.value)].join("\n");
+/** The path's own line, as every part of the page is given it. */
+const LINE = "Free fares for everyone: partly held";
+const withLine = (line: string): PublicDebate => JSON.parse(JSON.stringify(page(NEW)).replaceAll(LINE, line)) as PublicDebate;
+const leaves = async (why: "UNDER_REVIEW" | "NOT_PUBLIC" = "UNDER_REVIEW"): Promise<void> => {
+  lane.readPublicDebate.mockImplementation(async () => { throw why === "UNDER_REVIEW" ? gone(410, "DEBATE_UNDER_REVIEW") : gone(404, "DEBATE_NOT_FOUND"); });
+  server.change("PAGE", PUBLIC_REF);
+  await flush();
+  await pass(TELL_GAP_MS);
+};
+const ownDig = (first: string) => ({ childRunId: "r-1", publicRef: PUBLIC_REF, pathRef: "p-fares", digRef: null, startedAt: new Date().toISOString(), notJoined: false,
+  before: LINE, first, firstIsAi: false } as const);
 const see = async (state: DocumentVisibilityState): Promise<void> => {
   visibility = state;
   await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
@@ -136,6 +155,7 @@ beforeEach(() => {
   lane.readPublicDebate.mockReset().mockImplementation(async () => structuredClone(serverHolds));
   lane.readOwnPublicDebate.mockReset().mockImplementation(async () => ({ run_id: null }));
   lane.submit.mockReset();
+  lane.comesBack = false;
   signOutElsewhere();
   vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
   vi.spyOn(document, "cookie", "get").mockImplementation(() => cookie);
@@ -222,7 +242,6 @@ describe("under a person who writes", () => {
 
   it("a place opened twice before: the change later does not take the cursor out of their words", async () => {
     await mount();
-    const card = (): Element | null => host.querySelector(`[data-row="${PATH}"], [data-row^="${PATH}@"]`);
     await click(card());
     await openBox();
     await write(view(), TYPED);
@@ -246,6 +265,89 @@ describe("under a person who writes", () => {
     expect(line()).toBeNull();
     expect(view().value).toBe(TYPED);
     expect(document.activeElement).toBe(view());
+  });
+
+  it.each([
+    ["the keyboard, past other buttons", (button: HTMLElement) => { host.querySelector<HTMLElement>("[data-public-report]")!.focus(); button.focus(); }],
+    ["a press that gives the button no focus", () => { (document.activeElement as HTMLElement).blur(); }]
+  ])("\"Show now\" by %s: the cursor goes back to the text field", async (_how, reach) => {
+    await mount();
+    await openBox();
+    await write(view(), TYPED);
+    view().focus();
+    await changed();
+    const button = line()!.querySelector<HTMLButtonElement>("[data-page-show-now]")!;
+    act(() => reach(button));
+    await click(button);
+    expect(title()).toBe(NEW);
+    expect(document.activeElement).toBe(view());
+  });
+
+  it("\"Show now\" with the cursor in no field: it goes to the one that holds their words", async () => {
+    await mount();
+    await openBox();
+    await write(view(), TYPED);
+    view().focus();
+    act(() => view().blur());
+    await changed();
+    await click(line()!.querySelector("[data-page-show-now]"));
+    expect(document.activeElement).toBe(view());
+  });
+
+  it("the reading place is kept as news is drawn, and not touched when nothing is", async () => {
+    signOutElsewhere();
+    const scrolled = vi.spyOn(window, "scrollBy").mockImplementation(() => undefined);
+    const rects = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const top = this.tagName === "H1" && this.textContent === NEW ? 140 : 100;
+      return { x: 0, y: top, top, left: 0, right: 300, bottom: top + 20, width: 300, height: 20, toJSON: () => ({}) } as DOMRect;
+    });
+    await mount();
+    const kept = vi.spyOn(readingPlace, "keepReadingPlace");
+    await changed();
+    expect(title()).toBe(NEW);
+    expect(kept).toHaveBeenCalledOnce();
+    rects.mockRestore();
+    scrolled.mockRestore();
+  });
+
+  it("text they selected on the page holds the new version until it is let go", async () => {
+    await mount();
+    const selects = (inside: Element): void => {
+      const range = document.createRange();
+      range.selectNodeContents(inside);
+      document.getSelection()!.removeAllRanges();
+      document.getSelection()!.addRange(range);
+    };
+    act(() => selects(host.querySelector("h1")!));
+    await changed();
+    expect(title()).not.toBe(NEW);
+    act(() => { document.getSelection()!.removeAllRanges(); document.dispatchEvent(new Event("selectionchange")); });
+    await pass(1);
+    expect(title()).toBe(NEW);
+  });
+
+  it("a refused press that finds a new version, held by words elsewhere on the page, says so on the same line", async () => {
+    await mount();
+    await openBox();
+    await write(view(), TYPED);
+    await click(host.querySelector("[data-public-report]"));
+    await write(host.querySelector<HTMLTextAreaElement>("textarea[name=claim]")!, "This is wrong.");
+    lane.submit.mockImplementation(async () => ({ kind: "REFUSED", message: "No.", pageChanged: { cause: "PUBLIC_DIG_POINT_CHANGED" } }));
+    serverHolds = page(NEW);
+    await startDig();
+    await pass(DIG_UNDO_MS + 1);
+    expect(title()).not.toBe(NEW);
+    expect(line()).not.toBeNull();
+  });
+
+  it("the site's note of a dig stands beside the line, its Undo in reach", async () => {
+    await mount();
+    await openBox();
+    await write(view(), TYPED);
+    await startDig();
+    await changed();
+    expect(line()).not.toBeNull();
+    expect(host.querySelector(".pd-notes .m4Undo")!.textContent).toContain(V4["v4.dig.undo"]);
   });
 
   it("\"Show now\" when their place is no longer in the debate: the words are on the page to copy", async () => {
@@ -272,6 +374,213 @@ describe("under a person who writes", () => {
     expect(title()).toBe(NEW);
     await click(host.querySelector("[data-public-report]"));
     expect(host.querySelector<HTMLTextAreaElement>("textarea[name=claim]")!.value).toBe("This is wrong.");
+  });
+});
+
+describe("words in a box whose dig was refused once", () => {
+  beforeEach(async () => {
+    signIn("a", "ana");
+    lane.submit.mockImplementation(async () => ({ kind: "REFUSED", message: "No.", pageChanged: { cause: "PUBLIC_DIG_POINT_CHANGED" } }));
+    await mount();
+    await openBox();
+    await write(view(), TYPED);
+    await startDig();
+    await pass(DIG_UNDO_MS + 1);
+    expect(lane.submit).toHaveBeenCalledOnce();
+    // The box says why, and still has them.
+    expect(box()!.querySelector(".err, [role=alert]")).not.toBeNull();
+    expect(view().value).toBe(TYPED);
+    expect(kept()).toEqual([]);
+  });
+
+  it("a sign-out then takes the box away: they are on the page to copy", async () => {
+    signOutElsewhere();
+    await see("visible");
+    expect(box()).toBeNull();
+    expect(kept()).toEqual([TYPED]);
+  });
+
+  it("\"Show now\" then finds their place gone: they are on the page to copy", async () => {
+    await pass(TELL_GAP_MS);
+    const { stalePageOf } = await import("../../tools/v4-mock-api/stale-page.js");
+    await changed(stalePageOf(page(NEW), "PLACE_GONE", { public_ref: PUBLIC_REF, places: [PATH] }) as PublicDebate);
+    await pass(TELL_GAP_MS);
+    await click(line()!.querySelector("[data-page-show-now]"));
+    expect(box()).toBeNull();
+    expect(kept()).toEqual([TYPED]);
+  });
+
+  it("the debate then goes: they are on the page to copy", async () => {
+    await leaves();
+    expect(kept()).toEqual([TYPED]);
+  });
+});
+
+describe("nothing of a debate that is gone stays on the page", () => {
+  beforeEach(() => signIn("a", "ana"));
+  const where = (): HTMLInputElement => host.querySelector<HTMLInputElement>("[data-public-panel] input[name=where]")!;
+  const openReport = async (): Promise<void> => click(host.querySelector("[data-public-panel] [data-public-flag] button, [data-public-panel] [data-public-flag-open]"));
+
+  it.each(["UNDER_REVIEW", "NOT_PUBLIC"] as const)("the person typed nothing, and a dig had changed the open path's line (%s)", async (why) => {
+    await mount();
+    await click(card());
+    await changed(withLine("Free fares in towns: held up"));
+    expect(onScreen()).toContain("Free fares in towns: held up");
+    await leaves(why);
+    expect(kept()).toEqual([]);
+    expect(onScreen()).not.toContain("Free fares");
+    expect(onScreen()).not.toContain("A dialog about the path.");
+  });
+
+  it("nor is the line handed over at a sign-out, and the report names the line as it is now", async () => {
+    await mount();
+    await click(card());
+    await changed(withLine("Free fares in towns: held up"));
+    await openReport();
+    expect(where().value).toBe("Free fares in towns");
+    signOutElsewhere();
+    await see("visible");
+    expect(kept()).toEqual([]);
+  });
+
+  it("of the report's own line with words put into it, only the words the person typed are left", async () => {
+    await mount();
+    await click(card());
+    await openReport();
+    const filled = where().value;
+    expect(filled).toBe("Free fares for everyone");
+    await write(where(), `${filled} The second half`);
+    await leaves();
+    expect(kept()).toEqual(["The second half"]);
+    expect(onScreen()).not.toContain("Free fares");
+  });
+
+  it("the same words, kept whole at a sign-out before that, lose the debate's part when it goes", async () => {
+    await mount();
+    await click(card());
+    await openReport();
+    const filled = where().value;
+    await write(where(), `${filled} The second half`);
+    signOutElsewhere();
+    await see("visible");
+    expect(kept()).toEqual([`${filled} The second half`]);
+    await leaves();
+    expect(kept()).toEqual(["The second half"]);
+    expect(onScreen()).not.toContain("Free fares");
+  });
+
+  it("nor of a dig's question the person only added to", async () => {
+    await mount();
+    await openBox();
+    const question = box()!.querySelector<HTMLTextAreaElement>("[data-dig-brief-edit]")!;
+    expect(question.value).toContain("Free fares");
+    await write(question, `${question.value} And in villages?`);
+    await leaves();
+    expect(kept()).toEqual(["And in villages?"]);
+    expect(onScreen()).not.toContain("Free fares");
+  });
+
+  it("a dig in its Undo seconds is not sent, and its note says so without naming anything", async () => {
+    await mount();
+    await openBox();
+    await write(view(), TYPED);
+    await startDig();
+    expect(onScreen()).toContain("Digging into");
+    await leaves();
+    await pass(2 * DIG_UNDO_MS);
+    expect(lane.submit).not.toHaveBeenCalled();
+    expect(host.querySelector(".pd-notes")!.textContent).toContain(V4["v4.undo.cancelled"]);
+    expect(kept()).toEqual([TYPED]);
+    expect(onScreen()).not.toContain("Free fares");
+    expect(onScreen()).not.toContain("Digging into");
+  });
+
+  it("nor in what the note of several digs read out", async () => {
+    serverHolds = page();
+    serverHolds = { ...serverHolds, answer: { ...serverHolds.answer, residual_objections: ["Small towns were barely studied.", "Drivers were not asked."] } };
+    await mount();
+    await changed(serverHolds);
+    await click(host.querySelector("[data-several-box='o:0']"));
+    await click(host.querySelector("[data-several-box='o:1']"));
+    lane.submit.mockImplementation(() => new Promise(() => undefined));
+    await click(host.querySelector("[data-several-start]"));
+    expect(host.querySelector(".pd-notes [role=status]")!.textContent).toContain("Small towns");
+    await pass(DIG_UNDO_MS + 1);
+    expect(lane.submit).toHaveBeenCalledOnce();
+    await leaves();
+    expect(host.querySelector(".pd-notes .m4Undo")).not.toBeNull();
+    expect(onScreen()).not.toContain("Small towns");
+    expect(onScreen()).not.toContain("Drivers were");
+  });
+
+  it("a dig whose request was out is refused as the server says, and names nothing", async () => {
+    await mount();
+    await openBox();
+    const question = box()!.querySelector<HTMLTextAreaElement>("[data-dig-brief-edit]")!;
+    await write(question, `${question.value} And in villages?`);
+    let answer: (outcome: unknown) => void = () => undefined;
+    lane.submit.mockImplementation(() => new Promise((done) => { answer = done; }));
+    await startDig();
+    await pass(DIG_UNDO_MS + 1);
+    expect(lane.submit).toHaveBeenCalledOnce();
+    await leaves();
+    expect(onScreen()).not.toContain("Free fares");
+    await act(async () => { answer({ kind: "REFUSED", message: "No.", pageChanged: { cause: "PUBLIC_DIG_UNDER_REVIEW" } }); });
+    await flush();
+    expect(onScreen()).not.toContain("Free fares");
+    expect(onScreen()).toContain("And in villages?");
+    expect(JSON.stringify(readDigUndo())).not.toContain("Free fares");
+  });
+
+  it("nor of a dig that started on it, even one whose answer comes later", async () => {
+    await mount();
+    await click(card());
+    const sentIn = publicDigRound();
+    await act(async () => rememberPublicDig(ownDig("Ana's own")));
+    lane.comesBack = true;
+    await leaves();
+    await act(async () => rememberPublicDig({ ...ownDig("Ana's late one"), childRunId: "r-2" }, sentIn));
+    lane.readPublicDebate.mockImplementation(async () => page(NEW));
+    server.change("PAGE", PUBLIC_REF);
+    await flush();
+    await pass(TELL_GAP_MS);
+    expect(title()).toBe(NEW);
+    await click(card());
+    expect(host.querySelector("[data-public-dig-open]")).not.toBeNull();
+    expect(onScreen()).not.toContain("Ana's");
+  });
+});
+
+describe("a debate that comes back after its review", () => {
+  it.each([[true, NEW], [false, null]] as const)("by itself: %s", async (comesBack, shown) => {
+    lane.comesBack = comesBack;
+    await mount();
+    await leaves();
+    expect(host.textContent).toContain(V4["v4.public.underReview"]);
+    lane.readPublicDebate.mockImplementation(async () => structuredClone(serverHolds));
+    await changed();
+    await pass(TELL_GAP_MS);
+    expect(host.querySelector("h1")?.textContent === NEW).toBe(shown !== null);
+    expect(host.textContent!.includes(V4["v4.public.underReview"]!)).toBe(shown === null);
+    if (!comesBack) return;
+    // It is followed as before, and a dig there is offered and named again.
+    await changed(page(NEWER));
+    await pass(TELL_GAP_MS);
+    expect(title()).toBe(NEWER);
+    signIn("a", "ana");
+    await see("visible");
+    await openBox();
+    await write(view(), TYPED);
+    await startDig();
+    expect(onScreen()).toContain("Digging into");
+  });
+
+  it("one that was made private is not listened to, whatever the answer", async () => {
+    lane.comesBack = true;
+    await mount();
+    await leaves("NOT_PUBLIC");
+    await pass(LINGER_MS + SETTLE_MS);
+    expect(server.openLines).toBe(0);
   });
 });
 
@@ -494,6 +803,122 @@ describe("the session", () => {
     expect(kept()).toEqual([]);
   });
 
+  it("a dig in its Undo seconds is not sent after a sign-out elsewhere, the page says so, and its words are there to copy", async () => {
+    signIn("a", "ana");
+    await mount();
+    await openBox();
+    await write(view(), TYPED);
+    await startDig();
+    expect(readDigUndo()).toHaveLength(1);
+    signOutElsewhere();
+    await see("visible");
+    await pass(2 * DIG_UNDO_MS);
+    expect(lane.submit).not.toHaveBeenCalled();
+    expect(host.querySelector(".pd-notes")!.textContent).toContain(V4["v4.undo.cancelled"]);
+    expect(host.querySelector(".pd-notes")!.textContent).not.toContain("Digging into");
+    expect(kept()).toEqual([TYPED]);
+    // The same person back: their words are still there.
+    signIn("b", "ana");
+    await see("visible");
+    expect(kept()).toEqual([TYPED]);
+  });
+
+  it("a page opened while the server cannot say who is there stops no dig pressed elsewhere", async () => {
+    lane.readSession.mockImplementation(async () => { throw new ContractHttpError("SERVER_FAILURE", 503, "x"); });
+    cookie = SESSION("a");
+    const send = vi.fn(async () => ({ kind: "STOPPED" as const }));
+    addDig({ parentRunId: "own", runIds: [], dig: { target: { kind: "open", questions: [] }, mode: "quick", sendsAt: Date.now() + DIG_UNDO_MS }, sharePercent: null,
+      showMode: false, failedLine: "", send });
+    await mount();
+    await pass(DIG_UNDO_MS + 1);
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it.each(["at once", "after a sign-out"])("another person, %s: the last one's dig is not sent, and nothing they typed is on the page or kept", async (when) => {
+    signIn("a", "ana");
+    await mount();
+    await openBox();
+    await write(view(), TYPED);
+    await startDig();
+    if (when !== "at once") {
+      signOutElsewhere();
+      await see("visible");
+      expect(kept()).toEqual([TYPED]);
+    }
+    signIn("b", "ben");
+    await see("visible");
+    expect(readDigUndo()).toEqual([]);
+    expect(kept()).toEqual([]);
+    expect(onScreen()).not.toContain(TYPED);
+    await pass(2 * DIG_UNDO_MS);
+    expect(lane.submit).not.toHaveBeenCalled();
+    // Nor does it come back once Ben goes too, or in his own box.
+    await openBox().catch(() => undefined);
+    expect(onScreen()).not.toContain(TYPED);
+    signOutElsewhere();
+    await see("visible");
+    expect(onScreen()).not.toContain(TYPED);
+  });
+
+  it("another person: words that only a refused dig's note holds go too", async () => {
+    signIn("a", "ana");
+    await mount();
+    await act(async () => { addRefusedDig({ parentRunId: "p", runIds: [], publicRef: PUBLIC_REF, message: "No.", typed: [{ of: "VIEW", text: TYPED }],
+      dig: { target: { kind: "open", questions: [] }, mode: "quick", sendsAt: Date.now() } }); });
+    signOutElsewhere();
+    await see("visible");
+    expect(onScreen()).toContain(TYPED);
+    signIn("b", "ben");
+    await see("visible");
+    expect(onScreen()).not.toContain(TYPED);
+  });
+
+  it("a late answer about a session that is over is not believed", async () => {
+    signIn("a", "ana");
+    await mount();
+    let answer: (who: unknown) => void = () => undefined;
+    cookie = SESSION("b");
+    lane.readSession.mockImplementation(() => new Promise((done) => { answer = done; }));
+    await see("visible");
+    signOutElsewhere();
+    await see("visible");
+    expect(signedInParts()).toBe(false);
+    await act(async () => { answer({ asker_id: "ana" }); });
+    await flush();
+    expect(signedInParts()).toBe(false);
+    expect(host.querySelector("[data-public-ask]")).not.toBeNull();
+  });
+
+  it("a session ended from elsewhere is noticed by the line alone, with nobody touching the page", async () => {
+    // A session of its own: the tab's line does not ask with an ended one again.
+    signIn("z", "ana");
+    let over = false;
+    vi.stubGlobal("fetch", liveLineFetch(server, () => cookie !== "" && !over));
+    await mount();
+    await openBox();
+    over = true;
+    lane.readSession.mockImplementation(async () => { throw new ContractHttpError("SESSION_REQUIRED", 401, "x", "SESSION_REQUIRED"); });
+    server.closeAll();
+    await pass(LOOK_EVERY_MS);
+    expect(signedInParts()).toBe(false);
+  });
+
+  it("a session renewed in this tab is no sign-out: the box, its words and a dig in its Undo seconds stay", async () => {
+    signIn("a", "ana");
+    await mount();
+    await openBox();
+    await write(view(), TYPED);
+    await startDig();
+    const field = view();
+    signIn("b", "ana");
+    await act(async () => { window.dispatchEvent(new Event("debateai:staff-session-ended")); });
+    await flush();
+    expect(view()).toBe(field);
+    expect(kept()).toEqual([]);
+    await pass(DIG_UNDO_MS + 1);
+    expect(lane.submit).toHaveBeenCalledOnce();
+  });
+
   it("another person: nothing read, ticked, pressed or typed by the last one is shown as theirs, and it does not wait for the open box", async () => {
     signIn("a", "ana");
     lane.readOwnPublicDebate.mockImplementation(async () => ({ run_id: "f3100000-0000-4000-8000-000000000001", kept_off_reports: [] }));
@@ -513,7 +938,7 @@ describe("the session", () => {
     expect(box()).toBeNull();
     expect(host.querySelector("[data-public-dig-open]")).not.toBeNull();
     expect(host.textContent).not.toContain("Ana's own");
-    expect(kept()).toEqual([TYPED]);
+    expect(kept()).toEqual([]);
     // Whose page it is, is asked again, and nothing of the owner's is read any more unless that says it is theirs.
     expect(lane.own.filter((name) => name === "readOwnPublicDebate")).toHaveLength(1);
     lane.own = [];
@@ -537,6 +962,21 @@ describe("the session", () => {
     expect(host.querySelectorAll("[data-several-box]:checked")).toHaveLength(0);
   });
 
+  it("a card's dig box that one person opened is closed for the next, on the same card", async () => {
+    signIn("a", "ana");
+    serverHolds = page();
+    serverHolds = { ...serverHolds, answer: { ...serverHolds.answer, residual_objections: ["Small towns were barely studied.", "Drivers were not asked."] } };
+    await mount();
+    await changed(serverHolds);
+    await click(host.querySelector("[data-several-box='o:0']"));
+    await click(host.querySelector("[data-several-one]"));
+    expect(box()).not.toBeNull();
+    signIn("b", "ben");
+    await see("visible");
+    expect(box()).toBeNull();
+    expect(host.querySelector("[data-public-panel] [data-public-dig-open]")).not.toBeNull();
+  });
+
   it("a server that does not answer says nothing of the session: who is on the page stays", async () => {
     signIn("a", "ana");
     await mount();
@@ -551,13 +991,30 @@ describe("the session", () => {
   });
 });
 
+it("without a line, a running dig's card is not read again until somebody is at the page", async () => {
+  signIn("a", "ana");
+  server.mode = "OLD";
+  await mount(null);
+  await click(card());
+  await act(async () => rememberPublicDig(ownDig(TYPED)));
+  // Two minutes without a hand on the page: nobody is there any more.
+  await pass(120_000);
+  lane.own = [];
+  await pass(10 * LOOK_EVERY_MS);
+  expect(lane.own).toEqual([]);
+  await act(async () => { window.dispatchEvent(new Event("pointermove")); });
+  await flush();
+  expect(lane.own.filter((name) => name === "readRun")).toHaveLength(1);
+});
+
 it("a person's own dig: its card reads again when the line says that something of theirs moved, once", async () => {
   signIn("a", "ana");
   await mount();
   await click(host.querySelector(`[data-row="${PATH}"], [data-row^="${PATH}@"]`));
   await act(async () => rememberPublicDig({ childRunId: "r-1", publicRef: PUBLIC_REF, pathRef: "p-fares", digRef: null, startedAt: new Date().toISOString(), notJoined: false,
     before: "", first: TYPED, firstIsAi: false }));
-  await pass(SETTLE_MS);
+  // Said by the server, it is read at once, however long ago somebody touched the page.
+  await pass(120_000);
   expect(host.querySelector("[data-public-dig-card]")).not.toBeNull();
   lane.own = [];
   server.change("LIST");

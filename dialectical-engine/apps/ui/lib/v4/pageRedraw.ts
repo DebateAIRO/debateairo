@@ -108,7 +108,7 @@ function goneBy(change: DigPageChange): DebateGone | null {
 const BOXES = "[data-public-dig], [data-dig-brief], [data-several-ticked]";
 /** A dialog is something begun; the map of an own debate, which a phone opens as one, is only read. */
 const DIALOGS = '[aria-modal="true"]:not(.m4DebSheet)';
-const FIELDS = "textarea, input:not([type]), input[type=text], input[type=search], input[type=email]";
+export const FIELDS = "textarea, input:not([type]), input[type=text], input[type=search], input[type=email]";
 
 /** What holds the selected text, or null when none is selected. */
 function selectedIn(): Element | null {
@@ -189,7 +189,7 @@ type ReadSince = Readonly<{ drawn: PublicDebate; debate: PublicDebate }>;
 /**
  * The public page: what it shows of the debate the server drew (`drawn`), and the one function that reads it again. The next page the
  * server draws stands over what was read here, but never brings back a debate that is gone: only a newer read of this function does.
- * `wordsLost` takes what the person had typed in the boxes a drawing took away.
+ * `wordsLost` takes what the person had typed in the boxes a drawing took away. Once the debate is gone, nothing read of it here is kept.
  */
 export function useReadPublicPageAgain(drawn: PublicDebate, wordsLost: (words: readonly DigTypedWords[]) => void,
   client: Pick<ContractClient, "readPublicDebate"> = contractClient): Readonly<{ debate: PublicDebate; gone: DebateGone | null; readAgain: ReadPageAgain }> {
@@ -212,7 +212,10 @@ export function useReadPublicPageAgain(drawn: PublicDebate, wordsLost: (words: r
       // Known now, so every read begun until now is older.
       const answer = order.stand(order.begin(), GONE);
       letGo();
-      show(() => setGoneNow({ publicRef: at.public_ref, why }));
+      show(() => {
+        setGoneNow({ publicRef: at.public_ref, why });
+        setReadSince(null);
+      });
       return answer;
     };
     const refused = goneBy(change);

@@ -52,7 +52,7 @@ export function severalOutcome(entries: readonly DigUndoEntry[]): SeveralOutcome
   const taken: { entry: DigUndoEntry; how: CardTaken }[] = [];
   const held: { entry: DigUndoEntry; ask: OneCompanyAsk }[] = [];
   const refused = new Map<string, DigUndoEntry[]>();
-  const named = !entries.some((entry) => entry.result?.kind === "REFUSED" && entry.result.debateGone === true);
+  const named = !entries.some((entry) => entry.debateGone === true || entry.result?.kind === "REFUSED" && entry.result.debateGone === true);
   for (const entry of entries) {
     const result = entry.result;
     if (result?.kind === "STARTED") started.push(entry);

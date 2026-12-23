@@ -108,6 +108,8 @@ export function V4DigsNote({ entries, folded, returnFocus, catalog, locale }: Re
   const label = digNoteLabel(first, catalog, locale, { more: entries.reduce((sum, entry) => sum + digTargetQuestions(entry.dig.target).length, 0) - 1, percent: severalPercent(entries) });
   return (
     <V4MapUndoNote
+      // Its debate gone, it is drawn afresh, without the cards it read out before.
+      key={first.debateGone === true ? "gone" : "here"}
       {...(phase === "DONE" ? { className: "mp-sPress" } : {})}
       state={phase === "COUNTING" ? "counting" : phase === "SENDING" ? "sending" : phase === "CANCELLED" ? "cancelled" : "done"}
       label={label}

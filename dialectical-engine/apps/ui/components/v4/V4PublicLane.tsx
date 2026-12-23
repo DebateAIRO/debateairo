@@ -211,7 +211,9 @@ export function useDigMakers(): ReadonlyMap<string, string | null> {
 }
 
 /** The session comes from the page's one read (public-f13): a stranger's page is served alike to everyone, so what it offers is decided in the browser. */
-export function V4PublicLaneProvider({ debate, lane, pageLine = null, children }: Readonly<{ debate: PublicDebate; lane: V4PublicLaneConfig;
+export function V4PublicLaneProvider({ debate, lane, pageLine = null, gone = false, children }: Readonly<{ debate: PublicDebate; lane: V4PublicLaneConfig;
+  /** The debate left the page: nothing more is offered on it, and a dialog that names something of it goes too. */
+  gone?: boolean;
   /** A line of the page's own at the window's foot, above the notes of the digs pressed here. */
   pageLine?: ReactNode; children: ReactNode }>) {
   // The debate's page holds one lane around its head (the report button) and its body; the body's own provider then adds nothing.
@@ -242,7 +244,7 @@ export function V4PublicLaneProvider({ debate, lane, pageLine = null, children }
   return (
     <DigMakersContext.Provider value={makers}>
       {/* Its script is fetched only for a signed-in reader (V4PublicLaneSignedInLazy.tsx); nothing shows in its place while it is on its way. */}
-      {signedIn === true ? <SignedInActions debate={debate} lane={lane} returnPath={returnPath} onActions={setSignedActions} /> : null}
+      {signedIn === true && !gone ? <SignedInActions debate={debate} lane={lane} returnPath={returnPath} onActions={setSignedActions} /> : null}
       {/* One place in the tree for the page, signed in or not: what it offers changes, the page is not drawn afresh. */}
       <LaneContext.Provider value={signedIn === true && signedActions !== null ? signedActions : quiet}>{children}</LaneContext.Provider>
       {/* journey-f21 / dig-f25: a dig pressed here keeps the site's one Undo note, bottom-left, as on the V4 pages. */}

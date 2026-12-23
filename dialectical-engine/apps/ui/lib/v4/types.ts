@@ -545,6 +545,8 @@ export type DigBriefChoice = Readonly<{ question: string; answers: readonly Purp
   note?: string;
   /** What of it the person wrote themselves (an edited question, an answer typed under "Other…"): read for crisis words at the press. */
   ownWords: readonly string[];
+  /** Of an edited question, the part they typed, where the rest is the brief's or the point's words. */
+  ownQuestion?: string;
   /**
    * How wide, one path for each candidate: the brief's candidates as the server signed them, sent as the dig's paths (DIG_PICKS, each
    * the AI's suggestion). Absent: one path, the candidates argued against each other (the brief's note names them).

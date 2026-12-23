@@ -19,7 +19,7 @@ import { redrawnDigCauseKey } from "@/lib/v4/digPageChange";
 import { NOT_DRAWN, type ReadPageAgain } from "@/lib/v4/pageRedraw";
 import { cardLabel, firstByOf } from "@/lib/v4/mapLooks";
 import { digTypicalShare, sharePeriodOf, typicalShareLine } from "@/lib/v4/money";
-import { publicDigParentKey, publicDigShare, publicSuggestionsFor, rememberPublicDig, waitingPublicDig } from "@/lib/v4/publicDig";
+import { publicDigParentKey, publicDigRound, publicDigShare, publicSuggestionsFor, rememberPublicDig, waitingPublicDig } from "@/lib/v4/publicDig";
 import { pressPublicReport, publicDigAsk, publicReportWaitLine, type PublicPathView } from "@/lib/v4/publicPage";
 import { timesShare } from "@/lib/v4/severalDigs";
 import type { DigMode, PendingDig } from "@/lib/v4/types";
@@ -201,6 +201,7 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
     const pickFields = (sent.parent.picks ?? []).map((pick) => (pick.kind === "OWN_VIEW" ? written[ownView++] ?? null : null));
     const send = async (dig: PendingDig): Promise<DigUndoResult> => {
       let outcome: V4AskOutcome;
+      const sentIn = publicDigRound();
       sentFrom.current = placeKeyOf(path);
       sentViews.current = pickFields;
       try {
@@ -267,7 +268,7 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
       const addsPath = path.card === undefined ? null : publicAddedPathRefOf(path.card.place);
       rememberPublicDig({ childRunId: outcome.runId, publicRef, pathRef: path.ref, digRef: path.digRef, ...(addsPath === null ? {} : { addsPath }),
         ...(path.point === undefined ? {} : { rewritesPath: path.point.path }), startedAt,
-        notJoined: outcome.notJoined === true, before, first, firstIsAi });
+        notJoined: outcome.notJoined === true, before, first, firstIsAi }, sentIn);
       return { kind: "STARTED", childRunId: outcome.runId, startedAt };
     };
     const sharePeriod = sharePeriodOf(room);

@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import { ContractHttpError } from "@debateai/contract";
 import { onConversationReset, onConversationWake } from "../../components/support/sessionChange.js";
 import { heldSessionCookie } from "../contractClient.js";
-import { dismissDig, readDigUndo, undoDig, type DigTypedWords } from "./digUndo.js";
+import { dropAllDigs, type DigTypedWords } from "./digUndo.js";
 import { liveLine } from "./liveLine.js";
 import { resetPublicDigs } from "./publicDig.js";
 import { wordsLostTo } from "./wordsInBoxes.js";
@@ -28,24 +28,25 @@ const accountOf = (answer: unknown): string | null => {
   return typeof account === "string" ? account : null;
 };
 
-/** The digs the last person pressed here: none of them is sent or shown as the next one's. A note that holds their typed words stays, to be copied. */
-function forgetDigs(): void {
-  for (const { id, phase, result } of readDigUndo()) {
-    if (phase === "COUNTING") undoDig(id);
-    else if (result?.kind !== "REFUSED" || (result.typed ?? []).length === 0) dismissDig(id);
-  }
-  resetPublicDigs();
-}
+/** What the page does with what is one person's, as the session moves. */
+export type PageSessionHost = Readonly<{
+  /** What they had typed in the parts that went as they signed out, to be shown to copy. */
+  wordsLost?: (words: readonly DigTypedWords[]) => void;
+  /** They signed out, and their parts are off the page. */
+  signedOut?: () => void;
+  /** Somebody else signed in: what the page kept of the last person's words goes, unseen. */
+  otherPerson?: () => void;
+}>;
 
 /**
  * `follow` false: the session is read once and never again. `look` compares the session this browser holds with the one the page shows, and
  * asks the server only when they differ; it is called when the tab is looked at, and by the page before it draws anything new.
  */
-export function usePageSession(readSession: () => Promise<unknown>, follow: boolean, wordsLost: (words: readonly DigTypedWords[]) => void):
+export function usePageSession(readSession: () => Promise<unknown>, follow: boolean, host: PageSessionHost):
   Readonly<{ session: PageSession; look: () => void }> {
   const [session, setSession] = useState<PageSession>({ signedIn: null, turn: 0 });
-  const latest = useRef(wordsLost);
-  useEffect(() => { latest.current = wordsLost; });
+  const latest = useRef(host);
+  useEffect(() => { latest.current = host; });
   const looking = useRef<(() => void) | null>(null);
   useEffect(() => {
     let here = true;
@@ -56,30 +57,36 @@ export function usePageSession(readSession: () => Promise<unknown>, follow: bool
     /** Whose it was last; undefined: nobody signed in yet. */
     let account: string | null | undefined;
 
-    const goes = (next: false | null): void => {
+    const goes = (next: false | null): readonly DigTypedWords[] => {
       signedIn = next;
-      latest.current(wordsLostTo(() => flushSync(() => setSession((now) => ({ signedIn: next, turn: now.turn + 1 })))));
+      return wordsLostTo(() => flushSync(() => setSession((now) => ({ signedIn: next, turn: now.turn + 1 }))));
     };
     /** The site's top bar hears of this tab's own sign-out by itself, and of nothing else. */
     const tellBar = (): void => { window.dispatchEvent(new Event("debateai:session-changed")); };
-    const signedOut = (tell: boolean): void => {
+    /** `over` false: the page was opened and the server could not be asked, which is no sign-out. */
+    const signedOut = (tell: boolean, over = true): void => {
       // A read on its way is of a session that is over.
       reads += 1;
       held = heldSessionCookie();
       if (signedIn === true) {
-        goes(false);
+        latest.current.wordsLost?.(goes(false));
         if (tell) tellBar();
       } else {
         signedIn = false;
         setSession((now) => (now.signedIn === false ? now : { ...now, signedIn: false }));
       }
+      // After their boxes went: a box still there would take the stopped dig's note over.
+      if (over) latest.current.signedOut?.();
     };
     const signedInAs = (who: string | null): void => {
       const known = signedIn;
       if (account !== undefined && account !== who) {
-        forgetDigs();
+        // None of the last person's digs is sent or shown as the next one's.
+        dropAllDigs();
+        resetPublicDigs();
         // Their parts are off the page before the next person's are read.
         if (known === true) goes(null);
+        latest.current.otherPerson?.();
       }
       if (known !== null && (known === false || account !== who)) tellBar();
       account = who;
@@ -98,7 +105,7 @@ export function usePageSession(readSession: () => Promise<unknown>, follow: bool
         if (!here || turn !== reads) return;
         const over = failure instanceof ContractHttpError && failure.status === 401;
         // No answer says nothing of the session: who is on the page stays, and the next look asks again.
-        if (over || signedIn === null) signedOut(true);
+        if (over || signedIn === null) signedOut(true, over);
         if (!over) held = undefined;
       }
     };

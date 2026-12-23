@@ -12,6 +12,7 @@ import {
 } from "@/lib/v4/publicDig";
 import { ReadPageAgainContext } from "@/lib/v4/pageRedraw";
 import { useLiveChanges } from "@/lib/v4/useLiveChanges";
+import { useOncePersonActs } from "@/lib/v4/useOncePersonActs";
 import type { WaitState } from "@/lib/v4/stateWords";
 import { V4WaitCard } from "./V4WaitCard";
 import { V4RefusalFacts } from "./V4RefusalFacts";
@@ -180,7 +181,8 @@ const LOOKING: WaitState = Object.freeze({ kind: "LOOKING" });
  * the person comes back to the page and when the live line says that something of theirs moved, until there is an outcome. Once the outcome says the dig
  * went on the page, its own check is read for the second stop: the outcome and "Dig done" show at once, and the second
  * stop is left out until that read answers. A read that fails is made again when the person comes back, and only that
- * read: the outcome shown is not read again.
+ * read: the outcome shown is not read again. Where the line cannot say so and only a look now and then is left, it is read once somebody is
+ * at the page: a tab left open must not keep a session from running out.
  */
 export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
   dig: PublicDigStarted; openHref: string; catalog: MessageCatalog; locale: string;
@@ -223,7 +225,18 @@ export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
       window.removeEventListener("pageshow", back);
     };
   }, [dig.notJoined, listening, settled, read, readCheck]);
-  useLiveChanges(dig.notJoined || settled ? null : { list: true, readAt: readAt.current }, read);
+  const [looks, setLooks] = useState(0);
+  useLiveChanges(dig.notJoined || settled ? null : { list: true, readAt: readAt.current }, (change) => {
+    if (change.certain) read();
+    else setLooks((count) => count + 1);
+  });
+  const seen = useOncePersonActs(looks);
+  const lookedAt = useRef(0);
+  useEffect(() => {
+    if (lookedAt.current === seen) return;
+    lookedAt.current = seen;
+    if (!settled) read();
+  }, [seen, settled, read]);
   const openIt = <Link className="link" href={openHref}>{t(catalog, "v4.public.dig.openIt")}</Link>;
   if (dig.notJoined) {
     // public-f10: it runs as the person's own private debate; the page is unchanged. A calm note on the blue tint (we tell), never the red box.

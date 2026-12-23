@@ -11,7 +11,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setPathname } from "next/navigation";
-import type { RunProjection } from "@debateai/contract";
+import { ContractHttpError, type RunProjection } from "@debateai/contract";
 import { V4RunDock } from "../../apps/ui/components/v4/V4RunDock.js";
 
 const EN = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/v4.json"), "utf8")) as Record<string, string>;
@@ -20,7 +20,7 @@ const DIG = "55555555-5555-4555-8555-555555550025";
 const QUESTION = "Should the library open on Sundays?";
 const READY_BY = new Date(2026, 11, 14, 14, 38);
 
-const server = vi.hoisted(() => ({ run: null as unknown, reads: [] as string[], lists: 0, signedOut: false }));
+const server = vi.hoisted(() => ({ run: null as unknown, reads: [] as string[], lists: 0, signedOut: false, notTheirs: false }));
 vi.mock("@/lib/contractClient", async (original) => ({
   ...(await original<typeof import("../../apps/ui/lib/contractClient.js")>()),
   holdsNoSession: () => server.signedOut,
@@ -31,6 +31,7 @@ vi.mock("@/lib/contractClient", async (original) => ({
     ] }),
     readRun: async (id: string) => {
       server.reads.push(id);
+      if (server.notTheirs) throw new ContractHttpError("NOT_FOUND", 404, "x", "RUN_NOT_FOUND");
       return server.run;
     }
   }
@@ -82,6 +83,7 @@ beforeEach(() => {
   server.reads = [];
   server.lists = 0;
   server.signedOut = false;
+  server.notTheirs = false;
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -156,6 +158,42 @@ describe("the bar at the foot of every page", () => {
     await flush();
     expect(dock()).not.toBeNull();
     expect(server.lists).toBe(1);
+  });
+
+  describe("\"Your answer is ready\" stands", () => {
+    const ready = (): boolean => dock()?.textContent?.includes("Your answer is ready") === true;
+    beforeEach(async () => {
+      await mount("/settings");
+      server.run = running("SETTLED");
+      await flush(10_000);
+      expect(ready()).toBe(true);
+    });
+
+    it("a session that is only renewed is no sign-out: it stays, and the list is read again", async () => {
+      server.lists = 0;
+      await act(async () => { window.dispatchEvent(new Event("debateai:staff-session-ended")); });
+      await flush();
+      await flush();
+      expect(ready()).toBe(true);
+      expect(server.lists).toBe(1);
+    });
+
+    it("a new session that cannot read that debate is another person's: it goes", async () => {
+      server.notTheirs = true;
+      await act(async () => { window.dispatchEvent(new Event("debateai:staff-session-ended")); });
+      await flush();
+      expect(ready()).toBe(false);
+    });
+
+    it.each([
+      ["a real sign-out", new CustomEvent("debateai:staff-session-ended", { detail: { ended: true } }), false],
+      ["a browser that holds no session any more", new Event("debateai:staff-session-ended"), true],
+      ["somebody else on the page", new Event("debateai:session-changed"), false]
+    ])("%s: it goes at once", (_what, event, none) => {
+      server.signedOut = none;
+      act(() => { window.dispatchEvent(event); });
+      expect(ready()).toBe(false);
+    });
   });
 
   it("signed out, a new page asks again, as a page opened afresh does", async () => {

@@ -121,7 +121,9 @@ export function typedInBrief(brief: DigBriefChoice | undefined): readonly DigTyp
   const [first, ...rest] = brief.ownWords;
   if (first === undefined) return [];
   // The changed question, when there is one, is the first of the brief's own words (components/v4/V4DigBrief.tsx).
-  return [{ of: first === brief.question ? "QUESTION" as const : "ANSWER" as const, text: first }, ...rest.map((text) => ({ of: "ANSWER" as const, text }))];
+  const { ownQuestion } = brief;
+  const changed = { of: "QUESTION" as const, text: first, ...(ownQuestion === undefined ? {} : { own: ownQuestion }) };
+  return [first === brief.question ? changed : { of: "ANSWER" as const, text: first }, ...rest.map((text) => ({ of: "ANSWER" as const, text }))];
 }
 
 /**

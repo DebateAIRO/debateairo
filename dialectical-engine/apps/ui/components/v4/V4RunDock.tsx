@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import type { RunProjection } from "@debateai/contract";
 import { announce } from "@/components/Toast";
 import { Beam, I } from "@/components/ui/kit";
@@ -59,6 +59,9 @@ export function V4RunDock({ catalog, locale }: Readonly<{ catalog: MessageCatalo
   const [live, setLive] = useState<readonly Live[]>([]);
   const liveRef = useRef<readonly Live[]>([]);
   const [ended, setEnded] = useState<readonly Ended[]>([]);
+  const endedRef = useRef<readonly Ended[]>([]);
+  useEffect(() => { endedRef.current = ended; }, [ended]);
+  const dismiss = useCallback((runId: string): void => setEnded((shown) => shown.filter((each) => each.runId !== runId)), []);
   const [open, setOpen] = useState(false);
   // A tab shown again after the bar stopped reading (nothing ran) reads the list again, as a new page would.
   const [shownAgain, setShownAgain] = useState(0);
@@ -134,7 +137,7 @@ export function V4RunDock({ catalog, locale }: Readonly<{ catalog: MessageCatalo
   // Signed out, or somebody else signed in, without a new page: the last person's debates leave the bar at once, and the list is read afresh
   // for whoever holds the session now.
   useEffect(() => {
-    const changed = (): void => {
+    const over = (): void => {
       liveRef.current = [];
       setLive([]);
       setEnded([]);
@@ -142,13 +145,22 @@ export function V4RunDock({ catalog, locale }: Readonly<{ catalog: MessageCatalo
       setSignedOut(holdsNoSession());
       setShownAgain((count) => count + 1);
     };
+    const changed = (event: Event): void => {
+      if ((event instanceof CustomEvent && (event.detail as { ended?: unknown } | null)?.ended === true) || holdsNoSession()) return over();
+      // A session takes the last one's place. Most often it is the same person's, so what the bar says stays; what is not theirs goes.
+      setSignedOut(false);
+      setShownAgain((count) => count + 1);
+      for (const { runId } of endedRef.current) {
+        void contractClient.readRun(runId).catch((failure: unknown) => { if (isNotFound(failure)) dismiss(runId); });
+      }
+    };
     window.addEventListener("debateai:staff-session-ended", changed);
-    window.addEventListener("debateai:session-changed", changed);
+    window.addEventListener("debateai:session-changed", over);
     return () => {
       window.removeEventListener("debateai:staff-session-ended", changed);
-      window.removeEventListener("debateai:session-changed", changed);
+      window.removeEventListener("debateai:session-changed", over);
     };
-  }, []);
+  }, [dismiss]);
 
   // A new page closes the opened bar.
   useEffect(() => {
@@ -157,7 +169,6 @@ export function V4RunDock({ catalog, locale }: Readonly<{ catalog: MessageCatalo
   }, [pathname]);
 
   const shownEnded = ended.filter((each) => each.runId !== own);
-  const dismiss = (runId: string): void => setEnded((shown) => shown.filter((each) => each.runId !== runId));
 
   // The bar's real height at rest, as the page's bottom room: the page's last line and the Help button sit above it.
   const dock = useRef<HTMLDivElement | null>(null);

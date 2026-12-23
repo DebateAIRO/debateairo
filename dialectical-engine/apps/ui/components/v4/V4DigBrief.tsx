@@ -9,6 +9,7 @@ import { publicDigCauseKey, redrawnDigCauseKey, type DigPageChange } from "@/lib
 import { NOT_DRAWN, type ReadPageAgain } from "@/lib/v4/pageRedraw";
 import type { DigBriefWide } from "@/lib/v4/digBriefWide";
 import type { DigTypedWords } from "@/lib/v4/digUndo";
+import { pageText, typedPartOf, writtenOver, type WrittenOver } from "@/lib/v4/typedPart";
 import { useWordsInBox } from "@/lib/v4/wordsInBoxes";
 import type { DigBriefChoice } from "@/lib/v4/types";
 
@@ -133,7 +134,11 @@ export function V4DigBrief(props: Readonly<{
   const state = useDigBrief(props.asks === false ? null : props.request, props.read, props.round ?? 0);
   const brief = state.kind === "READY" ? state.brief : null;
   const offered = brief?.goal_question ?? props.fallback;
-  const [question, setQuestion] = useState<string | null>(null);
+  const [changed, setChanged] = useState<WrittenOver | null>(null);
+  const question = changed?.text ?? null;
+  // Of a changed question, the part the person typed, where some of it is not theirs.
+  const ownPart = changed === null ? "" : typedPartOf(changed);
+  const ownQuestion = question !== null && ownPart !== question.trim() ? { own: ownPart } : {};
   const [editing, setEditing] = useState(false);
   const [answers, setAnswers] = useState<ReadonlyMap<string, Given>>(new Map());
   // The choice belongs to the point it was made for: another point's box starts at one path again, whoever hosts the box.
@@ -166,7 +171,7 @@ export function V4DigBrief(props: Readonly<{
   useEffect(() => {
     if (offer === undefined || offer.serial === appliedOffer.current) return;
     appliedOffer.current = offer.serial;
-    setQuestion(offer.text);
+    setChanged(pageText(offer.text));
     setEditing(true);
     box.current?.focus();
   }, [offer]);
@@ -186,7 +191,7 @@ export function V4DigBrief(props: Readonly<{
   useEffect(() => { host.current = props; });
   // Held while the brief is asked again too, when the box does not show them.
   const typed: readonly DigTypedWords[] = [
-    ...(question !== null && question.trim() !== "" && question.trim() !== offered.trim() ? [{ of: "QUESTION" as const, text: question.trim() }] : []),
+    ...(question !== null && question.trim() !== "" && question.trim() !== offered.trim() ? [{ of: "QUESTION" as const, text: question.trim(), ...ownQuestion }] : []),
     ...[...answers.values()].filter((one) => one.other && one.answer.trim() !== "").map((one) => ({ of: "ANSWER" as const, text: one.answer.trim() }))
   ];
   useWordsInBox(typed);
@@ -230,6 +235,7 @@ export function V4DigBrief(props: Readonly<{
     const note = brief === null ? null : wide ? brief.note_per_candidate ?? null : brief.note_for_debaters;
     props.onStart({ question: written.trim(), answers: given, ...(note === null ? {} : { note }),
       ownWords: [...(question !== null && written.trim() !== offered.trim() ? [written.trim()] : []), ...typed],
+      ...(ownQuestion.own === undefined ? {} : { ownQuestion: ownQuestion.own }),
       // One path for each candidate: the candidates go as the server signed them, whatever the person made of the question.
       ...(wide ? { paths: candidateStartPaths(candidatePaths!) } : {}),
       // The brief's lines as the server signed them: at Start it can tell the ones kept as they were from the person's own.
@@ -240,7 +246,7 @@ export function V4DigBrief(props: Readonly<{
     <div className="field">
       <label className="label" htmlFor={`${ids}-question`}>{t(catalog, brief === null ? "v4.digBrief.noneLabel" : "v4.digBrief.editLabel")}</label>
       <textarea id={`${ids}-question`} ref={box} className="textarea" rows={3} dir="auto" value={shown} maxLength={QUESTION_MAX_CHARS}
-        onChange={(event) => setQuestion(event.target.value)} data-dig-brief-edit="" />
+        onChange={(event) => setChanged(writtenOver(changed ?? pageText(shown), event.target.value))} data-dig-brief-edit="" />
     </div>
   );
   return (
