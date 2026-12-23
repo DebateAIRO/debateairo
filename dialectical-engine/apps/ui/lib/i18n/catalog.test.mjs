@@ -98,12 +98,7 @@ const SAME_AS_ENGLISH = {
   // An answer served not checked (its checker could never be asked): English in every language but Romanian until the release's translation.
   "public.answer.notChecked": ["ar", "bg", "cs", "da", "de", "el", "es", "et", "fi", "fr", "ga", "he", "hi", "hr", "hu", "id", "it", "ja", "ko", "lt", "lv", "mt", "nl", "pl", "pt", "ru", "sk", "sl", "sv", "tr", "uk", "vi", "zh"],
   // The PDF's line that only AIs from one company took part: English in every language but Romanian until the release's translation.
-  "public.report.investigation.oneCompany": ["ar", "bg", "cs", "da", "de", "el", "es", "et", "fi", "fr", "ga", "he", "hi", "hr", "hu", "id", "it", "ja", "ko", "lt", "lv", "mt", "nl", "pl", "pt", "ru", "sk", "sl", "sv", "tr", "uk", "vi", "zh"],
-  // The PDF's words for the thing the person asked for: English in every language, Romanian too, until their translation is applied.
-  ...Object.fromEntries([
-    "askedFor", "stillOpen", "stillOpenOr", "notArgued", "couldChange", "notChecked", "why",
-    "setAside", "notReadInFull", "checkingChanged", "settledLeftOut", "foundLeftOut", "corrected"
-  ].map((name) => [`public.report.endGame.${name}`, ["ar", "bg", "cs", "da", "de", "el", "es", "et", "fi", "fr", "ga", "he", "hi", "hr", "hu", "id", "it", "ja", "ko", "lt", "lv", "mt", "nl", "pl", "pt", "ro", "ru", "sk", "sl", "sv", "tr", "uk", "vi", "zh"]]))
+  "public.report.investigation.oneCompany": ["ar", "bg", "cs", "da", "de", "el", "es", "et", "fi", "fr", "ga", "he", "hi", "hr", "hu", "id", "it", "ja", "ko", "lt", "lv", "mt", "nl", "pl", "pt", "ru", "sk", "sl", "sv", "tr", "uk", "vi", "zh"]
 };
 
 test("no home or public value is left in English outside the measured allow-list (review N8)", () => {
