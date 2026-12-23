@@ -1,4 +1,4 @@
-import { ContractHttpError } from "@debateai/contract";
+import { ContractHttpError, type OtherCompanyChecked } from "@debateai/contract";
 import type { createDebate } from "../askApi.js";
 import { basisKey, type V4OpenQuestion, type V4Point } from "./types.js";
 
@@ -14,19 +14,28 @@ import { basisKey, type V4OpenQuestion, type V4Point } from "./types.js";
  */
 
 /**
- * Which companies' AIs took part in what a line speaks of: SEVERAL (no line), or ONE. A debate whose checking an AI of another company took
- * over is a third state: it is added here and in companyLineKey's table, and every place that shows such a line reads both.
+ * Which companies' AIs took part in what a line speaks of: SEVERAL (no line); ONE; or one company's AIs wrote it and AIs of another joined in
+ * to check it (JOINED), its answer included (JOINED_ANSWER).
  */
-export type CompanyState = "SEVERAL" | "ONE";
+export type CompanyState = "SEVERAL" | "ONE" | "JOINED" | "JOINED_ANSWER";
 
-/** The state a read's `one_company` says. */
-export function companyStateOf(oneCompany: boolean | undefined): CompanyState {
-  return oneCompany === true ? "ONE" : "SEVERAL";
+/** The state a read's `one_company` and, beside it, its `other_company_checked` say. */
+export function companyStateOf(oneCompany: boolean | undefined, otherChecked?: OtherCompanyChecked | undefined): CompanyState {
+  if (oneCompany !== true) return "SEVERAL";
+  return otherChecked === undefined ? "ONE" : otherChecked === "ANSWER" ? "JOINED_ANSWER" : "JOINED";
 }
 
 /** Where such a line stands: the top of a running or a finished debate, over a report's words, the report's PDF, beside the answer's word. */
 export type CompanyLinePlace = "HEAD_RUNNING" | "HEAD_DONE" | "REPORT_WORDS" | "PDF" | "ANSWER";
 
+const JOINED: Readonly<Record<CompanyLinePlace, string>> = {
+  HEAD_RUNNING: "v4.oneCompany.head.runningJoined",
+  HEAD_DONE: "v4.oneCompany.head.doneJoined",
+  REPORT_WORDS: "v4.report.checkedMixed",
+  PDF: "public.report.investigation.otherCompanyChecked",
+  // The answer's own check was the writers' company's: its note stays.
+  ANSWER: "v4.oneCompany.trust"
+};
 const COMPANY_LINES: Readonly<Record<Exclude<CompanyState, "SEVERAL">, Readonly<Record<CompanyLinePlace, string>>>> = {
   ONE: {
     HEAD_RUNNING: "v4.oneCompany.head.running",
@@ -34,7 +43,9 @@ const COMPANY_LINES: Readonly<Record<Exclude<CompanyState, "SEVERAL">, Readonly<
     REPORT_WORDS: "v4.report.checkedOneCompany",
     PDF: "public.report.investigation.oneCompany",
     ANSWER: "v4.oneCompany.trust"
-  }
+  },
+  JOINED,
+  JOINED_ANSWER: { ...JOINED, ANSWER: "v4.oneCompany.trustJoined" }
 };
 
 /** The one line of a place that says which companies' AIs took part (PDF: a key of the public catalogue); null: nothing to say there. */
@@ -63,30 +74,41 @@ export function whyOpenKey(question: Pick<V4OpenQuestion, "kind" | "sameCompany"
 /**
  * What "Still argued" means on a page that explains its words, from the points it shows: who disagreed with them, or could not tell, is the
  * writers' own company only when it was so for every one of them; with no point to read it from (a report keeps none of who checked), the
- * debate's own fact says it. Any other page: the words of every debate.
+ * debate's own fact says it. Where some were checked by the writers' company and some by another's, or where nothing says by which in a debate
+ * another company joined in to check: the AI that checked it, whichever it was. Any other page: the words of every debate.
  */
-export function stillArguedMeaningKey(points: readonly Pick<V4Point, "trust" | "sameCompany">[], oneCompany: boolean): string {
+export function stillArguedMeaningKey(points: readonly Pick<V4Point, "trust" | "sameCompany">[], oneCompany: boolean, otherChecked?: OtherCompanyChecked | undefined): string {
   const argued = points.filter((point) => point.trust === "STILL_ARGUED");
-  const same = argued.length === 0 ? oneCompany : argued.every((point) => point.sameCompany === true);
+  const own = argued.filter((point) => point.sameCompany === true).length;
+  if (oneCompany && (argued.length === 0 ? otherChecked !== undefined : own > 0 && own < argued.length)) return "v4.report.word.joined.STILL_ARGUED";
+  const same = argued.length === 0 ? oneCompany : own === argued.length;
   return same ? "v4.report.word.sameCompany.STILL_ARGUED" : "v4.report.word.STILL_ARGUED";
 }
 
 /** Who checked a point, as far as the point itself says it. */
 type CheckedPoint = Readonly<{ trust: V4Point["trust"]; basis?: V4Point["basis"]; mark?: V4Point["mark"]; sameCompany?: true }>;
 
+/** Another company's AI checked this point: a sure word is only ever that; "Still argued" is one when the point says what it rests on. "Didn't hold" is no check. */
+const checkedElsewhere = (point: CheckedPoint): boolean => point.sameCompany !== true && point.mark === undefined
+  && (point.trust === "SURE" || point.trust === "SURE_FOR_CASE" || (point.trust === "STILL_ARGUED" && point.basis !== undefined && point.basis !== null));
+
+/**
+ * What another company's AIs checked, on a report of a debate one company wrote: as the debate's read says, or, where the read says nothing,
+ * as one of the report's points shows (a dig's points are only there), so the report's cover and its words agree.
+ */
+export function otherCheckedOnReport(points: readonly CheckedPoint[], otherChecked: OtherCompanyChecked | undefined): OtherCompanyChecked | undefined {
+  return otherChecked ?? (points.some(checkedElsewhere) ? "SOME" : undefined);
+}
+
 /**
  * Over the report's words, who checked the points it stands on: every point a second AI (another company's) checked, unless a point says
- * otherwise. In a debate one company wrote, the same company's AI alone, or, once one point was checked by another company's, both. In a
+ * otherwise. In a debate one company wrote, the same company's AI alone, or, once another company's checked something in it, both. In a
  * debate of several companies where some points only the writer's own company checked: only what the grey marks mean, for a second AI did
  * not check each point there.
  */
-export function reportCheckedKey(points: readonly CheckedPoint[], oneCompany: boolean): string {
-  const same = (point: CheckedPoint): boolean => point.sameCompany === true || point.mark !== undefined;
-  // A sure word is only ever another company's check; "Still argued" is one when the point says what it rests on. "Didn't hold" is no check.
-  const other = (point: CheckedPoint): boolean => !same(point) && (point.trust === "SURE" || point.trust === "SURE_FOR_CASE"
-    || (point.trust === "STILL_ARGUED" && point.basis !== undefined && point.basis !== null));
-  if (oneCompany) return points.some(other) ? "v4.report.checkedMixed" : companyLineKey("ONE", "REPORT_WORDS")!;
-  return points.some(same) ? "v4.report.checkedSomeSameCompany" : "v4.report.checkedSecondAi";
+export function reportCheckedKey(points: readonly CheckedPoint[], oneCompany: boolean, otherChecked?: OtherCompanyChecked | undefined): string {
+  if (oneCompany) return companyLineKey(companyStateOf(true, otherCheckedOnReport(points, otherChecked)), "REPORT_WORDS")!;
+  return points.some((point) => point.sameCompany === true || point.mark !== undefined) ? "v4.report.checkedSomeSameCompany" : "v4.report.checkedSecondAi";
 }
 
 /** Over a point's reasons: whose they are. */

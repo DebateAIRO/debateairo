@@ -1,12 +1,12 @@
 "use client";
 
 import { Component, createRef, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import type { AnswerMainAnswer, OpenNowItem } from "@debateai/contract";
+import type { AnswerMainAnswer, OpenNowItem, OtherCompanyChecked } from "@debateai/contract";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { teaserOf } from "@/lib/v4/answerTeasers";
 import { OPEN_NOW_SHOWN } from "@/lib/v4/digResult";
 import { cardLabel } from "@/lib/v4/mapLooks";
-import { companyLineKey, SAME_COMPANY_MARK_KEY } from "@/lib/v4/oneCompany";
+import { companyLineKey, companyStateOf, SAME_COMPANY_MARK_KEY } from "@/lib/v4/oneCompany";
 import type { V4Map } from "@/lib/v4/types";
 import { scrollerOf, V4AnswerTeasers } from "./V4AnswerTeasers";
 import { shortText } from "./V4MapTree";
@@ -406,6 +406,11 @@ export function V4AnswerCard(props: Readonly<{
    */
   oneCompany?: boolean;
   /**
+   * With `oneCompany`: what AIs of another company checked in the debate (the same read's `other_company_checked`). The line then says that one
+   * of them checked the answer, when it did and the card shows that first answer: a version a dig wrote was checked by its writers' company.
+   */
+  otherChecked?: OtherCompanyChecked | undefined;
+  /**
    * What would change the answer now, as the read gives it (its `open_now`): then the card says "now" and lists them, or, empty, that nothing
    * open is left that would change it. Absent: the first answer's own line, said without "now".
    */
@@ -539,7 +544,8 @@ export function V4AnswerCard(props: Readonly<{
             {/* The debate is one company's, or its main answer as it stands is (a one-company dig rewrote it): the note beside its word.
                 (the one-company line is about how sure the answer is: it stays with the bar, in its box) */}
             {props.oneCompany === true || map.answerOneCompany === true
-              ? <p className="sm t2 m4AnswerNote" data-one-company-trust="">{t(catalog, companyLineKey("ONE", "ANSWER")!)}</p> : null}
+              ? <p className="sm t2 m4AnswerNote" data-one-company-trust="">{t(catalog,
+                companyLineKey(companyStateOf(true, props.oneCompany === true && current.kind === "FIRST" ? props.otherChecked : undefined), "ANSWER")!)}</p> : null}
             </div>
             <div className="mp-ansChange">
             {/* What would change the answer: "now" whenever the read says what would change it now (its open_now, even empty: then that

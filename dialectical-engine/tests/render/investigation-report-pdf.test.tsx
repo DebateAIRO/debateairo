@@ -193,7 +193,7 @@ describe("what the report's PDF prints", () => {
     for (const tag of ["Held up", "Partly held", "Set aside", "Fell"]) expect(printed, tag).not.toContain(tag);
   });
 
-  it("only AIs from one company took part: the meta lines print S10 under the web note; without the fact the model is as before", () => {
+  it("only AIs from one company took part: the meta lines print S10 under the web note, or that another company's joined in to check; without the fact the model is as before", () => {
     const S10 = "Only AIs from one company took part in this debate. An AI from the same company checked it, not one from another company.";
     const plain = buildInvestigationReportPdfModel({ question: "Should the city build a pier?", version: versionWith(words), catalogs: english, free: true });
     const fact = buildInvestigationReportPdfModel({ question: "Should the city build a pier?", version: versionWith(words), catalogs: english, free: true,
@@ -201,7 +201,18 @@ describe("what the report's PDF prints", () => {
     expect(plain).not.toHaveProperty("oneCompany");
     expect(buildInvestigationReportPdfModel({ question: "Should the city build a pier?", version: versionWith(words), catalogs: english, free: true,
       oneCompany: false })).toEqual(plain);
-    expect(fact.oneCompany).toBe(S10);
+    // Once another company's AIs checked something in it, by the debate's read or by a point the report keeps: the joined line there.
+    const joined = "AIs from one company wrote this debate, and AIs from another company joined in to check it. Points checked only by the same company's AI are marked.";
+    // Points of this version carry a sure word, which only another company's AI gives.
+    expect(fact.oneCompany).toBe(joined);
+    const silent = { ...versionWith(words), paths: undefined } as unknown as FinishedInvestigationReport;
+    const companyOf = (version: FinishedInvestigationReport, more: object) => buildInvestigationReportPdfModel({ question: "Should the city build a pier?", version, catalogs: english, ...more }).oneCompany;
+    expect(companyOf(silent, { oneCompany: true })).toBe(S10);
+    for (const otherChecked of ["SOME", "ANSWER"]) expect(companyOf(silent, { oneCompany: true, otherChecked })).toBe(joined);
+    const path = versionWith(words).paths![0]!;
+    const byOther = { ...silent, paths: [{ ...path, points: [{ text: "A point.", side: "FOR", trust: "SURE_FOR_CASE", sources: [] }] }] } as unknown as FinishedInvestigationReport;
+    expect(companyOf(byOther, { oneCompany: true })).toBe(joined);
+    expect(companyOf(byOther, { otherChecked: "SOME" })).toBeUndefined();
     // Every other part is as before, and the paths are exactly those of the same version with no sure word of a path's own
     // (lib/v4/trust.ts oneCompanyReportPaths); a point keeps the word another company's AI gave it.
     const cappedVersion = { ...versionWith(words), paths: oneCompanyReportPaths(versionWith(words).paths) } as FinishedInvestigationReport;
@@ -222,12 +233,13 @@ describe("what the report's PDF prints", () => {
       walk(props.children);
     };
     walk(InvestigationReportDocument({ model: fact }));
-    expect(texts.indexOf(S10)).toBe(texts.indexOf(fact.webNote!) + 1);
+    expect(texts.indexOf(joined)).toBe(texts.indexOf(fact.webNote!) + 1);
     const plainTexts: string[] = [];
     texts.length = 0;
     walk(InvestigationReportDocument({ model: plain }));
     plainTexts.push(...texts);
     expect(plainTexts).not.toContain(S10);
+    expect(plainTexts).not.toContain(joined);
   });
 
   it("a number a point's own words already carry is not printed a second time after them", () => {
@@ -493,6 +505,9 @@ describe("GET and HEAD /debates/{id}/report/pdf", () => {
     expect(made[1]!.oneCompany).toBe(true);
     // The fact is the first debate's, read from its own run, as its language is.
     expect(runs).toEqual([ROOT]);
+    const joined = reader({ readRun: async () => ({ argument_language: { tag: "en" }, one_company: true, other_company_checked: "SOME" }) as never });
+    expect((await handleInvestigationReportRequest(input({ client: () => joined, render }))).status).toBe(200);
+    expect(made[2]).toMatchObject({ oneCompany: true, otherChecked: "SOME" });
   });
 
   it("reads the totals of the first debate and its digs with the owner's session when the PDF is made, and hands them to it with their words", async () => {

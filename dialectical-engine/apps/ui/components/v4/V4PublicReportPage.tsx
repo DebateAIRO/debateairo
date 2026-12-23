@@ -144,6 +144,8 @@ export function V4PublicReportPage({ debate, version, pdfOffered, catalog, publi
         <ReportVersion key={shown.report_version} version={asFinishedReport(shown)} isCurrent={isNewest} webNote={webChecked ? null : "FREE"} question={question}
           // Only AIs from one company took part (the public read's `one_company`): its cover says so, as the owner's report does.
           oneCompany={debate.one_company === true}
+          otherChecked={debate.other_company_checked}
+          points={publicMapOf(debate).map.points}
           // The page's main answer as it stands one company's AIs rewrote, and this version was written after it: capped, with the note.
           // An earlier version, or one the page cannot place, keeps its words (the page knows only the newest main answer's fact).
           answerOneCompany={debate.one_company !== true && mainAnswerOneCompany(debate.main_answer_update)
@@ -163,7 +165,7 @@ export function V4PublicReportPage({ debate, version, pdfOffered, catalog, publi
             n: shown.report_version, date: formatDate(locale, shown.written_at, LONG_DATE)
           })} /> : null : <p className="sm t2 rp-noPrint" role="status">{t(catalog, "v4.investigation.pdfUnavailable")}</p>} />
         {/* A one-company debate explains only the words this report shows (lib/v4/trust.ts). */}
-        <CheckedSection free={!webChecked} oneCompany={debate.one_company === true} catalog={catalog}
+        <CheckedSection free={!webChecked} oneCompany={debate.one_company === true} otherChecked={debate.other_company_checked} catalog={catalog}
           points={publicMapOf(debate).map.points} paths={asFinishedReport(shown).paths}
           {...(debate.one_company === true ? { shown: wordsOfReportPaths(oneCompanyReportPaths(asFinishedReport(shown).paths)) } : {})} />
       </article>

@@ -7,6 +7,7 @@ import {
   type ContractClient,
   type InvestigationReports,
   type InvestigationReportVersion,
+  type OtherCompanyChecked,
   type RunProjection
 } from "@debateai/contract";
 import { API_BASE, contractClient, createSameOriginFetch, isNotFound } from "../contractClient.js";
@@ -48,6 +49,8 @@ export type V4Load =
      * companies, as on every debate so far, or an answer id opened directly (no run read).
      */
     oneCompany?: true;
+    /** Only beside `oneCompany`: what AIs of another company checked in it since, as the same read says (`other_company_checked`). */
+    otherChecked?: OtherCompanyChecked | undefined;
   }>;
 
 type StoryClient = Pick<ContractClient, "readAnswerStory">;
@@ -143,7 +146,8 @@ export async function loadV4(
   }
   const language = argumentLanguage(run);
   return { kind: "SERVED", runId: id, answer, story: await storyFor(answer, client), ...(language === null ? {} : { language }),
-    ...(run.reading_level === undefined ? {} : { level: run.reading_level }), ...(run.one_company === true ? { oneCompany: true as const } : {}) };
+    ...(run.reading_level === undefined ? {} : { level: run.reading_level }), ...(run.one_company === true ? { oneCompany: true as const } : {}),
+    ...(run.other_company_checked === undefined ? {} : { otherChecked: run.other_company_checked }) };
 }
 
 /** The run's question language as a usable tag: "und" (detection not confident) and a missing tag are unknown. */

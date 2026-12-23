@@ -11,7 +11,7 @@ import {
   type DigPicksPort, type DigSuggestionTextReader
 } from "./dig-admission.js";
 import { addToResearched, readRunReceiptOneCompany } from "./web-researched.js";
-import { readOneCompanyShown, readOtherCompanyChecked, withMainAnswerCompanies } from "./one-company-tree.js";
+import { readCompaniesShown, readOneCompanyShown, readOtherCompanyChecked, withMainAnswerCompanies } from "./one-company-tree.js";
 import { continuePausedRun, monthPauseOf, type ContinuedRunWake, type MonthPausePort, type MonthRoomReader, type RunHandoverPort } from "./month-pause.js";
 // V4 start step, Task 57f: Continue also continues the person's own failed debate where it stopped.
 import { continueFailedRun, readFailedRunMark, RUN_SETUP_CODES, type FailedRunContinueOptions, type RunSetupCode } from "./run-continue.js";
@@ -10251,18 +10251,11 @@ export class PostgresAskApplication implements AskApplication {
       ...await this.#readingLevelOf(runId),
       // Only AIs from one company take part, as the page shows it (the owner's rule for later digs, `readOneCompanyShown`): a first
       // debate's from its receipt and its digs that served, a dig's from its own receipt; read at each read, never stored.
-      ...(read?.withOneCompany === false ? {} : await this.#companiesOf(runId))
+      ...(read?.withOneCompany === false ? {} : await readCompaniesShown(this.pool, runId))
     });
   }
 
-  /** Only one company's AIs wrote the run, as its page shows it, and what AIs of another company checked in it since; nothing otherwise. */
-  async #companiesOf(runId: string): Promise<Pick<RunProjection, "one_company" | "other_company_checked">> {
-    if (!await readOneCompanyShown(this.pool, runId)) return {};
-    const checked = await readOtherCompanyChecked(this.pool, runId);
-    return { one_company: true, ...(checked === null ? {} : { other_company_checked: checked }) };
-  }
-
-  /** `readOtherCompanyChecked` for a run one company's AIs wrote; the caller has made its own check of the reader. */
+  /** What AIs of another company checked in a run one company's AIs wrote; the caller has made its own check of the reader. */
   readRunOtherCompanyChecked(runId: string): Promise<OtherCompanyChecked | null> {
     return readOtherCompanyChecked(this.pool, runId);
   }

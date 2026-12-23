@@ -28,7 +28,7 @@ export type OneCompanyTree = Readonly<{
  */
 const DIGS_OF_THE_OWNER_SQL = `WITH root AS (SELECT (SELECT event.owner_ref FROM core.run_ownership_event AS event WHERE event.run_id = $2::uuid
                                          ORDER BY event.at_seq DESC LIMIT 1) AS owner_ref)
-  SELECT COALESCE(run.envelope_basis->'one_company' = 'true'::jsonb, false) AS member,
+  SELECT run.run_id::text AS run_id, COALESCE(run.envelope_basis->'one_company' = 'true'::jsonb, false) AS member,
          EXISTS (SELECT 1 FROM serve.answer AS answer WHERE answer.run_id = run.run_id) AS served
     FROM core.run AS run, root
    WHERE run.run_id = ANY($1::uuid[]) AND root.owner_ref IS NOT NULL
@@ -51,44 +51,58 @@ export function oneCompanyShownOf(tree: OneCompanyTree): boolean {
  * rule: it drops on any copy it shows without the mark, a visitor's included.
  */
 export async function readOneCompanyShown(pool: Pick<Pool, "query">, runId: string): Promise<boolean> {
-  if (!(await readRunReceiptOneCompany(pool, runId))) return false;
+  return await readOneCompanyRuns(pool, runId) !== null;
+}
+
+/** The run and its owner's own served digs, all one company's, when the run is shown as one company's; null when it is not. */
+async function readOneCompanyRuns(pool: Pick<Pool, "query">, runId: string): Promise<readonly string[] | null> {
+  if (!(await readRunReceiptOneCompany(pool, runId))) return null;
   const members = (await new PostgresInvestigationRunnerRepository(pool as Pool).ofRun(runId))?.members ?? [];
   const id = runId.toLowerCase();
   const isDig = members.some((member) => member.run_id.toLowerCase() === id && member.parent_run_id !== null);
   const below = isDig ? [] : runAndDigsBelow(runId, members).slice(1);
-  const digs = below.length === 0 ? [] : (await pool.query<{ member: boolean; served: boolean }>(DIGS_OF_THE_OWNER_SQL, [[...below], runId])).rows;
-  return oneCompanyShownOf({ ownMember: true, isDig, digs });
+  const digs = below.length === 0 ? [] : (await pool.query<{ run_id: string; member: boolean; served: boolean }>(DIGS_OF_THE_OWNER_SQL, [[...below], runId])).rows;
+  return oneCompanyShownOf({ ownMember: true, isDig, digs }) ? [runId, ...digs.filter((dig) => dig.served).map((dig) => dig.run_id)] : null;
 }
 
 /**
- * The checks a run holds, each with the company whose AI made it: its points' (`ledger.node_review`), its paths' answers' and its story's
- * (the answered calls at their checkers' places), and the served main answer's, the last of those its conformance record names. The
- * company is the recorded reply's own, beside the companies of the panel frozen at Start, which wrote the debate.
+ * The checks these runs ($2) hold, each with the company whose AI made it: their points' (`ledger.node_review`), their paths' answers' and
+ * their stories' (the answered calls at their checkers' places), and the served answer's of the debate itself ($1), the last of those its
+ * conformance record names. The company is the recorded reply's own, beside the companies of its run's panel frozen at Start, which wrote it.
  */
 const OTHER_COMPANY_CHECKED_SQL = `WITH wrote AS (
-    SELECT DISTINCT seat->>'maker' AS maker FROM core.run AS run, jsonb_array_elements(run.discovered_panel) AS seat WHERE run.run_id = $1::uuid),
+    SELECT DISTINCT run.run_id, seat->>'maker' AS maker FROM core.run AS run, jsonb_array_elements(run.discovered_panel) AS seat WHERE run.run_id = ANY($2::uuid[])),
   checks AS (
-    SELECT false AS of_answer, artifact.maker FROM ledger.node_review AS review
-      JOIN ledger.raw_artifact AS artifact ON artifact.raw_artifact_id = review.review_raw_artifact_ref WHERE review.run_id = $1::uuid
+    SELECT review.run_id, false AS of_answer, artifact.maker FROM ledger.node_review AS review
+      JOIN ledger.raw_artifact AS artifact ON artifact.raw_artifact_id = review.review_raw_artifact_ref WHERE review.run_id = ANY($2::uuid[])
     UNION ALL
-    SELECT false, artifact.maker FROM ledger.ledger_entry AS entry
+    SELECT entry.run_id, false, artifact.maker FROM ledger.ledger_entry AS entry
       JOIN ledger.raw_artifact AS artifact ON artifact.raw_artifact_id = entry.raw_artifact_ref
-     WHERE entry.run_id = $1::uuid AND entry.outcome = 'OK' AND (entry.call_site_key LIKE 'PATH_OUTCOME:CHECKER:%' OR entry.call_site_key LIKE 'STORY:CHECKER:%')
+     WHERE entry.run_id = ANY($2::uuid[]) AND entry.outcome = 'OK' AND (entry.call_site_key LIKE 'PATH_OUTCOME:CHECKER:%' OR entry.call_site_key LIKE 'STORY:CHECKER:%')
     UNION ALL
-    SELECT true, artifact.maker FROM (SELECT answer.conformance_record_id FROM serve.answer AS answer WHERE answer.run_id = $1::uuid
+    SELECT $1::uuid, true, artifact.maker FROM (SELECT answer.conformance_record_id FROM serve.answer AS answer WHERE answer.run_id = $1::uuid
              ORDER BY answer.answer_version DESC LIMIT 1) AS served
       JOIN serve.conformance_record AS record ON record.conformance_record_id = served.conformance_record_id
       JOIN ledger.raw_artifact AS artifact ON artifact.raw_artifact_id::text = record.raw_artifact_refs->>-1)
   SELECT COALESCE(bool_or(checks.of_answer), false) AS answer, count(*) > 0 AS some
-    FROM checks WHERE checks.maker NOT IN (SELECT maker FROM wrote)`;
+    FROM checks WHERE NOT EXISTS (SELECT 1 FROM wrote WHERE wrote.run_id = checks.run_id AND wrote.maker = checks.maker)`;
 
 /**
- * What AIs of another company checked in a run one company's AIs wrote; null: nothing. Asked only of a run shown as one company
- * (`readOneCompanyShown`), after the caller's own check that the run is the reader's. A check that is on its way says nothing yet.
+ * What AIs of another company checked in a run one company's AIs wrote, and in the digs given with it, which are part of it; null: nothing.
+ * ANSWER is only ever the run's own served answer. Asked only of runs shown as one company's (`readOneCompanyShown`), after the caller's own
+ * check that they are the reader's. A check that is on its way says nothing yet.
  */
-export async function readOtherCompanyChecked(pool: Pick<Pool, "query">, runId: string): Promise<OtherCompanyChecked | null> {
-  const read = (await pool.query<{ answer: boolean; some: boolean }>(OTHER_COMPANY_CHECKED_SQL, [runId])).rows[0];
+export async function readOtherCompanyChecked(pool: Pick<Pool, "query">, runId: string, digs: readonly string[] = []): Promise<OtherCompanyChecked | null> {
+  const read = (await pool.query<{ answer: boolean; some: boolean }>(OTHER_COMPANY_CHECKED_SQL, [runId, [runId, ...digs]])).rows[0];
   return read?.answer === true ? "ANSWER" : read?.some === true ? "SOME" : null;
+}
+
+/** Both facts of a run as its page shows them: one company's AIs wrote it, and what another company's checked in it and its served digs. */
+export async function readCompaniesShown(pool: Pick<Pool, "query">, runId: string): Promise<Readonly<{ one_company?: true; other_company_checked?: OtherCompanyChecked }>> {
+  const runs = await readOneCompanyRuns(pool, runId);
+  if (runs === null) return {};
+  const checked = await readOtherCompanyChecked(pool, runId, runs.slice(1));
+  return { one_company: true, ...(checked === null ? {} : { other_company_checked: checked }) };
 }
 
 /**

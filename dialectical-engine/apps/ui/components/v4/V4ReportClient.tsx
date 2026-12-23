@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { PendingMark } from "@/components/ui/PendingMark";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { Answer, AnswerStory, DigLinks, InvestigationReports, InvestigationReportVersion, MainAnswerVersion } from "@debateai/contract";
+import type { Answer, AnswerStory, DigLinks, InvestigationReports, InvestigationReportVersion, MainAnswerVersion, OtherCompanyChecked } from "@debateai/contract";
 import { AuthGate } from "@/components/AuthGate";
 import {
   Beam, CardGo, HowSure, I, Mix, Says, ShadeKey, Spot, State, Tile, TrustWord as TrustChip, cx, type IconName, type TileKind
@@ -47,7 +47,7 @@ import {
   type PointCounts
 } from "@/lib/v4/trust";
 import { digQuestionIsAi } from "@/lib/v4/mapLooks";
-import { companyLineKey, reportCheckedKey, SAME_COMPANY_MARK_KEY, SAME_COMPANY_MEANING_KEY, stillArguedMeaningKey } from "@/lib/v4/oneCompany";
+import { companyLineKey, companyStateOf, otherCheckedOnReport, reportCheckedKey, SAME_COMPANY_MARK_KEY, SAME_COMPANY_MEANING_KEY, stillArguedMeaningKey } from "@/lib/v4/oneCompany";
 import { mergeDigLinks, readDigRecords } from "@/lib/v4/accountMemory";
 import { waitForDigs } from "@/lib/v4/digUndo";
 import { loadedLevelOf } from "@/lib/v4/debateLevel";
@@ -131,7 +131,12 @@ type ReportLoad =
     level: ReadingLevel | null;
     /** Only AIs from one company took part, as the debate's run read says (lib/v4/load.ts): the cover and "How this was checked" say so. */
     oneCompany: boolean;
+    /** With it: what AIs of another company checked in the debate since. */
+    otherChecked: OtherCompanyChecked | undefined;
   }>;
+
+/** Which companies' AIs took part, as one read of the debate says it. */
+type CompaniesRead = Readonly<{ oneCompany: boolean; otherChecked: OtherCompanyChecked | undefined }>;
 
 /** A dig as the report lists it; `view` is undefined while it loads and null when it could not be read just now. */
 type ReportDig = Readonly<{ link: DigLink; view: DigView | null | undefined }>;
@@ -452,7 +457,8 @@ function ReportBody({ id, locale, catalog }: Readonly<{
             readFailures: storyReadFailed(result.story) ? 1 : 0,
             language: usableTag(result.language) ?? usableTag(result.story?.language),
             level: loadedLevelOf(result),
-            oneCompany: result.oneCompany === true
+            oneCompany: result.oneCompany === true,
+            otherChecked: result.otherChecked
           });
         } else {
           setLoad({ kind: "NOT_READY", failed: result.run.state === "FAILED" });
@@ -557,18 +563,18 @@ function ReportBody({ id, locale, catalog }: Readonly<{
   // The debate's one-company fact and its answer's versions, read again and drawn together: the fact only with the versions, so a one-company
   // note never goes before the answer's own note can stand in for it. A read that fails changes nothing; of two reads, the later started wins.
   const standReads = useRef({ started: 0, drawn: 0 });
-  const readWhatStands = useCallback(async (followed: string, factRead: Promise<boolean | null>, answerRead: Promise<Answer | null>): Promise<void> => {
+  const readWhatStands = useCallback(async (followed: string, factRead: Promise<CompaniesRead | null>, answerRead: Promise<Answer | null>): Promise<void> => {
     const turn = standReads.current.started += 1;
     const [value, answer] = await Promise.all([factRead, answerRead]);
     if (answer === null || turn < standReads.current.drawn) return;
     standReads.current.drawn = turn;
     setFollowedVersions({ runId: followed, history: answer.main_answer?.history ?? [] });
-    if (value !== null) setLoad((was) => (was.kind === "SERVED" && was.runId === followed ? { ...was, oneCompany: value } : was));
+    if (value !== null) setLoad((was) => (was.kind === "SERVED" && was.runId === followed ? { ...was, ...value } : was));
   }, []);
   // A dig may have landed while the page sat open with nothing read again: a report that finishes writing is drawn from what stands then.
   // Nothing reads the answer again after it, so a read of it that fails here is tried once more.
   const investigation = useInvestigation(runId, useCallback((followed: string) => readWhatStands(followed,
-    contractClient.readRun(followed).then((run) => run.one_company === true, () => null),
+    contractClient.readRun(followed).then((run) => ({ oneCompany: run.one_company === true, otherChecked: run.other_company_checked }), () => null),
     loadAnswer(followed).then((first) => first ?? loadAnswer(followed))), [readWhatStands]));
   // report-f15: on Free, "This question is public, so your report will be public too." before writing (unless the
   // question's check kept it private: the visibility read then says PRIVATE).
@@ -649,7 +655,9 @@ function ReportBody({ id, locale, catalog }: Readonly<{
   // company's, or bring a main answer one company wrote: the fact and the main answer's versions are read again then, in place.
   useOneCompanyFollow(runId, digs.every((dig) => dig.view !== undefined)
     ? digs.map((dig) => `${dig.link.childRunId}:${dig.view?.state ?? "unread"}`).join(",") : null,
-  useCallback((followed: string, value: boolean) => { void readWhatStands(followed, Promise.resolve(value), loadAnswer(followed)); }, [readWhatStands]));
+  useCallback((followed: string, oneCompany: boolean, otherChecked?: OtherCompanyChecked) => {
+    void readWhatStands(followed, Promise.resolve({ oneCompany, otherChecked }), loadAnswer(followed));
+  }, [readWhatStands]));
   // report-f16: the digs are listed together once every one is read, never filling in one by one (and the page waits for
   // them, review F6, so the section is there from the first draw).
   const digsReady = index !== null && records !== undefined && digs.every((dig) => dig.view !== undefined);
@@ -852,6 +860,7 @@ function ReportBody({ id, locale, catalog }: Readonly<{
       firstFolded={firstFolded}
       firstToc={firstFolded ? [] : firstAnswerToc(map, level, digs, catalog)}
       oneCompany={load.oneCompany}
+      otherChecked={load.otherChecked}
       firstWords={wordsOfMap(map)}
       points={map.points}
     />
@@ -1196,7 +1205,9 @@ function FirstAnswer({ map, level, locale, catalog, language, ids, folded, mapHr
  * for the case named"). Its lead says who checked the points, read from the points themselves (reportCheckedKey). `oneCompany`: only AIs
  * from one company wrote the debate.
  */
-export function CheckedSection({ free, oneCompany = false, shown, points = [], paths, catalog }: Readonly<{ free: boolean; oneCompany?: boolean;
+export function CheckedSection({ free, oneCompany = false, otherChecked, shown, points = [], paths, catalog }: Readonly<{ free: boolean; oneCompany?: boolean;
+  /** With `oneCompany`: what AIs of another company checked in the debate since. */
+  otherChecked?: OtherCompanyChecked | undefined;
   /** The debate's own points: who checked them says which sentence leads, and whose words explain "Still argued". */
   points?: readonly V4Point[];
   /** The shown version's paths: its points also say who checked them (a dig's points are only there). */
@@ -1211,7 +1222,8 @@ export function CheckedSection({ free, oneCompany = false, shown, points = [], p
     : free ? TRUST_WORDS.filter((word) => word !== "SURE") : TRUST_WORDS;
   const fewer = free || (oneCompany && shown !== undefined);
   const checked = [...points, ...(paths ?? []).flatMap((path) => path.points ?? [])];
-  const lead = reportCheckedKey(checked, oneCompany);
+  const joined = otherCheckedOnReport(checked, otherChecked);
+  const lead = reportCheckedKey(checked, oneCompany, joined);
   const grey = checked.some((point) => point.mark !== undefined);
   return (
     <section className="rp-part" id="rp-checked" aria-labelledby="rp-checked-h">
@@ -1230,7 +1242,7 @@ export function CheckedSection({ free, oneCompany = false, shown, points = [], p
               </dt>
               {/* W2-6: "Sure" now means a page this debate looked up, in the owner-approved words of its basis. */}
               <dd className="sm t2">{t(catalog, word === "SURE" ? basisKey("WEB_CHECKED_AND_AGREED")
-                : word === "STILL_ARGUED" ? stillArguedMeaningKey(points, oneCompany) : `v4.report.word.${word}`)}</dd>
+                : word === "STILL_ARGUED" ? stillArguedMeaningKey(points, oneCompany, joined) : `v4.report.word.${word}`)}</dd>
             </div>
           ))}
         </dl>
@@ -1381,7 +1393,7 @@ function twoParts(text: string): readonly [string, string] {
  * to. No report yet: the cover says so, with "Write my report".
  */
 function ReportArea({ runId, investigation, mainAnswers, runningDig, webNote, publicToo, isPublic, free, pdfRefused, mapHref, locale, language, catalog,
-  back, actsRow, take, pdfComing, steps, question, lead, first, firstFolded, firstToc, oneCompany, firstWords, points }: Readonly<{
+  back, actsRow, take, pdfComing, steps, question, lead, first, firstFolded, firstToc, oneCompany, otherChecked, firstWords, points }: Readonly<{
   runId: string;
   investigation: Investigation;
   /** The main answer's versions, oldest first (`Answer.main_answer.history`): a report version is read against the one that stood then. */
@@ -1415,6 +1427,8 @@ function ReportArea({ runId, investigation, mainAnswers, runningDig, webNote, pu
   firstToc: readonly TocItem[];
   /** Only AIs from one company took part: the cover and "How this was checked" say so. */
   oneCompany: boolean;
+  /** With it: what AIs of another company checked in the debate since. */
+  otherChecked: OtherCompanyChecked | undefined;
   /** The trust words the first answer's map shows (with `oneCompany`, "How this was checked" explains only the words shown). */
   firstWords: ReadonlySet<TrustWord>;
   /** The debate's own points, for what "How this was checked" says of who checked them. */
@@ -1562,7 +1576,7 @@ function ReportArea({ runId, investigation, mainAnswers, runningDig, webNote, pu
     : null;
   // A one-company debate's "How this was checked" explains only the words its page shows: the first answer's, and the shown version's.
   const checkedWith = (version: FinishedReportVersion | null) => (
-    <CheckedSection free={free} oneCompany={oneCompany} points={points} paths={version?.paths} catalog={catalog}
+    <CheckedSection free={free} oneCompany={oneCompany} otherChecked={otherChecked} points={points} paths={version?.paths} catalog={catalog}
       {...(oneCompany ? { shown: new Set([...firstWords, ...wordsOfReportPaths(version === null ? undefined : oneCompanyReportPaths(version.paths))]) } : {})} />
   );
   const checked = checkedWith(null);
@@ -1751,7 +1765,7 @@ function ReportArea({ runId, investigation, mainAnswers, runningDig, webNote, pu
         {statusPart}
         {finished !== null ? (
           <ReportVersion key={finished.report_version} version={finished} isCurrent={finished.report_version === current} webNote={webNote}
-            question={question} mapHref={mapHref} locale={locale} language={language} catalog={catalog} oneCompany={oneCompany}
+            question={question} mapHref={mapHref} locale={locale} language={language} catalog={catalog} oneCompany={oneCompany} otherChecked={otherChecked} points={points}
             // The main answer this version covered (the one that stood when it was written) was one company's: its word capped, with the note.
             answerOneCompany={!oneCompany && mainAnswerOneCompany(mainAnswerVersionAt(mainAnswers, finished.written_at))}
             versions={phone ? versions : null}
@@ -2072,7 +2086,7 @@ function versionCounts(version: FinishedReportVersion): PointCounts | null {
  * text, what would change it, how the investigation went, what is still open, the paths and the sources.
  */
 export function ReportVersion({ version: given, isCurrent, webNote, question, mapHref, locale, language, catalog, after, actions, versions = null,
-  totals = null, byline = null, publicWords, oneCompany = false, answerOneCompany = false }: Readonly<{
+  totals = null, byline = null, publicWords, oneCompany = false, otherChecked, points = [], answerOneCompany = false }: Readonly<{
   version: FinishedReportVersion;
   /** Under the version line: who wrote it (a public report names its writer only as a reference). */
   byline?: ReactNode;
@@ -2098,6 +2112,9 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
   after: ReactNode;
   /** Only AIs from one company took part in the debate: the cover says so, with the web line and the shortened line. Absent: no line. */
   oneCompany?: boolean;
+  /** With it: what AIs of another company checked in the debate since, and the debate's own points, as "How this was checked" reads both. */
+  otherChecked?: OtherCompanyChecked | undefined;
+  points?: readonly V4Point[];
   /**
    * The main answer this version covered was written by one company's AIs (a one-company dig rewrote it, on a debate of several companies):
    * the answer's word is never "Sure" nor "Sure, for the case named", and the cover says the one-company note beside it. With no answer
@@ -2147,7 +2164,8 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
               <div className="rp-covFoot">
                 {webNote === "FREE" ? <ReportWebNote note={webNote} catalog={catalog} /> : null}
                 {version.shortened ? <p className="sm" data-report-shortened="">{t(catalog, "v4.investigation.shortened")}</p> : null}
-                {oneCompany ? <p className="sm" data-report-one-company="">{t(catalog, companyLineKey("ONE", "HEAD_DONE")!)}</p> : null}
+                {oneCompany ? <p className="sm" data-report-one-company="">{t(catalog, companyLineKey(companyStateOf(true,
+                  otherCheckedOnReport([...points, ...(version.paths ?? []).flatMap((path) => path.points ?? [])], otherChecked)), "HEAD_DONE")!)}</p> : null}
                 {answerOneCompany ? <p className="sm" data-one-company-trust="">{t(catalog, companyLineKey("ONE", "ANSWER")!)}</p> : null}
                 {sure === null ? null : (
                   <>

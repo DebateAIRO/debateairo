@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
-import { openPointPathOf, type OpenNowItem, type PublicDebate } from "@debateai/contract";
+import { openPointPathOf, type OpenNowItem, type OtherCompanyChecked, type PublicDebate } from "@debateai/contract";
 import { I, Mix, ShadeKey, Stance, Tile } from "@/components/ui/kit";
 import { Fold } from "@/components/ui/live";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -105,7 +105,9 @@ function aiText(storyLocale: string): Readonly<{ "data-ai-generated": "true"; la
  * What each of the four trust words means, folded under the key. This page is where most readers first meet the words, so
  * their meaning is one press away from them. The sentences are the report's own, so a word means the same on both pages.
  */
-function TrustWordsMeaning({ catalog, shown, points }: Readonly<{ catalog: MessageCatalog;
+function TrustWordsMeaning({ catalog, shown, points, otherChecked }: Readonly<{ catalog: MessageCatalog;
+  /** What AIs of another company checked in a debate one company wrote. */
+  otherChecked?: OtherCompanyChecked | undefined;
   /** The page's points: who checked those still argued says whose words explain "Still argued". */
   points: readonly V4Point[];
   /** A one-company debate: only the words its page shows are explained (none: no list). Absent: all four, as on every other debate. */
@@ -121,7 +123,7 @@ function TrustWordsMeaning({ catalog, shown, points }: Readonly<{ catalog: Messa
           <div key={word}>
             <dt className="b">{t(catalog, `v4.trust.${word}`)}</dt>
             <dd className="sm t2">{t(catalog, word === "SURE" ? basisKey("WEB_CHECKED_AND_AGREED")
-              : word === "STILL_ARGUED" ? stillArguedMeaningKey(points, shown !== undefined) : `v4.report.word.${word}`)}</dd>
+              : word === "STILL_ARGUED" ? stillArguedMeaningKey(points, shown !== undefined, otherChecked) : `v4.report.word.${word}`)}</dd>
           </div>
         ))}
       </dl>
@@ -136,7 +138,7 @@ function TrustWordsMeaning({ catalog, shown, points }: Readonly<{ catalog: Messa
  * (howSureSentence) speaks for the answer only when the debate has neither: a majority of agreed points can read "Mostly sure" over an
  * answer that is still argued. The bar and its key stay whenever the published tree has checked points.
  */
-function AnswerHowSure({ map, words, catalog, storyLocale }: Readonly<{ map: V4Map; words: boolean; catalog: MessageCatalog; storyLocale: string }>) {
+function AnswerHowSure({ map, words, otherChecked, catalog, storyLocale }: Readonly<{ map: V4Map; words: boolean; otherChecked: OtherCompanyChecked | undefined; catalog: MessageCatalog; storyLocale: string }>) {
   const word = map.mainTrust ?? null;
   const confidence = map.confidence?.trim() ?? "";
   const story = confidence.length > 0 ? <p className="t2" {...aiText(storyLocale)} data-public-confidence>{confidence}</p> : null;
@@ -145,7 +147,7 @@ function AnswerHowSure({ map, words, catalog, storyLocale }: Readonly<{ map: V4M
       <ShadeKey sure={t(catalog, "v4.trust.SURE")} cased={t(catalog, "v4.trust.SURE_FOR_CASE")}
         argued={t(catalog, "v4.trust.STILL_ARGUED")} fell={t(catalog, "v4.trust.DIDNT_HOLD")}
         {...((map.sameCompanyAgreed ?? 0) > 0 ? { same: t(catalog, SAME_COMPANY_MARK_KEY) } : {})} {...(map.oneCompany === true ? { only: wordsOfMap(map) } : {})} />
-      <TrustWordsMeaning catalog={catalog} points={map.points} {...(map.oneCompany === true ? { shown: wordsOfMap(map) } : {})} />
+      <TrustWordsMeaning catalog={catalog} points={map.points} otherChecked={otherChecked} {...(map.oneCompany === true ? { shown: wordsOfMap(map) } : {})} />
     </>
   ) : null;
   if (word === null && story === null) {
@@ -482,9 +484,10 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
             )}
           </>
         )}
-        sure={<AnswerHowSure map={map} words={words} catalog={catalog} storyLocale={storyLocale} />}
+        sure={<AnswerHowSure map={map} words={words} otherChecked={debate.other_company_checked} catalog={catalog} storyLocale={storyLocale} />}
         lang={storyLocale}
         oneCompany={debate.one_company === true}
+        otherChecked={debate.other_company_checked}
         openNow={debate.open_now ?? null}
         // Each item opens its place on the map, which comes into view; "and N more" brings the map into view.
         {...(props.reviewDoors === undefined ? {

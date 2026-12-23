@@ -172,6 +172,7 @@
   "public.report.investigation.shortened": "A investigação era muito extensa, por isso o relatório foi escrito a partir de uma versão abreviada.",
   "public.report.investigation.notOnWeb": "Não verificado na web.",
   "public.report.investigation.oneCompany": "Only AIs from one company took part in this debate. An AI from the same company checked it, not one from another company.",
+  "public.report.investigation.otherCompanyChecked": "AIs from one company wrote this debate, and AIs from another company joined in to check it. Points checked only by the same company's AI are marked.",
   "public.report.investigation.followUp": "Debate seguinte",
   "public.report.investigation.ownView": "A opinião própria de quem perguntou",
   "public.report.investigation.viewHelped": "Ajudou.",

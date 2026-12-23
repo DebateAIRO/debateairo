@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Answer, InvestigationReportVersion, MainAnswerVersion, PublicDebate, PublicDebateSummary, RunProjection, WebSource } from "../../packages/contract/src/index.js";
 import { CATALOG, advance, click, harness, mountMap, page, resetHarness, seededAnswer, settle, unmountMap } from "./v4-debate-harness.js";
 
-const one = vi.hoisted(() => ({ company: false, reports: null as unknown, readRuns: [] as string[], runFact: null as boolean | null, runFails: false,
+const one = vi.hoisted(() => ({ company: false, reports: null as unknown, readRuns: [] as string[], runFact: null as boolean | null, runChecked: undefined as "SOME" | "ANSWER" | undefined, runFails: false,
   /** What "Write my report" does to the investigation, on the server's side. */
   onWrite: () => undefined as void }));
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
@@ -34,7 +34,8 @@ vi.mock("@/lib/v4/load", async (original) => {
     }
   };
 });
-// The run read the page asks again when a dig lands (lib/v4/oneCompanyFollow.ts): its `one_company` is `one.runFact`.
+// The run read the page asks again when a dig lands (lib/v4/oneCompanyFollow.ts): its `one_company` is `one.runFact`, its
+// `other_company_checked` `one.runChecked`.
 vi.mock("@/lib/contractClient", async (original) => {
   const real = await original<Record<string, unknown> & { contractClient: Record<string, unknown> }>();
   return {
@@ -44,7 +45,8 @@ vi.mock("@/lib/contractClient", async (original) => {
         ? async (runId: string) => {
           one.readRuns.push(runId);
           if (one.runFails) throw new Error("the run read failed");
-          return { run_ref: runId, question_line: "q", state: "SETTLED", terminal_reason: null, hold_until: null, ...(one.runFact === true ? { one_company: true } : {}) };
+          return { run_ref: runId, question_line: "q", state: "SETTLED", terminal_reason: null, hold_until: null, ...(one.runFact === true ? { one_company: true } : {}),
+            ...(one.runChecked === undefined ? {} : { other_company_checked: one.runChecked }) };
         }
         : Reflect.get(target, key))
     })
@@ -86,6 +88,7 @@ import { publicReadsDebate } from "../support/publicPageReadsFixture.js";
  *    one company wrote brings the cap without a reload.
  * Side by side each time: one company, several, the reverse, and the notes dropped. Made-up texts only.
  */
+const JOINED = "AIs from one company wrote this debate, and AIs from another company joined in to check it. Points checked only by the same company's AI are marked.";
 const S6 = "Only AIs from one company took part in this debate. An AI from the same company checked it, not one from another company.";
 const S7 = "One company's AIs wrote and checked this answer, so read it with more care than usual.";
 const ONE_READER = "Only one AI read this page, and no second AI checked it.";
@@ -233,6 +236,7 @@ describe("the owner's pages", () => {
     one.reports = null;
     one.readRuns = [];
     one.runFact = null;
+    one.runChecked = undefined;
     one.runFails = false;
     // The page's share comes from the harness, so every run read these tests count is the fact's own (lib/v4/oneCompanyFollow.ts).
     harness.runShare = { basisPoints: null, ownWorkBasisPoints: null, expected: null };
@@ -302,6 +306,42 @@ describe("the owner's pages", () => {
     await settle();
     expect(one.readRuns).toEqual([runId]);
     expect(head()).toBe(S6);
+  });
+
+  it("a dig that another company's AI checked lands while the page is open: its head says that they joined in, and the answer keeps its note", async () => {
+    const runId = crypto.randomUUID();
+    one.company = true;
+    one.runFact = true;
+    one.runChecked = "SOME";
+    harness.answer = seededAnswer(runId, { main_answer: { ...mainAnswer(true), writing: true } });
+    harness.fresh = seededAnswer(runId, { main_answer: mainAnswer(true, true) });
+    await mountMap(1600, runId);
+    expect(head()).toBe(S6);
+    await advance(16_000);
+    await settle();
+    expect(one.readRuns).toEqual([runId]);
+    expect(head()).toBe(JOINED);
+    expect(note()).toBe(S7);
+  });
+
+  it("only the story was left when another company's AI came back and checked it: the page's head says so once it lands; a debate of several companies reads nothing", async () => {
+    for (const company of [true, false]) {
+      const runId = crypto.randomUUID();
+      one.company = company;
+      one.runFact = company;
+      one.runChecked = company ? "SOME" : undefined;
+      one.readRuns = [];
+      harness.answer = seededAnswer(runId);
+      const landed = harness.story;
+      harness.story = { ...landed!, status: "WRITING" } as unknown as typeof landed;
+      await mountMap(1600, runId);
+      expect([head(), one.readRuns]).toEqual([company ? S6 : null, []]);
+      harness.story = landed;
+      await advance(60_000);
+      await settle();
+      expect([head(), one.readRuns]).toEqual([company ? JOINED : null, company ? [runId] : []]);
+      await unmountMap();
+    }
   });
 
   it("nothing lands: the fact is not read again, however long the page stays open", async () => {
@@ -699,7 +739,7 @@ describe("the report page left open while a dig lands, then a report finishes wr
     expect([...page.covers]).toEqual([]);
   });
 
-  it("a several-company dig landed on a one-company debate: the new report drops S6; it stays when either read fails", async () => {
+  it("a several-company dig landed on a one-company debate: the new report drops the one-company line; it stays when either read fails, and says what the report's points show", async () => {
     const seen: Array<string | null> = [];
     for (const fails of ["none", "run", "answer"] as const) {
       Object.assign(one, { company: true, runFact: true, runFails: false });
@@ -714,7 +754,8 @@ describe("the report page left open while a dig lands, then a report finishes wr
       await end!();
       end = null;
     }
-    expect(seen).toEqual([null, S6, S6]);
+    // The report's points carry words another company's AI gave, so its line says that one joined in.
+    expect(seen).toEqual([null, JOINED, JOINED]);
   });
 
   it("no read of its own: a finished report opened and left open reads neither the answer nor the fact again; one that finishes reads each once", async () => {

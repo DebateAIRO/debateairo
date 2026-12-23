@@ -15,7 +15,7 @@ import { firstCheckerKeyOfBackup } from "@debateai/kernel";
 import type { ProviderCostEnvelopeSeam } from "@debateai/providers";
 import { ServeRepository } from "@debateai/serve";
 import { continuePausedRun } from "../../apps/api/src/month-pause.js";
-import { readOneCompanyShown, readOtherCompanyChecked } from "../../apps/api/src/one-company-tree.js";
+import { readCompaniesShown, readOtherCompanyChecked } from "../../apps/api/src/one-company-tree.js";
 import { MonthPause, monthPaused } from "../../apps/runner/src/month-pause.js";
 import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
 import { ownCompanyChecksOf, realGates, takeoverOver, type RealGate } from "../support/other-company-gates.js";
@@ -136,8 +136,8 @@ async function expectTold(runId: string): Promise<void> {
   const [calls, page] = [await callsOf(runId), await pageOf(runId)];
   const byOther = calls.filter((call) => call.ok && isCheckKey(call.key) && call.actor === HAIKU_REF).map((call) => call.key);
   const answer = byOther.some((key) => key.startsWith("POST_COMPOSE_R9:EVALUATOR:"));
-  expect(await readOneCompanyShown(personal, runId)).toBe(true);
-  expect(await readOtherCompanyChecked(personal, runId)).toBe(answer ? "ANSWER" : byOther.length > 0 ? "SOME" : null);
+  expect(await readCompaniesShown(personal, runId)).toEqual({ one_company: true,
+    ...(byOther.length === 0 ? {} : { other_company_checked: answer ? "ANSWER" : "SOME" }) });
   // "No AI from another company checked the answer" is kept only while that is so.
   const noOther = answer ? [] : ["CRITIQUE-UNAVAILABLE", "SINGLE-LINEAGE"];
   expect([page.records, page.marks]).toEqual([noOther, noOther]);
@@ -255,6 +255,11 @@ describe("the gates, whatever the debates ask of them", () => {
       expect((await callsOf(run.debate.runId)).filter((call) => ![DS, DS_OLDER].includes(call.actor))).toEqual([]);
       await expectTold(run.debate.runId);
     }
+    // One of them with a dig below it that another company's AI checked: the debate says so, and never that its own answer was.
+    const dug = new Now();
+    dug.away.delete(HAIKU);
+    const dig = (await runPathsDebate(harness, database.pool, optionsOf("nobody-dig", runner(dug), { before: counted(dug) }))).debate.runId;
+    expect([await readOtherCompanyChecked(personal, runs[0]!.debate.runId, [dig]), await readOtherCompanyChecked(personal, dig)]).toEqual(["SOME", "ANSWER"]);
   }, 1_800_000);
 
   it("each answers its probe and is gone at its first check, the company's other model too: the gate that carries the debate stays open, three debates at once", async () => {

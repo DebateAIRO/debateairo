@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import type { InvestigationReportVersion, RunTotals } from "@debateai/contract";
+import type { InvestigationReportVersion, OtherCompanyChecked, RunTotals } from "@debateai/contract";
 import { catalogLocale, isLocale, type LocaleCode } from "../i18n/locales.js";
 import { questionLocale } from "../i18n/questionLocale.js";
 import type { MessageCatalog } from "../i18n/translate.js";
@@ -38,6 +38,8 @@ export type MailReportPdfInput = Readonly<{
    * Absent or false: no line, as before.
    */
   oneCompany?: boolean;
+  /** Only beside it: what AIs of another company checked in the debate since (the same read's `other_company_checked`). */
+  otherCompanyChecked?: OtherCompanyChecked | undefined;
 }>;
 
 export type MailReportPdf =
@@ -60,6 +62,6 @@ export async function makeMailReportPdf(input: MailReportPdfInput, load: ReportC
   const loaded = await loadReportCatalogs({ questionTag: input.questionTag, interfaceLocale, load });
   const catalogs = totals === null ? loaded : await withTotalsWords(loaded, load);
   const bytes = await renderInvestigationReportPdf({ question, version: input.version, catalogs, free: input.free, totals,
-    ...(input.oneCompany === true ? { oneCompany: true } : {}) });
+    ...(input.oneCompany === true ? { oneCompany: true, otherChecked: input.otherCompanyChecked } : {}) });
   return Object.freeze({ kind: "PDF", filename: reportFilename(question, input.now), bytes });
 }

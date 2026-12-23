@@ -172,6 +172,7 @@
   "public.report.investigation.shortened": "Дослідження було дуже великим, тому звіт написано за його скороченою версією.",
   "public.report.investigation.notOnWeb": "Не перевірено в інтернеті.",
   "public.report.investigation.oneCompany": "Only AIs from one company took part in this debate. An AI from the same company checked it, not one from another company.",
+  "public.report.investigation.otherCompanyChecked": "AIs from one company wrote this debate, and AIs from another company joined in to check it. Points checked only by the same company's AI are marked.",
   "public.report.investigation.followUp": "Подальші дебати",
   "public.report.investigation.ownView": "Власна думка автора запитання",
   "public.report.investigation.viewHelped": "Допомогла.",

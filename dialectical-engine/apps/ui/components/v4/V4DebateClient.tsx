@@ -10,6 +10,7 @@ import {
   type DigBriefRequest,
   type DigLinks,
   type DigSuggestion,
+  type OtherCompanyChecked,
   type OwnerPublicChanges,
   type RunProjection,
   type RunTotals
@@ -548,11 +549,14 @@ function V4Debate({
 
   const servedLoad = load?.kind === "SERVED" ? load : null;
   // The fact as read again since the debate was served (a dig landed while the page was open: lib/v4/oneCompanyFollow.ts).
-  const [followedOneCompany, setFollowedOneCompany] = useState<Readonly<{ runId: string; oneCompany: boolean }> | null>(null);
+  const [followedOneCompany, setFollowedOneCompany] = useState<Readonly<{ runId: string; oneCompany: boolean; otherChecked?: OtherCompanyChecked | undefined }> | null>(null);
   // Only AIs from one company take part in this debate (its run read's `one_company`, a fact of its tree): its head and its answer say so.
   const oneCompany = load?.kind === "RUN" ? load.run.one_company === true
     : servedLoad !== null && (followedOneCompany !== null && followedOneCompany.runId === servedLoad.runId
       ? followedOneCompany.oneCompany : servedLoad.oneCompany === true);
+  // What AIs of another company checked in it, from the same read as the fact (`other_company_checked`).
+  const otherChecked = load?.kind === "RUN" ? load.run.other_company_checked
+    : followedOneCompany !== null && followedOneCompany.runId === servedLoad?.runId ? followedOneCompany.otherChecked : servedLoad?.otherChecked;
   // W4-6: the answer as read again since (paths a dig rewrote), when it is still this debate's.
   const [freshAnswer, setFreshAnswer] = useState<Answer | null>(null);
   const served = useMemo(() => (servedLoad === null ? null
@@ -1135,11 +1139,12 @@ function V4Debate({
   useRunCallsFollow(servedRunId, callsSettledKey);
   // A dig finishing (here or below), or its change reaching the main answer (a newer version in the answer the page reads again), can end
   // the debate being one company's (a dig of several companies served: its notes drop), so the debate's fact is read again at those
-  // moments, once the page knows its digs' states.
+  // moments, once the page knows its digs' states. In a debate of one company also once its story landed: an AI of another company that came
+  // back late may have checked that alone.
   const doneKey = `${digs.filter((dig) => dig.state === "DONE").map((dig) => dig.link.childRunId).join(",")}|${below.busy ? "moving" : "still"}`
-    + `|${String(served?.answer.main_answer?.current?.version ?? 0)}`;
+    + `|${String(served?.answer.main_answer?.current?.version ?? 0)}${servedLoad?.oneCompany === true && !storyPending ? "|told" : ""}`;
   useOneCompanyFollow(servedRunId, digsSettled ? doneKey : null,
-    useCallback((runId: string, value: boolean) => setFollowedOneCompany({ runId, oneCompany: value }), []));
+    useCallback((runId: string, value: boolean, checked?: OtherCompanyChecked) => setFollowedOneCompany({ runId, oneCompany: value, otherChecked: checked }), []));
 
   // One loop per debate, one round of reads in flight; a new link "kicks" it instead of starting a second loop.
   const digLoop = useRef<Readonly<{ kick: () => void; seenKey: () => string }> | null>(null);
@@ -2343,7 +2348,7 @@ function V4Debate({
                 {/* A question about to go public says so from the start, as the head says it once the map is drawn. */}
                 <V4PublicMark stage={publicStage} catalog={catalog} />
                 {/* Only AIs from one company are taking part: said from the start, as the head says it once the map is drawn. */}
-                {load.run.one_company === true ? <V4OneCompanyLine when="RUNNING" catalog={catalog} /> : null}
+                {load.run.one_company === true ? <V4OneCompanyLine when="RUNNING" otherChecked={otherChecked} catalog={catalog} /> : null}
               </header>
               <section className="mp-map mp-run" aria-label={t(catalog, "v4.debate.mapRegion")}>
                 <div className="mp-heads" aria-hidden="true"><span className="sm mut">{t(catalog, "v4.map.colQuestion")}</span></div>
@@ -2547,6 +2552,7 @@ function V4Debate({
       // report waits for digs or is written: digging rests then).
       canDigNow={canDig && startsWait === null && !report.digsRest}
       oneCompany={oneCompany}
+      otherChecked={otherChecked}
       folded={answerFolded}
       onUnfold={() => select("root", false)}
       catalog={catalog}
@@ -2736,7 +2742,7 @@ function V4Debate({
               byline={byline}
               {...(publicCopy?.vote_count === undefined ? {} : { votes: publicCopy.vote_count })}
               changedAfterReview={publicCopy?.changed_after_review === true}
-              {...(oneCompany ? { oneCompany: runPhase ? "RUNNING" as const : "DONE" as const } : {})}
+              {...(oneCompany ? { oneCompany: runPhase ? "RUNNING" as const : "DONE" as const, otherChecked } : {})}
               owner={<V4OwnerHeadLines stage={publicStage} placeRef={markPlaceRef} catalog={catalog}
                 makePublic={canMakePublic && servedRunId !== null ? (
                   <V4MakePublic runId={servedRunId} catalog={catalog} publicCatalog={publicCatalog} placeRef={markPlaceRef}
