@@ -1,7 +1,8 @@
 import type { AnswerIndex, TypicalShare } from "@debateai/contract";
 import type { DigUndoEntry } from "./digUndo.js";
 import type { OneCompanyAsk } from "./oneCompany.js";
-import type { DigTarget } from "./types.js";
+import { openPick } from "./suggestions.js";
+import type { DigTarget, V4DigPick } from "./types.js";
 
 /*
  * Several cards under the main question of a public debate, dug with one press. Each ticked card is a dig of its own that adds a path of
@@ -10,11 +11,14 @@ import type { DigTarget } from "./types.js";
 
 /**
  * The digs one press makes of picks under the main question of a public debate, on its owner's map: one for each card, in the order
- * picked. Null: the press is one dig (a single card, a path, or picks of one path, which are paths of one dig).
+ * picked. The same for the open questions an earlier dig named together there, when it is dug again. Null: the press is one dig (a single
+ * card, a path, or picks of one path, which are paths of one dig).
  */
 export function cardDigsOf(target: DigTarget): readonly DigTarget[] | null {
-  if (target.kind !== "picks" || target.path !== null || target.picks.length < 2) return null;
-  return target.picks.map((pick) => Object.freeze({ kind: "picks" as const, path: null, picks: Object.freeze([pick]) }));
+  const cards: readonly V4DigPick[] = target.kind === "picks" ? (target.path === null ? target.picks : [])
+    : target.kind === "open" && target.questions.every((question) => question.pathId === null) ? target.questions.map(openPick) : [];
+  if (cards.length < 2) return null;
+  return cards.map((pick) => Object.freeze({ kind: "picks" as const, path: null, picks: Object.freeze([pick]) }));
 }
 
 /** The debates and digs one person may have running at once; the server holds to it (packages/db/src/pool-budget.ts). */

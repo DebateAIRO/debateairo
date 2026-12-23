@@ -7,7 +7,8 @@ import { pointSourceTargets } from "@/lib/v4/sourceCodes";
 import { formatDate, t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { addedLines, ownWords } from "@/lib/v4/askText";
 import type { DigProgress } from "@/lib/v4/digProgress";
-import { findOpenQuestion, isFinishedRewrite } from "@/lib/v4/mapModel";
+import { digAgainTarget } from "@/lib/v4/digRetry";
+import { isFinishedRewrite } from "@/lib/v4/mapModel";
 import { digWords, type V4DigQuota } from "@/lib/v4/digQuota";
 import { placeOf } from "@/components/v4/mapDigHelpers";
 import { typicalShareLine, type MoneyLine } from "@/lib/v4/money";
@@ -1488,11 +1489,8 @@ function DigAgain(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolve
       </button>
     );
   }
-  const questions = dig.link.openQuestionIds.flatMap((id) => {
-    const question = findOpenQuestion(panel.map, id);
-    return question === null ? [] : [question];
-  });
-  return questions.length === 0 ? null : <DigBlock target={{ kind: "open", questions }} panel={panel} again />;
+  const target = digAgainTarget(dig, panel.digs, panel.map, panel.choice.cardsApart === true);
+  return target === null ? null : <DigBlock target={target} panel={panel} again />;
 }
 
 /** dig-f28: a dig sent this long ago that still waits for a free spot is told so; until then it is only starting. */

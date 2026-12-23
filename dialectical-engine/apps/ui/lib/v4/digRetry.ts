@@ -55,6 +55,22 @@ function oneLine(text: string): string {
   return text.replace(/\s+/gu, " ").trim();
 }
 
+/** The places a later dig of the same map, running or done, looked into since `dig`. */
+export function dugSince(dig: DigView, digs: readonly DigView[]): ReadonlySet<string> {
+  const at = digs.findIndex((other) => other.link.childRunId === dig.link.childRunId);
+  return new Set(digs.slice(at + 1).filter((other) => other.state !== "FAILED").flatMap((other) => other.link.openQuestionIds));
+}
+
+/**
+ * The dig a finished dig of open questions makes when it is dug again: those still on the map; null when none is. `apart`: each card is a
+ * dig of its own there and adds one path, once, so the cards a later dig looked into are left out.
+ */
+export function digAgainTarget(dig: DigView, digs: readonly DigView[], map: V4Map, apart: boolean): DigTarget | null {
+  const gone: ReadonlySet<string> = apart ? dugSince(dig, digs) : new Set();
+  const questions = dig.link.openQuestionIds.flatMap((id) => (gone.has(id) ? [] : findOpenQuestion(map, id) ?? []));
+  return questions.length === 0 ? null : Object.freeze({ kind: "open", questions });
+}
+
 /** Whether two digs dug the same: the same earlier debate, the same places (in any order) and the same texts (in order). */
 export function sameDig(a: DigLink, b: DigLink): boolean {
   if (a.parentRunId.toLowerCase() !== b.parentRunId.toLowerCase()) return false;

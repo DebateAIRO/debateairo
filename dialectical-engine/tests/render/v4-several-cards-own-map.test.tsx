@@ -1,13 +1,19 @@
 // @vitest-environment jsdom
 
 
+import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AnswerSchema, ContractHttpError, type Answer, type AnswerBranch, type AnswerBranches, type AskParent } from "@debateai/contract";
 import type { AskRoom } from "../../apps/ui/lib/billing/room.js";
+import { formatDate } from "../../apps/ui/lib/i18n/translate.js";
+import { quotaChanged } from "../../apps/ui/lib/v4/quotaPulse.js";
 import type { V4AskOutcome } from "../../apps/ui/lib/v4/useV4Ask.js";
 import { DIG_ANSWERS, DIG_RUNS } from "../../tools/v4-mock-api/rewrite-seed.js";
+import { digQuestion } from "../../apps/ui/lib/v4/askText.js";
 import { DIG_UNDO_MS, readDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
-import { advance, buttonNamed, buttonsNamed, CATALOG, click, harness, mountMap, openPath, page, panel, PATHS, resetHarness, seededAnswer, settle, tray, unmountMap } from "./v4-debate-harness.js";
+import { buildV4Map } from "../../apps/ui/lib/v4/mapModel.js";
+import type { V4OpenQuestion } from "../../apps/ui/lib/v4/types.js";
+import { advance, buttonNamed, buttonsNamed, CATALOG, click, harness, mountMap, openPath, page, panel, PATHS, resetHarness, seededAnswer, seededStory, settle, tray, unmountMap } from "./v4-debate-harness.js";
 
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
 vi.mock("@/components/v4/V4Header", async () => (await import("./v4-debate-harness.js")).headerMock);
@@ -50,6 +56,9 @@ vi.mock("@/lib/contractClient", async (original) => {
 const word = (key: string, values: Record<string, string | number> = {}): string =>
   Object.entries(values).reduce((line, [name, value]) => line.replaceAll(`{${name}}`, String(value)), CATALOG[key]!);
 const flat = (node: Element | null | undefined): string => (node?.textContent ?? "").replace(/\s+/gu, " ").trim();
+const RESET = "2026-11-05T08:00:00.000Z";
+/** Today's quota is used up: a new dig waits for the reset. */
+const FULL_DAY = { room: "FULL", scope: "PERSON_DAY", resets_at: RESET, new_starts: "BLOCKED_UNTIL_RESET" } as const;
 const START = (count: number): string => word("v4.cards.start", { count });
 
 function branch(n: number, root: string): AnswerBranch {
@@ -391,6 +400,178 @@ describe("several cards under the main question of the person's own public debat
     await click(buttonNamed(CATALOG["v4.oneCompany.start"] ?? CATALOG["v4.oneCompany.ask.start"]!, note()!));
     await settle(100);
     expect(harness.submit).toHaveBeenCalledTimes(4);
+  });
+
+  it("Start pressed again beside the one-company notice takes the notice away: each card is sent once more, not twice", async () => {
+    harness.submit = vi.fn(async () => ({ kind: "STOPPED", oneCompany: { code: "HELD" } } as unknown as V4AskOutcome)) as never;
+    await mount();
+    await tick(0, 1, 2);
+    await click(digButton());
+    await advance(DIG_UNDO_MS + 100);
+    expect(page().querySelectorAll("[data-several-held]")).toHaveLength(1);
+    await click(digButton());
+    expect(page().querySelectorAll("[data-several-held]")).toHaveLength(0);
+    expect(readDigUndo().map((entry) => entry.phase)).toStrictEqual(["COUNTING", "COUNTING", "COUNTING"]);
+    await advance(DIG_UNDO_MS + 100);
+    expect(harness.submit).toHaveBeenCalledTimes(6);
+    expect(page().querySelectorAll("[data-several-held]")).toHaveLength(1);
+    // One of the three pressed again: the notice stays for the other two.
+    await tick(1, 2);
+    await click(digButton());
+    expect(readDigUndo().map((entry) => entry.phase)).toStrictEqual(["REFUSED", "REFUSED", "COUNTING"]);
+  });
+
+  it("the quota fills up while the consent is asked: the yes starts none of them, and the button then rests with the reset time", async () => {
+    let answer: (yes: boolean) => void = () => {};
+    harness.ensureConsent = vi.fn(() => new Promise<boolean>((resolve) => { answer = resolve; }));
+    harness.room = room({ dig_share_percent: 11 });
+    harness.roomAgain = room(FULL_DAY);
+    await mount();
+    await tick(0, 1);
+    await click(digButton());
+    expect(harness.ensureConsent).toHaveBeenCalledTimes(1);
+    await act(async () => quotaChanged());
+    await settle();
+    answer(true);
+    await settle();
+    expect(readDigUndo()).toHaveLength(0);
+    expect(digButton().getAttribute("aria-disabled")).toBe("true");
+    await click(digButton());
+    await settle();
+    expect(harness.ensureConsent).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a dig of several cards made before the debate was public", () => {
+  const CHILD = "d7000000-0000-4000-8000-000000000002";
+  const LATER = "d7000000-0000-4000-8000-000000000003";
+  /** The later digs' depth: "quick" ones failed. */
+  let laterMode: "quick" | "thorough" = "thorough";
+  beforeEach(() => {
+    laterMode = "thorough";
+    // The digs of these tests are Thorough and the switch says Quick look: their depth's own read says the same figures here.
+    harness.roomFor = () => room({ dig_share_percent: 11, dig_share_by_paths: [11, 22, 33] });
+  });
+  /** The debate with such a dig of its three open cards, that dig open in the panel. */
+  async function open(state: "FAILED" | "DONE", later: readonly (readonly string[])[] = [], roomNow: Partial<AskRoom> = {}): Promise<readonly V4OpenQuestion[]> {
+    const runId = crypto.randomUUID();
+    const answer = ownAnswer(runId);
+    const cards = buildV4Map({ runId, answer, story: seededStory() }).open.filter((question) => ["w", "o:0", "o:1"].includes(question.id));
+    expect(cards).toHaveLength(3);
+    const child = (id: string, places: readonly string[]) => ({ parent_run_id: runId, child_run_id: id, places: [...places], mode: id === CHILD ? "thorough" as const : laterMode, created_at: "2026-10-28T10:00:00.000Z" });
+    harness.records = { parent: null, children: [child(CHILD, cards.map((card) => card.id)), ...later.map((places, at) => child(LATER.replace(/3$/u, String(at + 3)), places))] };
+    harness.digView = (link) => (link.childRunId === CHILD
+      ? { link, state, headline: "What it found.", counts: null, questionLine: digQuestion({ kind: "open", questions: cards }, answer.question_line, CATALOG, "en") }
+      : { link, state: link.mode === "quick" ? "FAILED" : "DONE", headline: "x", counts: null });
+    harness.answer = answer;
+    harness.room = room({ dig_share_percent: 11, dig_share_by_paths: [11, 22, 33], ...roomNow });
+    await mountMap(1600, runId);
+    await settle();
+    await click(page().querySelector<HTMLButtonElement>(".m4MapRootLeaves .m4MapDig, .m4MapDig")!);
+    await settle(50);
+    return cards;
+  }
+  const retry = (): HTMLButtonElement | null => panel().querySelector<HTMLButtonElement>(".m4DigFailedRetry");
+
+  it("tried again, it says how many digs start and their whole share, and starts a dig for each card, as deep as it was", async () => {
+    const cards = await open("FAILED");
+    expect(flat(retry())).toBe(`${START(3)}, ${word("v4.undo.barShare", { percent: 33 })}`);
+    await click(retry()!);
+    expect(flat(note())).toContain(word("v4.undo.digShare", { percent: 33 }));
+    await advance(DIG_UNDO_MS + 100);
+    expect(parents()).toStrictEqual(cards.map((card) => ({ places: [card.id], mode: "thorough" })));
+  });
+
+  it("only the cards no later dig looked into are left to try; with none left nothing more is offered", async () => {
+    const cards = await open("FAILED", [["w"]]);
+    expect(flat(retry())).toBe(`${START(2)}, ${word("v4.undo.barShare", { percent: 22 })}`);
+    await unmountMap();
+    await open("FAILED", [["w", "o:0"]]);
+    expect(flat(retry())).toBe(`${CATALOG["v4.dig.yourPicks.one"]!}, ${word("v4.undo.barShare", { percent: 11 })}`);
+    await click(retry()!);
+    expect(readDigUndo().map((entry) => entry.sharePercent)).toStrictEqual([11]);
+    await advance(DIG_UNDO_MS + 100);
+    expect(parents()).toStrictEqual([{ places: [cards.find((card) => card.id !== "w" && card.id !== "o:0")!.id], mode: "thorough" }]);
+    await unmountMap();
+    await open("FAILED", [["o:1"], ["w", "o:0"]]);
+    expect(retry()).toBeNull();
+  });
+
+  it("a later dig that failed too leaves its card to try", async () => {
+    laterMode = "quick";
+    await open("FAILED", [["w"]]);
+    expect(flat(retry())).toBe(`${START(3)}, ${word("v4.undo.barShare", { percent: 33 })}`);
+  });
+
+  it("the share is read for the depth it goes at, not the switch's; not known, the button and the note say none", async () => {
+    // The switch says Quick look; this dig was a Thorough one.
+    const asked: unknown[] = [];
+    harness.roomFor = (query) => { asked.push(query.dig_mode); return room({ dig_share_percent: 22, dig_share_by_paths: [22, 44, 66] }); };
+    await open("FAILED");
+    expect(asked).toContain("thorough");
+    expect(flat(retry())).toBe(`${START(3)}, ${word("v4.undo.barShare", { percent: 66 })}`);
+    await click(retry()!);
+    expect(readDigUndo().map((entry) => entry.sharePercent)).toStrictEqual([22, 22, 22]);
+    expect(flat(note())).toContain(word("v4.undo.digShare", { percent: 66 }));
+    await unmountMap();
+    // A read without a figure per path count: its one figure is a dig of one path's, as each of these is.
+    harness.roomFor = () => room({ dig_share_percent: 22 });
+    await open("FAILED");
+    expect(flat(retry())).toBe(`${START(3)}, ${word("v4.undo.barShare", { percent: 66 })}`);
+    await unmountMap();
+    harness.roomFor = () => null;
+    await open("FAILED");
+    expect(flat(retry())).toBe(START(3));
+  });
+
+  it("with no room beside the ones running, or while a reset is awaited, the button rests and says why", async () => {
+    stage.running = 3;
+    await open("FAILED");
+    expect(retry()!.getAttribute("aria-disabled")).toBe("true");
+    expect(flat(panel().querySelector(`[id="${retry()!.getAttribute("aria-describedby")!}"]`))).toBe(word("v4.cards.full", { count: 3 }));
+    await click(retry()!);
+    await advance(DIG_UNDO_MS + 100);
+    expect(harness.submit).not.toHaveBeenCalled();
+    await unmountMap();
+    stage.running = 0;
+    await open("FAILED", [], FULL_DAY);
+    expect(retry()!.getAttribute("aria-disabled")).toBe("true");
+    expect(flat(panel().querySelector(`[id="${retry()!.getAttribute("aria-describedby")!}"]`))).toBe(word("v4.dig.quotaDayUsed", { time: formatDate("en", RESET, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) }));
+  });
+
+  it("finished, and dug again from its panel: the same, a dig for each card", async () => {
+    const cards = await open("DONE");
+    const again = panel().querySelector<HTMLButtonElement>(".m4PanelDigBtn")!;
+    expect(flat(again)).toBe(`${START(3)} · ${word("v4.undo.barShare", { percent: 33 })}`);
+    await click(again);
+    await advance(DIG_UNDO_MS + 100);
+    expect(parents().map((parent) => parent.places)).toStrictEqual(cards.map((card) => [card.id]));
+    await unmountMap();
+    harness.submit.mockClear();
+    // A card a later dig has added to the page is not promised again; with none left, no button.
+    await open("DONE", [["w"]]);
+    await click(panel().querySelector<HTMLButtonElement>(".m4PanelDigBtn")!);
+    await advance(DIG_UNDO_MS + 100);
+    expect(parents().map((parent) => parent.places)).toStrictEqual([["o:0"], ["o:1"]]);
+    await unmountMap();
+    await open("DONE", [cards.map((card) => card.id)]);
+    expect(panel().querySelector(".m4PanelDigBtn")).toBeNull();
+  });
+
+  it("on a private debate it is still the one dig it was", async () => {
+    stage.public = false;
+    const cards = await open("FAILED");
+    expect(flat(retry())).toBe(CATALOG["v4.digFailed.retry"]);
+    await click(retry()!);
+    await advance(DIG_UNDO_MS + 100);
+    expect(parents()).toStrictEqual([{ places: cards.map((card) => card.id), mode: "thorough" }]);
+    // Dug again there, it names every card, whatever was dug since: a card can be dug any number of times.
+    await unmountMap();
+    harness.submit.mockClear();
+    await open("DONE", [["w"]]);
+    await click(panel().querySelector<HTMLButtonElement>(".m4PanelDigBtn")!);
+    await advance(DIG_UNDO_MS + 100);
+    expect(parents().map((parent) => parent.places)).toStrictEqual([cards.map((card) => card.id)]);
   });
 });
 

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import * as fixture from "../../apps/ui/lib/v3/storyFixture.js";
+import { publicDigCauseKey } from "../../apps/ui/lib/v4/digPageChange.js";
 import { digTargetQuestions } from "../../apps/ui/lib/v4/askText.js";
 import { digRetryOf, rebuildDigTarget, retryPending, sameDig } from "../../apps/ui/lib/v4/digRetry.js";
 import { rememberSentDig, sentDigOf } from "../../apps/ui/lib/v4/useSentDigs.js";
@@ -108,6 +109,26 @@ describe("the failed page (wait-f11, map-f30)", () => {
     expect(digFailureMessage("SOMETHING_NEW:42", CATALOG)).toBe(CATALOG["v4.digFailed.reason.STOPPED"]);
     expect(digFailureMessage(null, CATALOG)).toBe(CATALOG["v4.digFailed.reason.STOPPED"]);
     for (const line of lines) expect(line).not.toMatch(/[A-Z]{2,}_/u);
+  });
+
+  it("a dig whose public debate was hidden or taken back while it waited reads as the page's own refusal, never as a fault of ours", () => {
+    for (const cause of ["PUBLIC_DIG_UNDER_REVIEW", "PUBLIC_DIG_NOT_PUBLIC", "PUBLIC_DIG_PARENT_GONE"] as const) {
+      const said = CATALOG[publicDigCauseKey(cause)]!;
+      expect(digFailureMessage(`RUN_SETUP_FAILED:${cause}`, CATALOG), cause).toBe(said);
+      expect(digFailureMessage(`RUN_SETUP_FAILED:${cause}`, CATALOG, true), cause).toBe(said);
+      // That sentence does not speak of the quota, so the shared line does, only where the server says nothing was used.
+      expect(failedQuotaKey(failedRun({ quota_used: "NONE" }, `RUN_SETUP_FAILED:${cause}`), true), cause).toBe("v4.digFailed.nothingTaken");
+      expect(failedQuotaKey(failedRun({}, `RUN_SETUP_FAILED:${cause}`), true), cause).toBeNull();
+    }
+    expect(digFailureMessage("RUN_SETUP_FAILED:PUBLIC_DIG_SOMETHING_ELSE", CATALOG)).toBe(CATALOG["v4.digFailed.reason.NOT_STARTED"]);
+  });
+
+  it("the person's own dig on their debate they made private meanwhile never reads that it can't be dug: its map digs it again", () => {
+    expect(digFailureMessage("RUN_SETUP_FAILED:PUBLIC_DIG_NOT_PUBLIC", CATALOG, false, true)).toBe("We couldn't start this dig. Please try again.");
+    // Every other reason reads the same on their own map.
+    for (const reason of ["RUN_SETUP_FAILED:PUBLIC_DIG_UNDER_REVIEW", "RUN_SETUP_FAILED:PUBLIC_DIG_PARENT_GONE", "RUN_SETUP_FAILED:CHOICE_UNAVAILABLE", null]) {
+      expect(digFailureMessage(reason, CATALOG, false, true), String(reason)).toBe(digFailureMessage(reason, CATALOG));
+    }
   });
 
   it("'Ask this again' names only the debate's id; the ask page reads the person's own words back", () => {

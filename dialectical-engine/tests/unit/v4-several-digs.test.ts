@@ -142,6 +142,20 @@ describe("several digs of one press", () => {
     expect(phases()).toEqual(["STARTED", "STARTED"]);
   });
 
+  it("one held for one company's AIs and pressed again loses its notice; one refused for another reason, and another debate's, keep theirs", async () => {
+    const ask = { args: [] } as unknown as OneCompanyAsk;
+    const elsewhere = { ...inputOf("a", async () => refused("One company.", { oneCompany: ask })), parentRunId: "public:other" };
+    addDig(elsewhere);
+    press({ a: async () => refused("One company.", { oneCompany: ask }), b: async () => refused("Other."), c: async () => refused("One company.", { oneCompany: ask }) });
+    await pass(DIG_UNDO_MS);
+    expect(phases()).toEqual(["REFUSED", "REFUSED", "REFUSED", "REFUSED"]);
+    addDigs([inputOf("a", async () => started("a")), inputOf("b", async () => started("b"))], Date.now() + DIG_UNDO_MS);
+    expect(readDigUndo().map((entry) => [entry.parentRunId, entry.targetKey, entry.phase])).toEqual([
+      ["public:other", "path:a", "REFUSED"], ["public:page", "path:b", "REFUSED"], ["public:page", "path:c", "REFUSED"],
+      ["public:page", "path:a", "COUNTING"], ["public:page", "path:b", "COUNTING"]
+    ]);
+  });
+
   it("no digs, no note", () => {
     expect(addDigs([], Date.now())).toEqual([]);
     expect(readDigUndo()).toEqual([]);
@@ -240,6 +254,12 @@ describe("cards of the main question on the owner's map", () => {
     expect(cardDigsOf(picks(null, card("w")))).toBeNull();
     expect(cardDigsOf(picks(PATH, card("x", "p1"), card("y", "p1")))).toBeNull();
     expect(cardDigsOf({ kind: "path", path: PATH })).toBeNull();
+    // The open questions an earlier dig named together, dug again: the same rule, and never for questions of a path.
+    const question = (id: string, pathId: string | null = null) => ({ id, text: `Card ${id}?`, pathId } as unknown as V4OpenQuestion);
+    expect(cardDigsOf({ kind: "open", questions: [question("w"), question("o:0")] })!.map(digTargetKey))
+      .toStrictEqual([digTargetKey(picks(null, card("w"))), digTargetKey(picks(null, card("o:0")))]);
+    expect(cardDigsOf({ kind: "open", questions: [question("w")] })).toBeNull();
+    expect(cardDigsOf({ kind: "open", questions: [question("x", "p1"), question("y", "p1")] })).toBeNull();
   });
 
   it("one card alone is the same place whether it was ticked or dug from its own panel", () => {

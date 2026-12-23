@@ -70,7 +70,7 @@ export function digButtonLabel(input: Readonly<{
 }
 
 /** A dig button's words with its share: "Dig here · up to 3%"; without a known share, the words alone. */
-function withShare(words: string, share: number | null, catalog: MessageCatalog): string {
+export function withShare(words: string, share: number | null, catalog: MessageCatalog): string {
   return share === null ? words : `${words} · ${t(catalog, "v4.undo.barShare", { percent: share })}`;
 }
 

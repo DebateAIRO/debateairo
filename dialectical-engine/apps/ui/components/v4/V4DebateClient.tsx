@@ -107,12 +107,14 @@ import { buildV4Map, buildV4PendingMap, buildV4RunMap, rewriteByDig, rewriteWait
 import { clearHandOff, handOffFor, type StartHandOff } from "@/lib/v4/startHandOff";
 import { RUN_SHARE_READS_MAX, RUN_SHARE_RETRY_MS, borrowLines, limitLine, limitLineWhileReportWaits, readRunShare, runShareLines, typicalShareLine, type MoneyLine, type RunShareRead } from "@/lib/v4/money";
 import { cardDigsOf, severalFit } from "@/lib/v4/severalDigs";
+import { digAgainTarget } from "@/lib/v4/digRetry";
 import { useRunningNow } from "@/lib/v4/useCardTicks";
-import { digBriefWideOf, digHoldsPicks, digNamesItsBriefPlace, type DigBriefWide } from "@/lib/v4/digBriefWide";
-import { quotaByPaths, withPlaceWords, withSeveralDigs, type V4DigQuota } from "@/lib/v4/digQuota";
+import { digBriefWideOf, digHoldsPicks, digNamesItsBriefPlace, digSharePercentOf, type DigBriefWide } from "@/lib/v4/digBriefWide";
+import { digWords, quotaByPaths, withPlaceWords, withSeveralDigs, withShare, type V4DigQuota } from "@/lib/v4/digQuota";
 import { usePointAngles, type V4PointAngleChoice } from "@/lib/v4/usePointAngles";
 import { useBorrowed } from "@/lib/v4/useBorrowed";
-import { useDigQuota } from "@/lib/v4/useDigQuota";
+import { sentDigOf } from "@/lib/v4/useSentDigs";
+import { useDigQuota, useDigRoomAt } from "@/lib/v4/useDigQuota";
 import { useQuotaMoments } from "@/lib/v4/useQuotaMoments";
 import { pausedDigCount, pauseOfDig, pauseOfRun } from "@/lib/v4/monthPause";
 import { CARRY_ON_BUILT } from "@/lib/v4/carryOn";
@@ -1798,15 +1800,47 @@ function V4Debate({
   const digMore = useMemo(() => (map === null || !canDig ? undefined : (item: V4MoreItem): void => {
     startDig({ kind: "picks", path: null, picks: [morePick(item)] });
   }), [map, canDig, startDig]);
+  // ── A dig that did not finish (owner review 3 Nov, dig-f12/wait-f18): lib/v4/useFailedDigs.ts ───────────────────
+  // Task 76j (wiring item 15): its optional homeCatalog is no longer read (question 3 A), so the page hands none.
+  // It is tried again as deep as it was: where that is not the switch's choice, what it takes is read for its own depth.
+  const failedDepth = openDig?.state === "FAILED" ? effectiveDigMode(sentDigOf(openDig.link.childRunId)?.mode ?? openDig.link.mode ?? digMode, planTier) : null;
+  const failedRoom = useDigRoomAt(ask.room, canDig ? servedRunId : null, failedDepth === sentDigMode ? null : failedDepth, readingLevel);
+  const pageQuota = digQuota.quota;
+  const shareAt = useCallback((target: DigTarget, mode: DigMode, paths?: number): number | null => {
+    if (mode !== sentDigMode) return digSharePercentOf(failedRoom, paths ?? digPathsOfTarget(target));
+    return paths === undefined ? pageQuota.share(target) : digSharePercentOf(digRoomRead, paths);
+  }, [sentDigMode, failedRoom, pageQuota, digRoomRead]);
+  const failedDigsRead = useFailedDigs({
+    map, digs, canDig, digMode, planTier, servedQuestionLine, queueDig, digsOf, startDigs: startCardDigs, shareAt, catalog, locale,
+    // Task 57i: a dig that can continue is continued in place, through the same Undo.
+    room: ask.room, aboveRunIds, rereadDig
+  });
+
   const trayTarget = map === null || !canDig ? null : draftTarget(draft, map.paths);
   // Several digs of one press: how many debates and digs run now decides whether they fit beside them.
   const trayDigs = trayTarget === null ? null : digsOf(trayTarget);
-  const runningNow = useRunningNow(trayDigs?.length ?? 0, `${servedRunId ?? ""}#${String(waitingDigs.length)}#${draftPickKeys}`);
+  // The dig open in the panel, dug again: a dig for each of its cards too, where they are digs of their own.
+  const openDigAgain = openDig === null || openDig.state === "FAILED" || map === null ? null : digAgainTarget(openDig, digs, map, cardsApart);
+  const openDigStarts = openDig?.state === "FAILED" ? failedDigsRead?.startsOf(openDig) : openDigAgain === null ? null : digsOf(openDigAgain);
+  const runningNow = useRunningNow(Math.max(trayDigs?.length ?? 0, openDigStarts?.length ?? 0), `${servedRunId ?? ""}#${String(waitingDigs.length)}#${draftPickKeys}`);
   /** What a press that starts several digs says beside its button; null for a press that starts one. `full`: they do not fit now. */
   const severalOf = (target: DigTarget): Readonly<{ full: string | null }> | null => {
     const starts = digsOf(target);
     return starts === null ? null : { full: severalFit(runningNow, starts.length) ? null : t(catalog, "v4.cards.full", { count: runningNow ?? 0 }) };
   };
+  // Tried again as a dig for each card: the button says how many it starts and their whole share, and rests while they cannot start.
+  const failedDigs = failedDigsRead === undefined ? undefined : { ...failedDigsRead, pressOf: (dig: DigView) => {
+    const starts = failedDigsRead.startsOf(dig);
+    if (starts === null || starts.length === 0) return null;
+    const target: DigTarget = starts.length === 1 ? starts[0]!
+      : { kind: "picks", path: null, picks: starts.flatMap((one) => (one.kind === "picks" ? one.picks : [])) };
+    const share = starts.reduce<number | null>((all, one) => {
+      const its = shareAt(one, failedDepth ?? sentDigMode);
+      return all === null || its === null ? null : all + its;
+    }, 0);
+    const words = starts.length === 1 ? digWords(target, catalog, locale) : t(catalog, "v4.cards.start", { count: starts.length });
+    return { label: pageQuota.waitLine === null ? withShare(words, share, catalog) : pageQuota.label(target), rest: digQuota.quota.waitLine ?? severalOf(target)?.full ?? null };
+  } };
   // While the picks' own dig waits, they are on their way: the tray steps back (Undo brings them back). dig-f4 / map-f14:
   // the tray shows on a computer only, from the second pick, or from the first while new digs wait for a reset
   // (public-d4 A: it is then the only way to keep a pick) (lib/v4/digDock.ts).
@@ -1814,14 +1848,6 @@ function V4Debate({
   const hasTray = !picksOnTheirWay && trayShows(trayTarget, layout === "phone", digQuota.quota.waitLine !== null);
   /** The tray's Clear button (dig-f23: focus comes back to it after "Picks cleared" is undone). */
   const trayClearRef = useRef<HTMLButtonElement | null>(null);
-
-  // ── A dig that did not finish (owner review 3 Nov, dig-f12/wait-f18): lib/v4/useFailedDigs.ts ───────────────────
-  // Task 76j (wiring item 15): its optional homeCatalog is no longer read (question 3 A), so the page hands none.
-  const failedDigs = useFailedDigs({
-    map, digs, canDig, digMode, planTier, servedQuestionLine, queueDig, catalog, locale,
-    // Task 57i: a dig that can continue is continued in place, through the same Undo.
-    room: ask.room, aboveRunIds, rereadDig
-  });
 
   // ── What changed since your last visit and while you were here (D4, fix wave 1, N7) ─────────────────────────────
   // The first complete load (map + every dig read once + the question list and dig records read once + the last visit

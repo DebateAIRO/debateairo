@@ -70,8 +70,11 @@ export type DigQueue = Readonly<{
    * `keepPrivate`: the box was ticked on the author's map of their public debate.
    */
   startDig: (target: DigTarget, brief?: DigBriefChoice, keepPrivate?: true) => void;
-  /** Several digs of one press, each of these a dig of its own: one consent and one Undo window for all of them. */
-  startDigs: (targets: readonly DigTarget[]) => void;
+  /**
+   * Several digs of one press, each of these a dig of its own: one consent and one Undo window for all of them. `mode`: theirs, where it is
+   * not the page's own choice, and then what each of them takes (null, not known).
+   */
+  startDigs: (targets: readonly DigTarget[], as?: Readonly<{ mode: DigMode; shareOf: (target: DigTarget) => number | null }>) => void;
   undoDig: (id: number) => void;
 }>;
 
@@ -275,7 +278,7 @@ export function useDigQueue(input: Readonly<{
       // dig-f5 / dig-f8: the note repeats the share of the button that was pressed, of its own window (public-f14:
       // Free's is of this month; the server may name another, map-f33).
       // One path for each candidate: the share of that many paths, never one path's.
-      sharePercent: dig.brief?.paths === undefined ? quota.quota.share(dig.target) : digPathsPercentOf(quota.room, dig.brief.paths.paths.length),
+      sharePercent: dig.sharePercent !== undefined ? dig.sharePercent : dig.brief?.paths === undefined ? quota.quota.share(dig.target) : digPathsPercentOf(quota.room, dig.brief.paths.paths.length),
       ...(sharePeriod === "PERSON_DAY" ? {} : { sharePeriod }),
       showMode: planTier !== "free",
       // journey-f8: Free's share is of this month.
@@ -312,19 +315,20 @@ export function useDigQueue(input: Readonly<{
     });
   }, [map, canDig, servedRunId, servedQuestionLine, digQuotaRef, clickCheck, digsRest, waitingInput]);
 
-  const startDigs = useCallback((targets: readonly DigTarget[]): void => {
+  const startDigs = useCallback((targets: readonly DigTarget[], as?: Readonly<{ mode: DigMode; shareOf: (target: DigTarget) => number | null }>): void => {
     if (map === null || !canDig || servedRunId === null || servedQuestionLine === null || digsRest) return;
     const parentRunId = servedRunId;
     const parentQuestionLine = servedQuestionLine;
+    const mode = as?.mode ?? sentDigMode;
     // A card whose own dig already waits is that dig, never a second one: the press then starts nothing.
     const held = (): boolean => digQuotaRef.current.quota.waitLine !== null
       || targets.some((target) => waitingDigFor(readDigUndo(), parentRunId, target) !== null);
     if (held()) return;
-    const words = targets.flatMap((target) => crisisWordsOf("dig", "", askParentOf(parentRunId, target, sentDigMode)));
+    const words = targets.flatMap((target) => crisisWordsOf("dig", "", askParentOf(parentRunId, target, mode)));
     void clickCheck("several", words).then((agreed) => {
       if (!agreed || restRef.current || held()) return;
       const sendsAt = Date.now() + DIG_UNDO_MS;
-      addDigs(targets.map((target) => waitingInput({ target, mode: sentDigMode, sendsAt }, parentRunId, parentQuestionLine)), sendsAt);
+      addDigs(targets.map((target) => waitingInput({ target, mode, sendsAt, ...(as === undefined ? {} : { sharePercent: as.shareOf(target) }) }, parentRunId, parentQuestionLine)), sendsAt);
     });
   }, [map, canDig, servedRunId, servedQuestionLine, digQuotaRef, clickCheck, digsRest, sentDigMode, waitingInput]);
 

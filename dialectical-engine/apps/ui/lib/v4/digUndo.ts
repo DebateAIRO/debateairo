@@ -327,8 +327,18 @@ export function digGroupOf(target: DigTarget): string {
   return target.questions[0]?.pathId ?? "root";
 }
 
+/**
+ * A dig held for the one-company notice and now pressed again: the notice's own answer is taken away with it, so the same dig is never sent
+ * twice, once by each. The other digs of its press keep theirs.
+ */
+function takeAnswered(inputs: readonly AddDigInput[]): void {
+  slots = slots.filter(({ entry }) => entry.result?.kind !== "REFUSED" || entry.result.oneCompany === undefined
+    || !inputs.some((input) => input.parentRunId === entry.parentRunId && samePlace(entry, input.dig.target)));
+}
+
 /** Starts a dig's Undo window. Returns its id (for Undo). */
 export function addDig(input: AddDigInput): number {
+  takeAnswered([input]);
   const id = putDig(input);
   emit();
   return id;
@@ -337,6 +347,7 @@ export function addDig(input: AddDigInput): number {
 /** Starts one Undo window for the digs of one press, which all end it at `sendsAt`. Returns their ids, in the order given. */
 export function addDigs(inputs: readonly AddDigInput[], sendsAt: number): readonly number[] {
   if (inputs.length === 0) return [];
+  takeAnswered(inputs);
   serial += 1;
   const batch = Object.freeze({ id: serial, size: inputs.length });
   const ids = inputs.map((input) => putDig({ ...input, dig: { ...input.dig, sendsAt } }, batch));
@@ -425,16 +436,20 @@ function rootCardsOf(target: DigTarget): readonly string[] {
   return target.kind === "open" ? target.questions.filter((question) => question.pathId === null).map((question) => `open:${question.id}`) : [];
 }
 
+/** Whether a dig of the list is of the same place as `target`, or, under the main question, of one of the same cards. */
+function samePlace(entry: DigUndoEntry, target: DigTarget): boolean {
+  if (entry.targetKey === digTargetKey(target)) return true;
+  const cards = new Set(rootCardsOf(target));
+  return rootCardsOf(entry.dig.target).some((card) => cards.has(card));
+}
+
 /**
  * The dig waiting (counting or being sent) on this place of this debate, or null. Under the main question that is any dig of one of the
  * same cards, dug alone or with others.
  */
 export function waitingDigFor(entries: readonly DigUndoEntry[], parentRunId: string | null, target: DigTarget): DigUndoEntry | null {
   if (parentRunId === null) return null;
-  const key = digTargetKey(target);
-  const cards = new Set(rootCardsOf(target));
-  return entries.find((entry) => waiting(entry) && entry.parentRunId === parentRunId
-    && (entry.targetKey === key || rootCardsOf(entry.dig.target).some((card) => cards.has(card)))) ?? null;
+  return entries.find((entry) => waiting(entry) && entry.parentRunId === parentRunId && samePlace(entry, target)) ?? null;
 }
 
 /** The digs that still wait and belong to this debate (or to a debate under it, when the dig said so). */
