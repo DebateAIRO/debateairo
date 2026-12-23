@@ -193,18 +193,20 @@ describe("the company's own gate, which carries the debate", () => {
   const checks = (run: Run, model: string) => run.gates.requests.filter((request) => request.model === model && isCheck(request)).length;
   const own = () => ({ ...TWO, ownChecks: ownCompanyChecksOf(gates!.readNow) });
 
-  it("its other model cannot be reached at the checks, or only at the answers: one undelivered call, and the writer's model checks the rest", async () => {
-    for (const [name, failsAt] of [["checks", isCheck], ["answers", (request: GateRequest) => ANSWER_CHECKS.includes(request.kind)]] as const) {
+  it("its other model cannot be reached at the checks, only at the answers, or only at the story: one undelivered call, no hold, and the writer's model checks the rest", async () => {
+    for (const [name, failsAt, answers] of [["checks", isCheck, [DS, DS, DS, DS, DS]],
+      ["answers", (request: GateRequest) => ANSWER_CHECKS.includes(request.kind), [DS, DS, DS, DS, DS]],
+      ["story", (request: GateRequest) => request.kind === "STORY_PATHS_CHECK", [DS, DS_OLDER, DS_OLDER, DS_OLDER, DS_OLDER]]] as const) {
       gates = realGates();
       const run = await debateOf(`own-gate-${name}`, { ...own(), before: counted((request) => request.model === DS_OLDER_MODEL && failsAt(request) ? NOT_REACHED : null) });
       expect(gates.unreached("deepinfra"), name).toBe(1);
+      expect(run.holdRecords.filter((record) => record.state === "COOLDOWN_HOLD"), name).toEqual([]);
       expect(await gates.figures("deepinfra"), name).toMatchObject({ state: "active", reason: null, count: 0 });
       const by = await checkedBy(run);
       expect(by.points.length, name).toBeGreaterThan(10);
-      expect(by.answers, name).toEqual([DS, DS, DS, DS, DS]);
+      expect([...by.answers].sort(), name).toEqual([...answers].sort());
       expect([by.paths, by.served, by.story], name).toEqual([["READY", "READY", "READY"], ["SERVED"], [{ outcome: "READY", checker: DS }]]);
-      if (name === "answers") expect(by.points.map((point) => point.checker)).toEqual(by.points.map((point) => otherOf(point.writer)));
-      else for (const point of by.points) expect([DS]).toContain(point.checker);
+      expect(by.points.map((point) => point.checker), name).toEqual(by.points.map((point) => (name === "checks" ? DS : otherOf(point.writer))));
       gates.close();
     }
   }, 1_800_000);
