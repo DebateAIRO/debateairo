@@ -8390,7 +8390,7 @@ stop and 25 minutes after that it is stopped. Which script depends on where the 
 |---|---|
 | before SB10's stage | nothing of the new release runs: stop here. Migrations already applied stay (each is expand-only, and the old release runs beside them with its database-ahead pin). |
 | SB10 (staged) to SB12, or SB13 refused before its write (`SWITCH_PRECONDITION_FAILED`, `RELEASE_SWITCH_CONFLICT`) | WB1: the new release goes away |
-| after SB13 (the new release is current) | no new questions first (PWON, then ASKS_CLOSE), then WBCOUNT (nobody in line, and no debate still running that the old release may not read), then WB2: the old release serves again; then open again. The order is below |
+| after SB13 (the new release is current) | no new questions first (PWON, then ASKS_CLOSE), then WBCOUNT (no debate still running that the old release may not read), then WB2: the old release serves again; then open again. The order is below |
 | SB13 said `SWITCH_REVERTED` | read the new website's `/readyz` reasons (with reason `WEBSITE_NOT_READY` the line names them in `websiteReasons`), fix, then WB3 (retry) |
 | SB13 said `SWITCH_OUTCOME_UNKNOWN`, or `bad` names `BACKSTOP` or `TARGET` | WB4 (finish) |
 | SB13 said `SWITCH_REVERT_FAILED` or `SWITCH_REVERT_UNCONFIRMED` | stop and ask: read `release-check.mjs status` first |
@@ -8409,10 +8409,12 @@ stop and 25 minutes after that it is stopped. Which script depends on where the 
    password alone holds: go on to step 3, and tell everyone who knows the password to ask nothing. There is one case
    where you must wait until ASKS_CLOSE has run: the old release is older than the one that brought MAIN-SITE.md's
    part 6b (`PREVIEW_ASKS_OPEN_TO`). SB14 says when the old release is `RETIRED`.
-3. **WBCOUNT, until both its numbers are 0.** A question that waits in line starts by itself, whatever the password, and
-   it can be one for a thing. If one started after the count, the old release would refuse every new question until that
-   debate ends (seven hours at most; nothing is lost). So go back only when no question stands in line. A question
-   stands there until its person has room again, which can be long: if the line does not empty, ask. Run WBCOUNT again
+3. **WBCOUNT, until no debate is still running that the old release may not read.** It also prints how many questions wait
+   in line. That number does not stop you. If the line is short and gets shorter, wait a few minutes and run WBCOUNT
+   again. Otherwise go on: a question can wait for weeks, until its person's month starts again, and when the new release
+   cannot start debates, nothing in the line starts at all. What can happen: a question in line starts by itself, whatever
+   the password, and it can be one for a thing. If one that the old release cannot read starts while WB2 runs, that
+   release refuses every new question until the debate ends (seven hours at most; nothing is lost). So run WBCOUNT again
    just before step 4: then only the minutes WB2 takes are left.
 4. **WB2: the old release serves again.**
 5. **Open again,** as it was before step 1. First make the first line of MAIN-SITE.md's names file name the old release's
@@ -8426,6 +8428,10 @@ stop and 25 minutes after that it is stopped. Which script depends on where the 
      again and end the ones other people have in line. Both end in 0: ASKS_OPEN. Anything else: ask.
    - If the password was off: PWOFF1, the edit by hand and PWOFF2.
    - If the review window was open and the password stays on: REVIEW_OPEN (5.8).
+   - If step 2 closed questions and this same new release serves again later, its own two files still say closed. Look at
+     them the same way:
+     `. /root/preview-archive/rNN-names.sh; grep -c '^PREVIEW_ASKS_OPEN_TO=' "$E/api-$LABEL.env" "$E/runner-$LABEL.env"`.
+     If both end in 0, run ASKS_OPEN, with the first line of MAIN-SITE.md's names file naming this upload's names file.
 
 **What people see while the release before is live.** That release does not know the new answers:
 - **The debate's own page** shows the headline, the short summary and the paths, each with its one line, and no "carry on".
@@ -8495,7 +8501,7 @@ echo "outcome $(jq -r .outcome <<<"$RB")"
 echo WB1_DONE
 ```
 
-**WBCOUNT: before WB2, nobody waits in line, and no debate is still running that the old release may not read.** From the release that builds results
+**WBCOUNT: before WB2, no debate is still running that the old release may not read.** From the release that builds results
 (the thing a person asked for: a recipe, a plan), a debate that builds one carries a new cost record that the release
 before cannot read. After WB2 the new runner keeps finishing the debates it already started, but the old API is the
 current one, and before every new question it reads every unfinished debate's cost record: while one such debate is
@@ -8505,14 +8511,15 @@ one can start a debate meanwhile. So before WB2 this step counts those debates. 
 cost records are new to it (`FORMULAS_NEW_TO_THIS_RELEASE`; every one of them is counted), and the old release's own code
 which debates its estimate holds. It also counts every unfinished debate argued by the AIs of one company, because a
 release from before those debates cannot read their cost record either; when the old release already knows them, that
-wait is not needed. And it counts the questions that wait in line, from the database's own list, which both releases
-share. It only reads. A debate stops when 60 minutes pass without a finished AI call, and
-none runs longer than seven hours. With both numbers 0: WB2. Otherwise wait and run it again; do not go back while one is running.
+wait is not needed. And it prints how many questions wait in line, from the database's own list, which both releases
+share: that number is a note and stops nothing (step 3 above). It only reads. A debate stops when 60 minutes pass without
+a finished AI call, and none runs longer than seven hours. With no such debate left: WB2. Otherwise wait and run it again;
+do not go back while one is running.
 
 ```sh
 set -euo pipefail
 . /root/preview-archive/rNN-names.sh
-# WBCOUNT: before WB2, no question waits in line (it would start by itself), and no unfinished debate builds a result or is one company's (the release before may not read its cost record, so its API would refuse every new question until it ends). It only reads.
+# WBCOUNT: before WB2, no unfinished debate builds a result or is one company's (the release before may not read its cost record, so its API would refuse every new question until it ends). Questions in line are a note alone. It only reads.
 NODE=/opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node
 F=$(cd "$CAPI/dialectical-engine" && /usr/bin/env -i PATH=/usr/bin:/bin "$NODE" --import ./node_modules/tsx/dist/loader.mjs --input-type=module -e 'import { FORMULAS_NEW_TO_THIS_RELEASE as names } from "./packages/register/src/debate-shape-v2.ts"; if (names.length === 0 || !names.every((name) => /^[A-Za-z0-9.-]+$/u.test(name))) process.exit(3); console.log(names.map((name) => "\u0027" + name + "\u0027").join(", "));' 2>/dev/null) || { echo "WBCOUNT_NOT_DONE: this release's code did not print the names of its new cost records: ask"; exit 1; }
 HELD=$(cd "$OCAPI/dialectical-engine" && /usr/bin/env -i PATH=/usr/bin:/bin "$NODE" --import ./node_modules/tsx/dist/loader.mjs --input-type=module -e 'import { PREVIEW_UNFINISHED_RUNS_SQL as q } from "./apps/api/src/preview-budget-estimate.ts"; const held = q.replace(/\s+ORDER BY late_try\s+LIMIT \d+\s*$/u, ""); if (held === q || !held.includes("$1::boolean") || !held.includes("$2::integer")) process.exit(3); console.log(held.replaceAll("$1::boolean", "true").replaceAll("$2::integer", "3600").replace(/\s+/gu, " "));' 2>/dev/null) || { echo "WBCOUNT_NOT_DONE: the release before's code did not print which debates its estimate holds: ask"; exit 1; }
@@ -8522,7 +8529,7 @@ N=$(psqlq "SELECT count(*) FROM ($HELD) AS held WHERE held.envelope_basis->>'for
 echo "questions waiting in line: $W"
 echo "debates that the release before may not read and are still running: $N"
 [ "$N" = 0 ] || { echo "WBCOUNT_NOT_DONE: $N debate(s) that the release before may not read are still running: wait and run this step again (none runs longer than seven hours); do not go back while one is running. Gone back anyway: every new question is refused until they end; nothing is lost"; exit 1; }
-[ "$W" = 0 ] || { echo "WBCOUNT_NOT_DONE: $W question(s) waiting in line, and each starts by itself when there is room: wait and run this step again; if the line does not empty, ask"; exit 1; }
+[ "$W" = 0 ] || echo "note: $W question(s) wait in line; one may start by itself while WB2 runs. If the old release cannot read it, every new question is refused until that debate ends; nothing is lost"
 echo WBCOUNT_DONE
 ```
 
