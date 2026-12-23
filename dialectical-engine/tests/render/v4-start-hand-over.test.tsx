@@ -61,7 +61,7 @@ const roomOf = (over: Record<string, unknown> = {}) => ({
 const refusal = (status: number, code: string) => new ContractHttpError(status === 403 ? "FORBIDDEN" : "UNPROCESSABLE", status, code, code);
 const READ_AGAIN = "We need to read your question again. Press Back, then Next.";
 const narrowedTo = (count: number) =>
-  `We've updated the site: it now looks into up to ${count} paths. Combine or remove paths down to ${count} to start.`;
+  `We've updated the site: it now looks into up to ${count} paths. Untick paths or link some together until ${count} are left.`;
 
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;

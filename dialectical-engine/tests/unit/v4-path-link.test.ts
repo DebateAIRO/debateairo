@@ -217,7 +217,7 @@ describe("the joined words", () => {
   it("are written at the person's press for the paths linked then", () => {
     const writing = reduced(LINKED, { type: "WRITE_JOINED", key: KEY });
     expect(wordsOf(writing)).toEqual({ state: "WRITING" });
-    expect(written(WRITTEN)).toEqual({ state: "WRITTEN", by: "AI", title: AI.title, question: AI.question, changed: null, hasAiWords: true, failed: false });
+    expect(written(WRITTEN)).toEqual({ state: "WRITTEN", by: "AI", title: AI.title, question: AI.question, changed: null, hasAiWords: true, asAiWrote: true, failed: false });
     expect(linkedRow(WRITTEN).path).toMatchObject({ wording: "COMBINED", combineRef: AI.combineRef });
   });
 
@@ -310,11 +310,11 @@ describe("the joined words", () => {
   it("back to the AI's words, keep these words, write it myself", () => {
     expect(written(reduced(EDITED, { type: "BACK_TO_AI_WORDS", key: KEY }))).toMatchObject({ by: "AI", title: AI.title });
     const kept = reduced(WRITTEN, { type: "LINK", key: "kp05", withKey: KEY }, { type: "KEEP_JOINED_WORDS", key: KEY });
-    expect(written(kept)).toMatchObject({ by: "PERSON", title: AI.title, changed: null, hasAiWords: true });
+    expect(written(kept)).toMatchObject({ by: "PERSON", title: AI.title, changed: null, hasAiWords: true, asAiWrote: true });
     expect(written(reduced(kept, { type: "BACK_TO_AI_WORDS", key: KEY }))).toMatchObject({ by: "AI", changed: { kind: "LINKED" } });
     const failed = reduced(LINKED, { type: "WRITE_JOINED", key: KEY }, { type: "COMBINE_FAILED", key: KEY });
     expect(wordsOf(failed)).toEqual({ state: "FAILED" });
-    expect(written(reduced(failed, { type: "WRITE_MYSELF", key: KEY }))).toMatchObject({ by: "PERSON", changed: null, hasAiWords: false });
+    expect(written(reduced(failed, { type: "WRITE_MYSELF", key: KEY }))).toMatchObject({ by: "PERSON", changed: null, hasAiWords: false, asAiWrote: false });
   });
 
   it("an empty box is kept as typed and named for Start; the AI's words typed back are the AI's; too long a text is refused", () => {
@@ -345,6 +345,52 @@ describe("the person's own path", () => {
       const plan = reduced(room.plan, { type: "LINK", key: "kp02", withKey: "kp04" });
       expect(pathPlanReduce(plan, { type: "ADD_OWN_PATH", text, max: 7 }).plan).toBe(plan);
     }
+    // Words that are only a part of one are a path of their own.
+    expect(shown(reduced(START, { type: "ADD_OWN_PATH", text: "Falling", max: 7 }))).toHaveLength(shown(START).length + 1);
+  });
+});
+
+describe("another way to see it, on the ticked list", () => {
+  const card = NUCLEAR_MENU.cards[0]!;
+
+  it("its path is the last row, ticked where there is room; where there is none it waits unticked, and the answer says so; it is there once", () => {
+    const added = pathPlanReduce(START, { type: "USE_CARD", cardId: card.card_id, intoPathKey: null, max: 7 });
+    expect(added.refusal).toBeNull();
+    const row = pathPlanRows(added.plan).at(-1)!;
+    expect(row).toMatchObject({ kind: "PATH", n: 6, path: { title: card.new_path.title, question: card.new_path.question } });
+    expect(shown(added.plan).slice(0, -1)).toEqual(shown(START));
+    expect(pathPlanReduce(added.plan, { type: "USE_CARD", cardId: card.card_id, intoPathKey: null, max: 7 }).plan).toBe(added.plan);
+    const full = pathPlanReduce(START, { type: "USE_CARD", cardId: card.card_id, intoPathKey: null, max: 5 });
+    expect(full.refusal).toBe("PATHS_FULL");
+    expect(pathPlanRows(full.plan).at(-1)).toMatchObject({ n: null });
+    expect(full.plan.paths).toEqual(START.paths);
+    // Pressed again once there is room, the same row is ticked.
+    const again = reduced(full.plan, { type: "UNTICK", key: "kp05" }, { type: "USE_CARD", cardId: card.card_id, intoPathKey: null, max: 5 });
+    expect(pathPlanRows(again).at(-1)).toMatchObject({ n: 5 });
+    expect(shown(again)).toHaveLength(shown(START).length + 1);
+  });
+
+  it("made the question, the words asked first are the first row, ticked, and no other path is unticked; without room nothing changes", () => {
+    const swapped = pathPlanReduce(START, { type: "MAKE_MY_QUESTION", cardId: card.card_id, originalQuestion: "Should they build it?", max: 7 });
+    expect(swapped.refusal).toBeNull();
+    expect(pathPlanRows(swapped.plan)[0]).toMatchObject({ n: 1, own: true, path: { question: "Should they build it?" } });
+    expect(shown(swapped.plan).slice(1).map((row) => row.split(" ")[1])).toEqual(shown(START).map((row) => row.split(" ")[1]));
+    expect(swapped.plan.paths).toHaveLength(6);
+    expect(swapped.plan.questionSwap).toMatchObject({ cardId: card.card_id, original: "Should they build it?" });
+    expect(undone(swapped.plan)).toMatchObject({ paths: START.paths, questionSwap: null });
+    const full = pathPlanReduce(START, { type: "MAKE_MY_QUESTION", cardId: card.card_id, originalQuestion: "Should they build it?", max: 5 });
+    expect(full).toMatchObject({ plan: START, refusal: "PATHS_FULL" });
+  });
+});
+
+describe("the words Start reads as the person's own", () => {
+  it("the joined words they wrote, also while an AI writes in their place; never an AI's, nor the joined ones", () => {
+    expect(pathPlanOwnWords(LINKED)).toEqual([]);
+    expect(pathPlanOwnWords(WRITTEN)).toEqual([]);
+    expect(pathPlanOwnWords(EDITED)).toEqual([MINE.title, MINE.question]);
+    const rewriting = reduced(EDITED, { type: "LINK", key: "kp05", withKey: KEY }, { type: "WRITE_JOINED", key: KEY });
+    expect(linkedRow(rewriting).words.state).toBe("WRITING");
+    expect(pathPlanOwnWords(rewriting)).toEqual([MINE.title, MINE.question]);
   });
 });
 

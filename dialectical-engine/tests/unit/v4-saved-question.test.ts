@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   SAVED_QUESTION_LIMITS, SavedQuestionDocSchema, savedQuestionDocFits, savedQuestionPartBytes, type AskClarifyResponse, type AskRequest,
   type ContractClient, type SavedQuestionDoc
@@ -244,6 +244,28 @@ describe("withUndoTrimmed (saved-questions spec §3.14: the oldest Undo steps go
     expect(pageBytes(trimmed)).toBeLessThanOrEqual(PAGE_MAX);
     expect(pageBytes({ ...plan, undo: undo.slice(-(trimmed.undo.length + 1)) })).toBeGreaterThan(PAGE_MAX);
     expect(trimmed.paths).toBe(plan.paths);
+  });
+
+  it("keeps exactly the newest steps that fit, whatever letters they hold, and measures each step once however often it is asked", () => {
+    const base = pathPlanFromMenu(NUCLEAR_MENU, 5, false);
+    const path = base.paths[0]!;
+    const undo = Array.from({ length: 90 }, (_, at): PathPlanSnapshot => ({
+      ...bigStep("CHANGE", 0, base), paths: [{ ...path, question: `${"ăî„\"\\\n😀"[at % 8] ?? "x"}`.repeat(1_000 + at * 37) }] }));
+    const plan: PathPlan = { ...base, undo };
+    const whole = pageBytes({ ...base, undo: [] });
+    for (const max of [whole - 1, whole, pageBytes({ ...plan, undo: undo.slice(-1) }), pageBytes({ ...plan, undo: undo.slice(-2) }) - 1,
+      pageBytes({ ...plan, undo: undo.slice(-40) }), pageBytes({ ...plan, undo: undo.slice(-40) }) + 1, pageBytes(plan) - 1, pageBytes(plan)]) {
+      const most = undo.findIndex((_, at) => pageBytes({ ...plan, undo: undo.slice(at) }) <= max);
+      const kept = withUndoTrimmed(plan, max, REST);
+      expect(kept?.undo ?? null).toEqual(max < whole ? null : most === -1 ? [] : undo.slice(most));
+    }
+    const measured = vi.spyOn(JSON, "stringify");
+    try {
+      withUndoTrimmed({ ...plan, more: [...plan.more] }, whole + 60_000, REST);
+      expect(measured).toHaveBeenCalledTimes(1);
+    } finally {
+      measured.mockRestore();
+    }
   });
 
   it("keeps the newest CHANGE step when dropping the oldest would take every one, so pathPlanChanged stays true", () => {

@@ -483,7 +483,8 @@ describe("right to left (choose-f17, read-f16)", () => {
       await act(async () => { for (let tick = 0; tick < 10; tick += 1) await Promise.resolve(); });
     }
     expect(host.querySelector(".a4AskReadTitle")).not.toBeNull();
-    expect(rowKeys()).toEqual(plan.paths.map((path) => path.key));
+    expect([...host.querySelectorAll<HTMLInputElement>("[data-pick-box]")].filter((box) => box.checked).map((box) => box.dataset.pickBox))
+      .toEqual(plan.paths.map((path) => path.key));
     const back = host.querySelector<HTMLButtonElement>(".a4AskBack")!;
     expect(back.textContent).toBe(CATALOG["v4.read.editMyQuestion"]);
     expect(back.firstElementChild).toBeNull();

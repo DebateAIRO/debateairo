@@ -95,6 +95,7 @@ import { TopBar } from "../../apps/ui/components/TopBar.js";
 import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
 import { START_UNDO_MS } from "../../apps/ui/lib/v4/startUndo.js";
 import { NUCLEAR_MENU, START_FIXTURE_QUESTION, signedList, signedMenu } from "../support/v4-start-menu.js";
+import { linkButton, pathCount, pickBox } from "../support/v4-path-picker-dom.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 warmCrisisCheck();
@@ -227,7 +228,6 @@ const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonEleme
 const stepOneBox = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskQuestion textarea")!;
 const stepTwoBox = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!;
 const onStepTwo = (): boolean => host!.querySelector(".a4AskReadTitle") !== null;
-const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".a4StartList .a4StartRow")];
 const noteText = (): string => host!.querySelector(".v4Undo .v4UndoText")?.textContent ?? "";
 // The shared top bar's wordmark (the redesign's TopBar, which V4Header draws).
 const brand = (): HTMLAnchorElement => host!.querySelector<HTMLAnchorElement>("header.topbar a.brand")!;
@@ -267,10 +267,9 @@ async function type(field: HTMLTextAreaElement, text: string): Promise<void> {
   await settle();
 }
 
-async function removePath(n: number): Promise<void> {
-  await click(rows()[n - 1]!.querySelector(".a4StartRowMore")!);
-  const remove = [...host!.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent?.trim() === "Remove");
-  await click(remove!);
+/** Untick a path, or tick it again. */
+async function toggle(key: string): Promise<void> {
+  await click(pickBox(key));
 }
 
 /** Whether the browser would ask "Leave site?" now. */
@@ -299,7 +298,7 @@ describe("step 2's place in the history (read-f2, choose-f2)", () => {
   it("Back: step 1 with the words and 'Your paths are kept'; Next again calls nothing and the card is as it was", async () => {
     await toStepTwo();
     await toReady();
-    expect(rows()).toHaveLength(5);
+    expect(pathCount()).toBe(5);
     const clarified = server.clarified.length;
     await browserMove("back");
     expect(onStepTwo()).toBe(false);
@@ -311,7 +310,7 @@ describe("step 2's place in the history (read-f2, choose-f2)", () => {
     expect(onStepTwo()).toBe(true);
     expect(server.clarified).toHaveLength(clarified);
     expect(server.lists).toHaveLength(1);
-    expect(rows()).toHaveLength(5);
+    expect(pathCount()).toBe(5);
     expect(entry()).toEqual({ step: "read", words: Q, tried: TRY });
   });
 
@@ -338,22 +337,22 @@ describe("step 2's place in the history (read-f2, choose-f2)", () => {
     expect(entry()).toEqual({ step: "ask", words: Q });
     await browserMove("forward");
     expect(onStepTwo()).toBe(true);
-    expect(rows()).toHaveLength(5);
+    expect(pathCount()).toBe(5);
     expect(server.lists).toHaveLength(1);
   });
 
   // (The phone's Options sheet is gone with the redesign: 10-ask.js AskPathsPhone draws the whole start bar in the page, so
   // "Back with the Options sheet open" has nothing left to close.)
 
-  it("Back with a path's ⋯ menu open closes only the menu", async () => {
+  it("Back while a path is being linked ends only the linking", async () => {
     await toStepTwo();
     await toReady();
-    await click(rows()[0]!.querySelector(".a4StartRowMore")!);
-    expect(host!.querySelector('[role="menu"]')).not.toBeNull();
+    await click(linkButton("kp01"));
+    expect(host!.querySelector("[data-pick-prompt]")).not.toBeNull();
     await browserMove("back");
-    expect(host!.querySelector('[role="menu"]')).toBeNull();
+    expect(host!.querySelector("[data-pick-prompt]")).toBeNull();
     expect(onStepTwo()).toBe(true);
-    expect(rows()).toHaveLength(5);
+    expect(pathCount()).toBe(5);
     expect(entry()).toEqual({ step: "read", words: Q, tried: TRY });
   });
 
@@ -392,10 +391,10 @@ describe("leaving (read-f2, choose-f2; answer Q2: only when something would be l
     expect(asksBeforeLeaving()).toBe(true);
   });
 
-  it("after a REMOVE", async () => {
+  it("after a path is unticked", async () => {
     await toStepTwo();
     await toReady();
-    await removePath(5);
+    await toggle("kp05");
     expect(asksBeforeLeaving()).toBe(true);
   });
 
@@ -403,14 +402,14 @@ describe("leaving (read-f2, choose-f2; answer Q2: only when something would be l
     withBar = true;
     await toStepTwo();
     await toReady();
-    await removePath(5);
+    await toggle("kp05");
     await click(brand());
     expect(brandClicks().at(-1)?.prevented).toBe(true);
     expect(leaveDialog()?.textContent).toContain(LEAVE);
     await click(buttonNamed(CATALOG["v4.suggest.leaveStay"]!)!);
     expect(leaveDialog()).toBeNull();
     expect(onStepTwo()).toBe(true);
-    expect(rows()).toHaveLength(4);
+    expect(pathCount()).toBe(4);
     expect(loads).toEqual([]);
     await click(brand());
     await click(buttonNamed(CATALOG["v4.suggest.leaveGo"]!)!);
@@ -451,7 +450,7 @@ describe("Back during Start's Undo window and a started question", () => {
     await browserMove("back");
     expect(onStepTwo()).toBe(true);
     expect(stepTwoBox().value).toBe(Q);
-    expect(rows()).toHaveLength(5);
+    expect(pathCount()).toBe(5);
     expect(entry()).toEqual({ step: "read", words: Q, tried: TRY });
     expect(window.location.search).toBe("?step=2");
     expect(host!.textContent).toContain(CANCELLED);

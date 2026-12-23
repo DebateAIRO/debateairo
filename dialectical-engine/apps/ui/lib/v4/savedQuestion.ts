@@ -146,6 +146,16 @@ export function keptOfSaved(doc: SavedQuestionDoc): V4StartKept | null {
   });
 }
 
+/** The bytes of each Undo step met so far: a step never changes, and typing asks for the same ones again at every letter. */
+const undoStepBytes = new WeakMap<PathPlanSnapshot, number>();
+function bytesOfStep(step: PathPlanSnapshot): number {
+  const known = undoStepBytes.get(step);
+  if (known !== undefined) return known;
+  const bytes = savedQuestionPartBytes(step);
+  undoStepBytes.set(step, bytes);
+  return bytes;
+}
+
 /**
  * The plan with as many of its newest Undo steps as let the page's half (`rest`, the page without the plan, with this plan) fit
  * in `pageMaxBytes`: the oldest go first. When that would take every CHANGE step, the newest CHANGE step stays alone (so the
@@ -155,8 +165,10 @@ export function keptOfSaved(doc: SavedQuestionDoc): V4StartKept | null {
  */
 export function withUndoTrimmed(plan: PathPlan, pageMaxBytes: number, rest: unknown): PathPlan | null {
   const base = recordOf(rest) ?? {};
+  // An array's JSON is "[" + its entries' JSON joined by "," + "]": counted from the page with no step at all.
+  const bare = savedQuestionPartBytes({ ...base, plan: { ...plan, undo: [] } });
   const fits = (undo: readonly PathPlanSnapshot[]): boolean =>
-    savedQuestionPartBytes({ ...base, plan: { ...plan, undo } }) <= pageMaxBytes;
+    undo.reduce((bytes, step) => bytes + bytesOfStep(step), bare + Math.max(0, undo.length - 1)) <= pageMaxBytes;
   if (fits(plan.undo)) return plan;
   const changed = pathPlanChanged(plan);
   for (let from = 1; from < plan.undo.length; from += 1) {

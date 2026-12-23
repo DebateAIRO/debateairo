@@ -171,8 +171,9 @@ export type PathPlanAction =
   | { type: "REWORD"; key: string }
   | { type: "ADD_OWN"; text: string; intoPathKey: string | null; swapWithKey?: string }
   | { type: "ADD_FROM_MORE"; key: string; intoPathKey: string | null; swapWithKey?: string }
-  | { type: "USE_CARD"; cardId: string; intoPathKey: string | null; swapWithKey?: string }
-  | { type: "MAKE_MY_QUESTION"; cardId: string; originalQuestion: string }
+  /** With `max` (the most paths the person's plan allows) the card is a row of the ticked list, and nothing is moved to make room. */
+  | { type: "USE_CARD"; cardId: string; intoPathKey: string | null; swapWithKey?: string; max?: number }
+  | { type: "MAKE_MY_QUESTION"; cardId: string; originalQuestion: string; max?: number }
   | { type: "APPLY_SUGGESTION" | "DISMISS_SUGGESTION"; suggestionId: string }
   | { type: "SET_WIDTH"; width: number }
   | { type: "UNDO" }
@@ -837,6 +838,11 @@ function addFromMore(plan: PathPlan, key: string, intoPathKey: string | null, sw
   return withNewPath(plan, idea, swapWithKey, more, plan.nextKey);
 }
 
+/** A card's own viewpoint: its key is the card id. */
+const cardViewpoint = (card: StartCard): PlanViewpoint => ({
+  key: card.card_id, source: { kind: "MENU", viewpointId: card.card_id }, title: card.new_path.title, question: card.new_path.question, angleId: null
+});
+
 /**
  * "Another way to see it": the card's own path (its viewpoint is the card id) into a path on the list, or as a path. A card
  * is used once: one already on the list changes nothing, and one whose path waits in more comes back from there.
@@ -846,9 +852,7 @@ function useCard(plan: PathPlan, cardId: string, intoPathKey: string | null, swa
   if (card === undefined || isChip(plan.paths, cardId)) return unchanged(plan);
   const waiting = plan.more.find((path) => path.viewpoints.some((viewpoint) => viewpoint.key === cardId));
   if (waiting !== undefined) return addFromMore(plan, waiting.key, intoPathKey, swapWithKey);
-  const chip: PlanViewpoint = {
-    key: cardId, source: { kind: "MENU", viewpointId: cardId }, title: card.new_path.title, question: card.new_path.question, angleId: null
-  };
+  const chip = cardViewpoint(card);
   const keys = keyCounter(plan.nextKey);
   if (intoPathKey !== null) return onList(plan, intoPathKey) ? movedInto(plan, intoPathKey, [chip], new Map(), keys) : unchanged(plan);
   return withNewPath(plan, inOwnWords(madePath(keys.next()), chip), swapWithKey, plan.more, keys.value);
@@ -860,7 +864,7 @@ function useCard(plan: PathPlan, cardId: string, intoPathKey: string | null, swa
  * without a question, or the card already swapped, changes nothing. A second card's question takes the first one's
  * place and keeps the words the person first asked, which are already kept as a path.
  */
-function makeMyQuestion(plan: PathPlan, cardId: string, originalQuestion: string): PathPlanResult {
+function makeMyQuestion(plan: PathPlan, cardId: string, originalQuestion: string, max: number | undefined): PathPlanResult {
   const card = plan.cards.find((one) => one.card_id === cardId);
   if (card === undefined || card.as_question === null || plan.questionSwap?.cardId === cardId) return unchanged(plan);
   if (plan.questionSwap !== null) return unchanged(stepped(plan, "CHANGE", { questionSwap: { ...plan.questionSwap, cardId, question: card.as_question } }));
@@ -870,9 +874,9 @@ function makeMyQuestion(plan: PathPlan, cardId: string, originalQuestion: string
   const keys = keyCounter(plan.nextKey);
   const own = ownViewpoint(keys.own(), words);
   const kept = inOwnWords(madePath(keys.next()), own);
-  return grown(plan, [kept, ...plan.paths], new Set([kept.key]), keys.value, {
-    questionSwap: { cardId, question: card.as_question, original: originalQuestion }
-  });
+  const questionSwap: PathPlanQuestionSwap = { cardId, question: card.as_question, original: originalQuestion };
+  if (max !== undefined) return firstRowIs(plan, kept, questionSwap, max, keys.value);
+  return grown(plan, [kept, ...plan.paths], new Set([kept.key]), keys.value, { questionSwap });
 }
 
 /**
@@ -1376,6 +1380,28 @@ function addOwnPath(plan: PathPlan, text: string, max: number): PathPlanResult {
   return room ? relisted(plan, [...plan.paths, path], plan.more, also) : { ...relisted(plan, plan.paths, [...plan.more, path], also), refusal: "PATHS_FULL" };
 }
 
+/**
+ * "Another way to see it" on the ticked list: the card's own path as the last row, ticked when the person's plan has room; without
+ * room it is still added, unticked, and the answer is both the new plan and PATHS_FULL. A card whose row waits unticked is ticked.
+ */
+function tickCard(plan: PathPlan, cardId: string, max: number): PathPlanResult {
+  const card = plan.cards.find((one) => one.card_id === cardId);
+  if (card === undefined || isChip(plan.paths, cardId)) return unchanged(plan);
+  const waiting = plan.more.find((path) => path.viewpoints.some((viewpoint) => viewpoint.key === cardId));
+  if (waiting !== undefined) return tick(plan, waiting.key, max);
+  const keys = keyCounter(plan.nextKey);
+  const path = inOwnWords(madePath(keys.next()), cardViewpoint(card));
+  const also = { nextKey: keys.value };
+  return plan.paths.length < max ? relisted(plan, [...plan.paths, path], plan.more, also)
+    : { ...relisted(plan, plan.paths, [...plan.more, path], also), refusal: "PATHS_FULL" };
+}
+
+/** "Make this my question" on the ticked list: the words asked first are the first row, ticked; PATHS_FULL without room for them. */
+function firstRowIs(plan: PathPlan, kept: PlanPath, swap: PathPlanQuestionSwap, max: number, nextKey: number): PathPlanResult {
+  if (plan.paths.length >= max) return refused(plan, "PATHS_FULL");
+  return relisted({ ...plan, rows: [kept.key, ...rowOrder(plan)] }, [kept, ...plan.paths], plan.more, { nextKey, questionSwap: swap });
+}
+
 const isOwnOnly = (path: PlanPath): boolean => path.viewpoints.length > 0 && path.viewpoints.every((viewpoint) => viewpoint.source.kind === "OWN");
 
 /** Remove a path the person added (never one of the AIs'): its row goes. */
@@ -1390,7 +1416,7 @@ export type JoinedPathChange = Readonly<{ kind: "LINKED" | "TAKEN_OUT"; title: s
 /** Where a linked path's words stand. `failed`: the last writing in place of the person's words failed, and theirs are back. */
 export type JoinedPathWords = Readonly<
   | { state: "NONE" | "WRITING" | "FAILED" }
-  | { state: "WRITTEN"; by: "AI" | "PERSON"; title: string; question: string; changed: JoinedPathChange | null; hasAiWords: boolean; failed: boolean }
+  | { state: "WRITTEN"; by: "AI" | "PERSON"; title: string; question: string; changed: JoinedPathChange | null; hasAiWords: boolean; asAiWrote: boolean; failed: boolean }
 >;
 /** One row of the ticked list. `n`: the path's number among the ticked ones; `from`: the paths a linked path was made of. */
 export type PathPlanRow =
@@ -1414,7 +1440,8 @@ function wordsOfLinked(plan: PathPlan, path: PlanPath, held: PlanLinked): Joined
   if (path.wording === "FALLBACK" && (failed || shown === null)) return { state: failed ? "FAILED" : "NONE" };
   return {
     state: "WRITTEN", by: path.wording === "PERSON" ? "PERSON" : "AI", title: shown!.title, question: shown!.question,
-    changed: changedSince(plan, held.from, shown!.paths), hasAiWords: held.ai !== null, failed
+    changed: changedSince(plan, held.from, shown!.paths), hasAiWords: held.ai !== null,
+    asAiWrote: held.ai !== null && held.ai.title === shown!.title && held.ai.question === shown!.question, failed
   };
 }
 
@@ -1436,6 +1463,17 @@ export function pathPlanRows(plan: PathPlan): readonly PathPlanRow[] {
 /** The linked paths Start asks an AI to write: never written, failed, or in the AI's words for other paths. Never the person's words. */
 export function pathPlanToWrite(plan: PathPlan): readonly PlanPath[] {
   return plan.paths.map(adopted).filter((path) => path.linked !== undefined && path.wording === "FALLBACK");
+}
+
+/** What an AI is asked with, and its words are known by, for a linked path. */
+export const pathPlanMembersKey = (path: PlanPath): string => combineMembersKey(pathPlanCombineMembers(path));
+
+/**
+ * Of those, the ones asking for would count: not the ones whose words are here already, or on their way (`asked`, by
+ * pathPlanMembersKey), as after an Undo of the asking.
+ */
+export function pathPlanToAsk(plan: PathPlan, asked: ReadonlySet<string>): readonly PlanPath[] {
+  return pathPlanToWrite(plan).filter((path) => !asked.has(pathPlanMembersKey(path)));
 }
 
 /** The first joined path the person left without a title or a question: Start waits for words there. */
@@ -1496,11 +1534,13 @@ export function pathPlanByArea(plan: PathPlan, angles: readonly StartAngle[]): r
 
 /**
  * The words the person wrote on the list, once each, in list order: a path in their wording gives its title and question,
- * and every path its own-words viewpoints (as the server reads a path the person wrote at Start, Task 33).
+ * and every path its own-words viewpoints (as the server reads a path the person wrote at Start, Task 33). Words held aside while
+ * an AI writes in their place are among them: a writing that fails gives them back.
  */
 export function pathPlanOwnWords(plan: PathPlan): readonly string[] {
   const words = plan.paths.map(adopted).flatMap((path) => [
     ...(path.wording === "PERSON" ? [path.title, path.question] : []),
+    ...(path.wording === "WRITING" && path.linked?.own !== undefined ? [path.linked.own.title, path.linked.own.question] : []),
     ...path.viewpoints.flatMap((viewpoint) => viewpoint.source.kind === "OWN" ? [viewpoint.question] : [])
   ]);
   return [...new Set(words)];
@@ -1534,8 +1574,8 @@ export function pathPlanReduce(plan: PathPlan, action: PathPlanAction): PathPlan
     case "REWORD": return reword(plan, action.key, false);
     case "ADD_OWN": return addOwn(plan, action.text, action.intoPathKey, action.swapWithKey);
     case "ADD_FROM_MORE": return addFromMore(plan, action.key, action.intoPathKey, action.swapWithKey);
-    case "USE_CARD": return useCard(plan, action.cardId, action.intoPathKey, action.swapWithKey);
-    case "MAKE_MY_QUESTION": return makeMyQuestion(plan, action.cardId, action.originalQuestion);
+    case "USE_CARD": return action.max === undefined ? useCard(plan, action.cardId, action.intoPathKey, action.swapWithKey) : tickCard(plan, action.cardId, action.max);
+    case "MAKE_MY_QUESTION": return makeMyQuestion(plan, action.cardId, action.originalQuestion, action.max);
     case "APPLY_SUGGESTION": return applySuggestion(plan, action.suggestionId);
     case "DISMISS_SUGGESTION": return dismissSuggestion(plan, action.suggestionId);
     case "SET_WIDTH": return setWidth(plan, action.width);

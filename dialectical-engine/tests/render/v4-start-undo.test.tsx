@@ -89,7 +89,9 @@ import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
 import { DIG_UNDO_MS } from "../../apps/ui/lib/v4/digUndo.js";
 import { pathPlanFromMenu, pathPlanToStartPaths, type PathPlan, type PlanPath } from "../../apps/ui/lib/v4/pathPlan.js";
 import { pendingPathsOf, START_UNDO_MS } from "../../apps/ui/lib/v4/startUndo.js";
+import { START_PAGE_WAITS } from "../../apps/ui/lib/v4/useStartPaths.js";
 import { NUCLEAR_MENU, START_FIXTURE_QUESTION, signedList, signedMenu } from "../support/v4-start-menu.js";
+import { groupButton, linkButton, linkTarget, pickBox, tickedKeys } from "../support/v4-path-picker-dom.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 warmCrisisCheck();
@@ -112,7 +114,7 @@ const CHECKING = "Checking your plan…";
 const PLAN_UNKNOWN = "We couldn't check your plan. Try again.";
 const CANCELLED = "Cancelled. Your debate did not start.";
 const ANNOUNCE = "Your question starts in a few seconds. Undo is selected.";
-const WRITING = "Starting once the combined question is written";
+const WRITING = "First, an AI writes the joined path.";
 const TOP_FIVE = [...pathPlanToStartPaths(pathPlanFromMenu(NUCLEAR_MENU, 5, false))];
 
 /** Made-up shares of today for 1..7 paths: five paths take 18%. */
@@ -206,7 +208,6 @@ const stepOneJust = (): HTMLButtonElement => host!.querySelector<HTMLButtonEleme
 const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarStart")!;
 const justLink = (): HTMLButtonElement | null => host!.querySelector<HTMLButtonElement>(".a4StartBarJust");
 const box = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!;
-const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".a4StartList .a4StartRow")];
 const note = (): HTMLElement | null => host!.querySelector<HTMLElement>(".v4Undo");
 const noteText = (): string => note()?.querySelector(".v4UndoText")?.textContent ?? "";
 const undoButton = (): HTMLButtonElement | null => host!.querySelector<HTMLButtonElement>(".v4Undo .v4UndoBtn");
@@ -251,10 +252,15 @@ async function type(field: HTMLTextAreaElement, text: string): Promise<void> {
   await settle();
 }
 
-async function removePath(n: number): Promise<void> {
-  await click(rows()[n - 1]!.querySelector(".a4StartRowMore")!);
-  const remove = [...host!.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent?.trim() === "Remove");
-  await click(remove!);
+/** Untick a path, or tick it again. */
+async function toggle(key: string): Promise<void> {
+  await click(pickBox(key));
+}
+
+/** Link two paths as a person does: "Link" on the first, then the path it goes with. */
+async function link(key: string, withKey: string): Promise<void> {
+  await click(linkButton(key));
+  await click(linkTarget(withKey));
 }
 
 /** Less motion asked: the page's moves are instant and take the 1-second highlight. */
@@ -339,7 +345,7 @@ describe("the Undo window", () => {
     await wait(START_UNDO_MS / 2);
     await click(undoButton()!);
     expect(box().value).toBe(NORTH);
-    expect(rows()).toHaveLength(5);
+    expect(tickedKeys()).toHaveLength(5);
     expect(buttonNamed("The north.", host!)!.getAttribute("aria-pressed")).toBe("true");
     expect(document.activeElement).toBe(startButton());
     expect(startButton().textContent).toBe("Start investigating");
@@ -358,7 +364,7 @@ describe("the Undo window", () => {
     await wait(START_UNDO_MS / 2);
     await key(document.activeElement!, { key: "Escape" });
     expect(box().value).toBe(NORTH);
-    expect(rows()).toHaveLength(5);
+    expect(tickedKeys()).toHaveLength(5);
     expect(document.activeElement).toBe(startButton());
     expect(host!.textContent).toContain(CANCELLED);
     await wait(15_000);
@@ -368,8 +374,8 @@ describe("the Undo window", () => {
   it("during the Undo window Back is absent and Ctrl/Cmd+Z changes nothing", async () => {
     await toStepTwo();
     await toReady();
-    await removePath(5);
-    expect(rows()).toHaveLength(4);
+    await toggle("kp05");
+    expect(tickedKeys()).toHaveLength(4);
     vi.useFakeTimers();
     await click(startButton());
     expect(host!.querySelector(".a4AskBack")).toBeNull();
@@ -377,7 +383,7 @@ describe("the Undo window", () => {
     await key(document, { key: "z", ctrlKey: true });
     await key(document, { key: "z", metaKey: true });
     await click(undoButton()!);
-    expect(rows()).toHaveLength(4);
+    expect(tickedKeys()).toHaveLength(4);
   });
 
   it("once the Undo window ends the note reads 'Starting…' and has no Undo", async () => {
@@ -402,7 +408,7 @@ describe("the Undo window", () => {
     await wait(START_UNDO_MS);
     expect(server.createDebate).toHaveBeenCalledTimes(1);
     expect(box().value).toBe(NORTH);
-    expect(rows()).toHaveLength(5);
+    expect(tickedKeys()).toHaveLength(5);
     const line = host!.querySelector(".a4AskRefusal")!;
     expect(line).not.toBeNull();
     expect((line.textContent ?? "").length).toBeGreaterThan(0);
@@ -414,8 +420,8 @@ describe("the Undo window", () => {
   it("a path still being written when the Undo window ends: the note waits for it, then one send right after it is written", async () => {
     await toStepTwo();
     await toReady();
-    const suggestion = [...host!.querySelectorAll(".a4StartSuggestion")].find((one) => buttonNamed("Combine", one) !== undefined)!;
-    await click(buttonNamed("Combine", suggestion)!);
+    await link("kp01", "kp02");
+    await click(groupButton("kp01", "write"));
     expect(server.combines).toHaveLength(1);
     vi.useFakeTimers();
     await click(startButton());
@@ -432,6 +438,44 @@ describe("the Undo window", () => {
     expect(server.createDebate).toHaveBeenCalledTimes(1);
     const paths = (lane()!.startPaths as { paths: Array<{ combine_ref?: string }> }).paths;
     expect(paths.filter((path) => path.combine_ref === "cmb.sig")).toHaveLength(1);
+  });
+
+  it("a linked path nobody wrote yet: nothing is asked while Undo can still take Start back; then its one writing, and one send when it is written", async () => {
+    await toStepTwo();
+    await toReady();
+    await link("kp01", "kp02");
+    vi.useFakeTimers();
+    await click(startButton());
+    await wait(START_UNDO_MS - 1);
+    expect(server.combines).toHaveLength(0);
+    await click(undoButton()!);
+    await wait(15_000);
+    expect(server.combines).toHaveLength(0);
+    await click(startButton());
+    await wait(START_UNDO_MS);
+    expect(server.combines).toHaveLength(1);
+    expect(noteText()).toContain(WRITING);
+    expect(server.createDebate).not.toHaveBeenCalled();
+    await act(async () => {
+      server.combines[0]!.answer({ source: "AI", title: "Hard weeks", question: "How would Romania get through its hardest weeks?", combine_ref: "cmb.sig" });
+    });
+    await settle();
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect((lane()!.startPaths as { paths: Array<{ combine_ref?: string }> }).paths[0]!.combine_ref).toBe("cmb.sig");
+  });
+
+  it("an AI that never answers holds Start back at most the combine wait", async () => {
+    await toStepTwo();
+    await toReady();
+    await link("kp01", "kp02");
+    vi.useFakeTimers();
+    await click(startButton());
+    await wait(START_UNDO_MS);
+    await wait(START_PAGE_WAITS.combineMs - 1);
+    expect(server.createDebate).not.toHaveBeenCalled();
+    await wait(1);
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect((lane()!.startPaths as { paths: unknown[] }).paths).toHaveLength(4);
   });
 
   it("ask-f3: crisis words typed in the box open the help screen at the press, and nothing waits", async () => {

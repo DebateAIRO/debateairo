@@ -16,10 +16,11 @@ import {
  * Start that waits for the paths (greyed until READY or NONE, and while the plan holds more paths than the room's widest)
  * and never hangs (the page gives up after 215 s); one line for why the list is missing; the language offer; no lifetime on
  * the suggestions. Only the server is stood in: each call is held until the test answers it.
- * Task 71 (read-d2, choose-d2, choose-f4, owner answer Q8, ask-f13, read-f1): late lists merge in as new ideas under "+ N
- * more", one late merge at a time; each new path being written gets one combine call, answered from the page's memory the
- * next time the same viewpoints are put together; the own-path fit; a stale reading starts nothing new and is read again on
- * Back, then Next; "Use my words instead" reads the person's own words fresh; `shaped` for the page's leave rule.
+ * Task 71 (read-d2, choose-d2, choose-f4, owner answer Q8, ask-f13, read-f1): late lists merge in as new ideas, unticked, one
+ * late merge at a time; linking asks no AI: "Write the joined path" makes one combine call, and Start one for each linked path
+ * without words, answered from the page's memory the next time the same paths are linked; the person's own words are never
+ * replaced but at their own press; the own-path fit; a stale reading starts nothing new and is read again on Back, then Next;
+ * "Use my words instead" reads the person's own words fresh; `shaped` for the page's leave rule.
  */
 type ListsCall = { input: StartListsRequest; onEvent: (event: StartListsEvent) => void; signal: AbortSignal; end: () => void; fail: (error: unknown) => void };
 type MergeCall = { input: StartMergeRequest; signal: AbortSignal | undefined; answer: (response: StartMergeResponse) => void; fail: (error: unknown) => void };
@@ -57,7 +58,9 @@ vi.mock("@/lib/api", () => ({
 }));
 
 import { START_PAGE_WAITS, useStartPaths, type V4StartCardState } from "../../apps/ui/lib/v4/useStartPaths.js";
-import { pathPlanCombineMembers, pathPlanFromMenu, pathPlanReduce, pathPlanToStartPaths } from "../../apps/ui/lib/v4/pathPlan.js";
+import {
+  pathPlanCombineMembers, pathPlanFromMenu, pathPlanReduce, pathPlanRows, pathPlanToStartPaths, type PathPlan, type PlanPath
+} from "../../apps/ui/lib/v4/pathPlan.js";
 import type { V4StartHandOver } from "../../apps/ui/lib/v4/types.js";
 import { NUCLEAR_MENU, NUCLEAR_MENU_REV2, START_FIXTURE_QUESTION, TWO_PATH_MENU, signedList, signedMenu } from "../support/v4-start-menu.js";
 
@@ -86,7 +89,14 @@ const OFFER = { check_ref: "offer.sig", main_language: { code: "en", name: "Engl
 /** Made-up words an AI combine writes for kp01 and kp02. */
 const WRITTEN = { source: "AI", title: "Costs and a calm winter week",
   question: "What would new plants cost households, and would they keep the lights on in a calm winter week?", combine_ref: "cmb.sig" } as const;
-const COMBINE_KP01_KP02 = [{ type: "SELECT", key: "kp01" }, { type: "SELECT", key: "kp02" }, { type: "COMBINE_SELECTED" }] as const;
+const LINK_KP01_KP02 = { type: "LINK", key: "kp01", withKey: "kp02" } as const;
+/** The linked path that holds a path of the menu; made-up tests always have one. */
+const linkedWith = (key: string, plan: PathPlan = card!.plan!): PlanPath => plan.paths.find((path) => path.linked?.from.some((one) => one.key === key) === true)!;
+/** Link two paths of the menu and press "Write the joined path". */
+async function linkAndWrite(key = "kp01", withKey = "kp02"): Promise<void> {
+  await dispatch({ type: "LINK", key, withKey });
+  await dispatch({ type: "WRITE_JOINED", key: linkedWith(key).key });
+}
 
 /** The server's CODE menu of list 1 alone (its first merge ran past its deadline): list 1's viewpoints, one path each. */
 const LIST_ONE_MENU: StartMenu = {
@@ -385,18 +395,14 @@ describe("the hand-over at Start", () => {
   it("PERSON waits for a path still being written, at most the combine wait, then sends its joined words", async () => {
     vi.useFakeTimers();
     await toReady();
-    await dispatch({ type: "SELECT", key: "kp01" }, { type: "SELECT", key: "kp02" }, { type: "COMBINE_SELECTED" });
+    await linkAndWrite();
     expect(card!.plan!.paths[0]!.wording).toBe("WRITING");
     let given: V4StartHandOver | null = null;
     await act(async () => { void card!.handOver({ chosenBy: "PERSON", questionLine: Q }).then((result) => { given = result; }); });
     await advance(START_PAGE_WAITS.combineMs - 1);
     expect(given).toBeNull();
     await advance(1);
-    let expected = pathPlanFromMenu(NUCLEAR_MENU, 5, false);
-    for (const action of [{ type: "SELECT", key: "kp01" }, { type: "SELECT", key: "kp02" }, { type: "COMBINE_SELECTED" }] as const) {
-      expected = pathPlanReduce(expected, action).plan;
-    }
-    expected = pathPlanReduce(expected, { type: "COMBINE_FAILED", key: expected.paths[0]!.key }).plan;
+    const expected = pathPlanReduce(pathPlanFromMenu(NUCLEAR_MENU, 5, false), LINK_KP01_KP02).plan;
     expect(given!.startPaths!.paths).toEqual([...pathPlanToStartPaths(expected)]);
     expect(given!.startPaths!.paths[0]!.combine_ref).toBeUndefined();
     expect(card!.plan!.paths[0]!.wording).toBe("FALLBACK");
@@ -725,8 +731,8 @@ describe("width, share, the ready note, stale and narrowed", () => {
     await act(async () => { late = await card!.fitOwn("Fish?"); });
     expect(late).toBeNull();
     expect(server.fits).toHaveLength(1);
-    await dispatch({ type: "SELECT", key: "kp01" }, { type: "SELECT", key: "kp02" }, { type: "COMBINE_SELECTED" });
-    await flush();
+    await linkAndWrite();
+    expect(card!.plan!.paths[0]!.wording).toBe("FALLBACK");
     expect(server.combines).toHaveLength(0);
     expect(card!.phase).toBe("STALE");
   });
@@ -922,9 +928,12 @@ describe("Task 71: late lists merge in as new ideas (choose-f4)", () => {
 });
 
 describe("Task 71: combines are asked once (choose-d2, choose-f10)", () => {
-  it("a new path being written gets one call with the read line, the check and the menu id; written → COMBINED; Undo and the same combine again asks nothing", async () => {
+  it("linking asks nothing; the button makes one call with the read line, the check and the menu id; written → COMBINED; Undo, and linking the same two again, ask nothing", async () => {
     await toReady();
-    await dispatch(...COMBINE_KP01_KP02);
+    await dispatch(LINK_KP01_KP02);
+    expect(card!.plan!.paths[0]!.wording).toBe("FALLBACK");
+    expect(server.combines).toHaveLength(0);
+    await dispatch({ type: "WRITE_JOINED", key: linkedWith("kp01").key });
     const writing = card!.plan!.paths[0]!;
     expect(writing.wording).toBe("WRITING");
     expect(server.combines).toHaveLength(1);
@@ -935,20 +944,21 @@ describe("Task 71: combines are asked once (choose-d2, choose-f10)", () => {
     });
     await answerCombine();
     expect(card!.plan!.paths[0]).toMatchObject({ key: writing.key, wording: "COMBINED", title: WRITTEN.title, question: WRITTEN.question, combineRef: "cmb.sig" });
-    await dispatch({ type: "UNDO" });
+    await dispatch({ type: "UNDO" }, { type: "UNDO" });
     expect(keys(card!.plan!.paths)).toEqual(["kp01", "kp02", "kp03", "kp04", "kp05"]);
-    await dispatch(...COMBINE_KP01_KP02);
+    // The words are there already, so linking the same two again shows them at once.
+    await dispatch(LINK_KP01_KP02);
     expect(card!.plan!.paths[0]).toMatchObject({ wording: "COMBINED", title: WRITTEN.title, question: WRITTEN.question, combineRef: "cmb.sig" });
     expect(server.combines).toHaveLength(1);
   });
 
-  it("NONE → FALLBACK and the next combine asks again; past the combine wait → stopped, FALLBACK, and asked again next time", async () => {
+  it("NONE → FALLBACK and the next press asks again; past the combine wait → stopped, FALLBACK, and asked again next time", async () => {
     vi.useFakeTimers();
     await toReady();
-    await dispatch(...COMBINE_KP01_KP02);
+    await linkAndWrite();
     await answerCombine({ source: "NONE", reason: "UNREADABLE" });
     expect(card!.plan!.paths[0]).toMatchObject({ wording: "FALLBACK", combineRef: null });
-    await dispatch({ type: "UNDO" }, ...COMBINE_KP01_KP02);
+    await dispatch({ type: "WRITE_JOINED", key: linkedWith("kp01").key });
     expect(server.combines).toHaveLength(2);
     expect(card!.plan!.paths[0]!.wording).toBe("WRITING");
     await advance(START_PAGE_WAITS.combineMs - 1);
@@ -957,13 +967,13 @@ describe("Task 71: combines are asked once (choose-d2, choose-f10)", () => {
     expect(server.combines[1]!.signal!.aborted).toBe(true);
     expect(card!.plan!.paths[0]).toMatchObject({ wording: "FALLBACK", combineRef: null });
     expect(card!.phase).toBe("READY");
-    await dispatch({ type: "UNDO" }, ...COMBINE_KP01_KP02);
+    await dispatch({ type: "WRITE_JOINED", key: linkedWith("kp01").key });
     expect(server.combines).toHaveLength(3);
   });
 
   it("Start waits for a path still being written and goes as soon as it is written, with its combine reference", async () => {
     await toReady();
-    await dispatch(...COMBINE_KP01_KP02);
+    await linkAndWrite();
     let given: V4StartHandOver | null = null;
     await act(async () => { void card!.handOver({ chosenBy: "PERSON", questionLine: Q }).then((result) => { given = result; }); });
     await flush();
@@ -980,7 +990,7 @@ describe("Task 71: combines are asked once (choose-d2, choose-f10)", () => {
     await toReady();
     await emit(lateList(3));
     expect(server.merges).toHaveLength(2);
-    await dispatch(...COMBINE_KP01_KP02);
+    await linkAndWrite();
     let given: V4StartHandOver | null = null;
     await act(async () => { void card!.handOver({ chosenBy: "PERSON", questionLine: Q }).then((result) => { given = result; }); });
     await flush();
@@ -995,12 +1005,12 @@ describe("Task 71: combines are asked once (choose-d2, choose-f10)", () => {
     expect(sent.paths[0]!.combine_ref).toBe("cmb.sig");
   });
 
-  it("three days at READY: still READY, a new combine still asks, and the hand-over keeps its check and its paths (answer Q8)", async () => {
+  it("three days at READY: still READY, the button still asks, and the hand-over keeps its check and its paths (answer Q8)", async () => {
     vi.useFakeTimers();
     await toReady();
     await advance(3 * DAY_MS);
     expect(card!.phase).toBe("READY");
-    await dispatch(...COMBINE_KP01_KP02);
+    await linkAndWrite();
     expect(server.combines).toHaveLength(1);
     expect(server.combines[0]!.input.context).toEqual({ kind: "MENU", question_line: Q, check_ref: "chk.sig", menu_id: "m".repeat(22) });
     await answerCombine();
@@ -1015,24 +1025,197 @@ describe("Task 71: combines are asked once (choose-d2, choose-f10)", () => {
 
   it("STALE starts no combine, and a combine already asked finishes", async () => {
     await toReady();
-    await dispatch(...COMBINE_KP01_KP02);
+    await linkAndWrite();
     await act(async () => { card!.markStale(); });
     await flush();
     expect(card!.phase).toBe("STALE");
     await answerCombine();
     expect(card!.plan!.paths[0]).toMatchObject({ wording: "COMBINED", combineRef: "cmb.sig" });
-    await dispatch({ type: "SELECT", key: "kp03" }, { type: "SELECT", key: "kp04" }, { type: "COMBINE_SELECTED" });
-    expect(card!.plan!.paths.some((path) => path.wording === "WRITING")).toBe(true);
+    await linkAndWrite("kp03", "kp04");
+    // Nothing is written while the reading is stale, so nothing says that it is.
+    expect(card!.plan!.paths.some((path) => path.wording === "WRITING")).toBe(false);
     expect(server.combines).toHaveLength(1);
   });
 
   it("a combine answered 409 START_PATHS_STALE → STALE", async () => {
     await toReady();
-    await dispatch(...COMBINE_KP01_KP02);
+    await linkAndWrite();
     await act(async () => { server.combines[0]!.fail(new ContractHttpError("SERVER_FAILURE", 409, START_PATHS_STALE, START_PATHS_STALE)); });
     await flush();
     expect(card!.phase).toBe("STALE");
     expect(card!.startReady).toBe(false);
+  });
+});
+
+describe("linked paths: who asks an AI, and when", () => {
+  const MINE = { title: "Bills and dark weeks", question: "What would people pay, and would the lights stay on?" } as const;
+  async function start(): Promise<() => V4StartHandOver | null> {
+    let given: V4StartHandOver | null = null;
+    await act(async () => { void card!.handOver({ chosenBy: "PERSON", questionLine: Q }).then((result) => { given = result; }); });
+    await flush();
+    return () => given;
+  }
+
+  it("ticking, linking, linking one more, taking out, taking apart and every Undo of them ask nothing", async () => {
+    await toReady();
+    await dispatch({ type: "UNTICK", key: "kp05" }, { type: "TICK", key: "kp06", max: 7 }, LINK_KP01_KP02);
+    await dispatch({ type: "LINK", key: "kp03", withKey: linkedWith("kp01").key });
+    await dispatch({ type: "TAKE_OUT", key: "kp01" });
+    await dispatch({ type: "TAKE_APART", key: linkedWith("kp03").key });
+    await dispatch({ type: "UNDO" }, { type: "UNDO" }, { type: "UNDO" }, { type: "UNDO" }, { type: "UNDO" }, { type: "UNDO" });
+    expect(card!.plan!.undo).toEqual([]);
+    expect(server.combines).toHaveLength(0);
+    expect(server.fits).toHaveLength(0);
+  });
+
+  it("Start asks once for each linked path without words, waits for them, and sends the AI's words", async () => {
+    await toReady();
+    await dispatch(LINK_KP01_KP02, { type: "LINK", key: "kp03", withKey: "kp04" });
+    const steps = card!.plan!.undo.length;
+    const given = await start();
+    expect(server.combines).toHaveLength(2);
+    expect(card!.plan!.paths.filter((path) => path.wording === "WRITING")).toHaveLength(2);
+    expect(given()).toBeNull();
+    await act(async () => {
+      server.combines[0]!.answer(WRITTEN);
+      server.combines[1]!.answer({ ...WRITTEN, title: "Safety and saving", combine_ref: "cmb2.sig" });
+    });
+    await flush();
+    expect(given()!.startPaths!.paths.map((path) => path.combine_ref)).toEqual(["cmb.sig", "cmb2.sig", undefined]);
+    // Start's asking is no change of the person's: Undo has nothing more to take back.
+    expect(card!.plan!.undo).toHaveLength(steps);
+  });
+
+  it("a linked path already written is not asked again at Start; one more path linked to it is", async () => {
+    await toReady();
+    await linkAndWrite();
+    await answerCombine();
+    expect((await handOver("PERSON")).startPaths!.paths[0]!.combine_ref).toBe("cmb.sig");
+    expect(server.combines).toHaveLength(1);
+    await dispatch({ type: "LINK", key: "kp03", withKey: linkedWith("kp01").key });
+    expect(server.combines).toHaveLength(1);
+    const given = await start();
+    expect(server.combines).toHaveLength(2);
+    expect(server.combines[1]!.input.members).toHaveLength(linkedWith("kp03").viewpoints.length);
+    await answerCombine({ ...WRITTEN, title: "All three", combine_ref: "cmb3.sig" });
+    expect(given()!.startPaths!.paths[0]).toMatchObject({ title: "All three", combine_ref: "cmb3.sig" });
+  });
+
+  it("words the person changed are never replaced: not at Start, not when a path is linked after them", async () => {
+    await toReady();
+    await linkAndWrite();
+    await answerCombine();
+    await dispatch({ type: "SET_JOINED_WORDS", key: linkedWith("kp01").key, ...MINE });
+    await dispatch({ type: "LINK", key: "kp03", withKey: linkedWith("kp01").key });
+    const given = await handOver("PERSON");
+    expect(server.combines).toHaveLength(1);
+    expect(given.startPaths!.paths[0]).toMatchObject(MINE);
+    expect(given.startPaths!.paths[0]!.combine_ref).toBeUndefined();
+    // They are read with the rest of what the person typed.
+    expect(given.ownWords).toEqual(expect.arrayContaining([MINE.title, MINE.question]));
+  });
+
+  it("the person's own words, held while an AI writes in their place at their press, are among what Start reads, and are back when no words come", async () => {
+    vi.useFakeTimers();
+    await toReady();
+    await dispatch(LINK_KP01_KP02);
+    await dispatch({ type: "WRITE_MYSELF", key: linkedWith("kp01").key });
+    await dispatch({ type: "SET_JOINED_WORDS", key: linkedWith("kp01").key, ...MINE });
+    await dispatch({ type: "LINK", key: "kp03", withKey: linkedWith("kp01").key });
+    expect(server.combines).toHaveLength(0);
+    await dispatch({ type: "WRITE_JOINED", key: linkedWith("kp01").key });
+    expect(card!.plan!.paths[0]!.wording).toBe("WRITING");
+    expect(server.combines).toHaveLength(1);
+    const given = await start();
+    await advance(START_PAGE_WAITS.combineMs);
+    expect(given()!.startPaths!.paths[0]).toMatchObject(MINE);
+    expect(given()!.ownWords).toEqual(expect.arrayContaining([MINE.title, MINE.question]));
+  });
+
+  it("no words at Start (none, a failure, no answer in time): it goes with the joined words, never held back", async () => {
+    vi.useFakeTimers();
+    for (const [n, way] of (["NONE", "FAIL", "SILENT"] as const).entries()) {
+      if (root !== null) await act(async () => root!.unmount());
+      host?.remove();
+      await toReady();
+      await dispatch(LINK_KP01_KP02);
+      const joined = { title: card!.plan!.paths[0]!.title, question: card!.plan!.paths[0]!.question };
+      const given = await start();
+      expect(server.combines).toHaveLength(n + 1);
+      if (way === "NONE") await answerCombine({ source: "NONE", reason: "UNREADABLE" });
+      if (way === "FAIL") await act(async () => { server.combines.at(-1)!.fail(new TypeError("Failed to fetch")); });
+      await advance(way === "SILENT" ? START_PAGE_WAITS.combineMs : 0);
+      expect(given(), way).not.toBeNull();
+      expect(given()!.startPaths!.paths[0], way).toMatchObject(joined);
+      expect(given()!.startPaths!.paths[0]!.combine_ref, way).toBeUndefined();
+    }
+  });
+
+  it("Undo of the press on the button takes the AI's words away again, and pressing again asks nothing new", async () => {
+    await toReady();
+    await linkAndWrite();
+    await answerCombine();
+    await dispatch({ type: "UNDO" });
+    expect(linkedWith("kp01").wording).toBe("FALLBACK");
+    expect(server.combines).toHaveLength(1);
+    await dispatch({ type: "WRITE_JOINED", key: linkedWith("kp01").key });
+    expect(linkedWith("kp01")).toMatchObject({ wording: "COMBINED", title: WRITTEN.title });
+    expect(server.combines).toHaveLength(1);
+  });
+
+  it("an Undo back to a writing whose call has ended asks nothing: the path has no words yet, and is not shown as being written", async () => {
+    await toReady();
+    await linkAndWrite();
+    await dispatch({ type: "TAKE_APART", key: linkedWith("kp01").key });
+    await answerCombine({ source: "NONE", reason: "UNREADABLE" });
+    await dispatch({ type: "UNDO" });
+    expect(linkedWith("kp01").wording).toBe("FALLBACK");
+    expect(server.combines).toHaveLength(1);
+  });
+
+  it("an Undo back to a writing whose call still runs waits for it, and its words land", async () => {
+    await toReady();
+    await linkAndWrite();
+    await dispatch({ type: "TAKE_APART", key: linkedWith("kp01").key });
+    await dispatch({ type: "UNDO" });
+    expect(linkedWith("kp01").wording).toBe("WRITING");
+    await answerCombine();
+    expect(linkedWith("kp01")).toMatchObject({ wording: "COMBINED", title: WRITTEN.title });
+    expect(server.combines).toHaveLength(1);
+  });
+
+  it("an own path a full list left unticked is kept: the refusal comes with the changed list", async () => {
+    await toReady();
+    await dispatch({ type: "TICK_FIRST", count: 7 });
+    let refusal: string | null = null;
+    await act(async () => { refusal = card!.dispatch({ type: "ADD_OWN_PATH", text: "Fish in the Danube", max: 7 }); });
+    expect(refusal).toBe("PATHS_FULL");
+    expect(pathPlanRows(card!.plan!).at(-1)).toMatchObject({ kind: "PATH", n: null });
+    expect(card!.plan!.more.some((path) => path.question === "Fish in the Danube")).toBe(true);
+  });
+
+  it("Start sends the smallest width offered that holds the ticked paths; Free never more than 3", async () => {
+    await toReady();
+    expect((await handOver("PERSON")).startPaths!.width).toBe(5);
+    await dispatch({ type: "TICK", key: "kp06", max: 7 });
+    expect((await handOver("PERSON")).startPaths!.width).toBe(7);
+    await dispatch({ type: "TICK_FIRST", count: 3 }, { type: "UNTICK", key: "kp03" });
+    expect((await handOver("PERSON")).startPaths!.width).toBe(3);
+    // The site changed the widths it offers while the list was open: one it offers now is sent.
+    await rerender({ room: { ...ROOM, widths: { options: [4, 6], default: 4 } } });
+    expect((await handOver("PERSON")).startPaths!.width).toBe(4);
+    await act(async () => root!.unmount());
+    host?.remove();
+    await toReady({ freePlan: true, room: FREE_ROOM });
+    await dispatch({ type: "UNTICK", key: "kp03" });
+    expect((await handOver("PERSON")).startPaths!.width).toBe(3);
+  });
+
+  it("linking alone is a change the page keeps", async () => {
+    await toReady();
+    expect(card!.shaped).toBe(false);
+    await dispatch(LINK_KP01_KP02);
+    expect(card!.shaped).toBe(true);
   });
 });
 

@@ -127,12 +127,13 @@ vi.mock("@/lib/api", async () => {
 
 import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
 import {
-  combineMembersKey, pathPlanCombineMembers, pathPlanFromMenu, pathPlanReduce, pathPlanToStartPaths, type PathPlan, type PathPlanAction
+  combineMembersKey, pathPlanCombineMembers, pathPlanFromMenu, pathPlanMembersKey, pathPlanReduce, pathPlanToStartPaths, type PathPlan, type PathPlanAction
 } from "../../apps/ui/lib/v4/pathPlan.js";
 import { boxOf, boxPlace } from "../../apps/ui/lib/v4/questionBox.js";
 import { savedDocOf } from "../../apps/ui/lib/v4/savedQuestion.js";
 import type { V4StartKept, V4StartReading } from "../../apps/ui/lib/v4/startKept.js";
 import { NUCLEAR_MENU, START_FIXTURE_QUESTION, signedList, signedMenu } from "../support/v4-start-menu.js";
+import { joinedTitles, linkButton, linkTarget, listedKeys, pathCount, pickBox, rowTexts } from "../support/v4-path-picker-dom.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 warmCrisisCheck();
@@ -152,7 +153,7 @@ const AI = { source: "AI", questions: [{ text: "Until when?", answers: ["Up to 2
 const KEPT_LINE = "Your paths are kept. Press Next to see them.";
 const READ_AGAIN = "We need to read your question again. Press Back, then Next.";
 const LEFT_EARLY = "The AIs had not finished when you left. Start still works: the debate will choose its own paths.";
-const NARROWED_5 = "We've updated the site: it now looks into up to 5 paths. Combine or remove paths down to 5 to start.";
+const NARROWED_5 = "We've updated the site: it now looks into up to 5 paths. Untick paths or link some together until 5 are left.";
 /** The try a kept question is opened under, beside its words in this tab's entry. */
 const TRY = { id: expect.stringMatching(/^[0-9a-f-]{36}$/u) as string, at: expect.any(Number) as number };
 const RELOAD_LINE = "Reloading this page reads your question again.";
@@ -303,7 +304,6 @@ const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonEleme
 const stepOneBox = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskQuestion textarea")!;
 const box = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!;
 const onStepTwo = (): boolean => host!.querySelector(".a4AskReadTitle") !== null;
-const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".a4StartList .a4StartRow")];
 const textCount = (text: string): number => (host!.textContent ?? "").split(text).length - 1;
 const lane = (call = -1): Record<string, unknown> | undefined => server.createDebate.mock.calls.at(call)![8] as Record<string, unknown> | undefined;
 const accountCalls = (): NetCall[] => net.calls.filter((call) => call.path.startsWith(SAVED));
@@ -317,10 +317,15 @@ function noAiCall(): void {
   expect(server.fits).toEqual([]);
 }
 
-async function removePath(n: number): Promise<void> {
-  await click(rows()[n - 1]!.querySelector(".a4StartRowMore")!);
-  const remove = [...host!.querySelectorAll('[role="menuitem"]')].find((one) => one.textContent?.trim() === "Remove");
-  await click(remove!);
+/** Untick a path, or tick it again. */
+async function toggle(key: string): Promise<void> {
+  await click(pickBox(key));
+}
+
+/** Link two paths as a person does: "Link" on the first, then the path it goes with. */
+async function link(key: string, withKey: string): Promise<void> {
+  await click(linkButton(key));
+  await click(linkTarget(withKey));
 }
 
 /** The page opened, then Pick up pressed on the one saved question. */
@@ -350,17 +355,16 @@ describe("Pick up: no AI call (owner card 'Where shown'; read-f23)", () => {
     expect(textCount(RELOAD_LINE)).toBe(0);
   });
 
-  it("step 2 as left: the box, five rows with the combined and the own path, the answer picked, How wide 5, Thorough, the carry-on tick", async () => {
+  it("step 2 as left: the box, five paths with the linked and the own one, the answer picked, Thorough, the carry-on tick", async () => {
     keep();
     await pickedUp();
     expect(box().value.endsWith("Until when? Up to 2050.")).toBe(true);
-    expect(rows()).toHaveLength(5);
-    const texts = rows().map((row) => (row.textContent ?? "").toLowerCase());
-    expect(texts.filter((text) => text.includes("hard weeks and using less") && text.includes("combined by you"))).toHaveLength(1);
-    expect(texts.filter((text) => text.includes("fish in the danube") && text.includes("added by you"))).toHaveLength(1);
+    expect(pathCount()).toBe(5);
+    expect(joinedTitles()).toEqual(["Hard weeks and using less"]);
+    expect(rowTexts().filter((text) => text.includes("Fish in the Danube") && text.includes("added by you"))).toHaveLength(1);
     expect(buttonNamed("Up to 2050.", host!)!.getAttribute("aria-pressed")).toBe("true");
     expect(buttonNamed("Up to 2030.", host!)!.getAttribute("aria-pressed")).toBe("false");
-    expect(host!.querySelector(".a4StartBarWidths button[aria-pressed='true']")?.textContent).toBe("5 paths");
+    expect(host!.querySelector(".pk-said")!.textContent).toContain("You will investigate 5 paths:");
     expect(host!.querySelector(".a4AskMode button[aria-pressed='true']")?.textContent).toBe("Thorough");
     expect(host!.querySelector<HTMLInputElement>(".a4StartBarCarryOn input")!.checked).toBe(true);
   });
@@ -384,7 +388,7 @@ describe("Pick up: no AI call (owner card 'Where shown'; read-f23)", () => {
     expect(stretches[0]!.textContent).toBe("your choice: up to 2050");
     expect(buttonNamed("Up to 2050.", host!)!.getAttribute("aria-pressed")).toBe("true");
     expect(host!.querySelector(".a4ChipAssumed")).toBeNull();
-    expect(rows()).toHaveLength(5);
+    expect(pathCount()).toBe(5);
   });
 
   it("Start after Pick up sends the stored start_check and start_paths byte for byte, and the saved question's id", async () => {
@@ -407,17 +411,16 @@ describe("Pick up: no AI call (owner card 'Where shown'; read-f23)", () => {
 
   // Task 76m (spec §3.2: "the combined questions already written, so that Undo and combine again stays free"): a combine the
   // person undid before the save is in neither the plan nor its Undo steps; the saved page keeps its AI words beside them.
-  it("a combine undone before the save: combining the same paths again takes its kept AI words at once, and Start sends them", async () => {
+  it("a joined path undone before the save: linking the same paths again takes its kept AI words at once, and Start sends them", async () => {
     const plan = pathPlanFromMenu(NUCLEAR_MENU, 5, false);
-    const applied = reduced(plan, { type: "APPLY_SUGGESTION", suggestionId: "sg1" });
-    const members = combineMembersKey(pathPlanCombineMembers(applied.paths.find((path) => path.wording === "WRITING")!));
+    const linked = reduced(plan, { type: "LINK", key: "kp01", withKey: "kp02" });
+    const members = combineMembersKey(pathPlanCombineMembers(linked.paths.find((path) => path.linked !== undefined)!));
     keep(keptOf(plan, { written: [{ members, title: "Hard weeks, two ways", question: "How would Romania get through its two hardest weeks?",
       combineRef: "cmb2.sig" }] }));
     await pickedUp();
-    expect(rows().some((row) => row.textContent?.includes("Hard weeks, two ways"))).toBe(false);
-    const suggestion = [...host!.querySelectorAll(".a4StartSuggestion")].find((one) => buttonNamed("Combine", one) !== undefined)!;
-    await click(buttonNamed("Combine", suggestion)!);
-    expect(rows().filter((row) => row.textContent?.includes("Hard weeks, two ways"))).toHaveLength(1);
+    expect(joinedTitles()).toEqual([]);
+    await link("kp01", "kp02");
+    expect(joinedTitles()).toEqual(["Hard weeks, two ways"]);
     noAiCall();
     await press(startButton());
     const paths = (lane()!.startPaths as { paths: Array<{ combine_ref?: string; question?: string }> }).paths;
@@ -426,14 +429,24 @@ describe("Pick up: no AI call (owner card 'Where shown'; read-f23)", () => {
     noAiCall();
   });
 
-  it("a path still being written shows its joined words, and no combine request is sent", async () => {
+  it("a path still being written when the person left has no words yet: the button is there again, no failure is told, and no combine request is sent", async () => {
     const writing = writingPlan();
-    const key = writing.paths.find((path) => path.wording === "WRITING")!.key;
-    const joined = pathPlanReduce(writing, { type: "COMBINE_FAILED", key }).plan.paths.find((path) => path.key === key)!;
     keep(keptOf(writing));
     await pickedUp();
-    expect(rows()).toHaveLength(writing.paths.length);
-    expect(rows().some((row) => row.textContent?.includes(joined.title))).toBe(true);
+    expect(pathCount()).toBe(writing.paths.length);
+    expect(document.querySelectorAll('[data-pick-act="write"]')).toHaveLength(1);
+    expect(host!.textContent).not.toContain(CATALOG["v4.pick.failed"]);
+    await settle();
+    expect(server.combines).toEqual([]);
+  });
+
+  it("a path still being written when the person left, whose words are kept: they are there, with nothing to ask", async () => {
+    const writing = writingPlan();
+    const members = pathPlanMembersKey(writing.paths.find((path) => path.wording === "WRITING")!);
+    keep(keptOf(writing, { written: [{ members, title: "Hard weeks, two ways", question: "How would Romania get through them?", combineRef: "cmb2.sig" }] }));
+    await pickedUp();
+    expect(joinedTitles()).toEqual(["Hard weeks, two ways"]);
+    expect(document.querySelectorAll('[data-pick-act="write"]')).toHaveLength(0);
     await settle();
     expect(server.combines).toEqual([]);
   });
@@ -444,7 +457,7 @@ describe("what Pick up can meet (spec §3.5, §3.10)", () => {
     keep(keptOf(), "NEEDS_READING");
     await pickedUp();
     expect(onStepTwo()).toBe(true);
-    expect(rows()).toHaveLength(5);
+    expect(pathCount()).toBe(5);
     expect(textCount(READ_AGAIN)).toBeGreaterThanOrEqual(1);
     expect(startButton().disabled).toBe(true);
     noAiCall();
@@ -455,7 +468,7 @@ describe("what Pick up can meet (spec §3.5, §3.10)", () => {
     keep(keptOf(empty, { menu: null, end: "LEFT_EARLY", lateLists: [] }));
     await pickedUp();
     expect(onStepTwo()).toBe(true);
-    expect(rows()).toEqual([]);
+    expect(listedKeys()).toEqual([]);
     expect(buttonNamed("Up to 2050.", host!)!.getAttribute("aria-pressed")).toBe("true");
     expect(textCount(LEFT_EARLY)).toBe(1);
     expect(startButton().disabled).toBe(false);
@@ -467,12 +480,12 @@ describe("what Pick up can meet (spec §3.5, §3.10)", () => {
     const seven = pathPlanFromMenu(NUCLEAR_MENU, 7, false);
     keep(keptOf(seven, { width: 7 }));
     await pickedUp();
-    expect(rows()).toHaveLength(7);
+    expect(pathCount()).toBe(7);
     expect(textCount(NARROWED_5)).toBe(1);
     expect(startButton().disabled).toBe(true);
-    await removePath(7);
+    await toggle("kp07");
     expect(startButton().disabled).toBe(true);
-    await removePath(6);
+    await toggle("kp06");
     expect(textCount(NARROWED_5)).toBe(0);
     expect(startButton().disabled).toBe(false);
   });
@@ -508,7 +521,7 @@ describe("what Pick up can meet (spec §3.5, §3.10)", () => {
     await click(pickUp());
     expect(server.roomReads).toBeGreaterThan(reads);
     expect(onStepTwo()).toBe(true);
-    expect(rows()).toHaveLength(5);
+    expect(pathCount()).toBe(5);
     expect(startButton().disabled).toBe(false);
     await press(startButton());
     expect(server.createDebate).toHaveBeenCalledTimes(1);
@@ -563,7 +576,7 @@ describe("Pick up from My questions: /debates?pickup=<id>", () => {
     expect(onStepTwo()).toBe(true);
     expect(reads()).toBe(1);
     noAiCall();
-    expect(rows()).toHaveLength(5);
+    expect(pathCount()).toBe(5);
     expect(box().value.endsWith("Until when? Up to 2050.")).toBe(true);
     expect(window.history.state).toEqual({ __NA: true, tree: [1], v4ask: { step: "read", words: Q, savedId: PICKED, tried: TRY } });
     expect(`${window.location.pathname}${window.location.search}`).toBe("/debates?step=2");
@@ -639,7 +652,7 @@ describe("a reload on step 2 reopens it from the account (owner answer S1 A)", (
     await mount();
     expect(onStepTwo()).toBe(true);
     expect(callNames(accountCalls())).toEqual([`GET ${SAVED}/${PICKED}`]);
-    expect(rows()).toHaveLength(5);
+    expect(pathCount()).toBe(5);
     expect(box().value.endsWith("Until when? Up to 2050.")).toBe(true);
     expect(window.location.search).toBe("?step=2");
     expect(textCount(RELOAD_LINE)).toBe(0);

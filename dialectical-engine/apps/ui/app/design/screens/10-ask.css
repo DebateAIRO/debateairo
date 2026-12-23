@@ -72,7 +72,7 @@ a.ap-as:hover,a.ap-ch:hover{background-color:var(--raised)}
 .ap-altC > div{display:flex;flex-direction:column;align-items:flex-start;gap:8px;align-self:flex-start}
 .ap-altC p{color:var(--ink)}
 .ap-start{position:sticky;bottom:0;z-index:5;margin:8px 0 0;padding-bottom:20px;background:linear-gradient(to bottom,transparent,var(--bg) 28px)}
-.ap-startIn{display:grid;grid-template-columns:minmax(0,1.1fr) auto auto auto;gap:16px 36px;align-items:center}
+.ap-startIn{display:grid;grid-template-columns:minmax(0,1.1fr) auto auto;gap:16px 36px;align-items:center}
 .ap-meter{display:inline-block;width:72px;height:6px;margin-right:10px;border-radius:3px;background:var(--slab-tile);vertical-align:2px;overflow:hidden}
 .ap-meter i{display:block;width:11%;height:100%;background:var(--slab-ink)}
 .ap-opt{display:flex;flex-direction:column;gap:6px}
@@ -501,6 +501,21 @@ span.ap-vp{min-height:36px}
 .pk-ownActs{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 /* What to press next, in the page's dark bar. */
 .pk-ask{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;align-items:center;padding-block:10px;padding-inline:14px 8px;border-radius:14px;background:color-mix(in srgb,var(--pro) 38%,var(--slab-ink));color:var(--slab);overflow-wrap:anywhere}
+/* the ticked list in the bar: a mark for each path and each place left, the sentence, and the one line to know before the press */
+.ap-startLink{grid-column:1 / -1}
+.ap-start .ap-startIn:has(> .ap-startLink){grid-template-columns:minmax(0,1fr);gap:12px;padding-bottom:18px}
+.pk-said{--pk-slab-join:color-mix(in srgb,var(--pro) 38%,var(--slab-ink));display:flex;flex-direction:column;gap:6px;min-width:0}
+.pk-said p{margin:0;overflow-wrap:anywhere}
+.pk-pips,.pk-pips > span{display:flex;align-items:center;flex-wrap:wrap;gap:5px}
+.pk-pips{gap:5px 11px;font-size:.875rem;line-height:20px;color:var(--slab-2)}
+.pk-pips i{height:14px;min-width:14px;border-radius:7px;background:var(--slab-ink)}
+.pk-pips i.j{display:inline-flex;align-items:center;gap:2px;padding:0 3px;background:var(--pk-slab-join)}
+.pk-pips u{width:8px;height:8px;border-radius:50%;background:var(--slab)}
+.pk-pips i.e{background:none;box-shadow:inset 0 0 0 1.5px var(--slab-3)}
+.pk-pips i.x{margin:0 3px;box-shadow:0 0 0 2px var(--slab),0 0 0 4px var(--cta)}
+.pk-saidJoin{padding:1px 6px;border-radius:6px;background:color-mix(in srgb,var(--pk-slab-join) 18%,var(--slab));color:var(--pk-slab-join);font-weight:500;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.pk-saidNote{font-size:.875rem;line-height:1.45;color:var(--slab-2)}
+.pk-saidNote:empty{display:none}
 .pk-ask b,.pk-ask .sm{display:block}
 .pk-ask b{font-weight:600;line-height:1.35}
 .pk-ask .btn.pk-askNo{height:auto;min-height:44px;border-color:color-mix(in srgb,var(--slab) 55%,transparent);color:inherit}
