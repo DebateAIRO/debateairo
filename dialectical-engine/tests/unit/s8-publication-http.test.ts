@@ -206,6 +206,24 @@ describe("S8 publication HTTP boundary", () => {
     await hidden.close();
   });
 
+  it("whether a debate is hidden cannot be asked: the same 503 for every address that shows none, never 'not found'; one that is read needs no such question", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    let asked = 0;
+    for (const isUnderReview of [async () => { asked += 1; throw new Error("unread"); }, () => { asked += 1; throw new TypeError("thrown before a promise"); }]) {
+      const api = buildApi({ application: application(), publications: publications({ isUnderReview }) });
+      const [one, other] = await Promise.all([MISSING_REF, "44444444-4444-4444-8444-444444444444"].map((ref) => api.inject({ method: "GET", url: `/v1/public/debates/${ref}` })));
+      expect([one!.statusCode, one!.json(), one!.headers["retry-after"], one!.headers["cache-control"]]).toEqual([503, { error: "SERVICE_BUSY", message: "SERVICE_BUSY" }, "2", "no-store"]);
+      expect(other!.body).toBe(one!.body);
+      expect(asked).toBe(2);
+      expect((await api.inject({ method: "GET", url: `/v1/public/debates/${PUBLIC_REF}` })).statusCode).toBe(200);
+      expect(asked).toBe(2);
+      asked = 0;
+      await api.close();
+    }
+    expect(logged.mock.calls.map(([line]) => JSON.parse(String(line)) as { event: string }).filter((line) => line.event === "api.publication.review_unasked")).toHaveLength(4);
+    logged.mockRestore();
+  });
+
   it("serves the page's totals as the public read counted them, as counts only; a stray digest of the page's counts never reaches a reader", async () => {
     const totals = { ais: 6, calls: 240, searches: 20, pages: 55, digs: 2 };
     const counted = { ...publicDebate, calls: { paths: [], totals } };

@@ -14,9 +14,13 @@ import type { DigPageChange } from "../../apps/ui/lib/v4/digPageChange.js";
  * that fails leaves the page as it was, with the plain reason. Nobody is asked to reload, and nothing says that nothing was used.
  */
 const lane = vi.hoisted(() => ({
+  signedIn: true,
   submit: vi.fn(),
   refresh: vi.fn(),
   readPublicDebate: vi.fn(),
+  own: vi.fn(async (): Promise<unknown> => ({ run_id: null })),
+  readRun: vi.fn(async (): Promise<unknown> => ({ state: "RUNNING", hold_until: null })),
+  readRunAnswer: vi.fn(async (): Promise<unknown> => { throw new Error("not settled"); }),
   digBrief: vi.fn(async (): Promise<unknown> => ({ source: "NONE" })),
   flag: vi.fn(async (): Promise<unknown> => ({ state: "WITH_A_PERSON" }))
 }));
@@ -24,17 +28,18 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: 
 vi.mock("@/components/support/SupportWidget", () => ({ SupportWidget: () => null }));
 vi.mock("@/lib/consumerWebAuthn", () => ({ createConsumerWebAuthnBrowser: () => ({ supportsConditional: async () => false, authenticate: vi.fn(), register: vi.fn(), cancel: vi.fn() }) }));
 const client = vi.hoisted(() => ({
-  readOwnPublicDebate: async () => ({ run_id: null }),
+  readOwnPublicDebate: () => lane.own(),
   readPublicDebate: (...args: unknown[]) => lane.readPublicDebate(...args),
-  readRun: async () => ({ state: "RUNNING", hold_until: null }),
-  readRunAnswer: async () => { throw new Error("not settled"); },
+  readRun: () => lane.readRun(),
+  readRunAnswer: () => lane.readRunAnswer(),
+  readOwnDigCheck: async () => { throw new Error("not read"); },
   digBrief: () => lane.digBrief(),
   flagPublicDebate: () => lane.flag(),
   readReadingLevel: async () => ({ reading_level: "plain" }),
   saveReadingLevel: async () => ({ reading_level: "plain" })
 }));
 vi.mock("@/lib/contractClient", async (original) => ({ ...await original<Record<string, unknown>>(), contractClient: client }));
-vi.mock("@/lib/api", async (original) => ({ ...await original<Record<string, unknown>>(), validateSession: async () => undefined, contractClient: client }));
+vi.mock("@/lib/api", async (original) => ({ ...await original<Record<string, unknown>>(), validateSession: async () => { if (!lane.signedIn) throw new Error("no session"); }, contractClient: client }));
 vi.mock("@/lib/v4/useV4Ask", () => ({
   useV4Ask: () => ({ planTier: "premium", room: null, submit: (...args: unknown[]) => lane.submit(...args), submitting: false, dialogs: null,
     flagsCrisis: () => false, ensureConsent: async () => true, offerCrisisHelp: () => false })
@@ -112,6 +117,10 @@ beforeEach(() => {
   freshTab();
   resetDigKept();
   lane.refresh = vi.fn();
+  lane.signedIn = true;
+  lane.own = vi.fn(async (): Promise<unknown> => ({ run_id: null }));
+  lane.readRun = vi.fn(async (): Promise<unknown> => ({ state: "RUNNING", hold_until: null }));
+  lane.readRunAnswer = vi.fn(async (): Promise<unknown> => { throw new Error("not settled"); });
   lane.digBrief = vi.fn(async (): Promise<unknown> => ({ source: "NONE" }));
   lane.readPublicDebate = vi.fn(async () => changed());
 });
@@ -320,6 +329,164 @@ describe("Start refused because the page is out of date", () => {
       await start();
       await undoRunsOut();
       nothingOfIt();
+    });
+
+    describe("a page that waits hears it from its own read", () => {
+      const http = (status: number, serverCode: string) => new ContractHttpError(status === 404 ? "NOT_FOUND" : "SERVER_FAILURE", status, `${serverCode}: x`, serverCode);
+      /** The page while a report is being written, as the server says it. */
+      const waiting = (): PublicDebate => ({ ...page(), report_writing: { report_version: 9, state: "WRITING", started_at: new Date(Date.now() - 5_000).toISOString() } }) as PublicDebate;
+      const nextCheck = async (): Promise<void> => {
+        for (let left = 20_000; left > 0; left -= 5_000) {
+          await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+          await flush();
+        }
+      };
+      const written = (): PublicDebate => ({ ...changed(), reports: [...page().reports ?? [], { ...page().reports![0]!, report_version: 9 }] });
+      const onPage = (): string[] => [...host!.querySelectorAll<HTMLTextAreaElement>("[data-words-kept] textarea")].map((field) => field.value);
+      const cardIsThere = (): void => { expect(host!.querySelector("[data-public-report-writing]")).not.toBeNull(); };
+
+      it.each([["signed in", true], ["signed out", false]] as const)("waiting for a report, %s: 'under review' takes the debate off at once, and the words of an open box are kept to copy", async (_name, signedIn) => {
+        lane.signedIn = signedIn;
+        lane.readPublicDebate = vi.fn(async () => waiting());
+        await mount(waiting());
+        cardIsThere();
+        if (signedIn) {
+          await openBox();
+          await write(typed);
+        }
+        lane.readPublicDebate = vi.fn(async () => { throw underReview(); });
+        await nextCheck();
+        nothingOfIt();
+        expect(onPage()).toEqual(signedIn ? [typed] : []);
+        expect(host!.querySelector("[data-public-report-writing]")).toBeNull();
+        // Gone: the card asks no more.
+        const reads = lane.readPublicDebate.mock.calls.length;
+        await nextCheck();
+        expect(lane.readPublicDebate).toHaveBeenCalledTimes(reads);
+        expect(lane.refresh).not.toHaveBeenCalled();
+      });
+
+      it("waiting for a report: the debate route's own 'not found' says it is no longer public", async () => {
+        lane.readPublicDebate = vi.fn(async () => waiting());
+        await mount(waiting());
+        lane.readPublicDebate = vi.fn(async () => { throw http(404, "DEBATE_NOT_FOUND"); });
+        await nextCheck();
+        expect(host!.querySelector("[data-public-note='no-longer-public'] h1")!.textContent).toBe(V4["v4.public.refusal.notPublic"]);
+        expect(host!.querySelector("[data-row]")).toBeNull();
+      });
+
+      it.each([
+        ["cannot be read for the moment", () => http(503, "SERVICE_BUSY")],
+        ["a 404 not said of the debate", () => http(404, "RUN_NOT_FOUND")],
+        ["no connection", () => new Error("offline")]
+      ] as const)("waiting for a report: %s leaves the page, which keeps asking", async (_name, failure) => {
+        lane.readPublicDebate = vi.fn(async () => waiting());
+        await mount(waiting());
+        lane.readPublicDebate = vi.fn(async () => { throw failure(); });
+        await nextCheck();
+        expect(lane.readPublicDebate).toHaveBeenCalled();
+        expect(host!.querySelector("[data-public-note]")).toBeNull();
+        expect(text()).toContain(page().question);
+        cardIsThere();
+        lane.readPublicDebate = vi.fn(async () => { throw underReview(); });
+        for (let i = 0; i < 4; i += 1) await nextCheck();
+        nothingOfIt();
+      });
+
+      it("the report is ready: the page draws its new version; while someone writes it is held, with the ready line and the way to the report", async () => {
+        const ready = (): string => host!.querySelector("[data-public-report-ready]")!.textContent!;
+        lane.readPublicDebate = vi.fn(async () => waiting());
+        await mount(waiting());
+        await openBox();
+        await write(typed);
+        lane.readPublicDebate = vi.fn(async () => written());
+        await nextCheck();
+        expect(ready()).toBe(V4["v4.public.report.ready"]);
+        expect(text()).not.toContain(NEW_QUESTION);
+        expect(view().value).toBe(typed);
+        expect(host!.querySelector("a[data-public-report-read]")!.textContent).toBe(V4["v4.reportButton.read"]);
+        await click(host!.querySelector<HTMLElement>("[data-dig-brief-cancel]")!);
+        await arrive();
+        expect(text()).toContain(NEW_QUESTION);
+        expect(ready()).toBe(V4["v4.public.report.ready"]);
+        expect(lane.refresh).not.toHaveBeenCalled();
+      });
+
+      describe("a dig's own card", () => {
+        async function digSays(contribution: Record<string, unknown>): Promise<void> {
+          lane.submit = vi.fn(async () => ({ kind: "STARTED", runId: "99999999-9999-4999-8999-999999999999" }));
+          await mount();
+          await openBox();
+          await start();
+          await undoRunsOut();
+          lane.readRun = vi.fn(async () => ({ state: "SETTLED", hold_until: null }));
+          lane.readRunAnswer = vi.fn(async () => ({ contribution: { public_ref: PUBLIC_REF, ...contribution } }));
+        }
+        const back = async (): Promise<void> => {
+          await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+          await flush();
+        };
+        const onThePage = { state: "ON_THE_PAGE", rewrite: { line: "A new line.", summary: "s", fate: "PARTLY_HELD", what_changed: ["x"] } };
+        const seeIt = (): HTMLElement => [...host!.querySelectorAll<HTMLElement>("[data-public-dig-card] button")].find((one) => one.textContent === V4["v4.public.digCard.seeOnPage"])!;
+
+        it.each([["taken off its page for a review", "OFF_THE_PAGE_FOR_REVIEW"], ["removed after a review", "REMOVED_AFTER_REVIEW"], ["kept private by a review", "KEPT_PRIVATE_BY_REVIEW"]])(
+          "its dig was %s: the page asks what it is itself, and the debate leaves when it is hidden", async (_name, state) => {
+          await digSays({ state });
+          lane.readPublicDebate = vi.fn(async () => { throw underReview(); });
+          await back();
+          nothingOfIt();
+        });
+        it("only the dig was taken off: the page draws what it shows now", async () => {
+          await digSays({ state: "OFF_THE_PAGE_FOR_REVIEW" });
+          lane.readPublicDebate = vi.fn(async () => changed());
+          await back();
+          expect(host!.querySelector("[data-public-note]")).toBeNull();
+          expect(text()).toContain(NEW_QUESTION);
+        });
+        it("a dig that says nothing of a review asks nothing", async () => {
+          await digSays(onThePage);
+          await back();
+          expect(host!.querySelector("[data-public-dig-card]")!.getAttribute("data-public-dig-card")).toBe("ON_THE_PAGE");
+          expect(lane.readPublicDebate).not.toHaveBeenCalled();
+        });
+        it("\"See it on the page\" of a debate that is hidden meanwhile: it leaves", async () => {
+          await digSays(onThePage);
+          await back();
+          lane.readPublicDebate = vi.fn(async () => { throw underReview(); });
+          await click(seeIt());
+          await arrive();
+          nothingOfIt();
+        });
+        it("\"See it on the page\" when the page cannot be read: the card says so in the page's own words, the debate stays, and a press that reads it takes the words away", async () => {
+          await digSays(onThePage);
+          await back();
+          const unread = (): string | null => host!.querySelector("[data-public-dig-card] [data-public-dig-page-unread]")?.textContent ?? null;
+          expect(unread()).toBeNull();
+          lane.readPublicDebate = vi.fn(async () => { throw http(503, "SERVICE_BUSY"); });
+          await click(seeIt());
+          await arrive();
+          expect(unread()).toBe(V4["v4.public.couldNotLoad"]);
+          expect(host!.querySelector("[data-public-note]")).toBeNull();
+          expect(text()).toContain(page().question);
+          lane.readPublicDebate = vi.fn(async () => changed());
+          await click(seeIt());
+          await arrive();
+          expect(unread()).toBeNull();
+          expect(text()).toContain(NEW_QUESTION);
+        });
+        it("\"See it on the page\" while a view is typed elsewhere on it: the page is drawn, and the words are kept, in their box or to copy", async () => {
+          await digSays(onThePage);
+          await back();
+          lane.readPublicDebate = vi.fn(async () => changed());
+          await click([...host!.querySelectorAll<HTMLElement>("button")].find((button) => button.textContent?.trim() === V4["v4.public.report"])!);
+          await put(report("textarea"), "It names the wrong year.");
+          await click(seeIt());
+          await arrive();
+          expect(text()).toContain(NEW_QUESTION);
+          expect([...onPage(), ...[...document.querySelectorAll<HTMLTextAreaElement>("[data-public-flag-scrim] textarea")].map((field) => field.value)]).toContain("It names the wrong year.");
+          expect(lane.refresh).not.toHaveBeenCalled();
+        });
+      });
     });
 
     describe("the reader's own report hides it", () => {

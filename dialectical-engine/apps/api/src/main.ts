@@ -53,6 +53,10 @@ import { DIG_BRIEF_ROUTE_POLICY, createDigBrief, digBriefTransportFor } from "./
 // V4 start step, Task 31: the step before Start (Tasks 26–30), composed below on the preview route.
 import { createStartCharges } from "./start-step/charge.js";
 import { startStepKeyFrom } from "./start-step/signing.js";
+import { LiveLineEngine } from "./live/engine.js";
+import { LiveLineSlots, liveLineLimitsFrom } from "./live/limits.js";
+import { PostgresLiveMarksRepository, PostgresLiveSessionReader } from "./live/marks.js";
+import { liveTokenKeyFrom } from "./live/token.js";
 import { createStartStep, startStepRouteOf } from "./start-step/step.js";
 // V4 start step, Task 36: the one chosen paths store, for the AskApplication and the API.
 import { PostgresStartPathsStore } from "@debateai/db";
@@ -2416,6 +2420,19 @@ const startStep = createStartStep({
   }),
   report: (line) => console.error(JSON.stringify(line))
 });
+// What an open page is told the moment it changes: the marks on the system login, which reads across accounts, and the sign-ins on the one
+// that looks them up. Both hold a connection only for a look. The key is the same in every process and release that has this secret.
+const liveMarks = new PostgresLiveMarksRepository(systemPool);
+const liveSessions = new PostgresLiveSessionReader(authorizationSystemPool);
+const liveLine = boot.runSync("live-line", () => ({
+  engine: new LiveLineEngine({
+    source: { publicMarks: (refs) => liveMarks.publicMarks(refs), ownMarks: (refs) => liveMarks.ownMarks(refs),
+      debateMarks: (pairs) => liveMarks.debateMarks(pairs), sessions: (hashes) => liveSessions.read(hashes) },
+    key: liveTokenKeyFrom(blindIndexKey), draining: () => releaseWatcher.draining(), publicReadsHeld: () => restoreFence?.publicReadsHeld() ?? false
+  }),
+  slots: new LiveLineSlots(liveLineLimitsFrom(environment.LIVE_LINE_LIMITS)),
+  readSession: async (tokenHash: string) => (await liveSessions.read([tokenHash])).get(tokenHash) ?? null
+}));
 const api = buildApi({
   questionCheck,
   // Addition D16 / ruling R25: keyed on the env's gate part; the configuration is the site version's composed one (its
@@ -2491,7 +2508,8 @@ const api = buildApi({
     erase: privateCopyEraseOf({ erasurePool, auditContext: auditContextHasher, runKeys: runKeyStore, publications: publicationCipher }) }) }),
   ...(publications === undefined ? {} : { publicTree: {
     pool, tree: new PostgresPublicTreeRepository(pool), contributions: new PostgresPublicDebateRepository(pool),
-    readPublicDebate: (publicationRef: string) => publications.readPublicDebate(publicationRef),
+    readPublicDebate: (publicationRef: string, read?: Readonly<{ sayUnavailable?: true }>) => publications.readPublicDebate(publicationRef, read),
+    readPageMark: (publicationRef: string) => publicReviewRepository.readPageMark(publicationRef),
     // 0242: the person's own reports on a public page still late read so on their own read of the page.
     readOwnLateReports: (ownerRef: string, publicationRef: string) => lateWorkOwner.readOwnPublicReports(ownerRef, publicationRef),
     // Task 56h-port (owner, 7 Nov; coordinator, 8 Nov option A): a report nothing else can carry goes on a run of the presser's own, made for it as an
@@ -2613,6 +2631,7 @@ const api = buildApi({
   // Side-by-side spec §6 (plan C5): the release header on every answer, and /readyz from the watcher's last read.
   releaseKey: environment.RELEASE_KEY,
   readiness: releaseWatcher,
+  liveLine,
   // B10: the sealed admission budgets are always composed in production (the one limiter above; NV-47 shares it).
   admission: admissionLimiter,
   // B7a: the room read and, while billing is on, the usage read. Absent, the

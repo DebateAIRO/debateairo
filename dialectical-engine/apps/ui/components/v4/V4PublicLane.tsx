@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { createContext, Fragment, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { WEB_CONTRACT_LIMITS, type DigSuggestion, type OwnPublicDebate, type PublicDebate, type PublicRefusalReason } from "@debateai/contract";
 import { V4RefusalFacts } from "@/components/v4/V4RefusalFacts";
@@ -33,7 +32,7 @@ import { levelHref } from "@/lib/v4/storage";
 import { picksMax } from "@/lib/v4/suggestions";
 import type { DigBriefChoice, DigMode, ReadingLevel } from "@/lib/v4/types";
 import { V4DigBrief } from "@/components/v4/V4DigBrief";
-import type { ReadPageAgain, ReadPageUnseen } from "@/lib/v4/pageRedraw";
+import { goneChangeOf, ReadPageAgainContext, type ReadPageAgain, type ReadPageUnseen } from "@/lib/v4/pageRedraw";
 import { V4TypedTextNote, type TypedNote } from "@/components/v4/V4TypedTextNote";
 import type { DigBriefWide } from "@/lib/v4/digBriefWide";
 import { closeDigKept, digBoxKey, digWordsLate, digWordsOf, keepDigWords, reopenedDigBox, reopensDigBox, useDigKeptLate, useDigKeptVersion } from "@/lib/v4/digKept";
@@ -967,7 +966,7 @@ function ReportWriting({ debate, version, startedAt, catalog, locale, onSettled,
   /** Where focus goes once the card is gone (V4PublicReportBar), from the card's own focus events. */
   handOff: FocusHandOff;
 }>) {
-  const router = useRouter();
+  const readPageAgain = useContext(ReadPageAgainContext);
   const startedMs = Date.parse(startedAt);
   const longerAt = startedMs + REPORT_LONGER_AFTER_MINUTES * 60_000;
   const [longer, setLonger] = useState(() => Date.now() >= longerAt);
@@ -981,19 +980,32 @@ function ReportWriting({ debate, version, startedAt, catalog, locale, onSettled,
   const settle = useCallback((state: ReportSettled) => {
     if (settled.current) return;
     settled.current = true;
-    if (state === "READY") router.refresh();
     onSettled(state);
-  }, [router, onSettled]);
-  // The page's own read already shows it (a refresh that came first): ready.
+  }, [onSettled]);
+  // The page already shows it (a read of its own came first): ready.
   useEffect(() => {
     if (reportShown(debate, version)) settle("READY");
   }, [debate, version, settle]);
   const check = useCallback(async (stillWanted: () => boolean): Promise<"AGAIN" | "DONE"> => {
     if (Date.now() - lastRead.current < REPORT_READ_GAP_MS) return "AGAIN";
     lastRead.current = Date.now();
-    const fresh = await contractClient.readPublicDebate(debate.public_ref);
+    let fresh: PublicDebate;
+    try {
+      fresh = await contractClient.readPublicDebate(debate.public_ref);
+    } catch (failure) {
+      // Hidden or no longer public: the debate leaves the page, this card with it.
+      const gone = goneChangeOf(failure);
+      if (gone === null || readPageAgain === null) throw failure;
+      if (stillWanted()) void readPageAgain(gone, null);
+      return "DONE";
+    }
     if (!stillWanted()) return "DONE";
-    if (reportShown(fresh, version)) { settle("READY"); return "DONE"; }
+    if (reportShown(fresh, version)) {
+      // The page draws the report's version itself; while someone writes on it, it is held, and the ready line stands with its link.
+      settle("READY");
+      void readPageAgain?.({ cause: null }, null);
+      return "DONE";
+    }
     const writing = publicReportWriting(fresh);
     // The person's own read: their report the page's check kept off it (0206), and one still late (0242).
     const own = signedIn ? await ownReportsOf(debate.public_ref) : null;
@@ -1008,7 +1020,7 @@ function ReportWriting({ debate, version, startedAt, catalog, locale, onSettled,
     if (Date.now() >= longerAt) setLonger(true);
     setStep(reportCheckEvery(Date.now() - startedMs));
     return "AGAIN";
-  }, [debate.public_ref, version, settle, startedMs, longerAt, signedIn, onOwnLate]);
+  }, [debate.public_ref, version, settle, startedMs, longerAt, signedIn, onOwnLate, readPageAgain]);
   const polling = useWaitPolling(check, { everyMs: step, hiddenEveryMs: REPORT_HIDDEN_PAUSE_MS });
   useEffect(() => {
     // The line comes at 10 minutes even when no check answers just then.
@@ -1058,6 +1070,7 @@ function ReportWriting({ debate, version, startedAt, catalog, locale, onSettled,
 /** Where "Write a report" stands on this page, and the press: the card's state and the button's. */
 function useReportPress(debate: PublicDebate): Readonly<{ state: ReportPressState; press: () => Promise<void>; settle: (state: ReportSettled) => void }> {
   const actions = useContext(LaneContext);
+  const readPageAgain = useContext(ReadPageAgainContext);
   const [state, setState] = useState<ReportPressState>(() => {
     // After a reload or on another device: only the server can say a report is being written (its optional `report_writing`).
     const writing = publicReportWriting(debate);
@@ -1070,7 +1083,8 @@ function useReportPress(debate: PublicDebate): Readonly<{ state: ReportPressStat
     setState({ kind: "PRESSING" });
     const answer: PublicReportPress = await actions.writeReport();
     setState(answer.kind === "WRITING" ? { kind: "WRITING", version: answer.version, startedAt: new Date().toISOString(), mine: true } : answer);
-  }, [actions]);
+    if (answer.kind === "REFUSED" && answer.notThere === true) void readPageAgain?.({ cause: null }, null);
+  }, [actions, readPageAgain]);
   const settle = useCallback((next: ReportSettled) => {
     setState((before) => {
       if (before.kind !== "WRITING") return before;
@@ -1145,7 +1159,8 @@ export function V4PublicReportBar({ debate, catalog, locale, keptOffReports = []
   const actions = useContext(LaneContext);
   const press = useReportPress(debate);
   const { state } = press;
-  const shown = publicReportButtonState(debate);
+  // A report that is ready but not drawn yet (the new version is held while someone writes) is there to be read: its own page reads it.
+  const shown = state.kind === "READY" && !reportShown(debate, state.version) ? "CURRENT" : publicReportButtonState(debate);
   // ACCESS-3 (report-f16's rule, as on the map): once the press says the report is being written, the button goes and focus moves to the card,
   // so it is not lost and the card is read out.
   const bar = useRef<HTMLDivElement | null>(null);

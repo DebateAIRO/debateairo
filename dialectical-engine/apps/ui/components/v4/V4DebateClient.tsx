@@ -139,7 +139,7 @@ import {
 } from "@/lib/v4/suggestions";
 import { levelHref } from "@/lib/v4/storage";
 import { briefPlaceOf } from "@/lib/v4/digBrief";
-import { useReadOwnMapAgain } from "@/lib/v4/pageRedraw";
+import { goneChangeOf, useReadOwnMapAgain, type ReadPageAgain } from "@/lib/v4/pageRedraw";
 import type {
   DigBriefChoice,
   DigLink,
@@ -1369,7 +1369,12 @@ function V4Debate({
   }, [stagePending, publicStage?.kind]);
   const publicHidden = publicGone !== null && publicGone.runId === servedRunId && publicGone.round === (madePublic?.round ?? 0);
   const publicRef = publicStage?.kind === "PUBLIC" && !isDigMap && !publicHidden ? publicStage.publicRef : null;
-  const publicCopy = usePublicCopy(publicRef, undefined, publicRound);
+  // The head's read hears that the debate is hidden or no longer public: what its page added leaves the map, as after the map's own read.
+  const readMapAgainRef = useRef<ReadPageAgain | null>(null);
+  const publicCopy = usePublicCopy(publicRef, undefined, publicRound, (failure) => {
+    const gone = goneChangeOf(failure);
+    if (gone !== null) void readMapAgainRef.current?.(gone, null);
+  });
   // The author's own map of their public debate (not a dig's map, not a dig made on someone else's page): while the website offers private
   // copies, the offer is read once; offered, the dig block shows the box "Keep this dig private".
   const authorPublicMap = publicRef !== null && served !== null && served.answer.contribution === undefined;
@@ -1446,6 +1451,7 @@ function V4Debate({
       setStageRound((round) => round + 1);
     }
   });
+  useEffect(() => { readMapAgainRef.current = readMapAgain; });
   // The person's own report hid the debate: what its page added leaves the map as after such a refusal, and the answer is said here.
   const [reportHid, setReportHid] = useState<string | null>(null);
   const onReportHidIt = useCallback((): void => {
