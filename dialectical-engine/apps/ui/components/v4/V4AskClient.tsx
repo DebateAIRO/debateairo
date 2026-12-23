@@ -81,7 +81,7 @@ import { handOffContinue, sameStoppedWords } from "@/lib/v4/failedRun";
 import type { OneCompanyAsk } from "@/lib/v4/oneCompany";
 import { useAskClarify } from "@/lib/v4/useAskClarify";
 import { useLeaveSiteGuard } from "@/lib/v4/useLeaveGuard";
-import { savedQuestionGone, useSavedDeletes, useSavedQuestion } from "@/lib/v4/useSavedQuestion";
+import { pageHalfText, savedQuestionGone, useSavedDeletes, useSavedQuestion } from "@/lib/v4/useSavedQuestion";
 import { startListsAskAgain, useStartPaths } from "@/lib/v4/useStartPaths";
 import { useV4Ask, type V4AskOutcome } from "@/lib/v4/useV4Ask";
 
@@ -2166,7 +2166,7 @@ function V4AskForm({
     // Typed now in other capitals: what the page holds next is a change to send, as after a reading anew.
     const otherCapitals = typed !== undefined && sameWords(typed) !== sameWords(words);
     takeQuestion({ id: read.id, revision: read.revision,
-      page: how === "AGAIN" || otherCapitals ? null : JSON.stringify((read.doc as SavedQuestionDoc).page) });
+      page: how === "AGAIN" || otherCapitals ? null : pageHalfText(read.doc) ?? null });
     setClarifyGoOn(by === "NEXT" ? "ASK" : startJoinable(kept, now) ? "JOIN" : null);
     staleOnOpen.current = read.state === "NEEDS_READING" && how === null ? kept.check.ref : null;
     if (!restoreStepTwo(kept)) return "UNREADABLE";

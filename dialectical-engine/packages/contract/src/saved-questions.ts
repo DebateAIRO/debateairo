@@ -5,7 +5,7 @@ import {
   START_STEP_LIMITS, START_STEP_NONE_REASONS, StartAngleSchema, SignedStartListSchema, SignedStartMenuSchema, StartCheckSchema, StartCombineMemberSchema,
   type StartCombineMember
 } from "./start-paths.js";
-import { AskClarifyResponseSchema, PurposeAnswerSchema, WEB_CONTRACT_LIMITS } from "./web.js";
+import { AskClarifyResponseSchema, PurposeAnswerSchema, WEB_CONTRACT_LIMITS, type AskClarifyResponse } from "./web.js";
 
 /**
  * V4 start step, Task 39c (saved questions spec 2026-11-04 §3.2, §3.12, §3.14; owner answers S1-S4 A of 4 Nov): A QUESTION
@@ -86,7 +86,7 @@ export const SavedQuestionReadingSchema = z.object({
   /** The lists stream's check event: the question's language and the list writers' seats. */
   language: NamedLanguageSchema.optional(),
   seats: z.number().int().min(1).max(L.listsMax).optional(),
-  /** Step 2's clarifying questions as they were shown, so Pick up shows them without a call. */
+  /** Step 2's clarifying questions as they were shown, so Pick up shows them without a call; the page's half may hold them whole (`kept_clarify`). */
   clarify: AskClarifyResponseSchema.nullable(),
   menu: SignedStartMenuSchema.nullable(),
   /** The lists not merged into the menu yet. */
@@ -164,7 +164,12 @@ export const SavedQuestionPageSchema = z.object({
   mode: z.enum(["quick", "thorough"]),
   carry_on: z.boolean(),
   /** Task 76m: the AI's combined words of this reading, oldest first (absent: none, or a page from before). */
-  combined_written: z.array(PageCombinedWrittenSchema).optional()
+  combined_written: z.array(PageCombinedWrittenSchema).optional(),
+  /**
+   * The clarifying reply whole, where the reading's `clarify` holds only what the release before can read of it (savedClarifyOf). It stands in
+   * this half because that release lets a member it does not know through here, and refuses the whole question over one in the reading.
+   */
+  kept_clarify: AskClarifyResponseSchema.optional()
 }).passthrough();
 
 export const SavedQuestionDocSchema = z.object({
@@ -174,6 +179,30 @@ export const SavedQuestionDocSchema = z.object({
 }).strict();
 /** The document as received: a parse is a check, never the stored value. */
 export type SavedQuestionDoc = z.input<typeof SavedQuestionDocSchema>;
+
+/** The members of a clarifying reply that the release before (835a6d892) reads. Any other puts the reply beside (savedClarifyOf). */
+const CLARIFY_READ_BEFORE: ReadonlySet<string> = new Set(["source", "questions", "purpose", "cares", "restatement"]);
+/**
+ * A clarifying reply as a copy keeps it, so that the site can go back to the release before and that release still opens the question, and
+ * still writes its owner's data export. A reply it can read is `clarify`, as it is. Of one with a member it does not know (the outcome
+ * question, `harm`), `clarify` holds the questions it knows, without the sentence (which may stand for an answer it does not know), or NONE
+ * when no question is left; the whole reply is `kept_clarify`, for the page's half.
+ */
+export function savedClarifyOf(reply: AskClarifyResponse): Readonly<{ clarify: AskClarifyResponse; kept_clarify?: AskClarifyResponse }> {
+  if (reply.source !== "AI" || Object.entries(reply).every(([name, value]) => value === undefined || CLARIFY_READ_BEFORE.has(name))) return { clarify: reply };
+  const { questions, purpose, cares } = reply;
+  const known: AskClarifyResponse = questions.length === 0 && purpose === undefined && cares === undefined ? { source: "NONE" }
+    : { source: "AI", questions, ...(purpose === undefined ? {} : { purpose }), ...(cares === undefined ? {} : { cares }) };
+  return { clarify: known, kept_clarify: reply };
+}
+/**
+ * The page's half without what the server also writes there by itself (`kept_clarify`): what a page compares to tell a copy the server
+ * completed from one another window changed.
+ */
+export function personHalfOf(page: SavedQuestionDoc["page"]): SavedQuestionDoc["page"] {
+  const { kept_clarify: _kept, ...own } = page;
+  return own;
+}
 
 /** POST /v1/account/saved-questions: the first save. */
 export const SavedQuestionCreateSchema = z.object({ doc: SavedQuestionDocSchema }).strict();

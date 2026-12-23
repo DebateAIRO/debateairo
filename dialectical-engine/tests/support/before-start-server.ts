@@ -91,8 +91,11 @@ function countingGates(): StandInGates & Readonly<{ counts: Record<Provider, num
 }
 
 export const CLARIFY_WHEN = "Until when?";
+export const CLARIFY_OUTCOME = "What should the answer give you?";
 
 export async function beforeStartServer(options: Readonly<{
+  /** The clarifying AI also writes the outcome question (CLARIFY_OUTCOME), asked under the real sealed instruction. */
+  outcome?: boolean;
   /** false: a server from before the kept copy was finished by itself. */
   finishesKept?: boolean; identities?: readonly TestHttpIdentity[]; gates?: StandInGates;
   /** The wait until a gate's reading counts a call (stand-in gates count it at once). */
@@ -169,9 +172,12 @@ export async function beforeStartServer(options: Readonly<{
       await gates.sent("anthropic", HAIKU, true);
       await onUsage({ inputTokens: 100, outputTokens: 50, projected: false });
       return JSON.stringify({ questions: [{ text: CLARIFY_WHEN, answers: ["Up to 2030", "Up to 2050"] }],
-        purpose: { text: "What do you want the answer for?", answers: ["To vote on it", "To write to the council"] } });
+        purpose: { text: "What do you want the answer for?", answers: ["To vote on it", "To write to the council"] },
+        ...(options.outcome === true ? { outcome: { text: CLARIFY_OUTCOME, answers: ["A complete plan", "A judgement with its reasons"],
+          sentences: ["What I want to get is: a complete plan.", "What I want to get is: a judgement with its reasons."],
+          briefs: ["The plan names every step, in order.", null] } } : {}) });
     },
-    reserve: async () => undefined, record: async () => undefined, clock: () => new Date(), report: () => undefined, sealed: [] });
+    reserve: async () => undefined, record: async () => undefined, clock: () => new Date(), report: () => undefined, ...(options.outcome === true ? {} : { sealed: [] }) });
   let clarifying = freshClarify();
   const askClarify: ReturnType<typeof freshClarify> = { read: (...given) => clarifying.read(...given), joined: (...given) => clarifying.joined!(...given) };
   const store = options.from?.store ?? new FakeSavedQuestionStore(() => new Date());

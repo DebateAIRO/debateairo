@@ -1,4 +1,4 @@
-import { SAVED_QUESTION_LIMITS, SavedQuestionIdSchema, savedQuestionPartBytes, type SavedQuestionDoc } from "@debateai/contract";
+import { SAVED_QUESTION_LIMITS, SavedQuestionIdSchema, savedClarifyOf, savedQuestionPartBytes, type SavedQuestionDoc } from "@debateai/contract";
 import { pathPlanChanged, type PathPlan, type PathPlanSnapshot } from "./pathPlan.js";
 import { startChoiceOf, startKeptOf, startTryOf, type V4StartKept, type V4StartReading, type V4StartWritten } from "./startKept.js";
 
@@ -46,9 +46,11 @@ type SavedPage = SavedQuestionDoc["page"];
  * even with none, every step goes and the save itself finds the document too large. Task 76m: then the AI's combined words of
  * the reading (`combined_written`), in the room the rest leaves (writtenThatFits). `try` is the question's try, with the
  * answer to the language offer its reading was asked with: part of the page's own half, which a server from before keeps as it keeps the rest of it.
+ * A clarifying reply the release before cannot read is kept whole in that half too (`kept_clarify`), with what it can read in the reading.
  */
 export function savedDocOf(input: Readonly<{ kept: V4StartKept; reading: V4StartReading }>): SavedQuestionDoc {
   const { kept, reading } = input;
+  const { clarify, ...keptClarify } = kept.clarify === null ? { clarify: null } : savedClarifyOf(kept.clarify);
   const rest = {
     box: { text: kept.box.text, placed: kept.box.placed.map((placed) => ({ ...placed })) },
     sent_goal: { answers: kept.sentGoal.answers.map((answer) => ({ ...answer })), matters: kept.sentGoal.matters },
@@ -58,7 +60,8 @@ export function savedDocOf(input: Readonly<{ kept: V4StartKept; reading: V4Start
     // Intent first (Task 7): whether the lists were asked ("Show me the paths"), and the material they were asked for.
     ...(kept.listsAsked === undefined ? {} : { lists_asked: kept.listsAsked }),
     ...(kept.listsFor === undefined || kept.listsFor === null ? {} : { lists_for: { line: kept.listsFor.line, answers: kept.listsFor.answers.map((answer) => ({ ...answer })) } }),
-    ...(kept.tried === undefined ? {} : { try: { ...kept.tried, ...(reading.choice === undefined ? {} : { choice: { ...reading.choice } }) } })
+    ...(kept.tried === undefined ? {} : { try: { ...kept.tried, ...(reading.choice === undefined ? {} : { choice: { ...reading.choice } }) } }),
+    ...keptClarify
   };
   const plan = withUndoTrimmed(kept.plan, SAVED_QUESTION_LIMITS.pageMaxBytes, rest) ?? { ...kept.plan, undo: [] };
   const combined = writtenThatFits(kept.written ?? [], SAVED_QUESTION_LIMITS.pageMaxBytes, { ...rest, plan });
@@ -70,7 +73,7 @@ export function savedDocOf(input: Readonly<{ kept: V4StartKept; reading: V4Start
       check: { ...reading.check },
       ...(reading.language === null ? {} : { language: reading.language }),
       ...(reading.seats === null ? {} : { seats: reading.seats }),
-      clarify: kept.clarify,
+      clarify,
       menu: reading.menu,
       late_lists: [...reading.lateLists],
       end: reading.end,
@@ -114,6 +117,7 @@ function recordOf(value: unknown): Readonly<Record<string, unknown>> | null {
  * back as the late lists, which go with Start unmerged. Task 76m: the AI's combined words come back as `written`. Intent first
  * (Task 7): `lists_asked` and `lists_for` come back as `listsAsked` and `listsFor` (absent: a step 2 kept before the button). A page
  * that went right after "Show me the paths" saved neither: what the server kept of that reading says the lists were asked, and for what.
+ * The clarifying questions are the page half's whole reply (`kept_clarify`) where there is one, else the reading's.
  */
 export function keptOfSaved(doc: SavedQuestionDoc): V4StartKept | null {
   const held = recordOf(doc);
@@ -137,7 +141,7 @@ export function keptOfSaved(doc: SavedQuestionDoc): V4StartKept | null {
     readLine: reading.read_line,
     box: page.box,
     sentGoal: { answers: goal.answers, matters: typeof goal.matters === "string" ? goal.matters : "" },
-    clarify: reading.clarify,
+    clarify: page.kept_clarify ?? reading.clarify,
     check: reading.check,
     menu: reading.menu,
     lists: [],

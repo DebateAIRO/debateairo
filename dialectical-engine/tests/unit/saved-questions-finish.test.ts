@@ -3,7 +3,7 @@
  * the right person's, the right reading's, the reading's half only; never a new copy. Every question and path is made up.
  */
 import { describe, expect, it } from "vitest";
-import type { AskClarifyResponse, SavedQuestionDoc } from "@debateai/contract";
+import { personHalfOf, type AskClarifyResponse, type SavedQuestionDoc } from "@debateai/contract";
 import { MemorySavedQuestionKeyStore, decrypt, encrypt, generateDek } from "../../packages/crypto/src/index.js";
 import { STOPPED_READING, SavedQuestionUnwritableError, createSavedQuestionService, savedQuestionAad, type SavedQuestionBinding, type SavedQuestionFinished } from "../../apps/api/src/saved-questions/service.js";
 import { newStartTryRef, signStartList, signStartMenu, startBoxHashOf } from "../../apps/api/src/start-step/signing.js";
@@ -11,6 +11,7 @@ import {
   FakeSavedQuestionStore, MemoryUserDekStore, SAVED_ACTIVE, SAVED_OTHER_Q, SAVED_Q, newSavedPerson, newStartStepKey, savedDocOf, savedScopeOf, savedSigner,
   type SavedPerson
 } from "../support/saved-questions.js";
+import { SavedQuestionDocSchema as PreviousDocSchema } from "../fixtures/way-back-835a6d892/saved-questions.js";
 import { NUCLEAR_MENU } from "../support/v4-start-menu.js";
 
 const KEY = newStartStepKey();
@@ -20,6 +21,9 @@ const CLARIFY: AskClarifyResponse = {
   source: "AI", questions: [{ text: "Until when?", answers: ["Until 2030", "Until 2050"], sentences: ["I mean until 2030.", "I mean until 2050."] }],
   purpose: { text: "What do you want the answer for?", answers: ["To vote on it", "To write about it"] }
 };
+/** The same reply with the outcome question and the harm mark. */
+const WITH_OUTCOME = { ...CLARIFY, outcome: { text: "What should the answer give you?", answers: ["A complete plan", "A judgement"],
+  briefs: ["The plan names every step, in order.", null] }, harm: true } as AskClarifyResponse;
 
 async function world() {
   const store = new FakeSavedQuestionStore(() => new Date());
@@ -461,6 +465,34 @@ describe("the lists put together, and the clarifying questions", () => {
     expect(readingOf(await ana.read(id)).clarify).toMatchObject({ source: "AI" });
     expect(await w.service.finish(ana.who, ana.binding, finished)).toBe("NOTHING");
     expect((await ana.read(id)).revision).toBe(2);
+  });
+
+  // The way back: the release before reads the reading half strictly and does not know the outcome question or the harm mark.
+  it("a reply with the outcome question goes in as a page keeps it: what the release before can read, and the whole of it beside", async () => {
+    const w = await world();
+    const ana = await w.person();
+    const id = await ana.keep();
+    const page = ((await ana.read(id)).doc as SavedQuestionDoc).page;
+    expect(await w.service.finish(ana.who, ana.binding, { kind: "CLARIFY", readLine: SAVED_Q, clarify: WITH_OUTCOME })).toBe("KEPT");
+    const read = await ana.read(id);
+    const doc = read.doc as SavedQuestionDoc;
+    expect(read.state).toBe("READY");
+    expect(doc.reading.clarify).toEqual(CLARIFY);
+    expect(doc.page.kept_clarify).toEqual(WITH_OUTCOME);
+    expect(PreviousDocSchema.safeParse(doc).success).toBe(true);
+    // The person's own half is as they left it.
+    expect(JSON.stringify(personHalfOf(doc.page))).toBe(JSON.stringify(page));
+    // A page that had not heard the reply saves its next change: the reply stays, whole.
+    await w.service.save(ana.who, id, { revision: 2, doc: { v: 1, reading: { ...doc.reading, clarify: null }, page: { ...page, width: 3 } } }, ana.gate);
+    const after = (await ana.read(id)).doc as SavedQuestionDoc;
+    expect(after.page).toMatchObject({ width: 3, kept_clarify: WITH_OUTCOME });
+    expect(after.reading.clarify).toEqual(CLARIFY);
+    // One that holds another reply keeps its own.
+    const others: AskClarifyResponse = { source: "AI", questions: [], purpose: CLARIFY.source === "AI" ? CLARIFY.purpose : undefined };
+    await w.service.save(ana.who, id, { revision: 3, doc: { v: 1, reading: { ...doc.reading, clarify: others }, page } }, ana.gate);
+    const last = (await ana.read(id)).doc as SavedQuestionDoc;
+    expect(last.reading.clarify).toEqual(others);
+    expect(last.page).not.toHaveProperty("kept_clarify");
   });
 });
 

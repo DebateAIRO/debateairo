@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
   CRISIS_SUPPORT_OFFERED, PurposeAnswerSchema, QuestionLanguageChoiceSchema, SAVED_QUESTION_LIMITS, SENSITIVE_DATA_CONSENT_REQUIRED, START_PATHS_STALE, SavedQuestionCreateSchema,
-  SavedQuestionDocSchema, SavedQuestionSaveSchema, crisisCheckOverlong, detectCrisis, savedQuestionDocFits, savedQuestionOwnWords, savedQuestionTitleOf,
+  SavedQuestionDocSchema, SavedQuestionSaveSchema, crisisCheckOverlong, detectCrisis, savedClarifyOf, savedQuestionDocFits, savedQuestionOwnWords, savedQuestionTitleOf,
   START_STEP_LIMITS, startListNosOfMenu, type AskClarifyResponse, type PurposeAnswer, type QuestionLanguageChoice, type SavedQuestionDoc, type SavedQuestionList, type SavedQuestionRead,
   type SavedQuestionRefusal, type SavedQuestionWritten, type SignedStartList, type SignedStartMenu, type StartStepNoneReason
 } from "@debateai/contract";
@@ -218,12 +218,20 @@ function boxOfCopy(key: StartStepKey, doc: SavedQuestionDoc): string | null {
   const asked = PageListsForSchema.safeParse((doc.page as Readonly<{ lists_for?: unknown }>).lists_for);
   return asked.success ? startBoxHashOf(asked.data.line, asked.data.answers) : null;
 }
-/** Whether the page's own half says what its paths were asked for. The server never writes in that half: an open page would take it for another window's change. */
+/**
+ * Whether the page's own half says what its paths were asked for. The server writes nothing in that half but `kept_clarify` (withKeptClarify),
+ * which a page leaves out when it compares: an open page would take anything else for another window's change.
+ */
 const pageSaysAskedFor = (doc: SavedQuestionDoc): boolean => (doc.page as Readonly<{ lists_for?: unknown }>).lists_for !== undefined;
 /** The reading as a page may send it: what only the server writes is left out. */
 function fromPage(doc: SavedQuestionDoc): SavedQuestionDoc {
   const { unfinished: _server, asked_for: _askedFor, ...reading } = doc.reading;
   return { ...doc, reading };
+}
+
+/** `doc` with a clarifying reply kept whole beside its reading (`kept_clarify`); as it is where there is none to keep. */
+function withKeptClarify(doc: SavedQuestionDoc, whole: AskClarifyResponse | undefined): SavedQuestionDoc {
+  return whole === undefined ? doc : { ...doc, page: { ...doc.page, kept_clarify: whole } };
 }
 
 /** A copy the page saves at the same moment moves its revision on; it is read again and completed as it then is, at most this often. */
@@ -241,7 +249,7 @@ function finishedReading(key: StartStepKey, ownerScope: string, copy: SavedQuest
   SavedQuestionDoc["reading"] | null {
   const { reading } = copy;
   if (reading.read_line !== finished.readLine) return null;
-  if (finished.kind === "CLARIFY") return reading.clarify !== null ? null : { ...reading, clarify: finished.clarify };
+  if (finished.kind === "CLARIFY") return reading.clarify !== null ? null : { ...reading, clarify: savedClarifyOf(finished.clarify).clarify };
   const tried = startTryRefOfCheck(key, ownerScope, finished.checkRef);
   if (tried === null || startTryRefOfCheck(key, ownerScope, reading.check.ref) !== tried || reading.reading_level !== finished.readingLevel) return null;
   const box = finished.kind === "MENU" ? startBoxHashOfRef(key, finished.menu.ref) : startBoxHashOf(finished.askedFor.line, finished.askedFor.answers);
@@ -456,7 +464,9 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
     const there = await openedDoc(caller, id).catch(() => null);
     // Another revision: the save itself is refused.
     if (there === null || there.revision !== revision) return sent;
-    const whole: SavedQuestionDoc = { ...raw, reading: withWhatIsThere(key, binding.ownerScope, raw, there.raw) };
+    const reading = withWhatIsThere(key, binding.ownerScope, raw, there.raw);
+    // The questions the copy had and the page does not: with the whole reply that stands beside them there.
+    const whole = withKeptClarify({ ...raw, reading }, raw.reading.clarify === null && reading.clarify !== null ? there.raw.page.kept_clarify : undefined);
     const checked = SavedQuestionDocSchema.safeParse(whole);
     if (!checked.success || savedQuestionDocFits(whole) !== "FITS") return sent;
     try {
@@ -480,7 +490,7 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
       if (!SavedQuestionDocSchema.safeParse(raw).success) return "OTHER";
       const reading = finishedReading(key, binding.ownerScope, raw, finished, clock());
       if (reading === null) return "OTHER";
-      const doc: SavedQuestionDoc = { ...raw, reading };
+      const doc = withKeptClarify({ ...raw, reading }, finished.kind === "CLARIFY" ? savedClarifyOf(finished.clarify).kept_clarify : undefined);
       const parsed = SavedQuestionDocSchema.safeParse(doc);
       if (!parsed.success || savedQuestionDocFits(doc) !== "FITS") return "OTHER";
       // The same proof a save asks for: this person's one reading, signed by this server.

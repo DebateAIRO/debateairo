@@ -7,7 +7,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContractHttpError, warmCrisisCheck, type ContractClient } from "@debateai/contract";
 import { ownerScopeOf } from "../../apps/api/src/question-language/decider.js";
-import { CLARIFY_WHEN, beforeStartServer, type AiKind, type BeforeStartServer } from "../support/before-start-server.js";
+import { SavedQuestionDocSchema as PreviousDocSchema } from "../fixtures/way-back-835a6d892/saved-questions.js";
+import { CLARIFY_OUTCOME, CLARIFY_WHEN, beforeStartServer, type AiKind, type BeforeStartServer } from "../support/before-start-server.js";
 
 /*
  * Nothing is lost, and nothing is bought twice, when a person reloads or types the same question again. The page is the real one, and
@@ -59,6 +60,7 @@ const A = "Should the town build a second ferry pier before next summer?";
 const B = "Should the town close its centre to cars at weekends?";
 const ROOM = { room: "FITS", scope: null, resets_at: null, waiting_run_ref: null, plan_id: "PLUS", settings_version: 31,
   start_step: { lists: "ON", widths: { options: [3, 5, 7], default: 5 }, share_by_paths: [6, 9, 12, 15, 18, 21, 24] } };
+const ELSEWHERE = CATALOG["v4.saved.elsewhere"]!;
 /** Past everything the server remembers by itself. */
 const LATER_MS = 11 * 60_000;
 /** The button that asks for the paths again once an answer changed. */
@@ -70,8 +72,8 @@ let server: BeforeStartServer;
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 
-async function open(finishesKept = true): Promise<void> {
-  server = await beforeStartServer({ finishesKept });
+async function open(finishesKept = true, outcome = false): Promise<void> {
+  server = await beforeStartServer({ finishesKept, outcome });
   const real = server.fetchAs(server.maria);
   const api = createContractClient("http://server.test/", ((input: unknown, init: RequestInit = {}) => {
     const mine = new AbortController();
@@ -203,7 +205,7 @@ const WAYS_BACK: readonly (readonly [string, () => Promise<void>])[] = [["a relo
   await click(host!.querySelector("[data-saved-pick-up]")!);
 }]];
 type Doc = Readonly<{ reading: Readonly<{ read_line: string; clarify: unknown; menu: unknown; end: string; late_lists: readonly unknown[]; unfinished?: unknown }>;
-  page: Readonly<{ width: number; box: Readonly<{ text: string }>; sent_goal: Readonly<{ answers: readonly Readonly<{ answer: string }>[] }>; try?: Readonly<{ id: string }> }> }>;
+  page: Readonly<{ width: number; box: Readonly<{ text: string }>; sent_goal: Readonly<{ answers: readonly Readonly<{ answer: string }>[] }>; try?: Readonly<{ id: string }>; kept_clarify?: unknown }> }>;
 const caller = () => {
   const { ownerRef, userId } = server.maria.authenticated as unknown as Readonly<{ ownerRef: string; userId: string }>;
   return { ownerRef, userId };
@@ -240,6 +242,55 @@ describe("reload while the AIs are still writing", () => {
     await until("the paths", () => paths() === 5);
     await quiet();
     expect(bought()).toEqual(ONE_READING);
+  });
+
+  it("the outcome question: a page that goes before it came finds it on its return, kept so that the release before reads the copy too; and the page "
+    + "goes on saving", async () => {
+    await open(true, true);
+    server.hold("CLARIFY");
+    await mount();
+    await read(A);
+    await until("the questions to be asked for", () => server.asked("CLARIFY") === 1 && keptHere());
+    await leave();
+    server.letGo("CLARIFY");
+    await turn(50);
+    const [left] = await copies();
+    expect(left!.doc.page.kept_clarify).toMatchObject({ outcome: { text: CLARIFY_OUTCOME } });
+    expect(PreviousDocSchema.safeParse(left!.doc).success).toBe(true);
+    later();
+    await mount();
+    await until("the questions", () => says(CLARIFY_OUTCOME) && says(CLARIFY_WHEN));
+    await quiet();
+    expect(bought()).toEqual({ ANGLES: 0, LIST: 0, MERGE: 0, CLARIFY: 1 });
+    await showPaths();
+    await until("the paths", () => paths() === 5);
+    await turn(1_300);
+    expect(says(ELSEWHERE)).toBe(false);
+    const [after] = await copies();
+    expect(after!.doc.reading.menu).not.toBeNull();
+    expect(after!.doc.page).toMatchObject({ lists_asked: true, kept_clarify: { outcome: { text: CLARIFY_OUTCOME } } });
+    expect(PreviousDocSchema.safeParse(after!.doc).success).toBe(true);
+  });
+
+  it("the outcome question lands in the copy while the page is there: the page goes on over it, never as over another window's change", async () => {
+    await open(true, true);
+    server.hold("CLARIFY");
+    await mount();
+    await read(A);
+    await until("the questions to be asked for", () => server.asked("CLARIFY") === 1 && keptHere());
+    const [first] = await copies();
+    server.letGo("CLARIFY");
+    await until("the questions", () => says(CLARIFY_OUTCOME));
+    await turn(1_300);
+    // The server put the reply in, and the page saved over that.
+    expect((await copies())[0]!.revision).toBeGreaterThan(first!.revision + 1);
+    await showPaths();
+    await until("the paths", () => paths() === 5);
+    await turn(1_300);
+    expect(says(ELSEWHERE)).toBe(false);
+    const [copy] = await copies();
+    expect(copy!.doc.page).toMatchObject({ lists_asked: true, kept_clarify: { outcome: { text: CLARIFY_OUTCOME } } });
+    expect(PreviousDocSchema.safeParse(copy!.doc).success).toBe(true);
   });
 
   it("the questions answered at leisure: the ten minutes the server remembers count from the press, not from Next", async () => {
@@ -350,7 +401,8 @@ describe("reload while the AIs are still writing", () => {
     await quiet();
     server.letGo("LIST");
     await until("the new paths", () => pressed(AGAIN) === undefined && server.asked("MERGE") === 2);
-    await turn(1_300);
+    // The page saves them once they are on it: waited for (at most five seconds more), not for a moment that a quick machine may not reach.
+    for (let round = 0; round < 50 && JSON.stringify((await copies())[0]!.doc.reading.menu) === JSON.stringify(old); round += 1) await turn(100);
     expect(paths()).toBe(5);
     expect(bought()).toEqual({ ANGLES: 2, LIST: 10, MERGE: 2, CLARIFY: 1 });
     const { menu } = (await copies())[0]!.doc.reading;
