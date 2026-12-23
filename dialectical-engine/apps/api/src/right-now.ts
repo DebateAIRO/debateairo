@@ -35,8 +35,9 @@ const ms = (value: string): number => new Date(value).getTime();
 const toFiveMinutes = (at: number): number => Math.round(at / (5 * MINUTE)) * 5 * MINUTE;
 
 /**
- * When a gate's day is used up, at the pace of the last hour: the same straight line on. It needs ten minutes of counts of the gate's
- * present day. A share that did not grow, or that would reach the end only after the day starts again, lasts the day.
+ * When a gate's day is used up, at the pace of the last hour: the same straight line on, through what the calls that have ended used. It
+ * needs ten minutes of counts of the gate's present day. A share that did not grow, or that would reach the end only after the day starts
+ * again, lasts the day; one that fell (the limit was raised, or a fresh process knows less of the running calls) tells no pace.
  */
 export function limitForecastOf(input: Readonly<{
   usedShare: number | null; atLimit: boolean; hourAgo: Readonly<{ at: string; used_share: number }> | null; asOf: number; resetsAt: number;
@@ -44,7 +45,8 @@ export function limitForecastOf(input: Readonly<{
   if (input.atLimit) return { kind: "USED_UP", at: null };
   if (input.usedShare === null || input.hourAgo === null || input.asOf - ms(input.hourAgo.at) < 10 * MINUTE) return { kind: "UNKNOWN", at: null };
   const grew = input.usedShare - input.hourAgo.used_share;
-  if (grew <= 0) return { kind: "LASTS_THE_DAY", at: null };
+  if (grew < 0) return { kind: "UNKNOWN", at: null };
+  if (grew === 0) return { kind: "LASTS_THE_DAY", at: null };
   const at = input.asOf + (10_000 - input.usedShare) * (input.asOf - ms(input.hourAgo.at)) / grew;
   return at >= input.resetsAt ? { kind: "LASTS_THE_DAY", at: null } : { kind: "RUNS_OUT", at: iso(toFiveMinutes(at)) };
 }
@@ -52,6 +54,8 @@ export function limitForecastOf(input: Readonly<{
 const lastCheckOf = (gate: RightNowReadGate): RightNowCompany["last_check"] =>
   gate.check_at === null || gate.check_answered === null ? null
     : { at: iso(gate.check_at), answered: gate.check_answered, why: gate.check_why as never };
+
+const percentOf = (gate: RightNowReadGate, share: number | null): number | null => gate.at_limit ? 100 : share === null ? null : Math.floor(share / 100);
 
 /** The calls of a stretch of time: answered, not answered, and why not, the most frequent reason first. */
 export function callsOf(facts: RightNowFacts, gate: string, from: number, to: number): RightNowCompany["last_hour"] {
@@ -196,9 +200,8 @@ export function rightNowCompanyOf(facts: RightNowFacts, gate: RightNowReadGate, 
     seconds: { usual: gate.usual_seconds, now: gate.now_seconds },
     last_check: lastCheckOf(gate),
     limit: {
-      used_percent: gate.at_limit ? 100 : gate.used_share === null ? null : Math.floor(gate.used_share / 100),
+      used_percent: percentOf(gate, gate.used_share), with_running_percent: percentOf(gate, gate.held_share),
       at_limit: gate.at_limit, nearly: gate.near_limit,
-      turns_all_away: gate.since_limit !== null && gate.since_limit.answered === 0 && gate.since_limit.not_answered > 0,
       reached_at: gate.at_limit ? isoOrNull(gate.reached_at) : null, early_percent: RIGHT_NOW_LIMITS.earlyPercent,
       forecast: limitForecastOf({ usedShare: gate.used_share, atLimit: gate.at_limit, hourAgo: gate.hour_ago, asOf, resetsAt }),
       days_at_limit: gate.days_at_limit

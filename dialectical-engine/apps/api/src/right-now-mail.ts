@@ -31,6 +31,8 @@ export const ONE_COMPANY_WORDS = Object.freeze({
   cannot: "have to wait or start with one company",
   only: (company: string): string => `Only one company answers, ${company}.`,
   choice: "A new debate waits for the others, unless its person chooses to start with one company.",
+  /** After "New debates on the paid plans have only one:". */
+  each: "each waits for the others, unless its person chooses to start with one company.",
   line: "Debates that wait start when two companies answer.",
   until: (reset: string): string => `have to wait until ${reset}, when the limit starts again, or start with one company`
 });
@@ -205,19 +207,22 @@ const stateOf = (company: AlarmCompany, now: Date): string => {
     default: return exhaustive(company.status);
   }
 };
+/** How near its limit a gate is that has no room for its largest call: what is used for sure, and what the running calls may still take. */
+const nearlyNote = ({ limit }: AlarmCompany): string => `It is nearly at its limit for today: ${limit.with_running_percent === limit.used_percent ? `it has used ${limit.used_percent}% of it.`
+  : `it has used ${limit.used_percent}% of it, and up to ${limit.with_running_percent}% with the calls still running.`}`;
 const noteOf = (company: AlarmCompany, facts: AlarmFacts, long: boolean): string | null => {
   const reset = clock(facts.resetsAt);
   switch (company.status) {
-    case "AT_LIMIT": return long ? `It turns ${company.limit.turns_all_away ? "every call" : "calls"} away until its limit is raised or starts again at ${reset}.` : `The limit starts again at ${reset}.`;
+    case "AT_LIMIT": return long ? `Its limit is used up until it is raised or starts again at ${reset}.` : `The limit starts again at ${reset}.`;
     case "TOO_SLOW": return company.seconds.usual !== null && company.seconds.now !== null && company.seconds.now > company.seconds.usual
       ? `An answer usually takes ${many(company.seconds.usual, "second")}; now ${company.seconds.now}.` : `We cannot tell why ${company.name} does not answer in time.`;
     case "BUSY": return "It turns calls away because it is too busy.";
-    case "FAILING": return `We cannot tell why ${company.name} does not answer.`;
+    case "FAILING": return `We cannot tell why ${company.name} does not answer.${company.limit.nearly ? ` ${nearlyNote(company)}` : ""}`;
     case "GATE_STOPPED": return company.stop_reason === null ? null : `The reason the gate gives: ${company.stop_reason}.`;
     case "GATE_CLOSED": return "The gate takes no calls outside its open hours or before it is switched on.";
     case "GATE_SILENT": return "The program that guards this company's limit does not answer. Look at the server.";
     case "ANSWERING": case "NO_CALLS": return company.limit.used_percent === null ? null
-      : company.limit.nearly ? `It is nearly at its limit for today: it has used ${company.limit.used_percent}% of it.` : `It has used ${company.limit.used_percent}% of its limit for today.`;
+      : company.limit.nearly ? nearlyNote(company) : `It has used ${company.limit.used_percent}% of its limit for today.`;
     case "NOT_IN_USE": return null;
     default: return exhaustive(company.status);
   }
@@ -246,8 +251,12 @@ function whyTheyWait(facts: AlarmFacts): string {
   const stopped = facts.plans.filter((plan) => !start.includes(plan)), { one, none } = parted(facts, answering, stopped);
   if (answering.length === 1 && one.length === facts.plans.length) return `${ONE_COMPANY_WORDS.only(answering[0]!.name)} ${ONE_COMPANY_WORDS.choice}`;
   if (answering.length === 1 && start.length === 0 && one.length === 0) return `A debate needs two companies that answer. Now only ${answering[0]!.name} does.`;
-  if (none.length === 0) return `Now ${names(answering)} ${answering.length === 1 ? "answers" : "answer"}, but ${kindOfDebates(facts, one)} have only one company that answers. ${ONE_COMPANY_WORDS.choice}`;
-  return `A debate needs AIs from two makers that answer. Now ${names(answering)} ${answering.length === 1 ? "answers" : "answer"}, which is not enough for ${kindOfDebates(facts, stopped)}.`;
+  const now = `Now ${names(answering)} ${answering.length === 1 ? "answers" : "answer"}`;
+  // One plan's AIs can all stand behind companies that fail while another plan's do not: each plan is told as it is.
+  if (none.length > 0 && none.length < facts.plans.length) return `${now}, but ${kindOfDebates(facts, none)} have no company that answers.${one.length === 0 ? ""
+    : ` ${upper(kindOfDebates(facts, one))} have only one: ${ONE_COMPANY_WORDS.each}`}`;
+  if (none.length === 0) return `${now}, but ${kindOfDebates(facts, one)} have only one company that answers. ${ONE_COMPANY_WORDS.choice}`;
+  return `A debate needs AIs from two makers that answer. ${now}, which is not enough for ${kindOfDebates(facts, stopped)}.`;
 }
 
 const act = (company: AlarmCompany): string | null => {
@@ -270,6 +279,9 @@ function whatYouCanDo(facts: AlarmFacts): NoticeBlock[] {
   if (first.length > 0) words.push({ bold: first.map((company) => act(company)).join(" ") });
   if (enough !== undefined) words.push(" Then the line starts by itself within a minute or two.");
   if (theirs.length > 0) words.push(`${words.length === 0 ? "Wait" : " Or wait"} for ${names(theirs, "or")}: the site keeps checking ${theirs.length === 1 ? "it" : "them"}.`);
+  // The gate may be what holds these back; the counts cannot tell it from the company's own trouble, so it is said as a chance.
+  const near = theirs.filter((company) => company.limit.nearly);
+  if (near.length > 0) words.push(` ${names(near)} ${near.length === 1 ? "is" : "are"} also nearly at ${near.length === 1 ? "its limit" : "their limits"} for today: raising ${near.length === 1 ? "it" : "them"} may help.`);
   if (words.length === 0) words.push("Look at the page: every company answers, by the last minute's counts.");
   return [heading("What you can do"), paragraph(...words)];
 }
@@ -429,17 +441,20 @@ export function earlyLimitMail(facts: AlarmFacts, company: GateName, publicAppUr
     // The companies left whose failure would then stop debates.
     const needed = rest.filter((lost) => starts(facts, rest.filter((candidate) => candidate !== lost)).length < start.length);
     if (stopped.length > 0) {
-      const { none } = parted(facts, rest, stopped), kinds = kindOfDebates(facts, stopped);
-      // Where one plan has a company left and another has none, what is true of both is said: they wait.
-      after = none.length === 0 ? ` After that, ${kinds} ${ONE_COMPANY_WORDS.cannot}.` : ` After that, ${kinds} wait.`;
-      choice = none.length === 0 ? ` If nobody raises it, ${kinds} ${ONE_COMPANY_WORDS.until(reset)}.` : ` If nobody raises it, ${kinds} wait until ${reset}, when the limit starts again.`;
+      const { one, none } = parted(facts, rest, stopped), kinds = kindOfDebates(facts, stopped);
+      after = one.length === 0 ? ` After that, ${kinds} wait.` : ` After that, ${cannotStart(facts, rest, stopped)}.`;
+      choice = one.length === 0 ? ` If nobody raises it, ${kinds} wait until ${reset}, when the limit starts again.`
+        : none.length === 0 ? ` If nobody raises it, ${kinds} ${ONE_COMPANY_WORDS.until(reset)}.` : ` If nobody raises it, that lasts until ${reset}, when the limit starts again.`;
     } else {
       const condition = needed.length === 0 ? "" : needed.length < rest.length ? `, as long as ${names(needed)} ${needed.length === 1 ? "answers" : "answer"}`
         : rest.length === 1 ? ", as long as it answers" : `, as long as ${rest.length === 2 ? "both" : "they all"} answer`;
       after = ` After that, debates still start with ${names(rest)}${condition}.`;
+      // What follows from one more failure, said only as far as it is the same whichever of them fails.
+      const then = new Set(needed.map((lost) => { const left = rest.filter((candidate) => candidate !== lost), still = starts(facts, left);
+        return cannotStart(facts, left, start.filter((plan) => !still.includes(plan))); }));
+      const follows = then.size === 1 ? [...then][0]! : "some new debates cannot start";
       choice = needed.length === 0 ? " Or leave it: debates go on without it."
-        : needed.length < rest.length || rest.length === 1 ? ` Or leave it: then, if ${names(needed, "or")} fails too, new debates wait.`
-          : " Or leave it: then only one more company has to fail for new debates to wait.";
+        : ` Or leave it: then, if ${needed.length < rest.length || rest.length === 1 ? `${names(needed, "or")} fails too` : "only one more company fails"}, ${follows}.`;
     }
   }
   return {

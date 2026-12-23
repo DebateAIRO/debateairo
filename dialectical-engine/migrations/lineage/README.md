@@ -5336,11 +5336,10 @@ calls each company answered. The Team page's "Right now" read and the alarm emai
   last to `STEPS`, `MIGRATION_FORWARD0276_` refusals).
 - Five tables: `core.right_now_minute`, `core.right_now_waiting`, `core.right_now_gate`, `core.right_now_calls`, `core.right_now_mail`. None
   has a column for a question, an answer, a person, an account, a debate's or a call's id, or an amount of money: a gate's use of its
-  day is a share (`used_share`, hundredths of a percent). `tests/architecture/right-now-counts-content-free.test.ts` pins every column.
+  day is a share, in hundredths of a percent (`used_share` of the calls that have ended, `held_share` with the ones still running). `tests/architecture/right-now-counts-content-free.test.ts` pins every column.
 - `core.right_now_measure` and `core.right_now_usual` read the waiting line, the running work, the newest rows of the call record (by its own
-  order, so no index is added) and the newest checks, and give back counts only. The call record names no reason for a failure, so a call
-  that failed within two seconds and kept no reply is given back as one that may have been turned away; the writer believes it only of a
-  gate that has no room for its largest call. `core.right_now_record` writes one minute whole; the
+  order, so no index is added) and the newest checks, and give back counts only. The call record names no reason for a failure, so no
+  failed call is ever read as the gate's refusal: a gate is at its limit by its own figures, or by a check it refused. `core.right_now_record` writes one minute whole; the
   minute is the primary key, so of two writers one gets `true` and the other `false`. `core.right_now_mail_step` keeps the early email to
   one a company a day, and a try that failed to five, further and further apart. `core.right_now_retire` removes what is older than 30 days, and refuses a moment later than the clock.
 - `core.right_now_read_internal` is the read; `staff.read_right_now` is the team's door to it, for any current member of the team

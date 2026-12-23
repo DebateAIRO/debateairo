@@ -13,7 +13,7 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   right_now_minute: { minute: "timestamptz", written_at: "timestamptz", release_key: "text", release_since: "timestamptz", running: "integer", places: "integer" },
   right_now_waiting: { minute: "timestamptz", reason: "text", debates: "integer", digs: "integer", people: "integer", oldest_seconds: "integer" },
   right_now_gate: { minute: "timestamptz", gate: "text", day: "date", status: "text", status_since: "timestamptz", seen_at: "timestamptz", stop_reason: "text", may_reopen: "boolean",
-    used_share: "integer", at_limit: "boolean", near_limit: "boolean", early_minutes: "integer", calls_today: "integer", calls_max: "integer", calls_out: "integer", unbilled_refusals: "integer", models: "text[]", usual_seconds: "integer",
+    used_share: "integer", held_share: "integer", at_limit: "boolean", near_limit: "boolean", tight_minutes: "integer", calls_today: "integer", calls_max: "integer", calls_out: "integer", unbilled_refusals: "integer", models: "text[]", usual_seconds: "integer",
     now_seconds: "integer", check_at: "timestamptz", check_answered: "boolean", check_why: "text" },
   right_now_calls: { minute: "timestamptz", gate: "text", answered: "integer", timed_out: "integer", refused: "integer", failed: "integer" },
   right_now_mail: { mail_no: "bigint", kind: "text", gate: "text", day: "date", tries: "smallint", claimed_at: "timestamptz", sent_at: "timestamptz", failed_at: "timestamptz" }

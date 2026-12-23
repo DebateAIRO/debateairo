@@ -149,13 +149,13 @@ export function afternoonFacts(clock: string, hoursBack = 26): RightNowFacts {
     const status = name === FULL && reached ? "AT_LIMIT" : name === SLOW && slow ? "TOO_SLOW" : "ANSWERING";
     const back = new Date(now.getTime() - 3_600_000);
     return { gate: name, day: DAY, status, status_since: status === "AT_LIMIT" ? iso("13:42") : status === "TOO_SLOW" ? iso("13:56") : null, seen_at: now.toISOString(),
-      stop_reason: null, may_reopen: false, used_share: shareAt(name, now), at_limit: status === "AT_LIMIT", near_limit: false, early_minutes: shareAt(name, now) >= 8000 ? 3 : 0, calls_today: 40, calls_max: 100_000, calls_out: 0, unbilled_refusals: 0,
+      stop_reason: null, may_reopen: false, used_share: shareAt(name, now), held_share: shareAt(name, now), at_limit: status === "AT_LIMIT", near_limit: false, tight_minutes: 0, calls_today: 40, calls_max: 100_000, calls_out: 0, unbilled_refusals: 0,
       models: name === SEARCH ? ["sonar"] : [MODEL_OF[name]!],
       usual_seconds: { [FULL]: 18, [SLOW]: 21, [WELL]: 14 }[name as string] ?? null,
       now_seconds: { [FULL]: reached ? null : 18, [SLOW]: slow ? minute >= minutesOf("14:25") ? 104 : 96 : 21, [WELL]: 14 }[name as string] ?? null,
       check_at: null, check_answered: null, check_why: null,
       passed_80_at: name === FULL && minute >= minutesOf("12:55") ? iso("12:55") : null, reached_at: name === FULL && reached ? iso("13:42") : null,
-      days_at_limit: name === FULL ? 3 : 0, since_limit: status === "AT_LIMIT" ? { answered: 0, not_answered: 37 } : null, hour_ago: { at: back.toISOString(), used_share: shareAt(name, back) } };
+      days_at_limit: name === FULL ? 3 : 0, hour_ago: { at: back.toISOString(), used_share: shareAt(name, back) } };
   };
   const waiting = waitingForAisAt(now);
   const mails = [["EARLY", FULL, "12:55"], ["TEN_MINUTES", null, "14:08"], ["ONE_HOUR", null, "14:58"]] as const;
@@ -177,7 +177,7 @@ export function afternoonFacts(clock: string, hoursBack = 26): RightNowFacts {
       ...(reached ? [{ minute: iso("13:42"), gate: FULL, status: "AT_LIMIT", stop_reason: null, first: false }] : []),
       ...(slow ? [{ minute: iso("13:56"), gate: SLOW, status: "TOO_SLOW", stop_reason: null, first: false }] : [])
     ],
-    calls: [...rows.values()].map((row) => ({ ...row, gate_said: row.gate === FULL && Date.parse(row.minute) >= at("13:41").getTime() ? "AT_LIMIT" as const : null })),
+    calls: [...rows.values()].map((row) => ({ ...row, gate_said: row.gate === FULL && Date.parse(row.minute) >= at("13:42").getTime() ? "AT_LIMIT" as const : null })),
     mails: mails.filter(([, , sent]) => minutesOf(sent) < minute || (sent === "12:55" && minute === minutesOf(sent))).map(([kind, name, sent]) => ({ kind, gate: name, at: iso(sent) }))
   };
 }

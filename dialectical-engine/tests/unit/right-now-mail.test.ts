@@ -31,7 +31,7 @@ describe("the early email, 12:55", () => {
       "Nothing is waiting, and every company answers. This is only an early warning.",
       "At the pace of the last hour, DeepInfra's limit is used up at about 13:45. It starts again at 00:00. After that, debates still start with Anthropic and OpenAI, as long as both answer.",
       "What you can do",
-      "Raise DeepInfra's limit for today before 13:45. Or leave it: then only one more company has to fail for new debates to wait.",
+      "Raise DeepInfra's limit for today before 13:45. Or leave it: then, if only one more company fails, new debates have to wait or start with one company.",
       LINK
     ].join("\n\n"));
     expect(mail.html).toContain("used up at about <strong>13:45</strong>. It starts again at 00:00.");
@@ -92,7 +92,7 @@ describe("the one-hour email, 14:58", () => {
       "14:00: 1\n14:10: 6\n14:20: 8\n14:30: 9\n14:40: 11\n14:50: 13\n14:58: 14",
       "Who answers: before, and now",
       ["DeepInfra: at its limit for today since 13:42", "  13:10-13:40: 159 of 160 calls answered", "  14:45-14:55: 0 of 4 calls answered",
-        "  It turns every call away until its limit is raised or starts again at 00:00.",
+        "  Its limit is used up until it is raised or starts again at 00:00.",
         "Anthropic: too slow since 13:56", "  13:10-13:40: 120 of 122 calls answered", "  14:45-14:55: 3 of 20 calls answered", "  An answer usually takes 21 seconds; now 104.",
         "OpenAI: answering", "  13:10-13:40: 97 of 98 calls answered", "  14:45-14:55: 22 of 22 calls answered", "  It has used 64% of its limit for today."].join("\n")
     ].join("\n\n"));
@@ -143,17 +143,67 @@ describe("the other emails, and other causes", () => {
     const own = { ...lineUp, plans: [{ plan: "free", models: [MODEL_OF[FULL]!, MODEL_OF[SLOW]!] }, { plan: "premium", models: ROSTER }] } as const;
     const mail = tenMinutesMail(alarmFactsOf(afternoonFacts("14:08"), own, at("14:08"), NEXT_MIDNIGHT), APP);
     expect(mail.headline).toBe("New debates on the Free plan cannot start, and new debates on the paid plans have to wait or start with one company");
+    const words = JSON.stringify(mail.blocks);
+    expect(words).toContain("Now OpenAI answers, but new debates on the Free plan have no company that answers. New debates on the paid plans have only one: each waits for the others, unless its person chooses to start with one company.");
+    expect(words).not.toContain("not enough for");
   });
   it("the all clear says what still holds a new debate back", () => {
     const facts = factsAt("14:58");
     expect(JSON.stringify(allClearMail({ ...facts, waiting: { debates: 0, digs: 0, people: 0, oldestMinutes: null } }, APP).blocks)).toContain("For now new debates have to wait or start with one company.");
   });
-  it("says every call only of a limit that turned every call away, and nearly of one that turned none", () => {
+  it("says of a limit that it is used up, never what became of the calls; nearly, with what the running calls may still take; and both causes of a company that fails", () => {
     const facts = factsAt("14:58");
     const limit = (more: Partial<AlarmFacts["companies"][number]["limit"]>, status = "AT_LIMIT") => JSON.stringify(oneHourMail({ ...facts, companies: facts.companies.map((company) => company.company === FULL ? { ...company, status: status as never, limit: { ...company.limit, ...more } } : company) }, APP).blocks);
-    expect(limit({})).toContain("It turns every call away until its limit is raised");
-    expect(limit({ turns_all_away: false })).toContain("It turns calls away until its limit is raised");
-    expect(limit({ turns_all_away: false, at_limit: false, nearly: true, used_percent: 99 }, "ANSWERING")).toContain("It is nearly at its limit for today: it has used 99% of it.");
+    expect(limit({})).toContain("Its limit is used up until it is raised or starts again at 00:00.");
+    expect(limit({})).not.toContain("away");
+    expect(limit({ at_limit: false, nearly: true, used_percent: 99, with_running_percent: 99 }, "ANSWERING")).toContain("It is nearly at its limit for today: it has used 99% of it.");
+    expect(limit({ at_limit: false, nearly: true, used_percent: 25, with_running_percent: 97 }, "ANSWERING")).toContain("It is nearly at its limit for today: it has used 25% of it, and up to 97% with the calls still running.");
+    expect(limit({ at_limit: false, nearly: true, used_percent: 99, with_running_percent: 99 }, "FAILING")).toContain("We cannot tell why DeepInfra does not answer. It is nearly at its limit for today: it has used 99% of it.");
+    expect(limit({ at_limit: false, nearly: false }, "FAILING")).toContain("We cannot tell why DeepInfra does not answer.\"");
+  });
+  describe("with a line-up like the live one: Free's AIs all behind one company, the paid plans' behind two", () => {
+    const shared = "a second maker's", free = [MODEL_OF[FULL]!, shared];
+    const shaped = { ...lineUp, plans: [{ plan: "free", models: free }, { plan: "premium", models: [...free, MODEL_OF[SLOW]!] }], modelOf: (model: string) => model === shared ? { maker: "a second maker", gate: FULL } : lineUp.modelOf(model) } as typeof lineUp;
+    // The third company of the afternoon has no AI in this line-up, so it is in none of these emails.
+    const facts = (clock: string, statuses: Partial<Record<string, string>>): AlarmFacts => {
+      const read = afternoonFacts(clock);
+      return only(alarmFactsOf({ ...read, gates: read.gates.map((gate) => gate.gate === FULL ? { ...gate, models: free } : gate) }, shaped, at(clock), NEXT_MIDNIGHT), statuses);
+    };
+    const HEADLINE = "New debates on the Free plan cannot start, and new debates on the paid plans have to wait or start with one company";
+    it("the ten-minute email says of each plan what is true of it, in its headline and in its text", async () => {
+      const mail = await rendered(tenMinutesMail(facts("14:08", { [SLOW]: "ANSWERING" }), APP));
+      expect(mail.subject).toBe("5 waiting: only one AI company answers (DeepInfra at its limit)");
+      expect(body(mail.text).split("\n\n").slice(0, 5)).toEqual([HEADLINE,
+        "3 debates and 2 digs are waiting, from 4 people. The oldest has waited 10 minutes, and the line is growing.",
+        "Now Anthropic answers, but new debates on the Free plan have no company that answers. New debates on the paid plans have only one: each waits for the others, unless its person chooses to start with one company.",
+        "What you can do", "Raise DeepInfra's limit for today. Then the line starts by itself within a minute or two."]);
+    });
+    it("the one-hour email and the all clear hold it too", () => {
+      expect(JSON.stringify(oneHourMail(facts("14:58", { [SLOW]: "ANSWERING" }), APP).blocks)).toContain("Debates that wait start when two companies answer.");
+      expect(JSON.stringify(allClearMail(facts("14:58", { [SLOW]: "ANSWERING" }), APP).blocks)).toContain("For now new debates on the Free plan cannot start, and new debates on the paid plans have to wait or start with one company.");
+    });
+    it("the early email says it of what follows, of that company and of the other", () => {
+      const words = (company: typeof FULL): string => JSON.stringify(earlyLimitMail(facts("12:55", {}), company, APP).blocks);
+      expect(words(FULL)).toContain("After that, new debates on the Free plan cannot start, and new debates on the paid plans have to wait or start with one company.");
+      expect(words(FULL)).toContain("If nobody raises it, that lasts until 00:00, when the limit starts again.");
+      // Without the other company every plan still starts; with this one gone too, none does.
+      expect(JSON.stringify(earlyLimitMail({ ...facts("12:55", {}), companies: facts("12:55", {}).companies.map((company) => company.company === SLOW ? { ...company, limit: { ...company.limit, forecast: { kind: "UNKNOWN", at: null } } } : company) }, SLOW, APP).blocks))
+        .toContain("Or leave it: then, if DeepInfra fails too, new debates cannot start.");
+    });
+    it("the early email promises no choice that depends on which company fails next", () => {
+      // Without DeepInfra, Free cannot start; without Anthropic, Free starts and only the paid plans are left with one company.
+      const three = { ...shaped, plans: [{ plan: "free", models: free }, { plan: "premium", models: ROSTER }] } as typeof lineUp;
+      const read = afternoonFacts("12:55"), all = alarmFactsOf({ ...read, gates: read.gates.map((gate) => gate.gate === FULL ? { ...gate, models: free } : gate) }, three, at("12:55"), NEXT_MIDNIGHT);
+      const unclear: AlarmFacts = { ...all, companies: all.companies.map((company) => ({ ...company, limit: { ...company.limit, forecast: { kind: "UNKNOWN", at: null } } })) };
+      expect(JSON.stringify(earlyLimitMail(unclear, WELL, APP).blocks)).toContain("Or leave it: then, if only one more company fails, some new debates cannot start.");
+    });
+  });
+  it("the early email says only what is the same whichever company fails next", () => {
+    // Free: the first two companies' AIs; paid: all three. After the web's limit nothing changes, so the limit is the third company's.
+    const own = { ...lineUp, plans: [{ plan: "free", models: [MODEL_OF[FULL]!, MODEL_OF[SLOW]!] }, { plan: "premium", models: ROSTER }] } as const;
+    const facts = alarmFactsOf(afternoonFacts("12:55"), own, at("12:55"), NEXT_MIDNIGHT);
+    const unclear: AlarmFacts = { ...facts, companies: facts.companies.map((company) => ({ ...company, limit: { ...company.limit, forecast: { kind: "UNKNOWN", at: null } } })) };
+    expect(JSON.stringify(earlyLimitMail(unclear, WELL, APP).blocks)).toContain("Or leave it: then, if only one more company fails, new debates have to wait or start with one company.");
   });
   it("a gate that is not in use is in no email", () => {
     const facts = afternoonFacts("14:08"), kept = { ...lineUp, gates: [...lineUp.gates, "nanogpt" as const] };
@@ -165,6 +215,13 @@ describe("the other emails, and other causes", () => {
     const facts = factsAt("14:08");
     const unclear: AlarmFacts = { ...facts, companies: facts.companies.map((company) => company.company === SLOW ? { ...company, status: "FAILING" } : company) };
     expect(JSON.stringify(tenMinutesMail(unclear, APP).blocks)).toContain("We cannot tell why Anthropic does not answer.");
+  });
+  it("where a company fails while its gate is nearly at its limit, raising the limit is told as something that may help", () => {
+    const facts = factsAt("14:08");
+    const words = (nearly: boolean) => JSON.stringify(tenMinutesMail({ ...facts, companies: facts.companies.map((company) => company.company === SLOW ? { ...company, status: "FAILING", limit: { ...company.limit, nearly } } : company) }, APP).blocks);
+    expect(words(true)).toContain("Or wait for Anthropic: the site keeps checking it.");
+    expect(words(true)).toContain("Anthropic is also nearly at its limit for today: raising it may help.");
+    expect(words(false)).not.toContain("may help");
   });
   it("a stopped gate is named, with the reason the gate gives, and is not called a limit", () => {
     const facts = factsAt("14:08");

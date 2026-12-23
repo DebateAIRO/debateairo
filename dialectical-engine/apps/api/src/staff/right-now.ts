@@ -4,7 +4,6 @@ import type { RightNowPage } from "@debateai/contract";
 import { rightNowPageOf, type RightNowLineUp } from "../right-now.js";
 import { nextBucharestMidnight } from "../preview-budget-estimate.js";
 import { isAuthorityFault } from "../authority-fault.js";
-import { apiOperationalErrorDiagnostic } from "../index.js";
 import type { StaffAuthentication } from "./access.js";
 
 /**
@@ -26,6 +25,8 @@ export class RightNowHttpError extends Error {
 export interface RightNowStaffService {
   repository: Pick<PostgresRightNowStaffRepository, "read">;
   lineUp: RightNowLineUp;
+  /** An error as a code from the API's closed list. Handed in: the list stands in ../index.ts, which loads the staff routes itself. */
+  diagnosticOf: (error: unknown) => string;
   clock?: () => Date;
 }
 
@@ -48,7 +49,7 @@ export function registerRightNowRoutes(route: Route, service: () => RightNowStaf
     } catch (error) {
       // Only the door's own refusal is one.
       if (!isAuthorityFault(error)) throw error;
-      console.error(JSON.stringify({ event: "api.right_now.read_failed", diagnostic: apiOperationalErrorDiagnostic(error) }));
+      console.error(JSON.stringify({ event: "api.right_now.read_failed", diagnostic: value.diagnosticOf(error) }));
       throw UNAVAILABLE();
     }
     try {

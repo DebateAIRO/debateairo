@@ -47,11 +47,13 @@ export const RightNowCompanySchema = z.object({
   seconds: z.object({ usual: CountSchema.nullable(), now: CountSchema.nullable() }).strict(),
   last_check: LastCheckSchema.nullable(),
   limit: z.object({
-    used_percent: PercentSchema.nullable(),
-    /** `at_limit`: the gate has turned a call away for its limit, or has nothing left of it. `nearly`: its largest call would not fit, and it has turned none away. */
-    at_limit: z.boolean(), nearly: z.boolean(),
-    /** At its limit, and since then calls came and none was answered. */
-    turns_all_away: z.boolean(), reached_at: InstantSchema.nullable(), early_percent: PercentSchema,
+    /** `used_percent`: by the calls that have ended, the least that is used for sure. `with_running_percent`: with the ones still running, each at the most it may cost. */
+    used_percent: PercentSchema.nullable(), with_running_percent: PercentSchema.nullable(),
+    /**
+     * `at_limit`: by the gate's own word its limit is used up; never drawn from a call that failed. `nearly`: its largest call would not
+     * fit, running calls counted, and nothing says that it is at its limit.
+     */
+    at_limit: z.boolean(), nearly: z.boolean(), reached_at: InstantSchema.nullable(), early_percent: PercentSchema,
     forecast: z.object({ kind: z.enum(["USED_UP", "RUNS_OUT", "LASTS_THE_DAY", "UNKNOWN"]), at: InstantSchema.nullable() }).strict(),
     days_at_limit: z.number().int().min(0).max(7)
   }).strict()
