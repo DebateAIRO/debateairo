@@ -5344,7 +5344,7 @@ through 0165's try. This step gives the small calls the same, and readers that g
   neither. It takes the person it is handed, so only `debateai_rls_all_accounts` (the system login) may call it, as 0171 made 0144's.
 - `identity.link_before_start_calls(uuid,text,uuid)`: at Start, the question's calls given to the new debate: those no debate has (the path
   list's through 0165's `identity.link_pre_start_try`), and those whose debate the person took back while it waited. A call another debate
-  used stays that debate's.
+  used stays that debate's, and so does one we had given back before the person took its debate back: moved, it would count again.
 - The rule, `core.before_start_given_back_until(uuid,boolean)`, is asked of the newest run of the debate (`core.run_line(uuid)`, over 0123's
   `core.run_supersession`): a debate that waits through an upload is re-admitted as a new run and its calls stay linked to the old one, which
   0168's readers never follow.

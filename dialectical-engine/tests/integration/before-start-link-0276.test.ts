@@ -608,6 +608,27 @@ describe("0276 the question goes back to the person and is started again", () =>
     expect(rows).toEqual([first, second, third, first, second, third].map((run_id, at) => ({ link_no: at % 3 + 1, run_id })));
   }, 120_000);
 
+  it("a call we had given back before the person took its debate back is not moved: it stays given back, whatever the next debate does", async () => {
+    const before = await counted();
+    const tryRef = await question();
+    const first = await debate();
+    await link(tryRef, first);
+    const id = await setAside(first, "BACKSTOP", "RUN_SET_ASIDE:BACKSTOP");
+    await continuesSetAside(first, id);
+    // Recorded after the Continue, so it counts, and it is the only call the next debate may take over.
+    await small(tryRef, 55);
+    await link(tryRef, first);
+    await fails(first, id, CANCELLED);
+    const only = { person: 55, member: 0, memberTotal: 0, team: 0 };
+    expect(minus(await counted(), before)).toEqual(only);
+    const second = await debate();
+    expect(await link(tryRef, second)).toBe(1);
+    expect(minus(await counted(), before)).toEqual(only);
+    await finishes(await claimed(second));
+    expect(minus(await counted(), before)).toEqual(only);
+    expect([await quota(first), await quota(second)]).toEqual(["NONE", "SOME"]);
+  }, 120_000);
+
   it("a call another debate used is never moved: that debate finished, so a stop of the next one from the same question gives nothing back", async () => {
     const before = await counted();
     const tryRef = await question();

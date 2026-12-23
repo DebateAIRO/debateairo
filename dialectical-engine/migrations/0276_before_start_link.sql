@@ -208,7 +208,8 @@ $$;
 -- Asked on the person's own connection (0171's rule: 42501 otherwise), and for their own debate or dig only (its latest owner; another's, or
 -- none: 0, nothing given). Of the calls made for that question it gives the debate those no debate has, the path list's by 0165's own link,
 -- and those whose debate the person took back before it started. A call another debate used stays that debate's, so a debate that finished
--- never gives its calls back because a later one from the same question was stopped. Asked again for the same debate it takes only what is
+-- never gives its calls back because a later one from the same question was stopped. A call we had given back before the person took its
+-- debate back stays there, given back: moved to a new debate it would count again. Asked again for the same debate it takes only what is
 -- still open, such as a call recorded after Start. Two Starts of one question at once are taken one after the other.
 CREATE OR REPLACE FUNCTION identity.link_before_start_calls(p_owner uuid, p_try_ref text, p_run_id uuid) RETURNS integer
 LANGUAGE plpgsql
@@ -232,12 +233,16 @@ BEGIN
   v_first := identity.link_pre_start_try(p_owner, p_try_ref, p_run_id);
   INSERT INTO identity.before_start_link (charge_id, link_no, owner_ref, run_id)
   SELECT call.charge_id, COALESCE(newest.link_no, 0) + 1, p_owner, p_run_id
-  FROM (SELECT t.charge_id, NULL::uuid AS first_run_id FROM identity.ask_clarify_try AS t WHERE t.owner_ref = p_owner AND t.try_ref = p_try_ref
-    UNION ALL SELECT t.charge_id, t.run_id FROM identity.pre_start_try AS t WHERE t.owner_ref = p_owner AND t.try_ref = p_try_ref) AS call
+  FROM (SELECT t.charge_id, NULL::uuid AS first_run_id, false AS lists, c.recorded_at FROM identity.ask_clarify_try AS t
+      JOIN identity.ask_clarify_charge AS c ON c.charge_id = t.charge_id WHERE t.owner_ref = p_owner AND t.try_ref = p_try_ref
+    UNION ALL SELECT t.charge_id, t.run_id, true, c.recorded_at FROM identity.pre_start_try AS t
+      JOIN identity.pre_start_charge AS c ON c.charge_id = t.charge_id WHERE t.owner_ref = p_owner AND t.try_ref = p_try_ref) AS call
   LEFT JOIN LATERAL (SELECT link.link_no, link.run_id FROM identity.before_start_link AS link WHERE link.charge_id = call.charge_id
     ORDER BY link.link_no DESC LIMIT 1) AS newest ON true
   WHERE COALESCE(newest.run_id, call.first_run_id) IS NULL
     OR (core.run_cancelled_by_person(COALESCE(newest.run_id, call.first_run_id))
+      AND call.recorded_at >= (SELECT core.before_start_given_back_until(line.run_id, call.lists) FROM core.run_line(COALESCE(newest.run_id, call.first_run_id)) AS line
+        WHERE line.newest)
       AND NOT EXISTS (SELECT 1 FROM core.run_line(p_run_id) AS line WHERE line.run_id = COALESCE(newest.run_id, call.first_run_id)));
   GET DIAGNOSTICS v_count = ROW_COUNT;
   RETURN v_first + v_count;
