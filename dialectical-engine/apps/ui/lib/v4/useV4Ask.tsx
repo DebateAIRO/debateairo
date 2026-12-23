@@ -27,7 +27,8 @@ import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { effectiveDigMode, v4AskConfig, v4RoomQuery, type V4AskSettings } from "./askConfig";
 import { isPersonalDetailsRefusal, personalDetailsAlternativeWords, personalDetailsLinesFor } from "./personalDetailsRefusal";
 import { ownMapPublicDigRefusalWords, publicDigRefusalWords } from "./publicPage";
-import { digPageChangeOf, type DigPageChange } from "./digPageChange";
+import { cardTakenOf, digPageChangeOf, type DigPageChange } from "./digPageChange";
+import type { CardTaken } from "./severalDigs";
 import { privateCopyRefusalKey } from "./privateCopy";
 import { isOneCompanyNoticeRequired, withOneCompanyNotice, type OneCompanyAsk } from "./oneCompany";
 import type { DigMode, ReadingLevel, V4StartHandOver } from "./types";
@@ -70,7 +71,9 @@ export type V4AskOutcome =
    * page adds no refusal line of its own. `pageChanged`, a public debate's dig refused because what the page shows is out of date: the page
    * reads itself again before the message is said. */
   | Readonly<{ kind: "REFUSED"; message: string; code?: "ALREADY_WAITING"; acceptedQuestion?: string; startPathsStale?: true; startPathsNarrowed?: true;
-    pageChanged?: DigPageChange }>;
+    pageChanged?: DigPageChange;
+    /** Another dig already took the card this dig names. */
+    cardTaken?: CardTaken }>;
 
 /** Where an ask comes from: the ask page, or a dig button (AI-written text around the person's earlier question). */
 export type V4AskOrigin = "ask" | "dig";
@@ -455,7 +458,7 @@ export function useV4Ask(input: Readonly<{
     // What the last pass sent, so an ask held for the one-company notice can be sent again exactly as it was.
     let lastSent: Parameters<typeof createDebate> | null = null;
     const refused = (message: string,
-      startFlag?: Readonly<{ startPathsStale: true } | { startPathsNarrowed: true } | { code: "ALREADY_WAITING" } | { pageChanged: DigPageChange }>): V4AskOutcome => ({
+      startFlag?: Readonly<{ startPathsStale: true } | { startPathsNarrowed: true } | { code: "ALREADY_WAITING" } | { pageChanged: DigPageChange; cardTaken?: CardTaken }>): V4AskOutcome => ({
       kind: "REFUSED", message, ...(acceptedRewrite === undefined ? {} : { acceptedQuestion: acceptedRewrite }), ...startFlag
     });
     // Task 68 (answer Q8): the site now allows fewer paths than were chosen: its words name the new widest (unknown: the
@@ -602,9 +605,10 @@ export function useV4Ask(input: Readonly<{
       // Decision 13: a public page's dig says its refusals in its own words: no level, no count, no code.
       const publicRefusal = parent !== null && "public_ref" in parent ? publicDigRefusalWords(exc, now.catalog, now.room, now.pageLocale, now.publicReportWaits)
         : null;
-      const changedOn = (where: "MAP" | "PUBLIC"): Readonly<{ pageChanged: DigPageChange }> | undefined => {
+      const changedOn = (where: "MAP" | "PUBLIC"): Readonly<{ pageChanged: DigPageChange; cardTaken?: CardTaken }> | undefined => {
         const change = digPageChangeOf(exc, where);
-        return change === null ? undefined : { pageChanged: change };
+        const taken = cardTakenOf(exc);
+        return change === null ? undefined : { pageChanged: change, ...(taken === null ? {} : { cardTaken: taken }) };
       };
       if (publicRefusal !== null) return refused(publicRefusal, changedOn("PUBLIC"));
       // A dig from the person's own map of a public debate: the server's plain reason, not "the outcome is unknown".
@@ -683,7 +687,9 @@ export function useV4Ask(input: Readonly<{
         const fresh = await readAskRoom(contractClient, askRoomQuery());
         const shown = fresh === null ? waitingRoomOf(exc) : fresh;
         setRoom(shown);
-        return shown?.room === "ALREADY_WAITING"
+        // For a dig the server's own code is reason enough, whatever the room read a moment later says: a public page has no room notice to
+        // say it, and on the owner's map this sentence names the same reason as the notice.
+        return dig || shown?.room === "ALREADY_WAITING"
           ? refused(t(now.catalog, "v4.askError.alreadyWaiting"), { code: "ALREADY_WAITING" })
           : refused(requestFailureMessage("DEBATE_CREATE", exc, now.newDebateCatalog));
       }

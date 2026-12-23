@@ -89,7 +89,7 @@ export interface InvestigationReportPorts {
   openRootContent(rootRunId: string, items: readonly ReportContentItem[]): Promise<readonly unknown[] | null>;
   /**
    * The end game, stage 1, and the way back (final review C-I1): the end game each version's answer was told of, by report id (lower-case),
-   * kept beside the report under the ROOT's key, never in its content (0277's part, `readReportEndGames`). A read that fails is told and reads
+   * kept beside the report under the ROOT's key, never in its content (0280's part, `readReportEndGames`). A read that fails is told and reads
    * as none, so a version is served without its end game, never as FAILED.
    */
   readReportEndGames(rootRunId: string): Promise<ReadonlyMap<string, EndGame>>;

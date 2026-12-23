@@ -6,17 +6,17 @@ import { parseN1Header } from "../../packages/db/src/migration-n1.js";
 import { auditMigrationN1Compatibility, auditMigrationReplaySafety, definedFunctionNames, definedRelationNames } from "../../tools/orphan-audit/src/index.js";
 
 /**
- * 0278 (design 2026-12-22, plan Task 13): the end game a published debate shows, kept beside the page's copies (which the release before
+ * 0281 (design 2026-12-22, plan Task 13): the end game a published debate shows, kept beside the page's copies (which the release before
  * parses strictly), one row per piece ('first', 'advice', an update's id), each sealed under the publication's own key and written once.
  * Modelled on 0147's `identity.public_debate_report` trigger for trigger: its content check, its truncate guard, its `reject_mutation`, its
  * reader's "while it is public". Definers only, no role reads the table; the runtime writes a debate's own pieces and reads a page's, the
  * cross-account marker alone writes an update's and runs the purge. Expand.
  */
-const NAME = "0278_public_debate_result.sql";
+const NAME = "0281_public_debate_result.sql";
 const SQL_PATH = `migrations/${NAME}`;
-const MANIFEST_PATH = "migrations/lineage/public-debate-result-forward0278.json";
-const PREVIOUS = "0277_path_result.sql";
-const PREVIOUS_MANIFEST_PATH = "migrations/lineage/path-result-forward0277.json";
+const MANIFEST_PATH = "migrations/lineage/public-debate-result-forward0281.json";
+const PREVIOUS = "0280_path_result.sql";
+const PREVIOUS_MANIFEST_PATH = "migrations/lineage/path-result-forward0280.json";
 const VERIFIER_130 = "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57";
 const ROOT = new URL("../../", import.meta.url);
 const read = (path: string): string => readFileSync(new URL(path, ROOT), "utf8");
@@ -53,26 +53,26 @@ const bodyOf = (sql: string, name: string): string => {
 /** Whether the publication is public now, as 0147's reader of the page's reports asks it. */
 const LIVE = "COALESCE(core.run_is_published(core.run_of_publication(p_publication_ref), p_publication_ref), false)";
 
-describe("0278: the result on a public page", () => {
-  it("is a step of the chain, after 0277, with its own loader and no amendment", async () => {
+describe("0281: the result on a public page", () => {
+  it("is a step of the chain, after 0280, with its own loader and no amendment", async () => {
     const chain = read("packages/db/src/migration-forward-chain.ts");
-    expect(chain).toContain("import { loadForward0278 } from './migration-forward0278.js';");
-    expect(chain).toContain("loadForward0277,loadForward0278");
+    expect(chain).toContain("import { loadForward0281 } from './migration-forward0281.js';");
+    expect(chain).toContain("loadForward0280,loadForward0281");
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((step) => step.name);
     expect(names.slice(names.indexOf(NAME) - 1, names.indexOf(NAME) + 1)).toEqual([PREVIOUS, NAME]);
     expect(plan.forwardChain.find((step) => step.name === NAME)!.amendsPostconditionsOf).toEqual([]);
-    const loader = read("packages/db/src/migration-forward0278.ts");
+    const loader = read("packages/db/src/migration-forward0281.ts");
     for (const name of [TABLE, ...DEFINERS, ...MARKER, GUARD]) expect(loader, name).toContain(`"${name}"`);
-    expect(loader).toContain("MIGRATION_FORWARD0278_");
+    expect(loader).toContain("MIGRATION_FORWARD0281_");
     expect(loader).toContain(`const PREVIOUS = "${PREVIOUS}";`);
   });
 
-  it("is bound to 0277's manifest and to the verifier in force", () => {
+  it("is bound to 0280's manifest and to the verifier in force", () => {
     const manifest = JSON.parse(read(MANIFEST_PATH)) as Record<string, unknown>;
     const previous = JSON.parse(read(PREVIOUS_MANIFEST_PATH)) as { baseRecipeSha256: string };
     expect(manifest).toEqual({
-      version: "public-debate-result-forward0278-v1",
+      version: "public-debate-result-forward0281-v1",
       baseRecipeSha256: previous.baseRecipeSha256,
       previous: { name: PREVIOUS, manifestSha256: sha256(read(PREVIOUS_MANIFEST_PATH)), verifierSha256: VERIFIER_130 },
       migration: { name: NAME, sha256: sha256(read(SQL_PATH)) },
@@ -246,7 +246,7 @@ describe("0278: the result on a public page", () => {
       expect(body, signature).toContain("SECURITY DEFINER");
       expect(body, signature).toContain("SET search_path=pg_catalog");
     }
-    // The delete guard: no caller (PUBLIC loses it), the creator's as 0277's guards, never a definer, and granted to no one.
+    // The delete guard: no caller (PUBLIC loses it), the creator's as 0280's guards, never a definer, and granted to no one.
     expect(sql).toMatch(new RegExp(`^REVOKE ALL ON FUNCTION ${escapeRegExp(GUARD)} FROM PUBLIC;$`, "mu"));
     expect(sql).not.toContain(`'ALTER FUNCTION ${GUARD} OWNER`);
     const manifest = JSON.parse(read("docs/missions/2026-08-17-accounts-privacy-security/P3-01-production-database-principals.json")) as {
@@ -258,14 +258,14 @@ describe("0278: the result on a public page", () => {
 
   it("is documented and listed", () => {
     const corpus = read("tests/support/shipped-corpus.manifest.txt").split("\n");
-    for (const path of ["packages/db/src/migration-forward0278.ts", "packages/db/src/public-tree.ts"]) expect(corpus, path).toContain(path);
+    for (const path of ["packages/db/src/migration-forward0281.ts", "packages/db/src/public-tree.ts"]) expect(corpus, path).toContain(path);
     const readme = read("migrations/lineage/README.md").replace(/\s+/gu, " ");
-    for (const needle of ["(0278, below) the one hundred and sixty-sixth", "## The result on a public page (0278)", "`loadForward0278`",
-      "MIGRATION_FORWARD0278_", "-- n1: expand", "-- n1: keeps-verifier", "tests/architecture/public-debate-result-0278-contract.test.ts"]) {
+    for (const needle of ["(0281, below) the one hundred and sixty-ninth", "## The result on a public page (0281)", "`loadForward0281`",
+      "MIGRATION_FORWARD0281_", "-- n1: expand", "-- n1: keeps-verifier", "tests/architecture/public-debate-result-0281-contract.test.ts"]) {
       expect(readme, needle).toContain(needle);
     }
     // Its database tests run on every pull request.
     const onEveryChange = read("tests/ci-integration-auth.txt").split("\n");
-    for (const file of ["public-debate-result-0278", "s8-publication-database"]) expect(onEveryChange, file).toContain(`tests/integration/${file}.test.ts`);
+    for (const file of ["public-debate-result-0281", "s8-publication-database"]) expect(onEveryChange, file).toContain(`tests/integration/${file}.test.ts`);
   });
 });

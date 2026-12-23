@@ -22,7 +22,7 @@ import { WEB_CONTRACT_LIMITS } from "./web.js";
  *    and drawn nowhere yet: what a page should say of it is not decided.
  *
  * An open item's text and a set-aside item's name hold a whole notebook entry, and the two lists as many of them as there are, so neither
- * has an upper limit: what is bounded is the size of the whole as it is stored (packages/db, 0277).
+ * has an upper limit: what is bounded is the size of the whole as it is stored (packages/db, 0280).
  */
 export const END_GAME_LIMITS = Object.freeze({
   titleMaxChars: 160,

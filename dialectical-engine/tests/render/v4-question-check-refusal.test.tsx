@@ -458,14 +458,19 @@ describe("a dig the question check refuses gets a plain sentence, no pop-up, unl
     expect(JSON.stringify(outcome)).not.toMatch(/coordinator/u);
   });
 
+  it("a dig past the one that may wait in line: that reason, whatever the room read says a moment later", async () => {
+    expect(await dig(new ContractHttpError("MALFORMED_REQUEST", 422, "ASK_ALREADY_WAITING", "ASK_ALREADY_WAITING")))
+      .toMatchObject({ kind: "REFUSED", message: CATALOG["v4.askError.alreadyWaiting"], code: "ALREADY_WAITING" });
+  });
+
   it("a card on the owner's map someone is digging on the public debate: its own plain sentence", async () => {
     expect(await dig(new ContractHttpError("SERVER_FAILURE", 409, "PUBLIC_DIG_CARD_DIGGING", "PUBLIC_DIG_CARD_DIGGING")))
-      .toEqual({ kind: "REFUSED", message: CATALOG["v4.nest.publicCardDigging"], pageChanged: { cause: null } });
+      .toEqual({ kind: "REFUSED", message: CATALOG["v4.nest.publicCardDigging"], pageChanged: { cause: null }, cardTaken: "DIGGING" });
   });
 
   it("a card on the owner's map already dug on the public debate: its own plain sentence, pointing to the public page's path", async () => {
     expect(await dig(new ContractHttpError("SERVER_FAILURE", 409, "PUBLIC_DIG_CARD_DUG", "PUBLIC_DIG_CARD_DUG")))
-      .toEqual({ kind: "REFUSED", message: CATALOG["v4.nest.publicCardDug"], pageChanged: { cause: null } });
+      .toEqual({ kind: "REFUSED", message: CATALOG["v4.nest.publicCardDug"], pageChanged: { cause: null }, cardTaken: "DUG" });
   });
 
   it("a server that names the cause: the real reason on the owner's map, and the map is told that it is out of date", async () => {

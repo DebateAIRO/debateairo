@@ -70,6 +70,8 @@ const NOT_ANSWERED_BY_DEFAULT: Readonly<Record<string, string>> = Object.freeze(
   "story.checker.v1": "retired: a run asks v3 or v4", "story.checker.v2": "retired: a run asks v3 or v4",
   "synthesis.content-check.v1": "the API's own check on its own configured judge; the practice does not run it",
   "publication.content-check.v1": "the API's own check on its own configured judge; the practice does not run it",
+  "publication.debate-clean.v1": "the cleaned version of a refused debate, beside the publication check; the practice does not run it",
+  "publication.debate-clean-check.v1": "the cleaned version of a refused debate, beside the publication check; the practice does not run it",
   "support.chat-answer.v1": "the support chat is not part of a debate", "support.chat-answer.v2": "the support chat is not part of a debate",
   "support.chat-answer.v3": "the support chat is not part of a debate", "support.case-summary.v1": "the support chat is not part of a debate",
   "support.case-summary.v2": "the support chat is not part of a debate", "support.no-source-judgement.v1": "the support chat is not part of a debate",

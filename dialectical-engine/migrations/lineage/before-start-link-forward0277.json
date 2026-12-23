@@ -1,5 +1,5 @@
 {
-  "version": "path-result-forward0277-v1",
+  "version": "before-start-link-forward0277-v1",
   "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
   "previous": {
     "name": "0276_live_marks.sql",
@@ -7,8 +7,8 @@
     "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
   },
   "migration": {
-    "name": "0277_path_result.sql",
-    "sha256": "da5e1581fc4ab4fe926f2e1da77822e1d0e8d7037fda6de6501782a51e4d18d6"
+    "name": "0277_before_start_link.sql",
+    "sha256": "93ffec3a13abc59a929d1b39c74feb4e4b7d08ba3dc8973f46df3faa617f30c2"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

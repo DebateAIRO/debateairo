@@ -201,7 +201,7 @@ export type InvestigationCloseSettings = Readonly<{
   /**
    * The end game, stage 1, and the way back (final review C-I1): the end game a private report's answer was told of, as it was then, frozen
    * with the version (a later dig's never changes it). It is never part of the report's content, which the release before reads strictly: it
-   * is sealed here under the ROOT's key for its own part (0277's "report:<report id>"), and `reports.record` writes it in the report's own
+   * is sealed here under the ROOT's key for its own part (0280's "report:<report id>"), and `reports.record` writes it in the report's own
    * statement. Absent: none is kept.
    */
   sealEndGame?: (rootRunId: string, reportId: string, endGame: EndGame) => Promise<WebSealed>;

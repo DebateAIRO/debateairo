@@ -4,7 +4,7 @@ import { END_GAME_LIMITS, EndGameSourceSchema, wholeText } from "./end-game.js";
 /**
  * THE NOTEBOOK (design 2026-12-22, part 4): everything a debate found, as numbered entries with a status, built by code from what the run
  * stored, with no AI call. The end game (./end-game.ts) is written and checked from it. It is never cut and never shortened: an entry's
- * text has no upper limit (the size of the whole is checked where it is stored, packages/db, 0277), and the length below, on a path's title
+ * text has no upper limit (the size of the whole is checked where it is stored, packages/db, 0280), and the length below, on a path's title
  * and a reason, is a guard against a runaway. It is stored with the answer version it produced and never shown.
  *
  *  - `entries`: `ref` is N1, N2, …, each used once; `path_id` and `path` name the path it comes from (its title), null when none; `attack`

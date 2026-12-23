@@ -400,7 +400,7 @@ describe(`the release that must stay a way back (${WAY_BACK_RELEASE}) reads ever
     expect(issuesOf(wayBackSnapshot(stored))).toEqual([]);
   });
 
-  // Task 13 (migration 0278): the end game and the paths' settled lines are checked with the body but never stored in the first copy; they go
+  // Task 13 (migration 0281): the end game and the paths' settled lines are checked with the body but never stored in the first copy; they go
   // beside it, and that release reads the plain text it always read.
   it("the first snapshot of a debate whose answer is an end game: stored without it, the same bytes as without its structure, spread whole it parses", async () => {
     const game = publicEndGame({ harm: true });
