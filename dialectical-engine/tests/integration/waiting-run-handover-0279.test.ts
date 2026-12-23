@@ -5,7 +5,8 @@
 // run is compared before and after, so whatever is stored about a dig (its link, its picks, its place on a public debate or on a private copy,
 // the copy of the page its AIs read, the small charges made before it started, its email tick) is proven to be there untouched. Also: the
 // upload undone before the start and after it; two processes at once; a choice or the dig's AIs gone; a public debate hidden or taken back
-// while the dig waited; who may call what. People, debates and digs are made up; no AI is asked anything.
+// while the dig waited; what an open page is told of a start and of a closed dig (0276's marks); who may call what. People, debates and
+// digs are made up; no AI is asked anything.
 import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -27,6 +28,7 @@ import {
 import { debateShapePolicyStartValues, debateShapeStartStepStartValues, parseDebateShapePolicy } from "@debateai/register";
 import { DEBATE_ROLES } from "@debateai/kernel";
 import { PostgresAskAdmissionGate } from "../../apps/api/src/release-state.js";
+import { PostgresLiveMarksRepository } from "../../apps/api/src/live/marks.js";
 import { postgresRunnerRetirementStore } from "../../apps/runner/src/runner-retirement.js";
 import { PostgresHeldCopyRepository } from "../../packages/db/src/held-copy.js";
 import { fixtureDiscoveredPanel, fixtureStructuralCeiling } from "../support/discoveredPanel.js";
@@ -673,6 +675,73 @@ describe("0279: work that waits through an upload starts in the new release on t
     minuteLater();
     await expect(api(OLD).wakeWaitingRuns()).resolves.toMatchObject({ started: 0 });
     expect(await jobs(run)).toEqual([{ state: "FAILED", terminal_reason: "RUN_SETUP_FAILED:PUBLIC_DIG_UNDER_REVIEW" }]);
+  }, 300_000);
+});
+
+/** What an open page of a run's person is told by (0276): their list, the run's own page, for a private dig its first debate's page; and the public debate's page. */
+async function marksOf(who: StoryEncryptedOwner, run: string, page?: Debate) {
+  const reader = new PostgresLiveMarksRepository(pools.system);
+  const first = (await database.pool.query<{ run_id: string }>(`SELECT other.run_id FROM identity.investigation_member AS mine JOIN identity.investigation_member AS other
+    USING (investigation_id) WHERE mine.run_id=$1 AND other.run_id<>$1`, [run])).rows.map((row) => row.run_id);
+  return {
+    list: (await reader.ownMarks([who.ownerRef])).get(who.ownerRef),
+    own: (await reader.debateMarks([run, ...first].map((runId) => ({ ownerRef: who.ownerRef, runId })))).map((mark) => mark.mark),
+    public: page === undefined ? [] : (await reader.publicMarks([page.ref])).map((mark) => `${mark.state} ${mark.mark}`)
+  };
+}
+
+describe("0279: what an open page is told of it", () => {
+  it.each([["in the release that admitted it", false], ["in the new release", true]] as const)(
+    "a start %s: its person's list and every page of theirs that shows the work, never the public debate's page; an upload alone tells nobody", async (_, upload) => {
+      const [ana, bo, cy, di, ed] = [await account(), await account(), await account(), await account(), await account()];
+      const debate = await publishedDebate(ana);
+      const work = [{ who: bo, run: await publicDig(OLD, bo, debate), pages: 1 }, { who: cy, run: await privateDig(OLD, cy), pages: 2 },
+        { who: di, run: await copyDig(OLD, di, debate), pages: 1 }, { who: ed, run: await pressed(OLD, ed), pages: 1 }];
+      const look = () => Promise.all(work.map(({ who, run }) => marksOf(who, run, debate)));
+      const waiting = await look();
+      for (const [index, { pages }] of work.entries()) expect([waiting[index]!.own.length, waiting[index]!.public.length]).toEqual([pages, 1]);
+      const release = upload ? NEW : OLD;
+      if (upload) {
+        await switchTo(NEW, OLD);
+        // Asked again in the new release while the month is still spent: it waits for the same thing, and reads the same.
+        minuteLater();
+        await expect(api(NEW).wakeWaitingRuns()).resolves.toMatchObject({ started: 0, failed: 0 });
+        expect(await look()).toEqual(waiting);
+      }
+      monthSpent = false;
+      minuteLater();
+      await expect(api(release).wakeWaitingRuns()).resolves.toMatchObject({ started: 4, failed: 0 });
+      const started = await look();
+      for (const [index, { run }] of work.entries()) {
+        expect(await releaseNow(run)).toBe(release);
+        expect(started[index]!.list).not.toBe(waiting[index]!.list);
+        for (const [page, mark] of started[index]!.own.entries()) expect(mark).not.toBe(waiting[index]!.own[page]);
+        expect(started[index]!.public).toEqual(waiting[index]!.public);
+      }
+    }, 300_000);
+
+  it("a waiting dig closed because its AIs are gone: its person's list and both pages", async () => {
+    const bo = await account();
+    const run = await privateDig(OLD, bo);
+    await switchTo(NEW, OLD);
+    await seeded([["UPDATE core.run SET discovered_panel=(SELECT jsonb_agg(m || jsonb_build_object('model_id', 'gone:' || (m->>'model_id'))) FROM jsonb_array_elements(discovered_panel) m) WHERE run_id=$1", [run]]]);
+    const waiting = await marksOf(bo, run);
+    monthSpent = false;
+    minuteLater();
+    await expect(api(NEW).wakeWaitingRuns()).resolves.toMatchObject({ started: 0, failed: 1 });
+    const closed = await marksOf(bo, run);
+    expect(closed.list).not.toBe(waiting.list);
+    expect(closed.own).toHaveLength(2);
+    for (const [page, mark] of closed.own.entries()) expect(mark).not.toBe(waiting.own[page]);
+  }, 300_000);
+
+  it("the hop alone moves nothing: no page shows which release a debate is in, so only the start is told", async () => {
+    const bo = await account();
+    const run = await privateDig(OLD, bo);
+    await switchTo(NEW, OLD);
+    const waiting = await marksOf(bo, run);
+    expect(await one<string>("SELECT identity.record_run_handover($1,$2,17) AS value", [run, NEW])).toBe("MOVED");
+    expect(await marksOf(bo, run)).toEqual(waiting);
   }, 300_000);
 });
 
