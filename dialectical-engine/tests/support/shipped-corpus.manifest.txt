@@ -538,6 +538,7 @@ apps/runner/src/public-dig-sources.ts
 apps/runner/src/public-tree-sources.ts
 apps/runner/src/recorded-codes.ts
 apps/runner/src/refused-prompt.ts
+apps/runner/src/returning-companies.ts
 apps/runner/src/rotate-kek-cli.ts
 apps/runner/src/rotate-kek.ts
 apps/runner/src/run-debate-members.ts

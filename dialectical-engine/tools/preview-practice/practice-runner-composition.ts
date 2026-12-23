@@ -103,6 +103,7 @@ import { createOwnCompanyChecks } from "../../apps/runner/src/own-company-checks
 import { composePathRewrite, PATH_REWRITE_WRITER_MODEL } from "../../apps/runner/src/path-rewrite-composition.js";
 import { composeInvestigationClose } from "../../apps/runner/src/investigation-close-sources.js";
 import { runSeatedModelsOf } from "../../apps/runner/src/final-step-backups.js";
+import { composeReturningCompanies } from "../../apps/runner/src/returning-companies.js";
 import { targetCountsTokens, targetTokenCounter } from "../../apps/runner/src/token-line.js";
 import {
   createRunFinalWriterTerms, createRunnerSettingsCache, createRunSettingsVersions, finalWriterTermsResolver, loadRunnerVersionSettings,
@@ -391,6 +392,10 @@ export async function composePracticeRunner(input: Readonly<{
     members: [providerTopology.primary, ...(providerTopology.critique === undefined ? [] : [providerTopology.critique]), ...providerTopology.additionalMakers],
     priceOf: (providerRef) => closingPrices.get(providerRef) ?? null,
     settingsVersionOf: pieceSettingsVersionOf, seatedModelsOf: runSeatedModels, log: storyLog });
+  // As main.ts: whether a company missing at the Start of a one-company debate can be reached again (the practice never retires).
+  const returningCompanies = composeReturningCompanies({
+    pool, targets: providerTargets, previewGate, seatedModelsOf: runSeatedModels, scheduler: runnerCallScheduler, fetch: previewFetch
+  });
   function observeClaimTarget(target: (typeof providerTargets)[number]) {
     return observeClaimTimeTarget({
       preview: true,
@@ -466,6 +471,8 @@ export async function composePracticeRunner(input: Readonly<{
     // composes it on the preview: each maker's own attempt allowance, a busy member or a halted gate sitting out the
     // rest of the run, and the answer and story roles moving on from it. The practice is always the preview.
     runResilience: previewRunResilience(previewGate)!,
+    // As main.ts: a one-company debate notices when a missing company can be reached again.
+    ...({ returningCompanies }),
     answerRoleFallbackCovered: ({ roleRef, panel }: Readonly<{ roleRef: string; panel: readonly Readonly<{ provider_ref: string; model_id: string }>[] }>) =>
       previewSealedRoleFallbackCovered(roleRef, panel),
     // Parallel AI calls (spec 2026-10-12 §3.2, §3.6), as main.ts: the one scheduler's lane per debate, each ref's
