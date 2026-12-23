@@ -99,6 +99,39 @@ describe("the press", () => {
     expect(await world.repository().press(world.pressed(ana, read, grant.hash), 200)).toBe("KEPT");
   }, 120_000);
 
+  it("the calls made before Start: a person's own Delete gives none back, at the press or after it; what we gave back when we stopped a debate stays given back", async () => {
+    const givenBack = async (run: string) => (await world.database.pool.query<{ until: string | null }>(
+      "SELECT core.before_start_given_back_until($1,true)::text AS until", [run])).rows[0]!.until;
+    const running = await world.debate("Should the pool stay open?", ana);
+    await world.job(running, "CLAIMED");
+    const waiting = await world.waiting("Should the pool be heated?", ana);
+    const stopped = await world.debate("Should the pool be covered?", ana);
+    await world.job(stopped, "FAILED", "RUN_SETUP_FAILED:MADE_UP");
+    const before = [await givenBack(running), await givenBack(waiting), await givenBack(stopped)];
+    expect(before[2]).toBe("infinity");
+    expect(before.slice(0, 2)).not.toContain("infinity");
+    const free = await world.holdContent(running);
+    for (const run of [running, waiting, stopped]) expect(await world.press(ana, run)).toBe("KEPT");
+    expect(await world.stateOf(running)).toBe("LEAVING");
+    const pressed = [await givenBack(running), await givenBack(waiting), await givenBack(stopped)];
+    expect(pressed.slice(0, 2)).not.toContain("infinity");
+    expect(pressed[2]).toBe("infinity");
+    await free();
+    for (const run of [running, waiting, stopped]) expect(await world.coordinator().pass(run, SOURCE)).toBe("DONE");
+    expect([await givenBack(running), await givenBack(waiting), await givenBack(stopped)]).toEqual(["-infinity", "-infinity", "infinity"]);
+  }, 120_000);
+
+  it("a waiting debate the newer release would start: after the Delete it is not waiting, moved to no release and not started", async () => {
+    const run = await world.waiting("Should the ferry carry bicycles?", ana);
+    const start = async () => (await own(ana, () => world.pools.runtime.query<{ outcome: string }>(
+      "SELECT identity.start_waiting_run_in_release($1,now(),$2,1) AS outcome", [run, "r1-000000000000"]))).rows[0]!.outcome;
+    // While it waits, only the made-up release stands in the way.
+    expect(await start()).toBe("NOT_CURRENT");
+    expect(await world.press(ana, run)).toBe("KEPT");
+    expect(await start()).toBe("NOT_WAITING");
+    expect((await world.database.pool.query("SELECT 1 FROM core.run_wait_start WHERE run_id=$1", [run])).rowCount).toBe(0);
+  }, 120_000);
+
   it("a failed debate that could be continued: gone, its own reason kept, and Continue refused", async () => {
     const run = await world.debate("Should the bridge be tolled?", ana);
     await world.job(run, "FAILED", "PROVIDER_UNAVAILABLE");

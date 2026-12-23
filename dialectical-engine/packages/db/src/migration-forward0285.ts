@@ -16,7 +16,7 @@ const NAME = "0285_debate_deletion_request.sql";
 const VERSION = "debate-deletion-request-forward0285-v1";
 const MANIFEST_PATH = "lineage/debate-deletion-request-forward0285.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
-const PREVIOUS = "0276_live_marks.sql";
+const PREVIOUS = "0279_waiting_run_handover.sql";
 /** The twenty functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
   "debate_deletion.press(uuid,uuid,uuid,uuid,text,integer)",

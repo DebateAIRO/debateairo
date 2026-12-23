@@ -764,6 +764,16 @@ button.mp-pOpenB:focus-visible{outline-offset:4px}
 .mp-sStill{display:none}
 /* an older toast on a phone: one line, its words and its Undo */
 .mp-sFolded .mp-sToastText{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;line-clamp:1;overflow:hidden}
+/* what became of several digs of one press: never taller than the window (less the foot it stands on, the run bar's room and a
+   little page above). Past that its words scroll inside, and Close stays beside them */
+.toast.mp-sPress{max-height:min(70vh,calc(100vh - 48px - var(--run-dock-room,0px)));max-height:min(70dvh,calc(100dvh - 48px - var(--run-dock-room,0px)))}
+.mp-sPress > .row{min-height:0;align-items:stretch}
+.mp-sPress > .row > button{align-self:flex-start}
+.mp-sPress .row > .mp-sToastText{display:flex;min-height:0}
+.mp-sPressText{flex:1 1 0;min-width:0;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+.mp-sPressText > *{flex:none}
+/* its buttons are taller than their line (a 44px touch height): without this the words would seem to scroll by those 12px */
+.mp-sPressText .m4OneCompany{padding-bottom:12px}
 .mp-sNotes{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0;max-width:100%}
 .mp-sNotesItem{display:flex;flex-direction:column;min-width:0;max-width:100%}
 .mp-sMore{border:0;font-size:.875rem;font-weight:600;cursor:pointer}
