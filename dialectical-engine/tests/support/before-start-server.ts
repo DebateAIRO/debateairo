@@ -9,6 +9,7 @@ import { request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import { buildApi, type AdmissionView, type AskApplication } from "@debateai/api";
 import type { AskClarifyChargeEntry, PreStartChargeEntry } from "@debateai/budget";
+import type { FundingBasis } from "@debateai/kernel";
 import type { StartListsEvent } from "@debateai/contract";
 import { MemorySavedQuestionKeyStore, generateDek } from "../../packages/crypto/src/index.js";
 import type { MapCallOutcome, MapCallRequest } from "@debateai/map";
@@ -105,6 +106,8 @@ export async function beforeStartServer(options: Readonly<{
   /** The money, where a test looks at it: what each paid call records, the giving at Start, and the application that takes the Start. */
   money?: Readonly<{
     record: (entry: AskClarifyChargeEntry | PreStartChargeEntry) => Promise<void>; beforeStart?: BeforeStartLinks; application?: Partial<AskApplication>;
+    /** The clarifying call's reservation, made on the person's request before the call. */
+    reserve?: Parameters<typeof createAskClarify>[0]["reserve"];
   }>;
   from?: Readonly<{ maria: TestHttpIdentity; store: FakeSavedQuestionStore; keys: MemorySavedQuestionKeyStore; key: ReturnType<typeof newStartStepKey> }>;
 }> = {}) {
@@ -180,7 +183,7 @@ export async function beforeStartServer(options: Readonly<{
       return JSON.stringify({ questions: [{ text: CLARIFY_WHEN, answers: ["Up to 2030", "Up to 2050"] }],
         purpose: { text: "What do you want the answer for?", answers: ["To vote on it", "To write to the council"] } });
     },
-    reserve: async () => undefined, record, ...making, clock: () => new Date(), report: () => undefined, sealed: [] });
+    reserve: money?.reserve ?? (async () => undefined), record, ...making, clock: () => new Date(), report: () => undefined, sealed: [] });
   let clarifying = freshClarify();
   const askClarify: ReturnType<typeof freshClarify> = { read: (...given) => clarifying.read(...given), joined: (...given) => clarifying.joined!(...given) };
   const store = options.from?.store ?? new FakeSavedQuestionStore(() => new Date());
@@ -195,7 +198,7 @@ export async function beforeStartServer(options: Readonly<{
     return load(id, identity);
   };
   /** What the account's settings answer now. */
-  const account = { consents: true, room: true };
+  const account: { consents: boolean; room: boolean; funding: FundingBasis | null } = { consents: true, room: true, funding: null };
   /** The active accounts, by their owner_ref. */
   const owners = new Map(identities.map(({ authenticated }) => [authenticated.ownerRef, authenticated.userId]));
   const reports: string[] = [];
@@ -206,7 +209,7 @@ export async function beforeStartServer(options: Readonly<{
   const api = buildApi({
     application: { readRunAnswer: async () => null, ...money?.application } as unknown as AskApplication,
     sessions: { ...testSessionApplication(identities), readSensitiveDataConsent: async () => account.consents ? "given" as const : "withdrawn" as const },
-    askRoom: { readPersonPool: async () => ({ empty: !account.room, funding: null }) },
+    askRoom: { readPersonPool: async () => ({ empty: !account.room, funding: account.funding }) },
     questionCheck: { check: async () => ({ outcome: "PASS" as const }) }, ...(money?.beforeStart === undefined ? {} : { beforeStart: money.beforeStart }),
     allowedOrigin: TEST_APP_ORIGIN, startStep: step, startStepKey: key, admissionView: async () => view, savedQuestions, askClarify,
     activeAccountOf: async (ownerRef: string) => owners.get(ownerRef) ?? null, startGates: createStartGates(gates.ports, options.gatePause ?? (async () => undefined)),

@@ -286,6 +286,8 @@ function apiOver(input: Readonly<{ plan: Plan; view?: "ON" | "OFF"; billing?: fa
   const calls: unknown[][] = [];
   const submitted: unknown[][] = [];
   const stored: string[] = [];
+  /** What each accepted Start takes of the calls made before it. */
+  const named: (readonly string[])[] = [];
   const recordFreeNotice = vi.fn(async () => "RECORDED");
   // The judge stand-in: flags FLAGGED only when it is given the subject (an ask whose text will be public), as a real judge could only
   // name a subject it was given.
@@ -320,7 +322,9 @@ function apiOver(input: Readonly<{ plan: Plan; view?: "ON" | "OFF"; billing?: fa
   });
   const api = buildApi({
     application, sessions: { ...testSessionApplication([IDENTITY]), readSensitiveDataConsent: async () => "given" as const },
-    allowedOrigin: TEST_APP_ORIGIN, startStepKey: KEY, ...(input.billing === false ? {} : { askBilling: billing }), questionCheck,
+    allowedOrigin: TEST_APP_ORIGIN, startStepKey: KEY,
+    beforeStart: { started: async ({ tryRefs }: { tryRefs: readonly string[] }) => { named.push(tryRefs); }, making: () => async () => undefined },
+    ...(input.billing === false ? {} : { askBilling: billing }), questionCheck,
     ...(carryOn === undefined ? {} : { carryOn: carryOnMarks(carryOn) }),
     admissionView: async () => viewOf(input.view === "OFF" ? debateShapePolicyStartValues() : POLICY_ON),
     savedQuestions: { remove: async () => { stored.push("savedQuestionRemoved"); return "REMOVED"; } } as never,
@@ -340,7 +344,7 @@ function apiOver(input: Readonly<{ plan: Plan; view?: "ON" | "OFF"; billing?: fa
     }
   } as never);
   const post = (payload: AskRequest) => api.inject({ method: "POST", url: "/v1/asks", headers: HEADERS, payload });
-  return { api, post, calls, submitted, stored, recordFreeNotice };
+  return { api, post, calls, submitted, stored, named, recordFreeNotice };
 }
 
 afterEach(() => { vi.restoreAllMocks(); });
@@ -818,6 +822,13 @@ describe("the carry-on to the report: a dig the server starts by itself on the p
     expect(h.calls[0]).toHaveLength(1);
     expect(String(h.calls[0]![0])).toContain(FLAGGED);
     expect(h.submitted).toHaveLength(1);
+    await h.api.close();
+  });
+
+  it("takes no call before Start: what the person's open dig box asked for on the same debate stays that box's", async () => {
+    const h = apiOver({ plan: "FREE", carryOn: { rootRunId: OWN_PUBLIC_RUN, suggestion: "Is the pier used in winter?" } });
+    expect((await h.api.carryOnTick()).digs).toBe(1);
+    expect(h.named).toEqual([[]]);
     await h.api.close();
   });
 });

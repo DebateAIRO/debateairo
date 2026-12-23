@@ -1,0 +1,435 @@
+// tests/integration/before-start-switch-database.test.ts
+// What a person's calls before Start take from their quota, from the press to the figure: the site's own routes, its own clarifying port and
+// start step, its own writers and its own giving at Start, on the API's production logins over real PostgreSQL. Only the AIs' answers and the
+// debate itself are stood in: what becomes of a debate is written as the code that ends it leaves it. Two questions are put to random
+// histories: is each paid call charged once and given back at most once, and can a give-back ever raise a month that has ended. Then the two
+// forms of the one setting (packages/budget/src/before-start-rule.ts), and the release before running beside this one. Data is made up.
+import { createHash, randomUUID } from "node:crypto";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import {
+  PostgresModelSpendStore, linkBeforeStartCalls, preStartSpendRef, readRunQuotaUsed, recordAskClarifyCharge, recordPreStartCharge, reserveAskClarifyCharge,
+  type AskClarifyChargeEntry, type BeforeStartRule, type PreStartChargeEntry
+} from "@debateai/budget";
+import type { AskRequest } from "@debateai/contract";
+import { crossAccountPool, migrate, type Pool } from "@debateai/db";
+import { ASK_CLARIFY_SPEND_REF } from "../../apps/api/src/ask-clarify.js";
+import { createBeforeStartLinks, startFailedWithRun, type BeforeStartLinks } from "../../apps/api/src/start-step/before-start.js";
+import { beforeStartServer, type BeforeStartServer } from "../support/before-start-server.js";
+import { TEST_APP_ORIGIN, persistLiveSession, testHttpIdentity, type TestHttpIdentity } from "../support/httpSession.js";
+import { AS_THE_RELEASE_BEFORE, linkPreStartTry } from "../support/release-before-link.js";
+import { apiTestPools, runnerPoolOrSuperuser, type ApiTestPools } from "../support/rls-logins.js";
+import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
+
+let database: TestDatabase;
+let pools: ApiTestPools;
+/** The runner's login, which reads a person's windows for their debates. */
+let runner: Pool;
+let server: BeforeStartServer | null = null;
+const giving: string[] = [];
+
+const DAY = 86_400_000;
+const OURS = "RUNNER_EXECUTION_FAILED:PROVIDER_PAGE_TEXT_UNPLACED";
+const CANCELLED = "RUN_SETUP_FAILED:CANCELLED_BY_PERSON";
+const SET_ASIDE = "RUN_SET_ASIDE:BACKSTOP";
+const SETUP = "RUN_SETUP_FAILED:DISPATCH";
+type Grant = Readonly<{ kind: "INTERNAL"; grantId: string; grantEventId: string }>;
+type Person = Readonly<{ identity: TestHttpIdentity; ownerRef: string; grant: Grant }>;
+type Row = Readonly<{ charge_id: string; lists: boolean; micros: number; team: boolean }>;
+
+/** Rows other parts of the product write, written with their checks set aside for them alone. */
+async function seeded(...statements: ReadonlyArray<readonly [string, readonly unknown[]]>): Promise<void> {
+  const seed = await database.pool.connect();
+  try {
+    await seed.query("BEGIN");
+    await seed.query("SET LOCAL session_replication_role = 'replica'");
+    for (const [sql, values] of statements) await seed.query(sql, [...values]);
+    await seed.query("COMMIT");
+  } catch (error) { await seed.query("ROLLBACK"); throw error; } finally { seed.release(); }
+}
+/** A signed-in person with a team grant of their own running beside their plan; which of the two pays is the account's setting. */
+async function person(): Promise<Person> {
+  const identity = testHttpIdentity(`before-start-switch-${randomUUID()}`);
+  const { userId, ownerRef } = identity.authenticated;
+  await database.pool.query(`INSERT INTO identity."user" (user_id,email_blind_index,email_ciphertext,recovery_email_ciphertext,password_hash,pseudonym,owner_ref,state,adult_affirmed_at)
+    VALUES ($1,$2,'{}','{}','fixture-password',$3,$4,'active',now())`, [userId, createHash("sha256").update(userId).digest(), `switch-${userId}`, ownerRef]);
+  await persistLiveSession(database.pool, identity);
+  const grant: Grant = Object.freeze({ kind: "INTERNAL", grantId: randomUUID(), grantEventId: randomUUID() });
+  await seeded([`INSERT INTO billing.internal_grant (grant_id,owner_ref,configured_event_id,revision,amount_micros,day_micros,week_micros,starts_at,expires_at,
+      funding_approval_ref,policy_register_version)
+    VALUES ($1,$2,$3,1,1100000000,1100000000,1100000000,clock_timestamp()-interval '1 day',clock_timestamp()+interval '1 day','fixture',1)`, [grant.grantId, ownerRef, grant.grantEventId]],
+  ["INSERT INTO billing.internal_grant_event (event_id,grant_id,event_type,operation_id,revision) VALUES ($1,$2,'CONFIGURED',$3,1)", [grant.grantEventId, grant.grantId, randomUUID()]]);
+  return Object.freeze({ identity, ownerRef, grant });
+}
+
+/** The money as apps/api/src/main.ts wires it, on the same logins. */
+const links = (): BeforeStartLinks => createBeforeStartLinks({ give: (input) => linkBeforeStartCalls(pools.runtime, input),
+  giveLate: (input) => linkBeforeStartCalls(crossAccountPool(pools.runtime, "X32"), input), report: (line) => { giving.push(line.event); } });
+const record = (entry: AskClarifyChargeEntry | PreStartChargeEntry): Promise<void> => "kind" in entry
+  ? recordPreStartCharge(pools.runtime, entry) : recordAskClarifyCharge(crossAccountPool(pools.runtime, "X32"), entry);
+
+/** The site for one person, and what the next Start's setup does. */
+async function site(who: Person) {
+  let inForce = links();
+  /** The debates the next Starts make, their rows written before the press: no fixture writes inside a request. */
+  const coming: Readonly<{ run: string; fails: boolean }>[] = [];
+  const made = async (fails: boolean): Promise<string> => {
+    const run = randomUUID();
+    await seeded(["INSERT INTO core.run_ownership_event (run_id,owner_ref,at_seq) VALUES ($1,$2,ledger.allocate_sequence())", [run, who.ownerRef]]);
+    if (fails) await become(await job(run), "FAILED", SETUP);
+    coming.push({ run, fails });
+    return run;
+  };
+  const here = await beforeStartServer({ identities: [who.identity], money: {
+    record, reserve: (entry) => reserveAskClarifyCharge(pools.runtime, entry),
+    // The process in force, so that `restarted` forgets the book of Starts as a real one does.
+    beforeStart: { started: (input) => inForce.started(input), making: (tryRef) => inForce.making(tryRef) },
+    application: { submit: async (_ask, _session, principal) => {
+      expect(principal).toMatchObject({ ownerRef: who.ownerRef });
+      const { run, fails } = coming.shift()!;
+      if (fails) throw startFailedWithRun(new Error("the work queue is down"), run);
+      return { run_ref: run, status: "QUEUED" as const };
+    } }
+  } });
+  server = here;
+  const fetchHere = here.fetchAs(who.identity);
+  const post = async (path: string, body: unknown): Promise<Response> => fetchHere(`http://127.0.0.1${path}`, { method: "POST",
+    headers: { "content-type": "application/json", origin: TEST_APP_ORIGIN }, body: JSON.stringify(body) });
+  const clarify = async (line: string, id?: string): Promise<void> => {
+    const answer = await post("/v1/asks/clarify", { question_line: line, ...(id === undefined ? {} : { before_start_id: id }) });
+    expect([answer.status, (await answer.json() as { source: string }).source]).toEqual([200, "AI"]);
+  };
+  /** The lists as the page reads them; what its Start sends back of them. */
+  const lists = async (line: string, id?: string): Promise<string> => {
+    const answer = await post("/v1/asks/paths/lists", { question_line: line, reading_level: "plain", site_language: "en", ...(id === undefined ? {} : { before_start_id: id }) });
+    expect(answer.status).toBe(200);
+    const ref = /"check_ref":"([^"]+)"/u.exec(await answer.text())?.[1];
+    expect(ref).toBeDefined();
+    return ref!;
+  };
+  const askOf = (line: string, id?: string, check?: string): AskRequest => ({ question_line: line, risk_tier: "casual", tier_source: "ASKER", tier_provenance_ref: "asker:switch",
+    composition_budget_tier: "low", depth_params: { depth: 1 }, decision_scope: "the switch", as_of: "2026-12-23T00:00:00.000Z", steering_presets: [], plan_tier: "premium",
+    steering_annotations: [], ...(check === undefined ? {} : { start_check: { ref: check } }), ...(id === undefined ? {} : { before_start_id: id }) }) as AskRequest;
+  /** Start pressed: the debate it made (one whose setup failed answers the page with an error). */
+  const start = async (line: string, id?: string, check?: string, fails = false): Promise<string> => {
+    const run = await made(fails);
+    const answer = await post("/v1/asks", askOf(line, id, check));
+    if (fails) expect(answer.status).toBeGreaterThanOrEqual(500); else expect(answer.status).toBe(202);
+    return run;
+  };
+  return { here, post, clarify, lists, askOf, made, start, uploaded: (): void => { here.restarted(); inForce = links(); } };
+}
+afterEach(async () => { await server?.close(); server = null; });
+
+// ---- What becomes of a debate, as the code that ends it leaves it ----------------------------------------------------------------------------
+async function job(runId: string): Promise<string> {
+  const id = randomUUID();
+  await seeded([`INSERT INTO core.work_item (work_item_id,run_id,battery_row_id,node_set,command_key,state,claimed_by,claim_deadline,created_at_seq)
+    VALUES ($1,$2,'Q1','[]'::jsonb,$3,'CLAIMED','runner:switch',clock_timestamp()+interval '5 minutes',ledger.allocate_sequence())`, [id, runId, `switch:${randomUUID()}`]]);
+  return id;
+}
+const become = (item: string, state: "FAILED" | "DONE" | "CLAIMED", reason: string | null = null) => seeded([`UPDATE core.work_item SET state=$2, terminal_reason=$3,
+  claimed_by=CASE WHEN $2='CLAIMED' THEN 'runner:switch' END, claim_deadline=CASE WHEN $2='CLAIMED' THEN clock_timestamp()+interval '5 minutes' END,
+  failed_at=CASE WHEN $2='FAILED' THEN clock_timestamp() ELSE failed_at END WHERE work_item_id=$1`, [item, state, reason]]);
+const waive = (runId: string, reason: string) => seeded(["INSERT INTO ledger.model_spend_waiver (run_id,reason) VALUES ($1,$2) ON CONFLICT (run_id) DO NOTHING", [runId, reason]]);
+/** Ended for good by the site, a year on. */
+const ends = async (runId: string): Promise<void> => { await waive(runId, "RUN_ENDED"); await seeded(["INSERT INTO ledger.run_end_waiver (run_id) VALUES ($1)", [runId]]); };
+const stoppedForGood = async (runId: string): Promise<void> => become(await job(runId), "FAILED", SETUP);
+
+// ---- What the site says was used -------------------------------------------------------------------------------------------------------------
+const store = (rule?: BeforeStartRule): PostgresModelSpendStore => rule === undefined ? new PostgresModelSpendStore(runner) : new PostgresModelSpendStore(runner, rule);
+const windows = (): readonly [Date, Date, Date] => [new Date(Date.now() - 80 * DAY), new Date(Date.now() - 20 * DAY), new Date(Date.now() + 60_000)];
+type Used = Readonly<{ endedMonth: number; thisMonth: number; endedTeam: number; thisTeam: number; grant: number }>;
+async function used(who: Person, rule?: BeforeStartRule): Promise<Used> {
+  const [from, split, to] = windows();
+  const read = store(rule);
+  const own = { endedMonth: await read.readOwnerSpentMicros(who.ownerRef, from, split), thisMonth: await read.readOwnerSpentMicros(who.ownerRef, split, to) };
+  // The month wall and the header read several windows at once; the two ways never differ.
+  expect(await read.readOwnerSpentInRangesMicros(who.ownerRef, [{ from, to: split }, { from: split, to }])).toEqual([own.endedMonth, own.thisMonth]);
+  return { ...own, endedTeam: await read.readOwnerSpentMicros(who.ownerRef, from, split, who.grant), thisTeam: await read.readOwnerSpentMicros(who.ownerRef, split, to, who.grant),
+    grant: await read.readOwnerSpentMicros(who.ownerRef, from, to, who.grant, "PERSON_GRANT") };
+}
+const rows = async (who: Person): Promise<readonly Row[]> => (await database.pool.query<{ charge_id: string; lists: boolean; micros: string; team: boolean }>(
+  `SELECT charge_id, false AS lists, charge_micros::text AS micros, funding_kind='INTERNAL' AS team FROM identity.ask_clarify_charge WHERE owner_ref=$1
+   UNION ALL SELECT charge_id, true, charge_micros::text, funding_kind='INTERNAL' FROM identity.pre_start_charge WHERE owner_ref=$1`, [who.ownerRef]))
+  .rows.map((row) => ({ ...row, micros: Number(row.micros) }));
+/** These calls were made in a month that has ended since. */
+const aged = (ids: readonly string[]) => seeded(
+  ["UPDATE identity.ask_clarify_charge SET recorded_at=recorded_at-interval '40 days' WHERE charge_id=ANY($1::uuid[])", [ids]],
+  ["UPDATE identity.pre_start_charge SET recorded_at=recorded_at-interval '40 days' WHERE charge_id=ANY($1::uuid[])", [ids]]);
+const quota = (who: Person, runId: string, rule?: BeforeStartRule) => readRunQuotaUsed(runner, { ownerRef: who.ownerRef, runId }, ...(rule === undefined ? [] : [rule]) as []);
+const sum = (of: readonly Row[], keep: (row: Row) => boolean = () => true): number => of.filter(keep).reduce((total, row) => total + row.micros, 0);
+const NOTHING: Used = { endedMonth: 0, thisMonth: 0, endedTeam: 0, thisTeam: 0, grant: 0 };
+
+beforeAll(async () => {
+  database = await startTestDatabase();
+  await migrate(database.pool);
+  pools = await apiTestPools(database, import.meta.url);
+  runner = await runnerPoolOrSuperuser(database);
+}, 600_000);
+afterAll(async () => { await database?.stop(); });
+
+describe("a random life of a person's questions, pressed on the site's own routes", () => {
+  const SEED = 20_261_224, HISTORIES = 90;
+  const MOVES = ["clarify", "clarify", "lists", "lists", "start", "start", "start", "start while writing", "setup fails", "setup fails while writing", "upload", "cancel", "stop", "stop",
+    "set aside", "continue", "continue", "finish", "end", "for good", "delete"] as const;
+  type Debate = { run: string; item: string | null; state: "OPEN" | "STOPPED" | "ASIDE" | "CANCELLED" | "OVER"; deleted: boolean };
+  type Question = { line: string; id: string | undefined; check: string | undefined; clarified: boolean; listed: boolean; debate: Debate | null };
+  /** `named`: the call says which question it was made for. `back`: given back, which is for good. */
+  type Call = Row & { ended: boolean; question: Question; named: boolean; debate: Debate | null; back: boolean };
+
+  it(`over ${HISTORIES} histories: each paid call is charged once, given back only for a stop of ours and once, and an ended month never rises`, async () => {
+    let state = SEED;
+    // mulberry32: the same histories on every run.
+    const random = (): number => {
+      state = (state + 0x6d2b79f5) | 0;
+      let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+      mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+      return ((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296;
+    };
+    const pick = <T,>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
+    const seen = new Map<string, number>();
+    let lowered = 0;
+    for (let history = 0; history < HISTORIES; history += 1) {
+      const who = await person();
+      const s = await site(who);
+      const calls: Call[] = [];
+      const log: string[] = [];
+      const questions: Question[] = [];
+      const ask = (): Question => {
+        // A page of the release before says no id with its calls; its Start still brings back the lists' signed check.
+        const made: Question = { line: `Should town ${history} build pier ${questions.length + 1}?`, id: random() < 0.8 ? randomUUID() : undefined, check: undefined,
+          clarified: false, listed: false, debate: null };
+        questions.push(made);
+        return made;
+      };
+      ask();
+      /** The calls written since: each AI asked is one row, no more and no less. */
+      let asked = 0;
+      const written = async (question: Question, named: (row: Row) => boolean): Promise<Call[]> => {
+        const fresh = (await rows(who)).filter((row) => !calls.some((call) => call.charge_id === row.charge_id))
+          .map((row): Call => ({ ...row, ended: false, question, named: named(row), debate: null, back: false }));
+        const total = s.here.asked();
+        expect(fresh.length, log.join("; ")).toBe(total - asked);
+        asked = total;
+        calls.push(...fresh);
+        return fresh;
+      };
+      const free = (question: Question): boolean => question.debate === null || question.debate.state === "CANCELLED" || question.debate.state === "OVER";
+      /** The rule, said once more here: a Start takes the calls of its question that are nobody's, or a debate's its person took back. */
+      const takes = (question: Question, debate: Debate): void => {
+        for (const call of calls) {
+          if (call.question !== question || !call.named || call.back) continue;
+          if (call.debate === null || call.debate.state === "CANCELLED") call.debate = debate;
+        }
+        question.debate = debate;
+      };
+      const givesBack = (debate: Debate): void => { for (const call of calls) if (call.debate === debate) call.back = true; };
+      let last = await used(who);
+      expect(last).toEqual(NOTHING);
+      for (let step = 0, tried = 0; step < 12 && tried < 200; tried += 1) {
+        const move = pick(MOVES);
+        const question = pick(questions);
+        const { debate } = question;
+        const [open, live] = [debate?.state === "OPEN", debate !== null && !debate.deleted];
+        s.here.account.funding = random() < 0.35 ? who.grant : null;
+        const said = (words: string): void => { log.push(`${move} ${questions.indexOf(question) + 1}${s.here.account.funding === null ? "" : " team"} ${words}`); };
+        let mayLower = false;
+        let added: Call[] = [];
+        if ((move === "clarify" || move === "lists") && free(question)) {
+          if (move === "clarify") { await s.clarify(question.line, question.id); question.clarified = true; }
+          else { question.check = await s.lists(question.line, question.id); question.listed = true; }
+          said("");
+          added = await written(question, (row) => row.lists || question.id !== undefined);
+          // Without an id, a Start names only the reading its check came from: an earlier one of the same words, lost with its process, stays as it was.
+          if (question.id === undefined && added.some((call) => call.lists)) for (const call of calls) if (call.question === question && !added.includes(call)) call.named = false;
+          if (random() < 0.35) { await aged(added.map((call) => call.charge_id)); for (const call of added) call.ended = true; }
+          if (added.length > 0 && questions.length < 3 && random() < 0.3) ask();
+        } else if ((move === "start" || move === "setup fails") && free(question)) {
+          const made: Debate = { run: await s.start(question.line, question.id, question.check, move === "setup fails"), item: null, state: "OPEN", deleted: false };
+          takes(question, made);
+          if (move === "setup fails") { made.state = "OVER"; givesBack(made); mayLower = true; }
+          said("");
+        } else if ((move === "start while writing" || move === "setup fails while writing") && free(question) && question.id !== undefined && !question.clarified) {
+          s.here.hold("CLARIFY");
+          const before = s.here.asked("CLARIFY");
+          const writing = s.clarify(question.line, question.id);
+          await expect.poll(() => s.here.asked("CLARIFY"), { timeout: 30_000 }).toBe(before + 1);
+          const fails = move === "setup fails while writing";
+          const made: Debate = { run: await s.start(question.line, question.id, question.check, fails), item: null, state: "OPEN", deleted: false };
+          takes(question, made);
+          s.here.letGo("CLARIFY");
+          await writing;
+          question.clarified = true;
+          said("");
+          added = await written(question, () => true);
+          expect(added).toHaveLength(1);
+          added[0]!.debate = made;
+          if (fails) { made.state = "OVER"; givesBack(made); mayLower = true; }
+        } else if (move === "upload") {
+          s.uploaded();
+          for (const one of questions) { one.clarified = false; one.listed = false; }
+          said("");
+        } else if (debate === null) continue;
+        else if (move === "cancel" && open && live) { await become(debate.item ??= await job(debate.run), "FAILED", CANCELLED); debate.state = "CANCELLED"; said(""); }
+        else if (move === "stop" && open) { await become(debate.item ??= await job(debate.run), "FAILED", random() < 0.7 ? OURS : "PERSON_ALLOWANCE_REACHED"); debate.state = "STOPPED"; said(""); }
+        else if (move === "set aside" && open) {
+          await become(debate.item ??= await job(debate.run), "FAILED", SET_ASIDE);
+          await waive(debate.run, "BACKSTOP");
+          debate.state = "ASIDE"; givesBack(debate); mayLower = true; said("");
+        } else if (move === "continue" && live && (debate.state === "STOPPED" || debate.state === "ASIDE")) {
+          await become(debate.item!, "CLAIMED");
+          if (debate.state === "ASIDE") await seeded([`INSERT INTO ledger.set_aside_continue (work_item_id,reopen_no,run_id)
+            SELECT $1,count(*)+1,$2 FROM ledger.set_aside_continue WHERE run_id=$2`, [debate.item, debate.run]]);
+          debate.state = "OPEN"; said("");
+        } else if (move === "finish" && open) { await become(debate.item ??= await job(debate.run), "DONE"); debate.state = "OVER"; said(""); }
+        else if (move === "end" && live && debate.state === "STOPPED") { await ends(debate.run); debate.state = "OVER"; givesBack(debate); mayLower = true; said(""); }
+        else if (move === "for good" && open) { await become(debate.item ??= await job(debate.run), "FAILED", "PATHS_SET_MISSING"); debate.state = "OVER"; givesBack(debate); mayLower = true; said(""); }
+        else if (move === "delete" && live && !open) {
+          await seeded([`INSERT INTO identity.private_erasure_audit_binding (request_ref,user_id,session_id,run_id,grant_id,audit_id,audit_actor_ref,audit_target_ref,created_at)
+            VALUES (gen_random_uuid(),$1,gen_random_uuid(),$2,gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),clock_timestamp())`,
+          [who.identity.authenticated.userId, debate.run]]);
+          debate.deleted = true; said("");
+        } else continue;
+        step += 1;
+        seen.set(move, (seen.get(move) ?? 0) + 1);
+        const now = await used(who);
+        const story = `history ${history}: ${log.join("; ")}`;
+        const counts = (keep: (call: Call) => boolean): number => sum(calls.filter((call) => !call.back && keep(call)));
+        // Each figure is exactly the calls not given back, each once.
+        expect(now, story).toEqual({ endedMonth: counts((call) => call.ended && !call.team), thisMonth: counts((call) => !call.ended && !call.team),
+          endedTeam: counts((call) => call.ended && call.team), thisTeam: counts((call) => !call.ended && call.team), grant: counts((call) => call.team) });
+        // A month that ended goes down only by a stop of ours, and up only by the calls this very step put into it.
+        const [own, team] = [false, true].map((funded) => sum(added.filter((call) => call.ended && call.team === funded))) as [number, number];
+        expect(now.endedMonth, story).toBeLessThanOrEqual(last.endedMonth + own);
+        expect(now.endedTeam, story).toBeLessThanOrEqual(last.endedTeam + team);
+        if (!mayLower) expect([now.endedMonth, now.endedTeam], story).toEqual([last.endedMonth + own, last.endedTeam + team]);
+        else if (now.endedMonth < last.endedMonth || now.endedTeam < last.endedTeam) lowered += 1;
+        last = now;
+        // What a stopped debate says of itself: SOME exactly while a call before its Start still counts.
+        for (const one of new Set(calls.map((call) => call.debate))) {
+          if (one !== null && !one.deleted) expect(await quota(who, one.run), story).toBe(calls.some((call) => call.debate === one && !call.back) ? "SOME" : "NONE");
+        }
+      }
+      await s.here.close();
+      server = null;
+    }
+    // Every kind of move happened many times, and an ended month was lowered many times: the rule was tried, not passed by.
+    for (const move of new Set(MOVES)) expect(seen.get(move) ?? 0, move).toBeGreaterThan(4);
+    expect(lowered).toBeGreaterThan(5);
+    expect(giving).toEqual([]);
+  }, 3_000_000);
+});
+
+describe("one question at a time", () => {
+  const LINE = "Should Harbour Town build a second pier?";
+
+  it("a call still running at Start is the debate's though its person signed out meanwhile, and one begun after Start is not", async () => {
+    const who = await person();
+    const s = await site(who);
+    const id = randomUUID();
+    s.here.hold("CLARIFY");
+    const writing = s.clarify(LINE, id);
+    await expect.poll(() => s.here.asked("CLARIFY"), { timeout: 30_000 }).toBe(1);
+    const run = await s.start(LINE, id);
+    await database.pool.query("UPDATE identity.session SET revoked_at=clock_timestamp() WHERE user_id=$1", [who.identity.authenticated.userId]);
+    s.here.letGo("CLARIFY");
+    await writing;
+    const [call] = await rows(who);
+    expect((await used(who)).thisMonth).toBe(call!.micros);
+    await stoppedForGood(run);
+    expect(await used(who)).toEqual(NOTHING);
+    await database.pool.query("UPDATE identity.session SET revoked_at=NULL WHERE user_id=$1", [who.identity.authenticated.userId]);
+    // The same page goes on asking after its Start: that call is for no debate yet, so it counts.
+    await s.lists(LINE, id);
+    expect((await used(who)).thisMonth).toBe(sum(await rows(who), (row) => row.lists));
+  }, 300_000);
+
+  it("two Starts of one question at the same moment: each call goes to one of them, and both stopped give each back once", async () => {
+    const who = await person();
+    const s = await site(who);
+    const id = randomUUID();
+    await s.clarify(LINE, id);
+    const check = await s.lists(LINE, id);
+    const all = await rows(who);
+    const runs = [await s.made(false), await s.made(false)];
+    const answers = await Promise.all([s.post("/v1/asks", s.askOf(LINE, id, check)), s.post("/v1/asks", s.askOf(LINE, id, check))]);
+    expect(answers.map((answer) => answer.status)).toEqual([202, 202]);
+    const figures = [(await used(who)).thisMonth];
+    for (const run of runs) { await stoppedForGood(run); figures.push((await used(who)).thisMonth); }
+    expect([figures[0], figures[2]]).toEqual([sum(all), 0]);
+    expect((await database.pool.query<{ n: number }>("SELECT count(*)::int AS n FROM identity.before_start_link WHERE owner_ref=$1 AND link_no>1", [who.ownerRef])).rows[0]!.n).toBe(0);
+  }, 300_000);
+
+  it("another person's id names nothing of theirs: their calls stay where they are", async () => {
+    const [maria, ion] = [await person(), await person()];
+    const id = randomUUID();
+    const hers = await site(maria);
+    await hers.clarify(LINE, id);
+    await hers.here.close();
+    const his = await site(ion);
+    await stoppedForGood(await his.start(LINE, id));
+    expect((await used(maria)).thisMonth).toBe(sum(await rows(maria)));
+    expect(await used(ion)).toEqual(NOTHING);
+  }, 300_000);
+});
+
+describe("the one setting, and the release before beside this one", () => {
+  const LINE = "Should Harbour Town build a second pier?";
+
+  it("everything, or only the calls from a time on: an older question's calls then read as they always did, a newer one's by the rule in force", async () => {
+    const who = await person();
+    const s = await site(who);
+    const asked = async (line: string): Promise<Readonly<{ calls: readonly Row[]; run: string }>> => {
+      const [before, id] = [new Set((await rows(who)).map((row) => row.charge_id)), randomUUID()];
+      await s.clarify(line, id);
+      const check = await s.lists(line, id);
+      const calls = (await rows(who)).filter((row) => !before.has(row.charge_id));
+      return { calls, run: await s.start(line, id, check) };
+    };
+    const older = await asked("Should Harbour Town build a second pier?");
+    await aged(older.calls.map((call) => call.charge_id));
+    const newer = await asked("Should Harbour Town run a winter ferry?");
+    const fromNow: BeforeStartRule = { kind: "CALLS_FROM", at: windows()[1].toISOString() };
+    // Running: all three ways of reading say the same.
+    const running: Used = { ...NOTHING, endedMonth: sum(older.calls), thisMonth: sum(newer.calls) };
+    for (const rule of [undefined, fromNow, AS_THE_RELEASE_BEFORE]) expect(await used(who, rule)).toEqual(running);
+    // Stopped, and they can still continue: the rule before gave the lists back already, the rule in force gives nothing yet.
+    const jobs = [await job(older.run), await job(newer.run)];
+    for (const item of jobs) await become(item, "FAILED", OURS);
+    const small = (calls: readonly Row[]): number => sum(calls, (row) => !row.lists);
+    expect(await used(who)).toEqual(running);
+    expect(await used(who, fromNow)).toEqual({ ...running, endedMonth: small(older.calls) });
+    expect(await used(who, AS_THE_RELEASE_BEFORE)).toEqual({ ...NOTHING, endedMonth: small(older.calls), thisMonth: small(newer.calls) });
+    // Ended by the site: all of it comes back by the rule in force, the small calls never by the rule before.
+    for (const one of [older, newer]) await ends(one.run);
+    expect(await used(who)).toEqual(NOTHING);
+    expect(await used(who, fromNow)).toEqual({ ...NOTHING, endedMonth: small(older.calls) });
+    expect(await used(who, AS_THE_RELEASE_BEFORE)).toEqual({ ...NOTHING, endedMonth: small(older.calls), thisMonth: small(newer.calls) });
+  }, 300_000);
+
+  it("while the release before still runs: its calls count at once, its lists come back when its debate is stopped, its clarifying calls never, and no person sees this one's calls twice", async () => {
+    const who = await person();
+    const s = await site(who);
+    const spend = { ownerRef: who.ownerRef, grant: null, chargedOn: new Date().toISOString().slice(0, 10), inputTokens: 700, outputTokens: 90 };
+    // As its own code writes them: a clarifying call that names nothing, a list with the reading's own try, and 0165's giving at Start.
+    const theirs = createHash("sha256").update(randomUUID()).digest("hex");
+    await recordAskClarifyCharge(pools.system, { ...spend, spendId: randomUUID(), providerRef: ASK_CLARIFY_SPEND_REF, chargeMicros: 22 });
+    await recordPreStartCharge(pools.system, { ...spend, spendId: randomUUID(), kind: "LIST", providerRef: preStartSpendRef("LIST", "deepinfra", "zai-org/GLM-5.3-Flash"), chargeMicros: 33, tryRef: theirs });
+    const theirRun = randomUUID();
+    await seeded(["INSERT INTO core.run_ownership_event (run_id,owner_ref,at_seq) VALUES ($1,$2,ledger.allocate_sequence())", [theirRun, who.ownerRef]]);
+    expect(await linkPreStartTry(pools.system, { ownerRef: who.ownerRef, tryRef: theirs, runId: theirRun })).toBe(1);
+    const id = randomUUID();
+    await s.clarify(LINE, id);
+    const check = await s.lists(LINE, id);
+    const mine = (await rows(who)).filter((row) => row.micros !== 22 && row.micros !== 33);
+    const run = await s.start(LINE, id, check);
+    // Both releases read the same month while everything runs, whichever of them wrote a call.
+    for (const rule of [undefined, AS_THE_RELEASE_BEFORE]) expect((await used(who, rule)).thisMonth).toBe(55 + sum(mine));
+    await stoppedForGood(theirRun);
+    for (const rule of [undefined, AS_THE_RELEASE_BEFORE]) expect((await used(who, rule)).thisMonth).toBe(22 + sum(mine));
+    await stoppedForGood(run);
+    expect((await used(who)).thisMonth).toBe(22);
+    // The release before gives this one's lists back as its own, and goes on counting the clarifying call it knows no give-back of: never less than is due.
+    expect((await used(who, AS_THE_RELEASE_BEFORE)).thisMonth).toBe(22 + sum(mine, (row) => !row.lists));
+  }, 300_000);
+});

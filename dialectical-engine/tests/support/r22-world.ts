@@ -74,11 +74,12 @@ import { questionLanguageSiteRoute } from "../../apps/api/src/question-language/
 import { newQuestionLanguageReferenceKey } from "../../apps/api/src/question-language/reference.js";
 import { PostgresAskAdmissionGate, settingsVersionPassed } from "../../apps/api/src/release-state.js";
 import { RepositoryAnswerStoryApplication, RepositoryPublicationStoryReader } from "../../apps/api/src/stories.js";
+import { createBeforeStartLinks } from "../../apps/api/src/start-step/before-start.js";
 import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
 import { startStepKeyFrom } from "../../apps/api/src/start-step/signing.js";
 import { createStartStep, startStepRouteOf } from "../../apps/api/src/start-step/step.js";
 import { createStartTransport } from "../../apps/api/src/start-step/transport.js";
-import { preStartChargeWriterPresent, questionCheckSpendWriterPresent, recordAskClarifyCharge, recordPreStartCharge, recordQuestionCheckSpend, reserveAskClarifyCharge } from "@debateai/budget";
+import { linkBeforeStartCalls, preStartChargeWriterPresent, questionCheckSpendWriterPresent, recordAskClarifyCharge, recordPreStartCharge, recordQuestionCheckSpend, reserveAskClarifyCharge } from "@debateai/budget";
 import { closingReservesOf, readAbuseLimits, readQuestionCheckPolicy } from "@debateai/register";
 import { sweepInvestigationClosings } from "../../apps/runner/src/investigation-close.js";
 import { composeInvestigationClose } from "../../apps/runner/src/investigation-close-sources.js";
@@ -522,7 +523,10 @@ export async function startR22World(options: R22WorldOptions = {}) {
   const identities: TestHttpIdentity[] = [];
   const sessions = testSessionApplication(identities);
   const abuseLimits = await readAbuseLimits(apiPool, nextVersion);
-  const askClarify = createAskClarify({ limits: abuseLimits.askClarify,
+  // The calls before Start and the Starts they were made for, as main.ts: at Start on the request, a later one on the system login.
+  const beforeStart = createBeforeStartLinks({ give: (input) => linkBeforeStartCalls(apiPool, input), giveLate: (input) => linkBeforeStartCalls(crossAccountPool(apiPool, "X32"), input),
+    report: (line) => { log(JSON.stringify(line)); } });
+  const askClarify = createAskClarify({ limits: abuseLimits.askClarify, making: beforeStart.making,
     transportFor: askClarifyTransportFor(await questionLanguageSiteRoute({ mode: environment.DEPLOYMENT_MODE, policy: ASK_CLARIFY_ROUTE_POLICY, dayCeilingMicros: money.siteCostEnvelopePolicy.dailyCeilingMicros,
       previewGate, previewFetch, readCredential: () => { throw new TypeError("R22_NO_CREDENTIAL"); }, spend: { writerPresent: async () => true, record: async () => undefined },
       daySpentMicros: (day: string) => new PostgresModelSpendStore(apiPool).readDaySpentMicros(day), report: () => undefined } as never)),
@@ -551,6 +555,7 @@ export async function startR22World(options: R22WorldOptions = {}) {
       ? createStartTransport({ fetch: previewFetch, targets: declaredProviderTargets }) : null,
     charges: createStartCharges({
       record: (entry) => recordPreStartCharge(apiPool, entry),
+      making: beforeStart.making,
       priceOf: (providerRef) => {
         const target = declaredProviderTargets.find((declared) => declared.providerRef === providerRef);
         return target === undefined ? null : previewTargetChargePrice(previewGate !== undefined, target, providerTargetPrice(target));
@@ -577,7 +582,7 @@ export async function startR22World(options: R22WorldOptions = {}) {
     publicTree: { pool: apiPool, tree: new PostgresPublicTreeRepository(apiPool), contributions: new PostgresPublicDebateRepository(apiPool), readPublicDebate: (ref: string) => publications.readPublicDebate(ref) },
     askClarify, monthRoom: askRoom,
     // Task 86, as main.ts: the step and the key it signs with, together, and the same chosen paths store the AskApplication holds.
-    startStep, startStepKey, startPaths,
+    startStep, startStepKey, startPaths, beforeStart,
     // Task 56b, as main.ts: a public debate's report counts on the API's own pool (the owner's first report uses the kept reserve).
     ownClosings: new PostgresOwnClosingsReader(apiPool),
     // Task 39e, as main.ts: the questions not started yet, their five routes and the removal at Start.

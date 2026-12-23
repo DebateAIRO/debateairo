@@ -568,6 +568,7 @@ describe("step 1's \"Just answer it\" after the reading step", () => {
     await browserBack();
     await typeQuestion("Should Harbour Town light the pier at night?");
     await justAnswer();
+    expect(lane()?.beforeStartId, "the calls made for the other words are not this question's").toBeUndefined();
     if (kind === "busy") expect(refusals()).toEqual(first.busy);
     else expect(noticeText()).toBe(first.held);
   });

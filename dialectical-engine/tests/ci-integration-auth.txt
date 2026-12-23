@@ -392,6 +392,11 @@ tests/integration/live-line-http.test.ts
 # What was made before Start comes back when we stop the debate (0277): each way a debate ends, on a real database: which small calls and path
 # lists still count for a subscriber, a team member and the team, across a re-admission; whose connection may ask; the older readers' answers unchanged.
 tests/integration/before-start-link-0277.test.ts
+# The application on 0277: random lives of a person's questions pressed on the site's own routes and production logins, each paid call charged
+# once and given back at most once, an ended month never raised; the two forms of the one setting; the release before running beside this one.
+tests/integration/before-start-switch-database.test.ts
+# The same on the whole site with its real AskApplication and runner: a question's calls follow it to its debate, also when its setup fails.
+tests/integration/before-start-switch-world.test.ts
 # Deletes by debate (0278): the index is there, valid and on its table, and 0277's question of when a debate was deleted searches it.
 tests/integration/private-erasure-audit-binding-run-0278.test.ts
 # A copy of a debate that ended while its work was still finishing: a graph write between its inserts and its last check fails
