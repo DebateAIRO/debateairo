@@ -416,6 +416,8 @@ describe("the report", () => {
     expect(tags("SAME_COMPANY_AGREED")).toEqual(Array.from({ length: 5 }, () => MARK));
     expect(new Set(tags("UNCHECKED"))).toEqual(new Set([CATALOG["v4.trust.uncheckedOneCompany"]]));
     expect(rows.filter((row) => row.getAttribute("data-report-point")!.startsWith("SURE"))).toHaveLength(1);
+    // Each path's bar has its grey part.
+    expect(host.querySelector("[data-report-path] .mix .sh-same")).not.toBeNull();
     // "Still argued" is explained by who doubted these points: one of them was another company's, so the words of every debate.
     expect(flat(host.querySelector("[data-report-word='STILL_ARGUED'] dd"))).toBe(CATALOG["v4.report.word.STILL_ARGUED"]);
     await close();
@@ -588,6 +590,7 @@ describe("the public page and its list row", () => {
       published_at: "2026-10-24T08:00:00.000Z", models: [], verdict: "CONTESTED", confidence_band: "moderate", vote_count: 9, trust_counts: publicTrustCounts(debate) } as never]}
       catalog={{}} timeCatalog={{}} locale="en" cardWords={CATALOG} />);
     const all = flat(row(publicOf("ONE_MODEL", ["AGREED"])));
+    expect([...row(publicOf("ONE_MODEL", ["AGREED"])).querySelectorAll(".mix > *")].map((part) => part.className)).toEqual(["sh-same"]);
     expect(all).toContain(`${MARK}.`);
     const mixed = flat(row(publicOf("ONE_MODEL", MIXED)));
     expect(mixed).toContain("checked only by the same company's AI");
