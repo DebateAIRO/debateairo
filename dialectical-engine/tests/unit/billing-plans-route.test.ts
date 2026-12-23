@@ -333,9 +333,9 @@ describe("Terms §12 GET /v1/billing/plans prices each place with its own tax", 
       answers.set(String(answer.place.country), answer);
       return answer;
     });
-    // Three paid plans per country, each asked once, for that country alone, in its currency; never the US or Canada.
+    // One question per country, for that country alone, in its currency; never the US or Canada.
     const calculations = quaderno.requests.filter((request) => request.path === "/api/tax_rates/calculate");
-    expect(calculations).toHaveLength((COUNTRY_CODES.length - TAX_AT_PAYMENT_COUNTRIES.size) * 3);
+    expect(calculations).toHaveLength(COUNTRY_CODES.length - TAX_AT_PAYMENT_COUNTRIES.size);
     for (const request of calculations) {
       const country = request.query.to_country!;
       expect(request.query, country).toMatchObject({ currency: answers.get(country)!.currency, tax_behavior: "exclusive" });
@@ -346,20 +346,20 @@ describe("Terms §12 GET /v1/billing/plans prices each place with its own tax", 
     await quaderno.stop();
   });
 
-  it("asks the tax engine once per place, for every paid plan, and keeps the answer for six hours", async () => {
+  it("asks the tax engine one question per place, whatever the number of plans, and keeps the answer for a day", async () => {
     let now = NOW.getTime();
     const { api, tax, read } = taxed(new FakeTaxEngine(), () => new Date(now));
     const quote = vi.spyOn(tax, "quote");
     await Promise.all([read("198.51.100.20"), read("198.51.100.20"), read("198.51.100.21")]);
-    // The free plan costs nothing anywhere, so it is never quoted: three paid plans, two places.
-    expect(quote).toHaveBeenCalledTimes(6);
+    // Two places, one question each, for the highest price: the other plans follow from its rate.
+    expect(quote).toHaveBeenCalledTimes(2);
     expect(quote.mock.calls.every(([call]) => call.taxId === null && call.taxCode === "saas")).toBe(true);
-    now += 6 * 60 * 60 * 1_000 - 1;
+    now += 24 * 60 * 60 * 1_000 - 1;
     await read("198.51.100.20");
-    expect(quote).toHaveBeenCalledTimes(6);
+    expect(quote).toHaveBeenCalledTimes(2);
     now += 1;
     await read("198.51.100.20");
-    expect(quote).toHaveBeenCalledTimes(9);
+    expect(quote).toHaveBeenCalledTimes(3);
     await api.close();
   });
 
@@ -369,13 +369,54 @@ describe("Terms §12 GET /v1/billing/plans prices each place with its own tax", 
     await read("198.51.100.99", "?country=DE");
     await read("198.51.100.99", "?country=FR");
     await read("198.51.100.99", "?country=DE");
-    expect(quote).toHaveBeenCalledTimes(6);
+    expect(quote).toHaveBeenCalledTimes(2);
     await read("198.51.100.99", "?country=IT");
     // FR was read least recently, so it made room; DE is still kept.
     await read("198.51.100.99", "?country=DE");
-    expect(quote).toHaveBeenCalledTimes(9);
+    expect(quote).toHaveBeenCalledTimes(3);
     await read("198.51.100.99", "?country=FR");
-    expect(quote).toHaveBeenCalledTimes(12);
+    expect(quote).toHaveBeenCalledTimes(4);
+    await api.close();
+  });
+
+  it("shows every plan the total its own question would have answered", async () => {
+    const rates: ReadonlyArray<Readonly<{
+      rate: number; status: "TAXABLE" | "NOT_REGISTERED"; charged: boolean; questions: number;
+    }>> = [
+      { rate: 2_100, status: "TAXABLE", charged: true, questions: 1 }, { rate: 810, status: "TAXABLE", charged: true, questions: 1 },
+      // 8.875% of 20.00 and of 50.00 fall between two cents, so those two plans are asked for themselves.
+      { rate: 887.5, status: "TAXABLE", charged: true, questions: 3 },
+      { rate: 0, status: "NOT_REGISTERED", charged: false, questions: 1 },
+      // A rate named where no tax is charged adds nothing to any plan.
+      { rate: 1_700, status: "NOT_REGISTERED", charged: false, questions: 1 }
+    ];
+    for (const { rate, status, charged, questions } of rates) {
+      const tax = new FakeTaxEngine();
+      const honest = tax.quote.bind(tax);
+      const quote = vi.spyOn(tax, "quote").mockImplementation(async (call) => {
+        const taxMicros = charged ? Math.round(call.netMicros * rate / 100_000_000) * 10_000 : 0;
+        return { ...(await honest(call)), taxRateBasisPoints: rate, status, taxMicros, totalMicros: call.netMicros + taxMicros };
+      });
+      const { api, read, totals } = taxed(tax);
+      const shown = totals(await read("198.51.100.20"));
+      expect(quote, String(rate)).toHaveBeenCalledTimes(questions);
+      const own = (net: number) => (net + (charged ? Math.round(net * rate / 100) / 100 : 0)).toFixed(2);
+      expect(shown, String(rate)).toEqual({ FREE: "0.00", PLUS: own(20), PRO: own(50), MAX: own(200) });
+      await api.close();
+    }
+  });
+
+  it("asks for each plan when the rate does not give back the tax it came with", async () => {
+    const tax = new FakeTaxEngine();
+    const honest = tax.quote.bind(tax);
+    // One cent more than the rate gives, on every plan: only the tax service's own answers may be shown.
+    const quote = vi.spyOn(tax, "quote").mockImplementation(async (call) => {
+      const answer = await honest(call);
+      return { ...answer, taxMicros: answer.taxMicros + 10_000, totalMicros: answer.totalMicros + 10_000 };
+    });
+    const { api, read, totals } = taxed(tax);
+    expect(totals(await read("198.51.100.20"))).toEqual({ FREE: "0.00", PLUS: "23.81", PRO: "59.51", MAX: "238.01" });
+    expect(quote).toHaveBeenCalledTimes(3);
     await api.close();
   });
 
@@ -394,7 +435,7 @@ describe("Terms §12 GET /v1/billing/plans prices each place with its own tax", 
     expect(quote).not.toHaveBeenCalled();
     now += 1;
     expect((await read("198.51.100.20")).tax).toMatchObject({ country: "DE", tax_rate_bp: 1_900 });
-    expect(quote).toHaveBeenCalledTimes(3);
+    expect(quote).toHaveBeenCalledTimes(1);
     await api.close();
   });
 
@@ -402,7 +443,7 @@ describe("Terms §12 GET /v1/billing/plans prices each place with its own tax", 
     let now = NOW.getTime();
     const { api, tax, audit, read, totals } = taxed(new FakeTaxEngine(), () => new Date(now));
     expect(totals(await read("198.51.100.10")).PLUS).toBe("121.00");
-    now += 6 * 60 * 60 * 1_000;
+    now += 24 * 60 * 60 * 1_000;
     tax.failNext("TAX_SERVICE_REFUSED");
     const kept = await read("198.51.100.10");
     expect([kept.place.status, kept.tax?.country, totals(kept).PLUS]).toEqual(["PRICED", "RO", "121.00"]);
@@ -426,7 +467,7 @@ describe("Terms §12 GET /v1/billing/plans prices each place with its own tax", 
     await vi.waitFor(async () => {
       expect((await reader.read({ country: "DE", postalCode: null }))?.taxRateBasisPoints).toBe(1_900);
     });
-    expect(tax.quote).toHaveBeenCalledTimes(3);
+    expect(tax.quote).toHaveBeenCalledTimes(1);
   });
 
   it("never shows an answer that is not the plan's net in the place's currency", async () => {

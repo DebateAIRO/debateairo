@@ -1,0 +1,95 @@
+{
+ "invented": true,
+ "id": "three-names-ro",
+ "language": "ro",
+ "covers": "Același om numit în trei feluri; numele de familie singur apare și în alt loc.",
+ "refused": [
+  {
+   "kind": "QUESTION",
+   "refused_for": [
+    "PERSONAL"
+   ]
+  }
+ ],
+ "question": "E corect ca administratorul blocului nostru, Ion Murelache, să oprească apa caldă fără anunț?",
+ "summary": [
+  "Nu: orice oprire trebuie anunțată, cu excepția avariilor."
+ ],
+ "objections": [
+  "La o avarie nu este timp de anunț."
+ ],
+ "would_change": "O hotărâre a asociației care permite oprirea fără anunț ar schimba răspunsul.",
+ "points": [
+  {
+   "text": "Domnul Murelache spune că a fost o avarie, dar nu a arătat niciun document.",
+   "review": [
+    "Lipsa documentului nu dovedește că nu a fost avarie."
+   ],
+   "sources": []
+  },
+  {
+   "text": "Decizia lui Ion Murelache a lăsat 40 de apartamente fără apă.",
+   "review": [],
+   "sources": []
+  },
+  {
+   "text": "Un anunț la avizier cu 24 de ore înainte este obiceiul în multe blocuri.",
+   "review": [],
+   "sources": []
+  }
+ ],
+ "story": {
+  "headline": "Oprirea trebuie anunțată",
+  "summary": "Murelache trebuia să anunțe oprirea sau să arate dovada avariei.",
+  "line": "Anunțul este regula.",
+  "change": "Dovada unei avarii ar schimba răspunsul."
+ },
+ "expect": {
+  "outcome": "READY",
+  "gone": [
+   "Murelache"
+  ],
+  "stays": [
+   "40 de apartamente",
+   "24 de ore",
+   "nu a arătat niciun document"
+  ]
+ },
+ "stand_in": {
+  "details": [
+   {
+    "reason": "PRIVATE_PERSON",
+    "role": "MANAGER",
+    "forms": [
+     "Ion Murelache",
+     "Domnul Murelache",
+     "lui Ion Murelache",
+     "Murelache"
+    ]
+   }
+  ],
+  "edits": [
+   {
+    "words": "lui Ion Murelache",
+    "role": "MANAGER",
+    "put": "administratorului"
+   },
+   {
+    "words": "Ion Murelache",
+    "role": "MANAGER",
+    "put": "",
+    "after": "nostru, "
+   },
+   {
+    "words": "Domnul Murelache",
+    "role": "MANAGER",
+    "put": "administratorul"
+   },
+   {
+    "words": "Murelache",
+    "role": "MANAGER",
+    "put": "administratorul"
+   }
+  ]
+ }
+}

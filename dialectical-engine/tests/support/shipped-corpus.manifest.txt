@@ -902,6 +902,7 @@ apps/ui/components/v4/V4DigSeed.tsx
 apps/ui/components/v4/V4DigSuggest.tsx
 apps/ui/components/v4/V4DigTray.tsx
 apps/ui/components/v4/V4DigUndo.tsx
+apps/ui/components/v4/V4DigsNote.tsx
 apps/ui/components/v4/V4FailedScreen.tsx
 apps/ui/components/v4/V4FinishedMailTick.tsx
 apps/ui/components/v4/V4Header.tsx
@@ -960,6 +961,7 @@ apps/ui/components/v4/V4ReportStrip.tsx
 apps/ui/components/v4/V4RunDock.tsx
 apps/ui/components/v4/V4RunMeter.tsx
 apps/ui/components/v4/V4RunPaths.tsx
+apps/ui/components/v4/V4SeveralCards.tsx
 apps/ui/components/v4/V4ShareChange.tsx
 apps/ui/components/v4/V4Sources.tsx
 apps/ui/components/v4/V4StartBar.tsx
@@ -1320,6 +1322,7 @@ apps/ui/lib/v4/runCalls.ts
 apps/ui/lib/v4/runDock.ts
 apps/ui/lib/v4/runTotals.ts
 apps/ui/lib/v4/savedQuestion.ts
+apps/ui/lib/v4/severalDigs.ts
 apps/ui/lib/v4/shareMeter.ts
 apps/ui/lib/v4/siteVersion.ts
 apps/ui/lib/v4/sourceCodes.ts
@@ -1336,6 +1339,7 @@ apps/ui/lib/v4/useAskAgain.ts
 apps/ui/lib/v4/useAskClarify.ts
 apps/ui/lib/v4/useBorrowed.ts
 apps/ui/lib/v4/useBrowserLayoutEffect.ts
+apps/ui/lib/v4/useCardTicks.ts
 apps/ui/lib/v4/useDigClickCheck.ts
 apps/ui/lib/v4/useDigProgress.ts
 apps/ui/lib/v4/useDigQueue.tsx
@@ -1782,6 +1786,13 @@ packages/geo/src/lookup.ts
 packages/graph/src/index.ts
 packages/invoice-smartbill/src/index.ts
 packages/judgement/src/ask-clarify-prompt.ts
+packages/judgement/src/cleaned-version-guards.ts
+packages/judgement/src/cleaned-version-name-words.ts
+packages/judgement/src/cleaned-version-numbers.ts
+packages/judgement/src/cleaned-version-prompt.ts
+packages/judgement/src/cleaned-version-stand-ins.ts
+packages/judgement/src/cleaned-version-words.ts
+packages/judgement/src/cleaned-version.ts
 packages/judgement/src/comparing-judges.ts
 packages/judgement/src/dig-brief-prompt.ts
 packages/judgement/src/engine-repository.ts
