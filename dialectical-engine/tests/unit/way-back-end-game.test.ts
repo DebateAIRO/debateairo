@@ -1,4 +1,4 @@
-// tests/unit/way-back-result-debate.test.ts (final review C1, C-I1, B-I1).
+// tests/unit/way-back-end-game.test.ts (final review C1, C-I1, B-I1; the end game, stage 1).
 // THE WAY BACK for the intent-first release: after its upload the owner must still be able to switch the site back to the release before
 // (835a6d892), and that release then reads, strictly, what a result debate stored here. Its shapes are in
 // tests/fixtures/way-back-835a6d892/strict-shapes.ts; the shapes they share with this code are pinned here to their digests at that
@@ -12,10 +12,12 @@ import { z } from "zod";
 import {
   AnswerLengthSchema, DIG_MODEL_LIMITS, DepthModeSchema, INVESTIGATION_REPORT_LIMITS, InvestigationReportAnswerSchema, InvestigationReportPathSchema,
   InvestigationReportSourceSchema, InvestigationReportStorySchema, PathIdSchema, PathOutcomeSchema, PathTextSchema, PointOfViewVerdictSchema,
-  PurposeLinesSchema, ScrutinySchema, TrustWordSchema, type EndGame
+  PurposeLinesSchema, ScrutinySchema, TrustWordSchema, EndGameSchema, endGamePlainTexts, type EndGame
 } from "@debateai/contract";
 import { PATH_RESULT_LIMITS, START_PATH_AUTHORS, START_PATHS_SOURCES, START_STEP_LIMITS } from "@debateai/kernel";
-import { DEBATE_SHAPE_PLAN_KEYS } from "@debateai/register";
+import {
+  DEBATE_SHAPE_PLAN_KEYS, FORMULAS_NEW_TO_THIS_RELEASE, computeStructuralCeilingBasis, debateShapePolicyStartValues, resolveDebateShapeV2
+} from "@debateai/register";
 import { closeInvestigation } from "../../apps/runner/src/investigation-close.js";
 import { closingOf, memoryReports, settingsOver, team } from "../support/investigation-close-world.js";
 import { branchFixture, branchesFixture, outcomeFixture } from "../support/branchesFixture.js";
@@ -94,8 +96,8 @@ describe(`the way back to ${wayBack.WAY_BACK_RELEASE}: what a result debate stor
     expect(wayBack.InvestigationReportContentSchema.safeParse({ ...content, end_game: END_GAME }).success).toBe(false);
   });
 
-  // A grey mark comes only from a check by the writer's own company (0275), and no step of the runner asks for one yet: until one does, no
-  // stored report holds a mark. The second half is the gap that opens the day one does.
+  // A grey mark comes only from a check by the writer's own company (0275), in a debate one company's AIs argued. The second half is the gap:
+  // that release reads such a report as one it could not write, until this release serves again (the release guide says so).
   it("a report's points without a grey mark are the release before's; one that holds a mark is refused there", () => {
     const pathWith = (point: object) => ({ line: "Bake it slowly.", summary: null, fate: null, level: 0,
       points: [{ text: "A slow oven keeps it soft.", trust: null, side: "for", sources: [], ...point }] });
@@ -130,5 +132,55 @@ describe(`the way back to ${wayBack.WAY_BACK_RELEASE}: a debate's purpose lines`
     expect(wayBack.PurposeLinesSchema.safeParse(thing).success).toBe(false);
     expect(wayBack.PurposeLinesSchema.safeParse({ ...plain, harm: true }).success).toBe(false);
     expect(PurposeLinesSchema.safeParse({ ...plain, harm: true }).success).toBe(true);
+  });
+});
+
+/** A recipe as an end game: an open line with its other option, reasons, a choice, an open question and something set aside. */
+const RECIPE: EndGame = EndGameSchema.parse({ ...END_GAME, title: "Butter cake", parts: [
+  { heading: "Ingredients", lines: [{ text: "Butter: 180 g", state: "SETTLED", other: null, why: null, unargued_amount: false },
+    { text: "Sugar: 150 g", state: "STILL_OPEN", other: "120 g", why: null, unargued_amount: false }] },
+  { heading: null, lines: [{ text: "Bake for 40 minutes.", state: "SETTLED", other: null, why: null, unargued_amount: false }] }],
+choices: [{ choice: "Butter, not oil", why: "It keeps the crumb short." }],
+reasons: { why_this_version: "It stays soft for days.", stands_against: "It needs a long rest.", what_next: "Bake a half first." },
+open: [{ text: "How long it keeps", mark: "STILL_OPEN", would_change: null }],
+set_aside: [{ what: "A yeast dough", why: "It takes a day more.", reason: null }], checking_changed: "Less sugar." });
+
+/** What this release stores of an end game where that release looks for an answer: its two plain texts, first answer and later version alike. */
+const whatThePreviousReleaseReads = (endGame: EndGame) => {
+  const texts = endGamePlainTexts(endGame);
+  return { composed_text: texts.map((text, at) => ({ segment_id: `segment-${String(at + 1)}`, text, load_bearing: at === 0, served_number_refs: [] })),
+    segments: texts.map((text) => ({ text })) };
+};
+const previousStrictAnswer = z.object({ composed_text: z.array(wayBack.ComposedSegmentSchema), segments: wayBack.MainAnswerSegmentsSchema }).strict();
+
+describe(`the way back to ${wayBack.WAY_BACK_RELEASE}: the answer of an end game, as text`, () => {
+  it("that release's strict shapes take the stored text, of the first answer and of one written again after a dig", () => {
+    const read = previousStrictAnswer.safeParse(whatThePreviousReleaseReads(RECIPE));
+    expect(read.success, JSON.stringify(read.error?.issues)).toBe(true);
+  });
+
+  it("its page shows each line as a paragraph of its own, an open line with its other option", () => {
+    const paragraphs = wayBack.pageParagraphs(whatThePreviousReleaseReads(RECIPE).segments.map((segment) => segment.text));
+    expect(paragraphs).toEqual(["Butter cake", "Ingredients", "Butter: 180 g", "Sugar: 150 g (120 g)", "Bake for 40 minutes.",
+      "It stays soft for days.", "It needs a long rest.", "Bake a half first.", "Butter, not oil — It keeps the crumb short.",
+      "How long it keeps", "A yeast dough — It takes a day more.", "Less sugar."]);
+  });
+
+  it("the advice line is no part of the text, so that release shows such an answer without it", () => {
+    expect(endGamePlainTexts({ ...RECIPE, harm: true })).toEqual(endGamePlainTexts(RECIPE));
+  });
+
+  it("the receipt of a debate that writes one is no shape receipt there: no paths, no carrying on, and the reason WBCOUNT waits", () => {
+    // A path debate's own receipt, as this release writes one without an end game: the same shape, read there, stops being one under a new name.
+    const basis = JSON.parse(JSON.stringify(computeStructuralCeilingBasis({ maxDepth: 5, judgeMaxAttempts: 3, organMaxAttempts: 3, finalRetryAttempts: 1,
+      maxRecompose: 1, maxCooldownHoldsPerRun: 2, branchingFactor: 2, compositionSegmentCap: 3, fixedOrgansPerComposition: 5, reviewerCallsPerNode: 1,
+      synthesizerMaxRounds: 3, evaluatorMaxRounds: 3, panelSize: 5, depth: 1,
+      shapeV2: resolveDebateShapeV2(debateShapePolicyStartValues(), "plus", { depthMode: "adaptive", scrutiny: "standard", answerLength: "standard",
+        paths: 5, pathsSource: "MENU" }, 5) }))) as Record<string, unknown>;
+    expect(basis.formula_version).toBe(wayBack.DEBATE_SHAPE_V2_FORMULA_VERSION);
+    expect(wayBack.isShapeReceiptV2(basis)).toBe(true);
+    for (const formula_version of FORMULAS_NEW_TO_THIS_RELEASE) expect(wayBack.isShapeReceiptV2({ ...basis, formula_version })).toBe(false);
+    expect(FORMULAS_NEW_TO_THIS_RELEASE).not.toContain(wayBack.DEBATE_SHAPE_V2_FORMULA_VERSION);
+    expect(FORMULAS_NEW_TO_THIS_RELEASE.length).toBeGreaterThan(0);
   });
 });

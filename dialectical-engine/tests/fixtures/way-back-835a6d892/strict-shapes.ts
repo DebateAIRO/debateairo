@@ -2,7 +2,7 @@
 // THE WAY BACK for the intent-first release (final review C1, C-I1, B-I1): the strict shapes of the release it replaces, dev at
 // 835a6d892, for every row a result debate writes that this release must leave readable to it. Each shape is copied with
 // `git show 835a6d892:./<path>` from the file named above it, its body unchanged; only its imports point at the packages, for the shapes
-// it shares with this release unchanged, each of which tests/unit/way-back-result-debate.test.ts pins to its digest. Made-up data only.
+// it shares with this release unchanged, each of which tests/unit/way-back-end-game.test.ts pins to its digest. Made-up data only.
 // Update this file, and the pins, when the release that must stay a way back changes. Completion round: the release being replaced is
 // dev at 18864f597 (origin/dev), not fca75cd4f; every file copied here is the same at both (`git diff fca75cd4f 18864f597` touches none
 // of them, and none of the pinned shapes), so only the name changed. Integration step 3 (the one-company work joined): the release being
@@ -224,3 +224,22 @@ export const PurposeLinesSchema = z.object({
 }).strict().refine((lines) => lines.place !== undefined || lines.time !== undefined || lines.purpose !== undefined
   || lines.answers !== undefined || lines.matters !== undefined || lines.angles !== undefined,
 { message: "at least one line" });
+
+/* ---------------------------------------------------------------- the answer's own text (the end game's way back, stage 1) */
+// An end game reaches that release as text alone: the first answer's as `composed_text` (packages/contract/src/index.ts), one written again
+// after a dig as a main-answer version's segments (packages/contract/src/web.ts).
+
+export const ComposedSegmentSchema = z.object({
+  segment_id: z.string().trim().min(1),
+  text: z.string().trim().min(1),
+  load_bearing: z.boolean(),
+  served_number_refs: z.array(z.string().trim().min(1))
+}).strict();
+
+export const MainAnswerSegmentSchema = z.object({ text: z.string().trim().min(1).max(12_000) }).strict();
+/** `segments` of its MainAnswerVersionSchema. */
+export const MainAnswerSegmentsSchema = z.array(MainAnswerSegmentSchema).min(1).max(2);
+
+/** Its page's paragraphs of an answer's texts: `Segments` in apps/ui/components/v4/V4AnswerCard.tsx. */
+export const pageParagraphs = (segments: readonly string[]): readonly string[] =>
+  segments.flatMap((segment) => segment.split(/\n\s*\n/u).map((one) => one.trim()).filter((one) => one.length > 0));
