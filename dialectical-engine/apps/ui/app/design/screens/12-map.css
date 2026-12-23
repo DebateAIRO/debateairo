@@ -934,11 +934,10 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBa
 .m4LiveBar{flex:none;display:inline-block;width:72px;height:6px;border-radius:3px;background:var(--line);vertical-align:2px;overflow:hidden}
 .m4LiveBar i{display:block;height:100%;background:var(--ink)}
 .m4LiveShare[data-live-share="over"] .m4LiveBar i{background:var(--bad)}
-/* intent first, part 3b: a debate's result under its question (components/v4/V4ResultBlock.tsx). Code makes the amount column: each
+/* the lines of the thing the person asked for (components/v4/V4EndGame.tsx). Code makes the amount column: each
    row is a name and an amount in two cells, the amount at the line's end; its track is capped so a long amount never squeezes the name,
    and the '*' of an amount no path argued has a track of one width on every row, so amounts line up with or without it. Every line, name and amount breaks anywhere it must, so a
    long word or a long amount wraps at phone width and nothing is cut; a list item keeps the line breaks it was written with. */
-.m4Result{display:flex;flex-direction:column;gap:14px;min-width:0;margin:0 0 20px}
 .m4ResultWarn{margin:0;padding:10px 12px;border:1px solid var(--line-strong);border-inline-start:3px solid var(--bad);border-radius:6px;font-weight:600;color:var(--ink)}
 .m4ResultHead{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 16px;min-width:0}
 .m4ResultTitle{margin:0}
@@ -960,7 +959,7 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBa
 .m4ResultList{display:flex;flex-direction:column;gap:4px;min-width:0}
 .m4ResultItem{margin:0;line-height:1.5;white-space:pre-line}
 .m4ResultNote{margin:0}
-/* the end game (components/v4/V4EndGame.tsx): the thing the person asked for, in the answer's place. It is drawn with the result's lines
+/* the end game (components/v4/V4EndGame.tsx): the thing the person asked for, in the answer's place, drawn with the lines
    above; a line's mark stands under it, in the page's own direction, so it never squeezes the name or the amount. */
 .m4EndGameAsked{margin:0;overflow-wrap:anywhere;color:var(--text-2)}
 .m4EndGame{display:flex;flex-direction:column;gap:14px;min-width:0}
@@ -970,6 +969,7 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBa
 .m4EndGameMark{display:block;font-weight:600;color:var(--text-2);text-align:start;overflow-wrap:anywhere}
 .m4ResultRow > .m4EndGameMark{grid-column:1 / -1}
 .m4EndGameSection{gap:10px}
+@media (max-width:759px){.btn.sm.m4EndGameAll{min-height:44px}}
 .m4EndGameItems{gap:12px}
 /* what a path decides and what it settled, on its card, and the paths of a debate whose answer could not be written */
 .m4PathDecides{display:block;overflow-wrap:anywhere}

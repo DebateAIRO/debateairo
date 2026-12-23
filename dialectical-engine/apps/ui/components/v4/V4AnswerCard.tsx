@@ -393,18 +393,21 @@ function EarlierVersions(props: Omit<VersionProps, "version" | "lead"> & Readonl
  * Where the answer is the thing the person asked for (V4EndGame.tsx draws it, so there is no answer card): what stands under it of the
  * answer's versions. What the latest dig moved, the answer being written again, why and when it was updated, the earlier answers (the
  * first one in its own words, `firstText`), and the page's own lines. Nothing when there is none of it.
+ * `update`: a public page's changed main answer (it keeps no history); its words are the thing's own, so only its notes stand here.
+ * `firstMore`: what the page keeps with the first answer (a public page: its paths as they first read).
  */
 export function V4AnswerHistory(props: Readonly<{ map: V4Map; mainAnswer: AnswerMainAnswer | null | undefined; answeredAt: string | null;
+  update?: Readonly<{ at: string; segments: readonly string[]; moved?: string | undefined }> | null; firstMore?: ReactNode;
   firstText: string | null; lang?: string | undefined; catalog: MessageCatalog; locale: string; children?: ReactNode }>) {
   const { map, catalog, locale, lang } = props;
-  const versions = answerVersions({ mainAnswer: props.mainAnswer, answeredAt: props.answeredAt });
+  const versions = answerVersions({ mainAnswer: props.mainAnswer, answeredAt: props.answeredAt, update: props.update ?? null });
   const current = versions[0]!;
   const writing = props.mainAnswer?.writing === true;
   const own = props.children !== undefined && props.children !== null && props.children !== false;
   if (current.kind === "FIRST" && !writing && !own) return null;
   const pathName = (positionRef: string): string | null => answerPathName(map, positionRef);
   const shared = { map, catalog, locale, pathName, canDigNow: false, lang,
-    firstWords: () => <Segments segments={props.firstText === null ? [] : [props.firstText]} lead={false} lang={lang} heading="" /> };
+    firstWords: () => <><Segments segments={props.firstText === null ? [] : [props.firstText]} lead={false} lang={lang} heading="" />{props.firstMore}</> };
   return (
     <div className="stack g8 m4EndGameHistory" data-end-game-history="">
       <VersionMoved version={current} current catalog={catalog} lang={lang} />

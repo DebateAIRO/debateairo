@@ -9,10 +9,12 @@ import { textLangOf } from "@/components/debateTextLang";
 import { I } from "@/components/ui/kit";
 
 /*
- * The end game (design 2026-12-22, parts 5, 9 and 10): when a person asked for a thing, that thing is the answer. V4EndGameCard draws it
- * in the answer's place: what was asked for, then the card with (in order) the warning on a question that could harm, the badge, the title, what it
- * builds on (or the own-knowledge line), its headings and lines, "Show all", how sure it is, the note on amounts no path argued, and
- * "Updated after your dig". V4EndGameDetails draws what stands under it: what could still change it, why this version, what was set aside.
+ * The end game (design 2026-12-22, parts 5, 9 and 10): when a person asked for a thing, that thing is the answer, on the debate page, the
+ * public page and both report pages. V4EndGameCard draws it in the answer's place: what was asked for, then the card with (in order) the
+ * warning on a question that could harm, the badge, the title, what it builds on (or the own-knowledge line), its headings and lines,
+ * "Show all", how sure it is, the team's line on one they corrected, the note on amounts no path argued, and "Updated after your dig" (the
+ * reader's own debate only). V4EndGameDetails draws what stands under it: what could still change it, why this version, what was set aside.
+ * One the team corrected is its plain lines and "Corrected by our team": no title, no mark, no fold.
  *
  * Marks ("still open: or 200 g", "not argued in this debate") come from the structure alone (lib/v4/endGameModel.ts), never from a text.
  * Every label is the site's, in the page's own direction and never marked as AI text; every title, heading, line and item is the AIs',
@@ -20,8 +22,8 @@ import { I } from "@/components/ui/kit";
  * with "500 g" still reads right to left, its leading number one left-to-right piece. Code, never the AIs' dots, makes the amount column.
  *
  * Longer than fifteen headings and lines (and by more than a few) it shows the first fifteen and "Show all", which opens the rest for
- * good and hands focus to the first line it showed. On a phone away from the question's own screen the card folds to its title. Nothing
- * here fetches or stores anything; classes are in 12-map.css.
+ * good and hands focus to the first line it showed; a report shows it whole. On a phone away from the question's own screen the debate
+ * page's card folds to its title; the other pages never fold it. Nothing here fetches or stores anything; classes are in 12-map.css.
  */
 
 /** A sign no AI text holds, so a site's sentence splits around the AI text inside it. */
@@ -127,8 +129,12 @@ export function V4EndGameCard(props: Readonly<{
   /** A phone away from the question's own screen: the card is its title, a button that opens it in place. */
   folded: boolean;
   updatedAfterDig: boolean;
+  /** A report: every line, and no "Show all". Absent: the first lines and the button. */
+  whole?: boolean;
 }>): ReactNode {
   const { game, catalog } = props;
+  // One the team corrected has no title to fold to: it is always open, whatever the page asks.
+  const folded = props.folded && game.corrected === null;
   const titleId = useId();
   const bodyId = useId();
   const linesId = useId();
@@ -137,8 +143,8 @@ export function V4EndGameCard(props: Readonly<{
   const [opened, setOpened] = useState(false);
   // Folded again (a path opened on a phone once more), the card starts closed.
   useEffect(() => {
-    if (props.folded) setOpened(false);
-  }, [props.folded]);
+    if (folded) setOpened(false);
+  }, [folded]);
   const [all, setAll] = useState(false);
   const firstNew = useRef<HTMLElement | null>(null);
   const pressed = useRef(false);
@@ -152,9 +158,9 @@ export function V4EndGameCard(props: Readonly<{
   const marks = marksOf(game.lang);
   const siteDir = dirOf(props.locale);
   const cardDir = marks.dir === "auto" ? undefined : marks.dir;
-  const shown = !props.folded || opened;
+  const shown = !folded || opened;
   const atFirst = endGameShownAtFirst(game.lineCount);
-  const limit = all || game.corrected !== null ? game.lineCount : atFirst;
+  const limit = all || props.whole === true || game.corrected !== null ? game.lineCount : atFirst;
   const [askedBefore = "", askedAfter = ""] = t(catalog, "v4.endGame.askedFor", { what: SLOT }).split(SLOT);
   // What was asked for is the person's own choice, not AI text: it keeps its language, with no AI mark.
   const { "data-ai-generated": _ai, ...theirs } = marks;
@@ -203,7 +209,7 @@ export function V4EndGameCard(props: Readonly<{
         {title === null ? null : (
           <div className="m4ResultHead">
             <h2 id={titleId} className="h-sec m4ResultTitle m4ResultWrap m4EndGameTitle">
-              {props.folded ? (
+              {folded ? (
                 <button type="button" className="m4ResultFold" aria-expanded={opened} aria-controls={bodyId} onClick={() => setOpened((now) => !now)}>
                   {title}<I.chev />
                 </button>
@@ -262,7 +268,11 @@ const OPEN_LABEL: Readonly<Record<EndGame["open"][number]["mark"], string>> = {
  * Under the card: what could still change it (each point with the label of its mark; no button and no word on what it would change: the
  * way to look into a point stays on the map), why this version, and what was set aside. One the team corrected has only its plain lines.
  */
-export function V4EndGameDetails(props: Readonly<{ game: V4EndGame; catalog: MessageCatalog }>): ReactNode {
+export function V4EndGameDetails(props: Readonly<{ game: V4EndGame; catalog: MessageCatalog;
+  /** A report's own text, at the end of "Why this version" (which then always stands). Never drawn on one the team corrected. */
+  whyMore?: ReactNode;
+  /** The sections' ids, for a page that lists its parts beside the text. */
+  sectionIds?: Readonly<{ open: string; why: string; aside: string }> }>): ReactNode {
   const { game, catalog } = props;
   const ids = useId();
   const marks = marksOf(game.lang);
@@ -273,13 +283,13 @@ export function V4EndGameDetails(props: Readonly<{ game: V4EndGame; catalog: Mes
       </div>
     );
   }
-  const section = (key: string, heading: string, body: ReactNode) => (
-    <section className="m4ResultList m4EndGameSection" aria-labelledby={`${ids}-${key}`}>
+  const section = (key: "open" | "why" | "aside", heading: string, body: ReactNode) => (
+    <section {...(props.sectionIds === undefined ? {} : { id: props.sectionIds[key] })} className="m4ResultList m4EndGameSection" aria-labelledby={`${ids}-${key}`}>
       <h2 id={`${ids}-${key}`} className="h-sec m4ResultTitle">{t(catalog, heading)}</h2>
       {body}
     </section>
   );
-  const why = game.reasons.length > 0 || game.choices.length > 0 || game.checkingChanged !== null;
+  const why = game.reasons.length > 0 || game.choices.length > 0 || game.checkingChanged !== null || (props.whyMore ?? null) !== null;
   if (game.open.length === 0 && !why && game.setAside.length === 0) return null;
   return (
     <div className="stack g24 m4EndGameDetails" data-end-game-details="">
@@ -312,6 +322,7 @@ export function V4EndGameDetails(props: Readonly<{ game: V4EndGame; catalog: Mes
               <p className="m4ResultItem m4ResultWrap" {...marks}>{game.checkingChanged}</p>
             </>
           )}
+          {props.whyMore ?? null}
         </>
       ))}
       {game.setAside.length === 0 ? null : section("aside", "v4.endGame.setAside", (
