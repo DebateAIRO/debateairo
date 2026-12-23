@@ -14,7 +14,7 @@ import { cx } from "@/components/ui/kit";
  *  - dig-f7: focus moves to Undo when the note appears, Esc undoes, a screen reader hears one line once, and focus goes
  *    back where it was after Undo or the send.
  *  - After the Undo window the note says it is starting until the outcome, so there is no gap; after Undo it says
- *    "Cancelled. Nothing was used." (the caller removes it after a few seconds).
+ *    "Cancelled. Your debate did not start." (the caller removes it after a few seconds).
  * The note draws no position of its own: the page places it (under the question on the ask page's waiting map, after
  * "Not started yet" on the ask page and on "My questions").
  * The redesign (28 Nov 2026): it is the design's dig toast (MapDigUndo's `.toast.mp-undo`, the same look as the map's
@@ -53,7 +53,7 @@ export type V4UndoNoteProps = Readonly<{
   announce: string;
   /** After the Undo window, until the outcome ("Starting your dig…"). */
   sendingLine: string;
-  /** After Undo ("Cancelled. Nothing was used."). */
+  /** After Undo ("Cancelled. Your dig did not start."). */
   confirmedLine: string;
   /** state "done": the outcome (it may hold a link or a button); `doneAnnounce` is what a screen reader hears. */
   doneLine?: ReactNode;

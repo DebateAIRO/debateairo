@@ -1272,7 +1272,7 @@ describe("a dig on a card under the main question adds one path to the public de
     expect(admitted).toMatchObject({ kind: "ADMIT", positionRef: added, places: [place] });
     // A point no dig left open on a path the page shows is a guess.
     expect(await admitPublicDig({ parent: { public_ref: debate.ref, places: [`open:${debate.position}`], mode: "quick" }, free: false }, ports))
-      .toEqual({ kind: "NEEDS_A_PATH" });
+      .toEqual({ kind: "NEEDS_A_PATH", cause: "PUBLIC_DIG_QUESTION_CHANGED" });
     // Eve digs it; her dig settles the point and leaves a narrower one: the newest result on the path decides what is open there now.
     const NEWER = Object.freeze({ text: "Whether September counts hold in a wet year.", would_settle: "Counts from two wet Septembers." });
     world.digResult.still_open = NEWER;
@@ -3687,6 +3687,66 @@ async function delegate(): Promise<Actor> {
     owner = await delegate();
     await q().query("INSERT INTO staff.team_limit_holder(staff_id,granted_by_staff_id,granted_operation_id) VALUES($1,$1,$2)", [owner.staffId, randomUUID()]);
   }, 120_000);
+
+  /**
+   * The asks route as a signed-in reader's page reaches it, with the page's reads and its under-review read on this file's logins; no dig it
+   * refuses may start a run. Each answer is read as [status, error, message]: the code every page knows, and the cause beside it.
+   */
+  function stalePage(who: StoryEncryptedOwner) {
+    const base = testHttpIdentity(randomUUID());
+    const identity = { ...base, authenticated: { ...base.authenticated, userId: who.userId, ownerRef: who.ownerRef,
+      session: { ...base.authenticated.session, session_id: who.sessionId, asker_id: `owner:${who.ownerRef}` } } };
+    const started: unknown[] = [];
+    const submit = async (ask: unknown) => { started.push(ask); throw new Error("a refused dig never starts"); };
+    const http = buildApi({ application: { submit, withContentLease: <T>(_id: string, use: () => Promise<T>) => use(), readRunAnswer: async () => null } as unknown as ApiOptions["application"],
+      sessions: testSessionApplication([identity]), allowedOrigin: TEST_APP_ORIGIN, publications: application() as never, questionCheck: { check: async () => ({ outcome: "PASS" }) } as never,
+      publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref) } });
+    const refusal = async (parent: Readonly<Record<string, unknown>>) => {
+      const answered = await http.inject({ method: "POST", url: "/v1/asks", headers: testSessionHeaders(identity, true), payload: { question_line: "Would winter ridership fill it?", risk_tier: "standard",
+        tier_source: "MACHINE_DEFAULT", tier_provenance_ref: "machine:deployment-floor", composition_budget_tier: "low", depth_params: { depth: 1 }, decision_scope: "test-layer scope",
+        as_of: "2026-08-07T00:00:00.000Z", steering_presets: [], plan_tier: "free", steering_annotations: [], public_parent: { mode: "quick", ...parent } } });
+      return [answered.statusCode, answered.json().error, answered.json().message];
+    };
+    return { refusal, started, close: () => http.close() };
+  }
+
+  it("a dig that cannot start from a page out of date: the refusal names the real cause, and nothing starts", async () => {
+    const [ana, xena, yan, zoe] = [await account(), await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    // Xena's dig leaves a narrower question open; Yan's settles it, so the question Zoe's page still shows is no longer open.
+    const world = vendors({ digResult: { settled: "Winter crossings fall by half.", still_open: { text: "Whether the summer peak lasts.", would_settle: "September counts." } } });
+    const xRun = await dig(xena, debate, world);
+    await settleAll(world);
+    const first = await page(debate.ref);
+    const open = first.open_now!.find((item) => item.kind === "STILL_OPEN") as { place: string };
+    const xDig = first.contributions![0]!.update_ref;
+    const xPath = first.contributions![0]!.dig_paths![0]!.position_ref;
+    const later = vendors({ digResult: { settled: "The summer peak does last.", still_open: null } });
+    await dig(yan, debate, later);
+    await settleAll(later);
+    expect((await page(debate.ref)).open_now?.filter((item) => item.kind === "STILL_OPEN") ?? []).toEqual([]);
+    const { refusal, started, close } = stalePage(zoe);
+    expect(await refusal({ public_ref: debate.ref, places: [open.place] })).toEqual([400, "PUBLIC_DIG_NEEDS_A_PATH", "PUBLIC_DIG_QUESTION_CHANGED"]);
+    // A path the page does not show.
+    expect(await refusal({ public_ref: debate.ref, places: ["path:p-9"] })).toEqual([400, "PUBLIC_DIG_NEEDS_A_PATH", "PUBLIC_DIG_PLACE_GONE"]);
+    // Hidden for a review: said as the page itself says it, for the debate and for a dig on it alike.
+    await act(owner, debate, "HIDE");
+    expect(await refusal({ public_ref: debate.ref, places: [`path:${debate.position}`] })).toEqual([404, "RUN_NOT_FOUND", "PUBLIC_DIG_UNDER_REVIEW"]);
+    expect(await refusal({ public_ref: debate.ref, dig_ref: xDig, places: [`path:${xPath}`] })).toEqual([404, "RUN_NOT_FOUND", "PUBLIC_DIG_UNDER_REVIEW"]);
+    // Xena's dig taken off after the review: the refusal says that it is gone, and nothing of why.
+    await act(owner, debate, "REMOVE_DIG", { kind: "DIG", id: xRun });
+    await act(owner, debate, "REPUBLISH");
+    const gone = await refusal({ public_ref: debate.ref, dig_ref: xDig, places: [`path:${xPath}`] });
+    expect(gone[2]).toBe("PUBLIC_DIG_PARENT_GONE");
+    expect(JSON.stringify(gone)).not.toMatch(/review|remov/iu);
+    // Its owner made the debate private again, with the row their own unpublish writes. A reference no debate ever had reads the same.
+    await seeded([[`INSERT INTO core.run_visibility_event (run_visibility_event_id,run_id,publication_ref,state,actor_audit_token,actor_ref_version,warning_version,occurred_at,at_seq)
+      VALUES ($1,$2,$3,$4,$5,2,$6,now(),ledger.allocate_sequence())`, [randomUUID(), debate.root, debate.ref, "PRIVATE", randomUUID(), "COPIES_MAY_PERSIST_V1"]]]);
+    expect(await refusal({ public_ref: debate.ref, places: [`path:${debate.position}`] })).toEqual([404, "RUN_NOT_FOUND", "PUBLIC_DIG_NOT_PUBLIC"]);
+    expect(await refusal({ public_ref: randomUUID(), places: [`path:${debate.position}`] })).toEqual([404, "RUN_NOT_FOUND", "PUBLIC_DIG_NOT_PUBLIC"]);
+    expect(started).toEqual([]);
+    await close();
+  });
 
   it("hidden means hidden on every public read, at once, while a report is writing and a sweep is due; it stays until someone acts; a running dig finishes privately", async () => {
     const [ana, dan, eve, fay] = [await account(), await account(), await account(), await account()];

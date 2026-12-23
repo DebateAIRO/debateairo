@@ -1,15 +1,30 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import type { ClarifyQuestion, DigBriefRequest, DigBriefResponse, PurposeAnswer } from "@debateai/contract";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { PublicDigRefusalCauseSchema, type ClarifyQuestion, type DigBriefRequest, type DigBriefResponse, type PublicDigRefusalCause, type PurposeAnswer } from "@debateai/contract";
 import { I } from "@/components/ui/kit";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { candidateStartPaths, useDigBrief, type DigBriefRefusal } from "@/lib/v4/digBrief";
+import { publicDigCauseKey, redrawnDigCauseKey, type DigPageChange } from "@/lib/v4/digPageChange";
+import { NOT_DRAWN, type ReadPageAgain } from "@/lib/v4/pageRedraw";
 import type { DigBriefWide } from "@/lib/v4/digBriefWide";
+import type { DigTypedWords } from "@/lib/v4/digUndo";
+import { useWordsInBox } from "@/lib/v4/wordsInBoxes";
 import type { DigBriefChoice } from "@/lib/v4/types";
 
-/** The sentence for a brief the dig's own admission refused: a card someone is digging, or one already dug. */
+function isCause(code: DigBriefRefusal): code is PublicDigRefusalCause {
+  return PublicDigRefusalCauseSchema.safeParse(code).success;
+}
+
+/** What a refused brief says of the page around it: out of date for a card taken or a cause named; null for the private copy's refusals. */
+function pageChangeOf(code: DigBriefRefusal): DigPageChange | null {
+  if (isCause(code)) return { cause: code };
+  return code === "PUBLIC_DIG_CARD_DIGGING" || code === "PUBLIC_DIG_CARD_DUG" ? { cause: null } : null;
+}
+
+/** The sentence for a brief the dig's own admission refused: a card someone is digging, one already dug, or a place gone from the page. */
 function refusalKey(code: DigBriefRefusal, where: "MAP" | "PUBLIC"): string {
+  if (isCause(code)) return publicDigCauseKey(code);
   // A dig on the private copy that Start would refuse: the sentence Start's refusal of it is said in.
   if (code !== "PUBLIC_DIG_CARD_DIGGING" && code !== "PUBLIC_DIG_CARD_DUG") return `v4.privateCopy.refused.${code}`;
   if (where === "MAP") return code === "PUBLIC_DIG_CARD_DIGGING" ? "v4.nest.publicCardDigging" : "v4.nest.publicCardDug";
@@ -87,6 +102,13 @@ export function V4DigBrief(props: Readonly<{
   disabled?: boolean;
   /** The sentences a refused brief is said in: the owner's own map's ("MAP") or a public page's ("PUBLIC"). */
   refusalWords?: "MAP" | "PUBLIC";
+  /**
+   * The brief was refused because the page around it is out of date: the host reads its page again and redraws it. The reason is said once
+   * that is done (or could not be, or waits for another box), so it stands beside what it speaks of. Absent: the reason is said at once.
+   */
+  onPageChanged?: ReadPageAgain;
+  /** The redrawn page no longer holds this box: the reason, for the host to say elsewhere, with what the person had typed in it. */
+  onLeftBehind?: (message: string, typed: readonly DigTypedWords[]) => void;
   /** What the host adds before Start (a public card's box: the person's own views and the Quick look / Thorough choice). */
   between?: ReactNode;
   /**
@@ -152,8 +174,42 @@ export function V4DigBrief(props: Readonly<{
   useEffect(() => {
     status.current?.focus({ preventScroll: true });
   }, []);
-  const waiting = state.kind === "WAITING";
-  const refused = state.kind === "REFUSED";
+  // A refusal that says the page is out of date is told only once the page was read again; meanwhile the box waits as for its brief.
+  const change = state.kind === "REFUSED" ? pageChangeOf(state.code) : null;
+  const [told, setTold] = useState<Readonly<{ state: unknown; key: string }> | null>(null);
+  const here = useRef(true);
+  useLayoutEffect(() => {
+    here.current = true;
+    return () => { here.current = false; };
+  }, []);
+  const host = useRef(props);
+  useEffect(() => { host.current = props; });
+  // Held while the brief is asked again too, when the box does not show them.
+  const typed: readonly DigTypedWords[] = [
+    ...(question !== null && question.trim() !== "" && question.trim() !== offered.trim() ? [{ of: "QUESTION" as const, text: question.trim() }] : []),
+    ...[...answers.values()].filter((one) => one.other && one.answer.trim() !== "").map((one) => ({ of: "ANSWER" as const, text: one.answer.trim() }))
+  ];
+  useWordsInBox(typed);
+  const typedNow = useRef(typed);
+  useLayoutEffect(() => { typedNow.current = typed; });
+  useEffect(() => {
+    if (state.kind !== "REFUSED" || change === null) return;
+    const { onPageChanged, refusalWords, request: { place } } = host.current;
+    if (onPageChanged === undefined) return;
+    const plain = refusalKey(state.code, refusalWords ?? "PUBLIC");
+    // The box this brief stands in: on a public page it also holds the person's views.
+    const own = status.current?.closest("[data-public-dig]") ?? status.current?.closest("[data-dig-brief]") ?? null;
+    void onPageChanged(change, own).catch(() => NOT_DRAWN).then((read) => {
+      const key = redrawnDigCauseKey(change, read, [place]) ?? plain;
+      if (here.current) setTold({ state, key });
+      else host.current.onLeftBehind?.(t(catalog, key), typedNow.current);
+    });
+    // Once for each refusal read.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state]);
+  const redrawing = change !== null && props.onPageChanged !== undefined && told?.state !== state;
+  const waiting = state.kind === "WAITING" || redrawing;
+  const refused = state.kind === "REFUSED" && !redrawing;
   // The person's own words stay theirs once they changed the question; until then it follows the brief as it arrives.
   const shown = question ?? offered;
   const start = (): void => {
@@ -188,12 +244,12 @@ export function V4DigBrief(props: Readonly<{
     </div>
   );
   return (
-    <div className="stack g12 m4DigBrief" data-dig-brief={state.kind.toLowerCase()} aria-busy={waiting ? "true" : undefined}>
+    <div className="stack g12 m4DigBrief" data-dig-brief={redrawing ? "waiting" : state.kind.toLowerCase()} aria-busy={waiting ? "true" : undefined}>
       {/* The brief's first line: where focus lands when it takes the dig button's place, and where its state is said. */}
       <p ref={status} tabIndex={-1} className="sm t2 m4DigBriefStatus" role={refused ? "alert" : "status"}
         {...(waiting ? { "data-dig-brief-waiting": "" } : state.kind === "NONE" ? { "data-dig-brief-none": "" } : refused ? { "data-dig-brief-refused": "" } : {})}>
         {waiting ? t(catalog, "v4.digBrief.preparing") : state.kind === "NONE" ? t(catalog, "v4.digBrief.none")
-          : refused ? t(catalog, refusalKey(state.code, props.refusalWords ?? "PUBLIC")) : t(catalog, "v4.digBrief.ready")}
+          : refused && state.kind === "REFUSED" ? t(catalog, told?.state === state ? told.key : refusalKey(state.code, props.refusalWords ?? "PUBLIC")) : t(catalog, "v4.digBrief.ready")}
       </p>
       {props.againWords === undefined || (state.kind !== "READY" && state.kind !== "NONE") ? null : (
         <p className="err" role="alert" data-dig-brief-again="">{state.kind === "READY" ? props.againWords.ready : props.againWords.none}</p>
