@@ -66,8 +66,8 @@ describe("an answer version's end game and notebook, in its writer's own stateme
     expect(sent[0]!.sql).toBe(`WITH written AS MATERIALIZED (${WRITER.sql}), kept AS MATERIALIZED (SELECT written.*, `
       + "CASE WHEN written.outcome = 'RECORDED' THEN core.record_path_result_part($3,$4,$5::jsonb,$6) END AS end_game, "
       + "CASE WHEN written.outcome = 'RECORDED' THEN core.record_path_result_part($3,$7,$8::jsonb,$9) END AS notebook FROM written) SELECT kept.*, "
-      + "CASE WHEN kept.outcome = 'RECORDED' AND (kept.end_game <> 'RECORDED' OR kept.notebook <> 'RECORDED') "
-      + "THEN ('END_GAME_PARTS:' || kept.end_game || ',' || kept.notebook)::integer END AS refused FROM kept");
+      + "CASE WHEN kept.outcome = 'RECORDED' AND (kept.end_game IS DISTINCT FROM 'RECORDED' OR kept.notebook IS DISTINCT FROM 'RECORDED') "
+      + "THEN ('END_GAME_PARTS:' || COALESCE(kept.end_game, 'NONE') || ',' || COALESCE(kept.notebook, 'NONE'))::integer END AS refused FROM kept");
     expect(sent[0]!.values).toEqual(["one", 2, RUN, `endgame:${VERSION.toLowerCase()}`, JSON.stringify(PARTS.endGame.envelope), PARTS.endGame.attestation,
       `notebook:${VERSION.toLowerCase()}`, JSON.stringify(PARTS.notebook.envelope), PARTS.notebook.attestation]);
     expect([endGamePartOf("first"), notebookPartOf("first")]).toEqual(["endgame:first", "notebook:first"]);

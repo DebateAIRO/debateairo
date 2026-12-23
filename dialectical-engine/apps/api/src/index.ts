@@ -53,7 +53,7 @@ import {
 } from "./question-check/typed-texts.js";
 import { loadShippedDigFraming, shippedDigFraming } from "./question-check/dig-framing.js";
 import { openPurposeLinesOf, questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
-import { admitPublicDig, ownerPublicChangesOf, joinPublicDigAtStart, pressPublicReport, publicDigStartKept, type PublicDigAdmission, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
+import { admitPublicDig, ownerPublicChangesOf, joinPublicDigAtStart, pressPublicReport, publicDigStartKept, type PublicDigAdmission, type PublicPageForDig, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
 import {
   hiddenCopyDigsOf, joinPrivateCopyAtStart, logHiddenDigUnread, privateCopyBriefScopeRead, privateCopyCheck, privateCopyDebateFrom, privateCopyDebateOf, privateCopyDelete,
   privateCopyDigsOf, privateCopyHeldParentRefusal, privateCopyListOf, privateCopyOwnDigOf, privateCopyOwnRowOf, privateCopyPageOf, privateCopyParentOf,
@@ -2066,6 +2066,8 @@ export type PublicTreeOptions = Readonly<{
   tree: PostgresPublicTreeRepository;
   contributions: PostgresPublicDebateRepository;
   readPublicDebate: (publicationRef: string) => Promise<PublicDebate | null>;
+  /** The same page as a dig's material is built from it, with what the dig writes the whole answer again from (./publications.ts). */
+  readPublicPageForDig: (publicationRef: string) => Promise<PublicPageForDig | null>;
   /**
    * V4 start step, Task 56h: a run of the presser's own, made only to carry their report of a public debate nothing else can carry (its author left, nobody's
    * dig is here); its id, or null when none can be made. Absent: such a press answers PUBLIC_DEBATE_NO_CARRIER, as before.
@@ -5644,7 +5646,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       // question refuses the join (the dig is then charged and not joined). While it is off nothing is asked.
       const privateCopy = copyOffered;
       const joined = await joinPublicDigAtStart({ ownerRef: digOwner, childRunId: accepted.run_ref, admission: publicAdmission, now: new Date(), pool: options.publicTree.pool, tree: options.publicTree.tree,
-        contributions: options.publicTree.contributions, readPublicDebate: options.publicTree.readPublicDebate,
+        contributions: options.publicTree.contributions, readPublicPageForDig: options.publicTree.readPublicPageForDig,
         startDecision: typed === null ? null : typed.decision,
         ...(privateCopy === null ? {} : { onPrivateCopy: async (runId: string) => (await privateCopy.digOfRun(runId)) !== null }) });
       // A join admitted a moment ago is refused now only by a race (the page or its root made private meanwhile, a climb past level 10) or a store that failed in between, and that

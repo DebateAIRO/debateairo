@@ -1,5 +1,5 @@
 import {
-  DigResultFields, PATH_ID_PATTERN, PurposeLinesSchema, purposeLinesMaterial, cutQuoteAtWordEdge, readingLevelOf,
+  PATH_ID_PATTERN, PurposeLinesSchema, purposeLinesMaterial, cutQuoteAtWordEdge, readingLevelOf,
   StoryBodySchema, StoryFateSchema, type EndGame, type Notebook, type PathId, type PathOutcome, type PurposeLines, type StoryFate, type TrustWord
 } from "@debateai/contract";
 import {
@@ -20,7 +20,9 @@ import {
   storedReportAnswerOf, type EndGameBasis, type InvestigationCloseInput, type InvestigationCloseSettings, type InvestigationCloseSources,
   type InvestigationReportContent, type InvestigationReportPayer, type InvestigationReportSettled
 } from "./investigation-close.js";
-import type { DossierAddedPage, DossierDig, DossierDigResult, DossierPath, DossierRewrite, DossierSource, DossierText, DossierView } from "./investigation-dossier.js";
+import {
+  END_GAME_NOTEBOOK_UNREAD, dossierDigResultOf, type DossierAddedPage, type DossierDig, type DossierDigResult, type DossierPath, type DossierRewrite, type DossierSource, type DossierText, type DossierView
+} from "./investigation-dossier.js";
 import { pathRewriteBodyBytes, type PathRewriteDigPath, type PathRewritePoint } from "./path-rewrite-material.js";
 import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL } from "./path-rewrite-composition.js";
 import { configuredStepRoles, type RunSeatedModels } from "./final-step-backups.js";
@@ -33,9 +35,6 @@ import { settleLateSiteShare } from "./late-work-sources.js";
 import type { LateReportPorts } from "./late-work.js";
 import { addedPagesOf } from "./web-researched-read.js";
 import { typedFailureCodeOf } from "./failure-site.js";
-
-/** What a dig's update is refused with when neither the owner's newest version nor any before it has a notebook that reads. */
-export const END_GAME_NOTEBOOK_UNREAD = "END_GAME_NOTEBOOK_UNREAD" as const;
 
 // The report's trust words, read by ./trust-words.ts; kept importable from here, where the report's sources are read.
 export { trustWordsOf };
@@ -297,20 +296,6 @@ type StoredRewrite = Readonly<{ text: DossierText; whatChanged: readonly string[
   digPaths: readonly Readonly<{ positionRef: string; line: string; fate: StoryFate }>[];
   /** What the dig gave back, when the sealed text carries it (a v4 rewrite). */
   result: DossierDigResult | null }>;
-
-/**
- * What a sealed rewrite, or a main-answer version's `dig_result`, says the dig gave back, as the report's dossier reads it: null when it
- * carries no result word that reads as the contract's (a text sealed before them); a stray settled or still-open text is left out alone.
- */
-export function dossierDigResultOf(value: unknown): DossierDigResult | null {
-  if (!isRecord(value)) return null;
-  const result = DigResultFields.result.safeParse(value.result);
-  if (!result.success || result.data === undefined) return null;
-  const settled = DigResultFields.settled.safeParse(value.settled);
-  const stillOpen = DigResultFields.still_open.safeParse(value.still_open);
-  return Object.freeze({ result: result.data, settled: settled.success ? settled.data ?? null : null,
-    stillOpen: stillOpen.success ? stillOpen.data ?? null : null });
-}
 
 /** A pick's place that names a card under the main question: what would change the answer, an objection, a left-out path. */
 const isCardPlace = (place: string): boolean => place === "w" || /^o:(?:0|[1-9][0-9]*)$/u.test(place) || place.startsWith("more-");

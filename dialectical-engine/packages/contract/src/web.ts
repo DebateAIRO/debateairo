@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { DIG_RESULT_LIMITS, DigResultFields, DigResultSchema, OpenNowSchema } from "./dig-result.js";
-import { MENU_PATH_REF_PATTERN, READING_LEVELS } from "@debateai/kernel";
+import { MENU_PATH_REF_PATTERN } from "@debateai/kernel";
 import { ACCOUNT_MEMORY_LIMITS, DigLinkModeSchema, DigLinkPlaceSchema, DigLinkRecordSchema } from "./account-memory.js";
 import { PublicDigCallsSchema } from "./call-counts.js";
 import { CatalogLocaleCodeSchema } from "./locale.js";
@@ -136,7 +136,7 @@ export const WEB_EXTRACT_ID_PATTERN = /^S[0-9]{1,4}-[0-9]{1,4}$/u;
 export const WEB_REF_PATTERN = /^[A-Za-z0-9_-]{1,64}$/u;
 const WebRefSchema = z.string().regex(WEB_REF_PATTERN);
 /** A path is named by the opening position (root node id) that argued it, as story paths and the map view name it. */
-const PositionRefSchema = z.string().trim().min(1).max(160);
+export const PositionRefSchema = z.string().trim().min(1).max(160);
 
 /**
  * A path a dig added to a public debate from a card under the main question is named after that card: "would change the answer"
@@ -1359,7 +1359,12 @@ export const MainAnswerVersionSchema = z.object({
    * This version was written and checked by the AIs of one company: the dig whose change made it ran on one company (its own receipt's
    * `one_company` member, read at each read). Last and optional: absent on every other version, and on an answer read before it.
    */
-  one_company: z.literal(true).optional()
+  one_company: z.literal(true).optional(),
+  /**
+   * Whose dig this version was written after, to the debate's own reader: their own, or a visitor's on its public page. Read at each read,
+   * never stored. Last and optional: absent when it cannot be told (the digger's account is gone, or the read failed), and then nobody is named.
+   */
+  dug_by: z.enum(["OWNER", "VISITOR"]).optional()
 }).strict();
 export type MainAnswerVersion = z.infer<typeof MainAnswerVersionSchema>;
 
@@ -1851,82 +1856,6 @@ export const PublicMainAnswerSchema = z.object({
   one_company: z.literal(true).optional()
 }).strict();
 export type PublicMainAnswer = z.infer<typeof PublicMainAnswerSchema>;
-
-/**
- * Decision 13: what the runner may read of a public debate: the page and nothing else, sealed for it by the API under a live run's key
- * (0147's identity.public_material), because the runner holds no publication key and a stranger's AI work must read nothing private. Ids
- * here are the page's own: never a run id.
- */
-const MaterialTextSchema = z.string().min(1).max(40_000);
-export const PublicMaterialPointSchema = z.object({
-  id: z.string().min(1).max(200),
-  text: MaterialTextSchema,
-  on_id: z.string().min(1).max(200).nullable(),
-  side: z.enum(["for", "against"]).nullable(),
-  disputed: z.boolean()
-}).strict();
-export const PublicMaterialExtractSchema = z.object({
-  point_id: z.string().min(1).max(200),
-  label: z.string().min(1).max(32),
-  site: z.string().min(1).max(500),
-  title: z.string().max(2_000).nullable(),
-  link: z.string().max(4_000).nullable(),
-  quote: z.string().min(1).max(4_000),
-  note: z.string().max(4_000).nullable()
-}).strict();
-export const PublicMaterialPathSchema = z.object({
-  ref: PositionRefSchema,
-  story_line: MaterialTextSchema,
-  story_fate: StoryFateSchema,
-  /** Its newest text on the page, when a contribution changed it. */
-  line: MaterialTextSchema,
-  summary: MaterialTextSchema.nullable(),
-  fate: StoryFateSchema,
-  /** When that text was written (the source's time); null: the first snapshot's. */
-  written_at: z.iso.datetime().nullable(),
-  points: z.array(PublicMaterialPointSchema),
-  extracts: z.array(PublicMaterialExtractSchema)
-}).strict();
-export const PublicMaterialDigSchema = z.object({
-  ref: z.uuid(),
-  /** The dig it was dug from (its reference), or null: the first debate. */
-  parent_ref: z.uuid().nullable(),
-  position_ref: PositionRefSchema,
-  level: z.number().int().min(1).max(DIG_LEVEL_MAX),
-  contributed_at: z.iso.datetime(),
-  line: MaterialTextSchema,
-  summary: MaterialTextSchema,
-  fate: StoryFateSchema,
-  what_changed: z.array(MaterialTextSchema),
-  paths: z.array(PublicMaterialPathSchema)
-}).strict();
-export const PublicMaterialSchema = z.object({
-  v: z.literal(1),
-  publication_ref: z.uuid(),
-  as_of: z.iso.datetime(),
-  question: MaterialTextSchema,
-  language: z.string().max(64).nullable(),
-  answer: z.object({ headline: MaterialTextSchema, summary: MaterialTextSchema, change: MaterialTextSchema, confidence: MaterialTextSchema.nullable() }).strict().nullable(),
-  /** The main answer as the page shows it now, with how many versions led to it; null: the first snapshot's still stands. */
-  main_answer: z.object({ version: z.number().int().min(1), segments: z.array(MaterialTextSchema).min(1) }).strict().nullable(),
-  paths: z.array(PublicMaterialPathSchema),
-  digs: z.array(PublicMaterialDigSchema),
-  /** The newest report's answer on the page, for a later version's writer (decision 26's "earlier" line). */
-  earlier_report: z.object({ version: z.number().int().min(1), segments: z.array(MaterialTextSchema).min(1) }).strict().nullable(),
-  /** The reading level the debate was asked at, as its page carries it, for the public report's writer. Last and optional: a copy kept before it parses. */
-  reading_level: z.enum(READING_LEVELS).optional(),
-  /**
-   * Only on the copy of a dig on a card under the main question (its reference names the card, PUBLIC_ADDED_PATH_PREFIX): the card's place and
-   * its text, as the API read it when it admitted the dig, from the page (what would change the answer, an objection) or from the debate's
-   * owner's own list (a path left out before Start), never from what the dig sent. The new path is written from it. A runner of a release
-   * before this member cannot read such a copy and leaves the dig for a runner that can.
-   */
-  card: z.object({ place: z.string().min(1).max(160), text: MaterialTextSchema }).strict().optional()
-}).strict();
-export type PublicMaterial = z.infer<typeof PublicMaterialSchema>;
-export type PublicMaterialPath = z.infer<typeof PublicMaterialPathSchema>;
-export type PublicMaterialDig = z.infer<typeof PublicMaterialDigSchema>;
-export type PublicMaterialPoint = z.infer<typeof PublicMaterialPointSchema>;
 
 /**
  * GET /v1/account/moderation-statements (migration 0157; DSA Art 17; the owner's D1 of 6 November 2026): the signed-in person's own statements of reasons,

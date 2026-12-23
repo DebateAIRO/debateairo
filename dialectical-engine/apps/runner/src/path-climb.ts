@@ -26,7 +26,7 @@ import {
 import type { OwedSuggestions } from "./dig-suggestions-step.js";
 import { replayingGateway, type ReplayBook } from "./run-replay.js";
 import { finalStepSeatsOf } from "./final-step-backups.js";
-import { DIG_RESULT_RETRY, failureIsDelayed, retriableOnOurSide, trySubjectOf, type DelayedDigs } from "./dig-retry.js";
+import { DIG_RESULT_RETRY, failureIsDelayed, retriableOnOurSide, thrownMainAnswerCode, trySubjectOf, type DelayedDigs } from "./dig-retry.js";
 import { MAIN_ANSWER_INPUT_EMPTY, dugPathOf, endGameSegmentsOf, writeEndGameAfterDig, type DugPath } from "./end-game-after-dig.js";
 import type { DebateWebPacks } from "./web-packs.js";
 
@@ -164,7 +164,7 @@ export type TreeUpdatePorts = Readonly<{
   sealMainAnswer: (rootRunId: string, updateId: string, content: MainAnswerContent) => Promise<WebSealed>;
   /**
    * A version's structure and notebook, sealed under the run whose key seals its text, as the parts `endgame:<version>` and
-   * `notebook:<version>`: stored with it in one statement. Absent (a dig on a public page or a private copy): such a dig writes none.
+   * `notebook:<version>`: stored with it in one statement. Absent: a dig of this lane writes no end game, and its answer is updated as an ordinary one.
    */
   sealEndGameParts?: (rootRunId: string, updateId: AnswerVersionKey, parts: Readonly<{ endGame: EndGame; notebook: Notebook }>) => Promise<EndGameParts>;
   /** The first debate's own pages, whose words the notebook's examples are read in, and each page's address. Absent: none is read. */
@@ -725,7 +725,8 @@ async function tryOf(ports: TreeUpdatePorts, runId: string, base: string, lease:
   return Object.freeze({ subject, book });
 }
 
-function failedLevel(updateId: string, base: PathLineBase | null, fateBefore: StoryFate, failureCode: string, written: PathRewriteWritten | null): PathUpdateRecord {
+/** A level that ends with nothing to read: no text, and its turn no longer holds the path. */
+export function failedLevel(updateId: string, base: PathLineBase | null, fateBefore: StoryFate, failureCode: string, written: PathRewriteWritten | null): PathUpdateRecord {
   const rounds = written?.rounds ?? [];
   const last = rounds.at(-1);
   return Object.freeze({
@@ -1129,8 +1130,9 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
       checkerLineage: served.checker === null ? null : lineageRecord(served.checker.lineage),
       rounds: written.rounds.length, artifactRefs: refs, spentMicros: await spentOf(ports, runId), content: sealed });
   } catch (error) {
-    log("MAIN_ANSWER_COMPOSE_FAILED", { runId, code: codeOf(error) });
-    return failed("MAIN_ANSWER_UNEXPECTED_ERROR", 0, []);
+    const code = codeOf(error);
+    log("MAIN_ANSWER_COMPOSE_FAILED", { runId, code });
+    return failed(thrownMainAnswerCode(code), 0, []);
   }
 }
 

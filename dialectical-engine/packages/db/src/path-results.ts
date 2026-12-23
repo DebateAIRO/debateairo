@@ -82,6 +82,12 @@ const PART_SQL = "SELECT part.value->'content' AS content FROM jsonb_array_eleme
 const notSealed = (): TypedDomainError =>
   new TypedDomainError("PATH_RESULTS_NOT_SEALED", "A debate without content encryption keeps no path outcome or gap round");
 
+/** A part that is kept but does not open, or does not read as what it is: read as none, and the log is told which one, never a text. */
+function unreadPart(runId: string, part: string): null {
+  console.warn(JSON.stringify({ kind: "END_GAME_PART_UNREAD", run_id: runId, part }));
+  return null;
+}
+
 /** The lease's and the definers' word for a debate whose private content is gone (0040). */
 function isErased(error: unknown): boolean {
   if (error instanceof TypedDomainError) return error.code === "PRIVATE_CONTENT_ERASED";
@@ -209,13 +215,19 @@ export class PostgresPathResultsRepository implements PathResultsStore {
   }
 
   async readEndGame(runId: string, version: AnswerVersionKey): Promise<EndGame | null> {
-    const parsed = EndGameSchema.safeParse(await this.#openedPart(runId, "endgame", endGamePartOf(version)));
-    return parsed.success ? parsed.data : null;
+    const part = endGamePartOf(version);
+    const opened = await this.#openedPart(runId, "endgame", part);
+    if (opened === null) return null;
+    const parsed = EndGameSchema.safeParse(opened);
+    return parsed.success ? parsed.data : unreadPart(runId, part);
   }
 
   async readNotebook(runId: string, version: AnswerVersionKey): Promise<Notebook | null> {
-    const parsed = NotebookSchema.safeParse(await this.#openedPart(runId, "notebook", notebookPartOf(version)));
-    return parsed.success ? parsed.data : null;
+    const part = notebookPartOf(version);
+    const opened = await this.#openedPart(runId, "notebook", part);
+    if (opened === null) return null;
+    const parsed = NotebookSchema.safeParse(opened);
+    return parsed.success ? parsed.data : unreadPart(runId, part);
   }
 
   /** The part's value, opened under the debate's key; null when it is not there, the debate is erased, or it does not open. */
@@ -232,7 +244,8 @@ export class PostgresPathResultsRepository implements PathResultsStore {
         await leased.close();
       }
     } catch (error) {
-      if (isErased(error) || error instanceof CryptoAuthenticationError) return null;
+      if (isErased(error)) return null;
+      if (error instanceof CryptoAuthenticationError) return unreadPart(runId, part);
       throw error;
     }
   }

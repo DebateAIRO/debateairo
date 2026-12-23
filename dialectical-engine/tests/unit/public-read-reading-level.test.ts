@@ -107,6 +107,7 @@ function publicDigApi(pageLevel: "plain" | "background" | "expert" | undefined) 
       tree: { readTreeOfRun: async () => null, readDigParent: async () => ({ root_run_id: PARENT_RUN_ID, parent_run_id: PARENT_RUN_ID, level: 0, writing: false }),
         join: async () => ({ outcome: "NOT_PUBLIC" as const, digLevel: null }) } as never,
       contributions: {} as never,
+      readPublicPageForDig: async () => ({ debate: {} as never, endGameBase: null }),
       readPublicDebate: async () => ({ story_short: { paths: [{ position_ref: "pos-1", node_refs: [] }] },
         ...(pageLevel === undefined ? {} : { reading_level: pageLevel }) }) as never
     }

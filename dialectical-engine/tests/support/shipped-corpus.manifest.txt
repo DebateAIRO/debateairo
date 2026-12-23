@@ -528,6 +528,7 @@ apps/runner/src/production-database-url.ts
 apps/runner/src/provider-topology.ts
 apps/runner/src/public-contribution.ts
 apps/runner/src/public-dig-sources.ts
+apps/runner/src/public-end-game.ts
 apps/runner/src/public-tree-sources.ts
 apps/runner/src/recorded-codes.ts
 apps/runner/src/refused-prompt.ts
@@ -1494,6 +1495,7 @@ packages/contract/src/notebook.ts
 packages/contract/src/password-reset.ts
 packages/contract/src/path-outcome.ts
 packages/contract/src/plan-tiers.ts
+packages/contract/src/public-material.ts
 packages/contract/src/public-notebook.ts
 packages/contract/src/publication-review-snapshot.ts
 packages/contract/src/publication-review.ts

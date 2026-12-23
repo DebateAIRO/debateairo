@@ -2496,12 +2496,14 @@ const api = buildApi({
     systemTarget: crossAccountPool(pool, "X43"),
     readPublicDebate: (publicationRef: string) => publications.readPublicDebate(publicationRef),
     readPublicDebateAsOf: (publicationRef, asOf, added) => publications.readPublicDebateAsOf(publicationRef, asOf, added),
+    readPublicPageForDig: (publicationRef, view) => publications.readPublicPageForDig(publicationRef, view),
     isUnderReview: (publicationRef: string) => publications.isUnderReview(publicationRef),
     // 0262: the copy's one Delete, on the erasure login: the private debate's own erasure with the copy's prepare in its place.
     erase: privateCopyEraseOf({ erasurePool, auditContext: auditContextHasher, runKeys: runKeyStore, publications: publicationCipher }) }) }),
   ...(publications === undefined ? {} : { publicTree: {
     pool, tree: new PostgresPublicTreeRepository(pool), contributions: new PostgresPublicDebateRepository(pool),
     readPublicDebate: (publicationRef: string) => publications.readPublicDebate(publicationRef),
+    readPublicPageForDig: (publicationRef: string) => publications.readPublicPageForDig(publicationRef),
     // 0242: the person's own reports on a public page still late read so on their own read of the page.
     readOwnLateReports: (ownerRef: string, publicationRef: string) => lateWorkOwner.readOwnPublicReports(ownerRef, publicationRef),
     // Task 56h-port (owner, 7 Nov; coordinator, 8 Nov option A): a report nothing else can carry goes on a run of the presser's own, made for it as an
@@ -2918,6 +2920,8 @@ if (publications !== undefined) {
         readEndGame: (runId, version) => new PostgresPathResultsRepository(pool).readEndGame(runId, version),
         readNotebook: (runId, version) => new PostgresPathResultsRepository(pool).readNotebook(runId, version),
         recordPiece: (publicationRef, updateId, content) => publicPage.recordUpdateResult(publicationRef, updateId, content),
+        // Once staff changed the page no version's end game is served there. A page no longer public answers no overlay; nothing is copied to it.
+        changedByReview: async (publicationRef) => (await new PostgresPublicReviewRepository(pool).readOverlay(publicationRef))?.changed === true,
         // Null: the page cannot be read now, and the version waits. A page that lists no point names none.
         nodeIdsOf: async (publicationRef) => {
           const page = await publications.readPublicDebate(publicationRef, { withOneCompany: false });

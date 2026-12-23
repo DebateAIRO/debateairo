@@ -416,19 +416,27 @@ describe("an answer version's end game and its notebook (0276)", () => {
     expect(await sqlError(() => recordPart(fourth, settledPartOf("b1"), settled))).toMatchObject({ code: "23514" });
   });
 
-  it("a stored value that does not read as an end game or a notebook reads as none, and so does one that does not open", async () => {
+  it("a stored value that does not read as an end game or a notebook reads as none, and so does one that does not open: each is logged by its part's name, never a text", async () => {
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const logged = (): unknown[] => { const lines = warned.mock.calls.map((call) => JSON.parse(String(call[0])) as unknown); warned.mockClear(); return lines; };
     const runId = await encrypted();
     for (const part of [endGamePartOf("first"), notebookPartOf("first")]) {
       expect(await recordPart(runId, part, await sealPart(runId, part, { v: 9 }))).toEqual({ outcome: "RECORDED" });
     }
     expect(await store.readEndGame(runId, "first")).toBeNull();
     expect(await store.readNotebook(runId, "first")).toBeNull();
+    expect(logged()).toEqual(["endgame:first", "notebook:first"].map((part) => ({ kind: "END_GAME_PART_UNREAD", run_id: runId, part })));
+    // One that is not there is no fault.
+    expect(await store.readEndGame(runId, randomUUID())).toBeNull();
+    expect(logged()).toEqual([]);
     // A broken row, written past the triggers as the database's own fixtures do: sealed for the notebook, kept as the end game.
     const other = await encrypted();
     const wrong = await sealPart(other, notebookPartOf("first"), END_GAME);
     await past("INSERT INTO core.path_result_part (run_id,part,content_ciphertext,content_attestation) VALUES ($1,$2,$3::jsonb,$4)",
       [other, endGamePartOf("first"), JSON.stringify(wrong.envelope), wrong.attestation]);
     expect(await store.readEndGame(other, "first")).toBeNull();
+    expect(logged()).toEqual([{ kind: "END_GAME_PART_UNREAD", run_id: other, part: "endgame:first" }]);
+    warned.mockRestore();
   });
 
   it("refuses a version it cannot name and a debate without content encryption", async () => {

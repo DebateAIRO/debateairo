@@ -136,6 +136,7 @@ function apiOver(world: World) {
         }
       } as never,
       contributions: {} as never,
+      readPublicPageForDig: async () => null,
       readPublicDebate: async (publicationRef: string, read?: Readonly<{ sayUnavailable?: true }>) => {
         if (world.pageUnread === true && read?.sayUnavailable === true) throw new PublicDebateUnavailableError();
         return publicationRef === PUBLICATION && world.pageUnread !== true ? ({ public_ref: PUBLICATION, reports: pageReports(world) } as never) : null;

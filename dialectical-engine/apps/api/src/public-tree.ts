@@ -6,7 +6,8 @@ import {
   OwnerPublicChangesSchema, type OwnerPublicChanges, type PublicDigRefusalCause, type PublicDigSource, type PublicMaterialPath, type PublicMaterialPoint, type PublicReportVersion, type ReadingLevel, type StoryFate,
   DIG_RESULT_LIMITS, DigResultFields, DugCardSchema, OpenNowItemSchema, openNowOf, openPointPathOf, type DigResult, type DigResultBasis, type DigStillOpen, type DugCard,
   type OpenNow, DIG_CHECK_LIMITS, PublicDigTextEditSchema, type PublicDigTextEdit,
-  CorrectedEndGameSchema, PublicAdvicePieceSchema, PublicEndGamePieceSchema, endGamePlainTexts, type CorrectedEndGame, type EndGame, type Notebook, type PublicEndGamePiece
+  CorrectedEndGameSchema, PublicAdvicePieceSchema, PublicEndGameBaseSchema, PublicEndGamePieceSchema, endGamePlainTexts, publicNotebookOf, type CorrectedEndGame, type EndGame,
+  type Notebook, type PublicEndGameBase, type PublicEndGamePiece
 } from "@debateai/contract";
 import type { CryptoEnvelope, PreparedPublicationCipher } from "@debateai/crypto";
 import {
@@ -196,7 +197,9 @@ export function publicDebateOfStoredCopy(stored: unknown, author: string | null)
  * A row put on top of the page after its own copies, already opened and in a page copy's shape (`pathCopyOf`, `publicAnswerCopyOf`): a row
  * of the person's own private copy of the debate, read only in their own request. Never sealed under the publication's key, never stored.
  */
-export type AddedPageUpdate = Readonly<{ update: Omit<PublicPageUpdateRead, "content">; value: unknown }>;
+export type AddedPageUpdate = Readonly<{ update: Omit<PublicPageUpdateRead, "content">; value: unknown;
+  /** Only on a main-answer version: its end game and notebook in the shape a page's own piece has, served by the page's rules and no other. */
+  piece?: PublicEndGamePiece }>;
 
 /** The page as it reads now: the first snapshot, then each copy in order, each with its corrections. A copy that does not open is left out, whatever it was. */
 export function mergedPublicDebate(firstSnapshot: PublicDebate, input: MergedPublicPageInput): PublicDebate {
@@ -223,7 +226,17 @@ type MergedPublicPageInput = Readonly<{
   pieces?: ReadonlyMap<string, unknown>;
   /** Whether the page's first debate had an end game: only where `pieces` holds no readable "advice", it decides the advice line. */
   hadEndGame?: boolean;
+  /**
+   * Only for the read a dig starts from: work out `endGameBase` too. `hadEndGame`: whether the first debate is known to have had an end game,
+   * where no piece says so; a read of it that failed is false here (the runner then refuses to write over an answer it cannot read).
+   */
+  forDig?: Readonly<{ hadEndGame: boolean }>;
 }>;
+
+/** The page a read gives, with what a dig starts from when the read is a dig's. */
+export type PublicPageRead = Readonly<{ debate: PublicDebate; severalCompanyDigShown: boolean; endGameBase?: PublicEndGameBase | null }>;
+/** The page as a dig's material is built from it: `endGameBase` null when its first debate had no end game. */
+export type PublicPageForDig = Readonly<{ debate: PublicDebate; endGameBase: PublicEndGameBase | null }>;
 
 /* ----------------------------------------------------------------- the end game on the page (stage 1, Task 13) */
 
@@ -264,12 +277,42 @@ function servedEndGameOf(piece: unknown, shown: ShownAnswer, plainOnly: boolean)
   return served.success ? served.data : null;
 }
 
+const plainLinesOf = (text: string): readonly string[] => text.split(/\n{2,}/u).map((line) => line.trim()).filter((line) => line !== "");
+
+/**
+ * What a dig starts from when the page holds no structure it may hand on: the two plain texts of the answer the page shows, cut into their
+ * lines, with the harm mark, and the page's own notebook built from the page as it reads now. Only what the page serves goes into either.
+ */
+function plainEndGameBaseOf(debate: PublicDebate, harm: boolean): PublicEndGameBase | null {
+  const [answer = "", ...details] = (debate.main_answer_update?.segments ?? debate.answer.summary_segments).map((segment) => segment.text);
+  const endGame: CorrectedEndGame = { harm, corrected: { answer: [...plainLinesOf(answer)], details: details.flatMap((text) => plainLinesOf(text)) } };
+  const served = debate.end_game;
+  const settled = Object.fromEntries((debate.branches?.paths ?? []).flatMap((path) => (path.settled === undefined ? [] : [[path.path_id, path.settled]])));
+  const base = PublicEndGameBaseSchema.safeParse({ end_game: endGame, notebook: publicNotebookOf(debate, served === undefined || "corrected" in served ? endGame : served, settled) });
+  return base.success ? base.data : null;
+}
+
+/**
+ * What a dig on this page writes the whole answer again from (`PublicEndGameBaseSchema`); null when its first debate had no end game. The
+ * structure and the notebook stored beside the version the page shows, while staff changed nothing. Which entries a line rests on, and how
+ * the answer was written, are left out of the notebook: the check before publishing reads neither. Once staff changed the page nothing stored
+ * is handed on (`servedEndGameOf` says why), and neither is a piece that is gone, does not read or is not of the text shown: the plain texts.
+ */
+function endGameBaseOf(debate: PublicDebate, input: Readonly<{ shown: ShownAnswer; piece: unknown; advice: boolean | null; changed: boolean; hadEndGame: boolean }>): PublicEndGameBase | null {
+  if (!input.hadEndGame) return null;
+  const parsed = PublicEndGamePieceSchema.safeParse(input.piece);
+  const piece = parsed.success && sameTexts(endGamePlainTexts(parsed.data.end_game), input.shown.written) ? parsed.data : null;
+  return piece !== null && !input.changed ? { end_game: piece.end_game, notebook: { ...piece.notebook, rests_on: [], written: null } }
+    : plainEndGameBaseOf(debate, piece?.end_game.harm ?? input.advice ?? true);
+}
+
 /**
  * The page as it reads now (`mergedPublicDebate`), and whether it shows a copy of a dig that ran on several companies
  * (`severalCompanyDigShown`: a shown copy without the `one_company` mark). A first debate on one company is shown as one company only
- * while it shows none (the owner's rule for later digs, "drop the notes": ./publications.ts).
+ * while it shows none (the owner's rule for later digs, "drop the notes": ./publications.ts). `endGameBase`: only when asked for (`forDig`),
+ * what a dig on it writes the whole answer again from; never a member of the page.
  */
-export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPublicPageInput): Readonly<{ debate: PublicDebate; severalCompanyDigShown: boolean }> {
+export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPublicPageInput): PublicPageRead {
   let severalCompanyDigShown = false;
   const opened = (input.overlay?.corrections ?? []).map((correction) => {
     const text = input.open(correction.content);
@@ -351,8 +394,9 @@ export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPubli
   });
   const { totals: _published, ...publishedCalls } = snapshot.calls ?? { paths: [] };
   const calls = totals === undefined ? (snapshot.calls === undefined ? undefined : publishedCalls) : { ...publishedCalls, totals };
+  const pieceOfVersion = (version: string): unknown => input.added?.find((added) => added.update.update_id === version)?.piece ?? input.pieces?.get(version);
   // The end game of the version shown, never another version's; where none is served, the advice line of a debate that had one (Ruling 37).
-  const endGame = servedEndGameOf(input.pieces?.get(shownAnswer.piece), shownAnswer,
+  const endGame = servedEndGameOf(pieceOfVersion(shownAnswer.piece), shownAnswer,
     opened.length > 0 || (input.overlay?.changed === true && shownAnswer.piece !== "first"));
   const advice = PublicAdvicePieceSchema.safeParse(input.pieces?.get("advice"));
   const answerMembers = endGame !== null ? { end_game: endGame }
@@ -390,7 +434,7 @@ export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPubli
   const reportOlder = shownAt.some((at) => at > reportAsked);
   const results = publicDigResultsOf(snapshot, contributions);
   const { end_game: _snapshotEndGame, advice_line: _snapshotAdvice, result: _snapshotResult, ...shown } = snapshot;
-  return { severalCompanyDigShown, debate: PublicDebateSchema.parse({ ...shown,
+  const debate = PublicDebateSchema.parse({ ...shown,
     ...(input.overlay?.changed === true ? { changed_after_review: true } : {}),
     ...results,
     // The author's name is the account's, never a correction's: a copy stored with a name in it may carry a correction on that name.
@@ -401,7 +445,10 @@ export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPubli
     ...(calls === undefined ? {} : { calls }),
     ...(reportOlder ? { report_older: true } : {}),
     ...(branches === undefined ? {} : { branches }),
-    ...answerMembers }) };
+    ...answerMembers });
+  return { severalCompanyDigShown, debate, ...(input.forDig === undefined ? {} : { endGameBase: endGameBaseOf(debate, { shown: shownAnswer, piece: pieceOfVersion(shownAnswer.piece),
+    advice: advice.success ? advice.data.harm === 1 : null, changed: opened.length > 0 || input.overlay?.changed === true,
+    hadEndGame: advice.success || firstPiece.success || input.forDig.hadEndGame }) }) };
 }
 
 /**
@@ -522,7 +569,9 @@ function digPathExtracts(sources: readonly PublicDigSource[], points: number, po
  */
 export function publicMaterialOf(debate: PublicDebate, input: Readonly<{ writtenAt?: (updateRef: string) => string | null; now: Date;
   /** Only for the copy of a dig on a card under the main question: the card's place and its text, as admission read them (`admitPublicDig`). */
-  card?: PublicCard }>): PublicMaterial {
+  card?: PublicCard;
+  /** Only for a dig's copy, on a page whose first debate had an end game (`PublicPageForDig`). */
+  endGameBase?: PublicEndGameBase | null }>): PublicMaterial {
   const paths: PublicMaterialPath[] = firstPaths(debate).map((path) => ({ ...path }));
   const digs: PublicMaterial["digs"][number][] = [];
   const contributions = debate.contributions ?? [];
@@ -566,7 +615,38 @@ export function publicMaterialOf(debate: PublicDebate, input: Readonly<{ written
     main_answer: main === undefined ? null : { version: 1 + contributions.length, segments: main.segments.map((segment) => segment.text) }, paths, digs,
     earlier_report: report === undefined ? null : { version: report.report_version, segments: report.answer.segments },
     ...(debate.reading_level === undefined ? {} : { reading_level: debate.reading_level }),
-    ...(input.card === undefined ? {} : { card: { place: input.card.place, text: input.card.text } }) });
+    ...(input.card === undefined ? {} : { card: { place: input.card.place, text: input.card.text } }),
+    ...(input.endGameBase === undefined || input.endGameBase === null ? {} : { end_game_base: input.endGameBase }) });
+}
+
+/** The most a dig's sealed copy may take as text in its table (0147, 0256 and 0265 refuse more), less what the table's own spacing adds. */
+export const DIG_MATERIAL_ENVELOPE_MAX_BYTES = 4_194_304 - 1_024;
+
+/**
+ * A dig's copy of the page, sealed (Ruling 38: one guard for all four places that seal one). The structure and the notebook a page keeps can
+ * make a long page's copy larger than its table takes: it is then sealed once more with the page's plain texts in their place
+ * (`plainEndGameBaseOf`). Nothing is cut. `material` is the one that was sealed. Null: it could not be sealed.
+ */
+export async function sealedDigMaterial(input: Readonly<{ page: PublicPageForDig; now: Date; card?: PublicCard;
+  seal: (material: PublicMaterial) => Promise<WebSealed | null>; log?: (line: string) => void }>): Promise<Readonly<{ sealed: WebSealed; material: PublicMaterial }> | null> {
+  const { debate, endGameBase } = input.page;
+  const sealedWith = async (base: PublicEndGameBase | null) => {
+    const material = publicMaterialOf(debate, { now: input.now, ...(input.card === undefined ? {} : { card: input.card }), endGameBase: base });
+    const sealed = await input.seal(material);
+    return sealed === null ? null : Object.freeze({ sealed, material });
+  };
+  const whole = await sealedWith(endGameBase);
+  if (whole === null || endGameBase === null) return whole;
+  const bytesOf = (sealed: WebSealed): number => Buffer.byteLength(JSON.stringify(sealed.envelope), "utf8");
+  const bytes = bytesOf(whole.sealed);
+  if (bytes <= DIG_MATERIAL_ENVELOPE_MAX_BYTES) return whole;
+  const say = (code: string, size: number): void => { (input.log ?? ((line: string) => console.error(line)))(JSON.stringify({ kind: "DEBATEAI_PUBLIC_DIG", code, bytes: size })); };
+  say("DIG_MATERIAL_TOO_LARGE", bytes);
+  const plain = await sealedWith(plainEndGameBaseOf(debate, endGameBase.end_game.harm));
+  const plainBytes = plain === null ? 0 : bytesOf(plain.sealed);
+  // Still too large: handed on as it is, and its table decides, as for a page that never had an end game.
+  if (plainBytes > DIG_MATERIAL_ENVELOPE_MAX_BYTES) say("DIG_MATERIAL_STILL_TOO_LARGE", plainBytes);
+  return plain;
 }
 
 /** The paths a dig may land on: the debate's, or those of the contribution it is dug under. Points' ids as the place rule reads them. */
@@ -746,7 +826,7 @@ export function publicDigStartKept(picks: readonly DigPick[], decision: PublicDi
  */
 export async function joinPublicDigAtStart(input: Readonly<{ ownerRef: string; childRunId: string; admission: Extract<PublicDigAdmission, { kind: "ADMIT" }>; now: Date; pool: Pool;
   tree: Pick<PostgresPublicTreeRepository, "join" | "recordMaterial">; contributions: Pick<PostgresPublicDebateRepository, "recordPicks">;
-  readPublicDebate: (publicationRef: string) => Promise<PublicDebate | null>; log?: (line: string) => void; startDecision?: PublicDigStartDecision | null;
+  readPublicPageForDig: (publicationRef: string) => Promise<PublicPageForDig | null>; log?: (line: string) => void; startDecision?: PublicDigStartDecision | null;
   onPrivateCopy?: (runId: string) => Promise<boolean> }>): Promise<string> {
   const log = input.log ?? ((line: string) => console.error(line));
   const say = (code: string): string => { log(JSON.stringify({ kind: "DEBATEAI_PUBLIC_DIG", code })); return code; };
@@ -760,13 +840,13 @@ export async function joinPublicDigAtStart(input: Readonly<{ ownerRef: string; c
     // in the same instant both join: the first allowed adds the path, the later one changes it, and each person's dig reaches the page.
     const joined = await input.tree.join({ ownerRef: input.ownerRef, publicationRef: admission.publicationRef, parentRunId: admission.parentRunId, childRunId: input.childRunId, positionRef: admission.positionRef });
     if (joined.outcome !== "JOINED" && joined.outcome !== "ALREADY") return say(`PUBLIC_DIG_${joined.outcome}`);
-    const debate = await input.readPublicDebate(admission.publicationRef);
-    if (debate === null) return say("PUBLIC_DIG_PAGE_UNREAD");
+    const page = await input.readPublicPageForDig(admission.publicationRef);
+    if (page === null) return say("PUBLIC_DIG_PAGE_UNREAD");
     // The card's text goes into this dig's copy only: the runner writes the new path from it, never from what the dig sent.
-    const sealed = await sealFor(input.pool, input.childRunId, PUBLIC_MATERIAL_CARRIER, input.childRunId,
-      publicMaterialOf(debate, { now: input.now, ...(admission.card === undefined ? {} : { card: admission.card }) }));
-    if (sealed === null) return say("PUBLIC_DIG_NOT_SEALED");
-    await input.tree.recordMaterial(input.childRunId, input.childRunId, admission.publicationRef, "DIG", sealed);
+    const copy = await sealedDigMaterial({ page, now: input.now, ...(admission.card === undefined ? {} : { card: admission.card }), log,
+      seal: (material) => sealFor(input.pool, input.childRunId, PUBLIC_MATERIAL_CARRIER, input.childRunId, material) });
+    if (copy === null) return say("PUBLIC_DIG_NOT_SEALED");
+    await input.tree.recordMaterial(input.childRunId, input.childRunId, admission.publicationRef, "DIG", copy.sealed);
     // Each pick keeps its author, words and suggestion id by Start's decision, and the decision that nothing was typed is stored with them,
     // in the same write (0255): the one fact the check after the dig reads, which the database requires for "nothing new".
     const kept = publicDigStartKept(admission.picks, input.startDecision);
@@ -998,9 +1078,11 @@ export type PublicPageSweepDeps = Readonly<{
  * Stage 1, Task 13: what the sweep reads and writes for a later version's end game. `readEndGame` and `readNotebook`: the version's two parts,
  * by its own id, under the debate it is sealed under (0276); null when there is none, a throw when they cannot be read now. `recordPiece`: the
  * version's piece on the page (0277), before the version itself. `nodeIdsOf`: the points the page lists now; null when the page cannot be read
- * now, and the version then waits for the next pass.
+ * now, and the version then waits for the next pass. `changedByReview`: whether staff changed the page: no version's end game is served there
+ * any more (`servedEndGameOf`), so none is read, checked or kept, and a version is never refused for a text no page would show.
  */
 export type PublicEndGameSweep = Readonly<{
+  changedByReview(publicationRef: string): Promise<boolean>;
   readEndGame(runId: string, version: string): Promise<EndGame | null>;
   readNotebook(runId: string, version: string): Promise<Notebook | null>;
   recordPiece(publicationRef: string, updateId: string, content: CryptoEnvelope): Promise<"RECORDED" | "ALREADY" | "NOT_FOUND">;
@@ -1077,6 +1159,7 @@ function notebookTextsOf(piece: PublicEndGamePiece): readonly string[] {
  * that fails throws, and so does a page that cannot be read for its points: the row is written once, so never without them.
  */
 async function endGamePieceOf(ports: PublicEndGameSweep, owed: PublicPageOwed, segments: readonly string[]): Promise<PublicEndGamePiece | null> {
+  if (await ports.changedByReview(owed.publication_ref)) return null;
   const endGame = await ports.readEndGame(owed.sealed_run_id, owed.source_id);
   if (endGame === null || !sameTexts(endGamePlainTexts(endGame), segments)) return null;
   const notebook = await ports.readNotebook(owed.sealed_run_id, owed.source_id);

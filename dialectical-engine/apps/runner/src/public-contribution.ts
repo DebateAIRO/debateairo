@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   DIG_CHECK_PART_ANSWER_CARRIER, DIG_CHECK_SUBMISSION_CARRIER, DIG_CHECK_VERDICT_CARRIER, PATH_UPDATE_CARRIER, digCheckPartSealIdOf, PUBLIC_DIG_INPUT_CARRIER, PUBLIC_REPORT_CARRIER, PostgresDigAttemptRunnerRepository,
-  PostgresDigCheckRunnerRepository, PostgresLateWorkRunnerRepository, PostgresPublicDebateRunnerRepository, PostgresTreeUpdateRunnerRepository, PostgresWebEvidenceRepository,
+  PostgresDigCheckRunnerRepository, PostgresLateWorkRunnerRepository, PostgresPublicDebateRunnerRepository, PostgresPublicReviewRepository, PostgresTreeUpdateRunnerRepository, PostgresWebEvidenceRepository,
   type DigAttemptCandidate, type DigCheckRounds, PostgresPublicTreeRunnerRepository, decryptContentForRun, digCheckSealIdOf,
   encryptAttestedContentForRun, withRunContentLease, type InvestigationReportRecord, type PublicContributionRefusalReason, type PathLineEntry, type PieceSettingsVersion, type Pool, type PublicContributionRead, type PublicReportUnwritten, type UnreportedClosing, type WebSealed
 } from "@debateai/db";
@@ -19,12 +19,13 @@ import {
 import { PATH_REWRITE_POLICY } from "@debateai/register";
 import { notCheckedCodeOf, publicReportCallSiteKey, type StoryRoleMaker, type StoryWriteInput } from "@debateai/story";
 import type { ProviderTargetPrice } from "@debateai/budget";
+import { MAIN_ANSWER_PAGE_REVIEWED } from "./dig-retry.js";
 import { engineContractHash } from "./engine-contracts.js";
 import { closeInvestigation, investigationReportSubjectOf, type InvestigationCloseSettings, type InvestigationReportContent } from "./investigation-close.js";
 import { settleLateSiteShare } from "./late-work-sources.js";
 import { investigationReportAttemptMicros, investigationReportProjectedMicros, lateReportPortsOf } from "./investigation-close-sources.js";
 import {
-  DIG_RESULT_RETRY, DIG_STEP_ATTEMPTS, climbFrom, retriableOnOurSide, trySubjectOf, writePublicDigLevel, writePublicDigRound, type DelayedDigs, type JudgedRow, type RoundOverride,
+  DIG_RESULT_RETRY, DIG_STEP_ATTEMPTS, climbFrom, failedLevel, retriableOnOurSide, trySubjectOf, writePublicDigLevel, writePublicDigRound, type DelayedDigs, type JudgedRow, type RoundOverride,
   type TreeAdvance, type TreeUpdateSettings, resultOfRewrite
 } from "./path-climb.js";
 import { digPathsOf, holdDigPassages, type PathRewriteContent, type PathRewriteDig, type PathRewriteRoles, type PathRewriteRunnerSettings, type StepLease } from "./path-rewrite.js";
@@ -507,6 +508,18 @@ function roundOverrideOf(stored: readonly PathRewriteDigPath[], version: Readonl
   });
 }
 
+/**
+ * Whether a later attempt at a dig's own rewrite may meet a page staff changed since its copy was made. A dig already ended when staff act is
+ * not taken off the page with the running ones (0150), and its new turn would come after their step, so nothing later would tell. The page's
+ * mark has no date: on a page staff ever corrected or took something off, such a dig is not tried again. A page not public now counts too.
+ */
+async function changedSinceTried(settings: PublicTreeRunnerSettings, digRunId: string, publicationRef: string): Promise<boolean> {
+  const attempts = await new PostgresDigAttemptRunnerRepository(settings.pool).read(digRunId);
+  if (!attempts.some((attempt) => attempt.step === "CONTRIBUTION")) return false;
+  const overlay = await new PostgresPublicReviewRepository(settings.pool).readOverlay(publicationRef);
+  return overlay === null || overlay.changed;
+}
+
 /** Its rewrite and its check, from wherever it stands. Throws only when the store itself fails: the sweep's. */
 async function rewriteAndCheck(settings: PublicTreeRunnerSettings, digRunId: string, contribution: PublicContributionRead, lease: StepLease): Promise<void> {
   const contributions = new PostgresPublicDebateRunnerRepository(settings.pool);
@@ -534,6 +547,11 @@ async function rewriteAndCheck(settings: PublicTreeRunnerSettings, digRunId: str
   // The check's own offer of the round before, sent as it was: what that refusal judged, to tell whether the path moved since.
   let asProposed: Readonly<{ base: JudgedRow["base"]; offer: DigVersion; writers: DigOfferWriters }> | null = null;
   if (round === 1) {
+    if (await changedSinceTried(settings, digRunId, copy.publication_ref)) {
+      settings.log("PUBLIC_DIG_PAGE_REVIEWED", { runId: digRunId });
+      await contributions.settleCheck(digRunId, "UNAVAILABLE", null);
+      return;
+    }
     const written = await writePublicDigLevel(tree, { digRunId, dig, lease });
     if (written === "LEFT") return;
   } else {
@@ -642,11 +660,40 @@ async function rewriteAndCheck(settings: PublicTreeRunnerSettings, digRunId: str
     possiblyIllegal: outcome.possiblyIllegal, settingsVersion: settings.settingsVersionOf?.(digRunId) ?? null });
 }
 
+/**
+ * A level this dig took its turn on and never wrote would hold that path for every dig after it: the turn ends FAILED, with no text. False:
+ * an earlier dig still holds the path, so a later pass ends it.
+ */
+async function endOpenLevels(settings: PublicTreeRunnerSettings, digRunId: string, contribution: PublicContributionRead): Promise<boolean> {
+  const { tree } = treeSettingsOf(settings, digRunId).ports;
+  for (let at: string = contribution.parent_run_id, hops = 0; hops < 12; hops += 1) {
+    const next = await tree.readClimbNext(at);
+    if (next === null) break;
+    const open = ((await tree.readLine(next.parent_run_id)) ?? []).filter((entry) => entry.source === "PATH_UPDATE" && entry.kind === "CLIMB"
+      && entry.run_id.toLowerCase() === digRunId.toLowerCase() && entry.state === "WRITING");
+    for (const { entry_id: updateId } of open) {
+      const turn = updateId === null ? null : await tree.readTurn(updateId);
+      if (updateId === null || turn === null) continue;
+      if (turn.state === "WAITING") return false;
+      const base = turn.base_kind === null || turn.base_id === null ? null : Object.freeze({ kind: turn.base_kind, id: turn.base_id });
+      const stored = await tree.record({ ...failedLevel(updateId, base, "SET_ASIDE", MAIN_ANSWER_PAGE_REVIEWED, null), settingsVersion: settings.settingsVersionOf?.(digRunId) ?? null });
+      if (stored === "BASE_MOVED" || stored === "WAIT_TURN") return false;
+    }
+    at = next.parent_run_id;
+  }
+  return true;
+}
+
 /** The climb of an allowed contribution from its own (newest) row; LEFT when it stopped for the sweep. */
 async function climbFromOwn(settings: PublicTreeRunnerSettings, digRunId: string, contribution: PublicContributionRead, lease: StepLease): Promise<TreeAdvance | "NOTHING"> {
   const publicTree = new PostgresPublicTreeRunnerRepository(settings.pool);
   const own = ownTurnOf((await publicTree.readLine(contribution.parent_run_id)) ?? [], digRunId);
   if (own === null || own.entry_id === null || own.changed !== true || contribution.position_ref === null) return "NOTHING";
+  if (own.content === null && contribution.parent_run_id.toLowerCase() !== contribution.root_run_id.toLowerCase()) {
+    // Staff closed the dig's own row (0150), and the paths above it could only be written from its old copy of the page: nothing is.
+    settings.log("PUBLIC_DIG_PAGE_REVIEWED", { runId: digRunId });
+    return await endOpenLevels(settings, digRunId, contribution) ? "NOTHING" : "LEFT";
+  }
   return climbFrom(treeSettingsOf(settings, digRunId), { digRunId, debateRunId: contribution.parent_run_id, positionRef: contribution.position_ref,
     cause: Object.freeze({ kind: "PATH_UPDATE" as const, id: own.entry_id }), step: 1 }, lease);
 }
@@ -940,6 +987,8 @@ export async function advanceClimbAttempts(settings: PublicTreeRunnerSettings, l
       try {
         const contribution = await new PostgresPublicDebateRunnerRepository(settings.pool).readContribution(open.dig_run_id);
         if (contribution === null || await onAPrivateCopy(settings, open.dig_run_id)) continue;
+        // While staff hold the page its lines cannot be read, so the attempt waits: ended now, a level it took its turn on would hold that path for good.
+        if (await new PostgresPublicReviewRepository(settings.pool).isHeld(contribution.publication_ref)) continue;
         const outcome = await climbFromOwn(settings, open.dig_run_id, contribution, BARE_STEP);
         if (outcome === "LEFT") continue;
         const failed = await climbEndedFailed(settings, open.dig_run_id, contribution);

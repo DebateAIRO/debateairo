@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from "pg";
 import type { CryptoEnvelope } from "@debateai/crypto";
+import { writeAnswerVersion, type EndGameParts } from "./end-game-parts.js";
 import type { MainAnswerUpdateRecord, MainAnswerUpdateRead, PathClimbNext, PathLineEntry, PathUpdateCauseKind, PathUpdateKind, PathUpdateRecord, PathUpdateTurnRead } from "./tree-updates.js";
 import type { PieceSettingsVersion, WebSealed } from "./web-evidence.js";
 import type { RefusalRecord } from "./public-debates.js";
@@ -259,12 +260,15 @@ export class PostgresPublicTreeRunnerRepository {
   }
 
   /** Task 57p: 0169's writer, the version's settings version last. */
-  async recordGoneAnswer(record: MainAnswerUpdateRecord & PieceSettingsVersion): Promise<Readonly<{ outcome: "RECORDED" | "ALREADY" | "NOT_PUBLIC" | "BASE_MOVED"; answerSeq: number | null }>> {
-    const row = (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_PUBLIC" | "BASE_MOVED"; answer_seq: number | null }>(
-      "SELECT outcome,answer_seq FROM identity.record_public_answer_update_with_settings($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11,$12::jsonb,$13,$14::jsonb,$15,$16)",
-      [record.updateId, record.triggerRunId, record.rootRunId, record.basedOnUpdateId, record.triggerKind, record.triggerId, record.outcome, record.failureCode,
+  async recordGoneAnswer(record: MainAnswerUpdateRecord & PieceSettingsVersion & Readonly<{ endGameParts?: EndGameParts }>):
+    Promise<Readonly<{ outcome: "RECORDED" | "ALREADY" | "NOT_PUBLIC" | "BASE_MOVED"; answerSeq: number | null }>> {
+    const row = await writeAnswerVersion<{ outcome: "RECORDED" | "ALREADY" | "NOT_PUBLIC" | "BASE_MOVED"; answer_seq: number | null }>(this.pool, {
+      sql: "SELECT outcome,answer_seq FROM identity.record_public_answer_update_with_settings($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11,$12::jsonb,$13,$14::jsonb,$15,$16)",
+      values: [record.updateId, record.triggerRunId, record.rootRunId, record.basedOnUpdateId, record.triggerKind, record.triggerId, record.outcome, record.failureCode,
         lineage(record.writerLineage), lineage(record.checkerLineage), record.rounds, JSON.stringify(record.artifactRefs), record.spentMicros,
-        record.content === null ? null : JSON.stringify(record.content.envelope), record.content?.attestation ?? null, record.settingsVersion])).rows[0]!;
+        record.content === null ? null : JSON.stringify(record.content.envelope), record.content?.attestation ?? null, record.settingsVersion]
+      // The version's text is under the dig's own key here, so its two parts are kept with the dig's run.
+    }, record.endGameParts === undefined ? null : { runId: record.triggerRunId, version: record.updateId, ...record.endGameParts });
     return Object.freeze({ outcome: row.outcome, answerSeq: row.answer_seq });
   }
 

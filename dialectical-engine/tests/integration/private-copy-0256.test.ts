@@ -14,9 +14,12 @@ import { PublicDebateSchema } from "@debateai/contract";
 import {
   ContentCipher, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, loadKek
 } from "../../packages/crypto/src/index.js";
-import { configureContentEncryption, contentCipherFor, createPool, encryptAttestedContentForRun, migrate, type Pool } from "@debateai/db";
+import {
+  PATH_RESULT_CARRIERS, PostgresPathResultsRepository, configureContentEncryption, contentCipherFor, createPool, encryptAttestedContentForRun, endGamePartOf, migrate, notebookPartOf, type Pool
+} from "@debateai/db";
 import { PostgresHeldCopyExportRepository, PostgresHeldCopyRepository, PostgresHeldCopyRunnerRepository } from "../../packages/db/src/held-copy.js";
 import { PostgresPublicTreeRepository } from "../../packages/db/src/public-tree.js";
+import { publicEndGame } from "../support/public-end-game-fixture.js";
 import { inAccountRequest, provisionRlsLogins, seedLiveSession, type RlsLogins } from "../support/rls-logins.js";
 import { persistTerminalRun } from "../support/settledRun.js";
 import { createEncryptedStoryRun, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
@@ -301,6 +304,32 @@ describe("0256: a person's private copy of a public debate", () => {
     expect(own!.answers.map((entry) => entry.answer_seq)).toEqual([1, 2]);
     expect(await store().markFinished(first)).toBe("RECORDED");
     expect(await store().markFinished(first)).toBe("ALREADY");
+  }, 300_000);
+
+  it("a version of the copy's answer and its two parts are kept together under the dig's run, or not at all", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const dig = await digRun(bo);
+    expect((await joinCopy(bo, debate, dig)).outcome).toBe("JOINED");
+    const trigger = await ownRewrite(dig, debate.root);
+    const notebook = { v: 1 as const, rests_on: [], written: null, entries: [] };
+    const answer = async (basedOnUpdateId: string | null, partsUnder: string) => {
+      const updateId = randomUUID();
+      const part = (id: string, value: unknown) => encryptAttestedContentForRun(database.pool, partsUnder, PATH_RESULT_CARRIERS.part, id, value).then((sealed) => sealed!);
+      return { updateId, written: () => part(endGamePartOf(updateId), publicEndGame()).then(async (endGame) => store().recordAnswer({ updateId, runId: dig, basedOnUpdateId, triggerId: trigger,
+        outcome: "READY", failureCode: null, writerLineage: {}, checkerLineage: {}, rounds: 1, artifactRefs: [], spentMicros: 0, content: await seal(dig, "held_copy.answer", updateId, { answer: "The copy's answer." }),
+        endGameParts: { endGame, notebook: await part(notebookPartOf(updateId), notebook) } })) };
+    };
+    // Refused by the copy (its base is not the newest), or sealed under another run's key: neither the version nor a part.
+    expect((await (await answer(randomUUID(), dig)).written()).outcome).toBe("BASE_MOVED");
+    await expect((await answer(null, await digRun(bo))).written()).rejects.toThrow();
+    expect([await count("core.path_result_part", "run_id=$1", [dig]), await count("held_copy.answer", "run_id=$1", [dig])]).toEqual([0, 0]);
+    const kept = await answer(null, dig);
+    expect(await kept.written()).toEqual({ outcome: "RECORDED", answerSeq: 1 });
+    const results = new PostgresPathResultsRepository(database.pool);
+    expect([await results.readEndGame(dig, kept.updateId), await results.readNotebook(dig, kept.updateId)]).toEqual([publicEndGame(), notebook]);
+    // The page's own debate holds none of it.
+    expect(await count("core.path_result_part", "run_id=$1", [debate.root])).toBe(0);
   }, 300_000);
 
   it("only the owner reads the copy, only inside their own request; no other login reads or writes its tables; only the runner's marker writes the line", async () => {
