@@ -1,5 +1,5 @@
 import { PostgresInvestigationRunnerRepository, crossAccount, type Pool } from "@debateai/db";
-import type { Answer, OtherCompanyChecked } from "@debateai/contract";
+import type { Answer, OtherCompanyChecked, PathRewrite } from "@debateai/contract";
 import { mainAnswerWithCompanies, runAndDigsBelow } from "@debateai/serve";
 import { readRunReceiptOneCompany } from "./web-researched.js";
 
@@ -118,8 +118,8 @@ const MAIN_ANSWER_COMPANIES_SQL = `SELECT (version->>'answer_seq')::int AS answe
 
 /**
  * Of these runs, those whose own receipt says one company: the ids asked for, each back only when its answer is yes, and nothing else of
- * the run (no owner, no time, no other column). Asked on the API's system login (X46) with ids taken from the requested run's own
- * main-answer versions alone.
+ * the run (no owner, no time, no other column). The ids are taken from the requested run's own answer alone: its main-answer versions (those
+ * another account's run wrote are asked on the API's system login, X46) and its rewrites.
  */
 const RECEIPTS_ONE_COMPANY_SQL = `SELECT lower(run.run_id::text) AS run_id FROM core.run AS run
   WHERE run.run_id = ANY($1::uuid[]) AND run.envelope_basis->'one_company' = 'true'::jsonb`;
@@ -151,14 +151,39 @@ export async function withMainAnswerCompanies(pool: Pick<Pool, "query">, runId: 
   }
   const triggers = new Map(rows.map((row) => [row.answer_seq, row.trigger_run_id] as const));
   const others = [...new Set(rows.filter((row) => !row.owned).map((row) => row.trigger_run_id))];
-  const othersOne = others.length === 0 ? [] : await crossAccount("X46", () => pool.query<{ run_id: string }>(RECEIPTS_ONE_COMPANY_SQL, [others]))
-    .then((read) => read.rows.map((row) => row.run_id), (error: unknown) => unread("OTHERS_TRIGGERS", error) ?? others);
+  const othersOne = others.length === 0 ? [] : await crossAccount("X46", () => oneCompanyRunsOf(pool, others, "OTHERS_TRIGGERS"));
   const oneCompany = new Set([...rows.filter((row) => row.owned && row.one_company).map((row) => row.trigger_run_id), ...othersOne]);
   return { ...answer, main_answer: mainAnswerWithCompanies(main, triggers, oneCompany) };
 }
 
-/** One content-free log line for a version read that failed; the caller then marks what it could not read. */
-function unread(read: "VERSIONS" | "OTHERS_TRIGGERS", error: unknown): null {
+/** Of these runs, those whose own receipt says one company; every one of them when that cannot be read. */
+async function oneCompanyRunsOf(pool: Pick<Pool, "query">, runIds: readonly string[], read: "OTHERS_TRIGGERS" | "REWRITES"): Promise<readonly string[]> {
+  return pool.query<{ run_id: string }>(RECEIPTS_ONE_COMPANY_SQL, [runIds])
+    .then((found) => found.rows.map((row) => row.run_id), (error: unknown) => unread(read, error) ?? runIds);
+}
+
+/**
+ * The owner's answer with each finished rewrite of a path, and a dig's own, saying so (`one_company`) when the dig that wrote it ran on one
+ * company. The digs are the reader's own (a visitor's dig on a public page is served as that page's change, never here), so one query on the
+ * reader's own login asks for them all. With no finished rewrite nothing is asked. A read that fails marks them all, the cautious way.
+ */
+export async function withRewriteCompanies(pool: Pick<Pool, "query">, answer: Answer | null): Promise<Answer | null> {
+  if (answer === null) return answer;
+  const { path_rewrites: rewrites, dig } = answer;
+  const finished = [...(rewrites?.paths ?? []).flatMap((path) => path.history), ...(dig === undefined || dig.rewrite === null ? [] : [dig.rewrite])].filter(isFinished);
+  if (finished.length === 0) return answer;
+  const ofOne = new Set(await oneCompanyRunsOf(pool, [...new Set(finished.map((rewrite) => rewrite.dig_run_id.toLowerCase()))], "REWRITES"));
+  if (ofOne.size === 0) return answer;
+  const marked = (rewrite: PathRewrite): PathRewrite => isFinished(rewrite) && ofOne.has(rewrite.dig_run_id.toLowerCase()) ? { ...rewrite, one_company: true } : rewrite;
+  return { ...answer,
+    ...(rewrites === undefined ? {} : { path_rewrites: { ...rewrites, paths: rewrites.paths.map((path) => ({ ...path, history: path.history.map(marked) })) } }),
+    ...(dig === undefined || dig.rewrite === null ? {} : { dig: { ...dig, rewrite: marked(dig.rewrite) } }) };
+}
+const isFinished = (rewrite: PathRewrite): rewrite is Extract<PathRewrite, { state: "READY" | "READY_WITH_RESERVATION" }> =>
+  rewrite.state === "READY" || rewrite.state === "READY_WITH_RESERVATION";
+
+/** One content-free log line for a version or rewrite read that failed; the caller then marks what it could not read. */
+function unread(read: "VERSIONS" | "OTHERS_TRIGGERS" | "REWRITES", error: unknown): null {
   console.error(JSON.stringify({ event: "api.answer.main_answer_companies_unread", read,
     diagnostic: error instanceof Error ? error.name : "UNKNOWN" }));
   return null;

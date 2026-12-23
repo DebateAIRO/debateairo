@@ -11,7 +11,7 @@ import {
   type DigPicksPort, type DigSuggestionTextReader
 } from "./dig-admission.js";
 import { addToResearched, readRunReceiptOneCompany } from "./web-researched.js";
-import { readCompaniesShown, readOneCompanyShown, readOtherCompanyChecked, withMainAnswerCompanies } from "./one-company-tree.js";
+import { readCompaniesShown, readOneCompanyShown, readOtherCompanyChecked, withMainAnswerCompanies, withRewriteCompanies } from "./one-company-tree.js";
 import { continuePausedRun, monthPauseOf, type ContinuedRunWake, type MonthPausePort, type MonthRoomReader, type RunHandoverPort } from "./month-pause.js";
 // V4 start step, Task 57f: Continue also continues the person's own failed debate where it stopped.
 import { continueFailedRun, readFailedRunMark, RUN_SETUP_CODES, type FailedRunContinueOptions, type RunSetupCode } from "./run-continue.js";
@@ -10205,7 +10205,8 @@ export class PostgresAskApplication implements AskApplication {
   }
 
   async readRunAnswer(runId: string, _session: Session, ownership: RunOwnershipAccess): Promise<Answer | null> {
-    const answer = await withMainAnswerCompanies(this.pool, runId, ownership, await this.#serve.readRunAnswerProjection(runId, ownership));
+    const answer = await withRewriteCompanies(this.pool,
+      await withMainAnswerCompanies(this.pool, runId, ownership, await this.#serve.readRunAnswerProjection(runId, ownership)));
     // V4 start step, Task 58 (item wait-f16): the part a ticked carry-on debate is running once its answer is served (the digs, then the
     // report), so the line under the question stays on the map until the report is ready. Never on an R22 answer (no branches).
     if (answer === null || answer.branches?.carry_on_to_report !== true) return answer;

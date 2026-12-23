@@ -13,7 +13,7 @@ import type { PublicPageUpdateRead } from "@debateai/db";
 import { oneCompanyShownOf } from "../../apps/api/src/one-company-tree.js";
 import { mainAnswerWithCompanies } from "@debateai/serve";
 import type { Answer } from "@debateai/contract";
-import { withMainAnswerCompanies } from "../../apps/api/src/one-company-tree.js";
+import { withMainAnswerCompanies, withRewriteCompanies } from "../../apps/api/src/one-company-tree.js";
 import { mergedPublicPage } from "../../apps/api/src/public-tree.js";
 import { seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 
@@ -139,6 +139,35 @@ describe("the reverse case on the owner's answer: a main-answer version a one-co
     await withMainAnswerCompanies({ query: async (...args: unknown[]) => { ownAsked.push(args); return { rows: [versions[0]] }; } } as never, "run-1", OWNER,
       { run_ref: "run-1", main_answer: { ...main, history: [main.history[0]!], current: main.history[0]! } } as unknown as Answer);
     expect(ownAsked).toHaveLength(1);
+  });
+});
+
+describe("the owner's answer: a rewrite a one-company dig wrote says so", () => {
+  const rewrite = (run: string, state: string) => ({ rewrite_id: `w-${run}`, dig_run_id: run, state });
+  const answer = { run_ref: "run-1", path_rewrites: { changed_since: 2, paths: [
+    { position_ref: "p1", current: null, history: [rewrite("DIG-one", "READY"), rewrite("dig-several", "READY_WITH_RESERVATION"), rewrite("dig-writing", "WRITING")] },
+    // A deeper dig's change, climbed up to this path: the same dig.
+    { position_ref: "p2", current: null, history: [rewrite("dig-one", "READY")] }] } } as unknown as Answer;
+  const marks = (read: Answer | null) => read?.path_rewrites?.paths.map((path) => path.history.map((each) => (each as { one_company?: true }).one_company));
+
+  it("one query names the finished rewrites' digs, once each, and only a yes marks; a failed read marks every finished one", async () => {
+    const asked: unknown[][] = [];
+    const read = await withRewriteCompanies({ query: async (...args: unknown[]) => { asked.push(args); return { rows: [{ run_id: "dig-one" }] }; } } as never, answer);
+    expect(marks(read)).toEqual([[true, undefined, undefined], [true]]);
+    expect(asked.map((args) => args[1])).toEqual([[["dig-one", "dig-several"]]]);
+    expect(marks(await withRewriteCompanies({ query: async () => ({ rows: [] }) } as never, answer))).toEqual([[undefined, undefined, undefined], [undefined]]);
+    expect(marks(await withRewriteCompanies({ query: async () => { throw new Error("down"); } } as never, answer))).toEqual([[true, true, undefined], [true]]);
+  });
+
+  it("a dig's own rewrite the same; nothing finished, nothing asked, the answer as it was", async () => {
+    const dig = { run_ref: "dig-one", dig: { rewrite: rewrite("dig-one", "READY") } } as unknown as Answer;
+    expect((await withRewriteCompanies({ query: async () => ({ rows: [{ run_id: "dig-one" }] }) } as never, dig))?.dig?.rewrite).toMatchObject({ one_company: true });
+    const never = { query: async () => { throw new Error("asked"); } } as never;
+    for (const plain of [{ run_ref: "run-1" }, { run_ref: "dig-1", dig: { rewrite: null } }, { run_ref: "run-1", path_rewrites: { changed_since: 0, paths: [
+      { position_ref: "p1", current: null, history: [rewrite("dig-one", "FAILED"), rewrite("dig-two", "WRITING")] }] } }] as unknown as Answer[]) {
+      expect(await withRewriteCompanies(never, plain)).toBe(plain);
+    }
+    expect(await withRewriteCompanies(never, null)).toBeNull();
   });
 });
 

@@ -826,7 +826,12 @@ function finishedRewrite<S extends "READY" | "READY_WITH_RESERVATION">(state: S)
      * Migration 0260: the rewrite was served with no check, because the second AI that checks it could never be asked (our own size line kept
      * the call from being sent): the page says "A second AI could not check this answer." Absent: checked, or a server older than it.
      */
-    not_checked: z.literal(true).optional()
+    not_checked: z.literal(true).optional(),
+    /**
+     * The dig that rewrote it ran on the AIs of one company (its own receipt's `one_company` member, read at each read), so nothing calls what
+     * it found confirmed. Last and optional: absent on every other rewrite, and from a server older than it.
+     */
+    one_company: z.literal(true).optional()
   }).strict();
 }
 
