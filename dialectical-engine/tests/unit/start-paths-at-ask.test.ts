@@ -786,6 +786,20 @@ describe("own paths carried into a list written again, read at Start", () => {
       }
     });
 
+    it("the person's words come too when the release before stopped the writing: it changes how the path is worded and carries the link along unread", () => {
+      const pair = linkedPair();
+      const mine = act(act(pair, { type: "WRITE_MYSELF", key: linkOf(pair) }), { type: "SET_JOINED_WORDS", key: linkOf(pair), ...MINE });
+      const three = act(mine, { type: "LINK", key: linkOf(mine), withKey: mine.paths.at(-1)!.key });
+      const writing = act(three, { type: "WRITE_JOINED", key: linkOf(three) });
+      const at = writing.paths.findIndex((path) => path.key === linkOf(writing));
+      const held = writing.paths[at]!;
+      expect(held.linked!.own).toMatchObject(MINE);
+      const joined = { ...held, ...joinedPathWords(held.viewpoints.map(({ title, question }) => ({ title: title ?? question, question }))), wording: "FALLBACK" as const };
+      const plan = carriedFrom({ ...writing, paths: writing.paths.with(at, joined) });
+      expect({ title: plan.paths[0]!.title, question: plan.paths[0]!.question }).toEqual(MINE);
+      passes(plan);
+    });
+
     it("linked paths with no words of the person's come as nothing", () => {
       expect(carriedFrom(linkedPair())).toEqual(start());
     });

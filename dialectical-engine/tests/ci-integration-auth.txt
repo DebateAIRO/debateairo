@@ -395,8 +395,9 @@ tests/integration/public-debate-result-0277.test.ts
 tests/integration/s8-publication-database.test.ts
 # The end game of whole debates, on real migrations behind stand-in gates (no network, no keys): written, checked, attacked and repaired,
 # stopped and tried again, its last try, who pays; through the ask's own door; within one company; and stopped because one company was
-# left, then continued. About 95, 16, 20 and 40 s alone on the Mac.
+# left, then continued; and the digs that move it on. About 95, 50, 16, 20 and 40 s alone on the Mac.
 tests/integration/v2-paths-run.test.ts
+tests/integration/v2-paths-dig-run.test.ts
 tests/integration/one-company-result-door.test.ts
 tests/integration/one-company-run.test.ts
 tests/integration/one-company-later-continue.test.ts

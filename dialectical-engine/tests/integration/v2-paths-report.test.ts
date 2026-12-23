@@ -10,7 +10,7 @@
 // answer, and the tree's sweep writes the update a runner left undone.
 // Review of Task 50c: the ROOT's care mark, read from the database, makes the update a dig causes and the next report ask the goal versions.
 // The end game, stage 1, Task 12: the report of a debate that asks for a thing is told its answer, keeps it as it was then, and opens with it.
-// Integration suites are skipped by the CI gate: run this file by hand, alone. Every name, question and page is made up.
+// CI's integration job runs this file on every change (tests/ci-integration-auth.txt). Every name, question and page is made up.
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { StoryBodySchema, type EndGame, type PathOutcome, type PurposeLines } from "@debateai/contract";
 import {

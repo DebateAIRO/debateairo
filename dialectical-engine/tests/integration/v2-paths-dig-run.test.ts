@@ -7,7 +7,7 @@
 // path b2 is rewritten in its place, with the dig's own
 // paths named b1 and b2, and the parent's path read from its own root in force: every point under it, without the root itself,
 // whichever points its story names, and also when the parent has no story. A Free dig makes no web call and no gap call.
-// Integration suites are skipped by the CI gate: run this file by hand, alone. Every name, question and page is made up.
+// CI's integration job runs this file on every change (tests/ci-integration-auth.txt). Every name, question and page is made up.
 import { createHash, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {

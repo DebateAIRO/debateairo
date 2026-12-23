@@ -14,7 +14,7 @@
 //     already paid, never an ordinary answer in its place;
 //  8. such a debate stopped that way until the person's last Continue: the stops counted as its tries, so when that thing cannot be written
 //     then, its first try, the debate ends with an ordinary answer.
-// Integration suites are skipped by the CI gate: run this file by hand, alone. Every question and figure is made up.
+// CI's integration job runs this file on every change (tests/ci-integration-auth.txt). Every question and figure is made up.
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { WORK_ITEM_RETRY, WorkItemRepository } from "@debateai/battery";

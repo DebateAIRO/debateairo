@@ -12,7 +12,7 @@
 //     the label, and how sure the calls that write and check the main answer and the story are told they may sound: never "Sure"; the
 //     same for the calls that write, check, attack and repair the thing a person asked for.
 // The harness mints the receipt with the door's own register call; the door itself is walked by one-company-ask and (for a debate that
-// hands over a thing) one-company-result-door. Integration suites are skipped by the CI gate: run this file by hand, alone. Every
+// hands over a thing) one-company-result-door. CI's integration job runs this file on every change (tests/ci-integration-auth.txt). Every
 // question is made up.
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { ONE_COMPANY_RECEIPT_MEMBER, parseCostEnvelopeBasis } from "@debateai/budget";
