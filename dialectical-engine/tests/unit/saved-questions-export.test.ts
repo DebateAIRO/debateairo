@@ -188,7 +188,7 @@ describe("the worker reads 0162's reader", () => {
       seen.push(params); return { rows: [principal(name, workerCount)] }; } });
     await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 39) as never)).resolves.toBeUndefined();
     expect(seen[1]?.[1]).toContain("identity.read_data_export_saved_questions(uuid,uuid)");
-    expect((seen[1]?.[1] as string[]).length).toBe(38);
+    expect((seen[1]?.[1] as string[]).length).toBe(39);
     await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 32) as never))
       .rejects.toThrow("DATA_EXPORT_DATABASE_ROLE_MUST_BE_ISOLATED");
 

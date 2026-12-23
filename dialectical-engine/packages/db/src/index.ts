@@ -69,8 +69,6 @@ export * from "./help-chat.js";
 export * from "./help-chat-reading.js";
 // Publishing waits for its checks (0237): the press's wait, the owner's read and stop, and the sweep's tries and publish.
 export * from "./publish-wait.js";
-// A cleaned version of a debate, kept sealed until its owner answers (0288): the site's work on it, the owner's read and answer, the page's mark.
-export * from "./cleaned-version.js";
 // Late, not lost (0242): a story or a report whose writers all failed on our side, tried again, the team told, and "Try again".
 export * from "./late-work.js";
 // Failed debates and digs on the Team page, and Reopen (0257): the list, the press, the waiting press, the tick and the support email.

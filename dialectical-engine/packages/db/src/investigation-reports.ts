@@ -19,6 +19,8 @@ export * from "./public-debate-upvote.js";
 export * from "./report-mail-wish.js";
 // 0250: the one check on a dig of a public debate, and its rounds.
 export * from "./dig-check.js";
+// A cleaned version of a debate, kept sealed until its owner answers (0288): the site's work on it, the owner's read and answer, the page's mark.
+export * from "./cleaned-version.js";
 import type { InvestigationRead } from "./investigations.js";
 import type { PieceSettingsVersion, WebSealed } from "./web-evidence.js";
 

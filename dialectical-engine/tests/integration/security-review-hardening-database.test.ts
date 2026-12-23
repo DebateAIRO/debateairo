@@ -2482,6 +2482,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.request_email_change_bounded(uuid,uuid,text,uuid,bytea,jsonb,text,text,timestamp with time zone,jsonb,integer,bigint)",
   ] as const;
   const PUBLIC = [
+    // 0288: the sealed mark beside a page that is public now in a cleaned version; no proposal, no person, nothing of a page no longer public.
+    "cleaned_version.read_public_mark(uuid)",
     "core.latest_provider_probes(text[])", "core.read_current_release()",
     // 0185: the switches the site made (release keys and instants), no account's data.
     "core.read_release_history()", "core.read_release_state(text)", "core.resolve_run_ref(uuid)",
