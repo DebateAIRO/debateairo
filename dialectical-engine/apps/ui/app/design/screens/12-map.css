@@ -92,6 +92,8 @@
 .mp-pFoot .tabs{align-self:flex-start;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
 .mp-pFoot .tab.on{background:var(--ink);color:var(--surface);box-shadow:none}
 .mp-go{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
+/* a failed dig's "try again" says what it starts and takes: on a narrow phone, or in a longer language, its words wrap inside the button */
+.btn.m4DigFailedRetry{max-width:100%;height:auto;min-height:44px;padding-block:6px;white-space:normal;text-align:center}
 .mp-run{--c1:380px}
 .mp-run .mp-tree{grid-template-columns:var(--c1) minmax(0,440px)}
 .mp-run .mp-heads{grid-template-columns:var(--c1) minmax(0,440px)}

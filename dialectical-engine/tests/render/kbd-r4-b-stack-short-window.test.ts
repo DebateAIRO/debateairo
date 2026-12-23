@@ -160,8 +160,8 @@ describe("B5: the phone's stack in a short window", () => {
     });
   });
 
-  it("the bar's button grows with its words and never under a finger's height", () => {
-    const job = body(".mp-sBar > .btn.grow");
+  it.each([".mp-sBar > .btn.grow", ".btn.m4DigFailedRetry"])("%s grows with its words and is never under a finger's height", (button) => {
+    const job = body(button);
     expect(job).toContain("white-space:normal");
     expect(job).toContain("height:auto");
     expect(job).toContain("min-height:44px");
