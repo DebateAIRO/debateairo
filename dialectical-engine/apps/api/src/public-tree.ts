@@ -653,17 +653,47 @@ export function publicDigStartKept(picks: readonly DigPick[], decision: PublicDi
   return Object.freeze({ picks: Object.freeze(kept), nothingTyped: whole !== null && whole.nothingTyped && kept.every((pick) => pick.author === "AI_SUGGESTION") });
 }
 
+/** The pauses before the join reads again a page that could not be read for the moment. */
+const JOIN_PAGE_READ_PAUSES_MS = [200, 800] as const;
+/** Past this long since the join's first read, the page is not read again. */
+const JOIN_PAGE_READ_UNTIL_MS = 5_000;
+
+/**
+ * The page a dig that just joined is given: as it reads now; read again a few times when it cannot be read for the moment; and when it still
+ * cannot, as the admission read it a moment before (`atAdmission`), as if the dig had joined then. Null: the read says that the debate is no
+ * longer there to show (taken back, or hidden), which no earlier read stands in for.
+ */
+async function pageForJoin(read: () => Promise<PublicDebate | null>, atAdmission: PublicDebate | null, pause: (ms: number) => Promise<void>, say: (code: string) => string): Promise<PublicDebate | null> {
+  const began = performance.now();
+  for (let failed = 0; ; failed += 1) {
+    try {
+      return await read();
+    } catch (error) {
+      const wait = JOIN_PAGE_READ_PAUSES_MS[failed];
+      if (wait !== undefined && performance.now() - began < JOIN_PAGE_READ_UNTIL_MS) {
+        await pause(wait);
+        continue;
+      }
+      if (atAdmission === null) throw error;
+      say("PUBLIC_DIG_PAGE_AS_ADMITTED");
+      return atAdmission;
+    }
+  }
+}
+
 /**
  * At start: the dig joins the public tree, keeps its copy of the page, and its picks, each under its own run key. Never throws: a dig that cannot join stays what it is, the person's own
  * private debate, and leaves the page alone (one code line, never a text). `startDecision`: what Start decided the person typed (`publicDigStartKept`);
- * absent or null, the dig counts as typed.
+ * absent or null, the dig counts as typed. `pageAtAdmission`: the page as the admission read it, for a read here that fails (`pageForJoin`).
  * `onPrivateCopy`: whether the run is a dig kept on someone's private copy of a public debate. Such a run never joins the public tree, and a
  * question that cannot be answered refuses the join too. The database's own join refuses such a run as well (0263: a dig of a copy, a stray,
  * or a run a reservation names), so this question is a second guard, asked first.
  */
 export async function joinPublicDigAtStart(input: Readonly<{ ownerRef: string; childRunId: string; admission: Extract<PublicDigAdmission, { kind: "ADMIT" }>; now: Date; pool: Pool;
   tree: Pick<PostgresPublicTreeRepository, "join" | "recordMaterial">; contributions: Pick<PostgresPublicDebateRepository, "recordPicks">;
-  readPublicDebate: (publicationRef: string) => Promise<PublicDebate | null>; log?: (line: string) => void; startDecision?: PublicDigStartDecision | null;
+  /** Throws when the debate cannot be read for the moment; null when it is not there to show. */
+  readPublicDebate: (publicationRef: string, read: Readonly<{ sayUnavailable: true }>) => Promise<PublicDebate | null>;
+  pageAtAdmission?: PublicDebate | null; pause?: (ms: number) => Promise<void>; log?: (line: string) => void; startDecision?: PublicDigStartDecision | null;
   onPrivateCopy?: (runId: string) => Promise<boolean> }>): Promise<string> {
   const log = input.log ?? ((line: string) => console.error(line));
   const say = (code: string): string => { log(JSON.stringify({ kind: "DEBATEAI_PUBLIC_DIG", code })); return code; };
@@ -677,7 +707,8 @@ export async function joinPublicDigAtStart(input: Readonly<{ ownerRef: string; c
     // in the same instant both join: the first allowed adds the path, the later one changes it, and each person's dig reaches the page.
     const joined = await input.tree.join({ ownerRef: input.ownerRef, publicationRef: admission.publicationRef, parentRunId: admission.parentRunId, childRunId: input.childRunId, positionRef: admission.positionRef });
     if (joined.outcome !== "JOINED" && joined.outcome !== "ALREADY") return say(`PUBLIC_DIG_${joined.outcome}`);
-    const debate = await input.readPublicDebate(admission.publicationRef);
+    const debate = await pageForJoin(() => input.readPublicDebate(admission.publicationRef, { sayUnavailable: true }), input.pageAtAdmission ?? null,
+      input.pause ?? ((ms) => new Promise((done) => { setTimeout(done, ms); })), say);
     if (debate === null) return say("PUBLIC_DIG_PAGE_UNREAD");
     // The card's text goes into this dig's copy only: the runner writes the new path from it, never from what the dig sent.
     const sealed = await sealFor(input.pool, input.childRunId, PUBLIC_MATERIAL_CARRIER, input.childRunId,

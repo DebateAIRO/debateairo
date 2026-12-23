@@ -6,7 +6,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { CostEnvelopeGuard, PostgresModelSpendStore } from "@debateai/budget";
 import { AnswerSchema, ModerationStatementsSchema, PublicDebateSchema, StoryBodySchema, publicAddedPathRefOf, type Answer, type ModerationGround, type ModerationSource, type PathId, type PublicDebate, type DigPick } from "@debateai/contract";
 import {
@@ -346,7 +346,7 @@ function asTheGateTakesIt(executed: readonly PreviewBudgetExecution[]): void {
 const PIECE_VERSION = 7;
 const versionsOf = async (sql: string, params: readonly unknown[]): Promise<number[]> =>
   (await database.pool.query<{ settings_version: string | null }>(sql, [...params])).rows.map((row) => Number(row.settings_version));
-function application(): PostgresPublicationApplication {
+function application(over: Partial<NonNullable<ConstructorParameters<typeof PostgresPublicationApplication>[7]>> = {}): PostgresPublicationApplication {
   const hasher = { hash: () => "sha256:0" } as never;
   // The published run's one-company fact, read as main.ts wires it (the API's receipt read; this login stands for it here).
   const releases = { ownReleaseKey: "r1-000000000000", readRunReleaseKey: async () => null, readRunOneCompany: (runId: string) => readRunReceiptOneCompany(api, runId) };
@@ -355,7 +355,8 @@ function application(): PostgresPublicationApplication {
     readReports: (ref) => new PostgresPublicPageRepository(api).readReports(ref),
     readReportOutcomes: (ref) => new PostgresPublicPageRepository(api).readReportOutcomes(ref),
     readOverlay: (ref) => new PostgresPublicReviewRepository(api).readOverlay(ref),
-    isHeld: (ref) => new PostgresPublicReviewRepository(api).isHeld(ref)
+    isHeld: (ref) => new PostgresPublicReviewRepository(api).isHeld(ref),
+    ...over
   });
 }
 /** Each page copy's counts, as main.ts reads them: the published debate and the copy's dig, on the sweep's own login. */
@@ -1348,7 +1349,8 @@ describe("a dig on a card under the main question, through the asks route", () =
    * the owner's stored answer offers one path left out before Start, and is read only with the owner's own access. `beforeRun`: awaited in `submit`
    * before the run is made (after the ask's admission, before its join), so a test can hold presses there. `startedBy`: whose ask started each run.
    */
-  function routeFor(people: readonly StoryEncryptedOwner[], debate: Readonly<{ root: string }>, owner: StoryEncryptedOwner, beforeRun?: () => Promise<void>) {
+  function routeFor(people: readonly StoryEncryptedOwner[], debate: Readonly<{ root: string }>, owner: StoryEncryptedOwner, beforeRun?: () => Promise<void>,
+    pages: PostgresPublicationApplication = application()) {
     const started: string[] = [];
     const startedBy = new Map<string, string>();
     const identities = new Map(people.map((person) => {
@@ -1372,7 +1374,7 @@ describe("a dig on a card under the main question, through the asks route", () =
     } as unknown as ApiOptions["application"];
     const route = buildApi({ application: app, sessions: testSessionApplication([...identities.values()]), allowedOrigin: TEST_APP_ORIGIN, publications: application() as never,
       questionCheck: { check: async () => ({ outcome: "PASS" }) } as never,
-      publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref) } });
+      publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref, read) => pages.readPublicDebate(ref, read) } });
     const ask = (who: StoryEncryptedOwner, parent: Parameters<typeof askWith>[0]) => route.inject({ method: "POST", url: "/v1/asks",
       headers: testSessionHeaders(identities.get(who.ownerRef)!, true), payload: askWith(parent) });
     return { route, ask, started, startedBy };
@@ -1422,6 +1424,71 @@ describe("a dig on a card under the main question, through the asks route", () =
     expect(await new PostgresPublicDebateRunnerRepository(runner).readContribution(onPath.json().run_ref as string)).toMatchObject({ position_ref: "added:w", outcome: null });
     expect(started).toHaveLength(2);
     await route.close();
+  });
+
+  describe("the page's read at the join, after the dig was accepted and paid for", () => {
+    /** The route over a page whose reads of what its digs added go through `read` once the dig's run is made. */
+    async function digWith(read: (at: number) => void) {
+      const [ana, eve] = [await account(), await account()];
+      const debate = await publishedDebate(ana);
+      let accepted = false;
+      let reads = 0;
+      const pages = application({ readUpdates: async (ref) => {
+        if (accepted) read(reads += 1);
+        return new PostgresPublicDebateRunnerRepository(api).readPageUpdates(ref);
+      } });
+      const { route, ask } = routeFor([ana, eve], debate, ana, async () => { accepted = true; }, pages);
+      const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      let answer: Awaited<ReturnType<typeof ask>>;
+      let codes: unknown[];
+      try {
+        answer = await ask(eve, { public_parent: { public_ref: debate.ref, places: [`path:${debate.position}`], mode: "quick",
+          picks: [{ kind: "OWN_VIEW", suggestion_id: null, place: `path:${debate.position}`, text: "Ferries get cheaper." }] } });
+        codes = logged.mock.calls.flatMap(([line]) => { const said = JSON.parse(String(line)) as { kind?: string; code?: string }; return said.kind === "DEBATEAI_PUBLIC_DIG" ? [said.code] : []; });
+      } finally {
+        logged.mockRestore();
+        await route.close();
+      }
+      expect(answer.statusCode, answer.body).toBe(202);
+      return { eve, debate, run: answer.json().run_ref as string, notJoined: answer.json().public_dig_not_joined as unknown, reads: () => reads, codes };
+    }
+    const contributionOf = (run: string) => new PostgresPublicDebateRunnerRepository(runner).readContribution(run);
+
+    it.each([
+      ["fails once", 1, 2, []],
+      ["fails twice", 2, 3, []],
+      ["fails for good", Number.POSITIVE_INFINITY, 3, ["PUBLIC_DIG_PAGE_AS_ADMITTED"]]
+    ] as const)("it %s: the dig joins with its copy of the page, runs, and reaches the page", async (_name, failures, reads, said) => {
+      const dug = await digWith((at) => { if (at <= failures) throw Object.assign(new Error("terminating connection"), { code: "57P01" }); });
+      expect([dug.notJoined, dug.reads(), dug.codes]).toEqual([undefined, reads, said]);
+      const { card: _card, ...copy } = await copyOf(dug.run) as Record<string, unknown>;
+      expect(JSON.stringify(copy)).toContain((await page(dug.debate.ref)).question);
+      const world = vendors();
+      await settled(dug.run, world);
+      await settleAll(world);
+      expect(await contributionOf(dug.run)).toMatchObject({ outcome: "ALLOWED" });
+      expect((await page(dug.debate.ref)).contributions).toEqual([expect.objectContaining({ position_ref: dug.debate.position, contributor: pseudonymOf(dug.eve) })]);
+      expect(await countOf(dug.run)).toBeGreaterThan(0);
+    });
+
+    it("the page is hidden meanwhile: the read as admitted does not stand in; the dig is told it did not join, and its run settles without the page", async () => {
+      const [ana, eve] = [await account(), await account()];
+      const debate = await publishedDebate(ana);
+      let hidden = false;
+      const pages = application({ readOverlay: async (ref) => (hidden ? null : new PostgresPublicReviewRepository(api).readOverlay(ref)) });
+      const { route, ask } = routeFor([ana, eve], debate, ana, async () => { hidden = true; }, pages);
+      const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const answer = await ask(eve, { public_parent: { public_ref: debate.ref, places: [`path:${debate.position}`], mode: "quick" } });
+      logged.mockRestore();
+      await route.close();
+      expect([answer.statusCode, answer.json().public_dig_not_joined]).toEqual([202, true]);
+      const run = answer.json().run_ref as string;
+      // The state such a dig is left in: a contribution with no outcome and no copy of the page, which the runner settles as unavailable.
+      expect(await contributionOf(run)).toMatchObject({ outcome: null });
+      expect(await new PostgresPublicTreeRunnerRepository(runner).readMaterial(run)).toBeNull();
+      await settled(run, vendors());
+      expect(await contributionOf(run)).toMatchObject({ outcome: "UNAVAILABLE" });
+    });
   });
 
   it("two presses on one card, both admitted before either joins: both join, the first allowed adds the path and the second changes it, each dig its own", async () => {

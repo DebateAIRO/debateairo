@@ -452,6 +452,23 @@ describe("Start refused because the page is out of date", () => {
           await arrive();
           nothingOfIt();
         });
+        it("\"See it on the page\" when the page cannot be read: the card says so in the page's own words, the debate stays, and a press that reads it takes the words away", async () => {
+          await digSays(onThePage);
+          await back();
+          const unread = (): string | null => host!.querySelector("[data-public-dig-card] [data-public-dig-page-unread]")?.textContent ?? null;
+          expect(unread()).toBeNull();
+          lane.readPublicDebate = vi.fn(async () => { throw http(503, "SERVICE_BUSY"); });
+          await click(seeIt());
+          await arrive();
+          expect(unread()).toBe(V4["v4.public.couldNotLoad"]);
+          expect(host!.querySelector("[data-public-note]")).toBeNull();
+          expect(text()).toContain(page().question);
+          lane.readPublicDebate = vi.fn(async () => changed());
+          await click(seeIt());
+          await arrive();
+          expect(unread()).toBeNull();
+          expect(text()).toContain(NEW_QUESTION);
+        });
         it("\"See it on the page\" while a view is typed elsewhere on it: the page is drawn, and the words are kept, in their box or to copy", async () => {
           await digSays(onThePage);
           await back();

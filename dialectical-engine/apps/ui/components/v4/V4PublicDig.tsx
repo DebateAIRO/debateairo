@@ -189,6 +189,8 @@ export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
   const [progress, setProgress] = useState<PublicDigProgress | null>(null);
   /** What the dig's own check read said for the second stop; null until it answers. */
   const [check, setCheck] = useState<PublicDigCheckStop | null>(null);
+  /** The last press on "See it on the page" could not read the page: said in the page's own words for it, beside the button. */
+  const [pageUnread, setPageUnread] = useState(false);
   const settled = progressSettled(progress);
   // Something is still to be read: the outcome, or, with the outcome settled, the second stop's check read.
   const listening = !settled || (secondStopNeedsCheckRead(progress) && check === null);
@@ -241,7 +243,9 @@ export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
         // The page is read again, so the path shows its new text; the path glows once where it is. A card's dig added a path the page did not
         // show when it was drawn: that path is opened, then glowed and focused once the page read again draws it.
         // Held while someone writes on the page: the press asked to see it, so it is drawn, and words whose box goes are kept to be copied.
+        setPageUnread(false);
         void readPageAgain?.({ cause: null }, null).then((answer) => {
+          setPageUnread(answer.kind === "NOT_DRAWN");
           if (answer.kind === "HELD") answer.showNow();
           // Nothing new was drawn, so a path not on the page is not waited for.
           else if (answer.kind !== "DRAWN") leadTo?.(null);
@@ -253,6 +257,7 @@ export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
       }}>
         {t(catalog, "v4.public.digCard.seeOnPage")}
       </button></p>
+      {pageUnread ? <p className="sm t2" role="status" data-public-dig-page-unread="">{t(catalog, "v4.public.couldNotLoad")}</p> : null}
     </>
   ) : progress.kind === "CONFIRMED" ? (
     // journey-f10 (WHOLE-8, the wave-2 checks): the one win sentence, from "What your digs did" (V4ChangesBar), never a copy.

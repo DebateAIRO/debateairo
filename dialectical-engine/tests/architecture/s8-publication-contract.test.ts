@@ -392,4 +392,10 @@ describe("Accounts S8 publication architecture", () => {
     expect(page).toContain("publicDigCheckedPoints(path, basis)");
     expect(climb).toContain("publicDigCheckedPoints(");
   });
+
+  it("the public dig's page read is told apart as unavailable: main.ts passes the caller's wish on, which its type alone would let it drop", async () => {
+    const main = await read("apps/api/src/main.ts");
+    const publicTree = main.slice(main.indexOf("publicTree: {"));
+    expect(publicTree.slice(0, publicTree.indexOf("readOwnLateReports"))).toContain("publications.readPublicDebate(publicationRef, read)");
+  });
 });

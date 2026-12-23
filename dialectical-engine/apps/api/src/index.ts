@@ -2059,7 +2059,8 @@ export type PublicTreeOptions = Readonly<{
   pool: Pool;
   tree: PostgresPublicTreeRepository;
   contributions: PostgresPublicDebateRepository;
-  readPublicDebate: (publicationRef: string) => Promise<PublicDebate | null>;
+  /** With `sayUnavailable`, a debate that cannot be read for the moment throws instead of answering null. */
+  readPublicDebate: (publicationRef: string, read?: Readonly<{ sayUnavailable?: true }>) => Promise<PublicDebate | null>;
   /**
    * V4 start step, Task 56h: a run of the presser's own, made only to carry their report of a public debate nothing else can carry (its author left, nobody's
    * dig is here); its id, or null when none can be made. Absent: such a press answers PUBLIC_DEBATE_NO_CARRIER, as before.
@@ -4179,7 +4180,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   // V4 start step, Task 56: the refusal is answered as data (askAsOwner's, shared with the carry-on), never sent here.
   const publicDigRefusal = async (request: AskerOfRequest, parent: PublicDigParent,
     settings: Pick<AskRequest, "plan_tier" | "composition_budget_tier" | "depth_params" | "parent" | "public_parent">
-  ): Promise<Readonly<{ refused: RouteAnswer }> | Readonly<{ admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> }>> => {
+  ): Promise<Readonly<{ refused: RouteAnswer }> | Readonly<{ admission: Extract<PublicDigAdmission, { kind: "ADMIT" }>; page: PublicDebate | null }>> => {
     const ownerRef = request.authenticatedSession?.ownerRef;
     const store = options.publicTree;
     if (ownerRef === undefined || store === undefined) return { refused: { status: 404, body: { error: "RUN_NOT_FOUND" } } };
@@ -4189,8 +4190,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const ownMap = settings.public_parent === undefined ? settings.parent : undefined;
     const leftOutText = ownMap === undefined ? undefined : async (place: string): Promise<string | null> =>
       (await options.application.readRunAnswer(ownMap.parent_run_id, request.session, ownershipFor(request)))?.branches?.more.find((item) => item.more_id === place)?.question ?? null;
+    let page: PublicDebate | null = null;
     const admission = await admitPublicDig({ parent, free: decided.settings.plan_tier === "free" },
-      { tree: store.tree, readPublicDebate: store.readPublicDebate, ...(leftOutText === undefined ? {} : { leftOutText }),
+      { tree: store.tree, readPublicDebate: async (ref) => (page = await store.readPublicDebate(ref)), ...(leftOutText === undefined ? {} : { leftOutText }),
         ...(options.publications?.isUnderReview === undefined ? {} : { isUnderReview: (ref: string) => options.publications!.isUnderReview!(ref) }) });
     switch (admission.kind) {
       case "ADMIT": {
@@ -4198,7 +4200,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         if ((await roomOfPerson(request, ownerRef)).waitsForReset) {
           return { refused: { status: 409, body: PublicDebateRefusedSchema.parse({ error: "PUBLIC_DEBATE_WAITS_FOR_RESET", message: "PUBLIC_DEBATE_WAITS_FOR_RESET" }) } };
         }
-        return { admission };
+        return { admission, page };
       }
       // The cause goes beside the code the refusal always had, so a page from before the causes still reads the refusal it knows.
       case "NOT_FOUND": return { refused: { status: 404, body: admission.cause === undefined ? { error: "RUN_NOT_FOUND" }
@@ -5241,6 +5243,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       }
     }
     let publicAdmission: Extract<PublicDigAdmission, { kind: "ADMIT" }> | null = null;
+    let pageAtAdmission: PublicDebate | null = null;
     if (publicParentRef !== null) {
       if (keepPrivate && await copyOffered!.isUnderReview(publicParentRef.public_ref)) {
         return refusedWith(privateCopyRefusedAnswer("KEEP_PRIVATE_DEBATE_HIDDEN"));
@@ -5251,6 +5254,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         return refusedWith(tooDeep ? privateCopyRefusedAnswer("KEEP_PRIVATE_TOO_DEEP") : refused.refused);
       }
       publicAdmission = refused.admission;
+      pageAtAdmission = refused.page;
       if (keepPrivate && owner !== null) {
         // A place a public dig found is named by the page's public reference of that dig, as the page and the admission name it; the copy's
         // reservation below resolves it. Whether the place may be kept on the copy is decided there, once, before anything is paid for.
@@ -5570,7 +5574,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       // question refuses the join (the dig is then charged and not joined). While it is off nothing is asked.
       const privateCopy = copyOffered;
       const joined = await joinPublicDigAtStart({ ownerRef: digOwner, childRunId: accepted.run_ref, admission: publicAdmission, now: new Date(), pool: options.publicTree.pool, tree: options.publicTree.tree,
-        contributions: options.publicTree.contributions, readPublicDebate: options.publicTree.readPublicDebate,
+        contributions: options.publicTree.contributions, readPublicDebate: options.publicTree.readPublicDebate, pageAtAdmission,
         startDecision: typed === null ? null : typed.decision,
         ...(privateCopy === null ? {} : { onPrivateCopy: async (runId: string) => (await privateCopy.digOfRun(runId)) !== null }) });
       // A join admitted a moment ago is refused now only by a race (the page or its root made private meanwhile, a climb past level 10) or a store that failed in between, and that

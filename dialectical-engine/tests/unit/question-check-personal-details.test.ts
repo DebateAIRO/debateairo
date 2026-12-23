@@ -913,6 +913,12 @@ describe("at the route: Start's decision on what was typed, as the dig keeps it"
     return { decision: joined.startDecision ?? null, kept: publicDigStartKept(joined.admission.picks, joined.startDecision), calls: h.calls };
   };
 
+  it("the join gets the page as the admission read it, for a read of its own that fails", async () => {
+    await decided(pageAsk([CHIP], choice([WINTERS, BOATS])));
+    const joined = vi.mocked(joinPublicDigAtStart).mock.calls.at(-1)![0];
+    expect(joined.pageAtAdmission).toMatchObject({ question: Q, ...PAGE });
+  });
+
   it("the page's own dig, nothing typed (a chip as offered, the brief kept, an offered answer): nothing typed, and the chip kept in the page's words", async () => {
     const { decision, kept, calls } = await decided(pageAsk([CHIP], choice([WINTERS, BOATS])));
     expect(calls).toEqual([]);
