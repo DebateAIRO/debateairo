@@ -5159,14 +5159,30 @@ run again after a database line; otherwise ask.
 without an upload. A way back to the release before has an order of its own: no new questions first, then WBCOUNT, then
 WB2 ("Side-by-side release", the way back).
 
-### Before the first upload with results: the languages
+### Before the first upload with results
 
-The end game's own lines (the result, its notes, and the same in the report, the PDF and on the public page) are in all
-35 languages of the site. Two things remain, and the upload does not begin before both are done:
+**The first upload that carries this work (the end game: database steps 0277 and 0278) does NOT begin without the owner's
+written yes for that upload, given after every point below is done.** An upload of anything else from the shared branch
+carries this work too. So until that yes, no upload is made from a commit that holds it. A commit holds it when its
+`migrations` folder has `0277_path_result.sql`.
 
-- the owner has read the Romanian lines;
-- the lines below are translated. They came with other work, and still stand in English in the other languages (Romanian
-  has about half of them, and none of the private copy's):
+The points, each to be done first:
+
+- **(a) Change the privacy page's words, and have the owner approve them.** Its present sentence about when a question is
+  sent ("When you press Next, several AIs, …") becomes untrue with this upload: at Next one AI reads the question, and
+  several read it only when the person asks for the paths.
+- **(b) Try the five questions of the design's section 10 with real AIs** (`2026-12-22-end-game-design.md`, kept outside this
+  repository). The owner orders this trial, because it costs money. No real AI has answered any of the new instructions.
+- **(c) Look at the new pages, the report and the PDF in a browser,** on a phone too, and in one right-to-left language
+  (Hebrew or Arabic).
+- **(d) Rehearse this upload and the way back once** on a copy of the site's database, with the real release before,
+  including one debate paused at a person's month limit and one failed debate.
+- **(e) Check which release is live that day.** The way-back proof holds for release `835a6d892` only
+  (`tests/unit/way-back-end-game.test.ts`). When another release is live, the proof is made again for that one first.
+- **(f) Translate the lines still in English, and have the owner read the Romanian lines.** The end game's own lines
+  (the result, its notes, and the same in the report, the PDF and on the public page) are in all 35 languages of the site.
+  The lines below came with other work, and still stand in English in the other languages (Romanian has about half of
+  them, and none of the private copy's):
   - when one company's AIs are all there is: `v4.oneCompany.*`, `v4.trust.uncheckedOneCompany`,
     `v4.report.checkedOneCompany`, `public.report.investigation.oneCompany`, `v4.paths.dotsNoteOneCompany`,
     `v4.paths.lookingPanelOneCompany`, `v4.public.wordsMeanOneCompany`, `v4.totals.ais.oneCompany`,
@@ -5178,6 +5194,18 @@ The end game's own lines (the result, its notes, and the same in the report, the
     `v4.failed.keepsFailingUntouched`, `v4.failed.stoppedKept`, `v4.digFailed.keepsFailingUntouched`,
     `v4.digFailed.stoppedKept`, `v4.digBrief.preparedAgain`;
   - single lines: `v4.web.oneReader`, `v4.wordsKept`.
+- **(g) Close the open faults that the final review of 23 December placed before any upload.** They are in the file
+  `final-review-stage1.md`, under "Pile 2", in the build ledger `2026-12-21-intent-first` (kept outside this repository).
+  Two of them concern the operator on the day:
+  - *Going back while a debate is paused at a month limit.* WBCOUNT counts such a debate, so its count may not reach 0 for
+    weeks: the debate stays open until its person's month starts again. "None runs longer than seven hours" does not hold
+    for it. What to do then is the owner's decision: ask before going back.
+  - *A failed debate of the new kind must NOT be continued while the release before serves,* not by its person and not by
+    the team. That release may open it again, cannot read its cost record, and fails it again. Two such failures end its
+    chance to continue for good, also after the new release is back. List these debates before going back, and tell the team.
+- **(h) Run the database tests of the migration chain whole on the head that is uploaded,** because GitHub does not run them:
+  `tests/integration/migration-database-ahead.test.ts`, `tests/integration/forward-chain-replay-verifiers.test.ts` and
+  `tests/integration/migration-per-step.test.ts`.
 
 ### What people see after the switch
 
@@ -6419,6 +6447,9 @@ ahead" against a list root pins for it). Then one command switches the site: the
 website and API stop, and the old runner finishes its own debates and retires by itself (side-by-side spec §4, §6, §12).
 Going back is the same switch in the other direction ("The way back, side by side" below). A release whose release
 check says `DRAINED_PATH` (a migration that is not `n1: expand`) takes "Drained upload on the template layout" instead.
+
+**First, before any step:** a commit that holds the end game (database steps 0277 and 0278) is not uploaded without the
+owner's written yes, whatever the upload is for. The points to finish before it are in "Before the first upload with results".
 
 **How each step runs.** As in the transition: one script per step, `set -euo pipefail`, the names file (SB1 makes it),
 `<STEP>_NOT_DONE` guards, `<STEP>_DONE` last, no env value printed except `REGISTER_VERSION`, `RELEASE_KEY`,
