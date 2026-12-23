@@ -460,12 +460,22 @@ describe("a dig the question check refuses gets a plain sentence, no pop-up, unl
 
   it("a card on the owner's map someone is digging on the public debate: its own plain sentence", async () => {
     expect(await dig(new ContractHttpError("SERVER_FAILURE", 409, "PUBLIC_DIG_CARD_DIGGING", "PUBLIC_DIG_CARD_DIGGING")))
-      .toEqual({ kind: "REFUSED", message: CATALOG["v4.nest.publicCardDigging"] });
+      .toEqual({ kind: "REFUSED", message: CATALOG["v4.nest.publicCardDigging"], pageChanged: { cause: null } });
   });
 
   it("a card on the owner's map already dug on the public debate: its own plain sentence, pointing to the public page's path", async () => {
     expect(await dig(new ContractHttpError("SERVER_FAILURE", 409, "PUBLIC_DIG_CARD_DUG", "PUBLIC_DIG_CARD_DUG")))
-      .toEqual({ kind: "REFUSED", message: CATALOG["v4.nest.publicCardDug"] });
+      .toEqual({ kind: "REFUSED", message: CATALOG["v4.nest.publicCardDug"], pageChanged: { cause: null } });
+  });
+
+  it("a server that names the cause: the real reason on the owner's map, and the map is told that it is out of date", async () => {
+    expect(await dig(new ContractHttpError("MALFORMED_REQUEST", 400, "PUBLIC_DIG_NEEDS_A_PATH: PUBLIC_DIG_PLACE_GONE", "PUBLIC_DIG_NEEDS_A_PATH")))
+      .toEqual({ kind: "REFUSED", message: CATALOG["v4.public.refusal.placeGone"], pageChanged: { cause: "PUBLIC_DIG_PLACE_GONE" } });
+  });
+
+  it("a server that names the cause of a 404: said on the owner's map too, where a 404 without one stays the ask's own to say", async () => {
+    expect(await dig(new ContractHttpError("NOT_FOUND", 404, "RUN_NOT_FOUND: PUBLIC_DIG_UNDER_REVIEW", "RUN_NOT_FOUND")))
+      .toEqual({ kind: "REFUSED", message: CATALOG["v4.public.refusal.underReview"], pageChanged: { cause: "PUBLIC_DIG_UNDER_REVIEW" } });
   });
 
   it("offers the help screen for a dig's own view at the click, before anything is sent", async () => {

@@ -87,7 +87,7 @@ import { effectiveDigMode } from "@/lib/v4/askConfig";
 import { panelDigsPicks, trayShows } from "@/lib/v4/digDock";
 import { askAgainHref } from "@/lib/v4/failedRun";
 import { digLinksFor, digParentOf, mergeIndex, readQuestionIndex, type IndexEntry } from "@/lib/v4/digIndex";
-import { DIG_UNDO_MS, digTargetKey, useClaimDigNotes, waitingDigFor } from "@/lib/v4/digUndo";
+import { addRefusedDig, DIG_UNDO_MS, digTargetKey, useClaimDigNotes, waitingDigFor, type DigTypedWords } from "@/lib/v4/digUndo";
 import { isPathsParent } from "@/lib/v4/digPathPlan";
 import { startedThisVisit, useDigQueue } from "@/lib/v4/useDigQueue";
 import { useFailedDigs } from "@/lib/v4/useFailedDigs";
@@ -145,6 +145,7 @@ import {
 } from "@/lib/v4/suggestions";
 import { levelHref } from "@/lib/v4/storage";
 import { briefPlaceOf } from "@/lib/v4/digBrief";
+import { useReadOwnMapAgain } from "@/lib/v4/pageRedraw";
 import type {
   DigBriefChoice,
   DigLink,
@@ -166,6 +167,9 @@ import { useDigsBelow, type DigsBelowReads } from "@/lib/v4/useDigsBelow";
 import { useRunCallsFollow } from "@/lib/v4/runCalls";
 import { useOneCompanyFollow } from "@/lib/v4/oneCompanyFollow";
 import { useLeaveLinkGuard, useTypedWords } from "@/lib/v4/useLeaveGuard";
+import { useWordsKept } from "@/lib/v4/wordsInBoxes";
+import { V4WordsKept } from "@/components/v4/V4WordsKept";
+import { PublicReportHidItContext, V4ReportHidIt } from "@/components/v4/V4PublicFlag";
 import { usePicksUndo } from "@/lib/v4/usePicksUndo";
 import { useAddressPicks, useQuestionAddress } from "@/lib/v4/useQuestionAddress";
 import { useSheetFocusReturn } from "@/lib/v4/useSheetFocusReturn";
@@ -669,6 +673,10 @@ function V4Debate({
   const publicChanges = served !== null && publicRead !== null && publicRead.runId === served.runId ? publicRead.changes : null;
   // The language the debate was argued in goes on the AI text of the thing it was asked for (the run read's, else the story's).
   const debateLanguage = served?.language ?? served?.story?.language ?? null;
+  // The server said this debate is hidden or no longer public (`round`: the times it was made public here by then): nothing of its page is
+  // shown until a newer read finds it, or it is made public again.
+  const [publicGone, setPublicGone] = useState<Readonly<{ runId: string; round: number }> | null>(null);
+  const wordsKept = useWordsKept();
   // TIME-6/FIT-5: once the page stops waiting, the map says the summary is unavailable, not "still being written".
   const map = useMemo<V4Map | null>(
     () => (served === null ? null : buildV4Map({ runId: served.runId, answer: served.answer, story, storyGaveUp, publicChanges, language: debateLanguage,
@@ -796,7 +804,7 @@ function V4Debate({
     runIdRef.current = runId;
     isDigPageRef.current = isDigPage;
   });
-  const indexLoop = useRef<Readonly<{ kick: () => void }> | null>(null);
+  const indexLoop = useRef<Readonly<{ kick: () => void; read: () => Promise<void> }> | null>(null);
   useEffect(() => {
     if (!hasLoad) return;
     let active = true;
@@ -867,7 +875,8 @@ function V4Debate({
       kick: () => {
         if (busy || timer !== undefined) return;
         if (loadedOk || failures >= INDEX_FIRST_READ_FAILURES) arm(loadedOk ? nextInterval() : 0);
-      }
+      },
+      read: tick
     };
     document.addEventListener("visibilitychange", onVisibility);
     void tick();
@@ -887,7 +896,7 @@ function V4Debate({
   // back. A first read that keeps failing settles after 3 tries, and the page goes on with the digs found by text.
   const [digRecords, setDigRecords] = useState<DigLinks | null>(null);
   const [recordsSettled, setRecordsSettled] = useState(false);
-  const recordsLoop = useRef<Readonly<{ kick: () => void }> | null>(null);
+  const recordsLoop = useRef<Readonly<{ kick: () => void; read: () => Promise<void> }> | null>(null);
   useEffect(() => {
     if (!hasLoad) return;
     let active = true;
@@ -943,7 +952,8 @@ function V4Debate({
       kick: () => {
         if (busy || timer !== undefined) return;
         if (loadedOk || failures >= INDEX_FIRST_READ_FAILURES) arm(loadedOk ? nextInterval() : 0);
-      }
+      },
+      read: tick
     };
     document.addEventListener("visibilitychange", onVisibility);
     void tick();
@@ -1350,19 +1360,24 @@ function V4Debate({
   useEffect(() => {
     if (deletedHere !== null) leavePage(allMapsDeletedHref(deletedHere));
   }, [deletedHere, leavePage]);
-  const stageRead = usePublicStage(stageRunId, `${String(answerVersion)}/${String(madePublic?.round ?? 0)}`);
+  // A dig refused because this map of a public debate is out of date reads what it shows of that debate again (`readMapAgain` below).
+  const [publicRound, setPublicRound] = useState(0);
+  const [stageRound, setStageRound] = useState(0);
+  const stageRead = usePublicStage(stageRunId, `${String(answerVersion)}/${String(madePublic?.round ?? 0)}/${String(stageRound)}`);
   const publicStage = stageRead?.kind !== "PUBLIC" && madePublic !== null && madePublic.runId === stageRunId
     ? { kind: "PUBLIC" as const, publicRef: madePublic.publicRef }
     : stageRead ?? null;
   /** The visibility read has not answered yet: nothing is drawn as private or public until it has. */
   const stagePending = stageRunId !== null && stageRead === undefined;
-  // Only a public debate's own first map reads what its page added (a dig's map, and a dig made on someone else's page, read nothing), again
-  // whenever the answer or its main answer changes (a path a dig adds rewrites the main answer).
-  const onPublicRead = useCallback((read: string, changes: OwnerPublicChanges) => setPublicRead({ runId: read, changes }), []);
   // A public debate's own map draws the same head as its public page: that page's byline, upvote count and "Report a problem" (a dig's map
   // names the debate above it, so it keeps its own line).
-  const publicRef = publicStage?.kind === "PUBLIC" && !isDigMap ? publicStage.publicRef : null;
-  const publicCopy = usePublicCopy(publicRef);
+  // Once the stage itself says it is not public, the stage decides again: a debate that comes back is read and shown.
+  useEffect(() => {
+    if (!stagePending && publicStage?.kind !== "PUBLIC") setPublicGone(null);
+  }, [stagePending, publicStage?.kind]);
+  const publicHidden = publicGone !== null && publicGone.runId === servedRunId && publicGone.round === (madePublic?.round ?? 0);
+  const publicRef = publicStage?.kind === "PUBLIC" && !isDigMap && !publicHidden ? publicStage.publicRef : null;
+  const publicCopy = usePublicCopy(publicRef, undefined, publicRound);
   // The author's own map of their public debate (not a dig's map, not a dig made on someone else's page): while the website offers private
   // copies, the offer is read once; offered, the dig block shows the box "Keep this dig private".
   const authorPublicMap = publicRef !== null && served !== null && served.answer.contribution === undefined;
@@ -1406,8 +1421,49 @@ function V4Debate({
     checked: keepPrivateBox.tickedFor(target), onChange: (on: boolean) => keepPrivateBox.onTick(target, on),
     hold: { key: privateTickKeyOf(target), on: holdTickKey }
   });
-  useOwnerPublicChanges(publicStage?.kind === "PUBLIC" && !isDigMap && served !== null && served.answer.contribution === undefined ? servedRunId : null,
-    `${String(answerVersion)}/${String(served?.answer.main_answer?.current?.version ?? 0)}`, onPublicRead);
+  // The views typed at an added path that goes from the map go with it, written or picked: they are kept to be copied.
+  const showPublicRead = (next: Readonly<{ runId: string; changes: OwnerPublicChanges }> | null): void => {
+    const stays = new Set(next?.changes.added_paths.map((path) => path.position_ref));
+    const left = (publicChanges?.added_paths ?? []).map((path) => path.position_ref).filter((ref) => !stays.has(ref));
+    const picked = draftRef.current.picks.filter((pick) => pick.kind === "OWN_VIEW" && left.includes(pick.group));
+    wordsKept.keep([...picked.map((pick) => (pick.kind === "OWN_VIEW" ? pick.text : "")), ...left.map((ref) => typed.get(`own:${ref}`) ?? "")]
+      .filter((text) => text.trim() !== "").map((text) => ({ of: "VIEW" as const, text })));
+    for (const ref of left) typed.set(`own:${ref}`, null);
+    if (picked.length > 0) commitDraft(picked.reduce((draftLeft, pick) => removePick(draftLeft, pick.key), draftRef.current));
+    setPublicRead(next);
+  };
+  const { readAgain: readMapAgain, readTimed } = useReadOwnMapAgain({
+    runId: servedRunId,
+    shown: publicHidden ? null : publicChanges,
+    draw: (runId, changes, timed) => {
+      setPublicGone(null);
+      showPublicRead({ runId, changes });
+      // The timed read runs beside the head's own read of the page.
+      if (!timed) setPublicRound((round) => round + 1);
+    },
+    drawGone: (runId) => {
+      // A debate this map does not show as public has nothing of a page on it, and may still be made public.
+      if (publicRef !== null) setPublicGone({ runId, round: madePublic?.round ?? 0 });
+      showPublicRead(null);
+    },
+    wordsLost: wordsKept.keep,
+    readDigs: () => Promise.all([indexLoop.current?.read(), recordsLoop.current?.read()]),
+    // Asked once first: a read that fails keeps what the map says of the debate's stage.
+    readStage: async (runId) => {
+      await contractClient.readRunVisibility(runId);
+      setStageRound((round) => round + 1);
+    }
+  });
+  // The person's own report hid the debate: what its page added leaves the map as after such a refusal, and the answer is said here.
+  const [reportHid, setReportHid] = useState<string | null>(null);
+  const onReportHidIt = useCallback((): void => {
+    setReportHid(servedRunId);
+    void readMapAgain({ cause: "PUBLIC_DIG_UNDER_REVIEW" }, null);
+  }, [readMapAgain, servedRunId]);
+  // Only a public debate's own first map reads what its page added (a dig's map, and a dig made on someone else's page, read nothing), again
+  // whenever the answer or its main answer changes (a path a dig adds rewrites the main answer).
+  useOwnerPublicChanges(publicStage?.kind === "PUBLIC" && !publicHidden && !isDigMap && served !== null && served.answer.contribution === undefined ? servedRunId : null,
+    `${String(answerVersion)}/${String(served?.answer.main_answer?.current?.version ?? 0)}`, readTimed);
   // Where the person types something that may go public (lib/v4/publicNotes.ts): the debate's own state decides, never the
   // person's plan today (the wave-2 review, 4 Nov: a Free person's private debate never says it will be public).
   const publicNotes = typedPublicNotes({
@@ -1629,6 +1685,7 @@ function V4Debate({
     debateLanguage: served?.language ?? served?.story?.language ?? null,
     // Once this debate is public its digs go public too: they say the page reads a refusal named text by text.
     digsGoPublic: publicStage?.kind === "PUBLIC",
+    onPageChanged: readMapAgain,
     // A dig kept private from the author's map: the author goes to their private copy of the public debate, where it shows.
     onKeptPrivate: () => { if (publicRef !== null) goTo(privateCopyHref(publicRef)); },
     // A new send starts the check again: the notes of the last refusal go, and its picks are the ones a new note is about.
@@ -1640,6 +1697,10 @@ function V4Debate({
     }
   });
   const { waitingDigs, queueDig, undoDig } = digQueue;
+  const briefLeftBehind = useCallback((target: DigTarget, message: string, words: readonly DigTypedWords[]): void => {
+    if (servedRunId === null) return;
+    addRefusedDig({ parentRunId: servedRunId, runIds: aboveRunIds, message, typed: words, dig: { target, mode: sentDigMode, sendsAt: Date.now() } });
+  }, [servedRunId, aboveRunIds, sentDigMode]);
   // V4 start step, Task 79 (dig-f35, r2-22): a dig of the draft's picks on a path debate goes with its path plan (DIG_PICKS) through
   // the shared Undo window, unchanged; the words the person wrote on its rows get the crisis check at the press, as their own
   // views do (V, 2026-09-30). Every other dig is today's.
@@ -2671,7 +2732,9 @@ function V4Debate({
   const digWorking = links.some((link) => !isFinal(statuses.get(link.childRunId))) || below.busy;  // "Copy link" and "Report a problem" on a public debate, for everyone; their place is kept while the visibility read has not answered.
   const acts = runPhase || isDigMap ? null
     : stagePending ? <V4PublicHeadActs publicRef={null} held catalog={catalog} />
-      : publicRef === null ? null : <V4PublicHeadActs publicRef={publicRef} catalog={catalog} />;
+      : publicRef === null ? null : (
+        <PublicReportHidItContext.Provider value={onReportHidIt}><V4PublicHeadActs publicRef={publicRef} catalog={catalog} /></PublicReportHidItContext.Provider>
+      );
   // A dig that keeps a page of its own (lib/v4/digApart.ts) has its own head in place of a debate's: what it was made on, what became of
   // it, and Delete where it is offered. What it found stays below (its short answer, named "What this dig found", then its map with its
   // paths' points and sources); what only a debate of its own has (its report, Make public, public buttons, digging from it) is left out.
@@ -2784,6 +2847,8 @@ function V4Debate({
           />
         ) : null}
         <div className={`mp-arrive${runPhase ? "" : " rise"} m4DebMain`} id="page-content" tabIndex={-1}>
+          {reportHid !== null && reportHid === servedRunId && publicRef === null ? <V4ReportHidIt catalog={catalog} /> : null}
+          <V4WordsKept typed={wordsKept.words} onClose={wordsKept.forget} catalog={catalog} />
           {parent !== null ? (
             <Link className="link sm mp-back m4DebBack" href={levelHref(`/debates/${encodeURIComponent(parent.runId)}`, null)}>
               <I.left />
@@ -2908,6 +2973,8 @@ function V4Debate({
                 searchesWeb={planTier !== "free"}
                 openBrief={openBrief}
                 onBriefOpened={clearOpenBrief}
+                onPageChanged={readMapAgain}
+                onBriefLeftBehind={briefLeftBehind}
                 // dig-d3: other dig buttons stay active while a dig waits; the place being dug says it is starting.
                 digBusy={false}
                 digRest={report.digsRest ? report.restReason : null}

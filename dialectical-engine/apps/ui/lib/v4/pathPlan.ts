@@ -43,6 +43,19 @@ import { cutPathText as cutText, joinedPathWords } from "@debateai/kernel";
  * chip keys never meet, so one key names one thing. A path still being written whose viewpoints change, or that the
  * person rewrites, takes a new key, so the answer for its old viewpoints can never land on it. Pure functions: nothing
  * here fetches, stores or keeps anything.
+ *
+ * Ticking and linking (the list where a tick means "look into this" and every ticked path is its own unless linked):
+ *  - an unticked path waits in `more`; `rows` holds the order on screen, so a path ticked again, or taken out of a link,
+ *    comes back to its own place, and the paths are sent in that order;
+ *  - a linked path remembers the very paths it was made of (`linked.from`), so taking it apart gives those back; linking a
+ *    linked path again adds to the one list, never a link inside a link, because every path in it is taken out by itself;
+ *  - linking asks no AI: the path holds its points' joined words (FALLBACK) until WRITE_JOINED, which only a press or Start
+ *    sends. The AI's words stay in `linked.ai` with the paths they were written for; once those are not the linked paths any
+ *    more they are out of date, and the path itself again holds the joined words, true for the paths it has;
+ *  - the person's own words are the path's words (PERSON). Only their own press puts an AI's words in their place, and a
+ *    writing that fails gives theirs back;
+ *  - a plan another release wrote or changed reads here too (`adopted`): a path combined there shows its points as the paths
+ *    it was made of.
  */
 
 /**
@@ -82,6 +95,24 @@ export type PlanPath = Readonly<{
   tag: "PUT_TOGETHER_BY_US" | "COMBINED_BY_YOU" | "ADDED_BY_YOU" | "ADDED_WHEN_WIDENED" | null;
   /** The person's words stay while the viewpoints changed: the page asks "Rewrite it for me / Keep my wording". */
   askReword: boolean;
+  /** Paths linked into this one, and the words written for them; absent: a path of its own, or one another release combined. */
+  linked?: PlanLinked;
+}>;
+/** Words written for linked paths; `paths`: the keys of the paths they were written for. */
+export type PlanWordsFor = Readonly<{ title: string; question: string; paths: readonly string[] }>;
+export type PlanLinked = Readonly<{
+  /** The paths as they were before they were linked, in the order on screen. */
+  from: readonly PlanPath[];
+  /** The key of the one whose place on the list the linked path holds. */
+  at: string;
+  /** The last words an AI wrote, for "Back to the AI's words"; out of date when `paths` are not the linked paths any more. */
+  ai: (PlanWordsFor & Readonly<{ combineRef: string }>) | null;
+  /** The paths the person's own words (the path's, when PERSON) were written for. */
+  ownFor?: readonly string[];
+  /** The person's own words while an AI writes in their place at their press: a writing that fails gives them back. */
+  own?: PlanWordsFor;
+  /** The paths the last writing failed for. */
+  failedFor?: readonly string[];
 }>;
 export type PathPlanQuestionSwap = Readonly<{ cardId: string; question: string; original: string }>;
 /** One Undo step: what the plan was before the change. "WIDTH" when How wide made it, "CHANGE" for everything else. */
@@ -92,6 +123,8 @@ export type PathPlanSnapshot = Readonly<{
   done: readonly string[];
   questionSwap: PathPlanQuestionSwap | null;
   kind: "WIDTH" | "CHANGE";
+  /** The linked path whose words the person was typing: their next letters there are the same step. */
+  typed?: string;
 }>;
 export type PathPlan = Readonly<{
   paths: readonly PlanPath[];
@@ -114,6 +147,11 @@ export type PathPlan = Readonly<{
   /** Every menu path the plan has seen, so a later revision adds only its new ones. */
   seenPathRefs: readonly string[];
   nextKey: number;
+  /**
+   * The keys of the list's rows in their order on screen, ticked or not, linked or not; absent: the paths, then more. A key
+   * whose path is gone stays, so Undo puts the path back in its place.
+   */
+  rows?: readonly string[];
 }>;
 /** MOVE_SELECTED stays in the model; no row sends it (Task 72). MOVE_CHIP's toPathKey is a path key, or "NEW". */
 export type PathPlanAction =
@@ -121,7 +159,8 @@ export type PathPlanAction =
   | { type: "CLEAR_SELECTION" }
   | { type: "COMBINE_SELECTED" }
   | { type: "COMBINE_WRITTEN"; key: string; title: string; question: string; combineRef: string }
-  | { type: "COMBINE_FAILED"; key: string }
+  /** `quiet`: the writing was stopped (a page that came back), which is no failure to tell. */
+  | { type: "COMBINE_FAILED"; key: string; quiet?: true }
   | { type: "SPLIT"; key: string }
   | { type: "MOVE"; key: string; to: number }
   | { type: "MOVE_CHIP"; chipKey: string; toPathKey: string }
@@ -136,7 +175,27 @@ export type PathPlanAction =
   | { type: "MAKE_MY_QUESTION"; cardId: string; originalQuestion: string }
   | { type: "APPLY_SUGGESTION" | "DISMISS_SUGGESTION"; suggestionId: string }
   | { type: "SET_WIDTH"; width: number }
-  | { type: "UNDO" };
+  | { type: "UNDO" }
+  | PathLinkAction;
+/**
+ * The ticked list's changes. `key` names a row: a path's own key, or a linked path's; UNTICK and TAKE_OUT also take the key of
+ * a path inside a linked one. `max`: the most paths the person's plan allows.
+ */
+export type PathLinkAction =
+  | { type: "TICK"; key: string; max: number }
+  | { type: "UNTICK"; key: string }
+  | { type: "TICK_FIRST"; count: number }
+  | { type: "UNTICK_ALL" }
+  | { type: "LINK"; key: string; withKey: string }
+  | { type: "TAKE_OUT"; key: string }
+  | { type: "TAKE_APART"; key: string }
+  /** `atStart`: Start asks for it, so it is no Undo step and never touches the person's own words. */
+  | { type: "WRITE_JOINED"; key: string; atStart?: true }
+  | { type: "JOINED_WORDS_KNOWN"; key: string; title: string; question: string; combineRef: string }
+  | { type: "SET_JOINED_WORDS"; key: string; title: string; question: string }
+  | { type: "BACK_TO_AI_WORDS" | "KEEP_JOINED_WORDS" | "WRITE_MYSELF"; key: string }
+  | { type: "ADD_OWN_PATH"; text: string; max: number }
+  | { type: "REMOVE_OWN_PATH"; key: string };
 /** VIEWPOINTS_FULL: the one technical bound; OWN_WORDS_FULL: a fifth of the person's own words or a dig's picks in a path. */
 export type PathPlanRefusal = "VIEWPOINTS_FULL" | "OWN_WORDS_FULL" | "PATHS_FULL" | "EMPTY" | "TOO_LONG" | "LAST_PATH";
 /** The plan after an action; `folded`: path keys folded into "+ N more", bottom first; `added`: path keys widening added. */
@@ -221,7 +280,7 @@ export type PathPlanCarried = Readonly<{ plan: PathPlan; leftOut: number }>;
  *    count bounds "+ N more" (it is never sent at Start), so room never leaves one out;
  *  - the new menu's paths fill what is left of the list; one asking the words of a carried path on the list goes to "+ N more"
  *    beside the others (the person's own path stays chosen; a menu path off the list is never sent).
- * What names the old menu's paths (picks, combines, the selection, suggestions applied, Undo) cannot carry and goes. New keys
+ * What names the old menu's paths (picks, combines, links, the selection, suggestions applied, Undo) cannot carry and goes. New keys
  * from the plan's own counter, so no key of the old plan is met again.
  */
 export function pathPlanWithOwnFrom(fresh: PathPlan, old: PathPlan): PathPlanCarried {
@@ -231,7 +290,11 @@ export function pathPlanWithOwnFrom(fresh: PathPlan, old: PathPlan): PathPlanCar
   const sent = new Set<string>();
   let leftOut = 0;
   const ownOf = (question: string): PlanViewpoint => ({ key: keys.own(), source: { kind: "OWN" }, title: null, question, angleId: null });
-  const carried = (path: PlanPath): PlanPath | null => {
+  const carried = (listed: PlanPath): PlanPath | null => {
+    const seen = adopted(listed);
+    // Linked paths whose words an AI is writing over the person's own: theirs are what they typed.
+    const theirs = seen.wording === "WRITING" ? seen.linked?.own : undefined;
+    const path: PlanPath = theirs === undefined ? seen : { ...seen, title: theirs.title, question: theirs.question, wording: "PERSON" };
     const typed = path.viewpoints.filter((viewpoint) => viewpoint.source.kind === "OWN");
     const rewritten = path.wording === "PERSON";
     if (typed.length === 0 && !rewritten) return null;
@@ -373,9 +436,10 @@ function memberOf(viewpoint: PlanViewpoint): StartPathMember {
   }
 }
 
-/** What Start sends: each path's words and members, in the person's order, with its combine reference when it has one. */
+/** What Start sends: each path's words as the list shows them, and its members, in the order on screen, with its combine reference when it has one. */
 export function pathPlanToStartPaths(plan: PathPlan): readonly StartPathChoice[] {
-  return plan.paths.map((path) => {
+  const paths = plan.paths.map(adopted);
+  return (isTexts(plan.rows) ? inOrder(paths, rowOrder(plan)) : paths).map((path) => {
     const choice: StartPathChoice = { title: path.title, question: path.question, members: path.viewpoints.map(memberOf) };
     return path.combineRef === null ? choice : { ...choice, combine_ref: path.combineRef };
   });
@@ -935,6 +999,544 @@ export function pathPlanSuggestions(plan: PathPlan): readonly StartSuggestion[] 
   return shown;
 }
 
+const sameKeys = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((key) => b.includes(key));
+const keysOf = (paths: readonly PlanPath[]): readonly string[] => paths.map((path) => path.key);
+/** What makes two points the same one, whatever path holds them: the menu's viewpoint, the pick, or the person's words. */
+function pointKey(point: PlanViewpoint): string {
+  switch (point.source.kind) {
+    case "MENU": return `v:${point.source.viewpointId}`;
+    case "PICK": return `p:${point.key}`;
+    case "OWN": return `o:${point.question.trim()}`;
+  }
+}
+
+/**
+ * What a path brings into a link: its viewpoints; or, when the person rewrote it, their question as their own words, so the AI
+ * that joins the paths reads what the person wrote and not what they replaced.
+ */
+function pointsOf(path: PlanPath): readonly PlanViewpoint[] {
+  const only = path.viewpoints.length === 1 ? path.viewpoints[0]! : null;
+  if (path.wording !== "PERSON" || (only !== null && path.question === cutText(only.question, PATH_PLAN_LIMITS.questionMaxChars))) return path.viewpoints;
+  return [ownViewpoint(`w-${path.key}`, path.question)];
+}
+
+/** Points, each once: the server refuses a point sent twice. */
+function eachOnce(points: readonly PlanViewpoint[]): readonly PlanViewpoint[] {
+  const held = new Set<string>();
+  return points.filter((point) => {
+    const key = pointKey(point);
+    return held.has(key) ? false : held.add(key) !== undefined;
+  });
+}
+const linkedPoints = (from: readonly PlanPath[]): readonly PlanViewpoint[] => eachOnce(from.flatMap(pointsOf));
+/** Two of these paths ask the very same: there is nothing to join in them, and an AI needs two different points to write from. */
+const holdTwins = (from: readonly PlanPath[]): boolean => {
+  const keys = from.map((path) => eachOnce(pointsOf(path)).map(pointKey));
+  return keys.some((one, at) => keys.slice(at + 1).some((other) => sameKeys(one, other)));
+};
+
+type LinkedWords = Readonly<{ own: PlanWordsFor | null; ai: PlanLinked["ai"] }>;
+const NO_WORDS: LinkedWords = Object.freeze({ own: null, ai: null });
+
+/**
+ * `path` as these linked paths under these words: the person's, else the AI's while they were written for exactly these paths,
+ * else the points' joined words. `at`: the path whose place it holds (the first one's, when that one is not here any more).
+ */
+function linkedPath(path: PlanPath, from: readonly PlanPath[], at: string, words: LinkedWords, failed = false, points = linkedPoints(from)): PlanPath {
+  const paths = keysOf(from);
+  const { own, ai } = words;
+  const linked: PlanLinked = {
+    from, at: paths.includes(at) ? at : paths[0]!, ai, ...(own === null ? {} : { ownFor: own.paths }), ...(failed ? { failedFor: paths } : {})
+  };
+  const made: PlanPath = { ...joined(path, points), menuPathRef: null, isNew: false, wording: "FALLBACK", linked };
+  if (own !== null) return { ...made, title: own.title, question: own.question, wording: "PERSON", askReword: !sameKeys(own.paths, paths) };
+  return ai !== null && sameKeys(ai.paths, paths)
+    ? { ...made, title: ai.title, question: ai.question, wording: "COMBINED", combineRef: ai.combineRef } : made;
+}
+
+/** The words of a linked path: the person's (also while an AI writes in their place) and the AI's. */
+function linkedWords(path: PlanPath): LinkedWords {
+  if (path.linked === undefined) return NO_WORDS;
+  const own = path.wording === "PERSON" ? { title: path.title, question: path.question, paths: path.linked.ownFor ?? [] }
+    : path.wording === "COMBINED" ? null : path.linked.own ?? null;
+  return { own, ai: path.linked.ai };
+}
+
+const isText = (value: unknown): value is string => typeof value === "string";
+const isTexts = (value: unknown): value is readonly string[] => Array.isArray(value) && value.every(isText);
+const isWordsFor = (value: Partial<PlanWordsFor> | null | undefined): boolean =>
+  value !== null && value !== undefined && isText(value.title) && isText(value.question) && isTexts(value.paths);
+
+/** The `linked` member a kept plan carries, where it has its shape: a kept plan's insides are never checked elsewhere. */
+function heldLink(path: PlanPath): PlanLinked | null {
+  const held = path.linked;
+  if (held === undefined || held === null || !Array.isArray(held.from) || !isText(held.at)) return null;
+  if (!held.from.every((one) => isText(one?.key) && isText(one.title) && isText(one.question) && Array.isArray(one.viewpoints))) return null;
+  return {
+    from: held.from, at: held.at, ai: isWordsFor(held.ai) && isText(held.ai?.combineRef) ? held.ai : null,
+    ...(isTexts(held.ownFor) ? { ownFor: held.ownFor } : {}), ...(isWordsFor(held.own) ? { own: held.own! } : {}),
+    ...(isTexts(held.failedFor) ? { failedFor: held.failedFor } : {})
+  };
+}
+
+/**
+ * The paths a path was made of: those it remembers while they still are its points. A path combined by a release that knew no
+ * linking, or whose points such a release changed, gives each point it does not remember a path for as a path of its own. Null:
+ * not a linked path (one viewpoint, or one the menu's AIs put together).
+ */
+function originalsOf(path: PlanPath, held: PlanLinked | null): readonly PlanPath[] | null {
+  const each = eachOnce(path.viewpoints);
+  const points = each.map(pointKey);
+  if (held !== null && held.from.length > 1 && sameKeys(linkedPoints(held.from).map(pointKey), points)) return held.from;
+  if (points.length < 2 || (path.tag !== "COMBINED_BY_YOU" && path.menuPathRef !== null && !path.askReword)) return null;
+  const whole = (held?.from ?? []).filter((one) => pointsOf(one).every((point) => points.includes(pointKey(point))));
+  const covered = new Set(linkedPoints(whole).map(pointKey));
+  const alone = each.filter((point) => !covered.has(pointKey(point))).map((point) => inOwnWords(madePath(`s-${point.key}`), point));
+  const from = [...whole, ...alone];
+  return from.length < 2 ? null : from;
+}
+
+/**
+ * A path as this file's linked paths are, whatever release wrote it: with the paths it was made of and what their words were
+ * written for, or with no `linked` at all. The wording of the path itself is believed over what `linked` says, because an older
+ * release changes the one and carries the other along unread; but the person's words held in `linked` while an AI wrote in their
+ * place are theirs again once it stopped. This alone decides the words a path has now: the list, the count of those still to be
+ * written, the person's own words and what Start sends all read a path through it, so what is sent is what is shown.
+ */
+function adopted(path: PlanPath): PlanPath {
+  const held = heldLink(path);
+  const from = originalsOf(path, held);
+  if (from === null) {
+    if (path.linked === undefined) return path;
+    const { linked: _linked, ...alone } = path;
+    return alone;
+  }
+  const paths = keysOf(from);
+  const at = held?.at ?? paths[0]!;
+  const ai = path.wording === "COMBINED" && path.combineRef !== null
+    ? { title: path.title, question: path.question, combineRef: path.combineRef, paths } : held?.ai ?? null;
+  if (path.wording === "WRITING") return { ...path, linked: { from, at, ai, ...(held?.own === undefined ? {} : { own: held.own }) } };
+  const own = path.wording === "PERSON"
+    ? { title: path.title, question: path.question, paths: !path.askReword ? paths : held?.ownFor !== undefined && !sameKeys(held.ownFor, paths) ? held.ownFor : [] }
+    : path.wording === "COMBINED" ? null : held?.own ?? null;
+  const failed = held?.failedFor !== undefined && sameKeys(held.failedFor, paths);
+  return linkedPath(path, from, at, { own, ai }, failed, eachOnce(path.viewpoints));
+}
+
+/** The keys of the rows in their order on screen: the plan's own, with each path it does not name yet beside its linked ones, or last. */
+function rowOrder(plan: PathPlan): readonly string[] {
+  const order: string[] = isTexts(plan.rows) ? [...plan.rows] : [];
+  const put = (key: string, after: string | undefined): void => {
+    if (order.includes(key)) return;
+    const at = after === undefined ? -1 : order.indexOf(after);
+    if (at < 0) order.push(key);
+    else order.splice(at + 1, 0, key);
+  };
+  const known = (path: PlanPath): string | undefined => path.linked?.from.find((one) => order.includes(one.key))?.key;
+  for (const path of plan.paths.map(adopted)) {
+    if (path.linked === undefined) put(path.key, undefined);
+    let before = known(path);
+    for (const one of path.linked?.from ?? []) {
+      put(one.key, before);
+      before = one.key;
+    }
+  }
+  for (const path of plan.more) put(path.key, known(adopted(path)));
+  return order;
+}
+
+/** The row a path stands at: its own, or for a linked path the one whose place it holds. */
+const standsAt = (path: PlanPath, order: readonly string[]): number =>
+  order.indexOf(path.linked === undefined || order.includes(path.key) ? path.key : path.linked.at);
+const inOrder = (paths: readonly PlanPath[], order: readonly string[]): readonly PlanPath[] =>
+  [...paths].sort((a, b) => standsAt(a, order) - standsAt(b, order));
+
+/** How wide's offered widths, for a plan whose room is not asked. */
+const WIDTHS = Object.freeze([3, 5, 7]);
+/** The width Start sends for so many ticked paths: the smallest one offered that holds them, else the widest. */
+export function pathPlanWidthFor(count: number, offered: readonly number[] = WIDTHS): number {
+  const widths = [...offered].sort((a, b) => a - b);
+  return widths.find((width) => width >= count) ?? widths.at(-1) ?? PATH_PLAN_LIMITS.pathsMax;
+}
+
+/**
+ * The ticked list after a change, as one Undo step: the paths and more in the order on screen, and a width that holds them (so
+ * a release that goes by the width starts the same paths). A kept plan holds at most `storedPathsMax` ticked paths and is not
+ * kept at all with more, so past that, those `loose` (just taken out of a link) wait unticked in their places, the last first.
+ */
+function relisted(plan: PathPlan, paths: readonly PlanPath[], more: readonly PlanPath[], also: Partial<PathPlan> = {}, loose: readonly string[] = []): PathPlanResult {
+  const order = rowOrder({ ...plan, rows: rowOrder(plan), paths, more });
+  const listed = inOrder(paths, order);
+  const over = Math.max(0, listed.length - START_STEP_LIMITS.storedPathsMax);
+  const waiting = over === 0 ? [] : listed.filter((path) => loose.includes(path.key)).slice(-over);
+  const ticked = listed.filter((path) => !waiting.includes(path));
+  return unchanged(stepped(plan, "CHANGE", {
+    ...also, paths: ticked, more: inOrder([...more, ...waiting], order), rows: order,
+    width: cappedWidth(pathPlanWidthFor(ticked.length), plan.freePlan), selected: selectedIn(plan.selected, ticked)
+  }));
+}
+
+/** Tick a path waiting in more: it is looked into. PATHS_FULL when the person's plan allows no more. */
+function tick(plan: PathPlan, key: string, max: number): PathPlanResult {
+  const path = plan.more.find((one) => one.key === key);
+  if (path === undefined) return unchanged(plan);
+  if (plan.paths.length >= max) return refused(plan, "PATHS_FULL");
+  return relisted(plan, [...plan.paths, path], plan.more.filter((one) => one !== path));
+}
+
+/** The linked path on the list that holds the path `key`, as `adopted` gives it. */
+function linkHolding(plan: PathPlan, key: string): Readonly<{ path: PlanPath; link: PlanLinked; one: PlanPath }> | null {
+  for (const listed of plan.paths) {
+    const path = adopted(listed);
+    const one = path.linked?.from.find((part) => part.key === key);
+    if (path.linked !== undefined && one !== undefined) return { path, link: path.linked, one };
+  }
+  return null;
+}
+
+/**
+ * The words these paths had when they were last linked, from the Undo steps: linking the same paths again shows them again, the
+ * person's changes included, with nothing asked.
+ */
+function wordsBefore(plan: PathPlan, paths: readonly string[]): LinkedWords | null {
+  for (const step of [...plan.undo].reverse()) {
+    for (const path of step.paths.map(adopted)) {
+      if (path.linked === undefined || !sameKeys(keysOf(path.linked.from), paths)) continue;
+      const words = linkedWords(path);
+      if (words.own !== null || (words.ai !== null && sameKeys(words.ai.paths, paths))) return words;
+    }
+  }
+  return null;
+}
+
+/**
+ * A linked path now made of `from`: one path left is that path as it was; more take the words rule of `linkedPath`, with the
+ * words these same paths had before when the person has none of their own here. A path still being written takes a new key, so
+ * the answer for the paths it had cannot land on it.
+ */
+function relinked(plan: PathPlan, path: PlanPath, from: readonly PlanPath[], at: string, words: LinkedWords, keys: KeyCounter): PlanPath {
+  if (from.length === 1) return from[0]!;
+  const paths = keysOf(from);
+  const kept = path.wording === "WRITING" ? { ...path, key: keys.next() } : path;
+  const inDate = words.own !== null || (words.ai !== null && sameKeys(words.ai.paths, paths));
+  return linkedPath(kept, from, at, inDate ? words : wordsBefore(plan, paths) ?? words);
+}
+
+/** One path taken out of the linked path that holds it: the list with what is left of the link in its place. */
+function withoutOne(plan: PathPlan, held: NonNullable<ReturnType<typeof linkHolding>>, keys: KeyCounter): readonly PlanPath[] {
+  const left = relinked(plan, held.path, held.link.from.filter((one) => one !== held.one), held.link.at, linkedWords(held.path), keys);
+  return plan.paths.map((path) => path.key === held.path.key ? left : path);
+}
+
+/**
+ * Untick: a path (also one inside a linked path, which keeps the others) waits in more and keeps its row; a linked path named
+ * by its own key is taken apart, all of it unticked.
+ */
+function untick(plan: PathPlan, key: string): PathPlanResult {
+  const held = linkHolding(plan, key);
+  if (held !== null) {
+    const keys = keyCounter(plan.nextKey);
+    const paths = withoutOne(plan, held, keys);
+    return relisted(plan, paths, [...plan.more, intoMore(held.one)], { nextKey: keys.value });
+  }
+  const path = plan.paths.find((one) => one.key === key);
+  if (path === undefined) return unchanged(plan);
+  const leaving = (adopted(path).linked?.from ?? [path]).map(intoMore);
+  return relisted(plan, plan.paths.filter((one) => one !== path), [...plan.more, ...leaving]);
+}
+
+/** Tick the first `count` rows and no others: a linked path whose paths are all among them stays; any other is taken apart. */
+function tickFirst(plan: PathPlan, count: number): PathPlanResult {
+  if (!Number.isSafeInteger(count) || count < 1 || count > PATH_PLAN_LIMITS.pathsMax) return unchanged(plan);
+  const rows = new Map([...plan.paths.map(adopted), ...plan.more].flatMap((path) => plan.more.includes(path) ? [path] : path.linked?.from ?? [path])
+    .map((path) => [path.key, path] as const));
+  const first = new Set(rowOrder(plan).filter((key) => rows.has(key)).slice(0, count));
+  const whole = plan.paths.filter((path) => adopted(path).linked?.from.every((one) => first.has(one.key)) === true);
+  const inWhole = new Set(whole.flatMap((path) => keysOf(adopted(path).linked!.from)));
+  const alone = [...rows.values()].filter((path) => !inWhole.has(path.key));
+  const paths = [...whole, ...alone.filter((path) => first.has(path.key))];
+  if (sameKeys(keysOf(paths), keysOf(plan.paths))) return unchanged(plan);
+  return relisted(plan, paths, alone.filter((path) => !first.has(path.key)).map(intoMore));
+}
+
+/** Untick every path; linked ones are taken apart. */
+function untickAll(plan: PathPlan): PathPlanResult {
+  if (plan.paths.length === 0) return unchanged(plan);
+  return relisted(plan, [], [...plan.more, ...plan.paths.flatMap((path) => adopted(path).linked?.from ?? [path]).map(intoMore)]);
+}
+
+/** Texts one under the other or side by side, each once, the blank ones left out. */
+const together = (texts: readonly string[], between: string): string => [...new Set(texts.filter((text) => text.trim() !== ""))].join(between);
+
+/**
+ * The words of two links put into one, the second row's first: the person's go before an AI's, and when both hold the person's
+ * they are both there, titles side by side and questions one under the other (a title there is no room for goes above its
+ * question), so linking never hides what the person wrote. Null: together they are longer than a path's words may be.
+ */
+function wordsOfBoth(second: LinkedWords, first: LinkedWords): LinkedWords | null {
+  if (second.own === null || first.own === null) return second.own !== null || (first.own === null && first.ai === null) ? second : first;
+  const [its, others] = [second.own, first.own];
+  const side = together([its.title, others.title], " + ");
+  const fits = side.length <= PATH_PLAN_LIMITS.titleMaxChars;
+  const own = {
+    title: fits ? side : its.title, question: together([its.question, ...(fits ? [] : [others.title]), others.question], "\n"),
+    paths: [...new Set([...its.paths, ...others.paths])]
+  };
+  return own.question.length > PATH_PLAN_LIMITS.questionMaxChars ? null : { own, ai: second.ai ?? first.ai };
+}
+
+/** The row a key names, on the list or waiting, as `adopted` gives it. */
+const rowNamed = (plan: PathPlan, key: string): PlanPath | undefined => [...plan.paths, ...plan.more].map(adopted).find((path) => path.key === key);
+
+/** Whether these two rows can be linked: two rows, one of them ticked, that do not ask the very same. */
+export function pathPlanCanLink(plan: PathPlan, key: string, withKey: string): boolean {
+  const [first, second] = [rowNamed(plan, key), rowNamed(plan, withKey)];
+  return first !== undefined && second !== undefined && key !== withKey && (onList(plan, key) || onList(plan, withKey))
+    && !holdTwins([first, second].flatMap((path) => path.linked?.from ?? [path]));
+}
+
+/**
+ * Link two rows into one path, asking nothing: every path of both, in the order on screen, ticked (a waiting one is ticked by
+ * it; one of the two must be on the list, so linking never adds a path). It stands where the row pressed second stands, or
+ * where a linked path of the two already does. The words of both links: wordsOfBoth. Two paths that ask the very same are not
+ * linked. More of the person's own words and picks than a path holds is refused, and so are words of theirs too long together.
+ */
+function link(plan: PathPlan, key: string, withKey: string): PathPlanResult {
+  const [first, second] = [rowNamed(plan, key), rowNamed(plan, withKey)];
+  if (first === undefined || second === undefined || !pathPlanCanLink(plan, key, withKey)) return unchanged(plan);
+  const order = rowOrder(plan);
+  const from = inOrder([first, second].flatMap((path) => path.linked?.from ?? [path]), order);
+  const full = pathFullRefusal(linkedPoints(from));
+  if (full !== null) return refused(plan, full);
+  const words = wordsOfBoth(linkedWords(second), linkedWords(first));
+  if (words === null) return refused(plan, "TOO_LONG");
+  const keys = keyCounter(plan.nextKey);
+  const base = second.linked !== undefined ? second : first.linked !== undefined ? first : madePath(keys.next());
+  const made = relinked(plan, base, from, base.linked?.at ?? second.key, words, keys);
+  const rest = (path: PlanPath): boolean => path.key !== key && path.key !== withKey;
+  return relisted(plan, [...plan.paths.filter(rest), made], plan.more.filter(rest), { nextKey: keys.value });
+}
+
+/** Take out: a path inside a linked one is its own ticked path again, as it was, in its place; two linked paths are taken apart. */
+function takeOut(plan: PathPlan, key: string): PathPlanResult {
+  const held = linkHolding(plan, key);
+  if (held === null) return unchanged(plan);
+  const keys = keyCounter(plan.nextKey);
+  const paths = withoutOne(plan, held, keys);
+  return relisted(plan, [...paths, held.one], plan.more, { nextKey: keys.value }, [held.one.key]);
+}
+
+/** Take apart: the very paths that were linked, each ticked and in its own place again. */
+function takeApart(plan: PathPlan, key: string): PathPlanResult {
+  const path = plan.paths.find((one) => one.key === key);
+  const from = path === undefined ? undefined : adopted(path).linked?.from;
+  if (from === undefined) return unchanged(plan);
+  return relisted(plan, [...plan.paths.filter((one) => one !== path), ...from], plan.more, {}, keysOf(from));
+}
+
+/** The plan with the linked path `key` changed by `next` (null: no change), as one Undo step; `typed`: letters of one typing are one step. */
+function withLinked(plan: PathPlan, key: string, next: (path: PlanPath, link: PlanLinked) => PlanPath | null, typed = false): PathPlanResult {
+  const at = plan.paths.findIndex((path) => path.key === key);
+  const path = at < 0 ? undefined : adopted(plan.paths[at]!);
+  const changed = path?.linked === undefined ? null : next(path, path.linked);
+  if (changed === null) return unchanged(plan);
+  const paths = plan.paths.map((one, place) => place === at ? changed : one);
+  if (typed && plan.undo.at(-1)?.typed === key) return unchanged({ ...plan, paths });
+  const after = stepped(plan, "CHANGE", { paths, rows: rowOrder(plan) });
+  return unchanged(!typed ? after : { ...after, undo: after.undo.map((step, place) => place === after.undo.length - 1 ? { ...step, typed: key } : step) });
+}
+
+/**
+ * "Write the joined path", "Try again", "Write it again": an AI is asked for one path from the linked ones, and until it answers
+ * the path holds their joined words. The person's own words are given up only for their own press, only once they are out of
+ * date, and are held meanwhile; Start never asks for a path in the person's words.
+ */
+function writeJoined(plan: PathPlan, key: string, atStart: boolean): PathPlanResult {
+  const result = withLinked(plan, key, (path, held) => {
+    if (path.wording !== "FALLBACK" && (path.wording !== "PERSON" || !path.askReword || atStart)) return null;
+    const { own, ai } = linkedWords(path);
+    return { ...joined(path, path.viewpoints), linked: { from: held.from, at: held.at, ai, ...(own === null ? {} : { own }) } };
+  });
+  return !atStart || result.plan === plan ? result : unchanged({ ...result.plan, undo: plan.undo });
+}
+
+/** An AI's words landed on a linked path being written for the paths it has now; null for a path that is not linked. */
+function linkedWritten(path: PlanPath, words: Readonly<{ title: string; question: string; combineRef: string }>): PlanPath | null {
+  const held = path.linked === undefined ? undefined : adopted(path).linked;
+  if (held === undefined) return null;
+  const ai = { title: words.title, question: words.question, combineRef: words.combineRef, paths: keysOf(held.from) };
+  return linkedPath(path, held.from, held.at, { own: null, ai });
+}
+
+/** No words came for a linked path being written: the person's own are back, or its joined words stay; null for a path that is not linked. */
+function linkedNotWritten(path: PlanPath, quiet: boolean): PlanPath | null {
+  const held = path.linked === undefined ? undefined : adopted(path).linked;
+  if (held === undefined) return null;
+  return linkedPath(path, held.from, held.at, { own: held.own ?? null, ai: held.ai }, !quiet);
+}
+
+/** An AI's words the page already has for exactly these paths, on a linked path with none: nothing is asked, and it is no Undo step. */
+function joinedWordsKnown(plan: PathPlan, words: Readonly<{ key: string; title: string; question: string; combineRef: string }>): PathPlanResult {
+  const result = withLinked(plan, words.key, (path) => path.wording === "FALLBACK" ? linkedWritten(path, words) : null);
+  return result.plan === plan ? result : unchanged({ ...result.plan, undo: plan.undo });
+}
+
+/** The words a linked path shows: the person's, else the AI's (also out of date); null while there are none. */
+function shownWords(path: PlanPath): PlanWordsFor | null {
+  const { own, ai } = linkedWords(path);
+  return path.wording === "WRITING" ? null : own ?? ai;
+}
+
+/**
+ * The person types in the joined path's boxes: from the first letter the words are theirs, written for the paths the words they
+ * changed were written for. An empty box is kept as typed (Start asks for words: pathPlanEmptyJoined); the AI's very words typed
+ * back are the AI's again.
+ */
+function setJoinedWords(plan: PathPlan, key: string, title: string, question: string): PathPlanResult {
+  const words = { title: title.replace(/\s*[\r\n]+\s*/gu, " "), question };
+  if (words.title.length > PATH_PLAN_LIMITS.titleMaxChars || words.question.length > PATH_PLAN_LIMITS.questionMaxChars) return refused(plan, "TOO_LONG");
+  return withLinked(plan, key, (path, held) => {
+    const shown = shownWords(path);
+    if (shown === null || (shown.title === words.title && shown.question === words.question)) return null;
+    const theAis = held.ai !== null && held.ai.title === words.title && held.ai.question === words.question;
+    return linkedPath(path, held.from, held.at, { own: theAis ? null : { ...words, paths: shown.paths }, ai: held.ai });
+  }, true);
+}
+
+/** "Back to the AI's words": the person's go, at their own press. */
+function backToAiWords(plan: PathPlan, key: string): PathPlanResult {
+  return withLinked(plan, key, (path, held) => path.wording !== "PERSON" || held.ai === null ? null
+    : linkedPath(path, held.from, held.at, { own: null, ai: held.ai }));
+}
+
+/** "Keep these words": the words shown, though out of date, stay as the person's, now for the paths linked. */
+function keepJoinedWords(plan: PathPlan, key: string): PathPlanResult {
+  return withLinked(plan, key, (path, held) => {
+    const shown = shownWords(path);
+    const paths = keysOf(held.from);
+    if (shown === null || sameKeys(shown.paths, paths)) return null;
+    return linkedPath(path, held.from, held.at, { own: { title: shown.title, question: shown.question, paths }, ai: held.ai });
+  });
+}
+
+/** "Write it myself": the person's words, starting from the linked paths' own. */
+function writeMyself(plan: PathPlan, key: string): PathPlanResult {
+  return withLinked(plan, key, (path, held) => path.wording !== "FALLBACK" ? null
+    : linkedPath(path, held.from, held.at, { own: { title: path.title, question: path.question, paths: keysOf(held.from) }, ai: held.ai }));
+}
+
+/** Whether a path on the ticked list, linked or not, already has these words as its title or its question, whatever the letters' case and the spaces. */
+export function pathPlanHasWords(plan: PathPlan, words: string): boolean {
+  const plain = (text: string): string => text.trim().replace(/\s+/gu, " ").toLowerCase();
+  return [...plan.paths, ...plan.more].flatMap((path) => adopted(path).linked?.from ?? [path])
+    .some((path) => [path.title, path.question].some((text) => plain(text) === plain(words)));
+}
+
+/**
+ * The person's own path as the last row, ticked when their plan has room; without room it is still added, unticked, and the
+ * answer is both the new plan and PATHS_FULL, so the page says why it is not ticked. Words a path already has add nothing.
+ */
+function addOwnPath(plan: PathPlan, text: string, max: number): PathPlanResult {
+  const words = text.trim();
+  const refusal = ownWordsRefusal(words);
+  if (refusal !== null) return refused(plan, refusal);
+  if (pathPlanHasWords(plan, words)) return unchanged(plan);
+  const keys = keyCounter(plan.nextKey);
+  const own = ownViewpoint(keys.own(), words);
+  const path = inOwnWords(madePath(keys.next()), own);
+  const room = plan.paths.length < max;
+  const also = { nextKey: keys.value };
+  return room ? relisted(plan, [...plan.paths, path], plan.more, also) : { ...relisted(plan, plan.paths, [...plan.more, path], also), refusal: "PATHS_FULL" };
+}
+
+const isOwnOnly = (path: PlanPath): boolean => path.viewpoints.length > 0 && path.viewpoints.every((viewpoint) => viewpoint.source.kind === "OWN");
+
+/** Remove a path the person added (never one of the AIs'): its row goes. */
+function removeOwnPath(plan: PathPlan, key: string): PathPlanResult {
+  const path = [...plan.paths, ...plan.more].find((one) => one.key === key);
+  if (path === undefined || !isOwnOnly(path) || adopted(path).linked !== undefined) return unchanged(plan);
+  return relisted(plan, plan.paths.filter((one) => one !== path), plan.more.filter((one) => one !== path));
+}
+
+/** What changed since the shown words were written: one path linked, one taken out, or anything else. */
+export type JoinedPathChange = Readonly<{ kind: "LINKED" | "TAKEN_OUT"; title: string } | { kind: "OTHER" }>;
+/** Where a linked path's words stand. `failed`: the last writing in place of the person's words failed, and theirs are back. */
+export type JoinedPathWords = Readonly<
+  | { state: "NONE" | "WRITING" | "FAILED" }
+  | { state: "WRITTEN"; by: "AI" | "PERSON"; title: string; question: string; changed: JoinedPathChange | null; hasAiWords: boolean; failed: boolean }
+>;
+/** One row of the ticked list. `n`: the path's number among the ticked ones; `from`: the paths a linked path was made of. */
+export type PathPlanRow =
+  | Readonly<{ kind: "PATH"; key: string; path: PlanPath; n: number | null; own: boolean }>
+  | Readonly<{ kind: "LINKED"; key: string; path: PlanPath; n: number; from: readonly PlanPath[]; words: JoinedPathWords }>;
+
+function changedSince(plan: PathPlan, from: readonly PlanPath[], paths: readonly string[]): JoinedPathChange | null {
+  if (sameKeys(keysOf(from), paths)) return null;
+  const linkedAfter = from.filter((path) => !paths.includes(path.key));
+  const takenOut = paths.filter((key) => !from.some((path) => path.key === key));
+  if (linkedAfter.length === 1 && takenOut.length === 0) return { kind: "LINKED", title: linkedAfter[0]!.title };
+  const gone = takenOut.length !== 1 || linkedAfter.length > 0 ? undefined
+    : [...plan.paths.map(adopted).flatMap((path) => path.linked?.from ?? [path]), ...plan.more].find((path) => path.key === takenOut[0]);
+  return gone === undefined ? { kind: "OTHER" } : { kind: "TAKEN_OUT", title: gone.title };
+}
+
+function wordsOfLinked(plan: PathPlan, path: PlanPath, held: PlanLinked): JoinedPathWords {
+  if (path.wording === "WRITING") return { state: "WRITING" };
+  const failed = held.failedFor !== undefined;
+  const shown = shownWords(path);
+  if (path.wording === "FALLBACK" && (failed || shown === null)) return { state: failed ? "FAILED" : "NONE" };
+  return {
+    state: "WRITTEN", by: path.wording === "PERSON" ? "PERSON" : "AI", title: shown!.title, question: shown!.question,
+    changed: changedSince(plan, held.from, shown!.paths), hasAiWords: held.ai !== null, failed
+  };
+}
+
+/** The rows of the ticked list in their order on screen, the ticked ones numbered as they are sent. */
+export function pathPlanRows(plan: PathPlan): readonly PathPlanRow[] {
+  const order = rowOrder(plan);
+  const ticked = new Set(plan.paths.map((path) => path.key));
+  let n = 0;
+  // A path combined by an older release and taken off the list there waits as one row, under the words it has.
+  return inOrder([...plan.paths, ...plan.more].map(adopted), order).map((path): PathPlanRow => {
+    const on = ticked.has(path.key);
+    if (on) n += 1;
+    return on && path.linked !== undefined
+      ? { kind: "LINKED", key: path.key, path, n, from: path.linked.from, words: wordsOfLinked(plan, path, path.linked) }
+      : { kind: "PATH", key: path.key, path, n: on ? n : null, own: isOwnOnly(path) };
+  });
+}
+
+/** The linked paths Start asks an AI to write: never written, failed, or in the AI's words for other paths. Never the person's words. */
+export function pathPlanToWrite(plan: PathPlan): readonly PlanPath[] {
+  return plan.paths.map(adopted).filter((path) => path.linked !== undefined && path.wording === "FALLBACK");
+}
+
+/** The first joined path the person left without a title or a question: Start waits for words there. */
+export function pathPlanEmptyJoined(plan: PathPlan): Readonly<{ key: string; field: "TITLE" | "QUESTION" }> | null {
+  for (const path of plan.paths.map(adopted)) {
+    if (path.wording !== "PERSON" || path.linked === undefined) continue;
+    if (path.title.trim() === "") return { key: path.key, field: "TITLE" };
+    if (path.question.trim() === "") return { key: path.key, field: "QUESTION" };
+  }
+  return null;
+}
+
+/** For each path the menu's AIs said overlaps with another, the other one's key; none for two already linked together. */
+export function pathPlanOverlaps(plan: PathPlan): ReadonlyMap<string, string> {
+  const overlaps = new Map<string, string>();
+  const rows = pathPlanRows(plan);
+  const holding = (key: string): string | undefined => rows.find((row) => row.kind === "LINKED" ? row.from.some((path) => path.key === key) : row.key === key)?.key;
+  for (const suggestion of plan.suggestions) {
+    if (suggestion.kind !== "COMBINE") continue;
+    const [a, b] = suggestion.path_refs;
+    const [inA, inB] = [holding(a), holding(b)];
+    if (inA === undefined || inB === undefined || inA === inB) continue;
+    if (!overlaps.has(a)) overlaps.set(a, b);
+    if (!overlaps.has(b)) overlaps.set(b, a);
+  }
+  return overlaps;
+}
+
 /** A path's area: the angle of its first viewpoint that has one (none for the person's own words, a card or a pick). */
 const areaOf = (path: PlanPath): string | null => path.viewpoints.find((viewpoint) => viewpoint.angleId !== null)?.angleId ?? null;
 
@@ -970,7 +1572,7 @@ export function pathPlanByArea(plan: PathPlan, angles: readonly StartAngle[]): r
  * and every path its own-words viewpoints (as the server reads a path the person wrote at Start, Task 33).
  */
 export function pathPlanOwnWords(plan: PathPlan): readonly string[] {
-  const words = plan.paths.flatMap((path) => [
+  const words = plan.paths.map(adopted).flatMap((path) => [
     ...(path.wording === "PERSON" ? [path.title, path.question] : []),
     ...path.viewpoints.flatMap((viewpoint) => viewpoint.source.kind === "OWN" ? [viewpoint.question] : [])
   ]);
@@ -980,7 +1582,8 @@ export function pathPlanOwnWords(plan: PathPlan): readonly string[] {
 /**
  * Every change to the plan: the selection, Combine and its answers, Split apart, the chips' ⋯, Remove, Move, Rewrite and
  * its question, the person's own path, "+ Look into this" from more, the cards and "Make this my question", the
- * suggestions, How wide and Undo. An action it does not know is TypeError("PATH_PLAN_ACTION_INVALID").
+ * suggestions, How wide, Undo, and the ticked list's (PathLinkAction). An action it does not know is
+ * TypeError("PATH_PLAN_ACTION_INVALID").
  */
 export function pathPlanReduce(plan: PathPlan, action: PathPlanAction): PathPlanResult {
   switch (action.type) {
@@ -989,10 +1592,11 @@ export function pathPlanReduce(plan: PathPlan, action: PathPlanAction): PathPlan
     case "CLEAR_SELECTION": return plan.selected.length === 0 ? unchanged(plan) : unchanged({ ...plan, selected: [] });
     case "COMBINE_SELECTED": return combineSelected(plan);
     case "COMBINE_WRITTEN":
-      return combineAnswered(plan, action.key, (path) => ({
+      return combineAnswered(plan, action.key, (path) => linkedWritten(path, action) ?? ({
         ...path, title: action.title, question: action.question, wording: "COMBINED", combineRef: action.combineRef
       }));
-    case "COMBINE_FAILED": return combineAnswered(plan, action.key, (path) => ({ ...path, wording: "FALLBACK", combineRef: null }));
+    case "COMBINE_FAILED":
+      return combineAnswered(plan, action.key, (path) => linkedNotWritten(path, action.quiet === true) ?? ({ ...path, wording: "FALLBACK", combineRef: null }));
     case "SPLIT": return split(plan, action.key);
     case "MOVE_CHIP": return moveChip(plan, action.chipKey, action.toPathKey);
     case "MOVE_SELECTED": return moveSelected(plan, action.toPathKey);
@@ -1009,6 +1613,21 @@ export function pathPlanReduce(plan: PathPlan, action: PathPlanAction): PathPlan
     case "DISMISS_SUGGESTION": return dismissSuggestion(plan, action.suggestionId);
     case "SET_WIDTH": return setWidth(plan, action.width);
     case "UNDO": return undo(plan);
+    case "TICK": return tick(plan, action.key, action.max);
+    case "UNTICK": return untick(plan, action.key);
+    case "TICK_FIRST": return tickFirst(plan, action.count);
+    case "UNTICK_ALL": return untickAll(plan);
+    case "LINK": return link(plan, action.key, action.withKey);
+    case "TAKE_OUT": return takeOut(plan, action.key);
+    case "TAKE_APART": return takeApart(plan, action.key);
+    case "WRITE_JOINED": return writeJoined(plan, action.key, action.atStart === true);
+    case "JOINED_WORDS_KNOWN": return joinedWordsKnown(plan, action);
+    case "SET_JOINED_WORDS": return setJoinedWords(plan, action.key, action.title, action.question);
+    case "BACK_TO_AI_WORDS": return backToAiWords(plan, action.key);
+    case "KEEP_JOINED_WORDS": return keepJoinedWords(plan, action.key);
+    case "WRITE_MYSELF": return writeMyself(plan, action.key);
+    case "ADD_OWN_PATH": return addOwnPath(plan, action.text, action.max);
+    case "REMOVE_OWN_PATH": return removeOwnPath(plan, action.key);
     default: throw new TypeError("PATH_PLAN_ACTION_INVALID");
   }
 }

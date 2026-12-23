@@ -85,6 +85,7 @@ describe("a debate that cannot be shown", () => {
   it.each([
     ["the read limit", ({ ContractHttpError }: typeof import("@debateai/contract")) => new ContractHttpError("RATE_LIMITED", 429, "x")],
     ["a server fault", ({ ContractHttpError }: typeof import("@debateai/contract")) => new ContractHttpError("SERVER_FAILURE", 502, "x")],
+    ["a debate that cannot be read for the moment", ({ ContractHttpError }: typeof import("@debateai/contract")) => new ContractHttpError("SERVER_FAILURE", 503, "SERVICE_BUSY: SERVICE_BUSY", "SERVICE_BUSY")],
     ["a lost connection", ({ ContractHttpError }: typeof import("@debateai/contract")) => new ContractHttpError("NETWORK_FAILURE", 0, "x")],
     ["a failed fetch", () => new TypeError("fetch failed")]
   ])("%s says it couldn't load just now, inside the header, with Try again that asks the server again", async (_case, failure) => {

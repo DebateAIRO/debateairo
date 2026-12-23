@@ -27,6 +27,7 @@ import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { effectiveDigMode, v4AskConfig, v4RoomQuery, type V4AskSettings } from "./askConfig";
 import { isPersonalDetailsRefusal, personalDetailsAlternativeWords, personalDetailsLinesFor } from "./personalDetailsRefusal";
 import { ownMapPublicDigRefusalWords, publicDigRefusalWords } from "./publicPage";
+import { digPageChangeOf, type DigPageChange } from "./digPageChange";
 import { privateCopyRefusalKey } from "./privateCopy";
 import { isOneCompanyNoticeRequired, withOneCompanyNotice, type OneCompanyAsk } from "./oneCompany";
 import type { DigMode, ReadingLevel, V4StartHandOver } from "./types";
@@ -66,8 +67,10 @@ export type V4AskOutcome =
    * paths are from another reading (a plan change since Next: the page reads the question again); `startPathsNarrowed`, the
    * site now allows fewer paths than were chosen (answer Q8: the room was read again; the person combines or removes first).
    * Task 70b (read-f17): `code` ALREADY_WAITING, one question already waits; while the room notice says so (sentence D), the
-   * page adds no refusal line of its own. */
-  | Readonly<{ kind: "REFUSED"; message: string; code?: "ALREADY_WAITING"; acceptedQuestion?: string; startPathsStale?: true; startPathsNarrowed?: true }>;
+   * page adds no refusal line of its own. `pageChanged`, a public debate's dig refused because what the page shows is out of date: the page
+   * reads itself again before the message is said. */
+  | Readonly<{ kind: "REFUSED"; message: string; code?: "ALREADY_WAITING"; acceptedQuestion?: string; startPathsStale?: true; startPathsNarrowed?: true;
+    pageChanged?: DigPageChange }>;
 
 /** Where an ask comes from: the ask page, or a dig button (AI-written text around the person's earlier question). */
 export type V4AskOrigin = "ask" | "dig";
@@ -452,7 +455,7 @@ export function useV4Ask(input: Readonly<{
     // What the last pass sent, so an ask held for the one-company notice can be sent again exactly as it was.
     let lastSent: Parameters<typeof createDebate> | null = null;
     const refused = (message: string,
-      startFlag?: Readonly<{ startPathsStale: true } | { startPathsNarrowed: true } | { code: "ALREADY_WAITING" }>): V4AskOutcome => ({
+      startFlag?: Readonly<{ startPathsStale: true } | { startPathsNarrowed: true } | { code: "ALREADY_WAITING" } | { pageChanged: DigPageChange }>): V4AskOutcome => ({
       kind: "REFUSED", message, ...(acceptedRewrite === undefined ? {} : { acceptedQuestion: acceptedRewrite }), ...startFlag
     });
     // Task 68 (answer Q8): the site now allows fewer paths than were chosen: its words name the new widest (unknown: the
@@ -599,11 +602,15 @@ export function useV4Ask(input: Readonly<{
       // Decision 13: a public page's dig says its refusals in its own words: no level, no count, no code.
       const publicRefusal = parent !== null && "public_ref" in parent ? publicDigRefusalWords(exc, now.catalog, now.room, now.pageLocale, now.publicReportWaits)
         : null;
-      if (publicRefusal !== null) return refused(publicRefusal);
+      const changedOn = (where: "MAP" | "PUBLIC"): Readonly<{ pageChanged: DigPageChange }> | undefined => {
+        const change = digPageChangeOf(exc, where);
+        return change === null ? undefined : { pageChanged: change };
+      };
+      if (publicRefusal !== null) return refused(publicRefusal, changedOn("PUBLIC"));
       // A dig from the person's own map of a public debate: the server's plain reason, not "the outcome is unknown".
       const ownMapRefusal = parent !== null && !("public_ref" in parent) ? ownMapPublicDigRefusalWords(exc, now.catalog, now.room, now.pageLocale)
         : null;
-      if (ownMapRefusal !== null) return refused(ownMapRefusal);
+      if (ownMapRefusal !== null) return refused(ownMapRefusal, changedOn("MAP"));
       // Task 68 (ask-f2): the server held a Free question sent without the notice. The notice shows from now on, nothing is
       // resent, and the next press carries it; no extra line, the notice itself stands above Start. Never about a dig.
       if (!dig && isFreeNoticeRequired(exc)) {

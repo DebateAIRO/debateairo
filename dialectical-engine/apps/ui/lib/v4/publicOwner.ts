@@ -215,9 +215,10 @@ export function useOwnerPublicNotes(runId: string | null, debate: PublicDebate, 
 /**
  * The owner's own debate as its public page shows it (the byline, the upvote count, "changed after review"), so their own address draws the
  * same head as the public one. Undefined while it is read; null when the read fails (a page hidden for a review, the read limit, a lost
- * connection), so the head says the debate is public with what it knows; nothing is read for a debate that is not public.
+ * connection), so the head says the debate is public with what it knows; nothing is read for a debate that is not public. `readAgain`: another
+ * value reads it again, with what it already shows staying until then.
  */
-export function usePublicCopy(publicRef: string | null, client: Pick<ContractClient, "readPublicDebate"> = contractClient): PublicDebate | null | undefined {
+export function usePublicCopy(publicRef: string | null, client: Pick<ContractClient, "readPublicDebate"> = contractClient, readAgain: unknown = null): PublicDebate | null | undefined {
   const [copy, setCopy] = useState<Readonly<{ publicRef: string; debate: PublicDebate | null }> | null>(null);
   useEffect(() => {
     if (publicRef === null) return undefined;
@@ -229,7 +230,7 @@ export function usePublicCopy(publicRef: string | null, client: Pick<ContractCli
     return () => {
       active = false;
     };
-  }, [publicRef, client]);
+  }, [publicRef, client, readAgain]);
   if (publicRef === null) return null;
   return copy !== null && copy.publicRef === publicRef ? copy.debate : undefined;
 }
