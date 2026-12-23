@@ -102,8 +102,10 @@ export type WrittenReport = Readonly<{ version: number; writtenAt: string; cover
 
 /**
  * W4-8: one debate's points as the trust rule reads them, by node id in lower case, whether it ran on Free, and whether its receipt
- * says it ran on the AIs of one company (no point is then ever "Sure"; absent: several companies). The serve read that builds these
- * (index.ts `trustSourcesOf`) does not set it yet: that file's text is the serve seal, so setting it there is a new settings version.
+ * says it ran on the AIs of one company. The serve read that builds these (index.ts `trustSourcesOf`) does not set that fact, because
+ * that file's text is the serve seal; it is not needed there: every point it reads carries the company that wrote it and the one that
+ * checked it, both always on record, and the rule goes by those two (`checkedBySameCompany`). So a one-company dig's points never read
+ * "Sure" inside a debate of several companies when the same company checked them.
  */
 export type DebatePoints = Readonly<{ points: ReadonlyMap<string, TrustRulePoint>; free: boolean; oneCompany?: boolean }>;
 
@@ -258,7 +260,8 @@ export function rewriteTrustOf(input: Readonly<{
   const trust: RewritePointTrust[] = [];
   const count = (nodeId: string, point: TrustRulePoint, debate: DebatePoints, fell: boolean) => {
     counted.add(lower(nodeId));
-    trust.push({ node_id: nodeId, word: trustOfPoint(point, { free: debate.free, fell, oneCompany: debate.oneCompany === true }).trust });
+    const placed = trustOfPoint(point, { free: debate.free, fell, oneCompany: debate.oneCompany === true });
+    trust.push({ node_id: nodeId, word: placed.trust, ...(placed.mark === undefined ? {} : { mark: placed.mark }) });
   };
   for (const nodeId of own.nodeRefs) {
     const point = parent.points.get(lower(nodeId));
