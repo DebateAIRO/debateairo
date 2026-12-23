@@ -23,7 +23,7 @@ import type { StartPassGates } from "./gates.js";
 import { createStartBusyBook, startModelOfSeat, startSeatsFor, type StartBusyBook } from "./seats.js";
 import {
   newStartTryRef, startCheckJudgedAsPublicText, startRefVersionOf, signStartCheck, signStartCombine, signStartList, signStartMenu, startCanonicalJson, startDigTryRefOf, startMembersHash,
-  startTryRefOfCheck, verifyStartCheck, verifyStartMergeRequest, type StartCombineContext, type StartStepKey
+  startTryRefOfCheck, startTryRefOfId, verifyStartCheck, verifyStartMergeRequest, type StartCombineContext, type StartStepKey
 } from "./signing.js";
 import { preStartKindOfCallSite, type StartCallEnd, type StartTransport } from "./transport.js";
 
@@ -776,7 +776,8 @@ export function createStartStep(deps: Readonly<{
     let ready = prepared.get(preparedKey);
     if (ready === undefined || startedAt - ready.at >= timing.serverCacheTtlMs || (from !== null && ready.tryRef !== from.tryRef)) {
       prepared.delete(preparedKey);
-      const tryRef = from?.tryRef ?? newStartTryRef();
+      const tryRef = from?.tryRef
+        ?? (input.before_start_id === undefined ? newStartTryRef() : startTryRefOfId(deps.key, { ownerScope: input.ownerScope, id: input.before_start_id }));
       // What the copy's lists were written from, when it holds them without the plan itself: no list is then asked for again.
       const planned = from === null ? null : from.kept.angles ?? (from.kept.lists.length === 0 ? null
         : from.kept.lists.flatMap((one) => one.list.angles).map((angle) => Object.freeze({ angleId: angle.angle_id, kind: angle.kind, label: angle.label, focus: angle.label })));
@@ -1057,8 +1058,9 @@ export function createStartStep(deps: Readonly<{
       const kept = keptIn(combines, key);
       if (kept !== null) return kept;
       if (signal.aborted) return noneOf("NOT_ASKED");
-      // Task 57c: on the menu, the reading's try (its check carries it, Task 57d); over a dig's picks, the dig's of its parent.
+      // On the menu, the reading's try, which its check carries; over a dig's picks, its box's, else the dig's of its parent.
       const tryRef = asked.kind === "MENU" ? startTryRefOfCheck(deps.key, input.ownerScope, asked.check_ref)
+        : asked.before_start_id !== undefined ? startTryRefOfId(deps.key, { ownerScope: input.ownerScope, id: asked.before_start_id })
         : startDigTryRefOf(deps.key, { ownerScope: input.ownerScope, parentRunId: asked.parent_run_id });
       return keep(combines, key, combineOnce(input, main, context, membersHash, callerOf(transport, ready.config, input, tryRef), haikuOf(transport))
         .catch(() => noneOf("TRANSPORT")));

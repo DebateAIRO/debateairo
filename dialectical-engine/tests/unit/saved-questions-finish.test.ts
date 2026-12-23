@@ -196,6 +196,20 @@ describe("a reading that stopped before its end", () => {
     ({ ...one.lists(nos), angles: ANGLES, ended: false }) as SavedQuestionFinished;
   const dueOf = async (w: Awaited<ReturnType<typeof world>>, now: Date) => (await w.service.stopped(now, true)).due.map((one) => one.id);
 
+  it("says which question its small calls were made for: the page's own id of it, as the copy keeps it, and none when that is no id", async () => {
+    const w = await world();
+    const ana = await w.person();
+    const taken = async (kept: unknown) => {
+      const made = savedDocOf(ana.signs, { check: { tryRef: TRY }, menu: null, late: [] });
+      const { id } = await w.service.create(ana.who, { doc: { ...made, page: { ...made.page, try: kept } as never, reading: { ...made.reading, end: "LEFT_EARLY" } } }, ana.gate);
+      await w.service.finish(ana.who, ana.binding, half(ana), id);
+      const reading = await w.service.takeUp(ana.who, ana.binding, id, later(QUIET));
+      return reading?.beforeStartId;
+    };
+    expect(await taken({ id: "77777777-7777-4777-8777-777777777777", at: 5 })).toBe("77777777-7777-4777-8777-777777777777");
+    expect(await taken({ id: "a word", at: 5 })).toBeNull();
+  });
+
   it("is told by its mark alone, with no copy opened; it is taken up by one server at a time and never for another person", async () => {
     const w = await world();
     const ana = await w.person();
@@ -209,7 +223,7 @@ describe("a reading that stopped before its end", () => {
     expect(await w.service.stopped(later(QUIET), true)).toEqual({ due: [{ id, ownerRef: ana.who.ownerRef, tries: 0 }], waiting: true });
     expect(w.opens).toHaveLength(opened);
     const both = await Promise.all([w.service.takeUp(ana.who, ana.binding, id, later(QUIET)), w.service.takeUp(ana.who, ana.binding, id, later(QUIET))]);
-    expect(both.filter((one) => one !== null)).toEqual([{ readLine: SAVED_Q, readingLevel: "plain", choice: null, clarifyMissing: true }]);
+    expect(both.filter((one) => one !== null)).toEqual([{ readLine: SAVED_Q, readingLevel: "plain", choice: null, clarifyMissing: true, beforeStartId: null, checkRef: ana.signs.check({ tryRef: TRY }) }]);
     expect(await dueOf(w, later(3 * STOPPED_READING.againMs))).toEqual([]);
     // Heard of again after that, it is still taken: a server that stops in the middle of it is not followed by another.
     await w.service.finish(ana.who, ana.binding, half(ana, [1, 2]));

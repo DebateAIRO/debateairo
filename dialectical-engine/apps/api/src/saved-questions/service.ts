@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
-  CRISIS_SUPPORT_OFFERED, PurposeAnswerSchema, QuestionLanguageChoiceSchema, SAVED_QUESTION_LIMITS, WEB_CONTRACT_LIMITS, SENSITIVE_DATA_CONSENT_REQUIRED, START_PATHS_STALE, SavedQuestionCreateSchema,
+  BeforeStartIdSchema, CRISIS_SUPPORT_OFFERED, PurposeAnswerSchema, QuestionLanguageChoiceSchema, SAVED_QUESTION_LIMITS, WEB_CONTRACT_LIMITS, SENSITIVE_DATA_CONSENT_REQUIRED, START_PATHS_STALE, SavedQuestionCreateSchema,
   SavedQuestionDocSchema, SavedQuestionSaveSchema, crisisCheckOverlong, detectCrisis, savedQuestionDocFits, savedQuestionOwnWords, savedQuestionTitleOf,
   START_STEP_LIMITS, startListNosOfMenu, type AskClarifyResponse, type PurposeAnswer, type QuestionLanguageChoice, type SavedQuestionDoc, type SavedQuestionList, type SavedQuestionRead,
   type SavedQuestionRefusal, type SavedQuestionWritten, type SignedStartList, type SignedStartMenu, type StartStepNoneReason
@@ -112,9 +112,12 @@ export class SavedQuestionUnwritableError extends Error {
   }
 }
 
-/** What a reading that stopped was asked with, as its copy holds it. `clarifyMissing`: its clarifying questions had not come either. */
+/**
+ * What a reading that stopped was asked with, as its copy holds it. `clarifyMissing`: its clarifying questions had not come either.
+ * `beforeStartId`: the page's own random id of the question (null: none kept, or not an id), and `checkRef` its signed check.
+ */
 export type InterruptedReading = Readonly<{ readLine: string; readingLevel: SavedQuestionDoc["reading"]["reading_level"];
-  choice: QuestionLanguageChoice | null; clarifyMissing: boolean }>;
+  choice: QuestionLanguageChoice | null; clarifyMissing: boolean; beforeStartId: string | null; checkRef: string }>;
 
 /** A reading its mark says has stopped, whose it is, and how often it was taken up with no AI to be reached. */
 export type StoppedReading = Readonly<{ id: string; ownerRef: string; tries: number }>;
@@ -576,8 +579,9 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
         const original = reading.check.original_question_line;
         const choice = QuestionLanguageChoiceSchema.safeParse({ ...(held.raw.page as Readonly<{ choice?: object }>).choice,
           ...(original === undefined ? {} : { original_question_line: original }) });
+        const madeAs = BeforeStartIdSchema.safeParse((held.raw.page as Readonly<{ try?: Readonly<{ id?: unknown }> }>).try?.id);
         return Object.freeze({ readLine: reading.read_line, readingLevel: reading.reading_level, choice: choice.success ? choice.data : null,
-          clarifyMissing: reading.clarify === null });
+          clarifyMissing: reading.clarify === null, beforeStartId: madeAs.success ? madeAs.data : null, checkRef: reading.check.ref });
       });
     },
 

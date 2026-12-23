@@ -24,7 +24,7 @@ import type { QuestionLanguageLock } from "../../apps/api/src/question-language/
 import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
 import { startModelOfSeat } from "../../apps/api/src/start-step/seats.js";
 import {
-  newStartStepKey, signStartCheck, signStartList, signStartMenu, startDigTryRefOf, startMembersHash, startRefVersionOf, startTryRefOfCheck,
+  newStartStepKey, signStartCheck, signStartList, signStartMenu, startDigTryRefOf, startMembersHash, startRefVersionOf, startTryRefOfCheck, startTryRefOfId,
   verifyStartCombine, verifyStartMenu
 } from "../../apps/api/src/start-step/signing.js";
 import {
@@ -612,5 +612,10 @@ describe("step 2's charges name the try they were for (Task 57c)", () => {
     await after(h.step.combine(h.combineInput({ context: { kind: "DIG", parent_run_id: PARENT_RUN }, members: picks,
       digParent: { questionLine: PARENT, language: EN } }), live()));
     expect(h.entries.at(-1)).toMatchObject({ kind: "COMBINE", tryRef: startDigTryRefOf(h.key, { ownerScope: SCOPE, parentRunId: PARENT_RUN }) });
+    // A page that names its dig box: that box's own try, so another box's dig never takes this call.
+    const box = "77777777-7777-4777-8777-777777777777";
+    await after(h.step.combine(h.combineInput({ context: { kind: "DIG", parent_run_id: PARENT_RUN, before_start_id: box }, members: [picks[0]!, { ...picks[1]!, question: "Would the price of a crossing change it?" }],
+      digParent: { questionLine: PARENT, language: EN } }), live()));
+    expect(h.entries.at(-1)).toMatchObject({ kind: "COMBINE", tryRef: startTryRefOfId(h.key, { ownerScope: SCOPE, id: box }) });
   });
 });

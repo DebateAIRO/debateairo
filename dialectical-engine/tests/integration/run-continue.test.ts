@@ -18,7 +18,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { RUN_PATH_SET_REFUSALS, WorkItemRepository } from "@debateai/battery";
 import {
-  CostEnvelopeGuard, PostgresModelSpendStore, linkPreStartTry, preStartSpendRef, readRunQuotaUsed, recordPreStartCharge, type PreStartChargeKind
+  CostEnvelopeGuard, PostgresModelSpendStore, linkBeforeStartCalls, preStartSpendRef, readRunQuotaUsed, recordPreStartCharge, type PreStartChargeKind
 } from "@debateai/budget";
 import { PostgresDigModelRepository, createPool, migrate, type Pool } from "@debateai/db";
 import type { ProviderCostEnvelopeSeam } from "@debateai/providers";
@@ -219,7 +219,7 @@ describe("0165 (Task 57f): the pre-Start readers keep their meaning while a cont
     const run = await ownRun();
     const tryRef = createHash("sha256").update(`try:${randomUUID()}`).digest("hex");
     await recordPreStartCharge(runner, { ...entry(owner!.ownerRef, 4, "LIST"), tryRef });
-    expect(await linkPreStartTry(runner, { ownerRef: owner!.ownerRef, tryRef, runId: run })).toBe(1);
+    expect(await linkBeforeStartCalls(runner, { ownerRef: owner!.ownerRef, tryRef, runId: run })).toBe(1);
     const item = await workItem(run, "FAILED");
     const quota = () => readRunQuotaUsed(runner, { ownerRef: owner!.ownerRef, runId: run });
     expect(await quota()).toBe("NONE");
@@ -246,7 +246,7 @@ describe("0165 (Task 57f): the pre-Start readers keep their meaning while a cont
     for (const run of [continuable, neverQueued]) {
       const tryRef = createHash("sha256").update(`try:${randomUUID()}`).digest("hex");
       await recordPreStartCharge(runner, { ...entry(owner!.ownerRef, 3, "MERGE"), tryRef });
-      expect(await linkPreStartTry(runner, { ownerRef: owner!.ownerRef, tryRef, runId: run })).toBe(1);
+      expect(await linkBeforeStartCalls(runner, { ownerRef: owner!.ownerRef, tryRef, runId: run })).toBe(1);
       await menuSet(run);
     }
     await workItem(continuable, "FAILED");

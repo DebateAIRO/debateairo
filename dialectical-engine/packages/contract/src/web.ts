@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BeforeStartIdSchema } from "./before-start.js";
 import { DIG_RESULT_LIMITS, DigResultFields, DigResultSchema, OpenNowSchema } from "./dig-result.js";
 import { MENU_PATH_REF_PATTERN, READING_LEVELS } from "@debateai/kernel";
 import { ACCOUNT_MEMORY_LIMITS, DigLinkModeSchema, DigLinkPlaceSchema, DigLinkRecordSchema } from "./account-memory.js";
@@ -1166,7 +1167,8 @@ export type AskClarifyEarlier = z.infer<typeof AskClarifyEarlierSchema>;
 /** POST /v1/asks/clarify: the question as typed. Nothing else; the person is the session's. Task 76d (read-f1): and, after a new wording, `earlier`. */
 export const AskClarifyRequestSchema = z.object({ question_line: z.string().trim().min(1), earlier: AskClarifyEarlierSchema.optional(),
   /** Only what is still being written, or was just written, for this line (as StartListsRequestSchema's): no AI is asked for it. */
-  join_only: z.literal(true).optional() }).strict();
+  join_only: z.literal(true).optional(),
+  before_start_id: BeforeStartIdSchema.optional() }).strict();
 export type AskClarifyRequest = z.infer<typeof AskClarifyRequestSchema>;
 
 /**

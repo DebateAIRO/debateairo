@@ -13,6 +13,7 @@ import { exhaustive, type FundingBasis } from "@debateai/kernel";
 import type { QuestionLanguageFastCheck, QuestionLanguagePolicy } from "@debateai/register";
 import { hostedLanguageCheckPrice, type QuestionLanguagePaidRoute } from "./question-language/boot.js";
 import type { FastCheckTransport } from "./question-language/fast-check.js";
+import type { BeforeStartLinks } from "./start-step/before-start.js";
 import { anthropicFastCheckTransport, type FastCheckUsage } from "./question-language/transport.js";
 
 /**
@@ -98,9 +99,10 @@ export interface AskClarifyPort {
   /**
    * `funding`: what funds this person now (the room's answer); a team member's call names its grant. V4 start step, Task 76d (read-f1):
    * `earlier`, the questions shown for an earlier wording and the person's answers, framed only once version 2 is sealed. It never
-   * changes which reply is reused: the same person's same line within the cache's time is the same reading.
+   * changes which reply is reused: the same person's same line within the cache's time is the same reading. `tryRef`: the question the
+   * call is made for, recorded with its charge; it changes no reply either, and a reply reused is no call and no charge.
    */
-  read(ownerRef: string, questionLine: string, funding: FundingBasis | null, earlier?: AskClarifyEarlier | null): Promise<AskClarifyResponse>;
+  read(ownerRef: string, questionLine: string, funding: FundingBasis | null, earlier?: AskClarifyEarlier | null, tryRef?: string): Promise<AskClarifyResponse>;
   /** The same person's same line, while it is still being read or its reply is kept: that reply. NONE otherwise; no AI is ever asked. */
   joined?(ownerRef: string, questionLine: string): Promise<AskClarifyResponse>;
 }
@@ -294,6 +296,8 @@ export function createAskClarify(deps: Readonly<{
   record: (entry: AskClarifyChargeEntry) => Promise<void>;
   /** Before each paid call, on the request's connection: the charge id it will be recorded under, reserved for the person (0171). */
   reserve: (entry: Readonly<{ spendId: string; ownerRef: string }>) => Promise<void>;
+  /** Called as a paid call that names its try begins; what it returns, once that call's charge is written (start-step/before-start.ts). */
+  making?: BeforeStartLinks["making"];
   clock: () => Date;
   report: (line: Readonly<{ event: string; code: string }>) => void;
   deadlineMs?: number;
@@ -331,12 +335,13 @@ export function createAskClarify(deps: Readonly<{
     if (RECORD_LATCHING_CODES.has(code) || recordFailures >= RECORD_FAILURES_IN_A_ROW) recordDown = true;
   };
   /** One call's cost, under the id reserved for it, counted in the person's quota. Never throws: a failed record is one code line, and the breaker. */
-  const charge = async (spendId: string, ownerRef: string, funding: FundingBasis | null, usage: FastCheckUsage): Promise<void> => {
+  const charge = async (spendId: string, ownerRef: string, funding: FundingBasis | null, tryRef: string | undefined, usage: FastCheckUsage): Promise<void> => {
     try {
       const price = hostedLanguageCheckPrice(ASK_CLARIFY_MODEL_SETTINGS.priceMicrosUsdPerMillionTokens, ASK_CLARIFY_MODEL_SETTINGS.model, usage.inputTokens);
       await deps.record(Object.freeze({ spendId, ownerRef, providerRef: ASK_CLARIFY_SPEND_REF, chargedOn: costEnvelopeDay(deps.clock()),
         chargeMicros: languageCheckChargeMicros(usage, price), inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
-        grant: funding?.kind === "INTERNAL" ? Object.freeze({ grantId: funding.grantId, grantEventId: funding.grantEventId }) : null }));
+        grant: funding?.kind === "INTERNAL" ? Object.freeze({ grantId: funding.grantId, grantEventId: funding.grantEventId }) : null,
+        ...(tryRef === undefined ? {} : { tryRef }) }));
       recordFailures = 0;
     } catch (failure) {
       recordFailed(failure);
@@ -366,7 +371,7 @@ export function createAskClarify(deps: Readonly<{
    * read answers no questions, and the joined request with it, which costs a page its questions for that wording and nothing else.
    */
   const readOnce = async (transportFor: AskClarifyTransportFor, key: string, now: number, ownerRef: string, questionLine: string,
-    funding: FundingBasis | null, earlier: AskClarifyEarlier | null): Promise<AskClarifyResponse> => {
+    funding: FundingBasis | null, earlier: AskClarifyEarlier | null, tryRef: string | undefined): Promise<AskClarifyResponse> => {
     if (recordDown) return fallback("RECORD_DOWN");
     if (!admitted(ownerRef, now)) return fallback("RATE_LIMITED");
     /** What stopped a call before it was sent, if anything: this request's own refusal, or the record's failure. */
@@ -374,6 +379,7 @@ export function createAskClarify(deps: Readonly<{
     // Each paid call (the slip order may make two, one after the other) under its own charge id, reserved before it is sent and charged by it after.
     const transport: FastCheckTransport = async (input) => {
       const spendId = newId();
+      const written = tryRef === undefined ? undefined : deps.making?.(tryRef);
       try {
         await deps.reserve(Object.freeze({ spendId, ownerRef }));
       } catch (failure) {
@@ -384,7 +390,10 @@ export function createAskClarify(deps: Readonly<{
         }
         throw failure;
       }
-      return transportFor((usage) => charge(spendId, ownerRef, funding, usage))(input);
+      return transportFor(async (usage) => {
+        await charge(spendId, ownerRef, funding, tryRef, usage);
+        await written?.();
+      })(input);
     };
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), deadlineMs);
@@ -419,7 +428,7 @@ export function createAskClarify(deps: Readonly<{
       return running.get(key) ?? NONE;
     },
 
-    async read(ownerRef: string, questionLine: string, funding: FundingBasis | null, earlier?: AskClarifyEarlier | null): Promise<AskClarifyResponse> {
+    async read(ownerRef: string, questionLine: string, funding: FundingBasis | null, earlier?: AskClarifyEarlier | null, tryRef?: string): Promise<AskClarifyResponse> {
       const transportFor = deps.transportFor;
       if (transportFor === null) return NONE;
       const now = deps.clock().getTime();
@@ -432,7 +441,7 @@ export function createAskClarify(deps: Readonly<{
       const joined = running.get(key);
       if (joined !== undefined) return joined;
       // Task 76d (read-f1): `earlier` is no part of the key; two reads of the same new line are the same reading.
-      const reading = readOnce(transportFor, key, now, ownerRef, questionLine, funding, earlier ?? null);
+      const reading = readOnce(transportFor, key, now, ownerRef, questionLine, funding, earlier ?? null, tryRef);
       running.set(key, reading);
       const over = (): void => { if (running.get(key) === reading) running.delete(key); };
       void reading.then(over, over);

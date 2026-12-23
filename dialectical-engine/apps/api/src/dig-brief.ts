@@ -10,6 +10,7 @@ import type { QuestionLanguageFastCheck, QuestionLanguagePolicy } from "@debatea
 import { ASK_CLARIFY_SPEND_REF } from "./ask-clarify.js";
 import { hostedLanguageCheckPrice, type QuestionLanguagePaidRoute } from "./question-language/boot.js";
 import type { FastCheckTransport } from "./question-language/fast-check.js";
+import type { BeforeStartLinks } from "./start-step/before-start.js";
 import { anthropicFastCheckTransport, type FastCheckUsage } from "./question-language/transport.js";
 
 /**
@@ -76,8 +77,11 @@ const REQUEST_OWNER_MISMATCH = "REQUEST_OWNER_MISMATCH";
 export type DigBriefFallback = "RATE_LIMITED" | "DEADLINE" | "TRANSPORT" | "UNREADABLE" | "RECORD_DOWN" | "REQUEST_OWNER_MISMATCH";
 
 export interface DigBriefPort {
-  /** `funding`: what funds this person now (the room's answer); a team member's call names its grant. */
-  read(ownerRef: string, material: DigBriefMaterial, funding: FundingBasis | null): Promise<DigBriefResponse>;
+  /**
+   * `funding`: what funds this person now (the room's answer); a team member's call names its grant. `tryRef`: the dig box the call is made
+   * for, recorded with its charge; it changes no brief, and one reused is no call and no charge.
+   */
+  read(ownerRef: string, material: DigBriefMaterial, funding: FundingBasis | null, tryRef?: string): Promise<DigBriefResponse>;
 }
 
 const NONE: DigBriefResponse = Object.freeze({ source: "NONE" });
@@ -161,6 +165,8 @@ export function createDigBrief(deps: Readonly<{
   record: (entry: AskClarifyChargeEntry) => Promise<void>;
   /** Before each paid call, on the request's connection: the charge id it will be recorded under, reserved for the person (0171). */
   reserve: (entry: Readonly<{ spendId: string; ownerRef: string }>) => Promise<void>;
+  /** Called as a paid call that names its try begins; what it returns, once that call's charge is written (start-step/before-start.ts). */
+  making?: BeforeStartLinks["making"];
   clock: () => Date;
   report: (line: Readonly<{ event: string; code: string }>) => void;
   deadlineMs?: number;
@@ -181,12 +187,13 @@ export function createDigBrief(deps: Readonly<{
     recordFailures += 1;
     if (RECORD_LATCHING_CODES.has(code) || recordFailures >= RECORD_FAILURES_IN_A_ROW) recordDown = true;
   };
-  const charge = async (spendId: string, ownerRef: string, funding: FundingBasis | null, usage: FastCheckUsage): Promise<void> => {
+  const charge = async (spendId: string, ownerRef: string, funding: FundingBasis | null, tryRef: string | undefined, usage: FastCheckUsage): Promise<void> => {
     try {
       const price = hostedLanguageCheckPrice(DIG_BRIEF_MODEL_SETTINGS.priceMicrosUsdPerMillionTokens, DIG_BRIEF_MODEL_SETTINGS.model, usage.inputTokens);
       await deps.record(Object.freeze({ spendId, ownerRef, providerRef: ASK_CLARIFY_SPEND_REF, chargedOn: costEnvelopeDay(deps.clock()),
         chargeMicros: languageCheckChargeMicros(usage, price), inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
-        grant: funding?.kind === "INTERNAL" ? Object.freeze({ grantId: funding.grantId, grantEventId: funding.grantEventId }) : null }));
+        grant: funding?.kind === "INTERNAL" ? Object.freeze({ grantId: funding.grantId, grantEventId: funding.grantEventId }) : null,
+        ...(tryRef === undefined ? {} : { tryRef }) }));
       recordFailures = 0;
     } catch (failure) {
       recordFailed(failure);
@@ -210,13 +217,14 @@ export function createDigBrief(deps: Readonly<{
     return true;
   };
   const readOnce = async (transportFor: DigBriefTransportFor, key: string, now: number, ownerRef: string, material: DigBriefMaterial,
-    funding: FundingBasis | null): Promise<DigBriefResponse> => {
+    funding: FundingBasis | null, tryRef: string | undefined): Promise<DigBriefResponse> => {
     if (recordDown) return fallback("RECORD_DOWN");
     if (!admitted(ownerRef, now)) return fallback("RATE_LIMITED");
     const unsent: { code: "REQUEST_OWNER_MISMATCH" | "RECORD_DOWN" | null } = { code: null };
     // Each paid call (the slip order may make two) under its own charge id, reserved before it is sent and charged by it after.
     const transport: FastCheckTransport = async (input) => {
       const spendId = newId();
+      const written = tryRef === undefined ? undefined : deps.making?.(tryRef);
       try {
         await deps.reserve(Object.freeze({ spendId, ownerRef }));
       } catch (failure) {
@@ -227,7 +235,10 @@ export function createDigBrief(deps: Readonly<{
         }
         throw failure;
       }
-      return transportFor((usage) => charge(spendId, ownerRef, funding, usage))(input);
+      return transportFor(async (usage) => {
+        await charge(spendId, ownerRef, funding, tryRef, usage);
+        await written?.();
+      })(input);
     };
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), deadlineMs);
@@ -248,7 +259,7 @@ export function createDigBrief(deps: Readonly<{
     }
   };
   return Object.freeze({
-    async read(ownerRef: string, material: DigBriefMaterial, funding: FundingBasis | null): Promise<DigBriefResponse> {
+    async read(ownerRef: string, material: DigBriefMaterial, funding: FundingBasis | null, tryRef?: string): Promise<DigBriefResponse> {
       const transportFor = deps.transportFor;
       if (transportFor === null) return NONE;
       const now = deps.clock().getTime();
@@ -259,7 +270,7 @@ export function createDigBrief(deps: Readonly<{
       cache.delete(key);
       const joined = running.get(key);
       if (joined !== undefined) return joined;
-      const reading = readOnce(transportFor, key, now, ownerRef, material, funding);
+      const reading = readOnce(transportFor, key, now, ownerRef, material, funding, tryRef);
       running.set(key, reading);
       const over = (): void => { if (running.get(key) === reading) running.delete(key); };
       void reading.then(over, over);

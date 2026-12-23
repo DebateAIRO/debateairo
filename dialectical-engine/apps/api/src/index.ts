@@ -222,7 +222,7 @@ import type { Pool, PoolClient, QueryResultRow, QueryResult } from "pg";
 import { assertPreviewBudgetAdmits, PreviewGateUnavailableRefusal, previewStructureRepairShut, type PreviewAdmissionLock, type PreviewBudgetGateSettings } from "./preview-budget-estimate.js";
 import { createInitialBatteryRows, recordReasonFailure, SplitLifecycleProjection, WorkItemRepository } from "@debateai/battery";
 import type { AdmissionHold, SpendScope, WaitsFor } from "@debateai/budget";
-import { linkPreStartTry, NO_STRUCTURE_REPAIR_RECEIPT_MEMBER, readRunQuotaUsed, type RunQuotaUsed } from "@debateai/budget";
+import { NO_STRUCTURE_REPAIR_RECEIPT_MEMBER, readRunQuotaUsed, type RunQuotaUsed } from "@debateai/budget";
 import {
   MAX_OWNER_PRIVATE_HISTORY_SCAN,
   RELEASE_LIFECYCLE_STATES,
@@ -418,7 +418,8 @@ import {
 // V4 start step, Task 30: the step behind the four calls before Start, its key and its stream writer.
 import { START_STEP_TIMING, type StartStepTiming } from "@debateai/map";
 import { detectArgumentLanguage } from "@debateai/kernel";
-import { briefCandidatesHash, briefLineHash, digBriefLineHashes, digBriefSlotsOf, signDigBriefWords, startDigTryRefOf, startTryRefOfCheck, verifyStartMergeRequest, type StartStepKey } from "./start-step/signing.js";
+import { runOfFailedStart, startFailedWithRun, type BeforeStartLinks } from "./start-step/before-start.js";
+import { briefCandidatesHash, briefLineHash, digBriefLineHashes, digBriefSlotsOf, signDigBriefWords, startDigTryRefOf, startTryRefOfCheck, startTryRefOfId, verifyStartMergeRequest, type StartStepKey } from "./start-step/signing.js";
 import { createStartKeeping } from "./start-step/keeping.js";
 import type { StartGates } from "./start-step/gates.js";
 import { createStartResume, type StartResumeDeps } from "./start-step/resume.js";
@@ -2022,12 +2023,6 @@ export interface AskApplication {
    * Absent: the list's rows carry none of it.
    */
   readOwnRunListFacts?(runIds: readonly string[], ownership: RunOwnershipAccess): Promise<ReadonlyMap<string, OwnRunListFacts>>;
-  /**
-   * Task 57c (owner, 5 Nov: a failed question gives back its path-list charge): at Start, the person's charges before Start of one try
-   * (Task 57d: the reading's random id its check carries, signing.ts's startTryRefOfCheck) not yet given to a debate, given to their new
-   * debate (0165); how many. Absent: nothing is given.
-   */
-  linkPreStartTry?(ownerRef: string, tryRef: string, runId: string): Promise<number>;
 }
 
 /** Side-by-side C9: a parsed run id followed to its newest run; the id itself when the application cannot resolve. */
@@ -2442,6 +2437,8 @@ export interface ApiOptions {
    * merge's references are verified before its stream opens. Absent: the four calls answer none OFF.
    */
   readonly startStepKey?: StartStepKey;
+  /** Gives the calls before Start to the debate they were made for (./start-step/before-start.ts). Absent: none is given, and all stay counted. */
+  readonly beforeStart?: BeforeStartLinks;
   /**
    * V4 start step, Task 30: the two streams' heartbeat and longest life (START_STEP_TIMING's two members, as numbers: tests shorten
    * them). Absent in production: START_STEP_TIMING's.
@@ -5215,7 +5212,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // once the ask is accepted (below); it is never handed to `submit`, so never stored with the run, sealed, logged or passed to the runner.
     // The brief's signed lines are read only by the question check of a dig on a public debate, and whether the page reads a refusal named
     // text by text only by the refusal's shape: neither is handed to `submit`.
-    const { saved_question_id: savedQuestionId, dig_brief_ref: digBriefRef, reads_typed_texts: readsTypedTexts, ...ask } = parseRequest(AskRequestSchema, request.body);
+    // So is the question's or the dig box's own id, read only to give its small calls to the debate.
+    const { saved_question_id: savedQuestionId, dig_brief_ref: digBriefRef, reads_typed_texts: readsTypedTexts, before_start_id: beforeStartId, ...ask } = parseRequest(AskRequestSchema, request.body);
     if (Buffer.byteLength(ask.question_line, "utf8") > ASK_QUESTION_MAX_BYTES) {
       return reply.status(400).send({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
     }
@@ -5227,7 +5225,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // V4 start step, Task 56: everything after the body's checks is the person's own question and dig step (askAsOwner, below,
     // shared with the carry-on); the route sends what it answers.
     const answered = await askAsOwner(asker, ask, { ...(savedQuestionId === undefined ? {} : { savedQuestionId }),
-      ...(digBriefRef === undefined ? {} : { digBriefRef }), ...(readsTypedTexts === true ? { readsTypedTexts: true } : {}) });
+      ...(digBriefRef === undefined ? {} : { digBriefRef }), ...(readsTypedTexts === true ? { readsTypedTexts: true } : {}),
+      ...(beforeStartId === undefined ? {} : { beforeStartId }) });
     // EU AI Act Art. 50(2): a refusal that offers the AI judge's wording instead of the person's text carries AI-written words: marked.
     if (answered.kind === "REFUSED" && (typeof answered.body.alternative === "string" || (Array.isArray(answered.body.typed_texts)
       && (answered.body.typed_texts as readonly QuestionCheckTypedText[]).some((typed) => typed.rewrite !== undefined)))) markAiGenerated(reply);
@@ -5246,6 +5245,26 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       suggestionsById: debate === null || debate === undefined ? new Map<string, string | null>() : pageSuggestionsByIdOf(debate),
       changedAfterReview: debate?.changed_after_review === true };
   };
+  /** The try of the question or dig box a page named by its own random id; undefined for none, or where no reference is signed. */
+  const tryRefOfId = (ownerRef: string, id: string | undefined): string | undefined => id === undefined || options.startStepKey === undefined ? undefined
+    : startTryRefOfId(options.startStepKey, { ownerScope: ownerScopeOf({ kind: "server", ownerRef }), id });
+  /**
+   * The tries whose calls before Start are this Start's: the question's or the dig box's own id; the reading its check carries (the same one,
+   * unless two pages shared a reading of the same words); and for a dig whose page names no box, the combines over its parent's picks. A dig
+   * the server starts itself for the carry-on had no call before it, so it takes none a person's open box made.
+   */
+  const startTriesOf = (asker: AskAsker, ask: AskRequest, extras: Readonly<{ beforeStartId?: string; principal?: unknown }>, digParentRunId: string | null): readonly string[] => {
+    const key = options.startStepKey;
+    if (key === undefined || asker.owner === null) return [];
+    const ownerScope = ownerScopeOf({ kind: "server", ownerRef: asker.owner.ownerRef });
+    const named = tryRefOfId(asker.owner.ownerRef, extras.beforeStartId);
+    const ofCheck = ask.start_check === undefined ? null : startTryRefOfCheck(key, ownerScope, ask.start_check.ref);
+    return [
+      ...(named === undefined ? [] : [named]),
+      ...(ofCheck === null ? [] : [ofCheck]),
+      ...(digParentRunId === null || extras.beforeStartId !== undefined || extras.principal !== undefined ? [] : [startDigTryRefOf(key, { ownerScope, parentRunId: digParentRunId })])
+    ];
+  };
   /**
    * V4 start step, Task 56: POST /v1/asks after the body's checks, as one step the route and the carry-on share: the Free notice
    * lock, Decision 13's public branch, the dig's admission, Task 36's hand-over, the question check, `submit`, the dig's join and
@@ -5260,7 +5279,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
    * A give-back that fails is logged with its code (the reservation then holds the Delete back for an hour at most). Once the run is made
    * the reservation is the join's, and is never given back.
    */
-  const askAsOwner = async (asker: AskAsker, ask: AskRequest, extras: Readonly<{ savedQuestionId?: string; digBriefRef?: string; readsTypedTexts?: true;
+  const askAsOwner = async (asker: AskAsker, ask: AskRequest, extras: Readonly<{ savedQuestionId?: string; digBriefRef?: string; readsTypedTexts?: true; beforeStartId?: string;
     principal?: Pick<Extract<AskPrincipal, { kind: "server" }>, "carryOn"> }> = {}): Promise<AskAsOwnerOutcome> => {
     const reservation: AskReservation = { held: null };
     try {
@@ -5283,7 +5302,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       }
     }
   };
-  const askAsOwnerHolding = async (asker: AskAsker, ask: AskRequest, extras: Readonly<{ savedQuestionId?: string; digBriefRef?: string; readsTypedTexts?: true;
+  const askAsOwnerHolding = async (asker: AskAsker, ask: AskRequest, extras: Readonly<{ savedQuestionId?: string; digBriefRef?: string; readsTypedTexts?: true; beforeStartId?: string;
     principal?: Pick<Extract<AskPrincipal, { kind: "server" }>, "carryOn"> }>, reservation: AskReservation): Promise<AskAsOwnerOutcome> => {
     const owner = asker.owner;
     const request: AskerOfRequest = owner === null ? Object.freeze({ session: asker.session }) : Object.freeze({ session: asker.session, authenticatedSession: owner });
@@ -5627,29 +5646,24 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       : Object.freeze({ ...(digLevel === undefined ? {} : { digLevel }), ...(heldRunId === undefined ? {} : { runId: heldRunId }) });
     const tail = (admittedTail === undefined ? handOver : [handOver[0], admittedTail]) as
       readonly [startHandOver?: AskStartHandOver, admitted?: Readonly<{ digLevel?: number; runId?: string }>];
-    const submitted = await options.application.submit(ask, request.session, principal, ...tail);
+    const startTries = startTriesOf(asker, ask, extras, digOfStart !== null && digOfStart.picks.length > 0 ? digOfStart.parentRunId : null);
+    let submitted: Awaited<ReturnType<typeof options.application.submit>>;
+    try {
+      submitted = await options.application.submit(ask, request.session, principal, ...tail);
+    } catch (error) {
+      // The run was made and its setup failed: the calls before Start were for that debate, so they are given to it, and come back.
+      const failedRun = runOfFailedStart(error);
+      if (failedRun !== null && owner !== null) await options.beforeStart?.started({ ownerRef: owner.ownerRef, tryRefs: startTries, runId: failedRun });
+      throw error;
+    }
     // The run is made: the reservation is now the join's (below), never given back. A join that does not happen here (it fails, or the API
     // stops first) is finished by the runner's sweep, which finds the run by the reservation.
     const reservationId = reservation.held?.id ?? null;
     reservation.held = null;
     const accepted = AskAcceptedSchema.parse(submitted);
-    // V4 start step, Task 57c (the owner's 5 Nov answer Q20 A and its follow-up: a failed question gives back its path-list charge): the
-    // debate takes the charges before Start of each try this Start names (the reading's random id its check carries, Task 57d; a combine
-    // over a dig's picks, from its parent), once, so 0165 gives them back if it fails. A link that fails never changes the 202 (the
-    // charges stay counted), and its one line names the debate and no word.
-    if (start !== null && owner !== null && options.startStepKey !== undefined && options.application.linkPreStartTry !== undefined) {
-      const ownerScope = ownerScopeOf({ kind: "server", ownerRef: owner.ownerRef });
-      const tries = [ask.start_check === undefined ? null : startTryRefOfCheck(options.startStepKey, ownerScope, ask.start_check.ref),
-        digOfStart === null ? null : startDigTryRefOf(options.startStepKey, { ownerScope, parentRunId: digOfStart.parentRunId })];
-      for (const tryRef of tries) {
-        if (tryRef === null) continue;
-        try {
-          await options.application.linkPreStartTry(owner.ownerRef, tryRef, accepted.run_ref);
-        } catch {
-          console.error(JSON.stringify(Object.freeze({ event: "api.start_step.try_link_failed", run_id: accepted.run_ref })));
-        }
-      }
-    }
+    // The debate takes the calls before Start of each try this Start names, so they come back if the site stops it. A giving that fails
+    // never changes the 202 (the calls stay counted).
+    if (owner !== null) await options.beforeStart?.started({ ownerRef: owner.ownerRef, tryRefs: startTries, runId: accepted.run_ref });
     // V4 start step
     // Task 39e (saved questions spec 2026-11-04 §3.7; owner answer S4 A): the debate is accepted and now holds the question, so the
     // question not started yet it came from goes, exactly as Delete removes it (the caller's own only, its key destroyed first). A
@@ -5757,7 +5771,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const pool = options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
       : await options.askRoom.readPersonPool(asker.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
     if (pool.empty) return reply.send(none);
-    const answer = AskClarifyResponseSchema.parse(await options.askClarify!.read(asker.ownerRef, question, pool.funding, earlier));
+    const answer = AskClarifyResponseSchema.parse(await options.askClarify!.read(asker.ownerRef, question, pool.funding, earlier,
+      tryRefOfId(asker.ownerRef, body.data.before_start_id)));
     // An answer given is kept with the question at once, whether or not the page is still there to save it.
     if (answer.source === "AI") void startKeeping.finish(callerOfAsker(asker), null, { kind: "CLARIFY", readLine: question, clarify: answer });
     return reply.send(answer);
@@ -5995,7 +6010,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const pool = options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
       : await options.askRoom.readPersonPool(asker.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
     if (pool.empty) return reply.send(none);
-    const read = await options.digBrief!.read(asker.ownerRef, material, pool.funding);
+    const read = await options.digBrief!.read(asker.ownerRef, material, pool.funding, tryRefOfId(asker.ownerRef, asked.before_start_id));
     // A brief written from the person's private copy is signed for that copy (its id, version, moment and text revision) and its page: it
     // never verifies for a public dig, nor after a review changed what the copy shows, and a brief of the page itself never for a dig on it.
     const copyOf = copyScope === null || publicationRef === null ? {} : { copy: copyScope };
@@ -7613,7 +7628,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       readPersonPool: async (ownerRef, now) => options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
         : options.askRoom.readPersonPool(ownerRef, now),
       textGoesPublic: (planKey) => nextTextGoesPublic(planKey),
-      clarify: async (ownerRef, line, funding) => options.askClarify === undefined ? { source: "NONE" } : options.askClarify.read(ownerRef, line, funding),
+      // Its questions are the same question's as the lists its check names, also when the page that asked sent no id.
+      clarify: async (ownerRef, line, funding, made) => options.askClarify === undefined ? { source: "NONE" } : options.askClarify.read(ownerRef, line, funding, null,
+        tryRefOfId(ownerRef, made.beforeStartId ?? undefined) ?? (options.startStepKey === undefined ? undefined
+          : startTryRefOfCheck(options.startStepKey, ownerScopeOf({ kind: "server", ownerRef }), made.checkRef) ?? undefined)),
       clock: () => new Date(),
       report: (line) => { console.error(JSON.stringify(line)); }
     };
@@ -9177,9 +9195,9 @@ export class PostgresAskApplication implements AskApplication {
       if (createdRunId !== undefined) await this.#recordRunSetupFailure(createdRunId, "ADMISSION_RELEASE");
       if (error instanceof TypedDomainError
         && error.code === "OWNER_PRIVATE_HISTORY_SCAN_SATURATED") {
-        throw new AskRefusal(error);
+        throw startFailedWithRun(new AskRefusal(error), createdRunId);
       }
-      throw error;
+      throw startFailedWithRun(error, createdRunId);
     }
     // The run row now exists, and only this method ever queues its first job:
     // start-up recovery re-sends existing jobs and no sweep looks at runs. So a
@@ -9262,7 +9280,7 @@ export class PostgresAskApplication implements AskApplication {
       }
     } catch (error) {
       await this.#recordRunSetupFailure(runId, setupStep);
-      throw error;
+      throw startFailedWithRun(error, runId);
     }
     return modelAssignment === undefined
       ? { run_ref: runId, status: "QUEUED", ...appliedField }
@@ -9579,11 +9597,11 @@ export class PostgresAskApplication implements AskApplication {
       });
     } catch (error) {
       if (createdRunId !== undefined) await this.#recordRunSetupFailure(createdRunId, setupStep);
-      if (error instanceof AskAlreadyWaitingError) throw new AskAlreadyWaitingRefusal(error);
+      if (error instanceof AskAlreadyWaitingError) throw startFailedWithRun(new AskAlreadyWaitingRefusal(error), createdRunId);
       if (error instanceof TypedDomainError && error.code === "OWNER_PRIVATE_HISTORY_SCAN_SATURATED") {
-        throw new AskRefusal(error);
+        throw startFailedWithRun(new AskRefusal(error), createdRunId);
       }
-      throw error;
+      throw startFailedWithRun(error, createdRunId);
     }
     const decidedFields = {
       ...(pinned.assignment === undefined ? {} : {
@@ -9614,7 +9632,7 @@ export class PostgresAskApplication implements AskApplication {
       // Side-by-side C4: a send the run's release no longer serves already closed the job and wrote the waiver: QUEUED.
       if (!(error instanceof ReleaseNotServedError)) {
         await this.#recordRunSetupFailure(outcome.runId, "DISPATCH");
-        throw error;
+        throw startFailedWithRun(error, outcome.runId);
       }
     }
     // A5: nothing fitted the person's room at any strength, and it started on the cheapest choice (content-free: ids only).
@@ -10118,11 +10136,6 @@ export class PostgresAskApplication implements AskApplication {
 
   async readRunQuotaUsed(runId: string, ownership: RunOwnershipAccess): Promise<RunQuotaUsed | null> {
     return ownership.ownerRef === null ? null : readRunQuotaUsed(this.pool, { ownerRef: ownership.ownerRef, runId });
-  }
-
-  /** V4 start step, Task 57c (0165): the try's charges before Start given to the person's new debate, once. */
-  linkPreStartTry(ownerRef: string, tryRef: string, runId: string): Promise<number> {
-    return linkPreStartTry(this.pool, { ownerRef, tryRef, runId });
   }
 
   async readRunAnswer(runId: string, _session: Session, ownership: RunOwnershipAccess): Promise<Answer | null> {

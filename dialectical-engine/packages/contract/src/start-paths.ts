@@ -4,6 +4,7 @@ import {
   START_PATHS_SOURCES, START_REF_PATTERN, START_STEP_LIMITS, SUGGESTION_ID_PATTERN, VIEWPOINT_ID_PATTERN
 } from "@debateai/kernel";
 import { AccountReadingLevelSchema } from "./account-memory.js";
+import { BeforeStartIdSchema } from "./before-start.js";
 import { NamedLanguageSchema, QuestionLanguageChoiceSchema, QuestionLanguageOfferSchema, SiteLanguageSchema } from "./question-language.js";
 import { PurposeAnswerSchema, WEB_CONTRACT_LIMITS } from "./web.js";
 
@@ -220,7 +221,9 @@ export const StartListsRequestSchema = z.object({
   site_language: SiteLanguageSchema.optional(),
   reading_level: AccountReadingLevelSchema,
   question_language_choice: QuestionLanguageChoiceSchema.optional(),
-  join_only: JoinOnlySchema.optional()
+  join_only: JoinOnlySchema.optional(),
+  // The lists' check carries it on, so the merge, a combine on the menu and the fit need not send it.
+  before_start_id: BeforeStartIdSchema.optional()
 }).strict();
 export type StartListsRequest = z.infer<typeof StartListsRequestSchema>;
 
@@ -295,7 +298,7 @@ export const StartCombineRequestSchema = z.object({
   context: z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("MENU"), question_line: z.string().trim().min(1), check_ref: StartRefSchema,
       menu_id: z.string().regex(MENU_ID_PATTERN) }).strict(),
-    z.object({ kind: z.literal("DIG"), parent_run_id: z.uuid() }).strict()
+    z.object({ kind: z.literal("DIG"), parent_run_id: z.uuid(), before_start_id: BeforeStartIdSchema.optional() }).strict()
   ]),
   reading_level: AccountReadingLevelSchema,
   members: z.array(StartCombineMemberSchema).min(2).max(L.pathMembersMax)

@@ -8,6 +8,7 @@
 import { request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import { buildApi, type AdmissionView, type AskApplication } from "@debateai/api";
+import type { AskClarifyChargeEntry, PreStartChargeEntry } from "@debateai/budget";
 import type { StartListsEvent } from "@debateai/contract";
 import { MemorySavedQuestionKeyStore, generateDek } from "../../packages/crypto/src/index.js";
 import type { MapCallOutcome, MapCallRequest } from "@debateai/map";
@@ -19,6 +20,7 @@ import { debateShapePolicyStartValues, debateShapeStartStepStartValues } from "@
 import { createAskClarify } from "../../apps/api/src/ask-clarify.js";
 import type { QuestionLanguageLock } from "../../apps/api/src/question-language/decider.js";
 import { createSavedQuestionService } from "../../apps/api/src/saved-questions/service.js";
+import type { BeforeStartLinks } from "../../apps/api/src/start-step/before-start.js";
 import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
 import { createStartGates } from "../../apps/api/src/start-step/gates.js";
 import { startModelOfSeat } from "../../apps/api/src/start-step/seats.js";
@@ -100,6 +102,10 @@ export async function beforeStartServer(options: Readonly<{
   /** Which of several servers makes the pass (the database's lock); none given: this is the only one. */
   oneAtATime?: <T>(pass: (mine: () => boolean) => Promise<T>) => Promise<T | null>;
   /** What the process before it left: the database, the folder of keys, the key it signed with and its person. */
+  /** The money, where a test looks at it: what each paid call records, the giving at Start, and the application that takes the Start. */
+  money?: Readonly<{
+    record: (entry: AskClarifyChargeEntry | PreStartChargeEntry) => Promise<void>; beforeStart?: BeforeStartLinks; application?: Partial<AskApplication>;
+  }>;
   from?: Readonly<{ maria: TestHttpIdentity; store: FakeSavedQuestionStore; keys: MemorySavedQuestionKeyStore; key: ReturnType<typeof newStartStepKey> }>;
 }> = {}) {
   const maria = options.from?.maria ?? testHttpIdentity("before-start-maria");
@@ -116,7 +122,10 @@ export async function beforeStartServer(options: Readonly<{
     const waiting = held.get(kind);
     return waiting === undefined ? Promise.resolve() : new Promise((resolve) => { waiting.push(resolve); });
   };
-  const charges = createStartCharges({ record: async () => undefined, priceOf: () => PRICE, clock: () => new Date(), report: () => undefined });
+  const money = options.money;
+  const record = async (entry: AskClarifyChargeEntry | PreStartChargeEntry): Promise<void> => { await money?.record(entry); };
+  const making = money?.beforeStart === undefined ? {} : { making: money.beforeStart.making };
+  const charges = createStartCharges({ record, ...making, priceOf: () => PRICE, clock: () => new Date(), report: () => undefined });
   const targetOf = (model: string): ProviderDiscoveryTarget | null => TARGETS.find((target) => target.model === model) ?? null;
   const transport: StartTransport = Object.freeze({
     targetOf,
@@ -171,7 +180,7 @@ export async function beforeStartServer(options: Readonly<{
       return JSON.stringify({ questions: [{ text: CLARIFY_WHEN, answers: ["Up to 2030", "Up to 2050"] }],
         purpose: { text: "What do you want the answer for?", answers: ["To vote on it", "To write to the council"] } });
     },
-    reserve: async () => undefined, record: async () => undefined, clock: () => new Date(), report: () => undefined, sealed: [] });
+    reserve: async () => undefined, record, ...making, clock: () => new Date(), report: () => undefined, sealed: [] });
   let clarifying = freshClarify();
   const askClarify: ReturnType<typeof freshClarify> = { read: (...given) => clarifying.read(...given), joined: (...given) => clarifying.joined!(...given) };
   const store = options.from?.store ?? new FakeSavedQuestionStore(() => new Date());
@@ -195,9 +204,10 @@ export async function beforeStartServer(options: Readonly<{
   const savedQuestions = options.finishesKept === false ? before : service;
   const view: AdmissionView = Object.freeze({ registerVersion: SAVED_ACTIVE, modelScorecardInForce: false });
   const api = buildApi({
-    application: { readRunAnswer: async () => null } as unknown as AskApplication,
+    application: { readRunAnswer: async () => null, ...money?.application } as unknown as AskApplication,
     sessions: { ...testSessionApplication(identities), readSensitiveDataConsent: async () => account.consents ? "given" as const : "withdrawn" as const },
     askRoom: { readPersonPool: async () => ({ empty: !account.room, funding: null }) },
+    questionCheck: { check: async () => ({ outcome: "PASS" as const }) }, ...(money?.beforeStart === undefined ? {} : { beforeStart: money.beforeStart }),
     allowedOrigin: TEST_APP_ORIGIN, startStep: step, startStepKey: key, admissionView: async () => view, savedQuestions, askClarify,
     activeAccountOf: async (ownerRef: string) => owners.get(ownerRef) ?? null, startGates: createStartGates(gates.ports, options.gatePause ?? (async () => undefined)),
     startPassesOneAtATime: options.oneAtATime ?? (async (pass: (mine: () => boolean) => Promise<unknown>) => pass(() => true))

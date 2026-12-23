@@ -30,7 +30,7 @@ function world(over: Partial<StartResumeDeps> = {}, due: readonly StoppedReading
     userOf: async (ownerRef) => { asked.push("account"); return `user-${ownerRef}`; },
     savedQuestions: {
       stopped: async (_now, look) => { looks.push(look); return { due: state.due, waiting: state.due.length > 0 }; },
-      takeUp: async (_caller, _binding, id) => { asked.push(`open ${id}`); return { readLine: `line of ${id}`, readingLevel: "plain", choice: null, clarifyMissing: id === "q1" }; },
+      takeUp: async (_caller, _binding, id) => { asked.push(`open ${id}`); return { readLine: `line of ${id}`, readingLevel: "plain", choice: null, clarifyMissing: id === "q1", beforeStartId: null, checkRef: `check of ${id}` }; },
       takenUp: async ({ id }, as) => { ended.push(`${id} ${as}`); }
     },
     mayAsk: async () => { asked.push("consent"); return true; }, bindingOf: async () => { asked.push("plan"); return BINDING; },
@@ -61,6 +61,20 @@ describe("the passes over the readings that stopped before their end", () => {
     expect(w.clarified).toEqual(["line of q1"]);
     expect([...w.ended].sort()).toEqual(["q1 OVER", "q2 OVER", "q3 OVER"]);
     expect(w.reported).toEqual([{ event: "api.start_step.resumed", readings: 3 }]);
+  });
+
+  it("the small calls it makes are of the question the copy says: its own id for the lists, and its id and its check for the questions", async () => {
+    const lists: unknown[] = [];
+    const questions: unknown[] = [];
+    for (const beforeStartId of ["77777777-7777-4777-8777-777777777777", null]) {
+      const w = world({ clarify: async (_ownerRef, _line, _funding, made) => { questions.push(made); return { source: "NONE" }; },
+        step: { asks: async () => [HAIKU], resume: async (input: { before_start_id?: string }) => { lists.push(input.before_start_id); return "DONE"; } } as never,
+        savedQuestions: { stopped: async () => ({ due: [{ id: "q1", ownerRef: "ana", tries: 0 }], waiting: true }), takenUp: async () => undefined,
+          takeUp: async () => ({ readLine: "line", readingLevel: "plain", choice: null, clarifyMissing: true, beforeStartId, checkRef: "check" }) } as never });
+      await w.pass();
+    }
+    expect(lists).toEqual(["77777777-7777-4777-8777-777777777777", undefined]);
+    expect(questions).toEqual([{ beforeStartId: "77777777-7777-4777-8777-777777777777", checkRef: "check" }, { beforeStartId: null, checkRef: "check" }]);
   });
 
   it("another server makes the pass: nothing is asked and nothing opened here; with no reading that stopped, the turn is not even asked for", async () => {
@@ -177,7 +191,7 @@ describe("the passes over the readings that stopped before their end", () => {
     const saved = { stopped: async () => ({ due: readings(2), waiting: true }), takenUp: async () => undefined, takeUp: async (_caller: unknown, _binding: unknown, id: string) => {
       tried += 1;
       if (unwritable.includes(id)) throw new SavedQuestionUnwritableError();
-      return { readLine: `line of ${id}`, readingLevel: "plain" as const, choice: null, clarifyMissing: false };
+      return { readLine: `line of ${id}`, readingLevel: "plain" as const, choice: null, clarifyMissing: false, beforeStartId: null, checkRef: `check of ${id}` };
     } };
     const w = world({ savedQuestions: saved });
     const at: number[] = [];

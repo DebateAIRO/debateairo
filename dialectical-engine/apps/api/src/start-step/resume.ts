@@ -38,7 +38,8 @@ export type StartResumeDeps = Readonly<{
   gates: StartGates;
   /** Runs `pass` unless another server is making one (null). `mine`: whether it still is this one's turn. */
   oneAtATime<T>(pass: (mine: () => boolean) => Promise<T>): Promise<T | null>;
-  clarify(ownerRef: string, line: string, funding: FundingBasis | null): Promise<AskClarifyResponse>;
+  /** `made`: which question the call is made for, as its copy says: the page's own id of it (null: none kept), and its signed check. */
+  clarify(ownerRef: string, line: string, funding: FundingBasis | null, made: Readonly<{ beforeStartId: string | null; checkRef: string }>): Promise<AskClarifyResponse>;
   keeping: StartKeeping;
   clock(): Date;
   /** One content-free line. */
@@ -77,13 +78,14 @@ export function createStartResume(deps: StartResumeDeps): () => Promise<number> 
     if (reading === null) return "SKIPPED";
     const { readLine, readingLevel, choice } = reading;
     const how = await deps.step.resume({ question_line: readLine, reading_level: readingLevel, ...(choice === null ? {} : { question_language_choice: choice }),
+      ...(reading.beforeStartId === null ? {} : { before_start_id: reading.beforeStartId }),
       ownerRef, ...binding, funding: pool.funding, country: null, textGoesPublic: deps.textGoesPublic(binding.planKey) },
     deps.keeping.keeperFor(caller, binding, { readLine, readingLevel }, id), gates);
     await deps.savedQuestions.takenUp(stopped, how === "HELD" ? "HELD" : how === "UNREACHED" || how === "NOT_NOW" ? "AGAIN" : "OVER", deps.clock());
     // Its clarifying questions too, where they had not come: once, and only when the AIs answer and it is still kept.
     if (how === "DONE" && reading.clarifyMissing) {
       const asked = await gates.call(ASK_CLARIFY_MODEL_SETTINGS.model, { queue: false, wanted: () => true, send: async () => {
-        const value = await deps.clarify(ownerRef, readLine, pool.funding);
+        const value = await deps.clarify(ownerRef, readLine, pool.funding, { beforeStartId: reading.beforeStartId, checkRef: reading.checkRef });
         return { value, answered: value.source === "AI" ? true : null };
       } });
       if (asked !== "HELD" && asked.value.source === "AI") await deps.keeping.finish(caller, binding, { kind: "CLARIFY", readLine, clarify: asked.value }, id);

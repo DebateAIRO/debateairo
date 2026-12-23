@@ -13,7 +13,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WorkItemRepository } from "@debateai/battery";
-import { PostgresModelSpendStore, linkPreStartTry, preStartSpendRef, readRunQuotaUsed, recordPreStartCharge } from "@debateai/budget";
+import { PostgresModelSpendStore, linkBeforeStartCalls, preStartSpendRef, readRunQuotaUsed, recordPreStartCharge } from "@debateai/budget";
 import { PostgresDigModelRepository, createPool, migrate, type Pool } from "@debateai/db";
 import { continuedRunWake, runHandoverOf, type RunHandoverPort } from "../../apps/api/src/month-pause.js";
 import { continueFailedRun, failedRunContinuable, readFailedRunContinuable, readFailedRunMark, type FailedRunContinuePort } from "../../apps/api/src/run-continue.js";
@@ -186,7 +186,7 @@ describe("Task 57j (0168): what ran before the set-aside stays the site's; what 
     const tryRef = createHash("sha256").update(`try:${randomUUID()}`).digest("hex");
     await recordPreStartCharge(runner, { spendId: randomUUID(), ownerRef: owner!.ownerRef, grant: null, kind: "LIST",
       providerRef: preStartSpendRef("LIST", "deepinfra", "zai-org/GLM-5.3-Flash"), chargedOn: day(), chargeMicros: 4, inputTokens: 700, outputTokens: 90, tryRef });
-    expect(await linkPreStartTry(runner, { ownerRef: owner!.ownerRef, tryRef, runId: run })).toBe(1);
+    expect(await linkBeforeStartCalls(runner, { ownerRef: owner!.ownerRef, tryRef, runId: run })).toBe(1);
     const item = await workItem(run);
     await spend(run, 7);
     expect(await mine()).toBe(mineBefore + 11);

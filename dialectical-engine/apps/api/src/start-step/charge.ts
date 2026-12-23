@@ -4,6 +4,7 @@ import {
   type ProviderTargetPrice, type ReportedUsage
 } from "@debateai/budget";
 import { TypedDomainError, type FundingBasis } from "@debateai/kernel";
+import type { BeforeStartLinks } from "./before-start.js";
 import { previewModelRow, type ProviderCostEnvelopeSeam, type ProviderDiscoveryTarget } from "@debateai/providers";
 
 /**
@@ -51,6 +52,8 @@ export function createStartCharges(deps: Readonly<{
   priceOf(providerRef: string): ProviderTargetPrice | null;
   clock(): Date;
   report(line: Readonly<{ event: string; code: string }>): void;
+  /** Called as a call for a try begins; what it returns, once that call's charge is written (before-start.ts). */
+  making?: BeforeStartLinks["making"];
   newId?: () => string;
 }>): StartCharges {
   const newId = deps.newId ?? randomUUID;
@@ -73,6 +76,7 @@ export function createStartCharges(deps: Readonly<{
       const provider = previewModelRow(input.target.model)?.provider ?? null;
       const grant = input.funding?.kind === "INTERNAL"
         ? Object.freeze({ grantId: input.funding.grantId, grantEventId: input.funding.grantEventId }) : null;
+      const written = input.tryRef === undefined ? undefined : deps.making?.(input.tryRef);
       const seam: ProviderCostEnvelopeSeam = {
         assertCallAllowed: () => {
           if (down) throw new TypedDomainError("START_STEP_RECORD_DOWN", "START_STEP_RECORD_DOWN");
@@ -99,7 +103,9 @@ export function createStartCharges(deps: Readonly<{
             failuresInARow = 0;
           } catch (failure) {
             unrecorded(typeof failure === "object" && failure !== null && "code" in failure ? String(failure.code) : "");
+            return;
           }
+          await written?.();
         },
         assertUsageReported: () => undefined
       };

@@ -21,7 +21,7 @@ import { briefSourceOfAnswer, briefSourceOfPublic, digBriefMaterialOf, languageN
 import { AI_GENERATED_HEADER, AI_GENERATED_HEADER_VALUE } from "../../apps/api/src/ai-generated.js";
 import { engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
 import { signBriefCandidatePaths } from "../../apps/api/src/start-paths-at-ask.js";
-import { briefLineHash, digBriefLineHashes, newStartStepKey, type StartStepKey } from "../../apps/api/src/start-step/signing.js";
+import { briefLineHash, digBriefLineHashes, newStartStepKey, startTryRefOfId, type StartStepKey } from "../../apps/api/src/start-step/signing.js";
 import { digBriefLinesOf } from "../../apps/api/src/question-check/typed-texts.js";
 import { buildFairShapedAnswer } from "../support/v2uiFixtures.js";
 import { READS_REF, publicReadsDebate } from "../support/publicPageReadsFixture.js";
@@ -47,6 +47,7 @@ const MATERIAL: DigBriefMaterial = Object.freeze({
 });
 
 function gateway(...replies: readonly (string | Error)[]) {
+  const ended: string[] = [];
   const packets: PromptPacket[] = [];
   const reports: string[] = [];
   const recorded: AskClarifyChargeEntry[] = [];
@@ -63,10 +64,11 @@ function gateway(...replies: readonly (string | Error)[]) {
     },
     reserve: async (entry) => { reserved.push(entry.spendId); },
     record: async (entry) => { recorded.push(entry); },
+    making: (tryRef) => async () => { ended.push(`${tryRef[0]!} after ${String(recorded.length)}`); },
     clock: () => new Date("2026-12-02T10:00:00.000Z"),
     report: (line) => reports.push(line.code)
   });
-  return { port, packets, reports, recorded, reserved };
+  return { port, packets, reports, recorded, reserved, ended };
 }
 
 describe("the sealed contract", () => {
@@ -160,6 +162,19 @@ describe("the call", () => {
     const never = gateway("nonsense", "still nonsense");
     expect(await never.port.read(OWNER, MATERIAL, null)).toEqual({ source: "NONE" });
     expect(never.reports).toEqual(["UNREADABLE"]);
+  });
+  it("each paid call of a dig box names its try, and says so once its charge is written; the reused brief is charged to nobody", async () => {
+    const box = "b".repeat(64);
+    const twice = gateway("nonsense", reply(BRIEF));
+    await twice.port.read(OWNER, MATERIAL, null, box);
+    expect(twice.recorded.map((entry) => entry.tryRef)).toEqual([box, box]);
+    expect(twice.ended).toEqual(["b after 1", "b after 2"]);
+    await twice.port.read(OWNER, MATERIAL, null, "c".repeat(64));
+    expect(twice.recorded).toHaveLength(2);
+    const plain = gateway(reply(BRIEF));
+    await plain.port.read(OWNER, MATERIAL, null);
+    expect(Object.hasOwn(plain.recorded[0]!, "tryRef")).toBe(false);
+    expect(plain.ended).toEqual([]);
   });
   it("a failed call is NONE, never an error", async () => {
     const { port, reports } = gateway(new Error("down"));
@@ -317,6 +332,7 @@ describe("POST /v1/asks/dig-brief", () => {
   function apiOver(options: Readonly<{ answer?: Answer | null; consent?: "given" | "required"; pool?: () => Promise<Readonly<{ empty: boolean; funding: null }>>;
     cardState?: "FREE" | "DIGGING" | "DUG"; startStepKey?: StartStepKey; publicRun?: string; brief?: Omit<typeof BRIEF, "note_per_candidate"> }> = {}) {
     const seen: DigBriefMaterial[] = [];
+    const tries: unknown[] = [];
     const { answer } = answerWithPath();
     const application = {
       submit: async () => { throw new Error("not reached"); },
@@ -326,7 +342,7 @@ describe("POST /v1/asks/dig-brief", () => {
     const sessions = { ...testSessionApplication([IDENTITY]), readSensitiveDataConsent: async () => options.consent ?? "given" };
     const debate = publicReadsDebate();
     const api = buildApi({ application, sessions, allowedOrigin: TEST_APP_ORIGIN,
-      digBrief: { read: async (_ownerRef: string, material: DigBriefMaterial) => { seen.push(material); return { source: "AI" as const, brief: options.brief ?? BRIEF }; } },
+      digBrief: { read: async (_ownerRef: string, material: DigBriefMaterial, _funding: unknown, tryRef?: string) => { seen.push(material); tries.push(tryRef); return { source: "AI" as const, brief: options.brief ?? BRIEF }; } },
       publicTree: {
         readPublicDebate: async () => debate,
         tree: {
@@ -338,7 +354,7 @@ describe("POST /v1/asks/dig-brief", () => {
       ...(options.pool === undefined ? {} : { askRoom: { readPersonPool: options.pool } }),
       ...(options.startStepKey === undefined ? {} : { startStepKey: options.startStepKey })
     } as never);
-    return { api, seen };
+    return { api, seen, tries };
   }
   const post = (api: ReturnType<typeof buildApi>, payload: unknown, sent: Record<string, string> = headers) =>
     api.inject({ method: "POST", url: "/v1/asks/dig-brief", headers: sent, payload: payload as Record<string, unknown> });
@@ -408,6 +424,18 @@ describe("POST /v1/asks/dig-brief", () => {
     // DigBriefResponseSchema's AI answer as origin/dev ships it: strict, with no `words_ref`.
     const OldResponseSchema = z.object({ source: z.literal("AI"), brief: DigBriefSchema, candidate_paths: z.array(DigBriefCandidatePathSchema).optional() }).strict();
     expect(OldResponseSchema.safeParse(answer).success).toBe(true);
+  });
+  it("a dig box named by its page: the brief is made for that box's own try, on the person's debate and on a public page; none named, none", async () => {
+    const key = newStartStepKey();
+    const { api, tries } = apiOver({ startStepKey: key });
+    const box = "77777777-7777-4777-8777-777777777777";
+    for (const of of [{ parent_run_id: PARENT, place: "w", before_start_id: box }, { public_ref: READS_REF, place: "w", before_start_id: box }, { parent_run_id: PARENT, place: "w" }]) {
+      expect((await post(api, of)).statusCode).toBe(200);
+    }
+    const made = startTryRefOfId(key, { ownerScope: `owner:${IDENTITY.authenticated.ownerRef}`, id: box });
+    expect(tries).toEqual([made, made, undefined]);
+    expect((await post(api, { parent_run_id: PARENT, place: "w", before_start_id: "w" })).statusCode).toBe(400);
+    await api.close();
   });
   it("a card on a public page: read from the page", async () => {
     const { api, seen } = apiOver();
