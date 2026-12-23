@@ -5398,7 +5398,11 @@ From this step the press is kept first, in one transaction with the person's con
     the kept questions whose moment has come.
   - `debate_deletion.find_members(uuid,uuid)`, `debate_deletion.close_work(uuid)`, `debate_deletion.stop_publishing(uuid)`,
     `debate_deletion.mark_run(uuid,boolean)`, `debate_deletion.settle(uuid)`, `debate_deletion.state_of(timestamptz,timestamptz,text)`: the
-    others' helpers; no login runs them. A new way to ask for a publication is stopped in `stop_publishing`, and nowhere else.
+    others' helpers; no login runs them. A new way to ask for a publication is stopped in `stop_publishing`, and nowhere else. A Make public
+    kept as a request of its own is ended there by its own step's `identity.end_publish_request_internal(uuid,text,jsonb)`, where the
+    database has it.
+- The step refuses to apply (`DEBATE_DELETION_OWNER_UNABLE`) where its owner could not read, write or call what its functions need on
+  earlier objects.
 - A run is marked with the rows 0123 and 0247 write, under one confirmation and one instant for all the runs of a debate, so 0247's resume and
   finalize finish it, called by this release or by the one before. A run whose attestation secret is already gone is marked too, and
   `member.proof_missing` says so.
