@@ -2,7 +2,7 @@ import { z } from "zod";
 import { AccountReadingLevelSchema } from "./account-memory.js";
 import { NamedLanguageSchema } from "./question-language.js";
 import {
-  START_STEP_LIMITS, START_STEP_NONE_REASONS, SignedStartListSchema, SignedStartMenuSchema, StartCheckSchema, StartCombineMemberSchema,
+  START_STEP_LIMITS, START_STEP_NONE_REASONS, StartAngleSchema, SignedStartListSchema, SignedStartMenuSchema, StartCheckSchema, StartCombineMemberSchema,
   type StartCombineMember
 } from "./start-paths.js";
 import { AskClarifyResponseSchema } from "./web.js";
@@ -54,6 +54,19 @@ const S = SAVED_QUESTION_LIMITS;
  */
 export const SavedQuestionIdSchema = z.uuid().refine((id) => id === id.toLowerCase(), { message: "a saved question's id is lowercase" });
 
+/**
+ * How far a reading with no paths yet has come, as the server keeps it for itself: the angles its first AI planned (what a list still to
+ * be written is written from; none yet: it had not answered), whether every list writer has ended, which of them answered something that
+ * could not be used (paid, so not asked again), and when the server last had something of it to keep. Only the server writes it, and it goes
+ * once the paths are there.
+ */
+export const SavedQuestionUnfinishedSchema = z.object({
+  angles: z.array(StartAngleSchema.extend({ label: z.string().min(1).max(650), focus: z.string().min(1).max(2_000) })).max(L.anglesMax),
+  lists_ended: z.boolean(),
+  lists_failed: z.array(z.number().int().min(1).max(L.listsMax)).max(L.listsMax).optional(),
+  at: z.iso.datetime()
+}).strict();
+
 /** The half the server signed at Next: the line the AIs read, the proof it passed its check, the lists and how the reading ended. */
 export const SavedQuestionReadingSchema = z.object({
   read_line: z.string().min(1).max(S.boxMaxBytes).refine((line) => line.trim() !== "", { message: "the read line holds words" }),
@@ -68,7 +81,8 @@ export const SavedQuestionReadingSchema = z.object({
   /** The lists not merged into the menu yet. */
   late_lists: z.array(SignedStartListSchema).max(L.lateListsMax),
   end: z.enum(SAVED_QUESTION_ENDS),
-  none_reason: z.enum(START_STEP_NONE_REASONS).optional()
+  none_reason: z.enum(START_STEP_NONE_REASONS).optional(),
+  unfinished: SavedQuestionUnfinishedSchema.optional()
 }).strict();
 
 /**

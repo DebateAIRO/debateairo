@@ -2917,8 +2917,9 @@ export class FileRunContentKeyStore implements RunContentKeyStore {
  * sits beside the debates' keys, in a folder of its own (<root>/saved-questions/<id>/question-key.v1.json), so it never
  * counts, lists or opens as a debate's key: account erasure counts the debates' keys one by one. The stores below copy
  * the run-key stores step for step (custody modes, the `wx` temporary, fsync and rename, durableRemoveDirectory); they
- * differ in one way: a key opens only with the caller's own { userId, ownerRef } (the session's, or the export claim's),
- * checked against the file's owner_ref, and never by resolving an owner in the database.
+ * differ in one way: a key opens only with the caller's own { userId, ownerRef } (the session's, the export claim's, or, for a
+ * question whose reading stopped with its server, the account the API's own pass is finishing it for), checked against the file's
+ * owner_ref; the store itself never resolves an owner.
  */
 export function savedQuestionKeyId(id: string): string {
   return `saved-question:${id}:v1`;
@@ -2934,8 +2935,20 @@ export interface SavedQuestionKeyStore {
   ownerRef(id: string): Promise<string>;
   /** Every id whose file names ownerRef, sorted, read without the user key (account erasure lists them so). */
   listByOwner(ownerRef: string): Promise<readonly string[]>;
+  /** The mark beside a question's key that its reading is unfinished; null: none. It says no word of the question and opens nothing. */
+  unfinished(id: string): Promise<SavedQuestionUnfinishedMark | null>;
+  /** Writes that mark, or takes it away (null). A question with no key gets none: it is deleted, and nothing of it is made again. */
+  markUnfinished(id: string, mark: SavedQuestionUnfinishedMark | null): Promise<void>;
+  /** Every marked question with the account its key names, sorted by id, read without any user key; one that cannot be read is left out. */
+  listUnfinished(): Promise<readonly (SavedQuestionUnfinishedMark & Readonly<{ id: string; ownerRef: string }>)[]>;
   destroy(id: string): Promise<KeyDestroyResult>;
 }
+
+/**
+ * What the API may know of a kept question without opening it: that its reading has not come to its end, when it was last heard of, how
+ * often it was taken up again with no AI to be reached, and whether one has it now (`taken`: no other takes it up).
+ */
+export type SavedQuestionUnfinishedMark = Readonly<{ at: Date; tries: number; taken: boolean }>;
 
 /** A question key that is absent, another owner's, or does not open. Carries no id. */
 export class SavedQuestionKeyUnresolvedError extends CryptoError {
@@ -2947,6 +2960,18 @@ export class SavedQuestionKeyUnresolvedError extends CryptoError {
 
 const SAVED_QUESTION_KEY_FOLDER = "saved-questions";
 const SAVED_QUESTION_KEY_FILE = "question-key.v1.json";
+/** Inside the question's own folder, so whatever destroys its key takes the mark with it. */
+const SAVED_QUESTION_UNFINISHED_FILE = "unfinished.v1.json";
+/** A mark being written as its question is deleted can leave the folder not empty for a moment; the removal is then made again. */
+const SAVED_QUESTION_DESTROY_TRIES = 4;
+
+function savedQuestionMarkOf(value: unknown): SavedQuestionUnfinishedMark | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { version, at, tries, taken } = value as Record<string, unknown>;
+  const time = typeof at === "string" ? Date.parse(at) : Number.NaN;
+  return version !== 1 || Number.isNaN(time) || typeof tries !== "number" || !Number.isInteger(tries) || tries < 0 || typeof taken !== "boolean"
+    ? null : Object.freeze({ at: new Date(time), tries, taken });
+}
 
 type StoredSavedQuestionKey = Readonly<{
   version: 1;
@@ -3052,6 +3077,7 @@ function pathlessSavedQuestionKeyError(error: unknown, code: string): Error {
 
 export class MemorySavedQuestionKeyStore implements SavedQuestionKeyStore {
   readonly #records = new Map<string, StoredSavedQuestionKey>();
+  readonly #marks = new Map<string, SavedQuestionUnfinishedMark>();
 
   constructor(private readonly users: ReadableUserDekStore) {}
 
@@ -3090,8 +3116,25 @@ export class MemorySavedQuestionKeyStore implements SavedQuestionKeyStore {
       .sort());
   }
 
+  async unfinished(id: string): Promise<SavedQuestionUnfinishedMark | null> {
+    if (!UUID_V4.test(id)) throw new SavedQuestionKeyUnresolvedError();
+    return this.#marks.get(id) ?? null;
+  }
+
+  async markUnfinished(id: string, mark: SavedQuestionUnfinishedMark | null): Promise<void> {
+    if (!UUID_V4.test(id)) throw new SavedQuestionKeyUnresolvedError();
+    if (mark === null) this.#marks.delete(id);
+    else if (this.#records.has(id)) this.#marks.set(id, Object.freeze({ ...mark }));
+  }
+
+  async listUnfinished(): Promise<readonly (SavedQuestionUnfinishedMark & Readonly<{ id: string; ownerRef: string }>)[]> {
+    return Object.freeze([...this.#marks].sort(([a], [b]) => a < b ? -1 : 1)
+      .map(([id, mark]) => Object.freeze({ id, ownerRef: this.#records.get(id)!.owner_ref, ...mark })));
+  }
+
   async destroy(id: string): Promise<KeyDestroyResult> {
     if (!UUID_V4.test(id)) throw new SavedQuestionKeyUnresolvedError();
+    this.#marks.delete(id);
     return this.#records.delete(id) ? "DESTROYED" : "ALREADY_ABSENT";
   }
 }
@@ -3272,13 +3315,79 @@ export class FileSavedQuestionKeyStore implements SavedQuestionKeyStore {
     return Object.freeze(owned.sort());
   }
 
+  async unfinished(id: string): Promise<SavedQuestionUnfinishedMark | null> {
+    if (!UUID_V4.test(id)) throw new SavedQuestionKeyUnresolvedError();
+    try {
+      return savedQuestionMarkOf(await readCustodyRecord(join(this.root, SAVED_QUESTION_KEY_FOLDER, id, SAVED_QUESTION_UNFINISHED_FILE), this.fileSystem));
+    } catch (error) {
+      if (error instanceof CryptoCustodyError) throw error;
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw new SavedQuestionKeyUnresolvedError();
+    }
+  }
+
+  async markUnfinished(id: string, mark: SavedQuestionUnfinishedMark | null): Promise<void> {
+    if (!UUID_V4.test(id)) throw new SavedQuestionKeyUnresolvedError();
+    const directory = join(this.root, SAVED_QUESTION_KEY_FOLDER, id);
+    const location = join(directory, SAVED_QUESTION_UNFINISHED_FILE);
+    if (mark === null) {
+      try {
+        await this.fileSystem.rm(location, { force: true });
+      } catch (error) {
+        throw pathlessSavedQuestionKeyError(error, "SAVED_QUESTION_MARK_FAILED");
+      }
+      return;
+    }
+    const temporary = `${location}.${randomBytes(8).toString("hex")}.tmp`;
+    let file: Awaited<ReturnType<typeof open>> | undefined;
+    try {
+      const modes = await custodyWriteModes(this.root, this.fileSystem);
+      // The folder is never made here: with no key there is no question to mark.
+      file = await this.fileSystem.open(temporary, "wx", modes.file);
+      await file.writeFile(JSON.stringify({ version: 1, at: mark.at.toISOString(), tries: mark.tries, taken: mark.taken }), "utf8");
+      await applyCustodyGroupOwnership(file, modes);
+      await this.fileSystem.chmod(temporary, modes.file);
+      await assertPublishableUnderCustody(file, directory, modes, this.fileSystem);
+      await file.sync();
+      await file.close();
+      file = undefined;
+      await this.fileSystem.rename(temporary, location);
+    } catch (error) {
+      await file?.close().catch(() => undefined);
+      await this.fileSystem.rm(temporary, { force: true }).catch(() => undefined);
+      // Deleted meanwhile: the file system says so in more than one way.
+      if (!await this.exists(id).catch(() => true)) return;
+      throw pathlessSavedQuestionKeyError(error, "SAVED_QUESTION_MARK_FAILED");
+    }
+  }
+
+  async listUnfinished(): Promise<readonly (SavedQuestionUnfinishedMark & Readonly<{ id: string; ownerRef: string }>)[]> {
+    let entries: Dirent<string>[];
+    try {
+      entries = await this.fileSystem.readdir(join(this.root, SAVED_QUESTION_KEY_FOLDER), { withFileTypes: true });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return Object.freeze([]);
+      throw new SavedQuestionKeyUnresolvedError();
+    }
+    const marked: (SavedQuestionUnfinishedMark & Readonly<{ id: string; ownerRef: string }>)[] = [];
+    for (const { name } of entries.filter((entry) => entry.isDirectory() && UUID_V4.test(entry.name)).sort((a, b) => a.name < b.name ? -1 : 1)) {
+      const mark = await this.unfinished(name).catch(() => null);
+      const ownerRef = mark === null ? null : await this.ownerRef(name).catch(() => null);
+      if (mark !== null && ownerRef !== null) marked.push(Object.freeze({ id: name, ownerRef, ...mark }));
+    }
+    return Object.freeze(marked);
+  }
+
   async destroy(id: string): Promise<KeyDestroyResult> {
     if (!UUID_V4.test(id)) throw new SavedQuestionKeyUnresolvedError();
     const folder = join(this.root, SAVED_QUESTION_KEY_FOLDER);
-    try {
-      return await durableRemoveDirectory(join(folder, id), folder, this.fileSystem);
-    } catch (error) {
-      throw pathlessSavedQuestionKeyError(error, "SAVED_QUESTION_KEY_DESTROY_FAILED");
+    for (let tries = 1; ; tries += 1) {
+      try {
+        return await durableRemoveDirectory(join(folder, id), folder, this.fileSystem);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOTEMPTY" && tries < SAVED_QUESTION_DESTROY_TRIES) continue;
+        throw pathlessSavedQuestionKeyError(error, "SAVED_QUESTION_KEY_DESTROY_FAILED");
+      }
     }
   }
 }
@@ -3434,6 +3543,8 @@ export interface PublicationKeyStore {
   store(publicationRef: string, key: Uint8Array): Promise<void>;
   load(publicationRef: string): Promise<LoadedPublicationKey>;
   exists(publicationRef: string): Promise<boolean>;
+  /** Whether the store itself is where it should be. Absent: a store that cannot go missing. */
+  storePresent?(): Promise<boolean>;
   destroy(publicationRef: string): Promise<KeyDestroyResult>;
 }
 
@@ -3699,6 +3810,16 @@ export class FilePublicationKeyStore implements PublicationKeyStore {
     }
   }
 
+  async storePresent(): Promise<boolean> {
+    try {
+      await this.fileSystem.lstat(join(this.root, "publications"));
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+      throw error;
+    }
+  }
+
   async destroy(publicationRef: string): Promise<KeyDestroyResult> {
     assertPublicationRef(publicationRef);
     const publications = join(this.root, "publications");
@@ -3828,6 +3949,15 @@ export class PublicationCipher {
 
   exists(publicationRef: string): Promise<boolean> {
     return this.keys.exists(publicationRef);
+  }
+
+  /**
+   * For a key that could not be opened: PRESENT, its record's folder is there; GONE, the store is there and holds none for this debate;
+   * STORE_ABSENT, the store itself is missing, so nothing is known of the key.
+   */
+  async keyState(publicationRef: string): Promise<"PRESENT" | "GONE" | "STORE_ABSENT"> {
+    if (await this.keys.exists(publicationRef)) return "PRESENT";
+    return await this.keys.storePresent?.() === false ? "STORE_ABSENT" : "GONE";
   }
 
   async keyReadable(publicationRef: string): Promise<boolean> {

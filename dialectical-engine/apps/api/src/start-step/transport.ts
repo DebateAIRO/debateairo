@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { PreStartChargeKind } from "@debateai/budget";
-import { START_STEP_LIMITS } from "@debateai/kernel";
+import { START_STEP_LIMITS, TypedDomainError } from "@debateai/kernel";
 import {
   START_CALL_SITES, START_STEP_TIMING, mapErrorCodeOf, mapProviderPieces, type MapCallOutcome, type MapCallRequest, type MapCaller
 } from "@debateai/map";
@@ -20,7 +20,8 @@ import { startModelOfSeat, type StartBusyBook } from "./seats.js";
  * dropped, and the only record is the person's charge (charge.ts) through the call's money seam.
  * Role JUDGE on the served lane, as the map's calls; the seat's "#2" mark is stripped before anything is sent.
  *
- * A model the vendor refused as busy (an unbilled refusal, proved by the gate) ends its call at once, BUSY, with no
+ * Any other unbilled refusal (the vendor was not reached, the gate's slots were full) has the policy's one resend after its wait, except
+ * for a call made `once`. A model the vendor refused as busy (an unbilled refusal, proved by the gate) ends its call at once, BUSY, with no
  * 60-second resend (the step lasts about a minute), and sits out the busy book's two minutes. A refusal of the money seam
  * (the record down, an unpriced target) is STOPPED: nothing was sent. Any other failure is FAILED with its code. Every
  * call's end is told to `onCallEnd` exactly once, after its outcome is settled (the model, the outcome, the time; never
@@ -68,6 +69,8 @@ export type StartTransport = Readonly<{
     seamFor(kind: PreStartChargeKind, target: ProviderDiscoveryTarget): ProviderCostEnvelopeSeam;
     busy: StartBusyBook;
     onCallEnd(end: StartCallEnd): void;
+    /** Never sent a second time after an unbilled refusal: a call the server makes by itself (gates.ts), where a vendor out of reach counts once. */
+    once?: boolean;
   }>): MapCaller;
 }>;
 
@@ -79,6 +82,9 @@ const GIVE_UP_WHEN_BUSY: PreviewBusyCoordinator = Object.freeze({
   answered: () => undefined
 });
 
+/** The wait before the policy's one resend, for a call that has none: it ends the call there. */
+const NO_RESEND = (): Promise<never> => Promise.reject(new TypedDomainError("PROVIDER_CALL_FAILED", "START_STEP_SENT_ONCE"));
+
 /** The seam refusals that mean nothing was sent and nothing more should be (the map's STOPPED). */
 const START_STEP_STOP_CODES: ReadonlySet<string> = new Set(["START_STEP_RECORD_DOWN", "START_STEP_UNPRICED"]);
 
@@ -89,7 +95,7 @@ const contractHashOf = (contract: PromptContract): string =>
 export function createStartTransport(deps: Readonly<{ fetch: typeof fetch; targets: readonly ProviderDiscoveryTarget[]; now?: () => number }>): StartTransport {
   const now = deps.now ?? Date.now;
   const targetOf = (model: string): ProviderDiscoveryTarget | null => deps.targets.find((target) => target.model === model) ?? null;
-  const gatewayFor = (config: PreviewProviderTestConfig, target: ProviderDiscoveryTarget) => withPreviewProviderCallPolicy(
+  const gatewayFor = (config: PreviewProviderTestConfig, target: ProviderDiscoveryTarget, once: boolean) => withPreviewProviderCallPolicy(
     new OpenAICompatibleProviderGateway({
       fetchImplementation: deps.fetch, endpoint: target.baseUrl, model: target.model, maker: target.maker,
       ...providerTargetGatewayControls(target), ...previewTargetGatewayControls(config, target),
@@ -97,7 +103,7 @@ export function createStartTransport(deps: Readonly<{ fetch: typeof fetch; targe
       // Nothing persisted: no run exists, and the person's charge is the only record (the money seam).
       persistRawArtifact: async (artifact) => artifact.artifactId,
       appendLedgerEntry: async (entry) => entry.attemptId
-    }), config, target, { busy: GIVE_UP_WHEN_BUSY });
+    }), config, target, { busy: GIVE_UP_WHEN_BUSY, ...(once ? { sleep: NO_RESEND } : {}) });
   return Object.freeze({
     targetOf,
     callerFor: (input) => Object.freeze({
@@ -123,7 +129,7 @@ export function createStartTransport(deps: Readonly<{ fetch: typeof fetch; targe
         let outcome: MapCallOutcome<T>;
         try {
           const pieces = mapProviderPieces(request.spec);
-          const response = await gatewayFor(input.config, target).call({
+          const response = await gatewayFor(input.config, target, input.once === true).call({
             runId: null, subjectItemId: randomUUID(), callSiteKey: request.callSiteKey, role: "JUDGE", lane: "served",
             bound: START_STEP_CALL_BOUNDS[kind], contractHash: contractHashOf(request.spec.contract), providerRef: target.providerRef,
             packet: pieces.framed.packet, classifyContent: pieces.classifyContent, buildRepairPacket: pieces.buildRepairPacket,

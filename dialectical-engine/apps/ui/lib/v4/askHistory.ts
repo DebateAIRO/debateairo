@@ -1,3 +1,5 @@
+import { startTryOf, type V4StartTry } from "./startKept.js";
+
 /*
  * V4 start step, Task 76c (read-f2, choose-f2, choose-f21, ask-f12; owner answers Q2 A and Q3 A): the ask page's place in
  * this tab's history. Step 2 has its own entry; an entry holds the words (step 1 and step 2), or after Start the debate's id,
@@ -9,9 +11,10 @@
 /**
  * What the page keeps in an entry: the words of step 1 or step 2, or the debate a started question became. Task 76f (owner answer
  * S1 A): step 2's entry also names the question the account keeps (`savedId`), so a reload on step 2 reopens it from the account;
- * step 1's entry never does.
+ * step 1's entry never does. `tried`: the try of the reading these words were last read under, so a reload before the account keeps
+ * the question goes on under the same one.
  */
-export type AskHistoryState = Readonly<{ step: "ask" | "read"; words: string; savedId?: string }> | Readonly<{ step: "started"; runId: string }>;
+export type AskHistoryState = Readonly<{ step: "ask" | "read"; words: string; savedId?: string; tried?: V4StartTry }> | Readonly<{ step: "started"; runId: string }>;
 
 /** The one key this page writes inside history.state, beside the router's own keys. */
 export const ASK_HISTORY_KEY = "v4ask";
@@ -34,7 +37,8 @@ export function askHistoryOf(state: unknown): AskHistoryState | null {
   if ((step === "ask" || step === "read") && typeof held.words === "string" && held.words.trim().length > 0) {
     // Task 76f: a saved question's id only in step 2's entry, and only as a string (any other value is dropped).
     const savedId = step === "read" && typeof held.savedId === "string" && held.savedId.length > 0 ? held.savedId : null;
-    return Object.freeze(savedId === null ? { step, words: held.words } : { step, words: held.words, savedId });
+    const tried = startTryOf(held.tried);
+    return Object.freeze({ step, words: held.words, ...(savedId === null ? {} : { savedId }), ...(tried === undefined ? {} : { tried }) });
   }
   if (step === "started" && typeof held.runId === "string" && held.runId.length > 0) return Object.freeze({ step, runId: held.runId });
   return null;
@@ -43,8 +47,8 @@ export function askHistoryOf(state: unknown): AskHistoryState | null {
 /** `state` with the page's own part set: every key already there (the router's) is kept; the state handed in is not changed. */
 export function withAskHistory(state: unknown, ask: AskHistoryState): Record<string, unknown> {
   const own = ask.step === "started" ? { step: ask.step, runId: ask.runId }
-    : ask.step === "read" && ask.savedId !== undefined ? { step: ask.step, words: ask.words, savedId: ask.savedId }
-      : { step: ask.step, words: ask.words };
+    : { step: ask.step, words: ask.words, ...(ask.step === "read" && ask.savedId !== undefined ? { savedId: ask.savedId } : {}),
+        ...(ask.tried === undefined ? {} : { tried: ask.tried }) };
   return { ...(recordOf(state) ?? {}), [ASK_HISTORY_KEY]: own };
 }
 

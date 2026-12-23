@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Answer, AnswerContribution, AnswerStory, ContractClient, DigLinks, OwnPublicDebate, PublicDebate, RunProjection } from "@debateai/contract";
 import { contractClient } from "../contractClient.js";
 import { readDigRecords, readLastVisit } from "./accountMemory.js";
@@ -216,16 +216,24 @@ export function useOwnerPublicNotes(runId: string | null, debate: PublicDebate, 
  * The owner's own debate as its public page shows it (the byline, the upvote count, "changed after review"), so their own address draws the
  * same head as the public one. Undefined while it is read; null when the read fails (a page hidden for a review, the read limit, a lost
  * connection), so the head says the debate is public with what it knows; nothing is read for a debate that is not public. `readAgain`: another
- * value reads it again, with what it already shows staying until then.
+ * value reads it again, with what it already shows staying until then. `onFailed`: hears why a read failed, since the API may have said
+ * that the debate is hidden or not there (pageRedraw.ts goneChangeOf).
  */
-export function usePublicCopy(publicRef: string | null, client: Pick<ContractClient, "readPublicDebate"> = contractClient, readAgain: unknown = null): PublicDebate | null | undefined {
+export function usePublicCopy(publicRef: string | null, client: Pick<ContractClient, "readPublicDebate"> = contractClient, readAgain: unknown = null,
+  onFailed?: (failure: unknown) => void): PublicDebate | null | undefined {
   const [copy, setCopy] = useState<Readonly<{ publicRef: string; debate: PublicDebate | null }> | null>(null);
+  const failed = useRef(onFailed);
+  useEffect(() => { failed.current = onFailed; });
   useEffect(() => {
     if (publicRef === null) return undefined;
     let active = true;
     void Promise.resolve().then(() => client.readPublicDebate(publicRef)).then(
       (debate) => { if (active) setCopy({ publicRef, debate }); },
-      () => { if (active) setCopy({ publicRef, debate: null }); }
+      (failure: unknown) => {
+        if (!active) return;
+        setCopy({ publicRef, debate: null });
+        failed.current?.(failure);
+      }
     );
     return () => {
       active = false;

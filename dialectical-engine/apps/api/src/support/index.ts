@@ -54,7 +54,7 @@ export type SupportRoutePolicy = (route: SupportRoutePath) => Readonly<{
     auth: "public" | "user" | "operator";
     origin?: "trusted";
     // The shared policy table's session member; the support routes are "optional" ones.
-    session?: "optional" | "best-effort";
+    session?: "optional" | "best-effort" | "unextended";
   }>;
 }>;
 
