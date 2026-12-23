@@ -198,7 +198,7 @@ function PublicDebatePage({ debate: drawn, liveToken, wordsKept, locale, storyLo
       <ReadPageAgainContext.Provider value={readAgain}>
       <PublicReportHidItContext.Provider value={onReportHidIt}>
       {/* The layout already holds the one <main>; the top bar above it shows the quota ring to a signed-in reader, as on every page. */}
-      <div className="main wide" data-public-page id={first === null ? "page-content" : undefined} tabIndex={-1}>
+      <div className="main wide" data-public-page id="page-content" tabIndex={-1}>
         <div className="pd-wrap">
           <div className="stack g16">
             {/* The debate's head, the same at the owner's own address (components/v4/V4DebateHead.tsx). */}
