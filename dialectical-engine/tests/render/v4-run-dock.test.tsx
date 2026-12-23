@@ -20,11 +20,12 @@ const DIG = "55555555-5555-4555-8555-555555550025";
 const QUESTION = "Should the library open on Sundays?";
 const READY_BY = new Date(2026, 11, 14, 14, 38);
 
-const server = vi.hoisted(() => ({ run: null as unknown, reads: [] as string[] }));
+const server = vi.hoisted(() => ({ run: null as unknown, reads: [] as string[], lists: 0, signedOut: false }));
 vi.mock("@/lib/contractClient", async (original) => ({
   ...(await original<typeof import("../../apps/ui/lib/contractClient.js")>()),
+  holdsNoSession: () => server.signedOut,
   contractClient: {
-    readAnswerIndex: async () => ({ items: [], limit: 12, offset: 0, total: 2, open_runs: [
+    readAnswerIndex: async () => ((server.lists += 1), {  items: [], limit: 12, offset: 0, total: 2, open_runs: [
       { run_ref: DIG, question_line: "Dig: why Sundays?", state: "RUNNING", terminal_reason: null, created_at_sequence: 9, dug_from: RUN },
       { run_ref: RUN, question_line: QUESTION, state: "RUNNING", terminal_reason: null, created_at_sequence: 8, dug_from: null }
     ] }),
@@ -79,6 +80,8 @@ beforeEach(() => {
   vi.stubGlobal("ResizeObserver", ResizeObserverStub);
   server.run = running();
   server.reads = [];
+  server.lists = 0;
+  server.signedOut = false;
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -134,6 +137,36 @@ describe("the bar at the foot of every page", () => {
     server.run = running("SETTLED");
     await flush(10_000);
     expect(dock()).toBeNull();
+  });
+
+  it.each(["debateai:session-changed", "debateai:staff-session-ended"])("signed out while the page stays (%s): the bar goes at once and asks nothing more, until somebody signs in", async (event) => {
+    await mount("/public/debate/f1000000-0000-4000-8000-000000000001");
+    expect(dock()).not.toBeNull();
+    server.signedOut = true;
+    server.reads = [];
+    server.lists = 0;
+    act(() => { window.dispatchEvent(new Event(event)); });
+    expect(dock()).toBeNull();
+    await flush(120_000);
+    expect(dock()).toBeNull();
+    expect([server.lists, server.reads]).toEqual([0, []]);
+    server.signedOut = false;
+    await act(async () => { window.dispatchEvent(new Event(event)); });
+    await flush();
+    await flush();
+    expect(dock()).not.toBeNull();
+    expect(server.lists).toBe(1);
+  });
+
+  it("signed out, a new page asks again, as a page opened afresh does", async () => {
+    await mount("/debates");
+    server.signedOut = true;
+    act(() => { window.dispatchEvent(new Event("debateai:session-changed")); });
+    server.signedOut = false;
+    await act(async () => { setPathname("/pricing"); root.render(<V4RunDock catalog={{ ...EN }} locale="en" />); });
+    await flush();
+    await flush();
+    expect(dock()).not.toBeNull();
   });
 
   it("nothing running: no bar, and no room kept", async () => {

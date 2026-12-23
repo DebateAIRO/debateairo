@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from
 import type { RunProjection } from "@debateai/contract";
 import { announce } from "@/components/Toast";
 import { Beam, I } from "@/components/ui/kit";
-import { contractClient, isNotFound } from "@/lib/contractClient";
+import { contractClient, holdsNoSession, isNotFound } from "@/lib/contractClient";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { ownWords } from "@/lib/v4/ownWords";
 import { dockMeterOf, dockWordsOf, ownDebateOf, runStillOpen } from "@/lib/v4/runDock";
@@ -62,6 +62,8 @@ export function V4RunDock({ catalog, locale }: Readonly<{ catalog: MessageCatalo
   const [open, setOpen] = useState(false);
   // A tab shown again after the bar stopped reading (nothing ran) reads the list again, as a new page would.
   const [shownAgain, setShownAgain] = useState(0);
+  // Signed out while this page is open: nothing more is asked, until somebody signs in or a new page opens.
+  const [signedOut, setSignedOut] = useState(false);
   const restartKey = `${pathname ?? ""}#${String(shownAgain)}`;
   const listReadFor = useRef<string | null>(null);
 
@@ -118,7 +120,7 @@ export function V4RunDock({ catalog, locale }: Readonly<{ catalog: MessageCatalo
       }
     }
     return next.length > 0 ? "AGAIN" : "DONE";
-  }, { everyMs: DOCK_POLL_MS, restartKey, needsSession: true });
+  }, { everyMs: DOCK_POLL_MS, restartKey, needsSession: true, enabled: !signedOut });
 
   // Shown again with nothing running: read the list again (while a debate runs, the polling reads at once by itself).
   useEffect(() => {
@@ -129,9 +131,29 @@ export function V4RunDock({ catalog, locale }: Readonly<{ catalog: MessageCatalo
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, []);
 
+  // Signed out, or somebody else signed in, without a new page: the last person's debates leave the bar at once, and the list is read afresh
+  // for whoever holds the session now.
+  useEffect(() => {
+    const changed = (): void => {
+      liveRef.current = [];
+      setLive([]);
+      setEnded([]);
+      setOpen(false);
+      setSignedOut(holdsNoSession());
+      setShownAgain((count) => count + 1);
+    };
+    window.addEventListener("debateai:staff-session-ended", changed);
+    window.addEventListener("debateai:session-changed", changed);
+    return () => {
+      window.removeEventListener("debateai:staff-session-ended", changed);
+      window.removeEventListener("debateai:session-changed", changed);
+    };
+  }, []);
+
   // A new page closes the opened bar.
   useEffect(() => {
     setOpen(false);
+    setSignedOut(false);
   }, [pathname]);
 
   const shownEnded = ended.filter((each) => each.runId !== own);
