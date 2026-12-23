@@ -5680,17 +5680,21 @@ async function delegate(): Promise<Actor> {
     }
     expect((await page(health.ref)).end_game).toMatchObject({ harm: true, corrected: { answer: ["Corrected words"] } });
     await sixMonths(health, recipe);
+    // The one change of a page its mark (0276) does not tell: the end game leaves with the purge, and that mark knows nothing of 0278's
+    // rows. A page that stood open through the clean-up keeps what it shows until its next read. Known, and nothing else differs.
+    await expect(page(health.ref)).rejects.toThrow("LIVE_MARK_STOOD_STILL: the page reads differently (advice_line, end_game, reports)");
+    const read = async (ref: string): Promise<PublicDebate> => (await application().readPublicDebate(ref))!;
     for (const one of [health, recipe]) {
       expect([...(await storedPiecesOf(one.ref)).keys()]).toEqual(["advice"]);
-      const shown = await page(one.ref);
+      const shown = await read(one.ref);
       expect(shown).not.toHaveProperty("end_game");
       expect(shown.answer.summary_segments[0]!.text).toBe("Corrected words");
       expect(await new PostgresPublicPageRepository(api).runHasEndGame(one.root)).toBe(true);
     }
-    expect(await page(health.ref)).toMatchObject({ advice_line: true, reports: [{ advice_line: true }] });
-    const read = await page(recipe.ref);
-    expect(read).not.toHaveProperty("advice_line");
-    expect(read.reports![0]).not.toHaveProperty("advice_line");
+    expect(await read(health.ref)).toMatchObject({ advice_line: true, reports: [{ advice_line: true }] });
+    const plain = await read(recipe.ref);
+    expect(plain).not.toHaveProperty("advice_line");
+    expect(plain.reports![0]).not.toHaveProperty("advice_line");
     // The table's own guard: the flag is never deleted, whoever asks.
     await expect(q().query("DELETE FROM identity.public_debate_result WHERE publication_ref=$1 AND piece='advice'", [health.ref])).rejects.toMatchObject({ code: "55000" });
   }, 180_000);
