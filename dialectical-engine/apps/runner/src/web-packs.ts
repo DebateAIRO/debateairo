@@ -22,10 +22,11 @@
  * The rules it keeps:
  * - No packs (Free, the web off, a path the planner left alone, an old run): every function hands back what it was
  *   given, the same object, so every prompt is today's, byte for byte.
- * - The cut is a code rule, the same bytes every time: a pack's pages in the pick's rank, then its complete examples, then its
- *   other extracts, each group in the pick's rank of their page and, within a page, in the pack's own order; each extract is kept
- *   when the pack still fits in WEB_PACK_LIMITS.bytes, and left out when it does not (a later, shorter one may still fit).
- * - A complete example (stage 2, Task 28: a whole recipe or plan, in its page's words) is shown whole or not at all, never cut.
+ * - The cut is a code rule, the same bytes every time: a pack's top pages in the pick's rank, then their extracts, in the pick's rank
+ *   of their page and, within a page, in the pack's own order; each extract is kept when the pack still fits in its size
+ *   (WEB_PACK_LIMITS.bytes, or its share of WEB_DIG_SOURCES_BYTES), and left out when it does not (a later, shorter one may still fit).
+ * - A complete example (stage 2, Task 28: a whole recipe or plan, in its page's words) is shown whole, with its page, or not at all,
+ *   never cut. It takes room from the pages' notes, never from the top pages' own extracts (`webPackShown`).
  * - Page texts never reach here: a pack holds quotes, titles, sites and dates only (W3-0).
  */
 import { z } from "zod";
@@ -33,6 +34,7 @@ import type { Pool } from "pg";
 import { WEB_EVIDENCE_CARRIERS, webExtractTextRef } from "@debateai/db";
 import { TypedDomainError, cutOnWholeCharacters, type EngineCitedExtract, type EngineMaterialSource } from "@debateai/kernel";
 import type { JudgeLeg } from "@debateai/judgement";
+import { examplePage } from "@debateai/evidence";
 import { postgresWebStepPorts, webStepRowId, type WebStepPorts } from "./web-step.js";
 
 /* ----------------------------------------------------------------- the size */
@@ -86,6 +88,8 @@ export type WebPackPage = Readonly<{
   note?: string;
   /** The page holds a complete example that was found and not kept (too long, past the path's number, or no room). */
   exampleLost?: true;
+  /** The page is none of the path's recorded picks: it stands in the pack only for its example. Told by `readDebateWebPacks`, never stored. */
+  forExample?: true;
 }>;
 /** `example`: the extract is a complete example of what the person asked for, whole, in its page's own words. */
 export type WebPackExtract = Readonly<{ label: string; pageId: string; quote: string; example?: true }>;
@@ -110,6 +114,14 @@ export function webPackOf(value: unknown): WebPack | null {
   });
 }
 
+/** The pack with each page that stands there only for an example told apart from the path's recorded picks, its top pages. */
+function withPagesForExamples(pack: WebPack, picked: ReadonlySet<string>): WebPack {
+  const forExample = (page: WebPackPage): boolean => !picked.has(page.pageId)
+    && (page.exampleLost === true || pack.extracts.some((extract) => extract.example === true && extract.pageId === page.pageId));
+  if (!pack.pages.some(forExample)) return pack;
+  return Object.freeze({ ...pack, pages: Object.freeze(pack.pages.map((page) => forExample(page) ? Object.freeze({ ...page, forExample: true as const }) : page)) });
+}
+
 /* ----------------------------------------------------------------- the cut */
 
 /** How a pack reads in a leg's `sources` field (code's keys): pages by their rank, extracts by their id. */
@@ -120,34 +132,74 @@ type ShownPack = Readonly<{
 
 const bytesOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value), "utf8");
 
+/** Whether an ordinary quote lies inside one of `examples`, on the same page: the example says it already. Whole words and amounts are compared. */
+export function insideExamples(examples: readonly WebPackExtract[]): (quote: WebPackExtract) => boolean {
+  const pages = examples.map((example) => ({ pageId: example.pageId, text: examplePage(example.quote) }));
+  return (quote) => pages.some((page) => page.pageId === quote.pageId && page.text.find(quote.quote).kind === "FOUND");
+}
+
 /**
- * THE CUT: the pack as a leg reads it, within `limit` (a first debate's: WEB_PACK_LIMITS.bytes). Pages in the pick's rank, then the complete
- * examples, then the other extracts, each group in the pick's rank of their page and the pack's own order; each kept while the whole still
- * fits, a later one still tried. No mark is shown: the AIs' instructions name none.
- * Pure: the same pack gives the same bytes every time.
+ * THE CUT: the pack as a leg reads it, within `limit` (a first debate's: WEB_PACK_LIMITS.bytes; a path debate's and a dig's: their share).
+ *  1. The top pages in the pick's rank with their notes, then their own quotes in that rank and the pack's own order; each kept while the
+ *     whole still fits, a later one still tried. A pack without examples is this, and only this.
+ *  2. Then each complete example, whole or not at all, when it fits beside those quotes; the notes give their room to it, the quotes never.
+ *     A page that stands in the pack only for its example is listed with that example, or not at all; so one with only the lost mark never is.
+ *     A quote that lies inside an example shown here is passed over: it is read there. Inside one that is not shown, it stays.
+ *  3. Then the notes again, in rank order, and the quotes still left out, each while it fits.
+ * The examples stand before the quotes. No mark is shown: the AIs' instructions name none. Pure: the same pack gives the same bytes every time.
  */
 export function webPackShown(pack: WebPack, limit: number = WEB_PACK_LIMITS.bytes): ShownPack {
-  // The pages first, in rank order, each while the pack still fits (a pack is never over the size, whatever the titles).
-  const shownPages: ShownPack["pages"][number][] = [];
-  const rankOf = new Map<string, number>();
+  const rankOf = new Map(pack.pages.map((page) => [page.pageId, page.rank] as const));
+  const byRank = (extracts: readonly WebPackExtract[]): readonly WebPackExtract[] => extracts.map((extract, order) => ({ extract, order }))
+    .sort((left, right) => rankOf.get(left.extract.pageId)! - rankOf.get(right.extract.pageId)! || left.order - right.order).map(({ extract }) => extract);
+  const known = pack.extracts.filter((extract) => rankOf.has(extract.pageId));
+  const allQuotes = byRank(known.filter((extract) => extract.example !== true));
+
+  const listed = new Set<string>();
+  const noted = new Set<string>();
+  let examples: readonly WebPackExtract[] = [];
+  let quotes: readonly WebPackExtract[] = [];
+  const shown = (over: Readonly<{ listed?: ReadonlySet<string>; noted?: ReadonlySet<string>; examples?: readonly WebPackExtract[];
+    quotes?: readonly WebPackExtract[] }> = {}): ShownPack => Object.freeze({
+    pages: Object.freeze(pack.pages.filter((page) => (over.listed ?? listed).has(page.pageId)).map((page) => Object.freeze({
+      page: page.rank, title: page.title, site: page.site, date: page.date, read: page.readDepth,
+      ...(page.note === undefined || !(over.noted ?? noted).has(page.pageId) ? {} : { note: page.note }) }))),
+    extracts: Object.freeze([...over.examples ?? examples, ...byRank(over.quotes ?? quotes)].map((extract) =>
+      Object.freeze({ id: extract.label, page: rankOf.get(extract.pageId)!, quote: extract.quote })))
+  });
+  const fits = (over: Parameters<typeof shown>[0]): boolean => bytesOf(shown(over)) <= limit;
+
+  // 1. What the pack shows without its examples.
   for (const page of pack.pages) {
-    const entry = Object.freeze({ page: page.rank, title: page.title, site: page.site, date: page.date, read: page.readDepth,
-      ...(page.note === undefined ? {} : { note: page.note }) });
-    if (bytesOf({ pages: [...shownPages, entry], extracts: [] }) > limit) continue;
-    shownPages.push(entry);
-    rankOf.set(page.pageId, page.rank);
+    if (page.forExample === true || !fits({ listed: new Set([...listed, page.pageId]), noted: new Set([...noted, page.pageId]) })) continue;
+    listed.add(page.pageId);
+    noted.add(page.pageId);
   }
-  const pages = Object.freeze(shownPages);
-  // An extract of a page left out has no page to name: left out with it.
-  const ordered = pack.extracts.filter((extract) => rankOf.has(extract.pageId)).map((extract, order) => ({ extract, order }))
-    .sort((left, right) => Number(right.extract.example === true) - Number(left.extract.example === true)
-      || rankOf.get(left.extract.pageId)! - rankOf.get(right.extract.pageId)! || left.order - right.order);
-  const kept: Readonly<{ id: string; page: number; quote: string }>[] = [];
-  for (const { extract } of ordered) {
-    const entry = Object.freeze({ id: extract.label, page: rankOf.get(extract.pageId)!, quote: extract.quote });
-    if (bytesOf({ pages, extracts: [...kept, entry] }) <= limit) kept.push(entry);
+  for (const quote of allQuotes) if (listed.has(quote.pageId) && fits({ quotes: [...quotes, quote] })) quotes = [...quotes, quote];
+
+  // 2. The examples, beside every one of those quotes.
+  const ownQuotes = quotes;
+  let inside: (quote: WebPackExtract) => boolean = () => false;
+  for (const example of byRank(known.filter((extract) => extract.example === true))) {
+    if (bytesOf(example.quote) > limit) continue;
+    const next = [...examples, example];
+    const insideNext = insideExamples(next);
+    const quotesNext = ownQuotes.filter((quote) => !insideNext(quote));
+    if (!fits({ listed: new Set([...listed, example.pageId]), noted: new Set(), examples: next, quotes: quotesNext })) continue;
+    listed.add(example.pageId);
+    examples = next;
+    quotes = quotesNext;
+    inside = insideNext;
   }
-  return Object.freeze({ pages, extracts: Object.freeze(kept) });
+  if (examples.length === 0) return shown();
+
+  // 3. The notes again, and then what still fits.
+  noted.clear();
+  for (const page of pack.pages) if (listed.has(page.pageId) && fits({ noted: new Set([...noted, page.pageId]) })) noted.add(page.pageId);
+  for (const quote of allQuotes) {
+    if (listed.has(quote.pageId) && !quotes.includes(quote) && !inside(quote) && fits({ quotes: [...quotes, quote] })) quotes = [...quotes, quote];
+  }
+  return shown();
 }
 
 /* ----------------------------------------------------------------- the debate's packs */
@@ -357,7 +409,7 @@ export async function readDebateWebPacks(input: Readonly<{
         return [];
       }
       keptUnder.set(stored.pack_id, stored.path_ref);
-      return [pack];
+      return [withPagesForExamples(pack, new Set(read!.picks.filter((pick) => pick.path_ref === stored.path_ref).map((pick) => pick.page_id)))];
     });
     const shared = (input.paths ?? []).flatMap((path): WebPackShare[] => {
       if (path.digPacks === undefined) return [];

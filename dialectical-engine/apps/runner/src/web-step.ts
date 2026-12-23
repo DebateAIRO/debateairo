@@ -65,7 +65,7 @@ import {
 } from "@debateai/db";
 import { cutQuoteAtWordEdge, questionWithPurposeLines, type PurposeLines } from "@debateai/contract";
 import {
-  EXAMPLE_LIMITS, addressKey, digSearchSameAs, examplePage, findVerbatim, selectPathPages, siteOf, type ExamplePage
+  EXAMPLE_LIMITS, addressKey, digSearchSameAs, examplePage, findVerbatim, selectPathPages, siteOf
 } from "@debateai/evidence";
 import {
   WEB_DIG_PLANNER_RESULT_PROMPT_CONTRACT, WEB_PREPICK_PROMPT_CONTRACT, WEB_READ_ALL_RESULT_PROMPT_CONTRACT, WEB_READ_TOP_RESULT_PROMPT_CONTRACT,
@@ -1347,7 +1347,8 @@ type PackContext = Readonly<{
  * none fitting, the later leads go. Only the quotes the pack keeps are written as rows, each with its shown quote (kept as it was
  * where one is stored). Counts are logged. No pack id when not even an empty pack fits.
  * Stage 2, Task 28: the path's complete examples (`examples`, best page first) go before the other quotes, whole and marked: in the pack, in
- * the extract's own content and in its shown quote. An ordinary quote inside a kept example goes, being there already. A page of an example
+ * the extract's own content and in its shown quote. An ordinary quote inside a kept example stays: `webPackShown` passes over it only where
+ * that example is really shown, so a path whose example has no room there still reads its facts. A page of an example
  * that is not a top page joins the pack after them, and only the pack: the recorded picks stay the top pages (0132 takes five). A page whose
  * example is not kept, for whatever reason, is marked `example_lost`. Without examples, every row is today's, byte for byte.
  */
@@ -1366,9 +1367,8 @@ export async function storePack(context: PackContext, args: Readonly<{
   const index = group.index;
   const examplePages = args.examples ?? [];
   let quotesLeftOut = 0;
-  /** `example`: the quote is a complete example; it answers whether another quote lies inside it. */
   const sealedExtracts: Array<Readonly<{ pageId: string; quote: string; foundBy: readonly (1 | 2 | 3)[]; label: string; extractId: string; sealed: WebSealed;
-    example: ExamplePage | null }>> = [];
+    example: boolean }>> = [];
   const quotes = [
     ...examplePages.flatMap((page) => page.examples.map((example) => ({ ...example, pageId: page.pageId, example: true }))),
     ...args.quotes.map((quote) => ({ ...quote, example: false }))
@@ -1376,19 +1376,18 @@ export async function storePack(context: PackContext, args: Readonly<{
   const marked = (example: boolean): Readonly<{ example?: true }> => example ? { example: true } : {};
   for (const extract of quotes) {
     if (sealedExtracts.length >= WEB_PACK_EXTRACTS_MAX) break;
-    if (!extract.example && sealedExtracts.some((kept) => kept.pageId === extract.pageId && kept.example?.find(extract.quote).kind === "FOUND")) continue;
     const label = extract.label ?? `S${String(index + 1)}-${String(sealedExtracts.length + 1)}`;
     const extractId = webStepRowId(runId, "extract", label);
     const sealed = cipher.seal(WEB_EVIDENCE_CARRIERS.extract, extractId, { quote: extract.quote, ...marked(extract.example) });
     if (webStoredRowBytes(sealed) > WEB_STORED_ROW_ROOM.extract) { quotesLeftOut += 1; continue; }
     sealedExtracts.push(Object.freeze({ pageId: extract.pageId, quote: extract.quote, foundBy: extract.foundBy, label, extractId, sealed,
-      example: extract.example ? examplePage(extract.quote) : null }));
+      example: extract.example }));
   }
   // The pack the arguing calls read (W4-1): the top pages and their checked extracts, and the readers' leads.
   const packId = webStepRowId(runId, "pack", group.pathRef);
   const packPages = [...args.keptTop, ...examplePages.map((page) => page.pageId).filter((pageId) => !args.keptTop.includes(pageId))];
   const exampleLost = (pageId: string, kept: readonly (typeof sealedExtracts)[number][]): boolean => examplePages.some((page) => page.pageId === pageId
-    && (page.lost || page.examples.some((example) => !kept.some((one) => one.example !== null && one.pageId === pageId && one.quote === example.quote))));
+    && (page.lost || page.examples.some((example) => !kept.some((one) => one.example && one.pageId === pageId && one.quote === example.quote))));
   const packOf = (kept: readonly (typeof sealedExtracts)[number][], leads: readonly string[]): WebSealed => cipher.seal(WEB_EVIDENCE_CARRIERS.pack, packId, {
     path_ref: group.pathRef,
     pages: packPages.map((pageId, rank) => { const page = args.pageOf(pageId); return { page_id: pageId, rank: rank + 1,
@@ -1396,7 +1395,7 @@ export async function storePack(context: PackContext, args: Readonly<{
       // Decision 8: reader 1's note, for every AI that reads this pack or an extract of it.
       note: args.noteOf(pageId), ...(exampleLost(pageId, kept) ? { example_lost: true } : {}) }; }),
     extracts: kept.map((extract) => ({ label: extract.label, page_id: extract.pageId, quote: extract.quote, found_by: extract.foundBy,
-      ...marked(extract.example !== null) })),
+      ...marked(extract.example) })),
     leads
   });
   const byQuotes = sealedWithinRoom(sealedExtracts, WEB_STORED_ROW_ROOM.pack, (kept) => packOf(kept, args.leads));
@@ -1415,7 +1414,7 @@ export async function storePack(context: PackContext, args: Readonly<{
     // R22 (0139): the 120-character quote people and every later AI read, kept apart: it outlives the passage.
     if (retention !== undefined) {
       written(await retention.recordShownQuote(runId, extract.extractId, cipher.seal(WEB_SHOWN_QUOTE_CARRIER, extract.extractId,
-        { quote: cutQuoteAtWordEdge(extract.quote), ...marked(extract.example !== null) })));
+        { quote: cutQuoteAtWordEdge(extract.quote), ...marked(extract.example) })));
     }
   }
   written(await store.recordPicks(runId, group.pathRef, args.keptTop));

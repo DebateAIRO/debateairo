@@ -19,7 +19,7 @@ import {
 } from "@debateai/serve";
 import { buildSynthesisRolePrompt } from "@debateai/runner";
 import {
-  WEB_PACK_LIMITS, WEB_ROOT_SOURCES_MAX_BYTES, debateWebPacks, engineSourceWithCitedExtracts, legWithWebSources, webCitedExtractsOf, webPackOf, webPackShown,
+  WEB_PACK_LIMITS, WEB_ROOT_SOURCES_MAX_BYTES, debateWebPacks, engineSourceWithCitedExtracts, legWithWebSources, webCitedExtractsOf, webDigPackBytes, webPackOf, webPackShown,
   webReviewInput, type WebPack
 } from "../../apps/runner/src/web-packs.js";
 
@@ -237,24 +237,31 @@ describe("the pack-size cut: the plan's ~3,000 tokens, by the pick's rank then t
 /** The end game, stage 2, Task 28: a complete example in a pack is whole or not there, and comes before the other extracts. */
 describe("a pack that holds a complete example", () => {
   const recipe = (chars: number): string => `Strong flour ${"w".repeat(chars - 13)}`;
-  const packWith = (example: string): WebPack => ({ pathRef: "a1", pages: [page("top", 1, "one.example"), page("sixth", 6, "six.example")],
-    extracts: [{ label: "S1-1", pageId: "sixth", quote: example, example: true }, { label: "S1-2", pageId: "top", quote: `Fact ${"w".repeat(900)}` },
-      { label: "S1-3", pageId: "sixth", quote: "A short fact." }] });
+  /** A top page and the page that joined for its example, as `readDebateWebPacks` tells them apart. */
+  const joined = (pageId: string, rank: number) => ({ ...page(pageId, rank, `${pageId}.example`), forExample: true as const });
+  const packWith = (example: string, factChars = 200): WebPack => ({ pathRef: "a1", pages: [page("top", 1, "one.example"), joined("sixth", 6)],
+    extracts: [{ label: "S1-1", pageId: "sixth", quote: example, example: true }, { label: "S1-2", pageId: "top", quote: `Fact ${"w".repeat(factChars)}` }] });
 
-  it("shows the example whole, before the extracts of better pages, and then what still fits", () => {
+  it("shows the example whole, first, with its page, and the top page's quote beside it", () => {
     const shown = webPackShown(packWith(recipe(11_000)));
     expect(shown.extracts[0]!.quote).toHaveLength(11_000);
     // Its source stays with it: the page it names is listed with its title and site.
     expect(shown.extracts[0]).toMatchObject({ id: "S1-1", page: 6 });
-    expect(shown.pages.find((entry) => entry.page === 6)).toMatchObject({ title: "Page sixth", site: "six.example" });
-    expect(shown.extracts.map((extract) => extract.id)).toEqual(["S1-1", "S1-3"]);
+    expect(shown.pages.find((entry) => entry.page === 6)).toMatchObject({ title: "Page sixth", site: "sixth.example" });
+    expect(shown.extracts.map((extract) => extract.id)).toEqual(["S1-1", "S1-2"]);
     expect(Buffer.byteLength(JSON.stringify(shown), "utf8")).toBeLessThanOrEqual(WEB_PACK_LIMITS.bytes);
   });
 
-  it("does not show one that does not fit whole; the others are shown as today", () => {
-    const shown = webPackShown(packWith(recipe(13_000)));
-    expect(shown.extracts.some((extract) => extract.quote.startsWith("Strong flour"))).toBe(false);
-    expect(shown.extracts.map((extract) => extract.id)).toEqual(["S1-2", "S1-3"]);
+  it("does not show one that does not fit whole, nor its page; the rest is what it is without it", () => {
+    const without: WebPack = { pathRef: "a1", pages: [page("top", 1, "one.example")], extracts: packWith("").extracts.slice(1) };
+    expect(JSON.stringify(webPackShown(packWith(recipe(13_000))))).toBe(JSON.stringify(webPackShown(without)));
+    expect(webPackShown(without).extracts.map((extract) => extract.id)).toEqual(["S1-2"]);
+  });
+
+  it("never pushes out a top page's quote: one that fits only without it is not shown", () => {
+    const shown = webPackShown(packWith(recipe(11_000), 900));
+    expect(shown.extracts.map((extract) => extract.id)).toEqual(["S1-2"]);
+    expect(shown.pages.map((entry) => entry.page)).toEqual([1]);
   });
 
   it("several go in their pages' rank order", () => {
@@ -299,6 +306,103 @@ describe("a pack that holds a complete example", () => {
       site: text, date: z.string().nullable(), read_depth: z.enum(["whole", "preview", "abstract"]), note: z.string().nullable().optional() })),
     extracts: z.array(z.object({ label: z.string().regex(/^S[1-9][0-9]*-[1-9][0-9]*$/u), page_id: text, quote: text })) });
     expect(previousRelease.parse(stored(true))).toEqual(previousRelease.parse(stored(false)));
+  });
+});
+
+/**
+ * Task 28, fix round 1: at the sizes of real path debates. The packs share 36,000 bytes, so one gets 12,000 up to 3 paths, 7,200 with 5 and
+ * 5,142 with 7. The pack: 5 top pages of 474 bytes (their note 340 of them), 12 quotes of 180 characters.
+ */
+describe("a pack with examples, at the size each number of paths gives it", () => {
+  const FIVE_PATHS = webDigPackBytes(5);
+  const SEVEN_PATHS = webDigPackBytes(7);
+  const bytes = (value: unknown): number => Buffer.byteLength(JSON.stringify(value), "utf8");
+  const noted = (pageId: string, rank: number) => ({ ...page(pageId, rank, `${pageId}.example`), title: `Page ${pageId} ${"t".repeat(40)}`, note: "n".repeat(340) });
+  const joined = (pageId: string, rank: number) => ({ ...noted(pageId, rank), forExample: true as const });
+  const TOP_PAGES = [1, 2, 3, 4, 5].map((rank) => noted(`t${String(rank)}`, rank));
+  const QUOTES = Array.from({ length: 12 }, (_unused, at) => ({ label: `S1-${String(at + 11)}`, pageId: `t${String(1 + at % 5)}`,
+    quote: `Fact ${String(at + 11)} ${"q".repeat(172)}` }));
+  const plain: WebPack = { pathRef: "a1", pages: TOP_PAGES, extracts: QUOTES };
+  const recipe = (chars: number): string => `Recipe ${"r".repeat(chars - 7)}`;
+  /** The pack with a recipe of each size, each on a page of its own that joined for it, and `lost` pages with only the mark. */
+  const withRecipes = (sizes: readonly number[], lost = 0): WebPack => ({ pathRef: "a1",
+    pages: [...TOP_PAGES, ...sizes.map((_size, at) => joined(`j${String(at + 6)}`, at + 6)),
+      ...Array.from({ length: lost }, (_unused, at) => ({ ...joined(`l${String(at)}`, sizes.length + 6 + at), exampleLost: true as const }))],
+    extracts: [...sizes.map((size, at) => ({ label: `S1-${String(at + 1)}`, pageId: `j${String(at + 6)}`, quote: recipe(size), example: true as const })), ...QUOTES] });
+  const quotesIn = (pack: WebPack, limit: number) => webPackShown(pack, limit).extracts.filter((extract) => extract.quote.startsWith("Fact")).map((extract) => extract.id);
+  const recipesIn = (pack: WebPack, limit: number) => webPackShown(pack, limit).extracts.filter((extract) => extract.quote.startsWith("Recipe")).map((extract) => extract.id);
+
+  it("the sizes, and what the pack without examples shows in them", () => {
+    expect([webDigPackBytes(3), FIVE_PATHS, SEVEN_PATHS]).toEqual([12_000, 7_200, 5_142]);
+    expect(new Set(webPackShown(plain).pages.map(bytes))).toEqual(new Set([474]));
+    expect([12_000, FIVE_PATHS, SEVEN_PATHS].map((limit) => quotesIn(plain, limit).length)).toEqual([12, 12, 12]);
+  });
+
+  it("ten pages that joined for an example push out no quote and no recipe that fits; a page with only the lost mark is not listed", () => {
+    for (const limit of [FIVE_PATHS, SEVEN_PATHS]) {
+      expect(JSON.stringify(webPackShown(withRecipes([], 10), limit))).toBe(JSON.stringify(webPackShown(plain, limit)));
+      for (const pack of [withRecipes([1_500], 9), withRecipes([1_500, 1_500, 1_500], 7), withRecipes([20_000], 9)]) {
+        expect(quotesIn(pack, limit)).toEqual(expect.arrayContaining(quotesIn(plain, limit)));
+        expect(bytes(webPackShown(pack, limit))).toBeLessThanOrEqual(limit);
+      }
+      expect(recipesIn(withRecipes([1_500], 9), limit)).toEqual(["S1-1"]);
+      const pages = webPackShown(withRecipes([1_500], 9), limit).pages.map((entry) => entry.page);
+      expect(pages).toEqual([1, 2, 3, 4, 5, 6]);
+    }
+  });
+
+  it("five paths: a recipe of 3,000 bytes is shown and one of 4,500 is not; the notes give way to it, never the quotes", () => {
+    const shown = webPackShown(withRecipes([4_500, 3_000]), FIVE_PATHS);
+    expect(shown.extracts.map((extract) => extract.id)).toEqual(["S1-2", ...quotesIn(plain, FIVE_PATHS)]);
+    expect(shown.pages.map((entry) => entry.page)).toEqual([1, 2, 3, 4, 5, 7]);
+    expect(shown.pages.filter((entry) => entry.note !== undefined).length).toBeLessThan(5);
+    // With room again, the notes are all there.
+    expect(webPackShown(withRecipes([3_000])).pages.every((entry) => entry.note !== undefined)).toBe(true);
+  });
+
+  it("seven paths: a recipe of 1,500 bytes is shown and one of 2,500 is not", () => {
+    expect(recipesIn(withRecipes([2_500, 1_500]), SEVEN_PATHS)).toEqual(["S1-2"]);
+    expect(quotesIn(withRecipes([2_500, 1_500]), SEVEN_PATHS)).toEqual(expect.arrayContaining(quotesIn(plain, SEVEN_PATHS)));
+  });
+
+  it("the largest recipe still shown whole, for 3, 5 and 7 paths, and the quotes beside it", () => {
+    const largest = (limit: number) => {
+      let [fits, not] = [7, 12_001];
+      while (not - fits > 1) {
+        const middle = (fits + not) >> 1;
+        if (recipesIn(withRecipes([middle]), limit).length === 1) fits = middle; else not = middle;
+      }
+      return { recipe: fits, quotes: quotesIn(withRecipes([fits]), limit).length };
+    };
+    expect([3, 5, 7].map((paths) => largest(webDigPackBytes(paths))))
+      .toEqual([{ recipe: 8_612, quotes: 12 }, { recipe: 3_812, quotes: 12 }, { recipe: 1_754, quotes: 12 }]);
+  });
+});
+
+/** Task 28, fix round 1: a quote that lies inside an example is never shown twice and never lost. */
+describe("an ordinary quote that lies inside a complete example", () => {
+  const RECIPE = "| Butter | 180 g |\n| Rest | 12 hours |";
+  const packOf = (padding: number): WebPack => ({ pathRef: "a1", pages: [page("top", 1, "one.example"), page("other", 2, "two.example")], extracts: [
+    { label: "S1-1", pageId: "top", quote: `${RECIPE}\n${"w".repeat(padding)}`, example: true },
+    { label: "S1-2", pageId: "top", quote: "Butter | 180 g" }, { label: "S1-3", pageId: "top", quote: "Rest | 12 hours" },
+    { label: "S1-4", pageId: "top", quote: "80 g" }, { label: "S1-5", pageId: "other", quote: "Butter | 180 g" }] });
+  const shownIn = (padding: number, paths: number) => webPackShown(packOf(padding), webDigPackBytes(paths)).extracts.map((extract) => extract.id);
+
+  it("is passed over when that example is shown; another amount, or another page's words, stay", () => {
+    for (const paths of [3, 5, 7]) expect(shownIn(100, paths)).toEqual(["S1-1", "S1-4", "S1-5"]);
+  });
+
+  it("is shown when the example does not fit: the path loses no fact of its best page", () => {
+    for (const paths of [5, 7]) expect(shownIn(8_000, paths)).toEqual(["S1-2", "S1-3", "S1-4", "S1-5"]);
+    expect(shownIn(8_000, 3)).toEqual(["S1-1", "S1-4", "S1-5"]);
+  });
+
+  it("gives its room to the example that holds it", () => {
+    // The example fits only because the long quote inside it goes.
+    const long = `Step one ${"s".repeat(3_000)}`;
+    const pack: WebPack = { pathRef: "a1", pages: [page("top", 1, "one.example")], extracts: [
+      { label: "S1-1", pageId: "top", quote: `Dough. ${long} done.`, example: true }, { label: "S1-2", pageId: "top", quote: long }] };
+    expect(webPackShown(pack, webDigPackBytes(7)).extracts.map((extract) => extract.id)).toEqual(["S1-1"]);
   });
 });
 

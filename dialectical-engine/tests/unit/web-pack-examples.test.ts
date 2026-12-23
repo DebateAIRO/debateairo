@@ -10,7 +10,7 @@ import {
 } from "../../apps/runner/src/web-step.js";
 import type { ReaderOnePageResult } from "../../apps/runner/src/web-reader-all.js";
 import type { WebTopReading } from "../../apps/runner/src/web-readers-top.js";
-import { webPackOf, type WebPack } from "../../apps/runner/src/web-packs.js";
+import { readDebateWebPacks, webPackOf, type WebPack } from "../../apps/runner/src/web-packs.js";
 import { CIPHER, RUN_ID, memoryStore, openedValue } from "../support/web-step-world.js";
 
 const TOP = ["p1", "p2", "p3", "p4", "p5"] as const;
@@ -112,11 +112,21 @@ describe("a page that holds a complete example", () => {
     expect(examplesIn(pack).map((extract) => extract.quote)).toEqual(["1'500 g flour, 8 g salt.", "500 g flour, 8 g salt."]);
   });
 
-  it("an ordinary extract that lies inside the example goes; one of another page, or of another amount, stays", async () => {
-    const pack = await packAfter([...top(), onP7], { quotes: [{ pageId: "p7", quote: "Butter | 180 g", foundBy: [1] },
-      { pageId: "p1", quote: "Butter | 180 g", foundBy: [1] }, { pageId: "p7", quote: "80 g", foundBy: [1] }, { pageId: "p7", quote: "Before.", foundBy: [1] }] });
-    expect(pack.extracts.map((extract) => [extract.pageId, extract.quote])).toEqual([["p7", IN_THE_PAGES_WORDS], ["p1", "Butter | 180 g"],
-      ["p7", "80 g"], ["p7", "Before."]]);
+  it("an ordinary extract that lies inside the example stays in the stored pack: what is shown decides whether it is needed (web-packs-legs)", async () => {
+    const quotes: readonly Quote[] = [{ pageId: "p7", quote: "Butter | 180 g", foundBy: [1] }, { pageId: "p1", quote: "Butter | 180 g", foundBy: [1] },
+      { pageId: "p7", quote: "80 g", foundBy: [1] }, { pageId: "p7", quote: "Before.", foundBy: [1] }];
+    const run = await stored([...top(), onP7], { quotes });
+    expect(run.pack!.extracts.map((extract) => [extract.pageId, extract.quote])).toEqual([["p7", IN_THE_PAGES_WORDS],
+      ...quotes.map((quote) => [quote.pageId, quote.quote])]);
+    expect(run.store.extracts.size).toBe(5);
+  });
+
+  it("read back from the store, a page is told apart as one that stands there for its example by the recorded picks, not by its rank", async () => {
+    const run = await stored([...top({ p5: { text: RECIPE, examples: { 1: [COPY] } } }), onP7,
+      { id: "p8", text: `${TOO_LONG}.`, examples: { 1: [TOO_LONG] } }], { quotes: [{ pageId: "p1", quote: "Dough needs rest.", foundBy: [1] }] });
+    const packs = await readDebateWebPacks({ pool: {} as never, runId: RUN_ID, ports: () => run.store.prepare() });
+    expect(packs!.packOf("b1")!.pages.map((page) => [page.pageId, page.forExample, page.exampleLost])).toEqual([["p1", undefined, undefined],
+      ["p2", undefined, undefined], ["p3", undefined, undefined], ["p4", undefined, undefined], ["p5", undefined, undefined], ["p8", true, true], ["p7", true, undefined]]);
   });
 });
 

@@ -401,6 +401,14 @@ describe("endGameMaterialOf", () => {
     expect(examplesOf(built.notebook).map((entry) => entry.status)).toEqual(["FOUND"]);
   });
 
+  it("a quote inside an example that is put back whole is read there, once; the page's other quotes stay", async () => {
+    const recipe = example("Long", 20_000);
+    const held = pack("b1", [[page("p1"), [recipe, "butter 180 g", "80 g", "Dough needs rest."]]]);
+    const built = (await materialOf({ packs: debateWebPacks([{ ...held,
+      extracts: held.extracts.map((extract) => extract.quote === recipe ? { ...extract, example: true as const } : extract) }]) }))!;
+    expect(JSON.parse(fieldOf(built, "pages"))[0].pages[0].extracts).toEqual([recipe, "80 g", "Dough needs rest."]);
+  });
+
   it("asks the address of each page that holds an example, and only of those, and names it", async () => {
     const asked: string[] = [];
     const built = (await materialOf({ pageLinkOf: async (pageId) => { asked.push(pageId); return `https://bakery.example/${pageId}`; },

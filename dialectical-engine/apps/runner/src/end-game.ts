@@ -26,7 +26,7 @@ import { examplePageIdsOf, exampleSourcesOf, notebookOf, withExamplesNotRead, ty
 import { PATHS_MAIN_ANSWER_SUBJECT, pathsDossierInput, refToNodeOf, type PathsDossierPath, type PathsMainAnswerInput } from "./paths-main-answer.js";
 import type { ReplayBook } from "./run-replay.js";
 import { fitDossierToTokenLine } from "./token-line.js";
-import { webDigPackBytes, webPackShown, type DebateWebPacks, type WebPack, type WebPackPage } from "./web-packs.js";
+import { insideExamples, webDigPackBytes, webPackShown, type DebateWebPacks, type WebPack, type WebPackPage } from "./web-packs.js";
 
 /**
  * THE RUN WRITES ONE ANSWER (design 2026-12-22, stage 1). When the person asked to be given a thing (a recipe, a plan, a letter), the main
@@ -228,9 +228,11 @@ function pagesOf(input: Readonly<{ paths: readonly Readonly<{ pathId: string }>[
     const pages = pack.pages.flatMap((page) => {
       const whole = examples.filter((example) => example.pageId === page.pageId);
       if (!shownPages.has(page.rank) && whole.length === 0) return [];
+      // A quote inside an example that is handed on whole is read there, also when the pack's size left that example out.
+      const inside = insideExamples(pack.extracts.filter((extract) => extract.example === true && whole.some(({ quote }) => quote === extract.quote)));
       const extracts = pack.extracts.filter((extract) => extract.pageId === page.pageId).filter((extract) => {
         const example = whole.find(({ quote }) => quote === extract.quote);
-        return example === undefined ? input.texts === "ALL" && shownExtracts.has(extract.label) : input.texts !== "CITED_EXAMPLES" || example.cited;
+        return example === undefined ? input.texts === "ALL" && shownExtracts.has(extract.label) && (extract.example === true || !inside(extract)) : input.texts !== "CITED_EXAMPLES" || example.cited;
       }).map((extract) => extract.quote);
       const ref = refOfPage.get(page.pageId) ?? `W${String(input.firstRef + refOfPage.size)}`;
       refOfPage.set(page.pageId, ref);
