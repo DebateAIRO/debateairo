@@ -211,6 +211,8 @@ function showStep(step: SignInAgainStep): void {
 function decide(who: WhoIsSignedIn): boolean {
   if (asked === null) return true;
   if (who === "UNKNOWN") return false;
+  // The top bar heard a sign-out made in the dialog, and hears of the way back only from here.
+  if (who === "SAME" || who === "SOMEBODY") window.dispatchEvent(new Event("debateai:session-changed"));
   if (who === "SAME" && goesByItself(asked.pressedAtMs)) finish("GO_ON");
   else if (who === "SAME" || who === "SOMEBODY") {
     stopLooking?.();

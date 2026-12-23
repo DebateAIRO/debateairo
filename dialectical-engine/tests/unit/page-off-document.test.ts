@@ -82,3 +82,21 @@ describe("taking a page out of the document", () => {
     expect(order().at(-1)).toBe("after");
   });
 });
+
+it("the text the server sent beside the page is wiped at once, and does not come back with the page", () => {
+  const sent = document.createElement("script");
+  sent.type = "text/plain";
+  sent.textContent = 'self.__next_f.push([1,"the debate\'s own words"])';
+  const deeper = document.createElement("div");
+  deeper.append("page ", sent.cloneNode(true));
+  body.replaceChildren(sent, deeper, make("keep"));
+  const buffer = [[1, "the debate's own words"]];
+  Object.assign(window, { __next_f: buffer });
+  const putBack = takePageOff("#keep");
+  expect(buffer).toEqual([]);
+  expect(sent.textContent).toBe("");
+  putBack();
+  expect(body.innerHTML).not.toContain("own words");
+  expect(deeper.textContent).toBe("page ");
+  Reflect.deleteProperty(window, "__next_f");
+});

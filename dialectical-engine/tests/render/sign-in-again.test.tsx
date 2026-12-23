@@ -21,6 +21,7 @@ import { V4DigCheck } from "../../apps/ui/components/v4/V4DigCheck.js";
 import { V4PublicFlag } from "../../apps/ui/components/v4/V4PublicFlag.js";
 import { V4MakePublic } from "../../apps/ui/components/v4/V4MakePublic.js";
 import { V4PrivateCopyDelete } from "../../apps/ui/components/v4/V4PrivateCopyDelete.js";
+import { useSessionState } from "../../apps/ui/components/TopBar.js";
 import { codesCardDue, codesCardOwed } from "../../apps/ui/lib/codesCardLater.js";
 import { askSignInAgain, GOES_BY_ITSELF_MS, goesByItself, signInWasDeclinedSince, throughSignIn, whoIsSignedIn, type SignInAnswer } from "../../apps/ui/lib/signInAgain.js";
 import { contractClient, heldSessionCookie } from "../../apps/ui/lib/contractClient.js";
@@ -947,6 +948,22 @@ describe("the dialog", () => {
     await press("[data-sign-in-again-sign-out]");
     expect(document.querySelector("[data-words]")).toBe(field);
     expect([field.value, field.scrollTop]).toEqual(["a driver told me", 40]);
+  });
+
+  it("the top bar follows: signed out in the dialog, and signed in again once the page's own person is back", async () => {
+    function Bar() { return <i data-bar={useSessionState("IN")} />; }
+    const { host, root } = await mount(<Bar />);
+    cleanups.push(() => unmount(root, host));
+    const bar = () => host.querySelector("[data-bar]")!.getAttribute("data-bar");
+    const { answers } = await showPage();
+    await endAndPress();
+    await signsIn("OTHER");
+    net.answer = () => { signedIn(null); return new Response(null, { status: 204 }); };
+    await press("[data-sign-in-again-sign-out]");
+    expect(bar()).toBe("OUT");
+    await signsIn("OWNER");
+    expect(answers).toEqual(["done"]);
+    expect(bar()).toBe("IN");
   });
 
   it("another account: Escape does nothing, so the words are not lost by a key; Close still leaves", async () => {

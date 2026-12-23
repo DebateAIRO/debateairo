@@ -9,10 +9,18 @@ import { mount, unmount } from "./task11-harness.js";
 
 /** The browser's `fetch`, there before the site's own client takes it. Every address but "who is signed in" is noted, with who was signed in. */
 const net = vi.hoisted(() => {
-  const net = { account: null as string | null, sent: [] as string[], answer: (_path: string): Response | null => null };
+  const net = { account: null as string | null, sent: [] as string[], answer: (_path: string): Response | null => null,
+    /** While set, the answer to "who is signed in" stays on its way; it names whoever was signed in as it was asked. */
+    slow: null as Promise<void> | null };
   globalThis.fetch = (async (address: string, init?: RequestInit) => {
     const path = address.split("?")[0]!;
-    if (path === "/api/v1/session") return net.account === null ? Response.json({ error: "SESSION_REQUIRED" }, { status: 401 }) : Response.json({ asker_id: net.account });
+    if (path === "/api/v1/session" && net.slow !== null) {
+      const [asked, slow] = [net.account, net.slow];
+      await slow;
+      return Response.json({ asker_id: asked, session_id: "33333333-3333-4333-8333-333333333333", caller_scope: "ASKER", ownership_provenance: "server_session", provisional_identity_model: false });
+    }
+    if (path === "/api/v1/session") return net.account === null ? Response.json({ error: "SESSION_REQUIRED" }, { status: 401 })
+      : Response.json({ asker_id: net.account, session_id: "33333333-3333-4333-8333-333333333333", caller_scope: "ASKER", ownership_provenance: "server_session", provisional_identity_model: false });
     net.sent.push(`${init?.method ?? "GET"} ${path} as ${net.account}`);
     return net.answer(path) ?? Response.json({ error: "NOT_FOUND" }, { status: 503 });
   }) as typeof fetch;
@@ -194,5 +202,53 @@ describe.each(PARTS)("$name", ({ arm, sends }) => {
   it("is sent as the page's own person with a new session", async () => {
     const sent = await run(() => { signIn(ANA); });
     expect(sent.some((one) => sends.test(one)), sent.join("\n") || "nothing was sent").toBe(true);
+  });
+});
+
+describe("the answer about the page's own person is still on its way when another person signs in", () => {
+  /** From now on that answer stays on its way, until the returned function is called. */
+  const arrives = (): (() => void) => {
+    let arrive = (): void => undefined;
+    net.slow = new Promise((done) => { arrive = done; });
+    return () => { net.slow = null; arrive(); };
+  };
+  beforeEach(() => { net.sent.length = 0; });
+  afterEach(() => { net.slow = null; });
+
+  it("a press asks the server again for the new session, and does not go out under it", async () => {
+    const arrive = arrives();
+    const first = contractClient.readSession();
+    await pass(1);
+    signIn(MARIA);
+    const press = contractClient.continueRun(RUN).then(() => "sent", () => "refused");
+    net.slow = null;
+    await pass(1);
+    arrive();
+    await pass(10);
+    expect((await first).asker_id).toBe(ANA);
+    expect(await press).toBe("refused");
+    expect(net.sent).toEqual([]);
+    expect(await contractClient.continueRun(RUN).then(() => "sent", () => "refused")).toBe("refused");
+    expect(net.sent).toEqual([]);
+  });
+
+  it("the page's own reading of who is signed in is not given the first person's answer", async () => {
+    const arrive = arrives();
+    const first = contractClient.readSession();
+    await pass(1);
+    signIn(MARIA);
+    net.slow = null;
+    const second = contractClient.readSession();
+    await pass(1);
+    arrive();
+    await pass(10);
+    expect([(await first).asker_id, (await second).asker_id]).toEqual([ANA, MARIA]);
+    await contractClient.continueRun(RUN).catch(() => undefined);
+    expect(net.sent).toEqual([]);
+  });
+
+  it("two reads in one session are still one request", async () => {
+    await Promise.allSettled([contractClient.readRun(RUN), contractClient.readRun(RUN)]);
+    expect(net.sent).toHaveLength(1);
   });
 });
