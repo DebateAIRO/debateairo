@@ -363,6 +363,7 @@ import {
 } from "./run-replay.js";
 import { holdRunPassages, passageRecordedRequest, releaseRunPassages } from "./passage-record.js";
 import { isMonthPausedStop, RUN_MONTH_PAUSED } from "./month-pause.js";
+import { assertNotLeaving } from "./leaving-stop.js";
 import {
   alarmOwnErrorSkip, createOwnErrorSkipBook, isOwnErrorStepStop, ownErrorSkipsOneAi, saveFailureSkipsOneTurn, seatPlaceOf, type OwnErrorSkipStep,
   type OwnErrorStepCover, type OwnErrorTurnRecord, type OwnErrorTurnSkip
@@ -16198,7 +16199,10 @@ export function createPostgresProviderGateway(
         inFlightAttempts: releaseCall === undefined ? 0 : inFlight!.attempts(leasedRunId) - 1
       });
       let costEnvelope: InFlightReleasingSeam | undefined;
+      // A debate its person deleted buys nothing more: asked here, before anything is read or counted, and again before each send below.
+      const stays = () => assertNotLeaving(pool, leasedRunId, storyScope || authenticatedEvaluatorScope ? "BESIDE" : "DEBATE");
       try {
+      await stays();
       if (runCeilingBinds) {
         await budget.assertModelAttemptAllowed(leasedRunId, costEnvelopePhase, otherAttemptsInFlight());
       }
@@ -16258,9 +16262,10 @@ export function createPostgresProviderGateway(
           // retry loop (B26c's hook, wired here), not only once per call; the refusal is the
           // run's own RUN_COST_ENVELOPE_EXHAUSTED and no ledger row is written for it. The
           // run id is the leased one the S06 seam bound above, not a re-read of the request.
-          ...(runCeilingBinds ? {
-            assertAttemptAllowed: () => budget.assertModelAttemptAllowed(leasedRunId, costEnvelopePhase, otherAttemptsInFlight())
-          } : {}),
+          assertAttemptAllowed: async () => {
+            if (runCeilingBinds) await budget.assertModelAttemptAllowed(leasedRunId, costEnvelopePhase, otherAttemptsInFlight());
+            await stays();
+          },
           ...(costEnvelope === undefined ? {} : { costEnvelope }),
           // 0254: a prompt the gateway's own checks refuse before it is sent is kept sealed with the debate (refused-prompt.ts).
           refusedPromptRecord: refusedPromptRecordOf(refused, incoming.packet)

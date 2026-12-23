@@ -5304,6 +5304,53 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     }
   });
 
+  it("chains a person's Delete 0285 after 0276 as an expand step in a schema of its own, which names no older function, trigger or table to change, keeps 0130's verifier, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    const at = names.indexOf("0285_debate_deletion_request.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0276_live_marks.sql", "0285_debate_deletion_request.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/debate-deletion-request-forward0285.json")).toString("utf8"))).toEqual({
+      version: "debate-deletion-request-forward0285-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0276_live_marks.sql", manifestSha256: sha256(await bytesOf("lineage/live-marks-forward0276.json")),
+        verifierSha256: previous.verifierSha256 },
+      migration: { name: "0285_debate_deletion_request.sql", sha256: sha256(await bytesOf("0285_debate_deletion_request.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/debate-deletion-request-forward0285.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.verifierSha256).toBe(previous.verifierSha256);
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // Everything it makes is in its own schema, and it changes the shape of nothing that was there.
+    const made = [...step.sql.matchAll(/^CREATE (?:TABLE IF NOT EXISTS|OR REPLACE FUNCTION) ([a-z_.0-9]+)/gmu)].map((match) => match[1]!);
+    expect(made).toHaveLength(23);
+    expect(made.filter((name) => !name.startsWith("debate_deletion."))).toEqual([]);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect(statements).not.toMatch(/\bCREATE (?:TRIGGER|POLICY|VIEW)\b|\bbilling\.|\b(?:DROP|ALTER TABLE|ADD COLUMN)\b/u);
+    const loader = await readFile(new URL("migration-forward0285.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0276_live_marks.sql";');
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## A person's Delete is a request the site keeps (0285)"));
+    expect(section.startsWith("## A person's Delete is a request the site keeps (0285)")).toBe(true);
+    for (const needle of ["0276", "0285_debate_deletion_request.sql", "debate-deletion-request-forward0285.json",
+      "packages/db/src/migration-forward0285.ts", "MIGRATION_FORWARD0285_", "`STEPS`", "verify-effective-capabilities-130.sql",
+      "previous.manifestSha256", "renumber", "debateai_erasure_runtime", "tests/integration/debate-deletion-0285.test.ts", ...made
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/\(0285, below\) the one hundred and sixty-fifth[.,]/u);
+    if (names.at(-1) === "0285_debate_deletion_request.sql") {
+      expect(flat).toContain("(0285, below) the one hundred and sixty-fifth. A step is added");
+      for (const needle of ["(after 0285: 0285, `debate-deletion-request-forward0285.json`, and", "0131 to 0285 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
+
   it("chains a private copy's material by review revision 0266 after 0265 as a drained step that keeps 0130's verifier, declares its two amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);

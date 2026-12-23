@@ -526,6 +526,7 @@
         "audit_crypto_internal",
         "billing",
         "core",
+        "debate_deletion",
         "dig_check",
         "erasure_dig_rule",
         "erasure_digs",
@@ -4671,6 +4672,48 @@
       "source": "migrations/0276_live_marks.sql",
       "grants": [
         "EXECUTE ON FUNCTION identity.read_live_sessions(text[])"
+      ]
+    },
+    {
+      "roleName": "debateai_runtime",
+      "source": "migrations/0285_debate_deletion_request.sql",
+      "grants": [
+        "USAGE ON SCHEMA debate_deletion",
+        "EXECUTE ON FUNCTION debate_deletion.is_leaving(uuid)",
+        "EXECUTE ON FUNCTION debate_deletion.publish_may_go_on(uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0285_debate_deletion_request.sql",
+      "grants": [
+        "USAGE ON SCHEMA debate_deletion",
+        "EXECUTE ON FUNCTION debate_deletion.read_own(uuid,uuid)",
+        "EXECUTE ON FUNCTION debate_deletion.leaving_of(uuid)",
+        "EXECUTE ON FUNCTION debate_deletion.ask_question(uuid,uuid,integer)",
+        "EXECUTE ON FUNCTION debate_deletion.keep_question(uuid,uuid)",
+        "EXECUTE ON FUNCTION debate_deletion.leaving_questions(uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_erasure_runtime",
+      "source": "migrations/0285_debate_deletion_request.sql",
+      "grants": [
+        "USAGE ON SCHEMA debate_deletion",
+        "EXECUTE ON FUNCTION debate_deletion.press(uuid,uuid,uuid,uuid,text,integer)",
+        "EXECUTE ON FUNCTION debate_deletion.advance(uuid)",
+        "EXECUTE ON FUNCTION debate_deletion.due(integer)"
+      ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0285_debate_deletion_request.sql",
+      "grants": [
+        "USAGE ON SCHEMA debate_deletion",
+        "EXECUTE ON FUNCTION debate_deletion.overdue(integer)",
+        "EXECUTE ON FUNCTION debate_deletion.take_questions(integer)",
+        "EXECUTE ON FUNCTION debate_deletion.live_list_marks(uuid[])",
+        "EXECUTE ON FUNCTION debate_deletion.live_debate_marks(uuid[],uuid[])"
       ]
     }
   ],

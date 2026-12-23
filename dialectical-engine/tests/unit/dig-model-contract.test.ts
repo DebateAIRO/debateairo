@@ -385,6 +385,7 @@ describe("W2-7 old answers read unchanged; the inventory and the no-number rule"
     // The list of a person's private copies (0264): GET /v1/account/private-copies.
     // Apple's form-post return left with Apple sign-in: POST /v1/auth/social/apple/callback.
     // The line an open page keeps: GET /v1/public/debates/{id}/live, GET /v1/live.
-    expect(contractInventory.routes).toHaveLength(280);
+    // How far a person's Delete is, and Undo of a kept question's Delete (GET /v1/debates/{id}/deletion, POST /v1/account/saved-questions/{id}/keep): 282.
+    expect(contractInventory.routes).toHaveLength(282);
   });
 });

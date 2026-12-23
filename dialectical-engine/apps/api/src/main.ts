@@ -266,6 +266,8 @@ import {
 import { createPreviewGateFetches } from "./preview-gate-fetches.js";
 import { RepositoryAnswerStoryApplication, RepositoryPublicationStoryReader } from "./stories.js";
 import { RepositoryAnswerDisclosureApplication } from "./disclosures.js";
+import { DEBATE_DELETION_DEFAULTS, DebateDeletionCoordinator, PostgresDebateDeletionRepository, PostgresDeletionPassRepository, PostgresOwnDeletionsRepository } from "@debateai/db";
+import { PostgresDebateDeletionApplication, debateDeletionPass, withoutLeavingDebates } from "./debate-deletion.js";
 import { MapChoiceRepository } from "@debateai/map";
 import { RepositoryAnswerMapViewApplication, runOwnerCheckFrom } from "./map-views.js";
 import { accountMemoryStoreFrom } from "./account-memory.js";
@@ -1762,6 +1764,12 @@ const synthesisCheckErasure = new SynthesisCheckErasureCoordinator(
 // 0269: the site's deletion of the private copies whose public debate stayed closed for good past their keep days, only while the site
 // offers copies (PRIVATE_COPY_OFFERED): with the switch off nothing of it runs. The synthesis-check erasures below then finish each run.
 const closedCopyErasure = environment.PRIVATE_COPY_OFFERED === "true" ? closedCopyErasureOf(erasurePool) : null;
+// A person's Delete (0285): the press and the passes on the erasure login, the person's own reads on the API's pool inside their request.
+const debateDeletions = new DebateDeletionCoordinator(new PostgresDebateDeletionRepository(erasurePool), privateErasure);
+const ownDeletions = new PostgresOwnDeletionsRepository(pool);
+const debateDeletion = new PostgresDebateDeletionApplication(debateDeletions, ownDeletions, pool);
+// The debates as the API's own background work reads them: none that is being deleted, so no check is asked about one and none goes public.
+const standingDebates = withoutLeavingDebates(application, debateDeletion);
 const erasureApplication=new PostgresAccountErasureApplication(
   accountErasureRepository,privateErasure
 );
@@ -2084,7 +2092,7 @@ const synthesisCheckDeps: SynthesisCheckDeps = {
   log: (line: { event: string; answer_id: string; answer_version: number; code: string }) => console.error(JSON.stringify(line))
 };
 const readSynthesisAnswer = (runId: string, answerId: string, version: number, ownerRef: string) =>
-  application.readAnswer(answerId, ownerSession(ownerRef, "00000000-0000-0000-0000-000000000000"),
+  standingDebates.readAnswer(answerId, ownerSession(ownerRef, "00000000-0000-0000-0000-000000000000"),
     version, { ownerRef, legacyAskerId: null });
 const readSynthesisAnswerVersions = async (runId: string, answerId: string, maxVersion: number, ownerRef: string) => {
   const texts = await readSynthesisTexts(maxVersion,
@@ -2391,8 +2399,16 @@ const savedQuestions = createSavedQuestionService({
   store: savedQuestionStore,
   keys: savedQuestionKeys,
   key: startStepKey,
+  deletions: { ask: (ownerRef, id, afterMs) => ownDeletions.askQuestion(ownerRef, id, afterMs), keep: (ownerRef, id) => ownDeletions.keepQuestion(ownerRef, id),
+    leaving: (ownerRef) => ownDeletions.leavingQuestions(ownerRef) },
   report: (code, id) => { console.error(JSON.stringify({ event: code, ...(id === undefined ? {} : { saved_question_id: id }) })); }
 });
+// Every pressed Delete is brought to its end here, also after a restart: the debates with their digs, and the kept questions.
+const debateDeletionTimer = gatedInterval(releaseWatcher, createSingleFlightErasureReconciler(debateDeletionPass({
+  coordinator: debateDeletions, passes: new PostgresDeletionPassRepository(systemPool),
+  accountOf: (ownerRef) => readActiveAccountOf(systemPool, ownerRef), removeQuestion: (caller, id) => savedQuestions.remove(caller, id),
+  source: reconciliationSource, log: (line) => { console.error(line); }
+}), () => console.error("[DEBATE_DELETION_PENDING]")), DEBATE_DELETION_DEFAULTS.everyMs);
 const investigations = new PostgresInvestigationRepository(pool);
 /**
  * V4 start step, Task 31 (spec 2026-11-03 §4.1; owner answers Q2 and Q8 of 4 Nov): THE STEP BEFORE START, behind POST
@@ -2422,7 +2438,7 @@ const startStep = createStartStep({
 });
 // What an open page is told the moment it changes: the marks on the system login, which reads across accounts, and the sign-ins on the one
 // that looks them up. Both hold a connection only for a look. The key is the same in every process and release that has this secret.
-const liveMarks = new PostgresLiveMarksRepository(systemPool);
+const liveMarks = new PostgresLiveMarksRepository(systemPool, { list: ["debate_deletion.live_list_marks"], debate: ["debate_deletion.live_debate_marks"] });
 const liveSessions = new PostgresLiveSessionReader(authorizationSystemPool);
 const liveLine = boot.runSync("live-line", () => ({
   engine: new LiveLineEngine({
@@ -2597,6 +2613,7 @@ const api = buildApi({
   }),
   aiProviderCompanies,
   accountErasure:erasureApplication,
+  debateDeletion,
   registration,
   socialAuth,
   socialStepUp:new SocialStepUpService(socialRepository,socialProviders,sessions.consumerProducer(),{publicAppUrl:environment.PUBLIC_APP_URL,users:dekStore,argon2:argon2Pool,mfaPolicy}),
@@ -2772,6 +2789,7 @@ const supportSweepTimer = gatedInterval(releaseWatcher, () => {
 }, SUPPORT_COUNTER_SWEEP_MS);
 api.addHook("onClose", async () => clearInterval(supportSweepTimer));
 api.addHook("onClose",async () => clearInterval(erasureReconcileTimer));
+api.addHook("onClose", async () => clearInterval(debateDeletionTimer));
 api.addHook("onClose",async () => clearInterval(restoreFenceTimer));
 api.addHook("onClose",async () => clearInterval(teamLimitNoticesTimer));
 api.addHook("onClose",async () => clearInterval(publicReviewNoticesTimer));
@@ -2942,7 +2960,7 @@ if (publications !== undefined) {
       const session = ownerSession(owner.owner_ref, "00000000-0000-0000-0000-000000000000");
       const ownership = { ownerRef: owner.owner_ref, legacyAskerId: null };
       const lease = { run: <T>(use: () => Promise<T>) => application.withContentLease(waiting.run_id, use),
-        readAnswer: () => application.readRunAnswer(waiting.run_id, session, ownership) };
+        readAnswer: () => standingDebates.readRunAnswer(waiting.run_id, session, ownership) };
       const answer = await lease.run(lease.readAnswer);
       if (answer === null) return "NO_ANSWER_YET";
       // Wait a while for the story, so the page goes out with its short answer.
@@ -2963,7 +2981,7 @@ if (publications !== undefined) {
         const session = ownerSession(wait.owner_ref, "00000000-0000-0000-0000-000000000000");
         const ownership = { ownerRef: wait.owner_ref, legacyAskerId: null };
         const lease = { run: <T>(use: () => Promise<T>) => application.withContentLease(wait.run_id, use),
-          readAnswer: () => application.readRunAnswer(wait.run_id, session, ownership) };
+          readAnswer: () => standingDebates.readRunAnswer(wait.run_id, session, ownership) };
         return publications.publishWaitingDebate({ runId: wait.run_id, answerId: wait.answer_id, answerVersion: wait.answer_version,
           publicCopyDigest: wait.public_copy_digest,
           owner: { userId: wait.user_id, ownerRef: wait.owner_ref }, source: { ip: "", userAgent: "", requestId: "publish-wait-sweep" },

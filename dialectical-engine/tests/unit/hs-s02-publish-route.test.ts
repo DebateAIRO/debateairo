@@ -32,6 +32,7 @@ import {
 import { createPublicationJudgeSwitch } from "../../apps/api/src/publication-check/judge-transport.js";
 import type { SynthesisPublishGate } from "../../apps/api/src/synthesis-check/publish-gate.js";
 import type { PublishWaits } from "../../apps/api/src/publish-wait.js";
+import type { DebateDeletionApplication } from "../../apps/api/src/debate-deletion.js";
 import type { PublishWait } from "@debateai/contract";
 import { extractCheckedText } from "../../apps/api/src/publication-check/material.js";
 import {
@@ -250,6 +251,7 @@ function routeApi(input: {
   admissionClock?: () => Date;
   publishWaits?: PublishWaits;
   stories?: PublicationStoryReader;
+  debateDeletion?: DebateDeletionApplication;
 }) {
   const fakes = publicationFakes({
     ...(input.stories === undefined ? {} : { stories: input.stories }),
@@ -268,7 +270,8 @@ function routeApi(input: {
     ...(input.publicationContentCheck === undefined ? {} : { publicationContentCheck: input.publicationContentCheck }),
     ...(input.admission === undefined ? {} : { admission: input.admission }),
     ...(input.admissionClock === undefined ? {} : { admissionClock: input.admissionClock }),
-    ...(input.publishWaits === undefined ? {} : { publishWaits: input.publishWaits })
+    ...(input.publishWaits === undefined ? {} : { publishWaits: input.publishWaits }),
+    ...(input.debateDeletion === undefined ? {} : { debateDeletion: input.debateDeletion })
   });
   const publish = () => api.inject({
     method: "POST", url: `/v1/runs/${RUN_ID}/publish`, headers: mutationHeaders,
@@ -607,6 +610,22 @@ describe("hate-speech S02 publish path", () => {
       expect(response.json()).toEqual({ state: "PUBLISHED", public_ref: publicRefs[0] });
       expect(Object.keys(response.json()).sort()).toEqual(["public_ref", "state"]);
       expect(counts.publish).toBe(1);
+    });
+
+    it.each(["PROCEED", "UNAVAILABLE"] as const)("deleted by its person while the end-of-debate check runs (%s) → 409 DEBATE_DELETED, and no other check, wait or publish", async (decision) => {
+      let deleted = false;
+      const open = vi.fn(async () => true);
+      const { check, records } = contentCheck(createPartJudgeStub({}));
+      const { api, publish, counts } = routeApi({
+        publicationContentCheck: check, synthesisPublishGate: { decide: async () => { deleted = true; return decision; } },
+        publishWaits: { open, readOwn: async () => null } as unknown as PublishWaits,
+        debateDeletion: { isLeaving: async () => deleted, isAnswerLeaving: async () => deleted, leavingRuns: async () => [], read: async () => null, press: async () => "PENDING" }
+      });
+      const response = await publish();
+      await api.close();
+      expect([response.statusCode, response.json<{ error: string }>().error]).toEqual([409, "DEBATE_DELETED"]);
+      expect([records.length, open.mock.calls.length]).toEqual([0, 0]);
+      expect(counts).toEqual({ prepareKeyProvision: 0, publish: 0, abandonKeyProvision: 0, cipherCreate: 0 });
     });
 
     it("BLOCK with possibly_illegal → 409 EXACT, ground TERMS_AND_POSSIBLY_ILLEGAL, parts in §2 order", async () => {

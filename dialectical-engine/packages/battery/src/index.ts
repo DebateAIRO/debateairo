@@ -1046,6 +1046,8 @@ export class WorkItemRepository {
          WHERE item.work_item_id = $1 AND item.run_id = $2
            AND item.state <> 'DONE' AND item.settled_attempt_id IS NULL
            AND run.run_id = item.run_id AND ${RELEASE_NOW("run.run_id")} = $4
+           -- The person's own Delete closed it: whatever this copy ended with afterwards never stands in its place.
+           AND NOT (item.state = 'FAILED' AND item.terminal_reason = 'PRIVATE_CONTENT_ERASED')
            AND NOT (item.state = 'CLAIMED' AND item.claim_deadline > clock_timestamp()
                     AND item.claimed_by IS DISTINCT FROM $5::text)`,
         [input.workItemId, input.runId, input.reason, this.#fence.releaseKey, this.#fence.workerId]

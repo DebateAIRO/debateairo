@@ -2318,6 +2318,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.authenticate_session_t9_v3(text,timestamp with time zone,timestamp with time zone)",
     // 0276's read of the same row, gated as they are by the session tokens' hashes it is handed: which of them are good, with no write.
     "identity.read_live_sessions(text[])",
+    // 0285: whether a run is being deleted or gone, a yes or no with nothing of whose or when, asked by the API and the runner before any work;
+    // and the same question under the debate's row lock, asked inside a publishing transaction.
+    "debate_deletion.is_leaving(uuid)", "debate_deletion.publish_may_go_on(uuid)",
     "identity.begin_consumer_passkey_enrollment(jsonb,jsonb,jsonb)", "identity.begin_consumer_passkey_login(jsonb)",
     "identity.begin_consumer_security_step_up(jsonb)", "identity.begin_recovery_enrollment(jsonb,jsonb)",
     "identity.begin_secure_totp_enrollment(jsonb,jsonb)", "identity.begin_social_flow(jsonb)", "identity.begin_social_step_up_passkey(jsonb)",

@@ -6,6 +6,7 @@ import {
 import type { AuthSourceContext } from "./identity.js";
 import type { RefusalRecord } from "./public-debates.js";
 import { crossAccount, crossAccountPool } from "./account-context.js";
+import { publishUnlessLeaving } from "./debate-deletion.js";
 import { withPublicationContentLease, type PublicationLeaseMode } from "./publication-lease.js";
 import { FLOOR_BASIS_INCOMPLETE_SQL } from "./serve-disclosure.js";
 
@@ -410,10 +411,10 @@ export class PostgresPublicationRepository {
     if (refs === null || refs.visibilityEventId === null || refs.visibilityActorRef === null
       || refs.deniedAuditId === null || refs.deniedAuditActorRef === null
       || refs.deniedAuditTargetRef === null) return null;
+    const transition = "core.transition_run_publication($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12,$13,$14)";
+    // A debate its person asked to delete is never published, whatever this request read before.
     const result = await this.pool.query<{ publication_ref: string | null }>(`
-      SELECT core.transition_run_publication(
-        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12,$13,$14
-      ) AS publication_ref
+      SELECT ${input.action === "PUBLISH" ? publishUnlessLeaving("$2::uuid", transition, "NULL") : transition} AS publication_ref
     `, [
       refs.visibilityEventId,input.runId,input.userId,input.ownerRef,input.sessionId,
       input.grantTokenHash,input.action,input.publicationRef,input.expectedPseudonym,
