@@ -29,7 +29,8 @@ import { canonicalHelpChatReaderBinding, HelpChatReadHttpError, isHelpChatReader
 import { gateReopenBinding, GatesHttpError, isGateReopenIntent, registerGateRoutes, type GateReopenIntent, type GatesStaffService } from './gates.js';
 import { registerToolsUnlockRoutes, TOOLS_UNLOCK_AUDIT_REFERENCE, ToolsUnlockHttpError, type ToolsUnlockStaffService } from './tools-unlock.js';
 import { FailedTaskDoorHttpError, registerFailedTaskDoorRoutes, type FailedTaskDoorStaffService } from './failed-task-door.js';
-import { registerRightNowRoutes, RightNowHttpError, type RightNowStaffService } from './right-now.js';
+import { isAuthorityFault } from '../authority-fault.js';
+import { registerRightNowRoutes, RIGHT_NOW_ROUTE, RightNowHttpError, type RightNowStaffService } from './right-now.js';
 import { registerTeamAlarmRoutes, TeamAlarmsHttpError, type TeamAlarmsStaffService } from './team-alarms.js';
 export const staffAuthorizationPolicyInventory = Object.freeze([
     { route: 'GET /v1/admin/enrollment', auth: 'user', resource: 'staff-self', action: 'enrollment' },
@@ -410,6 +411,9 @@ export function registerStaffRoutes(api: FastifyInstance, application: StaffHttp
                     if (error instanceof StaffAlertError || error instanceof Error && error.message === 'STAFF_UNAVAILABLE') {
                         return reply.code(503).send({ error: 'STAFF_UNAVAILABLE' });
                     }
+                    // This read says only a real refusal as one: a check around it that could not be made is a passing fault.
+                    if (`${method} ${path}` === RIGHT_NOW_ROUTE && isAuthorityFault(error))
+                        return reply.code(503).send({ error: 'STAFF_UNAVAILABLE' });
                     return reply.code(403).send({ error: 'STAFF_REQUEST_REFUSED' });
                 }
             } });
@@ -555,7 +559,7 @@ export function registerStaffRoutes(api: FastifyInstance, application: StaffHttp
     registerFailedTaskDoorRoutes(route, () => application!.failedTaskDoor, () => application!.access, () => application!.intents, auth,
         async () => { try { await requireUnlocked(); return true; } catch { return false; } });
     registerTeamAlarmRoutes(route, () => application!.teamAlarms, () => application!.access, auth);
-    registerRightNowRoutes(route, () => application!.rightNow, () => application!.access, auth);
+    registerRightNowRoutes(route, () => application!.rightNow, auth);
     // Unlocked only with a fresh alert proof the runtime read now; with no readiness composed the tools never read as unlocked.
     registerToolsUnlockRoutes(route, () => application!.toolsUnlock, () => application!.access, auth,
         async () => application!.readiness !== undefined && await application!.readiness.readIndependentAlertReadiness() === 'READY');

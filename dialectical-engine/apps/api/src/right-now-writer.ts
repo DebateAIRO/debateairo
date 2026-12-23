@@ -7,7 +7,8 @@ import {
 import { GATE_NAMES, RIGHT_NOW_LIMITS, type GateName, type RightNowStatus } from "@debateai/contract";
 import { MailDeliveryError, type TemplatedMailChannel } from "./mail-channel.js";
 import { bucharestDayOf, nextBucharestMidnight } from "./preview-budget-estimate.js";
-import { WEB_SEARCH_GATE, type RightNowLineUp } from "./right-now.js";
+import { apiOperationalErrorDiagnostic } from "./index.js";
+import { gateInUse, WEB_SEARCH_GATE, type RightNowLineUp } from "./right-now.js";
 import { alarmFactsOf, earlyLimitMail, sendRightNowMail } from "./right-now-mail.js";
 
 /**
@@ -43,6 +44,8 @@ const STOPS_BELOW = 50;
 const ANSWERS_AGAIN_FROM = 70;
 /** A gate that reached its limit has room again only below this share: a hold given back for a moment is not room. */
 const ROOM_AGAIN_BELOW = 9_500;
+/** Past the early mark for this many counted minutes in a row, a share is no busy minute any more. */
+const EARLY_MINUTES = 3;
 
 /** An AI's name as the table takes it. Another one is left out of its row: it must not cost the team the whole minute. */
 const STORED_NAME = /^[A-Za-z0-9._:/-]{1,60}$/u;
@@ -78,17 +81,36 @@ export const gateOfEveryRef = (): Readonly<Record<string, GateName>> => Object.f
 
 export type RightNowGateAnswer = Readonly<{ state: PreviewGateState; remaining: PreviewGateRemaining | null }>;
 
-/** The share of the day used, in hundredths of a percent: the larger of the budget's share and the calls' share. Never the amount. */
-export function usedShareOf(state: PreviewGateState, remaining: PreviewGateRemaining): Readonly<{ share: number; atLimit: boolean }> {
+/**
+ * The share of the day used, in hundredths of a percent: the larger of the budget's share and the calls' share. Never the amount.
+ *   share     what the gate counts as used, with the most that each call still running may cost;
+ *   settled   the least that is used for sure: the same without the running calls, each taken at the largest hold there is;
+ *   full      nothing is left, so the gate refuses every call;
+ *   tight     something is left, but less than the largest call may cost: that one is refused, and a smaller one still answered.
+ */
+export function usedShareOf(state: PreviewGateState, remaining: PreviewGateRemaining): Readonly<{ share: number; settled: number; full: boolean; tight: boolean }> {
   const pot = remaining.dailyPotNanoUsd ?? 0n;
   const calls = state.counts.max_paid_posts_per_day;
   const clamp = (value: number): number => Math.min(10_000, Math.max(0, value));
-  const ofPot = pot <= 0n ? 0 : clamp(Number((pot - remaining.remainingNanoUsd) * 10_000n / pot));
+  const largest = remaining.largestReservationNanoUsd, largestFinal = remaining.largestFinalWriterReservationNanoUsd ?? 0n;
+  const running = BigInt(state.counts.in_flight) * (largestFinal > largest ? largestFinal : largest);
+  const ofPot = (used: bigint): number => pot <= 0n ? 0 : clamp(Number(used * 10_000n / pot));
   const ofCalls = calls <= 0 ? 0 : clamp(Math.floor((calls - remaining.remainingCalls) * 10_000 / calls));
-  // The gate refuses a call whose hold is larger than what is left, so its day is over a little before the last of it is spent.
-  const atLimit = remaining.remainingCalls === 0 || remaining.remainingNanoUsd < remaining.largestReservationNanoUsd;
-  return { share: atLimit ? 10_000 : Math.min(9_999, Math.max(ofPot, ofCalls)), atLimit };
+  const short = remaining.remainingNanoUsd < largest;
+  // Every web search costs the same, so where one does not fit none does.
+  const full = remaining.remainingCalls === 0 || remaining.remainingNanoUsd === 0n || (short && state.provider === WEB_SEARCH_GATE);
+  const used = pot - remaining.remainingNanoUsd;
+  return { share: full ? 10_000 : Math.min(9_999, Math.max(ofPot(used), ofCalls)), settled: full ? 10_000 : Math.max(ofPot(used - running), ofCalls), full, tight: short && !full };
 }
+
+/** The code of a check the gate itself refused for its limit. */
+const CHECK_REFUSED_FOR_THE_LIMIT = "PROVIDER_PROBE_GATE_REFUSED";
+/**
+ * Whether a day's share can be read from what a gate said at this minute. The gate keeps its two answers apart, each for a second, so
+ * around midnight one can be of the new day and the other of the old: then, and in the day's first minute, there is no share.
+ */
+const sameDay = (minute: Date, state: PreviewGateState): boolean =>
+  state.today === bucharestDayOf(minute) && bucharestDayOf(new Date(minute.getTime() - MINUTE)) === state.today;
 
 /** Why a check of an AI found no answer, from the code the check kept. */
 export function checkWhyOf(code: string | null): "TOO_SLOW" | "BUSY" | "AT_LIMIT" | "GATE" | "FAILED" {
@@ -156,10 +178,17 @@ export function gateRowsOf(input: Readonly<{
     const answer = input.answers.get(gate) ?? null;
     const previous = measured.previous?.gates.find((row) => row.gate === gate);
     const check = gate === WEB_SEARCH_GATE ? undefined : measured.checks.find((row) => row.gate === gate);
-    const day = answer?.state.today ?? bucharestDayOf(input.minute);
-    const used = answer === null || answer.remaining === null ? null : usedShareOf(answer.state, answer.remaining);
-    const held = previous !== undefined && previous.day === day && previous.at_limit && used !== null && used.share >= ROOM_AGAIN_BELOW;
-    const atLimit = used !== null && (used.atLimit || held);
+    const day = bucharestDayOf(input.minute);
+    const used = answer === null || answer.remaining === null || !sameDay(input.minute, answer.state) ? null : usedShareOf(answer.state, answer.remaining);
+    const before = previous?.day === day ? previous : undefined;
+    // The call record has no reason for a failure. Where the gate has no room for its largest call, one that came back at once and with
+    // nothing is the gate's own refusal.
+    const turnedAway = measured.turned_away.some((row) => row.gate === gate)
+      || (check?.code === CHECK_REFUSED_FOR_THE_LIMIT && minute - new Date(check.at).getTime() <= CHECK_COUNTS_MS);
+    const atLimit = used !== null && (used.full || (used.tight && turnedAway) || (before?.at_limit === true && (used.tight || used.share >= ROOM_AGAIN_BELOW)));
+    const early = RIGHT_NOW_LIMITS.earlyPercent * 100;
+    const inARow = before !== undefined && new Date(measured.previous!.minute).getTime() === minute - MINUTE ? before.early_minutes : 0;
+    const earlyMinutes = used === null || used.share < early ? 0 : used.settled >= early ? EARLY_MINUTES : Math.min(EARLY_MINUTES, inARow + 1);
     const { status, seenAt } = gateStatusOf({ gate, minute, answer, atLimit, previous, calls: measured.calls, check });
     return {
       gate, day, status,
@@ -168,7 +197,7 @@ export function gateRowsOf(input: Readonly<{
       stop_reason: status === "GATE_STOPPED" ? answer!.state.reason : null,
       may_reopen: status === "GATE_STOPPED" && answer!.state.reopen.allowedNow,
       used_share: used === null ? null : atLimit ? 10_000 : used.share,
-      at_limit: atLimit,
+      at_limit: atLimit, near_limit: used !== null && used.tight && !atLimit && earlyMinutes === EARLY_MINUTES, early_minutes: earlyMinutes,
       calls_today: answer?.state.counts.today_posts ?? null, calls_max: answer?.state.counts.max_paid_posts_per_day ?? null,
       calls_out: answer?.state.counts.in_flight ?? null, unbilled_refusals: answer?.state.counts.today_unbilled_releases ?? null,
       // A gate that is silent for a minute still serves what it served.
@@ -191,7 +220,7 @@ export type RightNowWriterOptions = Readonly<{
   lineUp: RightNowLineUp;
   /**
    * How many debates and digs wait because too few AIs answer, when that is kept somewhere the waiting line's own view does not show.
-   * Absent: whatever the view says.
+   * Absent: whatever the view says. A failure here leaves the minute uncounted: a line said to be empty would be worse than a gap.
    */
   waitingForAis?: (minute: Date) => Promise<Omit<RightNowWaitingRow, "reason">>;
   /** Where the early email goes. Absent: none is sent. */
@@ -200,6 +229,12 @@ export type RightNowWriterOptions = Readonly<{
   /** How long to wait before a gate that did not answer is asked once more. */
   askAgainMs?: number;
 }>;
+
+/** What went wrong and in which part, for whoever reads the site's log: a code from a closed list, never the error's own words. */
+function failed(part: "minute" | "usual_seconds" | "old_counts" | "early_mail" | "early_mail_record", error: unknown): void {
+  console.error(JSON.stringify({ event: `api.right_now.${part}_failed`, diagnostic: apiOperationalErrorDiagnostic(error),
+    ...(error instanceof MailDeliveryError ? { mail: error.operatorCode } : {}) }));
+}
 
 export class RightNowWriter {
   #lastPass: number | null = null;
@@ -226,6 +261,15 @@ export class RightNowWriter {
 
   /** One pass for the whole minute the clock is in. ALREADY: this minute was written by another pass. */
   async pass(): Promise<"WRITTEN" | "ALREADY"> {
+    try {
+      return await this.#pass();
+    } catch (error) {
+      failed("minute", error);
+      throw error;
+    }
+  }
+
+  async #pass(): Promise<"WRITTEN" | "ALREADY"> {
     const now = this.options.clock?.() ?? new Date();
     const minute = new Date(Math.floor(now.getTime() / MINUTE) * MINUTE);
     if (this.#lastPass === minute.getTime()) return "ALREADY";
@@ -236,8 +280,10 @@ export class RightNowWriter {
     const { repository, gateOfRef } = this.options;
     const measured = await repository.measure(minute, gateOfRef, gates.includes(WEB_SEARCH_GATE) ? WEB_SEARCH_GATE : null, since, CALL_ROWS);
     if (this.#usual === null || minute.getTime() - this.#usual.at >= USUAL_EVERY_MS) {
-      const seconds = await repository.usual(minute, gateOfRef, USUAL_ROWS);
-      this.#usual = { at: minute.getTime(), seconds: new Map(seconds.map((row) => [row.gate, row.seconds])) };
+      // A nicety of the page: without it the minute is written with the times known before, or none.
+      const seconds = await repository.usual(minute, gateOfRef, USUAL_ROWS).then((rows) => new Map(rows.map((row) => [row.gate, row.seconds])),
+        (error: unknown) => { failed("usual_seconds", error); return this.#usual?.seconds ?? new Map<string, number>(); });
+      this.#usual = { at: minute.getTime(), seconds };
     }
     const forAis = await this.options.waitingForAis?.(minute);
     const { previous } = measured;
@@ -255,39 +301,41 @@ export class RightNowWriter {
     const wrote = await repository.record(minute, counts);
     this.#lastPass = minute.getTime();
     if (!wrote) return "ALREADY";
-    if (this.#lastRetire === null || minute.getTime() - this.#lastRetire >= RETIRE_EVERY_MS) {
-      await repository.retire(minute);
-      this.#lastRetire = minute.getTime();
-    }
     await this.#earlyMails(minute, counts.gates);
+    if (this.#lastRetire === null || minute.getTime() - this.#lastRetire >= RETIRE_EVERY_MS) {
+      this.#lastRetire = minute.getTime();
+      await repository.retire(minute).catch((error: unknown) => failed("old_counts", error));
+    }
     return "WRITTEN";
   }
 
   /**
    * The early email of each gate past 80% of its day. The claim in the database makes it one a company a day, whatever process asks and
    * however often the share crosses the line; it is taken before the email is handed over, so a crash in between loses it rather than
-   * sending it twice. Only a try known to have failed is made again.
+   * sending it twice. Only a try known to have failed is made again, and the database says when.
    */
-  readonly #settled = new Set<string>();
   async #earlyMails(minute: Date, rows: readonly RightNowGateRow[]): Promise<void> {
     const { mail, repository, lineUp } = this.options;
     if (mail === undefined) return;
     for (const row of rows) {
-      const key = `${row.gate} ${row.day}`;
-      if (row.used_share === null || row.used_share < RIGHT_NOW_LIMITS.earlyPercent * 100 || row.at_limit || GATE_SAYS.has(row.status) || this.#settled.has(key)) continue;
-      if (!await repository.claimEarlyMail(row.gate, row.day, minute)) { this.#settled.add(key); continue; }
-      let sent = true;
+      if (row.early_minutes < EARLY_MINUTES || row.at_limit || GATE_SAYS.has(row.status) || !gateInUse(lineUp, row.gate)) continue;
+      // Each company's email apart: one that fails takes neither another's nor the rest of the pass with it.
       try {
-        const read = await repository.read(minute, new Date(minute.getTime() - 65 * MINUTE));
-        const facts = alarmFactsOf(read, lineUp, minute, nextBucharestMidnight(minute));
-        await sendRightNowMail(mail.channel, mail.to, earlyLimitMail(facts, row.gate as GateName, mail.publicAppUrl));
+        if (!await repository.claimEarlyMail(row.gate, row.day, minute)) continue;
+        let sent = true;
+        try {
+          const read = await repository.read(minute, new Date(minute.getTime() - 65 * MINUTE));
+          const facts = alarmFactsOf(read, lineUp, minute, nextBucharestMidnight(minute));
+          await sendRightNowMail(mail.channel, mail.to, earlyLimitMail(facts, row.gate as GateName, mail.publicAppUrl));
+        } catch (error) {
+          // A mail program that did not answer in time may still have sent it: that one is not tried again.
+          sent = error instanceof MailDeliveryError && error.operatorCode === "SENDMAIL_TIMEOUT";
+          failed("early_mail", error);
+        }
+        await repository.settleEarlyMail(row.gate, row.day, sent, minute);
       } catch (error) {
-        // A mail program that did not answer in time may still have sent it: that one is not tried again.
-        sent = error instanceof MailDeliveryError && error.operatorCode === "SENDMAIL_TIMEOUT";
-        console.error("[RIGHT_NOW_EARLY_MAIL_FAILED]");
+        failed("early_mail_record", error);
       }
-      await repository.settleEarlyMail(row.gate, row.day, sent, minute);
-      if (sent) this.#settled.add(key);
     }
   }
 }

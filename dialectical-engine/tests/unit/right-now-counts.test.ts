@@ -3,10 +3,11 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { RightNowPageSchema, type GateName } from "@debateai/contract";
 import type { RightNowCallsRow, RightNowCounts, RightNowFacts, RightNowMeasured, RightNowPreviousGate } from "@debateai/db";
 import type { PreviewGateRemaining, PreviewGateState } from "@debateai/providers";
+import { MailDeliveryError } from "../../apps/api/src/mail-channel.js";
 import { limitForecastOf, rightNowChangesOf, rightNowPageOf } from "../../apps/api/src/right-now.js";
 import { RightNowWriter, checkWhyOf, gateOfEveryRef, gateRowsOf, gateStatusOf, rightNowGateReadsOf, rightNowLineUpOf, usedShareOf, type RightNowGateReads,
   type RightNowWriterOptions } from "../../apps/api/src/right-now-writer.js";
@@ -21,19 +22,31 @@ const remaining = (more: Partial<PreviewGateRemaining> = {}): PreviewGateRemaini
 const calls = (minutesAgo: number, answered: number, timed_out = 0, refused = 0, failed = 0): RightNowCallsRow =>
   ({ minute: new Date(NOW.getTime() - minutesAgo * 60_000).toISOString(), gate: WELL, answered, timed_out, refused, failed });
 const previous = (more: Partial<RightNowPreviousGate> = {}): RightNowPreviousGate => ({ gate: WELL, day: "2026-12-16", status: "ANSWERING", status_since: at("10:00").toISOString(), seen_at: at("14:09").toISOString(),
-  used_share: 5000, at_limit: false, usual_seconds: 14, models: [], ...more });
+  used_share: 5000, at_limit: false, early_minutes: 0, usual_seconds: 14, models: [], ...more });
 const status = (more: Partial<Parameters<typeof gateStatusOf>[0]> = {}) =>
   gateStatusOf({ gate: WELL, minute: NOW.getTime(), answer: { state: state(), remaining: remaining() }, atLimit: false, previous: previous(), calls: [], check: undefined, ...more });
 
 describe("the share of a gate's day", () => {
-  it("is the larger of the budget's and the calls' share, cut to a hundredth of a percent, and full where the next call would be refused", () => {
-    expect(usedShareOf(state(), remaining())).toEqual({ share: 5000, atLimit: false });
-    expect(usedShareOf(state(), remaining({ remainingCalls: 199 }))).toEqual({ share: 8010, atLimit: false });
-    expect(usedShareOf(state(), remaining({ remainingCalls: 0 }))).toEqual({ share: 10_000, atLimit: true });
-    // What is left is less than one more call may hold: the gate refuses it, so the day is over.
-    expect(usedShareOf(state(), remaining({ remainingNanoUsd: 9n }))).toEqual({ share: 10_000, atLimit: true });
-    expect(usedShareOf(state(), remaining({ remainingNanoUsd: 10n })).atLimit).toBe(false);
-    expect(usedShareOf(state(), remaining({ remainingNanoUsd: 2000n, remainingCalls: 1000 }))).toEqual({ share: 0, atLimit: false });
+  const open = { full: false, tight: false };
+  it("is the larger of the budget's and the calls' share, cut to a hundredth of a percent, and full only where nothing is left", () => {
+    expect(usedShareOf(state(), remaining())).toEqual({ share: 5000, settled: 5000, ...open });
+    expect(usedShareOf(state(), remaining({ remainingCalls: 199 }))).toEqual({ share: 8010, settled: 8010, ...open });
+    expect(usedShareOf(state(), remaining({ remainingCalls: 0 }))).toEqual({ share: 10_000, settled: 10_000, full: true, tight: false });
+    expect(usedShareOf(state(), remaining({ remainingNanoUsd: 0n }))).toEqual({ share: 10_000, settled: 10_000, full: true, tight: false });
+    // What is left is less than the largest call may hold: that one is refused, a smaller one still answered.
+    expect(usedShareOf(state(), remaining({ remainingNanoUsd: 9n }))).toEqual({ share: 9910, settled: 9910, full: false, tight: true });
+    expect(usedShareOf(state(), remaining({ remainingNanoUsd: 10n }))).toMatchObject(open);
+    expect(usedShareOf(state(), remaining({ remainingNanoUsd: 2000n, remainingCalls: 1000 }))).toEqual({ share: 0, settled: 0, ...open });
+  });
+  it("of the web search, whose calls all hold the same, is full as soon as one does not fit", () => {
+    expect(usedShareOf(state({ provider: SEARCH }), remaining({ remainingNanoUsd: 9n }))).toMatchObject({ share: 10_000, full: true, tight: false });
+  });
+  it("is settled only without the calls still running, each at the most a call may hold", () => {
+    const running = state({ counts: { today_posts: 0, max_paid_posts_per_day: 1000, today_unbilled_releases: 0, in_flight: 3 } });
+    expect(usedShareOf(running, remaining({ remainingNanoUsd: 150n }))).toMatchObject({ share: 8500, settled: 8200 });
+    expect(usedShareOf(running, remaining({ remainingNanoUsd: 150n, largestFinalWriterReservationNanoUsd: 100n } as never))).toMatchObject({ share: 8500, settled: 5500 });
+    // A call counts from its start, whatever it will cost.
+    expect(usedShareOf(running, remaining({ remainingNanoUsd: 990n, remainingCalls: 100 }))).toMatchObject({ share: 9000, settled: 9000 });
   });
 });
 
@@ -89,20 +102,55 @@ describe("how a company stands", () => {
   });
 });
 
-const measured = (more: Partial<RightNowMeasured> = {}): RightNowMeasured => ({ waiting: [], running: 0, calls: [], complete_from: at("14:00").toISOString(), seconds: [], checks: [], previous: null, ...more });
-const rowsOf = (used: number, before: RightNowPreviousGate | undefined, day = "2026-12-16") => gateRowsOf({ minute: NOW, gates: [WELL], usual: new Map(),
-  answers: new Map([[WELL, { state: state({ today: day }), remaining: remaining({ remainingNanoUsd: BigInt(1000 - used), largestReservationNanoUsd: 5n }) }]]),
-  measured: measured({ previous: before === undefined ? null : { minute: at("14:09").toISOString(), release_key: "r", release_since: null, gates: [before] } }) })[0]!;
+const measured = (more: Partial<RightNowMeasured> = {}): RightNowMeasured => ({ waiting: [], running: 0, calls: [], complete_from: at("14:00").toISOString(), turned_away: [], seconds: [], checks: [], previous: null, ...more });
+/** The gate's row at 14:10 with `used` of 1,000 used, a largest call of `largest`, `running` calls and what the call record says. */
+const rowsOf = (used: number, before: RightNowPreviousGate | undefined, { today = "2026-12-16", running = 0, largest = 5n, minute = NOW, ...more }: { today?: string; running?: number; largest?: bigint; minute?: Date } & Partial<RightNowMeasured> = {}) => gateRowsOf({ minute, gates: [WELL], usual: new Map(),
+  answers: new Map([[WELL, { state: state({ today, counts: { today_posts: 0, max_paid_posts_per_day: 1000, today_unbilled_releases: 0, in_flight: running } }), remaining: remaining({ remainingNanoUsd: BigInt(1000 - used), largestReservationNanoUsd: largest }) }]]),
+  measured: measured({ ...more, previous: before === undefined ? null : { minute: new Date(minute.getTime() - 60_000).toISOString(), release_key: "r", release_since: null, gates: [before] } }) })[0]!;
 describe("a gate's row of a minute", () => {
   it("a gate at its limit has room again only below 95% of the same day, and at once in a new day", () => {
     const full = previous({ status: "AT_LIMIT", at_limit: true, used_share: 10_000 });
     expect([rowsOf(960, full).status, rowsOf(960, full).used_share]).toEqual(["AT_LIMIT", 10_000]);
     expect(rowsOf(940, full)).toMatchObject({ status: "NO_CALLS", used_share: 9400, at_limit: false, status_since: NOW.toISOString() });
-    expect(rowsOf(960, full, "2026-12-17").at_limit).toBe(false);
+    expect(rowsOf(960, { ...full, day: "2026-12-15" }).at_limit).toBe(false);
+  });
+  it("is at its limit only once the gate refused; before that, with no room for its largest call, it is nearly there and still answers", () => {
+    const before = previous({ used_share: 9900, early_minutes: 3 }), answered = { calls: [calls(1, 20)] };
+    expect(rowsOf(997, before, answered)).toMatchObject({ status: "ANSWERING", used_share: 9970, at_limit: false, near_limit: true });
+    expect(rowsOf(997, before, { ...answered, turned_away: [{ gate: WELL, at: NOW.toISOString() }] })).toMatchObject({ status: "AT_LIMIT", used_share: 10_000, at_limit: true, near_limit: false });
+    expect(rowsOf(997, before, { ...answered, turned_away: [{ gate: SLOW, at: NOW.toISOString() }] }).at_limit).toBe(false);
+    const check = (clock: string, code: string) => ({ checks: [{ gate: WELL, at: at(clock).toISOString(), answered: false, code }] });
+    expect(rowsOf(997, before, { ...answered, ...check("14:00", "PROVIDER_PROBE_GATE_REFUSED") }).at_limit).toBe(true);
+    expect(rowsOf(997, before, { ...answered, ...check("13:50", "PROVIDER_PROBE_GATE_REFUSED") }).at_limit).toBe(false);
+    expect(rowsOf(997, before, { ...answered, ...check("14:00", "PROVIDER_PROBE_HTTP_500") }).at_limit).toBe(false);
+    // A call that failed at once while there is room for every call is a failure, no limit.
+    expect(rowsOf(900, before, { ...answered, turned_away: [{ gate: WELL, at: NOW.toISOString() }] })).toMatchObject({ status: "ANSWERING", at_limit: false, near_limit: false });
+    // Once at its limit it stays so while its largest call does not fit.
+    expect(rowsOf(940, { ...before, status: "AT_LIMIT", at_limit: true }, { ...answered, largest: 70n }).at_limit).toBe(true);
+    // For one busy minute it is not even nearly there.
+    expect(rowsOf(997, previous(), { ...answered, running: 100 })).toMatchObject({ at_limit: false, near_limit: false, early_minutes: 1 });
+  });
+  it("counts the minutes in a row past 80%, and does not wait for the third where the calls that ended are past it", () => {
+    const minutes = (used: number, running: number, before: Partial<RightNowPreviousGate>, more = {}) => rowsOf(used, previous(before), { running, ...more }).early_minutes;
+    expect([minutes(799, 0, {}), minutes(800, 0, {}), minutes(800, 1, {})]).toEqual([0, 3, 1]);
+    expect([minutes(850, 20, { early_minutes: 1 }), minutes(850, 20, { early_minutes: 2 }), minutes(850, 20, { early_minutes: 3 })]).toEqual([2, 3, 3]);
+    expect(minutes(700, 0, { early_minutes: 3 })).toBe(0);
+    // A minute nobody counted in between, or another day, begins again.
+    expect(minutes(850, 20, { early_minutes: 2, day: "2026-12-15" })).toBe(1);
+    const gap = gateRowsOf({ minute: NOW, gates: [WELL], usual: new Map(), measured: measured({ previous: { minute: at("14:08").toISOString(), release_key: "r", release_since: null, gates: [previous({ early_minutes: 2 })] } }),
+      answers: new Map([[WELL, { state: state({ counts: { today_posts: 0, max_paid_posts_per_day: 1000, today_unbilled_releases: 0, in_flight: 20 } }), remaining: remaining({ remainingNanoUsd: 150n }) }]]) })[0]!;
+    expect(gap.early_minutes).toBe(1);
+  });
+  it("has no share in the first minute of a day, or while the gate is still, or already, in another day", () => {
+    const none = { used_share: null, at_limit: false, near_limit: false, early_minutes: 0 };
+    expect(rowsOf(990, undefined, { minute: at("00:00") })).toMatchObject({ ...none, day: "2026-12-16" });
+    expect(rowsOf(990, undefined, { minute: at("00:01") })).toMatchObject({ used_share: 9900, day: "2026-12-16" });
+    expect(rowsOf(990, undefined, { minute: at("00:01"), today: "2026-12-15" })).toMatchObject({ ...none, day: "2026-12-16" });
+    expect(rowsOf(990, undefined, { today: "2026-12-17" })).toMatchObject(none);
   });
   it("keeps since when; a status with no minute before it has none, because nobody saw it begin", () => {
     expect(rowsOf(999, previous()).status_since).toBe(NOW.toISOString());
-    expect(rowsOf(999, previous({ status: "AT_LIMIT", status_since: at("13:42").toISOString() })).status_since).toBe(at("13:42").toISOString());
+    expect(rowsOf(999, previous({ status: "AT_LIMIT", at_limit: true, status_since: at("13:42").toISOString() })).status_since).toBe(at("13:42").toISOString());
     expect(rowsOf(999, undefined).status_since).toBeNull();
   });
   it("an AI's name the table would refuse is left out, never the minute", () => {
@@ -139,17 +187,23 @@ describe("whether debates can start", () => {
   const facts = afternoonFacts("14:10");
   const withStatus = (statuses: Partial<Record<GateName, string>>): RightNowFacts => ({ ...facts, gates: facts.gates.map((gate) => ({ ...gate, status: statuses[gate.gate as GateName] ?? "ANSWERING" })) });
   const verdict = (statuses: Partial<Record<GateName, string>>, plans = lineUp) => rightNowPageOf(withStatus(statuses), plans, NOW, NEXT_MIDNIGHT).verdict;
-  it("cannot below two makers, only just when one more failure would stop a plan, and the web search seats nobody", () => {
+  it("with one maker left a person may start with it; with none nobody can; only just when one more failure would stop a plan, and the web search seats nobody", () => {
     expect(verdict({}).state).toBe("CAN_START");
     expect(verdict({ [SEARCH]: "GATE_STOPPED" }).state).toBe("CAN_START");
     expect(verdict({ [FULL]: "AT_LIMIT" }).state).toBe("ONLY_JUST");
-    expect(verdict({ [FULL]: "AT_LIMIT", [SLOW]: "TOO_SLOW" }).state).toBe("CANNOT_START");
+    expect(verdict({ [FULL]: "AT_LIMIT", [SLOW]: "TOO_SLOW" }).state).toBe("ONE_COMPANY");
+    expect(verdict({ [FULL]: "AT_LIMIT", [SLOW]: "TOO_SLOW", [WELL]: "GATE_SILENT" }).state).toBe("CANNOT_START");
     expect(verdict({ [FULL]: "NO_CALLS", [SLOW]: "TOO_SLOW" }).state).toBe("ONLY_JUST");
   });
   it("is said per plan, by the plan's own AIs", () => {
     const own = { ...lineUp, plans: [{ plan: "free", models: [MODEL_OF[FULL]!, MODEL_OF[SLOW]!] }, { plan: "premium", models: ROSTER }] } as const;
     const said = verdict({ [FULL]: "AT_LIMIT" }, own);
-    expect([said.state, said.plans.map((plan) => plan.can_start)]).toEqual(["ONLY_JUST", [false, true]]);
+    expect([said.state, said.plans.map((plan) => [plan.can_start, plan.can_start_with_one])]).toEqual(["ONLY_JUST", [[false, true], [true, false]]]);
+    const neither = verdict({ [FULL]: "AT_LIMIT", [SLOW]: "TOO_SLOW" }, own);
+    expect([neither.state, neither.plans.map((plan) => [plan.can_start, plan.can_start_with_one])]).toEqual(["ONE_COMPANY", [[false, false], [false, true]]]);
+    // Two companies answer, each for another plan: no plan has two, and each can start with its own.
+    const apart = { ...lineUp, plans: [{ plan: "free", models: [MODEL_OF[FULL]!] }, { plan: "premium", models: [MODEL_OF[WELL]!] }] } as const;
+    expect(verdict({ [SLOW]: "TOO_SLOW" }, apart).state).toBe("ONE_COMPANY");
   });
   it("an AI its gate no longer serves does not count as answering", () => {
     const answering = withStatus({});
@@ -158,10 +212,70 @@ describe("whether debates can start", () => {
   });
   it("is unknown from counts older than three minutes, and before the first count", () => {
     const later = (minutes: number) => rightNowPageOf(facts, lineUp, new Date(NOW.getTime() + minutes * 60_000), NEXT_MIDNIGHT);
-    expect([later(3).stale, later(3).verdict.state]).toEqual([false, "CANNOT_START"]);
+    expect([later(3).stale, later(3).verdict.state]).toEqual([false, "ONE_COMPANY"]);
     expect([later(3.1).stale, later(3.1).verdict.state]).toEqual([true, "UNKNOWN"]);
     const none: RightNowFacts = { as_of: null, day: facts.day, day_start: facts.day_start, minute: null, waiting: [], line: [], line_changes: [], gates: [], gate_changes: [], calls: [], mails: [] };
     expect(rightNowPageOf(none, lineUp, NOW, NEXT_MIDNIGHT)).toMatchObject({ as_of: null, stale: true, running: null, companies: [], changes: [], actions: [], verdict: { state: "UNKNOWN" }, waiting: { trend: "EMPTY" } });
+  });
+});
+
+describe("a gate that is kept but not used", () => {
+  const facts = afternoonFacts("12:00"), now = at("12:00");
+  const OLD: GateName = "nanogpt", kept: typeof lineUp = { ...lineUp, gates: [...lineUp.gates, OLD] };
+  const withOld = (status: string, more: Partial<RightNowFacts> = {}): RightNowFacts => ({ ...facts, gates: [...facts.gates, { ...facts.gates[1]!, gate: OLD, status, models: [], days_at_limit: 3 }], ...more });
+  const page = (value: RightNowFacts, plans = kept) => rightNowPageOf(value, plans, now, NEXT_MIDNIGHT);
+  const old = (value: ReturnType<typeof page>) => value.companies.find((company) => company.company === OLD)!.status;
+  it("is not in use, whatever it says, and is no fault: not among those that do not answer, nothing to do, no change to tell, last in the list", () => {
+    const called = [...facts.calls, { minute: at("11:59").toISOString(), gate: OLD, answered: 0, timed_out: 9, refused: 0, failed: 0, gate_said: null }];
+    const changed = [...facts.gate_changes, { minute: at("09:05").toISOString(), gate: OLD, status: "ANSWERING", stop_reason: null, first: true }, { minute: at("11:00").toISOString(), gate: OLD, status: "GATE_SILENT", stop_reason: null, first: false }];
+    for (const status of ["GATE_SILENT", "GATE_CLOSED", "GATE_STOPPED", "AT_LIMIT", "FAILING", "NO_CALLS", "ANSWERING"]) {
+      const said = page(withOld(status, { calls: called, gate_changes: changed }));
+      expect([old(said), said.verdict.state, said.verdict.companies_answering.includes(OLD), said.verdict.companies_not_answering, said.gates_stopped], status).toEqual(["NOT_IN_USE", "CAN_START", false, [], 0]);
+      expect([said.actions, said.changes].map((list) => list.filter((one) => one.company === OLD)), status).toEqual([[], []]);
+      expect([said.companies.at(-1)!.company, said.companies.map((company) => company.in_use)]).toEqual([OLD, [true, true, true, true, false]]);
+    }
+  });
+  it("is in use, and a fault when it is silent, as soon as one plan has one AI behind it; the web search always is", () => {
+    const used = { ...kept, plans: [{ plan: "free", models: ROSTER }, { plan: "premium", models: [...ROSTER, "its-model"] }], modelOf: (model: string) => model === "its-model" ? { ...lineUp.modelOf(ROSTER[0]!)!, gate: OLD } : lineUp.modelOf(model) } as typeof lineUp;
+    const said = page(withOld("GATE_SILENT"), used);
+    expect([old(said), said.verdict.companies_not_answering, said.companies.every((company) => company.in_use)]).toEqual(["GATE_SILENT", [OLD], true]);
+    const search = { ...facts, gates: facts.gates.map((gate) => gate.gate === SEARCH ? { ...gate, status: "GATE_SILENT" } : gate) };
+    expect(page(search).companies.find((company) => company.company === SEARCH)).toMatchObject({ in_use: true, status: "GATE_SILENT" });
+  });
+});
+
+describe("what a hint would bring", () => {
+  const facts = afternoonFacts("14:10");
+  const brings = (statuses: Partial<Record<GateName, string>>, plans = lineUp, more: Partial<RightNowFacts["gates"][number]> = {}, now = NOW) => Object.fromEntries(rightNowPageOf({ ...facts, gates: facts.gates.map((gate) => ({ ...gate, status: statuses[gate.gate as GateName] ?? "ANSWERING", ...(statuses[gate.gate as GateName] === undefined ? {} : more) })) }, plans, now, NEXT_MIDNIGHT)
+    .actions.map((action) => [`${action.when} ${action.company}`, action.brings]));
+  const both = ["free", "premium"];
+  it("is the server's own verdict with that one company answering again", () => {
+    expect(brings({ [FULL]: "AT_LIMIT", [SLOW]: "TOO_SLOW" })).toEqual({ [`NOW ${FULL}`]: { kind: "ENOUGH", state: "ONLY_JUST", plans: both }, [`MAY_FIX_ITSELF ${SLOW}`]: { kind: "ENOUGH", state: "ONLY_JUST", plans: both }, [`NEXT_TIME ${FULL}`]: null });
+    expect(brings({ [FULL]: "AT_LIMIT" })[`NOW ${FULL}`]).toEqual({ kind: "ONE_MORE", state: "CAN_START", plans: [] });
+    expect(brings({ [FULL]: "AT_LIMIT", [SLOW]: "TOO_SLOW", [WELL]: "GATE_STOPPED" })[`NOW ${WELL}`]).toEqual({ kind: "ONE_TOO_FEW", state: "ONE_COMPANY", plans: [] });
+    expect(brings({ [SEARCH]: "GATE_STOPPED" })[`NOW ${SEARCH}`]).toEqual({ kind: "SEARCH", state: "CAN_START", plans: [] });
+  });
+  it("names the plans that would start, and counts makers, not companies", () => {
+    const own = { ...lineUp, plans: [{ plan: "free", models: [MODEL_OF[FULL]!, MODEL_OF[SLOW]!] }, { plan: "premium", models: ROSTER }] } as const;
+    expect(brings({ [FULL]: "AT_LIMIT" }, own)[`NOW ${FULL}`]).toEqual({ kind: "ENOUGH", state: "ONLY_JUST", plans: ["free"] });
+    const oneMaker = { ...lineUp, modelOf: (model: string) => ({ ...lineUp.modelOf(model)!, maker: model === MODEL_OF[SLOW] ? "another maker" : "one maker" }) };
+    expect(brings({ [FULL]: "AT_LIMIT", [SLOW]: "TOO_SLOW" }, oneMaker)).toMatchObject({ [`NOW ${FULL}`]: { kind: "ONE_TOO_FEW", state: "ONE_COMPANY" }, [`MAY_FIX_ITSELF ${SLOW}`]: { kind: "ENOUGH" } });
+  });
+  it("of a gate that never said what it serves is taken from the plans, and is not known from old counts", () => {
+    expect(brings({ [FULL]: "GATE_SILENT", [SLOW]: "TOO_SLOW" }, lineUp, { models: [] })[`NOW ${FULL}`]).toMatchObject({ kind: "ENOUGH", state: "ONLY_JUST" });
+    expect(Object.values(brings({ [FULL]: "AT_LIMIT" }, lineUp, {}, at("14:20")))).toEqual([null, null]);
+  });
+});
+
+describe("how a limit is told", () => {
+  const facts = afternoonFacts("14:10");
+  const limitOf = (more: Partial<RightNowFacts["gates"][number]>) => rightNowPageOf({ ...facts, gates: facts.gates.map((gate) => gate.gate === FULL ? { ...gate, ...more } : gate) }, lineUp, NOW, NEXT_MIDNIGHT)
+    .companies.find((company) => company.company === FULL)!.limit;
+  it("turns every call away only where calls came since and none was answered", () => {
+    expect(limitOf({})).toMatchObject({ at_limit: true, nearly: false, turns_all_away: true });
+    expect(limitOf({ since_limit: { answered: 1, not_answered: 36 } }).turns_all_away).toBe(false);
+    expect(limitOf({ since_limit: { answered: 0, not_answered: 0 } }).turns_all_away).toBe(false);
+    expect(limitOf({ status: "ANSWERING", at_limit: false, near_limit: true, since_limit: null })).toMatchObject({ at_limit: false, nearly: true, turns_all_away: false });
   });
 });
 
@@ -294,6 +408,43 @@ describe("one pass", () => {
     await expect(writer.pass()).rejects.toThrow("database away");
     fails = false;
     expect([await writer.pass(), written.length]).toEqual(["WRITTEN", 1]);
+  });
+  /** A repository whose steps fail as asked, and what the log then says. */
+  const failing = (steps: Readonly<Partial<Record<"usual" | "retire" | "claimEarlyMail" | "settleEarlyMail", (gate: unknown) => Error | null>>>, order: string[]) => (repository: RightNowWriterOptions["repository"]): RightNowWriterOptions["repository"] => {
+    const step = <T,>(name: keyof typeof steps, answer: T) => async (...input: readonly unknown[]): Promise<T> => { order.push(name === "claimEarlyMail" || name === "settleEarlyMail" ? `${name} ${String(input[0])}` : name); const error = steps[name]?.(input[0]) ?? null; if (error !== null) throw error; return answer; };
+    return { ...repository, usual: step("usual", []) as never, retire: step("retire", 0), claimEarlyMail: step("claimEarlyMail", true), settleEarlyMail: step("settleEarlyMail", true), read: async () => afternoonFacts("13:00") };
+  };
+  const logged = () => { const lines: string[] = []; const spy = vi.spyOn(console, "error").mockImplementation((line: unknown) => { lines.push(String(line)); }); return { lines, done: () => spy.mockRestore() }; };
+  const nearlyFull = (gates: RightNowGateReads, ...which: GateName[]): RightNowGateReads => ({ ...gates, ...Object.fromEntries(which.map((gate) => [gate, { state: gates[gate]!.state, remaining: async () => ({ ...await gates[gate]!.remaining(), remainingNanoUsd: 150_000n }) }])) });
+  const secret = () => Object.assign(new Error("a sentence that must stay out of the log"), { code: "53300" });
+  it("a side query that fails costs neither the minute nor the emails, and is logged by its code alone", async () => {
+    const order: string[] = [], mails: string[] = [], log = logged();
+    try {
+      const memory = memoryRepository();
+      const writer = new RightNowWriter({ repository: failing({ usual: secret, retire: secret, claimEarlyMail: (gate) => gate === FULL ? secret() : null }, order)(memory.repository), gates: nearlyFull(afternoonGates(() => at("13:00")), FULL, SLOW, WELL), gateOfRef: gateOfEveryRef(),
+        releaseKey: "r", places: 16, lineUp, clock: () => at("13:00"), askAgainMs: 0, mail: { channel: { sendTemplated: async (mail) => { mails.push(mail.params.subject!); if (mails.length === 1) throw new MailDeliveryError("SENDMAIL_EXIT_75"); } }, to: "team-mailbox@example.test", publicAppUrl: "https://dezbatere.ro" } });
+      expect([await writer.pass(), memory.written.length]).toEqual(["WRITTEN", 1]);
+      // Every company's email apart, and all of them before the old counts are cleared away.
+      expect(order).toEqual(["usual", `claimEarlyMail ${FULL}`, `claimEarlyMail ${SLOW}`, `settleEarlyMail ${SLOW}`, `claimEarlyMail ${WELL}`, `settleEarlyMail ${WELL}`, "retire"]);
+      expect(mails).toHaveLength(2);
+      expect(log.lines.map((line) => JSON.parse(line) as unknown)).toEqual([
+        { event: "api.right_now.usual_seconds_failed", diagnostic: "DEPENDENCY_SQL_53_INSUFFICIENT_RESOURCES" }, { event: "api.right_now.early_mail_record_failed", diagnostic: "DEPENDENCY_SQL_53_INSUFFICIENT_RESOURCES" },
+        { event: "api.right_now.early_mail_failed", diagnostic: "MAIL_DELIVERY_ERROR", mail: "SENDMAIL_EXIT_75" }, { event: "api.right_now.old_counts_failed", diagnostic: "DEPENDENCY_SQL_53_INSUFFICIENT_RESOURCES" }]);
+    } finally { log.done(); }
+  });
+  it("sends no early email about a gate no plan uses", async () => {
+    const order: string[] = [], memory = memoryRepository(), plans = [{ plan: "free", models: [MODEL_OF[SLOW]!] }, { plan: "premium", models: [MODEL_OF[SLOW]!] }] as const;
+    await new RightNowWriter({ repository: failing({}, order)(memory.repository), gates: nearlyFull(afternoonGates(() => at("13:00")), WELL, SLOW), gateOfRef: gateOfEveryRef(), releaseKey: "r", places: 16, lineUp: { ...lineUp, plans },
+      clock: () => at("13:00"), askAgainMs: 0, mail: { channel: { sendTemplated: async () => undefined }, to: "team-mailbox@example.test", publicAppUrl: "https://dezbatere.ro" } }).pass();
+    expect(order.filter((step) => step.startsWith("claim"))).toEqual([`claimEarlyMail ${SLOW}`]);
+  });
+  it("a minute that fails is logged by its code alone", async () => {
+    const log = logged(), { writer, repository } = writerOf(() => NOW);
+    try {
+      (repository as { measure: unknown }).measure = async () => { throw secret(); };
+      await expect(writer.pass()).rejects.toThrow();
+      expect(log.lines.map((line) => JSON.parse(line) as unknown)).toEqual([{ event: "api.right_now.minute_failed", diagnostic: "DEPENDENCY_SQL_53_INSUFFICIENT_RESOURCES" }]);
+    } finally { log.done(); }
   });
   it("without a mailbox, or in the wrong state, claims no early email", async () => {
     const gates = afternoonGates(() => at("13:00"));

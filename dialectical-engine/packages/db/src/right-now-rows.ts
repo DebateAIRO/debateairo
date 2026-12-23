@@ -13,10 +13,10 @@ export type RightNowCallsRow = Readonly<{ minute: string; gate: string; answered
 /** One gate's state in one minute, as `core.right_now_gate` keeps it. */
 export type RightNowGateRow = Readonly<{
   gate: string; day: string; status: string; status_since: string | null; seen_at: string | null; stop_reason: string | null; may_reopen: boolean;
-  used_share: number | null; at_limit: boolean; calls_today: number | null; calls_max: number | null; calls_out: number | null; unbilled_refusals: number | null;
+  used_share: number | null; at_limit: boolean; near_limit: boolean; early_minutes: number; calls_today: number | null; calls_max: number | null; calls_out: number | null; unbilled_refusals: number | null;
   models: readonly string[]; usual_seconds: number | null; now_seconds: number | null; check_at: string | null; check_answered: boolean | null; check_why: string | null;
 }>;
-export type RightNowPreviousGate = Pick<RightNowGateRow, "gate" | "day" | "status" | "status_since" | "seen_at" | "used_share" | "at_limit" | "usual_seconds" | "models">;
+export type RightNowPreviousGate = Pick<RightNowGateRow, "gate" | "day" | "status" | "status_since" | "seen_at" | "used_share" | "at_limit" | "early_minutes" | "usual_seconds" | "models">;
 /** What the database itself knows at a minute. */
 export type RightNowMeasured = Readonly<{
   waiting: readonly RightNowWaitingRow[];
@@ -24,6 +24,8 @@ export type RightNowMeasured = Readonly<{
   calls: readonly RightNowCallsRow[];
   /** The first minute whose calls were read to its beginning. */
   complete_from: string;
+  /** The gates whose newest failure of the last two minutes came back at once and with no reply, as a gate's own refusal does. */
+  turned_away: readonly Readonly<{ gate: string; at: string }>[];
   seconds: readonly Readonly<{ gate: string; seconds: number }>[];
   checks: readonly Readonly<{ gate: string; at: string; answered: boolean; code: string | null }>[];
   previous: Readonly<{ minute: string; release_key: string; release_since: string | null; gates: readonly RightNowPreviousGate[] }> | null;
@@ -35,6 +37,8 @@ export type RightNowCounts = Readonly<{
 }>;
 export type RightNowReadGate = RightNowGateRow & Readonly<{
   passed_80_at: string | null; reached_at: string | null; days_at_limit: number; hour_ago: Readonly<{ at: string; used_share: number }> | null;
+  /** Of a gate at its limit: the calls since it reached it. */
+  since_limit: Readonly<{ answered: number; not_answered: number }> | null;
 }>;
 /** The counts as the page and the alarm emails need them. */
 export type RightNowFacts = Readonly<{
@@ -78,7 +82,7 @@ export class PostgresRightNowRepository {
     return this.#one("SELECT core.right_now_record($1, $2::jsonb) AS value", [minute, JSON.stringify(counts)]);
   }
 
-  /** Whether this caller may send the early email of `gate` for `day`: true at most once, and again only after a try known to have failed. */
+  /** Whether this caller may send the early email of `gate` for `day`: true at most once, and again, some minutes later, only after a try known to have failed. */
   claimEarlyMail(gate: string, day: string, at: Date): Promise<boolean> {
     return this.#one("SELECT core.right_now_mail_step('CLAIM', 'EARLY', $1, $2::date, $3) AS value", [gate, day, at]);
   }

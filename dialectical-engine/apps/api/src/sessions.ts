@@ -461,7 +461,8 @@ export class SessionService implements SessionApplication {
         || !await this.dependencies.repository.assertSessionCurrent({userId:session.userId,sessionId:session.session.session_id,tokenHash:session.tokenHash},signal)) {
         throw new Error("SESSION_REQUIRED");
       }
-    } catch {throw new Error("SESSION_REQUIRED");}
+    // The cause tells a check that could not be made from a session that is gone (`isAuthorityFault`); it is never answered.
+    } catch (error) {throw new Error("SESSION_REQUIRED",{cause:error});}
   }
 
   /**

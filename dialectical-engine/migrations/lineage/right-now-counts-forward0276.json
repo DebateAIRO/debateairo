@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0276_right_now_counts.sql",
-    "sha256": "f2dd6e06f53302df8c4bdc5909804455c87a9f598468c1609bc75106acfd1cb8"
+    "sha256": "f084359610d27e93ef06f8d4f6d0646212cfce0dc15735a887589ad7fa5c03d8"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",
