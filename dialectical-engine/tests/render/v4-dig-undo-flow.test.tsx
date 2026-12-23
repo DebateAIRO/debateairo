@@ -151,7 +151,7 @@ describe("the screens a dig may need are asked at the press, before its Undo win
 });
 
 describe("the note's words and keys (dig-f7, dig-f8, journey-f21)", () => {
-  it("moves focus to Undo, says one line, and Esc undoes with 'Cancelled. Nothing was used.'; focus goes back", async () => {
+  it("moves focus to Undo, says one line, and Esc undoes with 'Cancelled. Your dig did not start.'; focus goes back", async () => {
     await mountMap();
     await openPath(PATHS.smr);
     const dig = buttonNamed(CATALOG["v4.panel.dig"]!, panel());
