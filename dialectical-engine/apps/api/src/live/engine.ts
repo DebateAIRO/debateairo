@@ -341,12 +341,15 @@ export class LiveLineEngine {
     this.#decide();
   }
 
-  /** The decisions that wait, a few at once, each with its limit, as nobody's request: the one that opened the line is long over. One that fails or takes too long ends its lines like a refusal: never served on a guess. */
+  /**
+   * The decisions that wait, a few at once, each with its limit, as nobody's request like the looks they follow. One that fails or takes too
+   * long ends its lines like a refusal: never served on a guess.
+   */
   #decide(): void {
     while (this.#decisionsRunning < DECISIONS_AT_ONCE && this.#decisions.length > 0) {
       const { served, settle } = this.#decisions.shift()!;
       this.#decisionsRunning += 1;
-      void this.served(() => this.#apart(async () => served())).catch((error: unknown) => { this.#failed("DEBATE", error); return null; }).then((runId) => {
+      void this.served(served).catch((error: unknown) => { this.#failed("DEBATE", error); return null; }).then((runId) => {
         this.#decisionsRunning -= 1;
         settle(runId);
         this.#decide();

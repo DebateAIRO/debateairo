@@ -183,7 +183,7 @@ function site(who: Person, input: Readonly<{ offered?: boolean; pool?: Pool }> =
     source: { publicMarks: (refs) => marks.publicMarks(refs), ownMarks: (refs) => marks.ownMarks(refs), debateMarks: (pairs) => marks.debateMarks(pairs),
       sessions: (hashes) => signIns.read(hashes) } });
   const http = buildApi({
-    application: { submit, readRunAnswer: async () => null, readRun: runs.readRun.bind(runs) } as unknown as ApiOptions["application"],
+    application: { submit, readRunAnswer: async () => null, readRun: runs.readRun.bind(runs), resolveRunRef: runs.resolveRunRef.bind(runs) } as unknown as ApiOptions["application"],
     liveLine: { engine, slots: new LiveLineSlots({ ...LIVE_LINE_LIMITS, openingsPerAddress: 1_000 }), readSession: async (hash) => (await signIns.read([hash])).get(hash) ?? null },
     sessions: { ...testSessionApplication([who.identity]), readSensitiveDataConsent: async () => "given" as const }, allowedOrigin: TEST_APP_ORIGIN,
     askBilling: billing, questionCheck: { check: async () => ({ outcome: "PASS" }) } as never, publications: reads as never,
