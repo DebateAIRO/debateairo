@@ -37,7 +37,7 @@ import { RecoveryEmailError, type RecoveryEmailService } from "./recovery-email.
 import { moderationStatementsOf, type ModerationStatementPorts } from "./moderation-statements.js";
 import { pressPublicFlag, type PublicFlagPorts } from "./public-flag.js";
 import { ownVoteRefsOf, type PublicVotePorts } from "./public-vote.js";
-import type { OwnDigRefusal, OwnReportRefusal, PostgresPublicDebateRepository, PostgresPublicTreeRepository, PostgresReportMailWishRepository, ProfileSession, PublicContributionRead } from "@debateai/db";
+import type { OwnDigRefusal, OwnReportRefusal, PostgresPublicDebateRepository, PostgresPublicTreeRepository, PostgresReportMailWishRepository, ProfileSession, PublicContributionRead, PublicPageMark } from "@debateai/db";
 import { reasonOfRecord, withRefusals } from "./refusal-reasons.js";
 import { readOwnDigCheck, sendDigVersion, type DigCheckRoutePorts } from "./dig-check.js";
 import { runInRequestScope, setRequestCredential, PasskeyNotYetTrustedError } from "@debateai/db";
@@ -53,7 +53,7 @@ import {
 } from "./question-check/typed-texts.js";
 import { loadShippedDigFraming, shippedDigFraming } from "./question-check/dig-framing.js";
 import { questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
-import { admitPublicDig, ownerPublicChangesOf, joinPublicDigAtStart, pressPublicReport, publicDigStartKept, type PublicDigAdmission, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
+import { admitPublicDig, ownerPublicChangesOf, joinPublicDigAtStart, pressPublicReport, publicDigStartKept, type PageAtAdmission, type PublicDigAdmission, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
 import {
   hiddenCopyDigsOf, joinPrivateCopyAtStart, logHiddenDigUnread, privateCopyBriefScopeRead, privateCopyCheck, privateCopyDebateFrom, privateCopyDebateOf, privateCopyDelete,
   privateCopyDigsOf, privateCopyHeldParentRefusal, privateCopyListOf, privateCopyOwnDigOf, privateCopyOwnRowOf, privateCopyPageOf, privateCopyParentOf,
@@ -2061,6 +2061,8 @@ export type PublicTreeOptions = Readonly<{
   contributions: PostgresPublicDebateRepository;
   /** With `sayUnavailable`, a debate that cannot be read for the moment throws instead of answering null. */
   readPublicDebate: (publicationRef: string, read?: Readonly<{ sayUnavailable?: true }>) => Promise<PublicDebate | null>;
+  /** What the page shows now, by reference; null when it is not on show. Absent: no earlier read of a page ever stands in for a later one. */
+  readPageMark?: (publicationRef: string) => Promise<PublicPageMark | null>;
   /**
    * V4 start step, Task 56h: a run of the presser's own, made only to carry their report of a public debate nothing else can carry (its author left, nobody's
    * dig is here); its id, or null when none can be made. Absent: such a press answers PUBLIC_DEBATE_NO_CARRIER, as before.
@@ -5243,18 +5245,20 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       }
     }
     let publicAdmission: Extract<PublicDigAdmission, { kind: "ADMIT" }> | null = null;
-    let pageAtAdmission: PublicDebate | null = null;
+    let pageAtAdmission: PageAtAdmission | null = null;
     if (publicParentRef !== null) {
       if (keepPrivate && await copyOffered!.isUnderReview(publicParentRef.public_ref)) {
         return refusedWith(privateCopyRefusedAnswer("KEEP_PRIVATE_DEBATE_HIDDEN"));
       }
+      // Read before the page is, so that a review step after either is told; one that cannot be read refuses nothing here.
+      const mark = keepPrivate ? null : await options.publicTree?.readPageMark?.(publicParentRef.public_ref).catch(() => null) ?? null;
       const refused = await publicDigRefusal(request, publicParentRef, ask);
       if ("refused" in refused) {
         const tooDeep = keepPrivate && (refused.refused.body as Readonly<{ error?: unknown }>).error === DIG_TOO_DEEP;
         return refusedWith(tooDeep ? privateCopyRefusedAnswer("KEEP_PRIVATE_TOO_DEEP") : refused.refused);
       }
       publicAdmission = refused.admission;
-      pageAtAdmission = refused.page;
+      pageAtAdmission = mark === null || refused.page === null ? null : Object.freeze({ page: refused.page, mark });
       if (keepPrivate && owner !== null) {
         // A place a public dig found is named by the page's public reference of that dig, as the page and the admission name it; the copy's
         // reservation below resolves it. Whether the place may be kept on the copy is decided there, once, before anything is paid for.
@@ -5575,6 +5579,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       const privateCopy = copyOffered;
       const joined = await joinPublicDigAtStart({ ownerRef: digOwner, childRunId: accepted.run_ref, admission: publicAdmission, now: new Date(), pool: options.publicTree.pool, tree: options.publicTree.tree,
         contributions: options.publicTree.contributions, readPublicDebate: options.publicTree.readPublicDebate, pageAtAdmission,
+        ...(options.publicTree.readPageMark === undefined ? {} : { readPageMark: options.publicTree.readPageMark }),
         startDecision: typed === null ? null : typed.decision,
         ...(privateCopy === null ? {} : { onPrivateCopy: async (runId: string) => (await privateCopy.digOfRun(runId)) !== null }) });
       // A join admitted a moment ago is refused now only by a race (the page or its root made private meanwhile, a climb past level 10) or a store that failed in between, and that

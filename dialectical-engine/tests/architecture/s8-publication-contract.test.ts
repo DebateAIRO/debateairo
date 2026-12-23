@@ -396,6 +396,9 @@ describe("Accounts S8 publication architecture", () => {
   it("the public dig's page read is told apart as unavailable: main.ts passes the caller's wish on, which its type alone would let it drop", async () => {
     const main = await read("apps/api/src/main.ts");
     const publicTree = main.slice(main.indexOf("publicTree: {"));
-    expect(publicTree.slice(0, publicTree.indexOf("readOwnLateReports"))).toContain("publications.readPublicDebate(publicationRef, read)");
+    const wired = publicTree.slice(0, publicTree.indexOf("readOwnLateReports"));
+    expect(wired).toContain("publications.readPublicDebate(publicationRef, read)");
+    // Without the mark no earlier read ever stands in: optional in the type, wired here.
+    expect(wired).toContain("publicReviewRepository.readPageMark(publicationRef)");
   });
 });

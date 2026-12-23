@@ -47,6 +47,8 @@ vi.mock("../../apps/api/src/public-tree.js", async (importOriginal) => {
   return { ...real, joinPublicDigAtStart: vi.fn(real.joinPublicDigAtStart) };
 });
 
+/** What the page shows, by reference, as the asks route reads it before the page. */
+const MARK = Object.freeze({ corrections: "c0", pieces: Object.freeze(["UPDATE:u-1"]) });
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
 /** The private ask's instruction and answer form, byte for byte what they were before the subject was added. */
 const BEFORE = Object.freeze({
@@ -324,6 +326,7 @@ function apiOver(input: Readonly<{ plan: Plan; view?: "ON" | "OFF"; billing?: fa
     savedQuestions: { remove: async () => { stored.push("savedQuestionRemoved"); return "REMOVED"; } } as never,
     purposeLines: { record: async () => { stored.push("purposeLines"); return "RECORDED" as const; } },
     publicTree: {
+      readPageMark: async () => MARK,
       pool: {} as never,
       tree: {
         readDigParent: async (ref: string) => ref === PUBLIC_REF ? { root_run_id: PUBLIC_ROOT, parent_run_id: PUBLIC_ROOT, level: 1, writing: false } : null,
@@ -916,7 +919,8 @@ describe("at the route: Start's decision on what was typed, as the dig keeps it"
   it("the join gets the page as the admission read it, for a read of its own that fails", async () => {
     await decided(pageAsk([CHIP], choice([WINTERS, BOATS])));
     const joined = vi.mocked(joinPublicDigAtStart).mock.calls.at(-1)![0];
-    expect(joined.pageAtAdmission).toMatchObject({ question: Q, ...PAGE });
+    expect(joined.pageAtAdmission).toMatchObject({ mark: MARK, page: { question: Q, ...PAGE } });
+    expect(await joined.readPageMark!("any")).toBe(MARK);
   });
 
   it("the page's own dig, nothing typed (a chip as offered, the brief kept, an offered answer): nothing typed, and the chip kept in the page's words", async () => {
