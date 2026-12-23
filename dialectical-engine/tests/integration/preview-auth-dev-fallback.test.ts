@@ -8,6 +8,7 @@ import { buildPreviewSourceRows,composePreviewSnapshot,publishPreviewRegister,re
 import { refusePendingForwardSteps,verifyNativeState } from '../../deploy/preview-auth-dev/v1/verify-native.js';
 import { startTestDatabase } from '../support/testDatabase.js';
 import { FORWARD_STEPS } from '../support/forward-chain-steps.js';
+import { wholeChainLimit } from '../support/whole-chain-limit.js';
 import { seedInstalledAuth106 } from '../support/auth106.js';
 import { seedDevLineage108 } from '../support/devLineage108.js';
 import { identifyLineage,loadMigrationPlan } from '../../packages/db/src/migration-lineage.js';
@@ -50,7 +51,7 @@ describe('isolated PG18 stage metadata principals',()=>{
    await expect(stage.assertStageDatabaseConnections(restricted,creator,target)).resolves.toBe(true);
    await expect(restricted.query("SELECT current_setting('data_directory')")).rejects.toMatchObject({code:'42501'});
   }finally{for(const client of clients)await client.end();await selected?.end();await db.stop();}
- },120000);
+ },wholeChainLimit());
 });
 describe('isolated PG18 native preview publication (source evidence, not Linux startup)',()=>{
  it('uses the anchored creator on every acquisition, preserves AUTH106 history, publishes next-unused complete snapshot and replays the actual receipt',async()=>{
@@ -104,7 +105,7 @@ describe('isolated PG18 native preview publication (source evidence, not Linux s
     const row=(await pool.query("SELECT r.oid::int oid,(SELECT proowner::int FROM pg_proc WHERE oid='billing.owner_age_frozen(uuid)'::regprocedure) owner FROM pg_roles r WHERE r.rolname=current_user")).rows[0];expect(row.owner).toBe(row.oid);
    });selected=undefined;expect(acquisitions).toBeGreaterThan(8);
   }finally{await selected?.end().catch(()=>{});await db.stop();}
- },120000);
+ },wholeChainLimit());
 });
 describe('the preview verify never applies a database step (PR-57)',()=>{
  it('refuses a database at 0108 that lacks 0110 and 0111 without applying either, and passes after the explicit apply step',async()=>{
@@ -147,7 +148,7 @@ describe('the preview verify never applies a database step (PR-57)',()=>{
    expect(verified.currentContractVerified).toBe(true);expect(verified.forwardCount).toBe(1);expect(verified.publication).toEqual(receipt);
    expect(verified.ledgerCount).toBe(before.length+pending.length);
   }finally{await selected?.end();await db.stop();}
- },120000);
+ },wholeChainLimit());
 });
 describe('the general preview guard on each complete 0108 lineage (PR-59)',()=>{
  // Each lineage is built as the suites build it: integrated-original-108 is dev's state (devLineage108.ts) taken through
@@ -194,5 +195,5 @@ describe('the general preview guard on each complete 0108 lineage (PR-59)',()=>{
    }finally{await client.query('ROLLBACK');client.release();}
    expect(await ledger()).toEqual(complete);
   }finally{await db.stop();}
- },180000);
+ },wholeChainLimit());
 });
