@@ -2156,6 +2156,19 @@ refuses would leave the site down after the restart.
   admission limits and the audit source IP; and the UI proves its forwarded address to the API with its own
   proof (§3), so a local process that opens the API port cannot forge one either; the website's `/readyz` is
   not ready while its API does not accept that proof (NV-03).
+- **Live lines.** An open debate page keeps a line to the site, and the line is cut each time its reader closes the tab.
+  Caddy writes a warning then, with the whole request in it. The global option `log default` rewrites it: the address of
+  a live line is written as `/api/v1/live-line`, with no debate's id and no query, and the headers `Last-Event-Id` (the
+  line's token) and `Referer` (the page's address) are left out of every line. What stays: that a line was cut, when,
+  after how long, and which slot it was on; other routes' lines keep their address. Refused lines (`429`) are counted by
+  the API's own journal (`api.live_line.refused`), never by Caddy. A line written before the filter stays in the journal
+  until it expires (§8). To undo, put the Caddyfile before it back, validate and restart as above. After the restart,
+  open a public debate, close the tab, wait ten seconds, and run this read-only check; it prints `0`:
+
+```sh
+journalctl "_SYSTEMD_INVOCATION_ID=$(systemctl show -p InvocationID --value caddy)" --no-pager -o cat | awk '/"uri":"\/api\/v1\/(live[?\/"]|public\/debates\/[^"]*\/live[?\/"])/ { n++ } END { print n + 0 }'
+```
+
 - **Payment marks.** The website's footer shows the NETOPIA, Visa and Mastercard marks at
   `/payment-marks/netopia.svg`, `/payment-marks/visa.svg` and `/payment-marks/mastercard.svg`. The
   brands' artwork may not be redistributed, so it is never in the repository or a release folder:
@@ -2196,8 +2209,10 @@ MaxRetentionSec=90day
 
 - PostgreSQL logs to `/var/log/postgresql` with `log_file_mode = 0600`; they contain connections
   and errors, never statements or parameters (§4).
-- Caddy's access log redacts `Cookie`, `Authorization` and `Set-Cookie` by default and the
-  directive that would un-redact them is deliberately absent. Add `logrotate` for `/var/log/caddy`.
+- Caddy keeps no access log: no site in the Caddyfile has a `log`. It writes its own warnings and errors to the journal
+  (`journalctl -u caddy`), and those about a request hold that request, the visitor's IP address with it. Caddy redacts
+  `Cookie`, `Authorization` and `Set-Cookie` by default, and the directive that would un-redact them is deliberately
+  absent. A live line's address and token are taken out (§6 "Live lines").
 - The container is capped at `max-size: 10m`, `max-file: 3`.
 - `api.admission.evicting` (an API line, with `scope`, `capacity` and `windowMs`, at most once per
   scope and window per API process; no address or key): a source-keyed admission table is full and

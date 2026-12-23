@@ -6320,6 +6320,7 @@ release's prestart verifies with `--database-ahead` and its proof names the file
 | SB5c | only the first upload with NV-03 (or after going back to a release without it): the UI-to-API proof in the new release's api and ui files | up | nothing to undo (unused files; the ones before are in `$S`) |
 | SB5d | only when NETOPIA's logo id is first set or changes (or after going back to a release without it): the line in the new release's ui file | up | nothing to undo (an unused file; the one before is in `$S`) |
 | SB5e | only at an upload that names `teamFunding` in SB3's `NEWNUM` (team funding on, other limits, off): team funding's eight lines in the new release's api file, or none | up | nothing to undo (an unused file; the one before is in `$S`) |
+| LINELOOK | read-only: Caddy writes nothing down about readers (see "What Caddy writes about readers") | up | nothing changes |
 | SB6 | the owner's fresh yes | up | – |
 | MT1, PM2, MT2 | only the first upload that lists the marks: Caddy's rule (see "Payment marks: the files and Caddy's rule") | up (one Caddy restart, about a second) | PM2 puts the old Caddyfile back itself |
 | SB7 | the online backup | up | nothing to undo |
@@ -8452,6 +8453,7 @@ once more) is for before that yes, and never after DR4 or DR5.
 | DR1 | the three env files | up | nothing to undo | – |
 | FENCEDIR, SB5c, H11 step 2 | only the first upload that carries them: the fence folder and drop-in, the proof copies, the proof and fence lines | up | nothing to undo (unused files; the ones before are in `$S`) | – |
 | MT1, PM2, MT2 | only the first upload that lists the marks: Caddy's rule (see "Payment marks: the files and Caddy's rule") | up (one Caddy restart, about a second) | PM2 puts the old Caddyfile back itself | – |
+| LINELOOK | read-only: Caddy writes nothing down about readers (see "What Caddy writes about readers") | up | nothing changes | – |
 | PRECHECK | read-only: what the new release, the migrations and the way back need | up | nothing changes | – |
 | DR2 | wait for nothing open or waiting; stop the old website and API, then the old runner (nothing open) and the backup timer | **down** | rbD-A | – |
 | DR3 | cold copy | down | rbD-A | DBBACK |
@@ -9664,3 +9666,43 @@ the mark shows (one PM1 copied in). If it does not show, stop here, before SB7 (
 `https://v3-preview.dezbatere.ro/payment-marks/amex.svg` answers 404 from the website: any other path under
 `/payment-marks/` goes on to the website as before. The footer shows the marks only from the switch to a release whose
 ui file names them (SB5b).
+
+### What Caddy writes about readers
+
+**In plain words.** An open debate page keeps a line to the site, so that it learns at once when something changed. The
+line ends when the reader closes the tab, and Caddy, left to its own habits, writes a line at that moment: the reader's
+IP address, the line's address with the debate's id in it, and the browser. The same happens when any page is cut while
+it loads, and when no website answers. The site keeps no list of who read which debate, so none of that may be written.
+
+On this server it is not: the Caddyfile's global options hold `log { output discard }`, which throws away every line
+Caddy would write, its own errors too. No site in the file has a `log` of its own. `caddy-slots.mjs` and every step that
+changes the Caddyfile leave those lines as they are. LINELOOK reads that this is still so. It changes nothing, restarts
+nothing, and prints counts, never a line of the journal.
+
+Run LINELOOK before the owner's yes (SB6, or the yes before DR2) of every upload whose pages keep a live line, and once
+more after the switch: open a public debate in a browser, close the tab, wait ten seconds, run it. If it stops, that
+upload waits: ask. What the team can still see without Caddy's lines: the API's journal counts the open lines
+(`api.live_lines.open`: visitors and signed in, no names), the refused ones by reason (`api.live_line.refused`) and the
+looks that failed (`api.live_lines.look_failed`); whether the site answers is the health watch's and the release check's.
+
+```sh
+set -euo pipefail
+. /root/preview-archive/rNN-names.sh
+# LINELOOK: read-only. Caddy throws away every line it would write, has started on that file, and its journal holds no reader's address since then. Counts only; no line of the journal is printed.
+AD=$(cad adapt --config "$C" --adapter caddyfile 2>/dev/null) || { echo "LINELOOK_NOT_DONE: Caddy could not read the live Caddyfile: ask"; exit 1; }
+LG=$(jq -r '[(.logging.logs // {}) | to_entries[] | "\(.key) \(.value.writer.output // "journal")"] | join(", ")' <<<"$AD"); AL=$(jq -r '[.apps.http.servers[] | select(has("logs"))] | length' <<<"$AD")
+echo "Caddy's lines go to: ${LG:-journal}; servers with an access log: $AL"
+[ "$LG" = "default discard" ] && [ "$AL" = 0 ] || { echo "LINELOOK_NOT_DONE: the live Caddyfile does not throw Caddy's lines away, so it would write who read which debate: ask"; exit 1; }
+# Whether Caddy runs and has started since the live Caddyfile was last written (the same line as in MAIN-SITE.md's HEALTH1).
+cnew() { local v s; [ "$(systemctl is-active caddy || true)" = active ] || return 1; v=$(systemctl show -p ActiveEnterTimestamp --value caddy 2>/dev/null || true); [ -n "$v" ] && [ "$v" != n/a ] || return 1; s=$(date -d "$v" +%s 2>/dev/null) || return 1; [ "$s" -ge "$(stat -c %Y "$C")" ]; }
+cnew || { echo "LINELOOK_NOT_DONE: Caddy does not run, or has not started since the live Caddyfile was written, so it may run an older file: ask"; exit 1; }
+readers() { journalctl "$@" --no-pager -o cat | awk '/"(remote_ip|client_ip)"/ { n++ } END { print n + 0 }'; }
+IV=$(systemctl show -p InvocationID --value caddy); [ -n "$IV" ] || { echo "LINELOOK_NOT_DONE: Caddy's current start has no id: ask"; exit 1; }
+NOW=$(readers "_SYSTEMD_INVOCATION_ID=$IV") && ALL=$(readers -u caddy) || { echo "LINELOOK_NOT_DONE: the journal could not be read: ask"; exit 1; }
+echo "journal lines with a reader's address: since Caddy's last start $NOW; in all the journal keeps $ALL"
+[ "$NOW" = 0 ] || { echo "LINELOOK_NOT_DONE: Caddy wrote readers' addresses since its last start: ask"; exit 1; }
+echo LINELOOK_DONE
+```
+
+A second number above 0 means lines from before today's settings; the journal lets them go by itself, and LINELOOK does
+not stop on them: tell the owner the count. There is nothing to undo.

@@ -6,6 +6,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix, resolve } from 'node:path';
+import { EDGE_SECRET, LIVE_PREVIEW, PROXY_HEADERS } from '../support/recorded-live-caddyfile.js';
 const caddySlots = await import('../../deploy/' + 'preview-release/v1/caddy-slots.mjs');
 const plans = await import('../../deploy/' + 'preview-auth-dev/v1/launch-plan.mjs');
 
@@ -14,64 +15,6 @@ const transformCaddyfile = caddySlots.transformCaddyfile as (liveText: unknown) 
 const addPaymentMarks = caddySlots.addPaymentMarks as (liveText: unknown) => string;
 const PREVIEW_SLOTS = plans.PREVIEW_SLOTS as Readonly<Record<'A' | 'B', Readonly<{ uiPort: string; apiPort: string }>>>;
 const me = { uid: process.getuid!(), gid: process.getgid!() };
-
-const EDGE_SECRET = 'header_up X-Debateai-Edge-Secret {file./etc/debateai-v3-preview/ui-edge.caddy.secret}';
-const PROXY_HEADERS = ['header_up Host v3-preview.dezbatere.ro', 'header_up X-Forwarded-For {remote_host}', 'header_up X-Forwarded-Proto https', EDGE_SECRET, 'header_up -Authorization'];
-// The preview's Caddyfile as recorded (initial testing 2026-10-03) plus the H4 notify handle (hosted switch
-// 2026-10-19). The password lines are placeholders the server fills from caddy.env.
-const LIVE_PREVIEW = [
-  '# Protected preview only.',
-  '{',
-  '\temail {$PREVIEW_ACME_EMAIL}',
-  '\tadmin off',
-  '\tauto_https disable_redirects',
-  '\tlog {',
-  '\t\toutput discard',
-  '\t}',
-  '}',
-  '',
-  'v3-preview.dezbatere.ro {',
-  '\ttls {',
-  '\t\tprotocols tls1.2 tls1.3',
-  '\t}',
-  '\troute {',
-  '\t\t@wrongHost not host v3-preview.dezbatere.ro',
-  '\t\trespond @wrongHost "NOT_FOUND" 404',
-  '\t\t@netopia_notify {',
-  '\t\t\tmethod POST',
-  '\t\t\tpath /api/v1/billing/netopia/notify',
-  '\t\t}',
-  '\t\thandle @netopia_notify {',
-  '\t\t\trequest_body {',
-  '\t\t\t\tmax_size 1MB',
-  '\t\t\t}',
-  '\t\t\treverse_proxy 127.0.0.1:3100 {',
-  ...PROXY_HEADERS.map(line => `\t\t\t\t${line}`),
-  '\t\t\t}',
-  '\t\t}',
-  '\t\t@wrongOrigin expression `{http.request.header.Origin} != "" && {http.request.header.Origin} != "https://v3-preview.dezbatere.ro"`',
-  '\t\trespond @wrongOrigin "ORIGIN_REFUSED" 403',
-  '\t\tbasic_auth {',
-  '\t\t\t{$PREVIEW_BASIC_AUTH_USER} {$PREVIEW_BASIC_AUTH_HASH}',
-  '\t\t}',
-  '\t\theader {',
-  '\t\t\tCache-Control "no-store"',
-  '\t\t\t-Server',
-  '\t\t}',
-  '\t\trequest_body {',
-  '\t\t\tmax_size 1MB',
-  '\t\t}',
-  '\t\treverse_proxy 127.0.0.1:3100 {',
-  ...PROXY_HEADERS.map(line => `\t\t\t${line}`),
-  '\t\t}',
-  '\t}',
-  '}',
-  '',
-  'http://v3-preview.dezbatere.ro {',
-  '\tredir https://v3-preview.dezbatere.ro{uri} 308',
-  '}',
-  ''
-].join('\n');
 
 const SNIPPET_LINES = [
   '(debateai_slots) {',
