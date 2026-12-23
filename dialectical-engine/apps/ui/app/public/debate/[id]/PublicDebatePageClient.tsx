@@ -30,8 +30,8 @@ import { usePublicPageLive } from "@/lib/v4/usePublicPageLive";
 import { useWordsKept } from "@/lib/v4/wordsInBoxes";
 import { V4WordsKept } from "@/components/v4/V4WordsKept";
 import { takeRetried } from "./CouldNotLoad";
-import LoadingPublicDebate from "./loading";
 import { PublicPageNote } from "./PublicPageNote";
+import { ReadBeforeSeen } from "./ReadBeforeSeen";
 
 /*
  * A published debate, as a stranger reads it. Owner's screen review, 3 Nov 2026:
@@ -157,12 +157,6 @@ function PublicDebatePage({ debate: drawn, liveToken, wordsKept, locale, storyLo
     if (box !== null && (box.contains(document.activeElement) || box.contains(document.getSelection()?.anchorNode ?? null))) box.scrollIntoView?.({ block: "nearest" });
     else if (focusIsLost()) document.getElementById("page-content")?.focus();
   }, [gone]);
-  // The page comes after "couldn't load", which went with its button.
-  const firstBefore = useRef(first);
-  useEffect(() => {
-    if (firstBefore.current === "FAILED" && first === null && focusIsLost()) document.getElementById("page-content")?.focus();
-    firstBefore.current = first;
-  }, [first]);
   // Decision 13: the first author's account is gone: the name went, and the page says so in its own words.
   const author = debate.author_name_gone === true ? t(v4Catalog, "v4.public.aContributor") : debate.author_pseudonym;
   // Keyboard audit 2026-11-12: brought by "Try again" on the couldn't-load note, which went with the note: focus goes to
@@ -252,22 +246,14 @@ function PublicDebatePage({ debate: drawn, liveToken, wordsKept, locale, storyLo
       </ReadPageAgainContext.Provider>
   );
   return (
-    <>
-      {first === "READING" ? <div className="pd-first"><LoadingPublicDebate /></div> : null}
-      {first === "FAILED" ? (
-        <PublicPageNote kind="could-not-load" v4Catalog={v4Catalog} line={t(v4Catalog, "v4.public.couldNotLoad")} signedIn={signedIn === true} waysOn={false}
-          retry={<button type="button" className="btn" data-public-retry="" onClick={tryAgain}>{t(v4Catalog, "v4.common.retry")}</button>} />
-      ) : null}
-      {/* Until it has been read again it is there but not seen, so that the reading place, and what stands in its boxes, are kept. */}
-      <div style={{ display: first === "FAILED" ? "none" : "contents", ...(first === "READING" ? { visibility: "hidden" } : {}) }}>
-        <V4PublicLaneProvider debate={debate} lane={lane} gone={gone !== null}
-          pageLine={showNow === null || gone !== null ? null : <V4PageChangedLine showNow={showNow} field={fieldWrittenIn} catalog={v4Catalog} />}>
-          {note}
-          <div className={gone === null ? "pd-kept" : "pd-kept narrow"}><V4WordsKept typed={words} onClose={wordsKept.forget} catalog={v4Catalog} /></div>
-          {body}
-        </V4PublicLaneProvider>
-      </div>
-    </>
+    <ReadBeforeSeen first={first} tryAgain={tryAgain} signedIn={signedIn === true} v4Catalog={v4Catalog}>
+      <V4PublicLaneProvider debate={debate} lane={lane} gone={gone !== null}
+        pageLine={showNow === null || gone !== null ? null : <V4PageChangedLine showNow={showNow} field={fieldWrittenIn} catalog={v4Catalog} />}>
+        {note}
+        <div className={gone === null ? "pd-kept" : "pd-kept narrow"}><V4WordsKept typed={words} onClose={wordsKept.forget} catalog={v4Catalog} /></div>
+        {body}
+      </V4PublicLaneProvider>
+    </ReadBeforeSeen>
   );
 }
 

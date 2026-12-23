@@ -4,7 +4,6 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { ContractHttpError, type PublicDebate } from "@debateai/contract";
 import { SupportWidget } from "@/components/support/SupportWidget";
-import { V4PublicReportPage } from "@/components/v4/V4PublicReportPage";
 import { isLocale, LOCALE_COOKIE } from "@/lib/i18n/locales";
 import { questionLocale } from "@/lib/i18n/questionLocale";
 import { loadNamespace } from "@/lib/i18n/server";
@@ -12,18 +11,20 @@ import { t } from "@/lib/i18n/translate";
 import { reportSupportedForLocale } from "@/lib/report/reportLanguage";
 import { createServerContractClient, readSessionCookie, readTrustedClientIp } from "@/lib/serverApi";
 import { MADE_BY_NEWER_RELEASE } from "@/lib/v3/releaseWatch";
+import { LIVE_TOKEN_HEADER } from "@/lib/v4/liveTokenHeader";
 import { newestPublicReport, publicReportHref, publicReportOf, reportVersionParam } from "@/lib/v4/publicReport";
 import { CouldNotLoadRetry } from "../CouldNotLoad";
 import { MadeByNewerRelease } from "../MadeByNewerRelease";
 import { PublicPageNote } from "../PublicPageNote";
 import { UnderReviewNote } from "../UnderReviewNote";
+import { PublicReportPageClient } from "./PublicReportPageClient";
 
 export const dynamic = "force-dynamic";
 
 /** As the debate's own public page: a hung API ends in the couldn't-load note with Try again. */
 const PUBLIC_READ_TIMEOUT_MS = 15_000;
 
-type PublicRead = Readonly<{ kind: "read"; debate: PublicDebate }> | Readonly<{ kind: "failed"; failure: unknown; timedOut: boolean }>;
+type PublicRead = Readonly<{ kind: "read"; debate: PublicDebate; /** What the read stands for, as on the debate's own page. */ liveToken: string | null }> | Readonly<{ kind: "failed"; failure: unknown; timedOut: boolean }>;
 
 /**
  * The public read, once per request: the page and its metadata share it (React's request cache), so a visitor's one page view costs one
@@ -31,10 +32,15 @@ type PublicRead = Readonly<{ kind: "read"; debate: PublicDebate }> | Readonly<{ 
  */
 const readPublicReport = cache(async (id: string): Promise<PublicRead> => {
   const timeout = AbortSignal.timeout(PUBLIC_READ_TIMEOUT_MS);
-  const timedFetch: typeof fetch = (input, init) =>
-    fetch(input, { ...init, signal: init?.signal === undefined || init.signal === null ? timeout : AbortSignal.any([init.signal, timeout]) });
+  let liveToken: string | null = null;
+  const timedFetch: typeof fetch = async (input, init) => {
+    const response = await fetch(input, { ...init, signal: init?.signal === undefined || init.signal === null ? timeout : AbortSignal.any([init.signal, timeout]) });
+    liveToken = response.headers.get(LIVE_TOKEN_HEADER);
+    return response;
+  };
   try {
-    return { kind: "read", debate: await createServerContractClient(timedFetch, undefined, undefined, readTrustedClientIp(await headers())).readPublicDebate(id) };
+    const debate = await createServerContractClient(timedFetch, undefined, undefined, readTrustedClientIp(await headers())).readPublicDebate(id);
+    return { kind: "read", debate, liveToken };
   } catch (failure) {
     return { kind: "failed", failure, timedOut: timeout.aborted };
   }
@@ -101,13 +107,15 @@ export default async function PublicReportPage({ params, searchParams }: {
     if (failure instanceof ContractHttpError && failure.status === 404) notFound();
     return couldNotLoad;
   }
-  const { debate } = read;
+  const { debate, liveToken } = read;
   // The AI text is marked in the language the debate was argued in; the PDF is printed in it, and offered only when its fonts can print it.
   const storyLocale = questionLocale(debate.language, locale);
   return (
     <>
-      <V4PublicReportPage
+      <PublicReportPageClient
         debate={debate}
+        liveToken={liveToken}
+        signedIn={signedIn}
         version={reportVersionParam(query.version)}
         pdfOffered={reportSupportedForLocale(storyLocale)}
         catalog={v4Catalog}

@@ -14,14 +14,17 @@ import { PUBLIC_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-se
  * the plain line, where the fonts cannot print the language), and the earlier reports listed on this page only, by date, each opening here.
  * A person's own view on a path is named in the third person, as the PDF prints it. The page's server read: as the debate's own public page.
  */
-const mocks = vi.hoisted(() => ({ readPublicDebate: vi.fn(), session: null as string | null }));
+const mocks = vi.hoisted(() => ({ readPublicDebate: vi.fn(), session: null as string | null, /** The read goes through the page's own fetch. */ answered: false }));
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: (name: string) => name === "__Host-debateai-session" && mocks.session !== null ? { value: mocks.session } : undefined }),
   headers: async () => new Headers({ "user-agent": "vitest-render-browser", host: "dezbatere.example" })
 }));
 vi.mock("@/lib/serverApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../apps/ui/lib/serverApi.js")>()),
-  createServerContractClient: () => ({ readPublicDebate: mocks.readPublicDebate })
+  createServerContractClient: (fetchIt: typeof fetch) => ({ readPublicDebate: async (id: string) => {
+    if (mocks.answered) await fetchIt("http://api.test/");
+    return mocks.readPublicDebate(id) as unknown;
+  } })
 }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -52,6 +55,7 @@ let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 beforeEach(() => {
   mocks.session = null;
+  mocks.answered = false;
   mocks.readPublicDebate.mockReset();
 });
 afterEach(async () => {
@@ -327,6 +331,14 @@ describe("the report page's server read (/public/debate/{ref}/report)", () => {
     expect(html).toContain('data-public-report-page="NEWEST"');
     html = renderToStaticMarkup(await serverPage(PUBLIC_REF, "1"));
     expect(html).toContain('data-public-report-page="EARLIER"');
+  });
+
+  it("the open page follows the debate from what the server's own read stood for", async () => {
+    mocks.answered = true;
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { headers: { "x-debateai-live": "p1.c1" } })));
+    mocks.readPublicDebate.mockResolvedValue(twoReports());
+    const page = await serverPage(PUBLIC_REF) as ReactElement<{ children: readonly ReactElement<{ liveToken?: string | null }>[] }>;
+    expect(page.props.children[0]!.props.liveToken).toBe("p1.c1");
   });
 
   it("a debate hidden while it is reviewed says so, and shows nothing of it; one that does not exist is not found", async () => {
