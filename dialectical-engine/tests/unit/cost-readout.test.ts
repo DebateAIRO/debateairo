@@ -148,7 +148,7 @@ describe("the cost read-out names a step from what the ledger records about a ca
 
   it("gives every step it has words for a short name, \"Area: thing\", on one line of a narrow column and with no model in it", () => {
     expect(Object.keys(COST_STEP_NAMES).sort()).toEqual(Object.keys(COST_STEP_WORDS).sort());
-    const areas = "Debate|Panel|Review|Verdict|Map|Web|Story|Path|Dig|Report|Public report|Main answer|Result|Repair|Check|Help";
+    const areas = "Debate|Panel|Review|Verdict|Map|Web|Story|Path|Dig|Report|Public report|Main answer|Repair|Check|Help";
     for (const [code, name] of Object.entries(COST_STEP_NAMES)) {
       expect(name, code).toMatch(new RegExp(`^(${areas}): \\S`, "u"));
       expect(name.length, code).toBeLessThanOrEqual(27);
