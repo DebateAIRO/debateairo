@@ -15,6 +15,7 @@
 import { ContractHttpError, type ContractClient } from "@debateai/contract";
 import { clientPartNow, fetchClientPart, fetchClientPartForPage, type ClientPart } from "./contractClientLate.js";
 import { noteReleaseHeader, withNewerVersionWatch } from "./v3/releaseWatch.js";
+import { fetchWithKnownMarks } from "./v4/knownMarks.js";
 
 /**
  * UI-01 (DR-145): V2's browser data access, swapped onto V3's typed contract
@@ -322,7 +323,7 @@ export function createBrowserContractClient(
   apiBase: string = API_BASE
 ): ContractClient {
   const contractOrigin = typeof window === "undefined" ? "http://localhost" : window.location.origin;
-  const sameOriginFetch = createSameOriginFetch(apiBase, shareInFlightGets(fetchImplementation));
+  const sameOriginFetch = fetchWithKnownMarks(createSameOriginFetch(apiBase, shareInFlightGets(fetchImplementation)));
   // Side-by-side spec §7 (plan C13): an answer this page cannot read, or one a newer release made, also shows the note.
   const make = (part: ClientPart): ContractClient =>
     withNewerVersionWatch(part.createContractClient(contractOrigin, sameOriginFetch, { mode: "cookie" }));
