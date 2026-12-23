@@ -188,13 +188,16 @@ export const PUBLIC_END_GAME: EndGame = Object.freeze<EndGame>({
 /**
  * The API's rule: once staff corrected a page's text, the page serves the two plain texts line by line, with the warning, and nothing of the
  * structure, so a correction is never undone by a mark or a list. On the mock every correction is a pointer into the first copy, so the
- * lines are the thing's own, as they were written. A page without one is served as it is.
+ * lines are the thing's own, as they were written. Its reports show the same, also one written before the correction. A page without one is
+ * served as it is.
  */
 export function publicPageAfterCorrection<T extends Record<string, unknown>>(page: T, firstCopyCorrected: boolean): T {
   const game = page.end_game as EndGame | undefined;
   if (!firstCopyCorrected || game === undefined) return page;
   const [answer = [], details = []] = endGamePlainTexts(game).map((text) => text.split("\n").map((line) => line.trim()).filter((line) => line !== ""));
-  return { ...page, end_game: { harm: game.harm, corrected: { answer, details } } };
+  const end_game = { harm: game.harm, corrected: { answer, details } };
+  const reports = page.reports as readonly Readonly<Record<string, unknown>>[] | undefined;
+  return { ...page, end_game, ...(reports === undefined ? {} : { reports: reports.map((report) => (report.end_game === undefined ? report : { ...report, end_game })) }) };
 }
 
 export function seedPublicDebates(): readonly Record<string, unknown>[] {

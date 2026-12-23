@@ -1031,6 +1031,13 @@ describe("the mock's public scene", () => {
       corrected: { answer: answer.split("\n").filter((line) => line.trim() !== ""), details: details.split("\n").filter((line) => line.trim() !== "") } } });
     expect(CorrectedEndGameSchema.safeParse(corrected.end_game).success).toBe(true);
     expect(PublicDebateSchema.safeParse(corrected).success).toBe(true);
+    // A report written before the correction shows the page's own form at each read, as the API serves it, never the copy it was written with.
+    const reports = [writtenReport(1, "2026-12-21T10:00:00.000Z", page), writtenReport(2, "2026-12-21T10:00:00.000Z")];
+    const both = publicPageAfterCorrection({ ...page, reports }, true);
+    expect(both).toEqual({ ...corrected, reports: [{ ...reports[0], end_game: corrected.end_game }, reports[1]] });
+    expect(PublicDebateSchema.safeParse(both).success).toBe(true);
+    expect(reports[0]!.end_game).toEqual(PUBLIC_END_GAME);
+    expect(publicPageAfterCorrection({ ...page, reports }, false)).toEqual({ ...page, reports });
     // The seed itself is never changed; a page with no such thing stays as it is.
     expect(page.end_game).toEqual(PUBLIC_END_GAME);
     const { end_game: _game, ...plain } = page;
@@ -1038,7 +1045,7 @@ describe("the mock's public scene", () => {
     expect(server).toContain("return { ...publicPageAfterCorrection(copy, row.corrected.size > 0), changed_after_review: true };");
   });
 
-  it("a report written on that page carries the thing as it stood then, a copy; a later change of the page leaves it", () => {
+  it("a report written on that page carries the thing as it stood then, a copy: no later change of the page's own object reaches it", () => {
     const page = structuredClone(scene()) as Record<string, unknown>;
     const report = writtenReport(1, "2026-12-21T10:00:00.000Z", page);
     expect(report.end_game).toEqual(PUBLIC_END_GAME);
