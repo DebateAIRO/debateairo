@@ -198,7 +198,10 @@ async function nextAgain(): Promise<void> {
   await until("Next to be pressable", () => next() !== null && !next()!.disabled);
   await click(next()!);
 }
-/** The two ways back that ask no AI: the same tab loaded again, and Pick up in another one. */
+/**
+ * The two ways back: the same tab loaded again, and Pick up in another one. Neither asks an AI, with one exception: clarifying questions that
+ * were lost or could not be had, while no path was asked for.
+ */
 const WAYS_BACK: readonly (readonly [string, () => Promise<void>])[] = [["a reload", async () => { await mount(); }], ["Pick up", async () => {
   window.history.replaceState({ __NA: true }, "", "/debates");
   await mount();
