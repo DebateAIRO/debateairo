@@ -1412,10 +1412,18 @@ describe("the question's words in this process's memory", () => {
   it("go as soon as the lists have ended and are together, though the lists themselves are kept for the ten minutes; and never later than those", async () => {
     for (const together of [true, false]) {
       const h = harness({ times: { ...ORDER_TIMES, [GLM]: 50_000 } });
-      const read = async (): Promise<WeakRef<object>> => {
+      // The words are posted twice: at Next, for the check, and at "Show me the paths", for the lists. Neither post may stay.
+      const next = async (): Promise<Readonly<{ check: string; words: WeakRef<object> }>> => {
         const input = { ...INPUT };
+        return { check: refOfCheck(await h.checked(input)), words: new WeakRef(input) };
+      };
+      const { check, words: atNext } = await next();
+      await swept();
+      expect(atNext.deref(), String(together)).toBeUndefined();
+      const read = async (): Promise<WeakRef<object>> => {
+        const input = { ...listsOf(check) };
         const page = new AbortController();
-        const { done } = h.read(input, page.signal, together ? copyOf().keeper : undefined);
+        const done = h.step.lists(input, () => undefined, page.signal, together ? copyOf().keeper : undefined);
         await vi.advanceTimersByTimeAsync(together ? 16_000 : 200_000);
         page.abort();
         await vi.advanceTimersByTimeAsync(together ? 100_000 : 0);
@@ -1426,7 +1434,7 @@ describe("the question's words in this process's memory", () => {
       await swept();
       expect(words.deref() === undefined, String(together)).toBe(together);
       const lists = h.count("START:list:");
-      await readToEnd(h, INPUT, 1_000);
+      await readToEnd(h, inputOf({ check }), 1_000);
       expect(h.count("START:list:")).toBe(lists);
       await vi.advanceTimersByTimeAsync(700_000);
       await swept();

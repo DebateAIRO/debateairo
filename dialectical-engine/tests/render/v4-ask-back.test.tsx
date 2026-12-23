@@ -370,7 +370,7 @@ describe("step 2's place in the history (read-f2, choose-f2)", () => {
     expect(server.checks).toHaveLength(1);
     expect(server.lists).toHaveLength(0);
     expect(showPathsButton()).not.toBeNull();
-    expect(entry()).toEqual({ step: "read", words: Q });
+    expect(entry()).toEqual({ step: "read", words: Q, tried: { id: expect.any(String), at: expect.any(Number) } });
   });
 
   it("'Your question is kept' only while the words are the ones read and the question is checked with no list asked", async () => {

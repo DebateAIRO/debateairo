@@ -550,7 +550,8 @@ describe("when saving stops (spec §3.3)", () => {
     net.answer = (call) => call.method === "POST" && full ? net.json(409, { error: "SAVED_QUESTIONS_FULL", message: "SAVED_QUESTIONS_FULL" }) : undefined;
     await mount();
     await click(nextButton());
-    await emit(CHECK);
+    await emitCheck(CHECK, DONE);
+    await showPaths();
     await emit(list(1), list(2), cut(2));
     await answerMerge();
     const again = async (): Promise<void> => {
