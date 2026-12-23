@@ -9,7 +9,8 @@ import { aiMark } from "./V4PathRow";
  * What Start would do with the ticked list, in the page's bar: one mark for each ticked path and each place left, how much room
  * there is, and one sentence that names the paths, the linked ones together. Under it the one thing to know before the press:
  * nothing is ticked, more is ticked than the person's plan allows, or an AI still has to write a joined path, which counts.
- * A dig says the same under its cards, without the marks: how much room it has is its cards' as well as its paths'.
+ * A dig says the same under its cards, without the marks (how much room it has is its cards' as well as its paths') and without what
+ * an AI still has to write, which its button says beside it.
  */
 
 /** Stands in for the names while the sentence around them is read from the catalogue. */
@@ -55,7 +56,7 @@ export function V4TickedPaths({ plan, max, asked, catalog, locale, dig }: V4Tick
     : over === 0 ? t(catalog, "v4.start.ticked.full", { count: max }) : tPlural(catalog, "v4.start.ticked.room", -over, locale);
   const line = count === 0 ? dig === undefined ? t(catalog, "v4.start.ticked.none") : dig.wholePath ? null : t(catalog, "v4.cards.none")
     : over > 0 ? tPlural(catalog, "v4.start.ticked.overLine", over, locale, { max })
-      : toWrite > 0 ? tPlural(catalog, "v4.start.ticked.written", toWrite, locale) : null;
+      : toWrite > 0 && dig === undefined ? tPlural(catalog, "v4.start.ticked.written", toWrite, locale) : null;
   // The marks say the list is full where there are any; a dig says it in words.
   const full = dig !== undefined && over === 0 ? room : null;
   return (
