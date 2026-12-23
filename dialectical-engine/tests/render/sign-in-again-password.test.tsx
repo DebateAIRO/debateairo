@@ -424,9 +424,13 @@ describe("refusals and lockouts", () => {
     const field = find<HTMLInputElement>("[name=email]")!;
     expect([field.type, field.readOnly, field.value, document.activeElement === field, find<HTMLInputElement>("[name=password]")!.value, said()]).toEqual(["email", false, "", true, "", ""]);
     await type("[name=email]", "new@example.org");
+    site.refuse["POST /v1/auth/login"] = [401];
+    await password("older");
+    // The cursor is back in the password, not in the address that was typed.
+    expect(document.activeElement).toBe(find("[name=password]"));
     await password();
     await type("[name=code]", "123456");
-    expect(logins()[1]).toEqual(["login", { email: "new@example.org", password: SECRET }]);
+    expect(logins()[2]).toEqual(["login", { email: "new@example.org", password: SECRET }]);
     expect(answers).toEqual(["done"]);
   });
 
