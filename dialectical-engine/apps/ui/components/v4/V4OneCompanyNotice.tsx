@@ -11,8 +11,10 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
  * sentence already says that nothing started and nothing was used. The ask page draws it above its buttons, where a refusal would stand;
  * a dig's note (V4DigUndo.tsx) draws it in its place of the outcome, in its own small type, so it is made of spans there.
  */
-export function V4OneCompanyNotice({ kind, about = null, busy = false, afterReading = false, onStart, onLater, catalog }: Readonly<{
+export function V4OneCompanyNotice({ kind, several = false, about = null, busy = false, afterReading = false, onStart, onLater, catalog }: Readonly<{
   kind: "ask" | "dig";
+  /** A dig's notice that holds for more than one dig of a press: its sentence speaks of all of them. */
+  several?: boolean;
   /** Under a dig's notice, before its buttons: the cards it speaks of, where one notice holds for several digs of one press. */
   about?: ReactNode;
   /**
@@ -28,7 +30,7 @@ export function V4OneCompanyNotice({ kind, about = null, busy = false, afterRead
   catalog: MessageCatalog;
 }>) {
   const title = t(catalog, "v4.oneCompany.ask.title");
-  const body = t(catalog, kind === "dig" ? "v4.oneCompany.dig.body" : afterReading ? "v4.oneCompany.ask.bodyAtStart" : "v4.oneCompany.ask.body");
+  const body = t(catalog, kind === "dig" ? several ? "v4.oneCompany.digs.body" : "v4.oneCompany.dig.body" : afterReading ? "v4.oneCompany.ask.bodyAtStart" : "v4.oneCompany.ask.body");
   const start = () => { if (!busy) onStart(); };
   if (kind === "dig") {
     return (

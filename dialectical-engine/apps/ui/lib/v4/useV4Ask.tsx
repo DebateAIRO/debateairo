@@ -658,7 +658,8 @@ export function useV4Ask(input: Readonly<{
         const fresh = await readAskRoom(contractClient, askRoomQuery());
         const shown = fresh === null ? waitingRoomOf(exc) : fresh;
         setRoom(shown);
-        // A dig's page has no room notice: the server's own code is reason enough for the sentence there.
+        // For a dig the server's own code is reason enough, whatever the room read a moment later says: a public page has no room notice to
+        // say it, and on the owner's map this sentence names the same reason as the notice.
         return dig || shown?.room === "ALREADY_WAITING"
           ? refused(t(now.catalog, "v4.askError.alreadyWaiting"), { code: "ALREADY_WAITING" })
           : refused(requestFailureMessage("DEBATE_CREATE", exc, now.newDebateCatalog));

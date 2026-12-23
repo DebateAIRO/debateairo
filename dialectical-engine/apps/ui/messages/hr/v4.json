@@ -212,6 +212,7 @@
   "v4.oneCompany.ask.start": "Start with one company",
   "v4.oneCompany.ask.later": "Try again later",
   "v4.oneCompany.dig.body": "If you dig now, AIs from one company will write this dig, and no AI from another company will check it.",
+  "v4.oneCompany.digs.body": "If you dig now, AIs from one company will write these digs, and no AI from another company will check them.",
   "v4.oneCompany.head.running": "Only AIs from one company are taking part in this debate, so no AI from another company will check it.",
   "v4.oneCompany.head.done": "Only AIs from one company took part in this debate, so no AI from another company checked it.",
   "v4.oneCompany.trust": "One company's AIs wrote and checked this answer, so read it with more care than usual.",

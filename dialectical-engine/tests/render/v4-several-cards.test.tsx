@@ -113,6 +113,10 @@ const answers = (byCard: Readonly<Record<string, unknown>>): void => {
   let n = 0;
   lane.submit = vi.fn(async (...args: unknown[]) => byCard[(args[3] as { places: string[] }).places[0]!] ?? started(n += 1));
 };
+const SEVERAL_HELD = {
+  en: "If you dig now, AIs from one company will write these digs, and no AI from another company will check them.",
+  ro: "Dacă aprofundați acum, modele de IA de la o singură companie vor scrie aceste aprofundări și niciun model de IA de la altă companie nu le va verifica."
+} as const;
 const DIGGING = { kind: "REFUSED", message: V4["v4.public.refusal.cardDigging"], pageChanged: { cause: null }, cardTaken: "DIGGING" };
 const DUG = { kind: "REFUSED", message: V4["v4.public.refusal.cardDug"], pageChanged: { cause: null }, cardTaken: "DUG" };
 
@@ -443,6 +447,9 @@ describe("what could not start", () => {
     await mount();
     await press("o:0", "o:1");
     expect(notes()[0]!.querySelector("[data-several-held]")!.textContent).toContain("Drivers were not asked.");
+    // One dig: the sentence speaks of this dig, on screen and read out.
+    expect(notes()[0]!.textContent!.split(V4["v4.oneCompany.dig.body"]!)).toHaveLength(3);
+    expect(notes()[0]!.textContent).not.toContain(SEVERAL_HELD.en);
     // The kit's bold sets the page's ink, which cannot be read on the note's ground: nothing in the note wears it.
     expect(notes()[0]!.querySelector(".b")).toBeNull();
     answers({});
@@ -453,7 +460,7 @@ describe("what could not start", () => {
     expect(notes()[0]!.querySelector("[data-several-started]")).not.toBeNull();
   });
 
-  for (const [locale, count] of [["en", 3], ["en", 5], ["ro", 5]] as const) {
+  for (const [locale, count] of [["en", 2], ["en", 3], ["en", 5], ["ro", 5]] as const) {
     it(`${String(count)} digs held for one company (${locale}): the notice is said once, names each card once, and one press answers for all`, async () => {
       const v4 = messages("v4", locale);
       const cards = ["o:0", "o:1", "o:2", "o:3", "w"].slice(0, count);
@@ -464,7 +471,8 @@ describe("what could not start", () => {
       const note = notes()[0]!;
       expect(note.querySelectorAll("[data-one-company-notice]")).toHaveLength(1);
       expect(note.querySelectorAll("[data-several-held] [data-ai-generated]")).toHaveLength(count);
-      expect(note.textContent!.split(v4["v4.oneCompany.dig.body"]!)).toHaveLength(3); // on screen, and read out
+      expect(note.textContent!.split(SEVERAL_HELD[locale])).toHaveLength(3); // on screen, and read out
+      expect(note.textContent).not.toContain(v4["v4.oneCompany.dig.body"]!);
       // None was refused and none started: the notice alone says it.
       expect(note.querySelector("[data-several-started]")).toBeNull();
       // "Try again later" leaves them all ticked; the notice may come again.
@@ -578,6 +586,31 @@ describe("five at once", () => {
     await pass(60_000);
     expect(lane.readAnswerIndex).toHaveBeenCalledTimes(1);
     visibility.mockRestore();
+  });
+
+  it("a read that never answers does not hold back the later ones, and keeps nobody waiting", async () => {
+    lane.readAnswerIndex = vi.fn(async () => openRuns("RUNNING", "RUNNING", "RUNNING", "RUNNING"));
+    await mount();
+    await tick("o:0", "o:1");
+    await arrive();
+    expect(startButton()!.getAttribute("aria-disabled")).toBe("true");
+    let late: (index: unknown) => void = () => undefined;
+    lane.readAnswerIndex = vi.fn(() => new Promise((resolve) => { late = resolve; }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000 + 8_000); });
+    await arrive();
+    expect(lane.readAnswerIndex).toHaveBeenCalledTimes(1);
+    // Not known: nothing is claimed, and the server decides.
+    expect(find("[data-several-full]")).toBeNull();
+    expect(startButton()!.getAttribute("aria-disabled")).toBeNull();
+    // The next read, with the same cards ticked, goes and counts; the late answer changes nothing.
+    lane.readAnswerIndex = vi.fn(async () => openRuns("RUNNING", "RUNNING", "RUNNING", "QUEUED", "RUNNING"));
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    await arrive();
+    expect(lane.readAnswerIndex).toHaveBeenCalledTimes(1);
+    expect(find("[data-several-full]")!.textContent).toContain("5 are running now");
+    await act(async () => { late(openRuns()); });
+    await arrive();
+    expect(find("[data-several-full]")!.textContent).toContain("5 are running now");
   });
 
   it("each further tick reads the count again", async () => {

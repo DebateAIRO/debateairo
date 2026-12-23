@@ -92,7 +92,7 @@ export function V4DigsNote({ entries, folded, returnFocus, catalog, locale }: Re
       {/* The notice holds for every dig of the press alike: said once, with the cards it holds under it, and answered once for all of them. */}
       {held.length === 0 ? null : (
         <span data-several-held="">
-          <V4OneCompanyNotice kind="dig" about={outcome.named ? <Cards entries={held} /> : null}
+          <V4OneCompanyNotice kind="dig" several={held.length > 1} about={outcome.named ? <Cards entries={held} /> : null}
             onStart={() => { focusBack(); for (const entry of held) startDigWithOneCompany(entry.id); }}
             onLater={() => { focusBack(); for (const entry of held) dismissDig(entry.id); }} catalog={catalog} />
         </span>
@@ -103,7 +103,7 @@ export function V4DigsNote({ entries, folded, returnFocus, catalog, locale }: Re
     ...(started === null ? [] : [started]),
     ...outcome.taken.map(({ entry, how }) => takenLine(outcome, how, shortDigWords(entry.dig.target), catalog, locale)),
     ...outcome.refused.map((group) => `${outcome.named ? `${plainCards(group.entries)} ` : ""}${group.message}`),
-    ...(held.length === 0 ? [] : [`${t(catalog, "v4.oneCompany.ask.title")}. ${t(catalog, "v4.oneCompany.dig.body")}${outcome.named ? ` ${plainCards(held)}` : ""}`])
+    ...(held.length === 0 ? [] : [`${t(catalog, "v4.oneCompany.ask.title")}. ${t(catalog, held.length > 1 ? "v4.oneCompany.digs.body" : "v4.oneCompany.dig.body")}${outcome.named ? ` ${plainCards(held)}` : ""}`])
   ].join(" ");
   const label = digNoteLabel(first, catalog, locale, { more: entries.reduce((sum, entry) => sum + digTargetQuestions(entry.dig.target).length, 0) - 1, percent: severalPercent(entries) });
   return (
