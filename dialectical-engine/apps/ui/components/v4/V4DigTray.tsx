@@ -114,6 +114,11 @@ export function V4DigTray(props: Readonly<{
   rest?: string | null;
   /** public-f26: on a debate whose page is public, "This adds to your public debate." (null or absent: nothing). */
   publicNote?: string | null;
+  /**
+   * Cards that are a dig each: what is said of them in place of the lines on picks that go together in one dig, where the tray starts
+   * them; the panel's own dig block says it where that starts them.
+   */
+  cardsLine?: "v4.cards.each" | "v4.cards.noLink";
   /** False when the panel's own pinned dig block already digs these picks: the tray then offers no second button. */
   withDig: boolean;
   onDig: () => void;
@@ -142,13 +147,15 @@ export function V4DigTray(props: Readonly<{
   return (
     // The redesign: a raised surface docked at the foot of the panel column, drawn as the panel's dig foot (.mp-pFoot):
     // the picks as tags, the path and mode, the one-path line, then the dig button and Clear.
-    <section ref={ref} className="mp-pTray m4DebTray m4DebTrayDock v4Highlight" aria-label={t(catalog, "v4.dig.trayLabel")}>
-      <V4PickChips picks={target.picks} label={t(catalog, "v4.map.picked")} />
+    <section ref={ref} className="mp-pTray m4DebTray m4DebTrayDock v4Highlight" aria-label={t(catalog, props.cardsLine === undefined ? "v4.dig.trayLabel" : "v4.bar.yourPicks")}>
+      <V4PickChips picks={target.picks} label={t(catalog, props.cardsLine === undefined ? "v4.map.picked" : "v4.bar.yourPicks")} />
       <TrayText target={target} planTier={props.planTier} mode={props.mode} catalog={catalog} />
-      <p className="sm mut m4DebTrayHint">
-        {t(catalog, "v4.suggest.onePath")}
-        {props.planTier === "free" ? <>{" "}{t(catalog, "v4.suggest.freeCap", { count: picksMax("free") })}</> : null}
-      </p>
+      {props.cardsLine === undefined ? (
+        <p className="sm mut m4DebTrayHint">
+          {t(catalog, "v4.suggest.onePath")}
+          {props.planTier === "free" ? <>{" "}{t(catalog, "v4.suggest.freeCap", { count: picksMax("free") })}</> : null}
+        </p>
+      ) : props.withDig ? <p className="sm mut m4DebTrayHint">{t(catalog, props.cardsLine)}</p> : null}
       {/* The share is said once, beside the button that spends it. dig-f11 / journey-f14: while new digs wait, the greyed
           button carries the reset time and this line says why. */}
       {props.withDig
@@ -204,12 +211,14 @@ export function V4PicksList(props: Readonly<{
   clearRef?: Ref<HTMLButtonElement>;
   /** public-f26: on a debate whose page is public, "This adds to your public debate." (null or absent: nothing). */
   publicNote?: string | null;
+  /** Cards that are a dig each: the list is never named as picked to dig together. */
+  apart?: boolean;
   catalog: MessageCatalog;
 }>) {
   const { target, catalog } = props;
   return (
-    <section className="mp-pTray mp-pTrayList m4DebTray m4DebTrayList" aria-label={t(catalog, "v4.dig.trayLabel")}>
-      <V4PickChips picks={target.picks} label={t(catalog, "v4.map.picked")} />
+    <section className="mp-pTray mp-pTrayList m4DebTray m4DebTrayList" aria-label={t(catalog, props.apart === true ? "v4.bar.yourPicks" : "v4.dig.trayLabel")}>
+      <V4PickChips picks={target.picks} label={t(catalog, props.apart === true ? "v4.bar.yourPicks" : "v4.map.picked")} />
       <TrayText target={target} planTier={props.planTier} mode={null} catalog={catalog} />
       {props.publicNote === null || props.publicNote === undefined ? null : <p className="sm t2 m4DebTrayPublic">{props.publicNote}</p>}
       <div className="mp-go m4DebTrayActions">

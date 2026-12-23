@@ -163,4 +163,22 @@ describe("B5: the phone's stack in a short window", () => {
   it("adds no --v4-undo-* custom property", () => {
     expect(map).not.toMatch(/--v4-undo-[\w-]+:/u);
   });
+
+  it("what became of several digs of one press shows whole over the bar at 375 x 812, inside the window's promises, and past that scrolls in the note", () => {
+    const stackNote = ".mp-sStackPhone:has(.toast.mp-sPress)";
+    const note = ".mp-sStackPhone .toast.mp-sPress";
+    const at = (selector: string, height: number, whereBar: number): number => evaluate(dvhLine(body(selector)), height, whereBar);
+    // As its sentence for two held digs measures in a browser at 375 px wide.
+    expect(at(note, 812, 77)).toBeGreaterThanOrEqual(452);
+    for (const [height, whereBar] of [[812, 77], [667, 77], [568, 77]] as const) {
+      expect(height - whereBar - at(stackNote, height, whereBar)).toBeGreaterThanOrEqual(64);
+      expect(at(stackNote, height, whereBar)).toBeLessThanOrEqual(height * 0.75);
+      // The bar (67 px) and the 10 px above the note stay out of the note's own height, so Close and Start are both in view.
+      expect(at(stackNote, height, whereBar) - at(note, height, whereBar)).toBe(77);
+    }
+    expect(at(note, 256, 77)).toBe(120);
+    // The report's strip still shows whole, and the note's rule outranks the one it has outside the stack.
+    expect(map.indexOf(`${stackNote}{`)).toBeLessThan(map.indexOf(".mp-sStackPhone:has(.m4RepStrip-bottom){"));
+    expect(map.indexOf(`${note}{`)).toBeGreaterThan(map.indexOf("\n.toast.mp-sPress{"));
+  });
 });

@@ -1,11 +1,21 @@
 import type { AnswerIndex, TypicalShare } from "@debateai/contract";
 import type { DigUndoEntry } from "./digUndo.js";
 import type { OneCompanyAsk } from "./oneCompany.js";
+import type { DigTarget } from "./types.js";
 
 /*
  * Several cards under the main question of a public debate, dug with one press. Each ticked card is a dig of its own that adds a path of
  * its own; they share the press, the consent and the Undo. Pure functions: nothing here reads, sends or keeps anything.
  */
+
+/**
+ * The digs one press makes of picks under the main question of a public debate, on its owner's map: one for each card, in the order
+ * picked. Null: the press is one dig (a single card, a path, or picks of one path, which are paths of one dig).
+ */
+export function cardDigsOf(target: DigTarget): readonly DigTarget[] | null {
+  if (target.kind !== "picks" || target.path !== null || target.picks.length < 2) return null;
+  return target.picks.map((pick) => Object.freeze({ kind: "picks" as const, path: null, picks: Object.freeze([pick]) }));
+}
 
 /** The debates and digs one person may have running at once; the server holds to it (packages/db/src/pool-budget.ts). */
 const RUNNING_AT_ONCE = 5;

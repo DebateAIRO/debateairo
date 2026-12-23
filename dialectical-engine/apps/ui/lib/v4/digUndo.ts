@@ -308,8 +308,13 @@ function settle(id: number, result: DigUndoResult): void {
   else settleTogether(slot);
 }
 
-/** Which place a dig waits on: a path, open questions, or a group's picks (one dig of picks per path, owner Q-D1). */
+/**
+ * Which place a dig waits on: a path, open questions, or a group's picks (one dig of picks per path, owner Q-D1). One card alone under the
+ * main question is a place of its own, the same whether it was ticked or dug from its own panel: several of them may wait side by side.
+ */
 export function digTargetKey(target: DigTarget): string {
+  const card = target.kind === "picks" && target.path === null && target.picks.length === 1 ? target.picks[0]! : null;
+  if (card !== null) return card.kind === "OPEN" ? `open:${card.question.id}` : `picks:root/${card.key}`;
   if (target.kind === "path") return `path:${target.path.id}`;
   if (target.kind === "open") return `open:${target.questions.map((question) => question.id).join(",")}`;
   return `picks:${target.path?.id ?? "root"}`;
@@ -414,11 +419,22 @@ export function markDigFocused(id: number): void {
   update(id, { focused: true });
 }
 
-/** The dig waiting (counting or being sent) on this place of this debate, or null. */
+/** The cards of the main question a dig names, by the tray's keys. */
+function rootCardsOf(target: DigTarget): readonly string[] {
+  if (target.kind === "picks") return target.path === null ? target.picks.map((pick) => pick.key) : [];
+  return target.kind === "open" ? target.questions.filter((question) => question.pathId === null).map((question) => `open:${question.id}`) : [];
+}
+
+/**
+ * The dig waiting (counting or being sent) on this place of this debate, or null. Under the main question that is any dig of one of the
+ * same cards, dug alone or with others.
+ */
 export function waitingDigFor(entries: readonly DigUndoEntry[], parentRunId: string | null, target: DigTarget): DigUndoEntry | null {
   if (parentRunId === null) return null;
   const key = digTargetKey(target);
-  return entries.find((entry) => waiting(entry) && entry.parentRunId === parentRunId && entry.targetKey === key) ?? null;
+  const cards = new Set(rootCardsOf(target));
+  return entries.find((entry) => waiting(entry) && entry.parentRunId === parentRunId
+    && (entry.targetKey === key || rootCardsOf(entry.dig.target).some((card) => cards.has(card)))) ?? null;
 }
 
 /** The digs that still wait and belong to this debate (or to a debate under it, when the dig said so). */

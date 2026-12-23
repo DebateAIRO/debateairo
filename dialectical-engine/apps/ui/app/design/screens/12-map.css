@@ -822,6 +822,12 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBa
    still never covers more than three quarters of the window and always leaves 64 px of page under the pinned where-bar,
    and past that it scrolls as before */
 .mp-sStackPhone:has(.mp-sKeep){max-height:max(25vh,min(75vh,calc(100vh - var(--v4-where-room, 0px) - 64px)));max-height:max(25dvh,min(75dvh,calc(100dvh - var(--v4-where-room, 0px) - 64px)))}
+/* what became of several digs of one press can ask for an answer (start with one company, or later): cut to that room, its buttons
+   would be out of sight above a bar that offers the same press again. The stack grows by what the note needs, within the same
+   three quarters of the window, and the note keeps the bar's 67 px and the 10 px above it out of its own height: past that its words
+   scroll inside it, and Close stays */
+.mp-sStackPhone:has(.toast.mp-sPress){max-height:max(25vh,min(75vh,calc(100vh - var(--v4-where-room, 0px) - 64px)));max-height:max(25dvh,min(75dvh,calc(100dvh - var(--v4-where-room, 0px) - 64px)))}
+.mp-sStackPhone .toast.mp-sPress{max-height:max(120px,calc(min(75vh,calc(100vh - var(--v4-where-room, 0px) - 64px)) - 77px));max-height:max(120px,calc(min(75dvh,calc(100dvh - var(--v4-where-room, 0px) - 64px)) - 77px))}
 /* the report's strip opened in the bar shows whole */
 .mp-sStackPhone:has(.m4RepStrip-bottom){max-height:85vh;max-height:85dvh}
 .mp-sStackTop{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:8px;padding:10px var(--gut) 0;overflow-y:auto;overscroll-behavior:contain}

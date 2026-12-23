@@ -69,7 +69,7 @@ import {
 import { V4FullAnswerFold } from "./V4AnswerCard";
 import { V4DigFailed, type V4FailedDigs } from "./V4DigFailed";
 import {
-  DigButtonWords, digShareLine, labelParts, pickReasonPlaces, refusalLine, V4DigCompose, V4MoneyLines, V4MorePickRows, V4PickReason,
+  DigButtonWords, digsApart, digShareLine, labelParts, pickName, pickReasonPlaces, refusalLine, V4DigCompose, V4MoneyLines, V4MorePickRows, V4PickReason,
   type V4DigChoice
 } from "./V4DigSuggest";
 import { V4MonthPause } from "./V4MonthPause";
@@ -192,6 +192,8 @@ type PanelProps = Readonly<{
    * with this quiet reason ("Digging opens again when your report is written."). Absent or null: as before.
    */
   digRest?: string | null;
+  /** A press on this target that starts several digs, a dig for each card (null: one dig), and why they do not fit now (`full`; null: they do). */
+  severalDigs?: (target: DigTarget) => Readonly<{ full: string | null }> | null;
   /**
    * The line for a dig of this place still in its Undo window ("Your dig starts in a few seconds. You can
    * still undo it. [Undo]"), or null when none waits there. While it shows, this place's dig button does nothing more.
@@ -530,8 +532,12 @@ function WhereToDig(props: Readonly<{
       </li>
     )
   ]);
+  // On the person's own public debate, where two or more cards of the main question can be ticked: what a tick means.
+  const apart = choice?.cardsApart === true && choice.canDig && props.more !== undefined
+    && props.open.filter((question) => question.pathId === null && question.stillOpen === undefined).length + (hasMore ? props.more.length : 0) > 1;
   return (
     <Section title={t(panel.catalog, "v4.panel.whereToDig")}>
+      {apart ? <p className="sm t2 m4PanelHint" data-several-each="">{t(panel.catalog, "v4.cards.each")}</p> : null}
       {props.open.length === 0 && !hasMore
         ? (emptyKey === null ? null : <p className="t2">{t(panel.catalog, emptyKey)}</p>)
         : (
@@ -566,7 +572,7 @@ function WhereToDig(props: Readonly<{
                     <span className="m4PanelRowTitle" data-ai-generated="true">{shortText(question.text, 120)}</span>
                     <span className="row g8 sm m4MapNote">
                       <span className="b"><OpenWord catalog={panel.catalog} /></span>
-                      <span className="mut">{openNote(question, picked, panel.catalog)}</span>
+                      <span className="mut">{openNote(question, picked, panel.choice, panel.catalog)}</span>
                     </span>
                   </button>
                 </li>
@@ -606,7 +612,7 @@ function PanelPickBox(props: Readonly<{
       <input type="checkbox" className="sr" checked={props.picked} disabled={closed !== null} onChange={() => props.onTogglePick(props.question.id)} />
       <span className="chkBox" aria-hidden="true"><I.tick /></span>
       <span className="sr">
-        {t(props.catalog, "v4.map.pick", { question: shortText(props.question.text) })}
+        {pickName(shortText(props.question.text), digsApart(props.choice, props.question.pathId), props.catalog)}
         {reason === null ? null : ` ${reason}`}
       </span>
     </label>
@@ -693,7 +699,10 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
   const label = quota === undefined ? digWords(props.target, panel.catalog, panel.locale) : quota.label(props.target);
   const waitLine = quota?.waitLine ?? null;
   const waiting = waitLine !== null;
-  const resting = panel.digRest !== null && panel.digRest !== undefined;
+  // A press that starts several digs which do not fit beside the ones running: the button rests as it does for the report, and says why.
+  const several = panel.severalDigs?.(props.target) ?? null;
+  const rest = panel.digRest ?? several?.full ?? null;
+  const resting = rest !== null;
   // dig-f11: the line beside the greyed button says the same as the reset line, so that one is not said twice here.
   const money = waiting ? (panel.money ?? []).filter((line) => !/^v4\.money\.startsWait\./u.test(line.key)) : panel.money ?? [];
   // journey-f14: an open question that cannot be dug now can still be kept, in the tray (the person's picks).
@@ -769,9 +778,10 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
           catalog={panel.catalog} disabled={panel.choice.onUseQuestionRewrite === undefined}
           onUse={(text) => panel.choice?.onUseQuestionRewrite?.(text)} />
       )}
+      {several === null || starting !== null ? null : <p className="sm t2 m4PanelHint" data-several-no-link="">{t(panel.catalog, "v4.cards.noLink")}</p>}
       {/* The author's map of their public debate: the same box as the public page's Dig press, for a person it is offered to. Ticked, the
-          dig goes on their private copy, and the block says so. */}
-      {panel.keepPrivate !== undefined && starting === null ? (
+          dig goes on their private copy, and the block says so. It speaks of one dig, so several cards are not offered it. */}
+      {panel.keepPrivate !== undefined && starting === null && several === null ? (
         <V4KeepPrivateBox checked={panel.keepPrivate.tickedFor(props.target)} disabled={waiting || resting} catalog={panel.catalog}
           onChange={(on) => panel.keepPrivate?.onTick(props.target, on)} hold={{ key: panel.keepPrivate.keyOf(props.target), on: panel.keepPrivate.hold }} />
       ) : null}
@@ -846,7 +856,7 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
       {starting !== null
         ? null
         : resting ? (
-          <p key={replay} id={restId} className={`sm t2 m4PanelHint${replay > 0 ? " v4Highlight" : ""}`} data-dig-rest="">{panel.digRest}</p>
+          <p key={replay} id={restId} className={`sm t2 m4PanelHint${replay > 0 ? " v4Highlight" : ""}`} data-dig-rest="">{rest}</p>
         )
           : panel.digBusy ? <p className="sm t2 m4PanelHint">{t(panel.catalog, "v4.panel.digBusy")}</p> : null}
       <V4MoneyLines lines={money} catalog={panel.catalog} />
