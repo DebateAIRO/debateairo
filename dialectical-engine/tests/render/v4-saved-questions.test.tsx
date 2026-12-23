@@ -520,6 +520,31 @@ describe("when saving stops (spec §3.3)", () => {
     expect(textCount(RELOAD_LINE)).toBe(0);
   });
 
+  it("20 kept, one then deleted on step 1: the same words' Next keeps the question after all; while there are still 20, one try for each Next", async () => {
+    vi.useFakeTimers();
+    let full = true;
+    net.answer = (call) => call.method === "POST" && full ? net.json(409, { error: "SAVED_QUESTIONS_FULL", message: "SAVED_QUESTIONS_FULL" }) : undefined;
+    await mount();
+    await click(nextButton());
+    await emit(CHECK);
+    await emit(list(1), list(2), cut(2));
+    await answerMerge();
+    const again = async (): Promise<void> => {
+      await act(async () => { window.history.back(); await vi.advanceTimersByTimeAsync(50); });
+      await settle();
+      await click(nextButton());
+      await wait(3_000);
+    };
+    await again();
+    expect(writes("POST")).toHaveLength(2);
+    expect(textCount(FULL)).toBe(1);
+    full = false;
+    await again();
+    expect(writes("POST")).toHaveLength(3);
+    expect(textCount(FULL)).toBe(0);
+    expect((window.history.state as { v4ask?: { savedId?: string } }).v4ask?.savedId).toBeDefined();
+  });
+
   it("a passing fault (500): the change is not saved (the page asks before leaving), and it goes again once the browser is back online", async () => {
     vi.useFakeTimers();
     await toSaved();

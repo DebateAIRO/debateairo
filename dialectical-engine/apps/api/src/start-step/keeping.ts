@@ -17,6 +17,8 @@ export type StartKeeping = Readonly<{
 
 export function createStartKeeping(deps: Readonly<{
   savedQuestions: SavedQuestionService | undefined;
+  /** Whether this account may be asked for with nobody there: it is active, the site's own rule admits it, and its data consent stands. */
+  mayAskAlone(caller: SavedQuestionCaller): Promise<boolean>;
   readPersonPool: ((ownerRef: string, now: Date) => Promise<Readonly<{ empty: boolean; funding: FundingBasis | null }>>) | undefined;
   bindingOf(ownerRef: string): Promise<SavedQuestionBinding | null>;
 }>): StartKeeping {
@@ -46,8 +48,8 @@ export function createStartKeeping(deps: Readonly<{
       }),
       lists: (soFar): void => { void finish(caller, binding, { kind: "LISTS", ...line, ...soFar }); },
       menu: (checkRef, menu): void => { void finish(caller, binding, { kind: "MENU", ...line, checkRef, menu }); },
-      mayAsk: () => outsideRequestScope(async () => deps.readPersonPool === undefined
-        || await deps.readPersonPool(caller.ownerRef, new Date()).then((pool) => !pool.empty, () => false))
+      mayAsk: () => outsideRequestScope(async () => await deps.mayAskAlone(caller).catch(() => false) && (deps.readPersonPool === undefined
+        || await deps.readPersonPool(caller.ownerRef, new Date()).then((pool) => !pool.empty, () => false)))
     } satisfies StartKeeper)
   });
 }

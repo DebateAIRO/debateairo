@@ -39,7 +39,7 @@ function point(id: string, claim: string, outcome: "agree" | "dispute"): Record<
   return {
     node_id: id, claim, way_of_knowing: "REASONING", base_score: made, final_strength: made, provenance_ref: "REDACTED_OWNER_ONLY",
     maker_lineage: { maker: "mock", model_id: "mock-model" },
-    review: { outcome, reasons: ["The second AI's reason."], provenance_ref: "REDACTED_OWNER_ONLY", reviewer_lineage: { maker: "mock", model_id: "mock-model" } },
+    review: { outcome, reasons: ["The second AI's reason."], provenance_ref: "REDACTED_OWNER_ONLY", reviewer_lineage: { maker: "mock-other", model_id: "mock-model" } },
     locator: null, stranger_restatement: { check_status: "NOT_SAMPLED" }, defeater_refs: [], defeater_exhaustion_marked: true,
     disagreement: null, condition_marks: [], abstention: null, staleness_state: "FRESH", relevant_as_of: "2026-11-29T13:14:00.000Z"
   };

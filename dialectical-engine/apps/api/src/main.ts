@@ -264,7 +264,7 @@ import { MapChoiceRepository } from "@debateai/map";
 import { RepositoryAnswerMapViewApplication, runOwnerCheckFrom } from "./map-views.js";
 import { accountMemoryStoreFrom } from "./account-memory.js";
 // V4 start step, Task 39e: the questions not started yet, 0162's store of rows and the service over it and the question keys.
-import { savedQuestionStoreFrom } from "./saved-questions/store.js";
+import { readActiveAccountOf, savedQuestionStoreFrom } from "./saved-questions/store.js";
 import { createSavedQuestionService, savedQuestionOpener } from "./saved-questions/service.js";
 import { StoryRepository } from "@debateai/story";
 import { SendmailRecoveryEmailMailSender, SendmailEmailChangeMailSender, SendmailMailSender, SendmailSecurityNotificationSender, TemplatedMailSender } from "./mail-channel.js";
@@ -2514,9 +2514,8 @@ const api = buildApi({
   ownClosings: new PostgresOwnClosingsReader(pool),
   // V4 start step, Task 39e: the questions not started yet, their five routes and the removal at Start.
   savedQuestions,
-  // Read outside any request, by startResumeTick below, so on the API's system login, as every background pass.
-  keptQuestionOwners: { list: () => savedQuestionKeys.owners(), userOf: async (ownerRef) => (await pool.query<{ user_id: string }>(
-    `SELECT user_id FROM identity."user" WHERE owner_ref=$1 AND state='active'`, [ownerRef])).rows[0]?.user_id ?? null },
+  // Read outside any request, for a kept question whose page has gone (startResumeTick below), so on the API's system login.
+  activeAccountOf: (ownerRef) => readActiveAccountOf(pool, ownerRef),
   // V4 start step, Task 56 ("Let the AIs carry on to the report"): the carry-on marks on the same chosen paths store, and the one room
   // (the same object as `askRoom` below) for the look before each dig; the tick below drives them.
   carryOn: startPaths,
@@ -2685,15 +2684,9 @@ const api = buildApi({
 // V4 start step, Task 56 ("Let the AIs carry on to the report"): one carry-on pass at a time (single flight: an overlapping tick is
 // only said, content-free), every whole minute while this release is current (below, beside the ask waker); stopped on close.
 const triggerCarryOn = createSingleFlightErasureReconciler(async () => { await api.carryOnTick(); }, () => console.error("[CARRY_ON_TICK_PENDING]"));
-/**
- * A reading before Start whose server stopped in the middle is finished by the process that takes over (./start-step/resume.ts). Only a
- * process that ended leaves one behind, and it is known to have stopped a few minutes after it was last heard of, so the pass runs each
- * minute for the first half hour after this release becomes current, and not after that.
- */
-const START_RESUME_FOR_MS = 1_800_000;
-let startResumeUntil = 0;
-const triggerStartResume = createSingleFlightErasureReconciler(async () => { if (Date.now() < startResumeUntil) await api.startResumeTick(); },
-  () => console.error("[START_RESUME_TICK_PENDING]"));
+// A reading before Start that stopped before its end is finished by this process (./start-step/resume.ts): one pass at a time, every whole
+// minute while this release is current. A pass reads the marks beside the questions' keys, and nothing at all while there are none.
+const triggerStartResume = createSingleFlightErasureReconciler(async () => { await api.startResumeTick(); }, () => console.error("[START_RESUME_TICK_PENDING]"));
 let startResumeLoop: Readonly<{ stop(): void }> | undefined;
 let carryOnLoop: Readonly<{ stop(): void }> | undefined;
 // The report by email (0198): every minute while this release is current, one pass at a time, on the pool outside any request
@@ -2982,7 +2975,6 @@ endBecameCurrent = releaseWatcher.onBecameCurrent(() => {
   triggerHelpChatExpiry();
   triggerAskClarifyReservationSweep();
   triggerUnfinishedSignupExpiry();
-  startResumeUntil = Date.now() + START_RESUME_FOR_MS;
   billingRuntime?.start({ when: () => releaseWatcher.ownIsCurrent() });
   providerOnlyJobs?.start({ when: () => releaseWatcher.ownIsCurrent() });
   // N9 (spec 2026-10-05 §2.7.4 step 2): the trusted keys were read at this start, so every quarantined NETOPIA message

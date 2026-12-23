@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPool, migrate, type Pool } from "@debateai/db";
 import {
   SavedQuestionAccountInvalidError,
+  readActiveAccountOf,
   savedQuestionStoreFrom,
   type SavedQuestionStore
 } from "../../apps/api/src/saved-questions/store.js";
@@ -10,7 +11,7 @@ import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js
 // Design Document v2 (16b): the service over the real store (D13).
 import { SavedQuestionDocSchema, type AskClarifyResponse } from "@debateai/contract";
 import { MemorySavedQuestionKeyStore, generateDek } from "../../packages/crypto/src/index.js";
-import { INTERRUPTED_READING, createSavedQuestionService } from "../../apps/api/src/saved-questions/service.js";
+import { STOPPED_READING, createSavedQuestionService } from "../../apps/api/src/saved-questions/service.js";
 import { newStartTryRef } from "../../apps/api/src/start-step/signing.js";
 import { MemoryUserDekStore, newStartStepKey, savedDocOf, savedScopeOf, savedSigner } from "../support/saved-questions.js";
 
@@ -413,7 +414,8 @@ describe("0162 what the AIs finished once the page had gone", () => {
   async function twoPeople() {
     const key = newStartStepKey();
     const users = new MemoryUserDekStore();
-    const service = createSavedQuestionService({ store, keys: new MemorySavedQuestionKeyStore(users), key, report: () => undefined });
+    const keys = new MemorySavedQuestionKeyStore(users);
+    const service = createSavedQuestionService({ store, keys, key, report: () => undefined });
     const make = async () => {
       const person = await account();
       await users.store(person.userId, generateDek());
@@ -427,7 +429,7 @@ describe("0162 what the AIs finished once the page had gone", () => {
       const read = async () => (await service.read(person, id, gate));
       return { person, signs, tryRef, binding, gate, doc, id, read };
     };
-    return { service, ana: await make(), ben: await make() };
+    return { service, keys, ana: await make(), ben: await make() };
   }
   const listsOf = (one: Readonly<{ signs: ReturnType<typeof savedSigner>; tryRef: string; doc: Readonly<{ reading: Readonly<{ read_line: string }> }> }>, tryRef = one.tryRef) => ({
     kind: "LISTS" as const, readLine: one.doc.reading.read_line, readingLevel: "plain", checkRef: one.signs.check({ tryRef }), lists: [one.signs.late(1), one.signs.late(2)],
@@ -471,21 +473,34 @@ describe("0162 what the AIs finished once the page had gone", () => {
     expect(await service.finish(ben.person, ben.binding, listsOf(ben))).toBe("NOTHING");
   });
 
-  it("D16 a reading that stopped with its server: found and taken up once, by one server, with nobody signed in; deleted meanwhile, it is nobody's", async () => {
-    const { service, ana, ben } = await twoPeople();
+  it("D16 a reading that stopped with its server: found by its mark and taken up once, by one server, with nobody signed in; deleted meanwhile, it is nobody's", async () => {
+    const { service, keys, ana, ben } = await twoPeople();
     const angles = [{ angleId: "g1", kind: "OPPOSITE_CASE" as const, label: "The case against", focus: "Why it could be a mistake." }];
     for (const one of [ana, ben]) expect(await service.finish(one.person, one.binding, { ...listsOf(one), angles, ended: false })).toBe("KEPT");
-    expect(await service.interrupted(ana.person, new Date())).toEqual([]);
-    const later = new Date(Date.now() + INTERRUPTED_READING.quietMs + 60_000);
-    expect(await service.interrupted(ana.person, later)).toEqual([ana.id]);
+    const due = async (now: Date) => (await service.stopped(now, true)).due.map((one) => one.id).sort();
+    expect(await due(new Date())).toEqual([]);
+    const later = new Date(Date.now() + STOPPED_READING.quietMs + 60_000);
+    expect(await due(later)).toEqual([ana.id, ben.id].sort());
     expect(await service.takeUp(ben.person, ben.binding, ana.id, later)).toBeNull();
     const both = await Promise.all([1, 2].map(() => service.takeUp(ana.person, ana.binding, ana.id, later)));
     expect(both.filter((one) => one !== null)).toHaveLength(1);
-    expect(await service.interrupted(ana.person, new Date(later.getTime() + INTERRUPTED_READING.quietMs + 60_000))).toEqual([]);
+    expect(await due(new Date(later.getTime() + STOPPED_READING.againMs + 60_000))).toEqual([ben.id]);
     const kept = await service.keptReading(ana.person, ana.binding, { readLine: ana.doc.reading.read_line, readingLevel: "plain" });
     expect(kept!.lists.map((one) => one.list.list_no)).toEqual([1, 2]);
     await service.remove(ben.person, ben.id);
-    expect(await service.interrupted(ben.person, later)).toEqual([]);
+    expect(await due(later)).toEqual([]);
+    expect((await keys.listUnfinished()).map((one) => one.id)).toEqual([ana.id]);
     expect(await service.takeUp(ben.person, ben.binding, ben.id, later)).toBeNull();
+  });
+
+  it("D17 with nobody there only an active account is asked for: not one frozen, suspended, deleted or not yet confirmed, nor one that is not there", async () => {
+    const active = await account();
+    expect(await readActiveAccountOf(database.pool, active.ownerRef)).toBe(active.userId);
+    for (const state of ["age_frozen", "suspended", "deleted", "pending_verification", "pending_mfa"]) {
+      expect(await readActiveAccountOf(database.pool, (await account(state)).ownerRef), state).toBeNull();
+    }
+    expect(await readActiveAccountOf(database.pool, randomUUID())).toBeNull();
+    await database.pool.query(`UPDATE identity."user" SET state='suspended' WHERE user_id=$1`, [active.userId]);
+    expect(await readActiveAccountOf(database.pool, active.ownerRef)).toBeNull();
   });
 });

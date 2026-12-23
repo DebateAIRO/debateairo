@@ -357,28 +357,65 @@ describe("the question-key store", () => {
     expect((await store.listByOwner(randomUUID()))).toEqual([]);
   });
 
-  it("names every account that keeps a question, once each, without any user key; what cannot be read is left out, never a stop", async () => {
+  it("marks a question whose reading is unfinished, with a time and no word; the mark goes with the key, and a deleted question gets none", async () => {
     const { root, person, stores } = await both();
-    const all = new Set<string>();
+    const mark = { at: new Date("2026-12-23T09:00:00.000Z"), tries: 1, taken: false };
     for (const [kind, store] of stores) {
-      expect(await store.owners(), kind).toEqual([]);
       const [ana, bo] = [await person(), await person()];
-      const id = randomUUID();
-      for (const one of [randomUUID(), id]) await store.store(one, ana, generateDek());
-      const last = randomUUID();
-      await store.store(last, bo, generateDek());
-      expect(await store.owners(), kind).toEqual([ana.ownerRef, bo.ownerRef].sort());
-      await store.destroy(last);
-      expect(await store.owners(), kind).toEqual([ana.ownerRef]);
-      all.add(ana.ownerRef);
+      const [first, second, plain] = [randomUUID(), randomUUID(), randomUUID()];
+      await store.store(first, ana, generateDek());
+      await store.store(second, bo, generateDek());
+      await store.store(plain, ana, generateDek());
+      expect(await store.listUnfinished(), kind).toEqual([]);
+      expect(await store.unfinished(first), kind).toBeNull();
+      await store.markUnfinished(first, mark);
+      await store.markUnfinished(second, { ...mark, tries: 0 });
+      await store.markUnfinished(second, { ...mark, taken: true });
+      expect(await store.unfinished(first), kind).toEqual(mark);
+      expect(await store.listUnfinished(), kind).toEqual([{ id: first, ownerRef: ana.ownerRef, ...mark }, { id: second, ownerRef: bo.ownerRef, ...mark, taken: true }]
+        .sort((a, b) => a.id < b.id ? -1 : 1));
+      if (kind === "file") {
+        expect((await readdir(join(root, FOLDER, first))).sort()).toEqual([KEY_FILE, "unfinished.v1.json"]);
+        const file = join(root, FOLDER, first, "unfinished.v1.json");
+        expect((await stat(file)).mode & 0o7777).toBe(0o600);
+        expect(JSON.parse(await readFile(file, "utf8"))).toEqual({ version: 1, at: mark.at.toISOString(), tries: 1, taken: false });
+      }
+      // The key itself, its owner's list and the account's closing are as they were.
+      expect(await store.listByOwner(ana.ownerRef), kind).toEqual([first, plain].sort());
+      await store.markUnfinished(first, null);
+      await store.markUnfinished(first, null);
+      expect(await store.unfinished(first), kind).toBeNull();
+      expect(await store.destroy(second), kind).toBe("DESTROYED");
+      expect(await store.exists(second), kind).toBe(false);
+      await store.markUnfinished(second, mark);
+      expect(await store.exists(second), kind).toBe(false);
+      expect(await store.listUnfinished(), kind).toEqual([]);
     }
-    const store = new FileSavedQuestionKeyStore(root, (await world()).users);
-    const before = await store.owners();
+  });
+
+  it("a mark that cannot be read is left out, never a stop; a question deleted while its mark is written is gone all the same", async () => {
+    const { root, users, person } = await world();
+    const store = new FileSavedQuestionKeyStore(root, users);
+    const ana = await person();
+    const [good, broken] = [randomUUID(), randomUUID()];
+    const mark = { at: new Date(), tries: 0, taken: false };
+    for (const id of [good, broken]) {
+      await store.store(id, ana, generateDek());
+      await store.markUnfinished(id, mark);
+    }
+    await writeFile(join(root, FOLDER, broken, "unfinished.v1.json"), JSON.stringify({ version: 1, at: "no time", tries: 0, taken: false }));
     await mkdir(join(root, FOLDER, "not-an-id"), { mode: 0o700 });
     await mkdir(join(root, FOLDER, randomUUID()), { mode: 0o700 });
     await symlink(join(root, "users"), join(root, FOLDER, randomUUID()));
-    expect(await store.owners()).toEqual(before);
-    expect(before.every((one) => all.has(one))).toBe(true);
+    expect((await store.listUnfinished()).map((one) => one.id)).toEqual([good]);
+    for (let round = 0; round < 20; round += 1) {
+      const id = randomUUID();
+      await store.store(id, ana, generateDek());
+      const marking = [store.markUnfinished(id, mark), store.markUnfinished(id, mark)].map((one) => one.catch(() => undefined));
+      expect(await store.destroy(id)).toBe("DESTROYED");
+      await Promise.all(marking);
+      expect(await store.exists(id)).toBe(false);
+    }
   });
 
   it("refuses a non-v4 id, user id or owner ref before any file is touched, and a second key for one id", async () => {
