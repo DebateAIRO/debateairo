@@ -7,6 +7,7 @@ import {
   type MainAnswerTimeRead, type MainAnswerUpdateRead, type PathLineEntry, type Pool, type PublicContributionRead, type WebSealed
 } from "@debateai/db";
 import { TypedDomainError, questionLanguageOf, type QuestionLanguage, type ReadingLevel } from "@debateai/kernel";
+import { MAIN_ANSWER_PAGE_REVIEWED } from "./dig-retry.js";
 import type { EndGameBasis, InvestigationCloseInput } from "./investigation-close.js";
 import type { DossierDig, DossierInput, DossierPath, DossierSource, DossierText } from "./investigation-dossier.js";
 import type { MainAnswerContent, TreeUpdatePorts } from "./path-climb.js";
@@ -475,6 +476,13 @@ export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts
       const contribution = await contributions.readContribution(digRunId);
       const ask = await runs.readStoredAsk(digRunId);
       if (contribution === null || ask === null) return null;
+      // Staff acted on the page after this dig's material was made (0150 then hides its own step-0 row and takes its content away): the copy
+      // may hold what they took out, so a later attempt writes nothing from it. Its newest such turn is its own, as `ownTurnOf` reads it.
+      const ownTurn = ((await publicTree.readLine(contribution.parent_run_id)) ?? []).filter((entry) => entry.source === "PATH_UPDATE" && entry.kind === "PUBLIC_DIG"
+        && same(entry.run_id, digRunId)).at(-1);
+      if (ownTurn !== undefined && (ownTurn.hidden || ownTurn.content === null)) {
+        throw new TypedDomainError(MAIN_ANSWER_PAGE_REVIEWED, "Staff changed the page after this dig's own copy of it was made");
+      }
       const again = await publicEndGameBasisOf({ material: page, hasEndGame: () => new PostgresPathResultsRepository(pool).readHasEndGame(rootRunId),
         newest: () => newestPublicVersion(rootRunId) });
       if (again !== null) {
@@ -504,6 +512,7 @@ export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts
         ownMaterial: Object.freeze({ answer: Object.freeze([]), paths: stored.digPaths, sources: await ownDossierSources(stored.digPaths) }) });
       const input = dossierFromMaterial(page, { newer, ...(ownDig === undefined ? {} : { own: ownDig }),
         earlier: earlier ?? pageAnswerOf(page) });
+      // The debate never had an end game: the ordinary answer update writes its next version.
       return Object.freeze({ input: withReadingLevel(input, readingLevelOf(ask.depthParams)), free: ask.planTier === "free", questionLine: page.question,
         result: null, endGame: null });
     },

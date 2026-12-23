@@ -2,7 +2,8 @@ import { isPublicAddedPathRef, type EndGame, type Notebook, type PublicMaterial 
 import { PATH_RESULT_CARRIERS, PostgresPathResultsRepository, endGamePartOf, notebookPartOf, type AnswerVersionKey, type EndGameParts, type Pool, type WebSealed } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
 import type { EndGameBasis } from "./investigation-close.js";
-import { END_GAME_NOTEBOOK_UNREAD, dossierDigResultOf, type DossierDigResult } from "./investigation-dossier.js";
+import { MAIN_ANSWER_COPY_OUTDATED } from "./dig-retry.js";
+import { dossierDigResultOf, type DossierDigResult } from "./investigation-dossier.js";
 import type { TreeUpdatePorts } from "./path-climb.js";
 import type { PathRewriteDigPath } from "./path-rewrite-material.js";
 
@@ -24,14 +25,14 @@ export type EarlierAnswer = Readonly<{ version: number; segments: readonly strin
 
 /**
  * The basis, with the version it stands on; null when the debate never had an end game. A copy without its base, of a debate that had one,
- * is refused: the update ends as failed, and the answer before it stays.
+ * is refused for good, since no later try reads another copy: the update ends as failed at once, and the answer before it stays.
  */
 export async function publicEndGameBasisOf(input: Readonly<{ material: Pick<PublicMaterial, "end_game_base">; hasEndGame: () => Promise<boolean>;
   newest: () => Promise<VersionFound | null> }>): Promise<Readonly<{ basis: EndGameBasis; earlier: EarlierAnswer | null }> | null> {
   const base = input.material.end_game_base;
   if (base === undefined) {
     if (!await input.hasEndGame()) return null;
-    throw new TypedDomainError(END_GAME_NOTEBOOK_UNREAD, "The debate has an end game and this dig's copy of its page holds none of it");
+    throw new TypedDomainError(MAIN_ANSWER_COPY_OUTDATED, "The debate has an end game and this dig's copy of its page holds none of it");
   }
   const found = await input.newest();
   if (found === null) return Object.freeze({ basis: Object.freeze({ endGame: base.end_game, notebook: base.notebook, version: "first", ownersEndGame: null }), earlier: null });

@@ -403,6 +403,7 @@ export function heldCopyPortsOf(pool: Pool, digRunId: string): TreeUpdatePorts {
       // The copy's newest main-answer version, else the page's as of the copy's moment.
       const input = dossierFromMaterial(page, { newer, ...(own === undefined ? {} : { own }),
         earlier: earlier ?? pageAnswerOf(page) });
+      // The debate never had an end game: the ordinary answer update writes its next version.
       return Object.freeze({ input: withReadingLevel(input, readingLevelOf(ask.depthParams)), free: ask.planTier === "free", questionLine: page.question,
         result: null, endGame: null });
     },

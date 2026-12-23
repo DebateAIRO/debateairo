@@ -676,6 +676,12 @@ describe("when a dig cannot write the version", () => {
     expect(ended.recorded).toMatchObject([{ outcome: "FAILED", content: null }]);
   });
 
+  it.each(["MAIN_ANSWER_COPY_OUTDATED", "MAIN_ANSWER_PAGE_REVIEWED"])("a dig whose own material may not be written from (%s): it ends at once under that code, nothing asked, no later try", async (code) => {
+    const tree = treeOf({ over: { answerInputOf: async () => { throw new TypedDomainError(code, "test"); } } });
+    expect([await tree.run(), tree.sent, tree.parts]).toEqual(["ANSWER_UPDATED", [], []]);
+    expect(tree.recorded).toMatchObject([{ outcome: "FAILED", failureCode: code, rounds: 0, content: null }]);
+  });
+
   it("material too large for an end game: the ordinary update, with no part beside it", async () => {
     const wide: Notebook = { ...BOOK, entries: [...BOOK.entries, ...Array.from({ length: 40 }, (_, at) => entry(`N${String(at + 10)}`, "GAP", "OPEN", `Gap ${String(at)} ${"words ".repeat(2_000)}`))] };
     const reply = { segments: [{ text: "Five boats an hour carry the crowd.", rests_on: ["A1"] }], moved: "", ...NOTHING_OPEN };

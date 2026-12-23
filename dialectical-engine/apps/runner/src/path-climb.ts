@@ -26,7 +26,7 @@ import {
 import type { OwedSuggestions } from "./dig-suggestions-step.js";
 import { replayingGateway, type ReplayBook } from "./run-replay.js";
 import { finalStepSeatsOf } from "./final-step-backups.js";
-import { DIG_RESULT_RETRY, failureIsDelayed, retriableOnOurSide, trySubjectOf, type DelayedDigs } from "./dig-retry.js";
+import { DIG_RESULT_RETRY, failureIsDelayed, retriableOnOurSide, thrownMainAnswerCode, trySubjectOf, type DelayedDigs } from "./dig-retry.js";
 import { MAIN_ANSWER_INPUT_EMPTY, dugPathOf, endGameSegmentsOf, writeEndGameAfterDig, type DugPath } from "./end-game-after-dig.js";
 import type { DebateWebPacks } from "./web-packs.js";
 
@@ -1129,8 +1129,9 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
       checkerLineage: served.checker === null ? null : lineageRecord(served.checker.lineage),
       rounds: written.rounds.length, artifactRefs: refs, spentMicros: await spentOf(ports, runId), content: sealed });
   } catch (error) {
-    log("MAIN_ANSWER_COMPOSE_FAILED", { runId, code: codeOf(error) });
-    return failed("MAIN_ANSWER_UNEXPECTED_ERROR", 0, []);
+    const code = codeOf(error);
+    log("MAIN_ANSWER_COMPOSE_FAILED", { runId, code });
+    return failed(thrownMainAnswerCode(code), 0, []);
   }
 }
 
