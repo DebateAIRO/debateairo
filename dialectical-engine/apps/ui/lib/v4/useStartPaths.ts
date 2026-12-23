@@ -26,6 +26,7 @@ import {
   type StartStepRoom
 } from "@debateai/contract";
 import { contractClient } from "../contractClient.js";
+import { asServersKnowIt, saying } from "./beforeStartId.js";
 import { SHARE_DELTA_SHOW_MS, startPathsShare } from "./money.js";
 import {
   combineMembersKey,
@@ -168,6 +169,8 @@ export type V4StartPathsInput = Readonly<{
   room: StartStepRoom | null;
   freePlan: boolean;
   kept?: V4StartKept;
+  /** Which question the lists are asked for (lib/v4/beforeStartId.ts); absent: none is said. */
+  beforeStartId?: string;
 }>;
 
 type ReadingPhase = Exclude<StartCardPhase, "OFF" | "IDLE">;
@@ -744,7 +747,8 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     }, START_PAGE_WAITS.giveUpMs);
     const posted = request.question_line;
     const original = request.question_language_choice?.original_question_line ?? null;
-    contractClient.startPathLists(request, (event) => { onEvent(run, postNo, event, posted, original); }, run.controller.signal).then(() => {
+    asServersKnowIt([saying(request, latest.current.beforeStartId), request],
+      (shape) => contractClient.startPathLists(shape, (event) => { onEvent(run, postNo, event, posted, original); }, run.controller.signal)).then(() => {
       if (!run.controller.signal.aborted && run.posts === postNo) settleEnd(run, "TRANSPORT");
     }, (error: unknown) => {
       const current = readingRef.current;

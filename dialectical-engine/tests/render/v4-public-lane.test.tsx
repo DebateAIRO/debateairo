@@ -648,7 +648,7 @@ describe("a card under the main question (what would change the answer, an objec
     await open("w");
     await click(cardOf("w").querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
     // The page names the card only, and that it reads the brief's signed lines.
-    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ reads_words_ref: true, public_ref: PUBLIC_REF, place: "w" });
+    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ reads_words_ref: true, public_ref: PUBLIC_REF, place: "w", before_start_id: expect.any(String) });
     const box = cardOf("w").querySelector("[data-public-dig]")!;
     expect(box.querySelector("[data-dig-brief-goal]")!.textContent).toBe(goal);
     expect(box.querySelector("[data-dig-brief-found]")!.textContent).toContain("Buses fill up at rush hour.");
@@ -663,7 +663,9 @@ describe("a card under the main question (what would change the answer, an objec
     expect(parent).toEqual({ public_ref: PUBLIC_REF, places: ["w"], mode: "quick" });
     expect(String(line).split("\n\n")[0]).toBe(goal);
     expect(line).not.toContain("Would this change the answer?");
-    expect(lane.submit.mock.calls[0]![6]).toEqual({ questionLine: line, ownWords: [], countedBefore: true });
+    // The id its brief was asked with goes with the dig, so that call is given to it.
+    expect(lane.submit.mock.calls[0]![6]).toEqual({ questionLine: line, ownWords: [], countedBefore: true,
+      beforeStartId: (lane.digBrief.mock.calls[0]![0] as { before_start_id: string }).before_start_id });
   });
 
   it("the brief's lines as the server signed them go back with the dig, so the check can tell them from the person's words", async () => {
@@ -679,7 +681,8 @@ describe("a card under the main question (what would change the answer, an objec
     await undoRunsOut();
     const call = lane.submit.mock.calls[0]!;
     // `countedBefore`: the brief's call was counted, so a busy refusal says nothing about the quota.
-    expect(call[6]).toEqual({ questionLine: call[0], ownWords: [], digBriefRef: "c2lnbmVk.bGluZXM", countedBefore: true });
+    expect(call[6]).toEqual({ questionLine: call[0], ownWords: [], digBriefRef: "c2lnbmVk.bGluZXM", countedBefore: true,
+      beforeStartId: (lane.digBrief.mock.calls[0]![0] as { before_start_id: string }).before_start_id });
   });
 
   it("a card someone is digging: the brief's refusal is said at once, in the page's own sentence, and there is nothing to start", async () => {
@@ -813,7 +816,7 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     expect(how.querySelector(".foldH")!.textContent).toBe("How this works");
     expect(how.textContent).toContain("it stays private to you and the page is unchanged. If a later part of the update doesn't pass, the page keeps its older text and that part still counts in your quota.");
     // The brief of the whole path, as the owner's map asks it: the page names the path only.
-    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ reads_words_ref: true, public_ref: PUBLIC_REF, place: "path:p-fares" });
+    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ reads_words_ref: true, public_ref: PUBLIC_REF, place: "path:p-fares", before_start_id: expect.any(String) });
     // Opening the box puts focus on the brief's first line; Cancel gives it back to "Dig here".
     expect(document.activeElement).toBe(box.querySelector(".m4DigBriefStatus"));
     await click(box.querySelector<HTMLButtonElement>("[data-dig-brief-cancel]")!);
@@ -1018,7 +1021,7 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     const under = await openPlace(firstSub());
     await click(under.querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
     // The brief of the dig's own path names the dig it hangs under.
-    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ reads_words_ref: true, public_ref: PUBLIC_REF, dig_ref: PUBLIC_UPDATE_REF, place: "path:p-towns" });
+    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ reads_words_ref: true, public_ref: PUBLIC_REF, dig_ref: PUBLIC_UPDATE_REF, place: "path:p-towns", before_start_id: expect.any(String) });
     await write(under.querySelector<HTMLTextAreaElement>(VIEW)!, "Mine.");
     await click(under.querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
     await undoRunsOut();

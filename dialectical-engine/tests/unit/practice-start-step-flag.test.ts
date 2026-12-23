@@ -329,8 +329,9 @@ describe("Task 91b: the practice composes the step before Start as main.ts does 
   const flat = (source: string) => withoutComments(source).replace(/\s+/gu, " ");
 
   it("the same createStartStep and createStartCharges members, a per-process key, and the step and its key handed out", () => {
-    for (const anchor of ["const startStep = createStartStep({", "charges: createStartCharges({"]) {
-      expect([...objectAfter(PRACTICE_ASK, anchor)].sort(), anchor).toEqual([...objectAfter(API_MAIN, anchor)].sort());
+    // `making` gives a call that ends after its Start to a person's debate; the practice's debate is nobody's month.
+    for (const [anchor, siteOnly] of [["const startStep = createStartStep({", []], ["charges: createStartCharges({", ["making"]]] as const) {
+      expect([...objectAfter(PRACTICE_ASK, anchor), ...siteOnly].sort(), anchor).toEqual([...objectAfter(API_MAIN, anchor)].sort());
     }
     expect(flat(API_MAIN)).toContain("const startStepRoute = startStepRouteOf({ previewGate, writerPresent: preStartWriter });");
     expect(flat(PRACTICE_ASK)).toContain("const startStepRoute = startStepRouteOf({ previewGate, writerPresent: preStartWriter });");

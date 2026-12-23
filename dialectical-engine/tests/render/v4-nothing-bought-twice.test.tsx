@@ -7,6 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContractHttpError, warmCrisisCheck, type ContractClient } from "@debateai/contract";
 import { ownerScopeOf } from "../../apps/api/src/question-language/decider.js";
+import { startTryRefOfId } from "../../apps/api/src/start-step/signing.js";
 import { CLARIFY_WHEN, beforeStartServer, type AiKind, type BeforeStartServer } from "../support/before-start-server.js";
 
 /*
@@ -64,12 +65,15 @@ const LATER_MS = 11 * 60_000;
 
 /** The connections the page has open, to break them all at once while it stays. */
 const connections: AbortController[] = [];
+/** Which question each paid call was recorded for. */
+const charged: (string | undefined)[] = [];
 let server: BeforeStartServer;
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 
 async function open(finishesKept = true): Promise<void> {
-  server = await beforeStartServer({ finishesKept });
+  charged.length = 0;
+  server = await beforeStartServer({ finishesKept, money: { record: async (entry) => { charged.push(entry.tryRef); } } });
   const real = server.fetchAs(server.maria);
   const api = createContractClient("http://server.test/", ((input: unknown, init: RequestInit = {}) => {
     const mine = new AbortController();
@@ -206,6 +210,35 @@ async function copies(): Promise<readonly Readonly<{ id: string; revision: numbe
 }
 const pressed = (text: string): Element => [...host!.querySelectorAll("button")].find((one) => one.textContent?.trim() === text)!;
 const tried = (): string | undefined => (window.history.state as { v4ask?: { tried?: { id?: string } } } | null)?.v4ask?.tried?.id;
+
+const tryOf = (id: string): string => startTryRefOfId(server.key, { ownerScope: ownerScopeOf({ kind: "server", ownerRef: caller().ownerRef }), id });
+
+describe("which question the calls before Start were made for", () => {
+  it("each of them says it, over a reload, a server that forgot and a second Next; other words are another question", async () => {
+    await open();
+    server.hold("LIST");
+    server.hold("CLARIFY");
+    await mount();
+    await ask(A);
+    await until("the AIs to be asked", () => server.asked("LIST") === 5 && keptHere());
+    const question = tried()!;
+    await reload();
+    server.letGo("LIST");
+    server.letGo("CLARIFY");
+    await until("the paths", () => paths() === 5);
+    await until("the questions", () => says(CLARIFY_WHEN));
+    await quiet();
+    expect(charged).toEqual(Array.from({ length: 8 }, () => tryOf(question)));
+
+    await back();
+    await ask(B);
+    await until("the other question's paths", () => paths() === 5 && server.asked("CLARIFY") === 2);
+    await quiet();
+    const other = tried()!;
+    expect(other).not.toBe(question);
+    expect(charged.slice(8)).toEqual(Array.from({ length: 8 }, () => tryOf(other)));
+  });
+});
 
 describe("reload while the AIs are still writing", () => {
   it("in the middle of the lists: step 2 comes back, waits for the same AIs, and shows their paths and questions", async () => {

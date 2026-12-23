@@ -1259,6 +1259,7 @@ apps/ui/lib/v4/answerTeasers.ts
 apps/ui/lib/v4/askConfig.ts
 apps/ui/lib/v4/askHistory.ts
 apps/ui/lib/v4/askText.ts
+apps/ui/lib/v4/beforeStartId.ts
 apps/ui/lib/v4/callCounts.ts
 apps/ui/lib/v4/carryOn.ts
 apps/ui/lib/v4/changes.ts

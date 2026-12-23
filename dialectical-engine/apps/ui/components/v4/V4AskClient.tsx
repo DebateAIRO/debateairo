@@ -39,6 +39,7 @@ import type { AskRoom } from "@/lib/billing/room";
 import { catalogLocale, isLocale, type LocaleCode } from "@/lib/i18n/locales";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { currentReturnPath, signInHrefFor } from "@/lib/signInWayBack";
+import { questionIdOf } from "@/lib/v4/beforeStartId";
 import { askHistoryOf, loadPage, stepOneAddress, stepTwoAddress, withAskHistory } from "@/lib/v4/askHistory";
 import {
   answerCounts, answerSentenceOf, answersAcrossReadings, clarifyingQuestions, composeQuestion, FREE_GOAL_CHOICES_MAX, GOAL_ANSWERS_MAX,
@@ -851,7 +852,7 @@ function V4AskForm({
   // None had come when the person left: they are waited for while the server still has them, and otherwise the page shows none.
   const clarifySeed = restored !== null && clarifyLine === restored.readLine ? restored.clarify ?? (clarifyGoOn !== null ? undefined : NO_CLARIFY) : undefined;
   const clarify = useAskClarify({ active: step === "read" && clarifyLine !== null, question: clarifyLine ?? "", mayCall: consented, earlier,
-    joinOnly: clarifyGoOn === "JOIN",
+    joinOnly: clarifyGoOn === "JOIN", beforeStartId: questionIdOf(tried),
     ...(clarifySeed === undefined ? {} : { seed: clarifySeed }) });
   // Task 76d (r2-5): the site's country, first among the answers of the question that asks where, never ticked. It is named in the
   // site's language (the page knows no other for the question before its paths come).
@@ -936,7 +937,7 @@ function V4AskForm({
     room: startRoom,
     freePlan,
     // Task 76e: a restored step 2 opens as kept, and nothing is posted for it.
-    ...(restored === null ? {} : { kept: restored })
+    ...(restored === null ? {} : { kept: restored }), beforeStartId: questionIdOf(tried)
   });
   const plan = start.plan;
   // Finding 22 (design C): the paths Start would send, and their typical line from the read of the depth pressed (kept per query, so a
@@ -1425,6 +1426,9 @@ function V4AskForm({
       if (start.phase !== "OFF" && start.phase !== "IDLE" && (sending.press !== "quick" || sending.basis === readLine)) {
         handOver = { ...(handOver ?? { questionLine: sending.line, ownWords: [] }), readingRan: true };
       }
+      // Which question it is: what was asked for it before Start is given to the debate. Step 1's press of other words starts another one.
+      const question = sending.press !== "quick" || sending.basis === readLine ? questionIdOf(triedRef.current) : undefined;
+      if (question !== undefined) handOver = { ...(handOver ?? { questionLine: sending.line, ownWords: [] }), beforeStartId: question };
       const outcome = await ask.submit(handOver?.questionLine ?? sending.line, sending.mode, "ask", null, sending.purposeLines, undefined, handOver);
       if (settleOutcome(outcome, sending, handOver, shownPendingPaths.current ?? [])) return; // the map stays until the map page takes over
     } catch {

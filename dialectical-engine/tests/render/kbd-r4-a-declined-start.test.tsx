@@ -556,7 +556,7 @@ describe("step 1's \"Just answer it\" after the reading step", () => {
     await nextWith(Q);
     await browserBack();
     await justAnswer();
-    expect(lane(), "what is sent is a plain step-1 ask").toBeUndefined();
+    expect(lane(), "what is sent is a plain step-1 ask, with the id its first calls were made under").toEqual({ beforeStartId: expect.any(String) });
     if (kind === "busy") expect(refusals()).toEqual(after.busy);
     else expect(noticeText()).toBe(after.held);
   });

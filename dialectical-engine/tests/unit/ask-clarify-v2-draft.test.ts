@@ -239,7 +239,7 @@ describe("POST /v1/asks/clarify with `earlier` (read-f1)", () => {
     const { api, seen } = apiOver();
     expect((await post(api, { question_line: QUESTION, earlier: EARLIER })).statusCode).toBe(200);
     expect((await post(api, { question_line: QUESTION })).statusCode).toBe(200);
-    expect(seen).toEqual([[IDENTITY.authenticated.ownerRef, QUESTION, null, EARLIER], [IDENTITY.authenticated.ownerRef, QUESTION, null, null]]);
+    expect(seen).toEqual([[IDENTITY.authenticated.ownerRef, QUESTION, null, EARLIER, undefined], [IDENTITY.authenticated.ownerRef, QUESTION, null, null, undefined]]);
     await api.close();
   });
 
