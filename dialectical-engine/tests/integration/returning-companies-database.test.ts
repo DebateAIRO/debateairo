@@ -113,6 +113,8 @@ describe("noticing a returned company, as the runner composes and calls it", () 
     await until("the look's five rows", async () => await probeRows() === before.tables["core.provider_probe"]! + 5);
     await until("the calls counted out", () => modelCalls.count() === 0);
     expect(probed(gates)).toEqual([GLM, MIMO, QWEN, HAIKU].map((model) => `PROBE ${model}`).sort());
+    // Each is named once its gate's answer is new enough, which is a moment after its row.
+    await until("three back", () => watch.reachableNow().length >= 3);
     // In the line-up's order; the busy one is not named.
     expect(watch.reachableNow().map((ai) => ai.model)).toEqual([GLM, QWEN, HAIKU]);
     expect(await everyTable()).toEqual({ ...before.tables, "core.provider_probe": before.tables["core.provider_probe"]! + 5 });
