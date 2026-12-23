@@ -7,7 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { V4TickedPaths } from "../../apps/ui/components/v4/V4TickedPaths.js";
-import { pathPlanFromMenu, pathPlanReduce, pathPlanRows, type PathPlan, type PathPlanAction } from "../../apps/ui/lib/v4/pathPlan.js";
+import { pathPlanFromMenu, pathPlanMembersKey, pathPlanReduce, pathPlanRows, type PathPlan, type PathPlanAction } from "../../apps/ui/lib/v4/pathPlan.js";
 import { NUCLEAR_MENU } from "../support/v4-start-menu.js";
 
 /*
@@ -28,13 +28,13 @@ const WRITES = "The joined path is written when you start. That counts on your q
 
 let root: Root | null = null;
 let host: HTMLDivElement;
-async function show(plan: PathPlan, max = 7, locale: "en" | "ro" = "en"): Promise<void> {
+async function show(plan: PathPlan, max = 7, locale: "en" | "ro" = "en", asked: ReadonlySet<string> = new Set()): Promise<void> {
   if (root === null) {
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
   }
-  await act(async () => root!.render(<V4TickedPaths plan={plan} max={max} catalog={catalogOf(locale)} locale={locale} />));
+  await act(async () => root!.render(<V4TickedPaths plan={plan} max={max} asked={asked} catalog={catalogOf(locale)} locale={locale} />));
 }
 afterEach(async () => {
   await act(async () => root?.unmount());
@@ -75,6 +75,16 @@ describe("the ticked list, said in the bar", () => {
     await show(third);
     expect(note()).toBe(WRITES);
     await show(reduced(WRITTEN, { type: "SET_JOINED_WORDS", key: linkedKey(WRITTEN), title: "Mine", question: "My words?" }, { type: "LINK", key: "kp03", withKey: linkedKey(WRITTEN) }));
+    expect(note()).toBe("");
+  });
+
+  it("nothing is said of a joined path whose words are here already, or on their way: Start asks for none of them", async () => {
+    const two = reduced(ONE_LINK, { type: "LINK", key: "kp03", withKey: "kp04" });
+    const linked = two.paths.filter((path) => path.linked !== undefined).map(pathPlanMembersKey);
+    expect(linked).toHaveLength(2);
+    await show(two, 7, "en", new Set([linked[0]!]));
+    expect(note()).toBe(WRITES);
+    await show(two, 7, "en", new Set(linked));
     expect(note()).toBe("");
   });
 

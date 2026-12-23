@@ -5,7 +5,7 @@ import { I } from "@/components/ui/kit";
 import { focusIsLost } from "@/lib/focusGuard";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import {
-  PATH_PLAN_LIMITS, pathPlanCanLink, pathPlanHasWords, pathPlanOverlaps, pathPlanReduce, pathPlanRows, type PathLinkAction, type PathPlan, type PathPlanRefusal, type PathPlanRow
+  PATH_PLAN_LIMITS, pathPlanCanLink, pathPlanHasWords, pathPlanMembersKey, pathPlanOverlaps, pathPlanReduce, pathPlanRows, type PathLinkAction, type PathPlan, type PathPlanRefusal, type PathPlanRow
 } from "@/lib/v4/pathPlan";
 import { useBrowserLayoutEffect } from "@/lib/v4/useBrowserLayoutEffect";
 import { V4JoinedText } from "./V4JoinedText";
@@ -39,6 +39,8 @@ export type V4PathPickerProps = Readonly<{
   onLinking(key: string | null): void;
   /** Start found a joined path without words (pathPlanEmptyJoined): the box is shown and takes the focus. A new object asks again. */
   empty?: Readonly<{ key: string; field: "TITLE" | "QUESTION" }> | null;
+  /** The linked paths an AI's words are here for, or on their way (pathPlanMembersKey): their button names no cost. */
+  asked?: ReadonlySet<string>;
   /** Asked with the words of an own path before it is added; true: the page has taken over (its help screen), and nothing is added. */
   stopOwn?(text: string): boolean | Promise<boolean>;
 }>;
@@ -245,8 +247,9 @@ export function V4PathPicker(props: V4PathPickerProps) {
     })();
     if (target === null) return;
     target.focus({ preventScroll: true });
-    // A partner, or the joined words, may be past the window's edge: only as far as it takes to see it (the page's bar is kept clear by its scroll padding).
-    if (focus.part !== "BOX" && focus.part !== "BESIDE") target.scrollIntoView?.({ block: "nearest", behavior: lessMotion() ? "auto" : "smooth" });
+    // It may be past the window's edge: a partner, the joined words, or the row's button when the person had moved on before they gave the
+    // linking up. Only as far as it takes to see it (the page's bar is kept clear by its scroll padding); a row that was pressed stays put.
+    if (focus.part !== "BOX" && (focus.part !== "BESIDE" || before.current === null)) target.scrollIntoView?.({ block: "nearest", behavior: lessMotion() ? "auto" : "smooth" });
   }
 
   // Linking ended from outside the list (Cancel in the page's bar): the focus that button held comes back to the row.
@@ -344,7 +347,7 @@ export function V4PathPicker(props: V4PathPickerProps) {
               note={noteNow?.key === row.key ? noteNow.text : null} catalog={catalog} locale={locale} acts={acts}
               joined={(
                 <V4JoinedText
-                  pathKey={row.key} words={row.words} count={row.from.length} catalog={catalog} locale={locale} inert={linking !== null}
+                  pathKey={row.key} words={row.words} count={row.from.length} counts={props.asked?.has(pathPlanMembersKey(row.path)) !== true} catalog={catalog} locale={locale} inert={linking !== null}
                   empty={empty?.key === row.key ? empty.field : null} act={(action) => onJoined(action as PathLinkAction & Readonly<{ key: string }>)}
                 />
               )}

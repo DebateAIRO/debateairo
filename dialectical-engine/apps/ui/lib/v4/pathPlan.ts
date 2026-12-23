@@ -1464,6 +1464,17 @@ export function pathPlanToWrite(plan: PathPlan): readonly PlanPath[] {
   return plan.paths.map(adopted).filter((path) => path.linked !== undefined && path.wording === "FALLBACK");
 }
 
+/** What an AI is asked with, and its words are known by, for a linked path. */
+export const pathPlanMembersKey = (path: PlanPath): string => combineMembersKey(pathPlanCombineMembers(path));
+
+/**
+ * Of those, the ones asking for would count: not the ones whose words are here already, or on their way (`asked`, by
+ * pathPlanMembersKey), as after an Undo of the asking.
+ */
+export function pathPlanToAsk(plan: PathPlan, asked: ReadonlySet<string>): readonly PlanPath[] {
+  return pathPlanToWrite(plan).filter((path) => !asked.has(pathPlanMembersKey(path)));
+}
+
 /** The first joined path the person left without a title or a question: Start waits for words there. */
 export function pathPlanEmptyJoined(plan: PathPlan): Readonly<{ key: string; field: "TITLE" | "QUESTION" }> | null {
   for (const path of plan.paths.map(adopted)) {

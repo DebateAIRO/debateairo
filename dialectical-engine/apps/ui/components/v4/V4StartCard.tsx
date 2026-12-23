@@ -479,6 +479,7 @@ export function V4StartCard(props: V4StartCardProps) {
             linking={props.linking}
             onLinking={props.onLinking}
             empty={props.empty}
+            asked={start.asked}
             stopOwn={props.offerIfCrisis}
           />
           {undoCount > 0 ? (

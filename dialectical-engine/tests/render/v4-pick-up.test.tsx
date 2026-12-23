@@ -127,7 +127,7 @@ vi.mock("@/lib/api", async () => {
 
 import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
 import {
-  combineMembersKey, pathPlanCombineMembers, pathPlanFromMenu, pathPlanReduce, pathPlanToStartPaths, type PathPlan, type PathPlanAction
+  combineMembersKey, pathPlanCombineMembers, pathPlanFromMenu, pathPlanMembersKey, pathPlanReduce, pathPlanToStartPaths, type PathPlan, type PathPlanAction
 } from "../../apps/ui/lib/v4/pathPlan.js";
 import { boxOf, boxPlace } from "../../apps/ui/lib/v4/questionBox.js";
 import { savedDocOf } from "../../apps/ui/lib/v4/savedQuestion.js";
@@ -436,6 +436,17 @@ describe("Pick up: no AI call (owner card 'Where shown'; read-f23)", () => {
     expect(pathCount()).toBe(writing.paths.length);
     expect(document.querySelectorAll('[data-pick-act="write"]')).toHaveLength(1);
     expect(host!.textContent).not.toContain(CATALOG["v4.pick.failed"]);
+    await settle();
+    expect(server.combines).toEqual([]);
+  });
+
+  it("a path still being written when the person left, whose words are kept: they are there, with nothing to ask", async () => {
+    const writing = writingPlan();
+    const members = pathPlanMembersKey(writing.paths.find((path) => path.wording === "WRITING")!);
+    keep(keptOf(writing, { written: [{ members, title: "Hard weeks, two ways", question: "How would Romania get through them?", combineRef: "cmb2.sig" }] }));
+    await pickedUp();
+    expect(joinedTitles()).toEqual(["Hard weeks, two ways"]);
+    expect(document.querySelectorAll('[data-pick-act="write"]')).toHaveLength(0);
     await settle();
     expect(server.combines).toEqual([]);
   });

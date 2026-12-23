@@ -34,6 +34,7 @@ import {
   pathPlanCombineMembers,
   pathPlanFromMenu,
   pathPlanFromMenuForPurpose,
+  pathPlanMembersKey,
   pathPlanOwnWords,
   pathPlanReduce,
   pathPlanToStartPaths,
@@ -153,6 +154,8 @@ export type V4StartCardState = Readonly<{
    * since, which neither the plan nor its Undo steps hold (Task 76f saves them, so Undo and combine again stays free after Pick up).
    */
   written: readonly V4StartWritten[];
+  /** The linked paths an AI's words are here for, or on their way, by pathPlanMembersKey: asking for them again counts nothing. */
+  asked: ReadonlySet<string>;
   /** Whether the card waits for a reading this page only hears (it came back and asked nothing itself): the person's own Next then asks. */
   onlyHears?(): boolean;
 }>;
@@ -219,6 +222,8 @@ type Reading = Readonly<{
   carried: readonly SignedStartList[];
   /** Task 76m: the run's `written` as it stands, for the card's state (every change to it goes through `commit`). */
   written: readonly V4StartWritten[];
+  /** The linked paths an AI is being asked to write now, by their members. */
+  asking: readonly string[];
 }>;
 type Timer = ReturnType<typeof setTimeout>;
 /** The AI's words for a set of viewpoints put together, with its combine reference (Task 71). */
@@ -251,13 +256,15 @@ const WAITING: ReadonlySet<ReadingPhase> = new Set(["CHECKING", "READING", "MERG
 /** The phases in which a list may still land (a language offer goes back to the check when answered). */
 const MAY_STILL_LAND: ReadonlySet<ReadingPhase> = new Set(["CHECKING", "LANGUAGE_CHOICE", "READING", "MERGING"]);
 const NO_WRITTEN: readonly V4StartWritten[] = Object.freeze([]);
+const NO_ASKING: readonly string[] = Object.freeze([]);
+const NONE_ASKED: ReadonlySet<string> = new Set();
 
 function freshReading(line: string, choiceMade: boolean, level: ReadingLevel): Reading {
   return {
     line, phase: "CHECKING", progress: null, checkRef: null, checkedLine: null, originalLine: null, rewrite: null, choiceMade,
     languageOffer: null, refusal: null, lists: [], late: [], merging: false, menu: null, plan: null, wantedWidth: null, landedKeys: [],
     noneReason: null,
-    noneLine: null, justLanded: false, level, language: null, seats: null, leftEarly: false, choice: undefined, carried: NO_LISTS, written: NO_WRITTEN
+    noneLine: null, justLanded: false, level, language: null, seats: null, leftEarly: false, choice: undefined, carried: NO_LISTS, written: NO_WRITTEN, asking: NO_ASKING
   };
 }
 
@@ -269,17 +276,21 @@ function writtenOf(written: ReadonlyMap<string, Written>): readonly V4StartWritt
 /**
  * Task 76e (saved-questions spec §3.5): the kept plan as it opens. A path still being written takes the person's own words again, or
  * the joined ones (no call: writing it again is the person's choice, or Start's, and is counted), with no failure told, as it was
- * only stopped; and nothing stays picked. Neither is an Undo step.
+ * only stopped; and nothing stays picked. One whose words are in the kept step 2 (`written`) has them at once. Neither is an Undo step.
  */
-function settledPlan(plan: PathPlan): PathPlan {
-  const writing = [...plan.paths, ...plan.more].filter((path) => path.wording === "WRITING").map((path) => path.key);
-  const answered = writing.reduce((held, key) => pathPlanReduce(held, { type: "COMBINE_FAILED", key, quiet: true }).plan, plan);
+function settledPlan(plan: PathPlan, written: ReadonlyMap<string, Written>): PathPlan {
+  const writing = [...plan.paths, ...plan.more].filter((path) => path.wording === "WRITING");
+  const answered = writing.reduce((held, path) => {
+    const words = written.get(pathPlanMembersKey(path));
+    return pathPlanReduce(held, words === undefined ? { type: "COMBINE_FAILED", key: path.key, quiet: true }
+      : { type: "COMBINE_WRITTEN", key: path.key, ...words }).plan;
+  }, plan);
   return pathPlanReduce(answered, { type: "CLEAR_SELECTION" }).plan;
 }
 
 /** The kept plan with whatever its menu brings that it has not shown: the server may have finished a late list after the page had gone. */
 function planOfKept(kept: V4StartKept): PathPlan {
-  const plan = settledPlan(kept.plan);
+  const plan = settledPlan(kept.plan, keptWritten(kept));
   if (kept.menu === null) return plan;
   try {
     return pathPlanWithRevision(plan, kept.menu.menu);
@@ -318,7 +329,7 @@ function keptReading(kept: V4StartKept, line: string, level: ReadingLevel, writt
     noneReason: ready || kept.end === "LEFT_EARLY" ? null : reason,
     noneLine: ready ? null : kept.end === "LEFT_EARLY" || reason === null ? "PASSING" : noneLineOf(reason),
     justLanded: false, level, language: null, seats: null, leftEarly: !ready && kept.end === "LEFT_EARLY",
-    choice: kept.choice, carried: NO_LISTS, written
+    choice: kept.choice, carried: NO_LISTS, written, asking: NO_ASKING
   };
 }
 
@@ -349,7 +360,7 @@ function keptWritten(kept: V4StartKept): ReadonlyMap<string, Written> {
       const inDate = ai !== null && path.linked!.from.length === ai.paths.length && path.linked!.from.every((one) => ai.paths.includes(one.key));
       const words = path.wording === "COMBINED" && path.combineRef !== null ? { title: path.title, question: path.question, combineRef: path.combineRef }
         : inDate ? { title: ai.title, question: ai.question, combineRef: ai.combineRef } : null;
-      if (words !== null) written.set(combineMembersKey(pathPlanCombineMembers(path)), words);
+      if (words !== null) written.set(pathPlanMembersKey(path), words);
     }
   }
   return written;
@@ -395,7 +406,7 @@ function clearWait(run: Run, timer: Timer): void {
 /** The path being written with this key, on the list or in more, when it still holds the members its call was asked for. */
 function writingWith(plan: PathPlan, key: string, members: string): boolean {
   const path = [...plan.paths, ...plan.more].find((one) => one.key === key && one.wording === "WRITING");
-  return path !== undefined && combineMembersKey(pathPlanCombineMembers(path)) === members;
+  return path !== undefined && pathPlanMembersKey(path) === members;
 }
 
 /** The server's reason as the card's one line: not offered here, the quota used up, too slow, or a passing fault. */
@@ -470,7 +481,7 @@ function sentWidthOf(plan: PathPlan, room: StartStepRoom | null, freePlan: boole
 
 /** The keys of the linked paths Start would ask an AI to write, by the paths they are made of. */
 function toWriteBy(plan: PathPlan): ReadonlyMap<string, string> {
-  return new Map(pathPlanToWrite(plan).map((path) => [combineMembersKey(pathPlanCombineMembers(path)), path.key]));
+  return new Map(pathPlanToWrite(plan).map((path) => [pathPlanMembersKey(path), path.key]));
 }
 
 /** A change's plan, with the AI's words this reading already has for paths the change has just linked: nothing is asked again. */
@@ -931,6 +942,11 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
   const noneLine = own?.phase === "NONE" ? own.noneLine : null;
   const startReady = startReadyOf(phase, noneLine, online, narrowedTo);
 
+  const written = own?.written ?? NO_WRITTEN;
+  const askingNow = own?.asking ?? NO_ASKING;
+  const asked = useMemo(() => written.length + askingNow.length === 0 ? NONE_ASKED
+    : new Set([...written.map((one) => one.members), ...askingNow]), [written, askingNow]);
+
   // Task 69: a change of the share while the plan is on screen shows its grey change for 2 s (the landing itself is no change).
   const [shareDelta, setShareDelta] = useState<number | null>(null);
   const lastShare = useRef<Readonly<{ planned: boolean; percent: number | null }>>({ planned: false, percent: null });
@@ -969,12 +985,14 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
    * A path left with no call (an Undo back to a writing that failed since) is not being written any more: it says so at once.
    */
   const combine = useCallback((run: Run, may: boolean): void => {
+    const asking = (of: Run): void => commit(of, (now) => ({ ...now, asking: [...of.combining.values()].map((one) => one.members) }));
     const current = readingRef.current;
     if (current === null || runRef.current !== run || current.plan === null) return;
     /** One combine call for one path being written. */
     const ask = (key: string, members: readonly StartCombineMember[], membersKey: string, context: StartCombineRequest["context"]): void => {
       const call = callOf(run);
       run.combining.set(key, { members: membersKey, call });
+      asking(run);
       let done = false;
       const settle = (answer: StartCombineResponse | null): void => {
         if (done) return;
@@ -982,6 +1000,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
         clearWait(run, wait);
         if (run.combining.get(key)?.call === call) run.combining.delete(key);
         if (runRef.current !== run) return;
+        asking(run);
         if (answer !== null && answer.source === "AI") {
           run.written.set(membersKey, { title: answer.title, question: answer.question, combineRef: answer.combine_ref });
           // Task 76m: the card's state holds them too (saved even when the path was undone before they came).
@@ -1240,6 +1259,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     // Task 71: what the page's leave rule reads (Task 76c); the hook itself adds no beforeunload listener.
     shaped: plan !== null && (pathPlanChanged(plan) || plan.paths.some(isPersonPath)),
     reading: signed,
-    written: own?.written ?? NO_WRITTEN
+    written,
+    asked
   };
 }

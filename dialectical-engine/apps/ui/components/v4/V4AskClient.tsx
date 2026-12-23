@@ -2825,7 +2825,7 @@ function V4AskForm({
             onMode={setMode}
             pathCount={startRoom === null ? null : plan?.paths.length ?? start.width}
             ticked={!listShown || startRoom === null ? null
-              : <V4TickedPaths plan={plan} max={startPathsMax(startRoom.widths, freePlan)} catalog={catalog} locale={locale} />}
+              : <V4TickedPaths plan={plan} max={startPathsMax(startRoom.widths, freePlan)} asked={start.asked} catalog={catalog} locale={locale} />}
             sharePercent={noneTicked ? null : start.sharePercent}
             shareDelta={noneTicked ? null : start.shareDelta}
             typicalLine={noneTicked ? null : stepTwoTypical}

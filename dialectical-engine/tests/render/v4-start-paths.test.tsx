@@ -405,6 +405,44 @@ describe("tick and link: who asks an AI, and what the bar says before the press"
     expect(sentPaths()[0]).toMatchObject({ title: WORDS.title, combine_ref: "cmb.sig" });
   });
 
+  it("asked, then undone before the words come: neither the bar nor the box says that it counts, and Start asks nothing more", async () => {
+    await toStepTwo();
+    await toReady();
+    await link("kp01", "kp02");
+    const COST = CATALOG["v4.pick.writeCost"]!;
+    const box = (): string => linkedGroup("kp01").textContent ?? "";
+    expect(box()).toContain(COST);
+    await click(groupButton("kp01", "write"));
+    await click(host!.querySelector(".a4StartTools .a4StartUndo")!);
+    // On their way.
+    expect(groupButton("kp01", "write")).toBeDefined();
+    expect(said()).not.toContain("quota");
+    expect(box()).not.toContain(COST);
+    await act(async () => { server.combines[0]!.answer(WORDS); });
+    await settle();
+    // Here: Undo stands, and the button gives them at once.
+    expect(groupButton("kp01", "write")).toBeDefined();
+    expect(said()).toContain("You will investigate 4 paths:");
+    expect(said()).not.toContain("quota");
+    expect(box()).not.toContain(COST);
+    await press(startButton());
+    expect(server.combines).toHaveLength(1);
+    expect(sentPaths()[0]).toMatchObject({ title: WORDS.title, combine_ref: "cmb.sig" });
+  });
+
+  it("asked, then undone, and no words come: it is said again that Start asks an AI, and that it counts", async () => {
+    await toStepTwo();
+    await toReady();
+    await link("kp01", "kp02");
+    await click(groupButton("kp01", "write"));
+    await click(host!.querySelector(".a4StartTools .a4StartUndo")!);
+    expect(said()).not.toContain("quota");
+    await act(async () => { server.combines[0]!.answer({ source: "NONE", reason: "UNREADABLE" }); });
+    await settle();
+    expect(said()).toContain("The joined path is written when you start. That counts on your quota.");
+    expect(linkedGroup("kp01").textContent).toContain(CATALOG["v4.pick.writeCost"]);
+  });
+
   it("words the person changed are sent as they are, also after one more path was linked to them; no AI is asked", async () => {
     await toStepTwo();
     await toReady();

@@ -7,7 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { V4PathLinkPrompt, V4PathPicker } from "../../apps/ui/components/v4/V4PathPicker.js";
-import { pathPlanEmptyJoined, pathPlanFromMenu, pathPlanFromPicks, pathPlanReduce, pathPlanRows, type PathPlan, type PathPlanAction } from "../../apps/ui/lib/v4/pathPlan.js";
+import { pathPlanEmptyJoined, pathPlanFromMenu, pathPlanFromPicks, pathPlanMembersKey, pathPlanReduce, pathPlanRows, type PathPlan, type PathPlanAction } from "../../apps/ui/lib/v4/pathPlan.js";
 import { NUCLEAR_MENU } from "../support/v4-start-menu.js";
 
 /*
@@ -26,7 +26,7 @@ const AI = { title: "Hard weeks and using less", question: "How would Romania ge
 let root: Root | null = null;
 let page: { plan: PathPlan; act(action: PathPlanAction): void; checkStart(): void; actions: PathPlanAction[] };
 
-function Page({ start, max, place, locale }: Readonly<{ start: PathPlan; max: number; place: "QUESTION" | "DIG"; locale: "en" | "ro" }>) {
+function Page({ start, max, place, locale, asked }: Readonly<{ start: PathPlan; max: number; place: "QUESTION" | "DIG"; locale: "en" | "ro"; asked?: ReadonlySet<string> }>) {
   const [plan, setPlan] = useState(start);
   const [linking, setLinking] = useState<string | null>(null);
   const [empty, setEmpty] = useState<ReturnType<typeof pathPlanEmptyJoined>>(null);
@@ -42,19 +42,19 @@ function Page({ start, max, place, locale }: Readonly<{ start: PathPlan; max: nu
   page.checkStart = () => setEmpty(pathPlanEmptyJoined(page.plan));
   return (
     <>
-      <V4PathPicker plan={plan} catalog={catalog} locale={locale} max={max} place={place} dispatch={dispatch} linking={linking} onLinking={setLinking} empty={empty} />
+      <V4PathPicker plan={plan} catalog={catalog} locale={locale} max={max} place={place} dispatch={dispatch} linking={linking} onLinking={setLinking} empty={empty} {...(asked === undefined ? {} : { asked })} />
       <div id="bar"><V4PathLinkPrompt plan={plan} linking={linking} catalog={catalog} onCancel={() => setLinking(null)} /></div>
     </>
   );
 }
 
-async function show(over: Partial<{ start: PathPlan; max: number; place: "QUESTION" | "DIG"; locale: "en" | "ro" }> = {}): Promise<void> {
+async function show(over: Partial<{ start: PathPlan; max: number; place: "QUESTION" | "DIG"; locale: "en" | "ro"; asked: ReadonlySet<string> }> = {}): Promise<void> {
   const start = over.start ?? pathPlanFromMenu(NUCLEAR_MENU, 5, false);
   page = { plan: start, act: () => undefined, checkStart: () => undefined, actions: [] };
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => root!.render(<Page start={start} max={over.max ?? 5} place={over.place ?? "QUESTION"} locale={over.locale ?? "en"} />));
+  await act(async () => root!.render(<Page start={start} max={over.max ?? 5} place={over.place ?? "QUESTION"} locale={over.locale ?? "en"} {...(over.asked === undefined ? {} : { asked: over.asked })} />));
 }
 
 afterEach(async () => {
@@ -224,6 +224,34 @@ describe("two paths that ask the very same", () => {
   });
 });
 
+describe("the cost beside the button", () => {
+  const linked = (plan: PathPlan): PathPlan["paths"][number] => plan.paths.find((path) => path.linked !== undefined)!;
+  const reduced = (plan: PathPlan, ...actions: PathPlanAction[]): PathPlan => actions.reduce((held, action) => pathPlanReduce(held, action).plan, plan);
+  const again = async (start: PathPlan, asked: boolean): Promise<string> => {
+    await act(async () => root?.unmount());
+    document.body.replaceChildren();
+    await show({ max: 7, start, ...(asked ? { asked: new Set([pathPlanMembersKey(linked(start))]) } : {}) });
+    return document.querySelector("[data-pick-join]")!.textContent!;
+  };
+
+  it("is said while an AI would be asked, and not where its words are here already, or on their way", async () => {
+    const one = reduced(pathPlanFromMenu(NUCLEAR_MENU, 5, false), { type: "LINK", key: "kp01", withKey: "kp02" });
+    const writing = reduced(one, { type: "WRITE_JOINED", key: linked(one).key });
+    const failed = reduced(writing, { type: "COMBINE_FAILED", key: linked(writing).key });
+    const written = reduced(writing, { type: "COMBINE_WRITTEN", key: linked(writing).key, ...AI });
+    const third = reduced(written, { type: "LINK", key: "kp03", withKey: linked(written).key });
+    const mine = reduced(written, { type: "SET_JOINED_WORDS", key: linked(written).key, title: "Mine", question: "My words?" });
+    const mineThird = reduced(mine, { type: "LINK", key: "kp03", withKey: linked(mine).key });
+    for (const [name, plan, line] of [["not written", one, "v4.pick.writeCost"], ["failed", failed, "v4.pick.counts"], ["the AI's, out of date", third, "v4.pick.counts"],
+      ["the person's, out of date", mineThird, "v4.pick.againReplaces"]] as const) {
+      expect(await again(plan, false), name).toContain(EN[line]);
+      const text = await again(plan, true);
+      expect(text, name).not.toContain("quota");
+      expect(document.querySelector('[data-pick-act="write"],[data-pick-act="again"]'), name).not.toBeNull();
+    }
+  });
+});
+
 describe("linking", () => {
   it("Link makes every other row one target, the overlapping one first; the rest of the list waits; the bar says what to press", async () => {
     await show();
@@ -250,6 +278,31 @@ describe("linking", () => {
     await act(async () => { const cancel = document.querySelector<HTMLElement>("#bar button")!; cancel.focus(); cancel.click(); });
     expect(focusName()).toBe(link);
     expect(page.actions).toEqual([]);
+  });
+
+  it("given up from far down the list, the row's Link is brought back into sight with the focus; a row that was pressed is not moved", async () => {
+    const shown: Element[] = [];
+    Element.prototype.scrollIntoView = function scrollIntoView(this: Element, how?: boolean | ScrollIntoViewOptions) {
+      expect(how).toMatchObject({ block: "nearest" });
+      shown.push(this);
+    };
+    try {
+      await show();
+      const link = named("button", `Link “${WINTER}” with another path`);
+      await press(link);
+      [...document.querySelectorAll<HTMLElement>("[data-pick-target]")].at(-1)!.focus();
+      shown.length = 0;
+      await key("Escape");
+      expect(focusName()).toBe(`Link “${WINTER}” with another path`);
+      expect(shown).toEqual([document.activeElement]);
+      await linkThem();
+      await press(document.querySelector<HTMLElement>('[data-pick-act="apart"]')!);
+      shown.length = 0;
+      await tick(LESS);
+      expect(shown).toEqual([]);
+    } finally {
+      Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    }
   });
 
   it("the two become one linked path, which takes the focus under a name that says so; nothing is asked of an AI", async () => {

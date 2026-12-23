@@ -2,7 +2,7 @@
 
 import { Fragment, type ReactNode } from "react";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
-import { pathPlanRows, pathPlanToWrite, type PathPlan, type PathPlanRow, type PlanPath } from "@/lib/v4/pathPlan";
+import { pathPlanRows, pathPlanToAsk, type PathPlan, type PathPlanRow, type PlanPath } from "@/lib/v4/pathPlan";
 import { aiMark } from "./V4PathRow";
 
 /*
@@ -37,15 +37,17 @@ export type V4TickedPathsProps = Readonly<{
   plan: PathPlan;
   /** The most paths the person's plan allows. */
   max: number;
+  /** The linked paths an AI's words are here for, or on their way: Start asks for none of them. */
+  asked: ReadonlySet<string>;
   catalog: MessageCatalog;
   locale: string;
 }>;
 
-export function V4TickedPaths({ plan, max, catalog, locale }: V4TickedPathsProps) {
+export function V4TickedPaths({ plan, max, asked, catalog, locale }: V4TickedPathsProps) {
   const rows = pathPlanRows(plan).filter((row) => row.n !== null);
   const count = rows.length;
   const over = count - max;
-  const toWrite = pathPlanToWrite(plan).length;
+  const toWrite = pathPlanToAsk(plan, asked).length;
   const room = over > 0 ? tPlural(catalog, "v4.start.ticked.over", over, locale)
     : over === 0 ? t(catalog, "v4.start.ticked.full", { count: max }) : tPlural(catalog, "v4.start.ticked.room", -over, locale);
   const line = count === 0 ? t(catalog, "v4.start.ticked.none")
