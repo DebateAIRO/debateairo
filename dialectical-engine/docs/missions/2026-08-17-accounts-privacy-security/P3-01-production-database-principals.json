@@ -4707,6 +4707,14 @@
         "EXECUTE ON FUNCTION identity.read_before_start_given_back(uuid,uuid,uuid,timestamptz,timestamptz,boolean)",
         "EXECUTE ON FUNCTION identity.read_run_quota_used_v2(uuid,uuid)"
       ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0279_waiting_run_handover.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.start_waiting_run_in_release(uuid,timestamptz,text,bigint)",
+        "EXECUTE ON FUNCTION identity.read_waiting_dig(uuid)"
+      ]
     }
   ],
   "privilegeRevocations": [
