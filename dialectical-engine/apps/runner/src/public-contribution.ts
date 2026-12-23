@@ -972,16 +972,22 @@ export async function openAttemptsAfterRelease(settings: PublicTreeRunnerSetting
   return opened;
 }
 
+/** The most open attempts the database lists in one read (0196's read_open_climb_attempts). */
+const OPEN_CLIMBS_READ = 500;
+
 /**
  * A CLIMB attempt still open: the climb walked again from the dig's own row (levels already written are walked free; the one that failed
  * gets a turn of this attempt at the end of its line; the main answer a version of its own), then the attempt's end is marked: FAILED
  * when a newest level or this attempt's main-answer version ended FAILED, FINISHED otherwise. Left: the next pass goes on. Never rejects.
+ * `limit`: how many a pass works on. One that waits for its hidden page takes no place, so those never hold up the others.
  */
 export async function advanceClimbAttempts(settings: PublicTreeRunnerSettings, limit = 20): Promise<number> {
   const attempts = new PostgresDigAttemptRunnerRepository(settings.pool);
   let ended = 0;
+  let worked = 0;
   try {
-    for (const open of await attempts.readOpenClimbs(limit)) {
+    for (const open of await attempts.readOpenClimbs(OPEN_CLIMBS_READ)) {
+      if (worked >= limit) break;
       const release = settings.inFlight === undefined ? () => undefined : settings.inFlight.begin(open.dig_run_id);
       if (release === null) continue;
       try {
@@ -989,6 +995,7 @@ export async function advanceClimbAttempts(settings: PublicTreeRunnerSettings, l
         if (contribution === null || await onAPrivateCopy(settings, open.dig_run_id)) continue;
         // While staff hold the page its lines cannot be read, so the attempt waits: ended now, a level it took its turn on would hold that path for good.
         if (await new PostgresPublicReviewRepository(settings.pool).isHeld(contribution.publication_ref)) continue;
+        worked += 1;
         const outcome = await climbFromOwn(settings, open.dig_run_id, contribution, BARE_STEP);
         if (outcome === "LEFT") continue;
         const failed = await climbEndedFailed(settings, open.dig_run_id, contribution);

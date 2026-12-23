@@ -38,7 +38,7 @@ import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL, composePathRewri
 import { openPublicMaterial } from "../../apps/runner/src/path-rewrite-sources.js";
 import { runDigPathRewrite } from "../../apps/runner/src/path-rewrite.js";
 import { mainAnswerUpdateIdOf } from "../../apps/runner/src/path-climb.js";
-import { sweepPublicTree } from "../../apps/runner/src/public-contribution.js";
+import { advanceClimbAttempts, sweepPublicTree } from "../../apps/runner/src/public-contribution.js";
 import { publicTreePortsOf } from "../../apps/runner/src/public-tree-sources.js";
 import { branchFixture, branchesFixture, outcomeFixture } from "../support/branchesFixture.js";
 import { DIG_NODES, SATISFIED, digSnapshot, fieldsOf, fittingRewrite, isChecker } from "../support/path-rewrite-world.js";
@@ -749,6 +749,24 @@ describe("a later attempt at a dig's main answer, after staff changed the page",
     expect(await attemptsOf(run)).toEqual([[2, "CLIMB", "FINISHED"]]);
     expect((await page(debate)).end_game).toMatchObject({ title: "The old page's loaf" });
   }, 300_000);
+
+  it("an attempt on a page still hidden takes no place in the sweep's pass: a newer one on another page ends in it, and the first ends once its page is back", async () => {
+    const [hidden, open] = [await published(), await published()];
+    const [first, second] = [await failedForGood(hidden), await failedForGood(open)];
+    await act(hidden, "HIDE");
+    const attempts = new PostgresDigAttemptRunnerRepository(runner);
+    for (const { run } of [first, second]) expect(await attempts.open({ runId: run, step: "CLIMB", releaseKey: `fix3-${run}` })).toEqual({ outcome: "OPENED", attempt: 2 });
+    expect((await attempts.readOpenClimbs()).map((one) => one.dig_run_id)).toEqual([first.run, second.run]);
+    // One place in the pass, and the oldest attempt is the one that must wait.
+    const pass = (by: World) => advanceClimbAttempts({ ...by.composed.publicTree, now: later(26) }, 1);
+    expect(await pass(second.by)).toBe(1);
+    expect([await attemptsOf(first.run), await attemptsOf(second.run)]).toEqual([[[2, "CLIMB", null]], [[2, "CLIMB", "FINISHED"]]]);
+    expect(await versionBy(open, second.run)).toMatchObject({ outcome: "READY" });
+    await act(hidden, "REPUBLISH");
+    expect(await pass(first.by)).toBe(1);
+    expect(await attemptsOf(first.run)).toEqual([[2, "CLIMB", "FAILED"]]);
+    expect(await versionBy(hidden, first.run)).toMatchObject({ outcome: "FAILED", failure_code: PAGE_REVIEWED });
+  }, 600_000);
 
   it("the page is hidden while the answer's material is read: nothing is read, for a later pass; put back, it is a page staff changed", async () => {
     const debate = await published();
