@@ -575,6 +575,10 @@ describe("the public page and its list row", () => {
     expect(answer).toContain(`${String(map.sameCompanyAgreed)} checked only by the same company's AI`);
     expect(answer).not.toMatch(/: (Mostly )?[Ss]ure/u);
     expect(flat(draw(publicReadsDebate()))).not.toContain("same company");
+    // Its list of words ends with what the grey mark means, also where that is all there is to explain.
+    expect(flat(draw(debate).querySelector("[data-words-same-company]"))).toBe(MEANING);
+    expect(flat(draw(publicOf("ONE_MODEL", ["AGREED"])).querySelector("[data-words-same-company]"))).toBe(MEANING);
+    expect(draw(publicReadsDebate()).querySelector("[data-words-same-company]")).toBeNull();
   });
 
   it("its report says who checked the points from the page's own points", () => {
