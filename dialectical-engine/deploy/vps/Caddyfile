@@ -36,17 +36,18 @@
 	admin off
 
 	# There is no access log, but Caddy writes a line with the whole request in it each time an answer is cut short or no
-	# website answers, and an open page's live line is cut whenever its reader closes the tab. The live line's address
-	# names the debate and the request names the reader, so for these routes the address is written as
-	# /api/v1/live-line, with no id and no query: that a line was cut, when and after how long stays readable, which
-	# debate does not. Two headers would still tell: the Referer (the page's own address) and the line's token
-	# (last-event-id). A filter cannot tell one route's headers from another's, so both are left out of every line.
-	# Everything else in other routes' lines is as Caddy writes it.
+	# website answers, and an open page's live line is cut whenever its reader closes the tab. Left as it is, that line
+	# joins the reader's address with the debate, and shows the edge secret in clear. So from every line the reader's
+	# address and all headers are left out (among them the edge secret, X-Forwarded-For, the live line's token and the
+	# Referer), and in the request's path every id and every long token is written as "-", and so is the query. What stays
+	# is what a fault needs: when, which kind of page, which slot, after how long, the status and the error.
 	log default {
 		format filter {
-			request>uri regexp `^/api/v1/(?:public/debates/[^/?]+/live|live)(?:[/?].*)?$` /api/v1/live-line
-			request>headers>Last-Event-Id delete
-			request>headers>Referer delete
+			request>uri regexp `[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}|[A-Za-z0-9_-]{40,}|\?.*` -
+			request>remote_ip delete
+			request>remote_port delete
+			request>client_ip delete
+			request>headers delete
 			wrap json
 		}
 	}
