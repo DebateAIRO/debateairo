@@ -20,7 +20,7 @@ vi.mock("@/lib/contractClient", async (original) => {
 });
 
 import {
-  boxesKeptInTab, keepBoxesInTab, keepWordsInTab, onTabForgotten, resetTabKept, TAB_KEPT_ITEM, tabKeptReady, wordsKeptInTab
+  boxesKeptInTab, keepBoxesInTab, keepWordsInTab, onTabForgotten, resetTabKept, TAB_KEPT_ITEM, tabIsOfRead, tabKeptReady, wordsKeptInTab
 } from "../../apps/ui/lib/v4/tabKept.js";
 import { announceSessionChange, installSessionChangeReceiver, SESSION_CHANGE_CHANNEL } from "../../apps/ui/components/support/sessionChange.js";
 import { endSession } from "../../apps/ui/lib/endSession.js";
@@ -65,6 +65,21 @@ describe("what a tab keeps comes back after a reload", () => {
     expect(wordsKeptInTab(key)).toBe(WORDS);
     expect(boxesKeptInTab()).toEqual(BOX);
     expect(tabKeptReady()).toBeNull();
+  });
+
+  it("a read of the page's own says whose it is; one that began before a change of session says nothing", async () => {
+    const key = await keepBoth();
+    resetTabKept();
+    tabIsOfRead()({ asker_id: "maria" });
+    expect(wordsKeptInTab(key)).toBe(WORDS);
+    expect(tabKeptReady()).toBeNull();
+    expect(session.reads).toBe(1);
+    resetTabKept();
+    const old = tabIsOfRead();
+    announceSessionChange();
+    old({ asker_id: "maria" });
+    expect(wordsKeptInTab(key)).toBeNull();
+    expect(item()).toBeNull();
   });
 
   it("nothing of it is there to show before the server has said who is signed in", async () => {

@@ -119,8 +119,6 @@ export function bringDigKeptBack(): void {
   if (wait === null) {
     bringBack(boxesKeptInTab());
     changed();
-    // Whose page this is, so that it can be let go once they are gone.
-    void tabKeptReady();
     return;
   }
   const run = wait.then(() => {
@@ -214,6 +212,8 @@ export function openDigKept(key: string): void {
   const before = kept.get(key);
   set(key, before === undefined ? { tried: { id: crypto.randomUUID(), at: now }, at: now, open: true, briefs: [], words: {} }
     : { ...before, at: now, open: true });
+  // Now there is something to keep, whose it is must be known before the page is left: read only where no read of the page has said it.
+  void tabKeptReady();
 }
 
 /** The person closed the box: what it holds stays, for when they open it again. */

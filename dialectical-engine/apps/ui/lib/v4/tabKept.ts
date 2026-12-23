@@ -181,6 +181,12 @@ export function tabIsOf(session: Readonly<{ asker_id?: unknown }> | null | undef
   else belongsTo({ id });
 }
 
+/** The same for a page part that reads the session: taken before its read, so that an answer older than a change of session says nothing. */
+export function tabIsOfRead(): (session: Parameters<typeof tabIsOf>[0]) => void {
+  const mine = life;
+  return (session) => { if (mine === life) tabIsOf(session); };
+}
+
 /** Whether the tab's item is there at all: with none, a page has nothing to wait for. */
 export function tabKeepsAnything(): boolean {
   return stored() !== null;
