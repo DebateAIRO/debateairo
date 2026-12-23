@@ -205,8 +205,6 @@ export * from "./path-final.js";
 export * from "./path-outcome.js";
 // Intent first, part 2, Task 4: a result debate's answer so far also says what the path settles (wording H), and the contracts' pick.
 export * from "./path-outcome-result.js";
-// Intent first, part 3a: the result's build, test and repair, and the variants of the answer, its check, the update and the story told of it.
-export * from "./result-prompts.js";
 // The end game, stage 1: the answer as its writer gives it, and the kinds of gap code finds in it.
 export * from "./end-game.js";
 // The end game, stage 1: its approved words, their twelve contracts, and what code writes for the AIs.

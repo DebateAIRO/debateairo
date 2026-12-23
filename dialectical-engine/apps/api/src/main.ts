@@ -242,7 +242,7 @@ import { gateStatePortsOf } from "./staff/gates.js";
 import { createToolsUnlockSocketPoke } from "./staff/tools-unlock.js";
 import { openedReplyOf } from "./staff/ai-work-read.js";
 import type { FailedTaskSealedValue } from "./staff/failed-task-door.js";
-import { PublicationReviewRefusal, PublicationReviewRepository, SynthesisCheckRepository, originVersionOf, readSynthesisTexts, synthesisCheckWindowMs, synthesisTextOf, verdictOfRecord } from "@debateai/serve";
+import { PublicationReviewRefusal, PublicationReviewRepository, SynthesisCheckRepository, originVersionOf, postgresEndGameReadPorts, readAdviceLine, readSynthesisTexts, synthesisCheckWindowMs, synthesisTextOf, verdictOfRecord } from "@debateai/serve";
 import { ownerSession, readOwnerAnswer } from "./owner-read.js";
 import { SynthesisCheckWorker } from "./synthesis-check/worker.js";
 import type { SynthesisCheckDeps } from "./synthesis-check/check.js";
@@ -2446,8 +2446,9 @@ const api = buildApi({
     investigations,
     owns: async (ownerRef, runId) => (await accountMemory.readLastVisit(ownerRef, runId)) !== null,
     openRootContent: investigationReportContentOpener(pool),
-    // Intent first, part 3a: the result each version was told of, beside the report under the ROOT's key (0275's part).
-    readReportResults: (rootRunId) => new PostgresPathResultsRepository(pool).readReportResults(rootRunId),
+    // The end game each version was told of, beside the report under the ROOT's key (0275's part); a version without one may say the advice line.
+    readReportEndGames: (rootRunId) => new PostgresPathResultsRepository(pool).readReportEndGames(rootRunId),
+    readAdviceLine: (rootRunId) => readAdviceLine(postgresEndGameReadPorts(pool), rootRunId),
     // 0242: a version being tried again, or handed to the team after a day of tries, reads so on the person's page.
     readLate: (ownerRef, rootRunId) => lateWorkOwner.readOwn(ownerRef, rootRunId)
   },

@@ -1307,7 +1307,7 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
     // What the gateway saw is what the receipt was priced for: two attackers, six calls.
     expect(endGameRequests(run.gates.requests)).toHaveLength(6);
     expect(kindsOf(run.gates.requests).filter((kind) => kind === "END_GAME_ATTACK")).toHaveLength(2);
-    expect(run.gates.requests.filter((request) => ["REPORT_ANSWER", "REPORT_ANSWER_CHECK", "RESULT_BUILD", "RESULT_TEST", "RESULT_REPAIR"].includes(request.kind))).toEqual([]);
+    expect(run.gates.requests.filter((request) => ["REPORT_ANSWER", "REPORT_ANSWER_CHECK"].includes(request.kind))).toEqual([]);
     // Three AIs of three companies beside the writer: its own answer is attacked by neither the writer nor the same AI twice.
     const of = (kind: string) => run.gates.requests.filter((request) => request.kind === kind);
     const writer = of("END_GAME_WRITE")[0]!.model;

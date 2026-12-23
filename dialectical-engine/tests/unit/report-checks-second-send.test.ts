@@ -204,8 +204,8 @@ function glmHarness(script: Step[], config = CONFIG, costEnvelope?: ProviderCost
 const maxTokensOf = (body: Body) => body.max_tokens ?? body.max_completion_tokens;
 
 /** The report's answer step with a scripted writer and `checker` as its check, the closing's own material, fence and guard. */
-async function answerStep(checker: ProviderGateway, writer?: ProviderGateway) {
-  const dossier = buildInvestigationDossier(investigationInput());
+async function answerStep(checker: ProviderGateway, writer?: ProviderGateway, answerAskedFor?: string) {
+  const dossier = buildInvestigationDossier({ ...investigationInput(), ...(answerAskedFor === undefined ? {} : { answerAskedFor }) });
   if (dossier.kind !== "BUILT") throw new Error("the dossier did not fit");
   const vendors = team();
   const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
@@ -213,7 +213,8 @@ async function answerStep(checker: ProviderGateway, writer?: ProviderGateway) {
   const written = await writeOverallAnswer({ runId: ROOT, subjectItemId: "investigation-report:fixture", contractHash: engineContractHash(),
     maxRounds: 1, later: false, writer: maker(writer ?? vendors.haiku.provider, "ref-haiku"), checker: maker(checker, "ref-glm"), backupCandidates: [],
     material: dossier.material, send: (chosen, request) => chosen.provider.call(request), guard: investigationReportGuard,
-    randomBytes: closingRandomBytes(Buffer.alloc(32, 7)), log: (event, detail) => { logged.push({ event, detail }); } });
+    randomBytes: closingRandomBytes(Buffer.alloc(32, 7)), log: (event, detail) => { logged.push({ event, detail }); },
+    ...(answerAskedFor === undefined ? {} : { endGame: true as const }) });
   return { written, logged };
 }
 const VERDICT_REFUSED = "{\"satisfied\": \"yes\", \"problem\": null, \"part\": null}";
@@ -247,6 +248,19 @@ describe("(b) a report check refused at a named member: the short follow-up to t
     // The refusal record: the broken rule's code and its place, never a word of the reply.
     expect(glm.artifacts[0]!.refusalIssues).toEqual([{ code: "invalid_type", path: "satisfied" }]);
     expect(glm.artifacts[1]!.refusalIssues).toBeUndefined();
+  });
+
+  it("so does the check of a report told of the end game: the end game stands in the first request alone, whose bytes come first again", async () => {
+    const THING = "The timetable\nL1. Boats: 4 an hour";
+    const glm = glmHarness([{ content: VERDICT_REFUSED }, { content: "{\"satisfied\": true}" }], SLIP_FIX);
+    const { written } = await answerStep(glm.routed(), undefined, THING);
+    expect(written.outcome.outcome).toBe("READY");
+    const [first, second] = glm.bodies() as [Body, Body];
+    expect(glm.bodies()).toHaveLength(2);
+    const asked = readPromptFrame({ messages: first.messages.slice(0, 2) as never });
+    expect([asked.contractId, asked.fields.find((field) => field.name === "answer_asked_for")?.content]).toEqual(["report.answer-check.end-game.v1", THING]);
+    expect(JSON.stringify(second.messages).startsWith(JSON.stringify(first.messages).slice(0, -1))).toBe(true);
+    expect(JSON.stringify(second.messages.slice(first.messages.length))).not.toContain("Boats: 4 an hour");
   });
 
   it("a follow-up that still does not do ends the call after its two sends, refused, so the loop asks the next company", async () => {

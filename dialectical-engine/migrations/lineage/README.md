@@ -5315,7 +5315,7 @@ release before never looks.
     and granted to `debateai_runtime` alone; the guards to no role; the table to no role.
 - The carrier `core.path_result_part` joins `CONTENT_CARRIERS` (packages/crypto). `PostgresPathResultsRepository`
   (`packages/db/src/path-results.ts`) writes and reads the parts: `recordEndGame`, `readEndGame` and `readNotebook`; `recordPathOutcome` and
-  `readPathOutcomes` (a path's settled part); `recordReportResult` and `readReportResults`. A later version's two parts are written by that
+  `readPathOutcomes` (a path's settled part); `recordReportEndGame` and `readReportEndGames`. A later version's two parts are written by that
   version's own writer, in its statement (`packages/db/src/end-game-parts.ts`), which also measures each part before it is sent.
 - Its contract, read from the SQL: `tests/architecture/path-result-0275-contract.test.ts` (insert-once, refuses plaintext, refuses a
   wrong attestation, refuses after erasure, one kind to a read, the grants).

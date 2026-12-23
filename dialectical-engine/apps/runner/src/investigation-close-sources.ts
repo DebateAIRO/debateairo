@@ -618,7 +618,7 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
       }));
     }
     const purpose = await purposeLinesOf(pool, root, ask.questionLine);
-    // Only a path debate can have an end game. The report does not read it yet, so a fault in reading it is no reason to write no report.
+    // Only a path debate can have an end game. A fault in reading it is no reason to write no report: the report is then told of none.
     const endGame = chosen === null ? null : !forReport ? await endGameBasisOf(root) : await endGameBasisOf(root).catch((error: unknown) => {
       log?.("INVESTIGATION_REPORT_END_GAME_UNREAD", { runId: root, code: logCodeOf(error) });
       return null;
@@ -643,7 +643,7 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
       // V4 start step, Task 50c: the ROOT's purpose lines carry the person's marked care answer, so the report's answer and every main-answer
       // update say how that goal fares. Absent when not, so a read without a goal keeps its members (and every byte sent) as before.
       ...(purpose.goalStated ? { goalStated: true } : {}),
-      result: null, endGame,
+      endGame,
       input: Object.freeze({
         question: Object.freeze({ line: ask.questionLine, place: purpose.place, time: purpose.time, purpose: purpose.purpose,
           readingLevel: readingLevelOf(ask.depthParams), language: null }),
@@ -735,8 +735,8 @@ export function composeInvestigationClose(input: Readonly<{
         if (sealed === null) throw new TypedDomainError("INVESTIGATION_REPORT_ENCRYPTION_REQUIRED", "A report is kept only under its root's run key");
         return sealed;
       }),
-    // The way back (final review C-I1): the result a report was told of, beside the report (0275's part), never in its content.
-    recordReportResult: (rootRunId, reportId, result) => new PostgresPathResultsRepository(pool).recordReportResult({ runId: rootRunId, reportId, result }),
+    // The way back (final review C-I1): the end game a report was told of, beside the report (0275's part), never in its content.
+    recordReportEndGame: (rootRunId, reportId, endGame) => new PostgresPathResultsRepository(pool).recordReportEndGame({ runId: rootRunId, reportId, endGame }),
     roles: configuredStepRoles({ members: input.members, targets: input.targets, pool,
       ...(input.seatedModelsOf === undefined ? {} : { seatedModelsOf: input.seatedModelsOf }) }),
     writerRoleRef,

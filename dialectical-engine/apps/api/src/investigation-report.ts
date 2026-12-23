@@ -1,5 +1,5 @@
 import {
-  DebateResultSchema,
+  EndGameSchema,
   INVESTIGATION_REPORT_LIMITS,
   InvestigationReportAnswerSchema,
   InvestigationReportPathSchema,
@@ -11,7 +11,7 @@ import {
   type InvestigationReportVersion,
   type PublicRefusalReason,
   type PublicReportVersion,
-  type DebateResult,
+  type EndGame,
   type ReportGraphic
 } from "@debateai/contract";
 import type { LateWorkOwnItem, OwnReportRefusal, ReportNotCheckedRead } from "@debateai/db";
@@ -87,11 +87,17 @@ export interface InvestigationReportPorts {
   /** The envelopes opened under the ROOT's run key, in order; null when its private content was erased meanwhile. */
   openRootContent(rootRunId: string, items: readonly ReportContentItem[]): Promise<readonly unknown[] | null>;
   /**
-   * Intent first, part 3a, Task 8, and the way back (final review C-I1): the result each version's answer was told of, by report id
-   * (lower-case), kept beside the report under the ROOT's key, never in its content (0275's part, `readReportResults`). A read that fails
-   * reads as none, so a version is served without its result, never as FAILED. Absent: no version serves one.
+   * The end game, stage 1, and the way back (final review C-I1): the end game each version's answer was told of, by report id (lower-case),
+   * kept beside the report under the ROOT's key, never in its content (0275's part, `readReportEndGames`). A read that fails reads as none,
+   * so a version is served without its end game, never as FAILED. Absent: no version serves one.
    */
-  readReportResults?(rootRunId: string): Promise<ReadonlyMap<string, DebateResult>>;
+  readReportEndGames?(rootRunId: string): Promise<ReadonlyMap<string, EndGame>>;
+  /**
+   * Whether a version without an end game says that the answer is no professional advice (packages/serve `readAdviceLine`, of the ROOT):
+   * null when the debate asked for no thing. Asked once, and only when a written version has none. One that fails says the line, so it is
+   * never lost. Absent: no version says it.
+   */
+  readAdviceLine?(rootRunId: string): Promise<boolean | null>;
   /**
    * Late, not lost (0242): the root's items still late (`PostgresLateWorkOwnerRepository.readOwn`), so a version being tried again
    * and one handed to the team read so. Absent: no version reads late.
@@ -134,6 +140,26 @@ async function notCheckedOf(ports: InvestigationReportPorts, target: Target | nu
   return new Map((rows ?? []).map((row) => [row.report_id.toLowerCase(), { story: row.story_not_checked === true, answer: row.answer_not_checked === true }]));
 }
 
+/**
+ * What each written report (`reportIds`) says of the debate's end game: the one its answer was told of, or, without one, the line that the
+ * answer is no professional advice, when the debate says so. Nothing here refuses a report.
+ */
+async function endGameMembersOfReports(ports: InvestigationReportPorts, rootRunId: string, reportIds: readonly string[])
+  : Promise<(reportId: string) => Readonly<{ end_game?: EndGame; advice_line?: true }>> {
+  const kept = reportIds.length === 0 || ports.readReportEndGames === undefined ? new Map<string, EndGame>()
+    : await ports.readReportEndGames(rootRunId).catch(() => new Map<string, EndGame>());
+  const endGames = new Map(reportIds.flatMap((reportId) => {
+    const parsed = EndGameSchema.safeParse(kept.get(reportId.toLowerCase()));
+    return parsed.success ? [[reportId.toLowerCase(), parsed.data] as const] : [];
+  }));
+  const saysLine = endGames.size < reportIds.length && ports.readAdviceLine !== undefined
+    && await ports.readAdviceLine(rootRunId).catch(() => true) === true;
+  return (reportId) => {
+    const endGame = endGames.get(reportId.toLowerCase());
+    return endGame !== undefined ? { end_game: endGame } : saysLine ? { advice_line: true } : {};
+  };
+}
+
 /** The read as the contract serves it: every closing a version, the written ones opened. */
 async function shapeReports(read: InvestigationReportsOwnerRead, ports: InvestigationReportPorts, ownerRef: string | null = null,
   target: Target | null = null): Promise<InvestigationReports> {
@@ -150,17 +176,13 @@ async function shapeReports(read: InvestigationReportsOwnerRead, ports: Investig
   });
   const opened = written.length === 0 ? [] : await ports.openRootContent(rootRunId, written.map((report) => Object.freeze({
     carrier: INVESTIGATION_REPORT_CARRIER, primaryKey: report.report_id.toLowerCase(), envelope: report.content })));
-  const results = written.length === 0 || ports.readReportResults === undefined ? new Map<string, DebateResult>()
-    : await ports.readReportResults(rootRunId).catch(() => new Map<string, DebateResult>());
-  const resultOf = (reportId: string): Readonly<{ result?: DebateResult }> => {
-    const parsed = DebateResultSchema.safeParse(results.get(reportId.toLowerCase()));
-    return parsed.success ? { result: parsed.data } : {};
-  };
   const contentOf = new Map<number, InvestigationReportContent>();
   written.forEach((report, at) => {
     const parsed = InvestigationReportContentSchema.safeParse(opened?.[at]);
     if (parsed.success) contentOf.set(report.report_version, parsed.data);
   });
+  const endGameMembersOf = await endGameMembersOfReports(ports, rootRunId,
+    written.filter((report) => contentOf.has(report.report_version)).map((report) => report.report_id));
   const waiting = Math.min(Math.max(0, Math.trunc(read.waiting)), INVESTIGATION_REPORT_LIMITS.digsMax);
   const versions = closings.map((closing, at): InvestigationReportVersion => {
     const base = { report_version: closing.report_version, closed_at: iso(closing.closed_at) };
@@ -185,7 +207,7 @@ async function shapeReports(read: InvestigationReportsOwnerRead, ports: Investig
     const answerNotChecked = report.outcome === "READY_WITH_RESERVATION" && marks?.answer === true ? { answer_not_checked: true as const } : {};
     return { ...base, state: report.outcome, written_at: iso(report.recorded_at), answer: content.answer, story: content.story,
       sources: content.sources, ...(content.paths === undefined ? {} : { paths: content.paths }), shortened: content.shortened, ...storyNotChecked,
-      ...answerNotChecked, ...graphicsOfContent(content), ...resultOf(report.report_id) };
+      ...answerNotChecked, ...graphicsOfContent(content), ...endGameMembersOf(report.report_id) };
   });
   const { versions: served, current } = servedVersions(versions);
   const digs = investigation.members.filter((member) => member.run_id.toLowerCase() !== rootRunId.toLowerCase()).length;

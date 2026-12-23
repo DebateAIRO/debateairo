@@ -3,7 +3,7 @@
 // (835a6d892), and that release then reads, strictly, what a result debate stored here. Its shapes are in
 // tests/fixtures/way-back-835a6d892/strict-shapes.ts; the shapes they share with this code are pinned here to their digests at that
 // release (computed there from its own contract), so a later change to one fails here. What this release stores for a result debate runs
-// through them: the private report's content (the result is kept beside it), what the owner's Answer and the run read take a path's
+// through them: the private report's content (the end game is kept beside it), what the owner's Answer and the run read take a path's
 // answer so far from (0160's row, without what the path settles: tests/integration/path-results-repository.test.ts reads the row itself).
 // Made-up data only.
 import { createHash } from "node:crypto";
@@ -12,7 +12,7 @@ import { z } from "zod";
 import {
   AnswerLengthSchema, DIG_MODEL_LIMITS, DepthModeSchema, INVESTIGATION_REPORT_LIMITS, InvestigationReportAnswerSchema, InvestigationReportPathSchema,
   InvestigationReportSourceSchema, InvestigationReportStorySchema, PathIdSchema, PathOutcomeSchema, PathTextSchema, PointOfViewVerdictSchema,
-  PurposeLinesSchema, ScrutinySchema, TrustWordSchema, type DebateResult
+  PurposeLinesSchema, ScrutinySchema, TrustWordSchema, type EndGame
 } from "@debateai/contract";
 import { PATH_RESULT_LIMITS, START_PATH_AUTHORS, START_PATHS_SOURCES, START_STEP_LIMITS } from "@debateai/kernel";
 import { DEBATE_SHAPE_PLAN_KEYS } from "@debateai/register";
@@ -44,8 +44,10 @@ const SHARED_SHAPES = {
   ScrutinySchema: [ScrutinySchema, "ef5bed3bce8f64ba"]
 } as const satisfies Record<string, readonly [z.ZodType, string]>;
 
-const RESULT: DebateResult = Object.freeze({ parts: [{ heading: "Ingredients", lines: ["Flour: 500 g", "Butter: 180 g"] }], still_argued: [],
-  not_argued: [], testing_changed: null, unargued_amount_lines: [], builds_on: null, harm: false }) as DebateResult;
+const END_GAME: EndGame = Object.freeze({ asked_for: "A recipe", title: "Two-day panettone", parts: [{ heading: "Ingredients", lines: [
+  { text: "Flour: 500 g", state: "SETTLED", other: null, why: null, unargued_amount: false }] }], choices: [],
+  reasons: { why_this_version: "It rises slowly.", stands_against: "", what_next: "Bake one." }, open: [], set_aside: [], checking_changed: null,
+  builds_on: null, harm: false }) as EndGame;
 
 describe(`the way back to ${wayBack.WAY_BACK_RELEASE}: the shapes it shares with this release are unchanged`, () => {
   it.each(Object.entries(SHARED_SHAPES))("%s", (_name, [schema, digest]) => {
@@ -63,20 +65,21 @@ describe(`the way back to ${wayBack.WAY_BACK_RELEASE}: the shapes it shares with
 });
 
 describe(`the way back to ${wayBack.WAY_BACK_RELEASE}: what a result debate stores`, () => {
-  it("a private report told of the result: its content is the release before's own, the result kept beside it", async () => {
+  it("a private report told of the end game: its content is the release before's own, the end game kept beside it", async () => {
     const store = memoryReports();
-    expect(await closeInvestigation(settingsOver({ store, vendors: team(), result: RESULT }), closingOf())).toBe("RECORDED");
+    expect(await closeInvestigation(settingsOver({ store, vendors: team(),
+      endGame: { endGame: END_GAME, notebook: { v: 1, entries: [], rests_on: [], written: null }, version: "first", ownersEndGame: END_GAME } }), closingOf())).toBe("RECORDED");
     const contents = [...store.contents.values()];
     expect(contents).toHaveLength(1);
     const read = wayBack.InvestigationReportContentSchema.safeParse(contents[0]);
     expect(read.success, JSON.stringify(read.error?.issues)).toBe(true);
-    expect([...store.results.values()]).toEqual([RESULT]);
+    expect([...store.endGames.values()]).toEqual([END_GAME]);
   });
 
-  it("the release before refuses a report content holding a result: the reason it is kept beside it", () => {
+  it("the release before refuses a report content holding an end game: the reason it is kept beside it", () => {
     const content = { v: 1, answer: { segments: ["Bake it at 180 degrees."] }, story: null, sources: [], shortened: false };
     expect(wayBack.InvestigationReportContentSchema.safeParse(content).success).toBe(true);
-    expect(wayBack.InvestigationReportContentSchema.safeParse({ ...content, result: RESULT }).success).toBe(false);
+    expect(wayBack.InvestigationReportContentSchema.safeParse({ ...content, end_game: END_GAME }).success).toBe(false);
   });
 
   it("a path's answer so far without settled (what 0160 keeps) is the release before's; with settled it is refused, so settled is kept beside it", () => {

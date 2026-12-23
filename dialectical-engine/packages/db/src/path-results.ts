@@ -1,6 +1,6 @@
 import type { Pool } from "pg";
 import {
-  DebateResultSchema, EndGameSchema, NotebookSchema, type DebateResult, type EndGame, type Notebook, type PathGapRound, type PathId, type PathOutcome
+  EndGameSchema, NotebookSchema, type EndGame, type Notebook, type PathGapRound, type PathId, type PathOutcome
 } from "@debateai/contract";
 import { CryptoAuthenticationError, type CryptoEnvelope } from "@debateai/crypto";
 import { TypedDomainError } from "@debateai/kernel";
@@ -27,16 +27,17 @@ export * from "./end-game-parts.js";
  * THE WAY BACK (0275's `core.path_result_part`, bound to its part): the release before reads 0160's answer so far and 0136's report
  * strictly, so nothing it does not know is ever written there. What a result debate's path settles (`PathOutcome.settled`) is kept in
  * its own part ("settled:b1"), written in the SAME statement as the path's 0160 row, which holds the answer so far without it; every
- * read here puts it back (`readPathOutcomes`), so the code of this release reads the outcome as it was written. The result a private
- * report's answer was told of is kept as the part "report:<report id>" (`recordReportResult`, `readReportResults`), never in the report.
+ * read here puts it back (`readPathOutcomes`), so the code of this release reads the outcome as it was written. The end game a
+ * private report's answer was told of is kept as the part "report:<report id>" (`recordReportEndGame`, `readReportEndGames`), never in the
+ * report.
  */
 export const PATH_RESULT_CARRIERS = Object.freeze({ outcome: "core.path_outcome", gapRound: "core.path_gap_round",
   part: "core.path_result_part" } as const);
 
 /** The part that keeps what path `pathId` settles for the result. */
 export const settledPartOf = (pathId: PathId): string => `settled:${pathId}`;
-/** The part that keeps the result report `reportId` was told of. */
-export const reportResultPartOf = (reportId: string): string => `report:${reportId.toLowerCase()}`;
+/** The part that keeps the end game report `reportId` was told of. */
+export const reportEndGamePartOf = (reportId: string): string => `report:${reportId.toLowerCase()}`;
 const SETTLED_PART = /^settled:(b[1-8])$/u;
 const REPORT_PART = /^report:([0-9a-f-]{36})$/u;
 
@@ -249,33 +250,38 @@ export class PostgresPathResultsRepository implements PathResultsStore {
     return (await this.pool.query<{ has: boolean }>("SELECT core.run_has_end_game($1) AS has", [runId])).rows[0]?.has === true;
   }
 
-  /** The result report `reportId` was told of, once (its part): RECORDED, ALREADY (the first stays) or RUN_ERASED. */
-  async recordReportResult(input: Readonly<{ runId: string; reportId: string; result: DebateResult }>): Promise<"RECORDED" | "ALREADY" | "RUN_ERASED"> {
-    const part = reportResultPartOf(input.reportId);
-    return this.#sealed(input.runId, PATH_RESULT_CARRIERS.part, part, { result: input.result }, (content, attestation) =>
+  /** The end game report `reportId` was told of, once (its part): RECORDED, ALREADY (the first stays) or RUN_ERASED. */
+  async recordReportEndGame(input: Readonly<{ runId: string; reportId: string; endGame: EndGame }>): Promise<"RECORDED" | "ALREADY" | "RUN_ERASED"> {
+    const part = reportEndGamePartOf(input.reportId);
+    return this.#sealed(input.runId, PATH_RESULT_CARRIERS.part, part, input.endGame, (content, attestation) =>
       this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "RUN_ERASED" }>("SELECT core.record_path_result_part($1,$2,$3::jsonb,$4) AS outcome",
         [input.runId, part, JSON.stringify(content), attestation]));
   }
 
   /**
-   * The results the debate's reports were told of, by report id (lower-case), opened under the debate's key and parsed; one that does
-   * not parse is left out. Empty when there is none or the debate is erased.
+   * The end games the debate's reports were told of, by report id (lower-case), opened under the debate's key and parsed; one that does not
+   * open or parse (the result an earlier release kept there) is left out. Empty when there is none or the debate is erased.
    */
-  async readReportResults(runId: string): Promise<ReadonlyMap<string, DebateResult>> {
+  async readReportEndGames(runId: string): Promise<ReadonlyMap<string, EndGame>> {
     const parts = ((await this.pool.query<{ parts: PartRow[] | null }>("SELECT core.read_path_result_parts($1,'report') AS parts", [runId]))
       .rows[0]?.parts ?? [])
       .filter((part) => REPORT_PART.test(part.part));
     if (parts.length === 0) return new Map();
     const leased = await prepareLeasedContentEncryptionForRun(this.pool, runId);
     try {
-      const results = new Map<string, DebateResult>();
+      const endGames = new Map<string, EndGame>();
       for (const part of parts) {
-        const opened = decryptLeasedContentForRun<unknown>(leased, PATH_RESULT_CARRIERS.part, part.part, part.content, null);
-        const parsed = DebateResultSchema.safeParse(isObject(opened) ? opened.result : undefined);
-        if (parsed.success) results.set(REPORT_PART.exec(part.part)![1]!, parsed.data);
+        let opened: unknown = null;
+        try {
+          opened = decryptLeasedContentForRun<unknown>(leased, PATH_RESULT_CARRIERS.part, part.part, part.content, null);
+        } catch (error) {
+          if (!(error instanceof CryptoAuthenticationError)) throw error;
+        }
+        const parsed = EndGameSchema.safeParse(opened);
+        if (parsed.success) endGames.set(REPORT_PART.exec(part.part)![1]!, parsed.data);
       }
       await leased.assertLive();
-      return results;
+      return endGames;
     } finally {
       await leased.close();
     }
