@@ -14,7 +14,7 @@ import { I } from "@/components/ui/kit";
  * warning on a question that could harm, the badge, the title, what it builds on (or the own-knowledge line), its headings and lines,
  * "Show all", how sure it is, the team's line on one they corrected, the note on amounts no path argued, and "Updated after your dig" (the
  * reader's own debate only). V4EndGameDetails draws what stands under it: what could still change it, why this version, what was set aside.
- * One the team corrected is its plain lines and "Corrected by our team": no title (a heading for screen readers only), no mark, no fold.
+ * One the team corrected is its plain lines and "Corrected by our team": no title (on the public page a heading for screen readers only), no mark, no fold.
  *
  * Marks ("still open: or 200 g", "not argued in this debate") come from the structure alone (lib/v4/endGameModel.ts), never from a text.
  * Every label is the site's, in the page's own direction and never marked as AI text; every title, heading, line and item is the AIs',
@@ -129,7 +129,7 @@ export function V4EndGameCard(props: Readonly<{
   /** A phone away from the question's own screen: the card is its title, a button that opens it in place. */
   folded: boolean;
   updatedAfterDig: boolean;
-  /** A report: every line, and no "Show all". Absent: the first lines and the button. */
+  /** A report: every line, no "Show all", and no heading of its own on one the team corrected. Absent: the first lines and the button. */
   whole?: boolean;
 }>): ReactNode {
   const { game, catalog } = props;
@@ -206,8 +206,9 @@ export function V4EndGameCard(props: Readonly<{
         {game.harm ? <p className="m4ResultWarn" dir={siteDir}>{t(catalog, "v4.result.notAdvice")}</p> : null}
         {/* The visible "AI" badge every answer card carries over its title (V4AnswerCard). */}
         <p className="sm row g8 m4Eyebrow"><span className="aiBadge" aria-hidden="true">AI</span></p>
-        {/* No title: a heading only a screen reader finds, as an answer with no headline has (V4AnswerCard's Segments). */}
-        {game.corrected === null ? null : <h2 className="sr" dir={siteDir}>{t(catalog, "v4.mainAnswer.title")}</h2>}
+        {/* No title: a heading only a screen reader finds, as an answer with no headline has (V4AnswerCard's Segments). Not on a report: its own
+            heading stands over the card, and a kept version is not always the answer as it stands now. */}
+        {game.corrected === null || props.whole === true ? null : <h2 className="sr" dir={siteDir}>{t(catalog, "v4.mainAnswer.title")}</h2>}
         {title === null ? null : (
           <div className="m4ResultHead">
             <h2 id={titleId} className="h-sec m4ResultTitle m4ResultWrap m4EndGameTitle">
