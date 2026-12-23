@@ -106,6 +106,7 @@ import {
 } from "../../apps/runner/src/run-settings.js";
 import type { OtherCompanyCheckers } from "../../apps/runner/src/other-company-checkers.js";
 import { createOwnCompanyChecks, type OwnCompanyChecks } from "../../apps/runner/src/own-company-checks.js";
+import type { ReturningCompanies } from "../../apps/runner/src/returning-companies.js";
 import {
   startPreviewGateStubs,
   type GateDebateScripts,
@@ -422,6 +423,8 @@ export function previewDebateHarness(input: Readonly<{
       retirement?: Pick<RunnerRetirementSignal, "claimsStopped" | "callsStopped">;
       /** The AIs of other companies that head a one-company debate's list of checkers (`otherCompanyCheckersOf`); absent, none. */
       oneCompanyOtherCheckers?: OtherCompanyCheckers;
+      /** What notices that a missing company is back (returning-companies.ts), told of each pickup; absent, nobody is looked for. */
+      returningCompanies?: Pick<ReturningCompanies, "pickup">;
       /** One runner's own-company checks between several runners; absent, each runner its own, over gates that are always open. */
       oneCompanyOwnChecks?: OwnCompanyChecks;
       /**
@@ -653,6 +656,7 @@ export function previewDebateHarness(input: Readonly<{
       oneCompanyOwnChecks: options.oneCompanyOwnChecks ?? createOwnCompanyChecks({ subjects: previewCallSubjects(PREVIEW),
         readGate: async () => { throw new Error("test: no gate state is given"); }, sleep: async (milliseconds) => { callSleeps.push(milliseconds); } }),
       ...(options.oneCompanyOtherCheckers === undefined ? {} : { oneCompanyOtherCheckers: options.oneCompanyOtherCheckers }),
+      ...(options.returningCompanies === undefined ? {} : { returningCompanies: options.returningCompanies }),
       // Side-by-side spec §13 (Task S19), as main.ts's literal: the site version's debate members, then every debate on its
       // own stamped version through the cache and the run → version map; hosted, the targets' prices and the band's fallback.
       ...(perVersion === undefined ? {} : {

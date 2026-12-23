@@ -49,7 +49,8 @@ const gateIs = (gate: string, changes: Readonly<Record<string, unknown>> = {}, c
 };
 
 type Answer = "UP" | "DOWN" | "UNSENT" | "HANGS";
-function world(options: Readonly<{ lineUp?: readonly string[] | null; freeLineUp?: readonly string[]; gates?: Readonly<Record<string, string | null>> }> = {}) {
+function world(options: Readonly<{ lineUp?: readonly string[] | null; freeLineUp?: readonly string[]; gates?: Readonly<Record<string, string | null>>;
+  pause?: (ms: number) => Promise<void> }> = {}) {
   let clock = START;
   const rows: ProviderProbeObservation[] = [];
   const asked: { ref: string; minute: number }[] = [];
@@ -88,8 +89,8 @@ function world(options: Readonly<{ lineUp?: readonly string[] | null; freeLineUp
     scheduler,
     subjects: { subjectOf: (ref) => ({ model: TARGETS.find((one) => one.providerRef === ref)!.model, vendor: "made-up", gate: options.gates?.[ref] === undefined ? `gate-of-${ref}` : options.gates[ref]! }) },
     gateState: (gate) => { gateReads.push(gate); return gateState(gate); },
-    // The time a probe's turn leaves for the gate's own second passes at once.
-    pause: async () => undefined,
+    // The time a probe's turn and a good answer leave for the gate's own second passes at once.
+    pause: options.pause ?? (async () => undefined),
     mayAsk: () => mayAsk,
     now: () => clock
   });
@@ -127,7 +128,7 @@ describe("whom a look seeks", () => {
     // The company's own other AI, the model outside the line-up and Alpha's small model were never asked; Alpha's twin ref is the same model.
     expect(refs(w.asked.map(({ ref }) => ({ providerRef: ref })))).toEqual(["beta", "alpha"]);
     expect(watch.reachableNow()).toEqual([
-      { providerRef: "beta", maker: "Beta", model: BETA.model }, { providerRef: "alpha", maker: "Alpha", model: ALPHA.model }]);
+      { providerRef: "beta", maker: "Beta", model: BETA.model, seenAt: START }, { providerRef: "alpha", maker: "Alpha", model: ALPHA.model, seenAt: START }]);
     // One answer, a row of its own for every ref that serves the model.
     expect(w.rows.map((row) => [row.providerRef, row.state])).toEqual(expect.arrayContaining([["alpha", "HEALTHY"], ["alpha-twin", "HEALTHY"], ["beta", "HEALTHY"]]));
     expect(new Set(w.rows.map((row) => row.probeEvidenceRef)).size).toBe(3);
@@ -293,6 +294,85 @@ describe("a company that drops out again", () => {
     expect(watch.reachableNow()).toEqual([]);
     await settle();
     expect(w.asked.map(({ ref }) => ref)).toEqual(["alpha", "beta"]);
+  });
+});
+
+describe("when an AI last answered, for every debate of the runner", () => {
+  const OTHER_RUN = "22222222-2222-4222-8222-222222222222";
+  const since = (minutes: number) => () => START + minutes * MINUTE;
+
+  it("is the moment the newest answered call left: a look's, the site's record, or a check's of any debate; never an older one again", async () => {
+    const w = world({ lineUp: [OWN.model, ALPHA.model] });
+    w.rows.push(w.row(ALPHA, "HEALTHY", null, START - 4 * MINUTE));
+    const watch = w.pickup();
+    const other = w.pickup({ runId: OTHER_RUN });
+    await settle();
+    expect([watch, other].map((one) => one.reachableNow()[0]!.seenAt)).toEqual([START - 4 * MINUTE, START - 4 * MINUTE]);
+    w.companies.answered("alpha-twin", START + 3 * MINUTE);
+    w.companies.answered("alpha", START + 2 * MINUTE);
+    w.companies.answered("nobody", START + 9 * MINUTE);
+    expect([watch, other].map((one) => one.reachableNow()[0]!.seenAt)).toEqual([START + 3 * MINUTE, START + 3 * MINUTE]);
+  });
+
+  it("is named only once its gate's answer, up to a second old, shows the call that was answered", async () => {
+    const waited: { ms: number; over: () => void }[] = [];
+    const w = world({ lineUp: [OWN.model, ALPHA.model], pause: (ms) => new Promise((over) => { waited.push({ ms, over }); }) });
+    w.answers.set("alpha", "UP");
+    const watch = w.pickup();
+    await settle();
+    expect([w.asked.length, watch.reachableNow()]).toEqual([1, []]);
+    expect(waited.every(({ ms }) => ms > 1_000)).toBe(true);
+    waited.forEach(({ over }) => { over(); });
+    await settle();
+    expect(refs(watch.reachableNow())).toEqual(["alpha"]);
+  });
+
+  it("one that failed since is not named; it is looked for in its turn, and an answer or a record from before the failure brings it back to nobody", async () => {
+    const w = world({ lineUp: [OWN.model, ALPHA.model] });
+    w.answers.set("alpha", "UP");
+    const watch = w.pickup();
+    await settle();
+    // Another debate's call failed at minute 4; at 5 its look is due, and the site's record of an answer is still fresh but older than the failure.
+    w.rows.push(w.row(ALPHA, "HEALTHY", null, START + 3.5 * MINUTE));
+    w.at(4.5);
+    expect(watch.reachableNow(since(4))).toEqual([]);
+    w.companies.answered("alpha", START + 3 * MINUTE);
+    expect(watch.reachableNow(since(4))).toEqual([]);
+    w.answers.set("alpha", "DOWN");
+    w.at(5);
+    expect(watch.reachableNow(since(4))).toEqual([]);
+    await settle();
+    expect(w.asked.map(({ minute }) => minute)).toEqual([0, 5]);
+    expect(watch.reachableNow(since(4))).toEqual([]);
+    w.answers.set("alpha", "UP");
+    w.at(15);
+    watch.reachableNow(since(4));
+    await settle();
+    expect(watch.reachableNow(since(4)).map(({ seenAt }) => seenAt)).toEqual([START + 15 * MINUTE]);
+    // Another debate's answered check is news as well, at once.
+    expect(watch.reachableNow(since(16))).toEqual([]);
+    w.companies.answered("alpha", START + 17 * MINUTE);
+    expect(refs(watch.reachableNow(since(16)))).toEqual(["alpha"]);
+  });
+
+  it("is asked by the debate's id: its newest pickup answers, nobody once that ended, and one debate's drop-out is no other's", async () => {
+    const w = world({ lineUp: [OWN.model, ALPHA.model] });
+    w.answers.set("alpha", "UP");
+    const first = w.pickup();
+    const other = w.pickup({ runId: OTHER_RUN });
+    await settle();
+    const now = (run: string) => refs(w.companies.reachableIn(run, since(-1)));
+    expect([now(RUN), now(OTHER_RUN), now("a debate nobody picked up")]).toEqual([["alpha"], ["alpha"], []]);
+    w.companies.droppedOut(RUN, "alpha");
+    expect([now(RUN), now(OTHER_RUN)]).toEqual([[], ["alpha"]]);
+    const second = w.pickup();
+    await settle();
+    first.ended();
+    expect(now(RUN)).toEqual(["alpha"]);
+    second.ended();
+    other.ended();
+    expect([now(RUN), now(OTHER_RUN)]).toEqual([[], []]);
+    w.companies.droppedOut(RUN, "alpha");
   });
 });
 

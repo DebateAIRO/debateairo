@@ -101,8 +101,9 @@ interface GateNews {
   tell: () => void;
 }
 
-function notSent(providerRef: string): ProviderCallFailedError {
-  return new ProviderCallFailedError(new TypedDomainError(CHECK_NOT_SENT, `${providerRef} is not asked to check: its company could not be reached`),
+/** A check that ends unsent, as this AI's failure: `why`, for the logs. */
+export function checkNotSent(providerRef: string, why = "its company could not be reached"): ProviderCallFailedError {
+  return new ProviderCallFailedError(new TypedDomainError(CHECK_NOT_SENT, `${providerRef} is not asked to check: ${why}`),
     0, "FAILED", CHECK_NOT_SENT_LEDGER_REF);
 }
 
@@ -246,10 +247,10 @@ export function createOwnCompanyChecks(input: Readonly<{
       const withSomebodyBehind = async (request: ProviderCallRequest, check: OwnCheck, ownWords: boolean, together: boolean): Promise<ProviderCallResult> => {
         const askable = (): boolean =>
           !out(model) && (ownWords || now() - (gateMissedAt.get(gate!) ?? Number.NEGATIVE_INFINITY) >= STATE_ANSWER_MAX_AGE_MS);
-        if (!askable()) throw notSent(providerRef);
+        if (!askable()) throw checkNotSent(providerRef);
         const place = await placeAt(gate!, together, turns.turnMs, ownWords);
-        if (place === null) throw notSent(providerRef);
-        if (!askable()) { place(); throw notSent(providerRef); }
+        if (place === null) throw checkNotSent(providerRef);
+        if (!askable()) { place(); throw checkNotSent(providerRef); }
         const leftAt = moment += 1;
         try {
           return await sendIn(place, request, check);
@@ -261,8 +262,8 @@ export function createOwnCompanyChecks(input: Readonly<{
       const byTheLastLeft = async (request: ProviderCallRequest, check: OwnCheck, together: boolean): Promise<ProviderCallResult> => {
         await resends.get(model);
         const place = await placeAt(gate!, together, turns.turnMs);
-        if (place === null) throw notSent(providerRef);
-        if (unreached(model)) { place(); throw notSent(providerRef); }
+        if (place === null) throw checkNotSent(providerRef);
+        if (unreached(model)) { place(); throw checkNotSent(providerRef); }
         return sendIn(place, request, check).catch(async (error: unknown) => {
           if (!providerCallGateUnsent(error)) throw error;
           const sendAgain = async (): Promise<ProviderCallResult> => {

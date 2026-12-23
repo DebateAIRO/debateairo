@@ -30,6 +30,10 @@ import type { ModelCallCounter } from "./runner-retirement.js";
  *
  * Nothing here is ever waited for: a look runs beside the debate, and `reachableNow` answers from what is known at that moment.
  * There is no timer: a look starts only when a check asks and the wait since the last look is over.
+ *
+ * What one debate learns serves the others: when an AI last answered (`ReturnedAi.seenAt`) is one figure for the whole runner, moved by
+ * every debate's good look and by every answered check (`answered`). A debate that holds an AI as back, but whose last answer is older
+ * than a failure somebody met since (`PassedOverSince`), does not name it, and looks for it again in its turn.
  */
 
 /** The waits between the looks of one pickup; the last one repeats. Asking a busy AI often once made its gate halt. */
@@ -39,30 +43,56 @@ export const RETURNING_COMPANY_RECORD_FRESH_MS = 5 * 60_000;
 
 /**
  * No probe goes through a gate one of whose own counts stands at this figure or above. Five in a row of the first three halt the gate, and
- * three in a day of the fourth, so the looks of one runner bring none of them past two. The owner gets an email for each rise of
- * `today_booked_max` (a call sent and not answered, a server error among them), so nothing is asked on a day that already has one, and
- * one when `today_unbilled_releases` reaches a hundred, so the looks stop at half of it.
+ * three in a day of the fourth, so the looks of a runner that stays alive bring none of them past two; for one that ends under its
+ * probes there is `PROBES_FROM_UPTIME_MS`. The owner gets an email for each rise of `today_booked_max` (a call sent and not answered, a
+ * server error among them), so nothing is asked on a day that already has one, and one when `today_unbilled_releases` reaches a hundred,
+ * so the looks stop at half of it.
  */
 export const PROBE_NOT_FROM = Object.freeze({
   unsent_streak: 2, undelivered_streak: 2, vendor_cost_unreported_streak: 2, today_refused_or_lost: 2, today_booked_max: 1, today_unbilled_releases: 50
 } satisfies Partial<Record<PreviewGateStateCount, number>>);
-/** A gate answers its state from a read at most a second old: the next probe waits this long, so it reads what the last one did. */
-export const PROBE_PAUSE_MS = 1_500;
+/** A gate answers its state from a read at most a second old: the next probe, and the naming of an AI that answered, wait this long. */
+const PROBE_PAUSE_MS = 1_500;
+/**
+ * A runner makes no probe in its first ten minutes: a runner that ended under a probe leaves that call at the gate for up to twenty
+ * minutes, so at most three such calls of runners that ended are ever out at once, fewer than the five a gate halts at.
+ */
+export const PROBES_FROM_UPTIME_MS = 10 * 60_000;
 /** How long a probe counts among the process's calls, which the end of an old release waits for. */
 export const PROBE_HOLDS_RELEASE_MS = 2 * 60_000;
 
-/** An AI of another company that can be reached again: one ref per model, in the order of the plan's line-up. */
-export type ReturnedAi = Readonly<{ providerRef: string; maker: string; model: string }>;
+/**
+ * An AI of another company that can be reached again: one ref per model, in the order of the plan's line-up. `seenAt`: when the newest
+ * call it answered had LEFT (milliseconds since 1970), so an answer that was already on its way during a failure is no news after it.
+ */
+export type ReturnedAi = Readonly<{ providerRef: string; maker: string; model: string; seenAt: number }>;
+/** Since when an AI may not be asked: the runner's last failure at it or at its gate, milliseconds since 1970; minus infinity, none. */
+export type PassedOverSince = (providerRef: string) => number;
 
 /** What one pickup of one debate knows of the companies that were missing at its Start. */
 export interface ReturningCompanyWatch {
-  /** The AIs of other companies known to be reachable now. Never waits; starts a look beside the debate when one is due. */
-  reachableNow(): readonly ReturnedAi[];
+  /**
+   * The AIs of other companies known to be reachable now, less those whose last answer is no newer than `passedOverSince`. Never waits;
+   * starts a look beside the debate when one is due.
+   */
+  reachableNow(passedOverSince?: PassedOverSince): readonly ReturnedAi[];
   /**
    * A returned AI's call ended without an answer: its company is neither named nor asked again until the debate's next pickup. The
    * caller says so for every such call: nothing else tells the watch of a timeout, a server error or a vendor never reached.
    */
   droppedOut(providerRef: string): void;
+  /** The pickup ended: from here on the debate has no returned AI (`WhoIsBack.reachableIn`), unless another copy picked it up since. */
+  ended(): void;
+}
+
+/** What the runner's one book of how other companies' AIs are asked (other-company-checkers.ts) reads and tells, by debate. */
+export interface WhoIsBack {
+  /** As the debate's own watch answers (`reachableNow`); nobody for a debate no pickup watches. */
+  reachableIn(runId: string, passedOverSince: PassedOverSince): readonly ReturnedAi[];
+  /** The AI answered a call that left at `leftAt`, whatever the answer was worth. */
+  answered(providerRef: string, leftAt: number): void;
+  /** `ReturningCompanyWatch.droppedOut`, of the debate whose call it was. */
+  droppedOut(runId: string, providerRef: string): void;
 }
 
 export type ReturningCompanyPickup = Readonly<{
@@ -79,16 +109,17 @@ export type ReturningCompanyPickup = Readonly<{
 }>;
 
 /** One per runner process; one watch per pickup of a debate (a restart and a Continue are pickups). */
-export interface ReturningCompanies {
+export interface ReturningCompanies extends WhoIsBack {
   pickup(run: ReturningCompanyPickup): ReturningCompanyWatch;
 }
 
 type LookTarget = Pick<ProviderDiscoveryTarget, "providerRef" | "maker" | "model">;
-type MissingAi = ReturnedAi & Readonly<{ targets: readonly LookTarget[] }>;
+type MissingAi = Omit<ReturnedAi, "seenAt"> & Readonly<{ targets: readonly LookTarget[] }>;
 type ProbeStore = Pick<ProviderProbeRepository, "readLatest" | "record">;
 
 const NOBODY: readonly ReturnedAi[] = Object.freeze([]);
-const NEVER_LOOKS: ReturningCompanyWatch = Object.freeze({ reachableNow: () => NOBODY, droppedOut: () => undefined });
+const NEVER_LOOKS: ReturningCompanyWatch = Object.freeze({ reachableNow: () => NOBODY, droppedOut: () => undefined, ended: () => undefined });
+const NEVER: PassedOverSince = () => Number.NEGATIVE_INFINITY;
 
 /** Whether a gate may be asked one more probe, by its own state. */
 function takesProbe(gate: string, state: PreviewGateState): boolean {
@@ -124,6 +155,12 @@ export function createReturningCompanies<T extends LookTarget>(input: Readonly<{
   const asking = new Map<string, Promise<readonly ProviderProbeObservation[]>>();
   // Opened with the first probe, so a runner that never looks holds no lane for it.
   let lane: DebateCallLane | null = null;
+  /** The watch of each debate under way here, its newest pickup's. */
+  const watches = new Map<string, ReturningCompanyWatch>();
+  /** By model, when the newest call it answered had left, whoever's call it was. */
+  const answeredLeftAt = new Map<string, number>();
+  const answeredAt = (model: string, leftAt: number): void => { answeredLeftAt.set(model, Math.max(leftAt, answeredLeftAt.get(model) ?? leftAt)); };
+  const seenAtOf = (model: string): number => answeredLeftAt.get(model) ?? Number.NEGATIVE_INFINITY;
   /** The last probe's turn at each gate, its pause included. */
   const turns = new Map<string, Promise<unknown>>();
   /** One probe at a time through a gate, whoever looks, so that each reads what the one before it did to the gate's counts. */
@@ -180,12 +217,15 @@ export function createReturningCompanies<T extends LookTarget>(input: Readonly<{
       let lookedAt = now();
       let nextLookAt = Number.NEGATIVE_INFINITY;
 
+      const isBack = (ai: MissingAi, since: PassedOverSince): boolean =>
+        back.has(ai.model) && !dropped.has(ai.maker) && seenAtOf(ai.model) > since(ai.providerRef);
       const isNews = (row: ProviderProbeObservation): boolean => row.probedAt.getTime() <= now() && !own.has(row.probeEvidenceRef);
       const isFresh = (row: ProviderProbeObservation): boolean =>
         isNews(row) && now() - row.probedAt.getTime() <= RETURNING_COMPANY_RECORD_FRESH_MS;
-      const lookAt = async (ai: MissingAi, known: readonly ProviderProbeObservation[], lookBefore: number): Promise<void> => {
-        // The newest of its refs' records: a model is busy or back on all of them.
-        const newest = known.filter((row) => ai.targets.some((target) => target.providerRef === row.providerRef && target.maker === row.maker))
+      const lookAt = async (ai: MissingAi, known: readonly ProviderProbeObservation[], lookBefore: number, since: PassedOverSince): Promise<void> => {
+        // The newest of its refs' records, a model being busy or back on all of them; one from before a failure met since says nothing.
+        const newest = known.filter((row) => row.probedAt.getTime() > since(ai.providerRef)
+          && ai.targets.some((target) => target.providerRef === row.providerRef && target.maker === row.maker))
           .sort((left, right) => right.probedAt.getTime() - left.probedAt.getTime())[0];
         let row = newest;
         if (newest === undefined || !isFresh(newest)) {
@@ -195,41 +235,52 @@ export function createReturningCompanies<T extends LookTarget>(input: Readonly<{
           row = asked[0] ?? (newest !== undefined && newest.probedAt.getTime() >= lookBefore && isNews(newest) ? newest : undefined);
         }
         if (row?.state !== "HEALTHY" || !sameModelAsPinned(row.modelId, ai.model)) return;
+        // Named only once its gate's answer shows the call that was answered: read before, the gate would seem to count a failure still.
+        await pause(PROBE_PAUSE_MS);
+        answeredAt(ai.model, row.probedAt.getTime());
         back.add(ai.model);
         logLine("BACK", run.runId, ai.providerRef);
       };
-      const look = async (sought: readonly MissingAi[], lookBefore: number): Promise<void> => {
+      const look = async (sought: readonly MissingAi[], lookBefore: number, since: PassedOverSince): Promise<void> => {
         const known = await input.probes.readLatest(sought.flatMap((ai) => ai.targets.map((target) => target.providerRef)));
-        await Promise.all(sought.map((ai) => lookAt(ai, known, lookBefore).catch(() => { logLine("LOOK_FAILED", run.runId, ai.providerRef); })));
+        await Promise.all(sought.map((ai) => lookAt(ai, known, lookBefore, since).catch(() => { logLine("LOOK_FAILED", run.runId, ai.providerRef); })));
       };
       /** An AI the book lets sit out could not be used until the next pickup, so it is neither named nor asked, back or not. */
       const noteDroppedOut = (): void => {
         for (const ai of missing) if (run.sitsOut?.(ai.providerRef) === true) dropped.add(ai.maker);
       };
-      const lookIfDue = (): void => {
-        const sought = missing.filter((ai) => !back.has(ai.model) && !dropped.has(ai.maker));
+      const lookIfDue = (since: PassedOverSince): void => {
+        const sought = missing.filter((ai) => !dropped.has(ai.maker) && !isBack(ai, since));
         if (sought.length === 0 || now() < nextLookAt) return;
         nextLookAt = now() + RETURNING_COMPANY_WAITS_MS[Math.min(looks, RETURNING_COMPANY_WAITS_MS.length - 1)]!;
         looks += 1;
         const lookBefore = lookedAt;
         lookedAt = now();
-        look(sought, lookBefore).catch(() => { logLine("LOOK_FAILED", run.runId, null); });
+        look(sought, lookBefore, since).catch(() => { logLine("LOOK_FAILED", run.runId, null); });
       };
       const watch: ReturningCompanyWatch = Object.freeze({
-        reachableNow(): readonly ReturnedAi[] {
+        reachableNow(passedOverSince: PassedOverSince = NEVER): readonly ReturnedAi[] {
           noteDroppedOut();
-          lookIfDue();
-          return Object.freeze(missing.filter((ai) => back.has(ai.model) && !dropped.has(ai.maker))
-            .map(({ providerRef, maker, model }) => Object.freeze({ providerRef, maker, model })));
+          lookIfDue(passedOverSince);
+          return Object.freeze(missing.filter((ai) => isBack(ai, passedOverSince))
+            .map(({ providerRef, maker, model }) => Object.freeze({ providerRef, maker, model, seenAt: seenAtOf(model) })));
         },
         droppedOut(providerRef: string): void {
           const ai = missing.find((candidate) => candidate.targets.some((target) => target.providerRef === providerRef));
           if (ai !== undefined) dropped.add(ai.maker);
-        }
+        },
+        ended(): void { if (watches.get(run.runId) === watch) watches.delete(run.runId); }
       });
-      lookIfDue();
+      watches.set(run.runId, watch);
+      lookIfDue(NEVER);
       return watch;
-    }
+    },
+    reachableIn: (runId: string, passedOverSince: PassedOverSince) => watches.get(runId)?.reachableNow(passedOverSince) ?? NOBODY,
+    answered(providerRef: string, leftAt: number): void {
+      const target = input.targets.find((candidate) => candidate.providerRef === providerRef);
+      if (target !== undefined) answeredAt(target.model, leftAt);
+    },
+    droppedOut: (runId: string, providerRef: string) => { watches.get(runId)?.droppedOut(providerRef); }
   });
 }
 
@@ -252,7 +303,7 @@ export async function countedBriefly<R>(calls: Pick<ModelCallCounter, "enter"> |
 /**
  * The noticing as the runner composes it on the preview (apps/runner/src/main.ts and the practice runner): the Start step's probe,
  * with each model's own controls, sent once (never the pickup's second try after a refusal: a busy AI is asked at the next look),
- * and counted among the process's model calls (`countedBriefly`).
+ * counted among the process's model calls (`countedBriefly`), and never in the process's first minutes (`PROBES_FROM_UPTIME_MS`).
  */
 export function composeReturningCompanies(input: Readonly<{
   pool: Pool;
@@ -264,8 +315,11 @@ export function composeReturningCompanies(input: Readonly<{
   modelCalls?: Pick<ModelCallCounter, "enter">;
   mayAsk?: () => boolean;
   now?: () => number;
+  /** How long this process has run, in milliseconds. */
+  uptimeMs?: () => number;
 }>): ReturningCompanies {
   const now = input.now ?? Date.now;
+  const uptimeMs = input.uptimeMs ?? (() => process.uptime() * 1_000);
   return createReturningCompanies({
     targets: input.targets,
     seatedModelsOf: input.seatedModelsOf,
@@ -279,7 +333,7 @@ export function composeReturningCompanies(input: Readonly<{
       if (socket === undefined) throw new Error("this gate has no socket here");
       return createPreviewGateStateRpcPort({ budget_socket: socket, scope_id: input.previewGate.scope_id }).state();
     },
-    ...(input.mayAsk === undefined ? {} : { mayAsk: input.mayAsk }),
+    mayAsk: () => uptimeMs() >= PROBES_FROM_UPTIME_MS && input.mayAsk?.() !== false,
     now
   });
 }

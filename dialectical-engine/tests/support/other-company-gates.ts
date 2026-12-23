@@ -7,14 +7,19 @@ import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { createOtherCompanyCheckers, type OtherCompanyCheckers } from "../../apps/runner/src/other-company-checkers.js";
 import { createOwnCompanyChecks, type OwnCompanyChecks } from "../../apps/runner/src/own-company-checks.js";
+import { createReturningCompanies, type ReturningCompanies, type WhoIsBack } from "../../apps/runner/src/returning-companies.js";
+import { createCallScheduler } from "../../apps/runner/src/call-scheduler.js";
 import type { CallSubjectResolver } from "../../apps/runner/src/call-lane-gateway.js";
-import { parsePreviewGateState, previewModelRowForRef, type PreviewGateState } from "@debateai/providers";
+import { randomUUID } from "node:crypto";
+import {
+  PROVIDER_PROBE_UNBILLED_REFUSAL, parsePreviewGateState, previewModelRowForRef, type PreviewGateState, type ProviderDiscoveryTarget, type ProviderProbeObservation
+} from "@debateai/providers";
 
 /** An AI a test names, and when it was last seen answering; absent, before the test began. */
 export type NamedForTest = Readonly<{ providerRef: string; maker: string; model: string; seenAt?: number }>;
 export type RealGate = "anthropic" | "deepinfra";
 
-const subjects: CallSubjectResolver = Object.freeze({ subjectOf: (providerRef: string) => {
+export const subjects: CallSubjectResolver = Object.freeze({ subjectOf: (providerRef: string) => {
   const row = previewModelRowForRef(providerRef);
   if (row === undefined) throw new Error(`test: ${providerRef} is no reviewed target`);
   return Object.freeze({ model: row.model, vendor: row.provider, gate: row.provider });
@@ -27,8 +32,9 @@ export const gateStateFor = (provider: string, over: Readonly<{ state?: string; 
 
 /** The runner's setting, one per process: these AIs named, over gates that are open unless `readGate` says otherwise. */
 export function otherCompanyCheckersOf(named: () => readonly NamedForTest[],
-  readGate: (gate: string) => Promise<PreviewGateState> = async (gate) => gateStateFor(gate)): OtherCompanyCheckers {
-  return createOtherCompanyCheckers({ named: () => named().map((checker) => ({ seenAt: 1, ...checker })), subjects, readGate });
+  readGate: (gate: string) => Promise<PreviewGateState> = async (gate) => gateStateFor(gate), told: Partial<Omit<WhoIsBack, "reachableIn">> = {}): OtherCompanyCheckers {
+  return createOtherCompanyCheckers({ back: { answered: () => undefined, droppedOut: () => undefined, ...told,
+    reachableIn: () => named().map((checker) => ({ seenAt: 1, ...checker })) }, subjects, readGate });
 }
 
 /**
@@ -52,8 +58,14 @@ export function realGates() {
     worker.stdin.write(`${JSON.stringify(question)}\n`);
   });
   const started = Date.now();
-  const at = (): number => Date.now() - started;
+  let ahead = 0;
+  const at = (): number => Date.now() - started + ahead;
   const sent: Record<RealGate, { model: string; reached: boolean; answer: Promise<string> }[]> = { anthropic: [], deepinfra: [] };
+  const readGate = async (gate: string): Promise<PreviewGateState> => {
+    const state = parsePreviewGateState(await ask({ op: "state", gate, at: at() }));
+    if (state === undefined) throw new Error("not a gate's state");
+    return state;
+  };
   return {
     /** One call that left for a gate, in the order the calls left; a reading asked later knows it. "ANSWERED", or the gate's refusal. */
     call(gate: RealGate, model: string, reached: boolean): Promise<string> {
@@ -67,11 +79,9 @@ export function realGates() {
     },
     /** Calls under way at once when their company went away: none of them reaches it. The gate's refusal of each. */
     lostTogether: async (gate: RealGate, models: readonly string[]) => await ask({ op: "together", gate, at: at(), models }) as readonly string[],
-    readGate: async (gate: string): Promise<PreviewGateState> => {
-      const state = parsePreviewGateState(await ask({ op: "state", gate, at: at() }));
-      if (state === undefined) throw new Error("not a gate's state");
-      return state;
-    },
+    readGate,
+    /** The same answer past the second it may be old: a scripted debate is over before that second is. */
+    readFresh: (gate: string): Promise<PreviewGateState> => { ahead += 1_100; return readGate(gate); },
     /** The gate's own count, read past the one second its state answer may be old: a scripted debate takes less. */
     readNow: async (gate: string): Promise<PreviewGateState> => {
       const now = await ask({ op: "figures", gate }) as Readonly<{ state: string; count: number }>;
@@ -82,4 +92,37 @@ export function realGates() {
     figures: async (gate: RealGate) => await ask({ op: "figures", gate }) as Readonly<{ state: string; reason: string | null; count: number }>,
     close: (): void => { worker.stdin.end(); }
   };
+}
+
+/**
+ * A runner process's own pair, as main.ts would give it: what notices that a company is back and the book that asks its AIs, over the real
+ * gates. Each probe goes through its gate and is counted there; `away` says of a model whether its company cannot be reached. `clock`: the
+ * runner's time, which a test moves past the looks' waits; the gates keep their own. `readGate`: absent, the gate's answer is never old and
+ * the module's pauses are not waited, so a debate of a second or two meets what one of twenty minutes would; given, both are as they are.
+ */
+export function takeoverOver(input: Readonly<{
+  gates: ReturnType<typeof realGates>;
+  targets: readonly ProviderDiscoveryTarget[];
+  lineUp: readonly string[];
+  probes: Parameters<typeof createReturningCompanies>[0]["probes"];
+  away: (model: string) => boolean;
+  clock: () => number;
+  readGate?: (gate: string) => Promise<PreviewGateState>;
+}>): Readonly<{ otherCheckers: OtherCompanyCheckers; returningCompanies: ReturningCompanies; probed: readonly string[] }> {
+  const probed: string[] = [];
+  const readGate = input.readGate ?? input.gates.readFresh;
+  const returningCompanies = createReturningCompanies({
+    targets: input.targets, seatedModelsOf: () => input.lineUp, probes: input.probes, subjects, gateState: readGate, now: input.clock,
+    ...(input.readGate === undefined ? { pause: async () => undefined } : {}),
+    scheduler: createCallScheduler({ policy: { perDebate: 12, perModelPerDebate: 3, perModelPerRunner: { default: 50 } } }),
+    observe: async (target): Promise<ProviderProbeObservation> => {
+      const probedAt = new Date(input.clock());
+      const reached = !input.away(target.model);
+      probed.push(target.model);
+      await input.gates.call(subjects.subjectOf(target.providerRef).gate as RealGate, target.model, reached);
+      return { probeEvidenceRef: randomUUID(), providerRef: target.providerRef, maker: target.maker, state: reached ? "HEALTHY" : "ABSENT",
+        modelId: reached ? target.model : null, failureCode: reached ? null : PROVIDER_PROBE_UNBILLED_REFUSAL, probedAt } as ProviderProbeObservation;
+    }
+  });
+  return { returningCompanies, probed, otherCheckers: createOtherCompanyCheckers({ back: returningCompanies, subjects, readGate, now: input.clock }) };
 }

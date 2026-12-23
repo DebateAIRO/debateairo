@@ -5,7 +5,7 @@
 //     nothing on the person's quota, in the debate's calls or in its totals; its text is the one-word probe's, nothing of the debate;
 //  2. only the AIs of the plan's line-up are asked; another debate's look, or a restart, reads that record and asks nobody;
 //  3. a debate of several companies never looks;
-//  4. a gate near its halt, a halted one and a silent one are asked no probe, over their own sockets, and nothing is recorded;
+//  4. a runner that just started asks nobody; a gate near its halt, a halted one and a silent one are asked no probe, over their own sockets, and nothing is recorded;
 //  5. a probe that hangs ends by its own limit, recorded as not reachable, and the answer meanwhile, at once, is "nobody back".
 // Integration suites are skipped by the CI gate: run this file by hand, alone. Every question is made up.
 import { setTimeout as sleep } from "node:timers/promises";
@@ -16,7 +16,7 @@ import { ServeRepository } from "@debateai/serve";
 import { previewCallSubjects } from "../../apps/runner/src/call-lane-gateway.js";
 import { createCallScheduler } from "../../apps/runner/src/call-scheduler.js";
 import {
-  composeReturningCompanies, createReturningCompanies, type ReturningCompanies, type ReturningCompanyWatch
+  PROBES_FROM_UPTIME_MS, composeReturningCompanies, createReturningCompanies, type ReturningCompanies, type ReturningCompanyWatch
 } from "../../apps/runner/src/returning-companies.js";
 import { createModelCallCounter } from "../../apps/runner/src/runner-retirement.js";
 import {
@@ -55,13 +55,13 @@ let clock = Date.now() - 24 * 60 * MINUTE;
 const laterBy = (minutes: number): void => { clock += minutes * MINUTE; };
 
 /** The noticing as main.ts composes it, on the runner's login; `lineUp` is what the run's settings version seats on its plan side. */
-function noticing(gates: PreviewGates, lineUp: readonly string[] = PREVIEW.premium_model_ids) {
+function noticing(gates: PreviewGates, lineUp: readonly string[] = PREVIEW.premium_model_ids, uptimeMs = PROBES_FROM_UPTIME_MS) {
   const modelCalls = createModelCallCounter();
   const scheduler = createCallScheduler({ policy: OWNER_CALL_CONCURRENCY });
   return { modelCalls, scheduler, companies: composeReturningCompanies({ pool: runnerPool, targets: TARGETS,
     // The gates of this test, whose `/state` a probe reads first.
     previewGate: { ...PREVIEW, budget_socket: gates.sockets.deepinfra!, anthropic_budget_socket: gates.sockets.anthropic! },
-    seatedModelsOf: (_runId, free) => free ? PREVIEW.free_model_ids : lineUp, scheduler, fetch: gates.guardedFetch, modelCalls, now: () => clock }) };
+    seatedModelsOf: (_runId, free) => free ? PREVIEW.free_model_ids : lineUp, scheduler, fetch: gates.guardedFetch, modelCalls, now: () => clock, uptimeMs: () => uptimeMs }) };
 }
 
 /** One pickup of the run as the runner makes it: its stored receipt and its frozen panel, read back from the database. */
@@ -142,6 +142,22 @@ describe("noticing a returned company, as the runner composes and calls it", () 
       await until("Haiku back from the record", () => refs(other).length === 1);
       expect(refs(other)).toEqual([HAIKU_REF]);
     }
+    expect(probed(gates)).toEqual([`PROBE ${HAIKU}`]);
+  });
+
+  it("a runner's first ten minutes: nobody is asked, and what the site already knows is read", async () => {
+    laterBy(60);
+    const debate = await admitted("just-started", true);
+    const gates = await harness.startGates({}, { unbilled: [] });
+    const before = await probeRows();
+    const young = await pickUp(noticing(gates, [DEEPSEEK, HAIKU], PROBES_FROM_UPTIME_MS - 1).companies, debate.runId);
+    await sleep(500);
+    expect([probed(gates), await probeRows(), refs(young)]).toEqual([[], before, []]);
+    const older = await pickUp(noticing(gates, [DEEPSEEK, HAIKU]).companies, debate.runId);
+    await until("Haiku back", () => refs(older).length === 1);
+    laterBy(1);
+    const next = await pickUp(noticing(gates, [DEEPSEEK, HAIKU], 0).companies, debate.runId);
+    await until("Haiku back from the record", () => refs(next).length === 1);
     expect(probed(gates)).toEqual([`PROBE ${HAIKU}`]);
   });
 

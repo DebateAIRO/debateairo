@@ -17,6 +17,7 @@ import { postgresPurposeLines } from "../../apps/api/src/purpose-lines.js";
 import { searchCallSubject } from "../../apps/runner/src/call-lane-gateway.js";
 import type { OtherCompanyCheckers } from "../../apps/runner/src/other-company-checkers.js";
 import type { OwnCompanyChecks } from "../../apps/runner/src/own-company-checks.js";
+import type { ReturningCompanies } from "../../apps/runner/src/returning-companies.js";
 import type { WebStepRunnerSettings } from "../../apps/runner/src/web-step.js";
 import { framedPromptsOf, scriptedShapeAnswers, type ShapePrompt } from "./debate-shape-harness.js";
 import { readFramedMaterial, wirePacket } from "./framed-packet.js";
@@ -123,6 +124,8 @@ export type PathsDebateOptions = Readonly<{
   web?: Readonly<{ webPlan: "PLUS" | "FREE"; planSearch?: boolean }>;
   /** Asked before the script for every gate request; null lets the script answer. */
   before?: (request: GateRequest, chat: string) => GateOverride | null;
+  /** How long the gate holds a request before it answers; absent, no time. */
+  delayMs?: (request: GateRequest) => number;
   /** The runner's progress store (default 0161's on the runner's pool). */
   pathProgress?: PathProgressStore;
   /** The admitted run, given; absent, a new one. */
@@ -153,6 +156,8 @@ export type PathsDebateOptions = Readonly<{
   oneCompany?: true;
   /** The AIs of other companies that head a one-company debate's list of checkers, or the runner's shared setting itself; absent, none. */
   otherCheckers?: (() => readonly NamedForTest[]) | OtherCompanyCheckers;
+  /** What notices that a missing company is back, given with the `otherCheckers` that ask the AIs it names; absent, nobody is looked for. */
+  returningCompanies?: Pick<ReturningCompanies, "pickup">;
   /** The runner's shared book of the debate's own company's checks; absent, its own over gates that are always open. */
   ownChecks?: OwnCompanyChecks;
   /** No rotation pin: the debate's answer roles are the register's own refs (a one-company debate never has one). */
@@ -233,7 +238,7 @@ export async function composedPathsRunner(harness: PathsHarness, debate: Admitte
   const before = options.before;
   const planSearch = options.web?.planSearch === true;
   const gates = await harness.startGates(options.probeScripts ?? {}, options.pathRewrite === true ? { unbilled: [] } : undefined, (request, chat) => before?.(request, chat)
-    ?? (planSearch ? plannedSearchFor(request, chat) ?? readEveryPage(request, chat) : null) ?? scripted(request, chat), undefined, undefined,
+    ?? (planSearch ? plannedSearchFor(request, chat) ?? readEveryPage(request, chat) : null) ?? scripted(request, chat), options.delayMs, undefined,
   options.enabledModels);
   const web = options.web === undefined ? null : pathsWebSettings(options.web.webPlan);
   const composed = await harness.previewRunner(gates, "resend", {
@@ -249,6 +254,7 @@ export async function composedPathsRunner(harness: PathsHarness, debate: Admitte
     ...(options.money === undefined ? {} : { money: options.money }),
     ...(options.otherCheckers === undefined ? {} : { oneCompanyOtherCheckers:
       typeof options.otherCheckers === "function" ? otherCompanyCheckersOf(options.otherCheckers) : options.otherCheckers }),
+    ...(options.returningCompanies === undefined ? {} : { returningCompanies: options.returningCompanies }),
     ...(options.ownChecks === undefined ? {} : { oneCompanyOwnChecks: options.ownChecks }),
     ...(options.pathRewrite === true ? { pathRewrite: true } : {})
   });
