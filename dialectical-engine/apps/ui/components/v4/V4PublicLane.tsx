@@ -244,7 +244,7 @@ export function V4PublicLaneProvider({ debate, lane, pageLine = null, gone = fal
   return (
     <DigMakersContext.Provider value={makers}>
       {/* Its script is fetched only for a signed-in reader (V4PublicLaneSignedInLazy.tsx); nothing shows in its place while it is on its way. */}
-      {signedIn === true && !gone ? <SignedInActions debate={debate} lane={lane} returnPath={returnPath} onActions={setSignedActions} /> : null}
+      {gone ? null : signedIn === true ? <SignedInActions debate={debate} lane={lane} returnPath={returnPath} onActions={setSignedActions} /> : null}
       {/* One place in the tree for the page, signed in or not: what it offers changes, the page is not drawn afresh. */}
       <LaneContext.Provider value={signedIn === true && signedActions !== null ? signedActions : quiet}>{children}</LaneContext.Provider>
       {/* journey-f21 / dig-f25: a dig pressed here keeps the site's one Undo note, bottom-left, as on the V4 pages. */}
