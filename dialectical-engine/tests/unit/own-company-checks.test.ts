@@ -134,6 +134,21 @@ describe("another model than the writer's", () => {
     expect([await ask(one, "B", OTHER_CALL), await ask(one, "B", check("A"))]).toEqual(["ANSWERED", "ANSWERED"]);
   });
 
+  it("nor does the answer to a check that was already under way at the loss", async () => {
+    const { debate } = world(new Set(), { readGate: async () => gateStateFor("deepinfra") });
+    const one = debate("AB");
+    const asked = (reply: Promise<ProviderCallResult>) => one.inTurn("B", one.guarded("B", { call: () => reply })).call(check("A")).then(() => "ANSWERED", () => "LOST");
+    let answer = (): void => undefined;
+    let lose = (): void => undefined;
+    const ends = [asked(new Promise((resolve) => { setTimeout(resolve, 20, RESULT); })), asked(new Promise((resolve) => { answer = () => { resolve(RESULT); }; })),
+      asked(new Promise((_resolve, reject) => { lose = () => { reject(unsent()); }; }))];
+    await new Promise((resolve) => { setTimeout(resolve, 60); });
+    lose();
+    expect([await ends[2], one.passedOver("B", "A")]).toEqual(["LOST", true]);
+    answer();
+    expect([await ends[1], one.passedOver("B", "A")]).toEqual(["ANSWERED", true]);
+  });
+
   it("a model that answers other calls and misses the checks: a second check is tried, and no third; the gate never counts two", async () => {
     const down = new Set(["B"]);
     let now = 1_000_000;
