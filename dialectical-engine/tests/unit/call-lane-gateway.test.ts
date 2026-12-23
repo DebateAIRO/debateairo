@@ -650,9 +650,9 @@ describe("the runner's wiring (source pins)", () => {
     // step (Perplexity plan W3-1) wraps each configured maker's UNWRAPPED copy once, for its one call per run. V4 start
     // step, Task 53: a path debate (which runs no map and no map web step) does the same for its start steps' and gap
     // round's map-only seats and for its own web step — so still once per run. A one-company debate's checker that is off its
-    // panel is wrapped from its UNWRAPPED maker once, and kept (`checkersHeld`).
+    // panel is wrapped from its UNWRAPPED maker once (its money refusals read as its own failure innermost), and kept (`checkersHeld`).
     expect(code.match(/\bsitOutMaker\(/gu) ?? []).toHaveLength(7);
-    expect(code).toContain("const wrapped = sitOutMaker(configured!);");
+    expect(code).toContain("const wrapped = sitOutMaker(Object.freeze({ ...configured!, provider: unaffordableAsFailed(configured!.provider) }));");
     expect(code).toContain("checkersHeld.set(providerRef, made);");
     expect(code.split("members: [...configuredByProviderRef.values()].map((maker) => ({ provider: sitOutMaker(maker).provider,")).toHaveLength(3);
     expect(code).toContain("const wrapped = pathsMapOnly.get(aiRef) ?? sitOutMaker(configured);\n          pathsMapOnly.set(aiRef, wrapped);");

@@ -254,6 +254,22 @@ describe("late, not lost: a debate's story", () => {
     expect(lateStoryMaterialFrom({ v: 2 })).toBeNull();
   });
 
+  it("a one-company debate's story keeps who takes its check over, by ref; material kept before it, and any other story's, has none", () => {
+    const member = (providerRef: string, maker: string) => ({ provider: vendor(byContract).provider, providerRef, maker });
+    const [writer, own, other] = [member("ref-a", "A"), member("ref-a-2", "A"), member("ref-b", "B")];
+    const input: StoryWriteInput = { ...SNAPSHOT, roleMakers: { storyteller: writer, checker: other }, backupSameCompany: true, checkerBackupCandidates: [own] };
+    const kept = JSON.parse(JSON.stringify(lateStoryMaterialOf(input, null))) as Record<string, unknown>;
+    expect(kept.checkerBackupRefs).toEqual(["ref-a-2"]);
+    expect(kept.allowedRefs).toEqual(expect.arrayContaining(["ref-a", "ref-a-2", "ref-b"]));
+    const again = (value: unknown) => lateStoryWriteInput(lateStoryMaterialFrom(value)!, { members: [writer, own, other], subject: WORK, stepLease: (use) => use(),
+      fenceOf: closingRandomBytes, wrap: (provider) => provider });
+    expect(again(kept).checkerBackupCandidates?.map((candidate) => [candidate.providerRef, candidate.maker])).toEqual([["ref-a-2", "A"]]);
+    const { checkerBackupRefs: _kept, ...before } = kept;
+    expect("checkerBackupCandidates" in again(before)).toBe(false);
+    expect(lateStoryMaterialFrom({ ...kept, checkerBackupRefs: [7] })).toBeNull();
+    expect("checkerBackupRefs" in lateStoryMaterialOf({ ...SNAPSHOT }, null)).toBe(false);
+  });
+
   it("asks only the members the first write could ask: the policy's roles as the run's own resolver answered them, never another configured AI", () => {
     // The first write's run had the storyteller and the checker; a member that sat out (ref-sat-out) was never claim-eligible.
     const eligible = new Map([["provider:storyteller", vendor(byContract).provider], ["provider:checker", vendor(byContract).provider]]);

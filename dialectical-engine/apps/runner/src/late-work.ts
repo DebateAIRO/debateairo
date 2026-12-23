@@ -127,7 +127,7 @@ function safe(log: Log | undefined): Log {
 
 /** The members of a write that are not data: the runner's functions and gateways, taken again at each try. */
 const NOT_DATA: ReadonlySet<string> = new Set(["resolveProvider", "stepLease", "costFallback", "roleMakers", "backupCandidates",
-  "backupMakers", "randomBytes", "fenceSeed", "judgeArtifactRefs"]);
+  "checkerBackupCandidates", "backupMakers", "randomBytes", "fenceSeed", "judgeArtifactRefs"]);
 
 /**
  * What is sealed for a late story: every data member of its write as the debate handed it over (`input`), each node's judge
@@ -141,6 +141,8 @@ export type LateStoryMaterial = Readonly<{
   judgeArtifactRefs: readonly (readonly [string, string])[];
   roleRefs: Readonly<{ storyteller: string | null; checker: string | null }> | null;
   backupRefs: readonly string[] | null;
+  /** Who takes the check over in a one-company debate (`checkerBackupCandidates`). Absent: none, and on every material kept before it. */
+  checkerBackupRefs?: readonly string[];
   backupMakers: readonly StoryBackupMaker[] | null;
   resolvedRoles: readonly (readonly [string, string | null])[];
   allowedRefs: readonly string[];
@@ -161,7 +163,8 @@ export function lateStoryMaterialOf(input: StoryWriteInput, fenceSeed: Buffer | 
   const roleRefs = input.roleMakers === undefined ? null
     : Object.freeze({ storyteller: input.roleMakers.storyteller?.providerRef ?? null, checker: input.roleMakers.checker?.providerRef ?? null });
   const backupRefs = input.backupCandidates === undefined ? null : Object.freeze(input.backupCandidates.map((candidate) => candidate.providerRef));
-  const allowedRefs = [...new Set([roleRefs?.storyteller, roleRefs?.checker, ...(backupRefs ?? []), ...resolvedRoles.map(([, ref]) => ref)]
+  const checkerBackupRefs = input.checkerBackupCandidates?.map((candidate) => candidate.providerRef);
+  const allowedRefs = [...new Set([roleRefs?.storyteller, roleRefs?.checker, ...(backupRefs ?? []), ...(checkerBackupRefs ?? []), ...resolvedRoles.map(([, ref]) => ref)]
     .filter((ref): ref is string => typeof ref === "string" && ref.length > 0))].sort();
   return Object.freeze({
     v: 1 as const,
@@ -169,6 +172,7 @@ export function lateStoryMaterialOf(input: StoryWriteInput, fenceSeed: Buffer | 
     judgeArtifactRefs: Object.freeze([...input.judgeArtifactRefs].map(([nodeId, ref]) => Object.freeze([nodeId, ref] as const))),
     roleRefs,
     backupRefs,
+    ...(checkerBackupRefs === undefined ? {} : { checkerBackupRefs: Object.freeze(checkerBackupRefs) }),
     backupMakers: input.backupMakers === undefined ? null
       : Object.freeze(input.backupMakers.map((maker) => Object.freeze({ providerRef: maker.providerRef, maker: maker.maker }))),
     resolvedRoles: Object.freeze(resolvedRoles),
@@ -191,6 +195,7 @@ export function lateStoryMaterialFrom(value: unknown): LateStoryMaterial | null 
   if (roleRefs !== null && !(isRecord(roleRefs) && (roleRefs.storyteller === null || isText(roleRefs.storyteller))
     && (roleRefs.checker === null || isText(roleRefs.checker)))) return null;
   if (value.backupRefs !== null && !(Array.isArray(value.backupRefs) && value.backupRefs.every(isText))) return null;
+  if (value.checkerBackupRefs !== undefined && !(Array.isArray(value.checkerBackupRefs) && value.checkerBackupRefs.every(isText))) return null;
   if (value.backupMakers !== null && !(Array.isArray(value.backupMakers)
     && value.backupMakers.every((maker) => isRecord(maker) && isText(maker.providerRef) && isText(maker.maker)))) return null;
   if (!Array.isArray(value.resolvedRoles) || !value.resolvedRoles.every((pair) => Array.isArray(pair) && pair.length === 2
@@ -224,7 +229,7 @@ export function lateStoryWriteInput(material: LateStoryMaterial, deps: Readonly<
     return member === undefined ? null : Object.freeze({ provider: deps.wrap(member.provider), providerRef: member.providerRef });
   };
   const resolved = new Map(material.resolvedRoles.map(([roleRef, providerRef]) => [roleRef, providerRef] as const));
-  const backups = material.backupRefs === null ? undefined : Object.freeze(material.backupRefs.flatMap((ref): StoryBackupCandidate[] => {
+  const candidatesOf = (refs: readonly string[]) => Object.freeze(refs.flatMap((ref): StoryBackupCandidate[] => {
     const member = byRef.get(ref);
     return member === undefined ? [] : [Object.freeze({ provider: deps.wrap(member.provider), providerRef: member.providerRef, maker: member.maker })];
   }));
@@ -238,7 +243,8 @@ export function lateStoryWriteInput(material: LateStoryMaterial, deps: Readonly<
     ...(material.roleRefs === null ? {} : {
       roleMakers: Object.freeze({ storyteller: maker(material.roleRefs.storyteller), checker: maker(material.roleRefs.checker) })
     }),
-    ...(backups === undefined ? {} : { backupCandidates: backups }),
+    ...(material.backupRefs === null ? {} : { backupCandidates: candidatesOf(material.backupRefs) }),
+    ...(material.checkerBackupRefs === undefined ? {} : { checkerBackupCandidates: candidatesOf(material.checkerBackupRefs) }),
     ...(material.backupMakers === null ? {} : { backupMakers: material.backupMakers }),
     ...(material.fenceSeed === null ? {} : { randomBytes: deps.fenceOf(Buffer.from(material.fenceSeed, "hex")) })
   });

@@ -334,7 +334,7 @@ import {
 } from "./web-packs.js";
 import { EVALUATOR_LENGTH_READER_SOURCES_PROMPT_CONTRACT, EVALUATOR_LENGTH_SOURCES_PROMPT_CONTRACT } from "./answer-checker-sources.js";
 import {
-  ANSWER_CHECKER_IS_WRITER_COMPANY, ANSWER_CHECKER_SAME_COMPANY, answerBackupSignalOf, answerBackupWouldAsk, answerRoleStandIn,
+  ANSWER_BACKUPS_PER_SITE, ANSWER_CHECKER_IS_WRITER_COMPANY, ANSWER_CHECKER_SAME_COMPANY, answerBackupSignalOf, answerBackupWouldAsk, answerRoleStandIn,
   askAnswerBackups, backupAnswerRequest, plannedAfterAnswerBackups, type AnswerBackups
 } from "./answer-backups.js";
 import {
@@ -7242,6 +7242,21 @@ export class WalkingSkeletonRunner {
      * its own. Kept once made, so an AI has one seat for the whole debate. Empty on every other run.
      */
     const checkersHeld = new Map<string, Readonly<{ providerRef: string; maker: string; model: string; provider: ProviderGateway; seat: RunSeat }>>();
+    /**
+     * An AI outside the panel stands on its own gate, which this debate holds no money on: a call its gate or its price has no money for
+     * is that AI's failure, so the next on the list is asked, never the debate's own money stop (the company's next call meets that
+     * itself when it is true). The month's pause and a person's own limit travel as they are.
+     */
+    const unaffordableAsFailed = (provider: ProviderGateway): ProviderGateway => Object.freeze({
+      call: async (request: ProviderCallRequest): Promise<ProviderCallResult> => {
+        try {
+          return await provider.call(request);
+        } catch (error) {
+          const stop = envelopeStopKind(error);
+          throw stop === "MONEY" || stop === "DAILY" ? new ProviderCallFailedError(error, 0, "FAILED", NO_REVIEWER_LEDGER_ENTRY_REF) : error;
+        }
+      }
+    });
     const checkerOfRef = (providerRef: string, model?: string) => {
       const held = checkersHeld.get(providerRef);
       if (held !== undefined) return held;
@@ -7249,7 +7264,7 @@ export class WalkingSkeletonRunner {
       const configured = configuredByProviderRef.get(providerRef);
       if (onPanel === undefined && configured === undefined) return null;
       const maker = onPanel ?? ((): ConfiguredSeatMaker => {
-        const wrapped = sitOutMaker(configured!);
+        const wrapped = sitOutMaker(Object.freeze({ ...configured!, provider: unaffordableAsFailed(configured!.provider) }));
         return settings.bodyCostFallback === true
           ? Object.freeze({ ...wrapped, judge: new Judge(bodyGatewayFor(wrapped, wrapped.provider)) }) : wrapped;
       })();
@@ -11587,17 +11602,27 @@ export class WalkingSkeletonRunner {
         : Object.freeze({ writer: seat(writer), checker: seat(checker) });
     })();
     /**
-     * Who writes and who checks an answer whose step starts now (`answeredHere`: who an earlier copy asked to check it and got answered).
-     * A one-company debate picks the checker here, each time, off the same ordered list as its points' reviewers; with nobody left on it,
-     * and on every other run, the seats above.
+     * Who may check an answer of a one-company debate whose step starts now (`answeredHere`: who an earlier copy asked to check it and got
+     * answered), off the same ordered list as its points' reviewers: the other companies' AIs, then the company's own checker, where the
+     * answers' list ends (its own AI's work is not checked twice over). At most ANSWER_BACKUPS_PER_SITE others stand before it, so an
+     * answer's checks, that many backups at most, always reach it.
      */
-    const pathsSeatsNow = (answeredHere: readonly string[]): PathOutcomesJob["seats"] | null => {
-      if (!oneCompany || pathsFinalSeats === null) return pathsFinalSeats;
-      const checker = oneCompanyCheckers({ writerRef: pathsFinalSeats.writer.providerRef, company: pathsFinalMembers.map((member) => member.providerRef),
-        firstModel: PREVIEW_V2_FINAL_SEATS.checker, answeredHere })[0];
-      return checker === undefined ? pathsFinalSeats : Object.freeze({ writer: pathsFinalSeats.writer,
-        checker: Object.freeze({ providerRef: checker.providerRef, model: checker.model, maker: checker.maker }) });
+    const pathsCheckersNow = (answeredHere: readonly string[]): ReturnType<typeof oneCompanyCheckers> => {
+      if (!oneCompany || pathsFinalSeats === null) return [];
+      const inOrder = oneCompanyCheckers({ writerRef: pathsFinalSeats.writer.providerRef, company: pathsFinalMembers.map((member) => member.providerRef),
+        firstModel: PREVIEW_V2_FINAL_SEATS.checker, answeredHere });
+      const own = inOrder.findIndex((checker) => checker.maker === pathsFinalSeats.writer.maker);
+      return [...inOrder.slice(0, own < 0 ? undefined : own).slice(0, ANSWER_BACKUPS_PER_SITE), ...(own < 0 ? [] : [inOrder[own]!])];
     };
+    /** The final seats with the first of those checkers; with nobody on the list, and on every other run, the seats above. */
+    const pathsSeatsWith = ([checker]: ReturnType<typeof pathsCheckersNow>): PathOutcomesJob["seats"] | null =>
+      checker === undefined || pathsFinalSeats === null ? pathsFinalSeats : Object.freeze({ writer: pathsFinalSeats.writer,
+        checker: Object.freeze({ providerRef: checker.providerRef, model: checker.model, maker: checker.maker }) });
+    /** Who takes over when the first cannot complete its check: the rest of the list, asked through `provider`. None when it is alone on it. */
+    const pathsCheckersAfter = (checkers: ReturnType<typeof pathsCheckersNow>, provider: ProviderGateway): StoryCheckerBackups => Object.freeze({
+      sameCompany: true as const,
+      candidates: Object.freeze(checkers.slice(1).map((checker) => Object.freeze({ provider, providerRef: checker.providerRef, maker: checker.maker })))
+    });
     /**
      * The question the paths' answers so far and the main answer read (Task 53 (a)): the run's line as the person asked it, the step-2
      * place, time and purpose in their own fields, the reading level and the question's language lock.
@@ -11613,8 +11638,8 @@ export class WalkingSkeletonRunner {
       runId: run.runId, free: pathsFree, question: pathsQuestion, readingLevel,
       language: Object.freeze({ name: run.argumentLanguageName, tag: shapeLanguage === null ? "und" : run.argumentLanguageTag }),
       seats: pathsFinalSeats, gateway: pathsGateway, store: pathsStops.store,
-      // A one-company debate's answers so far have no backup checker (no other company is there to check them), and their words
-      // are sealed under its limit.
+      // A one-company debate's answers so far take their backup checkers off its own list (`pathsCheckersAfter`), and their words are
+      // sealed under its limit.
       ...(oneCompany ? { oneCompany: true as const } : { checkerBackups: pathsCheckerBackups }),
       // R22 decision 28, as the closing's: the Haiku target's free count near the line (`pathsTokenCount`); none: the byte guard alone.
       tokenCount: pathsTokenCount, log: pathsLog
@@ -11757,13 +11782,14 @@ export class WalkingSkeletonRunner {
           const backupWroteEarlier = firstWrittenBy.find((ref) => ref !== pathOutcomesBase.seats.writer.providerRef);
           const checkerSite = pathOutcomeCallSiteKey("CHECKER", jobPath.pathNo, 1).slice(0, -1);
           const checkedBy = book.answeredBy((key) => key.startsWith(checkerSite) && firstCheckerKeyOfBackup(key) === null);
+          const ownCheckers = pathsCheckersNow(checkedBy);
           return runPathOutcomeFor(pathOutcomesJobFor({ base: Object.freeze({ ...pathOutcomesBase, gateway,
-            seats: pathsSeatsNow(checkedBy) ?? pathOutcomesBase.seats,
+            seats: pathsSeatsWith(ownCheckers) ?? pathOutcomesBase.seats,
             ...(backupWroteEarlier === undefined ? {} : { backupWroteEarlier }),
-            // A one-company debate: a backup writer of the company (never the writer nor its checker), and no backup checker.
+            // A one-company debate: a backup writer of the company (never the writer nor its checker), and its own list's next checkers.
             writerBackups: oneCompany ? Object.freeze({ ...backupsOf(firstWrittenBy), sameCompany: true as const }) : backupsOf(firstWrittenBy),
-            ...(oneCompany ? {} : { checkerBackups: backupsOf(book.answeredBy((key) => key.startsWith(PATH_OUTCOME_CALL_SITE_PREFIX)
-              && firstCheckerKeyOfBackup(key) !== null)) }) }), path: jobPath }), pathId);
+            checkerBackups: oneCompany ? pathsCheckersAfter(ownCheckers, gateway) : backupsOf(book.answeredBy((key) =>
+              key.startsWith(PATH_OUTCOME_CALL_SITE_PREFIX) && firstCheckerKeyOfBackup(key) !== null)) }), path: jobPath }), pathId);
         },
         found: (foundPath: PathId, nodeId: string, trust: TrustWord) => { pathMarks.found(foundPath, nodeId, trust); },
         failed: async () => {
@@ -13199,12 +13225,13 @@ export class WalkingSkeletonRunner {
                 (candidate) => pathsFinalMembers.find((member) => member.providerRef === candidate.providerRef)?.model, answered)
                 .map((candidate) => Object.freeze({ ...candidate, provider: mainAnswerGateway }))) });
             const writersAsked = mainAnswerBackupsOf(mainAnswerBook.answeredBy((key) => key.startsWith("COMPOSER:SYNTHESIZER:")));
-            // A one-company debate: a backup writer of the company (never the writer nor its checker), and no backup checker at all.
+            // A one-company debate: a backup writer of the company (never the writer nor its checker), and its own list's next checkers.
             const mainAnswerWriterBackups = oneCompany ? Object.freeze({ ...writersAsked, sameCompany: true as const }) : writersAsked;
-            const mainAnswerCheckerBackups = oneCompany ? Object.freeze({ candidates: Object.freeze([]) })
+            const mainAnswerCheckers = pathsCheckersNow(mainAnswerBook.answeredBy((key) =>
+              key.startsWith("POST_COMPOSE_R9:EVALUATOR:") && firstCheckerKeyOfBackup(key) === null));
+            const mainAnswerCheckerBackups = oneCompany ? pathsCheckersAfter(mainAnswerCheckers, mainAnswerGateway)
               : mainAnswerBackupsOf(mainAnswerBook.answeredBy((key) => firstCheckerKeyOfBackup(key) !== null));
-            const mainAnswerSeats = pathsSeatsNow(mainAnswerBook.answeredBy((key) =>
-              key.startsWith("POST_COMPOSE_R9:EVALUATOR:") && firstCheckerKeyOfBackup(key) === null)) ?? pathsFinalSeats;
+            const mainAnswerSeats = pathsSeatsWith(mainAnswerCheckers) ?? pathsFinalSeats;
             main = await runPathsMainAnswer({ runId: run.runId, free: pathsFree,
               answerWords: lengthGuidance?.steps.answer_writer ?? pathsShape!.answerWords,
               // Task 50's note: the main answer reads the language lock and the reading level from its question.
@@ -14156,10 +14183,15 @@ export class WalkingSkeletonRunner {
         // A one-company debate's story is written by its main answer's writer and checked by whom the list gives now.
         const final = oneCompany ? oneCompanyFinalSeatsOf(pathsFinalMembers) : pathsFinalSeatsOf(pathsFinalMembers);
         if (final === null) return null;
-        const checker = oneCompany ? checkerOfRef(pathsSeatsNow([])!.checker.providerRef) ?? final.checker : final.checker;
+        const [first, ...next] = pathsCheckersNow([]);
+        const checker = first ?? final.checker;
         return Object.freeze({
-          storyteller: Object.freeze({ provider: final.writer.provider, providerRef: final.writer.providerRef }),
-          checker: Object.freeze({ provider: checker.provider, providerRef: checker.providerRef })
+          roles: Object.freeze({
+            storyteller: Object.freeze({ provider: final.writer.provider, providerRef: final.writer.providerRef }),
+            checker: Object.freeze({ provider: checker.provider, providerRef: checker.providerRef })
+          }),
+          // Who takes the check over when another company's AI cannot complete it.
+          checkerBackupCandidates: next.map((member) => Object.freeze({ provider: member.provider, providerRef: member.providerRef, maker: member.maker }))
         });
       })();
       if (storyWriter !== undefined && (answerCarriesLabel || floorRecorded)) {
@@ -14202,10 +14234,12 @@ export class WalkingSkeletonRunner {
                 claimEligible: synthesisMakers.filter((member) => sitOut?.sitsOut(member.providerRef) !== true)
               }),
               backupMakers: storyBackupMakersFrom(synthesisMakers),
-              // A one-company debate: a backup storyteller of the same company (never the storyteller nor its checker); no backup checker.
+              // A one-company debate: a backup storyteller of the same company (never the storyteller nor its checker), and its own list's
+              // next checkers.
               // Its story is told from its paths or not at all: a path story whose input failed is a FAILED story, never the classic one,
               // whose roles are no seats of a one-company debate.
-              ...(oneCompany ? { backupSameCompany: true as const, pathsRequired: true as const } : {}),
+              ...(oneCompany ? { backupSameCompany: true as const, pathsRequired: true as const,
+                checkerBackupCandidates: pathsStoryRoles?.checkerBackupCandidates ?? [] } : {}),
               // Beside the backups: the refs whose vendor counts a packet itself, so a checker the 100K line kept from the draft can be
               // followed by one that counts it.
               ...(settings.countedProviderRefs !== undefined ? { countedRefs: settings.countedProviderRefs } : {}),
@@ -14297,7 +14331,7 @@ export class WalkingSkeletonRunner {
                       storyCheckerRef: rotationPin.storyChecker.providerRef
                     }),
               // V4 start step, Task 54: a path debate's story sits where its main answer did, Haiku and GLM, when the run holds both.
-              ...(pathsStoryRoles === null ? {} : { roleMakers: pathsStoryRoles }),
+              ...(pathsStoryRoles === null ? {} : { roleMakers: pathsStoryRoles.roles }),
               // Each story step re-takes the SAME disclosure lease the debate held
               // (this run and its memory-linked prior run), briefly, on this
               // runner's pool: every store and gateway inside it borrows it, and

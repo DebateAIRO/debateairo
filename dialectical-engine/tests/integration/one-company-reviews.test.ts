@@ -16,7 +16,7 @@ import {
   PostgresDigModelRepository, PostgresDigModelRunnerRepository, PostgresDigPicksRepository, PostgresInvestigationRepository,
   PostgresPathResultsRepository, PostgresStartPathsStore, createPool, migrate, type Pool, type StoredStartPathSet
 } from "@debateai/db";
-import { TypedDomainError } from "@debateai/kernel";
+import { TypedDomainError, firstCheckerKeyOfBackup } from "@debateai/kernel";
 import type { ProviderCostEnvelopeSeam } from "@debateai/providers";
 import { ServeRepository } from "@debateai/serve";
 import { continuePausedRun } from "../../apps/api/src/month-pause.js";
@@ -27,6 +27,7 @@ import { admittedPathsRun, composedPathsRunner, runPathsDebate, type PathsDebate
 import {
   DEEPSEEK, FIVE_MAKER_REFS, GLM, HAIKU, MIMO, PANEL_REFS, QWEN, TARGETS, previewDebateHarness, type AdmittedRun, type PreviewRunnerMoney
 } from "../support/preview-debate-harness.js";
+import { readFramedMaterial, wirePacket } from "../support/framed-packet.js";
 import { laterStepContent } from "../support/gate-later-steps.js";
 import { stubChatBody, stubReplyLanguage, type GateOverride, type GateRequest } from "../support/preview-gate-stubs.js";
 import { reviewArtifact, withRequestDerivedBearings } from "../support/reviewBearings.js";
@@ -65,6 +66,7 @@ const DS_OLDER = "preview:deepseek-v4-1-flash";
 const DS_OLDER_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash";
 const MIMO_REF = "preview:mimo-v2-6-pro";
 const MIMO_AI = Object.freeze({ providerRef: MIMO_REF, maker: "Xiaomi", model: MIMO });
+const HAIKU_AI = Object.freeze({ providerRef: "preview:claude-haiku-5-5", maker: "Anthropic", model: HAIKU });
 const WITH_OLDER_DEEPSEEK = Object.freeze({ deepinfra: [GLM, DEEPSEEK, DS_OLDER_MODEL, MIMO, QWEN], anthropic: [HAIKU] });
 const TWO = Object.freeze({ panelRefs: [DS, DS_OLDER], enabledModels: WITH_OLDER_DEEPSEEK });
 const ONE = Object.freeze({ panelRefs: [DS] });
@@ -506,6 +508,77 @@ describe("another company's AI at the head of the list", () => {
       before: (request) => request.kind === "REVIEW" && request.model === MIMO ? { vendorStatus: 500 } : null }));
     expectEachReviewedOnce(await pointsOf(run.debate.runId), otherOf);
   }, 900_000);
+
+  it("that cannot check the first, a middle and the last point: the company's own AI checks those three, and each mark follows who really checked", async () => {
+    // Its reviews in order: each point's text the first time it is asked about it.
+    const inOrder: string[] = [];
+    const reviewedBy = (failing: (at: number) => GateOverride | null) => (request: GateRequest, chat: string): GateOverride | null => {
+      if (request.kind !== "REVIEW") return null;
+      if (request.model !== MIMO) return reviewSaying("agree", chat);
+      const point = readFramedMaterial(wirePacket(chat)).fields.find((field) => field.name === "statement")!.content;
+      if (!inOrder.includes(point)) inOrder.push(point);
+      return failing(inOrder.indexOf(point)) ?? reviewSaying("agree", chat);
+    };
+    const one = { ...TWO, otherCheckers: () => [MIMO_AI], callConcurrency: null };
+    await runPathsDebate(harness, database.pool, options("other-counts", { ...one, before: reviewedBy(() => null) }));
+    const last = inOrder.splice(0).length - 1;
+    expect(last).toBeGreaterThan(3);
+    // Unreachable, a reply nobody can use, and a gate with no money for it.
+    const failures = new Map<number, GateOverride>([[0, { vendorStatus: 500 }], [Math.floor(last / 2), { content: "not a review" }],
+      [last, { gateRefuses: "PREVIEW_TEST_AUTHORITY_STOPPED" }]]);
+    const run = await runPathsDebate(harness, database.pool, options("other-fails-some", { ...one, before: reviewedBy((at) => failures.get(at) ?? null) }));
+    expect(inOrder).toHaveLength(last + 1);
+    const points = await pointsOf(run.debate.runId);
+    expect(points.map((point) => point.reviews)).toEqual(points.map(() => 1));
+    const own = points.filter((point) => point.checker !== MIMO_REF);
+    expect(own).toHaveLength(3);
+    expect(own.map((point) => point.checker)).toEqual(own.map((point) => otherOf(point.writer)));
+    const { page, report } = await wordsOf(run.debate.runId);
+    expect(report).toEqual(page);
+    for (const point of points) expect(page.get(point.node_id)).toBe(point.checker === MIMO_REF ? "SURE_FOR_CASE" : "SAME_COMPANY_AGREED");
+  }, 900_000);
+
+  /** Who answered each check of an answer of the debate and of its story, by the check's own site (a backup's under the same one). */
+  const answerChecksOf = async (runId: string) => {
+    const checks = (await callsOf(runId)).filter((call) => /^(PATH_OUTCOME:CHECKER|POST_COMPOSE_R9:EVALUATOR|STORY:CHECKER):/u.test(call.key));
+    const siteOf = (key: string): string => firstCheckerKeyOfBackup(key) ?? key;
+    return new Map([...new Set(checks.map((call) => siteOf(call.key)))].sort()
+      .map((site) => [site, checks.filter((call) => call.ok && siteOf(call.key) === site).map((call) => call.actor)] as const));
+  };
+  const ANSWER_CHECKS = ["PATH_OUTCOME_CHECKER", "REPORT_ANSWER_CHECK", "STORY_PATHS_CHECK"];
+
+  it("that cannot check one path's answer: the company's own checker does, and the other answers stay the other company's", async () => {
+    let failing: string | null = null;
+    const run = await runPathsDebate(harness, database.pool, options("other-one-answer", { ...TWO, otherCheckers: () => [MIMO_AI], before: (request, chat) => {
+      if (request.kind !== "PATH_OUTCOME_CHECKER" || request.model !== MIMO) return agreeing(request, chat);
+      const asked = JSON.stringify(readFramedMaterial(wirePacket(chat)).fields);
+      failing ??= asked;
+      return asked === failing ? { vendorStatus: 500 } : null;
+    } }));
+    const checks = [...(await answerChecksOf(run.debate.runId)).values()];
+    expect(checks).toHaveLength(5);
+    expect(checks.filter((by) => by.join() === MIMO_REF)).toHaveLength(4);
+    expect(checks.filter((by) => by.join() === DS_OLDER)).toHaveLength(1);
+  }, 900_000);
+
+  it("that can check no answer (unreachable, no money, an unusable reply, two of them): the company's own checker checks each path's answer, the main answer and the story", async () => {
+    for (const [name, panel, heads, failure, own] of [
+      ["unreachable", TWO, [MIMO_AI], { vendorStatus: 500 }, DS_OLDER],
+      ["no money at its gate", TWO, [MIMO_AI], { gateRefuses: "PREVIEW_TEST_AUTHORITY_STOPPED" }, DS_OLDER],
+      ["one model, which wrote the answer", ONE, [MIMO_AI], { content: "not a check" }, DS],
+      ["two other companies", TWO, [HAIKU_AI, MIMO_AI], { vendorStatus: 500 }, DS_OLDER]
+    ] as const) {
+      const run = await runPathsDebate(harness, database.pool, options(`other-answers-${name.replaceAll(/[^a-z]+/gu, "-")}`, { ...panel, otherCheckers: () => heads,
+        before: (request, chat) => ANSWER_CHECKS.includes(request.kind) && (request.model === MIMO || request.model === HAIKU) ? failure : agreeing(request, chat) }));
+      const checks = await answerChecksOf(run.debate.runId);
+      expect([...checks.keys()].map((key) => key.split(":")[0]), name).toEqual(["PATH_OUTCOME", "PATH_OUTCOME", "PATH_OUTCOME", "POST_COMPOSE_R9", "STORY"]);
+      expect([...checks.values()], name).toEqual([...checks.keys()].map(() => [own]));
+      expect((await pathWordsOf(run.debate.runId)).map((path) => path.fate), name).toEqual(["HELD_UP", "HELD_UP", "HELD_UP"]);
+      // The story's row names who really checked it.
+      expect(await rows("SELECT outcome, checker_lineage->>'provider_ref' AS checker FROM serve.answer_story WHERE run_id=$1", run.debate.runId), name)
+        .toEqual([{ outcome: "READY", checker: own }]);
+    }
+  }, 1_800_000);
 
   it("that is busy: it sits out after its first call, the company checks every point, and the debate goes on arguing", async () => {
     const run = await runPathsDebate(harness, database.pool, options("other-busy", { ...TWO, otherCheckers: () => [MIMO_AI], resilience: true, callConcurrency: null,

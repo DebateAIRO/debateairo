@@ -160,6 +160,8 @@ export function storyCheckerBackupSignalOf(error: unknown): typeof STORY_CHECKER
  * check that failed (`checkerRef`), nor is one to avoid (`avoidRefs`: the first writer, when a backup writer wrote the draft, since
  * it has just failed). Companies are read as the backup writer's rule reads them (`makers` before the sit-out filter, then the
  * candidates). None: null.
+ * `sameCompany`: a one-company debate, whose candidates are the rest of its own ordered list of checkers: the first of them that has not
+ * failed here, the draft's own writer included (no company is excluded).
  */
 export function pickBackupChecker(input: Readonly<{
   candidates: readonly StoryBackupCandidate[];
@@ -167,8 +169,13 @@ export function pickBackupChecker(input: Readonly<{
   checkerRef: string;
   avoidRefs?: readonly string[];
   makers?: readonly StoryBackupMaker[] | undefined;
+  sameCompany?: boolean | undefined;
 }>): StoryRoleMaker | null {
   const avoidRefs = input.avoidRefs ?? [];
+  if (input.sameCompany === true) {
+    const next = input.candidates.find((candidate) => candidate.providerRef !== input.checkerRef && !avoidRefs.includes(candidate.providerRef));
+    return next === undefined ? null : Object.freeze({ provider: next.provider, providerRef: next.providerRef });
+  }
   const known: readonly StoryBackupMaker[] = [...(input.makers ?? []), ...input.candidates];
   const avoidedMakers = new Set(avoidRefs.flatMap((ref) => {
     const maker = known.find((member) => member.providerRef === ref)?.maker;
@@ -180,9 +187,10 @@ export function pickBackupChecker(input: Readonly<{
 
 /**
  * The lists a wrapper hands over for its backup checker: the run's members in their order, and every member's company.
- * `sameCompany`: the run's members are all one company's (a one-company debate): handed over as backup WRITERS, any of them but the
- * writer and the checker may write (`pickBackupStoryteller`'s rule). Never handed over as backup checkers: no company checks its own
- * AI's work twice over.
+ * `sameCompany`: a one-company debate. Handed over as backup WRITERS, any member but the writer and the checker may write
+ * (`pickBackupStoryteller`'s rule). Handed over as backup CHECKERS, the candidates are who follows the planned checker on the debate's
+ * own ordered list, asked in that order (`pickBackupChecker`'s rule): only when another company's AI was asked first, and ending with
+ * the company's own checker, so no company checks its own AI's work twice over.
  */
 export type StoryCheckerBackups = Readonly<{
   candidates: readonly StoryBackupCandidate[];
@@ -201,6 +209,8 @@ export function storyBackupCheckerOf<B>(input: Readonly<{
   makers?: readonly StoryBackupMaker[] | undefined;
   checkerRef: string;
   avoidRefs?: readonly string[];
+  /** A one-company debate's candidates, asked in their order whatever their company (`pickBackupChecker`'s `sameCompany`). */
+  sameCompany?: boolean | undefined;
   /**
    * The most backup checkers one check (one round's call site) asks; absent, every remaining company in turn. A first debate's main
    * answer passes two, the answer's own rule for its backups, so the price shown before Start can count them.
@@ -221,7 +231,7 @@ export function storyBackupCheckerOf<B>(input: Readonly<{
     const avoidRefs = [...(input.avoidRefs ?? []), ...failed];
     const candidates = counted === true ? input.candidates.filter((candidate) => input.counted?.(candidate.providerRef) === true) : input.candidates;
     const chosen = pickBackupChecker({ candidates, writerRef, checkerRef: input.checkerRef,
-      ...(avoidRefs.length === 0 ? {} : { avoidRefs }), makers: input.makers });
+      ...(avoidRefs.length === 0 ? {} : { avoidRefs }), makers: input.makers, ...(input.sameCompany === true ? { sameCompany: true } : {}) });
     const tried = failed.length === 0 ? {} : { failedModels: [...failed] };
     if (chosen === null || (input.limit !== undefined && failed.length >= input.limit)) {
       input.log(STORY_CHECKER_BACKUP_UNAVAILABLE, { step: input.step, round, signal, firstModel: input.checkerRef, ...tried,
