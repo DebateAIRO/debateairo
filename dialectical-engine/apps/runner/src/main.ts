@@ -16,6 +16,8 @@ import { createTeamAlarmRowWriter, startTeamAlarmRetirement } from "@debateai/db
 import { MemoryRepository } from "@debateai/memory";
 import { MonthPause, monthPaused } from "./month-pause.js";
 import { createOwnCompanyChecks } from "./own-company-checks.js";
+import { createOtherCompanyCheckers } from "./other-company-checkers.js";
+import { composeReturningCompanies } from "./returning-companies.js";
 import { composePathRewrite, PATH_REWRITE_WRITER_MODEL } from "./path-rewrite-composition.js";
 import { composeInvestigationClose } from "./investigation-close-sources.js";
 import { runSeatedModelsOf } from "./final-step-backups.js";
@@ -495,6 +497,15 @@ const investigationCloseComposed = composeInvestigationClose({ pool, targets: pr
 // Task 57l: the sweep's and the poke's closings map their root first.
 const investigationClose = investigationCloseComposed === undefined ? undefined : Object.freeze({ ...investigationCloseComposed, ...mapRunOf });
 /**
+ * Whether a company that was missing at the Start of a one-company debate can be reached again (returning-companies.ts). The
+ * preview's alone: only there does a settings version name a plan's line-up, and nobody outside it is ever asked. A look is a model
+ * call through the gate too: counted among the calls, and none starts once this release stops claiming (it ends right after).
+ */
+const returningCompanies = previewGate === undefined ? undefined : composeReturningCompanies({
+  pool, targets: providerTargets, previewGate, seatedModelsOf: runSeatedModels, scheduler: runnerCallScheduler, fetch: previewFetch,
+  modelCalls, mayAsk: () => !retirementSignal.claimsStopped()
+});
+/**
  * The claim-time probe of one target (both claim probes below). Spec 2026-10-11 busy model §2: on the
  * preview, a gate-proven unbilled refusal gets the one 60-second resend, as at ask time, and the claim
  * keeps the LAST observation (the runner records it). Off the preview: one probe, exactly as before.
@@ -651,6 +662,12 @@ const runner = new WalkingSkeletonRunner(pool, providerTopology.primary.provider
   // Preview only: a one-company debate's checks by its own AIs never close the gate it stands on (own-company-checks.ts).
   ...(previewGate === undefined ? {} : {
     oneCompanyOwnChecks: createOwnCompanyChecks({ subjects: previewCallSubjects(previewGate), readGate: previewGateStateReader(previewGate) })
+  }),
+  // Preview only: the AIs of a company that can be reached again take over a one-company debate's checks still to come.
+  ...(previewGate === undefined || returningCompanies === undefined ? {} : {
+    returningCompanies,
+    oneCompanyOtherCheckers: createOtherCompanyCheckers({ back: returningCompanies, subjects: previewCallSubjects(previewGate),
+      readGate: previewGateStateReader(previewGate) })
   }),
   // The targets whose calls have the vendor's own count (Anthropic's wire): a path story's checker the 100K line kept from its draft asks
   // a backup checker among these before the draft is served not checked.
