@@ -62,7 +62,7 @@ const REPORT_PART_REFUSED = /REPORT_END_GAME_PART:([A-Z_]+)/u;
 /**
  * Runs the writer of a report: one SELECT that answers one row with an `outcome`. With an end game, its part is written in the same statement,
  * only when it answers RECORDED: a report stands with the end game it was told of or not at all, and one that stands already is given none.
- * When the part answers anything else the statement undoes itself, as an answer version's does, and END_GAME_PARTS_NOT_KEPT is thrown.
+ * When the part answers anything else, or nothing, the statement undoes itself, as an answer version's does, and END_GAME_PARTS_NOT_KEPT is thrown.
  * Without one the statement is sent as it is.
  */
 export async function writeReportWithEndGame<Row extends Readonly<{ outcome: string }>>(pool: Pick<Pool, "query">,
@@ -71,7 +71,8 @@ export async function writeReportWithEndGame<Row extends Readonly<{ outcome: str
   const next = writer.values.length + 1;
   const sql = `WITH written AS MATERIALIZED (${writer.sql}), kept AS MATERIALIZED (SELECT written.outcome, CASE WHEN written.outcome = 'RECORDED' `
     + `THEN core.record_path_result_part($${next},$${next + 1},$${next + 2}::jsonb,$${next + 3}) END AS end_game FROM written) SELECT kept.outcome, `
-    + "CASE WHEN kept.outcome = 'RECORDED' AND kept.end_game <> 'RECORDED' THEN ('REPORT_END_GAME_PART:' || kept.end_game)::integer END AS refused FROM kept";
+    + "CASE WHEN kept.outcome = 'RECORDED' AND kept.end_game IS DISTINCT FROM 'RECORDED' "
+    + "THEN ('REPORT_END_GAME_PART:' || COALESCE(kept.end_game, 'NONE'))::integer END AS refused FROM kept";
   try {
     return (await pool.query<Row>(sql, [...writer.values, endGame.runId, reportEndGamePartOf(reportId), JSON.stringify(endGame.sealed.envelope),
       endGame.sealed.attestation])).rows[0]!.outcome;

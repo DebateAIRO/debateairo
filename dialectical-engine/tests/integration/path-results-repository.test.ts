@@ -14,8 +14,9 @@ import {
 import {
   PATH_RESULT_CARRIERS, PostgresPathResultsRepository, configureContentEncryption, contentCipherFor, createPool,
   decryptLeasedContentForRun, encryptAttestedContentForRun, endGamePartOf, migrate, notebookPartOf, prepareLeasedContentEncryptionForRun,
-  reportEndGamePartOf, settledPartOf, withRunContentLease, type Pool
+  reportEndGamePartOf, settledPartOf, withRunContentLease, type Pool, type WebSealed
 } from "@debateai/db";
+import { writeReportWithEndGame } from "../../packages/db/src/end-game-parts.js";
 import * as wayBack from "../fixtures/way-back-835a6d892/strict-shapes.js";
 import { provisionRlsLogins, type RlsLogins } from "../support/rls-logins.js";
 import {
@@ -552,6 +553,35 @@ describe("the way back: a result debate's parts (0276's core.path_result_part)",
     expect(await store.recordPathOutcome({ runId, pathId: "b1", outcome: SETTLED_READY })).toBe("ALREADY");
     expect(await store.readPathOutcomes(runId)).toEqual(new Map([["b1", READY]]));
     expect(await raw("SELECT core.read_path_result_parts($1,'settled') AS value", [runId])).toEqual({ value: [] });
+  });
+
+  it("a report whose part answers anything but RECORDED, or nothing at all, is not written: the statement undoes its version", async () => {
+    // The product's own statement on one real connection, over a made-up report writer and a made-up part writer of this connection alone.
+    const seat = await database.pool.connect();
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      await seat.query("CREATE TEMP TABLE made_up_report (report_id text NOT NULL)");
+      await seat.query(`CREATE FUNCTION pg_temp.write_report(p_id text) RETURNS TABLE (outcome text) LANGUAGE sql VOLATILE AS $$
+        INSERT INTO pg_temp.made_up_report VALUES (p_id) RETURNING 'RECORDED'::text $$`);
+      const reportId = "c4000000-0000-4000-8000-000000000004";
+      const sealed = { envelope: { v: 1 }, attestation: Buffer.alloc(32) } as unknown as WebSealed;
+      const answering = async (part: string): Promise<string> => {
+        await seat.query("CREATE OR REPLACE FUNCTION pg_temp.write_part(uuid,text,jsonb,bytea) RETURNS text LANGUAGE sql VOLATILE AS $$ SELECT " + part + "::text $$");
+        const pool = { query: (sql: string, values: unknown[]) => seat.query(sql.replace("core.record_path_result_part(", "pg_temp.write_part("), values) } as unknown as Pool;
+        return writeReportWithEndGame(pool, { sql: "SELECT outcome FROM pg_temp.write_report($1)", values: [reportId] }, reportId, { runId: randomUUID(), sealed });
+      };
+      const written = async (): Promise<number> => (await seat.query("SELECT 1 FROM pg_temp.made_up_report")).rows.length;
+      for (const part of ["NULL", "'ALREADY'"]) {
+        await expect(answering(part), part).rejects.toMatchObject({ code: "END_GAME_PARTS_NOT_KEPT" });
+        expect(await written(), part).toBe(0);
+      }
+      expect(warned.mock.calls.map((call) => (JSON.parse(String(call[0])) as { end_game: string }).end_game)).toEqual(["NONE", "ALREADY"]);
+      expect(await answering("'RECORDED'")).toBe("RECORDED");
+      expect(await written()).toBe(1);
+    } finally {
+      warned.mockRestore();
+      seat.release(true);
+    }
   });
 
   it("the end game a report was told of is kept once per report and read back by report id; the first is kept; one that does not read costs no other", async () => {
