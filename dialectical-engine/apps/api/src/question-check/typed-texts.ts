@@ -28,13 +28,18 @@ export type TypedTextsForCheck = Readonly<{ typed: readonly TypedTextForCheck[];
 export type TypedPath = Readonly<{ ownWords: readonly string[] }>;
 
 const same = (a: string, b: string): boolean => a.trim() === b.trim();
+/** The cards whose words are the public page's own. */
+const PAGE_CARD_PLACE = /^(?:w|o:\d+)$/u;
+
 /**
  * The page's own words of a linked card a pick names, or undefined when the pick names none. Such a pick stands on the card, its id the
  * card's place with the sign an id may not hold (":") written "-", and its words are cut to a path's question, since each pick of a dig may
- * become a path. `cards`: the dig's cards with the page's text of each, as admission read them; a dig on one card has no such pick.
+ * become a path. `cards`: the dig's cards with their text, as admission read them; a dig on one card has no such pick. A path left out
+ * before Start is not on the page: its words are the owner's own debate's, which may still say what a review took out of the page, so a pick
+ * of it is held to the rule for the owner's stored suggestions.
  */
 export function linkedCardWordsOf(pick: DigPick, cards: readonly Readonly<{ place: string; text: string }>[]): string | undefined {
-  if (cards.length < 2 || pick.suggestion_id !== pick.place.replaceAll(":", "-")) return undefined;
+  if (cards.length < 2 || !PAGE_CARD_PLACE.test(pick.place) || pick.suggestion_id !== pick.place.replaceAll(":", "-")) return undefined;
   const card = cards.find((one) => one.place === pick.place);
   return card === undefined ? undefined : cutPathText(card.text.trim(), START_STEP_LIMITS.pathQuestionMaxChars);
 }
