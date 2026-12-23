@@ -348,7 +348,13 @@ async function answerMerge(menu: StartMenu = NUCLEAR_MENU): Promise<void> {
   await settle();
 }
 
-/** Next, the check (the first save), then the list (its save at once). */
+/** The try the page makes at Next, as this tab's entry and the kept copy hold it. */
+const TRY = { id: expect.stringMatching(/^[0-9a-f-]{36}$/u) as string, at: expect.any(Number) as number };
+
+/**
+ * Next, the check (the first save), then the lists as they land and the list put together (each saved at once). The lists' own save is
+ * taken off the record here, so each test below counts the saves after the list.
+ */
 async function toSaved(): Promise<void> {
   await mount();
   await click(nextButton());
@@ -357,7 +363,11 @@ async function toSaved(): Promise<void> {
   await emit(list(1), list(2), cut(2));
   await answerMerge();
   expect(writes("POST")).toHaveLength(1);
-  expect(writes("PUT")).toHaveLength(1);
+  const [lists, ready, ...more] = writes("PUT");
+  expect(more).toEqual([]);
+  expect(lists!.body!.doc!.reading).toMatchObject({ end: "LEFT_EARLY", late_lists: [signedList(1), signedList(2)] });
+  expect(ready!.body!.doc!.reading.end).toBe("READY");
+  net.calls.splice(net.calls.indexOf(lists!), 1);
 }
 
 describe("the first save (owner card 'When saved': automatically after Next; spec §3.3)", () => {
@@ -366,7 +376,8 @@ describe("the first save (owner card 'When saved': automatically after Next; spe
     const before = net.calls.length;
     await click(nextButton());
     expect(onStepTwo()).toBe(true);
-    expect(net.calls.slice(before)).toEqual([]);
+    // Next reads the list of kept questions once more (the same words are not read twice), and writes nothing.
+    expect(net.calls.slice(before)).toEqual([expect.objectContaining({ method: "GET", path: SAVED })]);
     await emit(CHECK);
     expect(writes("PUT")).toEqual([]);
     const posts = writes("POST");
@@ -377,7 +388,7 @@ describe("the first save (owner card 'When saved': automatically after Next; spe
     expect(posts[0]!.body!.doc!.reading.read_line).toBe(Q);
     // The id goes into step 2's entry beside the words, the router's own keys stay, and the address names neither.
     const state = window.history.state as { __NA?: boolean; tree?: unknown; v4ask?: unknown };
-    expect(state.v4ask).toEqual({ step: "read", words: Q, savedId: ID });
+    expect(state.v4ask).toEqual({ step: "read", words: Q, savedId: ID, tried: TRY });
     expect(state.__NA).toBe(true);
     expect(state.tree).toEqual([1]);
     expect(window.location.search).toBe("?step=2");
@@ -385,13 +396,15 @@ describe("the first save (owner card 'When saved': automatically after Next; spe
     await emit(list(1), list(2), cut(2));
     await answerMerge();
     const puts = writes("PUT");
-    expect(puts).toHaveLength(1);
-    expect(puts[0]!.path).toBe(`${SAVED}/${ID}`);
-    expect(puts[0]!.body!.revision).toBe(1);
-    expect(puts[0]!.body!.doc!.reading.end).toBe("READY");
-    expect(puts[0]!.body!.doc!.reading.menu).toEqual(signedMenu(NUCLEAR_MENU));
+    // The lists as they landed, then the list put together.
+    expect(puts).toHaveLength(2);
+    expect(puts.map((put) => put.path)).toEqual([`${SAVED}/${ID}`, `${SAVED}/${ID}`]);
+    expect(puts.map((put) => put.body!.revision)).toEqual([1, 2]);
+    expect(puts[0]!.body!.doc!.reading).toMatchObject({ end: "LEFT_EARLY", late_lists: [signedList(1), signedList(2)] });
+    expect(puts[1]!.body!.doc!.reading.end).toBe("READY");
+    expect(puts[1]!.body!.doc!.reading.menu).toEqual(signedMenu(NUCLEAR_MENU));
     expect(writes("POST")).toHaveLength(1);
-    // S1 A: while the account keeps the question, the card has no "Reloading this page reads your question again." line.
+    // A reload asks no AI again, so the card never says it does.
     expect(textCount(RELOAD_LINE)).toBe(0);
   });
 
@@ -403,7 +416,7 @@ describe("the first save (owner card 'When saved': automatically after Next; spe
     expect(writes("PUT")).toHaveLength(1);
     await wait(1);
     expect(writes("PUT")).toHaveLength(2);
-    expect(writes("PUT")[1]!.body!.revision).toBe(2);
+    expect(writes("PUT")[1]!.body!.revision).toBe(3);
     expect(writes("PUT")[1]!.body!.doc!.page.box.text).toBe(`${Q}\n\nUntil when? Up to 2050.`);
     await click(buttonNamed("Up to 2030.")!);
     await wait(300);
@@ -501,8 +514,32 @@ describe("when saving stops (spec §3.3)", () => {
     await click(buttonNamed("Up to 2050.")!);
     await wait(3_000);
     expect(accountCalls()).toHaveLength(after);
-    // The question lives on the page only, as before saved questions: the card's reload line is true again.
-    expect(textCount(RELOAD_LINE)).toBe(1);
+    expect(textCount(RELOAD_LINE)).toBe(0);
+  });
+
+  it("20 kept, one then deleted on step 1: the same words' Next keeps the question after all; while there are still 20, one try for each Next", async () => {
+    vi.useFakeTimers();
+    let full = true;
+    net.answer = (call) => call.method === "POST" && full ? net.json(409, { error: "SAVED_QUESTIONS_FULL", message: "SAVED_QUESTIONS_FULL" }) : undefined;
+    await mount();
+    await click(nextButton());
+    await emit(CHECK);
+    await emit(list(1), list(2), cut(2));
+    await answerMerge();
+    const again = async (): Promise<void> => {
+      await act(async () => { window.history.back(); await vi.advanceTimersByTimeAsync(50); });
+      await settle();
+      await click(nextButton());
+      await wait(3_000);
+    };
+    await again();
+    expect(writes("POST")).toHaveLength(2);
+    expect(textCount(FULL)).toBe(1);
+    full = false;
+    await again();
+    expect(writes("POST")).toHaveLength(3);
+    expect(textCount(FULL)).toBe(0);
+    expect((window.history.state as { v4ask?: { savedId?: string } }).v4ask?.savedId).toBeDefined();
   });
 
   it("a passing fault (500): the change is not saved (the page asks before leaving), and it goes again once the browser is back online", async () => {
@@ -572,7 +609,7 @@ describe("Start names the saved question and removes it (spec §3.7)", () => {
     expect(deletes()).toEqual([]);
   });
 
-  it("Back, new words, Next: the new reading goes by PUT to the same id, never a second POST", async () => {
+  it("Back, new words, Next: the new question gets a copy of its own, and the one before stays kept as it was", async () => {
     await toSaved();
     await browserBack();
     expect(onStepTwo()).toBe(false);
@@ -582,12 +619,14 @@ describe("Start names the saved question and removes it (spec §3.7)", () => {
     expect(onStepTwo()).toBe(true);
     expect(server.lists).toHaveLength(2);
     await emit(CHECK);
-    expect(writes("POST")).toHaveLength(1);
-    const last = writes("PUT").at(-1)!;
-    expect(writes("PUT")).toHaveLength(2);
-    expect(last.path).toBe(`${SAVED}/${ID}`);
-    expect(last.body!.doc!.reading.read_line).toBe(changed);
-    expect(last.body!.doc!.reading.end).toBe("LEFT_EARLY");
+    const [first, second, ...more] = writes("POST");
+    expect(more).toEqual([]);
+    expect(writes("PUT")).toHaveLength(1);
+    expect(second!.body!.doc!.reading.read_line).toBe(changed);
+    expect(second!.body!.doc!.reading.end).toBe("LEFT_EARLY");
+    const tryOf = (call: typeof first): unknown => (call!.body!.doc!.page as unknown as { try?: { id?: unknown } }).try?.id;
+    expect(tryOf(second)).toEqual(TRY.id);
+    expect(tryOf(second)).not.toBe(tryOf(first));
   });
 });
 
