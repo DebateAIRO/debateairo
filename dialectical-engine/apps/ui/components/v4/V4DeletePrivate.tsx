@@ -224,7 +224,7 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
   /** The sign-in ended before anything was deleted: the sign-in dialog, then the security check once more (the grant belonged to that sign-in). */
   const signInThenConfirm = async (pressedAtMs: number): Promise<void> => {
     setSaid("");
-    const how = await askSignInAgain({ pressedAtMs, purpose: isDig ? "DELETE_DIG" : "DELETE", returnFocus: returnTo });
+    const how = await askSignInAgain({ pressedAtMs, purpose: "CONFIRM", returnFocus: returnTo });
     if (!live.current) return;
     if (how === "GO_ON") setPhase({ kind: "CONFIRM" });
     else if (how === "CANNOT_ASK") refuse("NOT_ACCEPTED");
@@ -239,7 +239,7 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
     setPhase({ kind: "OPENING" });
     let refusal = await offerNow();
     if (refusal === "SIGNED_OUT") {
-      const how = await askSignInAgain({ pressedAtMs, purpose: isDig ? "DELETE_DIG" : "DELETE", returnFocus: returnTo });
+      const how = await askSignInAgain({ pressedAtMs, purpose: "CONFIRM", returnFocus: returnTo });
       if (!live.current) return;
       if (how !== "GO_ON") {
         if (how === "CANNOT_ASK") refuse("READ_FAILED");
@@ -421,7 +421,7 @@ function DeleteDialog({ runId, phase, acknowledged, onAcknowledge, digWorking, w
             <p className="b">{t(authCatalog, "auth.security.title")}</p>
             {/* The security check says its own errors (a wrong code, too many tries) and is tried again in place, a sign-in that ended is
                 asked for over it; only Cancel or a confirmation ends this step. */}
-            <SignedInSecurityConfirmation purpose={isDig ? "DELETE_DIG" : "DELETE"} ranOut={phase.ranOut === true} v4Catalog={catalog} destructive catalog={authCatalog} client={client}
+            <SignedInSecurityConfirmation purpose="CONFIRM" ranOut={phase.ranOut === true} v4Catalog={catalog} destructive catalog={authCatalog} client={client}
               authorization={{ action: "DELETE_PRIVATE_DEBATE", target_run_id: runId }} disabled={!acknowledged}
               onConfirmed={onConfirmed} onCancel={onClose} />
           </div>

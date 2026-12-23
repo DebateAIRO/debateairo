@@ -21,8 +21,8 @@ import { signInHasEnded } from "./signInEnded.js";
  */
 export type SignInAnswer = "GO_ON" | "PRESS_AGAIN" | "CLOSED" | "CANNOT_ASK";
 
-/** What goes on after the sign-in, for the dialog's last sentence (`v4.signInAgain.after.*`). */
-export type SignInPurpose = "VERSION" | "START" | "DIG" | "DELETE" | "DELETE_DIG" | "DELETE_COPY" | "PUBLISH" | "REQUEST";
+/** What goes on after the sign-in, for the dialog's last sentence (`v4.signInAgain.after.*`); CONFIRM: what the person confirms once more. */
+export type SignInPurpose = "VERSION" | "START" | "DIG" | "CONFIRM" | "REQUEST";
 
 /** The dialog: sign in; another account is signed in; signed in, but the request does not go by itself. */
 export type SignInAgainStep = "SIGNED_OUT" | "OTHER_ACCOUNT" | "PRESS_AGAIN";
