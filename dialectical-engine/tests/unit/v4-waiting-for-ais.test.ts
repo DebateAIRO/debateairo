@@ -83,6 +83,7 @@ describe("the ask", () => {
     const { asks, client } = serverWithout(["may_wait", "wait_for_others"]);
     expect(await ask(client, true)).toEqual({ id: RUN });
     expect(asks).toHaveLength(2);
+    expect(asks[0]).toMatchObject({ may_wait: true, wait_for_others: true });
     const { may_wait: _wait, wait_for_others: _others, ...rest } = asks[0]!;
     expect(asks[1]).toEqual(rest);
     expect(asks[1]).toMatchObject({ dig_brief_ref: "brief.sig", reads_typed_texts: true });
