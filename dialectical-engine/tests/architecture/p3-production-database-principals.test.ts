@@ -379,7 +379,7 @@ describe("P3-01 production database-principal manifest", () => {
           effectiveMemberships: [],
           ownsDatabases: ["debateai"],
           ownsSchemas: [
-            "audit_crypto_internal", "billing", "core", "dig_check", "erasure_dig_rule", "erasure_digs", "erasure_held_copy", "erasure_reconcile", "evidence", "held_copy", "identity",
+            "audit_crypto_internal", "billing", "cleaned_version", "core", "dig_check", "erasure_cleaned_version", "erasure_dig_rule", "erasure_digs", "erasure_held_copy", "erasure_reconcile", "evidence", "held_copy", "identity",
             "ledger", "legal", "memory", "obs", "observation", "register", "rls", "scorecard", "serve", "support", "support_chat"
           ]
         });
@@ -2574,6 +2574,61 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_billing_runtime",
   "source": "migrations/0279_waiting_run_handover.sql",
   "grants": ["EXECUTE ON FUNCTION identity.start_waiting_run_in_release(uuid,timestamptz,text,bigint)", "EXECUTE ON FUNCTION identity.read_waiting_dig(uuid)"]
+},
+// 0288: a cleaned version of a debate, kept until its owner answers: the site's own work and the live marks on the API's system login, the
+// owner's read and answer on its request login, a public page's mark, the erasure's forget in a schema of its own, and the account's export.
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0288_cleaned_versions.sql",
+  "grants": [
+    "USAGE ON SCHEMA cleaned_version",
+    "EXECUTE ON FUNCTION cleaned_version.read_stand(uuid)",
+    "EXECUTE ON FUNCTION cleaned_version.begin(uuid,uuid,text,integer,text,text,jsonb,boolean,text)",
+    "EXECUTE ON FUNCTION cleaned_version.record_part_answer(uuid,text,integer,bigint,jsonb,bytea)",
+    "EXECUTE ON FUNCTION cleaned_version.note_unanswered(uuid,integer,bigint)",
+    "EXECUTE ON FUNCTION cleaned_version.finish(uuid,text,jsonb,bytea)",
+    "EXECUTE ON FUNCTION cleaned_version.read_current(uuid)",
+    "EXECUTE ON FUNCTION cleaned_version.record_words_result(uuid,uuid,jsonb,integer,integer,bigint)",
+    "EXECUTE ON FUNCTION cleaned_version.mark_out_of_date(uuid,text)",
+    "EXECUTE ON FUNCTION cleaned_version.may_publish(uuid,text,text)",
+    "EXECUTE ON FUNCTION cleaned_version.mark_published(uuid,uuid,text,text,jsonb)",
+    "EXECUTE ON FUNCTION cleaned_version.settle(uuid,integer)",
+    "EXECUTE ON FUNCTION cleaned_version.read_list_marks(uuid[])",
+    "EXECUTE ON FUNCTION cleaned_version.read_debate_marks(uuid[],uuid[])"
+  ]
+},
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0288_cleaned_versions.sql",
+  "grants": [
+    "USAGE ON SCHEMA cleaned_version",
+    "EXECUTE ON FUNCTION cleaned_version.read_own(uuid,uuid)",
+    "EXECUTE ON FUNCTION cleaned_version.answer_own(uuid,uuid,uuid,uuid,text,text,text,jsonb,bytea)"
+  ]
+},
+{
+  "roleName": "debateai_runtime",
+  "source": "migrations/0288_cleaned_versions.sql",
+  "grants": [
+    "USAGE ON SCHEMA cleaned_version",
+    "EXECUTE ON FUNCTION cleaned_version.read_public_mark(uuid)"
+  ]
+},
+{
+  "roleName": "debateai_erasure_runtime",
+  "source": "migrations/0288_cleaned_versions.sql",
+  "grants": [
+    "USAGE ON SCHEMA erasure_cleaned_version",
+    "EXECUTE ON FUNCTION erasure_cleaned_version.forget_erased_debate(uuid)"
+  ]
+},
+{
+  "roleName": "debateai_data_export_worker",
+  "source": "migrations/0288_cleaned_versions.sql",
+  "grants": [
+    "USAGE ON SCHEMA cleaned_version",
+    "EXECUTE ON FUNCTION cleaned_version.read_data_export(uuid,uuid)"
+  ]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -4527,6 +4582,20 @@ it("discloses exactly 0279's grants and takes none back: a waiting run's start a
     "GRANT EXECUTE ON FUNCTION identity.read_waiting_dig(uuid) TO debateai_billing_runtime;",
     "GRANT EXECUTE ON FUNCTION identity.start_waiting_run_in_release(uuid,timestamptz,text,bigint) TO debateai_billing_runtime;"
   ]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0288's grants and takes none back: the site's work to the system login, the owner's two to the request login, one each to a public page, the erasure and the export", async () => {
+  const SOURCE = "migrations/0288_cleaned_versions.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const disclosed = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE);
+  expect(actual).toEqual(disclosed.flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort());
+  // One of each is the schema's USAGE.
+  expect(disclosed.map(({ roleName, grants }) => [roleName, grants.length])).toEqual([["debateai_rls_all_accounts", 14],
+    ["debateai_billing_runtime", 3], ["debateai_runtime", 2], ["debateai_erasure_runtime", 2], ["debateai_data_export_worker", 2]]);
+  expect(actual.some((statement) => /stand_of|drop_texts|hold_proposal|lock_debate|guard_|enforce_content|refused_codes/u.test(statement))).toBe(false);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 

@@ -12,8 +12,8 @@ import { DataExportBuildError, project, row, rows, string, type RawRow } from ".
  * only), the AIs' lineage and rounds, internal artifact references, and any record the readers do not return.
  */
 
-/** The six readers whose answers this file arranges, each kept whole as one raw section. */
-export const DIG_RAW_SECTIONS = ["dig_model", "dig_picks", "public_debates", "public_tree", "tree_updates", "held_copies", "held_copy_ends"] as const;
+/** The readers whose answers this file arranges, each kept whole as one raw section. */
+export const DIG_RAW_SECTIONS = ["dig_model", "dig_picks", "public_debates", "public_tree", "tree_updates", "held_copies", "held_copy_ends", "cleaned_versions"] as const;
 type DigRawSection = typeof DIG_RAW_SECTIONS[number];
 
 /**
@@ -66,6 +66,12 @@ export const DIG_KEEP_COLUMNS = {
     reopens: ["run_id", "round", "reopened_at"],
     strays: ["run_id", "publication_ref", "reason", "recorded_at"],
   },
+  // A version of a debate without the details its publication check refused, and what the person answered to it (0288's
+  // cleaned_version.read_data_export): codes and times, and each text under the debate's own key.
+  cleaned_versions: {
+    proposals: ["proposal_id", "run_id", "round", "opened_at", "state", "state_since", "outcome", "refused", "publication_ref", "content"],
+    answers: ["answer_id", "proposal_id", "run_id", "answered_at", "kind", "words_result", "words_refused", "words_checked_at", "content"],
+  },
 } as const;
 /** Each dig of a private copy inside the copy's row (0256's `digs`). */
 const HELD_DIG_COLUMNS = ["run_id", "dig_order", "dig_level", "parent_kind", "position_ref", "holds_private_text", "joined_at"] as const;
@@ -76,7 +82,7 @@ const PICK_COLUMNS = ["pick_no", "kind", "suggestion_id", "place", "author", "co
 /** The carriers of a dig's sealed records, each opened under the run that sealed it with the key the writer bound it to. */
 export type DigExportCarrier = "identity.dig_pick" | "identity.path_rewrite_input" | "identity.path_rewrite" | "identity.web_plan_path"
   | "identity.path_update" | "identity.main_answer_update" | "identity.run_purpose_lines" | "identity.public_dig_input" | "identity.public_answer_update"
-  | "held_copy.line_update" | "held_copy.answer" | "held_copy.input";
+  | "held_copy.line_update" | "held_copy.answer" | "held_copy.input" | "cleaned_version.proposal" | "cleaned_version.answer";
 
 type ReaderRows<S extends DigRawSection> = Record<keyof typeof DIG_KEEP_COLUMNS[S], RawRow[]>;
 
@@ -157,6 +163,8 @@ type Bucket = {
   heldCopy: RawRow | null; heldDig: RawRow | null; heldRows: RawRow[]; heldAnswers: RawRow[]; heldInputs: RawRow[];
   /** 0262: how each round of the dig's work on its copy ended, its owner's re-opens; or the dig kept as a stray of its page. */
   heldEnds: RawRow[]; heldReopens: RawRow[]; stray: RawRow | null;
+  /** 0288: the cleaned versions made of the debate, and the person's answers to them. */
+  cleaned: RawRow[]; cleanedAnswers: RawRow[];
   /** The person's own debates (or digs) the records say it was dug from, newest run each. */
   parents: string[];
   /** A record says it was dug from a run that is not the person's own: named nowhere in the export. */
@@ -165,7 +173,7 @@ type Bucket = {
 };
 const emptyBucket = (): Bucket => ({ levels: [], rewrites: [], pauses: [], webPlans: [], pickSets: [], inputs: [], contributions: [],
   freeAsks: [], publicInputs: [], publicAnswers: [], pathUpdates: [], mainAnswers: [], purposeLines: [], heldCopy: null, heldDig: null, heldRows: [],
-  heldAnswers: [], heldInputs: [], heldEnds: [], heldReopens: [], stray: null, parents: [], foreignParent: false, link: null, member: null });
+  heldAnswers: [], heldInputs: [], heldEnds: [], heldReopens: [], stray: null, cleaned: [], cleanedAnswers: [], parents: [], foreignParent: false, link: null, member: null });
 
 const without = (source: Row, ...names: string[]): Row => Object.fromEntries(Object.entries(source).filter(([name]) => !names.includes(name)));
 
@@ -177,6 +185,7 @@ export async function arrangeDigs(input: {
   const keep = DIG_KEEP_COLUMNS;
   const model = reader(raw, "dig_model"), picks = reader(raw, "dig_picks"), pub = reader(raw, "public_debates");
   const tree = reader(raw, "public_tree"), updates = reader(raw, "tree_updates"), held = reader(raw, "held_copies"), heldWayOut = reader(raw, "held_copy_ends");
+  const cleanedVersions = reader(raw, "cleaned_versions");
   // A run of the account's is exported as its newest run; any other run (another person's) keeps its own id.
   const ref = (runId: unknown): string => { const id = string(runId); return newestOf.get(id) ?? id; };
   const ownRuns = new Set([...newestOf.keys(), ...newestOf.values()]);
@@ -277,6 +286,14 @@ export async function arrangeDigs(input: {
   for (const source of heldWayOut.ends) bucket(source.run_id).heldEnds.push(source);
   for (const source of heldWayOut.reopens) bucket(source.run_id).heldReopens.push(source);
   for (const source of heldWayOut.strays) bucket(source.run_id).stray ??= source;
+  for (const source of cleanedVersions.proposals) {
+    seals.add(source, string(source.run_id), "cleaned_version.proposal", string(source.proposal_id));
+    bucket(source.run_id).cleaned.push(source);
+  }
+  for (const source of cleanedVersions.answers) {
+    seals.add(source, string(source.run_id), "cleaned_version.answer", string(source.answer_id));
+    bucket(source.run_id).cleanedAnswers.push(source);
+  }
   await seals.open(new Set(rows(raw.erasure_tombstones).map((item) => string(item.run_id))), input.ownerView, input.decrypt);
 
   // Which dig a main-answer version came from: the dig whose own rewrite or update started it.
@@ -352,11 +369,17 @@ export async function arrangeDigs(input: {
         const { notice_at, outcome, publication_ref, decided_at } = project(source, keep.public_debates.free_public_asks);
         return { notice_at, outcome, public_debate_reference: publication_ref ?? null, decided_at };
       })],
+      ["cleaned_versions", found.cleaned.map((source) => {
+        const { publication_ref, ...version } = sealed(source, keep.cleaned_versions.proposals, "proposal_id", "run_id");
+        return { ...version, public_debate_reference: publication_ref ?? null,
+          your_answers: found.cleanedAnswers.filter((answer) => answer.proposal_id === source.proposal_id)
+            .map((answer) => sealed(answer, keep.cleaned_versions.answers, "answer_id", "proposal_id", "run_id")) };
+      })],
     ];
     for (const [name, list] of lists) if (list.length > 0) listed[name] = list;
     const status = seals.statusOf([...found.rewrites, ...found.webPlans, ...found.pickSets.flatMap((set) => rows(set.picks)), ...found.inputs,
       ...found.publicInputs, ...found.publicAnswers, ...found.pathUpdates, ...found.mainAnswers, ...found.purposeLines, ...found.heldRows,
-      ...found.heldAnswers, ...found.heldInputs]);
+      ...found.heldAnswers, ...found.heldInputs, ...found.cleaned, ...found.cleanedAnswers]);
     if (status !== undefined) listed.records_content_status = status;
     return listed;
   }

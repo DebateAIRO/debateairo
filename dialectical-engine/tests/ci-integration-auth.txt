@@ -421,3 +421,7 @@ tests/integration/unsaved-answer-run.test.ts
 # logins, the upload undone before and after the start, two processes at once, and a public debate hidden or taken back meanwhile.
 # No AI is asked anything (no network, no keys). About one minute alone on the Mac.
 tests/integration/waiting-run-handover-0279.test.ts
+# A cleaned version of a debate, kept until its owner answers (0288): prepared across a restart with nothing bought twice; the person's yes,
+# no and own words; a debate that moved past it, noticed at each step and at the publish; who may read and call what; nothing in the clear;
+# its place in the export and in both deletions; the page's mark; the tidying; and the step applied twice.
+tests/integration/cleaned-versions-0288.test.ts

@@ -5472,6 +5472,69 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     }
   });
 
+  it("chains a kept cleaned version 0288 after 0279 as an expand step of two schemas, four tables and their functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    const at = names.indexOf("0288_cleaned_versions.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0279_waiting_run_handover.sql", "0288_cleaned_versions.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/cleaned-versions-forward0288.json")).toString("utf8"))).toEqual({
+      version: "cleaned-versions-forward0288-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0279_waiting_run_handover.sql", manifestSha256: sha256(await bytesOf("lineage/waiting-run-handover-forward0279.json")),
+        verifierSha256: previous.verifierSha256 },
+      migration: { name: "0288_cleaned_versions.sql", sha256: sha256(await bytesOf("0288_cleaned_versions.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/cleaned-versions-forward0288.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]!);
+    expect(new Set(created).size).toBe(27);
+    const tables = [...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+)/gmu)].map((match) => match[1]!);
+    expect(tables).toEqual(["cleaned_version.proposal", "cleaned_version.part_answer", "cleaned_version.answer", "cleaned_version.public_mark"]);
+    expect([...step.sql.matchAll(/^CREATE SCHEMA IF NOT EXISTS ([a-z_]+);/gmu)].map((match) => match[1])).toEqual(["cleaned_version", "erasure_cleaned_version"]);
+    // Everything it makes is in its own two schemas, no earlier step names them, and it writes no earlier table.
+    for (const name of created) expect(name).toMatch(/^(?:erasure_)?cleaned_version\./u);
+    const earlier = (await Promise.all(names.slice(0, at).map(async (name) => (await bytesOf(name)).toString("utf8")))).join("\n");
+    expect(earlier).not.toMatch(/\bcleaned_version\b/u);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect(statements).not.toMatch(/\bbilling\.|\bDROP (?!TRIGGER IF EXISTS [a-z_]+ ON cleaned_version\.)|(?:INSERT INTO|\bUPDATE|DELETE FROM) (?!cleaned_version\.)[a-z_]+\./u);
+    // The erasure login's one function is outside the schemas the release before counts when it starts.
+    expect([...step.sql.matchAll(/^GRANT ([^;]*?) TO debateai_erasure_runtime;/gmu)].map((match) => match[1])).toEqual(["USAGE ON SCHEMA erasure_cleaned_version",
+      "EXECUTE ON FUNCTION erasure_cleaned_version.forget_erased_debate(uuid)"]);
+    // The loader digests both schemas, every table and every function the step creates.
+    const loader = await readFile(new URL("migration-forward0288.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0279_waiting_run_handover.sql";');
+    expect(loader).toContain('["cleaned_version", "erasure_cleaned_version"]');
+    for (const table of tables) expect(loader).toContain(`"${table}"`);
+    const digested = [...loader.matchAll(/^ {2}"([a-z_.0-9]+)\([^"]*\)",?$/gmu)].map((match) => match[1]!);
+    expect(digested.sort()).toEqual([...created].sort());
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const heading = "## A cleaned version is kept (0288)";
+    const section = readme.slice(readme.indexOf(heading));
+    expect(section.startsWith(heading)).toBe(true);
+    for (const needle of ["0279", "waiting-run-handover-forward0279.json", "0288_cleaned_versions.sql", "cleaned-versions-forward0288.json",
+      "packages/db/src/migration-forward0288.ts", "MIGRATION_FORWARD0288_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier",
+      "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "amendsPostconditionsOf",
+      "debateai_billing_runtime", "debateai_rls_all_accounts", "debateai_runtime", "debateai_erasure_runtime", "debateai_data_export_worker",
+      "tests/integration/cleaned-versions-0288.test.ts", ...tables, ...created
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and a cleaned version is kept \(0288, below\) the one hundred and sixty-eighth[.,]/u);
+    // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
+    if (names.at(-1) === "0288_cleaned_versions.sql") {
+      expect(flat).toContain("(0288, below) the one hundred and sixty-eighth. A step is added");
+      for (const needle of ["(after 0288: 0288, `cleaned-versions-forward0288.json`, and", "0131 to 0288 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
+
   it("chains a private copy's material by review revision 0266 after 0265 as a drained step that keeps 0130's verifier, declares its two amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);

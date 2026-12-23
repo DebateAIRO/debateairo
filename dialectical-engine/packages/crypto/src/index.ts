@@ -2514,7 +2514,12 @@ export const CONTENT_CARRIERS = Object.freeze([
   "held_copy.input",
   "held_copy.material",
   // 0265: what a dig of a copy reads, sealed again under the dig's key after a review changed the public debate, bound to its own id.
-  "held_copy.fresh_material"
+  "held_copy.fresh_material",
+  // 0288: a cleaned version of a debate, the AIs' answers while it is prepared and the person's own words for it, each sealed under the
+  // debate's own key and bound to the row's id: private like the debate until its owner says yes.
+  "cleaned_version.proposal",
+  "cleaned_version.part_answer",
+  "cleaned_version.answer"
 ] as const);
 
 export type ContentCarrier = typeof CONTENT_CARRIERS[number];
