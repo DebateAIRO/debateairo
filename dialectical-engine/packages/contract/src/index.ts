@@ -1803,6 +1803,39 @@ export const PublishRunResponseSchema = z.union([PublicationTransitionSchema, Pu
 export const PublishWaitCancelledSchema = z.object({ state: z.enum(["CANCELLED", "NOT_WAITING"]) }).strict();
 export type PublishWaitCancelled = z.infer<typeof PublishWaitCancelledSchema>;
 /**
+ * Why a Make public that the site kept ended without the debate going public: a check refused it (with the statement), the team refused it,
+ * what would go public is no longer what the person agreed to, the account's safety changed since the press (a passkey removed, a password
+ * reset or the account recovered, closing, or locked), the end-of-debate check removed the debate, the person deleted it, or it is not one
+ * that may be published any more.
+ */
+export const PublishRequestEndReasonSchema = z.enum(["REFUSED", "TEAM_REFUSED", "ANSWER_CHANGED", "PEN_NAME_CHANGED", "PASSKEY_REMOVED",
+  "ACCOUNT_RECOVERED", "ACCOUNT_CLOSING", "ACCOUNT_LOCKED", "REMOVED", "DELETED", "NOT_ALLOWED"]);
+export type PublishRequestEndReason = z.infer<typeof PublishRequestEndReasonSchema>;
+/**
+ * GET /v1/runs/{id}/publish-request, to the debate's owner alone: where their latest Make public stands. The press is kept by the site and
+ * carried to its end by itself (migration 0284), so this is all a page needs to say it truly, whenever it is opened.
+ * NONE: nothing was asked, or the person stopped it. CHECKING: the checks run or are about to. WAITING_FOR_AIS: no AI answered;
+ * `next_try_at` is the next try, null while one is running. NEEDS_TEAM: a check marked it, so a person on the team must read it once the
+ * owner asks (POST /v1/runs/{id}/publication-review). WITH_TEAM: they asked. PUBLIC and ENDED: it is over.
+ */
+export const PublishRequestStateSchema = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("NONE") }).strict(),
+  z.object({ state: z.literal("CHECKING") }).strict(),
+  z.object({ state: z.literal("WAITING_FOR_AIS"), next_try_at: z.iso.datetime({ offset: true }).nullable() }).strict(),
+  z.object({ state: z.literal("NEEDS_TEAM") }).strict(),
+  z.object({ state: z.literal("WITH_TEAM") }).strict(),
+  z.object({ state: z.literal("PUBLIC"), public_ref: z.uuid() }).strict(),
+  z.object({ state: z.literal("ENDED"), reason: PublishRequestEndReasonSchema, statement: PublicationRefusalStatementSchema.optional() }).strict()
+]).refine((read) => read.state !== "ENDED" || (read.reason === "REFUSED") === (read.statement !== undefined),
+  { message: "a statement goes with REFUSED alone" });
+export type PublishRequestState = z.infer<typeof PublishRequestStateSchema>;
+/** Why a press of Make public was not kept, told to the debate's owner alone; anyone else reads the opaque RUN_NOT_FOUND. */
+export const PUBLISH_CONFIRMATION_EXPIRED = "CONFIRMATION_EXPIRED" as const;
+export const PUBLISH_ALREADY_PUBLIC = "ALREADY_PUBLIC" as const;
+export const PublishNotKeptSchema = z.object({
+  error: z.enum([PUBLISH_CONFIRMATION_EXPIRED, PUBLISH_ALREADY_PUBLIC]), message: z.enum([PUBLISH_CONFIRMATION_EXPIRED, PUBLISH_ALREADY_PUBLIC])
+}).strict();
+/**
  * GET /v1/runs/{id}/visibility: the publish's own two fields and, security review F2, `dig`: sent (true) only for a dig, which is never published,
  * so the page offers no Publish for it. The publish's 201 keeps the two fields alone.
  * `public_stage`: sent only to the owner, and only as KEPT_PRIVATE, for a private Free debate the publication check refused (BLOCK or UNSURE,
@@ -2726,6 +2759,8 @@ export const contractInventory = Object.freeze({
     "POST /v1/runs/{id}/publish",
     // Migration 0237: the person stops a Publish that waits for its checks.
     "POST /v1/runs/{id}/publish-wait/cancel",
+    // Migration 0284: where the owner's latest Make public stands.
+    "GET /v1/runs/{id}/publish-request",
     // Migration 0250: the one check on the person's own dig of a public debate, its rounds and its proposal, and their version for a re-check.
     "GET /v1/runs/{id}/dig-check",
     "POST /v1/runs/{id}/dig-check",
@@ -2793,7 +2828,7 @@ export const contractInventory = Object.freeze({
     RecoveryEmailSettingsSchema,RecoveryEmailRequestSchema,RecoveryEmailRemoveRequestSchema,
     AccountEmailSchema,EmailChangeRequestSchema,EmailChangePendingSchema,EmailChangeLinkRequestSchema,
     EmailChangeConfirmedSchema,EmailChangeCancelledSchema,
-    PublicationTransitionSchema, PublishWaitSchema, PublishWaitingSchema, PublishWaitCancelledSchema, RunVisibilitySchema, OwnerPublicChangesSchema, DigNotPublishableSchema, PublicDebateSummarySchema, PublicDebateSchema, PublicDebateListSchema,
+    PublicationTransitionSchema, PublishWaitSchema, PublishWaitingSchema, PublishWaitCancelledSchema, PublishRequestStateSchema, PublishNotKeptSchema, RunVisibilitySchema, OwnerPublicChangesSchema, DigNotPublishableSchema, PublicDebateSummarySchema, PublicDebateSchema, PublicDebateListSchema,
     DeploymentSchema, AnswerSummarySchema, OpenRunSummarySchema, AnswerIndexSchema,
     SynthesisFlagSchema, SynthesisCheckHoldSchema, RemovalNoticeTakeSchema,
     AnswerSchema, InspectionSchema, NodeSchema,

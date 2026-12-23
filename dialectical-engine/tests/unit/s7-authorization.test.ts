@@ -176,6 +176,7 @@ const EXPECTED_AUTHORIZATION_MATRIX = Object.freeze([
   { route: "GET /v1/runs/{id}/answer", auth: "user", resource: "run-owner", action: "read-run-answer" },
   { route: "POST /v1/runs/{id}/publish", auth: "user", resource: "run-owner", action: "publish" },
   { route: "POST /v1/runs/{id}/publish-wait/cancel", auth: "user", resource: "run-owner", action: "cancel-publish-wait" },
+  { route: "GET /v1/runs/{id}/publish-request", auth: "user", resource: "run-owner", action: "read-publish-request" },
   { route: "GET /v1/runs/{id}/dig-check", auth: "user", resource: "run-owner", action: "read-dig-check" },
   { route: "POST /v1/runs/{id}/dig-check", auth: "user", resource: "run-owner", action: "send-dig-version" },
   { route: "POST /v1/runs/{id}/publication-review", auth: "user", resource: "run-owner", action: "request-review" },
@@ -532,7 +533,8 @@ describe("S7 deny-by-default authorization", () => {
     // The list of a person's private copies (0264), for "My questions" (GET /v1/account/private-copies): 279.
     // Apple's form-post return (POST /v1/auth/social/apple/callback) left with Apple sign-in; Google is the one company: 278.
     // The line an open page keeps (GET /v1/public/debates/{id}/live, GET /v1/live): 280.
-    expect(contractInventory.routes).toHaveLength(280);
+    // Make public as a request the site keeps (0284): where it stands, GET /v1/runs/{id}/publish-request: 281.
+    expect(contractInventory.routes).toHaveLength(281);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);
   });
 

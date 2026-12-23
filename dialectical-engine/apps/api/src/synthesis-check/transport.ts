@@ -33,8 +33,9 @@ export class SynthesisCheckFailure extends Error {
   // noBackup: no other AI is asked after this failure: a money stop at the gate, or a vendor that declined to answer.
   // slotsFull: the gate's slots stayed full for its whole slot wait (gate-transport.ts gateSlotsFull): with a backup, the check
   // asks the backup at once instead of this AI a second time.
+  // notSent: the call never left (publication-check/own-calls.ts), so it is not counted as one that was made.
   constructor(readonly code: SynthesisCheckFailureCode, readonly responded = false, readonly refused = false, readonly noBackup = false,
-    readonly slotsFull = false) {
+    readonly slotsFull = false, readonly notSent = false) {
     super(code);
     this.name = "SynthesisCheckFailure";
   }

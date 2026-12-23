@@ -29,6 +29,8 @@ export type StartGateCall<T> = Readonly<{
 export interface StartPassGates {
   /** Whether every one of these models could be called now: no gate of theirs is shut, or has one of our calls. None, or one with no gate: no. */
   ready(models: readonly string[]): Promise<boolean>;
+  /** Whether this model's gate would let a call through now, whoever else of ours is at it: `call` then waits for its turn there. */
+  lets(model: string): Promise<boolean>;
   /** One call; HELD: it was not sent. */
   call<T>(model: string, asked: StartGateCall<T>): Promise<Readonly<{ value: T }> | "HELD">;
   /** A call of this pass was not answered: it sends no other. */
@@ -88,6 +90,10 @@ export function createStartGates(ports: Readonly<Partial<Record<PreviewGateName,
           if (gates.length === 0 || models.some((model) => gateOf(model) === null) || gates.some((gate) => taken.get(gate)?.calling === true)) return false;
           await Promise.all(gates.map((gate) => taken.get(gate)?.free));
           return !over() && (await Promise.all(gates.map(lets))).every(Boolean);
+        },
+        async lets(model: string): Promise<boolean> {
+          const gate = gateOf(model);
+          return gate !== null && !over() && await lets(gate);
         },
         async call<T>(model: string, { queue, wanted, send }: StartGateCall<T>): Promise<Readonly<{ value: T }> | "HELD"> {
           const gate = gateOf(model);
