@@ -97,6 +97,13 @@ describe("a dig's own failed page and the map's offer to try it again", () => {
     }
   });
 
+  it("the person's own dig on their debate, made private while it waited, says it could not start and to try again, not that it can't be dug", async () => {
+    const page = await draw(digPage("RUN_SETUP_FAILED:PUBLIC_DIG_NOT_PUBLIC", "OFFER"));
+    expect(text(page)).toContain(CATALOG["v4.dig.failed"]!);
+    expect(text(page)).not.toContain(CATALOG["v4.public.refusal.notPublic"]!);
+    expect(text(page)).toContain(CATALOG["v4.debate.digFailedBackNote"]!);
+  });
+
   it("a first question's failed page takes no word from the map", async () => {
     const run = { ...failedDig(UNAVAILABLE), question_line: "Should the town plant more trees?" } as RunProjection;
     const page = await draw(

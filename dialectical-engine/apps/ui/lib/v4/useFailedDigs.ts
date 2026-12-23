@@ -112,7 +112,7 @@ export function useFailedDigs(input: Readonly<{
         if (retry.continues === true) continueDig(dig.link.childRunId, retry.target, mode);
         else queueDig(retryPending(retry, mode, Date.now(), DIG_UNDO_MS));
       },
-      reasonText: (reason, keepsFailing) => digFailureMessage(reason, catalog, keepsFailing === true)
+      reasonText: (reason, keepsFailing) => digFailureMessage(reason, catalog, keepsFailing === true, true)
     };
   }, [map, digs, canDig, digMode, planTier, servedQuestionLine, catalog, locale, queueDig, refused]);
 }

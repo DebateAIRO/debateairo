@@ -1456,7 +1456,7 @@ describe("(S13) a waiting debate started after an activation is re-admitted on t
    * figure), line entries, start marks, reasons and supersession edges.
    */
   function s13Room(input: Readonly<{
-    active: () => number; passed?: (version: number) => boolean; line?: readonly WaitingRun[]; daySpent?: number;
+    active: () => number; passed?: (version: number) => boolean; line?: readonly WaitingRun[]; daySpent?: number; current?: boolean; expectedHigh?: number;
     dig?: "OPEN" | "UNDER_REVIEW" | "NOT_PUBLIC" | "PARENT_GONE" | null; handOver?: Awaited<ReturnType<NonNullable<AskRoomLine["startInRelease"]>>>;
   }>) {
     const moves: string[] = [];
@@ -1479,7 +1479,7 @@ describe("(S13) a waiting debate started after an activation is re-admitted on t
       siteConcurrentDebates: 8,
       ownReleaseIsCurrent: async (executor, version) => {
         steps.push(`release:${String(version)}:${where(executor)}`);
-        return version === undefined || (input.passed?.(version) ?? true);
+        return input.current !== false && (version === undefined || (input.passed?.(version) ?? true));
       },
       activeDebates: async () => 0,
       activeSettingsVersion: async (executor) => {
@@ -1490,7 +1490,8 @@ describe("(S13) a waiting debate started after an activation is re-admitted on t
     const spend: AskRoomSpend = {
       readDaySpentMicros: async () => input.daySpent ?? 0, readSiteCountedHoldsMicros: async () => 0,
       readOwnerSpentMicros: async () => 0, readOwnerCountedHoldsMicros: async () => 0,
-      openHold: async (_client, hold) => { holds.push(Object.freeze({ runId: hold.runId, heldMicros: hold.heldMicros })); }
+      openHold: async (_client, hold) => { holds.push(Object.freeze({ runId: hold.runId, heldMicros: hold.heldMicros })); },
+      ...(input.expectedHigh === undefined ? {} : { readExpectedHighMicros: async () => input.expectedHigh! })
     };
     const line: AskRoomLine = {
       // One page: the whole line from the start, nothing after a cursor (the waker reads until a page comes back empty).
@@ -1631,8 +1632,8 @@ describe("(S13) a waiting debate started after an activation is re-admitted on t
     expect(outcome).toEqual({ kind: "STARTED", runId: run.runId, value: `job:${run.runId}` });
     expect(r.moves).toEqual([`${run.runId}->${RELEASE}@${String(ACTIVE)}:tx`]);
     expect(r.holds).toEqual([{ runId: run.runId, heldMicros: ESTIMATES[SITE] }]);
-    // One start: the database's own statement wrote it, so the room writes no second one, no edge and no place in line.
-    expect([r.started, r.edges, r.entered]).toEqual([[], [], []]);
+    // One start: the database's own statement wrote it, so the room writes no second one, no edge, no place in line and no reason to wait.
+    expect([r.started, r.edges, r.entered, r.reasons]).toEqual([[], [], [], []]);
   });
 
   it("(0279) a hand-over the database answers otherwise holds nothing and queues nothing: gone from the line, or a switch came between", async () => {
@@ -1665,14 +1666,32 @@ describe("(S13) a waiting debate started after an activation is re-admitted on t
     await expect(debate.room.startWaiting(run, never)).resolves.toMatchObject({ kind: "NEEDS_READMISSION" });
   });
 
-  it("(0279) a dig whose own version this release no longer passes keeps its place and holds nobody else back; a switch still ends the pass", async () => {
+  it("(0279) a dig whose own version this release no longer passes is closed when its turn comes, not left at the head of the line; a switch still ends the pass", async () => {
     const run = waiting({ registerVersion: SITE });
-    const r = s13Room({ active: () => ACTIVE, line: [run], dig: "OPEN", passed: (version) => version !== SITE });
-    await expect(r.room.startWaiting(run, never)).resolves.toEqual({ kind: "VERSION_NOT_PASSED" });
-    expect([r.holds, r.started, r.moves]).toEqual([[], [], []]);
+    const notSite = (version: number): boolean => version !== SITE;
+    const r = s13Room({ active: () => ACTIVE, line: [run], dig: "OPEN", passed: notSite });
+    await expect(r.room.startWaiting(run, never)).resolves.toEqual({ kind: "ASK_AGAIN" });
+    expect([r.holds, r.started, r.moves, r.reasons]).toEqual([[], [], [], []]);
+    // Its turn has not come: it waits as any run does. Its place went meanwhile: that is said instead. Started or ended meanwhile: nothing.
+    const full = s13Room({ active: () => ACTIVE, line: [run], dig: "OPEN", passed: notSite, daySpent: 100_000 });
+    await expect(full.room.startWaiting(run, never)).resolves.toEqual({ kind: "SITE_FULL" });
+    const hidden = s13Room({ active: () => ACTIVE, line: [run], dig: "UNDER_REVIEW", passed: notSite });
+    await expect(hidden.room.startWaiting(run, never)).resolves.toEqual({ kind: "DIG_PLACE_GONE", place: "UNDER_REVIEW" });
+    const gone = s13Room({ active: () => ACTIVE, line: [], dig: "OPEN", passed: notSite });
+    await expect(gone.room.startWaiting(run, never)).resolves.toEqual({ kind: "GONE" });
+    // The release itself is not current, or the active version is the one refused: nothing here is this dig's fault.
+    const switching = s13Room({ active: () => ACTIVE, line: [run], dig: "OPEN", passed: () => false, current: false });
+    await expect(switching.room.startWaiting(run, never)).resolves.toEqual({ kind: "SWITCHING" });
     const onActive = waiting({ registerVersion: ACTIVE });
     const refused = s13Room({ active: () => ACTIVE, line: [onActive], dig: "OPEN", passed: () => false });
     await expect(refused.room.startWaiting(onActive, never)).resolves.toEqual({ kind: "SWITCHING" });
+  });
+
+  it("(0279) a run handed over is held at the figure its person was asked with, when one was stored", async () => {
+    const run = waiting({ releaseKey: OLDER, registerVersion: SITE });
+    const r = s13Room({ active: () => ACTIVE, line: [run], dig: "OPEN", expectedHigh: 4_321 });
+    await expect(r.room.startWaiting(run, async () => "job", handOverOn(ACTIVE))).resolves.toMatchObject({ kind: "STARTED" });
+    expect(r.holds).toEqual([{ runId: run.runId, heldMicros: 4_321 }]);
   });
 
   it("(0279) a dig whose place is gone never starts, whichever release admitted it and whether or not there is room", async () => {

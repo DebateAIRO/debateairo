@@ -9643,7 +9643,7 @@ export class PostgresAskApplication implements AskApplication {
           await this.#recordRunSetupFailure(run.runId, "PLAN_CHANGED");
           continue;
         }
-        // Side-by-side C11: one of its choices is no longer offered. It never started and used none of the person's
+        // Side-by-side C11: one of its choices is no longer offered, or (0279) the settings a dig was asked with. It never started and used none of the person's
         // allowance; the debate page says so and asks them to ask again (CHOICE_GONE).
         if (outcome.kind === "ASK_AGAIN") {
           failed += 1;

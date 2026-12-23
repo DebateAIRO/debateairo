@@ -502,12 +502,12 @@ export interface AskRoomReader {
  * offers one of its choices; nothing was written, and the waker closes it ("please ask again"). NEEDS_READMISSION's `dig`
  * says the run is a dig, which is never re-admitted: a new run would carry none of its records. DIG_PLACE_GONE: the public
  * debate (or the private copy) a waiting dig was pressed on is not there for it any more; nothing was written, and the
- * waker closes it. VERSION_NOT_PASSED: a dig this release admitted on a version it no longer passes; it keeps its place.
+ * waker closes it. ASK_AGAIN too: a dig this release admitted on a version it no longer passes.
  */
 export type WaitingStart<T> =
   | Readonly<{ kind: "STARTED"; runId: string; value: T }>
   | Readonly<{ kind: "SITE_FULL" | "PERSON_FULL" | "GONE" | "PLAN_CHANGED" | "FUNDING_FAILED" | "ACCOUNT_HELD" }>
-  | Readonly<{ kind: "SITE_BUSY" | "SWITCHING" | "ASK_AGAIN" | "VERSION_NOT_PASSED" }>
+  | Readonly<{ kind: "SITE_BUSY" | "SWITCHING" | "ASK_AGAIN" }>
   | Readonly<{ kind: "DIG_PLACE_GONE"; place: Exclude<WaitingDigPlace, "OPEN"> }>
   | Readonly<{ kind: "NEEDS_READMISSION"; planId: PlanId | null; preview?: RoomPreview; dig?: true }>;
 
@@ -1273,7 +1273,8 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
    *      stored about it is there, and one that does not start was never moved.
    * A dig (0279) is asked for its place first: one whose public debate or private copy is gone answers DIG_PLACE_GONE and
    * never starts, whichever release admitted it. And a dig this release admitted itself starts on its own version though
-   * another is active now: 0143 records a move between releases only, and a new run would not be that dig.
+   * another is active now: 0143 records a move between releases only, and a new run would not be that dig. Once this release
+   * no longer passes that version, it can never start here: at the START it would have had, it answers ASK_AGAIN.
    * Without a gate (every room before C8, and every test that builds none) no release is compared: today's start.
    */
   async startWaiting<T>(
@@ -1302,12 +1303,14 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
       // version is not this start's to pass), and neither does an ASK_AGAIN plan or a moved plan: the release alone.
       const startVersion = readmit !== null || handOver !== null ? (planMoved ? undefined : readmission?.registerVersion)
         : readmission === undefined && !stale ? run.registerVersion : undefined;
+      let versionGone = false;
       if (gate !== undefined && !(await gate.ownReleaseIsCurrent(tx, startVersion))) {
-        // SWITCHING ends the waker's whole pass, so a dig kept on its own older version (above) must not answer it for a refusal of
-        // that version alone: it keeps its place, and the runs after it are tried.
+        // Only a dig starts on a version that is not the active one (above). When this release no longer passes that version, the dig can
+        // never start here: it is measured as any run and then closed (`versionGone`, below), never SWITCHING, which would end the
+        // waker's whole pass at every look.
         const ownOlderVersion = readmission === undefined && digPlace !== null && active !== undefined && startVersion !== undefined && startVersion !== active;
-        if (ownOlderVersion && await gate.ownReleaseIsCurrent(tx)) return Object.freeze({ kind: "VERSION_NOT_PASSED" as const });
-        return Object.freeze({ kind: "SWITCHING" as const });
+        if (!ownOlderVersion || !(await gate.ownReleaseIsCurrent(tx))) return Object.freeze({ kind: "SWITCHING" as const });
+        versionGone = true;
       }
       if (!(await this.#options.line.isWaiting(tx, run.runId))) return Object.freeze({ kind: "GONE" as const });
       if (digPlace !== null && digPlace !== "OPEN") return Object.freeze({ kind: "DIG_PLACE_GONE" as const, place: digPlace });
@@ -1390,7 +1393,9 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
         const preview: RoomPreview = Object.freeze({ admission, estimateMicros, now, personUses, waitReason });
         return Object.freeze({ kind: "NEEDS_READMISSION" as const, planId, preview, ...(digPlace === null ? {} : { dig: true as const }) });
       }
-      if (readmission?.plan.kind === "ASK_AGAIN") return Object.freeze({ kind: "ASK_AGAIN" as const });
+      // The settings the dig was asked with are no longer offered: closed as a choice that is gone, at the moment it would have started, so
+      // it uses nothing, its person can ask again, and it does not stay at the head of everybody's line.
+      if (versionGone || readmission?.plan.kind === "ASK_AGAIN") return Object.freeze({ kind: "ASK_AGAIN" as const });
       if (readmission !== undefined && readmit !== null) {
         const newRunId = await readmission.createRun();
         await recordRunSupersession(tx, { oldRunId: run.runId, newRunId });

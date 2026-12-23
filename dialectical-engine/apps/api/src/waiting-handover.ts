@@ -1,5 +1,6 @@
 import { parseCostEnvelopeBasis, receiptIsOneCompany } from "@debateai/budget";
 import type { DiscoveredPanelMember, Pool } from "@debateai/db";
+import { exhaustive } from "@debateai/kernel";
 import type { PlanId } from "@debateai/register";
 import { planReadmission } from "./readmission.js";
 
@@ -69,5 +70,6 @@ export async function planWaitingHandover(input: Omit<Parameters<typeof planRead
     case "READMIT": return Object.freeze({ kind: "HAND_OVER", planId: plan.planId });
     case "ASK_AGAIN": return Object.freeze({ kind: "ASK_AGAIN" });
     case "NOT_NOW": return Object.freeze({ kind: "NOT_NOW", code: plan.code });
+    default: return exhaustive(plan);
   }
 }

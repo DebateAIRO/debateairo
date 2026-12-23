@@ -123,6 +123,14 @@ describe("the failed page (wait-f11, map-f30)", () => {
     expect(digFailureMessage("RUN_SETUP_FAILED:PUBLIC_DIG_SOMETHING_ELSE", CATALOG)).toBe(CATALOG["v4.digFailed.reason.NOT_STARTED"]);
   });
 
+  it("the person's own dig on their debate they made private meanwhile never reads that it can't be dug: its map digs it again", () => {
+    expect(digFailureMessage("RUN_SETUP_FAILED:PUBLIC_DIG_NOT_PUBLIC", CATALOG, false, true)).toBe("We couldn't start this dig. Please try again.");
+    // Every other reason reads the same on their own map.
+    for (const reason of ["RUN_SETUP_FAILED:PUBLIC_DIG_UNDER_REVIEW", "RUN_SETUP_FAILED:PUBLIC_DIG_PARENT_GONE", "RUN_SETUP_FAILED:CHOICE_UNAVAILABLE", null]) {
+      expect(digFailureMessage(reason, CATALOG, false, true), String(reason)).toBe(digFailureMessage(reason, CATALOG));
+    }
+  });
+
   it("'Ask this again' names only the debate's id; the ask page reads the person's own words back", () => {
     expect(askAgainHref("44444444-4444-4444-8444-444444444444")).toBe("/debates?again=44444444-4444-4444-8444-444444444444");
     expect(askAgainRunId("44444444-4444-4444-8444-444444444444")).toBe("44444444-4444-4444-8444-444444444444");

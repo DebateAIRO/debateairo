@@ -1,6 +1,6 @@
 import type { RunProjection } from "@debateai/contract";
 import { t, type MessageCatalog } from "../i18n/translate.js";
-import { runFailureKind } from "../v3/runFailure.js";
+import { RUN_FAILURE_KINDS, runFailureKind } from "../v3/runFailure.js";
 import { ownWords, parseDigQuestion } from "./askText.js";
 import { isOneCompanyAtPickup } from "./oneCompany.js";
 
@@ -91,6 +91,13 @@ const DIG_PLACE_GONE: ReadonlyMap<string, string> = new Map([
   ["RUN_SETUP_FAILED:PUBLIC_DIG_NOT_PUBLIC", "v4.public.refusal.notPublic"],
   ["RUN_SETUP_FAILED:PUBLIC_DIG_PARENT_GONE", "v4.public.refusal.digGone"]
 ]);
+/** That close for a dig whose debate is no longer public. */
+const NOT_PUBLIC_ANY_MORE = "RUN_SETUP_FAILED:PUBLIC_DIG_NOT_PUBLIC";
+
+/** Every sentence `digFailureMessage` says outside a map: a list that shows a failed dig's card hands these words to it. */
+export const DIG_FAILURE_KEYS: readonly string[] = Object.freeze([
+  ...RUN_FAILURE_KINDS.map((kind) => `v4.digFailed.reason.${kind}`), "v4.digFailed.reason.oneCompanyAtPickup", ...DIG_PLACE_GONE.values()
+]);
 
 /**
  * The line of a run that stopped partway and can be continued: what the AIs already found is kept, and what the run took is given back if
@@ -119,12 +126,15 @@ export function failedQuotaKey(run: RunProjection, isDig: boolean): string | nul
  * The owner's third round (5 Nov afternoon): once the same dig keeps failing (`keepsFailing`, the panel's "This keeps
  * failing. Write your report; it uses everything that finished."), the AIs-unavailable line drops its "You can try it
  * again in a while.", so the two lines do not disagree (a drafted line). Absent or false: the line as before.
+ * `fromOwnMap`: the dig was pressed on one of the person's own debates. One closed because that debate is no longer public can be dug again
+ * there, as a private dig, so it is never told "it can't be dug": it reads that the dig could not start and to try again.
  */
-export function digFailureMessage(reason: string | null | undefined, catalog: MessageCatalog, keepsFailing = false): string {
+export function digFailureMessage(reason: string | null | undefined, catalog: MessageCatalog, keepsFailing = false, fromOwnMap = false): string {
   // A dig stopped just before it started because only one company's AIs could be reached: its own sentence, never the update's.
   if (isOneCompanyAtPickup(reason)) return t(catalog, "v4.digFailed.reason.oneCompanyAtPickup");
   // The public debate it was pressed on was hidden or taken back while it waited: what the page answers a dig pressed there now, never
   // "something went wrong on our side".
+  if (fromOwnMap && reason?.trim() === NOT_PUBLIC_ANY_MORE) return t(catalog, "v4.dig.failed");
   const placeGone = DIG_PLACE_GONE.get(reason?.trim() ?? "");
   if (placeGone !== undefined) return t(catalog, placeGone);
   const kind = runFailureKind(reason);

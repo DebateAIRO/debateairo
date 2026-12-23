@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PostgresAskApplication } from "@debateai/api";
 import { costEnvelopeDay, withSpendDecisionLock, type PersonWindow } from "@debateai/budget";
-import { PublicDebateSchema, type AskRequest, type PathId, type Session } from "@debateai/contract";
+import { PLAN_TIER_ROSTERS, PublicDebateSchema, type AskRequest, type PathId, type Session } from "@debateai/contract";
 import {
   ContentCipher, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, loadKek
 } from "../../packages/crypto/src/index.js";
@@ -25,6 +25,7 @@ import {
   PostgresInvestigationRepository, PostgresPublicTreeRepository, PostgresStartPathsStore, RunRepository, RunWaitRepository, type Pool
 } from "@debateai/db";
 import { debateShapePolicyStartValues, debateShapeStartStepStartValues, parseDebateShapePolicy } from "@debateai/register";
+import { DEBATE_ROLES } from "@debateai/kernel";
 import { PostgresAskAdmissionGate } from "../../apps/api/src/release-state.js";
 import { postgresRunnerRetirementStore } from "../../apps/runner/src/runner-retirement.js";
 import { PostgresHeldCopyRepository } from "../../packages/db/src/held-copy.js";
@@ -32,6 +33,7 @@ import { fixtureDiscoveredPanel, fixtureStructuralCeiling } from "../support/dis
 import { inAccountRequest, provisionRlsLogins, seedLiveSession, type ApiTestPools, type RlsLogins } from "../support/rls-logins.js";
 import { persistTerminalRun } from "../support/settledRun.js";
 import { createEncryptedStoryRun, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
+import { roleNumbers, testCandidate, testEntry, testScorecard } from "../support/scorecardFixtures.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 import { WAITING_LINE_ESTIMATE, waitingLineApi, type WaitingLineApiInput } from "../support/waitingLineApi.js";
 import type { WakerOrders } from "../support/waitingLineWakerChild.js";
@@ -334,6 +336,8 @@ describe("0279: work that waits through an upload starts in the new release on t
       // The wait's own reasons are recorded again while it waits; the start itself writes what any start writes, and the one hop.
       delete written["core.run_wait_reason"];
       expect(written, kind).toEqual({ ...OWN_START, "identity.run_handover": 1 });
+      // Only its person's own quota was ever its reason: a hand-over never says that the site is full or busy.
+      expect((await database.pool.query<{ reason: string }>("SELECT DISTINCT waits_for AS reason FROM core.run_wait_reason WHERE run_id=$1", [run])).rows).toEqual([{ reason: "PERSON" }]);
       expect(await jobs(run)).toEqual([{ state: "READY", terminal_reason: null }]);
       expect([await releaseNow(run), await versionNow(run), await waits(run)]).toEqual([NEW, 17, false]);
       expect(await one<string>("SELECT held_micros::text AS value FROM ledger.model_spend_hold WHERE run_id=$1", [run])).toBe(String(WAITING_LINE_ESTIMATE));
@@ -534,6 +538,85 @@ describe("0279: work that waits through an upload starts in the new release on t
     minuteLater();
     await expect(api(NEW).wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
     expect([await rows("core.run_supersession", "old_run_id", run), await rows("identity.run_handover", "run_id", run)]).toEqual([1, 0]);
+  }, 300_000);
+
+  it("a run handed over is held at the figure its person was asked with", async () => {
+    const bo = await account();
+    const run = await privateDig(OLD, bo);
+    await seeded([["INSERT INTO ledger.run_expected_figure (run_id,typical_micros,low_micros,high_micros,basis,measured_runs) VALUES ($1,3000,2000,4321,'MEASURED',5)", [run]]]);
+    await switchTo(NEW, OLD);
+    monthSpent = false;
+    minuteLater();
+    await expect(api(NEW).wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
+    expect(await releaseNow(run)).toBe(NEW);
+    expect(await one<string>("SELECT held_micros::text AS value FROM ledger.model_spend_hold WHERE run_id=$1", [run])).toBe("4321");
+  }, 300_000);
+
+  it("while a scorecard picks the seats, a debate is asked again as a new run whose seats it picks, never started on its old ones", async () => {
+    const bo = await account();
+    const debate = await pressed(OLD, bo);
+    const candidates = PLAN_TIER_ROSTERS.free.map((modelId, no) => testCandidate(modelId, `maker:h:${String(no)}`, { modelId }));
+    const scorecard = testScorecard(candidates, Object.fromEntries(DEBATE_ROLES.map((role) => [role, candidates.map((each) => testEntry(each.candidateId, 90, 1))])));
+    await switchTo(NEW, OLD);
+    monthSpent = false;
+    minuteLater();
+    const probes: string[] = [];
+    await expect(api(NEW, { probes, extra: { modelPicker: { scorecard: { state: "VALID", scorecard, sourceRef: "test:handover" }, mode: "LOCAL", targetFacts: new Map(),
+      perRunCeilingMicros: null, answerTokenCeilings: roleNumbers({}, 2048) } } }).wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0, skipped: 0 });
+    expect(probes).toEqual([NEW]);
+    expect([await rows("core.run_supersession", "old_run_id", debate), await rows("identity.run_handover", "run_id", debate)]).toEqual([1, 0]);
+  }, 300_000);
+
+  /** Work that this release itself admitted, on an earlier settings version of its own; 17 is the active one now. */
+  const EARLIER = 1016;
+  const onEarlierSettings = (run: string) => seeded([["UPDATE core.run SET release_key=$2, register_version=$3 WHERE run_id=$1", [run, NEW, EARLIER]]]);
+  const verdict = (word: "PASS" | "FAIL") => seeded([
+    ["INSERT INTO register.settings_verdict(release_key,register_version,verdict,digest) VALUES ($1,$2,$3,$4)", [NEW, EARLIER, word, "c".repeat(64)]]]);
+
+  it("a debate this release admitted on an earlier settings version is asked again on the active one, as before, and never stops the line behind it", async () => {
+    const [bo, cy] = [await account(), await account()];
+    const first = await pressed(OLD, bo);
+    minuteLater();
+    const behind = await pressed(OLD, cy);
+    await switchTo(NEW, OLD);
+    await onEarlierSettings(first);
+    await verdict("PASS");
+    monthSpent = false;
+    minuteLater();
+    await expect(api(NEW).wakeWaitingRuns()).resolves.toMatchObject({ started: 2, failed: 0, stopped: false });
+    expect([await rows("core.run_supersession", "old_run_id", first), await rows("identity.run_handover", "run_id", first)]).toEqual([1, 0]);
+    expect([await rows("identity.run_handover", "run_id", behind), await releaseNow(behind)]).toEqual([1, NEW]);
+  }, 300_000);
+
+  it("a dig on an earlier settings version whose newest check failed is closed when its turn comes: nobody's new debate waits behind it, its person pays nothing and can dig again", async () => {
+    const [bo, cy] = [await account(), await account()];
+    const dig = await privateDig(OLD, bo);
+    const parent = await one<string>("SELECT parent_run_id::text AS value FROM identity.dig_link WHERE child_run_id=$1", [dig]);
+    minuteLater();
+    const later = await pressed(OLD, bo);
+    await switchTo(NEW, OLD);
+    await onEarlierSettings(dig);
+    await verdict("PASS");
+    await verdict("FAIL");
+    const line = new RunWaitRepository(pools.runtime);
+    // Its person's quota is still used up: it waits as any run, with a fresh reason, and holds nobody back.
+    minuteLater();
+    await expect(api(NEW).wakeWaitingRuns()).resolves.toMatchObject({ started: 0, failed: 0, stopped: false });
+    expect([await waits(dig), await line.siteLineBlocking(now)]).toEqual([true, false]);
+    // The quota renews.
+    monthSpent = false;
+    now = new Date(now.getTime() + 2 * 86_400_000);
+    await expect(api(NEW).wakeWaitingRuns()).resolves.toMatchObject({ started: 0, failed: 1, stopped: false });
+    expect(await jobs(dig)).toEqual([{ state: "FAILED", terminal_reason: "RUN_SETUP_FAILED:CHOICE_UNAVAILABLE" }]);
+    expect([await rows("ledger.model_spend_hold", "run_id", dig), await rows("ledger.model_spend", "run_id", dig), await rows("identity.run_handover", "run_id", dig)]).toEqual([0, 0, 0]);
+    // The same person's next debate has its turn at the next look, and then nothing holds the line.
+    minuteLater();
+    await expect(api(NEW).wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
+    expect([await waits(later), await line.siteLineBlocking(now)]).toEqual([false, false]);
+    const ask = (who: StoryEncryptedOwner, more: Partial<AskRequest> = {}) => inside(who, () => api(NEW).submit({ ...ASK, ...more }, sessionOf(who),
+      { kind: "server", userId: who.userId, ownerRef: who.ownerRef }));
+    expect((await ask(cy)).status).toBe("QUEUED");
+    expect((await ask(bo, { parent: { run_ref: parent, places: ["path:b1"], mode: "quick", picks: [pick] } } as never)).status).toBe("QUEUED");
   }, 300_000);
 
   it("the public debate hidden or taken back while the dig waited: closed with that reason, never started", async () => {
