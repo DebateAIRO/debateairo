@@ -8,7 +8,7 @@
  * every word of the person's the question keeps (as a save screens them), also those the paths do not show.
  */
 import { describe, expect, it } from "vitest";
-import { savedQuestionOwnWords } from "@debateai/contract";
+import { savedQuestionOwnWords, type SavedQuestionDoc } from "@debateai/contract";
 import { KEEP_COLUMNS, RAW_SECTIONS, collectSnapshot, type ExportDecryptors } from "../../apps/api/src/data-export/snapshot.js";
 import { buildArchive } from "../../apps/api/src/data-export/archive.js";
 import { loadArchiveCatalog } from "../../apps/api/src/data-export/archive-catalog.js";
@@ -125,6 +125,41 @@ describe("the questions not started yet in account.json", () => {
     const snapshot = await collect(rawRows(w.store.exportRows(ANA.ownerRef)), savedQuestionOpener(w.keys));
     expect(snapshot.account.questions_not_started).toHaveLength(1);
     expect(JSON.stringify(snapshot.account.questions_not_started)).not.toContain("kept_by_server");
+  });
+
+  it("own_words holds what the paths were asked for, in the server's half and in the page's, once each: the box as it was then and each answer the person typed", async () => {
+    const w = await world();
+    const made = savedDocOf(ANA_SIGNS, { check: { tryRef: TRY }, menu: null, late: [] });
+    const [boxThen, boxNow] = ["The box as it stood at the first press", "The box as it stood at the second press"];
+    const typed = { question: "What should the answer give you?", answer: "A list for my sister", result: true as const, brief: "A list my sister can follow" };
+    const offered = { question: "Until when?", answer: "Offered by the AI" };
+    const assumed = { question: "Where?", answer: "Assumed by the AI", assumed: true as const };
+    const clarify = { source: "AI" as const, questions: [{ text: "Until when?", answers: [offered.answer, "Another offer"], sentences: ["One.", "Two."] }] };
+    await w.service.create(ANA, { doc: { ...made, reading: { ...made.reading, clarify, end: "LEFT_EARLY" } } }, GATE);
+    const binding = (await GATE.bindingOf())!;
+    expect(await w.service.finish(ANA, binding, { kind: "LISTS", readLine: SAVED_Q, readingLevel: "plain", checkRef: ANA_SIGNS.check({ tryRef: TRY }),
+      askedFor: { line: boxThen, answers: [offered, typed, assumed] }, lists: [], angles: [], failed: [], ended: false, noneReason: null })).toBe("KEPT");
+    const wordsNow = async (): Promise<readonly string[]> => {
+      const snapshot = await collect(rawRows(w.store.exportRows(ANA.ownerRef)), savedQuestionOpener(w.keys));
+      return (snapshot.account.questions_not_started as unknown as readonly { own_words: readonly string[] }[])[0]!.own_words;
+    };
+    const page = async (listsFor: unknown): Promise<void> => {
+      const { questions } = await w.service.list(ANA, GATE);
+      const read = (await w.service.read(ANA, questions[0]!.id, GATE))!;
+      const doc = read.doc as SavedQuestionDoc;
+      await w.service.save(ANA, read.id, { revision: read.revision, doc: { ...doc, page: { ...doc.page, lists_for: listsFor } } as SavedQuestionDoc }, GATE);
+    };
+    const holds = async (own: readonly string[], not: readonly string[]): Promise<void> => {
+      const words = await wordsNow();
+      for (const one of own) expect(words.filter((word) => word === one), one).toHaveLength(1);
+      for (const one of [...not, offered.question, typed.question, offered.answer, assumed.answer]) expect(words).not.toContain(one);
+    };
+    // The page left before it saved its own half; then both halves say the same; then the paths are asked for with other answers.
+    await holds([boxThen, typed.answer, typed.brief], [boxNow]);
+    await page({ line: boxThen, answers: [offered, typed, assumed] });
+    await holds([boxThen, typed.answer, typed.brief], [boxNow]);
+    await page({ line: boxNow, answers: [offered, { question: "Where?", answer: "In our own street" }] });
+    await holds([boxNow, "In our own street"], [boxThen]);
   });
 
   it("carries no reference, hash, key name or envelope: the archive's forbidden-key scan passes and no value names saved-question:", async () => {

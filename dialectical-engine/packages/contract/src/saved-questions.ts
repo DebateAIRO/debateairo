@@ -294,10 +294,27 @@ export function savedQuestionTitleOf(doc: SavedQuestionDoc): string {
   return cutAtCodePoint(line, S.titleMaxChars).trimEnd();
 }
 
+/** What the paths were asked for, as the page's own half says it (`lists_for`, a member the page adds). */
+const PageListsForSchema = z.object({ line: z.string(), answers: z.array(PurposeAnswerSchema) });
 /**
- * What a save screens for crisis words, once each: the box; the title and question of every path in the person's wording
+ * The person's words in what the paths were asked for, in the server's half and in the page's: the question box as it was then, and each
+ * answer they typed, with its brief. Nothing there says which answers were typed, so an answer is theirs unless it was assumed for them,
+ * the clarifying reply offered it, or the page holds it as one they picked.
+ */
+function askedForOwnWords(doc: SavedQuestionDoc): readonly string[] {
+  const reply = doc.page.kept_clarify ?? doc.reading.clarify;
+  const asked = reply?.source === "AI" ? [...reply.questions, reply.purpose, reply.cares, reply.outcome] : [];
+  const offered = new Set([...asked.flatMap((question) => question?.answers ?? []),
+    ...doc.page.sent_goal.answers.flatMap((answer) => answer.other ? [] : [answer.answer])].map((answer) => answer.trim()));
+  const onPage = PageListsForSchema.safeParse(doc.page["lists_for"]);
+  return [doc.reading.asked_for, onPage.success ? onPage.data : undefined].flatMap((kept) => kept === undefined ? [] : [kept.line,
+    ...kept.answers.flatMap((one) => one.assumed === true || offered.has(one.answer.trim()) ? [] : [one.answer, ...(one.brief === undefined ? [] : [one.brief])])]);
+}
+
+/**
+ * What a save screens for crisis words, and what the data export gives as the person's own words, once each: the box; the title and question of every path in the person's wording
  * and the question of every chip in their own words, on the list, under "+ N more" and in every Undo step; every answer
- * they typed ("Other…"); and (Task 76m) each of their own chips among the members of the combined words kept
+ * they typed ("Other…"); the box and the typed answers the paths were asked for (askedForOwnWords); and (Task 76m) each of their own chips among the members of the combined words kept
  * (`combined_written`: a member with no viewpoint and no pick). Never the AIs' text (their paths, chips, combined words,
  * clarifying questions and answer options).
  */
@@ -311,6 +328,7 @@ export function savedQuestionOwnWords(doc: SavedQuestionDoc): readonly string[] 
       ...path.viewpoints.flatMap((viewpoint) => viewpoint.source.kind === "OWN" ? [viewpoint.question] : [])
     ]),
     ...goal.answers.flatMap((answer) => answer.other ? [answer.answer] : []),
+    ...askedForOwnWords(doc),
     ...(combined ?? []).flatMap((written) => {
       const members = combineMembersOf(written.members);
       // The schema refuses members that are not a combine's; should such a text come here unchecked, all of it is screened.
