@@ -5088,9 +5088,10 @@ way back.
 
 ## The result policy in the upload's own settings version
 
-**In plain words.** From this release a debate can build the thing a person asked for (a recipe, a plan): the result.
+**In plain words.** From this release, when a person asks for a thing (a recipe, a plan), the main answer is that thing
+itself. This guide calls it the result. Before a person sees it, other AIs look for faults in it: the testers.
 It is on only under a settings version whose debate shape row carries the result policy, the member `endGameAttackers`
-(how many AIs of other companies test the result, per plan). The release's code writes it into every settings
+(how many testers, per plan). The release's code writes it into every settings
 version it publishes, with its own start values (Free 0, Plus 2, Pro 3, Max 3, Premium 3): nobody types it. So
 SB3's proposal shows `debateShapePolicy` among `changedKeys` with `endGameAttackers` added, on the first upload with
 this release (and on every later one whose active version still lacks it); SB3's watched-row line and A9's watch
@@ -5108,8 +5109,13 @@ never a failure.
   `"endGame": false`. Taking the member out again (the row without it) switches results back on. The settings check
   then says `END_GAME_OFF_BY_OWNER_SETTING`: a note, never a failure. Only `false` is accepted.
 - **Other tester counts:** `endGameAttackers` with each plan's own number (0 to 3), set the same way. A publish keeps them.
-  Under 0 testers a result is still built and checked, only not tested by other companies: to switch results off, use
+  Under 0 testers a result is still built and checked, only not tested: to switch results off, use
   `"endGame": false`.
+
+**What switching results off does, and does not do.** It stops only new ones: a debate started after the switch gets an
+ordinary answer. A debate that has a result keeps it, and a dig on it still writes the whole answer again and is
+priced for that, whichever way the switch stands. A question that waited in line during the change keeps the side it
+was asked on.
 
 | When | What | Its check |
 |---|---|---|
@@ -5146,8 +5152,54 @@ What to expect: `results: on under the upload's version from the switch …`, th
 run again after a database line; otherwise ask.
 
 **Its way back.** Results go off again with the owner's setting (`"endGame": false`, above), in a settings change
-without an upload. A way back to the release before needs a step of its own while a result debate is unfinished:
-WBCOUNT, before WB2 ("Side-by-side release", the way back).
+without an upload. A way back to the release before has an order of its own: no new questions first, then WBCOUNT, then
+WB2 ("Side-by-side release", the way back).
+
+### Before the first upload with results: the languages
+
+Until the translations are put in, the new lines on the pages stand in English in the 34 other languages. The upload
+does not happen in that state. Before the upload begins, both must be true:
+
+- the translations are in the release;
+- the owner has read the Romanian lines.
+
+### What people see after the switch
+
+- **A dig on a debate with a result** writes the whole answer again. A dig on any other debate changes its answer as
+  before.
+- **A dig that found no answer on any of its paths** changes nothing: the answer before it stays. The AI calls that
+  answered are charged. On a person's own debate the team does not see such a dig under "Failed steps": nothing failed
+  on our side.
+- **When the AIs of one company are all that can be reached,** the page says so before Start, and the finished debate
+  says that no AI from another company checked it. A result is still tested: by that company's own AIs, its other
+  models first, then the one that wrote it, asked afresh.
+- **A page that was open before the switch** does not know the new answers. It cannot read a debate that has one, and
+  keeps what it last showed until the page is loaded again. It says so itself: "The site was updated. Please reload the
+  page." Nothing is lost.
+- **A dig that waits while this first upload happens** ends as before: no debate has a result yet. After a way back and
+  a second switch there is one exception, `MAIN_ANSWER_COPY_OUTDATED` in the table below.
+
+**After the team corrects a public page or takes something off it.** Its answer, and every answer a later dig writes
+there, is plain text. A dig that had failed before the change is not tried again, and nothing is written from the old
+page. While the team hides a page, the new tries of its digs wait, and they do not hold up the digs of other pages.
+A public page that somebody has open keeps the old text until it reads itself again (it does when a dig on it meets the
+change) or is loaded again. The public report page must be loaded again.
+
+### What the team can meet: the codes
+
+The first two are under "Failed steps" on the Team page. The others are lines of the runner's log or the API's.
+
+| Code | What it means | What to do |
+|---|---|---|
+| `MAIN_ANSWER_PAGE_REVIEWED` | The team changed the public page after this dig copied it, so no answer is written from the old copy. | Nothing. |
+| `MAIN_ANSWER_COPY_OUTDATED` | The debate has a result, and the release before made this dig's copy of the page, without it. This dig writes no new answer; the answer before it stays. | Nothing. A new dig works. |
+| `MAIN_ANSWER_INPUT_EMPTY` | A dig found nothing to write the answer from: see "found no answer on any of its paths" above. | Nothing, unless `DIG_RESULT_NEEDS_A_PERSON` names it: then ask. |
+| `PUBLIC_DIG_PAGE_REVIEWED` | A dig stopped because the team changed its page. | Nothing. |
+| `END_GAME_PART_UNREAD` | A stored result, or its notes, could not be opened or read. The line names the debate and the part, never the text. | Ask, with the line. |
+| `DIG_MATERIAL_TOO_LARGE` | A long page's copy was too large for a dig, so the dig was given the page's plain text. | Nothing. |
+| `DIG_MATERIAL_STILL_TOO_LARGE` | Even the plain text was too large, so the dig may not get its copy of the page. | Ask, with the line. |
+| `INVESTIGATION_REPORT_INPUT_UNREAD` | The database did not answer while a report was being prepared. The report is tried again by itself after 5 minutes, then after longer and longer waits of up to 2 hours, for 24 hours. Then it is given up, and one email goes to the team. | Nothing in the first day. After the email: "Try again" on the Team page gives it one more day. |
+| `INVESTIGATION_REPORT_END_GAME_UNREAD` with `NUMBER_EVICTED` | The report was written without the result, because a number in the answer was withdrawn and the page does not show the result either. | Nothing. Without that second code, or with another one: ask, with the line. |
 
 ## Transition release T (one last drained upload)
 
@@ -8336,10 +8388,35 @@ the upload stopped:
 |---|---|
 | before SB10's stage | nothing of the new release runs: stop here. Migrations already applied stay (each is expand-only, and the old release runs beside them with its database-ahead pin). |
 | SB10 (staged) to SB12, or SB13 refused before its write (`SWITCH_PRECONDITION_FAILED`, `RELEASE_SWITCH_CONFLICT`) | WB1: the new release goes away |
-| after SB13 (the new release is current) | WBCOUNT first (no debate that builds a result still running), then WB2: the old release serves again |
+| after SB13 (the new release is current) | no new questions first (PWON, then ASKS_CLOSE), then WBCOUNT (no debate that builds a result still running), then WB2: the old release serves again; then open again. The order is below |
 | SB13 said `SWITCH_REVERTED` | read the new website's `/readyz` reasons (with reason `WEBSITE_NOT_READY` the line names them in `websiteReasons`), fix, then WB3 (retry) |
 | SB13 said `SWITCH_OUTCOME_UNKNOWN`, or `bad` names `BACKSTOP` or `TARGET` | WB4 (finish) |
 | SB13 said `SWITCH_REVERT_FAILED` or `SWITCH_REVERT_UNCONFIRMED` | stop and ask: read `release-check.mjs status` first |
+
+**After SB13, in this order.** PWON, ASKS_CLOSE, ASKS_OPEN, PWOFF1 and PWOFF2 are steps of
+`deploy/preview-auth-dev/v1/MAIN-SITE.md` (parts 8.4, 6.3, 6.1 and 8); the others are below.
+
+1. **PWON: the site password is on.** It works at any time, during an upload too. From here strangers cannot ask, and
+   the team asks nothing until step 5 is done. If the site already asks for the password, PWON says so and changes
+   nothing.
+2. **ASKS_CLOSE: only the team can start debates.** Skip it if questions were never opened to others. First make the first
+   line of MAIN-SITE.md's names file name this upload's names file. While the old release still finishes its own
+   debates, ASKS_CLOSE refuses with `NAMES_NOT_DONE: a release is staged or draining` and changes nothing. Then the
+   password alone holds: go on to step 3, and tell everyone who knows the password to ask nothing. There is one case
+   where you must wait until ASKS_CLOSE has run: the old release is older than the one that brought MAIN-SITE.md's
+   part 6b (`PREVIEW_ASKS_OPEN_TO`). SB14 says when the old release is `RETIRED`.
+3. **WBCOUNT, until it shows 0.** Run it again just before step 4.
+4. **WB2: the old release serves again.**
+5. **Open again,** as it was before step 1: ASKS_OPEN if step 2 closed questions, then PWOFF1, the edit by hand and PWOFF2
+   if the password was off. First make the first line of MAIN-SITE.md's names file name the old release's names file.
+   These steps too refuse until the new release has finished its debates and is `RETIRED`; the site stays behind the
+   password until then.
+
+**What people see while the release before is live.** A debate finished under the new release shows its answer, as plain
+paragraphs, one for each line. It shows no paths and no "carry on". An answer about health, law or money is shown there
+without the advice line, which that release does not know. A report of a debate argued by the AIs of one company may read
+there as a report that could not be written, because that release does not know the new grey mark on its points. Nothing
+is lost: all of it is back when the new release serves again.
 
 **The settings each way back activates (side-by-side spec §11, §13).** Nothing to do by hand, and no gate is asked:
 putting back a known state must work while a gate is down. WB2's rollback keeps the active version when the old release
@@ -8396,28 +8473,27 @@ echo WB1_DONE
 ```
 
 **WBCOUNT: before WB2, no debate that builds a result is still running.** From the release that builds results
-(the thing a person asked for: a recipe, a plan), a debate that builds one carries a receipt the release before cannot
-read. After WB2 the new runner keeps finishing the debates it already started, but the old API is the current one, and
-before every new question it reads every unfinished debate's receipt to hold its cost: while one such debate is
+(the thing a person asked for: a recipe, a plan), a debate that builds one carries a new cost record that the release
+before cannot read. After WB2 the new runner keeps finishing the debates it already started, but the old API is the
+current one, and before every new question it reads every unfinished debate's cost record: while one such debate is
 unfinished, the old API refuses **every new question on the site** ("not available right now, try again in a minute")
 until that debate ends. Nothing is lost (that debate finishes and shows its answer; asking again later works), but no
-one can start a debate meanwhile. So before WB2 this step counts those debates, with the receipt name printed by this
-release's own code and the old release's own rule for which debates its estimate holds; it only reads. A debate ends
-within the execution limit (60 minutes). With 0: WB2. Otherwise wait and run it again; do
-not go back while one is running.
+one can start a debate meanwhile. So before WB2 this step counts those debates. This release's own code prints which
+cost records are new to it (`FORMULAS_NEW_TO_THIS_RELEASE`; every one of them is counted), and the old release's own code
+which debates its estimate holds. It only reads. A debate stops when 60 minutes pass without a finished AI call, and
+none runs longer than seven hours. With 0: WB2. Otherwise wait and run it again; do not go back while one is running.
 
 ```sh
 set -euo pipefail
 . /root/preview-archive/rNN-names.sh
-# WBCOUNT: before WB2, no unfinished debate builds a result (the release before cannot read its receipt, so its API would refuse every new question until it ends). It only reads.
+# WBCOUNT: before WB2, no unfinished debate builds a result (the release before cannot read its cost record, so its API would refuse every new question until it ends). It only reads.
 NODE=/opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node
-F=$(cd "$CAPI/dialectical-engine" && /usr/bin/env -i PATH=/usr/bin:/bin "$NODE" --import ./node_modules/tsx/dist/loader.mjs --input-type=module -e 'import { DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION } from "./packages/register/src/debate-shape-v2.ts"; console.log(DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION);' 2>/dev/null) || { echo "WBCOUNT_NOT_DONE: this release's code did not print the name of a result debate's receipt: ask"; exit 1; }
-[[ $F =~ ^[A-Za-z0-9.-]+$ ]] || { echo "WBCOUNT_NOT_DONE: the name this release's code printed is not a receipt name: ask"; exit 1; }
+F=$(cd "$CAPI/dialectical-engine" && /usr/bin/env -i PATH=/usr/bin:/bin "$NODE" --import ./node_modules/tsx/dist/loader.mjs --input-type=module -e 'import { FORMULAS_NEW_TO_THIS_RELEASE as names } from "./packages/register/src/debate-shape-v2.ts"; if (names.length === 0 || !names.every((name) => /^[A-Za-z0-9.-]+$/u.test(name))) process.exit(3); console.log(names.map((name) => "\u0027" + name + "\u0027").join(", "));' 2>/dev/null) || { echo "WBCOUNT_NOT_DONE: this release's code did not print the names of its new cost records: ask"; exit 1; }
 HELD=$(cd "$OCAPI/dialectical-engine" && /usr/bin/env -i PATH=/usr/bin:/bin "$NODE" --import ./node_modules/tsx/dist/loader.mjs --input-type=module -e 'import { PREVIEW_UNFINISHED_RUNS_SQL as q } from "./apps/api/src/preview-budget-estimate.ts"; const held = q.replace(/\s+ORDER BY late_try\s+LIMIT \d+\s*$/u, ""); if (held === q || !held.includes("$1::boolean") || !held.includes("$2::integer")) process.exit(3); console.log(held.replaceAll("$1::boolean", "true").replaceAll("$2::integer", "3600").replace(/\s+/gu, " "));' 2>/dev/null) || { echo "WBCOUNT_NOT_DONE: the release before's code did not print which debates its estimate holds: ask"; exit 1; }
-N=$(psqlq "SELECT count(*) FROM ($HELD) AS held WHERE held.envelope_basis->>'formula_version' = '$F'") || { echo "WBCOUNT_NOT_DONE: the database did not answer: run this step again; if it fails again, ask"; exit 1; }
+N=$(psqlq "SELECT count(*) FROM ($HELD) AS held WHERE held.envelope_basis->>'formula_version' IN ($F)") || { echo "WBCOUNT_NOT_DONE: the database did not answer: run this step again; if it fails again, ask"; exit 1; }
 [[ $N =~ ^[0-9]+$ ]] || { echo "WBCOUNT_NOT_DONE: the count is unreadable ($N): ask"; exit 1; }
 echo "debates that build a result and are still running: $N"
-[ "$N" = 0 ] || { echo "WBCOUNT_NOT_DONE: $N debate(s) that build a result still running: wait and run this step again (each ends within the execution limit, 60 minutes); do not go back while one is running. Gone back anyway: every new question is refused until they end; nothing is lost"; exit 1; }
+[ "$N" = 0 ] || { echo "WBCOUNT_NOT_DONE: $N debate(s) that build a result still running: wait and run this step again (none runs longer than seven hours); do not go back while one is running. Gone back anyway: every new question is refused until they end; nothing is lost"; exit 1; }
 echo WBCOUNT_DONE
 ```
 
@@ -8428,9 +8504,9 @@ unfinished: nothing to undo; new questions start again by themselves once it end
 **WB2: after the switch.** `rollback --to <old> --from <new>` turns off the old release's stale backstop and check
 timers, stages it again, starts its runner first (in database-ahead mode, from its lock pin), then its API and its
 website (503 with only `NOT_CURRENT`), and switches with the roles reversed. The new runner keeps finishing the debates
-it already started (O1); it retires by itself like any old release. From the release that builds results, run
-WBCOUNT first: while a debate that builds a result is unfinished, the old API cannot read its receipt and refuses
-every new question until it ends.
+it already started (O1); it retires by itself like any old release. From the release that builds results, do
+"After SB13, in this order" first: while a debate that builds a result is unfinished, the old API cannot read its cost
+record and refuses every new question until it ends.
 
 ```sh
 set -euo pipefail
