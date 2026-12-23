@@ -71,14 +71,15 @@ export interface SavedQuestionService {
   /**
    * What the AIs have given, as each answer comes, put into this person's kept copy of the same reading, so a reload finds it and nothing
    * is asked twice. It only ever completes a copy that is there (one is made by the page's first save, after the check has passed): it
-   * makes none, changes nothing of the person's own, and leaves another person's alone. KEPT: a copy took it. Never throws.
+   * makes none, changes nothing of the person's own, and leaves another person's alone. `id`: the one copy it is for, where that is known;
+   * no other is then opened. KEPT: a copy took it. Never throws.
    */
-  finish(caller: SavedQuestionCaller, binding: SavedQuestionBinding, finished: SavedQuestionFinished): Promise<"KEPT" | "NOTHING">;
+  finish(caller: SavedQuestionCaller, binding: SavedQuestionBinding, finished: SavedQuestionFinished, id?: string): Promise<"KEPT" | "NOTHING">;
   /**
    * How far the reading of these very words at this level has come, as this person's kept copy holds it; null: no such copy, or one that
-   * no longer verifies on today's plan. Never throws.
+   * no longer verifies on today's plan. `id`: the one copy to look at, where that is known. Never throws.
    */
-  keptReading(caller: SavedQuestionCaller, binding: SavedQuestionBinding, asked: Readonly<{ readLine: string; readingLevel: string }>):
+  keptReading(caller: SavedQuestionCaller, binding: SavedQuestionBinding, asked: Readonly<{ readLine: string; readingLevel: string }>, id?: string):
     Promise<StartListsKept | null>;
   /**
    * The readings that stopped before their end and may be taken up now, told by the mark beside each one's key alone: no question is opened,
@@ -89,16 +90,26 @@ export interface SavedQuestionService {
   /**
    * One of them taken up, by one server at a time. This is where its copy is opened, so whoever calls it has first made sure that the account
    * is active, consents, has a plan and has room. null: nothing to take up (finished, deleted, begun again meanwhile, or read on a plan that
-   * is not today's), and then its mark goes too.
+   * is not today's), and then its mark goes too. Its row and its mark are written once, as they are, before it is opened: when either
+   * cannot be, it throws SavedQuestionUnwritableError and nothing was opened.
    */
   takeUp(caller: SavedQuestionCaller, binding: SavedQuestionBinding, id: string, now: Date): Promise<InterruptedReading | null>;
   /**
    * How it went. AGAIN: no AI could be reached (or none could be asked), so it may be taken up again later, at most STOPPED_READING.tries
-   * times in all. OVER: what could be done is done; anything still missing is for the person's own Next. Opens nothing.
+   * times in all. HELD: a call was not sent, and that uses no try. OVER: what could be done is done; anything still missing is for the
+   * person's own Next. Opens nothing.
    */
-  takenUp(reading: StoppedReading, how: "AGAIN" | "OVER", now: Date): Promise<void>;
+  takenUp(reading: StoppedReading, how: "AGAIN" | "HELD" | "OVER", now: Date): Promise<void>;
   /** Delete and the removal at Start: the key destroyed and read back absent, then the row. Another person's id destroys nothing. */
   remove(caller: SavedQuestionCaller, id: string): Promise<void>;
+}
+
+/** A kept question's row or its mark cannot be written now: what an AI gave could not be kept either. Carries no id. */
+export class SavedQuestionUnwritableError extends Error {
+  constructor() {
+    super("SAVED_QUESTION_UNWRITABLE");
+    this.name = "SavedQuestionUnwritableError";
+  }
 }
 
 /** What a reading that stopped was asked with, as its copy holds it. `clarifyMissing`: its clarifying questions had not come either. */
@@ -447,14 +458,19 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
     }
   }
 
+  /** The copies to look through: the one named, or every one the account keeps, the newest first. */
+  async function copiesOf(caller: SavedQuestionCaller, only: string | undefined): Promise<readonly string[]> {
+    return only !== undefined ? [only] : (await store.list(caller.ownerRef, SAVED_QUESTION_LIMITS.kept)).map((row) => row.id);
+  }
+
   return Object.freeze({
-    async keptReading(caller: SavedQuestionCaller, binding: SavedQuestionBinding, asked: Readonly<{ readLine: string; readingLevel: string }>):
+    async keptReading(caller: SavedQuestionCaller, binding: SavedQuestionBinding, asked: Readonly<{ readLine: string; readingLevel: string }>, only?: string):
       Promise<StartListsKept | null> {
       const { key } = deps;
       if (key === undefined) return null;
       try {
-        for (const row of await store.list(caller.ownerRef, SAVED_QUESTION_LIMITS.kept)) {
-          const held = await openedDoc(caller, row.id).catch(() => null);
+        for (const id of await copiesOf(caller, only)) {
+          const held = await openedDoc(caller, id).catch(() => null);
           const reading = held?.raw.reading;
           if (held === null || reading === undefined || reading.read_line !== asked.readLine || reading.reading_level !== asked.readingLevel) continue;
           try {
@@ -509,6 +525,17 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
           await mark(id, null);
           return null;
         };
+        const row = await store.read(caller.ownerRef, id);
+        if (row === null || row.content === null) return nothing();
+        // Written once as they are, sealed, so that a copy is only ever opened when what comes of it can be kept.
+        let claimed: SavedQuestionWrite;
+        try {
+          await mark(id, before);
+          claimed = await store.save(caller.ownerRef, id, row.revision, row.title, row.content);
+        } catch {
+          throw new SavedQuestionUnwritableError();
+        }
+        if (claimed.outcome !== "SAVED") return null;
         let held: Awaited<ReturnType<typeof openedDoc>>;
         try {
           held = await openedDoc(caller, id);
@@ -521,7 +548,8 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
         const { reading } = held.raw;
         const heardAt = Date.parse(reading.unfinished!.at);
         if (now.getTime() - heardAt < STOPPED_READING.quietMs) {
-          await mark(id, { ...before, at: new Date(heardAt) });
+          // Unless another server has just taken it.
+          if ((await keys.unfinished(id))?.taken === false) await mark(id, { ...before, at: new Date(heardAt) });
           return null;
         }
         const doc: SavedQuestionDoc = { ...held.raw, reading: { ...reading, unfinished: { ...reading.unfinished!, at: now.toISOString() } } };
@@ -551,34 +579,34 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
       });
     },
 
-    async takenUp(reading: StoppedReading, how: "AGAIN" | "OVER", now: Date): Promise<void> {
+    async takenUp(reading: StoppedReading, how: "AGAIN" | "HELD" | "OVER", now: Date): Promise<void> {
       await oneAtATime(reading.id, async () => {
         // Its paths came, or it was deleted: there is no mark any more, and none is made.
         if (await keys.unfinished(reading.id) === null) return;
-        const tries = reading.tries + 1;
+        const tries = reading.tries + (how === "HELD" ? 0 : 1);
         await mark(reading.id, how === "OVER" || tries >= STOPPED_READING.tries ? null : { at: now, tries, taken: false });
       }).catch(() => { markFailed(reading.id); });
     },
 
-    async finish(caller: SavedQuestionCaller, binding: SavedQuestionBinding, finished: SavedQuestionFinished): Promise<"KEPT" | "NOTHING"> {
+    async finish(caller: SavedQuestionCaller, binding: SavedQuestionBinding, finished: SavedQuestionFinished, only?: string): Promise<"KEPT" | "NOTHING"> {
       if (deps.key === undefined) return "NOTHING";
-      let rows: Awaited<ReturnType<SavedQuestionStore["list"]>>;
+      let copies: readonly string[];
       try {
-        rows = await store.list(caller.ownerRef, SAVED_QUESTION_LIMITS.kept);
+        copies = await copiesOf(caller, only);
       } catch {
         deps.report("api.saved_question.finish_failed");
         return "NOTHING";
       }
-      for (const row of rows) {
+      for (const id of copies) {
         // One copy that cannot be read never keeps another from being completed.
         try {
           for (let tries = 0; tries < FINISH_TRIES; tries += 1) {
-            const outcome = await finishOne(deps.key, caller, binding, row.id, finished);
+            const outcome = await finishOne(deps.key, caller, binding, id, finished);
             if (outcome === "KEPT") return "KEPT";
             if (outcome === "OTHER") break;
           }
         } catch {
-          deps.report("api.saved_question.finish_failed", row.id);
+          deps.report("api.saved_question.finish_failed", id);
         }
       }
       return "NOTHING";

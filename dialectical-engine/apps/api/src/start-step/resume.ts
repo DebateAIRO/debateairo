@@ -1,6 +1,9 @@
 import type { AskClarifyResponse } from "@debateai/contract";
 import type { FundingBasis } from "@debateai/kernel";
-import { STOPPED_READING, type SavedQuestionCaller, type SavedQuestionService, type StoppedReading } from "../saved-questions/service.js";
+import { START_STEP_HAIKU_MODEL } from "@debateai/map";
+import { ASK_CLARIFY_MODEL_SETTINGS } from "../ask-clarify.js";
+import { STOPPED_READING, SavedQuestionUnwritableError, type SavedQuestionCaller, type SavedQuestionService, type StoppedReading } from "../saved-questions/service.js";
+import type { StartGates, StartPassGates } from "./gates.js";
 import type { StartKeeping } from "./keeping.js";
 import type { StartStepBinding, StartStepPort } from "./step.js";
 
@@ -11,13 +14,15 @@ import type { StartStepBinding, StartStepPort } from "./step.js";
  *
  * Which questions it opens. A reading that has not come to its end has a mark beside its question's key, with a time and no word of the
  * question (SavedQuestionKeyStore.unfinished). A pass reads the marks alone. Only for a marked question that was silent long enough, and
- * only once the account proved active, its consent given, its plan one that reads before Start and its allowance not used up, is that one
- * copy opened. A finished question has no mark, and a deleted one has neither mark nor key.
+ * only once the account proved active, its consent given, its plan one that reads before Start, the gates of the AIs it needs open (gates.ts)
+ * and its allowance not used up, is that one copy opened, and no other of the account. A finished question has no mark, and a deleted one
+ * has neither mark nor key.
  *
  * How often. The marks are looked at each minute while there are any; with none, nothing is read at all, except for a while after this
- * process begins to answer, as the one before it may still leave one. A reading is taken up once, by one server; only when no AI could be
- * reached, so nothing was spent, does it get another try, a few times and far apart. The first try of a pass goes alone, and one that
- * reaches no AI ends the pass: the others wait for a later one.
+ * process begins to answer, as the one before it may still leave one. A reading is taken up once, by one server; only when an AI could not be
+ * reached does it get another try, a few times and far apart. The first call that is not answered ends the pass, whosever question it was
+ * for, and a question whose gates let nothing of ours through waits unopened, with no try used. Questions go one after another, and one
+ * pass begins none after `PASS_BEGINS_FOR_MS`, so that a release that is no longer the current one soon stops.
  */
 export type StartResumeDeps = Readonly<{
   /** The active account behind an owner_ref; null: closed, frozen or gone. */
@@ -28,7 +33,8 @@ export type StartResumeDeps = Readonly<{
   bindingOf(ownerRef: string): Promise<StartStepBinding | null>;
   readPersonPool(ownerRef: string, now: Date): Promise<Readonly<{ empty: boolean; funding: FundingBasis | null }>>;
   textGoesPublic(planKey: StartStepBinding["planKey"]): boolean;
-  step: Pick<StartStepPort, "resume">;
+  step: Pick<StartStepPort, "resume" | "asks">;
+  gates: StartGates;
   clarify(ownerRef: string, line: string, funding: FundingBasis | null): Promise<AskClarifyResponse>;
   keeping: StartKeeping;
   clock(): Date;
@@ -36,29 +42,32 @@ export type StartResumeDeps = Readonly<{
   report(line: Readonly<Record<string, string | number>>): void;
 }>;
 
-/** Readings taken up beside each other, once one of the pass has reached the AIs. */
-const RESUMED_AT_ONCE = 4;
 /**
  * How long this process also looks for marks it did not make, from when it begins to answer (its first pass, or its first after a pause: the
  * passes run only while this release is the current one).
  */
 export const LOOK_FOR_OTHERS = Object.freeze({ forMs: 600_000, pauseMs: 300_000 });
+/** A pass begins no further question this long after it began; the next pass goes on with them. */
+export const PASS_BEGINS_FOR_MS = 60_000;
+/** After a pass that could write nothing: how long none begins, twice as long each time in a row, up to the most. */
+export const CANNOT_WRITE = Object.freeze({ firstMs: 120_000, mostMs: 3_600_000 });
 
 /** The passes of one process: each answers how many readings it took up. One pass at a time. */
 export function createStartResume(deps: StartResumeDeps): () => Promise<number> {
   let lastPass: number | null = null;
   let lookUntil = 0;
   let waitUntil = 0;
+  let unwritten = 0;
 
-  /** One reading, from the questions about its account to its end; REACHED: an AI answered, or none was needed. */
-  const one = async (stopped: StoppedReading): Promise<"SKIPPED" | "REACHED" | "UNREACHED"> => {
+  /** One reading, from the questions about its account to its end. SKIPPED: not opened, or nothing to take up. */
+  const one = async (stopped: StoppedReading, gates: StartPassGates): Promise<"SKIPPED" | "TAKEN"> => {
     const { id, ownerRef } = stopped;
     const userId = await deps.userOf(ownerRef);
     if (userId === null) return "SKIPPED";
     const caller = Object.freeze({ ownerRef, userId });
     if (!await deps.mayAsk(caller)) return "SKIPPED";
     const binding = await deps.bindingOf(ownerRef);
-    if (binding === null) return "SKIPPED";
+    if (binding === null || !await gates.ready(await deps.step.asks(binding))) return "SKIPPED";
     const pool = await deps.readPersonPool(ownerRef, deps.clock());
     if (pool.empty) return "SKIPPED";
     const reading = await deps.savedQuestions.takeUp(caller, binding, id, deps.clock());
@@ -66,15 +75,17 @@ export function createStartResume(deps: StartResumeDeps): () => Promise<number> 
     const { readLine, readingLevel, choice } = reading;
     const how = await deps.step.resume({ question_line: readLine, reading_level: readingLevel, ...(choice === null ? {} : { question_language_choice: choice }),
       ownerRef, ...binding, funding: pool.funding, country: null, textGoesPublic: deps.textGoesPublic(binding.planKey) },
-    deps.keeping.keeperFor(caller, binding, { readLine, readingLevel }), stopped.tries + 1 >= STOPPED_READING.tries);
-    await deps.savedQuestions.takenUp(stopped, how === "UNREACHED" || how === "NOT_NOW" ? "AGAIN" : "OVER", deps.clock());
-    if (how === "UNREACHED") return "UNREACHED";
-    // Its clarifying questions too, where they had not come: once, and only now that the AIs answer again and it is still kept.
+    deps.keeping.keeperFor(caller, binding, { readLine, readingLevel }, id), gates);
+    await deps.savedQuestions.takenUp(stopped, how === "HELD" ? "HELD" : how === "UNREACHED" || how === "NOT_NOW" ? "AGAIN" : "OVER", deps.clock());
+    // Its clarifying questions too, where they had not come: once, and only when the AIs answer and it is still kept.
     if (how === "DONE" && reading.clarifyMissing) {
-      const clarify = await deps.clarify(ownerRef, readLine, pool.funding);
-      if (clarify.source === "AI") await deps.keeping.finish(caller, binding, { kind: "CLARIFY", readLine, clarify });
+      const asked = await gates.call(ASK_CLARIFY_MODEL_SETTINGS.model, { queue: false, wanted: () => true, send: async () => {
+        const value = await deps.clarify(ownerRef, readLine, pool.funding);
+        return { value, answered: value.source === "AI" ? true : null };
+      } });
+      if (asked !== "HELD" && asked.value.source === "AI") await deps.keeping.finish(caller, binding, { kind: "CLARIFY", readLine, clarify: asked.value }, id);
     }
-    return "REACHED";
+    return "TAKEN";
   };
 
   return async () => {
@@ -82,27 +93,33 @@ export function createStartResume(deps: StartResumeDeps): () => Promise<number> 
     if (lastPass === null || began - lastPass > LOOK_FOR_OTHERS.pauseMs) lookUntil = began + LOOK_FOR_OTHERS.forMs;
     lastPass = began;
     if (began < waitUntil) return 0;
+    const gates = deps.gates.pass();
     let taken = 0;
-    let reached = false;
-    let unreached = false;
-    const running = new Set<Promise<void>>();
+    let cannotWrite = false;
+    const failed = (): void => { deps.report({ event: "api.start_step.resume_failed" }); };
     try {
       const { due } = await deps.savedQuestions.stopped(deps.clock(), began < lookUntil);
-      for (const stopped of [...due].sort((a, b) => a.tries - b.tries)) {
-        while (running.size >= (reached ? RESUMED_AT_ONCE : 1)) await Promise.race(running);
-        if (unreached) break;
-        const work = one(stopped).then((how) => {
-          if (how !== "SKIPPED") taken += 1;
-          if (how === "REACHED") reached = true;
-          if (how === "UNREACHED") unreached = true;
-        }, () => { deps.report({ event: "api.start_step.resume_failed" }); }).finally(() => { running.delete(work); });
-        running.add(work);
+      // Every reading needs the AI that puts its lists together: with that one's gate shut nothing else is asked about anyone.
+      if (due.length > 0 && await gates.ready([START_STEP_HAIKU_MODEL])) {
+        for (const stopped of [...due].sort((a, b) => a.tries - b.tries)) {
+          if (gates.over() || deps.clock().getTime() - began >= PASS_BEGINS_FOR_MS) break;
+          try {
+            if (await one(stopped, gates) === "TAKEN") taken += 1;
+          } catch (error) {
+            failed();
+            if (error instanceof SavedQuestionUnwritableError) cannotWrite = true;
+          }
+        }
       }
     } catch {
-      deps.report({ event: "api.start_step.resume_failed" });
+      failed();
     }
-    await Promise.all(running);
-    if (unreached) waitUntil = deps.clock().getTime() + STOPPED_READING.againMs;
+    if (gates.over()) waitUntil = deps.clock().getTime() + STOPPED_READING.againMs;
+    if (taken > 0) unwritten = 0;
+    else if (cannotWrite) {
+      waitUntil = deps.clock().getTime() + Math.min(CANNOT_WRITE.mostMs, CANNOT_WRITE.firstMs * 2 ** unwritten);
+      unwritten += 1;
+    }
     if (taken > 0) deps.report({ event: "api.start_step.resumed", readings: taken });
     return taken;
   };

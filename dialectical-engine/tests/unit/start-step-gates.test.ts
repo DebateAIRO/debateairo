@@ -1,0 +1,184 @@
+/**
+ * The calls the server makes by itself before Start, at the spending gates (start-step/gates.ts): asked first, one at a time, and none after
+ * the first that is not answered. Beside a whole pass and the real gate program: start-step-real-gate.test.ts.
+ */
+import { describe, expect, it } from "vitest";
+import { GATE_READING_SETTLES_MS, createStartGates } from "../../apps/api/src/start-step/gates.js";
+
+const HAIKU = "claude-haiku-5-5";
+const GLM = "zai-org/GLM-5.3-Flash";
+const QWEN = "Qwen/Qwen3.8-Flash";
+type State = Readonly<{ provider?: string; state?: string; windowOpen?: boolean; count?: number }>;
+
+function world(states: Partial<Record<"anthropic" | "deepinfra", State | "SILENT">> = {}) {
+  const reads: string[] = [];
+  const pauses: number[] = [];
+  const letOn: (() => void)[] = [];
+  const now = { anthropic: {}, deepinfra: {}, ...states } as Record<"anthropic" | "deepinfra", State | "SILENT">;
+  /** A gate's answer waits for this. */
+  const slow: { anthropic?: Promise<void> } = {};
+  const port = (gate: "anthropic" | "deepinfra") => ({ state: async () => {
+    reads.push(gate);
+    if (gate === "anthropic") await slow.anthropic;
+    const is = now[gate];
+    if (is === "SILENT") throw new Error("PREVIEW_GATE_UNREACHABLE");
+    return { provider: is.provider ?? gate, state: is.state ?? "active", windowOpen: is.windowOpen ?? true, counts: { unsent_streak: is.count ?? 0 } } as never;
+  } });
+  const gates = createStartGates({ anthropic: port("anthropic"), deepinfra: port("deepinfra") },
+    (ms) => { pauses.push(ms); return new Promise((resolve) => { letOn.push(resolve); }); });
+  const settle = async () => { for (let round = 0; round < 20; round += 1) { for (const go of letOn.splice(0)) go(); await Promise.resolve(); } };
+  return { gates, slow, now, reads, pauses, letOn, settle };
+}
+/** One call held open until `end`. */
+function call(pass: ReturnType<ReturnType<typeof createStartGates>["pass"]>, model: string, over: Partial<{ queue: boolean; wanted(): boolean }> = {}) {
+  const seen = { sent: false, how: undefined as unknown };
+  let end!: (answered: boolean | null) => void;
+  const ending = new Promise<boolean | null>((resolve) => { end = resolve; });
+  const done = pass.call(model, { queue: true, wanted: () => true, ...over, send: async () => {
+    seen.sent = true;
+    return { value: model, answered: await ending };
+  } }).then((how) => { seen.how = how; });
+  return { seen, end, done };
+}
+const turns = async () => { for (let round = 0; round < 20; round += 1) await Promise.resolve(); };
+
+describe("the gates before a call the server makes by itself", () => {
+  it("no call through a gate that is stopped, not open, not itself, silent, or whose count is above zero; the other gate is not held for it", async () => {
+    for (const [why, shut] of Object.entries({
+      stopped: { state: "halted" }, "never opened": { state: "initialized" }, "window over": { windowOpen: false }, "another gate's answer": { provider: "openai" },
+      silent: "SILENT", "one call not answered": { count: 1 }, "one from its stop": { count: 4 }
+    } satisfies Record<string, State | "SILENT">)) {
+      const w = world({ deepinfra: shut });
+      const pass = w.gates.pass();
+      expect(await pass.ready([HAIKU, GLM]), why).toBe(false);
+      expect(await pass.ready([HAIKU]), why).toBe(true);
+      const held = call(pass, GLM);
+      await held.done;
+      expect([held.seen.sent, held.seen.how, pass.over()], why).toEqual([false, "HELD", false]);
+      const sent = call(pass, HAIKU);
+      sent.end(true);
+      await sent.done;
+      expect(sent.seen.how, why).toEqual({ value: HAIKU });
+    }
+    expect(await world().gates.pass().ready([])).toBe(false);
+    expect(await world().gates.pass().ready([HAIKU, "no-such/model"])).toBe(false);
+    expect(await createStartGates({}).pass().ready([HAIKU])).toBe(false);
+  });
+
+  it("the gate is asked again before every call; one found shut is not asked again in that pass, and is in the next", async () => {
+    const w = world();
+    const pass = w.gates.pass();
+    for (const at of [1, 2]) {
+      const one = call(pass, HAIKU);
+      one.end(true);
+      await one.done;
+      await w.settle();
+      expect(w.reads).toHaveLength(at);
+    }
+    w.now.anthropic = { count: 1 };
+    const held = [call(pass, HAIKU), call(pass, HAIKU)];
+    await Promise.all(held.map((one) => one.done));
+    expect(held.map((one) => one.seen.sent)).toEqual([false, false]);
+    expect(await pass.ready([HAIKU])).toBe(false);
+    expect(w.reads).toHaveLength(3);
+    w.now.anthropic = {};
+    expect(await w.gates.pass().ready([HAIKU])).toBe(true);
+  });
+
+  it("one call at a time through one gate, also for two of its models and two passes; the next only once the gate's reading counts the one before", async () => {
+    const w = world();
+    const pass = w.gates.pass();
+    const [first, second, other] = [call(pass, GLM), call(pass, QWEN), call(pass, HAIKU)];
+    await turns();
+    expect([first.seen.sent, second.seen.sent, other.seen.sent]).toEqual([true, false, true]);
+    // Not one that would not wait, and no question is taken up beside it.
+    const now = call(w.gates.pass(), GLM, { queue: false });
+    await now.done;
+    expect(now.seen.how).toBe("HELD");
+    expect(await w.gates.pass().ready([GLM])).toBe(false);
+    first.end(true);
+    await turns();
+    expect(second.seen.sent).toBe(false);
+    expect(w.pauses).toEqual([GATE_READING_SETTLES_MS]);
+    expect(GATE_READING_SETTLES_MS).toBeGreaterThan(1_000);
+    const waits = call(pass, GLM, { queue: false });
+    await w.settle();
+    expect(second.seen.sent).toBe(true);
+    expect(waits.seen.how).toBe("HELD");
+    second.end(true);
+    other.end(true);
+    await Promise.all([first.done, second.done, other.done]);
+  });
+
+  it("the first call that is not answered is the pass's last: what waits is not sent, at that gate or another, and a call already out runs on", async () => {
+    const w = world();
+    const pass = w.gates.pass();
+    const [first, second, other] = [call(pass, GLM), call(pass, QWEN), call(pass, HAIKU)];
+    const behind = call(pass, HAIKU);
+    await turns();
+    first.end(false);
+    await turns();
+    await w.settle();
+    expect(pass.over()).toBe(true);
+    other.end(true);
+    await turns();
+    await w.settle();
+    await Promise.all([first.done, second.done, other.done, behind.done]);
+    expect([second.seen.sent, behind.seen.sent, second.seen.how, behind.seen.how, other.seen.how]).toEqual([false, false, "HELD", "HELD", { value: HAIKU }]);
+    expect(await pass.ready([HAIKU])).toBe(false);
+    const thrown = w.gates.pass();
+    await expect(thrown.call(HAIKU, { queue: false, wanted: () => true, send: async () => { throw new Error("made up"); } })).rejects.toThrow("made up");
+    expect(thrown.over()).toBe(true);
+  });
+
+  it("a call whose gate is still being asked when another one is not answered is not sent", async () => {
+    const w = world();
+    let answers!: () => void;
+    w.slow.anthropic = new Promise((resolve) => { answers = resolve; });
+    const pass = w.gates.pass();
+    const [first, other] = [call(pass, GLM), call(pass, HAIKU)];
+    await turns();
+    expect([first.seen.sent, other.seen.sent]).toEqual([true, false]);
+    first.end(false);
+    await turns();
+    answers();
+    await turns();
+    expect(other.seen).toEqual({ sent: false, how: "HELD" });
+    await first.done;
+  });
+
+  it("a call that cannot say whether it was answered: the gate's own count says it, read once it counts that call", async () => {
+    for (const count of [0, 1]) {
+      const w = world();
+      const pass = w.gates.pass();
+      const one = call(pass, HAIKU);
+      await turns();
+      w.now.anthropic = { count };
+      one.end(null);
+      await turns();
+      expect(w.reads).toHaveLength(1);
+      await w.settle();
+      await one.done;
+      expect(w.reads).toHaveLength(2);
+      expect(pass.over()).toBe(count > 0);
+    }
+  });
+
+  it("a call no longer wanted when its turn comes is not sent, and the gate is free for the next", async () => {
+    const w = world();
+    const pass = w.gates.pass();
+    let wanted = true;
+    const [first, second] = [call(pass, GLM), call(pass, QWEN, { wanted: () => wanted })];
+    await turns();
+    wanted = false;
+    first.end(true);
+    await turns();
+    await w.settle();
+    await second.done;
+    expect(second.seen).toEqual({ sent: false, how: "HELD" });
+    const next = call(pass, GLM, { queue: false });
+    next.end(true);
+    await next.done;
+    expect(next.seen.sent).toBe(true);
+  });
+});

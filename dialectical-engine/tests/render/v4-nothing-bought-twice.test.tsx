@@ -431,7 +431,7 @@ describe("a restart of the server in the middle of a reading", () => {
     server.hold("LIST");
     later(4 * 60_000);
     const pass = server.resumeTick();
-    await until("the three to be asked for", () => server.asked("LIST") === 8);
+    await until("the first of the three to be asked for", () => server.asked("LIST") === 6);
     server.letGo("LIST", 1);
     await quiet();
     server.restarted();
@@ -441,15 +441,15 @@ describe("a restart of the server in the middle of a reading", () => {
       later(4 * 60_000);
       expect(await server.resumeTick()).toBe(0);
     }
-    expect(bought()).toEqual({ ...STOPPED, LIST: 8 });
+    expect(bought()).toEqual({ ...STOPPED, LIST: 7 });
     await mount();
     await until("step 2 again", onStepTwo);
     await quiet();
-    expect(bought()).toEqual({ ...STOPPED, LIST: 8 });
+    expect(bought()).toEqual({ ...STOPPED, LIST: 7 });
     await nextAgain();
     await until("the paths", () => paths() === 5);
     await quiet();
-    expect(bought()).toEqual({ ...ONE_READING, LIST: 8 + 2 });
+    expect(bought()).toEqual({ ...ONE_READING, LIST: 7 + 2 });
   });
 
   it("the question deleted, the account closed, or a question left for more than a day: nothing is asked", async () => {
@@ -545,14 +545,21 @@ describe("which kept questions the server opens by itself, with nobody there", (
     }
   });
 
-  it("no AI to be reached: tried once and not again for a quarter of an hour, nothing spent; then the four that were missing, and never more", async () => {
+  /** Somebody's ordinary call answered: the gates' counts are back at zero. */
+  const answeredSomebody = (): void => { server.counts.anthropic = 0; server.counts.deepinfra = 0; };
+
+  it("no AI to be reached: one call, and nothing more while its gate counts it, nothing spent; then the four that were missing, and never more", async () => {
     await stoppedAfter(2);
     for (const kind of ["ANGLES", "LIST", "MERGE", "CLARIFY"] as const) server.outOfReach.add(kind);
     expect(await passes(17)).toBe(1);
-    expect(server.unanswered()).toBe(3);
+    expect(server.unanswered()).toBe(1);
     expect(bought()).toEqual(STOPPED);
     expect((await copies())[0]!.doc.reading.late_lists).toHaveLength(2);
     server.outOfReach.clear();
+    const opened = server.opens.length;
+    expect(await passes(60)).toBe(0);
+    expect([server.opens.length, server.unanswered()]).toEqual([opened, 1]);
+    answeredSomebody();
     expect(await passes(3)).toBe(1);
     await quiet();
     expect(bought()).toEqual({ ...ONE_READING, LIST: 5 + 3 });
@@ -561,12 +568,16 @@ describe("which kept questions the server opens by itself, with nobody there", (
     expect(bought()).toEqual({ ...ONE_READING, LIST: 5 + 3 });
   });
 
-  it("no AI to be reached for hours: three tries in all, and the person's own Next still asks only for what is missing", async () => {
+  it("reached by others and never by the server, for hours: three tries of one call each, and the person's own Next still asks only for what is missing", async () => {
     await stoppedAfter(2);
     for (const kind of ["ANGLES", "LIST", "MERGE", "CLARIFY"] as const) server.outOfReach.add(kind);
-    expect(await passes(180)).toBe(3);
-    // Three lists each time, and at the last try the step that puts together the two that are there.
-    expect(server.unanswered()).toBe(3 * 3 + 1);
+    let taken = 0;
+    for (let round = 0; round < 6; round += 1) {
+      taken += await passes(30);
+      expect(Math.max(server.counts.anthropic, server.counts.deepinfra)).toBeLessThanOrEqual(1);
+      answeredSomebody();
+    }
+    expect([taken, server.unanswered()]).toEqual([3, 3]);
     server.outOfReach.clear();
     expect(await passes(30)).toBe(0);
     expect(bought()).toEqual(STOPPED);
