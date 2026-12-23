@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PublicDebateSchema, type PublicDebate } from "@debateai/contract";
 import type { PublicPageUpdateRead, PublicReportCopyRead } from "@debateai/db";
-import { admitPublicDig, mergedPublicDebate, ownerPublicChangesOf, pathCopyOf, publicMaterialOf, publicPathIndexOf } from "../../apps/api/src/public-tree.js";
+import { admitPublicDig, heldCardsOf, mergedPublicDebate, withoutCards, ownerPublicChangesOf, pathCopyOf, publicMaterialOf, publicPathIndexOf } from "../../apps/api/src/public-tree.js";
 import { buildInvestigationDossier } from "../../apps/runner/src/investigation-dossier.js";
 import { publicReportDossierOf } from "../../apps/runner/src/public-tree-sources.js";
 import { seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
@@ -143,6 +143,58 @@ describe("a report older than the debate", () => {
     const page = read([update(1, "p-fares", copy("A line."), after)], [report(1, "not a time", "2026-12-01T10:05:00.000Z")]);
     expect(page.reports!.map((one) => one.report_version)).toEqual([1]);
     expect(page).not.toHaveProperty("report_older");
+  });
+});
+
+describe("a path from several linked cards, and the cards being dug", () => {
+  const joined = [[ADDED, "added:o:0"]];
+  const merged = (updates: readonly PublicPageUpdateRead[], joinedCards: readonly (readonly string[])[]) =>
+    mergedPublicDebate(SNAPSHOT, { updates, reports: [], joinedCards, open: (content) => content });
+  const result = { result: "NARROWED", basis: "REASONING" };
+
+  it("the contribution that added it says its cards, a later one on the same path does not; each card is dug, on the one path", () => {
+    const page = merged([update(1, ADDED, copy("A new path.", result)), update(2, ADDED, copy("Dug again."))], joined);
+    expect(page.contributions!.map((one) => one.joined_cards)).toEqual([["w", "o:0"], undefined]);
+    expect(page.dug_cards).toEqual(["w", "o:0"].map((place) => ({ place, position_ref: ADDED, result: "NARROWED" })));
+    expect(page.open_now?.some((item) => item.kind === "CARD" && ["w", "o:0"].includes(item.place))).toBe(false);
+    expect(ownerPublicChangesOf(page).added_paths).toMatchObject([{ position_ref: ADDED, joined_cards: ["w", "o:0"] }]);
+  });
+
+  it("nothing is said of a path of one card, of a group whose path is not on the page, or of a group the contract would not carry", () => {
+    const updates = [update(1, ADDED, copy("A new path.", result))];
+    for (const groups of [[], [["added:o:0", "added:o:1"]], [[ADDED, "added:no-card"]], [[ADDED, "added:o:0", "added:o:1", "added:o:2", "added:o:3"]]]) {
+      expect(merged(updates, groups).contributions![0], JSON.stringify(groups)).not.toHaveProperty("joined_cards");
+    }
+  });
+
+  it("the runner's copy starts such a path from all its cards' words where the page shows them all, else from the path's own first text", () => {
+    const at = { now: new Date("2026-12-02T00:00:00.000Z") };
+    const words = SNAPSHOT.answer.residual_objections[0]!.trim();
+    expect(words).not.toBe("");
+    const startOf = (groups: readonly (readonly string[])[], ref = ADDED) =>
+      publicMaterialOf(merged([update(1, ref, copy("A new path."))], groups), at).paths.find((path) => path.ref === ref)!;
+    expect(startOf(joined)).toMatchObject({ story_line: `${SNAPSHOT.story_short!.change.text}\n${words}`, story_fate: "SET_ASIDE" });
+    // A path left out before Start is on the owner's list only.
+    expect(startOf([["added:o:0", "added:more-kp07"]], "added:o:0")).toMatchObject({ story_line: "A new path.", story_fate: "PARTLY_HELD" });
+  });
+
+  it("held cards: every card being dug or about to land, never one whose path the page read already shows; nothing claimed when they could not be read", () => {
+    const page = merged([update(1, ADDED, copy("A new path."))], joined);
+    const cards = { taken: new Map([["added:more-kp07", "DIGGING"], ["added:o:10", "DIGGING"], ["added:o:2", "DUG"], ["added:o:3", "DUG"], ["added:w", "DIGGING"], ["added:o:0", "DUG"]] as const),
+      arriving: new Set(["added:o:2", "added:o:0"]), joined: [] };
+    expect(heldCardsOf(page, cards)).toEqual(["o:2", "o:10", "more-kp07"]);
+    expect(heldCardsOf({}, cards)).toEqual(["w", "o:0", "o:2", "o:10", "more-kp07"]);
+    expect(heldCardsOf(page, null)).toBeUndefined();
+  });
+
+  it("without the members, for a page that does not say it reads them, both reads are the ones they were", () => {
+    const updates = [update(1, ADDED, copy("A new path.", result))];
+    const page = merged(updates, joined);
+    const plain = (read: object) => JSON.parse(JSON.stringify({ ...read, dug_cards: null })) as unknown;
+    const before = merged(updates, []);
+    expect(plain(withoutCards({ ...page, held_cards: ["o:1"], cards_link: true }))).toEqual(plain({ ...before, open_now: page.open_now }));
+    const own = ownerPublicChangesOf(page);
+    expect(withoutCards({ ...own, held_cards: ["o:1"], cards_link: true })).toEqual({ ...ownerPublicChangesOf(before), open_now: own.open_now });
   });
 });
 
