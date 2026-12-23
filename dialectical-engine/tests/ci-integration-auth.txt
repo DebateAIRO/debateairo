@@ -393,6 +393,9 @@ tests/integration/end-game-serve-database.test.ts
 # publication's own rules, what an account's erasure does to them.
 tests/integration/public-debate-result-0277.test.ts
 tests/integration/s8-publication-database.test.ts
+# A visitor's dig on a public page, and a dig on a person's private copy of one, writing the debate's whole answer again: who may read
+# what, a page staff changed, a second try. On real migrations behind stand-in vendors (no network, no keys).
+tests/integration/public-dig-end-game.test.ts
 # The end game of whole debates, on real migrations behind stand-in gates (no network, no keys): written, checked, attacked and repaired,
 # stopped and tried again, its last try, who pays; through the ask's own door; within one company; and stopped because one company was
 # left, then continued; and the digs that move it on. About 95, 50, 16, 20 and 40 s alone on the Mac.

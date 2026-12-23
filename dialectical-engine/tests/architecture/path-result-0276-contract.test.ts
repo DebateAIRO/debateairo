@@ -187,7 +187,7 @@ describe("0276: what is kept beside a debate's answer", () => {
     }
     // Its database tests, and the whole debates that write an end game, run on every pull request.
     const onEveryChange = read("tests/ci-integration-auth.txt").split("\n");
-    for (const file of ["path-results-repository", "end-game-serve-database", "v2-paths-run", "v2-paths-dig-run", "v2-paths-report", "one-company-result-door",
-      "one-company-run", "one-company-later-continue"]) expect(onEveryChange, file).toContain(`tests/integration/${file}.test.ts`);
+    for (const file of ["path-results-repository", "end-game-serve-database", "v2-paths-run", "v2-paths-dig-run", "v2-paths-report", "public-dig-end-game",
+      "one-company-result-door", "one-company-run", "one-company-later-continue"]) expect(onEveryChange, file).toContain(`tests/integration/${file}.test.ts`);
   });
 });
