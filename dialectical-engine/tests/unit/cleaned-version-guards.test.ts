@@ -202,6 +202,8 @@ describe("a part of a name beside a surname", () => {
     expect(left("en", "The flat of Radu Ion Popescu is cold.", "Ion Popescu", ion)).toBe("ANOTHER_DETAIL");
     expect(left("cs", "Ana-Maria Popescu odešla.", "Maria Popescu", maria)).toBe("ANOTHER_DETAIL");
     expect(left("en", "In Exampleford Ion Popescu paid.", "Ion Popescu", ion)).toBe("In Exampleford the tenant paid.");
+    // The name before is another person's, and goes too.
+    expect(became("Then he told Dan Ana Pop lied.", [["Ana Pop", ANA, 1], ["Dan", DAN, 1]])).toBe("Then he told the colleague the tenant lied.");
     expect(became("Poziția Anei Pop este bună.", [["Anei Pop", detail(["Ana Pop", "Anei Pop"]), 2]], "ro")).toBe("Poziția chiriașei este bună.");
   });
   it.each([
