@@ -144,6 +144,7 @@ describe("a gate's row of a minute", () => {
   it("has no share in the first minute of a day, or while the gate is still, or already, in another day", () => {
     const none = { used_share: null, at_limit: false, near_limit: false, early_minutes: 0 };
     expect(rowsOf(990, undefined, { minute: at("00:00") })).toMatchObject({ ...none, day: "2026-12-16" });
+    expect(rowsOf(990, undefined, { minute: at("00:00"), today: "2026-12-15" })).toMatchObject({ ...none, day: "2026-12-16" });
     expect(rowsOf(990, undefined, { minute: at("00:01") })).toMatchObject({ used_share: 9900, day: "2026-12-16" });
     expect(rowsOf(990, undefined, { minute: at("00:01"), today: "2026-12-15" })).toMatchObject({ ...none, day: "2026-12-16" });
     expect(rowsOf(990, undefined, { today: "2026-12-17" })).toMatchObject(none);
