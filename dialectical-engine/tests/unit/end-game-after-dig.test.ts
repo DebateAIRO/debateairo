@@ -2,6 +2,7 @@
 // The end game, stage 1, Task 11 (design 2026-12-22): A DIG WRITES THE WHOLE ANSWER AGAIN. The calls it makes and what each reads; the notebook
 // it is written from; what the version stores and what it reads back as; what a second copy buys; and what the person has when the version
 // cannot be written. The instructions are the sealed ones, the AIs are stand-ins. Data made up.
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   EndGameSchema, NotebookSchema, endGamePlainTexts, type CorrectedEndGame, type EndGame, type Notebook, type NotebookEntry, type PathId
@@ -214,16 +215,39 @@ describe("what the calls read", () => {
     expect(check.get("moved")).toBe("The dig raised the boats to five.");
   });
 
-  it("a corrected answer is read as its two texts, a version without a structure as its stored text", async () => {
-    const corrected: CorrectedEndGame = { asked_for: "A timetable", builds_on: null, harm: false, corrected: { answer: ["Corrected line."], details: ["Corrected detail."] } };
-    const after = treeOf({ basis: basisOf({ endGame: corrected }) });
-    await after.run();
+  it("a corrected answer is read as its two texts; what the page no longer shows reaches no call and no stored part", async () => {
+    // The owner's own version before the correction: each text of it may hold what staff took out.
+    const owners: EndGame = EndGameSchema.parse({ ...BEFORE, asked_for: "Taken out: asked for", title: "Taken out: title", builds_on: [{ title: "Taken out: page", site: "out.example", link: null }],
+      parts: [{ heading: null, lines: [line("Tickets: 4321 a day")] }] });
+    const corrected: CorrectedEndGame = { harm: false, corrected: { answer: ["Corrected line."], details: ["Corrected detail."] } };
+    const after = treeOf({ basis: basisOf({ endGame: corrected, ownersEndGame: owners }), script: says((key) => (key === WRITE || key === REPAIR ? lineSaying("Tickets: 4321 a day", ["N3"]) : undefined)) });
+    expect(await after.run()).toBe("ANSWER_UPDATED");
     expect(fieldsOf(after.callOf(WRITE)).get("earlier_answer")).toBe("Corrected line.\n\nCorrected detail.");
+    expect(fieldsOf(after.callOf(CHECK)).get("earlier_answer")).toBe("Corrected line.\n\nCorrected detail.");
+    const stored = after.parts[0]!.endGame;
+    expect(stored).toMatchObject({ asked_for: treeInput().question.line, harm: false });      // the page's own question, the corrected answer's own mark
+    expect(stored.builds_on).toEqual([PAGE]);                                                 // the page this writing itself used, none of the version before
+    // Nothing says the amount was argued before: the one version that said so is not read.
+    expect(stored.parts[0]!.lines[0]).toMatchObject({ state: "NOT_ARGUED", unargued_amount: true });
+    expect(JSON.stringify([after.sent.map(({ request }) => request.packet), after.parts, after.sealed])).not.toContain("Taken out");
+  });
+
+  it("a version without a structure is read as its stored text, and the owner's own says what was asked", async () => {
     const ordinary = treeOf({ basis: basisOf({ endGame: null, version: FIRST_VERSION }), over: { answerInputOf: async () => ({ free: false, questionLine: "Q", result: null,
       input: { ...treeInput(), earlier: { version: 1, segments: ["Stored one.", "Stored two."] } }, endGame: basisOf({ endGame: null, version: FIRST_VERSION }) }) } });
     await ordinary.run();
     expect(fieldsOf(ordinary.callOf(WRITE)).get("earlier_answer")).toBe("Stored one.\n\nStored two.");
     expect(ordinary.parts[0]!.endGame).toMatchObject({ asked_for: "A timetable", harm: true });       // the owner's own version says what was asked
+  });
+
+  it("a dig on the owner's own debate, which nobody corrects, sends and stores the very bytes it did before digs on public pages came", async () => {
+    const tree = treeOf({ script: checking([GAP]) });
+    await tree.run();
+    const digest = (value: unknown): string => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+    expect(tree.keys()).toEqual([WRITE, CHECK, REPAIR, CHECK_AGAIN]);
+    expect([digest(tree.sent.map(({ request }) => [request.callSiteKey, request.providerRef, canonicalPromptFingerprint(request.packet.messages)])),
+      digest(tree.parts)]).toEqual(["6b66b38282943196784db381fd7ce4726222215c187254038d150eab632b9700",
+      "d22a94d28ed940c4d3b4bda8ca3cf132e58ad96f5abd486706e5d91d0d40173a"]);
   });
 
   it("an example whose text is not there is said not to be read in full, and one that comes back is read again", async () => {

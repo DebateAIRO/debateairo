@@ -269,6 +269,18 @@ async function materialOf(input: EndGameAfterDigInput, notebook: Notebook, earli
 const arguedLinesOf = (answer: EndGame | CorrectedEndGame | null): readonly string[] => (answer === null || "corrected" in answer ? []
   : answer.parts.flatMap((part) => part.lines).filter((line) => !line.unargued_amount && line.state !== "NOT_ARGUED").flatMap((line) => said(line.text, line.other)));
 
+/** What the version before says of itself and the new one takes over. */
+type AskedBefore = Pick<EndGame, "asked_for" | "builds_on" | "harm">;
+/**
+ * Of an answer staff corrected, only what their page shows goes on: its two texts and its advice mark. The page's own question stands for what
+ * was asked, as in the public notebook (packages/contract publicNotebookOf), no page it built on is named, and the owner's own version is not
+ * read at all: any of its texts may hold what staff took out.
+ */
+function askedBeforeOf(basis: EndGameBasis, question: string): Readonly<{ asked: AskedBefore | null; owners: EndGame | null }> {
+  if (basis.endGame !== null && "corrected" in basis.endGame) return { asked: { asked_for: question, builds_on: null, harm: basis.endGame.harm }, owners: null };
+  return { asked: basis.endGame ?? basis.ownersEndGame, owners: basis.ownersEndGame };
+}
+
 /** What the reply says the dig changed, under the rules every update's parts are kept by: a part that breaks one is left out. */
 const keptUpdateOf = (update: AnswerUpdateFields, index: ReportIndex): AnswerUpdateFields => {
   const { moved, settled, still_open } = answerUpdateDraftOf({ segments: [], ...update }, index);
@@ -292,7 +304,7 @@ export async function writeEndGameAfterDig(input: EndGameAfterDigInput): Promise
   if (ordinaryUpdateOnRecord(input.book)) return ordinary("ON_RECORD");
   const notebookNow = notebookOfDig(input);
   if (notebookNow === null) return Object.freeze({ kind: "FAILED", failureCode: MAIN_ANSWER_INPUT_EMPTY });
-  const asked = basis.endGame ?? basis.ownersEndGame;
+  const { asked, owners } = askedBeforeOf(basis, tree.question.line);
   const earlierAnswer = basis.endGame === null ? said(...tree.earlier?.segments ?? []).join("\n\n") : endGameText(basis.endGame);
   if (asked === null || earlierAnswer === "") throw new TypedDomainError(END_GAME_EARLIER_ANSWER_UNREAD, "The answer before this one does not read");
   const built = await materialOf(input, notebookNow, earlierAnswer);
@@ -303,7 +315,7 @@ export async function writeEndGameAfterDig(input: EndGameAfterDigInput): Promise
 
   const { question } = tree;
   const alwaysArgued = [...said(question.line, question.place, question.time, question.purpose, asked.asked_for, notebook.entries.find((entry) => entry.kind === "BRIEF")?.text),
-    ...arguedLinesOf(basis.endGame), ...arguedLinesOf(basis.ownersEndGame)];
+    ...arguedLinesOf(basis.endGame), ...arguedLinesOf(owners)];
   const finish = (draft: EndGameDraft, standing: readonly EndGameStanding[], buildsOn: EndGame["builds_on"]) =>
     finishEndGame({ draft, notebook, standing, askedFor: asked.asked_for, harm: asked.harm, buildsOn, textsOfRef, alwaysArgued });
   const index = withThisDig(built.dossier.material, { ...input.thisDig, ref: null }).index;
