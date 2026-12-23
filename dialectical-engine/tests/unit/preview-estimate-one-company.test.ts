@@ -187,13 +187,12 @@ describe("a one-company debate is priced on its own company's gates only", () =>
     const twoShares = sharesOf(two, panelOf([DS, DS17]));
     expect(debateOf(twoShares.shares)).toBe(BigInt(twoRoles.POSITION + twoRoles.SUPPORT_ATTACK + twoRoles.REVIEWER
       + Math.min(2, engineOf(two).comparing_judges)) * twoShares.denominator);
-    // Haiku alone, one gate of one member: the same, but a member never reviews its own company's nodes, so no review (the rule
-    // every debate's reviews are priced by, unchanged).
+    // Haiku alone, one gate of one member: the same, every review included, since that member may check its own points there.
     const one = oneCompanyBasis(1);
     const oneRoles = expectedCallsByRoleFromBasis(one);
     const oneShares = sharesOf(one, panelOf([HAIKU]));
-    expect(debateOf(oneShares.shares)).toBe(BigInt(oneRoles.POSITION + oneRoles.SUPPORT_ATTACK
-      + Math.min(1, engineOf(one).comparing_judges) + engineOf(one).investigations) * oneShares.denominator);
+    expect(debateOf(oneShares.shares)).toBe(BigInt(oneRoles.POSITION + oneRoles.SUPPORT_ATTACK + oneRoles.REVIEWER
+      + Math.min(1, engineOf(one).comparing_judges)) * oneShares.denominator);
   });
 });
 
