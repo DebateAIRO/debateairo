@@ -5,7 +5,7 @@ import type { LiveDebateMark, LivePublicMark } from "./marks.js";
 import { LIVE_PART_KINDS, livePart, livePartsOf, liveTokenOf, type LivePartKind, type LiveParts, type LiveTokenKey } from "./token.js";
 
 /**
- * What an open page is told the moment it changes. One loop for the whole process looks every `lookMs` at the marks (0277) of everything the
+ * What an open page is told the moment it changes. One loop for the whole process looks every `lookMs` at the marks (0276) of everything the
  * open lines watch, in one look however many lines there are, and writes to the lines whose marks moved. It runs only while a line is open.
  *
  * The marks are read from the rows the product writes anyway, so it does not matter who wrote them: this process, another one, the runner,
@@ -341,12 +341,12 @@ export class LiveLineEngine {
     this.#decide();
   }
 
-  /** The decisions that wait, a few at once, each with its limit. One that fails or takes too long ends its lines like a refusal: never served on a guess. */
+  /** The decisions that wait, a few at once, each with its limit, as nobody's request: the one that opened the line is long over. One that fails or takes too long ends its lines like a refusal: never served on a guess. */
   #decide(): void {
     while (this.#decisionsRunning < DECISIONS_AT_ONCE && this.#decisions.length > 0) {
       const { served, settle } = this.#decisions.shift()!;
       this.#decisionsRunning += 1;
-      void this.served(served).catch((error: unknown) => { this.#failed("DEBATE", error); return null; }).then((runId) => {
+      void this.served(() => this.#apart(async () => served())).catch((error: unknown) => { this.#failed("DEBATE", error); return null; }).then((runId) => {
         this.#decisionsRunning -= 1;
         settle(runId);
         this.#decide();
@@ -354,11 +354,11 @@ export class LiveLineEngine {
     }
   }
 
-  /** The read's decision, outside the request that opened the line and with its limit. */
+  /** The read's decision with its limit, asked in the caller's own context: an opening asks as its request, so on the database login the read itself has. */
   served(decision: OwnDebateWatch["served"]): Promise<string | null> {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new LiveLineUnavailable()), this.#timing.servedWaitMs);
-      this.#apart(async () => decision()).then(resolve, reject).finally(() => clearTimeout(timer));
+      Promise.resolve().then(decision).then(resolve, reject).finally(() => clearTimeout(timer));
     });
   }
 

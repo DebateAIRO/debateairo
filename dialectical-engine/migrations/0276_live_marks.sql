@@ -1,4 +1,4 @@
--- 0277 · What an open page is told the moment it changes (migrations/lineage/README.md "What an open page is told the moment it changes (0277)").
+-- 0276 · What an open page is told the moment it changes (migrations/lineage/README.md "What an open page is told the moment it changes (0276)").
 --
 -- Plain words. A page that stays open holds one line to the server, and the line says "read again" when what the page shows has changed.
 -- To know that, the API looks every few seconds at a MARK: a digest of what a page is made of, which is another one exactly when the page

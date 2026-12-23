@@ -13,7 +13,7 @@ const limited = (text: string, values: unknown[]): { text: string; values: unkno
   ({ text, values, query_timeout: LIVE_READ_LIMIT_MS }) as { text: string; values: unknown[] };
 
 /**
- * Mark functions a later database step adds beside 0277's, each of 0277's shape: `list` takes the accounts and gives (owner_ref, mark), `debate`
+ * Mark functions a later database step adds beside 0276's, each of 0276's shape: `list` takes the accounts and gives (owner_ref, mark), `debate`
  * takes the pairs and gives (owner_ref, run_id, mark). One gives a row only where it has something to say: whoever it says nothing of keeps
  * the mark, and so the token, it had.
  */
@@ -28,7 +28,7 @@ const joined = (names: readonly string[] = [], asked: string, keys: string): Rea
 };
 
 /**
- * The marks of 0277, read across accounts, so on the API's system login only. One statement for each kind, however many are asked at once.
+ * The marks of 0276, read across accounts, so on the API's system login only. One statement for each kind, however many are asked at once.
  */
 export class PostgresLiveMarksRepository {
   readonly #list: string;
@@ -66,7 +66,7 @@ export class PostgresLiveMarksRepository {
 }
 
 /**
- * Which sign-ins are good now (0277), on the login that looks sign-ins up. Unlike a request's own check it is never a use of the session: it
+ * Which sign-ins are good now (0276), on the login that looks sign-ins up. Unlike a request's own check it is never a use of the session: it
  * writes nothing and moves no end, so a page that stays open keeps nobody signed in.
  */
 export class PostgresLiveSessionReader {

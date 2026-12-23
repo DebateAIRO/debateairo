@@ -7,7 +7,7 @@
 // public debate's own read is the same either way. The owner's list of their copies (0264) names each line with the public debate's
 // question, and a private dig under a public dig's place is drawn under that row's public reference, never its own id. What a review of the
 // public debate does to a copy reaches its owner's open page: every look at the list, the copy and its dig's own read is held against the
-// marks an open page is told by (0277), and the line on a dig answers as that dig's read does. Debates, people and digs are made up.
+// marks an open page is told by (0276), and the line on a dig answers as that dig's read does. Debates, people and digs are made up.
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -587,7 +587,7 @@ describe("what a review does to a private copy reaches its owner's open page", (
   }, 600_000);
 
   it("the line on a dig answers as the dig's own read does, at the opening and while it is open: hidden by a review, taken back, under review, deleted, another account's", async () => {
-    const { debate, earlier, under, own, other, standing, bo, step, close } = await world();
+    const { debate, earlier, under, own, other, standing, apart, bo, step, close } = await world();
     const closing: (() => Promise<unknown>)[] = [];
     try {
       const [base, theirs] = [await own.http.listen({ port: 0, host: "127.0.0.1" }), await other.http.listen({ port: 0, host: "127.0.0.1" })];
@@ -615,6 +615,11 @@ describe("what a review does to a private copy reaches its owner's open page", (
       await first.until((_text, ended) => ended);
       expect(first.events().filter((event) => event === "DEBATE")).toHaveLength(said + 1);
       await agrees(false);
+      // Even when a newer run that is not hidden stands for it: the read asks about the id it was given first.
+      expect((await own.get(`/v1/runs/${apart}`)).statusCode).toBe(200);
+      await seeded([["INSERT INTO core.run_supersession(old_run_id,new_run_id,reason) VALUES ($1,$2,'READMITTED')", [standing, apart]]]);
+      await agrees(false);
+      await seeded([["DELETE FROM core.run_supersession WHERE old_run_id=$1", [standing]]]);
       await review(debate, "REPUBLISH");
       await agrees(false);
       // Taken back: it opens again.

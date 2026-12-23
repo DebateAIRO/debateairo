@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { createServer, request as httpRequest, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import pg from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { buildApi, PostgresAskApplication } from "@debateai/api";
 import { WorkItemRepository } from "@debateai/battery";
@@ -16,6 +17,7 @@ import { LiveLineEngine, type LiveLineTiming, type LivePeer, type LiveWatch } fr
 import { LIVE_LINE_LIMITS, LiveLineSlots, type LiveLineLimits } from "../../apps/api/src/live/limits.js";
 import { PostgresLiveMarksRepository, PostgresLiveSessionReader } from "../../apps/api/src/live/marks.js";
 import { liveTokenKeyFrom } from "../../apps/api/src/live/token.js";
+import { PublicDebateUnavailableError } from "../../apps/api/src/publications.js";
 import { createSynthesisAnswerAccess } from "../../apps/api/src/synthesis-check/hold.js";
 import { fixtureDiscoveredPanel } from "../support/discoveredPanel.js";
 import { TEST_APP_ORIGIN, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
@@ -107,7 +109,9 @@ function counted(pool: Pool): Readonly<{ pool: Pick<Pool, "query">; count: { sta
   return { count, pool: { query: ((...args: Parameters<Pool["query"]>) => { count.statements += 1; return pool.query(...args); }) as Pool["query"] } };
 }
 /** What the test may take away from a running process; `log` set: the engine writes its own journal. */
-type ProcessState = { draining?: boolean; marksDown?: boolean; signInsDown?: boolean; readsDown?: boolean; log?: true };
+type ProcessState = { draining?: boolean; marksDown?: boolean; signInsDown?: boolean; readsDown?: boolean; page?: PageAnswer; log?: true };
+/** What the public page's read says instead, while its mark still says that the page is shown. */
+type PageAnswer = "GONE" | "HELD" | "UNREADABLE" | "UNREADABLE_AND_HELD" | "FAILS";
 const away = (): Promise<never> => Promise.reject(Object.assign(new Error("away"), { code: "ECONNREFUSED" }));
 function enginePorts(limits: Partial<LiveLineLimits> = {}, timing: Partial<LiveLineTiming> = {}, state: ProcessState = {}) {
   const marks = counted(pools.system);
@@ -132,7 +136,16 @@ async function startApi(options: Readonly<{ limits?: Partial<LiveLineLimits>; ti
     application, synthesisAnswerAccess: createSynthesisAnswerAccess({ repository: new SynthesisCheckRepository(pools.runtime), deadlineMs: 3_600_000 }),
     sessions: testSessionApplication([ana, ion].map(httpIdentityFor)), allowedOrigin: TEST_APP_ORIGIN, releaseKey: TEST_RELEASE_KEY,
     admission: new AdmissionLimiter(admissionPolicyFromValue(ADMISSION_POLICY_REGISTER_ROW.value, ADMISSION_POLICY_REGISTER_ROW.sourceRef)),
-    publications: { readPublicDebate: pageRead, isUnderReview: async (ref: string) => (await pageState(ref)) === "HELD" } as never,
+    publications: {
+      readPublicDebate: async (ref: string) => {
+        const says = options.state?.page;
+        if (says === undefined) return pageRead(ref);
+        if (says === "FAILS") throw new Error("made up");
+        if (says.startsWith("UNREADABLE")) throw new PublicDebateUnavailableError();
+        return null;
+      },
+      isUnderReview: async (ref: string) => options.state?.page === undefined ? await pageState(ref) === "HELD" : options.state.page.endsWith("HELD")
+    } as never,
     ...(options.without ? {} : { liveLine: live.ports })
   });
   const base = await api.listen({ port: 0, host: "127.0.0.1" });
@@ -288,7 +301,87 @@ describe("a public debate, for a visitor", () => {
   });
 });
 
+describe("an answer that is not the page or the line", () => {
+  it("carries no token, whatever its status: on the page's own read, on both lines and at a slow look", async () => {
+    const [ref, heldRef, mine, theirs] = [await publish(await run(ana)), await publish(await run(ana)), await run(ana), await run(ion)];
+    await review(heldRef, "HIDE");
+    const state: ProcessState = {};
+    const { base } = await startApi({ state });
+    const own = as(ana);
+    const answer = async (from: string, path: string, headers: Readonly<Record<string, string>> = {}) => {
+      const response = await fetch(`${from}${path}`, { headers });
+      const said = [response.status, response.headers.get(TOKEN), /[dpl][\w-]{22}/u.test(JSON.stringify([...response.headers]))];
+      if (response.status === 200) await response.body?.cancel(); else expect(await response.text()).not.toContain('"token"');
+      return said;
+    };
+    const both = async (from: string, status: number, paths: readonly (readonly [string, Readonly<Record<string, string>>])[]) => {
+      for (const [path, headers] of paths) for (const at of [path, `${path}${path.includes("?") ? "&" : "?"}once=1`]) expect(await answer(from, at, headers), at).toEqual([status, null, false]);
+    };
+    const page = `/v1/public/debates/${ref}`;
+    expect((await answer(base, page))[1]).toMatch(/^p/u);
+    // The page's own read, when its mark was read as shown a moment before.
+    for (const [says, status] of [["GONE", 404], ["HELD", 410], ["UNREADABLE", 503], ["UNREADABLE_AND_HELD", 410], ["FAILS", 500]] as const) {
+      state.page = says;
+      expect(await answer(base, page), says).toEqual([status, null, false]);
+    }
+    delete state.page;
+    expect(await answer(base, `/v1/public/debates/${heldRef}`)).toEqual([410, null, false]);
+    expect(await answer(base, `/v1/public/debates/${randomUUID()}`)).toEqual([404, null, false]);
+    await both(base, 401, [["/v1/live", {}], [`/v1/live?run=${mine}`, {}], [`/v1/live?publication=${ref}`, { cookie: `__Host-debateai-session=${ana.revokedToken}` }]]);
+    await both(base, 403, [[line(ref), { origin: "https://elsewhere.test" }], [`/v1/live?run=${mine}`, { ...own, origin: "https://elsewhere.test" }]]);
+    await both(base, 404, [[line(randomUUID()), {}], [`/v1/live?run=${theirs}`, own], [`/v1/live?run=${randomUUID()}`, own], [`/v1/live?publication=${randomUUID()}`, own]]);
+    await both(base, 410, [[line(heldRef), {}], [`/v1/live?publication=${heldRef}`, own]]);
+    const every = [[line(ref), {}], ["/v1/live", own], [`/v1/live?publication=${ref}`, own], [`/v1/live?run=${mine}`, own]] as const;
+    state.marksDown = true;
+    await both(base, 503, every);
+    state.marksDown = false;
+    // The debate's marks are there and only its read's decision, or only the sign-in, cannot be had.
+    state.readsDown = true;
+    await both(base, 503, every.slice(3));
+    state.readsDown = false;
+    state.signInsDown = true;
+    await both(base, 503, every.slice(1));
+    state.signInsDown = false;
+    state.draining = true;
+    await both(base, 503, every);
+    await both((await startApi({ without: true })).base, 503, every);
+    await both((await startApi({ limits: { visitors: 0, signedIn: 0, looksPerAddress: 0 } })).base, 429, every);
+  });
+});
+
+/** The database login of every statement while `work` runs, by the statement's text: the product's own rows only. */
+async function loginsOf(work: () => Promise<unknown>): Promise<ReadonlyMap<string, ReadonlySet<string>>> {
+  const seen = new Map<string, Set<string>>();
+  const spy = vi.spyOn(pg.Client.prototype, "query");
+  const query = spy.getMockImplementation();
+  expect(query).toBeUndefined();
+  try {
+    await work();
+    spy.mock.calls.forEach(([asked], at) => {
+      const text = typeof asked === "string" ? asked : (asked as { text?: string } | null)?.text ?? "";
+      if (!/\b(?:core|serve|identity|ledger)\./u.test(text)) return;
+      seen.set(text, (seen.get(text) ?? new Set()).add((spy.mock.contexts[at] as unknown as { user?: string }).user ?? ""));
+    });
+  } finally { spy.mockRestore(); }
+  return seen;
+}
+
 describe("a signed-in account", () => {
+  it("has the line's opening and slow look read its own debate on the login the debate's own read has, so the database holds both to its rows", async () => {
+    const mine = await run(ana);
+    const { base } = await startApi({ timing: { lookMs: 60_000 } });
+    const read = await loginsOf(async () => { expect((await fetch(`${base}/v1/runs/${mine}`, { headers: as(ana) })).status).toBe(200); });
+    const request = new Set([...read.values()].flatMap((users) => [...users]));
+    expect(read.size).toBeGreaterThan(2);
+    for (const path of [`/v1/live?run=${mine}`, `/v1/live?run=${mine}&once=1`]) {
+      const opening = await loginsOf(async () => { const reader = await open(base, path, as(ana)); expect(reader.response.status).toBe(200); reader.leave(); });
+      // Every statement of the read is there, each on the login it has there and on no other.
+      for (const [text, users] of read) expect([text, [...opening.get(text) ?? []]]).toEqual([text, [...users]]);
+      // The marks alone are read across accounts.
+      for (const [text, users] of opening) if ([...users].some((user) => !request.has(user))) expect(text).toMatch(/identity\.read_live_/u);
+    }
+  });
+
   it("hears of its own list and of the debate on screen, and nobody else's changes", async () => {
     const [mine, theirs] = [await run(ana), await run(ion)];
     const { base } = await startApi();

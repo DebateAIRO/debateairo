@@ -4,15 +4,15 @@ import type { PoolClient } from "pg";
 import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-chain.js";
 
 /**
- * 0277, what an open page is told the moment it changes (expand; migrations/lineage/README.md "What an open page is told the moment it
- * changes (0277)"): the marks of public debates, of accounts and of one account's own debates, each a digest of rows the product writes
+ * 0276, what an open page is told the moment it changes (expand; migrations/lineage/README.md "What an open page is told the moment it
+ * changes (0276)"): the marks of public debates, of accounts and of one account's own debates, each a digest of rows the product writes
  * anyway, and one read of sign-ins that never counts as a use. The marks are the API's system login's alone, the sign-ins the authorization
  * login's. No table, trigger, function or grant of an earlier step changes, so it amends none. It keeps 0130's verifier and has no
  * replayVerifierSql: its check is its postcondition, compared on every later migrate().
  */
-const NAME = "0277_live_marks.sql";
-const VERSION = "live-marks-forward0277-v1";
-const MANIFEST_PATH = "lineage/live-marks-forward0277.json";
+const NAME = "0276_live_marks.sql";
+const VERSION = "live-marks-forward0276-v1";
+const MANIFEST_PATH = "lineage/live-marks-forward0276.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0275_same_company_review.sql";
 /** The functions the step creates, the four reads and the three helpers no login runs, each digested whole (owner, definer, settings, volatility, body and ACL). */
@@ -26,7 +26,7 @@ const FUNCTIONS: readonly string[] = [
   "identity.live_private_page(uuid,uuid)"
 ];
 const AMENDS: readonly never[] = [];
-const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0277_${detail}`); };
+const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0276_${detail}`); };
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 const exactKeys = (value: unknown, keys: readonly string[]): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -44,7 +44,7 @@ async function postconditionEvidence(client: PoolClient): Promise<string> {
   return sha(JSON.stringify({ functions }));
 }
 
-export async function loadForward0277(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {
+export async function loadForward0276(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {
   const directory = new URL("../../../migrations/", import.meta.url);
   const bytes = await readFile(new URL(MANIFEST_PATH, directory));
   const raw: unknown = JSON.parse(bytes.toString("utf8"));

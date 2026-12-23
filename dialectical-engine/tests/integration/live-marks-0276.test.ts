@@ -1,5 +1,5 @@
-// tests/integration/live-marks-0277.test.ts
-// The marks an open page is told by (0277), on real PostgreSQL: which change moves an account's list, which moves its open debate, and
+// tests/integration/live-marks-0276.test.ts
+// The marks an open page is told by (0276), on real PostgreSQL: which change moves an account's list, which moves its open debate, and
 // which neither; never another account's; what is asked about somebody else's debate is the same nothing as a debate that never was; a
 // sign-in read without using it; who may call; and that the step only adds. The public page's mark is held against the page's own read in
 // tests/integration/public-tree-flow.test.ts. Data is made up; rows are written by the superuser with the shape the product gives them.
@@ -211,8 +211,16 @@ describe("the public page's mark", () => {
   it("is about its own debate alone: nothing that happens to another one moves it, whether that is published, hidden, shown, dug or made private", async () => {
     const mine = await publish(debate);
     const markOf = async (ref: string) => (await marks.publicMarks([ref]))[0]?.mark;
+    const bare = await markOf(mine);
+    expect(bare).toBeDefined();
+    // A page with a dig on it, so that what the mark says of each dig is held too.
+    const [digger, update] = [await seedSessionAccount(database.pool, "eva"), randomUUID()];
+    const dig = await run(digger);
+    await rows(contribution(dig, digger, mine, debate), [`INSERT INTO identity.public_debate_update (publication_ref,update_seq,update_id,kind,position_ref,dig_run_id,content_ciphertext)
+      VALUES ($1,1,$2,'PATH','p',$3,$4::jsonb)`, [mine, update, dig, JSON.stringify({ v: 1, keyId: `publication-snapshot:${mine}:v1`, nonce: "AAAA", tag: "AAAA", ct: "YQ==" })]],
+    ["INSERT INTO identity.public_update_ref (update_id,public_ref) VALUES ($1,$2)", [update, randomUUID()]]);
     const mark = await markOf(mine);
-    expect(mark).toBeDefined();
+    expect(mark).not.toBe(bare);
     const other = await publish(his);
     expect(await markOf(mine)).toBe(mark);
     const changes: readonly (() => Promise<unknown>)[] = [() => hide(other), () => rows(contribution(hers, ana, other, his)),
@@ -325,7 +333,7 @@ describe("the step", () => {
       UNION ALL SELECT 'policy '||schemaname||'.'||tablename||' '||policyname||' '||roles::text||' '||cmd||' '||coalesce(qual,'')||' '||coalesce(with_check,'') FROM pg_policies
       UNION ALL SELECT 'schema '||nspname||' '||coalesce(nspacl::text,'') FROM pg_namespace WHERE nspname NOT LIKE 'pg_t%'
       UNION ALL SELECT 'member '||roleid::regrole::text||' '||member::regrole::text FROM pg_auth_members`)).rows.map((row) => row.line));
-    const step = await readFile(new URL("../../migrations/0277_live_marks.sql", import.meta.url), "utf8");
+    const step = await readFile(new URL("../../migrations/0276_live_marks.sql", import.meta.url), "utf8");
     const withIt = await catalog();
     await database.pool.query(step);
     expect(await catalog()).toEqual(withIt);

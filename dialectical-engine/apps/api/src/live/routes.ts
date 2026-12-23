@@ -74,7 +74,8 @@ export function createLiveLineAnswer(ports: LiveLinePorts, now: () => number = (
         return reply.status(410).headers(LIVE_HEADERS).send({ error: "DEBATE_UNDER_REVIEW" });
       }
       if ("served" in watch) {
-        // Asked after the look: a debate hidden in between has moved its mark, and the line's next look finds that.
+        // Asked after the look: a debate hidden in between has moved its mark, and the line's next look finds that. Asked in this request,
+        // so the database itself holds the read to the reader's own rows.
         const served = await engine.served(watch.served).catch(unread);
         if (served === undefined) return unavailable(reply);
         if (served !== watch.runId || !view.debate) return reply.status(404).headers(LIVE_HEADERS).send({ error: input.missing });

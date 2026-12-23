@@ -361,6 +361,20 @@ describe("the loop", () => {
     expect(new Set(seen)).toEqual(new Set([undefined]));
   });
 
+  it("asks the read's decision as the request that opens the line, and as nobody's request once the line is open", async () => {
+    const request = new AsyncLocalStorage<string>();
+    const w = world();
+    w.debates.set("run", { ownerRef: ANA, mark: "1", publicationRef: null });
+    const seen: (string | undefined)[] = [];
+    const decision = async () => { await Promise.resolve(); seen.push(request.getStore()); return "run"; };
+    const { engine } = engineOn(w.source);
+    expect(await request.run("ana's request", () => engine.served(decision))).toBe("run");
+    await request.run("ana's request", () => openLine(engine, ownDebate(ANA, "run", decision)));
+    w.debates.set("run", { ownerRef: ANA, mark: "2", publicationRef: null });
+    await pass(2_000);
+    expect(seen).toEqual(["ana's request", undefined]);
+  });
+
   it("reads nothing while no line is open, and starts again with the next one", async () => {
     const w = world();
     w.pages.set("a", { state: "SHOWN", mark: "1" });

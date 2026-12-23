@@ -1,4 +1,4 @@
-// A mark an open page is told by (0277) held against what the page reads: between any two looks at one thing that follow each other, the
+// A mark an open page is told by (0276) held against what the page reads: between any two looks at one thing that follow each other, the
 // mark is another one if and only if the read answers something else, and one mark never stands for two answers however far apart. Both are
 // looked at together: the read stands between two reads of the mark, and is taken again when something was written meanwhile.
 import type { Pool } from "@debateai/db";

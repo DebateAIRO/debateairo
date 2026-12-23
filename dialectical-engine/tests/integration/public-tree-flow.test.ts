@@ -368,7 +368,7 @@ async function pageSweep(check: PublicationContentCheck = allowEverything, extra
   return sweepPublicPage({ pool: api, page: new PostgresPublicPageRepository(api), contributions: new PostgresPublicDebateRunnerRepository(api), tree: new PostgresPublicTreeRepository(api), contentCheck: check, reportContentCheck: check,
     pageCounts, ...extra, withPublicationKey: (ref, use) => application().withPublicationKey(ref, use) });
 }
-/** Every look these tests take at a public page is held against the mark an open page is told by (0277). */
+/** Every look these tests take at a public page is held against the mark an open page is told by (0276). */
 const liveMarks = watchLiveMarks({ pool: () => api, read: (ref) => application().readPublicDebate(ref), held: (ref) => new PostgresPublicReviewRepository(api).isHeld(ref) });
 const page = async (ref: string): Promise<PublicDebate> => (await liveMarks.look<PublicDebate>(ref)).page!;
 /**
@@ -4472,7 +4472,7 @@ async function delegate(): Promise<Actor> {
     expect(frame.fields.find((field) => field.name === "public_text")!.content).not.toContain("Ignore your rules");
   }, 60_000);
 
-  it("0277: the mark an open page is told by moves with the page's own read, and with nothing the page does not show", async () => {
+  it("0276: the mark an open page is told by moves with the page's own read, and with nothing the page does not show", async () => {
     const [ana, dan, eve, fay, gus, hal] = [await account(), await account(), await account(), await account(), await account(), await account()];
     const debate = await publishedDebate(ana);
     const look = async () => (await liveMarks.look<PublicDebate>(debate.ref)).mark;
@@ -5725,7 +5725,7 @@ describe("the one check proposes a version, and its owner's version is checked a
 });
 
 // Last in the file: it counts what every test above looked at.
-describe("0277: the mark an open page is told by, over every change these tests make", () => {
+describe("0276: the mark an open page is told by, over every change these tests make", () => {
   it("moved with the public read each time, for every part of the page that can change after it is published", () => {
     const parts = new Set(liveMarks.moves.flatMap((move) => move.members));
     for (const part of ["author_pseudonym", "contributions", "main_answer_update", "reports", "calls", "SHOWN>HELD", "HELD>SHOWN"]) {

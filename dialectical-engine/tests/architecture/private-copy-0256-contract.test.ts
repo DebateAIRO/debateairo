@@ -20,12 +20,12 @@ const STEP = "0256_private_copy.sql";
  * close; 0269 drops the page text a copy keeps after a review or a closure, hides at read time what a review removed, and queues its owner's
  * notices; 0271 removes what the site keeps after deleting a closed copy twelve months later, notes the runs its deletion cannot take, and
  * keeps a mark that a person was told of a closure; 0272 adds the API's read-only check of a dig's place on the copy, for a dig's brief;
- * 0277's marks of a person's own list and own debate move with the state of their own copies and what a review did to them, and hand out a
+ * 0276's marks of a person's own list and own debate move with the state of their own copies and what a review did to them, and hand out a
  * digest only.
  */
 const LATER_STEPS = new Set(["0262_private_copy_way_out.sql", "0263_public_join_refuses_a_private_dig.sql", "0264_private_copy_list.sql",
   "0265_private_copy_closed_pages.sql", "0266_private_copy_review_revision.sql", "0269_private_copy_after_a_review.sql",
-  "0271_private_copy_loose_ends.sql", "0272_private_copy_dig_check.sql", "0277_live_marks.sql"]);
+  "0271_private_copy_loose_ends.sql", "0272_private_copy_dig_check.sql", "0276_live_marks.sql"]);
 const NAMES = /held_copy|held-copy|HeldCopy/u;
 /** The only files outside the migration and the tests that may name the copy: since Start keeps a dig on it, the API's own module of it too. */
 const ALLOWED = new Set([
@@ -148,8 +148,8 @@ describe("0256: nothing outside the private copy's own doors reaches it", () => 
     expect(text).not.toMatch(/held_copy\.(?:turn|line_update|answer|input|material|fresh_material|finished)\b|content_ciphertext|line_json|answers_json/u);
   });
 
-  it("0277 reads a copy only for its owner's own two marks and their two helpers, by its owner, states and counts alone; the public page's mark and the sign-ins' read never name it", async () => {
-    const sql = await readFile(new URL("migrations/0277_live_marks.sql", ROOT), "utf8");
+  it("0276 reads a copy only for its owner's own two marks and their two helpers, by its owner, states and counts alone; the public page's mark and the sign-ins' read never name it", async () => {
+    const sql = await readFile(new URL("migrations/0276_live_marks.sql", ROOT), "utf8");
     const bodies = new Map(sql.split(/^CREATE OR REPLACE FUNCTION /gmu).slice(1).map((part) => [part.slice(0, part.indexOf("(")), part.slice(0, part.indexOf("\n$$;"))]));
     expect([...bodies.keys()]).toEqual(["identity.live_page_mark", "identity.read_live_public_marks", "identity.live_private_things",
       "identity.live_private_page", "identity.read_live_own_marks", "identity.read_live_debate_marks", "identity.read_live_sessions"]);
