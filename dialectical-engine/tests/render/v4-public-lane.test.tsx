@@ -218,8 +218,9 @@ describe("what the public page shows", () => {
     expect(panel().getAttribute("data-public-panel")).toBe("root");
     expect(panel().querySelector("h2")!.textContent).toBe(debate().question);
     expect(panel().querySelector("[data-public-open='w']")).not.toBeNull();
-    // The map's cards carry no pick boxes: digging is the panel's.
-    expect(map.querySelector(".m4PickBox, input[type=checkbox]")).toBeNull();
+    // The map's cards carry no pick boxes: digging is the panel's, which has one for each card under the question.
+    expect(map.querySelector(".m4DebMapCol")!.querySelector(".m4PickBox, input[type=checkbox]")).toBeNull();
+    expect([...panel().querySelectorAll("input[type=checkbox]")].map((box) => box.getAttribute("data-several-box"))).toEqual(["o:0", "w"]);
   });
 
   it("a path at its newest text, who added to it and when; the first text only in the earlier versions of the answer", async () => {
@@ -253,7 +254,7 @@ describe("what the public page shows", () => {
     expect(starred).toHaveLength(1);
     const rows = [...panel().querySelectorAll<HTMLElement>("[data-public-open]")];
     expect(rows[0]!.querySelector("[data-public-star]")).not.toBeNull();
-    expect(rows.slice(1).map((row) => row.querySelector(".sm.mut")!.textContent))
+    expect([...panel().querySelectorAll<HTMLElement>("[data-several-card]")].map((row) => row.querySelector(".pk-de")!.textContent))
       .toEqual([V4["v4.map.openKind.OBJECTION"], V4["v4.map.openKind.WOULD_CHANGE"]]);
     // Its panel offers its dig: the star is a place to dig, like every open point.
     await click(rows[0]!);

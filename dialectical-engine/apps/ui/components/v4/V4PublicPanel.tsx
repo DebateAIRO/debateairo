@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, type ReactNode, type RefObject } from "react";
+import { Fragment, useEffect, useMemo, useState, type ReactNode, type RefObject } from "react";
 import { cutQuoteAtWordEdge, type PublicDebate, type WebSource } from "@debateai/contract";
 import { cx, I, Mix, TrustWord, HowSure, type Trust } from "@/components/ui/kit";
 import { Fold } from "@/components/ui/live";
@@ -17,7 +17,10 @@ import { callsWithoutWeb, pathCallCounts } from "@/lib/v4/runCalls";
 import { TRUST_WORDS, type ReadingLevel, type TrustBasis, type TrustCounts, type TrustWord as TrustWordName, type V4Map, type V4OpenQuestion,
   type V4Path, type V4Point, type V4Selection } from "@/lib/v4/types";
 import { openKindWords, rootPanelOpen, shortText, viaKeyboard } from "./V4MapTree";
-import { digFromWords, useDigMakers, V4EditedByAuthor, V4PublicDigBox, V4PublicPathNote } from "./V4PublicLane";
+import { usePrivateCopyLane } from "@/lib/v4/privateCopy";
+import { useCardTicks, type CardTicks } from "@/lib/v4/useCardTicks";
+import { severalCardsOf, V4SeveralCards } from "./V4SeveralCards";
+import { digFromWords, useDigMakers, useLaneActions, V4EditedByAuthor, V4PublicDigBox, V4PublicPathNote } from "./V4PublicLane";
 import { PublicSourceCard } from "./V4PublicSource";
 import { V4PublicFlag } from "./V4PublicFlag";
 import { dotParts } from "./V4Sources";
@@ -324,9 +327,20 @@ function OpenRow({ question, onSelect, catalog, storyLocale, pointer = false }: 
   );
 }
 
-/** The question's own panel: where to dig from here (the cards under the question, and the star when it sits on a path). */
-function RootBody(props: PublicPanelProps) {
+/** What the panel keeps while the page is open: the cards ticked under the question; `onDigOne` opens a card with its dig box open. */
+type PanelMemory = Readonly<{ ticks: CardTicks; onDigOne: (card: string) => void }>;
+
+/**
+ * The question's own panel: where to dig from here (the cards under the question, and the star when it sits on a path). A signed-in reader
+ * may tick several of the cards and dig them together; on a person's private copy, and with one card alone, each is dug from its own panel.
+ */
+function RootBody(props: PublicPanelProps & PanelMemory) {
+  const actions = useLaneActions();
+  const onCopy = usePrivateCopyLane() !== null;
   const open = rootPanelOpen(props.map, []);
+  const cards = severalCardsOf(open);
+  const several = props.actions && !onCopy && actions?.startSeveral !== undefined && cards.length > 1;
+  const rows = several ? open.filter((question) => !cards.some((one) => one.question === question)) : open;
   // On a person's private copy, a dig whose place the view cannot show anywhere else says how it stands here.
   const copyDigs = <V4PrivateCopyDigsHere place="ROOT" catalog={props.catalog} />;
   if (open.length === 0) return copyDigs;
@@ -334,9 +348,15 @@ function RootBody(props: PublicPanelProps) {
     <>
       {copyDigs}
       <Section title={t(props.catalog, "v4.panel.whereToDig")}>
-        <ul className="stack g8" aria-label={t(props.catalog, "v4.panel.whereToDig")}>
-          {open.map((question) => <OpenRow key={question.id} question={question} onSelect={props.onSelect} catalog={props.catalog} storyLocale={props.storyLocale} />)}
-        </ul>
+        {rows.length === 0 ? null : (
+          <ul className="stack g8" aria-label={t(props.catalog, "v4.panel.whereToDig")}>
+            {rows.map((question) => <OpenRow key={question.id} question={question} onSelect={props.onSelect} catalog={props.catalog} storyLocale={props.storyLocale} />)}
+          </ul>
+        )}
+        {several ? (
+          <V4SeveralCards questions={cards.map((one) => one.question)} ticks={props.ticks} onOpen={(card, keyboard) => props.onSelect(`open:${card}`, keyboard)}
+            onDigOne={props.onDigOne} catalog={props.catalog} locale={props.locale} storyLocale={props.storyLocale} />
+        ) : null}
       </Section>
     </>
   );
@@ -460,7 +480,7 @@ function StillOpenBody(props: PublicPanelProps & Readonly<{ question: V4OpenQues
 }
 
 /** An open point's panel: why it is open, the point itself when it is a checked one, and its dig (a card that was dug leads to its path). */
-function OpenBody(props: PublicPanelProps & Readonly<{ question: V4OpenQuestion; path: V4Path | null }>) {
+function OpenBody(props: PublicPanelProps & Readonly<{ question: V4OpenQuestion; path: V4Path | null; digAtFirst: boolean }>) {
   const { question, path, catalog, locale, debate } = props;
   if (question.stillOpen !== undefined) return <StillOpenBody {...props} />;
   const point = question.kind === "STILL_ARGUED" ? props.map.points.find((candidate) => `p:${candidate.id}` === question.id) ?? null : null;
@@ -484,7 +504,7 @@ function OpenBody(props: PublicPanelProps & Readonly<{ question: V4OpenQuestion;
         </p>
       ) : props.actions && box !== null ? (
         <section className="mp-sec m4PanelSection m4PanelDig" data-public-open-dig>
-          <V4PublicDigBox path={box} catalog={catalog} locale={locale} />
+          <V4PublicDigBox path={box} catalog={catalog} locale={locale} openAtFirst={props.digAtFirst} />
         </section>
       ) : box === null ? (
         // A still-argued point no path cites hangs under the question itself: a dig on a public page needs a path, so it says so here.
@@ -515,8 +535,19 @@ function SubBody(props: PublicPanelProps & Readonly<{ sub: PublicSub; path: V4Pa
 }
 
 export function V4PublicPanel(props: PublicPanelProps) {
-  const { catalog, debate } = props;
+  const { catalog, debate, selected, onSelect } = props;
   const resolved = resolve(props);
+  // Kept here, above the open place's own body: the ticks stay while another place is read.
+  const ticks = useCardTicks(debate.public_ref, useMemo(() => severalCardsOf(props.map.open).map(({ question }) => question.id), [props.map]));
+  const [digAt, setDigAt] = useState<V4Selection | null>(null);
+  useEffect(() => {
+    // Once: opened again later, the card's box starts closed as ever.
+    if (digAt !== null && digAt !== selected) setDigAt(null);
+  }, [digAt, selected]);
+  const onDigOne = (card: string): void => {
+    setDigAt(`open:${card}`);
+    onSelect(`open:${card}`, false);
+  };
   const root = { id: "root" as const, text: t(catalog, "v4.public.panel.question"), ai: false };
   const pathPart = (path: V4Path | null) => (path === null ? [] : [{ id: `path:${path.id}` as const, text: shortText(publicPathLabel(path, props.views.get(path.id), debate), 40),
     ai: !(props.views.get(path.id)?.ownWords.includes(props.views.get(path.id)?.title ?? "\u0000") ?? false) }]);
@@ -534,7 +565,7 @@ export function V4PublicPanel(props: PublicPanelProps) {
   } else if (resolved.kind === "open") {
     kind = openKindWords(resolved.question, catalog);
     heading = { text: resolved.question.text, ai: true };
-    body = <OpenBody {...props} question={resolved.question} path={resolved.path} />;
+    body = <OpenBody {...props} question={resolved.question} path={resolved.path} digAtFirst={digAt === selected} />;
     parts = [root, ...pathPart(resolved.path), { id: `open:${resolved.question.id}`, text: shortText(resolved.question.text, 40), ai: true }];
   } else if (resolved.kind === "sub") {
     kind = t(catalog, "v4.public.panel.sub");
@@ -545,7 +576,7 @@ export function V4PublicPanel(props: PublicPanelProps) {
     kind = t(catalog, "v4.public.panel.question");
     // The question is the asker's own words, never marked as AI text.
     heading = { text: debate.question, ai: false };
-    body = <RootBody {...props} />;
+    body = <RootBody {...props} ticks={ticks} onDigOne={onDigOne} />;
     parts = [root];
   }
   return (
