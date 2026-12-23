@@ -8,9 +8,10 @@ import { createHash } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { CHECKED_TEXT_PATHS, extractCheckedText } from "../../apps/api/src/publication-check/material.js";
 import { ADDRESS_WORDS, AND_OR_WORDS, ARTICLES, CONTACT_WORDS, KIN_WORDS, OFFICE_HOLDERS, PLACE_LINKS, POSSESSIVES, QUESTION_OPENERS, STREET_WORDS, TITLE_WORDS } from "../../packages/judgement/src/cleaned-version-stand-ins.js";
-import { GERMAN_NOUNS_BEFORE_A_NAME, IN_A_PLACE, NAMES_IN_ING, NAMES_THAT_ARE_WORDS, OPENING_WORDS_ACT, ROMANIAN_WHO_ACTS, SENTENCE_OPENERS } from "../../packages/judgement/src/cleaned-version-name-words.js";
+import { BEFORE_A_DAY, BEFORE_A_MONTH, DONE_TO_A_PERSON, GERMAN_NOUNS_BEFORE_A_NAME, IN_A_PLACE, NAMES_IN_ING, NAMES_THAT_ARE_WORDS, OPENING_WORDS_ACT, ROMANIAN_WHO_ACTS, SENTENCE_OPENERS, WHO_DOES_IT } from "../../packages/judgement/src/cleaned-version-name-words.js";
 import { correctedPiece } from "../../apps/api/src/public-tree.js";
 import { foldWord, heavyWordsOf, sameWord, wordsOf } from "../../packages/judgement/src/cleaned-version-words.js";
+import { withItsCapitals } from "../../packages/judgement/src/cleaned-version-guards.js";
 import { publicReadsDebate } from "../support/publicPageReadsFixture.js";
 
 /**
@@ -211,14 +212,96 @@ describe("a part of a name beside a surname", () => {
     ["de", "Hat Popescu gelogen?"], ["de", "Gestern ging Popescu weg."], ["de", "Er kennt den Fachanwalt Popescu gut."], ["de", "Der Mieter Popescu ging."], ["de", "Will Popescu zahlen?"],
     ["es", "Según Popescu, no."], ["it", "Secondo Popescu, no."], ["pt", "Segundo Popescu, não."], ["nl", "Volgens Popescu niet."], ["sv", "Enligt Popescu inte."], ["da", "Ifølge Popescu ikke."], ["pl", "Według Popescu nie."], ["uk", "Чи Popescu заплатив?"], ["ru", "Вчера Popescu ушел."], ["id", "Menurut Popescu, tidak."], ["vi", "Theo Popescu, sai."]
   ] as const)("a word that is no name stays, and only the surname goes (%s): %s", (language, text) => { expect(left(language, text)).toBe(text.replace("Popescu", standInsOf(language).LANDLORD![0]!)); });
+  /** With the page's own words beside it. */
+  const beside = (language: string, text: string, elsewhere: readonly string[] = [], words = "Popescu"): string => {
+    const one = detail([words], "LANDLORD");
+    const made = editedTextOf(text, [{ words, detail: one, form: 1 }], [one], language, pageWordsOf([text, ...elsewhere], language));
+    return made.ok ? made.text : made.problem;
+  };
+  it.each([
+    ["ro", "Popescu Radu a plecat."], ["ro", "Ieri Popescu Radu a plecat."], ["en", "Popescu Radu paid."], ["en", "Then Popescu Radu paid."], ["en", "He met Popescu-Radu there."], ["en", "Paid by Popescu R."], ["ro", "Popescu Radu nu a dat"], ["ro", "Contractul lui Popescu Radu este scris."], ["en", "Then Radu Popescu Radu left."],
+    ["hu", "Popescu Anna elment."], ["hu", "Tegnap Popescu Anna elment."], ["pl", "Popescu Anna zapłaciła."], ["es", "Popescu Julio pagó."], ["fr", "Popescu Anna a payé."], ["cs", "Popescu Radu odešel."], ["uk", "Popescu Радо заплатив."],
+    // In German a verb follows whoever opens the sentence, never a noun.
+    ["de", "Popescu Radu zahlte."], ["de", "Er sagt es. Popescu Radu zahlte."], ["de", "Popescu Radu ist weg."], ["de", "Gestern ging Popescu Julia weg."]
+  ] as const)("a first name after the surname is part of the name (%s): %s", (language, text) => { expect(beside(language, text)).toBe("ANOTHER_DETAIL"); });
+  it("and so where only another text of the page shows it", () => {
+    const shown = ["Dann hat Radu Popescu bezahlt."];
+    expect(beside("de", "Gestern ging Popescu Radu weg.")).toBe(`Gestern ging ${standInsOf("de").LANDLORD![0]!} Radu weg.`);
+    expect(beside("de", "Gestern ging Popescu Radu weg.", shown)).toBe("ANOTHER_DETAIL");
+    expect(beside("en", "Popescu, Radu left.")).toBe("The landlord, Radu left.");
+    expect(beside("en", "Popescu, Radu left.", ["Then Radu Popescu paid."])).toBe("ANOTHER_DETAIL");
+    expect(beside("en", "POPESCU RADU PAID", [], "POPESCU")).not.toBe("ANOTHER_DETAIL");
+    expect(beside("en", "POPESCU RADU PAID", ["Then Radu Popescu paid."], "POPESCU")).toBe("ANOTHER_DETAIL");
+    expect(beside("en", "should popescu radu pay?", ["Then Radu Popescu paid."], "popescu")).toBe("ANOTHER_DETAIL");
+  });
+  it.each([
+    ["en", "Did Popescu lie?"], ["en", "He gave Popescu 300 euros."], ["en", "I met Popescu. Then he left."], ["en", "I met Popescu\nThen he left."], ["en", "I met Popescu (Radu came later)."], ["en", "Popescu June 5 came."], ["en", "Popescu May 2024 rent is late."], ["en", "Was Popescu I think wrong?"],
+    ["en", "Should Popescu Pay The Rent"], ["en", "Should Popescu Repay the Rent?"], ["en", "The rent Popescu Rent pays."], ["en", "Since June Popescu paid."], ["en", "On Sunday Popescu paid."], ["en", "In July Popescu paid."],
+    ["ro", "Dacă Popescu pleacă, plătim."], ["fr", "Est-ce que Popescu ment ?"], ["de", "Hat Popescu Geld?"], ["de", "Gestern gab Popescu Geld zurück."], ["de", "Dem Anwalt Popescu glaube ich."], ["de", "Am Ende war Popescu August 2024 weg."]
+  ] as const)("another word after a surname stays, and only the surname goes (%s): %s", (language, text) => {
+    const put = standInsOf(language).LANDLORD![0]!;
+    expect(beside(language, text)).toBe(text.replace("Popescu", text.startsWith("Popescu") ? put.replace(/^./u, (letter) => letter.toUpperCase()) : put));
+  });
+  it("the next name is another person's, who goes too", () => { expect(became("He told Popescu Eva Lup lied.", [["Popescu", surname, 1], ["Eva Lup", EVA, 1]])).toBe("He told the landlord the neighbour lied."); });
+  /** Months, days and other words that are first names as well. */
+  const NAMES = { en: "May June July January April August Sunday Friday", ro: "August Marin", es: "Julio Abril Domingo Julia Junio", it: "Mia Nella Domenica Aprile Marzo Sabato", pt: "Abril Junho Julho Domingo", fr: "Avril Mai Janvier", de: "August Juni Juli April Mai Julia",
+    nl: "Juni Mei Augustus April", sv: "Maj Hans April", da: "Maj Hans Juni", pl: "Maja August", ru: "Май Август Марта", uk: "Марта", id: "Juli Agustus Januari Jumat", vi: "Nam Thu", tr: "Eylül Nisan Ekim Kasım Haziran Mayıs Cuma", fi: "Helmi Touko", el: "Κυριακή Παρασκευή", bg: "Неделя", sl: "Julij Avgust", lv: "Jūlijs Maija", et: "Juuli", lt: "Liepa", sk: "Július" };
+  it.each(Object.entries(NAMES))("a month or a day that is a first name stays a name, before a surname and after it (%s): %s", (language, names) => {
+    for (const name of names.split(" ")) for (const text of [`${name} Popescu 300.`, `Popescu ${name} 300.`, `Xa xo ${name} Popescu xu.`, `Xa xo Popescu ${name} xu.`]) expect(beside(language, text), text).toBe("ANOTHER_DETAIL");
+  });
   it("nor does the last word of the sentence before", () => { expect(left("en", "He paid Eva. Popescu left.")).toBe("He paid Eva. The landlord left."); });
   it("a sentence's first word copied with the surname is refused: it would be lost", () => { expect(left("en", "Did Popescu lie?", "Did Popescu")).toBe("HOLDS_OTHER_WORDS"); });
   it("the lists are the ones that were read by a person", () => {
-    expect(createHash("sha256").update(JSON.stringify([SENTENCE_OPENERS, GERMAN_NOUNS_BEFORE_A_NAME, NAMES_THAT_ARE_WORDS, NAMES_IN_ING, IN_A_PLACE, ROMANIAN_WHO_ACTS, OPENING_WORDS_ACT])).digest("hex").slice(0, 16)).toBe("7b5a650e93df366f");
+    expect(createHash("sha256").update(JSON.stringify([SENTENCE_OPENERS, GERMAN_NOUNS_BEFORE_A_NAME, NAMES_THAT_ARE_WORDS, NAMES_IN_ING, IN_A_PLACE, ROMANIAN_WHO_ACTS, OPENING_WORDS_ACT, BEFORE_A_MONTH, BEFORE_A_DAY, DONE_TO_A_PERSON, WHO_DOES_IT])).digest("hex").slice(0, 16)).toBe("0ac97a0ca477d66b");
     // A name in the list of a sentence's first words would stay on the page.
     const common = "Ana Maria Ion Radu Dan Eva Anna Peter Paul Max Mark Vera Rosa Jan Hans Marta Olga Ivan Pedro Luis Marco Luca Sara Emma Nina Lena Otto Karl Kai Per Ola Nils Sven Lars Lotte Daan Jeroen Олена Іван Марія Анна Мария Сергей".split(" ").map(foldWord);
     for (const [language, line] of Object.entries(SENTENCE_OPENERS)) expect(line.split(" ").map(foldWord).filter((word) => common.includes(word)), language).toEqual(language === "it" ? ["per"] : []);
   });
+});
+describe("a question typed without capitals", () => {
+  const ASKED = "should i sue ana pop now?";
+  const PAGE = pageWordsOf([ASKED, "Then Ana Pop paid the rent.", "The rent is late."], "en");
+  it("does not make a name an ordinary word, and the words of the other texts still are", () => {
+    expect(["ana", "pop", "sue"].filter((word) => PAGE.ordinary.has(word))).toEqual([]);
+    expect(PAGE.ordinary.has("rent")).toBe(true);
+    expect(PAGE.names.has("ana")).toBe(true);
+    expect(spanProblem("Ana Pop", "en", PAGE.ordinary, false)).toBeNull();
+    // One name typed small in a sentence that has capitals, and "i" for "I".
+    expect([...pageWordsOf(["Should we sue ana pop now?", "Then Ana Pop paid."], "en").ordinary].filter((word) => ["ana", "pop"].includes(word))).toEqual([]);
+    expect(pageWordsOf(["Hello, should i sue ene now?"], "en").ordinary.has("ene")).toBe(false);
+    expect(pageWordsOf(["Then popescu paid."], "en").ordinary.has("popescu")).toBe(true);
+  });
+  it("a name in it is taken as the page writes it, or as two words that no list knows", () => {
+    expect(withItsCapitals("ana pop", true, PAGE, "en")).toBe("Ana Pop");
+    expect(withItsCapitals("radu quillon", true, PAGE, "en")).toBe("Radu Quillon");
+    expect(withItsCapitals("mr quillon", true, PAGE, "en")).toBe("Mr Quillon");
+    for (const words of ["evict quillon", "the quillon", "quillon paid rent", "rent quillon", "should quillon", "my quillon", "quillon", "Radu quillon"]) expect(withItsCapitals(words, true, PAGE, "en"), words).toBeNull();
+    // In a text that has capitals only the page can tell, and in a language without a list of first words nothing else can.
+    expect(withItsCapitals("radu quillon", false, PAGE, "en")).toBeNull();
+    expect(withItsCapitals("radu quillon", true, PAGE, "cs")).toBeNull();
+  });
+  it("the surname alone is found in it, and a short label is no sentence", () => {
+    const found = (text: string, language = "en") => detailHitsOf(text, [ANA], language, PAGE).map((hit) => hit.sure);
+    expect(found("should i evict pop now?")).toEqual([true]);
+    expect(found("pop music")).toEqual([]);
+    expect(detailHitsOf("should i pay the rent now?", [detail(["Ana Rent"])], "en", PAGE).filter((hit) => hit.sure)).toEqual([]);
+  });
+  it("and goes, also after a word for what is done to somebody", () => {
+    const put = (text: string, words: string) => { const made = editedTextOf(text, [{ words, detail: ANA, form: 1 }], [ANA], "en", PAGE); return made.ok ? made.text : made.problem; };
+    expect(put(ASKED, "ana pop")).toBe("should i sue the tenant now?");
+    expect(put("should i sue pop now?", "pop")).toBe("should i sue the tenant now?");
+    expect(put("should i evict pop now?", "pop")).toBe("should i evict the tenant now?");
+    expect(put("should radu pop pay?", "pop")).toBe("ANOTHER_DETAIL");
+    // Sue is a first name too: nobody does it here.
+    expect(put("should sue pop pay?", "pop")).toBe("ANOTHER_DETAIL");
+  });
+});
+describe("initials before a surname", () => {
+  it.each([["en", "A"], ["en", "I"], ["en", "R"], ["ro", "A"], ["ro", "E"], ["ro", "I"], ["ro", "O"], ["it", "E"], ["es", "Y"]] as const)("are no word, also where the page writes the letter small (%s): %s.", (language, letter) => {
+    const page = pageWordsOf([`Then ${letter.toLowerCase()} came.`, "I pay a fee."], language);
+    expect(spanProblem(`${letter}. Oakhollow`, language, page.ordinary, false)).toBeNull();
+  });
+  it("without the full stop the letter is a word", () => { expect(spanProblem("I Oakhollow", "en", pageWordsOf(["Then i came late, and she paid."], "en").ordinary, false)).toBe("HOLDS_OTHER_WORDS"); });
 });
 describe("a figure that is what the debate says", () => {
   const NUMBER = detail(["0722 123 456"], "NUMBER");

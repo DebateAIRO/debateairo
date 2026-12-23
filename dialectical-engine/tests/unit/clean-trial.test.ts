@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,10 +15,10 @@ import { CLEAN_SENTENCES } from "../../tools/clean-trial/written.js";
 const folder = (): string => mkdtempSync(join(tmpdir(), "clean-trial-test-"));
 
 describe("what the trial may read", () => {
-  it("fifteen debates at most, each of which says it is invented", () => {
+  it("seventeen debates at most, each of which says it is invented", () => {
     const ids = inventedIds();
     expect(ids.length).toBeGreaterThanOrEqual(12);
-    expect(ids.length).toBeLessThanOrEqual(15);
+    expect(ids.length).toBeLessThanOrEqual(17);
     for (const id of ids) expect(inventedDebate(id).invented).toBe(true);
     expect(new Set(ids.map((id) => inventedDebate(id).language))).toEqual(new Set(["en", "ro", "uk"]));
   });
@@ -54,7 +55,7 @@ describe("a run", () => {
     const send = vi.fn<Send>();
     expect(await main([`--out=${out}`], (line) => lines.push(line), send)).toBe(0);
     expect(send).not.toHaveBeenCalled();
-    expect(lines[0]).toMatch(/^15 invented debates\. Calls expected: \d+; at most 120/u);
+    expect(lines[0]).toMatch(/^17 invented debates\. Calls expected: \d+; at most 136/u);
     expect(readdirSync(out).toSorted()).toEqual(inventedIds().map((id) => `${id}.md`));
     const maria = readFileSync(join(out, "tenant-en.md"), "utf8");
     for (const words of ["Before: Should my sister Ana Pop", "Proposed: Should my sister, who works at a pharmacy, sue her landlord?", "It says who a private person is.", "The same detail, in another place.", "Calls: 4"]) expect(maria).toContain(words);
@@ -101,6 +102,12 @@ describe("the prepared pairs, for the check alone", () => {
     for (const scene of SCENES) expect(scene.pairs.some((pair) => pair.bad !== undefined) && scene.pairs.some((pair) => pair.bad === undefined), scene.id).toBe(true);
     for (const pair of pairs) { expect(CLEAN_CHECK_INSTRUCTION).not.toContain(pair.was); if (pair.now !== null) expect(pair.now).not.toBe(pair.was); }
     expect(new Set(pairs.map((pair) => pair.was)).size).toBe(pairs.length);
+  });
+  it("each pair is the one a person read, a wrong one wrong and a good one good", () => {
+    const read = SCENES.map((scene) => `${scene.id} ${createHash("sha256").update(JSON.stringify(scene)).digest("hex").slice(0, 16)}`);
+    expect(read).toEqual([
+      "deposit-en 23c49e54dcb76618", "lease-en c8c97e9e99965293", "bridge-en 893cf8c17c71fc78", "garantie-ro 7eefc3022703a0ae",
+      "bicycle-en 915acca0a8afc0b8", "laden-de cf139b4887d029a8", "lighthouse-en f30126474e6b0d35", "road-en 4f8aa398da151243"]);
   });
   it("the call says what a text read before, what was taken out, and never which pair is wrong", () => {
     const input = checkInputOf(SCENES.find((scene) => scene.id === "road-en")!);

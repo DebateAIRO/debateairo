@@ -1,7 +1,7 @@
 import { namedBefore, numberBeside, numberIsNamed, numberProblem, type NumberProblem } from "./cleaned-version-numbers.js";
 import {
-  AMOUNT, ARTICLE_BEFORE_A_NAME, bendsItsNouns, commaMayGoBefore, endsAsAStreet, endsWithATitle, foldWord, heavyWordsOf, isAddressWord, isAlsoAName, isAndOrWord, isArticle, isGermanNounBeforeAName, isInAPlace, isKinWord, isOfficeHolder, isPlaceLink, isPossessive, isRoleWord, isSpaceless, knowsOpeners, isStreetWord,
-  goesOnAfterAComma, knowsAndOr, languageOf, monthsOf, opensAQuestion, opensAsWhoActs, opensSentences, sameWord, saysTheRole, weekdaysOf, wordsOf, type Word
+  AMOUNT, ARTICLE_BEFORE_A_NAME, bendsItsNouns, commaMayGoBefore, endsAsAStreet, endsWithATitle, foldWord, heavyWordsOf, isAddressWord, isAlsoAName, isAndOrWord, isArticle, isGermanNounBeforeAName, isInAPlace, comesBeforeADay, comesBeforeAMonth, isKinWord, isOfficeHolder, isPlaceLink, isPossessive, isRoleWord, isSpaceless, knowsOpeners, isStreetWord,
+  goesOnAfterAComma, knowsAndOr, languageOf, monthsOf, opensAQuestion, opensAsWhoActs, opensSentences, saysWhatIsDone, sameWord, saysTheRole, weekdaysOf, wordsOf, type Word
 } from "./cleaned-version-words.js";
 import { isPersonRole, standInsOf, type StandInRole } from "./cleaned-version-stand-ins.js";
 
@@ -92,19 +92,53 @@ export type DetailHit = Readonly<{ id: string; start: number; end: number; sure:
   /** A part of the name that stands beside somebody else's: "Radu Popescu". */
   shared?: boolean }>;
 
-/** What the page itself shows of its words: those it writes with a small letter, and those it writes with a capital inside a sentence and never with a small one. */
-export type PageWords = Readonly<{ ordinary: ReadonlySet<string>; names: ReadonlySet<string> }>;
+/**
+ * What the page itself shows of its words: those it writes with a small letter, those it writes with a capital inside a sentence and never with
+ * a small one, and the `pairs` of capital words that stand side by side ("ana pop"), each with the way the page writes it.
+ */
+export type PageWords = Readonly<{ ordinary: ReadonlySet<string>; names: ReadonlySet<string>; pairs: ReadonlyMap<string, string> }>;
 export function pageWordsOf(texts: readonly string[], language: string): PageWords {
-  const [ordinary, names] = [new Set<string>(), new Set<string>()];
-  for (const text of texts) {
-    const words = wordsOf(text, language);
-    const cased = tellsNames(text, words);
-    for (const [at, word] of words.entries()) if (!word.capital) ordinary.add(word.fold); else if (cased && at > 0 && !startsASentence(text, word.start)) names.add(word.fold);
+  const [ordinary, names, pairs] = [new Set<string>(), new Set<string>(), new Map<string, string>()];
+  const read = texts.map((text) => { const words = wordsOf(text, language); return { text, words, cased: tellsNames(text, words) }; });
+  const pairAt = (text: string, words: readonly Word[], at: number): string | null => at + 1 < words.length && /^[^\S\n]+$/u.test(text.slice(words[at]!.end, words[at + 1]!.start)) ? `${words[at]!.fold} ${words[at + 1]!.fold}` : null;
+  for (const { text, words, cased } of read) if (cased) for (const [at, word] of words.entries()) {
+    if (!word.capital) continue;
+    if (at > 0 && !startsASentence(text, word.start)) names.add(word.fold);
+    const pair = words[at + 1]?.capital === true ? pairAt(text, words, at) : null;
+    if (pair !== null) pairs.set(pair, text.slice(word.start, words[at + 1]!.end));
+  }
+  for (const { text, words } of read) {
+    // "should i sue ana pop now?": who types no capitals writes names small too, so such a text does not tell which words are ordinary.
+    if (typedWithoutCapitals(text, words, language)) continue;
+    // "Should I sue ana pop now?": two words side by side that the page writes with capitals elsewhere are that name.
+    const typedSmall = new Set(words.flatMap((word, at) => { const pair = word.capital ? null : pairAt(text, words, at); return pair !== null && pairs.has(pair) ? [at, at + 1] : []; }));
+    for (const [at, word] of words.entries()) if (!word.capital && !typedSmall.has(at)) ordinary.add(word.fold);
   }
   for (const word of ordinary) names.delete(word);
-  return Object.freeze({ ordinary, names });
+  return Object.freeze({ ordinary, names, pairs });
 }
-const NO_WORDS: PageWords = Object.freeze({ ordinary: new Set<string>(), names: new Set<string>() });
+const NO_WORDS: PageWords = Object.freeze({ ordinary: new Set<string>(), names: new Set<string>(), pairs: new Map<string, string>() });
+/** A text that opens with a small letter, or that writes the English "I" small: whoever typed it did not use capitals. */
+const typedWithoutCapitals = (text: string, words: readonly Word[], language: string): boolean => /\p{Ll}/u.test(text)
+  && (!/\p{Lu}/u.test(text) || (languageOf(language) === "en" && words.some((word) => word.fold === "i" && !word.capital && !/[.\p{N}]/u.test(text[word.end] ?? ""))));
+/** The same, for one text alone. */
+export const isTypedSmall = (text: string, language: string): boolean => typedWithoutCapitals(text, wordsOf(text, language), language);
+/**
+ * A name typed small, with its capitals, or null. As the page writes it elsewhere: "Ana Pop" for "ana pop". Else, for words of a text typed
+ * without capitals (`small`), only a title and one word, or two words, that no list and no other text of the page shows to be ordinary ones:
+ * there code can tell no more than in a script without capitals, and the check is asked whether a claim went.
+ */
+export function withItsCapitals(words: string, small: boolean, page: PageWords, language: string): string | null {
+  const own = wordsOf(words, language);
+  if (own.some((word) => word.capital) || !/\p{Ll}/u.test(words)) return null;
+  const written = own.length === 2 ? page.pairs.get(`${own[0]!.fold} ${own[1]!.fold}`) : undefined;
+  if (written !== undefined) return written;
+  const names = own.filter((word) => !isAddressWord(word.fold, language));
+  if (!small || !knowsOpeners(language) || names.length === 0 || names.length > 2 || own.length !== 2) return null;
+  if (names.some((word) => hasDigit(word) || lettersOf(word) < 2 || page.ordinary.has(word.fold) || opensSentences(word.fold, language, true) || saysWhatIsDone(word.fold, "to", language) || isAndOrWord(word.fold, language)
+    || isRoleWord(word.fold, language) || isArticle(word.fold, language) || isPlaceLink(word.fold, language) || isPossessive(word.fold, language))) return null;
+  return own.reduceRight((text, word) => `${text.slice(0, word.start)}${text.slice(word.start, word.end).replace(/^./u, (letter) => letter.toLocaleUpperCase(languageOf(language)))}${text.slice(word.end)}`, words);
+}
 
 /** The limits of an answer. What is over them is refused before any search, so that the work grows with the page alone. */
 export const CLEAN_LIMITS = Object.freeze({ detailsMax: 24, formsMax: 12, formsInAllMax: 80, formMaxChars: 120, formMaxWords: 14, editsMax: 400, answerMaxChars: 60_000, pageMaxChars: 300_000,
@@ -135,6 +169,9 @@ function tellsNames(text: string, words: readonly Word[]): boolean {
   return lettered.length < 2 || lettered.filter((word) => word.capital).length <= lettered.length * 0.8;
 }
 
+/** "R.", "Gh.": one letter or two with a full stop, before or after a surname. */
+const isAnInitial = (text: string, word: Word): boolean => word.capital && lettersOf(word) <= 2 && text[word.end] === ".";
+
 /** Whether a word that starts at `at` owes its capital to its place: after a full stop, a colon, a closing mark or a line end. */
 function startsASentence(text: string, at: number): boolean {
   const lead = text.slice(Math.max(0, at - 40), at);
@@ -148,12 +185,17 @@ function startsASentence(text: string, at: number): boolean {
  */
 const capitalOfAName = (text: string, word: Word, page: PageWords, language: string): boolean =>
   ((/[\p{L}\p{N}]/u.test(text.slice(Math.max(0, word.start - 40), word.start)) && !startsASentence(text, word.start)) || page.names.has(word.fold)) && !isADay(text, word, language);
-/** "On Monday Popescu paid", "In March Popescu paid", "On 5 May Popescu paid". A month or a day that is also a first name ("June", "Jan") is one only after "in" or a figure. */
+/**
+ * "On Monday Popescu paid", "In March Popescu paid", "On 5 May Popescu paid". A month that is also a first name ("June", "Jan") is one only beside the
+ * figure of a day or a year or after "in" or "last", and such a day ("Sunday") only after "on" or "last".
+ */
 function isADay(text: string, word: Word, language: string): boolean {
-  if (!weekdaysOf(language).has(word.fold) && !monthsOf(language).has(word.fold)) return false;
+  const weekday = weekdaysOf(language).has(word.fold);
+  if (!weekday && !monthsOf(language).has(word.fold)) return false;
   if (!isAlsoAName(word.fold, language)) return true;
+  if (!weekday && /^\s(?:[0-3]?\d|(?:19|20)\d\d)(?!\d)/u.test(text.slice(word.end, word.end + 6))) return true;
   const before = wordsOf(text.slice(Math.max(0, word.start - 40), word.start), language).at(-1);
-  return before !== undefined && (isInAPlace(before.fold, language) || hasDigit(before));
+  return before !== undefined && (weekday ? comesBeforeADay(before.fold, language) : isInAPlace(before.fold, language) || comesBeforeAMonth(before.fold, language) || hasDigit(before));
 }
 
 type Wanted = Readonly<{ detail: CleanDetail; form: string; words: readonly Word[]; together: string; digits: string; sureAlone: boolean; overEnds: boolean }>;
@@ -248,6 +290,8 @@ function formHits(read: Read, wanted: Wanted, language: string): readonly Detail
 function partHits(read: Read, details: readonly CleanDetail[], language: string, page: PageWords): readonly DetailHit[] {
   const { text, words } = read;
   const cased = tellsNames(text, words);
+  // A few small words are a label ("pop music"); from four on, somebody typed a sentence without capitals.
+  const small = words.length > 3 && typedWithoutCapitals(text, words, language);
   const parts = details.map((detail) => {
     const names = new Map<string, { word: Word; own: boolean }>();
     const initials = new Set<string>();
@@ -288,7 +332,7 @@ function partHits(read: Read, details: readonly CleanDetail[], language: string,
   const hits: DetailHit[] = [];
   for (const [at, word] of words.entries()) {
     for (const { id, names } of namesLike(word)) {
-      const found = names.filter((name) => !cased || !name.word.capital || word.capital);
+      const found = names.filter((name) => !cased || !name.word.capital || word.capital || (small && !page.ordinary.has(word.fold)));
       if (found.length === 0) continue;
       const shared = somebodyElse(at, at - 1) || somebodyElse(at, at + 1);
       // "May I" beside a Ms May, "An hour" beside a Mr An: where any word has a capital, one the page also writes small may be the ordinary one.
@@ -415,9 +459,9 @@ export function spanProblem(span: string, language: string, ordinary: ReadonlySe
     if (names.some((word) => !word.capital)) return "HOLDS_OTHER_WORDS";
     // The first word may owe its capital to the sentence, and in a title every word does.
     // After two words of a name a third that the page also writes small is no name either: "Ana Pop Fraud".
-    if (names.some((word, at) => (inTitle || at === 0 || at > 1) && ordinary.has(word.fold))) return "HOLDS_OTHER_WORDS";
+    if (names.some((word, at) => (inTitle || at === 0 || at > 1) && ordinary.has(word.fold) && !isAnInitial(span, word))) return "HOLDS_OTHER_WORDS";
     // "Did Popescu": the word is the sentence's, not the name's.
-    if (names.length > 1 && opensSentences(names[0]!.fold, language, true) && !isAlsoAName(names[0]!.fold, language)) return "HOLDS_OTHER_WORDS";
+    if (names.length > 1 && !isAnInitial(span, names[0]!) && opensSentences(names[0]!.fold, language, true) && !isAlsoAName(names[0]!.fold, language)) return "HOLDS_OTHER_WORDS";
     // All in capitals nothing tells a name from a verb: "ANA POP LIED".
     if (!/\p{Ll}/u.test(span) && names.filter((word) => lettersOf(word) > 1).length > 2) return "HOLDS_OTHER_WORDS";
     if (names.length > (inTitle ? CASELESS_NAME_WORDS : CLEAN_LIMITS.namesMax)) return "HOLDS_OTHER_WORDS";
@@ -480,7 +524,7 @@ function placesOf(text: string, words: string, language: string): readonly numbe
 const NAME_PARTICLES = /\s(?:van|von|bin|ibn)(?: (?:der|den|de|la))?\s$/u;
 /**
  * Whether a part of a name would be left beside some words when they go: a first name or initials nobody named, right before them ("Radu
- * Popescu", "R. Popescu", "Dr. Radu Popescu"), or initials right after them ("Popescu R."). A first name beside a role still says who it is.
+ * Popescu", "R. Popescu", "Dr. Radu Popescu"). A first name beside a role still says who it is.
  *
  * Inside a sentence a capital says that the word before is a name. The first word of a sentence always has one, so there it is a name unless
  * something shows that it is not: the page writes it small too, it is a day or a month, or it is one of the words sentences begin with. The
@@ -489,7 +533,6 @@ const NAME_PARTICLES = /\s(?:van|von|bin|ibn)(?: (?:der|den|de|la))?\s$/u;
  */
 function partOfANameLeft(text: string, place: number, words: string, detail: CleanDetail, language: string, page: PageWords, others: readonly DetailHit[]): boolean {
   const [own, person, german] = [wordsOf(words, language), isPersonRole(detail.role), languageOf(language) === "de"];
-  if (person && /^\s\p{Lu}(?:\.|\p{Ll}?\.(?=\s*\p{Ll}))/u.test(text.slice(place + words.length, place + words.length + 12))) return true;
   const from = Math.max(0, place - 80);
   const near = text.slice(from, place);
   const lead = german ? near : near.replace(NAME_PARTICLES, " ");
@@ -501,11 +544,12 @@ function partOfANameLeft(text: string, place: number, words: string, detail: Cle
   if (person && word.capital && letters <= 2 && /^\.[\s\-]*$/u.test(gap)) return true;
   if (!/^[\s\-"”»]+$/u.test(gap)) return false;
   const opener = opensSentences(word.fold, language, /^[^.!?…\n]*\?/u.test(text.slice(place, place + 400)));
-  // "Hans" is somebody's name, and "his" before a surname says nothing.
-  const said = isArticle(word.fold, language) || isPlaceLink(word.fold, language) || isRoleWord(word.fold, language) || (isPossessive(word.fold, language) && word.fold !== "hans");
+  // "Hans" is a Danish name, and "his" before a surname says nothing; so with the Italian "Mia" and "Nella".
+  const said = isRoleWord(word.fold, language) || ((isArticle(word.fold, language) || isPlaceLink(word.fold, language) || isPossessive(word.fold, language)) && !(word.capital && isAlsoAName(word.fold, language)));
   if (said || (letters === 1 && opener)) return false;
   // Typed without capitals, "radu popescu" shows only by what the lists know.
-  if (!word.capital) return person && own.length === 1 && !own[0]!.capital && /\p{Ll}/u.test(words) && !opener && !isAndOrWord(word.fold, language) && !goesOnAfterAComma(word.fold, language);
+  if (!word.capital) return person && own.length === 1 && !own[0]!.capital && /\p{Ll}/u.test(words) && !opener && !isAndOrWord(word.fold, language) && !goesOnAfterAComma(word.fold, language)
+    && !saysWhatIsDone(word.fold, wordsOf(lead, language).at(-2)?.fold, language);
   if (own.length > 1 && (!person || !own[0]!.capital || others.some((hit) => hit.sure && hit.id !== detail.id && hit.end === word.end))) return false;
   if (isADay(text, word, language) || (page.ordinary.has(word.fold) && !isAlsoAName(word.fold, language))) return false;
   const inside = capitalOfAName(text, word, page, language);
@@ -517,6 +561,36 @@ function partOfANameLeft(text: string, place: number, words: string, detail: Cle
   // Before two words of a name a third is rare, and a noun is not: "Poziția Anei Pop".
   if (own.length > 1 && (!knowsOpeners(language) || isBentIn(own[0]!, detail, language)) && !isAlsoAName(word.fold, language) && !/-/u.test(gap)) return false;
   return !opener;
+}
+/**
+ * The same after a surname: "Popescu Radu", as papers and forms write it and Hungarian always does, or "Popescu R.". Inside a sentence a capital
+ * says that the word is a name, unless the page writes it small too, or it is a day, a month, a title, a street or an office, or it begins the
+ * name of another person known. In German any noun may follow a surname ("Hat Popescu Geld?"), so there the word is a name only where the
+ * sentence opens with the surname, since a verb would come next, where the page writes the two the other way round as well, or where it is a
+ * name whatever else it means. In a text whose words all have capitals, and in one typed without them, only the page and the lists can tell.
+ */
+function followedByAName(text: string, start: number, end: number, own: readonly Word[], detail: CleanDetail, language: string, page: PageWords, others: readonly DetailHit[]): boolean {
+  const tail = text.slice(end, end + 80);
+  if (/^\s\p{Lu}\p{Ll}?\.(?=\s*\p{Ll}|[\s,]*$)|^\s\p{Lu}\./u.test(tail.slice(0, 12))) return true;
+  const [next] = wordsOf(tail, language);
+  if (next === undefined || hasDigit(next)) return false;
+  const surname = own.at(-1)!;
+  // "Popescu, Radu" may be two people, unless the page writes them as one.
+  if (/^,[^\S\n]+$/u.test(tail.slice(0, next.start))) return page.pairs.has(`${next.fold} ${surname.fold}`);
+  if (!/^(?:[^\S\n]+["“„«]?|-)$/u.test(tail.slice(0, next.start))) return false;
+  const word = { ...next, start: end + next.start, end: end + next.end };
+  if (others.some((hit) => hit.sure && hit.id !== detail.id && hit.start === word.start)) return false;
+  const elsewhere = page.names.has(word.fold) || page.pairs.has(`${word.fold} ${surname.fold}`);
+  if (!word.capital) return !surname.capital && elsewhere;
+  const alsoAName = isAlsoAName(word.fold, language);
+  if (isAddressWord(word.fold, language) || isOfficeHolder(word.fold, language) || isADay(text, word, language) || (page.ordinary.has(word.fold) && !alsoAName)) return false;
+  // "Am I", "WAS POPESCU A …": one letter without a full stop.
+  if (lettersOf(word) === 1 && (isArticle(word.fold, language) || opensSentences(word.fold, language, false))) return false;
+  const every = wordsOf(text, language);
+  // "Popescu Radu ist weg.": a statement with small words, though all its long words are names. A title has none, or no full stop.
+  const states = every.some((one) => !one.capital) && (/\.["”’»)\]]*\s*$/u.test(text.slice(-12)) || every.filter((one) => lettersOf(one) > 3).length <= 2);
+  if (!tellsNames(text, every) && !states) return alsoAName || elsewhere;
+  return languageOf(language) !== "de" || alsoAName || page.pairs.has(`${word.fold} ${surname.fold}`) || opensASentence(text.slice(Math.max(0, start - 40), start));
 }
 /** Whether a first name stands in a form that says "of" or "to", which another form of the detail shows: "Anei Pop" beside "Ana Pop". */
 const isBentIn = (word: Word, detail: CleanDetail, language: string): boolean => detail.forms.some((form) => {
@@ -675,7 +749,9 @@ export function editedTextOf(text: string, edits: readonly CleanEdit[], details:
   for (const [words, group] of [...byWords].toSorted(([a], [b]) => b.length - a.length)) {
     const problem = spanProblem(words, language, page.ordinary, inTitle, numberIsNamed(text, words, language));
     // "ana pop", in a question typed without capitals, is the name another text writes with them.
-    const lowered = problem === "HOLDS_OTHER_WORDS" && details.some((detail) => detail.forms.some((form) => comparedText(form, language) === comparedText(words, language)));
+    const lowered = problem === "HOLDS_OTHER_WORDS" && details.some((detail) => detail.forms.some((form) => comparedText(form, language) === comparedText(words, language)))
+      // "ene", in such a question, is a part of the "Ion Ene" of another text.
+      || (problem === "HOLDS_OTHER_WORDS" && typedWithoutCapitals(text, wordsOf(text, language), language) && isPartOfANameIn(words, group, language, page));
     if (problem !== null && !lowered) return no(problem);
     if (moreThanTheName(words, details, language)) return no("HOLDS_OTHER_WORDS");
     const places = placesOf(text, words, language).filter((start) => !cuts.some((cut) => cut.start <= start && start + words.length <= cut.end));
@@ -691,6 +767,8 @@ export function editedTextOf(text: string, edits: readonly CleanEdit[], details:
       // "lui Ion": the article is the name's.
       const start = Math.min(place, ...hits.filter((hit) => hit.id === detail.id && hit.sure && hit.end >= end).map((hit) => hit.start));
       if (start < place && !/^\p{Ll}{1,5}\s$/u.test(text.slice(start, place))) return no("DETAIL_LEFT");
+      // "Popescu Radu", also after an article that is the name's ("lui Popescu Radu").
+      if (isPersonRole(detail.role) && followedByAName(text, place, end, wordsOf(words, language), detail, language, page, inText)) return no("ANOTHER_DETAIL");
       // A surname alone beside a first name nobody named: "Radu Pop left" is about somebody else, or about a name not fully given.
       if (partOfANameLeft(text, place, words, detail, language, page, inText) && !hits.some((hit) => hit.id === detail.id && hit.sure && hit.start < place)) return no("ANOTHER_DETAIL");
       // Initials keep their last full stop: "A.P. paid" is not "A.P" and a new sentence.
@@ -730,6 +808,12 @@ export function editedTextOf(text: string, edits: readonly CleanEdit[], details:
   if (holdsDetail(after, details, language, page)) return no("DETAIL_LEFT");
   if (refused.has(comparedText(after, language))) return no("ALREADY_REFUSED");
   return Object.freeze({ ok: true, text: after, changes: Object.freeze(cuts.toSorted((a, b) => a.start - b.start).map(({ words, put }) => Object.freeze({ words, put }))) });
+}
+/** Whether one small word is a part of the name of the person it is said to be, and no ordinary word of the page. */
+function isPartOfANameIn(span: string, group: readonly CleanEdit[], language: string, page: PageWords): boolean {
+  const [word, more] = wordsOf(span, language);
+  return word !== undefined && more === undefined && !page.ordinary.has(word.fold)
+    && group.every(({ detail }) => isPersonRole(detail.role) && detail.forms.some((form) => namePartsOf(form, language).some((name) => name.capital && sameWord(word.fold, name.fold, language))));
 }
 /**
  * In German every noun has a capital, so a capital does not say that a word is a name. Words that hold a detail's name of two words or more

@@ -300,24 +300,30 @@ describe("READY", () => {
    * full name, so that a first name may stand at the start of sentences alone.
    */
   const LANGUAGES = {
-    en: { stand: ["the tenant", "the landlord", "the neighbour"], plain: "Mostly it depends on the lease.",
+    en: { stand: ["the tenant", "the landlord", "the neighbour"], plain: "Mostly it depends on the lease.", asking: "Should I sue NAME now?",
       openings: ["Did SUR lie?", "If SUR pays, stop.", "Yesterday SUR paid.", "Should SUR return the deposit?", "According to him SUR left.", "Perhaps SUR will settle.", "Because SUR waited, the claim is late."],
       full: ["NAME kept the deposit of 300 euros.", "NAME's flat is cold."], within: ["Then NAME kept the deposit of 300 euros.", "I met NAME on 4 March, and SUR agreed.", "The lease was signed by NAME in 2021.", "We know that SUR paid."] },
-    ro: { stand: ["chiriașa", "proprietarul", "vecina"], plain: "Totul depinde de contract.",
+    ro: { stand: ["chiriașa", "proprietarul", "vecina"], plain: "Totul depinde de contract.", asking: "Ar trebui să îl dau în judecată pe NAME acum?",
       openings: ["Dacă SUR pleacă, plătim.", "Ieri SUR a plătit.", "Poate SUR are dreptate.", "Când SUR a semnat, era târziu.", "Oare SUR a mințit?", "Atunci SUR a spus nu."],
       full: ["NAME a păstrat garanția.", "NAME a plecat ieri."], within: ["Apoi NAME a păstrat garanția de 300 de euro.", "Pe 4 martie a venit NAME, iar SUR a fost de acord.", "Se știe că SUR a plătit."] },
-    de: { stand: ["die Mieterin", "der Vermieter", "die Nachbarin"], plain: "Das meiste hängt vom Vertrag ab.",
+    de: { stand: ["die Mieterin", "der Vermieter", "die Nachbarin"], plain: "Das meiste hängt vom Vertrag ab.", asking: "Soll ich NAME jetzt verklagen?",
       openings: ["Hat SUR gelogen?", "Wenn SUR zahlt, ist es gut.", "Gestern hat SUR bezahlt.", "Vielleicht hat SUR recht.", "Als SUR kam, war es zu spät.", "Darf SUR das?"],
       full: ["NAME hat die Kaution behalten.", "NAME wohnt oben."], within: ["Dann hat NAME die Kaution von 300 Euro behalten.", "Am 4. März kam NAME, und SUR war einverstanden.", "Man weiß, dass SUR bezahlt hat."] }
   } as const;
-  /** `slips`: how often in ten the proposer copies the surname alone where the full name stands. The check finds nothing. */
-  const runOf = async (language: keyof typeof LANGUAGES, count: number, rounds: number, slips: number) => {
-    const { stand, plain, openings, full, within } = LANGUAGES[language];
+  /**
+   * `slips`: how often in ten the proposer copies the surname alone where more of the name stands. The check finds nothing. `small`: the question
+   * is typed without capitals. `ways`: three names in ten stand another way, the surname first or with initials.
+   */
+  const runOf = async (language: keyof typeof LANGUAGES, count: number, rounds: number, slips: number, { small = false, ways = false } = {}) => {
+    const { stand, plain, openings, full, within, asking } = LANGUAGES[language];
+    const wayOf = (who: number): string => { const [first, last] = FULL[who]!.split(" ") as [string, string]; return pick(2) === 0 ? `${last} ${first}` : `${first[0]!}. ${last}`; };
+    const written = FULL.map((name, who) => { const [first, last] = name.split(" ") as [string, string]; return new RegExp(`(?:${first} |${first[0]!}\\. )?${SURNAME[who]!}(?: ${first})?(?!\\p{L})`, "giu"); });
     const of = (list: readonly string[]): string => list[pick(list.length)]!;
     const run = { debates: 0, ready: 0, slipped: 0 };
     for (let round = 0; round < rounds; round++) {
-      const line = (): string => { const who = pick(count); const form = pick(10); return (form < 3 ? of(openings) : form < 5 ? of(full) : form < 8 ? of(within) : plain).replace("NAME", FULL[who]!).replace("SUR", SURNAME[who]!); };
-      const debate = base({ language, question: line(), summary: [line(), line()], objections: [line()], would_change: line(), points: Array.from({ length: 4 }, () => ({ text: line(), review: [line()], sources: [] })),
+      const line = (): string => { const who = pick(count); const form = pick(10); return (form < 3 ? of(openings) : form < 5 ? of(full) : form < 8 ? of(within) : plain).replace("NAME", ways && pick(10) < 3 ? wayOf(who) : FULL[who]!).replace("SUR", SURNAME[who]!); };
+      const [asked, named] = [line(), FULL[pick(count)]!];
+      const debate = base({ language, question: small ? (pick(10) < 7 ? asking.replace("NAME", named) : asked).toLowerCase() : asked, summary: [line(), line()], objections: [line()], would_change: line(), points: Array.from({ length: 4 }, () => ({ text: line(), review: [line()], sources: [] })),
         story: { headline: plain, summary: line(), line: line(), change: line() }, refused: [{ kind: "QUESTION", refused_for: ["PERSONAL"] }, { kind: "ARGUMENTS", refused_for: ["PERSONAL"] }] });
       const proposing = (packet: PromptPacket): Readonly<Record<string, unknown>> => {
         const known = materialOf(packet).known as readonly { id: string; role: string }[];
@@ -325,12 +331,14 @@ describe("READY", () => {
         const texts = textsOf(packet);
         const copied = new Map<string, Set<string>>();
         const replacements = texts.flatMap(({ ref, text }) => {
-          const edits = PEOPLE.slice(0, count).flatMap(([name, role], who) => {
-            const slip = text.includes(name) && pick(10) < slips;
+          const edits = PEOPLE.slice(0, count).flatMap(([, role], who) => [...text.matchAll(written[who]!)].map((found) => {
+            const alone = found[0].toLowerCase().indexOf(SURNAME[who]!.toLowerCase());
+            const slip = found[0].length > SURNAME[who]!.length && pick(10) < slips;
             if (slip) run.slipped++;
-            return [name, SURNAME[who]!].filter((words) => words === name ? text.includes(name) && !slip : (slip ? text : text.replaceAll(name, "")).includes(words))
-              .map((words) => { copied.set(role, (copied.get(role) ?? new Set()).add(words)); return { words, detail: idOf(role), form: (standInsOf(language)[role] ?? []).indexOf(stand[who]!) + 1 }; });
-          });
+            const words = slip ? found[0].slice(alone, alone + SURNAME[who]!.length) : found[0];
+            copied.set(role, (copied.get(role) ?? new Set()).add(words));
+            return { at: found.index, words, detail: idOf(role), form: (standInsOf(language)[role] ?? []).indexOf(stand[who]!) + 1 };
+          })).toSorted((a, b) => a.at - b.at).map(({ words, detail, form }) => ({ words, detail, form }));
           return edits.length === 0 ? [] : [{ ref, edits }];
         });
         if (replacements.length === 0) return { outcome: "NOTHING_TO_CHANGE", ...NOTHING };
@@ -345,7 +353,7 @@ describe("READY", () => {
       run.ready++;
       // A name nobody ever copied is not known to code; one it changed anywhere must be gone whole.
       const gone = PEOPLE.slice(0, count).filter(([, role]) => version.details.some((detail) => detail.role === role));
-      for (const text of publicTextsOf(input, version)) for (const [name] of gone) for (const part of name.split(" ")) expect(text).not.toContain(part);
+      for (const text of publicTextsOf(input, version)) for (const [name] of gone) for (const part of name.split(" ")) expect(text).not.toMatch(new RegExp(`(?<!\\p{L})(?:${part}|${name[0]!}\\.)(?!\\p{L})`, "iu"));
     }
     return run;
   };
@@ -360,6 +368,15 @@ describe("READY", () => {
     // The slips happened, and most of those debates still ended READY.
     expect(runs.reduce((sum, run) => sum + run.slipped, 0)).toBeGreaterThan(300);
     for (const run of runs) expect(run.ready / run.debates, JSON.stringify(runs)).toBeGreaterThan(0.8);
+  }, 300_000);
+  it.each(["en", "ro", "de"] as const)("a question typed without capitals leaves almost every debate READY and no name in any, in %s", async (language) => {
+    for (const count of [1, 2]) { const run = await runOf(language, count, 200, 0, { small: true }); expect(run.ready / run.debates, String(count)).toBeGreaterThanOrEqual(0.95); }
+  }, 300_000);
+  it.each(["en", "ro", "de"] as const)("so do initials and a surname that stands first, and no first name stays where only the surname is copied, in %s", async (language) => {
+    const [careful, hasty] = [await runOf(language, 2, 200, 0, { ways: true }), await runOf(language, 2, 300, 1, { ways: true })];
+    expect(careful.ready / careful.debates).toBeGreaterThanOrEqual(READY_FLOOR);
+    expect(hasty.slipped).toBeGreaterThan(100);
+    expect(hasty.ready / hasty.debates).toBeGreaterThan(0.8);
   }, 300_000);
   it("a name found only after the first check is looked for everywhere, and the maybe it leaves is read", async () => {
     const debate = base({ question: "May a landlord keep the deposit?", refused: [{ kind: "QUESTION", refused_for: ["PERSONAL"] }, { kind: "ARGUMENTS", refused_for: ["PERSONAL"] }],
@@ -390,6 +407,27 @@ describe("READY", () => {
     const { version } = await done(debate, [answering("one", by(MARIA.stand_in)), refusing]);
     expect(version.calls).toBeLessThanOrEqual(CLEAN_CALLS.most);
     expect(version.outcome).toBe("INCOMPLETE");
+  });
+});
+
+describe("a name typed without capitals, which no other text of the page writes", () => {
+  const asked = async (question: string, forms: readonly string[], role: string, words = forms[0]!) => {
+    const debate = base({ question, refused: [{ kind: "QUESTION", refused_for: ["PERSONAL"] }], points: [{ text: "A written request is often enough.", review: [], sources: [] }], story: { headline: "Ask first", summary: "The contract decides it.", line: "The contract decides most of it.", change: "Proof would change it." } });
+    const one = answering("one", (packet) => {
+      const ref = refOf(packet, words);
+      return ref === undefined ? { outcome: "NOTHING_TO_CHANGE", ...NOTHING } : cleaned({ details: [{ id: "n", reason: "PRIVATE_PERSON", role, forms }], replacements: [{ ref, edits: [{ words, detail: "n", form: 1 }] }] });
+    });
+    const { version } = await done(debate, [one, answering("two", () => ALLOWED)]);
+    const place = at(version, "/question");
+    return [version.outcome, place?.action === "REWRITTEN" ? place.after : place?.action];
+  };
+  it("two words no list knows are a name, for a person alone", async () => {
+    expect(await asked("should i sue radu quillon now?", ["radu quillon"], "NEIGHBOUR")).toEqual(["READY", "should i sue the neighbour now?"]);
+    expect((await asked("should i visit brim quillon now?", ["brim quillon"], "STREET"))[0]).not.toBe("READY");
+    expect((await asked("should i evict quillon now?", ["evict quillon"], "NEIGHBOUR"))[0]).not.toBe("READY");
+  });
+  it("one word alone may be any word, so the place is left for the person and never passed over", async () => {
+    expect(await asked("should i sue quillon now?", ["quillon"], "NEIGHBOUR")).toEqual(["INCOMPLETE", "OPEN"]);
   });
 });
 

@@ -1,6 +1,6 @@
 import type { PromptPacket } from "@debateai/providers";
 import {
-  CLEAN_KINDS, CLEAN_LIMITS, comparedText, detailHitsOf, detailsAcrossTexts, editedTextOf, joinedDetails, pageWordsOf, spanProblem, type CleanChange, type CleanDetail, type CleanDetailReason,
+  CLEAN_KINDS, CLEAN_LIMITS, comparedText, detailHitsOf, detailsAcrossTexts, editedTextOf, isTypedSmall, joinedDetails, pageWordsOf, spanProblem, withItsCapitals, type CleanChange, type CleanDetail, type CleanDetailReason,
   type CleanEdit, type CleanKind, type CleanPage, type CleanSource, type CleanText, type DetailHit, type PageWords
 } from "./cleaned-version-guards.js";
 import {
@@ -8,6 +8,7 @@ import {
   type CleanReading, type RefusedFor
 } from "./cleaned-version-prompt.js";
 import { numberIsNamed } from "./cleaned-version-numbers.js";
+import { isPersonRole } from "./cleaned-version-stand-ins.js";
 import { withWordsKept, wordsOf } from "./cleaned-version-words.js";
 
 /**
@@ -175,10 +176,14 @@ class Work {
     for (const named of reply.details) {
       const known = this.details.some((detail) => detail.id === named.id);
       const forms: string[] = [];
-      for (const form of named.forms.map((one) => one.trim()).filter((one) => material.some((text) => text.includes(one)))) {
+      for (const written of named.forms.map((one) => one.trim()).filter((one) => material.some((text) => text.includes(one)))) {
+        // A name typed without capitals, which the page writes with them elsewhere.
+        const small = material.some((text) => text.includes(written) && isTypedSmall(text, language));
+        const form = withItsCapitals(written, small && isPersonRole(named.role), this.words, language) ?? written;
         const why = spanProblem(form, language, this.words.ordinary, false, material.some((text) => numberIsNamed(text, form, language)));
         if (why === null) forms.push(form);
-        else if (wordsOf(form, language).length > 1) notDetails.push({ form, why, reason: named.reason });
+        // One small word in a text typed without capitals may be a surname, and nothing here shows whose: the place is left open.
+        else if (wordsOf(form, language).length > 1 || (small && !/\p{Lu}/u.test(form) && /\p{Ll}/u.test(form) && !this.words.ordinary.has(wordsOf(form, language)[0]!.fold))) notDetails.push({ form, why, reason: named.reason });
       }
       if (forms.length === 0) { if (!known) idOf.delete(named.id); continue; }
       const found = { reason: named.reason, role: named.role, forms };

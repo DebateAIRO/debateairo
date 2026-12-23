@@ -46,7 +46,7 @@ describe("the check is asked in words for what code cannot tell", () => {
     ["a whole text taken out", /Judge also each entry of taken_out: a whole text that would no longer be on the page, with its words and the texts that stood around it/u]
   ])("%s", (_what, words) => { expect(CLEAN_CHECK_INSTRUCTION).toMatch(words); });
   it("the proposer is told what no detail may hold, and where nothing may stand", () => {
-    for (const words of ["a date or a year (a birth date too), an amount, a count, an age, a public office", "a title, a first name or initials that stand beside it", "nor in a list", "never the same word twice"]) expect(CLEAN_PROPOSE_INSTRUCTION).toContain(words);
+    for (const words of ["a date or a year (a birth date too), an amount, a count, an age, a public office", "a title, a first name or initials that stand beside it", "Never only the surname where a first name stands beside it, before or after", "nor in a list", "never the same word twice"]) expect(CLEAN_PROPOSE_INSTRUCTION).toContain(words);
   });
   it("is never told that a detail gone is no different claim", () => { expect(CLEAN_CHECK_INSTRUCTION).not.toMatch(/not a different claim/u); });
 });
