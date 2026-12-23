@@ -1,7 +1,7 @@
 import { dateLocale, formatDate, formatNumber, t, tPlural, type MessageCatalog } from "../../lib/i18n/translate.js";
 import { CLOCK_24H } from "../../lib/v4/clock.js";
 import { RIGHT_NOW_LIMITS, type RightNowChange, type RightNowCompany, type RightNowPage } from "@debateai/contract";
-import { asUsual, carriesMoreSince, gapsOf, isFailing, makersAnswering, verdictOf, waitingCount, type Hint, type LinePoint } from "../../lib/rightNow.js";
+import { asUsual, carriesMoreSince, gapsOf, isFailing, isUnused, makersAnswering, verdictOf, waitingCount, type Hint, type LinePoint } from "../../lib/rightNow.js";
 import { gateName, haltWhy } from "./gateWords.js";
 
 /*
@@ -32,7 +32,18 @@ export function rightNowWords(catalog: MessageCatalog, locale: string) {
     return whole % 60 === 0 ? say("wait.hours", { hours }) : say("wait.hoursMinutes", { hours, minutes: whole % 60 });
   }
   const waited = (page: RightNowPage, since: string): string => span(Math.floor((Date.parse(page.read_at) - Date.parse(since)) / MINUTE));
-  const until = (page: RightNowPage, at: string): string => span(Math.ceil((Date.parse(at) - Date.parse(page.read_at)) / MINUTE));
+  const dayOf = (at: string): string => formatDate("en", at, { dateStyle: "short", timeZone: BUCHAREST });
+  /**
+   * How long until the limits start again. Just after 00:00 the newest counts are still the day before's, and so is the limit
+   * they show as used up: its wait runs from those counts to the end of their own day, not to the end of the new one.
+   */
+  function untilReset(page: RightNowPage): string {
+    if (page.as_of !== null && dayOf(page.as_of) !== dayOf(page.read_at)) {
+      const [hours, minutes] = formatDate("en", page.as_of, { ...CLOCK_24H, timeZone: BUCHAREST }).split(":").map(Number);
+      return span(24 * 60 - hours! * 60 - minutes!);
+    }
+    return span(Math.ceil((Date.parse(page.resets_at) - Date.parse(page.read_at)) / MINUTE));
+  }
 
   /** "4 debates and 2 digs", "1 debate"; a kind with none is left out. */
   function kinds({ debates, digs }: Readonly<{ debates: number; digs: number }>): string {
@@ -46,12 +57,12 @@ export function rightNowWords(catalog: MessageCatalog, locale: string) {
     const count = waitingCount(page);
     if (verdict === "UNKNOWN") return say("head.UNKNOWN");
     if (count > 0) return many(`waiting.${page.waiting.trend === "EMPTY" ? "STEADY" : page.waiting.trend}`, count, { what: kinds(page.waiting) });
-    return say(verdict === "WELL" && page.companies.some((company) => company.status === "NO_CALLS") ? "head.WELL.quiet" : `head.${verdict}`);
+    return say(verdict === "WELL" && page.companies.some((company) => company.status !== "ANSWERING") ? "head.WELL.quiet" : `head.${verdict}`);
   }
 
   /** A maker's name, with the gate it answers through when that is another name. */
   function maker(page: RightNowPage, makerName: string): string {
-    const through = page.companies.find((company) => !isFailing(company) && company.ais.some((ai) => ai.maker === makerName));
+    const through = page.companies.find((company) => !isFailing(page, company) && !isUnused(page, company) && company.ais.some((ai) => ai.maker === makerName));
     return through === undefined || name(through.company) === makerName ? makerName : say("why.through", { maker: makerName, company: name(through.company) });
   }
 
@@ -76,7 +87,7 @@ export function rightNowWords(catalog: MessageCatalog, locale: string) {
       }
     }
     for (const company of page.companies) {
-      if (!isFailing(company)) continue;
+      if (!isFailing(page, company)) continue;
       const key = `why.${company.status}`;
       said.push(company.since === null ? { key: `${key}.noTime`, company: name(company.company) } : { key, company: name(company.company), vars: { time: clock(company.since) } });
     }
@@ -166,9 +177,10 @@ export function rightNowWords(catalog: MessageCatalog, locale: string) {
   /** What a company's row says under its name: how it is, then how long an answer takes, then that it carries more. */
   function companySays(page: RightNowPage, company: RightNowCompany): string {
     const { status, since, seconds } = company;
+    if (isUnused(page, company)) return say("say.UNUSED");
     const told: string[] = [];
     const timed = seconds.usual !== null;
-    if (isFailing(company) && !(status === "TOO_SLOW" && timed && seconds.now !== null)) {
+    if (isFailing(page, company) && !(status === "TOO_SLOW" && timed && seconds.now !== null)) {
       told.push(since === null ? say(`say.${status}.noTime`) : say(`say.${status}`, { time: clock(since) }));
       if (status === "GATE_STOPPED" && company.stop_reason !== null) told.push(haltWhy(catalog, company.stop_reason));
     }
@@ -195,7 +207,7 @@ export function rightNowWords(catalog: MessageCatalog, locale: string) {
   }
 
   function limitLine(page: RightNowPage, { limit }: RightNowCompany): string {
-    const wait = until(page, page.resets_at);
+    const wait = untilReset(page);
     if (limit.used_percent === null) return say("limits.silent");
     if (limit.at_limit || limit.forecast.kind === "USED_UP") return limit.reached_at === null ? say("limits.USED_UP.noTime", { wait }) : say("limits.USED_UP", { time: clock(limit.reached_at), wait });
     if (limit.forecast.kind === "RUNS_OUT" && limit.forecast.at !== null) return say("limits.RUNS_OUT", { time: clock(limit.forecast.at) });

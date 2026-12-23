@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asUsual, barTicks, bringsOf, carriesMoreSince, gapsOf, hintsOf, isUncounted, lineRows, lineTicks, marksOf, verdictOf } from "../../apps/ui/lib/rightNow.js";
+import { asUsual, barTicks, bringsOf, carriesMoreSince, gapsOf, hintsOf, isFailing, isUncounted, isUnused, lineRows, lineTicks, marksOf, verdictOf } from "../../apps/ui/lib/rightNow.js";
 import type { RightNowAction, RightNowCompany, RightNowPage } from "@debateai/contract";
 import { at, rightNowPage } from "../../tools/v4-mock-api/right-now-seed.js";
 
@@ -27,6 +27,14 @@ describe("the headline's state", () => {
     expect(verdictOf({ ...LINE, stale: true })).toBe("UNKNOWN");
     expect(verdictOf({ ...WELL, verdict: { ...WELL.verdict, state: "UNKNOWN" } })).toBe("UNKNOWN");
   });
+  it("a state it has no headline for is not known, never well", () => {
+    expect(verdictOf({ ...WELL, verdict: { ...WELL.verdict, state: "A_NEW_ONE" as never } })).toBe("UNKNOWN");
+  });
+  it("whether debates can start is the server's to say, also where the companies would add up to something else", () => {
+    // Two companies answer in each plan and the server says none can start; none answers and it says that all can.
+    expect(verdictOf({ ...WELL, verdict: { ...WELL.verdict, state: "CANNOT_START" } })).toBe("BLOCKED");
+    expect(verdictOf({ ...WELL, verdict: { ...WELL.verdict, plans: WELL.verdict.plans.map((plan) => ({ ...plan, makers_answering: [] })) } })).toBe("WELL");
+  });
   it("one plan that cannot start is said, and so are people who wait while every plan can start", () => {
     const [free, paid] = LIMIT.verdict.plans;
     expect(verdictOf({ ...LIMIT, verdict: { ...LIMIT.verdict, plans: [{ ...free!, can_start: false }, paid!] } })).toBe("PARTLY");
@@ -34,6 +42,40 @@ describe("the headline's state", () => {
   });
   it("being one failure away from a wait is no warning by itself, and neither is a company nobody asked", () => {
     expect(verdictOf({ ...WELL, verdict: { ...WELL.verdict, state: "ONLY_JUST" }, companies: [{ ...WELL.companies[0]!, status: "NO_CALLS" }, ...WELL.companies.slice(1)] })).toBe("WELL");
+  });
+});
+
+describe("a gate that no plan uses", () => {
+  /** A gate the settings still name though it was switched off: silent, without a call, with an AI of a maker another gate serves. */
+  const off: RightNowCompany = { ...company(WELL, "deepinfra"), company: "nanogpt", ais: [], status: "GATE_SILENT", since: null, seconds: { usual: null, now: null },
+    bars: company(WELL, "deepinfra").bars.map((bar) => ({ ...bar, answered: 0, not_answered: 0 })), last_hour: { answered: 0, not_answered: 0, why: [] },
+    limit: { ...company(WELL, "deepinfra").limit, used_percent: null, forecast: { kind: "UNKNOWN", at: null } } };
+  const withOff = (page: RightNowPage, gate: RightNowCompany = off): RightNowPage =>
+    ({ ...page, companies: [gate, ...page.companies], actions: [act("NOW", "LOOK_AT_THE_GATE", "nanogpt", { reason: gate.status }), ...page.actions] });
+  it("silent, it is no fault: all is well, and there is nothing to do", () => {
+    const page = withOff(WELL);
+    expect([isUnused(page, page.companies[0]!), isFailing(page, page.companies[0]!), verdictOf(page), hints(page)]).toEqual([true, false, "WELL", []]);
+    // It may still name the AI it served before, now that another gate serves that maker.
+    expect(verdictOf(withOff(WELL, { ...off, ais: [{ model: "vendor/example-other-model", maker: "OpenAI" }] }))).toBe("WELL");
+  });
+  it("while another company fails, only that one is named and only that one has advice", () => {
+    expect(hints(withOff(LINE))).toEqual(hints(LINE));
+    expect(verdictOf(withOff(LINE))).toBe("BLOCKED");
+  });
+  it("a silent gate a plan misses something through is a fault, and so is one that was called within the hour", () => {
+    const silent = (page: RightNowPage, name: string, changes: Partial<RightNowCompany> = {}): RightNowPage =>
+      ({ ...page, companies: page.companies.map((each) => each.company === name ? { ...each, status: "GATE_SILENT", last_hour: { answered: 0, not_answered: 0, why: [] }, ...changes } : each) });
+    const used = (page: RightNowPage, name: string) => !isUnused(page, company(page, name)) && isFailing(page, company(page, name));
+    // Its maker does not answer, and it serves it.
+    expect(used(silent(LIMIT, "anthropic"), "anthropic")).toBe(true);
+    // Its maker does not answer, and no gate says that it serves it: this one, whose AIs are not known yet, may be it.
+    expect(used(silent(LIMIT, "anthropic", { ais: [] }), "anthropic")).toBe(true);
+    expect(used(withOff(WELL, { ...off, last_hour: { answered: 0, not_answered: 1, why: [{ why: "FAILED", calls: 1 }] } }), "nanogpt")).toBe(true);
+    expect(used(silent(WELL, "perplexity"), "perplexity")).toBe(true);
+  });
+  it("only silence is excused, and only when the plans are known", () => {
+    for (const status of ["GATE_STOPPED", "GATE_CLOSED", "AT_LIMIT", "FAILING"] as const) expect(isUnused(withOff(WELL, { ...off, status }), { ...off, status })).toBe(false);
+    expect(isUnused({ ...withOff(WELL), verdict: { ...WELL.verdict, plans: [] } }, off)).toBe(false);
   });
 });
 

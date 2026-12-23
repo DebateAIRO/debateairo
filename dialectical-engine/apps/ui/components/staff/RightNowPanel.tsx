@@ -5,7 +5,7 @@ import { holdsNoStaffSession } from "../../lib/contractClient.js";
 import { t, type MessageCatalog } from "../../lib/i18n/translate.js";
 import type { LocaleCode } from "../../lib/i18n/locales.js";
 import { startOnScreenRefresh } from "../../lib/onScreenRefresh.js";
-import { gapsOf, hintsOf, isUncounted, lineRows, marksOf, verdictOf, type Verdict } from "../../lib/rightNow.js";
+import { gapsOf, hintsOf, isUncounted, isUnused, lineRows, marksOf, verdictOf, type Verdict } from "../../lib/rightNow.js";
 import { createRightNowClient, type RightNowClient } from "../../lib/rightNowApi.js";
 import staffEnglish from "../../messages/en/staff.json";
 import { Failed, Tray, withSlot } from "./StaffParts";
@@ -125,9 +125,10 @@ function Drawn({ page, words, catalog, gatesTab }: { page: RightNowPage; words: 
         <ul className="rn-cos">{page.companies.map((company) => {
           const name = words.name(company.company);
           const says = words.companySays(page, company);
+          const unused = isUnused(page, company);
           return <li className="rn-co" key={company.company} data-company={company.company} data-company-status={company.status}>
             <div className="rn-coT">
-              <div className="rn-coN"><h4 className="rn-act">{name}</h4><StateTag kind={STATUS_KIND[company.status]}>{words.say(`status.${company.status}`)}</StateTag></div>
+              <div className="rn-coN"><h4 className="rn-act">{name}</h4><StateTag kind={unused ? "none" : STATUS_KIND[company.status]}>{words.say(`status.${unused ? "UNUSED" : company.status}`)}</StateTag></div>
               {says === "" ? null : <p className="sm" data-company-says="">{says}</p>}
               <p className="sm t2" data-company-calls="">{words.companyCalls(company)}</p>
             </div>
@@ -167,8 +168,10 @@ function Drawn({ page, words, catalog, gatesTab }: { page: RightNowPage; words: 
  * The Team page's "Right now" tab, for the whole team: what is wrong and since when, what to do about it, the waiting line and
  * each company's answers over the last hour, today's limits and what changed today. Counts, times and names of companies and
  * AIs only. It reads itself again every 30 seconds while it is on screen, and says what to do without doing it: nothing here
- * changes anything on the server. The server is the only judge of who may read: refused, the tab is not there at all. A read the
- * server could not finish keeps the last answer and says from when it is, since this is the page to look at when something fails.
+ * changes anything on the server. The server is the only judge of who may read: refused at the first read, the tab is not there
+ * at all. A read the server could not finish keeps the last answer and says from when it is, since this is the page to look at
+ * when something fails. A passing fault on the server can read as a refusal too, so a page that was already shown leaves only
+ * when two reads in a row are refused.
  */
 export function RightNowPanel({ client, catalog = staffEnglish, locale = "en" }: { client?: RightNowClient; catalog?: MessageCatalog; locale?: LocaleCode }): JSX.Element | null {
   const api = useMemo(() => client ?? createRightNowClient(), [client]);
@@ -179,6 +182,7 @@ export function RightNowPanel({ client, catalog = staffEnglish, locale = "en" }:
   const [gatesTab, setGatesTab] = useState(false);
   const reads = useRef(0);
   const seen = useRef(false);
+  const refusedLast = useRef(false);
   const box = useRef<HTMLDivElement>(null);
   async function load(): Promise<void> {
     const current = ++reads.current;
@@ -186,22 +190,25 @@ export function RightNowPanel({ client, catalog = staffEnglish, locale = "en" }:
       const value = await api.read();
       if (current !== reads.current) return;
       seen.current = true;
+      refusedLast.current = false;
       setPage(value);
       setTrouble(null);
     } catch (failure) {
       if (current !== reads.current) return;
       const locked = failure instanceof ContractHttpError && failure.serverCode === "STAFF_ALERT_UNAVAILABLE";
       const refused = failure instanceof ContractHttpError && failure.status >= 400 && failure.status < 500 && failure.status !== 429;
+      const believed = refused && (!seen.current || refusedLast.current);
+      refusedLast.current = refused;
       if (locked) { setPage(null); setTrouble("LOCKED"); }
       // A page that was being read and whose team session has ended says so; anyone else refused sees no tab.
-      else if (refused) { setPage(null); setTrouble(failure.status === 401 && seen.current ? "ENDED" : null); }
+      else if (believed) { setPage(null); setTrouble(failure.status === 401 && seen.current ? "ENDED" : null); }
       else setTrouble("FAILED");
     }
   }
   useEffect(() => {
     const authorityChanged = (event: Event) => {
       const capabilities = (event as CustomEvent<{ capabilities: string[] }>).detail.capabilities;
-      if (capabilities.length === 0) { reads.current++; seen.current = false; setPage(null); setTrouble(null); } else void load();
+      if (capabilities.length === 0) { reads.current++; seen.current = false; refusedLast.current = false; setPage(null); setTrouble(null); } else void load();
     };
     window.addEventListener("debateai:staff-authority-changed", authorityChanged);
     if (!holdsNoStaffSession()) void load();

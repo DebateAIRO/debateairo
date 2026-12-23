@@ -195,7 +195,7 @@ describe("the other states", () => {
     await scene("STOPPED");
     expect(verdict().why).toMatch(/^Alder's gate has been stopped since 13:50\./u);
     expect(row("anthropic").querySelector("[data-company-says]")!.textContent).toBe(`Its gate has been stopped since 13:50. ${S["staff.gates.halt.provider_unreachable.why"]}`);
-    expect(hints().map(([when, title]) => [when, title])).toEqual([["Fixes it now", "Reopen Alder's gate"], ["Worth a look", "Think of the last upload"]]);
+    expect(hints().map(([when, title]) => [when, title])).toEqual([["Fixes it now", "Reopen Alder's gate"], ["Worth a look", "The last upload may be the cause"]]);
     expect(host.textContent).toContain(`Press "${S["staff.gates.reopen.button"]}" there and touch your key.`);
     expect(one("[data-none-stopped]")).toBeNull();
     expect(host.querySelector("a")).toBeNull();
@@ -214,6 +214,26 @@ describe("the other states", () => {
     expect(press.defaultPrevented).toBe(true);
     expect(pressed).toHaveBeenCalledTimes(1);
     expect(document.activeElement?.id).toBe("sf-tab-gates-tab");
+  });
+  it("a silent gate that no plan uses is said to be out of use, and all is well", async () => {
+    const page = rightNowPage("WELL");
+    const off: RightNowCompany = { ...page.companies[0]!, company: "nanogpt", ais: [], status: "GATE_SILENT", since: at("09:00"), last_hour: { answered: 0, not_answered: 0, why: [] },
+      bars: page.companies[0]!.bars.map((bar) => ({ ...bar, answered: 0, not_answered: 0 })), limit: { ...page.companies[0]!.limit, used_percent: null, forecast: { kind: "UNKNOWN", at: null } } };
+    await mount(server({ ...page, companies: [off, ...page.companies], actions: [{ when: "NOW", kind: "LOOK_AT_THE_GATE", company: "nanogpt", reason: "GATE_SILENT", last_check: null, days_at_limit: null }] }));
+    expect(verdict()).toEqual({ state: "All is well", head: "Nothing is failing. Nobody is waiting.", why: "" });
+    expect(hints()).toEqual([]);
+    expect(row("nanogpt").querySelector(".rn-tag")!.className).toBe("rn-tag none");
+    expect([row("nanogpt").querySelector(".rn-tag")!.textContent, row("nanogpt").querySelector("[data-company-says]")!.textContent]).toEqual(
+      ["Not in use", "No plan uses it now. Its gate does not answer us, and nothing needs it to."]);
+  });
+  it("just after 00:00 a limit used up the day before is about to start again, not a day away", async () => {
+    const line = rightNowPage("LINE");
+    const read = (as_of: string, read_at: string) => mount(server({ ...line, as_of, read_at, day: "2026-12-23", resets_at: "2026-12-23T22:00:00.000Z" }));
+    await read(at("23:59"), "2026-12-22T22:00:40.000Z");
+    expect(text("[data-limit=anthropic] p")).toBe("Used up at 13:42. Starts again in 1 min.");
+    await act(async () => root.unmount()); root = createRoot(host);
+    await read("2026-12-22T22:00:00.000Z", "2026-12-22T22:01:10.000Z");
+    expect(text("[data-limit=anthropic] p")).toBe("Used up at 13:42. Starts again in 23 h 59 min.");
   });
   it("minutes without counts are left open in the graph and said, never drawn as nobody waiting", async () => {
     await scene("GAP");
@@ -404,7 +424,7 @@ describe("who sees it, and how it keeps itself up to date", () => {
   it("an answer that does not fit the contract is a read that failed, never half a page", async () => {
     vi.useFakeTimers({ now: Date.parse("2026-12-22T12:10:20Z") });
     const page = rightNowPage("LINE");
-    const odd = [{ ...page, extra: 1 }, { ...page, companies: [{ ...page.companies[0], status: "A_NEW_ONE" }] }, { ...page, line: { ...page.line, points: page.line.points.slice(1) } }, null];
+    const odd = [{ ...page, extra: 1 }, { ...page, companies: [{ ...page.companies[0], status: "A_NEW_ONE" }] }, { ...page, verdict: { ...page.verdict, state: "A_NEW_ONE" } }, { ...page, line: { ...page.line, points: page.line.points.slice(1) } }, null];
     for (const body of odd) {
       await mount(server({ status: 200, body }));
       expect(text("[data-right-now-said]")).toMatch(/^This could not be read just now\./u);
@@ -416,18 +436,80 @@ describe("who sees it, and how it keeps itself up to date", () => {
     expect(text("[data-right-now-said]")).toContain("What is shown is from 14:10.");
     expect(all("[data-company]")).toHaveLength(4);
   });
-  it("a team session that ends while the page is read is said, and nothing more is asked", async () => {
+  const refusal = (status: number) => ({ status, body: { error: "STAFF_REQUEST_REFUSED" } });
+  const KEPT = "This could not be read just now. What is shown is from 14:10. The page tries again by itself every 30 seconds.";
+  it.each([401, 403, 404])("one %i between good answers keeps the last one on screen, says it was not read, and goes on reading", async (status) => {
+    vi.useFakeTimers({ now: Date.parse("2026-12-22T12:10:20Z") });
+    const api = server(rightNowPage("LINE"), refusal(status), rightNowPage("WELL"), refusal(status), rightNowPage("WELL"));
+    await mount(api);
+    await wait(RIGHT_NOW_EVERY_MS);
+    expect([text("[data-right-now-said]"), verdict().state]).toEqual([KEPT, "New debates cannot start"]);
+    await wait(RIGHT_NOW_EVERY_MS);
+    expect([text("[data-right-now-said]"), verdict().state]).toEqual(["", "All is well"]);
+    // A good answer in between starts the count anew: the next single refusal is again only one.
+    await wait(RIGHT_NOW_EVERY_MS);
+    expect([text("[data-right-now-said]"), verdict().state]).toEqual([KEPT, "All is well"]);
+    await wait(RIGHT_NOW_EVERY_MS);
+    expect(text("[data-right-now-said]")).toBe("");
+    expect(api.calls).toHaveLength(5);
+  });
+  it.each([403, 404])("refused twice in a row with %i, the tab is gone and nothing more is asked", async (status) => {
+    vi.useFakeTimers({ now: Date.parse("2026-12-22T12:10:20Z") });
+    const api = server(rightNowPage("WELL"), refusal(status));
+    await mount(api);
+    await wait(RIGHT_NOW_EVERY_MS);
+    expect(one("[data-right-now-verdict]")).not.toBeNull();
+    await wait(RIGHT_NOW_EVERY_MS);
+    expect(one("[data-team-tab]").childElementCount).toBe(0);
+    await wait(10 * RIGHT_NOW_EVERY_MS);
+    expect(api.calls).toHaveLength(3);
+  });
+  it("a server that cannot answer is never a refusal, however often, and a refusal after it is again only one", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-12-22T12:10:20Z") });
+    const down = { status: 503, body: { error: "STAFF_UNAVAILABLE" } };
+    await mount(server(rightNowPage("LINE"), refusal(403), down, down, refusal(403), down));
+    for (let turn = 0; turn < 6; turn += 1) {
+      await wait(RIGHT_NOW_EVERY_MS);
+      expect([text("[data-right-now-said]"), verdict().state]).toEqual([KEPT, "New debates cannot start"]);
+    }
+  });
+  it("a first read refused leaves no tab and asks nothing more, also after a first read that failed", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-12-22T12:10:20Z") });
+    const api = server(refusal(403), rightNowPage("WELL"));
+    await mount(api);
+    await wait(10 * RIGHT_NOW_EVERY_MS);
+    expect([one("[data-team-tab]").childElementCount, api.calls.length]).toEqual([0, 1]);
+    await act(async () => root.unmount()); root = createRoot(host);
+    await mount(server({ status: 503, body: { error: "STAFF_UNAVAILABLE" } }, refusal(403)));
+    expect(text("[data-right-now-said]")).toMatch(/^This could not be read just now\./u);
+    await wait(RIGHT_NOW_EVERY_MS);
+    expect(one("[data-team-tab]").childElementCount).toBe(0);
+  });
+  it("after a sign-out the next session's first read decides anew: refused once, it sees no tab", async () => {
+    const api = server(rightNowPage("WELL"), refusal(403));
+    await mount(api);
+    const authority = async (capabilities: string[]) => { await act(async () => { window.dispatchEvent(new CustomEvent("debateai:staff-authority-changed", { detail: { capabilities } })); await settle(); }); };
+    await authority([]);
+    await authority(["TEAM_READ"]);
+    expect([api.calls.length, one("[data-team-tab]").childElementCount]).toEqual([2, 0]);
+  });
+  it("a finger can hit every link and every \"Show\" line on the tab", () => {
+    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/60-staff.css"), "utf8");
+    expect(css).toMatch(/^\.rn a\.link\{display:inline-flex;align-items:center;min-height:44px\}$/mu);
+    expect(css).toMatch(/^\.rn-more > summary\{min-height:44px;/mu);
+  });
+  it("a team session that ends while the page is read is said at the second refusal, and nothing more is asked", async () => {
     vi.useFakeTimers({ now: Date.parse("2026-12-22T12:10:20Z") });
     const api = server(rightNowPage("WELL"), { status: 401, body: { error: "STAFF_AUTHORITY_INVALID" } });
     await mount(api);
-    await wait(RIGHT_NOW_EVERY_MS);
+    await wait(2 * RIGHT_NOW_EVERY_MS);
     // The access card still says "Verified" then and offers no way to verify, so the tab says so and has the way itself.
     expect(text("[data-right-now-said] p")).toBe("Your team session has ended, so this tab no longer updates. \"Your access\" may still say \"Verified\": that is from before.");
     const again = one("[data-right-now-said] a");
     expect([again.textContent, again.getAttribute("href")]).toEqual(["Verify your security key again", "/admin/team?tab=right-now"]);
     expect(one("[data-right-now-verdict]")).toBeNull();
     await wait(10 * RIGHT_NOW_EVERY_MS);
-    expect(api.calls).toHaveLength(2);
+    expect(api.calls).toHaveLength(3);
   });
   it("the state is announced when it changes, never the counts that move with each read", async () => {
     await scene("LINE");
