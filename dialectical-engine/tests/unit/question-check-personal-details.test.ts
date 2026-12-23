@@ -709,6 +709,13 @@ describe("which picks the person typed: decided on the server, from the suggesti
     await h.api.close();
   });
 
+  it("on the person's own map once a review changed the page, a suggestion the page no longer serves is judged as theirs", async () => {
+    const h = apiOver({ plan: "PLUS", ownSuggestion: STORED, page: { changed_after_review: true } });
+    await expectStarted(h, digOf("premium", { parent: ownParent(OWN_PUBLIC_RUN, [suggestion(STORED)]) }));
+    expect(typedOf(h)?.typed).toEqual([{ id: "pick:0", text: STORED }, { id: "question", text: LINE }]);
+    await h.api.close();
+  });
+
   it("a suggestion the person changed by one character is typed", async () => {
     const h = apiOver({ plan: "PLUS", ownSuggestion: STORED });
     await expectStarted(h, digOf("premium", { parent: ownParent(OWN_PUBLIC_RUN, [suggestion(`${STORED.slice(0, -1)}!`)]) }));

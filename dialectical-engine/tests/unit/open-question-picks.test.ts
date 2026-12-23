@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { AskParentSchema, DigPickSchema, PublicDigParentSchema, openQuestionPickOf, type DigPick } from "@debateai/contract";
 import { digPickAuthorOf, digSuggestionTextFromAnswer, digSuggestionTextOf } from "../../apps/api/src/dig-admission.js";
-import { openQuestionTextsOf, openQuestionTextsOfPage } from "../../apps/api/src/open-question-picks.js";
+import { openQuestionTextsOf, openQuestionTextsOfPage, ownSuggestionAsServed } from "../../apps/api/src/open-question-picks.js";
 import { PAGE_ASK_DEFAULTS, publicDigStartDecision, storedSuggestionsOfPublicDig } from "../../apps/api/src/question-check/typed-texts.js";
 
 const NODE = "cccccccc-0000-4000-8000-000000000001";
@@ -128,6 +128,32 @@ describe("on the person's own debate", () => {
     expect(digSuggestionTextOf({ ...ANSWER, web: { paths: [{ suggestions: [{ suggestion_id: "o-0", text: "A suggestion." }] }] } }, "o-0")).toBe("A suggestion.");
     expect(digSuggestionTextOf({ ...ANSWER, branches: { more: [{ more_id: "o-0", question: "Left out?" }] } }, "o-0")).toBe("Left out?");
     expect(digSuggestionTextOf(null, "o-0", CHANGE)).toBeNull();
+  });
+});
+
+describe("on the person's own map of a debate that is public", () => {
+  const { open_now, ...answer } = ANSWER;
+  const pageWith = (texts: ReadonlyMap<string, string | null>, over: Partial<{ read: boolean; changedAfterReview: boolean }> = {}) =>
+    ({ read: true, changedAfterReview: false, suggestionsById: texts, ...over });
+  const shown = openQuestionTextsOfPage({ story_short: { change: { text: CHANGE } }, answer, open_now });
+  const own = async () => "What her own debate holds.";
+
+  it("every open question is what the page serves now, whatever her own debate still holds; one the page does not serve is never stored", async () => {
+    for (const pick of PICKS) {
+      expect(await ownSuggestionAsServed(pick.suggestion_id!, pageWith(shown), own), pick.place).toBe(pick.text);
+      const corrected = new Map(shown).set(pick.suggestion_id!, "What a review left.");
+      expect(await ownSuggestionAsServed(pick.suggestion_id!, pageWith(corrected, { changedAfterReview: true }), own), pick.place).toBe("What a review left.");
+      expect(await ownSuggestionAsServed(pick.suggestion_id!, pageWith(new Map([[pick.suggestion_id!, null]])), own), pick.place).toBeNull();
+      expect(await ownSuggestionAsServed(pick.suggestion_id!, pageWith(new Map()), own), pick.place).toBeNull();
+    }
+  });
+
+  it("a chip or a path left out, which the page need not hold, is read from her own debate until a review changes the page or the page cannot be read", async () => {
+    for (const id of ["sg-1", "undoc-1", "more-kp07"]) {
+      expect(await ownSuggestionAsServed(id, pageWith(shown), own), id).toBe("What her own debate holds.");
+      expect(await ownSuggestionAsServed(id, pageWith(shown, { changedAfterReview: true }), own), id).toBeNull();
+      expect(await ownSuggestionAsServed(id, pageWith(new Map(), { read: false }), own), id).toBeNull();
+    }
   });
 });
 

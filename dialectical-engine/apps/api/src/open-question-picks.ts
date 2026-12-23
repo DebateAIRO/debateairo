@@ -40,6 +40,21 @@ export function openQuestionTextsOf(holder: OpenQuestionHolder, change: string |
   return texts;
 }
 
+/** The ids an open question's pick carries; another suggestion's id that looks like one is only held to the stricter rule. */
+const OPEN_QUESTION_ID = /^(?:w|o-\d+|p-.+|open-.+)$/u;
+
+/**
+ * The stored text of a suggestion picked on the person's own map, for a dig of theirs that goes on the public page: the words the page
+ * serves now under that id. A review may have taken words out of the page which their own map, read from their own debate (`own`), still
+ * shows, and those are judged as something they wrote (null). Only what the page need not hold (a chip, a path left out) is read from
+ * their own debate, and only while no review has changed the page, which must have been read; an open question is always on the page itself.
+ */
+export async function ownSuggestionAsServed(id: string,
+  page: Readonly<{ read: boolean; changedAfterReview: boolean; suggestionsById: OpenQuestionTexts }>, own: () => Promise<string | null>): Promise<string | null> {
+  if (page.suggestionsById.has(id)) return page.suggestionsById.get(id) ?? null;
+  return OPEN_QUESTION_ID.test(id) || page.changedAfterReview || !page.read ? null : await own();
+}
+
 /** What of a public page holds its open questions; a part the page lacks holds none. */
 export type OpenQuestionPage = Readonly<{ story_short?: Readonly<{ change?: Readonly<{ text: string }> }> | undefined;
   answer?: Readonly<{ residual_objections?: readonly string[]; nodes?: readonly PointLike[] | undefined }>; open_now?: OpenNow | undefined }>;

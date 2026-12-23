@@ -51,7 +51,7 @@ import {
   digBriefLinesOf, digBriefSlotLinesOf, eitherProven, isServersDigQuestion, pageSuggestionsByIdOf, pickAsStored, provenTextsOf, publicDigStartDecision,
   questionLineTypedPart, storedSuggestionsOfPublicDig, stringsOf, suggestionTextsOf, typedTextsOfPublicDig
 } from "./question-check/typed-texts.js";
-import { openQuestionTextsOfPage, type OpenQuestionTexts } from "./open-question-picks.js";
+import { openQuestionTextsOfPage, ownSuggestionAsServed, type OpenQuestionTexts } from "./open-question-picks.js";
 import { loadShippedDigFraming, shippedDigFraming } from "./question-check/dig-framing.js";
 import { questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
 import { admitPublicDig, ownerPublicChangesOf, joinPublicDigAtStart, pressPublicReport, publicDigStartKept, type PageAtAdmission, type PublicDigAdmission, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
@@ -2479,7 +2479,8 @@ export interface ApiOptions {
   readonly startGates?: StartGates;
   /**
    * The gates of the one call a person's press on somebody else's public debate makes ("Write the joined path"): apart from `startGates`,
-   * so a press never waits for the server's own calls. Absent: that call is never made (none OFF).
+   * so a press never waits for the server's own calls. One such call at a time in this server process; another process has its own (gates.ts
+   * says what several can do to a gate together). Absent: that call is never made (none OFF).
    */
   readonly publicDigGates?: StartGates;
   /** Runs one pass of `startResumeTick` unless another server is making one (packages/db/src/one-pass.ts). Absent: it makes none. */
@@ -5247,11 +5248,11 @@ export function buildApi(options: ApiOptions): FastifyInstance {
    * which a dig's question and picks may carry from it and which no person typed for the dig. A page that cannot be read gives none.
    */
   const publicDebateTextsOf = async (publicationRef: string): Promise<Readonly<{ question: readonly string[]; texts: readonly string[];
-    suggestions: ReadonlySet<string>; openQuestions: OpenQuestionTexts; suggestionsById: ReadonlyMap<string, string | null>; changedAfterReview: boolean }>> => {
+    suggestions: ReadonlySet<string>; openQuestions: OpenQuestionTexts; suggestionsById: ReadonlyMap<string, string | null>; changedAfterReview: boolean; read: boolean }>> => {
     const debate = await options.publicTree?.readPublicDebate(publicationRef).catch(() => null);
     const question: unknown = debate?.question;
     const openQuestions: OpenQuestionTexts = debate === null || debate === undefined ? new Map<string, string | null>() : openQuestionTextsOfPage(debate);
-    return { openQuestions, question: typeof question === "string" && question.trim().length > 0 ? [question] : [], texts: debate === null || debate === undefined ? [] : stringsOf(debate),
+    return { read: debate !== null && debate !== undefined, openQuestions, question: typeof question === "string" && question.trim().length > 0 ? [question] : [], texts: debate === null || debate === undefined ? [] : stringsOf(debate),
       suggestions: debate === null || debate === undefined ? new Set<string>() : suggestionTextsOf(debate),
       suggestionsById: debate === null || debate === undefined ? new Map<string, string | null>()
         : new Map([...openQuestions, ...pageSuggestionsByIdOf(debate)]),
@@ -5544,12 +5545,13 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // and kept with it; only a dig that joins the page is judged text by text (`judgedTyped`).
     const typed = !(publicDig || held !== null) || publicAdmission === null || owner === null ? null : await (async () => {
       const debate = await publicDebateTextsOf(publicAdmission.publicationRef);
-      // A suggestion is compared with the one the server stored: on the person's own map, their debate's answer (which they may read); on
-      // someone else's page, the suggestions that public page offers, word for word. A suggestion the server holds nowhere counts as typed.
+      // A suggestion is compared with the one the server stored: on the person's own map, their debate's answer (which they may read),
+      // as far as the public page still serves it (ownSuggestionAsServed); on someone else's page, the suggestions that public page offers, word for word. A suggestion the server holds nowhere counts as typed.
       const ownParent = ask.parent;
       const storedSuggestions = await storedSuggestionsOfPublicDig(publicAdmission.picks, ownParent === undefined
         ? { pageSuggestions: debate.suggestions, openQuestions: debate.openQuestions }
-        : { ownSuggestionText: (suggestionId) => digSuggestionText(owner.ownerRef, ownParent.parent_run_id, suggestionId) });
+        : { ownSuggestionText: (suggestionId) =>
+          ownSuggestionAsServed(suggestionId, debate, () => digSuggestionText(owner.ownerRef, ownParent.parent_run_id, suggestionId)) });
       const asStored = (pick: DigPick, at: number): boolean => pickAsStored(pick, storedSuggestions[at] ?? null);
       const paths = ask.start_paths === undefined ? null : start?.verified?.paths ?? null;
       // The dig's question line: the lines the server can prove are not the person's go as context (the brief it signed for this person,
@@ -5561,9 +5563,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       const now = new Date();
       // A dig on the person's live copy reads only a brief signed for that copy (`briefCopy`).
       const copyBinding = briefCopy === null ? {} : { copy: briefCopy };
-      const briefLines = options.startStepKey === undefined || extras.digBriefRef === undefined ? null
+      const signedLines = options.startStepKey === undefined || extras.digBriefRef === undefined ? null
         : places.map((place) => digBriefLineHashes(options.startStepKey!, { ownerScope, parentRunId: briefParentOf(publicAdmission.parentRunId), place,
           publicationRef: briefPageOf(publicAdmission.publicationRef), ...copyBinding }, extras.digBriefRef, now)).find((lines) => lines !== null) ?? null;
+      const signedSlots = options.startStepKey === undefined || extras.digBriefRef === undefined ? null
+        : places.map((place) => digBriefSlotsOf(options.startStepKey!, { ownerScope, parentRunId: briefParentOf(publicAdmission.parentRunId), place,
+          publicationRef: briefPageOf(publicAdmission.publicationRef), ...copyBinding }, extras.digBriefRef, now)).find((found) => found !== null) ?? null;
+      // Once a review has changed the page, a brief written before it, or from the person's own debate (which still holds the words the review
+      // took out), proves nothing: its lines are judged. Only a brief of the page as changed says so of itself (`reviewed`).
+      const briefLines = held === null && debate.changedAfterReview && signedSlots?.reviewed !== true ? null : signedLines;
       // Only the texts a person reads on the page prove anything: never its ids, dates, numbers or links. The dug card and the picks taken as
       // stored are the page's own words whatever their shape (a one-word suggestion is still one).
       const proven = eitherProven(provenTextsOf(debate.texts, true),
@@ -5585,9 +5593,6 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       // public page; a pick, only when it is a suggestion the public page offers now, by its id and in its words (publicDigStartDecision).
       // A brief written before the page was changed after a review no longer vouches once it was (the page names no later review apart).
       // A brief signed for a copy carries no slots, and none is read for a dig on a live copy whatever it carries.
-      const signedSlots = options.startStepKey === undefined || extras.digBriefRef === undefined ? null
-        : places.map((place) => digBriefSlotsOf(options.startStepKey!, { ownerScope, parentRunId: briefParentOf(publicAdmission.parentRunId), place,
-          publicationRef: briefPageOf(publicAdmission.publicationRef), ...copyBinding }, extras.digBriefRef, now)).find((found) => found !== null) ?? null;
       const slots = signedSlots !== null && signedSlots.reviewed === debate.changedAfterReview ? signedSlots : null;
       // One path per candidate goes untyped only when the paths are exactly the candidates of this same brief, which the server verified.
       const chosenPaths = ask.start_paths?.paths ?? null;
@@ -6215,6 +6220,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       const detected = named === null ? detectArgumentLanguage(run.question_line) : null;
       digParent = Object.freeze({ questionLine: run.question_line, language: detected === null ? { code: named!.tag, name: named!.name }
         : { code: detected.tag, name: detected.nameEn } });
+    }
+    // The debate's question goes to the AI with the points, so it is screened with them, as at Start, whose question line quotes it.
+    if (digParent !== null && crisisCheckTexts([digParent.questionLine, ...asked.members.map((member) => member.question)])) {
+      return reply.send(StartCombineResponseSchema.parse({ source: "NONE", reason: "NOT_ASKED" }));
     }
     let answer: StartCombineResponse;
     try {
