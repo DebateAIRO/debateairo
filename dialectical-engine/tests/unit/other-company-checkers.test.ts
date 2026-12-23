@@ -51,6 +51,21 @@ describe("an AI whose company cannot be reached, asked by every check at once", 
     expect(await gates.figures("anthropic")).toEqual({ state: "active", reason: null, count: 1 });
   });
 
+  it("goes away after it answered, with the checks of three debates waiting to leave: one undelivered call, though the gate would count each of those sent at once", async () => {
+    gates = realGates();
+    const checkers = otherCompanyCheckersOf(() => [named(HAIKU)], gates.readGate);
+    let answered = 0;
+    const calls = ["a", "b", "c"].flatMap((run) => Array.from({ length: 6 }, () =>
+      asks(checkers, run, HAIKU, through(HAIKU, () => (answered += 1) <= 2)).call(REQUEST)));
+    const ends = await settled(calls);
+    expect([ends.filter((end) => end === "ANSWERED").length, ends.filter((end) => end === "FAILED").length]).toEqual([2, 1]);
+    expect(gates.unreached("anthropic")).toBe(1);
+    expect(await gates.figures("anthropic")).toEqual({ state: "active", reason: null, count: 1 });
+    // What the spacing is for: the same calls sent in one moment, each lost at once, close the gate.
+    await Promise.all(Array.from({ length: 6 }, () => gates!.call("anthropic", MODEL_OF[HAIKU]!, false)));
+    expect(await gates.figures("anthropic")).toMatchObject({ state: "halted", count: 5 });
+  }, 20_000);
+
   it("two AIs behind one gate, which also carries the company that writes: one undelivered call between them", async () => {
     gates = realGates();
     const checkers = otherCompanyCheckersOf(() => [named(MIMO), named(QWEN), named(HAIKU)], gates.readGate);
@@ -115,7 +130,7 @@ describe("when a call leaves, and what passes an AI over", () => {
     return { seen, asked: checkers.inTurn(runId, ref, { call: (request) => { seen.inLane += 1; return lane.call(request); } }) };
   };
 
-  it("the first goes alone and the debate's others hold no place; once it is answered they leave together, another debate's too", async () => {
+  it("the first goes alone and the debate's others hold no place; once it is answered they leave a second apart, none waiting for another's end, another debate's too", async () => {
     vi.useFakeTimers();
     const checkers = otherCompanyCheckersOf(() => [named(HAIKU)]);
     const { ends, provider } = slow();
@@ -126,15 +141,23 @@ describe("when a call leaves, and what passes an AI over", () => {
     expect([one.seen.inLane, two.seen.inLane, ends.length]).toEqual([1, 1, 1]);
     ends[0]!();
     await vi.advanceTimersByTimeAsync(1);
-    expect([one.seen.inLane, two.seen.inLane, ends.length]).toEqual([4, 3, 7]);
+    expect([one.seen.inLane, two.seen.inLane, ends.length]).toEqual([4, 3, 2]);
+    await vi.advanceTimersByTimeAsync(998);
+    expect(ends).toHaveLength(2);
+    for (let left = 3; left <= 7; left += 1) {
+      await vi.advanceTimersByTimeAsync(left === 3 ? 2 : 1_000);
+      expect(ends).toHaveLength(left);
+    }
     ends.slice(1).forEach((end) => end());
     expect(await settled(calls)).toEqual(calls.map(() => "ANSWERED"));
     // Nobody wants the gate any more: the next first goes alone again.
+    await vi.advanceTimersByTimeAsync(1_000);
     const later = [one.asked.call(REQUEST), one.asked.call(REQUEST)];
-    await vi.advanceTimersByTimeAsync(1);
+    await vi.advanceTimersByTimeAsync(5_000);
     expect(ends).toHaveLength(8);
     ends[7]!();
     await vi.advanceTimersByTimeAsync(1);
+    expect(ends).toHaveLength(9);
     ends[8]!();
     expect(await settled(later)).toEqual(["ANSWERED", "ANSWERED"]);
   });
@@ -151,6 +174,8 @@ describe("when a call leaves, and what passes an AI over", () => {
       expect(ends).toHaveLength(1);
       if (lost) ends[0]!(failed(new PreviewGateUnsent()));
       await vi.advanceTimersByTimeAsync(2);
+      expect(ends).toHaveLength(lost ? 1 : 2);
+      await vi.advanceTimersByTimeAsync(3_000);
       expect(ends).toHaveLength(lost ? 1 : 5);
       if (!lost) ends.forEach((end) => end());
       expect(await over).toEqual(lost ? ["FAILED", ...Array.from({ length: 4 }, () => "NOT_ASKED")] : calls.map(() => "ANSWERED"));
@@ -166,16 +191,17 @@ describe("when a call leaves, and what passes an AI over", () => {
     const calls = [asked.call(REQUEST), asked.call(REQUEST), asked.call(REQUEST)];
     // The lost one is read at the end; until then its rejection has a reader here.
     calls[1]!.catch(() => undefined);
-    await vi.advanceTimersByTimeAsync(7_000);
+    await vi.advanceTimersByTimeAsync(8_000);
     expect(ends).toHaveLength(3);
     ends[1]!(failed(new PreviewGateUnsent()));
     await vi.advanceTimersByTimeAsync(1);
     seenAt = Date.now() + 1;
     calls.push(asked.call(REQUEST), asked.call(REQUEST));
-    await vi.advanceTimersByTimeAsync(1);
+    await vi.advanceTimersByTimeAsync(1_000);
     expect(ends).toHaveLength(4);
     ends[0]!();
-    await vi.advanceTimersByTimeAsync(1);
+    // Longer than two calls are apart, shorter than a first is waited for.
+    await vi.advanceTimersByTimeAsync(2_000);
     expect(ends).toHaveLength(4);
     ends[3]!();
     await vi.advanceTimersByTimeAsync(1);
@@ -196,12 +222,12 @@ describe("when a call leaves, and what passes an AI over", () => {
     const ends = async (ref: string, error: Error | null, after = 0): Promise<readonly string[]> => {
       told.length = 0;
       const over = settled([asks(checkers, "one", ref, { call: async () => { await pause(after); if (error !== null) throw error; return RESULT; } }).call(REQUEST)]);
-      await vi.advanceTimersByTimeAsync(after + 1);
+      await vi.advanceTimersByTimeAsync(after + 1_000);
       await over;
       return [...told];
     };
     expect(await ends(HAIKU, null, 3_000)).toEqual([`${HAIKU} answered 0`]);
-    expect(await ends(HAIKU, new ProviderContentUnacceptedError(1, "SCHEMA_FAILED" as never, "unusable", "artifact", "row"))).toEqual([`${HAIKU} answered 3001`]);
+    expect(await ends(HAIKU, new ProviderContentUnacceptedError(1, "SCHEMA_FAILED" as never, "unusable", "artifact", "row"))).toEqual([`${HAIKU} answered 4000`]);
     for (const error of [failed(new PreviewUnbilledRefusal()), new TypedDomainError("PERSON_ALLOWANCE_REACHED", "their limit"), new Error("ours"),
       new TypedDomainError("CALL_LANE_STOPPED", "the debate ended")]) expect(await ends(HAIKU, error), String(error)).toEqual([]);
     expect(await ends(HAIKU, failed(new TypedDomainError("PROVIDER_HTTP_ERROR", "500")))).toEqual([`${HAIKU} out of one`]);
@@ -210,21 +236,31 @@ describe("when a call leaves, and what passes an AI over", () => {
     expect(checkers.askableNow("one")).toEqual([]);
   });
 
-  it("an address that does not answer: every call under way when the gate gives up left at least a second before, and none leaves after", async () => {
+  it("an address that does not answer: the calls that left before the gate gave up on the first count with it, and one more at most leaves", async () => {
     vi.useFakeTimers();
     for (const givesUpAfter of [15_000, 30_000, 45_000, 60_000]) {
       const checkers = otherCompanyCheckersOf(() => [named(HAIKU)]);
       const left: number[] = [];
+      const lost: { leftAt: number; at: number }[] = [];
       const began = Date.now();
       const calls = Array.from({ length: 30 }, () => asks(checkers, "run", HAIKU, { call: async () => {
-        left.push(Date.now() - began);
+        const leftAt = Date.now() - began;
+        left.push(leftAt);
         await pause(givesUpAfter);
+        lost.push({ leftAt, at: Date.now() - began });
+        // The news of it takes a moment to come back from the gate.
+        await pause(200);
         throw failed(new PreviewGateUnsent());
       } }).call(REQUEST));
       const ends = settled(calls);
       await vi.advanceTimersByTimeAsync(givesUpAfter * 3);
       expect((await ends).filter((end) => end === "FAILED")).toHaveLength(left.length);
-      expect(Math.max(...left)).toBeLessThanOrEqual(givesUpAfter - 1_000);
+      expect(Math.max(...left)).toBeLessThan(givesUpAfter + 200);
+      // As the gate counts: a call it had taken in before it last counted a loss is not counted again.
+      let countedAt = Number.NEGATIVE_INFINITY;
+      let count = 0;
+      for (const call of lost) if (call.leftAt >= countedAt) { count += 1; countedAt = call.at; }
+      expect(count).toBeLessThanOrEqual(2);
     }
   });
 
@@ -241,23 +277,38 @@ describe("when a call leaves, and what passes an AI over", () => {
     expect(sent).toHaveBeenCalledTimes(1);
   });
 
+  it("one whose reading of the gate outlasted its turn still leaves a second after the one that left meanwhile", async () => {
+    vi.useFakeTimers();
+    let reads = 0;
+    const checkers = otherCompanyCheckersOf(() => [named(HAIKU)], async () => {
+      if ((reads += 1) === 1) await pause(7_500);
+      return gateStateFor("anthropic");
+    });
+    const began = Date.now();
+    const left: number[] = [];
+    const calls = [1, 2].map(() => checkers.guarded("run", HAIKU, { call: async () => { left.push(Date.now() - began); await pause(20_000); return RESULT; } }).call(REQUEST));
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(await settled(calls)).toEqual(["ANSWERED", "ANSWERED"]);
+    expect(left).toEqual([7_000, 8_000]);
+  });
+
   it("one that waited for its gate's state meets what was lost meanwhile, whichever AI behind that gate lost it", async () => {
     let read = async (): Promise<ReturnType<typeof gateStateFor>> => gateStateFor("deepinfra");
     const checkers = otherCompanyCheckersOf(() => [named(MIMO), named(QWEN)], () => read());
     const { ends, provider } = slow();
     const first = checkers.guarded("run", MIMO, { call: async () => RESULT });
     // Another check still under way keeps the gate's word that its calls may leave together.
-    const kept = checkers.inTurn("run", MIMO, { call: async (request) => { await first.call(request); await pause(100); return RESULT; } }).call(REQUEST);
+    const kept = checkers.inTurn("run", MIMO, { call: async (request) => { await first.call(request); await pause(4_000); return RESULT; } }).call(REQUEST);
     await pause(5);
     const losing = asks(checkers, "run", MIMO, provider).call(REQUEST);
     const lost = settled([losing]);
-    await pause(5);
+    await pause(1_100);
     expect(ends).toHaveLength(1);
     let answer = (): void => undefined;
     read = () => new Promise((resolve) => { answer = () => { resolve(gateStateFor("deepinfra")); }; });
     const sent = vi.fn(async () => RESULT);
     const waiting = settled([asks(checkers, "run", QWEN, { call: sent }).call(REQUEST)]);
-    await pause(1);
+    await pause(1_100);
     ends[0]!(failed(new PreviewGateUnsent()));
     expect(await lost).toEqual(["FAILED"]);
     answer();

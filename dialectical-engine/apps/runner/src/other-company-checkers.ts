@@ -10,9 +10,11 @@
  *  - Before each call the gate is read: one that is not open, that did not answer, or that already counts an undelivered call is not
  *    called. This is asked when the call is about to leave, so a check that waited for a place meets the news of that moment.
  *  - THE FIRST CHECK THROUGH A GATE GOES ALONE, the others wait, those of the same debate holding no place in its lane. Once it was
- *    answered, or has been under way for `OTHER_COMPANY_TURN_MS` without news, they leave as every other call does, under the lane's limits.
- *    A gate counts calls that were under way together as one failure, but a call that leaves after a failure was counted as another; so
- *    a company that is away is known before the others leave, and one that goes away later costs its gate one failure.
+ *    answered, or has been under way for `OTHER_COMPANY_TURN_MS` without news, they no longer wait for each other to end.
+ *  - NO TWO LEAVE FOR A GATE WITHIN `OTHER_COMPANY_APART_MS`, whichever debates they are of. A gate counts a failure once for the calls it
+ *    had already taken in, and once more for each it takes in after counting: calls sent in one moment to a company that refuses at once are
+ *    counted one by one, and a few of them close the gate. Apart, one more at most leaves while the news of the first is on its way, so a
+ *    company that goes away costs its gate one failure, or two.
  * A call that is not made ends as `OTHER_COMPANY_NOT_ASKED`, which the runner reads as this AI's failure: the next on the list is asked.
  */
 import { TypedDomainError } from "@debateai/kernel";
@@ -38,6 +40,8 @@ export const OTHER_COMPANY_NOT_ASKED = "OTHER_COMPANY_NOT_ASKED" as const;
  * does not answer at all after 15 seconds an address, and no call leaves within a second of 15, 30, 45 or 60 with this spacing.
  */
 const OTHER_COMPANY_TURN_MS = 7_000;
+/** The least time between two calls that leave for one gate: longer than the news of a loss usually takes to come back from the gate. */
+const OTHER_COMPANY_APART_MS = 1_000;
 
 export interface OtherCompanyCheckers {
   /** Who may be asked in this debate now, first asked first. Never waits. */
@@ -127,6 +131,13 @@ export function createOtherCompanyCheckers(input: Readonly<{
   const askableNow = (runId: string) => input.back.reachableIn(runId, passedOverSince)
     .filter((checker) => checker.seenAt > passedOverSince(checker.providerRef));
 
+  /** The gates a call left for less than `OTHER_COMPANY_APART_MS` ago, each until that time is over. */
+  const justLeft = new Map<string, Promise<void>>();
+  const leftFor = (gate: string): void => {
+    const over = new Promise<void>((resolve) => { setTimeout(resolve, OTHER_COMPANY_APART_MS); }).then(() => { if (justLeft.get(gate) === over) justLeft.delete(gate); });
+    justLeft.set(gate, over);
+  };
+
   const gates = new Map<string, GateTogether>();
   const leaveTogether = (one: GateTogether | undefined): void => {
     if (one === undefined) return;
@@ -171,18 +182,25 @@ export function createOtherCompanyCheckers(input: Readonly<{
       };
       assertAskable();
       if (gate === null) return ask();
-      const over = gates.get(gate)?.together === true ? (): void => undefined : await turns.take(gate);
+      const over = await turns.take(gate);
       try {
-        assertAskable();
-        if (!gateTakesCalls(gate, await input.readGate(gate).catch(() => null))) {
-          passOver(gateKey(gate));
-          const one = gates.get(gate);
-          if (one !== undefined) one.together = false;
-          throw notAsked(providerRef);
-        }
-        // Another AI behind this gate may have failed while the gate was read.
-        assertAskable();
-        return await ask();
+        do {
+          await justLeft.get(gate);
+          assertAskable();
+          if (!gateTakesCalls(gate, await input.readGate(gate).catch(() => null))) {
+            passOver(gateKey(gate));
+            const one = gates.get(gate);
+            if (one !== undefined) one.together = false;
+            throw notAsked(providerRef);
+          }
+          // Another AI behind this gate may have failed while the gate was read.
+          assertAskable();
+          // And another call may have left meanwhile, when the reading outlasted this one's turn.
+        } while (justLeft.has(gate));
+        const asked = ask();
+        leftFor(gate);
+        if (gates.get(gate)?.together === true) over();
+        return await asked;
       } finally {
         over();
       }
