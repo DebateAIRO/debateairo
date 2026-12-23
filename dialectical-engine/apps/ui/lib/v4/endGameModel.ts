@@ -1,4 +1,4 @@
-import type { CorrectedEndGame, EndGame, EndGameLineState } from "@debateai/contract";
+import type { CorrectedEndGame, EndGame, EndGameLineState, MainAnswerVersion } from "@debateai/contract";
 import { t, type MessageCatalog } from "../i18n/translate.js";
 
 /*
@@ -77,8 +77,8 @@ export function resultLeadOf(line: string, rtl = false): { amount: string; rest:
  * "Updated after your dig" is said only when the answer's current version says its dig was the owner's own (`dug_by`): a visitor's dig of a
  * public debate, or a version that does not say whose it was, is never called the reader's.
  */
-export function updatedByOwnersDig(version: unknown): boolean {
-  return typeof version === "object" && version !== null && (version as { dug_by?: unknown }).dug_by === "OWNER";
+export function updatedByOwnersDig(version: Pick<MainAnswerVersion, "dug_by"> | null | undefined): boolean {
+  return version?.dug_by === "OWNER";
 }
 
 /** A web address, else null: nothing but http and https is ever drawn as a link. */

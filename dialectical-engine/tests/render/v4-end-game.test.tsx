@@ -197,8 +197,8 @@ describe("(a) a debate whose answer is the thing asked for", () => {
     // The page says whose dig it was only where the version does (`dug_by`): the owner's own.
     const dugBy = (who: "OWNER" | "VISITOR" | undefined, id: string) => {
       const answer = answerOf("DUG", id);
-      const current = { ...answer.main_answer!.current!, ...(who === undefined ? {} : { dug_by: who }) };
-      return { ...answer, main_answer: { ...answer.main_answer!, current } } as typeof answer;
+      const { dug_by: _seeded, ...version } = answer.main_answer!.current!;
+      return { ...answer, main_answer: { ...answer.main_answer!, current: { ...version, ...(who === undefined ? {} : { dug_by: who }) } } };
     };
     for (const who of ["VISITOR", undefined] as const) {
       const other = crypto.randomUUID();
@@ -208,7 +208,9 @@ describe("(a) a debate whose answer is the thing asked for", () => {
       expect(flat(card()), String(who)).not.toContain("Updated after your dig");
       await unmountMap();
     }
-    harness.answer = dugBy("OWNER", runId);
+    // The mock's own scene is the owner's dig.
+    harness.answer = answerOf("DUG", runId);
+    expect(harness.answer).toEqual(dugBy("OWNER", runId));
     await mountMap(1600, runId);
     expect(flat(card())).toContain("Updated after your dig");
     const dug = scene("DUG").dug!.path_id;

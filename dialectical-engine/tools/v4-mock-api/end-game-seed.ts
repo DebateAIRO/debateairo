@@ -226,7 +226,7 @@ export function endGameAnswerPart(scene: EndGameScene, web?: AnswerWeb) {
   const texts = endGamePlainTexts(scene.endGame);
   const rewritten = dug === null ? null : { line: dug.line, summary: dug.summary, fate: "PARTLY_HELD" as const };
   const version = dug === null ? null : { version: 1, updated_at: dug.rewrittenAt, trigger: "PATH_REWRITE" as const, position_ref: dug.path_id,
-    segments: texts.map((text) => ({ text })), moved: dug.moved };
+    segments: texts.map((text) => ({ text })), moved: dug.moved, dug_by: "OWNER" as const };
   return {
     branches,
     ...(web === undefined ? {} : { web: webOfPaths(branches, web) }),

@@ -192,9 +192,9 @@ describe("resultLeadOf in a right-to-left block: the leading number may be a ran
 
 describe("updatedByOwnersDig: whether \"Updated after your dig\" is said", () => {
   it("only when the version says its dig was the owner's own; a visitor's, or a version that does not say, never", () => {
-    expect(updatedByOwnersDig({ version: 2, dug_by: "OWNER" })).toBe(true);
-    expect(updatedByOwnersDig({ version: 2, dug_by: "VISITOR" })).toBe(false);
-    expect(updatedByOwnersDig({ version: 2 })).toBe(false);
+    expect(updatedByOwnersDig({ dug_by: "OWNER" })).toBe(true);
+    expect(updatedByOwnersDig({ dug_by: "VISITOR" })).toBe(false);
+    expect(updatedByOwnersDig({})).toBe(false);
     expect(updatedByOwnersDig(null)).toBe(false);
     expect(updatedByOwnersDig(undefined)).toBe(false);
   });

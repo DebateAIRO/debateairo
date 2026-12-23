@@ -145,7 +145,7 @@ When the person asked to be given a thing (a recipe, a plan), that thing is the 
 | `b5000000-0000-4000-8000-000000000011` | **A recipe** of 31 lines and headings: the first 15, then "Show all"; butter still open ("or 200 g"), yeast still open, salt and vanilla not argued, each amount with a `*`; every kind of open point; two things set aside, one not read in full; "Builds on:" two pages. | paid |
 | `b5000000-0000-4000-8000-000000000012` | **A health plan asked on Free**: the warning first, then "Written from the AIs' own knowledge…"; short, so nothing is folded. | Free |
 | `b5000000-0000-4000-8000-000000000013` | **A recipe in Hebrew**, right to left, folded, with its marks in the site's language. | paid |
-| `b5000000-0000-4000-8000-000000000014` | **A plan after a dig**: what the dig moved and the earlier answer under it ("Updated after your dig" shows once the answer says whose dig it was, `dug_by`), and a dug path that keeps "Decides:" and no longer says what it settled. | paid |
+| `b5000000-0000-4000-8000-000000000014` | **A plan after a dig**: what the dig moved and the earlier answer under it ("Updated after your dig": the answer says that the dig was the owner's own, `dug_by`), and a dug path that keeps "Decides:" and no longer says what it settled. | paid |
 | `b5000000-0000-4000-8000-000000000016` | **A debate whose answer could not be written**: the usual sentence, "Continue where it stopped", and its two paths under them. | paid |
 
 A new question whose answers at Start ask for a thing (the clarifying scene `#thing`) says "Writing what you asked for" once its paths are done, then "Other AIs are checking it", and gives a short made-up plan as its answer.
