@@ -4,7 +4,8 @@ import type { DigView, V4Map, V4Path, V4Point } from "./types.js";
 /*
  * Whether only the writer's own company stands behind what a dig found, decided here for every place that says a dig's result (the path's
  * card and panel, the dig's own card and panel, "What your digs did"). It follows the dig, not only the debate: a debate of several
- * companies can have a dig one company's AIs wrote. Nothing is said to be settled, confirmed or holding on such a dig.
+ * companies can have a dig one company's AIs wrote. Nothing is said to be confirmed or holding on such a dig; its own result word ("Settled")
+ * stands, for it speaks of the point the dig looked into.
  */
 
 type FinishedRewrite = Extract<PathRewrite, { state: "READY" | "READY_WITH_RESERVATION" }>;
@@ -13,11 +14,11 @@ function isFinished(rewrite: PathRewrite): rewrite is FinishedRewrite {
 }
 
 /**
- * The server's own word that the dig behind this entry (a rewrite, a path the public page added) ran on one company's AIs. A read that does
- * not carry it says nothing either way: the page then goes by what it has read of the dig itself.
+ * The server's own word that the dig behind a rewrite ran on one company's AIs. A read that does not carry it says nothing either way: the
+ * page then goes by what it has read of the dig itself.
  */
-export function saysOneCompany(entry: object): boolean {
-  return (entry as Readonly<{ one_company?: unknown }>).one_company === true;
+function saysOneCompany(rewrite: object): boolean {
+  return (rewrite as Readonly<{ one_company?: unknown }>).one_company === true;
 }
 
 /**
@@ -60,13 +61,13 @@ export function isSameCompanyDig(dig: DigRead): boolean {
   return dig.oneCompany === true || saysOneCompany(dig.rewrite ?? {}) || digPointsHeld(dig) === "SAME_COMPANY";
 }
 
-/** What a read dig says of its companies: its run, the places it was dug from, and `isSameCompanyDig`. Plain values, so a page can compare them. */
-export type DigCompanies = Readonly<{ run: string; places: readonly string[]; sameCompany: boolean }>;
+/** What a read dig says of its companies: its run, and `isSameCompanyDig`. Plain values, so a page can compare them. */
+export type DigCompanies = Readonly<{ run: string; sameCompany: boolean }>;
 
 /** The digs of a map whose own read came back, each with what it says of its companies; one not read yet is left out. */
 export function digCompaniesOf(digs: readonly DigView[]): readonly DigCompanies[] {
   return digs.filter((dig) => dig.state === "DONE" && (isSameCompanyDig(dig) || digPointsHeld(dig) !== null))
-    .map((dig) => ({ run: dig.link.childRunId, places: dig.link.openQuestionIds, sameCompany: isSameCompanyDig(dig) }));
+    .map((dig) => ({ run: dig.link.childRunId, sameCompany: isSameCompanyDig(dig) }));
 }
 
 /**
@@ -92,26 +93,15 @@ export function answerHoldsWithheld(map: Readonly<{ oneCompany?: boolean | undef
   return map.oneCompany === true || map.answerOneCompany === true;
 }
 
-/**
- * The map with what its digs, once read, say of their companies: on each path they rewrote, and on a path the public page added from a card
- * they dug (its result names no dig, so any such dig there counts, and the server's word on it stays whatever they say). The same map when
- * they add nothing to it.
- */
+/** The map with what its digs, once read, say of their companies, on each path they rewrote. The same map when they add nothing to it. */
 export function withDigCompanies(map: V4Map, read: readonly DigCompanies[]): V4Map {
   let changed = false;
   const paths = map.paths.map((path): V4Path => {
     const digs = sameCompanyDigsOf(path.rewrites?.history, path.points, read);
-    const { added, result } = path;
-    const newest = (path.rewrites?.history ?? []).filter(isFinished).at(-1);
-    const same = newest !== undefined ? digs.includes(newest.dig_run_id) || restsOnSameCompanyOnly(newest)
-      : added !== undefined && (result?.sameCompany === true
-        || read.some((dig) => dig.sameCompany && (dig.places.includes(added.place) || dig.places.includes(`path:${path.id}`))));
-    if (digs.join() === (path.sameCompanyDigs ?? []).join() && (result === undefined || same === (result.sameCompany === true))) return path;
+    if (digs.join() === (path.sameCompanyDigs ?? []).join()) return path;
     changed = true;
-    const { sameCompanyDigs: _digs, result: _result, ...rest } = path;
-    const { sameCompany: _same, ...bare } = result ?? {};
-    return { ...rest, ...(digs.length === 0 ? {} : { sameCompanyDigs: digs }),
-      ...(result === undefined ? {} : { result: { ...(bare as typeof result), ...(same ? { sameCompany: true as const } : {}) } }) };
+    const { sameCompanyDigs: _digs, ...rest } = path;
+    return digs.length === 0 ? rest : { ...rest, sameCompanyDigs: digs };
   });
   return changed ? { ...map, paths } : map;
 }

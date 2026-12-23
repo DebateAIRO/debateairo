@@ -29,7 +29,7 @@ import { useDigSeeds, V4DigSeedLeaves } from "./V4DigSeed";
 import { V4RewriteCardNote } from "./V4PathRewrite";
 import { DigResultWord } from "./V4DigGaveBack";
 import { SAME_COMPANY_MEANING_KEY } from "@/lib/v4/oneCompany";
-import { digViewResult, resultWordWithheld } from "@/lib/v4/digResult";
+import { digViewResult } from "@/lib/v4/digResult";
 import { V4TrustBar } from "./V4TrustBar";
 import { PathLineFoldHost, usePathLineFold } from "./V4PathLineFold";
 import { CardGo, I, State, Tile, cx } from "@/components/ui/kit";
@@ -751,7 +751,7 @@ export function V4PathCard(props: Readonly<{
             <span className="mp-cFoot">
               <span className={compact ? "mp-cWords m4OutMeta" : "mp-cWords m4MapPathMeta"}>
                 {compact && marks.tag !== null ? <ResultTag result={marks.tag} catalog={catalog} /> : null}
-                {path.result === undefined ? null : <DigResultWord view={path.result} catalog={catalog} oneCompany={path.oneCompany === true} />}
+                {path.result === undefined ? null : <DigResultWord view={path.result} catalog={catalog} />}
                 <TrustWordTag path={path} catalog={catalog} />
                 {marks.seal ? <HoldsSeal catalog={catalog} /> : null}
                 {digs === null ? null : <V4RewriteCardNote path={path} catalog={catalog} locale={props.locale} digs={digs} answerOneCompany={props.answerOneCompany === true} />}
@@ -967,7 +967,6 @@ export function DigCardWords(props: Readonly<{ dig: DigView; catalog: MessageCat
   const outcome = dig.state === "DONE" && !rewriting ? saidOutcome(digOutcome(dig, oneCompany), { oneCompany, answerOneCompany: props.map?.answerOneCompany }) : null;
   // What the dig gave back, when it kept its result: its word stands where the older outcome line would.
   const gave = rewriting ? null : digViewResult(dig, props.map, props.digs ?? [dig]);
-  const result = gave !== null && resultWordWithheld(gave, oneCompany) ? null : gave;
   const ground = digGround(dig);
   const paused = pauseOfDig(dig) !== null;
   const kind = dig.state === "FAILED" ? "bad" : paused || dig.state === "WAITING" ? "wait" : ground === "LOOKING" ? "run" : "done";
@@ -977,7 +976,7 @@ export function DigCardWords(props: Readonly<{ dig: DigView; catalog: MessageCat
     <>
       <span className="sm mut">{label}</span>
       <TitleText className="mp-digT m4MapDigTitle" title={digTitle(dig, catalog, 70, props.map)} catalog={catalog} />
-      {result !== null ? <span className="row g8 m4MapNote"><DigResultWord view={result} catalog={catalog} oneCompany={oneCompany} /></span> : hasTag(outcome)
+      {gave !== null ? <span className="row g8 m4MapNote"><DigResultWord view={gave} catalog={catalog} /></span> : hasTag(outcome)
         ? <span className="row g8 m4MapNote"><span className="tag">{said}</span></span>
         : <span className="m4MapNote"><State kind={kind} className={cx("state", kind, pulse && "m4MapPulse", paused && "m4PauseDot")}>{said}</State></span>}
       {dig.state === "DONE" && dig.headline !== null && dig.headline.trim().length > 0
@@ -1480,7 +1479,7 @@ export function V4MapTree(props: MapPiecesProps) {
                           <V4TrustBar counts={path.counts} unchecked={path.unchecked} sameCompanyAgreed={path.sameCompanyAgreed} catalog={catalog} {...(path.oneCompany === true ? { oneCompany: true } : {})} />
                           <span className="mp-cFoot">
                             <span className="mp-cWords m4MapPathMeta">
-                              {path.result === undefined ? null : <DigResultWord view={path.result} catalog={catalog} oneCompany={path.oneCompany === true} />}
+                              {path.result === undefined ? null : <DigResultWord view={path.result} catalog={catalog} />}
                               <TrustWordTag path={path} catalog={catalog} />
                               {marks.seal ? <HoldsSeal catalog={catalog} /> : null}
                               <V4RewriteCardNote path={path} catalog={catalog} locale={props.locale ?? "en"} digs={digs} answerOneCompany={map.answerOneCompany === true} />

@@ -1218,7 +1218,7 @@ function PathBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolve
       )}
       {/* A path no dig of this debate rewrote but whose dig gave back a result (one its public page added): what that dig gave back. */}
       {run || path.result === undefined || pathRewriteState(path) !== null || path.rewrites?.changedBelow === true ? null
-        : <V4DigGaveBack view={path.result} catalog={panel.catalog} oneCompany={path.oneCompany === true} />}
+        : <V4DigGaveBack view={path.result} catalog={panel.catalog} />}
       {skip && !run ? <SkipToDig targetId={digId} catalog={panel.catalog} /> : null}
       {run ? null : path.web !== undefined
         ? <V4SearchNote search={path.web.search} catalog={panel.catalog} />
@@ -1560,7 +1560,7 @@ function DigBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolved
     <>
       {boxed ? (
         <>
-          {gave === null ? <V4DigResult dig={dig} path={props.resolved.home.path} catalog={panel.catalog} oneCompany={oneCompany} /> : <V4DigGaveBack view={gave} catalog={panel.catalog} oneCompany={oneCompany} />}
+          {gave === null ? <V4DigResult dig={dig} path={props.resolved.home.path} catalog={panel.catalog} oneCompany={oneCompany} /> : <V4DigGaveBack view={gave} catalog={panel.catalog} />}
           {/* Migration 0260: a rewrite served with no check, its checker never asked; our own words, so not marked as AI text. */}
           {finished?.not_checked === true ? <p className="sm t2 m4PanelHint" data-rewrite-not-checked="">{t(panel.catalog, "v4.answer.notChecked")}</p> : null}
           {moved === null ? null : (

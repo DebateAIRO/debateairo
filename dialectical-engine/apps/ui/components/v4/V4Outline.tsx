@@ -354,7 +354,7 @@ export function V4Outline(props: MapPiecesProps) {
                         <span className="mp-cFoot">
                           <span className="mp-cWords m4OutMeta">
                             {marks.tag !== null ? <ResultTag result={marks.tag} catalog={catalog} /> : null}
-                            {path.result === undefined ? null : <DigResultWord view={path.result} catalog={catalog} oneCompany={path.oneCompany === true} />}
+                            {path.result === undefined ? null : <DigResultWord view={path.result} catalog={catalog} />}
                             <TrustWordTag path={path} catalog={catalog} />
                             {marks.seal ? <HoldsSeal catalog={catalog} /> : null}
                             {selected ? <span className="sm b m4OutHere">{t(catalog, "v4.outline.here")}</span> : null}

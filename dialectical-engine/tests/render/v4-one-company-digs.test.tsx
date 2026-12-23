@@ -6,9 +6,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AnswerSchema, InvestigationReportsSchema, type Answer, type AnswerStory, type PathRewrite, type PublicDebate } from "@debateai/contract";
 
 /*
- * What a finished dig may say in a debate one company wrote. Nothing calls the answer or a path confirmed, holding or settled there, also
- * when another company agreed with a point of the dig: the page says that the dig did not change the path. In a debate of several companies
- * every word is as before. And the report's sentence on who checked the points follows the points. Made-up texts.
+ * What a finished dig may say in a debate one company wrote. Nothing calls the answer or a path confirmed or holding there, also when
+ * another company agreed with a point of the dig: the page says that the dig did not change the path. The dig's own result word ("Settled")
+ * stands, whoever checked its points. In a debate of several companies every word is as before. And the report's sentence on who checked the points follows the points. Made-up texts.
  */
 
 const card = vi.hoisted(() => ({ answer: null as unknown }));
@@ -20,7 +20,7 @@ vi.mock("@/lib/api", async (original) => ({
 
 import v4 from "../../apps/ui/messages/en/v4.json" with { type: "json" };
 import { V4ChangesBar } from "../../apps/ui/components/v4/V4ChangesBar.js";
-import { DigResultWord, V4DigGaveBack } from "../../apps/ui/components/v4/V4DigGaveBack.js";
+import { DigResultWord } from "../../apps/ui/components/v4/V4DigGaveBack.js";
 import { DigCardWords, digNote } from "../../apps/ui/components/v4/V4MapTree.js";
 import { V4PathRewrite, V4RewriteCardNote } from "../../apps/ui/components/v4/V4PathRewrite.js";
 import { PublicDigCard, PublicOneCompanyContext } from "../../apps/ui/components/v4/V4PublicDig.js";
@@ -40,8 +40,8 @@ import { DIG_RUNS, PATH_REWRITES } from "../../tools/v4-mock-api/rewrite-seed.js
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const CATALOG = v4 as Record<string, string>;
 const UNCHANGED = "The dig didn't change this path.";
-/** Any word that would call the answer or a path sure. */
-const SURE_OF_IT = /Confirmed|[Hh]olds|Settled(?! this)|How sure: (?:Mostly )?[Ss]ure/u;
+/** Any word that would call the answer or a path sure; a dig's own "Settled" is not one. */
+const SURE_OF_IT = /Confirmed|[Hh]olds|How sure: (?:Mostly )?[Ss]ure/u;
 const flat = (node: Element | null | undefined): string => (node?.textContent ?? "").replace(/\s+/gu, " ").trim();
 const html = (element: React.ReactElement): HTMLElement => {
   const host = document.createElement("div");
@@ -117,43 +117,40 @@ describe("a dig that changed nothing, on its path's panel and cards", () => {
 });
 
 describe("the result word of a dig that kept it", () => {
-  it("one company wrote the debate: \"Settled\" and \"Settled by reasoning\" are withheld on every place, whoever checked the points", () => {
-    for (const basis of ["SOURCES", "REASONING"]) for (const who of ["SAME", "BOTH"] as const) {
-      const said = told(true, who, { result: "SETTLED", basis, settled: "A made-up thing." });
-      expect(said.pathCard).toBe(UNCHANGED);
-      expect(said.digCard).toContain(UNCHANGED);
-      expect(said.panel).toContain(UNCHANGED);
-      // What the dig says of its own finding stays, under its own heading.
-      expect(said.panel).toContain("A made-up thing.");
-      for (const words of Object.values(said)) expect(words.replace(CATALOG["v4.digResult.settled"]!, "")).not.toMatch(SURE_OF_IT);
+  it("\"Settled\" and \"Settled by reasoning\" stand in a debate one company wrote, whoever checked the points; nothing else there calls the path sure", () => {
+    for (const [basis, word] of [["SOURCES", "Settled"], ["REASONING", "Settled by reasoning"]] as const) for (const who of ["SAME", "BOTH", "OTHER"] as const) {
+      const over = { result: "SETTLED", basis, settled: "A made-up thing." };
+      const said = told(true, who, over);
+      expect(said.digCard).toContain(word);
+      expect(said.panel).toContain(word);
+      expect(said.panel).toContain("What this dig settledA made-up thing.");
+      // The word stands on the path's card itself, so its note says nothing beside it.
+      expect(said.pathCard).toBe("");
+      expect(flat(html(<DigResultWord view={newestRewriteResult([rewriteOf(over)])!} catalog={CATALOG} />))).toBe(word);
+      for (const words of Object.values(said)) {
+        expect(words).not.toMatch(SURE_OF_IT);
+        expect(words).not.toContain(UNCHANGED);
+      }
     }
   });
 
-  it("one company, and the dig did change the path: its word is withheld and nothing says that the path stayed as it was", () => {
+  it("a dig that changed the path: its word and that the path was rewritten", () => {
     const said = told(true, "SAME", { result: "SETTLED", basis: "SOURCES", settled: "A made-up thing.", changed: true });
-    for (const words of Object.values(said)) {
-      expect(words).not.toContain(UNCHANGED);
-      expect(words).not.toContain("Settled");
-    }
+    expect(said.panel).toContain("Settled");
     expect(said.pathCard).toContain("Rewritten after a dig");
   });
 
-  it("one company: \"Narrowed\" and \"Nothing moved\" stand; several companies: every word as before", () => {
-    const view = (result: "SETTLED" | "NARROWED" | "UNMOVED", basis: "SOURCES" | "REASONING" = "SOURCES") => ({ result, basis, settled: null, stillOpen: null });
-    const word = (oneCompany: boolean, ...of: Parameters<typeof view>) => flat(html(<DigResultWord view={view(...of)} catalog={CATALOG} oneCompany={oneCompany} />));
-    expect([word(true, "SETTLED"), word(true, "SETTLED", "REASONING"), word(true, "NARROWED"), word(true, "UNMOVED")]).toEqual(["", "", "Narrowed", "Nothing moved"]);
-    expect([word(false, "SETTLED"), word(false, "SETTLED", "REASONING"), word(false, "NARROWED"), word(false, "UNMOVED")])
-      .toEqual(["Settled", "Settled by reasoning", "Narrowed", "Nothing moved"]);
-    expect(flat(html(<V4DigGaveBack view={view("SETTLED")} catalog={CATALOG} oneCompany={false} />))).toContain("Settled");
-    expect(told(false, "OTHER", { result: "SETTLED", basis: "SOURCES", settled: "A made-up thing." }).digCard).toContain("Settled");
+  it("a dig that settled something is never told as nothing new, also when none of its points came out sure", () => {
+    const argued = (over: object): DigView => digOf([{ ...dig1("d1", "OTHER"), trust: "STILL_ARGUED", basis: "DISPUTED" } as V4Point], rewriteOf(over));
+    expect(digNote(argued({ result: "SETTLED", basis: "SOURCES" }), CATALOG, "en", true)).toBe(UNCHANGED);
+    expect(digNote(argued({ result: "UNMOVED", basis: "SOURCES" }), CATALOG, "en", true)).toBe(CATALOG["v4.result.card.NOTHING_NEW"]);
   });
 
-  it("the public page's word for such a path: none; several companies: the result", () => {
+  it("the public page's word for such a path is the dig's result; without one, \"Held up\" is withheld", () => {
     const settled = rewriteOf({ result: "SETTLED", basis: "SOURCES", settled: "A made-up thing." });
     const view = { additions: [{}], fate: "HELD_UP" } as never;
-    expect(pathSureOf(pathOf(false, settled), view)?.kind).toBe("result");
-    expect(pathSureOf(pathOf(true, settled), view)).toBeNull();
-    // A rewrite with no result word: "Held up" is withheld too, the words that claim nothing sure stand.
+    for (const one of [true, false]) expect(pathSureOf(pathOf(one, settled), view)?.kind).toBe("result");
+    // The words that claim nothing sure stand.
     expect(pathSureOf(pathOf(true, rewriteOf()), view)).toBeNull();
     expect(pathSureOf(pathOf(false, rewriteOf()), view)).toEqual({ kind: "fate", fate: "HELD_UP" });
     for (const fate of ["PARTLY_HELD", "FELL"]) expect(pathSureOf(pathOf(true, rewriteOf()), { additions: [{}], fate } as never)).toEqual({ kind: "fate", fate });

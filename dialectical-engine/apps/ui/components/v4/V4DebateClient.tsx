@@ -1116,7 +1116,7 @@ function V4Debate({
     }),
     [links, statuses, servedMap]
   );
-  // What each read dig says of its companies, on the map: a dig one company's AIs wrote never makes this page call its path settled or
+  // What each read dig says of its companies, on the map: a dig one company's AIs wrote never makes this page call its path
   // confirmed, whoever wrote the debate. As text, so the map is a new one only when that changes, not at every read of a dig.
   const digCompanies = JSON.stringify(digCompaniesOf(digs));
   const map = useMemo<V4Map | null>(

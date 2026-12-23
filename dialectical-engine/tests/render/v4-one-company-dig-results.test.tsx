@@ -8,8 +8,9 @@ import { CATALOG, click, harness, mountMap, page, resetHarness, seededAnswer, un
 
 /*
  * What a dig one company's AIs wrote may say in a debate of several companies. The words follow the dig, not only the debate: nothing calls
- * its path settled, confirmed or holding, on the path's card and panel, the dig's own card and panel, "What your digs did", the owner's
- * notes on the public page and the public page itself, and they never contradict each other. Once such a dig rewrote the main answer that
+ * its path confirmed or holding, on the path's card and panel, the dig's own card and panel, "What your digs did", the owner's
+ * notes on the public page and the public page itself, and they never contradict each other. The dig's own result word
+ * ("Settled") stands: it speaks of the point the dig looked into. Once such a dig rewrote the main answer that
  * stands, no line says that the answer holds, whichever dig it is about. Every other dig says what it said. Made-up texts.
  */
 
@@ -41,7 +42,6 @@ import { DigCardWords, digNote } from "../../apps/ui/components/v4/V4MapTree.js"
 import { V4PathRewrite, V4RewriteCardNote } from "../../apps/ui/components/v4/V4PathRewrite.js";
 import { PublicDigCard, PublicOneCompanyContext } from "../../apps/ui/components/v4/V4PublicDig.js";
 import { PathHowSure } from "../../apps/ui/components/v4/V4PublicPanel.js";
-import { digViewResult } from "../../apps/ui/lib/v4/digResult.js";
 import { buildV4Map } from "../../apps/ui/lib/v4/mapModel.js";
 import { digOutcome, openLeftCount } from "../../apps/ui/lib/v4/mapLooks.js";
 import { publicMapOf } from "../../apps/ui/lib/v4/publicMap.js";
@@ -54,8 +54,8 @@ import { publicReadsDebate } from "../support/publicPageReadsFixture.js";
 
 const UNCHANGED = "The dig didn't change this path.";
 const HOLDS = "Confirmed: the answer holds";
-/** Any word that would call the answer or a path sure (the heading "What this dig settled" aside). */
-const SURE_OF_IT = /Confirmed|[Hh]olds|Settled(?! this)|Held up/u;
+/** Any word that would call the answer or a path sure; a dig's own "Settled" is not one. */
+const SURE_OF_IT = /Confirmed|[Hh]olds|Held up/u;
 const flat = (node: Element | null | undefined): string => (node?.textContent ?? "").replace(/\s+/gu, " ").trim();
 const html = (element: ReactElement): HTMLElement => {
   const host = document.createElement("div");
@@ -117,13 +117,12 @@ describe("the owner's page of a debate of several companies, drawn whole", () =>
   }
 
   for (const who of ["SAME", "OTHER"] as const) {
-    it(`a dig of one company that says "Settled", its points checked by ${who}: every place says the dig did not change the path`, async () => {
+    it(`a dig of one company that says "Settled", its points checked by ${who}: its word stands, and no place calls the path confirmed`, async () => {
       const said = await told({ digOne: true, who, over: SETTLED });
       expect(said.win).toBe("");
-      for (const place of ["strip", "pathCard", "digCard", "pathPanel", "digPanel"] as const) {
-        expect(said[place], place).toContain(UNCHANGED);
-        expect(said[place], place).not.toMatch(SURE_OF_IT);
-      }
+      expect(said.strip).toContain(UNCHANGED);
+      for (const place of ["pathCard", "digCard", "pathPanel", "digPanel"] as const) expect(said[place], place).toMatch(/Settled(?! this)/u);
+      for (const [place, words] of Object.entries(said)) expect(words, place).not.toMatch(SURE_OF_IT);
       expect(said.pathPanel).toContain("A made-up thing.");
     });
 
@@ -150,7 +149,7 @@ describe("the owner's page of a debate of several companies, drawn whole", () =>
 
   it("the indented list (a tablet's, and the phone's map) says the same as the tree", async () => {
     const said = await told({ digOne: true, who: "SAME", over: SETTLED, width: 800 });
-    expect(said.pathCard).toContain(UNCHANGED);
+    expect(said.pathCard).toContain("Settled");
     expect(said.pathCard).not.toMatch(SURE_OF_IT);
   });
 
@@ -208,8 +207,7 @@ describe("before the page has read the dig, or when it cannot", () => {
     expect(own).not.toBe("");
     const resting = [{ node_id: own, word: "SURE" }, { node_id: "d1", ...GREY }];
     const settled = mapOf(SETTLED, resting);
-    expect(pathIn(settled).result?.sameCompany).toBe(true);
-    expect(cardOf(settled)).toBe(UNCHANGED);
+    expect(pathIn(settled).sameCompanyDigs).toEqual([DIG]);
     expect(pathResults(settled).map((one) => one.result)).toEqual(["UNCHANGED"]);
     const plain = mapOf({}, resting);
     expect(cardOf(plain)).toBe(UNCHANGED);
@@ -221,7 +219,7 @@ describe("before the page has read the dig, or when it cannot", () => {
 
   it("a point of the dig another company agreed with: as before", () => {
     const resting = [{ node_id: own, word: "SURE" }, { node_id: "d1", ...GREY }, { node_id: "d2", word: "SURE" }];
-    expect(pathIn(mapOf(SETTLED, resting)).result?.sameCompany).toBeUndefined();
+    expect(pathIn(mapOf(SETTLED, resting)).sameCompanyDigs).toBeUndefined();
     expect(cardOf(mapOf({}, resting))).toBe(HOLDS);
     expect(newsHeadlineOf(mapOf({}, resting), [{ id: `dig:${DIG}`, kind: "CHANGED", before: "REWRITING", now: "NO_CHANGE" }]).kind).toBe("HOLDS");
   });
@@ -229,12 +227,11 @@ describe("before the page has read the dig, or when it cannot", () => {
   it("once read, the dig says it, whatever its rewrite rests on; a map its digs add nothing to stays the same map", () => {
     const grey = mapOf(SETTLED, [{ node_id: own, word: "SURE" }, { node_id: "d1", ...GREY }]);
     const read = withDigCompanies(grey, digCompaniesOf([digOf(null, { points: [point("d1", "SAME"), point("d2", "OTHER")] })]));
-    expect(pathIn(read).result?.sameCompany).toBeUndefined();
     expect(pathIn(read).sameCompanyDigs).toBeUndefined();
     const sure = mapOf(SETTLED, [{ node_id: "d2", word: "SURE" }]);
     expect(withDigCompanies(sure, digCompaniesOf([digOf(null, { points: [point("d2", "OTHER")] })]))).toBe(sure);
     expect(withDigCompanies(sure, digCompaniesOf([digOf(null, { state: "RUNNING", oneCompany: true })]))).toBe(sure);
-    expect(pathIn(withDigCompanies(sure, digCompaniesOf([digOf(null, { oneCompany: true })]))).result?.sameCompany).toBe(true);
+    expect(pathIn(withDigCompanies(sure, digCompaniesOf([digOf(null, { oneCompany: true })]))).sameCompanyDigs).toEqual([DIG]);
   });
 });
 
@@ -250,26 +247,24 @@ describe("the server's word that one company wrote the dig behind a rewrite", ()
     for (const over of [{}, SETTLED]) {
       const map = mapOf(deeper({ ...over, one_company: true }));
       for (const seen of [map, withDigCompanies(map, digCompaniesOf([several]))]) {
-        expect(cardOf(seen, [several])).toBe(UNCHANGED);
+        // With a result word, the card says that word itself.
+        if (over !== SETTLED) expect(cardOf(seen, [several])).toBe(UNCHANGED);
         expect(pathIn(seen).sameCompanyDigs).toEqual([DIG]);
         expect(pathResults(seen).map((one) => one.result)).toEqual(["UNCHANGED"]);
       }
-      expect(pathIn(map).result?.sameCompany).toBe(over === SETTLED ? true : undefined);
     }
   });
 
   it("without it, the same rewrite is told as before", () => {
     expect(pathResults(mapOf(deeper())).map((one) => one.result)).toEqual(["CONFIRMED"]);
     expect(cardOf(mapOf(deeper()), [several])).toBe(HOLDS);
-    expect(pathIn(mapOf(deeper(SETTLED))).result).toEqual({ result: "SETTLED", basis: "SOURCES", settled: "A made-up thing.", stillOpen: null, unchanged: true });
+    expect(pathIn(mapOf(deeper(SETTLED))).result).toEqual({ result: "SETTLED", basis: "SOURCES", settled: "A made-up thing.", stillOpen: null });
   });
 
   it("the dig's own card says it too, and its open question still counts as looked into", () => {
     const own = (over: object) => digOf(rewriteOf({ ...SETTLED, ...over }), { points: [point("d1", "OTHER")] });
     expect(digOutcome(own({}))).toBe("CONFIRMED");
     expect(digOutcome(own({ one_company: true }))).toBe("UNCHANGED");
-    expect(digViewResult(own({}))?.sameCompany).toBeUndefined();
-    expect(digViewResult(own({ one_company: true }))?.sameCompany).toBe(true);
     expect(digCompaniesOf([digOf(rewriteOf({ one_company: true }), { points: undefined, counts: null })]).map((dig) => dig.sameCompany)).toEqual([true]);
     const map = buildV4Map({ runId: "r", answer: seededAnswer("r"), story: harness.story });
     const at = (over: object): number => openLeftCount(map, [{ ...own(over), link: { ...own(over).link, openQuestionIds: [map.open[0]!.id] } }]);
@@ -280,29 +275,7 @@ describe("the server's word that one company wrote the dig behind a rewrite", ()
     const first = rewriteOf({ ...SETTLED, one_company: true, rewrite_id: "rw-0", dig_run_id: "d4" });
     const path = pathIn(buildV4Map({ runId: "r", story: harness.story, answer: answerOf("r", [first, rewriteOf(SETTLED)]) }));
     expect(path.sameCompanyDigs).toEqual(["d4"]);
-    expect(path.result?.sameCompany).toBeUndefined();
-  });
-});
-
-describe("a path dug twice: each dig's word follows its own dig", () => {
-  const first = rewriteOf({ ...SETTLED, rewrite_id: "rw-0", dig_run_id: "d4", rewritten_at: "2026-10-29T12:33:00.000Z" });
-  const earlier = (one: readonly string[]): string => {
-    const map = withDigCompanies(buildV4Map({ runId: "r", answer: answerOf("r", [first, rewriteOf({ result: "NARROWED", basis: "SOURCES" })]), story: harness.story }),
-      one.map((run) => ({ run, places: [], sameCompany: true })));
-    const host = document.createElement("div");
-    document.body.append(host);
-    const root = createRoot(host);
-    act(() => root.render(<V4PathRewrite path={pathIn(map)} digs={[]} linkLevel={null} catalog={CATALOG} locale="en" />));
-    act(() => host.querySelector<HTMLButtonElement>(".m4RewriteEarlier button")!.click());
-    const said = flat(host.querySelector("[data-earlier-dig-results]"));
-    act(() => root.unmount());
-    host.remove();
-    return said;
-  };
-  it("the earlier dig's word is withheld when one company wrote that dig, and stands when it wrote only the newer one", () => {
-    expect(earlier(["d4"])).toContain(UNCHANGED);
-    expect(earlier(["d4"])).not.toMatch(SURE_OF_IT);
-    expect(earlier([DIG])).toContain("Settled");
+    expect(pathResults(buildV4Map({ runId: "r", story: harness.story, answer: answerOf("r", [first, rewriteOf(SETTLED)]) })).map((one) => one.result)).toEqual(["CONFIRMED"]);
   });
 });
 
@@ -313,13 +286,12 @@ describe("a dig of a card under the main question", () => {
   };
   const card = (map: V4Map, dig: DigView): string => flat(html(<DigCardWords dig={dig} digs={[dig]} map={map} catalog={CATALOG} readOnly={false} />));
 
-  it("its version of the main answer says one company wrote it, or its own read does: its word is withheld", () => {
-    const dig = digOf(null, { points: [point("d1", "OTHER")] }, ["w"]);
-    expect(card(withCard({}), dig)).toContain("Settled");
-    expect(digViewResult(dig, withCard({ one_company: true }), [dig])?.sameCompany).toBe(true);
-    expect(card(withCard({ one_company: true }), dig)).not.toMatch(SURE_OF_IT);
-    const own = digOf(null, { points: [point("d1", "OTHER")], oneCompany: true }, ["w"]);
-    expect(card(withCard({}), own)).not.toMatch(SURE_OF_IT);
+  it("its own word stands, also when its version of the main answer, or its own read, says that one company wrote it", () => {
+    for (const map of [withCard({}), withCard({ one_company: true })]) for (const over of [{}, { oneCompany: true }]) {
+      const said = card(map, digOf(null, { points: [point("d1", "OTHER")], ...over }, ["w"]));
+      expect(said).toContain("Settled");
+      expect(said).not.toMatch(SURE_OF_IT);
+    }
   });
 
   it("no result word: only that it is done, when one company wrote it or the main answer that stands", () => {
@@ -344,17 +316,6 @@ describe("a dig of a card under the main question", () => {
     expect(openLeftCount(map, [dig])).toBe(openLeftCount(map, []) - 1);
   });
 
-  it("the path the public page added from it carries the dig's fact on the owner's map", () => {
-    const map = buildV4Map({ runId: "r", answer: seededAnswer("r"), story: harness.story, publicChanges: { report_older: false,
-      added_paths: [{ position_ref: "added:w", line: "A made-up added path.", summary: "A made-up summary.", fate: "HELD_UP", added_on: "2026-11-01", added_by: null, ...SETTLED }] } as never });
-    const added = map.paths.find((path) => path.added !== undefined)!;
-    expect(added.result?.sameCompany).toBeUndefined();
-    const read = (over: object, places: readonly string[]) => withDigCompanies(map, digCompaniesOf([digOf(null, over, places)])).paths.find((path) => path.added !== undefined)!;
-    expect(read({ oneCompany: true }, ["w"]).result?.sameCompany).toBe(true);
-    expect(read({ oneCompany: true }, [`path:${added.id}`]).result?.sameCompany).toBe(true);
-    expect(read({ oneCompany: true }, ["o:0"]).result?.sameCompany).toBeUndefined();
-    expect(read({ points: [point("d1", "OTHER")] }, ["w"]).result?.sameCompany).toBeUndefined();
-  });
 });
 
 describe("the public page of a debate of several companies", () => {
@@ -367,9 +328,9 @@ describe("the public page of a debate of several companies", () => {
     return flat(html(<PathHowSure path={{ ...path, trust: null }} view={views.get(path.id)} words catalog={CATALOG} publicCatalog={publicWords as Record<string, string>} />));
   };
 
-  it("a one-company contribution's \"Settled\" and \"Held up\" are not said; the words that claim nothing sure are", () => {
+  it("a one-company contribution's \"Settled\" stands, and its \"Held up\" is not said; the words that claim nothing sure are", () => {
     expect(sure(pageOf({ ...SETTLED }))).toContain("Settled");
-    expect(sure(pageOf({ ...SETTLED, one_company: true }))).toBe("");
+    expect(sure(pageOf({ ...SETTLED, one_company: true }))).toContain("Settled");
     const bare = { result: undefined, basis: undefined, settled: undefined, still_open: undefined };
     expect(sure(pageOf(bare))).toContain("Held up");
     expect(sure(pageOf({ ...bare, one_company: true }))).toBe("");

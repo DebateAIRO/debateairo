@@ -7,7 +7,7 @@ import { contractClient } from "../contractClient.js";
 import { t, type MessageCatalog } from "../i18n/translate.js";
 import { digLanguageOf, digQuestion } from "./askText.js";
 import { publicDigCauseKey, publicDigRefusalCauseOf } from "./digPageChange.js";
-import { digResultViewOf, withSameCompany, type V4DigResultView } from "./digResult.js";
+import { digResultViewOf, type V4DigResultView } from "./digResult.js";
 import { limitLine, limitLineWhileReportWaits, reportWaitLine, type MoneyLine } from "./money.js";
 import { sourceTargets } from "./sourceCodes.js";
 import { openPick, ownViewPick, publicParentOf, suggestionPick } from "./suggestions.js";
@@ -249,7 +249,7 @@ export function publicPathViews(debate: PublicDebate): readonly PublicPathView[]
     const edited = { ...kept, ...(pathEditsOf(edits, "", result !== null) ?? {}) };
     if (Object.keys(edited).length > 0) path.edited = edited;
     else delete path.edited;
-    if (result !== null) path.result = withSameCompany(result, contribution.one_company === true);
+    if (result !== null) path.result = result;
     const whatChangedEdited = contribution.what_changed.flatMap((_, at) => (edits.has(`what_changed/${String(at)}`) ? [at] : []));
     path.additions.unshift({ contributor: contribution.contributor, on: contribution.contributed_on, whatChanged: contribution.what_changed, ...(from === null ? {} : { from }),
       ...(whatChangedEdited.length === 0 ? {} : { whatChangedEdited }), ...(contribution.update_ref === undefined ? {} : { ref: contribution.update_ref }) });

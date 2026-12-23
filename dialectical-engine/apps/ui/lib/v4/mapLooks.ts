@@ -1,6 +1,5 @@
 import { openPointPathOf, type PathRewrite } from "@debateai/contract";
 import { sameItemText } from "./askText.js";
-import { resultWordWithheld, rewriteResultOf } from "./digResult.js";
 import { isFinishedRewrite, uniqueOpenQuestions } from "./mapModel.js";
 import { digPointsHeld, isSameCompanyDig, isSameCompanyRewrite, restingPointsHeld, type PointsHeld } from "./sameCompanyDig.js";
 import {
@@ -115,14 +114,14 @@ function unchangedOutcome(held: PointsHeld, oneCompany: boolean): DigOutcome | n
  * dig-d4 A's rules, with journey-f11's three tags: a rewrite that changed the path's text is "Corrected" when the path's
  * outcome moved with it, else "Added to"; a rewrite that changed nothing is "Confirmed" when at least one point the dig
  * found came out sure, else nothing new was found. UNCHANGED: only the writer's own company agreed with what the dig found, or one company
- * wrote the debate or the dig (`oneCompany`) and the dig would read "Confirmed" (or its own result word, withheld there, says it settled something).
+ * wrote the debate or the dig (`oneCompany`) and the dig would read "Confirmed" (or its own result word says that it settled something).
  * null: the rewrite is not finished, or the page cannot tell.
  */
 export function rewriteOutcome(rewrite: PathRewrite, held: PointsHeld, oneCompany = false): DigOutcome | null {
   if (!isFinishedRewrite(rewrite)) return null;
   if (rewrite.changed) return rewrite.fate_before !== rewrite.text.fate ? "CORRECTED" : "ADDED_TO";
-  const result = rewriteResultOf(rewrite);
-  if (result !== null && resultWordWithheld(result, oneCompany)) return "UNCHANGED";
+  // Its own word says that it settled something: never "nothing new" beside it.
+  if (oneCompany && rewrite.result === "SETTLED") return "UNCHANGED";
   return unchangedOutcome(held ?? restingPointsHeld(rewrite), oneCompany);
 }
 

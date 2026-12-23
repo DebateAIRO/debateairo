@@ -140,7 +140,7 @@ export async function readOwnerPublicNotes(runId: string, debate: PublicDebate, 
   const story = answer.dig !== undefined ? null : await client.readStory(answer);
   // A dig one company's AIs wrote is told as on the owner's own page: its run says so.
   const built = withDigCompanies(buildV4Map({ runId, answer, story, storyGaveUp: true }),
-    runs.filter(({ run }) => run?.one_company === true).map(({ digRunId }) => ({ run: digRunId, places: [], sameCompany: true })));
+    runs.filter(({ run }) => run?.one_company === true).map(({ digRunId }) => ({ run: digRunId, sameCompany: true })));
   const map = debate.one_company === true ? oneCompanyMap(built) : built;
   const now: Record<string, string> = Object.fromEntries(Object.entries(snapshotItems(map, [])).filter(([id]) => id.startsWith("dig:")));
   for (const { digRunId, run } of runs) if (!(`dig:${digRunId}` in now)) now[`dig:${digRunId}`] = runWord(run);

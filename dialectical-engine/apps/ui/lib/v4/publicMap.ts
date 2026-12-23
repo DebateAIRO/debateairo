@@ -1,7 +1,7 @@
 import { PUBLIC_STORY_NOT_CHECKED_BADGE, cutQuoteAtWordEdge, publicAddedPathPlaceOf, publicFellPositions, publicTrustCounts, type PublicDebate, type StoryFate } from "@debateai/contract";
 import { buildPublicDebatePresentation } from "../publicDebatePresentation.js";
 import type { MessageCatalog } from "../i18n/translate.js";
-import { dugCardPlaces, resultWordWithheld, stillOpenItems } from "./digResult.js";
+import { dugCardPlaces, stillOpenItems } from "./digResult.js";
 import { restarMap, withoutDugCards, withStillOpen } from "./mapModel.js";
 import { publicPathViews, type PublicPathView } from "./publicPage.js";
 import { answerOneCompanyMap, countTrust, emptyCounts, mainAnswerOneCompany, oneCompanyMap, pointsOfNodes, pointWasChecked, publicCountsOf } from "./trust.js";
@@ -306,7 +306,7 @@ export function pathSureOf(path: V4Path, view: PublicPathView | undefined): Path
   const word = path.trust ?? null;
   if (word !== null) return { kind: "word", word };
   const oneCompany = path.oneCompany === true;
-  if (path.result !== undefined && !resultWordWithheld(path.result, oneCompany)) return { kind: "result", result: path.result };
+  if (path.result !== undefined) return { kind: "result", result: path.result };
   if (view !== undefined && view.additions.length > 0) return (oneCompany || view.textOneCompany === true) && view.fate === "HELD_UP" ? null : { kind: "fate", fate: view.fate };
   return path.points.some(pointWasChecked) ? { kind: "counts" } : null;
 }

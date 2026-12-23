@@ -16,7 +16,7 @@ import type { DigView, ReadingLevel, RewriteState, TrustWord, V4Map, V4Path, V4P
 import { pointSourceTargets } from "@/lib/v4/sourceCodes";
 import { CitedText } from "./V4CitedText";
 import { V4DigGaveBack } from "./V4DigGaveBack";
-import { earlierRewriteResults, resultWordWithheld, rewriteResultOf } from "@/lib/v4/digResult";
+import { earlierRewriteResults, rewriteResultOf } from "@/lib/v4/digResult";
 import { answerHoldsWithheld } from "@/lib/v4/sameCompanyDig";
 import { V4SourcesFold } from "./V4Sources";
 
@@ -96,7 +96,7 @@ function cardLine(path: V4Path, digs: readonly DigView[], catalog: MessageCatalo
       return t(catalog, "v4.rewrite.state.WRITING");
     case "NO_CHANGE": {
       // A dig that gave back its result word says it on the card already (Settled, Nothing moved…).
-      if (path.result !== undefined && !resultWordWithheld(path.result, path.oneCompany === true)) return null;
+      if (path.result !== undefined) return null;
       const outcome = pathOutcome(path, digs)?.outcome ?? null;
       if (outcome === "CONFIRMED" && !answerHoldsWithheld({ oneCompany: path.oneCompany, answerOneCompany })) return t(catalog, "v4.result.card.CONFIRMED");
       if (outcome === "NOTHING_NEW") return t(catalog, "v4.result.card.NOTHING_NEW");
@@ -324,7 +324,7 @@ export function V4PathRewrite(props: Readonly<{
   const latest = finishedOf(path).at(-1) ?? null;
   const earlier = earlierTexts(path);
   // What earlier digs of this path gave back: each under its own dig's entry in the path's history, never as the path's word now.
-  const earlierResults = earlierRewriteResults(path.rewrites?.history, path);
+  const earlierResults = earlierRewriteResults(path.rewrites?.history);
   const [showEarlier, setShowEarlier] = useState(false);
   const [pointsOpen, setPointsOpen] = useState<boolean | null>(null);
   const below = path.rewrites?.changedBelow === true;
@@ -345,7 +345,7 @@ export function V4PathRewrite(props: Readonly<{
   return (
     <section className={`mp-sec mp-pRewrite m4Rewrite${state === null ? "" : ` m4Rewrite${state}`}`} aria-label={t(catalog, "v4.rewrite.whatChanged")}>
       {result === null ? null : <V4RewriteResult path={path} digs={props.digs} catalog={catalog} />}
-      {gave === null ? null : <V4DigGaveBack view={gave} catalog={catalog} oneCompany={path.oneCompany === true} />}
+      {gave === null ? null : <V4DigGaveBack view={gave} catalog={catalog} />}
       {props.asked === undefined || props.asked === null || latest === null ? null : (
         <p className="sm t2 m4RewriteAsked">{asked.before}{props.asked}{asked.after}</p>
       )}
@@ -378,7 +378,7 @@ export function V4PathRewrite(props: Readonly<{
               {earlierResults.map((entry) => (
                 <li key={entry.rewrite.rewrite_id} className="stack g4">
                   <span className="sm b m4PanelSmallHead">{t(catalog, "v4.digResult.earlierDig", { date: day(locale, entry.rewrite.dig_finished_at) })}</span>
-                  <V4DigGaveBack view={entry.view} catalog={catalog} oneCompany={path.oneCompany === true} />
+                  <V4DigGaveBack view={entry.view} catalog={catalog} />
                 </li>
               ))}
             </ol>
