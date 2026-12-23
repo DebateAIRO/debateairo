@@ -389,6 +389,11 @@ tests/integration/live-marks-0276.test.ts
 # The line an open page keeps, over the API's own routes on a real socket: what each change says and to whom, the gap between a page's
 # read and its line, sleep, two API processes, the end of a sign-in, the limits, what a look costs, and the way through a proxy.
 tests/integration/live-line-http.test.ts
+# What was made before Start comes back when we stop the debate (0277): each way a debate ends, on a real database: which small calls and path
+# lists still count for a subscriber, a team member and the team, across a re-admission; whose connection may ask; the older readers' answers unchanged.
+tests/integration/before-start-link-0277.test.ts
+# Deletes by debate (0278): the index is there, valid and on its table, and 0277's question of when a debate was deleted searches it.
+tests/integration/private-erasure-audit-binding-run-0278.test.ts
 # A copy of a debate that ended while its work was still finishing: a graph write between its inserts and its last check fails
 # that check at once and rolls back, so the next writer gets the run's lock; work that ends or starts later uses a lease of its own.
 tests/integration/aborted-copy-graph-write.test.ts
@@ -412,7 +417,11 @@ tests/integration/v2-carry-on.test.ts
 # one reply's point, a review, or every reply: a cause that repeats leaves out that one turn (its calls the site's, its row on the team's
 # list), a passing one stops the debate naming the turn, and the next copy after the fix files the answer buying nothing again.
 tests/integration/unsaved-answer-run.test.ts
-# 0277: the counts of each minute behind the team's "right now" page: a scripted afternoon through the real writer (a company at its
+# A waiting debate or dig started in the new release on the same run: two releases' applications on one database and the product's own
+# logins, the upload undone before and after the start, two processes at once, and a public debate hidden or taken back meanwhile.
+# No AI is asked anything (no network, no keys). About one minute alone on the Mac.
+tests/integration/waiting-run-handover-0279.test.ts
+# 0280: the counts of each minute behind the team's "right now" page: a scripted afternoon through the real writer (a company at its
 # limit, a second too slow, a line that grows), the page's read and the team's emails number for number, two writers at once, a pause,
 # the early email once a company a day, who may read, no column for a person or a debate, the thirty days' removal. Under a minute alone.
-tests/integration/right-now-counts-0277.test.ts
+tests/integration/right-now-counts-0280.test.ts

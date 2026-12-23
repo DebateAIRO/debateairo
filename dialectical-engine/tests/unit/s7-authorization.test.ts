@@ -307,7 +307,7 @@ const EXPECTED_AUTHORIZATION_MATRIX = Object.freeze([
   { route: "GET /v1/admin/failed-task-content/{run}", auth: "staff", resource: "staff-team", action: "failed-task-content-read" },
   { route: "POST /v1/admin/failed-task-content/{run}/{kind}/{item}/open", auth: "staff", resource: "staff-team", action: "failed-task-content-open" },
   { route: "GET /v1/admin/team-alarms", auth: "staff", resource: "staff-team", action: "team-alarms-read" },
-  // What is going on right now (0277): counts, shares and company names, for any current member of the team.
+  // What is going on right now (0280): counts, shares and company names, for any current member of the team.
   { route: "GET /v1/admin/right-now", auth: "staff", resource: "staff-team", action: "right-now-read" },
   // R22 decision 32 (0146): the Owner's allowance for a member.
   { route: "GET /v1/admin/team-allowances", auth: "staff", staffCapability: "ALLOWANCE_WRITE", resource: "staff-team", action: "allowance-read" },
@@ -471,7 +471,7 @@ describe("S7 deny-by-default authorization", () => {
     // threat-report routes went with the threat reports) + the two internal-allowance routes + decision 32's three (the Owner's
     // allowance for a member), 0257's three (the debates and digs that did not finish, Reopen, and "Reopen all with this code"), and 0258's
     // three (what a failed task holds, one opening, and the team alarms), and 0261's one ("End: cannot be continued"),
-    // and 0277's one (what is going on right now).
+    // and 0280's one (what is going on right now).
     expect(EXPECTED_AUTHORIZATION_MATRIX.filter(policy => policy.route.includes(" /v1/admin/"))).toHaveLength(75);
     expect(staffContractInventory.routes).toHaveLength(70);
     // The merged closed inventory adds the twenty-one external recovery routes to the current ordinary inventory and 20 staff/internal
@@ -535,7 +535,7 @@ describe("S7 deny-by-default authorization", () => {
     // The list of a person's private copies (0264), for "My questions" (GET /v1/account/private-copies): 279.
     // Apple's form-post return (POST /v1/auth/social/apple/callback) left with Apple sign-in; Google is the one company: 278.
     // The line an open page keeps (GET /v1/public/debates/{id}/live, GET /v1/live): 280.
-    // What is going on right now (0277): the counts of each minute, for the team (GET /v1/admin/right-now): 281.
+    // What is going on right now (0280): the counts of each minute, for the team (GET /v1/admin/right-now): 281.
     expect(contractInventory.routes).toHaveLength(281);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);
   });

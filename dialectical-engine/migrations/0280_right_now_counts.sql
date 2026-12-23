@@ -1,4 +1,4 @@
--- 0277 · The counts behind "What is going on right now" (migrations/lineage/README.md "The counts of each minute (0277)").
+-- 0280 · The counts behind "What is going on right now" (migrations/lineage/README.md "The counts of each minute (0280)").
 --
 -- Plain words. Once a minute the site writes down a few counts, so that the team can see on one page whether debates can start, how many
 -- wait, which company answers and how much of its day each company's gate has used, and can say since when. The counts are kept 30 days

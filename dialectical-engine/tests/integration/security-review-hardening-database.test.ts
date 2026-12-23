@@ -2224,6 +2224,13 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0274: the person's own running debate's kind and its first AI call's start, for the bar at the foot of every page; it answers only
     // inside the owner's own request and only for the debate's latest owner, and SQL NULL to anyone else.
     "ledger.read_own_run_ready_kind(uuid,uuid)",
+    // 0277: the calls of a question given to the person's debate at Start, and what their calls before Start took less what is given back
+    // (a subscriber's total, what to subtract from a team member's, SOME or NONE for one debate); each asks identity.request_owner_matches first.
+    "identity.link_before_start_calls(uuid,text,uuid)", "identity.read_before_start_spent(uuid,timestamp with time zone,timestamp with time zone)",
+    "identity.read_before_start_given_back(uuid,uuid,uuid,timestamp with time zone,timestamp with time zone,boolean)", "identity.read_run_quota_used_v2(uuid,uuid)",
+    // 0279: a waiting run's start in the new release and a waiting dig's place, for the waiting line on the API's system login; inside a
+    // request each answers only the run's owner (NOT_WAITING, or SQL NULL, to anyone else).
+    "identity.start_waiting_run_in_release(uuid,timestamp with time zone,text,bigint)", "identity.read_waiting_dig(uuid)",
     // 0262: the private copy's reservation before Start, its join after, its release when unused, a dig's re-open and the owner's read of
     // what they keep private on a page; each answers only inside the owner's own signed-in request (0130's context).
     "held_copy.reserve_dig(uuid,uuid,uuid,uuid,text,uuid)", "held_copy.join_reserved(uuid,uuid,uuid)", "held_copy.release_reservation(uuid,uuid)",
@@ -2422,7 +2429,7 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0268: the AI turns skipped because our own code failed on them, for the Owner or a member given "may read AI work"; gated as 0257's
     // list is, through staff.ai_work_access_internal.
     "staff.read_skipped_turns(jsonb,text,integer,boolean)",
-    // 0277: the counts behind the team's page of what is going on now, for any current member of the team; gated by the staff context and
+    // 0280: the counts behind the team's page of what is going on now, for any current member of the team; gated by the staff context and
     // session token it is handed through 0087's staff.read_current_context, before and after its read. It returns counts, shares, closed
     // codes, moments and the names of companies and AIs: no person, no question, no debate's id and no amount.
     "staff.read_right_now(jsonb,text,timestamp with time zone)",

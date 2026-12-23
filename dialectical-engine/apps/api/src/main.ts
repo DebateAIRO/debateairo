@@ -1423,7 +1423,7 @@ const failedTaskReopen: Omit<FailedTaskReopenPorts, "repository"> = {
   handover: { destinationOf: (runId) => failedTaskAcross(() => failedTaskHandover.destinationOf(runId)), resumeInRelease: failedTaskHandover.resumeInRelease },
   wake: { wake: (runId) => failedTaskAcross(() => failedTaskWake.wake(runId)) }
 };
-// "What is going on right now" (0277): each gate's two reads, and the AIs of each plan by this release's settings. Off the preview: none.
+// "What is going on right now" (0280): each gate's two reads, and the AIs of each plan by this release's settings. Off the preview: none.
 const rightNowGates = previewGate === undefined ? undefined : rightNowGateReadsOf(previewGate);
 const rightNowLineUp = rightNowGates === undefined ? undefined
   : rightNowLineUpOf(rightNowGates, previewPlanTierRosters(siteAdmission.previewConfig, PLAN_TIER_ROSTERS));
@@ -1465,7 +1465,7 @@ const staffHttp = staffAccess === undefined || staffAlerts === undefined ? undef
   // openFailedTaskItem. The team alarms' list (0258), under the late-work list's rule.
   failedTaskDoor: { offered: environment.IMPROVE_READING_OFFERED === "true", repository: new PostgresFailedTaskDoorRepository(pool), openSealed: openFailedTaskItem },
   teamAlarms: { repository: new PostgresTeamAlarmsStaffRepository(pool), readingOffered: environment.IMPROVE_READING_OFFERED === "true" },
-  // The counts of each minute (0277), for any current member of the team, on the API's billing role; no gate is asked.
+  // The counts of each minute (0280), for any current member of the team, on the API's billing role; no gate is asked.
   ...(rightNowLineUp === undefined ? {} : { rightNow: { repository: new PostgresRightNowStaffRepository(pool), lineUp: rightNowLineUp, diagnosticOf: apiOperationalErrorDiagnostic } }),
   helpChats: { repository: new PostgresHelpChatReadRepository(pool),
     openTurns: (conversationId: string, wrappedKey: string, turns: Parameters<typeof openHelpChatTurns>[3]) => openHelpChatTurns(supportKeys, conversationId, wrappedKey, turns) },
@@ -2764,7 +2764,7 @@ const failedTaskSweepTimer = startFailedTaskSweeps({
   retire: new PostgresRunFailureMailRepository(pool)
 }, releaseWatcher);
 api.addHook("onClose", async () => clearInterval(failedTaskSweepTimer));
-// The counts of each minute (0277) and the early email about a company's daily limit: one pass at a time, every whole minute while this
+// The counts of each minute (0280) and the early email about a company's daily limit: one pass at a time, every whole minute while this
 // release is current, on the pool outside any request (the system login). It reads the gates' own state and the database, and calls no AI.
 const rightNowWriter = rightNowGates === undefined || rightNowLineUp === undefined ? undefined : new RightNowWriter({
   repository: new PostgresRightNowRepository(pool), gates: rightNowGates, gateOfRef: gateOfEveryRef(), releaseKey: environment.RELEASE_KEY,
