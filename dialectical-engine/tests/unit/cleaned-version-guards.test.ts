@@ -219,10 +219,10 @@ describe("a part of a name beside a surname", () => {
     return made.ok ? made.text : made.problem;
   };
   it.each([
-    ["ro", "Popescu Radu a plecat."], ["ro", "Ieri Popescu Radu a plecat."], ["en", "Popescu Radu paid."], ["en", "Then Popescu Radu paid."], ["en", "He met Popescu-Radu there."], ["en", "Paid by Popescu R."], ["ro", "Popescu Radu nu a dat"], ["ro", "Contractul lui Popescu Radu este scris."], ["en", "Then Radu Popescu Radu left."],
+    ["ro", "Popescu Radu a plecat."], ["ro", "Ieri Popescu Radu a plecat."], ["en", "Popescu Radu paid."], ["en", "Then Popescu Radu paid."], ["en", "He met Popescu-Radu there."], ["en", "Paid by Popescu R."], ["en", "Popescu A. left."], ["ro", "Popescu Gh. a plecat."], ["ro", "Popescu Radu nu a dat"], ["ro", "Popescu Radu e din Exemplești."], ["ro", "Contractul lui Popescu Radu este scris."], ["en", "Then Radu Popescu Radu left."],
     ["hu", "Popescu Anna elment."], ["hu", "Tegnap Popescu Anna elment."], ["pl", "Popescu Anna zapłaciła."], ["es", "Popescu Julio pagó."], ["fr", "Popescu Anna a payé."], ["cs", "Popescu Radu odešel."], ["uk", "Popescu Радо заплатив."],
     // In German a verb follows whoever opens the sentence, never a noun.
-    ["de", "Popescu Radu zahlte."], ["de", "Er sagt es. Popescu Radu zahlte."], ["de", "Popescu Radu ist weg."], ["de", "Gestern ging Popescu Julia weg."]
+    ["de", "Popescu Radu zahlte."], ["de", "Er sagt es. Popescu Radu zahlte."], ["de", "Popescu Radu ist weg."], ["de", "Gestern ging Popescu R. weg."], ["de", "Gestern ging Popescu Julia weg."]
   ] as const)("a first name after the surname is part of the name (%s): %s", (language, text) => { expect(beside(language, text)).toBe("ANOTHER_DETAIL"); });
   it("and so where only another text of the page shows it", () => {
     const shown = ["Dann hat Radu Popescu bezahlt."];
@@ -276,6 +276,8 @@ describe("a question typed without capitals", () => {
     expect(withItsCapitals("radu quillon", true, PAGE, "en")).toBe("Radu Quillon");
     expect(withItsCapitals("mr quillon", true, PAGE, "en")).toBe("Mr Quillon");
     for (const words of ["evict quillon", "the quillon", "quillon paid rent", "rent quillon", "should quillon", "my quillon", "quillon", "Radu quillon"]) expect(withItsCapitals(words, true, PAGE, "en"), words).toBeNull();
+    expect(withItsCapitals("ana pop", false, PAGE, "en")).toBe("Ana Pop");
+    expect(withItsCapitals("ana pop", true, pageWordsOf(["Then Ana Pop paid the rent."], "cs"), "cs")).toBe("Ana Pop");
     // In a text that has capitals only the page can tell, and in a language without a list of first words nothing else can.
     expect(withItsCapitals("radu quillon", false, PAGE, "en")).toBeNull();
     expect(withItsCapitals("radu quillon", true, PAGE, "cs")).toBeNull();
