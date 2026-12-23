@@ -30,6 +30,7 @@ import { formatMoney, placeClosedForPayment, pricedTax, type PricedTax } from "@
 import { availablePaymentMarks, netopiaLogoAddress } from "@/lib/billing/paymentMarks";
 import type { SiteFooterBilling } from "@/lib/billing/footerBilling";
 import { signInHref } from "@/lib/returnPath";
+import { DIG_FAILURE_KEYS } from "@/lib/v4/failedRun";
 import { homeCardsOf } from "@/lib/v4/homeList";
 import { I } from "@/components/ui/kit";
 
@@ -38,9 +39,9 @@ const GlobeIcon = I.globe;
 
 /** The words the library's cards share with the V4 pages (v4 catalogue), handed to the lists. */
 // "v4.failure.oneCompanyAtPickup": a debate stopped at its first pickup because only one company's AIs could be reached says so on its card
-// (lib/v4/failedRun.ts).
+// (lib/v4/failedRun.ts). DIG_FAILURE_KEYS: a dig on someone else's public page that did not start or finish says why, about the dig.
 const LIST_CARD_KEYS: ReadonlySet<string> = new Set(["v4.phone.openMap", "v4.publicMark.seePage", "v4.wait.leave", "v4.failure.oneCompanyAtPickup",
-  "v4.panel.confidence"]);
+  ...DIG_FAILURE_KEYS, "v4.panel.confidence"]);
 
 export const dynamic = "force-dynamic";
 

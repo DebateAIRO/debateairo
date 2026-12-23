@@ -1,0 +1,17 @@
+{
+  "version": "private-erasure-audit-binding-run-forward0278-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0277_before_start_link.sql",
+    "manifestSha256": "58a7154bc91c7a02773c4bd0e0fb2015fdc7620287f2da3aa5c0de653257dc2d",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0278_private_erasure_audit_binding_run.sql",
+    "sha256": "4ab732c9fd54070284a9a89c10941f02b6a953d41a3388e1c600b22ab6732ff7"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  }
+}
