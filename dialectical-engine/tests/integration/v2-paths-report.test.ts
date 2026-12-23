@@ -514,6 +514,30 @@ describe("reports and answer updates on a path debate (Task 55b)", () => {
   }, 1_800_000);
 
   /**
+   * The end game, stage 1, Task 11 (its third review): an update of a judgement debate finds the path its dig added by the item's name, and
+   * the word it stores rests on finding it. So a dig still being argued holds no name yet: were its number given out before it has an
+   * answer, the later dig of the same item, done first, would be "more-kp07#2", and its stored word would change.
+   */
+  it("one left-out item dug twice on a judgement debate, the later dig done first: its version finds its path by the item's name, and stores the word that path earned", async () => {
+    const root = (await runOnFive("v2-report-twice-parent", { count: 3, set: parentSet })).debate.runId;
+    await investigations().open(own().ownerRef, root);
+    const digOf = { parentRunId: root, positionRef: null, places: ["more-kp07"], picks: MORE_PICKS };
+    const named = async () => (await postgresInvestigationCloseSources(database.pool).investigationInputOf(root, null))!.input.first.paths
+      .map((path) => [path.ref, path.current?.line ?? path.storyLine]);
+    const words = async () => (await servedVersions(root)).map((version) => [version.position_ref, version.dig_result?.place, version.dig_result?.result]);
+    const own3 = [["b1", outcomeLineOf("T1")], ["b2", outcomeLineOf("T2")], ["b3", outcomeLineOf("T3")]];
+    await runOnFive("v2-report-twice-first", { count: 1, set: digSetOf(MORE_PICKS, () => "T7"), dig: digOf, beforeRun: async () => {
+      const later = await runOnFive("v2-report-twice-later", { count: 1, set: digSetOf(MORE_PICKS, () => "T8"), dig: digOf });
+      expect(await words()).toEqual([["more-kp07", "more-kp07", "SETTLED"]]);
+      expect(await named()).toEqual([...own3, ["more-kp07", outcomeLineOf("T8")]]);
+      expect(pathLines(JSON.parse(fieldOf(answerUpdateOf(later.gates)!, "first_debate")!) as FirstDebate).at(-1)).toEqual(["A4", outcomeLineOf("T8")]);
+    } });
+    // Both done: the digs stand in the order they joined, whichever answered first.
+    expect(await named()).toEqual([...own3, ["more-kp07", outcomeLineOf("T7")], ["more-kp07#2", outcomeLineOf("T8")]]);
+    expect(await words()).toEqual([["more-kp07", "more-kp07", "SETTLED"], ["more-kp07", "more-kp07", "SETTLED"]]);
+  }, 1_800_000);
+
+  /**
    * Review of Task 50c (the builder's coverage gap 4: the read of the root's mark was proven only by a source scan). Over the real database:
    * a care mark on a dig's own purpose lines (copies, Task 35) is not read; the ROOT's is. Then the main-answer update the dig causes (the
    * sweep's, as main.ts composes it) asks report.answer.later.follow-ups.v6 checked by report.answer-check.v5 (the same writer whether or not

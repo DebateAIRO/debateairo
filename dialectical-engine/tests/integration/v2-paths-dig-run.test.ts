@@ -578,6 +578,20 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
     expect(settledOn(afterBelow)).not.toEqual(settledOn(afterAgain));
   }, 3_600_000);
 
+  it("two left-out paths dug together, the second without an answer: the first's card is the dig's, the second is said to have none and stays on offer", async () => {
+    const [first, second] = [3, 4].map((at): LeftOutPick => ({ place: `more-kp0${String(at)}`, text: pathQuestionOf(at + 1) })) as [LeftOutPick, LeftOutPick];
+    const parentId = (await parentOf("v2-dig-second-failed-parent", { set: (runId) => ({ ...storedPathsOf(runId, 3), menu: { menu: pathsMenuOf(4), lateLists: [] } }) })).debate.runId;
+    const dig = await leftOutDigOf(parentId, "v2-dig-second-failed", [first, second], (request) => noAnswerSoFar(second.text)(request) ?? answerAs("After both", [], { settled: "" })(request));
+    const [version] = await versionOf(parentId, dig.debate.runId);
+    expect(version!.outcome).toBe("READY");
+    expect(await openedVersion(parentId, version!)).toMatchObject({ position_ref: first.place, dig_result: { place: first.place, result: "SETTLED" } });
+    const book = (await results().readNotebook(parentId, version!.update_id))!;
+    expect(book.entries.filter((entry) => entry.kind === "PATH_FAILED")).toMatchObject([{ path_id: second.place, text: second.text }]);
+    const served = await servedAnswer(parentId);
+    expect((served.dug_cards ?? []).map((card) => card.place)).toEqual([first.place]);
+    expect((served.branches?.more ?? []).map((item) => item.more_id)).toContain(second.place);
+  }, 3_600_000);
+
   it("an open point dug twice from its brief: the first dig without an answer, the second with one, and nothing says any more that it has none", async () => {
     const parentId = (await parentOf("v2-dig-open-point-parent")).debate.runId;
     const none = await cardDigOf(parentId, "v2-dig-open-point-none", noAnswerSoFar(), {}, "o:0");

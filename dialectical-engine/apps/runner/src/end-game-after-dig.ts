@@ -135,8 +135,8 @@ function dugFromOf(path: DossierPath): readonly string[] | null {
   return places.map((place) => (place === "w" ? `w ${question}` : place));
 }
 /**
- * The added paths without an answer whose every item, point or card a NEWER dig found an answer to (the tree holds the digs' paths in the
- * order the digs settled): nothing is missing there any more.
+ * The added paths without an answer whose every item, point or card a NEWER dig found an answer to: nothing is missing there any more.
+ * Newer is what joined later, whichever answered first (the tree holds the digs' paths in the order the digs joined).
  */
 function answeredSince(input: DossierInput): ReadonlySet<string> {
   const { paths } = input.first;
