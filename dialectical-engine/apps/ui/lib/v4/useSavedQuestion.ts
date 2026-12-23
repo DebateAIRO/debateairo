@@ -309,8 +309,20 @@ export function savedQuestionGone(error: unknown): boolean {
   return error instanceof ContractHttpError && error.status === 404;
 }
 
-/** A delete waiting out its Undo window in the shared Undo note, then (`sent`) its answer. */
+/** A deleted question that is not listed: its Undo note counts until `sendsAt`, and `sent` is once that is over with the site not having taken it yet. */
 export type WaitingDelete = Readonly<{ item: SavedQuestionSummary; sendsAt: number; sent: boolean }>;
+
+/** The list with this question in it, in its place (the newest first). */
+export function withQuestionBack(list: readonly SavedQuestionSummary[], item: SavedQuestionSummary): readonly SavedQuestionSummary[] {
+  if (list.some((one) => one.id === item.id)) return list;
+  const at = list.findIndex((one) => one.saved_at < item.saved_at);
+  return at < 0 ? [...list, item] : [...list.slice(0, at), item, ...list.slice(at)];
+}
+
+/** The waits between two tries of a Delete (or an Undo) that did not reach the site; the last one repeats. */
+const SAVED_RETRY_MS: readonly number[] = [500, 1_000, 2_000, 4_000, 8_000, 15_000];
+/** How long after a press it is still sent once the person left the page. */
+const LEFT_SENDS_MS = 60_000;
 
 /**
  * How the page's "Not started yet" lines are found: by their data hooks, on the ask page and in My questions' tray alike
@@ -322,10 +334,11 @@ const SAVED_DELETE = "[data-saved-delete]";
 
 /**
  * Task 76f (spec §3.6): Delete under "Not started yet", for the ask page and "My questions" alike. The line leaves the list at
- * once (the page leaves out every `waiting` item) and the shared Undo note shows for DIG_UNDO_MS; then one DELETE. Undo before it
- * brings the line back and sends nothing; leaving the page meanwhile sends nothing. A DELETE that fails brings the line back
- * (nothing is tried again by itself); one that lands, or answers gone, takes it out of the page's list (`onGone`). After Undo
- * focus goes to the line's Delete inside `lines`, where it was before the note took it.
+ * once (the page leaves out every `waiting` item), the site is told at once, and the shared Undo note shows for DIG_UNDO_MS. The site
+ * holds the question a little longer than the note stands and then destroys it by itself, so a page left or closed meanwhile changes
+ * nothing. Undo asks the site to keep the question and brings the line back; one the site no longer holds goes from the list (`onGone`).
+ * A Delete that does not reach the site is sent again by itself while the page is open, the line staying gone; only a sign-in that ended,
+ * or a refusal, brings it back. After Undo focus goes to the line's Delete inside `lines`, where it was before the note took it.
  *
  * A line that goes while the keyboard is on it hands focus on, so focus is never left on nothing: a Delete's note that ends
  * its window with focus inside it (`holdDelete`, from the note), or a Pick up whose question turned out gone (`lineGoing`,
@@ -333,9 +346,11 @@ const SAVED_DELETE = "[data-saved-delete]";
  * end of the list), or to `whenEmpty` once no line is left; never when the person has moved focus elsewhere meanwhile.
  */
 export function useSavedDeletes(input: Readonly<{
-  client: Pick<ContractClient, "deleteSavedQuestion">;
+  client: Pick<ContractClient, "deleteSavedQuestion" | "keepSavedQuestion">;
   /** The account no longer holds this question: the page takes it out of the list it read. */
   onGone(id: string): void;
+  /** Taken back: the page's list holds this question again, also when a read made meanwhile left it out. */
+  onBack(item: SavedQuestionSummary): void;
   /** The part of the page that holds "Not started yet". */
   lines: RefObject<HTMLElement | null>;
   /** Where focus goes when the last line went while it held focus. */
@@ -352,7 +367,10 @@ export function useSavedDeletes(input: Readonly<{
   const latest = useRef(input);
   latest.current = input;
   const [waiting, setWaiting] = useState<readonly WaitingDelete[]>([]);
+  /** The notes still counting, by question. */
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  /** Each Delete on its way, by question: whether the person took it back, and when its sending is over. */
+  const sending = useRef(new Map<string, { undone: boolean; over: Promise<void>; undo: () => void }>());
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -363,6 +381,21 @@ export function useSavedDeletes(input: Readonly<{
       held.clear();
     };
   }, []);
+  /** Sends until it lands, is refused, or is no longer wanted. LANDED, or GONE (the site holds no such question), or REFUSED. */
+  async function untilAnswered(send: () => Promise<void>, wanted: () => boolean): Promise<"LANDED" | "GONE" | "REFUSED" | "DROPPED"> {
+    for (let tries = 0; ; tries += 1) {
+      if (!wanted()) return "DROPPED";
+      try {
+        await send();
+        return "LANDED";
+      } catch (error) {
+        if (savedQuestionGone(error)) return "GONE";
+        // A refusal the server states (signed out, not allowed) is not answered by sending again.
+        if (error instanceof ContractHttpError && error.status >= 400 && error.status < 500 && error.status !== 429) return "REFUSED";
+      }
+      await new Promise((resolve) => setTimeout(resolve, SAVED_RETRY_MS[Math.min(tries, SAVED_RETRY_MS.length - 1)]));
+    }
+  }
   const focusAfterUndo = useRef<string | null>(null);
   // Where each deleted line stood, which note holds focus, and the place focus is owed once that line's fate is known.
   const deletedAt = useRef(new Map<string, number>());
@@ -371,27 +404,61 @@ export function useSavedDeletes(input: Readonly<{
   const shownLines = (): HTMLElement[] => [...(latest.current.lines.current?.querySelectorAll<HTMLElement>(SAVED_LINE) ?? [])];
   const lineAt = (id: string): number => shownLines().findIndex((one) => one.dataset.savedId === id);
 
+  /** The Undo is over and the site's answer is in: the line is gone for good, or back when it could not be deleted. */
+  function settle(id: string, gone: boolean): void {
+    if (gone) latest.current.onGone(id);
+    setWaiting((now) => now.filter((one) => one.item.id !== id));
+  }
+
   function deleteSaved(item: SavedQuestionSummary): void {
     if (waiting.some((one) => one.item.id === item.id)) return;
     deletedAt.current.set(item.id, Math.max(0, lineAt(item.id)));
     setWaiting((now) => [...now, { item, sendsAt: Date.now() + DIG_UNDO_MS, sent: false }]);
+    // One at a time per question: a Delete pressed again right after its Undo waits until the site was told of that Undo.
+    const before = sending.current.get(item.id)?.over ?? Promise.resolve();
+    // Leaving the page takes neither press back: what was pressed is still sent for a while, from whatever page of the site comes next.
+    const sendsUntil = Date.now() + LEFT_SENDS_MS;
+    const mayStillSend = (): boolean => alive.current || Date.now() < sendsUntil;
+    let decide: (what: "UNDONE" | "OVER") => void = () => undefined;
+    const decided = new Promise<"UNDONE" | "OVER">((resolve) => { decide = resolve; });
+    let landed = false;
+    const press = { undone: false, over: Promise.resolve(), undo: (): void => { press.undone = true; decide("UNDONE"); } };
     timers.current.set(item.id, setTimeout(() => {
-      timers.current.delete(item.id);
-      if (heldNote.current === item.id) owed.current = { id: item.id, at: deletedAt.current.get(item.id) ?? 0 };
-      deletedAt.current.delete(item.id);
-      setWaiting((now) => now.map((one) => one.item.id === item.id ? { ...one, sent: true } : one));
-      void (async () => {
-        let gone = true;
-        try {
-          await latest.current.client.deleteSavedQuestion(item.id);
-        } catch (error) {
-          gone = savedQuestionGone(error);
-        }
-        if (!alive.current) return;
-        if (gone) latest.current.onGone(item.id);
-        setWaiting((now) => now.filter((one) => one.item.id !== item.id));
-      })();
+      noteGone(item.id);
+      if (!landed) setWaiting((now) => now.map((one) => one.item.id === item.id ? { ...one, sent: true } : one));
+      decide("OVER");
     }, DIG_UNDO_MS));
+    press.over = before.then(async () => {
+      const answer = await untilAnswered(() => latest.current.client.deleteSavedQuestion(item.id), () => mayStillSend() && !press.undone);
+      landed = true;
+      if (!alive.current && !press.undone) return;
+      if (answer === "REFUSED") {
+        // Nothing was deleted: the line is back at once, without waiting for the note to run out.
+        if (!press.undone) {
+          noteGone(item.id);
+          latest.current.onBack(item);
+          settle(item.id, false);
+        }
+        return;
+      }
+      if (!press.undone && await decided === "OVER") {
+        settle(item.id, true);
+        return;
+      }
+      // Taken back: the site keeps the question, also when the answer to the Delete was lost. One it no longer holds goes from the list.
+      const kept = answer === "GONE" ? answer
+        : await untilAnswered(() => latest.current.client.keepSavedQuestion(item.id), mayStillSend);
+      if (alive.current && kept === "GONE") latest.current.onGone(item.id);
+    });
+    sending.current.set(item.id, press);
+  }
+
+  /** The Undo note of this question goes: focus inside it is owed to the line that takes its place. */
+  function noteGone(id: string): void {
+    clearTimeout(timers.current.get(id));
+    timers.current.delete(id);
+    if (heldNote.current === id) owed.current = { id, at: deletedAt.current.get(id) ?? 0 };
+    deletedAt.current.delete(id);
   }
 
   function undoDelete(id: string): void {
@@ -401,7 +468,10 @@ export function useSavedDeletes(input: Readonly<{
     timers.current.delete(id);
     deletedAt.current.delete(id);
     focusAfterUndo.current = id;
+    const back = waiting.find((one) => one.item.id === id);
+    if (back !== undefined) latest.current.onBack(back.item);
     setWaiting((now) => now.filter((one) => one.item.id !== id));
+    sending.current.get(id)?.undo();
   }
 
   function holdDelete(id: string, held: boolean): void {

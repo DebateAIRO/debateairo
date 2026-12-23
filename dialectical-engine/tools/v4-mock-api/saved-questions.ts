@@ -3,7 +3,8 @@
  * THE QUESTIONS NOT STARTED YET, kept by the mock for the click-test. Plain words:
  *  - The real API's five routes (Task 39e) for the mock's one person: GET /v1/account/saved-questions (the list, newest first), POST (a
  *    first save), PUT …/{id} (a later save over the revision the page last had; another revision answers 409), GET …/{id} (Pick up) and
- *    DELETE …/{id} (204, also for an id that is not there, which destroys nothing).
+ *    DELETE …/{id} (204, also for an id that is not there, which destroys nothing); a deleted one can be taken back for a few seconds
+ *    (POST …/{id}/keep, the page's Undo).
  *  - At most 20 (S3 A): a 21st first save answers 409 SAVED_QUESTIONS_FULL. A document is kept as the JSON text the page sent, and Pick
  *    up answers that text's JSON.parse, never a schema parse (which would trim signed words).
  *  - The mock keeps no keys (S4 A's question keys are the API's alone, Tasks 39d and 39e): its made-up documents live in memory, and
@@ -52,6 +53,9 @@ type Kept = Readonly<{ id: string; revision: number; savedAt: number; order: num
 type Store = Map<string, Kept>;
 
 const kept: Store = new Map();
+/** Deleted a moment ago, in no list: Undo (POST …/{id}/keep) brings one back for as long as the API does. */
+const leaving = new Map<string, Readonly<{ row: Kept; at: number }>>();
+const LEAVING_MS = 7_000;
 /** Breaks a tie between two saves in the same millisecond: the later one is the newer. */
 let writes = 0;
 let scene: MockSavedScene = "NONE";
@@ -367,6 +371,16 @@ export async function routeSavedQuestions(req: IncomingMessage, res: ServerRespo
     else return false;
     return true;
   }
+  // Undo: the site still holds the question for a few seconds after its Delete, so it is kept as it was.
+  const back = method === "POST" && path.startsWith(`${ROOT}/`) && path.endsWith("/keep") ? path.slice(ROOT.length + 1, -"/keep".length) : null;
+  if (back !== null) {
+    const held = leaving.get(back);
+    leaving.delete(back);
+    if (held !== undefined && Date.now() - held.at < LEAVING_MS) kept.set(back, held.row);
+    if (kept.has(back)) send(res, method, path, 204);
+    else refuse(res, method, path, { status: 404, error: "SAVED_QUESTION_GONE" });
+    return true;
+  }
   const rawId = path.startsWith(`${ROOT}/`) ? path.slice(ROOT.length + 1) : null;
   if (rawId === null || rawId.includes("/") || !["GET", "PUT", "DELETE"].includes(method)) return false;
   // A lowercase uuid, as the API makes them (Task 39c's ruling); anything else is refused and touches nothing.
@@ -387,6 +401,7 @@ export async function routeSavedQuestions(req: IncomingMessage, res: ServerRespo
     return true;
   }
   counters.deletes += 1;
+  if (row !== undefined) leaving.set(id.data, { row, at: Date.now() });
   kept.delete(id.data);
   send(res, method, path, 204);
   return true;

@@ -38,6 +38,7 @@ function clientWith(over: Record<string, unknown> = {}) {
   return {
     readRunVisibility: vi.fn().mockResolvedValue(A_DIG),
     deletePrivateDebate: vi.fn().mockResolvedValue({ status: "CLEANED" }),
+    readDebateDeletion: vi.fn().mockRejectedValue(http(404, "NOT_FOUND")),
     authMethods: vi.fn().mockResolvedValue({ methods: [], recovery_codes_remaining: 0, available_step_up_methods: ["password_totp"], step_up_providers: [] }),
     stepUp: vi.fn().mockResolvedValue(grant()),
     ...over
@@ -47,7 +48,7 @@ function clientWith(over: Record<string, unknown> = {}) {
 async function shown(client: ReturnType<typeof clientWith>, stillApart = vi.fn<() => Promise<boolean | null>>().mockResolvedValue(true)) {
   const onDeleted = vi.fn();
   const { host, root } = await mount(<StrictMode><V4DeletePrivate runId={RUN} catalog={C} publicCatalog={P} client={client as never}
-    dig={{ stillApart }} onDeleted={onDeleted} retryMs={0} /></StrictMode>);
+    dig={{ stillApart }} onDeleted={onDeleted} waits={[0]} /></StrictMode>);
   const unfix = installFocusFixup();
   cleanups.push(async () => { unfix(); await unmount(root, host); });
   await settle();
@@ -108,7 +109,7 @@ describe("the dig's dialog", () => {
     expect(open.textContent).toContain("I understand that I cannot get this dig back once its keys are destroyed.");
     expect(open.textContent).not.toContain(P["public.publication.deleteExplanation"]);
     expect(open.textContent).not.toContain("debate");
-    expect(open.querySelector("[data-delete-private-digs], [data-delete-private-dig-working]")).toBeNull();
+    expect(open.querySelector("[data-delete-private-digs], [data-delete-private-still-worked]")).toBeNull();
     expect(open.querySelector<HTMLButtonElement>("[data-delete-private-press]")!.textContent).toBe("Delete dig");
     expect(open.querySelector<HTMLButtonElement>("[data-delete-private-press]")!.disabled).toBe(true);
     await click(document.body, P["public.publication.cancel"]!);
@@ -127,37 +128,6 @@ describe("the dig's dialog", () => {
     expect(host.querySelector("[data-delete-private-open]")).toBeNull();
   });
 
-  it("asks the page again just before sending: a dig no longer offered is not sent", async () => {
-    const client = clientWith();
-    const { host, stillApart, onDeleted } = await shown(client);
-    await toConfirm(host);
-    stillApart.mockResolvedValue(false);
-    await prove();
-    expect(client.deletePrivateDebate).not.toHaveBeenCalled();
-    expect(onDeleted).not.toHaveBeenCalled();
-    expect(refused()?.textContent).toBe(C["v4.deleteDig.notOffered"]);
-  });
-
-  it("a page that cannot say just before sending sends nothing, and says it in a dig's words", async () => {
-    const client = clientWith();
-    const { host, stillApart } = await shown(client);
-    await toConfirm(host);
-    stillApart.mockResolvedValue(null);
-    await prove();
-    expect(client.deletePrivateDebate).not.toHaveBeenCalled();
-    expect(refused()?.textContent).toBe("We could not check the dig just now, so nothing was deleted. Try again in a moment.");
-  });
-
-  it("a read that says it is no dig any more just before sending sends nothing", async () => {
-    const client = clientWith();
-    const { host } = await shown(client);
-    await toConfirm(host);
-    client.readRunVisibility.mockResolvedValue({ state: "PRIVATE", public_ref: null });
-    await prove();
-    expect(client.deletePrivateDebate).not.toHaveBeenCalled();
-    expect(refused()?.textContent).toBe(C["v4.deleteDig.notOffered"]);
-  });
-
   it("CLEANED: the security check is the debate's own action on this run, and the page is told it is deleted", async () => {
     const client = clientWith();
     const { host, onDeleted } = await shown(client);
@@ -171,10 +141,8 @@ describe("the dig's dialog", () => {
   it.each([
     ["the server says it was saved the older way", http(409, "LEGACY_CONTENT_RETAINED"), C["v4.deleteDig.legacy"], "This dig was not deleted"],
     ["the server says it must be private (never for a dig)", http(409, "DEBATE_MUST_BE_PRIVATE"), C["v4.deleteDig.notOffered"], "This dig was not deleted"],
-    // Migration 0248: the server's rule refuses the dig, or could not be checked just now; nothing was deleted either way.
-    ["the server's rule refuses it", http(409, "DIG_NOT_DELETABLE"), C["v4.deleteDig.notOffered"], "This dig was not deleted"],
-    ["the server could not check its rule just now", http(409, "DELETE_NOT_CHECKED"), C["v4.deleteDig.readFailed"], "This dig was not deleted"],
-    ["the answer is lost", lost(), C["v4.deleteDig.unconfirmed"], C["v4.deletePrivate.unconfirmedTitle"]]
+    // Migration 0248: the server's rule refuses the dig; nothing was deleted.
+    ["the server's rule refuses it", http(409, "DIG_NOT_DELETABLE"), C["v4.deleteDig.notOffered"], "This dig was not deleted"]
   ])("%s: said in a dig's words", async (_name, failure, line, title) => {
     const client = clientWith({ deletePrivateDebate: vi.fn().mockRejectedValue(failure) });
     const { host, onDeleted } = await shown(client);
@@ -186,17 +154,35 @@ describe("the dig's dialog", () => {
   });
 });
 
+describe("a dig's Delete that takes longer", () => {
+  it("kept by the site: the page takes over", async () => {
+    const { host, onDeleted } = await shown(clientWith({ deletePrivateDebate: vi.fn().mockResolvedValue({ status: "PENDING" }),
+      readDebateDeletion: vi.fn().mockResolvedValue({ state: "MARKED", asked_at: "2026-12-24T09:00:00.000Z" }) }));
+    await toConfirm(host);
+    await prove();
+    expect(onDeleted.mock.calls).toEqual([["PENDING"]]);
+  });
+
+  it("while it is sent it never says \"debate\"", async () => {
+    const { host } = await shown(clientWith({ deletePrivateDebate: vi.fn(() => new Promise(() => undefined)) }));
+    await toConfirm(host);
+    await prove();
+    expect(dialog()!.querySelector("[data-delete-private-working]")?.textContent).toBe("Deleting…");
+    expect(dialog()!.textContent).not.toContain("debate");
+  });
+});
+
 describe("the list's news after a dig was deleted", () => {
   it("has addresses of its own, read back, and its own sentences", () => {
     expect(allMapsDeletedHref("DIG_DONE")).toBe("/debates?maps=all&deleted=dig");
-    expect(allMapsDeletedHref("DIG_PENDING")).toBe("/debates?maps=all&deleted=dig-pending");
     expect(deletedNewsOf("dig")).toBe("DIG_DONE");
-    expect(deletedNewsOf("dig-pending")).toBe("DIG_PENDING");
+    // Written by an older page: its sentence asked to press Delete again, so it says nothing now.
+    expect(deletedNewsOf("dig-pending")).toBeNull();
     // A debate's news is unchanged.
     expect(allMapsDeletedHref("DONE")).toBe("/debates?maps=all&deleted=1");
     expect(deletedNewsOf("1")).toBe("DONE");
     expect(C[DELETED_NEWS_KEY.DIG_DONE]).toBe("Your dig was deleted.");
-    expect(C[DELETED_NEWS_KEY.DIG_PENDING]).toBe("Your dig is being deleted. If you can still open it in a few minutes, delete it again.");
+    expect(C[DELETED_NEWS_KEY.PENDING]).toBe("Your debate is being deleted. Nobody can read it any more, and we finish the rest by ourselves.");
     expect(C[DELETED_NEWS_KEY.DONE]).toBe(C["v4.deletePrivate.deleted"]);
   });
 });

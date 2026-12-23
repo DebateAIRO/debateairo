@@ -21,7 +21,7 @@ import { pickUpHref } from "@/lib/v4/savedQuestion";
 import { refusalWhyKey } from "@/lib/v4/refusalWords";
 import { whenText } from "@/lib/v4/stateWords";
 import type { ReadingLevel, TrustCounts } from "@/lib/v4/types";
-import { useSavedDeletes } from "@/lib/v4/useSavedQuestion";
+import { useSavedDeletes, withQuestionBack } from "@/lib/v4/useSavedQuestion";
 import { calendarDay, privateCopyHref, usePrivateCopyList } from "@/lib/v4/privateCopy";
 import type { PrivateCopyListEntry } from "@debateai/contract";
 
@@ -394,6 +394,7 @@ function AllMapsView({ catalog, locale, deleted, privateCopyOn }: Readonly<{ cat
   const { waiting, deleteSaved, undoDelete, holdDelete } = useSavedDeletes({
     client: contractClient,
     onGone: (id) => setSaved((now) => now.filter((one) => one.id !== id)),
+    onBack: (item) => setSaved((now) => withQuestionBack(now, item)),
     lines: main,
     // The last kept question went with focus on its note: the control just before where the block was ("Show more", else
     // the last map), or the page's own content on a page with no map.

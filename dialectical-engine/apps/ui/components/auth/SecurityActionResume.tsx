@@ -4,6 +4,8 @@ import { ContractHttpError, type PublicationRefusalStatement, type PublicationRe
 import { PublicationStatement } from '../PublicationControl';
 import type { ContractClient, StepUpAuthorizationRequest, StepUpResponse } from '@debateai/contract';
 import { contractClient } from '@/lib/contractClient';
+import { deleteEndingLine, type DeleteEndings } from '@/lib/v4/deleteEndings';
+import { deleteRun } from '@/lib/v4/deleteRun';
 import { takeSocialStepUp } from '@/lib/socialStepUpHandoff';
 import { matchingSecurityGrant, type ConfirmedSecurityAction } from '@/lib/securityConfirmation';
 import { t, type MessageCatalog } from '@/lib/i18n/translate';
@@ -24,20 +26,14 @@ import { publishFailureOf } from '@/lib/publication/publishDebate';
 function debateHref(action: StepUpAuthorizationRequest['action'], runId: string): string {
     return action === 'DELETE_PRIVATE_DEBATE' ? `/debates/${encodeURIComponent(runId)}` : `/debate/${runId}`;
 }
-/**
- * The debate page's endings: a debate that cannot be deleted here ("… Nothing was deleted."), and one that could not be checked just
- * now. The resumed Delete cannot know whether the run is a dig, so it says "debate".
- */
-export const DIG_REFUSED_KEY = 'v4.deletePrivate.notOffered';
-export const NOT_CHECKED_KEY = 'v4.deletePrivate.readFailed';
 export type SecurityResumeHandler = (authorization: StepUpAuthorizationRequest, initialProof: ConfirmedSecurityAction) => void | Promise<void>;
 /** Task12 consumes onResume for its profile/method/provider panels; proof remains one-use and exact. */
-export function SecurityActionResume({ catalog, settingsCatalog, publicCatalog, deleteCatalog, locale, client = contractClient, takeProof = takeSocialStepUp, onResume, onRemovedByCheck }: {
+export function SecurityActionResume({ catalog, settingsCatalog, publicCatalog, deleteEndings, locale, client = contractClient, takeProof = takeSocialStepUp, onResume, onRemovedByCheck }: {
     catalog: MessageCatalog;
     settingsCatalog: MessageCatalog;
     publicCatalog: MessageCatalog;
-    /** The debate page's own Delete endings (`v4.deletePrivate.notOffered`, `v4.deletePrivate.readFailed`), in the reader's language. */
-    deleteCatalog?: MessageCatalog | undefined;
+    /** The debate page's own Delete sentences, in the reader's language. The resumed Delete cannot know a dig, so they say "debate". */
+    deleteEndings?: DeleteEndings | undefined;
     locale: LocaleCode;
     client?: ContractClient;
     takeProof?: () => StepUpResponse | null;
@@ -137,8 +133,15 @@ export function SecurityActionResume({ catalog, settingsCatalog, publicCatalog, 
                 }
             }
             else if (action === 'DELETE_PRIVATE_DEBATE' && 'target_run_id' in grant) {
-                const response = await client.deletePrivateDebate(grant.target_run_id, result.step_up_grant.token);
-                message = t(publicCatalog, response.status === 'CLEANED' ? 'public.publication.deletedCleaned' : 'public.publication.deletionPending');
+                const end = await deleteRun({ client, runId: grant.target_run_id, token: result.step_up_grant.token, confirmedAtMs: Date.now(),
+                    wanted: () => active.current, onTrouble: (trouble) => {
+                        // The check is over: the section says that the page is finding out, in place of the empty form.
+                        setProof(null);
+                        setStatus(deleteEndings === undefined ? null : trouble === 'LOST' ? deleteEndings.lost : deleteEndings.working);
+                    } });
+                if (end === 'STOPPED')
+                    return;
+                message = end === 'DELETED' ? t(publicCatalog, 'public.publication.deletedCleaned') : deleteEndingLine(end, deleteEndings, publicCatalog);
             }
             else if (action === 'DELETE_ACCOUNT') {
                 const response = await client.scheduleAccountErasure(result.step_up_grant.token);
@@ -199,18 +202,12 @@ export function SecurityActionResume({ catalog, settingsCatalog, publicCatalog, 
                     setStatement(published.statement);
                     setStatus(null);
                 }
+                else if (published?.kind === 'DELETED' && deleteEndings !== undefined) {
+                    setStatus(deleteEndings.cannotPublish);
+                }
                 else if (published !== null)
                     setStatus(t(publicCatalog, published.kind === 'CHECK_UNAVAILABLE' ? 'public.publication.contentCheck.unavailable'
                         : published.kind === 'UNKNOWN' || published.kind === 'PUBLISHING_UNAVAILABLE' ? 'public.publication.statusUnavailable' : 'public.publication.changeUnauthorized'));
-                // A dig is part of its debate: the server refuses deleting one alone, with nothing deleted (migration 0248). The plain
-                // ending the debate page says for it, not a sentence about credentials.
-                else if (action === 'DELETE_PRIVATE_DEBATE' && failure instanceof ContractHttpError && failure.serverCode === 'DIG_NOT_DELETABLE' && deleteCatalog?.[DIG_REFUSED_KEY] !== undefined)
-                    setStatus(t(deleteCatalog, DIG_REFUSED_KEY));
-                // The same rule could not be checked just now: nothing was deleted, try again.
-                else if (action === 'DELETE_PRIVATE_DEBATE' && failure instanceof ContractHttpError && failure.serverCode === 'DELETE_NOT_CHECKED' && deleteCatalog?.[NOT_CHECKED_KEY] !== undefined)
-                    setStatus(t(deleteCatalog, NOT_CHECKED_KEY));
-                else if (action === 'DELETE_PRIVATE_DEBATE')
-                    setStatus(t(publicCatalog, failure instanceof ContractHttpError && failure.serverCode === 'DEBATE_MUST_BE_PRIVATE' ? 'public.publication.mustBePrivate' : failure instanceof ContractHttpError && failure.serverCode === 'LEGACY_CONTENT_RETAINED' ? 'public.publication.legacyRetained' : 'public.publication.deletionUnauthorized'));
                 else if (action === 'DELETE_ACCOUNT')
                     setStatus(t(settingsCatalog, failure instanceof ContractHttpError && failure.serverCode === 'ACCOUNT_NOTIFICATION_CHANNEL_REQUIRED' ? 'settings.erasure.notificationChannelRequired' : 'settings.erasure.notAuthorized'));
                 else if (action === 'EXPORT_DATA')

@@ -28,6 +28,8 @@ export type PublishOutcome =
   | Readonly<{ kind: "LIMIT" }>
   /** A dig, which is never published (409). */
   | Readonly<{ kind: "DIG" }>
+  /** The person deleted this debate, here or on another page (409): it stays private and is being destroyed. */
+  | Readonly<{ kind: "DELETED" }>
   /**
    * Any other refusal of the request (a 4xx). The route answers 404 alike for a grant it did not accept, a debate that is not the
    * person's, and a debate that is ALREADY public (it never publishes twice), so this alone does not say the debate is private.
@@ -47,6 +49,7 @@ export function publishFailureOf(failure: unknown): PublishFailure {
   if (failure.serverCode === "PUBLICATION_CHECK_UNAVAILABLE") return { kind: "CHECK_UNAVAILABLE" };
   if (failure.serverCode === "PUBLICATION_UNAVAILABLE") return { kind: "PUBLISHING_UNAVAILABLE" };
   if (failure.serverCode === "DIG_NOT_PUBLISHABLE") return { kind: "DIG" };
+  if (failure.serverCode === "DEBATE_DELETED") return { kind: "DELETED" };
   if (failure.status === 429 || failure.serverCode === "ADMISSION_RATE_LIMITED") return { kind: "LIMIT" };
   if (failure.status >= 400 && failure.status < 500) return { kind: "UNAUTHORIZED" };
   return { kind: "UNKNOWN" };

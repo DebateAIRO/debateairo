@@ -10,6 +10,7 @@ import v4 from "../../apps/ui/messages/en/v4.json" with { type: "json" };
 import { V4DeletePrivate } from "../../apps/ui/components/v4/V4DeletePrivate.js";
 import { V4OwnerHeadLines } from "../../apps/ui/components/v4/V4PublicOwner.js";
 import { SecurityActionResume } from "../../apps/ui/components/auth/SecurityActionResume.js";
+import { deleteEndingsOf } from "../../apps/ui/lib/v4/deleteEndings.js";
 import { allMapsDeletedHref, deletedNewsOf } from "../../apps/ui/lib/v4/allMaps.js";
 import { click, input, mount, unmount } from "./task11-harness.js";
 import { installFocusFixup } from "./kbd-focus-fixup.js";
@@ -20,14 +21,13 @@ vi.mock("@/lib/consumerWebAuthn", () => ({ createConsumerWebAuthnBrowser: () => 
  * "Delete this debate" on the owner's own private debate page, with the shapes the real server answers:
  *   - GET /v1/runs/{id}/visibility (apps/api/src/publications.ts readOwnedVisibility) answers PRIVATE or PUBLISHED, `dig: true` on a dig,
  *     `may_publish: true` on the owner's finished private debate that did not run on Free, `public_stage: "KEPT_PRIVATE"` on a Free debate
- *     the check kept private, a `publish_wait`, and 404 on someone else's debate. It names no stage before a Free debate's check, and it
- *     does not read the erasure: a deleted debate still reads PRIVATE.
- *   - DELETE /v1/debates/{id} answers 200 CLEANED (also for a debate already deleted, under a fresh confirmation), 202 PENDING, 409
- *     DEBATE_MUST_BE_PRIVATE or LEGACY_CONTENT_RETAINED, 404 NOT_FOUND, 503 ACCOUNT_ERASURE_UNAVAILABLE.
- * Offered on every debate the read says is private right now (a Free debate waiting for its check included), but a dig or one whose Make
- * public waits for its checks; read again when the dialog opens and before sending;
- * "nothing was deleted" only for a refusal the server states, "being deleted" once any send said PENDING, and "could not confirm" for an
- * answer that is lost or a failure with no refusal of the server's.
+ *     the check kept private, a `publish_wait`, and 404 on someone else's debate.
+ *   - DELETE /v1/debates/{id} answers 200 CLEANED (gone), 202 PENDING (the site keeps the request and finishes it), 503 DELETE_NOT_KEPT
+ *     (nothing kept, the confirmation still good), 409 DEBATE_MUST_BE_PRIVATE, LEGACY_CONTENT_RETAINED or DIG_NOT_DELETABLE, 404 for a
+ *     confirmation it does not take, 503 ACCOUNT_ERASURE_UNAVAILABLE.
+ *   - GET /v1/debates/{id}/deletion says how far a kept request is, and 404 when none is kept.
+ * Offered on every debate the read says is private right now, one whose Make public waits included. The page is never told to reload, to
+ * wait, or to press again: it finds out what became of a press by itself, and "nothing was deleted" is said only when that is certain.
  */
 
 const RUN = "11111111-1111-4111-8111-111111111111";
@@ -54,23 +54,31 @@ function clientWith(over: Record<string, unknown> = {}) {
   return {
     readRunVisibility: vi.fn().mockResolvedValue(PAID_PRIVATE),
     deletePrivateDebate: vi.fn().mockResolvedValue({ status: "CLEANED" }),
+    readDebateDeletion: vi.fn().mockImplementation(async () => { throw notFound(); }),
     authMethods: vi.fn().mockResolvedValue({ methods: [], recovery_codes_remaining: 0, available_step_up_methods: ["password_totp"], step_up_providers: [] }),
     stepUp: vi.fn().mockResolvedValue(grant()),
     ...over
   };
 }
 
-async function shown(client: ReturnType<typeof clientWith>, { digWorking = false, withDigs = false } = {}) {
+async function shown(client: ReturnType<typeof clientWith>, { working = false, withDigs = false, waits = [0] as readonly number[] } = {}) {
   const onDeleted = vi.fn();
-  const view = (dig: boolean) => <StrictMode><V4DeletePrivate runId={RUN} catalog={C} publicCatalog={P} client={client as never}
-    digWorking={dig} withDigs={withDigs} onDeleted={onDeleted} retryMs={0} /></StrictMode>;
-  const { host, root } = await mount(view(digWorking));
+  const onBusy = vi.fn();
+  const { host, root } = await mount(<StrictMode><V4DeletePrivate runId={RUN} catalog={C} publicCatalog={P} client={client as never}
+    working={working} withDigs={withDigs} onDeleted={onDeleted} onBusy={onBusy} waits={waits} /></StrictMode>);
   const unfix = installFocusFixup();
-  cleanups.push(async () => { unfix(); await unmount(root, host); });
-  /** The page now says a dig is (or is no longer) at work. */
-  const digNow = (dig: boolean) => act(async () => root.render(view(dig)));
-  return { host, onDeleted, digNow };
+  let gone = false;
+  const leave = async (): Promise<void> => {
+    if (gone) return;
+    gone = true;
+    unfix();
+    await unmount(root, host);
+  };
+  cleanups.push(leave);
+  return { host, onDeleted, onBusy, leave };
 }
+const deletion = (state: string) => ({ state, asked_at: "2026-12-24T09:00:00.000Z" });
+const saidOn = (host: HTMLElement) => host.querySelector("[data-delete-private-said]")?.textContent;
 
 const dialog = () => document.querySelector<HTMLElement>("[data-delete-private-dialog]");
 const settle = () => act(async () => { for (let i = 0; i < 10; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)); });
@@ -104,6 +112,7 @@ describe("where Delete is offered (the visibility read as the server sends it)",
     ["the owner's finished private debate the read offers Make public on", PAID_PRIVATE],
     ["a private debate the read says nothing more of (a Free debate waiting for its check, or failed or queued work)", PLAIN_PRIVATE],
     ["a Free debate the check kept private", { state: "PRIVATE", public_ref: null, public_stage: "KEPT_PRIVATE" }],
+    ["a debate whose Make public waits for its checks", WAITING],
     ["a debate whose last Make public ended without publishing", { state: "PRIVATE", public_ref: null, publish_wait: { state: "NOT_CHECKED" } }]
   ])("on %s: one quiet line", async (_name, read) => {
     const { host } = await shown(clientWith({ readRunVisibility: vi.fn().mockResolvedValue(read) }));
@@ -114,7 +123,6 @@ describe("where Delete is offered (the visibility read as the server sends it)",
 
   it.each([
     ["a public debate", { state: "PUBLISHED", public_ref: "22222222-2222-4222-8222-222222222222" }],
-    ["a debate whose Make public waits for its checks", WAITING],
     ["a dig, by the read's own word", { state: "PRIVATE", public_ref: null, dig: true }],
     ["a dig the read would offer Make public on", { state: "PRIVATE", public_ref: null, dig: true, may_publish: true }]
   ])("not on %s", async (_name, read) => {
@@ -127,6 +135,14 @@ describe("where Delete is offered (the visibility read as the server sends it)",
     const { host } = await shown(clientWith({ readRunVisibility: vi.fn().mockRejectedValue(http(404, "RUN_NOT_FOUND")) }));
     expect(host.querySelector("[data-delete-private]")).toBeNull();
     expect(host.textContent).toBe("");
+  });
+
+  it("a read that fails takes nothing away: the server decides at the press", async () => {
+    const client = clientWith({ readRunVisibility: vi.fn().mockRejectedValue(lost()) });
+    const { host, onDeleted } = await shown(client);
+    await deleteIt(host);
+    expect(client.deletePrivateDebate).toHaveBeenCalledTimes(1);
+    expect(onDeleted).toHaveBeenCalledWith("DONE");
   });
 
   it("the owner's head lines draw it under the mark", async () => {
@@ -184,96 +200,77 @@ describe("the dialog", () => {
     expect(client.stepUp).toHaveBeenCalledWith("test-password", "123456", { action: "DELETE_PRIVATE_DEBATE", target_run_id: RUN });
   });
 
-  it("reads again as it opens: a debate whose Make public now waits for its checks is not deleted, and the line goes", async () => {
+  it("a Make public that waits for its checks: the warning says that it stops too, and Delete can be pressed", async () => {
+    const client = clientWith({ readRunVisibility: vi.fn().mockResolvedValue(WAITING) });
+    const { host, onDeleted } = await shown(client);
+    await openIt(host);
+    expect(dialog()!.querySelector("[data-delete-private-publish-waits]")?.textContent)
+      .toBe("This debate is waiting to go public. If you delete it, we stop that too.");
+    await act(async () => document.querySelector<HTMLInputElement>("[data-delete-private-ack]")!.click());
+    await click(document.body, P["public.publication.permanentlyDelete"]!);
+    await prove();
+    expect(onDeleted).toHaveBeenCalledWith("DONE");
+  });
+
+  it("a debate still being worked on: the warning says that everything stops, and Delete can be pressed", async () => {
+    const { host, onDeleted } = await shown(clientWith(), { working: true });
+    await openIt(host);
+    expect(dialog()!.querySelector("[data-delete-private-still-worked]")?.textContent).toBe("This debate is still being worked on. If you "
+      + "delete it, everything stops now. What the AIs have already done stays counted in your quota.");
+    await act(async () => document.querySelector<HTMLInputElement>("[data-delete-private-ack]")!.click());
+    await click(document.body, P["public.publication.permanentlyDelete"]!);
+    await prove();
+    expect(onDeleted).toHaveBeenCalledWith("DONE");
+  });
+
+  it("a debate at rest says neither", async () => {
+    const { host } = await shown(clientWith());
+    await openIt(host);
+    expect(dialog()!.querySelector("[data-delete-private-publish-waits], [data-delete-private-still-worked]")).toBeNull();
+  });
+
+  it("reads again as it opens: a debate that is public now is said so, and the line goes", async () => {
     const client = clientWith();
     const { host } = await shown(client);
-    client.readRunVisibility.mockResolvedValue(WAITING);
+    client.readRunVisibility.mockResolvedValue({ state: "PUBLISHED", public_ref: "22222222-2222-4222-8222-222222222222" });
     await openIt(host);
-    expect(refused()?.getAttribute("data-delete-private-refused")).toBe("PUBLISH_WAITING");
-    expect(refused()?.textContent).toBe(C["v4.deletePrivate.publishWaiting"]);
-    expect(dialog()!.querySelector("[data-delete-private-confirm]")).toBeNull();
+    expect(refused()?.textContent).toBe(P["public.publication.mustBePrivate"]);
     await click(document.body, C["v4.deletePrivate.close"]!);
     expect(host.querySelector("[data-delete-private-open]")).toBeNull();
   });
 
-  it("a read that fails as it opens: no warning, no security check, a plain sentence", async () => {
-    const client = clientWith();
-    const { host, onDeleted } = await shown(client);
-    client.readRunVisibility.mockRejectedValue(lost());
-    await openIt(host);
-    expect(refused()?.getAttribute("data-delete-private-refused")).toBe("READ_FAILED");
-    expect(refused()?.textContent).toBe(C["v4.deletePrivate.readFailed"]);
-    expect(dialog()!.querySelector("[data-delete-private-confirm], [data-delete-private-ack]")).toBeNull();
-    expect(client.deletePrivateDebate).not.toHaveBeenCalled();
-    expect(onDeleted).not.toHaveBeenCalled();
-    await click(document.body, C["v4.deletePrivate.close"]!);
-    expect(host.querySelector("[data-delete-private-open]")).not.toBeNull();
-  });
-
-  it("reads again just before sending: a debate that went public meanwhile is not sent, and the confirmation stays unused", async () => {
+  it("a read that fails as it opens still shows the warning", async () => {
     const client = clientWith();
     const { host } = await shown(client);
-    await toConfirm(host);
-    client.readRunVisibility.mockResolvedValue({ state: "PUBLISHED", public_ref: "22222222-2222-4222-8222-222222222222" });
-    await prove();
-    expect(client.deletePrivateDebate).not.toHaveBeenCalled();
-    expect(refused()?.textContent).toBe(P["public.publication.mustBePrivate"]);
-  });
-
-  it("a read that fails just before sending sends nothing", async () => {
-    const client = clientWith();
-    const { host, onDeleted } = await shown(client);
-    await toConfirm(host);
     client.readRunVisibility.mockRejectedValue(lost());
-    await prove();
-    expect(client.deletePrivateDebate).not.toHaveBeenCalled();
-    expect(onDeleted).not.toHaveBeenCalled();
-    expect(refused()?.textContent).toBe(C["v4.deletePrivate.readFailed"]);
-  });
-
-  it("while a dig of the debate works, says to wait for it and offers no Delete", async () => {
-    const { host } = await shown(clientWith(), { digWorking: true });
     await openIt(host);
-    expect(dialog()!.querySelector("[data-delete-private-dig-working]")?.textContent).toBe(C["v4.deletePrivate.digWorking"]);
-    expect(dialog()!.querySelector("[data-delete-private-press]")).toBeNull();
-    expect(dialog()!.querySelector("[data-delete-private-ack]")).toBeNull();
+    expect(dialog()!.getAttribute("data-delete-private-step")).toBe("WARN");
   });
 
-  it("a dig that starts while the security check is open takes the check away, and nothing can be sent", async () => {
-    const client = clientWith();
-    const { host, digNow } = await shown(client);
-    await toConfirm(host);
-    expect(dialog()!.querySelector("[data-delete-private-confirm]")).not.toBeNull();
-    await digNow(true);
-    expect(dialog()!.querySelector("[data-delete-private-confirm]")).toBeNull();
-    expect(dialog()!.querySelector("[data-delete-private-dig-working]")?.textContent).toBe(C["v4.deletePrivate.digWorking"]);
-    expect(client.deletePrivateDebate).not.toHaveBeenCalled();
-  });
-
-  it("a dig that starts after the confirmation but before the send stops the send", async () => {
-    let confirmNow: (value: unknown) => void = () => undefined;
-    const client = clientWith({ stepUp: vi.fn(() => new Promise((resolve) => { confirmNow = resolve; })) });
-    const { host, digNow, onDeleted } = await shown(client);
-    await toConfirm(host);
-    await click(document.body, PASSWORD_WAY);
-    await input(document.body, "[name=security-password]", "test-password");
-    await input(document.body, "[name=security-code]", "123456");
-    // The confirmation lands and the page reads the debate again before sending; meanwhile the page says a dig started.
-    let readDone: (value: unknown) => void = () => undefined;
-    client.readRunVisibility.mockImplementation(() => new Promise((resolve) => { readDone = resolve; }));
-    await act(async () => confirmNow(grant()));
-    await settle();
-    await digNow(true);
-    await act(async () => readDone(PAID_PRIVATE));
-    await settle();
-    expect(client.deletePrivateDebate).not.toHaveBeenCalled();
-    expect(onDeleted).not.toHaveBeenCalled();
-    expect(refused()?.textContent).toBe(C["v4.deletePrivate.digStarted"]);
+  it("tells the page while a step is open, so the screen under it stands still", async () => {
+    const { host, onBusy } = await shown(clientWith());
+    expect(onBusy.mock.calls.at(-1)).toEqual([false]);
+    await openIt(host);
+    expect(onBusy.mock.calls.at(-1)).toEqual([true]);
+    await click(document.body, P["public.publication.cancel"]!);
+    expect(onBusy.mock.calls.at(-1)).toEqual([false]);
   });
 });
 
 describe("what the delete answers", () => {
-  it("CLEANED (also what a debate already deleted in another tab answers): the page is handed the news for the list", async () => {
+  it("says at once that it is being deleted, with nothing to press", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    const { host, onDeleted } = await shown(clientWith({ deletePrivateDebate: vi.fn(() => new Promise((resolve) => { answer = resolve; })) }));
+    await deleteIt(host);
+    expect(dialog()!.querySelector("[data-delete-private-working]")?.textContent).toBe("Deleting your debate…");
+    expect(saidOn(host)).toBe("Deleting your debate…");
+    expect(dialog()!.querySelectorAll("button")).toHaveLength(0);
+    await act(async () => answer({ status: "CLEANED" }));
+    await settle();
+    expect(onDeleted).toHaveBeenCalledWith("DONE");
+  });
+
+  it("CLEANED: the page is handed the news for the list", async () => {
     const client = clientWith();
     const { host, onDeleted } = await shown(client);
     await deleteIt(host);
@@ -281,67 +278,135 @@ describe("what the delete answers", () => {
     expect(onDeleted).toHaveBeenCalledWith("DONE");
   });
 
-  it("PENDING, then CLEANED: the same confirmation is sent again", async () => {
-    const client = clientWith({ deletePrivateDebate: vi.fn().mockResolvedValueOnce({ status: "PENDING" }).mockResolvedValueOnce({ status: "CLEANED" }) });
-    const { host, onDeleted } = await shown(client);
-    await deleteIt(host);
-    expect(client.deletePrivateDebate).toHaveBeenCalledTimes(2);
-    expect(client.deletePrivateDebate).toHaveBeenNthCalledWith(2, RUN, TOKEN);
-    expect(onDeleted).toHaveBeenCalledWith("DONE");
-  });
-
-  it("PENDING every time: the list says it is being deleted", async () => {
-    const client = clientWith({ deletePrivateDebate: vi.fn().mockResolvedValue({ status: "PENDING" }) });
-    const { host, onDeleted } = await shown(client);
-    await deleteIt(host);
-    expect(client.deletePrivateDebate).toHaveBeenCalledTimes(3);
-    expect(onDeleted).toHaveBeenCalledWith("PENDING");
-  });
+  it.each([["MARKING", "PENDING"], ["MARKED", "PENDING"], ["DONE", "DONE"]])(
+    "PENDING, kept by the site and %s: sent once, and the page takes over", async (state, news) => {
+      const client = clientWith({ deletePrivateDebate: vi.fn().mockResolvedValue({ status: "PENDING" }),
+        readDebateDeletion: vi.fn().mockResolvedValue(deletion(state)) });
+      const { host, onDeleted } = await shown(client);
+      await deleteIt(host);
+      expect(client.deletePrivateDebate).toHaveBeenCalledTimes(1);
+      expect(onDeleted.mock.calls).toEqual([[news]]);
+    });
 
   it.each([
-    ["no answer (the connection dropped)", lost()],
-    ["a 5xx with no refusal of the server's", http(502, null)],
-    ["the confirmation no longer accepted (the background finished and spent it)", notFound()],
-    ["a debate saved the older way", http(409, "LEGACY_CONTENT_RETAINED")],
-    ["deleting switched off", http(503, "ACCOUNT_ERASURE_UNAVAILABLE")],
-    ["too many tries", http(429, "RATE_LIMITED")]
-  ])("PENDING, then %s: being deleted, never \"nothing was deleted\"", async (_name, failure) => {
-    const client = clientWith({ deletePrivateDebate: vi.fn().mockResolvedValueOnce({ status: "PENDING" }).mockRejectedValueOnce(failure) });
-    const { host, onDeleted } = await shown(client);
-    await deleteIt(host);
-    expect(onDeleted).toHaveBeenCalledWith("PENDING");
-    expect(refused()).toBeFalsy();
-  });
-
-  it.each([
-    ["the first send's answer lost", lost()],
-    // The API answers 404 NOT_FOUND also for a deletion that was marked but could not be verified (INVALID_EVIDENCE): never "not accepted".
-    ["a 404 with the server's NOT_FOUND", notFound()],
-    ["a 404 without a code", http(404, null)],
-    ["the first send failing with a 5xx and no refusal of the server's", http(500, null)],
+    ["the connection dropped", lost()],
     ["a proxy error page", http(504, null)],
     ["an answer that cannot be read", new ContractHttpError("INVALID_RESPONSE", 200, "Invalid response")]
-  ])("%s: could not confirm, never \"nothing was deleted\"", async (_name, failure) => {
-    const client = clientWith({ deletePrivateDebate: vi.fn().mockRejectedValue(failure) });
+  ])("%s, but the site had kept it: found out by itself, never sent twice", async (_name, failure) => {
+    const client = clientWith({ deletePrivateDebate: vi.fn().mockRejectedValue(failure),
+      readDebateDeletion: vi.fn().mockResolvedValue(deletion("MARKED")) });
     const { host, onDeleted } = await shown(client);
     await deleteIt(host);
+    expect(client.deletePrivateDebate).toHaveBeenCalledTimes(1);
+    expect(onDeleted.mock.calls).toEqual([["PENDING"]]);
+  });
+
+  it("answers lost and nothing kept: the same confirmed press is sent again by itself until it lands", async () => {
+    const client = clientWith({ deletePrivateDebate: vi.fn().mockRejectedValueOnce(lost()).mockRejectedValueOnce(http(503, "DELETE_NOT_KEPT"))
+      .mockResolvedValueOnce({ status: "CLEANED" }) });
+    const { host, onDeleted } = await shown(client);
+    await deleteIt(host);
+    await settle();
+    expect(client.deletePrivateDebate.mock.calls).toEqual([[RUN, TOKEN], [RUN, TOKEN], [RUN, TOKEN]]);
+    expect(client.stepUp).toHaveBeenCalledTimes(1);
+    expect(onDeleted.mock.calls).toEqual([["DONE"]]);
+  });
+
+  it("while the server cannot be reached it says so, sends nothing again, and may be closed; the line then says it on the page", async () => {
+    const read = vi.fn().mockRejectedValue(lost());
+    const client = clientWith({ deletePrivateDebate: vi.fn().mockRejectedValue(lost()), readDebateDeletion: read });
+    const { host, onDeleted, onBusy } = await shown(client, { waits: [5] });
+    await deleteIt(host);
+    const line = "We lost the connection while deleting. We are checking whether it was deleted; this line updates by itself.";
+    expect(dialog()!.querySelector("[data-delete-private-working]")?.textContent).toBe(line);
+    expect(client.deletePrivateDebate).toHaveBeenCalledTimes(1);
+    await click(document.body, C["v4.deletePrivate.close"]!);
+    expect(dialog()).toBeNull();
+    expect(host.querySelector("[data-delete-private-behind]")?.textContent).toBe(line);
+    expect(host.querySelector("[data-delete-private-open]")).toBeNull();
+    expect(onBusy.mock.calls.at(-1)).toEqual([true]);
+    read.mockResolvedValue(deletion("DONE"));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+    expect(onDeleted.mock.calls).toEqual([["DONE"]]);
+  });
+
+  it("the site could not keep it yet: still \"Deleting your debate…\", not a lost connection", async () => {
+    const { host } = await shown(clientWith({ deletePrivateDebate: vi.fn().mockRejectedValue(http(503, "DELETE_NOT_KEPT")) }), { waits: [1000] });
+    await deleteIt(host);
+    const line = dialog()!.querySelector("[data-delete-private-working]")!;
+    expect(line.getAttribute("data-delete-private-working")).toBe("NOT_KEPT");
+    expect(line.textContent).toBe("Deleting your debate…");
+    expect(dialog()!.querySelector("[data-delete-private-close]")).not.toBeNull();
+  });
+
+  it("the confirmation ran out with nothing kept: only the security check again, and it says why", async () => {
+    const started = Date.now();
+    const clock = vi.spyOn(Date, "now");
+    const client = clientWith({ deletePrivateDebate: vi.fn(async () => { clock.mockReturnValue(started + 300_000); throw lost(); }) });
+    cleanups.push(() => clock.mockRestore());
+    const { host, onDeleted } = await shown(client);
+    await deleteIt(host);
+    expect(dialog()!.getAttribute("data-delete-private-step")).toBe("CONFIRM");
+    expect(dialog()!.querySelector("[data-delete-private-ran-out]")?.textContent)
+      .toBe("Your security confirmation is good for five minutes, and it ran out. Confirm once more and we go on.");
+    expect(client.deletePrivateDebate).toHaveBeenCalledTimes(1);
     expect(onDeleted).not.toHaveBeenCalled();
-    expect(refused()?.getAttribute("data-delete-private-refused")).toBe("UNCONFIRMED");
-    expect(refused()?.textContent).toBe(C["v4.deletePrivate.unconfirmed"]);
-    expect(dialog()!.textContent).toContain(C["v4.deletePrivate.unconfirmedTitle"]);
-    expect(dialog()!.textContent).not.toMatch(/[Nn]othing was deleted|was not deleted/u);
+    clock.mockRestore();
+    client.deletePrivateDebate.mockImplementation(async () => ({ status: "CLEANED" }) as never);
+    await prove();
+    expect(onDeleted.mock.calls).toEqual([["DONE"]]);
+  });
+
+  it("the confirmation ran out behind a closed dialog: said on the page, and no dialog opens by itself", async () => {
+    const started = Date.now();
+    const clock = vi.spyOn(Date, "now");
+    cleanups.push(() => clock.mockRestore());
+    const { host } = await shown(clientWith({ deletePrivateDebate: vi.fn().mockRejectedValue(lost()) }), { waits: [30] });
+    await deleteIt(host);
+    await click(document.body, C["v4.deletePrivate.close"]!);
+    clock.mockReturnValue(started + 300_000);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 60)); });
+    expect(dialog()).toBeNull();
+    expect(host.querySelector("[data-delete-private-after]")?.textContent).toBe("Nothing was deleted.");
+    expect(host.querySelector("[data-delete-private-open]")).not.toBeNull();
+  });
+
+  it.each([["401", http(401, "SESSION_REQUIRED")], ["403", http(403, "CSRF_REJECTED")]])(
+    "a sign-in that ended (%s): the security check once more, nothing claimed", async (_name, failure) => {
+      const client = clientWith({ deletePrivateDebate: vi.fn().mockRejectedValue(failure) });
+      const { host, onDeleted } = await shown(client);
+      await deleteIt(host);
+      expect(dialog()!.getAttribute("data-delete-private-step")).toBe("CONFIRM");
+      expect(dialog()!.querySelector("[data-delete-private-ran-out]")).toBeNull();
+      expect(client.deletePrivateDebate).toHaveBeenCalledTimes(1);
+      expect(onDeleted).not.toHaveBeenCalled();
+    });
+
+  it("a confirmation the server does not take: asked for once more, and the second time it cannot be deleted here", async () => {
+    const client = clientWith({ deletePrivateDebate: vi.fn().mockRejectedValue(notFound()) });
+    const { host } = await shown(client);
+    await deleteIt(host);
+    expect(dialog()!.getAttribute("data-delete-private-step")).toBe("CONFIRM");
+    await prove();
+    expect(refused()?.textContent).toBe(C["v4.deletePrivate.notOffered"]);
+    expect(client.deletePrivateDebate).toHaveBeenCalledTimes(2);
+  });
+
+  it("a debate deleted already in another tab: gone, not \"not found\"", async () => {
+    const client = clientWith({ deletePrivateDebate: vi.fn().mockRejectedValue(notFound()), readDebateDeletion: vi.fn().mockResolvedValue(deletion("DONE")) });
+    const { host, onDeleted } = await shown(client);
+    await deleteIt(host);
+    expect(onDeleted.mock.calls).toEqual([["DONE"]]);
   });
 
   it.each([
-    ["the must-be-private refusal", http(409, "DEBATE_MUST_BE_PRIVATE"), "MUST_BE_PRIVATE", P["public.publication.mustBePrivate"]],
+    ["the debate went public a moment before", http(409, "DEBATE_MUST_BE_PRIVATE"), "WENT_PUBLIC", "Your debate went public a moment before you "
+      + "pressed Delete, so it can't be deleted here. If it shows personal details, write to office@dezbatere.ro."],
     ["a debate saved the older way", http(409, "LEGACY_CONTENT_RETAINED"), "LEGACY", C["v4.deletePrivate.legacy"]],
     // A dig the server refuses to delete alone (migration 0248): the plain "cannot be deleted here. Nothing was deleted." ending.
     ["a dig the server refuses to delete alone", http(409, "DIG_NOT_DELETABLE"), "NOT_OFFERED", C["v4.deletePrivate.notOffered"]],
-    // The same rule could not be checked just now: the plain "could not check, nothing was deleted, try again" ending.
-    ["the server could not check its rule just now", http(409, "DELETE_NOT_CHECKED"), "READ_FAILED", C["v4.deletePrivate.readFailed"]],
-    ["a session refusal (401 with the server's code)", http(401, "SESSION_REQUIRED"), "NOT_ACCEPTED", C["v4.deletePrivate.notAccepted"]],
-    ["a permission refusal (403 with the server's code)", http(403, "CSRF_REJECTED"), "NOT_ACCEPTED", C["v4.deletePrivate.notAccepted"]],
-    ["deleting switched off", http(503, "ACCOUNT_ERASURE_UNAVAILABLE"), "UNAVAILABLE", C["v4.deletePrivate.unavailable"]]
+    ["deleting switched off", http(503, "ACCOUNT_ERASURE_UNAVAILABLE"), "SWITCHED_OFF", "We have switched off deleting for now, so nothing was "
+      + "deleted. Delete comes back by itself when it is on again."]
   ])("%s, stated by the server: a plain sentence, nothing handed on", async (_name, failure, refusal, sentence) => {
     const client = clientWith({ deletePrivateDebate: vi.fn().mockRejectedValue(failure) });
     const { host, onDeleted } = await shown(client);
@@ -351,37 +416,51 @@ describe("what the delete answers", () => {
     expect(refused()?.getAttribute("data-delete-private-refused")).toBe(refusal);
     expect(refused()?.textContent).toBe(sentence);
     expect(dialog()!.textContent).toContain(C["v4.deletePrivate.notDeletedTitle"]);
-    expect(dialog()!.textContent).not.toMatch(/DEBATE_MUST_BE_PRIVATE|LEGACY_CONTENT_RETAINED|DIG_NOT_DELETABLE|DELETE_NOT_CHECKED|NOT_FOUND|ACCOUNT_ERASURE_UNAVAILABLE|409|404|503/u);
+    expect(dialog()!.textContent).not.toMatch(/DEBATE_MUST_BE_PRIVATE|LEGACY_CONTENT_RETAINED|DIG_NOT_DELETABLE|NOT_FOUND|ACCOUNT_ERASURE_UNAVAILABLE|409|404|503/u);
   });
 
-  it("PENDING, then the must-be-private refusal (given only when nothing is marked): the debate is public and stays, said so", async () => {
-    const client = clientWith({ deletePrivateDebate: vi.fn().mockResolvedValueOnce({ status: "PENDING" })
-      .mockRejectedValueOnce(http(409, "DEBATE_MUST_BE_PRIVATE")) });
-    const { host, onDeleted } = await shown(client);
+  it("went public before its turn, as the kept request says: said the same", async () => {
+    const { host } = await shown(clientWith({ deletePrivateDebate: vi.fn().mockResolvedValue({ status: "PENDING" }),
+      readDebateDeletion: vi.fn().mockResolvedValue(deletion("WENT_PUBLIC")) }));
     await deleteIt(host);
-    expect(onDeleted).not.toHaveBeenCalled();
-    expect(refused()?.getAttribute("data-delete-private-refused")).toBe("MUST_BE_PRIVATE");
-    expect(refused()?.textContent).toBe(P["public.publication.mustBePrivate"]);
-  });
-
-  it("PENDING, then the dig refusal (given only when nothing is marked): nothing was deleted, said so", async () => {
-    const client = clientWith({ deletePrivateDebate: vi.fn().mockResolvedValueOnce({ status: "PENDING" })
-      .mockRejectedValueOnce(http(409, "DIG_NOT_DELETABLE")) });
-    const { host, onDeleted } = await shown(client);
-    await deleteIt(host);
-    expect(onDeleted).not.toHaveBeenCalled();
-    expect(refused()?.getAttribute("data-delete-private-refused")).toBe("NOT_OFFERED");
-    expect(refused()?.textContent).toBe(C["v4.deletePrivate.notOffered"]);
-    expect(dialog()!.textContent).not.toContain("DIG_NOT_DELETABLE");
-  });
-
-  it("the must-be-private refusal takes the line away once the dialog closes", async () => {
-    const client = clientWith({ deletePrivateDebate: vi.fn().mockRejectedValue(http(409, "DEBATE_MUST_BE_PRIVATE")) });
-    const { host } = await shown(client);
-    await deleteIt(host);
+    expect(refused()?.getAttribute("data-delete-private-refused")).toBe("WENT_PUBLIC");
     await click(document.body, C["v4.deletePrivate.close"]!);
-    expect(dialog()).toBeNull();
     expect(host.querySelector("[data-delete-private-open]")).toBeNull();
+  });
+
+  it("a server that says PENDING and keeps nothing (one built before requests were kept): sent three times, then said as not certain", async () => {
+    const client = clientWith({ deletePrivateDebate: vi.fn().mockResolvedValue({ status: "PENDING" }) });
+    const { host, onDeleted } = await shown(client);
+    await deleteIt(host);
+    await settle();
+    expect(client.deletePrivateDebate).toHaveBeenCalledTimes(3);
+    expect(onDeleted).not.toHaveBeenCalled();
+    expect(refused()?.textContent).toBe(C["v4.deletePrivate.unconfirmed"]);
+    expect(dialog()!.textContent).not.toMatch(/[Nn]othing was deleted|was not deleted/u);
+  });
+
+  it("such a server that finishes on the second press: deleted", async () => {
+    const client = clientWith({ deletePrivateDebate: vi.fn().mockResolvedValueOnce({ status: "PENDING" }).mockResolvedValueOnce({ status: "CLEANED" }) });
+    const { host, onDeleted } = await shown(client);
+    await deleteIt(host);
+    expect(onDeleted.mock.calls).toEqual([["DONE"]]);
+  });
+
+  it("once the page is gone nothing more is asked or sent", async () => {
+    const client = clientWith({ deletePrivateDebate: vi.fn().mockRejectedValue(lost()), readDebateDeletion: vi.fn().mockRejectedValue(lost()) });
+    const { host, leave } = await shown(client, { waits: [5] });
+    await deleteIt(host);
+    await leave();
+    const asked = client.readDebateDeletion.mock.calls.length;
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(client.readDebateDeletion.mock.calls.length).toBe(asked);
+    expect(client.deletePrivateDebate).toHaveBeenCalledTimes(1);
+  });
+
+  it("no sentence of the Delete asks for a reload, a wait or another press", () => {
+    const sentences = ["working", "deleting", "marked", "lost", "switchedOff", "wentPublic", "ranOut", "stillWorked", "publishWaitsToo", "deleted"]
+      .map((key) => C[`v4.deletePrivate.${key}`]!);
+    for (const sentence of sentences) expect(sentence).not.toMatch(/reload|in a few minutes|delete it again|try again|press .* again/iu);
   });
 });
 
@@ -419,27 +498,43 @@ describe("coming back from a sign-in provider", () => {
     expect(deletePrivateDebate).toHaveBeenCalledWith(RUN, TOKEN);
   });
 
-  it.each([
-    ["refuses for a dig", "DIG_NOT_DELETABLE", "v4.deletePrivate.notOffered"],
-    ["could not check its rule just now", "DELETE_NOT_CHECKED", "v4.deletePrivate.readFailed"]
-  ])("a resumed Delete the server %s ends with the debate page's plain sentence: nothing was deleted", async (_name, code, key) => {
-    const deletePrivateDebate = vi.fn().mockRejectedValue(http(409, code));
-    const client = { authMethods: vi.fn().mockResolvedValue({ methods: [], recovery_codes_remaining: 10, available_step_up_methods: ["passkey"], step_up_providers: [] }),
-      deletePrivateDebate } as never;
+  /** The resumed Delete: ticked, confirmed with the proof that came back, and sent. */
+  async function resumed(client: Record<string, unknown>, endings = true): Promise<HTMLElement> {
     const { host, root } = await mount(<SecurityActionResume catalog={auth} settingsCatalog={settings} publicCatalog={publicCatalog}
-      deleteCatalog={{ "v4.deletePrivate.notOffered": C["v4.deletePrivate.notOffered"]!, "v4.deletePrivate.readFailed": C["v4.deletePrivate.readFailed"]! }}
-      locale="en" client={client} takeProof={() => grant() as never} />);
+      {...(endings ? { deleteEndings: deleteEndingsOf(C) } : {})} locale="en" takeProof={() => grant() as never}
+      client={{ authMethods: vi.fn().mockResolvedValue({ methods: [], recovery_codes_remaining: 10, available_step_up_methods: ["passkey"],
+        step_up_providers: [] }), readDebateDeletion: vi.fn().mockRejectedValue(notFound()), ...client } as never} />);
     cleanups.push(() => unmount(root, host));
     await settle();
     await act(async () => host.querySelector<HTMLInputElement>("input[type=checkbox]")!.click());
     const confirm = [...host.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === auth["auth.security.confirm"]);
     if (confirm !== undefined) await act(async () => confirm.click());
     await settle();
-    expect(deletePrivateDebate).toHaveBeenCalledWith(RUN, TOKEN);
+    return host;
+  }
+
+  it("a resumed Delete the server refuses for a dig ends with the debate page's plain sentence: nothing was deleted", async () => {
+    const host = await resumed({ deletePrivateDebate: vi.fn().mockRejectedValue(http(409, "DIG_NOT_DELETABLE")) });
     // It cannot know whether the run is a dig, so it says "debate".
-    expect(host.querySelector("[role=status]")?.textContent).toBe(C[key]);
-    expect(host.textContent).not.toContain(P["public.publication.deletionUnauthorized"]);
-    expect(host.textContent).not.toContain(code);
+    expect(host.querySelector("[role=status]")?.textContent).toBe(C["v4.deletePrivate.notOffered"]);
+    expect(host.textContent).not.toContain("DIG_NOT_DELETABLE");
+  });
+
+  it("a resumed Delete the site keeps: said as the debate page says it, sent once", async () => {
+    const deletePrivateDebate = vi.fn().mockResolvedValue({ status: "PENDING" });
+    const host = await resumed({ deletePrivateDebate, readDebateDeletion: vi.fn().mockResolvedValue(deletion("MARKED")) });
+    expect(deletePrivateDebate.mock.calls).toEqual([[RUN, TOKEN]]);
+    expect(host.querySelector("[role=status]")?.textContent).toBe(C["v4.deletePrivate.marked"]);
+  });
+
+  it("a resumed Delete the site could not keep yet says that it is being deleted, never an empty section", async () => {
+    const host = await resumed({ deletePrivateDebate: vi.fn().mockRejectedValue(http(503, "DELETE_NOT_KEPT")) });
+    expect(host.querySelector("[role=status]")?.textContent).toBe("Deleting your debate…");
+  });
+
+  it("a resumed Delete whose answer is lost says so while it finds out", async () => {
+    const host = await resumed({ deletePrivateDebate: vi.fn().mockRejectedValue(lost()), readDebateDeletion: vi.fn().mockRejectedValue(lost()) });
+    expect(host.querySelector("[role=status]")?.textContent).toBe(C["v4.deletePrivate.lost"]);
   });
 });
 

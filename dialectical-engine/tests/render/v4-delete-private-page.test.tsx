@@ -4,6 +4,7 @@ import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContractHttpError } from "@debateai/contract";
 import { RunProjectionSchema } from "../../packages/contract/src/index.js";
+import { digQuestion } from "../../apps/ui/lib/v4/askText.js";
 import publicEnglish from "../../apps/ui/messages/en/public.json" with { type: "json" };
 import { CATALOG, digPart, harness, mountMap, page, resetHarness, seededAnswer, settle, unmountMap } from "./v4-debate-harness.js";
 
@@ -16,9 +17,10 @@ vi.mock("@/lib/v4/accountMemory", async (original) => (await import("./v4-debate
 vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness.js")).moneyMock(await original()));
 
 /*
- * "Delete this debate" on the owner's debate page (`/debates/<id>`): drawn in the head under the Private mark on the owner's own
- * finished private debate, never on a public one, someone else's, a dig or a running debate; once deleted, the page draws none of
- * the debate again and replaces itself with the person's list, which says it was deleted.
+ * "Delete this debate" on the owner's debate page (`/debates/<id>`): drawn under the Private mark on the owner's own private debate on every
+ * screen it can be on (waiting, running, paused, failed, finished), never on a public one, someone else's or a dig. Once deleted, the page
+ * draws none of the debate again and replaces itself with the person's list, which says it was deleted; while the site still finishes, it
+ * says how far it is, also when the address is opened again.
  */
 
 const REF = "f1000000-0000-4000-8000-000000000001";
@@ -28,7 +30,10 @@ const scene = vi.hoisted(() => ({
   stage: "PRIVATE" as string,
   visibility: {} as Record<string, unknown> | Error,
   deletes: [] as [string, string][],
-  remove: null as null | (() => Promise<unknown>)
+  remove: null as null | (() => Promise<unknown>),
+  /** What the read of a kept Delete says: a state, or null for none kept. */
+  deletion: null as string | null,
+  deletionReads: 0
 }));
 
 vi.mock("@/lib/api", async (original) => {
@@ -45,6 +50,11 @@ vi.mock("@/lib/api", async (original) => {
       deletePrivateDebate: (runId: string, grant: string) => {
         scene.deletes.push([runId, grant]);
         return scene.remove === null ? Promise.resolve({ status: "CLEANED" }) : scene.remove();
+      },
+      readDebateDeletion: () => {
+        scene.deletionReads += 1;
+        return scene.deletion === null ? Promise.reject(new ContractHttpError("NOT_FOUND", 404, "x", "NOT_FOUND"))
+          : Promise.resolve({ state: scene.deletion, asked_at: "2026-12-24T09:00:00.000Z" });
       }
     }
   };
@@ -76,6 +86,8 @@ beforeEach(() => {
   scene.visibility = { state: "PRIVATE", public_ref: null, may_publish: true };
   scene.deletes = [];
   scene.remove = null;
+  scene.deletion = null;
+  scene.deletionReads = 0;
 });
 afterEach(async () => {
   await unmountMap();
@@ -88,6 +100,17 @@ const named = (name: string): HTMLButtonElement =>
 async function press(element: HTMLElement): Promise<void> {
   await act(async () => element.click());
   await settle();
+}
+
+const unfinished = (extra: Record<string, unknown>) => RunProjectionSchema.parse({ run_ref: "r", question_line: "A question still being asked?",
+  state: "RUNNING", terminal_reason: null, hold_until: null, ...extra });
+const anywhere = (): HTMLButtonElement | null => page().querySelector<HTMLButtonElement>("[data-delete-private-open]");
+/** From the quiet line to the confirmed press. */
+async function deleteIt(): Promise<void> {
+  await press(anywhere()!);
+  await act(async () => document.querySelector<HTMLInputElement>("[data-delete-private-ack]")!.click());
+  await press(named(publicEnglish["public.publication.permanentlyDelete"]));
+  await press(named("Confirm it is you"));
 }
 
 describe("where the page draws Delete", () => {
@@ -112,7 +135,8 @@ describe("where the page draws Delete", () => {
     ["a Free debate with failed work", () => { harness.answer = seededAnswer(crypto.randomUUID(), {}, "FREE"); }],
     ["a paid debate with failed or queued work and no web part in its answer", () => {
       harness.answer = { ...seededAnswer(crypto.randomUUID()), web: undefined } as never;
-    }]
+    }],
+    ["a debate whose Make public waits for its checks", () => { scene.visibility = { state: "PRIVATE", public_ref: null, publish_wait: { state: "WAITING" } }; }]
   ];
   for (const [name, set] of privateNow) {
     it(`on ${name}: shown`, async () => {
@@ -123,16 +147,41 @@ describe("where the page draws Delete", () => {
     });
   }
 
+  it.each([
+    ["runs", {}, true],
+    ["waits for a free place", { state: "QUEUED" }, false],
+    ["is paused at the month's wall", { month_pause: { until: "2027-01-01T00:00:00.000Z", can_continue: false } }, false]
+  ] as const)("on a debate that %s, before any path is there: shown under its question, and the warning is right", async (_name, extra, works) => {
+    scene.visibility = { state: "PRIVATE", public_ref: null };
+    const parsed = RunProjectionSchema.safeParse({ run_ref: "r", question_line: "A question still being asked?", state: "RUNNING", terminal_reason: null, hold_until: null, ...extra });
+    expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
+    harness.run = parsed.data as never;
+    await mountMap(1600);
+    expect(anywhere()?.textContent).toBe(CATALOG["v4.deletePrivate.open"]);
+    await press(anywhere()!);
+    expect(document.querySelector("[data-delete-private-still-worked]") !== null).toBe(works);
+    // Over the page, not in the screen's own layer, which stands under the header.
+    expect(document.querySelector("[data-delete-private-scrim]")!.parentElement).toBe(document.body);
+  });
+
+  it("a running dig whose links could not be read is known by its question: none", async () => {
+    scene.visibility = { state: "PRIVATE", public_ref: null };
+    harness.run = unfinished({ question_line: digQuestion({ kind: "picks", path: { id: "n-free", line: "Free buses" },
+      picks: [{ kind: "OWN_VIEW", key: "own:n-free:1", group: "n-free", text: "Cars pollute city air" }] } as never, "Should buses be free?", CATALOG, "en") });
+    await mountMap(1600);
+    expect(anywhere()).toBeNull();
+  });
+
   const nots: [string, () => void][] = [
-    ["a debate whose Make public waits for its checks", () => { scene.visibility = { state: "PRIVATE", public_ref: null, publish_wait: { state: "WAITING" } }; }],
     ["a public debate", () => { scene.stage = "PUBLIC"; scene.visibility = { state: "PUBLISHED", public_ref: REF }; }],
     ["someone else's debate (the owner-only read refuses)", () => { scene.visibility = new ContractHttpError("NOT_FOUND", 404, "x", "NOT_FOUND"); }],
     ["a dig", () => { harness.answer = seededAnswer(crypto.randomUUID(), { dig: digPart(crypto.randomUUID(), 1) }); }],
     ["a dig made on someone else's page (a contribution)", () => {
       harness.answer = seededAnswer(crypto.randomUUID(), { contribution: { public_ref: REF, state: "CHECKING" } } as never);
     }],
-    ["a running debate", () => {
-      harness.run = RunProjectionSchema.parse({ run_ref: "r", question_line: "A question still being asked?", state: "RUNNING", terminal_reason: null, hold_until: null });
+    ["a running dig, by the read's own word", () => {
+      scene.visibility = { state: "PRIVATE", public_ref: null, dig: true };
+      harness.run = unfinished({});
     }]
   ];
   for (const [name, set] of nots) {
@@ -144,25 +193,19 @@ describe("where the page draws Delete", () => {
   }
 });
 
-// Migration 0261: a failed debate the team ended can never go on, so its person may delete it from its stopped page, with the same dialog.
-describe("a failed debate the team ended", () => {
+// A failed debate, whether it may still go on or not, may be deleted from its stopped page, with the same dialog.
+describe("a failed debate", () => {
   const failed = (extra: Record<string, unknown>) => RunProjectionSchema.parse({ run_ref: "r", question_line: "A question that stopped?", state: "FAILED",
     terminal_reason: "RUNNER_EXECUTION_FAILED:PROVIDER_CALL_FAILED", hold_until: null, ...extra });
-  const anywhere = (): HTMLButtonElement | null => page().querySelector<HTMLButtonElement>("[data-delete-private-open]");
 
-  it("offers Delete on its page; a failed debate that may still go on, or keeps failing, never", async () => {
-    harness.run = failed({ ended: true });
-    await mountMap(1600);
-    expect(anywhere()?.textContent).toBe(CATALOG["v4.deletePrivate.open"]);
-    await unmountMap();
-    for (const extra of [{ keeps_failing: true }, { continuable: true }, {}]) {
-      resetHarness();
+  it.each([["ended by the team", { ended: true }], ["that keeps failing", { keeps_failing: true }], ["that may go on", { continuable: true }], ["and no more", {}]])(
+    "%s: offers Delete on its page, and says nothing of work under way", async (_name, extra) => {
       harness.run = failed(extra);
       await mountMap(1600);
-      expect(anywhere(), JSON.stringify(extra)).toBeNull();
-      await unmountMap();
-    }
-  });
+      expect(anywhere()?.textContent).toBe(CATALOG["v4.deletePrivate.open"]);
+      await press(anywhere()!);
+      expect(document.querySelector("[data-delete-private-still-worked]")).toBeNull();
+    });
 
   it("a dig the team ended is never deleted from its own page: it belongs to its debate", async () => {
     const runId = crypto.randomUUID();
@@ -190,23 +233,117 @@ describe("a failed debate the team ended", () => {
 });
 
 describe("after a delete", () => {
-  it.each([["CLEANED", "DONE", "/debates?maps=all&deleted=1", "v4.deletePrivate.deleted"],
-    ["PENDING", "PENDING", "/debates?maps=all&deleted=pending", "v4.deletePrivate.pending"]] as const)(
-    "%s: none of the debate is drawn again, and the page replaces itself with the list", async (status, news, href, sentence) => {
-      scene.remove = () => Promise.resolve({ status });
+  it("gone within the press: none of the debate is drawn again, and the page replaces itself with the list", async () => {
+    const leavePage = vi.fn();
+    const runId = await mountMap(1600, crypto.randomUUID(), null, "background", null, leavePage);
+    const question = page().querySelector("[data-debate-title]")!.textContent!;
+    await press(opener()!);
+    await act(async () => document.querySelector<HTMLInputElement>("[data-delete-private-ack]")!.click());
+    await press(named(publicEnglish["public.publication.permanentlyDelete"]));
+    expect(document.querySelector("[data-stand-in-security]")?.getAttribute("data-action")).toBe("DELETE_PRIVATE_DEBATE");
+    await press(named("Confirm it is you"));
+    await settle(5000);
+    expect(scene.deletes[0]).toEqual([runId, GRANT]);
+    expect(page().querySelector('[data-deleted-here="DONE"]')?.textContent).toBe(CATALOG["v4.deletePrivate.deleted"]);
+    expect(page().textContent).not.toContain(question);
+    expect(page().querySelector("[data-debate-head]")).toBeNull();
+    expect(leavePage).toHaveBeenCalledWith("/debates?maps=all&deleted=1");
+  });
+
+  it.each([["a finished debate", null], ["a running one", {}]])(
+    "%s the site is still finishing: how far it is, by itself, then the list; sent once", async (_name, run) => {
+      if (run !== null) harness.run = unfinished(run);
+      scene.remove = () => Promise.resolve({ status: "PENDING" });
+      scene.deletion = "MARKING";
       const leavePage = vi.fn();
-      const runId = await mountMap(1600, crypto.randomUUID(), null, "background", null, leavePage);
-      const question = page().querySelector("[data-debate-title]")!.textContent!;
-      await press(opener()!);
-      await act(async () => document.querySelector<HTMLInputElement>("[data-delete-private-ack]")!.click());
-      await press(named(publicEnglish["public.publication.permanentlyDelete"]));
-      expect(document.querySelector("[data-stand-in-security]")?.getAttribute("data-action")).toBe("DELETE_PRIVATE_DEBATE");
-      await press(named("Confirm it is you"));
-      await settle(5000);
-      expect(scene.deletes[0]).toEqual([runId, GRANT]);
-      expect(page().querySelector(`[data-deleted-here="${news}"]`)?.textContent).toBe(CATALOG[sentence]);
-      expect(page().textContent).not.toContain(question);
-      expect(page().querySelector("[data-debate-head]")).toBeNull();
-      expect(leavePage).toHaveBeenCalledWith(href);
+      await mountMap(1600, crypto.randomUUID(), null, "background", null, leavePage);
+      await deleteIt();
+      const line = () => page().querySelector("[data-deletion-line]")?.textContent;
+      expect(line()).toBe("Deleting your debate…");
+      expect(page().querySelector("[data-debate-head], .m4DebFirstCard")).toBeNull();
+      expect(document.querySelector("[data-delete-private-dialog]")).toBeNull();
+      expect(document.activeElement?.tagName).toBe("H1");
+      // The header offers nothing of the debate any more.
+      expect(page().querySelector(".m4DebReportLink")).toBeNull();
+      scene.deletion = "MARKED";
+      await settle(3000);
+      expect(line()).toBe("Your debate is being deleted. Nobody can read it any more, and we finish the rest by ourselves.");
+      expect(leavePage).not.toHaveBeenCalled();
+      scene.deletion = "DONE";
+      await settle(3000);
+      expect(leavePage).toHaveBeenCalledWith("/debates?maps=all&deleted=1");
+      expect(scene.deletes).toHaveLength(1);
     });
+
+  it("it went public before its turn: said, with the way back to the debate and no more reads", async () => {
+    scene.remove = () => Promise.resolve({ status: "PENDING" });
+    scene.deletion = "MARKING";
+    const leavePage = vi.fn();
+    const runId = await mountMap(1600, crypto.randomUUID(), null, "background", null, leavePage);
+    await deleteIt();
+    scene.deletion = "WENT_PUBLIC";
+    await settle(3000);
+    expect(page().querySelector("[data-deletion-line]")?.textContent).toBe(CATALOG["v4.deletePrivate.wentPublic"]);
+    expect(page().querySelector(`a[href="/debates/${runId}"]`)?.textContent).toBe(CATALOG["v4.dock.open"]);
+    const reads = scene.deletionReads;
+    await settle(120_000);
+    expect(scene.deletionReads).toBe(reads);
+    expect(leavePage).not.toHaveBeenCalled();
+  });
+
+  it("the site is asked often for a minute, then rarely", async () => {
+    scene.remove = () => Promise.resolve({ status: "PENDING" });
+    scene.deletion = "MARKED";
+    await mountMap(1600);
+    await deleteIt();
+    await settle(61_000);
+    const first = scene.deletionReads;
+    expect(first).toBeGreaterThan(20);
+    await settle(120_000);
+    expect(scene.deletionReads - first).toBeLessThanOrEqual(5);
+  });
+});
+
+describe("a deleted debate's address opened again (a reload, another tab)", () => {
+  const gone = () => { harness.loadError = new ContractHttpError("NOT_FOUND", 404, "x", "RUN_NOT_FOUND"); };
+  it("still being finished: how far it is, never \"not found\"", async () => {
+    gone();
+    scene.deletion = "MARKED";
+    await mountMap(1600);
+    expect(page().querySelector("[data-deletion-line]")?.textContent).toBe(CATALOG["v4.deletePrivate.marked"]);
+    expect(page().textContent).not.toContain(CATALOG["v4.debate.notFoundTitle"]);
+  });
+
+  it("gone already: said, and the page stays", async () => {
+    gone();
+    scene.deletion = "DONE";
+    const leavePage = vi.fn();
+    await mountMap(1600, crypto.randomUUID(), null, "background", null, leavePage);
+    await settle(5000);
+    expect(page().querySelector("[data-deletion-line]")?.textContent).toBe(CATALOG["v4.deletePrivate.deleted"]);
+    expect(leavePage).not.toHaveBeenCalled();
+  });
+
+  it("never asked to be deleted: not found, as before", async () => {
+    gone();
+    await mountMap(1600);
+    expect(page().textContent).toContain(CATALOG["v4.debate.notFoundTitle"]);
+    expect(page().querySelector("[data-deletion-state]")).toBeNull();
+  });
+});
+
+describe("while the Delete's dialog is open", () => {
+  it("the debate finishing does not take the dialog away; the page moves on once it closes", async () => {
+    harness.run = unfinished({});
+    await mountMap(1600);
+    await press(anywhere()!);
+    expect(document.querySelector("[data-delete-private-dialog]")).not.toBeNull();
+    harness.run = null;
+    await settle(60_000);
+    expect(document.querySelector("[data-delete-private-dialog]")).not.toBeNull();
+    await press(named(publicEnglish["public.publication.cancel"]));
+    await settle(60_000);
+    expect(page().querySelector("[data-debate-head]")).not.toBeNull();
+    expect(opener()).not.toBeNull();
+  });
 });

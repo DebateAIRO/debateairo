@@ -125,6 +125,7 @@ function failureLine(failure: Extract<Answer, { kind: "FAILURE" }>["failure"], c
     : failure.kind === "PUBLISHING_UNAVAILABLE" ? "publishingUnavailable"
       : failure.kind === "LIMIT" ? "limit"
         : failure.kind === "DIG" ? "dig"
+          : failure.kind === "DELETED" ? "deleted"
           : failure.kind === "UNAUTHORIZED" ? "notAccepted"
             : "unknown";
   return t(catalog, `v4.makePublic.${key}`);
@@ -133,7 +134,7 @@ function failureLine(failure: Extract<Answer, { kind: "FAILURE" }>["failure"], c
 /** An answer after which "Make public" is not offered again in this visit: the check decided, the team must approve, a dig, or no answer yet. */
 function final(answer: Answer): boolean {
   return (answer.kind === "REFUSED" && answer.statement.outcome === "BLOCK") || answer.kind === "APPROVAL"
-    || (answer.kind === "FAILURE" && (answer.failure.kind === "DIG" || answer.failure.kind === "UNKNOWN"));
+    || (answer.kind === "FAILURE" && (answer.failure.kind === "DIG" || answer.failure.kind === "DELETED" || answer.failure.kind === "UNKNOWN"));
 }
 
 /** A debate the team must approve first: the older page's panel to ask for approval, read when it is needed. */
@@ -178,8 +179,8 @@ function ResultBody({ result, runId, client, catalog, publicCatalog, kept }: Rea
   return (
     <div className="stack g12" data-publish-failure={answer.failure.kind}>
       <Note kind="bad">{failureLine(answer.failure, catalog)}</Note>
-      {/* With no answer the check may still publish it: no line about where it stands now. */}
-      {answer.failure.kind === "UNKNOWN" ? null : <PrivateNow privateNow={privateNow} catalog={catalog} />}
+      {/* With no answer the check may still publish it: no line about where it stands now. A deleted debate stands nowhere. */}
+      {answer.failure.kind === "UNKNOWN" || answer.failure.kind === "DELETED" ? null : <PrivateNow privateNow={privateNow} catalog={catalog} />}
     </div>
   );
 }

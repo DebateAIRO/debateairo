@@ -81,7 +81,7 @@ import { handOffContinue, sameStoppedWords } from "@/lib/v4/failedRun";
 import type { OneCompanyAsk } from "@/lib/v4/oneCompany";
 import { useAskClarify } from "@/lib/v4/useAskClarify";
 import { useLeaveSiteGuard } from "@/lib/v4/useLeaveGuard";
-import { savedQuestionGone, useSavedDeletes, useSavedQuestion } from "@/lib/v4/useSavedQuestion";
+import { savedQuestionGone, useSavedDeletes, useSavedQuestion, withQuestionBack } from "@/lib/v4/useSavedQuestion";
 import { useStartPaths } from "@/lib/v4/useStartPaths";
 import { useV4Ask, type V4AskOutcome } from "@/lib/v4/useV4Ask";
 
@@ -688,6 +688,7 @@ function V4AskForm({
   const { waiting: waitingDeletes, deleteSaved, undoDelete, holdDelete, lineGoing } = useSavedDeletes({
     client: contractClient,
     onGone: (id) => setSavedList((now) => now === null ? now : now.filter((one) => one.id !== id)),
+    onBack: (item) => setSavedList((now) => now === null ? now : withQuestionBack(now, item)),
     lines: stepOne,
     // The last kept question went with focus on it: the question box, never step 1 as a whole.
     whenEmpty: () => questionField.current

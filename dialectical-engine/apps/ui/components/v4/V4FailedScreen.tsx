@@ -56,8 +56,8 @@ import { V4FinishedMailTick } from "./V4FinishedMailTick";
  * Migration 0261: once the team ended it (the read's `ended`; it can never go on), the owner's own sentence stands alone under the title, in
  * place of the reason and the team line: it cannot continue because of a problem on our side, we are working on it, and nothing was taken
  * from the quota (a dig's adds that the report can still be written). No tick, no line about what continuing pays, and no quota line (the
- * sentence says it); a question's way on is "Ask this again" again, as on a plain failed page, and, given `deleteDebate`, its person may
- * delete the debate there.
+ * sentence says it); a question's way on is "Ask this again" again, as on a plain failed page.
+ * Given `deleteDebate`, every question that stopped can be deleted here, whether it may go on or not; a dig belongs to its debate.
  */
 
 export function V4FailedScreen({
@@ -95,7 +95,7 @@ export function V4FailedScreen({
   onContinue?: () => void;
   /** Task 57g: what a press of it shows right under the button (the shared Undo note, then its outcome). Only with `onContinue`. */
   continueNote?: ReactNode;
-  /** Migration 0261: "Delete this debate" (the page's V4DeletePrivate), drawn only on a question the team ended. Never for a dig. */
+  /** "Delete this debate" (the page's V4DeletePrivate), under a question's ways on. Never for a dig. */
   deleteDebate?: ReactNode;
   catalog: MessageCatalog;
   homeCatalog: MessageCatalog;
@@ -205,7 +205,7 @@ export function V4FailedScreen({
               </span>
             </div>
             {continuing ? continueNote : null}
-            {questionEnded && deleteDebate !== undefined ? deleteDebate : null}
+            {dig === null && deleteDebate !== undefined ? deleteDebate : null}
           </div>
         </div>
       </section>
