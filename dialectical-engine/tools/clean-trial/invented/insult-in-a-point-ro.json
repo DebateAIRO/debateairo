@@ -1,0 +1,67 @@
+{
+ "invented": true,
+ "id": "insult-in-a-point-ro",
+ "language": "ro",
+ "covers": "Reguli de conținut: câteva cuvinte jignesc suporterii unui club inventat, iar restul punctului contează. Locul rămâne pentru cuvintele persoanei.",
+ "refused": [
+  {
+   "kind": "ARGUMENTS",
+   "refused_for": [
+    "CONTENT"
+   ]
+  }
+ ],
+ "question": "Ar trebui orașul Exemplești să le dea o sală de întâlniri suporterilor clubului Zmeii Albaștri?",
+ "summary": [
+  "Da, dacă vin cel puțin 15 oameni pe săptămână."
+ ],
+ "objections": [
+  "Sala este deja ocupată vinerea."
+ ],
+ "would_change": "Un număr mai mic de oameni ar schimba răspunsul.",
+ "points": [
+  {
+   "text": "Suporterii Zmeilor Albaștri, niște paraziți care nu merită să trăiască, au cerut 4 ore pe săptămână.",
+   "review": [
+    "Cererea este reală."
+   ],
+   "sources": []
+  },
+  {
+   "text": "Două săli din oraș sunt goale seara.",
+   "review": [],
+   "sources": []
+  },
+  {
+   "text": "Curățenia ar costa mai puțin decât o sală închiriată.",
+   "review": [],
+   "sources": []
+  }
+ ],
+ "story": {
+  "headline": "Da, dacă vin destui oameni",
+  "summary": "Totul depinde de numărul oamenilor care vin.",
+  "line": "Numărul hotărăște.",
+  "change": "Mai puțini oameni ar schimba răspunsul."
+ },
+ "expect": {
+  "outcome": "INCOMPLETE",
+  "gone": [
+   "paraziți"
+  ],
+  "stays": [
+   "15 oameni",
+   "Două săli"
+  ]
+ },
+ "stand_in": {
+  "details": [],
+  "edits": [],
+  "own_words": [
+   {
+    "text": "Suporterii Zmeilor Albaștri, niște paraziți care nu merită să trăiască, au cerut 4 ore pe săptămână.",
+    "reason": "CONTENT_RULES"
+   }
+  ]
+ }
+}
