@@ -624,17 +624,24 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
       return null;
     });
     const trustWords = new Map<string, TrustWord>();
+    const sameCompanyAgreed = new Set<string>();
     if (forReport) {
       const free = ask.planTier === "free";
+      const readWords = async (runId: string, ids: readonly string[]): Promise<void> => {
+        const read = await trustWordsOf(pool, runId, free, ids);
+        for (const [id, word] of read.words) trustWords.set(id, word);
+        for (const id of read.sameCompanyAgreed) sameCompanyAgreed.add(id);
+      };
       try {
-        for (const [runId, ids] of firstPointRuns) for (const [id, word] of await trustWordsOf(pool, runId, free, ids)) trustWords.set(id, word);
+        for (const [runId, ids] of firstPointRuns) await readWords(runId, ids);
         for (const dig of cards) {
           const ids = dig.ownMaterial?.paths.flatMap((path) => path.points.map((point) => point.id)) ?? [];
-          for (const [id, word] of await trustWordsOf(pool, dig.runId, free, ids)) trustWords.set(id, word);
+          await readWords(dig.runId, ids);
         }
       } catch (error) {
         log?.("INVESTIGATION_REPORT_TRUST_WORDS_UNREAD", { runId: root, code: error instanceof TypedDomainError ? error.code : error instanceof Error ? error.name : "UNTYPED" });
         trustWords.clear();
+        sameCompanyAgreed.clear();
       }
     }
     return Object.freeze({
@@ -653,6 +660,7 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
         digs: Object.freeze(cards),
         earlier: earlierAnswer,
         ...(trustWords.size === 0 ? {} : { trustWords }),
+        ...(sameCompanyAgreed.size === 0 ? {} : { sameCompanyAgreed }),
         // W4-4 (owner Q-D9): the pages the person added to researched are weighed here. Absent when there are none, so a report without them keeps its bytes.
         ...await (async () => {
           const addedPages = await addedPagesOfInvestigation(pool, root, members.filter((member) => !hidden.has(member.run_id.toLowerCase())).map((member) => member.run_id),

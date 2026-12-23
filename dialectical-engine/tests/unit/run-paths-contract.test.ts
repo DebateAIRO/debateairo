@@ -46,6 +46,17 @@ describe("each path's progress", () => {
     for (const entry of PROGRESS) expect(messagesOf(RunPathProgressSchema, entry)).toEqual(["accepted"]);
   });
 
+  it("lists last, on a finished path only, the points its writer's own company agreed with: their words, no trust word; absent when there is none", () => {
+    const agreed = { node_ref: "n-4", text: "Grid upgrades come on top of the plant." };
+    const finished = { path_id: "b3", step: null, points: [], findings: [FINDING] };
+    expect(RunPathProgressSchema.parse({ ...finished, same_company_agreed: [agreed] })).toEqual({ ...finished, same_company_agreed: [agreed] });
+    expect(RunPathProgressSchema.safeParse({ ...finished, findings: [], same_company_agreed: [agreed] }).success).toBe(true);
+    for (const bad of [{ same_company_agreed: [] }, { same_company_agreed: [{ ...agreed, trust: "SURE" }] }, { same_company_agreed: [agreed], step: "CHECKING" },
+      { same_company_agreed: [agreed], findings: [], points: ["CHECKED"] }]) {
+      expect(RunPathProgressSchema.safeParse({ ...finished, ...bad }).success, JSON.stringify(bad)).toBe(false);
+    }
+  });
+
   it("refuses 7 dots and 41 findings", () => {
     const dots = RunPathProgressSchema.safeParse({ path_id: "b2", step: "ARGUING", points: Array(7).fill("PUT_FORWARD"), findings: [] });
     expect(dots.success).toBe(false);

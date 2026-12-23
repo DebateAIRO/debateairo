@@ -51,6 +51,7 @@ import { KEPT_OFF_MODES, ON_OFF, REFUSAL_MODES, reasonOfMode, withMockRefusals, 
 import { createDigCheckMock, DIG_CHECK_SCENES, DIG_CHECK_SENDS, digCheckNothingNewReadOf, digCheckSamples } from "./dig-check-seed.js";
 import { COPY_RUNS, createPrivateCopyMock, PRIVATE_COPY_LISTS, PRIVATE_COPY_SCENES, PRIVATE_COPY_STARTS, privateCopySamples } from "./private-copy-seed.js";
 import { digProgressAt, DraftDigProgressSchema, LIVE_MODES, type LiveMode } from "./live-seed.js";
+import { controlLiveLine, LIVE_LINE_TOKEN_HEADER, LiveLineStandIn, sendLiveLine } from "./live-line.js";
 import { climbAt, CLIMB_MODES, CLIMB_STEP_MS, type ClimbParts } from "./climb-seed.js";
 import { FAILED_DIGS, FAILED_DIGS_PARENT, mockContinueStep, RUN_FAILED_KEEPS_FAILING, RUN_FAILED_SET_ASIDE, RUN_FAILED_SOME } from "./failed-seed.js";
 import { windowsForPlan } from "./plan-windows.js";
@@ -1846,6 +1847,8 @@ function clearedSessionCookies(): string[] {
 // ---------------------------------------------------------------------------------------------------------------
 
 const openStreams = new Set<ServerResponse>();
+/** The live line's stand-in (live-line.ts): changes are made by hand at /__mock/live-line. */
+const liveLine = new LiveLineStandIn();
 
 function streamEvents(req: IncomingMessage, res: ServerResponse, run: MockRun): void {
   res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store" });
@@ -2361,6 +2364,11 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   // ---- mock controls (not part of the real API) ----
   if (parts[0] === "__mock") {
     if (parts[1] === "state" && isGet) return sendJson(req, res, 200, mockState());
+    if (parts[1] === "live-line" && isGet) {
+      const stands = controlLiveLine(liveLine, url.searchParams);
+      return stands === null ? sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Use mode=ON|OVER|OLD|DOWN|HELD, spread=<ms>, change=PAGE|CARDS|DEBATE|LIST with ref=, drop=ALL." })
+        : sendJson(req, res, 200, stands);
+    }
     // Decision 33: a passkey cannot be pressed on the mock, so this does what the panel's Confirm would: /__mock/review?ref=<public ref>&step=HIDE|REMOVE_DIG|CORRECT|REPUBLISH[&pointer=/question&text=...]
     if (parts[1] === "review") {
       const ref = url.searchParams.get("ref") ?? PUBLIC_REF;
@@ -2493,13 +2501,23 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (parts[1] === "sign-out" && isGet) {
       return sendJson(req, res, 200, { signed_in: false }, undefined, { "set-cookie": clearedSessionCookies() });
     }
-    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publicdigcheck=&publicdigshare=&onecompany=&mixed=&publish=&publishdelay=&refusal=&keptoff=&reservation=&keptoffreport=&digcheck=&digchecksend=&privatecopy=&privatecopystart=&privatecopylist=&edited=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
+    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publicdigcheck=&publicdigshare=&onecompany=&mixed=&publish=&publishdelay=&refusal=&keptoff=&reservation=&keptoffreport=&digcheck=&digchecksend=&privatecopy=&privatecopystart=&privatecopylist=&edited=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/live-line?mode=&spread=&change=&ref=&drop=ALL, /__mock/sign-in, /__mock/sign-out");
   }
 
   // ---- the website edge's readiness probe (server.mjs /readyz forwards to <API>/readyz) ----
   if (path === "/readyz" && isGet) return sendJson(req, res, 200, { ready: true, releaseKey: null, reasons: [] });
 
   if (parts[0] !== "v1") return notFound(req, res, "NOT_FOUND", `The mock serves /v1/... only (got ${path}).`);
+
+  // ---- the live line ----
+  if (isGet) {
+    const lineAnswer = liveLine.answer({ path, query: url.searchParams, lastEventId: typeof req.headers["last-event-id"] === "string" ? req.headers["last-event-id"] : null,
+      signedIn: !sessionOut });
+    if (lineAnswer !== null) {
+      logRequest(method, req.url ?? "", lineAnswer.status, lineAnswer.open === undefined ? "" : "(live line open)");
+      return sendLiveLine(req, res, lineAnswer);
+    }
+  }
 
   // ---- session, gates, public reads ----
   // Decision 13: `session=OUT` shows a public page as a stranger sees it (a sign-in link in place of each press).
@@ -2681,6 +2699,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const page = { ...reviewed, vote_count: voteCountOf(parts[3]!), ...(oneCompanyMode === "ALL" ? { one_company: true } : {}),
       ...(reservationMode === "ON" && Array.isArray(reviewed.reports) ? { reports: reviewed.reports.map((report: object) => ({ ...report, state: "READY_WITH_RESERVATION" })) } : {}),
       ...mockEditedPart(reviewed) };
+    const liveToken = liveLine.publicToken(parts[3]!);
+    if (liveToken !== null) res.setHeader(LIVE_LINE_TOKEN_HEADER, liveToken);
     // Owner screen review (public-d2 A): the draft view adds each path's own suggestions (DRAFT field `dig_suggestions`, not in the contract yet).
     if (draftView && debate.public_ref === PUBLIC_REF) return sendJson(req, res, 200, { ...page, dig_suggestions: PUBLIC_DIG_SUGGESTIONS });
     return sendJson(req, res, 200, page, C.PublicDebateSchema);

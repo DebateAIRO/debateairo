@@ -5166,6 +5166,82 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     }
   });
 
+  it("chains a one-company debate's points checked by the same company 0275 after 0274 as an expand step that adds a second form of 0019's trigger function and points its trigger at it, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    const at = names.indexOf("0275_same_company_review.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0274_run_ready_by.sql", "0275_same_company_review.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    const guard = "ledger.reject_same_maker_node_review_v2()";
+    const earlier = "ledger.reject_same_maker_node_review()";
+    expect(JSON.parse((await bytesOf("lineage/same-company-review-forward0275.json")).toString("utf8"))).toEqual({
+      version: "same-company-review-forward0275-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0274_run_ready_by.sql", manifestSha256: sha256(await bytesOf("lineage/run-ready-by-forward0274.json")),
+        verifierSha256: previous.verifierSha256 },
+      migration: { name: "0275_same_company_review.sql", sha256: sha256(await bytesOf("0275_same_company_review.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/same-company-review-forward0275.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierSha256).toBe(previous.verifierSha256);
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // The one function it adds and the one trigger it swaps, and nothing else: no table, index, grant, owner change or other drop, no
+    // writer's rights raised, and nothing written over 0019's function.
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect([...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1])).toEqual([guard.slice(0, -2)]);
+    const swap = `DROP TRIGGER IF EXISTS reject_same_maker_node_review ON ledger.node_review;
+CREATE TRIGGER reject_same_maker_node_review
+BEFORE INSERT ON ledger.node_review
+FOR EACH ROW EXECUTE FUNCTION ${guard};`;
+    const close = `REVOKE ALL ON FUNCTION ${guard} FROM PUBLIC;`;
+    expect(statements.split(swap)).toHaveLength(2);
+    expect(statements.split(close)).toHaveLength(2);
+    expect(statements.replace(swap, "").replace(close, ""))
+      .not.toMatch(/\bCREATE (?:TABLE|SCHEMA|INDEX|TRIGGER|POLICY|VIEW)\b|\bDROP\b|\b(?:GRANT|REVOKE|ALTER|UPDATE|DELETE|INSERT)\b|\bSECURITY DEFINER\b|\bbilling\./u);
+    // 0019's own trigger, but for the function it calls; the closing block pins 0019's function by its body's digest.
+    const source0019 = (await bytesOf("0019_xrev01_node_review.sql")).toString("utf8");
+    expect(source0019).toContain(swap.replace(guard, earlier));
+    expect(statements).toContain("SET search_path = pg_catalog, pg_temp");
+    expect(statements).toContain("SAME_COMPANY_REVIEW_0275_DRIFT");
+    // 0019's function, word for word, with 0056's path and the one exception to its refusal of equal makers.
+    const body = (sql: string, name: string) => { const start = sql.indexOf(`CREATE OR REPLACE FUNCTION ${name}`); return sql.slice(start, sql.indexOf("$$;", start) + 3); };
+    const before = body(source0019, earlier);
+    const after = body(step.sql, guard);
+    expect(statements).toContain(sha256(Buffer.from(before.slice(before.indexOf("$$") + 2, before.lastIndexOf("$$")))));
+    const exception = after.slice(after.indexOf("(author_maker = reviewer_maker AND NOT ("), after.indexOf(" THEN\n    RAISE EXCEPTION 'PRODUCER_GRADING_FORBIDDEN"));
+    expect(after.replace(exception, "author_maker = reviewer_maker").replace(" SET search_path = pg_catalog, pg_temp AS", " AS").replace(guard, earlier)).toBe(before);
+    for (const needle of ["NEW.review_raw_artifact_ref <> NEW.author_raw_artifact_ref", "author.run_id = NEW.run_id", "review.run_id = NEW.run_id",
+      "run.run_id = NEW.run_id AND run.envelope_basis->'one_company' = 'true'::jsonb"]) expect(exception, needle).toContain(needle);
+    const loader = await readFile(new URL("migration-forward0275.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0274_run_ready_by.sql";');
+    expect(loader).toContain(`"${guard}"`);
+    // No other step digests either function, so an amendment left out here would be a drift there.
+    for (const file of (await readdir(DB_SOURCE)).filter((name) => /^migration-forward.*\.ts$/u.test(name) && name !== "migration-forward0275.ts"))
+      expect(await readFile(new URL(file, DB_SOURCE), "utf8"), file).not.toContain("reject_same_maker_node_review");
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## A one-company debate's points checked by the same company (0275)"));
+    expect(section.startsWith("## A one-company debate's points checked by the same company (0275)")).toBe(true);
+    for (const needle of ["0274", "run-ready-by-forward0274.json", "0275_same_company_review.sql", "same-company-review-forward0275.json",
+      "packages/db/src/migration-forward0275.ts", "MIGRATION_FORWARD0275_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed",
+      "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "amendsPostconditionsOf",
+      guard, earlier, "PRODUCER_GRADING_FORBIDDEN", "NODE_REVIEW_AUTHOR_LINEAGE_MISMATCH", "SAME_COMPANY_REVIEW_0275_DRIFT", "one_company", "core.create_encrypted_run",
+      "tests/integration/same-company-review-0275.test.ts"
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and a one-company debate's points checked by the same company \(0275, below\) the one hundred and sixty-third[.,]/u);
+    // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
+    if (names.at(-1) === "0275_same_company_review.sql") {
+      expect(flat).toContain("(0275, below) the one hundred and sixty-third. A step is added");
+      for (const needle of ["(after 0275: 0275, `same-company-review-forward0275.json`, and", "0131 to 0275 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
+
   it("chains the result a debate hands over 0275 after 0274 as an expand step that adds one sealed insert-once table and its six functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);

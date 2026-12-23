@@ -7,12 +7,13 @@
 // paths are not named yet has none, and a ticked carry-on debate is on its answer from the first read; the carry-on part follows the debate
 // to the digs, the report and the end, on the run read and on the answer alike; an R22 debate's read and a stranger's have none of it, and
 // no run read carries `purpose_lines`; and the drift pin: the findings the run read gave while the debate ran are, node for node and word for
-// word, the served answer's points under that path's root that have a trust word. Data is made up.
+// word, the served answer's points under that path's root that have a trust word. Last, a debate one company wrote: a point that company's
+// own AI agreed with carries the grey mark and no word at every reader, one another company checked its normal word. Data is made up.
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PostgresAskApplication, type Dispatcher, type RunCreationSettings } from "@debateai/api";
 import {
-  AnswerSchema, RunProjectionSchema, trustOfPoint, webRanOnFree, type Answer, type PathId, type RunPathFinding, type RunProjection, type Session,
+  AnswerSchema, RunProjectionSchema, publicTrustCounts, trustOfPoint, webRanOnFree, type Answer, type PathId, type RunPathFinding, type RunProjection, type Session,
   type TrustWord
 } from "@debateai/contract";
 import {
@@ -25,7 +26,8 @@ import { LedgerRepository } from "@debateai/ledger";
 import {
   DEBATE_SHAPE_V2_FORMULA_VERSION, debateShapePolicyStartValues, debateShapeReceiptV2, debateShapeSiteCountsV2, resolveDebateShapeV2
 } from "@debateai/register";
-import { ServeRepository } from "@debateai/serve";
+import { ServeRepository, rewriteTrustOf } from "@debateai/serve";
+import { trustWordsOf } from "../../apps/runner/src/trust-words.js";
 import { outcomeFixture } from "../support/branchesFixture.js";
 import { fixtureDiscoveredPanel, fixtureStructuralCeiling } from "../support/discoveredPanel.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
@@ -139,7 +141,8 @@ const artifact = async (runId: string, maker: string): Promise<string> => {
  * One point of the debate, with its judgement and its stranger restatement: a path's root (no parent), or a point arguing for it, with its
  * edge to the root and, when `review` is given, the second AI's review (another maker), the review its trust word is worked out from.
  */
-async function point(runId: string, text: string, under: Readonly<{ root: string; ordinal: number; review: "agree" | "dispute" | null }> | null): Promise<string> {
+async function point(runId: string, text: string, under: Readonly<{ root: string; ordinal: number; review: "agree" | "dispute" | null;
+  checker?: string }> | null): Promise<string> {
   const author = await artifact(runId, "t58-house-a");
   const nodeId = await new GraphRepository(database.pool).withGraphWrite(runId, async (writer) => {
     const added = await writer.addNode({ runId, claimType: "unknown", generationStatus: "complete", pathStatus: "active",
@@ -158,13 +161,17 @@ async function point(runId: string, text: string, under: Readonly<{ root: string
     VALUES ($1,$2,$3::uuid,0.5,'confidence',$4,'t58-house-a',$5,'REASONING',ledger.allocate_sequence())`,
   [runId, nodeId, author, `artifact:${author}`, `judgement:${randomUUID()}`]);
   if (under?.review !== undefined && under.review !== null) {
-    const reviewer = await artifact(runId, "t58-house-b");
+    const reviewer = await artifact(runId, under.checker ?? "t58-house-b");
     const prepared = await withRunContentLease(database.pool, [runId], () => new JudgementRepository(database.pool).prepareNodeReview({
       runId, nodeId, authorRawArtifactRef: author, reviewRawArtifactRef: reviewer, outcome: under.review!, reasons: [`T58 ${text} reviewed.`] }));
     const client = await database.pool.connect();
     try {
+      // A check by the writer's own company, as a one-company debate's is stored: written past the database's own guard, which is not
+      // what this file reads.
+      if (under.checker === "t58-house-a") await client.query("SET session_replication_role = replica");
       await insertPreparedNodeReview(client, prepared);
     } finally {
+      await client.query("SET session_replication_role = origin");
       client.release();
     }
   }
@@ -287,6 +294,74 @@ describe("Task 58: the owner's run read of a path debate serves each path's prog
       expect(shown.length, pathId).toBeGreaterThan(0);
     }
     expect(answer).not.toHaveProperty("carry_on_part");
+  });
+
+  it("a debate one company wrote: the grey mark where that company's AI agreed, the normal word where another's did, at every reader", async () => {
+    const [runId, several] = [await pathDebate(), await pathDebate()];
+    const client = await database.pool.connect();
+    try {
+      await client.query("SET session_replication_role = replica");
+      await client.query(`UPDATE core.run SET envelope_basis = envelope_basis || '{"one_company": true}'::jsonb WHERE run_id = $1`, [runId]);
+    } finally {
+      await client.query("SET session_replication_role = origin");
+      client.release();
+    }
+    const same = "t58-house-a";
+    const reads: { run: RunProjection; answer: Answer; points: Record<"grey" | "other" | "argued" | "bare", string>; root: string }[] = [];
+    for (const id of [runId, several]) {
+      await recordPaths(id);
+      const job = await claimed(id);
+      const root = await point(id, "A second pier halves the summer wait.", null);
+      expect(await results().writePathRoot({ runId: id, pathId: "b1", rootIndex: 0, rootNodeId: root, maker: same })).toBe("INSERTED");
+      const one = id === runId;
+      const points = {
+        grey: await point(id, "The July queue runs to forty minutes.", { root, ordinal: 1, review: "agree", ...(one ? { checker: same } : {}) }),
+        other: await point(id, "January carries a tenth of July.", { root, ordinal: 2, review: "agree" }),
+        argued: await point(id, "Two piers need two crews.", { root, ordinal: 3, review: "dispute", ...(one ? { checker: same } : {}) }),
+        bare: await point(id, "The ferry office keeps no counts.", { root, ordinal: 4, review: null })
+      };
+      // The marks as the runner writes them: a checked point with no word gets no FOUND mark.
+      const words = (await trustWordsOf(runner, id, false, Object.values(points)));
+      for (const nodeId of [points.grey, points.other, points.argued]) await mark(id, "b1", nodeId, "CHECKED");
+      for (const [nodeId, word] of words.words) await mark(id, "b1", nodeId, "FOUND", word);
+      expect(Object.fromEntries(Object.entries(points).map(([name, nodeId]) => [name, words.words.get(nodeId) ?? null]))).toEqual({
+        grey: one ? null : "SURE_FOR_CASE", other: "SURE_FOR_CASE", argued: "STILL_ARGUED", bare: null });
+      expect([...words.sameCompanyAgreed]).toEqual(one ? [points.grey] : []);
+      // b1 stands with its word withheld; b2 fell.
+      expect(await results().recordPathOutcome({ runId: id, pathId: "b1", outcome: outcomeFixture("READY", { trust: null }) })).toBe("RECORDED");
+      expect(await results().recordPathOutcome({ runId: id, pathId: "b2", outcome: outcomeFixture("READY", { trust: "DIDNT_HOLD" }) })).toBe("RECORDED");
+      expect(await results().recordPathOutcome({ runId: id, pathId: "b3", outcome: outcomeFixture("FAILED") })).toBe("RECORDED");
+      const run = await runRead(id);
+      await settle(id, job);
+      const answer = (await application().readRunAnswer(id, SESSION, OWNER()))!;
+      AnswerSchema.parse(answer);
+      reads.push({ run, answer, points, root });
+    }
+    const [one, normal] = [reads[0]!, reads[1]!];
+    // The run read while it runs: the grey point beside the findings, by its words; a debate of several companies has no such member.
+    expect(one.run.path_progress![0]).toEqual({ path_id: "b1", step: null, points: [],
+      findings: expect.arrayContaining([{ node_ref: one.points.other, text: "January carries a tenth of July.", trust: "SURE_FOR_CASE" },
+        { node_ref: one.points.argued, text: "Two piers need two crews.", trust: "STILL_ARGUED" }]),
+      same_company_agreed: [{ node_ref: one.points.grey, text: "The July queue runs to forty minutes." }] });
+    expect(one.run.path_progress![0]!.findings).toHaveLength(2);
+    expect(normal.run.path_progress![0]).not.toHaveProperty("same_company_agreed");
+    expect(normal.run.path_progress![0]!.findings).toHaveLength(3);
+    // The answer as a whole: a fallen path beside one that stands with its word withheld is not "Didn't hold", for that debate alone.
+    expect([one.run.branches!.main_trust, one.answer.branches!.main_trust]).toEqual([null, null]);
+    expect([normal.run.branches!.main_trust, normal.answer.branches!.main_trust]).toEqual(["DIDNT_HOLD", "DIDNT_HOLD"]);
+    // The served points carry both companies: the page's rule, the public counts and a rewritten path (no fact passed) read them alike.
+    const placedOf = (read: typeof one, name: keyof typeof one.points) =>
+      trustOfPoint(read.answer.nodes.find((node) => node.node_id === read.points[name])!, { free: false, fell: false });
+    expect(placedOf(one, "grey")).toEqual({ trust: null, basis: null, mark: "SAME_COMPANY_AGREED" });
+    expect([placedOf(one, "other").trust, placedOf(one, "argued").trust, placedOf(one, "bare")]).toEqual(["SURE_FOR_CASE", "STILL_ARGUED", { trust: null, basis: null }]);
+    expect(placedOf(normal, "grey").trust).toBe("SURE_FOR_CASE");
+    const countsOf = (read: typeof one) => publicTrustCounts({ answer: { tree_included: true, nodes: read.answer.nodes } });
+    expect(countsOf(one)).toEqual({ sure: 0, sure_for_case: 1, still_argued: 1, didnt_hold: 0, unchecked: 2, same_company_agreed: 1 });
+    expect(countsOf(normal)).toEqual({ sure: 0, sure_for_case: 2, still_argued: 1, didnt_hold: 0, unchecked: 2 });
+    const rewritten = rewriteTrustOf({ fate: "HELD_UP", digRunId: runId, restsOn: [one.points.grey, one.points.other], sources: {
+      own: { positionRef: normal.root, nodeRefs: [] }, parent: { free: false, points: new Map(normal.answer.nodes.map((node) => [node.node_id, node])) },
+      digOf: () => ({ free: false, points: new Map(one.answer.nodes.map((node) => [node.node_id, node])) }) } });
+    expect(rewritten).toEqual([{ node_id: one.points.grey, word: null, mark: "SAME_COMPANY_AGREED" }, { node_id: one.points.other, word: "SURE_FOR_CASE" }]);
   });
 
   it("a path debate whose paths are not named yet: no paths, no progress to show, and no carry-on part without the box", async () => {

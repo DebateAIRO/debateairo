@@ -238,6 +238,17 @@ describe("the material: the dug point and only what stands beside it", () => {
     // A point that held is no open point to dig.
     expect(digBriefMaterialOf(source, "p:node:position", "English")).toBeNull();
   });
+  it("a point only the writer's own company agreed with is no open question; one it disagreed with, or could not tell, is", () => {
+    const lineage = (answer.nodes ?? []).find((node) => node.review !== null)!.review!.reviewer_lineage;
+    const sameCompany = (outcome: "agree" | "dispute" | "cannot-assess") => briefSourceOfAnswer({ ...answer, nodes: (answer.nodes ?? []).map((node) => ({ ...node,
+      maker_lineage: { ...lineage, maker: "DeepSeek" }, review: { outcome, reasons: ["A reason."], provenance_ref: "review:1",
+        reviewer_lineage: { ...lineage, maker: "DeepSeek" } } })) }, body, true);
+    for (const id of ["p:node:position", "p:node:defeater"]) {
+      expect(digBriefMaterialOf(sameCompany("agree"), id, "English"), id).toBeNull();
+      expect(digBriefMaterialOf(sameCompany("dispute"), id, "English")?.point.kind, id).toBe("STILL_ARGUED");
+      expect(digBriefMaterialOf(sameCompany("cannot-assess"), id, "English")?.point.kind, id).toBe("STILL_ARGUED");
+    }
+  });
   it("a whole path: the other paths beside it, never itself", () => {
     const material = digBriefMaterialOf(source, "path:node:position", "English")!;
     expect(material.point.kind).toBe("PATH");

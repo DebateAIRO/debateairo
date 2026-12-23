@@ -34,6 +34,7 @@ On 22 Dec 2026 (the end game, stage 1) it gained the debates whose answer is the
 | `rewrite-seed.ts` | The new dig model's seeded rewrites, digs and dig trail, and the money rule's paused debate and borrow notice (task W2-7). |
 | `card-dig-seed.ts` | A dig of a card under the main question of your own debate (7777's second objection) that gave back its result: the card in `dug_cards`, the main answer's version written for it, and what is open now. |
 | `live-seed.ts` | Draft (owner review 3 Nov, dig-d1 B): a running dig's steps and checked findings, for `GET /v1/runs/:id/progress` (switch `live=ON`). |
+| `live-line.ts` | The live line's two routes (`GET /v1/live` and `GET /v1/public/debates/{ref}/live`, each with `?once=1`) and its token on the public read. Changes are made by hand. The website's unit tests run the same stand-in. See "The live line" below. |
 | `climb-seed.ts` | Draft (owner review 3 Nov, dig-f2): the played climb of the seeded level-3 dig up to the first debate (switch `climb=PLAY`). |
 | `failed-seed.ts` | The owner's answers of 5 Nov (questions 3 A and 20 A): a debate with one failed dig per reason group, and a failed question whose draft view says it used some of the quota. |
 | `plan-windows.ts` | Which quota windows the usage read names for each plan: Free the month alone, a paid plan its day, week and month (as the real API reads the register). |
@@ -469,6 +470,23 @@ Made-up debates from `public-seed.ts`, read at `GET /v1/public/debates/:id`, whi
 **The Free notice**: `/__mock/set?plan=FREE`, then open `/debates` or `/new`: the notice shows before each Start press, and an ask that showed it sends `free_public_notice` (`/__mock/state` counts them as `free_notices`). Any paid plan shows no notice.
 
 **Personal details in text that will be public**: the question check also judges details that could identify a person in an ask whose typed text will be public (a new question on `plan=FREE` sent with the notice, and a dig on a public debate on any plan, a public page's or from your own map once your debate is public). `#personal` in the question (or in a dig's own view) plays its refusal: at Next on `plan=FREE` the lists stream answers it (the refusal screen opens), and at Start the ask gets **422 `QUESTION_NOT_STARTED`** with `kind: "PERSONAL_DETAILS"`, after a dig's own refusals (`RUN_NOT_FOUND`, `DIG_TOO_DEEP`) as the API answers them. Words in brackets right after the marker play the wording the check offers instead (`alternative`): `#personal(Should I report my neighbour for the noise?)`; for a dig, only from its one own view. A paid person's own question with `#personal` starts as before.
+
+## The live line
+
+An open page keeps one line to the server and is told "something changed" (`apps/ui/lib/v4/liveLine.ts`). Nothing in the mock moves it by itself. Make things happen at `http://127.0.0.1:4011/__mock/live-line`:
+
+| Add | What happens |
+|---|---|
+| `?change=PAGE&ref=<public ref>` | The public debate changed. `CARDS` the same way; `DEBATE&ref=<run id>` for a debate of one's own; `LIST` (no `ref`) for the person's list. |
+| `?drop=ALL` | Every open line ends, as at an upload. |
+| `?mode=OVER` | Too many lines: a new line is refused, a slow look (`?once=1`) is answered. |
+| `?mode=OLD` | An older API: both routes answer 404, and the public read carries no token. |
+| `?mode=DOWN` | Both routes answer 503. |
+| `?mode=HELD` | A line opens and never sends a byte, as behind a proxy that holds answers back. |
+| `?mode=ON` | Back to normal. A mode concerns new requests; add `drop=ALL` to end the lines already open. |
+| `?spread=<ms>` | The spread every event carries from now on. |
+
+It answers with the mode, how many lines are open, and the last twenty requests to the two routes.
 
 ## The Team page
 

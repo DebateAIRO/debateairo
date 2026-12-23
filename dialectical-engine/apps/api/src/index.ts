@@ -8384,6 +8384,15 @@ async function admitWithScorecard(input: Readonly<{
       );
     }
     const debaters = outcome.assignment.roles.POSITION.map((seat) => discovered(seat.main));
+    // One debater (one company reachable, or the scorecard scores only one company's models to debate) would end as that one AI's
+    // answer. The start step never runs beside a scorecard, so there is no one-company notice to show: refused as on the roster path
+    // without a start step, as the plan's AIs that are not available right now.
+    if (debaters.length === 1) {
+      markAskRefusal(new TypedDomainError(
+        "ASK_PLAN_TIER_MODEL_UNAVAILABLE",
+        `The ${ask.plan_tier} plan needs AIs of two companies or more, and they are not available right now`
+      ));
+    }
     const makerAvailability = makerAvailabilityFor(debaters);
     try {
       assertMakerAdmission(risk.effectiveRiskTier, makerAvailability);
@@ -8482,7 +8491,7 @@ export const ASK_ONE_COMPANY_NOTICE_REQUIRED = "ASK_ONE_COMPANY_NOTICE_REQUIRED"
 /**
  * Whether an ask is a one-company debate: the start step runs for it (`start`, a path debate) and every model of its admitted panel
  * (the plan's models that answered) comes from one company. Companies are counted, not models: two models of one company are one.
- * An empty panel is no company at all (today's refusal), and an ask without a start is today's debate whatever its panel.
+ * An empty panel is no company at all (today's refusal); an ask without a start on one company is refused (`evaluateAskAdmission`).
  */
 export function oneCompanyPanelOf(panel: readonly Pick<DiscoveredPanelMember, "maker">[], start: AskStartShape | null): boolean {
   return start !== null && panel.length > 0 && new Set(panel.map((member) => member.maker)).size === 1;
@@ -8566,7 +8575,7 @@ export async function evaluateAskAdmission(
   );
   const planModelsUnavailable = (): never => markAskRefusal(new TypedDomainError(
     "ASK_PLAN_TIER_MODEL_UNAVAILABLE",
-    `The ${ask.plan_tier} plan needs ${missing.join(", ")}, and ${
+    `The ${ask.plan_tier} plan needs ${missing.length === 0 ? "AIs of two companies or more" : missing.join(", ")}, and ${
       missing.length === 1 ? "it is" : "they are"
     } not available right now`
   ));
@@ -8578,6 +8587,9 @@ export async function evaluateAskAdmission(
   if (oneCompany && ask.one_company_notice !== true) {
     markAskRefusal(new TypedDomainError(ASK_ONE_COMPANY_NOTICE_REQUIRED, ASK_ONE_COMPANY_NOTICE_REQUIRED));
   }
+  // One company and no start step (switched off, or an ask it does not run for): no debate starts on one company's AIs without its
+  // person told, and only a path debate has that notice, so it is refused as the plan's AIs that are not available right now.
+  if (start === null && filteredPanel.length > 0 && new Set(filteredPanel.map((member) => member.maker)).size === 1) planModelsUnavailable();
   if (missing.length > 0 && !oneCompany
     && !missingModelsSitOut(settings, previewConfig, discoveredPanel.busyModelIds, filteredPanel, risk.effectiveRiskTier)) {
     planModelsUnavailable();

@@ -165,10 +165,12 @@ export type PathsDebateOptions = Readonly<{
   gateDebate?: Parameters<PathsHarness["startGates"]>[1];
   /** The release the runner is (a run the real door admitted is stamped with the door's own); absent, `legacy`. */
   releaseKey?: string;
-  /** A hosted runner's money (its guard and prices); absent, no money bound. */
-  money?: PreviewRunnerMoney;
   /** What each gate says it serves; absent, the stubs' default (the five reviewed models). */
   enabledModels?: Parameters<PathsHarness["startGates"]>[5];
+  /** A hosted runner's money (each call charged through its guard); absent, no money bound and nothing charged. */
+  money?: PreviewRunnerMoney;
+  /** The path rewrite switched on, as main.ts composes it: a settled dig rewrites its parent's path in its story's place. GLM then answers. */
+  pathRewrite?: true;
 }>;
 
 /** A made-up Anthropic gate `/remaining` with room for one final-writer call (the FINAL_WRITER tier offered). */
@@ -238,7 +240,7 @@ export async function composedPathsRunner(harness: PathsHarness, debate: Admitte
   const scripted = scriptedShapeAnswers(debate.question);
   const before = options.before;
   const planSearch = options.web?.planSearch === true;
-  const gates = await harness.startGates(options.probeScripts ?? {}, options.gateDebate, (request, chat) => before?.(request, chat)
+  const gates = await harness.startGates(options.probeScripts ?? {}, options.gateDebate ?? (options.pathRewrite === true ? { unbilled: [] } : undefined), (request, chat) => before?.(request, chat)
     ?? (planSearch ? plannedSearchFor(request, chat) ?? readEveryPage(request, chat) : null) ?? scripted(request, chat), undefined, undefined,
   options.enabledModels);
   const web = options.web === undefined ? null : pathsWebSettings(options.web.webPlan);
@@ -254,7 +256,8 @@ export async function composedPathsRunner(harness: PathsHarness, debate: Admitte
     ...(options.finalWriterTier === true ? { gateRemaining: { anthropic: async () => FINAL_WRITER_ROOM } } : {}),
     ...(options.resilience === true ? { resilience: RUN_RESILIENCE } : {}),
     ...(options.reword === undefined ? {} : { reword: options.reword }),
-    ...(options.releaseKey === undefined ? {} : { releaseKey: options.releaseKey })
+    ...(options.releaseKey === undefined ? {} : { releaseKey: options.releaseKey }),
+    ...(options.pathRewrite === true ? { pathRewrite: true } : {})
   });
   return { gates, composed, web };
 }

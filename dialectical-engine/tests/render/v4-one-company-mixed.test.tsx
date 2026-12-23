@@ -8,7 +8,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Answer, InvestigationReportVersion, MainAnswerVersion, PublicDebate, PublicDebateSummary, RunProjection, WebSource } from "../../packages/contract/src/index.js";
 import { CATALOG, advance, click, harness, mountMap, page, resetHarness, seededAnswer, settle, unmountMap } from "./v4-debate-harness.js";
 
-const one = vi.hoisted(() => ({ company: false, reports: null as unknown, readRuns: [] as string[], runFact: null as boolean | null, runFails: false }));
+const one = vi.hoisted(() => ({ company: false, reports: null as unknown, readRuns: [] as string[], runFact: null as boolean | null, runFails: false,
+  /** What "Write my report" does to the investigation, on the server's side. */
+  onWrite: () => undefined as void }));
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
 vi.mock("@/components/v4/V4Header", async () => (await import("./v4-debate-harness.js")).headerMock);
 vi.mock("@/components/billing/RoomNotice", async () => (await import("./v4-debate-harness.js")).roomNoticeMock);
@@ -24,7 +26,12 @@ vi.mock("@/lib/v4/load", async (original) => {
       const read = await mocked.loadV4(id);
       return one.company && read.kind === "SERVED" ? { ...read, oneCompany: true } : read;
     },
-    loadInvestigation: async () => one.reports
+    // A fresh object at each read, as the server's answer is: the page follows its digs each time the reports are read.
+    loadInvestigation: async () => structuredClone(one.reports),
+    writeReport: async () => {
+      one.onWrite();
+      return { kind: "WRITING", reportVersion: 1, waitingForDigs: 0, emailed: false };
+    }
   };
 });
 // The run read the page asks again when a dig lands (lib/v4/oneCompanyFollow.ts): its `one_company` is `one.runFact`.
@@ -103,6 +110,13 @@ const source = (id: string, extra: Partial<WebSource> = {}): WebSource => ({
   extract_id: id, quote: `A made-up line from page ${id}.`, title: `Made-up report ${id}`, site: "grid-costs.example", link: `https://grid-costs.example/${id}`,
   read_depth: "WHOLE", explanation: { text: `Reader one says what page ${id} is about.`, language: "en" }, published_on: "2025-06-12", ...extra
 });
+
+/** A report version's paths on a debate without paths of its own (no path id, no word): the cover has only the points to count, all "Sure". */
+const noWordPaths = [{ level: 0, line: "The first side held up.", summary: "A made-up summary.", fate: "HELD_UP",
+  points: [{ text: "A made-up point.", trust: "SURE", side: "for", sources: [] }, { text: "Another made-up point.", trust: "SURE", side: "for", sources: [] }] }];
+/** The cover's "How sure" line as it is written, or null when it writes none. */
+const howSureSaid = (host: Element): string | null => host.querySelector(".rp-covFoot .howSure p")?.textContent ?? null;
+const coverShades = (host: Element): string[] => [...host.querySelectorAll(".rp-covFoot .mix > span")].map((shade) => shade.className);
 
 describe("the reverse case: one cap, in lib/v4/trust.ts", () => {
   /** A path debate whose answer, worked out from its paths, is "Sure"; its first path's own word too. */
@@ -184,6 +198,26 @@ describe("the report's cover", () => {
     expect(reverse.textContent).not.toContain(CATALOG[answerSureKey("SURE")]!);
     expect(reverse.querySelector("[data-one-company-trust]")?.textContent).toBe(S7);
     expect(reverse.querySelector("[data-report-one-company]")).toBeNull();
+  });
+
+  it("with no answer word (a debate without paths): the count of the points speaks for several companies' answer; for one company's, only the shades", () => {
+    const noWord = { ...finished, paths: noWordPaths } as unknown as typeof finished;
+    const several = cover({ version: noWord as never });
+    const reverse = cover({ version: noWord as never, answerOneCompany: true });
+    const oneCompany = cover({ version: noWord as never, oneCompany: true });
+    expect(howSureSaid(several)).toBe(`${CATALOG["v4.panel.confidence"]} ${CATALOG["v4.sure.SURE.all"]}`);
+    expect(coverShades(several)).toEqual(["sh-sure"]);
+    expect(reverse.querySelector("[data-one-company-trust]")?.textContent).toBe(S7);
+    expect(howSureSaid(reverse)).toBeNull();
+    expect(reverse.querySelector(".rp-covFoot")!.textContent).not.toContain(CATALOG["v4.panel.confidence"]);
+    // The shades stay, with their key, and nothing is read out in the sentence's place.
+    expect(coverShades(reverse)).toEqual(["sh-sure"]);
+    expect(reverse.querySelector(".rp-covFoot .key")?.outerHTML).toBe(several.querySelector(".rp-covFoot .key")!.outerHTML);
+    expect(reverse.querySelector(".rp-covFoot .mix")?.getAttribute("aria-hidden")).toBe("true");
+    expect(reverse.querySelector(".rp-covFoot [aria-label], .rp-covFoot .sr")).toBeNull();
+    // A debate of one company keeps its own line, from its capped counts.
+    expect(howSureSaid(oneCompany)).toBe(`${CATALOG["v4.panel.confidence"]} ${CATALOG["v4.sure.STILL_ARGUED.all"]}`);
+    expect(oneCompany.querySelector("[data-one-company-trust]")).toBeNull();
   });
 });
 
@@ -306,8 +340,8 @@ describe("the owner's pages", () => {
     const { V4ReportClient } = await import("../../apps/ui/components/v4/V4ReportClient.js");
     const { act } = await import("react");
     const { createRoot } = await import("react-dom/client");
-    const cover = async (writtenAt: string): Promise<Element> => {
-      one.reports = InvestigationReportsSchema.parse({ investigation_id: "5b0c0000-0000-4000-8000-0000000000a1", root_run_id: runId, state: "OPEN", digs: 0, versions: [finished(1, writtenAt)], current: 1 });
+    const cover = async (writtenAt: string, over: Readonly<Record<string, unknown>> = {}): Promise<Element> => {
+      one.reports = InvestigationReportsSchema.parse({ investigation_id: "5b0c0000-0000-4000-8000-0000000000a1", root_run_id: runId, state: "OPEN", digs: 0, versions: [{ ...finished(1, writtenAt), ...over }], current: 1 });
       const host = document.createElement("div");
       document.body.append(host);
       const root = createRoot(host);
@@ -325,6 +359,13 @@ describe("the owner's pages", () => {
     expect(before.textContent).toContain(CATALOG[answerSureKey("SURE")]!);
     expect(after.querySelector("[data-one-company-trust]")?.textContent).toBe(S7);
     expect(after.textContent).toContain(CATALOG[answerSureKey("STILL_ARGUED")]!);
+    // With no answer word: the points' count speaks for the earlier version, and never beside S7.
+    const beforeNoWord = await cover("2026-11-02T10:00:00.000Z", { paths: noWordPaths });
+    const afterNoWord = await cover("2026-11-04T10:00:00.000Z", { paths: noWordPaths });
+    expect(howSureSaid(beforeNoWord)).toContain(CATALOG["v4.sure.SURE.all"]);
+    expect(afterNoWord.querySelector("[data-one-company-trust]")?.textContent).toBe(S7);
+    expect(howSureSaid(afterNoWord)).toBeNull();
+    expect(coverShades(afterNoWord)).toEqual(["sh-sure"]);
   });
 
   it("the report's list of digs: a one-company dig's bar says nothing was checked without \"yet\"; a several-company one keeps it", async () => {
@@ -442,6 +483,245 @@ describe("a dig's own fact", () => {
   });
 });
 
+describe("the report page left open while a dig lands, then a report finishes writing", () => {
+  const BEFORE = [version(1, false, "2026-11-01T10:00:00.000Z")];
+  const ONE_LANDED = [...BEFORE, version(2, true, "2026-11-03T10:00:00.000Z")];
+  const answerOf = (runId: string, history: readonly MainAnswerVersion[]) => seededAnswer(runId, { main_answer: { current: history.at(-1)!, history: [...history] } });
+  const writing = (waiting: number) => ({ report_version: 1, closed_at: "2026-11-04T09:50:00.000Z", state: "WRITING", waiting_for_digs: waiting });
+  const ready = (n = 1, at = "2026-11-04T10:00:00.000Z") => ({ report_version: n, closed_at: at, state: "READY", written_at: at, answer: { segments: ["A made-up report answer."] },
+    story: null, sources: [], shortened: false, paths: [{ path_id: "b1", level: 0, line: "Path one held up.", summary: "A made-up summary.", fate: "HELD_UP", trust: "SURE",
+      points: [{ text: "A made-up point.", trust: "SURE", side: "for", sources: [] }] }] });
+  const RUNNING = (link: DigLink) => ({ link, state: "RUNNING", headline: null, counts: null });
+  const DONE = (state: string) => (link: DigLink) => ({ link, state: "DONE", headline: null, counts: { SURE: 1, SURE_FOR_CASE: 0, STILL_ARGUED: 0, DIDNT_HOLD: 0 }, rewrite: { state } });
+  const SURE = CATALOG[answerSureKey("SURE")]!;
+  const ARGUED = CATALOG[answerSureKey("STILL_ARGUED")]!;
+  let end: (() => Promise<void>) | null = null;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetHarness();
+    Object.assign(one, { company: false, reports: null, readRuns: [], runFact: null, runFails: false, onWrite: () => undefined });
+    harness.runShare = { basisPoints: null, ownWorkBasisPoints: null, expected: null };
+  });
+  afterEach(async () => {
+    await end?.();
+    end = null;
+    vi.useRealTimers();
+  });
+
+  /** The report page of a debate with one dig, open (`versions` null: its reports could not be read); `covers` keeps every "How sure" line its cover was ever drawn with. */
+  async function open(options: Readonly<{ versions: readonly unknown[] | null; history?: readonly MainAnswerVersion[]; dig?: unknown; reopened?: true }>) {
+    const { InvestigationReportsSchema } = await import("../../packages/contract/src/index.js");
+    const { V4ReportClient } = await import("../../apps/ui/components/v4/V4ReportClient.js");
+    const { act } = await import("react");
+    const { createRoot } = await import("react-dom/client");
+    const runId = crypto.randomUUID();
+    const reports = (versions: readonly unknown[], reopened?: true): void => {
+      const list = versions as readonly { state: string; report_version: number }[];
+      one.reports = InvestigationReportsSchema.parse({ investigation_id: "5b0c0000-0000-4000-8000-0000000000a1", root_run_id: runId, state: list.length === 0 || reopened === true ? "OPEN" : "CLOSED",
+        digs: 1, versions, current: list.filter((one) => one.state === "READY").at(-1)?.report_version ?? null });
+    };
+    harness.records = { parent: null, children: [{ parent_run_id: runId, child_run_id: crypto.randomUUID(), places: ["path:n-smr"], mode: "quick", created_at: "2026-10-31T10:00:00.000Z" }] };
+    harness.digView = (options.dig ?? RUNNING) as typeof harness.digView;
+    harness.answer = answerOf(runId, options.history ?? BEFORE);
+    if (options.versions === null) one.reports = null;
+    else reports(options.versions, options.reopened);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const covers = new Set<string>();
+    const watcher = new MutationObserver(() => { const said = howSureSaid(host); if (said !== null) covers.add(said); });
+    watcher.observe(host, { childList: true, subtree: true, characterData: true });
+    const root = createRoot(host);
+    end = async () => { watcher.disconnect(); await act(async () => root.unmount()); host.remove(); };
+    await act(async () => root.render(<V4ReportClient id={runId} locale="en" catalog={CATALOG} newDebateCatalog={{}} />));
+    await settle();
+    return {
+      runId, host, covers, reports,
+      /** The server's side: the answer's versions as they stand from now on (`null`: the read fails). */
+      stands: (history: readonly MainAnswerVersion[] | null) => {
+        harness.loadAnswer.mockImplementation(async () => (history === null ? null : answerOf(runId, history)));
+      },
+      write: async () => { await click(host.querySelector<HTMLButtonElement>("[data-report-write]")!); await settle(); },
+      later: async (ms = 120_000) => { await advance(ms); await settle(); },
+      s6: () => host.querySelector("[data-version] [data-report-one-company]")?.textContent ?? null,
+      s7: () => host.querySelector("[data-one-company-trust]")?.textContent ?? null,
+      shown: () => host.querySelector("[data-report-version-body]")?.getAttribute("data-version") ?? null
+    };
+  }
+
+  it("a one-company dig lands while the page is idle, then \"Write my report\" there: the new report never says \"Sure.\" and carries S7", async () => {
+    const page = await open({ versions: [] });
+    page.stands(ONE_LANDED);
+    harness.digView = DONE("READY") as never;
+    await page.later(600_000);
+    one.onWrite = () => page.reports([writing(0)]);
+    await page.write();
+    expect(page.shown()).toBeNull();
+    page.reports([ready()]);
+    await page.later();
+    expect(page.shown()).toBe("1");
+    expect(page.s7()).toBe(S7);
+    expect([...page.covers]).toEqual([expect.stringContaining(ARGUED)]);
+  });
+
+  it("the report waits for the dig, whose main answer is stored after the dig reads as done: the same", async () => {
+    const page = await open({ versions: [writing(1)] });
+    page.stands(BEFORE);
+    harness.digView = DONE("WRITING") as never;
+    await page.later(60_000);
+    page.stands(ONE_LANDED);
+    harness.digView = DONE("READY") as never;
+    page.reports([writing(0)]);
+    await page.later();
+    page.reports([ready()]);
+    await page.later();
+    expect(page.s7()).toBe(S7);
+    expect([...page.covers]).toEqual([expect.stringContaining(ARGUED)]);
+  });
+
+  it("the report is drawn only once the answer that stands was read, however long that read takes", async () => {
+    const page = await open({ versions: [writing(0)] });
+    let answer: (value: Answer | null) => void = () => undefined;
+    harness.loadAnswer.mockImplementation(() => new Promise((resolve) => { answer = resolve as typeof answer; }));
+    page.reports([ready()]);
+    await page.later();
+    expect(page.shown()).toBeNull();
+    answer(answerOf(page.runId, ONE_LANDED));
+    await settle();
+    expect(page.shown()).toBe("1");
+    expect(page.s7()).toBe(S7);
+  });
+
+  it("an older read of the answer that comes back last changes nothing: S7 stays", async () => {
+    const page = await open({ versions: [writing(1)] });
+    const reads: Array<(value: Answer | null) => void> = [];
+    harness.loadAnswer.mockImplementation(() => new Promise((resolve) => { reads.push(resolve as (value: Answer | null) => void); }));
+    // The dig reads as done: the answer is read, before its new version is stored; that read is slow.
+    harness.digView = DONE("READY") as never;
+    await page.later(60_000);
+    expect(reads).toHaveLength(1);
+    page.reports([ready()]);
+    await page.later();
+    expect(reads).toHaveLength(2);
+    reads[1]!(answerOf(page.runId, ONE_LANDED));
+    await settle();
+    expect(page.s7()).toBe(S7);
+    reads[0]!(answerOf(page.runId, BEFORE));
+    await settle();
+    expect(page.s7()).toBe(S7);
+  });
+
+  it("the read of the answer fails once just as the report arrives: it is tried once more, and the report never says \"Sure.\"", async () => {
+    const page = await open({ versions: [writing(0)] });
+    page.stands(ONE_LANDED);
+    harness.loadAnswer.mockImplementationOnce(async () => null);
+    const before = harness.loadAnswer.mock.calls.length;
+    page.reports([ready()]);
+    await page.later();
+    expect(page.shown()).toBe("1");
+    expect(page.s7()).toBe(S7);
+    expect([...page.covers]).toEqual([expect.stringContaining(ARGUED)]);
+    expect(harness.loadAnswer.mock.calls.length).toBe(before + 2);
+  });
+
+  it("the read keeps failing: two tries, no more however long the page stays open, and the report shows with what the page knew", async () => {
+    const page = await open({ versions: [writing(0)] });
+    page.stands(null);
+    const before = harness.loadAnswer.mock.calls.length;
+    page.reports([ready()]);
+    await page.later(600_000);
+    expect(page.shown()).toBe("1");
+    expect(harness.loadAnswer.mock.calls.length).toBe(before + 2);
+  });
+
+  it("a second report, written from a page that already shows a first: it too is drawn from the answer that stands then", async () => {
+    const page = await open({ versions: [ready()], reopened: true });
+    expect(page.shown()).toBe("1");
+    expect([...page.covers]).toEqual([expect.stringContaining(SURE)]);
+    page.stands(ONE_LANDED);
+    one.onWrite = () => page.reports([ready(), { ...writing(0), report_version: 2 }]);
+    await page.write();
+    page.covers.clear();
+    page.reports([ready(), ready(2)]);
+    await page.later();
+    expect(page.shown()).toBe("2");
+    expect(page.s7()).toBe(S7);
+    expect([...page.covers]).toEqual([expect.stringContaining(ARGUED)]);
+  });
+
+  it("\"Write my report\" when the report already stands at the press's own read: the same from its first draw", async () => {
+    const page = await open({ versions: [] });
+    page.stands(ONE_LANDED);
+    one.onWrite = () => page.reports([ready()]);
+    await page.write();
+    expect(page.shown()).toBe("1");
+    expect(page.s7()).toBe(S7);
+    expect([...page.covers]).toEqual([expect.stringContaining(ARGUED)]);
+  });
+
+  it("opening the page on a finished report waits for no read of the answer: the report shows while the read its digs bring is still out", async () => {
+    harness.loadAnswer.mockImplementation(() => new Promise<Answer | null>(() => undefined));
+    const page = await open({ versions: [ready()] });
+    expect(page.shown()).toBe("1");
+    // Its list of digs filling in reads each once; the report brings no read of its own.
+    expect({ answers: harness.loadAnswer.mock.calls.length, runs: one.readRuns.length }).toEqual({ answers: 1, runs: 1 });
+  });
+
+  it("a read that fails changes nothing: the report shows, and a note the page already knew stays", async () => {
+    const page = await open({ versions: [writing(0)], history: ONE_LANDED });
+    page.stands(null);
+    page.reports([ready()]);
+    await page.later();
+    expect(page.shown()).toBe("1");
+    expect(page.s7()).toBe(S7);
+    expect([...page.covers]).toEqual([expect.stringContaining(ARGUED)]);
+  });
+
+  it("the versions could not be read at open; Try again, after a one-company dig landed, finds a report: it carries S7 from the first draw", async () => {
+    const page = await open({ versions: null });
+    page.stands(ONE_LANDED);
+    page.reports([ready()]);
+    await click([...page.host.querySelectorAll("button")].find((button) => button.textContent === CATALOG["v4.common.retry"])!);
+    await settle();
+    expect(page.shown()).toBe("1");
+    expect(page.s7()).toBe(S7);
+    expect([...page.covers]).toEqual([expect.stringContaining(ARGUED)]);
+  });
+
+  it("a several-company dig landed on a one-company debate: the new report drops S6; it stays when either read fails", async () => {
+    const seen: Array<string | null> = [];
+    for (const fails of ["none", "run", "answer"] as const) {
+      Object.assign(one, { company: true, runFact: true, runFails: false });
+      const page = await open({ versions: [writing(0)], history: [version(1, true, "2026-11-01T10:00:00.000Z")] });
+      one.runFact = false;
+      one.runFails = fails === "run";
+      page.stands(fails === "answer" ? null : [version(1, true, "2026-11-01T10:00:00.000Z"), version(2, false, "2026-11-03T10:00:00.000Z")]);
+      page.reports([ready()]);
+      await page.later();
+      expect(page.shown()).toBe("1");
+      seen.push(page.s6());
+      await end!();
+      end = null;
+    }
+    expect(seen).toEqual([null, S6, S6]);
+  });
+
+  it("no read of its own: a finished report opened and left open reads neither the answer nor the fact again; one that finishes reads each once", async () => {
+    const quiet = await open({ versions: [ready()], dig: DONE("READY") });
+    const atOpen = { answers: harness.loadAnswer.mock.calls.length, runs: one.readRuns.length };
+    await quiet.later(600_000);
+    expect({ answers: harness.loadAnswer.mock.calls.length, runs: one.readRuns.length }).toEqual(atOpen);
+    await end!();
+    const page = await open({ versions: [writing(0)], dig: DONE("READY") });
+    await page.later(600_000);
+    const before = { answers: harness.loadAnswer.mock.calls.length, runs: one.readRuns.length };
+    page.reports([ready()]);
+    await page.later(600_000);
+    expect(page.shown()).toBe("1");
+    expect({ answers: harness.loadAnswer.mock.calls.length, runs: one.readRuns.length }).toEqual({ answers: before.answers + 1, runs: before.runs + 1 });
+  });
+});
+
 describe("the public page and its report", () => {
   const overview = (debate: PublicDebate) => html(<PublicDebateOverview debate={debate} catalog={PUBLIC} storyCatalog={PUBLIC} storyLocale="en" locale="en"
     onDetails={() => undefined} onRead={() => undefined} />);
@@ -464,6 +744,13 @@ describe("the public page and its report", () => {
     const after: PublicDebate = { ...reverse, reports: [{ ...before, written_at: "2026-11-30T09:00:00.000Z" }] };
     expect(report(after).querySelector("[data-one-company-trust]")?.textContent).toBe(S7);
     expect(report({ ...after, main_answer_update: update }).querySelector("[data-one-company-trust]")).toBeNull();
+    // With no answer word (a debate without paths): the points' count speaks for several companies' answer, and never beside S7.
+    const noWord = (debate: PublicDebate): PublicDebate => ({ ...debate, reports: [{ ...debate.reports![0]!, paths: noWordPaths }] }) as unknown as PublicDebate;
+    expect(howSureSaid(report(noWord({ ...after, main_answer_update: update })))).toContain(CATALOG["v4.sure.SURE.all"]);
+    const reverseNoWord = report(noWord(after));
+    expect(reverseNoWord.querySelector("[data-one-company-trust]")?.textContent).toBe(S7);
+    expect(howSureSaid(reverseNoWord)).toBeNull();
+    expect(coverShades(reverseNoWord)).toEqual(["sh-sure"]);
   });
 });
 

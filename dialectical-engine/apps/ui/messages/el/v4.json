@@ -205,6 +205,8 @@
   "v4.askError.alreadyWaiting": "Μία ερώτηση περιμένει ήδη για ελεύθερη θέση. Μπορείτε να κάνετε αυτήν μόλις ξεκινήσει εκείνη η αντιπαράθεση.",
   "v4.askError.tooShort": "Η ερώτησή σας είναι πολύ σύντομη. Προσθέστε μερικές λέξεις ακόμη.",
   "v4.askError.aisBusy": "Τα μοντέλα ΤΝ που χρειαζόμαστε είναι απασχολημένα αυτή τη στιγμή. Τίποτα δεν ξεκίνησε και δεν χρησιμοποιήθηκε τίποτα από την ποσόστωσή σας. Δοκιμάστε ξανά σε λίγα λεπτά.",
+  "v4.askError.aisBusyAtStart": "The AIs we need are busy right now. Your debate has not started. Please try again in a few minutes.",
+  "v4.askError.aisBusyDig": "The AIs we need are busy right now. Your dig has not started. Please try again in a few minutes.",
   "v4.oneCompany.ask.title": "Only one company's AIs can be reached right now",
   "v4.oneCompany.ask.body": "If you start now, AIs from one company will write the whole debate, and no AI from another company will check their points. Nothing has started yet and nothing was used from your quota.",
   "v4.oneCompany.ask.bodyAtStart": "If you start now, AIs from one company will write the whole debate, and no AI from another company will check their points. The debate has not started yet.",

@@ -12,4 +12,4 @@ ratified_by: ""
 ratified_on: ""
 ---
 
-Dialectical Engine este numele produsului pentru acest instrument de raționament. Permite mai multor modele AI să argumenteze o afirmație într-un arbore structurat de dezbatere. Asistența poate explica funcționarea verificată a produsului și poate indica pagini verificate, dar nu poate autentifica vizitatori, modifica conturi sau efectua resetări de parolă.
+Dialectical Engine este numele produsului pentru acest instrument de raționament. Permite mai multor modele de IA să argumenteze o afirmație într-un arbore structurat de dezbatere. Asistența poate explica funcționarea verificată a produsului și poate indica pagini verificate, dar nu poate autentifica vizitatori, modifica conturi sau efectua resetări de parolă.

@@ -1,8 +1,8 @@
 import type { Pool } from "pg";
 import {
-  ANSWER_BRANCH_LIMITS, PurposeLinesSchema, RUN_PATH_LIMITS, endGamePlainTexts, mainAnswerTrustWordOf, purposeLinesHarm, startMoreOf, type Answer,
-  type AnswerBranch, type AnswerBranches, type BranchState, type EndGame, type PathGapRound, type PathId, type PathOutcome, type PurposeLines, type RunAnswerStep,
-  type RunPathFinding, type RunPathPointState, type RunPathProgress
+  ANSWER_BRANCH_LIMITS, PurposeLinesSchema, RUN_PATH_LIMITS, endGamePlainTexts, mainAnswerTrustWordOf, oneCompanyMainTrustWordOf, purposeLinesHarm, startMoreOf,
+  type Answer, type AnswerBranch, type AnswerBranches, type BranchState, type EndGame, type PathGapRound, type PathId, type PathOutcome, type PurposeLines,
+  type RunAnswerStep, type RunPathFinding, type RunPathPointState, type RunPathProgress, type RunPathSameCompanyPoint
 } from "@debateai/contract";
 import {
   PostgresPathProgressRepository, PostgresPathResultsRepository, PostgresStartPathsStore, PostgresTreeUpdateRunnerRepository,
@@ -26,7 +26,11 @@ import { isShapeReceiptV2 } from "@debateai/register";
 /** RUN: the run read while the debate runs; ANSWER: the served answer, once every path is done. */
 export type BranchPhase = "RUN" | "ANSWER";
 export type BranchReadPorts = Pick<StartPathsStore, "readStartPaths" | "readStartPathIds">
-  & Pick<PathResultsStore, "readPathRoots" | "readPathOutcomes" | "readPathGapRound">;
+  & Pick<PathResultsStore, "readPathRoots" | "readPathOutcomes" | "readPathGapRound">
+  & Readonly<{
+    /** Whether the debate's receipt says one company and at least one of its points was checked. Absent: never. */
+    readOneCompanyPointsChecked?(runId: string): Promise<boolean>;
+  }>;
 
 /** A path's state: its outcome's, and without one: still being looked into while the debate runs, else argued with a root, failed without. */
 export function branchStateOf(outcome: PathOutcome | null, rootNodeId: string | null, phase: BranchPhase): BranchState {
@@ -38,10 +42,11 @@ export function branchStateOf(outcome: PathOutcome | null, rootNodeId: string | 
 /**
  * The paths of a path debate, in the person's order: each with its state, root and answer so far; "+ N more", the menu's paths none of
  * whose viewpoints was chosen (none without a menu); "also raised", the gap round's first 40 points no path took; the main trust word
- * from the paths' words.
+ * from the paths' words (`oneCompanyPointsChecked`: as a debate one company wrote words it, `oneCompanyMainTrustWordOf`).
  */
 export function answerBranchesOf(input: Readonly<{ set: StoredStartPathSet; roots: readonly Pick<PathRootInForce, "pathId" | "rootNodeId">[];
-  outcomes: ReadonlyMap<string, PathOutcome>; gap: PathGapRound | null; phase: BranchPhase }>): AnswerBranches {
+  outcomes: ReadonlyMap<string, PathOutcome>; gap: PathGapRound | null; phase: BranchPhase;
+  oneCompanyPointsChecked?: boolean }>): AnswerBranches {
   const rootOf = new Map(input.roots.map((root) => [root.pathId as string, root.rootNodeId] as const));
   const paths = input.set.paths.map((path): AnswerBranch => {
     const outcome = input.outcomes.get(path.pathId) ?? null;
@@ -69,7 +74,8 @@ export function answerBranchesOf(input: Readonly<{ set: StoredStartPathSet; root
     paths,
     more,
     also_raised: alsoRaised,
-    main_trust: mainAnswerTrustWordOf(paths.map((path) => path.outcome?.trust ?? null)),
+    main_trust: input.oneCompanyPointsChecked === true ? oneCompanyMainTrustWordOf(paths.map((path) => path.outcome), true)
+      : mainAnswerTrustWordOf(paths.map((path) => path.outcome?.trust ?? null)),
     carry_on_to_report: input.set.carryOnToReport
   };
 }
@@ -86,7 +92,13 @@ export async function readAnswerBranches(ports: BranchReadPorts, runId: string, 
   const roots = (await ports.readPathRoots(runId)).filter((root) => !root.stale);
   const outcomes = await ports.readPathOutcomes(runId);
   const gap = await ports.readPathGapRound(runId);
-  return answerBranchesOf({ set, roots, outcomes, gap: gap?.round ?? null, phase });
+  const branches = answerBranchesOf({ set, roots, outcomes, gap: gap?.round ?? null, phase });
+  // Only an answer that reads "Didn't hold" beside a path with no word can read otherwise in a debate one company wrote and checked, so
+  // the receipt and the checks are asked for that one alone.
+  if (branches.main_trust !== "DIDNT_HOLD" || ports.readOneCompanyPointsChecked === undefined
+    || !branches.paths.some((path) => path.state === "ARGUED" && path.outcome !== null && path.outcome.trust === null)
+    || !await ports.readOneCompanyPointsChecked(runId)) return branches;
+  return answerBranchesOf({ set, roots, outcomes, gap: gap?.round ?? null, phase, oneCompanyPointsChecked: true });
 }
 
 /* ----------------------------------------------------------------- the end game of the version whose text is served (stage 1) */
@@ -220,7 +232,12 @@ export function postgresBranchReadPorts(pool: Pool): BranchReadPorts {
     readStartPaths: (runId: string) => paths.readStartPaths(runId),
     readPathRoots: (runId: string) => results.readPathRoots(runId),
     readPathOutcomes: (runId: string) => results.readPathOutcomes(runId),
-    readPathGapRound: (runId: string) => results.readPathGapRound(runId)
+    readPathGapRound: (runId: string) => results.readPathGapRound(runId),
+    readOneCompanyPointsChecked: async (runId: string) => (await pool.query<{ checked: boolean }>(
+      `SELECT EXISTS (SELECT 1 FROM ledger.node_review AS review
+         JOIN core.run AS run ON run.run_id = review.run_id AND run.envelope_basis->'one_company' = 'true'::jsonb
+         JOIN core.node AS node ON node.node_id = review.node_id AND node.generation_status <> 'stale'
+        WHERE review.run_id = $1 AND review.outcome IN ('agree', 'dispute')) AS checked`, [runId])).rows[0]?.checked === true
   });
 }
 
@@ -228,7 +245,9 @@ export function postgresBranchReadPorts(pool: Pool): BranchReadPorts {
 
 export type PathProgressReadPorts = Pick<StartPathsStore, "readStartPathIds"> & Pick<PathResultsStore, "readPathOutcomes">
   & Pick<PathProgressStore, "readPathProgress">
-  & Readonly<{ isPathRun(runId: string): Promise<boolean>; nodeClaimsOf(runId: string, nodeIds: readonly string[]): Promise<ReadonlyMap<string, string>> }>;
+  & Readonly<{ isPathRun(runId: string): Promise<boolean>; nodeClaimsOf(runId: string, nodeIds: readonly string[]): Promise<ReadonlyMap<string, string>>;
+    /** Of these points of the debate, those only an AI of their writer's own company checked, and agreed with. Absent: none. */
+    sameCompanyAgreedOf?(runId: string, nodeIds: readonly string[]): Promise<ReadonlySet<string>> }>;
 
 /** A path's dot: checked once its point has a CHECKED mark, being checked with a CHECKING mark, else put forward. */
 function dotOf(marks: PathProgressRead["marks"], nodeId: string): RunPathPointState {
@@ -243,13 +262,24 @@ function foundMarksOf(marks: PathProgressRead["marks"], outcome: PathOutcome | u
 }
 
 /**
+ * The points of a path that were checked and have no word, while its outcome is stored and did not fail: a point its writer's own company
+ * agreed with is one of these, since a FOUND mark always carries a trust word.
+ */
+function checkedWithoutWordOf(marks: PathProgressRead["marks"], outcome: PathOutcome | undefined): readonly string[] {
+  if (outcome === undefined || outcome.state === "FAILED") return [];
+  const found = new Set(foundMarksOf(marks, outcome).map((mark) => mark.nodeId));
+  return marks.filter((mark) => mark.mark === "CHECKED" && !found.has(mark.nodeId)).map((mark) => mark.nodeId);
+}
+
+/**
  * Each path's progress, one entry per path id in order. A path whose outcome is stored shows no step and no dots but its findings: the
  * points found, in the order they were found, each in its own words (only the points in `claims`) and with its trust word, the first 40
  * (a failed path: none). A path still at work shows its newest step (none before its first) and its first 6 points put forward, in that
- * order, each checked, being checked or put forward; it shows nothing found. Nothing unchecked is ever readable.
+ * order, each checked, being checked or put forward; it shows nothing found. Nothing unchecked is ever readable. Beside the findings,
+ * the path's points in `sameCompanyAgreed` (their writer's own company checked them and agreed): in their own words, with no trust word.
  */
 export function runPathProgressOf(input: Readonly<{ pathIds: readonly PathId[]; outcomes: ReadonlyMap<string, PathOutcome>; read: PathProgressRead;
-  claims: ReadonlyMap<string, string> }>): readonly RunPathProgress[] {
+  claims: ReadonlyMap<string, string>; sameCompanyAgreed?: ReadonlySet<string> }>): readonly RunPathProgress[] {
   return Object.freeze(input.pathIds.map((pathId): RunPathProgress => {
     const marks = input.read.marks.filter((mark) => mark.pathId === pathId);
     const outcome = input.outcomes.get(pathId);
@@ -258,7 +288,12 @@ export function runPathProgressOf(input: Readonly<{ pathIds: readonly PathId[]; 
         const text = input.claims.get(mark.nodeId);
         return text === undefined || mark.trust === null ? [] : [{ node_ref: mark.nodeId, text, trust: mark.trust }];
       });
-      return { path_id: pathId, step: null, points: [], findings: findings.slice(0, RUN_PATH_LIMITS.findingsMax) };
+      const agreed = input.sameCompanyAgreed === undefined ? [] : checkedWithoutWordOf(marks, outcome).flatMap((nodeId): RunPathSameCompanyPoint[] => {
+        const text = input.sameCompanyAgreed!.has(nodeId) ? input.claims.get(nodeId) : undefined;
+        return text === undefined ? [] : [{ node_ref: nodeId, text }];
+      });
+      return { path_id: pathId, step: null, points: [], findings: findings.slice(0, RUN_PATH_LIMITS.findingsMax),
+        ...(agreed.length === 0 ? {} : { same_company_agreed: agreed.slice(0, RUN_PATH_LIMITS.findingsMax) }) };
     }
     const points = marks.filter((mark) => mark.mark === "PUT_FORWARD").slice(0, RUN_PATH_LIMITS.pointsShownMax)
       .map((mark) => dotOf(marks, mark.nodeId));
@@ -269,7 +304,8 @@ export function runPathProgressOf(input: Readonly<{ pathIds: readonly PathId[]; 
 /**
  * A debate's path progress, or null for an R22 debate (nothing else is read). A path debate whose paths are not named yet ("Just answer
  * it", or a list that could not be made, until the runner names them) has none to show: []. Else the ids, the outcomes and the marks, and
- * then the words of the points found on the paths that show findings, and no other content.
+ * then the words of the points found on the paths that show findings, and of those there that carry the grey mark instead of a word (asked
+ * only when a checked point has none), and no other content.
  */
 export async function readRunPathProgress(ports: PathProgressReadPorts, runId: string): Promise<readonly RunPathProgress[] | null> {
   if (!await ports.isPathRun(runId)) return null;
@@ -277,10 +313,14 @@ export async function readRunPathProgress(ports: PathProgressReadPorts, runId: s
   if (pathIds === null) return Object.freeze([]);
   const outcomes = await ports.readPathOutcomes(runId);
   const read = await ports.readPathProgress(runId);
-  const found = [...new Set(pathIds.flatMap((pathId) =>
-    foundMarksOf(read.marks.filter((mark) => mark.pathId === pathId), outcomes.get(pathId)).map((mark) => mark.nodeId)))];
+  const marksOf = (pathId: PathId): PathProgressRead["marks"] => read.marks.filter((mark) => mark.pathId === pathId);
+  const wordless = [...new Set(pathIds.flatMap((pathId) => checkedWithoutWordOf(marksOf(pathId), outcomes.get(pathId))))];
+  const sameCompanyAgreed = wordless.length === 0 || ports.sameCompanyAgreedOf === undefined ? new Set<string>()
+    : await ports.sameCompanyAgreedOf(runId, wordless);
+  const found = [...new Set([...pathIds.flatMap((pathId) => foundMarksOf(marksOf(pathId), outcomes.get(pathId)).map((mark) => mark.nodeId)),
+    ...wordless.filter((nodeId) => sameCompanyAgreed.has(nodeId))])];
   const claims = found.length === 0 ? new Map<string, string>() : await ports.nodeClaimsOf(runId, found);
-  return runPathProgressOf({ pathIds, outcomes, read, claims });
+  return runPathProgressOf({ pathIds, outcomes, read, claims, sameCompanyAgreed });
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -302,6 +342,13 @@ export function postgresPathProgressReadPorts(pool: Pool): PathProgressReadPorts
     readStartPathIds: (runId: string) => paths.readStartPathIds(runId),
     readPathOutcomes: (runId: string) => results.readPathOutcomes(runId),
     readPathProgress: (runId: string) => progress.readPathProgress(runId),
+    // Both companies are always on record (ledger.raw_artifact), and only a debate whose receipt says one company takes such a check.
+    sameCompanyAgreedOf: async (runId: string, nodeIds: readonly string[]): Promise<ReadonlySet<string>> => new Set((await pool.query<{ node_id: string }>(
+      `SELECT review.node_id::text AS node_id FROM ledger.node_review AS review
+         JOIN ledger.raw_artifact AS writer ON writer.raw_artifact_id = review.author_raw_artifact_ref
+         JOIN ledger.raw_artifact AS checker ON checker.raw_artifact_id = review.review_raw_artifact_ref
+        WHERE review.run_id = $1 AND review.node_id = ANY($2::uuid[]) AND review.outcome = 'agree' AND checker.maker = writer.maker`,
+      [runId, [...nodeIds]])).rows.map((row) => row.node_id)),
     nodeClaimsOf: async (runId: string, nodeIds: readonly string[]): Promise<ReadonlyMap<string, string>> => {
       if (nodeIds.length === 0) return new Map();
       try {

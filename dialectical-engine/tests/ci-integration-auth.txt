@@ -380,6 +380,9 @@ tests/integration/private-copy-dig-check-0272.test.ts
 # When a running debate is usually ready (0274): the owner's own debate's kind and its first AI call (the story's left out), nothing to
 # anyone else or outside the owner's request; who may call it; applied twice.
 tests/integration/run-ready-by-0274.test.ts
+# Who may review a point (0275): the same company only inside a debate whose own receipt says one company, with another text of that debate;
+# every other review answered as 0019's own function answers it; the receipt never changes afterwards and no login writes a run row itself.
+tests/integration/same-company-review-0275.test.ts
 # A copy of a debate that ended while its work was still finishing: a graph write between its inserts and its last check fails
 # that check at once and rolls back, so the next writer gets the run's lock; work that ends or starts later uses a lease of its own.
 tests/integration/aborted-copy-graph-write.test.ts

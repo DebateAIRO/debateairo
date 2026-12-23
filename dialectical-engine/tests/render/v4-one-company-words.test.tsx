@@ -109,11 +109,14 @@ function uncheckedAnswer(runId: string): ReturnType<typeof seededAnswer> {
 }
 
 describe("the rule (lib/v4/trust.ts, mapLooks.ts)", () => {
-  it("a point agreed by a second AI reads \"Still argued\" with no basis in a one-company debate, and as always otherwise", () => {
+  it("a point the same company's AI agreed with has no trust word and no basis in a one-company debate, one another company checked the usual word", () => {
     const node = { node_id: "n1", claim: "A made-up point.", way_of_knowing: "LOOKED_UP", staleness_state: "FRESH", relevant_as_of: null, sources: [],
       looked_up_checked: true, review: { outcome: "agree", reasons: [] } } as never;
     expect(pointsOfNodes([node], { free: false, fell: new Set() }).get("n1")).toMatchObject({ trust: "SURE", basis: "WEB_CHECKED_AND_AGREED" });
-    expect(pointsOfNodes([node], { free: false, fell: new Set(), oneCompany: true }).get("n1")).toMatchObject({ trust: "STILL_ARGUED", basis: null });
+    expect(pointsOfNodes([node], { free: false, fell: new Set(), oneCompany: true }).get("n1")).toMatchObject({ trust: null, basis: null });
+    const byAnother = { ...(node as Record<string, unknown>), maker_lineage: { maker: "DeepSeek" },
+      review: { outcome: "agree", reasons: [], reviewer_lineage: { maker: "Anthropic" } } } as never;
+    expect(pointsOfNodes([byAnother], { free: false, fell: new Set(), oneCompany: true }).get("n1")).toMatchObject({ trust: "SURE", basis: "WEB_CHECKED_AND_AGREED" });
     expect(oneCompanyWord("SURE")).toBe("STILL_ARGUED");
     expect(oneCompanyWord("SURE_FOR_CASE")).toBe("STILL_ARGUED");
     expect(oneCompanyWord("DIDNT_HOLD")).toBe("DIDNT_HOLD");

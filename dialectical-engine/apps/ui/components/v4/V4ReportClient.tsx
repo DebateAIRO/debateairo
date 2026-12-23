@@ -20,7 +20,7 @@ import { useQuestionPublic, useReportRoom } from "@/components/v4/V4ReportStrip"
 import { CitedText } from "@/components/v4/V4CitedText";
 import { V4OtherPages, V4SearchNote, V4SourceList, V4WebNoteLine } from "@/components/v4/V4Sources";
 import { howSureSentence } from "@/components/v4/V4TrustBar";
-import { isNotFound } from "@/lib/contractClient";
+import { contractClient, isNotFound } from "@/lib/contractClient";
 import { focusIsLost } from "@/lib/focusGuard";
 import { isLocale } from "@/lib/i18n/locales";
 import { questionLocale } from "@/lib/i18n/questionLocale";
@@ -242,13 +242,19 @@ type Investigation = Readonly<{
   slow: boolean;
 }>;
 
+/** The newest version of a read that is written; 0 when none is. */
+const newestFinishedOf = (read: InvestigationReports): number =>
+  read.versions.reduce((newest, version) => (finishedVersion(version) ? Math.max(newest, version.report_version) : newest), 0);
+
 /**
  * R22 W5-1: the investigation's report versions, read on their own. While the newest is being written it is read again on
  * the story poll's chained timer (never two reads in flight, 10 s → 20 s → 40 s → 60 s). report-f8: the page never stops
  * checking: after 15 minutes it checks every 2 minutes and says it is taking longer, and it checks at once when the tab
  * comes back or the network returns.
+ * `beforeNewReport`: awaited before a read that brings a report this page has not shown yet is drawn, so that report is drawn from the answer
+ * that stands when it is. It never rejects, and the page's first read never waits for it.
  */
-function useInvestigation(runId: string | null): Investigation {
+function useInvestigation(runId: string | null, beforeNewReport: (runId: string) => Promise<void>): Investigation {
   const [state, setState] = useState<InvestigationState>({ kind: "LOADING" });
   const [attempt, setAttempt] = useState(0);
   /** Keyboard audit 2026-11-12 (V4C-7): Try again keeps the failed card (and its focused button) until the read answers. */
@@ -265,7 +271,12 @@ function useInvestigation(runId: string | null): Investigation {
   const firstSeenWriting = useRef(new Map<number, number>());
   const pressedAt = useRef<number | null>(null);
 
+  const drawn = useRef<Readonly<{ runId: string | null; finished: number }> | null>(null);
+  const beforeNew = useRef(beforeNewReport);
+  beforeNew.current = beforeNewReport;
+
   const apply = useCallback((read: InvestigationReports) => {
+    drawn.current = { runId: forRun.current, finished: newestFinishedOf(read) };
     const newest = read.versions.at(-1);
     if (newest?.state === "WRITING") {
       const version = newest.report_version;
@@ -286,6 +297,14 @@ function useInvestigation(runId: string | null): Investigation {
     }
     setState({ kind: "READ", read });
   }, []);
+  /** A later read, drawn; one that brings a new report waits for `beforeNewReport` first, and is dropped when no longer `wanted`. */
+  const applyLater = useCallback(async (read: InvestigationReports, forRunId: string, wanted: () => boolean): Promise<void> => {
+    if (drawn.current?.runId === forRunId && newestFinishedOf(read) > drawn.current.finished) {
+      await beforeNew.current(forRunId);
+      if (!wanted()) return;
+    }
+    apply(read);
+  }, [apply]);
 
   useEffect(() => {
     if (!retrying.current) {
@@ -295,28 +314,33 @@ function useInvestigation(runId: string | null): Investigation {
     retrying.current = false;
     if (runId === null) return;
     let active = true;
+    const failed = (): void => {
+      if (!active) return;
+      // Try again may come much later: a report its read brings is new to this page.
+      drawn.current = { runId, finished: 0 };
+      setRetryBusy(false);
+      setState({ kind: "FAILED" });
+    };
     Promise.resolve().then(() => loadInvestigation(runId)).then(
       (read) => {
         if (!active) return;
-        setRetryBusy(false);
-        if (read === null) setState({ kind: "FAILED" });
-        else apply(read);
+        if (read === null) {
+          failed();
+          return;
+        }
+        void applyLater(read, runId, () => active).then(() => { if (active) setRetryBusy(false); });
       },
-      () => {
-        if (!active) return;
-        setRetryBusy(false);
-        setState({ kind: "FAILED" });
-      }
+      failed
     );
     return () => { active = false; };
-  }, [runId, attempt, apply]);
+  }, [runId, attempt, applyLater]);
 
   const reread = useCallback(async (): Promise<InvestigationReports | null> => {
     if (runId === null) return null;
     const read = await Promise.resolve().then(() => loadInvestigation(runId)).catch(() => null);
-    if (read !== null && forRun.current === runId) apply(read);
+    if (read !== null && forRun.current === runId) await applyLater(read, runId, () => forRun.current === runId);
     return read;
-  }, [runId, apply]);
+  }, [runId, applyLater]);
 
   const read = state.kind === "READ" ? state.read : null;
   const newest = read?.versions.at(-1) ?? null;
@@ -335,9 +359,9 @@ function useInvestigation(runId: string | null): Investigation {
       inFlight = true;
       window.clearTimeout(timer);
       const next = await Promise.resolve().then(() => loadInvestigation(runId)).catch(() => null);
+      if (active && next !== null) await applyLater(next, runId, () => active);
       inFlight = false;
       if (!active) return;
-      if (next !== null) apply(next);
       if (next !== null && next.versions.at(-1)?.state !== "WRITING") return;
       delay = Date.now() - startedAt >= STORY_WAIT_MAX_MS ? REPORT_SLOW_POLL_MS : Math.min(STORY_POLL_MAX_MS, delay * 2);
       timer = window.setTimeout(() => void tick(), delay);
@@ -355,7 +379,7 @@ function useInvestigation(runId: string | null): Investigation {
       window.removeEventListener("online", onOnline);
       check.current = () => undefined;
     };
-  }, [runId, writingVersion, apply]);
+  }, [runId, writingVersion, applyLater]);
 
   // While digs still run, writing has not started; after that, it started when this visit knows (else no time is said).
   const writingNow = writing === null || writing.waiting_for_digs > 0 ? null : writing.report_version;
@@ -530,7 +554,22 @@ function ReportBody({ id, locale, catalog }: Readonly<{
   const runId = load.kind === "SERVED" ? load.runId : null;
   // The main answer's versions as read again since (a dig landed while the report was open); the load's own until then.
   const [followedVersions, setFollowedVersions] = useState<Readonly<{ runId: string; history: readonly MainAnswerVersion[] }> | null>(null);
-  const investigation = useInvestigation(runId);
+  // The debate's one-company fact and its answer's versions, read again and drawn together: the fact only with the versions, so a one-company
+  // note never goes before the answer's own note can stand in for it. A read that fails changes nothing; of two reads, the later started wins.
+  const standReads = useRef({ started: 0, drawn: 0 });
+  const readWhatStands = useCallback(async (followed: string, factRead: Promise<boolean | null>, answerRead: Promise<Answer | null>): Promise<void> => {
+    const turn = standReads.current.started += 1;
+    const [value, answer] = await Promise.all([factRead, answerRead]);
+    if (answer === null || turn < standReads.current.drawn) return;
+    standReads.current.drawn = turn;
+    setFollowedVersions({ runId: followed, history: answer.main_answer?.history ?? [] });
+    if (value !== null) setLoad((was) => (was.kind === "SERVED" && was.runId === followed ? { ...was, oneCompany: value } : was));
+  }, []);
+  // A dig may have landed while the page sat open with nothing read again: a report that finishes writing is drawn from what stands then.
+  // Nothing reads the answer again after it, so a read of it that fails here is tried once more.
+  const investigation = useInvestigation(runId, useCallback((followed: string) => readWhatStands(followed,
+    contractClient.readRun(followed).then((run) => run.one_company === true, () => null),
+    loadAnswer(followed).then((first) => first ?? loadAnswer(followed))), [readWhatStands]));
   // report-f15: on Free, "This question is public, so your report will be public too." before writing (unless the
   // question's check kept it private: the visibility read then says PRIVATE).
   const free = map?.webNote === "FREE";
@@ -610,12 +649,7 @@ function ReportBody({ id, locale, catalog }: Readonly<{
   // company's, or bring a main answer one company wrote: the fact and the main answer's versions are read again then, in place.
   useOneCompanyFollow(runId, digs.every((dig) => dig.view !== undefined)
     ? digs.map((dig) => `${dig.link.childRunId}:${dig.view?.state ?? "unread"}`).join(",") : null,
-  useCallback((followed: string, value: boolean) => {
-    setLoad((was) => (was.kind === "SERVED" && was.runId === followed ? { ...was, oneCompany: value } : was));
-    void loadAnswer(followed).then((answer) => {
-      if (answer !== null) setFollowedVersions({ runId: followed, history: answer.main_answer?.history ?? [] });
-    });
-  }, []));
+  useCallback((followed: string, value: boolean) => { void readWhatStands(followed, Promise.resolve(value), loadAnswer(followed)); }, [readWhatStands]));
   // report-f16: the digs are listed together once every one is read, never filling in one by one (and the page waits for
   // them, review F6, so the section is there from the first draw).
   const digsReady = index !== null && records !== undefined && digs.every((dig) => dig.view !== undefined);
@@ -2053,7 +2087,8 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
   oneCompany?: boolean;
   /**
    * The main answer this version covered was written by one company's AIs (a one-company dig rewrote it, on a debate of several companies):
-   * the answer's word is never "Sure" nor "Sure, for the case named", and the cover says the one-company note beside it.
+   * the answer's word is never "Sure" nor "Sure, for the case named", and the cover says the one-company note beside it. With no answer
+   * word the count of the points never speaks for that answer (it could say "Sure."): the cover draws the shades and no sentence.
    */
   answerOneCompany?: boolean;
 }>) {
@@ -2062,10 +2097,12 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
   const { story } = version;
   const ai = aiProps(language);
   const sure = versionCounts(version);
+  const shares = sure === null ? {} : { sure: sure.counts.SURE, cased: sure.counts.SURE_FOR_CASE, argued: sure.counts.STILL_ARGUED, fell: sure.counts.DIDNT_HOLD };
   // The answer's own word, as this version kept it, is the cover's sentence, as on the map's answer card: the count of the points can
   // say "Mostly sure" over an answer that is still argued. The bar under it keeps the points' shades.
   const stored = versionAnswerWord(version.paths);
   const answerWord = answerOneCompany ? oneCompanyWord(stored) : stored;
+  const quiet = answerOneCompany && answerWord === null;
   const footed = sure !== null || webNote === "FREE" || version.shortened || oneCompany || answerOneCompany;
   // Intent first, part 3b (plan decisions 1 and 9; spec §5 "directly under the question, above the story"): the result frozen in this
   // version, open, inside the cover between the question and the short answer, as the PDF prints it before "What the debate points to".
@@ -2104,8 +2141,10 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
                 {answerOneCompany ? <p className="sm" data-one-company-trust="">{t(catalog, "v4.oneCompany.trust")}</p> : null}
                 {sure === null ? null : (
                   <>
-                    <HowSure label={t(catalog, "v4.panel.confidence")} sentence={answerWord === null ? howSureSentence(sure.counts, catalog, sure.unchecked) : t(catalog, answerSureKey(answerWord))}
-                      shares={{ sure: sure.counts.SURE, cased: sure.counts.SURE_FOR_CASE, argued: sure.counts.STILL_ARGUED, fell: sure.counts.DIDNT_HOLD }} />
+                    {/* Quiet: the same bar without its line; the shades are hidden from a screen reader, so nothing stands in for it. */}
+                    {quiet ? <div className="howSure"><Mix {...shares} /></div>
+                      : <HowSure label={t(catalog, "v4.panel.confidence")} sentence={answerWord === null ? howSureSentence(sure.counts, catalog, sure.unchecked) : t(catalog, answerSureKey(answerWord))}
+                        shares={shares} />}
                     <Key catalog={catalog} {...(oneCompany ? { only: wordsOfReportPaths(version.paths) } : {})} />
                   </>
                 )}

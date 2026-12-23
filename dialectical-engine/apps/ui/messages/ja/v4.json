@@ -205,6 +205,8 @@
   "v4.askError.alreadyWaiting": "すでに1件の質問が空きを待っています。そのディベートが始まってから、この質問をしてください。",
   "v4.askError.tooShort": "質問が短すぎます。もう少し言葉を足してください。",
   "v4.askError.aisBusy": "必要なAIが現在混み合っています。何も開始されておらず、利用枠も使われていません。数分後にもう一度お試しください。",
+  "v4.askError.aisBusyAtStart": "The AIs we need are busy right now. Your debate has not started. Please try again in a few minutes.",
+  "v4.askError.aisBusyDig": "The AIs we need are busy right now. Your dig has not started. Please try again in a few minutes.",
   "v4.oneCompany.ask.title": "Only one company's AIs can be reached right now",
   "v4.oneCompany.ask.body": "If you start now, AIs from one company will write the whole debate, and no AI from another company will check their points. Nothing has started yet and nothing was used from your quota.",
   "v4.oneCompany.ask.bodyAtStart": "If you start now, AIs from one company will write the whole debate, and no AI from another company will check their points. The debate has not started yet.",

@@ -573,6 +573,7 @@ apps/runner/src/web-researched-read.ts
 apps/runner/src/web-researched.ts
 apps/runner/src/web-reuse.ts
 apps/runner/src/web-step.ts
+apps/runner/src/writer-trust.ts
 apps/scheduler/src/cli.ts
 apps/scheduler/src/index.ts
 apps/ui/app/about/page.tsx
@@ -1278,6 +1279,9 @@ apps/ui/lib/v4/finishedMail.ts
 apps/ui/lib/v4/foldMove.ts
 apps/ui/lib/v4/highlight.ts
 apps/ui/lib/v4/homeList.ts
+apps/ui/lib/v4/liveLine.ts
+apps/ui/lib/v4/liveReading.ts
+apps/ui/lib/v4/liveWire.ts
 apps/ui/lib/v4/load.ts
 apps/ui/lib/v4/mapLooks.ts
 apps/ui/lib/v4/mapModel.ts
@@ -1336,6 +1340,7 @@ apps/ui/lib/v4/useDigsBelow.ts
 apps/ui/lib/v4/useFailedDigs.ts
 apps/ui/lib/v4/useFocusHandOff.ts
 apps/ui/lib/v4/useLeaveGuard.ts
+apps/ui/lib/v4/useLiveChanges.ts
 apps/ui/lib/v4/useMapKeys.ts
 apps/ui/lib/v4/useOpenSide.ts
 apps/ui/lib/v4/useParentDigRetry.ts
@@ -1692,7 +1697,6 @@ packages/db/src/migration-forward0272.ts
 packages/db/src/migration-forward0273.ts
 packages/db/src/migration-forward0274.ts
 packages/db/src/migration-forward0275.ts
-packages/db/src/migration-forward0276.ts
 packages/db/src/migration-forward108.ts
 packages/db/src/migration-forward110.ts
 packages/db/src/migration-forward111.ts

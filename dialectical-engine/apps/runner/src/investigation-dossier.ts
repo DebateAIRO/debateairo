@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   INVESTIGATION_REPORT_LIMITS, TRUST_WORDS, cutQuoteAtWordEdge, type DigResult, type DigResultBasis, type DigStillOpen, type PathId, type StoryFate,
-  type TrustWord
+  type TrustMark, type TrustWord
 } from "@debateai/contract";
 import { TypedDomainError, withQuestionLanguageField, withReaderField } from "@debateai/kernel";
 import { buildFramedPrompt, underLineByCount, type FramedMaterialField, type PromptPacket, type SentPacketCount } from "@debateai/providers";
@@ -227,6 +227,11 @@ export type DossierInput = Readonly<{
    */
   trustWords?: ReadonlyMap<string, TrustWord>;
   /**
+   * The points only an AI of their writer's own company checked, and agreed with, by their id in lower case: the stored version keeps the
+   * grey mark on them. Beside the words and for the same reason never in the fields; absent: none.
+   */
+  sameCompanyAgreed?: ReadonlySet<string>;
+  /**
    * V4 start step, Task 50: the words the answer is asked for, from the run's receipt (a path run's main answer): the length line is
    * "about <answerWords> words". Absent: `investigationReportAnswerLength` over the paths the material holds (R22's bytes). On the
    * input, not a build option, so `fitDossierToTokenLine` carries it to every ladder place it builds.
@@ -243,11 +248,12 @@ export type DossierInput = Readonly<{
 /* ----------------------------------------------------------------- the output */
 
 /**
- * A point as the stored version keeps it for the PDF (decision 27): its words, its trust word, its side, which of the sources it cites.
+ * A point as the stored version keeps it for the PDF (decision 27): its words, its trust word, its side, which of the sources it cites,
+ * and, last, its grey mark when it has one.
  * `codes`: the codes its words may write, each with its source's place; the closing writes the number in the code's place and stores no code.
  */
 export type DossierReportPoint = Readonly<{ text: string; trust: TrustWord | null; side: "for" | "against" | null; sources: readonly number[];
-  codes?: readonly Readonly<{ code: string; place: number }>[] }>;
+  codes?: readonly Readonly<{ code: string; place: number }>[]; mark?: TrustMark }>;
 /** The dig a path's row opens (its first path): what was dug, the person's own words and their verdict, what it changed. */
 export type DossierReportDig = Readonly<{
   picks: readonly string[];
@@ -789,7 +795,7 @@ export function wordsWithSourceNumbers(text: string, numbers: ReadonlyMap<string
 
 /** A point as the stored version keeps it: the numbers are its sources' places in the version's list. */
 function reportPointsOf(points: readonly PathRewritePoint[], sources: readonly DossierSource[], refs: Refs,
-  trustWords: ReadonlyMap<string, TrustWord> | undefined): readonly DossierReportPoint[] {
+  trustWords: ReadonlyMap<string, TrustWord> | undefined, sameCompanyAgreed: ReadonlySet<string> | undefined): readonly DossierReportPoint[] {
   const order = new Map(refs.listed.map(({ key }, at) => [key, at] as const));
   return Object.freeze(points.map((point) => {
     const cited = sources.filter((source) => lower(source.pointId) === lower(point.id)).flatMap((source) => {
@@ -797,13 +803,15 @@ function reportPointsOf(points: readonly PathRewritePoint[], sources: readonly D
       return place === undefined || place >= INVESTIGATION_REPORT_LIMITS.sourcesMax ? [] : [{ code: source.code, place }];
     });
     const codes = cited.flatMap(({ code, place }) => code === undefined ? [] : [Object.freeze({ code, place })]);
+    const marked = sameCompanyAgreed?.has(lower(point.id)) === true;
     return Object.freeze({
       text: point.text,
-      trust: trustWords?.get(lower(point.id)) ?? (TRUST_WORDS.includes(point.trust as TrustWord) ? point.trust as TrustWord : null),
+      trust: marked ? null : trustWords?.get(lower(point.id)) ?? (TRUST_WORDS.includes(point.trust as TrustWord) ? point.trust as TrustWord : null),
       side: point.side,
       // As many as the stored version takes for one point.
       sources: Object.freeze([...new Set(cited.map(({ place }) => place))].slice(0, REPORT_POINT_SOURCES_MAX)),
-      ...(codes.length === 0 ? {} : { codes: Object.freeze(codes) })
+      ...(codes.length === 0 ? {} : { codes: Object.freeze(codes) }),
+      ...(marked ? { mark: "SAME_COMPANY_AGREED" as const } : {})
     });
   }));
 }
@@ -869,14 +877,14 @@ function reportPathsOf(input: DossierInput, cards: readonly DossierDig[], refs: 
     if (own.length === 0) paths.push(Object.freeze({ line: dig.picks[0]?.text ?? "-", summary: null, fate: null, level: dig.level, dig: about, ...place }));
     own.forEach((path, at) => {
       paths.push(Object.freeze({ line: path.line, summary: null, fate: path.fate, level: dig.level,
-        points: reportPointsOf(path.points, dig.ownMaterial?.sources ?? [], refs, input.trustWords), ...(at === 0 ? { dig: about } : {}), ...place }));
+        points: reportPointsOf(path.points, dig.ownMaterial?.sources ?? [], refs, input.trustWords, input.sameCompanyAgreed), ...(at === 0 ? { dig: about } : {}), ...place }));
       under(dig.runId, path.positionRef, onQuestion);
     });
     under(dig.runId, null, onQuestion);
   };
   for (const path of input.first.paths) {
     const current = path.current ?? newestOf.get(path.ref) ?? { line: path.storyLine, summary: null, fate: path.storyFate };
-    paths.push(Object.freeze({ line: current.line, summary: current.summary, fate: current.fate, level: 0, points: reportPointsOf(path.points, path.sources, refs, input.trustWords),
+    paths.push(Object.freeze({ line: current.line, summary: current.summary, fate: current.fate, level: 0, points: reportPointsOf(path.points, path.sources, refs, input.trustWords, input.sameCompanyAgreed),
       ...storedOf(path, cards, input.first.runId) }));
     under(input.first.runId, path.ref);
   }

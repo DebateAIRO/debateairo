@@ -36,6 +36,7 @@ vi.mock("../../apps/api/src/purpose-lines.js", async (importOriginal) => ({
 }));
 
 import { AskRefusal, PostgresAskApplication, type PlannedAskAdmission, type RunCreationSettings } from "@debateai/api";
+import { TypedDomainError } from "@debateai/kernel";
 import { WorkItemRepository } from "@debateai/battery";
 import type { AskRequest, PathId, PurposeLines } from "@debateai/contract";
 import {
@@ -234,10 +235,11 @@ describe("planReadmission keeps the chosen paths (Task 39)", () => {
     expect(readmitted(await plan().result).start).toEqual({ paths: 3, pathsSource: "RUN_BUILT" });
   });
 
-  it("without a set, one maker: re-admitted with today's receipt, as submit admits it", async () => {
-    const value = readmitted(await plan({ makers: 1 }).result);
-    expect(isShapeReceiptV2(value.evaluation.envelopeBasis)).toBe(false);
-    expect(value.settingsClass.shape).not.toHaveProperty("paths");
+  it("without a set or widths, one company: admission refuses it as at the ask, so the run keeps its place (NOT_NOW)", async () => {
+    const refused = new AskRefusal(new TypedDomainError("ASK_PLAN_TIER_MODEL_UNAVAILABLE", "test: one company"));
+    const { result, evaluate } = plan({ widths: null, evaluate: async () => refused });
+    expect(await result).toEqual({ kind: "NOT_NOW", code: "ASK_PLAN_TIER_MODEL_UNAVAILABLE" });
+    expect(evaluate).toHaveBeenCalledTimes(1);
   });
 
   it("no widths and no set: no start (null), today's receipt and class", async () => {
@@ -623,6 +625,13 @@ describe("the waker re-admits a path debate with its paths and lines (Task 39)",
     expect(isShapeReceiptV2(today.started[0]!.envelopeBasis)).toBe(false);
     expect(today.started[0]!.askContract).not.toHaveProperty("carry_on_to_report");
     expect(today.recordedLines).toEqual([]);
+  });
+
+  it("the start step off and only one company to be reached: never re-admitted on it, the run keeps its place and nothing is written", async () => {
+    const { application, order, recorded, started, dispatched } = arrangeWaker({ policy: debateShapePolicyStartValues(), set: null, panel: ONE_MAKER });
+    await expect(application.wakeWaitingRuns()).resolves.toMatchObject({ started: 0, failed: 0 });
+    expect(order).toEqual([`readStartPaths:${OLD_RUN}`]);
+    expect([recorded, started, dispatched]).toEqual([[], [], []]);
   });
 
   it("a planned set the copy cannot find: the new run is recorded FAILED (READMISSION), no memory question, no dispatch", async () => {
