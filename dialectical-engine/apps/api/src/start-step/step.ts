@@ -934,7 +934,7 @@ export function createStartStep(deps: Readonly<{
       input.textGoesPublic ? "PUBLIC_TEXT" : "PRIVATE",
       input.question_language_choice?.choice ?? "-", input.question_language_choice?.original_question_line ?? input.question_line]);
     const kept = book.get(key);
-    const theirs = kept !== undefined && as === "PAGE" && kept.byServer && (!kept.ended || waitsForLists(kept)) ? kept : null;
+    const theirs = kept !== undefined && as === "PAGE" && kept.byServer && !kept.ended ? kept : null;
     if (kept !== undefined && theirs === null) {
       timed("REUSED", now());
       if (keeper !== undefined && kept.input !== null) kept.keeper = keeper;

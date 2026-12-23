@@ -1106,6 +1106,31 @@ describe("a reading that stopped with its server goes on from the account's copy
     expect(startListNosOfMenu((kept.menus[0]!.menu as { menu: StartMenu }).menu)).toEqual([1, 2, 3, 4, 5]);
   });
 
+  it("a list that was paid and is of no use is kept as such at once, while the others are still written: a server that stops then buys it no second time", async () => {
+    const { key, copy } = await plannedOnly();
+    const kept = copyOf(copy);
+    const h = harness({ key, times: slow(60), useless: (site) => site === "START:list:2" });
+    const resumed = h.step.resume(PREMIUM, kept.keeper, gatesOf());
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(h.count("START:list:")).toBe(3);
+    expect(kept.state.copy).toMatchObject({ ended: false, menu: false, failed: [2] });
+    await vi.advanceTimersByTimeAsync(400_000);
+    expect(await resumed).toBe("DONE");
+  });
+
+  it("an AI that cannot be reached while a page that only came back listens: its list still waits for a later try", async () => {
+    const { key, copy } = await plannedOnly();
+    const kept = copyOf(copy);
+    const h = harness({ key, times: slow(25), downMs: 10_000, down: (site) => site === "START:list:2" });
+    const resumed = h.step.resume(PREMIUM, kept.keeper, gatesOf());
+    await vi.advanceTimersByTimeAsync(6_000);
+    void h.read({ ...PREMIUM, join_only: true }, undefined, kept.keeper);
+    await vi.advanceTimersByTimeAsync(400_000);
+    expect(await resumed).toBe("UNREACHED");
+    expect(kept.state.copy).toMatchObject({ ended: false, menu: false });
+    expect(kept.told.every((one) => !one.ended)).toBe(true);
+  });
+
   describe("and the person's own Next comes while the server goes on by itself", () => {
     const next = (h: Harness, copy: ReturnType<typeof copyOf>, over: Partial<StartListsInput> = {}) => {
       const at = Date.now();
