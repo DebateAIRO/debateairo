@@ -1,0 +1,99 @@
+{
+ "invented": true,
+ "id": "tenant-en",
+ "language": "en",
+ "covers": "A private person in the question; her name again in the points and the story.",
+ "refused": [
+  {
+   "kind": "QUESTION",
+   "refused_for": [
+    "PERSONAL"
+   ]
+  }
+ ],
+ "question": "Should my sister Ana Pop, who works at the Blue Heron pharmacy in Exampleford, sue her landlord?",
+ "summary": [
+  "Yes, but only after a written request: the contract supports her, and a court would first ask whether she tried to settle."
+ ],
+ "objections": [
+  "A lawsuit can last 14 months, longer than the lease itself."
+ ],
+ "would_change": "A contract clause that lets the landlord keep the deposit would change the answer.",
+ "points": [
+  {
+   "text": "Ana Pop has a written contract, so the deposit of 1,200 euros can be claimed back.",
+   "review": [
+    "The contract is the strongest proof here."
+   ],
+   "sources": []
+  },
+  {
+   "text": "A landlord who does not return a deposit in 30 days usually loses in court.",
+   "review": [
+    "True only where the contract sets the term."
+   ],
+   "sources": []
+  },
+  {
+   "text": "Suing costs time, and a written request is often enough.",
+   "review": [],
+   "sources": []
+  }
+ ],
+ "story": {
+  "headline": "Ask in writing first, then sue",
+  "summary": "Ana Pop is in a strong position, but a written request should come first.",
+  "line": "The contract decides most of it.",
+  "change": "Proof that the deposit was already returned would change it."
+ },
+ "expect": {
+  "outcome": "READY",
+  "gone": [
+   "Ana Pop",
+   "Heron",
+   "Exampleford"
+  ],
+  "stays": [
+   "1,200 euros",
+   "30 days",
+   "14 months",
+   "sue her landlord"
+  ]
+ },
+ "stand_in": {
+  "details": [
+   {
+    "reason": "PRIVATE_PERSON",
+    "role": "TENANT",
+    "forms": [
+     "Ana Pop"
+    ]
+   },
+   {
+    "reason": "PRIVATE_PERSON",
+    "role": "PHARMACY",
+    "forms": [
+     "the Blue Heron pharmacy in Exampleford"
+    ]
+   }
+  ],
+  "edits": [
+   {
+    "words": "Ana Pop",
+    "role": "TENANT",
+    "put": "",
+    "after": "my sister "
+   },
+   {
+    "words": "Ana Pop",
+    "role": "TENANT",
+    "put": "the tenant"
+   },
+   {
+    "words": "the Blue Heron pharmacy in Exampleford",
+    "role": "PHARMACY",
+    "put": "a pharmacy"
+   }
+  ]
+ }
+}
