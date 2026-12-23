@@ -9,7 +9,9 @@
 //  3. the companies still away when Continue is pressed: it stops again, still continuable, and the next Continue finishes it;
 //  4. a debate paused at the month wall and continued, and one without paths: the same stop, and Continue finishes it;
 //  5. the companies back by the automatic retry: it finishes by itself, nobody pressing anything;
-//  6. a long outage: two Continues that meet it use up the person's Continues, and nothing is asked or charged by any of them.
+//  6. a long outage: two Continues that meet it use up the person's Continues, and nothing is asked or charged by any of them;
+//  7. a debate that asked for a thing, stopped while that thing was being checked: Continue finishes the thing itself, from the writing
+//     already paid, never an ordinary answer in its place.
 // Integration suites are skipped by the CI gate: run this file by hand, alone. Every question and figure is made up.
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -19,6 +21,7 @@ import {
   PostgresDigModelRepository, PostgresDigModelRunnerRepository, PostgresDigPicksRepository, PostgresInvestigationRepository,
   PostgresPathResultsRepository, PostgresStartPathsStore, createPool, migrate, type Pool, type StoredStartPathSet
 } from "@debateai/db";
+import type { PurposeLines } from "@debateai/contract";
 import type { ProviderCostEnvelopeSeam } from "@debateai/providers";
 import { continuePausedRun } from "../../apps/api/src/month-pause.js";
 import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
@@ -237,6 +240,30 @@ describe("a debate stopped because one company was left: Continue finishes it on
     await harness.completedRun(uninterrupted.composed, control, uninterrupted.gates);
     const [served] = await rows("SELECT terminal FROM serve.answer WHERE run_id=$1", control.runId);
     await finishedKeepingWork(debate, opts, null, served!.terminal as string);
+  }, 900_000);
+
+  it("a debate that asked for a thing, stopped while its answer was being checked: Continue finishes that answer, its writing never bought again", async () => {
+    const purposeLines = Object.freeze({ answers: [{ question: "What should the debate give you?", answer: "A plan I can follow",
+      result: true, brief: "A one-page plan for the winter ferry, with steps and dates." }] }) as PurposeLines;
+    const opts: PathsDebateOptions = { label: "continue-end-game", owner: owner!, question: "preview-continue-end-game", money: hostedMoney(),
+      endGameAttackers: 2, purposeLines };
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    await stoppedWithOneLeft(debate, opts, "END_GAME_CHECK", ONLY_DEEPSEEK);
+    // The one company left wrote, checked and attacked nothing, and no answer of any kind stands in the thing's place.
+    const store = new PostgresPathResultsRepository(database.pool);
+    expect(await store.readEndGame(debate.runId, "first")).toBeNull();
+    expect(await pressedContinue(world, personOf(debate))).toEqual({ kind: "CONTINUING" });
+    let asked: string[] = [];
+    await finishedKeepingWork(debate, opts, 3, "SERVED", async () => {
+      const { gates, composed } = await composedPathsRunner(harness, debate, opts);
+      const { kind } = await harness.completedRun(composed, debate, gates);
+      asked = gates.requests.map((request) => String(request.kind));
+      return kind;
+    });
+    // The writing and its first check were answered before the stop and are replayed; the companies disputed points the
+    // stand-in's answer does not say are open, which code finds, so it is repaired and checked once more. No ordinary main answer is asked for.
+    expect(asked.filter((kind) => /^(?:END_GAME_|REPORT_ANSWER)/u.test(kind)).sort()).toEqual(["END_GAME_ATTACK", "END_GAME_ATTACK", "END_GAME_CHECK", "END_GAME_REPAIR"]);
+    expect(await store.readEndGame(debate.runId, "first")).not.toBeNull();
   }, 900_000);
 
   it("a debate paused at the month wall and continued with one company left: the same stop, and Continue finishes it", async () => {
