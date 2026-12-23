@@ -260,6 +260,17 @@ describe("money, limits and errors of ours", () => {
     expect(by.points.every((point) => point.checker === null || point.checker === otherOf(point.writer))).toBe(true);
   }, 900_000);
 
+  it("the same at a path's answer: the answer is not handed on to the writer's own model", async () => {
+    let answering = false;
+    const run = await stopped("own-answer-check", "RUN_COST_ENVELOPE_MONEY_REACHED", (ref) => ref === DS_OLDER && answering, { otherCheckers: () => [],
+      before: (request, chat) => { answering ||= request.kind === "PATH_OUTCOME_WRITER"; return agreeing(request, chat); } });
+    expect(answering).toBe(true);
+    const by = await checkedBy(run);
+    expect(by.points.map((point) => point.checker)).toEqual(by.points.map((point) => otherOf(point.writer)));
+    expect(run.gates.requests.filter((request) => request.kind === "PATH_OUTCOME_CHECKER")).toEqual([]);
+    expect(by.paths).toEqual(["FAILED", "FAILED", "FAILED"]);
+  }, 900_000);
+
   it("an error of ours at a check leaves that point unchecked: the next AI is not asked, and the debate goes on", async () => {
     let met = 0;
     const run = await stopped("ours", "unused", () => false, { callConcurrency: null,
