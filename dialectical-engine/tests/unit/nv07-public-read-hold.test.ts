@@ -56,7 +56,7 @@ describe("NV-07 the public read hold", () => {
     try { await expect(application.readPublicPageForDig(randomUUID())).resolves.toBeNull(); } finally { logged.mockRestore(); }
   });
 
-  it("a database error in a dig's own read never fails its Start: the dig stays the person's own, nothing of the page is kept for it", async () => {
+  it("a database error in a dig's own read never fails its Start: its Start answers not joined, and no material or picks are kept", async () => {
     const { application, withContentLease, readPublic } = harness(() => false);
     const gone = Object.assign(new Error("test: the connection ended"), { code: "57P01" });
     withContentLease.mockRejectedValue(gone);
