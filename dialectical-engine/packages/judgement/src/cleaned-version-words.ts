@@ -12,8 +12,12 @@ import { BEFORE_A_DAY, BEFORE_A_MONTH, COMMON_FIRST_NAMES, DONE_TO_A_PERSON, GER
  * it stays in every language. The lists catch what an AI could hide INSIDE a detail it names.
  */
 
-/** A language tag's first part, lower case: "ro-RO" reads as "ro". */
-export const languageOf = (tag: string): string => tag.toLowerCase().split(/[-_]/u)[0] ?? "";
+let lastTag = { tag: "", own: "" };
+/** A language tag's first part, lower case: "ro-RO" reads as "ro". Asked for every word of a page, nearly always with the tag just asked. */
+export const languageOf = (tag: string): string => {
+  if (lastTag.tag !== tag) lastTag = { tag, own: tag.toLowerCase().split(/[-_]/u)[0] ?? "" };
+  return lastTag.own;
+};
 
 /** Languages written without spaces between words. */
 const SPACELESS: ReadonlySet<string> = new Set(["zh", "ja", "th"]);
@@ -306,10 +310,12 @@ const months = new Map<string, ReadonlySet<string>>();
 /** The names of the days of the week, whole, folded. */
 export function weekdaysOf(language: string): ReadonlySet<string> {
   const own = languageOf(language);
+  const known = weekdays.get(own);
+  if (known !== undefined) return known;
   const format = new Intl.DateTimeFormat(own, { weekday: "long", timeZone: "UTC", calendar: "gregory" });
-  const known = weekdays.get(own) ?? new Set(Array.from({ length: 7 }, (_, day) => format.format(Date.UTC(2021, 0, day + 1))).flatMap((name) => wordsOf(name, own).map((word) => word.fold)));
-  weekdays.set(own, known);
-  return known;
+  const found = new Set(Array.from({ length: 7 }, (_, day) => format.format(Date.UTC(2021, 0, day + 1))).flatMap((name) => wordsOf(name, own).map((word) => word.fold)));
+  weekdays.set(own, found);
+  return found;
 }
 const weekdays = new Map<string, ReadonlySet<string>>();
 /** Whether a word after a comma belongs to what stands before it: "my sister, who works". */
