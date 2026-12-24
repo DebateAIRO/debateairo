@@ -256,6 +256,9 @@ describe("the gates, whatever the debates ask of them", () => {
       await expectTold(run.debate.runId);
     }
     // One of them with a dig below it that another company's AI checked: the debate says so, and never that its own answer was.
+    // Over a fresh gate: the one before it counts the looks that reached nobody.
+    gates.close();
+    gates = realGates();
     const dug = new Now();
     dug.away.delete(HAIKU);
     const dig = (await runPathsDebate(harness, database.pool, optionsOf("nobody-dig", runner(dug), { before: counted(dug) }))).debate.runId;
