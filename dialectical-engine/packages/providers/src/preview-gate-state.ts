@@ -11,7 +11,17 @@
 import { request as httpRequest } from "node:http";
 import { TypedDomainError } from "@debateai/kernel";
 import { PREVIEW_GATE_UNREACHABLE } from "./preview-remaining.js";
-import { PREVIEW_TURNED_AWAY, type PreviewTurnedAway } from "./preview-test.js";
+
+/**
+ * Why the gate turned a call away before it reserved anything, in the gate's own closed list (`turned_away`, beside its
+ * `error`): it is shut; it is not open (its window ended, its GO changed, or it is stopping); the day's calls are used up;
+ * the day's money is used up, is held by calls on their way, or is too little for this one call; every place is taken; this
+ * model rests; it does not serve this model or price; or its company was not reached several times in a row just now, so the
+ * gate holds calls back while it asks the company itself (sent with the code of a full gate, so it reads as busy).
+ */
+export const PREVIEW_TURNED_AWAY = Object.freeze(["gate_shut", "gate_not_open", "day_calls_used", "day_money_used", "day_money_held",
+  "day_money_too_little", "all_places_taken", "model_resting", "not_served", "company_not_reached"] as const);
+export type PreviewTurnedAway = typeof PREVIEW_TURNED_AWAY[number];
 
 /** Why a gate refuses a re-open from the website, in the gate's own words (the same check the gate's `/state` reports). */
 export const PREVIEW_GATE_REOPEN_REFUSALS = Object.freeze(["REOPEN_NOT_OFFERED", "REOPEN_NOT_HALTED", "REOPEN_HALT_CHANGED",

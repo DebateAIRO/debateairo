@@ -9,6 +9,7 @@ import type { CallBound, ProviderCallRequest, ProviderDiscoveryTarget, ProviderG
 import { assertFramedPrompt } from "./prompt-frame.js";
 import type { StructureRepairRoute } from "./structure-repair.js";
 import { ProviderSentBilledFailure, ProviderUnbilledRefusal } from "./unbilled-refusal.js";
+import { PREVIEW_TURNED_AWAY, type PreviewTurnedAway } from "./preview-gate-state.js";
 import { createPreviewRemainingRpcPort, previewGateOffersFinalWriterTier, type PreviewGateRemaining, type PreviewRemainingPort } from "./preview-remaining.js";
 import { keepUntakenMarked } from "./kept-answer-mark.js";
 import { NO_BUSY_COORDINATION, type PreviewBusyCoordinator } from "./preview-busy.js";
@@ -1443,16 +1444,6 @@ const PREVIEW_DAILY_REFUSALS: ReadonlySet<string> = new Set(["TEAM_DAILY_BUDGET_
 const PREVIEW_NOT_SERVED_REFUSALS: ReadonlySet<string> = new Set<PreviewNotServedRefusal>([
   "MODEL_NOT_ALLOWED", "RESERVATION_MISMATCH"
 ]);
-/**
- * Why the gate turned a call away before it reserved anything, in the gate's own closed list (`turned_away`, beside its
- * `error`): it is shut; it is not open (its window ended, its GO changed, or it is stopping); the day's calls are used up;
- * the day's money is used up, is held by calls on their way, or is too little for this one call; every place is taken; this
- * model rests; it does not serve this model or price; or its company was not reached several times in a row just now, so the
- * gate holds calls back while it asks the company itself (sent with the code of a full gate, so it reads as busy).
- */
-export const PREVIEW_TURNED_AWAY = Object.freeze(["gate_shut", "gate_not_open", "day_calls_used", "day_money_used", "day_money_held",
-  "day_money_too_little", "all_places_taken", "model_resting", "not_served", "company_not_reached"] as const);
-export type PreviewTurnedAway = typeof PREVIEW_TURNED_AWAY[number];
 const turnedAwayErrors = new WeakMap<object, PreviewTurnedAway>();
 /** Keeps the gate's reason beside the error its refusal is read as; a gate that says none, or an unknown one, leaves it as it is. */
 function withTurnedAway<E extends Error>(error: E, status: number | undefined, row: unknown): E {
