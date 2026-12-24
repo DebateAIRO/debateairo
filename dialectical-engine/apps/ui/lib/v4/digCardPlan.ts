@@ -3,8 +3,9 @@ import { digOverlaps, digPathsMax, pickPath, pickViewpoint } from "./digPathPlan
 import {
   pathPlanMembersKey, pathPlanReduce, pathPlanReworded, pathPlanRows, pathPlanToWrite, type PathPlan, type PathPlanRefusal, type PlanPath, type PlanViewpoint
 } from "./pathPlan.js";
+import { byCardOrder } from "./publicPage.js";
 import { openAsPick, ownViewPick, pickPointsOf } from "./suggestions.js";
-import type { V4DigPick } from "./types.js";
+import type { DigTarget, V4DigPick } from "./types.js";
 
 /*
  * The cards of one place of a map as the ticked list of paths (pathPlan.ts), for a dig: every card is a row, a ticked one is a path of
@@ -192,6 +193,54 @@ export function digCardsSent(plan: PathPlan, picks: readonly V4DigPick[], given:
     toWrite: rows.flatMap((row, at) => row.kind === "LINKED" && (write.has(row.key) || row.path.wording === "WRITING")
       ? [{ at, members: pathPlanMembersKey(row.path), path: row.path, numbers, own: row.path.linked?.own ?? null }] : [])
   };
+}
+
+/** The place of a card under the main question, as the public page names it; null: no such card. */
+export function rootCardPlace(pick: V4DigPick): string | null {
+  return pick.kind === "MORE" ? pick.more.id : pick.kind === "OPEN" && pick.question.pathId === null ? pick.question.id : null;
+}
+
+/** The numbers of linked cards of a public debate's main question: 1 to how many there are, in the site's own order of them. */
+export function rootLinkNumbers(path: PlanPath, cards: readonly V4DigPick[]): CardNumbers {
+  const place = new Map(cards.flatMap((pick) => ((at) => (at === null ? [] : [[pick.key, at] as const]))(rootCardPlace(pick))));
+  const keys = [...cardKeysOf(path)].sort((a, b) => byCardOrder(place.get(a) ?? a, place.get(b) ?? b));
+  return new Map(keys.map((key, at) => [key, at + 1] as const));
+}
+
+/** One dig of the ticked cards under the main question of a public debate. `paths`: a link's one path; absent on a card dug alone. */
+export type RootCardsDig = Readonly<{ target: DigTarget; paths?: StartPaths; toWrite?: DigPathToWrite }>;
+
+/**
+ * The digs one press of that list makes, in its order: one for each card, and one for each link, which adds one path made from all its cards.
+ * Null when a ticked card is not among the picks.
+ */
+export function rootCardsDigs(plan: PathPlan, picks: readonly V4DigPick[]): readonly RootCardsDig[] | null {
+  const byKey = new Map(picks.map((pick) => [pick.key, pick] as const));
+  const write = new Set(pathPlanToWrite(plan).map((path) => path.key));
+  const rows = pathPlanRows(plan).filter((row) => row.n !== null);
+  const digs = rows.map((row): RootCardsDig | null => {
+    if (row.kind !== "LINKED") {
+      const pick = byKey.get(row.key);
+      return pick === undefined ? null : { target: { kind: "picks", path: null, picks: [pick] } };
+    }
+    const { path } = row;
+    const numbers = rootLinkNumbers(path, picks);
+    const its = [...numbers.keys()].flatMap((key) => byKey.get(key) ?? []);
+    if (its.length < numbers.size) return null;
+    const choice: StartPathChoice = { title: path.title, question: path.question, members: path.viewpoints.map((viewpoint) => ({ pick_no: numbers.get(viewpoint.key)! })),
+      ...(path.combineRef === null ? {} : { combine_ref: path.combineRef }) };
+    return {
+      target: { kind: "picks", path: null, picks: its }, paths: { source: "DIG_PICKS", paths: [choice], width: 1, chosen_by: "PERSON" },
+      ...(write.has(row.key) || path.wording === "WRITING" ? { toWrite: { at: 0, members: pathPlanMembersKey(path), path, numbers, own: path.linked?.own ?? null } } : {})
+    };
+  });
+  return digs.includes(null) ? null : digs.flatMap((dig) => dig ?? []);
+}
+
+/** That list once the dig of these cards started: they are ticked no more, and the rest of the press keeps its links and words. */
+export function rootCardsAfter(plan: PathPlan, sent: ReadonlySet<string>): PathPlan {
+  const after = [...sent].reduce((held, key) => pathPlanReduce(held, { type: "UNTICK", key }).plan, plan);
+  return after === plan ? plan : { ...after, undo: [] };
 }
 
 /** Why a card cannot join: the plan's most paths, or the most cards one dig takes, linked or not. */

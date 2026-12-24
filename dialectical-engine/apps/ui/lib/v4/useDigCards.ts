@@ -4,12 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { StartCombineRequest, StartPaths } from "@debateai/contract";
 import { contractClient } from "@/lib/contractClient";
 import {
-  cardPicksOf, digCardNumbers, digCardPicks, digCardPlan, digCardPlanAfter, digCardsSent, numbersHold, type CardNumbers, type DigCardRefusal, type DigPathToWrite
+  cardPicksOf, rootCardPlace, rootCardsAfter, rootCardsDigs, rootLinkNumbers, digCardNumbers, digCardPicks, digCardPlan, digCardPlanAfter, digCardsSent, numbersHold, type CardNumbers, type DigCardRefusal, type DigPathToWrite, type RootCardsDig
 } from "./digCardPlan.js";
 import { digPathsMax } from "./digPathPlan.js";
 import {
-  pathPlanCanLink, pathPlanEmptyJoined, pathPlanMembersKey, pathPlanOwnWords, pathPlanReduce, pathPlanToWrite, type PathLinkAction, type PathPlan, type PlanPath
+  pathPlanCanLink, pathPlanEmptyJoined, pathPlanMembersKey, pathPlanOwnWords, pathPlanReduce, pathPlanRows, pathPlanToWrite, type PathLinkAction, type PathPlan, type PlanPath
 } from "./pathPlan.js";
+import type { CardTaken } from "./severalDigs.js";
 import { EMPTY_DRAFT, pathPicksOf, picksMax, type V4PlanTier } from "./suggestions.js";
 import type { DigTarget, ReadingLevel, V4DigDraft, V4DigPick } from "./types.js";
 import { sentByPress, START_PAGE_WAITS } from "./useStartPaths.js";
@@ -49,6 +50,10 @@ export type DigCardsInput = Readonly<{
   cardsOf(group: string | null): readonly V4DigPick[];
   /** A public debate: its digs go public, so cards that are not linked go as picks alone, as they always did. */
   apart: boolean;
+  /** On a public debate: the cards under its main question may be linked, at most this many together; each other one is a dig of its own. Null: no. */
+  rootLink?: number | null;
+  /** The cards under that question no dig can take now, by their places on the public page. */
+  taken?: ReadonlyMap<string, CardTaken>;
 }>;
 
 export type DigCards = Readonly<{
@@ -80,6 +85,14 @@ export type DigCards = Readonly<{
   stopAtEmpty(): DigCardsEmpty | null;
   /** The dig of these picks as it is sent: its picks in the order their numbers name, and its paths; null: today's dig. */
   sent(target: DigTarget): Readonly<{ target: DigTarget; paths: StartPaths | undefined; writes: boolean }> | null;
+  /** The list is the one under a public debate's main question: its digs, one for each path of it, or the one of a link named by its own cards; null: another list, or other picks. `press`: they are started. */
+  rootDigs(target: DigTarget, press?: true): readonly RootCardsDig[] | null;
+  /** Why no dig can take this card of that list now; null: one can. */
+  takenAs(key: string): CardTaken | null;
+  /** A link of that list that holds such a card, which stops the press: the card's words. */
+  stopped: Readonly<{ card: string; how: CardTaken }> | null;
+  /** A link's words that Start no longer takes: the next press has them written again. */
+  forget(target: DigTarget): void;
   /** At the send: the paths with the AI's words for those nobody wrote. */
   settled(paths: StartPaths): StartPaths | Promise<StartPaths>;
   /** The dig of this target started: its cards are no longer ticked, linked or, for the person's own views, listed. */
@@ -89,26 +102,32 @@ export type DigCards = Readonly<{
 }>;
 
 const NONE_ASKED: ReadonlySet<string> = new Set();
+const NONE_TAKEN: ReadonlyMap<string, CardTaken> = new Map();
+const NO_LIMIT = Number.MAX_SAFE_INTEGER;
 const placeKey = (group: string | null): string => group ?? "";
 
 export function useDigCards(input: DigCardsInput): DigCards {
   const { enabled, planTier, draft, draftRef, commitDraft, holding, shown, cardsOf, apart } = input;
   const freePlan = planTier === "free";
-  const max = digPathsMax(freePlan);
+  const rootLink = input.rootLink ?? null;
+  const taken = input.taken ?? NONE_TAKEN;
   /** Each place's list as the person last had it. */
   const [lists, setLists] = useState<ReadonlyMap<string, PathPlan>>(() => new Map());
   const [linkingKey, setLinking] = useState<string | null>(null);
   const [empty, setEmpty] = useState<DigCardsEmpty | null>(null);
   const group = draft.picks.length > 0 ? draft.group : shown ?? null;
-  // Under the main question of a public debate each card is a dig of its own.
-  const listed = enabled && input.parentRunId !== null && (draft.picks.length > 0 || shown !== undefined) && !(apart && group === null);
+  // Under the main question of a public debate each path of the list is a dig of its own; it is a list only while cards may be linked there.
+  const root = apart && group === null;
+  const max = root ? NO_LIMIT : digPathsMax(freePlan);
+  const listed = (root ? rootLink !== null : enabled) && input.parentRunId !== null && (draft.picks.length > 0 || shown !== undefined);
   const cards = useMemo(() => (listed ? cardPicksOf(cardsOf(group)) : []), [listed, cardsOf, group]);
   const kept = lists.get(placeKey(group)) ?? null;
   const plan = useMemo(() => (listed ? digCardPlan(kept, cards, draft.picks, freePlan) : null), [listed, kept, cards, draft.picks, freePlan]);
   const planRef = useRef(plan);
   planRef.current = plan;
-  const live = useRef({ group, cards, parentRunId: input.parentRunId, readingLevel: input.readingLevel, planTier, max });
-  live.current = { group, cards, parentRunId: input.parentRunId, readingLevel: input.readingLevel, planTier, max };
+  const now = { group, cards, parentRunId: input.parentRunId, readingLevel: input.readingLevel, planTier, root, apart, rootLink: rootLink ?? 0 };
+  const live = useRef(now);
+  live.current = now;
 
   /** The AIs' joined words, and the numbers the cards were asked with, by the linked cards (pathPlanMembersKey). */
   const written = useRef(new Map<string, Written>());
@@ -187,8 +206,11 @@ export function useDigCards(input: DigCardsInput): DigCards {
     return answer;
   }, [landed, saysAsked, settle]);
 
-  const roomOf = useCallback((now: PathPlan): number => picksMax(live.current.planTier)
+  const roomOf = useCallback((now: PathPlan): number => live.current.root ? NO_LIMIT : picksMax(live.current.planTier)
     - Math.max(draftRef.current.picks.length, now.paths.reduce((all, path) => all + path.viewpoints.length, 0)), [draftRef]);
+  /** The cards of these rows. */
+  const cardsOfRows = (now: PathPlan, keys: readonly string[]): readonly string[] =>
+    [...now.paths, ...now.more].filter((path) => keys.includes(path.key)).flatMap((path) => path.viewpoints.map((viewpoint) => viewpoint.key));
   /** How many cards a link of these two rows would add to those ticked. */
   const cardsToTick = (now: PathPlan, keys: readonly string[]): number =>
     now.more.filter((path) => keys.includes(path.key)).reduce((all, path) => all + path.viewpoints.length, 0);
@@ -199,6 +221,8 @@ export function useDigCards(input: DigCardsInput): DigCards {
     setEmpty(null);
     const ticks = action.type === "TICK" ? cardsToTick(now, [action.key]) : action.type === "LINK" ? cardsToTick(now, [action.key, action.withKey]) : 0;
     if (ticks > 0 && ticks > roomOf(now)) return "CARDS_FULL";
+    // A link is one dig there, so it holds what one dig takes.
+    if (action.type === "LINK" && live.current.root && cardsOfRows(now, [action.key, action.withKey]).length > live.current.rootLink) return "CARDS_FULL";
     const result = pathPlanReduce(now, action);
     if (result.plan === now) return result.refusal;
     let next = result.plan;
@@ -216,7 +240,7 @@ export function useDigCards(input: DigCardsInput): DigCards {
       for (const path of next.paths) {
         const members = pathPlanMembersKey(path);
         if (path.wording !== "WRITING" || path.key !== action.key || parentRunId === null || written.current.has(members)) continue;
-        void ask(path, members, digCardNumbers(next, given.current, members), parentRunId);
+        void ask(path, members, live.current.root ? rootLinkNumbers(path, live.current.cards) : digCardNumbers(next, given.current, members), parentRunId);
       }
     }
     next = landed(next);
@@ -232,7 +256,8 @@ export function useDigCards(input: DigCardsInput): DigCards {
 
   const canLink = useCallback((key: string, withKey: string): boolean => {
     const now = planRef.current;
-    return now !== null && pathPlanCanLink(now, key, withKey) && cardsToTick(now, [key, withKey]) <= Math.max(0, roomOf(now));
+    return now !== null && pathPlanCanLink(now, key, withKey) && cardsToTick(now, [key, withKey]) <= Math.max(0, roomOf(now))
+      && !cardsOfRows(now, [key, withKey]).some((card) => takenAsRef.current(card) !== null);
   }, [roomOf]);
 
   const stopAtEmpty = useCallback((): DigCardsEmpty | null => {
@@ -243,7 +268,7 @@ export function useDigCards(input: DigCardsInput): DigCards {
 
   const sent = useCallback((target: DigTarget): ReturnType<DigCards["sent"]> => {
     const now = planRef.current;
-    if (now === null || target.kind !== "picks" || target.ofPoint === true || now.paths.length === 0 || pathPicksOf(target.picks).length === 0) return null;
+    if (now === null || live.current.root || target.kind !== "picks" || target.ofPoint === true || now.paths.length === 0 || pathPicksOf(target.picks).length === 0) return null;
     const drafted = new Set(draftRef.current.picks.map((pick) => pick.key));
     if (target.picks.length !== drafted.size || !target.picks.every((pick) => drafted.has(pick.key))) return null;
     const goes = digCardsSent(now, target.picks, given.current);
@@ -256,6 +281,40 @@ export function useDigCards(input: DigCardsInput): DigCards {
     }
     return { target: ordered, paths: goes.paths, writes: goes.toWrite.length > 0 };
   }, [apart, draftRef]);
+
+  const rootDigs = useCallback((target: DigTarget, press?: true): readonly RootCardsDig[] | null => {
+    const now = planRef.current;
+    if (now === null || !live.current.root || target.kind !== "picks" || target.path !== null) return null;
+    const same = (picks: readonly V4DigPick[]): boolean => {
+      const keys = new Set(picks.map((pick) => pick.key));
+      return target.picks.length === keys.size && target.picks.every((pick) => keys.has(pick.key));
+    };
+    const all = rootCardsDigs(now, draftRef.current.picks);
+    // One link of the list, named by its own cards, is the one dig it is, never a dig for each of them.
+    const link = all?.find((dig) => dig.paths !== undefined && dig.target.kind === "picks" && same(dig.target.picks));
+    const digs = same(draftRef.current.picks) ? all : link === undefined ? null : [link];
+    if (digs === null) return null;
+    const parentRunId = live.current.parentRunId;
+    for (const { paths, toWrite } of digs) {
+      if (paths === undefined || toWrite === undefined || parentRunId === null) continue;
+      toWriteOf.current.set(paths, { parentRunId, paths: [toWrite] });
+      if (press === true) awaited.current.add(toWrite.members);
+    }
+    return digs;
+  }, [draftRef]);
+
+  const forget = useCallback((target: DigTarget): void => {
+    const now = planRef.current;
+    if (now === null || target.kind !== "picks") return;
+    const keys = new Set(target.picks.map((pick) => pick.key));
+    const path = now.paths.find((one) => one.linked !== undefined && one.viewpoints.length === keys.size && one.viewpoints.every((viewpoint) => keys.has(viewpoint.key)));
+    if (path === undefined) return;
+    written.current.delete(pathPlanMembersKey(path));
+    saysAsked();
+    if (!mounted.current || path.wording !== "COMBINED") return;
+    // Without an AI's words the path is its cards' own again (pathPlan.ts reads the wording, never the words left behind).
+    settle({ ...now, undo: [], paths: now.paths.map((one) => (one === path ? { ...one, linked: { ...one.linked!, ai: null }, wording: "FALLBACK" as const, combineRef: null } : one)) });
+  }, [saysAsked, settle]);
 
   const settled = useCallback((paths: StartPaths): StartPaths | Promise<StartPaths> => {
     const due = toWriteOf.current.get(paths);
@@ -292,9 +351,32 @@ export function useDigCards(input: DigCardsInput): DigCards {
     const place = placeKey(target.path?.id ?? null);
     setLists((now) => {
       const list = now.get(place);
-      return list === undefined ? now : new Map([...now, [place, digCardPlanAfter(list, keys)]]);
+      if (list === undefined) return now;
+      return new Map([...now, [place, live.current.apart && place === "" ? rootCardsAfter(list, keys) : digCardPlanAfter(list, keys)]]);
     });
   }, []);
+
+  const placeOfCard = useMemo(() => new Map([...cards, ...draft.picks].flatMap((pick) => ((at) => (at === null ? [] : [[pick.key, at] as const]))(rootCardPlace(pick)))),
+    [cards, draft.picks]);
+  const takenAs = (key: string): CardTaken | null => {
+    const at = root ? placeOfCard.get(key) : undefined;
+    return at === undefined ? null : taken.get(at) ?? null;
+  };
+  const takenAsRef = useRef(takenAs);
+  takenAsRef.current = takenAs;
+  // A card another dig took is no longer ticked alone; in a link it stays, with the words written there, until the person takes it out.
+  const lost = plan === null ? [] : plan.paths.filter((path) => path.linked === undefined && takenAs(path.key) !== null).map((path) => path.key);
+  const lostKeys = lost.join("\n");
+  useEffect(() => {
+    if (lostKeys !== "") for (const key of lostKeys.split("\n")) dispatch({ type: "UNTICK", key });
+  }, [lostKeys, dispatch]);
+  const stopped = ((): DigCards["stopped"] => {
+    for (const row of plan === null ? [] : pathPlanRows(plan)) {
+      const card = row.kind === "LINKED" ? row.from.find((path) => takenAs(path.key) !== null) : undefined;
+      if (card !== undefined) return { card: card.question, how: takenAs(card.key)! };
+    }
+    return null;
+  })();
 
   // What was being linked is left with its place.
   useEffect(() => setLinking(null), [group, shown]);
@@ -307,6 +389,7 @@ export function useDigCards(input: DigCardsInput): DigCards {
   const toWrite = useMemo(() => (plan === null ? 0 : pathPlanToWrite(plan).filter((path) => !asked.has(pathPlanMembersKey(path))).length), [plan, asked]);
   return {
     plan, group, cards, max, asked, toWrite, dispatch, canLink, linking: plan === null ? null : linkingKey, setLinking, empty, stopAtEmpty, sent, settled, started, ownWords,
+    rootDigs, takenAs, stopped, forget,
     pathCount: count === 0 || !makesPaths ? undefined : count, room: plan === null ? 0 : Math.max(0, roomOf(plan)), over: Math.max(0, count - max),
     newPickRefusal: count >= max ? "PATHS_FULL" : null
   };

@@ -8,6 +8,7 @@ import type { V4OpenQuestion, V4Path } from "@/lib/v4/types";
 import type { DigCards } from "@/lib/v4/useDigCards";
 import { refusalLine, SuggestionWording, TypedPickNote, type V4DigChoice } from "./V4DigSuggest";
 import { V4PathPicker } from "./V4PathPicker";
+import { CardHeld } from "./V4SeveralCards";
 import type { RowExtras } from "./V4PathRow";
 import { V4TickedPaths } from "./V4TickedPaths";
 
@@ -60,7 +61,13 @@ export function V4DigCards(props: Readonly<{
 
   const offered = new Map(cards.cards.map((pick) => [pick.key, pick] as const));
   const ticked = new Set(choice.draft.picks.map((pick) => pick.key));
-  const extras = (card: PlanPath): RowExtras => {
+  /** In place of the tick box of a card under the main question of a public debate that no dig can take now: why. */
+  const heldNow = (key: string): RowExtras => {
+    const how = cards.takenAs(key);
+    return how === null ? {} : { held: how === "DUG" ? <p className="sm t2" data-card-dug={key}>{t(catalog, "v4.public.card.dug")}</p> : <CardHeld catalog={catalog} /> };
+  };
+  const extras = (card: PlanPath): RowExtras => ({ ...extrasOf(card), ...heldNow(card.key) });
+  const extrasOf = (card: PlanPath): RowExtras => {
     const pick = offered.get(card.key) ?? choice.draft.picks.find((one) => one.key === card.key);
     const note = ticked.has(card.key) ? <TypedPickNote pickKey={card.key} choice={choice} catalog={catalog} /> : null;
     if (pick === undefined || pick.kind === "OWN_VIEW") return { above: t(catalog, "v4.suggest.ownViewTag"), below: note };

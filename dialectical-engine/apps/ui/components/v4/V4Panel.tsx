@@ -198,8 +198,11 @@ type PanelProps = Readonly<{
    * with this quiet reason ("Digging opens again when your report is written."). Absent or null: as before.
    */
   digRest?: string | null;
-  /** A press on this target that starts several digs, a dig for each card (null: one dig), and why they do not fit now (`full`; null: they do). */
-  severalDigs?: (target: DigTarget) => Readonly<{ full: string | null }> | null;
+  /**
+   * A press on this target that starts several digs, a dig for each card (null: one dig), and why they do not fit now (`full`; null: they do).
+   * `links`: those cards may be linked, in their list; else it is said that they cannot be.
+   */
+  severalDigs?: (target: DigTarget) => Readonly<{ full: string | null; links?: true }> | null;
   /** Why a dig of the ticked cards cannot start as they are (more paths than one dig looks into); null: it can. */
   digHeld?: (target: DigTarget) => string | null;
   /** What a dig costs beside its share, said before the press (an AI writes a joined path first); null: nothing. */
@@ -791,7 +794,7 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
           catalog={panel.catalog} disabled={panel.choice.onUseQuestionRewrite === undefined}
           onUse={(text) => panel.choice?.onUseQuestionRewrite?.(text)} />
       )}
-      {several === null || starting !== null ? null : <p className="sm t2 m4PanelHint" data-several-no-link="">{t(panel.catalog, "v4.cards.noLink")}</p>}
+      {several === null || several.links === true || starting !== null ? null : <p className="sm t2 m4PanelHint" data-several-no-link="">{t(panel.catalog, "v4.cards.noLink")}</p>}
       {starting !== null || waiting || resting ? null : ((note) => (note === null ? null : <p className="sm t2 m4PanelHint" data-dig-note="">{note}</p>))(panel.digNote?.(props.target) ?? null)}
       {/* The author's map of their public debate: the same box as the public page's Dig press, for a person it is offered to. Ticked, the
           dig goes on their private copy, and the block says so. Where the button starts several digs, it keeps every one of them private. */}

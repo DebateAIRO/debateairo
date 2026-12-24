@@ -118,9 +118,9 @@ export function V4DigTray(props: Readonly<{
   digNote?: string | null;
   /**
    * Cards that are a dig each: what is said of them in place of the lines on picks that go together in one dig, where the tray starts
-   * them; the panel's own dig block says it where that starts them.
+   * them; the panel's own dig block says it where that starts them. Null: nothing, their list says what is linked.
    */
-  cardsLine?: "v4.cards.each" | "v4.cards.noLink";
+  cardsLine?: "v4.cards.each" | "v4.cards.noLink" | null;
   /** False when the panel's own pinned dig block already digs these picks: the tray then offers no second button. */
   withDig: boolean;
   onDig: () => void;
@@ -157,7 +157,7 @@ export function V4DigTray(props: Readonly<{
           {t(catalog, "v4.suggest.onePath")}
           {props.planTier === "free" ? <>{" "}{t(catalog, "v4.suggest.freeCap", { count: picksMax("free") })}</> : null}
         </p>
-      ) : props.withDig ? <p className="sm mut m4DebTrayHint">{t(catalog, props.cardsLine)}</p> : null}
+      ) : props.withDig && props.cardsLine !== null ? <p className="sm mut m4DebTrayHint">{t(catalog, props.cardsLine)}</p> : null}
       {/* The share is said once, beside the button that spends it. dig-f11 / journey-f14: while new digs wait, the greyed
           button carries the reset time and this line says why. */}
       {props.withDig

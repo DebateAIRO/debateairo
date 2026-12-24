@@ -520,7 +520,8 @@ function withAddedPaths(input: Readonly<{ paths: readonly V4Path[]; open: readon
     const result = digResultViewOf(added);
     paths.push({ ...pathOf(added.position_ref, added.fate, added.line, []), positionRef: added.position_ref,
       // The trust word says what became of the path, the result word what the dig did: a path that fell shows both.
-      trust: added.fate === "FELL" ? "DIDNT_HOLD" : null, added: { place, on: added.added_on, by: added.added_by, summary: added.summary },
+      trust: added.fate === "FELL" ? "DIDNT_HOLD" : null, added: { place, on: added.added_on, by: added.added_by, summary: added.summary,
+        ...(added.joined_cards === undefined ? {} : { cards: added.joined_cards.length }) },
       ...(result === null ? {} : { result }) });
     open = open.filter((question) => !(question.id === place && question.pathId === null));
     more = more?.filter((candidate) => candidate.id !== place);
@@ -634,8 +635,9 @@ export function buildV4Map(input: Readonly<{
   const turn = turning.text;
   const withAdded = withAddedPaths({ paths: placePaths(answer, specs, byId, input.oneCompany === true), open: rootOpen(answer, turn), more: branches === undefined ? undefined : moreOf(branches),
     changes: input.publicChanges });
-  // The cards a dig took leave the open ground, as on the public page (the paths the page added already took theirs above).
-  const added = withoutDugCards(withAdded, dugCardPlaces(answer.dug_cards));
+  // The cards a dig took leave the open ground, as on the public page (the paths the page added already took theirs above): the debate's
+  // own, and on the owner's map of a public debate every card its page's digs took, a link's other cards too.
+  const added = withoutDugCards(withAdded, new Set([...dugCardPlaces(answer.dug_cards), ...dugCardPlaces(input.publicChanges?.dug_cards)]));
   // What the digs left open, under the paths they name: the debate's own; on the owner's map of a public debate also what its page's digs
   // left under the paths the page added (the debate's own paths show the owner's own text, so the page's points under them stay there).
   // The page's places name points of the public debate, not of this one: the owner digs those through their path.

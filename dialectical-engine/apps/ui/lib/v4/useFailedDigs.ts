@@ -84,7 +84,9 @@ export function useFailedDigs(input: Readonly<{
     // each card that no later dig has looked into, never as the one dig the server would refuse. Null: tried again as it was.
     const startsOf = (dig: DigView): readonly DigTarget[] | null => {
       const retry = offerOf(dig);
-      const starts = retry.kind !== "OFFER" || retry.continues === true ? null : digsOf?.(retry.target) ?? null;
+      // Linked cards were one dig with one path, and are tried again as that.
+      const linked = retry.kind === "OFFER" && retry.target.kind === "picks" && retry.target.path === null && retry.target.picks.length > 1 && retry.paths?.paths.length === 1;
+      const starts = linked || retry.kind !== "OFFER" || retry.continues === true ? null : digsOf?.(retry.target) ?? null;
       if (starts === null) return null;
       const dug = dugSince(dig, digs);
       return starts.filter((one) => !placesOf(one).some((place) => dug.has(place)));

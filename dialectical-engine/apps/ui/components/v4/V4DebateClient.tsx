@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import {
   canDigFromLevel,
+  LINKED_PUBLIC_CARDS_MAX,
   type Answer,
   type AnswerStory,
   type CarryOnPart,
@@ -115,7 +116,8 @@ import { updatedByOwnersDig, v4EndGameOf } from "@/lib/v4/endGameModel";
 import { wordsOfMap } from "@/lib/v4/trust";
 import { clearHandOff, handOffFor, type StartHandOff } from "@/lib/v4/startHandOff";
 import { RUN_SHARE_READS_MAX, RUN_SHARE_RETRY_MS, borrowLines, limitLine, limitLineWhileReportWaits, readRunShare, runShareLines, typicalShareLine, type MoneyLine, type RunShareRead } from "@/lib/v4/money";
-import { cardDigsOf, severalFit } from "@/lib/v4/severalDigs";
+import { linkedCardTakenWords } from "@/lib/v4/publicPage";
+import { cardDigsOf, severalFit, type CardTaken } from "@/lib/v4/severalDigs";
 import { digAgainTarget } from "@/lib/v4/digRetry";
 import { useRunningNow } from "@/lib/v4/useCardTicks";
 import { digBriefWideOf, digHoldsPicks, digNamesItsBriefPlace, digSharePercentOf, type DigBriefWide } from "@/lib/v4/digBriefWide";
@@ -144,6 +146,7 @@ import {
   openPick,
   ownViewPick,
   pickedOpenIds,
+  picksMax,
   pickRefusal,
   removePick,
   suggestionPick,
@@ -1626,9 +1629,14 @@ function V4Debate({
   [served, cardsApart, digs]);
   const cardsOf = useCallback((group: string | null): readonly V4DigPick[] => (map === null ? [] : digCardsAt(map, digs, mainQuestionPicks, group)),
     [map, digs, mainQuestionPicks]);
+  // Linked cards go on the public page as one dig. A press that keeps its digs private keeps each card a dig of its own.
+  const rootLink = cardsApart && publicChanges?.cards_link === true && !keepPrivateOffered ? Math.min(LINKED_PUBLIC_CARDS_MAX, picksMax(planTier)) : null;
+  const takenRootCards = useMemo(() => new Map<string, CardTaken>(!cardsApart || publicChanges === null ? []
+    : [...(publicChanges.held_cards ?? []).map((place) => [place, "DIGGING"] as const), ...(publicChanges.dug_cards ?? []).map((card) => [card.place, "DUG"] as const)]),
+  [cardsApart, publicChanges]);
   const digCards = useDigCards({
     enabled: digPathsParent, parentRunId: servedRunId === null || !canDig ? null : servedRunId, planTier: ask.planTier, readingLevel,
-    draft, draftRef, commitDraft, holding: picksUndo.offered, cardsOf, apart: cardsApart,
+    draft, draftRef, commitDraft, holding: picksUndo.offered, cardsOf, apart: cardsApart, rootLink, taken: takenRootCards,
     shown: shownSelection === "root" ? null : shownSelection.startsWith("path:") ? shownSelection.slice("path:".length) : undefined
   });
   typedOnCards.current = digCards.ownWords;
@@ -1637,10 +1645,17 @@ function V4Debate({
   // a point's ticked angles one path each, and a dig that names no pick one path (the server's rule for such a dig).
   const draftPickKeys = useMemo(() => keysOfPicks(draft.picks), [draft.picks]);
   /** The digs a press on this target starts, when it starts several; null: one. */
-  const digsOf = useCallback((target: DigTarget): readonly DigTarget[] | null => (cardsApart ? cardDigsOf(target) : null), [cardsApart]);
+  const { rootDigs } = digCards;
+  const digsOf = useCallback((target: DigTarget): readonly DigTarget[] | null => {
+    const listed = cardsApart ? rootDigs(target) : null;
+    if (listed !== null) return listed.length > 1 ? listed.map((dig) => dig.target) : null;
+    return cardsApart ? cardDigsOf(target) : null;
+  }, [cardsApart, rootDigs, digCards.plan]);
   const digQuota = useMemo((): Readonly<{ quota: V4DigQuota; room: typeof digRoomRead }> => {
     const isDraft = (target: DigTarget): boolean => target.kind === "picks" && keysOfPicks(target.picks) === draftPickKeys;
-    const pathsOf = (target: DigTarget): number => (digPaths !== undefined && isDraft(target) ? digPaths : digPathsOfTarget(target));
+    // Linked cards of the main question make one path.
+    const isLink = (target: DigTarget): boolean => rootLink !== null && target.kind === "picks" && target.path === null && target.picks.length > 1;
+    const pathsOf = (target: DigTarget): number => (digPaths !== undefined && isDraft(target) ? digPaths : isLink(target) ? 1 : digPathsOfTarget(target));
     const byPaths = quotaByPaths({ quota: readQuota, room: digRoomRead, pathsOf, catalog, locale });
     // A point's button with its angles ticked, and a finished dig's with its own cards, keep "Dig here" (the draft's own picks keep their
     // words): the person ticked nothing there.
@@ -1648,7 +1663,7 @@ function V4Debate({
       || (target.kind === "picks" && target.path === null && target.picks.length > 1 && target.picks.every((pick) => pick.kind === "OPEN"));
     const placed = withPlaceWords(byPaths, (target) => !isDraft(target) && ofPlace(target), catalog, locale);
     return { room: digRoomRead, quota: withSeveralDigs(placed, digsOf, catalog, locale) };
-  }, [readQuota, digRoomRead, digPaths, draftPickKeys, digsOf, catalog, locale]);
+  }, [readQuota, digRoomRead, digPaths, draftPickKeys, digsOf, rootLink, catalog, locale]);
   const digQuotaRef = useRef(digQuota);
   useEffect(() => {
     digQuotaRef.current = digQuota;
@@ -1738,7 +1753,7 @@ function V4Debate({
     map, canDig, servedRunId, servedQuestionLine, aboveRunIds, digQuotaRef, planTier, sentDigMode, draftRef, commitDraft,
     setVisitLinks, ask, onCounting: dismissPicksUndo, aboutOf: (target) => digAboutLine(target, catalog),
     // A combined question written during the dig's Undo window goes with it.
-    digsRest: report.digsRest, settlePaths: digCards.settled, onStarted: digCards.started, catalog, locale,
+    digsRest: report.digsRest, settlePaths: digCards.settled, onStarted: digCards.started, onWordsStale: digCards.forget, catalog, locale,
     // A dig's English framing goes only into a dig of an English debate, whatever the page's language.
     debateLanguage: served?.language ?? served?.story?.language ?? null,
     // Once this debate is public its digs go public too: they say the page reads a refusal named text by text.
@@ -1774,7 +1789,9 @@ function V4Debate({
   const startDig = useCallback((pressed: DigTarget, brief?: DigBriefChoice): void => {
     // The ticked cards go as their list shows them: a joined path left without words is shown and waits for them, and nothing starts.
     const cards = cardsSent(pressed);
-    if (cards !== null && emptyJoinedPath() !== null) {
+    // The list under a public debate's main question: a dig for each card or link of it, each link with its own one path.
+    const list = cardsApart ? rootDigs(pressed, true) : null;
+    if ((cards !== null || list !== null) && emptyJoinedPath() !== null) {
       const place = pressed.kind === "picks" && pressed.path !== null ? `path:${pressed.path.id}` as const : "root";
       if (shownRef.current !== place) selectRef.current(place, false, true);
       return;
@@ -1785,8 +1802,9 @@ function V4Debate({
     // unticked: what the person saw ticked for this place is what is sent, and a dig of any other place goes as today.
     const keepPrivate = keepPrivateOfferedRef.current && privateTickRef.current === tickKeyOf(target, draftRef.current, cardsApart) ? true as const : undefined;
     setPrivateTick(null);
-    const several = digsOf(target);
-    if (several !== null) {
+    const several = list !== null && list.length > 1 ? list.map((dig) => dig.target) : list === null ? digsOf(target) : null;
+    const linkOf = (one: DigTarget) => list?.find((dig) => dig.target === one)?.paths;
+    if (several !== null && list?.some((dig) => dig.paths !== undefined) !== true) {
       startCardDigs(several, undefined, keepPrivate);
       return;
     }
@@ -1798,8 +1816,8 @@ function V4Debate({
         const inCrisis = offerCrisisHelp(brief.ownWords);
         if (inCrisis === true || (inCrisis !== false && await inCrisis)) return;
       }
-      const paths = cards?.paths;
-      if (paths === undefined) {
+      const paths = several === null ? list?.[0]?.paths ?? cards?.paths : undefined;
+      if (paths === undefined && several === null) {
         if (keepPrivate === true) startPicksDig(target, brief, keepPrivate);
         else startPicksDig(target, brief);
         return;
@@ -1809,14 +1827,24 @@ function V4Debate({
         const inCrisis = offerCrisisHelp(written);
         if (inCrisis === true || (inCrisis !== false && await inCrisis)) return;
       }
-      queueDig({ target, mode: sentDigMode, sendsAt: Date.now() + DIG_UNDO_MS, paths, ...(brief === undefined ? {} : { brief }),
+      if (several !== null) {
+        startCardDigs(several, undefined, keepPrivate, linkOf);
+        return;
+      }
+      queueDig({ target: list?.[0]?.target ?? target, mode: sentDigMode, sendsAt: Date.now() + DIG_UNDO_MS, ...(paths === undefined ? {} : { paths }), ...(brief === undefined ? {} : { brief }),
         ...(keepPrivate === true ? { keepPrivate } : {}) });
     })();
-  }, [cardsSent, emptyJoinedPath, digRowWords, startPicksDig, startCardDigs, digsOf, offerCrisisHelp, queueDig, sentDigMode, cardsApart]);
+  }, [cardsSent, rootDigs, emptyJoinedPath, digRowWords, startPicksDig, startCardDigs, digsOf, offerCrisisHelp, queueDig, sentDigMode, cardsApart]);
   /** What the ticked cards' own dig says at its button: why it cannot start, or what an AI writes first; null for any other dig. */
   const ofCards = (target: DigTarget): boolean => target.kind === "picks" && target.ofPoint !== true && digPaths !== undefined && keysOfPicks(target.picks) === draftPickKeys;
-  const digHeld = (target: DigTarget): string | null => (digCards.over === 0 || !ofCards(target) ? null
-    : tPlural(catalog, "v4.start.ticked.overLine", digCards.over, locale, { max: digCards.max }));
+  const digHeld = (target: DigTarget): string | null => {
+    // One card of a public debate's main question, from its own place, that somebody's dig has now.
+    const alone = rootCardsOf(target);
+    if (alone.length === 1 && takenRootCards.get(alone[0]!.replace(/^(?:open|more):/u, "")) === "DIGGING") return t(catalog, "v4.cards.held");
+    if (!ofCards(target)) return null;
+    if (digCards.stopped !== null) return linkedCardTakenWords(digCards.stopped.how, digCards.stopped.card, catalog);
+    return digCards.over === 0 ? null : tPlural(catalog, "v4.start.ticked.overLine", digCards.over, locale, { max: digCards.max });
+  };
   const digNote = (target: DigTarget): string | null => (digCards.toWrite === 0 || !ofCards(target) ? null
     : tPlural(catalog, "v4.start.ticked.written", digCards.toWrite, locale));
   // The phone's pinned bar opens a point's brief in the panel (V4Panel's dig block answers it once per request).
@@ -1883,9 +1911,9 @@ function V4Debate({
   const openDigStarts = openDig?.state === "FAILED" ? failedDigsRead?.startsOf(openDig) : openDigAgain === null ? null : digsOf(openDigAgain);
   const runningNow = useRunningNow(Math.max(trayDigs?.length ?? 0, openDigStarts?.length ?? 0), `${servedRunId ?? ""}#${String(waitingDigs.length)}#${draftPickKeys}`);
   /** What a press that starts several digs says beside its button; null for a press that starts one. `full`: they do not fit now. */
-  const severalOf = (target: DigTarget): Readonly<{ full: string | null }> | null => {
+  const severalOf = (target: DigTarget): Readonly<{ full: string | null; links?: true }> | null => {
     const starts = digsOf(target);
-    return starts === null ? null : { full: severalFit(runningNow, starts.length) ? null : t(catalog, "v4.cards.full", { count: runningNow ?? 0 }) };
+    return starts === null ? null : { ...(rootLink === null ? {} : { links: true as const }), full: severalFit(runningNow, starts.length) ? null : t(catalog, "v4.cards.full", { count: runningNow ?? 0 }) };
   };
   // Tried again: the button says what it takes, as every dig button does, and rests while it cannot start; as a dig for each card, also how
   // many it starts. A dig that continues pays only for what has not run yet, so nothing is said of it.
@@ -2759,7 +2787,7 @@ function V4Debate({
       quota={shownQuota}
       rest={report.digsRest ? report.restReason : severalOf(picksTarget)?.full ?? digHeld(picksTarget)}
       digNote={digNote(picksTarget)}
-      {...(cardsApart && picksTarget.path === null ? { cardsLine: trayDigs === null ? "v4.cards.each" as const : "v4.cards.noLink" as const } : {})}
+      {...(cardsApart && picksTarget.path === null ? { cardsLine: rootLink !== null ? null : trayDigs === null ? "v4.cards.each" as const : "v4.cards.noLink" as const } : {})}
       publicNote={picksNote}
       // Task 62: the main question's own button also digs its "+ N more" picks when it lists every pick.
       withDig={!(panelDigsPicks(shownSelection, draft, rootPanelOpen(view, digs), view.paths)

@@ -1997,6 +1997,12 @@ function heldPublicCards(debate: any): readonly string[] {
 /** The cards under the main question the mock admitted a dig on, by page and place. */
 const publicCardsDug = new Set<string>();
 
+/** The cards under the main question the person's own dig of their map names: what would change the answer, an objection, a path left out. */
+function ownRootCards(parent: Readonly<{ places: readonly string[]; picks?: readonly Readonly<{ place: string }>[] | undefined }>): readonly string[] {
+  const all = [...new Set([...parent.places, ...(parent.picks ?? []).map((pick) => pick.place)])];
+  return all.every((place) => /^(?:w|o:\d+|more-.+)$/u.test(place)) ? all : [];
+}
+
 /** The cards under the main question a public page's dig names, in the site's order; null when one is no card the page shows with text. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function publicCardsOf(debate: any, parent: any): readonly string[] | null {
@@ -2159,6 +2165,18 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
       sendJson(req, res, stale.status, stale.body);
       return;
     }
+  }
+  {
+    // The person's own map of their public debate: the cards under its main question their dig takes, one or linked, as the API admits them.
+    const own = ownMapPublicRef(parent?.parent_run_id);
+    const cards = own === null ? [] : ownRootCards(parent!);
+    const taken = own === null ? undefined : cards.find((card) => heldPublicCards(publicDebates.get(own)).includes(card));
+    if (taken !== undefined) {
+      log("REFUSED_PUBLIC_DIG_CARD_DIGGING", null);
+      sendJson(req, res, 409, { error: "PUBLIC_DIG_CARD_DIGGING", message: "PUBLIC_DIG_CARD_DIGGING", ...(cards.length === 1 ? {} : { card: taken }) });
+      return;
+    }
+    for (const card of cards) publicCardsDug.add(`${own!}|${card}`);
   }
   if (publicParent !== undefined) {
     const refusal = publicDigRefusal(publicParent, parsed.data.plan_tier);
@@ -3151,7 +3169,16 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       if (seeded === undefined || mockReview.get(String(visibility.public_ref))?.hidden === true) {
         return notFound(req, res, "DEBATE_NOT_FOUND", "This debate is not public.");
       }
-      return sendJson(req, res, 200, ownerPublicChangesOf(C.PublicDebateSchema.parse(mockReviewed(seeded))), C.OwnerPublicChangesSchema);
+      const shown = mockReviewed(seeded);
+      const changes = ownerPublicChangesOf(C.PublicDebateSchema.parse(shown));
+      // Which cards are taken, and that they may be linked, only for a page that says it reads them, as on the public read.
+      if (new URL(req.url ?? "/", "http://mock").searchParams.get(C.READS_CARDS_QUERY) !== "1") return sendJson(req, res, 200, changes, C.OwnerPublicChangesSchema);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const joined = (ref: string): any => (shown.contributions ?? []).find((one: any) => one.position_ref === ref && one.joined_cards !== undefined)?.joined_cards;
+      return sendJson(req, res, 200, { ...changes,
+        added_paths: changes.added_paths.map((path) => (joined(path.position_ref) === undefined ? path : { ...path, joined_cards: joined(path.position_ref) })),
+        ...(shown.dug_cards === undefined ? {} : { dug_cards: shown.dug_cards }), held_cards: heldPublicCards(shown),
+        ...(publicCardsMode === "NO_LINK" ? {} : { cards_link: true }) }, C.OwnerPublicChangesSchema);
     }
   }
 
