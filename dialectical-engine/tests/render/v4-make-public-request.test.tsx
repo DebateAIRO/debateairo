@@ -351,7 +351,6 @@ describe("the words", () => {
     const ro = romanian as Record<string, string>;
     const mine = Object.entries(CATALOG).filter(([key]) => key.startsWith("v4.publishRequest."));
     expect(mine).toHaveLength(18);
-    // The one mark whose Romanian is not decided yet reads in English.
     expect(mine.filter(([key, text]) => ro[key] === text).map(([key]) => key)).toEqual([]);
     for (const [key, text] of mine) {
       expect(ro[key]!.match(/\{\w+\}/gu) ?? [], key).toEqual(text.match(/\{\w+\}/gu) ?? []);
