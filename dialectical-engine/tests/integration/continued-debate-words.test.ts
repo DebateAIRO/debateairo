@@ -119,9 +119,9 @@ const countedBy = (names: readonly string[]): Readonly<Record<string, number>> =
 /** One copy of the runner on an admitted debate, with every call it sends (a call read back from an earlier copy's record is none). */
 async function copyOf(debate: AdmittedRun, options: PathsDebateOptions) {
   const requests: ProviderCallRequest[] = [];
-  const { gates, composed } = await composedPathsRunner(harness, debate, { ...options,
+  const { gates, composed, web } = await composedPathsRunner(harness, debate, { ...options,
     reword: (request) => { const passed = options.reword?.(request) ?? request; requests.push(passed); return passed; } });
-  return { gates, composed, sent: (): readonly Sent[] => requests.map(sentOf) };
+  return { gates, composed, sent: (): readonly Sent[] => requests.map(sentOf), searches: web?.queries ?? [] };
 }
 async function debated(options: PathsDebateOptions) {
   const { debate } = await admittedPathsRun(harness, database.pool, options);
@@ -197,7 +197,13 @@ describe("a debate that never stopped sends every call to the byte as before Tas
       expect(more.length).toBeGreaterThan(0);
       expect(more.every((leg) => leg.parentIndex >= plan.rootCount)).toBe(true);
     }
-    if (name.endsWith("WithWeb")) expect(sent.filter((call) => argues(call.site) && call.fields.sources !== undefined).length).toBeGreaterThan(0);
+    if (name.endsWith("WithWeb")) {
+      expect(sent.filter((call) => argues(call.site) && call.fields.sources !== undefined).length).toBeGreaterThan(0);
+      // The replies and the defences of the later rounds read the sources in stage 2's own words.
+      for (const kind of [/^judge\.reply\.answer\..*sources\.v\d+$/u, /^judge\.attack\.through\.answer\..*sources\.v\d+$/u]) {
+        expect(sent.filter((call) => kind.test(call.contractId)).length, String(kind)).toBeGreaterThan(0);
+      }
+    }
     expect(packetsOf(sent)).toEqual(PACKETS_BEFORE_THIS_TASK[name]);
   }, 900_000);
 });
@@ -220,13 +226,16 @@ const died = () => new TypedDomainError("RUNNER_CLAIM_LOST", "test-layer: anothe
 /** What one copy can read itself: stage 1's words, a stored ask that does not open, the wish of the dig's page (null: the page has none). */
 type Reads = Readonly<{ stageOne?: true; askUnread?: true; page?: string | null }>;
 /** One copy of a debate, to its end or to the first call `stopsAt` names, which is never sent; then everything already sent has landed. */
-async function oneCopy(debate: AdmittedRun, options: PathsDebateOptions, reads: Reads, stopsAt?: (site: string) => boolean): Promise<readonly Sent[]> {
+async function oneCopy(debate: AdmittedRun, options: PathsDebateOptions, reads: Reads, stopsAt?: (site: string) => boolean,
+  searches: string[] = []): Promise<readonly Sent[]> {
   Object.assign(told, { stageOne: false, askUnread: false, page: undefined }, reads);
+  let sentTo: readonly string[] = [];
   try {
     const copy = await copyOf(debate, stopsAt === undefined ? options : { ...options, reword: (request) => {
       if (stopsAt(request.callSiteKey)) throw died();
       return request;
     } });
+    sentTo = copy.searches;
     if (stopsAt === undefined) {
       await harness.completedRun(copy.composed, debate, copy.gates);
       return copy.sent();
@@ -244,6 +253,7 @@ async function oneCopy(debate: AdmittedRun, options: PathsDebateOptions, reads: 
     await database.pool.query(`UPDATE core.work_item SET claim_deadline = clock_timestamp() - interval '1 second' WHERE work_item_id = $1`, [debate.workItemId]);
     return copy.sent();
   } finally {
+    searches.push(...sentTo);
     Object.assign(told, { stageOne: false, askUnread: false, page: undefined });
   }
 }
@@ -390,6 +400,55 @@ describe("a debate that stopped goes on in the words it began with", () => {
     const { debate } = await admittedPathsRun(harness, database.pool, options);
     await oneCopy(debate, options, { page: null }, atAnOpening);
     expect(familyOf(legsIn(await oneCopy(debate, options, { page: WISH })))).toBe("ANSWER");
+  }, 900_000);
+
+  /* The second commit: the web reading is over (Rulings 169 and 177). */
+  const WITH_WEB = { ...PAID_FIRST, web: { webPlan: "PLUS", planSearch: true } } as const;
+  /** Every page call and planner call of a copy, by its site. */
+  const ofTheWeb = (sent: readonly Sent[]): readonly string[] => sent.map((call) => call.site).filter((site) => site.startsWith("WEB:")).sort();
+  /** Every stored pack, sealed as it is: the same bytes when nobody wrote it again. */
+  const storedPacks = async (runId: string) => (await database.pool.query<{ path_ref: string; row: string }>(
+    `SELECT path_ref, to_jsonb(pack)::text AS row FROM identity.web_pack AS pack WHERE run_id = $1 ORDER BY path_ref`, [runId])).rows;
+  /** What the person pays for the web part's calls: how many of them, by the kind of call. */
+  const webOnThePerson = async (runId: string) => countedBy((await database.pool.query<{ site: string }>(`SELECT entry.call_site_key AS site
+    FROM ledger.model_spend AS spend JOIN ledger.ledger_entry AS entry ON entry.run_id = spend.run_id AND entry.attempt_id = spend.attempt_id
+    WHERE spend.run_id = $1 AND entry.action_kind = 'MODEL_CALL' AND entry.call_site_key LIKE 'WEB:%'
+      AND NOT EXISTS (SELECT 1 FROM ledger.model_spend_call_waiver AS waiver WHERE waiver.attempt_id = spend.attempt_id)`, [runId])).rows.map(({ site }) => site.split(":")[1]!));
+  /** Path 2's planner answers nothing that can be read, by any AI: that path argues without the web. */
+  const noPlanForPathTwo = (request: GateRequest): GateOverride | null => request.kind === "WEB_DIG_PLAN"
+    && materialOf(request).fields.some((field) => field.name === "chosen" && field.content.includes("T2")) ? { content: "{{ not a plan" } : null;
+
+  it("a stage 1 debate that reads the web, stopped after round 2: its packs stand, and nothing of the web is asked, searched or paid again", async () => {
+    const options = optionsOf("web-over", 31, { ...WITH_WEB, before: looksUp, money: chargedMoney() });
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    const searched: string[] = [];
+    const first = await oneCopy(debate, options, { stageOne: true }, afterRound(2), searched);
+    expect([searched.length, ofTheWeb(first).filter((site) => site.startsWith("WEB:plan")).length]).toEqual([4, 2]);
+    const [packs, before, paid] = [await storedPacks(debate.runId), await answeredOf(debate.runId), await webOnThePerson(debate.runId)];
+    expect(packs.map((pack) => pack.path_ref)).toEqual(["b1", "b2"]);
+    const again: string[] = [];
+    const done = await oneCopy(debate, options, {}, undefined, again);
+    expect.soft(ofTheWeb(done)).toEqual([]);
+    expect.soft(again).toEqual([]);
+    expect.soft(await storedPacks(debate.runId)).toEqual(packs);
+    expect.soft(await webOnThePerson(debate.runId)).toEqual(paid);
+    expect(sentAgain(done, before)).toEqual([]);
+    expect(legsIn(done).filter((leg) => leg.fields.sources !== undefined).length).toBeGreaterThan(0);
+  }, 900_000);
+
+  it("a path without a plan argues to its end without the web: its planner is not asked again, nothing is searched for it, and only path 1 has a pack", async () => {
+    const options = optionsOf("web-no-plan", 32, { ...WITH_WEB, money: chargedMoney() });
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    await oneCopy(debate, { ...options, before: noPlanForPathTwo }, {}, afterRound(1));
+    const [packs, before, paid] = [await storedPacks(debate.runId), await answeredOf(debate.runId), await webOnThePerson(debate.runId)];
+    expect(packs.map((pack) => pack.path_ref)).toEqual(["b1"]);
+    // The copy that goes on would get a plan for path 2.
+    const again: string[] = [];
+    const done = await oneCopy(debate, options, {}, undefined, again);
+    expect.soft({ web: ofTheWeb(done), searches: again }).toEqual({ web: [], searches: [] });
+    expect.soft(await storedPacks(debate.runId)).toEqual(packs);
+    expect.soft(await webOnThePerson(debate.runId)).toEqual(paid);
+    expect.soft(sentAgain(done, before)).toEqual([]);
   }, 900_000);
 
   it("stage 1, stage 2, stage 1 again: the same bytes throughout, and nobody charged twice", async () => {

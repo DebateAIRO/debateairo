@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { ANSWER_JUDGE_SEALED_CONTRACTS, ANSWER_LEG_SEALED_CONTRACTS, RESULT_LEG_SEALED_CONTRACTS } from "@debateai/judgement";
 import { PATH_GAP_END_GAME_SEALED_CONTRACTS } from "@debateai/map";
 import { ENGINE_SEALED_CONTRACT_IDS } from "../../apps/runner/src/engine-contracts.js";
-import { runWordsOf, wordsOfContract } from "../../apps/runner/src/run-words.js";
+import { openingOnRecord, runWordsOf, wordsOfContract } from "../../apps/runner/src/run-words.js";
 
 const BRIEF = "A full panettone recipe with amounts, steps and times.";
 const WISH = "What a flat costs in all, over ten years.";
@@ -72,5 +72,14 @@ describe("the words of a run", () => {
   it("forward, back, forward: the oldest call that tells decides", () => {
     expect(runWordsOf({ own: FIRST, recorded: [call("judge.attack.answer.unknown.length.v1"), call("judge.attack.result.unknown.length.v1")] }).arguing).toBe("ANSWER");
     expect(runWordsOf({ own: FIRST, recorded: [call("judge.attack.result.unknown.length.v1"), call("judge.attack.answer.unknown.length.v1")] }).arguing).toBe("STAGE_ONE");
+  });
+});
+
+describe("whether the web reading is over (Task 23b, second commit)", () => {
+  const recorded = (...ids: readonly string[]) => ids.map((contractId) => ({ callSiteKey: "JUDGE", contractId, wanted: null }));
+  it("an opening of a path on record says so, in any stage's words; the gap round before it, a judge or a point alone do not", () => {
+    for (const id of ["judge.path-root.unknown.v2", "judge.path-root.resolved.sources.v2", "judge.path-root.result.unknown.sources.v1"]) expect(openingOnRecord(recorded(id)), id).toBe(true);
+    expect(openingOnRecord([])).toBe(false);
+    expect(openingOnRecord(recorded("map.gap-paths.v1", "judge.review.length.v1", "judge.attack.unknown.length.v1"))).toBe(false);
   });
 });

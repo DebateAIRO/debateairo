@@ -130,6 +130,8 @@ describe("the runner reads the flag once, from the stored lines, and hands it to
     const mode = sliceOf("pathsMode: Object.freeze({", "result: resultDebate\n        }),");
     // Task 20: the role and the wish, a dig's too, and neither on a run without one.
     expect(mode).toContain("...(answerRole === null ? {} : { role: answerRole.role, wanted: answerRole.wanted }),");
+    // Task 23b: the web reading is over once an opening is on record, by the run's record and nothing else.
+    expect(mode).toContain("...(openingOnRecord(replayBook.recordedWords) ? { argued: true as const } : {}),");
   });
 
   it("each path's opening is marked in a run that argues for an answer, in stage 1's words too; a leg of no path is never", () => {

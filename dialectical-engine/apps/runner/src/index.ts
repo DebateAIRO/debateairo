@@ -364,7 +364,7 @@ import { purposeLinesOf } from "./path-rewrite-sources.js";
 import { publicDigWish } from "./public-dig-wish.js";
 // Intent first, part 2: which arguing leg of a result debate takes the result wording.
 import { answerLegOf, answerRoleOfRun, gapWantedOf, judgesWantedOf, readsOwnExamplesOf, type JudgesWanted, type RunAnswerRole } from "./result-debate.js";
-import { runWordsOf, type RunWords } from "./run-words.js";
+import { openingOnRecord, runWordsOf, type RunWords } from "./run-words.js";
 import { engineContractHash } from "./engine-contracts.js";
 import { keepAliveProviderGateway, runKeepAliveScope, startRunKeepAlive, type RunnerTaskControl } from "./run-keep-alive.js";
 import type { RunnerRetirementSignal, TaskExecutionCounter } from "./runner-retirement.js";
@@ -8740,6 +8740,8 @@ export class WalkingSkeletonRunner {
           // Task 20: whose answer the page readers read for, a dig's role too; absent on every other run. This copy's own role, never the
           // words the debate began with (`runWords`): those are for what argues, judges and looks for gaps.
           ...(answerRole === null ? {} : { role: answerRole.role, wanted: answerRole.wanted }),
+          // Task 23b: an opening is on record, so no page is planned, searched or read again.
+          ...(openingOnRecord(replayBook.recordedWords) ? { argued: true as const } : {}),
           // Intent first, part 2: a result debate's planner and page readers (asked only for a START path step, web-step.ts).
           result: resultDebate
         }),

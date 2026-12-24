@@ -65,7 +65,7 @@ import {
 } from "@debateai/db";
 import { cutQuoteAtWordEdge, questionWithPurposeLines, type PurposeLines } from "@debateai/contract";
 import {
-  EXAMPLE_LIMITS, addressKey, digSearchSameAs, examplePage, findVerbatim, selectPathPages, siteOf
+  EXAMPLE_LIMITS, addressKey, digSearchSameAs, examplePage, findVerbatim, lookBackWindow, selectPathPages, siteOf
 } from "@debateai/evidence";
 import {
   WEB_DIG_PLANNER_RESULT_PROMPT_CONTRACT, WEB_PREPICK_PROMPT_CONTRACT, WEB_READ_ALL_EXAMPLE_PROMPT_CONTRACT, WEB_READ_ALL_RESULT_PROMPT_CONTRACT,
@@ -385,10 +385,13 @@ export type WebStepInput = Readonly<{
  * one and for a dig in a debate that has one. The page readers follow them, at START and at DIG: they ask web.read-all.result.v2 and
  * web.read-top.result.v2, which copy each page's complete examples, and are sent `wanted` (`stepReadersOf`). The planner does not: it stays
  * with `result`. Absent, or a blank `wanted`: the readers `result` names.
+ * `argued` (stage 2, Task 23b): the run goes on and an opening of it is on record, so the web reading is over (`carryArguedPaths`).
  */
 export type WebStepPathsMode = Readonly<{ origin: "START" | "DIG"; cap: number; paths: readonly WebPathsPlannerPath[]; alreadyInvestigated: string;
   reuse: WebReuseSource | null; purposeLines: PurposeLines | null; result?: boolean;
-  role?: AnswerRole; wanted?: string }>;
+  role?: AnswerRole; wanted?: string;
+  /** An opening of this debate is on record (Ruling 169). */
+  argued?: true }>;
 
 /**
  * A dig's web input (W4-2, R22 decision 9): its picks in order (0135: a suggestion, the person's edit of one, or their own
@@ -550,7 +553,10 @@ type StepSearch = Readonly<{
   lookBack: "12m" | "3y" | "none";
   /** A dig's search: what makes it the same request as another pick's, sent once (`digSearchSameAs`). */
   sameAs?: string | null;
+  /** A search read back from its own row (`carryArguedPaths`): the row's id; absent, worked out from `key`. */
+  storedId?: string;
 }>;
+const searchIdOf = (runId: string, search: StepSearch): string => search.storedId ?? webStepRowId(runId, "search", search.key);
 
 /** One group of searches read together into one pack: a path of a first debate, or a pick of a dig (under its own path_ref). */
 type StepGroup = Readonly<{
@@ -569,6 +575,8 @@ type StepGroup = Readonly<{
   chosen: string | null;
   /** What this path's page readers are asked (`stepReadersOf`). Absent: today's contracts. */
   readers?: StepReaders;
+  /** The path is being argued (`carryArguedPaths`): its pack as it stands, or its quotes after our sweep, or no pack. */
+  argued?: true;
 }>;
 
 /** A path's page readers: reader 1's contract, readers 2 and 3's, and what the person asked for when the two copy complete examples of it. */
@@ -741,6 +749,74 @@ async function planPaths(input: WebStepInput, paths: WebStepPathsMode, keepRoom:
   return Object.freeze({ kind: plan.kind, failedCode: null, statuses: Object.freeze(statuses), groups: Object.freeze(groups), pathFailures: failures });
 }
 
+const pathWithoutPack = (pathRef: string, status: WebStepPathStatus, code: string | null): WebStepPathOutcome => Object.freeze({
+  pathRef, status, code, searchesSent: 0, pageIds: Object.freeze([]), top: Object.freeze([]), packId: null, extractLabels: Object.freeze([])
+});
+
+/**
+ * THE WEB READING IS OVER (the end game, stage 2, Task 23b, Rulings 169 and 177): a path debate that goes on with an opening on record. What
+ * argues holds the packs, so another pack would have every round asked and paid again. No planner is asked, no decision is written and no page
+ * is chosen or read anew: each path goes on from what an earlier copy stored (`runGroup`), its stored pack as it stands; after our sweep, its
+ * stored picks and quotes (`carriedReading`, whose search for the text of a cut quote is the site's); with neither, no pack. A search that was
+ * planned and never sent stays unsent. Its searches are read back from their own rows, the look-back date counted as for every resumed run.
+ */
+async function carryArguedPaths(input: WebStepInput, paths: WebStepPathsMode, keepRoom: Readonly<{ keepRoomMicros?: number }>): Promise<WebStepResult> {
+  const log = input.log ?? defaultLog;
+  const stops = stopperOf(input);
+  const { runId } = input;
+  const result = (outcomes: readonly WebStepPathOutcome[]): WebStepResult => Object.freeze({ plan: "PLANNED", paths: Object.freeze([...outcomes]) });
+  const none = (code: string): WebStepResult => result(paths.paths.map((path) => pathWithoutPack(path.pathRef, "FAILED", code)));
+  let ports: WebStepPorts;
+  try {
+    ports = await input.prepare();
+  } catch (error) {
+    if (stops(error)) throw error;
+    log("WEB_STEP_UNAVAILABLE", { runId, code: codeOf(error) });
+    return none(codeOf(error));
+  }
+  try {
+    let stored: WebEvidenceRead | null;
+    try {
+      stored = await ports.store.read(runId);
+    } catch (error) {
+      if (stops(error)) throw error;
+      log("WEB_EVIDENCE_UNREADABLE", { runId, code: codeOf(error) });
+      return none("WEB_EVIDENCE_UNREADABLE");
+    }
+    if (stored === null) return none("WEB_EVIDENCE_NOT_LIVE");
+    const evidence = stored;
+    const readers = stepReadersOf(paths, paths.result === true && paths.origin === "START");
+    const searchOf = (row: WebEvidenceRead["searches"][number]): StepSearch => {
+      // The web switched off: no search is sent, not even for the text of a cut quote.
+      const words: unknown = row.content === null || !input.webSwitchedOn ? null : ports.cipher.open(WEB_EVIDENCE_CARRIERS.search, row.search_id, row.content);
+      const text = isObject(words) && typeof words.query === "string" ? words.query : null;
+      const scope = row.language_kind === "english" ? "ENGLISH" as const : "LOCAL" as const;
+      const pace = row.look_back === "12m" ? "FAST" as const : row.look_back === "3y" ? "NORMAL" as const : "SLOW" as const;
+      const { afterDate } = lookBackWindow(pace, input.asOf);
+      return Object.freeze({ key: row.search_id, storedId: row.search_id, status: "SEND", text, side: "dig", scope, language: row.language, country: row.country,
+        afterDate, lookBack: LOOK_BACK[pace], sameAs: digSearchSameAs({ scope, country: row.country, text, afterDate }) });
+    };
+    const { readersOne, topReaders: topMembers } = seatsOfStep(input);
+    const oneSearch = new Map<string, Promise<OneSearchAnswer>>();
+    const settled = await Promise.allSettled(paths.paths.map(async (path, index): Promise<WebStepPathOutcome> => {
+      const rows = evidence.searches.filter((row) => row.path_ref === path.pathRef);
+      if (rows.length === 0) return pathWithoutPack(path.pathRef, "NO_SEARCH_PLANNED", null);
+      const group: StepGroup = Object.freeze({ pathRef: path.pathRef, index, answer: path.chosen, searches: rows.map(searchOf), searchMode: paths.origin,
+        reuse: null, serves: Object.freeze([path.pathRef]), chosen: null, argued: true, ...(readers === null ? {} : { readers }) });
+      return (await runGroup({ input, ports, evidence, group, readersOne, topMembers, keepRoom, stops, log, oneSearch })).path;
+    }));
+    const abandoned = settled.find((entry): entry is PromiseRejectedResult => entry.status === "rejected" && stops(entry.reason));
+    if (abandoned !== undefined) throw abandoned.reason;
+    return result(settled.map((entry, index) => {
+      if (entry.status === "fulfilled") return entry.value;
+      log("WEB_PATH_FAILED", { runId, path: index, code: codeOf(entry.reason) });
+      return pathWithoutPack(paths.paths[index]!.pathRef, "FAILED", codeOf(entry.reason));
+    }));
+  } finally {
+    await ports.close().catch(() => undefined);
+  }
+}
+
 /**
  * The web step. Never throws for anything a search, a reader or the store did: each path ends with its status. Throws
  * only an error `abandon` names, or the month pause's planned stop (after every path has settled), or a wiring defect in
@@ -755,6 +831,8 @@ export async function runWebStep(input: WebStepInput): Promise<WebStepResult> {
   const roomMicros = dig === null && pathsMode === null ? input.keepRoomMicros : input.digKeepRoomMicros ?? input.keepRoomMicros;
   const keepRoom = roomMicros !== undefined && roomMicros > 0 ? { keepRoomMicros: roomMicros } : {};
   const stops = stopperOf(input);
+  // Free never searched, so it holds nothing to go on from: today's way, which opens nothing.
+  if (pathsMode?.argued === true && input.planId !== "FREE") return carryArguedPaths(input, pathsMode, keepRoom);
 
   const plan = pathsMode !== null ? await planPaths(input, pathsMode, keepRoom)
     : dig === null ? await planFirstDebate(input, keepRoom) : await planDig(input, dig, keepRoom);
@@ -771,9 +849,7 @@ export async function runWebStep(input: WebStepInput): Promise<WebStepResult> {
       log("WEB_PLAN_STATUS_NOT_RECORDED", { runId: input.runId, code: codeOf(error) });
     }
   };
-  const bare = (pathRef: string, status: WebStepPathStatus, code: string | null): WebStepPathOutcome => Object.freeze({
-    pathRef, status, code, searchesSent: 0, pageIds: Object.freeze([]), top: Object.freeze([]), packId: null, extractLabels: Object.freeze([])
-  });
+  const bare = pathWithoutPack;
   const result = (paths: readonly WebStepPathOutcome[], digSummary?: WebStepDigSummary): WebStepResult => Object.freeze({
     plan: plan.kind, paths: Object.freeze([...paths]), ...(digSummary === undefined ? {} : { dig: digSummary }) });
   /** A path that sends no search of its own: FAILED with its own code when it failed by itself, else NO_SEARCH_PLANNED. */
@@ -913,7 +989,7 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
 
   /** One search: read back when this run stored it already, else sent now (charged only when answered), then its row. */
   const searchOnce = async (search: StepSearch, order: number): Promise<SearchDone> => {
-    const searchId = webStepRowId(runId, "search", search.key);
+    const searchId = searchIdOf(runId, search);
     const kept = storedSearches.get(searchId);
     if (kept !== undefined) {
       const answered = kept.outcome === "FOUND" || kept.outcome === "EMPTY";
@@ -1001,11 +1077,14 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
     // every point argued from it, stay as they are. This holds for a path WITH a stored pack that opens. Readers 2 and 3 are still asked
     // for a path whose quotes a sweep cut (`carriedReading`, to find them whole), one that stopped before its first quote was stored, one
     // that finished without a pack (until an opening is on record), and, rarely, one whose stored pack or short quotes cannot be read.
-    asStored = gone.length > 0 || group.readers?.wanted !== undefined ? packAsStored(context, keptPages, orderOf) : null;
+    // Task 23b: a path that is being argued is always carried from its stored pack.
+    asStored = gone.length > 0 || group.argued === true || group.readers?.wanted !== undefined ? packAsStored(context, keptPages, orderOf) : null;
     // A resumed path whose reading had reached its quotes before our sweep took the pack (its picks or its shown quotes are stored, its
     // pack is gone) is carried as it was read: its top pages, notes, leads and labels from the store, never read or picked again, so
     // what the page shows under each label is what the AIs are given under it (`carriedReading`).
-    const fromQuotes = asStored === null ? await carriedReading(context, keptPages, orderOf) : null;
+    // Being argued with every text still there: our sweep took nothing, so a missing pack was never kept, and the path argued without one.
+    const arguedWithout = group.argued === true && gone.length === 0;
+    const fromQuotes = asStored === null && !arguedWithout ? await carriedReading(context, keptPages, orderOf) : null;
     carried = fromQuotes;
     // A kept page whose text is gone (our passage sweep took it from a debate that failed, or 0133's after 30 idle days) is fetched again
     // from the search that found it, at the site's cost, only where this copy reads it: every such page of a path read again; of a path
@@ -1013,7 +1092,7 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
     // one carried from its pack, none. A search whose pages are not needed is not sent again. Nothing is said on the page.
     const carriedRead = fromQuotes === null || context.topMembers.length === 0 ? null
       : new Set(pagesToReadAgain(fromQuotes).slice(0, WEB_TOP_COUNT_BY_MODE[input.mode]));
-    const wanted = asStored !== null ? [] : fromQuotes === null ? gone : gone.filter((page) => carriedRead?.has(page.page_id) === true);
+    const wanted = asStored !== null || fromQuotes === null && group.argued === true ? [] : fromQuotes === null ? gone : gone.filter((page) => carriedRead?.has(page.page_id) === true);
     if (wanted.length < gone.length) log("WEB_RESUME_TEXTS_LEFT", { runId, path: index, gone: gone.length, fetched: wanted.length });
     if (wanted.length > 0) {
       for (const [pageId, again] of await fetchKeptTextsAgain(context, wanted)) {
@@ -1241,7 +1320,8 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
       examples, leads: carried.leads, leadsLeftOut: 0 });
     return outcome(null, stored.packId === null ? [] : carried.keptTop, stored.packId, stored.labels, carried.pageIds);
   }
-  if (pages.length === 0) return outcome(null);
+  // Task 23b: a path that is being argued and holds neither pack nor quotes argued without sources, and gets none halfway.
+  if (group.argued === true || pages.length === 0) return outcome(null);
   if (context.readersOne.length === 0) {
     // Nobody can read the pages: the path goes on without them, and the page says it was not looked up (its pages have no reading).
     log("WEB_READER_ONE_NO_SEAT", { runId, path: index, pages: pages.length });
@@ -1760,7 +1840,7 @@ async function fetchKeptTextsAgain(context: GroupContext, gone: readonly KeptPag
   const { cipher } = ports;
   const runId = input.runId;
   const fetched = new Map<string, Readonly<{ text: string; textDigest: Buffer }>>();
-  const searchOf = new Map(group.searches.map((search) => [webStepRowId(runId, "search", search.key), search] as const));
+  const searchOf = new Map(group.searches.map((search) => [searchIdOf(runId, search), search] as const));
   const bySearch = new Map<string, KeptPage[]>();
   for (const page of gone) bySearch.set(page.search_id, [...(bySearch.get(page.search_id) ?? []), page]);
   let sent = 0;
@@ -2111,11 +2191,12 @@ export async function runRunnerWebStep(input: Omit<WebStepInput, "planId" | "web
     log("WEB_RUN_PLAN_UNREAD", { runId: rest.runId, code: codeOf(error) });
   }
   const webSwitchedOn = settings.switchedOn && settings.search !== null;
-  // Free, no plan and the off switch make no call and read nothing more: the step records their decision as it is.
+  // Free, no plan and the off switch make no call and read nothing more: the step records their decision as it is. Nor does a debate that is
+  // being argued (Task 23b): it plans nothing and its reader 1 is not asked, so neither fact is used, and one that cannot be read costs no pack.
   let siteLanguage = rest.siteLanguage;
   let mode = rest.mode;
   let dig: WebStepDig | null = null;
-  if (webSwitchedOn && planId !== null && planId !== "FREE") {
+  if (webSwitchedOn && planId !== null && planId !== "FREE" && rest.pathsMode?.argued !== true) {
     const read = readers ?? postgresWebStepRunReaders(pool);
     try {
       siteLanguage = (await read.siteLanguage(rest.runId)) ?? rest.siteLanguage;

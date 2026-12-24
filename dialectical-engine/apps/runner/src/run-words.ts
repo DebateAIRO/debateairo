@@ -44,6 +44,9 @@ export function wordsOfContract(contractId: string, first: boolean, opening: Rec
   return opening === "RESULT" ? "STAGE_ONE" : "PLAIN";
 }
 
+/** Whether a path's opening is on record: the debate is being argued, so its web reading is over (`WebStepPathsMode.argued`). */
+export const openingOnRecord = (recorded: readonly RecordedWords[]): boolean => recorded.some(({ contractId }) => OPENING.test(contractId));
+
 /** The run's words, read once per copy, right after its role: the oldest recorded call that tells, else the copy's own role. */
 export function runWordsOf(input: Readonly<{ own: RunAnswerRole | null; recorded: readonly RecordedWords[] }>): RunWords {
   const { own, recorded } = input;
