@@ -50,6 +50,17 @@ function library(debates: readonly PublicDebateSummary[], locale = "en", voting 
 }
 
 describe("the public library row's \"how sure\" mix (LibraryPublic)", () => {
+  it("an answer no AI could check: no bar, no sentence, no band, and never the label of a clear answer", () => {
+    const counts = { sure: 3, sure_for_case: 0, still_argued: 0, didnt_hold: 0, unchecked: 0 };
+    const rowOf = (extra: Partial<PublicDebateSummary>) => library([{ ...ROW, trust_counts: counts, ...extra }]).querySelector("article.lb-pub")!;
+    const unchecked = rowOf({ answer_unchecked: true });
+    expect(unchecked.querySelector(".mix, [data-library-sure]")).toBeNull();
+    expect(unchecked.querySelector("[data-library-verdict]")!.textContent).toBe(rowOf({ verdict: "CONTESTED" }).querySelector("[data-library-verdict]")!.textContent);
+    expect(unchecked.textContent).not.toContain("moderate");
+    expect(rowOf({}).querySelector(".mix")).not.toBeNull();
+    expect(rowOf({}).querySelector("[data-library-verdict]")!.textContent).not.toBe(unchecked.querySelector("[data-library-verdict]")!.textContent);
+  });
+
   it("draws the four shades between the question's block and the row's end, then says the page's sentence to a screen reader", () => {
     const counts = { sure: 3, sure_for_case: 2, still_argued: 1, didnt_hold: 1, unchecked: 0 };
     const row = library([{ ...ROW, trust_counts: counts }]).querySelector("article.lb-pub")!;

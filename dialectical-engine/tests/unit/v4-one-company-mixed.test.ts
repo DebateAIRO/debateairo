@@ -6,7 +6,9 @@ import { loadReportCatalogs, type ReportCatalogLoader, type ReportCatalogs } fro
 import { buildReportModel } from "../../apps/ui/lib/report/reportModel.js";
 import { STORY_FIXTURE_ANSWER, STORY_FIXTURE_DEBATE_ID, storyFixture } from "../../apps/ui/lib/v3/storyFixture.js";
 import { toStoryView } from "../../apps/ui/lib/v3/storyView.js";
+import { companyLineKey, partSettledKey } from "../../apps/ui/lib/v4/oneCompany.js";
 import { totalsLine } from "../../apps/ui/lib/v4/runTotals.js";
+import { sameCompanyAnswer } from "../../apps/ui/lib/v4/trust.js";
 
 /*
  * The one-company pages, part 4, outside the V4 map: the classic pages, which show the first answer, keep its stored label whatever a later
@@ -44,6 +46,18 @@ describe("the classic pages show the FIRST answer, so they keep its own label wh
   });
 });
 
+describe("over what a path settled", () => {
+  const same = { trust: null, mark: "SAME_COMPANY_AGREED" as const };
+  const another = { trust: "SURE" as const, basis: "WEB_CHECKED_AND_AGREED" as const };
+  it("one company's AIs agreed on it; once another company's checked a point of it, and on every other debate, it is settled", () => {
+    const agreed = "v4.oneCompany.partAgreed", settled = "v4.paths.partSettled";
+    expect(partSettledKey({ oneCompany: true, points: [] })).toBe(agreed);
+    expect(partSettledKey({ oneCompany: true, points: [same, { trust: "DIDNT_HOLD" }] })).toBe(agreed);
+    expect(partSettledKey({ oneCompany: true, points: [same, another] })).toBe(settled);
+    for (const points of [[], [same], [another]]) expect(partSettledKey({ points })).toBe(settled);
+  });
+});
+
 describe("S12, the totals line of a debate of one company's AIs", () => {
   const totals = (over: Partial<RunTotals> = {}): RunTotals => ({ ais: 1, calls: 40, searches: 3, pages: 6, digs: 0, ...over });
   const ais = (over: Partial<RunTotals> = {}) => totalsLine(totals(over), V4, "en")!.split(" · ")[0];
@@ -64,9 +78,9 @@ describe("S12, the totals line of a debate of one company's AIs", () => {
 });
 
 describe("the classic answer drawer's label", () => {
-  it("is the first answer's stored label, as the drawer has always said it (no cap reads a later version there)", () => {
+  it("is the first answer's stored label, as the drawer has always said it (no cap reads a later version there; only one no AI could check is capped)", () => {
     const drawer = readFileSync(resolve(import.meta.dirname, "../../apps/ui/components/AnswerHonestyDrawer.tsx"), "utf8");
-    expect(drawer).toContain("{storyLabelWords(answer.verdict_state, publicCatalog)}");
+    expect(drawer).toContain("{storyLabelWords(labelOfAnswer(answer, answer.verdict_state), publicCatalog)}");
     expect(drawer).not.toContain("main_answer");
   });
 });
@@ -93,3 +107,23 @@ describe("the mock's public list row", () => {
   });
 });
 
+
+describe("an answer only the same company's AIs checked", () => {
+  const PLACES = ["WHOLE_ANSWER", "LEFT_OUT", "PDF_WHOLE_ANSWER", "PDF_LEFT_OUT"] as const;
+
+  it("its line and the word \"agreed\" stand only where no other company's AI checked anything", () => {
+    for (const place of PLACES) {
+      expect(companyLineKey("ONE", place), place).toBeTypeOf("string");
+      for (const state of ["JOINED", "JOINED_ANSWER", "SEVERAL"] as const) expect(companyLineKey(state, place), `${state} ${place}`).toBeNull();
+    }
+  });
+
+  it("another company's check of the debate, or of the version that stands, takes them away; an answer of several companies never has them", () => {
+    expect(sameCompanyAnswer({}, true, undefined, undefined)).toBe(true);
+    expect(sameCompanyAnswer({ answerOneCompany: true }, false, undefined, { one_company: true })).toBe(true);
+    for (const otherChecked of ["SOME", "ANSWER"] as const) expect(sameCompanyAnswer({ answerOneCompany: true }, true, otherChecked, null), otherChecked).toBe(false);
+    expect(sameCompanyAnswer({ answerOneCompany: true }, true, undefined, { one_company: true, other_company_checked: true })).toBe(false);
+    expect(sameCompanyAnswer({ answerOneCompany: true, answerUnchecked: true }, false, undefined, undefined)).toBe(false);
+    expect(sameCompanyAnswer({}, false, undefined, undefined)).toBe(false);
+  });
+});

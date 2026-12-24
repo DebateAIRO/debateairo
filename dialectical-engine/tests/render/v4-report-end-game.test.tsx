@@ -2,13 +2,14 @@
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InvestigationReportsSchema, type CorrectedEndGame, type EndGame, type InvestigationReports } from "../../packages/contract/src/index.js";
 import { reportVersionBody } from "../../tools/v4-mock-api/rewrite-seed.js";
 import { END_GAME_SCENES } from "../../tools/v4-mock-api/seed.js";
 import { ADVICE, correctedGame, reasonsCorrectedGame } from "../support/end-game-corrected.js";
 import { skipsALevel } from "../support/heading-order.js";
-import { CATALOG, harness, resetHarness, seededAnswer, settle, unmountMap } from "./v4-debate-harness.js";
+import { CATALOG, harness, resetHarness, seededAnswer, seededStory, settle, unmountMap } from "./v4-debate-harness.js";
 
 const reports = vi.hoisted(() => ({
   load: (async () => null) as (runId: string) => Promise<unknown>,
@@ -225,6 +226,68 @@ describe("a report of a public debate whose page the team corrected", () => {
     const earlier = document.querySelector<HTMLElement>("[data-report-version-body]")!;
     expect(rows(earlier)).toHaveLength(31);
     expect(flat(earlier)).not.toContain("Corrected by our team");
+  });
+});
+
+describe("a report whose answer no AI could check", () => {
+  const LINE = "No AI could check this answer.";
+  it("says so over the thing, whole or as the team corrected it, and its cover says nothing of how sure it is; a checked one as before", async () => {
+    const checked = await report({ end_game: RECIPE });
+    expect(checked.querySelector("[data-answer-unchecked]")).toBeNull();
+    expect(checked.querySelector(".rp-covFoot .howSure")).not.toBeNull();
+    for (const game of [RECIPE, correctedGame(false)]) {
+      const cover = (await report({ end_game: { ...game, unchecked: true } })).querySelector<HTMLElement>(".rp-cov")!;
+      expect([...cover.querySelectorAll("section[data-end-game] [data-answer-unchecked]")].map(flat)).toEqual([LINE]);
+      expect(cover.querySelector(".howSure, .key, .mix, [data-one-company-trust]")).toBeNull();
+      expect(flat(cover)).not.toMatch(/\bSure\b/u);
+    }
+  });
+
+  it("each version by its own mark: the older one keeps the line, the one written after a dig has none", async () => {
+    const body = await report({ end_game: { ...RECIPE, unchecked: true } }, { end_game: RECIPE });
+    expect(body.querySelector("[data-answer-unchecked]")).toBeNull();
+    const first = [...document.querySelectorAll<HTMLElement>(".rp-vers button, .rp-vers a")].find((one) => flat(one).includes("Version 1"))!;
+    await act(async () => { first.click(); });
+    await settle();
+    expect(flat(document.querySelector("[data-report-version-body] [data-answer-unchecked]"))).toBe(LINE);
+  });
+
+  it("before a report is written, the first answer says it too, in place of how sure it is", async () => {
+    for (const unchecked of [false, true]) {
+      await unmountReport();
+      const runId = crypto.randomUUID();
+      harness.answer = { ...seededAnswer(runId), end_game: { ...RECIPE, ...(unchecked ? { unchecked: true } : {}) } } as typeof harness.answer;
+      harness.story = seededStory();
+      const first = (await mountReport(runId)).querySelector("[data-report-first-answer]")!;
+      expect(first.querySelector("[data-answer-unchecked]") !== null).toBe(unchecked);
+      expect(first.querySelector("[data-report-confidence]") !== null).toBe(!unchecked);
+    }
+  });
+});
+
+describe("a report of a debate one company wrote", () => {
+  const LINE = "Only the same company's AI checked this whole answer.";
+  it("says over the thing that only that company checked it, and calls a point it leaves out agreed; neither once another company's AI checked anything", async () => {
+    const { ReportVersion } = await import("../../apps/ui/components/v4/V4ReportClient.js");
+    type Version = Parameters<typeof ReportVersion>[0];
+    const { paths: _paths, ...held } = investigation(crypto.randomUUID(), { end_game: RECIPE }).versions[0]!;
+    const drawn = (extra: Partial<Version>): string => {
+      const body = document.createElement("div");
+      body.innerHTML = renderToStaticMarkup(<ReportVersion version={held as Version["version"]} isCurrent webNote={null} question="Q?" mapHref="/" locale="en"
+        language={null} catalog={CATALOG} actions={null} after={null} {...extra} />);
+      const marks = [...body.querySelectorAll("[data-end-game-mark]")].map(flat);
+      const agreed = marks.includes("Agreed in the debate, not in the answer");
+      expect(marks.includes("Settled in the debate, not in the answer")).toBe(!agreed);
+      const lines = [...body.querySelectorAll("[data-same-company-answer]")].map(flat);
+      expect(lines).toEqual(agreed ? [LINE] : []);
+      return agreed ? "ONLY" : "NOT ONLY";
+    };
+    expect(drawn({ oneCompany: true })).toBe("ONLY");
+    for (const otherChecked of ["SOME", "ANSWER"] as const) expect(drawn({ oneCompany: true, otherChecked }), otherChecked).toBe("NOT ONLY");
+    // A debate of several companies whose main answer a dig of one company wrote again: that version's own check decides.
+    expect(drawn({ answerOneCompany: true })).toBe("ONLY");
+    expect(drawn({ answerOneCompany: true, answerOtherChecked: true })).toBe("NOT ONLY");
+    expect(drawn({})).toBe("NOT ONLY");
   });
 });
 

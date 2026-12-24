@@ -559,6 +559,7 @@ export function V4AnswerCard(props: Readonly<{
               ) : null}
             </div>
             {props.adviceLine === true ? <p className="m4ResultWarn" data-advice-line="">{t(catalog, "v4.result.notAdvice")}</p> : null}
+            {map.answerUnchecked === true ? <p className="sm t2 m4AnswerNote" data-answer-unchecked="">{t(catalog, "v4.answer.uncheckedByAny")}</p> : null}
             <VersionWords version={current} map={map} catalog={catalog} locale={locale} lead pathName={pathName} canDigNow={canDigNow} firstWords={props.firstWords}
               lang={props.lang} />
             {/* V 2026-12-18: what stands after the answer's words, and on the right how sure, what would change the answer and the
@@ -601,7 +602,7 @@ export function V4AnswerCard(props: Readonly<{
             )}
             {/* The debate is one company's, or its main answer as it stands is (a one-company dig rewrote it): the note beside its word.
                 (the one-company line is about how sure the answer is: it stays with the bar, in its box) */}
-            {props.oneCompany === true || map.answerOneCompany === true
+            {map.answerUnchecked !== true && (props.oneCompany === true || map.answerOneCompany === true)
               ? <p className="sm t2 m4AnswerNote" data-one-company-trust="">{t(catalog,
                 companyLineKey(answerStateOf(current.kind === "FIRST" ? null : current, props.otherChecked), "ANSWER")!)}</p> : null}
             </div>

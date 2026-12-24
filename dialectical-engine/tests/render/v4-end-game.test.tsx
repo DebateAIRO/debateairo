@@ -12,6 +12,7 @@ import { V4EndGameCard, V4EndGameDetails } from "../../apps/ui/components/v4/V4E
 import { END_GAME_FOLD_LINES, v4EndGameOf, type V4EndGame } from "../../apps/ui/lib/v4/endGameModel.js";
 import * as storyFixtures from "../../apps/ui/lib/v3/storyFixture.js";
 import { createSeed, END_GAME_FAILED, END_GAME_SCENES, endGameAnswerOf, endGameFailedRunOf } from "../../tools/v4-mock-api/seed.js";
+import { sameCompanyBody } from "../../tools/v4-mock-api/same-company.js";
 import { correctedGame } from "../support/end-game-corrected.js";
 import { advance, buttonNamed, CATALOG, click, harness, mountMap, page, resetHarness, seededAnswer, seededStory, settle, text, unmountMap } from "./v4-debate-harness.js";
 
@@ -19,7 +20,15 @@ vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.
 vi.mock("@/components/v4/V4Header", async () => (await import("./v4-debate-harness.js")).headerMock);
 vi.mock("@/components/billing/RoomNotice", async () => (await import("./v4-debate-harness.js")).roomNoticeMock);
 vi.mock("@/lib/v4/useV4Ask", async () => (await import("./v4-debate-harness.js")).useV4AskMock);
-vi.mock("@/lib/v4/load", async (original) => (await import("./v4-debate-harness.js")).loadMock(await original()));
+/** The debate's read says only one company's AIs took part. */
+const facts = vi.hoisted(() => ({ oneCompany: false, otherChecked: undefined as "SOME" | "ANSWER" | undefined }));
+vi.mock("@/lib/v4/load", async (original) => {
+  const base = (await import("./v4-debate-harness.js")).loadMock(await original());
+  return { ...base, loadV4: async (id: string) => {
+    const served = await base.loadV4(id);
+    return served.kind === "SERVED" && facts.oneCompany ? { ...served, oneCompany: true as const, ...(facts.otherChecked === undefined ? {} : { otherChecked: facts.otherChecked }) } : served;
+  } };
+});
 vi.mock("@/lib/v4/digIndex", async (original) => (await import("./v4-debate-harness.js")).digIndexMock(await original()));
 vi.mock("@/lib/v4/accountMemory", async (original) => (await import("./v4-debate-harness.js")).accountMemoryMock(await original()));
 vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness.js")).moneyMock(await original()));
@@ -50,23 +59,102 @@ const follows = (first: Node, second: Node): boolean => (first.compareDocumentPo
 const RECIPE = scene("RECIPE").endGame;
 const rowCount = (game: EndGame): number => game.parts.reduce((sum, part) => sum + part.lines.length + (part.heading === null ? 0 : 1), 0);
 
-beforeEach(() => { vi.useFakeTimers(); resetHarness(); });
+beforeEach(() => { vi.useFakeTimers(); resetHarness(); facts.oneCompany = false; facts.otherChecked = undefined; });
 afterEach(async () => { await unmountMap(); vi.useRealTimers(); });
 
 describe("(a) a debate whose answer is the thing asked for", () => {
-  it("an answer no AI could check reads word for word as one that was checked", async () => {
-    const texts: string[] = [];
-    for (const mark of [{}, { unchecked: true as const }]) {
-      const runId = "77777777-7777-4777-8777-777777777777";
-      const answer = answerOf("RECIPE", runId);
-      harness.answer = AnswerSchema.parse({ ...answer, end_game: { ...answer.end_game!, ...mark } });
-      await mountMap(1600, runId);
-      // React numbers its generated ids on from one drawing to the next.
-      texts.push(page().innerHTML.replace(/_r_[0-9a-z]+_/gu, "id"));
-      await unmountMap();
+  /** The recipe as no AI could check it, every path of it argued to "Sure". */
+  const uncheckedAnswerOf = (runId: string): Answer => {
+    const answer = answerOf("RECIPE", runId);
+    return AnswerSchema.parse({ ...answer, end_game: { ...answer.end_game!, unchecked: true }, branches: { ...answer.branches!, main_trust: "SURE" } });
+  };
+  const UNCHECKED = "No AI could check this answer.";
+
+  for (const oneCompany of [false, true]) {
+    for (const width of [1600, 375] as const) {
+      it(`an answer no AI could check says so over the thing, and nothing says how sure it is or that anyone checked it (one company ${String(oneCompany)}, ${String(width)} px)`, async () => {
+        const runId = crypto.randomUUID();
+        harness.answer = uncheckedAnswerOf(runId);
+        facts.oneCompany = oneCompany;
+        await mountMap(width, runId);
+        const line = card().querySelector<HTMLElement>("[data-answer-unchecked]")!;
+        expect(flat(line)).toBe(UNCHECKED);
+        expect(text().split(UNCHECKED)).toHaveLength(2);
+        expect(follows(line, card().querySelector("h2")!)).toBe(true);
+        expect(rows().length).toBeGreaterThan(0);
+        // The answer's card: no bar, no word, no key, and no line that says its writers checked it.
+        expect(card().querySelector(".m4Bar, .howSure, .key, [data-one-company-trust], [data-same-company-answer]")).toBeNull();
+        expect(text()).not.toContain(CATALOG["v4.oneCompany.trust"]);
+        expect(flat(card())).not.toMatch(/\bSure\b/u);
+        // The question's own bar on the map and in its panel: shades only, no sentence for anybody.
+        for (const bar of page().querySelectorAll("[data-row='root'] .m4BarTrack, .m4PanelBar .m4BarTrack")) expect(bar.getAttribute("aria-hidden")).toBe("true");
+        expect(page().querySelector(".m4PanelBar .m4BarCounts")).toBeNull();
+      });
     }
-    expect(texts[1]).toBe(texts[0]);
-    expect(texts[0]).toContain("Two-day panettone");
+  }
+
+  for (const width of [1600, 375] as const) {
+    it(`one company alone checked it: one line over the thing says so, and what it agreed on is not called settled (${String(width)} px)`, async () => {
+      const runId = crypto.randomUUID();
+      harness.answer = sameCompanyBody("TWO_MODELS", answerOf("RECIPE", runId), () => undefined) as Answer;
+      facts.oneCompany = true;
+      await mountMap(width, runId);
+      const line = card().querySelector<HTMLElement>("[data-same-company-answer]")!;
+      expect(flat(line)).toBe("Only the same company's AI checked this whole answer.");
+      expect(text().split(flat(line))).toHaveLength(2);
+      expect(follows(line, card().querySelector("h2")!)).toBe(true);
+      // The sentence under the bar stays.
+      expect(flat(card().querySelector("[data-one-company-trust]"))).toBe(CATALOG["v4.oneCompany.trust"]);
+      expect([...page().querySelectorAll("[data-end-game-mark]")].map(flat)).toContain("Agreed in the debate, not in the answer");
+      expect(text()).not.toMatch(/Settled in the debate|What this part settled/u);
+      if (width === 1600) expect(text()).toContain("What the AIs agreed on in this part");
+    });
+  }
+
+  for (const otherChecked of ["SOME", "ANSWER"] as const) {
+    it(`another company's AI joined in to check (${otherChecked}): neither the line over the thing nor "agreed" on a point it leaves out`, async () => {
+      const runId = crypto.randomUUID();
+      harness.answer = answerOf("RECIPE", runId);
+      facts.oneCompany = true;
+      facts.otherChecked = otherChecked;
+      await mountMap(1600, runId);
+      expect(page().querySelector("[data-same-company-answer]")).toBeNull();
+      expect([...page().querySelectorAll("[data-end-game-mark]")].map(flat)).toContain("Settled in the debate, not in the answer");
+      expect(flat(card().querySelector("[data-one-company-trust]"))).toBe(CATALOG[otherChecked === "ANSWER" ? "v4.oneCompany.trustJoined" : "v4.oneCompany.trust"]);
+    });
+  }
+
+  it("several companies: neither that line nor those words", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = answerOf("RECIPE", runId);
+    await mountMap(1600, runId);
+    expect(page().querySelector("[data-same-company-answer]")).toBeNull();
+    expect(text()).toContain("What this part settled");
+    expect([...page().querySelectorAll("[data-end-game-mark]")].map(flat)).toContain("Settled in the debate, not in the answer");
+    expect(text()).not.toMatch(/the AIs agreed on|Agreed in the debate/u);
+  });
+
+  it("no AI could check it, several companies: what the debate settled is still called settled", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = uncheckedAnswerOf(runId);
+    await mountMap(1600, runId);
+    expect(page().querySelector("[data-same-company-answer]")).toBeNull();
+    expect([...page().querySelectorAll("[data-end-game-mark]")].map(flat)).toContain("Settled in the debate, not in the answer");
+  });
+
+  it("a checked one keeps its word and says no such line", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = answerOf("RECIPE", runId);
+    await mountMap(1600, runId);
+    expect(page().querySelector("[data-answer-unchecked]")).toBeNull();
+    expect(card().querySelector(".m4BarCounts")).not.toBeNull();
+  });
+
+  it("one a dig wrote again was checked with that dig: no such line, whatever the first one was", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = answerOf("DUG", runId);
+    await mountMap(1600, runId);
+    expect(page().querySelector("[data-answer-unchecked]")).toBeNull();
   });
 
   it("in order: the question, what was asked for, the thing, what could change it, why, what was set aside, the paths, the story", async () => {
@@ -317,6 +405,15 @@ describe("(b) while the person waits, and (d) the debate that then gives an ordi
     });
   }
 
+  it("a debate of one company says only that it is checked once more, never whose AI checks it", async () => {
+    const runId = crypto.randomUUID();
+    harness.run = RunProjectionSchema.parse({ ...running(runId, "CHECKING"), one_company: true });
+    await mountMap(375, runId);
+    expect(flat(page().querySelector("[data-wait-word]"))).toBe("It is being checked once more");
+    expect(flat(page().querySelector(".m4DebPhoneBar [data-bar-status]"))).toBe("It is being checked once more");
+    expect(text()).not.toContain(CHECKING);
+  });
+
   it("a run that names no step waits in today's words", async () => {
     const runId = crypto.randomUUID();
     harness.run = running(runId);
@@ -372,6 +469,15 @@ describe("(c) the writing failed: nothing else is lost", () => {
     expect(notices[0]!.querySelector("a[href='/ai-transparency']")).not.toBeNull();
     expect(follows(notices[0]!, paths)).toBe(true);
     expect(text()).not.toMatch(/END_GAME|RUNNER_|Writing what you asked for|You asked for/u);
+  });
+
+  it("in a debate of one company they say what its AIs agreed on", async () => {
+    const runId = END_GAME_FAILED.runRef;
+    harness.run = RunProjectionSchema.parse({ ...endGameFailedRunOf(), one_company: true });
+    await mountMap(1600, runId);
+    const paths = page().querySelector<HTMLElement>("[data-failed-paths]")!;
+    expect(flat(paths)).toContain("What the AIs agreed on in this part");
+    expect(flat(paths)).not.toContain("What this part settled");
   });
 
   it("some of the quota used, and it can go on: what the AIs already found is kept, said over those very paths", async () => {

@@ -600,6 +600,40 @@ describe("the thing the person asked for prints first", () => {
     }, 120_000);
   }
 
+  it("one no AI could check says so above the thing, whole or corrected by the team; no other version holds the line", () => {
+    const LINE = "No AI could check this answer.";
+    for (const game of [NO_DIGIT_OUTSIDE_PARTS, correctedGame(true)]) {
+      const pages = printed(modelOf({ end_game: { ...game, unchecked: true } }));
+      expect(pages.filter((words) => words === LINE)).toHaveLength(1);
+      expect(pages.indexOf(LINE)).toBe(pages.indexOf(ADVICE) + 1);
+      expect(pages.indexOf(LINE)).toBeLessThan(pages.findIndex((words) => words === "Two-day panettone" || words === "Panettone for a home oven"));
+      const checked = modelOf({ end_game: game });
+      expect(checked.endGame).not.toHaveProperty("unchecked");
+      expect(printed(checked)).not.toContain(LINE);
+    }
+  });
+
+  it("one only the same company checked says so above the thing, and calls a point it leaves out agreed, not settled", () => {
+    const LINE = "Only the same company's AI checked this whole answer.";
+    const of = (extra: Readonly<{ oneCompany?: boolean; otherChecked?: "SOME" | "ANSWER" }>, holds: Holds) =>
+      printed(buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(words, { paths: [], ...holds }), catalogs: english, ...extra }));
+    const one = of({ oneCompany: true }, { end_game: NO_DIGIT_OUTSIDE_PARTS });
+    expect(one.filter((words) => words === LINE)).toHaveLength(1);
+    expect(one).toContain("Agreed in the debate, not in the answer");
+    expect(one).not.toContain("Settled in the debate, not in the answer");
+    // Nor once another company's AI checked anything in it, the answer included or not: as the debate's read says, or as a sure point shows.
+    const joined = (["SOME", "ANSWER"] as const).map((otherChecked) => of({ oneCompany: true, otherChecked }, { end_game: NO_DIGIT_OUTSIDE_PARTS }));
+    joined.push(printed(buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(words, { end_game: NO_DIGIT_OUTSIDE_PARTS }), catalogs: english, oneCompany: true })));
+    for (const printedOne of [of({}, { end_game: NO_DIGIT_OUTSIDE_PARTS }), ...joined]) {
+      expect(printedOne).not.toContain(LINE);
+      expect(printedOne).toContain("Settled in the debate, not in the answer");
+      expect(printedOne).not.toContain("Agreed in the debate, not in the answer");
+    }
+    // Never beside the line of one no AI could check, nor over our team's own words.
+    expect(of({ oneCompany: true }, { end_game: { ...NO_DIGIT_OUTSIDE_PARTS, unchecked: true } })).not.toContain(LINE);
+    expect(of({ oneCompany: true }, { end_game: correctedGame(true) })).not.toContain(LINE);
+  });
+
   it("only its reasons corrected: the thing as it was written, the shorter reasons", () => {
     const pages = printed(modelOf({ end_game: reasonsCorrectedGame() }));
     expect(pages).toContain("Butter: 180 g");
