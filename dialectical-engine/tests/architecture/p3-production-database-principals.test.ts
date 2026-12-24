@@ -379,7 +379,7 @@ describe("P3-01 production database-principal manifest", () => {
           effectiveMemberships: [],
           ownsDatabases: ["debateai"],
           ownsSchemas: [
-            "audit_crypto_internal", "billing", "core", "dig_check", "erasure_dig_rule", "erasure_digs", "erasure_held_copy", "erasure_reconcile", "evidence", "held_copy", "identity",
+            "audit_crypto_internal", "billing", "core", "dig_check", "erasure_dig_rule", "erasure_digs", "erasure_held_copy", "erasure_publish_request", "erasure_reconcile", "evidence", "held_copy", "identity",
             "ledger", "legal", "memory", "obs", "observation", "register", "rls", "scorecard", "serve", "support", "support_chat"
           ]
         });

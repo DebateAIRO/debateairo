@@ -1091,7 +1091,7 @@
   "v4.publishRequest.busy": "Modelele de IA care o verifică sunt ocupate. Continuăm să încercăm singuri. Nu trebuie să faceți nimic.",
   "v4.publishRequest.lost": "Nu putem lua legătura cu site-ul acum. Acest rând se actualizează singur când revine conexiunea.",
   "v4.publishRequest.marked": "Verificarea noastră automată a marcat această dezbatere, așa că o persoană din echipa noastră trebuie să o citească înainte să poată deveni publică. Apăsați „Cereți aprobarea” dacă sunteți de acord.",
-  "v4.publishRequest.withTeam": "With our team",
+  "v4.publishRequest.withTeam": "La echipa noastră",
   "v4.publishRequest.withTeamLine": "O persoană din echipa noastră vă citește dezbaterea. Devine publică de la sine dacă este aprobată.",
   "v4.publishRequest.signedOut": "Nu mai sunteți autentificat, așa că nu s-a trimis nimic. Autentificați-vă și reveniți aici.",
   "v4.publishRequest.limit": "Ați apăsat „Faceți-o publică” de 10 ori într-o zi, iar aceasta este limita. Puteți apăsa din nou după {time}.",
