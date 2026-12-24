@@ -279,6 +279,7 @@
   "v4.wait.tryNow": "Încercați acum",
   "v4.wait.cancel": "Anulați",
   "v4.wait.cancelledKept": "Anulat. Întrebarea este păstrată la „Încă nepornite”.",
+  "v4.wait.cancelFailed": "Vă rugăm să verificați conexiunea și să încercați din nou.",
   "v4.digLive.step.FINDING_SOURCES": "Se caută surse",
   "v4.digLive.step.READING": "Se citește",
   "v4.digLive.step.ARGUING": "Se argumentează pro și contra",

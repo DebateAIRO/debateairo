@@ -90,7 +90,7 @@ describe("Cancel on the card of a waiting dig", () => {
     await mount();
     await press();
     expect(kind()).toBe("RUNNING");
-    expect(host.textContent).toContain(words["v4.makePublic.stopFailed"]);
+    expect(host.textContent).toContain(words["v4.wait.cancelFailed"]);
     expect(button()).toBeDefined();
   });
 });

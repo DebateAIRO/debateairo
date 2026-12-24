@@ -100,7 +100,7 @@ describe("a waiting debate's own page", () => {
     expect(cancel.presses).toEqual([runId]);
     await act(async () => let_go({ kind: "FAILED" }));
     await settle();
-    expect(page().querySelector("[data-wait-cancel] [role=status]")!.textContent).toBe(CATALOG["v4.makePublic.stopFailed"]);
+    expect(page().querySelector("[data-wait-cancel] [role=status]")!.textContent).toBe(CATALOG["v4.wait.cancelFailed"]);
     await click(cancelButtons()[0]!);
     expect(cancel.presses).toEqual([runId, runId]);
   });

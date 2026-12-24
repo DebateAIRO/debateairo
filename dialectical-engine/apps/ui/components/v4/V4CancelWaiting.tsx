@@ -43,7 +43,7 @@ export function V4CancelWaiting({ runId, onOutcome, catalog, press = cancelWaiti
         <button type="button" className={`btn out sm m4Btn${sending ? " off mp-sPress" : ""}`} aria-disabled={sending ? "true" : undefined}
           aria-busy={sending ? "true" : undefined} onClick={() => { if (!sending) void send(); }}>{t(catalog, "v4.wait.cancel")}</button>
       </div>
-      {failed ? <p className="err" role="status"><I.warn /><span>{t(catalog, "v4.makePublic.stopFailed")}</span></p> : null}
+      {failed ? <p className="err" role="status"><I.warn /><span>{t(catalog, "v4.wait.cancelFailed")}</span></p> : null}
     </div>
   );
 }
