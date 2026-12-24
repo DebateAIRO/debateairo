@@ -150,48 +150,48 @@ describe("the reply", () => {
 describe("the call", () => {
   it("answers the brief, each paid call reserved for the person and charged as the clarifying call is", async () => {
     const { port, packets, recorded, reserved } = gateway(reply(BRIEF));
-    expect(await port.read(OWNER, MATERIAL, null)).toEqual({ source: "AI", brief: BRIEF });
+    expect(await port.read(OWNER, MATERIAL, null, { tryRef: null })).toEqual({ source: "AI", brief: BRIEF });
     expect(packets).toHaveLength(1);
     expect(reserved).toHaveLength(1);
     expect(recorded).toMatchObject([{ spendId: reserved[0], ownerRef: OWNER, providerRef: ASK_CLARIFY_SPEND_REF, inputTokens: 1_000, outputTokens: 200, grant: null }]);
   });
   it("asks again once when the reply cannot be read, then gives up with NONE", async () => {
     const twice = gateway("nonsense", reply(BRIEF));
-    expect(await twice.port.read(OWNER, MATERIAL, null)).toEqual({ source: "AI", brief: BRIEF });
+    expect(await twice.port.read(OWNER, MATERIAL, null, { tryRef: null })).toEqual({ source: "AI", brief: BRIEF });
     expect(twice.packets).toHaveLength(2);
     const never = gateway("nonsense", "still nonsense");
-    expect(await never.port.read(OWNER, MATERIAL, null)).toEqual({ source: "NONE" });
+    expect(await never.port.read(OWNER, MATERIAL, null, { tryRef: null })).toEqual({ source: "NONE" });
     expect(never.reports).toEqual(["UNREADABLE"]);
   });
   it("each paid call of a dig box names its try, and says so once its charge is written; the reused brief is charged to nobody", async () => {
     const box = "b".repeat(64);
     const twice = gateway("nonsense", reply(BRIEF));
-    await twice.port.read(OWNER, MATERIAL, null, box);
+    await twice.port.read(OWNER, MATERIAL, null, { tryRef: box });
     expect(twice.recorded.map((entry) => entry.tryRef)).toEqual([box, box]);
     expect(twice.ended).toEqual(["b after 1", "b after 2"]);
-    await twice.port.read(OWNER, MATERIAL, null, "c".repeat(64));
+    await twice.port.read(OWNER, MATERIAL, null, { tryRef: "c".repeat(64) });
     expect(twice.recorded).toHaveLength(2);
     const plain = gateway(reply(BRIEF));
-    await plain.port.read(OWNER, MATERIAL, null);
-    expect(Object.hasOwn(plain.recorded[0]!, "tryRef")).toBe(false);
+    await plain.port.read(OWNER, MATERIAL, null, { tryRef: null });
+    expect(plain.recorded[0]!.tryRef).toBeNull();
     expect(plain.ended).toEqual([]);
   });
   it("a failed call is NONE, never an error", async () => {
     const { port, reports } = gateway(new Error("down"));
-    expect(await port.read(OWNER, MATERIAL, null)).toEqual({ source: "NONE" });
+    expect(await port.read(OWNER, MATERIAL, null, { tryRef: null })).toEqual({ source: "NONE" });
     expect(reports).toEqual(["TRANSPORT"]);
   });
   it("the same person's same point within minutes is the same brief, with no second call; another person's is their own", async () => {
     const { port, packets } = gateway(reply(BRIEF), reply({ ...BRIEF, goal_question: "Another question for someone else?" }));
-    await port.read(OWNER, MATERIAL, null);
-    expect(await port.read(OWNER, MATERIAL, null)).toEqual({ source: "AI", brief: BRIEF });
+    await port.read(OWNER, MATERIAL, null, { tryRef: null });
+    expect(await port.read(OWNER, MATERIAL, null, { tryRef: null })).toEqual({ source: "AI", brief: BRIEF });
     expect(packets).toHaveLength(1);
-    expect((await port.read("22222222-2222-4222-8222-222222222222", MATERIAL, null) as { brief: { goal_question: string } }).brief.goal_question)
+    expect((await port.read("22222222-2222-4222-8222-222222222222", MATERIAL, null, { tryRef: null }) as { brief: { goal_question: string } }).brief.goal_question)
       .toBe("Another question for someone else?");
   });
   it("past the person's hourly limit: NONE, and nothing is sent", async () => {
     const { port, packets, reports } = gateway(...Array.from({ length: 6 }, () => reply(BRIEF)));
-    for (let at = 0; at < 4; at += 1) await port.read(OWNER, { ...MATERIAL, question: `${MATERIAL.question} ${String(at)}` }, null);
+    for (let at = 0; at < 4; at += 1) await port.read(OWNER, { ...MATERIAL, question: `${MATERIAL.question} ${String(at)}` }, null, { tryRef: null });
     expect(packets).toHaveLength(3);
     expect(reports).toEqual(["RATE_LIMITED"]);
   });
@@ -199,12 +199,12 @@ describe("the call", () => {
     const packets: PromptPacket[] = [];
     const port = createDigBrief({ limits: LIMITS, transportFor: () => async ({ packet }) => { packets.push(packet); return reply(BRIEF); },
       reserve: async () => { throw new Error("REQUEST_OWNER_MISMATCH"); }, record: async () => undefined, clock: () => new Date(), report: () => undefined });
-    expect(await port.read(OWNER, MATERIAL, null)).toEqual({ source: "NONE" });
+    expect(await port.read(OWNER, MATERIAL, null, { tryRef: null })).toEqual({ source: "NONE" });
     expect(packets).toEqual([]);
   });
   it("a deployment with no paid AI answers NONE", async () => {
     const port = createDigBrief({ limits: LIMITS, transportFor: null, reserve: async () => undefined, record: async () => undefined, clock: () => new Date(), report: () => undefined });
-    expect(await port.read(OWNER, MATERIAL, null)).toEqual({ source: "NONE" });
+    expect(await port.read(OWNER, MATERIAL, null, { tryRef: null })).toEqual({ source: "NONE" });
   });
 });
 
@@ -342,7 +342,7 @@ describe("POST /v1/asks/dig-brief", () => {
     const sessions = { ...testSessionApplication([IDENTITY]), readSensitiveDataConsent: async () => options.consent ?? "given" };
     const debate = publicReadsDebate();
     const api = buildApi({ application, sessions, allowedOrigin: TEST_APP_ORIGIN,
-      digBrief: { read: async (_ownerRef: string, material: DigBriefMaterial, _funding: unknown, tryRef?: string) => { seen.push(material); tries.push(tryRef); return { source: "AI" as const, brief: options.brief ?? BRIEF }; } },
+      digBrief: { read: async (_ownerRef: string, material: DigBriefMaterial, _funding: unknown, { tryRef }: Readonly<{ tryRef: string | null }>) => { seen.push(material); tries.push(tryRef); return { source: "AI" as const, brief: options.brief ?? BRIEF }; } },
       publicTree: {
         readPublicDebate: async () => debate,
         tree: {
@@ -433,7 +433,7 @@ describe("POST /v1/asks/dig-brief", () => {
       expect((await post(api, of)).statusCode).toBe(200);
     }
     const made = startTryRefOfId(key, { ownerScope: `owner:${IDENTITY.authenticated.ownerRef}`, id: box });
-    expect(tries).toEqual([made, made, undefined]);
+    expect(tries).toEqual([made, made, null]);
     expect((await post(api, { parent_run_id: PARENT, place: "w", before_start_id: "w" })).statusCode).toBe(400);
     await api.close();
   });

@@ -52,7 +52,7 @@ describe("every small call before Start says which question it was made for", ()
   it("a page of the release before: served as ever, the clarifying questions with no try, the lists with one of their own", async () => {
     const w = await open();
     expect((await w.post("/v1/asks/clarify", { question_line: LINE })).status).toBe(200);
-    expect(w.entries.map((entry) => entry.tryRef)).toEqual([undefined]);
+    expect(w.entries.map((entry) => entry.tryRef)).toEqual([null]);
     await (await w.post("/v1/asks/paths/lists", lists())).text();
     const made = new Set(w.entries.slice(1).map((entry) => entry.tryRef));
     expect(made.size).toBe(1);

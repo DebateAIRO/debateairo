@@ -155,8 +155,8 @@ describe("the API by what is on the sealed list", () => {
   it("with version 1 alone on the list: asks with version 1, and a request with `earlier` frames the same material as one without it, byte for byte", async () => {
     const without = gateway([JSON.stringify(V2_REPLY)], [ASK_CLARIFY_PROMPT_CONTRACT]);
     const withEarlier = gateway([JSON.stringify(V2_REPLY)], [ASK_CLARIFY_PROMPT_CONTRACT]);
-    const plainAnswer = await without.port.read(OWNER, QUESTION, null);
-    const earlierAnswer = await withEarlier.port.read(OWNER, QUESTION, null, EARLIER);
+    const plainAnswer = await without.port.read(OWNER, QUESTION, null, { tryRef: null });
+    const earlierAnswer = await withEarlier.port.read(OWNER, QUESTION, null, { tryRef: null }, EARLIER);
     expect(readPromptFrame(withEarlier.packets[0]!).contractId).toBe(ASK_CLARIFY_CONTRACT_ID);
     expect(fieldsOf(withEarlier.packets[0]!)).toEqual(fieldsOf(without.packets[0]!));
     expect(fieldsOf(withEarlier.packets[0]!)).toEqual([{ name: "question", content: QUESTION }]);
@@ -173,7 +173,7 @@ describe("the API by what is on the sealed list", () => {
 
   it("with version 2 in a test double of the sealed list: asks with it, `earlier` is the material's second field, and its members are read", async () => {
     const { port, packets } = gateway([JSON.stringify(V2_REPLY)], [ASK_CLARIFY_PROMPT_CONTRACT, ASK_CLARIFY_V2_DRAFT_CONTRACT]);
-    const answer = await port.read(OWNER, QUESTION, null, EARLIER);
+    const answer = await port.read(OWNER, QUESTION, null, { tryRef: null }, EARLIER);
     expect(readPromptFrame(packets[0]!).contractId).toBe(ASK_CLARIFY_V2_CONTRACT_ID);
     const fields = fieldsOf(packets[0]!);
     expect(fields.map((field) => field.name)).toEqual(["question", "earlier"]);
@@ -182,13 +182,13 @@ describe("the API by what is on the sealed list", () => {
     expect(AskClarifyResponseSchema.safeParse(answer).success).toBe(true);
     // No earlier reading: the question alone.
     const first = gateway([JSON.stringify(V2_REPLY)], [ASK_CLARIFY_PROMPT_CONTRACT, ASK_CLARIFY_V2_DRAFT_CONTRACT]);
-    await first.port.read(OWNER, QUESTION, null);
+    await first.port.read(OWNER, QUESTION, null, { tryRef: null });
     expect(fieldsOf(first.packets[0]!).map((field) => field.name)).toEqual(["question"]);
   });
 
   it("as shipped (version 4 sealed, no list stood in): `earlier` is framed and version 2's members are read, under version 4", async () => {
     const { port, packets } = gateway([JSON.stringify(V2_REPLY)]);
-    const answer = await port.read(OWNER, QUESTION, null, EARLIER);
+    const answer = await port.read(OWNER, QUESTION, null, { tryRef: null }, EARLIER);
     expect(readPromptFrame(packets[0]!).contractId).toBe("ask.clarify.v4");
     const fields = fieldsOf(packets[0]!);
     expect(fields.map((field) => field.name)).toEqual(["question", "earlier"]);
@@ -239,7 +239,7 @@ describe("POST /v1/asks/clarify with `earlier` (read-f1)", () => {
     const { api, seen } = apiOver();
     expect((await post(api, { question_line: QUESTION, earlier: EARLIER })).statusCode).toBe(200);
     expect((await post(api, { question_line: QUESTION })).statusCode).toBe(200);
-    expect(seen).toEqual([[IDENTITY.authenticated.ownerRef, QUESTION, null, EARLIER, undefined], [IDENTITY.authenticated.ownerRef, QUESTION, null, null, undefined]]);
+    expect(seen).toEqual([[IDENTITY.authenticated.ownerRef, QUESTION, null, { tryRef: null }, EARLIER], [IDENTITY.authenticated.ownerRef, QUESTION, null, { tryRef: null }, null]]);
     await api.close();
   });
 

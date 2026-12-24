@@ -89,7 +89,7 @@ async function account(): Promise<Account> {
 /** The person's own request, on the API's billing login. */
 const asking = (person: Account): Pool => asRequestOf(requests, person.token);
 const entry = (ownerRef: string, chargeMicros: number, grant: Grant | null = null) => ({ spendId: randomUUID(), ownerRef, grant, providerRef: ASK_CLARIFY_SPEND_REF,
-  chargedOn: today(), chargeMicros, inputTokens: 700, outputTokens: 90 });
+  chargedOn: today(), chargeMicros, inputTokens: 700, outputTokens: 90, tryRef: null });
 const total = async (pool: Pool, sql: string, values: readonly unknown[]): Promise<number> => Number((await pool.query<{ total: string }>(sql, [...values])).rows[0]!.total);
 /** One paid call as the API makes it (0171, F5): reserved on the person's own request, then recorded on the system login (main.ts's site X32). */
 async function paid(person: Account, made: ReturnType<typeof entry>): Promise<void> {

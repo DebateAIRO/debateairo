@@ -228,8 +228,8 @@ describe("0277 changes nothing the release before reads", () => {
   it("with no call of the new writer and no link of the new kind, the new readers answer what the older ones answer, but for a dig that is stopped and can still continue", async () => {
     const plain = async (runId: string | null, menu = false): Promise<void> => {
       const tryRef = newTry();
-      await recordAskClarifyCharge(system, { spendId: randomUUID(), ownerRef: owner.ownerRef, grant: null, providerRef: ASK_CLARIFY_SPEND_REF, chargedOn: today(), chargeMicros: 11, inputTokens: 1, outputTokens: 1 });
-      await recordAskClarifyCharge(system, { spendId: randomUUID(), ownerRef: owner.ownerRef, grant, providerRef: ASK_CLARIFY_SPEND_REF, chargedOn: today(), chargeMicros: 110, inputTokens: 1, outputTokens: 1 });
+      await recordAskClarifyCharge(system, { spendId: randomUUID(), ownerRef: owner.ownerRef, grant: null, providerRef: ASK_CLARIFY_SPEND_REF, chargedOn: today(), chargeMicros: 11, inputTokens: 1, outputTokens: 1, tryRef: null });
+      await recordAskClarifyCharge(system, { spendId: randomUUID(), ownerRef: owner.ownerRef, grant, providerRef: ASK_CLARIFY_SPEND_REF, chargedOn: today(), chargeMicros: 110, inputTokens: 1, outputTokens: 1, tryRef: null });
       await listed(tryRef, 77);
       await listed(tryRef, 770, true);
       if (runId === null) return;

@@ -203,9 +203,10 @@ export type AskClarifyChargeEntry = LanguageCheckSpendEntry & Readonly<{
   grant: Readonly<{ grantId: string; grantEventId: string }> | null;
   /**
    * The question or the dig box the call was made for: a keyed hash of its random id (64 lower-case hex characters), never of the person's
-   * words. Absent (a page from before): the call counts, and no debate can give it back.
+   * words. Null (a page from before, which names none): the call counts, and no debate can give it back. Required, so that a new call before
+   * Start cannot leave it out unseen.
    */
-  tryRef?: string;
+  tryRef: string | null;
 }>;
 
 /**
@@ -264,7 +265,7 @@ export async function deleteAskClarifyReservationsDue(pool: Pick<Pool, "query">,
 export async function recordAskClarifyCharge(pool: Pick<Pool, "query">, entry: AskClarifyChargeEntry): Promise<void> {
   const values = [entry.spendId, entry.ownerRef, entry.grant?.grantId ?? null, entry.grant?.grantEventId ?? null, entry.providerRef, entry.chargedOn,
     entry.chargeMicros, entry.inputTokens, entry.outputTokens];
-  if (entry.tryRef !== undefined) {
+  if (entry.tryRef !== null) {
     await pool.query("SELECT identity.record_ask_clarify_try_charge($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::text,$6::date,$7::bigint,$8::bigint,$9::bigint,$10::text)",
       [...values, entry.tryRef]);
     return;
@@ -324,7 +325,7 @@ export async function preStartChargeWriterPresent(pool: Pick<Pool, "query">): Pr
 export async function recordPreStartCharge(pool: Pick<Pool, "query">, entry: PreStartChargeEntry): Promise<void> {
   const values = [entry.spendId, entry.ownerRef, entry.grant?.grantId ?? null, entry.grant?.grantEventId ?? null, entry.kind, entry.providerRef,
     entry.chargedOn, entry.chargeMicros, entry.inputTokens, entry.outputTokens];
-  if (entry.tryRef !== undefined) {
+  if (entry.tryRef !== null) {
     await pool.query("SELECT identity.record_pre_start_try_charge($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::text,$6::text,$7::date,$8::bigint,$9::bigint,$10::bigint,$11::text)",
       [...values, entry.tryRef]);
     return;

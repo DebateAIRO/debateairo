@@ -1495,7 +1495,7 @@ describe("F5: the site's day of spend is the system's to write: the writers of a
         chargedOn: utcDay(0), chargeMicros: 1, inputTokens: 1, outputTokens: 1 });
       const denied = (name: string) => ({ code: "42501", message: `permission denied for ${name}` });
       const [language, question, clarify] = [entry("language-check:anthropic:claude-haiku-5-5"), entry("question-check:anthropic:claude-haiku-5-5"),
-        { ...entry("ask-clarify:anthropic:claude-haiku-5-5"), ownerRef: ben.ownerRef, grant: null }];
+        { ...entry("ask-clarify:anthropic:claude-haiku-5-5"), ownerRef: ben.ownerRef, grant: null, tryRef: null }];
       const synthesisId = randomUUID();
       await inAccountRequest(ben.token, async () => {
         await recordLanguageCheckSpend(crossAccountPool(request, "X30"), language);
@@ -1617,7 +1617,7 @@ describe("F5: the site's day of spend is the system's to write: the writers of a
         ...refused.map(() => ({ ledger: 0, person: null }))]);
       // The X32 flow as main.ts wires it: reserved in dee's request on the request login, recorded through the site after the call.
       const reserved = { spendId: randomUUID(), providerRef: "ask-clarify:anthropic:claude-haiku-5-5", chargedOn: utcDay(0), chargeMicros: 17, inputTokens: 1,
-        outputTokens: 1, ownerRef: dee.ownerRef, grant: null };
+        outputTokens: 1, ownerRef: dee.ownerRef, grant: null, tryRef: null };
       await inAccountRequest(dee.token, async () => {
         await reserveAskClarifyCharge(request, reserved);
         await recordAskClarifyCharge(crossAccountPool(request, "X32"), reserved);
