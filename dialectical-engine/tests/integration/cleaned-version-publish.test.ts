@@ -254,7 +254,8 @@ describe("the refused text pressed again", () => {
     await on.pass();
     await on.prepare();
     expect([on.sent.length - before, await refOf(run.runId)]).toEqual([0, null]);
-    expect(["OFFERED", "ACCEPTED"]).toContain((await on.read()).state);
+    // Both are shown with the button for it; a version kept private before is offered anew.
+    expect((await on.read()).state).toBe(said === "KEEP_IT_PRIVATE" ? "OFFERED" : "ACCEPTED");
     // The version itself still goes public by a press for it.
     await on.say("PUBLISH_THIS_VERSION");
     expect(await on.press("SHOWN")).toBe(202);
