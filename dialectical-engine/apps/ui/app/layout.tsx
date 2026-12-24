@@ -97,7 +97,7 @@ async function requestSession(): Promise<"IN" | "OUT"> {
  * catalogue (its own "dock" group, the state words, the path steps and the few lines it shares with the debate's page), so the
  * layout does not send the whole catalogue to every page. Only for a signed-in page: the bar is a person's own debate.
  */
-const DOCK_KEYS = /^v4\.(?:dock\.|state\.|paths\.step\.|paths\.writingAnswer$|paths\.carryOn\.ANSWER$|wait\.longer$|ready\.answer$)/u;
+const DOCK_KEYS = /^v4\.(?:dock\.|state\.|paths\.step\.|paths\.(?:writingAnswer|writingEndGame|checkingEndGame)$|paths\.carryOn\.ANSWER$|wait\.longer$|ready\.answer$)/u;
 async function runDockWords(locale: LocaleCode): Promise<Readonly<Record<string, string>>> {
   const v4 = await loadNamespace(locale, "v4");
   return Object.freeze(Object.fromEntries(Object.entries(v4).filter(([key]) => DOCK_KEYS.test(key))));

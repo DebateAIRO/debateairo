@@ -147,7 +147,7 @@ export async function loadV4(
 }
 
 /** The run's question language as a usable tag: "und" (detection not confident) and a missing tag are unknown. */
-function argumentLanguage(run: RunProjection): string | null {
+export function argumentLanguage(run: RunProjection): string | null {
   const tag = run.argument_language?.tag ?? null;
   return tag === null || tag === "und" ? null : tag;
 }

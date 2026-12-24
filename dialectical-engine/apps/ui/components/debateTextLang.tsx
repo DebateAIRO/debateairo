@@ -13,6 +13,11 @@ const DebateTextLocale = createContext<string | undefined>(undefined);
 
 export const DebateTextLocaleProvider = DebateTextLocale.Provider;
 
+/** The language marks for a debate's own text whose language the page knows; none when it does not. */
+export function textLangOf(lang: string | undefined): Readonly<{ lang?: string; dir?: "auto" }> {
+  return lang === undefined ? {} : { lang, dir: "auto" };
+}
+
 /** Spread onto an element that holds the debate's own text. Empty outside a debate page. */
 export function useDebateTextLang(): { lang?: string; dir?: "ltr" | "rtl" } {
   const locale = useContext(DebateTextLocale);

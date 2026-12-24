@@ -100,6 +100,12 @@ export type PathOutcomesJob = Readonly<{
    */
   backupWroteEarlier?: string;
   /**
+   * Intent first, part 2, Task 4 (spec 2026-12-21 §7 wording H): a result debate, one where the person asked to be given a thing. Every
+   * path's answer so far is asked with the result contracts (packages/story path-outcome-result.ts) and also says what the path settles
+   * for the result, stored as the outcome's `settled`, line breaks kept. Absent or false: today's contracts and today's stored shape.
+   */
+  result?: boolean;
+  /**
    * A one-company debate (its receipt's member): a path's word that would be "Sure" or "Sure, for the case named" is withheld when it is
    * sealed, so the path has no word (`oneCompanyTrustWord`). Absent: code's word as it is.
    */
@@ -134,6 +140,8 @@ export type PathOutcomeMaterialInput = Readonly<{
   path: PathOutcomesPath;
   readingLevel: ReadingLevel | null;
   language: Readonly<{ name: string; tag: string }>;
+  /** A result debate's material (`PathOutcomesJob.result`): the same fields, the result contracts. Absent or false: today's. */
+  result?: boolean;
 }>;
 
 export type PathOutcomeMaterial = Readonly<{
@@ -184,6 +192,8 @@ function assertPath(path: PathOutcomesPath): ReadonlyMap<string, string> {
 
 const EMPTY_CANDIDATE: PathOutcomeDraft = Object.freeze({ line: "-", summary: "-", fate: "SET_ASIDE", what_changed: [{ text: "-", rests_on: [] }],
   view: null });
+/** A result debate's empty candidate: today's with what the path settles. */
+const EMPTY_RESULT_CANDIDATE: PathOutcomeDraft = Object.freeze({ ...EMPTY_CANDIDATE, settled: "-" });
 
 function atStep(input: PathOutcomeMaterialInput, refs: ReadonlyMap<string, string>, step: number,
   contracts: PathOutcomeMaterial["contracts"], lock: QuestionLanguage | null): PathOutcomeMaterial {
@@ -219,7 +229,8 @@ function atStep(input: PathOutcomeMaterialInput, refs: ReadonlyMap<string, strin
   const checkerOf = (candidate: PathOutcomeDraft) => closing([...shared, field("answer_so_far", JSON.stringify(candidate))]);
   const bodyBytes = Math.max(
     pathRewriteBodyBytes(buildFramedPrompt({ contract: contracts.writer, material: fields }).packet),
-    pathRewriteBodyBytes(buildFramedPrompt({ contract: contracts.checker, material: checkerOf(EMPTY_CANDIDATE) }).packet));
+    pathRewriteBodyBytes(buildFramedPrompt({ contract: contracts.checker,
+      material: checkerOf(input.result === true ? EMPTY_RESULT_CANDIDATE : EMPTY_CANDIDATE) }).packet));
   return Object.freeze({
     fields,
     checkerOf,
@@ -228,7 +239,9 @@ function atStep(input: PathOutcomeMaterialInput, refs: ReadonlyMap<string, strin
     // Task 49 review: the pages' refs, and the ref-shaped words the material's own texts use, for code's check that no text a reader
     // meets names a ref (as the dig rewrite's).
     index: Object.freeze({ refs: new Set(points.map((point) => point.ref)), hasOwnWords: path.ownWords.length > 0,
-      sourceRefs: new Set(sources.map((source) => source.ref)), ordinaryRefWords: pathOutcomeOrdinaryRefWordsOf(shared.map((entry) => entry.content)) }),
+      sourceRefs: new Set(sources.map((source) => source.ref)), ordinaryRefWords: pathOutcomeOrdinaryRefWordsOf(shared.map((entry) => entry.content)),
+      // A result debate's reply must say what the path settles, and its checker may name that part.
+      ...(input.result === true ? { result: true } : {}) }),
     pointsKept: kept.length,
     ladderStep: step,
     bodyBytes,
@@ -244,7 +257,7 @@ function atStep(input: PathOutcomeMaterialInput, refs: ReadonlyMap<string, strin
 export function pathOutcomeMaterial(input: PathOutcomeMaterialInput, options: Readonly<{ fromStep?: number }> = {}): PathOutcomeMaterial {
   const refs = assertPath(input.path);
   const lock = pathOutcomeLockOf(input.language);
-  const contracts = pathOutcomeContractsFor(input.readingLevel, lock, input.language.name);
+  const contracts = pathOutcomeContractsFor(input.readingLevel, lock, input.language.name, input.result === true);
   const asked = options.fromStep;
   const first = asked !== undefined && Number.isSafeInteger(asked) ? Math.min(Math.max(asked, 1), PATH_OUTCOME_LADDER.length) : 1;
   let built = atStep(input, refs, first, contracts, lock);
@@ -281,7 +294,10 @@ function outcomeOf(state: "READY" | "READY_WITH_RESERVATION", draft: PathOutcome
     what_changed: draft.what_changed.map((sentence) => sentence.text),
     view: draft.view === null ? null : { ...draft.view, own_words: [...path.ownWords] },
     trust,
-    rests_on: restsOn
+    rests_on: restsOn,
+    // A result debate's draft only (outside one today's strict reply refuses a settled member, packages/story path-outcome.ts): as
+    // written, line breaks kept.
+    ...(draft.settled === undefined ? {} : { settled: draft.settled })
   });
 }
 
@@ -290,8 +306,8 @@ async function writtenOutcome(job: PathOutcomesJob, path: PathOutcomesPath, log:
     log("PATH_OUTCOME_NO_ROOT", {});
     return FAILED;
   }
-  const material = await fitPathOutcomeToTokenLine({ question: job.question, path, readingLevel: job.readingLevel, language: job.language },
-    job.tokenCount, log);
+  const material = await fitPathOutcomeToTokenLine({ question: job.question, path, readingLevel: job.readingLevel, language: job.language,
+    result: job.result === true }, job.tokenCount, log);
   if (!material.fits) {
     log("PATH_OUTCOME_MATERIAL_TOO_LARGE", { bodyBytes: material.bodyBytes });
     return FAILED;
@@ -370,14 +386,18 @@ export async function runPathOutcomes(job: PathOutcomesJob): Promise<ReadonlyMap
  * never writes that path. Over the paths' gateway and store: the first such stop a call meets is kept (`stopped`), every later write
  * is refused with it (so `runPathOutcomeFor` rejects with it, the chain rethrows it and stores nothing), and `throwIfStopped` throws
  * it, for the main answer, whose loop ends FAILED the same way: the stop leaves as it came, as at every other step of the runner.
+ * The end game goes through the same store when it has one: read as it is, written only while no stop was kept (an answer written by a
+ * copy that has lost the run is never stored).
  */
-export function pathCopyStops(gateway: ProviderGateway, store: PathOutcomesJob["store"], endsCopy: (error: unknown) => boolean): Readonly<{
+export type PathCopyStore = PathOutcomesJob["store"] & Partial<Pick<PathResultsStore, "readEndGame" | "readNotebook" | "recordEndGame">>;
+export function pathCopyStops<S extends PathCopyStore>(gateway: ProviderGateway, store: S, endsCopy: (error: unknown) => boolean): Readonly<{
   gateway: ProviderGateway;
-  store: PathOutcomesJob["store"];
+  store: S;
   stopped: () => Readonly<{ error: unknown }> | null;
   throwIfStopped: () => void;
 }> {
   let stop: Readonly<{ error: unknown }> | null = null;
+  const { readEndGame, readNotebook, recordEndGame } = store;
   return Object.freeze({
     gateway: Object.freeze({
       call: async (request: ProviderCallRequest): Promise<ProviderCallResult> => {
@@ -393,8 +413,14 @@ export function pathCopyStops(gateway: ProviderGateway, store: PathOutcomesJob["
     store: Object.freeze({
       readPathOutcomes: (runId: string) => store.readPathOutcomes(runId),
       recordPathOutcome: (input: Parameters<PathOutcomesJob["store"]["recordPathOutcome"]>[0]) =>
-        stop === null ? store.recordPathOutcome(input) : Promise.reject(stop.error)
-    }),
+        stop === null ? store.recordPathOutcome(input) : Promise.reject(stop.error),
+      ...(readEndGame === undefined ? {} : { readEndGame: (...asked: Parameters<PathResultsStore["readEndGame"]>) => readEndGame.apply(store, asked) }),
+      ...(readNotebook === undefined ? {} : { readNotebook: (...asked: Parameters<PathResultsStore["readNotebook"]>) => readNotebook.apply(store, asked) }),
+      ...(recordEndGame === undefined ? {} : {
+        recordEndGame: (input: Parameters<PathResultsStore["recordEndGame"]>[0]) =>
+          stop === null ? recordEndGame.call(store, input) : Promise.reject(stop.error)
+      })
+    }) as PathCopyStore as S,
     stopped: () => stop,
     throwIfStopped: () => {
       if (stop !== null) throw stop.error;

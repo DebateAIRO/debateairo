@@ -24,6 +24,7 @@ const server = vi.hoisted(() => ({
   consentReads: 0,
   clarifyAnswer: (_line: string, _signal?: AbortSignal): Promise<unknown> => Promise.resolve({ source: "NONE" }),
   asked: [] as string[],
+  checks: [] as Array<Record<string, unknown>>,
   lists: [] as Array<Record<string, unknown>>,
   createDebate: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ id: "11111111-1111-4111-8111-111111111111" }))
 }));
@@ -59,6 +60,11 @@ vi.mock("@/lib/api", () => ({
       server.asked.push(input.question_line);
       return server.clarifyAnswer(input.question_line, signal);
     },
+    // Intent first (Task 7): Next posts the question check; the lists wait for "Show me the paths".
+    startPathCheck: (input: Record<string, unknown>, _onEvent: unknown, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
+      server.checks.push(input);
+      signal.addEventListener("abort", () => reject(new DOMException("The operation was aborted.", "AbortError")));
+    }),
     startPathLists: (input: Record<string, unknown>, _onEvent: unknown, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
       server.lists.push(input);
       signal.addEventListener("abort", () => reject(new DOMException("The operation was aborted.", "AbortError")));
@@ -112,6 +118,7 @@ beforeEach(() => {
   server.consentReads = 0;
   server.clarifyAnswer = () => Promise.resolve(AI);
   server.asked = [];
+  server.checks = [];
   server.lists = [];
   server.createDebate.mockReset();
   server.createDebate.mockImplementation(async () => ({ id: "11111111-1111-4111-8111-111111111111" }));

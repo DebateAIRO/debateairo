@@ -20,7 +20,9 @@ export type LaterGateKind = "STORY_CHARTS" | "SUGGESTIONS" | "PATH_REWRITE_WRITE
   // V4 start step (Task 52): the path steps after Start: the gap round, each path's answer so far and its check, and story v5 and its check.
   | "PATH_GAP" | "PATH_OUTCOME_WRITER" | "PATH_OUTCOME_CHECKER" | "STORY_PATHS" | "STORY_PATHS_CHECK"
   // The report PDF's graphics (design 2026-12-17).
-  | "REPORT_GRAPHIC";
+  | "REPORT_GRAPHIC"
+  // The end game, stage 1: its writer, its check, an attack on it and its repair.
+  | "END_GAME_WRITE" | "END_GAME_CHECK" | "END_GAME_ATTACK" | "END_GAME_REPAIR";
 
 /** Every version is a row of its own: a new version may ask for a new form, so it is new to the stand-in until someone looks. */
 export const LATER_CONTRACT_KINDS: Readonly<Record<string, LaterGateKind>> = Object.freeze({
@@ -80,6 +82,8 @@ export const LATER_CONTRACT_KINDS: Readonly<Record<string, LaterGateKind>> = Obj
   "ask.clarify.v3": "ASK_CLARIFY",
   // Version 4 (a draft): version 3's form, with the form of address in its words, so the same default answers it.
   "ask.clarify.v4": "ASK_CLARIFY",
+  // Version 5 (intent first): version 4's words and the outcome question; its reply carries the outcome question too (see below).
+  "ask.clarify.v5": "ASK_CLARIFY",
   // The dig brief: the small call before a dig starts (apps/api/src/dig-brief.ts reads its reply). Version 2's reply is version 1's with
   // one optional line more, so the same default answers it.
   "dig.brief.v1": "DIG_BRIEF",
@@ -87,7 +91,19 @@ export const LATER_CONTRACT_KINDS: Readonly<Record<string, LaterGateKind>> = Obj
   // The writers whose form says the rules code holds their reply to: their replies have the forms of the versions they replace, so the
   // same defaults answer them (a dig's own rewrite v5 has v4's form, the climb's writer v3's).
   "path.outcome.v2": "PATH_OUTCOME_WRITER", "path-rewrite.writer.v5": "PATH_REWRITE_WRITER", "path-rewrite.climb-writer.v1": "PATH_REWRITE_WRITER",
-  "report.graphic.v1": "REPORT_GRAPHIC"
+  "report.graphic.v1": "REPORT_GRAPHIC",
+  // Intent first, part 2: a result debate's list writers, dig planner for a path and page readers ask today's forms, so today's defaults
+  // answer them; its answer so far also says what the path settles (the writer's reply carries settled), and its check is today's.
+  "start.list.result.v1": "START_LIST",
+  "web.plan-dig.result.v1": "WEB_DIG_PLAN", "web.read-all.result.v1": "WEB_READ_ALL", "web.read-top.result.v1": "WEB_READ_TOP",
+  "path.outcome.result.v1": "PATH_OUTCOME_WRITER", "path.outcome-check.result.v1": "PATH_OUTCOME_CHECKER",
+  // The end game, stage 1: the writing's four calls, each its own kind (after a dig the writer and the repair also say what moved, which
+  // the kind's default reads from the contract id); the story, the report's answers and its check keep today's forms.
+  "end-game.write.v1": "END_GAME_WRITE", "end-game.write.after-dig.v1": "END_GAME_WRITE", "end-game.check.v1": "END_GAME_CHECK",
+  "end-game.attack.v1": "END_GAME_ATTACK", "end-game.repair.v1": "END_GAME_REPAIR", "end-game.repair.after-dig.v1": "END_GAME_REPAIR",
+  "story.paths.end-game.v1": "STORY_PATHS",
+  "report.answer.end-game.v1": "REPORT_ANSWER", "report.answer.follow-ups.end-game.v1": "REPORT_ANSWER", "report.answer.later.end-game.v1": "REPORT_ANSWER",
+  "report.answer.later.follow-ups.end-game.v1": "REPORT_ANSWER", "report.answer-check.end-game.v1": "REPORT_ANSWER_CHECK"
 });
 
 const LATER_PROSE = Object.freeze({
@@ -102,6 +118,11 @@ const LATER_PROSE = Object.freeze({
     change: "A stronger, sourced objection would change the answer.",
     clarifyPurpose: "What do you want the answer for?",
     clarifyAnswers: ["To decide something", "To understand it better"],
+    // Intent first: the clarifying call's version 5 also asks what the answer should give the person.
+    clarifyOutcome: "What should the answer give you?",
+    clarifyOutcomeAnswers: ["A complete plan", "A judgement with its reasons"],
+    clarifyOutcomeSentences: ["What I want to get is: a complete plan.", "What I want to get is: a judgement with its reasons."],
+    clarifyOutcomeBriefs: ["The plan names every step, in order.", null],
     noSearch: "This answer rests on reasoning that needs no outside source.",
     adds: "It adds a figure.",
     note: "The page reports one figure.",
@@ -112,6 +133,8 @@ const LATER_PROSE = Object.freeze({
     outcomeSummary: "The arguing on this path supported its answer.",
     outcomeChanged: "The arguing added a reason for this path.",
     outcomeView: "The person's words were weighed against the points argued on this path.",
+    // Intent first, part 2: what a result debate's path settles, one item to a line.
+    outcomeSettled: "The second pier: built for the rush hour.\nThe winter timetable: kept as it is.",
     storyHeadline: "The paths were argued, and the answer held up.",
     storySummary: "You asked a question; each path was argued on its own, and the answer weighs them all.",
     storyConfidence: "Fairly sure, until a sourced objection turns up.",
@@ -131,6 +154,10 @@ const LATER_PROSE = Object.freeze({
     change: "O obiecție mai puternică și cu sursă ar schimba răspunsul.",
     clarifyPurpose: "Pentru ce doriți răspunsul?",
     clarifyAnswers: ["Ca să iau o decizie", "Ca să înțeleg mai bine"],
+    clarifyOutcome: "Ce ar trebui să-ți dea răspunsul?",
+    clarifyOutcomeAnswers: ["Un plan complet", "O judecată cu motivele ei"],
+    clarifyOutcomeSentences: ["Ce vreau să primesc este: un plan complet.", "Ce vreau să primesc este: o judecată cu motivele ei."],
+    clarifyOutcomeBriefs: ["Planul numește fiecare pas, în ordine.", null],
     noSearch: "Acest răspuns se sprijină pe un raționament care nu cere o sursă din afară.",
     adds: "Adaugă o cifră.",
     note: "Pagina prezintă o cifră.",
@@ -141,6 +168,7 @@ const LATER_PROSE = Object.freeze({
     outcomeSummary: "Argumentele de pe această cale i-au susținut răspunsul.",
     outcomeChanged: "Argumentele au adăugat un motiv pentru această cale.",
     outcomeView: "Cuvintele persoanei au fost cântărite față de argumentele de pe această cale.",
+    outcomeSettled: "Al doilea debarcader: construit pentru orele de vârf.\nOrarul de iarnă: păstrat așa cum este.",
     storyHeadline: "Căile au fost argumentate, iar răspunsul a rezistat.",
     storySummary: "Ați pus o întrebare; fiecare cale a fost argumentată separat, iar răspunsul le cântărește pe toate.",
     storyConfidence: "Destul de sigur, până când apare o obiecție cu sursă.",
@@ -196,7 +224,10 @@ export function laterStepContent(kind: LaterGateKind, chat: string, language: St
     case "DIG_CHECK": return JSON.stringify({ call: /[0-9a-f]{32}/u.exec(readPromptFrame(wirePacket(chat) as unknown as PromptPacket).fence)?.[0] ?? "",
       verdict: "ALLOWED", reason: null, problem_texts: [], proposal: null, possibly_illegal: false });
     case "PUBLIC_REPORT_CHECK": return JSON.stringify({ verdict: "NOT_FOUND", reason: null, quote: null });
-    case "ASK_CLARIFY": return JSON.stringify({ questions: [], purpose: { text: prose.clarifyPurpose, answers: prose.clarifyAnswers } });
+    // Version 5 adds the outcome question: a brief for the answer that asks for a thing, none for the judgement.
+    case "ASK_CLARIFY": return JSON.stringify({ questions: [], purpose: { text: prose.clarifyPurpose, answers: prose.clarifyAnswers },
+      ...(contractId === "ask.clarify.v5" ? { outcome: { text: prose.clarifyOutcome, answers: prose.clarifyOutcomeAnswers,
+        sentences: prose.clarifyOutcomeSentences, briefs: prose.clarifyOutcomeBriefs } } : {}) });
     case "DIG_BRIEF": return JSON.stringify({ goal_question: prose.question, candidates: [prose.line, prose.summary], done_when: prose.why,
       already_found: [], questions: [], needs_facts: false, note_for_debaters: prose.summary });
     // The check's answer form (apps/api/src/question-check/verdict.ts): the call's own marker back, no subject, healthy.
@@ -239,7 +270,9 @@ export function laterStepContent(kind: LaterGateKind, chat: string, language: St
       const ref = list<{ ref: string }>("points")[0]?.ref;
       return JSON.stringify({ line: prose.outcomeLine, summary: prose.outcomeSummary, fate: "HELD_UP",
         what_changed: [{ text: prose.outcomeChanged, rests_on: ref === undefined ? [] : [ref] }],
-        view: list<string>("own_words").length > 0 ? { outcome: "NOT_SETTLED", scope: "PATH", reason: prose.outcomeView } : null });
+        view: list<string>("own_words").length > 0 ? { outcome: "NOT_SETTLED", scope: "PATH", reason: prose.outcomeView } : null,
+        // A result debate's writer (path.outcome.result.v1) also says what the path settles; today's strict form has no such member.
+        ...(contractId === "path.outcome.result.v1" ? { settled: prose.outcomeSettled } : {}) });
     }
     case "PATH_OUTCOME_CHECKER": return JSON.stringify(satisfied);
     case "STORY_PATHS": {
@@ -257,5 +290,16 @@ export function laterStepContent(kind: LaterGateKind, chat: string, language: St
     }
     case "STORY_PATHS_CHECK": return JSON.stringify({ satisfied: true, misleading: false, objection: null,
       criteria: Object.fromEntries(STORY_PATHS_CHECK_CRITERIA.map((name) => [name, true])) });
+    // The end game, stage 1: an answer of one line that no ref is claimed for, every notebook entry given taken as used; the check finds no
+    // gap and an attack nothing; the repair returns the same answer and says what checking changed. After a dig, nothing settled or left open.
+    case "END_GAME_WRITE":
+    case "END_GAME_REPAIR": return JSON.stringify({ title: prose.pathTitle,
+      parts: [{ heading: null, lines: [{ text: prose.line, state: "not_argued", other: null, why: null, rests_on: [] }] }], choices: [],
+      entries: list<{ ref: string }>("notebook").map((entry) => ({ entry: entry.ref, used: true, why: null })),
+      why_this_version: prose.why, stands_against: "", what_next: prose.change,
+      ...(kind === "END_GAME_REPAIR" ? { checking_changed: prose.why } : {}),
+      ...(contractId.includes(".after-dig.") ? { moved: prose.change, settled: "", still_open: null } : {}) });
+    case "END_GAME_CHECK": return JSON.stringify({ gaps: [] });
+    case "END_GAME_ATTACK": return JSON.stringify({ found: null, why: null, fix: null, line: null });
   }
 }
