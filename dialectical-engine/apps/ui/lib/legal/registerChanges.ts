@@ -4,9 +4,11 @@
  * several on the same day, added or removed. Oldest first here, as they happened.
  *
  * A company joins or leaves the Register only with a release, so the lines are written here and not kept in a database.
- * A line carries the day its release goes live, the day the Privacy Policy of that release takes effect: `pnpm legal:redate` moves both together.
+ * The first line carries the day the legal texts that promise the list take effect, and `pnpm legal:redate` moves both together. A company may
+ * join or leave with no new legal text, so every later line carries its own day, the day its release goes live, written by hand: not earlier
+ * than the line before it, and never a day still to come.
  * tests/render/register-changes.test.tsx replays the list and compares it with the companies the page shows, so a release that adds or
- * removes a company without its line is refused.
+ * removes a company without its line is refused, as is a line with a day that breaks these rules.
  */
 export type RegisterChange = Readonly<{
   /** The day the change went live (YYYY-MM-DD). */
