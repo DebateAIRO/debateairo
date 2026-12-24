@@ -1671,11 +1671,12 @@ function V4AskForm({
     if (!heldAlready || unfinished) {
       // The first request of this press: with a sign-in that has ended it asks for one over the page, and looks once more after it.
       const pressedAtMs = Date.now();
-      const found = await throughSignIn(() => keptQuestionOf(plain, unfinished)).catch(() =>
+      let looks = 0;
+      const found = await throughSignIn(() => { looks += 1; return keptQuestionOf(plain, unfinished); }).catch(() =>
         signInWasDeclinedSince(pressedAtMs) ? "DECLINED" as const : null);
       if (!alive.current) return;
       // Not signed in again: nothing is read, and step 1 stays as it was. Signed in, the account can say whether it has agreed.
-      if (found === "DECLINED" || !await ask.ensureConsent().catch(() => false)) {
+      if (found === "DECLINED" || (looks > 1 && !await ask.ensureConsent().catch(() => false))) {
         setNextPress("IDLE");
         setDeclinedAtNext(found !== "DECLINED");
         return;
