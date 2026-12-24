@@ -438,6 +438,22 @@ describe("when an AI cannot be had", () => {
     expect(asked.map(({ request }) => request.providerRef)).toEqual(["writer", "checker", "b1", "b2"]);
   });
 
+  it("a one-company debate's list is asked to its end, whatever their company: the writer's own model checks when nobody before it could", async () => {
+    const down1 = () => { throw down(); };
+    const asks = (ref: string, ok: boolean): StoryBackupCandidate => ({ provider: gatewayOf(() => ok ? NO_GAPS : down1), providerRef: ref, maker: "one company" });
+    const listOf = (...candidates: readonly StoryBackupCandidate[]) => ({ candidates, sameCompany: true as const });
+    for (const list of [listOf(asks("writer", true)), listOf(asks("second", false), asks("third", false), asks("writer", true))]) {
+      expect(await run({ checker: "down", gaps: [gap], secondReading: true, over: { checkerBackups: list } }))
+        .toMatchObject({ checked: true, repaired: true, secondReading: "RAN", checkerLineage: { provider_ref: "writer" } });
+      const checks = asked.map(({ request }) => request).filter((request) => request.callSiteKey.startsWith("CHECK"));
+      // Each is asked once for the first reading; who answered it reads the repaired answer.
+      expect(checks.map((request) => request.providerRef)).toEqual(["checker", ...list.candidates.map((one) => one.providerRef), "writer"]);
+    }
+    // Several companies: the writer never, and at most two in the planned checker's place.
+    await run({ checker: "down", over: { checkerBackups: { candidates: [{ ...asks("writer", true), maker: "writer company" }], makers: [] } } });
+    expect(asked.map(({ request }) => request.callSiteKey)).toEqual(["WRITE", "CHECK"]);
+  });
+
   it("no checker: the answer is written unchecked, and the attackers are still asked", async () => {
     expect(await run({ checker: "down", checkerBackup: "down" })).toMatchObject({ outcome: "WRITTEN", checked: false, checkerLineage: null, checkerArtifactRefs: [] });
     expect(keysOf(await run({ checker: "down", attackers: 1 }))).toEqual(["WRITE", "CHECK", "ATTACK 1"]);

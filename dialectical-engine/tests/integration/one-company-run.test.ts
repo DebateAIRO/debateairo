@@ -350,6 +350,31 @@ describe("a one-company debate that asked for a thing: its answer is written, ch
     await neverSure(run);
   }, 900_000);
 
+  it("the other model cannot check: the writer's own model does, so the answer is checked, never sure, and charged for no more checks than the price counts", async () => {
+    for (const [name, failure] of [["refused", { gateRefuses: "PROVIDER_NOT_REACHED" }], ["unusable", { content: "not an answer" }]] as const) {
+      let writer: string | null = null;
+      const run = await runPathsDebate(harness, database.pool, options(`result-writer-checks-${name}`, { ...TWO_MODELS, money: chargedMoney(),
+        before: (request) => {
+          if (request.kind === "END_GAME_WRITE") writer ??= request.model;
+          return request.kind === "END_GAME_CHECK" && request.model !== writer ? failure as GateOverride : null;
+        } }));
+      const checks = run.calls.filter((call) => call.call_site_key.startsWith("POST_COMPOSE_R9:"));
+      const answered = checks.filter((call) => call.outcome === "OK");
+      expect(answered.length, name).toBeGreaterThan(0);
+      expect(new Set(answered.map((call) => call.actor_ref)), name).toEqual(new Set([writerOf(run)]));
+      expect((await new PostgresPathResultsRepository(database.pool).readEndGame(run.debate.runId, "first"))!.unchecked, name).toBeUndefined();
+      const [charged] = await q(database.pool, `SELECT count(*)::int AS calls FROM ledger.model_spend AS spend
+        JOIN ledger.ledger_entry AS entry ON entry.run_id = spend.run_id AND entry.attempt_id = spend.attempt_id
+        WHERE spend.run_id=$1 AND entry.call_site_key ~ '^(COMPOSER|POST_COMPOSE_R9):'`, run.debate.runId) as readonly { calls: number }[];
+      // The price before Start holds the answer's writes and checks at the receipt's own number of sites; its attackers are priced apart.
+      const [receipt] = await q(database.pool, `SELECT (envelope_basis->'serve_leg'->>'synthesis_loop_sites')::int AS sites FROM core.run WHERE run_id=$1`,
+        run.debate.runId) as readonly { sites: number }[];
+      expect(charged!.calls, name).toBeGreaterThan(0);
+      expect(charged!.calls, name).toBeLessThanOrEqual(receipt!.sites);
+      await neverSure(run);
+    }
+  }, 900_000);
+
   it("the other model's attack fails: the writer's own takes the next seat, and the person is charged for no more attacks than ran, nor than the price counts", async () => {
     for (const [name, failure, paidSeats] of [["refused", { gateRefuses: "PROVIDER_NOT_REACHED" }, ["ENDGAME:ATTACK:2"]],
       ["unusable", { content: "not an answer" }, ["ENDGAME:ATTACK:1", "ENDGAME:ATTACK:2"]]] as const) {
