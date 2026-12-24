@@ -31,6 +31,7 @@ import { readPageCounts } from "../../apps/api/src/public-page-counts.js";
 import { joinPrivateCopyAtStart, privateCopyDebateOf, privateCopyPortsOf } from "../../apps/api/src/private-copy.js";
 import { admitPublicDig, joinPublicDigAtStart, sweepPublicPage, type PublicDigAdmission } from "../../apps/api/src/public-tree.js";
 import type { PublicationContentCheck } from "../../apps/api/src/publication-check/check.js";
+import { extractCheckedText } from "../../apps/api/src/publication-check/material.js";
 import { PostgresPublicationApplication } from "../../apps/api/src/publications.js";
 import { canonicalPublicReviewBinding, groundFieldsOf } from "../../apps/api/src/staff/public-review.js";
 import { advanceHeldDig, openHeldMaterial } from "../../apps/runner/src/held-copy-dig.js";
@@ -180,12 +181,16 @@ function application(): PostgresPublicationApplication {
 }
 const page = async (debate: Debate): Promise<PublicDebate> => (await application().readPublicDebate(debate.ref))!;
 const allowEverything: PublicationContentCheck = { check: async () => ({ outcome: "ALLOW" }) };
+/** The page's check as it stands: it refuses what holds this text among the texts it reads. */
+const refusing = (text: string): PublicationContentCheck => ({ check: async ({ snapshot }) => extractCheckedText(snapshot).some((one) => one.text.includes(text))
+  ? { outcome: "BLOCK" } as Awaited<ReturnType<PublicationContentCheck["check"]>> : { outcome: "ALLOW" } });
 /** Every line marked as one a dig changed, as the owner's own answer will hold it; `linesMarked`: the versions the sweep reads hold it, before anything writes the mark. */
 const markedAll = (game: EndGame): EndGame => ({ ...game, parts: game.parts.map((part) => ({ ...part, lines: part.lines.map((line) => ({ ...line, changed: true })) })) });
 let linesMarked = false;
 /** The page's own sweep, as main.ts composes it. */
-const pageSweep = () => sweepPublicPage({ pool: api, page: new PostgresPublicPageRepository(api), contributions: new PostgresPublicDebateRunnerRepository(api), tree: new PostgresPublicTreeRepository(api),
-  contentCheck: allowEverything, reportContentCheck: allowEverything,
+type SweepOver = Pick<Parameters<typeof sweepPublicPage>[0], "digChecks">;
+const pageSweep = (contentCheck: PublicationContentCheck = allowEverything, over: SweepOver = {}) => sweepPublicPage({ pool: api, page: new PostgresPublicPageRepository(api), contributions: new PostgresPublicDebateRunnerRepository(api), tree: new PostgresPublicTreeRepository(api),
+  contentCheck, reportContentCheck: allowEverything, ...over,
   pageCounts: async ({ publicationRef, digRunId }) => {
     const publication = await application().readPublicationRun(publicationRef);
     return publication === null ? null : readPageCounts(api, { publicationRef, rootRunId: publication.runId, publishedAt: publication.publishedAt, digRunId });
@@ -224,6 +229,8 @@ const inAnotherProcess = AsyncLocalStorage.snapshot();
 type Script = { title: string; line?: string;
   /** Stage 2, Task 26c, a marked dig: the items its own rewrite gives back, and those of the level above it (as they were when not said). */
   items?: (items: readonly SentItem[], ref: string) => readonly unknown[]; levelItems?: (items: readonly SentItem[], ref: string) => readonly unknown[];
+  /** What the level above a marked dig says it did not take, of the second point given there. */
+  levelNotTaken?: string;
   /** The one check refuses this text, and offers the dig without it. */
   refuse?: string; checkEndGame?: boolean; checkOwn?: boolean; checkLevel?: boolean; result?: Readonly<Record<string, unknown>>;
   /** Run before each reply: what another copy of the runner does meanwhile. */
@@ -249,7 +256,10 @@ function world(script: Script) {
     if (contract.startsWith("answer-update.")) return JSON.stringify({ segments: [{ text: "An ordinary newer answer.", rests_on: [] }], moved: "The dig weighed the winter.", settled: "", still_open: null });
     if (contract === ITEMS_WRITE || contract === LEVEL_ITEMS_WRITE) {
       const { view } = JSON.parse(fittingRewrite(packet)) as { view: unknown };
-      return inTheSameWords(packet, contract === ITEMS_WRITE ? script.items : script.levelItems, { ...(contract === ITEMS_WRITE ? { view } : {}), ...(script.line === undefined ? {} : { line: script.line }) });
+      return inTheSameWords(packet, contract === ITEMS_WRITE ? script.items : script.levelItems, { ...(contract === ITEMS_WRITE ? { view } : {}),
+        ...(contract === ITEMS_WRITE || script.levelNotTaken === undefined ? {}
+          : { not_taken: [{ point: digPathsOf(packet).flatMap((path) => path.points)[1]!.ref, what: script.levelNotTaken, why: "It does not hold at home.", path: null }] }),
+        ...(script.line === undefined ? {} : { line: script.line }) });
     }
     drafts += 1;
     return fittingRewrite(packet, { line: script.line ?? `Partly: draft ${String(drafts)} of the dough.`, ...(contract === "path-rewrite.writer.v5" ? script.result ?? {} : {}) });
@@ -297,10 +307,10 @@ async function settled(run: string, by: World, giveUp: Readonly<{ giveUpMs?: num
   expect(await runDigPathRewrite({ ...by.composed.settings, ...giveUp }, settledSnapshot(run, by, workItemId))).toBe(true);
 }
 /** The runner's and the page's sweeps, as they run after a dig. */
-async function sweeps(by: World): Promise<void> {
-  await pageSweep();
+async function sweeps(by: World, check?: PublicationContentCheck, over?: SweepOver): Promise<void> {
+  await pageSweep(check, over);
   await sweepPublicTree({ ...by.composed.publicTree, staleMs: 0 });
-  await pageSweep();
+  await pageSweep(check, over);
 }
 
 type Place = Readonly<{ /** The words of an open point of the author's own answer, dug from their own page of it (stage 2): admitted by the real admission. */
@@ -870,6 +880,31 @@ describe("a dig on a public page keeps every settled item (stage 2, Task 26c)", 
     expect(itemsGiven(deeper, LEVEL_ITEMS_WRITE)).toEqual([["Rise: 14 h"], ["Butter: 170 g", "Yeast: 7 g"]]);
     expect(levels.map((packet) => digPathsOf(packet).map((path) => path.statement).join())).toEqual([expect.stringContaining("Shape: a ball"), expect.stringContaining("LEVEL-ITEM: 3 h")]);
   }, 900_000);
+
+  /** Every dig here is one with nothing new to check (0250), as the page's sweep reads it. */
+  const nothingNew: SweepOver = { digChecks: { readNothingNew: async (runs: readonly string[]) => new Set(runs.map((run) => run.toLowerCase())), recordPageUnchecked: async () => "RECORDED" as const } as never };
+
+  it.each<readonly [string, string, SweepOver | undefined]>([["an item", "170 g", undefined], ["what it did not take", "LEVEL-NOT-TAKEN", undefined], ["an item of a dig with nothing new", "170 g", nothingNew]])(
+    "a level above a dig whose text the page's check refuses, here %s, is not on the page, and no later dig reads any of it", async (_which, refusedText, over) => {
+    const debate = await published();
+    const above = await visitorDig(debate, world({ title: "The dig above", items: adds("Yeast: 7 g") }), { marked: true });
+    const under = { run: above.run, position: (await page(debate)).contributions!.find((one) => one.own_rewrite === true)!.dig_paths![0]!.position_ref };
+    const by = world({ title: "From under a dig", items: adds("Rise: 14 h"), levelItems: butterTo("170 g"), levelNotTaken: "LEVEL-NOT-TAKEN: a longer rest" });
+    const { run } = await visitorStarts(debate, { marked: true, under });
+    await settled(run, by);
+    await sweeps(by, refusing(refusedText), over);
+    // The level was written, with that text in it.
+    expect(by.sent.map(contractOf)).toContain(LEVEL_ITEMS_WRITE);
+    expect(JSON.stringify(await page(debate))).not.toMatch(/170 g|LEVEL-NOT-TAKEN/u);
+    const next = world({ title: "The next one" });
+    await visitorDig(debate, next, { marked: true });
+    // It goes on from the items the page still shows.
+    expect(itemsGiven(next)).toEqual([[BUTTER, "Yeast: 7 g"]]);
+    expect(JSON.stringify(next.sent)).not.toMatch(/170 g|LEVEL-NOT-TAKEN/u);
+    const mine = world({ title: "The author's own" });
+    await ownDig(debate, mine, true);
+    expect(JSON.stringify(mine.sent)).not.toMatch(/170 g|LEVEL-NOT-TAKEN/u);
+  }, 600_000);
 
   it("a page staff corrected gives no items, and a dig without the mark is written as before", async () => {
     const debate = await published();

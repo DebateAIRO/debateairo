@@ -7,7 +7,7 @@ import {
   DIG_RESULT_LIMITS, DigResultFields, DugCardSchema, OpenNowItemSchema, openNowOf, openPointPathOf, type DigResult, type DigResultBasis, type DigStillOpen, type DugCard,
   type OpenNow, DIG_CHECK_LIMITS, PublicDigTextEditSchema, type PublicDigTextEdit,
   CorrectedEndGameSchema, PublicAdvicePieceSchema, PublicEndGameBaseSchema, PublicEndGamePieceSchema, endGamePlainTexts, publicNotebookOf, type CorrectedEndGame, type EndGame,
-  type Notebook, type PublicEndGameBase, type PublicEndGamePiece, PathSettlesSchema, SettledItemsSchema, parseEndGamePlace, settledItemsOf, type EndGamePlace, type SettledItem
+  type Notebook, type PublicEndGameBase, type PublicEndGamePiece, PathSettlesSchema, SettledItemsSchema, parseEndGamePlace, settledItemsOf, type EndGamePlace, type PathSettles, type SettledItem
 } from "@debateai/contract";
 import type { CryptoEnvelope, PreparedPublicationCipher } from "@debateai/crypto";
 import {
@@ -66,6 +66,12 @@ export type PublicPathCopy = Readonly<{
   still_open?: DigStillOpen;
   /** The end game, stage 2: what the rewrite settled for the thing the person asked for, item by item; absent on one written without items. */
   settled_items?: readonly SettledItem[];
+  /**
+   * On a level above a dig written in items: what it did not take and why, or its one line that nothing was settled (`textsNotShownOf`). The
+   * page never shows them; they stand here because a later dig there goes on from that row, so the page's check reads them first. A dig's own
+   * rewrite has none: its own check read them before it was allowed.
+   */
+  not_shown?: readonly string[];
   /**
    * 0250: on a dig's own rewrite, the texts its owner's version changed (`editedOfRow`). The page reads a copy member by member, so a
    * release that does not know it reads the copy as before.
@@ -1298,7 +1304,13 @@ export function checkedPathSnapshot(copy: PublicPathCopy, positionRef: string): 
     // What the dig gave back goes public with its path, so the check reads it too.
     ...(copy.settled === undefined ? {} : { settled: copy.settled }), ...(copy.still_open === undefined ? {} : { still_open: copy.still_open }) }],
     // What it settled item by item is served on the path itself, so it stands in the paths' list.
-    ...(copy.settled_items === undefined ? {} : { branches: { paths: [{ settled_items: copy.settled_items }] } }) } as unknown as PublicDebate;
+    // The texts the page does not show have no list of their own, so they stand in the points' list, as a notebook's do.
+    ...(copy.settled_items === undefined ? {} : { branches: { paths: [{ settled_items: copy.settled_items }],
+      ...(copy.not_shown === undefined ? {} : { also_raised: copy.not_shown }) } }) } as unknown as PublicDebate;
+}
+/** The texts of what a path settles that its items do not say: each point not taken with its reason, never the point's id, and the line of a path that settled nothing. */
+function textsNotShownOf(settles: PathSettles): readonly string[] {
+  return [...new Set([...settles.not_taken.flatMap((one) => [one.what, one.why]), ...(settles.nothing_settled === null ? [] : [settles.nothing_settled])])];
 }
 /** The same for a version of the answer, with its piece. */
 export function checkedAnswerSnapshot(segments: readonly string[], moved: string | undefined, piece: PublicEndGamePiece | null): PublicDebate {
@@ -1383,6 +1395,7 @@ export function pathCopyOf(value: unknown, input: Readonly<{ ownRewrite: boolean
     ...result,
     // The end game, stage 2: what the path settles now, item by item, in the page's own shape; a row written without items has none.
     ...(settles.success ? { settled_items: settledItemsOf(settles.data) } : {}),
+    ...(settles.success && !input.ownRewrite && textsNotShownOf(settles.data).length > 0 ? { not_shown: textsNotShownOf(settles.data) } : {}),
     // 0250: the texts its owner's version changed, named as the copy places them.
     ...(input.ownRewrite ? editedOfRow(value, placeOf) : {}),
     // 0260: a dig's own rewrite served with no check says so on the page; a climb's row never carries the mark.
@@ -1524,8 +1537,9 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
       // A dig's own rewrite was checked before it was allowed; what the climb and the main answer wrote since has not been.
       // The record names the dig's run; the sweeps' turn is this update's own, so a failing update of a dig holds back no later one of it.
       // 0250: a dig allowed with nothing new to check has its texts above it copied with no check, each recorded as such first; never a version
-      // with an end game, whose structure and notebook no check has read.
-      const unchecked = piece === null && !(owed.kind === "PATH" && owed.step === 0) && nothingNew.has(owed.dig_run_id.toLowerCase())
+      // with an end game, whose structure and notebook no check has read, nor a path in items: nobody read those when they were written.
+      const inItems = owed.kind === "PATH" && (content as PublicPathCopy).settled_items !== undefined;
+      const unchecked = piece === null && !inItems && !(owed.kind === "PATH" && owed.step === 0) && nothingNew.has(owed.dig_run_id.toLowerCase())
         && await deps.digChecks!.recordPageUnchecked(owed.source_id, owed.dig_run_id, owed.kind) !== "NOT_NOTHING_NEW";
       if (!(owed.kind === "PATH" && owed.step === 0) && !unchecked) {
         const snapshot = owed.kind === "PATH" ? checkedPathSnapshot(content as PublicPathCopy, owed.position_ref ?? owed.source_id)

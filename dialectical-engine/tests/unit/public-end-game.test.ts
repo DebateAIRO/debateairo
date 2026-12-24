@@ -369,6 +369,22 @@ describe("a public copy leaves out what is the owner's own, and shows what each 
     expect(texts).toEqual(expect.arrayContaining(["Butter: 190 g", "OTHER-ITEM"]));
   });
 
+  it("of a level above a dig the check reads every text of what that rewrite settled, which a later dig there may read; never a point's id, and the page shows none of what was not taken", async () => {
+    const levelOf = (settles: PathSettles) => pathCopyOf({ v: 1, text: { line: "A line.", summary: "A summary.", fate: "HELD_UP" }, what_changed: [], settles }, { ownRewrite: false, writtenAt: AT, onRef: null, positionRef: "b1" })!;
+    const readOf = (settles: PathSettles) => extractCheckedText(checkedPathSnapshot(levelOf(settles), "b1")).map((one) => one.text);
+    const settled: PathSettles = { items: [{ item: "LEVEL-ITEM", rests_on: ["ITEM-POINT-ID"], disputed: true, other: "LEVEL-OTHER" }],
+      not_taken: [{ point: "REFUSED-POINT-ID", what: "LEVEL-WHAT", why: "LEVEL-WHY", path_id: "b2" }], nothing_settled: null };
+    expect(readOf(settled)).toEqual(expect.arrayContaining(["LEVEL-ITEM", "LEVEL-OTHER"]));
+    expect(JSON.stringify([levelOf(settled), checkedPathSnapshot(levelOf(settled), "b1")])).not.toMatch(/POINT-ID/u);
+    const shown = JSON.stringify(merged(await firstCopy(), { updates: [pathRow(1, "b1", levelOf(settled))], pieces: WITH_ITEMS }));
+    expect(shown).toContain("LEVEL-ITEM");
+    expect(shown).not.toMatch(/LEVEL-WHAT|LEVEL-WHY/u);
+    expect(readOf(settled)).toEqual(expect.arrayContaining(["LEVEL-WHAT", "LEVEL-WHY"]));
+    expect(readOf({ items: [], not_taken: [], nothing_settled: "LEVEL-NOTHING" })).toContain("LEVEL-NOTHING");
+    // Staff review reads and corrects the same texts of the copy.
+    expect(textPiecesOf(levelOf(settled)).map((one) => one.text)).toEqual(expect.arrayContaining(["LEVEL-ITEM", "LEVEL-OTHER", "LEVEL-WHAT", "LEVEL-WHY"]));
+  });
+
   it("what a path settled item by item: published with the debate and read by the check, beside the page's first copy and never in it", async () => {
     const page = await pageOf(withItems(recipe()));
     expect(itemsOn(page)).toEqual([ITEMS, undefined]);
