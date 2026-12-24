@@ -114,7 +114,7 @@ const START_STEP_FILES: readonly string[] = [
   // Task 62: the paths under the map's first card. Task 79: a dig's paths and their plan.
   "components/v4/V4RunPaths.tsx", "components/v4/V4DigPaths.tsx", "lib/v4/digPathPlan.ts",
   // Tasks 64, 70, 76g, 76c and 76b, and Task 76e's update banner (owner answer Q8).
-  "lib/v4/pathPlan.ts", "lib/v4/useStartPaths.ts", "lib/v4/questionBox.ts", "lib/v4/askHistory.ts", "lib/v4/startUndo.ts",
+  "lib/v4/pathPlan.ts", "lib/v4/useStartPaths.ts", "lib/v4/questionBox.ts", "lib/v4/askHistory.ts", "lib/v4/askPlace.ts", "lib/v4/startUndo.ts",
   "lib/v4/siteVersion.ts",
   // 4 Nov night: the saved questions and the kept step 2 (Tasks 76f and 76e), the clarifying questions (Task 76h), the map before the
   // first read and the hand-over (Tasks 76b and 76i), the fold (Task 76b) and the report's paths (Task 55c).
@@ -130,8 +130,11 @@ const BROWSER_STORAGE = /\.setItem\(|localStorage|sessionStorage|indexedDB|docum
 /** A write to this tab's history entry, and one that keeps something in the entry's state (anything but `null`). */
 const HISTORY_WRITE = /\bhistory\.(?:pushState|replaceState)\s*\(/u;
 const HISTORY_STATE_WRITE = /\bhistory\.(?:pushState|replaceState)\s*\(\s*(?!null\s*,)/u;
-/** The files that keep something in the entry: the ask page's place (the key of its words, a saved question's id, a started question's debate). */
-const HISTORY_KEEPERS: readonly string[] = ["lib/v4/askHistory.ts", "components/v4/V4AskClient.tsx"];
+/**
+ * The files that keep something in the entry: the ask page's place (the key of its words, a saved question's id, a started question's debate),
+ * and askPlace.ts, which puts that very part back when the router wrote the entry without it.
+ */
+const HISTORY_KEEPERS: readonly string[] = ["lib/v4/askHistory.ts", "lib/v4/askPlace.ts", "components/v4/V4AskClient.tsx"];
 
 describe("V4 start step, Task 82: the start step keeps nothing in the browser but this tab's history entry", () => {
   const source = (path: string): string => readFileSync(resolve(ui, path), "utf8");
@@ -140,7 +143,7 @@ describe("V4 start step, Task 82: the start step keeps nothing in the browser bu
     expect(START_STEP_FILES.filter((path) => BROWSER_STORAGE.test(source(path)))).toEqual([]);
   });
 
-  it("among the start step's files, only askHistory.ts and V4AskClient.tsx write this tab's history", () => {
+  it("among the start step's files, only askHistory.ts, askPlace.ts and V4AskClient.tsx write this tab's history", () => {
     const writers = [...START_STEP_FILES, "components/v4/V4AskClient.tsx"].filter((path) => HISTORY_WRITE.test(source(path)));
     // The ask page does write its entry (step 2, a started question), so the check reads real calls.
     expect(writers).toContain("components/v4/V4AskClient.tsx");
@@ -154,6 +157,7 @@ describe("V4 start step, Task 82: the start step keeps nothing in the browser bu
 
   it("the entry never gets the words themselves", () => {
     expect(source("lib/v4/askHistory.ts")).not.toMatch(/words: ask\.words/u);
+    expect(source("lib/v4/askPlace.ts")).toMatch(/replaceState\(\{ \[KEY\]: was\.own \}/u);
   });
 
   it("no other V4 file keeps anything in the tab's history entry: elsewhere a write changes the address alone (state null)", () => {
