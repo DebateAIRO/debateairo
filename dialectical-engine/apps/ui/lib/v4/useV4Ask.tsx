@@ -245,7 +245,10 @@ export function useV4Ask(input: Readonly<{
    * debate's.
    */
   roomForLines: boolean;
-  /** The last room read, where the read that failed after it was only made because those lines changed; null otherwise. */
+  /**
+   * The last room that answered, whenever `room` is null and rooms are read (a read failed, for whatever reason, a sign-in that ended
+   * included); null otherwise. For what the person chose and what Start sends, never for a share or a time.
+   */
   roomBeforeLines: AskRoom | null;
   /** Task 70b (read-f3, 4 Nov night): the room read again (useAskRoom's own re-read); null when it could not be read. */
   refreshRoom: () => Promise<AskRoom | null>;
@@ -344,16 +347,19 @@ export function useV4Ask(input: Readonly<{
   };
   const roomReads = input.roomReads !== false;
   const [room, setRoom, refreshRoom, roomRead, roomAnswered] = useAskRoom(contractClient, roomQuery, { enabled: roomReads });
-  // The end game, stage 1: which lines the last room was read for, so its shares are never shown for others. A read that failed only
-  // because the lines changed leaves that room for what does not depend on them (step 2's card), until a read answers again.
+  // The end game, stage 1: which lines the last room was read for, so its shares are never shown for others. A read that failed leaves
+  // that room for step 2's card and for what Start sends, until a read answers again: without it the paths the person ticked would go,
+  // and Start would send the question alone. So too when the sign-in ended: the same person signs in again over the page, and with
+  // another account nothing of it is sent (lib/pageAccount.ts). Only where no room is read (nobody is signed in) is none kept.
   const lastRoom = React.useRef<Readonly<{ room: AskRoom; wantsThing: boolean }> | null>(null);
   const keepsLastRoom = React.useRef(false);
   if (room !== null) {
     if (roomAnswered !== null) lastRoom.current = { room, wantsThing: saysThing(roomAnswered) };
     keepsLastRoom.current = false;
   } else if (roomAnswered === null) {
+    lastRoom.current = null;
     keepsLastRoom.current = false;
-  } else if (lastRoom.current !== null && saysThing(roomAnswered) !== lastRoom.current.wantsThing) {
+  } else if (lastRoom.current !== null) {
     keepsLastRoom.current = true;
   }
   const roomForLines = lastRoom.current === null || lastRoom.current.wantsThing === wantsThing;

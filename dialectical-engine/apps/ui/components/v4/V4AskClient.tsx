@@ -696,7 +696,7 @@ function V4AskForm({
     onAlternative: (text) => { putAlternative(text); }
   });
   // The room read again while the page is open (every 5 minutes, on focus and on becoming visible: refreshRoom); its latest room is the start step's, so new widths reach the card.
-  // A read that failed only because Start's lines changed (`roomBeforeLines`) takes the card away no more than one of its own does.
+  // Any other read that failed (`roomBeforeLines`: the depth, the level or Start's lines changed) takes the card away no more than one of its own.
   const site = useSiteVersion({ room: ask.room ?? ask.roomBeforeLines ?? null, refresh: ask.refreshRoom });
   // Finding 22 (design C): each depth's room at this level as last read under its own query (none read yet: neither).
   const depthRooms = ask.depthRooms ?? NO_DEPTH_ROOMS;
@@ -1004,8 +1004,9 @@ function V4AskForm({
   // Task 76e: the start step of the latest room read (a failed read of the update check keeps the one before; useSiteVersion).
   const startRoom = site.latestRoom?.start_step ?? null;
   // The end game, stage 1: the shares are said from a read of the lines Start would send now, never from one of other lines (that one
-  // would promise too little, or too much). Until theirs answers, or after it failed: the one this page already has for them, else none.
-  const sharesRoom = ask.roomForLines === false ? depthRooms[mode] : site.latestRoom;
+  // would promise too little, or too much), and never from a room that is only kept because a read failed (it may be another depth's).
+  // Until theirs answers, or after it failed: the one this page already has for them, else none.
+  const sharesRoom = ask.roomForLines === false || ask.room === null ? depthRooms[mode] : site.latestRoom;
   const sharesStep = sharesRoom?.start_step ?? null;
   const start = useStartPaths({
     active: step === "read" && readLine !== null && consented,
@@ -3010,7 +3011,7 @@ function V4AskForm({
                 locale={locale}
                 tone="slab"
                 meter={stepTwoMeter}
-                ready={readyLineOf((depthRooms[mode] ?? site.latestRoom)?.start_step, stepTwoPaths)}
+                ready={readyLineOf((depthRooms[mode] ?? sharesRoom)?.start_step, stepTwoPaths)}
                 noEstimate={sharesRoom !== null && stepTwoTypical === null && start.sharePercent === null}
               />
             )}

@@ -6,7 +6,7 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  warmCrisisCheck, type AskClarifyResponse, type StartCheckEvent, type StartCheckRequest, type StartCombineRequest, type StartCombineResponse, type StartFitRequest,
+  ContractHttpError, warmCrisisCheck, type AskClarifyResponse, type AskRequest, type StartCheckEvent, type StartCheckRequest, type StartCombineRequest, type StartCombineResponse, type StartFitRequest,
   type StartFitResponse, type StartListsEvent, type StartListsRequest, type StartMergeRequest, type StartMergeResponse
 } from "@debateai/contract";
 
@@ -73,7 +73,11 @@ const abortable = (signal: AbortSignal | undefined, reject: (error: unknown) => 
   signal?.addEventListener("abort", () => { reject(new DOMException("The operation was aborted.", "AbortError")); });
 };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
-vi.mock("@/components/v4/V4AskGate", () => ({ V4AskGate: ({ children }: { children: (session: "IN") => ReactNode }) => children("IN") }));
+/** What the session read said: signed in, unless a test opens the page with nobody signed in. */
+const gate = vi.hoisted(() => ({ session: "IN" as "IN" | "OUT", refused: false }));
+vi.mock("@/components/v4/V4AskGate", () => ({
+  V4AskGate: ({ children }: { children: (session: "IN" | "OUT", refused: boolean) => ReactNode }) => children(gate.session, gate.refused)
+}));
 vi.mock("@/components/v4/V4Header", () => ({ V4Header: () => null }));
 vi.mock("@/components/SensitiveDataConsent", () => ({
   isSensitiveDataConsentRefusal: () => false,
@@ -131,6 +135,10 @@ vi.mock("@/lib/api", async () => {
 });
 
 import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
+import { createDebate as sendDebate } from "../../apps/ui/lib/askApi.js";
+import { heldSessionCookie } from "../../apps/ui/lib/contractClient.js";
+import { pageLoaded } from "../../apps/ui/lib/pageAccount.js";
+import { hostSignInAgain, readSignInAgain, signInAgainPageOpened } from "../../apps/ui/lib/signInAgain.js";
 import {
   combineMembersKey, pathPlanCombineMembers, pathPlanFromMenu, pathPlanMembersKey, pathPlanReduce, pathPlanToStartPaths, type PathPlan, type PathPlanAction
 } from "../../apps/ui/lib/v4/pathPlan.js";
@@ -140,8 +148,9 @@ import type { V4StartKept, V4StartReading } from "../../apps/ui/lib/v4/startKept
 import { LOADED_FOR_KEY, WAITING_LOOK_MS, watchForNewVersion } from "../../apps/ui/lib/v3/newVersionLoad.js";
 import { announceNewerVersion } from "../../apps/ui/lib/v3/releaseWatch.js";
 import { NEW_CODE, websiteServing } from "../support/new-version.js";
+import { holdSessionCookies } from "../support/sessionCookie.js";
 import { NUCLEAR_MENU, START_FIXTURE_QUESTION, signedList, signedMenu } from "../support/v4-start-menu.js";
-import { joinedTitles, linkButton, linkTarget, listedKeys, pathCount, pickBox, rowTexts } from "../support/v4-path-picker-dom.js";
+import { joinedTitles, linkButton, linkTarget, listedKeys, pathCount, pickBox, rowTexts, tickedKeys } from "../support/v4-path-picker-dom.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 warmCrisisCheck();
@@ -244,6 +253,8 @@ beforeEach(() => {
   net.list = [];
   net.reads = {};
   net.refusePuts = false;
+  gate.session = "IN";
+  gate.refused = false;
   order.length = 0;
   router.push.mockReset();
   heldRowsSeen = 0;
@@ -545,6 +556,145 @@ describe("what Pick up can meet (spec §3.5, §3.10)", () => {
     expect((sent.startPaths as { paths: unknown[] }).paths).toHaveLength(5);
     expect(sent.savedQuestionId).toBe(PICKED);
     noAiCall();
+  });
+
+  /** Four ticked paths of the five kept: the joined one, two of the AIs' and the person's own. What Start must send of them, and which. */
+  async function fourTicked(): Promise<Readonly<{ paths: unknown[]; ticked: string[] }>> {
+    const kept = keptOf();
+    keep(kept);
+    await pickedUp();
+    await toggle("kp05");
+    expect(pathCount()).toBe(4);
+    const paths = [...pathPlanToStartPaths(reduced(kept.plan, { type: "UNTICK", key: "kp05" }))];
+    expect(paths).toHaveLength(4);
+    expect(JSON.stringify(paths)).toContain("Fish in the Danube");
+    return { paths, ticked: tickedKeys() };
+  }
+
+  /** The depth changes on step 2's bar; the level on step 1, and Next with the same words brings step 2 back as it was. */
+  const CHANGES = {
+    "the depth": async (): Promise<Record<string, unknown>> => {
+      await click(buttonNamed("Quick look", host!.querySelector(".a4AskMode")!)!);
+      return { depth: 1, reading_level: "background" };
+    },
+    "the reading level": async (): Promise<Record<string, unknown>> => {
+      await browserBack();
+      await click([...host!.querySelectorAll<HTMLInputElement>(".a4AskLevels input[type='radio']")].at(-1)!);
+      await click(host!.querySelector(".a4AskActions .a4StartBarNext")!);
+      return { depth: 2, reading_level: "expert" };
+    }
+  } as const;
+
+  it.each([["the depth"], ["the reading level"]] as const)("a room read that fails after %s changed on step 2 keeps the chosen paths: Start sends them, the person's own path and the saved id", async (changed) => {
+    // The settings under which a level has a read of its own, as the live site has them.
+    server.roomAnswer = () => Promise.resolve(room({ shape_settings: true, length_settings: true }));
+    const { paths, ticked } = await fourTicked();
+    const reads = server.roomReads;
+    server.roomAnswer = () => Promise.reject(new Error("SERVER_FAILURE"));
+    const sentAs = await CHANGES[changed]();
+    expect(server.roomReads).toBeGreaterThan(reads);
+    expect(onStepTwo()).toBe(true);
+    const shown = tickedKeys();
+    expect(startButton().disabled).toBe(false);
+    await press(startButton());
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    const sent = lane();
+    expect((sent?.startPaths as { paths: unknown[] } | undefined)?.paths).toEqual(paths);
+    expect(sent!.savedQuestionId).toBe(PICKED);
+    expect(shown).toEqual(ticked);
+    expect(server.createDebate.mock.calls[0]![1]).toMatchObject(sentAs);
+    noAiCall();
+  });
+
+  it("nobody signed in: no room is kept, no start card", async () => {
+    gate.session = "OUT";
+    gate.refused = true;
+    await mount();
+    expect(server.roomReads).toBe(0);
+    expect(host!.querySelector(".a4NotStarted")).toBeNull();
+    await act(async () => root?.unmount());
+    host?.remove();
+    // A room read while somebody was signed in is forgotten once the page learns that nobody is, and a later read that fails brings none back.
+    gate.session = "IN";
+    gate.refused = false;
+    await fourTicked();
+    expect(host!.querySelector(".a4StartCard")).not.toBeNull();
+    const now = async (session: "IN" | "OUT"): Promise<void> => {
+      gate.session = session;
+      gate.refused = session === "OUT";
+      await act(async () => root!.render(
+        <V4AskClient catalog={CATALOG} homeCatalog={HOME} newDebateCatalog={NEW_DEBATE} billingCatalog={BILLING} locale="en"
+          crisisCountryHint={null} initialQuestion="" initialLevel="plain" pickUpId={null} />
+      ));
+      await settle();
+    };
+    await now("OUT");
+    expect(host!.querySelector(".a4StartCard")).toBeNull();
+    server.roomAnswer = () => Promise.reject(new Error("SERVER_FAILURE"));
+    await now("IN");
+    expect(host!.querySelector(".a4StartCard")).toBeNull();
+  });
+
+  it("the sign-in runs out while the depth changes: the ticked paths are still there after signing in again, and Start sends them", async () => {
+    // The page's own sign-in dialog engine and the real ask; only the server and the cookies are stood in.
+    let account: string | null = null;
+    let sessions = 0;
+    let cookies: Readonly<{ drop(): void }> | null = null;
+    let changed = (): void => undefined;
+    const holds = (next: string | null): void => {
+      cookies?.drop();
+      account = next;
+      cookies = next === null ? null : holdSessionCookies(sessions += 1);
+    };
+    const signsIn = async (next: string): Promise<void> => {
+      await act(async () => { holds(next); changed(); });
+      await settle();
+    };
+    const ended = (): ContractHttpError => new ContractHttpError("SESSION_REQUIRED", 401, "SESSION_REQUIRED", "SESSION_REQUIRED");
+    const asks: Array<Readonly<{ as: string | null; ask: AskRequest }>> = [];
+    server.createDebate.mockImplementation((...args: unknown[]) => {
+      const [question, config, token, , ...rest] = args as Parameters<typeof sendDebate>;
+      return sendDebate(question, config, token, { submitAsk: async (ask: AskRequest) => {
+        asks.push({ as: account, ask });
+        if (account === null) throw ended();
+        return { run_ref: "11111111-1111-4111-8111-111111111111", status: "QUEUED" };
+      } } as never, ...rest);
+    });
+    server.roomAnswer = () => account === null ? Promise.reject(ended()) : Promise.resolve(room());
+    holds("ana");
+    pageLoaded(heldSessionCookie, "/debates");
+    const unhost = hostSignInAgain({
+      client: { readSession: async () => { if (account === null) throw ended(); return { asker_id: account } as never; } },
+      onSignInChange: (listener) => { changed = listener; return () => undefined; },
+      later: () => () => undefined,
+      loadAnew: () => { throw new Error("not in this test"); }
+    });
+    try {
+      signInAgainPageOpened("/debates");
+      await settle();
+      const { paths, ticked } = await fourTicked();
+      holds(null);
+      await CHANGES["the depth"]();
+      expect(tickedKeys()).toEqual(ticked);
+      await press(startButton());
+      expect(readSignInAgain()).toMatchObject({ step: "SIGNED_OUT", purpose: "START" });
+      // Another account: nothing goes as them.
+      await signsIn("maria");
+      expect(readSignInAgain()!.step).toBe("OTHER_ACCOUNT");
+      expect(asks.map(({ as }) => as)).toEqual([null]);
+      await signsIn("ana");
+      expect(readSignInAgain()).toBeNull();
+      expect(asks.map(({ as }) => as)).toEqual([null, "ana"]);
+      for (const { ask } of asks) {
+        expect(ask.start_paths?.paths).toEqual(paths);
+        expect(ask.saved_question_id).toBe(PICKED);
+        expect(ask.depth_params.depth).toBe(1);
+      }
+      noAiCall();
+    } finally {
+      unhost();
+      holds(null);
+    }
   });
 
   it("crisis words in a saved own path open the help screen instead of step 2", async () => {
