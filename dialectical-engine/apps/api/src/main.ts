@@ -913,11 +913,13 @@ const askClarify = await boot.run("ask-clarify", async () => createAskClarify({
 }));
 /**
  * The dig brief: the clarifying call's route decision, writer, reservation and abuse limits (each person's brief calls counted apart from their
- * clarifying calls), with its own model settings. Without either writer or the reservation, or on a hosted site with no day ceiling, no call: every
+ * clarifying calls) and its limit (the setting's `call_limit_ms`, but at least 20 s), with its own model settings. Without either writer or the reservation, or on a hosted site with no day ceiling, no call: every
  * brief is NONE and the page offers the point's own words.
  */
 const digBrief = await boot.run("dig-brief", async () => createDigBrief({
   limits: abuseLimits.askClarify,
+  // Never below the 20 s a brief always had: the setting may be as low as 10 s for the clarifying call.
+  deadlineMs: Math.max(20_000, askClarifyPolicy.call_limit_ms),
   transportFor: !askClarifyWriter || !askClarifySiteWriter || (previewGate === undefined && askClarifyDayCeiling === null) ? null : digBriefTransportFor(await questionLanguageSiteRoute({
     mode: environment.DEPLOYMENT_MODE,
     policy: DIG_BRIEF_ROUTE_POLICY,
