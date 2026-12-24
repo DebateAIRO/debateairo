@@ -95,6 +95,8 @@ import {
 } from "@debateai/runner";
 import { assertRunnerPrimaryProviderConfiguration, createRunnerProviderTopology } from "../../apps/runner/src/provider-topology.js";
 import { createCallScheduler, type CallSubject } from "../../apps/runner/src/call-scheduler.js";
+import { createGateBook } from "../../apps/runner/src/gate-book.js";
+import { createPickupChecks } from "../../apps/runner/src/pickup-checks.js";
 import { applyPreviewGateCapacities, previewCallSubjects, previewGateNames, previewGateStateReader, structureRepairThroughLane } from "../../apps/runner/src/call-lane-gateway.js";
 import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
 import { runReceiptRefusesStructureRepair, runStructureRepairChoice } from "../../apps/runner/src/structure-repair-choice.js";
@@ -391,17 +393,22 @@ export async function composePracticeRunner(input: Readonly<{
     members: [providerTopology.primary, ...(providerTopology.critique === undefined ? [] : [providerTopology.critique]), ...providerTopology.additionalMakers],
     priceOf: (providerRef) => closingPrices.get(providerRef) ?? null,
     settingsVersionOf: pieceSettingsVersionOf, seatedModelsOf: runSeatedModels, log: storyLog });
-  function observeClaimTarget(target: (typeof providerTargets)[number]) {
+  function observeClaimTarget(target: (typeof providerTargets)[number], through?: typeof fetch) {
     return observeClaimTimeTarget({
-      preview: true,
+      preview: through === undefined,
       ...(input.sleep === undefined ? {} : { sleep: input.sleep }),
       target,
       timeoutMs: PREVIEW_GLM_DEADLINE_MS,
       ...previewProbeControls(target),
-      fetchImplementation: previewFetch,
+      fetchImplementation: through ?? previewFetch,
       clock: () => new Date()
     });
   }
+  // As main.ts: one count of each gate, read by the pickup's checks and by a one-company debate's own.
+  const gateBook = createGateBook({ readGate: previewGateStateReader(previewGate) });
+  const pickupChecks = createPickupChecks({ subjects: previewCallSubjects(previewGate), book: gateBook, fetch: previewFetch,
+    observe: (providerRef, through) => observeClaimTarget(providerTargets.find((candidate) => candidate.providerRef === providerRef)!, through),
+    ...(input.sleep === undefined ? {} : { sleep: input.sleep }) });
   const wait = input.wait ?? ((cooldownMs: number) => new Promise<void>((resolve) => setTimeout(resolve, cooldownMs)));
   // V4 start step, Tasks 53 and 56, as main.ts: the one chosen paths store, read by a path debate and marking a ticked first debate DUE.
   const startPaths = new PostgresStartPathsStore(pool);
@@ -444,6 +451,7 @@ export async function composePracticeRunner(input: Readonly<{
         failureCode: observation.failureCode
       };
     },
+    pickupChecks,
     story: storyWriter,
     // Dig-model revision W3-7: a dig's path rewrite in its story's place (above).
     ...(pathRewrite === undefined ? {} : { pathRewrite: pathRewrite.settings }),
@@ -459,8 +467,7 @@ export async function composePracticeRunner(input: Readonly<{
       if (target === undefined) {
         return { state: "ABSENT" as const, modelId: null, failureCode: "CLAIM_GATEWAY_UNRESOLVED" };
       }
-      const observation = await observeClaimTarget(target);
-      return { state: observation.state, modelId: observation.modelId, failureCode: observation.failureCode };
+      return pickupChecks.one(providerRef);
     },
     // Run resilience (spec docs/superpowers/specs/2026-10-12-preview-run-resilience-design.md; ruling R-c), as main.ts
     // composes it on the preview: each maker's own attempt allowance, a busy member or a halted gate sitting out the
@@ -473,7 +480,7 @@ export async function composePracticeRunner(input: Readonly<{
     callScheduler: runnerCallScheduler,
     callSubjects: previewCallSubjects(previewGate),
     // As main.ts: a one-company debate's checks by its own AIs never close the gate it stands on.
-    oneCompanyOwnChecks: createOwnCompanyChecks({ subjects: previewCallSubjects(previewGate), readGate: previewGateStateReader(previewGate) }),
+    oneCompanyOwnChecks: createOwnCompanyChecks({ subjects: previewCallSubjects(previewGate), book: gateBook }),
     // As main.ts: the targets whose calls have the vendor's own count, for a path story's checker the 100K line kept from its draft.
     countedProviderRefs: Object.freeze(providerTargets.filter(targetCountsTokens).map((target) => target.providerRef)),
     // Perplexity plan W3-1, as main.ts: the web step where the practice's gate names the search socket; a debate whose

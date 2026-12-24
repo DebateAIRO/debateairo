@@ -60,6 +60,7 @@ import { buildProviderPriceMap, createPostgresProviderGateway, declareHatchetWal
 import { createCallScheduler, type CallSubject } from "./call-scheduler.js";
 import { applyPreviewGateCapacities, previewCallSubjects, previewGateRemainingReaders, previewGateStateReader, structureRepairThroughLane, targetCallSubjects } from "./call-lane-gateway.js";
 import { runReceiptRefusesStructureRepair, runStructureRepairChoice } from "./structure-repair-choice.js";
+import { createPickupChecks } from "./pickup-checks.js";
 import { createRunInFlight } from "./run-in-flight.js";
 import { createRunFinalWriterTerms, createRunnerSettingsCache, createRunSettingsVersions, finalWriterTermsResolver, loadRunnerVersionSettings, preloadRunnerSettings, readRunnerSiteContext, readRunSettingsVersionNow, createSwitchedOnSettingsReader, runCostEnvelopeGuardOf, runnerSettingsLine, runnerWebSearchSettings, runnerSettingsOfVersion, runPreviewThinkingLevelsOf, runVersionMapper, staleReadyDayAdmission } from "./run-settings.js";
 import {
@@ -505,19 +506,25 @@ const investigationClose = investigationCloseComposed === undefined ? undefined 
  * The claim-time probe of one target (both claim probes below). Spec 2026-10-11 busy model §2: on the
  * preview, a gate-proven unbilled refusal gets the one 60-second resend, as at ask time, and the claim
  * keeps the LAST observation (the runner records it). Off the preview: one probe, exactly as before.
+ * `through`: one sending alone, through that fetch; whoever asks decides on the resend (pickup-checks.ts).
  */
-function observeClaimTarget(target: (typeof providerTargets)[number]) {
+function observeClaimTarget(target: (typeof providerTargets)[number], through?: typeof fetch) {
   // R1: a probe is a model call through the gate too (its 60-second resend included): counted until it settles.
   const leave = modelCalls.enter();
   return observeClaimTimeTarget({
-    preview: previewGate !== undefined,
+    preview: previewGate !== undefined && through === undefined,
     target,
     timeoutMs: previewGate === undefined ? environment.PROVIDER_PROBE_TIMEOUT_MS : PREVIEW_GLM_DEADLINE_MS,
     ...(previewGate === undefined ? {} : previewProbeControls(target)),
-    fetchImplementation: previewFetch,
+    fetchImplementation: through ?? previewFetch,
     clock: () => new Date()
   }).finally(leave);
 }
+// Preview only: a picked-up debate's checks read each gate's count before they leave, from the same book as every other check.
+const pickupChecks = previewGate === undefined || gateBook === null ? null : createPickupChecks({
+  subjects: previewCallSubjects(previewGate), book: gateBook, fetch: previewFetch,
+  observe: (providerRef, through) => observeClaimTarget(providerTargets.find((candidate) => candidate.providerRef === providerRef)!, through)
+});
 // Side-by-side spec §3: every work repository this process builds serves only this release's work items (claims,
 // renewals, the start-up re-send, failure writes), and its failure writes land only under this worker's live claim.
 const workFence = Object.freeze({ releaseKey: environment.RELEASE_KEY, workerId: environment.RUNNER_WORKER_ID });
@@ -597,6 +604,7 @@ const runner = new WalkingSkeletonRunner(pool, providerTopology.primary.provider
       failureCode: observation.failureCode
     };
   },
+  ...(pickupChecks === null ? {} : { pickupChecks }),
   // Verdict story (spec §3): written after each settled debate; never inside it.
   story: storyWriter,
   // Dig-model revision W3-7: a dig's path rewrite in its story's place (above).
@@ -632,6 +640,7 @@ const runner = new WalkingSkeletonRunner(pool, providerTopology.primary.provider
     if (target === undefined) {
       return { state: "ABSENT" as const, modelId: null, failureCode: "CLAIM_GATEWAY_UNRESOLVED" };
     }
+    if (pickupChecks !== null) return pickupChecks.one(providerRef);
     // The same target probe validates the configured model identity. The runner
     // persists this observation separately from the selected debate panel.
     const observation = await observeClaimTarget(target);

@@ -376,6 +376,7 @@ import { holdRunPassages, passageRecordedRequest, releaseRunPassages } from "./p
 import { isMonthPausedStop, RUN_MONTH_PAUSED } from "./month-pause.js";
 import { neverAsked, OTHER_COMPANY_NOT_ASKED, type OtherCompanyCheckers } from "./other-company-checkers.js";
 import { CHECK_NOT_SENT_LEDGER_REF, checkNotDelivered, type OwnCompanyChecks } from "./own-company-checks.js";
+import type { PickupChecks } from "./pickup-checks.js";
 import {
   alarmOwnErrorSkip, createOwnErrorSkipBook, isOwnErrorStepStop, ownErrorSkipsOneAi, saveFailureSkipsOneTurn, seatPlaceOf, type OwnErrorSkipStep,
   type OwnErrorStepCover, type OwnErrorTurnRecord, type OwnErrorTurnSkip
@@ -3056,11 +3057,14 @@ export interface WalkingSkeletonSettings {
     readonly modelId: string | null;
     readonly failureCode: string | null;
   }>;
-  /** Probe sealed synthesis identities outside the selected plan's debate panel. */
+  /** Preview only: the panel's checks at a pickup, held to each gate's own count (pickup-checks.ts), in place of `claimTimeProbe` one by one. */
+  readonly pickupChecks?: Pick<PickupChecks, "panel">;
+  /** Probe sealed synthesis identities outside the selected plan's debate panel. `notAsked`: its gate's count let no check leave. */
   readonly claimTimeSynthesisRoleProbe?: (providerRef: string) => Promise<{
     readonly state: "HEALTHY" | "ABSENT";
     readonly modelId: string | null;
     readonly failureCode: string | null;
+    readonly notAsked?: true;
   }>;
   /**
    * Role rotation, Task 11 (orchestrator ruling 2026-10-11): may the SEALED answer-role ref `roleRef` stand in for a
@@ -6746,14 +6750,19 @@ export class WalkingSkeletonRunner {
       readonly providerRef: string;
       readonly maker: string;
     }> = [];
+    const panelChecks = settings.pickupChecks === undefined ? null : await settings.pickupChecks.panel(
+      run.discoveredPanel.map((member) => member.provider_ref).filter((ref) => configuredByProviderRef.has(ref)));
     for (const member of run.discoveredPanel) {
       const configured = configuredByProviderRef.get(member.provider_ref);
+      let notAsked = false;
       let state: "HEALTHY" | "ABSENT" = configured === undefined ? "ABSENT" : "HEALTHY";
       let modelId: string | null = configured === undefined ? null : member.model_id;
       let failureCode: string | null = configured === undefined ? "CLAIM_GATEWAY_UNRESOLVED" : null;
       if (configured !== undefined && settings.claimTimeProbe !== undefined) {
         try {
-          const probe = await settings.claimTimeProbe(member);
+          const panelCheck = panelChecks?.get(member.provider_ref);
+          const probe = panelCheck ?? await settings.claimTimeProbe(member);
+          notAsked = panelCheck?.notAsked === true;
           state = probe.state;
           modelId = probe.modelId;
           failureCode = probe.failureCode;
@@ -6771,15 +6780,18 @@ export class WalkingSkeletonRunner {
       }
       if (state === "ABSENT") {
         const resolvedFailureCode = failureCode ?? "CLAIM_PROVIDER_ABSENT";
-        await this.#providerProbes.record({
-          probeEvidenceRef: randomUUID(),
-          providerRef: member.provider_ref,
-          maker: member.maker,
-          state: "ABSENT",
-          modelId: null,
-          failureCode: resolvedFailureCode,
-          probedAt: new Date()
-        });
+        // An AI that was not asked is out of this debate, and its last check stays what it was.
+        if (!notAsked) {
+          await this.#providerProbes.record({
+            probeEvidenceRef: randomUUID(),
+            providerRef: member.provider_ref,
+            maker: member.maker,
+            state: "ABSENT",
+            modelId: null,
+            failureCode: resolvedFailureCode,
+            probedAt: new Date()
+          });
+        }
         absentAtClaim.push(Object.freeze({ member, failureCode: resolvedFailureCode }));
         continue;
       }
@@ -6945,6 +6957,7 @@ export class WalkingSkeletonRunner {
           readonly state: "HEALTHY" | "ABSENT";
           readonly modelId: string | null;
           readonly failureCode: string | null;
+          readonly notAsked?: true;
         };
         try {
           observation = await settings.claimTimeSynthesisRoleProbe(candidate.providerRef);
@@ -6959,7 +6972,7 @@ export class WalkingSkeletonRunner {
           : observation.state === "HEALTHY"
             ? "CLAIM_MODEL_IDENTITY_CHANGED"
             : observation.failureCode ?? "CLAIM_PROVIDER_ABSENT";
-        await this.#providerProbes.record({
+        if (observation.notAsked !== true) await this.#providerProbes.record({
           probeEvidenceRef: randomUUID(), providerRef: candidate.providerRef, maker: configured.maker,
           state: failureCode === null ? "HEALTHY" : "ABSENT",
           modelId: failureCode === null ? observation.modelId : null, failureCode, probedAt: new Date()
@@ -7143,7 +7156,7 @@ export class WalkingSkeletonRunner {
         else synthesisFailures.set(roleRef, claimVerdict.failureCode);
         continue;
       }
-      let observation;
+      let observation: Awaited<ReturnType<typeof settings.claimTimeSynthesisRoleProbe>>;
       try {
         observation = await settings.claimTimeSynthesisRoleProbe(roleRef);
       } catch (error) {
@@ -7154,7 +7167,7 @@ export class WalkingSkeletonRunner {
       }
       const healthy = observation.state === "HEALTHY" && observation.modelId !== null;
       const failureCode = healthy ? null : observation.failureCode ?? "CLAIM_PROVIDER_ABSENT";
-      await this.#providerProbes.record({
+      if (observation.notAsked !== true) await this.#providerProbes.record({
         probeEvidenceRef: randomUUID(), providerRef: roleRef, maker: configured.maker,
         state: healthy ? "HEALTHY" : "ABSENT",
         modelId: healthy ? observation.modelId : null, failureCode, probedAt: new Date()
