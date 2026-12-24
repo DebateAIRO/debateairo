@@ -362,12 +362,15 @@ describe("a stop that ends this copy, met inside a path's or the main answer's c
     expect(source).toMatch(/recordEndGame: \(input[^)]*\) => arguingHasFailed\(\)\s*\? Promise\.reject\(new TypedDomainError\(PATHS_ARGUING_ENDED, [^)]*\)\)\s*: settings\.pathResults!\.recordEndGame\(input\)/u);
     expect(source).toMatch(/waiveTurn: waiveMainAnswerCall, waiveOlder: \(request, siteKeys\) => waiveOlderEndGame\(calls\.mainAnswerBook, request, siteKeys, waiveCalls\),\s+store: pathsStops\.store, endsCopy \}\);/u);
     // What steers the writing (Task 23b), wire by wire: the main answer's own book, this release's seal with the notebook the calls will hold, the
-    // debate's own count of its tries, and the plan's attackers in that very turn. `end-game-run` holds what each of them does.
+    // debate's own count of its tries, and the plan's attackers in that very turn, each known by its model. `end-game-run` holds what each of them does.
     const code = source.replace(/^\s*\/\/.*$/gmu, "").replace(/\s+/gu, " ");
     expect(code.includes(["turnNow: began.turn, steer: (notebookHash) => {",
       "const answeredBy = endGameAnsweredBy(calls.mainAnswerBook, { contractHash: engineContractHash(), notebookHash });",
       "const turn = endGameTurnOf(answeredBy, began.turn);",
-      "return { turn, answeredBy, attackersFor: endGameAttackersFor({ backups: calls.mainAnswerBackupsOf([]), count: endGameAttackers, turn, answeredBy, oneCompany,"].join(" ")), "the wires of `steer`").toBe(true);
+      "return { turn, answeredBy, attackersFor: endGameAttackersFor({ backups: calls.mainAnswerBackupsOf([]), count: endGameAttackers, turn, answeredBy, oneCompany,",
+      "modelOf: (providerRef) => pathsFinalMembers.find((member) => member.providerRef === providerRef)?.model ?? providerRef }) }; },"].join(" ")), "the wires of `steer`").toBe(true);
+    // Its calls go through the gateway over the record: with the plain one a continued debate would buy its answered calls again.
+    expect(/await runEndGame\(\{ [^;]*? seats: pathsFinalSeats, gateway: calls\.mainAnswerGateway, writerBackups: /u.test(code), "the end game's gateway").toBe(true);
     expect(source.match(/settings\.pathResults!\.recordEndGame\(/gu)).toHaveLength(1);
     expect(source).toContain("const pathsGateway: ProviderGateway = pathsStops.gateway;");
     expect(source).toContain("seats: pathsFinalSeats, gateway: pathsGateway, store: pathsStops.store,");
