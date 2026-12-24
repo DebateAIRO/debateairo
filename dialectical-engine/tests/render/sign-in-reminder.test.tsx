@@ -608,6 +608,16 @@ describe("Keep me signed in", () => {
     expect(reminder()).toBeNull();
   });
 
+  it("the server cannot say which sign-in this browser holds now: none is ended, and the person goes on", async () => {
+    visited(ENDS - HOUR);
+    await open(ENDS - HOUR);
+    down = "/v1/session";
+    await press("[data-sign-in-keep]");
+    expect(held).toBe(sessions[1]);
+    expect(asked(/^DELETE/u)).toEqual([]);
+    expect(reminder()).toBeNull();
+  });
+
   it("the other tab's answer comes last and puts the sign-in from before back: that one is not ended either", async () => {
     visited(ENDS - HOUR);
     await open(ENDS - HOUR);
