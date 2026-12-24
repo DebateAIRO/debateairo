@@ -781,7 +781,7 @@ describe("a second copy of a dig", () => {
   it("a writing on record under an end game's instruction this release does not know is never an ordinary update: the version is written anew as an end game, with its parts", async () => {
     const first = treeOf();
     await first.run();
-    const again = treeOf({ book: bookOf(first.sent.slice(0, 1), (attempt) => ({ ...ofAnotherRelease(attempt), contractId: "end-game.write.after-dig.v2" })) });
+    const again = treeOf({ book: bookOf(first.sent.slice(0, 1), (attempt) => ({ ...ofAnotherRelease(attempt), contractId: "end-game.write.after-dig.v9" })) });
     expect(await again.run()).toBe("ANSWER_UPDATED");
     expect(again.keys()).toEqual([WRITE, CHECK]);
     expect(again.parts).toEqual(first.parts);

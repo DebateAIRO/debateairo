@@ -777,9 +777,11 @@ describe("a result debate: the answer so far also says what the path settles, it
       sentBack: logged.filter((entry) => entry.event === "PATH_OUTCOME_SENT_BACK").map((entry) => entry.detail),
       putBack: logged.filter((entry) => /^PATH_OUTCOME_ITEMS?_(?:NOT_)?PUT_BACK$/u.test(entry.event)).map((entry) => entry.detail) };
   }
-  /** The draft handed back to its writer, the packet's assistant message, says the path settles exactly this, letter for letter. */
-  const draftSaying = (members: Readonly<{ items: unknown; not_taken: unknown; nothing_settled: unknown }>) =>
-    ({ role: "assistant", content: expect.stringContaining(JSON.stringify(members).slice(1, -1)) as string });
+  /** The draft handed back to its writer, the packet's assistant message: the whole of what it wrote, letter for letter, with what it said the path settles. */
+  const draftSaying = (members: Readonly<{ items: unknown; not_taken: unknown; nothing_settled: unknown }>) => {
+    const { line, summary, fate, what_changed, view } = JSON.parse(written()) as Record<string, unknown>;
+    return { role: "assistant", content: JSON.stringify({ line, summary, ...members, fate, what_changed, view }) };
+  };
   const codesOf = (read: Readonly<{ parseStatus: string; parseError?: string | null }>): readonly string[] =>
     read.parseStatus === "PARSED" ? [] : (JSON.parse(read.parseError!) as { message: string }[]).map((issue) => issue.message);
 
@@ -847,8 +849,6 @@ describe("a result debate: the answer so far also says what the path settles, it
     expect(took.calls).toBe(1);
   });
 
-  it("a second reply that is no better, broken or missing never costs the path its first, and never asks a backup writer", async () => {
-    const otherSkipping = written({ line: "Another answer.", items: [SALT], not_taken: [], nothing_settled: null });
   // Final review of stage 2, F Important 1: an AI asked again deals with the steam and forgets the salt.
   describe("what a later reply forgets of an earlier one is put back by code, as after a dig: disputed, with no other side", () => {
     const SALT_P1 = { ...SALT, rests_on: ["P1"] };
@@ -887,6 +887,8 @@ describe("a result debate: the answer so far also says what the path settles, it
     }, 20_000);
   });
 
+  it("a second reply that is no better, broken or missing never costs the path its first, and never asks a backup writer", async () => {
+    const otherSkipping = written({ line: "Another answer.", items: [SALT], not_taken: [], nothing_settled: null });
     const died = new ProviderCallFailedError(new Error("socket hang up"), 3, "FAILED", "ledger:dead");
     const spent = new TypedDomainError("CALL_BUDGET_EXHAUSTED", "path-outcome:b1");
     for (const [second, after] of [[SKIPPING, 1], [otherSkipping, 1], ["This is not an answer so far.", null], [died, null], [spent, null]] as const) {

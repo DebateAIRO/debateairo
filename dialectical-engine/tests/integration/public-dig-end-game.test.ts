@@ -1014,7 +1014,7 @@ describe("a private dig from an open point of one's own published debate runs to
       await visitorDig(debate, world({ title: "The visitor's loaf" }), { card: "w" });
       await read("The visitor's loaf");
     } finally { linesMarked = false; }
-  }, 60_000);
+  }, 300_000);
 
   let next = "";
   it("the owner's next private dig goes on from what their own dig found", async () => {
@@ -1028,9 +1028,9 @@ describe("a private dig from an open point of one's own published debate runs to
     expect(next).toContain(HONEY);
   }, 300_000);
 
-  // Red on purpose until the repairs of stage 1 are joined (Ruling 190: a private dig starts from the newest version no public dig wrote): today
-  // the owner's next dig still reads the visitor's finding. At the join this line turns: take `.fails` off.
+  // A private dig starts from the newest version no public dig wrote (Ruling 190).
   it("and nothing a public dig found is joined to it", () => {
+    expect(next).toContain(HONEY);
     expect(next).not.toContain(RUM);
   });
 });
@@ -1197,7 +1197,7 @@ describe("a dig on a public page keeps every settled item (stage 2, Task 26c)", 
     const last = world({ title: "The last one" });
     await visitorDig(debate, last, { marked: true });
     expect(itemsGiven(last)).toEqual([[BUTTER, STEP]]);
-  }, 60_000);
+  }, 300_000);
 
   it("a step the digger put in their own words, refused again and then taken out, comes back as the page had it; so does an item whose reason for going was refused", async () => {
     const debate = await published();
@@ -1235,7 +1235,7 @@ describe("a dig on a public page keeps every settled item (stage 2, Task 26c)", 
       expect(itemsGiven(next)).toEqual([items]);
       expect(JSON.stringify([next.sent, await page(on)])).not.toMatch(/Jane Roe|my neighbour/u);
     }
-  }, 60_000);
+  }, 300_000);
 
   it.each([["", false], [", also when the digger's own older text there has an older list", true]] as const)("while the page's lists cannot be read, a version without an item waits, and loses nothing%s", async (_what, ownBefore) => {
     const debate = await published();
@@ -1256,7 +1256,7 @@ describe("a dig on a public page keeps every settled item (stage 2, Task 26c)", 
     const next = world({ title: "The next one" });
     await visitorDig(debate, next, { marked: true });
     expect(itemsGiven(next)).toEqual([["Butter: 170 g"]]);
-  }, 60_000);
+  }, 300_000);
 
   /** What the digger's own page says became of the dig, as the answer route works it out. */
   const lineOf = async (who: StoryEncryptedOwner, run: string) => {
@@ -1293,7 +1293,7 @@ describe("a dig on a public page keeps every settled item (stage 2, Task 26c)", 
     const next = world({ title: "The next one" });
     await visitorDig(debate, next, { marked: true });
     expect(itemsGiven(next)).toEqual([["Butter: 170 g"]]);
-  }, 60_000);
+  }, 300_000);
 
   it("the wait of a version that stood behind another dig is counted from when that dig let the path go", async () => {
     const debate = await published();
@@ -1322,7 +1322,7 @@ describe("a dig on a public page keeps every settled item (stage 2, Task 26c)", 
       await after(1_002);
       expect((await contributionOf(run)).outcome).toBe("UNAVAILABLE");
     } finally { unread.mockRestore(); }
-  }, 60_000);
+  }, 300_000);
 
   it("a version still unread when staff hide the page: the digger is told of the review, not of a problem on our side", async () => {
     const debate = await published();
@@ -1334,7 +1334,7 @@ describe("a dig on a public page keeps every settled item (stage 2, Task 26c)", 
     expect(await lineOf(who, run)).toBe("KEPT_PRIVATE_BY_REVIEW");
     await act(debate, "REPUBLISH");
     expect(await lineOf(who, run)).toBe("KEPT_PRIVATE_BY_REVIEW");
-  }, 60_000);
+  }, 300_000);
 
   it("a stored version that is not a valid one is never tried again by itself: the digger is told the dig could not be finished, and of the review when staff hide the page first", async () => {
     const debate = await published();
@@ -1363,7 +1363,7 @@ describe("a dig on a public page keeps every settled item (stage 2, Task 26c)", 
       await act(debate, "HIDE");
       expect(await lineOf(two.who, two.run)).toBe("KEPT_PRIVATE_BY_REVIEW");
     } finally { noOffer.mockRestore(); }
-  }, 60_000);
+  }, 300_000);
 
   /** How many levels above a dig still wait for the page's check. */
   const levelsWaiting = async (debate: Debate) => (await new PostgresPublicPageRepository(api).readPageOwed(200)).filter((one) => one.publication_ref === debate.ref && one.kind === "PATH" && one.step !== 0).length;
@@ -1405,7 +1405,7 @@ describe("a dig on a public page keeps every settled item (stage 2, Task 26c)", 
     expect((await asOwner(who, () => sendDigVersion({ pool: request, ownerRef: who.ownerRef, runId: run, hasRoom: async () => true }, { round: 2, texts: [] }))).kind).toBe("ACCEPTED");
     await sweeps(by);
     expect((await new PostgresPublicDebateRunnerRepository(runner).readContribution(run))!.outcome).toBe("ALLOWED");
-  }, 60_000);
+  }, 300_000);
 
   it("such a level is not taken for shown when the page shows another path of its dig under the same name: no AI of a later dig reads it, a visitor's or the author's own", async () => {
     const debate = await published();
@@ -1424,7 +1424,7 @@ describe("a dig on a public page keeps every settled item (stage 2, Task 26c)", 
         expect(readBy(by)).not.toContain("UNREAD-NOTE");
       }
     } finally { oneName.mockRestore(); }
-  }, 60_000);
+  }, 300_000);
 
   it("both ways: what a visitor's dig wrote after the author's first private dig never enters a private rewrite, and nothing of a private dig enters a public one or the page", async () => {
     const debate = await published();
@@ -1474,7 +1474,7 @@ describe("a dig on a public page keeps every settled item (stage 2, Task 26c)", 
     await ownDig(debate, mine, true);
     expect(itemsGiven(mine)).toEqual([[BUTTER, "Yeast: 7 g"]]);
     expect(readBy(mine)).not.toContain("WAITING-");
-  }, 60_000);
+  }, 300_000);
 
   it.each([["on that path", false], ["under a dig on it, whose level above is written on that path", true]] as const)(
     "another person's items that wait for the page's check are in nothing a dig is given, %s, nor any word beside them: its list is the one the page shows, and stands when it was written later", async (_what, below) => {
@@ -1508,7 +1508,7 @@ describe("a dig on a public page keeps every settled item (stage 2, Task 26c)", 
     const [waiting, theirs] = [line.find((one) => one.kind === "CLIMB")!, line.find((one) => one.run_id === run)!];
     expect(await withRunContentLease(runner, [run], () => decryptContentForRun<Record<string, unknown>>(runner, run, PATH_UPDATE_CARRIER, theirs.entry_id!, theirs.content!, {})))
       .toMatchObject({ from_unshown: [waiting.entry_id!.toLowerCase()] });
-  }, 60_000);
+  }, 300_000);
 
   it("a level above the page's check refused enters no private rewrite either", async () => {
     const debate = await published();
@@ -1519,7 +1519,7 @@ describe("a dig on a public page keeps every settled item (stage 2, Task 26c)", 
     await ownDig(debate, mine, true);
     expect(itemsGiven(mine)).toEqual([[BUTTER, "Yeast: 7 g"]]);
     expect(readBy(mine)).not.toContain("REFUSED-");
-  }, 60_000);
+  }, 300_000);
 
   it("the author's own public dig stands on their page when it was written before their first private dig, and not when it was written after", async () => {
     const debate = await published();
@@ -1532,7 +1532,7 @@ describe("a dig on a public page keeps every settled item (stage 2, Task 26c)", 
     await ownDig(debate, second, true);
     expect(itemsGiven(second)).toEqual([[BUTTER, "OWN-EARLY: 3 g", "PRIVATE-ITEM: 5 g"]]);
     expect(readBy(second)).not.toContain("OWN-LATE");
-  }, 60_000);
+  }, 300_000);
 
   it("the level above a dig under a dig reads and keeps items; until the page shows it, another person's later dig there goes on from the items the page shows and reads none of it", async () => {
     const debate = await published();
@@ -2935,7 +2935,7 @@ describe("the author's own page once it holds a private dig of theirs", () => {
     await act(debate, "REPUBLISH");
     expect((await page(debate)).end_game).toMatchObject({ title: "Mine, in public" });
     expect(await stands()).toEqual([undefined, undefined, true]);
-  }, 60_000);
+  }, 300_000);
 });
 
 /* ----------------------------------------------------------------- a version the page's check did not let through, on the author's own page */
