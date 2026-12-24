@@ -25,7 +25,7 @@ import { pathPlanFromMenu, pathPlanReduce, pathPlanRows, pathPlanToStartPaths, p
 import type { DigPickAuthor } from "../../apps/api/src/dig-admission.js";
 import type { QuestionLanguageLock } from "../../apps/api/src/question-language/decider.js";
 import {
-  digPathTitleOf, storedSetOf, verifyStartCheckAtAsk, verifyStartPathsAtAsk
+  digPathTitleOf, startQuestionCheckText, storedSetOf, verifyStartCheckAtAsk, verifyStartPathsAtAsk
 } from "../../apps/api/src/start-paths-at-ask.js";
 import {
   newStartStepKey, signStartCheck, signStartCombine, signStartList, signStartMenu, startMembersHash, type StartStepKey
@@ -244,6 +244,68 @@ describe("verifyStartPathsAtAsk: the paths signed at Next, read back at Start (s
       const v = verify(ask({}, { paths: [{ ...COMBINED, members: [{ own_text: "Fish?" }, { viewpoint_id: "pt14" }], combine_ref: ref }] }));
       expect(v.paths[0]).toMatchObject({ author: "AI_COMBINED", ownWords: ["Fish?"] });
       expect(v.paths[0]!.viewpoints[0]).toEqual({ viewpointId: null, pickNo: null, title: null, question: "Fish?", own: true });
+    });
+
+    describe("an AI's words for linked paths that are all the person's own, written on another list for the same question", () => {
+      const FISH = "Do the plants harm the fish in the Danube?";
+      const own = (question: string) => ({ viewpoint_id: null, pick_no: null, title: null, question });
+      type Combine = Parameters<typeof signStartCombine>[1];
+      const OLD_LIST = { kind: "MENU", menuId: "o".repeat(22) } as const;
+      const refOf = (over: Partial<Combine> = {}) => signStartCombine(KEY, { ownerScope: OWNER, context: OLD_LIST, ...COMBINED, questionLine: Q,
+        membersHash: startMembersHash([own(OWN_TEXT), own(FISH)]), ...over });
+      const linked = (over: Partial<StartPathChoice> = {}): StartPathChoice =>
+        ({ ...COMBINED, members: [{ own_text: OWN_TEXT }, { own_text: FISH }], combine_ref: refOf(), ...over });
+      const read = (path: StartPathChoice) => verify(ask({}, { paths: [path], width: 3 })).paths[0]!;
+      const authorOf = (path: StartPathChoice) => read(path).author;
+
+      it("are the AI's, whichever way round the two are sent", () => {
+        expect(authorOf(linked())).toBe("AI_COMBINED");
+        expect(authorOf(linked({ members: [{ own_text: FISH }, { own_text: OWN_TEXT }] }))).toBe("AI_COMBINED");
+      });
+
+      it("only who wrote them is said differently: every other word kept and checked is what it is without the reference", () => {
+        const { combine_ref: _ref, ...without } = linked();
+        void _ref;
+        const named = verify(ask({}, { paths: [linked()], width: 3 }));
+        const unnamed = verify(ask({}, { paths: [without], width: 3 }));
+        expect(unnamed.paths[0]!.author).toBe("PERSON_EDITED");
+        expect(named).toEqual({ ...unnamed, paths: [{ ...unnamed.paths[0]!, author: "AI_COMBINED" }] });
+        expect(named.ownWords).toEqual([COMBINED.title, COMBINED.question, OWN_TEXT, FISH]);
+        const checked = (ownWords: readonly string[]) => startQuestionCheckText({ questionLine: Q, purposeLines: undefined, ownWords,
+          startCheckVerified: true, questionEdited: false });
+        expect(checked(named.ownWords)).toBe([COMBINED.title, COMBINED.question, OWN_TEXT, FISH].join("\n"));
+      });
+
+      it.each<[string, StartPathChoice]>([
+        ["another person's", linked({ combine_ref: refOf({ ownerScope: OTHER_OWNER }) })],
+        ["the same person's, for another question", linked({ combine_ref: refOf({ questionLine: "Should Romania build more wind farms?" }) })],
+        ["one that names no question", linked({ combine_ref: signStartCombine(KEY, { ownerScope: OWNER, context: OLD_LIST, ...COMBINED,
+          membersHash: startMembersHash([own(OWN_TEXT), own(FISH)]) }) })],
+        ["one letter of the question changed", linked({ question: `${COMBINED.question.slice(0, -2)}s?` })],
+        ["one letter of the title changed", linked({ title: `${COMBINED.title}.` })],
+        ["one letter of an own path changed", linked({ members: [{ own_text: OWN_TEXT }, { own_text: `${FISH}?` }] })],
+        ["an own path left out", linked({ members: [{ own_text: OWN_TEXT }, { own_text: "Another worry of mine." }] })],
+        ["written over a dig", linked({ combine_ref: refOf({ context: { kind: "DIG", parentRunId: PARENT_RUN_ID } }) })],
+        ["signed with another key", linked({ combine_ref: flippedMac(refOf()) })]
+      ])("never pass for others: %s", (_name, path) => {
+        expect(authorOf(path)).toBe("PERSON_EDITED");
+      });
+
+      it("never with a path of a list among them, sent as it is or under the person's name", () => {
+        const pt14 = { viewpoint_id: "pt14", pick_no: null, title: PT14.title, question: PT14.question };
+        const ref = refOf({ membersHash: startMembersHash([own(OWN_TEXT), pt14]) });
+        expect(authorOf(linked({ members: [{ own_text: OWN_TEXT }, { viewpoint_id: "pt14" }], combine_ref: ref }))).toBe("PERSON_EDITED");
+        expect(authorOf(linked({ members: [{ own_text: OWN_TEXT }, { own_text: PT14.question }], combine_ref: ref }))).toBe("PERSON_EDITED");
+        // The other way round: signed for the person's own words, sent with the list's path that says the same.
+        const same = refOf({ membersHash: startMembersHash([own(OWN_TEXT), own(PT14.question)]) });
+        expect(authorOf(linked({ members: [{ own_text: OWN_TEXT }, { own_text: PT14.question }], combine_ref: same }))).toBe("AI_COMBINED");
+        expect(authorOf(linked({ members: [{ own_text: OWN_TEXT }, { viewpoint_id: "pt14" }], combine_ref: same }))).toBe("PERSON_EDITED");
+      });
+
+      it("one own path alone stays the person's own view", () => {
+        const ref = refOf({ membersHash: startMembersHash([own(OWN_TEXT)]) });
+        expect(authorOf({ ...COMBINED, members: [{ own_text: OWN_TEXT }], combine_ref: ref })).toBe("PERSON_OWN_VIEW");
+      });
     });
 
     it("ownWords: the person's paths give their title, question and own text (once each); the set adds them up", () => {

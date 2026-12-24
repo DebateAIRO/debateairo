@@ -17,7 +17,7 @@ import { questionWithPurposeLines, readPurposeLinesOf, recordPurposeLinesAtAsk, 
 import type { QuestionLanguageLock } from "./question-language/decider.js";
 import {
   signStartCombine, startBriefCandidateHash, startCheckJudgedAsPublicText, startMembersHash, startRefQuestionOf, startRefVersionOf,
-  verifyStartCheck, verifyStartCombine, verifyStartList, verifyStartMenu, type BriefCopyScope, type StartCombineContext, type StartRefBinding, type StartRefCheck,
+  verifyStartCheck, verifyStartCombine, verifyStartCombineOfOwnPaths, verifyStartList, verifyStartMenu, type BriefCopyScope, type StartCombineContext, type StartRefBinding, type StartRefCheck,
   type StartStepKey
 } from "./start-step/signing.js";
 import type { StartStepBinding } from "./start-step/step.js";
@@ -276,19 +276,37 @@ function pickMemberOf(pickNo: number, dig: StartDig): StoredPathViewpoint {
 const memberKeyOf = (member: StoredPathViewpoint): string =>
   member.viewpointId !== null ? `v:${member.viewpointId}` : member.pickNo !== null ? `p:${member.pickNo}` : `o:${member.question}`;
 
-/** The combine_ref of a path verifies over its context, its resolved members' hash and its own words; a failing one is no refusal. */
-function combinedByAi(key: StartStepKey, ownerScope: string, context: StartCombineContext, path: StartPathChoice,
-  members: readonly StoredPathViewpoint[]): boolean {
-  if (path.combine_ref === undefined) return false;
-  const membersHash = startMembersHash(members.map((member) =>
-    ({ viewpoint_id: member.viewpointId, pick_no: member.pickNo, title: member.title, question: member.question })));
+const membersHashOf = (members: readonly StoredPathViewpoint[]): string => startMembersHash(members.map((member) =>
+  ({ viewpoint_id: member.viewpointId, pick_no: member.pickNo, title: member.title, question: member.question })));
+
+/** A reference that does not verify is no refusal: the words are then not the AI's. */
+function verifies(check: () => void): boolean {
   try {
-    verifyStartCombine(key, { ownerScope, context, membersHash, title: path.title, question: path.question, ref: path.combine_ref });
+    check();
     return true;
   } catch (error) {
     if (error instanceof TypedDomainError) return false;
     throw error;
   }
+}
+
+/** The combine_ref of a path verifies over its context, its resolved members' hash and its own words. */
+function combinedByAi(key: StartStepKey, ownerScope: string, context: StartCombineContext, path: StartPathChoice,
+  members: readonly StoredPathViewpoint[]): boolean {
+  const ref = path.combine_ref;
+  return ref !== undefined && verifies(() => verifyStartCombine(key, { ownerScope, context, membersHash: membersHashOf(members), title: path.title,
+    question: path.question, ref }));
+}
+
+/**
+ * An AI wrote these words for these very paths of the person's own, on another list for the same question (the list of paths was
+ * written again since). Never with a member that is not the person's own words: such a member is the list's.
+ */
+function combinedByAiOnAnotherList(key: StartStepKey, ownerScope: string, questionHash: string, path: StartPathChoice,
+  members: readonly StoredPathViewpoint[]): boolean {
+  const ref = path.combine_ref;
+  return ref !== undefined && members.length > 1 && members.every(isOwn) && verifies(() => verifyStartCombineOfOwnPaths(key, { ownerScope,
+    questionHash, membersHash: membersHashOf(members), title: path.title, question: path.question, ref }));
 }
 
 const sameWords = (path: StartPathChoice, title: string, question: string): boolean =>
@@ -448,7 +466,10 @@ export function verifyStartPathsAtAsk(input: Readonly<{ key: StartStepKey; owner
   const paths = Object.freeze(chosen.paths.map((path, index) => {
     const members = resolved[index]!;
     const author = authorOf(path, members, () => combinedByAi(key, ownerScope, context, path, members), from);
-    return storedPathOf(index, author, path.title, path.question, members);
+    const stored = storedPathOf(index, author, path.title, path.question, members);
+    // Only who wrote it is said differently: `ownWords`, which the check at Start and the debate read, stay what they are without it.
+    return author === "PERSON_EDITED" && reading !== null && combinedByAiOnAnotherList(key, ownerScope, reading.question, path, members)
+      ? Object.freeze({ ...stored, author: "AI_COMBINED" as const }) : stored;
   }));
   if (chosen.chosen_by === "AIS" && paths.some((path) => path.author !== "AI_SUGGESTION")) throw invalid();
 
