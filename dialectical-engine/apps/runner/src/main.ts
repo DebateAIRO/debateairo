@@ -16,6 +16,7 @@ import { createTeamAlarmRowWriter, startTeamAlarmRetirement } from "@debateai/db
 import { MemoryRepository } from "@debateai/memory";
 import { MonthPause, monthPaused } from "./month-pause.js";
 import { createChecksSpareGates } from "./checks-spare-gates.js";
+import { createClaimProbes } from "./claim-probes.js";
 import { createGateBook } from "./gate-book.js";
 import { createOwnCompanyChecks } from "./own-company-checks.js";
 import { composePathRewrite, PATH_REWRITE_WRITER_MODEL } from "./path-rewrite-composition.js";
@@ -366,6 +367,8 @@ function targetGateway(target: (typeof providerTargets)[number]): ProviderGatewa
 const gateBook = previewGate === undefined ? null : createGateBook({ readGate: previewGateStateReader(previewGate) });
 const checksSpareGates = previewGate === undefined || gateBook === null ? null
   : createChecksSpareGates({ subjects: previewCallSubjects(previewGate), book: gateBook });
+/** Preview only: the small calls of every pickup, held to the same count (claim-probes.ts). */
+const claimProbes = gateBook === null ? null : createClaimProbes({ book: gateBook });
 /**
  * LG-A (spec 2026-10-15, L32; controller ruling 1, ruling R10): every target's gateway first, so the structure-repair
  * route can name the repair model's own (Haiku's, through its own gate); then every target's gateway is wrapped by
@@ -504,19 +507,22 @@ const investigationClose = investigationCloseComposed === undefined ? undefined 
 /**
  * The claim-time probe of one target (both claim probes below). Spec 2026-10-11 busy model §2: on the
  * preview, a gate-proven unbilled refusal gets the one 60-second resend, as at ask time, and the claim
- * keeps the LAST observation (the runner records it). Off the preview: one probe, exactly as before.
+ * keeps the LAST observation (the runner records it). Pickups at the same moment share it, and it leaves by the gate's own count
+ * (claim-probes.ts). Off the preview: one probe, exactly as before.
  */
 function observeClaimTarget(target: (typeof providerTargets)[number]) {
   // R1: a probe is a model call through the gate too (its 60-second resend included): counted until it settles.
   const leave = modelCalls.enter();
-  return observeClaimTimeTarget({
+  const gate = previewGate === undefined ? null : previewCallSubjects(previewGate).subjectOf(target.providerRef).gate;
+  const observe = () => observeClaimTimeTarget({
     preview: previewGate !== undefined,
     target,
     timeoutMs: previewGate === undefined ? environment.PROVIDER_PROBE_TIMEOUT_MS : PREVIEW_GLM_DEADLINE_MS,
     ...(previewGate === undefined ? {} : previewProbeControls(target)),
-    fetchImplementation: previewFetch,
+    fetchImplementation: claimProbes === null || gate === null ? previewFetch : claimProbes.fetchAt(gate, previewFetch),
     clock: () => new Date()
-  }).finally(leave);
+  });
+  return (claimProbes === null ? observe() : claimProbes.shared(target.providerRef, observe)).finally(leave);
 }
 // Side-by-side spec §3: every work repository this process builds serves only this release's work items (claims,
 // renewals, the start-up re-send, failure writes), and its failure writes land only under this worker's live claim.
