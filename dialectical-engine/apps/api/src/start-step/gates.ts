@@ -31,17 +31,22 @@ export type StartGateCall<T> = Readonly<{
   /** Whether it waits for its turn at the gate, or is held when another of our calls is there. */
   queue: boolean;
   /**
-   * How long it may keep others waiting at the gate. It is not cut then, for it is paid: whoever waits, or comes later, is told HELD at once
-   * instead, until it has ended. No second call goes beside it: each call that hangs keeps one of the gate's few places, which debates need
-   * too. (For the gate's count a second would be harmless: calls open together count once, and one that was sent and ran out
-   * of time counts not at all.)
+   * How long it may keep others waiting at the gate, from when it was sent. It is not cut then, for it is paid: whoever waits, or comes
+   * later, is told HELD at once instead, until it has ended. No second call goes beside it: each call that hangs keeps one of the gate's few
+   * places, which debates need too. (For the gate's count a second would be harmless: calls open together count once, and one that was sent
+   * and ran out of time counts not at all.)
    * Absent: they wait for its end.
    */
   keepsOthersMs?: number;
   /** Asked when its turn comes: whether it is still wanted. */
   wanted(): boolean;
+  /**
+   * Whether the call may still wait for its turn on its way, or be kept back there (person-gates.ts). `send` then says itself when it really
+   * goes (`left`). One that never went counts as not sent: HELD, and no try.
+   */
+  saysWhenItLeft?: true;
   /** The call itself. `answered`: null when the call cannot say, and then the gate's own count does. */
-  send(): Promise<Readonly<{ value: T; answered: boolean | null }>>;
+  send(left: () => void): Promise<Readonly<{ value: T; answered: boolean | null }>>;
 }>;
 export interface StartPassGates {
   /** Whether every one of these models could be called now: no gate of theirs is shut, or has one of our calls. None, or one with no gate: no. */
@@ -106,7 +111,7 @@ export function createStartGates(ports: Readonly<Partial<Record<PreviewGateName,
           await Promise.all(gates.map((gate) => taken.get(gate)?.free));
           return !over() && (await Promise.all(gates.map(lets))).every(Boolean);
         },
-        async call<T>(model: string, { queue, keepsOthersMs, wanted, send }: StartGateCall<T>): Promise<Readonly<{ value: T }> | "HELD"> {
+        async call<T>(model: string, { queue, keepsOthersMs, saysWhenItLeft, wanted, send }: StartGateCall<T>): Promise<Readonly<{ value: T }> | "HELD"> {
           const gate = gateOf(model);
           if (gate === null) return "HELD";
           for (let before = taken.get(gate); before !== undefined; before = taken.get(gate)) {
@@ -120,11 +125,16 @@ export function createStartGates(ports: Readonly<Partial<Record<PreviewGateName,
           taken.set(gate, turn);
           let sent = false;
           let limit: ReturnType<typeof setTimeout> | undefined;
-          try {
-            if (over() || !wanted() || !await lets(gate) || over() || !wanted()) return "HELD";
+          const left = (): void => {
+            if (sent) return;
             sent = true;
             if (keepsOthersMs !== undefined) limit = setTimeout(becomesLate, keepsOthersMs);
-            const { value, answered } = await send();
+          };
+          try {
+            if (over() || !wanted() || !await lets(gate) || over() || !wanted()) return "HELD";
+            if (saysWhenItLeft !== true) left();
+            const { value, answered } = await send(left);
+            if (!sent) return "HELD";
             alone.set(gate, now());
             if (answered === false) ended = true;
             else if (answered === null) {
@@ -133,7 +143,7 @@ export function createStartGates(ports: Readonly<Partial<Record<PreviewGateName,
             }
             return Object.freeze({ value });
           } catch (error) {
-            alone.set(gate, now());
+            if (sent) alone.set(gate, now());
             ended = true;
             throw error;
           } finally {

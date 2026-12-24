@@ -156,6 +156,7 @@ function harness(options: Readonly<{
         const target = targetOf(model)!;
         const seam = input.seamFor(kind, target);
         await seam.assertCallAllowed(PROJECTION);
+        input.goes?.left();
         await new Promise((resolve) => { setTimeout(resolve, options.times?.[kind] ?? 1_000); });
         await seam.recordCall({ providerRef: target.providerRef, usage: USAGE, projection: PROJECTION });
         const reply = replies[kind](request.spec.material);

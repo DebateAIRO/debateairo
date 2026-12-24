@@ -150,6 +150,7 @@ function harness(options: Readonly<{
           return outcome;
         };
         await seam.assertCallAllowed(PROJECTION);
+        input.goes?.left();
         const away = options.down?.(request.callSiteKey) === true;
         if (away && options.downMs !== undefined) await new Promise((resolve) => { setTimeout(resolve, options.downMs); });
         if (away) return ended({ kind: "FAILED", code: "TEST_OUT_OF_REACH" });
@@ -616,7 +617,7 @@ describe("the points of a dig on somebody else's debate put together while peopl
     let most = 0;
     const gates: typeof pass = { ...pass, call: async (model, asked) => {
       held.push(model);
-      return pass.call(model, { ...asked, send: async () => { most = Math.max(most, open += 1); return asked.send().finally(() => { open -= 1; }); } });
+      return pass.call(model, { ...asked, send: async (left) => { most = Math.max(most, open += 1); return asked.send(left).finally(() => { open -= 1; }); } });
     } };
     const check = refOfCheck(await h.checked(INPUT));
     const joined = h.step.combine({ context: { kind: "PUBLIC_DIG", public_ref: "1a2b3c4d-5e6f-4a70-8b81-c2d3e4f50617", places: ["path:b2"] }, reading_level: "plain",
