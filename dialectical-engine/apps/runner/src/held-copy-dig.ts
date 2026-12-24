@@ -516,7 +516,7 @@ export async function advanceHeldDig(settings: PublicTreeRunnerSettings, digRunI
     // Hidden for a review: no work goes on for the copy, and the wait is no failure.
     if (dig.state === "UNDER_REVIEW") return await waitsForReview(settings, held, digRunId);
     // What the round has written so far: a pass that writes more is progress, and its give-up clock starts again.
-    progress = { before: await writtenCountOf(held, digRunId) };
+    progress = { before: (await writtenCountOf(held, digRunId)) ?? 0 };
     const tree = heldTreeSettingsOf(settings, digRunId);
     const read = await readHeldMaterial(settings.pool, digRunId);
     // A re-opened round whose material its owner's "try again" is keeping right now (none yet, or the one a review made out of date): a
@@ -591,11 +591,12 @@ async function reviewedOf(settings: PublicTreeRunnerSettings, held: PostgresHeld
 
 /** The round's written rows when a pass began (its own rows on the copy's line and its main answers). */
 type Progress = Readonly<{ before: number }>;
-/** Exported for empty-dig.ts: a dig with none left its person nothing on the copy. */
-export async function writtenCountOf(held: PostgresHeldCopyRunnerRepository, digRunId: string): Promise<number> {
-  const line = ((await held.readLine(digRunId)) ?? []).filter((entry) => same(entry.run_id, digRunId) && finished(entry.state));
-  const answers = ((await held.readAnswers(digRunId)) ?? []).filter((answer) => same(answer.run_id, digRunId) && finished(answer.outcome));
-  return line.length + answers.length;
+/** Exported for empty-dig.ts: a dig with none left its person nothing on the copy. Null: not known (the copy deleted, or its page taken down). */
+export async function writtenCountOf(held: PostgresHeldCopyRunnerRepository, digRunId: string): Promise<number | null> {
+  const [line, answers] = [await held.readLine(digRunId), await held.readAnswers(digRunId)];
+  if (line === null || answers === null) return null;
+  return line.filter((entry) => same(entry.run_id, digRunId) && finished(entry.state)).length
+    + answers.filter((answer) => same(answer.run_id, digRunId) && finished(answer.outcome)).length;
 }
 /** Waits that are no failure: the dig's own debate has not stored its result yet, or a re-open's material is being kept. */
 const NOT_YET_CODES: ReadonlySet<string> = new Set(["HELD_COPY_DIG_INPUT_NOT_YET", "HELD_COPY_MATERIAL_NOT_YET"]);
@@ -608,7 +609,7 @@ const NOT_YET_CODES: ReadonlySet<string> = new Set(["HELD_COPY_DIG_INPUT_NOT_YET
  */
 async function delayed(settings: PublicTreeRunnerSettings, digRunId: string, now: number, code: string, dig: HeldCopyDigForRunner,
   held: PostgresHeldCopyRunnerRepository, progress: Progress | null): Promise<HeldAdvance> {
-  if (progress !== null && (await writtenCountOf(held, digRunId).catch(() => progress.before)) > progress.before) {
+  if (progress !== null && ((await writtenCountOf(held, digRunId).catch(() => progress.before)) ?? 0) > progress.before) {
     await held.clearTrouble(digRunId).catch(() => false);
   }
   const since = NOT_YET_CODES.has(code) ? null : await held.noteTrouble(digRunId).catch(() => null);
