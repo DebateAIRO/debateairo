@@ -17,7 +17,7 @@ import {
 import { readQuestionSubjects, subjectsForAsk, type QuestionSubjects } from "../../apps/api/src/question-check/subjects.js";
 import type { QuestionCheckPort } from "../../apps/api/src/question-check/transport.js";
 import {
-  digBriefLinesOf, digBriefSlotLinesOf, isServersDigQuestion, pageSuggestionsByIdOf, provenTextsOf, PUBLIC_DIG_UNMATCHED_SUGGESTION, publicDigStartDecision,
+  digBriefLinesOf, digBriefSlotLinesOf, isServersDigQuestion, pageSuggestionsByIdOf, pickAsStored, provenTextsOf, PUBLIC_DIG_UNMATCHED_SUGGESTION, publicDigStartDecision,
   questionLineTypedPart, stringsOf, typedTextsOfPublicDig
 } from "../../apps/api/src/question-check/typed-texts.js";
 import { SUPPORT_RELAY_PROVIDER_REF } from "../../apps/api/src/support/model.js";
@@ -91,6 +91,13 @@ describe("Start's decision on what was typed, kept with the dig", () => {
   const decide = (picks: readonly DigPick[], more: Partial<Parameters<typeof publicDigStartDecision>[0]> = {}) => publicDigStartDecision({ picks,
     pageSuggestions: page, questionIsServers: true, purposeLinesSent: false, startCheckSent: false, startPathsSent: false, startPathsOfBrief: false, paths: null, cardPlace: null,
     members: MEMBERS, judgeTyped: 0, ...more });
+
+  it("several cards a person put together are their own thought: never a dig where nothing was typed, even when every word is the page's", () => {
+    expect(decide([]).nothingTyped).toBe(true);
+    expect(decide([], { cardPlace: "w" }).nothingTyped).toBe(true);
+    expect(decide([], { cardPlace: "w", cardsLinked: false }).nothingTyped).toBe(true);
+    expect(decide([], { cardPlace: "w", cardsLinked: true }).nothingTyped).toBe(false);
+  });
 
   it("the question the server builds itself from the brief is not typed; answers and the note may be left out, never moved, repeated or added to", () => {
     expect(isServers(servers)).toBe(true);

@@ -181,6 +181,8 @@ export function isPublicAddedPathRef(ref: string): boolean {
  *    first. On the contribution that added the path (`added_path`), and on the owner's list of added paths, it says what the path was made
  *    from; on a later contribution, which other cards that dig took. Absent: a dig on one card. Two digs can land on one path with other
  *    cards beside the first, so which cards are taken is `dug_cards`, never a path's `joined_cards` alone.
+ *  - `joined_count`: how many cards that dig put together, wherever `joined_cards` would stand. It stays when the person's account is gone,
+ *    and `joined_cards` does not, so a page says how many from this and names them from the other. Absent: a dig on one card.
  *  - `dug_cards` on the owner's read: every card a dig took, with the path that stands in its place, as the page's own read has always said it.
  *  - `cards_link`: true while two to `LINKED_PUBLIC_CARDS_MAX` of these cards may be linked into one dig. Absent: not offered.
  */
@@ -196,6 +198,7 @@ export const LINKED_PUBLIC_CARDS_MAX = START_STEP_LIMITS.ownWordsAndPicksPerPath
 export const LINKED_PUBLIC_CARDS_OFFERED: boolean = true;
 export const PublicCardPlaceSchema = z.string().max(160).refine((place) => publicAddedPathRefOf(place) !== null, { message: "a card under the main question" });
 const JoinedCardsSchema = z.array(PublicCardPlaceSchema).min(2).max(LINKED_PUBLIC_CARDS_MAX);
+const JoinedCountSchema = z.number().int().min(2).max(LINKED_PUBLIC_CARDS_MAX);
 export const PublicCardsFields = {
   held_cards: z.array(PublicCardPlaceSchema).max(DIG_RESULT_LIMITS.openNowMax).optional(),
   cards_link: z.literal(true).optional()
@@ -1829,6 +1832,7 @@ export const PublicContributionSchema = z.object({
   not_checked: z.literal(true).optional(),
   // The cards under the main question the dig that wrote this put together (`joined_cards`, above).
   joined_cards: JoinedCardsSchema.optional(),
+  joined_count: JoinedCountSchema.optional(),
   // This contribution added its path to the page: a dig on a card under the main question, the first on that card (its reference names
   // the card, PUBLIC_ADDED_PATH_PREFIX). Later contributions on the same path change it as on any other. Absent: an existing path.
   added_path: z.literal(true).optional(),
@@ -1882,6 +1886,7 @@ export const OwnerPublicChangesSchema = z.object({
     added_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u),
     added_by: z.string().trim().min(1).nullable(),
     joined_cards: JoinedCardsSchema.optional(),
+    joined_count: JoinedCountSchema.optional(),
     // What the dig that added it gave back (./dig-result.ts): the word that stands where the card stood, what it settled and the
     // narrower point it left open. Absent: added before these were kept.
     ...DigResultFields,

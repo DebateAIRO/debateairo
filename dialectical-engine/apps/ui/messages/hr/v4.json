@@ -781,7 +781,7 @@
   "v4.nest.tooDeep": "Ovo bi išlo dublje od 10 razina, pa nije pokrenuto. Ništa nije iskorišteno iz vaše kvote.",
   "v4.nest.picksOnePath": "Vaši odabiri su na različitim pravcima, pa ovo produbljivanje nije pokrenuto. Produbljivanje spaja odabire samo s jednog pravca. Ništa nije iskorišteno iz vaše kvote.",
   "v4.nest.freePicksMax": "U besplatnom planu produbljivanje spaja najviše {count} odabira, pa ovo produbljivanje nije pokrenuto. Ništa nije iskorišteno iz vaše kvote.",
-  "v4.nest.publicQuestionNotYet": "U javnoj raspravi produbljivanje ispod glavnog pitanja obuhvaća jednu po jednu karticu, i to samo karticu koju stranica prikazuje, pa ovo produbljivanje nije pokrenuto. Ništa nije iskorišteno iz vaše kvote.",
+  "v4.nest.publicQuestionNotYet": "On a public debate, a dig under the main question takes one card, or up to four that you link, and only cards the page shows, so this dig wasn't started.",
   "v4.nest.publicCardDigging": "Netko već produbljuje ovu karticu u javnoj raspravi, pa ovo produbljivanje nije pokrenuto. Ništa nije iskorišteno iz vaše kvote.",
   "v4.nest.publicCardDug": "Ova kartica je već produbljena, a pravac koji je iz toga nastao nalazi se na javnoj stranici rasprave: tamo produbite taj pravac. Ništa nije iskorišteno iz vaše kvote.",
   "v4.digPage.lookedInto": "Ovo produbljivanje istražilo je: {picks}",

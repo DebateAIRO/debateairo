@@ -252,15 +252,19 @@ export function publicPathViews(debate: PublicDebate): readonly PublicPathView[]
     if (result !== null) path.result = result;
     const whatChangedEdited = contribution.what_changed.flatMap((_, at) => (edits.has(`what_changed/${String(at)}`) ? [at] : []));
     path.additions.unshift({ contributor: contribution.contributor, on: contribution.contributed_on, whatChanged: contribution.what_changed, ...(from === null ? {} : { from,
-      ...joinedCount(contribution.joined_cards) }),
+      ...joinedCount(contribution) }),
       ...(whatChangedEdited.length === 0 ? {} : { whatChangedEdited }), ...(contribution.update_ref === undefined ? {} : { ref: contribution.update_ref }) });
   }
   return paths;
 }
 
-/** How many cards a path was put together from. Not said by the read (as once its author's account is gone), or fewer than two: no count. */
-export function joinedCount(cards: readonly string[] | undefined): Readonly<{ cards?: number }> {
-  return cards === undefined || cards.length < 2 ? {} : { cards: cards.length };
+/**
+ * How many cards a path was put together from: the read's own count, which stays once its author's account is gone, else the cards it names.
+ * Neither said, or fewer than two: no count.
+ */
+export function joinedCount(from: Readonly<{ joined_count?: number | undefined; joined_cards?: readonly string[] | undefined }>): Readonly<{ cards?: number }> {
+  const count = from.joined_count ?? from.joined_cards?.length ?? 0;
+  return count < 2 ? {} : { cards: count };
 }
 
 /** The name a page shows: a contributor's or a report writer's pseudonym, or "a contributor" once it went. */

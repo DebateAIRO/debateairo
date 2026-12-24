@@ -108,6 +108,8 @@ export type PathRewriteParentPath = Readonly<{
    * dig writes there is a change. Never sent to a writer: the material reads only the text, the points and the extracts.
    */
   newPath?: true;
+  /** With `newPath`: the dig put several cards together, and `line` holds the words of each, a line each. */
+  cardsTogether?: true;
 }>;
 
 export type PathRewritePick = Readonly<{ text: string; by: PathRewritePickMark }>;
@@ -149,6 +151,7 @@ export const DUG_POINT_KINDS = Object.freeze({
   WOULD_CHANGE: "what would change the answer",
   OBJECTION: "an objection still standing against the answer",
   LEFT_OUT_PATH: "a path left out before the debate started",
+  CARDS_TOGETHER: "several open points looked at together, one on each line",
   POINT: "a point under a path",
   PATH: "a whole path"
 } as const);
@@ -158,13 +161,13 @@ export type DugPoint = Readonly<{ kind: DugPointKind; text: string }>;
 
 /**
  * The point a dig was started from, from what the rewrite reads: a card under the main question when the path is new (made from that
- * card, which its reference names: what would change the answer, an objection, a path left out before Start), its words the path's
- * text before; else one point when the dig carried one pick, its words; else the whole path, its text before.
+ * card, which its reference names: what would change the answer, an objection, a path left out before Start; or from several put
+ * together), its words the path's text before; else one point when the dig carried one pick, its words; else the whole path, its text before.
  */
-export function dugPointOf(input: Readonly<{ positionRef: string; parent: Pick<PathRewriteParentPath, "line" | "newPath">; picks: readonly PathRewritePick[] }>): DugPoint {
+export function dugPointOf(input: Readonly<{ positionRef: string; parent: Pick<PathRewriteParentPath, "line" | "newPath" | "cardsTogether">; picks: readonly PathRewritePick[] }>): DugPoint {
   const place = input.parent.newPath === true ? publicAddedPathPlaceOf(input.positionRef) : null;
   if (place !== null) {
-    const kind: DugPointKind = place === "w" ? "WOULD_CHANGE" : place.startsWith("o:") ? "OBJECTION" : "LEFT_OUT_PATH";
+    const kind: DugPointKind = input.parent.cardsTogether === true ? "CARDS_TOGETHER" : place === "w" ? "WOULD_CHANGE" : place.startsWith("o:") ? "OBJECTION" : "LEFT_OUT_PATH";
     return Object.freeze({ kind, text: input.parent.line });
   }
   if (input.picks.length === 1) return Object.freeze({ kind: "POINT", text: input.picks[0]!.text });

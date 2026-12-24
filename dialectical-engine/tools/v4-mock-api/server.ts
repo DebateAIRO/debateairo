@@ -2068,7 +2068,7 @@ function startPublicCheck(run: MockRun, parent: any, question: string, settleAt:
       const ref = cards.length > 1 ? C.publicAddedPathRefOf(cards[0]!) : null;
       if (ref !== null) {
         const row = contributionOf(ref, null, randomUUID(), iso(Date.now()).slice(0, 10), parent.picks?.[0]?.text ?? "");
-        page.contributions = [...(page.contributions ?? []), { ...row, added_path: true, joined_cards: cards }];
+        page.contributions = [...(page.contributions ?? []), { ...row, added_path: true, joined_cards: cards, joined_count: cards.length }];
         page.dug_cards = [...(page.dug_cards ?? []), ...cards.map((place) => ({ place, position_ref: ref }))];
       }
       answer.contribution = { public_ref: parent.public_ref, state: "ON_THE_PAGE", rewrite: null };

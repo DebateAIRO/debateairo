@@ -766,7 +766,7 @@
   "v4.nest.tooDeep": "Das würde tiefer als 10 Stufen gehen, daher wurde es nicht gestartet. Es wurde nichts von Ihrem Kontingent verbraucht.",
   "v4.nest.picksOnePath": "Ihre Auswahl liegt auf verschiedenen Pfaden, daher wurde diese Vertiefung nicht gestartet. Eine Vertiefung fasst nur Ausgewähltes aus einem einzigen Pfad zusammen. Es wurde nichts von Ihrem Kontingent verbraucht.",
   "v4.nest.freePicksMax": "Im kostenlosen Tarif fasst eine Vertiefung bis zu {count} ausgewählte Einträge zusammen, daher wurde diese Vertiefung nicht gestartet. Es wurde nichts von Ihrem Kontingent verbraucht.",
-  "v4.nest.publicQuestionNotYet": "In einer öffentlichen Debatte nimmt eine Vertiefung unter der Hauptfrage jeweils nur eine Kachel auf, und nur eine Kachel, die die Seite zeigt, daher wurde diese Vertiefung nicht gestartet. Es wurde nichts von Ihrem Kontingent verbraucht.",
+  "v4.nest.publicQuestionNotYet": "On a public debate, a dig under the main question takes one card, or up to four that you link, and only cards the page shows, so this dig wasn't started.",
   "v4.nest.publicCardDigging": "Jemand vertieft diese Kachel bereits in der öffentlichen Debatte, daher wurde diese Vertiefung nicht gestartet. Es wurde nichts von Ihrem Kontingent verbraucht.",
   "v4.nest.publicCardDug": "Diese Kachel wurde bereits vertieft, und der Pfad, der dabei hinzugekommen ist, steht auf der öffentlichen Seite der Debatte: Vertiefen Sie diesen Pfad dort. Es wurde nichts von Ihrem Kontingent verbraucht.",
   "v4.digPage.lookedInto": "Diese Vertiefung hat untersucht: {picks}",
