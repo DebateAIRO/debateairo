@@ -5712,7 +5712,8 @@ the other setting of packages/budget's `BEFORE_START_RULE`, or by nobody. A late
 - `identity.before_start_frozen`: the path lists' calls 0168's readers had given back and these rules count, listed once, when the step creates
   the table. A window that had ended by then keeps leaving them out; a window still open follows the rule. A call listed there that comes back
   later and counts at a finish counts there like any other. A debate that stops between this step and the start of the release that reads by it
-  is not listed: only a month that ends in those same minutes could read higher.
+  is not listed: a month that ends between the two could read higher, once, by that debate's path lists. That is a matter of minutes, unless
+  the site goes back to the release before for a while: the list is not taken again when the new release returns.
 - The readers `identity.before_start_calls_v2`, `identity.read_before_start_spent_v2`, `identity.read_before_start_given_back_v2` (which also
   subtracts, as a negative amount, a team member's own debate calls that count again) and `identity.read_run_quota_used_v3`. Those that take a
   person refuse another connection (0171's `identity.request_owner_matches`).

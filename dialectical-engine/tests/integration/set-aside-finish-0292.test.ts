@@ -271,19 +271,24 @@ describe("0292: what a set-aside gave back counts again when the debate finishes
     expect([await spent(who, since(120, 80)), await spent(who, since(60, 30)), await spent(who, now)]).toEqual([40, back, 0]);
   });
 
-  it("set aside twice: everything before the last Continue counts once, at the one finish; a call bought again because of us never does", async () => {
-    const who = await person();
-    const { run, item } = await continued(who);
-    await setAside(run, item);
-    expect(await spent(who)).toBe(0);
-    await continues(run, item, 2);
-    const attempt = await spends(run, 7);
-    expect(await spent(who)).toBe(7);
-    // The next copy had to buy that call again: the earlier copy of it is the site's.
-    await seeded(["INSERT INTO ledger.model_spend_call_waiver (attempt_id,run_id) VALUES ($1,$2)", [attempt, run]]);
-    await spends(run, 7);
-    expect(await settle(item)).toBe(true);
-    expect(await spent(who)).toBe(WHOLE + 7);
+  it("set aside twice: everything before the last Continue counts once, at the one finish; a call bought again because of us never does, for a plan and for a team member", async () => {
+    for (const team of [false, true]) {
+      const who = await person();
+      const { run, item } = await continued(who, team);
+      const early = await spends(run, 9);
+      await setAside(run, item);
+      expect(await spent(who, since(20), team)).toBe(0);
+      await continues(run, item, 2);
+      const late = await spends(run, 7);
+      expect(await spent(who, since(20), team)).toBe(7);
+      // The next copy had to buy both calls again, one made before the set-aside and one after it: the earlier copies of them are the site's.
+      for (const attempt of [early, late]) await seeded(["INSERT INTO ledger.model_spend_call_waiver (attempt_id,run_id) VALUES ($1,$2)", [attempt, run]]);
+      await spends(run, 9);
+      await spends(run, 7);
+      expect(await settle(item)).toBe(true);
+      expect(await spent(who, since(20), team)).toBe(WHOLE + 9 + 7);
+      expect(await spent(who, since(20), team, team)).toBe(WHOLE + 9 + 7);
+    }
   });
 
   it("never at anything but a finish: a second failure, an End, a Delete before the end, an answer the check took away, a debate never set aside, an end the release before writes", async () => {
