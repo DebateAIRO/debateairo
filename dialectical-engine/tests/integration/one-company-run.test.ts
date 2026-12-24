@@ -277,7 +277,8 @@ describe("a one-company debate that asked for a thing: its answer is written, ch
   }, 900_000);
 
   const attacksOf = (run: Awaited<ReturnType<typeof runPathsDebate>>) => run.calls.filter((call) => call.call_site_key.startsWith("ENDGAME:"))
-    .map((call) => [call.call_site_key, call.actor_ref, call.outcome]);
+    // They leave side by side: which row is written first says nothing.
+    .map((call) => [call.call_site_key, call.actor_ref, call.outcome]).sort(([one], [other]) => String(one).localeCompare(String(other)));
   const writerOf = (run: Awaited<ReturnType<typeof runPathsDebate>>) => run.calls.find((call) => call.outcome === "OK" && call.call_site_key.startsWith("COMPOSER:SYNTHESIZER:"))!.actor_ref;
   const neverSure = async (run: Awaited<ReturnType<typeof runPathsDebate>>): Promise<void> => {
     const answer = await new ServeRepository(database.pool).readAnswerProjection(run.result.answerId, { ownerRef: owner!.ownerRef, legacyAskerId: null });
