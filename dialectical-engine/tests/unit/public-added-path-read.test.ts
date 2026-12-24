@@ -190,7 +190,7 @@ describe("a path from several linked cards, and the cards being dug", () => {
     expect(merged([update(1, ADDED, copy("A new path.")), update(2, ADDED, copy("Dug again."))], { [id(2)]: [ADDED, "added:o:0"] }).dug_cards!.map((card) => card.place)).toEqual(["w", "o:0"]);
   });
 
-  it("how many cards stays with the path's own copy once the dig's rows are gone, and which ones does not", () => {
+  it("how many cards stays with the path's own copy once the page's read no longer gives which ones", () => {
     const counted = (count: unknown) => copy("A new path.", { ...result, joined_count: count });
     const known = merged([update(1, ADDED, counted(2))], joined);
     expect(known.contributions).toMatchObject([{ joined_cards: ["w", "o:0"], joined_count: 2 }]);

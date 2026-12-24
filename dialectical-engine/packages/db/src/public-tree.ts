@@ -404,8 +404,8 @@ export class PostgresPublicPageRepository {
   }
 
   /**
-   * 0297: how many cards the dig was made of (1 for one place), which the copy of its path keeps; null when it is on no public debate or its
-   * rows are gone. The cross-account marker's alone.
+   * 0297: how many cards the dig was made of (1 for one place), which the copy of its path keeps; null when it is on no public debate. The
+   * cross-account marker's alone.
    */
   async readDigCardCount(digRunId: string): Promise<number | null> {
     return (await this.pool.query<{ cards: number | null }>("SELECT identity.count_public_dig_cards($1) AS cards", [digRunId])).rows[0]?.cards ?? null;

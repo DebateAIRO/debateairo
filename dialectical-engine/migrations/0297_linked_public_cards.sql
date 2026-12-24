@@ -17,8 +17,8 @@
 --   identity.read_public_cards       every card that is not free with how far its dig got, and beside each row of the page a dig of several
 --                                    cards wrote, those cards, for Start's first check and for the page. References only: no run, no
 --                                    account, no text.
---   identity.count_public_dig_cards  how many cards a dig was made of: a number, which the page's copy of its path keeps when the dig's
---                                    rows go with its person's account.
+--   identity.count_public_dig_cards  how many cards a dig was made of: a number, which the page's copy of its path keeps. After the account of
+--                                    the dig's person is deleted the page's read no longer gives which cards; their rows stay, with no owner.
 --   identity.read_live_card_marks    for the pages that stay open: a mark that moves exactly when the held cards of a debate do.
 --   identity.read_data_export_linked_cards  the other cards of the person's own digs, for their data export.
 --   identity.public_cards_taken      the one rule all of them read; with public_cards_now, public_card_list_valid and the other table's
@@ -248,8 +248,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
   WHERE debate.run_id IS NOT NULL AND core.run_is_published(debate.run_id, p_publication_ref)
 $$;
 
--- How many cards the dig was made of, 1 for a dig on one place; null when it is on no public debate, or its rows are gone. The page's sweep
--- asks it when it copies the dig's path, on the API's system login: the copy stays when the person's account goes, and these rows do not.
+-- How many cards the dig was made of, 1 for a dig on one place; null when it is on no public debate. The page's sweep asks it when it copies
+-- the dig's path, on the API's system login, and the copy keeps the number: after the account of the dig's person is deleted the page's read no
+-- longer gives which cards; their rows stay, with no owner.
 CREATE OR REPLACE FUNCTION identity.count_public_dig_cards(p_dig_run_id uuid) RETURNS integer
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
   SELECT 1 + (SELECT pg_catalog.count(*) FROM identity.public_dig_also_card AS also WHERE also.dig_run_id = contribution.dig_run_id)::integer

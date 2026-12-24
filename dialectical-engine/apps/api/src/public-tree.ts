@@ -82,7 +82,8 @@ export type PublicPathCopy = Readonly<{
    */
   one_company?: true;
   /**
-   * How many cards the dig put together, when several: which ones is read from the dig's own rows, and those go with its person's account.
+   * How many cards the dig put together, when several: after its person's account is deleted the page's read no longer gives
+   * which cards; their rows stay, with no owner.
    * A release that does not know it reads the copy as before.
    */
   joined_count?: number;

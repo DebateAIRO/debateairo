@@ -1802,6 +1802,9 @@ describe("a dig on a card under the main question, through the asks route", () =
       expect(left.contributions).toEqual([expect.objectContaining({ position_ref: "added:w", added_path: true, contributor: null, joined_count: 2 })]);
       expect(left.contributions![0]).not.toHaveProperty("joined_cards");
       expect(left.dug_cards!.map((card) => card.place)).toEqual(["w"]);
+      // The rows themselves stay, with no owner: only the page's read stops giving which cards.
+      expect((await database.pool.query(`SELECT contribution.owner_ref, contribution.position_ref, also.position_ref AS other FROM identity.public_contribution AS contribution
+        JOIN identity.public_dig_also_card AS also USING (dig_run_id) WHERE contribution.dig_run_id=$1`, [run])).rows).toEqual([{ owner_ref: null, position_ref: "added:w", other: "added:o:0" }]);
       const [added] = (await owners.read(ana, debate.root, "?reads_cards=1")).json().added_paths;
       expect([added.added_by, added.joined_count, added.joined_cards]).toEqual([null, 2, undefined]);
       expect(JSON.stringify((await owners.read(ana, debate.root)).json())).not.toContain("joined_count");
