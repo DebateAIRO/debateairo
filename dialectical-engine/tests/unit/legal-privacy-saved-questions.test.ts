@@ -17,7 +17,7 @@ import { cells, legalEnglishTranslatedFrom, legalLines, legalText, sectionLine }
  * from several companies, read the question to suggest what to look into, even if you never start, and those calls count in
  * the allowance (the calls that suggested a debate's paths are taken back out when it stops on our side and cannot be
  * continued); the account keeps a question not started yet, up to 20 of them, each under a key of its own, until
- * Start, Delete or the account's closing; and the browser tab keeps the question's words only. Section 2 has a row for
+ * its debate starts, Delete or the account's closing; and the browser tab keeps the question's words only. Section 2 has a row for
  * it and a paragraph on Next, and section 7 has a row that names section 2's. English is pinned word for word; the
  * translations are checked by their structure, and the Register gives the two jobs before a debate starts to the
  * companies that do them.
@@ -34,11 +34,11 @@ const TAB_SENTENCE = "Your question's words are also kept in this browser tab un
 
 /** English: section 2's row. */
 const SAVED_ROW =
-  "| **Questions not started yet** | When you press Next, agree that the AIs may read your question and our check of it passes, your account keeps the question and everything you do with it before you start, updated as you go: the paths the AIs suggested, the clarifying questions and your answers to them, the paths you combine, split, rewrite, add or remove, how many paths you want looked into, Quick look or Thorough, and whether the AIs may carry on to the report. It is stored encrypted under keys specific to your account and to that question. The ask page lists them under \"Not started yet\": you can pick one up where you left it, which asks no AI and uses none of your allowance, or delete it. We keep up to 20; while 20 are kept, a new one is not kept until you delete one. When something you write there reads like the words of a person in crisis, that change is not kept | You, and the AIs that read your question when you press Next |";
+  "| **Questions not started yet** | When you press Next, agree that the AIs may read your question and our check of it passes, your account keeps the question and everything you do with it before you start, updated as you go: the paths the AIs suggested, the clarifying questions and your answers to them, the paths you combine, split, rewrite, add or remove, how many paths you want looked into, Quick look or Thorough, and whether the AIs may carry on to the report. It is stored encrypted under keys specific to your account and to that question. The ask page lists them under \"Not started yet\": you can pick one up where you left it, which asks no AI and uses none of your allowance, or delete it. We keep up to 20; while 20 are kept, a new one is not kept until you delete one. While a debate you started waits for its turn, its question stays kept and counts among the 20; if you cancel the debate, the question comes back to the list. When something you write there reads like the words of a person in crisis, that change is not kept | You, and the AIs that read your question when you press Next |";
 
 /** English: section 7's row. */
 const SAVED_RETENTION_ROW =
-  "| Questions not started yet | No time limit: until you press Start, delete it on the ask page or close your account | At Start the debate holds the question and your paths, and the rows on debate content apply. When you delete it, or start it, the key specific to that question is destroyed, so it can no longer be read, and the record is deleted. When you close your account, the key specific to your account is destroyed, so it can no longer be read, and the record is deleted with the account |";
+  "| Questions not started yet | No time limit: until its debate starts, or you delete it on the ask page or close your account | When its debate starts, the debate holds the question and your paths, and the rows on debate content apply. When you delete it, or its debate starts, the key specific to that question is destroyed, so it can no longer be read, and the record is deleted. When you close your account, the key specific to your account is destroyed, so it can no longer be read, and the record is deleted with the account |";
 
 /**
  * The paragraph's first two sentences in each language, joined by the language's gap, by sha256: they were approved
@@ -217,7 +217,7 @@ describe("Privacy Policy: what happens when you press Next, and the questions no
     expect(text).not.toMatch(/\bsixth\b|\bthe oldest\b/iu);
     // A key of its own for each question, destroyed at Delete and at Start.
     expect(row).toContain("It is stored encrypted under keys specific to your account and to that question.");
-    expect(cells(kept)[2]).toContain("When you delete it, or start it, the key specific to that question is destroyed, so it can no longer be read, and the record is deleted.");
+    expect(cells(kept)[2]).toContain("When you delete it, or its debate starts, the key specific to that question is destroyed, so it can no longer be read, and the record is deleted.");
     for (const line of [row, kept]) {
       expect(line).not.toContain("Deleted when you delete it.");
       expect(line).not.toContain("under a key specific to your account");
