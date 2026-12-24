@@ -159,9 +159,9 @@ function outcomeTextOf(outcome: Readonly<Record<string, unknown>>): Readonly<Rec
   const text = isRecord(outcome.text) ? { text: { line: outcome.text.line, summary: outcome.text.summary } } : {};
   return { ...text, ...(Array.isArray(outcome.what_changed) ? { what_changed: outcome.what_changed.map((change) => typeof change === "string" ? change : null) } : {}) };
 }
-/** Every string a person reads in a piece, by its pointer. Only these can be corrected. */
+/** Every string a person reads in a piece, by its pointer. Only these can be corrected. An empty one is read by nobody: the place of a card taken out before the debate was published. */
 export function textPiecesOf(value: unknown, at = ""): readonly Readonly<{ pointer: string; text: string }>[] {
-  if (typeof value === "string") return at === "" ? [] : [{ pointer: at, text: value }];
+  if (typeof value === "string") return at === "" || value.trim() === "" ? [] : [{ pointer: at, text: value }];
   if (Array.isArray(value)) return value.flatMap((item, index) => textPiecesOf(item, `${at}/${String(index)}`));
   if (!isRecord(value)) return [];
   return Object.entries(value).flatMap(([key, item]) => key === "outcome" && isRecord(item) ? textPiecesOf(outcomeTextOf(item), `${at}/${key}`)
