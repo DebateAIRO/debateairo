@@ -6,6 +6,7 @@ import { loadReportCatalogs, type ReportCatalogLoader, type ReportCatalogs } fro
 import { buildReportModel } from "../../apps/ui/lib/report/reportModel.js";
 import { STORY_FIXTURE_ANSWER, STORY_FIXTURE_DEBATE_ID, storyFixture } from "../../apps/ui/lib/v3/storyFixture.js";
 import { toStoryView } from "../../apps/ui/lib/v3/storyView.js";
+import { partSettledKey } from "../../apps/ui/lib/v4/oneCompany.js";
 import { totalsLine } from "../../apps/ui/lib/v4/runTotals.js";
 
 /*
@@ -41,6 +42,18 @@ describe("the classic pages show the FIRST answer, so they keep its own label wh
     const words = (answer: Answer) => buildReportModel(answer, storyFixture("READY"), new Date("2026-11-01T12:00:00.000Z"), ENGLISH).cover.labelWords;
     expect(words(clear(false))).toBe("Clear answer");
     expect(words(clear(false, true))).toBe("Clear answer");
+  });
+});
+
+describe("over what a path settled", () => {
+  const same = { trust: null, mark: "SAME_COMPANY_AGREED" as const };
+  const another = { trust: "SURE" as const, basis: "WEB_CHECKED_AND_AGREED" as const };
+  it("one company's AIs agreed on it; once another company's checked a point of it, and on every other debate, it is settled", () => {
+    const agreed = "v4.oneCompany.partAgreed", settled = "v4.paths.partSettled";
+    expect(partSettledKey({ oneCompany: true, points: [] })).toBe(agreed);
+    expect(partSettledKey({ oneCompany: true, points: [same, { trust: "DIDNT_HOLD" }] })).toBe(agreed);
+    expect(partSettledKey({ oneCompany: true, points: [same, another] })).toBe(settled);
+    for (const points of [[], [same], [another]]) expect(partSettledKey({ points })).toBe(settled);
   });
 });
 

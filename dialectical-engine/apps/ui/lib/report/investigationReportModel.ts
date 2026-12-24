@@ -4,7 +4,7 @@ import type { LocaleCode } from "../i18n/locales.js";
 import { apartFromQuestion } from "../v4/reportPaths.js";
 import { v4EndGameOf, type V4EndGameLine } from "../v4/endGameModel.js";
 import { totalsLine } from "../v4/runTotals.js";
-import { companyLineKey, companyStateOf } from "../v4/oneCompany.js";
+import { companyLineKey, companyStateOf, type CompanyState } from "../v4/oneCompany.js";
 import { oneCompanyReportPaths, oneCompanyWord } from "../v4/trust.js";
 import { pathTrustWord } from "./pathTrust.js";
 import type { ReportCatalogs } from "./reportLanguage.js";
@@ -67,6 +67,8 @@ export type InvestigationReportPdfEndGame = Readonly<{
   warning: string | null;
   /** The line of one no AI could check; absent on every other. */
   unchecked?: string;
+  /** The line of one only the same company's AIs checked; absent on every other, on one no AI could check and on one the team corrected. */
+  sameCompany?: string;
   title: string | null;
   basis: string | null;
   rows: readonly Readonly<{ heading: boolean; name: string; amount: string | null; star: boolean; mark: string | null }>[];
@@ -202,7 +204,7 @@ function lineMark(line: V4EndGameLine, catalogs: ReportCatalogs): string | null 
   return line.other === null ? t(publicCatalog, "public.report.endGame.stillOpen") : t(publicCatalog, "public.report.endGame.stillOpenOr", { other: line.other });
 }
 
-function pdfEndGameOf(endGame: FinishedInvestigationReport["end_game"], catalogs: ReportCatalogs): InvestigationReportPdfEndGame | null {
+function pdfEndGameOf(endGame: FinishedInvestigationReport["end_game"], catalogs: ReportCatalogs, company: CompanyState): InvestigationReportPdfEndGame | null {
   const { publicCatalog, locale } = catalogs;
   // The view-model's one label of its own is asked for in the report's language, never the reader's.
   const view = v4EndGameOf(endGame, undefined, { "v4.endGame.notReadInFull": t(publicCatalog, "public.report.endGame.notReadInFull") });
@@ -210,6 +212,8 @@ function pdfEndGameOf(endGame: FinishedInvestigationReport["end_game"], catalogs
   const plain = (name: string) => Object.freeze({ heading: false, name, amount: null, star: false, mark: null });
   const warning = view.harm ? t(publicCatalog, "public.report.result.notAdvice") : null;
   const unchecked = view.unchecked ? { unchecked: t(publicCatalog, "public.answer.uncheckedByAny") } : {};
+  const onlyCompany = view.unchecked ? null : companyLineKey(company, "PDF_WHOLE_ANSWER");
+  const markOf = (mark: keyof typeof OPEN_KEYS): string => (mark === "SETTLED_LEFT_OUT" ? companyLineKey(company, "PDF_LEFT_OUT") : null) ?? OPEN_KEYS[mark];
   if (view.corrected !== null) {
     return Object.freeze({
       askedFor: null, warning, ...unchecked, title: null, basis: null, rows: Object.freeze(view.corrected.answer.map(plain)),
@@ -221,6 +225,7 @@ function pdfEndGameOf(endGame: FinishedInvestigationReport["end_game"], catalogs
     askedFor: view.askedFor === null ? null : t(publicCatalog, "public.report.endGame.askedFor", { what: view.askedFor }),
     warning,
     ...unchecked,
+    ...(onlyCompany === null ? {} : { sameCompany: t(publicCatalog, onlyCompany) }),
     title: view.title,
     basis: view.buildsOn === null ? t(publicCatalog, "public.report.result.ownKnowledge")
       : view.buildsOn.length === 0 ? null
@@ -236,7 +241,7 @@ function pdfEndGameOf(endGame: FinishedInvestigationReport["end_game"], catalogs
     amountsNote: view.anyUnargued ? `* ${t(publicCatalog, "public.report.result.amountsNote")}` : null,
     couldChange: view.open.length === 0 ? null : Object.freeze({
       title: t(publicCatalog, "public.report.endGame.couldChange"),
-      items: Object.freeze(view.open.map((item) => Object.freeze({ text: item.text, mark: t(publicCatalog, OPEN_KEYS[item.mark]) })))
+      items: Object.freeze(view.open.map((item) => Object.freeze({ text: item.text, mark: t(publicCatalog, markOf(item.mark)) })))
     }),
     why: Object.freeze({
       title: t(publicCatalog, "public.report.endGame.why"),
@@ -292,7 +297,7 @@ export function buildInvestigationReportPdfModel(input: Readonly<{
     webNote: input.free === true ? t(publicCatalog, "public.report.investigation.notOnWeb") : null,
     ...(companyLine === null ? {} : { oneCompany: t(publicCatalog, companyLine) }),
     shortened: version.shortened ? t(publicCatalog, "public.report.investigation.shortened") : null,
-    endGame: pdfEndGameOf(version.end_game, catalogs),
+    endGame: pdfEndGameOf(version.end_game, catalogs, companyStateOf(oneCompany)),
     adviceLine: version.end_game === undefined && version.advice_line === true ? t(publicCatalog, "public.report.result.notAdvice") : null,
     pointsTo: Object.freeze({
       title: t(publicCatalog, "public.report.investigation.pointsTo"),

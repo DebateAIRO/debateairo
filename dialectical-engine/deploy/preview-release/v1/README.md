@@ -5199,8 +5199,9 @@ The points, each to be done first:
   The lines below came with other work, and still stand in English in the other languages (Romanian has about half of
   them, and none of the private copy's):
   - when one company's AIs are all there is: `v4.oneCompany.*`, `v4.trust.uncheckedOneCompany`,
-    `v4.report.checkedOneCompany`, `public.report.investigation.oneCompany`, `v4.paths.dotsNoteOneCompany`,
-    `v4.paths.lookingPanelOneCompany`, `v4.public.wordsMeanOneCompany`, `v4.totals.ais.oneCompany`,
+    `v4.report.checkedOneCompany`, `public.report.investigation.oneCompany`,
+    `public.report.investigation.oneCompanyAnswer`, `public.report.investigation.oneCompanyLeftOut`,
+    `v4.paths.dotsNoteOneCompany`, `v4.paths.lookingPanelOneCompany`, `v4.public.wordsMeanOneCompany`, `v4.totals.ais.oneCompany`,
     `v4.failure.oneCompanyAtPickup`, `v4.digFailed.reason.oneCompanyAtPickup`;
   - when only the same company's AI checked a point: `v4.trust.sameCompany`, `v4.trust.sameCompanyMeaning`,
     `v4.basis.sameCompany.*`, `v4.report.checkedMixed`, `v4.report.checkedSomeSameCompany`,

@@ -28,7 +28,7 @@ import {
 import { useDigSeeds, V4DigSeedLeaves } from "./V4DigSeed";
 import { V4RewriteCardNote } from "./V4PathRewrite";
 import { DigResultWord } from "./V4DigGaveBack";
-import { SAME_COMPANY_MEANING_KEY } from "@/lib/v4/oneCompany";
+import { partSettledKey, SAME_COMPANY_MEANING_KEY } from "@/lib/v4/oneCompany";
 import { digViewResult } from "@/lib/v4/digResult";
 import { textLangOf } from "@/components/debateTextLang";
 import { V4PathDecides, V4PathSettledList } from "./V4EndGame";
@@ -776,7 +776,7 @@ export function V4PathCard(props: Readonly<{
       {/* A list cannot stand inside a button: what the path settled is the card's second part. */}
       {decides === null || decides.settled.length === 0 ? null : (
         <div className="sm m4PathSettled">
-          <p className="b">{t(catalog, "v4.paths.partSettled")}</p>
+          <p className="b">{t(catalog, partSettledKey(path))}</p>
           <V4PathSettledList decides={decides} />
         </div>
       )}

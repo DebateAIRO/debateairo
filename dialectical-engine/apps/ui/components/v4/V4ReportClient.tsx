@@ -2193,7 +2193,8 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
               <h2 className="sr" id="rp-answer-h">{t(catalog, "v4.investigation.heading.answer")}</h2>
               {/* The thing asked for, as a light card (22-report.css) so its page colours stay readable on the dark cover: whole, never folded. */}
               {game !== null
-                ? <V4EndGameCard game={game} catalog={catalog} locale={locale} howSure={null} folded={false} updatedAfterDig={false} whole />
+                ? <V4EndGameCard game={game} catalog={catalog} locale={locale} howSure={null} folded={false} updatedAfterDig={false} whole
+                    sameCompanyOnly={oneCompany || answerOneCompany} />
                 : story !== null
                 ? <p className="rp-covH" {...ai}>{story.short_answer}</p>
                 // N14 (approved): no story this time; the report's whole answer stands in.
@@ -2223,7 +2224,7 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
         {versions}
         {game === null || (game.corrected?.details.length ?? 1) === 0 ? null : (
           <div className="rp-ch rp-endGame">
-            <V4EndGameDetails game={game} catalog={catalog} sectionIds={END_GAME_IDS} whyMore={<div className="stack g8" data-report-answer-text="">{ownText}</div>} />
+            <V4EndGameDetails game={game} catalog={catalog} sectionIds={END_GAME_IDS} sameCompanyOnly={oneCompany || answerOneCompany} whyMore={<div className="stack g8" data-report-answer-text="">{ownText}</div>} />
           </div>
         )}
         {game !== null && game.corrected === null ? null : answerText}

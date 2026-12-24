@@ -115,7 +115,7 @@ import {
   buildV4Map, buildV4PendingMap, buildV4RunMap, composedText, rewriteByDig, rewriteWaiting, uniqueOpenQuestions, v4FailedWritingPaths
 } from "@/lib/v4/mapModel";
 import { updatedByOwnersDig, v4EndGameOf } from "@/lib/v4/endGameModel";
-import { wordsOfMap } from "@/lib/v4/trust";
+import { sameCompanyAnswer, wordsOfMap } from "@/lib/v4/trust";
 import { clearHandOff, handOffFor, type StartHandOff } from "@/lib/v4/startHandOff";
 import { RUN_SHARE_READS_MAX, RUN_SHARE_RETRY_MS, borrowLines, limitLine, limitLineWhileReportWaits, readRunShare, runShareLines, typicalShareLine, type MoneyLine, type RunShareRead } from "@/lib/v4/money";
 import { cardDigsOf, severalFit } from "@/lib/v4/severalDigs";
@@ -2643,6 +2643,7 @@ function V4Debate({
         locale={locale}
         folded={answerFolded}
         updatedAfterDig={updatedByOwnersDig(served?.answer.main_answer?.current)}
+        sameCompanyOnly={sameCompanyAnswer(view, oneCompany)}
         howSure={(
           <>
             <div className="m4AnswerSure">
@@ -2665,7 +2666,7 @@ function V4Debate({
       {/* A phone away from the question's own screen keeps the card's title alone. */}
       {answerFolded ? null : (
         <>
-          <V4EndGameDetails game={endGame} catalog={catalog} />
+          <V4EndGameDetails game={endGame} catalog={catalog} sameCompanyOnly={sameCompanyAnswer(view, oneCompany)} />
           <V4AnswerHistory map={view} mainAnswer={served?.answer.main_answer} answeredAt={served?.answer.as_of ?? null}
             firstText={served === null ? null : composedText(served.answer)} lang={endGame.lang} catalog={catalog} locale={locale}>
             {shareLine}

@@ -12,7 +12,7 @@ import { companyLineKey, SAME_COMPANY_MARK_KEY, stillArguedMeaningKey } from "@/
 import { publicHasWords, publicMapOf, publicSidesOf, publicStillOpenPlace, publicSubId, type PublicSide, type PublicSub } from "@/lib/v4/publicMap";
 import { useOpenSide } from "@/lib/v4/useOpenSide";
 import { basisKey, TRUST_WORDS, type TrustWord, type V4Map, type V4Point, type V4Selection } from "@/lib/v4/types";
-import { mainAnswerOneCompany, wordsOfMap } from "@/lib/v4/trust";
+import { mainAnswerOneCompany, sameCompanyAnswer, wordsOfMap } from "@/lib/v4/trust";
 import { DIG_RETURN_PARAM, DIG_RETURN_UNDER_PARAM } from "./V4PublicSession";
 import { glowOnPage, PublicOneCompanyContext, PublicPathLeadContext } from "./V4PublicDig";
 import { shortText, V4MapTree, type MapPiecesProps, type V4SubPath } from "./V4MapTree";
@@ -484,14 +484,14 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
       <div data-public-answer {...(endGame === null ? {} : { className: "stack g24" })}>
       {endGame !== null ? (
         <>
-          <V4EndGameCard game={endGame} catalog={catalog} locale={locale} folded={false} updatedAfterDig={false} howSure={(
+          <V4EndGameCard game={endGame} catalog={catalog} locale={locale} folded={false} updatedAfterDig={false} sameCompanyOnly={sameCompanyAnswer(map, debate.one_company === true)} howSure={(
             <>
               {howSure}
               {debate.one_company === true || map.answerOneCompany === true
                 ? <p className="sm t2 m4AnswerNote" data-one-company-trust="">{t(catalog, companyLineKey("ONE", "ANSWER")!)}</p> : null}
             </>
           )} />
-          <V4EndGameDetails game={endGame} catalog={catalog} />
+          <V4EndGameDetails game={endGame} catalog={catalog} sameCompanyOnly={sameCompanyAnswer(map, debate.one_company === true)} />
           <V4AnswerHistory map={map} mainAnswer={null} answeredAt={debate.answer.as_of ?? null} update={changed} firstMore={firstPathLines}
             firstText={debate.answer.summary_segments.map((segment) => segment.text.trim()).filter((text) => text.length > 0).join("\n\n") || null}
             lang={storyLocale} catalog={catalog} locale={locale}>

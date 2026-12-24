@@ -173,6 +173,8 @@
   "public.report.investigation.shortened": "Istraga je bila vrlo opsežna pa je izvješće napisano iz njezine skraćene verzije.",
   "public.report.investigation.notOnWeb": "Nije provjereno na webu.",
   "public.report.investigation.oneCompany": "Only AIs from one company took part in this debate. An AI from the same company checked it, not one from another company.",
+  "public.report.investigation.oneCompanyAnswer": "Only the same company's AI checked this whole answer.",
+  "public.report.investigation.oneCompanyLeftOut": "Agreed in the debate, not in the answer",
   "public.report.investigation.followUp": "Nastavna rasprava",
   "public.report.investigation.ownView": "Vlastito mišljenje osobe koja je postavila pitanje",
   "public.report.investigation.viewHelped": "Pomoglo je.",

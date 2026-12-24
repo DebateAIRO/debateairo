@@ -173,6 +173,8 @@
   "public.report.investigation.shortened": "Šetření bylo velmi rozsáhlé, proto byla zpráva napsána z jeho zkrácené verze.",
   "public.report.investigation.notOnWeb": "Neověřeno na webu.",
   "public.report.investigation.oneCompany": "Only AIs from one company took part in this debate. An AI from the same company checked it, not one from another company.",
+  "public.report.investigation.oneCompanyAnswer": "Only the same company's AI checked this whole answer.",
+  "public.report.investigation.oneCompanyLeftOut": "Agreed in the debate, not in the answer",
   "public.report.investigation.followUp": "Navazující debata",
   "public.report.investigation.ownView": "Vlastní názor tazatele",
   "public.report.investigation.viewHelped": "Pomohl.",

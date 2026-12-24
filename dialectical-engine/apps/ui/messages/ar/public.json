@@ -173,6 +173,8 @@
   "public.report.investigation.shortened": "كان التحقيق كبيرًا جدًا، لذلك كُتب التقرير من نسخة مختصرة منه.",
   "public.report.investigation.notOnWeb": "لم يُتحقَّق منه على الويب.",
   "public.report.investigation.oneCompany": "Only AIs from one company took part in this debate. An AI from the same company checked it, not one from another company.",
+  "public.report.investigation.oneCompanyAnswer": "Only the same company's AI checked this whole answer.",
+  "public.report.investigation.oneCompanyLeftOut": "Agreed in the debate, not in the answer",
   "public.report.investigation.followUp": "نقاش لاحق",
   "public.report.investigation.ownView": "الرأي الشخصي للسائل",
   "public.report.investigation.viewHelped": "ساعد ذلك.",

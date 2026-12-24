@@ -82,7 +82,7 @@ describe("(a) a debate whose answer is the thing asked for", () => {
         expect(follows(line, card().querySelector("h2")!)).toBe(true);
         expect(rows().length).toBeGreaterThan(0);
         // The answer's card: no bar, no word, no key, and no line that says its writers checked it.
-        expect(card().querySelector(".m4Bar, .howSure, .key, [data-one-company-trust]")).toBeNull();
+        expect(card().querySelector(".m4Bar, .howSure, .key, [data-one-company-trust], [data-same-company-answer]")).toBeNull();
         expect(text()).not.toContain(CATALOG["v4.oneCompany.trust"]);
         expect(flat(card())).not.toMatch(/\bSure\b/u);
         // The question's own bar on the map and in its panel: shades only, no sentence for anybody.
@@ -91,6 +91,42 @@ describe("(a) a debate whose answer is the thing asked for", () => {
       });
     }
   }
+
+  for (const width of [1600, 375] as const) {
+    it(`one company alone checked it: one line over the thing says so, and what it agreed on is not called settled (${String(width)} px)`, async () => {
+      const runId = crypto.randomUUID();
+      harness.answer = answerOf("RECIPE", runId);
+      facts.oneCompany = true;
+      await mountMap(width, runId);
+      const line = card().querySelector<HTMLElement>("[data-same-company-answer]")!;
+      expect(flat(line)).toBe("Only the same company's AI checked this whole answer.");
+      expect(text().split(flat(line))).toHaveLength(2);
+      expect(follows(line, card().querySelector("h2")!)).toBe(true);
+      // The sentence under the bar stays.
+      expect(flat(card().querySelector("[data-one-company-trust]"))).toBe(CATALOG["v4.oneCompany.trust"]);
+      expect([...page().querySelectorAll("[data-end-game-mark]")].map(flat)).toContain("Agreed in the debate, not in the answer");
+      expect(text()).not.toMatch(/Settled in the debate|What this part settled/u);
+      if (width === 1600) expect(text()).toContain("What the AIs agreed on in this part");
+    });
+  }
+
+  it("several companies: neither that line nor those words", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = answerOf("RECIPE", runId);
+    await mountMap(1600, runId);
+    expect(page().querySelector("[data-same-company-answer]")).toBeNull();
+    expect(text()).toContain("What this part settled");
+    expect([...page().querySelectorAll("[data-end-game-mark]")].map(flat)).toContain("Settled in the debate, not in the answer");
+    expect(text()).not.toMatch(/the AIs agreed on|Agreed in the debate/u);
+  });
+
+  it("no AI could check it, several companies: what the debate settled is still called settled", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = uncheckedAnswerOf(runId);
+    await mountMap(1600, runId);
+    expect(page().querySelector("[data-same-company-answer]")).toBeNull();
+    expect([...page().querySelectorAll("[data-end-game-mark]")].map(flat)).toContain("Settled in the debate, not in the answer");
+  });
 
   it("a checked one keeps its word and says no such line", async () => {
     const runId = crypto.randomUUID();
@@ -422,6 +458,15 @@ describe("(c) the writing failed: nothing else is lost", () => {
     expect(notices[0]!.querySelector("a[href='/ai-transparency']")).not.toBeNull();
     expect(follows(notices[0]!, paths)).toBe(true);
     expect(text()).not.toMatch(/END_GAME|RUNNER_|Writing what you asked for|You asked for/u);
+  });
+
+  it("in a debate of one company they say what its AIs agreed on", async () => {
+    const runId = END_GAME_FAILED.runRef;
+    harness.run = RunProjectionSchema.parse({ ...endGameFailedRunOf(), one_company: true });
+    await mountMap(1600, runId);
+    const paths = page().querySelector<HTMLElement>("[data-failed-paths]")!;
+    expect(flat(paths)).toContain("What the AIs agreed on in this part");
+    expect(flat(paths)).not.toContain("What this part settled");
   });
 
   it("some of the quota used, and it can go on: what the AIs already found is kept, said over those very paths", async () => {

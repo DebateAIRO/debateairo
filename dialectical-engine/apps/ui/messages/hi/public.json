@@ -173,6 +173,8 @@
   "public.report.investigation.shortened": "जाँच बहुत बड़ी थी, इसलिए रिपोर्ट उसके छोटे रूप से लिखी गई।",
   "public.report.investigation.notOnWeb": "वेब पर जाँचा नहीं गया।",
   "public.report.investigation.oneCompany": "Only AIs from one company took part in this debate. An AI from the same company checked it, not one from another company.",
+  "public.report.investigation.oneCompanyAnswer": "Only the same company's AI checked this whole answer.",
+  "public.report.investigation.oneCompanyLeftOut": "Agreed in the debate, not in the answer",
   "public.report.investigation.followUp": "आगे की बहस",
   "public.report.investigation.ownView": "पूछने वाले की अपनी राय",
   "public.report.investigation.viewHelped": "इससे मदद मिली।",

@@ -320,6 +320,7 @@ function EndGame({ look, game }: { look: Look; game: InvestigationReportPdfEndGa
         {game.askedFor === null ? null : <Words look={look} style={styles.resultAsked} text={game.askedFor} />}
         {game.warning === null ? null : <Warning look={look} text={game.warning} />}
         {game.unchecked === undefined ? null : <Words look={look} style={[styles.note, { marginTop: 8 }]} text={game.unchecked} />}
+        {game.sameCompany === undefined ? null : <Words look={look} style={[styles.note, { marginTop: 8 }]} text={game.sameCompany} />}
         {game.title === null ? <View style={{ marginTop: 14 }} /> : <Words look={look} style={[styles.resultTitle, look.heading]} text={game.title} />}
         {game.basis === null ? null : <Words look={look} style={styles.resultLabel} text={game.basis} />}
       </View>

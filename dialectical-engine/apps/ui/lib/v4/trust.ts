@@ -177,6 +177,14 @@ export function oneCompanyLabel<T extends string | null>(label: T): T | "CONTEST
 }
 
 /**
+ * Only the same company's AIs checked the answer a map stands for: the debate's (`oneCompany`), or a dig's that rewrote it (`answerOneCompany`).
+ * Not one no AI could check: that is said of it instead.
+ */
+export function sameCompanyAnswer(map: Readonly<Pick<V4Map, "answerOneCompany" | "answerUnchecked">>, oneCompany: boolean): boolean {
+  return oneCompany || (map.answerOneCompany === true && map.answerUnchecked !== true);
+}
+
+/**
  * The label of an answer as its pages and its PDF say it: "Close call" in place of "Clear answer" for one no AI could check (its end game's
  * `unchecked`), since the label is worked out from the paths before the answer is written.
  */
