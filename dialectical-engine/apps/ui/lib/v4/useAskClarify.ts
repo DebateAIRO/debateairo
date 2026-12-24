@@ -157,8 +157,8 @@ function clarifyCall(question: string, earlier: AskClarifyEarlier | null, joinOn
       return typeof first === "string" ? await listen(first === "BROKEN") : first;
     };
     if (joinOnly) time(startedAt);
-    // Once the whole wait is over, only the last look answers.
-    const say = (answer: AskClarifyResponse): void => { if (!waitedOut) resolve(answer); };
+    // Once the whole wait is over, the last look says whether there are none; questions still being read then are shown all the same.
+    const say = (answer: AskClarifyResponse): void => { if (!waitedOut || answer.source === "AI") resolve(answer); };
     (joinOnly ? listen(false) : ask()).then(say, () => say(NONE));
   });
   const call: ClarifyCall = {

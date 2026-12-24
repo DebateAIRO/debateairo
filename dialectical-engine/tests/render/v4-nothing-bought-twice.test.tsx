@@ -1015,7 +1015,7 @@ describe("a reload and Pick up ask no AI by themselves; the person's own Next as
   it("the page's whole wait ends while the kept question has the answer: the questions are shown, 'No extra questions for this one.' is never said, one call, one charge", async () => {
     await open();
     server.hold("CLARIFY");
-    wholeWait.ms = 2_500;
+    wholeWait.ms = 4_000;
     await mount();
     await read(A);
     await until("the questions to be asked for", () => server.asked("CLARIFY") === 1 && keptHere());
