@@ -1,4 +1,9 @@
-import type { StoryBackupCandidate, StoryCheckerBackups, StoryRoleMaker } from "@debateai/story";
+import { TypedDomainError } from "@debateai/kernel";
+import { PreviewUnbilledRefusal, ProviderCallFailedError } from "@debateai/providers";
+import type { EndGameLostAttack, StoryBackupCandidate, StoryCheckerBackups, StoryRoleMaker } from "@debateai/story";
+
+/** The codes of a check that was not sent (own-company-checks.ts, and the runner's book of other companies' AIs). */
+const NOT_SENT: ReadonlySet<string> = new Set(["CHECK_NOT_SENT", "OTHER_COMPANY_NOT_ASKED"]);
 
 /**
  * WHO ATTACKS THE END GAME (design 2026-12-22). An attacker's call key is its seat (packages/story `endGameAttackKey`), decided before any
@@ -47,7 +52,8 @@ export function attackerSeats(backups: StoryCheckerBackups, writerRef: string, c
 /**
  * One company wrote the debate: the attackers in the candidates' order, which the runner makes another company's AIs, where they can be asked,
  * then the company's other models, each model at most once. The model that wrote the answer attacks it only when it stands alone, on a fresh
- * call: with another to ask there are fewer attackers than `count`, never the writer in an empty seat. A writer's attack an earlier copy
+ * call: with another to ask there are fewer attackers than `count`, never the writer in an empty seat (`oneCompanyLastAttacker` is asked when
+ * none of them answered). A writer's attack an earlier copy
  * paid for keeps its seat. `modelOf` names the model behind a provider ref.
  */
 export function oneCompanyAttackerSeats(backups: StoryCheckerBackups, writerRef: string, count: number, modelOf: (ref: string) => string,
@@ -57,4 +63,25 @@ export function oneCompanyAttackerSeats(backups: StoryCheckerBackups, writerRef:
   const paidFor = Array.from({ length: count }, (_, at) => recordedAt(at + 1)).flat().includes(writerRef);
   const order = others.length > 0 && !paidFor ? others : [...others, ...backups.candidates.filter((candidate) => candidate.providerRef === writerRef)];
   return seatsOf(order, count, (candidate) => modelOf(candidate.providerRef), new Set(), recordedAt);
+}
+
+/** An attack that never became a paid one: it was not sent, or was refused before anything was billed. Anything else may have cost. */
+function costNothing({ error }: EndGameLostAttack): boolean {
+  const cause = error instanceof ProviderCallFailedError ? error.cause : error;
+  return cause instanceof PreviewUnbilledRefusal || (cause instanceof TypedDomainError && NOT_SENT.has(cause.code));
+}
+
+/**
+ * One company wrote the debate and not one attack on its answer came back (`lost`): the writer's own model attacks it once, as the last
+ * resort, so the answer was read again before it is shown. It takes the first seat nobody was asked at, else the seat of an attack that cost
+ * nothing: so at most `count` attacks can ever be billed, which is what the price counts. Null when every seat may have been paid for, when
+ * the writer is one of the lost, and on a plan without attackers.
+ */
+export function oneCompanyLastAttacker(backups: StoryCheckerBackups, writerRef: string, count: number, modelOf: (ref: string) => string,
+  lost: readonly EndGameLostAttack[]): AttackerSeat | null {
+  const writer = backups.candidates.find((candidate) => candidate.providerRef === writerRef);
+  if (writer === undefined || lost.some(({ providerRef }) => modelOf(providerRef) === modelOf(writerRef))) return null;
+  const seats = Array.from({ length: count }, (_, at) => at + 1);
+  const n = seats.find((seat) => lost.every((one) => one.n !== seat)) ?? seats.find((seat) => lost.some((one) => one.n === seat && costNothing(one)));
+  return n === undefined ? null : Object.freeze({ n, seat: writer });
 }
