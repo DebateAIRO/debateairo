@@ -50,7 +50,9 @@ type ClarifyCallPorts = Readonly<{
 }>;
 
 /**
- * Asks once for `question`, then only listens. Stage 1 repairs (2026-12-24): the AI may take up to two minutes, and the website's own
+ * Asks once for `question`, then only listens. The question the account keeps is read first: a reply it already holds was paid for, also
+ * when the page had stopped waiting for it and the server no longer remembers it, so no AI is asked again.
+ * Stage 1 repairs (2026-12-24): the AI may take up to two minutes, and the website's own
  * forwarding cuts a request at 30 s; so after ASK_CLARIFY_LISTEN_MS, or when the connection breaks, the page lets the request go and
  * listens for the same call's answer (`join_only`, which asks no AI and spends nothing), again and again, until an answer comes, the
  * server says there is none, or the page's whole wait ends. Before it takes a "none" it only heard by listening, and when that wait ends,
@@ -139,6 +141,9 @@ function clarifyCall(question: string, earlier: AskClarifyEarlier | null, joinOn
         time(sent ? Date.now() : startedAt);
         if (sent) ports.timed();
         sent = true;
+        const kept = await ports.keptAnswer();
+        if (kept?.source === "AI") return kept;
+        if (over) return NONE;
         try {
           return await send(false);
         } catch (error) {
@@ -196,7 +201,7 @@ function clarifyCall(question: string, earlier: AskClarifyEarlier | null, joinOn
  * `joinOnly`: a page that came back while the questions may still be on their way: it hears them if so, and no AI is asked for it.
  * Stage 1 repairs (Task 4b): `mayGoOn`, whether the person may go on without the questions: nothing is waited for, or the wait has lasted
  * `goOnMs` (the server's setting; ASK_CLARIFY_GO_ON_MS without it). The page still listens then, and shows the questions when they come.
- * `keptAnswer`: the reply the account's copy of this question holds, read before a page that listened says there is none.
+ * `keptAnswer`: the reply the account's copy of this question holds, read before an AI is asked and before a page that waited says there is none.
  */
 export function useAskClarify(input: Readonly<{
   active: boolean; question: string; mayCall: boolean; earlier?: AskClarifyEarlier | null; seed?: AskClarifyResponse; joinOnly?: boolean;

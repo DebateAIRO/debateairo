@@ -1035,6 +1035,28 @@ describe("a reload and Pick up ask no AI by themselves; the person's own Next as
     expect([bought().CLARIFY, server.clarifyCharged(), server.clarifySitePaid()]).toEqual([1, 1, 0]);
   });
 
+  // Review of Task 4b (I2). The page had stopped waiting when the answer came; the server that gave it is gone (an upload), and its memory with it.
+  it("the answer is kept, the server's memory is empty, Back and Next on the same page: the kept questions are shown, still one call and one charge", async () => {
+    await open();
+    server.hold("CLARIFY");
+    wholeWait.ms = 1_000;
+    await mount();
+    await read(A);
+    await until("the questions to be asked for", () => server.asked("CLARIFY") === 1 && keptHere());
+    await until("the page's wait to end", () => says(NO_QUESTIONS) && show() !== null);
+    server.letGo("CLARIFY");
+    await until("the answer to be kept", () => server.clarifyCharged() === 1);
+    await quiet();
+    expect((await copies())[0]!.doc.reading.clarify).toMatchObject({ source: "AI" });
+    server.restarted();
+    wholeWait.ms = null;
+    await nextAgain();
+    await until("the questions", () => says(CLARIFY_WHEN));
+    await turn(1_300);
+    expect([bought().CLARIFY, server.clarifyCharged(), server.clarifySitePaid()]).toEqual([1, 1, 0]);
+    expect((await copies())[0]!.doc.reading.clarify).toMatchObject({ source: "AI" });
+  });
+
   it("two windows on a question whose questions failed: the one call is the person's Next in the first, and the second listens", async () => {
     await open();
     server.outOfReach.add("CLARIFY");
