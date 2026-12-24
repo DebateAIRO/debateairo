@@ -333,6 +333,8 @@ describe("a report whose answer is the thing the person asked for", () => {
     await mount(FULL);
     await showTitle();
     await fires("pagehide");
+    expect(hidden()).toBe(true);
+    expect(document.title).toBe("Dialectical Engine");
     reads(why);
     watch();
     await fires("pageshow");
