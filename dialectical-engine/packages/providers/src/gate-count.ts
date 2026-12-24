@@ -1,3 +1,5 @@
+import type { PreviewGateTrials } from "./preview-gate-state.js";
+
 /**
  * THE NUMBERS EVERY ROAD TO A SPENDING GATE SHARES. A gate counts the calls that never reached its company and closes at `closesAt` with no
  * answered call in between; calls that were under way together count once. Several processes send through one gate, and none sees another's
@@ -15,16 +17,19 @@ export const GATE_COUNT = Object.freeze({
   settlesMs: 1_100
 });
 
+/** What a gate says of its own calls to its company, as far as its count goes. */
+type SaysOfItsCalls = Readonly<{ trials?: Pick<PreviewGateTrials, "clearsFrom"> }>;
+
 /**
  * Whether a gate brings a count back to none by itself: by a small call of its own to its company, made from the first undelivered call on.
  * Where it does not, only somebody else's answered call does. A gate that does not say so does not.
  */
-export function gateClearsItsCount(state: Readonly<{ trials?: object }>): boolean {
-  return (state.trials as Readonly<{ clearsFrom?: unknown }> | undefined)?.clearsFrom === 1;
+export function gateClearsItsCount(state: SaysOfItsCalls): boolean {
+  return state.trials?.clearsFrom === 1;
 }
 
 /** Whether these gates bring their counts back by themselves: NO when one that answers does not say so, UNKNOWN when none answers. Null: a gate that does not answer. */
-export function gatesClearTheirCounts(states: readonly (Readonly<{ trials?: object }> | null)[]): "YES" | "NO" | "UNKNOWN" {
+export function gatesClearTheirCounts(states: readonly (SaysOfItsCalls | null)[]): "YES" | "NO" | "UNKNOWN" {
   const said = states.filter((state) => state !== null);
   if (said.length === 0) return "UNKNOWN";
   return said.every(gateClearsItsCount) ? "YES" : "NO";

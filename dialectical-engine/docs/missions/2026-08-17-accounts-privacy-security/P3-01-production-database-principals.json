@@ -4736,6 +4736,14 @@
     },
     {
       "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0281_public_debate_result.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.record_public_debate_result_update(uuid,uuid,jsonb)",
+        "EXECUTE ON FUNCTION identity.purge_public_debate_results(integer)"
+      ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
       "source": "migrations/0282_right_now_counts.sql",
       "grants": [
         "EXECUTE ON FUNCTION core.right_now_measure(timestamptz,jsonb,text,timestamptz,integer)",
@@ -4761,14 +4769,6 @@
       ]
     },
     {
-      "roleName": "debateai_rls_all_accounts",
-      "source": "migrations/0281_public_debate_result.sql",
-      "grants": [
-        "EXECUTE ON FUNCTION identity.record_public_debate_result_update(uuid,uuid,jsonb)",
-        "EXECUTE ON FUNCTION identity.purge_public_debate_results(integer)"
-        ]
-      },
-      {
       "roleName": "debateai_rls_all_accounts",
       "source": "migrations/0283_waiting_for_ais.sql",
       "grants": [
