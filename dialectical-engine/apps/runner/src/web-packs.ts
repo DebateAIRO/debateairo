@@ -35,6 +35,8 @@ import { WEB_EVIDENCE_CARRIERS, webExtractTextRef } from "@debateai/db";
 import { TypedDomainError, cutOnWholeCharacters, type EngineCitedExtract, type EngineMaterialSource } from "@debateai/kernel";
 import type { JudgeLeg } from "@debateai/judgement";
 import { examplePage } from "@debateai/evidence";
+import { callPlaceOf } from "@debateai/serve";
+import type { RecordedWords } from "./run-replay.js";
 import { postgresWebStepPorts, webStepRowId, type WebStepPorts } from "./web-step.js";
 
 /* ----------------------------------------------------------------- the size */
@@ -260,6 +262,8 @@ export type DebateWebPacks = Readonly<{
    * are then the same bytes wherever the legs back the same field, so the debate frames them under one fence and sends them first.
    */
   sharedByLegs: boolean;
+  /** The end game, stage 2, Task 28c: the AIs that argue a path read its own examples whole (`packsWithOwnExamples`); absent: they do not. */
+  ownExamples?: true;
 }>;
 
 /** One pick's pack as a dig's map path reads it. */
@@ -337,10 +341,62 @@ export function webSourcesText(packs: DebateWebPacks | null,
 }
 
 /**
+ * THE PATH'S OWN EXAMPLES (Task 28c), as every leg that argues that path reads them beside the shared `sources`: the complete examples of its
+ * own pack that the packs shown to it do not already hold, best page first, each whole or not at all, within OWN_EXAMPLES_MAX_BYTES together
+ * (each counted as JSON writes it, without its two quotation marks); one that does not fit is passed over and a smaller one after it still
+ * tried. Undefined: nothing to add (a run without the mark, a path that kept no pack or no example, or every example shown already), and the leg
+ * sends today's bytes. Pure: the stored packs and the mark alone decide, so every copy of a run sends the same bytes.
+ */
+export function ownExamplesText(packs: DebateWebPacks | null, pathRef: string | null): string | undefined {
+  if (packs?.ownExamples !== true || pathRef === null) return undefined;
+  const pack = packs.packOf(pathRef);
+  if (pack === undefined || !pack.extracts.some((extract) => extract.example === true)) return undefined;
+  const reads = packs.digPacksOf(pathRef);
+  const shownAlready = new Set(webPacksShown<Readonly<{ pack: WebPack }>>(reads.length > 0 ? reads : [{ pack }])
+    .flatMap(({ shown }) => shown.extracts.map((extract) => extract.id)));
+  let room: number = OWN_EXAMPLES_MAX_BYTES;
+  const pages: ShownPack["pages"][number][] = [];
+  const extracts: ShownPack["extracts"][number][] = [];
+  for (const page of pack.pages) {
+    const kept = pack.extracts.filter((extract) => {
+      if (extract.pageId !== page.pageId || extract.example !== true || shownAlready.has(extract.label)) return false;
+      const bytes = bytesOf(extract.quote) - 2;
+      if (bytes > room) return false;
+      room -= bytes;
+      return true;
+    });
+    if (kept.length === 0) continue;
+    pages.push(Object.freeze({ page: page.rank, title: page.title === null ? null : cutOnWholeCharacters(page.title, OWN_EXAMPLES_LIMITS.titleMaxChars),
+      site: page.site, date: page.date, read: page.readDepth }));
+    extracts.push(...kept.map((extract) => Object.freeze({ id: extract.label, page: page.rank, quote: extract.quote })));
+  }
+  return extracts.length === 0 ? undefined : JSON.stringify({ pages, extracts });
+}
+
+/**
+ * Whether this debate's paths read their own examples: settled once per copy, before the first opening, so that every copy of one run sends the
+ * same bytes and nothing answered is asked and paid again. `asked`: the mark in its stored ask, as this copy read it (false when it could not
+ * be read, too). Its record goes before that: an opening that held the examples, and they are read to the end; an opening of a path that has
+ * some to read and was not shown them, and they are not. Nothing on record tells: the mark decides.
+ */
+export function packsWithOwnExamples(packs: DebateWebPacks, input: Readonly<{ asked: boolean; recorded: readonly RecordedWords[];
+  pathRefs: readonly string[] }>): DebateWebPacks {
+  const reading: DebateWebPacks = Object.freeze({ ...packs, ownExamples: true as const });
+  const openings = input.recorded.filter(({ contractId }) => /^judge\.path-root\./u.test(contractId));
+  if (openings.some((opening) => opening.ownExamples === true)) return reading;
+  const wentWithout = openings.some(({ callSiteKey }) => {
+    const { pathAt } = callPlaceOf(callSiteKey, () => null);
+    return pathAt !== null && ownExamplesText(reading, input.pathRefs[pathAt] ?? null) !== undefined;
+  });
+  return input.asked && !wentWithout ? reading : packs;
+}
+
+/**
  * WHO READS WHICH PACK: the leg with its `sources`, or the very same leg when it reads none. An engine-2 case writer reads
  * its path's pack; a defender or critic, the pack of the path its chain is under; a cross-reply, its own path's then the
  * rival's. A path debate's root (V4 start step, Task 48) reads its path's, under `path_question` (with `pathsPackShares`, every path's).
- * Every other leg (today's openings, an assigned root without engine 2) reads none.
+ * Every other leg (today's openings, an assigned root without engine 2) reads none. A path's opening and every point argued on it read the
+ * path's own examples beside its packs (`ownExamplesText`), but for a leg in stage 1's words (`result`), which keeps the table it has.
  */
 export function legWithWebSources(leg: JudgeLeg, packs: DebateWebPacks | null,
   paths: Readonly<{ own: string | null; rival?: string | null }>): JudgeLeg {
@@ -354,7 +410,10 @@ export function legWithWebSources(leg: JudgeLeg, packs: DebateWebPacks | null,
         : leg.kind === "path-root"
           ? webSourcesText(packs, [{ pathRef: paths.own, for: "path_question" }])
           : undefined;
-  return sources === undefined ? leg : Object.freeze({ ...leg, sources });
+  if (sources === undefined) return leg;
+  const ownExamples = leg.kind === "path-root" || ((leg.kind === "support" || leg.kind === "attack") && leg.result !== true)
+    ? ownExamplesText(packs, paths.own) : undefined;
+  return Object.freeze({ ...leg, sources, ...(ownExamples === undefined ? {} : { ownExamples }) });
 }
 
 /* ----------------------------------------------------------------- what the readers of a point see */

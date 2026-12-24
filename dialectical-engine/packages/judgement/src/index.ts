@@ -73,7 +73,9 @@ import {
   judgeConsiderationSourcesPromptContract,
   judgeSourcesMaterialFields,
   judgeSourcesPromptContract,
+  materialFieldsWithOwnExamples,
   reviewSourcesPromptContract,
+  OWN_EXAMPLES_FIELD,
   PANEL_SOURCES_V2_PROMPT_CONTRACT,
   JUDGE_SOURCES_VERSION_IN_USE
 } from "./web-prompts.js";
@@ -379,6 +381,8 @@ export type JudgeLeg =
       readonly consideration?: string | undefined;
       /** W4-1: the path's sources pack (lengthed legs only); absent = today's leg, byte for byte. */
       readonly sources?: string | undefined;
+      /** The end game, stage 2: the path's own complete examples that `sources` does not show (field `sources_of_this_path`), only with `sources`. */
+      readonly ownExamples?: string | undefined;
       /**
        * Intent first, part 2 (plan decisions 2 and 4): a round-1 point of a result debate, one where the person asked to be given a
        * thing. Present: the result variant (wording D or E in place of the directive; lengthed only). Absent: today's leg, byte for byte.
@@ -417,6 +421,8 @@ export type JudgeLeg =
       readonly viewpoints: string;
       readonly pointsRaised: string;
       readonly sources?: string | undefined;
+      /** As on a support or an attack: the path's own complete examples, only with `sources`. */
+      readonly ownExamples?: string | undefined;
       readonly readingLevel: ReadingLevel | null;
       /** Intent first, part 2 (plan decision 3): a result debate's opening (wording C). Absent: today's opening, byte for byte. */
       readonly result?: true;
@@ -635,12 +641,25 @@ export interface ReviewedNode {
  * attack leg without one included, takes today's contract and table. An
  * assigned root WITH `engine` (engine redesign R3) takes the fixed-words
  * contract (`judgeAssignedRootV2PromptContract` + its table), lengthed only. The framer
- * and the moment replay both read it, so the two cannot disagree.
+ * and the moment replay both read it, so the two cannot disagree. A leg that reads its path's own examples has the same contract, and its
+ * table with their field (`materialFieldsWithOwnExamples`).
  */
 export function judgeLegFrameSpec(
   leg: JudgeLeg,
   claim: keyof typeof JUDGE_CLAIM_TYPE_INSTRUCTIONS,
   lengthed = false
+): Readonly<{ contract: PromptContract; materialFields: readonly string[] }> {
+  const spec = legFrameSpecOf(leg, claim, lengthed);
+  return ownExamplesOfLeg(leg) === undefined ? spec
+    : Object.freeze({ contract: spec.contract, materialFields: materialFieldsWithOwnExamples(spec.materialFields) });
+}
+
+const ownExamplesOfLeg = (leg: JudgeLeg): string | undefined => "ownExamples" in leg ? leg.ownExamples : undefined;
+
+function legFrameSpecOf(
+  leg: JudgeLeg,
+  claim: keyof typeof JUDGE_CLAIM_TYPE_INSTRUCTIONS,
+  lengthed: boolean
 ): Readonly<{ contract: PromptContract; materialFields: readonly string[] }> {
   // V4 start step, Task 46: a path's root is always lengthed; with its pack, the sources variant. The person's reading
   // level adds the reader sentence and the `reader` field (the story's rule); without one the table has no `reader`.
@@ -769,7 +788,9 @@ function judgeLegMaterial(
             ]
           : [{ name: "question_line", content: questionLine }];
   // W4-1: a leg's sources pack rides right before `length` (its variant's table says so); none, today's fields.
-  const sources = "sources" in leg && leg.sources !== undefined ? [{ name: SOURCES_FIELD_NAME, content: leg.sources }] : [];
+  const ownExamples = ownExamplesOfLeg(leg);
+  const sources = "sources" in leg && leg.sources !== undefined ? [{ name: SOURCES_FIELD_NAME, content: leg.sources },
+    ...(ownExamples === undefined ? [] : [{ name: OWN_EXAMPLES_FIELD, content: ownExamples }])] : [];
   // V4 start step, Task 46: a path's root with the person's reading level is told its reader right after `length`
   // (withReaderField's rule: no level, no field).
   const reader = leg.kind === "path-root" && leg.readingLevel !== null ? [readerField(leg.readingLevel)] : [];

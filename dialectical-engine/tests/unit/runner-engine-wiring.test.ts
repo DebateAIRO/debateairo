@@ -133,6 +133,10 @@ describe("the runner reads the engine from the receipt only", () => {
     expect(RUNNER).toContain(["return legWithWebSources({ kind: \"path-root\", ...pathRootLegMaterial(path), readingLevel, ...(runWords.arguing !== \"PLAIN\" ? { result: true as const } : {}) },",
       "          webPacks, { own: path.pathId });"].join("\n"));
     expect(RUNNER).toContain("{ own: webPathOfRoot(shapeLeg.rootIndex), rival: webPathOfRoot(target) }");
+    // Task 28c: whether the paths read their own examples is settled once, before any leg is built, from the run's record and the mark; and an
+    // earlier copy's opening keeps the room for them.
+    expect(RUNNER.split("webPacks = packsWithOwnExamples(webPacks, { asked: ownExamples, recorded: replayBook.recordedWords, pathRefs: shares.map((share) => share.pathRef) });")).toHaveLength(2);
+    expect(RUNNER.indexOf("ownExamples ||= replayBook.recordedWords.some(")).toBeLessThan(RUNNER.indexOf("webRootSourcesRoomBytes(ownExamples)"));
     // The locator check rides every authoring call; the reviewer, judges, writer and storyteller read the cited extract.
     expect(RUNNER.split("...webLocatorInput(),")).toHaveLength(3);
     expect(RUNNER).toContain("...webReviewInput(webPacks, authoredNode, lengthGuidance !== null),");

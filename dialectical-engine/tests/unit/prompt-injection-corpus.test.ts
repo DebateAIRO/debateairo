@@ -9,7 +9,7 @@ import {
   WEB_READ_ALL_EXAMPLE_PROMPT_CONTRACT, WEB_READ_TOP_EXAMPLE_PROMPT_CONTRACT, webReadAllExampleMaterialFields, webReadTopExampleMaterialFields
 } from "@debateai/judgement";
 // The end game, stage 2 (Task 28): a complete example in the sources of those who argue.
-import { debateWebPacks, legWithWebSources } from "../../apps/runner/src/web-packs.js";
+import { debateWebPacks, legWithWebSources, packsWithOwnExamples, pathsPackShares } from "../../apps/runner/src/web-packs.js";
 import {
   REPORT_ANSWER_V4_PROMPT_CONTRACT, STORY_PATHS_V7_PROMPT_CONTRACT, storyContractForReader, storyContractInArgumentLanguage, storyPathsMaterial,
   type StoryPathsMaterialInput
@@ -1098,6 +1098,19 @@ const HAND_OFFS = [
       debateWebPacks([{ pathRef: "b1", pages: [{ pageId: "p7", rank: 6, title: "A page", site: "one.example", date: null, readDepth: "whole", forExample: true }],
         extracts: [{ label: "S1-1", pageId: "p7", quote: attack, example: true }] }]), { own: "b1" }), QUESTION, "English", "resolved", null,
       { words: 120, languageCode: "en", charactersPerWord: LENGTH_GUIDANCE_START.charactersPerWord }).packet]
+  },
+  // The end game, stage 2 (Task 28c): one too long for the packs every path reads, before those who argue its own path.
+  {
+    name: "web:arguing its own path (sources_of_this_path — a complete example, in its page's words)",
+    payloadIn: "sources_of_this_path",
+    render: (attack: string): readonly PromptPacket[] => {
+      const pages = [{ pageId: "p1", rank: 1, title: "Another page", site: "two.example", date: null, readDepth: "whole" as const }];
+      const packs = debateWebPacks([{ pathRef: "b1", pages: [...pages, { pageId: "p7", rank: 6, title: "A page", site: "one.example", date: null, readDepth: "whole" as const, forExample: true as const }],
+        extracts: [{ label: "S1-1", pageId: "p7", quote: `${attack} ${"w".repeat(13_000)}`, example: true as const }, { label: "S1-2", pageId: "p1", quote: "A fact." }] }],
+      pathsPackShares([{ pathRef: "b1", label: "One" }]))!;
+      return [framedJudgePromptForTest(legWithWebSources({ kind: "attack", positionUnderDebate: CLEAN_STATEMENT }, packsWithOwnExamples(packs, { asked: true, recorded: [], pathRefs: ["b1"] }),
+        { own: "b1" }), QUESTION, "English", "resolved", null, { words: 120, languageCode: "en", charactersPerWord: LENGTH_GUIDANCE_START.charactersPerWord }).packet];
+    }
   }
 ] as const;
 
@@ -1181,8 +1194,9 @@ describe("V-11 layer 4 — the injection corpus covers both languages and every 
     // review, the single panel and the grouped panel (both field names are new). Task 23's package half: 52 -> 53, `wanted` in the gap round
     // (no new field name).
     // Both lanes joined: 56 rows and 38 names (`wanted` is one name in both).
-    expect(HAND_OFFS.map(({ name }) => name)).toHaveLength(56);
-    expect(new Set(HAND_OFFS.map(({ payloadIn }) => payloadIn)).size).toBe(38);
+    // Task 28c: 56 -> 57 and 38 -> 39, with a path's own examples in `sources_of_this_path` (a new field name).
+    expect(HAND_OFFS.map(({ name }) => name)).toHaveLength(57);
+    expect(new Set(HAND_OFFS.map(({ payloadIn }) => payloadIn)).size).toBe(39);
     // Every row's name says which lane it belongs to, so the count above cannot
     // be satisfied by three more copies of one lane.
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("support:"))).toHaveLength(4);
@@ -1192,7 +1206,7 @@ describe("V-11 layer 4 — the injection corpus covers both languages and every 
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("start:"))).toHaveLength(5);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("paths:"))).toHaveLength(5);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("ask:"))).toHaveLength(2);
-    expect(HAND_OFFS.filter(({ name }) => name.startsWith("web:"))).toHaveLength(3);
+    expect(HAND_OFFS.filter(({ name }) => name.startsWith("web:"))).toHaveLength(4);
   });
 
   /**

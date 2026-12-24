@@ -593,6 +593,12 @@ describe("the words a debate's calls were asked in", () => {
     expect(recordedCallWordsOf("JUDGE:review:n1", promptOf("judge.review.answer.v1"))).toEqual({ contractId: "judge.review.answer.v1" });
     expect(recordedCallWordsOf("WEB:read1:0:0", promptOf("web.read-all.v1"))).toEqual({});
     for (const unread of [null, "not json", "[]"]) expect(recordedCallWordsOf("JUDGE", unread)).toEqual({ contractId: null });
+    // Task 28c: an arguing call that held its path's own examples says so, and never what they said.
+    const box = [{ name: "sources", content: "[]" }, { name: "sources_of_this_path", content: "Flour 500 g" }];
+    expect(recordedCallWordsOf("JUDGE", promptOf("judge.path-root.unknown.v2", box))).toEqual({ contractId: "judge.path-root.unknown.v2", ownExamples: true });
+    expect(recordedCallWordsOf("JUDGE", promptOf("judge.path-root.unknown.v2", box.slice(0, 1)))).toEqual({ contractId: "judge.path-root.unknown.v2" });
+    expect(recordedWordsOf(recordedCalls([attempt("JUDGE", "judge.path-root.unknown.v2", { ownExamples: true }), attempt("JUDGE:root:secondary", "judge.path-root.unknown.v2")]), () => null))
+      .toEqual([{ callSiteKey: "JUDGE", contractId: "judge.path-root.unknown.v2", wanted: null, ownExamples: true }, { callSiteKey: "JUDGE:root:secondary", contractId: "judge.path-root.unknown.v2", wanted: null }]);
     expect(notebookHashOf([])).toBeNull();
   });
 });

@@ -26,7 +26,7 @@ import {
   WEB_REPLY_IDS_INCOMPLETE, WEB_REPLY_SEARCHES_INVALID, WEB_REPLY_UNKNOWN_ID, WEB_REVIEW_EXTRACT_SENTENCE, WEB_STEP_PROMPT_CONTRACTS,
   judgeAssignedRootSourcesPromptContract, judgeAssignedRootV2PromptContract, judgeConsiderationPromptContract,
   judgeConsiderationSourcesPromptContract, judgePromptContract, judgeSourcesMaterialFields, judgeSourcesPromptContract,
-  judgeSourcesSealedContracts, reviewPromptContract, reviewSourcesPromptContract, webPickCallSiteKey, webPickMaterialFields,
+  judgeSourcesSealedContracts, materialFieldsWithOwnExamples, OWN_EXAMPLES_FIELD, reviewPromptContract, reviewSourcesPromptContract, webPickCallSiteKey, webPickMaterialFields,
   webPickReplyIssues, webPickReplySchema, webPlannerMaterialFields, webPlannerReplyIssues, webPlannerReplySchema,
   webReadAllCallSiteKey, webReadAllMaterialFields, webReadAllReplyIssues, webReadAllReplySchema, webReadTopCallSiteKey,
   webReadTopMaterialFields, webReadTopReplyIssues, webReadTopReplySchema, type WebPage,
@@ -306,6 +306,12 @@ describe("item 5: the arguing legs' sources variants", () => {
       expect(judgeSourcesMaterialFields(leg, true)).toBe(JUDGE_LEG_CONSIDERATION_SOURCES_MATERIAL_FIELDS[leg]);
     }
     expect(() => judgeSourcesMaterialFields("cross-root", true)).toThrowError(code("JUDGE_SOURCES_LEG_INVALID"));
+    // The end game, stage 2, Task 28c: a path's own examples, one field more, right after the sources; never on a table without them.
+    expect(OWN_EXAMPLES_FIELD).toBe("sources_of_this_path");
+    const table = JUDGE_LEG_SOURCES_MATERIAL_FIELDS.attack;
+    expect(materialFieldsWithOwnExamples(table)).toEqual(["question_line", "position_under_debate", "sources", "sources_of_this_path", "length"]);
+    expect(Object.isFrozen(materialFieldsWithOwnExamples(table)) && !table.includes(OWN_EXAMPLES_FIELD as never)).toBe(true);
+    expect(() => materialFieldsWithOwnExamples(JUDGE_LEG_LENGTH_MATERIAL_FIELDS.attack)).toThrowError(code("JUDGE_SOURCES_LEG_INVALID"));
   });
 });
 

@@ -335,7 +335,7 @@ import {
 } from "./web-step.js";
 import { pathChosenText } from "./web-planner.js";
 import {
-  WEB_DIG_ROOT_SOURCES_MAX_BYTES, WEB_ROOT_SOURCES_MAX_BYTES, engineSourceWithCitedExtracts, legWithWebSources, pathsPackShares, readDebateWebPacks,
+  WEB_DIG_ROOT_SOURCES_MAX_BYTES, WEB_ROOT_SOURCES_MAX_BYTES, engineSourceWithCitedExtracts, legWithWebSources, packsWithOwnExamples, pathsPackShares, readDebateWebPacks,
   webCitedExtractsOf, webPanelInput, webReviewInput, webRootSourcesRoomBytes, type DebateWebPacks
 } from "./web-packs.js";
 import { EVALUATOR_LENGTH_READER_SOURCES_PROMPT_CONTRACT, EVALUATOR_LENGTH_SOURCES_PROMPT_CONTRACT } from "./answer-checker-sources.js";
@@ -8629,6 +8629,8 @@ export class WalkingSkeletonRunner {
         },
         startedAt: claimedAtMs, now: Date.now,
         log: (event, detail) => { console.warn(JSON.stringify({ ...detail, kind: "DEBATEAI_ANSWER_ROLE", event, runId: run.runId })); } });
+      // Task 28c: an earlier copy's opening held its path's own examples, so this copy keeps the room for them too, whatever it could read itself.
+      ownExamples ||= replayBook.recordedWords.some((recorded) => recorded.ownExamples === true);
       resultDebate = answerRole?.role === "FIRST";
       runWords = runWordsOf({ own: answerRole, recorded: replayBook.recordedWords });
       const ownWords = runWordsOf({ own: answerRole, recorded: [] });
@@ -8804,7 +8806,11 @@ export class WalkingSkeletonRunner {
           paths: shares.map((share) => ({ pathRef: share.pathRef, packId: packIdOf.get(share.pathRef) ?? null,
             digPacks: share.reads.flatMap((read) => { const packId = packIdOf.get(read.keptUnder) ?? null;
               return packId === null ? [] : [{ packId, chosen: read.chosen }]; }) })) });
-        if (webPacks !== null) holdRunPassages(run.runId, webPacks.passages);
+        if (webPacks !== null) {
+          holdRunPassages(run.runId, webPacks.passages);
+          // Task 28c: settled before the first opening, by the run's record before this copy's own reading of the mark.
+          webPacks = packsWithOwnExamples(webPacks, { asked: ownExamples, recorded: replayBook.recordedWords, pathRefs: shares.map((share) => share.pathRef) });
+        }
       }
     }
     const shapePositions: readonly ShapePositionPlan[] | null = shapeRun === null ? null

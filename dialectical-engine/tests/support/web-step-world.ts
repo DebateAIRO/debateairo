@@ -172,7 +172,9 @@ export function pageText(query: string, rank: number, orders = false): string {
   return `The ${query} page ${String(rank)} counts ${String(rank * 7)} thousand riders a week.\n${CANARY}${orders ? `\n${ORDERS}` : ""} Line ${String(rank)}.`;
 }
 export function perplexity(scene: (query: string) => SearchScene = () => "ok", options: Readonly<{ orders?: boolean; delayMs?: number;
-  inFlight?: { now: number; most: number } }> = {}) {
+  inFlight?: { now: number; most: number };
+  /** What a page says after its own two lines (a long recipe); absent, nothing. */
+  added?: (query: string, rank: number) => string }> = {}) {
   const queries: string[] = [];
   const fetchStub = (async (_url: unknown, init?: RequestInit) => {
     const query = (JSON.parse(String(init?.body)) as { query: string }).query;
@@ -190,7 +192,7 @@ export function perplexity(scene: (query: string) => SearchScene = () => "ok", o
       if (kind === "refusing") return new Response("{}", { status: 400 });
       const slug = query.replace(/[^a-z]+/gu, "-");
       const results = kind === "empty" ? [] : [1, 2].map((rank) => ({ title: `${query} ${String(rank)}`,
-        url: `https://${slug}-${String(rank)}.example/page`, snippet: pageText(query, rank, options.orders === true && rank === 1),
+        url: `https://${slug}-${String(rank)}.example/page`, snippet: `${pageText(query, rank, options.orders === true && rank === 1)}${options.added?.(query, rank) ?? ""}`,
         date: "2026-03-01", last_updated: null }));
       return new Response(JSON.stringify({ id: `search-${String(queries.length)}`, results }), { status: 200 });
     } finally {

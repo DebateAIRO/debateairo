@@ -156,6 +156,12 @@ describe("the path-root leg", () => {
     const sourced = readPromptFrame(framedJudgePromptForTest(leg("plain", SOURCES), Q, "Romanian", "resolved", RO, GUIDE).packet);
     expect(sourced.fields.map((field) => field.name).slice(-4)).toEqual(["sources", "length", "reader", "question_language"]);
     expect(sourced.fields.find((field) => field.name === "sources")!.content).toBe(SOURCES);
+    // Task 28c: with the path's own examples, one field more right after them, under the same contract; without sources, none.
+    const withOwn = readPromptFrame(framedJudgePromptForTest({ ...leg("plain", SOURCES), ownExamples: "{\"pages\":[]}" } as JudgeLeg, Q, "Romanian", "resolved", RO, GUIDE).packet);
+    expect(withOwn.contractId).toBe(sourced.contractId);
+    expect(withOwn.fields.map((field) => field.name).slice(-5)).toEqual(["sources", "sources_of_this_path", "length", "reader", "question_language"]);
+    expect(withOwn.fields.filter((field) => field.name !== "sources_of_this_path")).toEqual(sourced.fields);
+    expect(() => framedJudgePromptForTest({ ...leg("plain"), ownExamples: "{}" } as JudgeLeg, Q, "Romanian", "resolved", RO, GUIDE)).toThrowError(expect.objectContaining({ code: "JUDGE_SOURCES_LEG_INVALID" }));
   });
 
   it("a run without a level sends no reader field, and the leg is accepted", () => {
