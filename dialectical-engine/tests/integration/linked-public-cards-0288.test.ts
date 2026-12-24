@@ -283,11 +283,14 @@ describe("0288: several cards of a public debate in one dig, and which cards are
     const first = await copiedRow(debate, dans, "added:w", await allowed(dan, debate, dans, "added:w"));
     expect(await cardsOf(debate.ref)).toEqual({ taken: new Map([["added:o:1", "DUG"], ["added:w", "DUG"]]), arriving: new Set(), joined: new Map([[first, ["added:w", "added:o:1"]]]) });
     await seeded([["INSERT INTO identity.run_pause_event (run_id,event_no,owner_ref,kind) VALUES ($1,2,$2,'RESUMED')", [eves, eve.ownerRef]]]);
-    const second = await copiedRow(debate, eves, "added:w", await allowed(eve, debate, eves, "added:w"));
+    const evesRow = await allowed(eve, debate, eves, "added:w");
+    const second = await copiedRow(debate, eves, "added:w", evesRow);
     expect(await cardsOf(debate.ref)).toEqual({ taken: new Map([["added:o:0", "DUG"], ["added:o:1", "DUG"], ["added:w", "DUG"]]), arriving: new Set(),
       joined: new Map([[first, ["added:w", "added:o:1"]], [second, [...PAIR]]]) });
-    // A dig on one card is named by no row, and a review that takes one out takes its cards with it.
+    // A review that takes the first of them out takes the later row off the page too, until it is put back: a row off the page says no cards.
     await reviewed(debate, "REMOVE_DIG", dans);
+    expect(await cardsOf(debate.ref)).toEqual({ taken: new Map(), arriving: new Set(), joined: new Map() });
+    await reviewed(debate, "PUT_BACK", evesRow);
     expect(await cardsOf(debate.ref)).toEqual({ taken: new Map([["added:o:0", "DUG"], ["added:w", "DUG"]]), arriving: new Set(), joined: new Map([[second, [...PAIR]]]) });
   }, 300_000);
 
@@ -356,6 +359,19 @@ describe("0288: several cards of a public debate in one dig, and which cards are
     expect(await stateOf(debate.ref, "added:w", ana)).toBe("FREE");
   }, 300_000);
 
+  it("a person's export reads the other cards of their own digs alone, and only while its own worker holds the lease", async () => {
+    const [ana, eve, dan] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const eves = await started(eve, debate, PAIR);
+    await started(dan, debate, ["added:o:1", "added:o:2"]);
+    const [exportId, worker] = [randomUUID(), randomUUID()];
+    await seeded([[`INSERT INTO identity.data_export(export_id,user_id,session_id,locale,status,requested_at,attempts,lease_owner,lease_until)
+      VALUES ($1,$2,$3,'en','PREPARING',now(),1,$4,now()+interval '10 minutes')`, [exportId, eve.userId, eve.sessionId, worker]]]);
+    const read = async (by: string) => (await database.pool.query<{ read: unknown }>("SELECT identity.read_data_export_linked_cards($1,$2) AS read", [exportId, by])).rows[0]!.read;
+    expect(await read(worker)).toEqual({ also_cards: [{ dig_run_id: eves, card_no: 2, position_ref: "added:o:0" }] });
+    await expect(read(randomUUID())).rejects.toThrow("DATA_EXPORT_LEASE_INVALID");
+  }, 300_000);
+
   it("the cards' mark moves exactly when the cards a page says are being dug change, and the page's own mark does not move with them", async () => {
     const [ana, bo] = [await account(), await account()];
     const [debate, other] = [await publishedDebate(ana), await publishedDebate(ana)];
@@ -373,7 +389,6 @@ describe("0288: several cards of a public debate in one dig, and which cards are
     expect((await markOf(debate.ref)).cards).toBe(held.cards);
     // The path lands: the page's mark moves, and the cards are no longer being dug.
     await copiedRow(debate, run, "added:w", row);
-    await seeded([["INSERT INTO identity.public_update_ref (update_id,public_ref) VALUES ($1,$2)", [row, randomUUID()]]]);
     const landed = await markOf(debate.ref);
     expect(landed.mark).not.toBe(empty.mark);
     expect(landed.cards).toBe(empty.cards);
