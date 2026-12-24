@@ -6490,15 +6490,17 @@ the file to the new release's own source manifest it names (root-owned, the sha2
 the new label and revision listing each step's bytes); SB8 checks the same before it runs. From then on the old
 release's prestart verifies with `--database-ahead` and its proof names the file.
 
-**Step 0284, the state of an open point.** `migrations/0284_public_open_point_dig.sql` adds one function,
+**Step 0283, the state of an open point.** `migrations/0283_public_open_point_dig.sql` adds one function,
 `identity.read_public_point_state`: the API asks it whether an open point of a public debate is free, being dug or
 already dug. No table and no stored row changes. It goes first, with the other migrations (SB8, or DR4 in a drained
 upload), because the new release calls it and does not start while the step is pending. The way back: the step stays
 applied, and nothing is run to take it out. The release before never calls it: it asks step 0202's function, which stays.
-**A server takes step numbers only upwards.** Once a server has run 0284, it refuses every later release that brings a
-step with a lower number (`MIGRATION_FORWARD_CHAIN_ORDER`): that upload stops, and nothing is damaged. 0282 and 0283
-belong to other work. So before this upload, compare the steps the server has run with the release's `migrations`
-folder. If a lower number is still to come, ask the owner: that work goes up first, or takes a higher number.
+**A server takes step numbers only upwards.** Once a server has run 0283, it refuses every later release that brings a
+step with a lower number (`MIGRATION_FORWARD_CHAIN_ORDER`): that upload stops, and nothing is damaged. 0283
+is a working number: on the day its branch joins `dev`, the step takes the next free number there (on 24 December 2026,
+open branches of other work already held 0292 and 0293). So before this upload, compare the steps the server has run
+with the release's `migrations` folder. If a lower number is still to come, ask the owner: that work goes up first, or
+takes a higher number.
 
 **The order, and the way back from each point.**
 

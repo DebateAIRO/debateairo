@@ -5654,25 +5654,25 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     }
   });
 
-  it("chains one dig per open point of a public page 0284 after 0281 as an expand step that adds one function beside 0202's, keeps 0130's verifier, amends nothing, and documents it", async () => {
-    // The step before it on this chain: 0282 and 0283 are other branches'. When one of them is joined in, BEFORE and its manifest name it,
-    // and the step's place in words moves on by one.
-    const BEFORE = { name: "0281_public_debate_result.sql", manifest: "lineage/public-debate-result-forward0281.json" };
+  it("chains one dig per open point of a public page 0283 after 0282 as an expand step that adds one function beside 0202's, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    // The step before it on this chain. When another step is joined in before it, BEFORE and its manifest name that one, and the step's place
+    // in words moves on by one.
+    const BEFORE = { name: "0282_right_now_counts.sql", manifest: "lineage/right-now-counts-forward0282.json" };
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
-    const at = names.indexOf("0284_public_open_point_dig.sql");
-    expect(names.slice(at - 1, at + 1)).toEqual([BEFORE.name, "0284_public_open_point_dig.sql"]);
-    expect(at + 1).toBe(170);
+    const at = names.indexOf("0283_public_open_point_dig.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual([BEFORE.name, "0283_public_open_point_dig.sql"]);
+    expect(at + 1).toBe(171);
     const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
-    expect(JSON.parse((await bytesOf("lineage/public-open-point-dig-forward0284.json")).toString("utf8"))).toEqual({
-      version: "public-open-point-dig-forward0284-v1",
+    expect(JSON.parse((await bytesOf("lineage/public-open-point-dig-forward0283.json")).toString("utf8"))).toEqual({
+      version: "public-open-point-dig-forward0283-v1",
       baseRecipeSha256: plan.recipeSha256,
       previous: { name: BEFORE.name, manifestSha256: sha256(await bytesOf(BEFORE.manifest)), verifierSha256: previous.verifierSha256 },
-      migration: { name: "0284_public_open_point_dig.sql", sha256: sha256(await bytesOf("0284_public_open_point_dig.sql")) },
+      migration: { name: "0283_public_open_point_dig.sql", sha256: sha256(await bytesOf("0283_public_open_point_dig.sql")) },
       verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
       amendsPostconditionsOf: []
     });
-    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/public-open-point-dig-forward0284.json")));
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/public-open-point-dig-forward0283.json")));
     expect(step.previousName).toBe(previous.name);
     expect(step.previousManifestSha256).toBe(previous.manifestSha256);
     expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
@@ -5694,24 +5694,24 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     const lines = step.sql.split("\n");
     expect(lines.filter((line) => line.startsWith("-- n1: reviewed "))).toHaveLength(1);
     expect(lines[lines.findIndex((line) => line.startsWith("-- n1: reviewed ")) + 1]).toBe("DO $public_open_point_dig_owner$");
-    const loader = await readFile(new URL("migration-forward0284.ts", DB_SOURCE), "utf8");
+    const loader = await readFile(new URL("migration-forward0283.ts", DB_SOURCE), "utf8");
     expect(loader).toContain(`const PREVIOUS = "${BEFORE.name}";`);
     expect(loader).toContain('const FUNCTIONS: readonly string[] = ["identity.read_public_point_state(uuid,text)"];');
     const readme = (await bytesOf("lineage/README.md")).toString("utf8");
-    const section = readme.slice(readme.indexOf("## One dig per open point of a public page (0284)"));
-    expect(section.startsWith("## One dig per open point of a public page (0284)")).toBe(true);
-    for (const needle of ["0202", "0263", BEFORE.name.slice(0, 4), BEFORE.manifest.slice("lineage/".length), "0284_public_open_point_dig.sql", "public-open-point-dig-forward0284.json",
-      "packages/db/src/migration-forward0284.ts", "MIGRATION_FORWARD0284_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed",
+    const section = readme.slice(readme.indexOf("## One dig per open point of a public page (0283)"));
+    expect(section.startsWith("## One dig per open point of a public page (0283)")).toBe(true);
+    for (const needle of ["0202", "0263", BEFORE.name.slice(0, 4), BEFORE.manifest.slice("lineage/".length), "0283_public_open_point_dig.sql", "public-open-point-dig-forward0283.json",
+      "packages/db/src/migration-forward0283.ts", "MIGRATION_FORWARD0283_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed",
       "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "debateai_billing_runtime",
-      "identity.read_public_point_state(uuid,text)", "PUBLIC_OPEN_POINT_DIG_OWNER_UNABLE", "tests/architecture/public-open-point-dig-0284-contract.test.ts",
-      "tests/integration/public-open-point-dig-0284.test.ts"
+      "identity.read_public_point_state(uuid,text)", "PUBLIC_OPEN_POINT_DIG_OWNER_UNABLE", "tests/architecture/public-open-point-dig-0283-contract.test.ts",
+      "tests/integration/public-open-point-dig-0283.test.ts"
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
-    expect(flat).toMatch(/and one dig per open point of a public page \(0284, below\) the one hundred and seventieth[.,]/u);
+    expect(flat).toMatch(/and one dig per open point of a public page \(0283, below\) the one hundred and seventy-first[.,]/u);
     // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
-    if (names.at(-1) === "0284_public_open_point_dig.sql") {
-      expect(flat).toContain("(0284, below) the one hundred and seventieth. A step is added");
-      for (const needle of ["(after 0284: 0284, `public-open-point-dig-forward0284.json`, and", "0131 to 0284 keep 0130's"]) expect(flat, needle).toContain(needle);
+    if (names.at(-1) === "0283_public_open_point_dig.sql") {
+      expect(flat).toContain("(0283, below) the one hundred and seventy-first. A step is added");
+      for (const needle of ["(after 0283: 0283, `public-open-point-dig-forward0283.json`, and", "0131 to 0283 keep 0130's"]) expect(flat, needle).toContain(needle);
     }
   });
 

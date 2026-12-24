@@ -12,23 +12,23 @@ import {
 } from "../../tools/orphan-audit/src/index.js";
 
 /**
- * 0284 (the end game, stage 2, Task 31c): one dig per open point of a public page. One definer of the API's billing role, which is 0202's
+ * 0283 (the end game, stage 2, Task 31c): one dig per open point of a public page. One definer of the API's billing role, which is 0202's
  * identity.read_public_card_state word for word but for its pattern: it knows a fourth kind of reference, an open point ("added:op:" and 32
  * hexadecimal signs). 0202's file and function stay: the release before runs beside the new one and calls that function. No table, no text,
- * no earlier function replaced. No database here: the behaviour on real logins is tests/integration/public-open-point-dig-0284.test.ts.
+ * no earlier function replaced. No database here: the behaviour on real logins is tests/integration/public-open-point-dig-0283.test.ts.
  */
-const NAME = "0284_public_open_point_dig.sql";
+const NAME = "0283_public_open_point_dig.sql";
 const SQL_PATH = `migrations/${NAME}`;
-const MANIFEST_PATH = "migrations/lineage/public-open-point-dig-forward0284.json";
-/** The step that stands before it in the chain. These two lines change when 0282 or 0283 is joined in; nothing here says 0284 is the last step. */
-const BEFORE = "0281_public_debate_result.sql";
-const MANIFEST_BEFORE = "migrations/lineage/public-debate-result-forward0281.json";
+const MANIFEST_PATH = "migrations/lineage/public-open-point-dig-forward0283.json";
+/** The step that stands before it in the chain. These two lines change when another step is joined in before it; nothing here says 0283 is the last step. */
+const BEFORE = "0282_right_now_counts.sql";
+const MANIFEST_BEFORE = "migrations/lineage/right-now-counts-forward0282.json";
 const VERIFIER_130 = "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57";
 const SHA_OF_0202 = "d8ed8de0d4f3d2abf47fd33f2ced48e27cafcd1657f4d2610464e9e454091d64";
 const ROOT = new URL("../../", import.meta.url);
 const read = (path: string): string => readFileSync(new URL(path, ROOT), "utf8");
 const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
-/** The SQL without its `--` comments (no literal or body of 0202 or 0284 contains `--`). */
+/** The SQL without its `--` comments (no literal or body of 0202 or 0283 contains `--`). */
 const code = (sql: string): string => sql.split("\n").map((line) => line.replace(/--.*$/u, "")).join("\n");
 const STATE = "identity.read_public_point_state(uuid,text)";
 const OLD_STATE = "identity.read_public_card_state(uuid,text)";
@@ -43,7 +43,7 @@ const statementsOf = (sql: string): string[] =>
   code(sql).replace(/(\$[a-z_0-9]*\$)[\s\S]*?\1/gu, "$1$1").split(";").map((statement) => statement.replace(/\s+/gu, " ").trim()).filter((statement) => statement !== "");
 const EVERYONE = "PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_staff_security_owner";
 
-describe("0284: one dig per open point of a public page", () => {
+describe("0283: one dig per open point of a public page", () => {
   it("is a step of the chain right after the one before it, with its own loader, no amendment and no verifier of its own", async () => {
     const names = (await loadMigrationPlan()).forwardChain.map((step) => step.name);
     const at = names.indexOf(NAME);
@@ -52,15 +52,15 @@ describe("0284: one dig per open point of a public page", () => {
     const step = (await loadMigrationPlan()).forwardChain[at]!;
     expect(step.amendsPostconditionsOf).toEqual([]);
     expect(step.replayVerifierSql).toBeUndefined();
-    expect(read("packages/db/src/migration-forward-chain.ts")).toContain("import { loadForward0284 } from './migration-forward0284.js';");
-    const loader = read("packages/db/src/migration-forward0284.ts");
+    expect(read("packages/db/src/migration-forward-chain.ts")).toContain("import { loadForward0283 } from './migration-forward0283.js';");
+    const loader = read("packages/db/src/migration-forward0283.ts");
     expect(loader).toContain(`const NAME = "${NAME}";`);
-    expect(loader).toContain('const VERSION = "public-open-point-dig-forward0284-v1";');
-    expect(loader).toContain('const MANIFEST_PATH = "lineage/public-open-point-dig-forward0284.json";');
+    expect(loader).toContain('const VERSION = "public-open-point-dig-forward0283-v1";');
+    expect(loader).toContain('const MANIFEST_PATH = "lineage/public-open-point-dig-forward0283.json";');
     expect(loader).toContain('const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";');
     expect(loader).toContain(`const PREVIOUS = "${BEFORE}";`);
     expect(loader).toContain(`const FUNCTIONS: readonly string[] = ["${STATE}"];`);
-    expect(loader).toContain("export async function loadForward0284(anchor: ForwardStepAnchor): Promise<ForwardStepPlan>");
+    expect(loader).toContain("export async function loadForward0283(anchor: ForwardStepAnchor): Promise<ForwardStepPlan>");
     expect(loader).not.toMatch(/MIGRATION_FORWARD0(?!284_)\d{3}_/u);
   });
 
@@ -70,7 +70,7 @@ describe("0284: one dig per open point of a public page", () => {
     expect(manifest.previous).toEqual({ name: BEFORE, manifestSha256: sha256(read(MANIFEST_BEFORE)), verifierSha256: VERIFIER_130 });
     expect(manifest.amendsPostconditionsOf).toEqual([]);
     expect(manifest).toEqual({
-      version: "public-open-point-dig-forward0284-v1",
+      version: "public-open-point-dig-forward0283-v1",
       baseRecipeSha256: before.baseRecipeSha256,
       previous: { name: BEFORE, manifestSha256: sha256(read(MANIFEST_BEFORE)), verifierSha256: VERIFIER_130 },
       migration: { name: NAME, sha256: sha256(read(SQL_PATH)) },
@@ -154,8 +154,8 @@ describe("0284: one dig per open point of a public page", () => {
   });
 
   it("is documented and listed", () => {
-    expect(read("tests/support/shipped-corpus.manifest.txt").split("\n")).toContain("packages/db/src/migration-forward0284.ts");
-    expect(read("tests/ci-integration-auth.txt").split("\n")).toContain("tests/integration/public-open-point-dig-0284.test.ts");
+    expect(read("tests/support/shipped-corpus.manifest.txt").split("\n")).toContain("packages/db/src/migration-forward0283.ts");
+    expect(read("tests/ci-integration-auth.txt").split("\n")).toContain("tests/integration/public-open-point-dig-0283.test.ts");
     const manifest = JSON.parse(read("docs/missions/2026-08-17-accounts-privacy-security/P3-01-production-database-principals.json")) as {
       privilegeDisclosures: Array<{ roleName: string; source: string; grants: string[] }> };
     expect(manifest.privilegeDisclosures.filter((entry) => entry.source === SQL_PATH))

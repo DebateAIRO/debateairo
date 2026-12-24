@@ -1,4 +1,4 @@
--- 0284 · One dig per open point of a public page (migrations/lineage/README.md "One dig per open point of a public page (0284)").
+-- 0283 · One dig per open point of a public page (migrations/lineage/README.md "One dig per open point of a public page (0283)").
 --
 -- Plain words. The answer of a public debate can leave points open ("butter: 180 g or 200 g"). A dig on such a point adds one new path to
 -- the page, named after the point ("added:op:" and the point's 32 hexadecimal signs), as a dig on a card under the main question does (0202).

@@ -4770,7 +4770,7 @@
     },
     {
       "roleName": "debateai_billing_runtime",
-      "source": "migrations/0284_public_open_point_dig.sql",
+      "source": "migrations/0283_public_open_point_dig.sql",
       "grants": [
         "EXECUTE ON FUNCTION identity.read_public_point_state(uuid,text)"
       ]

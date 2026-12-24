@@ -2506,7 +2506,7 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.read_public_flag_target(uuid)", "identity.read_public_review_overlay(uuid)", "identity.read_public_tree_of_run(uuid)",
     // 0202: whether a card under a public debate's main question is free, being dug or dug; no run, account or text.
     "identity.read_public_card_state(uuid,text)",
-    // 0284: the same three words for an open point of the page too; no run, account or text. The API asks this one; 0202's stays for the release before.
+    // 0283: the same three words for an open point of the page too; no run, account or text. The API asks this one; 0202's stays for the release before.
     "identity.read_public_point_state(uuid,text)",
     "identity.run_release_now(uuid)", "identity.run_settings_version_now(uuid)", "register.read_active_settings_version()",
     "register.read_passed_settings_versions(text)", "register.read_support_configuration_status()", "register.settings_version_passed(text,bigint)",

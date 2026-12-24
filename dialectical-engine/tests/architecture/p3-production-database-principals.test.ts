@@ -2619,10 +2619,10 @@ describe("P3-01 production database-principal manifest", () => {
   "source": "migrations/0282_right_now_counts.sql",
   "grants": ["EXECUTE ON FUNCTION staff.read_right_now(jsonb,text,timestamptz)"]
 },
-// 0284: one dig per open point of a public page. 0202's read of a card's state for one more kind of reference, the API's billing role's alone, as that one.
+// 0283: one dig per open point of a public page. 0202's read of a card's state for one more kind of reference, the API's billing role's alone, as that one.
 {
   "roleName": "debateai_billing_runtime",
-  "source": "migrations/0284_public_open_point_dig.sql",
+  "source": "migrations/0283_public_open_point_dig.sql",
   "grants": ["EXECUTE ON FUNCTION identity.read_public_point_state(uuid,text)"]
 }
 ]);
@@ -4631,8 +4631,8 @@ it("discloses exactly 0282's grants and takes none back: the counts' writer to t
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
-it("discloses exactly 0284's grant and takes none back: the state of an open point of a public page, to the API's billing role alone", async () => {
-  const SOURCE = "migrations/0284_public_open_point_dig.sql";
+it("discloses exactly 0283's grant and takes none back: the state of an open point of a public page, to the API's billing role alone", async () => {
+  const SOURCE = "migrations/0283_public_open_point_dig.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
   const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim());
