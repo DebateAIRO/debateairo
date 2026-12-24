@@ -9,9 +9,7 @@ import type { PathLineEntry, WebSealed } from "@debateai/db";
 import { PATH_RESULT_LIMITS, TypedDomainError } from "@debateai/kernel";
 import type { PromptPacket } from "@debateai/providers";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
-import {
-  PATH_REWRITE_CLIMB_WRITER_END_GAME_PROMPT_CONTRACT, PATH_REWRITE_REPLY_ISSUES, PATH_REWRITE_WRITER_END_GAME_PROMPT_CONTRACT, pathRewriteReplyIssues, type PathRewriteDraft
-} from "@debateai/story";
+import { PATH_REWRITE_CLIMB_WRITER_END_GAME_PROMPT_CONTRACT, PATH_REWRITE_WRITER_END_GAME_PROMPT_CONTRACT, type PathRewriteDraft } from "@debateai/story";
 import { advanceTree, pathReallyChanged, type TreeUpdatePorts } from "../../apps/runner/src/path-climb.js";
 import { storedPathTextOf } from "../../apps/runner/src/path-climb-sources.js";
 import enWords from "../../apps/ui/messages/en/v4.json" with { type: "json" };
@@ -181,6 +179,17 @@ describe("a marked dig rewrites its path as items", () => {
     expect(run.content!.result).toBe("UNMOVED");
   });
 
+  // Lanes B and C joined: the material lists the points an item rests on, and a reply that writes such a name into a reader's text is asked again.
+  it("a reply that names a point in an item is asked again, and the reader never meets the name", async () => {
+    const resting = settlesOf([item("Butter: 180 g", { rests_on: [PARENT_POINTS.queues, PARENT_POINTS.cost] }), item("Salt: 8 g")]);
+    const run = await digOn(pathWorld({ settled: settledTextOf(resting), settles: resting }), { write: (packet, call) =>
+      inTheSameWords(packet, butterTo(call === 1 ? "170 g, as P1 says" : "170 g")) });
+    expect(fieldsOf(run.writer[0]!).get("path")).toContain('"rests_on":["P1","P2"]');
+    expect(run.vendors.haiku.bodies).toHaveLength(2);
+    expect(run.writer[1]!.messages.at(-1)!.content).toMatch(/"PATH_SETTLES_REF_IN_TEXT".*"items\.0\.item"/u);
+    expect(run.content!.settles!.items.map((one) => one.item)).toEqual(["Butter: 170 g", "Salt: 8 g"]);
+  });
+
   it("a second copy of the dig buys nothing again", async () => {
     const dropping: Script = (packet, call) => inTheSameWords(packet, (items) => items.slice(0, call === 1 ? 1 : 3).map((one) => ({ ...one, rests_on: [] })));
     const first = await digOn(pathWorld(), { write: dropping });
@@ -261,20 +270,6 @@ describe("what a rewrite in items is checked against, and what is kept of it", (
     // Every path below a climb's level: none of their objections is asked for.
     const { version: _version, ...climb } = materialInput();
     expect(builtOf(climb).endGame!.direct.size).toBe(0);
-  });
-
-  // Lanes B and C joined: the points an item rests on stand in the material as a list, and that list is code's own writing, never the material's words.
-  it("a reply that names a point an item rests on is refused, in its line and in an item; the same reply without the name is not", () => {
-    const settles = settlesOf([item("Butter: 180 g", { rests_on: [PARENT_POINTS.queues, PARENT_POINTS.cost] }), item("Salt: 8 g")]);
-    const { material } = builtOf(materialInput({ endGame: { before: { kind: "ITEMS", settles }, otherPaths: OTHER_PATHS, dug: null } }));
-    expect(material.writer.find((entry) => entry.name === "path")!.content).toContain('"rests_on":["P1","P2"]');
-    const namedAt = (line: string, first = "Butter: 170 g") => pathRewriteReplyIssues({ line, summary: "Use less butter.", fate: "HELD_UP", view: null, dig_paths: [],
-      items: [item(first, { rests_on: ["P3"] }), item("Salt: 8 g")], not_taken: [], nothing_settled: null,
-      what_changed: [{ text: "The dig looked at the butter.", rests_on: ["P3"] }] } as unknown as PathRewriteDraft, material.index)
-      .filter((issue) => issue.message === PATH_REWRITE_REPLY_ISSUES.refInProse).map((issue) => issue.path);
-    expect(namedAt("As P1 shows, less butter is enough.")).toEqual([["line"]]);
-    expect(namedAt("Less butter is enough.", "Butter: 170 g, as P2 says")).toEqual([["items", 0, "item"]]);
-    expect(namedAt("Less butter is enough.")).toEqual([]);
   });
 
   it("an item or another path's name that gives orders reaches the AI as material only, in its own box", async () => {

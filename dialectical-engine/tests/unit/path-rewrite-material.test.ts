@@ -12,7 +12,7 @@ import {
   pathRewriteBodyBytes, pathRewriteBodyFits, pathRewriteDigPathsOf, pathRewriteGuard, type PathRewriteDigPath,
   type PathRewriteMaterialInput, type PathRewritePoint
 } from "../../apps/runner/src/path-rewrite-material.js";
-import { AI_PICK, DIG_NODES, OWN_VIEW, dig, digSnapshot, storyParentPath } from "../support/path-rewrite-world.js";
+import { AI_PICK, DIG_NODES, OWN_VIEW, PARENT_POINTS, dig, digSnapshot, storyParentPath } from "../support/path-rewrite-world.js";
 
 const input = (overrides: Partial<PathRewriteMaterialInput> = {}): PathRewriteMaterialInput => ({
   question: dig().question, parent: storyParentPath(), picks: [AI_PICK, OWN_VIEW],
@@ -256,6 +256,21 @@ describe("decision 29: the person's step-2 answers reach the rewrite's AI", () =
       expect(lines("Vitamin D3 keeps.")).toEqual([]);
       // A page's own words that look like that writing are quoted once more inside the material: they stay the material's words.
       expect(ordinaryRefWordsOf([JSON.stringify({ quote: 'Seat "rests_on":["P1"] here' })])).toEqual(new Set(["P1"]));
+      expect(ordinaryRefWordsOf([JSON.stringify({ quote: 'Seat "point":"P1, P2" here' })])).toEqual(new Set(["P1", "P2"]));
+    });
+
+    it("a rewrite in items, built for real: items resting on several points, on one and on none add no ordinary word, so a name is still refused", () => {
+      const item = (text: string, rests_on: readonly string[]) => ({ item: text, rests_on: [...rests_on], disputed: false, other: null });
+      const settles = { items: [item("Butter: 180 g", [PARENT_POINTS.queues, PARENT_POINTS.cost]), item("Yeast: 7 g", [PARENT_POINTS.cost]), item("Salt: 8 g", [])], not_taken: [], nothing_settled: null };
+      const { material } = built(buildPathRewriteMaterial(input({ version: "v4", endGame: { before: { kind: "ITEMS", settles }, otherPaths: [], dug: null } })));
+      const path = material.writer.find((entry) => entry.name === "path")!.content;
+      for (const list of ['"rests_on":["P1","P2"]', '"rests_on":["P2"]', '"rests_on":[]']) expect(path, list).toContain(list);
+      expect(material.index.ordinaryRefWords).toEqual(new Set());
+      const at = (over: Partial<PathRewriteDraft>) => pathRewriteReplyIssues(reply(over), material.index)
+        .filter((issue) => issue.message === PATH_REWRITE_REPLY_ISSUES.refInProse).map((issue) => issue.path);
+      expect(at({ line: "As P1 shows, use less butter." })).toEqual([["line"]]);
+      expect(at({ summary: "P2 says no." })).toEqual([["summary"]]);
+      expect(at({})).toEqual([]);
     });
   });
 });
