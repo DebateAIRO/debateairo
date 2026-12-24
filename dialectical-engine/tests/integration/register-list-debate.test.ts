@@ -105,7 +105,7 @@ describe("a debate that names an AI whose company may not be asked", () => {
     const { debate } = await admittedPathsRun(harness, database.pool, before);
     await lostAfterSomeCalls(world, debate, before);
     const saved = await savedWork(world, debate.runId);
-    expect(saved.charges.n).toBeGreaterThan(0);
+    expect(saved.calls.n).toBeGreaterThan(0);
     expect(await dispatchedUntilEnded(world, debate, { ...before, registerList: true })).toMatchObject(NEVER_FINISHED);
     expect(await savedWork(world, debate.runId)).toEqual(saved);
     expect(await pressedContinue(world, { ownerRef: owner!.ownerRef, runId: debate.runId })).toEqual({ kind: "NOT_CONTINUABLE" });
