@@ -321,6 +321,15 @@ describe("how it ended", () => {
     expect(where()).toBe(line);
   });
 
+  it("the same text pressed again after a refusal says that it was not checked again, with the reasons it was refused for", async () => {
+    scene.kept = { state: "ENDED", reason: "REFUSED", statement: STATEMENT, same_text: true };
+    await mountMap(1600);
+    expect(where()).toBe("Not published: this is the same text that our check did not allow before, so we did not check it again. It stays private. If you change the text, we check it again.");
+    expect(at("open")).not.toBeNull();
+    await press(at("why")!);
+    expect(dialog()!.querySelector("[data-publish-refused='BLOCK']")).not.toBeNull();
+  });
+
   it("a wait the release before opened after it ended is what the page shows, and it can be stopped", async () => {
     scene.kept = { state: "ENDED", reason: "ANSWER_CHANGED" };
     scene.visibility = { ...OFFERED, publish_wait: { state: "WAITING" } };
@@ -365,7 +374,7 @@ describe("the words", () => {
   it("have their Romanian, with the same places to fill, and never ask for a reload or to ask the question again", () => {
     const ro = romanian as Record<string, string>;
     const mine = Object.entries(CATALOG).filter(([key]) => key.startsWith("v4.publishRequest."));
-    expect(mine).toHaveLength(24);
+    expect(mine).toHaveLength(25);
     expect(mine.filter(([key, text]) => ro[key] === text).map(([key]) => key)).toEqual([]);
     for (const [key, text] of mine) {
       expect(ro[key]!.match(/\{\w+\}/gu) ?? [], key).toEqual(text.match(/\{\w+\}/gu) ?? []);

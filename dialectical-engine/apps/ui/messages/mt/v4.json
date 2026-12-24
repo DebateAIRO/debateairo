@@ -1140,6 +1140,7 @@
   "v4.publishRequest.ended.ANSWER_CHANGED": "Your debate changed after you pressed Make public, so we stopped: you agreed to the earlier text. Look at it as it is now, then press Make public if you still want to.",
   "v4.publishRequest.ended.NOT_CHECKED": "Not published: we asked the AIs several times to check your debate, but we did not get a complete answer that we can use. That is our problem, not yours, and our team has been told. Your debate stays private. You can press Make public again, but it may end the same way.",
   "v4.publishRequest.ended.TEAM_REFUSED": "Not published: a person on our team read your debate and did not approve it. It stays private.",
+  "v4.publishRequest.ended.SAME_TEXT": "Not published: this is the same text that our check did not allow before, so we did not check it again. It stays private. If you change the text, we check it again.",
   "v4.publishRequest.ended.PEN_NAME_CHANGED": "Your pen name changed after you pressed Make public, so we stopped. Press Make public to publish it under {name}.",
   "v4.publishRequest.ended.PASSKEY_REMOVED": "A passkey was removed from your account after you pressed Make public. To be sure it was you, we stopped. Press Make public to start again.",
   "v4.publishRequest.ended.PASSWORD_RESET": "Your password was reset after you pressed Make public. To be sure it was you, we stopped. Press Make public to start again.",

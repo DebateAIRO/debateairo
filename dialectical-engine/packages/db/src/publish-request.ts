@@ -23,6 +23,8 @@ export type PublishRequestRead = Readonly<{
   stage: PublishRequestStage; asked_at: string; stage_since: string; next_try_at: string | null; reason: PublishRequestReason | null;
   /** The publication check's statement of reasons (codes), only for REFUSED. */
   statement: unknown; publication_ref: string | null;
+  /** REFUSED without asking any AI: this very copy was refused before. */
+  same_text: boolean;
 }>;
 export type PublishRequestListMark = Readonly<{ run_id: string; state: "WAITING" | "NOT_PUBLISHED" }>;
 /** What the press came to; ASKED spent its confirmation, the others left it. */

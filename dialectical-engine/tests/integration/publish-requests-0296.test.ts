@@ -405,7 +405,9 @@ describe("0296: a copy the check said no to is not asked about again", () => {
     expect(await pressed(run, BLOCK)).toEqual({ outcomes: ["ENDED REFUSED"], judgeCalls: PARTS });
     const first = await told(run);
     expect(await pressed(run, ALLOW)).toEqual(REFUSED_AT_ONCE);
-    expect(await told(run)).toEqual(first);
+    // The page is told that this very text was refused before, which the first refusal was not.
+    expect(first).not.toHaveProperty("same_text");
+    expect(await told(run)).toEqual({ ...first, same_text: true });
     // The end-of-debate check is not asked either: with none of its answers and no AI, a press would otherwise wait.
     expect(await pressed(run, ALLOW, { end: "NONE" })).toEqual(REFUSED_AT_ONCE);
     // Nor after a press that was stopped before its try.
@@ -430,6 +432,24 @@ describe("0296: a copy the check said no to is not asked about again", () => {
     expect(await pressed(reworded(run, "Now"), ALLOW)).toEqual({ outcomes: ["PUBLISHED"], judgeCalls: PARTS });
   }, 180_000);
 
+  it("the person's download lists every refused press whose text is still kept, each once, with its codes and never the digest", async () => {
+    const run = await askedRun("in-the-download");
+    await pressed(run, BLOCK);
+    expect(await pressed(reworded(run, "Twice"), ALLOW)).toMatchObject({ outcomes: ["PUBLISHED"] });
+    const [exportId, lease] = [randomUUID(), randomUUID()];
+    await database.pool.query(`INSERT INTO identity.data_export(export_id,user_id,session_id,locale,status,requested_at,attempts,lease_owner,lease_until)
+      VALUES ($1,$2,$3,'en','PREPARING',clock_timestamp(),1,$4,clock_timestamp()+interval '1 minute')`, [exportId, owner.userId, randomUUID(), lease]);
+    const listed = async () => (await database.pool.query<{ rows: Record<string, unknown>[] }>("SELECT identity.read_data_export_publish_requests($1,$2) AS rows", [exportId, lease])).rows[0]!.rows
+      .filter((row) => row["run_id"] === run.runId);
+    const statement = { outcome: "BLOCK", parts: ["QUESTION"], ground: "TERMS", automated: true, visibility: "PRIVATE" };
+    const REFUSED = { run_id: run.runId, asked_at: expect.any(String), state: "REFUSED", ended_at: null, refusal: statement };
+    expect(await listed()).toEqual([REFUSED, { ...REFUSED, state: "PUBLIC", ended_at: expect.any(String), refusal: null }]);
+    const alone = await askedRun("in-the-download-once");
+    await pressed(alone, BLOCK);
+    expect((await database.pool.query<{ rows: Record<string, unknown>[] }>("SELECT identity.read_data_export_publish_requests($1,$2) AS rows", [exportId, lease])).rows[0]!.rows
+      .filter((row) => row["run_id"] === alone.runId)).toEqual([{ ...REFUSED, run_id: alone.runId, ended_at: expect.any(String) }]);
+  }, 180_000);
+
   it("a failure of ours is no refusal: after answers no AI gave usably, or none at all, the same text is asked about again", async () => {
     const run = await askedRun("our-failure");
     expect((await pressed(run, { question: DOWN })).outcomes).toEqual(["WAITING_FOR_AIS"]);
@@ -449,6 +469,7 @@ describe("0296: a copy the check said no to is not asked about again", () => {
     expect(await pressed(run, ALLOW)).toEqual(REFUSED_AT_ONCE);
     await review(run, 2, "APPROVE");
     expect(await pressed(run, BLOCK)).toEqual({ outcomes: ["ENDED REFUSED"], judgeCalls: PARTS });
+    expect(await told(run)).not.toHaveProperty("same_text");
     expect(await pressed(run, ALLOW)).toEqual(REFUSED_AT_ONCE);
     const declined = await askedRun("declined-later");
     expect((await pressed(declined, BLOCK)).judgeCalls).toBe(PARTS);

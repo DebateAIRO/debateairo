@@ -106,6 +106,8 @@ CREATE TABLE IF NOT EXISTS identity.publish_request (
   -- The publication check's statement of reasons (codes and part names only).
   statement jsonb CONSTRAINT publish_request_statement_check
     CHECK (statement IS NULL OR (jsonb_typeof(statement) = 'object' AND octet_length(statement::text) <= 1024)),
+  -- The latest try found this very copy refused before (identity.publish_refusal): no AI was asked, and a refusal is told as such.
+  refused_before boolean NOT NULL DEFAULT false,
   ended_at timestamptz,
   -- When the owner opened the debate's page after it ended: the list no longer marks it.
   ended_seen_at timestamptz,
@@ -302,7 +304,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
     ELSE (SELECT pg_catalog.jsonb_build_object('stage', identity.publish_request_stage_shown(request), 'asked_at', request.asked_at,
         'stage_since', request.stage_since,
         'next_try_at', CASE WHEN request.stage = 'WAITING_FOR_AIS' AND COALESCE(request.claimed_until <= clock_timestamp(), true) THEN request.next_try_at END,
-        'reason', request.ended_reason, 'statement', request.statement, 'publication_ref', request.publication_ref)
+        'reason', request.ended_reason, 'statement', request.statement,
+        'same_text', request.ended_reason IS NOT DISTINCT FROM 'REFUSED' AND request.refused_before, 'publication_ref', request.publication_ref)
       FROM identity.publish_request AS request WHERE request.run_id = p_run_id AND request.owner_ref = p_owner_ref
         AND (request.stage <> 'PUBLIC' OR core.current_publication_of_run(p_run_id) IS NOT DISTINCT FROM request.publication_ref)) END
 $$;
@@ -440,6 +443,7 @@ DECLARE
   v_reason text;
   v_claim uuid := gen_random_uuid();
   v_user uuid;
+  v_refused jsonb;
 BEGIN
   IF p_run_id IS NULL OR p_seconds IS NULL OR p_seconds NOT BETWEEN 30 AND 600 THEN
     RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='PUBLISH_REQUEST_INVALID';
@@ -454,7 +458,11 @@ BEGIN
     PERFORM identity.end_publish_request_internal(p_run_id, v_reason, NULL);
     RETURN pg_catalog.jsonb_build_object('outcome', 'ENDED');
   END IF;
-  UPDATE identity.publish_request SET tries = v_request.tries + 1, next_try_at = v_now + identity.publish_request_pause(v_request.tries + 1),
+  SELECT pg_catalog.jsonb_build_object('statement', refusal.statement, 'refused', refusal.refused) INTO v_refused
+  FROM identity.publish_refusal AS refusal
+  WHERE refusal.run_id = p_run_id AND refusal.copy_digest = v_request.public_copy_digest
+    AND NOT serve.publish_request_approved_since(p_run_id, v_request.answer_id, refusal.asked_at);
+  UPDATE identity.publish_request SET refused_before = v_refused IS NOT NULL, tries = v_request.tries + 1, next_try_at = v_now + identity.publish_request_pause(v_request.tries + 1),
     claim_id = v_claim, claimed_until = v_now + pg_catalog.make_interval(secs => p_seconds)
   WHERE run_id = p_run_id;
   SELECT account.user_id INTO v_user FROM identity."user" AS account WHERE account.owner_ref = v_request.owner_ref;
@@ -462,10 +470,7 @@ BEGIN
     'tries', v_request.tries + 1, 'useless_answers', v_request.useless_answers,
     'answer_id', v_request.answer_id, 'answer_version', v_request.answer_version, 'public_copy_digest', v_request.public_copy_digest,
     'passed_copy_digest', v_request.passed_copy_digest, 'passed_calls', pg_catalog.to_jsonb(v_request.passed_calls),
-    'refused_before', (SELECT pg_catalog.jsonb_build_object('statement', refusal.statement, 'refused', refusal.refused)
-      FROM identity.publish_refusal AS refusal
-      WHERE refusal.run_id = p_run_id AND refusal.copy_digest = v_request.public_copy_digest
-        AND NOT serve.publish_request_approved_since(p_run_id, v_request.answer_id, refusal.asked_at)));
+    'refused_before', v_refused);
 END
 $$;
 
@@ -593,7 +598,8 @@ $$;
 
 -- Every request the account pressed (the latest one per debate), oldest press first, for the account of an export the calling worker holds
 -- the live lease of (0128's gate, as 0241's publish waits): the debate, when the person pressed, how far it is or why it ended, when it
--- ended, and the refusal's statement of reasons. Never a session, a security number, a digest, the tries or whether the page showed the ending.
+-- ended, and the refusal's statement of reasons. Beside them each earlier refused press whose copy is still kept (when it ended is not).
+-- Never a session, a security number, a digest, the tries or whether the page showed the ending.
 CREATE OR REPLACE FUNCTION identity.read_data_export_publish_requests(p_export_id uuid, p_worker uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
@@ -602,10 +608,15 @@ DECLARE
 BEGIN
   v_user := identity.data_export_lease_user(p_export_id, p_worker);
   SELECT account.owner_ref INTO v_owner_ref FROM identity."user" AS account WHERE account.user_id = v_user;
-  RETURN COALESCE((SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('run_id', request.run_id, 'asked_at', request.asked_at,
-      'state', COALESCE(request.ended_reason, identity.publish_request_stage_shown(request)), 'ended_at', request.ended_at, 'refusal', request.statement)
-      ORDER BY request.asked_at, request.run_id)
-    FROM identity.publish_request AS request WHERE request.owner_ref = v_owner_ref), '[]'::jsonb);
+  RETURN COALESCE((SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('run_id', press.run_id, 'asked_at', press.asked_at,
+      'state', press.state, 'ended_at', press.ended_at, 'refusal', press.statement) ORDER BY press.asked_at, press.run_id)
+    FROM (SELECT request.run_id, request.asked_at, COALESCE(request.ended_reason, identity.publish_request_stage_shown(request)) AS state,
+        request.ended_at, request.statement
+      FROM identity.publish_request AS request WHERE request.owner_ref = v_owner_ref
+      UNION ALL SELECT refusal.run_id, refusal.asked_at, 'REFUSED', NULL, refusal.statement
+      FROM identity.publish_refusal AS refusal WHERE refusal.owner_ref = v_owner_ref
+        AND NOT EXISTS (SELECT 1 FROM identity.publish_request AS request WHERE request.run_id = refusal.run_id AND request.asked_at = refusal.asked_at)
+    ) AS press), '[]'::jsonb);
 END
 $$;
 

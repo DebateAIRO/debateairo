@@ -5803,7 +5803,8 @@ are busy. Signing out stops nothing; a removed passkey, a password reset or a re
     in a schema of its own owned by the migration executor (as 0262's `erasure_held_copy`): every release counts each function that login may
     run in the schemas it knows when it starts, so one more in `identity` would keep the release before from starting beside this step;
     `packages/db/src/account-erasure.ts` counts and pins this one. And
-    `identity.read_data_export_publish_requests(uuid,uuid)` (`debateai_data_export_worker`);
+    `identity.read_data_export_publish_requests(uuid,uuid)` (`debateai_data_export_worker`): each debate's latest press, and each earlier refused
+    one whose text's digest is still kept, never the digest;
   - the helpers no login runs: `identity.publish_request_stop_reason(uuid)`, every condition of an open request in one place;
     `serve.publish_request_review(uuid,text,integer,timestamptz)`, what the team said, and
     `serve.publish_request_approved_since(uuid,text,timestamptz)`, whether it approved the answer since a press (which lifts a kept refusal), both

@@ -79,7 +79,8 @@ export function publishRequestStateOf(read: PublishRequestRead | null): PublishR
       if (read.reason !== "REFUSED") return Object.freeze({ state: "ENDED" as const, reason: read.reason });
       const statement = PublicationRefusalStatementSchema.safeParse(read.statement);
       // A statement that no longer reads as the contract's is not guessed at: the debate is simply not one that may go public.
-      return statement.success ? Object.freeze({ state: "ENDED" as const, reason: "REFUSED" as const, statement: statement.data })
+      return statement.success ? Object.freeze({ state: "ENDED" as const, reason: "REFUSED" as const, statement: statement.data,
+        ...(read.same_text ? { same_text: true as const } : {}) })
         : Object.freeze({ state: "ENDED" as const, reason: "NOT_ALLOWED" as const });
     }
     case "NEEDS_ANSWER": case "KEPT_PRIVATE": case "STOPPED": return none;
