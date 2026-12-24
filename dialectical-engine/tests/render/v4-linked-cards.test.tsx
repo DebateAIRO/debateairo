@@ -612,7 +612,7 @@ describe("beside the counting and the taking back of a waiting dig", () => {
     expect(inGroup()).toEqual(["o:0", "o:1"]);
   });
 
-  it("the page was read while that dig held its cards: it is read again once the dig is taken back, and they can be ticked", async () => {
+  it("the page was read while that dig held its cards: it is read again, once, when the dig is taken back, and they can be ticked", async () => {
     const back = new Set<string>();
     lane.cancelRun = vi.fn(async (runId: string) => { back.add(runId); return { state: "CANCELLED", question_kept: false }; });
     lane.readRun = vi.fn(async (runId: string) => back.has(runId)

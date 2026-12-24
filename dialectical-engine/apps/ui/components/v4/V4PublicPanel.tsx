@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Fragment, useContext, useEffect, useMemo, useState, type ReactNode, type RefObject } from "react";
 import { cutQuoteAtWordEdge, LINKED_PUBLIC_CARDS_MAX, type PublicDebate, type WebSource } from "@debateai/contract";
 import { cx, I, Mix, TrustWord, HowSure, type Trust } from "@/components/ui/kit";
 import { Fold } from "@/components/ui/live";
@@ -560,16 +560,6 @@ function useLinkedList({ debate, map, actions: canPress }: PublicPanelProps): Li
   // A dig its reader took back while it waited holds no card.
   const back = usePublicDigsTakenBack();
   const taken = useMemo(() => takenCards(debate, digs.filter((dig) => dig.digRef === null && !back.has(dig.childRunId)).flatMap((dig) => dig.cards ?? [dig.pathRef])), [debate, digs, back]);
-  // The page may have been read while that dig still held its cards: it is read again, once for each such dig.
-  const readFor = useRef(new Set<string>());
-  const readAgain = actions?.readAgain;
-  useEffect(() => {
-    const stale = digs.filter((dig) => back.has(dig.childRunId) && !readFor.current.has(dig.childRunId));
-    for (const dig of stale) readFor.current.add(dig.childRunId);
-    if (stale.some((dig) => (dig.cards ?? [dig.pathRef]).some((place) => debate.held_cards?.includes(place) === true))) {
-      void readAgain?.({ cause: null }, document.querySelector("[data-several-cards]"));
-    }
-  }, [digs, back, debate.held_cards, readAgain]);
   const freePlan = actions?.planTier !== "premium";
   return useLinkedCards({
     enabled: debate.cards_link === true && canPress && !onCopy && actions?.startSeveral !== undefined, publicRef: debate.public_ref,
