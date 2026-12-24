@@ -469,6 +469,30 @@ describe("0282: the real waiting line, and the writer's cost", () => {
     expect(await new RightNowWriter(bare).pass()).toBe("WRITTEN");
     expect((await page("17:00")).waiting).toMatchObject({ debates: 0, digs: 0, for_other_reasons: { debates: 3, digs: 0 } });
   });
+  it("a run that waits for AIs is never counted as waiting for its person's own quota, which is what the line keeps for it", async () => {
+    const present = async (signature: string) => (await db().query<{ found: boolean }>("SELECT to_regprocedure($1) IS NOT NULL AS found", [signature])).rows[0]!.found;
+    const [quota, busy, chose] = [await fixture.createLegacyRun("A question for next month"), await fixture.createLegacyRun("A question for busy AIs"), await fixture.createLegacyRun("A question for another company")];
+    await seeded([quota, busy, chose].flatMap((runId, index) => [
+      ["INSERT INTO core.run_wait (run_id, waiting_since) VALUES ($1,$2)", [runId, at(["17:01", "17:02", "17:03"][index]!)]] as const,
+      ["INSERT INTO core.run_wait_reason (reason_id, run_id, waits_for, person_recheck_at, evaluated_at, recorded_at) VALUES ($1,$2,'PERSON',$3,$4,$4)", [randomUUID(), runId, at("18:00"), at("17:04")]] as const]));
+    const counted = async () => {
+      const { waiting } = await repository().measure(at("17:05"), gateOfEveryRef(), SEARCH, at("17:00"), 5000);
+      return waiting.filter(({ reason }) => reason === "AIS" || reason === "PERSON").sort((a, b) => a.reason.localeCompare(b.reason)).map((row) => [row.reason, row.debates, row.people, row.oldest_seconds]);
+    };
+    // Nothing says yet that any of them waits for AIs: all three are what the line keeps.
+    expect(await counted()).toEqual([["PERSON", 3, 3, 240]]);
+    // The step that keeps it, once this chain has it; until then a function of its name and answer in its place.
+    const kept = await present("core.record_run_ais_wait(uuid,text,timestamptz)");
+    if (!kept) {
+      await db().query(`CREATE FUNCTION core.run_waits_for_ais(p_run_id uuid) RETURNS text LANGUAGE sql STABLE AS
+        $$ SELECT CASE p_run_id WHEN '${busy}'::uuid THEN 'BUSY' WHEN '${chose}'::uuid THEN 'ONE_COMPANY' END $$`);
+    } else {
+      for (const [runId, why] of [[busy, "BUSY"], [chose, "ONE_COMPANY"]]) await db().query("SELECT core.record_run_ais_wait($1,$2,$3)", [runId, why, at("17:04")]);
+    }
+    try {
+      expect(await counted()).toEqual([["AIS", 2, 2, 180], ["PERSON", 1, 1, 240]]);
+    } finally { if (!kept) await db().query("DROP FUNCTION core.run_waits_for_ais(uuid)"); }
+  });
   it("asked each gate its two reads once a minute and nothing else", () => {
     const passes = minutesOf("15:10") - minutesOf("09:05") + 1;
     expect(Object.keys(asked).sort()).toEqual(AFTERNOON_GATES.flatMap((gate) => [`${gate} /remaining`, `${gate} /state`]).sort());

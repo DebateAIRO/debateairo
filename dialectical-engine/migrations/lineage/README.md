@@ -5651,7 +5651,9 @@ calls each company answered. The Team page's "Right now" read and the alarm emai
   day is a share, in hundredths of a percent (`used_share` of the calls that have ended, `held_share` with the ones still running). `tests/architecture/right-now-counts-content-free.test.ts` pins every column.
 - `core.right_now_measure` and `core.right_now_usual` read the waiting line, the running work, the newest rows of the call record (by its own
   order, so no index is added) and the newest checks, and give back counts only. The call record names no reason for a failure, so no
-  failed call is ever read as the gate's refusal: a gate is at its limit by its own figures, or by a check it refused. `core.right_now_record` writes one minute whole; the
+  failed call is ever read as the gate's refusal: a gate is at its limit by its own figures, or by a check it refused. A run that
+  `core.run_waits_for_ais(uuid)` says waits for AIs is counted under `AIS`, never under its person's own quota, which is what the line keeps for
+  it; the function comes with a later step and is looked up at each call, so before that step nothing changes. `core.right_now_record` writes one minute whole; the
   minute is the primary key, so of two writers one gets `true` and the other `false`. `core.right_now_mail_step` keeps the early email to
   one a company a day, and a try that failed to five, further and further apart. `core.right_now_retire` removes what is older than 30 days, and refuses a moment later than the clock.
 - `core.right_now_read_internal` is the read; `staff.read_right_now` is the team's door to it, for any current member of the team
