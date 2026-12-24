@@ -7,6 +7,7 @@
  */
 import { request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
+import { setImmediate as soon } from "node:timers/promises";
 import { buildApi, type AdmissionView, type AskApplication } from "@debateai/api";
 import type { AskClarifyChargeEntry, PreStartChargeEntry } from "@debateai/budget";
 import type { FundingBasis } from "@debateai/kernel";
@@ -14,7 +15,7 @@ import type { StartListsEvent } from "@debateai/contract";
 import { MemorySavedQuestionKeyStore, generateDek } from "../../packages/crypto/src/index.js";
 import type { MapCallOutcome, MapCallRequest } from "@debateai/map";
 import {
-  PREVIEW_REVIEWED_PROVIDER_REFS, parsePreviewProviderTestConfig, parseProviderDiscoveryTargets, previewModelRow, previewTargetJsonRow,
+  PREVIEW_REVIEWED_PROVIDER_REFS, PreviewGateUnsent, parsePreviewProviderTestConfig, parseProviderDiscoveryTargets, previewModelRow, previewTargetJsonRow,
   type ProviderDiscoveryTarget
 } from "@debateai/providers";
 import { debateShapePolicyStartValues, debateShapeStartStepStartValues } from "@debateai/register";
@@ -24,6 +25,7 @@ import { createSavedQuestionService } from "../../apps/api/src/saved-questions/s
 import type { BeforeStartLinks } from "../../apps/api/src/start-step/before-start.js";
 import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
 import { createStartGates } from "../../apps/api/src/start-step/gates.js";
+import { createPersonGates, type PersonGatePorts } from "../../apps/api/src/start-step/person-gates.js";
 import { startModelOfSeat } from "../../apps/api/src/start-step/seats.js";
 import { newStartStepKey } from "../../apps/api/src/start-step/signing.js";
 import { createStartStep } from "../../apps/api/src/start-step/step.js";
@@ -82,14 +84,16 @@ type Provider = "anthropic" | "deepinfra";
 /** The gates the calls go through: told of each call and whether its vendor was reached, and asked for their state (real-gates.ts: the real ones). */
 export interface StandInGates {
   readonly ports: NonNullable<Parameters<typeof createStartGates>[0]>;
+  /** How many calls each gate takes beside each other. */
+  readonly places: number;
   sent(provider: string, model: string, reached: boolean): Promise<void>;
 }
 /** Gates that count as the real ones do: calls never reached with no answer in between, the fifth of which stops the gate. */
 function countingGates(): StandInGates & Readonly<{ counts: Record<Provider, number> }> {
   const counts: Record<Provider, number> = { anthropic: 0, deepinfra: 0 };
   const port = (provider: Provider) => ({ state: async () => ({ provider, state: counts[provider] >= 5 ? "halted" : "active", windowOpen: true,
-    counts: { unsent_streak: counts[provider] } }) as never });
-  return { counts, ports: { anthropic: port("anthropic"), deepinfra: port("deepinfra") },
+    counts: { unsent_streak: counts[provider], in_flight: 0 } }) as never });
+  return { counts, places: 10, ports: { anthropic: port("anthropic"), deepinfra: port("deepinfra") },
     sent: async (provider, _model, reached) => { counts[provider as Provider] = reached ? 0 : counts[provider as Provider] + 1; } };
 }
 
@@ -103,6 +107,8 @@ export async function beforeStartServer(options: Readonly<{
   clarifyLimits?: Readonly<{ perHour: number; perDay: number }>;
   /** false: a server from before the kept copy was finished by itself. */
   finishesKept?: boolean; identities?: readonly TestHttpIdentity[]; gates?: StandInGates;
+  /** The language check and the question check ask their AIs too, through the guard: the first AI, once more when it was not reached, then the backup. */
+  checksAsk?: boolean;
   /** The wait until a gate's reading counts a call (stand-in gates count it at once). */
   gatePause?: (ms: number) => Promise<void>;
   /** Which of several servers makes the pass (the database's lock); none given: this is the only one. */
@@ -121,11 +127,21 @@ export async function beforeStartServer(options: Readonly<{
   const key = options.from?.key ?? newStartStepKey();
   const asked: { kind: AiKind; line: string }[] = [];
   const held = new Map<AiKind, Array<() => void>>();
-  /** The AIs of these kinds, or of these vendors, cannot be reached: each call ends at once, unanswered and unpaid. Counted apart, as nothing was bought. */
+  /** The AIs of these kinds, or of these vendors, cannot be reached: each call ends at once, unanswered and unpaid. Each time one was sent is counted apart, as nothing was bought. */
   const outOfReach = new Set<AiKind | Provider>();
   const standIns = countingGates();
   const gates = options.gates ?? standIns;
+  // The guard every call before Start goes through, over the same gates. Without a wait of the test's own, its waits take no time but pass.
+  let waited = 0;
+  const guarded = Object.fromEntries(Object.entries(gates.ports).map(([gate, port]) => [gate, { state: () => port!.state(), places: async () => gates.places }]));
+  const personGates = createPersonGates(guarded as PersonGatePorts, options.gatePause ?? (async (ms) => { waited += ms; await soon(); }), () => Date.now() + waited);
   let unanswered = 0;
+  /** A call whose vendor cannot be reached, as its gate and the page's road see it. */
+  const unreached = (provider: Provider, model: string): Promise<never> => personGates.send(provider, async () => {
+    unanswered += 1;
+    await gates.sent(provider, model, false);
+    throw new PreviewGateUnsent();
+  });
   let clarifyCharged = 0;
   const answered = (kind: AiKind): Promise<void> => {
     const waiting = held.get(kind);
@@ -147,16 +163,23 @@ export async function beforeStartServer(options: Readonly<{
         await seam.assertCallAllowed(PROJECTION);
         const { provider } = previewModelRow(model)!;
         if (outOfReach.has(kind) || outOfReach.has(provider as Provider)) {
-          unanswered += 1;
-          await gates.sent(provider, model, false);
-          // The policy's one resend, which only a call made once goes without.
-          if (input.once !== true) await gates.sent(provider, model, false);
+          // The policy's one resend, which only a call made once, and one the guard did not let through, go without.
+          await unreached(provider as Provider, model).catch(async (error: unknown) => {
+            if (input.once !== true && error instanceof PreviewGateUnsent) await unreached(provider as Provider, model);
+          }).catch(() => undefined);
           input.onCallEnd({ callSiteKey: request.callSiteKey, model, outcome: "FAILED", ms: 1 });
           return { kind: "FAILED", code: "TEST_OUT_OF_REACH" };
         }
-        asked.push({ kind, line: JSON.stringify(request.spec.material) });
-        await answered(kind);
-        await gates.sent(provider, model, true);
+        try {
+          await personGates.send(provider as Provider, async () => {
+            asked.push({ kind, line: JSON.stringify(request.spec.material) });
+            await answered(kind);
+            await gates.sent(provider, model, true);
+          });
+        } catch {
+          input.onCallEnd({ callSiteKey: request.callSiteKey, model, outcome: "FAILED", ms: 1 });
+          return { kind: "FAILED", code: "TEST_GATE_NOT_ASKED" };
+        }
         await seam.recordCall({ providerRef: target.providerRef, usage: USAGE, projection: PROJECTION });
         const reply = replyOf(kind, request as MapCallRequest<unknown>);
         const outcome: MapCallOutcome<T> = request.spec.classify(reply, STOP).parseStatus === "PARSED"
@@ -166,10 +189,27 @@ export async function beforeStartServer(options: Readonly<{
       }
     })
   });
+  let checksAsked = 0;
+  const checkCall = async (provider: Provider, model: string): Promise<void> => {
+    if (outOfReach.has(provider)) await unreached(provider, model);
+    await personGates.send(provider, async () => { checksAsked += 1; await gates.sent(provider, model, true); });
+  };
+  /** As the site's own: a question no AI could read is not let through; the language is then the one the server reads by itself. */
+  const questionCheck = { check: async () => {
+    if (options.checksAsk !== true) return { outcome: "PASS" as const };
+    return checkCall("anthropic", HAIKU).catch((error: unknown) => {
+      if (error instanceof PreviewGateUnsent) return checkCall("anthropic", HAIKU);
+      throw error;
+    }).catch(() => checkCall("deepinfra", LINE_UP[3]!)).then(() => ({ outcome: "PASS" as const }), () => ({ outcome: "UNAVAILABLE" as const }));
+  } };
+  const languageCheck = async (): Promise<typeof LOCK> => {
+    if (options.checksAsk === true) await checkCall("anthropic", HAIKU).catch(() => undefined);
+    return LOCK;
+  };
   const fresh = () => createStartStep({ route: "PREVIEW", key, transport, charges, report: () => undefined,
     settingsFor: async () => Object.freeze({ debateShapePolicy: { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() },
-      previewConfig: CONFIG, questionLanguage: Object.freeze({ decide: async () => LOCK }) }),
-    questionCheck: { check: async () => ({ outcome: "PASS" as const }) } });
+      previewConfig: CONFIG, questionLanguage: Object.freeze({ decide: languageCheck }) }),
+    questionCheck: questionCheck as never });
   let running = fresh();
   /** One step for the API, over whichever process answers now. */
   const step: ReturnType<typeof fresh> = { route: running.route, check: (...given) => running.check(...given), lists: (...given) => running.lists(...given), merge: (...given) => running.merge(...given),
@@ -177,14 +217,12 @@ export async function beforeStartServer(options: Readonly<{
     fit: (...given) => running.fit(...given), asks: (...given) => running.asks(...given) };
   const freshClarify = () => createAskClarify({ limits: options.clarifyLimits ?? { perHour: 50, perDay: 100 },
     transportFor: (onUsage) => async ({ packet }) => {
-      if (outOfReach.has("CLARIFY") || outOfReach.has("anthropic")) {
-        unanswered += 1;
-        await gates.sent("anthropic", HAIKU, false);
-        throw new Error("out of reach");
-      }
-      asked.push({ kind: "CLARIFY", line: JSON.stringify(packet) });
-      await answered("CLARIFY");
-      await gates.sent("anthropic", HAIKU, true);
+      if (outOfReach.has("CLARIFY") || outOfReach.has("anthropic")) await unreached("anthropic", HAIKU);
+      await personGates.send("anthropic", async () => {
+        asked.push({ kind: "CLARIFY", line: JSON.stringify(packet) });
+        await answered("CLARIFY");
+        await gates.sent("anthropic", HAIKU, true);
+      });
       await onUsage({ inputTokens: 100, outputTokens: 50, projected: false });
       return JSON.stringify({ questions: [{ text: CLARIFY_WHEN, answers: ["Up to 2030", "Up to 2050"] }],
         purpose: { text: "What do you want the answer for?", answers: ["To vote on it", "To write to the council"] },
@@ -260,8 +298,10 @@ export async function beforeStartServer(options: Readonly<{
     /** The pass the server makes by itself, once a minute after it starts, over the readings that stopped with the one before. */
     resumeTick: (): Promise<number> => api.startResumeTick(),
     /** The count of each stand-in gate: calls that never reached its vendor, with no answer in between. */
-    counts: standIns.counts,
+    counts: standIns.counts, personGates,
     owners, opens, account, outOfReach, unanswered: (): number => unanswered, maria, key, store, keys, step, service, api, reports, fetchAs,
+    /** The checks and the clarifying port as Start's own route has them, and how many calls of the two checks were answered. */
+    questionCheck, askClarify, checksAsked: (): number => checksAsked,
     /** The clarifying calls that were charged to a person. */
     clarifyCharged: (): number => clarifyCharged,
     /** How many times an AI was asked, of one kind or of all. */

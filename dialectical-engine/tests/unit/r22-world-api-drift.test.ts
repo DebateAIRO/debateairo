@@ -36,7 +36,8 @@ describe("r22-world composes the step before Start as apps/api/src/main.ts compo
   });
 
   it("both key the route on the preview gate and 0158's writer, sign with the step's key and charge each call at the runner's price", () => {
-    for (const [name, source] of [["main.ts", API_MAIN], ["r22-world.ts", R22_WORLD]] as const) {
+    // The server's calls before Start go through the guard that asks each gate for its count; the world's stand-in gates keep no count.
+    for (const [name, source, fetch] of [["main.ts", API_MAIN, "pressFetch"], ["r22-world.ts", R22_WORLD, "previewFetch"]] as const) {
       const code = flat(source);
       for (const statement of [
         "const previewGate = environment.PREVIEW_GATE_SETTINGS;",
@@ -44,7 +45,7 @@ describe("r22-world composes the step before Start as apps/api/src/main.ts compo
         "preStartChargeWriterPresent(",
         "route: startStepRoute, key: startStepKey,",
         "settingsFor: (version) => admissionCache.admissionSettingsFor(version),",
-        "transport: startStepRoute === \"PREVIEW\" && previewFetch !== undefined ? createStartTransport({ fetch: previewFetch, targets: declaredProviderTargets }) : null,",
+        `transport: startStepRoute === "PREVIEW" && ${fetch} !== undefined ? createStartTransport({ fetch: ${fetch}, targets: declaredProviderTargets }) : null,`,
         "record: (entry) => recordPreStartCharge(",
         "const target = declaredProviderTargets.find((declared) => declared.providerRef === providerRef);",
         "return target === undefined ? null : previewTargetChargePrice(previewGate !== undefined, target, providerTargetPrice(target));"
