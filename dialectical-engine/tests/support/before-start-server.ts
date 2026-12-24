@@ -22,7 +22,7 @@ import type { QuestionLanguageLock } from "../../apps/api/src/question-language/
 import { createSavedQuestionService } from "../../apps/api/src/saved-questions/service.js";
 import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
 import { createStartGates } from "../../apps/api/src/start-step/gates.js";
-import { createPersonGates, type PersonGatePorts } from "../../apps/api/src/start-step/person-gates.js";
+import { createPersonGates, type PersonGatePorts } from "@debateai/providers";
 import { startModelOfSeat } from "../../apps/api/src/start-step/seats.js";
 import { newStartStepKey } from "../../apps/api/src/start-step/signing.js";
 import { createStartStep } from "../../apps/api/src/start-step/step.js";

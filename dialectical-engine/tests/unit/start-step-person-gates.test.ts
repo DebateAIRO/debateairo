@@ -1,12 +1,12 @@
 /**
- * The guard on the calls of a person's press before Start (start-step/person-gates.ts): each asks its spending gate for its count first, and
+ * The guard on the calls of a person's press before Start (packages/providers/src/person-gates.ts): each asks its spending gate for its count first, and
  * none may be the fifth in a row that never reached the vendor, which stops the gate for everybody. Here over a gate stood in, whose calls
  * are answered when the test says so; start-step-transport-charge.test.ts has it under the real transport, start-step-real-gate.test.ts over the
  * real gate programs.
  */
 import { describe, expect, it, vi } from "vitest";
 import { PreviewGateUnavailable, PreviewGateUnsent, PreviewUnbilledRefusal } from "@debateai/providers";
-import { PERSON_GATE, createPersonGates } from "../../apps/api/src/start-step/person-gates.js";
+import { PERSON_GATE, createPersonGates } from "@debateai/providers";
 import { GATE_READING } from "../../apps/api/src/start-step/gates.js";
 
 type Call = { readonly at: number; held: boolean; answer(): void; unsent(): void; other(): void };

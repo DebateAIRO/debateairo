@@ -49,7 +49,7 @@ import {
 // ONE line on purpose: `tests/architecture/dev-runner-provider-set.test.ts` pins this
 // import line so `probeTarget` — the persisting probe — cannot enter this module under
 // any local name (codex r2 B1). A multi-line import hides the specifiers from that pin.
-import { createPreviewGuardedFetch, createPreviewBudgetRpcPorts, createPreviewBusyCoordinator, learnPreviewKeepsUntaken, previewRunResilience, withPreviewProviderCallPolicy, previewProbeControls, previewSealedRoleFallbackCovered, previewTargetGatewayControls, PREVIEW_GLM_DEADLINE_MS, observeClaimTimeTarget, providerTargetGatewayControls, providerTargetPrice, previewTargetChargePrice, resolveProviderTargetCredentials, previewStructureRepairRoute, previewStructureRepairCeiling, withStructureRepair, previewFinalWriterTierUnreadLine, type PreviewFinalWriterTierUnread, type PreviewGateRemaining, type ProviderGateway } from "@debateai/providers";
+import { personGatePortsOf, previewModelRowForRef, createPreviewGuardedFetch, createPreviewBudgetRpcPorts, createPreviewBusyCoordinator, learnPreviewKeepsUntaken, previewRunResilience, withPreviewProviderCallPolicy, previewProbeControls, previewSealedRoleFallbackCovered, previewTargetGatewayControls, PREVIEW_GLM_DEADLINE_MS, observeClaimTimeTarget, providerTargetGatewayControls, providerTargetPrice, previewTargetChargePrice, resolveProviderTargetCredentials, previewStructureRepairRoute, previewStructureRepairCeiling, withStructureRepair, previewFinalWriterTierUnreadLine, type PreviewFinalWriterTierUnread, type PreviewGateRemaining, type ProviderGateway } from "@debateai/providers";
 import {
   STORY_SHAPES_DIR_ENV_KEY,
   StoryWriter,
@@ -74,6 +74,7 @@ import { announceRunnerReady } from "./runner-ready.js";
 import {
   countModelCalls,
   createModelCallCounter,
+  createReleaseDrainReading,
   createRunnerRetirementSignal,
   createTaskExecutionCounter,
   honourStandingRetireRequest,
@@ -367,8 +368,11 @@ function targetGateway(target: (typeof providerTargets)[number]): ProviderGatewa
 const gateBook = previewGate === undefined ? null : createGateBook({ readGate: previewGateStateReader(previewGate) });
 const checksSpareGates = previewGate === undefined || gateBook === null ? null
   : createChecksSpareGates({ subjects: previewCallSubjects(previewGate), book: gateBook });
-/** Preview only: the small calls of every pickup, held to the same count (claim-probes.ts). */
-const claimProbes = gateBook === null ? null : createClaimProbes({ book: gateBook });
+/** Whether this release is on its way out, as its last read said: the release in front then has the gates' last tries. */
+const releaseDrains = createReleaseDrainReading();
+/** Preview only: the small calls of every pickup, by the rule of a person's press and on the same count (claim-probes.ts). */
+const claimProbes = previewGate === undefined || gateBook === null ? null : createClaimProbes({ book: gateBook, gates: personGatePortsOf(previewGate),
+  mayTryLast: () => !releaseDrains.known() });
 /**
  * LG-A (spec 2026-10-15, L32; controller ruling 1, ruling R10): every target's gateway first, so the structure-repair
  * route can name the repair model's own (Haiku's, through its own gate); then every target's gateway is wrapped by
@@ -513,7 +517,7 @@ const investigationClose = investigationCloseComposed === undefined ? undefined 
 function observeClaimTarget(target: (typeof providerTargets)[number]) {
   // R1: a probe is a model call through the gate too (its 60-second resend included): counted until it settles.
   const leave = modelCalls.enter();
-  const gate = previewGate === undefined ? null : previewCallSubjects(previewGate).subjectOf(target.providerRef).gate;
+  const gate = previewModelRowForRef(target.providerRef)?.provider ?? null;
   const observe = () => observeClaimTimeTarget({
     preview: previewGate !== undefined,
     target,
@@ -727,7 +731,7 @@ await refusePreviewOutsiderWork({
 // (packages/db/src/pool-budget.ts). Unset, Hatchet hands one worker 100.
 const worker = await hatchet.worker(environment.HATCHET_WORKER_NAME, { slots: RUNNER_CAPACITY.concurrentRuns });
 await worker.registerWorkflows([task]);
-const retirementStore = postgresRunnerRetirementStore(pool, workFence);
+const retirementStore = releaseDrains.reading(postgresRunnerRetirementStore(pool, workFence));
 // X2 (final review): one read of this release's facts BEFORE the worker starts. Under a standing retire request on a
 // DRAINING release (a restart mid-drain) both stops are on before the first claim, so nothing is claimed or paid for
 // before the backstop's first pass, and the start-up re-send is skipped (it would only hand back work to refuse).

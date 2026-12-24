@@ -75,8 +75,8 @@ describe("the small calls of many pickups at the same moment", () => {
     return [ref, parseProviderDiscoveryTargets(JSON.stringify([previewTargetJsonRow(ref)]), [{ providerRef: ref, maker }])[0]!];
   }));
   /** One pickup asks each of its AIs in turn, as the runner does; `held`: by the runner's rule, or as they come. */
-  const pickups = (gate: TrialGate, many: number, after: number, ais: number, held: boolean): Promise<unknown> => {
-    const probes = createClaimProbes({ book: createGateBook({ readGate: () => gate.readGate() }) });
+  const pickups = (gate: TrialGate, many: number, after: number, ais: number, held: boolean, book = createGateBook({ readGate: () => gate.readGate() })): Promise<unknown> => {
+    const probes = createClaimProbes({ book, gates: { deepinfra: { places: async () => 10 } } });
     const observe = (ref: string) => {
       const fetchOf: typeof fetch = async () => { await gate.call(modelOf(ref), false, after).catch(() => { throw new PreviewGateUnsent(); }); return new Response("{}"); };
       const ask = () => observeClaimTimeTarget({ preview: true, target: TARGETS[ref]!, timeoutMs: 60_000, clock: () => new Date(), sleep,
@@ -87,6 +87,15 @@ describe("the small calls of many pickups at the same moment", () => {
   };
   it.each([["of one AI", 1], ["of three AIs behind one gate", 3]] as const)("%s: the gate stays open", async (name, ais) => {
     await staysOpen(`pickups ${name}`, (gate, many, after) => pickups(gate, many, after, ais, true));
+  }, 1_800_000);
+
+  it("beside the reviews of debates that go on, on one book: the gate stays open", async () => {
+    await staysOpen("pickups and reviews", async (gate, many, after) => {
+      const book = createGateBook({ readGate: () => gate.readGate() });
+      const rule = createChecksSpareGates({ subjects, book, sleep });
+      await Promise.allSettled([pickups(gate, many, after, 3, true, book), ...Array.from({ length: many }, (_, n) =>
+        rule.gateway(REFS[n % 3]!, { call: () => gate.call(modelOf(REFS[n % 3]!), false, after) }).call(asked("JUDGE:review:a")))]);
+    });
   }, 1_800_000);
 
   it("sent as they come, ten of them close it", async () => {

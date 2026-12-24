@@ -6,7 +6,8 @@
  *    one before ended. The gate counts calls that were under way together as one failure, and one that leaves between a failure and the news of
  *    it as another: so everything the runner has out, were it lost, never leaves the gate over `GATE_COUNT.leaveAtMost`.
  *  - An answered check brings a count of one back, so an AI in good standing keeps checking beside another of its gate that is away.
- *  - From a count of `GATE_COUNT.checksStopAt` on no check is sent, whoever's it is: the next tries are a person's press's, in another process.
+ *  - From a count of `GATE_COUNT.checksStopAt` on no check is sent, whoever's it is: the next tries are a person's, of a press in another
+ *    process or of a pickup (claim-probes.ts).
  *    A check of an AI in good standing first waits, up to a minute after the last loss, for an answered call to bring the count back.
  *  - An AI whose last call was not delivered is asked again only as a try, `TRY_AFTER_MS` after that, later each time, and not at a gate that
  *    counts while another AI behind it is in good standing. The checks that want it within the first minute wait for that try, as each waited

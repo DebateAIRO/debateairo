@@ -14,7 +14,7 @@ import {
   parsePreviewProviderTestConfig, parseProviderDiscoveryTargets, previewModelRow, previewTargetJsonRow, type PreviewBudgetExecution, type ProviderDiscoveryTarget
 } from "@debateai/providers";
 import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
-import { createPersonGates } from "../../apps/api/src/start-step/person-gates.js";
+import { createPersonGates } from "@debateai/providers";
 import { createStartBusyBook, startSeatsFor } from "../../apps/api/src/start-step/seats.js";
 import {
   START_STEP_CALL_BOUNDS, createStartTransport, preStartKindOfCallSite, type StartCallEnd

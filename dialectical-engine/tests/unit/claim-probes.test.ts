@@ -1,25 +1,31 @@
-// The small calls of a pickup (claim-probes.ts): shared by the pickups that want the same AI at the same moment, held back by the gate's count, and
-// sent again after a while. What they do to a real gate when many leave at once is in refused-at-once-ordinary.test.ts.
+// The small calls of a pickup (claim-probes.ts): shared by the pickups that want the same AI at the same moment, and let through by the rule of a
+// person's press. What they do to a real gate when many leave at once is in refused-at-once-ordinary.test.ts.
 import { describe, expect, it } from "vitest";
-import { PreviewGateUnsent, PreviewUnbilledRefusal, type PreviewGateState } from "@debateai/providers";
+import { PERSON_GATE, PersonGateHeld, PreviewGateUnsent } from "@debateai/providers";
 import { createClaimProbes } from "../../apps/runner/src/claim-probes.js";
 import { createGateBook } from "../../apps/runner/src/gate-book.js";
 import { gateStateFor } from "../support/other-company-gates.js";
 
 const GATE = "deepinfra";
-function world(state: () => PreviewGateState) {
-  let now = 1_000_000;
-  const book = createGateBook({ readGate: async () => state(), now: () => now });
+const [, SECOND, THIRD] = PERSON_GATE.tryAfterMs;
+/** One gate and its count, on a clock moved by hand; `inFlight`: calls of others that are out. */
+function world(unsent: number, inFlight = 0) {
+  const gate = { unsent, inFlight, lastTry: true };
+  let now = 1_800_000_000_000;
+  const state = async () => { const { counts, ...rest } = gateStateFor(GATE, { unsent: gate.unsent }); return { ...rest, counts: { ...counts, in_flight: gate.inFlight } }; };
+  const book = createGateBook({ readGate: state, now: () => now });
   const sent: string[] = [];
-  const probes = createClaimProbes({ book, now: () => now });
-  const ask = (name: string, answer: () => Promise<Response> = async () => new Response("{}")) =>
-    probes.fetchAt(GATE, async () => { sent.push(name); return answer(); })("http://gate.test");
-  return { book, probes, sent, ask, later: (ms: number) => { now += ms; } };
+  const probes = createClaimProbes({ book, gates: { [GATE]: { places: async () => 10 } }, mayTryLast: () => gate.lastTry, pause: async (ms) => { now += ms; }, now: () => now });
+  const lose = async (): Promise<Response> => { gate.unsent += 1; throw new PreviewGateUnsent(); };
+  const ask = (name: string, answer: () => Promise<Response> = async () => { gate.unsent = 0; return new Response("{}"); }) =>
+    probes.fetchAt(GATE, async () => { sent.push(name); return answer(); })("http://gate.test").then(() => "ANSWERED", (error: unknown) =>
+      error instanceof PersonGateHeld ? "HELD" : error instanceof PreviewGateUnsent ? "LOST" : "OTHER");
+  return { gate, book, probes, sent, ask, lose, later: (ms: number) => { now += ms; } };
 }
 
 describe("the small calls of a pickup", () => {
   it("pickups that want the same AI at the same moment share one question; the next one asks again", async () => {
-    const { probes } = world(() => gateStateFor(GATE));
+    const { probes } = world(0);
     let asked = 0;
     let answer = (): void => undefined;
     const observe = () => { asked += 1; return new Promise<number>((resolve) => { answer = () => { resolve(asked); }; }); };
@@ -33,30 +39,50 @@ describe("the small calls of a pickup", () => {
   });
 
   it("one that failed is not kept for the next pickup", async () => {
-    const { probes } = world(() => gateStateFor(GATE));
+    const { probes } = world(0);
     await expect(probes.shared("a", async () => { throw new Error("lost"); })).rejects.toThrow("lost");
     expect(await probes.shared("a", async () => "answered")).toBe("answered");
   });
 
-  it("nothing is sent to a gate that counts three until five minutes after the last loss; then one is, and it can bring the count back", async () => {
-    let unsent = 2;
-    const { book, sent, ask, later } = world(() => gateStateFor(GATE, { unsent }));
-    await expect(ask("lost", async () => { unsent = 3; throw new PreviewGateUnsent(); })).rejects.toBeInstanceOf(PreviewGateUnsent);
-    await expect(ask("held")).rejects.toBeInstanceOf(PreviewUnbilledRefusal);
-    later(299_000);
-    await expect(ask("held still")).rejects.toBeInstanceOf(PreviewUnbilledRefusal);
-    later(1_000);
-    expect((await ask("sent")).ok).toBe(true);
-    expect(sent).toEqual(["lost", "sent"]);
-    expect(book.answeredAt(GATE)).toBeGreaterThan(book.lostAt(GATE));
-  });
+  it("tries as a person's press does: at one at once, at two after two minutes, at three after half an hour, at four never", async () => {
+    const { sent, ask, lose, later } = world(0);
+    expect([await ask("at none", lose), await ask("at one", lose), await ask("too soon at two", lose)]).toEqual(["LOST", "LOST", "HELD"]);
+    later(SECOND);
+    expect([await ask("at two", lose), await ask("too soon at three", lose)]).toEqual(["LOST", "HELD"]);
+    later(SECOND);
+    expect(await ask("still too soon at three", lose)).toBe("HELD");
+    later(THIRD);
+    expect(await ask("at three", lose)).toBe("LOST");
+    later(2 * THIRD);
+    expect(await ask("at four", lose)).toBe("HELD");
+    expect(sent).toEqual(["at none", "at one", "at two", "at three"]);
+  }, 30_000);
 
-  it("at a count of two it is sent, and a gate that takes no calls is left to refuse by itself", async () => {
-    let state = gateStateFor(GATE, { unsent: 2 });
-    const { sent, ask } = world(() => state);
-    await expect(ask("at two", async () => { throw new PreviewGateUnsent(); })).rejects.toThrow();
-    state = gateStateFor(GATE, { unsent: 5, state: "halted" });
-    await ask("at a closed gate");
-    expect(sent).toEqual(["at two", "at a closed gate"]);
-  });
+  it("the last try goes only while nothing else is out to that gate; answered, it brings the count back", async () => {
+    const { gate, book, ask, later, sent } = world(3, 1);
+    expect(await ask("first look")).toBe("HELD");
+    later(THIRD);
+    expect(await ask("beside another call")).toBe("HELD");
+    gate.inFlight = 0;
+    expect([await ask("alone"), await ask("after it")]).toEqual(["ANSWERED", "ANSWERED"]);
+    expect([sent, book.answeredAt(GATE) > 0]).toEqual([["alone", "after it"], true]);
+  }, 30_000);
+
+  it("a release on its way out does not send the last try", async () => {
+    const { gate, ask, later } = world(3);
+    gate.lastTry = false;
+    expect(await ask("first look")).toBe("HELD");
+    later(THIRD);
+    expect(await ask("half an hour later")).toBe("HELD");
+    gate.lastTry = true;
+    expect(await ask("in front again")).toBe("ANSWERED");
+  }, 60_000);
+
+  it("what a check of this process just lost is counted before the gate's own answer shows it", async () => {
+    const { gate, book, sent, ask } = world(1);
+    // The check's loss is the gate's second; its answer shows it a second later.
+    book.lost(GATE, new PreviewGateUnsent());
+    setTimeout(() => { gate.unsent = 2; }, 900);
+    expect([await ask("right after"), sent]).toEqual(["HELD", []]);
+  }, 30_000);
 });

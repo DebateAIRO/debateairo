@@ -1,14 +1,17 @@
-import {
-  PREVIEW_PROVIDER_NAMES, PreviewGateUnavailable, createPreviewGateStateRpcPort, createPreviewRemainingRpcPort, previewGateSocket, previewModelRow,
-  providerCallGateUnsent, type PreviewGateName, type PreviewGateSettings, type PreviewGateState, type PreviewGateStatePort
-} from "@debateai/providers";
-import { GATE_READING } from "./gates.js";
+import { GATE_COUNT } from "./gate-count.js";
+import { createPreviewGateStateRpcPort, type PreviewGateState, type PreviewGateStatePort } from "./preview-gate-state.js";
+import { PreviewGateUnavailable, previewGateSocket, providerCallGateUnsent, type PreviewGateName } from "./preview-test.js";
+import type { PreviewGateSettings } from "./preview-line-up.js";
+import { PREVIEW_PROVIDER_NAMES, previewModelRow } from "./preview-models.js";
+import { createPreviewRemainingRpcPort } from "./preview-remaining.js";
 
 /**
  * The spending gates before every call the website's server makes to an AI: those of a person's press before Start, Start's own look at
- * which AIs answer, the support chat, the Report button and the content checks. A gate counts the calls that never reached its vendor, and five
- * with no answer in between stop it, for everybody, until the Owner opens it by hand. One press asks several AIs, and each of them once
- * more a minute later, so with a vendor out of reach a press or two could stop its gate. So each call asks its gate for its own count first:
+ * which AIs answer, the support chat, the Report button and the content checks. The runner's small calls at the pickup of a debate, which ask
+ * each of its AIs whether it answers, go on from a person's Start and keep the same rule (apps/runner/src/claim-probes.ts). A gate counts the
+ * calls that never reached its vendor, and five with no answer in between stop it, for everybody, until the Owner opens it by hand. One press
+ * asks several AIs, and each of them once more a minute later, so with a vendor out of reach a press or two could stop its gate. So each call
+ * asks its gate for its own count first:
  *
  *  - a gate that is stopped, whose window is shut, or that does not answer gets no call;
  *  - at a count of four none either: one more would stop the gate;
@@ -38,15 +41,18 @@ export interface PersonGates {
 /** A call the guard did not let through. Every reader takes it for a gate that is shut; unlike that one, it surely reserved nothing. */
 export class PersonGateHeld extends PreviewGateUnavailable {}
 
-/** What the guard asks a gate: its state, and how many calls it takes beside each other before the next ones wait in its queue. */
-export type PersonGatePort = Readonly<{ state: PreviewGateStatePort["state"]; places(): Promise<number> }>;
+/**
+ * What the guard asks a gate: its state, and how many calls it takes beside each other before the next ones wait in its queue. `lostAt`: when
+ * a call this process sent past the guard was last not delivered, where such calls are known; the gate itself does not say when.
+ */
+export type PersonGatePort = Readonly<{ state: PreviewGateStatePort["state"]; places(): Promise<number>; lostAt?(): number }>;
 export type PersonGatePorts = Readonly<Partial<Record<PreviewGateName, PersonGatePort>>>;
 
 export const PERSON_GATE = Object.freeze({
   /** The highest count, with everything of ours that is out and could still fail by itself, at which one call more may go. */
-  lastTryAt: 3,
+  lastTryAt: GATE_COUNT.leaveAtMost,
   /** The highest count at which a call of a road that no person pressed for may go. */
-  othersUpTo: 1,
+  othersUpTo: GATE_COUNT.checksStopAt - 1,
   /** The same for a gate that counts none. */
   lastAtNone: 2,
   /** How long after the last failure a try may go, at a count of one, two and three. */
@@ -99,7 +105,7 @@ export function createPersonGates(ports: PersonGatePorts, pause: (ms: number) =>
     const port = ports[gate];
     if (port === undefined) throw new PersonGateHeld();
     const state = await port.state().catch(async () => {
-      await pause(GATE_READING.settlesMs);
+      await pause(GATE_COUNT.settlesMs);
       return port.state();
     }).catch(() => { throw new PersonGateHeld(); });
     if (state.provider !== gate || state.state !== "active" || !state.windowOpen) throw new PersonGateHeld();
@@ -110,8 +116,9 @@ export function createPersonGates(ports: PersonGatePorts, pause: (ms: number) =>
    * just now; of one found there the first time, or after nobody looked for so long, nobody knows the age, and it is taken as old enough for
    * the second try and not for the third.
    */
-  const tooSoon = (book: Book, count: number, asked: number): boolean => {
-    const ours = book.unsentAt !== null && book.unsentAt >= book.readAt ? book.unsentAt : null;
+  const tooSoon = (book: Book, count: number, asked: number, lostAt: number): boolean => {
+    const last = Math.max(book.unsentAt ?? Number.NEGATIVE_INFINITY, lostAt);
+    const ours = last >= book.readAt ? last : null;
     const unread = book.counted === null || asked - book.readAt >= PERSON_GATE.tryAfterMs[1];
     book.readAt = asked;
     if (count === 0) {
@@ -123,11 +130,11 @@ export function createPersonGates(ports: PersonGatePorts, pause: (ms: number) =>
     return now() - book.counted!.since < PERSON_GATE.tryAfterMs[count - 1]!;
   };
   /** Whether a reading made now may still be from before `at`. */
-  const unsettled = (at: number | null): boolean => at !== null && now() - at < GATE_READING.settlesMs;
+  const unsettled = (at: number | null): boolean => at !== null && now() - at < GATE_COUNT.settlesMs;
   const reached = (one: Out): boolean => now() - (one.heldAt ?? one.since + PERSON_GATE.queuedAtMostMs) >= PERSON_GATE.reachedAfterMs;
   /** Ours that were out before this reading was made are held by the gate when it has a place for each of them, were they all in its queue. */
   const markHeld = async (gate: PreviewGateName, book: Book, asked: number, inFlight: number): Promise<void> => {
-    const before = [...book.out].filter((one) => one.heldAt === null && asked - one.since >= GATE_READING.settlesMs);
+    const before = [...book.out].filter((one) => one.heldAt === null && asked - one.since >= GATE_COUNT.settlesMs);
     if (before.length === 0) return;
     const places = await ports[gate]!.places().catch(() => 0);
     if (inFlight + before.length <= places) for (const one of before) one.heldAt = now();
@@ -139,7 +146,7 @@ export function createPersonGates(ports: PersonGatePorts, pause: (ms: number) =>
     let found: Readonly<{ count: number; at: number }> | null = null;
     for (;;) {
       signal?.throwIfAborted();
-      if (unsettled(book.unsentAt)) await pause(Math.max(1, book.unsentAt! + GATE_READING.settlesMs - now()));
+      if (unsettled(book.unsentAt)) await pause(Math.max(1, book.unsentAt! + GATE_COUNT.settlesMs - now()));
       const unsent = book.unsent;
       const asked = now();
       const { counts: { unsent_streak: count, in_flight: inFlight } } = await stateOf(gate);
@@ -148,7 +155,8 @@ export function createPersonGates(ports: PersonGatePorts, pause: (ms: number) =>
       signal?.throwIfAborted();
       // One of ours failed during the reading: it may not be in it.
       if (book.unsent !== unsent) continue;
-      const early = tooSoon(book, count, asked) || (count === PERSON_GATE.lastTryAt && server.mayTryLast?.() === false);
+      const early = tooSoon(book, count, asked, ports[gate]?.lostAt?.() ?? Number.NEGATIVE_INFINITY)
+        || (count === PERSON_GATE.lastTryAt && server.mayTryLast?.() === false);
       for (const one of book.out) if (one.gone && reached(one)) book.out.delete(one);
       // All of ours that are held together count once, also those whose vendor answers with a refusal later on; every other one by itself.
       const open = [...book.out].filter((one) => !reached(one)).length;
