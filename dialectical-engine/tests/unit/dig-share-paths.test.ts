@@ -17,7 +17,7 @@ import {
 import type { InternalGrant } from "@debateai/kernel";
 import { parsePreviewProviderTestConfig, type PreviewProviderTestConfig } from "@debateai/providers";
 import {
-  debateShapePolicyStartValues, debateShapeStartStepStartValues, webSitesOf, type DebateShapePolicy
+  debateShapePolicyStartValues, debateShapeStartStepStartValues, webSitesOf, withEndGamePolicy, type DebateShapePolicy
 } from "@debateai/register";
 import { AskRoom, type AskRoomAnswer, type AskRoomReader, type RoomQuestion } from "../../apps/api/src/ask-room.js";
 import type { AskRoom as PageRoom } from "../../apps/ui/lib/billing/room.js";
@@ -51,7 +51,7 @@ const asked = (): Asked => ({ estimates: [], pathsWeb: [], digWeb: [], updates: 
  * Made-up estimator: arguing 10 000 a path plus 5 000 (40 000 for a class with no paths); a path debate's web part 5 000 a path;
  * an R22 dig's web part 4 000 a pick; what follows a dig 10 000.
  */
-function roomWith(input: Readonly<{ windows: readonly PersonWindow[]; asked?: Asked; grant?: boolean }>): AskRoom {
+function roomWith(input: Readonly<{ windows: readonly PersonWindow[]; asked?: Asked; grant?: boolean; ownExamplesMicros?: number }>): AskRoom {
   const seen = input.asked ?? asked();
   return new AskRoom({
     lockPool: { connect: vi.fn() } as unknown as Pool,
@@ -72,7 +72,7 @@ function roomWith(input: Readonly<{ windows: readonly PersonWindow[]; asked?: As
       },
       pathsWebPartMicros: (web) => {
         seen.pathsWeb.push(web);
-        return web.paths * 5_000;
+        return web.paths * (5_000 + (web.ownExamples === true ? input.ownExamplesMicros ?? 0 : 0));
       },
       digWebPartMicros: (web) => {
         seen.digWeb.push(web);
@@ -160,6 +160,36 @@ describe("the room read's dig share for each number of paths", () => {
     expect(plain.digShareByPaths).toEqual([3, 4, 5]);
   });
 
+  // The end game, stage 2, Task 28b: a dig that works for its debate's answer reads its paths' own examples, so its web part counts them.
+  it("a dig that will read its own examples asks its web part with them, at every count", async () => {
+    const seen = asked();
+    await roomWith({ windows: [PAID_DAY], asked: seen }).readRoom({ ...PATHS_DIG,
+      dig: { ...PATHS_DIG.dig!, rootResult: true, paths: { maxPaths: 2, web: "QUICK", ownExamples: true } } });
+    // First the dig's single share at its own three picks (what the reading adds: with it less without it), then each count's own.
+    expect(seen.pathsWeb).toEqual([{ depth: "QUICK", paths: 3, origin: "DIG" }, { depth: "QUICK", paths: 3, origin: "DIG", ownExamples: true },
+      ...[1, 2].map((paths) => ({ depth: "QUICK", paths, origin: "DIG", ownExamples: true }))]);
+    // Its debate has an end game, but this dig will not read its own examples (the owner's switch off): today's web part.
+    const off = asked();
+    await roomWith({ windows: [PAID_DAY], asked: off }).readRoom({ ...PATHS_DIG, dig: { ...PATHS_DIG.dig!, rootResult: true, paths: { maxPaths: 2, web: "QUICK" } } });
+    expect(off.pathsWeb).toEqual([1, 2].map((paths) => ({ depth: "QUICK", paths, origin: "DIG" })));
+  });
+
+  // Fix round 1: the dig's one figure, where no expected figure answers, counts what the counts beside it do.
+  it("a dig that will read its own examples: its single share, and the carry-on's figure of it, count them too; Free's never do", async () => {
+    const marked = (settingsClass: RunSettingsClass, picks: number | null): RoomQuestion => ({ ...PATHS_DIG, settingsClass,
+      dig: { ...PATHS_DIG.dig!, picks, rootResult: true, paths: { maxPaths: 7, web: "QUICK", ownExamples: true } } });
+    const plain = (question: RoomQuestion): RoomQuestion => ({ ...question, dig: { ...question.dig!, paths: { maxPaths: 7, web: "QUICK" } } });
+    const room = roomWith({ windows: [PAID_DAY], ownExamplesMicros: 25_000 });
+    for (const [picks, paths] of [[3, 3], [1, 1], [null, 1]] as const) {
+      const question = marked(PLUS_DIG_CLASS, picks);
+      expect(await room.digShareMicros(question) - await room.digShareMicros(plain(question))).toBe(paths * 25_000);
+    }
+    const three = marked(PLUS_DIG_CLASS, 3);
+    expect((await room.readRoom(three)).digSharePercent).toBeGreaterThan((await room.readRoom(plain(three))).digSharePercent!);
+    const free = marked(FREE_DIG_CLASS, 3);
+    expect(await room.digShareMicros(free)).toBe(await room.digShareMicros(plain(free)));
+  });
+
   it("Free (no web search): arguing and what follows, of its month", async () => {
     const seen = asked();
     const answer = await roomWith({ windows: [FREE_MONTH], asked: seen }).readRoom({ access: ACCESS, settingsClass: FREE_DIG_CLASS,
@@ -235,6 +265,8 @@ async function readRoute(input: Readonly<{
   /** The public tree's read of a page's dig parent (absent: no public tree). */
   publicParent?: (publicationRef: string, under: string | null) => Promise<Readonly<{ root_run_id: string; parent_run_id: string; level: number; writing: boolean }> | null>;
   view?: Readonly<{ debateShapePolicy?: DebateShapePolicy; modelScorecardInForce?: boolean; previewProviderTestConfig?: PreviewProviderTestConfig }>;
+  /** Whether the first debate the dig may change has an end game (absent: the API is built without that read). */
+  rootHasEndGame?: boolean;
 }>): Promise<RouteRead> {
   const identity = testHttpIdentity("dig-share-paths");
   const questions: RoomQuestion[] = [];
@@ -250,6 +282,8 @@ async function readRoute(input: Readonly<{
   const api = buildApi({
     application: fixtureApplication(), sessions: testSessionApplication([identity]), allowedOrigin: TEST_APP_ORIGIN,
     askRoom, admissionView: async () => view,
+    ...(input.rootHasEndGame === undefined ? {} : { digModel: { readDigLevel: async () => 0, readPause: async () => null, resume: async () => "NOT_OWNED" as const,
+      readDigRootHasEndGame: async () => input.rootHasEndGame! } }),
     ...(input.publicParent === undefined ? {} : { publicTree: { tree: { readDigParent: input.publicParent } } as unknown as NonNullable<Parameters<typeof buildApi>[0]["publicTree"]> })
   });
   try {
@@ -284,6 +318,22 @@ describe("GET /v1/asks/room gives a path debate's dig its share for each number 
     const view = { previewProviderTestConfig: PREVIEW_SEARCH };
     expect((await readRoute({ url: digUrl("premium", "quick", 2), view })).questions[0]!.dig?.paths).toEqual({ maxPaths: 7, web: "QUICK" });
     expect((await readRoute({ url: digUrl("premium", "thorough", 1), view })).questions[0]!.dig?.paths).toEqual({ maxPaths: 7, web: "THOROUGH" });
+  });
+
+  // The end game, stage 2, Task 28b: the price asks what the run's mark asks: a dig of a debate with an end game, on a version that writes
+  // them, that searches the web.
+  it("a paid dig of a debate with an end game that searches says it will read its own examples; every other dig is as it was", async () => {
+    const writes = withEndGamePolicy(POLICY_ON);
+    const paths = async (url: string, rootHasEndGame: boolean, view: Parameters<typeof readRoute>[0]["view"]) =>
+      (await readRoute({ url, rootHasEndGame, view: view! })).questions[0]!.dig?.paths;
+    const searching = { debateShapePolicy: writes, previewProviderTestConfig: PREVIEW_SEARCH };
+    expect(await paths(digUrl("premium"), true, searching)).toEqual({ maxPaths: 7, web: "QUICK", ownExamples: true });
+    expect(await paths(digUrl("premium", "thorough"), true, searching)).toEqual({ maxPaths: 7, web: "THOROUGH", ownExamples: true });
+    expect(await paths(digUrl("premium"), false, searching)).toEqual({ maxPaths: 7, web: "QUICK" });
+    expect(await paths(digUrl("premium"), true, { ...searching, debateShapePolicy: { ...writes, endGame: false } })).toEqual({ maxPaths: 7, web: "QUICK" });
+    expect(await paths(digUrl("premium"), true, { previewProviderTestConfig: PREVIEW_SEARCH })).toEqual({ maxPaths: 7, web: "QUICK" });
+    expect(await paths(digUrl("premium"), true, { debateShapePolicy: writes })).toEqual({ maxPaths: 7, web: null });
+    expect(await paths(digUrl("free"), true, searching)).toEqual({ maxPaths: 3, web: null });
   });
 
   it("an R22 dig (the switch off or a VALID scorecard): no path counts asked, today's body byte for byte", async () => {

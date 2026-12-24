@@ -23,7 +23,9 @@ import { DIG_INVESTIGATED_MAX_BYTES, digDebateTextOf, investigatedText, storyPat
 import { isPathRewriteCallSite, pathRewriteCallSiteRole } from "../../apps/runner/src/path-rewrite-scope.js";
 import { ENGINE_SEALED_CONTRACT_IDS } from "../../apps/runner/src/engine-contracts.js";
 import { createReplayBook, recordedCalls, replayingGateway } from "../../apps/runner/src/run-replay.js";
-import { WEB_DIG_ROOT_SOURCES_MAX_BYTES, debateWebPacks, webDigPackBytes, webSourcesText, type WebPack } from "../../apps/runner/src/web-packs.js";
+import {
+  WEB_DIG_ROOT_SOURCES_MAX_BYTES, WEB_OWN_EXAMPLES_FIELD_MAX_BYTES, debateWebPacks, webDigPackBytes, webRootSourcesRoomBytes, webSourcesText, type WebPack
+} from "../../apps/runner/src/web-packs.js";
 import type { WebReuseSource } from "../../apps/runner/src/web-reuse.js";
 import { runWebStep, webModeOfDepth } from "../../apps/runner/src/web-step.js";
 import { TREE_SWEEP_DEFAULTS } from "../../apps/runner/src/path-climb.js";
@@ -312,6 +314,9 @@ describe("a dig's packs in the arguing: each page under the path it belongs to",
       const sections = JSON.parse(text) as readonly Section[];
       for (const section of sections.slice(1)) expect(section.extracts).toHaveLength(4);
       expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(WEB_DIG_ROOT_SOURCES_MAX_BYTES);
+      // Task 28b: the room a run without its own examples keeps is that bound; one that reads them keeps room for their field too.
+      expect(webRootSourcesRoomBytes(false)).toBe(WEB_DIG_ROOT_SOURCES_MAX_BYTES);
+      expect(Buffer.byteLength(text, "utf8") + WEB_OWN_EXAMPLES_FIELD_MAX_BYTES).toBeLessThanOrEqual(webRootSourcesRoomBytes(true));
     }
     expect(webDigPackBytes(1)).toBe(12_000);
     expect(webDigPackBytes(3)).toBe(12_000);

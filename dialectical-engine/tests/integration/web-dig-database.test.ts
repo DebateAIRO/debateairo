@@ -12,9 +12,10 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   configureContentEncryption, contentCipherFor, createPool, PostgresDigPicksRepository, PATH_SUGGESTIONS_CARRIER, PostgresDigPicksRunnerRepository, PostgresPathSuggestionsRepository, decryptContentForRun, withRunContentLease, PostgresInvestigationRepository,
-  PostgresPassageRetentionRepository, WEB_EVIDENCE_CARRIERS, WEB_REPLY_TEXT_CARRIER, migrate, webReplyTextIdOf, type Pool
+  PostgresPassageRetentionRepository, WEB_EVIDENCE_CARRIERS, WEB_REPLY_TEXT_CARRIER, WEB_SHOWN_QUOTE_CARRIER, migrate, webReplyTextIdOf, type Pool
 } from "@debateai/db";
-import { pathSuggestionsOfSet } from "@debateai/serve";
+import { cutQuoteAtWordEdge } from "@debateai/contract";
+import { pathSuggestionsOfSet, serveWebEvidence } from "@debateai/serve";
 import { pathSuggestionsSetIdOf, postgresPathSuggestionsStore } from "../../apps/runner/src/dig-suggestions-step.js";
 import { WEB_DIG_PLANNER_V4_CONTRACT_ID, framedJudgePromptForTest, type JudgeLeg } from "@debateai/judgement";
 import { LENGTH_GUIDANCE_START, type LengthGuide } from "@debateai/kernel";
@@ -26,7 +27,7 @@ import { selectPathPages } from "../../packages/evidence/src/host-filter.js";
 import { createReplayBook, recordedCalls, replayingGateway } from "../../apps/runner/src/run-replay.js";
 import { legWithWebSources, readDebateWebPacks, type DebateWebPacks } from "../../apps/runner/src/web-packs.js";
 import {
-  postgresWebStepPorts, runRunnerWebStep, type WebStepPath, type WebStepResult, type WebStepRunnerSettings
+  postgresWebPlanStatusRecorder, postgresWebStepPorts, runRunnerWebStep, type WebStepPath, type WebStepResult, type WebStepRunnerSettings
 } from "../../apps/runner/src/web-step.js";
 import { provisionRlsLogins, type RlsLogins } from "../support/rls-logins.js";
 import { persistTerminalRun } from "../support/settledRun.js";
@@ -188,6 +189,145 @@ async function withStoredReplies(runId: string, attempts: ReturnType<typeof reco
     await ports.close();
   }
 }
+
+/* ----------------------------------------------------------------- a complete example (the end game, stage 2, Task 28) */
+
+const RECIPE_ROWS = ["| Strong flour | 500 g |", "| Butter | 180 g |", "| Sugar | 120 g |", "| Egg yolks | 160 g |", "| Salt | 8 g |", "| Fresh yeast | 12 g |", "| First rise | 12 hours |"];
+const COPY = RECIPE_ROWS.map((row) => row.replaceAll("|", " ").trim()).join("\n");
+const RECIPE = RECIPE_ROWS.join("\n").slice(2, -2);
+const SITES = ["p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8"] as const;
+const recipePages = (withRecipe: readonly string[]) => ({ fetch: (async (_url: unknown, init?: RequestInit) => {
+  const { query } = JSON.parse(String(init?.body)) as { query: string };
+  const sites = query.endsWith("doubts") ? SITES.slice(4) : SITES.slice(0, 4);
+  return new Response(JSON.stringify({ id: "s", results: sites.map((site) => ({ title: `Page ${site}`, url: `https://${site}.example/page`, date: "2026-03-01", last_updated: null,
+    snippet: `Panettone, says ${site}.\n${withRecipe.includes(site) ? `${RECIPE_ROWS.join("\n")}\n` : ""}Serve it cold.` })) }), { status: 200 });
+}) as typeof fetch });
+const examplesIn = (text: string): readonly string[] => text.includes("| Butter |") ? [COPY] : [];
+class Stopped extends Error {}
+
+/** One copy of a path debate's step on the runner's login, with a thing asked for; `stopAt`: the write at which it loses its claim. */
+async function exampleStep(input: Readonly<{ runId: string; withRecipe: readonly string[]; role?: "FIRST" | "DIG"; noTop?: boolean; stopAt?: "recordPicks" | "recordPack" }>) {
+  const none = { topGrade: () => 0 };
+  const ais = team({ haiku: { examples: examplesIn, planner: JSON.stringify({ country: null, needs_search: true, reason: null, pace: "normal",
+    searches: [{ side: "for", local: false, query: "panettone" }, { side: "against", local: false, query: "panettone doubts" }] }) },
+    deepseek: { examples: examplesIn, ...(input.noTop === true ? none : {}) }, ...(input.noTop === true ? { glm: none } : {}) });
+  const role = input.role ?? "FIRST";
+  const step = runRunnerWebStep({
+    pool: runner, settings: settingsOf(createPerplexitySearchPort({ ...recipePages(input.withRecipe), selectPages: (pages) => selectPathPages(pages, new Set()), timeLimitMs: 50 })),
+    lane: null, runId: input.runId, subjectItemId: `work-${input.runId}`, mode: "thorough", question: "How do I bake a panettone?", questionLanguage: null, placeCountry: null,
+    asOf: new Date("2026-10-31T09:00:00Z"), siteLanguage: { code: "en", name: "English" }, paths: [], members: membersOf(ais.all), contractHash: "seal-engine",
+    bound: { maxAttempts: 2, tokenCeiling: 4_096, deadlineMs: 60_000 }, abandon: (error) => error instanceof Stopped,
+    pathsMode: { origin: role === "DIG" ? "DIG" : "START", cap: 4, alreadyInvestigated: "", reuse: null, purposeLines: null, result: true, role, wanted: "A complete recipe with its amounts.",
+      paths: [{ pathNo: 1, pathRef: "b1", chosen: "Which dough?" }] },
+    ...(input.stopAt === undefined ? {} : { stepPorts: { recordPlanPathStatuses: postgresWebPlanStatusRecorder(runner), prepare: async () => {
+      const ports = await postgresWebStepPorts(runner, input.runId);
+      return { ...ports, store: new Proxy(ports.store, { get: (store, key) => {
+        if (key === input.stopAt) return async () => { throw new Stopped("the claim was lost"); };
+        const value: unknown = Reflect.get(store, key, store);
+        return typeof value === "function" ? value.bind(store) as unknown : value;
+      } }) };
+    } } })
+  });
+  const read = (): readonly string[] => ais.all.flatMap((vendor) => vendor.requests.map((request) => request.callSiteKey)).filter((key) => key.startsWith("WEB:read"));
+  if (input.stopAt !== undefined) { await expect(step).rejects.toBeInstanceOf(Stopped); return { result: null, read: read() }; }
+  return { result: await step, read: read() };
+}
+type KeptPack = Readonly<{ pages: { page_id: string; site: string; example_lost?: true }[]; extracts: { label: string; page_id: string; quote: string; example?: true }[] }>;
+/** What the debate holds, opened under its own key. */
+async function keptOf(runId: string) {
+  const ports = await postgresWebStepPorts(runner, runId);
+  try {
+    const web = (await ports.store.read(runId))!;
+    const siteOf = new Map(web.pages.map((page) => [page.page_id, (ports.cipher.open(WEB_EVIDENCE_CARRIERS.page, page.page_id, page.content!) as { site: string }).site.replace(".example", "")]));
+    const shown = (await ports.retention!.readShownQuotes!(runId))!.map((quote) => ({ pageId: quote.page_id, pathRef: quote.path_ref, label: quote.label,
+      quote: ports.cipher.open(WEB_SHOWN_QUOTE_CARRIER, quote.extract_id, quote.content) }));
+    const pack = web.packs[0] === undefined ? null : ports.cipher.open(WEB_EVIDENCE_CARRIERS.pack, web.packs[0].pack_id, web.packs[0].content!) as KeptPack;
+    const served = serveWebEvidence({ plan: null, evidence: {
+      searches: web.searches.map((search) => ({ searchId: search.search_id, pathRef: search.path_ref, outcome: search.outcome })),
+      pages: web.pages.map((page) => ({ pageId: page.page_id, searchId: page.search_id, rank: page.rank, readDepth: page.read_depth,
+        about: ports.cipher.open(WEB_EVIDENCE_CARRIERS.page, page.page_id, page.content!) })),
+      readings: web.readings.map((reading) => ({ pageId: reading.page_id, reader: reading.reader, outcome: reading.outcome,
+        line: reading.reader === 1 && reading.content !== null ? ports.cipher.open(WEB_EVIDENCE_CARRIERS.reading, reading.reading_id, reading.content) : null })),
+      extracts: shown, picks: web.picks.map((pick) => ({ pathRef: pick.path_ref, rank: pick.rank, pageId: pick.page_id })), researched: [] } })!;
+    return { picks: web.picks.map((pick) => siteOf.get(pick.page_id)!), pack, packs: web.packs.length, packSites: pack?.pages.map((page) => siteOf.get(page.page_id)!) ?? null,
+      lost: pack?.pages.filter((page) => page.example_lost).map((page) => siteOf.get(page.page_id)!) ?? null, shown, siteOf, served, extracts: web.extracts.length };
+  } finally {
+    await ports.close();
+  }
+}
+let wipes = 900_000;
+/** The passage sweep's own wipe, once nothing runs on the debate (its one work item ended). */
+async function wipePassages(runId: string) {
+  const client = await database.pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = 'replica'");
+    await client.query(`INSERT INTO core.work_item (run_id,battery_row_id,node_set,command_key,state,terminal_reason,created_at_seq)
+      VALUES ($1,'fixture','[]'::jsonb,$2,'FAILED','RUNNER_EXECUTION_FAILED',$3)`, [runId, `fixture:${runId}`, wipes += 1]);
+    await client.query("COMMIT");
+  } catch (error) { await client.query("ROLLBACK"); throw error; } finally {
+    client.release();
+  }
+  return new PostgresPassageRetentionRepository(database.pool).wipe(runId, "NOTHING_RUNS");
+}
+const newDebate = () => createEncryptedStoryRun(database.pool, owner, "How do I bake a panettone?");
+const TOP5 = SITES.slice(0, 5);
+
+describe("Task 28: a complete example through the runner's web step, on real PostgreSQL", () => {
+  it("six pages, and eight: the pack holds the top five and each page of an example, the picks are the five, the wipe takes what it always took", async () => {
+    for (const [withRecipe, role] of [[["p7"], "FIRST"], [["p6", "p7", "p8"], "DIG"]] as const) {
+      const runId = await newDebate();
+      const { result } = await exampleStep({ runId, withRecipe, role });
+      expect(result!.paths[0]).toMatchObject({ status: "SEARCHED", packId: expect.any(String) });
+      const kept = await keptOf(runId);
+      expect([kept.picks, kept.packSites]).toEqual([TOP5, [...TOP5, ...withRecipe]]);
+      const examples = kept.pack!.extracts.filter((extract) => extract.example);
+      expect(examples.map((extract) => [kept.siteOf.get(extract.page_id), extract.quote])).toEqual(withRecipe.map((site) => [site, RECIPE]));
+      for (const example of examples) expect(kept.shown.find((quote) => quote.label === example.label)!.quote).toEqual({ quote: cutQuoteAtWordEdge(RECIPE), example: true });
+      // Served once, as a source with its address, and not a second time among the pages "also found".
+      for (const example of examples) expect(kept.served.sources.get(example.label)).toMatchObject({ link: `https://${kept.siteOf.get(example.page_id)!}.example/page` });
+      expect(kept.served.web.paths[0]!.other_pages.map((page) => kept.siteOf.get(page.page_ref))).toEqual(SITES.slice(5).filter((site) => !(withRecipe as readonly string[]).includes(site)));
+
+      expect(await wipePassages(runId)).toMatchObject({ outcome: "WIPED", extracts: kept.extracts, packs: 1 });
+      const after = await keptOf(runId);
+      expect([after.picks, after.pack, after.extracts, after.shown]).toEqual([kept.picks, null, 0, kept.shown]);
+
+      // Claimed again after the wipe: the examples are found whole again from their pages' texts, under their labels.
+      const again = await exampleStep({ runId, withRecipe, role });
+      expect(new Set(again.read)).toEqual(new Set(["WEB:read-top:0:2", "WEB:read-top:0:3"]));
+      expect((await keptOf(runId)).pack).toEqual(kept.pack);
+    }
+  });
+
+  it("stopped once its quotes were stored, before the picks or before the pack: the later copy asks nobody and ends as an unbroken one", async () => {
+    const whole = await newDebate();
+    await exampleStep({ runId: whole, withRecipe: ["p7"] });
+    const unbroken = await keptOf(whole);
+    for (const stopAt of ["recordPicks", "recordPack"] as const) {
+      const runId = await newDebate();
+      await exampleStep({ runId, withRecipe: ["p7"], stopAt });
+      expect((await keptOf(runId)).pack, stopAt).toBeNull();
+      expect((await exampleStep({ runId, withRecipe: [] })).read, stopAt).toEqual([]);
+      const kept = await keptOf(runId);
+      expect([kept.picks, kept.packSites, kept.lost, kept.packs], stopAt).toEqual([TOP5, [...TOP5, "p7"], [], 1]);
+      const words = (of: typeof kept) => of.pack!.extracts.map((extract) => [extract.label, of.siteOf.get(extract.page_id), extract.quote, extract.example]);
+      expect(words(kept), stopAt).toEqual(words(unbroken));
+    }
+  });
+
+  it("a path without a top page keeps its example's page in a pack and no pick, also when it stopped before that pack, and after a wipe", async () => {
+    const runId = await newDebate();
+    await exampleStep({ runId, withRecipe: ["p7"], noTop: true, stopAt: "recordPack" });
+    const { result, read } = await exampleStep({ runId, withRecipe: ["p7"], noTop: true });
+    const kept = await keptOf(runId);
+    expect([read, result!.paths[0]!.top, kept.picks, kept.packSites]).toEqual([[], [], [], ["p7"]]);
+    expect(kept.pack!.extracts).toEqual([expect.objectContaining({ label: "S1-1", quote: RECIPE, example: true })]);
+    expect(await wipePassages(runId)).toMatchObject({ outcome: "WIPED", extracts: 1, packs: 1 });
+    await exampleStep({ runId, withRecipe: ["p7"], noTop: true });
+    const again = await keptOf(runId);
+    expect([again.pack, again.picks]).toEqual([kept.pack, []]);
+  });
+});
 
 describe("W4-7 a dig's web step and its reuse, on real PostgreSQL", () => {
   it("one pack per chosen path, each read by every dig path; a read page reused; claimed again, the same prompts", async () => {

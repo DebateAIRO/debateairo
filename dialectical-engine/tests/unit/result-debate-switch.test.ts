@@ -15,11 +15,16 @@ import { RESULT_LEG_SEALED_CONTRACTS, WEB_RESULT_SEALED_CONTRACTS } from "@debat
 import { START_LIST_RESULT_SEALED_CONTRACTS } from "@debateai/map";
 import { END_GAME_SEALED_CONTRACTS, PATH_OUTCOME_RESULT_SEALED_CONTRACTS } from "@debateai/story";
 import { ENGINE_SEALED_CONTRACT_IDS, engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
-import { DIG_RUN_ASK_CONTRACT_MEMBER, answerLegOf, answerRoleOfRun, digRunOfAskContract, gapWantedOf, judgesWantedOf, resultDebateOf } from "../../apps/runner/src/result-debate.js";
-import { digAskContractMember } from "../../apps/api/src/start-paths-at-ask.js";
+import {
+  DIG_RUN_ASK_CONTRACT_MEMBER, OWN_EXAMPLES_ASK_CONTRACT_MEMBER, answerLegOf, answerRoleOfRun, digRunOfAskContract, gapWantedOf, judgesWantedOf, readsOwnExamplesOf, resultDebateOf
+} from "../../apps/runner/src/result-debate.js";
+import { digAskContractMember, ownExamplesAskContractMember } from "../../apps/api/src/start-paths-at-ask.js";
 import { readmittedAskContract, type ReadmissionPlan } from "../../apps/api/src/readmission.js";
 import type { PurposeLines } from "@debateai/contract";
-import { END_GAME_ATTACKERS_START, debateShapePolicyStartValues, debateShapeStartStepStartValues, type DebateShapePolicy } from "@debateai/register";
+import {
+  END_GAME_ATTACKERS_START, computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeStartStepStartValues, resolveDebateShapeV2, webSitesOf,
+  type DebateShapePolicy
+} from "@debateai/register";
 import type { ShapeLegKind } from "../../apps/runner/src/shape-plan.js";
 
 const RUNNER = readFileSync(new URL("../../apps/runner/src/index.ts", import.meta.url), "utf8");
@@ -125,6 +130,8 @@ describe("the runner reads the flag once, from the stored lines, and hands it to
     const mode = sliceOf("pathsMode: Object.freeze({", "result: resultDebate\n        }),");
     // Task 20: the role and the wish, a dig's too, and neither on a run without one.
     expect(mode).toContain("...(answerRole === null ? {} : { role: answerRole.role, wanted: answerRole.wanted }),");
+    // Task 23b: the web reading is over once an opening is on record, by the run's record and nothing else.
+    expect(mode).toContain("...(openingOnRecord(replayBook.recordedWords) ? { argued: true as const } : {}),");
   });
 
   it("each path's opening is marked in a run that argues for an answer, in stage 1's words too; a leg of no path is never", () => {
@@ -172,9 +179,12 @@ describe("a dig never becomes a result debate (review of Task 5): the run's own 
     expect(digAskContractMember({})).toEqual({});
     expect(DIG_RUN_ASK_CONTRACT_MEMBER).toBe("dig_run");
     // Both ways submit writes a run (the direct path and the room) spread the mark beside the carry-on member.
-    expect(API.split("...digAskContractMember(")).toHaveLength(3);
-    expect(API).toContain("...digAskContractMember(ask, { rootHasEndGame: admitted?.rootResult === true, onPage: admitted?.onPage === true, policy: shapePolicy })\n          },");
-    expect(API).toContain("...digAskContractMember(runAsk, { rootHasEndGame: rootResult === true, onPage: onPage === true, policy: settings.debateShapePolicy ?? null })\n            },");
+    // (Task 28b: each keeps it a moment first, since the mark for its own examples reads it.)
+    expect(API.split(" = digAskContractMember(")).toHaveLength(3);
+    expect(API).toContain("const digMember = digAskContractMember(ask, { rootHasEndGame: admitted?.rootResult === true, onPage: admitted?.onPage === true, policy: shapePolicy });");
+    expect(API).toContain("const digMember = digAskContractMember(runAsk, { rootHasEndGame: rootResult === true, onPage: onPage === true, policy: settings.debateShapePolicy ?? null });");
+    expect(API).toContain("...digMember,\n            ...ownExamplesAskContractMember(envelopeBasis, \"dig_end_game\" in digMember)\n          },");
+    expect(API).toContain("...digMember,\n              ...ownExamplesAskContractMember(evaluated.envelopeBasis, \"dig_end_game\" in digMember)\n            },");
   });
 
   it("a dig of a debate with an end game is marked for it too, only while the version it starts under writes end games", () => {
@@ -277,5 +287,65 @@ describe("the seal: the result contracts are one block near the end of the engin
     expect(ENGINE_SEALED_CONTRACT_IDS.at(-tail - 1)).toBe("path.outcome-check.result.v1");
     // Each sealed once.
     expect(new Set(ENGINE_SEALED_CONTRACT_IDS).size).toBe(ENGINE_SEALED_CONTRACT_IDS.length);
+  });
+});
+
+/**
+ * The end game, stage 2, Task 28b: a run whose paths read their own examples says so in its stored ask, `own_examples`, written at Start by one
+ * function from the run's own receipt; the runner reads it by name. A run stored before the member existed reads as one that does not.
+ */
+describe("the end game, stage 2, Task 28b: the stored ask says that a run's paths read their own examples", () => {
+  const POLICY: DebateShapePolicy = { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues(), endGameAttackers: END_GAME_ATTACKERS_START };
+  const TERMS = { judgeMaxAttempts: 3, organMaxAttempts: 3, maxRecompose: 1, maxCooldownHoldsPerRun: 1, finalRetryAttempts: 1, branchingFactor: 2,
+    compositionSegmentCap: 4, fixedOrgansPerComposition: 6, reviewerCallsPerNode: 1, synthesizerMaxRounds: 3, evaluatorMaxRounds: 3, maxDepth: 5 } as const;
+  const receipt = (over: Readonly<{ plan?: "free" | "plus"; thing?: boolean; web?: null }> = {}) => computeStructuralCeilingBasis({
+    ...TERMS, panelSize: 3, depth: 1, backupSequencesProvisioned: 0,
+    shapeV2: resolveDebateShapeV2(POLICY, over.plan ?? "plus", { depthMode: "adaptive", scrutiny: "standard", answerLength: "standard", paths: 3, pathsSource: "MENU",
+      result: over.thing ?? true }, 3),
+    ...(over.web === null ? {} : { web: webSitesOf({ kind: "PATHS", depth: "QUICK", paths: 3, origin: "START" }) }) });
+  const MARK = { own_examples: true };
+
+  it("written from the receipt: a path debate with a web part and an end game, or a dig marked for its debate's answer", () => {
+    expect(OWN_EXAMPLES_ASK_CONTRACT_MEMBER).toBe("own_examples");
+    expect(ownExamplesAskContractMember(receipt(), false)).toEqual({ [OWN_EXAMPLES_ASK_CONTRACT_MEMBER]: true });
+    expect(ownExamplesAskContractMember(receipt({ thing: false }), true)).toEqual(MARK);
+    // A judgement debate (and a dig without its mark), no web part, and receipts of the older kinds have none.
+    expect(ownExamplesAskContractMember(receipt({ thing: false }), false)).toEqual({});
+    expect(ownExamplesAskContractMember(receipt({ web: null }), false)).toEqual({});
+    expect(ownExamplesAskContractMember(receipt({ web: null, thing: false }), true)).toEqual({});
+    expect(ownExamplesAskContractMember(receipt({ plan: "free", web: null }), false)).toEqual({});
+    for (const other of [{}, { web: null }, { web: { kind: "START" } }, { web: { kind: "DIG" } }]) expect(ownExamplesAskContractMember(other, true)).toEqual({});
+    expect(ownExamplesAskContractMember({ web: { kind: "PATHS" }, shape: { end_game_attackers: 2 } }, false)).toEqual({});
+  });
+
+  it("read only when exactly true; an ask stored before the member existed reads as not", () => {
+    expect(readsOwnExamplesOf(MARK)).toBe(true);
+    for (const other of [{}, { own_examples: "true" }, { own_examples: 1 }, { own_examples: false }, null, undefined, "own_examples"]) {
+      expect(readsOwnExamplesOf(other), JSON.stringify(other)).toBe(false);
+    }
+  });
+
+  it("a re-admitted first debate has it anew from its new receipt; a dig keeps what it was stored with", () => {
+    const planOf = (askContract: Readonly<Record<string, unknown>>, envelopeBasis: Readonly<Record<string, unknown>>) => ({ kind: "READMIT", stored: { askContract },
+      ask: { decision_scope: "personal", steering_presets: [], steering_annotations: [] },
+      evaluation: { envelopeBasis, criticUnavailableCap: { applied: false } } }) as unknown as Extract<ReadmissionPlan, { kind: "READMIT" }>;
+    const ask = { decision_scope: "personal" };
+    // A first debate: whatever its stored ask said, the new receipt decides.
+    for (const stored of [ask, { ...ask, own_examples: true }]) {
+      expect(readmittedAskContract(planOf(stored, receipt()))).toMatchObject(MARK);
+      expect(readmittedAskContract(planOf(stored, receipt({ thing: false })))).not.toHaveProperty("own_examples");
+      expect(readmittedAskContract(planOf(stored, receipt({ web: null })))).not.toHaveProperty("own_examples");
+    }
+    const dig = { ...ask, dig_run: true, dig_end_game: { version: null, ref: null }, dig_on_page: true };
+    expect(readmittedAskContract(planOf({ ...dig, own_examples: true }, receipt({ thing: false })))).toMatchObject({ dig_run: true, own_examples: true });
+    // A dig that waited from before this release: it is not given what it was not priced for.
+    expect(readmittedAskContract(planOf(dig, receipt({ thing: false })))).not.toHaveProperty("own_examples");
+  });
+
+  it("the runner reads it once, from the stored ask its role is read from, and keeps the web step's room by it", () => {
+    expect(RUNNER.split("readsOwnExamplesOf(")).toHaveLength(2);
+    expect(RUNNER).toContain("digKeepRoomMicros: rootZeroRoomMicros(true, webRootSourcesRoomBytes(ownExamples)), abandon: keepAliveStop,");
+    // The older map-opened run is never a path debate, so it never has the mark and keeps today's room.
+    expect(RUNNER.split("digKeepRoomMicros: rootZeroRoomMicros(true, WEB_DIG_ROOT_SOURCES_MAX_BYTES)")).toHaveLength(2);
   });
 });

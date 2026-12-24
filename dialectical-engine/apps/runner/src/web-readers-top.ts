@@ -32,7 +32,8 @@
 import { webPageTextRef } from "@debateai/db";
 import {
   WEB_READ_TOP_V2_PROMPT_CONTRACT, WEB_REPLY_IDS_INCOMPLETE, WEB_TOP_COUNT_BY_MODE, webReadTopCallSiteKey,
-  webReadTopReplySchema, webReadTopV2MaterialFields, type WebMode, type WebReadTopReply
+  webReadTopExampleMaterialFields, webReadTopReplySchemaFor, webReadTopV2MaterialFields, webReaderCopiesExamples, type WebMode,
+  type WebReadTopExampleReply, type WebReadTopReply
 } from "@debateai/judgement";
 import { TypedDomainError } from "@debateai/kernel";
 import {
@@ -111,9 +112,13 @@ export type WebTopReaderOutcome = Readonly<{
   outcome: "READ" | "FAILED" | "NOT_ASKED";
   failure: WebTopReaderFailure | null;
 }>;
-/** One reading row for identity.web_reading (readers 2 and 3, the pages they were sent). */
+/**
+ * One reading row for identity.web_reading (readers 2 and 3, the pages they were sent). `examples` is no part of the row: the complete
+ * examples of what the person asked for, as the READER copied them from the page, not yet looked for on it (`findExample`). Only the
+ * wording of Task 27 (web.read-top.result.v2) asks for them; under any other, none.
+ */
 export type WebTopReading = Readonly<{
-  pageId: string; reader: WebTopReader; maker: string; outcome: "READ" | "FAILED"; grade: WebGrade | null;
+  pageId: string; reader: WebTopReader; maker: string; outcome: "READ" | "FAILED"; grade: WebGrade | null; examples: readonly string[];
 }>;
 /** A page's grades by reader, who read it, whether fewer than 3 AIs did, and the spread (max - min, null under 2 grades). */
 export type WebTopPageSpread = Readonly<{
@@ -180,8 +185,11 @@ export function webTopReaderSeats(input: Readonly<{
 
 /* ----------------------------------------------------------------- the material, the texts on the way to the vendor */
 
+/** A reply in the form its contract asked for: today's, or the one with each page's examples. */
+type TopReply = WebReadTopReply | WebReadTopExampleReply;
+
 /** One reader's call judged: its kept reply, or why it failed and whether another company may read in its place. */
-type Settled = Readonly<{ kind: "READ"; maker: string; reply: WebReadTopReply }>
+type Settled = Readonly<{ kind: "READ"; maker: string; reply: TopReply }>
   | Readonly<{ kind: "FAILED"; failure: WebTopReaderFailure; backup: boolean }>;
 
 /** The normalised finish reason of a reply cut off at its output room (`PROVIDER_FINISH_REASON_LENGTH`). */
@@ -210,13 +218,13 @@ export function webMaterialWithPageTexts(material: readonly FramedMaterialField[
  * The classifier the caller hands the gateway (the owner's recovery order: salvage in code first). A reply is refused
  * only when it is unusable: not JSON, not the answer form, or naming none of the pages sent. A missing, unknown or
  * repeated page entry is salvaged when the reply is read: unknown and repeated entries are dropped, a missing page counts
- * as not read by this reader.
+ * as not read by this reader. The answer form is the one of `contract`, the contract the call asked; by default today's.
  */
-export function classifyWebReadTopReply(content: string, reply: ModelReplyFacts | undefined, promptPageIds: readonly string[]):
-  ContentClassification {
+export function classifyWebReadTopReply(content: string, reply: ModelReplyFacts | undefined, promptPageIds: readonly string[],
+  contract: PromptContract = WEB_READ_TOP_V2_PROMPT_CONTRACT): ContentClassification {
   const decoded = decodeModelJson(content, reply);
   if (!decoded.ok) return { parseStatus: "PARSE_FAILED", parseError: "WEB_READ_TOP_REPLY_NOT_JSON" };
-  const parsed = webReadTopReplySchema.safeParse(decoded.value);
+  const parsed = webReadTopReplySchemaFor(contract).safeParse(decoded.value);
   if (!parsed.success) {
     return { parseStatus: "SCHEMA_FAILED", parseError: JSON.stringify(parsed.error.issues.map((issue) =>
       ({ code: issue.code, path: issue.path, message: issue.message }))) };
@@ -229,10 +237,10 @@ export function classifyWebReadTopReply(content: string, reply: ModelReplyFacts 
 }
 
 /** The accepted reply read again, as the classifier read it; null when it does not read (never expected after PARSED). */
-function readReply(content: string, reply: ModelReplyFacts | undefined): WebReadTopReply | null {
+function readReply(content: string, reply: ModelReplyFacts | undefined, contract: PromptContract): TopReply | null {
   const decoded = decodeModelJson(content, reply);
   if (!decoded.ok) return null;
-  const parsed = webReadTopReplySchema.safeParse(decoded.value);
+  const parsed = webReadTopReplySchemaFor(contract).safeParse(decoded.value);
   return parsed.success ? parsed.data : null;
 }
 
@@ -240,9 +248,9 @@ function readReply(content: string, reply: ModelReplyFacts | undefined): WebRead
  * Task 91j D: the whole page entries of a reply cut off at its output room, each in the answer form, read as a reply with
  * no leads; null when none is whole.
  */
-function readCutReply(content: string): WebReadTopReply | null {
-  const pages = cutReplyWholeEntries(content, "pages").flatMap((entry) => {
-    const parsed = webReadTopReplySchema.safeParse({ pages: [entry], worth_looking_into: [] });
+function readCutReply(content: string, contract: PromptContract): TopReply | null {
+  const pages = cutReplyWholeEntries(content, "pages").flatMap((entry): TopReply["pages"] => {
+    const parsed = webReadTopReplySchemaFor(contract).safeParse({ pages: [entry], worth_looking_into: [] });
     return parsed.success ? parsed.data.pages : [];
   });
   return pages.length === 0 ? null : Object.freeze({ pages, worth_looking_into: [] });
@@ -253,7 +261,7 @@ function readCutReply(content: string): WebReadTopReply | null {
 type ReaderRead = Readonly<{
   reader: WebTopReader; maker: string;
   /** By store page id: the first entry the reply gave for that page. */
-  pages: ReadonlyMap<string, Readonly<{ grade: WebGrade; extracts: readonly string[] }>>;
+  pages: ReadonlyMap<string, Readonly<{ grade: WebGrade; extracts: readonly string[]; examples: readonly string[] }>>;
   leads: readonly string[];
 }>;
 
@@ -282,13 +290,21 @@ export async function runWebTopReaders(input: Readonly<{
   /** Decision 12 (run-replay.ts): readers 2 and 3 of one path are one step, so they never read under two releases' wording. */
   openReplayStep?: (members: readonly Readonly<{ callSiteKey: string; providerRef: string }>[]) => void;
   /**
-   * Intent first, part 2: both readers' contract, a result debate's path step's web.read-top.result.v1 (wording G, v2's form). Absent:
-   * today's web.read-top.v2 (a first debate, a dig, "Add to researched", every other path debate).
+   * Intent first, part 2: both readers' contract, a result debate's path step's web.read-top.result.v1 (wording G, v2's form), or
+   * web.read-top.result.v2, which also asks for complete examples (Task 27). Absent: today's web.read-top.v2 (a first debate, a dig,
+   * "Add to researched", every other path debate).
    */
   contract?: PromptContract;
+  /** What the person asked for: given with the contract that copies examples, whose text names it, and with no other. */
+  wanted?: string;
 }>): Promise<WebTopReadersResult> {
   if (new Set(input.pages.map((page) => page.pageId)).size !== input.pages.length) {
     throw new TypedDomainError("WEB_TOP_READERS_PAGES_INVALID", "Each top page is given once");
+  }
+  const contract = input.contract ?? WEB_READ_TOP_V2_PROMPT_CONTRACT;
+  if (webReaderCopiesExamples(contract) ? (input.wanted ?? "").trim() === "" : input.wanted !== undefined) {
+    throw new TypedDomainError("WEB_TOP_READERS_PAGES_INVALID",
+      "A reader that copies complete examples is told what the person asked for, and no other reader is");
   }
   const seats = webTopReaderSeats(input);
   const topCount = sentCount(input.mode, input.pages.length);
@@ -302,11 +318,13 @@ export async function runWebTopReaders(input: Readonly<{
 
   if (topCount !== 0 && seats.length > 0) {
     const pageTexts = new Map(sent.map((page) => [webPageTextRef(page.pageId, page.textDigest), page.text]));
-    const material = webReadTopV2MaterialFields({
+    const boxes = {
       question: input.question, answer: input.answer, topCount: WEB_TOP_COUNT_BY_MODE[input.mode],
       pages: sent.map((page, index) => ({ pageId: promptIds[index]!, title: page.title, site: page.site, date: page.date,
         text: webPageTextRef(page.pageId, page.textDigest) }))
-    });
+    };
+    const material = input.wanted === undefined ? webReadTopV2MaterialFields(boxes)
+      : webReadTopExampleMaterialFields({ ...boxes, wanted: input.wanted });
     input.openReplayStep?.(seats.map(({ reader, seat }) => Object.freeze({
       callSiteKey: webReadTopCallSiteKey(input.pathIndex, reader), providerRef: seat.providerRef })));
     // Task 91j D: the last reply each reader's call saw cut off at its output room, as the gateway classified it.
@@ -315,10 +333,9 @@ export async function runWebTopReaders(input: Readonly<{
       cutReplies.delete(reader);
       return input.call({
         reader, seat, backup, callSiteKey: webReadTopCallSiteKey(input.pathIndex, reader, backup),
-        contract: input.contract ?? WEB_READ_TOP_V2_PROMPT_CONTRACT,
-        material, pageTexts, classifyContent: (content, reply) => {
+        contract, material, pageTexts, classifyContent: (content, reply) => {
           if (reply?.finishReason === CUT_OFF_FINISH_REASON) cutReplies.set(reader, content);
-          return classifyWebReadTopReply(content, reply, promptIds);
+          return classifyWebReadTopReply(content, reply, promptIds, contract);
         }
       });
     };
@@ -326,13 +343,13 @@ export async function runWebTopReaders(input: Readonly<{
     // two readings of a page ever share a maker (0132 refuses that: SAME_MAKER), a FAILED reading under its maker included.
     const settle = (reader: WebTopReader, got: WebTopReaderCallOutcome, others: readonly string[]): Settled => {
       const cutText = got.kind === "UNAVAILABLE" && got.cutOff !== undefined ? cutReplies.get(reader) : undefined;
-      const cut = cutText === undefined ? null : readCutReply(cutText);
+      const cut = cutText === undefined ? null : readCutReply(cutText, contract);
       if (got.kind === "UNAVAILABLE" && (cut === null || !cut.pages.some((entry) => promptIds.includes(entry.page_id)))) {
         return Object.freeze({ kind: "FAILED", failure: "UNAVAILABLE", backup: got.noBackup !== true });
       }
       const maker = got.kind === "ANSWERED" ? got.maker : got.cutOff!.maker;
       if ([...readerOneMakersOf(input), ...others].some((other) => sameMaker(other, maker))) return Object.freeze({ kind: "FAILED", failure: "SAME_MAKER", backup: false });
-      const reply = got.kind === "ANSWERED" ? readReply(got.content, got.reply) : cut;
+      const reply = got.kind === "ANSWERED" ? readReply(got.content, got.reply, contract) : cut;
       if (reply === null) return Object.freeze({ kind: "FAILED", failure: "UNREADABLE", backup: true });
       return Object.freeze({ kind: "READ", maker, reply });
     };
@@ -377,22 +394,24 @@ export async function runWebTopReaders(input: Readonly<{
       const { seat, settled } = final.get(reader)!;
       if (settled.kind === "FAILED") {
         outcomes.set(reader, Object.freeze({ reader, maker: seat.maker, providerRef: seat.providerRef, outcome: "FAILED", failure: settled.failure }));
-        for (const page of sent) readings.push(Object.freeze({ pageId: page.pageId, reader, maker: seat.maker, outcome: "FAILED", grade: null }));
+        for (const page of sent) readings.push(Object.freeze({ pageId: page.pageId, reader, maker: seat.maker, outcome: "FAILED", grade: null,
+          examples: Object.freeze([]) }));
         continue;
       }
       const { maker, reply } = settled;
-      const pages = new Map<string, Readonly<{ grade: WebGrade; extracts: readonly string[] }>>();
+      const pages = new Map<string, Readonly<{ grade: WebGrade; extracts: readonly string[]; examples: readonly string[] }>>();
       for (const entry of reply.pages) {
         const storeId = storeIdOf.get(entry.page_id);
         if (storeId === undefined || pages.has(storeId)) continue;
-        pages.set(storeId, Object.freeze({ grade: entry.grade as WebGrade, extracts: entry.extracts }));
+        pages.set(storeId, Object.freeze({ grade: entry.grade as WebGrade, extracts: entry.extracts,
+          examples: Object.freeze("examples" in entry ? [...entry.examples] : []) }));
       }
       reads.push(Object.freeze({ reader, maker, pages, leads: reply.worth_looking_into }));
       outcomes.set(reader, Object.freeze({ reader, maker, providerRef: seat.providerRef, outcome: "READ", failure: null }));
       for (const page of sent) {
         const read = pages.get(page.pageId);
         readings.push(Object.freeze({ pageId: page.pageId, reader, maker, outcome: read === undefined ? "FAILED" : "READ",
-          grade: read?.grade ?? null }));
+          grade: read?.grade ?? null, examples: read?.examples ?? Object.freeze([]) }));
       }
     }
   }

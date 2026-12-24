@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { seatBaseCallSiteKey } from "@debateai/serve";
 import { webReplyTextRef } from "@debateai/db";
 import {
   ANTHROPIC_MESSAGES_HTTP_ADAPTER_KIND,
@@ -21,6 +22,8 @@ import {
   copiedReplyOf,
   createReplayBook,
   notebookHashOf,
+  callCreditsOf,
+  panelPathCallSiteKey,
   recordedCallWordsOf,
   recordedWordsOf,
   recordedCalls,
@@ -593,6 +596,38 @@ describe("the words a debate's calls were asked in", () => {
     expect(recordedCallWordsOf("JUDGE:review:n1", promptOf("judge.review.answer.v1"))).toEqual({ contractId: "judge.review.answer.v1" });
     expect(recordedCallWordsOf("WEB:read1:0:0", promptOf("web.read-all.v1"))).toEqual({});
     for (const unread of [null, "not json", "[]"]) expect(recordedCallWordsOf("JUDGE", unread)).toEqual({ contractId: null });
+    // Task 28c: an arguing call that held its path's own examples says so, and never what they said.
+    const box = [{ name: "sources", content: "[]" }, { name: "sources_of_this_path", content: "Flour 500 g" }];
+    expect(recordedCallWordsOf("JUDGE", promptOf("judge.path-root.unknown.v2", box))).toEqual({ contractId: "judge.path-root.unknown.v2", ownExamples: true });
+    expect(recordedCallWordsOf("JUDGE", promptOf("judge.path-root.unknown.v2", box.slice(0, 1)))).toEqual({ contractId: "judge.path-root.unknown.v2" });
+    expect(recordedWordsOf(recordedCalls([attempt("JUDGE", "judge.path-root.unknown.v2", { ownExamples: true }), attempt("JUDGE:root:secondary", "judge.path-root.unknown.v2")]), () => null))
+      .toEqual([{ callSiteKey: "JUDGE", contractId: "judge.path-root.unknown.v2", wanted: null, ownExamples: true }, { callSiteKey: "JUDGE:root:secondary", contractId: "judge.path-root.unknown.v2", wanted: null }]);
     expect(notebookHashOf([])).toBeNull();
+  });
+});
+
+/** The end game, stage 2, Task 28c: a path's grouped scoring asked in parts. */
+describe("the charges of a path's scoring follow the group, however it was cut", () => {
+  const WHOLE = panelPathCallSiteKey("b1:r1", "preview:m");
+  const partNamed = (no: number): string => panelPathCallSiteKey("b1:r1", "preview:m", no);
+  const paid = (callSiteKey: string, no: number, over: Partial<RecordedAttempt> = {}): RecordedAttempt => ({ callSiteKey, actorRef: "preview:m", outcome: "OK", ledgerEntryRef: `l${String(no)}`, rawArtifactRef: `r${String(no)}`,
+    thinkingLevel: null, promptFingerprint: "fp", attemptId: `a${String(no)}`, charged: true, artifact: null, ...over });
+  const takenBy = (attempts: readonly RecordedAttempt[], ...asked: readonly string[]) => {
+    const book = createReplayBook({ calls: [], earlierNodes: [], credits: callCreditsOf(attempts) });
+    return asked.map((callSiteKey) => [...book.takeRedo!({ callSiteKey, providerRef: "preview:m" }, null) ?? []].sort());
+  };
+  it("a whole group keeps today's name, and every part has its own, the first too; none is a seat of another", () => {
+    expect([WHOLE, partNamed(1), partNamed(2)]).toEqual(["PANEL:path:b1:r1:preview:m", "PANEL:path:b1:r1:preview:m:part1", "PANEL:path:b1:r1:preview:m:part2"]);
+    for (const name of [WHOLE, partNamed(1), partNamed(2)]) expect(seatBaseCallSiteKey(name)).toBe(name);
+  });
+  it("one call on record and parts now: the first part bought takes the whole call over, once", () => {
+    expect(takenBy([paid(WHOLE, 1)], partNamed(1), partNamed(2))).toEqual([["a1"], []]);
+  });
+  it("parts on record and one call now: it takes every part over, not only the first", () => {
+    expect(takenBy([paid(partNamed(1), 1), paid(partNamed(2), 2), paid(partNamed(3), 3)], WHOLE)).toEqual([["a1", "a2", "a3"]]);
+  });
+  it("the same parts again: each takes its own, and leaves the others'; another path, round or AI is never touched", () => {
+    expect(takenBy([paid(partNamed(1), 1), paid(partNamed(2), 2)], partNamed(2))).toEqual([["a2"]]);
+    expect(takenBy([paid("PANEL:path:b2:r1:preview:m:part1", 1), paid("PANEL:path:b1:r2:preview:m:part1", 2), paid("PANEL:path:b1:r1:preview:n:part1", 3, { actorRef: "preview:n" })], WHOLE)).toEqual([[]]);
   });
 });

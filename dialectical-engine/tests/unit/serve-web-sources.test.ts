@@ -243,6 +243,24 @@ describe("W3-3 · each path's web status", () => {
     parses([], web);
   });
 
+  it("a page read for its complete example is no other page: it stands once, among the sources, as read (the end game, stage 2, Task 28)", () => {
+    const withExample = evidence({ extracts: [...evidence().extracts.slice(0, 1),
+      { pageId: "p2", pathRef: "pos-a", label: "S1-2", quote: { quote: "Făină 500 g, unt 180 g.", example: true } }] });
+    const served = serveWebEvidence({ evidence: withExample, plan: plan("PLANNED") })!;
+    expect(served.web.paths[0]!.other_pages.map((page) => page.page_ref)).toEqual(["p3"]);
+    // Read as reader 1's pages are: no reader is missing, and the mark itself is not served.
+    expect(served.sources.get("S1-2")).toEqual({ extract_id: "S1-2", quote: "Făină 500 g, unt 180 g.", title: "Chirii", site: "news.example.ro", published_on: null,
+      link: "https://news.example.ro/chirii", read_depth: "PREVIEW_ONLY", explanation: { text: "Chiriile din Cluj în 2026.", language: "ro" } });
+    // Without a pick at all, the same.
+    expect(serveWebEvidence({ evidence: { ...withExample, picks: [], extracts: withExample.extracts.slice(1) }, plan: plan("PLANNED") })!.web.paths[0]!
+      .other_pages.map((page) => page.page_ref)).toEqual(["p1", "p3"]);
+    // Only the sealed `true` is the mark.
+    for (const example of [false, "true", 1, null]) {
+      const unmarked = evidence({ extracts: [{ pageId: "p2", pathRef: "pos-a", label: "S1-2", quote: { quote: "Unt 180 g.", example } }] });
+      expect(serveWebEvidence({ evidence: unmarked, plan: null })!.web.paths[0]!.other_pages.map((page) => page.page_ref)).toEqual(["p2", "p3"]);
+    }
+  });
+
   it("SEARCHED without a stored plan, from the searches alone; an empty search still searched", () => {
     expect(serveWebEvidence({ evidence: evidence(), plan: null })!.web.paths[0]!.search).toEqual({ status: "SEARCHED" });
     const empty = evidence({ searches: [{ searchId: "s1", pathRef: "pos-a", outcome: "EMPTY" }], pages: [], readings: [],

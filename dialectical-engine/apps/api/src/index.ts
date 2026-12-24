@@ -416,7 +416,7 @@ import {
   askShapesForPanel, normaliseAskForDebateShape, roomDepthParams, startRunBuiltPaths, startStepWidthsFor, type AskStartShape
 } from "./debate-shape-ask.js";
 import {
-  digAskContractMember, sealStartPathsAtSetup, startAskContractMember, startOfAsk, type AskStart, type AskStartHandOver,
+  digAskContractMember, ownExamplesAskContractMember, sealStartPathsAtSetup, startAskContractMember, startOfAsk, type AskStart, type AskStartHandOver,
   // V4 start step, Task 36: POST /v1/asks at Start.
   freeNoticeMissing, signBriefCandidatePaths, startHandOverOf, startQuestionCheckText, startStepOnInView, startTextsOfBody, startWidthsOfView, wholeQuestionCheckText, type StartDig,
   type StartHandOverAtAsk
@@ -6561,8 +6561,12 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       const widest = Math.max(...stepWidths.options);
       const maxPaths = roomPlanKey === "free" ? Math.min(widest, START_STEP_LIMITS.freePathsMax) : widest;
       const web = webSitesForAsk({ searchGate, shape: null, shapeV2: { plan: roomPlanKey, paths: maxPaths },
-        depth: query.data.depth, parent: { mode: dig.mode } });
-      return { dig: Object.freeze({ ...dig, paths: Object.freeze({ maxPaths, web: web?.depth ?? null }) }) };
+        depth: query.data.depth, parent: { mode: dig.mode },
+        // Task 28b: priced with its own examples where its run will be marked so (`ownExamplesAskContractMember`): its debate has an end game, and
+        // this version writes them.
+        ...("rootResult" in dig && policyWritesEndGame(view.debateShapePolicy) ? { ownExamples: true as const } : {}) });
+      return { dig: Object.freeze({ ...dig, paths: Object.freeze({ maxPaths, web: web?.depth ?? null,
+        ...(web?.ownExamples === true ? { ownExamples: true as const } : {}) }) }) };
     })();
     const answer: AskRoomAnswer = options.askRoom === undefined || decided === null
       ? Object.freeze({ room: "FITS" as const, scope: null, resetsAt: null, waitingRunRef: null, planId: null })
@@ -9399,6 +9403,9 @@ export class PostgresAskApplication implements AskApplication {
         await this.#liveness.recordQuery(
           ask.question_line,ownership,new Date(ask.as_of)
         );
+        // Intent first, part 2: a dig's run says it is one, so its runner keeps today's wording (never a result debate's); and, stage 2,
+        // whether it works for its debate's answer.
+        const digMember = digAskContractMember(ask, { rootHasEndGame: admitted?.rootResult === true, onPage: admitted?.onPage === true, policy: shapePolicy });
         createdRunId=await this.#runs.startRun({
           questionLine: ask.question_line,
           argumentLanguageTag: argumentLanguage.tag,
@@ -9430,9 +9437,8 @@ export class PostgresAskApplication implements AskApplication {
             ...questionLanguageAskContractMember(storedLanguageLock),
             // V4 start step, Task 35: the carry-on box, on receipt v2 only, when asked (never on a dig).
             ...startAskContractMember(start, envelopeBasis),
-            // Intent first, part 2: a dig's run says it is one, so its runner keeps today's wording (never a result debate's); and, stage 2,
-            // whether it works for its debate's answer.
-            ...digAskContractMember(ask, { rootHasEndGame: admitted?.rootResult === true, onPage: admitted?.onPage === true, policy: shapePolicy })
+            ...digMember,
+            ...ownExamplesAskContractMember(envelopeBasis, "dig_end_game" in digMember)
           },
           batteryRows: createInitialBatteryRows({ settlementWatchHandle: settings.settlementWatchHandle })
         },lease.client);
@@ -9723,6 +9729,9 @@ export class PostgresAskApplication implements AskApplication {
           const storedLanguageLock = (evaluated.envelopeBasis.shape ?? null) === null ? null : questionLanguageLock;
           const argumentLanguage = runLanguageOf(storedLanguageLock, ask.question_line);
           await this.#liveness.recordQuery(ask.question_line, ownership, new Date(ask.as_of));
+          // Intent first, part 2: a dig's run says it is one, so its runner keeps today's wording (never a result debate's); and, stage 2,
+          // whether it works for its debate's answer.
+          const digMember = digAskContractMember(runAsk, { rootHasEndGame: rootResult === true, onPage: onPage === true, policy: settings.debateShapePolicy ?? null });
           const runId = await this.#runs.startRun({
             questionLine: runAsk.question_line,
             argumentLanguageTag: argumentLanguage.tag,
@@ -9755,9 +9764,8 @@ export class PostgresAskApplication implements AskApplication {
               ...questionLanguageAskContractMember(storedLanguageLock),
               // V4 start step, Task 35: the carry-on box, on receipt v2 only, when asked (never on a dig).
               ...startAskContractMember(start, evaluated.envelopeBasis),
-              // Intent first, part 2: a dig's run says it is one, so its runner keeps today's wording (never a result debate's); and, stage 2,
-              // whether it works for its debate's answer.
-              ...digAskContractMember(runAsk, { rootHasEndGame: rootResult === true, onPage: onPage === true, policy: settings.debateShapePolicy ?? null })
+              ...digMember,
+              ...ownExamplesAskContractMember(evaluated.envelopeBasis, "dig_end_game" in digMember)
             },
             batteryRows: createInitialBatteryRows({ settlementWatchHandle: settings.settlementWatchHandle })
           }, lease.client);

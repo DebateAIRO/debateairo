@@ -409,6 +409,32 @@ describe("the figure of a debate with an end game", () => {
   });
 });
 
+/** The end game, stage 2, Task 28b, fix round 1: what reading a path's own examples costs, which no planned call and no older run knows. */
+describe("the figure of a debate whose paths read their own examples", () => {
+  const plan = plannedCallsOfPathDebate(debate(3));
+  const base = { plan, table: TABLE, maximumMicros: MAX, fallbackTypicalMicros: 1_100 } as const;
+  const five = [11_000, 22_000, 33_000, 44_000, 55_000];
+
+  it("FIRST, from the plan or from the start constants: added to the high member alone, in full, on top of its band", () => {
+    for (const ask of [{ ...base, samples: [] }, { ...base, samples: five.slice(1) }, { ...base, samples: [], plan: null }]) {
+      const without = expectedFigureOf(ask);
+      expect(without.basis).toBe("FIRST");
+      expect(expectedFigureOf({ ...ask, ownExamplesMicros: 54_603 })).toEqual({ ...without, highMicros: without.highMicros + 54_603 });
+      expect(expectedFigureOf({ ...ask, ownExamplesMicros: 0 })).toEqual(without);
+    }
+  });
+
+  it("MEASURED: never added, for the finished debates carry what such debates read", () => {
+    const measured = { ...base, samples: five };
+    expect(expectedFigureOf({ ...measured, ownExamplesMicros: 54_603 })).toEqual(expectedFigureOf(measured));
+  });
+
+  it("never past the most one run may spend, and only a whole number of micro-units", () => {
+    expect(expectedFigureOf({ ...base, samples: [], maximumMicros: 60_000, ownExamplesMicros: 10_000_000 }).highMicros).toBe(60_000);
+    for (const ownExamplesMicros of [-1, 0.5, Number.NaN]) expect(() => expectedFigureOf({ ...base, samples: [], ownExamplesMicros })).toThrow();
+  });
+});
+
 describe("the estimator's reads end within their time, the wait for a connection included", () => {
   afterEach(() => {
     vi.useRealTimers();

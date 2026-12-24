@@ -1,13 +1,13 @@
 import { PLAN_TIER_ROSTERS } from "@debateai/contract";
 import {
-  plannedCallsOfPathDebate, type ExpectedCostEstimator, type ExpectedFigure, type ExpectedReadyEstimator, type ExpectedRunKind,
+  ownExamplesMicrosOf, plannedCallsOfPathDebate, type CostEstimator, type ExpectedCostEstimator, type ExpectedFigure, type ExpectedReadyEstimator, type ExpectedRunKind,
   type PlannedCall, type PlannedDebate, type ReadyMinutesFigure
 } from "@debateai/budget";
 import {
   PREVIEW_V2_FINAL_SEATS, previewModelRow, previewModelRowForRef, previewPlanTierRosters, type PreviewProviderTestConfig
 } from "@debateai/providers";
 import {
-  engineSettingsOf, pathRunInvestigations, policyWritesEndGame, resolveDebateShapeV2, webSitesOf, type DebateShapePolicy, type EngineVersionPolicy
+  engineSettingsOf, pathRunInvestigations, policyWritesEndGame, resolveDebateShapeV2, webSitesOf, type DebateShapePolicy, type EngineVersionPolicy, type WebSites
 } from "@debateai/register";
 import type { ExpectedQuestion, ExpectedRoomEstimator } from "./ask-room.js";
 
@@ -30,6 +30,8 @@ export function expectedRoomEstimatorOf(input: Readonly<{
   enginePolicy: EngineVersionPolicy;
   /** The version's composed preview configuration (its rosters); undefined off the preview: the code's plan rosters. */
   previewConfig: PreviewProviderTestConfig | undefined;
+  /** The version's web prices (`pathsWebPartMicros`), for what reading a path's own examples costs; absent: never counted. */
+  webPart?: Pick<CostEstimator, "pathsWebPartMicros"> | null;
 }>): ExpectedRoomEstimator {
   const rosters = previewPlanTierRosters(input.previewConfig, PLAN_TIER_ROSTERS);
   return Object.freeze({
@@ -37,7 +39,9 @@ export function expectedRoomEstimatorOf(input: Readonly<{
       const plan = expectedPlanOf({ question, shapePolicy: input.shapePolicy, enginePolicy: input.enginePolicy,
         panelModels: rosters[question.settingsClass.planTier] });
       if (plan === null) return null;
-      return input.estimator.expectedCost({ kind: expectedKindOf(question), plan });
+      const ownExamplesMicros = expectedWebSitesOf(question, input.shapePolicy)?.ownExamples !== true ? 0
+        : ownExamplesMicrosOf(input.webPart, { depth: question.web!, paths: question.paths, origin: question.origin });
+      return input.estimator.expectedCost({ kind: expectedKindOf(question), plan, ...(ownExamplesMicros === 0 ? {} : { ownExamplesMicros }) });
     },
     ...(input.ready === undefined || input.ready === null ? {} : {
       ready: (question: ExpectedQuestion): Promise<ReadyMinutesFigure | null> => input.ready!.readyMinutes(expectedKindOf(question))
@@ -80,9 +84,20 @@ function endGameOf(resolved: number, panelModels: readonly string[], oneCompany:
 }
 
 /**
+ * The question's web part on this version, or null without one: the receipt's own counts (`webSitesOf`, a pack per path, from a start or a dig).
+ * The end game, stage 2, Task 28b: on a version that writes end games, a debate that asks for a thing and a dig of one that has its answer
+ * read their paths' own examples, by the same two facts as the run's mark (start-paths-at-ask.ts `ownExamplesAskContractMember`).
+ */
+export function expectedWebSitesOf(question: ExpectedQuestion, shapePolicy: DebateShapePolicy | null): WebSites | null {
+  if (question.web === null) return null;
+  const own = policyWritesEndGame(shapePolicy) && (question.origin === "START" ? question.result === true : question.rootResult === true);
+  return webSitesOf({ kind: "PATHS", depth: question.web, paths: question.paths, origin: question.origin, ...(own ? { ownExamples: true as const } : {}) });
+}
+
+/**
  * The question's planned calls on this version, or null where it is not a path debate (no shape row, one maker on the plan's panel
  * for a question that asks for no thing, or sizes the row refuses for it). Its sizes are admission's (`resolveDebateShapeV2` for the
- * panel's makers), its web part the receipt's (`webSitesOf`, a pack per path, from a start or a dig), engine 2's judges and look-ups the
+ * panel's makers), its web part the receipt's (`expectedWebSitesOf`), engine 2's judges and look-ups the
  * row's for those makers. The end game (stage 1): a start that asks for a thing (`question.result`) plans the calls that give it, its
  * attackers among them (`endGameOf`); a dig of a debate that has one (`question.rootResult`) plans the calls that write it
  * again.
@@ -107,7 +122,7 @@ export function expectedPlanOf(input: Readonly<{
     return null;
   }
   const engine = engineSettingsOf(input.enginePolicy, { makers, mapOpening: false });
-  const web = question.web === null ? null : webSitesOf({ kind: "PATHS", depth: question.web, paths: question.paths, origin: question.origin });
+  const web = expectedWebSitesOf(question, input.shapePolicy);
   return plannedCallsOfPathDebate({
     shape, depth: settings.depth, panelModels: input.panelModels,
     comparingJudges: engine.sites.comparingJudges,

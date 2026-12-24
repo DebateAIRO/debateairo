@@ -34,6 +34,10 @@ import { WEB_SEARCH_REQUEST_MICROS } from "./web-charge.js";
  *  - pickInputTokensPerPage: a page's title, site, grade and one line as the pick reads them.
  *  - plannerInputTokensPerPack: a path, its points for and against and what they rest on (design §2: about 6,000).
  *  - packReadTokensPerPack: a path's pack read across its arguing calls (design §4.2: about 40,000 tokens).
+ *  - ownExampleReadTokensPerPath (the end game, stage 2, Task 28b): one path's own complete examples read across its arguing calls: at most 17
+ *    of them on a Thorough debate, 16,000 bytes each time (apps/runner web-packs.ts `OWN_EXAMPLES_MAX_BYTES`) at 3 bytes a token, rounded up. A
+ *    Quick look argues about 5 calls a path and is counted the same: the web part does not know how many rounds are argued, and this is the
+ *    careful side.
  *  - digPlannerInputTokens: one chosen path's planner on a dig: what is chosen and what the whole debate already investigated
  *    (apps/runner investigation-digest.ts cuts it at 32,000 bytes, 2 bytes a token).
  *  - digSuggest*: the suggestions on a dig's own paths (W4-3): one small call per path, at the most paths a map has, and one for the
@@ -48,6 +52,7 @@ export const WEB_CALL_ALLOWANCES = Object.freeze({
   plannerInputTokensPerPack: 6_000,
   plannerOutputTokens: 8_192,
   packReadTokensPerPack: 40_000,
+  ownExampleReadTokensPerPath: 91_000,
   digPlannerInputTokens: 18_000,
   digSuggestPaths: 6,
   digSuggestInputTokens: 22_000,
@@ -115,10 +120,12 @@ export function webCallTokens(sites: WebSites): Readonly<{
     // A dig's legs read all its picks' packs together, at most three packs' worth (apps/runner web-packs.ts `WEB_DIG_SOURCES_BYTES`).
     // V4 start step, Task 37: on a path debate every path's arguing reads every chosen path's pack (owner 31 Oct), so each of its
     // packs is read `packReadsPerCall` (= packs) times; `webSitesOf` always sets it on PATHS.
+    // Task 28b: a path's own examples are read by that path's arguing alone, once for each path. This line is multiplied by packs x packs, so
+    // each path's reading is spread over the packs. No call is added: they are read inside calls the debate already counts.
     pack: Object.freeze({
       calls: sites.kind === "PATHS" ? sites.packs * (sites.packReadsPerCall ?? sites.packs)
         : sites.kind === "DIG" ? Math.min(sites.packs, 3) : sites.packs,
-      inputTokens: a.packReadTokensPerPack, outputTokens: 0
+      inputTokens: a.packReadTokensPerPack + (sites.ownExamples === true ? Math.ceil(a.ownExampleReadTokensPerPath / sites.packs) : 0), outputTokens: 0
     })
   });
 }

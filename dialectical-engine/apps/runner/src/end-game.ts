@@ -27,7 +27,7 @@ import { PATHS_MAIN_ANSWER_SUBJECT, pathsDossierInput, refToNodeOf, type PathsDo
 import { passageRecordedPacket } from "./passage-record.js";
 import { END_GAME_CONTRACT, notebookHashOf, type EndGameNow, type ReplayBook } from "./run-replay.js";
 import { fitDossierToTokenLine } from "./token-line.js";
-import { webDigPackBytes, webPackShown, type DebateWebPacks, type WebPack, type WebPackPage } from "./web-packs.js";
+import { insideExamples, webPacksShown, type DebateWebPacks, type WebPack, type WebPackPage } from "./web-packs.js";
 
 /**
  * THE RUN WRITES ONE ANSWER (design 2026-12-22, stage 1). When the person asked to be given a thing (a recipe, a plan, a letter), the main
@@ -241,15 +241,19 @@ function pagesOf(input: Readonly<{ paths: readonly Readonly<{ pathId: string }>[
   const refOfPage = new Map<string, string>();
   const sources = new Map<string, AnswerSourceRef>();
   const textsOf = new Map<string, readonly string[]>();
-  const entries = kept.map(({ ref: pathRef, pathId, pack }) => {
-    const shown = webPackShown(pack, webDigPackBytes(kept.length));
+  // A pack that shows nothing takes no share; its page stands here only when an example of it is handed on whole.
+  const shownOf = new Map(webPacksShown(kept).map(({ read, shown }) => [read.pathId, shown] as const));
+  const entries = kept.flatMap(({ ref: pathRef, pathId, pack }) => {
+    const shown = shownOf.get(pathId) ?? { pages: [], extracts: [] };
     const shownPages = new Set(shown.pages.map((page) => page.page));
     const shownExtracts = new Set(shown.extracts.map((extract) => extract.id));
     const examples = input.examples.filter((example) => example.pathId === pathId);
     const pages = pack.pages.flatMap((page) => {
       const whole = examples.filter((example) => example.pageId === page.pageId);
       if (!shownPages.has(page.rank) && whole.length === 0) return [];
-      const extracts = pack.extracts.filter((extract) => extract.pageId === page.pageId).filter((extract) => {
+      // A quote inside an example that is handed on whole is read there, also when the pack's size left that example out.
+      const inside = insideExamples(pack.extracts.filter((extract) => extract.example === true && whole.some(({ quote }) => quote === extract.quote)));
+      const extracts = pack.extracts.filter((extract) => extract.pageId === page.pageId && (extract.example === true || !inside(extract))).filter((extract) => {
         const example = whole.find(({ quote }) => quote === extract.quote);
         return example === undefined ? input.texts === "ALL" && shownExtracts.has(extract.label) : input.texts !== "CITED_EXAMPLES" || example.cited;
       }).map((extract) => extract.quote);
@@ -259,9 +263,9 @@ function pagesOf(input: Readonly<{ paths: readonly Readonly<{ pathId: string }>[
       textsOf.set(ref, [...new Set([...textsOf.get(ref) ?? said(page.title), ...extracts])]);
       return [{ ref, title: page.title, site: page.site, date: page.date, ...(extracts.length === 0 ? {} : { extracts }) }];
     });
-    return { path: pathRef, pages };
+    return pages.length === 0 && !shownOf.has(pathId) ? [] : [{ path: pathRef, pages }];
   });
-  return Object.freeze({ json: JSON.stringify(entries), sources, textsOf });
+  return entries.length === 0 ? null : Object.freeze({ json: JSON.stringify(entries), sources, textsOf });
 }
 
 /** A field's bytes in the packet, with room for its frame. */

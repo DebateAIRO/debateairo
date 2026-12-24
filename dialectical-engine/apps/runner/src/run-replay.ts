@@ -30,6 +30,7 @@ import {
 import { TypedDomainError, backupCheckerCallSiteKey, teamAlarm } from "@debateai/kernel";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import { CALL_CONCURRENCY_LIMITS } from "@debateai/register";
+import { OWN_EXAMPLES_FIELD } from "@debateai/judgement";
 import { seatBaseCallSiteKey } from "@debateai/serve";
 import { answerUpdateCallSiteKey } from "@debateai/story";
 import { passageRecordedPacket } from "./passage-record.js";
@@ -66,6 +67,8 @@ export interface RecordedAttempt {
    * answer's at the same key, and the words a round was asked in. Null when the prompt was not kept or cannot be read.
    */
   readonly contractId?: string | null;
+  /** An arguing call whose recorded prompt holds its path's own examples (stage 2, Task 28c); absent on every other. */
+  readonly ownExamples?: true;
   /**
    * An `end-game.` call only: the notebook its recorded prompt holds, as its SHA-256 (`notebookHashOf`). Null when it cannot be read: then it
    * counts as another notebook than any.
@@ -112,7 +115,9 @@ const JUDGING_CALL_KEYS = /^(?:JUDGE:review:|PANEL:)/u;
 export const END_GAME_CONTRACT = /^end-game\./u;
 
 /** One answered call that argued, judged or looked for gaps: its place, the instruction it was sent, and what stood in its box `wanted`. */
-export type RecordedWords = Readonly<{ callSiteKey: string; contractId: string; wanted: string | null }>;
+export type RecordedWords = Readonly<{ callSiteKey: string; contractId: string; wanted: string | null;
+  /** The call's recorded prompt holds its path's own examples (`OWN_EXAMPLES_FIELD`); absent: it does not. */
+  ownExamples?: true }>;
 
 /**
  * The words a debate's rounds were asked in, from its answered calls, in ledger order. A call whose instruction cannot be read tells nothing
@@ -125,7 +130,8 @@ export function recordedWordsOf(calls: readonly RecordedCall[], wantedOf: (attem
     if (asked === undefined || !ARGUING_CALL_KEYS.test(call.callSiteKey) || typeof asked.contractId !== "string") return [];
     const first = !read && JUDGING_CALL_KEYS.test(call.callSiteKey);
     read ||= first;
-    return [Object.freeze({ callSiteKey: call.callSiteKey, contractId: asked.contractId, wanted: first ? wantedOf(asked) : null })];
+    return [Object.freeze({ callSiteKey: call.callSiteKey, contractId: asked.contractId, wanted: first ? wantedOf(asked) : null,
+      ...(asked.ownExamples === true ? { ownExamples: true as const } : {}) })];
   }));
 }
 
@@ -465,6 +471,19 @@ export interface ReplayBook {
 }
 
 /**
+ * A path's grouped scoring call by its name (stage 2, Task 28c): asked whole, today's name; a part of a group too much for one call, that name
+ * and the part's number, the first one too, so that no part reads the scores another call gave.
+ */
+export function panelPathCallSiteKey(pathRef: string, providerRef: string, part?: number): string {
+  return `PANEL:path:${pathRef}:${providerRef}${part === undefined ? "" : `:part${String(part)}`}`;
+}
+
+/** The whole group's name for a part's; null for every other call. */
+function panelGroupOfPart(callSiteKey: string): string | null {
+  return /^(PANEL:path:.+):part\d+$/u.exec(callSiteKey)?.[1] ?? null;
+}
+
+/**
  * The family a call belongs to for reading a path again: reader 1's batches of one path (`WEB:read1:<path>:<batch>`) are one family,
  * `WEB:read1:<path>`, since how many batches a reading takes follows from its pages; every other call is its own (its seat base).
  */
@@ -655,6 +674,12 @@ export function createReplayBook(input: Readonly<{
         if (index < 0) index = credits.findIndex(atSite);
       }
       const taken = index < 0 ? [] : [...credits.splice(index, 1)[0]!.attemptIds];
+      // Task 28c: a group cut into other parts now than on record: a part takes over the whole call's charge, and the whole call every part's.
+      const group = panelGroupOfPart(request.callSiteKey);
+      for (let at = credits.length - 1; at >= 0; at -= 1) {
+        const name = credits[at]!.callSiteKey;
+        if (group === null ? panelGroupOfPart(name) === request.callSiteKey : name === group) taken.unshift(...credits.splice(at, 1)[0]!.attemptIds);
+      }
       // Independent review (wave 16): the call is answered now, so what earlier copies were charged at it and never got answered is the
       // site's too when another member or the seat's runner-up answers it (a member out on the stopped copies, out again now): the same call
       // at any seat (`seatBaseCallSiteKey`), by any member. An earlier copy's ANSWERED call of another member is never taken here.
@@ -1082,11 +1107,12 @@ export function notebookHashOf(messages: PromptPacket["messages"]): string | nul
 }
 
 /** What a recorded call tells beside its reply: its instruction, and an end game's call's notebook. Nothing for a call at any other name. */
-export function recordedCallWordsOf(callSiteKey: string, promptText: string | null): Pick<RecordedAttempt, "contractId" | "notebookHash"> {
+export function recordedCallWordsOf(callSiteKey: string, promptText: string | null): Pick<RecordedAttempt, "contractId" | "notebookHash" | "ownExamples"> {
   if (!ANSWER_CALL_KEYS.test(callSiteKey) && !ARGUING_CALL_KEYS.test(callSiteKey)) return {};
   const messages = recordedMessagesOf(promptText);
   const contractId = messages === null ? null : contractIdIn(messages);
-  return { contractId, ...(messages !== null && contractId !== null && END_GAME_CONTRACT.test(contractId) ? { notebookHash: notebookHashOf(messages) } : {}) };
+  return { contractId, ...(messages !== null && contractId !== null && END_GAME_CONTRACT.test(contractId) ? { notebookHash: notebookHashOf(messages) } : {}),
+    ...(messages !== null && ARGUING_CALL_KEYS.test(callSiteKey) && boxIn(messages, OWN_EXAMPLES_FIELD) !== null ? { ownExamples: true as const } : {}) };
 }
 
 /**

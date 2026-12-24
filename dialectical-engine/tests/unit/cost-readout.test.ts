@@ -129,6 +129,10 @@ describe("the cost read-out names a step from what the ledger records about a ca
     expect(callSiteFamily(key)).toBe(family);
   });
 
+  it("a part of a path's grouped scoring is the panel's, like the whole group (stage 2, Task 28c)", () => {
+    for (const key of ["PANEL:path:b1:r1:preview:m", "PANEL:path:b1:r1:preview:m:part1"]) expect(callSiteFamily(key), key).toBe("PANEL");
+  });
+
   // The end game, stage 1: an attacker's call is one step, whichever its seat and turn. Its words and short name wait for the owner's
   // approval (no debate makes the call before the runner's step does), so the case below does not name it yet.
   it.each(["ENDGAME:ATTACK:1", "ENDGAME:ATTACK:9"])("reads the family of '%s' as ENDGAME:ATTACK", (key) => {

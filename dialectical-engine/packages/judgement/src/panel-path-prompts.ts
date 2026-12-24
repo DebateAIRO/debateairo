@@ -87,8 +87,11 @@ export const PANEL_PATH_SEALED_CONTRACTS: readonly PromptContract[] = Object.fre
 export const PANEL_PATH_MATERIAL_FIELDS = Object.freeze(["question_line", "nodes"] as const);
 export const PANEL_PATH_LENGTH_MATERIAL_FIELDS = Object.freeze(["question_line", "nodes", "length"] as const);
 
-/** The most arguments one grouped call scores; a larger group is split by the caller (a path holds far fewer). */
-export const PANEL_PATH_LIMITS = Object.freeze({ nodesPerCall: 12 } as const);
+/**
+ * The most one grouped call scores: how many arguments, and how many bytes their `nodes` text takes as it is sent (`panelPathNodesBytes`), well
+ * under the 256 KB a request may hold. A larger group is split by the caller.
+ */
+export const PANEL_PATH_LIMITS = Object.freeze({ nodesPerCall: 12, nodesBytesPerCall: 160_000 } as const);
 
 /** One argument a grouped call scores: the caller's own key (never sent), its statement and, with sources, its cited passage. */
 export type PanelPathNode = Readonly<{ key: string; statement: string; citedExtract?: string }>;
@@ -139,6 +142,11 @@ export function panelPathNodesText(nodes: readonly PanelPathNode[], order: reado
   }));
 }
 
+/** The bytes these nodes take in a request: their `nodes` text is quoted once more there, so a passage of many line breaks grows. */
+export function panelPathNodesBytes(nodes: readonly PanelPathNode[]): number {
+  return Buffer.byteLength(JSON.stringify(panelPathNodesText(nodes, nodes.map((node) => node.key))), "utf8");
+}
+
 /** What the gateway accepts as the reply's shape: one object holding an `assessments` list. Each entry is read on its own. */
 export const panelPathReplyShapeSchema = z.object({ assessments: z.array(z.unknown()) }).strict();
 
@@ -170,26 +178,34 @@ export function readPanelPathReply<T>(entries: readonly unknown[], order: readon
 }
 
 /**
- * The grouped call with today's call as the fallback, for one scoring model and one path: the group asked once (split at
- * PANEL_PATH_LIMITS.nodesPerCall), then today's single call for every argument the group did not score usably, each on its own. A group
+ * The grouped call with today's call as the fallback, for one scoring model and one path: the group asked once (split into parts at
+ * PANEL_PATH_LIMITS, the arguments in their order, one alone always asked; `bytesOf` counts what some of them take, and without it only their
+ * number splits), each part told its number from 1 when there is more than one, then today's single call for every argument the group did not score usably, each on its own. A group
  * call that fails altogether sends every one of its arguments to the single call; a run-level spend stop is the run's, never
  * a failed call, and leaves as it came. The comparison tool asks the single call here; the runner leaves it to each argument's
  * own panel (apps/runner/src/panel-path-batch.ts).
  */
 export async function panelPathWithFallback<T>(input: Readonly<{
   keys: readonly string[];
-  askGroup: (keys: readonly string[]) => Promise<Readonly<{ assessed: ReadonlyMap<string, T>; missing: readonly string[] }>>;
+  bytesOf?: (keys: readonly string[]) => number;
+  askGroup: (keys: readonly string[], part?: number) => Promise<Readonly<{ assessed: ReadonlyMap<string, T>; missing: readonly string[] }>>;
   askOne: (key: string) => Promise<T>;
 }>): Promise<Readonly<{ assessed: ReadonlyMap<string, Readonly<{ value: T; via: "PATH" | "SINGLE" }>>; groupCalls: number; singleCalls: number;
   failed: readonly string[] }>> {
   const assessed = new Map<string, Readonly<{ value: T; via: "PATH" | "SINGLE" }>>();
   const toSingle: string[] = [];
   let groupCalls = 0;
-  for (let start = 0; start < input.keys.length; start += PANEL_PATH_LIMITS.nodesPerCall) {
-    const chunk = input.keys.slice(start, start + PANEL_PATH_LIMITS.nodesPerCall);
+  const parts: string[][] = [];
+  for (const key of input.keys) {
+    const part = parts.at(-1);
+    if (part !== undefined && part.length < PANEL_PATH_LIMITS.nodesPerCall
+      && (input.bytesOf === undefined || input.bytesOf([...part, key]) <= PANEL_PATH_LIMITS.nodesBytesPerCall)) part.push(key);
+    else parts.push([key]);
+  }
+  for (const [at, chunk] of parts.entries()) {
     groupCalls += 1;
     try {
-      const answered = await input.askGroup(chunk);
+      const answered = await (parts.length > 1 ? input.askGroup(chunk, at + 1) : input.askGroup(chunk));
       for (const [key, value] of answered.assessed) if (chunk.includes(key)) assessed.set(key, Object.freeze({ value, via: "PATH" as const }));
       toSingle.push(...chunk.filter((key) => !assessed.has(key)));
     } catch (error) {

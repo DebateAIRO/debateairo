@@ -87,18 +87,19 @@ export function plannedSearchFor(request: GateRequest, chat: string): GateOverri
     searches: [{ side: "for", local: false, query: `ferry pier queues path ${tag}` }, { side: "against", local: false, query: `ferry riders fall path ${tag}` }] }) };
 }
 
-/** Every page read, its first sentence one extract (web.read-all, and the thorough pass's read-top). */
+/** Every page read, its first sentence one extract (web.read-all, and the thorough pass's read-top); no complete example, where its form asks for them. */
 export function readEveryPage(request: GateRequest, chat: string): GateOverride | null {
   if (request.kind !== "WEB_READ_ALL" && request.kind !== "WEB_READ_TOP") return null;
   const frame = readFramedMaterial(wirePacket(chat));
   const pages = JSON.parse(frame.fields.find((field) => field.name === "pages")?.content ?? "[]") as { page_id: string; text?: string }[];
   const opening = (text: string | undefined): string[] => text === undefined ? [] : [text.slice(0, text.indexOf(".") + 1)];
+  const examples = /^web\.read-(?:all|top)\.result\.v2$/u.test(frame.contractId) ? { examples: [] } : {};
   if (request.kind === "WEB_READ_TOP") {
-    return { content: JSON.stringify({ pages: pages.map((page) => ({ page_id: page.page_id, grade: 3, extracts: opening(page.text) })),
+    return { content: JSON.stringify({ pages: pages.map((page) => ({ page_id: page.page_id, grade: 3, extracts: opening(page.text), ...examples })),
       worth_looking_into: [] }) };
   }
   return { content: JSON.stringify({ pages: pages.map((page) => ({ page_id: page.page_id, grade: 3, adds: "It adds a figure.",
-    ...(frame.contractId === "web.read-all.v1" ? {} : { note: "The page reports one figure." }), extracts: opening(page.text) })) }) };
+    ...(frame.contractId === "web.read-all.v1" ? {} : { note: "The page reports one figure." }), extracts: opening(page.text), ...examples })) }) };
 }
 
 export type PathsDebateOptions = Readonly<{
@@ -130,7 +131,9 @@ export type PathsDebateOptions = Readonly<{
   /** The run's step-2 lines (0144), written for its owner before the run. */
   purposeLines?: PurposeLines;
   /** The web step: on (the run's plan read as `webPlan`) or absent (no web settings on the runner). */
-  web?: Readonly<{ webPlan: "PLUS" | "FREE"; planSearch?: boolean }>;
+  web?: Readonly<{ webPlan: "PLUS" | "FREE"; planSearch?: boolean;
+    /** What a page says after its own two lines (a long recipe); absent, nothing. */
+    added?: (query: string, rank: number) => string }>;
   /** Asked before the script for every gate request; null lets the script answer. */
   before?: (request: GateRequest, chat: string) => GateOverride | null;
   /** The runner's progress store (default 0161's on the runner's pool). */
@@ -234,8 +237,8 @@ export async function admittedPathsRun(harness: PathsHarness, pool: Pool, option
 }
 
 /** The web step's settings: the given plan read for every run, the scripted Perplexity behind the real adapter. */
-export function pathsWebSettings(webPlan: "PLUS" | "FREE"): Readonly<{ settings: WebStepRunnerSettings; queries: readonly string[] }> {
-  const search = perplexity();
+export function pathsWebSettings(webPlan: "PLUS" | "FREE", added?: (query: string, rank: number) => string): Readonly<{ settings: WebStepRunnerSettings; queries: readonly string[] }> {
+  const search = perplexity(undefined, added === undefined ? {} : { added });
   const money = searchMoney();
   return { queries: search.queries, settings: Object.freeze({ switchedOn: true, search: search.port, searchSubject: searchCallSubject(undefined),
     searchSeamOf: () => money.seam(), readRunPlan: async () => webPlan }) };
@@ -252,7 +255,7 @@ export async function composedPathsRunner(harness: PathsHarness, debate: Admitte
   const gates = await harness.startGates(options.probeScripts ?? {}, options.gateDebate ?? (options.pathRewrite === true ? { unbilled: [] } : undefined), (request, chat) => before?.(request, chat)
     ?? (planSearch ? plannedSearchFor(request, chat) ?? readEveryPage(request, chat) : null) ?? scripted(request, chat), undefined, undefined,
   options.enabledModels);
-  const web = options.web === undefined ? null : pathsWebSettings(options.web.webPlan);
+  const web = options.web === undefined ? null : pathsWebSettings(options.web.webPlan, options.web.added);
   const composed = await harness.previewRunner(gates, "resend", {
     ...(options.callConcurrency === null ? {} : { callConcurrency: options.callConcurrency ?? OWNER_CALL_CONCURRENCY }),
     ...(options.panelScoring === undefined ? {} : { panelScoring: options.panelScoring }),

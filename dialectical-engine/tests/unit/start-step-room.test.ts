@@ -9,11 +9,14 @@ import { describe, expect, it, vi } from "vitest";
 import type { Pool } from "pg";
 import { buildApi, type AdmissionView, type AskApplication } from "@debateai/api";
 import { AskRoomResponseSchema, type AskRequest } from "@debateai/contract";
-import { RecentChargesExpectedEstimator, type CallCharge, type ExpectedFigure, type PersonWindow, type RunSettingsClass } from "@debateai/budget";
+import {
+  RecentChargesExpectedEstimator, RecentRunsCostEstimator, estimateWebPartMicros, type CallCharge, type CostEstimator, type ExpectedFigure, type PersonWindow,
+  type ProviderTargetPrice, type RunSettingsClass, type WebRolePrices
+} from "@debateai/budget";
 import type { InternalGrant } from "@debateai/kernel";
 import { parsePreviewProviderTestConfig, type PreviewProviderTestConfig } from "@debateai/providers";
 import {
-  debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues, withEndGamePolicy, type DebateShapePolicy
+  debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues, webSitesOf, withEndGamePolicy, type DebateShapePolicy
 } from "@debateai/register";
 import {
   AskRoom, runSettingsClassOfAsk, wholeSharePercent, type AskRoomAnswer, type AskRoomReader, type ExpectedRoomEstimator, type RoomDecisionContext,
@@ -48,7 +51,7 @@ const ACCESS = Object.freeze({ ownerRef: OWNER, legacyAskerId: null });
 type Asked = { estimates: Array<number | null>; web: unknown[] };
 /** Made-up estimator: 10 000 per path of arguing (50 000 for a class with no paths), 5 000 per path of web. */
 function roomWith(input: Readonly<{ windows: readonly PersonWindow[]; asked?: Asked; grant?: boolean; noPathsWeb?: boolean;
-  expected?: ExpectedRoomEstimator; held?: number[] }>): AskRoom {
+  expected?: ExpectedRoomEstimator; held?: number[]; estimator?: CostEstimator }>): AskRoom {
   const asked = input.asked ?? { estimates: [], web: [] };
   return new AskRoom({
     lockPool: { connect: vi.fn(async () => ({ query: vi.fn(async () => ({ rows: [], rowCount: 0 })), release: vi.fn() })) } as unknown as Pool,
@@ -61,7 +64,7 @@ function roomWith(input: Readonly<{ windows: readonly PersonWindow[]; asked?: As
       waitingForLegacyAsker: async () => [], readWaiting: async () => null, isWaiting: async () => false,
       enterWait: async () => undefined, recordReason: async () => undefined, markStarted: async () => undefined
     },
-    estimator: {
+    estimator: input.estimator ?? {
       estimateMicros: async (settings) => {
         const paths = settings.shape?.paths ?? null;
         asked.estimates.push(paths);
@@ -132,6 +135,41 @@ describe("the room read's share for each number of paths", () => {
     expect(asked.web).toEqual([1, 2, 3].map((paths) => ({ depth: "THOROUGH", paths })));
     const plain = await roomWith({ windows: [PAID_DAY], noPathsWeb: true }).readRoom(PLUS_QUESTION);
     expect(plain.startShareByPaths).toEqual([1, 2, 3, 4, 5, 6, 7]);
+  });
+
+  // The end game, stage 2, Task 28b: before Start the room already knows that the person asks for a thing (`start.result`) and that the web is
+  // searched, so each width's web part counts the reading of a path's own examples too.
+  it("a start that asks for a thing and searches: each width's web part is asked with its own examples; Free, which never searches, asks none", async () => {
+    const asked: Asked = { estimates: [], web: [] };
+    await roomWith({ windows: [PAID_DAY], asked }).readRoom({ ...PLUS_QUESTION, start: { maxPaths: 3, web: "THOROUGH", result: true } });
+    expect(asked.web).toEqual([1, 2, 3].map((paths) => ({ depth: "THOROUGH", paths, ownExamples: true })));
+    const free: Asked = { estimates: [], web: [] };
+    const answer = await roomWith({ windows: [FREE_MONTH], asked: free }).readRoom({ ...FREE_QUESTION, start: { maxPaths: 3, web: null, result: true } });
+    expect(answer.startShareByPaths).toEqual([1, 2, 3]);
+    expect(free.web).toEqual([]);
+  });
+
+  it("with the site's own estimator, where no expected figure answers, that share is higher than today's on a paid plan; a judgement's and Free's are today's", async () => {
+    const price = (input: number, output: number): ProviderTargetPrice => Object.freeze({ inputMicrosPerMillionTokens: input, outputMicrosPerMillionTokens: output });
+    const roles: WebRolePrices = Object.freeze({ readerOne: price(100_000, 500_000), pick: price(100_000, 500_000), topReaders: price(200_000, 600_000),
+      planner: price(200_000, 600_000), pack: price(200_000, 600_000) });
+    const limit = 5_000_000;
+    const estimator = new RecentRunsCostEstimator({ source: { readRecentRunUsage: async () => [] }, prices: new Map([["provider:made-up", price(100_000, 400_000)]]),
+      maximumMicros: 100_000_000, start: { minSamples: 5, startMicrosByDepth: new Map([[1, 30_000]]) }, webPrices: roles, clock: () => NOW });
+    const shares = async (question: RoomQuestion, start: RoomQuestion["start"], window: PersonWindow) =>
+      (await roomWith({ windows: [{ ...window, limitMicros: limit }], estimator }).readRoom({ ...question, start: start! })).startShareByPaths!;
+    for (const web of ["QUICK", "THOROUGH"] as const) {
+      const today = [3, 5].map((paths) => wholeSharePercent(paths * 10_000
+        + estimateWebPartMicros(webSitesOf({ kind: "PATHS", depth: web, paths, origin: "START" }), roles).totalMicros, limit));
+      const judgement = await shares(PLUS_QUESTION, { maxPaths: 5, web }, PAID_DAY);
+      expect([judgement[2], judgement[4]], web).toEqual(today);
+      const thing = await shares(PLUS_QUESTION, { maxPaths: 5, web, result: true }, PAID_DAY);
+      expect(thing[2], web).toBeGreaterThan(today[0]!);
+      expect(thing[4], web).toBeGreaterThan(today[1]!);
+    }
+    const free = await shares(FREE_QUESTION, { maxPaths: 3, web: null }, FREE_MONTH);
+    expect(free).toEqual([1, 1, 1]);
+    expect(await shares(FREE_QUESTION, { maxPaths: 3, web: null, result: true }, FREE_MONTH)).toEqual(free);
   });
 
   it("none without a start: today's answer, and no extra estimate", async () => {

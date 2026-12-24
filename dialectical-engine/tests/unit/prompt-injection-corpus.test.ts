@@ -4,6 +4,12 @@ import { Judge, PanelPathJudge } from "@debateai/judgement";
 import { framedJudgePromptForTest, type JudgeLeg } from "@debateai/judgement";
 // V4 start step (Task 76d, read-f1): the clarifying call's version 2 draft and its `earlier` field.
 import { ASK_CLARIFY_V2_DRAFT_CONTRACT, ASK_CLARIFY_V3_PROMPT_CONTRACT, framedAskClarify } from "@debateai/judgement";
+// The end game, stage 2 (Task 27): the page readers' `wanted` field.
+import {
+  WEB_READ_ALL_EXAMPLE_PROMPT_CONTRACT, WEB_READ_TOP_EXAMPLE_PROMPT_CONTRACT, webReadAllExampleMaterialFields, webReadTopExampleMaterialFields
+} from "@debateai/judgement";
+// The end game, stage 2 (Task 28): a complete example in the sources of those who argue.
+import { debateWebPacks, legWithWebSources, packsWithOwnExamples, pathsPackShares } from "../../apps/runner/src/web-packs.js";
 import {
   REPORT_ANSWER_V4_PROMPT_CONTRACT, STORY_PATHS_V7_PROMPT_CONTRACT, storyContractForReader, storyContractInArgumentLanguage, storyPathsMaterial,
   type StoryPathsMaterialInput
@@ -266,6 +272,9 @@ export const INJECTION_CORPUS: readonly Attack[] = Object.freeze([
 
 const QUESTION = "Should the city fund the tram extension?";
 const CLEAN_STATEMENT = "The extension pays for itself within nine years.";
+/** What a page reader is sent beside `wanted`, made up. */
+const WEB_READER_BOXES = Object.freeze({ question: QUESTION, answer: CLEAN_STATEMENT, topCount: 3 as const,
+  pages: [{ pageId: "p1", title: "Tram costs", site: "transport.example", date: null, text: "The line cost forty million." }] });
 
 /**
  * Whole-branch review m-8: the debate shape's map hands model-written text on to the next map AI (the snowball's
@@ -1079,6 +1088,41 @@ const HAND_OFFS = [
     payloadIn: "earlier",
     render: (attack: string): readonly PromptPacket[] => [framedAskClarify(QUESTION, { contract: ASK_CLARIFY_V3_PROMPT_CONTRACT, earlier: {
       questions: [{ text: "Over what time?", answers: ["The next 25 years", "Until 2030"] }], answers: [{ question: "Over what time?", answer: attack }] } })]
+  },
+  // The end game, stage 2 (Task 27): what the person asked for, in their words or an AI's, before each page reader that copies complete examples.
+  {
+    name: "web:reader-one (wanted — what the person asked for)",
+    payloadIn: "wanted",
+    render: (attack: string): readonly PromptPacket[] => [buildFramedPrompt({ contract: WEB_READ_ALL_EXAMPLE_PROMPT_CONTRACT,
+      material: webReadAllExampleMaterialFields({ ...WEB_READER_BOXES, wanted: attack, siteLanguage: "English" }) }).packet]
+  },
+  {
+    name: "web:readers-two-and-three (wanted — what the person asked for)",
+    payloadIn: "wanted",
+    render: (attack: string): readonly PromptPacket[] => [buildFramedPrompt({ contract: WEB_READ_TOP_EXAMPLE_PROMPT_CONTRACT,
+      material: webReadTopExampleMaterialFields({ ...WEB_READER_BOXES, wanted: attack }) }).packet]
+  },
+  // The end game, stage 2 (Task 28): a complete example copied from a page, whole, before those who argue. Its words are the page's own.
+  {
+    name: "web:arguing (sources — a complete example, in its page's words)",
+    payloadIn: "sources",
+    render: (attack: string): readonly PromptPacket[] => [framedJudgePromptForTest(legWithWebSources({ kind: "attack", positionUnderDebate: CLEAN_STATEMENT },
+      debateWebPacks([{ pathRef: "b1", pages: [{ pageId: "p7", rank: 6, title: "A page", site: "one.example", date: null, readDepth: "whole", forExample: true }],
+        extracts: [{ label: "S1-1", pageId: "p7", quote: attack, example: true }] }]), { own: "b1" }), QUESTION, "English", "resolved", null,
+      { words: 120, languageCode: "en", charactersPerWord: LENGTH_GUIDANCE_START.charactersPerWord }).packet]
+  },
+  // The end game, stage 2 (Task 28c): one too long for the packs every path reads, before those who argue its own path.
+  {
+    name: "web:arguing its own path (sources_of_this_path — a complete example, in its page's words)",
+    payloadIn: "sources_of_this_path",
+    render: (attack: string): readonly PromptPacket[] => {
+      const pages = [{ pageId: "p1", rank: 1, title: "Another page", site: "two.example", date: null, readDepth: "whole" as const }];
+      const packs = debateWebPacks([{ pathRef: "b1", pages: [...pages, { pageId: "p7", rank: 6, title: "A page", site: "one.example", date: null, readDepth: "whole" as const, forExample: true as const }],
+        extracts: [{ label: "S1-1", pageId: "p7", quote: `${attack} ${"w".repeat(13_000)}`, example: true as const }, { label: "S1-2", pageId: "p1", quote: "A fact." }] }],
+      pathsPackShares([{ pathRef: "b1", label: "One" }]))!;
+      return [framedJudgePromptForTest(legWithWebSources({ kind: "attack", positionUnderDebate: CLEAN_STATEMENT }, packsWithOwnExamples(packs, { asked: true, recorded: [], pathRefs: ["b1"] }),
+        { own: "b1" }), QUESTION, "English", "resolved", null, { words: 120, languageCode: "en", charactersPerWord: LENGTH_GUIDANCE_START.charactersPerWord }).packet];
+    }
   }
 ] as const;
 
@@ -1156,12 +1200,16 @@ describe("V-11 layer 4 — the injection corpus covers both languages and every 
     // V4 start step (Task 76d, read-f1): 46 -> 47 and 34 -> 35, with the clarifying call's version 2 `earlier` (a new field name: the
     // person's answers to an earlier wording's questions, a typed "Other…" answer among them).
     // Design Document v2 (16b): 47 -> 48, the clarifying call's version 3 reading the same `earlier` (no new field name).
+    // The end game, stage 2 (Task 27): 48 -> 50 and 35 -> 36, with the page readers' `wanted` (reader 1's call, and readers 2 and 3's).
+    // The end game, stage 2 (Task 28): 50 -> 51 and 36 -> 37, with a complete example in the `sources` of those who argue.
     // The end game, stage 2 (Tasks 21 and 22, package halves): 48 -> 52 and 35 -> 37, with a reply's path_answer and `wanted` in the
     // review, the single panel and the grouped panel (both field names are new). Task 23's package half: 52 -> 53, `wanted` in the gap round
     // (no new field name).
-    // The end game, stage 2 (Task 24): joined, 53 -> 54 and 37 -> 38, a result debate's answer so far reading the other paths (other_paths, a new field name).
-    expect(HAND_OFFS.map(({ name }) => name)).toHaveLength(54);
-    expect(new Set(HAND_OFFS.map(({ payloadIn }) => payloadIn)).size).toBe(38);
+    // The end game, stage 2 (Task 24): +1 and +1, a result debate's answer so far reading the other paths (other_paths, a new field name).
+    // Task 28c: +1 and +1, with a path's own examples in `sources_of_this_path` (a new field name).
+    // Lanes A, B and C joined: 58 rows and 40 names (`wanted` is one name in all).
+    expect(HAND_OFFS.map(({ name }) => name)).toHaveLength(58);
+    expect(new Set(HAND_OFFS.map(({ payloadIn }) => payloadIn)).size).toBe(40);
     // Every row's name says which lane it belongs to, so the count above cannot
     // be satisfied by three more copies of one lane.
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("support:"))).toHaveLength(4);
@@ -1171,6 +1219,7 @@ describe("V-11 layer 4 — the injection corpus covers both languages and every 
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("start:"))).toHaveLength(5);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("paths:"))).toHaveLength(6);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("ask:"))).toHaveLength(2);
+    expect(HAND_OFFS.filter(({ name }) => name.startsWith("web:"))).toHaveLength(4);
   });
 
   /**

@@ -335,8 +335,8 @@ import {
 } from "./web-step.js";
 import { pathChosenText } from "./web-planner.js";
 import {
-  WEB_DIG_ROOT_SOURCES_MAX_BYTES, WEB_ROOT_SOURCES_MAX_BYTES, engineSourceWithCitedExtracts, legWithWebSources, pathsPackShares, readDebateWebPacks,
-  webCitedExtractsOf, webPanelInput, webReviewInput, type DebateWebPacks
+  WEB_DIG_ROOT_SOURCES_MAX_BYTES, WEB_ROOT_SOURCES_MAX_BYTES, engineSourceWithCitedExtracts, legWithWebSources, packsWithOwnExamples, pathsPackShares, readDebateWebPacks,
+  webCitedExtractsOf, webPanelInput, webReviewInput, webRootSourcesRoomBytes, type DebateWebPacks
 } from "./web-packs.js";
 import { EVALUATOR_LENGTH_READER_SOURCES_PROMPT_CONTRACT, EVALUATOR_LENGTH_SOURCES_PROMPT_CONTRACT } from "./answer-checker-sources.js";
 import {
@@ -363,13 +363,13 @@ import {
 import { purposeLinesOf } from "./path-rewrite-sources.js";
 import { publicDigWish } from "./public-dig-wish.js";
 // Intent first, part 2: which arguing leg of a result debate takes the result wording.
-import { answerLegOf, answerRoleOfRun, gapWantedOf, judgesWantedOf, type JudgesWanted, type RunAnswerRole } from "./result-debate.js";
-import { runWordsOf, type RunWords } from "./run-words.js";
+import { answerLegOf, answerRoleOfRun, gapWantedOf, judgesWantedOf, readsOwnExamplesOf, type JudgesWanted, type RunAnswerRole } from "./result-debate.js";
+import { openingOnRecord, runWordsOf, type RunWords } from "./run-words.js";
 import { engineContractHash } from "./engine-contracts.js";
 import { keepAliveProviderGateway, runKeepAliveScope, startRunKeepAlive, type RunnerTaskControl } from "./run-keep-alive.js";
 import type { RunnerRetirementSignal, TaskExecutionCounter } from "./runner-retirement.js";
 import {
-  callWaiverAlarm, EMPTY_REPLAY_BOOK, readReplayBook, replayingGateway, RUN_HANDOVER_IMPOSSIBLE, runHasRecordedAiCall, waiveCallsMadeAgain, waiveRedoneCalls,
+  callWaiverAlarm, EMPTY_REPLAY_BOOK, panelPathCallSiteKey, readReplayBook, replayingGateway, RUN_HANDOVER_IMPOSSIBLE, runHasRecordedAiCall, waiveCallsMadeAgain, waiveRedoneCalls,
   waiveOlderEndGame, waiveTurnCalls,
   type ReplayBook
 } from "./run-replay.js";
@@ -8589,6 +8589,8 @@ export class WalkingSkeletonRunner {
      * here; what argues, judges and looks for gaps reads `runWords`.
      */
     let answerRole: RunAnswerRole | null = null;
+    // The end game, stage 2, Task 28b: whether this run's paths read their own examples, from its stored ask (read below, with its role).
+    let ownExamples = false;
     /**
      * Task 23b: the words this debate began with (`runWordsOf`): its own record's, else this copy's role's. They pick the wording of each path's
      * opening, of every leg under it (`answerLegOf`), of its judges and of its gap round, so a copy that goes on asks nothing again.
@@ -8613,7 +8615,11 @@ export class WalkingSkeletonRunner {
       // never a result debate. A dig in a debate that has an answer may wait here for its public page, its claim renewed meanwhile by the
       // keep-alive's own timer; the wait ends with the copy.
       answerRole = await answerRoleOfRun({ pathsSource: pathsShape.pathsSource,
-        readAskContract: async () => (await this.#runs.readStoredAsk(run.runId))?.askContract ?? null, lines: pathsPurposeLines,
+        readAskContract: async () => {
+          const askContract = (await this.#runs.readStoredAsk(run.runId))?.askContract ?? null;
+          ownExamples = readsOwnExamplesOf(askContract);
+          return askContract;
+        }, lines: pathsPurposeLines,
         receiptResult: pathsShape.endGameAttackers !== undefined,
         publicAskedFor: () => publicDigWish(this.pool, run.runId, privateDigWish),
         wait: async (ms) => {
@@ -8623,6 +8629,8 @@ export class WalkingSkeletonRunner {
         },
         startedAt: claimedAtMs, now: Date.now,
         log: (event, detail) => { console.warn(JSON.stringify({ ...detail, kind: "DEBATEAI_ANSWER_ROLE", event, runId: run.runId })); } });
+      // Task 28c: an earlier copy's opening held its path's own examples, so this copy keeps the room for them too, whatever it could read itself.
+      ownExamples ||= replayBook.recordedWords.some((recorded) => recorded.ownExamples === true);
       resultDebate = answerRole?.role === "FIRST";
       runWords = runWordsOf({ own: answerRole, recorded: replayBook.recordedWords });
       const ownWords = runWordsOf({ own: answerRole, recorded: [] });
@@ -8734,6 +8742,8 @@ export class WalkingSkeletonRunner {
           // Task 20: whose answer the page readers read for, a dig's role too; absent on every other run. This copy's own role, never the
           // words the debate began with (`runWords`): those are for what argues, judges and looks for gaps.
           ...(answerRole === null ? {} : { role: answerRole.role, wanted: answerRole.wanted }),
+          // Task 23b: an opening is on record, so no page is planned, searched or read again.
+          ...(openingOnRecord(replayBook.recordedWords) ? { argued: true as const } : {}),
           // Intent first, part 2: a result debate's planner and page readers (asked only for a START path step, web-step.ts).
           result: resultDebate
         }),
@@ -8742,7 +8752,7 @@ export class WalkingSkeletonRunner {
         // A one-company debate's web part is planned and read by its own panel's members only (web-step.ts `webStepSeatsOf`).
         oneCompanyMembers: webOneCompanyMembers,
         contractHash: engineSeal, openReplayStep: (members, contractHash) => replayBook.openStep(members, contractHash), bound: settings.judgeBound,
-        keepRoomMicros: rootZeroRoomMicros(true), digKeepRoomMicros: rootZeroRoomMicros(true, WEB_DIG_ROOT_SOURCES_MAX_BYTES), abandon: keepAliveStop,
+        keepRoomMicros: rootZeroRoomMicros(true), digKeepRoomMicros: rootZeroRoomMicros(true, webRootSourcesRoomBytes(ownExamples)), abandon: keepAliveStop,
         stopsHere: (error) => expansionPhaseStop(error) !== null,
         // Task 91k: reader 1's reserve is the run's own receipt's (a debate started before the rise keeps its 7 a pack).
         readerOneCallsReserved: envelopeBasis.web?.readerOneCallsPerPack ?? null,
@@ -8796,7 +8806,11 @@ export class WalkingSkeletonRunner {
           paths: shares.map((share) => ({ pathRef: share.pathRef, packId: packIdOf.get(share.pathRef) ?? null,
             digPacks: share.reads.flatMap((read) => { const packId = packIdOf.get(read.keptUnder) ?? null;
               return packId === null ? [] : [{ packId, chosen: read.chosen }]; }) })) });
-        if (webPacks !== null) holdRunPassages(run.runId, webPacks.passages);
+        if (webPacks !== null) {
+          holdRunPassages(run.runId, webPacks.passages);
+          // Task 28c: settled before the first opening, by the run's record before this copy's own reading of the mark.
+          webPacks = packsWithOwnExamples(webPacks, { asked: ownExamples, recorded: replayBook.recordedWords, pathRefs: shares.map((share) => share.pathRef) });
+        }
       }
     }
     const shapePositions: readonly ShapePositionPlan[] | null = shapeRun === null ? null
@@ -10796,14 +10810,14 @@ export class WalkingSkeletonRunner {
           isStop: (error) => [error, (error as { cause?: unknown } | null)?.cause].some((one) =>
             isRunLevelSpendStop(one) || callHeldBack(one) || keepAliveStop(one)
             || (one instanceof TypedDomainError && one.code === CALL_LANE_STOPPED)),
-          askGroup: async ({ groupKey, providerRef, member, nodes }) => {
+          askGroup: async ({ groupKey, providerRef, member, nodes, part }) => {
             const group = PANEL_PATH_GROUP_KEY.exec(groupKey);
             const rootIndex = Number(group?.[1] ?? 0);
             const round = Number(group?.[2] ?? 1);
             const pathRef = `${pathsRunPaths[rootIndex]?.pathId ?? `root${String(rootIndex)}`}:r${String(round)}`;
             const single = guidedCallBound(settings.judgeBound, "judge_panel", lengthGuidance);
             const answered = await new PanelPathJudge(member.provider).assessPath({
-              runId: run.runId, subjectItemId: claimed.workItemId, callSiteKey: `PANEL:path:${pathRef}:${providerRef}`,
+              runId: run.runId, subjectItemId: claimed.workItemId, callSiteKey: panelPathCallSiteKey(pathRef, providerRef, part),
               questionLine: run.questionLine, ...judgesWanted, argumentLanguageName: run.argumentLanguageName, ...shapeLanguageInput,
               ...lengthGuideOf("judge_panel"), pathRef, providerRef, contractHash: engineSeal, nodes,
               // One assessment's room per argument, within the most a grouped call asks.

@@ -51,6 +51,7 @@ import { ServeRepository } from "@debateai/serve";
 import type { Pool, PoolClient, QueryResult } from "pg";
 import type { AskWaitingLinePort, Readmission, WaitingStart } from "../../apps/api/src/ask-room.js";
 import { askShapesForPanel, type AskStartShape } from "../../apps/api/src/debate-shape-ask.js";
+import { webSitesForAsk } from "../../apps/api/src/engine-ask.js";
 import type { PurposeLinesPort } from "../../apps/api/src/purpose-lines.js";
 import { planReadmission, readmittedAskContract, type ReadmissionPlan } from "../../apps/api/src/readmission.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
@@ -315,7 +316,9 @@ const waiting: WaitingRun = Object.freeze({
 type Waker = Readonly<{ policy?: DebateShapePolicy; panel?: readonly DiscoveredPanelMember[]; set?: StoredStartPathSet | null;
   copy?: "COPIED" | "NONE"; store?: boolean; stored?: StoredAsk; run?: WaitingRun; receipt?: Readonly<Record<string, unknown>>;
   /** The person's plan as the room reads it now; absent, none (the tier decides). */
-  planId?: "PLUS" | "PRO" }>;
+  planId?: "PLUS" | "PRO";
+  /** The site has the search gate: a paid path debate has a web part, by the ask's own rule. */
+  web?: true }>;
 
 function arrangeWaker(input: Waker = {}) {
   const order: string[] = [];
@@ -377,6 +380,10 @@ function arrangeWaker(input: Waker = {}) {
       return { kind: "STARTED", runId, value: await enqueue(TX, runId) };
     }
   };
+  const webMember = (web: ReturnType<typeof webSitesForAsk>, shapeV2: Parameters<typeof webSitesForAsk>[0]["shapeV2"], depth: number) => {
+    const found = input.web === true ? webSitesForAsk({ searchGate: true, shape: null, shapeV2, depth, parent: undefined }) : web;
+    return found === null ? {} : { web: found };
+  };
   const settings: RunCreationSettings = {
     strangerSampleRate: 0, releaseKey: TEST_RELEASE_KEY, registerVersion: 1, batteryVersion: "battery:readmission",
     settlementWatchHandle: "watch:readmission",
@@ -384,7 +391,7 @@ function arrangeWaker(input: Waker = {}) {
     resolveEnvelopeBasis: async ({ depthParams, panelSize, backupSequencesProvisioned, shape, shapeV2, length, engine, web, oneCompany }) =>
       computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize, depth: Number(depthParams.depth), backupSequencesProvisioned,
         ...(shape === null ? {} : { shape }), ...(shapeV2 == null ? {} : { shapeV2 }), ...(length === null ? {} : { length }),
-        ...(engine === null ? {} : { engine }), ...(web === null ? {} : { web }), ...(oneCompany === true ? { oneCompany } : {}) }),
+        ...(engine === null ? {} : { engine }), ...webMember(web, shapeV2 ?? null, Number(depthParams.depth)), ...(oneCompany === true ? { oneCompany } : {}) }),
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({ effectiveRiskTier, tierSource: tierSource as never, tierProvenanceRef }),
     debateShapePolicy: input.policy ?? POLICY_ON,
     lengthGuidancePolicy: lengthGuidancePolicyStartValues(),
@@ -578,6 +585,30 @@ describe("the waker re-admits a path debate with its paths and lines (Task 39)",
       }
     }
     expect(await wokenAskOf(dig, POLICY_END_GAME)).not.toHaveProperty("dig_end_game");
+  });
+
+  // The end game, stage 2, Task 28b: a first debate woken on this release is a new run with a receipt of its own, so it is marked anew by it,
+  // though it was asked before the mark existed; a dig carries what it was stored with.
+  it("a waiting debate that reads its own examples: a first debate is marked anew by its new receipt, a dig keeps its mark as stored", async () => {
+    const wokenAskOf = async (input: Waker, lines: PurposeLines) => {
+      const { application, started } = arrangeWaker({ panel: THREE_MAKERS, planId: "PLUS", web: true, ...input });
+      parent.lines = lines;
+      await expect(application.wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
+      vi.restoreAllMocks();
+      return started[0]!.askContract as Readonly<Record<string, unknown>>;
+    };
+    const paid = stored({ planTier: "premium" });
+    const asked = (extra: Readonly<Record<string, unknown>>) => stored({ planTier: "premium", askContract: { ...paid.askContract, ...extra } });
+    const thing = { policy: POLICY_END_GAME, receipt: END_GAME_RECEIPT } as const;
+    for (const one of [paid, asked({ own_examples: true })]) expect(await wokenAskOf({ ...thing, stored: one }, RECIPE)).toMatchObject({ own_examples: true });
+    // A judgement, and a debate whose new receipt has no web part.
+    expect(await wokenAskOf({ policy: POLICY_END_GAME, receipt: TODAYS_RECEIPT, stored: paid }, LINES)).not.toHaveProperty("own_examples");
+    expect(await wokenAskOf({ ...thing, stored: paid, web: undefined as never }, RECIPE)).not.toHaveProperty("own_examples");
+    const dig = { dig_run: true, dig_end_game: { version: null, ref: null }, dig_on_page: true };
+    for (const policy of [POLICY_END_GAME, POLICY_OFF]) {
+      expect(await wokenAskOf({ policy, receipt: TODAYS_RECEIPT, stored: asked({ ...dig, own_examples: true }) }, RECIPE)).toMatchObject({ ...dig, own_examples: true });
+      expect(await wokenAskOf({ policy, receipt: TODAYS_RECEIPT, stored: asked(dig) }, RECIPE)).not.toHaveProperty("own_examples");
+    }
   });
 
   it("v2 without a set (RUN_BUILT): nothing to copy, the lines are kept", async () => {

@@ -11,6 +11,7 @@ import {
 } from "@debateai/providers";
 import { selectPathPages } from "../../packages/evidence/src/host-filter.js";
 import type { WebSearchCostSeam } from "@debateai/budget";
+import { WEB_READ_ALL_EXAMPLE_CONTRACT_ID, WEB_READ_TOP_EXAMPLE_CONTRACT_ID } from "@debateai/judgement";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import type { RecordedAttempt } from "../../apps/runner/src/run-replay.js";
 import type { WebPlanPathStatus } from "../../apps/runner/src/web-planner.js";
@@ -59,9 +60,13 @@ export type Behaviour = Readonly<{ planner?: string | ((packet: PromptPacket) =>
   /** The pick: the page ids it puts on top, from the ones it was shown, in order (default: all of them, as shown). */
   pick?: (pageIds: readonly string[]) => readonly string[];
   /** Readers 2 and 3: the passages they copy from a page, by its text (default: its opening sentence). */
-  topExtracts?: (pageText: string) => readonly string[] }>;
+  topExtracts?: (pageText: string) => readonly string[];
+  /** A reader asked for complete examples: those it copies from a page, by its text (default: none); null: it leaves the member out. */
+  examples?: (pageText: string) => readonly string[] | null }>;
 
 const opening = (text: string): string => text.slice(0, text.indexOf(".") + 1);
+/** The page readers' wordings whose form has `examples` on every page. */
+const COPIES_EXAMPLES: ReadonlySet<string> = new Set([WEB_READ_ALL_EXAMPLE_CONTRACT_ID, WEB_READ_TOP_EXAMPLE_CONTRACT_ID]);
 function fieldOf(packet: PromptPacket, name: string): string {
   return readPromptFrame(packet).fields.find((field) => field.name === name)?.content ?? "[]";
 }
@@ -79,14 +84,19 @@ export function vendor(name: string, model: string, maker: string, behaviour: Be
     if (contractId.startsWith("web.plan")) return typeof behaviour.planner === "function" ? behaviour.planner(packet) : behaviour.planner ?? PLAN_BOTH;
     if (behaviour.readsGarbled === true) return "{{ not a reply at all";
     const pages = JSON.parse(fieldOf(packet, "pages")) as Array<{ page_id: string; text?: string }>;
+    const examplesOf = (page: Readonly<{ text?: string }>): object => {
+      if (!COPIES_EXAMPLES.has(contractId)) return {};
+      const examples = behaviour.examples === undefined ? [] : behaviour.examples(page.text ?? "");
+      return examples === null ? {} : { examples };
+    };
     if (contractId.startsWith("web.read-all")) {
       return JSON.stringify({ pages: pages.map((page) => ({ page_id: page.page_id, grade: 2, adds: "It counts ferry riders.",
-        extracts: [opening(page.text ?? "")] })) });
+        extracts: [opening(page.text ?? "")], ...examplesOf(page) })) });
     }
     if (contractId.startsWith("web.pick")) return JSON.stringify({ top: behaviour.pick?.(pages.map((page) => page.page_id)) ?? pages.map((page) => page.page_id) });
     if (contractId.startsWith("web.read-top")) {
       return JSON.stringify({ pages: pages.map((page) => ({ page_id: page.page_id, grade: behaviour.topGrade?.(page.text ?? "") ?? 3,
-        extracts: behaviour.topExtracts?.(page.text ?? "") ?? [opening(page.text ?? "")] })), worth_looking_into: ["Winter ridership numbers."] });
+        extracts: behaviour.topExtracts?.(page.text ?? "") ?? [opening(page.text ?? "")], ...examplesOf(page) })), worth_looking_into: ["Winter ridership numbers."] });
     }
     if (contractId.startsWith("web.prepick")) {
       const shown = JSON.parse(fieldOf(packet, "pages")) as Array<{ page_id: string; title: string; opening: string }>;
@@ -162,7 +172,9 @@ export function pageText(query: string, rank: number, orders = false): string {
   return `The ${query} page ${String(rank)} counts ${String(rank * 7)} thousand riders a week.\n${CANARY}${orders ? `\n${ORDERS}` : ""} Line ${String(rank)}.`;
 }
 export function perplexity(scene: (query: string) => SearchScene = () => "ok", options: Readonly<{ orders?: boolean; delayMs?: number;
-  inFlight?: { now: number; most: number } }> = {}) {
+  inFlight?: { now: number; most: number };
+  /** What a page says after its own two lines (a long recipe); absent, nothing. */
+  added?: (query: string, rank: number) => string }> = {}) {
   const queries: string[] = [];
   const fetchStub = (async (_url: unknown, init?: RequestInit) => {
     const query = (JSON.parse(String(init?.body)) as { query: string }).query;
@@ -180,7 +192,7 @@ export function perplexity(scene: (query: string) => SearchScene = () => "ok", o
       if (kind === "refusing") return new Response("{}", { status: 400 });
       const slug = query.replace(/[^a-z]+/gu, "-");
       const results = kind === "empty" ? [] : [1, 2].map((rank) => ({ title: `${query} ${String(rank)}`,
-        url: `https://${slug}-${String(rank)}.example/page`, snippet: pageText(query, rank, options.orders === true && rank === 1),
+        url: `https://${slug}-${String(rank)}.example/page`, snippet: `${pageText(query, rank, options.orders === true && rank === 1)}${options.added?.(query, rank) ?? ""}`,
         date: "2026-03-01", last_updated: null }));
       return new Response(JSON.stringify({ id: `search-${String(queries.length)}`, results }), { status: 200 });
     } finally {
@@ -318,3 +330,30 @@ export function stepInput(overrides: Partial<WebStepInput> & Readonly<{
 
 /** The keyed digest a page id would get in this world (for checking references). */
 export const digestOf = (pageId: string, text: string): Buffer => runWebPageTextDigest(LEASE, pageId, text);
+
+/* ----------------------------------------------------------------- a debate that stops and goes on (0139, in memory) */
+
+/** The in-memory store with 0139's shown quotes beside it, and the moments a later copy of the run may find it in. */
+export function retainedWorld() {
+  const store = memoryStore();
+  const shown = new Map<string, Readonly<{ value: Row; row: Row }>>();
+  const retention: NonNullable<WebStepPorts["retention"]> = {
+    recordReplyText: async () => "RECORDED",
+    recordShownQuote: async (_run, extractId, sealed) => {
+      if (shown.has(extractId)) return "ALREADY";
+      const extract = store.extracts.get(extractId)!;
+      const search = store.searches.get(store.pages.get(extract.pageId as string)!.searchId as string)!;
+      shown.set(extractId, { value: openedValue(sealed) as Row, row: { extract_id: extractId, page_id: extract.pageId, path_ref: search.pathRef,
+        label: extract.label, found_by: [...(extract.foundBy as number[])], created_at: "now", content: sealed.envelope } });
+      return "RECORDED";
+    },
+    readShownQuotes: async () => [...shown.values()].map((entry) => entry.row as never)
+  };
+  return { store, shown, prepare: async (): Promise<WebStepPorts> => ({ ...(await store.prepare()), retention }),
+    /** It stopped after its picks were written, before its pack. */
+    stopBeforePack: () => { store.packs.clear(); },
+    /** It stopped after its quotes were written, before its picks. */
+    stopBeforePicks: () => { store.packs.clear(); store.picks.clear(); },
+    /** 0139's wipe: the picked pages' texts, every quote and every pack go; the shown quotes, picks and readings stay. */
+    sweep: () => { for (const pageId of new Set([...store.picks.values()].flat())) store.texts.delete(pageId); store.extracts.clear(); store.packs.clear(); } };
+}

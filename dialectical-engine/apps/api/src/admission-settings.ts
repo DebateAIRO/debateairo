@@ -530,7 +530,7 @@ export async function loadAdmissionSettings(pool: Pool, version: number, site: A
     typicalEstimator: money?.typicalEstimator ?? null,
     expectedEstimator: money === null || money.expectedCostEstimator === null ? null : expectedRoomEstimatorOf({
       estimator: money.expectedCostEstimator, ready: money.readyEstimator, shapePolicy: debateShapeInForcePolicy, enginePolicy: engineVersionPolicy,
-      previewConfig
+      previewConfig, webPart: money.estimator
     }),
     previewConfig,
     previewBudgetGate,

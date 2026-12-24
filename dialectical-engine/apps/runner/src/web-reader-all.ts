@@ -45,7 +45,7 @@ import { webPageTextRef } from "@debateai/db";
 import { checkVerbatimExtracts, type VerbatimFound } from "@debateai/evidence";
 import {
   WEB_PICK_V2_PROMPT_CONTRACT, WEB_PROMPT_LIMITS, WEB_READ_ALL_V3_PROMPT_CONTRACT, WEB_REPLY_IDS_INCOMPLETE, webPickCallSiteKey, webPickV2MaterialFields,
-  webReadAllCallSiteKey, webReadAllMaterialFields, type WebPage, type WebTopCount
+  webReadAllCallSiteKey, webReadAllExampleMaterialFields, webReadAllMaterialFields, webReaderCopiesExamples, type WebPage, type WebTopCount
 } from "@debateai/judgement";
 import { TypedDomainError } from "@debateai/kernel";
 import {
@@ -112,6 +112,11 @@ export type ReaderOnePageRead = Readonly<{
   extracts: readonly VerbatimFound[];
   /** How many copied passages the page does not hold word for word. */
   extractsDropped: number;
+  /**
+   * The complete examples of what the person asked for, as the READER copied them: not yet looked for on the page (`findExample`).
+   * Only the wording of Task 27 (web.read-all.result.v2) asks for them; under any other, and for a reused reading, none.
+   */
+  examples: readonly string[];
   maker: string; rawArtifactRef: string; callSiteKey: string;
 }>;
 /** TOO_LARGE: alone it would pass a limit, so it was never sent. LEFT_OUT_OF_REPLY: sent twice, answered for neither time. */
@@ -139,6 +144,8 @@ export type ReaderOnePathResult = Readonly<{
   /** Every other page, in the order given: read or not, kept with reader 1's line when it has one. */
   otherPageIds: readonly string[];
   calls: readonly ReaderOneCallRecord[];
+  /** The pages read now whose entry left `examples` out though its wording asked for them: read as none, though the reader never said so. */
+  examplesNotGiven: number;
 }>;
 
 /* ----------------------------------------------------------------- the packets */
@@ -179,14 +186,18 @@ function guarded(packet: PromptPacket): PromptPacket {
 
 const requestBytesOf = (packet: PromptPacket): number => Buffer.byteLength(JSON.stringify(packet.messages), "utf8");
 
-/** The batch's reading call, asked `input.contract` (web.read-all.v3, or a result debate's web.read-all.result.v1: the same form). */
-function buildBatch(input: Readonly<{ question: string; answer: string; siteLanguage: string; contract: PromptContract }>,
-  items: readonly Sendable[]): Batch {
+/** What every reading call of a path is asked: its contract (`readAllPages`' `contract`), and `wanted` when that contract copies examples. */
+type Reading = Readonly<{ question: string; answer: string; siteLanguage: string; contract: PromptContract; wanted: string | null }>;
+
+/** The batch's reading call, asked `input.contract`. */
+function buildBatch(input: Reading, items: readonly Sendable[]): Batch {
   const asPage = (item: Sendable, text: string): WebPage =>
     ({ pageId: item.promptId, title: item.page.title, site: item.page.site, date: item.page.date, text });
   const common = { question: input.question, answer: input.answer, siteLanguage: input.siteLanguage };
-  const withTexts = webReadAllMaterialFields({ ...common, pages: items.map((item) => asPage(item, item.page.text)) });
-  const withRefs = webReadAllMaterialFields({ ...common, pages: items.map((item) => asPage(item, item.ref)) });
+  const fieldsOf = (pages: readonly WebPage[]) => input.wanted === null ? webReadAllMaterialFields({ ...common, pages })
+    : webReadAllExampleMaterialFields({ ...common, pages, wanted: input.wanted });
+  const withTexts = fieldsOf(items.map((item) => asPage(item, item.page.text)));
+  const withRefs = fieldsOf(items.map((item) => asPage(item, item.ref)));
   const vendorPages = asInBlock(pagesField(withTexts));
   const recordedPages = asInBlock(pagesField(withRefs));
   const vendor = buildFramedPrompt({ contract: input.contract, material: withTexts }).packet;
@@ -206,8 +217,8 @@ function buildBatch(input: Readonly<{ question: string; answer: string; siteLang
  * The pages in batches, in the order given: a batch grows while it stays within 80K and the body cap; a page that alone
  * passes 80K (but not 100K) goes alone. `tooLarge` are the pages that alone pass 100K or the body cap: never sent.
  */
-function planBatches(input: Readonly<{ question: string; answer: string; siteLanguage: string; contract: PromptContract; requestBytesMax: number }>,
-  items: readonly Sendable[]): Readonly<{ batches: readonly Batch[]; tooLarge: readonly Sendable[] }> {
+function planBatches(input: Reading & Readonly<{ requestBytesMax: number }>, items: readonly Sendable[]):
+  Readonly<{ batches: readonly Batch[]; tooLarge: readonly Sendable[] }> {
   const batches: Batch[] = [];
   const tooLarge: Sendable[] = [];
   const within = (batch: Batch, tokens: number) => batch.inputTokens <= tokens && batch.requestBytes <= input.requestBytesMax;
@@ -264,31 +275,43 @@ export function readerOneRoundRoom(input: Readonly<{ calls: number; roomLeft: nu
 
 /* ----------------------------------------------------------------- the replies */
 
-type ReadEntry = Readonly<{ grade: ReaderOneGrade; adds: string; note: string | null; extracts: readonly string[] }>;
+type ReadEntry = Readonly<{ grade: ReaderOneGrade; adds: string; note: string | null; extracts: readonly string[]; examples: readonly string[];
+  /** The wording asked for examples and the entry has no such member. */
+  examplesNotGiven: boolean }>;
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 /** One line: every run of spaces and line breaks becomes one space. */
 const oneLine = (text: string): string => text.replace(/\s+/gu, " ").trim();
 
-/** Reader 1's usable entries, by prompt id: the first whole entry of each page sent; anything else dropped (salvage). */
-function readEntries(value: unknown, promptIds: readonly string[]): ReadonlyMap<string, ReadEntry> {
+/** The passages of a list as the reader wrote them; one that is no text, or blank, is left out. */
+const passagesOf = (list: readonly unknown[] | undefined): readonly string[] =>
+  Object.freeze((list ?? []).filter((passage): passage is string => typeof passage === "string" && passage.trim() !== ""));
+
+/**
+ * Reader 1's usable entries, by prompt id: the first whole entry of each page sent; anything else dropped (salvage). `examples` is read
+ * only when the call's contract asked for it.
+ */
+function readEntries(value: unknown, promptIds: readonly string[], contract: PromptContract): ReadonlyMap<string, ReadEntry> {
   const entries = new Map<string, ReadEntry>();
   if (!isRecord(value) || !Array.isArray(value.pages)) return entries;
   const sent = new Set(promptIds);
   for (const entry of value.pages as readonly unknown[]) {
     if (!isRecord(entry) || typeof entry.page_id !== "string" || !sent.has(entry.page_id) || entries.has(entry.page_id)) continue;
     const { grade, adds, note, extracts } = entry;
+    const asked = webReaderCopiesExamples(contract);
+    const examples = asked ? entry.examples : undefined;
     if (typeof grade !== "number" || !Number.isInteger(grade) || grade < 0 || grade > WEB_PROMPT_LIMITS.gradeMax) continue;
     if (typeof adds !== "string" || oneLine(adds) === "") continue;
-    if (extracts !== undefined && !Array.isArray(extracts)) continue;
+    if (extracts !== undefined && !Array.isArray(extracts) || examples !== undefined && !Array.isArray(examples)) continue;
     entries.set(entry.page_id, Object.freeze({
       grade: grade as ReaderOneGrade,
       adds: oneLine(adds),
       // A page with no note keeps its reading: the note is what people read, never a reason to send the page again.
       note: typeof note === "string" && oneLine(note) !== "" ? oneLine(note) : null,
-      extracts: Object.freeze(((extracts ?? []) as readonly unknown[])
-        .filter((extract): extract is string => typeof extract === "string" && extract.trim() !== ""))
+      extracts: passagesOf(extracts),
+      examples: passagesOf(examples),
+      examplesNotGiven: asked && examples === undefined
     }));
   }
   return entries;
@@ -298,11 +321,15 @@ const refusedSchema = (path: string, code: typeof WEB_REPLY_IDS_INCOMPLETE): Con
   parseStatus: "SCHEMA_FAILED", parseError: JSON.stringify([{ code: "custom", path: [path], message: code }])
 });
 
-/** Reader 1's classifier: a reply with at least one usable entry passes (code salvages the rest); none is refused. */
-export function classifyReadAllReply(content: string, promptIds: readonly string[], reply?: ModelReplyFacts): ContentClassification {
+/**
+ * Reader 1's classifier: a reply with at least one usable entry passes (code salvages the rest); none is refused. `contract` is the one
+ * the call asked; by default today's.
+ */
+export function classifyReadAllReply(content: string, promptIds: readonly string[], reply?: ModelReplyFacts,
+  contract: PromptContract = WEB_READ_ALL_V3_PROMPT_CONTRACT): ContentClassification {
   const decoded = decodeModelJson(content, reply);
   if (!decoded.ok) return Object.freeze({ parseStatus: "PARSE_FAILED", parseError: "WEB_READ_ALL_REPLY_NOT_JSON" });
-  if (readEntries(decoded.value, promptIds).size === 0) return refusedSchema("pages", WEB_REPLY_IDS_INCOMPLETE);
+  if (readEntries(decoded.value, promptIds, contract).size === 0) return refusedSchema("pages", WEB_REPLY_IDS_INCOMPLETE);
   return parsedWithRepairs(decodedRepairsOf(decoded));
 }
 
@@ -442,21 +469,28 @@ export async function readAllPages(input: Readonly<{
    */
   callsMax?: number;
   /**
-   * Intent first, part 2: the reading calls' contract, a result debate's path step's web.read-all.result.v1 (wording G, v3's form).
-   * Absent: today's web.read-all.v3 (a first debate, a dig, "Add to researched", every other path debate). The pick is always today's.
+   * Intent first, part 2: the reading calls' contract, a result debate's path step's web.read-all.result.v1 (wording G, v3's form), or
+   * web.read-all.result.v2, which also asks for complete examples (Task 27). Absent: today's web.read-all.v3 (a first debate, a dig,
+   * "Add to researched", every other path debate). The pick is always today's.
    */
   contract?: PromptContract;
+  /** What the person asked for: given with the contract that copies examples, whose text names it, and with no other. */
+  wanted?: string;
 }>): Promise<ReaderOnePathResult> {
   if (new Set(input.pages.map((page) => page.pageId)).size !== input.pages.length
     || input.pages.some((page) => page.pageId.trim() === "")) {
     throw new TypedDomainError("WEB_READER_PAGES_INVALID", "Each page is given once, by its id");
   }
+  const contract = input.contract ?? WEB_READ_ALL_V3_PROMPT_CONTRACT;
+  if (webReaderCopiesExamples(contract) ? (input.wanted ?? "").trim() === "" : input.wanted !== undefined) {
+    throw new TypedDomainError("WEB_READER_PAGES_INVALID",
+      "A reader that copies complete examples is told what the person asked for, and no other reader is");
+  }
   // Short prompt ids, by search order: the same on a follow-up and on a resumed run, so replies map back and replay.
   const allItems: readonly Sendable[] = input.pages.map((page, index) => Object.freeze({
     page, promptId: `p${String(index + 1)}`, ref: webPageTextRef(page.pageId, page.textDigest)
   }));
-  const contract = input.contract ?? WEB_READ_ALL_V3_PROMPT_CONTRACT;
-  const shape = { question: input.question, answer: input.answer, siteLanguage: input.siteLanguage, contract,
+  const shape = { question: input.question, answer: input.answer, siteLanguage: input.siteLanguage, contract, wanted: input.wanted ?? null,
     requestBytesMax: input.requestBytesMax ?? WEB_READER_ONE_LIMITS.requestBytesMax };
   const results = new Map<string, ReaderOnePageResult>();
   const calls: ReaderOneCallRecord[] = [];
@@ -465,8 +499,8 @@ export async function readAllPages(input: Readonly<{
     if (known === undefined) continue;
     const checked = checkVerbatimExtracts(item.page.text, known.extracts);
     results.set(item.page.pageId, Object.freeze({ pageId: item.page.pageId, outcome: "READ", grade: known.grade, adds: known.adds, note: known.note,
-      extracts: checked.kept, extractsDropped: checked.dropped.length, maker: known.maker, rawArtifactRef: REUSED_READING,
-      callSiteKey: REUSED_READING }));
+      extracts: checked.kept, extractsDropped: checked.dropped.length, examples: Object.freeze([]), maker: known.maker,
+      rawArtifactRef: REUSED_READING, callSiteKey: REUSED_READING }));
   }
   const items = allItems.filter((item) => !results.has(item.page.pageId));
 
@@ -480,6 +514,7 @@ export async function readAllPages(input: Readonly<{
   const order = new Map(items.map((item, index) => [item.page.pageId, index]));
   const inSearchOrder = (list: readonly Sendable[]) => [...list].sort((a, b) => order.get(a.page.pageId)! - order.get(b.page.pageId)!);
   let nextIndex = 0;
+  let examplesNotGiven = 0;
   // The output the start estimate holds for this pack's reader-1 calls, less what was asked so far; null: no estimate.
   let roomLeft = input.callsMax === undefined ? null : input.callsMax * WEB_CALL_ALLOWANCES.readerOneOutputTokens;
   for (let round = 0; round <= WEB_READER_ONE_LIMITS.followUpRounds; round += 1) {
@@ -499,7 +534,7 @@ export async function readAllPages(input: Readonly<{
       const promptIds = batch.items.map((item) => item.promptId);
       return ask(input.call, { callSiteKey, contractId: contract.contractId, packet: batch.packet,
         vendorPacketOf: batch.vendorPacketOf, inputTokens: batch.inputTokens, outputRoom },
-      (content, reply) => classifyReadAllReply(content, promptIds, reply));
+      (content, reply) => classifyReadAllReply(content, promptIds, reply, contract));
     }));
     const leftOut: Sendable[] = [];
     const cutRests: Array<Readonly<{ batch: Batch; rest: readonly Sendable[] }>> = [];
@@ -513,7 +548,7 @@ export async function readAllPages(input: Readonly<{
       }
       const cut = answer.kind === "CUT_OFF";
       const rest: Sendable[] = [];
-      const entries = readEntries(answer.value, batch.items.map((item) => item.promptId));
+      const entries = readEntries(answer.value, batch.items.map((item) => item.promptId), contract);
       for (const item of batch.items) {
         const entry = entries.get(item.promptId);
         if (entry === undefined) {
@@ -521,10 +556,11 @@ export async function readAllPages(input: Readonly<{
           else (cut ? rest : leftOut).push(item);
           continue;
         }
+        if (entry.examplesNotGiven) examplesNotGiven += 1;
         const checked = checkVerbatimExtracts(item.page.text, entry.extracts);
         results.set(item.page.pageId, Object.freeze({
           pageId: item.page.pageId, outcome: "READ", grade: entry.grade, adds: entry.adds, note: entry.note,
-          extracts: checked.kept, extractsDropped: checked.dropped.length,
+          extracts: checked.kept, extractsDropped: checked.dropped.length, examples: entry.examples,
           maker: answer.maker, rawArtifactRef: answer.rawArtifactRef, callSiteKey
         }));
       }
@@ -580,6 +616,7 @@ export async function readAllPages(input: Readonly<{
     top: Object.freeze([...top]),
     topChosenBy,
     otherPageIds: Object.freeze(input.pages.map((page) => page.pageId).filter((id) => !top.includes(id))),
-    calls: Object.freeze(calls)
+    calls: Object.freeze(calls),
+    examplesNotGiven
   });
 }

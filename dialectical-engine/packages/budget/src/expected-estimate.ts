@@ -34,6 +34,9 @@ import { isWebSearchProviderRef } from "./web-charge.js";
  * stored says which), so a MEASURED figure, and one from the start constants, adds what the plan's end-game calls are expected to cost
  * (`PlannedCall.endGame`); FIRST has them in its plan. A call the end game may not need (Free's one repair, `PlannedCall.possible`) is
  * added to the high member alone, on top of its band, in every case.
+ * What a path's OWN EXAMPLES cost to read (stage 2, Task 28b, `ExpectedAsk.ownExamplesMicros`) is in no planned call, for the calls are the same
+ * and only longer: a FIRST figure adds it to the high member, on top of the band. A MEASURED one never does, so that it is not counted twice once
+ * the finished debates of the kind have read theirs.
  * Every figure is capped at the most one run may spend and is at least one micro-unit; low <= typical <= high.
  */
 export type ExpectedRunKind = Readonly<{
@@ -100,7 +103,7 @@ export interface CallChargeSource {
 }
 
 /** What an estimator is asked: the kind, and the debate's planned calls (null: no plan could be built; the constants answer). */
-export type ExpectedAsk = Readonly<{ kind: ExpectedRunKind; plan: readonly PlannedCall[] | null }>;
+export type ExpectedAsk = Readonly<{ kind: ExpectedRunKind; plan: readonly PlannedCall[] | null; ownExamplesMicros?: number }>;
 
 export interface ExpectedCostEstimator {
   expectedCost(ask: ExpectedAsk): Promise<ExpectedFigure>;
@@ -284,8 +287,11 @@ export function expectedFigureOf(input: Readonly<{
   table: CallCostTable;
   maximumMicros: number;
   fallbackTypicalMicros: number;
+  ownExamplesMicros?: number;
 }>): ExpectedFigure {
   if (!wholeAtLeast(input.maximumMicros, 1) || !wholeAtLeast(input.fallbackTypicalMicros, 1)) invalid();
+  const ownExamples = input.ownExamplesMicros ?? 0;
+  if (!wholeAtLeast(ownExamples, 0)) invalid();
   for (const cost of input.samples) if (!wholeAtLeast(cost, 0)) invalid();
   const plan = input.plan?.filter((call) => call.possible !== true) ?? null;
   const maybe = input.plan?.filter((call) => call.possible === true) ?? [];
@@ -298,7 +304,7 @@ export function expectedFigureOf(input: Readonly<{
   const fromPlan = plan === null ? null : planFigureOf(plan, input.table);
   const raw = fromPlan ?? withEndGame({ typical: input.fallbackTypicalMicros, low: input.fallbackTypicalMicros, high: input.fallbackTypicalMicros },
     plan, input.table);
-  return banded(raw, FIRST_LOW_HUNDREDTHS, FIRST_HIGH_HUNDREDTHS, input.maximumMicros, "FIRST", 0, possible);
+  return banded(raw, FIRST_LOW_HUNDREDTHS, FIRST_HIGH_HUNDREDTHS, input.maximumMicros, "FIRST", 0, (high) => possible(high) + ownExamples);
 }
 
 type RawFigure = Readonly<{ typical: number; low: number; high: number }>;
@@ -642,7 +648,8 @@ export class RecentChargesExpectedEstimator implements ExpectedCostEstimator {
     const none = callCostTableOf([]);
     const table = samples.length < MIN_RUNS ? await tableRead
       : ask.plan?.some((call) => call.endGame === true) === true ? await tableRead.catch(() => none) : none;
-    return expectedFigureOf({ samples, plan: ask.plan, table, maximumMicros: this.#maximumMicros, fallbackTypicalMicros });
+    return expectedFigureOf({ samples, plan: ask.plan, table, maximumMicros: this.#maximumMicros, fallbackTypicalMicros,
+      ...(ask.ownExamplesMicros === undefined ? {} : { ownExamplesMicros: ask.ownExamplesMicros }) });
   }
 
   /** A kept read: fresh, or the last good one while one read refreshes it, or (none yet) that read itself. */

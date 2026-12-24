@@ -12,6 +12,8 @@
 //      top page the dig reads itself has reader 1 alone; no AI of another company is asked;
 //  (f) intent first (joined 21 Dec): a one-company debate that asked for a thing plans and reads with the result's own contracts on the
 //      company's model; readers 2 and 3 are still never asked; its answer is written and checked by the company;
+//  (g) the end game, stage 2: a debate of several companies that asked for a thing: every page reader is sent what was asked for, and
+//      nothing else new; (h) the same debate on Free searches nothing and reads no page;
 //  and the two production reads of the receipt "Add to researched" keys on (the API's, on the person's own request pool; the runner
 //  sweep's default, on the runner's login), on the stored receipts.
 // Integration suites are skipped by the CI gate: run this file by hand, alone. Every question and page is made up.
@@ -22,7 +24,7 @@ import {
   type Pool, type StoredStartPathSet
 } from "@debateai/db";
 import type { PurposeLines } from "@debateai/contract";
-import { WEB_DIG_PLANNER_RESULT_CONTRACT_ID, WEB_READ_ALL_RESULT_CONTRACT_ID } from "@debateai/judgement";
+import { WEB_DIG_PLANNER_RESULT_CONTRACT_ID, WEB_READ_ALL_EXAMPLE_CONTRACT_ID, WEB_READ_TOP_EXAMPLE_CONTRACT_ID } from "@debateai/judgement";
 import { ServeRepository } from "@debateai/serve";
 import { readRunReceiptOneCompany } from "../../apps/api/src/web-researched.js";
 import { cheapestFirst } from "../../apps/runner/src/cheapest-first.js";
@@ -75,6 +77,15 @@ const q = (pool: Pool, sql: string, id: string) => pool.query(sql, [id]).then((r
 const webRequests = (requests: readonly GateRecord[]) => requests.filter((request) => WEB_KINDS.has(request.kind));
 const options = (label: string, extra: Partial<PathsDebateOptions> = {}): PathsDebateOptions =>
   ({ label, owner: owner!, question: `preview-one-company-web-${label}`, web: { webPlan: "PLUS", planSearch: true }, ...extra });
+
+/** The step-2 lines of a person who asked to be given a thing. */
+const WISH = "A full panettone recipe with amounts, steps and times.";
+const RESULT_LINES = Object.freeze({ answers: [{ question: "What should the debate give you?", answer: "A recipe I can bake", result: true, brief: WISH }] }) as PurposeLines;
+/** A page reader's boxes, in their order, and the wish it was sent. */
+const sentToReader = (request: GateRequest) => {
+  const { contractId, fields } = materialOf(request);
+  return { contractId, boxes: fields.map((field) => field.name), wanted: fields.find((field) => field.name === "wanted")?.content };
+};
 
 /** Every source the served answer carries (an object with an extract id and a quote), wherever it sits. */
 function sourcesIn(value: unknown, found: Record<string, unknown>[] = []): Record<string, unknown>[] {
@@ -277,10 +288,8 @@ describe("a one-company dig of a debate of several companies", () => {
 
 describe("a one-company debate that asked for a thing, with the web on", () => {
   it("(f) its web part asks the result's contracts of the company's model only, no reader 2 or 3; the answer asked for is written and checked by it", async () => {
-    const lines = Object.freeze({ answers: [{ question: "What should the debate give you?", answer: "A recipe I can bake",
-      result: true, brief: "A full panettone recipe with amounts, steps and times." }] }) as PurposeLines;
     const run = await runPathsDebate(harness, database.pool, options("result", { oneCompany: true, panelRefs: [DS], endGameAttackers: 0,
-      purposeLines: lines }));
+      purposeLines: RESULT_LINES }));
     // Every call of the debate, web part and answer included, went to the company's one model.
     expect(run.gates.requests.filter((request) => request.kind !== "PROBE" && request.model !== DEEPSEEK)).toEqual([]);
     const web = webRequests(run.gates.requests);
@@ -289,7 +298,9 @@ describe("a one-company debate that asked for a thing, with the web on", () => {
     for (const planner of planners) expect(materialOf(planner).contractId).toBe(WEB_DIG_PLANNER_RESULT_CONTRACT_ID);
     const readers = web.filter((request) => request.kind === "WEB_READ_ALL" && request.answer === "OK");
     expect(readers.length).toBeGreaterThan(0);
-    for (const reader of readers) expect(materialOf(reader).contractId).toBe(WEB_READ_ALL_RESULT_CONTRACT_ID);
+    for (const reader of readers) {
+      expect(sentToReader(reader)).toEqual({ contractId: WEB_READ_ALL_EXAMPLE_CONTRACT_ID, boxes: ["question", "wanted", "answer", "pages", "site_language"], wanted: WISH });
+    }
     expect(web.filter((request) => request.kind === "WEB_READ_TOP")).toEqual([]);
     // The answer asked for: written and checked by the company's model on the main answer's keys, told of the pages; no attacker on this receipt.
     const written = run.gates.requests.filter((request) => request.kind === "END_GAME_WRITE");
@@ -299,5 +310,32 @@ describe("a one-company debate that asked for a thing, with the web on", () => {
     const answered = run.calls.filter((call) => /^(COMPOSER|POST_COMPOSE_R9|ENDGAME|RESULT):/u.test(call.call_site_key));
     expect(answered.length).toBeGreaterThanOrEqual(2);
     expect(answered.every((call) => call.actor_ref === DS && /^(COMPOSER|POST_COMPOSE_R9):/u.test(call.call_site_key))).toBe(true);
+  }, 900_000);
+});
+
+describe("a debate of several companies that asked for a thing", () => {
+  it("(g) with the web on, readers 1, 2 and 3 are each sent what was asked for, and nothing else new; the planner is the result's own", async () => {
+    const run = await runPathsDebate(harness, database.pool, options("several-result", { endGameAttackers: 0, purposeLines: RESULT_LINES }));
+    const web = webRequests(run.gates.requests).filter((request) => request.answer === "OK");
+    const of = (kind: string) => web.filter((request) => request.kind === kind);
+    for (const kind of ["WEB_DIG_PLAN", "WEB_READ_ALL", "WEB_READ_TOP"]) expect(of(kind).length, kind).toBeGreaterThan(0);
+    for (const planner of of("WEB_DIG_PLAN")) expect(sentToReader(planner)).toMatchObject({ contractId: WEB_DIG_PLANNER_RESULT_CONTRACT_ID, wanted: undefined });
+    for (const reader of of("WEB_READ_ALL")) {
+      expect(sentToReader(reader)).toEqual({ contractId: WEB_READ_ALL_EXAMPLE_CONTRACT_ID, boxes: ["question", "wanted", "answer", "pages", "site_language"], wanted: WISH });
+    }
+    for (const reader of of("WEB_READ_TOP")) {
+      expect(sentToReader(reader)).toEqual({ contractId: WEB_READ_TOP_EXAMPLE_CONTRACT_ID, boxes: ["question", "wanted", "answer", "pages"], wanted: WISH });
+    }
+    const record = await webRecordOf(run.debate.runId);
+    expect(new Set(record.readings.filter((reading) => reading.outcome === "READ").map((reading) => reading.reader))).toEqual(new Set([1, 2, 3]));
+  }, 900_000);
+
+  it("(h) on Free the same debate searches nothing and no AI is sent a page", async () => {
+    const run = await runPathsDebate(harness, database.pool, options("free-result", { plan: "free", endGameAttackers: 0, purposeLines: RESULT_LINES,
+      web: { webPlan: "FREE", planSearch: true } }));
+    expect(webRequests(run.gates.requests)).toEqual([]);
+    expect(run.queries).toEqual([]);
+    expect(run.gates.requests.some((request) => request.kind === "END_GAME_WRITE")).toBe(true);
+    expect((await webRecordOf(run.debate.runId)).readings).toEqual([]);
   }, 900_000);
 });

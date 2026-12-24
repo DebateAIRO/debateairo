@@ -295,6 +295,7 @@ export {
   PostgresRecentRunUsageSource,
   RecentRunsCostEstimator,
   estimateFromSampleCosts,
+  ownExamplesMicrosOf,
   priceRecentRun,
   settingsClassKey,
   type CostEstimator,

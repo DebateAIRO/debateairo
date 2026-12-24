@@ -94,6 +94,12 @@ export type WebSiteInput = Readonly<{
    * back passes it: versions 1 and 2 at 0, version 3 at its own number.
    */
   readerOneResendCallsPerPack?: number;
+  /**
+   * The end game, stage 2, Task 28b: PATHS only, and only ever true: every path's arguing also reads that path's own complete examples, whole.
+   * It moves no count and stands in no receipt (a receipt's form is strict, and an older release would refuse it): the run's stored ask says it
+   * (`own_examples`), and only the price reads it here.
+   */
+  ownExamples?: true;
 }>;
 
 /** The web part's counts, camelCase (the estimate and the runner read these). */
@@ -126,6 +132,8 @@ export type WebSites = Readonly<{
   origin?: WebOrigin;
   /** PATHS only: the packs every path's arguing call reads (every chosen path's pages, labelled; owner 31 Oct) = packs. */
   packReadsPerCall?: number;
+  /** PATHS only (Task 28b): each path's arguing also reads that path's own complete examples; no receipt holds it (`webReceipt`). */
+  ownExamples?: true;
 }>;
 
 const invalid = (message: string): never => {
@@ -186,6 +194,9 @@ export function webSitesOf(input: WebSiteInput): WebSites {
   let resultsPerSearch: number;
   let plannerCalls: number = start.plannerCalls;
   if (input.kind !== "PATHS" && input.origin !== undefined) return invalid("Only a path debate's web part has an origin");
+  if (input.ownExamples !== undefined && (input.kind !== "PATHS" || input.ownExamples !== true)) {
+    return invalid("Only a path debate's web part reads its own examples, and says so with true");
+  }
   if (input.kind === "PATHS") {
     // V4 start step, Task 8: every chosen path is a pack, counted as a debate's start counts one path, with its own planner.
     if (input.origin !== "START" && input.origin !== "DIG") return invalid("A path debate's web part names its origin, START or DIG");
@@ -240,7 +251,8 @@ export function webSitesOf(input: WebSiteInput): WebSites {
     readerOneCalls: packs * readerOneCallsPerPack,
     pickCalls: packs * start.pickCallsPerPack,
     topReaderCalls: packs * start.topReaders,
-    ...(input.kind === "PATHS" ? { origin: input.origin!, packReadsPerCall: packs } : {})
+    ...(input.kind === "PATHS" ? { origin: input.origin!, packReadsPerCall: packs } : {}),
+    ...(input.ownExamples === true ? { ownExamples: true as const } : {})
   });
 }
 

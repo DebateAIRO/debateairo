@@ -1147,6 +1147,18 @@ export function judgeConsiderationSourcesPromptContract(
   });
 }
 
+/**
+ * The end game, stage 2, Task 28c: the field of a path's own complete examples, whole, beside the packs every path reads (`sources`), right
+ * after it. Its text has the shape of one pack: pages, and extracts with ids of the same kind.
+ */
+export const OWN_EXAMPLES_FIELD = "sources_of_this_path";
+
+/** The closed table of a leg that reads its path's own examples: its sources variant's, with that field right after `sources`. */
+export function materialFieldsWithOwnExamples(table: readonly string[]): readonly string[] {
+  if (!table.includes("sources")) throw new TypedDomainError("JUDGE_SOURCES_LEG_INVALID", "Only a leg that reads sources reads its path's own examples");
+  return Object.freeze(table.flatMap((name) => name === "sources" ? [name, OWN_EXAMPLES_FIELD] : [name]));
+}
+
 /** Each sources variant's closed material table (prompts.ts holds them; re-read here so the two stay one decision). */
 export function judgeSourcesMaterialFields(
   leg: "assigned-root" | JudgeSourcesLegKind,

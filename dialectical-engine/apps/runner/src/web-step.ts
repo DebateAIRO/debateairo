@@ -64,9 +64,12 @@ import {
   prepareLeasedContentEncryptionForRun, type CryptoEnvelope, type WebEvidenceRead, type WebPlanPathRecord, type WebSealed
 } from "@debateai/db";
 import { cutQuoteAtWordEdge, questionWithPurposeLines, type PurposeLines } from "@debateai/contract";
-import { addressKey, digSearchSameAs, findVerbatim, selectPathPages, siteOf } from "@debateai/evidence";
 import {
-  WEB_DIG_PLANNER_RESULT_PROMPT_CONTRACT, WEB_PREPICK_PROMPT_CONTRACT, WEB_READ_ALL_RESULT_PROMPT_CONTRACT, WEB_READ_TOP_RESULT_PROMPT_CONTRACT,
+  EXAMPLE_LIMITS, addressKey, digSearchSameAs, examplePage, findVerbatim, lookBackWindow, selectPathPages, siteOf
+} from "@debateai/evidence";
+import {
+  WEB_DIG_PLANNER_RESULT_PROMPT_CONTRACT, WEB_PREPICK_PROMPT_CONTRACT, WEB_READ_ALL_EXAMPLE_PROMPT_CONTRACT, WEB_READ_ALL_RESULT_PROMPT_CONTRACT,
+  WEB_READ_TOP_EXAMPLE_PROMPT_CONTRACT, WEB_READ_TOP_RESULT_PROMPT_CONTRACT,
   WEB_TOP_COUNT_BY_MODE, webPickCallSiteKey, webPrePickCallSiteKey, webPrePickMaterialFields, webPrePickReplySchema,
   type WebMode, type WebPlannerPoint
 } from "@debateai/judgement";
@@ -92,9 +95,9 @@ import {
   type WebPathsPlannerPath, type WebPlanOutcome, type WebPlanPathStatus
 } from "./web-planner.js";
 import {
-  WEB_READER_INPUT_OVER_LIMIT, WEB_READER_ONE_LIMITS, readAllPages, type ReaderOneCall, type ReaderOnePage, type ReaderOnePageRead
+  WEB_READER_INPUT_OVER_LIMIT, WEB_READER_ONE_LIMITS, readAllPages, type ReaderOneCall, type ReaderOnePage, type ReaderOnePageRead, type ReaderOnePageResult
 } from "./web-reader-all.js";
-import { runWebTopReaders, webMaterialWithPageTexts, type WebTopReaderCall, type WebTopReadersResult } from "./web-readers-top.js";
+import { runWebTopReaders, webMaterialWithPageTexts, type WebTopReaderCall, type WebTopReading, type WebTopReadersResult } from "./web-readers-top.js";
 import {
   postgresWebReuseSource, reusedOfReadingContent, reusedReaderOneExtracts, reusedReadingContent, type WebReuseSource,
   type WebReusedPage
@@ -378,12 +381,17 @@ export type WebStepInput = Readonly<{
  * thing, so every path's planner asks web.plan-dig.result.v1 (wording F) and its readers web.read-all.result.v1 and web.read-top.result.v1
  * (wording G), at START only (a DIG step keeps today's); absent or false, today's contracts, byte for byte. A resumed run passes the
  * same flag, so it never mixes wordings.
- * `role` and `wanted` (the end game, stage 2, Task 20): the run's role in the person's answer and what they want of it, for a first debate that
- * writes one and for a dig in a debate that has one. Absent: no role. No wording is chosen by them yet; `result` stays the first debate's alone.
+ * `role` and `wanted` (the end game, stage 2): the run's role in the person's answer and what they want of it, for a first debate that writes
+ * one and for a dig in a debate that has one. The page readers follow them, at START and at DIG: they ask web.read-all.result.v2 and
+ * web.read-top.result.v2, which copy each page's complete examples, and are sent `wanted` (`stepReadersOf`). The planner does not: it stays
+ * with `result`. Absent, or a blank `wanted`: the readers `result` names.
+ * `argued` (stage 2, Task 23b): the run goes on and an opening of it is on record, so the web reading is over (`carryArguedPaths`).
  */
 export type WebStepPathsMode = Readonly<{ origin: "START" | "DIG"; cap: number; paths: readonly WebPathsPlannerPath[]; alreadyInvestigated: string;
   reuse: WebReuseSource | null; purposeLines: PurposeLines | null; result?: boolean;
-  role?: AnswerRole; wanted?: string }>;
+  role?: AnswerRole; wanted?: string;
+  /** An opening of this debate is on record (Ruling 169). */
+  argued?: true }>;
 
 /**
  * A dig's web input (W4-2, R22 decision 9): its picks in order (0135: a suggestion, the person's edit of one, or their own
@@ -545,7 +553,10 @@ type StepSearch = Readonly<{
   lookBack: "12m" | "3y" | "none";
   /** A dig's search: what makes it the same request as another pick's, sent once (`digSearchSameAs`). */
   sameAs?: string | null;
+  /** A search read back from its own row (`carryArguedPaths`): the row's id; absent, worked out from `key`. */
+  storedId?: string;
 }>;
+const searchIdOf = (runId: string, search: StepSearch): string => search.storedId ?? webStepRowId(runId, "search", search.key);
 
 /** One group of searches read together into one pack: a path of a first debate, or a pick of a dig (under its own path_ref). */
 type StepGroup = Readonly<{
@@ -562,14 +573,35 @@ type StepGroup = Readonly<{
   serves: readonly string[];
   /** The chosen words a dig's pick is kept with in its pack (the arguing reads them); null on a first debate. */
   chosen: string | null;
-  /** A result debate's path (intent first, part 2): its readers' contracts (wording G). Absent: today's, on every other group. */
-  readers?: StepReaderContracts;
+  /** What this path's page readers are asked (`stepReadersOf`). Absent: today's contracts. */
+  readers?: StepReaders;
+  /** The path is being argued (`carryArguedPaths`): its pack as it stands, or its quotes after our sweep, or no pack. */
+  argued?: true;
 }>;
 
-/** The readers' contracts of a result debate's path: reader 1's and readers 2 and 3's, each today's form. */
-type StepReaderContracts = Readonly<{ readAll: PromptContract; readTop: PromptContract }>;
-const RESULT_READERS: StepReaderContracts = Object.freeze({
+/** A path's page readers: reader 1's contract, readers 2 and 3's, and what the person asked for when the two copy complete examples of it. */
+type StepReaders = Readonly<{ readAll: PromptContract; readTop: PromptContract; wanted?: string }>;
+const RESULT_READERS: StepReaders = Object.freeze({
   readAll: WEB_READ_ALL_RESULT_PROMPT_CONTRACT, readTop: WEB_READ_TOP_RESULT_PROMPT_CONTRACT });
+
+/** A wish as ONE line, as the page readers are told it ("a line saying what that is"): a line break or a run of spaces is one space, nothing else changes. */
+const onOneLine = (wish: string): string => wish.replace(/[\s\u0085]{2,}|[\n\r\v\f\u0085\u2028\u2029]/gu, " ");
+
+/**
+ * Which page readers a path debate's step asks (the end game, stage 2, Task 27): a run with a role in the person's answer, a dig among them,
+ * asks the readers that copy complete examples and sends them its wish as it is stored, on one line, the one thing they are told beside what every
+ * reader reads. Without a role, or with a blank wish, a first debate that asked for a thing keeps its readers and every other run today's (null).
+ */
+function stepReadersOf(paths: WebStepPathsMode, result: boolean): StepReaders | null {
+  if (paths.role !== undefined && paths.wanted !== undefined && paths.wanted.trim() !== "") {
+    return Object.freeze({ readAll: WEB_READ_ALL_EXAMPLE_PROMPT_CONTRACT, readTop: WEB_READ_TOP_EXAMPLE_PROMPT_CONTRACT, wanted: onOneLine(paths.wanted) });
+  }
+  return result ? RESULT_READERS : null;
+}
+
+/** The members a call of a path's page readers carries: its contract, with the wish when that contract names it; none for today's readers. */
+const readerAskOf = (group: StepGroup, which: "readAll" | "readTop"): Readonly<{ contract?: PromptContract; wanted?: string }> =>
+  group.readers === undefined ? {} : { contract: group.readers[which], ...(group.readers.wanted === undefined ? {} : { wanted: group.readers.wanted }) };
 
 /** What the planner decided, per branch: its kind, each path's decision, and the groups to search. */
 type StepPlan = Readonly<{
@@ -667,8 +699,10 @@ async function planDig(input: WebStepInput, dig: WebStepDig, keepRoom: Readonly<
  * for 10 results a search; DIG for 5, reusing its investigation's read pages. The same words from two paths are one search, as in a dig.
  */
 async function planPaths(input: WebStepInput, paths: WebStepPathsMode, keepRoom: Readonly<{ keepRoomMicros?: number }>): Promise<StepPlan> {
-  // Plan decision 1: only a first debate's paths (START) take the result wording; a dig's paths keep today's, whatever the flag says.
+  // Two questions. The planner's result wording is a first debate's alone (START): a dig's planner keeps today's, whatever the flag says.
+  // The page readers follow the run's role in the person's answer, which a dig may have too.
   const result = paths.result === true && paths.origin === "START";
+  const readers = stepReadersOf(paths, result);
   const plan = await planPathWebSearches({
     planId: input.planId ?? "FREE", webSwitchedOn: input.webSwitchedOn, mode: input.mode, runId: input.runId,
     subjectItemId: input.subjectItemId, question: questionWithPurposeLines(input.question, paths.purposeLines, { answersSaid: true }),
@@ -708,11 +742,79 @@ async function planPaths(input: WebStepInput, paths: WebStepPathsMode, keepRoom:
           key: search.searchId, status: search.status, text: search.text, side: "dig", scope: search.scope, language: search.language,
           country: search.country, afterDate: search.afterDate, lookBack: LOOK_BACK[search.pace], sameAs: digSearchSameAs(search) })),
         searchMode: paths.origin, reuse: paths.origin === "DIG" ? paths.reuse : null, serves: Object.freeze([path.pathRef]), chosen: null,
-        ...(result ? { readers: RESULT_READERS } : {}) }));
+        ...(readers === null ? {} : { readers }) }));
     }
     return Object.freeze({ pathId: path.pathRef, status: "PLANNED", reason: null, searchesToSend: sends.length });
   });
   return Object.freeze({ kind: plan.kind, failedCode: null, statuses: Object.freeze(statuses), groups: Object.freeze(groups), pathFailures: failures });
+}
+
+const pathWithoutPack = (pathRef: string, status: WebStepPathStatus, code: string | null): WebStepPathOutcome => Object.freeze({
+  pathRef, status, code, searchesSent: 0, pageIds: Object.freeze([]), top: Object.freeze([]), packId: null, extractLabels: Object.freeze([])
+});
+
+/**
+ * THE WEB READING IS OVER (the end game, stage 2, Task 23b, Rulings 169 and 177): a path debate that goes on with an opening on record. What
+ * argues holds the packs, so another pack would have every round asked and paid again. No planner is asked, no decision is written and no page
+ * is chosen or read anew: each path goes on from what an earlier copy stored (`runGroup`), its stored pack as it stands; after our sweep, its
+ * stored picks and quotes (`carriedReading`, whose search for the text of a cut quote is the site's); with neither, no pack. A search that was
+ * planned and never sent stays unsent. Its searches are read back from their own rows, the look-back date counted as for every resumed run.
+ */
+async function carryArguedPaths(input: WebStepInput, paths: WebStepPathsMode, keepRoom: Readonly<{ keepRoomMicros?: number }>): Promise<WebStepResult> {
+  const log = input.log ?? defaultLog;
+  const stops = stopperOf(input);
+  const { runId } = input;
+  const result = (outcomes: readonly WebStepPathOutcome[]): WebStepResult => Object.freeze({ plan: "PLANNED", paths: Object.freeze([...outcomes]) });
+  const none = (code: string): WebStepResult => result(paths.paths.map((path) => pathWithoutPack(path.pathRef, "FAILED", code)));
+  let ports: WebStepPorts;
+  try {
+    ports = await input.prepare();
+  } catch (error) {
+    if (stops(error)) throw error;
+    log("WEB_STEP_UNAVAILABLE", { runId, code: codeOf(error) });
+    return none(codeOf(error));
+  }
+  try {
+    let stored: WebEvidenceRead | null;
+    try {
+      stored = await ports.store.read(runId);
+    } catch (error) {
+      if (stops(error)) throw error;
+      log("WEB_EVIDENCE_UNREADABLE", { runId, code: codeOf(error) });
+      return none("WEB_EVIDENCE_UNREADABLE");
+    }
+    if (stored === null) return none("WEB_EVIDENCE_NOT_LIVE");
+    const evidence = stored;
+    const readers = stepReadersOf(paths, paths.result === true && paths.origin === "START");
+    const searchOf = (row: WebEvidenceRead["searches"][number]): StepSearch => {
+      // The web switched off: no search is sent, not even for the text of a cut quote.
+      const words: unknown = row.content === null || !input.webSwitchedOn ? null : ports.cipher.open(WEB_EVIDENCE_CARRIERS.search, row.search_id, row.content);
+      const text = isObject(words) && typeof words.query === "string" ? words.query : null;
+      const scope = row.language_kind === "english" ? "ENGLISH" as const : "LOCAL" as const;
+      const pace = row.look_back === "12m" ? "FAST" as const : row.look_back === "3y" ? "NORMAL" as const : "SLOW" as const;
+      const { afterDate } = lookBackWindow(pace, input.asOf);
+      return Object.freeze({ key: row.search_id, storedId: row.search_id, status: "SEND", text, side: "dig", scope, language: row.language, country: row.country,
+        afterDate, lookBack: LOOK_BACK[pace], sameAs: digSearchSameAs({ scope, country: row.country, text, afterDate }) });
+    };
+    const { readersOne, topReaders: topMembers } = seatsOfStep(input);
+    const oneSearch = new Map<string, Promise<OneSearchAnswer>>();
+    const settled = await Promise.allSettled(paths.paths.map(async (path, index): Promise<WebStepPathOutcome> => {
+      const rows = evidence.searches.filter((row) => row.path_ref === path.pathRef);
+      if (rows.length === 0) return pathWithoutPack(path.pathRef, "NO_SEARCH_PLANNED", null);
+      const group: StepGroup = Object.freeze({ pathRef: path.pathRef, index, answer: path.chosen, searches: rows.map(searchOf), searchMode: paths.origin,
+        reuse: null, serves: Object.freeze([path.pathRef]), chosen: null, argued: true, ...(readers === null ? {} : { readers }) });
+      return (await runGroup({ input, ports, evidence, group, readersOne, topMembers, keepRoom, stops, log, oneSearch })).path;
+    }));
+    const abandoned = settled.find((entry): entry is PromiseRejectedResult => entry.status === "rejected" && stops(entry.reason));
+    if (abandoned !== undefined) throw abandoned.reason;
+    return result(settled.map((entry, index) => {
+      if (entry.status === "fulfilled") return entry.value;
+      log("WEB_PATH_FAILED", { runId, path: index, code: codeOf(entry.reason) });
+      return pathWithoutPack(paths.paths[index]!.pathRef, "FAILED", codeOf(entry.reason));
+    }));
+  } finally {
+    await ports.close().catch(() => undefined);
+  }
 }
 
 /**
@@ -729,6 +831,8 @@ export async function runWebStep(input: WebStepInput): Promise<WebStepResult> {
   const roomMicros = dig === null && pathsMode === null ? input.keepRoomMicros : input.digKeepRoomMicros ?? input.keepRoomMicros;
   const keepRoom = roomMicros !== undefined && roomMicros > 0 ? { keepRoomMicros: roomMicros } : {};
   const stops = stopperOf(input);
+  // Free never searched, so it holds nothing to go on from: today's way, which opens nothing.
+  if (pathsMode?.argued === true && input.planId !== "FREE") return carryArguedPaths(input, pathsMode, keepRoom);
 
   const plan = pathsMode !== null ? await planPaths(input, pathsMode, keepRoom)
     : dig === null ? await planFirstDebate(input, keepRoom) : await planDig(input, dig, keepRoom);
@@ -745,9 +849,7 @@ export async function runWebStep(input: WebStepInput): Promise<WebStepResult> {
       log("WEB_PLAN_STATUS_NOT_RECORDED", { runId: input.runId, code: codeOf(error) });
     }
   };
-  const bare = (pathRef: string, status: WebStepPathStatus, code: string | null): WebStepPathOutcome => Object.freeze({
-    pathRef, status, code, searchesSent: 0, pageIds: Object.freeze([]), top: Object.freeze([]), packId: null, extractLabels: Object.freeze([])
-  });
+  const bare = pathWithoutPack;
   const result = (paths: readonly WebStepPathOutcome[], digSummary?: WebStepDigSummary): WebStepResult => Object.freeze({
     plan: plan.kind, paths: Object.freeze([...paths]), ...(digSummary === undefined ? {} : { dig: digSummary }) });
   /** A path that sends no search of its own: FAILED with its own code when it failed by itself, else NO_SEARCH_PLANNED. */
@@ -860,6 +962,10 @@ type GroupOutcome = Readonly<{
 /** A reused page's carried reading of readers 2 and 3 (0132 keeps a line for every READ reading: no leads of its own). */
 const CARRIED_TOP_LINE = Object.freeze({ leads: Object.freeze([]) });
 
+/** Whether two readers of the top pages read a page and each found nothing in it for the question. */
+const bothGradedZero = (readings: readonly Readonly<{ outcome: string; grade: number | null }>[]): boolean =>
+  readings.filter((reading) => reading.outcome === "READ").length >= 2 && readings.every((reading) => reading.outcome !== "READ" || reading.grade === 0);
+
 /** One group, from its searches to its pack. Throws only for what ends the group (the caller marks its paths FAILED). */
 async function runGroup(context: GroupContext): Promise<GroupOutcome> {
   const { input, ports, evidence, group, log, stops } = context;
@@ -883,7 +989,7 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
 
   /** One search: read back when this run stored it already, else sent now (charged only when answered), then its row. */
   const searchOnce = async (search: StepSearch, order: number): Promise<SearchDone> => {
-    const searchId = webStepRowId(runId, "search", search.key);
+    const searchId = searchIdOf(runId, search);
     const kept = storedSearches.get(searchId);
     if (kept !== undefined) {
       const answered = kept.outcome === "FOUND" || kept.outcome === "EMPTY";
@@ -966,19 +1072,27 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
     // A resumed path whose pack is stored while texts it read are gone (an earlier copy carried it after our sweep and held the texts
     // in memory only) is carried from that pack as it stands: no reader is asked, nothing is picked, quoted or written again, and the
     // AIs read the pack that copy wrote, the same words under each label (`packAsStored`).
-    asStored = gone.length > 0 ? packAsStored(context, keptPages, orderOf) : null;
+    // Stage 2, Task 28: a run that marks complete examples is carried from its stored pack also when every text is still there. Readers 2
+    // and 3 asked again under a new release's wording would mark examples under labels the stored quotes already hold: the pack, and
+    // every point argued from it, stay as they are. This holds for a path WITH a stored pack that opens. Readers 2 and 3 are still asked
+    // for a path whose quotes a sweep cut (`carriedReading`, to find them whole), one that stopped before its first quote was stored, one
+    // that finished without a pack (until an opening is on record), and, rarely, one whose stored pack or short quotes cannot be read.
+    // Task 23b: a path that is being argued is always carried from its stored pack.
+    asStored = gone.length > 0 || group.argued === true || group.readers?.wanted !== undefined ? packAsStored(context, keptPages, orderOf) : null;
     // A resumed path whose reading had reached its quotes before our sweep took the pack (its picks or its shown quotes are stored, its
     // pack is gone) is carried as it was read: its top pages, notes, leads and labels from the store, never read or picked again, so
     // what the page shows under each label is what the AIs are given under it (`carriedReading`).
-    const fromQuotes = asStored === null ? await carriedReading(context, keptPages, orderOf) : null;
+    // Being argued with every text still there: our sweep took nothing, so a missing pack was never kept, and the path argued without one.
+    const arguedWithout = group.argued === true && gone.length === 0;
+    const fromQuotes = asStored === null && !arguedWithout ? await carriedReading(context, keptPages, orderOf) : null;
     carried = fromQuotes;
     // A kept page whose text is gone (our passage sweep took it from a debate that failed, or 0133's after 30 idle days) is fetched again
     // from the search that found it, at the site's cost, only where this copy reads it: every such page of a path read again; of a path
-    // carried from its shown quotes, the top pages with a quote cut that readers 2 and 3 may find whole there; of one carried from its
-    // pack, none. A search whose pages are not needed is not sent again. Nothing is said on the page.
+    // carried from its shown quotes, the pages readers 2 and 3 read again for a cut quote (`pagesToReadAgain`), no more than they read; of
+    // one carried from its pack, none. A search whose pages are not needed is not sent again. Nothing is said on the page.
     const carriedRead = fromQuotes === null || context.topMembers.length === 0 ? null
-      : new Set(fromQuotes.quotes.filter((quote) => quote.cut && fromQuotes.keptTop.includes(quote.pageId)).map((quote) => quote.pageId));
-    const wanted = asStored !== null ? [] : fromQuotes === null ? gone : gone.filter((page) => carriedRead?.has(page.page_id) === true);
+      : new Set(pagesToReadAgain(fromQuotes).slice(0, WEB_TOP_COUNT_BY_MODE[input.mode]));
+    const wanted = asStored !== null || fromQuotes === null && group.argued === true ? [] : fromQuotes === null ? gone : gone.filter((page) => carriedRead?.has(page.page_id) === true);
     if (wanted.length < gone.length) log("WEB_RESUME_TEXTS_LEFT", { runId, path: index, gone: gone.length, fetched: wanted.length });
     if (wanted.length > 0) {
       for (const [pageId, again] of await fetchKeptTextsAgain(context, wanted)) {
@@ -1091,8 +1205,8 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
     },
     refOf: webReplyTextRef
   }) };
-  // A result debate's path asks its readers' result contracts (wording G) here and when a resumed run reads again; else today's.
-  const topContract = group.readers === undefined ? {} : { contract: group.readers.readTop };
+  // What readers 2 and 3 are asked, here and when a resumed run reads again.
+  const topAsk = readerAskOf(group, "readTop");
   // Readers 2 and 3's one call each (`runWebTopReaders`), through the debate's lane.
   const topCall: WebTopReaderCall = async (request) => {
     const member = context.topMembers.find((entry) => entry.providerRef === request.seat.providerRef)!;
@@ -1123,17 +1237,24 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
     const pageOf = new Map(pages.map((page) => [page.pageId, page]));
     // A quote longer than its shown 120 characters lost its tail with the sweep: readers 2 and 3 read the top pages again (at the
     // site's cost) only to find it whole; a new quote takes a label only when it is that label's shown quote, whole.
+    // A complete example cut the same way (Task 28) is looked for among what they mark as one, never among their passages: a part of it
+    // is no example. They read only so many pages, and the top pages keep their places: one passed over is said in the log.
     const recover = carried.quotes.filter((quote) => quote.cut && pageOf.has(quote.pageId));
-    const targets = carried.keptTop.filter((pageId) => pageOf.has(pageId) && recover.some((quote) => quote.pageId === pageId));
+    const toReadAgain = pagesToReadAgain(carried);
+    const targets = toReadAgain.filter((pageId) => pageOf.has(pageId)).slice(0, WEB_TOP_COUNT_BY_MODE[input.mode]);
+    // Past their number, with its text held or not (a text that is gone is not fetched for a page passed over).
+    const passedOver = toReadAgain.slice(WEB_TOP_COUNT_BY_MODE[input.mode]).filter((pageId) => !targets.includes(pageId)).length;
+    if (passedOver > 0) log("WEB_RESUME_PAGES_NOT_READ_AGAIN", { runId, path: index, pages: passedOver });
     let found: readonly Readonly<{ pageId: string; quote: string }>[] = [];
+    let markedPages: readonly Readonly<{ pageId: string } & PageExamples>[] = [];
     if (targets.length > 0 && context.topMembers.length > 0) {
       const readerOneMaker = context.readersOne[0]?.maker ?? "";
       const again = await runWebTopReaders({
-        pathIndex: index, mode: input.mode, question: input.question, answer: group.answer, ...topContract,
+        pathIndex: index, mode: input.mode, question: input.question, answer: group.answer, ...topAsk,
         pages: targets.map((pageId) => { const page = pageOf.get(pageId)!; return Object.freeze({ pageId, title: page.title ?? page.site,
           site: page.site, date: page.date, text: page.text, textDigest: page.textDigest }); }),
         readerOne: targets.map((pageId) => ({ pageId, grade: carried.gradeOf(pageId),
-          extracts: carried.quotes.filter((quote) => quote.pageId === pageId && quote.foundBy.includes(1)).map((quote) => quote.quote) })),
+          extracts: carried.quotes.filter((quote) => quote.kind === "QUOTE" && quote.pageId === pageId && quote.foundBy.includes(1)).map((quote) => quote.quote) })),
         readerOneMaker,
         otherReaderOneMakers: context.topMembers.filter((member) => carried.readerOneMakerSlugs.has(webMakerSlug(member.maker))
           && !sameMakerName(member.maker, readerOneMaker)).map((member) => member.maker),
@@ -1143,19 +1264,66 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
         ...(input.openReplayStep === undefined ? {} : { openReplayStep: (members) => input.openReplayStep!(members, input.contractHash) })
       });
       found = again.extracts;
+      markedPages = targets.map((pageId) => ({ pageId, ...examplesOfPage(pageOf.get(pageId)!.text, copiesOfPage(pageId, again.readings)) }));
     }
-    const quotes = carried.quotes.map((quote) => {
+    const foundExamples = markedPages.flatMap(({ pageId, whole }) => whole.map(({ quote }) => ({ pageId, quote })));
+    // These readers do not repeat among their passages what they mark as an example, so a cut passage may stand there. It is then a complete
+    // example like any other, with its mark, and never the whole example as an ordinary quote: it takes one of the path's places. Where its
+    // page already has that example under another label it only began at the same words, and stays the quote it was; past the path's
+    // number it is the beginning of a lost example like any other, and its page has lost one. The places taken are those of the examples the
+    // path still has: never cut, or found whole now. One just lost takes none.
+    const beginsAt = (quote: CarriedQuote): string => `${quote.pageId} ${quote.shown}`;
+    const held = new Set(carried.quotes.filter((quote) => quote.kind !== "QUOTE").map(beginsAt));
+    const wholeIn = (among: typeof found, quote: CarriedQuote) => among.find((one) => one.pageId === quote.pageId && cutQuoteAtWordEdge(one.quote) === quote.shown);
+    let room = EXAMPLE_LIMITS.perPath - carried.quotes.filter((quote) => quote.kind !== "QUOTE"
+      && (quote.cut ? wholeIn(foundExamples, quote) !== undefined : quote.kind === "EXAMPLE")).length;
+    const quotes = carried.quotes.map((quote): CarriedQuote => {
       if (!quote.cut) return quote;
-      const whole = found.find((candidate) => candidate.pageId === quote.pageId && cutQuoteAtWordEdge(candidate.quote) === quote.shown);
-      return whole === undefined ? quote : Object.freeze({ ...quote, quote: whole.quote, cut: false });
+      const passage = quote.kind === "QUOTE" ? wholeIn(found, quote) : undefined;
+      if (passage !== undefined) return Object.freeze({ ...quote, quote: passage.quote, cut: false });
+      const example = wholeIn(foundExamples, quote);
+      if (example === undefined) return quote;
+      if (quote.kind === "QUOTE") {
+        if (held.has(beginsAt(quote))) return quote;
+        if (room <= 0) return Object.freeze({ ...quote, kind: "PART" as const });
+        held.add(beginsAt(quote));
+        room -= 1;
+      }
+      return Object.freeze({ ...quote, kind: "EXAMPLE" as const, quote: example.quote, cut: false });
     });
+    // An example not found whole again is no example any more: its beginning stays under its label as an ordinary quote, so what cites it
+    // still names its page, and the page says that its example was not kept. Nobody who argues is shown that beginning (`example_part`).
+    const isExample = (quote: CarriedQuote): boolean => quote.kind === "EXAMPLE" && !quote.cut;
+    // What the readers marked on a page they read again and the path does not keep marks that page too, by the rule of a first reading
+    // (`packExamplesOf`): one past the size, one found whole that no quote kept here holds, or a copy that could not be used where the page keeps no example.
+    const unkept = new Set(markedPages.filter(({ pageId, whole, lost: pastSize, unused }) => {
+      for (const { code, readers } of unused) log(code, { runId, path: index, pageId, readers });
+      const here = quotes.filter((quote) => quote.pageId === pageId && quote.kind !== "PART" && !quote.cut);
+      const isKept = ({ quote }: Readonly<{ quote: string }>): boolean => here.some((kept) => onOneLine(kept.quote).includes(onOneLine(quote)));
+      return pastSize || !whole.every(isKept) || unused.length > 0 && !here.some(isExample);
+    }).map(({ pageId }) => pageId));
+    const examples = [...new Set([...quotes.filter((quote) => quote.kind !== "QUOTE").map((quote) => quote.pageId), ...unkept])].map((pageId): WebPackExamplePage => {
+      const here = quotes.filter((quote) => quote.kind !== "QUOTE" && quote.pageId === pageId);
+      return Object.freeze({ pageId, lost: unkept.has(pageId) || here.some((quote) => !isExample(quote)), examples: Object.freeze(here.filter(isExample)
+        .map((quote) => Object.freeze({ quote: quote.quote, foundBy: quote.foundBy, label: quote.label }))) });
+    });
+    const lost = examples.filter((page) => page.lost).length;
+    if (lost > 0) log("WEB_RESUME_EXAMPLE_LOST", { runId, path: index, pages: lost });
+    // The marks of examples never kept stood only in the pack that is gone, and a stop in the middle of writing the quotes leaves no trace of
+    // an example not yet written: nothing says now which pages had one (a page read again just now says so itself, above). DECIDED (24 December):
+    // this line is enough. No row is kept that would outlive the pack for it, so in these two cases a person is not told that an example was lost.
+    // The same holds for the beginning of an example past the most a path keeps, shown as a `PART`: a copy that stops between writing its quotes and
+    // its pack leaves that beginning as an ordinary quote with no mark, and the next copy argues from it as from any other.
+    if (group.readers?.wanted !== undefined) log("WEB_RESUME_EXAMPLE_MARKS_GONE", { runId, path: index });
     log("WEB_RESUME_READING_CARRIED", { runId, path: index, top: carried.keptTop.length, quotes: quotes.length,
       cut: recover.length, recovered: quotes.filter((quote, at) => carried.quotes[at]!.cut && !quote.cut).length });
-    const stored = await storePack({ keptTop: carried.keptTop, pageOf: (pageId) => carried.pageOf.get(pageId)!, noteOf: carried.noteOf,
-      quotes, leads: carried.leads, leadsLeftOut: 0 });
+    const stored = await storePack(context, { keptTop: carried.keptTop, pageOf: (pageId) => carried.pageOf.get(pageId)!, noteOf: carried.noteOf,
+      quotes: quotes.filter((quote) => !isExample(quote)).map((quote) => quote.kind === "QUOTE" ? quote : { ...quote, part: true as const }),
+      examples, leads: carried.leads, leadsLeftOut: 0 });
     return outcome(null, stored.packId === null ? [] : carried.keptTop, stored.packId, stored.labels, carried.pageIds);
   }
-  if (pages.length === 0) return outcome(null);
+  // Task 23b: a path that is being argued and holds neither pack nor quotes argued without sources, and gets none halfway.
+  if (group.argued === true || pages.length === 0) return outcome(null);
   if (context.readersOne.length === 0) {
     // Nobody can read the pages: the path goes on without them, and the page says it was not looked up (its pages have no reading).
     log("WEB_READER_ONE_NO_SEAT", { runId, path: index, pages: pages.length });
@@ -1185,7 +1353,7 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
     site: page.site, date: page.date, text: page.text, textDigest: page.textDigest });
   const readerOneReserve = webReaderOneCallsReserved(input);
   const read = await readAllPages({ answerIndex: index, question: input.question, answer: group.answer,
-    ...(group.readers === undefined ? {} : { contract: group.readers.readAll }),
+    ...readerAskOf(group, "readAll"),
     siteLanguage: input.siteLanguage.name, topCount: WEB_TOP_COUNT_BY_MODE[input.mode], pages: pages.map(asReaderPage), call: readerOneCall,
     callsMax: Math.max(0, readerOneReserve - readerOneChoices),
     ...(known.size === 0 ? {} : { known: new Map([...known].map(([pageId, page]) => [pageId, Object.freeze({ grade: page.grade,
@@ -1196,6 +1364,8 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
   if (readerOneSent > readerOneReserve) {
     log("WEB_READER_ONE_PAST_RESERVE", { runId, path: index, calls: readerOneSent, reserved: readerOneReserve });
   }
+  // A reader asked for complete examples that left the member out did not say whether the page has one: counted, never a stop.
+  if (read.examplesNotGiven > 0) log("WEB_READER_ONE_EXAMPLES_MISSING", { runId, path: index, pages: read.examplesNotGiven });
   const pageOf = new Map(pages.map((page) => [page.pageId, page]));
 
   // Readers 2 and 3 on the top pages they have not read in the investigation; a reused top page they read is carried.
@@ -1203,7 +1373,7 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
   const toRead = read.top.filter((pageId) => !carriedTop.has(pageId));
   const readOf = new Map(read.pages.filter((page): page is ReaderOnePageRead => page.outcome === "READ").map((page) => [page.pageId, page]));
   const top: WebTopReadersResult = await runWebTopReaders({
-    pathIndex: index, mode: input.mode, question: input.question, answer: group.answer, ...topContract,
+    pathIndex: index, mode: input.mode, question: input.question, answer: group.answer, ...topAsk,
     pages: toRead.map((pageId) => { const page = pageOf.get(pageId)!; return Object.freeze({ pageId, title: page.title ?? page.site,
       site: page.site, date: page.date, text: page.text, textDigest: page.textDigest }); }),
     readerOne: toRead.flatMap((pageId) => { const got = readOf.get(pageId); return got === undefined ? []
@@ -1256,16 +1426,18 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
 
   // A top page both readers 2 and 3 graded 0 (now, or when a reused page was read in the investigation) is left out: reader 1
   // alone chose it, and two other companies found nothing in it for this question. Its readings stay on record.
-  const bothGradedZero = (readings: readonly Readonly<{ outcome: string; grade: number | null }>[]): boolean =>
-    readings.filter((reading) => reading.outcome === "READ").length >= 2 && readings.every((reading) => reading.outcome !== "READ" || reading.grade === 0);
   const offSubject = new Set([...top.offSubject,
     ...read.top.filter((pageId) => carriedTop.has(pageId) && bothGradedZero(known.get(pageId)!.topReadings))]);
   const keptTop = read.top.filter((pageId) => !offSubject.has(pageId));
   if (offSubject.size > 0) log("WEB_TOP_PAGES_OFF_SUBJECT", { runId, path: index, left: offSubject.size, kept: keptTop.length });
   const missing = read.calls.some((entry) => entry.outcome === "UNAVAILABLE") ? "WEB_READER_CALL_UNAVAILABLE"
     : top.readers.some((reader) => reader.outcome === "FAILED") ? "WEB_TOP_READER_FAILED" : firstFailure;
-  // No page left: the path keeps no pack, as a search that found nothing, and its debate argues from what the AIs know.
-  if (keptTop.length === 0) return outcome(missing);
+  // The path's complete examples (stage 2, Task 28), of its top pages and of every other page read now.
+  const examples = packExamplesOf({ runId, path: index, keptTop, readerOne: read.pages, topReadings: top.readings,
+    textOf: (pageId) => pageOf.get(pageId)!.text, log });
+  // No page left: the path keeps no pack, as a search that found nothing, and its debate argues from what the AIs know. With no top page
+  // but a page that holds a complete example, the pack holds that page alone, and no pick is recorded.
+  if (keptTop.length === 0 && examples.length === 0) return outcome(missing);
 
   // The checked extracts of the top pages (merged across readers), in top order, labelled S<path>-<n>. A carried page's
   // extracts are checked again on the text the group holds (one fetched again may have changed since).
@@ -1275,75 +1447,212 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
     ? known.get(pageId)!.extracts.filter((extract) => findVerbatim(pageOf.get(pageId)!.text, extract.quote) !== null)
       .map((extract) => Object.freeze({ pageId, quote: extract.quote, foundBy: extract.foundBy }))
     : freshOf.get(pageId) ?? []);
-  const stored = await storePack({ keptTop, pageOf: (pageId) => pageOf.get(pageId)!, noteOf: (pageId) => readOf.get(pageId)?.note ?? null,
-    quotes: merged, leads: top.leads.map((lead) => lead.text), leadsLeftOut });
+  const stored = await storePack(context, { keptTop, pageOf: (pageId) => pageOf.get(pageId)!, noteOf: (pageId) => readOf.get(pageId)?.note ?? null,
+    quotes: merged, examples, leads: top.leads.map((lead) => lead.text), leadsLeftOut });
   return stored.packId === null ? outcome(missing) : outcome(missing, keptTop, stored.packId, stored.labels);
+}
 
-  /**
-   * The path's quotes, picks and pack, written. Each quote is sealed for its own row, under its stored label when it has one (a carried
-   * path) or the next label (S<path>-<n>) over the ones kept; one past a quote's room is left out, so a pack with no such quote is
-   * labelled exactly as before. The pack keeps the quotes that fit its room, in order, and leaves out the ones past it; with not even
-   * none fitting, the later leads go. Only the quotes the pack keeps are written as rows, each with its shown quote (kept as it was
-   * where one is stored). Counts are logged. No pack id when not even an empty pack fits.
-   */
-  async function storePack(args: Readonly<{
-    keptTop: readonly string[];
-    pageOf: (pageId: string) => Readonly<{ title: string | null; site: string; url: string; date: string | null; readDepth: string }>;
-    noteOf: (pageId: string) => string | null;
-    quotes: readonly Readonly<{ pageId: string; quote: string; foundBy: readonly (1 | 2 | 3)[]; label?: string }>[];
-    leads: readonly string[];
-    leadsLeftOut: number;
-  }>): Promise<Readonly<{ packId: string | null; labels: readonly string[] }>> {
-    let quotesLeftOut = 0;
-    const sealedExtracts: Array<Readonly<{ pageId: string; quote: string; foundBy: readonly (1 | 2 | 3)[]; label: string; extractId: string; sealed: WebSealed }>> = [];
-    for (const extract of args.quotes) {
-      if (sealedExtracts.length >= WEB_PACK_EXTRACTS_MAX) break;
-      const label = extract.label ?? `S${String(index + 1)}-${String(sealedExtracts.length + 1)}`;
-      const extractId = webStepRowId(runId, "extract", label);
-      const sealed = cipher.seal(WEB_EVIDENCE_CARRIERS.extract, extractId, { quote: extract.quote });
-      if (webStoredRowBytes(sealed) > WEB_STORED_ROW_ROOM.extract) { quotesLeftOut += 1; continue; }
-      sealedExtracts.push(Object.freeze({ pageId: extract.pageId, quote: extract.quote, foundBy: extract.foundBy, label, extractId, sealed }));
-    }
-    // The pack the arguing calls read (W4-1): the top pages and their checked extracts, and the readers' leads.
-    const packId = webStepRowId(runId, "pack", group.pathRef);
-    const packOf = (kept: readonly (typeof sealedExtracts)[number][], leads: readonly string[]): WebSealed => cipher.seal(WEB_EVIDENCE_CARRIERS.pack, packId, {
-      path_ref: group.pathRef,
-      pages: args.keptTop.map((pageId, rank) => { const page = args.pageOf(pageId); return { page_id: pageId, rank: rank + 1,
-        title: page.title, site: page.site, url: page.url, date: page.date, read_depth: page.readDepth,
-        // Decision 8: reader 1's note, for every AI that reads this pack or an extract of it.
-        note: args.noteOf(pageId) }; }),
-      extracts: kept.map((extract) => ({ label: extract.label, page_id: extract.pageId, quote: extract.quote, found_by: extract.foundBy })),
-      leads
-    });
-    const byQuotes = sealedWithinRoom(sealedExtracts, WEB_STORED_ROW_ROOM.pack, (kept) => packOf(kept, args.leads));
-    const byLeads = byQuotes !== null ? null : sealedWithinRoom(args.leads, WEB_STORED_ROW_ROOM.pack, (kept) => packOf([], kept));
-    const packQuotesLeftOut = byQuotes !== null ? sealedExtracts.length - byQuotes.kept : byLeads !== null ? sealedExtracts.length : 0;
-    const packLeadsLeftOut = byLeads === null ? 0 : args.leads.length - byLeads.kept;
-    if (quotesLeftOut + packQuotesLeftOut + packLeadsLeftOut + args.leadsLeftOut > 0) {
-      log("WEB_STORED_ROOM_CUT", { runId, path: index, quotes: quotesLeftOut, packQuotes: packQuotesLeftOut, packLeads: packLeadsLeftOut,
-        readingLeads: args.leadsLeftOut });
-    }
-    const pack = byQuotes?.sealed ?? byLeads?.sealed ?? null;
-    const extracts = sealedExtracts.slice(0, byQuotes?.kept ?? 0);
-    for (const extract of extracts) {
-      written(await store.recordExtract({ runId, extractId: extract.extractId, pageId: extract.pageId, label: extract.label,
-        foundBy: extract.foundBy, quote: extract.sealed }));
-      // R22 (0139): the 120-character quote people and every later AI read, kept apart: it outlives the passage.
-      if (retention !== undefined) {
-        written(await retention.recordShownQuote(runId, extract.extractId,
-          cipher.seal(WEB_SHOWN_QUOTE_CARRIER, extract.extractId, { quote: cutQuoteAtWordEdge(extract.quote) })));
-      }
-    }
-    written(await store.recordPicks(runId, group.pathRef, args.keptTop));
-    // Not even an empty pack fits (its pages and notes alone are past the room): the path goes on without one, as before, with its line.
-    if (pack === null) {
-      log("WEB_PACK_OVER_ROOM", { runId, path: index, pages: args.keptTop.length });
-      return Object.freeze({ packId: null, labels: Object.freeze([]) });
-    }
-    const labels = extracts.map((extract) => extract.label);
-    written(await store.recordPack({ runId, packId, pathRef: group.pathRef, extractLabels: labels, pack }));
-    return Object.freeze({ packId, labels: Object.freeze(labels) });
+/** One page of a path that holds complete examples of what the person asked for (stage 2, Task 28), as its pack keeps them. */
+export type WebPackExamplePage = Readonly<{
+  pageId: string;
+  /** The ones kept: whole, in the PAGE's own words, each with its readers (and its stored label, on a path carried from its rows). */
+  examples: readonly Readonly<{ quote: string; foundBy: readonly (1 | 2 | 3)[]; label?: string }>[];
+  /** One was found on the page and not kept (too long, or the path had its number already), or a copy could not be used and the page keeps none. */
+  lost: boolean;
+}>;
+
+type Reader = 1 | 2 | 3;
+/** What the readers copied from one page as complete examples: each copy, and who made it. */
+type ExampleCopies = ReadonlyMap<string, ReadonlySet<Reader>>;
+
+/** A page's copies: reader 1's first, then readers 2 and 3's. */
+function copiesOfPage(pageId: string, topReadings: readonly Pick<WebTopReading, "pageId" | "reader" | "examples">[], readerOne: readonly string[] = []): ExampleCopies {
+  const copies = new Map<string, Set<Reader>>();
+  const copied = (reader: Reader, texts: readonly string[]): void => {
+    for (const copy of texts) copies.set(copy, (copies.get(copy) ?? new Set<Reader>()).add(reader));
+  };
+  copied(1, readerOne);
+  for (const reading of topReadings.filter((one) => one.pageId === pageId).sort((a, b) => a.reader - b.reader)) copied(reading.reader, reading.examples);
+  return copies;
+}
+
+/** One page's complete examples in its own words (`whole`, in the order they were copied), whether one was found and not kept, and the copies not used. */
+type PageExamples = Readonly<{
+  whole: readonly Readonly<{ quote: string; foundBy: readonly Reader[] }>[];
+  lost: boolean;
+  unused: readonly Readonly<{ code: "EXAMPLE_NOT_ON_PAGE" | "EXAMPLE_HOLDS_HIDDEN_SIGN"; readers: readonly Reader[] }>[];
+}>;
+
+/**
+ * Each copy is looked for on the page, read once. The same passage copied by several readers is one example; copies that overlap (one with the
+ * heading, one with the closing notes) are one too, from where the first begins to where the last ends; and one that lies inside a longer one
+ * is part of it. Two that overlap and are together past the limit: the longer is kept, and the page has lost one.
+ */
+function examplesOfPage(pageText: string, copies: ExampleCopies): PageExamples {
+  type Span = Readonly<{ start: number; end: number; readers: ReadonlySet<Reader>; order: number }>;
+  const page = examplePage(pageText);
+  const bytesOf = (start: number, end: number): number => Buffer.byteLength(pageText.slice(start, end), "utf8");
+  const spans = new Map<string, Span>();
+  const unused: PageExamples["unused"][number][] = [];
+  let lost = false;
+  for (const [copy, readers] of copies) {
+    const place = page.place(copy);
+    if (place.kind === "FOUND") {
+      const key = `${String(place.start)}-${String(place.end)}`;
+      const same = spans.get(key);
+      spans.set(key, { start: place.start, end: place.end, readers: new Set([...(same?.readers ?? []), ...readers]), order: same?.order ?? spans.size });
+    } else if (place.why === "TOO_LONG") lost = true;
+    else unused.push(Object.freeze({ code: place.why === "HIDDEN_SIGN" ? "EXAMPLE_HOLDS_HIDDEN_SIGN" as const : "EXAMPLE_NOT_ON_PAGE" as const, readers: Object.freeze([...readers]) }));
   }
+  const joined: Span[] = [];
+  for (const span of [...spans.values()].sort((a, b) => a.start - b.start || b.end - a.end)) {
+    const last = joined.at(-1);
+    if (last === undefined || span.start >= last.end) joined.push(span);
+    else if (span.end > last.end) {
+      const together = bytesOf(last.start, span.end) <= EXAMPLE_LIMITS.maxBytes;
+      lost ||= !together;
+      joined[joined.length - 1] = together
+        ? { start: last.start, end: span.end, readers: new Set([...last.readers, ...span.readers]), order: Math.min(last.order, span.order) }
+        : bytesOf(span.start, span.end) > bytesOf(last.start, last.end) ? span : last;
+    }
+  }
+  const found = joined.sort((a, b) => a.order - b.order).map((span) => Object.freeze({ quote: pageText.slice(span.start, span.end),
+    foundBy: Object.freeze([...span.readers].sort((a, b) => a - b)) }));
+  // The page may hold a part of a longer one at another place too: that same example. One that only looks so (`500 g` in `1'500 g`) is another.
+  const whole = found.filter(({ quote }) => !found.some((other) => other.quote !== quote && other.quote.includes(quote)
+    && examplePage(other.quote).find(quote).kind === "FOUND"));
+  return Object.freeze({ whole: Object.freeze(whole), lost, unused: Object.freeze(unused) });
+}
+
+/**
+ * THE PATH'S COMPLETE EXAMPLES (stage 2, Task 28), chosen from what the page readers copied: the path's kept top pages in their order, then
+ * its other read pages by reader 1's grade, the search order between equals. Each copy is looked for on its own page, and what is
+ * kept is the page's own words there (`examplesOfPage`). The path keeps the first EXAMPLE_LIMITS.perPath; a page with one more, or one too
+ * long, says so (`lost`). A copy its page does not hold, or one whose words hold a hidden sign, is logged by its code (ids only) and shown
+ * nowhere; a page that keeps no example beside it has lost one (24 December), for its example was not taken in whole. Where another copy of
+ * the page is kept, a bad one says nothing. A page none of this touches is not listed.
+ * A reading reused from the investigation carries no example (web-reader-all.ts), so a dig keeps only those of the pages it read itself.
+ */
+export function packExamplesOf(input: Readonly<{
+  runId: string;
+  path: number;
+  keptTop: readonly string[];
+  readerOne: readonly ReaderOnePageResult[];
+  topReadings: readonly Pick<WebTopReading, "pageId" | "reader" | "examples">[];
+  textOf: (pageId: string) => string;
+  log: (event: string, detail: Readonly<Record<string, unknown>>) => void;
+}>): readonly WebPackExamplePage[] {
+  const read = new Map(input.readerOne.filter((page): page is ReaderOnePageRead => page.outcome === "READ").map((page) => [page.pageId, page]));
+  const others = [...read.values()].filter((page) => !input.keptTop.includes(page.pageId)).sort((a, b) => b.grade - a.grade).map((page) => page.pageId);
+  let room: number = EXAMPLE_LIMITS.perPath;
+  return Object.freeze([...input.keptTop, ...others].flatMap((pageId): WebPackExamplePage[] => {
+    const copies = copiesOfPage(pageId, input.topReadings, read.get(pageId)?.examples ?? []);
+    if (copies.size === 0) return [];
+    const { whole, lost: pastSize, unused } = examplesOfPage(input.textOf(pageId), copies);
+    for (const { code, readers } of unused) input.log(code, { runId: input.runId, path: input.path, pageId, readers });
+    const kept = whole.slice(0, room);
+    room -= kept.length;
+    const lost = pastSize || kept.length < whole.length || unused.length > 0 && kept.length === 0;
+    return kept.length === 0 && !lost ? [] : [Object.freeze({ pageId, lost, examples: Object.freeze(kept) })];
+  }));
+}
+
+/** What `storePack` needs of its path's group: the run, the path, the store under the run's key, and the log. */
+type PackContext = Readonly<{
+  input: Pick<WebStepInput, "runId">; group: Pick<StepGroup, "index" | "pathRef">; ports: Omit<WebStepPorts, "close">; log: GroupContext["log"];
+}>;
+
+/**
+ * The path's quotes, picks and pack, written. Each quote is sealed for its own row, under its stored label when it has one (a carried
+ * path) or the next label (S<path>-<n>) over the ones kept; one past a quote's room is left out, so a pack with no such quote is
+ * labelled exactly as before. The pack keeps the quotes that fit its room, in order, and leaves out the ones past it; with not even
+ * none fitting, the later leads go. Only the quotes the pack keeps are written as rows, each with its shown quote (kept as it was
+ * where one is stored). Counts are logged. No pack id when not even an empty pack fits.
+ * Stage 2, Task 28: the path's complete examples (`examples`, best page first) go before the other quotes, whole and marked: in the pack, in
+ * the extract's own content and in its shown quote. An ordinary quote inside a kept example stays: `webPackShown` passes over it only where
+ * that example is really shown, so a path whose example has no room there still reads its facts. A page of an example
+ * that is not a top page joins the pack after them, and only the pack: the recorded picks stay the top pages (0132 takes one to five; a path
+ * with none records none). A page whose example is not kept, for whatever reason, is marked `example_lost`; one that joined and holds nothing
+ * else goes without its note, which no AI would read. A `part` is the beginning of an example a sweep cut and no reader found again: an
+ * ordinary quote in its row, and marked in the pack, so that those who argue are not shown it. Without examples, every row is today's, byte
+ * for byte.
+ */
+export async function storePack(context: PackContext, args: Readonly<{
+  keptTop: readonly string[];
+  pageOf: (pageId: string) => Readonly<{ title: string | null; site: string; url: string; date: string | null; readDepth: string }>;
+  noteOf: (pageId: string) => string | null;
+  quotes: readonly Readonly<{ pageId: string; quote: string; foundBy: readonly (1 | 2 | 3)[]; label?: string; part?: true }>[];
+  examples?: readonly WebPackExamplePage[];
+  leads: readonly string[];
+  leadsLeftOut: number;
+}>): Promise<Readonly<{ packId: string | null; labels: readonly string[] }>> {
+  const { group, log } = context;
+  const { store, cipher, retention } = context.ports;
+  const runId = context.input.runId;
+  const index = group.index;
+  const examplePages = args.examples ?? [];
+  let quotesLeftOut = 0;
+  const sealedExtracts: Array<Readonly<{ pageId: string; quote: string; foundBy: readonly (1 | 2 | 3)[]; label: string; extractId: string; sealed: WebSealed;
+    example: boolean; part: boolean }>> = [];
+  const quotes = [
+    ...examplePages.flatMap((page) => page.examples.map((example) => ({ ...example, pageId: page.pageId, example: true, part: false }))),
+    ...args.quotes.map((quote) => ({ ...quote, example: false, part: quote.part === true }))
+  ];
+  const marked = (example: boolean): Readonly<{ example?: true }> => example ? { example: true } : {};
+  for (const extract of quotes) {
+    if (sealedExtracts.length >= WEB_PACK_EXTRACTS_MAX) break;
+    const label = extract.label ?? `S${String(index + 1)}-${String(sealedExtracts.length + 1)}`;
+    const extractId = webStepRowId(runId, "extract", label);
+    const sealed = cipher.seal(WEB_EVIDENCE_CARRIERS.extract, extractId, { quote: extract.quote, ...marked(extract.example) });
+    if (webStoredRowBytes(sealed) > WEB_STORED_ROW_ROOM.extract) { quotesLeftOut += 1; continue; }
+    sealedExtracts.push(Object.freeze({ pageId: extract.pageId, quote: extract.quote, foundBy: extract.foundBy, label, extractId, sealed,
+      example: extract.example, part: extract.part }));
+  }
+  // The pack the arguing calls read (W4-1): the top pages and their checked extracts, and the readers' leads.
+  const packId = webStepRowId(runId, "pack", group.pathRef);
+  const packPages = [...args.keptTop, ...examplePages.map((page) => page.pageId).filter((pageId) => !args.keptTop.includes(pageId))];
+  const exampleLost = (pageId: string, kept: readonly (typeof sealedExtracts)[number][]): boolean => examplePages.some((page) => page.pageId === pageId
+    && (page.lost || page.examples.some((example) => !kept.some((one) => one.example && one.pageId === pageId && one.quote === example.quote))));
+  const packOf = (kept: readonly (typeof sealedExtracts)[number][], leads: readonly string[]): WebSealed => cipher.seal(WEB_EVIDENCE_CARRIERS.pack, packId, {
+    path_ref: group.pathRef,
+    pages: packPages.map((pageId, rank) => { const page = args.pageOf(pageId); return { page_id: pageId, rank: rank + 1,
+      title: page.title, site: page.site, url: page.url, date: page.date, read_depth: page.readDepth,
+      // Decision 8: reader 1's note, for every AI that reads this pack or an extract of it.
+      note: args.keptTop.includes(pageId) || kept.some((extract) => extract.pageId === pageId) ? args.noteOf(pageId) : null, ...(exampleLost(pageId, kept) ? { example_lost: true } : {}) }; }),
+    extracts: kept.map((extract) => ({ label: extract.label, page_id: extract.pageId, quote: extract.quote, found_by: extract.foundBy,
+      ...marked(extract.example), ...(extract.part ? { example_part: true } : {}) })),
+    leads
+  });
+  const byQuotes = sealedWithinRoom(sealedExtracts, WEB_STORED_ROW_ROOM.pack, (kept) => packOf(kept, args.leads));
+  const byLeads = byQuotes !== null ? null : sealedWithinRoom(args.leads, WEB_STORED_ROW_ROOM.pack, (kept) => packOf([], kept));
+  const packQuotesLeftOut = byQuotes !== null ? sealedExtracts.length - byQuotes.kept : byLeads !== null ? sealedExtracts.length : 0;
+  const packLeadsLeftOut = byLeads === null ? 0 : args.leads.length - byLeads.kept;
+  if (quotesLeftOut + packQuotesLeftOut + packLeadsLeftOut + args.leadsLeftOut > 0) {
+    log("WEB_STORED_ROOM_CUT", { runId, path: index, quotes: quotesLeftOut, packQuotes: packQuotesLeftOut, packLeads: packLeadsLeftOut,
+      readingLeads: args.leadsLeftOut });
+  }
+  const pack = byQuotes?.sealed ?? byLeads?.sealed ?? null;
+  const extracts = sealedExtracts.slice(0, byQuotes?.kept ?? 0);
+  for (const extract of extracts) {
+    written(await store.recordExtract({ runId, extractId: extract.extractId, pageId: extract.pageId, label: extract.label,
+      foundBy: extract.foundBy, quote: extract.sealed }));
+    // R22 (0139): the 120-character quote people and every later AI read, kept apart: it outlives the passage.
+    if (retention !== undefined) {
+      written(await retention.recordShownQuote(runId, extract.extractId, cipher.seal(WEB_SHOWN_QUOTE_CARRIER, extract.extractId,
+        { quote: cutQuoteAtWordEdge(extract.quote), ...marked(extract.example) })));
+    }
+  }
+  if (args.keptTop.length > 0) written(await store.recordPicks(runId, group.pathRef, args.keptTop));
+  // Not even an empty pack fits (its pages and notes alone are past the room): the path goes on without one, as before, with its line.
+  // DECIDED (24 December): this line is enough here too. The mark of a lost example stands in the pack, and there is none; no other row is kept
+  // for it, so in this case a person is not told that an example was lost.
+  if (pack === null) {
+    log("WEB_PACK_OVER_ROOM", { runId, path: index, pages: packPages.length });
+    return Object.freeze({ packId: null, labels: Object.freeze([]) });
+  }
+  const labels = extracts.map((extract) => extract.label);
+  written(await store.recordPack({ runId, packId, pathRef: group.pathRef, extractLabels: labels, pack }));
+  return Object.freeze({ packId, labels: Object.freeze(labels) });
 }
 
 /** A page this run already kept, as 0132's reader gives it back. */
@@ -1351,6 +1660,8 @@ type KeptPage = WebEvidenceRead["pages"][number];
 
 /** One quote of a carried path: its stored label, page and finders, the words the AIs are given, and the shown quote kept for it. */
 type CarriedQuote = Readonly<{ label: string; pageId: string; quote: string; foundBy: readonly (1 | 2 | 3)[]; shown: string;
+  /** Stage 2, Task 28: EXAMPLE, a complete example; PART, the beginning of one an earlier copy could no longer find whole; else a QUOTE. */
+  kind: "QUOTE" | "EXAMPLE" | "PART";
   /** The shown quote is cut and no whole quote is stored: `quote` is its first 120 characters until readers find it whole again. */
   cut: boolean }>;
 type CarriedReading = Readonly<{
@@ -1365,6 +1676,14 @@ type CarriedReading = Readonly<{
   leads: readonly string[];
   quotes: readonly CarriedQuote[];
 }>;
+/**
+ * The pages of a carried path that readers 2 and 3 are asked to read again for a quote a sweep cut: its top pages first, in their order, then
+ * the other pages that hold a complete example. They read WEB_TOP_COUNT_BY_MODE pages at most, so an example takes no top page's place.
+ */
+const pagesToReadAgain = (carried: CarriedReading): readonly string[] => {
+  const cut = new Set(carried.quotes.filter((quote) => quote.cut).map((quote) => quote.pageId));
+  return [...carried.keptTop.filter((pageId) => cut.has(pageId)), ...[...cut].filter((pageId) => !carried.keptTop.includes(pageId))];
+};
 const CUT_MARK_AT_END = /\u2026$/u;
 const isObject = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value);
 const asGrade = (value: number | null): 0 | 1 | 2 | 3 => value === 0 || value === 1 || value === 2 || value === 3 ? value : 1;
@@ -1376,8 +1695,9 @@ function keptPageIdsInReadingOrder(keptPages: readonly KeptPage[], orderOf: Read
 }
 
 /**
- * A resumed path's stored pack, as it stands: its id, its top pages in rank order, its labels and every page the path kept. Read for
- * a path some of whose kept texts are gone, so nothing is read, picked, quoted or written again and the AIs read the very pack an
+ * A resumed path's stored pack, as it stands: its id, its top pages in rank order, its labels and every page the path kept. A page that
+ * stands in the pack for its example (no recorded pick, and a marked extract or the lost mark) is no top page. Read for a path some of
+ * whose kept texts are gone, and for every one whose readers mark examples, so nothing is read, picked, quoted or written again and the AIs read the very pack an
  * earlier copy wrote. Null when the path has no stored pack, or its pack does not open (then the path goes on as before; logged
  * with a code).
  */
@@ -1399,14 +1719,19 @@ function packAsStored(context: GroupContext, keptPages: readonly KeptPage[], ord
     log("WEB_RESUME_PACK_UNREAD", { runId: input.runId, path: group.index, code: "WEB_PACK_SHAPE" });
     return null;
   }
-  const top = [...pages].sort((a, b) => (a.rank as number) - (b.rank as number)).map((page) => page.page_id as string);
+  const picked = new Set(evidence.picks.filter((pick) => pick.path_ref === group.pathRef).map((pick) => pick.page_id));
+  const holdExamples = new Set((isObject(opened) && Array.isArray(opened.extracts) ? opened.extracts.filter(isObject) : [])
+    .filter((extract) => extract.example === true).map((extract) => extract.page_id));
+  const top = pages.filter((page) => picked.has(page.page_id as string) || page.example_lost !== true && !holdExamples.has(page.page_id))
+    .sort((a, b) => (a.rank as number) - (b.rank as number)).map((page) => page.page_id as string);
   return Object.freeze({ packId: pack.pack_id, top: Object.freeze(top), labels: Object.freeze([...pack.extract_labels]),
     pageIds: keptPageIdsInReadingOrder(keptPages, orderOf) });
 }
 
 /**
  * A resumed path whose reading reached its quotes before its pack was taken (its picks or its shown quotes are stored, its pack is
- * not), as it was read: its top pages (the stored picks; with none, the pages of its shown quotes), reader 1's notes and grades and
+ * not), as it was read: its top pages (the stored picks; with none, the pages of its ordinary quotes, and of its complete examples those
+ * readers 2 and 3 read and kept), the pages that stand there for a complete example (the sealed mark tells them), reader 1's notes and grades and
  * readers 2 and 3's leads from their stored readings, and each label with the page and finders it was shown with. A label's words
  * are its whole stored quote where the extract is still stored, else its shown quote without the cut mark (marked `cut` when it was
  * cut): never another reading's quote, so the page and the AIs read the same quote under the same label. Nothing is read or picked
@@ -1436,43 +1761,57 @@ async function carriedReading(context: GroupContext, keptPages: readonly KeptPag
   const shown = (rows ?? []).filter((row) => row.path_ref === group.pathRef).flatMap((row) => {
     const opened = cipher.open(WEB_SHOWN_QUOTE_CARRIER, row.extract_id, row.content);
     return isObject(opened) && typeof opened.quote === "string"
-      ? [Object.freeze({ label: row.label, pageId: row.page_id, foundBy: finders(row.found_by), shown: opened.quote })] : [];
+      ? [Object.freeze({ label: row.label, pageId: row.page_id, foundBy: finders(row.found_by), shown: opened.quote, example: opened.example === true })] : [];
   }).sort((a, b) => labelNo(a.label) - labelNo(b.label));
   // A whole quote still stored (a pack lost while its quotes stayed) is used whole.
   const whole = new Map(evidence.extracts.filter((extract) => extract.path_ref === group.pathRef).flatMap((extract) => {
     const opened = cipher.open(WEB_EVIDENCE_CARRIERS.extract, extract.extract_id, extract.content);
     return isObject(opened) && typeof opened.quote === "string"
-      ? [[extract.label, Object.freeze({ label: extract.label, pageId: extract.page_id, foundBy: finders(extract.found_by), quote: opened.quote })] as const]
+      ? [[extract.label, Object.freeze({ label: extract.label, pageId: extract.page_id, foundBy: finders(extract.found_by), quote: opened.quote,
+        example: opened.example === true })] as const]
       : [];
   }));
   if (picks.length === 0 && shown.length === 0 && whole.size === 0) return null;
   const labelled: CarriedQuote[] = shown.length > 0
-    ? shown.map((row) => { const kept = whole.get(row.label);
-      return Object.freeze({ ...row, quote: kept?.quote ?? row.shown.replace(CUT_MARK_AT_END, ""), cut: kept === undefined && CUT_MARK_AT_END.test(row.shown) }); })
+    ? shown.map(({ example, ...row }) => { const kept = whole.get(row.label);
+      return Object.freeze({ ...row, quote: kept?.quote ?? row.shown.replace(CUT_MARK_AT_END, ""), cut: kept === undefined && CUT_MARK_AT_END.test(row.shown),
+        // Shown as an example, and stored as an ordinary quote: the beginning of one that an earlier copy lost. The other way round, a quote an
+        // earlier copy found again as an example: its short quote, written before, never got the mark.
+        kind: kept?.example ?? example ? "EXAMPLE" as const : example ? "PART" as const : "QUOTE" as const }); })
     : [...whole.values()].sort((a, b) => labelNo(a.label) - labelNo(b.label))
-      .map((row) => Object.freeze({ ...row, shown: cutQuoteAtWordEdge(row.quote), cut: false }));
+      .map(({ example, ...row }) => Object.freeze({ ...row, shown: cutQuoteAtWordEdge(row.quote), cut: false, kind: example ? "EXAMPLE" as const : "QUOTE" as const }));
   const pageOf = new Map(keptPages.flatMap((page) => {
     const about = aboutOf(cipher.open(WEB_EVIDENCE_CARRIERS.page, page.page_id, page.content));
     return about === null ? [] : [[page.page_id, Object.freeze({ ...about, readDepth: page.read_depth })] as const];
   }));
-  const keptTop = (picks.length > 0 ? picks : [...new Set(labelled.map((quote) => quote.pageId))]).filter((pageId) => pageOf.has(pageId));
-  const quotes = labelled.filter((quote) => keptTop.includes(quote.pageId));
-  const readingsOf = (readBy: (reader: number) => boolean) => evidence.readings.filter((reading) => readBy(reading.reader) && reading.outcome === "READ"
-    && reading.content !== null && keptTop.includes(reading.page_id));
+  /** Readers 2 and 3 are asked on the top pages alone: a page either read is one, unless both found nothing in it. */
+  const readAsTop = (pageId: string): boolean => {
+    const readings = evidence.readings.filter((reading) => reading.page_id === pageId && reading.reader !== 1 && reading.outcome === "READ");
+    return readings.length > 0 && !bothGradedZero(readings);
+  };
+  const pagesOf = (rows: readonly CarriedQuote[]): readonly string[] => rows.map((quote) => quote.pageId);
+  const forExample = labelled.filter((quote) => quote.kind !== "QUOTE" && pageOf.has(quote.pageId));
+  const keptTop = (picks.length > 0 ? picks : [...new Set([...pagesOf(labelled.filter((quote) => quote.kind === "QUOTE")), ...pagesOf(forExample).filter(readAsTop)])])
+    .filter((pageId) => pageOf.has(pageId));
+  const quotes = labelled.filter((quote) => quote.kind === "QUOTE" ? keptTop.includes(quote.pageId) : pageOf.has(quote.pageId));
+  const listed = new Set([...keptTop, ...pagesOf(forExample)]);
+  const readingsOf = (readBy: (reader: number) => boolean, onPage: (pageId: string) => boolean) => evidence.readings.filter((reading) => readBy(reading.reader)
+    && reading.outcome === "READ" && reading.content !== null && onPage(reading.page_id));
   const lineOf = (reading: (typeof evidence.readings)[number]): Readonly<Record<string, unknown>> | null => {
     const opened = cipher.open(WEB_EVIDENCE_CARRIERS.reading, reading.reading_id, reading.content!);
     return isObject(opened) ? opened : null;
   };
   const notes = new Map<string, string>();
   const grades = new Map<string, 0 | 1 | 2 | 3>();
-  for (const reading of readingsOf((reader) => reader === 1)) {
+  for (const reading of readingsOf((reader) => reader === 1, (pageId) => listed.has(pageId))) {
     const line = lineOf(reading);
     if (typeof line?.note === "string") notes.set(reading.page_id, line.note);
     grades.set(reading.page_id, asGrade(reading.grade));
   }
-  // Readers 2 and 3's leads, each once: reader 2's first, then reader 3's, each in the order its readings are stored.
+  // Readers 2 and 3's leads, each once: reader 2's first, then reader 3's, each in the order its readings are stored. Each reading holds all
+  // of its reader's, so with no top page kept any page of the path they read gives them.
   const leads: string[] = [];
-  for (const reading of readingsOf((reader) => reader === 2 || reader === 3).sort((a, b) => a.reader - b.reader)) {
+  for (const reading of readingsOf((reader) => reader === 2 || reader === 3, (pageId) => keptTop.length > 0 ? keptTop.includes(pageId) : pageOf.has(pageId)).sort((a, b) => a.reader - b.reader)) {
     const found = lineOf(reading)?.leads;
     if (!Array.isArray(found)) continue;
     for (const lead of found) if (typeof lead === "string" && !leads.includes(lead)) leads.push(lead);
@@ -1503,7 +1842,7 @@ async function fetchKeptTextsAgain(context: GroupContext, gone: readonly KeptPag
   const { cipher } = ports;
   const runId = input.runId;
   const fetched = new Map<string, Readonly<{ text: string; textDigest: Buffer }>>();
-  const searchOf = new Map(group.searches.map((search) => [webStepRowId(runId, "search", search.key), search] as const));
+  const searchOf = new Map(group.searches.map((search) => [searchIdOf(runId, search), search] as const));
   const bySearch = new Map<string, KeptPage[]>();
   for (const page of gone) bySearch.set(page.search_id, [...(bySearch.get(page.search_id) ?? []), page]);
   let sent = 0;
@@ -1854,11 +2193,12 @@ export async function runRunnerWebStep(input: Omit<WebStepInput, "planId" | "web
     log("WEB_RUN_PLAN_UNREAD", { runId: rest.runId, code: codeOf(error) });
   }
   const webSwitchedOn = settings.switchedOn && settings.search !== null;
-  // Free, no plan and the off switch make no call and read nothing more: the step records their decision as it is.
+  // Free, no plan and the off switch make no call and read nothing more: the step records their decision as it is. Nor does a debate that is
+  // being argued (Task 23b): it plans nothing and its reader 1 is not asked, so neither fact is used, and one that cannot be read costs no pack.
   let siteLanguage = rest.siteLanguage;
   let mode = rest.mode;
   let dig: WebStepDig | null = null;
-  if (webSwitchedOn && planId !== null && planId !== "FREE") {
+  if (webSwitchedOn && planId !== null && planId !== "FREE" && rest.pathsMode?.argued !== true) {
     const read = readers ?? postgresWebStepRunReaders(pool);
     try {
       siteLanguage = (await read.siteLanguage(rest.runId)) ?? rest.siteLanguage;

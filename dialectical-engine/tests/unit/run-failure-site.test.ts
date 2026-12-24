@@ -145,6 +145,7 @@ describe("the facts a failure carries (failure-site.ts)", () => {
     expect(steps.at("JUDGE:root:2")).toEqual({ step: null, pathRef: "a3" });
     expect(steps.at("JUDGE:review-attack:root1:r2:p0")).toEqual({ step: "FINDING_SOURCES", pathRef: "a2" });
     expect(steps.at("PANEL:path:a2:anthropic")).toEqual({ step: "FINDING_SOURCES", pathRef: "a2" });
+    expect(steps.at("PANEL:path:a2:r1:preview:claude-haiku-5-5:part2")).toEqual({ step: "FINDING_SOURCES", pathRef: "a2" });
     expect(steps.at("WEB:read1:2:0")).toEqual({ step: "ARGUING", pathRef: "a1" });
     expect(steps.at(null)).toEqual({ step: "ARGUING", pathRef: "a1" });
   });

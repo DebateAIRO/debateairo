@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   PublicContributionCheckReplySchema, PublicDigCheckReplySchema, PublicReportCheckReplySchema, classifyStructuredArtifact, webDigPlannerV2ReplySchema, webDigPlannerV3ReplyIssues,
   webPlannerV2ReplyIssues, webPlannerV2ReplySchema, webReadTopReplyIssues, webReadTopReplySchema, webSuggestDigReplySchema, webSuggestReplySchema,
-  webPrePickReplySchema
+  webPrePickReplySchema, WEB_READ_ALL_EXAMPLE_PROMPT_CONTRACT, webReadTopExampleReplySchema
 } from "@debateai/judgement";
 import { mapContractNameOf, mapEngineContractNameOf, startCombineReplySchema, startFitReplySchema, startListSpec, startMergeLateSpec, startMergeSpec,
   type StartSpecContext } from "@debateai/map";
@@ -287,6 +287,15 @@ const ROWS: readonly Row[] = [
     const read = webReadTopReplySchema.safeParse(JSON.parse(content));
     return read.success ? webReadTopReplyIssues(read.data, ["p1", "p2", "p3"]).map((issue) => issue.message) : ["SCHEMA"];
   } },
+  // The end game, stage 2 (Task 27): each page's complete examples stand in a member of their own; a reader 1 that leaves it out is usable,
+  // so its presence is asked for here.
+  { kind: "WEB_READ_ALL", id: "web.read-all.result.v2", material: [PAGES], accept: (content) => [
+    ...issuesOf(classifyReadAllReply(content, ["p1", "p2", "p3"], undefined, WEB_READ_ALL_EXAMPLE_PROMPT_CONTRACT)),
+    ...(JSON.parse(content) as { pages: object[] }).pages.flatMap((page) => Object.hasOwn(page, "examples") ? [] : ["NO_EXAMPLES"])] },
+  { kind: "WEB_READ_TOP", id: "web.read-top.result.v2", material: [PAGES], accept: (content) => {
+    const read = webReadTopExampleReplySchema.safeParse(JSON.parse(content));
+    return read.success ? webReadTopReplyIssues(read.data, ["p1", "p2", "p3"]).map((issue) => issue.message) : ["SCHEMA"];
+  } },
   { kind: "START_LIST", id: "start.list.v1", material: [field("angles", [{ angle_id: "g1", label: START_ANGLE.label, focus: START_ANGLE.focus }])],
     accept: (content, language) => issuesOf(startListSpec(START_CTX(language), [START_ANGLE], 1).classify(content)) },
   { kind: "START_MERGE", id: "start.merge.v1", material: [field("said", []), field("suggestions", START_SUGGESTIONS.map((one) => ({ id: one.viewpoint_id,
@@ -440,6 +449,20 @@ describe("the practice's report names every call site", () => {
     expect(recheckReply("COMPOSER:SYNTHESIZER:INITIAL:1", broken).issues).toEqual(["invalid_type@title"]);
     expect(recheckReply("POST_COMPOSE_R9:EVALUATOR:1", "{\"gaps\":[{}]}").issues.join()).toContain("gaps.0.gap");
     expect(recheckReply("POST_COMPOSE_R9:EVALUATOR:1", "{\"satisfied\":true}").issues.join()).not.toContain("gaps");
+  });
+
+  it("readers 2 and 3's reply is read by either of its forms: with a page's examples or without; a member of neither is refused", () => {
+    const today = JSON.parse(SITE_REPLY("WEB_READ_TOP")) as { pages: object[] };
+    const withExamples = (examples: unknown) => JSON.stringify({ ...today, pages: today.pages.map((page) => ({ ...page, examples })) });
+    for (const key of ["WEB:read-top:0:2", "WEB:read-top:1:3"]) {
+      expect(recheckReply(key, JSON.stringify(today)).issues).toEqual([]);
+      expect(recheckReply(key, withExamples(["Butter 180 g"])).issues).toEqual([]);
+      expect(recheckReply(key, withExamples([])).issues).toEqual([]);
+      expect(recheckReply(key, withExamples("Butter 180 g")).issues.length).toBeGreaterThan(0);
+      expect(recheckReply(key, JSON.stringify({ ...today, examples: [] })).issues.length).toBeGreaterThan(0);
+    }
+    // "Add to researched" asks today's readers: a reply with examples is not its form.
+    expect(recheckReply("WEB_RESEARCHED:read-top:2", withExamples([])).issues.length).toBeGreaterThan(0);
   });
 
   it("an attack on the answer has its own family and runs at the answer checker's step", () => {

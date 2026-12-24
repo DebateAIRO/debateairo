@@ -253,6 +253,41 @@ describe("0132 the runner writes and reads a debate's web step", () => {
       pack: await sealed(run, "identity.web_pack", pack) })).toBe("UNKNOWN_EXTRACT");
   });
 
+  it("W4b (the end game, stage 2, Task 28) a pack may hold extracts of pages of its path that were not picked, and a path without a pick its pack", async () => {
+    const person = await account();
+    const repository = new PostgresWebEvidenceRepository(runner);
+    for (const picked of [true, false]) {
+      const run = await encryptedRun(person);
+      const search = randomUUID();
+      expect(await repository.recordSearch({ runId: run, searchId: search, pathRef: "b1", side: "for", languageKind: "english", language: "en", country: null,
+        lookBack: "12m", outcome: "FOUND", chargeMicros: 1000, resultCount: 8, words: await sealed(run, "identity.web_search", search) })).toBe("RECORDED");
+      const pages: string[] = [];
+      for (let rank = 1; rank <= 8; rank += 1) {
+        const page = randomUUID();
+        pages.push(page);
+        expect(await repository.recordPage({ runId: run, pageId: page, searchId: search, rank, readDepth: "whole", about: await sealed(run, "identity.web_page", page),
+          text: { chars: 1200, digest: createHash("sha256").update(`keyed-${page}`).digest(), sealed: await sealed(run, "identity.web_page_text", page) } })).toBe("RECORDED");
+      }
+      const labels: string[] = [];
+      for (const page of pages.slice(5)) {
+        const extract = randomUUID();
+        labels.push(`S1-${String(labels.length + 1)}`);
+        expect(await repository.recordExtract({ runId: run, extractId: extract, pageId: page, label: labels.at(-1)!, foundBy: [1],
+          quote: await sealed(run, "identity.web_extract", extract) })).toBe("RECORDED");
+      }
+      // Why the step writes the picks of the top pages alone, and none at all for a path without one.
+      expect((await sqlError(() => repository.recordPicks(run, "b1", []))).code).toBeDefined();
+      expect((await sqlError(() => repository.recordPicks(run, "b1", pages))).code).toBeDefined();
+      if (picked) expect(await repository.recordPicks(run, "b1", pages.slice(0, 5))).toBe("RECORDED");
+      const pack = randomUUID();
+      const record = async () => repository.recordPack({ runId: run, packId: pack, pathRef: "b1", extractLabels: labels, pack: await sealed(run, "identity.web_pack", pack) });
+      expect([await record(), await record()]).toEqual(["RECORDED", "ALREADY"]);
+      const web = (await repository.read(run))!;
+      expect([web.picks.map((pick) => pick.page_id), web.packs.map((entry) => [entry.pack_id, entry.extract_labels])]).toEqual([picked ? pages.slice(0, 5) : [], [[pack, labels]]]);
+      expect(web.extracts.map((extract) => extract.page_id).sort()).toEqual(pages.slice(5).sort());
+    }
+  });
+
   it("W5 is append-only: no update, no delete, but of the transient page text", async () => {
     const person = await account();
     const run = await encryptedRun(person);

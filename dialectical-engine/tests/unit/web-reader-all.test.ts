@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { WEB_CALL_ALLOWANCES } from "@debateai/budget";
 import { webPageTextRef } from "@debateai/db";
 import {
-  WEB_PICK_V2_CONTRACT_ID, WEB_READ_ALL_RESULT_CONTRACT_ID, WEB_READ_ALL_RESULT_PROMPT_CONTRACT, WEB_READ_ALL_V3_CONTRACT_ID,
+  WEB_PICK_V2_CONTRACT_ID, WEB_READ_ALL_EXAMPLE_PROMPT_CONTRACT, WEB_READ_ALL_RESULT_CONTRACT_ID, WEB_READ_ALL_RESULT_PROMPT_CONTRACT, WEB_READ_ALL_V3_CONTRACT_ID,
   WEB_READ_ALL_V3_INSTRUCTION, WEB_READ_ALL_V3_PROMPT_CONTRACT, WEB_TOP_COUNT_BY_MODE, type WebTopCount
 } from "@debateai/judgement";
 import {
@@ -577,5 +577,81 @@ describe("intent first, part 2, Task 3: a result debate's reader 1 (wording G)",
     const printsOf = (seen: typeof absent.seen) => seen.map((entry) => [entry.request.callSiteKey, entry.request.contractId,
       canonicalPromptFingerprint(entry.request.packet.messages), canonicalPromptFingerprint(entry.vendor.messages)]);
     expect(printsOf(absent.seen)).toEqual(printsOf(named.seen));
+  });
+});
+
+describe("the end game, stage 2, Task 27: reader 1 marks complete examples (L25)", () => {
+  const WANTED = "Both doughs, every amount, the schedule.";
+  const EXAMPLE_ID = WEB_READ_ALL_EXAMPLE_PROMPT_CONTRACT.contractId;
+  const ask = { contract: WEB_READ_ALL_EXAMPLE_PROMPT_CONTRACT, wanted: WANTED };
+  type Entry = Readonly<Record<string, unknown>>;
+  const entryOf = (id: string, more: Entry): Entry => ({ page_id: id, grade: 2, adds: "What it adds.", note: "A note.", extracts: [], ...more });
+  /** Answers every reading call with `entry` of each page sent. */
+  const answering = (entry: (id: string, call: number) => Entry | null): Script => {
+    let call = -1;
+    return (request, vendor) => {
+      if (request.contractId === WEB_PICK_V2_CONTRACT_ID) return pick(request);
+      call += 1;
+      return JSON.stringify({ pages: pagesIn(vendor).flatMap((sent) => entry(sent.page_id, call) ?? []) });
+    };
+  };
+  const examplesOf = (done: Awaited<ReturnType<typeof readAllPages>>) => done.pages.map((entry) => entry.outcome === "READ" ? entry.examples : null);
+
+  it("asks v2 with `wanted` right after the question, in every reading call and in both packets; the pick is today's", async () => {
+    const pages = [1, 2, 3, 4, 5].map((n) => page(n, 60_000));
+    const { result, seen } = read(pages, answering((id) => entryOf(id, { examples: [] })), ask);
+    await result;
+    const reads = seen.filter((entry) => entry.request.contractId === EXAMPLE_ID);
+    expect(reads).toHaveLength(3);
+    for (const { request, vendor } of reads) {
+      for (const packet of [request.packet, vendor]) {
+        expect(readPromptFrame(packet).fields.slice(0, 2)).toEqual([{ name: "question", content: QUESTION }, { name: "wanted", content: WANTED }]);
+      }
+      expect(request.inputTokens).toBe(estimateWindowTokens(vendor.messages));
+    }
+    const picks = seen.filter((entry) => entry.request.contractId === WEB_PICK_V2_CONTRACT_ID);
+    expect(picks).toHaveLength(1);
+    expect(fieldIn(picks[0]!.request.packet, "wanted")).toBeUndefined();
+  });
+
+  it("keeps the examples as the reader wrote them, whatever the page holds (the page is asked later); a blank or broken one is left out", async () => {
+    const { result } = read([page(1), page(2)], answering((id) => entryOf(id, id === "p1" ? { examples: ["Flour 500 g\nButter 180 g", " ", 7] } : {})), ask);
+    expect(examplesOf(await result)).toEqual([["Flour 500 g\nButter 180 g"], []]);
+  });
+
+  it("an entry whose examples are no list is broken, as one whose extracts are none: its page goes out again", async () => {
+    const { result, seen } = read([page(1), page(2)], answering((id, call) => entryOf(id, { examples: id === "p2" && call === 0 ? "Butter 180 g" : ["Butter 180 g"] })), ask);
+    expect(examplesOf(await result)).toEqual([["Butter 180 g"], ["Butter 180 g"]]);
+    expect(pagesIn(seen[1]!.vendor).map((sent) => sent.page_id)).toEqual(["p2"]);
+  });
+
+  it("asked today's or v1's wording, an example in the reply is not read; a page read earlier brings none", async () => {
+    for (const contract of [WEB_READ_ALL_V3_PROMPT_CONTRACT, WEB_READ_ALL_RESULT_PROMPT_CONTRACT]) {
+      const { result, seen } = read([page(1)], answering((id) => entryOf(id, { examples: ["Butter 180 g"] })), { contract });
+      expect(examplesOf(await result)).toEqual([[]]);
+      expect(fieldIn(seen[0]!.request.packet, "wanted")).toBeUndefined();
+    }
+    const known = new Map([[page(1).pageId, { grade: 2 as const, adds: "Known.", note: null, extracts: [], maker: "Anthropic" }]]);
+    const { result, seen } = read([page(1)], answering(() => null), { ...ask, known });
+    expect(examplesOf(await result)).toEqual([[]]);
+    expect(seen).toEqual([]);
+  });
+
+  it("counts the pages whose entry leaves `examples` out: the reader did not say; an empty list, or a wording that never asked, counts none", async () => {
+    const pages = [page(1), page(2), page(3)];
+    const some = await read(pages, answering((id) => entryOf(id, id === "p2" ? {} : { examples: [] })), ask).result;
+    expect([some.examplesNotGiven, examplesOf(some)]).toEqual([1, [[], [], []]]);
+    expect((await read(pages, answering((id) => entryOf(id, { examples: [] })), ask).result).examplesNotGiven).toBe(0);
+    expect((await read(pages, answering((id) => entryOf(id, {})), { contract: WEB_READ_ALL_RESULT_PROMPT_CONTRACT }).result).examplesNotGiven).toBe(0);
+  });
+
+  it("the wording and the wish go together: neither is sent without the other", async () => {
+    const script = answering((id) => entryOf(id, { examples: [] }));
+    for (const extra of [{ contract: WEB_READ_ALL_EXAMPLE_PROMPT_CONTRACT }, { ...ask, wanted: " " }, { wanted: WANTED },
+      { contract: WEB_READ_ALL_RESULT_PROMPT_CONTRACT, wanted: WANTED }]) {
+      const { result, seen } = read([page(1)], script, extra);
+      await expect(result).rejects.toMatchObject({ code: "WEB_READER_PAGES_INVALID" });
+      expect(seen).toEqual([]);
+    }
   });
 });

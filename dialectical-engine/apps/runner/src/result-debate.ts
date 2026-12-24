@@ -66,6 +66,19 @@ export function digOnPageOfAskContract(askContract: unknown): boolean | null {
   return typeof said === "boolean" ? said : null;
 }
 
+/**
+ * The end game, stage 2, Task 28b: the ask contract's mark of a run whose paths read their own complete examples whole while they argue. Submit
+ * writes it at Start (apps/api/src/start-paths-at-ask.ts `ownExamplesAskContractMember`), where the price counted that reading; re-admission
+ * writes it anew for a first debate and carries a dig's.
+ */
+export const OWN_EXAMPLES_ASK_CONTRACT_MEMBER = "own_examples";
+
+/** Whether a run's paths read their own examples: only when the member is exactly true, so a run stored before the member existed does not. */
+export function readsOwnExamplesOf(askContract: unknown): boolean {
+  return typeof askContract === "object" && askContract !== null
+    && (askContract as Readonly<Record<string, unknown>>)[OWN_EXAMPLES_ASK_CONTRACT_MEMBER] === true;
+}
+
 /** What a run works for: FIRST writes the person's answer (a result debate); DIG is a dig in a debate that has one. */
 export type AnswerRole = "FIRST" | "DIG";
 /** The role and what the person wants of the answer, as they put it. */

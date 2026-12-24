@@ -12,7 +12,7 @@ import {
   splitFramedMaterialField, type ProviderCallRequest, type ProviderGateway
 } from "@debateai/providers";
 import { readFramedMaterial, wirePacket } from "../support/framed-packet.js";
-import { debateWebPacks, legWithWebSources, pathsPackShares, type WebPack } from "../../apps/runner/src/web-packs.js";
+import { debateWebPacks, legWithWebSources, packsWithOwnExamples, pathsPackShares, type WebPack } from "../../apps/runner/src/web-packs.js";
 
 const GUIDE: LengthGuide = { words: 120, languageCode: "en", charactersPerWord: LENGTH_GUIDANCE_START.charactersPerWord };
 const Q = "Should a mid-sized town make its central bus lines free?";
@@ -77,6 +77,19 @@ describe("one fence for the legs that share their sources", () => {
     // The packet as built keeps its table: the sources ride right before the length, as before.
     const names = readPromptFrame(first.packet).fields.map((field) => field.name);
     expect(names.indexOf("sources")).toBe(names.indexOf("length") - 1);
+  });
+
+  it("Task 28c: a path's own examples go with the rest of the call, so the block every path shares stays the same bytes and first", async () => {
+    const example = `Flour ${"w".repeat(13_000)}`;
+    const long: readonly WebPack[] = [{ ...PACKS[0]!, extracts: [{ label: "S1-9", pageId: "p11", quote: example, example: true }, ...PACKS[0]!.extracts] }, PACKS[1]!];
+    const marked = packsWithOwnExamples(debateWebPacks(long, pathsPackShares(PATHS))!, { asked: true, recorded: [], pathRefs: ["b1", "b2"] });
+    const fence = sharedFenceRandomBytes(Buffer.alloc(32, 7));
+    const [own, other] = [await requestOf(legWithWebSources(support("Free buses pay for themselves."), marked, { own: "b1" }), { sharedSourcesFence: fence }),
+      await requestOf(legWithWebSources(attack("Riders gain little."), marked, { own: "b2" }), { sharedSourcesFence: fence })];
+    const [one, two] = [splitFramedMaterialField(userBlockOf(own), "sources")!, splitFramedMaterialField(userBlockOf(other), "sources")!];
+    expect(one.shared).toBe(two.shared);
+    expect([one.shared.includes(example), one.rest.includes(example), userBlockOf(other).includes(example)]).toEqual([false, true, false]);
+    expect(own.sharedFirstFieldName).toBe("sources");
   });
 
   it("a leg without sources, and a debate without the shared fence, send today's request", async () => {
