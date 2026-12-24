@@ -6,12 +6,13 @@ import { GATE_READING } from "./gates.js";
 
 /**
  * The spending gates before every call the website's server makes to an AI: those of a person's press before Start, Start's own look at
- * which AIs answer, the support chat, the Report button and the content checks. A gate counts the calls that never reached its vendor, and five
- * with no answer in between stop it, for everybody, until the Owner opens it by hand. One press asks several AIs, and each of them once
- * more a minute later, so with a vendor out of reach a press or two could stop its gate. So each call asks its gate for its own count first:
+ * which AIs answer, the support chat, the Report button and the content checks. A gate counts the calls that never reached its vendor. At four
+ * with no answer in between it holds everybody's calls back and makes a small one of its own; when that one fails too it stops, for everybody,
+ * until a later call of its own is answered or the Owner opens it. One press asks several AIs, and each of them once more a minute later, so
+ * with a vendor out of reach a press or two could bring its gate there. So each call asks its gate for its own count first:
  *
  *  - a gate that is stopped, whose window is shut, or that does not answer gets no call;
- *  - at a count of four none either: one more would stop the gate;
+ *  - at a count of four none either: the gate would hold it back, and its own call decides;
  *  - at one to three one call goes through as a try, and the others wait for how it ends: answered, the count is gone and all of them go;
  *    not answered, none of them does. Only an answered call sets a count back, so a gate must get a try, and it has only four: at one the
  *    try goes at once, at two and at three only some time after the last failure (`tryAfterMs`), so that the presses of a whole outage

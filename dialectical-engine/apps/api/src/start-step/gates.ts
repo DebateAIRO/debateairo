@@ -2,8 +2,9 @@ import { previewModelRow, type PreviewGateName, type PreviewGateState, type Prev
 
 /**
  * The spending gates before a call that the server makes by itself, with nobody pressing anything (resume.ts). A gate counts the calls that
- * never reached its vendor, and five of them with no answer in between stop it until the Owner opens it by hand. So the server's own calls
- * may never be what stops one. Three rules, over every question of every pass:
+ * never reached its vendor. At four of them with no answer in between it holds everybody's calls back and makes a small one of its own, and
+ * when that one fails too it stops until a later call of its own is answered or the Owner opens it. So the server's own calls may never be
+ * what brings one there. Three rules, over every question of every pass:
  *
  *  1. Before each call its gate is asked for its own count: a gate that is stopped, whose window is shut, that has counted, or that does not
  *     answer gets no call. The count is the gate's, so it holds across questions, passes, restarts and servers. One exception, as only an

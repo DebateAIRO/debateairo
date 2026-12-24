@@ -1,7 +1,7 @@
 """The once-a-minute counts read a gate's own answers and change nothing in it.
 
-The site asks each gate /state and /remaining once a minute, all day (apps/api/src/right-now-writer.ts). Five calls in a row that never
-reach their company stop a gate until the Owner opens it again, so those reads must add nothing to any counter. Here the REAL gate program
+The site asks each gate /state and /remaining once a minute, all day (apps/api/src/right-now-writer.ts). Four calls in a row that never
+reach their company make a gate hold every call back, and its own call after them can stop it, so those reads must add nothing to any counter. Here the REAL gate program
 answers a whole day of them, 1,440 minutes of both, on a gate that was used, on one one failure away from its stop, and on a stopped one:
 every file the gate keeps has the same bytes, the same time and the same mode after it, and nothing was sent.
 
@@ -77,10 +77,10 @@ class CountsReadTheGateAndChangeNothing(unittest.TestCase):
         self.assertEqual((gate.status()['state'], gate.status()['unsent_streak']), ('active', bridge.UNSENT_HALT_STREAK - 1))
         self.a_day(gate)
         self.assertEqual((gate.status()['state'], gate.status()['unsent_streak']), ('active', bridge.UNSENT_HALT_STREAK - 1))
-        # And the gate's own next call, the only one that leaves at that count, stops it when it never reaches the company: the count was real.
+        # And the gate's own next call, which does not reach the company either, is the one that stops it: the count was real.
         def dispatch(_sent, _key):
             raise bridge.helper.RequestNotSent('request_not_sent')
-        gate.own_call(dispatch)
+        self.assertEqual(gate.own_call(dispatch), 'not_reached')
         self.assertEqual((gate.status()['state'], gate.status()['reason']), ('halted', 'provider_unreachable'))
         self.a_day(gate)
         self.assertEqual((gate.status()['state'], gate.status()['reason']), ('halted', 'provider_unreachable'))
