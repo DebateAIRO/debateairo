@@ -203,10 +203,11 @@ describe("checks that cannot reach their company", () => {
     expectWhole(told.by[0]!, "later-tries");
   }, 900_000);
 
-  it("without the rule the same outage brings the gate to four, where it lets nobody through", async () => {
+  it("without the rule the same outage closes the gate", async () => {
     const seen = counting(checksOf(HAIKU));
     const told = await figures("without-the-rule", seen, [await debateOf("without", { before: seen.before })]);
-    expect([told.closed, told.most.anthropic]).toEqual([[], 4]);
+    // Its checks bring it to four, and the call the gate then makes itself is the fifth that does not arrive.
+    expect([told.closed, told.most.anthropic]).toEqual([["anthropic"], 5]);
   }, 900_000);
 });
 
