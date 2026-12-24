@@ -2,7 +2,7 @@ import type { ExportSnapshot, DebateEntry, RoleRotation, Row, SupportCaseEntry, 
 import type { RecordAad } from "../../../../packages/crypto/src/records.js";
 import { TypedDomainError } from "@debateai/kernel";
 import { PUBLIC_REPORT_CARRIER_MARK } from "@debateai/db";
-import { SavedQuestionDocSchema, savedQuestionOwnWords } from "@debateai/contract";
+import { SavedQuestionDocSchema, savedQuestionFromStore, savedQuestionOwnWords } from "@debateai/contract";
 import { DataExportBuildError, project, row, rows, string, type RawRow } from "./raw-rows.js";
 import { arrangeDigs, DIG_KEEP_COLUMNS, DIG_RAW_SECTIONS, type DigExportCarrier } from "./digs.js";
 
@@ -60,7 +60,7 @@ export const RAW_SECTIONS = [
   // openings.
   "improve_setting",
   // The person's presses of Make public that the site kept: the waits of the first shape (0241, identity.read_data_export_publish_waits)
-  // and the requests (0284, identity.read_data_export_publish_requests). Never the session that pressed, the digest of the copy
+  // and the requests (0286, identity.read_data_export_publish_requests). Never the session that pressed, the digest of the copy
   // pressed on, or the tries.
   "publish_waits",
   // The person's "Email me when it has finished" on a debate or dig that kept failing (0257, identity.read_data_export_finished_mail_wishes):
@@ -452,7 +452,7 @@ async function collectQuestionsNotStarted(raw: RawExportRows, claim: ExportClaim
     if (decrypt.openSavedQuestion === undefined) throw new DataExportBuildError("DATA_EXPORT_DECRYPT_FAILED");
     const text = await decrypt.openSavedQuestion(claim.userId, claim.ownerRef, string(id), "content", envelope);
     if (text === null) continue;
-    const doc = SavedQuestionDocSchema.parse(JSON.parse(text));
+    const doc = SavedQuestionDocSchema.parse(savedQuestionFromStore(JSON.parse(text)));
     const { reading, page } = doc;
     const titled = (paths: readonly Readonly<{ title: string; question: string }>[]) => paths.map(({ title, question }) => ({ title, question }));
     entries.push({
@@ -746,7 +746,7 @@ export async function collectSnapshot(input: {
         // and whether it applies to a debate of theirs now (one whose AI work is not public). Not whether Settings draws the switch,
         // which also hangs on the plan and the server's setting.
         help_us_improve: simple("improve_setting")[0] ?? null,
-        // 0241, 0284: each press of Make public the site kept, by the account that pressed, the first shape's waits before the requests:
+        // 0241, 0286: each press of Make public the site kept, by the account that pressed, the first shape's waits before the requests:
         // the debate, when they pressed, how far it is or how it ended, when, and a refusal's statement of reasons (codes only).
         publish_waits: simple("publish_waits").map(({ run_id, asked_at, state, ended_at, refusal }) => ({
           debate_reference: string(run_id), pressed_at: asked_at, state, ended_at, refusal })),

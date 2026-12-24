@@ -379,7 +379,7 @@ describe("P3-01 production database-principal manifest", () => {
           effectiveMemberships: [],
           ownsDatabases: ["debateai"],
           ownsSchemas: [
-            "audit_crypto_internal", "billing", "core", "dig_check", "erasure_dig_rule", "erasure_digs", "erasure_held_copy", "erasure_publish_request", "erasure_reconcile", "evidence", "held_copy", "identity",
+            "audit_crypto_internal", "billing", "core", "dig_check", "erasure_dig_rule", "erasure_digs", "erasure_held_copy", "erasure_reconcile", "evidence", "held_copy", "identity",
             "ledger", "legal", "memory", "obs", "observation", "register", "rls", "scorecard", "serve", "support", "support_chat"
           ]
         });
@@ -2575,11 +2575,32 @@ describe("P3-01 production database-principal manifest", () => {
   "source": "migrations/0279_waiting_run_handover.sql",
   "grants": ["EXECUTE ON FUNCTION identity.start_waiting_run_in_release(uuid,timestamptz,text,bigint)", "EXECUTE ON FUNCTION identity.read_waiting_dig(uuid)"]
 },
-// 0284: Make public is a request the site keeps: the press, the page, the list and "Stop" on the API's request login inside the owner's own
+// 0280: what is kept beside a debate's answer: its parts' writer and reader, the copy's turn and whether there is an end game, the
+// runtime's alone, as 0160's gap round's.
+{
+  "roleName": "debateai_runtime",
+  "source": "migrations/0280_path_result.sql",
+  "grants": ["EXECUTE ON FUNCTION core.record_path_result_part(uuid,text,jsonb,bytea)", "EXECUTE ON FUNCTION core.read_path_result_parts(uuid,text)",
+    "EXECUTE ON FUNCTION core.read_end_game_turn(uuid)", "EXECUTE ON FUNCTION core.run_has_end_game(uuid)"]
+},
+// 0281: the result on a public page: the writer of a debate's own pieces and the reader, the API runtime's, as 0147's page copy and its reader.
+{
+  "roleName": "debateai_runtime",
+  "source": "migrations/0281_public_debate_result.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.record_public_debate_result(uuid,uuid,jsonb,jsonb)", "EXECUTE ON FUNCTION identity.read_public_debate_result(uuid)"]
+},
+// 0281: an update's own writer (the page's sweep) and decision 36's purge of the piece beside every purged copy, the cross-account marker's
+// alone, as 0171 made 0137's page writer and 0151's purge.
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0281_public_debate_result.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.record_public_debate_result_update(uuid,uuid,jsonb)", "EXECUTE ON FUNCTION identity.purge_public_debate_results(integer)"]
+},
+// 0286: Make public is a request the site keeps: the press, the page, the list and "Stop" on the API's request login inside the owner's own
 // request; the sweep, the alarm's count and the live marks on its system login; the erasure's forget; the account's export.
 {
   "roleName": "debateai_billing_runtime",
-  "source": "migrations/0284_publish_requests.sql",
+  "source": "migrations/0286_publish_requests.sql",
   "grants": ["EXECUTE ON FUNCTION core.open_publish_request(uuid,uuid,uuid,uuid,text,text,integer,text,text)",
     "EXECUTE ON FUNCTION identity.read_own_publish_request(uuid,uuid)",
     "EXECUTE ON FUNCTION identity.mark_publish_request_seen(uuid,uuid)",
@@ -2588,7 +2609,7 @@ describe("P3-01 production database-principal manifest", () => {
 },
 {
   "roleName": "debateai_rls_all_accounts",
-  "source": "migrations/0284_publish_requests.sql",
+  "source": "migrations/0286_publish_requests.sql",
   "grants": ["EXECUTE ON FUNCTION identity.settle_publish_requests(integer)",
     "EXECUTE ON FUNCTION identity.read_publish_requests_due(integer)",
     "EXECUTE ON FUNCTION identity.take_publish_request_try(uuid,integer)",
@@ -2603,12 +2624,12 @@ describe("P3-01 production database-principal manifest", () => {
 },
 {
   "roleName": "debateai_erasure_runtime",
-  "source": "migrations/0284_publish_requests.sql",
+  "source": "migrations/0286_publish_requests.sql",
   "grants": ["USAGE ON SCHEMA erasure_publish_request", "EXECUTE ON FUNCTION erasure_publish_request.forget_erased_debate(uuid)"]
 },
 {
   "roleName": "debateai_data_export_worker",
-  "source": "migrations/0284_publish_requests.sql",
+  "source": "migrations/0286_publish_requests.sql",
   "grants": ["EXECUTE ON FUNCTION identity.read_data_export_publish_requests(uuid,uuid)"]
 }
 ]);
@@ -4566,8 +4587,40 @@ it("discloses exactly 0279's grants and takes none back: a waiting run's start a
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
-it("discloses exactly 0284's grants and takes none back: the press and the owner's reads to the request login, the sweep's to the system login, one each to the erasure and the export", async () => {
-  const SOURCE = "migrations/0284_publish_requests.sql";
+it("discloses exactly 0280's grants and takes none back: the parts' writer and reader and the two reads that open nothing, to the runtime alone", async () => {
+  const SOURCE = "migrations/0280_path_result.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  expect(actual).toEqual(["GRANT EXECUTE ON FUNCTION core.read_end_game_turn(uuid) TO debateai_runtime;",
+    "GRANT EXECUTE ON FUNCTION core.read_path_result_parts(uuid,text) TO debateai_runtime;",
+    "GRANT EXECUTE ON FUNCTION core.record_path_result_part(uuid,text,jsonb,bytea) TO debateai_runtime;",
+    "GRANT EXECUTE ON FUNCTION core.run_has_end_game(uuid) TO debateai_runtime;"]);
+  expect([...sql.matchAll(/^REVOKE EXECUTE ON FUNCTION \S+ FROM debateai_[a-z_]+;$/gmu)]).toEqual([]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0281's grants and takes none back: the public page's result's writer and reader to the API's runtime, an update's writer and the purge to the marker", async () => {
+  const SOURCE = "migrations/0281_public_debate_result.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  expect(actual).toEqual(["GRANT EXECUTE ON FUNCTION identity.purge_public_debate_results(integer) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.read_public_debate_result(uuid) TO debateai_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.record_public_debate_result(uuid,uuid,jsonb,jsonb) TO debateai_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.record_public_debate_result_update(uuid,uuid,jsonb) TO debateai_rls_all_accounts;"]);
+  expect([...sql.matchAll(/^REVOKE EXECUTE ON FUNCTION \S+ FROM debateai_[a-z_]+;$/gmu)]).toEqual([]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0286's grants and takes none back: the press and the owner's reads to the request login, the sweep's to the system login, one each to the erasure and the export", async () => {
+  const SOURCE = "migrations/0286_publish_requests.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
   const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();

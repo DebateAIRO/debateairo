@@ -15,7 +15,7 @@ vi.mock("@/lib/v4/accountMemory", async (original) => (await import("./v4-debate
 vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness.js")).moneyMock(await original()));
 
 /*
- * Publishing waits for its checks (migration 0237) on the owner's own debate page, as a server that keeps no requests (0284) still tells it. A press whose check could not run is kept as a wait:
+ * Publishing waits for its checks (migration 0237) on the owner's own debate page, as a server that keeps no requests (0286) still tells it. A press whose check could not run is kept as a wait:
  * the mark says publishing is waiting and goes public by itself when its checks pass, with "Stop waiting" beside it; the page reads where
  * it stands again while it waits; and how a wait ended without publishing is said under the mark, with Make public offered again.
  */

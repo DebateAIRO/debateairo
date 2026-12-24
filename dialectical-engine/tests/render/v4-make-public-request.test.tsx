@@ -18,7 +18,7 @@ vi.mock("@/lib/v4/accountMemory", async (original) => (await import("./v4-debate
 vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness.js")).moneyMock(await original()));
 
 /*
- * A Make public that the site keeps and finishes by itself (migration 0284), on the owner's own debate page: where it stands is said in
+ * A Make public that the site keeps and finishes by itself (migration 0286), on the owner's own debate page: where it stands is said in
  * the owner's approved words whenever the page is opened, the page follows it without being asked to, and nothing asks for a reload.
  */
 

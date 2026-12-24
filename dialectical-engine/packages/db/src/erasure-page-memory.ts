@@ -21,7 +21,7 @@ export const FORGET_ERASED_DEBATE_PUBLIC_TREE = "identity.forget_erased_debate_p
 export const FORGET_ERASED_DEBATE_PATH_SUGGESTIONS = "identity.forget_erased_debate_path_suggestions(uuid)" as const;
 /** 0237: one debate's publishing wait and the refusal codes it keeps. */
 export const FORGET_ERASED_DEBATE_PUBLISH_WAIT = "identity.forget_erased_debate_publish_wait(uuid)" as const;
-/** 0284: one debate's request to be made public, with the refusal codes it keeps; in a schema the release before does not count. */
+/** 0286: one debate's request to be made public, with the refusal codes it keeps; in a schema the release before does not count. */
 export const FORGET_ERASED_DEBATE_PUBLISH_REQUEST = "erasure_publish_request.forget_erased_debate(uuid)" as const;
 /** 0242: one debate's late story or report, with a late story's sealed material. */
 export const FORGET_ERASED_DEBATE_LATE_WORK = "identity.forget_erased_debate_late_work(uuid)" as const;
@@ -45,7 +45,7 @@ export const FORGET_ERASED_DEBATE_EXPECTED_FIGURE = "identity.forget_erased_deba
  * (0135: as a dig, its picks and its rewrite's material; the digs dug from it keep theirs), its public contribution and Free ask
  * (0137: a contribution on the page stays with no name), its tree updates (0138: what it caused or sits on, its answer versions and
  * purpose lines), its quotes and saved replies (0139), its path suggestions (0141: what it sealed and what sits on its paths) and its
- * publishing wait and its request to be made public with the refusal codes they keep (0237, 0284), and its late story or report with a late story's sealed material (0242).
+ * publishing wait and its request to be made public with the refusal codes they keep (0237, 0286), and its late story or report with a late story's sealed material (0242).
  */
 export async function finalizeWithPageMemory<Outcome extends string>(
   pool: Pool,

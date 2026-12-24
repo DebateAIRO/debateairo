@@ -69,7 +69,7 @@ export * from "./help-chat.js";
 export * from "./help-chat-reading.js";
 // Publishing waits for its checks (0237): the press's wait, the owner's read and stop, and the sweep's tries and publish.
 export * from "./publish-wait.js";
-// Make public as a request the site keeps (0284): the press, the owner's read and stop, the sweep's tries and publish, and the alarm's count.
+// Make public as a request the site keeps (0286): the press, the owner's read and stop, the sweep's tries and publish, and the alarm's count.
 export * from "./publish-request.js";
 // Late, not lost (0242): a story or a report whose writers all failed on our side, tried again, the team told, and "Try again".
 export * from "./late-work.js";

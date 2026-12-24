@@ -7,7 +7,7 @@ import { useLiveChanges } from "@/lib/v4/useLiveChanges";
 import { publishDebate, type PublishOutcome } from "./publishDebate";
 
 /*
- * A Make public that the site keeps and finishes by itself (migration 0284): where it stands, in words, and when the page looks again. The
+ * A Make public that the site keeps and finishes by itself (migration 0286): where it stands, in words, and when the page looks again. The
  * page is never what carries it: closing it changes nothing.
  */
 

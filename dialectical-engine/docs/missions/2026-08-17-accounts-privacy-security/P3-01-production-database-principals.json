@@ -537,7 +537,6 @@
         "erasure_dig_rule",
         "erasure_digs",
         "erasure_held_copy",
-        "erasure_publish_request",
         "erasure_reconcile",
         "evidence",
         "held_copy",
@@ -4718,8 +4717,34 @@
       ]
     },
     {
+      "roleName": "debateai_runtime",
+      "source": "migrations/0280_path_result.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION core.record_path_result_part(uuid,text,jsonb,bytea)",
+        "EXECUTE ON FUNCTION core.read_path_result_parts(uuid,text)",
+        "EXECUTE ON FUNCTION core.read_end_game_turn(uuid)",
+        "EXECUTE ON FUNCTION core.run_has_end_game(uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_runtime",
+      "source": "migrations/0281_public_debate_result.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.record_public_debate_result(uuid,uuid,jsonb,jsonb)",
+        "EXECUTE ON FUNCTION identity.read_public_debate_result(uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0281_public_debate_result.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.record_public_debate_result_update(uuid,uuid,jsonb)",
+        "EXECUTE ON FUNCTION identity.purge_public_debate_results(integer)"
+      ]
+    },
+    {
       "roleName": "debateai_billing_runtime",
-      "source": "migrations/0284_publish_requests.sql",
+      "source": "migrations/0286_publish_requests.sql",
       "grants": [
         "EXECUTE ON FUNCTION core.open_publish_request(uuid,uuid,uuid,uuid,text,text,integer,text,text)",
         "EXECUTE ON FUNCTION identity.read_own_publish_request(uuid,uuid)",
@@ -4730,7 +4755,7 @@
     },
     {
       "roleName": "debateai_rls_all_accounts",
-      "source": "migrations/0284_publish_requests.sql",
+      "source": "migrations/0286_publish_requests.sql",
       "grants": [
         "EXECUTE ON FUNCTION identity.settle_publish_requests(integer)",
         "EXECUTE ON FUNCTION identity.read_publish_requests_due(integer)",
@@ -4747,7 +4772,7 @@
     },
     {
       "roleName": "debateai_erasure_runtime",
-      "source": "migrations/0284_publish_requests.sql",
+      "source": "migrations/0286_publish_requests.sql",
       "grants": [
         "USAGE ON SCHEMA erasure_publish_request",
         "EXECUTE ON FUNCTION erasure_publish_request.forget_erased_debate(uuid)"
@@ -4755,7 +4780,7 @@
     },
     {
       "roleName": "debateai_data_export_worker",
-      "source": "migrations/0284_publish_requests.sql",
+      "source": "migrations/0286_publish_requests.sql",
       "grants": [
         "EXECUTE ON FUNCTION identity.read_data_export_publish_requests(uuid,uuid)"
       ]

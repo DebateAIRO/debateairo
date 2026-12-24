@@ -24,7 +24,7 @@ import publicEnglish from "@/messages/en/public.json";
  * shared with the older debate page), and everything after it happens in one dialog over the page, so the head never grows: first the
  * warning (Cancel holds focus, Escape closes it, nothing is sent before its own "Make public"), then the security check, then the press.
  *
- * The site keeps the press and finishes it by itself (migration 0284): the dialog closes, and the mark says where it stands, whenever the
+ * The site keeps the press and finishes it by itself (migration 0286): the dialog closes, and the mark says where it stands, whenever the
  * page is opened, with "Stop waiting" while it is open (lib/publication/publishRequest.ts). How it ended without publishing is said under
  * the mark, with the check's reasons behind "Why it was not published", and "Make public" is offered again. Nobody is asked to reload: an
  * answer that never came is looked into, and the press sent again when the site has none. A wait kept by the release before (0237, the

@@ -260,6 +260,15 @@ describe("W1-6 the room read: the reserve, the block and a dig's share of today"
     expect(AskRoomQuerySchema.safeParse({ ...base, dig_parent: RUN, dig_picks: "17" }).success).toBe(false);
   });
 
+  it("the room read says the person asked for a thing with wants_thing=1, never beside a dig", () => {
+    const query = { plan_tier: "premium", composition_budget_tier: "medium", depth: "2" };
+    expect(AskRoomQuerySchema.parse({ ...query, wants_thing: "1" })).toEqual({ plan_tier: "premium", composition_budget_tier: "medium", depth: 2, wants_thing: "1" });
+    expect(AskRoomQuerySchema.safeParse({ ...query, wants_thing: "0" }).success).toBe(false);
+    for (const dig of [{ dig_parent: RUN }, { dig_public_ref: RUN }]) {
+      expect(AskRoomQuerySchema.safeParse({ ...query, wants_thing: "1", ...dig }).success, JSON.stringify(dig)).toBe(false);
+    }
+  });
+
   it("rounds a dig's share of the day to the nearest 5%, never 0% for a dig that costs something, at most 100%", () => {
     const day = 1_000_000;
     expect(digSharePercent(210_000, day)).toBe(20);
@@ -283,9 +292,11 @@ describe("W1-6 the room read: the reserve, the block and a dig's share of today"
     await client.getAskRoom({ plan_tier: "premium", composition_budget_tier: "medium", depth: 2 });
     await expect(client.getAskRoom({ plan_tier: "premium", composition_budget_tier: "medium", depth: 2, dig_parent: RUN, dig_mode: "quick", dig_picks: 2 }))
       .resolves.toMatchObject({ dig_share_percent: 20, reserve: "KEPT" });
+    await client.getAskRoom({ plan_tier: "premium", composition_budget_tier: "medium", depth: 2, wants_thing: "1" });
     expect(seen).toEqual([
       "?plan_tier=premium&composition_budget_tier=medium&depth=2",
-      `?plan_tier=premium&composition_budget_tier=medium&depth=2&dig_parent=${RUN}&dig_mode=quick&dig_picks=2`
+      `?plan_tier=premium&composition_budget_tier=medium&depth=2&dig_parent=${RUN}&dig_mode=quick&dig_picks=2`,
+      "?plan_tier=premium&composition_budget_tier=medium&depth=2&wants_thing=1"
     ]);
   });
 });
@@ -385,9 +396,10 @@ describe("W1-6 inventory and the no-grade rule over every new shape", () => {
     // DELETE /v1/account/private-copies/{id}, POST …/digs/{run_id}/retry.
     // The list of a person's private copies (0264): GET /v1/account/private-copies.
     // Apple's form-post return left with Apple sign-in: POST /v1/auth/social/apple/callback.
+    // Intent first (plan 2026-12-21, Task 5): the check at Next as its own call, POST /v1/asks/paths/check.
     // The line an open page keeps: GET /v1/public/debates/{id}/live, GET /v1/live.
-    // Make public as a request the site keeps (0284): where it stands, GET /v1/runs/{id}/publish-request.
-    expect(contractInventory.routes).toHaveLength(281);
+    // Make public as a request the site keeps (0286): where it stands, GET /v1/runs/{id}/publish-request.
+    expect(contractInventory.routes).toHaveLength(282);
   });
 });
 

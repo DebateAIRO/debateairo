@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
-  ContractHttpError, savedQuestionDocFits, type ContractClient, type SavedQuestionDoc, type SavedQuestionSummary
+  ContractHttpError, personHalfOf, savedQuestionDocFits, type ContractClient, type SavedQuestionDoc, type SavedQuestionSummary
 } from "@debateai/contract";
 import { focusIsLost } from "../focusGuard.js";
 import { DIG_UNDO_MS } from "./digUndo.js";
@@ -49,6 +49,15 @@ function failureOf(error: unknown): Readonly<{ stop: SaveStop }> | Readonly<{ re
  */
 const ADOPTED_IN_A_ROW = 12;
 
+/**
+ * The page's own half of a document, as text, to compare: without what the server writes there by itself (personHalfOf). Undefined where
+ * there is none.
+ */
+export function pageHalfText(doc: unknown): string | undefined {
+  const page = (doc as Readonly<{ page?: unknown }> | null)?.page;
+  return typeof page === "object" && page !== null ? JSON.stringify(personHalfOf(page as SavedQuestionDoc["page"])) : undefined;
+}
+
 type Wanted = Readonly<{ doc: SavedQuestionDoc; text: string }>;
 
 export function useSavedQuestion(input: Readonly<{
@@ -58,7 +67,7 @@ export function useSavedQuestion(input: Readonly<{
   /** The revision the page read with `savedId` when it took the question from the account (Pick up, a reload); null otherwise. */
   revision?: number | null;
   /**
-   * With a question taken from the account: the page's own half of it as read (its JSON), so the page can tell a copy the server
+   * With a question taken from the account: the page's own half of it as read (pageHalfText), so the page can tell a copy the server
    * completed by itself (a reading the AIs finished) from one another window changed. Null: the copy is to be read anew, so whatever the
    * page holds next is a change to send. Undefined: as null, except that the page's first document is what the account holds.
    */
@@ -70,7 +79,9 @@ export function useSavedQuestion(input: Readonly<{
   immediate: number;
   client: ContractClient;
   onSavedId(id: string): void;
-}>): Readonly<{ state: SaveState; stopped: SaveStop | null; flush(): Promise<"SAVED" | "NOT_SAVED"> }> {
+}>): Readonly<{ state: SaveState; stopped: SaveStop | null; flush(): Promise<"SAVED" | "NOT_SAVED">;
+  /** The document the account holds now, as text; null: none known. */
+  keptText(): string | null }> {
   const latest = useRef(input);
   latest.current = input;
   const [state, setState] = useState<SaveState>("OFF");
@@ -150,7 +161,7 @@ export function useSavedQuestion(input: Readonly<{
       box.id = written.id;
       box.revision = written.revision;
       box.landed = wanted.text;
-      box.landedPage = JSON.stringify(wanted.doc.page);
+      box.landedPage = pageHalfText(wanted.doc) ?? null;
       box.adopted = 0;
       if (id === null) latest.current.onSavedId(written.id);
       if (box.again) send();
@@ -167,7 +178,7 @@ export function useSavedQuestion(input: Readonly<{
         box.flight = client.readSavedQuestion(id).then((read) => {
           if (box.generation !== generation) return;
           box.flight = null;
-          if (JSON.stringify((read.doc as Readonly<{ page?: unknown }> | null)?.page) !== known) {
+          if (pageHalfText(read.doc) !== known) {
             failed({ stop: "ELSEWHERE" });
             return;
           }
@@ -301,7 +312,9 @@ export function useSavedQuestion(input: Readonly<{
     return box.stopped === null && box.id !== null && (box.wanted === null || box.wanted.text === box.landed) ? "SAVED" : "NOT_SAVED";
   }, [send, clearTimer]);
 
-  return { state, stopped, flush };
+  const keptText = useCallback((): string | null => held.current.landed, []);
+
+  return { state, stopped, flush, keptText };
 }
 
 /** Task 76f: a saved question the account no longer holds (deleted, started, or its key gone) answers 404. */

@@ -6,7 +6,7 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  warmCrisisCheck, type AskClarifyResponse, type StartCombineRequest, type StartCombineResponse, type StartFitRequest,
+  warmCrisisCheck, type AskClarifyResponse, type StartCheckEvent, type StartCheckRequest, type StartCombineRequest, type StartCombineResponse, type StartFitRequest,
   type StartFitResponse, type StartListsEvent, type StartListsRequest, type StartMergeRequest, type StartMergeResponse
 } from "@debateai/contract";
 
@@ -18,6 +18,7 @@ import {
  * and the bar are the real ones; the saved-question calls are the real contract client's over a fetch stand-in; the AI calls,
  * the session, the consent and the header are stood in. Every figure and text is made up.
  */
+type CheckCall = { input: StartCheckRequest; onEvent: (event: StartCheckEvent) => void };
 type ListsCall = { input: StartListsRequest; onEvent: (event: StartListsEvent) => void };
 type MergeCall = { input: StartMergeRequest; answer: (response: StartMergeResponse) => void };
 type CombineCall = { input: StartCombineRequest; answer: (response: StartCombineResponse) => void };
@@ -29,13 +30,14 @@ const server = vi.hoisted(() => ({
   roomReads: 0,
   clarifyAnswer: (_line: string): Promise<unknown> => Promise.resolve({ source: "NONE" }),
   clarified: [] as string[],
+  checks: [] as CheckCall[],
   lists: [] as ListsCall[],
   merges: [] as MergeCall[],
   combines: [] as CombineCall[],
   fits: [] as FitCall[],
   createDebate: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ id: "run-1" }))
 }));
-/** What happened, in order: the saves and the page reloads (the banner's Reload must send the latest change first). */
+/** What happened, in order: the saves and the full load of a new version (which must come after the latest change is saved). */
 const order = vi.hoisted(() => [] as string[]);
 const net = vi.hoisted(() => {
   const json = (status: number, body: unknown): Response =>
@@ -44,6 +46,8 @@ const net = vi.hoisted(() => {
     calls: [] as NetCall[],
     list: [] as unknown[],
     reads: {} as Record<string, unknown>,
+    /** The account answers no save. */
+    refusePuts: false,
     json,
     async fetch(input: unknown, init?: RequestInit): Promise<Response> {
       const url = new URL(String(input));
@@ -55,6 +59,7 @@ const net = vi.hoisted(() => {
       if (call.path === base && call.method === "GET") return json(200, { questions: state.list });
       if (call.path === base && call.method === "POST") return json(201, { id: "5a1c0f3e-2b7d-4c9e-8f00-000000000a01", revision: 1 });
       const id = decodeURIComponent(call.path.slice(base.length + 1));
+      if (call.method === "PUT" && state.refusePuts) return json(503, { error: "UNAVAILABLE", message: "UNAVAILABLE" });
       if (call.method === "PUT") return json(200, { id, revision: (call.body?.revision ?? 0) + 1 });
       if (call.method === "DELETE") return new Response(null, { status: 204 });
       const read = state.reads[id];
@@ -73,10 +78,6 @@ vi.mock("@/components/v4/V4Header", () => ({ V4Header: () => null }));
 vi.mock("@/components/SensitiveDataConsent", () => ({
   isSensitiveDataConsentRefusal: () => false,
   useSensitiveDataConsent: () => ({ ensureConsent: async () => true, declined: false, dialog: null })
-}));
-vi.mock("@/lib/v4/siteVersion", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../apps/ui/lib/v4/siteVersion.js")>()),
-  reloadPage: () => { order.push("RELOAD"); }
 }));
 vi.mock("@/lib/v4/startUndo", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../apps/ui/lib/v4/startUndo.js")>()), START_UNDO_MS: 0
@@ -100,6 +101,10 @@ vi.mock("@/lib/api", async () => {
         server.clarified.push(input.question_line);
         return server.clarifyAnswer(input.question_line);
       },
+      startPathCheck: (input: StartCheckRequest, onEvent: (event: StartCheckEvent) => void, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
+        abortable(signal, reject);
+        server.checks.push({ input, onEvent });
+      }),
       startPathLists: (input: StartListsRequest, onEvent: (event: StartListsEvent) => void, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
         abortable(signal, reject);
         server.lists.push({ input, onEvent });
@@ -132,6 +137,9 @@ import {
 import { boxOf, boxPlace } from "../../apps/ui/lib/v4/questionBox.js";
 import { savedDocOf } from "../../apps/ui/lib/v4/savedQuestion.js";
 import type { V4StartKept, V4StartReading } from "../../apps/ui/lib/v4/startKept.js";
+import { LOADED_FOR_KEY, WAITING_LOOK_MS, watchForNewVersion } from "../../apps/ui/lib/v3/newVersionLoad.js";
+import { announceNewerVersion } from "../../apps/ui/lib/v3/releaseWatch.js";
+import { NEW_CODE, websiteServing } from "../support/new-version.js";
 import { NUCLEAR_MENU, START_FIXTURE_QUESTION, signedList, signedMenu } from "../support/v4-start-menu.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -149,7 +157,11 @@ const SAVED = "/v1/account/saved-questions";
 const PICKED = "5a1c0f3e-2b7d-4c9e-8f00-000000000c07";
 const SAVED_AT = "2026-10-22T09:00:00.000Z";
 const AI = { source: "AI", questions: [{ text: "Until when?", answers: ["Up to 2030.", "Up to 2050."] }] } as const satisfies AskClarifyResponse;
-const KEPT_LINE = "Your paths are kept. Press Next to see them.";
+// Intent first (Task 7): the old line "Your paths are kept. Press Next to see them." is retired; a reading checked with no list
+// asked yet says this one instead, and a reading with its list says nothing.
+const RETIRED_KEPT_LINE = "Your paths are kept. Press Next to see them.";
+const KEPT_SHOW_LINE = "Your question is kept. Press Next, then Show me the paths.";
+const SHOW = "Show me the paths";
 const READ_AGAIN = "We need to read your question again. Press Back, then Next.";
 const LEFT_EARLY = "The AIs had not finished when you left. Start still works: the debate will choose its own paths.";
 const NARROWED_5 = "We've updated the site: it now looks into up to 5 paths. Combine or remove paths down to 5 to start.";
@@ -196,7 +208,8 @@ function keptOf(plan: PathPlan = shapedPlan(), over: Partial<V4StartKept> = {}):
 function readingOf(kept: V4StartKept): V4StartReading {
   return {
     check: kept.check, menu: kept.menu, lateLists: kept.lateLists, end: kept.end, ...(kept.noneReason === undefined ? {} : { noneReason: kept.noneReason }),
-    checkedLine: kept.readLine, readingLevel: "background", language: { code: "en", name: "English" }, seats: 4
+    checkedLine: kept.readLine, readingLevel: "background", language: { code: "en", name: "English" }, seats: 4,
+    listsAsked: kept.listsAsked !== false, listsFor: kept.listsFor ?? null
   };
 }
 
@@ -219,6 +232,7 @@ beforeEach(() => {
   server.roomReads = 0;
   server.clarifyAnswer = () => Promise.resolve(AI);
   server.clarified = [];
+  server.checks = [];
   server.lists = [];
   server.merges = [];
   server.combines = [];
@@ -228,6 +242,7 @@ beforeEach(() => {
   net.calls = [];
   net.list = [];
   net.reads = {};
+  net.refusePuts = false;
   order.length = 0;
   router.push.mockReset();
   heldRowsSeen = 0;
@@ -311,6 +326,7 @@ const callNames = (calls: readonly NetCall[]): string[] => calls.map((call) => `
 const pickUp = (): HTMLButtonElement => buttonNamed("Pick up", host!.querySelector(".a4NotStarted")!)!;
 function noAiCall(): void {
   expect(server.clarified).toEqual([]);
+  expect(server.checks).toEqual([]);
   expect(server.lists).toEqual([]);
   expect(server.merges).toEqual([]);
   expect(server.combines).toEqual([]);
@@ -537,14 +553,36 @@ describe("what Pick up can meet (spec §3.5, §3.10)", () => {
     noAiCall();
   });
 
-  it("Back goes to step 1 with the question and 'Your paths are kept. Press Next to see them.'", async () => {
+  // Intent first (Task 7): "Your paths are kept. Press Next to see them." is retired; with a list held step 1 shows no such line.
+  it("Back goes to step 1 with the question, and with the list held no kept line", async () => {
     keep();
     await pickedUp();
     await browserBack();
     expect(onStepTwo()).toBe(false);
     expect(stepOneBox().value).toBe(Q);
-    expect(textCount(KEPT_LINE)).toBe(1);
+    expect(textCount(RETIRED_KEPT_LINE)).toBe(0);
+    expect(textCount(KEPT_SHOW_LINE)).toBe(0);
     expect(window.history.state).toEqual({ __NA: true, tree: [1], v4ask: { step: "ask", words: Q } });
+    noAiCall();
+  });
+
+  // Intent first (Task 7): a question kept before "Show me the paths" was pressed (lists_asked false) opens with the button and
+  // nothing posted; Back then says "Your question is kept. Press Next, then Show me the paths."
+  it("lists_asked false: the button, no row and no AI call; Back goes to step 1 with 'Your question is kept. Press Next, then Show me the paths.'", async () => {
+    const empty: PathPlan = { ...pathPlanFromMenu(NUCLEAR_MENU, 5, false), paths: [], more: [], cards: [], suggestions: [], seenPathRefs: [] };
+    keep(keptOf(empty, { menu: null, end: "LEFT_EARLY", lateLists: [], listsAsked: false, listsFor: null }));
+    expect((net.reads[PICKED] as { doc: { page: Record<string, unknown> } }).doc.page.lists_asked).toBe(false);
+    await pickedUp();
+    expect(onStepTwo()).toBe(true);
+    expect(rows()).toEqual([]);
+    expect(buttonNamed(SHOW, host!)).toBeDefined();
+    expect(startButton().disabled).toBe(true);
+    noAiCall();
+    await browserBack();
+    expect(onStepTwo()).toBe(false);
+    expect(stepOneBox().value).toBe(Q);
+    expect(textCount(KEPT_SHOW_LINE)).toBe(1);
+    expect(textCount(RETIRED_KEPT_LINE)).toBe(0);
     noAiCall();
   });
 });
@@ -655,23 +693,153 @@ describe("a reload on step 2 reopens it from the account (owner answer S1 A)", (
     expect(window.location.search).toBe("");
     noAiCall();
   });
+});
 
-  it("the banner's Reload sends the waiting change before the page reloads", async () => {
+/**
+ * Another version of the site serves and a read of this page was refused: the page loads the new version by itself. Last in this file:
+ * that a read was refused is known for as long as the page is open.
+ */
+describe("a new version of the site while step 2 is open", () => {
+  let stop: () => void = () => undefined;
+  let web: ReturnType<typeof websiteServing>;
+  async function updated(): Promise<void> {
+    // The site's frame draws every page inside this element.
+    host!.id = "main-content";
+    web = websiteServing({ code: NEW_CODE }, () => { order.push("LOAD"); });
+    stop = watchForNewVersion();
+    await act(async () => { announceNewerVersion("UNREADABLE"); });
+    await settle();
+  }
+  afterEach(() => {
+    stop();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("the account keeps the question: the waiting change is saved first, then the page loads, and step 2 opens again as it was", async () => {
     vi.useFakeTimers();
     keep();
     await pickedUp();
     await click(buttonNamed("Up to 2030.", host!)!);
-    server.roomAnswer = () => Promise.resolve(room({ settings_version: 32 }));
-    await act(async () => { window.dispatchEvent(new Event("focus")); });
-    await settle();
-    const reload = buttonNamed("Reload", host!);
-    expect(reload).toBeDefined();
-    expect(order.filter((one) => one === "PUT")).toEqual([]);
-    await click(reload!);
-    expect(order.slice(-2)).toEqual(["PUT", "RELOAD"]);
+    await updated();
+    // The page saves a change a second after it; until it is saved nothing loads.
+    expect(web.loads()).toBe(0);
+    await wait(WAITING_LOOK_MS + 100);
+    await wait(WAITING_LOOK_MS);
+    expect(web.loads()).toBe(1);
+    expect(order.slice(-2)).toEqual(["PUT", "LOAD"]);
     const put = accountCalls().find((call) => call.method === "PUT")!;
-    expect(put.path).toBe(`${SAVED}/${PICKED}`);
-    expect(put.body!.revision).toBe(3);
     expect(put.body!.doc!.page.box.text).toContain("Up to 2030.");
+    // What the load leaves in the tab: step 2 and the kept question, beside the mark of the version it loaded for.
+    expect(window.history.state).toMatchObject({ v4ask: { step: "read", savedId: PICKED }, [LOADED_FOR_KEY]: NEW_CODE });
+    expect(window.location.search).toBe("?step=2");
+  });
+
+  it("the change could not be saved: no load, the words stay on the page", async () => {
+    vi.useFakeTimers();
+    keep();
+    await pickedUp();
+    net.refusePuts = true;
+    await click(buttonNamed("Up to 2030.", host!)!);
+    await updated();
+    await wait(20_000);
+    expect(web.loads()).toBe(0);
+    expect(box().value).toContain("Up to 2030.");
+  });
+
+  it("a change that is no text (a path taken off) and could not be saved: no load", async () => {
+    vi.useFakeTimers();
+    keep();
+    await pickedUp();
+    net.refusePuts = true;
+    await click(host!.querySelector<HTMLButtonElement>("button[aria-label='More for path 2']")!);
+    await click([...host!.querySelectorAll<HTMLButtonElement>(".a4StartMenu button, .a4StartMenu [role=menuitem]")].find((one) => /remove/iu.test(one.textContent ?? ""))!);
+    expect(rows()).toHaveLength(4);
+    await updated();
+    await wait(60_000);
+    expect(web.loads()).toBe(0);
+    net.refusePuts = false;
+    await click(buttonNamed("Up to 2030.", host!)!);
+    // In steps: the page draws "saved" only between two waits.
+    for (let seconds = 0; seconds < 6; seconds += 1) await wait(1_000);
+    expect(web.loads()).toBe(1);
+  });
+
+  it("step 1 with a typed question: no load while it is there", async () => {
+    vi.useFakeTimers();
+    await mount(null);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(stepOneBox(), Q);
+      stepOneBox().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await updated();
+    await wait(60_000);
+    expect(web.loads()).toBe(0);
+  });
+
+  const typeIn = async (field: HTMLTextAreaElement | HTMLInputElement, text: string): Promise<void> => {
+    await act(async () => {
+      field.focus();
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!.call(field, text);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { field.blur(); });
+  };
+
+  it("a path typed in \"Add your own path\" and not added, the cursor elsewhere: no load, until it is on the list and saved", async () => {
+    vi.useFakeTimers();
+    keep();
+    await pickedUp();
+    const field = host!.querySelector<HTMLTextAreaElement>(".a4StartOwnField")!;
+    await typeIn(field, "What would the unions accept?");
+    await updated();
+    await wait(60_000);
+    expect(web.loads()).toBe(0);
+    expect(field.value).toBe("What would the unions accept?");
+    await typeIn(field, "");
+    await wait(20_000);
+    expect(web.loads()).toBe(1);
+  });
+
+  it("a path's open Rewrite with changed words, the cursor elsewhere: no load; with the words as saved, it loads", async () => {
+    vi.useFakeTimers();
+    keep();
+    await pickedUp();
+    await click(host!.querySelector<HTMLButtonElement>("button[aria-label='More for path 2']")!);
+    await click([...host!.querySelectorAll<HTMLButtonElement>(".a4StartMenu button, .a4StartMenu [role=menuitem]")].find((one) => /rewrite/iu.test(one.textContent ?? ""))!);
+    const field = host!.querySelector<HTMLTextAreaElement>("textarea.a4StartRewriteField")!;
+    const saved = field.value;
+    await typeIn(field, "Who guards the plants in wartime?");
+    await updated();
+    await wait(60_000);
+    expect(web.loads()).toBe(0);
+    await typeIn(field, saved);
+    await wait(20_000);
+    expect(web.loads()).toBe(1);
+  });
+
+  it("while a saved question is being opened: no load", async () => {
+    vi.useFakeTimers();
+    keep();
+    window.history.replaceState({ __NA: true, v4ask: { step: "read", words: Q, savedId: PICKED } }, "", "/debates?step=2");
+    const fetchNow = net.fetch;
+    let answer = (): void => undefined;
+    const waiting = new Promise<void>((resolve) => { answer = resolve; });
+    net.fetch = async (input, init) => {
+      if (String(input).endsWith(PICKED)) await waiting;
+      return fetchNow(input, init);
+    };
+    try {
+      await mount();
+      await updated();
+      await wait(20_000);
+      expect(web.loads()).toBe(0);
+      answer();
+      await wait(20_000);
+      await wait(WAITING_LOOK_MS);
+      expect(web.loads()).toBe(1);
+    } finally {
+      net.fetch = fetchNow;
+    }
   });
 });

@@ -4,66 +4,39 @@ import type { PoolClient } from "pg";
 import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-chain.js";
 
 /**
- * 0284, Make public is a request the site keeps and finishes by itself (expand; migrations/lineage/README.md "Make public is a request (0284)"):
- * one table (a debate's latest request: what the person agreed to, the account's security numbers then, how far it is, the paid check's
- * answer and how it ended; ids, codes, digests and times only) and thirty functions: the press, the owner's read, the list's read,
- * "seen" and "Stop" on the API's billing role; the sweep's, the alarm's count and the two live marks on the cross-account marker; the
- * erasure's forget, in a schema of its own (erasure_publish_request), which the release before never counts; the export's read; and those only the others call. No CHECK, function, table or grant of an earlier step changes, so it
- * amends none. It keeps 0130's verifier and has no replayVerifierSql: its check is its postcondition, compared on every later migrate().
+ * 0280, what is kept beside a debate's answer (expand; migrations/lineage/README.md "The result a debate hands over (0280)"; intent first,
+ * part 3a, and stage 1 "one answer"): one table of sealed parts (`core.path_result_part`: each answer version's end game and notebook, what
+ * a path settles, the result a report was told of; sealed under the debate's key, bound to the part's name, insert-once) and six functions:
+ * its two content guards, its writer, its reader and two reads that open nothing (the copy's turn, whether there is an end game), the last
+ * four keeping the migration's owner and granted to the runtime only. No table, trigger, function or grant of an earlier step changes, so
+ * it amends none. It keeps 0130's verifier and has no replayVerifierSql: its check is its postcondition, compared on every later migrate().
  */
-const NAME = "0284_publish_requests.sql";
-const VERSION = "publish-requests-forward0284-v1";
-const MANIFEST_PATH = "lineage/publish-requests-forward0284.json";
+const NAME = "0280_path_result.sql";
+const VERSION = "path-result-forward0280-v1";
+const MANIFEST_PATH = "lineage/path-result-forward0280.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0279_waiting_run_handover.sql";
-/** The functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
+/** The six functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
-  "core.open_publish_request(uuid,uuid,uuid,uuid,text,text,integer,text,text)",
-  "identity.read_own_publish_request(uuid,uuid)",
-  "identity.mark_publish_request_seen(uuid,uuid)",
-  "identity.read_own_publish_requests(uuid,uuid[])",
-  "identity.cancel_publish_request(uuid,uuid)",
-  "identity.settle_publish_requests(integer)",
-  "identity.read_publish_requests_due(integer)",
-  "identity.take_publish_request_try(uuid,integer)",
-  "identity.hold_publish_request_try(uuid,uuid,integer)",
-  "identity.keep_publish_request_checks(uuid,uuid,text,text[])",
-  "identity.record_publish_request_try(uuid,uuid,text,text,jsonb,integer)",
-  "core.prepare_requested_publication(uuid,uuid,uuid)",
-  "core.publish_requested_debate(uuid,uuid,uuid,text,jsonb,timestamptz,text)",
-  "identity.read_publish_requests_waiting()",
-  "identity.read_publish_request_list_marks(uuid[])",
-  "identity.read_publish_request_debate_marks(uuid[],uuid[])",
-  "erasure_publish_request.forget_erased_debate(uuid)",
-  "identity.forget_publish_request_internal(uuid)",
-  "identity.read_data_export_publish_requests(uuid,uuid)",
-  "serve.publish_request_review(uuid,text,integer,timestamptz)",
-  "identity.publish_request_name_digest(text)",
-  "identity.publish_request_stop_reason(uuid)",
-  "identity.publish_request_stage_shown(identity.publish_request)",
-  "identity.end_publish_request_internal(uuid,text,jsonb)",
-  "identity.finish_publish_request_internal(uuid,uuid)",
-  "identity.open_publish_request_internal(uuid,uuid,uuid,uuid,text,integer,text,text)",
-  "identity.publish_request_open_already_internal(uuid)",
-  "identity.publish_request_subject_internal(uuid)",
-  "identity.claim_publish_request_internal(uuid,uuid)",
-  "identity.publish_request_pause(integer)"
+  "core.enforce_content_ciphertext_path_result_part()",
+  "core.enforce_content_attestation_v2_path_result_part()",
+  "core.record_path_result_part(uuid,text,jsonb,bytea)",
+  "core.read_path_result_parts(uuid,text)",
+  "core.read_end_game_turn(uuid)",
+  "core.run_has_end_game(uuid)"
 ];
 /** The table the step creates, digested whole (owner, ACL, columns, constraints, indexes, triggers, rules). */
-const TABLES: readonly string[] = ["identity.publish_request"];
+const TABLES: readonly string[] = ["core.path_result_part"];
 const AMENDS: readonly never[] = [];
-const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0284_${detail}`); };
+const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0280_${detail}`); };
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 const exactKeys = (value: unknown, keys: readonly string[]): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
   && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 const digest = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/u.test(value);
 
-/** The erasure's schema, the functions and the tables, each whole: a changed body, owner, grant, column, constraint, index or trigger moves the digest. */
+/** The functions and the tables, each whole: a changed body, owner, grant, column, constraint, index or trigger moves the digest. */
 async function postconditionEvidence(client: PoolClient): Promise<string> {
-  const schema = (await client.query(`
-    SELECT n.nspname,pg_get_userbyid(n.nspowner) owner,n.nspacl::text acl FROM pg_namespace n WHERE n.nspname='erasure_publish_request'`)).rows;
-  if (schema.length !== 1) return fail("POSTCONDITION_OBJECTS");
   const functions = (await client.query(`
     SELECT signature,pg_get_userbyid(p.proowner) owner,p.prosecdef definer,p.proconfig config,p.provolatile volatility,
       encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex') definition,
@@ -80,10 +53,10 @@ async function postconditionEvidence(client: PoolClient): Promise<string> {
       (SELECT jsonb_agg(pg_get_ruledef(r.oid) ORDER BY r.rulename) FROM pg_rewrite r WHERE r.ev_class=c.oid) rules
     FROM unnest($1::text[]) relation JOIN pg_class c ON c.oid=to_regclass(relation) AND c.relkind='r' ORDER BY relation`, [TABLES])).rows;
   if (tables.length !== TABLES.length) return fail("POSTCONDITION_OBJECTS");
-  return sha(JSON.stringify({ schema, functions, tables }));
+  return sha(JSON.stringify({ functions, tables }));
 }
 
-export async function loadForward0284(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {
+export async function loadForward0280(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {
   const directory = new URL("../../../migrations/", import.meta.url);
   const bytes = await readFile(new URL(MANIFEST_PATH, directory));
   const raw: unknown = JSON.parse(bytes.toString("utf8"));

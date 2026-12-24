@@ -45,9 +45,9 @@ export function createStartKeeping(deps: Readonly<{
     finish,
     keeperFor: (caller, binding, line, id): StartKeeper => Object.freeze({
       // What is still being written into the copy is waited for, so that a reading never asks for an answer already given.
-      kept: () => outsideRequestScope(async () => {
+      kept: (of) => outsideRequestScope(async () => {
         await running.get(caller.ownerRef);
-        return await deps.savedQuestions?.keptReading?.(caller, binding, line, id) ?? null;
+        return await deps.savedQuestions?.keptReading?.(caller, binding, { ...line, of }, id) ?? null;
       }),
       lists: (soFar): void => { void finish(caller, binding, { kind: "LISTS", ...line, ...soFar }, id); },
       menu: (checkRef, menu): void => { void finish(caller, binding, { kind: "MENU", ...line, checkRef, menu }, id); },

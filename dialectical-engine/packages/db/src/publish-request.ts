@@ -2,7 +2,7 @@ import type { Pool, PoolClient } from "pg";
 import type { CryptoEnvelope } from "@debateai/crypto";
 
 /**
- * Make public as a request the site keeps and finishes by itself (migration 0284), through its definers only. One repository on the API's
+ * Make public as a request the site keeps and finishes by itself (migration 0286), through its definers only. One repository on the API's
  * runtime pool:
  *  - inside the owner's own request (the request login): the press (`open`), the debate's latest request for its page (`readOwn`) and its
  *    ending seen (`markSeen`), a page of the list (`readOwnList`), and "Stop" (`cancel`);
@@ -140,7 +140,7 @@ export class PostgresPublishRequestRepository {
   }
 }
 
-/** The mark functions 0284 adds beside 0276's (apps/api live/marks.ts LiveMarksBeside): a request that moves reaches the open pages. */
+/** The mark functions 0286 adds beside 0276's (apps/api live/marks.ts LiveMarksBeside): a request that moves reaches the open pages. */
 export const PUBLISH_REQUEST_LIVE_MARKS = Object.freeze({
   list: "identity.read_publish_request_list_marks", debate: "identity.read_publish_request_debate_marks"
 });

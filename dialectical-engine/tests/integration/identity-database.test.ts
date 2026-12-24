@@ -148,7 +148,10 @@ describe("S2 identity schema on real PostgreSQL", () => {
       "public_climb_done", "public_contribution", "public_contribution_check",
       // 0206: the runner's check's reason for a contribution it refused, a code; it goes with its contribution.
       "public_contribution_refusal",
-      "public_debate_report", "public_debate_update",
+      "public_debate_report",
+      // 0281: the end games a public page shows and its advice flag, sealed under the publication's key beside its copies, once per piece.
+      "public_debate_result",
+      "public_debate_update",
       // 0194 upvotes on public debates: one row per account per public debate; the row leaves with the account.
       "public_debate_upvote",
       "public_dig_input",
@@ -164,7 +167,7 @@ describe("S2 identity schema on real PostgreSQL", () => {
       // 0150: a public debate under review: its log, its corrections, the digs detached when it was hidden, what each reviewer read.
       "public_review_correction", "public_review_detached", "public_review_event", "public_review_purged", "public_review_read", "public_update_ref",
       "publication_event_binding",
-      // 0284 Make public as a request the site keeps: one row per debate, its latest request; it leaves with the account.
+      // 0286 Make public as a request the site keeps: one row per debate, its latest request; it leaves with the account.
       "publish_request",
       // 0237 publishing waits for its checks: one row per debate, its latest wait; it leaves with the account.
       "publish_wait",

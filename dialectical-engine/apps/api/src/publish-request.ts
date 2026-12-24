@@ -6,7 +6,7 @@ import { PUBLISH_WAIT_DEFAULTS } from "./publish-wait.js";
 import type { AuthenticatedSession } from "./sessions.js";
 
 /*
- * MAKE PUBLIC IS A REQUEST THE SITE KEEPS AND FINISHES BY ITSELF (migration 0284).
+ * MAKE PUBLIC IS A REQUEST THE SITE KEEPS AND FINISHES BY ITSELF (migration 0286).
  *
  * The press writes one row and answers. From there the site does the rest: this sweep takes each request that is due, asks the checks and
  * publishes, or records why not. A closed page, a sign-out, a restart and an evening without AIs change nothing but the time it takes.
@@ -34,7 +34,7 @@ export type PublishRequests = Readonly<{
   cancel(input: Readonly<{ runId: string; authenticated: AuthenticatedSession }>): Promise<"STOPPED" | "NOT_OPEN">;
 }>;
 
-/** The most debates one page of the owner's list asks about (0284's identity.read_own_publish_requests answers for 256 at most). */
+/** The most debates one page of the owner's list asks about (0286's identity.read_own_publish_requests answers for 256 at most). */
 const OWN_LIST_MOST = 256;
 
 export function publishRequestsOf(repository: Pick<PostgresPublishRequestRepository, "open" | "readOwn" | "markSeen" | "readOwnList" | "cancel">,

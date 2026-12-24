@@ -1,12 +1,13 @@
 import {createHash} from "node:crypto";
 import {migrate, SUPPORT_CONTROL_PLANE_POOL} from "@debateai/db";
-import {startTestDatabase} from "../support/testDatabase.js";
+import {startTestDatabase, type TestDatabase} from "../support/testDatabase.js";
+import {wholeChainLimit} from "../support/whole-chain-limit.js";
 import { execFile } from "node:child_process";
 import { readFile, readdir } from "node:fs/promises";
 import { extname, posix } from "node:path";
 import { promisify } from "node:util";
 import ts from "typescript-classic";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import {
   AUTH_POLICY_REGISTER_ROWS,
   AUTH_POLICY_ROW_KEYS,
@@ -424,6 +425,21 @@ async function repositoryCensus(): Promise<Readonly<{
 }
 
 describe("REGISTER-SUPPORT-PUBLICATION schema source contract", () => {
+  // Two tests read the catalog of a database taken through every migration. They share one, made by whichever asks first.
+  // Each takes back the rights it hands out on the functions and tables it reads, and checks that they are as before.
+  let catalog: Promise<TestDatabase> | undefined;
+  const migratedCatalog = (): Promise<TestDatabase> => catalog ??= (async () => {
+    const made = await startTestDatabase();
+    try {
+      await migrate(made.pool);
+      return made;
+    } catch (error) {
+      await made.stop();
+      throw error;
+    }
+  })();
+  afterAll(async () => { await (await catalog?.catch(() => undefined))?.stop(); });
+
   it("pins the reader-first rollout, explicit old-binary version, and forward-only containment recipe", async () => {
     const [runbook, runtimeEnvironment, apiMain, runnerMain, compatibilityTest,
       developmentTest, productionTest] = await Promise.all([
@@ -917,9 +933,8 @@ describe("REGISTER-SUPPORT-PUBLICATION schema source contract", () => {
     const sites=candidateSources.flatMap(({file,text})=>latestRegisterSites(file,text));
     // This is an adjudicated immutable-history category, not permission for a live latest reader.
     // A disposable actual catalog proves both definitions unreachable by ordinary callers.
-    const db=await startTestDatabase();
-    try {
-      await migrate(db.pool);
+    const db=await migratedCatalog();
+    {
       const state=async()=> (await db.pool.query(`SELECT r.rolcanlogin AS "ownerLogin",(SELECT count(*)::int FROM pg_auth_members WHERE roleid=r.oid) AS "ownerMemberships",EXISTS(SELECT 1 FROM pg_roles caller CROSS JOIN pg_proc f WHERE NOT caller.rolsuper AND caller.oid<>r.oid AND caller.rolname<>'debateai_mfa_recovery_owner' AND f.oid=ANY($1::regprocedure[]) AND has_function_privilege(caller.oid,f.oid,'EXECUTE')) AS "ordinaryCallable" FROM pg_roles r WHERE r.rolname='debateai_password_recovery_owner'`,[HISTORICAL_READER_SITES.map(x=>x.signature)])).rows[0];
       const evidence=await state(),historical=await readFile(HISTORICAL_READER_FILE,'utf8');
       expect(evidence).toEqual({ownerLogin:false,ownerMemberships:0,ordinaryCallable:false});
@@ -938,7 +953,7 @@ describe("REGISTER-SUPPORT-PUBLICATION schema source contract", () => {
       for(const site of retired)expect(readerClassification(site,historical,await state())).toBe('LIVE_OR_UNVERIFIED_LATEST_READER');
       await db.pool.query('REVOKE ALL ON FUNCTION identity.password_recovery_rules(bigint) FROM task13_reader_live');
       expect(await state()).toEqual(evidence);
-    } finally {await db.stop();}
+    }
 
     const sequenceUsers = census.sql.filter(({ file, text }) =>
       /register_version_id_seq|nextval\s*\(/iu.test(text)
@@ -981,7 +996,7 @@ describe("REGISTER-SUPPORT-PUBLICATION schema source contract", () => {
         ? [file] : []
     );
     expect([...new Set(markerCapableGenericCalls)]).toEqual([]);
-  });
+  }, wholeChainLimit());
 
   it("pins the activation pointer's readers: 0124's sites, the three TypeScript readers (the runner's since 0169), and the catalog", async () => {
     // Side-by-side spec §13, plan D8, task S16 (rulings R1, R2, R15). The census is git's, as above, plus deploy/.
@@ -1042,9 +1057,8 @@ describe("REGISTER-SUPPORT-PUBLICATION schema source contract", () => {
     expect([...pointerSql.matchAll(/\bFROM\s+register[.]settings_activation\b/gu)]).toHaveLength(1);
     expect(sqlSites).toEqual(ACTIVATION_POINTER_SITES.map((site) => ({ file: ACTIVATION_POINTER_FILE, ...site })));
 
-    const db = await startTestDatabase();
-    try {
-      await migrate(db.pool);
+    const db = await migratedCatalog();
+    {
       const state = async (): Promise<PointerEvidence> => (await db.pool.query(`SELECT
           pg_get_userbyid(f.proowner) AS "readerOwner", r.rolcanlogin AS "ownerLogin",
           (SELECT count(*)::int FROM pg_auth_members m WHERE m.roleid = r.oid) AS "ownerMemberships",
@@ -1184,8 +1198,8 @@ describe("REGISTER-SUPPORT-PUBLICATION schema source contract", () => {
         await db.pool.query("REVOKE SELECT ON register.settings_activation FROM debateai_runtime");
       }
       expect(await state()).toEqual(evidence);
-    } finally { await db.stop(); }
-  });
+    }
+  }, wholeChainLimit());
 
   it("defines the allocated replay-safe schema and closed SQL capabilities", async () => {
     const source = await migrationSource();

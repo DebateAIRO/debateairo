@@ -1,0 +1,229 @@
+import { EndGameSourceSchema, type Notebook, type NotebookEntry, type PathGapRound } from "@debateai/contract";
+import { TypedDomainError } from "@debateai/kernel";
+import type { PathRewritePoint } from "./path-rewrite-material.js";
+import type { PathsDossierPath } from "./paths-main-answer.js";
+import { amountRunsOf } from "./result-amounts.js";
+import type { DebateWebPacks, WebPack, WebPackPage } from "./web-packs.js";
+
+/**
+ * THE NOTEBOOK OF A DEBATE (design 2026-12-22, part 4), built by code from what the run already stores, with no AI call: everything the
+ * debate found, as numbered entries with a status, from which one AI writes the thing the person asked for. Its shape is the contract's
+ * (packages/contract/src/notebook.ts). No entry is cut, shortened or silently left out.
+ *
+ * THE ORDER: what the person asked for (the brief); then each path in the person's order, first what it settled, one entry a line (or its
+ * question, when it has no answer), then each attack on the path's own answer; then the examples found on pages; then the gap round's points.
+ *
+ * THE POINTS BEHIND AN ENTRY (`node_ids`): what a path settled, the points its outcome rests on; an attack, its own point, then the points
+ * that answer it; a path without an answer, its root, when it has one; the brief, an example and a gap point, none. After a dig, every new
+ * entry holds the dig's points.
+ */
+
+type NewEntry = Omit<NotebookEntry, "ref">;
+
+/** An entry with the members given; the others are the empty ones. Its text has no space at its edges, as the contract reads it back. */
+const entryOf = (entry: Pick<NewEntry, "kind" | "status" | "text"> & Partial<NewEntry>): NewEntry =>
+  ({ path_id: null, path: null, attack: null, page: null, reason: null, node_ids: [], ...entry, text: entry.text.trim() });
+
+/** The entries numbered N<after + 1>, N<after + 2>, … */
+const numberedAfter = (after: number, entries: readonly NewEntry[]): NotebookEntry[] =>
+  entries.map((entry, at) => ({ ref: `N${String(after + at + 1)}`, ...entry }));
+
+/** Every character that ends a line (the contract's one-line rule names the same ones). */
+const LINE_BREAKS = /[\n\r\u000B\u000C\u0085\u2028\u2029]+/u;
+const said = (texts: readonly string[]): string[] => texts.map((text) => text.trim()).filter((text) => text !== "");
+
+/** How an attack on the path's own answer ended: the judges left it disputed, some point answers it, or nobody did. */
+function attackEndOf(attack: PathRewritePoint, answers: readonly PathRewritePoint[]): Pick<NewEntry, "attack" | "status"> {
+  if (attack.disputed) return { attack: "DISPUTED", status: "OPEN" };
+  return answers.length > 0 ? { attack: "ANSWERED", status: "ARGUED" } : { attack: "UNANSWERED", status: "NOT_ARGUED" };
+}
+
+/**
+ * One path's entries. A path whose stored answer says nothing on what it settled (`settled` absent) has neither a settled entry nor one
+ * without an answer: it has an answer, and what it settled is not known. Its attacks are listed as any other path's.
+ */
+function pathEntriesOf(path: PathsDossierPath): NewEntry[] {
+  const from = { path_id: path.pathId, path: path.title };
+  const outcome = path.outcome;
+  const answer = outcome === null || outcome.state === "FAILED"
+    ? [entryOf({ ...from, kind: "PATH_FAILED", status: "NOT_ARGUED", text: path.question,
+      node_ids: path.rootNodeId === null ? [] : [path.rootNodeId] })]
+    : said((outcome.settled ?? "").split(LINE_BREAKS))
+      .map((text) => entryOf({ ...from, kind: "SETTLED", status: "SETTLED", text, node_ids: [...outcome.rests_on] }));
+  const attacks = path.points.filter((point) => point.onId === null && point.side === "against").map((attack) => {
+    const answers = path.points.filter((point) => point.onId?.toLowerCase() === attack.id.toLowerCase());
+    return entryOf({ ...from, kind: "ATTACK", text: attack.text, node_ids: [attack.id, ...answers.map((point) => point.id)],
+      ...attackEndOf(attack, answers) });
+  });
+  return [...answer, ...attacks];
+}
+
+/** Ruling 9: what counts as an example until a page reader marks one. An amount is a run of digits, as the amounts check reads it. */
+const EXAMPLE_AMOUNTS_MIN = 3;
+const EXAMPLE_CHARS_MIN = 400;
+
+/** Whether a checked extract is long enough, with enough amounts, to be a complete example (a recipe, a plan) and not a passing fact. */
+export function isExampleExtract(quote: string): boolean {
+  return quote.length >= EXAMPLE_CHARS_MIN && amountRunsOf(quote).length >= EXAMPLE_AMOUNTS_MIN;
+}
+
+/** A page's address by its id, as the caller read it: null, or no entry, when it is not known. */
+export type PageLinks = ReadonlyMap<string, string | null>;
+const NO_LINKS: PageLinks = new Map();
+/** A page's address as the notebook may hold it; one the contract refuses counts as not known. */
+function linkIn(linkOf: PageLinks, pageId: string): string | null {
+  const parsed = EndGameSourceSchema.shape.link.safeParse(linkOf.get(pageId) ?? null);
+  return parsed.success ? parsed.data : null;
+}
+
+/**
+ * Whether two pages of the packs are one. A page's id comes from the search that found it, so a page two paths found by different searches
+ * has two ids: it is told by its site and title, unless something says they differ: their addresses, or, when one is not known, their dates.
+ */
+function samePage(one: WebPackPage, other: WebPackPage, linkOf: PageLinks): boolean {
+  if (one.pageId === other.pageId) return true;
+  if (one.title === null || one.title !== other.title || one.site !== other.site) return false;
+  const [link, otherLink] = [linkIn(linkOf, one.pageId), linkIn(linkOf, other.pageId)];
+  return link !== null && otherLink !== null ? link === otherLink : one.date === other.date;
+}
+
+/** A pack's pages that hold an example, in the pack's order. */
+function examplePagesOf(pack: WebPack | undefined): readonly WebPackPage[] {
+  if (pack === undefined) return [];
+  const holding = new Set(pack.extracts.filter((extract) => isExampleExtract(extract.quote)).map((extract) => extract.pageId));
+  return pack.pages.filter((page) => holding.has(page.pageId));
+}
+
+/** The ids of the pages whose address decides which examples are one: every page of the paths' packs that holds an example, each once. */
+export function examplePageIdsOf(paths: readonly Readonly<{ pathId: string }>[], packs: DebateWebPacks | null): readonly string[] {
+  return [...new Set(paths.flatMap((path) => examplePagesOf(packs?.packOf(path.pathId)).map((page) => page.pageId)))];
+}
+
+/**
+ * The pages that hold an example, each once (`samePage`), under the first path whose pack shows one. The entry is the page's title (its site
+ * when it has none); the extract itself travels with the page in the writer's material (`exampleSourcesOf`).
+ */
+function exampleEntriesOf(paths: readonly PathsDossierPath[], packs: DebateWebPacks | null, linkOf: PageLinks): NewEntry[] {
+  const listed: WebPackPage[] = [];
+  return paths.flatMap((path) => examplePagesOf(packs?.packOf(path.pathId)).flatMap((page) => {
+    if (listed.some((kept) => samePage(kept, page, linkOf))) return [];
+    listed.push(page);
+    return [entryOf({ kind: "EXAMPLE", status: "FOUND", path_id: path.pathId, path: path.title, text: page.title ?? page.site,
+      page: { title: page.title, site: page.site, link: linkIn(linkOf, page.pageId) } })];
+  }));
+}
+
+/**
+ * Where each EXAMPLE entry's text is: its page, and that page's longest extract that is an example. An entry names no page id, so its page is
+ * found again: in the pack of the entry's path, in the pack's order, the page of its site, title and (when the entry has one) address, no
+ * page and no copy of it for two entries. An entry whose page is not there has none.
+ */
+export function exampleSourcesOf(notebook: Notebook, packs: DebateWebPacks | null, linkOf: PageLinks)
+  : ReadonlyMap<string, Readonly<{ pageId: string; quote: string }>> {
+  const taken: WebPackPage[] = [];
+  return new Map(notebook.entries.flatMap((entry): (readonly [string, Readonly<{ pageId: string; quote: string }>])[] => {
+    const named = entry.kind === "EXAMPLE" ? entry.page : null;
+    const pack = named === null || entry.path_id === null ? undefined : packs?.packOf(entry.path_id);
+    const page = examplePagesOf(pack).find((candidate) => candidate.title?.trim() === named!.title?.trim() && candidate.site.trim() === named!.site.trim()
+      && (named!.link === null || linkIn(linkOf, candidate.pageId) === named!.link) && !taken.some((kept) => samePage(kept, candidate, linkOf)));
+    if (pack === undefined || page === undefined) return [];
+    taken.push(page);
+    const quote = pack.extracts.filter((extract) => extract.pageId === page.pageId && isExampleExtract(extract.quote)).map((extract) => extract.quote)
+      .reduce((longest, one) => (one.length > longest.length ? one : longest), "");
+    return [[entry.ref, Object.freeze({ pageId: page.pageId, quote })]];
+  }));
+}
+
+/**
+ * The notebook of a debate, before the writing. `packs`: null when the debate kept no page; `gap`: null when it had no gap round; `linkOf`:
+ * the addresses of the pages that hold an example (`examplePageIdsOf`), absent when none is known.
+ */
+export function notebookOf(input: Readonly<{ brief: string; paths: readonly PathsDossierPath[]; gap: PathGapRound | null;
+  packs: DebateWebPacks | null; linkOf?: PageLinks }>): Notebook {
+  const titleOf = new Map<string, string>(input.paths.map((path) => [path.pathId, path.title]));
+  const gaps = (input.gap?.points ?? []).map((point) => entryOf({ kind: "GAP", status: point.path_id === null ? "NOT_ARGUED" : "FOUND",
+    path_id: point.path_id, path: point.path_id === null ? null : titleOf.get(point.path_id) ?? null, text: point.text }));
+  return {
+    v: 1,
+    entries: numberedAfter(0, [entryOf({ kind: "BRIEF", status: "FOUND", text: input.brief }), ...input.paths.flatMap(pathEntriesOf),
+      ...exampleEntriesOf(input.paths, input.packs, input.linkOf ?? NO_LINKS), ...gaps]),
+    rests_on: [],
+    written: null
+  };
+}
+
+/**
+ * The notebook with the examples `refs` names set aside: their extracts did not fit the writer's call. Their entries stay, whole, and the
+ * answer's lines and its writing are kept as given.
+ */
+export function withExamplesNotRead(notebook: Notebook, refs: readonly string[]): Notebook {
+  const notRead = new Set(refs);
+  return { ...notebook, entries: notebook.entries.map((entry) =>
+    (entry.kind === "EXAMPLE" && notRead.has(entry.ref) ? { ...entry, status: "SET_ASIDE" } : entry)) };
+}
+
+/** The highest number among the refs, the entries about to go counted, so a new ref never names two things. */
+const highestRefOf = (notebook: Notebook): number => Math.max(0, ...notebook.entries.map((entry) => Number(entry.ref.slice(1))));
+/** The notebook with a path's newer entries: with a settled one among them, what the path settled before and its missing answer go. */
+function withPathEntries(previous: Notebook, pathId: string, added: readonly NewEntry[]): Notebook {
+  const settles = added.some((entry) => entry.kind === "SETTLED");
+  const gone = (entry: NotebookEntry): boolean => settles && entry.path_id === pathId && (entry.kind === "SETTLED" || entry.kind === "PATH_FAILED");
+  return {
+    v: 1,
+    entries: [...previous.entries.filter((entry) => !gone(entry)), ...numberedAfter(highestRefOf(previous), added)],
+    rests_on: [],
+    written: null
+  };
+}
+
+/** A dig that settles nothing: the highest ref could be among those removed and be given again at the next dig, so none is ever put in. */
+export const END_GAME_DIG_SETTLES_NOTHING = "END_GAME_DIG_SETTLES_NOTHING" as const;
+
+/**
+ * The notebook the answer is written from again after a dig (Ruling 22): the dug path's settled entries give way to what it settles now, one
+ * entry a text, and what the dig left open is added as an open gap. A path that had no answer has one now, so the entry that said it had
+ * none goes too. Every other entry keeps its ref, and the new ones are numbered after the highest, the removed ones counted, so a ref never
+ * names two things. Its lines and its writing are those to come: none yet.
+ *
+ * PRECONDITION: a dig always brings at least one settled text; one that brings none is refused with END_GAME_DIG_SETTLES_NOTHING.
+ */
+export function notebookAfterDig(previous: Notebook, dig: Readonly<{ pathId: string; path: string; settled: readonly string[];
+  stillOpen: string | null; nodeIds: readonly string[] }>): Notebook {
+  const settled = said(dig.settled);
+  if (settled.length === 0) throw new TypedDomainError(END_GAME_DIG_SETTLES_NOTHING, "A dig brings what its path settles now");
+  const from = { path_id: dig.pathId, path: dig.path, node_ids: [...dig.nodeIds] };
+  return withPathEntries(previous, dig.pathId, [
+    ...settled.map((text) => entryOf({ ...from, kind: "SETTLED", status: "SETTLED", text })),
+    ...said(dig.stillOpen === null ? [] : [dig.stillOpen]).map((text) => entryOf({ ...from, kind: "GAP", status: "OPEN", text }))
+  ]);
+}
+
+/** A path a dig added that has no answer: what such a path of the first debate has (`pathEntriesOf`), its question, its points kept. */
+export function notebookWithFailedPath(previous: Notebook, path: Readonly<{ pathId: string; question: string; nodeIds: readonly string[] }>): Notebook {
+  return withPathEntries(previous, path.pathId, [entryOf({ kind: "PATH_FAILED", status: "NOT_ARGUED", path_id: path.pathId, path: path.question.trim(),
+    text: path.question, node_ids: [...path.nodeIds] })]);
+}
+
+/**
+ * The notebook of a version just written, with what its writing says the dig left open: an open gap of the dug path, once a text, under the
+ * next free ref. The answer's own lines and writing stay as they are: the next dig's writing reads this entry, this one named it itself.
+ */
+export function notebookWithLeftOpen(written: Notebook, open: Readonly<{ pathId: string; text: string; nodeIds: readonly string[] }>): Notebook {
+  const text = open.text.trim();
+  const ofPath = written.entries.filter((entry) => entry.path_id === open.pathId);
+  if (text === "" || ofPath.some((entry) => entry.kind === "GAP" && entry.text === text)) return written;
+  return { ...written, entries: [...written.entries, ...numberedAfter(highestRefOf(written), [entryOf({ kind: "GAP", status: "OPEN", path_id: open.pathId,
+    path: ofPath.find((entry) => entry.path !== null)?.path ?? null, text, node_ids: [...open.nodeIds] })])] };
+}
+
+/**
+ * The owner's notebook with what an allowed dig on the debate's public page changed: `positionRef`, the path it dug, settles what the
+ * visitor's notebook says it settles, and what it left open there is added, once a text. Nothing else of the visitor's is taken, and
+ * nothing of the path is taken away when the visitor's notebook says nothing it settled. Read for the owner's own next dig, never stored.
+ */
+export function notebookWithPublicDig(previous: Notebook, publicNotebook: Notebook, positionRef: string): Notebook {
+  const ofPath = (notebook: Notebook): readonly NotebookEntry[] => notebook.entries.filter((entry) => entry.path_id === positionRef);
+  const known = new Set(ofPath(previous).map((entry) => entry.text));
+  const added = ofPath(publicNotebook).filter((entry) => entry.kind === "SETTLED" || (entry.kind === "GAP" && entry.status === "OPEN" && !known.has(entry.text)));
+  return withPathEntries(previous, positionRef, added.map(({ ref: _ref, ...entry }) => entry));
+}
