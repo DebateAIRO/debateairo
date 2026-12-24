@@ -79,6 +79,28 @@ export async function readRecentTreeDigs(pool: Pool, since: Date, before: Date, 
   return Object.freeze(rows.map((row) => row.run_id));
 }
 
+/** A dig whose paths were argued, with its last AI call of any kind (as the database writes it). */
+export type ArguedDig = Readonly<{ runId: string; lastAt: string }>;
+
+/**
+ * The empty-dig sweep's list (empty-dig.ts): each dig with a call for a path's answer so far (`PATH_OUTCOME:`) since `since` and no AI call
+ * at all since `before`, but those in `looked` (`<run id>@<last call>`), oldest first. A run with no picks (a first debate) is never listed.
+ */
+export async function readArguedDigs(pool: Pool, since: Date, before: Date, limit: number, looked: readonly string[]): Promise<readonly ArguedDig[]> {
+  const rows = (await pool.query<{ run_id: string; last_at: string }>(
+    `WITH argued AS (
+       SELECT DISTINCT entry.run_id FROM ledger.ledger_entry AS entry
+        WHERE entry.action_kind = 'MODEL_CALL' AND entry.finished_at >= $1 AND entry.call_site_key LIKE 'PATH\\_OUTCOME:%'),
+     quiet AS (
+       SELECT argued.run_id, (SELECT max(entry.finished_at) FROM ledger.ledger_entry AS entry
+          WHERE entry.run_id = argued.run_id AND entry.action_kind = 'MODEL_CALL') AS last_at FROM argued)
+     SELECT quiet.run_id::text AS run_id, to_char(quiet.last_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS last_at FROM quiet
+      WHERE quiet.last_at < $2 AND identity.read_dig_picks_of_run(quiet.run_id) IS NOT NULL
+        AND NOT (quiet.run_id::text || '@' || to_char(quiet.last_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') = ANY ($4::text[]))
+      ORDER BY quiet.last_at, quiet.run_id LIMIT $3`, [since, before, limit, [...looked]])).rows;
+  return Object.freeze(rows.map((row) => Object.freeze({ runId: row.run_id, lastAt: row.last_at })));
+}
+
 export function postgresTreeUpdatePorts(pool: Pool, log?: (event: string, detail: Record<string, unknown>) => void): TreeUpdatePorts {
   const tree = new PostgresTreeUpdateRunnerRepository(pool);
   const digModel = new PostgresDigModelRunnerRepository(pool);

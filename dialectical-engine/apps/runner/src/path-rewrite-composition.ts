@@ -10,6 +10,7 @@ import { advanceAfterStory, advanceTree, delayedDigs, type TreeSweepSettings, ty
 import { postgresTreeUpdatePorts, readRecentTreeDigs } from "./path-climb-sources.js";
 import { createPathRewriteInFlight, owedDigSuggestions, type PathRewriteRunnerSettings } from "./path-rewrite.js";
 import { DIG_CHECK_MODEL, DIG_CHECK_OFFER_READER_MODEL, publicDigOnSettle, type PublicTreeRunnerSettings } from "./public-contribution.js";
+import { postgresEmptyDigPorts, type EmptyDigPorts } from "./empty-dig.js";
 import { copyDigReader, heldDigOnSettle, sweepHeldCopies } from "./held-copy-dig.js";
 import { postgresPathRewriteSources } from "./path-rewrite-sources.js";
 import type { PathRewriteSweepSettings } from "./path-rewrite-sweep.js";
@@ -39,7 +40,9 @@ import { configuredStepRoles, type RunSeatedModels } from "./final-step-backups.
 export const PATH_REWRITE_WRITER_MODEL = "claude-haiku-5-5" as const;
 export const PATH_REWRITE_CHECKER_MODEL = "zai-org/GLM-5.3-Flash" as const;
 
-export type PathRewriteComposed = Readonly<{ settings: PathRewriteRunnerSettings; sweep: PathRewriteSweepSettings; treeSweep: TreeSweepSettings; publicTree: PublicTreeRunnerSettings }>;
+export type PathRewriteComposed = Readonly<{ settings: PathRewriteRunnerSettings; sweep: PathRewriteSweepSettings; treeSweep: TreeSweepSettings; publicTree: PublicTreeRunnerSettings;
+  /** A dig in which its person received nothing gives back what it took (empty-dig.ts). */
+  emptyDigs: EmptyDigPorts }>;
 
 export function composePathRewrite(input: Readonly<{
   pool: Pool;
@@ -146,6 +149,7 @@ export function composePathRewrite(input: Readonly<{
   return Object.freeze({
     settings,
     publicTree,
+    emptyDigs: postgresEmptyDigPorts(pool, { copies: input.privateCopyOffered === true, log: input.log }),
     sweep: Object.freeze({
       rewrite: settings,
       list: (before: Date, limit: number) => picks.readUnwritten(before, limit),

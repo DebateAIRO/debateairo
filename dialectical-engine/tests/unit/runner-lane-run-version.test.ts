@@ -415,7 +415,7 @@ describe("Task 57l: main.ts hands every background lane the one mapper, hosted a
     expect(main).toContain("...(investigationClose === undefined ? {} : { investigationClose }),");
     expect(main).toContain("startInvestigationCloseSweep({ ...investigationClose, paused:");
     for (const lane of ["startPathRewriteSweep({ ...pathRewrite.sweep, ...mapRunOf,", "startTreeSweep({ ...pathRewrite.treeSweep, ...mapRunOf,",
-      "startPublicTreeSweep({ ...pathRewrite.publicTree, reports: publicReports, ...mapRunOf,", "startWebResearchedSweep({ ...webResearched, ...mapRunOf,"]) {
+      "startPublicTreeSweep({ ...pathRewrite.publicTree, reports: publicReports, ...mapRunOf,", "startEmptyDigSweep({ ...pathRewrite.emptyDigs, ...mapRunOf,", "startWebResearchedSweep({ ...webResearched, ...mapRunOf,"]) {
       expect(main).toContain(lane);
     }
     expect(main).toContain("...(runVersionMap === undefined ? {} : { mapCarrier: runVersionMap }) });");

@@ -591,7 +591,8 @@ async function reviewedOf(settings: PublicTreeRunnerSettings, held: PostgresHeld
 
 /** The round's written rows when a pass began (its own rows on the copy's line and its main answers). */
 type Progress = Readonly<{ before: number }>;
-async function writtenCountOf(held: PostgresHeldCopyRunnerRepository, digRunId: string): Promise<number> {
+/** Exported for empty-dig.ts: a dig with none left its person nothing on the copy. */
+export async function writtenCountOf(held: PostgresHeldCopyRunnerRepository, digRunId: string): Promise<number> {
   const line = ((await held.readLine(digRunId)) ?? []).filter((entry) => same(entry.run_id, digRunId) && finished(entry.state));
   const answers = ((await held.readAnswers(digRunId)) ?? []).filter((answer) => same(answer.run_id, digRunId) && finished(answer.outcome));
   return line.length + answers.length;
