@@ -32,7 +32,7 @@ let gates: ReturnType<typeof realGates>;
 afterEach(() => { gates?.close(); });
 
 /** `faster`: how many of the rule's seconds pass in one of ours; the settling second is always a real one, so under 50 the rule's minute outlasts it. `newsAfter`: how long the runner hears later of what its gate counted. */
-function world(over: { down?: boolean; faster?: number; readGate?: ReadGate; newsAfter?: number; sleep?: (ms: number) => Promise<void>; stays?: (runId: string) => Promise<boolean> } = {}) {
+function world(over: { down?: boolean; faster?: number; readGate?: ReadGate; newsAfter?: number; sleep?: (ms: number) => Promise<void>; stays?: (runId: string) => Promise<boolean>; now?: () => number } = {}) {
   gates = realGates();
   const faster = over.faster ?? 1;
   const company = { down: over.down ?? false, beside: false };
@@ -40,7 +40,7 @@ function world(over: { down?: boolean; faster?: number; readGate?: ReadGate; new
   const waits: number[] = [];
   let lost = 0;
   let most = 0;
-  const now = () => Date.now() * faster;
+  const now = over.now ?? (() => Date.now() * faster);
   const book = createGateBook({ readGate: over.readGate ?? gates.readGate, now });
   const guard = createChecksSpareGates({ subjects, book, now, ...(over.stays === undefined ? {} : { stays: over.stays }), sleep: over.sleep ?? (async (ms) => {
     waits.push(ms);
@@ -231,6 +231,34 @@ describe("a company that cannot be reached", () => {
     await settled();
     expect([await ask(), (await gates.figures("deepinfra")).count]).toEqual(["ANSWERED", 0]);
   }, 20_000);
+
+  it("at a count of one the next check leaves seven seconds after the one before, when that one has not ended", async () => {
+    const { ask, sent, guard } = world();
+    await gates.alreadyAt("deepinfra", MODEL, 1);
+    const started = Date.now();
+    void guard.gateway(REF, { call: () => new Promise<ProviderCallResult>(() => undefined) }).call(CHECK);
+    await new Promise((resolve) => { setTimeout(resolve, 100); });
+    const next = ask();
+    await new Promise((resolve) => { setTimeout(resolve, 6_000); });
+    expect(sent.length).toBe(0);
+    expect(await next).toBe("ANSWERED");
+    expect(Date.now() - started).toBeGreaterThanOrEqual(6_900);
+  }, 20_000);
+
+  it("an AI that is away is asked again a minute, then five, then fifteen minutes after its last undelivered call, also at a gate that counts nothing", async () => {
+    let clock = 1_800_000_000_000;
+    const minutes = async (count: number): Promise<void> => { clock += count * 60_000; await settled(); };
+    const { ask, beside, sent, lost } = world({ down: true, now: () => clock, sleep: async (ms) => { clock += ms; } });
+    expect([await ask(), sent.length]).toEqual(["NOT_REACHED", 2]);
+    for (const wait of [5, 15, 15]) {
+      expect(await ask(WRITING, beside)).toBe("ANSWERED");
+      await minutes(wait - 0.5);
+      expect([wait, await ask()]).toEqual([wait, "NOT_SENT"]);
+      await minutes(1);
+      expect([wait, await ask()]).toEqual([wait, "NOT_REACHED"]);
+    }
+    expect(lost()).toBe(5);
+  }, 30_000);
 
   it("a check at a count of one does not leave beside another that left a moment ago", async () => {
     let release = (): void => undefined;

@@ -1,10 +1,10 @@
 // The small calls of a pickup (claim-probes.ts): shared by the pickups that want the same AI at the same moment, and let through by the rule of a
 // person's press. What they do to a real gate when many leave at once is in refused-at-once-ordinary.test.ts.
 import { describe, expect, it } from "vitest";
-import { PERSON_GATE, PersonGateHeld, PreviewGateUnsent } from "@debateai/providers";
+import { PERSON_GATE, PersonGateHeld, PreviewGateUnsent, previewModelRowForRef } from "@debateai/providers";
 import { createClaimProbes } from "../../apps/runner/src/claim-probes.js";
 import { createGateBook } from "../../apps/runner/src/gate-book.js";
-import { gateStateFor } from "../support/other-company-gates.js";
+import { gateStateFor, realGates } from "../support/other-company-gates.js";
 
 const GATE = "deepinfra";
 const THERE = async (): Promise<boolean> => true;
@@ -78,6 +78,37 @@ describe("the small calls of a pickup", () => {
     gate.lastTry = true;
     expect(await ask("in front again")).toBe("ANSWERED");
   }, 60_000);
+
+  it("a company away for over an hour and a pickup every six minutes: the real gate program counts four at most and stays open", async () => {
+    const gates = realGates();
+    try {
+      let now = 1_800_000_000_000;
+      const readGate = async (gate: string) => {
+        const { counts, ...rest } = await gates.readNow(gate);
+        // Every call has ended before the next pickup.
+        return { ...rest, counts: { ...counts, in_flight: 0 } };
+      };
+      const book = createGateBook({ readGate, now: () => now });
+      const probes = createClaimProbes({ book, gates: { [GATE]: { places: async () => 10 } }, pause: async (ms) => { now += ms; }, now: () => now });
+      const model = previewModelRowForRef("preview:mimo-v2-6-pro")!.model;
+      const counts: number[] = [];
+      for (let pickup = 0; pickup < 13; pickup += 1) {
+        const started = now;
+        // The question, and its resend after a minute.
+        for (let again = 0; again < 2; again += 1) {
+          await probes.fetchAt(GATE, async () => { await gates.call(GATE, model, false); throw new PreviewGateUnsent(); }, THERE)("http://gate.test").catch(() => undefined);
+          now += 60_000;
+          await new Promise((resolve) => { setTimeout(resolve, 1_150); });
+        }
+        now = Math.max(now, started + 360_000);
+        counts.push((await gates.figures(GATE)).count);
+      }
+      expect(await gates.figures(GATE)).toMatchObject({ state: "active", count: 4 });
+      expect([counts.slice(0, 5), counts.at(-1)]).toEqual([[2, 3, 3, 3, 3], 4]);
+    } finally {
+      gates.close();
+    }
+  }, 120_000);
 
   it("a deleted debate asks nothing and does not wait, also one deleted while its question waited", async () => {
     const { book, sent, ask } = world(0);

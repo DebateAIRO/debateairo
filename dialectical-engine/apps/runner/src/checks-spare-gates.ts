@@ -2,7 +2,7 @@
  * HOW EVERY CHECK OF THE RUNNER READS ITS GATE'S OWN COUNT before it leaves, so that no check is ever the call that closes a gate: a point's
  * review and grade, the check of an answer, a story or a rewritten path, the one check on a dig, and the copy that rescues a broken reply;
  * in a debate, in the work after it, first asked or as somebody's backup.
- *  - Checks leave one after another, `MOMENT_MS` apart while the gate counts nothing and `TURN_MS` apart while it counts one, or as soon as the
+ *  - Checks leave one after another, `LEAVES_APART_MS` apart while the gate counts nothing and `TURN_MS` apart while it counts one, or as soon as the
  *    one before ended. The gate counts calls that were under way together as one failure, and one that leaves between a failure and the news of
  *    it as another: so everything the runner has out, were it lost, never leaves the gate over `GATE_COUNT.leaveAtMost`.
  *  - An answered check brings a count of one back, so an AI in good standing keeps checking beside another of its gate that is away.
@@ -28,13 +28,11 @@ import {
   type PreviewThinkingStep, type ProviderCallRequest, type ProviderCallResult, type ProviderGateway
 } from "@debateai/providers";
 import { leavesWhileTheDebateRuns, type CallSubjectResolver } from "./call-lane-gateway.js";
-import type { GateBook } from "./gate-book.js";
+import { LEAVES_APART_MS, type GateBook } from "./gate-book.js";
 import { checkNotSent, debateStillThere } from "./own-company-checks.js";
 
 /** How long after its last undelivered call an AI gets its next try: after the first, the second, and every later one. */
 const TRY_AFTER_MS: readonly number[] = Object.freeze([60_000, 300_000, 900_000]);
-/** Well over the time between a gate's count and this runner's news of it. A check that ends sooner makes room at once. */
-const MOMENT_MS = 1_000;
 /** Beside a count of undelivered calls, how long a check holds the next one back: a company that refuses connections is known within it. */
 const TURN_MS = 7_000;
 
@@ -112,7 +110,7 @@ export function createChecksSpareGates(input: Readonly<{
           if (rest !== null) return away.times > 1 && !rescues ? { place: null } : { after: seen.changed, minute: { of: away.heardAt, rest } };
         }
         if (away !== undefined && seen.lost > 0 && !rescues && [...answering].some(([other, at]) => at === gate && other !== model)) return { place: null };
-        return seen.young > 0 ? { after: seen.changed } : { place: book.take(gate, away !== undefined || seen.lost > 0 ? TURN_MS : MOMENT_MS) };
+        return seen.young > 0 ? { after: seen.changed } : { place: book.take(gate, away !== undefined || seen.lost > 0 ? TURN_MS : LEAVES_APART_MS) };
       });
       if ("place" in next) return next.place;
       if (next.minute === undefined) {

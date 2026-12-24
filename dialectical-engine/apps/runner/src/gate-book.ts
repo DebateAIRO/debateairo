@@ -10,8 +10,11 @@ import { gateTakesCalls } from "./other-company-checkers.js";
 
 /** Checks of another model's words that may be under way one by one at a gate, of every debate: were they all lost, the writer's own model could still be asked. */
 const OTHERS_WORDS_AT_ONCE = 2;
-/** How far apart the checks of an answering model leave for a gate, of every debate: the news of a loss reaches the next before it leaves. */
-const LEAVES_APART_MS = 1_000;
+/**
+ * How far apart checks leave for a gate that counts nothing, of every debate: the news of a loss takes milliseconds from the gate, so it reaches
+ * the next check before that one leaves, and news as late as twice this still leaves the gate under `GATE_COUNT.leaveAtMost`.
+ */
+export const LEAVES_APART_MS = 250;
 
 /** What this runner knows of a gate before the gate's own answer shows it. */
 interface GateNews {
@@ -114,7 +117,23 @@ export function createGateBook(input: Readonly<{
     news.losses = news.losses.filter((loss) => loss.at > leftAt);
     tellChange(news);
   };
-  const stateOf = (gate: string): Promise<PreviewGateState | null> => input.readGate(gate).catch(() => null);
+  /**
+   * One read of a gate at a time, and one more after it for all that ask meanwhile: a gate serves few connections, and many checks may wait
+   * for it. Nobody is handed a read that began before it asked.
+   */
+  const reading = new Map<string, Promise<unknown>>();
+  const nextRead = new Map<string, Promise<PreviewGateState | null>>();
+  const stateOf = (gate: string): Promise<PreviewGateState | null> => {
+    const waiting = nextRead.get(gate);
+    if (waiting !== undefined) return waiting;
+    const next = (reading.get(gate) ?? Promise.resolve()).then(() => {
+      nextRead.delete(gate);
+      return input.readGate(gate);
+    }).catch(() => null);
+    nextRead.set(gate, next);
+    reading.set(gate, next);
+    return next;
+  };
   const look = async <T>(gate: string, decide: (seen: GateLook) => T): Promise<T> => {
     const news = newsOf(gate);
     const freshBefore = news.losses.filter((loss) => loss.fresh);
