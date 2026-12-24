@@ -581,14 +581,15 @@ describe("the end game, stage 2, Task 28b: the share and the hold count a path's
   const dig = (marked: boolean, web: "QUICK" | null = "QUICK", settingsClass: RunSettingsClass = DIG_READ.settingsClass): RoomQuestion =>
     ({ ...DIG_READ, settingsClass, dig: { ...DIG_READ.dig!, ...(marked ? { rootResult: true as const } : {}), paths: { maxPaths: 3, web } } });
   const FREE_CLASS: RunSettingsClass = { ...PLUS_CLASS, planTier: "free", shape: { ...SHAPE, plan: "free", paths: 3 } };
-  const readingOf = (depth: "QUICK" | "THOROUGH", paths: number, origin: "START" | "DIG"): number =>
-    money.pathsWebPartMicros({ depth, paths, origin, ownExamples: { depth: PLUS_CLASS.depth, shape: SHAPE } })! - money.pathsWebPartMicros({ depth, paths, origin })!;
+  /** Thorough as the ask sends it: argued to depth 2, with deep scrutiny. */
+  const THOROUGH_CLASS: RunSettingsClass = { ...PLUS_CLASS, depth: 2, shape: { ...SHAPE, paths: 3, scrutiny: "deep" } };
 
   it("a paid debate that asks for a thing and a dig marked for its answer: both rise by exactly what that reading is priced at", async () => {
-    for (const [name, question, added] of [["a Quick look", start("QUICK", true), readingOf("QUICK", 3, "START")],
-      ["a Thorough one", start("THOROUGH", true), readingOf("THOROUGH", 3, "START")], ["a dig", dig(true), readingOf("QUICK", 2, "DIG")]] as const) {
+    // The calls each argues with: 5 a path on a Quick look; 9 a path and 24 of scrutiny on a Thorough one.
+    for (const [name, question, calls] of [["a Quick look", start("QUICK", true), 15], ["a Thorough one", start("THOROUGH", true, THOROUGH_CLASS), 51],
+      ["a dig", dig(true), 10]] as const) {
+      const added = calls * 1_387;
       const [before, after] = [await seen(question, false), await seen(question, true)];
-      expect(added, name).toBe((question.dig === undefined ? 3 : 2) * 5 * 1_387);
       expect(after.held, name).toBe(before.held + added);
       expect(after.shares!.at(-1), name).toBeGreaterThan(before.shares!.at(-1)!);
       // Four finished debates of the kind are still a FIRST figure; five are MEASURED, and nothing is added.

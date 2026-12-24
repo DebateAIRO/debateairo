@@ -109,6 +109,61 @@ describe("W3-5 the rewrite's material", () => {
     expect(material.pointIds.get("P3")).toBe("p-0-0");
   });
 
+  // The end game, stage 2, Task 28d: many points of a dig may name one long complete example (a recipe). Its text counted once for each of them
+  // filled the room, and points were left out with nothing said.
+  describe("a complete example that many points name", () => {
+    const example = (bytes: number, label = "S1-1") => ({ label, site: "recipes.example", title: "Croissants", quote: `Croissants ${"r".repeat(bytes - 11)}`, example: true as const });
+    const pathOf = (at: number, count: number, extract: (n: number) => Omit<PathRewriteDigPath["extracts"][number], "pointId">): PathRewriteDigPath => {
+      const points = Array.from({ length: count }, (_, n): PathRewritePoint => ({ id: `d${String(at)}-${String(n)}`, text: `Point ${String(n)}.`, onId: null, side: "for", trust: null, disputed: false }));
+      return { positionRef: `b${String(at)}`, statement: "Rest the dough a day.", points, extracts: points.map((point, n) => ({ pointId: point.id, ...extract(n) })) };
+    };
+    type Shown = Array<{ points: Array<{ ref: string }>; sources: Array<{ ref: string; point: string; quote: string }> }>;
+    const shown = (digPaths: readonly PathRewriteDigPath[], version?: "v4") => {
+      const material = built(buildPathRewriteMaterial(input({ digPaths, ...(version === undefined ? {} : { version }) })));
+      return { bodyBytes: material.bodyBytes, ladderStep: material.ladderStep, paths: JSON.parse(fieldsOf(material).get("dig_paths")!) as Shown };
+    };
+
+    it("nine points naming one 16,000-byte example: every point stays, and its text goes once, naming the nine", () => {
+      const long = example(16_000);
+      const { paths: [path], bodyBytes } = shown([pathOf(1, 9, () => long)], "v4");
+      expect(path!.points).toHaveLength(9);
+      expect(path!.sources).toEqual([{ ref: "S1-1", point: "P3, P4, P5, P6, P7, P8, P9, P10, P11", site: "recipes.example", title: "Croissants", quote: long.quote }]);
+      expect(pathRewriteBodyFits(bodyBytes)).toBe(true);
+    });
+
+    it("once in the whole rewrite, also when points of two of the dig's paths name it; every other source stays as it was", () => {
+      const long = example(16_000);
+      const fact = { label: "S1-2", site: "two.example", title: null, quote: "Butter sets at 4 degrees." };
+      const { paths } = shown([pathOf(1, 6, () => long), pathOf(2, 6, (n) => n === 5 ? fact : long)]);
+      expect(paths.map((path) => path.points.length)).toEqual([6, 6]);
+      expect(paths.map((path) => path.sources.map((source) => [source.ref, source.point, source.quote.length]))).toEqual([
+        [["S1-1", "P3, P4, P5, P6, P7, P8, P9, P10, P11, P12, P13", 16_000]], [["S1-2", "P14", 25]]]);
+    });
+
+    it("too many long examples even once each: cut to the short quote people are shown, as the story does, and every point stays", () => {
+      const { paths: [path] } = shown([pathOf(1, 12, (n) => example(16_000, `S1-${String(n + 1)}`))]);
+      expect(path!.points).toHaveLength(12);
+      for (const source of path!.sources) {
+        expect(source.quote.endsWith("…")).toBe(true);
+        expect(source.quote.length).toBeLessThanOrEqual(120);
+      }
+      expect(path!.sources.map((source) => source.point)).toEqual(Array.from({ length: 12 }, (_, n) => `P${String(n + 3)}`));
+    });
+
+    it("where everything fits as it is (a Quick dig of a few points), and where no source is an example: the same bytes as without the mark", () => {
+      const bytesOf = (digPaths: readonly PathRewriteDigPath[]) => JSON.stringify(built(buildPathRewriteMaterial(input({ digPaths }))).material.writer);
+      const unmarked = ({ example: _example, ...extract }: ReturnType<typeof example>) => extract;
+      const quick = bytesOf([pathOf(1, 5, () => example(16_000))]);
+      expect(quick).toBe(bytesOf([pathOf(1, 5, () => unmarked(example(16_000)))]));
+      expect(quick.split("Croissants r").length - 1).toBe(5);
+      // Twelve ordinary quotes too big together: today's step, fewer whole points, each with its own whole quote.
+      const plain = shown([pathOf(1, 12, () => unmarked(example(16_000)))]);
+      expect(plain.ladderStep).toBe(2);
+      expect(plain.paths[0]!.points).toHaveLength(8);
+      expect(plain.paths[0]!.sources.map((source) => [source.point, source.quote.length])).toEqual(Array.from({ length: 8 }, (_, n) => [`P${String(n + 3)}`, 16_000]));
+    });
+  });
+
   it("nothing fits on any step: TOO_LARGE (the rewrite is stored FAILED, the path keeps its text)", () => {
     const huge = "a ferry line that runs all night ".repeat(7000);
     expect(buildPathRewriteMaterial(input({ parent: storyParentPath({ line: huge }) }))).toMatchObject({ kind: "TOO_LARGE" });

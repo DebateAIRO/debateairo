@@ -92,7 +92,8 @@ export type WebPartEstimate = Readonly<{
 /**
  * The tokens of each web call, at the caps (the preview's gate check prices the same calls on each gate). `arguingCalls`: the calls the debate
  * argues with (`pathDebateArguingCalls`), needed by a web part whose paths read their own examples and by no other; without it such a part has no
- * price, for a guess could show a share lower than what the debate can take.
+ * price, for a guess could show a share lower than what the debate can take in the calls that argue. What the scorers and the reviewer read of
+ * an example a point names is in no price.
  */
 export function webCallTokens(sites: WebSites, arguingCalls?: number): Readonly<{
   readerOne: Readonly<{ calls: number; inputTokens: number; outputTokens: number }>;

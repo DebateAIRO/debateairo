@@ -643,6 +643,17 @@ describe("the end game, stage 2, Task 28c: who argues a path reads its own examp
     expect(legAt(dig, "b1")).not.toHaveProperty("ownExamples");
   });
 
+  // Task 28d: the one page a debate kept stands there for an example too long for the packs, so no pack is shown to anybody.
+  it("the only page kept is an example's and the packs cannot show it: its own path still reads it, beside an empty list of packs; nobody else changes", () => {
+    const only = (asked: boolean) => packsWithOwnExamples(debateWebPacks([{ pathRef: "b1", pages: [joined("j", 1)], extracts: [{ label: "S1-1", pageId: "j", quote: recipe(13_000), example: true }] }],
+      pathsPackShares([{ pathRef: "b1", label: "One" }, { pathRef: "b2", label: "Two" }]))!, { asked, recorded: [], pathRefs: ["b1", "b2"] });
+    const leg = legAt(only(true), "b1");
+    expect(leg.sources).toBe("[]");
+    expect(read(leg).extracts).toEqual([{ id: "S1-1", page: 1, quote: recipe(13_000) }]);
+    expect(legAt(only(true), "b2")).toBe(POINT);
+    expect(legAt(only(false), "b1")).toBe(POINT);
+  });
+
   it("the packs every path reads stay the same bytes on every path", () => {
     const marked = debate(5, [16_000]);
     expect(new Set(REFS.slice(0, 5).map((ref) => legAt(marked, ref).sources)).size).toBe(1);
@@ -691,13 +702,14 @@ describe("the end game, stage 2, Task 28c: who argues a path reads its own examp
 });
 
 /**
- * Task 28b, fix round 2: THE PRICE IS NEVER BELOW WHAT A DEBATE CAN READ. Two sides that know nothing of each other: the runner's own plan of the
- * debate (`buildShapePlan`, the calls it can really make) times the longest box a call may be sent, and what the price counts. If the plan ever
- * makes more or fewer calls, or the box may be longer, and the price does not follow, a row here goes red.
+ * Task 28b, fix round 2: THE PRICE IS NEVER BELOW WHAT A DEBATE CAN READ OF ITS OWN EXAMPLES IN THE CALLS THAT ARGUE (what the scorers and the
+ * reviewer read of an example a point names is in no price). Compared, on the same sizes (`resolveDebateShapeV2`): the calls of the runner's own
+ * plan (`buildShapePlan`) times the longest box one may be sent, and what the price's formula counts. If the plan ever makes more or fewer calls,
+ * or the box may be longer, and the price does not follow, a row here goes red.
  */
-describe("the end game, stage 2, Task 28b: what the paths can read of their own examples, and what is priced", () => {
+describe("the end game, stage 2, Task 28b: what the paths can read of their own examples in the calls that argue, and what is priced", () => {
   const policy = debateShapePolicyStartValues();
-  const row = (depth: number, scrutiny: "standard" | "deep", paths: number, plan: DebateShapePlanKey = "plus", depthMode: "adaptive" | "fixed" = "adaptive") => {
+  const row = (depth: number, scrutiny: "standard" | "deep" | "exhaustive", paths: number, plan: DebateShapePlanKey = "plus", depthMode: "adaptive" | "fixed" = "adaptive") => {
     const settings = { depthMode, scrutiny, answerLength: "detailed" } as const;
     const shape = resolveDebateShapeV2(policy, plan, { ...settings, paths, pathsSource: "MENU" }, 4);
     const list = Array.from({ length: paths }, (_unused, at): PathsRunPath => ({ pathNo: at + 1, pathId: `b${String(at + 1)}` as PathsRunPath["pathId"],
@@ -723,7 +735,7 @@ describe("the end game, stage 2, Task 28b: what the paths can read of their own 
   it("every paid plan, depth, way of going deeper and scrutiny, 1 to 8 paths: priced at exactly the calls the runner plans", () => {
     for (const plan of DEBATE_SHAPE_PLAN_KEYS.filter((key) => key !== "free")) for (const depthMode of ["adaptive", "fixed"] as const) for (const depth of [1, 2, 3]) {
       if (depthMode === "fixed" && !policy.plans[plan].fixedDepthAllowed) continue;
-      for (const scrutiny of ["standard", "deep"] as const) for (let paths = 1; paths <= 8; paths += 1) {
+      for (const scrutiny of ["standard", "deep", "exhaustive"] as const) for (let paths = 1; paths <= 8; paths += 1) {
         const { readable, priced } = row(depth, scrutiny, paths, plan, depthMode);
         expect(priced, `${plan} ${depthMode} ${String(depth)} ${scrutiny} ${String(paths)}`).toBe(readable);
       }

@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { Judge, PanelPathJudge } from "@debateai/judgement";
+import { Judge, PanelPathJudge, framePanelPathCall } from "@debateai/judgement";
 // V4 start step (Task 52): the path steps' hand-offs, each rendered by its shipped builder.
 import { framedJudgePromptForTest, type JudgeLeg } from "@debateai/judgement";
 // V4 start step (Task 76d, read-f1): the clarifying call's version 2 draft and its `earlier` field.
@@ -10,7 +10,7 @@ import {
   WEB_READ_ALL_EXAMPLE_PROMPT_CONTRACT, WEB_READ_TOP_EXAMPLE_PROMPT_CONTRACT, webReadAllExampleMaterialFields, webReadTopExampleMaterialFields
 } from "@debateai/judgement";
 // The end game, stage 2 (Task 28): a complete example in the sources of those who argue.
-import { debateWebPacks, legWithWebSources, packsWithOwnExamples, pathsPackShares } from "../../apps/runner/src/web-packs.js";
+import { debateWebPacks, legWithWebSources, packsWithOwnExamples, pathsPackShares, webReviewInput } from "../../apps/runner/src/web-packs.js";
 import {
   REPORT_ANSWER_V4_PROMPT_CONTRACT, STORY_PATHS_V7_PROMPT_CONTRACT, argueLeftover, endGameContractsOf, notebookForAi, storyContractForReader, storyContractInArgumentLanguage, storyPathsMaterial,
   type StoryPathsMaterialInput
@@ -1203,6 +1203,18 @@ const HAND_OFFS = [
     name: "leftover:reply (proposal — another model's change)",
     payloadIn: "proposal",
     render: async (attack: string): Promise<readonly PromptPacket[]> => [(await leftoverPackets({ change: attack }))[1]!]
+  },
+  // The end game, stage 2 (Task 28d): the passage a point cites, as the scoring AIs read it inside a grouped call; a complete example is up to 16,000 bytes of a page.
+  {
+    name: "web:scoring (nodes — the passage a point cites, a complete example of 16,000 bytes)",
+    payloadIn: "nodes",
+    render: (attack: string): readonly PromptPacket[] => {
+      const packs = debateWebPacks([{ pathRef: "b1", pages: [{ pageId: "p7", rank: 1, title: "A page", site: "one.example", date: null, readDepth: "whole", forExample: true }],
+        extracts: [{ label: "S1-1", pageId: "p7", quote: `${attack} ${"w".repeat(15_999 - Buffer.byteLength(attack, "utf8"))}`, example: true }] }]);
+      return [framePanelPathCall({ runId: "r", questionLine: QUESTION, length: { words: 120, languageCode: "en", charactersPerWord: LENGTH_GUIDANCE_START.charactersPerWord },
+        pathRef: "b1", providerRef: "p", nodes: [{ key: "n1", statement: CLEAN_STATEMENT, ...webReviewInput(packs, { nodeId: "n1", wayOfKnowing: "LOOKED_UP", locator: "S1-1" }, true) }]
+      }).framed.packet];
+    }
   }
 ] as const;
 
@@ -1289,9 +1301,10 @@ describe("V-11 layer 4 — the injection corpus covers both languages and every 
     // Task 28c: +1 and +1, with a path's own examples in `sources_of_this_path` (a new field name).
     // The end game, stage 2 (Task 29): +4 and +1, the four new boxes of the notebook (notebook is a new field name).
     // Task 30: +4 and +4, the four boxes of the two calls on what the debate left open (all four new field names).
-    // Lanes A, B, C and E joined: 66 rows and 45 names (`wanted` is one name in all).
-    expect(HAND_OFFS.map(({ name }) => name)).toHaveLength(66);
-    expect(new Set(HAND_OFFS.map(({ payloadIn }) => payloadIn)).size).toBe(45);
+    // Task 28d: +1 and +1, the passage a point cites in the grouped scoring call (`nodes`, a new field name).
+    // Lanes A, B, C and E joined: 67 rows and 46 names (`wanted` is one name in all).
+    expect(HAND_OFFS.map(({ name }) => name)).toHaveLength(67);
+    expect(new Set(HAND_OFFS.map(({ payloadIn }) => payloadIn)).size).toBe(46);
     // Every row's name says which lane it belongs to, so the count above cannot
     // be satisfied by three more copies of one lane.
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("support:"))).toHaveLength(4);
@@ -1301,7 +1314,7 @@ describe("V-11 layer 4 — the injection corpus covers both languages and every 
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("start:"))).toHaveLength(5);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("paths:"))).toHaveLength(6);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("ask:"))).toHaveLength(2);
-    expect(HAND_OFFS.filter(({ name }) => name.startsWith("web:"))).toHaveLength(4);
+    expect(HAND_OFFS.filter(({ name }) => name.startsWith("web:"))).toHaveLength(5);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("endgame:"))).toHaveLength(4);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("leftover:"))).toHaveLength(4);
   });
