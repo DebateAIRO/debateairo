@@ -22,8 +22,10 @@ import type { ProviderCostEnvelopeSeam } from "@debateai/providers";
  * comes after the month's reset, so holding the debate's slot and connections for hours bought nothing (W3-2's two-hour
  * wait is gone). A debate that is no live private debate (0134 answers NOT_LIVE: no owner, or erased) cannot be paused,
  * so its call ends with the month's own refusal, which stops the arguing as before (the answer is still written).
- * Calls already in flight at the wall are not stopped; they finish within the month's tolerance and their record is
- * replayed later. Calls the wall never measures (the first position's own call, the answer, the story, a dig's path
+ * Calls already in flight at the wall are not stopped; they finish within the month's tolerance. The copy keeps its claim until
+ * they are answered and on record (index.ts `sentCallsLandAtAPause`), so the copy that goes on replays them, however soon Continue
+ * is pressed; a call still waiting for its turn never leaves.
+ * Calls the wall never measures (the first position's own call, the answer, the story, a dig's path
  * rewrite) are never refused here.
  */
 export interface MonthPauseStore {
