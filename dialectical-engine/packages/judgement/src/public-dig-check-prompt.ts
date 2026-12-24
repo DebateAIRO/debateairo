@@ -568,7 +568,7 @@ function settlesAsTheVersionSays(settles: Readonly<Record<string, unknown>>, ver
     const pointer = `items/${String(at)}`;
     if (gone.has(`${pointer}/item`)) {
       const removed = String(one.item);
-      const back = itemsBefore(removed);
+      const back = itemsBefore(at);
       if (back === null || texts.has(back.item) || [back.item, back.other ?? ""].some((text) => comparableText(text).includes(comparableText(removed)))) return [];
       texts.add(back.item);
       return [back];
@@ -590,14 +590,14 @@ function settlesAsTheVersionSays(settles: Readonly<Record<string, unknown>>, ver
  * rewritten keeps no mark that it was checked against a page: it no longer says what the page was checked for. A removed sentence of what
  * changed moves the later ones up, so the marks are kept by text, not by place: the row keeps marks only on its own texts that are the
  * version's. Every other member stays as the row had it.
- * An item taken out goes back to what it was before the dig (`itemsBefore`, the runner's: by its name, among the path's items then), or goes when
+ * An item taken out goes back to what it was before the dig (`itemsBefore`, the runner's: by its place among the row's items), or goes when
  * the dig made it, or when no finder is given; its other side taken out leaves it disputed with none; an objection not taken loses both its texts at once. With no
  * item left the path says nothing in items any more.
  */
 export function applyDigVersion(content: Readonly<Record<string, unknown>>, version: DigVersion, edits: readonly DigTextEdit[],
   /** The result word of the row as the version leaves it (the runner's rule, packages/contract dig-result.ts); used when a removal touches it. */
   resultOf?: (after: Readonly<Record<string, unknown>>) => string,
-  itemsBefore?: (item: string) => Readonly<{ item: string; rests_on: readonly string[]; disputed: boolean; other: string | null }> | null): Readonly<Record<string, unknown>> {
+  itemsBefore?: (place: number) => Readonly<{ item: string; rests_on: readonly string[]; disputed: boolean; other: string | null }> | null): Readonly<Record<string, unknown>> {
   const copy = structuredClone(content) as Record<string, unknown> & { text: Record<string, unknown>; what_changed: unknown[] };
   const digPaths: unknown[] = Array.isArray(copy.dig_paths) ? copy.dig_paths as unknown[] : [];
   const entryOf = (at: number): Record<string, unknown> | null => {
