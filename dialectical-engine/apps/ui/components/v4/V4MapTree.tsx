@@ -1068,7 +1068,7 @@ function leavesOf(open: readonly V4OpenQuestion[], digs: readonly DigView[], pie
         kind: "dig",
         key: id,
         dig,
-        must: digGround(dig) === "LOOKING" || selectedId === id || pieces.changed.has(id)
+        must: digGround(dig) === "LOOKING" || dig.waitsForAis !== undefined || selectedId === id || pieces.changed.has(id)
           || focusedRow === `${id}@${groupRow}` || (focusedRow?.startsWith(`sprout:${dig.link.childRunId}:`) ?? false),
         cards: 1 + (digSprouts(dig).length > 0 ? 1 : 0)
       };
