@@ -12,6 +12,7 @@ import {
 } from "@debateai/judgement";
 import { isPublicAddedPathRef } from "@debateai/contract";
 import { TypedDomainError } from "@debateai/kernel";
+import { isFromUnshown } from "@debateai/serve";
 import {
   appendFramedRejection, buildFramedRepairPrompt, previewModelRowForRef, rememberingAcceptedReply, schemaFailureLocator, type AttemptProjection, type ContentClassification, type ModelReplyFacts,
   type ProviderCallRequest, type ProviderCallResult, type ProviderGateway, type RejectedProviderContent, type TokenCounter, type PromptPacket
@@ -33,6 +34,7 @@ import type { PathRewriteDigPath } from "./path-rewrite-material.js";
 import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL } from "./path-rewrite-composition.js";
 import { backupCandidatesOfRun, configuredStepRoles, type RunSeatedModels } from "./final-step-backups.js";
 import { digPathsForStore } from "./path-rewrite-sources.js";
+import { mayRestOnUnshown } from "./own-page-rows.js";
 import { releaseRunPassages } from "./passage-record.js";
 import { openPublicMaterial, publicPathBeforeOf, publicReportDossierOf, publicTreePortsOf } from "./public-tree-sources.js";
 import { readReplayBook, replayingGateway } from "./run-replay.js";
@@ -46,8 +48,8 @@ import { runVersionMapper, type RunVersionMapper } from "./run-settings.js";
  *  3. THE ONE CHECK (`public.dig-check.v1`, 0250), charged to the digger as CONTRIBUTION_CHECK, never walled, on every text that would go public. Its verdict and the
  *     contribution's settle are one write (0250's record_verdict). ALLOWED: the API's sweep copies the text under the publication's key (the runner holds no publication key).
  *     REFUSED: the dig stays private, the path is free at once, and the texts the check named and its proposal are kept for the digger (the proposal under the dig's key).
- *     The check cannot run: UNAVAILABLE, the same for the page. Nothing the person typed (as Start decided and kept it) and no web page read: NOTHING_NEW, allowed with no
- *     check. A dig the check before 0250 passed (0147's mark) is left to the API's sweep, which finishes it with the publication check, as before.
+ *     The check cannot run: UNAVAILABLE, the same for the page. Nothing the person typed (as Start decided and kept it), no web page read, and written on what the page
+ *     shows: NOTHING_NEW, allowed with no check; written on another dig's text the page had not taken yet, it has the check as any dig. A dig the check before 0250 passed (0147's mark) is left to the API's sweep, which finishes it with the publication check, as before.
  *  3b. A ROUND: the digger's version for a refusal re-opens the dig (0250's submit, their own press). Its new turn is at the end of the path's line; the row is their version on
  *     the text it judged, or, when the path moved, written again on the newest text from their version (`writePublicDigRound`); then the one check judges it, fresh.
  *  4. ALLOWED and really changed: the climb and the main answer (`climbFrom`), charged to the digger, never walled, on the public ports; the sweep copies each to the page.
@@ -411,8 +413,10 @@ export function nothingNewCameIn(input: Readonly<{ picks: readonly Readonly<{ by
    * Migration 0260: the dig's own rewrite was served with no check (its second AI never asked). Then no AI has read its texts, so the one
    * check must: never nothing new. The database refuses NOTHING_NEW for such a row too.
    */
-  rewriteNotChecked?: boolean }>): boolean {
-  if (input.rewriteNotChecked === true) return false;
+  rewriteNotChecked?: boolean;
+  /** The text it was written on is a level above that the page does not show: no check has read those words, so the one check reads what came of them. */
+  fromUnshown?: boolean }>): boolean {
+  if (input.rewriteNotChecked === true || input.fromUnshown === true) return false;
   const typed = !input.nothingTypedAtStart || !input.picksRead || input.picks.some((pick) => pick.by !== "AI_SUGGESTION");
   const readTheWeb = input.web === null || input.web.searches.length > 0 || input.web.pages.length > 0 || input.web.extracts.length > 0;
   return !typed && !readTheWeb;
@@ -597,7 +601,9 @@ async function rewriteAndCheck(settings: PublicTreeRunnerSettings, digRunId: str
     const nothingTypedAtStart = await checks.readNothingTyped(digRunId).catch(() => false);
     // 0260: a rewrite served with no check, as its sealed text says, is read by the one check whatever was typed.
     const rewriteNotChecked = isRecord(own.content) && own.content.not_checked === true;
-    if (nothingNewCameIn({ picks: dig.picks, picksRead: dig.picksRead !== false, nothingTypedAtStart, web, rewriteNotChecked })) {
+    // Written on a text that waited for the page's check: that is not the page as it is, unless the page has taken that text since.
+    const fromUnshown = isFromUnshown(own.content) && await mayRestOnUnshown(settings.pool, digRunId, contribution.parent_run_id, settings.log);
+    if (nothingNewCameIn({ picks: dig.picks, picksRead: dig.picksRead !== false, nothingTypedAtStart, web, rewriteNotChecked, fromUnshown })) {
       // Nothing the person typed and no page read: the texts are the AIs' own, from the page as it is. Allowed with no check, and the record
       // says so; the database refuses the verdict when Start kept no such decision, a stored pick is the person's or the dig kept a web row.
       settings.log("PUBLIC_CONTRIBUTION_NOTHING_NEW", { runId: digRunId });
