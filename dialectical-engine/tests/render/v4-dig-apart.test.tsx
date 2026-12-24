@@ -272,6 +272,10 @@ describe("after Delete on a dig's short page", () => {
         expect(page().querySelector("[data-deletion-line]")?.textContent).toBe("Deleting…");
         expect(page().querySelector("[data-deletion-state] h1")?.textContent).toBe("Delete this dig");
         expect(leavePage).not.toHaveBeenCalled();
+        scene.deletion = "MARKED";
+        await settle(3000);
+        expect(page().querySelector("[data-deletion-line]")?.textContent)
+          .toBe("Your dig is being deleted. Nobody can read it any more, and we finish the rest by ourselves.");
         scene.deletion = "DONE";
         await settle(3000);
       }

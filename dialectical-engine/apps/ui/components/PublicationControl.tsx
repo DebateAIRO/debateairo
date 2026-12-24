@@ -214,7 +214,7 @@ export function PublicationControl({ runId,onPrivateDeletion,onRemovedByCheck,cl
     setBusy(true);setMessage(null);setStatement(null);
     // The site keeps the request and finishes it by itself; the page hands it over and asks what became of it (lib/v4/deleteRun.ts).
     const end=await deleteRun({ client,runId,token:result.step_up_grant.token,confirmedAtMs:Date.now(),wanted:()=>mounted.current,
-      onTrouble:(trouble)=>{ if(trouble==="LOST"&&deleteEndings!==undefined)say(deleteEndings.lost,"tell"); } });
+      onTrouble:(trouble)=>{ if(deleteEndings!==undefined)say(trouble==="LOST"?deleteEndings.lost:deleteEndings.notKept,"tell"); } });
     if(end==="STOPPED")return;
     setBusy(false);
     if (end === "DELETED" || end === "KEPT") {

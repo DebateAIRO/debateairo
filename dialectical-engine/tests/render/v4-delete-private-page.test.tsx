@@ -12,7 +12,10 @@ import { CATALOG, digPart, harness, mountMap, page, resetHarness, seededAnswer, 
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
 vi.mock("@/components/billing/RoomNotice", async () => (await import("./v4-debate-harness.js")).roomNoticeMock);
 vi.mock("@/lib/v4/useV4Ask", async () => (await import("./v4-debate-harness.js")).useV4AskMock);
-vi.mock("@/lib/v4/load", async (original) => (await import("./v4-debate-harness.js")).loadMock(await original()));
+vi.mock("@/lib/v4/load", async (original) => {
+  const stand = (await import("./v4-debate-harness.js")).loadMock(await original());
+  return { ...stand, loadV4: async (id: string) => { await scene.readHeld; return stand.loadV4(id); } };
+});
 vi.mock("@/lib/v4/digIndex", async (original) => (await import("./v4-debate-harness.js")).digIndexMock(await original()));
 vi.mock("@/lib/v4/accountMemory", async (original) => (await import("./v4-debate-harness.js")).accountMemoryMock(await original()));
 vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness.js")).moneyMock(await original()));
@@ -34,7 +37,9 @@ const scene = vi.hoisted(() => ({
   remove: null as null | (() => Promise<unknown>),
   /** What the read of a kept Delete says: a state, or null for none kept. */
   deletion: null as string | null,
-  deletionReads: 0
+  deletionReads: 0,
+  /** Set: a read of the debate waits for it before it answers. */
+  readHeld: null as Promise<void> | null
 }));
 
 vi.mock("@/lib/api", async (original) => {
@@ -89,6 +94,7 @@ beforeEach(() => {
   scene.remove = null;
   scene.deletion = null;
   scene.deletionReads = 0;
+  scene.readHeld = null;
 });
 afterEach(async () => {
   await unmountMap();
@@ -290,6 +296,7 @@ describe("after a delete", () => {
       scene.deletion = "MARKED";
       await settle(3000);
       expect(line()).toBe("Your debate is being deleted. Nobody can read it any more, and we finish the rest by ourselves.");
+      expect(page().querySelector("[data-deletion-state] h1")?.textContent).toBe("Your debate is being deleted");
       expect(leavePage).not.toHaveBeenCalled();
       scene.deletion = "DONE";
       await settle(3000);
@@ -306,6 +313,7 @@ describe("after a delete", () => {
     scene.deletion = "WENT_PUBLIC";
     await settle(3000);
     expect(page().querySelector("[data-deletion-line]")?.textContent).toBe(CATALOG["v4.deletePrivate.wentPublic"]);
+    expect(page().querySelector("[data-deletion-state] h1")?.textContent).toBe("Delete this private debate");
     expect(page().querySelector(`a[href="/debates/${runId}"]`)?.textContent).toBe(CATALOG["v4.dock.open"]);
     const reads = scene.deletionReads;
     await settle(120_000);
@@ -355,6 +363,23 @@ describe("a deleted debate's address opened again (a reload, another tab)", () =
 });
 
 describe("while the Delete's dialog is open", () => {
+  it("a read already on its way when the dialog opened, answered while it is open: the dialog stays", async () => {
+    harness.run = unfinished({});
+    await mountMap(1600);
+    let answer!: () => void;
+    scene.readHeld = new Promise<void>((resolve) => { answer = resolve; });
+    await settle(60_000);
+    await press(anywhere()!);
+    harness.run = null;
+    scene.readHeld = null;
+    answer();
+    await settle();
+    expect(document.querySelector("[data-delete-private-dialog]")).not.toBeNull();
+    await press(named(publicEnglish["public.publication.cancel"]));
+    await settle(60_000);
+    expect(page().querySelector("[data-debate-head]")).not.toBeNull();
+  });
+
   it("the debate finishing does not take the dialog away; the page moves on once it closes", async () => {
     harness.run = unfinished({});
     await mountMap(1600);

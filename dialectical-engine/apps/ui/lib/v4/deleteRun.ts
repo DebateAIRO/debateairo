@@ -1,4 +1,5 @@
 import { ContractHttpError, type ContractClient, type DebateDeletion } from "@debateai/contract";
+import { signInHasEnded } from "../signInEnded.js";
 
 /*
  * What becomes of one confirmed Delete. The site keeps the request and finishes it by itself, so all the page has to do is hand it over
@@ -13,11 +14,12 @@ export type DeleteRunClient = Pick<ContractClient, "deletePrivateDebate" | "read
 
 /**
  * DELETED: gone. KEPT: the site holds the request and finishes it. WENT_PUBLIC: it was public a moment before, and stays. SIGNED_OUT: the
- * sign-in ended with nothing kept. RAN_OUT: the confirmation's five minutes passed with nothing kept. CONFIRM_AGAIN: the server holds no
+ * sign-in ended with nothing kept. NOT_KNOWN: it ended after a press whose answer never came, so the site may hold the request: nothing may
+ * be claimed before it was asked. NOT_KEPT: the site could not keep it, and the person did not wait. RAN_OUT: the confirmation's five minutes passed with nothing kept. CONFIRM_AGAIN: the server holds no
  * request and did not take this confirmation. LEGACY, NOT_OFFERED, SWITCHED_OFF: refused, nothing deleted. UNCONFIRMED: a server that keeps
  * no requests did not finish in time, so the page cannot say what happened. STOPPED: the page went away meanwhile.
  */
-export type DeleteRunEnd = "DELETED" | "KEPT" | "WENT_PUBLIC" | "SIGNED_OUT" | "RAN_OUT" | "CONFIRM_AGAIN" | "LEGACY" | "NOT_OFFERED"
+export type DeleteRunEnd = "DELETED" | "KEPT" | "WENT_PUBLIC" | "SIGNED_OUT" | "NOT_KNOWN" | "NOT_KEPT" | "RAN_OUT" | "CONFIRM_AGAIN" | "LEGACY" | "NOT_OFFERED"
   | "SWITCHED_OFF" | "UNCONFIRMED" | "STOPPED";
 
 /** Why it takes longer. LOST: an answer did not come, so it may have been deleted. NOT_KEPT: the server said that it could not keep it yet. */
@@ -40,7 +42,7 @@ function answered<T>(send: () => Promise<T>): Promise<T> {
   });
 }
 
-const signedOut = (failure: unknown): boolean => failure instanceof ContractHttpError && (failure.status === 401 || failure.status === 403);
+const signedOut = (failure: unknown): boolean => signInHasEnded(failure) || failure instanceof ContractHttpError && (failure.status === 401 || failure.status === 403);
 
 /** Where a debate's deletion stands: its state, NONE when the server holds no request for it, or why that could not be read. */
 export async function readDeletionState(client: Pick<ContractClient, "readDebateDeletion">, runId: string):
@@ -60,10 +62,14 @@ export async function deleteRun(input: Readonly<{
   onTrouble: (trouble: DeleteTrouble) => void;
   /** False once the page went away: nothing more is asked or sent. */
   wanted: () => boolean;
+  /** False once the person was told that nothing was deleted and turned away: what was sent is still followed, and nothing is sent again. */
+  maySend?: () => boolean;
   waits?: readonly number[];
 }>): Promise<DeleteRunEnd> {
-  const { client, runId, token, wanted, waits = DELETE_WAITS_MS } = input;
+  const { client, runId, token, wanted, maySend = () => true, waits = DELETE_WAITS_MS } = input;
   let unkept = 0;
+  /** A press went out and nobody has said yet what became of it. */
+  let mayBeKept = false;
   for (let round = 0; ; round += 1) {
     let pending = false;
     let refused = false;
@@ -72,6 +78,7 @@ export async function deleteRun(input: Readonly<{
       if (status === "CLEANED") return "DELETED";
       pending = true;
       unkept += 1;
+      mayBeKept = true;
     } catch (failure) {
       const code = failure instanceof ContractHttpError ? failure.serverCode : null;
       if (code === "DEBATE_MUST_BE_PRIVATE") return "WENT_PUBLIC";
@@ -79,12 +86,13 @@ export async function deleteRun(input: Readonly<{
       if (code === "DIG_NOT_DELETABLE") return "NOT_OFFERED";
       if (code === "ACCOUNT_ERASURE_UNAVAILABLE") return "SWITCHED_OFF";
       // An answer lost before this one may have been a kept request: only a signed-in read can tell, and confirming again does no harm.
-      if (signedOut(failure)) return "SIGNED_OUT";
+      if (signedOut(failure)) return mayBeKept ? "NOT_KNOWN" : "SIGNED_OUT";
       refused = failure instanceof ContractHttpError && failure.status === 404;
       if (!refused) {
         // The server's own word that it kept nothing yet (or did not look at all) is no lost answer.
         const notKept = code === "DELETE_NOT_KEPT" || code === "DELETE_NOT_CHECKED"
           || (failure instanceof ContractHttpError && failure.status === 429);
+        if (!notKept) mayBeKept = true;
         if (wanted()) input.onTrouble(notKept ? "NOT_KEPT" : "LOST");
       }
     }
@@ -98,15 +106,17 @@ export async function deleteRun(input: Readonly<{
       state = await readDeletionState(client, runId);
     }
     if (!wanted()) return "STOPPED";
-    if (state === "SIGNED_OUT") return "SIGNED_OUT";
+    if (state === "SIGNED_OUT") return mayBeKept ? "NOT_KNOWN" : "SIGNED_OUT";
     if (state === "DONE") return "DELETED";
     if (state === "WENT_PUBLIC") return "WENT_PUBLIC";
     if (state !== "NONE") return "KEPT";
+    mayBeKept = false;
     // The server holds no request. One that said PENDING all the same keeps none: it may have started, so nothing is ruled out.
     if (unkept > 0 && (!pending || unkept >= UNKEPT_SENDS)) return "UNCONFIRMED";
     if (Date.now() - input.confirmedAtMs > CONFIRMATION_MS) return "RAN_OUT";
     if (refused) return "CONFIRM_AGAIN";
-    await new Promise((resolve) => setTimeout(resolve, waits[Math.min(round, waits.length - 1)]));
+    if (maySend()) await new Promise((resolve) => setTimeout(resolve, waits[Math.min(round, waits.length - 1)]));
     if (!wanted()) return "STOPPED";
+    if (!maySend()) return "NOT_KEPT";
   }
 }

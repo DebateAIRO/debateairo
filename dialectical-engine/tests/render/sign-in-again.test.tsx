@@ -117,6 +117,7 @@ function clientFor(action: "PUBLISH" | "DELETE_PRIVATE_DEBATE", over: Record<str
     stepUp: signedInOnly(() => { given += 1; return grantOf(action, String(given).repeat(43)); }),
     publishRun: mine(() => ({ state: "PUBLISHED", public_ref: PAGE })),
     deletePrivateDebate: mine(() => ({ status: "CLEANED" })),
+    readDebateDeletion: mine((): unknown => { throw http(404, "NOT_FOUND"); }),
     deletePrivateCopy: mine(() => ({ state: "DELETED", dig_count: 1 })),
     ...over
   };
@@ -194,7 +195,7 @@ const prove = async () => {
 
 const showDelete = async (client: ReturnType<typeof clientFor>) => {
   const onDeleted = vi.fn();
-  const host = await show(<V4DeletePrivate runId={RUN} catalog={C} publicCatalog={P} client={client as never} onDeleted={onDeleted} retryMs={0} />);
+  const host = await show(<V4DeletePrivate runId={RUN} catalog={C} publicCatalog={P} client={client as never} onDeleted={onDeleted} waits={[0]} />);
   return { host, onDeleted };
 };
 const deleteUntilConfirm = async () => {
@@ -312,7 +313,8 @@ describe("Delete, the sign-in ended while the page was open", () => {
     client.readRunVisibility.mockImplementation(async () => { throw http(404, "RUN_NOT_FOUND"); });
     await signsIn("OWNER");
     expect(dialog()).toBeNull();
-    expect(document.querySelector("[data-delete-private-refused=READ_FAILED]")).not.toBeNull();
+    // Whatever this page can no longer read, the server decides at the press.
+    expect(document.querySelector("[data-delete-private-step=WARN]")).not.toBeNull();
     expect(host.textContent).not.toContain(OTHER);
     expect(net.asked).toEqual([]);
   });
@@ -375,6 +377,54 @@ describe("Delete, the sign-in ended while the page was open", () => {
 
 });
 
+describe("Delete, the answer to the press was lost and then the sign-in ended", () => {
+  const UNSURE = C["v4.deletePrivate.unconfirmed"]!;
+  /** The press arrives or not; its answer never comes, and nobody is signed in when the page asks what became of it. */
+  const lostClient = (held: () => unknown) => {
+    const client = clientFor("DELETE_PRIVATE_DEBATE");
+    client.deletePrivateDebate = vi.fn().mockImplementationOnce(async () => { signedIn(null); throw new ContractHttpError("NETWORK_FAILURE", 0, "x"); })
+      .mockResolvedValue({ status: "CLEANED" });
+    client.readDebateDeletion = mine(held);
+    return client;
+  };
+  const nothingHeld = () => { throw http(404, "NOT_FOUND"); };
+
+  it.each([["DONE", "DONE"], ["MARKED", "PENDING"]])("signed in again, and the site had taken it (%s): nothing to confirm once more", async (state, news) => {
+    const client = lostClient(() => ({ state, asked_at: "2026-12-24T09:00:00.000Z" }));
+    const { onDeleted } = await showDelete(client);
+    await deleteUntilConfirm();
+    await prove();
+    expect(words()).toContain(TITLE);
+    await signsIn("OWNER");
+    expect(onDeleted).toHaveBeenCalledExactlyOnceWith(news);
+    expect(client.deletePrivateDebate).toHaveBeenCalledTimes(1);
+  });
+
+  it("signed in again, and the site holds nothing: the confirmation once more, then deleted", async () => {
+    const client = lostClient(nothingHeld);
+    const { onDeleted } = await showDelete(client);
+    await deleteUntilConfirm();
+    await prove();
+    await signsIn("OWNER");
+    expect(document.querySelector("[data-delete-private-step=CONFIRM]")).not.toBeNull();
+    await prove();
+    expect(client.deletePrivateDebate).toHaveBeenCalledTimes(2);
+    expect(onDeleted).toHaveBeenCalledExactlyOnceWith("DONE");
+  });
+
+  it("the sign-in dialog closed: the page cannot say whether it was deleted, and says so, never that nothing was", async () => {
+    const client = lostClient(nothingHeld);
+    const { host, onDeleted } = await showDelete(client);
+    await deleteUntilConfirm();
+    await prove();
+    await press("[data-sign-in-again-close]");
+    expect(document.querySelector("[data-delete-private-dialog]")).toBeNull();
+    expect(host.querySelector("[data-delete-private-after]")?.textContent).toBe(UNSURE);
+    expect(host.textContent).not.toContain(C["v4.deletePrivate.cancelled"]);
+    expect(onDeleted).not.toHaveBeenCalled();
+  });
+});
+
 describe("Delete, the confirmation ran out", () => {
   it("says so above the check and asks it once more, then deletes", async () => {
     const client = clientFor("DELETE_PRIVATE_DEBATE");
@@ -399,7 +449,7 @@ describe("Delete, the confirmation ran out", () => {
     await deleteUntilConfirm();
     await prove();
     expect(document.querySelector("[data-confirmation-ran-out]")).toBeNull();
-    expect(document.querySelector("[data-delete-private-refused=UNCONFIRMED]")).not.toBeNull();
+    expect(document.querySelector("[data-delete-private-step=CONFIRM]")).not.toBeNull();
   });
 });
 

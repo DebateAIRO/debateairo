@@ -137,7 +137,7 @@ export function SecurityActionResume({ catalog, settingsCatalog, publicCatalog, 
                     wanted: () => active.current, onTrouble: (trouble) => {
                         // The check is over: the section says that the page is finding out, in place of the empty form.
                         setProof(null);
-                        setStatus(deleteEndings === undefined ? null : trouble === 'LOST' ? deleteEndings.lost : deleteEndings.working);
+                        setStatus(deleteEndings === undefined ? null : trouble === 'LOST' ? deleteEndings.lost : deleteEndings.notKept);
                     } });
                 if (end === 'STOPPED')
                     return;

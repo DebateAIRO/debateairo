@@ -27,8 +27,14 @@ const RARELY_MS = 30_000;
 function stateLine(state: DeletionState, dig: boolean, catalog: MessageCatalog): string {
   if (state === "DONE") return t(catalog, dig ? "v4.deleteDig.deleted" : "v4.deletePrivate.deleted");
   if (state === "WENT_PUBLIC") return t(catalog, dig ? "v4.deleteDig.notOffered" : "v4.deletePrivate.wentPublic");
-  if (dig) return t(catalog, "v4.deletePrivate.deleting");
-  return t(catalog, state === "MARKED" ? "v4.deletePrivate.marked" : "v4.deletePrivate.working");
+  if (state === "MARKED") return t(catalog, dig ? "v4.deleteDig.marked" : "v4.deletePrivate.marked");
+  return t(catalog, dig ? "v4.deletePrivate.deleting" : "v4.deletePrivate.working");
+}
+
+/** Over a debate that is still being deleted: that it is, not that there is something left to do. */
+function heading(over: boolean, dig: boolean, catalog: MessageCatalog, publicCatalog: MessageCatalog): string {
+  if (dig) return t(catalog, "v4.deleteDig.heading");
+  return over ? t(publicCatalog, "public.publication.deleteHeading") : t(catalog, "v4.deletePrivate.beingDeletedTitle");
 }
 
 export function V4DeletionState({ runId, initial, dig = false, onDone, catalog, publicCatalog = publicEnglish, client = contractClient,
@@ -75,7 +81,7 @@ export function V4DeletionState({ runId, initial, dig = false, onDone, catalog, 
     <div className="mp-one mp-mid m4DebCentre" id="page-content" tabIndex={-1} data-deletion-state={state}>
       <Says icon={state === "WENT_PUBLIC" ? "globe" : "trash"} kind={state === "DONE" ? "done" : state === "WENT_PUBLIC" ? "tell" : "pair"} run={!over}
         cls="mid m4Card m4DebStatus" tag="h1" h="h-page"
-        title={<span className="m4DebStatusTitle">{t(dig ? catalog : publicCatalog, dig ? "v4.deleteDig.heading" : "public.publication.deleteHeading")}</span>}
+        title={<span className="m4DebStatusTitle">{heading(over, dig, catalog, publicCatalog)}</span>}
         more={<div role="status" data-deletion-line="">{over ? <Note kind="tell">{line}</Note> : <p className="t2">{line}</p>}</div>}
         acts={
           <>

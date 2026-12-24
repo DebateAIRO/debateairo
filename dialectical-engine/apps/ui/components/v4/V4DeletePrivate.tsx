@@ -10,7 +10,7 @@ import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { signInHasEnded } from "@/lib/signInEnded";
 import type { DeletedNews } from "@/lib/v4/allMaps";
-import { deleteRun, type DeleteRunClient, type DeleteTrouble } from "@/lib/v4/deleteRun";
+import { deleteRun, readDeletionState, type DeleteRunClient, type DeleteTrouble } from "@/lib/v4/deleteRun";
 import type { ConfirmedSecurityAction } from "@/lib/securityConfirmation";
 import { useSelectedAuthCatalog } from "@/components/AuthShell";
 import type { SecurityConfirmationClient } from "@/components/auth/SecurityConfirmation";
@@ -31,7 +31,9 @@ import publicEnglish from "@/messages/en/public.json";
  * DELETE_PRIVATE_DEBATE, then the delete itself (DELETE /v1/debates/{id}). The server keeps the request, stops whatever still works on the
  * debate and finishes by itself, so nobody is asked to wait, to reload or to press again: lib/v4/deleteRun.ts hands it over and asks what
  * became of it. Kept, the page takes over (`onDeleted("PENDING")`) and shows how far it is (V4DeletionState). While the server cannot be
- * reached the dialog says so and may be closed; the line then says it on the page, and the page goes on trying behind it.
+ * reached the dialog says so and may be closed; the line then says it on the page, and the page goes on finding out behind it. "Deleting" is said only
+ * once the site keeps the request. While the site itself says that it could not keep it, the dialog says that nothing was deleted, and
+ * closing it ends the tries, so that this stays true.
  *
  * The server deletes every dig made from the debate in the same act (migration 0247), so when the page knows of digs of it the warning
  * says so; the page offers nothing else about them.
@@ -48,7 +50,7 @@ import publicEnglish from "@/messages/en/public.json";
 type Client = Pick<ContractClient, "readRunVisibility"> & DeleteRunClient & SecurityConfirmationClient;
 
 /** What the dialog says when nothing was deleted, or when the page cannot say what happened. */
-type Refusal = "MUST_BE_PRIVATE" | "WENT_PUBLIC" | "LEGACY" | "SWITCHED_OFF" | "NOT_OFFERED" | "UNCONFIRMED";
+type Refusal = "MUST_BE_PRIVATE" | "WENT_PUBLIC" | "LEGACY" | "SWITCHED_OFF" | "NOT_OFFERED" | "NOT_KEPT" | "UNCONFIRMED";
 
 type Phase =
   | Readonly<{ kind: "IDLE" }>
@@ -78,6 +80,7 @@ const REFUSAL_KEY: Readonly<Record<Exclude<Refusal, "MUST_BE_PRIVATE">, string>>
   LEGACY: "v4.deletePrivate.legacy",
   SWITCHED_OFF: "v4.deletePrivate.switchedOff",
   NOT_OFFERED: "v4.deletePrivate.notOffered",
+  NOT_KEPT: "v4.deletePrivate.unavailable",
   UNCONFIRMED: "v4.deletePrivate.unconfirmed"
 };
 
@@ -96,10 +99,9 @@ function refusalLine(refusal: Refusal, catalog: MessageCatalog, publicCatalog: M
   return refusal === "MUST_BE_PRIVATE" ? t(publicCatalog, "public.publication.mustBePrivate") : t(catalog, REFUSAL_KEY[refusal]);
 }
 
-/** What is said while it is sent: that it is being deleted, or that an answer was lost and the page is finding out. */
-function workingLine(trouble: DeleteTrouble | null, catalog: MessageCatalog, dig: boolean): string {
-  if (trouble === "LOST") return t(catalog, "v4.deletePrivate.lost");
-  return t(catalog, dig ? "v4.deletePrivate.deleting" : "v4.deletePrivate.working");
+/** What is said until the site has answered for it: a moment's wait, a lost answer the page is finding out about, or that nothing was deleted. */
+function workingLine(trouble: DeleteTrouble | null, catalog: MessageCatalog): string {
+  return t(catalog, trouble === "LOST" ? "v4.deletePrivate.lost" : trouble === "NOT_KEPT" ? "v4.deletePrivate.unavailable" : "v4.public.oneMoment");
 }
 
 /**
@@ -142,6 +144,12 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
     live.current = true;
     return () => { live.current = false; };
   }, []);
+  /** A press went out whose answer never came, and the sign-in ended before the site could be asked: it may have been deleted. */
+  const notKnown = useRef(false);
+  /** Counts the openings, so that an answer to an older question is not said over a newer dialog. */
+  const openings = useRef(0);
+  /** Closed after the page had said that nothing was deleted: nothing more is sent. */
+  const turnedAway = useRef(false);
   /** How often in a row the server did not take a confirmation that was still in time. */
   const notTaken = useRef(0);
   const behind = useRef(false);
@@ -194,12 +202,47 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
     } else setPhase({ kind: "REFUSED", refusal });
   };
 
-  /** The security check once more, with nothing deleted: what was agreed to stays agreed to. A closed dialog does not open by itself. */
+  /** What became of a press whose answer never came, asked of the site: true once it took it, and the page then goes on as for any deleted debate. */
+  const alreadyTaken = async (): Promise<boolean> => {
+    if (!notKnown.current) return false;
+    const state = await readDeletionState(client, runId);
+    if (!live.current) return true;
+    if (state === "NONE" || state === "WENT_PUBLIC") notKnown.current = false;
+    if (state === "WENT_PUBLIC") {
+      refuse("WENT_PUBLIC");
+      return true;
+    }
+    if (state !== "DONE" && state !== "MARKING" && state !== "MARKED") return false;
+    onDeleted(state === "DONE" ? "DONE" : "PENDING");
+    return true;
+  };
+
+  /** The person left it there: "Nothing was deleted" only when nothing was sent or the site says that it holds nothing. */
+  const sayWhatBecame = async (visibly: boolean): Promise<void> => {
+    const nothing = t(catalog, "v4.deletePrivate.cancelled");
+    if (!notKnown.current) {
+      if (visibly) setAfter(nothing);
+      else setSaid(nothing);
+      return;
+    }
+    setSaid("");
+    const opening = openings.current;
+    const state = await readDeletionState(client, runId);
+    if (!live.current) return;
+    if (state === "DONE") { onDeleted("DONE"); return; }
+    if (state === "MARKING" || state === "MARKED") { onDeleted("PENDING"); return; }
+    if (state === "NONE" || state === "WENT_PUBLIC") notKnown.current = false;
+    if (openings.current !== opening) return;
+    if (state === "WENT_PUBLIC") setOffered(false);
+    setAfter(state === "NONE" ? nothing : refusalLine(state === "WENT_PUBLIC" ? "WENT_PUBLIC" : "UNCONFIRMED", catalog, publicCatalog, isDig));
+  };
+
+  /** The security check once more: what was agreed to stays agreed to. A closed dialog does not open by itself. */
   const confirmAgain = (ranOut: boolean): void => {
     if (behind.current) {
       setAcknowledged(false);
-      setAfter(t(catalog, "v4.deletePrivate.cancelled"));
       setPhase({ kind: "IDLE" });
+      void sayWhatBecame(true);
       return;
     }
     setSaid("");
@@ -208,21 +251,26 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
 
   /** The person closed the sign-in dialog, or signed in too long after the press: the line is as it was. */
   const leaveIt = (): void => {
-    setSaid(t(catalog, "v4.deletePrivate.cancelled"));
     setAcknowledged(false);
     setPhase({ kind: "IDLE" });
+    void sayWhatBecame(false);
   };
 
   /**
-   * The sign-in ended before the site kept anything: the sign-in dialog, then the security check once more (a confirmation belongs to the
+   * The sign-in ended before the site said that it keeps the request: the sign-in dialog, then the security check once more (a confirmation belongs to the
    * sign-in it was given in). Where that dialog cannot be shown, the check says the ended sign-in itself. A closed dialog asks for nothing.
    */
   const signInThenConfirm = async (pressedAtMs: number): Promise<void> => {
     setSaid("");
     const how = behind.current ? "CANNOT_ASK" : await askSignInAgain({ pressedAtMs, purpose: "CONFIRM", returnFocus: returnTo });
     if (!live.current) return;
-    if (how === "GO_ON" || how === "CANNOT_ASK") confirmAgain(false);
-    else leaveIt();
+    if (how !== "GO_ON" && how !== "CANNOT_ASK") {
+      leaveIt();
+      return;
+    }
+    // Signed in again: the site can now be asked what became of a press whose answer was lost, before the person confirms once more.
+    if (how === "GO_ON" && await alreadyTaken()) return;
+    if (live.current) confirmAgain(false);
   };
 
   /** The warning opens on a fresh read: a debate that is public now is said so instead. A read that fails keeps nobody from deleting. */
@@ -232,6 +280,7 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
     setSaid("");
     setAfter(null);
     notTaken.current = 0;
+    openings.current += 1;
     setPhase({ kind: "OPENING" });
     let answer = await offerNow();
     if (!live.current) return;
@@ -251,22 +300,29 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
 
   const confirmed = async (result: ConfirmedSecurityAction): Promise<void> => {
     const confirmedAt = Date.now();
+    turnedAway.current = false;
     setPhase({ kind: "WORKING", trouble: null, behind: false });
-    setSaid(workingLine(null, catalog, isDig));
+    setSaid(workingLine(null, catalog));
     const end = await deleteRun({
       client, runId, token: result.step_up_grant.token, confirmedAtMs: confirmedAt, wanted: () => live.current,
+      maySend: () => !turnedAway.current,
       onTrouble: (trouble) => {
-        setSaid(workingLine(trouble, catalog, isDig));
+        // Said on the page, with nobody at the dialog to press again: nothing more is sent, so that it stays true.
+        if (trouble === "NOT_KEPT" && behind.current) turnedAway.current = true;
+        setSaid(workingLine(trouble, catalog));
         setPhase((now) => (now.kind === "WORKING" ? { ...now, trouble } : now));
       },
       ...(waits === undefined ? {} : { waits })
     });
     if (!live.current) return;
+    // Every other end rests on the site's own answer; an ended sign-in leaves an earlier press as unknown as it was.
+    if (end === "NOT_KNOWN") notKnown.current = true;
+    else if (end !== "SIGNED_OUT") notKnown.current = false;
     switch (end) {
       case "STOPPED": return;
       case "DELETED": onDeleted("DONE"); return;
       case "KEPT": onDeleted("PENDING"); return;
-      case "SIGNED_OUT": await signInThenConfirm(confirmedAt); return;
+      case "SIGNED_OUT": case "NOT_KNOWN": await signInThenConfirm(confirmedAt); return;
       case "RAN_OUT": confirmAgain(true); return;
       case "CONFIRM_AGAIN":
         // Once more, never round and round: what is refused twice is not this person's to delete here.
@@ -274,20 +330,21 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
         if (notTaken.current > 1) refuse("NOT_OFFERED");
         else confirmAgain(false);
         return;
-      case "WENT_PUBLIC": case "LEGACY": case "NOT_OFFERED": case "SWITCHED_OFF": case "UNCONFIRMED": refuse(end); return;
+      case "WENT_PUBLIC": case "LEGACY": case "NOT_OFFERED": case "SWITCHED_OFF": case "NOT_KEPT": case "UNCONFIRMED": refuse(end); return;
     }
   };
 
   const close = (): void => {
     if (phase.kind === "OPENING" || (phase.kind === "WORKING" && phase.trouble === null)) return;
     if (phase.kind === "WORKING") {
-      // The page goes on trying; what it finds is said on the line.
+      // The page goes on finding out; what it finds is said on the line. After "nothing was deleted" it sends nothing more.
+      if (phase.trouble === "NOT_KEPT") turnedAway.current = true;
       setPhase({ ...phase, behind: true });
       return;
     }
-    if (phase.kind === "CONFIRM") setSaid(t(catalog, "v4.deletePrivate.cancelled"));
     setAcknowledged(false);
     setPhase({ kind: "IDLE" });
+    if (phase.kind === "CONFIRM") void sayWhatBecame(false);
   };
 
   if (offered === false && phase.kind === "IDLE" && after === null) return null;
@@ -303,7 +360,7 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
   }
   return (
     <div ref={place} tabIndex={-1} data-delete-private="" {...(isDig ? { "data-delete-dig": "" } : {})}>
-      {isBehind ? <p className="sm t2" data-delete-private-behind=""><State kind="run">{workingLine(phase.trouble, catalog, isDig)}</State></p> : null}
+      {isBehind ? <p className="sm t2" data-delete-private-behind=""><State kind="run">{workingLine(phase.trouble, catalog)}</State></p> : null}
       {after === null ? null : <div data-delete-private-after=""><Note kind="tell">{after}</Note></div>}
       {offered && !isBehind ? (
         <p className="sm t2">
@@ -396,7 +453,7 @@ function DeleteDialog({ runId, phase, acknowledged, onAcknowledge, working, publ
           </div>
         ) : null}
         {phase.kind === "WORKING" ? (
-          <p className="sm t2 row g8" data-delete-private-working={phase.trouble ?? ""}><State kind="run">{workingLine(phase.trouble, catalog, isDig)}</State></p>
+          <p className="sm t2 row g8" data-delete-private-working={phase.trouble ?? ""}><State kind="run">{workingLine(phase.trouble, catalog)}</State></p>
         ) : null}
         {phase.kind === "WORKING" && phase.trouble !== null ? (
           <div className="row end g8">

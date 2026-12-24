@@ -167,7 +167,7 @@ describe("a dig's Delete that takes longer", () => {
     const { host } = await shown(clientWith({ deletePrivateDebate: vi.fn(() => new Promise(() => undefined)) }));
     await toConfirm(host);
     await prove();
-    expect(dialog()!.querySelector("[data-delete-private-working]")?.textContent).toBe("Deleting…");
+    expect(dialog()!.querySelector("[data-delete-private-working]")?.textContent).toBe("One moment…");
     expect(dialog()!.textContent).not.toContain("debate");
   });
 });

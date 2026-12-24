@@ -26,12 +26,13 @@ function scripted(answers: readonly unknown[], log: string[], name: string) {
     return typeof answer === "function" ? (answer as () => unknown)() : answer;
   });
 }
-function begin(sends: readonly unknown[], reads: readonly unknown[], wanted: () => boolean = () => true) {
+function begin(sends: readonly unknown[], reads: readonly unknown[], wanted: () => boolean = () => true, maySend?: () => boolean) {
   const log: string[] = [];
   const troubles: DeleteTrouble[] = [];
   const end = { value: null as string | null };
   const client = { deletePrivateDebate: scripted(sends, log, "send"), readDebateDeletion: scripted(reads, log, "read") };
-  void deleteRun({ client: client as never, runId: RUN, token: TOKEN, confirmedAtMs: Date.now(), onTrouble: (trouble) => troubles.push(trouble), wanted })
+  void deleteRun({ client: client as never, runId: RUN, token: TOKEN, confirmedAtMs: Date.now(), onTrouble: (trouble) => troubles.push(trouble), wanted,
+    ...(maySend === undefined ? {} : { maySend }) })
     .then((value) => { end.value = value; });
   return { log, troubles, end, client };
 }
@@ -113,10 +114,36 @@ describe("one confirmed Delete", () => {
     expect([log, end.value]).toEqual([["send"], "SIGNED_OUT"]);
   });
 
-  it("the sign-in ended while the page was asking: said, nothing sent again", async () => {
+  it("the sign-in ended after a press whose answer was lost: the site may hold it, so nothing is claimed and nothing sent again", async () => {
     const { log, end } = begin([LOST], [http(401, "SESSION_REQUIRED")]);
     await vi.advanceTimersByTimeAsync(60_000);
-    expect([log, end.value]).toEqual([["send", "read"], "SIGNED_OUT"]);
+    expect([log, end.value]).toEqual([["send", "read"], "NOT_KNOWN"]);
+  });
+
+  it("the same after a press the site took and could not finish at once", async () => {
+    const { end } = begin([{ status: "PENDING" }], [http(401, "SESSION_REQUIRED")]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(end.value).toBe("NOT_KNOWN");
+  });
+
+  it.each([["the site had said that it kept nothing", [http(503, "DELETE_NOT_KEPT")], [http(401, null)], ["send", "read"]],
+    ["the site had answered that it holds nothing", [LOST, http(401, null)], [NONE], ["send", "read", "send"]]])(
+    "the sign-in ended and %s: that much is certain", async (_name, sends, reads, asked) => {
+      const { log, end } = begin(sends, reads);
+      await vi.advanceTimersByTimeAsync(1_100);
+      expect([log, end.value]).toEqual([asked, "SIGNED_OUT"]);
+    });
+
+  it("the person turned away after \"nothing was deleted\": what was sent is followed, and nothing is sent again", async () => {
+    let here = true;
+    const { log, end } = begin([http(503, "DELETE_NOT_KEPT")], [NONE], () => true, () => here);
+    await vi.advanceTimersByTimeAsync(500);
+    here = false;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect([log, end.value]).toEqual([["send", "read"], "NOT_KEPT"]);
+    const kept = begin([http(503, "DELETE_NOT_KEPT")], [held("MARKED")], () => true, () => false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(kept.end.value).toBe("KEPT");
   });
 
   it("the page went away: nothing more is asked or sent", async () => {
