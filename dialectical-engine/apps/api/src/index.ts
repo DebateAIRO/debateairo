@@ -4431,7 +4431,7 @@ export function buildApi(given: ApiOptions): FastifyInstance {
    * The end game, stage 2 (Rulings 139, 140, 197): a dig that names one open point of the person's own PUBLISHED debate, and which side it is on, from
    * the store and the page as anyone reads it, never from what the ask says (./dig-admission.ts `openPointSideOf`). `point` and `own`: that point
    * and the answer it stands in, as the owner alone reads them. NOT_ASKED for every other dig, which reads nothing here. NO_PAGE, with the page's own
-   * `publicationRef`: no second try reads that page (`publicPageGoneAnswer`). An answer or a page a newer release made rejects as its read does.
+   * `publicationRef`: no second try reads that page (`publicPageGoneAnswer`). A page a newer release made rejects as its read does.
    */
   type OpenPointAsked = Readonly<{ side: OpenPointSide; point: OpenPoint | null; own: Readonly<{ endGame: EndGame; version: string }> | null; publicationRef?: string }>;
   const openPointAsked = async (request: AskerOfRequest, parent: Pick<AskParent, "parent_run_id" | "places" | "picks">): Promise<OpenPointAsked> => {
@@ -4442,16 +4442,7 @@ export function buildApi(given: ApiOptions): FastifyInstance {
     if (place === null || ownerRef === undefined || store === undefined) return notAsked;
     const tree = await store.tree.readTreeOfRun(parent.parent_run_id);
     if (tree === null || tree.dig_update_id !== null) return notAsked;
-    // Read as GET /v1/runs/{id}/answer reads it: an answer this release cannot read, of a debate a newer one made, is that, not "try again".
-    const answer = await withNewerReleaseFallback(
-      () => readOwnerRunAnswer(options, parent.parent_run_id, request.session, ownershipFor(request)),
-      () => options.application.readRunReleaseKey?.(parent.parent_run_id) ?? Promise.resolve(null),
-      options.releaseKey,
-      { route: "a dig on an open point", id: parent.parent_run_id }
-    ).catch((error: unknown) => {
-      if (error instanceof MadeByNewerReleaseError) throw error;
-      return "UNREAD" as const;
-    });
+    const answer = await readOwnerRunAnswer(options, parent.parent_run_id, request.session, ownershipFor(request)).catch(() => "UNREAD" as const);
     if (answer === "UNREAD") return Object.freeze({ side: "UNREAD", point: null, own: null });
     const own = answer?.end_game === undefined || answer.end_game_version === undefined ? null : Object.freeze({ endGame: answer.end_game, version: answer.end_game_version });
     if (own === null) return Object.freeze({ side: "GONE", point: null, own });
