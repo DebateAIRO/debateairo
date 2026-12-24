@@ -39,9 +39,15 @@ export const CLEANED_VERSION_DEFAULTS = Object.freeze({
    * the site's cost. An AI that does not answer is no such answer: the work waits for it.
    */
   uselessAnswersMost: 8,
-  /** Sends after which no version is looked for either, whatever became of them: a guard against work that never ends. */
+  /**
+   * Sends after which the work stops, whatever became of them, so what one debate can cost the site has an end even while a company is down.
+   * It is then not said that no version could be made: the refusal stands as it was, and a new press starts the work again.
+   */
   sendsMost: 60
 });
+
+/** No copy's digest: whatever was prepared was for another one. */
+const NO_COPY = "0".repeat(64);
 
 /** What is kept sealed for the person: the version, and what it changes as they read it. */
 export type KeptVersion = Readonly<{ v: 1; version: CleanedVersion;
@@ -133,6 +139,16 @@ export function createCleanedVersionSweep(deps: CleanedVersionSweepDeps): Cleane
   /** What the check already allowed of a version, while this server lives: a try that waited for an AI asks only the rest again. */
   const allowed = new Map<string, Set<string>>();
 
+  /** The work ends without a version. Only answers nothing could be made of say that there is none. */
+  async function giveUp(runId: string, proposalId: string, sends: number, useless: number): Promise<null> {
+    const answered = useless >= limits.uselessAnswersMost;
+    log(answered ? "CLEANED_VERSION_GIVEN_UP" : "CLEANED_VERSION_NOT_ANSWERED", { runId, sends, useless });
+    allowed.delete(proposalId);
+    if (answered) await deps.proposals.finish(proposalId, { outcome: "CANNOT" });
+    else await deps.proposals.markOutOfDate(runId, NO_COPY);
+    return null;
+  }
+
   /** Null: over, one way or another. Else the seconds until the next try. */
   async function prepare(runId: string, taken: CleanedVersionTry): Promise<number | null> {
     const id = taken.proposal_id;
@@ -146,8 +162,7 @@ export function createCleanedVersionSweep(deps: CleanedVersionSweepDeps): Cleane
     const copy = await deps.copyOf({ runId, userId: taken.user_id, ownerRef: taken.owner_ref, answerId: kept.answer_id, answerVersion: kept.answer_version });
     if (copy === "LATER") return waitAfter(taken.tries);
     if (copy === null || copy.digest !== kept.copy_digest) {
-      // An empty digest is no copy's: what was prepared was for another one.
-      await deps.proposals.markOutOfDate(runId, copy?.digest ?? "0".repeat(64));
+      await deps.proposals.markOutOfDate(runId, copy?.digest ?? NO_COPY);
       return null;
     }
     const input: CleanInput = { page: cleanInputPageOf(copy.debate), question: copy.debate.question, refused: kept.refused, possiblyIllegal: kept.possibly_illegal };
@@ -186,11 +201,6 @@ export function createCleanedVersionSweep(deps: CleanedVersionSweepDeps): Cleane
       await noteUseless(deps.chargeOf(call));
       await charge(call, "SITE");
     };
-    const givenUp = async (): Promise<null> => {
-      log("CLEANED_VERSION_GIVEN_UP", { runId, sends: sent, useless });
-      await deps.proposals.finish(id, { outcome: "CANNOT" });
-      return null;
-    };
     const asked = ports.map((port) => cleanAiOf(port, deps.companyOf(port), limits.callMs, {
       beforeSend: async () => {
         await settlePaid();
@@ -205,7 +215,7 @@ export function createCleanedVersionSweep(deps: CleanedVersionSweepDeps): Cleane
       const step = nextCleanStep(input, answers);
       if (step.kind === "DONE") return await ready(runId, taken, kept, copy, input, step.version, ports, hold, useless);
       for (const call of step.calls) {
-        if (sent >= limits.sendsMost || useless >= limits.uselessAnswersMost) return await givenUp();
+        if (sent >= limits.sendsMost || useless >= limits.uselessAnswersMost) return await giveUp(runId, id, sent, useless);
         if (!await hold()) return null;
         if (ports.length === 0 || !await mayAsk()) return waitAfter(taken.tries);
         silent = 0;
@@ -215,7 +225,7 @@ export function createCleanedVersionSweep(deps: CleanedVersionSweepDeps): Cleane
           if (silent > 0) await deps.proposals.noteUnanswered(id, silent, 0, 0);
           log("CLEANED_VERSION_UNANSWERED", { runId, call: call.key, codes: reply.codes });
           if (!mine) return null;
-          return useless >= limits.uselessAnswersMost ? await givenUp() : waitAfter(taken.tries);
+          return useless >= limits.uselessAnswersMost ? await giveUp(runId, id, sent, useless) : waitAfter(taken.tries);
         }
         const answer = paid as PaidAnswer | null;
         paid = null;
@@ -265,7 +275,7 @@ export function createCleanedVersionSweep(deps: CleanedVersionSweepDeps): Cleane
       if (checked.not_asked === true) return waitAfter(taken.tries);
       const noUse = replied && !allowedMore ? 1 : 0;
       await deps.proposals.noteUnanswered(id, 1, noUse, 0);
-      return useless + noUse >= limits.uselessAnswersMost || kept.sends >= limits.sendsMost ? await over("CANNOT") : waitAfter(taken.tries);
+      return useless + noUse >= limits.uselessAnswersMost || kept.sends + 1 >= limits.sendsMost ? await giveUp(runId, id, kept.sends + 1, useless + noUse) : waitAfter(taken.tries);
     }
     allowed.delete(id);
     if (checked.outcome !== "ALLOW") {

@@ -62,7 +62,8 @@ function site(over: Readonly<{ ai?: (packet: PromptPacket, nth: number) => strin
     recordSpend: async ({ payer }) => { state.charged[payer].push(state.asking); },
     log: (event, detail) => { state.log.push(JSON.stringify({ event, ...detail })); }
   };
-  return { state, copy, run: async () => { state.due = true; const sweep = createCleanedVersionSweep(deps); sweep.wake(); await sweep.idle(); } };
+  const sweep = createCleanedVersionSweep(deps);
+  return { state, copy, run: async () => { state.due = true; sweep.wake(); await sweep.idle(); } };
 }
 
 describe("the site prepares a version by itself", () => {
@@ -174,6 +175,10 @@ describe("the site prepares a version by itself", () => {
     for (let round = 0; round < 8; round += 1) await silent.run();
     expect([silent.state.outcome, silent.state.useless, silent.state.state]).toEqual([null, 0, "PREPARING"]);
     expect(silent.state.sends).toBe(silent.state.sent);
+    // The site's cost has an end even then, and still nothing says that no version could be made.
+    for (let round = 0; round < 60 && silent.state.state === "PREPARING"; round += 1) await silent.run();
+    expect([silent.state.outcome, silent.state.state, silent.state.charged]).toEqual([null, "OUT_OF_DATE", { PERSON: [], SITE: [] }]);
+    expect(silent.state.sent).toBeLessThan(65);
     const stopped = site({ ai: () => { throw new PublicationJudgeFailure("JUDGE_TRANSPORT_FAILED", false, true); } });
     await stopped.run();
     expect([stopped.state.sent, stopped.state.next]).toEqual([1, [60]]);

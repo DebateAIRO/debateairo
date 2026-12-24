@@ -243,6 +243,26 @@ describe("a debate the check refused for a private person's name", () => {
   }, 300_000);
 });
 
+describe("the refused text pressed again", () => {
+  it.each(["KEEP_IT_PRIVATE", "PUBLISH_THIS_VERSION"] as const)("after %s it is refused again with no AI asked, though the AIs would now allow it, and its version is offered again", async (said) => {
+    let allowsAll = false;
+    const { run, on } = await offered(`again-${said}`, { allowsAll: () => allowsAll });
+    await on.say(said);
+    allowsAll = true;
+    const before = on.sent.length;
+    await on.press(null);
+    await on.pass();
+    await on.prepare();
+    expect([on.sent.length - before, await refOf(run.runId)]).toEqual([0, null]);
+    expect(["OFFERED", "ACCEPTED"]).toContain((await on.read()).state);
+    // The version itself still goes public by a press for it.
+    await on.say("PUBLISH_THIS_VERSION");
+    expect(await on.press("SHOWN")).toBe(202);
+    expect(await on.pass()).toEqual(["PUBLISHED"]);
+    expect(JSON.stringify(await on.page((await refOf(run.runId))!))).not.toMatch(LEAK);
+  }, 300_000);
+});
+
 describe("nothing but what the person said yes to goes public", () => {
   it("a press for a version that no longer stands is not kept at all, and neither is one from a page that knows of no versions; one that names none is for the debate's own copy", async () => {
     const { run, on } = await offered("not-kept");
