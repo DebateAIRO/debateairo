@@ -138,7 +138,8 @@ export function refusalLine(refusal: PickRefusal, planTier: V4PlanTier, catalog:
       : t(catalog, "v4.suggest.full")),
     EMPTY: () => t(catalog, "v4.suggest.empty"),
     TOO_LONG: () => (pathsParent ? t(catalog, "v4.digPaths.ownTooLong") : t(catalog, "v4.suggest.tooLong", { count: PICK_TEXT_MAX })),
-    PATHS_FULL: () => t(catalog, "v4.digPaths.full")
+    PATHS_FULL: () => t(catalog, "v4.digPaths.full"),
+    CARDS_FULL: () => t(catalog, "v4.suggest.cardsFull")
   };
   return lines[refusal]();
 }
@@ -756,7 +757,8 @@ export function V4DigCompose(props: Readonly<{ path: V4Path; choice: V4DigChoice
   const elsewhere = choice.draft.picks.length > 0 && choice.draft.group !== path.id;
   const full = !elsewhere && choice.refusalFor(path.id) === "FULL";
   // Task 79: one more pick would give the dig more paths than it may look into.
-  const pathsFull = !elsewhere && choice.refusalFor(path.id, true) === "PATHS_FULL";
+  const oneMore = elsewhere ? null : choice.refusalFor(path.id, true);
+  const pathsFull = oneMore === "PATHS_FULL" || oneMore === "CARDS_FULL" ? oneMore : null;
   return (
     <section ref={section} className="mp-sec m4PanelSection m4Sugs" aria-labelledby={`v4-sug-${path.id}`}>
       <h3 className="h-sec m4PanelH3" id={`v4-sug-${path.id}`}>{t(catalog, "v4.suggest.heading")}</h3>
@@ -787,7 +789,7 @@ export function V4DigCompose(props: Readonly<{ path: V4Path; choice: V4DigChoice
       ) : null}
       {/* dig-f22: the reason sits right above the boxes it greys (Free's cap is said above already). */}
       {full && choice.planTier !== "free" ? <p className="sm mut m4PanelHint">{t(catalog, "v4.suggest.full")}</p> : null}
-      {list === undefined && pathsFull ? <p className="sm mut m4PanelHint">{refusalLine("PATHS_FULL", choice.planTier, catalog)}</p> : null}
+      {list === undefined && pathsFull !== null ? <p className="sm mut m4PanelHint">{refusalLine(pathsFull, choice.planTier, catalog)}</p> : null}
       {suggestions.length === 0
         // A failure to make suggestions is said as one, never as "none offered"; the person can still add their own view.
         ? <p className="sm t2">{t(catalog, path.suggestionsFailed === true ? "v4.suggest.failed" : "v4.suggest.none")}</p>

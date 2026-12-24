@@ -850,6 +850,7 @@
   "v4.suggest.picksOn": "A kijelölései a(z) „{path}” útvonalon vannak.",
   "v4.suggest.freeCap": "Az Ingyenes csomagban egy vizsgálat legfeljebb {count} kijelölést egyesít.",
   "v4.suggest.full": "Egy vizsgálat legfeljebb ennyit tud egyesíteni.",
+  "v4.suggest.cardsFull": "One dig takes up to 7 cards, and each is its own path. Untick one to add another.",
   "v4.suggest.empty": "Először írjon valamit.",
   "v4.suggest.tooLong": "Kérjük, {count} karakter alatt maradjon.",
   "v4.suggest.pick": "Kijelölés vizsgálatra: {text}",

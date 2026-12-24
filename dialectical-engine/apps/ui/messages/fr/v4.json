@@ -869,6 +869,7 @@
   "v4.suggest.picksOn": "Vos choix se trouvent sur « {path} ».",
   "v4.suggest.freeCap": "Avec la formule Gratuite, un approfondissement regroupe jusqu’à {count} choix.",
   "v4.suggest.full": "C’est le maximum qu’un approfondissement peut regrouper.",
+  "v4.suggest.cardsFull": "One dig takes up to 7 cards, and each is its own path. Untick one to add another.",
   "v4.suggest.empty": "Écrivez d’abord quelque chose.",
   "v4.suggest.tooLong": "Merci de ne pas dépasser {count} caractères.",
   "v4.suggest.pick": "Choisir pour approfondir : {text}",

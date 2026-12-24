@@ -878,6 +878,7 @@
   "v4.suggest.picksOn": "Jūsų pasirinkimai yra kryptyje „{path}“.",
   "v4.suggest.freeCap": "Nemokamame plane viename gilinimesi galima sujungti iki {count} pasirinkimų.",
   "v4.suggest.full": "Tai daugiausia, kiek galima sujungti viename gilinimesi.",
+  "v4.suggest.cardsFull": "One dig takes up to 7 cards, and each is its own path. Untick one to add another.",
   "v4.suggest.empty": "Pirmiausia ką nors parašykite.",
   "v4.suggest.tooLong": "Prašome neviršyti {count} simbolių.",
   "v4.suggest.pick": "Pasirinkti gilinimuisi: {text}",

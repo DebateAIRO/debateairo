@@ -850,6 +850,7 @@
   "v4.suggest.picksOn": "Uw keuzes staan op “{path}”.",
   "v4.suggest.freeCap": "Op het gratis abonnement combineert een verdieping tot {count} keuzes.",
   "v4.suggest.full": "Dat is het maximum dat één verdieping kan combineren.",
+  "v4.suggest.cardsFull": "One dig takes up to 7 cards, and each is its own path. Untick one to add another.",
   "v4.suggest.empty": "Schrijf eerst iets.",
   "v4.suggest.tooLong": "Gebruik alstublieft minder dan {count} tekens.",
   "v4.suggest.pick": "Kiezen om te verdiepen: {text}",

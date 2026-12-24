@@ -872,6 +872,7 @@
   "v4.suggest.picksOn": "Selecția dumneavoastră se află pe calea „{path}”.",
   "v4.suggest.freeCap": "Cu planul Gratuit, o aprofundare combină cel mult {count} elemente selectate.",
   "v4.suggest.full": "Ați atins numărul maxim de elemente pe care le poate combina o aprofundare.",
+  "v4.suggest.cardsFull": "O aprofundare cuprinde cel mult 7 carduri, fiecare fiind o cale separată. Debifați unul ca să adăugați altul.",
   "v4.suggest.empty": "Scrieți mai întâi ceva.",
   "v4.suggest.tooLong": "Vă rugăm să rămâneți sub limita de caractere ({count}).",
   "v4.suggest.pick": "Selectați pentru aprofundare: {text}",

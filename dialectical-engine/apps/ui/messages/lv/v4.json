@@ -864,6 +864,7 @@
   "v4.suggest.picksOn": "Jūsu izvēles ir ceļā „{path}”.",
   "v4.suggest.freeCap": "Bezmaksas plānā vienā iedziļināšanās reizē var apvienot līdz {count} izvēlēm.",
   "v4.suggest.full": "Vairāk vienā iedziļināšanās reizē apvienot nevar.",
+  "v4.suggest.cardsFull": "One dig takes up to 7 cards, and each is its own path. Untick one to add another.",
   "v4.suggest.empty": "Vispirms kaut ko uzrakstiet.",
   "v4.suggest.tooLong": "Lūdzu, nepārsniedziet {count} rakstzīmes.",
   "v4.suggest.pick": "Atzīmēt, lai iedziļinātos: {text}",

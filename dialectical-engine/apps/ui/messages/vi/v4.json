@@ -836,6 +836,7 @@
   "v4.suggest.picksOn": "Các lựa chọn của bạn nằm ở “{path}”.",
   "v4.suggest.freeCap": "Trên gói Miễn phí, một lần đào sâu gộp tối đa {count} lựa chọn.",
   "v4.suggest.full": "Đó là số lượng tối đa mà một lần đào sâu có thể gộp.",
+  "v4.suggest.cardsFull": "One dig takes up to 7 cards, and each is its own path. Untick one to add another.",
   "v4.suggest.empty": "Hãy viết gì đó trước.",
   "v4.suggest.tooLong": "Vui lòng giữ dưới {count} ký tự.",
   "v4.suggest.pick": "Chọn để đào sâu: {text}",

@@ -850,6 +850,7 @@
   "v4.suggest.picksOn": "Οι επιλογές σας βρίσκονται στη διαδρομή «{path}».",
   "v4.suggest.freeCap": "Στο δωρεάν πρόγραμμα μια εμβάθυνση συνδυάζει έως {count} επιλογές.",
   "v4.suggest.full": "Μία εμβάθυνση δεν μπορεί να συνδυάσει περισσότερες.",
+  "v4.suggest.cardsFull": "One dig takes up to 7 cards, and each is its own path. Untick one to add another.",
   "v4.suggest.empty": "Γράψτε πρώτα κάτι.",
   "v4.suggest.tooLong": "Γράψτε λιγότερους από {count} χαρακτήρες.",
   "v4.suggest.pick": "Επιλογή για εμβάθυνση: {text}",

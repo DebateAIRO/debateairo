@@ -892,6 +892,7 @@
   "v4.suggest.picksOn": "L-għażliet tiegħek jinsabu fuq “{path}”.",
   "v4.suggest.freeCap": "Fuq il-pjan B’xejn tħaffira tgħaqqad sa {count} għażliet.",
   "v4.suggest.full": "Dawn huma l-aktar li tħaffira waħda tista’ tgħaqqad.",
+  "v4.suggest.cardsFull": "One dig takes up to 7 cards, and each is its own path. Untick one to add another.",
   "v4.suggest.empty": "L-ewwel ikteb xi ħaġa.",
   "v4.suggest.tooLong": "Jekk jogħġbok żommha taħt {count} karattru.",
   "v4.suggest.pick": "Agħżel biex tħaffer: {text}",

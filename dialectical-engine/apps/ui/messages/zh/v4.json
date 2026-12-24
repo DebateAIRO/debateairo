@@ -836,6 +836,7 @@
   "v4.suggest.picksOn": "您选中的内容在“{path}”上。",
   "v4.suggest.freeCap": "在免费方案中，一次深挖最多合并 {count} 项所选内容。",
   "v4.suggest.full": "一次深挖最多只能合并这么多项。",
+  "v4.suggest.cardsFull": "One dig takes up to 7 cards, and each is its own path. Untick one to add another.",
   "v4.suggest.empty": "请先写点内容。",
   "v4.suggest.tooLong": "请控制在 {count} 个字符以内。",
   "v4.suggest.pick": "选中以深挖：{text}",

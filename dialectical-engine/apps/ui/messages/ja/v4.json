@@ -836,6 +836,7 @@
   "v4.suggest.picksOn": "選んだ項目は「{path}」にあります。",
   "v4.suggest.freeCap": "無料プランでは、1回の掘り下げでまとめられる項目は最大{count}件です。",
   "v4.suggest.full": "1回の掘り下げでまとめられる上限に達しました。",
+  "v4.suggest.cardsFull": "One dig takes up to 7 cards, and each is its own path. Untick one to add another.",
   "v4.suggest.empty": "まず何か書いてください。",
   "v4.suggest.tooLong": "{count}文字未満にしてください。",
   "v4.suggest.pick": "掘り下げる項目に選ぶ：{text}",

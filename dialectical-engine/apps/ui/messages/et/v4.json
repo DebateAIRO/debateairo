@@ -850,6 +850,7 @@
   "v4.suggest.picksOn": "Teie valikud on suunal „{path}“.",
   "v4.suggest.freeCap": "Tasuta paketis ühendab süvauuring kuni {count} valikut.",
   "v4.suggest.full": "Rohkem ei saa üks süvauuring ühendada.",
+  "v4.suggest.cardsFull": "One dig takes up to 7 cards, and each is its own path. Untick one to add another.",
   "v4.suggest.empty": "Kirjutage kõigepealt midagi.",
   "v4.suggest.tooLong": "Palun jääge alla {count} tähemärgi.",
   "v4.suggest.pick": "Valige süvenemiseks: {text}",

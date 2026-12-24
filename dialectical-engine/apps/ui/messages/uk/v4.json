@@ -878,6 +878,7 @@
   "v4.suggest.picksOn": "Ваш вибір — на шляху «{path}».",
   "v4.suggest.freeCap": "На безкоштовному плані поглиблення поєднує до {count} вибраних пунктів.",
   "v4.suggest.full": "Це максимум, який може поєднати одне поглиблення.",
+  "v4.suggest.cardsFull": "One dig takes up to 7 cards, and each is its own path. Untick one to add another.",
   "v4.suggest.empty": "Спочатку щось напишіть.",
   "v4.suggest.tooLong": "Будь ласка, напишіть менше ніж {count} символів.",
   "v4.suggest.pick": "Вибрати для поглиблення: {text}",

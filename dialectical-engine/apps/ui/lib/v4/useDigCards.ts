@@ -66,7 +66,8 @@ export type DigCards = Readonly<{
   room: number;
   /** More paths are ticked than a dig looks into (linked ones taken apart): how many too many; 0: none. */
   over: number;
-  newPickRefusal: "PATHS_FULL" | null;
+  /** Why one more card cannot be ticked: the most paths are there (PATHS_FULL), or, with no list to link them on, the most cards (CARDS_FULL). */
+  newPickRefusal: "PATHS_FULL" | "CARDS_FULL" | null;
   /** The linked paths an AI's words are here for, or on their way (pathPlanMembersKey). */
   asked: ReadonlySet<string>;
   /** The linked paths the dig's send would ask an AI for: said before the press, as it counts. */
@@ -311,6 +312,6 @@ export function useDigCards(input: DigCardsInput): DigCards {
   return {
     plan, group, cards, max, asked, toWrite, dispatch, canLink, linking: plan === null ? null : linkingKey, setLinking, empty, stopAtEmpty, sent, settled, started, ownWords,
     pathCount: count === 0 || !makesPaths ? undefined : count, room: plan === null ? 0 : Math.max(0, roomOf(plan)), over: Math.max(0, count - max),
-    newPickRefusal: count >= max ? "PATHS_FULL" : null
+    newPickRefusal: count >= max ? "PATHS_FULL" : !enabled && !(apart && draft.group === null) && draft.picks.length >= max ? "CARDS_FULL" : null
   };
 }

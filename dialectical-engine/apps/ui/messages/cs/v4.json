@@ -888,6 +888,7 @@
   "v4.suggest.picksOn": "Vybrané položky jsou na cestě „{path}“.",
   "v4.suggest.freeCap": "V plánu Zdarma je počet položek, které jedno hlubší zkoumání spojí, omezen na {count}.",
   "v4.suggest.full": "Víc jich jedno hlubší zkoumání spojit neumí.",
+  "v4.suggest.cardsFull": "One dig takes up to 7 cards, and each is its own path. Untick one to add another.",
   "v4.suggest.empty": "Nejprve něco napište.",
   "v4.suggest.tooLong": "Zkraťte to prosím pod {count} znaků.",
   "v4.suggest.pick": "Vybrat ke zkoumání: {text}",

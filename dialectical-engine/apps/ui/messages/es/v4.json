@@ -869,6 +869,7 @@
   "v4.suggest.picksOn": "Sus selecciones están en «{path}».",
   "v4.suggest.freeCap": "En el plan Gratuito, una indagación combina hasta {count} selecciones.",
   "v4.suggest.full": "Es el máximo que puede combinar una indagación.",
+  "v4.suggest.cardsFull": "One dig takes up to 7 cards, and each is its own path. Untick one to add another.",
   "v4.suggest.empty": "Escriba algo primero.",
   "v4.suggest.tooLong": "Use menos de {count} caracteres, por favor.",
   "v4.suggest.pick": "Elegir para indagar: {text}",

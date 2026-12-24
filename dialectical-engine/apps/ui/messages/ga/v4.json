@@ -907,6 +907,7 @@
   "v4.suggest.picksOn": "Tá do roghanna ar “{path}”.",
   "v4.suggest.freeCap": "Ar an bplean Saor in aisce, comhcheanglaíonn tochailt suas le {count} rogha.",
   "v4.suggest.full": "Sin an líon is mó is féidir le tochailt amháin a chomhcheangal.",
+  "v4.suggest.cardsFull": "One dig takes up to 7 cards, and each is its own path. Untick one to add another.",
   "v4.suggest.empty": "Scríobh rud éigin ar dtús.",
   "v4.suggest.tooLong": "Coinnigh faoi {count} carachtar é, le do thoil.",
   "v4.suggest.pick": "Roghnaigh le tochailt: {text}",

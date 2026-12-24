@@ -869,6 +869,7 @@
   "v4.suggest.picksOn": "Vaši odabiri su na pravcu „{path}”.",
   "v4.suggest.freeCap": "U besplatnom planu produbljivanje spaja najviše {count} odabira.",
   "v4.suggest.full": "To je najviše što jedno produbljivanje može spojiti.",
+  "v4.suggest.cardsFull": "One dig takes up to 7 cards, and each is its own path. Untick one to add another.",
   "v4.suggest.empty": "Najprije napišite nešto.",
   "v4.suggest.tooLong": "Molimo, neka bude kraće od {count} znakova.",
   "v4.suggest.pick": "Odaberite za produbljivanje: {text}",

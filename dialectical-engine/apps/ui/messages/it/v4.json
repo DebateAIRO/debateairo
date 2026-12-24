@@ -869,6 +869,7 @@
   "v4.suggest.picksOn": "Le tue scelte sono su “{path}”.",
   "v4.suggest.freeCap": "Nel piano Gratuito un approfondimento unisce fino a {count} scelte.",
   "v4.suggest.full": "È il numero massimo di scelte che un approfondimento può unire.",
+  "v4.suggest.cardsFull": "One dig takes up to 7 cards, and each is its own path. Untick one to add another.",
   "v4.suggest.empty": "Scrivi prima qualcosa.",
   "v4.suggest.tooLong": "Non superare i {count} caratteri.",
   "v4.suggest.pick": "Scegli per approfondire: {text}",

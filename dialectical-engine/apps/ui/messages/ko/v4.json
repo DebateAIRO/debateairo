@@ -836,6 +836,7 @@
   "v4.suggest.picksOn": "고른 항목이 “{path}”에 있습니다.",
   "v4.suggest.freeCap": "무료 요금제에서는 파고들기 한 번에 최대 {count}개 항목을 합칠 수 있습니다.",
   "v4.suggest.full": "파고들기 한 번에 합칠 수 있는 최대 개수입니다.",
+  "v4.suggest.cardsFull": "One dig takes up to 7 cards, and each is its own path. Untick one to add another.",
   "v4.suggest.empty": "먼저 내용을 입력하세요.",
   "v4.suggest.tooLong": "{count}자 이내로 써 주세요.",
   "v4.suggest.pick": "파고들 항목으로 고르기: {text}",

@@ -850,6 +850,7 @@
   "v4.suggest.picksOn": "Valintasi ovat polulla ”{path}”.",
   "v4.suggest.freeCap": "Maksuttomassa tilauksessa syväluotaus yhdistää enintään {count} valintaa.",
   "v4.suggest.full": "Enempää yksi syväluotaus ei voi yhdistää.",
+  "v4.suggest.cardsFull": "One dig takes up to 7 cards, and each is its own path. Untick one to add another.",
   "v4.suggest.empty": "Kirjoita ensin jotain.",
   "v4.suggest.tooLong": "Pidä teksti alle {count} merkin mittaisena.",
   "v4.suggest.pick": "Valitse syvennettäväksi: {text}",

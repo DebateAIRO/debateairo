@@ -878,6 +878,7 @@
   "v4.suggest.picksOn": "Vaše výbery sú na ceste „{path}“.",
   "v4.suggest.freeCap": "V bezplatnom programe je limit výberov na jedno prehĺbenie {count}.",
   "v4.suggest.full": "Viac výberov jedno prehĺbenie spojiť nedokáže.",
+  "v4.suggest.cardsFull": "One dig takes up to 7 cards, and each is its own path. Untick one to add another.",
   "v4.suggest.empty": "Najprv niečo napíšte.",
   "v4.suggest.tooLong": "Skráťte text, prosím, na menej ako {count} znakov.",
   "v4.suggest.pick": "Vybrať na prehĺbenie: {text}",

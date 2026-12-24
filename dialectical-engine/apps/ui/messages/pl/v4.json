@@ -878,6 +878,7 @@
   "v4.suggest.picksOn": "Twoje wybory są na ścieżce „{path}”.",
   "v4.suggest.freeCap": "W planie Bezpłatnym pogłębienie łączy do {count} wyborów.",
   "v4.suggest.full": "Jedno pogłębienie nie połączy ich więcej.",
+  "v4.suggest.cardsFull": "One dig takes up to 7 cards, and each is its own path. Untick one to add another.",
   "v4.suggest.empty": "Najpierw coś napisz.",
   "v4.suggest.tooLong": "Wpisz mniej niż {count} znaków.",
   "v4.suggest.pick": "Wybierz do pogłębienia: {text}",

@@ -850,6 +850,7 @@
   "v4.suggest.picksOn": "Избраните от Вас въпроси са от пътя „{path}“.",
   "v4.suggest.freeCap": "В плана „Безплатен“ едно задълбочаване обединява най-много {count} избрани въпроса.",
   "v4.suggest.full": "Това е максимумът, който едно задълбочаване може да обедини.",
+  "v4.suggest.cardsFull": "One dig takes up to 7 cards, and each is its own path. Untick one to add another.",
   "v4.suggest.empty": "Първо напишете нещо.",
   "v4.suggest.tooLong": "Моля, не надвишавайте {count} знака.",
   "v4.suggest.pick": "Изберете за задълбочаване: {text}",

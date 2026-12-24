@@ -850,6 +850,7 @@
   "v4.suggest.picksOn": "Ihre Auswahl liegt auf „{path}“.",
   "v4.suggest.freeCap": "Im kostenlosen Tarif fasst eine Vertiefung bis zu {count} ausgewählte Einträge zusammen.",
   "v4.suggest.full": "So viele kann eine Vertiefung höchstens zusammenfassen.",
+  "v4.suggest.cardsFull": "One dig takes up to 7 cards, and each is its own path. Untick one to add another.",
   "v4.suggest.empty": "Schreiben Sie zuerst etwas.",
   "v4.suggest.tooLong": "Bitte bleiben Sie unter {count} Zeichen.",
   "v4.suggest.pick": "Zur Vertiefung auswählen: {text}",

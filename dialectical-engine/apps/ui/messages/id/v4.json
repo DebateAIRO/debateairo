@@ -836,6 +836,7 @@
   "v4.suggest.picksOn": "Pilihan Anda ada di “{path}”.",
   "v4.suggest.freeCap": "Pada paket Gratis, satu penelusuran menggabungkan hingga {count} pilihan.",
   "v4.suggest.full": "Itu jumlah maksimum yang dapat digabungkan satu penelusuran.",
+  "v4.suggest.cardsFull": "One dig takes up to 7 cards, and each is its own path. Untick one to add another.",
   "v4.suggest.empty": "Tulis sesuatu dulu.",
   "v4.suggest.tooLong": "Mohon tulis kurang dari {count} karakter.",
   "v4.suggest.pick": "Pilih untuk ditelusuri: {text}",

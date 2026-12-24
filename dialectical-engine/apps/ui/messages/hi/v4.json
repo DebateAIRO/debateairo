@@ -850,6 +850,7 @@
   "v4.suggest.picksOn": "आपके चयन “{path}” पर हैं।",
   "v4.suggest.freeCap": "निःशुल्क योजना में एक गहरी खोज अधिकतम {count} चयनों को मिलाती है।",
   "v4.suggest.full": "एक गहरी खोज इससे अधिक नहीं मिला सकती।",
+  "v4.suggest.cardsFull": "One dig takes up to 7 cards, and each is its own path. Untick one to add another.",
   "v4.suggest.empty": "पहले कुछ लिखें।",
   "v4.suggest.tooLong": "कृपया इसे {count} वर्णों से कम रखें।",
   "v4.suggest.pick": "गहरी खोज के लिए चुनें: {text}",

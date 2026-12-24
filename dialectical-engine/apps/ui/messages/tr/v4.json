@@ -850,6 +850,7 @@
   "v4.suggest.picksOn": "Seçimleriniz “{path}” yolunda.",
   "v4.suggest.freeCap": "Ücretsiz planda bir derinlemesine inceleme en fazla {count} seçimi birleştirir.",
   "v4.suggest.full": "Bir derinlemesine inceleme en fazla bu kadarını birleştirebilir.",
+  "v4.suggest.cardsFull": "One dig takes up to 7 cards, and each is its own path. Untick one to add another.",
   "v4.suggest.empty": "Önce bir şey yazın.",
   "v4.suggest.tooLong": "Lütfen {count} karakterden kısa tutun.",
   "v4.suggest.pick": "Derinlemesine incelemek için seç: {text}",
