@@ -127,7 +127,8 @@ function topLevelOf(text: string, open: number): string {
 }
 
 describe("the AI companies of a site (aiCompaniesOfSite)", () => {
-  const target = (baseUrl: string) => ({ providerRef: "r", maker: "M", baseUrl, model: "m" });
+  // A reviewed model: DeepInfra passes some models on to other companies, so one nobody reviewed says nothing about who receives the text.
+  const target = (baseUrl: string) => ({ providerRef: "r", maker: "M", baseUrl, model: "zai-org/GLM-5.3-Flash" });
   const declared = [target("https://api.deepinfra.com/v1/openai")];
   const luna = { provider: "openai", model: "gpt-6-luna", effort: "low" } as const;
 
@@ -139,6 +140,15 @@ describe("the AI companies of a site (aiCompaniesOfSite)", () => {
     // A program on this computer is no company.
     expect(withSupport("http://127.0.0.1:8787/v1")).toEqual(["deepinfra"]);
     expect(aiCompaniesOfSite({ declared, support: undefined, gate: null })).toEqual(["deepinfra"]);
+  });
+
+  it("a support chat whose company may get no text is not named: nothing is sent to it", () => {
+    const refused = (baseUrl: string) => aiCompaniesOfSite({ declared, support: { ...target(baseUrl), companyNotListed: true }, gate: null });
+    expect(refused("https://api.acme.example/v1")).toEqual(["deepinfra"]);
+    expect(refused("https://api.nano-gpt.com/api/v1")).toEqual(["deepinfra"]);
+    // DeepInfra itself is still named by the debates' own target, and by nothing else.
+    expect(refused("https://api.deepinfra.com/v1/openai")).toEqual(["deepinfra"]);
+    expect(aiCompaniesOfSite({ declared: [], support: { ...target("https://api.deepinfra.com/v1/openai"), companyNotListed: true }, gate: null })).toEqual([]);
   });
 
   it("on a site with the gates, the gate's company and the backups it can reach are named, each once", () => {
