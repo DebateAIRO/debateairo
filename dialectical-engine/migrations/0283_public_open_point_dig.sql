@@ -9,8 +9,17 @@
 --                                     open point; null when the publication is not public now or the reference is none of the four. Nothing
 --                                     else: no run, no account, no text. It is 0202's function word for word but for that pattern, so the
 --                                     cards get the answers they had; what each word means is written in 0202's header.
--- It answers and holds nothing: the API asks it at a dig's admission and once more right before the charge. Two people who press within the
--- seconds a start takes can still both join, as on a card (0202); the second is written on the first's text (path_line_front, 0138).
+-- FREE is no proof that the page has that point: every well-formed reference on a public page that nobody dug reads FREE, so whoever starts a
+-- dig looks for the point on the public page first.
+--
+-- It answers and holds nothing, so two people can still both dig one point, and both pay for it. All the ways, the same as on a card (0202):
+--   two presses        both start within the seconds a start takes, and both read FREE.
+--   a paused dig       a dig stopped at its person's month limit frees the point; somebody else digs it; the first goes on later.
+--   a reopened dig     a dig that failed, or whose check could not be made, frees the point; it is opened again for another try (0196).
+--   a changed dig      a dig its check refused frees the point; its owner then sends their own version, and it is checked again (0250).
+--   a path put back    staff took a dig's path off the page, which frees the point, and put it back after somebody else's dig (0150).
+-- Nothing is lost in any of them: the later one is written on the earlier one's text, on the same path (path_line_front, 0138).
+--
 -- The join itself (identity.join_public_tree, newest body in 0263) takes the new kind of reference as it stands.
 --
 -- Who may call it. EXECUTE is the API's billing role's alone (debateai_billing_runtime), as for 0202's: the asks route calls it on the

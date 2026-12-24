@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0283_public_open_point_dig.sql",
-    "sha256": "79257d27e5b8acdd1f743d3e4703cb1fd381cc59c11dcb49435218708aa26256"
+    "sha256": "46dcefee014ab966ce25c113c3000d05ad0853e3101eaf38debe22e6d401cc20"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",
