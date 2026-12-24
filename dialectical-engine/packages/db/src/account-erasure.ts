@@ -12,6 +12,7 @@ import {
 } from "@debateai/crypto";
 import type { AuthSourceContext } from "./identity.js";
 import {
+  FORGET_ERASED_DEBATE_CLEANED_VERSIONS,
   FORGET_ERASED_DEBATE_DIG_MODEL,
   FORGET_ERASED_DEBATE_DIG_PICKS,
   FORGET_ERASED_DEBATE_PUBLIC,
@@ -89,8 +90,9 @@ const ERASURE_FUNCTION_SIGNATURES = Object.freeze([
  * K02 (0178): erasure capabilities in the erasure_reconcile schema, which the N-1 release of 0178 (counting identity, core, serve) did
  * not attest, (0247) in the erasure_digs schema, which the release before 0247 (counting those and erasure_reconcile) does not
  * attest, (0248) in the erasure_dig_rule schema, which the release before 0248 (counting those and erasure_digs) does not attest, and
- * (0262) in the erasure_held_copy schema, which the release before 0262 (counting those and erasure_dig_rule) does not attest, and (0296)
- * in the erasure_publish_request schema, which the release before 0296 (counting those and erasure_held_copy) does not attest. Resolved
+ * (0262) in the erasure_held_copy schema, which the release before 0262 (counting those and erasure_dig_rule) does not attest, (0296)
+ * in the erasure_publish_request schema, which the release before 0296 (counting those and erasure_held_copy) does not attest, and (0301)
+ * in the erasure_cleaned_version schema, which the release before 0301 (counting those and erasure_publish_request) does not attest. Resolved
  * by OID, never by text, on the attested pool; each entry lands with its step's section.
  */
 const ERASURE_RECONCILE_FUNCTION_SIGNATURES = Object.freeze([
@@ -117,6 +119,9 @@ const ERASURE_RECONCILE_FUNCTION_SIGNATURES = Object.freeze([
   // 0296: an erased debate's request to be made public and the refusal codes it keeps, in its own schema, erasure_publish_request, which
   // the release before (counting those and erasure_held_copy) does not attest; this release counts and pins it.
   FORGET_ERASED_DEBATE_PUBLISH_REQUEST,
+  // 0301: an erased debate's cleaned versions, in its own schema, erasure_cleaned_version, which the release before (counting those and
+  // erasure_publish_request) does not attest; this release counts and pins it.
+  FORGET_ERASED_DEBATE_CLEANED_VERSIONS,
   // 0295: a person's Delete kept as a request: the press, one pass over a request and the list of what is due, in their own schema,
   // debate_deletion, which the release before (counting those and erasure_held_copy) does not attest. Other logins use that schema too,
   // for functions of their own; this release counts and pins the erasure login's three.
@@ -360,7 +365,7 @@ async function readErasureRoleWitness(pool: Pool): Promise<ErasureRoleWitness> {
         ||replace(pg_catalog.oidvectortypes(procedure.proargtypes),', ',',')||')' AS signature
       FROM pg_catalog.pg_proc AS procedure
       JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid=procedure.pronamespace
-      WHERE namespace.nspname IN ('erasure_reconcile','erasure_digs','erasure_dig_rule','erasure_held_copy','erasure_publish_request','debate_deletion')
+      WHERE namespace.nspname IN ('erasure_reconcile','erasure_digs','erasure_dig_rule','erasure_held_copy','erasure_publish_request','debate_deletion','erasure_cleaned_version')
     ), helper AS (
       -- The sensitive helpers, found through the catalog: a login without USAGE on a helper's schema (0247's erasure_digs) could
       -- not resolve its signature as text. Each must be found, below, so a missing one is not read as no right.
@@ -390,14 +395,14 @@ async function readErasureRoleWitness(pool: Pool): Promise<ErasureRoleWitness> {
         OR EXISTS (SELECT 1 FROM pg_catalog.pg_namespace AS namespace
           WHERE namespace.nspname=ANY(ARRAY[
             'identity','core','ledger','serve','scorecard','register','memory','evidence','evaluator',
-            'erasure_reconcile','erasure_digs','erasure_dig_rule','erasure_held_copy','erasure_publish_request','debate_deletion'
+            'erasure_reconcile','erasure_digs','erasure_dig_rule','erasure_held_copy','erasure_publish_request','debate_deletion','erasure_cleaned_version'
           ]) AND namespace.nspowner=role.oid)) AS owns_database_or_schema,
       EXISTS (
         SELECT 1 FROM pg_catalog.pg_class AS relation
         JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid=relation.relnamespace
         WHERE namespace.nspname=ANY(ARRAY[
           'identity','core','ledger','serve','scorecard','register','memory','evidence','evaluator',
-          'erasure_reconcile','erasure_digs','erasure_dig_rule','erasure_held_copy','erasure_publish_request','debate_deletion'
+          'erasure_reconcile','erasure_digs','erasure_dig_rule','erasure_held_copy','erasure_publish_request','debate_deletion','erasure_cleaned_version'
         ]) AND relation.relkind IN ('r','p')
           AND has_table_privilege(current_user,relation.oid,
             'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
@@ -407,13 +412,13 @@ async function readErasureRoleWitness(pool: Pool): Promise<ErasureRoleWitness> {
         JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid=relation.relnamespace
         WHERE namespace.nspname=ANY(ARRAY[
           'identity','core','ledger','serve','scorecard','register','memory','evidence','evaluator',
-          'erasure_reconcile','erasure_digs','erasure_dig_rule','erasure_held_copy','erasure_publish_request','debate_deletion'
+          'erasure_reconcile','erasure_digs','erasure_dig_rule','erasure_held_copy','erasure_publish_request','debate_deletion','erasure_cleaned_version'
         ]) AND relation.relkind='S'
           AND has_sequence_privilege(current_user,relation.oid,'USAGE,SELECT,UPDATE')
       ) AS any_sequence_privilege,
       (SELECT count(*)::text FROM pg_catalog.pg_proc AS procedure
         JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid=procedure.pronamespace
-        WHERE namespace.nspname=ANY(ARRAY['identity','core','serve','erasure_reconcile','erasure_digs','erasure_dig_rule','erasure_held_copy','erasure_publish_request','debate_deletion'])
+        WHERE namespace.nspname=ANY(ARRAY['identity','core','serve','erasure_reconcile','erasure_digs','erasure_dig_rule','erasure_held_copy','erasure_publish_request','debate_deletion','erasure_cleaned_version'])
           AND has_function_privilege(current_user,procedure.oid,'EXECUTE'))
         AS exact_function_count,
       EXISTS (
@@ -497,6 +502,7 @@ export async function assertAccountErasureDatabaseRole(
         OR COALESCE(has_schema_privilege(current_user,to_regnamespace('erasure_dig_rule'),'USAGE'),false)
         OR COALESCE(has_schema_privilege(current_user,to_regnamespace('erasure_held_copy'),'USAGE'),false)
         OR COALESCE(has_schema_privilege(current_user,to_regnamespace('erasure_publish_request'),'USAGE'),false)
+        OR COALESCE(has_schema_privilege(current_user,to_regnamespace('erasure_cleaned_version'),'USAGE'),false)
         AS reconcile_schema_usage
     `,[ERASURE_FUNCTION_SIGNATURES,ERASURE_SENSITIVE_HELPER_SIGNATURES]),
     readErasureRoleWitness(erasurePool),

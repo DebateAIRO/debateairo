@@ -29,7 +29,7 @@ import { signInHasEnded } from "@/lib/signInEnded";
 import { effectiveDigMode, v4AskConfig, v4RoomQuery, type V4AskSettings } from "./askConfig";
 import { isPersonalDetailsRefusal, personalDetailsAlternativeWords, personalDetailsLinesFor } from "./personalDetailsRefusal";
 import { ownMapPublicDigRefusalWords, publicDigRefusalWords } from "./publicPage";
-import { cardTakenOf, digPageChangeOf, type DigPageChange } from "./digPageChange";
+import { cardTakenOf, digPageChangeOf, takenCardOf, type DigPageChange } from "./digPageChange";
 import type { CardTaken } from "./severalDigs";
 import { privateCopyRefusalKey } from "./privateCopy";
 import { isAskWaitingLimit } from "./aisWait";
@@ -80,7 +80,9 @@ export type V4AskOutcome =
     /** A dig whose sign-in ended, and the person did not sign in again (or too long after the press): nothing was sent. */
     signInEnded?: true;
     /** Another dig already took the card this dig names. */
-    cardTaken?: CardTaken }>;
+    cardTaken?: CardTaken;
+    /** Which of its linked cards that is, by its place. */
+    takenCard?: string }>;
 
 /** Where an ask comes from: the ask page, or a dig button (AI-written text around the person's earlier question). */
 export type V4AskOrigin = "ask" | "dig";
@@ -475,7 +477,7 @@ export function useV4Ask(input: Readonly<{
     // What the last pass sent, so an ask held for the one-company notice can be sent again exactly as it was.
     let lastSent: Parameters<typeof createDebate> | null = null;
     const refused = (message: string,
-      startFlag?: Readonly<{ startPathsStale: true } | { startPathsNarrowed: true } | { code: "ALREADY_WAITING" } | { signInEnded: true } | { pageChanged: DigPageChange; cardTaken?: CardTaken }>): V4AskOutcome => ({
+      startFlag?: Readonly<{ startPathsStale: true } | { startPathsNarrowed: true } | { code: "ALREADY_WAITING" } | { signInEnded: true } | { pageChanged: DigPageChange; cardTaken?: CardTaken; takenCard?: string }>): V4AskOutcome => ({
       kind: "REFUSED", message, ...(acceptedRewrite === undefined ? {} : { acceptedQuestion: acceptedRewrite }), ...startFlag
     });
     // Task 68 (answer Q8): the site now allows fewer paths than were chosen: its words name the new widest (unknown: the
@@ -631,10 +633,11 @@ export function useV4Ask(input: Readonly<{
       // Decision 13: a public page's dig says its refusals in its own words: no level, no count, no code.
       const publicRefusal = parent !== null && "public_ref" in parent ? publicDigRefusalWords(exc, now.catalog, now.room, now.pageLocale, now.publicReportWaits)
         : null;
-      const changedOn = (where: "MAP" | "PUBLIC"): Readonly<{ pageChanged: DigPageChange; cardTaken?: CardTaken }> | undefined => {
+      const changedOn = (where: "MAP" | "PUBLIC"): Readonly<{ pageChanged: DigPageChange; cardTaken?: CardTaken; takenCard?: string }> | undefined => {
         const change = digPageChangeOf(exc, where);
         const taken = cardTakenOf(exc);
-        return change === null ? undefined : { pageChanged: change, ...(taken === null ? {} : { cardTaken: taken }) };
+        const card = takenCardOf(exc);
+        return change === null ? undefined : { pageChanged: change, ...(taken === null ? {} : { cardTaken: taken }), ...(card === null ? {} : { takenCard: card }) };
       };
       if (publicRefusal !== null) return refused(publicRefusal, changedOn("PUBLIC"));
       // A dig from the person's own map of a public debate: the server's plain reason, not "the outcome is unknown".

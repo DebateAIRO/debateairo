@@ -213,6 +213,7 @@ function CopyPage({ publicRef, locale, storyLocale, storyCatalog, publicCatalog,
               titleRef={title}
               byline={{ kind: "PRIVATE_COPY" }}
               changedAfterReview={shown.changed_after_review === true}
+              detailsTakenOut={shown.details_taken_out === true}
               // Only AIs from one company took part (the public read's `one_company`, as on the public page).
               {...(shown.one_company === true ? { oneCompany: "DONE" as const, otherChecked: shown.other_company_checked } : {})}
               answerUnchecked={shown.answer_unchecked === true}

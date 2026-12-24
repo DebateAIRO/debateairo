@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FOCUS_GUARD_SETTLE_MS } from "../../apps/ui/lib/focusGuard.js";
 import { AnswerSchema, type Answer, type AnswerBranch, type DigSuggestion, type PathOutcome } from "../../packages/contract/src/index.js";
 import { pressByKeyboard, startFocusGuard } from "./kbd-guard-harness.js";
-import { advance, buttonsNamed, CATALOG, click, harness, mountMap, page, panel, PATHS, resetHarness, seededAnswer, settle, unmountMap } from "./v4-debate-harness.js";
+import { advance, click, harness, mountMap, page, panel, PATHS, resetHarness, seededAnswer, settle, unmountMap } from "./v4-debate-harness.js";
 
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
 vi.mock("@/components/v4/V4Header", async () => (await import("./v4-debate-harness.js")).headerMock);
@@ -17,12 +17,9 @@ vi.mock("@/lib/v4/accountMemory", async (original) => (await import("./v4-debate
 vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness.js")).moneyMock(await original()));
 
 /*
- * Keyboard audit 2026-11-12, wave 2 (W2-V4MAP): the dig's path rows on a path debate's map (V4DigPaths), with the site's focus
- * guard running (tests/render/kbd-guard-harness.ts). The fixtures are tests/render/v4-dig-paths.test.tsx's (copied, so that
- * file stays as it is); every text is made up.
- *   V4C-2  the rows' Undo goes after the last undo.
- *   V4C-3  the overlap suggestion's Combine / Keep apart take the suggestion away.
- * Each time the guard holds focus on the rows' own block, and Tab carries on from where the pressed control was.
+ * A dig's ticked list on a path debate's map (V4DigCards), by keyboard, with the site's focus guard running
+ * (tests/render/kbd-guard-harness.ts): focus is never lost when Undo goes after the last undo, nor when cards are linked or taken apart.
+ * Every text is made up.
  */
 
 let stopGuard: () => void = () => undefined;
@@ -84,8 +81,6 @@ const B2 = "b2";
 const sug = (id: string, text: string, points?: readonly string[]): DigSuggestion => ({
   suggestion_id: id, kind: "UNDOCUMENTED", side: null, text, places: [`path:${B2}`], ...(points === undefined ? {} : { points: [...points] })
 });
-const LULLS = sug("s-lulls", "Seasonal lulls?", ["n-renew-winter"]);
-const GAP = sug("s-gap", "2030s gap?", ["n-renew-winter", "n-renew-cost"]);
 const COST = sug("s-cost", "What does storage cost?", ["n-renew-cost"]);
 const LAND = sug("s-land", "How much land is needed?");
 
@@ -102,49 +97,33 @@ async function mountV2(suggestions: readonly DigSuggestion[]): Promise<void> {
 async function pickInPanel(count: number): Promise<void> {
   for (let n = 0; n < count; n += 1) await click(panel().querySelector<HTMLInputElement>(".m4Sugs input[type=checkbox]:not(:checked)")!);
 }
-const block = (): HTMLElement => page().querySelector<HTMLElement>(".m4DigPaths")!;
-const digRows = (): HTMLElement[] => [...page().querySelectorAll<HTMLElement>(".m4DigPaths .a4StartRow")];
-const firstRowButton = (): HTMLElement => block().querySelector<HTMLElement>(".a4StartList .a4StartRowButton")!;
+const boxes = (): HTMLInputElement[] => [...panel().querySelectorAll<HTMLInputElement>("[data-pick-box]")];
+const undo = (): HTMLButtonElement | null => panel().querySelector<HTMLButtonElement>("[data-dig-cards-undo]");
+const act1 = (name: string): HTMLElement => panel().querySelector<HTMLElement>(`[data-pick-act="${name}"]`)!;
 
-/** Tab (or Shift+Tab) pressed where focus is; the guard carries on from where the lost control was. */
-function tab(shift = false): Element | null {
-  act(() => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: shift, bubbles: true, cancelable: true })); });
-  return document.activeElement;
-}
-
-describe("V4C-2: the rows' Undo after the last undo", () => {
-  it("Undo goes; focus is held on the rows' block, and Shift+Tab goes back into the last row", async () => {
-    await mountV2([LAND, COST, sug("s-batteries", "Can batteries cover a windless week?")]);
-    await pickInPanel(3);
-    await click(digRows()[1]!.querySelector<HTMLButtonElement>(".a4StartRowMore")!);
-    await click([...digRows()[1]!.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].find((item) => item.textContent === CATALOG["v4.start.menu.remove"])!);
-    await press(block().querySelector<HTMLElement>(".m4StartUndo")!);
-    expect(block().querySelector(".m4StartUndo")).toBeNull();
-    expect(digRows()).toHaveLength(3);
-    expect(document.activeElement).toBe(block());
-    // Shift+Tab goes back from where Undo was: into the last row.
-    expect(digRows().at(-1)!.contains(tab(true))).toBe(true);
+describe("V4C-2: the ticked list's Undo after the last undo", () => {
+  it("Undo stays under the focus while there is more to undo, then goes and gives it to the list's first box", async () => {
+    await mountV2([LAND, COST]);
+    await pickInPanel(2);
+    await press(undo()!);
+    expect(document.activeElement).toBe(undo());
+    await press(undo()!);
+    expect(undo()).toBeNull();
+    expect(boxes().some((box) => box.checked)).toBe(false);
+    expect(document.activeElement).toBe(boxes()[0]);
   });
 });
 
-describe("V4C-3: the overlap suggestion's Combine and Keep apart", () => {
-  it("Keep apart: the suggestion goes; focus is held on the rows' block, and Tab goes on to the first row", async () => {
-    await mountV2([LULLS, GAP, LAND]);
+describe("V4C-3: linking two cards by keyboard", () => {
+  it("Link goes to a card that can be linked, the link takes the focus, and Take apart gives it back to a card", async () => {
+    await mountV2([LAND, COST]);
     await pickInPanel(2);
-    await press(buttonsNamed(CATALOG["v4.digPaths.keepApart"]!, block().querySelector(".m4DigOverlap")!)[0]!);
-    expect(block().querySelector(".m4DigOverlap")).toBeNull();
-    expect(document.activeElement).toBe(block());
-    // Tab goes on from where the suggestion was, at the top of the rows: to the first row.
-    expect(tab()).toBe(firstRowButton());
-  });
-
-  it("Combine: the suggestion goes and the two rows become one; focus is held on the rows' block", async () => {
-    await mountV2([LULLS, GAP]);
-    await pickInPanel(2);
-    await press(buttonsNamed(CATALOG["v4.digPaths.overlapCombine"]!, block().querySelector(".m4DigOverlap")!)[0]!);
-    expect(block().querySelector(".m4DigOverlap")).toBeNull();
-    expect(digRows()).toHaveLength(1);
-    expect(document.activeElement).toBe(block());
-    expect(tab()).toBe(firstRowButton());
+    await press(act1("link"));
+    expect(document.activeElement?.hasAttribute("data-pick-target")).toBe(true);
+    await press(document.activeElement as HTMLElement);
+    expect(document.activeElement).toBe(panel().querySelector("[data-pick-band]"));
+    await press(act1("apart"));
+    expect(panel().querySelector("[data-pick-band]")).toBeNull();
+    expect(document.activeElement?.closest("[data-pick-row]")).not.toBeNull();
   });
 });

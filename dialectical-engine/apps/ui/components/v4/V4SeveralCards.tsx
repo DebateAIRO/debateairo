@@ -1,11 +1,11 @@
 "use client";
 
-import { useId, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useId, useRef, useState, type ReactNode } from "react";
 import { cx, I } from "@/components/ui/kit";
 import { Fold } from "@/components/ui/live";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { undoDig, useDigUndo } from "@/lib/v4/digUndo";
-import { usePublicDigsOnPage, usePublicDigsTakenBack, waitingPublicDig } from "@/lib/v4/publicDig";
+import { digsHere, usePublicDigsOnPage, usePublicDigsTakenBack, waitingPublicDig } from "@/lib/v4/publicDig";
 import { publicCardView, type PublicPathView } from "@/lib/v4/publicPage";
 import { severalFit } from "@/lib/v4/severalDigs";
 import { levelHref } from "@/lib/v4/storage";
@@ -21,27 +21,43 @@ import { useLaneActions, type LaneActions } from "./V4PublicLane";
  * The cards under the main question of a public debate, for a signed-in reader: each has a tick box, and the button beside it opens the
  * card. A tick means "dig into this", and every ticked card is a dig of its own that adds a path of its own; they go with one press, one
  * consent and one Undo. One card alone is dug from its own box, where its brief is. The list wears the look of the list paths are ticked
- * on (V4PathPicker), without its linking: these cards cannot be linked, and the line above Start says so.
+ * on (V4PathPicker), without its linking: it is drawn only where the page's read does not let cards be linked (else V4LinkedCards.tsx), and
+ * the line above Start says so.
  */
 
 /**
- * Whether a card can be ticked now, and what is drawn under it. The one place that decides it. Today a card is held only by the reader's own
- * digs of this visit: the page does not know yet that somebody else is digging one. A dig they took back while it waited holds nothing: its
- * card can be ticked again, with the line that says so under it until another dig goes on the card.
+ * Whether a card can be ticked now, and what is drawn under it. The one place that decides it: the reader's own digs of this visit, each
+ * shown under its first card and named under the others it was linked with; or anyone's, as the page's read says (`HeldCardsContext`). A dig
+ * they took back while it waited holds nothing: its cards can be ticked again, with the line that says so under its first card until another
+ * dig goes on it.
  */
-type Held = Readonly<{ held: boolean; note: ReactNode }>;
-function useHeldBy(actions: LaneActions | null, catalog: MessageCatalog, locale: string): (card: PublicPathView) => Held {
+export type Held = Readonly<{ held: boolean; note: ReactNode }>;
+export function useHeldBy(actions: LaneActions | null, catalog: MessageCatalog, locale: string): (card: PublicPathView) => Held {
   const started = usePublicDigsOnPage(actions?.publicRef ?? "");
   const back = usePublicDigsTakenBack();
+  const heldCards = useContext(HeldCardsContext);
   return (card) => {
-    const own = started.filter((dig) => dig.pathRef === card.ref && dig.digRef === card.digRef);
+    const own = started.filter((dig) => digsHere(dig, card));
     const holding = own.filter((dig) => !back.has(dig.childRunId));
-    const shown = holding.length > 0 ? holding : own;
-    return { held: holding.length > 0, note: shown.length === 0 ? null : shown.map((dig) => (
+    if (holding.length === 0 && heldCards.has(card.ref)) return { held: true, note: <CardHeld catalog={catalog} /> };
+    const shown = holding.length > 0 ? holding : own.filter((dig) => dig.pathRef === card.ref);
+    return { held: holding.length > 0, note: shown.length === 0 ? null : shown.map((dig) => dig.pathRef !== card.ref ? (
+      <p key={dig.childRunId} className="sm t2" data-public-dig-with={dig.pathRef}>
+        {t(catalog, "v4.seed.yourDig")}{": "}<span className="b" dir="auto" data-ai-generated={dig.firstIsAi ? "true" : undefined}>{dig.first}</span>
+      </p>
+    ) : (
       <PublicDigCard key={dig.childRunId} dig={dig} catalog={catalog} locale={locale}
         openHref={levelHref(`/debates/${encodeURIComponent(dig.childRunId)}`, actions?.level ?? null)} />
     )) };
   };
+}
+
+/** The places of the cards somebody is digging now, as the page's read has them. */
+export const HeldCardsContext = createContext<ReadonlySet<string>>(new Set());
+
+/** Under a card somebody is digging: why it cannot be dug, and what can be dug once they are done. */
+export function CardHeld({ catalog }: Readonly<{ catalog: MessageCatalog }>) {
+  return <p className="sm t2" data-card-held="">{t(catalog, "v4.cards.held")}</p>;
 }
 
 type RowProps = Readonly<{
@@ -134,7 +150,7 @@ export function V4SeveralCards({ questions, ticks, onOpen, onDigOne, catalog, lo
     if (blocked) return;
     setRefusal(null);
     setChecking(true);
-    void start(cards.filter(({ question }) => ticked.includes(question.id)).map(({ card }) => card), mode)
+    void start(cards.filter(({ question }) => ticked.includes(question.id)).map(({ card }) => ({ card })), mode)
       .catch(() => ({ message: t(catalog, "v4.dig.failed") }))
       .then((refused) => {
         setChecking(false);

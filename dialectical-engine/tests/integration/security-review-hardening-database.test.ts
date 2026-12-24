@@ -2261,6 +2261,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.hold_run_question(uuid,uuid,uuid)", "identity.read_away_questions(uuid)", "identity.take_back_waiting_run(uuid,uuid)",
     // 0300: the person's tick for the email of their debate or dig that waits (it raises for a connection that is not that person's).
     "identity.wish_waiting_mail(uuid,uuid,text,boolean)",
+    // 0301: the cleaned version of the person's own debate, which of their debates have one that waits for them, and their answer to it; each
+    // asks identity.request_owner_matches first.
+    "cleaned_version.read_own(uuid,uuid)", "cleaned_version.read_own_list(uuid,uuid[])", "cleaned_version.answer_own(uuid,uuid,uuid,uuid,text,text,text,jsonb,bytea)",
     // 0262: the private copy's reservation before Start, its join after, its release when unused, a dig's re-open and the owner's read of
     // what they keep private on a page; each answers only inside the owner's own signed-in request (0130's context).
     "held_copy.reserve_dig(uuid,uuid,uuid,uuid,text,uuid)", "held_copy.join_reserved(uuid,uuid,uuid)", "held_copy.release_reservation(uuid,uuid)",
@@ -2522,6 +2525,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.request_email_change_bounded(uuid,uuid,text,uuid,bytea,jsonb,text,text,timestamp with time zone,jsonb,integer,bigint)",
   ] as const;
   const PUBLIC = [
+    // 0301: the sealed mark beside a page that is public now in a cleaned version; no proposal, no person, nothing of a page no longer public.
+    "cleaned_version.read_public_mark(uuid)",
     "core.latest_provider_probes(text[])", "core.read_current_release()",
     // 0294: since when an AI's checks failed, the moment alone, beside its latest check above; no person's data.
     "core.provider_absent_since(text)",

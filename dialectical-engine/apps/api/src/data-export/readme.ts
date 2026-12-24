@@ -33,7 +33,7 @@ export function renderReadme(): string {
       + "Digs made on someone else's public debate are listed apart, by that debate's public reference; so are digs whose own debate "
       + "was deleted, and digs made on a debate that is not yours, which name no debate. A public dig's outcome is the check's stored "
       + "result. A debate also lists the main answer's new versions its digs caused, its purpose lines, its pauses and web "
-      + "plans, and the Free plan's publication of it; and the file lists the reports on public debates you asked for or wrote. "
+      + "plans, the Free plan's publication of it, and each version the site prepared without the details its check found, with your answers to it; and the file lists the reports on public debates you asked for or wrote. "
       + "A saved detail that can no longer be opened is listed with its content empty, and records_content_status says why.",
     "billing.json — billing profile and transactions.",
     "support.json — support sessions, cases and messages, and the help chat conversations you had while signed in that we "

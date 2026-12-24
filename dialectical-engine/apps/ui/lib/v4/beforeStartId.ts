@@ -10,8 +10,8 @@ const boxes = new Map<string, BeforeStartId>();
 
 /** A dig's box, by its debate and its place on it. */
 export const digBoxKey = (debate: string, place: string): string => `box|${debate}|${place}`;
-/** The picks being put together for a dig of a debate. */
-export const digPicksKey = (debate: string): string => `picks|${debate}`;
+/** The picks being put together for a dig of one place of a debate (null: its main question): digs of two places can be on their way at once. */
+export const digPicksKey = (debate: string, place: string | null = null): string => `picks|${debate}|${place ?? ""}`;
 
 /** The id of a box that asks an AI for something: made now unless it has one. */
 export function digBoxId(key: string): BeforeStartId {
@@ -45,6 +45,9 @@ export function questionIdOf(tried: Readonly<{ id: string }> | null | undefined)
 
 /** A public page's dig box, or its private copy's: each has its own. `place`: the lane's own name of the place. */
 export const publicDigBoxKey = (publicRef: string, place: string, inCopy: boolean): string => digBoxKey(`${inCopy ? "copy" : "public"}|${publicRef}`, place);
+
+/** Cards linked under a public debate's main question, on its page or on its author's map: the same box for the same cards, in any order. */
+export const linkedBoxKey = (debate: string, places: readonly string[]): string => digBoxKey(`public|${debate}`, `linked|${[...places].sort().join("|")}`);
 
 /** The request with its id said, where there is one. */
 export function saying<R extends object>(request: R, id: BeforeStartId | undefined): R & Readonly<{ before_start_id?: BeforeStartId }> {

@@ -20,6 +20,7 @@ const lane = vi.hoisted(() => ({
   readSession: vi.fn(),
   readOwnPublicDebate: vi.fn(),
   submit: vi.fn(),
+  combine: vi.fn(),
   refresh: vi.fn(),
   /** Every read made with the person's session, by name. */
   own: [] as string[],
@@ -37,6 +38,7 @@ const client = vi.hoisted(() => {
     readRunVisibility: withSession("readRunVisibility", async () => { throw new Error("not read"); }),
     readAnswerIndex: withSession("readAnswerIndex", async () => { throw new Error("not read"); }),
     digBrief: async () => ({ source: "NONE" }),
+    startPathCombine: () => lane.combine(),
     readReadingLevel: async () => ({ reading_level: "plain" }),
     saveReadingLevel: async () => ({ reading_level: "plain" })
   };
@@ -77,6 +79,8 @@ const page = (question?: string): PublicDebate => {
 const NEW = "Should cities make public transport free everywhere?";
 const NEWER = "Should every town make public transport free?";
 const PATH = "path:p-fares";
+/** The words an AI joins two linked cards in. */
+const JOINED = { source: "AI", title: "Towns and drivers", question: "Do small towns and drivers change it?", combine_ref: "cmb.sig" };
 const TYPED = "Rural towns differ.";
 const WAITS = "This debate has changed. The new version appears when you finish here.";
 const SESSION = (letter: string): string => `__Host-debateai-csrf=${letter.repeat(43)}`;
@@ -173,6 +177,7 @@ beforeEach(() => {
   lane.readPublicDebate.mockReset().mockImplementation(async () => structuredClone(serverHolds));
   lane.readOwnPublicDebate.mockReset().mockImplementation(async () => ({ run_id: null }));
   lane.submit.mockReset();
+  lane.combine.mockReset().mockImplementation(async () => JOINED);
   signOutElsewhere();
   vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
   vi.spyOn(document, "cookie", "get").mockImplementation(() => cookie);
@@ -1729,5 +1734,106 @@ describe("a version our team corrected, while the page missed the review", () =>
     expect(onScreen()).toContain(FIXED);
     expect(scrolled).toHaveBeenCalled();
     expect(top).toBe(900);
+  });
+});
+
+describe("linked cards under the question, while the page stays open", () => {
+  const [ONE, OTHER] = ["Small towns were barely studied.", "Drivers were not asked."] as const;
+  const MINE = " Ask the bus drivers first.";
+  const linking = (more: Partial<PublicDebate> = {}): PublicDebate => {
+    const base = page();
+    return { ...base, cards_link: true, held_cards: [], answer: { ...base.answer, residual_objections: [ONE, OTHER, "Winter was left out."] }, ...more };
+  };
+  const field = (name: "TITLE" | "QUESTION"): HTMLTextAreaElement | null => host.querySelector(`[data-pick-field="${name}"]`);
+  const picked = (): number => host.querySelectorAll("[data-pick-box]:checked").length;
+  /** Two cards linked, their joined words written by an AI, and a sentence of the person's own added to the question. */
+  const linkAndWrite = async (): Promise<void> => {
+    await click(host.querySelector('[data-pick-box="o:0"]'));
+    await click(host.querySelector('[data-pick-row="o:0"] [data-pick-act="link"]'));
+    await click(host.querySelector('[data-pick-target="o:1"]'));
+    await click(host.querySelector('[data-pick-act="write"]'));
+    await write(field("QUESTION")!, `${field("QUESTION")!.value}${MINE}`);
+    expect(picked()).toBe(2);
+  };
+  beforeEach(() => { signIn("a", "ana"); serverHolds = linking(); });
+
+  it("nothing one person ticked, linked or wrote there is left for the next, and an AI's words for them are asked for anew", async () => {
+    await mount(undefined, linking());
+    await linkAndWrite();
+    signIn("b", "ben");
+    await see("visible");
+    expect(lane.loadAnew).toHaveBeenCalled();
+    expect(onScreen()).not.toContain(MINE.trim());
+    await loadedAnew();
+    expect(host.querySelectorAll("[data-pick-box]").length).toBeGreaterThan(2);
+    expect([picked(), host.querySelector("[data-pick-group]")]).toEqual([0, null]);
+    expect(onScreen()).not.toContain(MINE.trim());
+    expect(onScreen()).not.toContain("Towns and drivers");
+  });
+
+  it("signed out: the words they changed are kept to copy, the title an AI wrote is not among them, and signing in again starts an empty list", async () => {
+    await mount(undefined, linking());
+    await linkAndWrite();
+    signOutElsewhere();
+    await see("visible");
+    expect(host.querySelector("[data-pick-group]")).toBeNull();
+    expect(kept()).toEqual([`Do small towns and drivers change it?${MINE}`]);
+    signIn("c", "ana");
+    await see("visible");
+    expect(host.querySelectorAll("[data-pick-box]").length).toBeGreaterThan(2);
+    expect([picked(), host.querySelector("[data-pick-group]")]).toEqual([0, null]);
+    // The same two linked again: nothing an AI wrote before the sign-out stands in their boxes.
+    await click(host.querySelector('[data-pick-box="o:0"]'));
+    await click(host.querySelector('[data-pick-row="o:0"] [data-pick-act="link"]'));
+    await click(host.querySelector('[data-pick-target="o:1"]'));
+    expect(picked()).toBe(2);
+    expect(onScreen()).not.toContain(JOINED.title);
+  });
+
+  it("the debate leaves its page: of the joined words only the part the person typed is kept", async () => {
+    await mount(undefined, linking());
+    await linkAndWrite();
+    await leaves();
+    expect(kept()).toEqual([MINE.trim()]);
+    expect(onScreen()).not.toContain("small towns and drivers");
+  });
+
+  it.each([
+    ["the person signs out", async () => { signOutElsewhere(); await see("visible"); }, true],
+    ["the debate leaves its page", () => leaves(), true],
+    ["another person signs in", async () => { signIn("b", "ben"); await see("visible"); }, false]
+  ])("%s while an AI writes the words a pressed dig waits for: it is not sent, and is no dig of the page", async (_who, happens, said) => {
+    let answer: (words: unknown) => void = () => undefined;
+    lane.combine.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    lane.submit.mockImplementation(async () => ({ kind: "STARTED", runId: "99999999-9999-4999-8999-999999999999" }));
+    await mount(undefined, linking());
+    await click(host.querySelector('[data-pick-box="o:0"]'));
+    await click(host.querySelector('[data-pick-row="o:0"] [data-pick-act="link"]'));
+    await click(host.querySelector('[data-pick-target="o:1"]'));
+    await click(host.querySelector("[data-several-start]"));
+    await pass(DIG_UNDO_MS + 1);
+    await flush();
+    expect(lane.combine).toHaveBeenCalledOnce();
+    expect(readDigUndo().map((entry) => entry.phase)).toEqual(["SENDING"]);
+    await happens();
+    await act(async () => answer(JOINED));
+    await flush();
+    expect(lane.submit).not.toHaveBeenCalled();
+    // The note says so where the page stays; the next person is told nothing of it.
+    expect(readDigUndo().map((entry) => entry.result)).toEqual(said ? [expect.objectContaining({ kind: "REFUSED", message: V4["v4.undo.cancelled"] })] : []);
+  });
+
+  it("the debate leaves after a refusal that named a card: the note no longer names it", async () => {
+    await mount(undefined, linking());
+    await linkAndWrite();
+    lane.submit.mockImplementation(async () => ({ kind: "REFUSED", message: V4["v4.public.refusal.cardDigging"], pageChanged: { cause: null }, cardTaken: "DIGGING", takenCard: "o:1" }));
+    await click(host.querySelector("[data-several-start]"));
+    await pass(DIG_UNDO_MS + 1);
+    await flush();
+    const why = V4["v4.cards.linkedDigging"]!.replace("{card}", OTHER.slice(0, -1));
+    expect(document.body.textContent).toContain(why);
+    await leaves();
+    expect(onScreen()).not.toContain(OTHER.slice(0, -1));
+    expect(JSON.stringify(readDigUndo())).not.toContain(OTHER.slice(0, -1));
   });
 });

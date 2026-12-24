@@ -43,6 +43,11 @@ export function cardTakenOf(failure: unknown): CardTaken | null {
   return CARD_TAKEN.get(failure.serverCode ?? "") ?? null;
 }
 
+/** Of a dig of several linked cards, the place of the one another dig took; null when the refusal names none. */
+export function takenCardOf(failure: unknown): string | null {
+  return cardTakenOf(failure) === null ? null : (failure as ContractHttpError).takenCard;
+}
+
 /**
  * Whether the refusal means the page on screen is out of date. On a public page a refusal that names no cause (an older server's 404 or
  * "needs a path") counts too: the page only offers what it shows, so something it shows is gone. On the owner's own map those two say

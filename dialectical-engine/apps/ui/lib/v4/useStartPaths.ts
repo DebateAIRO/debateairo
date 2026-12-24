@@ -29,7 +29,7 @@ import {
   type StartStepRoom
 } from "@debateai/contract";
 import { contractClient } from "../contractClient.js";
-import { throughSignIn } from "../signInAgain.js";
+import { throughSignIn, type SignInPurpose } from "../signInAgain.js";
 import { signInHasEnded } from "../signInEnded.js";
 import { saying } from "./beforeStartId.js";
 import { SHARE_DELTA_SHOW_MS, startPathsShare } from "./money.js";
@@ -549,7 +549,7 @@ type PressWait = Readonly<{ stop: () => void; again: () => void }>;
  * page's own limit on the answer (`wait`, running when this is called) stands still meanwhile and starts again with that second send. What
  * the page asks by itself (a page that only listens, a late merge) never comes here: only a press asks for a sign-in.
  */
-function sentByPress<T>(call: () => Promise<T>, wait: PressWait): Promise<T> {
+export function sentByPress<T>(call: () => Promise<T>, wait: PressWait, purpose?: SignInPurpose): Promise<T> {
   let sent = false;
   return throughSignIn(async () => {
     if (sent) wait.again();
@@ -560,7 +560,7 @@ function sentByPress<T>(call: () => Promise<T>, wait: PressWait): Promise<T> {
       if (signInHasEnded(failure)) wait.stop();
       throw failure;
     }
-  });
+  }, purpose === undefined ? {} : { purpose });
 }
 
 /** One call's wait, cleared with the reading's timers. */

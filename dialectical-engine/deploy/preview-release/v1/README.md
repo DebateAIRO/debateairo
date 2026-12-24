@@ -5317,8 +5317,10 @@ The points, each to be done first but for the exceptions above:
   - choosing and linking paths: `v4.pick.*`;
   - the ticked list on a new question: `v4.start.ticked.*`, `v4.start.narrowed.*`, `v4.start.ways.noRoom`;
   - several cards of a public debate, dug with one press: `v4.cards.*`;
+  - the cards of a dig on a person's own map: `v4.digPaths.full`, `v4.suggest.onePath`, `v4.suggest.oneGroup`, `v4.suggest.eachCard`, `v4.suggest.cardsFull`, `v4.digFailed.tooManyCards`;
   - a dig on one card of a public debate, or on up to four that are linked: `v4.nest.publicQuestionNotYet`;
   - a private copy of a public debate: `v4.privateCopy.*`, `v4.home.onlyCopyDigs`;
+  - a path that a dig on several linked cards added to a public debate: `v4.public.addedPath.linked`, `v4.public.addedPathGone.linked`;
   - why a public debate cannot be dug: `v4.public.refusal.*`;
   - a public page that follows its debate: `v4.page.changed`, `v4.page.showNow`;
   - signing in again in the page: `v4.signInAgain.*`;
@@ -5337,6 +5339,7 @@ The points, each to be done first but for the exceptions above:
   - a debate or a dig that waits for the AIs to be free: `v4.wait.ais.*`, `v4.rewrite.digCard.waitingForAis`,
     `v4.askError.waitingLimit`;
   - an answer that no AI could check: `v4.answer.uncheckedByAny`, `public.answer.uncheckedByAny`;
+  - the version of a refused debate that can go public: `v4.cleaned.*`, `v4.listPublish.YOUR_ANSWER`;
   - what a dig on a public debate uses, and that in one case there may be no check: `v4.public.dig.terms`;
   - single lines: `v4.web.oneReader`, `v4.wordsKept`;
   - the privacy page (`apps/ui/legal/<language>/privacy-policy.md`), seven places: in section 2 the row on questions not started

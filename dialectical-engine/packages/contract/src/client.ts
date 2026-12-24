@@ -17,6 +17,8 @@ import { DigCheckVersionAcceptedSchema, DigCheckVersionRefusedSchema, DigCheckVe
   type DigCheckVersionRefused, type DigCheckVersionRequest, type OwnDigCheck } from "./web.js";
 // The list of the signed-in person's private copies of public debates, for "My questions".
 import { PrivateCopyListSchema, type PrivateCopyList } from "./web.js";
+// A dig on several linked cards is refused with the card that is not free.
+import { PublicCardPlaceSchema } from "./web.js";
 import { ModerationStatementsSchema, type ModerationStatements, InvestigationCloseRequestSchema, PublicDebateRefusedSchema, PublicReportAcceptedSchema, PublicFlagAnswerSchema, PublicFlagRequestSchema, type PublicFlagAnswer, type PublicFlagRequest, PublicReportRequestSchema, ResearchedAddRequestSchema, ResearchedAddedSchema, ResearchedRefusedSchema, type PublicDebateRefused, type PublicReportAccepted, type ResearchedAddRequest, type ResearchedAdded, type ResearchedRefused } from "./web.js";
 import {
   InvestigationReopenRequestSchema, InvestigationReopenedSchema, InvestigationReportAcceptedSchema, InvestigationReportsSchema,
@@ -136,6 +138,12 @@ import {
   type PublishWaitCancelled,
   PublishRequestStateSchema,
   type PublishRequestState,
+  CleanedVersionShownSchema,
+  type CleanedVersionShown,
+  CleanedVersionAnswerPressSchema,
+  type CleanedVersionAnswerPress,
+  CleanedVersionAnswerSaidSchema,
+  type CleanedVersionAnswerSaid,
   type PublishWaiting,
   PublicationContentRefusalSchema,
   RunVisibilitySchema,
@@ -247,6 +255,7 @@ async function contractErrorForResponse(response: Response): Promise<ContractHtt
   let waiting: ContractWaitingRefusal | null = null;
   let questionNotStarted: import("./question-check.js").QuestionNotStarted | null = null;
   let passkeyTrustedFrom: string | null = null;
+  let takenCard: string | null = null;
   try {
     const candidate: unknown = await response.json();
     if (response.status === 409) {
@@ -267,6 +276,8 @@ async function contractErrorForResponse(response: Response): Promise<ContractHtt
       }
       const newPasskey = response.status === 409 ? PasskeyNotYetTrustedSchema.safeParse(body) : null;
       if (newPasskey?.success === true) passkeyTrustedFrom = newPasskey.data.trusted_from;
+      const card = response.status === 409 ? PublicCardPlaceSchema.safeParse(body.card) : null;
+      if (card?.success === true) takenCard = card.data;
       const questionRefusal = response.status === 422 ? QuestionNotStartedSchema.safeParse(body) : null;
       if (questionRefusal?.success === true) {
         questionNotStarted = Object.freeze({ kind: questionRefusal.data.kind, screen: questionRefusal.data.screen,
@@ -284,7 +295,7 @@ async function contractErrorForResponse(response: Response): Promise<ContractHtt
     : serverCode ?? serverMessage ?? `Contract request failed with ${response.status}`;
   return new ContractHttpError(
     codeForStatus(response.status), response.status, detail, serverCode, statement, waiting,
-    retryAfterMs(response.headers.get("retry-after")), questionNotStarted, passkeyTrustedFrom
+    retryAfterMs(response.headers.get("retry-after")), questionNotStarted, passkeyTrustedFrom, takenCard
   );
 }
 
@@ -607,9 +618,12 @@ export interface ContractClient {
    * Published (201: the two visibility fields), or kept as a wait because a check could not run (202, migration 0237: it goes public by
    * itself when its checks pass; a second press while it waits answers the same).
    */
-  publishRun(runId: string, stepUpGrant: string): Promise<{ state: "PRIVATE" | "PUBLISHED"; public_ref: string | null } | PublishWaiting>;
+  publishRun(runId: string, stepUpGrant: string, cleanedVersion?: string | null): Promise<{ state: "PRIVATE" | "PUBLISHED"; public_ref: string | null } | PublishWaiting>;
   /** Where the owner's latest Make public stands (migration 0296). */
   readPublishRequest(runId: string): Promise<PublishRequestState>;
+  /** The version of the owner's debate that can go public (migration 0301), and their answer to it. The answer alone publishes nothing. */
+  readCleanedVersion(runId: string): Promise<CleanedVersionShown>;
+  answerCleanedVersion(runId: string, press: CleanedVersionAnswerPress): Promise<CleanedVersionAnswerSaid>;
   /** Stops a Make public the site has not finished: CANCELLED, or NOT_WAITING when none was open. */
   cancelPublishWait(runId: string): Promise<PublishWaitCancelled>;
   requestPublicationReview(runId: string, stepUpGrant: string): Promise<{ state: "UNDER_REVIEW" }>;
@@ -1111,15 +1125,19 @@ export function createContractClient(
         return refused.success ? refused.data : null;
       }
     ),
-    publishRun: (runId: string, stepUpGrant: string) => request(
+    publishRun: (runId: string, stepUpGrant: string, cleanedVersion?: string | null) => request(
       `/v1/runs/${encodeURIComponent(runId)}/publish`,
       PublishRunResponseSchema,
       { method: "POST", body: JSON.stringify({
           step_up_grant: stepUpGrant,
-          warning_acknowledged: true
+          warning_acknowledged: true,
+          ...(cleanedVersion === undefined ? {} : { cleaned_version: cleanedVersion })
         }) }
     ),
     readPublishRequest: (runId: string) => request(`/v1/runs/${encodeURIComponent(runId)}/publish-request`, PublishRequestStateSchema),
+    readCleanedVersion: (runId: string) => request(`/v1/runs/${encodeURIComponent(runId)}/cleaned-version`, CleanedVersionShownSchema),
+    answerCleanedVersion: (runId: string, press: CleanedVersionAnswerPress) => request(`/v1/runs/${encodeURIComponent(runId)}/cleaned-version/answer`,
+      CleanedVersionAnswerSaidSchema, { method: "POST", body: JSON.stringify(CleanedVersionAnswerPressSchema.parse(press)) }),
     cancelPublishWait: (runId: string) => request(
       `/v1/runs/${encodeURIComponent(runId)}/publish-wait/cancel`,
       PublishWaitCancelledSchema,

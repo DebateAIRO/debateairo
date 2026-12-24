@@ -412,6 +412,16 @@ describe("0293: what open pages show of it", () => {
     expect(await publicMark(debate)).toEqual(page);
     await cancelled(bo, run);
     expect([await listMark(bo), await ownMark(bo, run)]).toEqual(after);
+    // One dig of several linked cards holds each of them, and gives each back.
+    const linked = await pressed(OLD, bo, { public_parent: { public_ref: debate.ref, places: ["path:added:w", "path:added:o:0"], mode: "quick", picks: [pick] } } as never);
+    const taken = (who: StoryEncryptedOwner) => inside(who, async () => Object.fromEntries((await new PostgresPublicTreeRepository(pools.runtime).readCards(debate.ref))!.taken));
+    await inside(bo, async () => {
+      expect((await new PostgresPublicTreeRepository(pools.runtime).joinCards({ ownerRef: bo.ownerRef, publicationRef: debate.ref, parentRunId: debate.root,
+        childRunId: linked, positionRefs: ["added:w", "added:o:0"] })).outcome).toBe("JOINED");
+    });
+    expect(await taken(cy)).toEqual({ "added:w": "DIGGING", "added:o:0": "DIGGING" });
+    expect(await cancelled(bo, linked)).toEqual({ outcome: "CANCELLED", questionKept: false });
+    expect(await taken(cy)).toEqual({});
     // Somebody else digs the same card.
     await publicDig(OLD, cy, debate, "added:w");
     expect(await card(ana)).toBe("DIGGING");

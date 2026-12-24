@@ -506,3 +506,10 @@ tests/integration/waiting-alarms-handover.test.ts
 # The alarm and the team's emails as one: ten minutes, one hour and the all clear once each from two processes, one that is refused, one that
 # cannot be listed, and the site's own holds under their own words. No AI is asked anything and no mail program starts. Under a minute.
 tests/integration/work-alarm-mail.test.ts
+# A cleaned version of a debate, kept until its owner answers (0301): prepared across a restart with nothing bought twice; the person's yes,
+# no and own words; a debate that moved past it, noticed at each step and at the publish; who may read and call what; nothing in the clear;
+# its place in the export and in both deletions; the page's mark; the tidying; and the step applied twice.
+tests/integration/cleaned-versions-0301.test.ts
+# A cleaned version from the refusal to the public page: only the copy its owner said yes to goes public, on the press that names it, with
+# its mark in the same transaction; the taken-out name is in no sealed piece, no page and no packet of the last check.
+tests/integration/cleaned-version-publish.test.ts

@@ -37,10 +37,11 @@ export const CLEAN_CALLS = Object.freeze({ most: 8, proposing: 3, checking: 4, r
 /** The most of the texts that may go that may be taken out whole, before the page is no longer that debate. */
 const TAKEN_OUT_SHARE_MAX = 1 / 3;
 /**
- * Whether a version is proposed when the publication check said some of the text may be illegal. While false no AI is asked, and the outcome
- * is FOR_THE_TEAM. This is the only place that decides it.
+ * Whether a version is proposed when the publication check said some of the text may be illegal, as for any other refused text: it still has to
+ * pass the check of its own, and the person still decides. When false no AI is asked, and the outcome is FOR_THE_TEAM. This is the only place
+ * that decides it.
  */
-const PROPOSE_WHEN_POSSIBLY_ILLEGAL: boolean = false;
+const PROPOSE_WHEN_POSSIBLY_ILLEGAL: boolean = true;
 
 /** What the publication check refused: a kind of text, and what for. */
 export type CleanRefusal = Readonly<{ kind: CleanKind; refusedFor: readonly RefusedFor[] }>;
@@ -77,7 +78,7 @@ export type CleanedVersion = Readonly<{
    * NOTHING_TO_CHANGE: nothing was refused, or two AIs found nothing that breaks a rule. There is no version to offer. It NEVER means that the
    * debate may be published: the publication check refused it, and that refusal stands.
    * CANNOT: nothing useful would be left, or the page is too long for this work.
-   * FOR_THE_TEAM: the text may be illegal; no AI was asked and nothing is proposed.
+   * FOR_THE_TEAM: the text may be illegal; no AI was asked and nothing is proposed. Not while a version is proposed for such text too.
    */
   outcome: "READY" | "INCOMPLETE" | "NOTHING_TO_CHANGE" | "CANNOT" | "FOR_THE_TEAM";
   places: readonly CleanPlace[];

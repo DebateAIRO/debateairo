@@ -11,6 +11,7 @@ import { formatDate, t, tPlural, type MessageCatalog } from "@/lib/i18n/translat
 import { aisWaitKey } from "@/lib/v4/aisWait";
 import { addedLines, ownWords } from "@/lib/v4/askText";
 import type { DigProgress } from "@/lib/v4/digProgress";
+import { digPathsMax } from "@/lib/v4/digPathPlan";
 import { digAgainTarget } from "@/lib/v4/digRetry";
 import { isFinishedRewrite } from "@/lib/v4/mapModel";
 import { digWords, type V4DigQuota } from "@/lib/v4/digQuota";
@@ -53,6 +54,7 @@ import { V4TypedTextNote } from "@/components/v4/V4TypedTextNote";
 import type { DigBriefWide } from "@/lib/v4/digBriefWide";
 import type { DigTypedWords } from "@/lib/v4/digUndo";
 import type { ReadPageAgain } from "@/lib/v4/pageRedraw";
+import type { DigCards } from "@/lib/v4/useDigCards";
 import { openPointPathOf, type DigBriefRequest } from "@debateai/contract";
 import {
   branchIsTheirs,
@@ -75,6 +77,7 @@ import {
   type Title
 } from "./V4MapTree";
 import { V4FullAnswerFold } from "./V4AnswerCard";
+import { cardsOfPlace, V4DigCards } from "./V4DigCards";
 import { V4DigFailed, type V4FailedDigs } from "./V4DigFailed";
 import {
   DigButtonWords, digsApart, digShareLine, labelParts, pickName, pickReasonPlaces, refusalLine, V4DigCompose, V4MoneyLines, V4MorePickRows, V4PickReason,
@@ -204,8 +207,15 @@ type PanelProps = Readonly<{
    * with this quiet reason ("Digging opens again when your report is written."). Absent or null: as before.
    */
   digRest?: string | null;
-  /** A press on this target that starts several digs, a dig for each card (null: one dig), and why they do not fit now (`full`; null: they do). */
-  severalDigs?: (target: DigTarget) => Readonly<{ full: string | null }> | null;
+  /**
+   * A press on this target that starts several digs, a dig for each card (null: one dig), and why they do not fit now (`full`; null: they do).
+   * `links`: those cards may be linked, in their list; else it is said that they cannot be.
+   */
+  severalDigs?: (target: DigTarget) => Readonly<{ full: string | null; links?: true }> | null;
+  /** Why a dig of the ticked cards cannot start as they are (more paths than one dig looks into); null: it can. */
+  digHeld?: (target: DigTarget) => string | null;
+  /** What a dig costs beside its share, said before the press (an AI writes a joined path first); null: nothing. */
+  digNote?: (target: DigTarget) => string | null;
   /**
    * The line for a dig of this place still in its Undo window ("Your dig starts in a few seconds. You can
    * still undo it. [Undo]"), or null when none waits there. While it shows, this place's dig button does nothing more.
@@ -519,9 +529,11 @@ function WhereToDig(props: Readonly<{
    * wait on a path, as every path offers them. Absent or false: the line alone (a path offers both in "Choose what to dig").
    */
   picksGo?: boolean;
+  /** The place's cards as the ticked list, first; `open` is then what no tick can take. */
+  list?: ReactNode;
 }>) {
-  const { panel, emptyKey } = props;
-  if (props.open.length === 0 && props.digs.length === 0 && emptyKey === null) return null;
+  const { panel, emptyKey, list } = props;
+  if (props.open.length === 0 && props.digs.length === 0 && emptyKey === null && list === undefined) return null;
   const choice = panel.choice;
   // Only picks waiting on a path: picks on "Your question" itself have nowhere else to go.
   const place = props.picksGo === true && choice !== undefined && choice.draft.group !== null ? choice.picksPlace ?? null : null;
@@ -556,12 +568,14 @@ function WhereToDig(props: Readonly<{
       </li>
     )
   ]);
-  // On the person's own public debate, where two or more cards of the main question can be ticked: what a tick means.
-  const apart = choice?.cardsApart === true && choice.canDig && props.more !== undefined
+  // Where two or more cards of the main question can be ticked: what a tick means. The ticked list says it itself.
+  const several = choice?.canDig === true && props.more !== undefined
     && props.open.filter((question) => question.pathId === null && question.stillOpen === undefined).length + (hasMore ? props.more.length : 0) > 1;
   return (
     <Section title={t(panel.catalog, "v4.panel.whereToDig")}>
-      {apart ? <p className="sm t2 m4PanelHint" data-several-each="">{t(panel.catalog, "v4.cards.each")}</p> : null}
+      {several && choice.cardsApart === true ? <p className="sm t2 m4PanelHint" data-several-each="">{t(panel.catalog, "v4.cards.each")}</p> : null}
+      {several && choice.cardsApart !== true && list === undefined && choice.refusalFor(null) !== "OTHER_PATH" ? <p className="sm t2 m4PanelHint" data-each-card="">{t(panel.catalog, "v4.suggest.eachCard")}</p> : null}
+      {list}
       {props.open.length === 0 && !hasMore
         ? (emptyKey === null ? null : <p className="t2">{t(panel.catalog, emptyKey)}</p>)
         : (
@@ -725,7 +739,7 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
   const waiting = waitLine !== null;
   // A press that starts several digs which do not fit beside the ones running: the button rests as it does for the report, and says why.
   const several = panel.severalDigs?.(props.target) ?? null;
-  const rest = panel.digRest ?? several?.full ?? null;
+  const rest = panel.digRest ?? several?.full ?? panel.digHeld?.(props.target) ?? null;
   const resting = rest !== null;
   // dig-f11: the line beside the greyed button says the same as the reset line, so that one is not said twice here.
   const money = waiting ? (panel.money ?? []).filter((line) => !/^v4\.money\.startsWait\./u.test(line.key)) : panel.money ?? [];
@@ -802,7 +816,8 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
           catalog={panel.catalog} disabled={panel.choice.onUseQuestionRewrite === undefined}
           onUse={(text) => panel.choice?.onUseQuestionRewrite?.(text)} />
       )}
-      {several === null || starting !== null ? null : <p className="sm t2 m4PanelHint" data-several-no-link="">{t(panel.catalog, "v4.cards.noLink")}</p>}
+      {several === null || several.links === true || starting !== null ? null : <p className="sm t2 m4PanelHint" data-several-no-link="">{t(panel.catalog, "v4.cards.noLink")}</p>}
+      {starting !== null || waiting || resting ? null : ((note) => (note === null ? null : <p className="sm t2 m4PanelHint" data-dig-note="">{note}</p>))(panel.digNote?.(props.target) ?? null)}
       {/* The author's map of their public debate: the same box as the public page's Dig press, for a person it is offered to. Ticked, the
           dig goes on their private copy, and the block says so. Where the button starts several digs, it keeps every one of them private. */}
       {panel.keepPrivate !== undefined && starting === null ? (
@@ -964,6 +979,20 @@ function TrustSection(props: Readonly<{
   );
 }
 
+/** The place's cards as the ticked list. */
+function cardList(cards: DigCards, path: V4Path | null, panel: PanelProps): ReactNode {
+  return panel.choice === undefined ? undefined : (
+    <V4DigCards key={path?.id ?? ""} cards={cards} path={path} choice={panel.choice} catalog={panel.catalog} locale={panel.locale}
+      onOpen={(question) => panel.onSelect(`open:${question.id}`, true)} />
+  );
+}
+
+/** Of these open questions, the ones the ticked list does not hold: dug through their path, or a path's own. */
+function notCards(open: readonly V4OpenQuestion[], cards: DigCards): readonly V4OpenQuestion[] {
+  const held = new Set(cards.cards.flatMap((pick) => pick.kind === "OPEN" ? [pick.question.id] : []));
+  return open.filter((question) => !held.has(question.id));
+}
+
 function RootBody(props: Readonly<{ panel: PanelProps }>) {
   const { panel } = props;
   const { map, catalog } = panel;
@@ -974,7 +1003,8 @@ function RootBody(props: Readonly<{ panel: PanelProps }>) {
   const more = panel.choice?.mainQuestionPicks ?? [];
   // map-f14 / dig-f4: the tray shows only from two picks, so a pick made here is dug by this panel's own pinned button
   // ("Dig into this", question 1 B), offered only when the panel lists every pick (Task 62: its "+ N more" picks too).
-  const picksTarget = panel.choice?.canDig === true ? mainQuestionTarget(open, more, panel.choice.draft, map.paths) : null;
+  const cards = cardsOfPlace(panel.choice, null);
+  const picksTarget = panel.choice?.canDig === true ? mainQuestionTarget(open, more, panel.choice.draft, map.paths, (key) => cards !== null && cards.takenAs(key) !== null) : null;
   const digId = useId();
   // DATA-2: with no short answer yet, the whole composed answer is shown, so there is always an answer to read.
   const fallback = (map.fallbackText ?? "").split(/\n\s*\n/).map((paragraph) => paragraph.trim()).filter((paragraph) => paragraph.length > 0);
@@ -1075,7 +1105,8 @@ function RootBody(props: Readonly<{ panel: PanelProps }>) {
         )
         : null}
       {raised}
-      <WhereToDig open={open} digs={digsUnder(map, panel.digs, null)} emptyKey="v4.panel.noOpenRoot" panel={panel} more={more} picksGo />
+      {cards === null ? <WhereToDig open={open} digs={digsUnder(map, panel.digs, null)} emptyKey="v4.panel.noOpenRoot" panel={panel} more={more} picksGo />
+        : <WhereToDig open={notCards(open, cards)} digs={digsUnder(map, panel.digs, null)} emptyKey={null} panel={panel} picksGo list={cardList(cards, null, panel)} />}
       {picksTarget !== null ? <DigBlock target={picksTarget} panel={panel} id={digId} /> : null}
     </>
   );
@@ -1207,6 +1238,7 @@ function PathBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolve
   const more = line.length > 0 && cardLabel(line) !== line;
   const addResearched = panel.onAddResearched;
   const digId = useId();
+  const cards = cardsOfPlace(panel.choice, path.id);
   // The suggestions "Choose what to dig" lists (none at the deepest level, where it is not shown).
   const suggestions = panel.choice?.canDig === true ? path.suggestions ?? [] : [];
   // dig-f33: "Nothing is open here. You can still dig deeper…" only when no suggestion follows it; at the deepest level
@@ -1276,13 +1308,14 @@ function PathBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolve
       {run ? null : <V4CallsFold counts={pathCallCounts(calls, path.id)} scope="path" catalog={panel.catalog} look="panel" />}
       {run ? null : (
         <WhereToDig
-          open={undugOpen(path.open, panel.digs)}
+          open={cards === null ? undugOpen(path.open, panel.digs) : notCards(undugOpen(path.open, panel.digs), cards)}
           digs={digsUnder(panel.map, panel.digs, path.id)}
-          emptyKey={emptyKey}
+          emptyKey={cards === null ? emptyKey : null}
           panel={panel}
         />
       )}
-      {!run && panel.choice !== undefined ? <V4DigCompose path={path} choice={panel.choice} catalog={panel.catalog} locale={panel.locale} /> : null}
+      {!run && panel.choice !== undefined ? <V4DigCompose path={path} choice={panel.choice} catalog={panel.catalog} locale={panel.locale}
+        {...(cards === null ? {} : { list: cardList(cards, path, panel) })} /> : null}
       {run ? null : (
         <DigBlock
           target={pathTarget(path, panel)}
@@ -1525,7 +1558,7 @@ function DigAgain(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolve
       </button>
     );
   }
-  const target = digAgainTarget(dig, panel.digs, panel.map, panel.choice.cardsApart === true);
+  const target = digAgainTarget(dig, panel.digs, panel.map, panel.choice.cardsApart === true, digPathsMax(panel.choice.planTier === "free"));
   return target === null ? null : <DigBlock target={target} panel={panel} again />;
 }
 
