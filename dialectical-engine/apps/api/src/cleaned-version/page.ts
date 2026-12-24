@@ -31,8 +31,14 @@ function parentOf(value: unknown, pointer: string): Readonly<{ parent: Json; key
   return { parent: at, key };
 }
 
-/** The lists whose items go away whole when a text of theirs is taken out; every other text taken out leaves the sentence in its place. */
-const ITEMS_THAT_GO = /^\/(?:answer\/residual_objections|map_view\/also_raised|branches\/also_raised|branches\/paths\/\d+\/outcome\/what_changed)\/\d+$/u;
+/**
+ * An objection taken out leaves an empty text. It is a card under the main question named by its number ("o:<n>"), and the author's own map,
+ * read from their own answer, counts the same list: were it removed, every later card would name another one there than here. Nothing shows an
+ * empty one, and the server finds no card at its number.
+ */
+const NUMBERED_CARD = /^\/answer\/residual_objections\/\d+$/u;
+/** The lists whose items go away whole when a text of theirs is taken out: nothing names their items by number. Every other text taken out leaves the sentence in its place. */
+const ITEMS_THAT_GO = /^\/(?:map_view\/also_raised|branches\/also_raised|branches\/paths\/\d+\/outcome\/what_changed)\/\d+$/u;
 const A_CLAIM = /^\/answer\/nodes\/(\d+)\/claim$/u;
 
 /** Every text of a copy that is not the author's pen name: what is searched for a detail that was left. */
@@ -66,7 +72,7 @@ export function cleanedCopyOf(debate: PublicDebate, version: CleanedVersion): Pu
   try {
     const copy = structuredClone(correctedPiece(debate, version.places.flatMap((place) =>
       place.action === "REWRITTEN" ? [{ pointer: place.pointer, text: place.after }]
-        : place.action === "TAKEN_OUT" ? [{ pointer: place.pointer, text: takenOutText(language) }] : []))) as PublicDebate;
+        : place.action === "TAKEN_OUT" ? [{ pointer: place.pointer, text: NUMBERED_CARD.test(place.pointer) ? "" : takenOutText(language) }] : []))) as PublicDebate;
     const gone = [...version.places.filter((place) => place.action === "TAKEN_OUT" && ITEMS_THAT_GO.test(place.pointer)).map((place) => place.pointer),
       ...version.droppedSources.map((source) => source.pointer)];
     // The last of a list first, so each pointer still names its own item.
