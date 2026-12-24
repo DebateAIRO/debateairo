@@ -405,6 +405,18 @@ const pageCounts = async ({ publicationRef, digRunId }: Readonly<{ publicationRe
   const publication = await application().readPublicationRun(publicationRef);
   return publication === null ? null : readPageCounts(api, { publicationRef, rootRunId: publication.runId, publishedAt: publication.publishedAt, digRunId });
 };
+/** The API's pool on which the receipt that says how many companies ran a dig cannot be read; everything else can. */
+function receiptUnread(): typeof api {
+  const unread = new Proxy(api, { get: (pool, name) => {
+    const value = Reflect.get(pool, name, pool) as unknown;
+    if (name === "query") return (text: unknown, ...rest: unknown[]) => String(text).startsWith("SELECT envelope_basis AS basis FROM core.run")
+      ? Promise.reject(new Error("connection reset")) : (value as (...all: unknown[]) => unknown).call(pool, text, ...rest);
+    return typeof value === "function" ? (value as () => unknown).bind(pool) : value;
+  } });
+  // The key a text is opened with is kept by the pool's own object.
+  configureContentEncryption(unread, contentCipherFor(api)!);
+  return unread;
+}
 async function pageSweep(check: PublicationContentCheck = allowEverything, extra: Partial<Parameters<typeof sweepPublicPage>[0]> = {}) {
   return sweepPublicPage({ pool: api, page: new PostgresPublicPageRepository(api), contributions: new PostgresPublicDebateRunnerRepository(api), tree: new PostgresPublicTreeRepository(api), contentCheck: check, reportContentCheck: check,
     pageCounts, endGames: sweepEndGames(), ...extra, withPublicationKey: (ref, use) => application().withPublicationKey(ref, use) });
@@ -6453,13 +6465,7 @@ async function delegate(): Promise<Actor> {
   it("a text the check let through is not checked again while a later read or write keeps failing; companies that cannot be read past the give-up leave it off the page, once", async () => {
     let checks = 0;
     const counting: PublicationContentCheck = { check: async () => { checks += 1; return { outcome: "ALLOW" }; } };
-    /** The receipt that says how many companies ran the dig cannot be read; everything else can. */
-    const unread = new Proxy(api, { get: (pool, name) => {
-      const value = Reflect.get(pool, name, pool) as unknown;
-      if (name === "query") return (text: unknown, ...rest: unknown[]) => String(text).startsWith("SELECT envelope_basis AS basis FROM core.run")
-        ? Promise.reject(new Error("connection reset")) : (value as (...all: unknown[]) => unknown).call(pool, text, ...rest);
-      return typeof value === "function" ? (value as () => unknown).bind(pool) : value;
-    } });
+    const unread = receiptUnread();
     const ordinary = await endGamePage({ first: null, inForce: null });
     const waits = await newerVersion(ordinary, null);
     const memory = publicPageSweepMemory();

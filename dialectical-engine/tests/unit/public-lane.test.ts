@@ -104,13 +104,17 @@ describe("the public page's words", () => {
   it("the briefed sentences, word for word", () => {
     for (const [key, words] of Object.entries(OWNER_WORDS)) expect(CATALOG[key], key).toBe(words);
   });
-  // Owner, 24 December 2026: "Approve both pairs". The other languages show the approved English until it is translated.
-  it("the dig box's check line is the approved one in every language", () => {
+  it("the dig box's check line is the approved one in English and Romanian, and every other language has its own", () => {
     const locales = readdirSync(messages, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
     expect(locales).toHaveLength(35);
     const romanian = "Aprofundarea consumă din propria dumneavoastră cotă. Un model de IA o verifică înainte ca ea să poată modifica această pagină publică. Într-un singur caz se poate să nu existe verificare: atunci când nu ați scris nimic de la dumneavoastră și aprofundarea nu a citit nicio pagină web.";
     for (const locale of locales) {
-      expect(read(locale, "v4")["v4.public.dig.terms"], locale).toBe(locale === "ro" ? romanian : OWNER_WORDS["v4.public.dig.terms"]);
+      const line = read(locale, "v4")["v4.public.dig.terms"];
+      if (locale === "en" || locale === "ro") expect(line, locale).toBe(locale === "ro" ? romanian : OWNER_WORDS["v4.public.dig.terms"]);
+      else {
+        expect(line?.trim(), locale).toBeTruthy();
+        expect(line, locale).not.toBe(OWNER_WORDS["v4.public.dig.terms"]);
+      }
     }
   });
   it.each(["en", "ro"])("no refusal and no line of the lane says a number, a price or an engine word (%s)", (locale) => {

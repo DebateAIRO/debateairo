@@ -12,7 +12,7 @@ import {
 } from "@debateai/story";
 import { buildApi, type AskApplication } from "@debateai/api";
 import { z } from "zod";
-import { AnswerSchema, DigBriefCandidatePathSchema, DigBriefResponseSchema, DigBriefSchema, type Answer, type StoryBody } from "@debateai/contract";
+import { AnswerSchema, DigBriefCandidatePathSchema, DigBriefResponseSchema, DigBriefSchema, type Answer, type PublicDebate, type StoryBody } from "@debateai/contract";
 import type { AskClarifyChargeEntry, LanguageCheckSpendEntry } from "@debateai/budget";
 import {
   DIG_BRIEF_CONTRACT_ID, DIG_BRIEF_PER_CANDIDATE_SENTENCE, DIG_BRIEF_PROMPT_CONTRACT, DIG_BRIEF_V1_PROMPT_CONTRACT, PUBLIC_DIG_CHECK_SEALED_CONTRACTS, framedDigBrief, type DigBriefMaterial
@@ -34,6 +34,8 @@ import { PATH_OUTCOME_RESULT_SEALED_CONTRACTS } from "@debateai/story";
 import { signBriefCandidatePaths } from "../../apps/api/src/start-paths-at-ask.js";
 import { briefLineHash, digBriefLineHashes, digBriefSlotsOf, newStartStepKey, startTryRefOfId, type StartStepKey } from "../../apps/api/src/start-step/signing.js";
 import { digBriefLinesOf } from "../../apps/api/src/question-check/typed-texts.js";
+import { cleanedCopyOf } from "../../apps/api/src/cleaned-version/page.js";
+import { buildV4Map } from "../../apps/ui/lib/v4/mapModel.js";
 import { buildFairShapedAnswer } from "../support/v2uiFixtures.js";
 import { branchFixture, branchesFixture, outcomeFixture } from "../support/branchesFixture.js";
 import { READS_REF, READS_UPDATE_REF, publicReadsDebate } from "../support/publicPageReadsFixture.js";
@@ -630,7 +632,7 @@ describe("POST /v1/asks/dig-brief", () => {
   const headers = testSessionHeaders(IDENTITY, true);
   const PARENT = "33333333-3333-4333-8333-333333333333";
   /** `tree`: the public page the named debate is on (absent: it is private). `unreadPage`: the page is read for the admission, then not again. */
-  function apiOver(options: Readonly<{ tree?: Readonly<{ publication_ref: string; dig_update_id: string | null }>; unreadPage?: "GONE" | "FAILS"; answer?: Answer | null; consent?: "given" | "required"; pool?: () => Promise<Readonly<{ empty: boolean; funding: null }>>;
+  function apiOver(options: Readonly<{ tree?: Readonly<{ publication_ref: string; dig_update_id: string | null }>; unreadPage?: "GONE" | "FAILS"; page?: PublicDebate; answer?: Answer | null; consent?: "given" | "required"; pool?: () => Promise<Readonly<{ empty: boolean; funding: null }>>;
     cardState?: "FREE" | "DIGGING" | "DUG"; startStepKey?: StartStepKey; publicRun?: string; brief?: Omit<typeof BRIEF, "note_per_candidate">; read?: DigBriefPort["read"] }> = {}) {
     const seen: DigBriefMaterial[] = [];
     let ownReads = 0;
@@ -643,7 +645,7 @@ describe("POST /v1/asks/dig-brief", () => {
       readRun: async () => { throw new Error("no run read here"); }
     } as unknown as AskApplication;
     const sessions = { ...testSessionApplication([IDENTITY]), readSensitiveDataConsent: async () => options.consent ?? "given" };
-    const debate = publicReadsDebate();
+    const debate = options.page ?? publicReadsDebate();
     const api = buildApi({ application, sessions, allowedOrigin: TEST_APP_ORIGIN,
       digBrief: { read: options.read ?? (async (_ownerRef: string, material: DigBriefMaterial, _funding: unknown, { tryRef }: Readonly<{ tryRef: string | null }>) => { seen.push(material); tries.push(tryRef); return { source: "AI" as const, brief: options.brief ?? BRIEF }; }) },
       publicTree: {
@@ -808,6 +810,28 @@ describe("POST /v1/asks/dig-brief", () => {
       expect(briefSourceOfOwnersPublicDig(publicReadsDebate(), null, null, now)).toEqual(page);
       // A dig the page does not show has no material, whatever else is known.
       expect(briefSourceOfOwnersPublicDig(publicReadsDebate(), "f5000000-0000-4000-8000-00000000000f", null, now)).toBeNull();
+    });
+    it("a cleaned version took out the second of three objections: the third on the owner's own map is prepared as the third, and the one that went has no preparation", async () => {
+      const objections = ["Fares pay for repairs.", "The driver on line 4 is a thief.", "Buses fill up at rush hour."] as const;
+      const published = publicReadsDebate();
+      const page = cleanedCopyOf({ ...published, answer: { ...published.answer, residual_objections: [...objections] } } as PublicDebate, { outcome: "READY", droppedSources: [], details: [], calls: 1,
+        places: [{ ref: "1", pointer: "/answer/residual_objections/1", kind: "ARGUMENTS", reason: "PRIVATE_PERSON", before: objections[1], action: "TAKEN_OUT" }] } as unknown as Parameters<typeof cleanedCopyOf>[1])!;
+      const answer = AnswerSchema.parse({ ...own(), residual_objections: [...objections] });
+      const cards = buildV4Map({ runId: PARENT, answer, story: null }).open.filter((card) => card.kind === "OBJECTION");
+      expect(cards.map((card) => card.text)).toEqual(objections);
+      const read = async (place: string) => {
+        const { api, seen } = apiOver({ tree: PAGE, page, answer });
+        const response = await post(api, { parent_run_id: PARENT, place });
+        await api.close();
+        return { status: response.statusCode, seen };
+      };
+      for (const at of [0, 2]) {
+        const { status, seen } = await read(cards[at]!.id);
+        expect(status, cards[at]!.id).toBe(200);
+        expect(seen.map((material) => material.point), cards[at]!.id).toEqual([{ kind: "OBJECTION", text: objections[at], under: null }]);
+        expect(packetOf(seen[0]!), cards[at]!.id).not.toContain(objections[1]);
+      }
+      expect((await read(cards[1]!.id)).seen).toEqual([]);
     });
     it.each(["GONE", "FAILS"] as const)("the public page cannot be read: no preparation, and the own answer is not read in its place (%s)", async (unreadPage) => {
       const { api, seen, ownReads } = apiOver({ tree: PAGE, unreadPage, answer: own() });
