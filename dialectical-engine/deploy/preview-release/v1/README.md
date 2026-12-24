@@ -2137,7 +2137,7 @@ a file the gates run. **On the upload that brings the OpenAI gate** ("The OpenAI
 line is not empty: it lists the two gate files under `packages/providers/ops` (the OpenAI profile, and the OpenAI gate
 in the gate program's table of gates), `deploy/preview-gate/v2/gate_watch.py` (the OpenAI gate's notices),
 `preview_key.py`, `openai_addresses.py`, the OpenAI gate's own unit files and drop-in, and the older gates' unit files
-(each now hides the OpenAI gate's folder and GO). So that upload has piece 1 (every installed gate takes the new gate
+(each now hides the OpenAI gate's folder and GO). So that upload has piece 1 (every gate that is on takes the new gate
 files) and README-openai.md's install step 3a (the older units again); GATES4 prints five `this release` lines once the
 OpenAI gate is installed. When both changes come in one upload, the OpenAI gate's decides: piece 1 runs.
 
@@ -3432,7 +3432,7 @@ In the order the upload meets them:
 | When | What | Its check |
 |---|---|---|
 | before SB2, on the Mac | NanoGPT's Luna address last in the practice's copy of `settings.env`, Amazon's taken out | LUNAROW |
-| after SB2 (in any case after SB1), before SB3, only when A2 listed a changed gate file | piece 1: every installed gate on this release's gate code (on the upload that brings the OpenAI gate, before SB2: "The OpenAI gate: the upload that brings it") | GATESBEFORE first, then GATES4 |
+| after SB2 (in any case after SB1), before SB3, only when A2 listed a changed gate file | piece 1: every gate that is on (GATESTAND says which, before anything is touched), on this release's gate code; a gate that is off is left as it is (on the upload that brings the OpenAI gate, before SB2: "The OpenAI gate: the upload that brings it") | GATESBEFORE first, then GATES4 |
 | SB4 | the gate files reviewed (`GRR`) and the changed operator files reviewed (`LIFE=yes`) | SB4 |
 | right after the env files (SB5; on the drained path, DR1) | piece 3: the new release's two files without the Amazon socket and address, with NanoGPT's | BEDROCK_ENV (then RETIRED_ENV, next section, and OPENAI_ENV on the upload that brings the OpenAI gate) |
 | right before the owner's yes (SB6; on the drained path, the yes before DR2) | everything the switch and the new services will ask of the gates, and no sealed version that seats Amazon's Luna | GATEREADY, then GATELIVE, then AMAZONROWS (then REMOVALSCHECK, next section) |
@@ -3543,13 +3543,28 @@ What to expect: three lines `<gate>: start checks ok; state active; in flight 0;
 then `GATESBEFORE_DONE`. Nothing has changed. A calls-in-flight count above 0 means a debate runs: wait for a quieter
 moment and run it again. Any other gate named on the last line: no piece 1 yet.
 
+**Before any step of piece 1: which gates are on.** Piece 1 is only for a gate that is on. Its last step, `activate`,
+opens a gate, so running the steps on a gate that was switched off would switch it on again.
+1. Run GATESTAND (`deploy/preview-gate/v3/README.md`, "A gate that opens itself again: installing this change"). It only
+   reads, and prints one line for each gate.
+2. Write its answer down, whole, before you touch any gate. A gate that is on says `state active`. A gate that was
+   switched off says `state halted (last halt: operator_stop)`; its service may still say `running`, so go by the state.
+   A gate that says `not installed` has nothing to redeploy. On any other answer (another halt reason, or a status that
+   could not be read) do not begin: read why ("Re-open after a halt") and ask the owner.
+3. The gates you wrote down as `state active` are "every gate that is on" below. Leave every other gate exactly as it is:
+   no `stop`, no files, no GO, no restart, no `activate`. Its older program does no harm: a gate that is not `active`
+   takes no calls.
+
+Go by what you wrote down, never by a later look: step 2 of the redeploy stops the gate, so a gate left halfway through
+its steps says `operator_stop` too, exactly like one that was switched off. If you lost the note, touch no gate and ask.
+
 **Piece 1, before SB3 (after SB2; on the upload that brings the OpenAI gate before SB2, before that gate's install and
 the practice: "The OpenAI gate: the upload that brings it"), only when A2 listed a changed gate file (its line "gate files changed (A10: piece 1 when any)":
-A10, "What a changed gate file is"; always on the upload that brings the OpenAI gate): every installed gate on this
-release's gate code.** It needs the owner's yes and a quiet hour: each gate's `status` shows `in_flight` 0. Open one root shell
+A10, "What a changed gate file is"; always on the upload that brings the OpenAI gate): every gate that is on, on this
+release's gate code.** A gate that is off is left exactly as it is (the paragraph above). It needs the owner's yes and a quiet hour: each gate's `status` shows `in_flight` 0. Open one root shell
 (`sudo -i`) and keep it for the whole piece. Paste each block into it in turn: a later block reads a value, such as
-`R`, that an earlier block set. (These blocks are not scripts of MAIN-SITE.md's form.) For the DeepInfra, Anthropic,
-Perplexity and NanoGPT gates, and the OpenAI gate once it is installed (not on the upload that brings it: it is
+`R`, that an earlier block set. (These blocks are not scripts of MAIN-SITE.md's form.) For every gate that is on, and no
+other (the table lists them all; on the upload that brings the OpenAI gate, not that one: it is
 installed there on this release's code already), one after the other: `deploy/preview-gate/v3/README.md`, "Redeploy (2026-10-12)", steps 1
 to 6, each with its own folder, GO, service and README:
 
@@ -3561,14 +3576,15 @@ to 6, each with its own folder, GO, service and README:
 | NanoGPT | `/opt/debateai-v3-preview/operator/nanogpt-budget-v1` | `/etc/debateai-v3-preview/provider-nanogpt-go-v1.json` | `/var/lib/debateai-v3-preview/provider-nanogpt-authority-v1` | `debateai-preview-nanogpt-budget.service` | `README-nanogpt.md` |
 | OpenAI | `/opt/debateai-v3-preview/operator/openai-budget-v1` | `/etc/debateai-v3-preview/provider-openai-go-v1.json` | `/var/lib/debateai-v3-preview/provider-openai-authority-v1` | `debateai-preview-openai-budget.service` | `README-openai.md` |
 
-After a closed window in the middle of a gate's redeploy, set `G`, `GO` and `P` again from this table before any
-command of that gate.
+After a closed window in the middle of a gate's redeploy, look at the gates you wrote down as on: only those may be
+finished. Set `G`, `GO` and `P` again from this table before any command of that gate.
 
-Step 3 installs the gate files and `gate_watch.py` with install step 1 of the gate's own README. Its `R` is this
+For every gate that is on: step 3 installs the gate files and `gate_watch.py` with install step 1 of the gate's own README. Its `R` is this
 upload's release folder: `. /root/preview-archive/rNN-names.sh; R=$CAPI/dialectical-engine` (in that order: the names
 file sets an `R` of its own), and its `R ok` line must print. Step 4 writes the GO again changing only its two hashes
-(`ONLY_HASHES_CHANGED`). Step 6's `activate`: its own output must show `"provider": "<this gate>"`, `"state":
-"active"` and `"window_open": true`; a line with `"status": "refused"` means stop, whatever `status` shows afterwards.
+(`ONLY_HASHES_CHANGED`). Step 6's `activate`, never for a gate that was off when you began: its own output must show
+`"provider": "<this gate>"`, `"state": "active"` and `"window_open": true`; a line with
+`"status": "refused"` means stop, whatever `status` shows afterwards.
 
 **On the upload that switches the step before Start on**, the Anthropic gate does steps 1 to 3 of that section, then
 `README-anthropic.md`'s "V4 start step (2026-11): four calls at once and this release's gate code": its step 2 in
@@ -3587,11 +3603,11 @@ README's paragraph right after its step 6 ("Restart the runner only after BOTH g
 a runner reads each gate only at its own start, and piece 1 changes nothing it read. The new release's runner reads
 every gate at its start (SB11; on the drained path, DR6).
 
-**On the upload that brings the gate that opens itself again** piece 1 runs for every gate that is `active` before it,
-because `preview_budget_authority.py` changed. A gate that is not `active` then (one that was switched off, for example) is
-left exactly as it is, without any of the six steps: step 6 would open it. GATESTAND shows both, before and after; it only
-reads. It is safe before the switch: the running release reads the new gate as before. GATESTAND, what the change does, and
-the way back are in `deploy/preview-gate/v3/README.md`, "A gate that opens itself again: installing this change".
+**On the upload that brings the gate that opens itself again** piece 1 runs because
+`preview_budget_authority.py` changed. It is safe before the switch: the running release reads the new gate as before. After the last gate run
+GATESTAND again: every gate you wrote down as on says `state active; new program installed; running since then`, and every
+other gate says the same state as before. What the change does, and the way back, are in
+`deploy/preview-gate/v3/README.md`, "A gate that opens itself again: installing this change".
 
 Then GATES4, run as a script (`set -euo pipefail` first, as MAIN-SITE.md says under "How to run a server step"). It
 only reads, so it may run on every upload, piece 1 or not:
@@ -3625,7 +3641,8 @@ What to expect: five lines `<gate>: gate code this release; state active` (deepi
 openai), then `GATES4_DONE`. A gate with a switch of its own whose boot drop-in is not in place prints `<gate>: skipped by
 its own switch (its boot drop-in is not in place)` instead (below). `GATES4_NOT_DONE` names the gates that are not there yet: `NOT this release` means that gate's
 redeploy (piece 1) is not finished; a state other than `active` (or `unread`: the folder or the state folder is
-missing) means that gate's `activate` (piece 1, step 6). Go on to SB3 only after `GATES4_DONE`.
+missing) means that gate's `activate` (piece 1, step 6), but only for a gate you wrote down as on before piece 1; for any
+other, ask. Go on to SB3 only after `GATES4_DONE`.
 
 **A gate with a switch of its own** (the NanoGPT and OpenAI gates) may be left out while its boot drop-in
 (`/etc/systemd/system/debateai-preview.target.d/50-<gate>-gate.conf`) is not in place: after its "Switch it on" was
@@ -4214,8 +4231,8 @@ others. From the upload that brings the OpenAI gate, no new settings version sea
 gate: the upload that brings it").
 `MISSING (piece 1): the NanoGPT gate's service is not running` after a reboot is the one exception GATEREADY names.
 
-- **A later upload** whose A2 lists a changed gate file redeploys the NanoGPT gate too, with every other installed gate,
-  before the practice ("Every gate on this release's gate code", in the next section).
+- **A later upload** whose A2 lists a changed gate file redeploys the NanoGPT gate too when it is on, with every
+  other gate that is on, before the practice ("Every gate on this release's gate code", in the next section).
 
 **What NanoGPT receives, and the notice.** NanoGPT LLC (United States) receives the questions of debates that seat Luna
 through NanoGPT, and passes them to a company it does not name (README-nanogpt.md, "In plain words"). From the release
@@ -4247,7 +4264,7 @@ In the order the upload meets them:
 
 | When | What | Its check |
 |---|---|---|
-| after A7, before SB2 (a quiet hour, the owner's yes) | piece 1: every installed gate on this release's gate code ("Every gate on this release's gate code", in the -1017 section), then README-openai.md's install step 3a (the eight older units again, so that they hide the OpenAI gate's folder and GO) | each gate's `activate`; step 3a's lines |
+| after A7, before SB2 (a quiet hour, the owner's yes) | piece 1: every gate that is on, on this release's gate code; a gate that is off is left as it is ("Every gate on this release's gate code", in the -1017 section), then README-openai.md's install step 3a (the eight older units again, so that they hide the OpenAI gate's folder and GO) | each gate's `activate`; step 3a's lines |
 | right after that, before the OpenAI gate's watchers start | ALERTLIVE: this release's `alert.mjs` in the live tools folder, so that the OpenAI gate's e-mails go out before SB10's swap | ALERTLIVE |
 | right after that, before SB2 | the OpenAI gate, in README-openai.md's order ("Switch it on", steps 2 and 3): its install steps 1 to 3, 5, 6 and 7 (the folder, the addresses, the state folder, the GO, `init` and `activate`, the units, the boot drop-in and the watchers), then step 0 (the account), the owner's key (step 4) and, right after it, the probe twice (step 8) | the probe's fields; GATES4: five `this release` lines |
 | before SB2, on the server | LINEUPOPENAI: the active line-up with OpenAI's Luna in place of NanoGPT's, as `$ART/line-up.json` | LINEUPOPENAI |
@@ -4604,7 +4621,7 @@ In the order the upload meets them:
 
 | When | What | Its check |
 |---|---|---|
-| after A7, before SB2 | every installed gate on this release's gate code ("Every gate on this release's gate code", below) | each gate's `activate`, then GATES4 |
+| after A7, before SB2 | every gate that is on, on this release's gate code; a gate that is off is left as it is ("Every gate on this release's gate code", below) | each gate's `activate`, then GATES4 |
 | right after that, before SB2 | the newer build switched on at the DeepInfra gate: its probe, then DS1017_GO | the probe's fields; DS1017_GO; the gate's start check |
 | before SB2, on the server | LINEUP1017: the active line-up with the newer build in place of the older one, as `$ART/line-up.json` | LINEUP1017 |
 | before SB2, on the Mac | DS1017ROW: the newer build's address in the practice's `settings.env`; then the practice with `--line-up` | DS1017ROW; the practice's verdict |
@@ -4616,12 +4633,14 @@ In the order the upload meets them:
 
 None of it runs from SB3 to the switch except DS1017_ENV and UILIST, which change only the new release's own files.
 
-**Every gate on this release's gate code.** Each gate's GO binds the hashes of the two gate files
+**Every gate on this release's gate code.** This is for every gate that is on, and no other. First, before any step, do
+"Before any step of piece 1: which gates are on" (in the Amazon section): GATESTAND, its answer written down. A gate that is
+off is left exactly as it is, because step 6 would switch it on again. Each gate's GO binds the hashes of the two gate files
 (`packages/providers/ops/preview_budget_authority.py` and `preview_budget_helper.py`). When A2 lists a changed gate file
-(its line "gate and lifecycle files changed (A10)"), every installed gate takes the new files before the practice: the
+(its line "gate and lifecycle files changed (A10)"), every gate that is on takes the new files before the practice: the
 practice, the release check, a settings activation and the switch ask the gates with this release's code
 (`SETTINGS_GATE_HELPER_DIFFERS:<gate>` otherwise), and the newer build is a row of the new helper only. This is
-`deploy/preview-gate/v3/README.md`, "Redeploy (2026-10-12)", steps 1 to 6, once for each gate, at a quiet hour (each
+`deploy/preview-gate/v3/README.md`, "Redeploy (2026-10-12)", steps 1 to 6, once for every gate that is on, at a quiet hour (each
 gate's `status` shows `in_flight` 0), with the owner's yes. Read GATESBEFORE first (the three older gates), and the
 NanoGPT and OpenAI gates' `status` (the OpenAI gate's once it is installed).
 
@@ -4635,12 +4654,14 @@ NanoGPT and OpenAI gates' `status` (the OpenAI gate's once it is installed).
 
 Step 3's `R` is this upload's release folder (`. /root/preview-archive/rNN-names.sh; R=$CAPI/dialectical-engine`), and
 its `R ok` line must print. Step 4 changes only the GO's two hashes (`ONLY_HASHES_CHANGED`): the Anthropic gate keeps
-its calls at once, and no limit changes. Step 6's `activate` must show `"provider": "<this gate>"`, `"state":
-"active"` and `"window_open": true`. A NanoGPT gate with no key is redeployed the same way; its `activate` opens its
+its calls at once, and no limit changes. Step 6's `activate`, never for a gate that was off when you began, must show
+`"provider": "<this gate>"`, `"state": "active"` and `"window_open": true`. A NanoGPT gate that is on but has no key is
+redeployed the same way; its `activate` opens its
 window for another 31 days, and so is an OpenAI gate. Re-install the units (README-nanogpt.md, install step 3a;
 README-openai.md, install step 3a, which also re-installs the NanoGPT gate's two units) only when A2 also lists
 a changed unit file of an installed gate under `deploy/preview-gate/v3/systemd` (the removed Amazon gate's files are none). Then GATES4 ("The Amazon Bedrock gate: removed, and the
-steps every upload keeps") must print five lines `gate code this release; state active` and `GATES4_DONE`. From the first redeploy
+steps every upload keeps") must print `gate code this release; state active`
+for every gate that is on, `skipped by its own switch` for one that was switched off, and `GATES4_DONE`. From the first redeploy
 until the switch, the running release's own settings activations are refused (`SETTINGS_GATE_HELPER_DIFFERS`): nobody
 activates settings in that time. The running release keeps serving on the new code: the change only adds a row.
 
@@ -7078,7 +7099,7 @@ jq -r '["abuseLimits","admissionPolicy","billingPlans","costEnvelopePolicy","int
 
 Gate files: A10's check. A changed
 gate file follows spec §9's rule for gate rows: a change that only widens (adds a model, raises a bound) is deployed
-before the practice (SB2), on every installed gate at once ("Every gate on this release's gate code", in "A newer build
+before the practice (SB2), on every gate that is on, at once; a gate that is off is left as it is ("Every gate on this release's gate code", in "A newer build
 of a seated model: the upload that brings it"); one that narrows waits until the old release has retired.
 
 ### SB3b. SB3 once more (its plan, proposal and numbers record set aside)
