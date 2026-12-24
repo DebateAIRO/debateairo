@@ -5654,22 +5654,22 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     }
   });
 
-  it("chains a person's Delete 0294 after 0282 as an expand step in a schema of its own, which names no older function, trigger or table to change, keeps 0130's verifier, and documents it", async () => {
+  it("chains a person's Delete 0295 after 0282 as an expand step in a schema of its own, which names no older function, trigger or table to change, keeps 0130's verifier, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
-    const at = names.indexOf("0294_debate_deletion_request.sql");
-    expect(names.slice(at - 1, at + 1)).toEqual(["0282_right_now_counts.sql", "0294_debate_deletion_request.sql"]);
+    const at = names.indexOf("0295_debate_deletion_request.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0282_right_now_counts.sql", "0295_debate_deletion_request.sql"]);
     const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
-    expect(JSON.parse((await bytesOf("lineage/debate-deletion-request-forward0294.json")).toString("utf8"))).toEqual({
-      version: "debate-deletion-request-forward0294-v1",
+    expect(JSON.parse((await bytesOf("lineage/debate-deletion-request-forward0295.json")).toString("utf8"))).toEqual({
+      version: "debate-deletion-request-forward0295-v1",
       baseRecipeSha256: plan.recipeSha256,
       previous: { name: "0282_right_now_counts.sql", manifestSha256: sha256(await bytesOf("lineage/right-now-counts-forward0282.json")),
         verifierSha256: previous.verifierSha256 },
-      migration: { name: "0294_debate_deletion_request.sql", sha256: sha256(await bytesOf("0294_debate_deletion_request.sql")) },
+      migration: { name: "0295_debate_deletion_request.sql", sha256: sha256(await bytesOf("0295_debate_deletion_request.sql")) },
       verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
       amendsPostconditionsOf: []
     });
-    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/debate-deletion-request-forward0294.json")));
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/debate-deletion-request-forward0295.json")));
     expect(step.previousName).toBe(previous.name);
     expect(step.previousManifestSha256).toBe(previous.manifestSha256);
     expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
@@ -5684,20 +5684,20 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     expect(made.filter((name) => !name.startsWith("debate_deletion."))).toEqual([]);
     const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
     expect(statements).not.toMatch(/\bCREATE (?:TRIGGER|POLICY|VIEW)\b|\bbilling\.|\b(?:DROP|ALTER TABLE|ADD COLUMN)\b/u);
-    const loader = await readFile(new URL("migration-forward0294.ts", DB_SOURCE), "utf8");
+    const loader = await readFile(new URL("migration-forward0295.ts", DB_SOURCE), "utf8");
     expect(loader).toContain('const PREVIOUS = "0282_right_now_counts.sql";');
     const readme = (await bytesOf("lineage/README.md")).toString("utf8");
-    const section = readme.slice(readme.indexOf("## A person's Delete is a request the site keeps (0294)"));
-    expect(section.startsWith("## A person's Delete is a request the site keeps (0294)")).toBe(true);
-    for (const needle of ["0282", "right-now-counts-forward0282.json", "0294_debate_deletion_request.sql", "debate-deletion-request-forward0294.json",
-      "packages/db/src/migration-forward0294.ts", "MIGRATION_FORWARD0294_", "`STEPS`", "verify-effective-capabilities-130.sql",
-      "previous.manifestSha256", "renumber", "debateai_erasure_runtime", "tests/integration/debate-deletion-0294.test.ts", ...made
+    const section = readme.slice(readme.indexOf("## A person's Delete is a request the site keeps (0295)"));
+    expect(section.startsWith("## A person's Delete is a request the site keeps (0295)")).toBe(true);
+    for (const needle of ["0282", "right-now-counts-forward0282.json", "0295_debate_deletion_request.sql", "debate-deletion-request-forward0295.json",
+      "packages/db/src/migration-forward0295.ts", "MIGRATION_FORWARD0295_", "`STEPS`", "verify-effective-capabilities-130.sql",
+      "previous.manifestSha256", "renumber", "debateai_erasure_runtime", "tests/integration/debate-deletion-0295.test.ts", ...made
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
-    expect(flat).toMatch(/\(0294, below\) the one hundred and seventy-first[.,]/u);
-    if (names.at(-1) === "0294_debate_deletion_request.sql") {
-      expect(flat).toContain("(0294, below) the one hundred and seventy-first. A step is added");
-      for (const needle of ["(after 0294: 0294, `debate-deletion-request-forward0294.json`, and", "0131 to 0294 keep 0130's"]) expect(flat, needle).toContain(needle);
+    expect(flat).toMatch(/\(0295, below\) the one hundred and seventy-first[.,]/u);
+    if (names.at(-1) === "0295_debate_deletion_request.sql") {
+      expect(flat).toContain("(0295, below) the one hundred and seventy-first. A step is added");
+      for (const needle of ["(after 0295: 0295, `debate-deletion-request-forward0295.json`, and", "0131 to 0295 keep 0130's"]) expect(flat, needle).toContain(needle);
     }
   });
 

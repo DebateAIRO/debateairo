@@ -1,5 +1,5 @@
 // tests/unit/debate-deletion-http.test.ts
-// A person's Delete over HTTP (0294): what each press answers, how far it is, that the debate is found by no route from the press on and
+// A person's Delete over HTTP (0295): what each press answers, how far it is, that the debate is found by no route from the press on and
 // stands in no list, a kept question's Delete with its Undo, and the site's own pass over what is due.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildApi, type AskApplication } from "@debateai/api";

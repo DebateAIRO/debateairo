@@ -4771,7 +4771,7 @@
     },
     {
       "roleName": "debateai_runtime",
-      "source": "migrations/0294_debate_deletion_request.sql",
+      "source": "migrations/0295_debate_deletion_request.sql",
       "grants": [
         "USAGE ON SCHEMA debate_deletion",
         "EXECUTE ON FUNCTION debate_deletion.is_leaving(uuid)",
@@ -4780,7 +4780,7 @@
     },
     {
       "roleName": "debateai_billing_runtime",
-      "source": "migrations/0294_debate_deletion_request.sql",
+      "source": "migrations/0295_debate_deletion_request.sql",
       "grants": [
         "USAGE ON SCHEMA debate_deletion",
         "EXECUTE ON FUNCTION debate_deletion.read_own(uuid,uuid)",
@@ -4792,7 +4792,7 @@
     },
     {
       "roleName": "debateai_erasure_runtime",
-      "source": "migrations/0294_debate_deletion_request.sql",
+      "source": "migrations/0295_debate_deletion_request.sql",
       "grants": [
         "USAGE ON SCHEMA debate_deletion",
         "EXECUTE ON FUNCTION debate_deletion.press(uuid,uuid,uuid,uuid,text,integer)",
@@ -4802,7 +4802,7 @@
     },
     {
       "roleName": "debateai_rls_all_accounts",
-      "source": "migrations/0294_debate_deletion_request.sql",
+      "source": "migrations/0295_debate_deletion_request.sql",
       "grants": [
         "USAGE ON SCHEMA debate_deletion",
         "EXECUTE ON FUNCTION debate_deletion.overdue(integer)",

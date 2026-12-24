@@ -2358,7 +2358,7 @@ export interface ApiOptions {
     readOneCompany?(runId: string): Promise<boolean>;
   }>;
   readonly accountErasure?: AccountErasureApplication;
-  /** A person's Delete, kept and finished by the site (0294, ./debate-deletion.ts). Absent: `accountErasure`'s Delete, all at once or not at all. */
+  /** A person's Delete, kept and finished by the site (0295, ./debate-deletion.ts). Absent: `accountErasure`'s Delete, all at once or not at all. */
   readonly debateDeletion?: DebateDeletionApplication;
   readonly dataExport?: DataExportApplication;
   /** Paid plans L4: re-acceptance of the Terms and the Privacy Policy; the routes answer 503 without it. */

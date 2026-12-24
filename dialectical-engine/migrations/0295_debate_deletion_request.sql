@@ -1,5 +1,5 @@
--- 0294 · A person's Delete is a request the site keeps and finishes by itself (migrations/lineage/README.md "A person's Delete is a
--- request the site keeps (0294)").
+-- 0295 · A person's Delete is a request the site keeps and finishes by itself (migrations/lineage/README.md "A person's Delete is a
+-- request the site keeps (0295)").
 --
 -- Plain words. Ana presses Delete on a debate that is still being worked on. Until now the site could only say "try again later": a debate
 -- cannot be erased while something reads or writes it. From this step the press is KEPT, in one transaction with her confirmation: the work
@@ -823,11 +823,11 @@ BEGIN
   END IF;
   FOREACH v_table IN ARRAY ARRAY['debate_deletion.request', 'debate_deletion.member', 'debate_deletion.question_request'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger AS t WHERE t.tgrelid = pg_catalog.to_regclass(v_table) AND t.tgname = 'reject_truncate' AND NOT t.tgisinternal) THEN
-      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='DEBATE_DELETION_0294_DRIFT';
+      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='DEBATE_DELETION_0295_DRIFT';
     END IF;
     FOREACH v_role IN ARRAY v_roles[2:] LOOP
       IF pg_catalog.has_table_privilege(v_role, v_table, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') THEN
-        RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='DEBATE_DELETION_0294_DRIFT';
+        RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='DEBATE_DELETION_0295_DRIFT';
       END IF;
     END LOOP;
   END LOOP;
@@ -844,18 +844,18 @@ BEGIN
       ('settle(uuid)', NULL), ('state_of(timestamptz,timestamptz,text)', NULL)) AS promised (name, caller) LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc AS p WHERE p.oid = pg_catalog.to_regprocedure('debate_deletion.' || v_item.name)
       AND p.proowner = v_owner AND p.prosecdef AND 'search_path=pg_catalog' = ANY(p.proconfig)) THEN
-      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='DEBATE_DELETION_0294_DRIFT';
+      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='DEBATE_DELETION_0295_DRIFT';
     END IF;
     FOREACH v_role IN ARRAY v_roles LOOP
       -- A login that inherits the named one (the request login is a member of the runtime's) may run what that one may.
       IF pg_catalog.has_function_privilege(v_role, 'debate_deletion.' || v_item.name, 'EXECUTE')
         <> (CASE WHEN v_role = 'public' OR v_item.caller IS NULL THEN false ELSE pg_catalog.pg_has_role(v_role, v_item.caller, 'USAGE') END) THEN
-        RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='DEBATE_DELETION_0294_DRIFT';
+        RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='DEBATE_DELETION_0295_DRIFT';
       END IF;
     END LOOP;
   END LOOP;
   IF (SELECT count(*) FROM pg_catalog.pg_proc AS p WHERE p.pronamespace = 'debate_deletion'::regnamespace) <> 23 THEN
-    RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='DEBATE_DELETION_0294_DRIFT';
+    RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='DEBATE_DELETION_0295_DRIFT';
   END IF;
 END
 $debate_deletion_contract$;

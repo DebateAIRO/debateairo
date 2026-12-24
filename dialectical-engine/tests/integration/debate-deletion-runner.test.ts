@@ -1,5 +1,5 @@
 // tests/integration/debate-deletion-runner.test.ts
-// Nothing is bought for a debate after its person pressed Delete (0294): the shipped gateway on real PostgreSQL in front of a local stand-in
+// Nothing is bought for a debate after its person pressed Delete (0295): the shipped gateway on real PostgreSQL in front of a local stand-in
 // that counts what is sent. What was already sent ends, is recorded and counted; no try after it and no further call or search starts.
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";

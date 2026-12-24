@@ -386,13 +386,13 @@ tests/integration/same-company-review-0275.test.ts
 # What an open page is told by (0276): which change moves an account's list, its open debate or neither, and never another account's;
 # somebody else's debate is the same nothing as one that never was; a sign-in read without using it; the step only adds four functions.
 tests/integration/live-marks-0276.test.ts
-# A person's Delete kept until the site has finished it (0294): pressed in every state a debate can be in, against Start, Continue and a
+# A person's Delete kept until the site has finished it (0295): pressed in every state a debate can be in, against Start, Continue and a
 # publish at the same moment, a server that stops half way, a run that is still held, a key that cannot be destroyed; a kept question's
 # Delete and its Undo; who may call what.
-tests/integration/debate-deletion-0294.test.ts
+tests/integration/debate-deletion-0295.test.ts
 # What a kept Delete must never do: leave a dig half deleted when its debate goes by another road, keep an account from closing, refuse a
 # press because somebody holds the debate, or take a run that is not the person's own private one.
-tests/integration/debate-deletion-protections-0294.test.ts
+tests/integration/debate-deletion-protections-0295.test.ts
 # The runner after a Delete: a call that was on its way ends and is counted, no try after it and no other call or web search is sent,
 # another debate of the same person goes on.
 tests/integration/debate-deletion-runner.test.ts

@@ -1801,7 +1801,7 @@ const synthesisCheckErasure = new SynthesisCheckErasureCoordinator(
 // 0269: the site's deletion of the private copies whose public debate stayed closed for good past their keep days, only while the site
 // offers copies (PRIVATE_COPY_OFFERED): with the switch off nothing of it runs. The synthesis-check erasures below then finish each run.
 const closedCopyErasure = environment.PRIVATE_COPY_OFFERED === "true" ? closedCopyErasureOf(erasurePool) : null;
-// A person's Delete (0294): the press and the passes on the erasure login, the person's own reads on the API's pool inside their request.
+// A person's Delete (0295): the press and the passes on the erasure login, the person's own reads on the API's pool inside their request.
 const debateDeletions = new DebateDeletionCoordinator(new PostgresDebateDeletionRepository(erasurePool), privateErasure);
 const ownDeletions = new PostgresOwnDeletionsRepository(pool);
 const debateDeletion = new PostgresDebateDeletionApplication(debateDeletions, ownDeletions, pool);

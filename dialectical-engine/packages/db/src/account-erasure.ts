@@ -112,7 +112,7 @@ const ERASURE_RECONCILE_FUNCTION_SIGNATURES = Object.freeze([
   // 0269: the site's deletion of a private copy whose public debate stayed closed for good past its keep days, in the same schema; 0126's
   // finalize then finishes each run.
   "erasure_held_copy.prepare_closed_copy_erasures(integer,timestamp with time zone,uuid)",
-  // 0294: a person's Delete kept as a request: the press, one pass over a request and the list of what is due, in their own schema,
+  // 0295: a person's Delete kept as a request: the press, one pass over a request and the list of what is due, in their own schema,
   // debate_deletion, which the release before (counting those and erasure_held_copy) does not attest. Other logins use that schema too,
   // for functions of their own; this release counts and pins the erasure login's three.
   "debate_deletion.press(uuid,uuid,uuid,uuid,text,integer)",
@@ -136,7 +136,7 @@ const ERASURE_SENSITIVE_HELPER_SIGNATURES = Object.freeze([
   "erasure_digs.private_erasure_lock_digs(uuid[],uuid[],uuid)",
   // 0248: the rule for a dig deleted alone, called only by 0248's entry point as its owner; no login may run it.
   "erasure_dig_rule.private_erasure_dig_verdict(uuid[],uuid)",
-  // 0294: what writes a run down as leaving, closes its work, stops its publication and marks it, called only by 0294's definers.
+  // 0295: what writes a run down as leaving, closes its work, stops its publication and marks it, called only by 0295's definers.
   "debate_deletion.find_members(uuid,uuid)",
   "debate_deletion.close_work(uuid)",
   "debate_deletion.stop_publishing(uuid)",
@@ -1293,7 +1293,7 @@ export class PrivateRunErasureCoordinator {
     return outcome;
   }
 
-  /** Finishes one marked run: its publication keys and its own key destroyed, then its record written. For 0294's passes, which mark
+  /** Finishes one marked run: its publication keys and its own key destroyed, then its record written. For 0295's passes, which mark
    *  the runs of a deletion one by one. */
   complete(erasureId: string, source: AuthSourceContext): Promise<PrivateRunErasureOutcome> {
     return this.completePrepared(erasureId, source);

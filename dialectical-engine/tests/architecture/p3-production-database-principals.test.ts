@@ -2619,18 +2619,18 @@ describe("P3-01 production database-principal manifest", () => {
   "source": "migrations/0282_right_now_counts.sql",
   "grants": ["EXECUTE ON FUNCTION staff.read_right_now(jsonb,text,timestamptz)"]
 },
-// 0294: a person's Delete kept until the site has finished it: the press and its passes on the erasure login, what a person's own request reads
+// 0295: a person's Delete kept until the site has finished it: the press and its passes on the erasure login, what a person's own request reads
 // or asks on the request login, the marks, the late count and the kept questions on the cross-account marker, and whether a debate is leaving.
 {
   "roleName": "debateai_runtime",
-  "source": "migrations/0294_debate_deletion_request.sql",
+  "source": "migrations/0295_debate_deletion_request.sql",
   "grants": ["USAGE ON SCHEMA debate_deletion",
     "EXECUTE ON FUNCTION debate_deletion.is_leaving(uuid)",
     "EXECUTE ON FUNCTION debate_deletion.publish_may_go_on(uuid)"]
 },
 {
   "roleName": "debateai_billing_runtime",
-  "source": "migrations/0294_debate_deletion_request.sql",
+  "source": "migrations/0295_debate_deletion_request.sql",
   "grants": ["USAGE ON SCHEMA debate_deletion",
     "EXECUTE ON FUNCTION debate_deletion.read_own(uuid,uuid)",
     "EXECUTE ON FUNCTION debate_deletion.leaving_of(uuid)",
@@ -2640,7 +2640,7 @@ describe("P3-01 production database-principal manifest", () => {
 },
 {
   "roleName": "debateai_erasure_runtime",
-  "source": "migrations/0294_debate_deletion_request.sql",
+  "source": "migrations/0295_debate_deletion_request.sql",
   "grants": ["USAGE ON SCHEMA debate_deletion",
     "EXECUTE ON FUNCTION debate_deletion.press(uuid,uuid,uuid,uuid,text,integer)",
     "EXECUTE ON FUNCTION debate_deletion.advance(uuid)",
@@ -2648,7 +2648,7 @@ describe("P3-01 production database-principal manifest", () => {
 },
 {
   "roleName": "debateai_rls_all_accounts",
-  "source": "migrations/0294_debate_deletion_request.sql",
+  "source": "migrations/0295_debate_deletion_request.sql",
   "grants": ["USAGE ON SCHEMA debate_deletion",
     "EXECUTE ON FUNCTION debate_deletion.overdue(integer)",
     "EXECUTE ON FUNCTION debate_deletion.retire(integer)",
@@ -4662,8 +4662,8 @@ it("discloses exactly 0282's grants and takes none back: the counts' writer to t
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
-it("discloses exactly 0294's grants and takes none back: no login gets a table, and the press and its passes are the erasure login's alone", async () => {
-  const SOURCE = "migrations/0294_debate_deletion_request.sql";
+it("discloses exactly 0295's grants and takes none back: no login gets a table, and the press and its passes are the erasure login's alone", async () => {
+  const SOURCE = "migrations/0295_debate_deletion_request.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
   const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement).sort();
