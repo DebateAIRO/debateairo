@@ -18,6 +18,9 @@ import {
   PostgresDigPicksRunnerRepository, PostgresPathResultsRepository, PostgresStartPathsStore, decryptContentForRun, encryptAttestedContentForRun, endGamePartOf,
   migrate, notebookPartOf, withRunContentLease, type CryptoEnvelope, type Pool
 } from "@debateai/db";
+import { CostEnvelopeGuard, PostgresModelSpendStore } from "@debateai/budget";
+import { TypedDomainError } from "@debateai/kernel";
+import type { ProviderCallRequest, ProviderCostEnvelopeSeam } from "@debateai/providers";
 import { ServeRepository } from "@debateai/serve";
 import { endGameText } from "@debateai/story";
 import { pointsOf, postgresPathRewriteSources } from "../../apps/runner/src/path-rewrite-sources.js";
@@ -30,7 +33,7 @@ import { newStartStepKey } from "../../apps/api/src/start-step/signing.js";
 import { CANDIDATES, digRunHarness, digSet, type LeftOutPick } from "../support/dig-run-harness.js";
 import { laterStepContent } from "../support/gate-later-steps.js";
 import { contractOf, team } from "../support/investigation-close-world.js";
-import { previewDebateHarness } from "../support/preview-debate-harness.js";
+import { OLDER_RELEASE_HASH, OWNER_CALL_CONCURRENCY, TARGETS, olderReleaseWording, previewDebateHarness, type PreviewRunnerMoney } from "../support/preview-debate-harness.js";
 import { publicEndGame } from "../support/public-end-game-fixture.js";
 import { materialOf, pathQuestionOf, pathsMenuOf, storedPathsOf } from "../support/paths-run-harness.js";
 import type { GateOverride, GateRecord, GateRequest } from "../support/preview-gate-stubs.js";
@@ -442,6 +445,38 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
     }
     expect((await servedAnswer(parentId)).end_game?.title).toBe("Checked later");
   }, 3_600_000);
+
+  // Repairs of stage 1, Task 15: what is asked anew is charged once, on a person's own digs too.
+  it("a dig's version written, not stored, and written again under another seal is charged once", async () => {
+    const parentId = (await parentOf("v2-dig-again-sealed-parent")).debate.runId;
+    const price = Object.freeze({ inputMicrosPerMillionTokens: 1_000_000, outputMicrosPerMillionTokens: 1_000_000 });
+    const guard = new CostEnvelopeGuard({ store: new PostgresModelSpendStore(database.pool), policy: { perRunCeilingMicros: 1_000_000_000,
+      closingCeilingMicros: 1_000_000_000, dailyCeilingMicros: Number.MAX_SAFE_INTEGER, perStoryCeilingMicros: 1_000_000_000 } });
+    const admitAll: ProviderCostEnvelopeSeam = { assertCallAllowed: () => undefined, recordCall: () => undefined, assertUsageReported: () => undefined };
+    const money: PreviewRunnerMoney = { buildCostEnvelopeSeam: () => () => admitAll, buildStoryCostEnvelopeSeam: () => () => admitAll,
+      buildDigStepsCostEnvelopeSeam: () => (runId) => guard.answerUpdateSeam({ runId, price, requireReportedUsage: true }),
+      providerPrices: new Map(TARGETS.map((target) => [target.providerRef, price])) };
+    /** The release before, whose copy is gone before it can have the answer checked. */
+    const older = (request: ProviderCallRequest): ProviderCallRequest => {
+      if (request.callSiteKey.startsWith("ANSWER_UPDATE:ANSWER_CHECK:")) throw new TypedDomainError("RUNNER_CLAIM_LOST", "test: this copy is gone");
+      return request.callSiteKey.startsWith("ANSWER_UPDATE:") ? olderReleaseWording(request) : request;
+    };
+    const dig = await cardDigOf(parentId, "v2-dig-again-sealed", answerAs("Written by the release before"), { money, reword: older });
+    const digId = dig.debate.runId;
+    /** The update's calls in order: the call, its seal, and who pays it. */
+    const charged = async () => (await q(database.pool, `SELECT entry.call_site_key AS key, entry.contract_hash AS seal,
+        EXISTS (SELECT 1 FROM ledger.model_spend_call_waiver AS waiver WHERE waiver.attempt_id = spend.attempt_id) AS site
+      FROM ledger.model_spend AS spend JOIN ledger.ledger_entry AS entry ON entry.run_id = spend.run_id AND entry.attempt_id = spend.attempt_id
+      WHERE spend.run_id=$1 AND entry.action_kind='MODEL_CALL' AND entry.call_site_key LIKE 'ANSWER_UPDATE:%' ORDER BY entry.sequence`, digId))
+      .map((row) => `${String(row.key)} ${row.seal === OLDER_RELEASE_HASH ? "old" : "new"} ${row.site === true ? "site" : "person"}`);
+    expect([await charged(), await versionOf(parentId, digId)]).toEqual([["ANSWER_UPDATE:ANSWER:1 old person"], []]);
+
+    const gates = await harness.startGates({}, { unbilled: [] }, answerAs("Written by this release"));
+    const composed = await harness.previewRunner(gates, "resend", { callConcurrency: OWNER_CALL_CONCURRENCY, pathRewrite: true, money });
+    expect(await advanceTree(composed.treeSweep!.tree, digId)).toBe("ANSWER_UPDATED");
+    expect(await charged()).toEqual(["ANSWER_UPDATE:ANSWER:1 old site", "ANSWER_UPDATE:ANSWER:1 new person", "ANSWER_UPDATE:ANSWER_CHECK:1 new person"]);
+    expect((await servedAnswer(parentId)).end_game?.title).toBe("Written by this release");
+  }, 2_400_000);
 
   it("a debate that fell back on the ordinary answer: its dig is an ordinary dig, end to end", async () => {
     // Every path settles hundreds of short lines: no notebook of it fits, while the ordinary answer's material does.

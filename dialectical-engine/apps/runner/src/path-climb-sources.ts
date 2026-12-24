@@ -10,7 +10,7 @@ import { endsThisCopy } from "./engine-judging.js";
 import { postgresInvestigationCloseSources } from "./investigation-close-sources.js";
 import type { AddedPath, MainAnswerContent, TreeUpdatePorts } from "./path-climb.js";
 import { postgresPathRewriteSources, storedDigPathsOf } from "./path-rewrite-sources.js";
-import { readReplayBook, readTrySubjects } from "./run-replay.js";
+import { readReplayBook, readTrySubjects, waiveRedoneCalls } from "./run-replay.js";
 import { readDebateWebPacks } from "./web-packs.js";
 
 /**
@@ -167,6 +167,8 @@ export function postgresTreeUpdatePorts(pool: Pool, log?: (event: string, detail
       `SELECT COALESCE(sum(charge_micros), 0)::text AS spent FROM ledger.model_spend WHERE run_id = $1 AND spend_source = 'ANSWER_UPDATE'`,
       [digRunId])).rows[0]?.spent ?? 0),
     replayBookOf: (runId: string, subjectItemId: string | readonly string[]) => readReplayBook(pool, runId, subjectItemId),
+    // The answer's version bought again (what it reads changed, or another release's words): the earlier paid call is the site's.
+    waiveAnswerCalls: (runId: string, attemptIds: readonly string[]) => waiveRedoneCalls(pool, runId, attemptIds).then(() => undefined),
     // A delayed step's later tries: their own subjects, each replaying what an earlier try was answered.
     trySubjectsOf: (runId: string, base: string) => readTrySubjects(pool, runId, base)
   });

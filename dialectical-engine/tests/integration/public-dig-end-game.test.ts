@@ -42,6 +42,7 @@ import { advanceClimbAttempts, advancePublicDig, sweepPublicTree } from "../../a
 import { publicTreePortsOf } from "../../apps/runner/src/public-tree-sources.js";
 import { branchFixture, branchesFixture, outcomeFixture } from "../support/branchesFixture.js";
 import { DIG_NODES, SATISFIED, digSnapshot, fieldsOf, fittingRewrite, isChecker } from "../support/path-rewrite-world.js";
+import { olderReleaseWording } from "../support/preview-debate-harness.js";
 import { endGameReply, publicEndGame } from "../support/public-end-game-fixture.js";
 import { refreshPublicListing } from "../support/public-listing.js";
 import { inAccountRequest, provisionRlsLogins, seedLiveSession, type RlsLogins } from "../support/rls-logins.js";
@@ -214,6 +215,8 @@ const inAnotherProcess = AsyncLocalStorage.snapshot();
 type Script = { title: string; line?: string; checkEndGame?: boolean; checkOwn?: boolean; checkLevel?: boolean; result?: Readonly<Record<string, unknown>>;
   /** The text of an ordinary update. */
   ordinary?: string;
+  /** Written under another release's words and seal: every call of the answer. */
+  olderRelease?: boolean;
   /** Run before each reply: what another copy of the runner does meanwhile. */
   meanwhile?: (contract: string) => Promise<void> };
 function world(script: Script) {
@@ -248,7 +251,10 @@ function world(script: Script) {
       return new Response(JSON.stringify({ id: `${name}-${String(sent.length)}`, model, choices: [{ message: { content: answerTo(packet) }, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 20 } }));
     }
   });
-  const members = [{ provider: gateway("haiku", PATH_REWRITE_WRITER_MODEL, "Anthropic"), providerRef: "ref-haiku", maker: "Anthropic" }, { provider: gateway("glm", PATH_REWRITE_CHECKER_MODEL, "Z.AI"), providerRef: "ref-glm", maker: "Z.AI" }];
+  const sealed = (inner: ReturnType<typeof gateway>): ReturnType<typeof gateway> => script.olderRelease !== true ? inner
+    : { ...inner, call: (request) => inner.call(request.callSiteKey.startsWith("ANSWER_UPDATE:") ? olderReleaseWording(request) : request) };
+  const members = [{ provider: sealed(gateway("haiku", PATH_REWRITE_WRITER_MODEL, "Anthropic")), providerRef: "ref-haiku", maker: "Anthropic" },
+    { provider: sealed(gateway("glm", PATH_REWRITE_CHECKER_MODEL, "Z.AI")), providerRef: "ref-glm", maker: "Z.AI" }];
   const logged: string[] = [];
   const composed = composePathRewrite({ pool: runner, members, targets: [{ providerRef: "ref-haiku", model: PATH_REWRITE_WRITER_MODEL }, { providerRef: "ref-glm", model: PATH_REWRITE_CHECKER_MODEL }], privateCopyOffered: true,
     log: (event, detail) => { logged.push(JSON.stringify({ event, ...detail })); } })!;
@@ -497,6 +503,56 @@ describe("a visitor's dig writes the whole answer again", () => {
     expect(later.answerCalls()).toEqual([CHECK]);
     expect((await versionsOf(debate)).map((row) => [row.trigger_run_id, row.outcome])).toEqual([[run, "READY"]]);
     expect((await page(debate)).end_game).toMatchObject({ title: "Written once" });
+  }, 300_000);
+
+  // Repairs of stage 1, Task 15: what is asked anew is charged once, on a public dig too.
+  /** The charged tries of a dig's answer that its person pays now, and those the site took over. */
+  const answerPaid = async (run: string) => {
+    const rows = await rowsOf<{ key: string; site: boolean }>(`SELECT entry.call_site_key AS key,
+        EXISTS (SELECT 1 FROM ledger.model_spend_call_waiver AS waiver WHERE waiver.attempt_id = spend.attempt_id) AS site
+      FROM ledger.model_spend AS spend JOIN ledger.ledger_entry AS entry ON entry.run_id = spend.run_id AND entry.attempt_id = spend.attempt_id
+      WHERE spend.run_id=$1 AND spend.spend_source='ANSWER_UPDATE' AND spend.charge_micros > 0 ORDER BY entry.sequence`, [run]);
+    const of = (site: boolean) => rows.filter((row) => row.site === site).map((row) => row.key);
+    return { person: of(false), site: of(true) };
+  };
+  const ONE_VERSION = ["ANSWER_UPDATE:ANSWER:1", "ANSWER_UPDATE:ANSWER_CHECK:1"];
+
+  it("a dig's version written, not stored, and written again under another seal is charged once", async () => {
+    const debate = await published();
+    const { run } = await visitorDig(debate, world({ title: "Written by the release before", checkEndGame: false, olderRelease: true }), { card: "w" });
+    expect((await versionsOf(debate)).filter((row) => row.outcome.startsWith("READY"))).toEqual([]);
+    const before = await answerPaid(run);
+    expect([before.person[0], before.site]).toEqual([ONE_VERSION[0], []]);
+    const later = world({ title: "Written by this release" });
+    await sweeps(later);
+    await sweeps(later);
+    expect(later.answerCalls()).toEqual([WRITE, CHECK]);
+    expect(await answerPaid(run)).toEqual({ person: ONE_VERSION, site: before.person });
+    expect((await versionBy(debate, run)).outcome).toBe("READY");
+    expect((await page(debate)).end_game).toMatchObject({ title: "Written by this release" });
+  }, 300_000);
+
+  it("the version before it is refused between a dig's writing and its delayed check: the answer is written anew, and the digger pays for one", async () => {
+    const debate = await published();
+    const hers = await visitorStarts(debate, { card: "w" });
+    const herWorld = world({ title: "The refused loaf" });
+    await settled(hers.run, herWorld);
+    await advancePublicDig(herWorld.composed.publicTree, hers.run);
+    const his = await visitorStarts(debate);
+    const noCheck = world({ title: "On top of the refused loaf", checkEndGame: false });
+    await settled(his.run, noCheck);
+    await advancePublicDig(noCheck.composed.publicTree, his.run);
+    const before = await answerPaid(his.run);
+    expect([before.person[0], before.site]).toEqual([ONE_VERSION[0], []]);
+    expect(await new PostgresPublicPageRepository(api).recordSkip((await versionBy(debate, hers.run)).update_id, debate.ref, "MAIN_ANSWER", "REFUSED")).toBe("RECORDED");
+    const later = world({ title: "The next loaf" });
+    await sweeps(later);
+    await sweeps(later);
+    expect(later.answerCalls()).toEqual([WRITE, CHECK]);
+    expect(later.written().get("earlier_answer")).toBe(endGameText(GAME));
+    expect(await answerPaid(his.run)).toEqual({ person: ONE_VERSION, site: before.person });
+    // Her own charges are hers: nothing of one dig is given back for another.
+    expect(await answerPaid(hers.run)).toEqual({ person: ONE_VERSION, site: [] });
   }, 300_000);
 
   it("two digs started on one page: the second goes on from the version the first stored, never from the page both began with", async () => {

@@ -201,6 +201,10 @@ export type CallCredit = Readonly<{
   attemptIds: readonly string[];
   /** The call was answered, and its reply was a reader's saved reply our sweep took (`RecordedAttempt.replyWiped`). */
   wiped: boolean;
+  /** The replies of all its attempts, lower case: what tells the point the call gave, also when a second call put its reply in order. */
+  replyRefs: readonly string[];
+  /** The instruction of the call's last attempt, null where it is not known (`RecordedAttempt.contractId`). */
+  contractId: string | null;
 }>;
 
 export function callCreditsOf(attempts: readonly RecordedAttempt[]): readonly CallCredit[] {
@@ -212,7 +216,9 @@ export function callCreditsOf(attempts: readonly RecordedAttempt[]): readonly Ca
     const wiped = answered && segment.at(-1)?.replyWiped === true;
     if (attemptIds.length === 0 && !wiped) return;
     credits.push(Object.freeze({ callSiteKey: segment[0]!.callSiteKey, actorRef: segment[0]!.actorRef, answered,
-      ledgerEntryRefs: Object.freeze(segment.map((attempt) => attempt.ledgerEntryRef)), attemptIds: Object.freeze(attemptIds), wiped }));
+      ledgerEntryRefs: Object.freeze(segment.map((attempt) => attempt.ledgerEntryRef)), attemptIds: Object.freeze(attemptIds), wiped,
+      replyRefs: Object.freeze(segment.flatMap((attempt) => attempt.rawArtifactRef === null ? [] : [attempt.rawArtifactRef.toLowerCase()])),
+      contractId: segment.at(-1)?.contractId ?? null }));
   };
   for (const attempt of attempts) {
     const site = JSON.stringify([attempt.callSiteKey, attempt.actorRef]);
@@ -395,7 +401,8 @@ export interface ReplayBook {
    * Task 57f: this copy bought `request` (answered) and an earlier copy paid for a call at the same site and member that is not handed back:
    * the earlier call's charged attempt ids, settled now (the site takes them over), or null. `spoiled`: a replay taken for this request whose
    * recorded content could not be read (that call is the one bought again). Review (wave 16): with them, every earlier copy's charged
-   * attempts at the same call (any seat, any member) that never got an answer.
+   * attempts at the same call (any seat, any member) that never got an answer. And what the answer bought now stands in the place of, so the
+   * person pays for one: see WHAT GOES WITH A CALL BOUGHT AGAIN (`createReplayBook`).
    */
   takeRedo?(request: Readonly<{ callSiteKey: string; providerRef: string }>, spoiled: TakenReplay | null): readonly string[] | null;
   /**
@@ -429,6 +436,30 @@ export function callFamilyOf(callSiteKey: string): string {
   const batch = /^(WEB:read1:\d+):\d+$/u.exec(callSiteKey);
   return batch === null ? seatBaseCallSiteKey(callSiteKey) : batch[1]!;
 }
+
+/**
+ * The place a call stands at, whichever AI answers there: its site without the seat, a backup checker's ending and the structure repair's
+ * prefix; for a panel's grades also without the part of a group (`:part<n>`) and the AI's own name.
+ */
+export function placeOf(callSiteKey: string, providerRef: string): string {
+  const site = seatBaseCallSiteKey(callSiteKey.startsWith(STRUCTURE_REPAIR_KEY_PREFIX) ? callSiteKey.slice(STRUCTURE_REPAIR_KEY_PREFIX.length) : callSiteKey)
+    .replace(/:BACKUP$/u, "");
+  if (!site.startsWith("PANEL:")) return site;
+  const [group, ending] = [site.replace(GRADES_PART, ""), `:${providerRef}`];
+  return group.endsWith(ending) ? group.slice(0, -ending.length) : group;
+}
+const GRADES_PART = /:part\d+$/u;
+/** The places a point is argued at; a review is no such place. */
+const ARGUING_PLACE = /^JUDGE(?::(?!review:)|$)/u;
+/**
+ * The places where one AI answers at a time: a path's answer, its check, a point's investigation, a question for the paths' gaps. And every other
+ * check of a written text, by its name (`checkedSitesOf`): its planned checker or a backup, never both.
+ */
+const ONE_ANSWER_PLACE = /^(?:PATH_OUTCOME:(?:WRITER|CHECKER):|VERDICT:investigate:|MAP:gap-paths:)/u;
+/** The writings of a debate's final answer, the first and after a dig. */
+const FINAL_WRITING = /^(?:COMPOSER:SYNTHESIZER:|ANSWER_UPDATE:ANSWER(?:_ASKED)?:)/u;
+/** The point a review is of, lower case (`JUDGE:review:<point>`, a later catch-up's `JUDGE:review:catch-up:<visit>:<point>`), or null. */
+const reviewedPointOf = (place: string): string | null => /^JUDGE:review:(?:catch-up:[^:]+:)?([^:]+)$/u.exec(place)?.[1]?.toLowerCase() ?? null;
 
 /** A site's place on a member's site: the site itself, or the site with a seat or a route after it. */
 const onSite = (callSiteKey: string, member: string): boolean => callSiteKey === member || callSiteKey.startsWith(`${member}:`);
@@ -496,6 +527,55 @@ export function createReplayBook(input: Readonly<{
   const seenLost = new Set<string>(lost.map((send) => send.attemptId));
   /** The credit of a recorded call (its answer's ledger row is one of the credit's). */
   const creditIndexOf = (replay: TakenReplay): number => credits.findIndex((credit) => credit.ledgerEntryRefs.includes(replay.accepted.ledgerEntryRef));
+  /** The AIs this copy asked anew, by place; the replies of the points it took over; the groups whose recorded grades are of other points. */
+  const askedAnewAt = new Set<string>();
+  const askedOf = (place: string, providerRef: string): string => JSON.stringify([place, providerRef]);
+  const takenOver = new Set<string>();
+  const otherPoints = new Set<string>();
+  /** The points an earlier copy saved from a call's replies and this one did not take over. */
+  const lostPointsOf = (credit: CallCredit): readonly string[] => input.earlierNodes.flatMap(({ nodeId, provenanceRef }) => {
+    const reply = provenanceRef?.toLowerCase();
+    return reply !== undefined && !takenOver.has(reply) && credit.replyRefs.includes(reply) ? [nodeId.toLowerCase()] : [];
+  });
+  /**
+   * WHAT GOES WITH A CALL BOUGHT AGAIN (stage 1's repairs, Task 15): `request` was bought and answered, `taken` holds the earlier charges it
+   * replaces by name, and what is added here stood for the same thing under another name or by another AI. Only open charges are looked at:
+   * what was handed back is settled, so a debate that lost no answer gives nothing back. In order:
+   *  - an AI this copy asked at that place too and that gave nothing: its older answer;
+   *  - at an arguing place, any AI's older answer that gave a point this copy did not take over; where one AI answers at a time, every older one;
+   *  - a path's grouped grades: the same AI's in all their parts; every AI's once the group's recorded grades proved to be of other points;
+   *  - a final answer written anew: every call of the end game before it; a path's answer written anew: every answer and check of that path;
+   *  - the reviews and single grades of each point so lost, by any AI;
+   *  - the structure repairs of all of these and of the call itself.
+   */
+  const takeWhatGoesWith = (request: Readonly<{ callSiteKey: string; providerRef: string }>, taken: CallCredit[]): void => {
+    const take = (goes: (credit: CallCredit, place: string) => boolean): void => {
+      for (let at = credits.length - 1; at >= 0; at -= 1) {
+        const credit = credits[at]!;
+        if (!credit.wiped && goes(credit, placeOf(credit.callSiteKey, credit.actorRef))) taken.unshift(...credits.splice(at, 1));
+      }
+    };
+    const repairedOf = (credit: CallCredit): string | null => credit.callSiteKey.startsWith(STRUCTURE_REPAIR_KEY_PREFIX)
+      ? seatBaseCallSiteKey(credit.callSiteKey.slice(STRUCTURE_REPAIR_KEY_PREFIX.length)) : null;
+    const here = placeOf(request.callSiteKey, request.providerRef);
+    const grouped = here.startsWith("PANEL:path:");
+    take((credit, place) => {
+      if (place !== here || repairedOf(credit) !== null) return false;
+      const own = credit.actorRef === request.providerRef;
+      return ONE_ANSWER_PLACE.test(here) || checkedSitesOf(here).length > 0
+        // The same AI at the very same name: one call for one, taken by its name already.
+        || (credit.callSiteKey !== request.callSiteKey || !own) && askedAnewAt.has(askedOf(here, credit.actorRef))
+        || ARGUING_PLACE.test(here) && lostPointsOf(credit).length > 0
+        || grouped && (own || credit.answered && otherPoints.has(here));
+    });
+    if (FINAL_WRITING.test(here)) take((credit) => credit.contractId !== null && END_GAME_CONTRACT.test(credit.contractId));
+    const path = /^PATH_OUTCOME:WRITER:(\d+):/u.exec(here)?.[1];
+    if (path !== undefined) take((_credit, place) => /^PATH_OUTCOME:(?:WRITER|CHECKER):(\d+):/u.exec(place)?.[1] === path);
+    const lost = new Set(taken.flatMap(lostPointsOf));
+    if (lost.size > 0) take((_credit, place) => place === `PANEL:${here}` || lost.has(reviewedPointOf(place) ?? ""));
+    const names = new Set([request, ...taken].map((call) => seatBaseCallSiteKey(call.callSiteKey)));
+    take((credit) => names.has(repairedOf(credit) ?? ""));
+  };
   /** The calls (by seat base) this copy is making again because the sweep took their answers: every ask of them is the site's. */
   const repeatedSites = new Set<string>();
   /** The call families (`callFamilyOf`) an earlier copy's answer was taken from: a new batch in one of them is a redo too. */
@@ -587,6 +667,9 @@ export function createReplayBook(input: Readonly<{
     settleReplay(replay) {
       const index = creditIndexOf(replay);
       if (index >= 0) credits.splice(index, 1);
+      // The structure repair that answered it is part of the answer handed back.
+      const repair = replay.copy === undefined ? -1 : credits.findIndex((credit) => credit.ledgerEntryRefs.includes(replay.copy!.ledgerEntryRef));
+      if (repair >= 0) credits.splice(repair, 1);
     },
     takeRedo(request, spoiled) {
       let index = spoiled === null ? -1 : creditIndexOf(spoiled);
@@ -596,18 +679,19 @@ export function createReplayBook(input: Readonly<{
         index = credits.findIndex((credit) => atSite(credit) && !credit.answered);
         if (index < 0) index = credits.findIndex(atSite);
       }
-      const taken = index < 0 ? [] : [...credits.splice(index, 1)[0]!.attemptIds];
+      const taken = index < 0 ? [] : credits.splice(index, 1);
       // Independent review (wave 16): the call is answered now, so what earlier copies were charged at it and never got answered is the
       // site's too when another member or the seat's runner-up answers it (a member out on the stopped copies, out again now): the same call
-      // at any seat (`seatBaseCallSiteKey`), by any member. An earlier copy's ANSWERED call of another member is never taken here.
+      // at any seat (`seatBaseCallSiteKey`), by any member. An earlier copy's ANSWERED call of another member is taken only by the rules after it.
       const base = seatBaseCallSiteKey(request.callSiteKey);
       for (let at = credits.length - 1; at >= 0; at -= 1) {
         const credit = credits[at]!;
         if (credit.answered || seatBaseCallSiteKey(credit.callSiteKey) !== base) continue;
-        taken.unshift(...credit.attemptIds);
-        credits.splice(at, 1);
+        taken.unshift(...credits.splice(at, 1));
       }
-      return taken.length === 0 ? null : Object.freeze(taken);
+      takeWhatGoesWith(request, taken);
+      const attemptIds = taken.flatMap((credit) => credit.attemptIds);
+      return attemptIds.length === 0 ? null : Object.freeze(attemptIds);
     },
     earlierNodes,
     openStep(members, contractHash) {
@@ -631,13 +715,23 @@ export function createReplayBook(input: Readonly<{
     adopt(nodeId, provenanceRef) {
       const earliest = earliestByReply.get(provenanceRef.toLowerCase());
       if (earliest !== undefined) siteNode.set(nodeId.toLowerCase(), earliest);
+      takenOver.add(provenanceRef.toLowerCase());
     },
     siteNodeId(nodeId) {
       return siteNode.get(nodeId.toLowerCase()) ?? nodeId;
     },
     take(request) {
       const found = answerTo(request);
-      if (found === null) return null;
+      if (found === null) {
+        const place = placeOf(request.callSiteKey, request.providerRef);
+        // Grouped grades on record of this AI, given for other bytes or in other parts: the group's points read differently now.
+        if (place.startsWith("PANEL:path:") && pending.some((call) => {
+          const bytes = originalFingerprintOf(call);
+          return call.actorRef === request.providerRef && placeOf(call.callSiteKey, call.actorRef) === place && bytes !== null && bytes !== request.fingerprint
+            && (call.callSiteKey === request.callSiteKey || GRADES_PART.test(call.callSiteKey) !== GRADES_PART.test(request.callSiteKey));
+        })) otherPoints.add(place);
+        return null;
+      }
       pending.splice(found.index, 1);
       if (!found.stood) return Object.freeze({ ...found.replay, stood: false, step: null });
       stood += 1;
@@ -647,7 +741,8 @@ export function createReplayBook(input: Readonly<{
     holds(request) {
       return answerTo(request) !== null;
     },
-    askedAnew(callSiteKey) {
+    askedAnew(callSiteKey, providerRef) {
+      if (providerRef !== undefined) askedAnewAt.add(askedOf(placeOf(callSiteKey, providerRef), providerRef));
       askedAnew.add(seatBaseCallSiteKey(callSiteKey));
     },
     answeredBy(matches) {
@@ -1084,9 +1179,10 @@ export async function readReplayBook(pool: Pool, runId: string, workItemId: stri
             artifact.raw_text, artifact.content_ciphertext AS artifact_ciphertext, artifact.provider, artifact.model_id,
             artifact.maker, artifact.model_version, artifact.thinking_tokens,
             artifact.metadata_json->>'attempt' AS reply_attempt,
-            -- Task 57f: whether the person was charged for the attempt (what the site takes over if this copy must buy the call again).
+            -- Task 57f: whether the person was charged for the attempt (what the site takes over if this copy must buy the call again) and
+            -- still is: what an earlier copy gave back (0253's reader, the runner's login alone) is not open a second time.
             EXISTS (SELECT 1 FROM ledger.model_spend AS spend WHERE spend.run_id = entry.run_id AND spend.attempt_id = entry.attempt_id
-              AND spend.charge_micros > 0) AS charged
+              AND spend.charge_micros > 0 AND NOT (spend.attempt_id = ANY ((SELECT ledger.call_waived_attempts_of_run($1))::uuid[]))) AS charged
        FROM ledger.ledger_entry AS entry
        LEFT JOIN ledger.call_prompt AS prompt ON prompt.attempt_id = entry.attempt_id AND prompt.run_id = entry.run_id
        LEFT JOIN ledger.raw_artifact AS artifact ON artifact.raw_artifact_id = entry.raw_artifact_ref AND artifact.run_id = entry.run_id
