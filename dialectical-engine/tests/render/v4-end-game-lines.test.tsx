@@ -7,7 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { EndGameSchema, type EndGame } from "../../packages/contract/src/index.js";
-import { V4EndGameCard, V4EndGameDetails } from "../../apps/ui/components/v4/V4EndGame.js";
+import { dirOf, V4EndGameCard, V4EndGameDetails } from "../../apps/ui/components/v4/V4EndGame.js";
 import { v4EndGameOf, type V4EndGame } from "../../apps/ui/lib/v4/endGameModel.js";
 import { correctedGame } from "../support/end-game-corrected.js";
 
@@ -57,6 +57,27 @@ describe("the thing's lines: direction and wrapping", () => {
     expect(amount.getAttribute("dir")).toBe("ltr");
     expect(amount.textContent).toBe("180 g");
     expect(host.querySelector("h3")!.getAttribute("dir")).toBe("rtl");
+  });
+
+  /** "Flour" in each of the right-to-left languages the site itself is not written in. */
+  const FLOUR = { ps: "اوړه", yi: "מעל", sd: "اٽو", ug: "ئۇن", dv: "ފުށް" } as const;
+  it.each(["ps", "yi", "sd", "ug", "dv"] as const)("a card in %s reads right to left, an amount one left-to-right piece", (lang) => {
+    const host = draw(of(game([`500 g ${FLOUR[lang]}`, `${FLOUR[lang]}: 180 g`]), lang));
+    expect(host.querySelector("section[data-end-game]")!.getAttribute("dir")).toBe("rtl");
+    expect(host.querySelector("h3")!.getAttribute("dir")).toBe("rtl");
+    const [plain, row] = lineEls(host);
+    for (const line of [plain!, row!]) {
+      expect(line.getAttribute("dir")).toBe("rtl");
+      expect(langOf(line)).toBe(lang);
+    }
+    expect(plain!.textContent).toBe(`500 g ${FLOUR[lang]}`);
+    expect([...plain!.querySelectorAll("bdi")].map((piece) => [piece.textContent, piece.getAttribute("dir")])).toEqual([["500 g", "ltr"]]);
+    const amount = row!.querySelector(".m4ResultAmount")!;
+    expect([amount.tagName, amount.getAttribute("dir"), amount.textContent]).toEqual(["BDI", "ltr", "180 g"]);
+  });
+
+  it("a language with a region, no language and 'und', as before", () => {
+    expect(["ps-AF", "pt-BR", undefined, "und"].map((lang) => [lang, dirOf(lang)])).toEqual([["ps-AF", "rtl"], ["pt-BR", "ltr"], [undefined, "auto"], ["und", "ltr"]]);
   });
 
   it("C-I2: a right-to-left amount isolates only its leading number; a native unit and a sentence follow the block's direction", () => {

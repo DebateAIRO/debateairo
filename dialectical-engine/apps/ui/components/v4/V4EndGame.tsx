@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { EndGame } from "@debateai/contract";
+import { debateLanguageDirection } from "@/lib/i18n/debateLanguages";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { endGameShownAtFirst, resultLeadOf, type V4EndGame, type V4EndGameLine } from "@/lib/v4/endGameModel";
 import type { V4Decides } from "@/lib/v4/types";
@@ -28,16 +29,17 @@ import { I } from "@/components/ui/kit";
 
 /** A sign no AI text holds, so a site's sentence splits around the AI text inside it. */
 const SLOT = "\u2063\u2063";
-/** The right-to-left languages a debate or a page may be in (their primary subtag). */
-const RTL = new Set(["ar", "he", "fa", "ur"]);
 
 type Dir = "rtl" | "ltr" | "auto";
 
-/** Right to left for ar, he, fa and ur, left to right for any other known language, the words' own only when unknown. */
+/**
+ * The direction the site gives a language everywhere (debateLanguageDirection, by its primary subtag: "ps-AF" is Pashto); the words' own
+ * only when no language is known. "und" (it could not be told) is left to right, as any language the site knows no other direction for.
+ */
 export function dirOf(lang: string | undefined): Dir {
   const primary = lang?.trim().split(/[-_]/u)[0]?.toLowerCase() ?? "";
   if (primary.length === 0) return "auto";
-  return RTL.has(primary) ? "rtl" : "ltr";
+  return debateLanguageDirection(primary);
 }
 
 export type Marks = Readonly<{ "data-ai-generated": "true"; lang?: string; dir: Dir }>;

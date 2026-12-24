@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type FocusEve
 import { openPointPathOf, type OpenNowItem, type PublicDebate } from "@debateai/contract";
 import { I, Mix, ShadeKey, Stance, Tile } from "@/components/ui/kit";
 import { Fold } from "@/components/ui/live";
+import { UNKNOWN_DEBATE_LANGUAGE } from "@/lib/i18n/debateLanguages";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { localeDirection } from "@/lib/i18n/questionLocale";
 import { floorAnswerView, publicFloorHost, resolveFloor } from "@/lib/v3/floorAnswer";
@@ -444,8 +445,10 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
   const bandCalls = props.plansHref === undefined ? null : publicBandCalls(debate, map);
   const update = debate.main_answer_update;
   const firstPaths = update === undefined ? [] : (debate.story_short?.paths ?? []).map((path) => path.line.trim()).filter((line) => line.length > 0);
-  // The thing the person asked for, in the answer's place; the AIs' words in the debate's language. None: the answer card, as always.
-  const endGame = v4EndGameOf(debate.end_game, storyLocale, catalog);
+  // The thing the person asked for, in the answer's place; the AIs' words in the debate's own language, which may be none of the site's (the
+  // page's story locale is then the reader's), or in that locale when the debate names none. None: the answer card, as always.
+  const ownLanguage = debate.language === undefined || debate.language === UNKNOWN_DEBATE_LANGUAGE ? storyLocale : debate.language;
+  const endGame = v4EndGameOf(debate.end_game, ownLanguage, catalog);
   const changed = update === undefined ? null : { at: update.updated_at, segments: update.segments.map((segment) => segment.text), moved: update.moved };
   // Among the earlier versions, the first answer keeps its paths as they first read (the sealed snapshot's lines).
   const firstPathLines = firstPaths.length === 0 ? null : (
