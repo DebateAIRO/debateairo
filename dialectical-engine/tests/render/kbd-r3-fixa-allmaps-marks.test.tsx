@@ -15,6 +15,8 @@ import { startFocusGuard } from "./kbd-guard-harness";
  * are the real ones; the shelf read is stood in (made-up maps only), as in v4-third-round.test.tsx.
  */
 vi.mock("@/lib/api", () => ({
+  heldSessionCookie: () => null,
+  holdsNoSession: () => false,
   COOKIE_SESSION_MARKER: "cookie-session",
   validateSession: async () => undefined,
   contractClient: {

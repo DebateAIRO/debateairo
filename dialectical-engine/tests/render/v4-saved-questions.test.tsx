@@ -100,6 +100,8 @@ vi.mock("@/lib/api", async () => {
   const { createContractClient } = await import("@debateai/contract");
   const account = createContractClient("http://localhost/", ((input: unknown, init?: RequestInit) => net.fetch(input, init)) as typeof fetch);
   return {
+    heldSessionCookie: () => null,
+    holdsNoSession: () => false,
     COOKIE_SESSION_MARKER: "cookie",
     createDebate: (...args: unknown[]) => server.createDebate(...args),
     contractClient: {
@@ -610,6 +612,15 @@ describe("Start names the saved question and removes it (spec §3.7)", () => {
     expect(lane()!.savedQuestionId).toBe(ID);
     expect(deletes()).toHaveLength(1);
     expect(deletes()[0]!.path).toBe(`${SAVED}/${ID}`);
+  });
+
+  it("a debate that waits for its turn keeps the question: the server puts it away until the debate starts, so nothing is deleted from here", async () => {
+    server.createDebate.mockResolvedValue({ id: "run-1", waiting: true });
+    await toSaved();
+    await press(startButton());
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect(lane()!.savedQuestionId).toBe(ID);
+    expect(deletes()).toEqual([]);
   });
 
   it("a refused Start deletes nothing", async () => {

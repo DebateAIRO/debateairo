@@ -120,6 +120,8 @@ export type PublicPathView = {
   edited?: PublicPathEdits;
   /** Migration 0260: the text the path shows now is a dig's own rewrite served with no check; absent when it was checked. */
   notChecked?: true;
+  /** The text the path shows now came from a dig one company's AIs wrote (its contribution's `one_company`): no fate word calls it sure. */
+  textOneCompany?: true;
   /**
    * On a dig's own path: that dig was written by one company's AIs (its contribution's `one_company`): no point of it is marked checked,
    * and a page only one AI read says so. Absent: several companies, a copy kept before the mark, or not a dig's path.
@@ -238,6 +240,8 @@ export function publicPathViews(debate: PublicDebate): readonly PublicPathView[]
     // The newest text the path shows says whether a second AI could not check it; a later contribution's text says for itself.
     if (contribution.not_checked === true) path.notChecked = true;
     else delete path.notChecked;
+    if (contribution.one_company === true) path.textOneCompany = true;
+    else delete path.textOneCompany;
     // A dig's own rewrite that kept its result gives the path its newer word; a row that only climbed from below keeps the one it had.
     const result = contribution.own_rewrite === true ? digResultViewOf(contribution) : null;
     // The line and summary are this contribution's; what was settled and left open go with the result the path shows.

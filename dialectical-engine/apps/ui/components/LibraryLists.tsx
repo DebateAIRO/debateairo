@@ -33,7 +33,7 @@ export function LibraryLists({ tab, label, yoursLabel, publicLabel, count, loadi
   yoursLabel: string;
   publicLabel: string;
   /** The count of the rows on screen, in words ("14 total"). */
-  count: string;
+  count: ReactNode;
   /** What a screen reader hears while a list is on its way ("Loading…"). */
   loadingLabel: string;
   /** What stands between the tabs and the list (the public tab's languages); it stays while the list waits. */

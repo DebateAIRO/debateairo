@@ -7,6 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContractHttpError, warmCrisisCheck, type AskClarifyEarlier, type ContractClient } from "@debateai/contract";
 import { ownerScopeOf } from "../../apps/api/src/question-language/decider.js";
+import { startTryRefOfId } from "../../apps/api/src/start-step/signing.js";
 import { SavedQuestionDocSchema as PreviousDocSchema } from "../fixtures/way-back-835a6d892/saved-questions.js";
 import { CLARIFY_OUTCOME, CLARIFY_WHEN, beforeStartServer, type AiKind, type BeforeStartServer } from "../support/before-start-server.js";
 import {
@@ -48,6 +49,8 @@ vi.mock("@/components/SensitiveDataConsent", () => ({
   useSensitiveDataConsent: () => ({ ensureConsent: async () => true, declined: false, dialog: null })
 }));
 vi.mock("@/lib/api", () => ({
+  heldSessionCookie: () => null,
+  holdsNoSession: () => false,
   COOKIE_SESSION_MARKER: "cookie",
   createDebate: async () => ({ id: "run-1" }),
   contractClient: new Proxy({}, { get: (_target, name) => (site.client as Record<string | symbol, unknown>)[name] })
@@ -78,12 +81,17 @@ const AGAIN = CATALOG["v4.read.pathsAgain"]!;
 
 /** The connections the page has open, to break them all at once while it stays. */
 const connections: AbortController[] = [];
+/** Which question each paid call was recorded for. */
+const charged: (string | undefined)[] = [];
 let server: BeforeStartServer;
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 
-async function open(finishesKept = true, outcome = false, clarifyLimits?: Readonly<{ perHour: number; perDay: number }>): Promise<void> {
-  server = await beforeStartServer({ finishesKept, outcome, ...(clarifyLimits === undefined ? {} : { clarifyLimits }) });
+async function open(finishesKept = true, outcome = false, clarifyLimits?: Readonly<{ perHour: number; perDay: number }>,
+  waiting?: NonNullable<Parameters<typeof beforeStartServer>[0]>["waiting"]): Promise<void> {
+  charged.length = 0;
+  server = await beforeStartServer({ finishesKept, outcome, ...(clarifyLimits === undefined ? {} : { clarifyLimits }),
+    ...(waiting === undefined ? {} : { waiting }), money: { record: async (entry) => { charged.push(entry.tryRef); } } });
   const real = server.fetchAs(server.maria);
   const api = createContractClient("http://server.test/", ((input: unknown, init: RequestInit = {}) => {
     const mine = new AbortController();
@@ -234,6 +242,38 @@ async function copies(): Promise<readonly Readonly<{ id: string; revision: numbe
 }
 const pressed = (text: string): Element => [...host!.querySelectorAll("button")].find((one) => one.textContent?.trim() === text)!;
 const tried = (): string | undefined => (window.history.state as { v4ask?: { tried?: { id?: string } } } | null)?.v4ask?.tried?.id;
+
+const tryOf = (id: string): string => startTryRefOfId(server.key, { ownerScope: ownerScopeOf({ kind: "server", ownerRef: caller().ownerRef }), id });
+
+describe("which question the calls before Start were made for", () => {
+  it("each of them says it, over a reload, a server that forgot and a second Next; other words are another question", async () => {
+    await open();
+    server.hold("CLARIFY");
+    await mount();
+    await read(A);
+    await until("the questions to be asked for", () => server.asked("CLARIFY") === 1 && keptHere());
+    const question = tried()!;
+    await reload();
+    server.letGo("CLARIFY");
+    await until("the questions", () => says(CLARIFY_WHEN));
+    server.hold("LIST");
+    await showPaths();
+    await until("the AIs to be asked", () => server.asked("LIST") === 5 && keptHere());
+    await reload();
+    server.letGo("LIST");
+    await until("the paths", () => pathCount() === 5);
+    await quiet();
+    expect(charged).toEqual(Array.from({ length: 8 }, () => tryOf(question)));
+
+    await back();
+    await ask(B);
+    await until("the other question's paths", () => pathCount() === 5 && server.asked("CLARIFY") === 2);
+    await quiet();
+    const other = tried()!;
+    expect(other).not.toBe(question);
+    expect(charged.slice(8)).toEqual(Array.from({ length: 8 }, () => tryOf(other)));
+  });
+});
 
 describe("reload while the AIs are still writing", () => {
   it("in the middle of the clarifying questions: they are waited for, not asked again, and no path is asked for before the press", async () => {
@@ -1189,6 +1229,35 @@ describe("what the account's copy holds is never lost to the page's own saves", 
     expect([...host!.querySelectorAll("button[aria-pressed='true'], [role='radio'][aria-checked='true']")].some((one) => one.textContent?.includes("Up to 2050"))).toBe(true);
     await quiet();
     expect(bought()).toEqual(ONE_READING);
+  });
+
+  it("its debate waited and was taken back: under \"Not started yet\" again, and Pick up opens it with its answers and paths, nothing asked again", async () => {
+    const away = new Set<string>();
+    await open(true, true, undefined, { holdQuestion: async (_owner, id) => { away.add(id); return "HELD"; }, questionsAway: async () => away, startedQuestions: async () => [] });
+    await mount();
+    await read(A);
+    await until("the questions", () => says(CLARIFY_OUTCOME) && says("Up to 2050"));
+    await click(pressed("Up to 2050"));
+    await click(pressed("A complete plan"));
+    await showPaths();
+    await until("the paths", () => pathCount() === 5 && keptHere());
+    await turn(1_300);
+    const [copy] = await copies();
+    const paid = bought();
+    await server.service.hold!(caller(), copy!.id, "44444444-4444-4444-8444-444444444444");
+    await newTab();
+    await quiet();
+    expect(host!.querySelector("[data-saved-pick-up]")).toBeNull();
+    away.clear();
+    later();
+    await newTab();
+    await until("the kept question", () => host!.querySelector("[data-saved-pick-up]") !== null);
+    await click(host!.querySelector("[data-saved-pick-up]")!);
+    await until("the paths", () => pathCount() === 5 && says(CLARIFY_OUTCOME));
+    const chosen = [...host!.querySelectorAll("button[aria-pressed='true'], [role='radio'][aria-checked='true']")].map((one) => one.textContent ?? "");
+    for (const answer of ["Up to 2050", "A complete plan"]) expect(chosen.some((one) => one.includes(answer)), answer).toBe(true);
+    await quiet();
+    expect(bought()).toEqual(paid);
   });
 
   it("what another window changed is never overwritten: this page stops saving and says so", async () => {

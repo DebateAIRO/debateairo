@@ -4,6 +4,7 @@ import type { ReactNode, RefObject } from "react";
 import { cx, Tile, VoteArrow } from "@/components/ui/kit";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { shortVoteCount } from "@/lib/upvoteWords";
+import { companyLineKey } from "@/lib/v4/oneCompany";
 import { publicPageHref } from "@/lib/v4/publicState";
 import { V4TitleHead } from "./V4TitleFade";
 import { V4PublicFlag } from "./V4PublicFlag";
@@ -123,7 +124,7 @@ export function V4DebateHead(props: V4DebateHeadProps) {
 export function V4OneCompanyLine({ when, catalog }: Readonly<{ when: "RUNNING" | "DONE"; catalog: MessageCatalog }>) {
   return (
     <p className="sm t2" data-one-company={when}>
-      {t(catalog, when === "RUNNING" ? "v4.oneCompany.head.running" : "v4.oneCompany.head.done")}
+      {t(catalog, companyLineKey("ONE", when === "RUNNING" ? "HEAD_RUNNING" : "HEAD_DONE")!)}
     </p>
   );
 }

@@ -59,6 +59,8 @@ vi.mock("@/lib/v4/startUndo", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../apps/ui/lib/v4/startUndo.js")>()), START_UNDO_MS: 0
 }));
 vi.mock("@/lib/api", () => ({
+  heldSessionCookie: () => null,
+  holdsNoSession: () => false,
   COOKIE_SESSION_MARKER: "cookie",
   createDebate: (...args: unknown[]) => server.createDebate(...args),
   contractClient: {
@@ -663,9 +665,9 @@ describe("the questions' lines (r2-6, read-f5, read-f6, read-f8, choose-f15)", (
 });
 
 describe("Start waits for the paths (chat-start-waits-for-paths, answers Q9 and Q10, read-f24, choose-d5)", () => {
-  it("'Paths coming…' and greyed until READY; 'Just answer it' greyed too while a call is out and sends nothing; then 'Start investigating'", async () => {
+  it("greyed until READY, 'Paths coming…' once they were asked for; 'Just answer it' greyed too while a call is out and sends nothing; then 'Start investigating'", async () => {
     await toStepTwo();
-    expect(startButton().textContent).toBe("Paths coming…");
+    expect(startButton().textContent).toBe("Show me the paths");
     expect(startButton().disabled).toBe(true);
     expect(justLink()!.getAttribute("aria-disabled")).toBe("true");
     await click(justLink()!);
@@ -685,13 +687,13 @@ describe("Start waits for the paths (chat-start-waits-for-paths, answers Q9 and 
     expect(justLink()!.getAttribute("aria-disabled")).toBeNull();
   });
 
-  it("no list (NONE): Start works at once and sends the check alone", async () => {
+  it("no list (NONE): Start works at once and sends the check alone, with the id of the question", async () => {
     await toStepTwo();
     await toLists();
     await emit(echoOf("chk.sig"), { event: "none", data: { reason: "NO_LISTS" } }, { event: "end", data: { reason: "NONE" } });
     expect(startButton().disabled).toBe(false);
     await press(startButton());
-    expect(lane()).toEqual({ startCheck: { ref: "chk.sig" } });
+    expect(lane()).toEqual({ startCheck: { ref: "chk.sig" }, beforeStartId: expect.any(String) });
   });
 
   it("'Just answer it' at READY sends the menu's top five chosen by the AIs; hidden after an untick, back after its Undo", async () => {
@@ -811,7 +813,7 @@ describe("\"Use my words instead\" (ask-f13)", () => {
     expect(server.checks.filter((call) => call.input.question_language_choice?.choice === "KEEP_MINE")).toHaveLength(1);
     expect(server.lists).toHaveLength(0);
     expect(server.checks.at(-1)!.input).toEqual({ question_line: Q, site_language: "en", reading_level: "plain",
-      question_language_choice: { check_ref: "offer.sig", choice: "KEEP_MINE" } });
+      question_language_choice: { check_ref: "offer.sig", choice: "KEEP_MINE" }, before_start_id: expect.any(String) });
     expect(server.asked.filter((line) => line === Q)).toHaveLength(1);
     expect(host!.querySelector(".a4StartBand")).not.toBeNull();
     expect(document.querySelector('[data-dialog="question-language"]')).toBeNull();
@@ -884,7 +886,7 @@ describe("Make this my question (read-d3, choose-d2)", () => {
 });
 
 describe("the switch, the language, the plan and the carry-on box", () => {
-  it("the start step off: no card, Start works at once, the R22 line and no lane", async () => {
+  it("the start step off: no card, Start works at once, the R22 line and no lane but the id its clarifying call was made under", async () => {
     server.roomAnswer = () => Promise.resolve(room({ start_step: undefined }));
     const page = await toStepTwo();
     expect(page.querySelector(".a4StartCard")).toBeNull();
@@ -896,7 +898,7 @@ describe("the switch, the language, the plan and the carry-on box", () => {
     await press(startButton());
     expect(server.createDebate.mock.calls[0]![0]).toBe(NORTH);
     expect(server.createDebate.mock.calls[0]![6]).toEqual({ answers: [{ question: "Which region?", answer: "The north." }] });
-    expect(lane()).toBeUndefined();
+    expect(lane()).toEqual({ beforeStartId: expect.any(String) });
   });
 
   it("the check post and the lists post carry the site's language", async () => {

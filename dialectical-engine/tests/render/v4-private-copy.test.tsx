@@ -57,6 +57,7 @@ import { DIG_UNDO_MS, resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
 import { resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
 import { privateCopyHref } from "../../apps/ui/lib/v4/privateCopy.js";
 import { PUBLIC_REF, PUBLIC_UPDATE_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
+import { sameCompanyBody } from "../../tools/v4-mock-api/same-company.js";
 import { COPY_DIG_REFS, COPY_RUNS, createPrivateCopyMock, type PrivateCopyScene } from "../../tools/v4-mock-api/private-copy-seed.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -165,9 +166,9 @@ describe("the box \"Keep this dig private\" on the public page's Dig press", () 
     // ticked (the dig then goes on the copy, whose brief is the only one Start takes for it), then as the page's once it is unticked.
     expect(lane.offer).toHaveBeenCalledTimes(1);
     expect(lane.digBrief.mock.calls.map((call) => (call as unknown[])[0])).toEqual([
-      { public_ref: PUBLIC_REF, place: "path:p-fares", reads_words_ref: true },
-      { public_ref: PUBLIC_REF, place: "path:p-fares", keep_private: true, reads_words_ref: true },
-      { public_ref: PUBLIC_REF, place: "path:p-fares", reads_words_ref: true }
+      { public_ref: PUBLIC_REF, place: "path:p-fares", reads_words_ref: true, before_start_id: expect.any(String) },
+      { public_ref: PUBLIC_REF, place: "path:p-fares", keep_private: true, reads_words_ref: true, before_start_id: expect.any(String) },
+      { public_ref: PUBLIC_REF, place: "path:p-fares", reads_words_ref: true, before_start_id: expect.any(String) }
     ]);
   });
 
@@ -381,7 +382,7 @@ describe("the copy's page", () => {
     expect(lane.offer).not.toHaveBeenCalled();
     // The copy's own brief is asked: marked as for the copy, so the server writes it from the copy's text and signs it for the copy.
     expect(lane.digBrief.mock.calls.map((call) => (call as unknown[])[0])).toEqual([{ public_ref: PUBLIC_REF, place: "path:p-fares", keep_private: true,
-      reads_words_ref: true }]);
+      reads_words_ref: true, before_start_id: expect.any(String) }]);
     expect(panel().querySelector("[data-dig-brief-start]")).not.toBeNull();
   });
 
@@ -417,9 +418,9 @@ describe("the copy's page", () => {
     // Each place's brief was the copy's: on the debate's own path, on the public dig's path (named by that public dig), and under the person's
     // private finding (named by that dig's own row on the copy). None was ever asked as the public page's.
     expect(lane.digBrief.mock.calls.map((call) => (call as unknown[])[0])).toEqual([
-      { public_ref: PUBLIC_REF, place: "path:p-fares", keep_private: true, reads_words_ref: true },
-      { public_ref: PUBLIC_REF, dig_ref: PUBLIC_UPDATE_REF, place: "path:p-towns", keep_private: true, reads_words_ref: true },
-      { public_ref: PUBLIC_REF, dig_ref: COPY_DIG_REFS.under, place: "path:p-stops", keep_private: true, reads_words_ref: true }
+      { public_ref: PUBLIC_REF, place: "path:p-fares", keep_private: true, reads_words_ref: true, before_start_id: expect.any(String) },
+      { public_ref: PUBLIC_REF, dig_ref: PUBLIC_UPDATE_REF, place: "path:p-towns", keep_private: true, reads_words_ref: true, before_start_id: expect.any(String) },
+      { public_ref: PUBLIC_REF, dig_ref: COPY_DIG_REFS.under, place: "path:p-stops", keep_private: true, reads_words_ref: true, before_start_id: expect.any(String) }
     ]);
   });
 
@@ -470,7 +471,7 @@ describe("the copy's page", () => {
     expect(lane.submit).toHaveBeenCalledTimes(1);
     expect(lane.digBrief).toHaveBeenCalledTimes(2);
     expect((lane.digBrief.mock.calls as unknown[][]).map((call) => call[0])).toEqual([0, 1].map(() => ({ public_ref: PUBLIC_REF, place: "path:p-fares",
-      keep_private: true, reads_words_ref: true })));
+      keep_private: true, reads_words_ref: true, before_start_id: expect.any(String) })));
     expect(panel().querySelector("[data-dig-brief-waiting]")).not.toBeNull();
     expect(panel().textContent).not.toContain(PREPARED_AGAIN);
     expect(panel().querySelector("[data-public-dig] .err")).toBeNull();
@@ -1070,17 +1071,18 @@ describe("only AIs from one company took part (the public read's one_company)", 
     const plain = client.readPrivateCopyDebate.getMockImplementation()!;
     client.readPrivateCopyDebate.mockImplementation(async (ref: string) => {
       const read = await plain(ref);
-      return PrivateCopyDebateSchema.parse({ ...read, debate: { ...read.debate, one_company: true } });
+      return PrivateCopyDebateSchema.parse(sameCompanyBody("TWO_MODELS", { ...read, debate: { ...read.debate, one_company: true } }, () => undefined));
     });
     await mount(<PrivateCopyPageClient publicRef={PUBLIC_REF} locale="en" storyLocale="en" storyCatalog={PUBLIC} publicCatalog={PUBLIC} homeCatalog={HOME}
       chromeCatalog={CHROME} v4Catalog={V4} newDebateCatalog={{}} client={client} rereadMs={3_600_000} />);
     expect(oneCompanyLine()?.textContent).toBe(HEAD_DONE);
     expect(host!.querySelector("[data-one-company-trust]")?.textContent).toBe(TRUST);
-    // Its words are capped as on the public page: no "Sure" and no "Sure, for the case named" anywhere on the copy.
+    // Its points were checked by its own company's AIs: no "Sure" and no "Sure, for the case named" anywhere on the copy.
     const walker = document.createTreeWalker(host!, NodeFilter.SHOW_TEXT);
     const sure: string[] = [];
     for (let at = walker.nextNode(); at !== null; at = walker.nextNode()) if (/\bSure\b/u.test(at.textContent ?? "")) sure.push(at.textContent ?? "");
     expect(sure).toEqual([]);
+    expect(host!.textContent).toMatch(/\d+ checked only by the same company's AI|Checked only by the same company's AI\./u);
     await act(async () => root?.unmount());
     host?.remove();
     await copyPage("ONE_DIG");

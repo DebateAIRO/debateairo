@@ -15,6 +15,7 @@ import { exhaustive, type FundingBasis } from "@debateai/kernel";
 import type { QuestionLanguageFastCheck, QuestionLanguagePolicy } from "@debateai/register";
 import { hostedLanguageCheckPrice, type QuestionLanguagePaidRoute } from "./question-language/boot.js";
 import type { FastCheckTransport } from "./question-language/fast-check.js";
+import type { BeforeStartLinks, MadeFor } from "./start-step/before-start.js";
 import { anthropicFastCheckTransport, type FastCheckUsage } from "./question-language/transport.js";
 
 /**
@@ -110,12 +111,14 @@ export interface AskClarifyPort {
   /**
    * `funding`: what funds this person now (the room's answer); a team member's call names its grant. V4 start step, Task 76d (read-f1):
    * `earlier`, the questions shown for an earlier wording and the person's answers, framed only once version 2 is sealed. It never
-   * changes which reply is reused: the same person's same line within the cache's time is the same reading.
+   * changes which reply is reused: the same person's same line within the cache's time is the same reading. `madeFor`: the question the
+   * call is made for, recorded with its charge; it changes no reply either, and a reply reused is no call and no charge.
    * Intent first (plan 2026-12-21, Task 3): `withOutcome`, the page asks for the outcome question; the call is then asked with version 5
    * when that is sealed, and the reply may carry `outcome` and `harm`. Without it, today's call and reply. A reading asked one way is never
    * reused for the other.
    */
-  read(ownerRef: string, questionLine: string, funding: FundingBasis | null, earlier?: AskClarifyEarlier | null, withOutcome?: boolean): Promise<AskClarifyResponse>;
+  read(ownerRef: string, questionLine: string, funding: FundingBasis | null, madeFor: MadeFor, earlier?: AskClarifyEarlier | null,
+    withOutcome?: boolean): Promise<AskClarifyResponse>;
   /**
    * The same person's same line, asked the same way (`withOutcome`), while it is still being read or its reply is kept: that reply. NONE
    * otherwise; no AI is ever asked.
@@ -401,6 +404,8 @@ export function createAskClarify(deps: Readonly<{
   record: (entry: AskClarifyChargeEntry) => Promise<void>;
   /** Before each paid call, on the request's connection: the charge id it will be recorded under, reserved for the person (0171). */
   reserve: (entry: Readonly<{ spendId: string; ownerRef: string }>) => Promise<void>;
+  /** Called as a reading that names its try begins; what it returns, once a call of it has its charge written (start-step/before-start.ts). */
+  making?: BeforeStartLinks["making"];
   clock: () => Date;
   report: (line: Readonly<{ event: string; code: string }>) => void;
   deadlineMs?: number;
@@ -447,13 +452,14 @@ export function createAskClarify(deps: Readonly<{
    * One call's cost, under the id reserved for it, counted in the person's quota. Never throws: a failed record is one code line, and the breaker.
    * `settings`: what the call was sent with, after the version it was asked with (Task 10: its price and model are read there).
    */
-  const charge = async (spendId: string, ownerRef: string, funding: FundingBasis | null, usage: FastCheckUsage,
+  const charge = async (spendId: string, ownerRef: string, funding: FundingBasis | null, { tryRef }: MadeFor, usage: FastCheckUsage,
     settings: QuestionLanguageFastCheck): Promise<void> => {
     try {
       const price = hostedLanguageCheckPrice(settings.priceMicrosUsdPerMillionTokens, settings.model, usage.inputTokens);
       await deps.record(Object.freeze({ spendId, ownerRef, providerRef: ASK_CLARIFY_SPEND_REF, chargedOn: costEnvelopeDay(deps.clock()),
         chargeMicros: languageCheckChargeMicros(usage, price), inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
-        grant: funding?.kind === "INTERNAL" ? Object.freeze({ grantId: funding.grantId, grantEventId: funding.grantEventId }) : null }));
+        grant: funding?.kind === "INTERNAL" ? Object.freeze({ grantId: funding.grantId, grantEventId: funding.grantEventId }) : null,
+        tryRef }));
       recordFailures = 0;
     } catch (failure) {
       recordFailed(failure);
@@ -483,10 +489,12 @@ export function createAskClarify(deps: Readonly<{
    * read answers no questions, and the joined request with it, which costs a page its questions for that wording and nothing else.
    */
   const readOnce = async (transportFor: AskClarifyTransportFor, key: string, now: number, ownerRef: string, questionLine: string,
-    funding: FundingBasis | null, earlier: AskClarifyEarlier | null, asking: Asking): Promise<AskClarifyResponse> => {
+    funding: FundingBasis | null, earlier: AskClarifyEarlier | null, { tryRef }: MadeFor, asking: Asking): Promise<AskClarifyResponse> => {
     const { later, version } = asking;
     if (recordDown) return fallback("RECORD_DOWN");
     if (!admitted(ownerRef, now)) return fallback("RATE_LIMITED");
+    // Every call of this reading is of the Start that comes while it runs, the second try of an unreadable reply too, also when that begins after it.
+    const written = tryRef === null ? undefined : deps.making?.(tryRef);
     /** What stopped a call before it was sent, if anything: this request's own refusal, or the record's failure. */
     const unsent: { code: "REQUEST_OWNER_MISMATCH" | "RECORD_DOWN" | null } = { code: null };
     // Each paid call (the slip order may make two, one after the other) under its own charge id, reserved before it is sent and charged by it after.
@@ -502,7 +510,10 @@ export function createAskClarify(deps: Readonly<{
         }
         throw failure;
       }
-      return transportFor((usage) => charge(spendId, ownerRef, funding, usage, asking.settings), asking.settings)(input);
+      return transportFor(async (usage) => {
+        await charge(spendId, ownerRef, funding, { tryRef }, usage, asking.settings);
+        await written?.();
+      }, asking.settings)(input);
     };
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), deadlineMs);
@@ -543,7 +554,7 @@ export function createAskClarify(deps: Readonly<{
       return running.get(key) ?? NONE;
     },
 
-    async read(ownerRef: string, questionLine: string, funding: FundingBasis | null, earlier?: AskClarifyEarlier | null,
+    async read(ownerRef: string, questionLine: string, funding: FundingBasis | null, madeFor: MadeFor, earlier?: AskClarifyEarlier | null,
       outcomeAsked?: boolean): Promise<AskClarifyResponse> {
       const transportFor = deps.transportFor;
       if (transportFor === null) return NONE;
@@ -558,7 +569,7 @@ export function createAskClarify(deps: Readonly<{
       const joined = running.get(key);
       if (joined !== undefined) return joined;
       // Task 76d (read-f1): `earlier` is no part of the key; two reads of the same new line are the same reading.
-      const reading = readOnce(transportFor, key, now, ownerRef, questionLine, funding, earlier ?? null, asking);
+      const reading = readOnce(transportFor, key, now, ownerRef, questionLine, funding, earlier ?? null, madeFor, asking);
       running.set(key, reading);
       const over = (): void => { if (running.get(key) === reading) running.delete(key); };
       void reading.then(over, over);
@@ -570,16 +581,18 @@ export function createAskClarify(deps: Readonly<{
 /**
  * Intent first (plan 2026-12-21, Task 10): the clarifying call made by the API itself inside a Start, for "Just answer it" (step 1 sends the
  * question with no answers). The same read as POST /v1/asks/clarify's for a page that shows the outcome question: the port's call with
- * version 5 (when sealed), its charge reservation on the request's connection, the person's limits and the 10-minute cache. Its caller
+ * version 5 when `withOutcome` (and it is sealed), else with version 4, as the route's; its charge reservation on the request's connection,
+ * the person's limits and the 10-minute cache. Its caller
  * has made the route's checks first (crisis, consent, the preview's team, the country, the pool, whose `funding` it passes in `owner`).
  * Null on any refusal, timeout or failure (the port's NONE), and when the caller's `signal` ends the wait first (the read itself, and
- * its vendor call, run on to their own deadline). POST /v1/asks passes a signal that never ends: a Start goes on whatever becomes of
+ * its vendor call, run on to their own deadline). `madeFor`: the question it is asked for, so its cost goes with the debate this Start makes. POST /v1/asks passes a signal that never ends: a Start goes on whatever becomes of
  * the page, so it waits for the answers it is charged for, never past the call's own deadline, and never fails because of it.
  */
 export async function clarifyForAsk(input: Readonly<{
-  owner: Readonly<{ ownerRef: string; funding: FundingBasis | null }>; questionLine: string; signal: AbortSignal; port: AskClarifyPort
+  owner: Readonly<{ ownerRef: string; funding: FundingBasis | null }>; questionLine: string; madeFor: MadeFor; signal: AbortSignal; port: AskClarifyPort;
+  withOutcome: boolean;
 }>): Promise<AskClarifyResponse | null> {
-  const { owner, questionLine, signal, port } = input;
+  const { owner, questionLine, madeFor, signal, port, withOutcome } = input;
   if (signal.aborted) return null;
   let stop: (() => void) | undefined;
   const gone = new Promise<null>((resolve) => {
@@ -587,7 +600,7 @@ export async function clarifyForAsk(input: Readonly<{
     signal.addEventListener("abort", stop, { once: true });
   });
   try {
-    const reply = await Promise.race([port.read(owner.ownerRef, questionLine, owner.funding, null, true), gone]);
+    const reply = await Promise.race([port.read(owner.ownerRef, questionLine, owner.funding, madeFor, null, withOutcome), gone]);
     return reply === null || reply.source === "NONE" ? null : reply;
   } catch {
     return null;

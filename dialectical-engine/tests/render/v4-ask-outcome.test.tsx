@@ -23,7 +23,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/components/v4/V4AskGate", () => ({ V4AskGate: ({ children }: { children: (session: "IN") => React.ReactNode }) => children("IN") }));
 vi.mock("@/components/billing/RoomNotice", () => ({ RoomNotice: () => null, alreadyWaitingShown: () => false }));
 vi.mock("@/components/v4/V4Header", () => ({ V4Header: () => null }));
-vi.mock("@/lib/api", () => ({ contractClient: { readAnswerIndex: async () => ({ items: [], open_runs: [] }),
+vi.mock("@/lib/api", () => ({ heldSessionCookie: () => null, holdsNoSession: () => false, contractClient: { readAnswerIndex: async () => ({ items: [], open_runs: [] }),
   clarifyAsk: async (input: { question_line: string }) => { clarify.requests.push(input); return clarify.answer(input.question_line, input); } } }));
 // Start waits out its Undo window before the send; here the window is 0.
 vi.mock("@/lib/v4/startUndo", async (importOriginal) => ({
@@ -135,7 +135,7 @@ describe("step 2 asks first what the answer should give you", () => {
     const first = blocks(page)[0]!;
     expect(first.querySelector(".a4AskLabel")!.getAttribute("data-ai-generated")).toBe("true");
     expect([...first.querySelectorAll("button")].map((button) => button.textContent?.trim())).toEqual([...OUTCOME.answers, "Other…"]);
-    expect(clarify.requests).toEqual([{ question_line: QUESTION, with_outcome: true }]);
+    expect(clarify.requests).toEqual([{ question_line: QUESTION, with_outcome: true, before_start_id: expect.any(String) }]);
   });
 
   it("ticking its first answer puts its sentence in the box, and Start sends it marked `result` with its brief", async () => {
@@ -303,10 +303,11 @@ describe("final review A2: a new page with an API that does not know `with_outco
     return reply;
   };
 
+  // The question's id is newer than the outcome question, so an API that refuses the one refuses the other: the second ask carries neither.
   it("a 400 is asked once more without `with_outcome`, and the old API's questions are shown", async () => {
     clarify.answer = oldApi(V4);
     const page = await atStepTwo();
-    expect(clarify.requests).toEqual([{ question_line: QUESTION, with_outcome: true }, { question_line: QUESTION }]);
+    expect(clarify.requests).toEqual([{ question_line: QUESTION, with_outcome: true, before_start_id: expect.any(String) }, { question_line: QUESTION }]);
     expect(AskClarifyRequestSchema.safeParse(clarify.requests[1]).success).toBe(true);
     expect(labels(page)).toEqual(["Which contest?", "When is it?", "What do you want the answer for?", "What do you care about most?"]);
   });
@@ -314,7 +315,7 @@ describe("final review A2: a new page with an API that does not know `with_outco
   it("a 400 on the second ask too: no questions, as any failed clarifying call (asked twice, never more)", async () => {
     clarify.answer = async () => { throw malformed(); };
     const page = await atStepTwo();
-    expect(clarify.requests).toEqual([{ question_line: QUESTION, with_outcome: true }, { question_line: QUESTION }]);
+    expect(clarify.requests).toEqual([{ question_line: QUESTION, with_outcome: true, before_start_id: expect.any(String) }, { question_line: QUESTION }]);
     expect(blocks(page)).toEqual([]);
   });
 
@@ -323,7 +324,7 @@ describe("final review A2: a new page with an API that does not know `with_outco
       clarify.requests = [];
       clarify.answer = async () => { throw failure; };
       const page = await atStepTwo();
-      expect(clarify.requests, String(failure)).toEqual([{ question_line: QUESTION, with_outcome: true }]);
+      expect(clarify.requests, String(failure)).toEqual([{ question_line: QUESTION, with_outcome: true, before_start_id: expect.any(String) }]);
       expect(blocks(page)).toEqual([]);
       await act(async () => root?.unmount());
       host?.remove();

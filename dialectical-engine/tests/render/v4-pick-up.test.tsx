@@ -86,6 +86,8 @@ vi.mock("@/lib/api", async () => {
   const { createContractClient } = await import("@debateai/contract");
   const account = createContractClient("http://localhost/", ((input: unknown, init?: RequestInit) => net.fetch(input, init)) as typeof fetch);
   return {
+    heldSessionCookie: () => null,
+    holdsNoSession: () => false,
     COOKIE_SESSION_MARKER: "cookie",
     createDebate: (...args: unknown[]) => server.createDebate(...args),
     contractClient: {
@@ -588,8 +590,8 @@ describe("what Pick up can meet (spec §3.5, §3.10)", () => {
     await pickedUp();
     expect(onStepTwo()).toBe(true);
     expect(listedKeys()).toEqual([]);
-    expect(buttonNamed(SHOW, host!)).toBeDefined();
-    expect(startButton().disabled).toBe(true);
+    expect(host!.querySelector(".a4ReadShowPathsBtn")).not.toBeNull();
+    expect([startButton().textContent, startButton().disabled]).toEqual([SHOW, false]);
     noAiCall();
     await browserBack();
     expect(onStepTwo()).toBe(false);
