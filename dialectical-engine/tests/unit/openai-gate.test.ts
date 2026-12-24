@@ -181,7 +181,7 @@ describe("OpenAI's Luna replaces NanoGPT's: one model, never seated twice", () =
     expect(OPENAI_PROVIDER).toMatchObject({ key: "openai", provider: "OpenAI", models: "GPT-6 Luna", entity: "OpenAI Ireland Ltd",
       homeCountryKey: "legal.providers.ireland", locationKey: "legal.providers.locationOpenAi", retentionKey: "legal.providers.retentionOpenAi",
       zeroRetention: "no", training: "no", basisKey: "legal.providers.basisOpenAi", checkedOn: "2026-12-15", purposesConfirmed: true });
-    expect(OPENAI_PROVIDER.purposes).toEqual(NANOGPT_PROVIDER.purposes);
+    expect(OPENAI_PROVIDER.purposes).toEqual(["arguments", "judging", "story", "synthesisCheck", "publicationCheck", "questionCheck", "suggestPaths", "readPages"]);
     const english = JSON.parse(readFileSync(new URL("../../apps/ui/messages/en/legal.json", import.meta.url), "utf8")) as Record<string, string>;
     for (const key of [OPENAI_PROVIDER.locationKey, OPENAI_PROVIDER.retentionKey, OPENAI_PROVIDER.basisKey]) expect(english[key], key).toBeTruthy();
     expect(english["legal.providers.retentionOpenAi"]).toContain("30 days");

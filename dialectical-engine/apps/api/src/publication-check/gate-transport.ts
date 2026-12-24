@@ -362,8 +362,8 @@ export const CHECK_BACKUP_AIS_CHOSEN: readonly CheckBackupAi[] = Object.freeze([
  * THE PUBLICATION CHECK'S BACKUP AIS, in the order they are asked (reachableCheckBackups says what an entry must be): the chosen
  * order above. To pick other models, put any order of reviewed rows a line-up may seat here, with a level on each row's menu; to
  * ask the first AI only, leave it empty.
- * Before the site is opened to people other than its team, the Privacy Policy's paragraphs on this check must name these
- * providers too: today they say the check's text goes to an AI model run by Anthropic, and name no other provider for it.
+ * The Privacy Policy and the Terms say that DeepInfra can run this check when the first AI does not answer, and the Provider
+ * Register gives the job to DeepInfra and OpenAI: a provider added here is named there first.
  */
 export const PUBLICATION_CHECK_BACKUP_AIS: readonly CheckBackupAi[] = CHECK_BACKUP_AIS_CHOSEN;
 

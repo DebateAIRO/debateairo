@@ -710,40 +710,44 @@ describe("the model providers page lists the companies the API's targets reach (
     expect(WITH_UNCHECKED.some((entry) => !entry.purposesConfirmed)).toBe(true);
   });
 
-  // R22 decision 35: the check on a report runs on the same judge as the synthesis check, so its line stands on the same row.
+  // The check on a report asks one model only, so its line stands on one row: Anthropic's, else the support chat's. The synthesis
+  // check and the check of a debate's public text stand there too, and on the rows of the companies whose models back them up.
   it.each([
     ["no answer from the API (the whole reviewed catalogue)", null],
     ["targets on DeepInfra only", ["deepinfra"]],
     ["targets on Anthropic and DeepInfra", ["anthropic", "deepinfra"]]
-  ] as const)("shows the report check's line on the row that shows the synthesis check's: %s", (_build, companies) => {
+  ] as const)("shows the report check's line on one row, and the synthesis and publication checks' on it and on their backups' rows: %s", (_build, companies) => {
     const register = providerRegister(companies);
     const view = render(<LegalProvidersBody legalCatalog={legalEnglish} entries={register} />);
     const entries = [...view.querySelectorAll(".lg-prov")];
     const showing = (line: string) => entries.flatMap((entry, index) => texts(entry.querySelectorAll("td li")).includes(line) ? [register[index]!.key] : []);
-    const synthesisRows = showing(legalEnglish["legal.providers.purpose.synthesisCheck"]);
-    expect(synthesisRows).toHaveLength(1);
-    expect(showing(REPORT_CHECK_LINE)).toEqual(synthesisRows);
-    expect(register.filter((entry) => entry.purposes.includes("reportCheck")).map((entry) => entry.key)).toEqual(synthesisRows);
-    // The check of a debate's public text before it goes public runs on that judge too.
+    const first = register.some((entry) => entry.key === "claude") ? "claude" : "support";
+    expect(showing(REPORT_CHECK_LINE)).toEqual([first]);
+    expect(register.filter((entry) => entry.purposes.includes("reportCheck")).map((entry) => entry.key)).toEqual([first]);
+    const synthesisRows = register.map((entry) => entry.key).filter((key) => key === first || key === "deepinfra" || key === "openai");
+    expect(showing(legalEnglish["legal.providers.purpose.synthesisCheck"])).toEqual(synthesisRows);
     expect(showing(legalEnglish["legal.providers.purpose.publicationCheck"])).toEqual(synthesisRows);
     expect(register.filter((entry) => entry.purposes.includes("publicationCheck")).map((entry) => entry.key)).toEqual(synthesisRows);
   });
 
-  // FIX-SF-S03-p1 (t_566873aa): both checks always call Claude Haiku 5.5 on Anthropic (S01-R9, S04-R5), so every
-  // Register names that recipient for both purposes, whichever companies the API's targets reach. Privacy 3.12 (V4
-  // start step, Task 83): the clarifying questions before a debate starts run on the same model, so they too stand on
-  // exactly one row.
+  // Every check first asks Claude Haiku 5.5 on Anthropic, so every Register names that recipient for each of them, whichever
+  // companies the API's targets reach, on one row. Three of them have backups, on DeepInfra's and OpenAI's rows. The clarifying
+  // questions before a debate starts and the check on a report run on that model alone.
   it.each([
     ["no answer from the API (the whole reviewed catalogue)", null],
     ["targets on DeepInfra only", ["deepinfra"]],
     ["targets on Anthropic and DeepInfra", ["anthropic", "deepinfra"]],
     ["a target on a host no catalogue row knows", ["host:api.acme.example"]]
-  ] as const)("names Anthropic's Claude Haiku 5.5 for both checks on exactly one row: %s", (_build, companies) => {
+  ] as const)("names Anthropic's Claude Haiku 5.5 for every check on one row, and only the backups beside it: %s", (_build, companies) => {
     const register = providerRegister(companies);
     for (const purpose of ["synthesisCheck", "publicationCheck", "questionCheck", "reportCheck", "clarifyQuestions"] as const) {
       const rows = register.filter((entry) => entry.purposes.includes(purpose));
-      expect(rows.map((entry) => entry.key), purpose).toHaveLength(1);
-      expect(rows[0]).toMatchObject({ models: "Claude Haiku 5.5", entity: "Anthropic Ireland, Limited" });
+      const backups = rows.filter((entry) => entry.key === "deepinfra" || entry.key === "openai");
+      const listed = register.filter((entry) => entry.key === "deepinfra" || entry.key === "openai");
+      expect(backups, purpose).toEqual(purpose === "reportCheck" || purpose === "clarifyQuestions" ? [] : listed);
+      const first = rows.filter((entry) => !backups.includes(entry));
+      expect(first.map((entry) => entry.key), purpose).toHaveLength(1);
+      expect(first[0]).toMatchObject({ models: "Claude Haiku 5.5", entity: "Anthropic Ireland, Limited" });
     }
   });
 
