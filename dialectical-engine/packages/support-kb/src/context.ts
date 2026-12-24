@@ -7,6 +7,7 @@ import {
 import { SUPPORT_TOPIC_PROMPTS,SUPPORT_UI_LABEL_ALIASES,SUPPORT_UI_LABELS } from "./ui-labels.js";
 import { supportSourceProjection } from "./control-names.js";
 import { supportCapabilityName } from "./capability-names.js";
+import { providerQuestion } from "./provider-questions.js";
 
 export type SupportKnowledgeReference<CanonicalId extends string = string> = Readonly<{
   reference: string;
@@ -69,6 +70,8 @@ const GENERIC_EVIDENCE_WORDS = new Set([
   "nou","noua","noi","poate","pot","produs","produsul","sectiune","spune","suport","unde",
   "dezbatere","dezbaterea","dezbateri","dezbaterii","asistenta","modelul","modele"
 ]);
+/** The article that says who runs the assistant and which companies receive a person's text. */
+const PROVIDER_ARTICLE_ID = "product-identity";
 const ARTICLE_EVIDENCE_TEXT: Readonly<Record<string,string>> = Object.freeze({
   "app-navigation":"pricing preturi functioneaza account settings theme tema method transcript home library acasa biblioteca public compact help ajutor conversatie varianta",
   "browse-public-debates":"browse browsing anonymous visitor rasfoire rasfoi anonim biblioteca public",
@@ -76,7 +79,7 @@ const ARTICLE_EVIDENCE_TEXT: Readonly<Record<string,string>> = Object.freeze({
   "debate-topic-and-description":"topic description subiect descriere informatii",
   "delete-a-private-debate":"delete deletion stergere sterg private privata",
   "getting-started-debate":"start first begin beginning inceput pornesc prima",
-  "debate-workspace-menus":"thread split tree map scoring replay workspace honesty fir impartit arbore harta evaluare repeta spatiu transparenta work functioneaza",
+  "debate-workspace-menus":"thread split tree map scoring replay workspace honesty fir impartit arbore harta diagnosticul evaluare repeta spatiu transparenta work functioneaza",
   "guide-how-it-works":"process workflow happens submit works work intampla trimit proces functioneaza",
   "public-answer-disclosure":"before reading read public answer disclosure inainte citesc raspuns",
   "publish-a-debate":"publish publishing publica publicare public",
@@ -342,8 +345,16 @@ export function buildSupportKnowledgeContext(input: Readonly<{
   const availableActionIds = new Set(input.availableActionIds);
   const base = baseSection(input.capabilities,input.language,corpusLocale,availableActionIds);
 
-  const product = productQuery(input.query);
-  const affirmative = affirmativeQuery(input.query);
+  // en and ro keep dev's retrieval for a topic-chip prompt; the source-id
+  // binding serves only the 33 new interface locales.
+  const topicBinding = isLegacyLanguage(input.language) ? undefined
+    : SUPPORT_TOPIC_PROMPTS[input.language].find(({ prompt }) => prompt === input.query);
+  // Who runs the assistant, and which companies receive a person's text: product-identity answers, first among the sources, and its fallback
+  // is what the person reads when the assistant's own answer is refused. The rest of the message finds its articles as usual.
+  const provider = topicBinding === undefined ? providerQuestion(input.query,input.language) : null;
+  const query = provider === null ? input.query : provider.rest;
+  const product = productQuery(query);
+  const affirmative = affirmativeQuery(query);
   const hasLocalizedActionLabel = Object.values(SUPPORT_UI_LABEL_ALIASES[input.language])
     .flat().some((label) => phraseScore(affirmative,label) > 0);
   const hasActionIntent = ACTION_INTENT.test(affirmative)
@@ -360,11 +371,7 @@ export function buildSupportKnowledgeContext(input: Readonly<{
     && identityEntryScore >= Math.max(1,product.substantiveWords.size - 1);
   const identityRequest = product.identityOverview || identityFactQuestion;
   const scoringWords = product.branded ? product.substantiveWords : normalizeWords(affirmative);
-  const directWords = product.branded ? product.substantiveWords : evidenceWords(input.query);
-  // en and ro keep dev's retrieval for a topic-chip prompt; the source-id
-  // binding serves only the 33 new interface locales.
-  const topicBinding = isLegacyLanguage(input.language) ? undefined
-    : SUPPORT_TOPIC_PROMPTS[input.language].find(({ prompt }) => prompt === input.query);
+  const directWords = product.branded ? product.substantiveWords : evidenceWords(query);
   const topicSourceIds: readonly string[] = topicBinding?.sourceIds ?? [];
   const guideMatches = SUPPORT_GUIDE_LABELS.map((item) => {
     if (item.requiresNavigationIntent && !hasActionIntent) return Object.freeze({ item,score:0 });
@@ -412,7 +419,9 @@ export function buildSupportKnowledgeContext(input: Readonly<{
   }
   const articleEvidence = new Map(eligibleEntries.map((entry) => {
     const titleScore = overlapScore(directWords,entry.title);
-    const projectionScore = overlapScore(directWords,entry.modelProjection ?? "");
+    // product-identity quotes whole answers about companies and texts, so a word it shares with a question says nothing: it is found by
+    // the product's name or by `providerQuestion`.
+    const projectionScore = entry.id === PROVIDER_ARTICLE_ID ? 0 : overlapScore(directWords,entry.modelProjection ?? "");
     const aliasScore = overlapScore(directWords,ARTICLE_EVIDENCE_TEXT[entry.id] ?? "");
     const coverage = directWords.size === 0 ? 0
       : Math.max(titleScore,projectionScore) / directWords.size;
@@ -468,7 +477,7 @@ export function buildSupportKnowledgeContext(input: Readonly<{
         const required = normalizeWords(
           `${item.labels[corpusLocale]} ${item.searchTerms[corpusLocale].join(" ")}`
         );
-        return required.size > 0 && overlapScore(required,input.query) === required.size;
+        return required.size > 0 && overlapScore(required,query) === required.size;
       })(),
     }))
     .filter(({ catalogScore,articleScore,actionScore }) =>
@@ -539,6 +548,7 @@ export function buildSupportKnowledgeContext(input: Readonly<{
         + (articleEvidence.get(entry.id)?.score ?? 0) * 1_000_000,
     }))
     .filter(({ entry,evidence,capability }) => {
+      if (provider !== null && sourcePolicy === null && entry.id === PROVIDER_ARTICLE_ID) return true;
       if (topicBinding !== undefined && !topicSourceIds.includes(entry.id)) return false;
       if (sourcePolicy !== null && !sourcePolicy.allowedSourceIds.includes(entry.id)) return false;
       if (!hasCompleteCatalogMatch && product.preferredArticleId !== null
@@ -547,7 +557,9 @@ export function buildSupportKnowledgeContext(input: Readonly<{
       }
       return evidence.meaningful || capability?.strong === true;
     })
-    .sort((left, right) => right.score - left.score || left.entry.id.localeCompare(right.entry.id, "en"));
+    .sort((left, right) => Number(provider !== null && right.entry.id === PROVIDER_ARTICLE_ID)
+        - Number(provider !== null && left.entry.id === PROVIDER_ARTICLE_ID)
+      || right.score - left.score || left.entry.id.localeCompare(right.entry.id, "en"));
 
   let text = base;
   const sourceIds: string[] = [];
@@ -579,7 +591,8 @@ export function buildSupportKnowledgeContext(input: Readonly<{
     : directGuideCandidates.filter(([,score]) => score === highestDirectGuideScore);
   const recoverySourceIds = sourcePolicy === null
     ? unambiguousDirectGuide.length === 1
-      ? Object.freeze([unambiguousDirectGuide[0]![0]]) : Object.freeze([])
+      ? Object.freeze([unambiguousDirectGuide[0]![0]])
+      : provider !== null && sourceIds.includes(PROVIDER_ARTICLE_ID) ? Object.freeze([PROVIDER_ARTICLE_ID]) : Object.freeze([])
     : Object.freeze([...sourcePolicy.recoverySourceIds]);
   text += outputContract(
     sourceReferences.map(({ reference }) => reference),

@@ -346,16 +346,16 @@ describe("Help Corpus loader", () => {
     }));
   });
 
-  it("keeps paired public scoring draft facts aligned", () => {
+  it("names the same buttons and facts of a debate's page in English and in Romanian", () => {
     const content = fileURLToPath(
       new URL("../../packages/support-kb/content/", import.meta.url),
     );
-    const enScoring = readFileSync(join(content,"debate-workspace-menus.en.md"),"utf8");
-    const roScoring = readFileSync(join(content,"debate-workspace-menus.ro.md"),"utf8");
+    const enPage = readFileSync(join(content,"debate-workspace-menus.en.md"),"utf8");
+    const roPage = readFileSync(join(content,"debate-workspace-menus.ro.md"),"utf8");
 
     const pairs = [
-      [enScoring,["provider and model","cache or staleness","unresolved holes and fatal flags"]],
-      [roScoring,["furnizorul și modelul","cache sau învechire","golurile nerezolvate și marcajele fatale"]]
+      [enPage,["a map of the paths","a second AI","Dig here","Write my report","Make public","Delete this debate","cannot read a private debate"]],
+      [roPage,["o hartă a căilor","un al doilea model de IA","Aprofundați aici","Scrieți raportul meu","Faceți-o publică","Ștergeți această dezbatere","nu poate citi o dezbatere privată"]]
     ] as const;
     for (const [document,terms] of pairs) for (const term of terms) expect(document).toContain(term);
   });

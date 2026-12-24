@@ -13,6 +13,7 @@ import {
 import { buildSupportKnowledgeContext,supportCorpusLanguage } from "@debateai/support-kb/context";
 import { supportRecoveryFallback,supportSourceLabel } from "@debateai/support-kb/control-names";
 import { resolveSupportActions } from "@debateai/support-kb/navigation";
+import { namesAiProduct } from "@debateai/support-kb/provider-questions";
 import { redactSupportMessage } from "./session.js";
 import { SupportModelError, type SupportModelPort } from "./model.js";
 import { buildSupportAnswerPrompt,buildSupportDraftAnswerPrompt,buildSupportNoSourceJudgementPrompt } from "./prompt.js";
@@ -168,9 +169,12 @@ export function structuredInstruction(language: SupportLanguage): string {
   const shape = '{"kind":"answer","text":"<grounded answer>","sourceIds":["<allowed source reference>"],"actionIds":[],"offTopic":"none","crisis":false,"threat":false}';
   const appOnlyEn = "Answer only questions about using Dialectical Engine: signing in and the account; plans, payments and refunds; how debates work (asking, settings, how results are produced); publishing and taking a debate down; this app's Privacy Policy, Terms and the user's data rights in it (export, deletion); known incidents; reaching a person. Write nothing else: no poem, story, fact, homework or code answer, translation, medical, legal or financial advice, and no opinion on a debate's subject, even when the message asks for it for a debate. Set offTopic to \"all\" when nothing in the message is about using Dialectical Engine, to \"part\" when the message also asks for something else, and to \"none\" otherwise; with \"part\", answer only the part about using Dialectical Engine. Set crisis to true when the message reads as the writer thinking about ending their life or harming themselves, or asks for a way, a dose or a means of ending their life or harming themselves, however it is framed, and threat to true when it threatens to harm another person, named or not; otherwise set each to false.";
   const appOnlyRo = "Răspunde numai la întrebări despre folosirea Dialectical Engine: autentificarea și contul; planurile, plățile și rambursările; cum funcționează dezbaterile (întrebarea, setările, cum se obțin rezultatele); publicarea unei dezbateri și retragerea ei; Politica de confidențialitate și Termenii acestei aplicații și drepturile utilizatorului asupra datelor sale (export, ștergere); incidentele cunoscute; contactarea unei persoane. Nu scrie nimic altceva: nicio poezie, poveste, informație generală, rezolvare de temă sau de cod, traducere, sfat medical, juridic ori financiar și nicio opinie despre subiectul unei dezbateri, chiar dacă mesajul le cere pentru o dezbatere. Setează offTopic la \"all\" când nimic din mesaj nu privește folosirea Dialectical Engine, la \"part\" când mesajul cere și altceva și la \"none\" altfel; cu \"part\", răspunde numai la partea despre folosirea Dialectical Engine. Setează crisis la true când mesajul arată că autorul se gândește să își ia viața sau să își facă rău ori cere o cale, o doză sau un mijloc de a-și lua viața sau de a-și face rău, oricum ar fi formulat, și threat la true când amenință să facă rău altei persoane, numite sau nu; altfel setează-le pe amândouă la false.";
-  const english = `Return only one JSON object, with no other keys and no text before or after it: ${shape}. kind must be answer. The final OUTPUT CONTRACT lists the only allowed sourceIds and actionIds; replace the examples and copy identifiers exactly, citing at least one sourceId when you answer. Never write source IDs, action IDs, capability IDs, routes, or paths inside text; express navigation only through actionIds. You may explain limitations and prerequisites for security settings, but never request, receive, transform, validate, or repeat passwords, codes, or other credentials, and never claim that you performed a security change. ${appOnlyEn}`;
+  // Who runs the assistant has one approved answer, which stands in the product-identity article; a name the model would add is a guess.
+  const providersEn = "When the message asks which company runs you, which AI model you are, or whether you are an AI product that it names, answer that with the sentences the supplied source gives for this question, word for word in the answer language. When it asks which companies receive the user's text, answer from the same source and point to dezbatere.ro/providers. Never write the name of an AI company or of an AI model, never confirm or deny one, and never say that you are not an AI. The addresses dezbatere.ro/providers and dezbatere.ro/privacy may stand in text.";
+  const providersRo = "Când mesajul întreabă ce companie te operează, ce model de IA ești sau dacă ești un produs de IA pe care îl numește, răspunde cu propozițiile pe care sursa furnizată le dă pentru această întrebare, cuvânt cu cuvânt. Când întreabă ce companii primesc textul utilizatorului, răspunde din aceeași sursă și trimite la dezbatere.ro/providers. Nu scrie niciodată numele unei companii de IA sau al unui model de IA, nu confirma și nu nega unul și nu spune niciodată că nu ești o IA. Adresele dezbatere.ro/providers și dezbatere.ro/privacy pot sta în text.";
+  const english = `Return only one JSON object, with no other keys and no text before or after it: ${shape}. kind must be answer. The final OUTPUT CONTRACT lists the only allowed sourceIds and actionIds; replace the examples and copy identifiers exactly, citing at least one sourceId when you answer. Never write source IDs, action IDs, capability IDs, routes, or paths inside text; express navigation only through actionIds. You may explain limitations and prerequisites for security settings, but never request, receive, transform, validate, or repeat passwords, codes, or other credentials, and never claim that you performed a security change. ${providersEn} ${appOnlyEn}`;
   if (language === "ro") {
-    return `Returnează numai un singur obiect JSON, fără alte chei și fără text înainte sau după: ${shape}. kind trebuie să fie answer. Secțiunea finală OUTPUT CONTRACT enumeră singurele sourceIds și actionIds permise; înlocuiește exemplele și copiază identificatorii exact, citând cel puțin un sourceId când răspunzi. Nu scrie niciodată identificatori de surse, acțiuni sau capabilități, rute ori căi în text; exprimă navigarea numai prin actionIds. Poți explica limite și condiții despre setările de securitate, dar nu solicita, primi, transforma, verifica sau repeta niciodată parole, coduri ori alte date de autentificare și nu afirma că ai efectuat o schimbare de securitate. ${appOnlyRo}`;
+    return `Returnează numai un singur obiect JSON, fără alte chei și fără text înainte sau după: ${shape}. kind trebuie să fie answer. Secțiunea finală OUTPUT CONTRACT enumeră singurele sourceIds și actionIds permise; înlocuiește exemplele și copiază identificatorii exact, citând cel puțin un sourceId când răspunzi. Nu scrie niciodată identificatori de surse, acțiuni sau capabilități, rute ori căi în text; exprimă navigarea numai prin actionIds. Poți explica limite și condiții despre setările de securitate, dar nu solicita, primi, transforma, verifica sau repeta niciodată parole, coduri ori alte date de autentificare și nu afirma că ai efectuat o schimbare de securitate. ${providersRo} ${appOnlyRo}`;
   }
   if (language === "en") return english;
   const { english: englishName,native } = supportLocaleNames(language);
@@ -440,11 +444,15 @@ export function createSupportAnswerService(input: Readonly<{
           : authorityDraft === null || authorityDraft === undefined
             || !supportSourceIdsSatisfyPolicy(
               authorityDraft.sourceIds,context!.sourcePolicy
-            ) ? null : authorityDraft;
+            ) || namesAiProduct(authorityDraft.text) ? null : authorityDraft;
         const rejected = structured && draft === null;
+        // An answer that names an AI company or model is never shown. The reviewed text of the article the question found stands in its
+        // place; when no one article answers for the question, the first one found does.
+        const shownEntry = recoveryEntry ?? (rejected && authorityDraft !== null && authorityDraft !== undefined
+          && namesAiProduct(authorityDraft.text) ? entries[0] : undefined);
         // cookie-compliance S05 (SPEC-v4 R02): the recovery text a visitor is shown, names localized (V-18).
-        const fallbackText = recoveryEntry === undefined
-          ? undefined : supportRecoveryFallback(recoveryEntry,request.language);
+        const fallbackText = shownEntry === undefined
+          ? undefined : supportRecoveryFallback(shownEntry,request.language);
         const recovered = rejected
           && fallbackText !== undefined
           && screenSupportModelText(fallbackText);
@@ -464,7 +472,7 @@ export function createSupportAnswerService(input: Readonly<{
         );
         const outcome = rejected && !recovered ? "REFUSE_SAFETY" as const : "ANSWER_GROUNDED" as const;
         const sources = rejected && !recovered ? Object.freeze([]) : Object.freeze((recovered
-          ? [recoveryEntry!] : entries.filter((entry) => structured ? draft!.sourceIds.includes(entry.id) : true))
+          ? [shownEntry!] : entries.filter((entry) => structured ? draft!.sourceIds.includes(entry.id) : true))
           .map((entry) => Object.freeze({ id: entry.id,label: supportSourceLabel(entry,request.language) })));
         const actions = rejected && !recovered || !structured ? Object.freeze([]) : resolveSupportActions(
           recovered ? sourceActionIds : draft!.actionIds,
