@@ -27,8 +27,9 @@
 --
 -- The join itself (identity.join_public_tree, newest body in 0263) takes the new kind of reference as it stands.
 --
--- Who may call it. EXECUTE is the API's billing role's alone (debateai_billing_runtime), as for 0202's: the asks route calls it on the
--- request login.
+-- Who may call it. EXECUTE is the API's billing role's alone (debateai_billing_runtime), as for 0202's. No route of the product calls it yet:
+-- since 0297, Start holds the cards of a dig and the page reads which are taken, and both take 0202's three kinds of card alone. Task 31d
+-- decides whether an open point is asked for here or held as a card is.
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: expand
