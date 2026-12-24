@@ -2238,7 +2238,7 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0279: a waiting run's start in the new release and a waiting dig's place, for the waiting line on the API's system login; inside a
     // request each answers only the run's owner (NOT_WAITING, or SQL NULL, to anyone else).
     "identity.start_waiting_run_in_release(uuid,timestamp with time zone,text,bigint)", "identity.read_waiting_dig(uuid)",
-    // 0297: the cleaned version of the person's own debate, and their answer to it; each asks identity.request_owner_matches first.
+    // 0299: the cleaned version of the person's own debate, and their answer to it; each asks identity.request_owner_matches first.
     "cleaned_version.read_own(uuid,uuid)", "cleaned_version.answer_own(uuid,uuid,uuid,uuid,text,text,text,jsonb,bytea)",
     // 0262: the private copy's reservation before Start, its join after, its release when unused, a dig's re-open and the owner's read of
     // what they keep private on a page; each answers only inside the owner's own signed-in request (0130's context).
@@ -2498,7 +2498,7 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.request_email_change_bounded(uuid,uuid,text,uuid,bytea,jsonb,text,text,timestamp with time zone,jsonb,integer,bigint)",
   ] as const;
   const PUBLIC = [
-    // 0297: the sealed mark beside a page that is public now in a cleaned version; no proposal, no person, nothing of a page no longer public.
+    // 0299: the sealed mark beside a page that is public now in a cleaned version; no proposal, no person, nothing of a page no longer public.
     "cleaned_version.read_public_mark(uuid)",
     "core.latest_provider_probes(text[])", "core.read_current_release()",
     // 0185: the switches the site made (release keys and instants), no account's data.

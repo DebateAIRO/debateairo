@@ -1,4 +1,4 @@
--- 0297 · A cleaned version of a debate, kept until its owner answers (migrations/lineage/README.md "A cleaned version is kept (0297)").
+-- 0299 · A cleaned version of a debate, kept until its owner answers (migrations/lineage/README.md "A cleaned version is kept (0299)").
 --
 -- Plain words. A person asks to make a debate public and the check finds a private person's details in it. The site prepares a version
 -- without them and asks: publish this one, change the words yourself, or keep the debate private. This step is where that version

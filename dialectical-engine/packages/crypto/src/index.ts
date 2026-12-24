@@ -2519,7 +2519,7 @@ export const CONTENT_CARRIERS = Object.freeze([
   // version's end game and the notebook it was written from, what a path settles and the end game a report was told of; sealed under the
   // debate's own key and bound to the part ("endgame:first", "notebook:<update id>", "settled:b1", "report:<id>").
   "core.path_result_part",
-  // 0297: a cleaned version of a debate, the AIs' answers while it is prepared and the person's own words for it, each sealed under the
+  // 0299: a cleaned version of a debate, the AIs' answers while it is prepared and the person's own words for it, each sealed under the
   // debate's own key and bound to the row's id: private like the debate until its owner says yes.
   "cleaned_version.proposal",
   "cleaned_version.part_answer",

@@ -187,7 +187,7 @@ const WORKER_FUNCTIONS = [
   "held_copy.read_data_export(uuid,uuid)",
   // How each round of a copy's dig ended, the owner's re-opens and the strays (0262): wired, into debates.json beside each dig (digs.ts).
   "held_copy.read_data_export_way_out(uuid,uuid)",
-  // The cleaned versions of the person's debates and their answers to them (0297): wired, into debates.json, beside each debate, opened
+  // The cleaned versions of the person's debates and their answers to them (0299): wired, into debates.json, beside each debate, opened
   // under its own key (digs.ts).
   "cleaned_version.read_data_export(uuid,uuid)",
   "identity.complete_data_export(uuid,uuid,text,text,bigint,timestamp with time zone)",

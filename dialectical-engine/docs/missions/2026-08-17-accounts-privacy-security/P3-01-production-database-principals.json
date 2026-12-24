@@ -4816,7 +4816,7 @@
     },
     {
       "roleName": "debateai_rls_all_accounts",
-      "source": "migrations/0297_cleaned_versions.sql",
+      "source": "migrations/0299_cleaned_versions.sql",
       "grants": [
         "USAGE ON SCHEMA cleaned_version",
         "EXECUTE ON FUNCTION cleaned_version.read_stand(uuid)",
@@ -4840,7 +4840,7 @@
     },
     {
       "roleName": "debateai_billing_runtime",
-      "source": "migrations/0297_cleaned_versions.sql",
+      "source": "migrations/0299_cleaned_versions.sql",
       "grants": [
         "USAGE ON SCHEMA cleaned_version",
         "EXECUTE ON FUNCTION cleaned_version.read_own(uuid,uuid)",
@@ -4850,7 +4850,7 @@
     },
     {
       "roleName": "debateai_runtime",
-      "source": "migrations/0297_cleaned_versions.sql",
+      "source": "migrations/0299_cleaned_versions.sql",
       "grants": [
         "USAGE ON SCHEMA cleaned_version",
         "EXECUTE ON FUNCTION cleaned_version.read_public_mark(uuid)"
@@ -4858,7 +4858,7 @@
     },
     {
       "roleName": "debateai_erasure_runtime",
-      "source": "migrations/0297_cleaned_versions.sql",
+      "source": "migrations/0299_cleaned_versions.sql",
       "grants": [
         "USAGE ON SCHEMA erasure_cleaned_version",
         "EXECUTE ON FUNCTION erasure_cleaned_version.forget_erased_debate(uuid)"
@@ -4866,7 +4866,7 @@
     },
     {
       "roleName": "debateai_data_export_worker",
-      "source": "migrations/0297_cleaned_versions.sql",
+      "source": "migrations/0299_cleaned_versions.sql",
       "grants": [
         "USAGE ON SCHEMA cleaned_version",
         "EXECUTE ON FUNCTION cleaned_version.read_data_export(uuid,uuid)"

@@ -1,5 +1,5 @@
 /**
- * The cleaned versions of a person's debates IN THE DATA EXPORT (0297's cleaned_version.read_data_export): each is listed under its own
+ * The cleaned versions of a person's debates IN THE DATA EXPORT (0299's cleaned_version.read_data_export): each is listed under its own
  * debate with the person's answers to it, each text opened under the debate's own key and bound to its row; internal ids are left out, and
  * a text that can no longer be opened is said so. Rows are made up.
  */

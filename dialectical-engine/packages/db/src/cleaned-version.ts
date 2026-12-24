@@ -2,7 +2,7 @@ import type { Pool, PoolClient } from "pg";
 import type { CryptoEnvelope } from "@debateai/crypto";
 
 /**
- * A cleaned version of a debate, kept until its owner answers (migration 0297), through its definers only. Two callers:
+ * A cleaned version of a debate, kept until its owner answers (migration 0299), through its definers only. Two callers:
  *  - the site's own work, on the API's system login outside any request: what the debate stands at (`readStand`), a round of preparing
  *    (`begin`; `readDue`, `takeTry`, `holdTry`, `endTry`; `recordPartAnswer`, `noteUnanswered`, `finish`), the current proposal (`readCurrent`), the check of the person's own words
  *    (`recordWordsResult`), and the publishing (`mayPublish`, `markPublished`), with the tidying (`markOutOfDate`, `settle`);
@@ -187,5 +187,5 @@ export class PostgresCleanedVersionRepository {
   }
 }
 
-/** The mark functions 0297 adds beside 0276's (apps/api live/marks.ts LiveMarksBeside): a proposal that moves reaches the open pages. */
+/** The mark functions 0299 adds beside 0276's (apps/api live/marks.ts LiveMarksBeside): a proposal that moves reaches the open pages. */
 export const CLEANED_VERSION_LIVE_MARKS = Object.freeze({ list: "cleaned_version.read_list_marks", debate: "cleaned_version.read_debate_marks" });

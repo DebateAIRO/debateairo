@@ -91,8 +91,8 @@ const ERASURE_FUNCTION_SIGNATURES = Object.freeze([
  * not attest, (0247) in the erasure_digs schema, which the release before 0247 (counting those and erasure_reconcile) does not
  * attest, (0248) in the erasure_dig_rule schema, which the release before 0248 (counting those and erasure_digs) does not attest, and
  * (0262) in the erasure_held_copy schema, which the release before 0262 (counting those and erasure_dig_rule) does not attest, (0296)
- * in the erasure_publish_request schema, which the release before 0296 (counting those and erasure_held_copy) does not attest, and (0297)
- * in the erasure_cleaned_version schema, which the release before 0297 (counting those and erasure_publish_request) does not attest. Resolved
+ * in the erasure_publish_request schema, which the release before 0296 (counting those and erasure_held_copy) does not attest, and (0299)
+ * in the erasure_cleaned_version schema, which the release before 0299 (counting those and erasure_publish_request) does not attest. Resolved
  * by OID, never by text, on the attested pool; each entry lands with its step's section.
  */
 const ERASURE_RECONCILE_FUNCTION_SIGNATURES = Object.freeze([
@@ -119,7 +119,7 @@ const ERASURE_RECONCILE_FUNCTION_SIGNATURES = Object.freeze([
   // 0296: an erased debate's request to be made public and the refusal codes it keeps, in its own schema, erasure_publish_request, which
   // the release before (counting those and erasure_held_copy) does not attest; this release counts and pins it.
   FORGET_ERASED_DEBATE_PUBLISH_REQUEST,
-  // 0297: an erased debate's cleaned versions, in its own schema, erasure_cleaned_version, which the release before (counting those and
+  // 0299: an erased debate's cleaned versions, in its own schema, erasure_cleaned_version, which the release before (counting those and
   // erasure_publish_request) does not attest; this release counts and pins it.
   FORGET_ERASED_DEBATE_CLEANED_VERSIONS
 ] as const);
