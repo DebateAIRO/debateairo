@@ -1,16 +1,18 @@
 // tests/unit/end-game-seats.test.ts
 // The end game, stage 1 (Task 6): WHO SITS IN AN ATTACKER'S SEAT, and how an attacker's call is known everywhere a call is read. Of
 // several companies each attacker is of a company other than the writer's and than every seat before it; in a one-company debate they are
-// that company's own AIs: its other models first, then the writer's, each model once. A seat keeps the AI an earlier copy's record holds
+// that company's own AIs: its other models, each once; the writer's when it is alone, or when none of the others' attacks came back. A seat keeps the AI an earlier copy's record holds
 // at its first key (turn 0). The key is ENDGAME:ATTACK:<n + 3 × turn>, and its money is the answer's (SERVE), never walled. Data made up.
 import { describe, expect, it } from "vitest";
 import { costJobCode, costStepCode } from "@debateai/budget";
 import { TypedDomainError, debateRoleFromCallSiteKey, lengthCallStepOf } from "@debateai/kernel";
-import { previewFinalWriterRoleOf, previewThinkingStepOf } from "@debateai/providers";
+import {
+  PreviewGateUnsent, PreviewUnbilledRefusal, ProviderCallFailedError, ProviderContentUnacceptedError, previewFinalWriterRoleOf, previewThinkingStepOf
+} from "@debateai/providers";
 import { providerCallCostEnvelopePhase, providerCallSharedWall } from "@debateai/runner";
 import { END_GAME_ATTACK_PREFIX, endGameAttackKey, type StoryBackupCandidate, type StoryCheckerBackups } from "@debateai/story";
 import { askedFirstThenCheapest } from "../../apps/runner/src/cheapest-first.js";
-import { attackerSeats, oneCompanyAttackerSeats, type AttackerSeat } from "../../apps/runner/src/end-game-seats.js";
+import { attackerSeats, oneCompanyAttackerSeats, oneCompanyLastAttacker, type AttackerSeat } from "../../apps/runner/src/end-game-seats.js";
 
 const provider: StoryBackupCandidate["provider"] = { call: async () => { throw new Error("test: no call is made"); } };
 const member = (providerRef: string, maker: string): StoryBackupCandidate => Object.freeze({ provider, providerRef, maker });
@@ -86,6 +88,44 @@ describe("oneCompanyAttackerSeats: that company's own AIs, each model once", () 
     expect(seated(oneCompanyAttackerSeats(oneCompany, "a/big", 2, modelOf, () => ["b/x"]))).toEqual([[1, "a/small"]]);
     // The writer attacked while it was alone, and that was paid for: it keeps its seat, and the model that is there now takes the next.
     expect(seated(oneCompanyAttackerSeats(oneCompany, "a/big", 2, modelOf, (n) => (n === 1 ? ["a/big"] : [])))).toEqual([[1, "a/big"], [2, "a/small"]]);
+  });
+});
+
+describe("oneCompanyLastAttacker: none of the attacks came back", () => {
+  const big = member("a/big", "a");
+  const small = member("a/small", "a");
+  const other = member("b/x", "b");
+  const candidates: StoryCheckerBackups = Object.freeze({ candidates: [other, small, big] });
+  const modelOf = (ref: string): string => (ref === "a/big-again" ? "a/big" : ref);
+  const failed = (cause: unknown): Error => new ProviderCallFailedError(cause, 1, "FAILED", "row");
+  const FREE: readonly Error[] = [failed(new PreviewGateUnsent()), failed(new PreviewUnbilledRefusal("CONCURRENCY_LIMIT_REACHED")),
+    failed(new TypedDomainError("CHECK_NOT_SENT", "not sent")), failed(new TypedDomainError("OTHER_COMPANY_NOT_ASKED", "not asked"))];
+  const PAID: readonly Error[] = [failed(new Error("no answer in time")), new ProviderContentUnacceptedError(2, "SCHEMA_FAILED", "[]", "artifact", "row")];
+  const lost = (n: number, providerRef: string, error: Error) => ({ n, providerRef, error });
+  const last = (count: number, ...all: readonly ReturnType<typeof lost>[]) => {
+    const one = oneCompanyLastAttacker(candidates, "a/big", count, modelOf, all);
+    return one === null ? null : [one.n, one.seat.providerRef];
+  };
+
+  it("the writer takes the next free seat, whatever ended the others", () => {
+    for (const error of [...FREE, ...PAID]) expect(last(2, lost(1, "a/small", error)), String(error)).toEqual([2, "a/big"]);
+    expect(last(1)).toEqual([1, "a/big"]);
+  });
+
+  it("no seat is free: the seat of an attack that cost nothing; where each may have been paid for, nobody, so never more than the price counts", () => {
+    for (const error of FREE) expect(last(2, lost(1, "b/x", PAID[0]!), lost(2, "a/small", error)), String(error)).toEqual([2, "a/big"]);
+    for (const error of PAID) expect(last(2, lost(1, "b/x", error), lost(2, "a/small", error)), String(error)).toBeNull();
+    for (const [first, second] of [...FREE, ...PAID].flatMap((one) => [...FREE, ...PAID].map((two) => [one, two] as const))) {
+      const paid = [first, second].filter((error) => PAID.includes(error)).length;
+      expect(paid + (last(2, lost(1, "b/x", first), lost(2, "a/small", second)) === null ? 0 : 1)).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it("nobody when the writer's own model was among them, when it cannot be asked, and on a plan without attackers", () => {
+    expect(last(3, lost(1, "a/big", FREE[0]!))).toBeNull();
+    expect(last(3, lost(1, "a/big-again", FREE[0]!))).toBeNull();
+    expect(last(0)).toBeNull();
+    expect(oneCompanyLastAttacker({ candidates: [other, small] }, "a/big", 3, modelOf, [])).toBeNull();
   });
 });
 
