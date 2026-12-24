@@ -1134,9 +1134,9 @@ code meets a GO it refuses. Restart the runner after both gates are `active`.
 This change is in both gate files, `preview_budget_authority.py` and `preview_budget_helper.py` ("One odd answer is not
 a halt" above; for the NanoGPT answer without its cost figure, README-nanogpt.md), so both hashes change in every GO. The
 halt watcher (`gate_watch.py`) changes with it, to read the new counts. No limit, model, unit or key changes. Do it when
-no debate is running. Every installed gate takes it (DeepInfra, Anthropic, Perplexity and NanoGPT), one
-gate at a time, each with its own `G`, `GO`, `P` and service ("Redeploy (2026-10-12)" has the table; for NanoGPT they
-are in its own README's "Names"), in the steps of "Redeploy (2026-10-12)":
+no debate is running. Every gate that is on takes it (a gate that is switched off is left as it is: "Only for a gate that
+is on", in "Redeploy (2026-10-12)"), one gate at a time, each with its own `G`, `GO`, `P` and service (that section has
+the table; for NanoGPT they are in its own README's "Names"), in the steps of "Redeploy (2026-10-12)":
 1. Keep a copy of both gate files and the GO (its step 1).
 2. `stop` (its step 2).
 3. Install both gate files from the reviewed release, with the halt watcher's `gate_watch.py` beside them in the same
@@ -1262,8 +1262,8 @@ their way at that vendor), well under what the vendor itself allows, and not mor
 server. Calls beyond the figure are not lost: they wait their turn in the runner.
 
 **Installing it.** The change is in `preview_budget_authority.py` only; `preview_budget_helper.py` is the same file as
-before, and no unit, key or address list changes. Every installed gate takes it (DeepInfra, Anthropic, Perplexity and
-NanoGPT), one gate at a time, when no debate is running, in the six steps of "Redeploy (2026-10-12)"
+before, and no unit, key or address list changes. Every gate that is on takes it (a gate that is switched
+off is left as it is), one gate at a time, when no debate is running, in the six steps of "Redeploy (2026-10-12)"
 with that gate's own `G`, `GO`, `P` and service:
 1. Keep a copy of both gate files and the GO (its step 1).
 2. `stop` (its step 2).

@@ -18,6 +18,18 @@ describe('preview lifecycle shared helpers', () => {
     expect(readdirSync(dir)).toEqual(['api-launch.json']);
   });
 
+  it('a boot drop-in is out only when its file is missing: one that cannot be read counts as in place', async () => {
+    const dir = scratch(), path = join(dir, '50-gate.conf');
+    expect(await common.bootDropInPresent(path)).toBe(false);
+    symlinkSync(join(dir, 'gone.conf'), path);
+    expect(await common.bootDropInPresent(path)).toBe(true);
+    // A path below a file cannot be read (ENOTDIR), which is not the same as missing.
+    writeFileSync(join(dir, 'file'), '');
+    expect(await common.bootDropInPresent(join(dir, 'file', '50-gate.conf'))).toBe(true);
+    const gate = { ownSwitch: true, bootDropIn: join(dir, 'file', '50-gate.conf') };
+    expect(await common.gateSkippable(gate, common.bootDropInPresent)).toBe(false);
+  });
+
   it('refuses to replace a symlink or a directory at the target path', async () => {
     const dir = scratch();
     writeFileSync(join(dir, 'real.json'), 'x');
