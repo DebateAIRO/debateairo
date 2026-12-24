@@ -203,6 +203,28 @@ describe("a final answer written under another release stands beside its own not
     expect(askEndGame(third, CHECK, N1)).toBeNull();
   });
 
+  it("two older writings in one turn: a check, an attack or a repair there may be of either, so only a writing stands and only a writing steers", () => {
+    const of = (name: string, contractId: string, id: string, actorRef = "a", contractHash = OLD): RecordedAttempt => ({ ...answered(name, actorRef, "old", contractHash, id), contractId, notebookHash: N1 });
+    const JUDGED = [[CHECK, "end-game.check.v1"], [ATTACK, "end-game.attack.v1"], ["COMPOSER:SYNTHESIZER:RETRY:2", "end-game.repair.v1"]] as const;
+    const judged = JUDGED.map(([name, contractId], at) => of(name, contractId, String(at + 1)));
+    const [first, second] = [of(WRITE, "end-game.write.v1", "8"), of("COMPOSER:SYNTHESIZER:RETRY:3", "end-game.write.v1", "9", "b")] as const;
+    const steers = (target: ReplayBook) => target.answeredBy((key) => JUDGED.some(([name]) => name === key), { contractHash: NEW, notebookHash: N1 });
+    const two = book(first, second, ...judged);
+    expect(steers(two)).toEqual([]);
+    expect(askEndGame(two, WRITE, N1)?.stood).toBe(true);
+    for (const [name] of JUDGED) expect(askEndGame(two, name, N1)).toBeNull();
+    // One writing, or the second in another turn, or by this very release: as before.
+    for (const others of [[], [of("COMPOSER:SYNTHESIZER:RETRY:5", "end-game.write.v1", "9", "b")], [of("COMPOSER:SYNTHESIZER:RETRY:3", "end-game.write.v1", "9", "b", NEW)]]) {
+      const one = book(first, ...others, ...judged);
+      expect(steers(one)).toEqual(["a"]);
+      for (const [name] of JUDGED) expect(askEndGame(one, name, N1)?.stood).toBe(true);
+    }
+    // After a dig alike.
+    const dig = (...writings: readonly string[]) => book(...writings.map((name, at) => of(name, "end-game.write.after-dig.v1", String(at + 1), at === 0 ? "a" : "b")), of("ANSWER_UPDATE:ANSWER_CHECK:1", "end-game.check.v1", "9"));
+    expect(askEndGame(dig(UPDATE), "ANSWER_UPDATE:ANSWER_CHECK:1", N1)?.stood).toBe(true);
+    expect(askEndGame(dig(UPDATE, "ANSWER_UPDATE:ANSWER:3"), "ANSWER_UPDATE:ANSWER_CHECK:1", N1)).toBeNull();
+  });
+
   it("the ordinary answer at the same names is as before; an instruction that cannot be read is no answer to an end game's request", () => {
     const ordinary = { ...answered(WRITE, "a", "old", OLD, "1"), contractId: "report.answer.v6" };
     expect(ask(book(ordinary), WRITE, "a", "new")?.stood).toBe(true);

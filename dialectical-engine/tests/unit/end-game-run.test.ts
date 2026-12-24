@@ -15,12 +15,13 @@ import {
   type StoryBackupCandidate
 } from "@debateai/story";
 import {
-  END_GAME_WRITE_FAILED, buildsOnOf, endGameAnsweredBy, endGameAttackersFor, endGameCallSiteKey, endGameLastTryOf, endGameMaterialOf, endGameNotebookHash,
+  END_GAME_WRITE_FAILED, buildsOnOf, endGameAnsweredBy, endGameAttackersFor, endGameCallSiteKey, endGameKeysOfTurn, endGameLastTryOf, endGameMaterialOf, endGameNotebookHash,
   endGameStoredMeanwhile, endGameTurnOf, ordinaryAnswerOnRecord, pageLinkReaderOf, runEndGame, type EndGameRunInput, type EndGameServed
 } from "../../apps/runner/src/end-game.js";
 import {
-  callCreditsOf, contractIdOf, createReplayBook, notebookHashOf, recordedCallWordsOf, recordedCalls, replayingGateway, waiveOlderEndGame, type RecordedAttempt
+  callCreditsOf, contractIdOf, createReplayBook, endGameTurnAt, notebookHashOf, recordedCallWordsOf, recordedCalls, replayingGateway, waiveOlderEndGame, type RecordedAttempt
 } from "../../apps/runner/src/run-replay.js";
+import { endGameAfterDigCallSiteKey } from "../../apps/runner/src/end-game-after-dig.js";
 import { engineContractHash } from "../../apps/runner/src/engine-contracts.js";
 import { holdRunPassages, passageRecordedPacket, releaseRunPassages } from "../../apps/runner/src/passage-record.js";
 import { attackerSeats } from "../../apps/runner/src/end-game-seats.js";
@@ -764,7 +765,8 @@ describe("a debate that goes on under another release, with an end game's calls 
   const OLD_SEAL = "0".repeat(64);
   const STEPS = { WRITE: ["COMPOSER:SYNTHESIZER:INITIAL:1", END_GAME_WRITE_CONTRACT_ID, ANSWER], CHECK: ["POST_COMPOSE_R9:EVALUATOR:1", END_GAME_CHECK_CONTRACT_ID, { gaps: [GAP] }],
     ATTACK_1: ["ENDGAME:ATTACK:1", END_GAME_ATTACK_CONTRACT_ID, NOTHING], REPAIR: ["COMPOSER:SYNTHESIZER:RETRY:2", END_GAME_REPAIR_CONTRACT_ID, REPAIRED],
-    CHECK_AGAIN: ["POST_COMPOSE_R9:EVALUATOR:2", END_GAME_CHECK_CONTRACT_ID, { gaps: [] }] } as const;
+    CHECK_AGAIN: ["POST_COMPOSE_R9:EVALUATOR:2", END_GAME_CHECK_CONTRACT_ID, { gaps: [] }],
+    BACKUP_WRITE: ["COMPOSER:SYNTHESIZER:RETRY:3", END_GAME_WRITE_CONTRACT_ID, ANSWER] } as const;
   type Older = Readonly<Partial<Record<keyof typeof STEPS, string>>>;
   /** An answered, charged call as the ledger keeps it; its charge is named after its step. */
   const onRecord = (step: keyof typeof STEPS, actorRef: string, notebookHash: string, contractHash = OLD_SEAL): RecordedAttempt => {
@@ -935,6 +937,32 @@ describe("a debate that goes on under another release, with an end game's calls 
       // Each once: a charge handed over twice would be taken off the person's count twice.
       expect(waived).toEqual(callsOf(WHOLE));
     });
+
+  it("an older turn with two writings: a check of one of them never stands for the other; the answer read back is checked anew, at the site's cost", async () => {
+    const older = { older: { WRITE: WRITER, BACKUP_WRITE: THIRD, CHECK: CHECKER }, sameNotebook: true } as const;
+    const { bought, waived, served } = await runWith(older);
+    expect(callKeys(bought)).toEqual(JUDGED);
+    expect(waived).toEqual(["old:CHECK"]);
+    expect([served!.endGame.title, served!.endGame.unchecked]).toEqual([ANSWER.title, undefined]);
+    // A backup checks in its place: the older check is the site's all the same, and the person pays one.
+    const away = await runWith({ ...older, script: says((key) => (key === "POST_COMPOSE_R9:EVALUATOR:1" ? down() : undefined)) });
+    expect(askedOf(away.bought, "POST_COMPOSE_R9:").map((at) => at.split(" ")[0])).toEqual(["POST_COMPOSE_R9:EVALUATOR:1", "POST_COMPOSE_R9:EVALUATOR:1:BACKUP"]);
+    expect(away.waived).toEqual(["old:CHECK"]);
+    // Nor does an attack or a repair of that turn: each may be of the other writing.
+    const whole = await runWith({ ...older, older: { ...older.older, ATTACK_1: FOURTH, REPAIR: WRITER } });
+    expect(callKeys(whole.bought)).toEqual(JUDGED);
+    expect(whole.waived).toEqual(["old:ATTACK_1", "old:CHECK"]);
+    // One writing alone keeps its check.
+    expect(askedOf((await runWith({ older: { WRITE: WRITER, CHECK: CHECKER }, sameNotebook: true })).bought, "POST_COMPOSE_R9:EVALUATOR:1")).toEqual([]);
+  }, 20_000);
+
+  it("every call of an end game is known by its turn", () => {
+    const turns = [0, 1, 2, 3].map((turn) => [...new Set(endGameKeysOfTurn(turn).map(endGameTurnAt))]);
+    expect(turns).toEqual([["answer:0"], ["answer:1"], ["answer:2"], ["answer:3"]]);
+    const afterDig = (["WRITE", "REPAIR", "CHECK", "CHECK_AGAIN"] as const).flatMap((step) => [false, true].map((backup) => endGameTurnAt(endGameAfterDigCallSiteKey(step, backup))));
+    expect([...new Set(afterDig)]).toEqual(["dig"]);
+    expect(endGameTurnAt("PATH_OUTCOME:WRITER:1:1")).toBeNull();
+  });
 
   it("a notebook that holds a page's passage is known by the passage's name, in the record and in the turn's choice alike", async () => {
     const PASSAGE = "The pier report says the dough rested for exactly thirteen hours before it was baked.";
