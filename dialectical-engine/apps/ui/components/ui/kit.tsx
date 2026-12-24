@@ -99,29 +99,33 @@ const TRUST_CLASS: Record<Trust, string> = { sure: "t-sure", case: "t-case", arg
 export function TrustWord({ kind, children }: { kind: Trust; children: ReactNode }): JSX.Element {
   return <span className={`tw ${TRUST_CLASS[kind]}`}>{children}</span>;
 }
-/** The four shades of a debate or a path (kit.mix): how many points ended sure, sure for the case, still argued, didn't hold. */
-export function Mix({ sure = 0, cased = 0, argued = 0, fell = 0 }: { sure?: number; cased?: number; argued?: number; fell?: number }): JSX.Element {
-  const parts: Array<[string, number]> = [["sh-sure", sure], ["sh-case", cased], ["sh-argued", argued], ["sh-fell", fell]];
+/**
+ * The four shades of a debate or a path (kit.mix): how many points ended sure, sure for the case, still argued, didn't hold. `same`: how many
+ * only an AI of the writer's own company agreed with, in a grey of their own, so the bar never stands full of another shade over them.
+ */
+export function Mix({ sure = 0, cased = 0, same = 0, argued = 0, fell = 0 }: { sure?: number; cased?: number; same?: number; argued?: number; fell?: number }): JSX.Element {
+  const parts: Array<[string, number]> = [["sh-sure", sure], ["sh-case", cased], ["sh-same", same], ["sh-argued", argued], ["sh-fell", fell]];
   return (
     <span className="mix" aria-hidden="true">
       {parts.filter(([, n]) => n > 0).map(([c, n]) => <span key={c} className={c} style={{ flexGrow: n }} />)}
     </span>
   );
 }
-/** What the four shades mean, in words (kit.key). */
-export function ShadeKey({ sure, cased, argued, fell, only }: { sure: ReactNode; cased: ReactNode; argued: ReactNode; fell: ReactNode;
+/** What the four shades mean, in words (kit.key). `same`: the grey one's words, on a page whose bar shows it. */
+export function ShadeKey({ sure, cased, same, argued, fell, only }: { sure: ReactNode; cased: ReactNode; same?: ReactNode; argued: ReactNode; fell: ReactNode;
   /** Only these shades, in their order (a page that never shows the others); none: no key. Absent: all four, as always. */
   only?: ReadonlySet<"SURE" | "SURE_FOR_CASE" | "STILL_ARGUED" | "DIDNT_HOLD"> }): JSX.Element | null {
+  const grey = same === undefined ? null : <span><i className="sh-same" />{same}</span>;
   if (only !== undefined) {
     const shown = ([["SURE", "sh-sure", sure], ["SURE_FOR_CASE", "sh-case", cased], ["STILL_ARGUED", "sh-argued", argued], ["DIDNT_HOLD", "sh-fell", fell]] as const)
       .filter(([word]) => only.has(word));
-    if (shown.length === 0) return null;
-    return <p className="key">{shown.map(([word, shade, words]) => <span key={word}><i className={shade} />{words}</span>)}</p>;
+    if (shown.length === 0 && grey === null) return null;
+    return <p className="key">{shown.map(([word, shade, words]) => <span key={word}><i className={shade} />{words}</span>)}{grey}</p>;
   }
   return (
     <p className="key">
       <span><i className="sh-sure" />{sure}</span><span><i className="sh-case" />{cased}</span>
-      <span><i className="sh-argued" />{argued}</span><span><i className="sh-fell" />{fell}</span>
+      <span><i className="sh-argued" />{argued}</span><span><i className="sh-fell" />{fell}</span>{grey}
     </p>
   );
 }

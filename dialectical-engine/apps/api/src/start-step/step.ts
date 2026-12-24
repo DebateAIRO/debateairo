@@ -24,7 +24,7 @@ import type { StartPassGates } from "./gates.js";
 import { createStartBusyBook, startModelOfSeat, startSeatsFor, type StartBusyBook } from "./seats.js";
 import {
   newStartTryRef, signStartCheck, signStartCombine, signStartList, signStartMenu, startBoxHashOf, startBoxHashOfRef, startCanonicalJson,
-  startCheckJudgedAsPublicText, startDigTryRefOf, startMembersHash, startPublicDigContextOf, startRefVersionOf, startTryRefOfCheck, startTryRefOfId, verifyStartCheck,
+  startCheckJudgedAsPublicText, startDigTryRefOf, startMembersHash, startPickTextsHash, startPublicDigContextOf, startRefVersionOf, startTryRefOfCheck, verifyStartCheck, startTryRefOfId,
   verifyStartListsCheck, verifyStartMergeRequest, type StartCombineContext, type StartStepKey
 } from "./signing.js";
 import { preStartKindOfCallSite, type StartCallEnd, type StartTransport } from "./transport.js";
@@ -535,7 +535,7 @@ export function createStartStep(deps: Readonly<{
     if (words === null || !words.success) return noneOf("UNREADABLE");
     const { title, question } = words.data;
     return deepFrozen({ source: "AI" as const, title, question,
-      combine_ref: signStartCombine(deps.key, { ownerScope: input.ownerScope, context, membersHash, title, question,
+      combine_ref: signStartCombine(deps.key, { ownerScope: input.ownerScope, context, membersHash, title, question, pickTextsHash: startPickTextsHash(input.members),
         ...(context.kind === "MENU" ? { questionLine: main.questionLine } : {}) }) });
   };
 

@@ -37,6 +37,8 @@ vi.mock("@/components/SensitiveDataConsent", () => ({
   useSensitiveDataConsent: () => ({ ensureConsent: async () => true, declined: false, dialog: null })
 }));
 vi.mock("@/lib/api", () => ({
+  heldSessionCookie: () => null,
+  holdsNoSession: () => false,
   COOKIE_SESSION_MARKER: "cookie",
   createDebate: (...args: unknown[]) => server.createDebate(...args),
   contractClient: {

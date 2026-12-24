@@ -18,6 +18,7 @@ import {
 } from "@/lib/v4/mapLooks";
 import { findOpenQuestion, isFinishedRewrite, openQuestionsOf, rewriteDelayed } from "@/lib/v4/mapModel";
 import { digPauseCardLine, pauseOfDig } from "@/lib/v4/monthPause";
+import { answerHoldsWithheld } from "@/lib/v4/sameCompanyDig";
 import { useMapKeys } from "@/lib/v4/useMapKeys";
 import type { DigView, TrustWord, V4Branch, V4Map, V4MoreItem, V4OpenQuestion, V4Path, V4Selection } from "@/lib/v4/types";
 import type { PickRefusal } from "@/lib/v4/suggestions";
@@ -27,6 +28,7 @@ import {
 import { useDigSeeds, V4DigSeedLeaves } from "./V4DigSeed";
 import { V4RewriteCardNote } from "./V4PathRewrite";
 import { DigResultWord } from "./V4DigGaveBack";
+import { SAME_COMPANY_MEANING_KEY } from "@/lib/v4/oneCompany";
 import { digViewResult } from "@/lib/v4/digResult";
 import { textLangOf } from "@/components/debateTextLang";
 import { V4PathDecides, V4PathSettledList } from "./V4EndGame";
@@ -376,6 +378,11 @@ export function LevelWords(props: Readonly<{ level: number; catalog: MessageCata
   return <span className="sr">{t(props.catalog, "v4.map.level", { n: props.level })}</span>;
 }
 
+/** The outcomes said in a line of words, never as a tag. */
+function hasTag(outcome: DigOutcome | null): outcome is DigResult {
+  return outcome !== null && outcome !== "NOTHING_NEW" && outcome !== "UNCHANGED";
+}
+
 const RESULT_TAG_KEYS: Readonly<Record<DigResult, string>> = Object.freeze({
   CORRECTED: "v4.result.tag.CORRECTED",
   ADDED_TO: "v4.result.tag.ADDED_TO",
@@ -385,7 +392,8 @@ const RESULT_CARD_KEYS: Readonly<Record<DigOutcome, string>> = Object.freeze({
   CORRECTED: "v4.result.card.CORRECTED",
   ADDED_TO: "v4.result.card.ADDED_TO",
   CONFIRMED: "v4.result.card.CONFIRMED",
-  NOTHING_NEW: "v4.result.card.NOTHING_NEW"
+  NOTHING_NEW: "v4.result.card.NOTHING_NEW",
+  UNCHANGED: "v4.rewrite.state.NO_CHANGE"
 });
 
 /** journey-f11: one of the three result tags: the design's tag, its word never colour alone (dig-d4 A). */
@@ -414,7 +422,7 @@ export function pathMarks(path: V4Path, digs: readonly DigView[], news: boolean)
   if (path.result !== undefined) return { tag: null, seal: false };
   const found = pathOutcome(path, digs);
   const outcome = found?.outcome ?? null;
-  const tag = news && outcome !== null && outcome !== "NOTHING_NEW" ? outcome : null;
+  const tag = news && hasTag(outcome) ? outcome : null;
   return { tag, seal: outcome === "CONFIRMED" && pathHolds(path) };
 }
 
@@ -463,6 +471,11 @@ export function openNote(question: V4OpenQuestion, picked: boolean, choice: V4Di
   return openKindWords(question, catalog);
 }
 
+/** A dig's outcome as its card says it: the card's word for CONFIRMED is that the answer holds, so where nothing may say so, only that nothing changed. */
+function saidOutcome(outcome: DigOutcome | null, map: Readonly<{ oneCompany: boolean; answerOneCompany?: boolean | undefined }>): DigOutcome | null {
+  return outcome === "CONFIRMED" && answerHoldsWithheld(map) ? "UNCHANGED" : outcome;
+}
+
 /**
  * The dig card's line (draft 5.5): waiting, looking into it, didn't finish, or once done what it found (journey-f11: the
  * result line, "Confirmed: the answer holds", "Corrected", "Added to", or "Nothing new was found"); a dig whose result
@@ -470,8 +483,11 @@ export function openNote(question: V4OpenQuestion, picked: boolean, choice: V4Di
  * paused at the month wall says so.
  * Owner review 3 Nov (wait-f2): with the page's `locale`, a paused dig reads "Dig · paused until 1 Dec", then "Dig ·
  * ready to continue" once the server says its month has reset (without it, the older undated line).
+ * `oneCompany`: one company wrote the debate the dig is of; `answerOneCompany`: a dig of one company rewrote its main answer that stands. A
+ * dig that left its path as it was, and may not be called confirmed, says so; one of a card under the main question rewrites no path, so it
+ * is only "done".
  */
-export function digNote(dig: DigView, catalog: MessageCatalog, locale?: string): string {
+export function digNote(dig: DigView, catalog: MessageCatalog, locale?: string, oneCompany = false, answerOneCompany = false): string {
   if (dig.state === "FAILED") return t(catalog, "v4.rewrite.digCard.FAILED");
   if (dig.state === "WAITING") return t(catalog, "v4.rewrite.digCard.WAITING");
   if (dig.state === "RUNNING") {
@@ -484,8 +500,8 @@ export function digNote(dig: DigView, catalog: MessageCatalog, locale?: string):
   if (rewriteDelayed(rewrite)) return t(catalog, "v4.rewrite.digCard.DELAYED");
   if (rewrite !== null && rewrite.state === "WRITING") return t(catalog, "v4.rewrite.digCard.REWRITING");
   if (rewrite !== null && rewrite.state === "FAILED") return t(catalog, "v4.rewrite.digCard.REWRITE_FAILED");
-  const outcome = digOutcome(dig);
-  return t(catalog, outcome === null ? "v4.rewrite.digCard.DONE" : RESULT_CARD_KEYS[outcome]);
+  const outcome = saidOutcome(digOutcome(dig, oneCompany), { oneCompany, answerOneCompany });
+  return t(catalog, outcome === null || (outcome === "UNCHANGED" && rewrite === null) ? "v4.rewrite.digCard.DONE" : RESULT_CARD_KEYS[outcome]);
 }
 
 /** A dig still at work: waiting, running, or (W4-6) rewriting the path it came from. */
@@ -646,6 +662,8 @@ export function V4PathCard(props: Readonly<{
   onSelect(viaKeyboard: boolean): void;
   catalog: MessageCatalog;
   locale: string;
+  /** The map's `answerOneCompany`: a dig of one company rewrote the main answer that stands, so no line says that it holds. */
+  answerOneCompany?: boolean | undefined;
   /** The served map's digs: the path's result tag, its "Holds" seal and its rewrite line (absent: none). */
   digs?: readonly DigView[];
   /** dig-d4 B: the card's one-time reveal plays now. */
@@ -736,7 +754,7 @@ export function V4PathCard(props: Readonly<{
         ) : (
           <>
             {showLine ? fold.line : null}
-            <V4TrustBar counts={path.counts} unchecked={path.unchecked} catalog={catalog} word={path.trust ?? null}
+            <V4TrustBar counts={path.counts} unchecked={path.unchecked} sameCompanyAgreed={path.sameCompanyAgreed} catalog={catalog} word={path.trust ?? null}
               {...(path.oneCompany === true ? { oneCompany: true } : {})} />
             <span className="mp-cFoot">
               <span className={compact ? "mp-cWords m4OutMeta" : "mp-cWords m4MapPathMeta"}>
@@ -744,7 +762,7 @@ export function V4PathCard(props: Readonly<{
                 {path.result === undefined ? null : <DigResultWord view={path.result} catalog={catalog} />}
                 <TrustWordTag path={path} catalog={catalog} />
                 {marks.seal ? <HoldsSeal catalog={catalog} /> : null}
-                {digs === null ? null : <V4RewriteCardNote path={path} catalog={catalog} locale={props.locale} digs={digs} />}
+                {digs === null ? null : <V4RewriteCardNote path={path} catalog={catalog} locale={props.locale} digs={digs} answerOneCompany={props.answerOneCompany === true} />}
               </span>
               <CardGo />
             </span>
@@ -954,15 +972,16 @@ export function DigCardWords(props: Readonly<{ dig: DigView; catalog: MessageCat
   /** The map's digs, so a card dug twice gives each dig its own result (lib/v4/digResult.ts cardResultOfDig). */
   digs?: readonly DigView[] }>) {
   const { dig, catalog } = props;
-  const note = digNote(dig, catalog, props.locale);
+  const oneCompany = props.map?.oneCompany === true;
+  const note = digNote(dig, catalog, props.locale, oneCompany, props.map?.answerOneCompany);
   const parts = lineParts(note);
   const label = props.readOnly ? parts.length > 1 ? parts[0]! : t(catalog, "v4.seed.yourDig") : t(catalog, "v4.seed.yourDig");
   const said = parts.length > 1 ? parts.slice(1).join(" ") : note;
   const rewrite = dig.rewrite ?? null;
   const rewriting = rewrite !== null && (rewrite.state === "WRITING" || rewrite.state === "FAILED");
-  const outcome = dig.state === "DONE" && !rewriting ? digOutcome(dig) : null;
+  const outcome = dig.state === "DONE" && !rewriting ? saidOutcome(digOutcome(dig, oneCompany), { oneCompany, answerOneCompany: props.map?.answerOneCompany }) : null;
   // What the dig gave back, when it kept its result: its word stands where the older outcome line would.
-  const result = rewriting ? null : digViewResult(dig, props.map, props.digs ?? [dig]);
+  const gave = rewriting ? null : digViewResult(dig, props.map, props.digs ?? [dig]);
   const ground = digGround(dig);
   const paused = pauseOfDig(dig) !== null;
   const kind = dig.state === "FAILED" ? "bad" : paused || dig.state === "WAITING" ? "wait" : ground === "LOOKING" ? "run" : "done";
@@ -972,14 +991,14 @@ export function DigCardWords(props: Readonly<{ dig: DigView; catalog: MessageCat
     <>
       <span className="sm mut">{label}</span>
       <TitleText className="mp-digT m4MapDigTitle" title={digTitle(dig, catalog, 70, props.map)} catalog={catalog} />
-      {result !== null ? <span className="row g8 m4MapNote"><DigResultWord view={result} catalog={catalog} /></span> : outcome !== null && outcome !== "NOTHING_NEW"
+      {gave !== null ? <span className="row g8 m4MapNote"><DigResultWord view={gave} catalog={catalog} /></span> : hasTag(outcome)
         ? <span className="row g8 m4MapNote"><span className="tag">{said}</span></span>
         : <span className="m4MapNote"><State kind={kind} className={cx("state", kind, pulse && "m4MapPulse", paused && "m4PauseDot")}>{said}</State></span>}
       {dig.state === "DONE" && dig.headline !== null && dig.headline.trim().length > 0
         ? <span className="sm t2 m4MapDigHeadline" data-ai-generated="true">{dig.headline}</span>
         : null}
       {/* A dig of one company (its own run read) says so in its bar's words, whatever the debate above it is. */}
-      {dig.state === "DONE" && dig.counts !== null ? <V4TrustBar counts={dig.counts} catalog={catalog} {...(dig.oneCompany === true ? { oneCompany: true } : {})} /> : null}
+      {dig.state === "DONE" && dig.counts !== null ? <V4TrustBar counts={dig.counts} sameCompanyAgreed={dig.sameCompanyAgreed} catalog={catalog} {...(dig.oneCompany === true ? { oneCompany: true } : {})} /> : null}
     </>
   );
 }
@@ -1403,7 +1422,7 @@ export function V4MapTree(props: MapPiecesProps) {
                 >
                   <span className="q m4MapRootTitle" {...textLangOf(props.textLang)}>{firstCardQuestion(map)}</span>
                   {/* The question's bar says the answer's own word where it has one (a path debate's main trust), as the answer card does. */}
-                  {run ? null : <V4TrustBar counts={map.counts} unchecked={map.unchecked} catalog={catalog} answerWord={map.mainTrust ?? null}
+                  {run ? null : <V4TrustBar counts={map.counts} unchecked={map.unchecked} sameCompanyAgreed={map.sameCompanyAgreed} catalog={catalog} answerWord={map.mainTrust ?? null}
                     {...(map.oneCompany === true ? { oneCompany: true } : {})} {...(map.answerOneCompany === true ? { answerOneCompany: true } : {})} />}
                   {props.changed.has("root") ? <NewDot catalog={catalog} /> : null}
                   <LevelWords level={1} catalog={catalog} />
@@ -1439,6 +1458,7 @@ export function V4MapTree(props: MapPiecesProps) {
                             running={props.running === true}
                             compact={false}
                             onSelect={(keyboard) => props.onSelect(id, keyboard)}
+                            answerOneCompany={map.answerOneCompany}
                             catalog={catalog}
                             locale={props.locale ?? "en"}
                             digs={digs}
@@ -1473,13 +1493,13 @@ export function V4MapTree(props: MapPiecesProps) {
                           ) : null}
                           <TitleText className="q m4MapPathTitle" title={title} catalog={catalog} lang={props.textLang} />
                           {lineNode}
-                          <V4TrustBar counts={path.counts} unchecked={path.unchecked} catalog={catalog} {...(path.oneCompany === true ? { oneCompany: true } : {})} />
+                          <V4TrustBar counts={path.counts} unchecked={path.unchecked} sameCompanyAgreed={path.sameCompanyAgreed} catalog={catalog} {...(path.oneCompany === true ? { oneCompany: true } : {})} />
                           <span className="mp-cFoot">
                             <span className="mp-cWords m4MapPathMeta">
                               {path.result === undefined ? null : <DigResultWord view={path.result} catalog={catalog} />}
                               <TrustWordTag path={path} catalog={catalog} />
                               {marks.seal ? <HoldsSeal catalog={catalog} /> : null}
-                              <V4RewriteCardNote path={path} catalog={catalog} locale={props.locale ?? "en"} digs={digs} />
+                              <V4RewriteCardNote path={path} catalog={catalog} locale={props.locale ?? "en"} digs={digs} answerOneCompany={map.answerOneCompany === true} />
                             </span>
                             <CardGo />
                           </span>
@@ -1524,7 +1544,7 @@ export function V4MapTree(props: MapPiecesProps) {
       <div className="mp-legend m4MapLegendBox">
         <div className="mp-tHead"><Tile icon="info" size="sm" /><p className="sm b">{t(catalog, "v4.map.legendLabel")}</p></div>
         <ul className="key mp-keyList m4MapLegend" aria-label={t(catalog, "v4.map.legendLabel")}>
-          <MapLegendItems catalog={catalog} {...(map.oneCompany === true ? { only: wordsOfMap(map) } : {})} />
+          <MapLegendItems catalog={catalog} grey={map.sameCompanyAgreed} {...(map.oneCompany === true ? { only: wordsOfMap(map) } : {})} />
         </ul>
         {/* V4B-M1 (keyboard audit 2026-11-12): the map's keys. A read-only map (the hand-off map, a public debate) has no pick
             boxes: its line names only the keys that move. */}
@@ -1542,7 +1562,9 @@ export function V4MapTree(props: MapPiecesProps) {
  */
 export function MapLegendItems(props: Readonly<{ catalog: MessageCatalog;
   /** A one-company debate: only the shades its map shows (none: no shade line). Absent: all four, as always. */
-  only?: ReadonlySet<TrustWord> }>) {
+  only?: ReadonlySet<TrustWord>;
+  /** How many points of the map carry the grey mark: with any, the last line says what it means. */
+  grey?: number | undefined }>) {
   const { catalog } = props;
   const shows = (word: TrustWord): boolean => props.only === undefined || props.only.has(word);
   const shades = props.only === undefined || props.only.size > 0;
@@ -1559,6 +1581,7 @@ export function MapLegendItems(props: Readonly<{ catalog: MessageCatalog;
       {shows("SURE_FOR_CASE") ? <li><i className="sh-case m4MapKey m4BarCase" aria-hidden="true" />{t(catalog, "v4.trust.SURE_FOR_CASE")}</li> : null}
       {shows("STILL_ARGUED") ? <li><i className="sh-argued m4MapKey m4BarArgued" aria-hidden="true" />{t(catalog, "v4.trust.STILL_ARGUED")}</li> : null}
       {shows("DIDNT_HOLD") ? <li><i className="sh-fell m4MapKey m4BarFell" aria-hidden="true" />{t(catalog, "v4.trust.DIDNT_HOLD")}</li> : null}
+      {(props.grey ?? 0) > 0 ? <li data-legend-same-company=""><i className="mp-kSame sh-same m4MapKey" aria-hidden="true" />{t(catalog, SAME_COMPANY_MEANING_KEY)}</li> : null}
     </>
   );
 }

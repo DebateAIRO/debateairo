@@ -367,7 +367,7 @@ describe('the runbook says what the end-of-debate check does by itself on this s
     const gate = read('packages/providers/ops/preview_budget_authority.py');
     expect(gate).toMatch(/day = bucharest_day\(moment\)\n\s+ledger = store\.ledger\(day\)/u);
     expect(gate).toContain("raise SafetyError('DAILY_CALL_LIMIT_REACHED')");
-    expect(gate).toContain("raise SafetyError('TEAM_DAILY_BUDGET_REACHED')");
+    expect(gate).toContain("raise TurnedAwayBecause('TEAM_DAILY_BUDGET_REACHED',");
     expect(read('apps/api/src/question-check/ask-gate.ts')).toContain('body: { error: "QUESTION_CHECK_UNAVAILABLE", message: "QUESTION_CHECK_UNAVAILABLE" }');
   });
 

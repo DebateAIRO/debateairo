@@ -11,8 +11,13 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setPathname } from "next/navigation";
-import type { RunProjection } from "@debateai/contract";
+import { ContractHttpError, type RunProjection } from "@debateai/contract";
 import { V4RunDock } from "../../apps/ui/components/v4/V4RunDock.js";
+import { announceSessionChange } from "../../apps/ui/components/support/sessionChange.js";
+import { LINGER_MS, LOOK_EVERY_MS, SETTLE_MS, TELL_GAP_MS } from "../../apps/ui/lib/v4/liveLine.js";
+import { SESSION_ANSWER_LATE_MS } from "../../apps/ui/lib/v4/sessionDoubt.js";
+import { liveLineFetch, LiveLineStandIn } from "../../tools/v4-mock-api/live-line.js";
+import { loadedAt } from "../support/page-door.js";
 
 const EN = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/v4.json"), "utf8")) as Record<string, string>;
 const RUN = "55555555-5555-4555-8555-555555550024";
@@ -20,16 +25,24 @@ const DIG = "55555555-5555-4555-8555-555555550025";
 const QUESTION = "Should the library open on Sundays?";
 const READY_BY = new Date(2026, 11, 14, 14, 38);
 
-const server = vi.hoisted(() => ({ run: null as unknown, reads: [] as string[] }));
+const server = vi.hoisted(() => ({ run: null as unknown, reads: [] as string[], lists: 0, signedOut: false, over: false, notTheirs: false, slow: null as Promise<void> | null }));
 vi.mock("@/lib/contractClient", async (original) => ({
   ...(await original<typeof import("../../apps/ui/lib/contractClient.js")>()),
+  holdsNoSession: () => server.signedOut,
   contractClient: {
-    readAnswerIndex: async () => ({ items: [], limit: 12, offset: 0, total: 2, open_runs: [
+    readAnswerIndex: async () => ((server.lists += 1), {  items: [], limit: 12, offset: 0, total: 2, open_runs: [
       { run_ref: DIG, question_line: "Dig: why Sundays?", state: "RUNNING", terminal_reason: null, created_at_sequence: 9, dug_from: RUN },
       { run_ref: RUN, question_line: QUESTION, state: "RUNNING", terminal_reason: null, created_at_sequence: 8, dug_from: null }
     ] }),
     readRun: async (id: string) => {
       server.reads.push(id);
+      await server.slow;
+      if (server.over) {
+        // As the site's client does with such an answer: the browser's cookie goes.
+        server.signedOut = true;
+        throw new ContractHttpError("SESSION_REQUIRED", 401, "x", "SESSION_REQUIRED");
+      }
+      if (server.notTheirs) throw new ContractHttpError("NOT_FOUND", 404, "x", "RUN_NOT_FOUND");
       return server.run;
     }
   }
@@ -61,6 +74,7 @@ async function flush(ms = 0): Promise<void> {
 }
 async function mount(pathname: string): Promise<void> {
   setPathname(pathname);
+  loadedAt(pathname);
   host = document.createElement("div");
   host.className = "appShell";
   document.body.append(host);
@@ -79,6 +93,11 @@ beforeEach(() => {
   vi.stubGlobal("ResizeObserver", ResizeObserverStub);
   server.run = running();
   server.reads = [];
+  server.lists = 0;
+  server.signedOut = false;
+  server.over = false;
+  server.notTheirs = false;
+  server.slow = null;
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -149,6 +168,180 @@ describe("the bar at the foot of every page", () => {
     server.run = running("SETTLED");
     await flush(10_000);
     expect(dock()).toBeNull();
+  });
+
+  it.each(["debateai:session-changed", "debateai:staff-session-ended"])("signed out while the page stays (%s): the bar goes at once and asks nothing more, until somebody signs in", async (event) => {
+    await mount("/public/debate/f1000000-0000-4000-8000-000000000001");
+    expect(dock()).not.toBeNull();
+    server.signedOut = true;
+    server.reads = [];
+    server.lists = 0;
+    act(() => { window.dispatchEvent(new Event(event)); });
+    expect(dock()).toBeNull();
+    await flush(120_000);
+    expect(dock()).toBeNull();
+    expect([server.lists, server.reads]).toEqual([0, []]);
+    server.signedOut = false;
+    await act(async () => { window.dispatchEvent(new Event(event)); });
+    await flush();
+    await flush();
+    expect(dock()).not.toBeNull();
+    expect(server.lists).toBe(1);
+  });
+
+  describe("\"Your answer is ready\" stands", () => {
+    const ready = (): boolean => dock()?.textContent?.includes("Your answer is ready") === true;
+    beforeEach(async () => {
+      await mount("/settings");
+      server.run = running("SETTLED");
+      await flush(10_000);
+      expect(ready()).toBe(true);
+    });
+
+    it("a session that is only renewed is no sign-out: it stays, and the list is read again", async () => {
+      server.lists = 0;
+      await act(async () => { window.dispatchEvent(new Event("debateai:staff-session-ended")); });
+      await flush();
+      await flush();
+      expect(ready()).toBe(true);
+      expect(server.lists).toBe(1);
+    });
+
+    it("a new session that cannot read that debate is another person's: it goes", async () => {
+      server.notTheirs = true;
+      await act(async () => { window.dispatchEvent(new Event("debateai:staff-session-ended")); });
+      await flush();
+      expect(ready()).toBe(false);
+    });
+
+    it.each([
+      ["a real sign-out", new CustomEvent("debateai:staff-session-ended", { detail: { ended: true } }), false],
+      ["a browser that holds no session any more", new Event("debateai:staff-session-ended"), true],
+      ["somebody else on the page", new Event("debateai:session-changed"), false]
+    ])("%s: it goes at once", (_what, event, none) => {
+      server.signedOut = none;
+      act(() => { window.dispatchEvent(event); });
+      expect(ready()).toBe(false);
+    });
+  });
+
+  it("signed out in another tab: the bar goes at once and asks nothing more, on whatever page it is", async () => {
+    await mount("/pricing");
+    expect(dock()).not.toBeNull();
+    server.signedOut = true;
+    server.reads = [];
+    act(() => announceSessionChange());
+    expect(dock()).toBeNull();
+    await flush(120_000);
+    expect(server.reads).toEqual([]);
+  });
+
+  it.each([["runs", "RUNNING"], ["is ready", "SETTLED"]] as const)("another session, and the server takes long to say what is theirs: a debate that %s steps off the bar, and is back with the answer", async (_what, state) => {
+    await mount("/pricing");
+    server.run = running(state);
+    await flush(10_000);
+    let answer: () => void = () => undefined;
+    server.slow = new Promise((done) => { answer = done; });
+    await act(async () => announceSessionChange());
+    await flush(SESSION_ANSWER_LATE_MS - 1);
+    expect(dock()).not.toBeNull();
+    await flush(1);
+    expect(dock()).toBeNull();
+    server.slow = null;
+    answer();
+    await flush();
+    await flush();
+    expect(dock()).not.toBeNull();
+    await flush(120_000);
+    expect(dock()).not.toBeNull();
+  });
+
+  it("another session, and the reads fail: the bar steps off at once, until one says what is theirs", async () => {
+    await mount("/pricing");
+    server.slow = Promise.reject(new ContractHttpError("BUSY", 503, "x", "BUSY"));
+    await act(async () => announceSessionChange());
+    await flush();
+    expect(dock()).toBeNull();
+    server.slow = null;
+    await flush(40_000);
+    expect(dock()).not.toBeNull();
+  });
+
+  it("a finished debate deleted on another page leaves the bar", async () => {
+    const line = new LiveLineStandIn();
+    vi.stubGlobal("fetch", liveLineFetch(line, () => true));
+    vi.spyOn(document, "cookie", "get").mockReturnValue(`__Host-debateai-csrf=${"a".repeat(43)}`);
+    await mount("/pricing");
+    server.run = running("SETTLED");
+    await flush(10_000);
+    await flush(SETTLE_MS);
+    expect(dock()?.textContent).toContain("Your answer is ready");
+    line.change("LIST");
+    await flush(TELL_GAP_MS);
+    expect(dock()?.textContent).toContain("Your answer is ready");
+    server.notTheirs = true;
+    line.change("LIST");
+    await flush(TELL_GAP_MS);
+    await flush();
+    expect(dock()).toBeNull();
+    // Nothing is listened to for a bar that says nothing.
+    await flush(LINGER_MS + SETTLE_MS);
+    expect(line.openLines).toBe(0);
+  });
+
+  it("the session ended and no tab says so: the bar leaves with the first refused read, and nothing more is asked", async () => {
+    await mount("/pricing");
+    expect(dock()).not.toBeNull();
+    server.over = true;
+    await flush(10_000);
+    expect(dock()).toBeNull();
+    server.reads = [];
+    await flush(120_000);
+    expect(server.reads).toEqual([]);
+  });
+
+  it("the session ended while the bar only says that an answer is ready: the refused line takes it away", async () => {
+    const line = new LiveLineStandIn();
+    vi.stubGlobal("fetch", liveLineFetch(line, () => !server.over));
+    vi.spyOn(document, "cookie", "get").mockImplementation(() => (server.signedOut ? "" : `__Host-debateai-csrf=${"w".repeat(43)}`));
+    vi.spyOn(document, "cookie", "set").mockImplementation(() => { server.signedOut = true; });
+    await mount("/pricing");
+    server.run = running("SETTLED");
+    await flush(10_000);
+    await flush(SETTLE_MS);
+    expect(dock()?.textContent).toContain("Your answer is ready");
+    server.over = true;
+    line.closeAll();
+    await flush(LOOK_EVERY_MS);
+    expect(dock()).toBeNull();
+  });
+
+  it("put away by the browser: the bar is empty by then, and says what runs now once it has been read again", async () => {
+    await mount("/pricing");
+    expect(dock()).not.toBeNull();
+    const keeps = (kind: string): void => { act(() => { window.dispatchEvent(Object.assign(new Event(kind), { persisted: true })); }); };
+    keeps("pagehide");
+    expect(dock()).toBeNull();
+    keeps("pageshow");
+    expect(dock()).toBeNull();
+    await flush();
+    await flush();
+    expect(dock()).not.toBeNull();
+    // A page the browser took out without having told it that it was put away.
+    server.signedOut = true;
+    keeps("pageshow");
+    expect(dock()).toBeNull();
+  });
+
+  it("signed out, a new page asks again, as a page opened afresh does", async () => {
+    await mount("/debates");
+    server.signedOut = true;
+    act(() => { window.dispatchEvent(new Event("debateai:session-changed")); });
+    server.signedOut = false;
+    await act(async () => { setPathname("/pricing"); root.render(<V4RunDock catalog={{ ...EN }} locale="en" />); });
+    await flush();
+    await flush();
+    expect(dock()).not.toBeNull();
   });
 
   it("nothing running: no bar, and no room kept", async () => {

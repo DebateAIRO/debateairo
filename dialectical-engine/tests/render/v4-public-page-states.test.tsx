@@ -139,6 +139,19 @@ describe("a debate that cannot be shown", () => {
   });
 });
 
+it.each([["p-mark", "p-mark"], [null, null]])("the page is given what the read answered with for its live line: %s", async (sent, given) => {
+  vi.resetModules();
+  mocks.readPublicDebate.mockReset();
+  vi.stubGlobal("fetch", async () => new Response("{}", sent === null ? {} : { headers: { "x-debateai-live": sent } }));
+  mocks.readPublicDebate.mockImplementation(async () => {
+    await mocks.fetchImpl!("http://api.invalid/v1/public/debates/x");
+    return { public_ref: REF };
+  });
+  const { default: PublicDebatePage } = await import("../../apps/ui/app/public/debate/[id]/page.js");
+  const element = await PublicDebatePage({ params: Promise.resolve({ id: REF }) }) as ReactElement<{ liveToken: string | null }>;
+  expect(element.props.liveToken).toBe(given);
+});
+
 describe("a read that hangs", () => {
   it("gives up with a timeout on the server's fetch, and then says it couldn't load just now, with Try again", async () => {
     // A fetch that answers only when its signal aborts, as a hung API does.

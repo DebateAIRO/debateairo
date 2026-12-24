@@ -16,6 +16,8 @@ import { guardSettled, pressByKeyboard, startFocusGuard } from "./kbd-guard-harn
  */
 const reads = vi.hoisted(() => ({ status: null as null | ((owed: boolean) => void) }));
 vi.mock("@/lib/api", () => ({
+  heldSessionCookie: () => null,
+  holdsNoSession: () => false,
   validateSession: async () => undefined,
   contractClient: {
     getLegalStatus: () => new Promise((resolveStatus) => {

@@ -1,6 +1,7 @@
 import { openPointPathOf, type PathRewrite } from "@debateai/contract";
 import { sameItemText } from "./askText.js";
 import { isFinishedRewrite, uniqueOpenQuestions } from "./mapModel.js";
+import { digPointsHeld, isSameCompanyDig, isSameCompanyRewrite, restingPointsHeld, type PointsHeld } from "./sameCompanyDig.js";
 import {
   TRUST_WORDS, type DigTarget, type DigView, type TrustCounts, type TrustWord, type V4DigPick, type V4Map, type V4OpenQuestion, type V4Path
 } from "./types.js";
@@ -42,18 +43,36 @@ function mostOf(counts: TrustCounts, total: number): TrustWord | null {
  * named on a tie), else "The findings are mixed."; then one sentence each for points still argued and points that didn't
  * hold, unless the main sentence already says it; then, with `unchecked`, that some points were not checked. Nothing
  * checked: one sentence saying so.
+ *
+ * `oneCompany`: one company's AIs wrote what the sentence speaks of, so it never says that it is sure, whoever checked the points: the
+ * sure sentence is left out (the list can then be empty: there is nothing to say, and the caller draws the shades alone).
+ * `sameCompanyAgreed`: how many points carry the grey mark. They are in no word's count, so no sentence speaks for all the points then:
+ * only how many are still argued or didn't hold, and last the grey points' own number ({count}).
  */
-export function howSureKeys(counts: TrustCounts, unchecked = 0, oneCompany = false): readonly string[] {
+export function howSureKeys(counts: TrustCounts, unchecked = 0, oneCompany = false, sameCompanyAgreed = 0): readonly string[] {
   const present = TRUST_WORDS.filter((word) => counts[word] > 0);
-  // A one-company debate's points are never checked by a second AI, so "…yet" would be untrue: the same words without it.
-  if (present.length === 0) return [oneCompany ? "v4.trustCount.none" : "v4.sure.none"];
+  if (present.length === 0) {
+    if (sameCompanyAgreed > 0) return ["v4.sure.sameCompany.all", ...(unchecked > 0 ? ["v4.sure.unchecked"] : [])];
+    // A one-company debate's unchecked points stay so, so "…yet" would be untrue: the same words without it.
+    return [oneCompany ? "v4.trustCount.none" : "v4.sure.none"];
+  }
   const total = present.reduce((sum, word) => sum + counts[word], 0);
   const main = present.length === 1 ? present[0]! : mostOf(counts, total);
-  const keys = [main === null ? "v4.sure.mixed" : present.length === 1 ? MAIN_KEYS[main].all : MAIN_KEYS[main].most];
-  if (main !== "STILL_ARGUED" && counts.STILL_ARGUED > 0) keys.push(counts.STILL_ARGUED === 1 ? "v4.sure.argued.one" : "v4.sure.argued.some");
-  if (main !== "DIDNT_HOLD" && counts.DIDNT_HOLD > 0) keys.push(counts.DIDNT_HOLD === 1 ? "v4.sure.fell.one" : "v4.sure.fell.some");
+  const keys: string[] = [];
+  const spoken = sameCompanyAgreed > 0 ? null : main;
+  if (sameCompanyAgreed === 0 && !(oneCompany && (main === "SURE" || main === "SURE_FOR_CASE"))) {
+    keys.push(main === null ? "v4.sure.mixed" : present.length === 1 ? MAIN_KEYS[main].all : MAIN_KEYS[main].most);
+  }
+  if (spoken !== "STILL_ARGUED" && counts.STILL_ARGUED > 0) keys.push(counts.STILL_ARGUED === 1 ? "v4.sure.argued.one" : "v4.sure.argued.some");
+  if (spoken !== "DIDNT_HOLD" && counts.DIDNT_HOLD > 0) keys.push(counts.DIDNT_HOLD === 1 ? "v4.sure.fell.one" : "v4.sure.fell.some");
   if (unchecked > 0) keys.push("v4.sure.unchecked");
+  if (sameCompanyAgreed > 0) keys.push(sameCompanyCountKey(sameCompanyAgreed));
   return keys;
+}
+
+/** "{count} checked only by the same company's AI": its form for one point or for more. */
+export function sameCompanyCountKey(agreed: number): string {
+  return agreed === 1 ? "v4.sure.sameCompany.one" : "v4.sure.sameCompany.some";
 }
 
 /**
@@ -70,56 +89,61 @@ export function answerSureKey(word: TrustWord): string {
 /** journey-f11 (3 Nov): the three result tags; "Still open" is gone (it read like "Still argued" and "Open"). */
 export const DIG_RESULTS = ["CORRECTED", "ADDED_TO", "CONFIRMED"] as const;
 export type DigResult = (typeof DIG_RESULTS)[number];
-/** A finished dig's outcome: one of the three tags, or nothing new found (no tag: "Nothing new was found"). */
-export type DigOutcome = DigResult | "NOTHING_NEW";
+/**
+ * A finished dig's outcome: one of the three tags, or nothing new found (no tag: "Nothing new was found"), or UNCHANGED (no tag): it changed
+ * no text, and neither "Confirmed" nor "nothing new" may be said of it, so the page says only that the path did not change.
+ */
+export type DigOutcome = DigResult | "NOTHING_NEW" | "UNCHANGED";
 
 /** A dig still at work: waiting, running, or rewriting the path it came from (as the map's dig cards tell it). */
 export function digIsWorking(dig: DigView): boolean {
   return dig.state === "WAITING" || dig.state === "RUNNING" || (dig.state === "DONE" && dig.rewrite?.state === "WRITING");
 }
 
-/** At least one of the dig's own points came out "Sure" or "Sure, for the case named" (null: the page cannot tell). */
-function digPointsHeld(dig: DigView): boolean | null {
-  if (dig.points !== undefined) return dig.points.some((point) => point.trust === "SURE" || point.trust === "SURE_FOR_CASE");
-  if (dig.counts !== null) return dig.counts.SURE + dig.counts.SURE_FOR_CASE > 0;
-  return null;
-}
-
-/** The points a rewrite rests on that came out sure (the server's words, W4-8), when it names them. */
-function restingPointsHeld(rewrite: Extract<PathRewrite, { state: "READY" | "READY_WITH_RESERVATION" }>): boolean | null {
-  if (rewrite.trust === undefined || rewrite.rests_on === undefined) return null;
-  const rests = new Set(rewrite.rests_on);
-  return rewrite.trust.some((point) => rests.has(point.node_id) && (point.word === "SURE" || point.word === "SURE_FOR_CASE"));
+/**
+ * What a dig that changed no text came to. `oneCompany`: one company wrote the debate or the dig, so nothing says that its answer or a path is
+ * confirmed, also when another company agreed with a point of the dig (that point says so itself).
+ */
+function unchangedOutcome(held: PointsHeld, oneCompany: boolean): DigOutcome | null {
+  if (held === null) return null;
+  if (held === "SAME_COMPANY" || (held && oneCompany)) return "UNCHANGED";
+  return held ? "CONFIRMED" : "NOTHING_NEW";
 }
 
 /**
  * dig-d4 A's rules, with journey-f11's three tags: a rewrite that changed the path's text is "Corrected" when the path's
  * outcome moved with it, else "Added to"; a rewrite that changed nothing is "Confirmed" when at least one point the dig
- * found came out sure, else nothing new was found. null: the rewrite is not finished, or the page cannot tell.
+ * found came out sure, else nothing new was found. UNCHANGED: only the writer's own company agreed with what the dig found, or one company
+ * wrote the debate or the dig (`oneCompany`) and the dig would read "Confirmed" (or its own result word says that it settled something).
+ * null: the rewrite is not finished, or the page cannot tell.
  */
-export function rewriteOutcome(rewrite: PathRewrite, held: boolean | null): DigOutcome | null {
+export function rewriteOutcome(rewrite: PathRewrite, held: PointsHeld, oneCompany = false): DigOutcome | null {
   if (!isFinishedRewrite(rewrite)) return null;
   if (rewrite.changed) return rewrite.fate_before !== rewrite.text.fate ? "CORRECTED" : "ADDED_TO";
-  const sure = held ?? restingPointsHeld(rewrite);
-  if (sure === null) return null;
-  return sure ? "CONFIRMED" : "NOTHING_NEW";
+  // Its own word says that it settled something: never "nothing new" beside it.
+  if (oneCompany && rewrite.result === "SETTLED") return "UNCHANGED";
+  return unchangedOutcome(held ?? restingPointsHeld(rewrite), oneCompany);
 }
 
 /**
  * What a finished dig did. A dig of one of the main question's own open questions rewrites no path and changes no text,
  * so the same rule as an unchanged rewrite applies to its own points. null while it works, when it (or its rewrite)
  * failed, for a dig from before R22 (it wrote its own story and is told by its headline), and for a dig of a path whose
- * rewrite the page has not read yet.
+ * rewrite the page has not read yet. `oneCompany`: one company wrote the debate the dig is of (its map's `oneCompany`); a dig that only its
+ * writer's own company stands behind is told the same way in any debate.
  */
-export function digOutcome(dig: DigView): DigOutcome | null {
+export function digOutcome(dig: DigView, oneCompany = false): DigOutcome | null {
+  return outcomeOfDig(dig, oneCompany || isSameCompanyDig(dig));
+}
+
+function outcomeOfDig(dig: DigView, oneCompany: boolean): DigOutcome | null {
   if (dig.state !== "DONE" || dig.rewrite === undefined) return null;
   if (dig.rewrite === null) {
     // A dig of a path, or of a narrower point left open on one, is told by its path's rewrite.
     if (dig.link.openQuestionIds.some((place) => place.startsWith("path:") || openPointPathOf(place) !== null)) return null;
-    const held = digPointsHeld(dig);
-    return held === null ? null : held ? "CONFIRMED" : "NOTHING_NEW";
+    return unchangedOutcome(digPointsHeld(dig), oneCompany);
   }
-  return rewriteOutcome(dig.rewrite, digPointsHeld(dig));
+  return rewriteOutcome(dig.rewrite, digPointsHeld(dig), oneCompany);
 }
 
 /** The newest finished rewrite of a path and its outcome (the tag its card carries), or null when none. */
@@ -127,12 +151,14 @@ export function pathOutcome(path: V4Path, digs: readonly DigView[]): Readonly<{ 
   const newest = (path.rewrites?.history ?? []).filter(isFinishedRewrite).at(-1);
   if (newest === undefined) return null;
   const dig = digs.find((candidate) => candidate.link.childRunId === newest.dig_run_id);
-  const outcome = rewriteOutcome(newest, dig === undefined ? null : digPointsHeld(dig));
+  const outcome = rewriteOutcome(newest, dig === undefined ? null : digPointsHeld(dig), isSameCompanyRewrite(path, newest));
   return outcome === null ? null : { rewrite: newest, outcome };
 }
 
 /** dig-d4 B: a path holds when its own trust word is sure (its fate, when it has no word yet). */
 export function pathHolds(path: V4Path): boolean {
+  // One company's AIs wrote it: its page never says that it holds, whoever checked its points.
+  if (path.oneCompany === true) return false;
   if (path.trust === "SURE" || path.trust === "SURE_FOR_CASE") return true;
   if (path.trust !== undefined && path.trust !== null) return false;
   return path.fate === "HELD_UP" || path.fate === "PARTLY_HELD";
@@ -145,10 +171,10 @@ export function dugIds(digs: readonly DigView[]): ReadonlySet<string> {
   return new Set(digs.filter((dig) => dig.state !== "FAILED").flatMap((dig) => dig.link.openQuestionIds));
 }
 
-/** map-f26: the open questions a dig came back from Confirmed or Corrected: only these leave the count. */
+/** map-f26: the open questions a dig came back from Confirmed or Corrected (whoever wrote the dig: they were looked into): only these leave the count. */
 export function settledIds(digs: readonly DigView[]): ReadonlySet<string> {
   return new Set(digs.filter((dig) => {
-    const outcome = digOutcome(dig);
+    const outcome = outcomeOfDig(dig, false);
     return outcome === "CONFIRMED" || outcome === "CORRECTED";
   }).flatMap((dig) => dig.link.openQuestionIds));
 }

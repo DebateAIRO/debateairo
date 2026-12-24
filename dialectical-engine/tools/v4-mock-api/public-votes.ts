@@ -65,7 +65,9 @@ export function publicList(debates: readonly unknown[], isPublic: (publicRef: st
       ...(page.calls?.totals === undefined ? {} : { totals: page.calls.totals }),
       ...(languages === undefined ? {} : { language: languageOf(page) }),
       // The answer the page shows now was rewritten by a dig of one company (its main-answer update's fact), as the API's list carries it.
-      ...(page.main_answer_update?.one_company === true ? { main_answer_one_company: true as const } : {})
+      ...(page.main_answer_update?.one_company === true ? { main_answer_one_company: true as const } : {}),
+      // The debate itself ran on one company's AIs: the page's own fact.
+      ...(page.one_company === true ? { one_company: true as const } : {})
     };
   });
   if (languages === undefined) return { items, total: kept.length };
