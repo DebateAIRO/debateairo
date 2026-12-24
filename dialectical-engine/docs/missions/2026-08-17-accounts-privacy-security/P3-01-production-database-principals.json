@@ -4803,6 +4803,22 @@
         "EXECUTE ON FUNCTION identity.read_before_start_given_back_v2(uuid,uuid,uuid,timestamptz,timestamptz,boolean)",
         "EXECUTE ON FUNCTION identity.read_run_quota_used_v3(uuid,uuid)"
       ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0293_waiting_run_cancel.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.hold_waiting_question(uuid,uuid,uuid)",
+        "EXECUTE ON FUNCTION identity.read_waiting_questions(uuid)",
+        "EXECUTE ON FUNCTION identity.cancel_waiting_run(uuid,uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0293_waiting_run_cancel.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.read_started_questions(integer)"
+      ]
     }
   ],
   "privilegeRevocations": [

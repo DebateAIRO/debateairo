@@ -67,7 +67,7 @@ import { PrivateCopyStartRefusedSchema, OwnPrivateCopySchema, PrivateCopyDeleteR
   ResearchedAddRequestSchema, ResearchedAddedSchema, ResearchedRefusedSchema, RoomReserveSchema, WebOtherPageSchema, WebPathSchema, WebSourceSchema,
   WEB_CONTRACT_LIMITS, AnswerDigSchema, AnswerPathRewritesSchema, DigTooDeepSchema, DigPicksOnePathSchema, DigFreePicksMaxSchema, MonthPauseSchema, PathRewriteSchema,
   PathRewritesSchema, PointOfViewVerdictSchema, RoomNewStartsSchema, RunContinueRefusedSchema, RunContinueRequestSchema,
-  RunContinuedSchema, RunNotContinuedSchema, UsageBorrowSchema, UsageBorrowsSchema,
+  RunCancelRequestSchema, RunCancelledSchema, RunContinuedSchema, RunNotCancelledSchema, RunNotContinuedSchema, UsageBorrowSchema, UsageBorrowsSchema,
   OwnPublicVotesSchema, OwnPublicDebateSchema, PublicVoteAnswerSchema, PublicVoteRequestSchema, PublicTrustCountsSchema, OwnerPublicChangesSchema } from "./web.js";
 export * from "./web.js";
 // What a dig gave back: its result word (decided by code), what it settled and what it left open, and what would change the answer now.
@@ -2785,6 +2785,8 @@ export const contractInventory = Object.freeze({
     "GET /v1/runs/{id}/calls",
     // R22 W3-8 (the money rule): Continue on a debate paused at the month wall, once the month has reset.
     "POST /v1/runs/{id}/continue",
+    // Migration 0293: the person takes back a debate or a dig that waits.
+    "POST /v1/runs/{id}/cancel",
     // Migration 0257: the person's "Email me when it has finished" on a debate or dig that no longer offers Continue.
     "POST /v1/runs/{id}/finished-mail",
     // R22 W5-1: the final report over an investigation: its versions, "Write my report" and "Keep digging".
@@ -2857,6 +2859,7 @@ export const contractInventory = Object.freeze({
     // W3-8: the two dig refusals with their own codes (./web.ts).
     DigPicksOnePathSchema, DigFreePicksMaxSchema,
     MonthPauseSchema, UsageBorrowSchema, RunContinueRequestSchema, RunContinuedSchema, RunContinueRefusedSchema,
+    RunCancelRequestSchema, RunCancelledSchema, RunNotCancelledSchema,
     FinishedMailRequestSchema, FinishedMailResponseSchema,
     // W5-1: the final report over an investigation (./investigation-report.ts).
     InvestigationReportsSchema, InvestigationReportAcceptedSchema, InvestigationReopenRequestSchema, InvestigationReopenedSchema,

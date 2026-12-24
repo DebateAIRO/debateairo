@@ -51,7 +51,7 @@ const QUESTION_MIN_LENGTH = 7;
 
 export type V4AskOutcome =
   /** `expected`: what the debate is expected to take of the month, as stored with it at Start (the ask's `quota_expected`). */
-  | Readonly<{ kind: "STARTED"; runId: string; notJoined?: boolean; expected?: RunQuotaExpected;
+  | Readonly<{ kind: "STARTED"; runId: string; /** It waits for its turn. */ waiting?: true; notJoined?: boolean; expected?: RunQuotaExpected;
     /** A dig kept private: it is on the person's private copy of the public debate (the server's `on_private_copy`). */
     onPrivateCopy?: true;
     /** A dig kept private that could not join the copy: it runs as the person's own debate, never public (`private_copy_not_joined`). */
@@ -592,7 +592,7 @@ export function useV4Ask(input: Readonly<{
           throw refusal;
         }
       }
-      return { kind: "STARTED", runId: debate.id, ...(debate.public_dig_not_joined === true ? { notJoined: true } : {}),
+      return { kind: "STARTED", runId: debate.id, ...(debate.waiting === true ? { waiting: true as const } : {}), ...(debate.public_dig_not_joined === true ? { notJoined: true } : {}),
         ...(debate.quota_expected === undefined ? {} : { expected: debate.quota_expected }),
         ...(debate.on_private_copy === undefined ? {} : { onPrivateCopy: true as const }),
         ...(debate.private_copy_not_joined === true ? { privateCopyNotJoined: true as const } : {}) };
