@@ -169,13 +169,14 @@ export type OwnPageReadText = OwnPagePathText & Readonly<{ /** The row's own `re
 /**
  * Whether a version of the answer a public dig wrote at `writtenAt`, which does not say itself what it was written on, was written from a visitor's text the page
  * does not show now: of each path it read the newest public text, so that one counts when it is a visitor's the page does not show, or the author's own that rests
- * on one. A text the page refused before the version was written was not read, but nothing says when; it counts. A text that came out unchanged was read by no dig,
- * so the author's own after it does not rest on it here. `line`: as in `pathTextsRestingOnUnshown`, the debate's own.
+ * on one. A text the page refused before the version was written was not read, but nothing says when; it counts. A text that came out unchanged
+ * is passed over as the newest one, but the author's own after it rests on it: the releases that wrote such versions did read it. `line`: as in
+ * `pathTextsRestingOnUnshown`, the debate's own.
  */
 export function readsUnshownText(line: readonly OwnPageReadText[], writtenAt: string): boolean {
-  const before = line.filter((row) => row.publicSide && !row.unchecked && row.writtenAt !== null && Date.parse(row.writtenAt) <= Date.parse(writtenAt));
+  const before = line.filter((row) => row.publicSide && row.writtenAt !== null && Date.parse(row.writtenAt) <= Date.parse(writtenAt));
   const resting = pathTextsRestingOnUnshown(before);
-  const newest = new Map(before.map((row) => [row.positionRef.toLowerCase(), row]));
+  const newest = new Map(before.filter((row) => !row.unchecked).map((row) => [row.positionRef.toLowerCase(), row]));
   return [...newest.values()].some((row) => row.climbed && !row.shown && (!row.byAuthor || resting.has(row.id.toLowerCase())));
 }
 
@@ -228,7 +229,8 @@ export function isVersionOnOwnPage(version: OwnPageVersion, since: string | null
  * show at that moment: another dig's text of a level above, or another dig's version, that still waited for the page's check. The page may refuse
  * those later, or their owner delete them, so what was written on them is never copied without a check. The mark names the rows read (`update_id`, ids
  * alone): what became of each can be asked later, and one that is not found any more is not shown. A mark that names none is one from before it did, and
- * counts the same. Read member by member: a release that does not know it reads the row as before. It is the engine's own: no person is shown it.
+ * counts the same, as does one on words taken from an earlier reading of the sources (the runner's `wordsReused`). Read member by member: a release
+ * that does not know it reads the row as before. It is the engine's own: no person is shown it.
  */
 export const withUnshownMark = <T extends object>(content: T, read: readonly string[]): T => Object.freeze({ ...content, from_unshown: Object.freeze([...read]) });
 /**

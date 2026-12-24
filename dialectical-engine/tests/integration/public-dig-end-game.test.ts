@@ -217,6 +217,8 @@ const [OWN_CHECK, LEVEL_WRITE, LEVEL_CHECK] = ["path-rewrite.checker.v4", "path-
 const [FIRST_LINE, SECOND_LINE] = ["Winter ridership falls.", "Winter crowds fill both piers."] as const;
 /** The final codes of an update whose own material may not be written from. */
 const [COPY_OUTDATED, PAGE_REVIEWED] = ["MAIN_ANSWER_COPY_OUTDATED", "MAIN_ANSWER_PAGE_REVIEWED"] as const;
+/** A release with other AI instructions: what an AI answered under this one's stands for it, though it asks something else. */
+const NEXT_RELEASE = Object.freeze({ contractHash: "0".repeat(64) });
 let drafts = 0;
 /** Runs what another process would do: outside the content lease a call of this one is made under. */
 const inAnotherProcess = AsyncLocalStorage.snapshot();
@@ -1514,6 +1516,21 @@ describe("a dig with nothing new to check, written on words the page does not sh
     expect(await callsOf(run, "CONTRIBUTION_CHECK")).toBeGreaterThan(0);
   }, 300_000);
 
+  it("drafted before a release and checked after it, the text it was written on refused meanwhile: the one check reads it", async () => {
+    const { debate, under } = await dugOnce(null);
+    const theirs = await waitingAbove(debate, under);
+    const { run } = await visitorStarts(debate, quiet());
+    const first = world({ title: "Mine", line: ON_IT, checkOwn: false });
+    await settled(run, first, {});
+    expect(JSON.stringify(first.sent)).toContain(UNREAD);
+    await refuse(debate, (await climbedOf(theirs.run))[0]!.update_id, "PATH");
+    await refuse(debate, (await versionBy(debate, theirs.run)).update_id, "MAIN_ANSWER");
+    const next = world({ title: "Mine", line: "Partly: never written.", ordinary: "The answer after mine." });
+    await advancePublicDig({ ...next.composed.publicTree, ...NEXT_RELEASE }, run);
+    expect(next.sent.map(contractOf).filter((contract) => contract.startsWith("path-rewrite."))).toEqual([OWN_CHECK]);
+    expect(await verdicts(run)).toEqual(["ALLOWED"]);
+  }, 300_000);
+
   it("the answer of a debate without an end game, written on the dig's own text one level above that has the mark: the page's check reads it", async () => {
     const { debate, under } = await dugOnce(null);
     const theirs = await waitingAbove(debate, under);
@@ -1752,6 +1769,28 @@ describe("a visitor's version the page's own check did not let through is not on
     const after = await ownPage(debate);
     expect([after.end_game, after.main_answer]).toEqual([before.end_game, before.main_answer]);
   }, 300_000);
+
+  it("written on a visitor's waiting text before a release and checked after it, the page having refused that text meanwhile: the draft stands, and the page judges the author's version", async () => {
+    const debate = await published({ game: null });
+    const above = await visitorDig(debate, world({ title: "The dig above", line: "What the dig above found." }));
+    await written(debate, { title: "Theirs", line: "The visitor's crumb.", ordinary: "The visitor's words." }, { under: { run: above.run, position: await placeUnder(debate, above.run, 0) } });
+    const { run } = await visitorStarts(debate, { card: "w" }, debate.author);
+    const before = world({ title: "Mine", ordinary: "My words on theirs.", checkEndGame: false });
+    await settled(run, before, {});
+    await advancePublicDig(before.composed.publicTree, run);
+    expect(await versionBy(debate, run)).toBeUndefined();
+    expect(JSON.stringify(before.sent.filter((packet) => contractOf(packet).startsWith("answer-update.")))).toContain("The visitor's crumb.");
+    const [climbed] = await rowsOf<{ update_id: string }>("SELECT update_id FROM identity.path_update_turn WHERE run_id<>$1 AND parent_run_id=$2 AND climb_step > 0", [run, debate.root]);
+    expect(await new PostgresPublicPageRepository(api).recordSkip(climbed!.update_id, debate.ref, "PATH", "REFUSED")).toBe("RECORDED");
+    await pageSweep();
+    const after = world({ title: "Unused", ordinary: "Never written." });
+    await advancePublicDig({ ...after.composed.publicTree, ...NEXT_RELEASE }, run);
+    expect(after.answerCalls()).toEqual(["answer-update-check.v1"]);
+    await notLetThrough(debate, (await versionBy(debate, run)).update_id);
+    const answer = await ownPage(debate);
+    expect(answer.main_answer?.current?.segments[0]?.text).toBe("The visitor's words.");
+    for (const text of [JSON.stringify(answer), (await exported(debate)).text]) expect(text).not.toMatch(/My words on theirs|Never written/u);
+  }, 600_000);
 
   it("still waiting for the check: passed over until the page shows it", async () => {
     const debate = await published();

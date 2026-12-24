@@ -160,8 +160,9 @@ export type TreeUpdatePorts = Readonly<{
   parentPathOf: (input: Readonly<{ parentRunId: string; positionRef: string; baseRewriteId: string | null; baseUpdateId?: string | null }>) => Promise<PathRewriteParentPath>;
   /** The debate below: its picks and its own paths, each at its current text. Null: it has none stored. */
   childOf: (runId: string) => Promise<ClimbChild | null>;
-  sealUpdate: (digRunId: string, updateId: string, content: PathRewriteContent) => Promise<WebSealed>;
-  sealMainAnswer: (rootRunId: string, updateId: string, content: MainAnswerContent) => Promise<WebSealed>;
+  /** `reused`: some of its words were written from an earlier reading of the sources than this step's own (`wordsReused`), so this one tells nothing of them. */
+  sealUpdate: (digRunId: string, updateId: string, content: PathRewriteContent, reused?: boolean) => Promise<WebSealed>;
+  sealMainAnswer: (rootRunId: string, updateId: string, content: MainAnswerContent, reused?: boolean) => Promise<WebSealed>;
   /**
    * A version's structure and notebook, sealed under the run whose key seals its text, as the parts `endgame:<version>` and
    * `notebook:<version>`: stored with it in one statement. Absent: a dig of this lane writes no end game, and its answer is updated as an ordinary one.
@@ -566,8 +567,9 @@ export async function writePublicDigRound(settings: TreeUpdateSettings, input: R
       record = Object.freeze({ updateId, basedOn: base, outcome: notChecked === null ? "READY" as const : "READY_WITH_RESERVATION" as const, failureCode: null,
         changed: levelReallyChanged(parent, { line: text.line, summary: text.summary, fate: text.fate }), fateBefore: parent.fate, fateAfter: text.fate,
         writerLineage: judged!.writerLineage, checkerLineage: notChecked === null ? judged!.checkerLineage : null, rounds: judged!.rounds, artifactRefs: judged!.artifactRefs,
+        // The words of the round before, written from what was read then.
         content: await ports.sealUpdate(input.digRunId, updateId, notChecked === null ? version.applied
-          : Object.freeze({ ...version.applied, not_checked: true as const, not_checked_code: notChecked })),
+          : Object.freeze({ ...version.applied, not_checked: true as const, not_checked_code: notChecked }), true),
         notChecked });
     } else {
       record = await composeLevel(settings, level, updateId, base, log, () => undefined, FIRST_ATTEMPT, roundAttemptOf(input.round, tryNo));
@@ -747,6 +749,12 @@ async function tryOf(ports: TreeUpdatePorts, runId: string, base: string, lease:
   return Object.freeze({ subject, book });
 }
 
+/**
+ * Whether a reply given under another release's AI instructions stood in this step (./run-replay.ts): it answers although what is asked now differs, so it
+ * may hold words of a text this step's own reading was not given. A reply taken again under the same instructions answers only the very same words.
+ */
+const wordsReused = (book: ReplayBook | null): boolean => book !== null && book.stood > 0;
+
 /** A level that ends with nothing to read: no text, and its turn no longer holds the path. */
 export function failedLevel(updateId: string, base: PathLineBase | null, fateBefore: StoryFate, failureCode: string, written: PathRewriteWritten | null): PathUpdateRecord {
   const rounds = written?.rounds ?? [];
@@ -869,7 +877,7 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
         await publicCheckedOf(ports, level.lease, level.below, level.dig.free, child.digPaths, (event, detail) => log(event, { runId, step: level.step, ...detail }))),
         ...(notChecked === null ? {} : { not_checked: true as const, not_checked_code: notChecked }) });
     const content = level.round?.finish(drafted) ?? drafted;
-    const sealed = await ports.sealUpdate(runId, updateId, content);
+    const sealed = await ports.sealUpdate(runId, updateId, content, level.round !== undefined || wordsReused(book));
     onWritten(Object.freeze({ step: level.step, workItemId: subject, free: level.dig.free, question, line: body.line, points: parent.points,
       whatChanged: content.what_changed, writer, send, log: (event: string, detail: Record<string, unknown>) => log(event, { runId, step: level.step, ...detail }) }));
     return Object.freeze({
@@ -1122,7 +1130,7 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
         const artifactRefs = Object.freeze([written.writerArtifactRef, ...written.checkerArtifactRefs]);
         // A version names the AI that checked it (0138). With no checker to be had the update waits for one, its writing already paid and kept.
         if (written.checkerLineage === null) return await failed("MAIN_ANSWER_CHECK_UNAVAILABLE", rounds, artifactRefs);
-        const content = await ports.sealMainAnswer(root, updateId, sealedContent(endGameSegmentsOf(again.endGame), again.update, again.basis));
+        const content = await ports.sealMainAnswer(root, updateId, sealedContent(endGameSegmentsOf(again.endGame), again.update, again.basis), wordsReused(book));
         return Object.freeze({ ...base, outcome: again.reserved ? "READY_WITH_RESERVATION" as const : "READY" as const, failureCode: null,
           writerLineage: lineageRecord(written.writerLineage), checkerLineage: lineageRecord(written.checkerLineage), rounds, artifactRefs,
           spentMicros: await spentOf(ports, runId), content,
@@ -1158,7 +1166,7 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
     // What the result rests on: a point of the dig's own that was looked up, among what the answer rests on.
     const sourced = dossier.digSourcedRefs.get(runId.toLowerCase()) ?? new Set<string>();
     const basis = outcome.body.segments.some((segment) => segment.rests_on.some((name) => sourced.has(name))) ? "SOURCES" as const : "REASONING" as const;
-    const sealed = await ports.sealMainAnswer(root, updateId, sealedContent(outcome.body.segments.map((segment) => segment.text), body, basis));
+    const sealed = await ports.sealMainAnswer(root, updateId, sealedContent(outcome.body.segments.map((segment) => segment.text), body, basis), wordsReused(book));
     return Object.freeze({ ...base, outcome: outcome.outcome, failureCode: null,
       writerLineage: lineageRecord(served.writer.lineage),
       checkerLineage: served.checker === null ? null : lineageRecord(served.checker.lineage),

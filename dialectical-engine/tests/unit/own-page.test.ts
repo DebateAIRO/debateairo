@@ -205,10 +205,10 @@ describe("whether a version of the answer is on the author's own page", () => {
     });
   });
 
-  it("a text that came out unchanged was read by no dig: a version is not held for the author's own text after it", () => {
+  it("of a version that does not say what it was written on, the author's own text after one that came out unchanged counts as resting on it: the release before did read those", () => {
     const line = (unchecked: boolean): OwnPageReadText[] => [{ id: "v", positionRef: "b1", publicSide: true, byAuthor: false, climbed: true, shown: false, unchecked, writtenAt: at(1) },
       { id: "a", positionRef: "b1", publicSide: true, byAuthor: true, climbed: true, shown: false, unchecked: false, writtenAt: at(2) }];
-    expect([line(true), line(false)].map((texts) => readsUnshownText(texts, at(3)))).toEqual([false, true]);
+    expect([line(true), line(false)].map((texts) => readsUnshownText(texts, at(3)))).toEqual([true, true]);
   });
 
   it("the author's private dig's: always", () => {
