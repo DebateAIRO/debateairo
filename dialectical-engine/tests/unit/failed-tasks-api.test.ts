@@ -520,13 +520,16 @@ describe("0261: the email that it cannot be continued", () => {
     await reconciler.reconcile();
     expect(claimEnded).toHaveBeenCalledTimes(1);
     expect(claimFinished).not.toHaveBeenCalled();
-    const mail = renderTemplatedMail("RUN_ENDED", "ro", finishedMailParams({ appUrl: "https://dezbatere.ro", debateRunId: RUN, dig: false }));
+    const mail = renderTemplatedMail("RUN_ENDED", "en", finishedMailParams({ appUrl: "https://dezbatere.ro", debateRunId: RUN, dig: false }));
     expect(mail.subject).toBe("Your debate can't be continued");
     expect(mail.text).toContain("Unfortunately, the debate you asked us about cannot continue due to a problem on our side, but don't worry, we're working on "
       + "fixing it, and nothing has been taken from your quota. You can ask the question again from its page; that starts a new debate.");
     expect(mail.text).toContain("Open it on the site");
     expect(mail.text).toContain(`https://dezbatere.ro/debates/${RUN}`);
-    expect(mail.text).toContain("Primiți acest e-mail pentru că ați bifat „Trimiteți-mi un e-mail când s-a terminat” pe pagină.");
+    const romanian = renderTemplatedMail("RUN_ENDED", "ro", finishedMailParams({ appUrl: "https://dezbatere.ro", debateRunId: RUN, dig: false }));
+    expect(romanian.subject).toBe("Dezbaterea dumneavoastră nu poate fi continuată");
+    expect(romanian.text).toContain(`https://dezbatere.ro/debates/${RUN}`);
+    expect(romanian.text).toContain("Primiți acest e-mail pentru că ați bifat „Trimiteți-mi un e-mail când s-a terminat” pe pagină.");
     const dig = renderTemplatedMail("RUN_ENDED", "en", finishedMailParams({ appUrl: "https://dezbatere.ro", debateRunId: RUN, dig: true }));
     expect(dig.subject).toBe("Your dig can't be continued");
     expect(dig.text).toContain("Unfortunately, the dig you asked us about cannot continue due to a problem on our side, but don't worry, we're working on "

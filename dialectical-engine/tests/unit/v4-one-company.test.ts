@@ -10,6 +10,7 @@ import {
 } from "../../apps/ui/lib/v4/oneCompany.js";
 import type { PendingDig } from "../../apps/ui/lib/v4/types.js";
 import en from "../../packages/mail-templates/messages/en/mail.json" with { type: "json" };
+import ro from "../../packages/mail-templates/messages/ro/mail.json" with { type: "json" };
 
 /*
  * A debate in which only AIs from one company take part, in the parts of the pages that are not drawn: the API's two fixed names, the
@@ -186,7 +187,9 @@ describe("the report mail (S11)", () => {
     expect(fact.text.replace(`${S11}\n\n`, "")).toBe(plain.text);
     expect(fact.html).toContain(S11);
     expect(fact.subject).toBe(plain.subject);
-    // English in every language until the release's translation.
-    expect(renderMail("REPORT_READY", "ro", { ...params, oneCompany: "true" }).text).toContain(S11);
+    // Another language says it in its own words.
+    const own = (ro as Record<string, string>)["mail.reportReady.oneCompany"]!;
+    expect(own).not.toBe(S11);
+    expect(renderMail("REPORT_READY", "ro", { ...params, oneCompany: "true" }).text).toContain(own);
   });
 });

@@ -38,12 +38,18 @@ const SENTENCES: Readonly<Record<string, readonly [string, string]>> = {
 };
 
 describe("the sentences", () => {
-  it("are the approved ones, word for word: English, Romanian, and the English in every other language until a release translates them", () => {
+  it("are the approved ones, word for word, in English and Romanian, and every other language has its own", () => {
     const locales = readdirSync(messages, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
     expect(locales).toHaveLength(35);
     for (const locale of locales) {
       const words = catalog(locale);
-      for (const [key, [en, ro]] of Object.entries(SENTENCES)) expect(words[key], `${locale} ${key}`).toBe(locale === "ro" ? ro : en);
+      for (const [key, [en, ro]] of Object.entries(SENTENCES)) {
+        if (locale === "en" || locale === "ro") expect(words[key], `${locale} ${key}`).toBe(locale === "ro" ? ro : en);
+        else {
+          expect(words[key]?.trim(), `${locale} ${key}`).toBeTruthy();
+          expect(words[key], `${locale} ${key}`).not.toBe(en);
+        }
+      }
     }
   });
 

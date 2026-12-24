@@ -236,8 +236,8 @@ describe("P17 mail catalogues", () => {
     // The list names the templated mails' sentences (mail.*) and the account, password-reset and recovery mails'
     // (auth.*), and nothing else.
     expect(awaiting.filter((key) => !key.startsWith("mail.") && !key.startsWith("auth.")), "a key of another family").toEqual([]);
-    // The sentences rewritten for the shared frame are translated; only the report mail's two one-company lines wait, until the release.
-    expect(awaiting, "the sentences still waiting for translation").toEqual(["mail.reportReady.oneCompany", "mail.reportReady.otherCompanyChecked"]);
+    // Nothing waits: every mail sentence is translated.
+    expect(awaiting, "the sentences still waiting for translation").toEqual([]);
     const differ: string[] = [];
     for (const locale of MAIL_LOCALES) {
       const catalogue = read(`${locale}/mail.json`);
