@@ -52,6 +52,14 @@ export function withAskHistory(state: unknown, ask: AskHistoryState): Record<str
   return { ...(recordOf(state) ?? {}), [ASK_HISTORY_KEY]: own };
 }
 
+/** `state` without the page's own part, for the next person in this tab; the router's keys are kept. */
+export function withoutAskHistory(state: unknown): unknown {
+  const held = recordOf(state);
+  if (held === null || !(ASK_HISTORY_KEY in held)) return state;
+  const { [ASK_HISTORY_KEY]: _theirs, ...rest } = held;
+  return rest;
+}
+
 /** Step 2's address (relative to the page): `?step=2`, and the reading level when the address names one. Nothing else. */
 export function stepTwoAddress(search: string): string {
   const level = new URLSearchParams(search).get(LEVEL_PARAM);

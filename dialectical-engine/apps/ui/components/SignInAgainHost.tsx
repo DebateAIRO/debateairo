@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { AuthCatalogContext } from "@/components/AuthCatalogProvider";
 import type { MessageCatalog } from "@/lib/i18n/translate";
 import { OTHER_ACCOUNT_ATTRIBUTE } from "@/lib/otherAccountSign";
-import { loadPageAnew } from "@/lib/loadPageAnew";
+import { loadMovedPageAnew } from "@/lib/loadPageAnew";
 import { takePageOff } from "@/lib/pageOffDocument";
 import { onConversationReset, scheduleRecheck } from "@/components/support/sessionChange";
 import { contractClient } from "@/lib/contractClient";
@@ -27,7 +27,7 @@ const fetchDialog = (): Promise<DialogPart> => import("./SignInAgainDialog").the
  * `catalog` holds the dialog's own words; the sign-in form's come from the layout's auth catalogue. `botCheckSiteKey` is the public key of
  * the sign-in page's bot check, "" where the site has none.
  */
-export function SignInAgainHost({ catalog, client = contractClient, load = fetchDialog, loadAnew = loadPageAnew, botCheckSiteKey = "" }: Readonly<{
+export function SignInAgainHost({ catalog, client = contractClient, load = fetchDialog, loadAnew = loadMovedPageAnew, botCheckSiteKey = "" }: Readonly<{
   catalog: MessageCatalog; client?: SignInAgainClient; load?: () => Promise<DialogPart>; loadAnew?: () => void; botCheckSiteKey?: string;
 }>) {
   const auth = useContext(AuthCatalogContext);

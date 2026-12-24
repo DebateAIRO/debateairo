@@ -70,7 +70,9 @@ vi.mock("@/lib/api", async (original) => {
 });
 
 import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
+import { SignInAgainDialog } from "../../apps/ui/components/SignInAgainDialog.js";
 import { heldSessionCookie } from "../../apps/ui/lib/contractClient.js";
+import { loadPageForAnotherPerson } from "../../apps/ui/lib/loadPageAnew.js";
 import { pageLoaded } from "../../apps/ui/lib/pageAccount.js";
 import { closeSignInAgain, hostSignInAgain, readSignInAgain, signInAgainPageOpened } from "../../apps/ui/lib/signInAgain.js";
 import { ASK_CLARIFY_PAGE_WAIT_MS } from "../../apps/ui/lib/v4/clarifyWait.js";
@@ -187,12 +189,12 @@ async function answer(route: Route, value: unknown): Promise<void> {
   await act(async () => { last(route).answer(value); });
   await settle();
 }
-async function mount(): Promise<void> {
+async function mount(initialQuestion = Q): Promise<void> {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
   await act(async () => root!.render(<V4AskClient catalog={CATALOG} homeCatalog={messages("home")} newDebateCatalog={NEW_DEBATE}
-    billingCatalog={messages("billing")} locale="en" crisisCountryHint={null} initialQuestion={Q} initialLevel="plain" />));
+    billingCatalog={messages("billing")} locale="en" crisisCountryHint={null} initialQuestion={initialQuestion} initialLevel="plain" />));
   await settle();
 }
 async function toChecked(): Promise<void> {
@@ -230,6 +232,15 @@ async function cancels(): Promise<void> {
   await act(async () => { closeSignInAgain(); });
   await settle();
   expect(readSignInAgain()).toBeNull();
+}
+
+/** The real page's load ends all the page before it did to the browser's history: its functions, and what it no longer lets anyone hear. */
+let deaf: EventListenerOrEventListenerObject[] = [];
+function releaseHistory(): void {
+  for (const listener of deaf) window.removeEventListener("popstate", listener, { capture: true });
+  deaf = [];
+  Reflect.deleteProperty(window.history, "pushState");
+  Reflect.deleteProperty(window.history, "replaceState");
 }
 
 describe("Next", () => {
@@ -416,6 +427,23 @@ describe("the paths on the card", () => {
     expect(buttonNamed(AGAIN)).toBeUndefined();
   });
 
+  it("\"Write the paths again\": the sign-in ends while the AIs write, and their lists are put together once after it", async () => {
+    await toPaths();
+    await click(buttonNamed("Up to 2050.")!);
+    vi.useFakeTimers();
+    await click(buttonNamed(AGAIN)!);
+    holds(null);
+    await emit("lists", ...LISTS, CUT);
+    asks("merge");
+    await act(async () => { await vi.advanceTimersByTimeAsync(START_PAGE_WAITS.giveUpMs); });
+    expect(rows()).toBe(5);
+    await signsIn();
+    await sentOnce("merge");
+    expect(calls("lists")).toHaveLength(2);
+    await answer("merge", { source: "AI", menu: signedMenu(NUCLEAR_MENU) });
+    expect(buttonNamed(AGAIN)).toBeUndefined();
+  });
+
   it("\"Write the paths again\" cancelled: the list stands, its line says to sign in, and nothing goes by itself", async () => {
     await toPaths();
     await click(buttonNamed("Up to 2050.")!);
@@ -538,7 +566,8 @@ describe("the question the account keeps", () => {
     await sentOnce("keptRead");
   });
 
-  it("saving stops with the sign-in, never asks by itself, and goes on after a press signed the person in", async () => {
+  it.each([["the API's 401", 401], ["no session cookie, a 409", 409]])("saving stops with the sign-in (%s), never asks by itself, and goes on after a press signed the person in", async (_how, status) => {
+    if (status === 409) server.refuse = () => new ContractHttpError("CONFLICT", 409, "COOKIE_SESSION_REQUIRED", "COOKIE_SESSION_REQUIRED");
     await toPaths();
     const saved = calls("keptSave").length;
     holds(null);
@@ -555,6 +584,123 @@ describe("the question the account keeps", () => {
     expect(last("keptSave").refused).toBe(false);
     expect(JSON.stringify(last("keptSave").input)).toContain("Up to 2050.");
     expect(host!.textContent).not.toContain(SIGNED_OUT);
+  });
+});
+
+describe("another account signs in while the dialog asks", () => {
+  const box = (): string => host!.querySelector<HTMLTextAreaElement>(".a4AskBox textarea, textarea")!.value;
+  const back = async (by = -1): Promise<void> => {
+    await act(async () => { const moved = new Promise((done) => window.addEventListener("popstate", done, { once: true })); window.history.go(by); await moved; });
+    await settle();
+  };
+  /** The browser's list of this tab's places: those of this page, from the first one its Back reaches without a load. */
+  const lists = (before: readonly boolean[], after: readonly boolean[] = []): void => {
+    vi.stubGlobal("navigation", { currentEntry: { index: before.length }, entries: () => [...before, true, ...after].map((sameDocument) => ({ sameDocument })) });
+  };
+  beforeEach(() => {
+    const add = window.addEventListener.bind(window) as typeof window.addEventListener;
+    vi.spyOn(window, "addEventListener").mockImplementation((...[name, listener, how]: Parameters<typeof window.addEventListener>) => {
+      if (name === "popstate" && typeof how === "object" && how.capture === true) deaf.push(listener);
+      add(name, listener, how);
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    releaseHistory();
+  });
+
+  it("\"Close\": nothing is sent as them, and the page they get has none of the first person's words, by Back too", async () => {
+    await toChecked();
+    window.history.replaceState({ ...window.history.state as object, routersOwn: "kept" }, "");
+    holds(null);
+    await click(buttonNamed(SHOW)!);
+    const before = server.calls.length;
+    await signsIn("maria");
+    expect(readSignInAgain()).toMatchObject({ step: "OTHER_ACCOUNT" });
+    expect(JSON.stringify(window.history.state)).toContain(Q);
+    lists([true]);
+    const drawn = vi.fn();
+    window.addEventListener("popstate", drawn);
+    const dialogAt = document.body.appendChild(document.createElement("div"));
+    const dialog = createRoot(dialogAt);
+    const load = vi.fn();
+    await act(async () => dialog.render(<SignInAgainDialog view={readSignInAgain()!} catalog={{ ...messages("auth"), ...CATALOG }} load={() => loadPageForAnotherPerson(load)} />));
+    await click(document.querySelector("[data-sign-in-again-close]")!);
+    // An answer that still comes to the first person's page writes nothing into the tab.
+    window.history.pushState({ v4ask: { step: "ask", words: Q } }, "");
+    await act(async () => { await vi.waitFor(() => { expect(load).toHaveBeenCalledTimes(1); }); });
+    window.removeEventListener("popstate", drawn);
+    expect(drawn).not.toHaveBeenCalled();
+    expect(window.history.state).toMatchObject({ routersOwn: "kept" });
+    expect(window.location.search).toBe("");
+    expect(server.calls).toHaveLength(before);
+
+    // The load: the page opens anew on the same place, for the person who is there.
+    await act(async () => { dialog.unmount(); root!.unmount(); });
+    dialogAt.remove();
+    host!.remove();
+    pageLoaded(heldSessionCookie, "/debates");
+    await mount("");
+    expect(box()).toBe("");
+    expect(onStepTwo()).toBe(false);
+    releaseHistory();
+    await back();
+    expect(box()).toBe("");
+    expect(JSON.stringify(window.history.state)).not.toContain(Q);
+    expect(document.body.textContent).not.toContain(Q);
+  });
+
+  it("they sign out in the dialog and the first person signs in: her page is there, and the press goes once", async () => {
+    await toChecked();
+    holds(null);
+    await click(buttonNamed(SHOW)!);
+    await signsIn("maria");
+    expect(readSignInAgain()).toMatchObject({ step: "OTHER_ACCOUNT" });
+    await act(async () => { holds(null); change(); });
+    await settle();
+    expect(readSignInAgain()).toMatchObject({ step: "SIGNED_OUT" });
+    await signsIn();
+    await sentOnce("lists");
+    expect(onStepTwo()).toBe(true);
+    expect(JSON.stringify(window.history.state)).toContain(Q);
+  });
+
+  it("only places of this same page are walked, both ways, and the page is loaded where it was", async () => {
+    const at = (n: number) => { window.history.pushState({ n, v4ask: { step: "ask", words: `${Q} ${n}` } }, "", `/debates?n=${n}`); };
+    window.history.replaceState({ n: 0, v4ask: { step: "ask", words: `${Q} 0` } }, "", "/debates?n=0");
+    for (const n of [1, 2, 3, 4]) at(n);
+    await back(-1);
+    // Place 0 is from before an earlier full load: Back to it would load, so it is not gone to.
+    lists([false, true, true], [true]);
+    const go = vi.spyOn(window.history, "go");
+    const load = vi.fn();
+    await loadPageForAnotherPerson(load);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(go.mock.calls.map(([by]) => by)).toEqual([-1, -1, 2, 1, -1]);
+    go.mockRestore();
+    releaseHistory();
+    expect(window.history.state).toEqual({ n: 3 });
+    expect(window.location.search).toBe("?n=3");
+    const states: unknown[] = [];
+    for (const by of [1, -2, -1, -1]) { await back(by); states.push(window.history.state); }
+    expect(states).toEqual([{ n: 4 }, { n: 2 }, { n: 1 }, { n: 0, v4ask: { step: "ask", words: `${Q} 0` } }]);
+  });
+
+  it("a browser that does not list the places, or does not move: this one is emptied, and the page is loaded all the same", async () => {
+    window.history.replaceState({ v4ask: { step: "started", runId: RUN } }, "", "/debates");
+    const go = vi.spyOn(window.history, "go").mockImplementation(() => undefined);
+    const load = vi.fn();
+    await loadPageForAnotherPerson(load);
+    expect(go).not.toHaveBeenCalled();
+    expect(window.history.state).toEqual({});
+    releaseHistory();
+    lists([true]);
+    vi.useFakeTimers();
+    const over = loadPageForAnotherPerson(load);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await over;
+    expect(go).toHaveBeenCalledTimes(1);
+    expect(load).toHaveBeenCalledTimes(2);
   });
 });
 
