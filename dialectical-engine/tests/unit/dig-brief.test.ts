@@ -501,6 +501,7 @@ describe("POST /v1/asks/dig-brief", () => {
     const api = buildApi({ application, sessions, allowedOrigin: TEST_APP_ORIGIN,
       digBrief: { read: options.read ?? (async (_ownerRef: string, material: DigBriefMaterial) => { seen.push(material); return { source: "AI" as const, brief: options.brief ?? BRIEF }; }) },
       publicTree: {
+        ownPage: { holdsPrivateDig: async () => false, standsSince: async () => null },
         readPublicDebate: async () => {
           pageReads += 1;
           if (pageReads === 1 || options.unreadPage === undefined) return debate;

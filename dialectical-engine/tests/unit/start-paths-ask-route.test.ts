@@ -122,6 +122,7 @@ const PUBLIC_REF = "33333333-3333-4333-8333-333333333333";
 const PUBLIC_PARENT_RUN_ID = "44444444-4444-4444-8444-444444444444";
 const PUBLIC_TREE = Object.freeze({
   pool: {} as never,
+  ownPage: { holdsPrivateDig: async () => false, standsSince: async () => null },
   tree: { readTreeOfRun: async () => null, readDigParent: async () => ({ root_run_id: PUBLIC_PARENT_RUN_ID, parent_run_id: PUBLIC_PARENT_RUN_ID,
     level: 0, writing: false }), join: async () => ({ outcome: "NOT_PUBLIC" as const, digLevel: null }) } as never,
   contributions: {} as never,
