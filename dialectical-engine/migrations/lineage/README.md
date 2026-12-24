@@ -5796,8 +5796,8 @@ first of them, with the others recorded beside it. And a page can say, on the ca
   - `identity.read_public_cards(uuid)`: every card that is not free, `DIGGING`, `ARRIVING` (allowed, its path about to reach the page) or
     `DUG`, and, by the public reference (0149) of each page row a dig of several cards wrote, that dig's cards: two digs can land on one path
     (one paused at the month wall frees its cards, and goes on later), and each row says its own. `identity.read_live_card_marks(uuid[])`: a digest of the cards not `DUG`.
-  - `identity.count_public_dig_cards(uuid)`: how many cards a dig was made of. The page's sweep keeps the number in the copy of the path, where
-    it stays when the dig's rows go with its person's account; which cards they were does not.
+  - `identity.count_public_dig_cards(uuid)`: how many cards a dig was made of. The page's sweep keeps the number in the copy of the path. After
+    the account of the dig's person is deleted the page's read no longer gives which cards; their rows stay, with no owner.
   - `identity.public_cards_taken(uuid)`: 0202's rule for every card of a dig, and the holds; `identity.public_cards_now(uuid)` and
     `identity.public_card_list_valid(text[])`: helpers no login runs.
   - `identity.read_data_export_linked_cards(uuid,uuid)`: the other cards of the person's own digs, for their data export, behind 0128's gate.

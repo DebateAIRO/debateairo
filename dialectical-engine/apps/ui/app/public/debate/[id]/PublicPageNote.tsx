@@ -29,7 +29,7 @@ export function PublicPageNote({ kind, v4Catalog, line, signedIn, waysOn = true,
   waysOn?: boolean;
   /** What the person can do here (the couldn't-load note's "Try again"). */
   retry?: ReactNode;
-  /** Shown under the note (the words the person had typed on the page it replaced). */
+  /** Shown under the note. */
   after?: ReactNode;
   children?: ReactNode;
 }>) {

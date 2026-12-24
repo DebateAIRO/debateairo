@@ -60,7 +60,7 @@ export function snapshotItems(map: V4Map, digs: readonly DigView[]): Readonly<Re
   for (const question of uniqueOpenQuestions(map)) {
     items[`open:${question.id}`] = dug.has(question.id) ? "dug" : "open";
   }
-  for (const point of map.points) items[`point:${point.id}`] = point.trust ?? "unchecked";
+  for (const point of map.points) items[`point:${point.id}`] = point.trust ?? (point.mark === undefined ? "unchecked" : "sameCompany");
   return items;
 }
 

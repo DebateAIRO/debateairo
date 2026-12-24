@@ -21,7 +21,7 @@ import { redrawnDigCauseKey } from "@/lib/v4/digPageChange";
 import { NOT_DRAWN, type ReadPageAgain } from "@/lib/v4/pageRedraw";
 import { cardLabel, firstByOf } from "@/lib/v4/mapLooks";
 import { digTypicalShare, sharePeriodOf, typicalShareLine } from "@/lib/v4/money";
-import { publicDigParentKey, publicDigShare, publicSuggestionsFor, rememberPublicDig, waitingPublicDig } from "@/lib/v4/publicDig";
+import { publicDigParentKey, publicDigRound, publicDigShare, publicSuggestionsFor, rememberPublicDig, waitingPublicDig } from "@/lib/v4/publicDig";
 import { cardNamed, linkedCardTakenWords, pressPublicReport, publicDigAsk, publicLinkedDigAsk, publicReportWaitLine, type PublicPathView } from "@/lib/v4/publicPage";
 import { timesShare } from "@/lib/v4/severalDigs";
 import type { DigMode, PendingDig } from "@/lib/v4/types";
@@ -212,7 +212,7 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
     // A link's words were asked for its very cards, wherever they stood in the list.
     const boxKey = linked !== undefined ? linkedBoxKey(publicRef, linked.cards.map((card) => card.ref)) : publicDigBoxKey(publicRef, placeKeyOf(path), inCopy !== null);
     // The words of a link stay in its list on this page, and are handed over with it when it goes; with the page gone, the note has them.
-    const typedHere = (): readonly DigTypedWords[] => linked !== undefined ? mounted.current ? [] : linked.ownWords.map((text) => ({ of: "QUESTION" as const, text }))
+    const typedHere = (): readonly DigTypedWords[] => linked !== undefined ? mounted.current ? [] : linked.typed
       : [...typedViews(press.views), ...typedInBrief(press.brief)];
     const declined = (): DigUndoResult => {
       const kept = typedHere();
@@ -231,6 +231,7 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
         ask = named;
       }
       let outcome: V4AskOutcome;
+      const sentIn = publicDigRound();
       // The words of a link have no box of their own here for a found detail or an offered wording to go to.
       sentFrom.current = linked === undefined ? placeKeyOf(path) : null;
       sentViews.current = pickFields;
@@ -268,14 +269,14 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
         const redrawn = outcome.pageChanged === undefined ? null : redrawnDigCauseKey(outcome.pageChanged, shown, sent.parent.places);
         // "Its path is on the page now" is said only once the page shows what was read.
         const taken = outcome.cardTaken === "DUG" && shown.kind !== "DRAWN" && shown.kind !== "SAME" ? undefined : outcome.cardTaken;
-        const card = taken === undefined ? undefined : linked?.cards.find((one) => one.ref === outcome.takenCard)?.line;
+        const card = taken === undefined || shown.kind === "GONE" ? undefined : linked?.cards.find((one) => one.ref === outcome.takenCard)?.line;
         // Signed words that Start no longer takes: the next press has them written again.
         if (linked !== undefined && outcome.startPathsStale === true) linked.forget();
-        const message = card !== undefined && taken !== undefined ? linkedCardTakenWords(taken, card, catalog)
-          : redrawn !== null ? t(catalog, redrawn) : linked !== undefined && outcome.startPathsStale === true ? t(catalog, "v4.dig.failed") : outcome.message;
+        const plain = redrawn !== null ? t(catalog, redrawn) : linked !== undefined && outcome.startPathsStale === true ? t(catalog, "v4.dig.failed") : outcome.message;
+        const message = card !== undefined && taken !== undefined ? linkedCardTakenWords(taken, card, catalog) : plain;
         return { kind: "REFUSED", message, ...(typed.length === 0 ? {} : { typed }), ...(outcome.startPathsStale === true && press.brief !== undefined ? { briefStale: true as const } : {}),
           ...(outcome.startPathsStale === true && press.brief !== undefined && goesPrivate ? { onPrivateCopy: true as const } : {}),
-          ...(taken === undefined ? {} : { cardTaken: taken }), ...(card === undefined ? {} : { takenCard: card }),
+          ...(taken === undefined ? {} : { cardTaken: taken }), ...(card === undefined ? {} : { takenCard: { words: card, without: plain } }),
           ...(shown.kind === "GONE" ? { debateGone: true as const } : {}) };
       }
       // Only one company's AIs can be reached: the dig's note shows the notice, and may send this same dig again.
@@ -309,7 +310,7 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
       rememberPublicDig({ childRunId: outcome.runId, publicRef, pathRef: path.ref, digRef: path.digRef, ...(addsPath === null ? {} : { addsPath }),
         ...(linked === undefined ? {} : { cards: linked.cards.map((card) => card.ref) }),
         ...(path.point === undefined ? {} : { rewritesPath: path.point.path }), startedAt,
-        notJoined: outcome.notJoined === true, before, first, firstIsAi });
+        notJoined: outcome.notJoined === true, before, first, firstIsAi }, sentIn);
       return { kind: "STARTED", childRunId: outcome.runId, startedAt };
     };
     const sharePeriod = sharePeriodOf(room);

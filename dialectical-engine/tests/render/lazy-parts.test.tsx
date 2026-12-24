@@ -1,12 +1,13 @@
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { renderToPipeableStream, renderToStaticMarkup } from "react-dom/server";
 import { Writable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 
 /*
- * Phone loading (6 and 7 Dec 2026). Three parts of the site are fetched late, each through a small file that waits for the part's
+ * Phone loading (6 and 7 Dec 2026). Four parts of the site are fetched late, each through a small file that waits for the part's
  * script: the home page's question box (LibraryComposerLazy.tsx) and a signed-in reader's presses on a public debate's
- * page (V4PublicLaneSignedInLazy.tsx), and the ask page's map after Start (V4PendingMapLazy.tsx). Every other test is handed the part itself in the waiting file's place
+ * page (V4PublicLaneSignedInLazy.tsx), and the ask page's map after Start (V4PendingMapLazy.tsx), and what keeps
+ * a signed-in person's home page up to date (OwnHomeLiveLazy.tsx). Every other test is handed the part itself in the waiting file's place
  * (vitest.config.ts), so the waiting files are checked here, named by path so that nothing stands in for them.
  *
  * What is checked: a draw that waits, as the site's server does, holds the part with everything it was handed; a draw
@@ -21,6 +22,12 @@ vi.mock("@/components/v4/V4PublicLaneSignedIn", () => ({
 
 vi.mock("@/components/v4/V4PendingMap", () => ({
   V4PendingMap: (props: { rootExtra: ReactElement }) => <section id="the-map">{props.rootExtra}</section>
+}));
+
+vi.mock("@/components/OwnHomeLive", () => ({
+  OwnHomeSession: ({ children }: { children: ReactNode }) => <div id="own-session">{children}</div>,
+  OwnHomeList: ({ children, ...props }: Record<string, unknown> & { children: ReactNode }) => <div id="own-list" data-handed={Object.keys(props).sort().join(",")}>{children}</div>,
+  OwnHomeCount: ({ children }: { children: ReactNode }) => <b id="own-count">{children}</b>
 }));
 
 /** The page as a server that waits for every part sends it. */
@@ -44,6 +51,26 @@ describe("the parts of the site that are fetched late", () => {
     const html = await drawnWaiting(box);
     expect(html).toContain('id="start-a-debate"');
     expect(html).toContain('data-handed="catalog,crisisCountryHint,locale,newDebateCatalog,roomCatalog"');
+  });
+
+  it("a signed-in person's home page: the page is there at once, its cards only once the script has arrived", async () => {
+    const { OwnHomeCount, OwnHomeList, OwnHomeSession } = await import("../../apps/ui/components/OwnHomeLiveLazy.js");
+    const page = (
+      <OwnHomeSession>
+        <h1>What do you want to find out?</h1>
+        <OwnHomeCount>1 total</OwnHomeCount>
+        <OwnHomeList list={{ mark: "m" }} signedOutText="Sign in" loadingText="Loading…"><ul><li>Should our town build a ferry pier?</li></ul></OwnHomeList>
+      </OwnHomeSession>
+    );
+    const before = renderToStaticMarkup(page);
+    expect(before).toContain("What do you want to find out?");
+    expect(before).toContain("Loading…");
+    expect(before).not.toContain("ferry pier");
+    const html = await drawnWaiting(page);
+    expect(html).toContain('id="own-session"');
+    expect(html).toContain('id="own-count"');
+    expect(html).toContain("ferry pier");
+    expect(html).toContain('data-handed="list,loadingText,signedOutText"');
   });
 
   it("a signed-in reader's presses are drawn, with what they were handed, once their script has arrived", async () => {

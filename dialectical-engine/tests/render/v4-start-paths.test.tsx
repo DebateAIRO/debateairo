@@ -59,6 +59,8 @@ vi.mock("@/lib/v4/startUndo", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../apps/ui/lib/v4/startUndo.js")>()), START_UNDO_MS: 0
 }));
 vi.mock("@/lib/api", () => ({
+  heldSessionCookie: () => null,
+  holdsNoSession: () => false,
   COOKIE_SESSION_MARKER: "cookie",
   createDebate: (...args: unknown[]) => server.createDebate(...args),
   contractClient: {
@@ -663,9 +665,9 @@ describe("the questions' lines (r2-6, read-f5, read-f6, read-f8, choose-f15)", (
 });
 
 describe("Start waits for the paths (chat-start-waits-for-paths, answers Q9 and Q10, read-f24, choose-d5)", () => {
-  it("'Paths coming…' and greyed until READY; 'Just answer it' greyed too while a call is out and sends nothing; then 'Start investigating'", async () => {
+  it("greyed until READY, 'Paths coming…' once they were asked for; 'Just answer it' greyed too while a call is out and sends nothing; then 'Start investigating'", async () => {
     await toStepTwo();
-    expect(startButton().textContent).toBe("Paths coming…");
+    expect(startButton().textContent).toBe("Show me the paths");
     expect(startButton().disabled).toBe(true);
     expect(justLink()!.getAttribute("aria-disabled")).toBe("true");
     await click(justLink()!);
