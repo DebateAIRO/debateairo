@@ -357,28 +357,25 @@ export function publicTreePortsOf(pool: Pool, digRunId: string, log?: (event: st
     return (await copy) ?? unread("copy");
   };
   /**
-   * Whether anything read since this dig last sealed a row is words the page did not show at that moment: then the next row it seals is marked
-   * (`withUnshownMark`), and is never copied to the page, nor lets the dig go public, with no check. It says so for the newest text of a path, another
-   * dig's from a level above, that the page has not taken; for a row of the dig's own that has the mark; and for a version that waits. A dig's own
+   * The rows read since this dig last sealed one whose words the page did not show at that moment: with any, the next row it seals is marked with them
+   * (`withUnshownMark`), and is never copied to the page, nor lets the dig go public, with no check. They are the newest text of a path, another
+   * dig's from a level above, that the page has not taken; a row of the dig's own that has the mark; and a version that waits. A dig's own
    * rewrite, whoever's, was read by the one check, or was written on shown words only.
    */
-  let readUnshown = false;
+  const readUnshown = new Set<string>();
   const marked = <T extends object>(content: T): T => {
-    const out = readUnshown ? withUnshownMark(content) : content;
-    readUnshown = false;
+    const out = readUnshown.size > 0 ? withUnshownMark(content, [...readUnshown]) : content;
+    readUnshown.clear();
     return out;
   };
   const noteRead = async (lineRunId: string, rows: readonly AllowedRow[], onlyPath: string | null = null): Promise<void> => {
     const newest = new Map(rows.map((row) => [row.entry.position_ref.toLowerCase(), row] as const));
     const takes = pageTakesOf(pool, digRunId, pageListsOf(pool, digRunId, log), log);
     for (const [path, { entry, content }] of newest) {
-      if (readUnshown || (onlyPath !== null && path !== onlyPath.toLowerCase()) || (entry.climb_step ?? 0) < 1) continue;
-      if (same(entry.run_id, digRunId)) {
-        readUnshown = isFromUnshown(content);
-        continue;
-      }
-      const contribution = await contributions.readContribution(entry.run_id);
-      readUnshown = contribution === null || await takes.pathTakenAt(lineRunId, entry, contribution) === null;
+      if ((onlyPath !== null && path !== onlyPath.toLowerCase()) || (entry.climb_step ?? 0) < 1) continue;
+      const contribution = same(entry.run_id, digRunId) ? null : await contributions.readContribution(entry.run_id);
+      const unshown = same(entry.run_id, digRunId) ? isFromUnshown(content) : contribution === null || await takes.pathTakenAt(lineRunId, entry, contribution) === null;
+      if (unshown) readUnshown.add(entry.entry_id!.toLowerCase());
     }
   };
   /** The newest public texts on a debate's paths, noted (`noteRead`): of `onlyPath` alone when a reader takes no other. */
@@ -478,7 +475,7 @@ export function publicTreePortsOf(pool: Pool, digRunId: string, log?: (event: st
     if (!lives && keptVersionAfter(await publicTree.readMainAnswerTimes(rootRunId), row.recorded_at)) return null;
     const found = meanwhile ?? row;
     if (closed !== null) return closed === "NOT_LET_THROUGH" ? closed : null;
-    if (await letThrough.waits(found)) readUnshown = true;
+    if (await letThrough.waits(found)) readUnshown.add(found.update_id.toLowerCase());
     const underRoot = lives && meanwhile === null;
     const under = underRoot ? rootRunId : found.trigger_run_id;
     const open = () => withRunContentLease(pool, [under], () => decryptContentForRun<unknown>(pool, under, underRoot ? MAIN_ANSWER_UPDATE_CARRIER : PUBLIC_ANSWER_UPDATE_CARRIER,

@@ -179,6 +179,17 @@ describe("data export: digs under their debate", () => {
     ]);
   });
 
+  it("leaves out the engine's own mark of what a text was written on, and keeps all else of it", async () => {
+    const { decrypt, collect } = harness();
+    decrypt.openRunRecords.mockImplementation(async (_run: string, items: readonly RunContentItem[]) => items.map((item) => ({ opened: true as const,
+      value: item.carrier === "identity.path_update" ? { text: { line: "Partly." }, from_unshown: ["11111111-1111-4111-8111-111111111111"], not_checked: true } : { text: "Kept.", from_unshown: true } } as RunRecordOpened)));
+    const { debates } = await collect();
+    const files = JSON.stringify(debates);
+    expect(files).toContain('{"text":{"line":"Partly."},"not_checked":true}');
+    expect(files).toContain('"content":{"text":"Kept."}');
+    expect(files).not.toContain("from_unshown");
+  });
+
   it("groups the digs whose own debate was deleted, that debate still listed without content", async () => {
     const { debates } = await harness().collect();
     expect(debates.digs_whose_debate_is_gone.map(({ digs, ...group }) => ({ ...group, digs: refs(digs) }))).toEqual([

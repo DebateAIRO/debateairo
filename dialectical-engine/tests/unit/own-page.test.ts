@@ -3,7 +3,7 @@
 // no part of their own page. The pure rule, shared by the page's reads and by the runner. Data is made up.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isOnOwnPage, isPaidByAuthor, isVersionOnOwnPage, pathTextsRestingOnUnshown, versionsRestingOnUnshown, ownPageStandsSince, type OwnPageDig, type OwnPagePathText, type OwnPageVersion } from "../../packages/serve/src/own-page.js";
+import { isFromUnshown, isOnOwnPage, isPaidByAuthor, isVersionOnOwnPage, pathTextsRestingOnUnshown, readsUnshownText, versionsRestingOnUnshown, ownPageStandsSince, unshownReadOf, withUnshownMark, withoutUnshownMark, type OwnPageDig, type OwnPagePathText, type OwnPageReadText, type OwnPageVersion } from "../../packages/serve/src/own-page.js";
 
 const at = (minute: number, ms = 0) => new Date(Date.UTC(2026, 11, 24, 10, minute, 0, ms)).toISOString();
 const dig = (minute: number, over: Partial<OwnPageDig> = {}): OwnPageDig => ({ joinedAt: at(minute), publicSide: false, standing: "SERVED", ...over });
@@ -104,6 +104,42 @@ describe("whether a version of the answer is on the author's own page", () => {
     expect(rest([row("v", null, true), row("a", "v", false, true), row("b", "a")])).toEqual(["a"]);
     // A version that is not in the list is not known to be shown.
     expect(rest([row("a", "gone")])).toEqual(["a"]);
+  });
+
+  it("a version that read a path's text the page does not show rests on it, and so do the author's own written from it, up to one the page shows", () => {
+    const row = (id: string, basedOn: string | null, over: Partial<Parameters<typeof versionsRestingOnUnshown>[0][number]> = {}) => ({ id, basedOn, visitors: false, shown: false, ...over });
+    const rest = (rows: Parameters<typeof versionsRestingOnUnshown>[0]) => [...versionsRestingOnUnshown(rows)].sort();
+    expect(rest([row("v", null, { visitors: true, shown: true }), row("a", "v", { readUnshown: true }), row("b", "a")])).toEqual(["a", "b"]);
+    expect(rest([row("a", null, { readUnshown: true })])).toEqual(["a"]);
+    expect(rest([row("a", null, { readUnshown: true, shown: true }), row("b", "a")])).toEqual(["a"]);
+  });
+
+  it("which text of each path a version read: the newest public one before it, never one that came out unchanged", () => {
+    const text = (id: string, minute: number, over: Partial<OwnPageReadText> = {}): OwnPageReadText => ({ id, positionRef: "b1", publicSide: true, byAuthor: false, climbed: true,
+      shown: false, unchecked: false, writtenAt: at(minute), ...over });
+    const reads = (...line: readonly OwnPageReadText[]) => readsUnshownText(line, at(5));
+    expect(reads()).toBe(false);
+    expect(reads(text("v", 3))).toBe(true);
+    expect(reads(text("v", 3, { shown: true }))).toBe(false);
+    // Written later, or another's text the page shows on top of it.
+    expect(reads(text("v", 6))).toBe(false);
+    expect(reads(text("v", 3), text("w", 4, { shown: true }))).toBe(false);
+    expect(reads(text("v", 3), text("w", 4, { shown: true, positionRef: "b2" }))).toBe(true);
+    // The author's own on top of it holds its words; the author's own alone does not.
+    expect(reads(text("v", 3), text("a", 4, { byAuthor: true }))).toBe(true);
+    expect(reads(text("a", 4, { byAuthor: true }))).toBe(false);
+    // Nobody reads one that came out unchanged; a dig's own rewrite was checked; a private dig's text no public dig reads.
+    expect(reads(text("v", 3, { unchecked: true }))).toBe(false);
+    expect(reads(text("v", 3), text("u", 4, { unchecked: true }))).toBe(true);
+    expect(reads(text("v", 3, { climbed: false }))).toBe(false);
+    expect(reads(text("p", 3, { publicSide: false }))).toBe(false);
+  });
+
+  it("the mark of a text written on words the page did not show: it names the rows, one that names none counts too, and a person's copy is without it", () => {
+    const marked = withUnshownMark({ text: "Partly." }, ["a", "b"]);
+    expect([isFromUnshown(marked), unshownReadOf(marked), withoutUnshownMark(marked)]).toEqual([true, ["a", "b"], { text: "Partly." }]);
+    for (const from_unshown of [true, [], [1]]) expect([isFromUnshown({ from_unshown }), unshownReadOf({ from_unshown })]).toEqual([true, null]);
+    for (const none of [null, "text", { text: "Partly." }]) expect([isFromUnshown(none), unshownReadOf(none), withoutUnshownMark(none)]).toEqual([false, null, none]);
   });
 
   it("which of the author's texts of a path rest on one: by the public text before each on its path, climbed ones alone", () => {

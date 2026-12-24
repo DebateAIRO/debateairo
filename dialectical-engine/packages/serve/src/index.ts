@@ -124,7 +124,9 @@ export * from "./path-rewrites.js";
 // The author's own page once it holds a private dig: the rule, shared with the runner, and its reader.
 export * from "./own-page.js";
 export * from "./own-page-reader.js";
-import { isOnOwnPage, isPaidByAuthor, isVersionOnOwnPage, pathTextsRestingOnUnshown, versionsRestingOnUnshown } from "./own-page.js";
+import {
+  isOnOwnPage, isPaidByAuthor, isUncheckedLevel, isVersionOnOwnPage, pathTextsRestingOnUnshown, readsUnshownText, versionsRestingOnUnshown, type OwnPageReadText
+} from "./own-page.js";
 import { PostgresOwnPageReader, climbedTextKey, type OwnPageRead } from "./own-page-reader.js";
 // How many AI calls a debate's paths made, and what for (counts only).
 export * from "./run-calls.js";
@@ -4015,7 +4017,7 @@ export class ServeRepository {
 
   /**
    * The author's own page for one answer read (./own-page.ts), each part read once and only when asked for. Rows of the author's own private digs
-   * alone cost one read, and no row at all none. The public page is asked only on a debate with a visitor's version: for those, and for the author's
+   * alone cost one read, and no row at all none. The public page is asked only on a debate with a visitor's version or text: for those, and for the author's
    * own public ones, which may rest on them; when that cannot be read none of them is let through, and one line without content says so.
    * The runner's login reads an owner's answer too (the review catch-up) and may not ask what only the site's logins may (0147): for it the page
    * never stands still, and no visitor's version is known to have been let through. It shows nobody a page, and uses none of these rows. The
@@ -4056,6 +4058,23 @@ export class ServeRepository {
       if (this.#releaseKey !== undefined || !refusedToLogin(error)) tell("serve.page_check_unread", error instanceof Error ? error.name : "UNKNOWN");
       return new Map();
     };
+    const climbed = (entry: PathLineEntry): boolean => (entry.climb_step ?? 0) > 0;
+    /** The rows of these lines as the shared rule follows them, and when the page took a climbed one, asked only when `needed` says so of the texts with none shown. `paid`: digs whose version the author paid for, theirs also once deleted. */
+    const textsOf = async (lines: readonly (readonly PathLineEntry[])[], needed: (texts: readonly (readonly OwnPageReadText[])[]) => boolean, paid: ReadonlySet<string> = new Set()) => {
+      const onPublicSide = await publicOf(lines.flat().map((entry) => ({ run: entry.run_id })));
+      const authors = onPublicSide.size === 0 ? undefined : (await once())?.publicDigs;
+      const isPublic = (entry: PathLineEntry): boolean => onPublicSide.has(entry.run_id.toLowerCase());
+      const textsWhen = (shown: (entry: PathLineEntry) => boolean): readonly (readonly OwnPageReadText[])[] => lines.map((line) => line
+        .filter((entry) => (entry.state === "READY" || entry.state === "READY_WITH_RESERVATION") && entry.entry_id !== null && (climbed(entry) || !(entry.held || entry.hidden)))
+        .map((entry) => ({ id: entry.entry_id!, positionRef: entry.position_ref, publicSide: isPublic(entry), byAuthor: authors?.has(entry.run_id.toLowerCase()) === true || paid.has(entry.run_id.toLowerCase()),
+          climbed: climbed(entry), shown: climbed(entry) && shown(entry), writtenAt: entry.recorded_at, unchecked: isUncheckedLevel(entry) })));
+      const took = !needed(textsWhen(() => false)) ? new Map<string, string>()
+        : await reader.climbedShown([...new Set(lines.flat().filter((entry) => isPublic(entry) && climbed(entry)).map((entry) => entry.run_id.toLowerCase()))]).catch(noneLetThrough);
+      // A climbed text that came out unchanged: the page's text of that name is another row's.
+      const tookAt = (entry: PathLineEntry): string | undefined => (isUncheckedLevel(entry) ? undefined : took.get(climbedTextKey(entry.run_id, entry.position_ref)));
+      return { onPublicSide, isPublic, tookAt, texts: textsWhen((entry) => tookAt(entry) !== undefined) };
+    };
+    const restingIn = (texts: readonly (readonly OwnPageReadText[])[]): ReadonlySet<string> => new Set(texts.flatMap((line) => [...pathTextsRestingOnUnshown(line)]));
     return Object.freeze({
       read: once,
       onPublicTree: async () => await new PostgresPublicTreeRepository(this.pool).readTreeOfRun(runId).catch(notThisLogins) !== null,
@@ -4065,21 +4084,10 @@ export class ServeRepository {
         return (digRunId, at) => isOnOwnPage({ publicSide: onPublicSide.has(digRunId.toLowerCase()), at }, since);
       },
       pathTexts: async (lines) => {
-        const onPublicSide = await publicOf(lines.flat().map((entry) => ({ run: entry.run_id })));
-        const since = await sinceOf(onPublicSide);
-        const authors = onPublicSide.size === 0 ? undefined : (await once())?.publicDigs;
-        const isPublic = (entry: PathLineEntry): boolean => onPublicSide.has(entry.run_id.toLowerCase());
-        const climbed = (entry: PathLineEntry): boolean => (entry.climb_step ?? 0) > 0;
-        const restingWhen = (shown: (entry: PathLineEntry) => boolean): ReadonlySet<string> => new Set(lines.flatMap((line) => [...pathTextsRestingOnUnshown(line
-          .filter((entry) => (entry.state === "READY" || entry.state === "READY_WITH_RESERVATION") && entry.entry_id !== null && (climbed(entry) || !(entry.held || entry.hidden)))
-          .map((entry) => ({ id: entry.entry_id!, positionRef: entry.position_ref, publicSide: isPublic(entry), byAuthor: authors?.has(entry.run_id.toLowerCase()) === true,
-            climbed: climbed(entry), shown: climbed(entry) && shown(entry) })))]));
         // The public page is asked only when a text of the author's may rest on a visitor's.
-        const took = restingWhen(() => false).size === 0 ? new Map<string, string>()
-          : await reader.climbedShown([...new Set(lines.flat().filter((entry) => isPublic(entry) && climbed(entry)).map((entry) => entry.run_id.toLowerCase()))]).catch(noneLetThrough);
-        // A climbed text that came out unchanged may still hold new words, and the page is never owed it (0250): the page's text of that name is another row's.
-        const tookAt = (entry: PathLineEntry): string | undefined => (entry.changed === true ? took.get(climbedTextKey(entry.run_id, entry.position_ref)) : undefined);
-        const resting = restingWhen((entry) => tookAt(entry) !== undefined);
+        const { onPublicSide, isPublic, tookAt, texts } = await textsOf(lines, (unshown) => restingIn(unshown).size > 0);
+        const since = await sinceOf(onPublicSide);
+        const resting = restingIn(texts);
         return (entry) => {
           if (entry.entry_id === null || !resting.has(entry.entry_id.toLowerCase())) return isOnOwnPage({ publicSide: isPublic(entry), at: entry.recorded_at }, since);
           const at = tookAt(entry);
@@ -4088,11 +4096,18 @@ export class ServeRepository {
       },
       versions: async (rows, everCut) => {
         const onPublicSide = await publicOf(rows.map((row) => ({ run: row.trigger_run_id, paidBy: row.paid_by_owner_ref })));
+        // A version a public dig of the author's wrote may have read a visitor's text of a path: the debate's paths are read for those alone.
+        const authorsPublic = rows.filter((row) => isPaidByAuthor(row.paid_by_owner_ref, ownerRef) && onPublicSide.has(row.trigger_run_id.toLowerCase()));
+        const readUnshownIn = (texts: readonly (readonly OwnPageReadText[])[]): ReadonlySet<string> =>
+          new Set(authorsPublic.filter((row) => texts.some((line) => readsUnshownText(line, row.recorded_at))).map((row) => row.update_id));
+        const readUnshown = authorsPublic.length === 0 ? new Set<string>() : readUnshownIn((await textsOf(
+          [(await new PostgresTreeUpdateRunnerRepository(this.pool).readLine(runId)) ?? []], (texts) => readUnshownIn(texts).size > 0,
+          new Set(authorsPublic.map((row) => row.trigger_run_id.toLowerCase())))).texts);
         const isVisitors = (row: VersionOfPage): boolean => !isPaidByAuthor(row.paid_by_owner_ref, ownerRef) && onPublicSide.has(row.trigger_run_id.toLowerCase());
-        const pageTook = await reader.letThrough(rows.some(isVisitors) ? [...onPublicSide] : []).catch(noneLetThrough);
+        const pageTook = await reader.letThrough(readUnshown.size > 0 || rows.some(isVisitors) ? [...onPublicSide] : []).catch(noneLetThrough);
         const since = everCut === false ? null : await sinceOf(onPublicSide);
         const resting = versionsRestingOnUnshown(rows.map((row) => ({ id: row.update_id, basedOn: row.based_on_update_id, visitors: isVisitors(row),
-          shown: pageTook.has(row.trigger_run_id.toLowerCase()) })));
+          shown: pageTook.has(row.trigger_run_id.toLowerCase()), readUnshown: readUnshown.has(row.update_id) })));
         return (row) => isVersionOnOwnPage({ publicSide: onPublicSide.has(row.trigger_run_id.toLowerCase()), paidByAuthor: isPaidByAuthor(row.paid_by_owner_ref, ownerRef),
           restsOnUnshown: resting.has(row.update_id.toLowerCase()), writtenAt: row.recorded_at, pageTookAt: pageTook.get(row.trigger_run_id.toLowerCase()) ?? null }, since);
       }
