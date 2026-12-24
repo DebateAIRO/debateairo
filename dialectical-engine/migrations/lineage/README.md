@@ -5686,14 +5686,16 @@ waited an hour, once a day while it lasts, and once that it is over if an email 
 - `0298_waiting_alarms.sql`, `waiting-alarms-forward0298.json`, `packages/db/src/migration-forward0298.ts` (`loadForward0298`, appended last
   to `STEPS`, `MIGRATION_FORWARD0298_` refusals).
 - `core.work_alarm`, new: one row per spell, a stretch of time in which something of one `kind` waited too long. At most one spell of a kind
-  is open. It closes once nothing at all has waited for the quiet time its caller names, so a line that empties for a minute and fills again
-  is one spell. Kept 90 days after it closes (0258's time for the team alarms); the next spell to open removes older ones.
+  is open. The row begins at the first look that finds something, so that the all clear can say when the line began and the most that waited
+  at once; if the line empties before anything waited long enough, the row goes and nothing is said. An open spell closes once nothing at all
+  has waited for the quiet time its caller names, so a line that empties for a minute and fills again is one spell. Kept 90 days after it closes (0258's time for the team alarms); the next spell to open removes older ones.
 - `core.work_alarm_notice`, new: what was raised in a spell (`TEN_MINUTES`, `ONE_HOUR` and `ALL_CLEAR` at most once, `DAILY` once a round) and
   what became of its email. No question, person or account in either table: a kind, counts, moments and the id of the debate that had waited
   longest.
 - `core.work_alarm_look(kind, at, items, oldest since, run, first, loud, daily, quiet)`, new: one look at a kind. It opens, updates or closes
   the spell and raises at most one level, under one lock for each kind, so of two releases that look at the same minute one raises it.
-- `core.claim_work_alarm_notice(kind, at)` and `core.settle_work_alarm_notice(claim, at, sent)`, new: the one email its caller must send now,
+- `core.claim_work_alarm_notice(kind, at)` and `core.settle_work_alarm_notice(claim, at, sent)`, new: the one email its caller must send now
+  and the line it is about (from when, to when, the most at once),
   handed to one caller. An email known to have failed is handed out again (five times in all); one whose sender stopped in between is not,
   because it may have gone out.
 - `core.read_waiting_line_counts(at)`, new, read only: what waits in the line for anything but its own person, by reason. What waits for busy

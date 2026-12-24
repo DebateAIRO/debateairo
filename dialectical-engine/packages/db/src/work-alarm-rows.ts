@@ -11,7 +11,9 @@ export type WorkAlarmTimes = Readonly<{ firstMinutes: number; loudMinutes: numbe
 export type WorkAlarmLook = Readonly<{ kind: string; at: Date; items: number; oldestSince: Date | null; runId: string | null; times: WorkAlarmTimes }>;
 /** `raised`: the level this look raised, or none. `closed`: this look ended the spell. */
 export type WorkAlarmSeen = Readonly<{ raised: WorkAlarmLevel | null; closed: boolean }>;
-export type WorkAlarmClaim = Readonly<{ claimId: string; level: WorkAlarmLevel }>;
+/** The line an alarm is about, as the looks saw it: from when its first one began to wait to the newest look that found one, and the most at once. */
+export type WorkAlarmLine = Readonly<{ from: Date; to: Date; most: number }>;
+export type WorkAlarmClaim = Readonly<{ claimId: string; level: WorkAlarmLevel; line: WorkAlarmLine }>;
 /** What waits in line for one reason that is not its own person's: busy AIs, or the site itself (`SITE`, `SITE_BUSY`, `SWITCHING`, `NONE`, `OTHER`). */
 export type WaitingLineCount = Readonly<{ reason: string; debates: number; digs: number; people: number; oldestSince: Date; runId: string | null }>;
 
@@ -51,7 +53,8 @@ export class PostgresWorkAlarmRepository {
   /** The one email of `kind` this caller must send now, or none. */
   async claim(kind: string, at: Date): Promise<WorkAlarmClaim | null> {
     const claim = await this.#one("SELECT core.claim_work_alarm_notice($1,$2) AS value", [kind, at]);
-    return claim === null ? null : Object.freeze({ claimId: textOf(claim.claim_id), level: levelOf(claim.level) });
+    return claim === null ? null : Object.freeze({ claimId: textOf(claim.claim_id), level: levelOf(claim.level),
+      line: Object.freeze({ from: instantOf(claim.line_from), to: instantOf(claim.line_to), most: wholeOf(claim.items_most) }) });
   }
 
   /** How the claimed email ended. */

@@ -433,6 +433,16 @@ export function heldBySiteMail(waiting: AlarmFacts["waiting"], usual: boolean, p
   ] };
 }
 
+/** The one email when our own site holds nothing any more. The length is between the two times as they are shown. */
+export function nothingHeldMail(line: Readonly<{ from: Date; to: Date; most: number }>, now: Date, publicAppUrl: string): RightNowWords {
+  const minuteOf = (at: Date): number => Math.floor(at.getTime() / MINUTE);
+  const title = "All clear: nothing is held by our own site any more";
+  return { subject: title, headline: title, blocks: [
+    paragraph(`No debate and no dig is held by our own site now. The line lasted ${lasting(Math.max(1, minuteOf(line.to) - minuteOf(line.from)))}, from ${moment(line.from, now)} to ${moment(line.to, now)}. At most ${line.most} waited at once.`),
+    button(publicAppUrl)
+  ] };
+}
+
 /** The early email: a company's gate has used 80% of its limit for the day. */
 export function earlyLimitMail(facts: AlarmFacts, company: GateName, publicAppUrl: string): RightNowMail {
   const own = facts.companies.find((candidate) => candidate.company === company);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderMail } from "@debateai/mail-templates";
-import { alarmFactsOf, allClearMail, dailyMail, earlyLimitMail, heldBySiteMail, oneHourMail, sendAlarmMail, sendRightNowMail, tenMinutesMail, type AlarmFacts, type RightNowWords } from "../../apps/api/src/right-now-mail.js";
+import { alarmFactsOf, allClearMail, dailyMail, earlyLimitMail, heldBySiteMail, nothingHeldMail, oneHourMail, sendAlarmMail, sendRightNowMail, tenMinutesMail, type AlarmFacts, type RightNowWords } from "../../apps/api/src/right-now-mail.js";
 import { rightNowLineUpOf } from "../../apps/api/src/right-now-writer.js";
 import { AFTERNOON_GATES, FULL, MODEL_OF, NEXT_MIDNIGHT, ROSTER, SEARCH, SLOW, WELL, afternoonFacts, afternoonGates, at } from "../support/rightNowAfternoon.js";
 
@@ -117,6 +117,20 @@ describe("the email about what our own site makes wait", () => {
     const said = async (counts: AlarmFacts["waiting"], usual: boolean) => body((await rendered(heldBySiteMail(counts, usual, APP))).text).split("\n\n")[1];
     expect(await said({ ...waiting, oldestMinutes: 65 }, false)).toBe("3 debates and 1 dig are waiting, from 2 people. The oldest has waited one hour and 5 minutes. They do not wait for AIs: our own site holds them.");
     expect(await said({ debates: 0, digs: 1, people: 1, oldestMinutes: 12 }, true)).toBe("1 dig is waiting, from 1 person. The oldest has waited 12 minutes. It does not wait for AIs: our own site holds it, because its limit for the day is reached or all its places are taken.");
+  });
+});
+
+describe("the email when our own site holds nothing any more", () => {
+  const evening = (time: string) => new Date(`2026-12-24T${time}+02:00`);
+  it("says how long the line lasted, from when to when, and the most that waited at once", async () => {
+    const mail = await rendered(nothingHeldMail({ from: evening("20:10:50"), to: evening("20:45:10"), most: 4 }, evening("20:55:10"), APP));
+    expect(mail.subject).toBe("All clear: nothing is held by our own site any more");
+    expect(body(mail.text)).toBe(["All clear: nothing is held by our own site any more",
+      "No debate and no dig is held by our own site now. The line lasted 35 minutes, from 20:10 to 20:45. At most 4 waited at once.", LINK].join("\n\n"));
+  });
+  it("gives the day of a time that was not today", async () => {
+    const mail = await rendered(nothingHeldMail({ from: evening("23:30:00"), to: new Date(evening("23:30:00").getTime() + 3_600_000), most: 1 }, new Date(evening("23:30:00").getTime() + 4_200_000), APP));
+    expect(body(mail.text)).toContain("The line lasted one hour, from 24 December, 23:30 to 00:30. At most 1 waited at once.");
   });
 });
 

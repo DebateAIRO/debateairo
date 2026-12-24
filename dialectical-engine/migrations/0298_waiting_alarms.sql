@@ -3,9 +3,11 @@
 -- Plain words. A debate that waits for busy AIs has no time limit, so nobody but its person would notice that the line stands still. The
 -- site looks at the line once a minute. When the oldest one has waited ten minutes the team is told, once; when one has waited an hour,
 -- once more, louder; then once a day while it lasts; and once that it is over, only if an email had gone out. This step keeps what was told:
---   core.work_alarm          one row per spell: a stretch of time in which something of one kind waited too long. It opens when a look finds
---                            something that has waited the first time, and closes once nothing at all has waited for the quiet time. So a
---                            line that empties for a minute and fills again is one spell, and one that returns later is a new one.
+--   core.work_alarm          one row per spell: a stretch of time in which something of one kind waited too long. The row begins at the first
+--                            look that finds something, so that it knows the whole line; the spell opens when a look finds something that has
+--                            waited the first time, and closes once nothing at all has waited for the quiet time. A line that empties before
+--                            that leaves no row. One that empties for a minute after it and fills again is one spell; one that returns
+--                            later is a new one.
 --   core.work_alarm_notice   what was raised in a spell: ten minutes and one hour at most once each, each further day once, all clear at
 --                            most once; and what became of its email.
 -- The kinds are the caller's (debates waiting for AIs, debates the site itself holds back, requests that wait to go public, deletions not
@@ -34,8 +36,10 @@
 CREATE TABLE IF NOT EXISTS core.work_alarm (
   spell_id uuid CONSTRAINT work_alarm_pkey PRIMARY KEY DEFAULT gen_random_uuid(),
   kind text NOT NULL CONSTRAINT work_alarm_kind CHECK (kind ~ '^[A-Z][A-Z0-9_]{0,63}$'),
-  opened_at timestamptz NOT NULL,
-  -- Since when the oldest had waited, and which debate it was, as the spell opened. No foreign key: the row is about the line, not the debate.
+  -- Null while nothing has waited long enough.
+  opened_at timestamptz,
+  -- Since when the line stands: when the one that began to wait first did. run_id: the oldest as the spell opened. No foreign key: the row is
+  -- about the line, not the debate.
   waiting_since timestamptz NOT NULL,
   run_id uuid,
   -- The newest look.
@@ -46,7 +50,8 @@ CREATE TABLE IF NOT EXISTS core.work_alarm (
   last_waiting_at timestamptz NOT NULL,
   items_most integer NOT NULL CONSTRAINT work_alarm_items_most CHECK (items_most >= 1),
   closed_at timestamptz,
-  CONSTRAINT work_alarm_now_shape CHECK ((items_now = 0) = (oldest_since IS NULL))
+  CONSTRAINT work_alarm_now_shape CHECK ((items_now = 0) = (oldest_since IS NULL)),
+  CONSTRAINT work_alarm_closed_shape CHECK (closed_at IS NULL OR opened_at IS NOT NULL)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS work_alarm_one_open ON core.work_alarm (kind) WHERE closed_at IS NULL;
 SELECT core.install_truncate_guard('core.work_alarm');
@@ -102,6 +107,11 @@ BEGIN
   END IF;
   SELECT * INTO v_spell FROM core.work_alarm AS spell WHERE spell.kind = p_kind AND spell.closed_at IS NULL;
 
+  -- A line that empties, or that nobody looked at for the quiet time, before anything waited long enough is forgotten.
+  IF v_spell.spell_id IS NOT NULL AND v_spell.opened_at IS NULL AND (p_items = 0 OR p_oldest >= v_spell.last_waiting_at + p_quiet) THEN
+    DELETE FROM core.work_alarm AS spell WHERE spell.spell_id = v_spell.spell_id;
+    v_spell := NULL;
+  END IF;
   -- Over: nothing has waited for the quiet time, at this look or, when nobody looked for a while, before the oldest one now began to wait.
   IF v_spell.spell_id IS NOT NULL AND COALESCE(p_oldest, p_at) >= v_spell.last_waiting_at + p_quiet THEN
     v_closed := v_spell.spell_id;
@@ -124,15 +134,18 @@ BEGIN
     WHERE spell.spell_id = notice.spell_id AND spell.kind = p_kind AND notice.level = 'ALL_CLEAR' AND notice.sent_at IS NULL AND notice.dropped IS NULL
       AND (notice.claim_id IS NULL OR notice.failed_at IS NOT NULL);
   IF v_spell.spell_id IS NULL THEN
+    INSERT INTO core.work_alarm (kind, waiting_since, looked_at, items_now, oldest_since, last_waiting_at, items_most)
+      VALUES (p_kind, p_oldest, p_at, p_items, p_oldest, p_at, p_items) RETURNING * INTO v_spell;
+  ELSE
+    UPDATE core.work_alarm AS spell SET looked_at = p_at, items_now = p_items, oldest_since = p_oldest, last_waiting_at = p_at,
+      items_most = GREATEST(spell.items_most, p_items), waiting_since = LEAST(spell.waiting_since, p_oldest) WHERE spell.spell_id = v_spell.spell_id;
+  END IF;
+  IF v_spell.opened_at IS NULL THEN
     IF p_at - p_oldest < p_first THEN
       RETURN pg_catalog.jsonb_build_object('spell_id', v_closed, 'raised', NULL, 'closed', v_closed IS NOT NULL);
     END IF;
     DELETE FROM core.work_alarm AS old WHERE old.closed_at < p_at - interval '90 days';
-    INSERT INTO core.work_alarm (kind, opened_at, waiting_since, run_id, looked_at, items_now, oldest_since, last_waiting_at, items_most)
-      VALUES (p_kind, p_at, p_oldest, p_run, p_at, p_items, p_oldest, p_at, p_items) RETURNING * INTO v_spell;
-  ELSE
-    UPDATE core.work_alarm AS spell SET looked_at = p_at, items_now = p_items, oldest_since = p_oldest, last_waiting_at = p_at,
-      items_most = GREATEST(spell.items_most, p_items) WHERE spell.spell_id = v_spell.spell_id;
+    UPDATE core.work_alarm AS spell SET opened_at = p_at, run_id = p_run WHERE spell.spell_id = v_spell.spell_id;
   END IF;
 
   IF p_at - p_oldest >= p_loud THEN
@@ -155,13 +168,15 @@ END
 $$;
 
 -- 3. The email -----------------------------------------------------------------------------------------------------------------------
--- The one email of p_kind that its caller must send now, {claim_id, level, round}, or null. While the spell lasts: the newest level, only
+-- The one email of p_kind that its caller must send now, {claim_id, level, round, line_from, line_to, items_most}, or null: the line as the
+-- looks saw it, from when its first one began to wait to the newest look that found one, and the most that waited at once. While the spell lasts: the newest level, only
 -- while something waits. Once it is closed: the all clear. The other caller of the same moment gets null, and so does everybody while it is
 -- being sent.
 CREATE OR REPLACE FUNCTION core.claim_work_alarm_notice(p_kind text, p_at timestamptz) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
   v_notice core.work_alarm_notice%ROWTYPE;
+  v_spell core.work_alarm%ROWTYPE;
 BEGIN
   IF p_kind IS NULL OR p_at IS NULL OR p_at > pg_catalog.clock_timestamp() + interval '1 minute' THEN
     RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='WORK_ALARM_INPUT_INVALID';
@@ -175,7 +190,9 @@ BEGIN
   IF NOT FOUND THEN RETURN NULL; END IF;
   UPDATE core.work_alarm_notice AS notice SET tries = notice.tries + 1, claim_id = pg_catalog.gen_random_uuid(), claimed_at = p_at, failed_at = NULL
     WHERE notice.spell_id = v_notice.spell_id AND notice.level = v_notice.level AND notice.round = v_notice.round RETURNING notice.* INTO v_notice;
-  RETURN pg_catalog.jsonb_build_object('claim_id', v_notice.claim_id, 'level', v_notice.level, 'round', v_notice.round);
+  SELECT * INTO STRICT v_spell FROM core.work_alarm AS spell WHERE spell.spell_id = v_notice.spell_id;
+  RETURN pg_catalog.jsonb_build_object('claim_id', v_notice.claim_id, 'level', v_notice.level, 'round', v_notice.round,
+    'line_from', v_spell.waiting_since, 'line_to', v_spell.last_waiting_at, 'items_most', v_spell.items_most);
 END
 $$;
 

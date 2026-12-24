@@ -1,4 +1,4 @@
-import type { PostgresWorkAlarmRepository, WaitingLineCount, WorkAlarmLevel, WorkAlarmTimes } from "@debateai/db";
+import type { PostgresWorkAlarmRepository, WaitingLineCount, WorkAlarmLevel, WorkAlarmLine, WorkAlarmTimes } from "@debateai/db";
 import { teamAlarm } from "@debateai/kernel";
 import { MailDeliveryError } from "./mail-channel.js";
 
@@ -21,18 +21,15 @@ export type WorkAlarmSource<W extends WaitingWork = WaitingWork> = Readonly<{
   /** Reads only. A failure leaves the kind's alarm as it was: it is never taken for an empty line. */
   waiting: (now: Date) => Promise<W>;
   /** Sends the team's email of this level; it throws when no email went out, and is then asked again later. */
-  mail?: (level: WorkAlarmLevel, waiting: W, now: Date) => Promise<void>;
-  /** There are no words to say that it is over: the end is still recorded and listed, and no email is sent for it. */
-  noAllClear?: boolean;
+  mail?: (level: WorkAlarmLevel, waiting: W, now: Date, line: WorkAlarmLine) => Promise<void>;
 }>;
 /** Keeps each source's own counts typed inside it, so that a list may hold sources of different counts. */
-export type AnyWorkAlarmSource = Readonly<{ kind: WorkAlarmKind; look: (now: Date) => Promise<Readonly<{ waiting: WaitingWork; mail: ((level: WorkAlarmLevel) => Promise<void>) | null }>> }>;
+export type AnyWorkAlarmSource = Readonly<{ kind: WorkAlarmKind; look: (now: Date) => Promise<Readonly<{ waiting: WaitingWork; mail: ((level: WorkAlarmLevel, line: WorkAlarmLine) => Promise<void>) | null }>> }>;
 export function workAlarmSource<W extends WaitingWork>(source: WorkAlarmSource<W>): AnyWorkAlarmSource {
-  const { kind, mail, noAllClear = false } = source;
+  const { kind, mail } = source;
   return Object.freeze({ kind, look: async (now: Date) => {
     const waiting = await source.waiting(now);
-    // An all clear is owed only while nothing waits, and nothing else is then.
-    return { waiting, mail: mail === undefined || (noAllClear && waiting.items === 0) ? null : (level: WorkAlarmLevel) => mail(level, waiting, now) };
+    return { waiting, mail: mail === undefined ? null : (level: WorkAlarmLevel, line: WorkAlarmLine) => mail(level, waiting, now, line) };
   } });
 }
 
@@ -85,7 +82,7 @@ export class WorkAlarms {
     const claim = await repository.claim(source.kind, now);
     if (claim === null) return;
     let sent = true;
-    try { await mail(claim.level); } catch (error) {
+    try { await mail(claim.level, claim.line); } catch (error) {
       // A mail program that did not answer in time may still have sent it: that one is not tried again.
       sent = error instanceof MailDeliveryError && error.operatorCode === "SENDMAIL_TIMEOUT";
       this.#failed("mail", source.kind, error);
@@ -113,7 +110,6 @@ const NOTHING: HeldBySite = Object.freeze({ items: 0, oldestSince: null, runId: 
 export function waitingLineSources(input: Readonly<{
   readLine: (now: Date) => Promise<readonly WaitingLineCount[]>;
   mailForAis?: WorkAlarmSource<WaitingDebates>["mail"];
-  /** Has no words for the all clear, so none is asked of it. */
   mailForSite?: WorkAlarmSource<HeldBySite>["mail"];
 }>): readonly AnyWorkAlarmSource[] {
   const counted = async (now: Date, forAis: boolean): Promise<HeldBySite> =>
@@ -125,6 +121,6 @@ export function waitingLineSources(input: Readonly<{
   const { mailForAis, mailForSite } = input;
   return Object.freeze([
     workAlarmSource<WaitingDebates>({ kind: "DEBATES_WAITING", waiting: (now) => counted(now, true), ...(mailForAis === undefined ? {} : { mail: mailForAis }) }),
-    workAlarmSource<HeldBySite>({ kind: "DEBATES_HELD_BY_SITE", waiting: (now) => counted(now, false), noAllClear: true, ...(mailForSite === undefined ? {} : { mail: mailForSite }) })
+    workAlarmSource<HeldBySite>({ kind: "DEBATES_HELD_BY_SITE", waiting: (now) => counted(now, false), ...(mailForSite === undefined ? {} : { mail: mailForSite }) })
   ]);
 }

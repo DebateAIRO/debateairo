@@ -63,13 +63,19 @@ describe("the alarm and the team's emails are one", () => {
     expect(log).toEqual(["10 not noted"]);
   });
 
-  it("sends the site's own holds under their own words, once each, none for the end, and leaves them off the list about AIs", async () => {
+  it("sends the site's own holds under their own words, once each, says once that it is over with the true figures, and leaves them off the list about AIs", async () => {
     const { sent, log, bodies } = await run(8, 90, 75, { reason: "SITE" });
     expect(log).toEqual([]);
-    expect(sent).toEqual([[10, "4 waiting: held by our own site"], [60, "4 waiting: held by our own site"]]);
+    expect(sent).toEqual([[10, "4 waiting: held by our own site"], [60, "4 waiting: held by our own site"], [84, "All clear: nothing is held by our own site any more"]]);
     expect(bodies[0]).toContain("because its limit for the day is reached or all its places are taken");
     expect(bodies[1]).toContain("one hour");
+    expect(bodies[2]).toMatch(/The line lasted one hour and 14 minutes, from [^.]*:00 to [^.]*:14\. At most 4 waited at once\./u);
     expect((await database.pool.query("SELECT 1 FROM core.right_now_mail")).rows).toEqual([]);
+  });
+
+  it("sends no all clear for the site's own holds when no alarm email had gone out", async () => {
+    expect((await run(8, 90, 75, { reason: "SITE", refuses: () => true })).sent).toEqual([]);
+    expect((await run(200, 230, 9, { reason: "SITE" })).sent).toEqual([]);
   });
 
   it("tries a refused one again", async () => {

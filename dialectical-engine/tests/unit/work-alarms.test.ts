@@ -13,6 +13,7 @@ import {
 const NOW = new Date("2026-10-22T14:10:00.000Z");
 const RUN = "0a0a0a0a-1111-4222-8333-444444444444";
 const ago = (minutes: number): Date => new Date(NOW.getTime() - minutes * 60_000);
+const LINE = { from: ago(75), to: ago(10), most: 4 };
 const waits = (items: number, minutes = 10): WaitingWork => ({ items, oldestSince: items === 0 ? null : ago(minutes), runId: items === 0 ? null : RUN });
 
 function setUp(sources: readonly AnyWorkAlarmSource[], database: Readonly<{ seen?: WorkAlarmSeen; claims?: readonly WorkAlarmLevel[]; settleFails?: boolean; lookFails?: string }> = {}) {
@@ -21,7 +22,7 @@ function setUp(sources: readonly AnyWorkAlarmSource[], database: Readonly<{ seen
   const alarms = new WorkAlarms({
     repository: {
       look: async (input) => { looks.push(input); if (database.lookFails === input.kind) throw new Error("secret words"); return database.seen ?? { raised: null, closed: false }; },
-      claim: async (kind) => { claimed.push(kind); const level = claims.shift(); return level === undefined ? null : { claimId: `claim-${String(claims.length)}`, level }; },
+      claim: async (kind) => { claimed.push(kind); const level = claims.shift(); return level === undefined ? null : { claimId: `claim-${String(claims.length)}`, level, line: LINE }; },
       settle: async (claimId, _at, sent) => { if (database.settleFails === true) throw new Error("gone"); settled.push([claimId, sent]); }
     },
     sources, diagnosticOf: () => "CODE", clock: () => NOW, raise: (alarm, facts) => { raised.push([alarm, facts]); }, log: (line) => { log.push(JSON.parse(line) as Record<string, unknown>); }
@@ -57,10 +58,10 @@ describe("the look at work that waits too long", () => {
 
   it("sends the claimed level with this look's own counts, and notes how it ended", async () => {
     const mails: unknown[] = [];
-    const source = workAlarmSource({ kind: "DEBATES_WAITING", waiting: async () => waits(2, 61), mail: async (level, waiting, now) => { mails.push([level, waiting, now]); } });
+    const source = workAlarmSource({ kind: "DEBATES_WAITING", waiting: async () => waits(2, 61), mail: async (level, waiting, now, line) => { mails.push([level, waiting, now, line]); } });
     const run = setUp([source], { claims: ["ONE_HOUR"] });
     await run.alarms.pass();
-    expect(mails).toEqual([["ONE_HOUR", waits(2, 61), NOW]]);
+    expect(mails).toEqual([["ONE_HOUR", waits(2, 61), NOW, LINE]]);
     expect(run.settled).toEqual([["claim-0", true]]);
     await run.alarms.pass();
     expect(mails).toHaveLength(1);
@@ -122,19 +123,15 @@ describe("the waiting line's two sources", () => {
   it("each email goes to its own source only", async () => {
     const mails: [string, WorkAlarmLevel, WaitingDebates][] = [];
     const [ais, site] = waitingLineSources({ readLine: async () => [row("AIS", 11, 1, 0, "ais")], mailForAis: async (level, waiting) => { mails.push(["AIS", level, waiting]); } });
-    await (await ais!.look(NOW)).mail!("TEN_MINUTES");
+    await (await ais!.look(NOW)).mail!("TEN_MINUTES", LINE);
     expect(mails).toEqual([["AIS", "TEN_MINUTES", expect.objectContaining({ items: 1, debates: 1 })]]);
     expect((await site!.look(NOW)).mail).toBeNull();
   });
 
-  it("the site's own holds are mailed while something waits, and no email is asked for when it is over", async () => {
-    let waits = true;
-    const levels: WorkAlarmLevel[] = [];
-    const [ais, site] = waitingLineSources({ readLine: async () => waits ? [row("SITE", 11, 1, 0, "site")] : [], mailForAis: async () => undefined, mailForSite: async (level) => { levels.push(level); } });
-    await (await site!.look(NOW)).mail!("TEN_MINUTES");
-    waits = false;
-    expect(levels).toEqual(["TEN_MINUTES"]);
-    expect((await site!.look(NOW)).mail).toBeNull();
-    expect((await ais!.look(NOW)).mail).not.toBeNull();
+  it("asks both for the all clear too, with the line it is about", async () => {
+    const mails: unknown[] = [];
+    const mail = (who: string) => async (level: WorkAlarmLevel, waiting: WaitingDebates, _now: Date, line: unknown) => { mails.push([who, level, waiting.items, line]); };
+    for (const source of waitingLineSources({ readLine: async () => [], mailForAis: mail("AIS"), mailForSite: mail("SITE") })) await (await source.look(NOW)).mail!("ALL_CLEAR", LINE);
+    expect(mails).toEqual([["AIS", "ALL_CLEAR", 0, LINE], ["SITE", "ALL_CLEAR", 0, LINE]]);
   });
 });

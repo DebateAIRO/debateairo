@@ -1,4 +1,4 @@
-import { heldBySiteMail, sendAlarmMail, sendRightNowMail } from "./right-now-mail.js";
+import { heldBySiteMail, nothingHeldMail, sendAlarmMail, sendRightNowMail } from "./right-now-mail.js";
 import type { HeldBySite, WaitingDebates, WorkAlarmSource } from "./work-alarms.js";
 
 /**
@@ -27,8 +27,6 @@ export function alarmMailForAis(input: Omit<Parameters<typeof sendAlarmMail>[0],
 /** For the ones our own site makes wait. The page's list of emails is about AIs only, so these are not on it; the team's alarms list them. */
 export function alarmMailForSite(input: Readonly<{ channel: Parameters<typeof sendRightNowMail>[0]; to: string; publicAppUrl: string }>):
   NonNullable<WorkAlarmSource<HeldBySite>["mail"]> {
-  return async (kind, waiting, now) => {
-    if (kind === "ALL_CLEAR") throw new TypeError("WORK_ALARM_MAIL_HAS_NO_WORDS");
-    await sendRightNowMail(input.channel, input.to, heldBySiteMail(countsOf(waiting, now), waiting.usual, input.publicAppUrl));
-  };
+  return (kind, waiting, now, line) => sendRightNowMail(input.channel, input.to, kind === "ALL_CLEAR"
+    ? nothingHeldMail(line, now, input.publicAppUrl) : heldBySiteMail(countsOf(waiting, now), waiting.usual, input.publicAppUrl));
 }

@@ -46,7 +46,7 @@ async function minutes(from: number, to: number, waiting: (minute: number) => re
 }
 const notices = async () => (await database.pool.query<{ level: string; round: number; tries: number; sent: boolean; dropped: string | null }>(
   "SELECT level, round, tries, sent_at IS NOT NULL AS sent, dropped FROM core.work_alarm_notice ORDER BY raised_at, level")).rows;
-const spells = async () => (await database.pool.query<{ open: boolean; items_most: number }>("SELECT closed_at IS NULL AS open, items_most FROM core.work_alarm ORDER BY opened_at")).rows;
+const spells = async () => (await database.pool.query<{ open: boolean; items_most: number }>("SELECT closed_at IS NULL AS open, items_most FROM core.work_alarm WHERE opened_at IS NOT NULL ORDER BY opened_at")).rows;
 
 describe("a line that waits too long", () => {
   it("is told at ten minutes and at one hour, once each, and once when it has been empty for ten minutes", async () => {
@@ -60,6 +60,23 @@ describe("a line that waits too long", () => {
     // Always five waiting, each for nine minutes at most.
     expect(await minutes(0, 90, (minute) => [5, Math.max(0, minute - 9)], true)).toEqual([]);
     expect(await spells()).toEqual([]);
+  });
+
+  it("hands the all clear the whole line: from its first one to the last look that found one, and the most at once, also before the alarm", async () => {
+    // Two for three minutes, gone at 14:03 and forgotten. From 14:05 eight wait; at 14:10 five of them start; the rest go at 14:40.
+    const said = await minutes(0, 48, (minute) => minute < 3 ? [2, 0] : minute < 5 || minute >= 40 ? [0, 0] : minute < 10 ? [8, 5] : [3, 6], true);
+    expect(said).toEqual([[16, "raised TEN_MINUTES"], [16, "email TEN_MINUTES"]]);
+    await look(49, 0, 0);
+    expect(await rows.claim(KIND, at(49))).toEqual({ claimId: expect.any(String), level: "ALL_CLEAR", line: { from: at(5), to: at(39), most: 8 } });
+    expect(await rows.claim(KIND, at(50))).toBeNull();
+  });
+
+  it("forgets a line nobody looked at for a while before anything had waited long enough", async () => {
+    await look(5, 9, 0);
+    // The site was away from 14:05 to 14:40; the one waiting now began at 14:28.
+    expect((await look(40, 1, 28)).raised).toBe("TEN_MINUTES");
+    expect((await rows.claim(KIND, at(40)))!.line).toEqual({ from: at(28), to: at(40), most: 1 });
+    expect((await database.pool.query("SELECT 1 FROM core.work_alarm")).rows).toHaveLength(1);
   });
 
   it("is one spell while it empties for less than ten minutes, and a new one after that", async () => {
