@@ -127,7 +127,7 @@ describe("the worker reads 0241's two readers", () => {
     expect(listed).toHaveLength(39);
     expect(listed.indexOf(IMPROVE_READER)).toBe(listed.indexOf("identity.read_data_export_remembered_devices(uuid,uuid)") + 1);
     expect(listed.indexOf(WAITS_READER)).toBe(listed.indexOf(IMPROVE_READER) + 1);
-    // 0286's reader of the kept requests, whose rows join the waits' in one list.
+    // 0296's reader of the kept requests, whose rows join the waits' in one list.
     expect(listed.indexOf(REQUESTS_READER)).toBe(listed.indexOf(WAITS_READER) + 1);
     for (const reader of [IMPROVE_READER, WAITS_READER, REQUESTS_READER]) expect(seen[1]?.[0]).not.toContain(reader);
     // A worker that reaches only the thirty-one before them is refused at boot.

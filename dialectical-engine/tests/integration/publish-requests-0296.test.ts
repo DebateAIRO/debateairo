@@ -1,5 +1,5 @@
-// tests/integration/publish-requests-0286.test.ts
-// Migration 0286 on real PostgreSQL: Make public is a request the site keeps and finishes by itself. Every row is written by the code that
+// tests/integration/publish-requests-0296.test.ts
+// Migration 0296 on real PostgreSQL: Make public is a request the site keeps and finishes by itself. Every row is written by the code that
 // writes it in the product: the press by its own function on the request login inside the owner's request (with a live step-up grant and the
 // digest of the copy it would publish), each try by the shipped sweep, the shipped composition of its two checks and the shipped publish
 // path, on the system login. The judge's answers and the end-of-debate check's stored verdict are scripted; a next try is made due by hand
@@ -13,10 +13,11 @@ import { RunVisibilitySchema, type Answer, type EndGame, type PublicDebate } fro
 import { readRunTotals } from "@debateai/serve";
 import { MemoryPublicationKeyStore, PublicationCipher, hashToken, loadKek, type AuditContextHasher } from "../../packages/crypto/src/index.js";
 import {
-  configureContentEncryption, contentCipherFor, migrate, PostgresPathResultsRepository, PostgresPublicationCheckRecordRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicationRepository, PostgresPublishRequestRepository, PostgresPublishWaitRepository,
+  configureContentEncryption, contentCipherFor, migrate, PostgresAccountErasureRepository, PostgresPathResultsRepository, PostgresPrivateRunErasureRepository, privateContentStays, PrivateRunErasureCoordinator, PostgresPublicationCheckRecordRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicationRepository, PostgresPublishRequestRepository, PostgresPublishWaitRepository,
   PUBLISH_REQUEST_LIVE_MARKS, type Pool, type PublishRequestPress
 } from "@debateai/db";
 import { assertAccountErasureDatabaseRole } from "../../packages/db/src/account-erasure.js";
+import { PostgresAccountErasureApplication } from "../../apps/api/src/account-erasure.js";
 import { PostgresLiveMarksRepository } from "../../apps/api/src/live/marks.js";
 import { PostgresPublicationApplication, type PublicEndGameReader } from "../../apps/api/src/publications.js";
 import { createPublicationContentCheck, PublicationJudgeFailure } from "../../apps/api/src/publication-check/check.js";
@@ -133,11 +134,11 @@ async function finishedRun(label: string, planTier: "free" | "premium" = "premiu
 }
 
 /** A live PUBLISH step-up grant for `run` on its session, as the security check issues one; its raw token. */
-async function grantFor(run: Run): Promise<string> {
+async function grantFor(run: Run, action: "PUBLISH" | "DELETE_PRIVATE_DEBATE" = "PUBLISH"): Promise<string> {
   const grant = `publish-request-grant-${randomUUID()}`;
   await database.pool.query(`INSERT INTO identity.step_up_grant (step_up_grant_id,token_hash,session_id,user_id,action,target_run_id,issued_at,expires_at,consumed_at)
-    VALUES ($1,$2,$3,$4,'PUBLISH',$5,$6,$7,NULL)`,
-  [randomUUID(), hashToken("step-up-grant", grant), run.sessionId, owner.userId, run.runId, new Date(Date.now() - 1_000), new Date(Date.now() + 120_000)]);
+    VALUES ($1,$2,$3,$4,$8,$5,$6,$7,NULL)`,
+  [randomUUID(), hashToken("step-up-grant", grant), run.sessionId, owner.userId, run.runId, new Date(Date.now() - 1_000), new Date(Date.now() + 120_000), action]);
   return grant;
 }
 const grantConsumed = async (grant: string): Promise<boolean> => (await database.pool.query<{ consumed: boolean }>(
@@ -189,11 +190,14 @@ type SweepInput = Readonly<{
   application?: PostgresPublicationApplication;
   /** Runs as each AI call of the pass is answered, with the text that AI read. */
   whileRead?: (read: string) => void;
+  /** What happens while the AI calls of the pass are out: none is answered before it is over. */
+  whileAsked?: () => Promise<unknown>;
 }>;
 /** One pass over the due requests, by the shipped sweep. */
 async function sweep(steps: Readonly<Record<string, JudgeStubStep>>, input: SweepInput = {}) {
   const stub = createPartJudgeStub(steps);
-  const judge = { ...stub, complete: async (asked: Parameters<typeof stub.complete>[0]) => { const answer = await stub.complete(asked); input.whileRead?.(fieldsOf(asked.packet).map((field) => field.content).join("\n")); return answer; } };
+  const judge = { ...stub, complete: async (asked: Parameters<typeof stub.complete>[0]) => { const answering = stub.complete(asked).then((given) => ({ given }), (failure: unknown) => ({ failure })); await input.whileAsked?.();
+    const ended = await answering; if ("failure" in ended) throw ended.failure; const answer = ended.given; input.whileRead?.(fieldsOf(asked.packet).map((field) => field.content).join("\n")); return answer; } };
   const outcomes: string[] = [];
   const alarms: unknown[] = [];
   const requests = new PostgresPublishRequestRepository(request);
@@ -201,7 +205,8 @@ async function sweep(steps: Readonly<Record<string, JudgeStubStep>>, input: Swee
   const publishOne = createPublishRequestTry({
     publications, gates: input.gates ?? null, judge: () => judge, backupJudges: [],
     requests: { prepare: (...asked) => requests.prepare(...asked), publish: async (publishing) => { await input.beforePublish?.(); return requests.publish(publishing); } },
-    contentCheck: (over) => createPublicationContentCheck({ ...over, recorder: new PostgresPublicationCheckRecordRepository(request), clock: () => new Date(), deadlineMs: 60_000 }),
+    contentCheck: (over) => createPublicationContentCheck({ ...over, recorder: new PostgresPublicationCheckRecordRepository(request), clock: () => new Date(), deadlineMs: 60_000,
+      mayStillSend: (runId) => privateContentStays(request, runId) }),
     endGate: {
       repository: {
         ownerRefOfRun: async () => owner.ownerRef, readInFlightAttempts: async () => [],
@@ -210,7 +215,7 @@ async function sweep(steps: Readonly<Record<string, JudgeStubStep>>, input: Swee
         startPublishAttempt: async () => ({ attemptId: randomUUID() }), insertResult: async () => undefined
       } as unknown as PublishRequestTryDeps["endGate"]["repository"],
       readAnswerVersions: async () => new Map([[1, "The synthesis."]]), approvalCovers: async () => input.approved?.() ?? false,
-      check: { port: () => null, deadlineMs: 60_000, recordSpend: async () => undefined, priceOf: () => null, clock: () => new Date(), log: () => undefined },
+      check: { port: () => null, deadlineMs: 60_000, recordSpend: async () => undefined, priceOf: () => null, clock: () => new Date(), log: () => undefined, mayStillSend: (runId) => privateContentStays(request, runId) },
       deadlineMs: 60_000, inFlightWaitMs: 0, clock: () => new Date(), sleep: async () => undefined
     },
     stateOf: async () => input.removed === true ? "REMOVED" : input.held === true ? "HELD" : "SHOW",
@@ -266,7 +271,7 @@ afterAll(async () => {
   if (owner !== undefined) await releaseStoryEncryptedOwner(owner);
 });
 
-describe("0286: the press is kept, and the site finishes it", () => {
+describe("0296: the press is kept, and the site finishes it", () => {
   it("is asked once: its confirmation is spent, nothing is public, and a second press or a lost answer sent again finds the same request", async () => {
     const run = await askedRun("asked");
     const grant = await grantFor(run);
@@ -377,7 +382,7 @@ describe("0286: the press is kept, and the site finishes it", () => {
   }, 180_000);
 });
 
-describe("0286: what stops it, each with its own reason", () => {
+describe("0296: what stops it, each with its own reason", () => {
   const passkeys: string[] = [];
   const bump = (table: "account_security_hold", column: "security_epoch") => database.pool.query(`INSERT INTO identity.${table}(user_id,${column}) VALUES ($1,1)
     ON CONFLICT (user_id) DO UPDATE SET ${column}=identity.${table}.${column}+1`, [owner.userId]).then(() => undefined);
@@ -470,7 +475,7 @@ describe("0286: what stops it, each with its own reason", () => {
   }, 180_000);
 });
 
-describe("0286: a debate the end-of-debate check marked", () => {
+describe("0296: a debate the end-of-debate check marked", () => {
   const FLAGGED = { end: "FLAGGED" } as const;
   it("is refused by the other check first, so nobody on the team reads a debate that could not go public anyway", async () => {
     const run = await askedRun("marked-refused");
@@ -506,7 +511,7 @@ describe("0286: a debate the end-of-debate check marked", () => {
   }, 180_000);
 });
 
-describe("0286: what the person agreed to, and nothing that moves by itself", () => {
+describe("0296: what the person agreed to, and nothing that moves by itself", () => {
   /** A debate argued by paths: only such a debate's copy carries its counts of AI calls. */
   const byPaths = async (label: string): Promise<Run> => {
     const run = await askedRun(label);
@@ -586,7 +591,7 @@ describe("0286: what the person agreed to, and nothing that moves by itself", ()
   }, 180_000);
 });
 
-describe("0286: a debate that asked for a thing: its composed answer goes public with the page", () => {
+describe("0296: a debate that asked for a thing: its composed answer goes public with the page", () => {
   /** With the line that the answer is no professional advice, so the page's second piece shows too. */
   const GAME = publicEndGame({ harm: true });
   /** The version in force, from the owner's private dig: nothing of it goes public. */
@@ -690,7 +695,7 @@ describe("0286: a debate that asked for a thing: its composed answer goes public
   }, 240_000);
 });
 
-describe("0286: a check that never comes to an end", () => {
+describe("0296: a check that never comes to an end", () => {
   it("an AI that replies and never usably is asked eight times and no more: it ends as not checked, the team is told once, and nothing is public", async () => {
     const run = await askedRun("useless");
     await press(run);
@@ -735,7 +740,7 @@ describe("0286: a check that never comes to an end", () => {
   }, 180_000);
 });
 
-describe("0286: what the debate must still be when the AIs have read it", () => {
+describe("0296: what the debate must still be when the AIs have read it", () => {
   it("no result from the end-of-debate check: it waits, private, and the other check is not begun", async () => {
     const run = await askedRun("no-end-check");
     await press(run);
@@ -768,7 +773,7 @@ describe("0286: what the debate must still be when the AIs have read it", () => 
   }, 180_000);
 });
 
-describe("0286: a request here and a wait of the release before, both open", () => {
+describe("0296: a request here and a wait of the release before, both open", () => {
   const ORIGIN = "https://app.debateai.test", CSRF = "c".repeat(43);
   /** The owner's own requests through the routes, over the shipped stores. */
   const site = (run: Run) => {
@@ -828,7 +833,7 @@ describe("0286: a request here and a wait of the release before, both open", () 
   }, 180_000);
 });
 
-describe("0286: beside the release before, the deletion, the pages and the logins", () => {
+describe("0296: beside the release before, the deletion, the pages and the logins", () => {
   it("a wait the release before opened takes no request beside it and is finished by its own sweep; a debate it published ends the request", async () => {
     const run = await askedRun("older-wait");
     const waits = new PostgresPublishWaitRepository(request);
@@ -952,6 +957,27 @@ describe("0286: beside the release before, the deletion, the pages and the login
     expect(await requests.readWaiting()).toEqual(first);
   }, 180_000);
 
+  it("a debate its person deletes while it is being checked: no further call takes its text, nothing of it is kept or public, and no later pass asks", async () => {
+    const [deleted, left] = [await askedRun("deleted-in-the-check"), await askedRun("left-in-the-check")];
+    // Failures that a second send may cure, so without the question every one of them is sent again.
+    const lostLine = () => new PublicationJudgeFailure("JUDGE_TRANSPORT_FAILED");
+    const lost = { question: lostLine(), summary: lostLine(), arguments: lostLine(), reviews: lostLine() };
+    const erasure = logins.apiPools().erasure;
+    const deletion = new PostgresAccountErasureApplication(new PostgresAccountErasureRepository(erasure, HASHER),
+      new PrivateRunErasureCoordinator(new PostgresPrivateRunErasureRepository(erasure, HASHER), owner.runKeys));
+    let deleting: ReturnType<typeof deletion.deletePrivateDebate> | undefined;
+    const grant = await grantFor(deleted, "DELETE_PRIVATE_DEBATE");
+    for (const run of [deleted, left]) expect(await press(run)).toBe("ASKED");
+    const swept = await sweep(lost, { only: deleted.runId, whileAsked: () => (deleting ??= deletion.deletePrivateDebate({ ...askOf(deleted), grantToken: grant, source: SOURCE })) });
+    expect(await deleting).toBe("CLEANED");
+    expect(swept).toEqual({ outcomes: ["LATER"], judgeCalls: PARTS });
+    expect(await sweep(lost, { only: left.runId })).toEqual({ outcomes: ["WAITING_FOR_AIS"], judgeCalls: 2 * PARTS });
+    expect(await rowOf(deleted.runId)).toBeUndefined();
+    expect(await publicOf(deleted.runId)).toEqual({ snapshots: 0, events: [] });
+    expect((await database.pool.query("SELECT 1 FROM serve.publication_check_record WHERE run_id=$1", [deleted.runId])).rows).toEqual([]);
+    expect(await sweep(ALLOW, { only: deleted.runId })).toEqual({ outcomes: [], judgeCalls: 0 });
+  }, 240_000);
+
   it("goes with the erased debate, and only then", async () => {
     const run = await askedRun("forget");
     await press(run);
@@ -996,7 +1022,7 @@ describe("0286: beside the release before, the deletion, the pages and the login
       await expect(inAccountRequest(ownerToken, () => call(new PostgresPublishRequestRepository(request)))).rejects.toMatchObject({ code: "42501" });
     }
     await press(run);
-    await database.pool.query(await readFile(new URL("../../migrations/0286_publish_requests.sql", import.meta.url), "utf8"));
+    await database.pool.query(await readFile(new URL("../../migrations/0296_publish_requests.sql", import.meta.url), "utf8"));
     expect(await told(run)).toEqual({ state: "CHECKING" });
   }, 120_000);
 });

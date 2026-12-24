@@ -5,7 +5,7 @@
 /* a page that draws its own chrome (the landing page, the sign-in shell, a bare page) */
 .appShell:has([data-own-chrome]) > .topbar,
 .appShell:has([data-own-chrome]) > .footl{display:none}
-.appShell:has([data-own-chrome]) > .newPasskeyNotice{display:none}
+.appShell:has([data-own-chrome]) > :is(.newPasskeyNotice,.staySignedIn){display:none}
 /* a page with the full footer (legal pages, plans) has no one-line footer under it */
 .appShell:has(.foot) > .footl{display:none}
 /* a gate before the account can be used (the age check, the legal acceptance) shows no quota ring */
@@ -131,8 +131,10 @@
 .toast.toastShown{position:fixed;left:50%;bottom:24px;z-index:70;transform:translateX(-50%);animation:rise .35s var(--ease) backwards}
 .newVersionNote{width:min(1280px,calc(100% - var(--gut) * 2));margin:12px auto 0;align-items:center}
 .newVersionNote > .t2{color:var(--ink)}
-/* the notice about a new passkey, under the bar as the new-version line is */
-.newPasskeyNotice{width:min(1280px,calc(100% - var(--gut) * 2));margin:12px auto 0}
+/* the notice about a new passkey and the one about a sign-in that ends soon, under the bar as the new-version line is */
+.newPasskeyNotice,.staySignedIn{width:min(1280px,calc(100% - var(--gut) * 2));margin:12px auto 0}
+/* The line that says the sign-in is over is in its form before it says anything, and takes no room until it does. */
+.signInEndedAt:empty{position:absolute}
 @media (prefers-reduced-motion:reduce){.toast.toastShown{animation:none}}
 
 /* Owner, 28 Nov 2026: the language and the theme are in the top bar at every width (the footers no longer hold them).
@@ -174,3 +176,19 @@
   .topSwitchWords{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 }
 @media (forced-colors: active){.topSwitch{border:1px solid CanvasText}.topSwitch .topLink.on{outline:2px solid Highlight}}
+
+/* While another account than the page's own is signed in (components/SignInAgainHost.tsx) the page is out of the document. Should
+   anything still be put beside the dialog that says so, it is not drawn. */
+body[data-other-account] > :not([data-sign-in-again-scrim]),
+body[data-other-account] > :not([data-sign-in-again-scrim]) *{visibility:hidden !important}
+/* The place for a refusal is in that dialog before it says anything, and takes no room until it does. */
+[data-sign-in-again] > [data-sign-in-again-failed]:empty{margin-bottom:-16px}
+/* The bot check asks for 300px, more than the dialog has inside on the narrowest phones: the dialog stays in place all the same. */
+.scrim[data-sign-in-again-scrim]{overflow-x:hidden}
+/* Whose account the page is, above the password in that dialog: its address shortened, with its first letter. */
+.v4SignInWho{position:relative;display:flex;align-items:center;gap:10px;align-self:flex-start;max-width:100%;min-height:44px;padding:8px 16px 8px 8px;border-radius:999px;background:var(--raised);color:var(--ink);font-size:.9375rem}
+[dir="rtl"] .v4SignInWho{padding:8px 8px 8px 16px}
+.v4SignInWhoMark{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--ink);color:var(--surface);font-size:.8125rem;font-weight:600}
+.v4SignInWhoText{min-width:0;overflow-wrap:anywhere}
+/* Its wide buttons take a second line where a phone is too narrow for its words. */
+[data-sign-in-again] .btn.wide{height:auto;min-height:44px;padding-block:10px;white-space:normal;text-align:center}

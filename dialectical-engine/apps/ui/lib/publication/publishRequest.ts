@@ -7,7 +7,7 @@ import { useLiveChanges } from "@/lib/v4/useLiveChanges";
 import { publishDebate, type PublishOutcome } from "./publishDebate";
 
 /*
- * A Make public that the site keeps and finishes by itself (migration 0286): where it stands, in words, and when the page looks again. The
+ * A Make public that the site keeps and finishes by itself (migration 0296): where it stands, in words, and when the page looks again. The
  * page is never what carries it: closing it changes nothing.
  */
 
@@ -111,12 +111,12 @@ export function openRequestWords(state: PublishRequestState, catalog: MessageCat
   }
 }
 
-const ENDED_WORDS = ["ANSWER_CHANGED", "PASSKEY_REMOVED", "ACCOUNT_RECOVERED", "ACCOUNT_CLOSING", "DELETED"] as const;
+const ENDED_WORDS = ["ANSWER_CHANGED", "NOT_CHECKED", "PASSKEY_REMOVED", "ACCOUNT_RECOVERED", "ACCOUNT_CLOSING", "DELETED"] as const;
 /** Why the latest one ended without publishing, in the sentences there are; null where there is none, so nothing untrue is said. */
 export function endedRequestWords(state: PublishRequestState | null, catalog: MessageCatalog, penName: string | null): string | null {
   if (state?.state !== "ENDED") return null;
-  // The older wait's sentence for the same ending: one of the checks did not allow it, or none could be finished.
-  if (state.reason === "REFUSED" || state.reason === "NOT_CHECKED") return t(catalog, `v4.makePublic.waitEnded.${state.reason}`);
+  // The older wait's sentence for the same ending: one of the checks did not allow it.
+  if (state.reason === "REFUSED") return t(catalog, "v4.makePublic.waitEnded.REFUSED");
   if (state.reason === "REMOVED") return t(catalog, "v4.makePublic.removed");
   if (state.reason === "PEN_NAME_CHANGED") return penName === null ? null : t(catalog, "v4.publishRequest.ended.PEN_NAME_CHANGED", { name: penName });
   return (ENDED_WORDS as readonly string[]).includes(state.reason) ? t(catalog, `v4.publishRequest.ended.${state.reason}`) : null;

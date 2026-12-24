@@ -4743,8 +4743,34 @@
       ]
     },
     {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0282_right_now_counts.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION core.right_now_measure(timestamptz,jsonb,text,timestamptz,integer)",
+        "EXECUTE ON FUNCTION core.right_now_usual(timestamptz,jsonb,integer)",
+        "EXECUTE ON FUNCTION core.right_now_record(timestamptz,jsonb)",
+        "EXECUTE ON FUNCTION core.right_now_mail_step(text,text,text,date,timestamptz)",
+        "EXECUTE ON FUNCTION core.right_now_retire(timestamptz)",
+        "EXECUTE ON FUNCTION core.right_now_read_internal(timestamptz,timestamptz)"
+      ]
+    },
+    {
+      "roleName": "debateai_staff_security_owner",
+      "source": "migrations/0282_right_now_counts.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION core.right_now_read_internal(timestamptz,timestamptz)"
+      ]
+    },
+    {
       "roleName": "debateai_billing_runtime",
-      "source": "migrations/0286_publish_requests.sql",
+      "source": "migrations/0282_right_now_counts.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION staff.read_right_now(jsonb,text,timestamptz)"
+      ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0296_publish_requests.sql",
       "grants": [
         "EXECUTE ON FUNCTION core.open_publish_request(uuid,uuid,uuid,uuid,text,text,integer,text,text)",
         "EXECUTE ON FUNCTION identity.read_own_publish_request(uuid,uuid)",
@@ -4755,7 +4781,7 @@
     },
     {
       "roleName": "debateai_rls_all_accounts",
-      "source": "migrations/0286_publish_requests.sql",
+      "source": "migrations/0296_publish_requests.sql",
       "grants": [
         "EXECUTE ON FUNCTION identity.settle_publish_requests(integer)",
         "EXECUTE ON FUNCTION identity.read_publish_requests_due(integer)",
@@ -4772,7 +4798,7 @@
     },
     {
       "roleName": "debateai_erasure_runtime",
-      "source": "migrations/0286_publish_requests.sql",
+      "source": "migrations/0296_publish_requests.sql",
       "grants": [
         "USAGE ON SCHEMA erasure_publish_request",
         "EXECUTE ON FUNCTION erasure_publish_request.forget_erased_debate(uuid)"
@@ -4780,7 +4806,7 @@
     },
     {
       "roleName": "debateai_data_export_worker",
-      "source": "migrations/0286_publish_requests.sql",
+      "source": "migrations/0296_publish_requests.sql",
       "grants": [
         "EXECUTE ON FUNCTION identity.read_data_export_publish_requests(uuid,uuid)"
       ]

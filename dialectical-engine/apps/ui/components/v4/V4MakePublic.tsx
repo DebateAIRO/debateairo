@@ -2,15 +2,19 @@
 
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { ContractClient, PublicationPartKind, PublicationRefusalStatement, PublicationReviewState, PublishRequestState, PublishWait, RunVisibility } from "@debateai/contract";
+import { useHoldCodesCard } from "@/components/auth/useHoldCodesCard";
 import { contractClient } from "@/lib/contractClient";
+import { askSignInAgain, throughSignIn } from "@/lib/signInAgain";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import type { PublishFailure, PublishVisibility } from "@/lib/publication/publishDebate";
 import { endedRequestWords, isOpenRequest, openRequestWords, pressMakePublic, readRequest, useRequestLooks } from "@/lib/publication/publishRequest";
 import { safeReturnPath } from "@/lib/returnPath";
+import { confirmationRanOut, signInHasEnded } from "@/lib/signInEnded";
 import type { ConfirmedSecurityAction } from "@/lib/securityConfirmation";
 import { useSelectedAuthCatalog } from "@/components/AuthShell";
-import { SecurityConfirmation, type SecurityConfirmationClient } from "@/components/auth/SecurityConfirmation";
+import type { SecurityConfirmationClient } from "@/components/auth/SecurityConfirmation";
+import { SignedInSecurityConfirmation } from "@/components/auth/SignedInSecurityConfirmation";
 import { useHideOutside } from "@/components/dialogSurface";
 import { useModalSurface } from "@/components/consent/modalSemantics";
 import { PublicationReviewPanel, splitFirstSentence } from "@/components/PublicationReviewPanel";
@@ -24,7 +28,7 @@ import publicEnglish from "@/messages/en/public.json";
  * shared with the older debate page), and everything after it happens in one dialog over the page, so the head never grows: first the
  * warning (Cancel holds focus, Escape closes it, nothing is sent before its own "Make public"), then the security check, then the press.
  *
- * The site keeps the press and finishes it by itself (migration 0286): the dialog closes, and the mark says where it stands, whenever the
+ * The site keeps the press and finishes it by itself (migration 0296): the dialog closes, and the mark says where it stands, whenever the
  * page is opened, with "Stop waiting" while it is open (lib/publication/publishRequest.ts). How it ended without publishing is said under
  * the mark, with the check's reasons behind "Why it was not published", and "Make public" is offered again. Nobody is asked to reload: an
  * answer that never came is looked into, and the press sent again when the site has none. A wait kept by the release before (0237, the
@@ -32,6 +36,9 @@ import publicEnglish from "@/messages/en/public.json";
  *
  * What is said about the debate is only what is known: before the warning opens, and after an answer that kept nothing, the visibility is
  * read again; a debate that is public by then is shown public, and "still private" is said only when that read says so.
+ *
+ * A sign-in that ended is asked for over the page (lib/signInAgain.ts) and the press goes on after it. A confirmation belongs to
+ * the sign-in it was given in and is good for five minutes, so after a new sign-in, or once it ran out, only the security check is asked again.
  */
 
 type Client = Pick<ContractClient, "publishRun" | "readRunVisibility" | "readPublicationReview" | "requestPublicationReview" | "readAccountEmail"
@@ -51,8 +58,8 @@ type Phase =
   | Readonly<{ kind: "IDLE" }>
   | Readonly<{ kind: "OPENING" }>
   | Readonly<{ kind: "WARN" }>
-  /** `again`: the confirmation of the press before ran out. */
-  | Readonly<{ kind: "CONFIRM"; again?: boolean }>
+  /** `ranOut`: asked once more, because the confirmation given before was over its five minutes. */
+  | Readonly<{ kind: "CONFIRM"; ranOut?: boolean }>
   | Readonly<{ kind: "CHECKING" }>
   /** `fromWait`: the answer of a kept press, opened from its line; closing it goes back to the mark as it was. */
   | Readonly<{ kind: "RESULT"; result: Result; fromWait?: boolean }>
@@ -242,11 +249,11 @@ function MakePublicDialog({ runId, phase, lost, undecided, penName, client, cata
         ) : null}
         {phase.kind === "CONFIRM" ? (
           <div className="stack g12" tabIndex={-1} data-make-public-confirm="" aria-label={t(authCatalog, "auth.security.title")}>
-            {phase.again === true ? <div data-make-public-confirm-again=""><Note kind="ask">{t(catalog, "v4.publishRequest.confirmAgain")}</Note></div> : null}
             <p className="b">{t(authCatalog, "auth.security.title")}</p>
-            {/* No onError: the security check says its own errors (a wrong code, too many tries, a session that ended with its sign-in
-                link, a passkey left unfinished) and is tried again in place; only Cancel or a confirmation ends this step. */}
-            <SecurityConfirmation catalog={authCatalog} client={client} authorization={{ action: "PUBLISH", target_run_id: runId }}
+            {/* The security check says its own errors (a wrong code, too many tries, a passkey left unfinished) and is tried again in
+                place, a sign-in that ended is asked for over it; only Cancel or a confirmation ends this step. */}
+            <SignedInSecurityConfirmation purpose="CONFIRM" ranOut={phase.ranOut === true} v4Catalog={catalog} catalog={authCatalog} client={client}
+              authorization={{ action: "PUBLISH", target_run_id: runId }}
               onConfirmed={onConfirmed} onCancel={onClose} />
           </div>
         ) : null}
@@ -322,6 +329,12 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
 
   /** The visibility as the server says it now; null when it cannot be read. */
   const readNow = (): Promise<RunVisibility | null> => Promise.resolve().then(() => client.readRunVisibility(runId)).catch(() => null);
+  useHoldCodesCard(phase.kind !== "IDLE");
+  /** The person closed the sign-in dialog, or signed in too long after the press: nothing was sent, and the mark is as it was. */
+  const notSent = (): void => {
+    setPhase({ kind: "IDLE" });
+    setSaid(t(catalog, "v4.makePublic.cancelled"));
+  };
   const isPublic = (read: RunVisibility | null): read is RunVisibility & { public_ref: string } => read?.state === "PUBLISHED" && read.public_ref !== null;
 
   useEffect(() => {
@@ -384,8 +397,17 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
     setPhase({ kind: "OPENING" });
     backToOpener.current = true;
     setSaid("");
-    const [read, account, request] = await Promise.all([readNow(), Promise.resolve().then(() => client.readAccountEmail()).catch(() => null), readRequest(client, runId)]);
+    const again = { purpose: "CONFIRM", returnFocus: returnTo } as const;
+    const [read, account, request] = await Promise.all([
+      throughSignIn(() => client.readRunVisibility(runId), again).catch((failure: unknown) => (signInHasEnded(failure) ? "SIGNED_OUT" as const : null)),
+      throughSignIn(() => client.readAccountEmail(), again).catch(() => null),
+      throughSignIn(() => client.readPublishRequest(runId), again).catch(() => null)
+    ]);
     if (!live.current) return;
+    if (read === "SIGNED_OUT") {
+      notSent();
+      return;
+    }
     if (isPublic(read)) {
       onPublished({ state: "PUBLISHED", public_ref: read.public_ref }, "ALREADY");
       return;
@@ -395,8 +417,8 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
       return;
     }
     // A press made meanwhile (another tab) is kept already: the mark says where it stands instead of a second warning.
-    if (request.asked !== null) setAsked(request.asked);
-    if (isOpenRequest(request.asked)) {
+    if (request !== null) setAsked(request);
+    if (isOpenRequest(request)) {
       setPhase({ kind: "IDLE" });
       return;
     }
@@ -413,7 +435,7 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
   const stop = async (): Promise<void> => {
     setStopping(true);
     setSaid("");
-    const stopped = await Promise.resolve().then(() => client.cancelPublishWait(runId)).catch(() => null);
+    const stopped = await throughSignIn(async () => client.cancelPublishWait(runId)).catch(() => null);
     const [read, request] = await Promise.all([readNow(), readRequest(client, runId)]);
     if (!live.current) return;
     setStopping(false);
@@ -442,10 +464,22 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
     setAsked(null);
     setLost(false);
     setSaid(t(catalog, "v4.publicMark.BEING_CHECKED"));
+    const confirmedAt = Date.now();
     const outcome = await pressMakePublic({ client, runId, grantToken: result.step_up_grant.token, before: asked, onSilence: () => { if (live.current) setLost(true); },
       current: () => live.current });
     if (!live.current) return;
     if (outcome.kind !== "UNKNOWN") setLost(false);
+    if (outcome.kind === "SIGNED_OUT") {
+      setSaid("");
+      setWaitHidden(false);
+      const how = await askSignInAgain({ pressedAtMs: confirmedAt, purpose: "CONFIRM", returnFocus: returnTo });
+      if (!live.current) return;
+      backToOpener.current = true;
+      if (how === "GO_ON") setPhase({ kind: "CONFIRM" });
+      else if (how === "CANNOT_ASK") setPhase({ kind: "RESULT", result: { answer: { kind: "FAILURE", failure: outcome }, privateNow: true } });
+      else notSent();
+      return;
+    }
     if (outcome.kind === "PUBLISHED") {
       onPublished(outcome.visibility, "PUBLISHED");
       return;
@@ -465,9 +499,10 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
       return;
     }
     if (outcome.kind === "CONFIRMATION_EXPIRED") {
-      setSaid(t(catalog, "v4.publishRequest.confirmAgain"));
+      setSaid("");
       setWaitHidden(false);
-      setPhase({ kind: "CONFIRM", again: true });
+      backToOpener.current = true;
+      setPhase({ kind: "CONFIRM", ranOut: true });
       return;
     }
     if (outcome.kind === "PUBLISHING_UNAVAILABLE") {
@@ -486,6 +521,13 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
     if (!live.current) return;
     if (isPublic(read)) {
       onPublished({ state: "PUBLISHED", public_ref: read.public_ref }, outcome.kind === "ALREADY_PUBLIC" ? "ALREADY" : "PUBLISHED");
+      return;
+    }
+    if (outcome.kind === "UNAUTHORIZED" && read?.may_publish === true && confirmationRanOut(confirmedAt)) {
+      setSaid("");
+      setWaitHidden(false);
+      backToOpener.current = true;
+      setPhase({ kind: "CONFIRM", ranOut: true });
       return;
     }
     const answer: Answer = outcome.kind === "REFUSED" ? { kind: "REFUSED", statement: outcome.statement }

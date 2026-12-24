@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { DEVELOPMENT_CODE_REVISION, releaseCodePart } from "@debateai/kernel";
+import { signInDialogIsOpen } from "../signInMoment.js";
 import { anyWordsInBoxes } from "../v4/wordsInBoxes.js";
 import { bakedReleaseCode, newerVersionReason, subscribeNewerVersion } from "./releaseWatch.js";
 import { actedWithin, movedWithin, requestsHeld, requestsOver, watchUnderWay, wordsIn, wordsPutAway, workedHere } from "./underWay.js";
@@ -224,6 +225,8 @@ export function holdsOnLeaving(): boolean {
 export function busyForLoad(shown = false): boolean {
   const address = window.location.pathname;
   if (LINK_ONLY_PAGES.test(address) || (STEP_PAGES.test(address) && workedHere())) return true;
+  // From the refusal of a press to its answer, also before the sign-in dialog is drawn.
+  if (signInDialogIsOpen()) return true;
   if (holds.size > 0 || actedWithin(QUIET_MS) || (!shown && movedWithin(READING_MS)) || holdsOnLeaving()) return true;
   if (document.querySelector(OPEN) !== null || (window.getSelection()?.isCollapsed ?? true) === false) return true;
   const active = document.activeElement;

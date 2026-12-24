@@ -173,7 +173,7 @@ const WORKER_FUNCTIONS = [
   // Publishing waits for its checks (0241): wired, into account.json, each time the account pressed Publish and it waited; never
   // the session, the digest or the tries.
   "identity.read_data_export_publish_waits(uuid,uuid)",
-  // Make public as a request the site keeps (0286): wired, into account.json beside the waits, one list of the person's presses.
+  // Make public as a request the site keeps (0296): wired, into account.json beside the waits, one list of the person's presses.
   "identity.read_data_export_publish_requests(uuid,uuid)",
   // The help chat's saved conversations (0252): wired, into support.json, each opened with its own key; signed-in ones only.
   "identity.read_data_export_help_chats(uuid,uuid)",

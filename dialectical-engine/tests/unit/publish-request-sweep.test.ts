@@ -1,10 +1,11 @@
 /**
  * The sweep that finishes Make public (apps/api/src/publish-request.ts) and its calls at the spending gates (publication-check/own-calls.ts):
  * no gate is ever sent a call before its count is read, an outage never piles up calls that were not answered, and an answer once given is
- * kept before anything else happens. On the real database: tests/integration/publish-requests-0286.test.ts.
+ * kept before anything else happens. On the real database: tests/integration/publish-requests-0296.test.ts.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PublicDebate } from "@debateai/contract";
+import { SYNTHESIS_CHECK_CATEGORIES } from "../../packages/contract/src/synthesis-check.js";
 import type { PublishRequestResult, PublishRequestTry } from "@debateai/db";
 import { createPublicationContentCheck, judgeParts, passedCopyKeyOf, PublicationJudgeFailure, type PublicationJudgePort } from "../../apps/api/src/publication-check/check.js";
 import { ownCheckCalls } from "../../apps/api/src/publication-check/own-calls.js";
@@ -351,7 +352,7 @@ describe("an AI that replied, or did not", () => {
     if (said instanceof Error) throw said;
     return { text: bindJudgeAnswer(said, packet) };
   } });
-  const CLEAR = JSON.stringify({ verdict: "CLEAR", categories: [] });
+  const CLEAR = JSON.stringify(Object.fromEntries(SYNTHESIS_CHECK_CATEGORIES.map((category) => [category, 0])));
 
   it.each<readonly [string, PublicationJudgePort, SynthesisCheckPort, string]>([
     ["replies that cannot be read", judging(() => "no"), ending(CLEAR), "NO_USABLE_ANSWER"],

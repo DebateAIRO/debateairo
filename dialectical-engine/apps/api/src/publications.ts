@@ -701,7 +701,7 @@ export function publicCopyDigestOf(debate: PublicDebate, pseudonym: string): str
 }
 
 /**
- * Migration 0286: what identifies the copy a person agreed to, for a press the site keeps for as long as it takes. As publicCopyDigestOf,
+ * Migration 0296: what identifies the copy a person agreed to, for a press the site keeps for as long as it takes. As publicCopyDigestOf,
  * and without the counts of AI calls, AIs, searches and digs: they move while the request waits, with each call of the debate and of its
  * private digs, and are no part of what the person agreed to. The published copy carries the counts of the moment it goes public.
  */
@@ -710,7 +710,7 @@ export function agreedCopyDigestOf(debate: PublicDebate, pseudonym: string): str
   return createHash("sha256").update(`agreed:2:${publicCopyDigestOf(agreed, pseudonym)}`, "utf8").digest("hex");
 }
 
-/** What publishing a request the site keeps needs (migration 0286): the two steps of the try that holds it. */
+/** What publishing a request the site keeps needs (migration 0296): the two steps of the try that holds it. */
 export type RequestedPublicationStore = Readonly<{
   prepare(publicationRef: string): Promise<Readonly<{ outcome: "PREPARED" | "NOT_TAKEN" | "ALREADY_PUBLIC" | "COLLISION"; grantTokenHash: string | null }>>;
   publish(input: Readonly<{ publicationRef: string; grantTokenHash: string; content: CryptoEnvelope; presentedAt: Date;
@@ -797,7 +797,7 @@ export interface PublicationApplication {
   publicCopyDigest?(input: Readonly<{
     runId: string; answer: Answer; authenticated: AuthenticatedSession; source: AuthSourceContext; contentLease?: PublicationContentLease;
   }>): Promise<string | null>;
-  /** Migration 0286: the digest of the copy the person agrees to (agreedCopyDigestOf), and the pen name the copy goes out under: what a press the site keeps is bound to. */
+  /** Migration 0296: the digest of the copy the person agrees to (agreedCopyDigestOf), and the pen name the copy goes out under: what a press the site keeps is bound to. */
   publicCopyOf?(input: Parameters<NonNullable<PublicationApplication["publicCopyDigest"]>>[0]): Promise<Readonly<{ digest: string; pseudonym: string }> | null>;
   publish(input: Readonly<{
     runId: string;
@@ -975,6 +975,8 @@ export class PostgresPublicationApplication implements PublicationApplication {
       logCheckFailed(input.source.requestId, storyReadDiagnostic(error));
       return "CHECK_UNAVAILABLE";
     }
+    // Deleted while it was checked.
+    if (checked.outcome === "UNAVAILABLE" && checked.debate_gone === true) return "NOT_WAITING";
     this.#afterCheck(input.runId, staged, checked, "TRY");
     if (checked.outcome === "BLOCK" || checked.outcome === "UNSURE") {
       await input.store.refuse(input.runId);
@@ -1025,7 +1027,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
   }
 
   /**
-   * Migration 0286: the copy a kept press is bound to (agreedCopyDigestOf) and its pen name. A copy with a part that could not be read is
+   * Migration 0296: the copy a kept press is bound to (agreedCopyDigestOf) and its pen name. A copy with a part that could not be read is
    * built once more, and then the press fails: bound to it, the request would end as changed at its first try.
    */
   async publicCopyOf(input: Readonly<{
@@ -1100,6 +1102,8 @@ export class PostgresPublicationApplication implements PublicationApplication {
       logCheckFailed(input.source.requestId, storyReadDiagnostic(error));
       return unavailable;
     }
+    // Deleted while it was checked.
+    if (checked.outcome === "UNAVAILABLE" && checked.debate_gone === true) return ended;
     this.#afterCheck(input.runId, staged, checked, "WAIT");
     if (checked.outcome === "BLOCK" || checked.outcome === "UNSURE") return Object.freeze({ kind: "REFUSED" as const, statement: checked.statement });
     if (checked.outcome !== "ALLOW") return unavailable;
@@ -1135,7 +1139,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
   }
 
   /**
-   * Migration 0286: ONE TRY OF A PRESS THE SITE KEEPS, with no session (publish-request.ts). It asks what an owner's Publish asks, in this
+   * Migration 0296: ONE TRY OF A PRESS THE SITE KEEPS, with no session (publish-request.ts). It asks what an owner's Publish asks, in this
    * order: the answer and the copy are the ones the person agreed to; the end-of-debate check; the publication check, unless this very copy
    * passed it before; and only then whether that first check's mark needs a person on the team, so nobody is asked to read a debate the
    * second check refuses anyway. Under the lease that publishes, the answer is read again and the database asks every condition again.
@@ -1180,7 +1184,8 @@ export class PostgresPublicationApplication implements PublicationApplication {
     if (agreedCopyDigestOf(staged.publicDebate, staged.pseudonym) !== input.publicCopyDigest) return endedAs("ANSWER_CHANGED");
     if (isRunContentLeaseHeld()) throw new TypeError("PUBLICATION_CHECK_UNDER_CONTENT_LEASE");
     const endChecked = await this.#endCheckOf({ runId: input.runId, answer, source: input.source, endCheck: input.endCheck, lease: input.lease });
-    if (endChecked === "REMOVED") return endedAs("REMOVED");
+    // The check says the same when its person deleted the debate meanwhile, which the site's own look tells apart.
+    if (endChecked === "REMOVED") return await removed() ? endedAs("REMOVED") : beingChecked;
     // The debate just finished and its own check is still running: no AI is missing, and the page goes on saying that it is being checked.
     if (endChecked === "WAITING_FOR_CHECK") return beingChecked;
     if (endChecked !== null && endChecked !== "WAITING_FOR_APPROVAL") return waiting;
@@ -1189,6 +1194,8 @@ export class PostgresPublicationApplication implements PublicationApplication {
     const passKey = passedCopyKeyOf(input.publicCopyDigest);
     if (input.passedCopyKey !== passKey) {
       const checked = await input.contentCheck.check({ runId: input.runId, snapshot: staged.publicDebate });
+      // Deleted while it was checked: no AI is missing, and the site's own look ends the request with that reason.
+      if (checked.outcome === "UNAVAILABLE" && checked.debate_gone === true) return beingChecked;
       if (checked.outcome === "BLOCK" || checked.outcome === "UNSURE") {
         // WHERE A CLEANED VERSION TAKES OVER: a refusal ends the request today. A version without the refused parts is made and asked about
         // from here, under the request's stages PREPARING_VERSION, NEEDS_ANSWER and KEPT_PRIVATE.
@@ -1529,6 +1536,8 @@ export class PostgresPublicationApplication implements PublicationApplication {
       logCheckFailed(input.source.requestId, storyReadDiagnostic(error));
       return unavailable();
     }
+    // Deleted while it was checked.
+    if (checked.outcome === "UNAVAILABLE" && checked.debate_gone === true) return null;
     this.#afterCheck(input.runId, staged, checked, "TRY");
     if (checked.outcome === "BLOCK" || checked.outcome === "UNSURE") {
       return Object.freeze({ state: "REFUSED" as const, statement: checked.statement });

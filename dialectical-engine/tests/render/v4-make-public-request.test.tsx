@@ -18,7 +18,7 @@ vi.mock("@/lib/v4/accountMemory", async (original) => (await import("./v4-debate
 vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness.js")).moneyMock(await original()));
 
 /*
- * A Make public that the site keeps and finishes by itself (migration 0286), on the owner's own debate page: where it stands is said in
+ * A Make public that the site keeps and finishes by itself (migration 0296), on the owner's own debate page: where it stands is said in
  * the owner's approved words whenever the page is opened, the page follows it without being asked to, and nothing asks for a reload.
  */
 
@@ -129,7 +129,7 @@ describe("the press", () => {
     await mountMap(1600);
     await pressThrough();
     expect(dialog()!.getAttribute("data-make-public-step")).toBe("CONFIRM");
-    expect(flat(dialog()!.querySelector("[data-make-public-confirm-again]"))).toBe(words("confirmAgain"));
+    expect(flat(dialog()!.querySelector("[data-confirmation-ran-out]"))).toBe(CATALOG["v4.signInAgain.confirmationRanOut"]);
     await press(named("Confirm it is you"));
     expect([scene.presses, where()]).toEqual([2, words("checking")]);
   });
@@ -301,7 +301,7 @@ describe("how it ended", () => {
       const line = where();
       if (line !== "") spoken.push(reason);
       expect(line).toBe(reason === "PEN_NAME_CHANGED" ? words(`ended.${reason}`).replace("{name}", "CobaltFalcon4821")
-        : reason === "NOT_CHECKED" ? CATALOG["v4.makePublic.waitEnded.NOT_CHECKED"] : reason === "REMOVED" ? CATALOG["v4.makePublic.removed"] : words(`ended.${reason}`) ?? "");
+        : reason === "REMOVED" ? CATALOG["v4.makePublic.removed"] : words(`ended.${reason}`) ?? "");
       expect(line).not.toMatch(/undefined|v4\.|\{/u);
       expect(at("open"), reason).not.toBeNull();
       await unmountMap();

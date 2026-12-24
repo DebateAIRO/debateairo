@@ -2,6 +2,7 @@ import type { TypicalShare } from "@debateai/contract";
 import type { AskRoom } from "../billing/room.js";
 import { t, tPlural, type MessageCatalog } from "../i18n/translate.js";
 import { digTypicalShare, limitLine, limitWindowOf, resetText, sharePeriodOf, typicalWholePercent, type LimitWindow } from "./money.js";
+import { timesShare } from "./severalDigs.js";
 import type { DigTarget } from "./types.js";
 
 /*
@@ -69,7 +70,7 @@ export function digButtonLabel(input: Readonly<{
 }
 
 /** A dig button's words with its share: "Dig here · up to 3%"; without a known share, the words alone. */
-function withShare(words: string, share: number | null, catalog: MessageCatalog): string {
+export function withShare(words: string, share: number | null, catalog: MessageCatalog): string {
   return share === null ? words : `${words} · ${t(catalog, "v4.undo.barShare", { percent: share })}`;
 }
 
@@ -187,6 +188,40 @@ export function withPlaceWords(quota: V4DigQuota, placeDig: (target: DigTarget) 
       const label = own === null ? quota.label(target, tray) : digButtonLabel({ target, share: own, wait: null, catalog, locale, tray: tray === true });
       return placeDig(target) ? labelWithWords(label, digWords(target, catalog, locale, tray === true), t(catalog, "v4.panel.dig")) : label;
     }
+  });
+}
+
+/**
+ * A press that starts several digs (`digsOf`: a dig for each card; null, one dig) says how many it starts and what they take together: the
+ * sum of what the reads say of each. While new digs wait for a reset, the button keeps the reset time.
+ */
+export function withSeveralDigs(quota: V4DigQuota, digsOf: (target: DigTarget) => readonly DigTarget[] | null, catalog: MessageCatalog,
+  locale: string): V4DigQuota {
+  const sum = (digs: readonly DigTarget[]): number | null => digs.reduce<number | null>((all, dig) => {
+    const one = quota.share(dig);
+    return all === null || one === null ? null : all + one;
+  }, 0);
+  const typical = quota.typical;
+  return Object.freeze({
+    ...quota,
+    share: (target: DigTarget) => {
+      const digs = digsOf(target);
+      return digs === null ? quota.share(target) : sum(digs);
+    },
+    label: (target: DigTarget, tray?: boolean) => {
+      const digs = digsOf(target);
+      if (digs === null) return quota.label(target, tray);
+      const words = t(catalog, "v4.cards.start", { count: digs.length });
+      return quota.waitLine === null ? withShare(words, sum(digs), catalog)
+        : labelWithWords(quota.label(target, tray), digWords(target, catalog, locale, tray === true), words);
+    },
+    ...(typical === undefined ? {} : { typical: (target: DigTarget) => {
+      const digs = digsOf(target);
+      if (digs === null) return typical(target);
+      const one = typical(digs[0]!);
+      // A first estimate's sentence speaks of one dig.
+      return one === null || one.basis === "FIRST" ? null : timesShare(one, digs.length);
+    } })
   });
 }
 

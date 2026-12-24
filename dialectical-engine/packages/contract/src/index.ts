@@ -12,6 +12,7 @@ export * from "./failed-tasks.js";
 import { FinishedMailRequestSchema, FinishedMailResponseSchema } from "./failed-tasks.js";
 // The door to a failed task's content and the team alarms (0258), on the Team page.
 export * from "./failed-task-door.js";
+export * from "./right-now.js";
 import { z } from "zod";
 import { QuestionLanguageChoiceSchema, QuestionLanguageOfferSchema, SiteLanguageSchema, type QuestionLanguageOffer } from "./question-language.js";
 export * from "./question-language.js";
@@ -70,6 +71,7 @@ export * from "./web.js";
 // What a dig gave back: its result word (decided by code), what it settled and what it left open, and what would change the answer now.
 import { DugCardsSchema, OpenNowSchema } from "./dig-result.js";
 export * from "./dig-result.js";
+export * from "./open-question-pick.js";
 // Stage 1 "one answer": the thing the person asked for, as the answer, and the notebook it is written from.
 import { CorrectedEndGameSchema, EndGameSchema } from "./end-game.js";
 export * from "./end-game.js";
@@ -1833,7 +1835,7 @@ export const PublishRequestEndReasonSchema = z.enum(["REFUSED", "TEAM_REFUSED", 
 export type PublishRequestEndReason = z.infer<typeof PublishRequestEndReasonSchema>;
 /**
  * GET /v1/runs/{id}/publish-request, to the debate's owner alone: where their latest Make public stands. The press is kept by the site and
- * carried to its end by itself (migration 0286), so this is all a page needs to say it truly, whenever it is opened.
+ * carried to its end by itself (migration 0296), so this is all a page needs to say it truly, whenever it is opened.
  * NONE: nothing was asked, or the person stopped it. CHECKING: the checks run or are about to. WAITING_FOR_AIS: no AI answered;
  * `next_try_at` is the next try, null while one is running. WAITING_FOR_SITE: the site itself keeps failing; it goes on trying. NEEDS_TEAM: a check marked it, so a person on the team must read it once the
  * owner asks (POST /v1/runs/{id}/publication-review). WITH_TEAM: they asked. PUBLIC and ENDED: it is over.
@@ -2794,7 +2796,7 @@ export const contractInventory = Object.freeze({
     "POST /v1/runs/{id}/publish",
     // Migration 0237: the person stops a Publish that waits for its checks.
     "POST /v1/runs/{id}/publish-wait/cancel",
-    // Migration 0286: where the owner's latest Make public stands.
+    // Migration 0296: where the owner's latest Make public stands.
     "GET /v1/runs/{id}/publish-request",
     // Migration 0250: the one check on the person's own dig of a public debate, its rounds and its proposal, and their version for a re-check.
     "GET /v1/runs/{id}/dig-check",

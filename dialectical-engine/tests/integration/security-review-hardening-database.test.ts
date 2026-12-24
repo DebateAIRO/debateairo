@@ -2192,7 +2192,7 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "core.open_publish_wait(uuid,uuid,uuid,uuid,text,text,integer,text)", "identity.read_own_publish_wait(uuid,uuid)", "identity.cancel_publish_wait(uuid,uuid)",
     // 0237: the owner's list of its debates' waits and the owner's "seen", which ask identity.request_owner_matches first.
     "identity.read_own_publish_waits(uuid,uuid[])", "identity.mark_publish_wait_seen(uuid,uuid)",
-    // 0286: Make public kept as a request the site finishes: the press while its grant is live, the owner's read of it, the list's marks,
+    // 0296: Make public kept as a request the site finishes: the press while its grant is live, the owner's read of it, the list's marks,
     // the owner's "seen" and Stop; each asks identity.request_owner_matches first (the press then also its session and grant, as 0237's).
     "core.open_publish_request(uuid,uuid,uuid,uuid,text,text,integer,text,text)", "identity.read_own_publish_request(uuid,uuid)",
     "identity.read_own_publish_requests(uuid,uuid[])", "identity.mark_publish_request_seen(uuid,uuid)", "identity.cancel_publish_request(uuid,uuid)",
@@ -2441,6 +2441,10 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0268: the AI turns skipped because our own code failed on them, for the Owner or a member given "may read AI work"; gated as 0257's
     // list is, through staff.ai_work_access_internal.
     "staff.read_skipped_turns(jsonb,text,integer,boolean)",
+    // 0282: the counts behind the team's page of what is going on now, for any current member of the team; gated by the staff context and
+    // session token it is handed through 0087's staff.read_current_context, before and after its read. It returns counts, shares, closed
+    // codes, moments and the names of companies and AIs: no person, no question, no debate's id and no amount.
+    "staff.read_right_now(jsonb,text,timestamp with time zone)",
     // 0245: a team member's note asking for the hour of unlocked team tools, and what the page shows, gated by the staff context and
     // session token they are handed through 0087's staff.read_current_context, as staff.require_http_authority is.
     "staff.request_tools_unlock(jsonb,text)", "staff.read_tools_unlock(jsonb,text)",

@@ -1,6 +1,6 @@
 /**
  * Make public at the door (apps/api/src/index.ts, publish-request.ts): the press is kept and answered at once, asks no AI, and says by name
- * what stands in its way, to the debate's owner alone. The store is a fake; the real one is in tests/integration/publish-requests-0286.test.ts.
+ * what stands in its way, to the debate's owner alone. The store is a fake; the real one is in tests/integration/publish-requests-0296.test.ts.
  */
 import { describe, expect, it } from "vitest";
 import { buildApi, CSRF_COOKIE_NAME, SESSION_COOKIE_NAME, type AskApplication } from "@debateai/api";

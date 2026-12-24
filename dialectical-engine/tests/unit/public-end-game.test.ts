@@ -704,7 +704,7 @@ describe("the application writes the pieces beside the first copy right after ea
     expect(calls.recorded).toEqual([]);
   });
 
-  type Answered = Readonly<{ outcome: "ALLOW" }> | Readonly<{ outcome: "UNAVAILABLE"; cause: string; not_asked?: true }>;
+  type Answered = Readonly<{ outcome: "ALLOW" }> | Readonly<{ outcome: "UNAVAILABLE"; cause: string; not_asked?: true; debate_gone?: true }>;
   const OUT_OF_TIME: Answered = { outcome: "UNAVAILABLE", cause: "JUDGE_DEADLINE" };
   /** A check that answers in turn, and what each asking was given to read. */
   const answering = (...answers: readonly Answered[]) => {
@@ -829,6 +829,22 @@ describe("the application writes the pieces beside the first copy right after ea
     expect(await freePublish(application, recipe(), { contentCheck: check })).toBe("PUBLISHED");
     expect(withStructure(seen.at(-1)!)).toBe(true);
   });
+
+  it("a debate deleted while its publication check runs: neither the Free sweep nor a waiting Publish tries it again, and nothing is published", async () => {
+    const calls: PageCalls = { recorded: [] };
+    const application = applicationOf(pageReader(calls));
+    const gone: Answered = { outcome: "UNAVAILABLE", cause: "JUDGE_TRANSPORT_FAILED", debate_gone: true };
+    const { check } = answering(gone, gone);
+    let stored = 0;
+    expect(await freePublish(application, recipe(), { contentCheck: check, stored: () => { stored += 1; } })).toBe("NOT_WAITING");
+    const digest = await application.publicCopyDigest({ runId: RUN, answer: recipe(), authenticated: AUTHENTICATED, source: SOURCE });
+    expect(await application.publishWaitingDebate({
+      runId: RUN, answerId: recipe().answer_id, answerVersion: recipe().answer_version, owner: { ...OWNER }, source: SOURCE, publicCopyDigest: digest!,
+      contentCheck: check, endCheck, lease: leaseOf(recipe()),
+      store: { prepare: async () => ({ outcome: "PREPARED", grantTokenHash: "hash" }), publish: async () => { stored += 1; return "PUBLISHED"; } }
+    })).toEqual({ kind: "ENDED" });
+    expect([stored, calls.recorded]).toEqual([0, []]);
+  });
 });
 
 describe("a press the site keeps and finishes by itself publishes the end game too, and never the plain text in its place", () => {
@@ -878,6 +894,24 @@ describe("a press the site keeps and finishes by itself publishes the end game t
     expect(await requestOf(recipe(), application)(application, check)).toEqual({ kind: "PUBLISHED" });
     expect(seen.map((page) => page.end_game)).toEqual([GAME, GAME]);
     expect(calls.recorded[0]!.first).not.toBeNull();
+  });
+
+  it("a debate its person deleted during either check is not told as removed by the site, nor as waiting for the AIs; one the site removed is", async () => {
+    const application = applicationOf(pageReader({ recorded: [] }));
+    const { check: gone } = seenBy({ outcome: "UNAVAILABLE", cause: "JUDGE_TRANSPORT_FAILED", debate_gone: true });
+    expect(await requestOf(recipe(), application)(application, gone)).toEqual({ kind: "LATER", ours: false });
+    const answer = recipe();
+    const digest = (await application.publicCopyOf({ runId: RUN, answer, authenticated: AUTHENTICATED, source: SOURCE }))!.digest;
+    // The end-of-debate check's gate says "removed" of both; what stands beside the answer tells them apart.
+    const ended = async (states: readonly ("SHOW" | "REMOVED")[]) => {
+      let at = 0;
+      return application.publishRequestedDebate({ runId: RUN, answerId: answer.answer_id, answerVersion: answer.answer_version, owner: { ...OWNER }, source: SOURCE, publicCopyDigest: digest,
+        passedCopyKey: null, keepPassed: async () => undefined, contentCheck: allow, lease: leaseOf(answer),
+        endCheck: { stateOf: async () => states[Math.min(at++, states.length - 1)]!, decide: async () => "REMOVED", markedVersion: () => null },
+        store: { prepare: async () => { throw new Error("nothing may be prepared"); }, publish: async () => { throw new Error("nothing may be published"); } } });
+    };
+    expect(await ended(["SHOW"])).toEqual({ kind: "LATER", ours: false });
+    expect(await ended(["SHOW", "REMOVED"])).toEqual({ kind: "ENDED", reason: "REMOVED" });
   });
 
   it("a passed copy stands for its end game: one that cannot be read waits, another one ends the request, and neither is asked about or published", async () => {

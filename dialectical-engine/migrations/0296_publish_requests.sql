@@ -1,4 +1,4 @@
--- 0286 · Make public is a request the site keeps and finishes by itself (migrations/lineage/README.md "Make public is a request (0286)").
+-- 0296 · Make public is a request the site keeps and finishes by itself (migrations/lineage/README.md "Make public is a request (0296)").
 --
 -- Plain words. A person presses Make public on their own finished debate and confirms it. The site keeps the request and answers at
 -- once; it then runs the checks and publishes by itself, however long the AIs are busy, whether the page is open, the server was
