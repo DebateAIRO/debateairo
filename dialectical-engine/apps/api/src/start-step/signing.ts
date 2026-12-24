@@ -133,10 +133,11 @@ const compare = (a: string, b: string): number => a < b ? -1 : a > b ? 1 : 0;
 
 /**
  * The texts of a combined question made only of a dig's picks, as one hash whatever their order and numbers: a pick's number is only its
- * place on the page, and changes when a card before it is unticked. Null when a member is anything else, or for fewer than two.
+ * place on the page, and changes when a card before it is unticked. Null when a member is anything else, or for fewer than two; and when a
+ * member came with a title: a pick has none, so its words were given to the AI by whoever sent them, and Start could not see them here.
  */
 export function startPickTextsHash(members: readonly StartCombineMember[]): string | null {
-  if (members.length < 2 || members.some((member) => member.viewpoint_id !== null || member.pick_no === null)) return null;
+  if (members.length < 2 || members.some((member) => member.viewpoint_id !== null || member.pick_no === null || member.title !== null)) return null;
   return contentHash({ pick_texts: members.map((member) => member.question).sort(compare) });
 }
 
