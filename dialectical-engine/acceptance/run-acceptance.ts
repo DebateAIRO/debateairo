@@ -474,7 +474,7 @@ export async function runAcceptanceCeremony(
       reviewerProviderRef: row.reviewer_provider_ref,
       reviewArtifactRef: row.review_artifact_ref
     })));
-    const uiUrl = `http://localhost:3000/debate/${accepted.run_ref}`;
+    const uiUrl = `http://localhost:3000/debates/${accepted.run_ref}`;
     console.info(`ACC-01 run id: ${accepted.run_ref}`);
     console.info(`ACC-01 answer id: ${answer.answer_id}`);
     console.info(`FAIR-01 graph: ${fairDebate.nodeCount} nodes · ${fairDebate.attackEdgeCount} attack edge(s)`);

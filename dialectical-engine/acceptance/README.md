@@ -480,7 +480,7 @@ prints the run id / answer id / graph and maker report / definition-of-done
 report / UI URL, and shuts the whole stack down cleanly. Pass the value-less
 **`--serve`** flag to keep
 the database, model shim, claude relay and API standing after settle so the
-UI at `http://localhost:3000/debate/<run-id>` can browse the settled debate
+UI at `http://localhost:3000/debates/<run-id>` can browse the settled debate
 (Ctrl-C stops the stack). This replaces the earlier ad-hoc standing script.
 
 #### The definition-of-done report

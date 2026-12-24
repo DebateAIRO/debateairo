@@ -51,7 +51,11 @@ const nextConfig = {
   async redirects() {
     return [
       { source: "/v4", destination: "/debates", permanent: true },
-      { source: "/v4/debate/:path*", destination: "/debates/:path*", permanent: true }
+      { source: "/v4/debate/:path*", destination: "/debates/:path*", permanent: true },
+      // The older debate page and its PDF are closed: a saved link opens the same debate's page, or its report's page, which asks a
+      // signed-out person to sign in and comes back, and has the report's PDF (a bare PDF address would answer them one line of text).
+      { source: "/debate/:id", destination: "/debates/:id", permanent: true },
+      { source: "/debate/:id/report", destination: "/debates/:id/report", permanent: true }
     ];
   },
   async headers() {
