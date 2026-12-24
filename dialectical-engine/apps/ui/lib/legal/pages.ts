@@ -159,7 +159,8 @@ export const LEGAL_BROWSER_STORAGE: readonly LegalInventoryItem[] = Object.freez
   { name: "debateai.support.offered.v1", kindKey: "legal.cookies.supportConversation.kind", purposeKey: "legal.cookies.supportOffered.purpose", lifeKey: "legal.cookies.supportConversation.life", recipientKey: "legal.cookies.recipient.browser" },
   { name: "debateai.phone-completion-draft.v1", kindKey: "legal.cookies.supportConversation.kind", purposeKey: "legal.cookies.phoneDraft.purpose", lifeKey: "legal.cookies.phoneDraft.life", recipientKey: "legal.cookies.recipient.browser" },
   { name: "debateai.exportPending", kindKey: "legal.cookies.languageOffer.kind", purposeKey: "legal.cookies.exportPending.purpose", lifeKey: "legal.cookies.exportPending.life", recipientKey: "legal.cookies.recipient.server" },
-  { name: "debateai.exportLinkOutcome", kindKey: "legal.cookies.languageOffer.kind", purposeKey: "legal.cookies.exportLinkOutcome.purpose", lifeKey: "legal.cookies.exportLinkOutcome.life", recipientKey: "legal.cookies.recipient.browser" }
+  { name: "debateai.exportLinkOutcome", kindKey: "legal.cookies.languageOffer.kind", purposeKey: "legal.cookies.exportLinkOutcome.purpose", lifeKey: "legal.cookies.exportLinkOutcome.life", recipientKey: "legal.cookies.recipient.browser" },
+  { name: "debateai.v4.kept", kindKey: "legal.cookies.languageOffer.kind", purposeKey: "legal.cookies.v4Kept.purpose", lifeKey: "legal.cookies.v4Kept.life", recipientKey: "legal.cookies.recipient.browser" }
 ]);
 
 /** All current stored items, cookies first, in the order /cookies and the storage card list them. */

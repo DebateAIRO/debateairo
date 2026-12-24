@@ -126,7 +126,9 @@ describe("Support knowledge context", () => {
     // cookie left); its bytes, recovery rows and OWNER records moved the version.
     // 2026-12-22: the owner signed the Romanian ai-transparency and product-identity texts, which say „IA" instead of
     // "AI"; their bytes, recovery rows and OWNER records moved the version.
-    expect(corpus.kbVersion).toBe("c9a899181899f32bfdc67a32b6faa1c392eed725c0dff7ce9b555218d94ec124");
+    // 2026-12-24: the owner said yes to 9 storage items in the privacy-consent pair (what a tab keeps of a question and a dig's
+    // box); its bytes, recovery rows and OWNER records moved the version.
+    expect(corpus.kbVersion).toBe("8f04d08779282e138c6b950beb4f461648de3caa7cca9adee755041b7e11857f");
     expect(Object.isFrozen(corpus)).toBe(true);
     expect(Object.isFrozen(corpus.entries)).toBe(true);
 

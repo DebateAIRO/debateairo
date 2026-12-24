@@ -104,7 +104,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         }
       },
       { kind: "p", text: "At sign-up, we refuse access from countries we do not serve, Tor exit addresses and IP addresses whose country we cannot determine. When you start a new debate, we check the IP country again and may refuse the request from a blocked country. The help chat is checked the same way: on the first page of each browser tab that would show Help, and on every support request, we look up your IP address's country and check the Tor exit list. Where we do not serve, behind a Tor exit, or where the country cannot be determined, the help chat is not shown and support requests are refused. The page receives only three yes-or-no answers, whether sign-up, payment and the help chat are offered there, and never the country; it keeps only the help chat's answer, in the tab, until you close it (section 13). We keep nothing of this lookup, and it writes no audit entry. These checks run locally; we do not send your IP address to DB-IP or another third party for them. We aggregate refusal audit entries by route, code, country and time window. You confirm that you are 18 or over by ticking a box; we do not ask for your date of birth. We store that the age check was passed: at registration, or later for an account that has no age check yet. You also choose your country of residence and, if it is the United States, your state." },
-      { kind: "p", text: "When you press Next, an AI checks your question and an AI suggests a few questions back to you. When you ask for the paths, several AIs, usually from several companies, read your question and the answers to suggest what to look into; if you change your answers and ask for the paths again, they read them again. If you skip the questions, an AI suggests them and assumes the answers when you press Start. The calls that suggest questions, or suggest or join paths, count in your allowance, even if you never start. The calls that check your question and find its language count too, unless our check refuses the question. If the debate they were for stops because of a problem on our side and cannot be continued, we take the calls made before it started back out, together with the debate's own calls. Once our check of the question has passed, your account keeps the question and what you do before you start (the row \"Questions not started yet\" above), and our server also holds what the AIs answered in memory for 10 minutes, so that asking again with the same words and the same answers asks no AI again. Your question's words are also kept in this browser tab until you close it; we cannot read them there." },
+      { kind: "p", text: "When you press Next, an AI checks your question and an AI suggests a few questions back to you. When you ask for the paths, several AIs, usually from several companies, read your question and the answers to suggest what to look into; if you change your answers and ask for the paths again, they read them again. If you skip the questions, an AI suggests them and assumes the answers when you press Start. The calls that suggest questions, or suggest or join paths, count in your allowance, even if you never start. The calls that check your question and find its language count too, unless our check refuses the question. If the debate they were for stops because of a problem on our side and cannot be continued, we take the calls made before it started back out, together with the debate's own calls. Once our check of the question has passed, your account keeps the question and what you do before you start (the row \"Questions not started yet\" above), and our server also holds what the AIs answered in memory for 10 minutes, so that asking again with the same words and the same answers asks no AI again. Your question's words, and what you see and write in a dig's box before you start it, are also kept in this browser tab until you close it or sign out; we cannot read them there." },
       { kind: "p", text: "We do not collect analytics or telemetry about how you use the product, and we set no cookies for that purpose; we keep only what the pages need to work for you, listed in this table (such as when you last opened a debate's map). If that changes, this policy and the Cookie Policy change first, and you will be asked." }
     ]
   },
@@ -429,7 +429,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Cookies",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine uses 21 items, all strictly necessary for the service you asked for and all set only by Dialectical Engine: 13 cookies and 8 entries in your browser's storage. We set no analytics, advertising or tracking cookies. The Cookie Policy at dezbatere.ro/cookies lists them with what each one does and who receives it, and will change before anything else is added." },
+      { kind: "p", text: "Dialectical Engine uses 22 items, all strictly necessary for the service you asked for and all set only by Dialectical Engine: 13 cookies and 9 entries in your browser's storage. We set no analytics, advertising or tracking cookies. The Cookie Policy at dezbatere.ro/cookies lists them with what each one does and who receives it, and will change before anything else is added." },
       {
         kind: "list",
         items: [
@@ -453,7 +453,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         "debateai.support.offered.v1 — Session storage — Remembers, for this tab, whether the help chat is offered where you are: yes or no, never your country, so the page asks only once per tab. — Until you close the tab",
         "debateai.phone-completion-draft.v1 — Session storage — Unfinished question during phone completion; cleared on session, sign-out or owner changes — 15 minutes or until earlier clearing",
         "debateai.exportPending — Session storage — Keeps the emailed export link in this tab for sign-in and retry. — Until tab close, sign-out, a new link, the first successful download, or an invalid or wrong-account result",
-        "debateai.exportLinkOutcome — Session storage — Remembers which download-link message to show in this tab. — Until tab close, sign-out, or a new link"
+        "debateai.exportLinkOutcome — Session storage — Remembers which download-link message to show in this tab. — Until tab close, sign-out, or a new link",
+        "debateai.v4.kept — Session storage — Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else. — Until you close the tab or sign out"
         ],
         table: {
           head: ["Name","Type","Purpose","Lasts"],
@@ -478,7 +479,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
             ["debateai.support.offered.v1","Session storage","Remembers, for this tab, whether the help chat is offered where you are: yes or no, never your country, so the page asks only once per tab.","Until you close the tab"],
             ["debateai.phone-completion-draft.v1","Session storage","Unfinished question during phone completion; cleared on session, sign-out or owner changes","15 minutes or until earlier clearing"],
             ["debateai.exportPending","Session storage","Keeps the emailed export link in this tab for sign-in and retry.","Until tab close, sign-out, a new link, the first successful download, or an invalid or wrong-account result"],
-            ["debateai.exportLinkOutcome","Session storage","Remembers which download-link message to show in this tab.","Until tab close, sign-out, or a new link"]
+            ["debateai.exportLinkOutcome","Session storage","Remembers which download-link message to show in this tab.","Until tab close, sign-out, or a new link"],
+            ["debateai.v4.kept","Session storage","Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else.","Until you close the tab or sign out"]
           ]
         }
       },
@@ -559,7 +561,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "2f41086c269464d709a42dad6b231850bab7a1e6b96086bf72f6574720ab71ba",
+  sha256: "1dbc0c44cfc4a469dd5170056406386a51ee08f4961d3d2eec7c60e9acbb3e79",
   eyebrow: "PRIVACY POLICY · v1.0 · EFFECTIVE 24 DECEMBER 2026",
   title: "What we store, and why",
   lede: "Your rights and our obligations under the GDPR (EU) 2016/679, in plain language. Fourteen sections and Annex B — scroll to the end.",

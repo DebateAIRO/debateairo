@@ -17,7 +17,7 @@ import { cells, legalEnglishTranslatedFrom, legalLines, legalText, sectionLine }
  * question and an AI suggests questions back; several AIs read it when the person asks for the paths; and those calls count in
  * the allowance (the calls made before a debate started are taken back out when it stops on our side and cannot be
  * continued); the account keeps a question not started yet, up to 20 of them, each under a key of its own, until
- * its debate starts, Delete or the account's closing; and the browser tab keeps the question's words only. Section 2 has a row for
+ * its debate starts, Delete or the account's closing; and the browser tab keeps the question's words and the boxes of digs not started. Section 2 has a row for
  * it and a paragraph on Next, and section 7 has a row that names section 2's. English is pinned word for word; the
  * translations are checked by their structure, and the Register gives the two jobs before a debate starts to the
  * companies that do them.
@@ -29,8 +29,8 @@ const root = process.cwd();
 const NEXT_SENTENCE =
   "When you press Next, an AI checks your question and an AI suggests a few questions back to you. When you ask for the paths, several AIs, usually from several companies, read your question and the answers to suggest what to look into; if you change your answers and ask for the paths again, they read them again. If you skip the questions, an AI suggests them and assumes the answers when you press Start. The calls that suggest questions, or suggest or join paths, count in your allowance, even if you never start. The calls that check your question and find its language count too, unless our check refuses the question. If the debate they were for stops because of a problem on our side and cannot be continued, we take the calls made before it started back out, together with the debate's own calls. Once our check of the question has passed, your account keeps the question and what you do before you start (the row \"Questions not started yet\" above), and our server also holds what the AIs answered in memory for 10 minutes, so that asking again with the same words and the same answers asks no AI again.";
 
-/** The paragraph's last sentence: the tab keeps the words only. */
-const TAB_SENTENCE = "Your question's words are also kept in this browser tab until you close it; we cannot read them there.";
+/** The paragraph's last sentence: what the tab keeps. */
+const TAB_SENTENCE = "Your question's words, and what you see and write in a dig's box before you start it, are also kept in this browser tab until you close it or sign out; we cannot read them there.";
 
 /** English: section 2's row. */
 const SAVED_ROW =
@@ -202,7 +202,7 @@ describe("Privacy Policy: what happens when you press Next, and the questions no
     for (const code of left) expect(fromEnglishSinceLaunch(code), code).toBe(true);
   });
 
-  it("English says the three approved rules: the tab keeps the words only, up to 20 questions, a key for each", () => {
+  it("English says the three approved rules: the tab keeps the words and the dig boxes only, up to 20 questions, a key for each", () => {
     const text = legalText("PRIVACY", "en");
     const next = legalLines("PRIVACY", "en");
     const row = savedRow(next, "en");
@@ -210,7 +210,7 @@ describe("Privacy Policy: what happens when you press Next, and the questions no
     expect(row).toBe(SAVED_ROW);
     expect(kept).toBe(SAVED_RETENTION_ROW);
     expect(nextParagraph(next, "en")).toBe(`${NEXT_SENTENCE} ${TAB_SENTENCE}`);
-    // The browser tab keeps the words only.
+    // The browser tab keeps the words and the dig boxes only.
     expect(text).not.toMatch(/site update/u);
     // Up to 20, and nothing goes without you.
     expect(row).toContain("We keep up to 20");
