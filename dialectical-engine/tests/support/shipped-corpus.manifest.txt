@@ -102,6 +102,7 @@ apps/api/src/billing/withdrawal.ts
 apps/api/src/boot-custody.ts
 apps/api/src/carry-on-part.ts
 apps/api/src/carry-on.ts
+apps/api/src/check-charge.ts
 apps/api/src/client-ip.ts
 apps/api/src/consumer-recovery.ts
 apps/api/src/consumer-security-notices.ts
@@ -1848,6 +1849,7 @@ packages/db/src/release-state.ts
 packages/db/src/remembered-device.ts
 packages/db/src/ai-work-reading.ts
 packages/db/src/migration-forward0276.ts
+packages/db/src/migration-forward0297.ts
 packages/db/src/report-mail-wish.ts
 packages/db/src/restore-fence.ts
 packages/db/src/right-now-rows.ts

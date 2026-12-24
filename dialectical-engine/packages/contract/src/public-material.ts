@@ -3,7 +3,7 @@ import { z } from "zod";
 import { CorrectedEndGameSchema, EndGameSchema } from "./end-game.js";
 import { NotebookSchema } from "./notebook.js";
 import { StoryFateSchema } from "./story.js";
-import { DIG_LEVEL_MAX, PositionRefSchema } from "./web.js";
+import { DIG_LEVEL_MAX, LINKED_PUBLIC_CARDS_MAX, PositionRefSchema } from "./web.js";
 
 /**
  * Decision 13: what the runner may read of a public debate: the page and nothing else, sealed for it by the API under a live run's key
@@ -85,7 +85,10 @@ export const PublicMaterialSchema = z.object({
    * owner's own list (a path left out before Start), never from what the dig sent. The new path is written from it. A runner of a release
    * before this member cannot read such a copy and leaves the dig for a runner that can.
    */
-  card: z.object({ place: z.string().min(1).max(160), text: MaterialTextSchema }).strict().optional(),
+  card: z.object({ place: z.string().min(1).max(160), text: MaterialTextSchema,
+    /** Only on a dig of several linked cards: the others, in their fixed order. The new path is written from all of them. */
+    linked: z.array(z.object({ place: z.string().min(1).max(160), text: MaterialTextSchema }).strict()).min(1).max(LINKED_PUBLIC_CARDS_MAX - 1).optional()
+  }).strict().optional(),
   /** Only on the copy of a dig on a page whose first debate had an end game; a report's copy never has it. Absent: every byte as before. */
   end_game_base: PublicEndGameBaseSchema.optional()
 }).strict();

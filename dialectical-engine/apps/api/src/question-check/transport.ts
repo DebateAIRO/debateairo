@@ -122,8 +122,8 @@ export function createQuestionCheckTransport(target: SupportModelTarget, options
  * Ruling L-ROUTE on the preview (R22's first debate, 2026-11-02): the check goes through the Anthropic gate, as the
  * language check and ask-clarify do. `fetch` is the guarded fetch: the gate adds the key, reserves and settles the call,
  * and the API holds no key. The effort is the gate's lowest reviewed one (the hosted adapter sends none, which the gate
- * refuses). No usage is returned and no `onUsage` passed (question-language/transport.ts): the gate settles preview money,
- * and compose.ts records nothing on this route.
+ * refuses). The gate settles the site's money, and compose.ts records none of it on this route. The vendor's own counts are returned for the
+ * person's quota (check-charge.ts); the projected maximum never is, for it may be of a call the guard refused and nobody was sent.
  */
 export function createPreviewQuestionCheckTransport(options: { fetch: typeof fetch; deadlineMs: number }): QuestionCheckPort {
   const settings: QuestionLanguageFastCheck = Object.freeze({
@@ -137,9 +137,12 @@ export function createPreviewQuestionCheckTransport(options: { fetch: typeof fet
       // The send below folds whatever the guarded fetch threw into one code; watched, the fetch still tells a refusal the same
       // call meets again (the gate's day used up, its stop, a halted gate) from a line that failed.
       const watched = watchForRefusal(options.fetch);
-      const send = anthropicFastCheckTransport({ fetch: watched.fetch, url: PREVIEW_ANTHROPIC_MESSAGES_URL, credential: undefined, settings });
+      let usage: Readonly<{ inputTokens: number; outputTokens: number }> | undefined;
+      const send = anthropicFastCheckTransport({ fetch: watched.fetch, url: PREVIEW_ANTHROPIC_MESSAGES_URL, credential: undefined, settings,
+        onUsage: ({ inputTokens, outputTokens, projected }) => { if (!projected) usage = { inputTokens, outputTokens }; } });
       try {
-        return { text: await send(input) };
+        const text = await send(input);
+        return { text, ...(usage === undefined ? {} : { usage }) };
       } catch (error) {
         const code = error instanceof TypedDomainError ? error.code : "";
         const failure: QuestionCheckFailureCode = code.startsWith("PROMPT_") ? "QUESTION_CHECK_DOOR_REFUSED"
@@ -160,7 +163,7 @@ export function createPreviewQuestionCheckTransport(options: { fetch: typeof fet
  * wire (publication-check/gate-transport.ts createChatCompletionsCheckGateCall), with the packet the first AI was sent. `fetch`
  * is the question check's guarded fetch, which is never handed the check's time limit (its gate ports tear the line down on an
  * abort): the limit is raced, and a call the gate already took is delivered and dropped, as the first AI's is. As on the first
- * AI's route, no usage is returned and nothing is recorded here: the backup's gate reserves, settles and caps the call.
+ * AI's route, the vendor's counts are returned for the person's quota alone: the backup's gate reserves, settles and caps the call.
  */
 export function createPreviewQuestionCheckBackupTransport(options: Readonly<{ fetch: typeof fetch; ai: CheckBackupAi }>): QuestionCheckPort {
   const send = createChatCompletionsCheckGateCall({ fetch: options.fetch, ai: options.ai, handSignalToFetch: false });
@@ -169,7 +172,8 @@ export function createPreviewQuestionCheckBackupTransport(options: Readonly<{ fe
     modelId: options.ai.model,
     async complete(input) {
       try {
-        return { text: (await send(input)).text };
+        const { text, usage } = await send(input);
+        return { text, ...(usage === undefined ? {} : { usage: { inputTokens: usage.input_tokens, outputTokens: usage.output_tokens } }) };
       } catch (error) {
         const failure = error instanceof ContentCheckGateFailure ? error : new ContentCheckGateFailure("SEND_FAILED", true);
         const code: QuestionCheckFailureCode = failure.kind === "DOOR_REFUSED" ? "QUESTION_CHECK_DOOR_REFUSED"

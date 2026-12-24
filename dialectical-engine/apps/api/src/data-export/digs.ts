@@ -12,8 +12,8 @@ import { DataExportBuildError, project, row, rows, string, type RawRow } from ".
  * only), the AIs' lineage and rounds, internal artifact references, and any record the readers do not return.
  */
 
-/** The six readers whose answers this file arranges, each kept whole as one raw section. */
-export const DIG_RAW_SECTIONS = ["dig_model", "dig_picks", "public_debates", "public_tree", "tree_updates", "held_copies", "held_copy_ends"] as const;
+/** The readers whose answers this file arranges, each kept whole as one raw section. */
+export const DIG_RAW_SECTIONS = ["dig_model", "dig_picks", "public_debates", "public_tree", "tree_updates", "held_copies", "held_copy_ends", "linked_cards"] as const;
 type DigRawSection = typeof DIG_RAW_SECTIONS[number];
 
 /**
@@ -65,6 +65,11 @@ export const DIG_KEEP_COLUMNS = {
     ends: ["run_id", "round", "outcome", "failure_code", "recorded_at"],
     reopens: ["run_id", "round", "reopened_at"],
     strays: ["run_id", "publication_ref", "reason", "recorded_at"],
+  },
+  // The second to fourth card of a dig made of several cards of a public debate (0297's identity.read_data_export_linked_cards): the
+  // contribution itself names the first.
+  linked_cards: {
+    also_cards: ["dig_run_id", "card_no", "position_ref"],
   },
 } as const;
 /** Each dig of a private copy inside the copy's row (0256's `digs`). */
@@ -151,7 +156,7 @@ class Seals {
 /** Every record kept of one debate or dig, by the reference it is exported under. */
 type Bucket = {
   levels: RawRow[]; rewrites: RawRow[]; pauses: RawRow[]; webPlans: RawRow[]; pickSets: RawRow[]; inputs: RawRow[];
-  contributions: RawRow[]; freeAsks: RawRow[]; publicInputs: RawRow[]; publicAnswers: RawRow[]; pathUpdates: RawRow[];
+  contributions: RawRow[]; alsoCards: RawRow[]; freeAsks: RawRow[]; publicInputs: RawRow[]; publicAnswers: RawRow[]; pathUpdates: RawRow[];
   mainAnswers: RawRow[]; purposeLines: RawRow[];
   /** A dig kept on a private copy (0256): the copy, the dig's place on it, its rows, the copy's versions it wrote, its own paths. */
   heldCopy: RawRow | null; heldDig: RawRow | null; heldRows: RawRow[]; heldAnswers: RawRow[]; heldInputs: RawRow[];
@@ -163,7 +168,7 @@ type Bucket = {
   foreignParent: boolean;
   link: RawRow | null; member: RawRow | null;
 };
-const emptyBucket = (): Bucket => ({ levels: [], rewrites: [], pauses: [], webPlans: [], pickSets: [], inputs: [], contributions: [],
+const emptyBucket = (): Bucket => ({ levels: [], rewrites: [], pauses: [], webPlans: [], pickSets: [], inputs: [], contributions: [], alsoCards: [],
   freeAsks: [], publicInputs: [], publicAnswers: [], pathUpdates: [], mainAnswers: [], purposeLines: [], heldCopy: null, heldDig: null, heldRows: [],
   heldAnswers: [], heldInputs: [], heldEnds: [], heldReopens: [], stray: null, parents: [], foreignParent: false, link: null, member: null });
 
@@ -177,6 +182,7 @@ export async function arrangeDigs(input: {
   const keep = DIG_KEEP_COLUMNS;
   const model = reader(raw, "dig_model"), picks = reader(raw, "dig_picks"), pub = reader(raw, "public_debates");
   const tree = reader(raw, "public_tree"), updates = reader(raw, "tree_updates"), held = reader(raw, "held_copies"), heldWayOut = reader(raw, "held_copy_ends");
+  const linked = reader(raw, "linked_cards");
   // A run of the account's is exported as its newest run; any other run (another person's) keeps its own id.
   const ref = (runId: unknown): string => { const id = string(runId); return newestOf.get(id) ?? id; };
   const ownRuns = new Set([...newestOf.keys(), ...newestOf.values()]);
@@ -233,6 +239,7 @@ export async function arrangeDigs(input: {
     found.contributions.push(source);
     addParent(found, source.parent_run_id);
   }
+  for (const source of linked.also_cards) bucket(source.dig_run_id).alsoCards.push(source);
   for (const source of pub.free_public_asks) bucket(source.run_id).freeAsks.push(source);
   for (const source of tree.public_dig_inputs) {
     seals.add(source, string(source.run_id), "identity.public_dig_input", string(source.run_id).toLowerCase());
@@ -313,7 +320,9 @@ export async function arrangeDigs(input: {
       }),
       public_contribution: contribution === null ? null : {
         public_debate_reference: string(contribution.publication_ref), position_ref: contribution.position_ref,
-        contributed_at: contribution.contributed_at, outcome: contribution.outcome, checked_at: contribution.checked_at },
+        contributed_at: contribution.contributed_at, outcome: contribution.outcome, checked_at: contribution.checked_at,
+        // Every card of a dig made of several, the one that names its path first; absent for a dig on one.
+        ...(found.alsoCards.length === 0 ? {} : { card_position_refs: [contribution.position_ref, ...found.alsoCards.map((source) => source.position_ref)] }) },
       public_material_given: found.publicInputs.map((source) => sealed(source, keep.public_tree.public_dig_inputs, "run_id")),
       public_answer_updates: found.publicAnswers.map((source) => sealed(source, keep.public_tree.public_answer_updates, "update_id", "run_id")),
       ...(found.heldCopy === null || found.heldDig === null ? {} : { private_copy: heldFacts(found.heldCopy, found.heldDig, found) }),

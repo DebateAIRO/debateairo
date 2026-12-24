@@ -1,8 +1,9 @@
-// A COMPANY THAT REFUSES WITHIN A MILLISECOND CLOSES NO GATE, however many checks want to leave at once. A gate counts calls that were under way
+// A COMPANY THAT REFUSES WITHIN A MILLISECOND USES UP NO GATE'S LAST TRY, however many checks want to leave at once. A gate counts calls that were under way
 // together once, but a call refused in a millisecond is counted before the gate takes the next one in, so each of them counts. On the real gate
-// program with real threads and the real clock: many calls sent as they come close it (the measure bites), and the runner's checks do not.
+// program with real threads and the real clock: many calls sent as they come bring it to four, where it holds everybody's
+// calls back (the measure bites), and the runner's checks leave it at three at most.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { previewModelRowForRef, type ProviderCallRequest, type ProviderGateway } from "@debateai/providers";
+import { GATE_COUNT, previewModelRowForRef, type ProviderCallRequest, type ProviderGateway } from "@debateai/providers";
 import { createOwnCompanyChecks } from "../../apps/runner/src/own-company-checks.js";
 import { gateTrials, trialsOf, type TrialGate } from "../support/gate-trials.js";
 
@@ -21,13 +22,14 @@ let gates: ReturnType<typeof gateTrials>;
 beforeAll(() => { gates = gateTrials(); });
 afterAll(() => { gates.close(); });
 
-it("sent as they come, ten calls at once close the gate", async () => {
+it("sent as they come, ten calls at once bring the gate to the count at which it holds everybody's calls back, and it does not close", async () => {
   for (const [many, after] of SIZES) {
     const ends = await trialsOf(gates, TRIALS, async (gate) => {
       await Promise.allSettled(Array.from({ length: many }, () => gate.call(modelOf(REF), false, after)));
     });
     told("as they come", many, after, ends);
-    if (many === 10 && after === 0) expect(ends.closed).toBeGreaterThan(0);
+    if (many === 10 && after === 0) expect([ends.spent > 0, ends.most]).toEqual([true, GATE_COUNT.closesAt - 1]);
+    expect(ends.closed).toBe(0);
   }
 }, 600_000);
 
@@ -54,8 +56,8 @@ describe("a one-company debate's checks by its own company", () => {
     };
     return Promise.all(Array.from({ length: debates }, askOf).flatMap((ask) => Array.from({ length: Math.ceil(many / debates) + 1 }, () => ask())));
   };
-  it("the first check of each of many debates, none of which knows yet whether the model answers: the gate stays open", async () => {
-    const closed: Record<string, number> = {};
+  it("the first check of each of many debates, none of which knows yet whether the model answers: the gate keeps its last try", async () => {
+    const spent: Record<string, number> = {};
     for (const [many, after] of SIZES) {
       const ends = await trialsOf(gates, TRIALS, async (gate) => {
         const rule = createOwnCompanyChecks({ subjects, readGate: () => gate.readGate(), sleep: () => new Promise((resolve) => { setTimeout(resolve, 1_500); }) });
@@ -65,22 +67,22 @@ describe("a one-company debate's checks by its own company", () => {
         }));
       });
       told("the first of each debate", many, after, ends);
-      closed[`${String(many)} at once, ${String(after)} ms`] = ends.closed;
+      spent[`${String(many)} at once, ${String(after)} ms`] = ends.spent;
     }
-    expect(Object.entries(closed).filter(([, gone]) => gone > 0)).toEqual([]);
+    expect(Object.entries(spent).filter(([, gone]) => gone > 0)).toEqual([]);
   }, 900_000);
   it.each([
     ["of the writer's own model, one debate", 1, { checker: REF, writerIsLast: false }],
     ["of the model nobody stands behind, one debate", 1, { checker: REF, writerIsLast: true }],
     ["of another model, one debate", 1, { checker: BESIDE, writerIsLast: false }],
     ["of the model nobody stands behind, three debates", 3, { checker: REF, writerIsLast: true }]
-  ] as const)("%s: the gate stays open", async (name, debates, over) => {
-    const closed: Record<string, number> = {};
+  ] as const)("%s: the gate keeps its last try", async (name, debates, over) => {
+    const spent: Record<string, number> = {};
     for (const [many, after] of SIZES) {
       const ends = await trialsOf(gates, TRIALS, async (gate) => { await checks(gate, many, after, debates, over); });
       told(name, many, after, ends);
-      closed[`${String(many)} at once, ${String(after)} ms`] = ends.closed;
+      spent[`${String(many)} at once, ${String(after)} ms`] = ends.spent;
     }
-    expect(Object.entries(closed).filter(([, gone]) => gone > 0)).toEqual([]);
+    expect(Object.entries(spent).filter(([, gone]) => gone > 0)).toEqual([]);
   }, 900_000);
 });

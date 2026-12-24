@@ -83,6 +83,23 @@ describe("the public read carries the debate's reading level", () => {
       await api.close();
     }
   });
+
+  it("carries the one-company mark beside the cards for a page that reads the cards, and the mark alone for one that does not", async () => {
+    const page = { ...snapshotOf(await publicBody(async () => null)), one_company: true as const };
+    const api = buildApi({
+      application: {} as AskApplication, sessions: testSessionApplication([IDENTITY]), allowedOrigin: TEST_APP_ORIGIN, linkedPublicCards: true,
+      publications: { readPublicDebate: async () => page, readPublicCards: async () => ({ taken: new Map([["added:w", "DIGGING"]]), arriving: new Set(), joined: new Map() }) } as never
+    });
+    const read = async (query: string) => (await api.inject({ method: "GET", url: `/v1/public/debates/${PUBLIC_REF}${query}` })).json();
+    try {
+      expect(await read("?reads_cards=1")).toMatchObject({ one_company: true, held_cards: ["w"], cards_link: true });
+      const older = await read("");
+      expect(older.one_company).toBe(true);
+      expect(Object.keys(older).filter((name) => ["held_cards", "cards_link"].includes(name))).toEqual([]);
+    } finally {
+      await api.close();
+    }
+  });
 });
 
 /*
