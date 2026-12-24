@@ -14,8 +14,9 @@ import type { DigTarget, V4DigPick } from "./types.js";
  *    on the map, the tray's Clear), and keeps everything else: what is linked, the joined words, the Undo steps.
  *  - A row is known by its card's key. An unticked card keeps a wording the person gave it, and a view of their own keeps its row until
  *    they remove it.
- *  - The server knows a card of a dig by its number among the cards sent, and an AI's joined words are signed for those numbers
- *    (digCardNumbers): linked cards keep the numbers their words were asked with, and the cards are sent in that order.
+ *  - The server knows a card of a dig by its number among the cards sent (digCardNumbers): linked cards keep the numbers their words were
+ *    asked with where they can, and the cards are sent in that order. An AI's joined words go with its signature whatever the numbers are
+ *    now, until the person changes a word: the server reads it by the cards' texts, and takes words it does not stand for as the person's.
  * Pure functions: nothing here fetches, stores or keeps anything.
  */
 
@@ -116,10 +117,14 @@ export function digCardPicks(plan: PathPlan, cards: readonly V4DigPick[], before
   return [...kept, ...[...ticked].filter(([key]) => !cardKeys.has(key)).flatMap(([key, viewpoint]) => pickOf(key, viewpoint))];
 }
 
-/** The list once the dig of these cards started: nothing is ticked or linked, and the cards sent are as the map offers them, a view sent gone. */
+/**
+ * The list once the dig of these cards started: the cards sent are not ticked or linked any more and are as the map offers them, a view sent
+ * is gone. Cards ticked or linked for a next dig while this one was starting stay as they are, with their words.
+ */
 export function digCardPlanAfter(plan: PathPlan, sent: ReadonlySet<string>): PathPlan {
-  const cards = [...plan.paths, ...plan.more].flatMap(cardsIn).filter((path) => !sent.has(path.key));
-  return { ...plan, paths: [], more: cards, undo: [], selected: [] };
+  let left = plan;
+  for (const key of sent) left = pathPlanReduce(left, { type: "UNTICK", key }).plan;
+  return { ...left, more: left.more.filter((path) => !cardsIn(path).some((one) => sent.has(one.key))), undo: [], selected: [] };
 }
 
 /** Each card's number among the cards sent, by its key. */
@@ -159,11 +164,6 @@ export function digCardNumbers(plan: PathPlan, given: ReadonlyMap<string, CardNu
   return numbers;
 }
 
-/** Whether these cards' numbers are the ones their joined words were asked with: only then does the words' reference stand. */
-export function numbersHold(path: Readonly<{ viewpoints: readonly PlanViewpoint[] }>, now: CardNumbers, asked: CardNumbers | undefined): boolean {
-  return asked !== undefined && path.viewpoints.every((viewpoint) => now.get(viewpoint.key) === asked.get(viewpoint.key));
-}
-
 /**
  * A linked path no words were written for yet: at the send, an AI is asked for them once. `at`: its place among the paths sent; `own`: the
  * person's words an AI was already writing in place of, theirs again when none come.
@@ -184,7 +184,7 @@ export function digCardsSent(plan: PathPlan, picks: readonly V4DigPick[], given:
   const write = new Set(pathPlanToWrite(plan).map((path) => path.key));
   const paths = rows.map(({ path }): StartPathChoice => {
     const choice: StartPathChoice = { title: path.title, question: path.question, members: path.viewpoints.map((viewpoint) => ({ pick_no: numbers.get(viewpoint.key)! })) };
-    return path.combineRef === null || !numbersHold(path, numbers, given.get(pathPlanMembersKey(path))) ? choice : { ...choice, combine_ref: path.combineRef };
+    return path.combineRef === null ? choice : { ...choice, combine_ref: path.combineRef };
   });
   return {
     picks: [...picks].sort((one, other) => (numbers.get(one.key) ?? Number.MAX_SAFE_INTEGER) - (numbers.get(other.key) ?? Number.MAX_SAFE_INTEGER)),

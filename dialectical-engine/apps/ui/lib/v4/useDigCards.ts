@@ -5,7 +5,7 @@ import type { StartCombineRequest, StartCombineResponse, StartPaths } from "@deb
 import { contractClient } from "@/lib/contractClient";
 import { asServersKnowIt, digBoxId, digPicksKey, linkedBoxKey, saying } from "./beforeStartId.js";
 import {
-  cardPicksOf, rootCardPlace, rootCardsAfter, rootCardsDigs, rootLinkNumbers, digCardNumbers, digCardPicks, digCardPlan, digCardPlanAfter, digCardsSent, numbersHold, type CardNumbers, type DigCardRefusal, type DigPathToWrite, type RootCardsDig
+  cardPicksOf, rootCardPlace, rootCardsAfter, rootCardsDigs, rootLinkNumbers, digCardNumbers, digCardPicks, digCardPlan, digCardPlanAfter, digCardsSent, type CardNumbers, type DigCardRefusal, type DigPathToWrite, type RootCardsDig
 } from "./digCardPlan.js";
 import { digPathsMax } from "./digPathPlan.js";
 import {
@@ -71,7 +71,8 @@ export type DigCards = Readonly<{
   room: number;
   /** More paths are ticked than a dig looks into (linked ones taken apart): how many too many; 0: none. */
   over: number;
-  newPickRefusal: "PATHS_FULL" | null;
+  /** Why one more card cannot be ticked: the most paths are there (PATHS_FULL), or, with no list to link them on, the most cards (CARDS_FULL). */
+  newPickRefusal: "PATHS_FULL" | "CARDS_FULL" | null;
   /** The linked paths an AI's words are here for, or on their way (pathPlanMembersKey). */
   asked: ReadonlySet<string>;
   /** The linked paths the dig's send would ask an AI for: said before the press, as it counts. */
@@ -184,14 +185,14 @@ export function useDigCards(input: DigCardsInput): DigCards {
     const arm = (): ReturnType<typeof setTimeout> => setTimeout(() => call.abort(), START_PAGE_WAITS.combineMs);
     let wait = arm();
     const stopped = new Promise<null>((resolve) => { call.signal.addEventListener("abort", () => resolve(null), { once: true }); });
-    const context = { kind: "DIG" as const, parent_run_id: parentRunId };
+    const askedFor = { kind: "DIG" as const, parent_run_id: parentRunId };
     const request = {
       reading_level: live.current.readingLevel,
       members: path.viewpoints.map((viewpoint) => ({ viewpoint_id: null, pick_no: numbers.get(viewpoint.key)!, title: null, question: viewpoint.question }))
     };
     // The dig of this place, or of these linked cards, says the same id when it starts, so the server knows the call was made for it.
     const box = live.current.apart && place === null ? linkedBoxKey(parentRunId, path.viewpoints.map((viewpoint) => viewpoint.key)) : digPicksKey(parentRunId, place);
-    const shapes: readonly StartCombineRequest[] = [{ context: saying(context, digBoxId(box)), ...request }, { context, ...request }];
+    const shapes: readonly StartCombineRequest[] = [{ context: saying(askedFor, digBoxId(box)), ...request }, { context: askedFor, ...request }];
     // A sign-in that has ended is asked for over the page, and the same call then goes once more.
     const answered = sentByPress(() => asServersKnowIt<StartCombineRequest, StartCombineResponse>(shapes, (shape) => contractClient.startPathCombine(shape, call.signal)), { stop: () => clearTimeout(wait), again: () => { wait = arm(); } },
       forDig ? "DIG" : undefined).then((one): Written | null => one.source === "AI" ? { title: one.title, question: one.question, combineRef: one.combine_ref } : null)
@@ -342,8 +343,7 @@ export function useDigCards(input: DigCardsInput): DigCards {
         if (one === undefined) return path;
         const answer = answers[place] ?? null;
         if (answer === null) return one.own === null ? path : { ...path, title: one.own.title, question: one.own.question };
-        const named = { ...path, title: answer.title, question: answer.question };
-        return numbersHold(one.path, one.numbers, given.current.get(one.members)) ? { ...named, combine_ref: answer.combineRef } : named;
+        return { ...path, title: answer.title, question: answer.question, combine_ref: answer.combineRef };
       })
     }));
     settledOf.current.set(paths, all);
@@ -396,6 +396,6 @@ export function useDigCards(input: DigCardsInput): DigCards {
     plan, group, cards, max, asked, toWrite, dispatch, canLink, linking: plan === null ? null : linkingKey, setLinking, empty, stopAtEmpty, sent, settled, started, ownWords,
     rootDigs, takenAs, stopped, forget,
     pathCount: count === 0 || !makesPaths ? undefined : count, room: plan === null ? 0 : Math.max(0, roomOf(plan)), over: Math.max(0, count - max),
-    newPickRefusal: count >= max ? "PATHS_FULL" : null
+    newPickRefusal: count >= max ? "PATHS_FULL" : !enabled && !(apart && draft.group === null) && draft.picks.length >= max ? "CARDS_FULL" : null
   };
 }

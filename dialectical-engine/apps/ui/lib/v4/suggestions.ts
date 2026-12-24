@@ -103,9 +103,10 @@ export function picksMax(planTier: V4PlanTier): number {
  * Why a pick cannot join the draft: OTHER_PATH (owner Q-D1: the draft holds picks of another path), FULL (the plan's cap
  * is reached; on Free, 3), EMPTY (a text with nothing in it), TOO_LONG (past the contract's 2,000 characters). V4 start step,
  * Task 79 (spec 2026-11-03 §4.4): on a path debate's dig each pick is a path, so its words are a path's question (TOO_LONG past
- * 1,000), and one more path than a dig may look into is PATHS_FULL (lib/v4/digPathPlan.ts says when).
+ * 1,000), and one more path than a dig may look into is PATHS_FULL (lib/v4/digPathPlan.ts says when). CARDS_FULL: the same limit where
+ * the cards cannot be linked, so each of them is a path.
  */
-export type PickRefusal = "OTHER_PATH" | "FULL" | "EMPTY" | "TOO_LONG" | "PATHS_FULL";
+export type PickRefusal = "OTHER_PATH" | "FULL" | "EMPTY" | "TOO_LONG" | "PATHS_FULL" | "CARDS_FULL";
 
 /** Whether a new pick of `group` may join `draft` (null: it may). An empty draft takes a pick of any group. */
 export function pickRefusal(draft: V4DigDraft, group: string | null, planTier: V4PlanTier): PickRefusal | null {

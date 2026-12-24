@@ -255,6 +255,27 @@ describe("a dig that did not finish (wait-f18, dig-f12)", () => {
     expect(panel().querySelector(".m4DigFailedRetry")!.textContent).toBe(`${CATALOG["v4.digFailed.retry"]!}, ${CATALOG["v4.undo.barShare"]!.replace("{percent}", "33")}`);
   });
 
+  it("an old dig of nine cards: no button, and the page says to tick again", async () => {
+    const runId = crypto.randomUUID();
+    const child = crypto.randomUUID();
+    recordDig(runId, child, ["path:n-mix"], "quick");
+    const path = buildV4Map({ runId, answer: seededAnswer(runId), story: seededStory() }).paths.find((one) => one.id === "n-mix")!;
+    rememberSentDig(child, { mode: "quick", target: { kind: "picks", path,
+      picks: Array.from({ length: 9 }, (_, at) => ({ kind: "OWN_VIEW" as const, key: `k${String(at)}`, group: path.id, text: `View ${String(at)}` })) } });
+    harness.digView = (link) => failedDig(link);
+    await mountMap(1600, runId);
+    await openDig(PATHS.mix);
+    expect(panel().querySelector(".m4DigFailedRetry")).toBeNull();
+    expect(panel().querySelector("[data-dig-too-many]")!.textContent).toBe(CATALOG["v4.digFailed.tooManyCards"]);
+    // Continued where it stopped, it starts nothing new: the button is there.
+    await unmountMap();
+    harness.digView = (link) => failedDig(link, { continuable: true });
+    await mountMap(1600, runId);
+    await openDig(PATHS.mix);
+    expect(panel().querySelector(".m4DigFailedRetry")).not.toBeNull();
+    expect(panel().querySelector("[data-dig-too-many]")).toBeNull();
+  });
+
   it("a dig that continues where it stopped says no share: it pays only for what has not run yet", async () => {
     const runId = crypto.randomUUID();
     recordDig(runId, crypto.randomUUID(), ["path:n-mix"], "thorough");

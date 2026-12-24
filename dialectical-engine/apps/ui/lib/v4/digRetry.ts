@@ -1,6 +1,7 @@
 import type { StartPaths } from "@debateai/contract";
 import { sameItemText } from "./askText.js";
 import { findOpenQuestion } from "./mapModel.js";
+import { PATH_PLAN_LIMITS } from "./pathPlan.js";
 import { openPick, pointNodeOf, suggestionPick } from "./suggestions.js";
 import { briefPlaceOf } from "./digBriefPlace.js";
 import type { DigBriefChoice, DigLink, DigMode, DigTarget, DigView, PendingDig, V4DigPick, V4Map } from "./types.js";
@@ -39,11 +40,14 @@ export type DigRetry =
   | Readonly<{ kind: "KEEPS_FAILING"; afterContinues?: true; ended?: true }>
   /** A later try of the same dig is running or done: nothing more is offered here. */
   | Readonly<{ kind: "RETRIED" }>
+  /** It had more cards than one dig now looks into, each a path of its own: no try of it can start, so the panel says to tick again. */
+  | Readonly<{ kind: "TOO_MANY_CARDS" }>
   /** Not a failed dig, or its picks are no longer on the map. */
   | Readonly<{ kind: "NONE" }>;
 
 const NONE: DigRetry = Object.freeze({ kind: "NONE" });
 const RETRIED: DigRetry = Object.freeze({ kind: "RETRIED" });
+const TOO_MANY_CARDS: DigRetry = Object.freeze({ kind: "TOO_MANY_CARDS" });
 const KEEPS_FAILING: DigRetry = Object.freeze({ kind: "KEEPS_FAILING" });
 const KEEPS_FAILING_AFTER_CONTINUES: DigRetry = Object.freeze({ kind: "KEEPS_FAILING", afterContinues: true });
 const ENDED: DigRetry = Object.freeze({ kind: "KEEPS_FAILING", ended: true });
@@ -158,6 +162,16 @@ export function digRetryOf(dig: DigView, digs: readonly DigView[], map: V4Map, s
   // several picks that cannot be rebuilt exactly still offers nothing: its picks would not go as they went.
   const own = dig.questionLine?.trim() ?? "";
   return own.length === 0 || briefPlaceOf(target) === null ? NONE : Object.freeze({ kind: "OFFER", target, mode: dig.link.mode, questionLine: own });
+}
+
+/**
+ * What is offered when the dig goes again as one dig: nothing to press when it would need more paths than a dig looks into. A dig that
+ * continues starts nothing new, and one whose cards were linked goes with the paths it had.
+ */
+export function asOneDig(retry: DigRetry): DigRetry {
+  if (retry.kind !== "OFFER" || retry.continues === true || retry.target.kind !== "picks") return retry;
+  const paths = (retry.brief?.paths ?? retry.paths)?.paths.length ?? retry.target.picks.length;
+  return paths > PATH_PLAN_LIMITS.pathsMax ? TOO_MANY_CARDS : retry;
 }
 
 /** The pending dig a retry makes: the same target, mode and paths (Task 79 review), through the usual Undo window. */

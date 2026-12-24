@@ -217,6 +217,38 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
+/** An older debate, whose dig's figures for each number of paths are not here: pick boxes, no ticked list. */
+async function mountOlder(): Promise<void> {
+  const runId = crypto.randomUUID();
+  harness.answer = seededAnswer(runId);
+  await mountMap(1600, runId);
+}
+
+describe("an older debate, where the cards have no ticked list", () => {
+  it("under a path: what one dig's cards may be, and that each is its own path", async () => {
+    await mountOlder();
+    await openOn(false, PATHS.renew);
+    expect(panel().querySelector(".pk")).toBeNull();
+    expect(panel().textContent).toContain(CATALOG["v4.suggest.oneGroup"]!);
+    expect(panel().textContent).not.toContain(CATALOG["v4.suggest.onePath"]!);
+  });
+
+  it("seven cards ticked: an eighth is refused, and the page says how many one dig takes", async () => {
+    await mountOlder();
+    await openOn(false, PATHS.renew);
+    for (let n = 1; n <= 6; n += 1) await addOwnView(`My view number ${String(n)}.`);
+    const boxes = (): HTMLInputElement[] => [...panel().querySelectorAll<HTMLInputElement>(".m4SugList input[type=checkbox]")];
+    const open = boxes().filter((one) => !one.checked && !one.disabled);
+    expect(open.length).toBeGreaterThan(1);
+    expect(panel().textContent).not.toContain(CATALOG["v4.suggest.cardsFull"]!);
+    await click(open[0]!);
+    expect(panel().textContent).toContain(CATALOG["v4.suggest.cardsFull"]!);
+    expect(boxes().filter((one) => !one.checked).every((one) => one.disabled)).toBe(true);
+    await click(boxes().find((one) => one.checked)!);
+    expect(panel().textContent).not.toContain(CATALOG["v4.suggest.cardsFull"]!);
+  });
+});
+
 describe("the cards of a path as the ticked list", () => {
   it("lists the path's open questions, then its suggestions, each with what it is; a tick asks nobody and is said under the list", async () => {
     await mountV2([LAND, COST]);
@@ -339,6 +371,63 @@ describe("the cards of a path as the ticked list", () => {
     expect(harness.submit).toHaveBeenCalledTimes(2);
     expect(harness.submit.mock.calls.map((call) => (call[3] as { places: string[] }).places)).toEqual([["path:b2"], ["path:b1"]]);
     expect(combines).toHaveLength(1);
+  });
+
+  it("cards linked and worded for a next dig while an earlier one of this place starts: they stay so, and go as that one path", async () => {
+    await mountV2([LAND, COST, BATTERIES]);
+    await tick(LAND_TEXT);
+    let starts: () => void = () => {};
+    harness.submit.mockImplementationOnce(() => new Promise((resolve) => { starts = () => resolve({ kind: "STARTED", runId: crypto.randomUUID() }); }));
+    await click(digButton());
+    await advance(DIG_UNDO_MS + 100);
+    expect(harness.submit).toHaveBeenCalledTimes(1);
+    await tick(COST_TEXT, BATTERIES.text);
+    await link(COST_TEXT, BATTERIES.text);
+    await click(act1("write"));
+    await answerCombine(0);
+    await typeInto(field("QUESTION"), "My own joined question?");
+    await act(async () => { starts(); });
+    await settle();
+    expect(tickedCards()).toEqual([COST_TEXT, BATTERIES.text]);
+    expect(field("QUESTION").value).toBe("My own joined question?");
+    expect(saidLine()).toContain("You will dig into 1 path:");
+    await click(digButton());
+    await advance(DIG_UNDO_MS + 100);
+    expect(harness.submit).toHaveBeenCalledTimes(2);
+    expect(sentOf(1).picks.map((pick) => pick.text)).toEqual([COST_TEXT, BATTERIES.text]);
+    expect(sentOf(1).paths.map((path) => [path.question, path.members.length])).toEqual([["My own joined question?", 2]]);
+    expect(combines).toHaveLength(1);
+  });
+
+  it("two joined paths an AI wrote, and the first one's cards unticked: the second still goes with the AI's sign, though its cards' numbers moved", async () => {
+    await mountV2([LAND, COST, BATTERIES, LULLS]);
+    await tick(LAND_TEXT, COST_TEXT, BATTERIES.text, LULLS.text);
+    await link(LAND_TEXT, COST_TEXT);
+    await click(act1("write"));
+    await answerCombine(0);
+    await link(BATTERIES.text, LULLS.text);
+    await click(act1("write", rowOf(BATTERIES.text).closest<HTMLElement>("[data-pick-group]")!));
+    await answerCombine(1, { source: "AI", title: "Second", question: "Second joined?", combine_ref: "second.sign" });
+    expect(combines[1]!.input.members.map((member) => member.pick_no)).toEqual([3, 4]);
+    await click(box(LAND_TEXT));
+    await click(box(COST_TEXT));
+    expect(band().textContent).toContain(CATALOG["v4.pick.byAi"]!);
+    await click(digButton());
+    await advance(DIG_UNDO_MS + 100);
+    expect(sentOf(0).paths).toEqual([{ title: "Second", question: "Second joined?", members: [{ pick_no: 1 }, { pick_no: 2 }], combine_ref: "second.sign" }]);
+    expect(combines).toHaveLength(2);
+  });
+
+  it("joined words the person wrote are asked about before the page is left; an AI's own are not", async () => {
+    const asks = (): boolean => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    await mountV2([LAND, COST]);
+    await tick(LAND_TEXT, COST_TEXT);
+    await link(LAND_TEXT, COST_TEXT);
+    await click(act1("write"));
+    await answerCombine(0);
+    expect(asks()).toBe(false);
+    await typeInto(field("QUESTION"), "My own joined question?");
+    expect(asks()).toBe(true);
   });
 
   it("digs of two places on their way: each starts under the id its own joined path was asked with, never the other's", async () => {
@@ -470,7 +559,13 @@ describe("the cards of a path as the ticked list", () => {
     await link(LAND_TEXT, COST_TEXT);
     await click(act1("write"));
     await answerCombine(0);
+    // Beside the list there is no tray; from another path it is the picks' own place.
+    expect(tray()).toBeNull();
+    await openOn(true, PATHS.smr);
+    // Linked, so nothing says that each card is a path of its own.
+    expect(tray()!.querySelector(".m4DebTrayHint")!.textContent).toBe(CATALOG["v4.suggest.onePath"]);
     await click(page().querySelector<HTMLButtonElement>(".m4DebTrayClear")!);
+    await openOn(true, PATHS.renew);
     expect(tickedCards()).toEqual([]);
     await click(page().querySelector<HTMLButtonElement>(".m4PicksCleared button")!);
     expect(tickedCards()).toEqual([LAND_TEXT, COST_TEXT]);

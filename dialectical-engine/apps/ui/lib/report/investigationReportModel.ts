@@ -4,7 +4,8 @@ import type { LocaleCode } from "../i18n/locales.js";
 import { apartFromQuestion } from "../v4/reportPaths.js";
 import { v4EndGameOf, type V4EndGameLine } from "../v4/endGameModel.js";
 import { totalsLine } from "../v4/runTotals.js";
-import { oneCompanyReportPaths } from "../v4/trust.js";
+import { companyLineKey, companyStateOf } from "../v4/oneCompany.js";
+import { oneCompanyReportPaths, oneCompanyWord } from "../v4/trust.js";
 import { pathTrustWord } from "./pathTrust.js";
 import type { ReportCatalogs } from "./reportLanguage.js";
 
@@ -34,7 +35,10 @@ import type { ReportCatalogs } from "./reportLanguage.js";
 export type FinishedInvestigationReport = Extract<InvestigationReportVersion, { state: "READY" | "READY_WITH_RESERVATION" }>;
 
 export type InvestigationReportPdfSource = Readonly<{ number: string; site: string; title: string | null; note: string | null; quote: string; link: string | null }>;
-export type InvestigationReportPdfPoint = Readonly<{ trustWords: string | null; sideWords: string | null; text: string; marks: string | null }>;
+export type InvestigationReportPdfPoint = Readonly<{ trustWords: string | null;
+  /** The grey mark in words, on a point only an AI of the writer's own company checked, and agreed with. Absent on every other point. */
+  markWords?: string;
+  sideWords: string | null; text: string; marks: string | null }>;
 /** What a dig's first path opens with: what was dug, the person's own view and what became of it, what the dig changed. */
 export type InvestigationReportPdfDig = Readonly<{
   title: string;
@@ -154,9 +158,10 @@ function pointWords(point: Readonly<{ text: string; sources: readonly number[] }
   return Object.freeze({ text, marks: left.length === 0 ? null : `[${left.map((number) => formatNumber(locale, number)).join(", ")}]` });
 }
 
-function pdfPathOf(path: StoredPath, catalogs: ReportCatalogs): InvestigationReportPdfPath {
+function pdfPathOf(path: StoredPath, catalogs: ReportCatalogs, oneCompany: boolean): InvestigationReportPdfPath {
   const { publicCatalog, locale } = catalogs;
-  const word = pathTrustWord(path.fate, (path.points ?? []).map((point) => point.trust));
+  const counted = pathTrustWord(path.fate, (path.points ?? []).map((point) => point.trust));
+  const word = oneCompany ? oneCompanyWord(counted) : counted;
   return Object.freeze({
     level: path.level,
     trustWords: word === null ? null : t(publicCatalog, TRUST_KEYS[word]),
@@ -164,6 +169,7 @@ function pdfPathOf(path: StoredPath, catalogs: ReportCatalogs): InvestigationRep
     summary: path.summary,
     points: Object.freeze((path.points ?? []).map((point) => Object.freeze({
       trustWords: point.trust === null ? null : t(publicCatalog, TRUST_KEYS[point.trust]),
+      ...(point.mark === undefined ? {} : { markWords: t(publicCatalog, "public.report.trust.sameCompany") }),
       sideWords: point.side === null ? null : t(publicCatalog, point.side === "for" ? "public.report.investigation.sideFor" : "public.report.investigation.sideAgainst"),
       ...pointWords(point, locale)
     }))),
@@ -260,12 +266,14 @@ export function buildInvestigationReportPdfModel(input: Readonly<{
   const { question, version, catalogs } = input;
   const { publicCatalog, locale } = catalogs;
   const { story, answer, sources } = version;
-  // A one-company debate: every word it prints capped, as its pages show them (lib/v4/trust.ts), whatever the stored version says.
-  const paths = (input.oneCompany === true ? oneCompanyReportPaths(version.paths) : version.paths) ?? [];
+  // A one-company debate: its paths' own words withheld as its pages show them (lib/v4/trust.ts), whatever the stored version says.
+  const oneCompany = input.oneCompany === true;
+  const companyLine = companyLineKey(companyStateOf(oneCompany), "PDF");
+  const paths = (oneCompany ? oneCompanyReportPaths(version.paths) : version.paths) ?? [];
   const { tree, question: onQuestion } = apartFromQuestion(paths);
   const questionRow: InvestigationReportPdfPath = Object.freeze({ level: 0, trustWords: null, line: question, summary: null, points: Object.freeze([]), dig: null });
-  const items = [...tree.map((path) => pdfPathOf(path, catalogs)),
-    ...(onQuestion.length === 0 ? [] : [questionRow, ...onQuestion.map((path) => pdfPathOf(path, catalogs))])];
+  const items = [...tree.map((path) => pdfPathOf(path, catalogs, oneCompany)),
+    ...(onQuestion.length === 0 ? [] : [questionRow, ...onQuestion.map((path) => pdfPathOf(path, catalogs, oneCompany))])];
   return Object.freeze({
     language: locale,
     documentTitle: t(publicCatalog, "public.report.documentTitle", { question }),
@@ -278,7 +286,7 @@ export function buildInvestigationReportPdfModel(input: Readonly<{
       date: formatDate(locale, version.written_at, { dateStyle: "long" }) }),
     disclosure: t(publicCatalog, "public.report.disclosure"),
     webNote: input.free === true ? t(publicCatalog, "public.report.investigation.notOnWeb") : null,
-    ...(input.oneCompany === true ? { oneCompany: t(publicCatalog, "public.report.investigation.oneCompany") } : {}),
+    ...(companyLine === null ? {} : { oneCompany: t(publicCatalog, companyLine) }),
     shortened: version.shortened ? t(publicCatalog, "public.report.investigation.shortened") : null,
     endGame: pdfEndGameOf(version.end_game, catalogs),
     adviceLine: version.end_game === undefined && version.advice_line === true ? t(publicCatalog, "public.report.result.notAdvice") : null,

@@ -121,6 +121,8 @@ export function V4DigTray(props: Readonly<{
    * them; the panel's own dig block says it where that starts them. Null: nothing, their list says what is linked.
    */
   cardsLine?: "v4.cards.each" | "v4.cards.noLink" | null;
+  /** Some of these cards are linked into one path: the line that each is a path of its own is then not said. */
+  linked?: boolean;
   /** False when the panel's own pinned dig block already digs these picks: the tray then offers no second button. */
   withDig: boolean;
   onDig: () => void;
@@ -154,7 +156,7 @@ export function V4DigTray(props: Readonly<{
       <TrayText target={target} planTier={props.planTier} mode={props.mode} catalog={catalog} />
       {props.cardsLine === undefined ? (
         <p className="sm mut m4DebTrayHint">
-          {t(catalog, "v4.suggest.onePath")}
+          {t(catalog, props.linked === true ? "v4.suggest.onePath" : "v4.suggest.oneGroup")}
           {props.planTier === "free" ? <>{" "}{t(catalog, "v4.suggest.freeCap", { count: picksMax("free") })}</> : null}
         </p>
       ) : props.withDig && props.cardsLine !== null ? <p className="sm mut m4DebTrayHint">{t(catalog, props.cardsLine)}</p> : null}

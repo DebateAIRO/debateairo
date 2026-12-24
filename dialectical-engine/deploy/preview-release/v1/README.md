@@ -5202,10 +5202,17 @@ The points, each to be done first:
     `v4.report.checkedOneCompany`, `public.report.investigation.oneCompany`, `v4.paths.dotsNoteOneCompany`,
     `v4.paths.lookingPanelOneCompany`, `v4.public.wordsMeanOneCompany`, `v4.totals.ais.oneCompany`,
     `v4.failure.oneCompanyAtPickup`, `v4.digFailed.reason.oneCompanyAtPickup`;
+  - when only the same company's AI checked a point: `v4.trust.sameCompany`, `v4.trust.sameCompanyMeaning`,
+    `v4.basis.sameCompany.*`, `v4.report.checkedMixed`, `v4.report.checkedSomeSameCompany`,
+    `v4.report.word.sameCompany.STILL_ARGUED`, `v4.sure.sameCompany.*`, `v4.panel.reasonsSameCompany`,
+    `v4.panel.whyOpen.sameCompany.STILL_ARGUED`, `v4.web.ownKnowledgeSameCompany`,
+    `v4.public.ownKnowledgeSameCompany`, `public.report.storyIntroSameCompany`,
+    `public.report.point.checkAgreedSameCompany`, `public.report.point.checkDisagreedSameCompany`,
+    `public.report.point.checkUnsureSameCompany`, `public.report.trust.sameCompany`;
   - choosing and linking paths: `v4.pick.*`;
   - the ticked list on a new question: `v4.start.ticked.*`, `v4.start.narrowed.*`, `v4.start.ways.noRoom`;
   - several cards of a public debate, dug with one press: `v4.cards.*`;
-  - the cards of a dig on a person's own map: `v4.digPaths.full`, `v4.suggest.onePath`;
+  - the cards of a dig on a person's own map: `v4.digPaths.full`, `v4.suggest.onePath`, `v4.suggest.oneGroup`, `v4.suggest.eachCard`, `v4.suggest.cardsFull`, `v4.digFailed.tooManyCards`;
   - a private copy of a public debate: `v4.privateCopy.*`, `v4.home.onlyCopyDigs`;
   - a path that a dig on several linked cards added to a public debate: `v4.public.addedPath.linked`, `v4.public.addedPathGone.linked`;
   - why a public debate cannot be dug: `v4.public.refusal.*`;

@@ -862,8 +862,8 @@ describe("the same picks where they still go together in one dig", () => {
     await tick(0, 1);
     expect(flat(digButton())).toBe(CATALOG["v4.dig.yourPicks.other"]);
     expect(panel().querySelector("[data-dig-cards]")).not.toBeNull();
-    expect(tray()?.getAttribute("aria-label")).toBe(CATALOG["v4.dig.trayLabel"]);
-    expect(flat(tray()?.querySelector(".m4DebTrayHint"))).toBe(CATALOG["v4.suggest.onePath"]);
+    // The list is right there, so no tray repeats it.
+    expect(tray()).toBeNull();
     await click(digButton());
     await advance(DIG_UNDO_MS + 100);
     expect(harness.submit).toHaveBeenCalledTimes(1);
@@ -909,7 +909,7 @@ describe("the same picks where they still go together in one dig", () => {
     await click(suggestions[0]!);
     await click(suggestions[1]!);
     expect(buttonsNamed(CATALOG["v4.dig.yourPicks.other"]!, panel())).toHaveLength(1);
-    expect(flat(tray()?.querySelector(".m4DebTrayHint"))).toBe(CATALOG["v4.suggest.onePath"]);
+    expect(flat(tray()?.querySelector(".m4DebTrayHint"))).toBe(CATALOG["v4.suggest.oneGroup"]);
     await click(digButton());
     await advance(DIG_UNDO_MS + 100);
     expect(harness.submit).toHaveBeenCalledTimes(1);

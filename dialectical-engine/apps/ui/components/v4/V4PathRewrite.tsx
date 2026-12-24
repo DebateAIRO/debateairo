@@ -8,7 +8,8 @@ import { formatDate, t, tPlural, type MessageCatalog } from "@/lib/i18n/translat
 import { cardLabel, digOutcome, pathHolds, pathOutcome, type DigOutcome } from "@/lib/v4/mapLooks";
 import { isFinishedRewrite, rewriteDelayed, rewriteStateOf } from "@/lib/v4/mapModel";
 import { reportCoversChanges, type ReportStage } from "@/lib/v4/reportWriting";
-import { servedRewriteWords } from "@/lib/v4/trust";
+import { SAME_COMPANY_MARK_KEY } from "@/lib/v4/oneCompany";
+import { pointWasChecked, servedRewriteWords, type ServedPointWord } from "@/lib/v4/trust";
 import { levelHref } from "@/lib/v4/storage";
 import { useIsOwnPrivateRow } from "@/lib/v4/privateCopy";
 import type { DigView, ReadingLevel, RewriteState, TrustWord, V4Map, V4Path, V4Point } from "@/lib/v4/types";
@@ -16,6 +17,7 @@ import { pointSourceTargets } from "@/lib/v4/sourceCodes";
 import { CitedText } from "./V4CitedText";
 import { V4DigGaveBack } from "./V4DigGaveBack";
 import { earlierRewriteResults, rewriteResultOf } from "@/lib/v4/digResult";
+import { answerHoldsWithheld } from "@/lib/v4/sameCompanyDig";
 import { V4SourcesFold } from "./V4Sources";
 
 /*
@@ -83,9 +85,10 @@ export function rewrittenLine(path: V4Path, catalog: MessageCatalog, locale: str
 /**
  * The one line a path's card on the map carries about its rewrites (the panel shows the rest). map-d5 / journey-f11: a
  * dig that changed nothing says what it found ("Confirmed: the answer holds", or that nothing new was found), never only
- * that nothing changed, when the page can tell.
+ * that nothing changed, when the page can tell. `answerOneCompany`: the main answer that stands rests on a dig of one company, so no line
+ * says that it holds.
  */
-function cardLine(path: V4Path, digs: readonly DigView[], catalog: MessageCatalog, locale: string): string | null {
+function cardLine(path: V4Path, digs: readonly DigView[], catalog: MessageCatalog, locale: string, answerOneCompany: boolean): string | null {
   // 0197: a rewrite kept for a later try is late, not lost.
   if (rewriteDelayed(newestOf(path))) return t(catalog, "v4.rewrite.card.DELAYED");
   switch (pathRewriteState(path)) {
@@ -95,7 +98,7 @@ function cardLine(path: V4Path, digs: readonly DigView[], catalog: MessageCatalo
       // A dig that gave back its result word says it on the card already (Settled, Nothing moved…).
       if (path.result !== undefined) return null;
       const outcome = pathOutcome(path, digs)?.outcome ?? null;
-      if (outcome === "CONFIRMED") return t(catalog, "v4.result.card.CONFIRMED");
+      if (outcome === "CONFIRMED" && !answerHoldsWithheld({ oneCompany: path.oneCompany, answerOneCompany })) return t(catalog, "v4.result.card.CONFIRMED");
       if (outcome === "NOTHING_NEW") return t(catalog, "v4.result.card.NOTHING_NEW");
       return t(catalog, "v4.rewrite.state.NO_CHANGE");
     }
@@ -127,11 +130,13 @@ export function addedLine(added: NonNullable<V4Path["added"]>, catalog: MessageC
  * On a path's card (the desktop tree, the phone outline): one line about its rewrites, and the "changed further down"
  * mark. Plain spans: the card is a button, so nothing in it may be a control of its own.
  */
-export function V4RewriteCardNote(props: Readonly<{ path: V4Path; catalog: MessageCatalog; locale: string; digs?: readonly DigView[] }>) {
+export function V4RewriteCardNote(props: Readonly<{ path: V4Path; catalog: MessageCatalog; locale: string; digs?: readonly DigView[];
+  /** The map's `answerOneCompany`: a dig of one company rewrote the main answer that stands. */
+  answerOneCompany: boolean }>) {
   const { path, catalog } = props;
   const isOwn = useIsOwnPrivateRow();
   const line = path.added !== undefined ? addedLine(path.added, catalog, props.locale, isOwn(path.added.ref))
-    : cardLine(path, props.digs ?? [], catalog, props.locale);
+    : cardLine(path, props.digs ?? [], catalog, props.locale, props.answerOneCompany);
   const below = path.rewrites?.changedBelow === true;
   if (line === null && !below) return null;
   const state = pathRewriteState(path);
@@ -199,24 +204,30 @@ function earlierTexts(path: V4Path): ReadonlyArray<Readonly<{ key: string; date:
 }
 
 /**
- * The dig's own points with their trust words and sources; points no second AI checked are only counted. W4-8: a point the
+ * The dig's own points with their trust words (or the grey mark) and sources; points nobody checked are only counted. W4-8: a point the
  * rewrite rests on carries the word the server worked out for the path (`served`), the others their own.
  */
-export function V4RewriteDigPoints(props: Readonly<{ points: readonly V4Point[]; served: ReadonlyMap<string, TrustWord | null>; catalog: MessageCatalog;
+export function V4RewriteDigPoints(props: Readonly<{ points: readonly V4Point[]; served: ReadonlyMap<string, ServedPointWord>; catalog: MessageCatalog;
   locale: string;
   /** The dig was written by one company's AIs (its own run read): a page only one AI read says so. */
   oneCompany?: boolean }>) {
   const { catalog } = props;
-  const points = props.points.map((point) => (props.served.has(point.id) ? { ...point, trust: props.served.get(point.id) ?? null } : point));
-  const checked = points.filter((point) => point.trust !== null);
+  const points = props.points.map((point): V4Point => {
+    const served = props.served.get(point.id);
+    if (served === undefined) return point;
+    const { mark: _own, ...bare } = point;
+    return { ...bare, trust: served.word, ...(served.mark === undefined ? {} : { mark: served.mark }) };
+  });
+  const checked = points.filter(pointWasChecked);
   const unchecked = points.length - checked.length;
   return (
     <div className="stack g12 m4RewriteDigPoints">
       <ul className="mp-pPts m4PanelPoints">
         {checked.map((point) => (
-          <li key={point.id} className={`m4PanelPoint m4PanelPoint${point.trust}`}>
+          <li key={point.id} className={`m4PanelPoint m4PanelPoint${point.trust ?? "SAME_COMPANY"}`}>
             <div className="mp-pt m4PanelPointBody">
-              <span className="mp-pChip"><TrustChip kind={TRUST_KIND[point.trust!]}><span className="m4RewritePointWord">{t(catalog, `v4.trust.${point.trust}`)}</span></TrustChip></span>
+              <span className="mp-pChip"><TrustChip kind={point.trust === null ? "check" : TRUST_KIND[point.trust]}><span className="m4RewritePointWord">{t(catalog,
+                point.trust === null ? SAME_COMPANY_MARK_KEY : `v4.trust.${point.trust}`)}</span></TrustChip></span>
               <p className="m4PanelPointText" data-ai-generated="true"><CitedText text={point.text} targets={pointSourceTargets(`rw-${point.id}`, point.sources)} /></p>
               {/* map-d4 A: a finding's sources folded into one line, as in the panel's own findings. */}
               <V4SourcesFold sources={point.sources} catalog={catalog} locale={props.locale} anchorScope={`rw-${point.id}`}
@@ -233,10 +244,11 @@ export function V4RewriteDigPoints(props: Readonly<{ points: readonly V4Point[];
 const RESULT_BOX_KEYS: Readonly<Record<Exclude<DigOutcome, "CONFIRMED">, string>> = Object.freeze({
   CORRECTED: "v4.result.tag.CORRECTED",
   ADDED_TO: "v4.result.tag.ADDED_TO",
-  NOTHING_NEW: "v4.result.box.NOTHING_NEW"
+  NOTHING_NEW: "v4.result.box.NOTHING_NEW",
+  UNCHANGED: "v4.rewrite.state.NO_CHANGE"
 });
 /** dig-d4 A: a result is a shape and a word, never colour alone: each outcome's icon (the design draws icons, not glyphs). */
-const RESULT_BOX_ICONS: Readonly<Record<DigOutcome, IconName>> = Object.freeze({ CORRECTED: "refresh", ADDED_TO: "plus", CONFIRMED: "tick", NOTHING_NEW: "info" });
+const RESULT_BOX_ICONS: Readonly<Record<DigOutcome, IconName>> = Object.freeze({ CORRECTED: "refresh", ADDED_TO: "plus", CONFIRMED: "tick", NOTHING_NEW: "info", UNCHANGED: "info" });
 
 /**
  * dig-d4 A (3 Nov): what the newest finished dig found, first in the panel: "Corrected" or "Added to" (the sentences of
@@ -270,19 +282,21 @@ function ResultBox(props: Readonly<{ outcome: DigOutcome; holds: boolean; catalo
  * dig found ("Corrected", "Added to", "Confirmed: this path holds…", or nothing new). Only for a dig whose rewrite of a
  * path is finished and whose path is on this map; null otherwise (its panel then reads as before).
  */
-export function V4DigResult(props: Readonly<{ dig: DigView; path: V4Path | null; catalog: MessageCatalog }>) {
-  const outcome = digResultOf(props.dig, props.path);
+export function V4DigResult(props: Readonly<{ dig: DigView; path: V4Path | null; catalog: MessageCatalog;
+  /** One company wrote the debate the dig is of. */
+  oneCompany: boolean }>) {
+  const outcome = digResultOf(props.dig, props.path, props.oneCompany);
   if (outcome === null || props.path === null) return null;
   return <ResultBox outcome={outcome} holds={pathHolds(props.path)} catalog={props.catalog} />;
 }
 
 /** What V4DigResult shows for a dig (null: no box, as for a dig still at work or one that rewrote no path here). */
-export function digResultOf(dig: DigView, path: V4Path | null): DigOutcome | null {
+export function digResultOf(dig: DigView, path: V4Path | null, oneCompany: boolean): DigOutcome | null {
   const rewrite = dig.rewrite ?? null;
   if (dig.state !== "DONE" || path === null || rewrite === null || !isFinishedRewrite(rewrite)) return null;
   // A dig that kept its result word says that instead (V4DigGaveBack).
   if (rewriteResultOf(rewrite) !== null) return null;
-  return digOutcome(dig);
+  return digOutcome(dig, oneCompany);
 }
 
 const STATE_KEYS: Readonly<Partial<Record<RewriteState, string>>> = Object.freeze({
