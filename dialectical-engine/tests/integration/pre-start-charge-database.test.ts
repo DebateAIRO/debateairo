@@ -54,7 +54,7 @@ async function account(): Promise<Account> {
 }
 const entry = (ownerRef: string, chargeMicros: number, kind: PreStartChargeKind = "LIST", grant: typeof GRANT | null = null) => ({
   spendId: randomUUID(), ownerRef, grant, kind, providerRef: preStartSpendRef(kind, "deepinfra", "zai-org/GLM-5.3-Flash"),
-  chargedOn: today(), chargeMicros, inputTokens: 700, outputTokens: 90 });
+  chargedOn: today(), chargeMicros, inputTokens: 700, outputTokens: 90, tryRef: null });
 const total = async (pool: Pool, sql: string, values: readonly unknown[]): Promise<number> => Number((await pool.query<{ total: string }>(sql, [...values])).rows[0]!.total);
 
 beforeAll(async () => {

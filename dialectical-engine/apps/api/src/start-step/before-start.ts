@@ -24,6 +24,12 @@ export type BeforeStartLinks = Readonly<{
 export const BEFORE_START_GIVING = Object.freeze({ waitsMs: Object.freeze([100, 400]), tries: 5_000 });
 
 type Start = Readonly<{ no: number; ownerRef: string; runId: string }>;
+/**
+ * What a paid call before Start is made for: the question's or dig box's try, or null when the page named none. Every such call's reader asks for
+ * it by this name, so a call that says nothing of it does not compile: its cost would stay counted when we stop the debate it was made for.
+ */
+export type MadeFor = Readonly<{ tryRef: string | null }>;
+
 type Give = (input: Readonly<{ ownerRef: string; tryRef: string; runId: string }>) => Promise<number>;
 
 export function createBeforeStartLinks(deps: Readonly<{

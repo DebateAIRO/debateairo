@@ -487,7 +487,7 @@ describe("the one setting, and the release before beside this one", () => {
     const spend = { ownerRef: who.ownerRef, grant: null, chargedOn: new Date().toISOString().slice(0, 10), inputTokens: 700, outputTokens: 90 };
     // As its own code writes them: a clarifying call that names nothing, a list with the reading's own try, and 0165's giving at Start.
     const theirs = createHash("sha256").update(randomUUID()).digest("hex");
-    await recordAskClarifyCharge(pools.system, { ...spend, spendId: randomUUID(), providerRef: ASK_CLARIFY_SPEND_REF, chargeMicros: 22 });
+    await recordAskClarifyCharge(pools.system, { ...spend, spendId: randomUUID(), providerRef: ASK_CLARIFY_SPEND_REF, chargeMicros: 22, tryRef: null });
     await recordPreStartCharge(pools.system, { ...spend, spendId: randomUUID(), kind: "LIST", providerRef: preStartSpendRef("LIST", "deepinfra", "zai-org/GLM-5.3-Flash"), chargeMicros: 33, tryRef: theirs });
     const theirRun = randomUUID();
     await seeded(["INSERT INTO core.run_ownership_event (run_id,owner_ref,at_seq) VALUES ($1,$2,ledger.allocate_sequence())", [theirRun, who.ownerRef]]);

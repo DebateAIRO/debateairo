@@ -4,7 +4,7 @@ import {
   type ProviderTargetPrice, type ReportedUsage
 } from "@debateai/budget";
 import { TypedDomainError, type FundingBasis } from "@debateai/kernel";
-import type { BeforeStartLinks } from "./before-start.js";
+import type { BeforeStartLinks, MadeFor } from "./before-start.js";
 import { previewModelRow, type ProviderCostEnvelopeSeam, type ProviderDiscoveryTarget } from "@debateai/providers";
 
 /**
@@ -30,8 +30,7 @@ export type StartCharges = Readonly<{
    * reading's random id its check carries, signing.ts), rides the record, so Start can give the try's charges to its debate and 0165 gives
    * them back if it fails.
    */
-  seamFor(input: Readonly<{ ownerRef: string; funding: FundingBasis | null; kind: PreStartChargeKind; target: ProviderDiscoveryTarget;
-    tryRef?: string }>): ProviderCostEnvelopeSeam;
+  seamFor(input: Readonly<{ ownerRef: string; funding: FundingBasis | null; kind: PreStartChargeKind; target: ProviderDiscoveryTarget } & MadeFor>): ProviderCostEnvelopeSeam;
 }>;
 
 const RECORD_LATCHING_CODES: ReadonlySet<string> = new Set(["42501", "42883", "23514"]);
@@ -76,7 +75,7 @@ export function createStartCharges(deps: Readonly<{
       const provider = previewModelRow(input.target.model)?.provider ?? null;
       const grant = input.funding?.kind === "INTERNAL"
         ? Object.freeze({ grantId: input.funding.grantId, grantEventId: input.funding.grantEventId }) : null;
-      const written = input.tryRef === undefined ? undefined : deps.making?.(input.tryRef);
+      const written = input.tryRef === null ? undefined : deps.making?.(input.tryRef);
       const seam: ProviderCostEnvelopeSeam = {
         assertCallAllowed: () => {
           if (down) throw new TypedDomainError("START_STEP_RECORD_DOWN", "START_STEP_RECORD_DOWN");
@@ -93,7 +92,7 @@ export function createStartCharges(deps: Readonly<{
             entry = Object.freeze({ spendId: newId(), ownerRef: input.ownerRef, kind: input.kind,
               providerRef: preStartSpendRef(input.kind, provider, input.target.model), chargedOn: costEnvelopeDay(deps.clock()),
               chargeMicros: settledChargeForUsage(price, usage, observed.usage).chargeMicros, inputTokens: usage.promptTokens, outputTokens: usage.completionTokens, grant,
-              ...(input.tryRef === undefined ? {} : { tryRef: input.tryRef }) });
+              tryRef: input.tryRef });
           } catch {
             unrecorded("");
             return;

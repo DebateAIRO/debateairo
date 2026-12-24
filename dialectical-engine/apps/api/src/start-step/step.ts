@@ -320,7 +320,7 @@ export function createStartStep(deps: Readonly<{
     const { ownerRef, funding } = who;
     const callerWith = (onPaid: () => void): MapCaller => transport.callerFor({ config, busy, onCallEnd: callEnded, ...(through === undefined ? {} : { once: true }),
       seamFor: (kind, target) => {
-        const seam = deps.charges.seamFor({ ownerRef, funding, kind, target, ...(tryRef === null ? {} : { tryRef }) });
+        const seam = deps.charges.seamFor({ ownerRef, funding, kind, target, tryRef });
         return calls === undefined ? seam : Object.freeze({ ...seam, recordCall: (observed: Parameters<typeof seam.recordCall>[0]) => {
           onPaid();
           return seam.recordCall(observed);

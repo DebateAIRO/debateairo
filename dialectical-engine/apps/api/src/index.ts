@@ -5246,8 +5246,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       suggestionsById: debate === null || debate === undefined ? new Map<string, string | null>() : pageSuggestionsByIdOf(debate),
       changedAfterReview: debate?.changed_after_review === true };
   };
-  /** The try of the question or dig box a page named by its own random id; undefined for none, or where no reference is signed. */
-  const tryRefOfId = (ownerRef: string, id: string | undefined): string | undefined => id === undefined || options.startStepKey === undefined ? undefined
+  /** The try of the question or dig box a page named by its own random id; null for none, or where no reference is signed. */
+  const tryRefOfId = (ownerRef: string, id: string | undefined): string | null => id === undefined || options.startStepKey === undefined ? null
     : startTryRefOfId(options.startStepKey, { ownerScope: ownerScopeOf({ kind: "server", ownerRef }), id });
   /**
    * The tries whose calls before Start are this Start's: the question's or the dig box's own id; the reading its check carries (the same one,
@@ -5261,7 +5261,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const named = tryRefOfId(asker.owner.ownerRef, extras.beforeStartId);
     const ofCheck = ask.start_check === undefined ? null : startTryRefOfCheck(key, ownerScope, ask.start_check.ref);
     return [
-      ...(named === undefined ? [] : [named]),
+      ...(named === null ? [] : [named]),
       ...(ofCheck === null ? [] : [ofCheck]),
       ...(digParentRunId === null || extras.beforeStartId !== undefined || extras.principal !== undefined ? [] : [startDigTryRefOf(key, { ownerScope, parentRunId: digParentRunId })])
     ];
@@ -5772,8 +5772,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const pool = options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
       : await options.askRoom.readPersonPool(asker.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
     if (pool.empty) return reply.send(none);
-    const answer = AskClarifyResponseSchema.parse(await options.askClarify!.read(asker.ownerRef, question, pool.funding, earlier,
-      tryRefOfId(asker.ownerRef, body.data.before_start_id)));
+    const answer = AskClarifyResponseSchema.parse(await options.askClarify!.read(asker.ownerRef, question, pool.funding,
+      { tryRef: tryRefOfId(asker.ownerRef, body.data.before_start_id) }, earlier));
     // An answer given is kept with the question at once, whether or not the page is still there to save it.
     if (answer.source === "AI") void startKeeping.finish(callerOfAsker(asker), null, { kind: "CLARIFY", readLine: question, clarify: answer });
     return reply.send(answer);
@@ -6011,7 +6011,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const pool = options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
       : await options.askRoom.readPersonPool(asker.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
     if (pool.empty) return reply.send(none);
-    const read = await options.digBrief!.read(asker.ownerRef, material, pool.funding, tryRefOfId(asker.ownerRef, asked.before_start_id));
+    const read = await options.digBrief!.read(asker.ownerRef, material, pool.funding, { tryRef: tryRefOfId(asker.ownerRef, asked.before_start_id) });
     // A brief written from the person's private copy is signed for that copy (its id, version, moment and text revision) and its page: it
     // never verifies for a public dig, nor after a review changed what the copy shows, and a brief of the page itself never for a dig on it.
     const copyOf = copyScope === null || publicationRef === null ? {} : { copy: copyScope };
@@ -7630,9 +7630,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         : options.askRoom.readPersonPool(ownerRef, now),
       textGoesPublic: (planKey) => nextTextGoesPublic(planKey),
       // Its questions are the same question's as the lists its check names, also when the page that asked sent no id.
-      clarify: async (ownerRef, line, funding, made) => options.askClarify === undefined ? { source: "NONE" } : options.askClarify.read(ownerRef, line, funding, null,
-        tryRefOfId(ownerRef, made.beforeStartId ?? undefined) ?? (options.startStepKey === undefined ? undefined
-          : startTryRefOfCheck(options.startStepKey, ownerScopeOf({ kind: "server", ownerRef }), made.checkRef) ?? undefined)),
+      clarify: async (ownerRef, line, funding, made) => options.askClarify === undefined ? { source: "NONE" } : options.askClarify.read(ownerRef, line, funding,
+        { tryRef: tryRefOfId(ownerRef, made.beforeStartId ?? undefined) ?? (options.startStepKey === undefined ? null
+          : startTryRefOfCheck(options.startStepKey, ownerScopeOf({ kind: "server", ownerRef }), made.checkRef)) }),
       clock: () => new Date(),
       report: (line) => { console.error(JSON.stringify(line)); }
     };

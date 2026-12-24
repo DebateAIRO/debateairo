@@ -30,7 +30,7 @@ describe("the pre-Start charge", () => {
     const calls: unknown[][] = [];
     const pool = { query: async (text: string, values: unknown[]) => { calls.push([text, values]); return { rows: [] }; } } as unknown as Pool;
     await recordPreStartCharge(pool, { spendId: "s", ownerRef: "o", grant: { grantId: "g", grantEventId: "e" }, kind: "FIT",
-      providerRef: "pre-start:fit:anthropic:claude-haiku-5-5", chargedOn: "2026-11-03", chargeMicros: 40, inputTokens: 700, outputTokens: 90 });
+      providerRef: "pre-start:fit:anthropic:claude-haiku-5-5", chargedOn: "2026-11-03", chargeMicros: 40, inputTokens: 700, outputTokens: 90, tryRef: null });
     expect(calls[0]).toEqual(["SELECT identity.record_pre_start_charge($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::text,$6::text,$7::date,$8::bigint,$9::bigint,$10::bigint)",
       ["s", "o", "g", "e", "FIT", "pre-start:fit:anthropic:claude-haiku-5-5", "2026-11-03", 40, 700, 90]]);
     const store = new PostgresModelSpendStore({ query: async () => { throw new Error("no query may run"); } } as unknown as Pool);
