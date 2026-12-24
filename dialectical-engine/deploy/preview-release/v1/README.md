@@ -5213,6 +5213,7 @@ The points, each to be done first:
     `v4.failed.keepsFailingUntouched`, `v4.failed.stoppedKept`, `v4.digFailed.keepsFailingUntouched`,
     `v4.digFailed.stoppedKept`, `v4.digBrief.preparedAgain`;
   - single lines: `v4.web.oneReader`, `v4.wordsKept`;
+  - the providers page, what an AI that reads web pages receives: `legal.providers.purpose.readPages` (it is in Romanian);
   - the end game, stage 2, who added a path that came from an open point: `v4.public.addedPath.openPoint`,
     `v4.public.addedPathGone.openPoint`, `v4.privateCopy.addedPath.openPoint` (all three are in Romanian);
   - what stage 2 added to the end game: `v4.endGame.changedAfterDig`, `v4.endGame.shortened`,

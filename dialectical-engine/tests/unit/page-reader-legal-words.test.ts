@@ -9,8 +9,10 @@ import { legalText, sectionBody } from "../support/legalText.js";
  * answer being examined, the text of the pages and, when the debate was asked for a particular thing, a line saying what
  * that is. Three places say it: the Privacy Policy (section 5) and the Terms (section 8), in the paragraph on OpenAI and
  * in one and the same sentence, and the providers page, beside each company that reads pages. English and Romanian are
- * pinned letter for letter. The two documents say that one sentence in the approved English in the 33 other languages
- * until it is translated; change this test with the translations.
+ * pinned letter for letter. In the 33 other languages each place says it in the approved English until it is translated
+ * (the owner, 24 December 2026: "Yes, in English for now"). The release guide's list of lines still in English names the
+ * providers page's one, point (f) of "Before the first upload with results". Change this test, and that list, with the
+ * translations.
  */
 
 const ENGLISH = "In debates that search the web it can also read the pages a search found: it then receives your question, the answer being examined, the text of those pages and, if the debate was asked for a particular thing, a line saying what that is.";
@@ -31,8 +33,14 @@ describe("the three places that say what an AI reading web pages receives", () =
     expect(paragraph).toContain(sentence);
   });
 
-  it.each(["en", "ro"] as const)("the providers page, %s", (code) => {
+  it.each(LOCALES.map(({ code }) => [code]))("the providers page, %s", (code) => {
     const messages = JSON.parse(readFileSync(resolve(process.cwd(), "apps/ui/messages", code, "legal.json"), "utf8")) as Record<string, string>;
-    expect(messages["legal.providers.purpose.readPages"]).toBe(PROVIDERS_LINE[code]);
+    expect(messages["legal.providers.purpose.readPages"]).toBe(code === "ro" ? PROVIDERS_LINE.ro : PROVIDERS_LINE.en);
+  });
+
+  it("the release guide names the providers page's line among those still in English", () => {
+    const guide = readFileSync(resolve(process.cwd(), "deploy/preview-release/v1/README.md"), "utf8");
+    const point = guide.split("\n- **(f) ")[1]?.split("\n- **(g) ")[0];
+    expect(point).toContain("`legal.providers.purpose.readPages`");
   });
 });
