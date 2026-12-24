@@ -14,10 +14,11 @@ export function isAskWaitingLimit(error: unknown): boolean {
 
 const SENTENCES = Object.freeze({
   debate: Object.freeze({ BUSY: "v4.wait.ais.debate.busy", ONE_COMPANY: "v4.wait.ais.debate.oneCompany" }),
-  dig: Object.freeze({ BUSY: "v4.wait.ais.dig.busy", ONE_COMPANY: "v4.wait.ais.dig.oneCompany" })
-} satisfies Record<"debate" | "dig", Record<WaitsForAis, string>>);
+  dig: Object.freeze({ BUSY: "v4.wait.ais.dig.busy", ONE_COMPANY: "v4.wait.ais.dig.oneCompany" }),
+  digs: Object.freeze({ BUSY: "v4.wait.ais.digs.busy", ONE_COMPANY: "v4.wait.ais.digs.oneCompany" })
+} satisfies Record<"debate" | "dig" | "digs", Record<WaitsForAis, string>>);
 
-/** Why it waits, that it starts by itself, and that the page can be closed. */
-export function aisWaitKey(waits: WaitsForAis, what: "debate" | "dig"): string {
+/** Why it waits, that it starts by itself, and that the page can be closed. `digs`: several that wait together, said once. */
+export function aisWaitKey(waits: WaitsForAis, what: "debate" | "dig" | "digs"): string {
   return SENTENCES[what][waits];
 }

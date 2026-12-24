@@ -296,6 +296,7 @@ describe("dig-f28: a dig waiting for a free spot", () => {
       expect(page.textContent).not.toContain(waitingWords);
       expect(page.textContent).not.toContain(t(catalog, "v4.undo.sendingDig"));
       expect(page.querySelector(".state.wait")!.textContent).toContain(words);
+      expect(page.textContent).toContain(t(catalog, "v4.finishedMail.tick"));
     }
     // The row that leads to it, under the question it was dug from: its own short words, and never the dot of a dig at work.
     const row = render(mapWith([]), "path:a", { digs: [{ ...dig("d1", "WAITING", ["path:a"]), waitsForAis: "BUSY" }] }).querySelector(".m4PanelRowBtn .m4MapNote")!;

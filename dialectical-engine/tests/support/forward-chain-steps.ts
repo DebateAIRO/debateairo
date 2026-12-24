@@ -191,7 +191,8 @@ const STEPS: ReadonlyArray<readonly [name: string, n1: ForwardStepN1]> = [
   ["0295_debate_deletion_request.sql", "expand"],
   ["0296_publish_requests.sql", "expand"],
   ["0297_linked_public_cards.sql", "expand"],
-  ["0298_waiting_alarms.sql", "expand"]
+  ["0298_waiting_alarms.sql", "expand"],
+  ["0300_waiting_mail.sql", "expand"]
 ];
 
 /** Every step's file name, in chain order. */

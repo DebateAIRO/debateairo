@@ -4987,6 +4987,21 @@
       "grants": [
         "EXECUTE ON FUNCTION core.provider_absent_since(text)"
       ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0300_waiting_mail.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.follow_waiting_mails()",
+        "EXECUTE ON FUNCTION identity.claim_unstarted_mails(integer)"
+      ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0300_waiting_mail.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.wish_waiting_mail(uuid,uuid,text,boolean)"
+      ]
     }
   ],
   "privilegeRevocations": [

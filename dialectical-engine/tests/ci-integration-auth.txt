@@ -480,6 +480,7 @@ tests/integration/right-now-waiting-handover-0282.test.ts
 # A debate or dig that waits for AIs, on one real database: its step and its rights, two people at once, and the line's start of it.
 # No AI is asked anything (no network, no keys).
 tests/integration/waiting-for-ais-0294.test.ts
+tests/integration/waiting-mail-0300.test.ts
 # A debate deleted while Make public waits in its check: no further call leaves with its text, and nothing is recorded, kept waiting or
 # published. Real routes, logins, checks and deletion; the AIs are stand-ins that count. About one minute alone on the Mac.
 tests/integration/deleted-debate-stops-its-checks.test.ts

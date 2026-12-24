@@ -2259,6 +2259,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "core.run_waits_for_ais(uuid)", "core.run_is_back_in_line(uuid)", "core.start_returned_run(uuid,timestamp with time zone,text,bigint)",
     // The person's Cancel there, and the question the run was started from (NOT_FOUND, GONE or an empty list to anyone else).
     "identity.hold_run_question(uuid,uuid,uuid)", "identity.read_away_questions(uuid)", "identity.take_back_waiting_run(uuid,uuid)",
+    // 0300: the person's tick for the email of their debate or dig that waits (it raises for a connection that is not that person's).
+    "identity.wish_waiting_mail(uuid,uuid,text,boolean)",
     // 0262: the private copy's reservation before Start, its join after, its release when unused, a dig's re-open and the owner's read of
     // what they keep private on a page; each answers only inside the owner's own signed-in request (0130's context).
     "held_copy.reserve_dig(uuid,uuid,uuid,uuid,text,uuid)", "held_copy.join_reserved(uuid,uuid,uuid)", "held_copy.release_reservation(uuid,uuid)",

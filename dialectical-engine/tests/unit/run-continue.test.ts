@@ -928,7 +928,10 @@ describe("the contract", () => {
     expect(RunProjectionSchema.safeParse({ ...FAILED, continuable: true, keeps_failing: true }).success).toBe(false);
   });
 
-  it("0257: `finished_mail` rides only beside `keeps_failing`", () => {
+  it("0257, 0300: `finished_mail` rides only beside `keeps_failing`, or while it waits for AIs", () => {
+    const waits = { ...FAILED, state: "WAITING", terminal_reason: null, waits_until: "2026-11-04T10:01:00.000Z" };
+    expect(RunProjectionSchema.safeParse({ ...waits, waits_for_ais: "BUSY", finished_mail: true }).success).toBe(true);
+    expect(RunProjectionSchema.safeParse({ ...waits, finished_mail: true }).success).toBe(false);
     expect(RunProjectionSchema.safeParse({ ...FAILED, keeps_failing: true, finished_mail: true }).success).toBe(true);
     expect(RunProjectionSchema.safeParse({ ...FAILED, finished_mail: true }).success).toBe(false);
     expect(RunProjectionSchema.safeParse({ ...FAILED, continuable: true, finished_mail: true }).success).toBe(false);

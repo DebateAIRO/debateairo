@@ -194,6 +194,7 @@ export class PostgresWaitingReopenRepository {
 }
 
 export type FinishedMailWished = "ON" | "OFF" | "NOT_FAILED" | "NOT_OWNED";
+export type WaitingMailWished = "ON" | "OFF" | "NOT_WAITING" | "NOT_OWNED";
 
 /** The person's tick (the request login inside the person's own request, where the database asks whose connection it is). */
 export class PostgresFinishedMailWishRepository {
@@ -201,6 +202,12 @@ export class PostgresFinishedMailWishRepository {
 
   async wish(input: Readonly<{ ownerRef: string; runId: string; mailLocale: string; on: boolean }>): Promise<FinishedMailWished> {
     return (await this.pool.query<{ value: FinishedMailWished }>("SELECT identity.wish_finished_mail($1::uuid,$2::uuid,$3::text,$4) AS value",
+      [input.ownerRef, input.runId, input.mailLocale, input.on])).rows[0]!.value;
+  }
+
+  /** Migration 0300: the same tick on a debate or dig that waits for AIs, or has started since its page looked. */
+  async wishWaiting(input: Readonly<{ ownerRef: string; runId: string; mailLocale: string; on: boolean }>): Promise<WaitingMailWished> {
+    return (await this.pool.query<{ value: WaitingMailWished }>("SELECT identity.wish_waiting_mail($1::uuid,$2::uuid,$3::text,$4) AS value",
       [input.ownerRef, input.runId, input.mailLocale, input.on])).rows[0]!.value;
   }
 
@@ -212,6 +219,8 @@ export class PostgresFinishedMailWishRepository {
 }
 
 export type FinishedMailClaim = Readonly<{ wishId: string; claimToken: string; attempts: number }>;
+/** Migration 0300: a claimed tick of a debate or dig that was closed before it started; `code`: what stands after RUN_SETUP_FAILED:. */
+export type UnstartedMailClaim = FinishedMailClaim & Readonly<{ code: string; isDig: boolean }>;
 /** What the mail sweep may know of one claimed tick: the account (active), the debate or dig, the debate its link leads to, the language. */
 export type FinishedMailWish = Readonly<{
   userId: string; ownerRef: string; runId: string; debateRunId: string; dig: boolean; mailLocale: string; emailCiphertext: unknown;
@@ -234,6 +243,18 @@ export class PostgresFinishedMailSweepRepository {
     const rows = (await this.pool.query<{ wish_id: string; claim_token: string; attempts: number }>(
       "SELECT wish_id::text, claim_token::text, attempts FROM identity.claim_ended_mails($1)", [limit])).rows;
     return Object.freeze(rows.map((row) => Object.freeze({ wishId: row.wish_id, claimToken: row.claim_token, attempts: row.attempts })));
+  }
+
+  /**
+   * Migration 0300: the ticks whose debate was closed before it started. First each tick goes along with a debate that was admitted again as
+   * another run, and one whose person took the debate back is dropped.
+   */
+  async claimUnstarted(limit: number): Promise<readonly UnstartedMailClaim[]> {
+    await this.pool.query("SELECT identity.follow_waiting_mails()");
+    const rows = (await this.pool.query<{ wish_id: string; claim_token: string; attempts: number; code: string; is_dig: boolean }>(
+      "SELECT wish_id::text, claim_token::text, attempts, code, is_dig FROM identity.claim_unstarted_mails($1)", [limit])).rows;
+    return Object.freeze(rows.map((row) => Object.freeze({ wishId: row.wish_id, claimToken: row.claim_token, attempts: row.attempts,
+      code: row.code, isDig: row.is_dig })));
   }
 
   async read(claim: FinishedMailClaim): Promise<FinishedMailWish | null> {

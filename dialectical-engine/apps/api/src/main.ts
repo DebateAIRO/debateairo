@@ -1521,7 +1521,7 @@ const staffHttp = staffAccess === undefined || staffAlerts === undefined ? undef
     openTurns: (conversationId: string, wrappedKey: string, turns: Parameters<typeof openHelpChatTurns>[3]) => openHelpChatTurns(supportKeys, conversationId, wrappedKey, turns) },
   // The Owner's spending gates, on the preview only: each gate's socket in the gate settings, and 0209's door (the key proof
   // used and the audit row written before a gate is asked to re-open) on the API's billing role, as the recovery permits' door.
-  ...(previewGate === undefined ? {} : { gates: { ports: gateStatePortsOf(previewGate), repository: new PostgresGateReopenRepository(pool) } }),
+  ...(previewGate === undefined ? {} : { gates: { ports: gateStatePortsOf(previewGate, { details: true }), repository: new PostgresGateReopenRepository(pool) } }),
   // The key touch unlocks the team tools (0245), only where the server names root's request service: the member's note and read on
   // the API's billing role, as 0242's doors, and the socket that wakes root, which reads the note from the database itself.
   ...(environment.STAFF_TOOLS_UNLOCK_SOCKET_PATH === undefined ? {} : { toolsUnlock: { repository: new PostgresToolsUnlockRepository(pool),
@@ -2698,7 +2698,8 @@ const api = buildApi({
   runReadyBy: runReadyByOf(new PostgresOwnRunReadyKindSource(pool), new RecentRunsReadyEstimator({ samples: new PostgresExpectedReadySampleSource(pool) })),
   // 0257: the person's "Email me when it has finished" tick, on this pool inside the person's own request.
   finishedMail: { read: (ownerRef: string, runId: string) => new PostgresFinishedMailWishRepository(pool).read(ownerRef, runId),
-    wish: (input: Readonly<{ ownerRef: string; runId: string; mailLocale: string; on: boolean }>) => new PostgresFinishedMailWishRepository(pool).wish(input) },
+    wish: (input: Readonly<{ ownerRef: string; runId: string; mailLocale: string; on: boolean }>) => new PostgresFinishedMailWishRepository(pool).wish(input),
+    wishWaiting: (input: Readonly<{ ownerRef: string; runId: string; mailLocale: string; on: boolean }>) => new PostgresFinishedMailWishRepository(pool).wishWaiting(input) },
   // 0293: Cancel on a debate or a dig that waits, inside the person's own request.
   waitingRunCancel: waitingRuns,
   failedRunContinue: {
@@ -2879,6 +2880,9 @@ const failedTaskSweepTimer = startFailedTaskSweeps({
   ends: { repository: new PostgresWaitingReopenRepository(pool) },
   endedMail: new FinishedMailReconciler({ repository: new PostgresFinishedMailSweepRepository(pool), users: dekStore, channel: failedTaskMail,
     appUrl: environment.PUBLIC_APP_URL }, "ENDED"),
+  // 0300: the email that a debate or dig its person was waiting for could not start.
+  unstartedMail: new FinishedMailReconciler({ repository: new PostgresFinishedMailSweepRepository(pool), users: dekStore, channel: failedTaskMail,
+    appUrl: environment.PUBLIC_APP_URL }, "NOT_STARTED"),
   ...(environment.LATE_WORK_NOTICE_TO === undefined ? {} : { support: { repository: new PostgresRunFailureMailRepository(pool), mail: failedTaskMail,
     publicAppUrl: environment.PUBLIC_APP_URL, to: environment.LATE_WORK_NOTICE_TO } }),
   retire: new PostgresRunFailureMailRepository(pool)

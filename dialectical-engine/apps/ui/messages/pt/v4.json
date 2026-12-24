@@ -285,6 +285,8 @@
   "v4.wait.ais.debate.oneCompany": "Only one company's AIs can be reached right now. Your debate starts on its own when others are back. You can close this page.",
   "v4.wait.ais.dig.busy": "The AIs are busy right now. Your dig starts on its own when they are free. You can close this page.",
   "v4.wait.ais.dig.oneCompany": "Only one company's AIs can be reached right now. Your dig starts on its own when others are back. You can close this page.",
+  "v4.wait.ais.digs.busy": "The AIs are busy right now. These digs start on their own when they are free. You can close this page.",
+  "v4.wait.ais.digs.oneCompany": "Only one company's AIs can be reached right now. These digs start on their own when others are back. You can close this page.",
   "v4.wait.longer": "Este está a demorar mais do que o normal. Continua a trabalhar, e nada se perde se sair.",
   "v4.wait.checked": "Ainda a trabalhar · verificado {time}",
   "v4.wait.tryNow": "Tentar agora",

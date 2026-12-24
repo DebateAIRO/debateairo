@@ -40,7 +40,7 @@ function takenLine(outcome: SeveralOutcome, how: CardTaken, card: string, catalo
  * sentence about a taken card already says how many, and when none started and each is held or waits for its AIs: that alone is said.
  */
 function startedLine(outcome: SeveralOutcome, catalog: MessageCatalog, locale: string): string | null {
-  if (outcome.taken.length > 0 || outcome.held.length + outcome.waits.length === outcome.total) return null;
+  if (outcome.taken.length > 0 || outcome.held.length + outcome.waits.reduce((sum, group) => sum + group.entries.length, 0) === outcome.total) return null;
   const first = outcome.started[0]?.result;
   if (outcome.started.length < outcome.total || first?.kind !== "STARTED") {
     return tPlural(catalog, "v4.cards.started", outcome.started.length, locale, { total: outcome.total });
@@ -90,8 +90,8 @@ export function V4DigsNote({ entries, folded, returnFocus, catalog, locale }: Re
         const [before = "", after = ""] = takenLine(outcome, how, CARD_MARK, catalog, locale).split(CARD_MARK);
         return <span key={entry.id} data-several-taken={how}>{before}<DigFirstQuestion target={entry.dig.target} />{after}</span>;
       })}
-      {outcome.waits.map(({ entry, why }) => (
-        <span key={entry.id} data-several-waits={why}><Cards entries={[entry]} />{t(catalog, aisWaitKey(why, "dig"))}</span>
+      {outcome.waits.map(({ entries: waiting, why }) => (
+        <span key={why} data-several-waits={why}><Cards entries={waiting} />{t(catalog, aisWaitKey(why, waiting.length > 1 ? "digs" : "dig"))}</span>
       ))}
       {outcome.refused.map((group) => (
         <span key={group.entries[0]!.id} data-several-refused="">{outcome.named ? <Cards entries={group.entries} /> : null}{group.message}</span>
@@ -110,7 +110,7 @@ export function V4DigsNote({ entries, folded, returnFocus, catalog, locale }: Re
   const said = [
     ...(started === null ? [] : [started]),
     ...outcome.taken.map(({ entry, how }) => takenLine(outcome, how, shortDigWords(entry.dig.target), catalog, locale)),
-    ...outcome.waits.map(({ entry, why }) => `${plainCards([entry])} ${t(catalog, aisWaitKey(why, "dig"))}`),
+    ...outcome.waits.map(({ entries: waiting, why }) => `${plainCards(waiting)} ${t(catalog, aisWaitKey(why, waiting.length > 1 ? "digs" : "dig"))}`),
     ...outcome.refused.map((group) => `${outcome.named ? `${plainCards(group.entries)} ` : ""}${group.message}`),
     ...(held.length === 0 ? [] : [`${t(catalog, "v4.oneCompany.ask.title")}. ${t(catalog, held.length > 1 ? "v4.oneCompany.digs.body" : "v4.oneCompany.dig.body")}${outcome.named ? ` ${plainCards(held)}` : ""}`])
   ].join(" ");

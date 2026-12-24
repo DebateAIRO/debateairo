@@ -513,16 +513,19 @@ describe("what could not start", () => {
     });
   }
 
-  it("digs that wait for their AIs are never counted as started: each is named with why it waits", async () => {
+  it("digs that wait for their AIs are never counted as started: each is named, with why they wait once", async () => {
     const waits = (n: number, why: string) => ({ ...started(n), waitsForAis: why });
     answers({ "o:0": waits(1, "BUSY"), "o:1": waits(2, "BUSY") });
     await mount();
     await press("o:0", "o:1");
     expect(notes()[0]!.querySelector("[data-several-started]")).toBeNull();
     const lines = [...notes()[0]!.querySelectorAll("[data-several-waits]")];
-    expect(lines).toHaveLength(2);
-    for (const line of lines) expect(line.textContent).toContain(V4["v4.wait.ais.dig.busy"]);
-    expect(lines[1]!.querySelector("[data-ai-generated]")!.textContent).toContain("Drivers were not asked.");
+    expect(lines).toHaveLength(1);
+    expect(lines[0]!.textContent!.split(V4["v4.wait.ais.digs.busy"]!)).toHaveLength(2);
+    expect(notes()[0]!.textContent).not.toContain(V4["v4.wait.ais.dig.busy"]);
+    const cards = lines[0]!.querySelectorAll("[data-ai-generated]");
+    expect(cards).toHaveLength(2);
+    expect(cards[1]!.textContent).toContain("Drivers were not asked.");
   });
 
   it("one started and one waits: one of two is said to have started, and the other why it waits", async () => {

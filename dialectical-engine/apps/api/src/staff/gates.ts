@@ -3,7 +3,7 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import * as contract from "@debateai/contract";
 import type { ActionBinding } from "@debateai/kernel";
 import type { PostgresGateReopenRepository } from "@debateai/db";
-import { createPreviewGateStateRpcPort, previewGateSocket, PreviewGateReopenRefusal, type PreviewGateSettings, type PreviewGateState,
+import { createPreviewGateStateRpcPort, gateClearsItsCount, previewGateSocket, PreviewGateReopenRefusal, type PreviewGateSettings, type PreviewGateState,
   type PreviewGateStatePort } from "@debateai/providers";
 import { parseCanonicalRegisterJson } from "@debateai/register";
 import type { StaffAccessApplication, StaffAuthentication } from "./access.js";
@@ -107,6 +107,19 @@ export async function readGateRows(ports: GatesStaffService["ports"]): Promise<c
   }));
 }
 
+/** Every gate's row, with the gates that switch the waiting line off (waiting-for-ais.ts `offered`): each state is asked once for both. */
+export async function readGatesPage(ports: GatesStaffService["ports"]): Promise<contract.GatesPage> {
+  const older = new Set<contract.GateName>();
+  const gates = await readGateRows(Object.fromEntries(Object.entries(ports).map(([gate, port]) => [gate, { ...port, state: async () => {
+    const state = await port.state();
+    if (!gateClearsItsCount(state)) older.add(gate as contract.GateName);
+    return state;
+  } }])));
+  // Only a gate that answered as itself: any other is a row that says it did not answer.
+  const off = gates.filter((row) => row.reachable && older.has(row.gate)).map((row) => row.gate);
+  return { gates, ...(off.length === 0 ? {} : { waiting_off: off }) };
+}
+
 /**
  * The binding for a re-open the Owner asks for, against the gate as it is now: a gate that is not halted, whose halt is not
  * the one the page showed, or that would refuse the re-open now, is refused with the gate's own code before any key is
@@ -152,7 +165,7 @@ export function registerGateRoutes(route: Route, service: () => GatesStaffServic
   route("GET", "/v1/admin/gates", async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     await owner(request);
-    const page = contract.GatesPageSchema.safeParse({ gates: await readGateRows(present().ports) });
+    const page = contract.GatesPageSchema.safeParse(await readGatesPage(present().ports));
     if (!page.success) throw new GatesHttpError(503, "STAFF_UNAVAILABLE");
     return page.data;
   });

@@ -29,6 +29,7 @@ export const MAIL_TEMPLATE_IDS = Object.freeze([
   "RUN_FAILURE_NOTICE",
   "RUN_FINISHED",
   "RUN_ENDED",
+  "RUN_NOT_STARTED",
   "COPY_CLOSED", "COPY_PART_CHANGED", "COPY_OPEN_AGAIN",
   "SIGN_IN_CODE",
   "CONFIRM_CODE"
@@ -155,7 +156,7 @@ const define = (template: MailTemplateDefinition): MailTemplateDefinition => Obj
  */
 const retry = Object.freeze({ plan: "plan", retryDate: "date", cardPageUrl: "url", bankDeclined: "flag" } as const);
 /** A sentence shown only when its flag is "true", else `otherwise` (which may be another condition, or nothing). */
-const when = (ifParam: string, then: string, otherwise: string | MailParamCondition | null = null): MailParamCondition => Object.freeze({ ifParam, test: "true", then, otherwise });
+const when = (ifParam: string, then: string | MailParamCondition, otherwise: string | MailParamCondition | null = null): MailParamCondition => Object.freeze({ ifParam, test: "true", then, otherwise });
 /**
  * 0157's statement of reasons (DSA Art 17(3)): what was done, where and for how long (the kind's own sentence, with the item's link); where the facts came
  * from; how automated means were used; the ground, one flag a rule; the link to the full statement; and the routes, office@ within six months among them.
@@ -569,6 +570,23 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
       { small: "mail.runFinished.why" }
     ],
     params: { debateUrl: "url", dig: "flag" }
+  }),
+  // 0300: the person ticked the same box while the debate or dig waited for AIs, and it was closed before it could start: one mail that says why,
+  // one flag a reason and a problem on our side when none is true. No words of the debate.
+  RUN_NOT_STARTED: define({
+    catalogue: "mail", subject: when("dig", "mail.runNotStarted.subjectDig", "mail.runNotStarted.subject"),
+    paragraphs: [
+      when("dig", "mail.runNotStarted.digDone", "mail.runNotStarted.done"),
+      when("planEnded", "mail.runNotStarted.planEnded",
+        when("choiceGone", when("dig", "mail.runNotStarted.choiceGoneDig", "mail.runNotStarted.choiceGone"),
+          when("fundingEnded", "mail.runNotStarted.fundingEnded",
+            when("underReview", "mail.runNotStarted.underReview",
+              when("notPublic", "mail.runNotStarted.notPublic",
+                when("digGone", "mail.runNotStarted.digGone", when("dig", "mail.runNotStarted.ourSideDig", "mail.runNotStarted.ourSide"))))))),
+      { button: "debateUrl", label: "mail.runFinished.read" },
+      { small: "mail.runFinished.why" }
+    ],
+    params: { debateUrl: "url", dig: "flag", planEnded: "flag", choiceGone: "flag", fundingEnded: "flag", underReview: "flag", notPublic: "flag", digGone: "flag" }
   }),
   // 0269: what a team review did to a person's private copy of a public debate. What happened to the copy, the date where there is one, and
   // links to the copy's page and to the Terms. The closed notice gives only the general reason (content the Terms don't allow, the catalogue's

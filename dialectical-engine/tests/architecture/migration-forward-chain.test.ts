@@ -6071,6 +6071,46 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     }
   });
 
+  it("chains the email of a debate that waits 0300 after 0298 as an expand step of three functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    const at = names.indexOf("0300_waiting_mail.sql");
+    expect(names[at - 1]).toBe("0298_waiting_alarms.sql");
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    const verifier = sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql"));
+    expect(JSON.parse((await bytesOf("lineage/waiting-mail-forward0300.json")).toString("utf8"))).toEqual({
+      version: "waiting-mail-forward0300-v1", baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0298_waiting_alarms.sql", manifestSha256: sha256(await bytesOf("lineage/waiting-alarms-forward0298.json")), verifierSha256: verifier },
+      migration: { name: "0300_waiting_mail.sql", sha256: sha256(await bytesOf("0300_waiting_mail.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: verifier }, amendsPostconditionsOf: []
+    });
+    expect([step.previousName, step.previousManifestSha256, step.previousVerifierSha256, step.verifierSha256])
+      .toEqual([previous.name, previous.manifestSha256, previous.verifierSha256, previous.verifierSha256]);
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect([step.replayVerifierSql, step.amendsPostconditionsOf ?? []]).toEqual([undefined, []]);
+    // New names only, and nothing is written but 0257's ticks.
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    const added = ["identity.wish_waiting_mail", "identity.follow_waiting_mails", "identity.claim_unstarted_mails"];
+    expect([...statements.matchAll(/^CREATE [A-Z ]+?([a-z]+\.[a-z_]+)/gmu)].map((match) => match[1])).toEqual(added);
+    expect(statements).not.toMatch(/\bALTER\b|\bDROP\b|\bbilling\./u);
+    expect(new Set([...statements.matchAll(/\b(?:INSERT INTO|UPDATE|DELETE FROM) ([a-z]+\.[a-z_]+)/gu)].map((match) => match[1]))).toEqual(new Set(["identity.finished_mail_wish"]));
+    for (const name of names.slice(0, at)) for (const object of added) expect((await bytesOf(name)).toString("utf8"), name).not.toContain(object);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const heading = "## The email of a debate that waits (0300)";
+    const section = readme.slice(readme.indexOf(heading));
+    for (const needle of [heading, "0298", "waiting-alarms-forward0298.json", "0300_waiting_mail.sql", "waiting-mail-forward0300.json",
+      "packages/db/src/migration-forward0300.ts", "MIGRATION_FORWARD0300_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier",
+      "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "amendsPostconditionsOf",
+      ...added, "WAITING_MAIL_0300_DRIFT", "tests/integration/waiting-mail-0300.test.ts"]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and the email of a debate that waits \(0300, below\) the one hundred and seventy-eighth[.,]/u);
+    // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
+    if (names.at(-1) === "0300_waiting_mail.sql") {
+      expect(flat).toContain("(0300, below) the one hundred and seventy-eighth. A step is added");
+      for (const needle of ["(after 0300: 0300, `waiting-mail-forward0300.json`, and", "0131 to 0300 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
+
   it("chains a private copy's material by review revision 0266 after 0265 as a drained step that keeps 0130's verifier, declares its two amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);

@@ -285,6 +285,8 @@
   "v4.wait.ais.debate.oneCompany": "Only one company's AIs can be reached right now. Your debate starts on its own when others are back. You can close this page.",
   "v4.wait.ais.dig.busy": "The AIs are busy right now. Your dig starts on its own when they are free. You can close this page.",
   "v4.wait.ais.dig.oneCompany": "Only one company's AIs can be reached right now. Your dig starts on its own when others are back. You can close this page.",
+  "v4.wait.ais.digs.busy": "The AIs are busy right now. These digs start on their own when they are free. You can close this page.",
+  "v4.wait.ais.digs.oneCompany": "Only one company's AIs can be reached right now. These digs start on their own when others are back. You can close this page.",
   "v4.wait.longer": "这次花的时间比平时长。它仍在进行中，即使您离开也不会丢失任何内容。",
   "v4.wait.checked": "仍在进行中 · 检查于 {time}",
   "v4.wait.tryNow": "立即尝试",

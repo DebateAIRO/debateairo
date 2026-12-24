@@ -176,6 +176,8 @@ describe("the map from Start (wait-d1, map-d2, journey-f1, r2-8)", () => {
     await mountMap(1600, runId);
     expect(waitWord()).toBe("Waiting");
     expect(text().split(sentence)).toHaveLength(2);
+    // The person may close the page: the one tick for an email.
+    expect(text().split(CATALOG["v4.finishedMail.tick"]!)).toHaveLength(2);
     for (const id of ["b1", "b2", "b3"]) {
       expect(flat(card(id))).toContain("Waiting");
       expect(flat(card(id))).not.toContain(CATALOG["v4.paths.looking"]);
@@ -189,6 +191,7 @@ describe("the map from Start (wait-d1, map-d2, journey-f1, r2-8)", () => {
     await advance(5_000);
     await settle();
     expect(text()).not.toContain(sentence);
+    expect(text()).not.toContain(CATALOG["v4.finishedMail.tick"]);
     expect(waitWord()).toBe(CATALOG["v4.state.LOOKING"]);
     expect(flat(card("b1"))).toContain(CATALOG["v4.paths.looking"]);
   });
