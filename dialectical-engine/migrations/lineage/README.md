@@ -5784,8 +5784,10 @@ confirms; the site keeps the request and carries it to its end by itself, with t
 are busy. Signing out stops nothing; a removed passkey, a password reset or a recovery, and an account that is closing or locked do.
 
 - `0296_publish_requests.sql`, `publish-requests-forward0296.json`, `packages/db/src/migration-forward0296.ts`
-  (`loadForward0296`, appended last to `STEPS`, `MIGRATION_FORWARD0296_` refusals): the table `identity.publish_request`, one row per debate,
-  the latest request only (ids, codes, digests and times; no question, answer or report text, and no name), and thirty functions, all
+  (`loadForward0296`, appended last to `STEPS`, `MIGRATION_FORWARD0296_` refusals): the table `identity.publish_refusal`, one row per copy of a debate the
+  publication check said no to (its digest, the reasons in codes, and when that press was made; it goes with the debate and with the account), so
+  the same copy pressed again is refused at once and no AI is asked; the table `identity.publish_request`, one row per debate,
+  the latest request only (ids, codes, digests and times; no question, answer or report text, and no name), and thirty-one functions, all
   `SECURITY DEFINER`.
   - the press and the owner's own reads (`debateai_billing_runtime`, inside the owner's request): `core.open_publish_request(uuid,uuid,uuid,uuid,text,text,integer,text,text)`,
     `identity.read_own_publish_request(uuid,uuid)`, `identity.mark_publish_request_seen(uuid,uuid)`, `identity.read_own_publish_requests(uuid,uuid[])`,
@@ -5793,7 +5795,7 @@ are busy. Signing out stops nothing; a removed passkey, a password reset or a re
   - the sweep (`debateai_rls_all_accounts`): `identity.settle_publish_requests(integer)` moves what needs no AI (the tries whose AI answers
     could not be used are counted in the row, and the API ends the request at the eighth),
     `identity.read_publish_requests_due(integer)`, `identity.take_publish_request_try(uuid,integer)`, `identity.hold_publish_request_try(uuid,uuid,integer)`,
-    `identity.keep_publish_request_checks(uuid,uuid,text,text[])`, `identity.record_publish_request_try(uuid,uuid,text,text,jsonb,integer)`,
+    `identity.keep_publish_request_checks(uuid,uuid,text,text[])`, `identity.record_publish_request_try(uuid,uuid,text,text,jsonb,jsonb,integer)`,
     `core.prepare_requested_publication(uuid,uuid,uuid)`, `core.publish_requested_debate(uuid,uuid,uuid,text,jsonb,timestamptz,text)`;
   - the team's alarm and the open pages (`debateai_rls_all_accounts`): `identity.read_publish_requests_waiting()`,
     `identity.read_publish_request_list_marks(uuid[])`, `identity.read_publish_request_debate_marks(uuid[],uuid[])`, read beside 0276's marks;
@@ -5803,13 +5805,15 @@ are busy. Signing out stops nothing; a removed passkey, a password reset or a re
     `packages/db/src/account-erasure.ts` counts and pins this one. And
     `identity.read_data_export_publish_requests(uuid,uuid)` (`debateai_data_export_worker`);
   - the helpers no login runs: `identity.publish_request_stop_reason(uuid)`, every condition of an open request in one place;
-    `serve.publish_request_review(uuid,text,integer,timestamptz)`, what the team said, kept by the review tables' owner;
+    `serve.publish_request_review(uuid,text,integer,timestamptz)`, what the team said, and
+    `serve.publish_request_approved_since(uuid,text,timestamptz)`, whether it approved the answer since a press (which lifts a kept refusal), both
+    kept by the review tables' owner;
     `identity.publish_request_stage_shown(identity.publish_request)`, `identity.publish_request_name_digest(text)`,
     `identity.publish_request_pause(integer)`, `identity.end_publish_request_internal(uuid,text,jsonb)`,
     `identity.finish_publish_request_internal(uuid,uuid)`, `identity.open_publish_request_internal(uuid,uuid,uuid,uuid,text,integer,text,text)`,
     `identity.publish_request_open_already_internal(uuid)`, `identity.publish_request_subject_internal(uuid)`,
     `identity.claim_publish_request_internal(uuid,uuid)`.
-- The table and the `identity` functions take 0115's export owner, as 0237's do; the three `core` functions and the review's read keep the
+- The tables and the `identity` functions take 0115's export owner, as 0237's do; the three `core` functions and the review's reads keep the
   migrator.
 - Beside 0237: its table and functions stay, the waits open there are finished by their own sweep, and a debate with an open wait there takes
   no request here. The release before never reads this table; a request it leaves unfinished waits for this release, one whose debate it
@@ -5817,10 +5821,10 @@ are busy. Signing out stops nothing; a removed passkey, a password reset or a re
 - The stages `PREPARING_VERSION`, `NEEDS_ANSWER` and `KEPT_PRIVATE` are named in the table's check and written by no function of this step.
 - Its behaviour on real rows: `tests/integration/publish-requests-0296.test.ts`.
 
-Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: one new table and new functions the release before never calls; no earlier
+Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: two new tables and new functions the release before never calls; no earlier
 table, trigger, function or grant changes. No billing relation or function, so its manifest names 0130's verifier
 (`verify-effective-capabilities-130.sql`) as both `previous.verifierSha256` and its own. It amends no earlier step and has no
-`replayVerifierSql`: its check is its postcondition digest (the table whole, and each function's owner, definer flag, settings, volatility,
+`replayVerifierSql`: its check is its postcondition digest (the tables whole, and each function's owner, definer flag, settings, volatility,
 body and ACL), which every later `migrate()` compares.
 
 The database step goes first: the release that keeps requests writes a table only this step creates.

@@ -2,6 +2,7 @@ import { PublicationRefusalStatementSchema, type Answer, type PublicationRefusal
 import { hashToken } from "@debateai/crypto";
 import type { PostgresPublishRequestRepository, PublishRequestListMark, PublishRequestPress, PublishRequestRead, PublishRequestResult, PublishRequestTry } from "@debateai/db";
 import { exhaustive, type TeamAlarmFact } from "@debateai/kernel";
+import type { RefusedKind } from "./publication-check/check.js";
 import { PUBLISH_WAIT_DEFAULTS } from "./publish-wait.js";
 import type { AuthenticatedSession } from "./sessions.js";
 
@@ -14,7 +15,8 @@ import type { AuthenticatedSession } from "./sessions.js";
  * - One server tries a request at a time, by a claim it keeps alive while it works. A server that goes down leaves a claim that runs out.
  * - While no AI answers, no try is the last one. What an AI already answered is kept as soon as it is known, so a later try asks only what
  *   is still open and nothing is bought twice.
- * - A refusal by a check is an answer and ends the request with its reason. Only "no AI answered" waits.
+ * - A refusal by a check is an answer and ends the request with its reason. Only "no AI answered" waits. The refused copy is kept by its
+ *   digest: pressed again unchanged, it is refused again at once and no AI is asked.
  * - An AI that answers and never usably is paid each time, so those tries are counted (in the row, whatever happens between them) and the
  *   last one ends the request, with the team told. A failure of the site's own is never told as busy AIs; the team is told of it too.
  * - The conditions that need no AI (the account's safety, the debate still there, the team's decision) are asked in the database, at every
@@ -115,7 +117,7 @@ export type RequestedPublishOutcome =
   | Readonly<{ kind: "LATER"; ours: boolean }>
   /** The end-of-debate check marked it: a person on the team must read it, once its owner asks for that. */
   | Readonly<{ kind: "NEEDS_TEAM"; reviewOrigin: number }>
-  | Readonly<{ kind: "ENDED"; reason: "REFUSED"; statement: PublicationRefusalStatement }>
+  | Readonly<{ kind: "ENDED"; reason: "REFUSED"; statement: PublicationRefusalStatement; refused: readonly RefusedKind[] }>
   | Readonly<{ kind: "ENDED"; reason: "ANSWER_CHANGED" | "PEN_NAME_CHANGED" | "REMOVED" | "NOT_ALLOWED" }>
   /** The person stopped it, or a condition ended it, while the checks ran: the database has already written which. */
   | Readonly<{ kind: "NOT_TAKEN" }>;
@@ -283,7 +285,7 @@ function recordOf(outcome: RequestedPublishOutcome, tried: Readonly<{ tries: num
       : tried.tries >= limits.ownFailuresTold ? Object.freeze({ stage: "WAITING_FOR_AIS" as const }) : null;
     case "NEEDS_TEAM": return Object.freeze({ stage: "NEEDS_TEAM" as const, reviewOrigin: outcome.reviewOrigin });
     case "ENDED": return outcome.reason === "REFUSED"
-      ? Object.freeze({ stage: "ENDED" as const, reason: outcome.reason, statement: outcome.statement })
+      ? Object.freeze({ stage: "ENDED" as const, reason: outcome.reason, statement: outcome.statement, refused: outcome.refused })
       : Object.freeze({ stage: "ENDED" as const, reason: outcome.reason });
     case "PUBLISHED": case "NOT_TAKEN": return null;
     default: return exhaustive(outcome);

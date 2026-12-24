@@ -169,6 +169,8 @@ describe("S2 identity schema on real PostgreSQL", () => {
       // 0150: a public debate under review: its log, its corrections, the digs detached when it was hidden, what each reviewer read.
       "public_review_correction", "public_review_detached", "public_review_event", "public_review_purged", "public_review_read", "public_update_ref",
       "publication_event_binding",
+      // 0296 the copies the publication check said no to: a digest and the reasons' codes, one row per copy; they leave with the account.
+      "publish_refusal",
       // 0296 Make public as a request the site keeps: one row per debate, its latest request; it leaves with the account.
       "publish_request",
       // 0237 publishing waits for its checks: one row per debate, its latest wait; it leaves with the account.

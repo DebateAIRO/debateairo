@@ -5,8 +5,8 @@ import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-cha
 
 /**
  * 0296, Make public is a request the site keeps and finishes by itself (expand; migrations/lineage/README.md "Make public is a request (0296)"):
- * one table (a debate's latest request: what the person agreed to, the account's security numbers then, how far it is, the paid check's
- * answer and how it ended; ids, codes, digests and times only) and thirty functions: the press, the owner's read, the list's read,
+ * two tables (a debate's latest request: what the person agreed to, the account's security numbers then, how far it is, the paid check's
+ * answer and how it ended; ids, codes, digests and times only; and the copies the check said no to, by digest) and thirty-one functions: the press, the owner's read, the list's read,
  * "seen" and "Stop" on the API's billing role; the sweep's, the alarm's count and the two live marks on the cross-account marker; the
  * erasure's forget, in a schema of its own (erasure_publish_request), which the release before never counts; the export's read; and those only the others call. No CHECK, function, table or grant of an earlier step changes, so it
  * amends none. It keeps 0130's verifier and has no replayVerifierSql: its check is its postcondition, compared on every later migrate().
@@ -28,7 +28,7 @@ const FUNCTIONS: readonly string[] = [
   "identity.take_publish_request_try(uuid,integer)",
   "identity.hold_publish_request_try(uuid,uuid,integer)",
   "identity.keep_publish_request_checks(uuid,uuid,text,text[])",
-  "identity.record_publish_request_try(uuid,uuid,text,text,jsonb,integer)",
+  "identity.record_publish_request_try(uuid,uuid,text,text,jsonb,jsonb,integer)",
   "core.prepare_requested_publication(uuid,uuid,uuid)",
   "core.publish_requested_debate(uuid,uuid,uuid,text,jsonb,timestamptz,text)",
   "identity.read_publish_requests_waiting()",
@@ -38,6 +38,7 @@ const FUNCTIONS: readonly string[] = [
   "identity.forget_publish_request_internal(uuid)",
   "identity.read_data_export_publish_requests(uuid,uuid)",
   "serve.publish_request_review(uuid,text,integer,timestamptz)",
+  "serve.publish_request_approved_since(uuid,text,timestamptz)",
   "identity.publish_request_name_digest(text)",
   "identity.publish_request_stop_reason(uuid)",
   "identity.publish_request_stage_shown(identity.publish_request)",
@@ -49,8 +50,8 @@ const FUNCTIONS: readonly string[] = [
   "identity.claim_publish_request_internal(uuid,uuid)",
   "identity.publish_request_pause(integer)"
 ];
-/** The table the step creates, digested whole (owner, ACL, columns, constraints, indexes, triggers, rules). */
-const TABLES: readonly string[] = ["identity.publish_request"];
+/** The tables the step creates, each digested whole (owner, ACL, columns, constraints, indexes, triggers, rules). */
+const TABLES: readonly string[] = ["identity.publish_request", "identity.publish_refusal"];
 const AMENDS: readonly never[] = [];
 const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0296_${detail}`); };
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");

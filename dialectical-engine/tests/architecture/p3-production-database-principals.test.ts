@@ -2681,7 +2681,7 @@ describe("P3-01 production database-principal manifest", () => {
     "EXECUTE ON FUNCTION identity.take_publish_request_try(uuid,integer)",
     "EXECUTE ON FUNCTION identity.hold_publish_request_try(uuid,uuid,integer)",
     "EXECUTE ON FUNCTION identity.keep_publish_request_checks(uuid,uuid,text,text[])",
-    "EXECUTE ON FUNCTION identity.record_publish_request_try(uuid,uuid,text,text,jsonb,integer)",
+    "EXECUTE ON FUNCTION identity.record_publish_request_try(uuid,uuid,text,text,jsonb,jsonb,integer)",
     "EXECUTE ON FUNCTION core.prepare_requested_publication(uuid,uuid,uuid)",
     "EXECUTE ON FUNCTION core.publish_requested_debate(uuid,uuid,uuid,text,jsonb,timestamptz,text)",
     "EXECUTE ON FUNCTION identity.read_publish_requests_waiting()",

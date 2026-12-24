@@ -12,6 +12,12 @@
 -- a row, those whose answers could not be used, and when the next may start; who is trying it now; the paid check's answer, so it is never bought twice; and how it ended. Ids,
 -- codes, digests and times: no question, answer or report text, and no name.
 --
+-- And one row per copy the publication check said no to (identity.publish_refusal): the debate and its owner, the copy's digest, the
+-- check's reasons in codes, and when the press it answered was made. AIs do not always answer the same, so a copy that was refused is not asked
+-- about again when it is pressed again unchanged: the same refusal is told at once. A copy that changed has another digest and is checked; a
+-- team member's approval of the answer after that press lifts the refusal, and the copy is checked afresh; a try no AI answered usably is no
+-- refusal and leaves no row. A row goes with its debate and with the account, and with nothing else.
+--
 -- identity.publish_wait (0237) stays as it is: the waits already open there are finished by their own sweep, and the release before,
 -- which reads and writes only that table, goes on as it did. A debate with an open wait there takes no request here. That release knows no
 -- request, so a person may press there while one is open here: that press is the newer one, and this request gives way to it.
@@ -51,11 +57,11 @@
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: expand
---   expand          additive only: one new table, one new schema with one function, and new functions, which the release before never reads, writes or calls; no earlier
+--   expand          additive only: two new tables, one new schema with one function, and new functions, which the release before never reads, writes or calls; no earlier
 --                   table, function, trigger or grant changes.
 -- n1: keeps-verifier
 --   keeps-verifier  no billing relation or billing function, so lineage/verify-effective-capabilities-130.sql stays in force.
---   row security    outside 0130's scope rule: no request role can SELECT this table.
+--   row security    outside 0130's scope rule: no request role can SELECT these tables.
 --
 -- Replay-safe in the repository's form: CREATE SCHEMA / TABLE / INDEX IF NOT EXISTS, CREATE OR REPLACE FUNCTION of names no earlier
 -- migration defines, and core.install_truncate_guard (idempotent, 0056).
@@ -121,6 +127,23 @@ CREATE INDEX IF NOT EXISTS publish_request_open ON identity.publish_request (run
 CREATE INDEX IF NOT EXISTS publish_request_owner ON identity.publish_request (owner_ref);
 SELECT core.install_truncate_guard('identity.publish_request');
 
+CREATE TABLE IF NOT EXISTS identity.publish_refusal (
+  run_id uuid NOT NULL,
+  -- The copy the check said no to, by the digest a press is bound to (public_copy_digest above); no text of it.
+  copy_digest text NOT NULL CONSTRAINT publish_refusal_copy_digest_check CHECK (copy_digest ~ '^[0-9a-f]{64}$'),
+  owner_ref uuid NOT NULL REFERENCES identity."user"(owner_ref) ON DELETE CASCADE,
+  -- The check's statement of reasons (codes and part names only), told again as it was.
+  statement jsonb NOT NULL CONSTRAINT publish_refusal_statement_check CHECK (jsonb_typeof(statement) = 'object' AND octet_length(statement::text) <= 1024),
+  -- Every kind of text the check did not clearly allow, and what for ([{kind, refusedFor}], codes only): the statement hides a doubt beside a
+  -- refusal, and what is prepared after a refusal needs both.
+  refused jsonb NOT NULL CONSTRAINT publish_refusal_refused_check CHECK (jsonb_typeof(refused) = 'array' AND octet_length(refused::text) <= 1024),
+  -- When the press it answered was made: a team member's approval from then on lifts it.
+  asked_at timestamptz NOT NULL,
+  CONSTRAINT publish_refusal_key PRIMARY KEY (run_id, copy_digest)
+);
+CREATE INDEX IF NOT EXISTS publish_refusal_owner ON identity.publish_refusal (owner_ref);
+SELECT core.install_truncate_guard('identity.publish_refusal');
+
 -- 2. What the other functions ask ----------------------------------------------------------------------------------------
 -- A pen name's digest, as the row keeps it.
 CREATE OR REPLACE FUNCTION identity.publish_request_name_digest(p_pseudonym text) RETURNS text
@@ -172,6 +195,14 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
     LEFT JOIN serve.publication_review_decision AS decision ON decision.review_ref = asked.review_ref
     WHERE asked.run_id = p_run_id AND asked.answer_id::text = p_answer_id AND asked.synthesis_origin_version = p_origin
     HAVING pg_catalog.count(*) > 0), 'NOT_ASKED')
+$$;
+
+-- Whether a team member approved this answer from p_since on: what lifts a refusal kept from before. No text of a review is read.
+CREATE OR REPLACE FUNCTION serve.publish_request_approved_since(p_run_id uuid, p_answer_id text, p_since timestamptz) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+  SELECT EXISTS (SELECT 1 FROM serve.publication_review_request AS asked
+    JOIN serve.publication_review_decision AS decision ON decision.review_ref = asked.review_ref
+    WHERE asked.run_id = p_run_id AND asked.answer_id::text = p_answer_id AND decision.outcome = 'APPROVE' AND decision.decided_at >= p_since)
 $$;
 
 -- How far the request is as a page shows it: a request the team was asked about reads so from the moment of the asking.
@@ -397,7 +428,8 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
   SELECT least(pg_catalog.make_interval(mins => (2 ^ least(greatest(p_tries, 1) - 1, 4))::integer), interval '15 minutes')
 $$;
 
--- One server takes a due request for p_seconds (30..600), before it calls any AI. {outcome: TAKEN, claim_id, and what the try needs},
+-- One server takes a due request for p_seconds (30..600), before it calls any AI. {outcome: TAKEN, claim_id, and what the try needs; in it
+-- refused_before, {statement, refused} as the check said no to this very copy before and nothing lifted that since, else null},
 -- or {outcome: NOT_DUE | NOT_OPEN | ENDED}, ENDED when a condition no longer holds. The next try is set here already, so a try whose
 -- server went down is made again after its pause, never in a tight circle.
 CREATE OR REPLACE FUNCTION identity.take_publish_request_try(p_run_id uuid, p_seconds integer) RETURNS jsonb
@@ -429,7 +461,11 @@ BEGIN
   RETURN pg_catalog.jsonb_build_object('outcome', 'TAKEN', 'claim_id', v_claim, 'run_id', p_run_id, 'owner_ref', v_request.owner_ref, 'user_id', v_user,
     'tries', v_request.tries + 1, 'useless_answers', v_request.useless_answers,
     'answer_id', v_request.answer_id, 'answer_version', v_request.answer_version, 'public_copy_digest', v_request.public_copy_digest,
-    'passed_copy_digest', v_request.passed_copy_digest, 'passed_calls', pg_catalog.to_jsonb(v_request.passed_calls));
+    'passed_copy_digest', v_request.passed_copy_digest, 'passed_calls', pg_catalog.to_jsonb(v_request.passed_calls),
+    'refused_before', (SELECT pg_catalog.jsonb_build_object('statement', refusal.statement, 'refused', refusal.refused)
+      FROM identity.publish_refusal AS refusal
+      WHERE refusal.run_id = p_run_id AND refusal.copy_digest = v_request.public_copy_digest
+        AND NOT serve.publish_request_approved_since(p_run_id, v_request.answer_id, refusal.asked_at)));
 END
 $$;
 
@@ -466,22 +502,29 @@ $$;
 --   WAITING_FOR_SITE  the site itself failed, again: the next try after its pause;
 --   CHECKING          an AI answered and nothing usable came of it: counted, and the next try after its pause;
 --   NEEDS_TEAM        marked, with the answer version the team is asked about (p_review_origin); the tries start afresh;
---   ENDED             with its reason, and for REFUSED the check's statement.
+--   ENDED             with its reason, and for REFUSED the check's statement and every part it refused (p_refused), both kept by the copy's digest.
 -- RECORDED, or NOT_TAKEN when the request is no longer this try's (the person stopped it, or it ended, meanwhile).
 CREATE OR REPLACE FUNCTION identity.record_publish_request_try(p_run_id uuid, p_claim_id uuid, p_stage text, p_reason text, p_statement jsonb,
-  p_review_origin integer) RETURNS text
+  p_refused jsonb, p_review_origin integer) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
   v_now timestamptz := clock_timestamp();
 BEGIN
   IF p_run_id IS NULL OR p_claim_id IS NULL OR p_stage IS NULL OR p_stage NOT IN ('WAITING_FOR_AIS','WAITING_FOR_SITE','CHECKING','NEEDS_TEAM','ENDED')
     OR (p_stage = 'ENDED') <> (p_reason IS NOT NULL) OR (p_reason IS NOT DISTINCT FROM 'REFUSED') <> (p_statement IS NOT NULL)
-    OR (p_stage = 'NEEDS_TEAM') <> (p_review_origin IS NOT NULL) THEN
+    OR (p_statement IS NULL) <> (p_refused IS NULL) OR (p_stage = 'NEEDS_TEAM') <> (p_review_origin IS NOT NULL) THEN
     RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='PUBLISH_REQUEST_INVALID';
   END IF;
   PERFORM 1 FROM identity.publish_request AS request WHERE request.run_id = p_run_id AND request.claim_id = p_claim_id AND request.ended_at IS NULL FOR UPDATE;
   IF NOT FOUND THEN RETURN 'NOT_TAKEN'; END IF;
   IF p_stage = 'ENDED' THEN
+    IF p_reason = 'REFUSED' THEN
+      INSERT INTO identity.publish_refusal (run_id, copy_digest, owner_ref, statement, refused, asked_at)
+      SELECT request.run_id, request.public_copy_digest, request.owner_ref, p_statement, p_refused, request.asked_at
+      FROM identity.publish_request AS request WHERE request.run_id = p_run_id
+      ON CONFLICT ON CONSTRAINT publish_refusal_key DO UPDATE SET owner_ref = EXCLUDED.owner_ref, statement = EXCLUDED.statement,
+        refused = EXCLUDED.refused, asked_at = EXCLUDED.asked_at;
+    END IF;
     PERFORM identity.end_publish_request_internal(p_run_id, p_reason, p_statement);
   ELSIF p_stage = 'NEEDS_TEAM' THEN
     UPDATE identity.publish_request SET stage = 'NEEDS_TEAM', stage_since = v_now, review_origin_version = p_review_origin, tries = 0, waiting_since = NULL,
@@ -527,8 +570,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog SET timezone='UT
 $$;
 
 -- 5. The erasure, and the person's export ------------------------------------------------------------------------------------
--- An erased debate's request, in the erasure's own transaction (packages/db erasure-page-memory.ts calls it beside 0237's
--- identity.forget_erased_debate_publish_wait). Refuses 55000 PUBLIC_DEBATE_NOT_ERASED without the tombstone, deleting nothing. How many rows went.
+-- An erased debate's request and the refusals kept for it, in the erasure's own transaction (packages/db erasure-page-memory.ts calls it beside 0237's
+-- identity.forget_erased_debate_publish_wait). Refuses 55000 PUBLIC_DEBATE_NOT_ERASED without the tombstone, deleting nothing. How many requests went.
 CREATE OR REPLACE FUNCTION identity.forget_publish_request_internal(p_run_id uuid) RETURNS integer
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
@@ -537,6 +580,7 @@ BEGIN
   IF p_run_id IS NULL OR NOT EXISTS (SELECT 1 FROM serve.private_run_erasure_tombstone AS tombstone WHERE tombstone.run_id = p_run_id) THEN
     RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PUBLIC_DEBATE_NOT_ERASED';
   END IF;
+  DELETE FROM identity.publish_refusal AS refusal WHERE refusal.run_id = p_run_id;
   DELETE FROM identity.publish_request AS request WHERE request.run_id = p_run_id;
   GET DIAGNOSTICS v_rows = ROW_COUNT;
   RETURN v_rows;
@@ -730,10 +774,10 @@ END
 $$;
 
 -- 7. Owners, then the grants -------------------------------------------------------------------------------------------------
--- The table and the identity functions take 0115's export owner, as 0237's do; the three core functions and the review's one keep the
+-- The tables and the identity functions take 0115's export owner, as 0237's do; the three core functions and the review's two keep the
 -- migrator, who owns the tables they read and write. The step refuses to apply where the export owner could not read or call what its
 -- functions read and call.
--- n1: reviewed gives only the new table and the new identity functions 0115's export owner, lets the migrator and that owner call the helpers they need, and checks what that owner may read and call; touches no earlier object
+-- n1: reviewed gives only the two new tables and the new identity functions 0115's export owner, lets the migrator and that owner call the helpers they need, and checks what that owner may read and call; touches no earlier object
 DO $publish_request_owner$
 DECLARE
   v_owner name;
@@ -742,6 +786,7 @@ BEGIN
   SELECT pg_catalog.pg_get_userbyid(p.proowner) INTO STRICT v_owner FROM pg_catalog.pg_proc AS p
     WHERE p.oid = 'identity.read_data_export_snapshot(uuid,uuid)'::regprocedure;
   EXECUTE pg_catalog.format('ALTER TABLE identity.publish_request OWNER TO %I', v_owner);
+  EXECUTE pg_catalog.format('ALTER TABLE identity.publish_refusal OWNER TO %I', v_owner);
   FOREACH v_name IN ARRAY ARRAY[
     'identity.publish_request_name_digest(text)', 'identity.publish_request_stop_reason(uuid)',
     'identity.publish_request_stage_shown(identity.publish_request)', 'identity.end_publish_request_internal(uuid,text,jsonb)',
@@ -751,7 +796,7 @@ BEGIN
     'identity.read_own_publish_request(uuid,uuid)', 'identity.mark_publish_request_seen(uuid,uuid)', 'identity.read_own_publish_requests(uuid,uuid[])',
     'identity.cancel_publish_request(uuid,uuid)', 'identity.settle_publish_requests(integer)', 'identity.read_publish_requests_due(integer)',
     'identity.take_publish_request_try(uuid,integer)', 'identity.hold_publish_request_try(uuid,uuid,integer)',
-    'identity.keep_publish_request_checks(uuid,uuid,text,text[])', 'identity.record_publish_request_try(uuid,uuid,text,text,jsonb,integer)',
+    'identity.keep_publish_request_checks(uuid,uuid,text,text[])', 'identity.record_publish_request_try(uuid,uuid,text,text,jsonb,jsonb,integer)',
     'identity.read_publish_requests_waiting()', 'identity.read_publish_request_list_marks(uuid[])', 'identity.read_publish_request_debate_marks(uuid[],uuid[])',
     'identity.forget_publish_request_internal(uuid)', 'identity.read_data_export_publish_requests(uuid,uuid)'
   ] LOOP
@@ -761,7 +806,8 @@ BEGIN
     || 'identity.publish_request_open_already_internal(uuid), identity.publish_request_subject_internal(uuid), '
     || 'identity.claim_publish_request_internal(uuid,uuid), identity.finish_publish_request_internal(uuid,uuid), '
     || 'identity.end_publish_request_internal(uuid,text,jsonb), identity.forget_publish_request_internal(uuid) TO %I', current_user);
-  EXECUTE pg_catalog.format('GRANT EXECUTE ON FUNCTION serve.publish_request_review(uuid,text,integer,timestamptz) TO %I', v_owner);
+  EXECUTE pg_catalog.format('GRANT EXECUTE ON FUNCTION serve.publish_request_review(uuid,text,integer,timestamptz), '
+    || 'serve.publish_request_approved_since(uuid,text,timestamptz) TO %I', v_owner);
   FOREACH v_name IN ARRAY ARRAY['identity."user"', 'identity.consumer_passkey_credential', 'identity.account_erasure_request', 'identity.account_security_hold',
     'identity.consumer_recovery_gate', 'identity.mfa_factor', 'identity.backup_email_control', 'core.run', 'core.run_ownership_event', 'serve.private_run_erasure_tombstone'] LOOP
     IF NOT pg_catalog.has_table_privilege(v_owner, v_name, 'SELECT') THEN
@@ -780,8 +826,8 @@ BEGIN
 END
 $publish_request_owner$;
 
--- No role reads or writes the table directly: every access goes through the functions above.
-REVOKE ALL ON identity.publish_request
+-- No role reads or writes the tables directly: every access goes through the functions above.
+REVOKE ALL ON identity.publish_request, identity.publish_refusal
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts,debateai_staff_security_owner;
 REVOKE ALL ON FUNCTION identity.publish_request_name_digest(text), identity.publish_request_stop_reason(uuid),
   identity.publish_request_stage_shown(identity.publish_request), identity.end_publish_request_internal(uuid,text,jsonb),
@@ -790,10 +836,10 @@ REVOKE ALL ON FUNCTION identity.publish_request_name_digest(text), identity.publ
   identity.publish_request_pause(integer), identity.read_own_publish_request(uuid,uuid), identity.mark_publish_request_seen(uuid,uuid),
   identity.read_own_publish_requests(uuid,uuid[]), identity.cancel_publish_request(uuid,uuid), identity.settle_publish_requests(integer),
   identity.read_publish_requests_due(integer), identity.take_publish_request_try(uuid,integer), identity.hold_publish_request_try(uuid,uuid,integer),
-  identity.keep_publish_request_checks(uuid,uuid,text,text[]), identity.record_publish_request_try(uuid,uuid,text,text,jsonb,integer),
+  identity.keep_publish_request_checks(uuid,uuid,text,text[]), identity.record_publish_request_try(uuid,uuid,text,text,jsonb,jsonb,integer),
   identity.read_publish_requests_waiting(), identity.read_publish_request_list_marks(uuid[]), identity.read_publish_request_debate_marks(uuid[],uuid[]),
   identity.forget_publish_request_internal(uuid), erasure_publish_request.forget_erased_debate(uuid), identity.read_data_export_publish_requests(uuid,uuid),
-  serve.publish_request_review(uuid,text,integer,timestamptz),
+  serve.publish_request_review(uuid,text,integer,timestamptz), serve.publish_request_approved_since(uuid,text,timestamptz),
   core.open_publish_request(uuid,uuid,uuid,uuid,text,text,integer,text,text), core.prepare_requested_publication(uuid,uuid,uuid),
   core.publish_requested_debate(uuid,uuid,uuid,text,jsonb,timestamptz,text)
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts,debateai_staff_security_owner;
@@ -809,7 +855,7 @@ GRANT EXECUTE ON FUNCTION identity.read_publish_requests_due(integer) TO debatea
 GRANT EXECUTE ON FUNCTION identity.take_publish_request_try(uuid,integer) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION identity.hold_publish_request_try(uuid,uuid,integer) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION identity.keep_publish_request_checks(uuid,uuid,text,text[]) TO debateai_rls_all_accounts;
-GRANT EXECUTE ON FUNCTION identity.record_publish_request_try(uuid,uuid,text,text,jsonb,integer) TO debateai_rls_all_accounts;
+GRANT EXECUTE ON FUNCTION identity.record_publish_request_try(uuid,uuid,text,text,jsonb,jsonb,integer) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION core.prepare_requested_publication(uuid,uuid,uuid) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION core.publish_requested_debate(uuid,uuid,uuid,text,jsonb,timestamptz,text) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION identity.read_publish_requests_waiting() TO debateai_rls_all_accounts;
@@ -823,20 +869,24 @@ GRANT EXECUTE ON FUNCTION identity.read_data_export_publish_requests(uuid,uuid) 
 DO $publish_request_contract$
 DECLARE
   v_owner oid;
-  v_table regclass := pg_catalog.to_regclass('identity.publish_request');
+  v_table regclass;
+  v_name text;
   v_function record;
   v_role text;
 BEGIN
   SELECT p.proowner INTO v_owner FROM pg_catalog.pg_proc AS p
   WHERE p.oid = 'identity.read_data_export_snapshot(uuid,uuid)'::regprocedure;
-  IF v_table IS NULL
-    OR (SELECT c.relowner FROM pg_catalog.pg_class AS c WHERE c.oid = v_table) IS DISTINCT FROM v_owner
-    OR (SELECT c.relrowsecurity FROM pg_catalog.pg_class AS c WHERE c.oid = v_table)
-    OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger AS t WHERE t.tgrelid = v_table AND t.tgname = 'reject_truncate' AND NOT t.tgisinternal)
-    OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint AS k WHERE k.conrelid = v_table AND k.contype = 'f'
-      AND k.confrelid = 'identity."user"'::regclass AND k.confdeltype = 'c') THEN
-    RAISE EXCEPTION 'PUBLISH_REQUEST_CONTRACT table';
-  END IF;
+  FOREACH v_name IN ARRAY ARRAY['identity.publish_request', 'identity.publish_refusal'] LOOP
+    v_table := pg_catalog.to_regclass(v_name);
+    IF v_table IS NULL
+      OR (SELECT c.relowner FROM pg_catalog.pg_class AS c WHERE c.oid = v_table) IS DISTINCT FROM v_owner
+      OR (SELECT c.relrowsecurity FROM pg_catalog.pg_class AS c WHERE c.oid = v_table)
+      OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger AS t WHERE t.tgrelid = v_table AND t.tgname = 'reject_truncate' AND NOT t.tgisinternal)
+      OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint AS k WHERE k.conrelid = v_table AND k.contype = 'f'
+        AND k.confrelid = 'identity."user"'::regclass AND k.confdeltype = 'c') THEN
+      RAISE EXCEPTION 'PUBLISH_REQUEST_CONTRACT table %', v_name;
+    END IF;
+  END LOOP;
   -- The erasure's schema is the executor's, holds this one function, and only the erasure login finds it.
   IF (SELECT n.nspowner FROM pg_catalog.pg_namespace AS n WHERE n.nspname = 'erasure_publish_request')
       IS DISTINCT FROM (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = current_user)
@@ -848,7 +898,8 @@ BEGIN
     IF pg_catalog.has_schema_privilege(v_role, 'erasure_publish_request', 'USAGE') IS DISTINCT FROM (v_role = 'debateai_erasure_runtime') THEN
       RAISE EXCEPTION 'PUBLISH_REQUEST_CONTRACT erasure schema %', v_role;
     END IF;
-    IF pg_catalog.has_table_privilege(v_role, v_table, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') THEN
+    IF pg_catalog.has_table_privilege(v_role, 'identity.publish_request', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+      OR pg_catalog.has_table_privilege(v_role, 'identity.publish_refusal', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') THEN
       RAISE EXCEPTION 'PUBLISH_REQUEST_CONTRACT table privilege %', v_role;
     END IF;
   END LOOP;
@@ -864,7 +915,7 @@ BEGIN
     ('identity.take_publish_request_try(uuid,integer)', 'debateai_rls_all_accounts'),
     ('identity.hold_publish_request_try(uuid,uuid,integer)', 'debateai_rls_all_accounts'),
     ('identity.keep_publish_request_checks(uuid,uuid,text,text[])', 'debateai_rls_all_accounts'),
-    ('identity.record_publish_request_try(uuid,uuid,text,text,jsonb,integer)', 'debateai_rls_all_accounts'),
+    ('identity.record_publish_request_try(uuid,uuid,text,text,jsonb,jsonb,integer)', 'debateai_rls_all_accounts'),
     ('core.prepare_requested_publication(uuid,uuid,uuid)', 'debateai_rls_all_accounts'),
     ('core.publish_requested_debate(uuid,uuid,uuid,text,jsonb,timestamptz,text)', 'debateai_rls_all_accounts'),
     ('identity.read_publish_requests_waiting()', 'debateai_rls_all_accounts'),
@@ -874,6 +925,7 @@ BEGIN
     ('identity.forget_publish_request_internal(uuid)', ''),
     ('identity.read_data_export_publish_requests(uuid,uuid)', 'debateai_data_export_worker'),
     ('serve.publish_request_review(uuid,text,integer,timestamptz)', ''),
+    ('serve.publish_request_approved_since(uuid,text,timestamptz)', ''),
     ('identity.publish_request_name_digest(text)', ''),
     ('identity.publish_request_stop_reason(uuid)', ''),
     ('identity.publish_request_stage_shown(identity.publish_request)', ''),

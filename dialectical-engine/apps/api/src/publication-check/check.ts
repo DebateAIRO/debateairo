@@ -63,8 +63,11 @@ export function passedCopyKeyOf(publicCopyDigest: string): string {
   return createHash("sha256").update(JSON.stringify([PUBLICATION_CHECK_POLICY_VERSION, publicCopyDigest]), "utf8").digest("hex");
 }
 export type PublicationRefusalGround = PublicationRefusalStatement["ground"];
+/** One kind of text the check did not clearly allow, and what for; UNSURE also when no AI answered on it. Codes only. */
+export type RefusedKind = Readonly<{ kind: PublicationPartKind; refusedFor: readonly ("PERSONAL" | "CONTENT" | "UNSURE")[] }>;
 export type PublicationCheckResult = { outcome: "ALLOW" }
-  | { outcome: "BLOCK" | "UNSURE"; statement: PublicationRefusalStatement }
+  /** `refused`: every kind of text not clearly allowed. The statement names only the kinds behind the outcome, and hides a doubt beside a refusal. */
+  | { outcome: "BLOCK" | "UNSURE"; statement: PublicationRefusalStatement; refused?: readonly RefusedKind[] }
   /** `not_asked`: no judge was called at all (the sweeps' waits and turns, public-tree.ts); the cause then says nothing of this text.
    *  `out_of_time`: the check's time ran out on one of its calls, and `cause` names another call's earlier failure. */
   | { outcome: "UNAVAILABLE"; cause: JudgeFailureCause; not_asked?: true; out_of_time?: true;
@@ -367,12 +370,26 @@ export async function judgeParts(options: JudgeOptions, parts: readonly CheckedT
   const partsOf = (names: ReadonlySet<string>) => PUBLICATION_PART_KINDS.filter(kind => names.has(kind.toLowerCase()));
   const personalParts = partsOf(personalNames), contentParts = partsOf(contentNames);
   const partKinds = PUBLICATION_PART_KINDS.filter(kind => personalParts.includes(kind) || contentParts.includes(kind));
+  const refusedFor = new Map<PublicationPartKind, Set<RefusedKind["refusedFor"][number]>>();
+  results.forEach((result, index) => {
+    if (result?.ok && result.answer.verdict === "ALLOW") return;
+    const named = result?.ok ? result.answer.parts : [];
+    for (const name of named.length > 0 ? named : calls[index]!.fields.map(field => field.name)) {
+      const kind = PUBLICATION_PART_KINDS.find(one => one.toLowerCase() === name);
+      if (kind === undefined) continue;
+      const whys = refusedFor.get(kind) ?? new Set();
+      refusedFor.set(kind, whys);
+      if (!result?.ok || result.answer.rules.length === 0) whys.add("UNSURE");
+      else for (const rule of result.answer.rules) whys.add(rule === PERSONAL_DETAILS_RULE ? "PERSONAL" : "CONTENT");
+    }
+  });
   const ground: PublicationRefusalGround = contentParts.length === 0 ? "PERSONAL_DATA"
     : combined.outcome === "BLOCK" && combined.possibly_illegal ? "TERMS_AND_POSSIBLY_ILLEGAL" : "TERMS";
   return {
     result: { outcome: combined.outcome, statement: { outcome: combined.outcome, parts: partKinds, ground,
       ...(personalParts.length > 0 ? { personal_details: { parts: personalParts } } : {}),
-      automated: true, visibility: "PRIVATE" } },
+      automated: true, visibility: "PRIVATE" },
+      refused: PUBLICATION_PART_KINDS.flatMap(kind => refusedFor.has(kind) ? [{ kind, refusedFor: [...refusedFor.get(kind)!] }] : []) },
     rules: [...rules].sort((x, y) => x - y), partKinds, ground, judgeCallCount, usage,
     judges: judgesOf(results.flatMap((result, index) => result?.ok && result.answer.verdict !== "ALLOW" ? [index] : []))
   };

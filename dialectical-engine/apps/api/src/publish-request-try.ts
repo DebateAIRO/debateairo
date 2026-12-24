@@ -1,6 +1,7 @@
-import type { Answer } from "@debateai/contract";
+import { z } from "zod";
+import { PublicationPartKindSchema, PublicationRefusalStatementSchema, type Answer } from "@debateai/contract";
 import type { PostgresPublishRequestRepository, PublishRequestTry } from "@debateai/db";
-import { PublicationJudgeFailure, type PublicationContentCheck, type PublicationJudgePort } from "./publication-check/check.js";
+import { PublicationJudgeFailure, type PublicationContentCheck, type PublicationJudgePort, type RefusedKind } from "./publication-check/check.js";
 import { ownCheckCalls } from "./publication-check/own-calls.js";
 import type { FreeEndCheck, PostgresPublicationApplication } from "./publications.js";
 import type { PublishTryHands, RequestedPublishOutcome } from "./publish-request.js";
@@ -29,6 +30,13 @@ export type PublishRequestTryDeps = Readonly<{
   readAnswer(request: PublishRequestTry): Promise<Answer | null>;
 }>;
 
+const RefusedKindsSchema = z.array(z.object({ kind: PublicationPartKindSchema, refusedFor: z.array(z.enum(["PERSONAL", "CONTENT", "UNSURE"])).min(1) }).strict());
+/** What the check refused, as it was kept; one that no longer reads names nothing, and the refusal stands without it. */
+function refusedKindsOf(kept: unknown): readonly RefusedKind[] {
+  const read = RefusedKindsSchema.safeParse(kept);
+  return read.success ? read.data : [];
+}
+
 type Port = Readonly<{ providerRef: string; modelId: string }> & { complete(input: never): Promise<unknown> };
 /** The port, telling `replied` each time its AI replied, whether or not the reply can be used: such a call was paid. */
 function heard<P extends Port>(port: P, replied: () => void): P {
@@ -49,6 +57,9 @@ function heard<P extends Port>(port: P, replied: () => void): P {
 
 export function createPublishRequestTry(deps: PublishRequestTryDeps): (request: PublishRequestTry, hands: PublishTryHands) => Promise<RequestedPublishOutcome> {
   return async (request, hands) => {
+    const kept = request.refusedBefore === null ? null : PublicationRefusalStatementSchema.safeParse(request.refusedBefore.statement);
+    // Refused before, with reasons that no longer read as the contract's: they are not guessed at, and the copy is not asked about again.
+    if (kept !== null && !kept.success) return Object.freeze({ kind: "ENDED" as const, reason: "NOT_ALLOWED" as const });
     const calls = deps.gates === null ? null : ownCheckCalls(deps.gates, hands.stillMine);
     // Whether an AI replied in the check that is running, and whether a part more passed: a paid try that brought nothing is counted.
     let replied = false, passedMore = false;
@@ -77,7 +88,7 @@ export function createPublishRequestTry(deps: PublishRequestTryDeps): (request: 
     const outcome = await deps.publications.publishRequestedDebate({
       runId: request.runId, answerId: request.answerId, answerVersion: request.answerVersion, publicCopyDigest: request.publicCopyDigest,
       owner: { userId: request.userId, ownerRef: request.ownerRef }, source: { ip: "", userAgent: "", requestId: "publish-request-sweep" },
-      passedCopyKey: request.passedCopyDigest, keepPassed: hands.keepPassed,
+      passedCopyKey: request.passedCopyDigest, keepPassed: hands.keepPassed, refusedBefore: kept === null ? null : { statement: kept.data, refused: refusedKindsOf(request.refusedBefore?.refused) },
       contentCheck: { check: async (asked) => {
         // The end-of-debate check had its answer, or this one would not have begun: only this check's own replies count from here.
         replied = false;
