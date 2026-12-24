@@ -875,8 +875,8 @@ function addAnswerBackups(input: Readonly<{
   const roleMakers = input.roleMakers;
   const panelMakers = new Set([...input.panelGates.values()].flat().map(makerOf));
   // A one-company debate (the runner's `boundedBackupWriters` with `sameCompany`): any member but the writer and the checker may write
-  // as a backup, at most PREVIEW_ANSWER_BACKUPS_PER_SITE, and no backup checker is ever asked (no company checks its own AI's work twice
-  // over). The writer and the checker are two members (one when the panel holds one), which the estimate does not know: so each gate
+  // as a backup, at most PREVIEW_ANSWER_BACKUPS_PER_SITE. When a check fails the runner goes down the debate's list of checkers; those
+  // checks are not counted here. The writer and the checker are two members (one when the panel holds one), which the estimate does not know: so each gate
   // carries as many backup writes as its own members could make, at its dearest member, and no backup check.
   const members = [...input.panelGates.values()].flat().length;
   const others = input.oneCompany === true ? members - Math.min(2, members)

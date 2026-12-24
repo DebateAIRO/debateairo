@@ -415,6 +415,15 @@ describe("what would change the answer now, in the reads", () => {
     expect(changes.added_paths[0]).toMatchObject({ position_ref: "added:w", result: "SETTLED", basis: "SOURCES", settled: "It holds." });
     expect(changes.open_now).toEqual([]);
   });
+  it("the owner's map says one company of an added path whose standing result came from a one-company dig; a later change with no result leaves it", () => {
+    const one = contribution({ added_path: true, result: "SETTLED", basis: "SOURCES", settled: "It holds.", one_company: true });
+    const marked = (...later: ReturnType<typeof contribution>[]) => ownerPublicChangesOf({ public_ref: "11111111-2222-4333-8444-555555555555",
+      contributions: [one, ...later] } as unknown as PublicDebate).added_paths[0]!.one_company;
+    expect(marked()).toBe(true);
+    expect(marked(contribution({ own_rewrite: true, result: "NARROWED" }))).toBeUndefined();
+    expect(marked(contribution({ own_rewrite: true, result: "NARROWED" }), contribution({ own_rewrite: true, result: "SETTLED", one_company: true }))).toBe(true);
+    expect(marked(contribution({ own_rewrite: false }))).toBe(true);
+  });
   const rewrite = (at: string, over: Record<string, unknown>) => PathRewriteSchema.parse({ rewrite_id: `r${at}`, dig_run_id: ROOT, dig_level: 1,
     dig_finished_at: `2026-12-02T${at}:00:00.000Z`, state: "READY", rewritten_at: `2026-12-02T${at}:05:00.000Z`, changed: true,
     text: { line: "L", summary: "S", fate: "HELD_UP" }, what_changed: ["W"], fate_before: "PARTLY_HELD", view: null, dig_paths: [], ...over });

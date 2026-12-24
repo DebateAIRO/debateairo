@@ -1897,8 +1897,12 @@ export const PublicDebateSummarySchema = z.object({
   // (core.run.argument_language_tag), its first part, `und` when no language could be told. Sent only on a list asked by language.
   language: PublicDebateLanguageSchema.optional(),
   // The answer the page shows now was rewritten by a dig of one company (`PublicDebate.main_answer_update.one_company`, from the page
-  // just read): the row caps its label and answer word as the page does. Last and optional: absent otherwise, and from an earlier API.
-  main_answer_one_company: z.literal(true).optional()
+  // just read): the row caps its label and answer word as the page does. Optional: absent otherwise, and from an earlier API.
+  main_answer_one_company: z.literal(true).optional(),
+  // The debate itself ran on the AIs of one company (the page's own `PublicDebate.one_company`, from the same receipt), whoever wrote the
+  // answer shown now: the row then says no "sure" made from the count of its points. Last and optional: absent otherwise, and from an
+  // earlier API.
+  one_company: z.literal(true).optional()
 }).strict();
 export type PublicDebateSummary = z.infer<typeof PublicDebateSummarySchema>;
 
