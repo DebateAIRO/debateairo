@@ -1119,7 +1119,7 @@ const HAND_OFFS = [
     render: (attack: string): readonly PromptPacket[] => {
       const packs = debateWebPacks([{ pathRef: "b1", pages: [{ pageId: "p7", rank: 1, title: "A page", site: "one.example", date: null, readDepth: "whole", forExample: true }],
         extracts: [{ label: "S1-1", pageId: "p7", quote: `${attack} ${"w".repeat(15_999 - Buffer.byteLength(attack, "utf8"))}`, example: true }] }]);
-      return [framePanelPathCall({ runId: "r", questionLine: QUESTION, length: { words: 120, languageCode: "en", charactersPerWord: LENGTH_GUIDANCE_START.charactersPerWord },
+      return [framePanelPathCall({ runId: "r", questionLine: QUESTION, wanted: "A croissant recipe", length: { words: 120, languageCode: "en", charactersPerWord: LENGTH_GUIDANCE_START.charactersPerWord },
         pathRef: "b1", providerRef: "p", nodes: [{ key: "n1", statement: CLEAN_STATEMENT, ...webReviewInput(packs, { nodeId: "n1", wayOfKnowing: "LOOKED_UP", locator: "S1-1" }, true) }]
       }).framed.packet];
     }

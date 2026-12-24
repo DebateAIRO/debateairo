@@ -554,9 +554,13 @@ function refsInProse(reply: PathRewriteDraft, index: PathRewriteIndex): readonly
   ];
 }
 
-/** The words shaped like a ref in a material's text, leaving out the refs it hands out itself. */
+/**
+ * The words shaped like a ref in a material's text, leaving out the refs it hands out itself, in every form code writes them: one name, a list
+ * in one text (the points that cite one complete example), and the points a settled item rests on. A form missing here would let its names
+ * through to the reader. A page's own quotation marks are escaped inside the material, so no page can write one of these.
+ */
 export function ordinaryRefWordsOf(contents: readonly string[]): ReadonlySet<string> {
-  const own = /"(?:ref|on|point)":"[PD]\d+"/gu;
+  const own = /"(?:ref|on|point)":"[PD]\d+(?:, [PD]\d+)*"|"rests_on":\[(?:"[PD]\d+",?)*\]/gu;
   return new Set(contents.flatMap((content) => content.replace(own, "").match(REF_WORD) ?? []));
 }
 
