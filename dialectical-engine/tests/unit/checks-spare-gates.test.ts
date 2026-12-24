@@ -79,7 +79,7 @@ it("which calls are checks: everything that grades, checks or rescues words, fir
 });
 
 describe("a gate that counts nothing", () => {
-  it("every check leaves at once and is asked to come back undelivered only once; a call that writes leaves as it came", async () => {
+  it("every check is sent, one after another and with no minute's wait, asked to come back undelivered only once; a call that writes leaves as it came", async () => {
     const { ask, sent, waits } = world();
     expect(await Promise.all(Array.from({ length: 12 }, () => ask()))).toEqual(Array(12).fill("ANSWERED"));
     expect(await ask(WRITING)).toBe("ANSWERED");
