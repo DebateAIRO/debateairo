@@ -1561,7 +1561,8 @@ function runVisibility(run: MockRun, draft: boolean): Record<string, unknown> {
     const reason = reasonOfMode(refusalMode);
     return seen.public_stage === "KEPT_PRIVATE" && reason !== undefined ? { ...seen, public_stage_reason: reason } : seen;
   }
-  if (run.web !== "FREE" || /#private/iu.test(run.question) || stateOf(run) !== "SETTLED") {
+  // A Free question the end-of-debate check marked (`publish=APPROVAL`) stays private until the team approves it.
+  if (run.web !== "FREE" || publishOutcome === "APPROVAL" || /#private/iu.test(run.question) || stateOf(run) !== "SETTLED") {
     // As the API: `may_publish` only on a finished private debate that is not a dig and did not run on Free.
     return { state: "PRIVATE", public_ref: null, ...(mayPublish(run) ? { may_publish: true } : {}) };
   }

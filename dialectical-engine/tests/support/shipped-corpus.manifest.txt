@@ -1046,6 +1046,7 @@ apps/ui/components/v4/V4StartRow.tsx
 apps/ui/components/v4/V4StartSuggest.tsx
 apps/ui/components/v4/V4StartWays.tsx
 apps/ui/components/v4/V4Steps.tsx
+apps/ui/components/v4/V4TeamApproval.tsx
 apps/ui/components/v4/V4TickedPaths.tsx
 apps/ui/components/v4/V4TitleFade.tsx
 apps/ui/components/v4/V4Totals.tsx
