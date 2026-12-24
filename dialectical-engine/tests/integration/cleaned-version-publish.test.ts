@@ -455,11 +455,16 @@ describe("the person's Delete, from the press on", () => {
       expect(await on.read()).toEqual({ state: "NONE" });
       expect(await inAccountRequest(ownerToken, () => site0301().readOwnList(owner.ownerRef, [run.runId]))).toEqual([]);
       for (const said of ["PUBLISH_THIS_VERSION", "KEEP_IT_PRIVATE"] as const) expect((await on.say(said, shown.proposal_id)).state).not.toBe("SAID");
+      // The database says so by itself too, to an answer that passed the read just before the press.
+      for (const answer of [{ kind: "TAKEN", cleanedDigest: "b".repeat(64) }, { kind: "KEPT_PRIVATE" }] as const) {
+        expect(await inAccountRequest(ownerToken, () => site0301().answerOwn({ ownerRef: owner.ownerRef, runId: run.runId, proposalId: shown.proposal_id, answerId: randomUUID(),
+          copyDigest: kept.copy_digest, answer }))).toBe("NOT_OPEN");
+      }
       expect(await on.press(shown.proposal_id)).not.toBe(202);
       expect(await on.press(null)).not.toBe(202);
       expect(await on.pass()).toEqual([]);
       expect(await site0301().begin({ runId: run.runId, newProposalId: randomUUID(), answerId: run.answer.answer_id, answerVersion: 1, copyDigest: "a".repeat(64), debateStand: stand,
-        refused: [{ kind: "QUESTION", refusedFor: ["PERSONAL"] }], possiblyIllegal: false, madeWith: (kept as unknown as { made_with?: string }).made_with ?? "publication.debate-clean.v1@0123456789abcdef+publication.debate-clean-check.v1@0123456789abcdef" }))
+        refused: [{ kind: "QUESTION", refusedFor: ["PERSONAL"] }], possiblyIllegal: false, madeWith: kept.made_with }))
         .toEqual({ outcome: "NOT_ALLOWED" });
       expect([await states(run), await standOf(run)]).toEqual([["OFFERED"], LEAVING]);
     });
