@@ -98,7 +98,7 @@ vi.mock("next/headers", () => ({
 
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./stubs/next-navigation.js")>()),
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   // The redesign's top bar reads the address's query (My questions is /debates?maps=all).
   useSearchParams: () => new URLSearchParams()
 }));

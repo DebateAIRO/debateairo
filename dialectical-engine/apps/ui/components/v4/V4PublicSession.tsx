@@ -1,19 +1,20 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { V4Header } from "@/components/v4/V4Header";
 import { validateSession } from "@/lib/contractClient";
 import type { MessageCatalog } from "@/lib/i18n/translate";
+import { SessionDoubt } from "@/lib/v4/sessionDoubt";
+import { usePageSession, type PageSession, type PageSessionHost } from "@/lib/v4/usePageSession";
 
 /*
  * public-f13 (owner screen review, 3 Nov): one sign-in check for the whole public page. The page reads the session once,
  * here, and every part that offers something (Dig here, Write a report, Report a problem) reads that one answer, so
  * nothing pops in at a different moment. A part mounted without this provider (a test, the publication review) reads it
- * itself. Nothing is kept in the browser.
+ * itself. Nothing is kept in the browser. A page that stays open follows the session (`follow`, lib/v4/usePageSession.ts).
  */
 
-/** null while the read has not answered. */
-type PublicSession = Readonly<{ signedIn: boolean | null }>;
+type PublicSession = PageSession & Readonly<{ look: () => void }>;
 
 const PublicSessionContext = createContext<PublicSession | undefined>(undefined);
 
@@ -28,9 +29,27 @@ function useSessionRead(readSession: () => Promise<unknown>, skip: boolean): boo
   return signedIn;
 }
 
-export function V4PublicSessionProvider({ children, readSession = validateSession }: Readonly<{ children: ReactNode; readSession?: () => Promise<unknown> }>) {
-  const signedIn = useSessionRead(readSession, false);
-  return <PublicSessionContext.Provider value={{ signedIn }}>{children}</PublicSessionContext.Provider>;
+const nothingKept = (): void => undefined;
+
+export function V4PublicSessionProvider({ children, readSession = validateSession, follow = false, ...host }: Readonly<{
+  children: ReactNode; readSession?: () => Promise<unknown>; follow?: boolean;
+}> & PageSessionHost) {
+  const { session, look } = usePageSession(readSession, follow, host);
+  return (
+    <PublicSessionContext.Provider value={useMemo(() => ({ ...session, look }), [session, look])}>
+      <SessionDoubt.Provider value={session.doubt}>{children}</SessionDoubt.Provider>
+    </PublicSessionContext.Provider>
+  );
+}
+
+/** A key for a part that holds what one person typed or ticked: another one once somebody else is on the page. */
+export function usePublicSessionTurn(): number {
+  return useContext(PublicSessionContext)?.turn ?? 0;
+}
+
+/** Compares the session this browser holds with the one the page shows, before something new is drawn. */
+export function useLookAtPublicSession(): () => void {
+  return useContext(PublicSessionContext)?.look ?? nothingKept;
 }
 
 /** Whether the visitor is signed in: the page's one read when there is one, else this part's own. */

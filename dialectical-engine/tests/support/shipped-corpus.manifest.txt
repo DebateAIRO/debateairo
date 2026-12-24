@@ -653,6 +653,7 @@ apps/ui/app/public/debate/[id]/MadeByNewerLook.tsx
 apps/ui/app/public/debate/[id]/MadeByNewerRelease.tsx
 apps/ui/app/public/debate/[id]/PublicDebatePageClient.tsx
 apps/ui/app/public/debate/[id]/PublicPageNote.tsx
+apps/ui/app/public/debate/[id]/UnderReviewNote.tsx
 apps/ui/app/public/debate/[id]/loading.tsx
 apps/ui/app/public/debate/[id]/page.tsx
 apps/ui/app/public/debate/[id]/private-copy/PrivateCopyPageClient.tsx
@@ -729,6 +730,8 @@ apps/ui/components/ModerationNotices.tsx
 apps/ui/components/NewPasskeyNotice.tsx
 apps/ui/components/NewVersionNote.tsx
 apps/ui/components/NodeDetailDrawer.tsx
+apps/ui/components/OwnHomeLive.tsx
+apps/ui/components/OwnHomeLiveLazy.tsx
 apps/ui/components/OwnerPossessionPanel.tsx
 apps/ui/components/PasswordResetFlow.tsx
 apps/ui/components/PhoneProfileCard.tsx
@@ -765,6 +768,7 @@ apps/ui/components/SynthesisHoldRefresher.tsx
 apps/ui/components/SynthesisPanel.tsx
 apps/ui/components/TeamAllowancePanel.tsx
 apps/ui/components/TeamLimitPanel.tsx
+apps/ui/components/ToLogIn.tsx
 apps/ui/components/Toast.tsx
 apps/ui/components/TopBar.tsx
 apps/ui/components/VerdictBanner.tsx
@@ -969,6 +973,8 @@ apps/ui/components/v4/V4MonthPause.tsx
 apps/ui/components/v4/V4NotStarted.tsx
 apps/ui/components/v4/V4OneCompanyNotice.tsx
 apps/ui/components/v4/V4Outline.tsx
+apps/ui/components/v4/V4OwnPageSession.tsx
+apps/ui/components/v4/V4PageChangedLine.tsx
 apps/ui/components/v4/V4PaidPlanBand.tsx
 apps/ui/components/v4/V4Panel.tsx
 apps/ui/components/v4/V4PathLineFold.tsx
@@ -1317,6 +1323,7 @@ apps/ui/lib/v3/underWay.ts
 apps/ui/lib/v3/useAnswerStory.ts
 apps/ui/lib/v3/useStoryLocaleReady.ts
 apps/ui/lib/v4/accountMemory.ts
+apps/ui/lib/v4/afterReview.ts
 apps/ui/lib/v4/allMaps.ts
 apps/ui/lib/v4/answerTeasers.ts
 apps/ui/lib/v4/askConfig.ts
@@ -1354,8 +1361,11 @@ apps/ui/lib/v4/finishedMail.ts
 apps/ui/lib/v4/foldMove.ts
 apps/ui/lib/v4/highlight.ts
 apps/ui/lib/v4/homeList.ts
+apps/ui/lib/v4/keptPage.ts
+apps/ui/lib/v4/knownMarks.ts
 apps/ui/lib/v4/liveLine.ts
 apps/ui/lib/v4/liveReading.ts
+apps/ui/lib/v4/liveTokenHeader.ts
 apps/ui/lib/v4/liveWire.ts
 apps/ui/lib/v4/load.ts
 apps/ui/lib/v4/mapLooks.ts
@@ -1367,6 +1377,7 @@ apps/ui/lib/v4/oneCompany.ts
 apps/ui/lib/v4/oneCompanyFollow.ts
 apps/ui/lib/v4/openNow.ts
 apps/ui/lib/v4/ownWords.ts
+apps/ui/lib/v4/pageKept.ts
 apps/ui/lib/v4/pageRedraw.ts
 apps/ui/lib/v4/pathPlan.ts
 apps/ui/lib/v4/personalDetailsRefusal.ts
@@ -1383,6 +1394,7 @@ apps/ui/lib/v4/questionAddress.ts
 apps/ui/lib/v4/questionBox.ts
 apps/ui/lib/v4/quotaPulse.ts
 apps/ui/lib/v4/readRestatement.ts
+apps/ui/lib/v4/readingPlace.ts
 apps/ui/lib/v4/readyMoment.ts
 apps/ui/lib/v4/refusalWords.ts
 apps/ui/lib/v4/reportPaths.ts
@@ -1390,7 +1402,10 @@ apps/ui/lib/v4/reportWriting.ts
 apps/ui/lib/v4/runCalls.ts
 apps/ui/lib/v4/runDock.ts
 apps/ui/lib/v4/runTotals.ts
+apps/ui/lib/v4/same.ts
+apps/ui/lib/v4/sameCompanyDig.ts
 apps/ui/lib/v4/savedQuestion.ts
+apps/ui/lib/v4/sessionDoubt.ts
 apps/ui/lib/v4/severalDigs.ts
 apps/ui/lib/v4/shareMeter.ts
 apps/ui/lib/v4/siteVersion.ts
@@ -1402,7 +1417,9 @@ apps/ui/lib/v4/stateWords.ts
 apps/ui/lib/v4/storage.ts
 apps/ui/lib/v4/suggestions.ts
 apps/ui/lib/v4/takenBack.ts
+apps/ui/lib/v4/teamChange.ts
 apps/ui/lib/v4/trust.ts
+apps/ui/lib/v4/typedPart.ts
 apps/ui/lib/v4/types.ts
 apps/ui/lib/v4/usageRead.ts
 apps/ui/lib/v4/useAskAgain.ts
@@ -1420,11 +1437,16 @@ apps/ui/lib/v4/useFocusHandOff.ts
 apps/ui/lib/v4/useLeaveGuard.ts
 apps/ui/lib/v4/useLiveChanges.ts
 apps/ui/lib/v4/useMapKeys.ts
+apps/ui/lib/v4/useOncePersonActs.ts
 apps/ui/lib/v4/useOpenSide.ts
+apps/ui/lib/v4/useOwnListNews.ts
+apps/ui/lib/v4/useOwnSavedList.ts
+apps/ui/lib/v4/usePageSession.ts
 apps/ui/lib/v4/useParentDigRetry.ts
 apps/ui/lib/v4/usePausedBarJob.ts
 apps/ui/lib/v4/usePicksUndo.ts
 apps/ui/lib/v4/usePointAngles.ts
+apps/ui/lib/v4/usePublicPageLive.ts
 apps/ui/lib/v4/useQuestionAddress.ts
 apps/ui/lib/v4/useQuotaMoments.ts
 apps/ui/lib/v4/useReportVersions.ts

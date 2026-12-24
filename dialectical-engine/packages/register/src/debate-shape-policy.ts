@@ -76,7 +76,8 @@ export type DebateShapePolicy = Readonly<{
   /**
    * THE OWNER'S OFF SWITCH FOR END GAMES. `false` = no debate started under this version writes one (`policyWritesEndGame`), whatever
    * `endGameAttackers` says, which is kept for when the switch is taken out again. Only `false` is written (absent = the end-game
-   * policy decides), and a publish never overwrites it (`withEndGamePolicy`), as `enabled` is the off switch of the whole shape.
+   * policy decides), and a publish keeps it unless it is told `on` or `off` (`endGamePolicyFor`), as `enabled` is the off switch of the
+   * whole shape.
    */
   readonly endGame?: false;
 }>;
@@ -100,16 +101,38 @@ export function policyWritesEndGame(policy: DebateShapePolicy | null | undefined
 }
 
 /**
- * THE END-GAME POLICY A NEW SETTINGS VERSION IS PUBLISHED WITH. Reading a stored version never supplies it (`policyWritesEndGame`: a
- * stored row without `endGameAttackers` writes no end game), but every settings version this code publishes carries it: a row in force
- * that names no attackers gains the start values (END_GAME_ATTACKERS_START), so a version made after the upload writes end games without
- * a hand-written member. A row that names its own attackers, and a row switched off (`enabled: false`, no shape in force, so no end game
- * either way), are returned as they are, and so is a row whose end games the owner switched off (`endGame: false`).
+ * A ROW THAT WRITES END GAMES, for what must run with them (the practice's own register, tests). Reading a stored version never supplies the
+ * attackers (`policyWritesEndGame`), and a publish adds them only when it is told to (`endGamePolicyFor`). A row in force that names no
+ * attackers gains the start values (END_GAME_ATTACKERS_START). A row that names its own, a row switched off (`enabled: false`, no shape in
+ * force, so no end game either way) and a row whose end games the owner switched off (`endGame: false`) are returned as they are.
  */
 export function withEndGamePolicy(policy: DebateShapePolicy): DebateShapePolicy {
   // The owner's `endGame: false` is kept as it is, its attackers (or none) too.
   if (policy.endGame === false || policyWritesEndGame(policy) || debateShapeInForce(policy) === null) return policy;
   return Object.freeze({ ...policy, endGameAttackers: END_GAME_ATTACKERS_START });
+}
+
+/** What a publish may be told of the end game, in one word; with no word a new settings version keeps what the version before it says. */
+export const END_GAME_CHOICES = Object.freeze(["on", "off"] as const);
+export type EndGameChoice = typeof END_GAME_CHOICES[number];
+
+/**
+ * THE ROW A NEW SETTINGS VERSION IS PUBLISHED WITH, after the publisher's one word. No word (null): the row as it is, so a version before the
+ * end game stays without one, and one that writes end games goes on writing them. `on`: the row writes end games, with its own attackers
+ * or the start values, and the owner's `endGame: false` taken out. `off`: the row with neither member, exactly what a release from before
+ * the end game sealed, so that release can still read the version (`endGame: false` it would refuse); its own attacker counts go with it.
+ * `on` over a row that is not in force refuses: no debate under it could write one.
+ */
+export function endGamePolicyFor(policy: DebateShapePolicy, choice: EndGameChoice | null): DebateShapePolicy {
+  if (choice === null) return policy;
+  const { endGame: _switch, endGameAttackers, ...rest } = policy;
+  switch (choice) {
+    case "on":
+      if (debateShapeInForce(policy) === null) throw new TypeError("END_GAME_NEEDS_DEBATE_SHAPE");
+      return Object.freeze({ ...rest, endGameAttackers: endGameAttackers ?? END_GAME_ATTACKERS_START });
+    case "off": return _switch === undefined && endGameAttackers === undefined ? policy : Object.freeze(rest);
+    default: return exhaustive(choice);
+  }
 }
 
 /**

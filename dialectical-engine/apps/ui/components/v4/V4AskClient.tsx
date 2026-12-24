@@ -35,6 +35,10 @@ import { SHELF_MAX, useMapShelf, V4MapShelf } from "@/components/v4/V4MapShelf";
 import { V4NotStarted, V4SavedDeleteNotes } from "@/components/v4/V4NotStarted";
 import { V4TitleHead } from "@/components/v4/V4TitleFade";
 import { contractClient } from "@/lib/contractClient";
+import { same } from "@/lib/v4/same";
+import { usePutAway } from "@/lib/v4/pageKept";
+import { useSessionDoubt } from "@/lib/v4/sessionDoubt";
+import { useOwnListNews } from "@/lib/v4/useOwnListNews";
 import { focusIsLost } from "@/lib/focusGuard";
 import type { AskRoom } from "@/lib/billing/room";
 import { catalogLocale, isLocale, type LocaleCode } from "@/lib/i18n/locales";
@@ -209,10 +213,12 @@ function growToWords(field: HTMLTextAreaElement | null): void {
 }
 
 /**
- * Task 76 (spec §2 item 6, chat-start-waits-for-paths): the card's waiting phases, while Start reads "Paths coming…". Intent first
- * (Task 7): CHECKED too, the check passed and no list asked yet ("Show me the paths").
+ * Task 76 (spec §2 item 6, chat-start-waits-for-paths): the card's waiting phases, while Start waits for the paths. Intent first
+ * (Task 7): CHECKED too, the check passed and no list asked yet ("Show me the paths"). What Start reads meanwhile is `barShows`.
  */
 const PATHS_COMING_PHASES: ReadonlySet<string> = new Set(["CHECKING", "LANGUAGE_CHOICE", "CHECKED", "READING", "MERGING"]);
+/** Of those, the ones in which paths are coming only when somebody has asked for them: the question alone is being checked. */
+const BEFORE_LISTS_PHASES: ReadonlySet<string> = new Set(["CHECKING", "LANGUAGE_CHOICE", "CHECKED"]);
 /** Task 76 (read-d3 B): the fly-in falls back to the 1-second highlight of the box with less motion or no animation API. */
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 const BOX_HIGHLIGHT_MS = 1_000;
@@ -1129,21 +1135,29 @@ function V4AskForm({
   // Task 76f (spec §3.4; owner card "Where shown"): "Not started yet" is read on step 1 when signed in on a site with the start
   // step: as the page opens, after each Back to step 1, and after a Pick up found its question gone. The question whose step 2
   // this page holds is not listed, nor one waiting out its Delete.
-  const listOffered = session === "IN" && startRoom !== null && reopening === null;
+  const putAway = usePutAway().away;
+  // Put away by the browser, or not known whose session it is: none of the list is on the page.
+  const away = useSessionDoubt() || putAway;
+  const listOffered = session === "IN" && startRoom !== null && reopening === null && !away;
   const onStepOne = step === "ask";
+  // One kept, started or deleted elsewhere joins or leaves the list by itself; only the list is drawn again, never the question box.
+  const { sent: savedReadSent, stands: savedReadStands } = useOwnListNews({ on: onStepOne && listOffered, read: () => contractClient.listSavedQuestions(),
+    same: (read) => same(read.questions, savedList), draw: (read) => setSavedList(read.questions) });
   useEffect(() => {
+    if (away) setSavedList(null);
     if (!onStepOne || !listOffered) return undefined;
     let live = true;
     void (async () => {
+      const mine = savedReadSent();
       try {
         const read = await contractClient.listSavedQuestions();
-        if (live) setSavedList(read.questions);
+        if (live && savedReadStands(mine)) setSavedList(read.questions);
       } catch {
         // Nothing to show: the list stays as it was.
       }
     })();
     return () => { live = false; };
-  }, [onStepOne, listOffered, savedListReads]);
+  }, [away, onStepOne, listOffered, savedListReads, savedReadSent, savedReadStands]);
   const heldSavedId = readLine === null ? null : savedId;
   const notStartedItems = useMemo(() => (savedList ?? [])
     .filter((one) => one.id !== heldSavedId && !waitingDeletes.some((waiting) => waiting.item.id === one.id)), [savedList, heldSavedId, waitingDeletes]);
@@ -2034,6 +2048,11 @@ function V4AskForm({
     if (justAfterLists === "ASKED" && step === "read" && start.refusal === null && (start.phase === "READING" || start.phase === "MERGING")) return;
     setJustAfterLists(null);
   }, [justAfterLists, barState, start.phase, start.noneLine, start.refusal, step, justWaitsOnLists, justAsksLists]);
+  // "Paths coming…" is said only once somebody asked for paths: "Show me the paths", or "Just answer it", which asks for them itself.
+  // Before that nothing is on its way, so the bar's button is "Show me the paths" too, pressable when the one under the questions is.
+  const pathsNotAsked = barState === "PATHS_COMING" && BEFORE_LISTS_PHASES.has(start.phase) && start.listsFor === null && justAfterLists === null;
+  const barShows: StartBarState = !pathsNotAsked ? barState
+    : start.phase === "CHECKED" && !clarify.waiting && showPathsReady ? "SHOW_PATHS" : "SHOW_PATHS_WAIT";
 
   // Answer Q8: once the paths fit the site's new widest again, the narrowed refusal has nothing more to say.
   const wasNarrowed = useRef(false);
@@ -3020,8 +3039,8 @@ function V4AskForm({
                 noEstimate={sharesRoom !== null && stepTwoTypical === null && start.sharePercent === null}
               />
             )}
-            state={barState}
-            onStart={() => void pressStart("PERSON")}
+            state={barShows}
+            onStart={() => { if (barShows === "SHOW_PATHS" && !helpFirstTwo) void showPaths(); else void pressStart("PERSON"); }}
             justAnswer={{ shown: !start.shaped, ready: barState === "READY" || justWaitsOnLists, onPress: () => { void pressJustAnswer(); } }}
             carryOnOffered={carryOnOffered}
             carryOn={carryOn}

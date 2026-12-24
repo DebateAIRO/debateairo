@@ -109,6 +109,7 @@ const BAR: Words = {
   "written.few": [null, "Cele {count} căi unite se scriu când porniți. Acest pas se scade din cotă."],
   "written.other": ["{count} joined paths are written when you start. That counts on your quota.", "Cele {count} de căi unite se scriu când porniți. Acest pas se scade din cotă."],
   "writesFirst": ["First, an AI writes the joined path.", "Mai întâi, un model de IA scrie calea unită."],
+  "startsOver": ["The list starts over. Only the paths you wrote stay.", "Lista o ia de la capăt. Rămân doar căile scrise de dumneavoastră."],
 };
 
 describe.each([["the ticked list", "v4.pick.", PICK], ["the bar", "v4.start.ticked.", BAR]] as const)("the words of %s", (_name, prefix, WORDS) => {

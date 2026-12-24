@@ -243,12 +243,28 @@ class KeepingTests(KeptTest):
         self.lose_one(gate)
         bridge.halt(gate.private, 'operator_stop', now=gate.clock)
         line, reply = self.ipc(gate, debate_request('op-2'), Vendor())
-        self.assertEqual((line, reply), (b'HTTP/1.0 409 Conflict', {'error': 'AUTHORITY_HALTED'}))
+        self.assertEqual((line, reply), (b'HTTP/1.0 409 Conflict', {'error': 'AUTHORITY_HALTED', 'turned_away': 'gate_shut'}))
         self.assertEqual(len(gate.kept), 1)
         gate.activate()
         vendor = Vendor()
         _line, reply = self.ipc(gate, debate_request('op-3'), vendor)
         self.assertEqual((vendor.calls, reply['kept']), (0, True))
+
+    def test_a_kept_answer_is_handed_out_while_new_calls_are_held_back(self):
+        gate = self.gate()
+        self.lose_one(gate)
+
+        def unreached(_sent, _key):
+            raise bridge.helper.RequestNotSent('request_not_sent')
+        for number in range(4):
+            with self.assertRaises(SafetyError):
+                gate.call('down-%d' % number, value=body(max_tokens=100 + number), dispatch=unreached)
+        vendor = Vendor()
+        _line, reply = self.ipc(gate, debate_request('op-2'), vendor)
+        self.assertEqual((reply['kept'], vendor.calls), (True, 0))
+        line, reply = self.ipc(gate, debate_request('op-3'), vendor)
+        self.assertEqual((line, reply, vendor.calls),
+                         (b'HTTP/1.0 409 Conflict', {'error': 'CONCURRENCY_LIMIT_REACHED', 'turned_away': 'company_not_reached'}, 0))
 
     def test_a_take_whose_own_hand_over_fails_goes_back_with_its_first_time(self):
         gate = self.gate()
@@ -371,7 +387,8 @@ class StoreTests(KeptTest):
     def test_serve_keeps_in_memory_only_sweeps_at_each_poll_and_a_restart_keeps_none(self):
         source = SOURCE.read_text()
         self.assertIn('        kept = KeptAnswers()\n', source)
-        self.assertIn('on_poll=lambda: sweep_kept(private, kept))', source)
+        self.assertIn('        def on_poll():\n            sweep_kept(private, kept)\n', source)
+        self.assertIn('on_poll=on_poll)', source)
         self.assertIn('kept=kept,\n', source)
         self.assertEqual(bridge.SERVE_POLL_SECONDS, 0.5)
         calls = []

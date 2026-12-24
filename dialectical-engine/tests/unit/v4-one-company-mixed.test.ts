@@ -81,5 +81,15 @@ describe("the mock's public list row", () => {
     expect(row(page).main_answer_one_company).toBeUndefined();
     expect(row({ ...page, main_answer_update: { ...page.main_answer_update!, one_company: true } }).main_answer_one_company).toBe(true);
   });
+
+  it("says `one_company` when the debate itself ran on one company's AIs, as the API's list does; nothing otherwise", async () => {
+    const { publicList } = await import("../../tools/v4-mock-api/public-votes.js");
+    const { PublicDebateListSchema } = await import("@debateai/contract");
+    const { publicReadsDebate } = await import("../support/publicPageReadsFixture.js");
+    const { one_company: _one, ...page } = publicReadsDebate();
+    const row = (debate: unknown) => PublicDebateListSchema.parse(publicList([debate], () => true, 10, 0)).items[0]!;
+    expect(row(page).one_company).toBeUndefined();
+    expect(row({ ...page, one_company: true }).one_company).toBe(true);
+  });
 });
 

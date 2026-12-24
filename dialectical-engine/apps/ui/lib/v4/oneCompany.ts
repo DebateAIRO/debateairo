@@ -1,5 +1,6 @@
 import { ContractHttpError } from "@debateai/contract";
 import type { createDebate } from "../askApi.js";
+import { basisKey, type V4OpenQuestion, type V4Point } from "./types.js";
 
 /*
  * A debate in which only AIs from one company take part, as the pages tell it.
@@ -11,6 +12,87 @@ import type { createDebate } from "../askApi.js";
  *    given back, as the set-aside RUN_SET_ASIDE:ONE_COMPANY_AT_PICKUP. Its page says so in its own sentence, never the update's one, and
  *    offers no Continue: the person asks again.
  */
+
+/**
+ * Which companies' AIs took part in what a line speaks of: SEVERAL (no line), or ONE. A debate whose checking an AI of another company took
+ * over is a third state: it is added here and in companyLineKey's table, and every place that shows such a line reads both.
+ */
+export type CompanyState = "SEVERAL" | "ONE";
+
+/** The state a read's `one_company` says. */
+export function companyStateOf(oneCompany: boolean | undefined): CompanyState {
+  return oneCompany === true ? "ONE" : "SEVERAL";
+}
+
+/** Where such a line stands: the top of a running or a finished debate, over a report's words, the report's PDF, beside the answer's word. */
+export type CompanyLinePlace = "HEAD_RUNNING" | "HEAD_DONE" | "REPORT_WORDS" | "PDF" | "ANSWER";
+
+const COMPANY_LINES: Readonly<Record<Exclude<CompanyState, "SEVERAL">, Readonly<Record<CompanyLinePlace, string>>>> = {
+  ONE: {
+    HEAD_RUNNING: "v4.oneCompany.head.running",
+    HEAD_DONE: "v4.oneCompany.head.done",
+    REPORT_WORDS: "v4.report.checkedOneCompany",
+    PDF: "public.report.investigation.oneCompany",
+    ANSWER: "v4.oneCompany.trust"
+  }
+};
+
+/** The one line of a place that says which companies' AIs took part (PDF: a key of the public catalogue); null: nothing to say there. */
+export function companyLineKey(state: CompanyState, place: CompanyLinePlace): string | null {
+  return state === "SEVERAL" ? null : COMPANY_LINES[state][place];
+}
+
+/** The grey mark's words, on every surface that shows a point. */
+export const SAME_COMPANY_MARK_KEY = "v4.trust.sameCompany" as const;
+
+/** What the grey mark means, in one line: on a page that explains its marks and shows a point with it. */
+export const SAME_COMPANY_MEANING_KEY = "v4.trust.sameCompanyMeaning" as const;
+
+/** Why a point carries its word, naming who checked THIS point; null when there is nothing to say. */
+export function pointBasisKey(point: Pick<V4Point, "basis" | "sameCompany">): string | null {
+  if (point.basis === null) return null;
+  return point.sameCompany === true && (point.basis === "DISPUTED" || point.basis === "COULD_NOT_CHECK")
+    ? `v4.basis.sameCompany.${point.basis}` : basisKey(point.basis);
+}
+
+/** Why an open question is open; a still-argued point says who disagreed with it, or could not tell. */
+export function whyOpenKey(question: Pick<V4OpenQuestion, "kind" | "sameCompany">): string {
+  return question.kind === "STILL_ARGUED" && question.sameCompany === true ? "v4.panel.whyOpen.sameCompany.STILL_ARGUED" : `v4.panel.whyOpen.${question.kind}`;
+}
+
+/**
+ * What "Still argued" means on a page that explains its words, from the points it shows: who disagreed with them, or could not tell, is the
+ * writers' own company only when it was so for every one of them; with no point to read it from (a report keeps none of who checked), the
+ * debate's own fact says it. Any other page: the words of every debate.
+ */
+export function stillArguedMeaningKey(points: readonly Pick<V4Point, "trust" | "sameCompany">[], oneCompany: boolean): string {
+  const argued = points.filter((point) => point.trust === "STILL_ARGUED");
+  const same = argued.length === 0 ? oneCompany : argued.every((point) => point.sameCompany === true);
+  return same ? "v4.report.word.sameCompany.STILL_ARGUED" : "v4.report.word.STILL_ARGUED";
+}
+
+/** Who checked a point, as far as the point itself says it. */
+type CheckedPoint = Readonly<{ trust: V4Point["trust"]; basis?: V4Point["basis"]; mark?: V4Point["mark"]; sameCompany?: true }>;
+
+/**
+ * Over the report's words, who checked the points it stands on: every point a second AI (another company's) checked, unless a point says
+ * otherwise. In a debate one company wrote, the same company's AI alone, or, once one point was checked by another company's, both. In a
+ * debate of several companies where some points only the writer's own company checked: only what the grey marks mean, for a second AI did
+ * not check each point there.
+ */
+export function reportCheckedKey(points: readonly CheckedPoint[], oneCompany: boolean): string {
+  const same = (point: CheckedPoint): boolean => point.sameCompany === true || point.mark !== undefined;
+  // A sure word is only ever another company's check; "Still argued" is one when the point says what it rests on. "Didn't hold" is no check.
+  const other = (point: CheckedPoint): boolean => !same(point) && (point.trust === "SURE" || point.trust === "SURE_FOR_CASE"
+    || (point.trust === "STILL_ARGUED" && point.basis !== undefined && point.basis !== null));
+  if (oneCompany) return points.some(other) ? "v4.report.checkedMixed" : companyLineKey("ONE", "REPORT_WORDS")!;
+  return points.some(same) ? "v4.report.checkedSomeSameCompany" : "v4.report.checkedSecondAi";
+}
+
+/** Over a point's reasons: whose they are. */
+export function pointReasonsKey(point: Pick<V4Point, "sameCompany">): string {
+  return point.sameCompany === true ? "v4.panel.reasonsSameCompany" : "v4.panel.reasons";
+}
 
 /** The API's refusal of an ask whose admitted panel is one company, sent without the notice's sign. */
 export const ASK_ONE_COMPANY_NOTICE_REQUIRED = "ASK_ONE_COMPANY_NOTICE_REQUIRED" as const;
