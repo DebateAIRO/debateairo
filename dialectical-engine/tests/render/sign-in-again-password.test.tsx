@@ -736,6 +736,15 @@ describe("Cancel means cancel: nobody walks away signed in", () => {
     expect(request).toHaveBeenCalledTimes(1);
   });
 
+  it("another tab says that something changed before the answer is read: the late sign-in is not taken for one of their own, and is ended", async () => {
+    const { arrives } = await midway("the app's code");
+    live.clear();
+    site.entered = () => { site.entered = null; announceSessionChange(); };
+    await press("[data-sign-in-again-close]");
+    await arrives();
+    expect([who, [...live], endings(), dialog()]).toEqual([null, [], [LOGOUT], null]);
+  });
+
   it("another person signed in after Cancel: the late one took their place in this browser, so it is ended and both are out", async () => {
     const { arrives } = await midway("the app's code");
     await press("[data-sign-in-again-close]");

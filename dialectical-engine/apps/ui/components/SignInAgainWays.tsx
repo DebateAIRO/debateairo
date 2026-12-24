@@ -72,7 +72,8 @@ function told<Input extends unknown[], Answer extends object>(ask: (...input: In
       }
       const { csrf_token: code, session } = answer as unknown as AuthenticationResponse;
       const late: LateSignIn = { code, session, remembered: ticked(input) };
-      if (heldSessionCookie() === code && await others.account() === session.asker_id) {
+      // Somebody heard while the browser held this very sign-in is this one, not a sign-in the person made elsewhere.
+      if (heldSessionCookie() === code && !others.heard(code) && await others.account() === session.asker_id) {
         await keepLateSignIn(late);
         tellItStays();
       } else await endIt(late);

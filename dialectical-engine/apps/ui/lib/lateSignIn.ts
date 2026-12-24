@@ -8,7 +8,9 @@ import { finishSessionCleanup } from "./endSession";
  * request on its way cannot be called back, so the site signs out again, and nobody is told that anybody was signed in.
  *
  * Every request here carries the code of the sign-in it means, not whatever the browser holds by then, and the server takes it only for that
- * one: a sign-in somebody makes in the same moment is never ended in its place.
+ * one: a sign-in somebody makes in the same moment is not ended in its place. One case is left: the answer was lost, so the code is only what the
+ * browser holds, and this tab did not hear that the person signed in from another one (a phone's sleeping tab). That sign-in is then ended, and
+ * they sign in once more: the safer mistake on a computer others use.
  */
 export type LateSignIn = Readonly<{
   /** The readable cookie's value the server made with it. */
