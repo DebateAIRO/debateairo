@@ -39,8 +39,8 @@ import type { AskRoom } from "@/lib/billing/room";
 import { catalogLocale, isLocale, type LocaleCode } from "@/lib/i18n/locales";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { currentReturnPath, signInHrefFor } from "@/lib/signInWayBack";
-import { askHistoryOf, loadPage, namesAskWords, stepOneAddress, stepTwoAddress, withAskHistory, withoutAskHistory } from "@/lib/v4/askHistory";
-import { tabKeptReady } from "@/lib/v4/tabKept";
+import { askHistoryOf, loadPage, namesAskWords, stepOneAddress, stepTwoAddress, takeQuestionOffAddress, withAskHistory, withoutAskHistory } from "@/lib/v4/askHistory";
+import { onTabForgotten, tabKeptReady } from "@/lib/v4/tabKept";
 import {
   answerCounts, answerSentenceOf, answersAcrossReadings, clarifyingQuestions, composeQuestion, GOAL_ANSWERS_MAX,
   goalChoiceCount, ownWords, purposeLinesOfGoal, sameAnswerWords
@@ -536,6 +536,13 @@ export function V4AskClient({
    */
   kept?: V4StartKept | null;
 }>) {
+  // The question the page was opened with is its first person's: once they are gone, the page that starts afresh does not fill it in again,
+  // and the address does not say it either.
+  const [openedWith, setOpenedWith] = useState(initialQuestion);
+  useEffect(() => onTabForgotten(() => {
+    setOpenedWith("");
+    takeQuestionOffAddress("");
+  }), []);
   // ask-d1 D / ask-f16: the real page from the first frame, signed in or not; the session is learnt beside it (V4AskGate).
   // The accept screen reads newDebate.* keys, as on /new.
   return (
@@ -547,7 +554,7 @@ export function V4AskClient({
         billingCatalog={billingCatalog}
         locale={locale}
         crisisCountryHint={crisisCountryHint}
-        initialQuestion={initialQuestion}
+        initialQuestion={openedWith}
         session={session}
         sessionRefused={sessionRefused}
         againRunId={againRunId}
@@ -862,6 +869,12 @@ function V4AskForm({
     if (wait === null) reopenEntry.current();
     else void wait.then(() => { if (alive.current) reopenEntry.current(); });
   }, []);
+  // Someone is signed in: from here on the question they came with is kept as the words they write here are.
+  const questionNow = useRef(question);
+  questionNow.current = question;
+  useEffect(() => {
+    if (session === "IN") takeQuestionOffAddress(questionNow.current);
+  }, [session]);
 
   // Intent first (plan 2026-12-21, Task 4; spec §5: "On every plan the person may answer every question shown"): Free's cap of 3
   // choices is gone, so what is sent is the goal itself on every plan (the answers stop at GOAL_ANSWERS_MAX, the wire's room,

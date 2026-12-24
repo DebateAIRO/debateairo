@@ -1,3 +1,4 @@
+import { addressWithoutQuestion, stateWithoutQuestion } from "../questionInAddress.js";
 import { startTryOf, type V4StartTry } from "./startKept.js";
 import { keepWordsInTab, wordsKeptInTab } from "./tabKept.js";
 
@@ -69,6 +70,22 @@ export function withAskHistory(state: unknown, ask: AskHistoryState): Record<str
     : { step: ask.step, ...(ask.words.trim().length === 0 ? {} : { line: keepWordsInTab(ask.words) }), ...(ask.step === "read" && ask.savedId !== undefined ? { savedId: ask.savedId } : {}),
         ...(ask.tried === undefined ? {} : { tried: ask.tried }) };
   return { ...(recordOf(state) ?? {}), [ASK_HISTORY_KEY]: own };
+}
+
+/**
+ * The question the page was opened with leaves the address, and the router's copy of it, for this tab's item: from then on this place names it
+ * by its key, as every other of the page does, so it goes when the person does. Only for someone signed in: a visitor's address brings the
+ * question back from the sign-in page. `words`: what the box holds now.
+ */
+export function takeQuestionOffAddress(words: string): void {
+  const here = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  const address = addressWithoutQuestion(here);
+  if (address === here) return;
+  const state = stateWithoutQuestion(window.history.state);
+  const kept = namesAskWords(state) ? recordOf(state)! : withAskHistory(state, { step: "ask", words });
+  // The browser's own function first, so that the router finds its part clean; then the router hears of the address, for whatever reads it.
+  History.prototype.replaceState.call(window.history, kept, "", address);
+  window.history.replaceState({ [ASK_HISTORY_KEY]: kept[ASK_HISTORY_KEY] }, "", address);
 }
 
 /** Step 2's address (relative to the page): `?step=2`, and the reading level when the address names one. Nothing else. */
