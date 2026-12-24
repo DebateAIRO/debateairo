@@ -492,6 +492,35 @@ describe('a gate with a switch of its own whose boot drop-in is out: left out of
   });
 });
 
+describe('which switched-off gates a rollback\'s version needs', () => {
+  const answer = (codes: string[], code = 'SETTINGS_GATE_LIVE_CHECK_FAILED') => () => result('', 1, `DEBATEAI_SETTINGS_REFUSED ${JSON.stringify({ command: 'gate-check', code, codes })}\n`);
+  const ask = (h: ReturnType<typeof host>, gates: string[] = ['nanogpt']) => settings.settingsGatesNeeded({ label: OLD, version: 19, gates, layout: LAYOUT, deps: h.deps });
+
+  it('asks the older release alone: no gate is asked, and gates on a newer release\'s code are no reason to refuse', async () => {
+    const h = host({ gateFiles: {}, operator: answer(['SETTINGS_GATE_UNANSWERED:deepinfra', 'SETTINGS_GATE_UNANSWERED:anthropic', 'SETTINGS_GATE_UNANSWERED:openai']) });
+    expect(await ask(h)).toEqual([]);
+    expect(h.log.filter(line => line.startsWith('remaining'))).toEqual([]);
+    const [call] = operatorCalls(h.calls);
+    const file = `/opt/debateai-v3-preview/artifacts/lifecycle-current-${OLD}/settings-rollback-${STAMP}-seatable-env.json`;
+    expect(call!.argv.slice(-4)).toEqual(['gate-check', '19', '--seatable-env', file]);
+    expect(call!.argv.join(' ')).not.toContain('--gate-remaining');
+    expect(JSON.parse(h.files[file]!)).toHaveProperty('declaredModels');
+  });
+
+  it('names the asked gates the version seats an AI of, and only those', async () => {
+    const h = host({ operator: answer(['SETTINGS_GATE_UNANSWERED:deepinfra', 'SETTINGS_GATE_UNANSWERED:nanogpt']) });
+    expect(await ask(h, ['nanogpt', 'openai'])).toEqual(['nanogpt']);
+  });
+
+  it('refuses when the answer does not say it: another code, another refusal, no line, or a gate it does not know', async () => {
+    for (const operator of [answer(['SETTINGS_GATE_UNANSWERED:deepinfra', 'PREVIEW_LINE_UP_REQUIRED']), answer(['SETTINGS_GATE_UNREVIEWED:preview:x']), answer([]),
+      answer(['SETTINGS_GATE_UNANSWERED:deepinfra'], 'SETTINGS_OPERATOR_UNAVAILABLE'), () => result('', 2, '')]) {
+      expect((await refusal(ask(host({ operator })))).code).toBe('SETTINGS_GATES_NEEDED_UNREAD');
+    }
+    expect((await refusal(ask(host(), ['bedrock']))).code).toBe('ARGUMENTS_REFUSED');
+  });
+});
+
 describe('the gate-code fingerprint and the live check for a switch (addition D21, ruling R60, SA10)', () => {
   const differs = (gate: string) => `SETTINGS_GATE_HELPER_DIFFERS:${gate}`;
   it('activate refuses SETTINGS_GATE_HELPER_DIFFERS:anthropic when that gate\'s helper file has another sha256: no gate asked, nothing written, the operator never run', async () => {

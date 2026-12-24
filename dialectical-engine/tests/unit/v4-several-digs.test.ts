@@ -4,13 +4,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContractHttpError } from "../../packages/contract/src/client.js";
 import { OWNER_CONCURRENT_DEBATES } from "../../packages/db/src/pool-budget.js";
 import {
-  addDig, addDigs, DIG_CANCELLED_SHOWN_MS, DIG_STARTED_SHOWN_MS, DIG_UNDO_MS, dismissDig, holdDig, readDigUndo, resetDigUndo, startDigWithOneCompany, undoDig,
+  addDig, addDigs, DIG_CANCELLED_SHOWN_MS, DIG_STARTED_SHOWN_MS, DIG_UNDO_MS, digTargetKey, dismissDig, holdDig, readDigUndo, resetDigUndo, startDigWithOneCompany, undoDig, waitingDigFor,
   type AddDigInput, type DigUndoResult
 } from "../../apps/ui/lib/v4/digUndo.js";
 import { cardTakenOf } from "../../apps/ui/lib/v4/digPageChange.js";
-import { notesOf, runningNow, severalFit, severalOutcome, severalPercent, severalPhase, timesShare } from "../../apps/ui/lib/v4/severalDigs.js";
+import { cardDigsOf, notesOf, runningNow, severalFit, severalOutcome, severalPercent, severalPhase, timesShare } from "../../apps/ui/lib/v4/severalDigs.js";
 import type { OneCompanyAsk } from "../../apps/ui/lib/v4/oneCompany.js";
-import type { DigTarget, V4Path } from "../../apps/ui/lib/v4/types.js";
+import { withSeveralDigs, type V4DigQuota } from "../../apps/ui/lib/v4/digQuota.js";
+import { openPick } from "../../apps/ui/lib/v4/suggestions.js";
+import type { TypicalShare } from "../../packages/contract/src/index.js";
+import type { DigTarget, V4DigPick, V4OpenQuestion, V4Path } from "../../apps/ui/lib/v4/types.js";
 
 /*
  * Several digs of one press: one window and one Undo for all, each sent on its own, one after another, and one note that stays whole until
@@ -139,6 +142,20 @@ describe("several digs of one press", () => {
     expect(phases()).toEqual(["STARTED", "STARTED"]);
   });
 
+  it("one held for one company's AIs and pressed again loses its notice; one refused for another reason, and another debate's, keep theirs", async () => {
+    const ask = { args: [] } as unknown as OneCompanyAsk;
+    const elsewhere = { ...inputOf("a", async () => refused("One company.", { oneCompany: ask })), parentRunId: "public:other" };
+    addDig(elsewhere);
+    press({ a: async () => refused("One company.", { oneCompany: ask }), b: async () => refused("Other."), c: async () => refused("One company.", { oneCompany: ask }) });
+    await pass(DIG_UNDO_MS);
+    expect(phases()).toEqual(["REFUSED", "REFUSED", "REFUSED", "REFUSED"]);
+    addDigs([inputOf("a", async () => started("a")), inputOf("b", async () => started("b"))], Date.now() + DIG_UNDO_MS);
+    expect(readDigUndo().map((entry) => [entry.parentRunId, entry.targetKey, entry.phase])).toEqual([
+      ["public:other", "path:a", "REFUSED"], ["public:page", "path:b", "REFUSED"], ["public:page", "path:c", "REFUSED"],
+      ["public:page", "path:a", "COUNTING"], ["public:page", "path:b", "COUNTING"]
+    ]);
+  });
+
   it("no digs, no note", () => {
     expect(addDigs([], Date.now())).toEqual([]);
     expect(readDigUndo()).toEqual([]);
@@ -222,5 +239,68 @@ describe("a card another dig took", () => {
     expect(cardTakenOf(failure(409, "SOMETHING_ELSE"))).toBeNull();
     expect(cardTakenOf(failure(500, "PUBLIC_DIG_CARD_DUG"))).toBeNull();
     expect(cardTakenOf(new Error("offline"))).toBeNull();
+  });
+});
+
+describe("cards of the main question on the owner's map", () => {
+  const card = (id: string, pathId: string | null = null): V4DigPick => openPick({ id, text: `Card ${id}?`, kind: "OBJECTION", pathId } as unknown as V4OpenQuestion);
+  const picks = (path: V4Path | null, ...list: readonly V4DigPick[]): DigTarget => ({ kind: "picks", path, picks: list });
+  const PATH = { id: "p1", line: "A path" } as unknown as V4Path;
+
+  it("two or more are a dig each, in the order picked; one card, and picks of a path, stay one dig", () => {
+    const three = cardDigsOf(picks(null, card("o:1"), card("w"), card("o:0")))!;
+    expect(three.map((dig) => (dig.kind === "picks" ? dig.picks.map((pick) => pick.key) : []))).toStrictEqual([["open:o:1"], ["open:w"], ["open:o:0"]]);
+    expect(three.every((dig) => dig.kind === "picks" && dig.path === null)).toBe(true);
+    expect(cardDigsOf(picks(null, card("w")))).toBeNull();
+    expect(cardDigsOf(picks(PATH, card("x", "p1"), card("y", "p1")))).toBeNull();
+    expect(cardDigsOf({ kind: "path", path: PATH })).toBeNull();
+    // The open questions an earlier dig named together, dug again: the same rule, and never for questions of a path.
+    const question = (id: string, pathId: string | null = null) => ({ id, text: `Card ${id}?`, pathId } as unknown as V4OpenQuestion);
+    expect(cardDigsOf({ kind: "open", questions: [question("w"), question("o:0")] })!.map(digTargetKey))
+      .toStrictEqual([digTargetKey(picks(null, card("w"))), digTargetKey(picks(null, card("o:0")))]);
+    expect(cardDigsOf({ kind: "open", questions: [question("w")] })).toBeNull();
+    expect(cardDigsOf({ kind: "open", questions: [question("x", "p1"), question("y", "p1")] })).toBeNull();
+  });
+
+  it("one card alone is the same place whether it was ticked or dug from its own panel", () => {
+    const open: DigTarget = { kind: "open", questions: [{ id: "w", text: "Card w?", pathId: null } as unknown as V4OpenQuestion] };
+    expect(digTargetKey(picks(null, card("w")))).toBe(digTargetKey(open));
+    expect(digTargetKey(picks(null, card("w")))).not.toBe(digTargetKey(picks(null, card("o:0"))));
+  });
+
+  it("a press that names a card whose dig waits is on its way, alone or among others; another card is not", () => {
+    addDig({ ...inputOf("w", async () => started("a")), dig: { target: picks(null, card("w")), mode: "quick", sendsAt: Date.now() + DIG_UNDO_MS } });
+    const waits = (target: DigTarget): boolean => waitingDigFor(readDigUndo(), "public:page", target) !== null;
+    expect(waits(picks(null, card("o:0"), card("w")))).toBe(true);
+    expect(waits({ kind: "open", questions: [{ id: "w", text: "Card w?", pathId: null } as unknown as V4OpenQuestion] })).toBe(true);
+    expect(waits(picks(null, card("o:0"), card("o:1")))).toBe(false);
+    expect(waits(picks(PATH, card("w", "p1")))).toBe(false);
+  });
+
+  describe("their quota words", () => {
+    const CATALOG = { "v4.cards.start": "Start {count} digs", "v4.undo.barShare": "up to {percent}%", "v4.dig.yourPicks.one": "Dig into this", "v4.dig.yourPicks.other": "Dig into your picks" };
+    const usual: TypicalShare = { month_permille: 11, month_high_permille: 22 };
+    const quota = (more: Partial<V4DigQuota> = {}): V4DigQuota => ({ label: () => "Dig into your picks · up to 11%", share: () => 11, typical: () => usual, waitLine: null, ...more } as V4DigQuota);
+    const two = picks(null, card("w"), card("o:0"));
+    const one = picks(null, card("w"));
+    const of = (read: V4DigQuota): V4DigQuota => withSeveralDigs(read, cardDigsOf, CATALOG, "en");
+
+    it("say how many start and what they take together; a press that is one dig keeps its own", () => {
+      expect(of(quota()).label(two)).toBe("Start 2 digs · up to 22%");
+      expect(of(quota()).share(two)).toBe(22);
+      expect(of(quota()).typical!(two)).toStrictEqual({ month_permille: 22, month_high_permille: 44 });
+      expect([of(quota()).label(one), of(quota()).share(one), of(quota()).typical!(one)]).toStrictEqual(["Dig into your picks · up to 11%", 11, usual]);
+    });
+
+    it("name no sum while the share of one is not known, and no first estimate, whose sentence is of one dig", () => {
+      expect(of(quota({ share: () => null })).label(two)).toBe("Start 2 digs");
+      expect(of(quota({ share: () => null })).share(two)).toBeNull();
+      expect(of(quota({ typical: () => ({ ...usual, basis: "FIRST" }) as TypicalShare })).typical!(two)).toBeNull();
+    });
+
+    it("while new digs wait for a reset, keep the reset time", () => {
+      const waiting = quota({ label: () => "Dig into your picks · after 14:00", waitLine: "Later." });
+      expect(of(waiting).label(two)).toBe("Start 2 digs · after 14:00");
+    });
   });
 });
