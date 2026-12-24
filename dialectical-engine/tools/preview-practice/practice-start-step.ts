@@ -131,7 +131,7 @@ export function assertPracticeStartInForce(start: PracticeStartStep, view: Start
  * Step 4's --shape-policy file (plan Task 91b Step 4; written outside the repository, never committed): the export's own
  * debateShapePolicy row of its newest version (so `plans.free` is the release's own Free row, never the start values), the start
  * step's start values added, and `plans.premium` given that row's Plus sizes (the practice asks without billing, so Plus is measured
- * as premium), and the end-game policy as every version this release publishes gets it (`withEndGamePolicy`). Checked by the register's own parser; refused when the newest version holds no such row.
+ * as premium), and the end-game policy as a version published with `--end-game on` has it (`withEndGamePolicy`). Checked by the register's own parser; refused when the newest version holds no such row.
  */
 export function practiceStartShapePolicyOf(register: PracticeRegisterExport): DebateShapePolicy {
   const newest = register.versions[register.versions.length - 1]?.register_version;

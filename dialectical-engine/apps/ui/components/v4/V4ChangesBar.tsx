@@ -14,7 +14,8 @@ import { shortText } from "./V4MapTree";
  * V4 screen review (owner picks 3 Nov 2026):
  * - journey-f10: the notice above the map has one name, "What your digs did", and map-d5's "What this round did for you"
  *   list folds into it: one plain line per path a dig settled, with the three result tags (Corrected, Added to,
- *   Confirmed; journey-f11), and the win sentence "Confirmed: the answer holds." when every dig confirmed its path.
+ *   Confirmed; journey-f11), and the win sentence "Confirmed: the answer holds." when every dig confirmed its path. A path a dig
+ *   left as it was, and that may not be called confirmed, says only that it did not change.
  * - dig-f3: the news bar is the finished-dig notice and speaks as a result: "Done: “Mostly renewables” changed." with
  *   [See it], or with several "Done: your digs finished." with [Show me]. No count of news.
  * - wait-f15 / map-f21: the first arrival of the answer is never news (the page decides that, lib/v4/readyMoment.ts).
@@ -56,6 +57,8 @@ export function V4ChangesBar(props: Readonly<{
   focusAfter?: () => HTMLElement | null;
   /** journey-f10: every path a dig settled on this map, with its result. */
   results: readonly PathResult[];
+  /** One company's AIs wrote the main answer as it stands (the map's `answerOneCompany`): nothing says that it holds. */
+  answerOneCompany?: boolean | undefined;
   catalog: MessageCatalog;
 }>) {
   const { headline, sinceLastVisit, stops, onSee, onDismiss, results, catalog } = props;
@@ -95,11 +98,13 @@ export function V4ChangesBar(props: Readonly<{
       )}
       {results.length === 0 ? null : (
         <>
-          {answerHolds(results) ? <p className="sm b m4DigsDidHolds">{t(catalog, "v4.digsDid.holds")}</p> : null}
+          {props.answerOneCompany !== true && answerHolds(results) ? <p className="sm b m4DigsDidHolds">{t(catalog, "v4.digsDid.holds")}</p> : null}
           <ul className="stack g4 m4DigsDidList">
             {results.map((entry) => (
               <li key={entry.path.id} className={`sm t2 m4DigsDidLine m4DigsDid-${entry.result}`}>
-                <ReadyWords text={readyText(catalog, `v4.digsDid.line.${entry.result}`, pathName(entry.path.line))} />
+                {entry.result === "UNCHANGED"
+                  ? <><span data-ai-generated="true">{pathName(entry.path.line)}</span>{" · "}{t(catalog, "v4.rewrite.state.NO_CHANGE")}</>
+                  : <ReadyWords text={readyText(catalog, `v4.digsDid.line.${entry.result}`, pathName(entry.path.line))} />}
               </li>
             ))}
           </ul>

@@ -453,7 +453,7 @@ describe("a person's own presses with a vendor out of reach", () => {
         const answering = out.length === 2 ? 0 : out[0] === "deepinfra" ? 1 : 4;
         expect(await start()).toBe(answering);
         expect(await start()).toBe(answering);
-        await clarifyForAsk({ owner: { ownerRef: personOf().ownerRef, funding: null }, questionLine: `And ${lineOf(at)}`, madeFor: { tryRef: null }, signal: new AbortController().signal, port: server.askClarify });
+        await clarifyForAsk({ owner: { ownerRef: personOf().ownerRef, funding: null }, questionLine: `And ${lineOf(at)}`, madeFor: { tryRef: null }, signal: new AbortController().signal, port: server.askClarify, withOutcome: true });
         expect(await start()).toBe(answering);
         await note();
         vi.setSystemTime(Date.now() + MINUTE);

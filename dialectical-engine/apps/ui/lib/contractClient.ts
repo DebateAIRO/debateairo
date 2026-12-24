@@ -17,6 +17,7 @@ import { noteSessionAnswer, pageLoaded, sendAsThisPage, sessionNamed, sessionNot
 import { clientPartNow, fetchClientPart, fetchClientPartForPage, type ClientPart } from "./contractClientLate.js";
 import { sessionForgotten } from "./sessionForgotten.js";
 import { noteReleaseHeader, withNewerVersionWatch } from "./v3/releaseWatch.js";
+import { fetchWithKnownMarks } from "./v4/knownMarks.js";
 
 /**
  * UI-01 (DR-145): V2's browser data access, swapped onto V3's typed contract
@@ -348,7 +349,7 @@ export function createBrowserContractClient(
   apiBase: string = API_BASE
 ): ContractClient {
   const contractOrigin = typeof window === "undefined" ? "http://localhost" : window.location.origin;
-  const sameOriginFetch = createSameOriginFetch(apiBase, shareInFlightGets(fetchImplementation));
+  const sameOriginFetch = fetchWithKnownMarks(createSameOriginFetch(apiBase, shareInFlightGets(fetchImplementation)));
   // Side-by-side spec §7 (plan C13): an answer this page cannot read, or one a newer release made, also tells the watch.
   const make = (part: ClientPart): ContractClient =>
     withNewerVersionWatch(part.createContractClient(contractOrigin, sameOriginFetch, { mode: "cookie" }));
@@ -388,9 +389,9 @@ export function isNotFound(failure: unknown): boolean {
   return failure instanceof ContractHttpError && failure.code === "NOT_FOUND";
 }
 
-/** readSession proves the browser's HttpOnly cookie names a real asker identity. */
-export async function validateSession(client: ContractClient = contractClient): Promise<void> {
-  await client.readSession();
+/** readSession proves the browser's HttpOnly cookie names a real asker identity. Answers whose it is. */
+export async function validateSession(client: ContractClient = contractClient): Promise<unknown> {
+  return client.readSession();
 }
 
 // The maker's script for this page: at once when the browser holds a session, else once the page has loaded.

@@ -1089,7 +1089,7 @@
   "staff.rightNow.head.PARTLY": "Nobody is waiting yet, but some new debates would have to wait",
   "staff.rightNow.oneCompany.tag": "New debates have to wait or start with one company",
   "staff.rightNow.oneCompany.head": "Nobody is waiting yet, but a new debate would have to wait or start with one company",
-  "staff.rightNow.oneCompany.why": "Only one company answers, {company}. A new debate waits for the others, unless its person chooses to start with one company.",
+  "staff.rightNow.oneCompany.why": "Only one company answers, {company}. A new debate can start only if its person chooses to start with one company.",
   "staff.rightNow.oneCompany.carryOn": "Debates that already run go on as far as they can.",
   "staff.rightNow.oneCompany.apart.tag": "{none} debates cannot start, and {one} debates have to wait or start with one company",
   "staff.rightNow.oneCompany.apart.head": "Nobody is waiting yet. A new {none} debate would have to wait, and a new {one} debate would have to wait or start with one company.",

@@ -13,6 +13,7 @@ import {
   type AskRequest, type PurposeAnswer, type SignedStartList, type SignedStartMenu, type StartList, type StartMenu, type StartPathChoice,
   type StartPaths
 } from "@debateai/contract";
+import { joinedPathWords } from "@debateai/kernel";
 import {
   debateShapePolicyStartValues, debateShapeStartStepStartValues, type DebateShapePlanKey, type DebateShapePolicy
 } from "@debateai/register";
@@ -24,7 +25,7 @@ import {
   signBriefCandidatePaths, startQuestionCheckText, startStepOnInView, startTextsOfBody, startWidthsOfView, wholeQuestionCheckText, type AskStartHandOver
 } from "../../apps/api/src/start-paths-at-ask.js";
 import {
-  newStartStepKey, signStartCheck, signStartList, signStartMenu, startDigTryRefOf, startTryRefOfCheck, startTryRefOfId
+  newStartStepKey, signStartCheck, signStartCombine, signStartList, signStartMenu, startDigTryRefOf, startMembersHash, startPickTextsHash, startPublicDigContextOf, startTryRefOfCheck, startTryRefOfId
 } from "../../apps/api/src/start-step/signing.js";
 import { createBeforeStartLinks, startFailedWithRun } from "../../apps/api/src/start-step/before-start.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
@@ -134,6 +135,8 @@ const PUBLIC_TREE = Object.freeze({
 
 type Over = Readonly<{ view?: AdmissionView | null; outcome?: QuestionCheckOutcome; outcomeOf?: (text: string) => QuestionCheckOutcome;
   key?: "NONE"; dig?: boolean; publicTree?: boolean;
+  /** The suggestions the stranger's public page offers under its answer, by id. */
+  offered?: Readonly<Record<string, string>>;
   suggestions?: Readonly<Record<string, string>>; linkFails?: boolean; submitFails?: Error }>;
 function apiOver(over: Over = {}) {
   const checked: string[] = [];
@@ -170,7 +173,8 @@ function apiOver(over: Over = {}) {
       suggestionReads.push(suggestionId);
       return over.suggestions?.[suggestionId] ?? null;
     } }),
-    ...(over.publicTree === true ? { publicTree: PUBLIC_TREE } : {})
+    ...(over.publicTree === true ? { publicTree: over.offered === undefined ? PUBLIC_TREE : { ...PUBLIC_TREE, readPublicDebate: async () => ({ ...await PUBLIC_TREE.readPublicDebate() as object,
+      suggestions: Object.entries(over.offered!).map(([suggestion_id, text]) => ({ suggestion_id, text })) }) as never } } : {})
   } as never);
   const post = (payload: AskRequest | string) => api.inject({ method: "POST", url: "/v1/asks", payload,
     headers: typeof payload === "string" ? { ...HEADERS, "content-type": "application/json" } : HEADERS });
@@ -612,6 +616,68 @@ describe("Task 36b: a public dig's picks become its paths where the step runs, a
     expect(h.typed).toEqual([expect.objectContaining({ typed: [{ id: "pick:0", text: PICKS[0]!.text }, { id: "pick:1", text: PICKS[1]!.text },
       { id: "question", text: LINE }] })]);
     await h.api.close();
+  });
+
+  it("(a2) a suggestion the page offers, picked word for word, is handed on as the AIs' once the check has passed; the check reads what it read before", async () => {
+    const h = apiOver({ dig: true, publicTree: true, offered: SUGGESTED });
+    expect((await h.post(publicAsk(PICKS))).statusCode).toBe(202);
+    const verified = handOverOf(h).verified!;
+    expect(verified.paths.map((path) => path.author)).toEqual(["PERSON_OWN_VIEW", "AI_SUGGESTION"]);
+    expect(verified.paths[1]).toMatchObject({ ownWords: [], viewpoints: [{ own: false }] });
+    expect(verified.ownWords).toEqual([PICKS[0]!.text]);
+    // The suggestion is the page's own words: context, never judged as typed. The person's view is judged.
+    expect(h.typed).toEqual([expect.objectContaining({ typed: [{ id: "pick:0", text: PICKS[0]!.text }, { id: "question", text: LINE }] })]);
+    // The run behind the page is never read for it.
+    expect(h.suggestionReads).toEqual([]);
+    // A check that finds something still answers as it did, and nothing is handed on.
+    const refused = apiOver({ dig: true, publicTree: true, offered: SUGGESTED, outcome: { outcome: "REFUSE", reason: "HARM" } as never });
+    expect((await refused.post(publicAsk(PICKS))).statusCode).not.toBe(202);
+    expect(refused.submitted).toHaveLength(0);
+    await h.api.close();
+    await refused.api.close();
+  });
+
+  it("(a3) a suggestion with a word changed, or under an id the page does not offer, stays the person's; two offered ones joined as the page joins them are the AIs'", async () => {
+    const reworded = { ...PICKS[1]!, text: `${PICKS[1]!.text} And when?` };
+    const unknown = { ...PICKS[1]!, suggestion_id: "sg-9" };
+    for (const pick of [reworded, unknown]) {
+      const h = apiOver({ dig: true, publicTree: true, offered: SUGGESTED });
+      expect((await h.post(publicAsk([PICKS[0]!, pick]))).statusCode).toBe(202);
+      expect(handOverOf(h).verified!.paths.map((path) => path.author)).toEqual(["PERSON_OWN_VIEW", "PERSON_EDITED"]);
+      expect(handOverOf(h).verified!.paths[1]!.ownWords).toContain(pick.text);
+      await h.api.close();
+    }
+    const second = { kind: "NEEDS_MORE_WEB" as const, suggestion_id: "sg-2", place: "path:pos-1", text: "Can the grid carry the power?" };
+    const words = joinedPathWords([PICKS[1]!, second].map((pick) => ({ title: pick.text, question: pick.text })));
+    const joined = (picks: NonNullable<AskRequest["public_parent"]>["picks"]) => ({ ...publicAsk(picks), start_paths: { source: "DIG_PICKS" as const, width: 1,
+      chosen_by: "PERSON" as const, paths: [{ ...words, members: [{ pick_no: 1 }, { pick_no: 2 }] }] } });
+    const h = apiOver({ dig: true, publicTree: true, offered: { ...SUGGESTED, "sg-2": second.text } });
+    expect((await h.post(joined([PICKS[1]!, second]))).statusCode).toBe(202);
+    expect(handOverOf(h).verified!.paths[0]).toMatchObject({ author: "AI_COMBINED", ownWords: [] });
+    await h.api.close();
+    const mixed = apiOver({ dig: true, publicTree: true, offered: SUGGESTED });
+    expect((await mixed.post(joined([PICKS[1]!, second]))).statusCode).toBe(202);
+    expect(handOverOf(mixed).verified!.paths[0]!.author).toBe("PERSON_EDITED");
+    await mixed.api.close();
+  });
+
+  it("(a4) joined words the AI wrote for two offered picks are the AIs'; written from a request that gave a card a title of its own, they are the person's, and judged", async () => {
+    const second = { kind: "NEEDS_MORE_WEB" as const, suggestion_id: "sg-2", place: "path:pos-1", text: "Can the grid carry the power?" };
+    const picks = [PICKS[1]!, second];
+    const words = { title: "Who is to blame", question: "Is Dan Popescu of 5 Oak Street to blame for the late years?" };
+    const press = async (title: string | null) => {
+      const h = apiOver({ dig: true, publicTree: true, offered: { ...SUGGESTED, "sg-2": second.text } });
+      const members = picks.map((pick, at) => ({ viewpoint_id: null, pick_no: at + 2, title: at === 0 ? title : null, question: pick.text }));
+      const combine_ref = signStartCombine(KEY, { ownerScope: SCOPE, context: startPublicDigContextOf(KEY, { ownerScope: SCOPE, parentRunId: PUBLIC_PARENT_RUN_ID }), ...words,
+        membersHash: startMembersHash(members), pickTextsHash: startPickTextsHash(members) });
+      expect((await h.post({ ...publicAsk(picks), start_paths: { source: "DIG_PICKS", width: 1, chosen_by: "PERSON",
+        paths: [{ ...words, members: [{ pick_no: 1 }, { pick_no: 2 }], combine_ref }] } })).statusCode).toBe(202);
+      const judged = (h.typed[0] as Readonly<{ typed: readonly Readonly<{ text: string }>[] }>).typed.some((one) => one.text.includes(words.question));
+      await h.api.close();
+      return [handOverOf(h).verified!.paths[0]!.author, judged];
+    };
+    expect(await press(null)).toEqual(["AI_COMBINED", false]);
+    expect(await press("Dan Popescu of 5 Oak Street is to blame")).toEqual(["PERSON_EDITED", true]);
   });
 
   it("(b) on a version without the switch: 202 and no hand-over (today's public dig; its level fifth)", async () => {

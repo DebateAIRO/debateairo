@@ -211,6 +211,19 @@ describe("Start waits for the paths", () => {
     expect(calls.onStart).not.toHaveBeenCalled();
   });
 
+  it("SHOW_PATHS: nobody asked for paths yet, so the button asks for them; SHOW_PATHS_WAIT: the same words, not pressable yet", async () => {
+    await mount(props({ state: "SHOW_PATHS" }));
+    expect(startButton().textContent).toBe("Show me the paths");
+    expect(startButton().disabled).toBe(false);
+    await press(startButton());
+    expect(calls.onStart).toHaveBeenCalledTimes(1);
+    await rerender(props({ state: "SHOW_PATHS_WAIT" }));
+    expect(startButton().textContent).toBe("Show me the paths");
+    expect(startButton().disabled).toBe(true);
+    await press(startButton());
+    expect(calls.onStart).toHaveBeenCalledTimes(1);
+  });
+
   it("READY: 'Start investigating' presses Start", async () => {
     await mount(props());
     expect(startButton().textContent).toBe("Start investigating");

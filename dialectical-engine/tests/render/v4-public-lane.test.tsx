@@ -1439,16 +1439,21 @@ describe("the map's dig flow on a public page (owner screen review, 3 Nov)", () 
     });
   });
 
+  const SAME_LINE = { state: "ON_THE_PAGE", rewrite: { line: "SAME", summary: "s", fate: "PARTLY_HELD", what_changed: [] } };
+  const ONE_COMPANY = { one_company: true } as const;
+  const ONE_COMPANY_ANSWER = { main_answer_update: { ...debate().main_answer_update!, one_company: true } } as const;
   it.each([
-    [{ state: "ON_THE_PAGE", rewrite: { line: "SAME", summary: "s", fate: "PARTLY_HELD", what_changed: [] } }, "CONFIRMED", "Confirmed: the answer holds."],
+    [SAME_LINE, "CONFIRMED", "Confirmed: the answer holds."],
+    [SAME_LINE, "CONFIRMED", "The dig didn't change this path.", ONE_COMPANY],
+    [SAME_LINE, "CONFIRMED", "The dig didn't change this path.", ONE_COMPANY_ANSWER],
     [{ state: "KEPT_PRIVATE" }, "KEPT_PRIVATE", "Kept with you: the public page is unchanged."],
     [{ state: "CHECKING" }, "CHECKING", "An AI is checking this before it can change the public page."]
-  ])("public-d2 A: %o reads as %s", async (contribution, kind, words) => {
+  ])("public-d2 A: %o reads as %s: %s", async (contribution, kind, words, facts: Partial<PublicDebate> = {}) => {
     vi.useFakeTimers();
     const line = debate().contributions![0]!.line;
     lane.readRun = vi.fn(async () => ({ state: "SETTLED", hold_until: null }));
     lane.readRunAnswer = vi.fn(async () => ({ contribution: { public_ref: PUBLIC_REF, ...contribution, ...("rewrite" in contribution ? { rewrite: { ...contribution.rewrite, line } } : {}) } }));
-    await mount(debate());
+    await mount({ ...debate(), ...facts });
     await openRows();
     await click(firstOpen());
     await write(host!.querySelector<HTMLTextAreaElement>(VIEW)!, "Mine.");
@@ -1457,6 +1462,7 @@ describe("the map's dig flow on a public page (owner screen review, 3 Nov)", () 
     const card = host!.querySelector("[data-public-dig-card]")!;
     expect(card.getAttribute("data-public-dig-card")).toBe(kind);
     expect(card.textContent).toContain(words);
+    if ("one_company" in facts || "main_answer_update" in facts) expect(card.textContent).not.toContain("holds");
     expect(card.querySelector("[role=alert]")).toBeNull();
     // "Open it" leads to the dig's own page only where the dig is not on this page.
     expect(card.querySelector("[data-public-dig-open-it]") === null).toBe(kind === "CONFIRMED");

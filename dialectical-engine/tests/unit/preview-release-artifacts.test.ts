@@ -914,6 +914,37 @@ describe('native-plan: publish kit v2 (plan -> owner review -> publish -> verify
     expect(existsSync(out)).toBe(false);
   });
 
+  // The end game's one word: the plan carries it, publish carries it on; without it no field, so the debate shape row stays as the base has it.
+  it('plan --end-game on or off: the plan carries the word, publish carries it on; absent, no field', async () => {
+    const t = await staged();
+    for (const word of ['on', 'off']) {
+      const out = join(t.s.art, `native-plan-end-game-${word}.json`);
+      const plan = read(await run(t.nativePlan('plan', ['--end-game', word]).with(-1, out), t.s.layout));
+      expect(plan).toEqual({ ...t.plan, endGame: word });
+      expect(operator.validateNativePlan(plan)).toEqual(plan);
+      if (word === 'off') continue;
+      const proposal = t.writeProposal(t.proposalOf());
+      const publish = read(await run(t.nativePlan('publish', ['--proposal', proposal.path, '--approved-delta-sha256', t.snapshot.deltaSha256], out), t.s.layout, deps));
+      expect(publish.endGame).toBe('on');
+      expect(operator.validateNativePlan(publish)).toEqual(publish);
+    }
+    expect(t.plan).not.toHaveProperty('endGame');
+    for (const bad of ['ON', 'yes', '', true, false, null]) expect(() => operator.validateNativePlan({ ...t.plan, endGame: bad })).toThrow();
+    for (const operation of ['verify', 'apply-and-plan']) expect(() => operator.validateNativePlan({ ...t.plan, operation, endGame: 'on' })).toThrow();
+  });
+
+  it.each([
+    ['an unknown value', 'plan', ['--end-game', 'yes']],
+    ['upper case', 'plan', ['--end-game', 'ON']],
+    ['a word on verify', 'verify', ['--end-game', 'on']],
+    ['a word on publish', 'publish', ['--end-game', 'on']]
+  ])('refuses the end game word with %s and writes nothing', async (_name, operation, extra) => {
+    const t = await staged();
+    const out = join(t.s.art, 'native-plan-end-game-refused.json');
+    await expect(run(t.nativePlan(operation, extra).with(-1, out), t.s.layout)).rejects.toMatchObject({ code: 'ARGUMENTS_REFUSED' });
+    expect(existsSync(out)).toBe(false);
+  });
+
   // Grouped panel scoring: the upload's plan names per-path (or per-argument, the way back); publish carries it; without the flag the
   // base's panelScoringPolicy row is kept, or there is none.
   it('plan --panel-scoring per-path: the plan carries PER_PATH, publish carries it on; per-argument is the way back; absent, no field', async () => {
