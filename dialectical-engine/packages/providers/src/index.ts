@@ -3918,6 +3918,8 @@ export * from "./preview-line-up.js";
 // Side-by-side spec §13, addition D24 (owner 2026-10-22: providers only, not the models, listed automatically): the
 // companies the declared targets reach, for the "AI providers" legal page.
 export { PROVIDER_COMPANY_HOSTS, providerCompaniesOfTargets } from "./provider-companies.js";
+// The companies text may be sent to: the ones the public Provider Register lists, confirmed.
+export * from "./register-companies.js";
 // Parallel calls §3.3 (owner ruling O4): one probe for a busy preview model.
 export * from "./preview-busy.js";
 

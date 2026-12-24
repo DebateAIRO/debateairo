@@ -2090,6 +2090,7 @@ packages/providers/src/prompt-tripwire.ts
 packages/providers/src/provider-companies.ts
 packages/providers/src/provider-probe.ts
 packages/providers/src/refusal-record.ts
+packages/providers/src/register-companies.ts
 packages/providers/src/reply-fixer.ts
 packages/providers/src/reply-words.ts
 packages/providers/src/sent-form.ts

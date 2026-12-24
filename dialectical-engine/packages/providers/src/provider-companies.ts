@@ -7,13 +7,14 @@
  * connections' hosts (`PREVIEW_DEEPINFRA_BASE_URL`, `PREVIEW_ANTHROPIC_BASE_URL`, `PREVIEW_NANOGPT_BASE_URL`, `OPENAI_BASE_URL`) map to
  * the company keys the website's reviewed catalogue knows (`apps/ui/lib/legal/pages.ts`).
  * A loopback or private host (local mode only; hosted refuses them, `assertHostedProviderTargets`) sends nothing to an
- * outside company and is left out, and so is a target whose reviewed row its provider does not serve to our account
- * (`notServedToUs`). Any other public host is `host:<hostname>` (ruling R20): the page still shows it, as an unchecked
+ * outside company and is left out, and so is a reviewed target of a company that is not on the Register
+ * (`REGISTER_COMPANIES`), which is never asked. Any other public host is `host:<hostname>` (ruling R20): the page still shows it, as an unchecked
  * row headed by its host name, so a company that receives text is never hidden. No model id, no URL path, no price
  * leaves this function.
  */
 import { isRefusedHostedProviderHost, type ProviderDiscoveryTarget } from "./index.js";
 import { previewModelRowForEndpoint } from "./preview-models.js";
+import { companyOnRegister } from "./register-companies.js";
 
 /** Addition D24: the reviewed connections' hosts and the company each one is (lower case, no trailing dot). */
 export const PROVIDER_COMPANY_HOSTS: Readonly<Record<string, "anthropic" | "deepinfra" | "nanogpt" | "openai">> = Object.freeze({
@@ -42,18 +43,17 @@ function companyHostOf(baseUrl: string): string {
  * answers it on `GET /v1/public/ai-providers`. Never throws for a parsed target (`parseProviderDiscoveryTargets` admits
  * only an absolute http(s) URL).
  *
- * A target that is exactly a reviewed row marked `notServedToUs` (NanoGPT's GPT-6 Luna) does not count: this code
- * neither seals nor passes for activation a settings version that seats it, so no debate text goes to that company
- * through it, and the texts do not name the company for it. Its company is still answered when another of its targets
- * counts. A partner-served row (`partnerServed`) counts
- * as before: its company serves the site's other models.
+ * A target that is exactly a reviewed row of a company that is not on the Register (NanoGPT's GPT-6 Luna) does not count: no
+ * text goes there, since every call to it is refused (`previewRowMayBeAsked`). A partner-served row (`partnerServed`), refused
+ * too, still counts: its company serves the site's other models.
  */
 export function providerCompaniesOfTargets(targets: readonly ProviderDiscoveryTarget[]): readonly string[] {
   const companies = new Set<string>();
   for (const target of targets) {
     const host = companyHostOf(target.baseUrl);
     if (isRefusedHostedProviderHost(host)) continue;
-    if (previewModelRowForEndpoint(target.baseUrl, target.model)?.notServedToUs === true) continue;
+    const reviewed = previewModelRowForEndpoint(target.baseUrl, target.model);
+    if (reviewed !== undefined && !companyOnRegister(reviewed.provider)) continue;
     companies.add(Object.hasOwn(PROVIDER_COMPANY_HOSTS, host) ? PROVIDER_COMPANY_HOSTS[host]! : `${PROVIDER_COMPANY_HOST_PREFIX}${host}`);
   }
   return Object.freeze([...companies].sort());
