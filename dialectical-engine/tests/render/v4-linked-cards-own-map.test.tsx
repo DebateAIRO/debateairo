@@ -363,6 +363,14 @@ describe("cards under the main question of the person's own public debate, where
     expect(box(M3)).not.toBeNull();
   });
 
+  it("its author's account is gone and the read gives no count: the line of any path whose author is gone, with no count", async () => {
+    stage.changes = changes({ added_paths: [{ position_ref: "added:more-kp01", line: "Prices fell.", summary: "In short.", fate: "HELD_UP", added_on: "2026-12-24", added_by: null }],
+      dug_cards: [{ place: M1, position_ref: "added:more-kp01" }] });
+    await mount();
+    expect(flat(page())).toContain(word("v4.map.addedOnPublicPage", { date: formatDate("en", "2026-12-24T00:00:00.000Z", { dateStyle: "long", timeZone: "UTC" }) }));
+    expect(flat(page())).not.toMatch(/cards together|\{count\}/u);
+  });
+
   it("on a private debate the same cards stay one dig, with a path for each", async () => {
     stage.public = false;
     await mount();
