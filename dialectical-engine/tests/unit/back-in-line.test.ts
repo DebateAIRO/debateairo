@@ -48,6 +48,6 @@ describe("a debate that finds too few companies' AIs at its first pickup", () =>
   it("ends its copy with a stop of its own, which no other error is; an AI that is gone from the release is not one that comes back", () => {
     expect(isBackInLineStop(backInLineStop())).toBe(true);
     for (const other of [new TypedDomainError("RUN_MONTH_PAUSED", "test"), new Error("RUN_BACK_IN_LINE"), null]) expect(isBackInLineStop(other)).toBe(false);
-    expect([...GONE_AT_PICKUP]).toEqual(["CLAIM_GATEWAY_UNRESOLVED", "CLAIM_MODEL_IDENTITY_CHANGED"]);
+    expect([...GONE_AT_PICKUP]).toEqual(["CLAIM_GATEWAY_UNRESOLVED", "CLAIM_MODEL_IDENTITY_CHANGED", "PROVIDER_PROBE_NOT_ON_REGISTER"]);
   });
 });
