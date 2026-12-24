@@ -33,7 +33,7 @@ import { PublicPageNote } from "./PublicPageNote";
  *   - public-d1 A: a V4 page that leads with the answer (the body is PublicDebateOverview → components/v4/V4PublicPage.tsx), in place of the classic
  *     workspace. That workspace's extra doors are gone with it (public-f1): the folded "Published by" header with its badges and disclosure, the
  *     "Details" drawer with its measures, and the snapshot download whose file carried the scores. The published line stays, as one quiet line.
- *   - public-f4: "Report a problem" (r2-14 A) sits at the top of the page and at the foot of each path; "Part of this debate was changed after review."
+ *   - public-f4: "Report a problem" (r2-14 A) sits under the answer and at the foot of each path; "Part of this debate was changed after review."
  *     is a quiet grey line under the question; the question's title is at the top on every screen.
  *   - public-f13: one sign-in read for the whole page; the report link, the dig boxes, the report press and the page's one call all read it.
  *   - Kept from the old page, in the reader's language: the site's AI notice (its strip, with the AI transparency link: published debates are labelled

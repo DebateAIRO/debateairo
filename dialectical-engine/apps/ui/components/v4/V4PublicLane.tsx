@@ -43,7 +43,7 @@ import { useIsOwnPrivateRow, usePrivateCopyLane } from "@/lib/v4/privateCopy";
 
 /*
  * Decisions 13, 16 and 22 of 31 Oct on a public page. Under each path: who added to it and when, the digs on it with their own paths, and "Dig into this";
- * the report button at the top of the page, with "Write a report". A signed-in stranger digs and writes on their own quota. The dig goes through the one ask hook (consent, room,
+ * the report button under the answer, with "Write a report". A signed-in stranger digs and writes on their own quota. The dig goes through the one ask hook (consent, room,
  * refusals), so the page starts nothing another way. Its words come from the reader's V4 catalogue, like V4's other labels.
  * Owner screen review (3 Nov): the map's dig flow (public-f11, dig-f25): Quick look, with Thorough on paid plans; the share before the press when the room read
  * says one; the site's one Undo window, during which nothing is sent or used (lib/v4/digUndo.ts). After it the person stays on the page, with a card under
@@ -79,7 +79,7 @@ const REPORT_HIDDEN_PAUSE_MS = 24 * 60 * 60_000;
  * debate twice in a row.
  */
 const REPORT_READ_GAP_MS = 1_000;
-/** The report button's place at the top of the page: where "Write a report" brings a visitor back to after signing in. */
+/** The report button's place under the answer: where "Write a report" brings a visitor back to after signing in. */
 const REPORT_ANCHOR = "public-report";
 
 export type V4PublicLaneConfig = Readonly<{

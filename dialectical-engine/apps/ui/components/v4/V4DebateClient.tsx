@@ -1534,7 +1534,7 @@ function V4Debate({
   });
   const publicLine = publicNotes.ownView;
 
-  // ── The report (R22 W5-1): its one button at the top, and its ready moment (journey-f17) ───────────────────────────────
+  // ── The report (R22 W5-1): its one button under the answer, and its ready moment (journey-f17) ──────────────────────────
   // V4 screen review (3 Nov 2026), report-d1 / report-d2 / report-f15: the report is asked for and waited for on the map,
   // the first question's report on a dig's map too (components/v4/useMapReport.tsx).
   const isDig = servedDig !== null;
@@ -2941,7 +2941,7 @@ function V4Debate({
               {...(runPhase ? { shownQuestion: firstCardQuestion(view) } : {})}
               lang={questionLocale(served?.language ?? served?.story?.language ?? null, isLocale(locale) ? locale : "en")}
               titleRef={headTitleRef}
-              // The four steps while the debate is asked and runs; a finished debate's report is the head's button.
+              // The four steps while the debate is asked and runs; a finished debate's report is the button under its answer.
               steps={runPhase ? <V4Steps current="map" shape="line" hrefs={{ report: reportHref }} catalog={catalog} /> : null}
               byline={byline}
               // The count is the public page's: it stands beside the public byline only.
@@ -3005,7 +3005,7 @@ function V4Debate({
           {/* report-d2: the report waiting for digs, being written or not written, in the shared waiting card. */}
           {runPhase || storyWait || apartShown ? null : report.waitCard}
           {/* dig-f19 / map-f17: once a report exists and the map moved on, the paths it does not have yet, named (that the report is
-              older, and the way to a newer one, are the report button's at the top). */}
+              older, and the way to a newer one, are the report button's, right under the answer). */}
           {runPhase || storyWait || map === null || apartShown ? null : (
             <V4ChangedSince
               changedSince={map.changedSince}
@@ -3187,7 +3187,7 @@ function V4Debate({
         >
           {/* The sheet opens straight at the outline. */}
           <V4Outline {...pieces} />
-          {/* While the debate runs, the four steps at the sheet's foot; a finished debate's report is the head's button. */}
+          {/* While the debate runs, the four steps at the sheet's foot; a finished debate's report is the button under its answer. */}
           {runPhase ? rail("steps") : null}
         </OutlineSheet>
       ) : null}

@@ -397,7 +397,7 @@ export function V4PathRewrite(props: Readonly<{
  * screen review (owner picks 3 Nov 2026), dig-f19 / map-f17: since the 31 Oct ruling the main answer updates itself after
  * each change, so a box shows only once a report exists and the map has moved on since it: the changed paths named (never a
  * count), and while a dig runs "It will wait for your dig in progress." (ruling F7; the owner's words in the fourth round, 6 Nov).
- * That the report is older, and the way to a newer one, are the report button's at the top (one button: the report's older state),
+ * That the report is older, and the way to a newer one, are the report button's, under the answer (one button: the report's older state),
  * so this box says only what changed. Hidden before any report, when nothing changed since it, and when no changed path can be
  * named. The fourth round also hides it whole while a new report version waits for digs or is being written (that version takes
  * these changes in), and brings it back only when the map changes after that version (`reportStage`; reportCoversChanges).

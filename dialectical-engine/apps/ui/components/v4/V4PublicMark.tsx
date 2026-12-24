@@ -10,8 +10,8 @@ import { refusalWhyKey } from "@/lib/v4/refusalWords";
 import { V4RefusalFacts } from "@/components/v4/V4RefusalFacts";
 
 /*
- * V4 screen review (owner picks 3 Nov 2026): one small grey line with a globe mark, in the same spot under the question
- * on every page of a debate that has a public page (journey-f20's "Public · Copy link", public-f26's line under the
+ * V4 screen review (owner picks 3 Nov 2026): one small grey line with a globe mark, in the same spot under the answer (while
+ * the debate runs, under the question) on every page of a debate that has a public page (journey-f20's "Public · Copy link", public-f26's line under the
  * breadcrumb with "See its page" and "Copy link"; on a phone "Copy link" opens the phone's own share sheet). Before it is
  * public, and when it was kept private, it says that stage instead, once the server says it (lib/v4/publicState.ts).
  * A stage that changes while the page is open changes at once, with the shared 1-second soft highlight. Nothing is kept

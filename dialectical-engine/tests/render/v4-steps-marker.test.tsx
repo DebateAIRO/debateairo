@@ -102,7 +102,7 @@ describe("read-f25: the map's rail shows all four steps, a dig's page too", () =
     }
   });
 
-  it("a finished dig's own page draws no steps line: its report is the head's button", async () => {
+  it("a finished dig's own page draws no steps line: its report is the button under the answer", async () => {
     const runId = crypto.randomUUID();
     harness.answer = seededAnswer(runId, { dig: digPart(crypto.randomUUID(), 2) });
     await mountMap(1600, runId);
@@ -117,7 +117,7 @@ describe("read-f25: the map's rail shows all four steps, a dig's page too", () =
 });
 
 describe("journey-f18: on a phone, the steps are at the top of the page (12-map.js MapPhone)", () => {
-  it("a finished debate on a phone draws no steps line: its report is the head's button", async () => {
+  it("a finished debate on a phone draws no steps line: its report is the button under the answer", async () => {
     await mountMap(375);
     expect(page().querySelector("nav.a4Steps")).toBeNull();
     expect(page().querySelector("[data-debate-head]")).not.toBeNull();

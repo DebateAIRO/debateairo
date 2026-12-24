@@ -10,6 +10,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSyn
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { languagesOwed, PAGE_SENTENCES_OLDER_THAN_THEIR_ENGLISH } from '../support/pageSentencesOlderThanEnglish.js';
 
 const read = (path: string) => readFileSync(resolve(import.meta.dirname, '../..', path), 'utf8');
 const guide = read('deploy/preview-release/v1/README.md');
@@ -4118,7 +4119,7 @@ describe('the end game in the guide: the way back, what people and the team see'
   });
 
   it('names exactly the lines that still stand in English in the other languages, and none of the end game\'s own', () => {
-    const section = stopPoint('f');
+    const [section, older] = stopPoint('f').split('Translated, but older than their English:') as [string, string | undefined];
     const named = [...section.matchAll(/`((?:v4|public)\.[A-Za-z0-9_.]+(?:\.\*)?)`/gu)].map(match => match[1]!);
     expect(named.length).toBeGreaterThan(0);
     const names = (key: string, name: string): boolean => name.endsWith('.*') ? key.startsWith(name.slice(0, -1)) : key === name;
@@ -4136,6 +4137,10 @@ describe('the end game in the guide: the way back, what people and the team see'
       `These lines are translated by now, or are gone. Take their names off the list in ${where}.`).toEqual([]);
     expect(stillEnglish.filter(key => /^v4\.(?:result|endGame)\./u.test(key)),
       'These are the end game\'s own lines, which the guide says are in every language. Translate them: they do not go on the list.').toEqual([]);
+    // Translated once, and untrue since their English changed: the record says which words of each language are the old ones.
+    expect([...(older ?? '').matchAll(/`((?:v4|public)\.[A-Za-z0-9_.]+)`/gu)].map(match => match[1]!).sort(),
+      `The lines of tests/support/pageSentencesOlderThanEnglish.ts that some language still owes, named in ${where}.`)
+      .toEqual(Object.keys(PAGE_SENTENCES_OLDER_THAN_THEIR_ENGLISH).filter(key => languagesOwed(key, language => catalog(language)[key]).length > 0).sort());
   });
 
   it('every code of the team\'s table is written by the code it names', () => {
