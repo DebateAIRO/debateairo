@@ -1,4 +1,4 @@
-import { purposeLinesAskForResult, type PurposeLines, type StartPathsSource } from "@debateai/contract";
+import { purposeLinesAskForResult, resultBriefOf, type PublicMaterial, type PurposeLines, type StartPathsSource } from "@debateai/contract";
 import type { ShapeLegKind } from "./shape-plan.js";
 
 /**
@@ -33,14 +33,92 @@ export function resultDebateOf(input: Readonly<{ pathsSource: StartPathsSource; 
 }
 
 /**
- * `resultDebateOf` for a run, its stored ask read through `readAskContract` only when the run's paths are not a dig's picks: a dig of picks
- * is never a result debate, so its stored ask is never read and a read that would fail cannot stop it (Task 8, leftover a; Task 8 review,
- * fix 7 pins this by behaviour, not by the runner's text). A read that answers nothing reads as no ask.
+ * The end game, stage 2, Task 20: the ask contract's mark of a dig in a debate that has an answer of the new kind. Submit writes it beside
+ * `dig_run` (apps/api/src/start-paths-at-ask.ts `digAskContractMember`), only under a settings version that writes end games; re-admission
+ * and a hand-over to a new release keep it as it is. `version` and `ref`: the answer's version and its open point the dig was started from,
+ * both null when it was started from none.
  */
-export async function resultDebateOfRun(input: Readonly<{ pathsSource: StartPathsSource; readAskContract: () => Promise<unknown>;
-  lines: PurposeLines | null; receiptResult: boolean }>): Promise<boolean> {
-  const askContract = input.pathsSource === "DIG_PICKS" || !input.receiptResult ? null : await input.readAskContract() ?? null;
-  return resultDebateOf({ pathsSource: input.pathsSource, askContract, lines: input.lines, receiptResult: input.receiptResult });
+export const DIG_END_GAME_ASK_CONTRACT_MEMBER = "dig_end_game";
+export type DigEndGameMark = Readonly<{ version: string | null; ref: string | null }>;
+
+/** The mark of a run's stored ask; null on a run that is no dig, without the member, or with one of another form. */
+export function digEndGameOfAskContract(askContract: unknown): DigEndGameMark | null {
+  if (!digRunOfAskContract(askContract)) return null;
+  const mark = (askContract as Readonly<Record<string, unknown>>)[DIG_END_GAME_ASK_CONTRACT_MEMBER];
+  if (typeof mark !== "object" || mark === null) return null;
+  const { version, ref } = mark as Readonly<Record<string, unknown>>;
+  return (version === null || typeof version === "string") && (ref === null || typeof ref === "string") ? Object.freeze({ version, ref }) : null;
+}
+
+/** What a run works for: FIRST writes the person's answer (a result debate); DIG is a dig in a debate that has one. */
+export type AnswerRole = "FIRST" | "DIG";
+/** The role and what the person wants of the answer, as they put it. */
+export type RunAnswerRole = Readonly<{ role: AnswerRole; wanted: string }>;
+
+/**
+ * What the page a dig was started on was asked for; null when its material holds no end game. A page staff corrected no longer says it: the
+ * page's own question stands for it, as in the answer written after such a dig (end-game-after-dig.ts).
+ */
+export function wishOf(material: Pick<PublicMaterial, "question" | "end_game_base">): string | null {
+  const endGame = material.end_game_base?.end_game;
+  if (endGame === undefined) return null;
+  return "corrected" in endGame ? material.question : endGame.asked_for;
+}
+
+/** What a look for that page's wish finds; NOT_JOINED_YET: the dig has no copy of a page yet. */
+export type DigWish = Readonly<{ wish: string | null }> | "NOT_JOINED_YET";
+/**
+ * How long a dig waits for the page its AIs read, from its start; the wait for the material a "try again" keeps is the same one.
+ */
+export const DIG_PAGE_WAIT_MS = 2 * 60_000;
+/** How long a dig sleeps between two looks for its public page. */
+const PUBLIC_PAGE_PAUSE_MS = 3_000;
+
+/**
+ * WHICH ROLE A RUN HAS IN THE PERSON'S ANSWER, read once per run from what is stored, or null: a run that argues, judges and reads as before.
+ * FIRST is exactly `resultDebateOf`. DIG is a dig whose stored ask holds the mark; what is wanted is the brief of its own stored lines (a
+ * private dig holds its parent's), else the wish of the public page it was started on.
+ *
+ * That page joins the run a moment after the run starts, so a dig waits for it in place (Ruling 123), until `DIG_PAGE_WAIT_MS` after
+ * `startedAt`: a refusal would use up the debate's one automatic retry. After it, and for a page without a wish, the dig runs as before, with
+ * one line in the log. A page that cannot be read counts as one not joined yet. `wait` is the runner's own and throws once its copy must end.
+ *
+ * A stored ask that cannot be read fails a first debate whose receipt holds an end game, and no other run: a dig never fails for its mark.
+ */
+export async function answerRoleOfRun(input: Readonly<{ pathsSource: StartPathsSource; readAskContract: () => Promise<unknown>;
+  lines: PurposeLines | null; receiptResult: boolean; publicAskedFor: () => Promise<DigWish>;
+  wait: (ms: number) => Promise<void>; startedAt: number; now: () => number; log: (event: string, detail: Record<string, unknown>) => void }>):
+  Promise<RunAnswerRole | null> {
+  let askContract: unknown;
+  try {
+    askContract = await input.readAskContract();
+  } catch (error) {
+    if (input.receiptResult && input.pathsSource !== "DIG_PICKS") throw error;
+    input.log("ANSWER_ROLE_ASK_UNREAD", {});
+    return null;
+  }
+  const brief = resultBriefOf(input.lines);
+  if (resultDebateOf({ pathsSource: input.pathsSource, askContract, lines: input.lines, receiptResult: input.receiptResult })) {
+    return brief === null ? null : Object.freeze({ role: "FIRST", wanted: brief });
+  }
+  if (digEndGameOfAskContract(askContract) === null) return null;
+  if (brief !== null) return Object.freeze({ role: "DIG", wanted: brief });
+  const until = input.startedAt + DIG_PAGE_WAIT_MS;
+  for (;;) {
+    let unread = false;
+    const page = await input.publicAskedFor().catch(() => { unread = true; return "NOT_JOINED_YET" as const; });
+    if (page !== "NOT_JOINED_YET") {
+      if (page.wish !== null) return Object.freeze({ role: "DIG", wanted: page.wish });
+      input.log("DIG_END_GAME_WITHOUT_WISH", {});
+      return null;
+    }
+    const left = until - input.now();
+    if (left <= 0) {
+      input.log("DIG_END_GAME_NOT_JOINED", unread ? { unread: true } : {});
+      return null;
+    }
+    await input.wait(Math.min(PUBLIC_PAGE_PAUSE_MS, left));
+  }
 }
 
 /**

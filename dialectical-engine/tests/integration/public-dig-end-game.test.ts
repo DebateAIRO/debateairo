@@ -34,6 +34,7 @@ import type { PublicationContentCheck } from "../../apps/api/src/publication-che
 import { PostgresPublicationApplication } from "../../apps/api/src/publications.js";
 import { canonicalPublicReviewBinding, groundFieldsOf } from "../../apps/api/src/staff/public-review.js";
 import { advanceHeldDig, openHeldMaterial } from "../../apps/runner/src/held-copy-dig.js";
+import { publicDigWish } from "../../apps/runner/src/public-dig-wish.js";
 import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL, composePathRewrite } from "../../apps/runner/src/path-rewrite-composition.js";
 import { openPublicMaterial } from "../../apps/runner/src/path-rewrite-sources.js";
 import { runDigPathRewrite } from "../../apps/runner/src/path-rewrite.js";
@@ -445,6 +446,8 @@ describe("a visitor's dig writes the whole answer again", () => {
     expect(await versionsOf(debate)).toEqual([expect.objectContaining({ trigger_run_id: run, outcome: "READY", failure_code: null })]);
     expect(by.answerCalls()).toEqual([WRITE, CHECK]);
     expect(material.end_game_base).toEqual({ end_game: GAME, notebook: pageBook(debate.position) });
+    // What its run works for, as the runner reads it (stage 2, Task 20); a run with no page of its own is told to look again.
+    expect([await publicDigWish(runner, run), await publicDigWish(runner, debate.root)]).toEqual([{ wish: GAME.asked_for }, "NOT_JOINED_YET"]);
     expect([by.written().get("wanted"), by.written().get("earlier_answer")]).toEqual([GAME.asked_for, endGameText(GAME)]);
     const { update_id: version } = await versionBy(debate, run);
     expect(await partsOf(debate.root)).toEqual(["endgame:first", `endgame:${version}`, "notebook:first", `notebook:${version}`].sort());
@@ -564,6 +567,7 @@ describe("a visitor's dig writes the whole answer again", () => {
     const by = world({ title: "Not this" });
     const { run, material } = await visitorDig(debate, by, { copyOfTheReleaseBefore: true });
     expect(material).not.toHaveProperty("end_game_base");
+    expect(await publicDigWish(runner, run)).toEqual({ wish: null });
     expect(by.answerCalls()).toEqual([]);
     // It ends at once, with a code of its own: no later try could read more than this copy holds.
     expect((await versionsOf(debate)).map((row) => [row.trigger_run_id, row.outcome, row.failure_code])).toEqual([[run, "FAILED", COPY_OUTDATED]]);
@@ -661,6 +665,7 @@ describe("after any of staff's three actions nothing staff's page does not show 
     const by = world({ title: "The corrected loaf" });
     const { run, material } = await visitorDig(debate, by, { card: "w" });
     expect(material.end_game_base!.end_game).toMatchObject({ harm: true, corrected: { answer: ["Corrected words"] } });
+    expect(await publicDigWish(runner, run)).toEqual({ wish: QUESTION });
     for (const one of ["Butter: 180 g", ...HIDDEN]) expect(JSON.stringify([material, by.sent]), one).not.toContain(one);
     expect(by.answerCalls()).toEqual([WRITE, CHECK]);
     const { update_id: version } = await versionBy(debate, run);
@@ -1063,7 +1068,14 @@ describe("a dig on a person's private copy writes the copy's whole answer again"
     const [debate, bo] = [await published(), await account()];
     const { run } = await copyDig(bo, debate, world({ title: "Before the review" }));
     expect((await answerOf(run))[0]!.outcome).toBe("READY");
+    // What its run works for: read only through the composition's own look, which is there only while the server offers private copies.
+    const wish = () => publicDigWish(runner, run, world({ title: "Not this" }).composed.settings.privateDigWish);
+    expect([await wish(), await publicDigWish(runner, run)]).toEqual([{ wish: GAME.asked_for }, "NOT_JOINED_YET"]);
+    expect(composePathRewrite({ pool: runner, members: [], targets: [{ providerRef: "ref-haiku", model: PATH_REWRITE_WRITER_MODEL }, { providerRef: "ref-glm", model: PATH_REWRITE_CHECKER_MODEL }],
+      log: () => undefined })!.settings).not.toHaveProperty("privateDigWish");
     await correct(debate);
+    // A review changed the page after the copy was sealed: it is not to be read any more, so it gives no wish.
+    expect(await wish()).toEqual({ wish: null });
     const shown = await copyOf(bo, debate);
     for (const one of HIDDEN) expect(JSON.stringify(shown), one).not.toContain(one);
     expect(Object.keys(shown.end_game ?? {}).filter((key) => key !== "harm" && key !== "corrected")).toEqual([]);

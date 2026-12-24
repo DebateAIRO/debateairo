@@ -24,6 +24,7 @@ import {
   addedCardPathOf, dossierFromMaterial, extractsOfPath, pageAnswerOf, pointsOfPath, publicEndGameInputOf, publicLanguageOf, publicPathOf, rootPathOf, segmentsOf, textOfContent,
   withReadingLevel, type NewerTexts
 } from "./public-tree-sources.js";
+import { DIG_PAGE_WAIT_MS, wishOf, type DigWish } from "./result-debate.js";
 import { readReplayBook, readTrySubjects, waiveRedoneCalls } from "./run-replay.js";
 
 /**
@@ -97,6 +98,16 @@ export async function readHeldMaterial(pool: Pool, digRunId: string):
   const opened = await withRunContentLease(pool, [digRunId], () => decryptContentForRun<unknown>(pool, digRunId, carrier, row.material_id, row.content, null));
   const parsed = PublicMaterialSchema.safeParse(opened);
   return parsed.success ? Object.freeze({ kind: "READ" as const, material: parsed.data, reviewed: row.reviewed }) : Object.freeze({ kind: "MALFORMED" as const });
+}
+/**
+ * What the page such a dig was started on was asked for (the end game, stage 2, Task 20), and nothing else of the copy. No wish when the
+ * material is not to be read (a review changed the page after it, or its text was deleted since) or is not of the page's form: no later look
+ * would find one.
+ */
+export async function heldDigWish(pool: Pool, digRunId: string): Promise<DigWish> {
+  const read = await readHeldMaterial(pool, digRunId);
+  if (read.kind === "NONE") return "NOT_JOINED_YET";
+  return Object.freeze({ wish: read.kind === "READ" && !read.reviewed ? wishOf(read.material) : null });
 }
 /** What the dig's AIs read; null when there is none to read (`readHeldMaterial`'s NONE or MALFORMED). */
 export async function openHeldMaterial(pool: Pool, digRunId: string): Promise<PublicMaterial | null> {
@@ -821,7 +832,7 @@ export const HELD_COPY_SWEEP_DEFAULTS = Object.freeze({ staleMs: 20 * 60_000, li
   /** How long after its reservation the sweep leaves a run's join to the Start that made it. */
   boundGraceMs: 60_000,
   /** How long a re-opened round waits for the material its owner's "try again" keeps, before it ends without it. */
-  materialWaitMs: 2 * 60_000,
+  materialWaitMs: DIG_PAGE_WAIT_MS,
   /** The pages with live copies settled in one pass after a review or a closure (0269). */
   pages: 20 });
 

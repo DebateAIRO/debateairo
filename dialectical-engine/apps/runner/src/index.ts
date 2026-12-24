@@ -361,8 +361,9 @@ import {
   type PathsRunPath
 } from "./path-plan.js";
 import { purposeLinesOf } from "./path-rewrite-sources.js";
+import { publicDigWish } from "./public-dig-wish.js";
 // Intent first, part 2: which arguing leg of a result debate takes the result wording.
-import { resultDebateOfRun, resultLegMark } from "./result-debate.js";
+import { answerRoleOfRun, resultLegMark, type RunAnswerRole } from "./result-debate.js";
 import { keepAliveProviderGateway, runKeepAliveScope, startRunKeepAlive, type RunnerTaskControl } from "./run-keep-alive.js";
 import type { RunnerRetirementSignal, TaskExecutionCounter } from "./runner-retirement.js";
 import {
@@ -6038,6 +6039,8 @@ export class WalkingSkeletonRunner {
     if (claimed === null) return { kind: "NO_WORK" };
     if (claimed.runId === null) throw new TypedDomainError("WORK_ITEM_WITHOUT_RUN", claimed.workItemId);
     const claimedRunId = claimed.runId;
+    /** When this copy took the debate: a dig waits for the public page it was started on from here (`answerRoleOfRun`). */
+    const claimedAtMs = Date.now();
     /** 0254: the steps this debate's paths reach and which path each root argues, for a failure's step (failure-site.ts). */
     const failureSteps = runFailureSteps();
     /**
@@ -6137,6 +6140,8 @@ export class WalkingSkeletonRunner {
      * guard alone.
      */
     const pathsTokenCount = settings.pathRewrite?.tokenCount;
+    /** The end game, stage 2, Task 20: the look for what a dig kept private works for; absent while the server offers no private copies. */
+    const privateDigWish = settings.pathRewrite?.privateDigWish;
     /** Reclaim resume: the replay book read inside the lease, closed when the lease ends (nothing replays after it). */
     let replayBookInLease: ReplayBook = EMPTY_REPLAY_BOOK;
     let executed: RunnerExecutionResult;
@@ -8575,6 +8580,11 @@ export class WalkingSkeletonRunner {
      * first debate, so its run's stored ask marks it, `dig_run`), and so does every run without paths: today's wording, byte for byte.
      */
     let resultDebate = false;
+    /**
+     * The end game, stage 2, Task 20: the run's role in the person's answer and what they want of it (`answerRoleOfRun`); null on every other
+     * run. FIRST is a result debate; DIG is a dig in a debate that has an answer, never a result debate itself.
+     */
+    let answerRole: RunAnswerRole | null = null;
     let pathsSetStored: StoredStartPathSet | null = null;
     /** V4 start step, Task 54: the gap round kept (paid plans), read for the story's "also raised"; null without one. */
     let pathsGapRound: PathGapRound | null = null;
@@ -8588,11 +8598,21 @@ export class WalkingSkeletonRunner {
       };
       const terminalCodes: readonly string[] = [PATHS_RUN_CODES.noSet, PATHS_RUN_CODES.menuInvalid];
       pathsPurposeLines = await purposeLinesOf(this.pool, run.runId);
-      // A dig of picks is never a result debate (`resultDebateOfRun` refuses its source first): its stored ask is not read. Nor is a run
-      // whose receipt was minted without an end game (`end_game_attackers`: a settings version that writes none).
-      resultDebate = await resultDebateOfRun({ pathsSource: pathsShape.pathsSource,
+      // A run whose receipt was minted without an end game (`end_game_attackers`: a settings version that writes none) and a dig of picks are
+      // never a result debate. A dig in a debate that has an answer may wait here for its public page, its claim renewed meanwhile by the
+      // keep-alive's own timer; the wait ends with the copy.
+      answerRole = await answerRoleOfRun({ pathsSource: pathsShape.pathsSource,
         readAskContract: async () => (await this.#runs.readStoredAsk(run.runId))?.askContract ?? null, lines: pathsPurposeLines,
-        receiptResult: pathsShape.endGameAttackers !== undefined });
+        receiptResult: pathsShape.endGameAttackers !== undefined,
+        publicAskedFor: () => publicDigWish(this.pool, run.runId, privateDigWish),
+        wait: async (ms) => {
+          keepAlive.assertMayCall();
+          await new Promise<void>((resolve) => { setTimeout(resolve, ms); });
+          keepAlive.assertMayCall();
+        },
+        startedAt: claimedAtMs, now: Date.now,
+        log: (event, detail) => { console.warn(JSON.stringify({ ...detail, kind: "DEBATEAI_ANSWER_ROLE", event, runId: run.runId })); } });
+      resultDebate = answerRole?.role === "FIRST";
       const lines = pathsPurposeLines;
       pathsQuestionLine = questionWithPurposeLines(run.questionLine, lines, { answersSaid: true });
       /** The seats in the shape's root order (distinct companies first): the list writers, the planner and the gap round sit here. */
@@ -8690,6 +8710,8 @@ export class WalkingSkeletonRunner {
           cap: webPlan.cap,
           paths: plannerPaths.map((path) => Object.freeze({ pathNo: path.pathNo, pathRef: path.pathId, chosen: pathChosenText(path) })),
           alreadyInvestigated: "", reuse: null, purposeLines: lines,
+          // Task 20: whose answer the run argues for, a dig's role too; absent on every other run.
+          ...(answerRole === null ? {} : { role: answerRole.role, wanted: answerRole.wanted }),
           // Intent first, part 2: a result debate's planner and page readers (asked only for a START path step, web-step.ts).
           result: resultDebate
         }),
@@ -11565,6 +11587,8 @@ export class WalkingSkeletonRunner {
       ...(oneCompany ? { oneCompany: true as const } : { checkerBackups: pathsCheckerBackups }),
       // R22 decision 28, as the closing's: the Haiku target's free count near the line (`pathsTokenCount`); none: the byte guard alone.
       tokenCount: pathsTokenCount, log: pathsLog,
+      // Task 20: every path of the debate, so a path's answer so far can say what belongs to another one.
+      ...(pathsRunPaths === null ? {} : { otherPaths: Object.freeze(pathsRunPaths.map(({ pathId, title, question }) => Object.freeze({ pathId, title, question }))) }),
       // Intent first, part 2: a result debate's answer so far also says what the path settles (path.outcome.result.v1 and its check).
       result: resultDebate
     });

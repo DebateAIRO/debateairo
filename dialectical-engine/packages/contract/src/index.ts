@@ -62,7 +62,7 @@ import {
 export * from "./account-memory.js";
 import { PrivateCopyStartRefusedSchema, OwnPrivateCopySchema, PrivateCopyDeleteRequestSchema, PrivateCopyDeleteAnswerSchema, PrivateCopyPageSchema, PrivateCopyOfferSchema, PrivateCopyRetryAnswerSchema, PrivateCopyListSchema, PrivateCopyListEntrySchema, PublicDebateRefusedSchema, PublicReportAcceptedSchema, PublicReportRequestSchema, AnswerContributionSchema, AnswerMainAnswerSchema, MainAnswerVersionSchema, PublicContributionSchema, PublicDigParentSchema, PublicMainAnswerSchema, PurposeLinesSchema, AskClarifyRequestSchema, AskClarifyResponseSchema, AnswerWebSchema, AskParentSchema, DebateInvestigationSchema, DigSharePercentSchema, TypicalShareSchema, RunQuotaExpectedSchema, DigSuggestionSchema, InvestigationCloseRequestSchema,
   ResearchedAddRequestSchema, ResearchedAddedSchema, ResearchedRefusedSchema, RoomReserveSchema, WebOtherPageSchema, WebPathSchema, WebSourceSchema,
-  WEB_CONTRACT_LIMITS, AnswerDigSchema, AnswerPathRewritesSchema, DigTooDeepSchema, DigPicksOnePathSchema, DigFreePicksMaxSchema, MonthPauseSchema, PathRewriteSchema,
+  WEB_CONTRACT_LIMITS, AnswerDigSchema, AnswerPathRewritesSchema, DigTooDeepSchema, DigPicksOnePathSchema, DigFreePicksMaxSchema, DigOpenPointGoneSchema, MonthPauseSchema, PathRewriteSchema,
   PathRewritesSchema, PointOfViewVerdictSchema, RoomNewStartsSchema, RunContinueRefusedSchema, RunContinueRequestSchema,
   RunContinuedSchema, RunNotContinuedSchema, UsageBorrowSchema, UsageBorrowsSchema,
   OwnPublicVotesSchema, OwnPublicDebateSchema, PublicVoteAnswerSchema, PublicVoteRequestSchema, PublicTrustCountsSchema, OwnerPublicChangesSchema } from "./web.js";
@@ -71,7 +71,7 @@ export * from "./web.js";
 import { DugCardsSchema, OpenNowSchema } from "./dig-result.js";
 export * from "./dig-result.js";
 // Stage 1 "one answer": the thing the person asked for, as the answer, and the notebook it is written from.
-import { CorrectedEndGameSchema, EndGameSchema } from "./end-game.js";
+import { CorrectedEndGameSchema, END_GAME_VERSION_PATTERN, EndGameSchema } from "./end-game.js";
 export * from "./end-game.js";
 export * from "./notebook.js";
 export * from "./public-notebook.js";
@@ -2513,6 +2513,10 @@ export const AnswerSchema = z.object({
   dug_cards: DugCardsSchema.optional(),
   purpose_lines: PurposeLinesSchema.optional(),
   contribution: AnswerContributionSchema.optional(),
+  // The end game, stage 2: which version `end_game` below is, "first" or an update's id; the page builds the place of an open point from it
+  // (./end-game.ts `endGamePlaceOf`). Where there is no `end_game` there is none of this either, and none on an answer from a server before it (the
+  // schema does not hold the two together). Never on a public page.
+  end_game_version: z.string().regex(END_GAME_VERSION_PATTERN).optional(),
   // V4 start step, Task 16: a path debate's paths (each its own branch); absent on every R22 answer.
   branches: AnswerBranchesSchema.optional(),
   // V4 start step, Task 57a (./run-paths.ts), last: the part a carry-on debate is running once its answer is served (digs, then the
@@ -2845,6 +2849,8 @@ export const contractInventory = Object.freeze({
     PathRewriteSchema, PathRewritesSchema, AnswerPathRewritesSchema, AnswerDigSchema, PointOfViewVerdictSchema, DigTooDeepSchema,
     // W3-8: the two dig refusals with their own codes (./web.ts).
     DigPicksOnePathSchema, DigFreePicksMaxSchema,
+    // The end game, stage 2: the refusal of a dig from an open point that is not there any more (./web.ts).
+    DigOpenPointGoneSchema,
     MonthPauseSchema, UsageBorrowSchema, RunContinueRequestSchema, RunContinuedSchema, RunContinueRefusedSchema,
     FinishedMailRequestSchema, FinishedMailResponseSchema,
     // W5-1: the final report over an investigation (./investigation-report.ts).

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { PATH_RESULT_LIMITS, START_PATH_AUTHORS, START_PATHS_SOURCES, START_STEP_LIMITS, pathIdOf } from "@debateai/kernel";
-import { PathOutcomeSchema, PATH_OUTCOME_STATES } from "./path-outcome.js";
+import { PathOutcomeSchema, PATH_OUTCOME_STATES, SettledItemsSchema } from "./path-outcome.js";
 import { PathIdSchema } from "./start-paths.js";
 import { PathTextSchema, TrustWordSchema } from "./web.js";
 
@@ -43,7 +43,10 @@ export const AnswerBranchSchema = z.object({
   viewpoints: z.array(AnswerBranchViewpointSchema).max(B.viewpointsMax),
   state: z.enum(BRANCH_STATES),
   root_node_id: z.string().min(1).max(B.nodeRefMaxChars).nullable(),
-  outcome: PathOutcomeSchema.nullable()
+  outcome: PathOutcomeSchema.nullable(),
+  // The end game, stage 2: what the path settled, item by item, as the page draws it. Beside `outcome`, never inside it; absent where the path
+  // was not written in items.
+  settled_items: SettledItemsSchema.optional()
 }).strict().superRefine((branch, context) => {
   if (branch.state === "LOOKING") {
     if (branch.outcome !== null) context.addIssue({ code: "custom", path: ["outcome"], message: "a path still being looked into has no outcome" });
@@ -102,7 +105,9 @@ export const PublicBranchesSchema = z.object({
     }).strict().nullable(),
     // What the path settled for the thing the person asked for, one item to a line. Added by the API at each read from the piece beside the
     // page's first copy (0281), never stored in that copy; absent once staff corrected any text of the page, or a contribution rewrote the path.
-    settled: z.string().min(1).max(PATH_RESULT_LIMITS.settledMaxChars).optional()
+    settled: z.string().min(1).max(PATH_RESULT_LIMITS.settledMaxChars).optional(),
+    // The end game, stage 2: the same item by item, under the same rules; `publicBranchesOf` never takes it from the owner's answer.
+    settled_items: SettledItemsSchema.optional()
   }).strict()).min(1).max(B.pathsMax),
   also_raised: z.array(words(B.alsoRaisedMaxChars)).max(B.alsoRaisedMax),
   main_trust: TrustWordSchema.nullable()

@@ -10,7 +10,7 @@ import { advanceAfterStory, advanceTree, delayedDigs, type TreeSweepSettings, ty
 import { postgresTreeUpdatePorts, readRecentTreeDigs } from "./path-climb-sources.js";
 import { createPathRewriteInFlight, owedDigSuggestions, type PathRewriteRunnerSettings } from "./path-rewrite.js";
 import { DIG_CHECK_MODEL, DIG_CHECK_OFFER_READER_MODEL, publicDigOnSettle, type PublicTreeRunnerSettings } from "./public-contribution.js";
-import { copyDigReader, heldDigOnSettle, sweepHeldCopies } from "./held-copy-dig.js";
+import { copyDigReader, heldDigOnSettle, heldDigWish, sweepHeldCopies } from "./held-copy-dig.js";
 import { postgresPathRewriteSources } from "./path-rewrite-sources.js";
 import type { PathRewriteSweepSettings } from "./path-rewrite-sweep.js";
 import { readReplayBook, readTrySubjects } from "./run-replay.js";
@@ -115,6 +115,7 @@ export function composePathRewrite(input: Readonly<{
     // dig of a copy has it); when that cannot be read either, the run is taken for what it otherwise is, so a debate keeps its suggestions.
     isPublicDig: async (runId: string) => (await new PostgresPublicDebateRunnerRepository(pool).readContribution(runId)) !== null
       || (copies !== undefined && await copies.isDig(runId).catch(() => copies.byRow(runId).catch(() => false))),
+    ...(copies === undefined ? {} : { privateDigWish: (runId: string) => heldDigWish(pool, runId) }),
     sources: postgresPathRewriteSources(pool),
     turns: new PostgresDigModelRunnerRepository(pool),
     seal: (digRunId: string, rewriteId: string, content: unknown) => withRunContentLease(pool, [digRunId], async () => {

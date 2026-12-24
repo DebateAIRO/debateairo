@@ -62,6 +62,10 @@ export const START_CARD_KINDS = Object.freeze(["CHOICE_NOT_WEIGHED", "EITHER_OR"
  * V4 start step, Task 15 (spec 2026-11-03 §2.7, §4.3): a path's results: at most 3 "what changed" lines, 120 pieces of
  * evidence it rests on, a gap round's 40 points of at most 400 characters, and "+ N more to explore" at most 54. Intent first,
  * part 2, Task 4 (spec 2026-12-21 §7 wording H): in a result debate, what a path settles for the result, at most 6,000 characters.
+ * The end game, stage 2: the same item by item, with what the path did not take and why (packages/contract `PathSettlesSchema`).
+ * `settlesMaxBytes`: the most UTF-8 bytes the stored part `{ settled, settles }` may take as JSON, sealing left out: the store takes a sealed
+ * part of 262,144 bytes (0280), about 196,000 bytes of JSON.
  */
 export const PATH_RESULT_LIMITS = Object.freeze({ whatChangedMax: 3, restsOnMax: 120, gapPointsMax: 40, gapPointMaxChars: 400, moreMax: 54,
-  settledMaxChars: 6000 });
+  settledMaxChars: 6000, settlesMaxBytes: 180_000, settlesItemsMax: 60, settlesItemMaxChars: 400, settlesNotTakenMax: 120, settlesWhatMaxChars: 200,
+  settlesWhyMaxChars: 600, settlesNothingMaxChars: 2000 });

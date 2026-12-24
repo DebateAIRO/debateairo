@@ -170,8 +170,8 @@ export async function readAdviceLine(ports: Pick<EndGameReadPorts, "runHasEndGam
 
 /**
  * The end game, stage 1: what the served answer says beside its text, read under the answer's own lease or its caller's: `end_game`, the
- * structure of `version`, the version whose text is served (null: the answer serves no text now, so no structure goes out either), or, when
- * there is none, `advice_line`. A debate that asked for no thing (every judgement debate) costs one read and gets neither.
+ * structure of `version`, the version whose text is served (null: the answer serves no text now, so no structure goes out either), with that
+ * version named right before it (`end_game_version`), or, when there is none, `advice_line`. A debate that asked for no thing (every judgement debate) costs one read and gets neither.
  * `text`: that version's segments as they were stored (before the contract trims a newer version's). A structure goes out only when they are
  * its own two plain texts, character for character: two copies of a run may store the one an end game and the other an ordinary answer, and a
  * structure is never shown beside another reply's text. It is then withheld as one that cannot be read, told by TEXT_MISMATCH.
@@ -179,13 +179,15 @@ export async function readAdviceLine(ports: Pick<EndGameReadPorts, "runHasEndGam
  * by the caller, or by its paths, a dig's picks, where the caller's lease keeps the dig's own rows from being read.
  */
 export async function endGameMembersOf(ports: EndGameReadPorts, input: Readonly<{ runId: string; branches: AnswerBranches | null;
-  version: AnswerVersionKey | null; text: readonly string[]; legacyAsker: boolean; dig: boolean }>): Promise<Pick<Answer, "end_game" | "advice_line">> {
+  version: AnswerVersionKey | null; text: readonly string[]; legacyAsker: boolean; dig: boolean }>): Promise<Pick<Answer, "end_game_version" | "end_game" | "advice_line">> {
   if (input.branches === null || input.legacyAsker || input.dig || input.branches.source === "DIG_PICKS") return {};
   if (!await ports.runHasEndGame(input.runId)) return {};
-  const endGame = input.version === null ? null : await readEndGameOf(ports, input.runId, input.version);
-  if (endGame !== null) {
-    if (endGameIsOfText(endGame, input.text)) return { end_game: endGame };
-    tellEndGameUnread(input.runId, "TEXT_MISMATCH");
+  if (input.version !== null) {
+    const endGame = await readEndGameOf(ports, input.runId, input.version);
+    if (endGame !== null) {
+      if (endGameIsOfText(endGame, input.text)) return { end_game_version: input.version, end_game: endGame };
+      tellEndGameUnread(input.runId, "TEXT_MISMATCH");
+    }
   }
   const said = await readAdviceLine({ ...ports, runHasEndGame: async () => true }, input.runId);
   return said === true ? { advice_line: true } : {};

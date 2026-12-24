@@ -9350,8 +9350,9 @@ export class PostgresAskApplication implements AskApplication {
             ...questionLanguageAskContractMember(storedLanguageLock),
             // V4 start step, Task 35: the carry-on box, on receipt v2 only, when asked (never on a dig).
             ...startAskContractMember(start, envelopeBasis),
-            // Intent first, part 2: a dig's run says it is one, so its runner keeps today's wording (never a result debate's).
-            ...digAskContractMember(ask)
+            // Intent first, part 2: a dig's run says it is one, so its runner keeps today's wording (never a result debate's); and, stage 2,
+            // whether it works for its debate's answer.
+            ...digAskContractMember(ask, { rootHasEndGame: admitted?.rootResult === true, policy: shapePolicy })
           },
           batteryRows: createInitialBatteryRows({ settlementWatchHandle: settings.settlementWatchHandle })
         },lease.client);
@@ -9673,8 +9674,9 @@ export class PostgresAskApplication implements AskApplication {
               ...questionLanguageAskContractMember(storedLanguageLock),
               // V4 start step, Task 35: the carry-on box, on receipt v2 only, when asked (never on a dig).
               ...startAskContractMember(start, evaluated.envelopeBasis),
-              // Intent first, part 2: a dig's run says it is one, so its runner keeps today's wording (never a result debate's).
-              ...digAskContractMember(runAsk)
+              // Intent first, part 2: a dig's run says it is one, so its runner keeps today's wording (never a result debate's); and, stage 2,
+              // whether it works for its debate's answer.
+              ...digAskContractMember(runAsk, { rootHasEndGame: rootResult === true, policy: settings.debateShapePolicy ?? null })
             },
             batteryRows: createInitialBatteryRows({ settlementWatchHandle: settings.settlementWatchHandle })
           }, lease.client);

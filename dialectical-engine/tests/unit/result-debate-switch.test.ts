@@ -2,9 +2,9 @@
 // Intent first, part 2, Task 5: the runner's switch. A debate whose person asked to be given a thing (a stored answer marked `result`)
 // asks the result wordings of Tasks 1-4 at every path call site: the list writers, the paths' web step, each path's opening, its round-1
 // points (plan decision 2: never a reply, a defence, a scrutiny leg or a cross-reply), and each path's answer so far. The flag is read once
-// per run by `resultDebateOf` from what the run itself stores: its stored ask (the API's dig mark, `dig_run`; not read for a dig of picks)
+// per run by `answerRoleOfRun` (tests/unit/answer-role.test.ts) from what the run itself stores: its stored ask (the API's dig mark, `dig_run`)
 // and its stored step-2 lines, so a copy that resumes reads the same value; a dig and every run without paths keep false. The pure
-// helpers (`resultDebateOf`, `resultDebateOfRun`, `resultLegMark`, the dig mark's reader) are pinned by their values; the wiring in the runner's and the API's
+// helpers (`resultDebateOf`, `resultLegMark`, the dig mark's reader) are pinned by their values; the wiring in the runner's and the API's
 // bodies was pinned as text when this file was written, and those pins are kept (newer wiring is pinned by the calls made and the
 // values stored: tests/unit/start-paths-submit.test.ts pins the dig mark submit hands startRun).
 import { readFileSync } from "node:fs";
@@ -14,10 +14,11 @@ import { RESULT_LEG_SEALED_CONTRACTS, WEB_RESULT_SEALED_CONTRACTS } from "@debat
 import { START_LIST_RESULT_SEALED_CONTRACTS } from "@debateai/map";
 import { END_GAME_SEALED_CONTRACTS, PATH_OUTCOME_RESULT_SEALED_CONTRACTS } from "@debateai/story";
 import { ENGINE_SEALED_CONTRACT_IDS, engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
-import { DIG_RUN_ASK_CONTRACT_MEMBER, digRunOfAskContract, resultDebateOf, resultDebateOfRun, resultLegMark } from "../../apps/runner/src/result-debate.js";
+import { DIG_RUN_ASK_CONTRACT_MEMBER, answerRoleOfRun, digRunOfAskContract, resultDebateOf, resultLegMark } from "../../apps/runner/src/result-debate.js";
 import { digAskContractMember } from "../../apps/api/src/start-paths-at-ask.js";
 import { readmittedAskContract, type ReadmissionPlan } from "../../apps/api/src/readmission.js";
 import type { PurposeLines } from "@debateai/contract";
+import { END_GAME_ATTACKERS_START, debateShapePolicyStartValues, debateShapeStartStepStartValues, type DebateShapePolicy } from "@debateai/register";
 import type { ShapeLegKind } from "../../apps/runner/src/shape-plan.js";
 
 const RUNNER = readFileSync(new URL("../../apps/runner/src/index.ts", import.meta.url), "utf8");
@@ -50,7 +51,12 @@ describe("the runner reads the flag once, from the stored lines, and hands it to
   it("one source of truth: false by default, set once right after the stored lines are read, from the run's own stored ask and lines", () => {
     expect(RUNNER.split("let resultDebate = false;")).toHaveLength(2);
     expect(RUNNER.split(/\bresultDebate = (?!false)/u)).toHaveLength(2);
-    // Which stored ask it reads, and when it reads none, is pinned by behaviour below (`resultDebateOfRun`; Task 8 review, fix 7).
+    // It is the first debate's role and no other: a dig that works for the answer (Task 20) is never a result debate.
+    expect(RUNNER).toContain("resultDebate = answerRole?.role === \"FIRST\";");
+    expect(RUNNER.split("await answerRoleOfRun({")).toHaveLength(2);
+    // A dig its owner keeps private has its wish looked up by the composition's own look, which is there only while such copies are offered.
+    expect(RUNNER).toContain("publicAskedFor: () => publicDigWish(this.pool, run.runId, privateDigWish),");
+    expect(RUNNER).toContain("const privateDigWish = settings.pathRewrite?.privateDigWish;");
     // The flawed guard (a dig is not always DIG_PICKS: one that names no pick is RUN_BUILT) is gone.
     expect(RUNNER).not.toContain("pathsShape.pathsSource !== \"DIG_PICKS\" && purposeLinesAskForResult(");
     // The flag is declared beside the stored lines, before the paths block: every closure below reads the one value.
@@ -63,7 +69,9 @@ describe("the runner reads the flag once, from the stored lines, and hands it to
 
   it("the list writers (runBuiltMenu) and the paths' web step get the flag", () => {
     expect(sliceOf("const menu = await runBuiltMenu({", "});")).toContain("result: resultDebate });");
-    expect(sliceOf("pathsMode: Object.freeze({", "}),")).toContain("result: resultDebate\n        }),");
+    const mode = sliceOf("pathsMode: Object.freeze({", "result: resultDebate\n        }),");
+    // Task 20: the role and the wish, a dig's too, and neither on a run without one.
+    expect(mode).toContain("...(answerRole === null ? {} : { role: answerRole.role, wanted: answerRole.wanted }),");
   });
 
   it("each path's opening is marked in a result debate; a leg of no path is never", () => {
@@ -87,7 +95,7 @@ describe("the runner reads the flag once, from the stored lines, and hands it to
   });
 
   it("the flag reaches exactly these six sites and its one assignment", () => {
-    // Declaration, assignment, menu, web step, opening, leg mark, answer so far, and the end game.
+    // Still eight after Task 20 (the assignment now reads the run's role): declaration, assignment, menu, web step, opening, leg mark, answer so far, and the end game.
     expect(RUNNER.match(/\bresultDebate\b/gu)).toHaveLength(8);
     expect(RUNNER).toContain("const endGameBrief = resultDebate ? resultBriefOf(pathsPurposeLines) : null;");
   });
@@ -106,8 +114,25 @@ describe("a dig never becomes a result debate (review of Task 5): the run's own 
     expect(DIG_RUN_ASK_CONTRACT_MEMBER).toBe("dig_run");
     // Both ways submit writes a run (the direct path and the room) spread the mark beside the carry-on member.
     expect(API.split("...digAskContractMember(")).toHaveLength(3);
-    expect(API).toContain("...digAskContractMember(ask)\n          },");
-    expect(API).toContain("...digAskContractMember(runAsk)\n            },");
+    expect(API).toContain("...digAskContractMember(ask, { rootHasEndGame: admitted?.rootResult === true, policy: shapePolicy })\n          },");
+    expect(API).toContain("...digAskContractMember(runAsk, { rootHasEndGame: rootResult === true, policy: settings.debateShapePolicy ?? null })\n            },");
+  });
+
+  it("a dig of a debate with an end game is marked for it too, only while the version it starts under writes end games", () => {
+    const dig = { parent: { parent_run_id: "11111111-1111-4111-8111-111111111111" } as never };
+    const publicDig = { public_parent: { public_ref: "22222222-2222-4222-8222-222222222222" } as never };
+    const ON: DebateShapePolicy = { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues(), endGameAttackers: END_GAME_ATTACKERS_START };
+    const today = { dig_run: true };
+    for (const one of [dig, publicDig]) {
+      expect(digAskContractMember(one, { rootHasEndGame: true, policy: ON })).toEqual({ ...today, dig_end_game: { version: null, ref: null } });
+      // A judgement debate's dig, one of a debate that fell back on the ordinary answer, or a read that failed: no end game is known.
+      expect(digAskContractMember(one, { rootHasEndGame: false, policy: ON })).toEqual(today);
+      // The owner's switch off, a version from before end games, and no version's policy at all.
+      for (const policy of [{ ...ON, endGame: false } as DebateShapePolicy, debateShapePolicyStartValues(), null]) {
+        expect(digAskContractMember(one, { rootHasEndGame: true, policy })).toEqual(today);
+      }
+    }
+    expect(digAskContractMember({}, { rootHasEndGame: true, policy: ON })).toEqual({});
   });
 
   it("a re-admitted dig keeps its mark; a re-admitted first debate gets none", () => {
@@ -147,24 +172,21 @@ describe("a dig never becomes a result debate (review of Task 5): the run's own 
     expect(resultDebateOf({ pathsSource: "MENU", askContract: START_ASK, lines: RESULT_LINES, receiptResult: false })).toBe(false);
   });
 
-  it("a run of a dig's picks never reads its stored ask: a read that would throw does not stop it, and the flag is false", async () => {
+  it("a dig's stored ask that cannot be read never stops it, and it has no role; a first debate's is that run's own failure, as before", async () => {
     let reads = 0;
     const throwing = async (): Promise<never> => { reads += 1; throw new Error("test: the stored ask cannot be read"); };
-    expect(await resultDebateOfRun({ pathsSource: "DIG_PICKS", readAskContract: throwing, lines: RESULT_LINES, receiptResult: true })).toBe(false);
-    expect(reads).toBe(0);
-    // Any other run reads it once, and takes what it says; a read that answers nothing is no ask.
-    const reading = async () => { reads += 1; return START_ASK; };
-    expect(await resultDebateOfRun({ pathsSource: "MENU", readAskContract: reading, lines: RESULT_LINES, receiptResult: true })).toBe(true);
-    expect(await resultDebateOfRun({ pathsSource: "RUN_BUILT", readAskContract: async () => { reads += 1; return DIG_ASK; }, lines: RESULT_LINES, receiptResult: true })).toBe(false);
-    expect(await resultDebateOfRun({ pathsSource: "MENU", readAskContract: async () => { reads += 1; return null; }, lines: RESULT_LINES, receiptResult: true })).toBe(false);
-    expect(reads).toBe(3);
-    // Such a read failing on a run that is not a dig's picks is that run's own failure, as before.
-    await expect(resultDebateOfRun({ pathsSource: "MENU", readAskContract: throwing, lines: RESULT_LINES, receiptResult: true })).rejects.toThrow("test: the stored ask");
-  });
-
-  it("a run whose receipt holds no end game never reads its stored ask", async () => {
-    const throwing = async (): Promise<never> => { throw new Error("test: the stored ask cannot be read"); };
-    expect(await resultDebateOfRun({ pathsSource: "MENU", readAskContract: throwing, lines: RESULT_LINES, receiptResult: false })).toBe(false);
+    const roleOf = (input: Pick<Parameters<typeof answerRoleOfRun>[0], "pathsSource" | "readAskContract" | "receiptResult">) => answerRoleOfRun({ ...input, lines: RESULT_LINES,
+      publicAskedFor: async () => "NOT_JOINED_YET", wait: async () => undefined, startedAt: 0, now: () => 0, log: () => undefined });
+    expect(await roleOf({ pathsSource: "DIG_PICKS", readAskContract: throwing, receiptResult: true })).toBeNull();
+    expect(await roleOf({ pathsSource: "MENU", readAskContract: throwing, receiptResult: false })).toBeNull();
+    // Any run reads it once, and takes what it says; a read that answers nothing is no ask.
+    const saying = (ask: unknown) => async () => { reads += 1; return ask; };
+    expect(await roleOf({ pathsSource: "MENU", readAskContract: saying(START_ASK), receiptResult: true })).toMatchObject({ role: "FIRST" });
+    expect(await roleOf({ pathsSource: "RUN_BUILT", readAskContract: saying(DIG_ASK), receiptResult: true })).toBeNull();
+    expect(await roleOf({ pathsSource: "MENU", readAskContract: saying(null), receiptResult: true })).toBeNull();
+    expect(reads).toBe(5);
+    // Such a read failing on a first debate whose receipt holds an end game is that run's own failure.
+    await expect(roleOf({ pathsSource: "MENU", readAskContract: throwing, receiptResult: true })).rejects.toThrow("test: the stored ask");
   });
 
   it("the runner reads \"the receipt holds an end game\" from the receipt's shape: its `end_game_attackers` is there, Free's 0 included", () => {

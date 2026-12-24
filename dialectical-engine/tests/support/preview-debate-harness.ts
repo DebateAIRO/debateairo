@@ -743,6 +743,8 @@ export function previewDebateHarness(input: Readonly<{
     oneCompany?: true;
     /** No rotation pin written (a debate admission did not rotate: its answer roles are the register's own refs). */
     noRotation?: true;
+    /** The run's stored ask, as submit writes one (a dig's marks); absent, none is stored. */
+    askContract?: Readonly<Record<string, unknown>>;
   }> = { panelRefs: PANEL_REFS }): Promise<{ runId: string; workItemId: string; askerId: string; rotated: RotatedRoles; question: string }> {
     const asOf = "2026-10-11T19:30:00.000Z";
     const depth = admission.depth ?? 2;
@@ -784,6 +786,7 @@ export function previewDebateHarness(input: Readonly<{
           argumentLanguageName: (admission.language ?? { name: "English" }).name
         }),
         registerVersion: admission.registerVersion ?? 1, batteryVersion: "s00", batteryRows,
+        ...(admission.askContract === undefined ? {} : { askContract: admission.askContract }),
         ...(admission.releaseKey === undefined ? {} : { releaseKey: admission.releaseKey })
       });
     } finally {

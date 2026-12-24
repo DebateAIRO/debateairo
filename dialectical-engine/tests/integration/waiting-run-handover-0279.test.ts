@@ -34,6 +34,7 @@ import { RUN_STOP_CODES_NOT_OURS } from "../../apps/api/src/failed-tasks.js";
 import { PostgresLiveMarksRepository } from "../../apps/api/src/live/marks.js";
 import { postgresPurposeLines } from "../../apps/api/src/purpose-lines.js";
 import { purposeLinesOf } from "../../apps/runner/src/path-rewrite-sources.js";
+import { digEndGameOfAskContract } from "../../apps/runner/src/result-debate.js";
 import { postgresRunnerRetirementStore } from "../../apps/runner/src/runner-retirement.js";
 import { PostgresHeldCopyRepository } from "../../packages/db/src/held-copy.js";
 import { fixtureDiscoveredPanel, fixtureStructuralCeiling } from "../support/discoveredPanel.js";
@@ -396,6 +397,39 @@ describe("0279: work that waits through an upload starts in the new release on t
     expect([await rows("identity.run_handover", "run_id", lost), await rows("core.run_supersession", "old_run_id", lost), await rows("ledger.model_spend_hold", "run_id", lost)]).toEqual([0, 0, 0]);
     expect(said.mock.calls.map(([line]) => JSON.parse(String(line)) as Record<string, unknown>).filter((line) => line.event === "api.wait.readmission_ask_again"))
       .toEqual([{ event: "api.wait.readmission_ask_again", runId: lost, code: "READMISSION_END_GAME_NOT_KEPT" }]);
+  }, 300_000);
+
+  it("a dig that works for its debate's answer: handed over as the same run, its stored ask is the one it was placed in line with, mark included", async () => {
+    const plain = { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() };
+    // Each its own person's: a person's quota starts one of their waiting works at a time.
+    const asks = async (rootResult: boolean): Promise<string> => {
+      const bo = await account();
+      const parent = await createEncryptedStoryRun(database.pool, bo, "Should Harbour Town build a second ferry pier?");
+      await persistTerminalRun({ pool: database.pool, runId: parent, fixtureKey: randomUUID(), factBundle: FACTS });
+      const accepted = await inside(bo, () => api(OLD, { extra: { debateShapePolicy: { ...plain, endGameAttackers: END_GAME_ATTACKERS_START } } }).submit(
+        { ...ASK, parent: { parent_run_id: parent, places: ["path:b1"], mode: "quick" } } as never, sessionOf(bo), { kind: "server", userId: bo.userId, ownerRef: bo.ownerRef },
+        undefined, { digLevel: 1, ...(rootResult ? { rootResult: true as const } : {}) }));
+      expect(accepted.status).toBe("WAITING");
+      return accepted.run_ref;
+    };
+    const [marked, other] = [await asks(true), await asks(false)];
+    // Read as the runner reads it.
+    if (contentCipherFor(runner) === undefined) configureContentEncryption(runner, contentCipherFor(database.pool)!);
+    const askOf = async (run: string) => (await new RunRepository(runner).readStoredAsk(run))!.askContract;
+    const before = await askOf(marked);
+    expect(before).toMatchObject({ dig_run: true, dig_end_game: { version: null, ref: null } });
+    expect(await askOf(other)).toMatchObject({ dig_run: true });
+    expect(await askOf(other)).not.toHaveProperty("dig_end_game");
+    await switchTo(NEW, OLD);
+    monthSpent = false;
+    minuteLater();
+    const [count, dispatched]: [number, string[]] = [await runs(), []];
+    // Under a version that writes no such answers either: the dig keeps the side it was asked on, as a debate does.
+    await expect(api(NEW, { dispatched, extra: { debateShapePolicy: plain } }).wakeWaitingRuns()).resolves.toMatchObject({ started: 2, failed: 0 });
+    expect([[...dispatched].sort(), await runs()]).toEqual([[marked, other].sort(), count]);
+    expect(await releaseNow(marked)).toBe(NEW);
+    expect(await askOf(marked)).toEqual(before);
+    expect(digEndGameOfAskContract(await askOf(marked))).toEqual({ version: null, ref: null });
   }, 300_000);
 
   it("without an upload the same dig writes the same about itself, so a hand-over charges and counts nothing more", async () => {
