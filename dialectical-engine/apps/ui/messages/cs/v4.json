@@ -1361,6 +1361,7 @@
   "v4.start.ticked.written.many": "{count} joined paths are written when you start. That counts on your quota.",
   "v4.start.ticked.written.other": "{count} joined paths are written when you start. That counts on your quota.",
   "v4.start.ticked.writesFirst": "First, an AI writes the joined path.",
+  "v4.start.ticked.startsOver": "The list starts over. Only the paths you wrote stay.",
   "v4.start.carryOn": "Nechat modely AI pokračovat až ke zprávě, aniž by se mě ptaly",
   "v4.start.readyNote": "Vaše cesty jsou připraveny ↓",
   "v4.start.options": "Možnosti",

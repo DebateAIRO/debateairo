@@ -1303,6 +1303,7 @@
   "v4.start.ticked.written.one": "The joined path is written when you start. That counts on your quota.",
   "v4.start.ticked.written.other": "{count} joined paths are written when you start. That counts on your quota.",
   "v4.start.ticked.writesFirst": "First, an AI writes the joined path.",
+  "v4.start.ticked.startsOver": "The list starts over. Only the paths you wrote stay.",
   "v4.start.carryOn": "AI मुझसे पूछे बिना रिपोर्ट तक आगे बढ़ते रहें",
   "v4.start.readyNote": "आपकी राहें तैयार हैं ↓",
   "v4.start.options": "विकल्प",
