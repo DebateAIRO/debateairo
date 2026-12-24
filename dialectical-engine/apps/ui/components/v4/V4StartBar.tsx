@@ -266,7 +266,7 @@ function useHelpAboveBar(ref: RefObject<HTMLDivElement | null>, narrow: boolean)
 type Drawer = Readonly<{
   open: boolean;
   panel: RefObject<HTMLDivElement | null>;
-  opener: RefObject<HTMLButtonElement | null>;
+  openButton: RefObject<HTMLButtonElement | null>;
   toggle(): void;
   /** `back`: focus goes to the button that opened it. */
   close(back: boolean): void;
@@ -279,13 +279,13 @@ type Drawer = Readonly<{
 function useDrawer(offered: boolean, bar: RefObject<HTMLDivElement | null>): Drawer {
   const [wanted, setWanted] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
-  const opener = useRef<HTMLButtonElement>(null);
+  const openButton = useRef<HTMLButtonElement>(null);
   const open = wanted && offered;
   useEffect(() => { if (!offered) setWanted(false); }, [offered]);
   const close = (back: boolean): void => {
     if (!open) return;
     setWanted(false);
-    if (back) opener.current?.focus({ preventScroll: true });
+    if (back) openButton.current?.focus({ preventScroll: true });
   };
   useEffect(() => {
     if (!open) return undefined;
@@ -294,7 +294,7 @@ function useDrawer(offered: boolean, bar: RefObject<HTMLDivElement | null>): Dra
       if (event.key !== "Escape" || event.defaultPrevented) return;
       event.preventDefault();
       setWanted(false);
-      opener.current?.focus({ preventScroll: true });
+      openButton.current?.focus({ preventScroll: true });
     };
     const moved = (event: FocusEvent): void => {
       if (event.target instanceof Node && bar.current?.contains(event.target) === false) setWanted(false);
@@ -306,7 +306,7 @@ function useDrawer(offered: boolean, bar: RefObject<HTMLDivElement | null>): Dra
       document.removeEventListener("focusin", moved);
     };
   }, [open, bar]);
-  return { open, panel, opener, toggle: () => { if (open) close(true); else setWanted(true); }, close };
+  return { open, panel, openButton, toggle: () => { if (open) close(true); else setWanted(true); }, close };
 }
 
 /**
@@ -499,7 +499,7 @@ function StartBar(props: V4StartBarProps) {
               <>
                 {publicNotice}
                 <div className="ap-phoneGo">
-                  <button ref={drawer.opener} type="button" className="ap-phoneOpt a4StartBarOptions" aria-expanded={drawer.open}
+                  <button ref={drawer.openButton} type="button" className="ap-phoneOpt a4StartBarOptions" aria-expanded={drawer.open}
                     aria-controls={drawer.open ? `${ids}-more` : undefined} onClick={drawer.toggle}>
                     <span className="ap-phoneOptWords">
                       <small>{t(catalog, drawer.open ? "v4.start.optionsDone" : "v4.start.options")}</small>
