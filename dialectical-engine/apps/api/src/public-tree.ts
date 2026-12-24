@@ -148,9 +148,9 @@ export type PublicReviewOverlay = Readonly<{ changed: boolean; corrections: read
 
 /** Keys that hold words a person reads. An id, a code, a date, a model or a level (Task 75d's `reading_level`) is no piece of text. */
 const NOT_TEXT = /(_ref|_refs|_id|_ids|_at|_on|_sha256|^v$|^kind$|state|fate|relation|outcome|verdict|language|confidence|band|lineage|model|provider|contract|version|mode|target|lane|^reading_level$)/iu;
-/** Every string a person reads in a piece, by its pointer. Only these can be corrected. */
+/** Every string a person reads in a piece, by its pointer. Only these can be corrected. An empty one is read by nobody: the place of a card taken out before the debate was published. */
 export function textPiecesOf(value: unknown, at = ""): readonly Readonly<{ pointer: string; text: string }>[] {
-  if (typeof value === "string") return at === "" ? [] : [{ pointer: at, text: value }];
+  if (typeof value === "string") return at === "" || value.trim() === "" ? [] : [{ pointer: at, text: value }];
   if (Array.isArray(value)) return value.flatMap((item, index) => textPiecesOf(item, `${at}/${String(index)}`));
   if (!isRecord(value)) return [];
   return Object.entries(value).flatMap(([key, item]) => NOT_TEXT.test(key) || !/^[A-Za-z0-9_]{1,64}$/u.test(key) ? [] : textPiecesOf(item, `${at}/${key}`));

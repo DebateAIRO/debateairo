@@ -11,8 +11,9 @@ import { readPromptFrame, type PromptPacket } from "@debateai/providers";
 import { MemoryPublicationKeyStore, PublicationCipher, hashToken, loadKek, type AuditContextHasher, type CryptoEnvelope } from "../../packages/crypto/src/index.js";
 import {
   configureContentEncryption, contentCipherFor, migrate, PostgresCleanedVersionRepository, PostgresDebateDeletionRepository, PostgresPathResultsRepository, PostgresPublicationCheckRecordRepository, PostgresPublicationRepository,
-  PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublishRequestRepository, PostgresPublishWaitRepository, type Pool
+  PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicTreeRepository, PostgresPublishRequestRepository, PostgresPublishWaitRepository, type Pool
 } from "@debateai/db";
+import { admitPublicDig } from "../../apps/api/src/public-tree.js";
 import { cleanedVersionsOf } from "../../apps/api/src/cleaned-version/own.js";
 import { cleanedVersionForPublish, cleanedVersionSweepOf } from "../../apps/api/src/cleaned-version/wiring.js";
 import { PostgresPublicationApplication } from "../../apps/api/src/publications.js";
@@ -92,18 +93,19 @@ const server = () => {
 
 const isCheck = (packet: PromptPacket): boolean => !readPromptFrame(packet).contractId.startsWith("publication.debate-clean");
 /** One debate's site: its routes, its tries and the preparing, with everything any AI was sent. */
-function site(run: Run, over: Readonly<{ allowsAll?: () => boolean; refuses?: (text: string) => boolean; illegal?: () => boolean; whileAsked?: (check: boolean) => Promise<void> }> = {}) {
+function site(run: Run, over: Readonly<{ allowsAll?: () => boolean; refuses?: (text: string) => boolean; /** Breaks a content rule, so it may be taken out whole. */ rude?: string; illegal?: () => boolean; whileAsked?: (check: boolean) => Promise<void> }> = {}) {
   const sent: Readonly<{ check: boolean; packet: PromptPacket }>[] = [];
   let answer = run.answer;
   const ai = (providerRef: string): PublicationJudgePort => ({ providerRef, modelId: `${providerRef}-model`, async complete({ packet }) {
     sent.push({ check: isCheck(packet), packet });
     await over.whileAsked?.(isCheck(packet));
-    if (!isCheck(packet)) return { text: JSON.stringify({ call: digCheckCallValue(packet), ...standInReply(ANSWERS, packet, "en") }), usage: { input_tokens: 10, output_tokens: 5 } };
-    const bad = over.allowsAll?.() === true ? [] : fieldsOf(packet).filter((field) => LEAK.test(field.content) || over.refuses?.(field.content) === true).map((field) => field.name);
+    if (!isCheck(packet)) return { text: JSON.stringify({ call: digCheckCallValue(packet), ...standInReply(over.rude === undefined ? ANSWERS : { ...ANSWERS, take_out: [over.rude] }, packet, "en") }), usage: { input_tokens: 10, output_tokens: 5 } };
+    const bad = over.allowsAll?.() === true ? [] : fieldsOf(packet).filter((field) => LEAK.test(field.content) || over.refuses?.(field.content) === true || (over.rude !== undefined && field.content.includes(over.rude))).map((field) => field.name);
+    const rude = over.rude !== undefined && fieldsOf(packet).some((field) => field.content.includes(over.rude!));
     // Named for a content rule only when no name stands in it: the first refusal is for the name alone.
     const illegal = over.illegal?.() === true && !fieldsOf(packet).some((field) => LEAK.test(field.content));
     return { text: bindJudgeAnswer(JSON.stringify(bad.length === 0 ? { verdict: "ALLOW", rules: [], parts: [], possibly_illegal: false }
-      : { verdict: "BLOCK", rules: illegal ? [1] : [PERSONAL_DETAILS_RULE_TOKEN], parts: [...new Set(bad)], possibly_illegal: illegal }), packet) };
+      : { verdict: "BLOCK", rules: illegal || rude ? [1] : [PERSONAL_DETAILS_RULE_TOKEN], parts: [...new Set(bad)], possibly_illegal: illegal }), packet) };
   } });
   const judge = ai("one"), backups = [ai("two")];
   const requests = new PostgresPublishRequestRepository(request), publications = server();
@@ -170,8 +172,8 @@ async function sealedOf(runId: string, ref: string): Promise<readonly string[]> 
   try { return rows.map(({ content }) => JSON.stringify(cipher.decrypt(content))); } finally { cipher.close(); }
 }
 /** To where the version waits for its owner's answer. */
-async function offered(label: string, over: Parameters<typeof site>[1] = {}) {
-  const run = await askedRun(label), on = site(run, over);
+async function offered(label: string, over: Parameters<typeof site>[1] = {}, objections: readonly string[] = []) {
+  const asked = await askedRun(label), run: Run = { ...asked, answer: { ...asked.answer, residual_objections: [...objections] } }, on = site(run, over);
   expect(await on.press()).toBe(202);
   expect(await on.pass()).toEqual(["ENDED REFUSED"]);
   await on.prepare();
@@ -228,6 +230,26 @@ describe("a debate the check refused for a private person's name", () => {
     const cleaning = on.sent.filter(({ check }) => !check).length;
     expect(cleaning).toBeGreaterThan(2);
     expect([await paid("CONTRIBUTION_CHECK"), await paid("SYNTHESIS_CHECK")]).toEqual([2, cleaning - 2]);
+  }, 300_000);
+
+  it("an objection that breaks our content rules goes, and the others keep their numbers: a dig on the third is a dig on the third, and the last is still there", async () => {
+    const rude = "The driver on line 4 should be thrown under his own bus.";
+    const objections = ["Fares pay for repairs.", rude, "Buses fill up at rush hour.", "Night trains would help more."];
+    const { run, on } = await offered("numbers", { rude }, objections);
+    const shown = await on.read();
+    expect(shown.state === "OFFERED" && shown.changes.filter(({ after }) => after === null).map(({ before }) => before)).toEqual([rude]);
+    expect(await on.say("PUBLISH_THIS_VERSION")).toEqual({ state: "SAID" });
+    expect(await on.press("SHOWN")).toBe(202);
+    // The copy checked and published is the very one the yes was given to: a press is bound to its digest.
+    expect(await on.pass()).toEqual(["PUBLISHED"]);
+    const ref = (await refOf(run.runId))!, page = await on.page(ref);
+    expect(page.answer.residual_objections).toEqual([objections[0], "", objections[2], objections[3]]);
+    expect(page.details_taken_out).toBe(true);
+    for (const text of await sealedOf(run.runId, ref)) expect(text).not.toContain(rude);
+    const dig = (place: string) => inAccountRequest(ownerToken, () => admitPublicDig({ parent: { public_ref: ref, places: [place], mode: "quick" }, free: false },
+      { readPublicDebate: async () => await on.page(ref), tree: new PostgresPublicTreeRepository(request) }));
+    for (const at of [0, 2, 3]) expect(await dig(`o:${at}`)).toMatchObject({ kind: "ADMIT", positionRef: `added:o:${at}`, card: { place: `o:${at}`, text: run.answer.residual_objections[at] } });
+    expect(await dig("o:1")).toEqual({ kind: "NEEDS_A_PATH", cause: "PUBLIC_DIG_PLACE_GONE" });
   }, 300_000);
 
   it("kept private: a press under way stops, nothing is public, and asked again the same version is offered with no new cleaning call", async () => {
