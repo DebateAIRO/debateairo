@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useContext, useEffect, useMemo, useState, type ReactNode, type RefObject } from "react";
+import { Fragment, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { cutQuoteAtWordEdge, LINKED_PUBLIC_CARDS_MAX, type PublicDebate, type WebSource } from "@debateai/contract";
 import { cx, I, Mix, TrustWord, HowSure, type Trust } from "@/components/ui/kit";
 import { Fold } from "@/components/ui/live";
@@ -19,7 +19,7 @@ import { usePrivateCopyLane } from "@/lib/v4/privateCopy";
 import { useCardTicks, type CardTicks } from "@/lib/v4/useCardTicks";
 import { useLinkedCards, type LinkedCards } from "@/lib/v4/useLinkedCards";
 import { takenCards } from "@/lib/v4/linkedCards";
-import { digsHere, usePublicDigsOnPage, waitingPublicDig } from "@/lib/v4/publicDig";
+import { digsHere, usePublicDigsOnPage, usePublicDigsTakenBack, waitingPublicDig } from "@/lib/v4/publicDig";
 import { useDigUndo } from "@/lib/v4/digUndo";
 import { digPageChangeOf } from "@/lib/v4/digPageChange";
 import { picksMax } from "@/lib/v4/suggestions";
@@ -498,8 +498,9 @@ function OpenBody(props: PublicPanelProps & Readonly<{ question: V4OpenQuestion;
   // Somebody is digging this card: nothing to press here until their path is on the page. The reader's own dig shows in the box itself.
   const isHeld = useContext(HeldCardsContext).has(card?.ref ?? "");
   const started = usePublicDigsOnPage(debate.public_ref);
+  const back = usePublicDigsTakenBack();
   const waits = useDigUndo();
-  const heldByAnother = card !== null && isHeld && !started.some((dig) => digsHere(dig, card)) && waitingPublicDig(waits, debate.public_ref, card) === null;
+  const heldByAnother = card !== null && isHeld && !started.some((dig) => !back.has(dig.childRunId) && digsHere(dig, card)) && waitingPublicDig(waits, debate.public_ref, card) === null;
   return (
     <>
       <Section title={t(catalog, "v4.panel.answerHere")}>
@@ -556,7 +557,19 @@ function useLinkedList({ debate, map, actions: canPress }: PublicPanelProps): Li
   const onCopy = usePrivateCopyLane() !== null;
   const digs = usePublicDigsOnPage(debate.public_ref);
   const cards = useMemo(() => severalCardsOf(rootPanelOpen(map, [])).map(({ card }) => card), [map]);
-  const taken = useMemo(() => takenCards(debate, digs.filter((dig) => dig.digRef === null).flatMap((dig) => dig.cards ?? [dig.pathRef])), [debate, digs]);
+  // A dig its reader took back while it waited holds no card.
+  const back = usePublicDigsTakenBack();
+  const taken = useMemo(() => takenCards(debate, digs.filter((dig) => dig.digRef === null && !back.has(dig.childRunId)).flatMap((dig) => dig.cards ?? [dig.pathRef])), [debate, digs, back]);
+  // The page may have been read while that dig still held its cards: it is read again, once for each such dig.
+  const readFor = useRef(new Set<string>());
+  const readAgain = actions?.readAgain;
+  useEffect(() => {
+    const stale = digs.filter((dig) => back.has(dig.childRunId) && !readFor.current.has(dig.childRunId));
+    for (const dig of stale) readFor.current.add(dig.childRunId);
+    if (stale.some((dig) => (dig.cards ?? [dig.pathRef]).some((place) => debate.held_cards?.includes(place) === true))) {
+      void readAgain?.({ cause: null }, document.querySelector("[data-several-cards]"));
+    }
+  }, [digs, back, debate.held_cards, readAgain]);
   const freePlan = actions?.planTier !== "premium";
   return useLinkedCards({
     enabled: debate.cards_link === true && canPress && !onCopy && actions?.startSeveral !== undefined, publicRef: debate.public_ref,

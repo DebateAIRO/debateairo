@@ -225,7 +225,7 @@
   "v4.debate.askAgainNote": "Il-mistoqsija u l-għażliet tiegħek jinżammu. Il-lista tat-toroq issir mill-ġdid, u dan juża ftit mill-kwota tiegħek, bħal kull mistoqsija ġdida.",
   "v4.debate.askAgainNoteQuestion": "Il-mistoqsija tiegħek tinżamm. Il-lista tat-toroq issir mill-ġdid, u dan juża ftit mill-kwota tiegħek, bħal kull mistoqsija ġdida.",
   "v4.debate.failedNothingTaken": "Ma ttieħed xejn għat-tentattiv li falla.",
-  "v4.debate.failedSomeTaken": "Il-parti li saret użat ftit mill-kwota tiegħek.",
+  "v4.debate.failedSomeTaken": "This debate used some of your quota.",
   "v4.debate.digFailedBackNote": "Tista’ terġa’ tipprova din it-tħaffira mill-mappa.",
   "v4.failed.continue": "Kompli minn fejn waqaf",
   "v4.failed.continueLine": "Dak li diġà sar jinżamm. Meta tkompli tħallas biss għal dak li għadu ma sarx.",

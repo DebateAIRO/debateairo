@@ -98,6 +98,22 @@ export function removeSavedQuestionAtStart(id: string): void {
   kept.delete(id);
 }
 
+/** The copy of a debate that waits for its turn, away from the list until its person takes the debate back (the API's migration 0293). */
+const away = new Map<string, Readonly<{ id: string; row: Kept }>>();
+export function holdSavedQuestion(id: string, runRef: string): void {
+  const row = kept.get(id);
+  if (row === undefined) return;
+  away.set(runRef, { id, row });
+  kept.delete(id);
+}
+/** The debate was taken back: its question is in the list again. Whether there was one (also at a second press). */
+export function returnSavedQuestion(runRef: string): boolean {
+  const held = away.get(runRef);
+  if (held === undefined) return false;
+  kept.set(held.id, held.row);
+  return true;
+}
+
 /**
  * What the AIs finished once the page had gone, put into the kept copy of the same reading (its line, and its check for the lists and the
  * menu), as the API does: the lists beside the menu, a menu where there is none, the clarifying questions where there are none.

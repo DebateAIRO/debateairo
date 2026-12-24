@@ -161,7 +161,7 @@ describe("cards under the main question of the person's own public debate, where
     await settle();
     expect(combine).toHaveBeenCalledTimes(1);
     const request = combine.mock.calls[0]![0] as { context: unknown; members: { pick_no: number; question: string }[] };
-    expect(request.context).toEqual({ kind: "DIG", parent_run_id: runId });
+    expect(request.context).toEqual({ kind: "DIG", parent_run_id: runId, before_start_id: expect.any(String) });
     expect(new Map(request.members.map((member) => [member.pick_no, member.question]))).toEqual(new Map([[1, QUESTION(M1)], [2, QUESTION(M2)]]));
     expect([field("TITLE")!.value, field("QUESTION")!.value]).toEqual([AI_TITLE, AI_QUESTION]);
     await click(digButton());
@@ -187,6 +187,41 @@ describe("cards under the main question of the person's own public debate, where
     expect(sent()[0]!.paths).toEqual(linked(AI_TITLE, AI_QUESTION, REF));
     expect(sent()[1]).toEqual(alone(M4));
     expect(ticked()).toEqual([]);
+  });
+
+  it("two links in one press: each call says the id its own dig starts with, and a card alone says none", async () => {
+    await mount();
+    await tick(M1, M3, M5);
+    await link(M1, M2);
+    await link(M3, M4);
+    await click(digButton());
+    await undoRunsOut();
+    const asked = combine.mock.calls.map((call) => (call[0] as { context: { before_start_id?: string } }).context.before_start_id);
+    expect(asked).toHaveLength(2);
+    expect(asked[0]).toEqual(expect.any(String));
+    expect(asked[1]).toEqual(expect.any(String));
+    expect(asked[1]).not.toBe(asked[0]);
+    expect(sent().map((one) => one.places)).toEqual([[M1, M2], [M3, M4], [M5]]);
+    expect(harness.submit.mock.calls.map((call) => ((call as unknown[])[6] as { beforeStartId?: string } | undefined)?.beforeStartId)).toEqual([asked[0], asked[1], undefined]);
+  });
+
+  it("a dig that waited is taken back: what the page says of its cards is read again, and they can be ticked", async () => {
+    stage.changes = changes({ held_cards: [M1, M3] });
+    let back = false;
+    harness.digView = (one) => ({ link: one, state: back ? "FAILED" : "WAITING", headline: null, counts: null, ...(back ? { terminalReason: "RUN_SETUP_FAILED:CANCELLED_BY_PERSON" } : {}) });
+    await mount();
+    expect(box(M1)).toBeNull();
+    await tick(M2);
+    await click(digButton());
+    await undoRunsOut();
+    // Taken back; the page no longer says that anybody has those cards.
+    back = true;
+    stage.changes = changes();
+    await advance(30_000);
+    await settle();
+    expect(box(M1)).not.toBeNull();
+    expect(box(M2)).not.toBeNull();
+    expect(box(M3)).not.toBeNull();
   });
 
   it("a link takes what one dig of one path takes, said the same before the press and in the note", async () => {

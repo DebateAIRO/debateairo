@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { StartCombineRequest } from "@debateai/contract";
+import type { StartCombineRequest, StartCombineResponse } from "@debateai/contract";
 import { contractClient } from "@/lib/contractClient";
+import { asServersKnowIt, digBoxId, linkedBoxKey, saying } from "./beforeStartId.js";
 import { useBrowserLayoutEffect } from "./useBrowserLayoutEffect.js";
 import { useDigUndo, rootCardsOf } from "./digUndo.js";
 import {
@@ -132,8 +133,11 @@ export function useLinkedCards(input: Readonly<{
     let wait = arm();
     const stopped = new Promise<null>((resolve) => { call.signal.addEventListener("abort", () => resolve(null), { once: true }); });
     const request = linkedCombineRequest(live.current.publicRef, path, live.current.readingLevel);
+    // What this call takes is tied to the dig of these very cards, which says the same id.
+    const box = digBoxId(linkedBoxKey(live.current.publicRef, path.viewpoints.map((viewpoint) => viewpoint.key)));
+    const shapes: readonly StartCombineRequest[] = [{ ...request, context: saying(request.context as Extract<StartCombineRequest["context"], { kind: "PUBLIC_DIG" }>, box) }, request];
     // A sign-in that has ended is asked for over the page, and the same call then goes once more.
-    const answered = sentByPress(() => contractClient.startPathCombine(request, call.signal), { stop: () => clearTimeout(wait), again: () => { wait = arm(); } },
+    const answered = sentByPress(() => asServersKnowIt<StartCombineRequest, StartCombineResponse>(shapes, (shape) => contractClient.startPathCombine(shape, call.signal)), { stop: () => clearTimeout(wait), again: () => { wait = arm(); } },
       forDig ? "DIG" : undefined).then((one): Written | null => (one.source === "AI" ? { title: one.title, question: one.question, combineRef: one.combine_ref } : null))
       .catch((failure: unknown) => {
         // At a dig's own send the dig is refused for the same reason, and says it.

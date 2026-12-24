@@ -16,6 +16,7 @@ const lane = vi.hoisted(() => ({
   readPublicDebate: vi.fn(),
   readAnswerIndex: vi.fn(),
   readRun: vi.fn(),
+  cancelRun: vi.fn(),
   combine: vi.fn(),
   signIn: vi.fn(async (): Promise<boolean> => true),
   declinedAt: Number.NEGATIVE_INFINITY,
@@ -36,6 +37,7 @@ const client = vi.hoisted(() => ({
   readPublicDebate: (...args: unknown[]) => lane.readPublicDebate(...args),
   readAnswerIndex: (...args: unknown[]) => lane.readAnswerIndex(...args),
   readRun: (...args: unknown[]) => lane.readRun(...args),
+  cancelRun: (...args: unknown[]) => lane.cancelRun(...args),
   readRunAnswer: async () => { throw new Error("not settled"); },
   digBrief: () => lane.digBrief(),
   startPathCombine: (...args: unknown[]) => lane.combine(...args),
@@ -282,7 +284,7 @@ describe("linked cards", () => {
     expect(lane.combine).not.toHaveBeenCalled();
     await click(act_(group(), "write"));
     expect(lane.combine).toHaveBeenCalledTimes(1);
-    expect(lane.combine.mock.calls[0]![0]).toEqual({ context: { kind: "PUBLIC_DIG", public_ref: PUBLIC_REF, places: ["w", "o:1"] }, reading_level: "background",
+    expect(lane.combine.mock.calls[0]![0]).toEqual({ context: { kind: "PUBLIC_DIG", public_ref: PUBLIC_REF, places: ["w", "o:1"], before_start_id: expect.any(String) }, reading_level: "background",
       members: [{ viewpoint_id: null, pick_no: 1, title: null, question: WOULD_CHANGE }, { viewpoint_id: null, pick_no: 2, title: null, question: OBJECTIONS[1] }] });
     expect([field("TITLE")!.value, field("QUESTION")!.value]).toEqual([AI_TITLE, AI_QUESTION]);
     expect(field("TITLE")!.getAttribute("data-ai-generated")).toBe("true");
@@ -560,6 +562,54 @@ describe("the sign-in", () => {
     await mount();
     expect(ticked()).toEqual([]);
     expect(group()).toBeNull();
+  });
+});
+
+describe("beside the counting and the taking back of a waiting dig", () => {
+  const idsAsked = (): (string | undefined)[] => lane.combine.mock.calls.map((call) => (call[0] as { context: { before_start_id?: string } }).context.before_start_id);
+  const idsSent = (): (string | undefined)[] => lane.submit.mock.calls.map((call) => (call[6] as { beforeStartId?: string } | undefined)?.beforeStartId);
+
+  it("the call for a link's words says the same id as the dig of those cards, each link its own; a single card says none", async () => {
+    await mount();
+    await tick("o:0", "o:2", "w");
+    await link("o:0", "o:1");
+    await link("o:2", "o:3");
+    await click(act_(find("[data-pick-group]"), "write"));
+    await click(startButton());
+    await undoRunsOut();
+    expect(lane.combine).toHaveBeenCalledTimes(2);
+    const [first, second] = idsAsked();
+    expect(first).toMatch(/^[0-9a-f-]{36}$/u);
+    expect(second).toMatch(/^[0-9a-f-]{36}$/u);
+    expect(second).not.toBe(first);
+    expect(sent().map((one) => one.places)).toEqual([["o:0", "o:1"], ["o:2", "o:3"], ["w"]]);
+    expect(idsSent()).toEqual([first, second, undefined]);
+  });
+
+  it("a dig of linked cards that waits in line is taken back: every card of it can be ticked again, the line that says so stands under the first", async () => {
+    const back = new Set<string>();
+    lane.cancelRun = vi.fn(async (runId: string) => { back.add(runId); return { state: "CANCELLED", question_kept: false }; });
+    lane.readRun = vi.fn(async (runId: string) => back.has(runId)
+      ? { state: "FAILED", terminal_reason: "RUN_SETUP_FAILED:CANCELLED_BY_PERSON", hold_until: null } : { state: "WAITING", terminal_reason: null, hold_until: null });
+    await mount();
+    await tick("o:0", "o:3");
+    await link("o:0", "o:1");
+    await click(startButton());
+    await undoRunsOut();
+    await arrive();
+    expect([box("o:0"), box("o:1"), box("o:3")]).toEqual([null, null, null]);
+    // The page was read while the dig still held its cards; read again, it no longer says so.
+    lane.readPublicDebate = vi.fn(async () => page());
+    await click(row("o:0").querySelector<HTMLElement>("[data-wait-cancel] button"));
+    await arrive();
+    expect(lane.cancelRun).toHaveBeenCalledTimes(1);
+    expect(row("o:0").querySelector("[data-public-dig-taken-back]")!.textContent).toBe(V4["v4.undo.cancelled"]);
+    expect(row("o:1").querySelector("[data-public-dig-with]")).toBeNull();
+    expect([box("o:0"), box("o:1")]).not.toContain(null);
+    expect(box("o:3")).toBeNull();
+    await tick("o:1");
+    await link("o:1", "o:0");
+    expect(inGroup()).toEqual(["o:0", "o:1"]);
   });
 });
 

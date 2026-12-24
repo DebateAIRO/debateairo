@@ -244,7 +244,7 @@ describe("the cards of a path as the ticked list", () => {
     expect(combines).toHaveLength(0);
     await click(act1("write"));
     expect(combines.map((call) => call.input)).toEqual([{
-      context: { kind: "DIG", parent_run_id: runId }, reading_level: "background",
+      context: { kind: "DIG", parent_run_id: runId, before_start_id: expect.any(String) }, reading_level: "background",
       members: [
         { viewpoint_id: null, pick_no: 1, title: null, question: LAND_TEXT }, { viewpoint_id: null, pick_no: 2, title: null, question: BATTERIES.text }
       ]
@@ -260,7 +260,9 @@ describe("the cards of a path as the ticked list", () => {
     await advance(600);
     expect(harness.submit).toHaveBeenCalledTimes(1);
     const call = harness.submit.mock.calls[0] as unknown[];
-    expect(call[6]).toEqual({ questionLine: call[0], startPaths: COMBINED_PATHS, ownWords: [], countedBefore: true });
+    // The id the call was asked with is the one the dig starts with.
+    expect(call[6]).toEqual({ questionLine: call[0], startPaths: COMBINED_PATHS, ownWords: [], countedBefore: true,
+      beforeStartId: (combines[0]!.input as { context: { before_start_id: string } }).context.before_start_id });
     expect(combines).toHaveLength(1);
     expect(stored).not.toHaveBeenCalled();
     stored.mockRestore();

@@ -10,11 +10,12 @@ import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { hashToken } from "@debateai/crypto";
 import { RUN_PATH_SET_REFUSALS, WorkItemRepository } from "@debateai/battery";
-import { linkPreStartTry, preStartSpendRef, recordAskClarifyCharge, recordPreStartCharge } from "@debateai/budget";
+import { preStartSpendRef, recordAskClarifyCharge, recordPreStartCharge } from "@debateai/budget";
 import { configureContentEncryption, contentCipherFor, createPool, migrate, recordSpendWaiver, type Pool } from "@debateai/db";
 import { ASK_CLARIFY_SPEND_REF } from "../../apps/api/src/ask-clarify.js";
 import { RUN_STOP_CODES_NOT_OURS } from "../../apps/api/src/failed-tasks.js";
 import { RUN_SETUP_CODES } from "../../apps/api/src/run-continue.js";
+import { linkPreStartTry } from "../support/release-before-link.js";
 import { asRequestOf, provisionRlsLogins, seedLiveSession, type RlsLogins } from "../support/rls-logins.js";
 import { createEncryptedStoryRun, provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
@@ -227,8 +228,8 @@ describe("0277 changes nothing the release before reads", () => {
   it("with no call of the new writer and no link of the new kind, the new readers answer what the older ones answer, but for a dig that is stopped and can still continue", async () => {
     const plain = async (runId: string | null, menu = false): Promise<void> => {
       const tryRef = newTry();
-      await recordAskClarifyCharge(system, { spendId: randomUUID(), ownerRef: owner.ownerRef, grant: null, providerRef: ASK_CLARIFY_SPEND_REF, chargedOn: today(), chargeMicros: 11, inputTokens: 1, outputTokens: 1 });
-      await recordAskClarifyCharge(system, { spendId: randomUUID(), ownerRef: owner.ownerRef, grant, providerRef: ASK_CLARIFY_SPEND_REF, chargedOn: today(), chargeMicros: 110, inputTokens: 1, outputTokens: 1 });
+      await recordAskClarifyCharge(system, { spendId: randomUUID(), ownerRef: owner.ownerRef, grant: null, providerRef: ASK_CLARIFY_SPEND_REF, chargedOn: today(), chargeMicros: 11, inputTokens: 1, outputTokens: 1, tryRef: null });
+      await recordAskClarifyCharge(system, { spendId: randomUUID(), ownerRef: owner.ownerRef, grant, providerRef: ASK_CLARIFY_SPEND_REF, chargedOn: today(), chargeMicros: 110, inputTokens: 1, outputTokens: 1, tryRef: null });
       await listed(tryRef, 77);
       await listed(tryRef, 770, true);
       if (runId === null) return;

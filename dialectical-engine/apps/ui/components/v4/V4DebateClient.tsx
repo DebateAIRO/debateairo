@@ -1,5 +1,6 @@
 "use client";
 
+import type { CancelWaitingOutcome } from "@/lib/v4/cancelWaiting";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import {
@@ -87,6 +88,7 @@ import {
 import { effectiveDigMode } from "@/lib/v4/askConfig";
 import { panelDigsPicks, trayShows } from "@/lib/v4/digDock";
 import { askAgainHref } from "@/lib/v4/failedRun";
+import { takenBack } from "@/lib/v4/takenBack";
 import { digLinksFor, digParentOf, mergeIndex, readQuestionIndex, type IndexEntry } from "@/lib/v4/digIndex";
 import { addRefusedDig, DIG_UNDO_MS, digTargetKey, rootCardsOf, useClaimDigNotes, waitingDigFor, type DigTypedWords } from "@/lib/v4/digUndo";
 import { digPathsMax, isPathsParent } from "@/lib/v4/digPathPlan";
@@ -541,6 +543,12 @@ function V4Debate({
   // and nothing on this page changes it. A debate asked without one reads as the default level (Task 75d: Plain words). Links from
   // here carry no `?level=`: into its report (Task 76l: the report page reads the level itself) or to its other maps (Task 76n:
   // each map reads its own debate's level, so the address never names one).
+  /** The debate this page took back while it waited, and whether its question is kept (the server's own answer to that press). */
+  const [takenBackHere, setTakenBackHere] = useState<Readonly<{ runId: string; questionKept: boolean }> | null>(null);
+  const onCancelOutcome = useCallback((outcome: CancelWaitingOutcome): void => {
+    if (outcome.kind === "CANCELLED") setTakenBackHere({ runId: id, questionKept: outcome.questionKept });
+    setLoadAttempt((count) => count + 1);
+  }, [id]);
   const debateLevel: ReadingLevel | null = load === null ? null : load.kind === "RUN" ? load.run.reading_level ?? null : load.level ?? null;
   const readingLevel: ReadingLevel = debateLevel ?? DEFAULT_LEVEL;
   // Task 76i (wait-f14): once the debate's first read answered, whatever it said, the ask page's hand-off is used up; a reload,
@@ -1133,7 +1141,8 @@ function V4Debate({
     linksRef.current = links;
   });
   const digs = useMemo<readonly DigView[]>(
-    () => links.map((link) => {
+    // A dig its person took back while it waited is no dig of this map: its place can be dug again.
+    () => links.filter((link) => !takenBack(statuses.get(link.childRunId)?.view?.terminalReason)).map((link) => {
       const view = statuses.get(link.childRunId)?.view ?? STAND_IN;
       // W4-6: once done, this map's record of the dig's rewrite (read with the answer) wins over the dig's own copy.
       const onMap = map === null || view.state !== "DONE" ? null : rewriteByDig(map, link.childRunId)?.rewrite ?? null;
@@ -1247,6 +1256,13 @@ function V4Debate({
     }
     loadDigView(link).then(({ link: _read, ...view }) => put(view), () => undefined);
   }, []);
+
+  /** A dig taken back on this map in this visit: said in the panel, which no longer holds it, until something else is opened. */
+  const [digTakenBackAt, setDigTakenBackAt] = useState<V4Selection | null>(null);
+  const onDigCancelOutcome = useCallback((childRunId: string, outcome: CancelWaitingOutcome): void => {
+    if (outcome.kind === "CANCELLED") setDigTakenBackAt(`dig:${childRunId}`);
+    rereadDig(childRunId, false);
+  }, [rereadDig]);
 
   // ── Rewrites (W4-6): read the answer again while a path is being rewritten, or a dig's rewrite is not on it yet ────
   // One read in flight; a finished rewrite a dig reports first is fetched at once, a path still being rewritten every 15 s.
@@ -1484,9 +1500,9 @@ function V4Debate({
     void readMapAgain({ cause: "PUBLIC_DIG_UNDER_REVIEW" }, null);
   }, [readMapAgain, servedRunId]);
   // Only a public debate's own first map reads what its page added (a dig's map, and a dig made on someone else's page, read nothing), again
-  // whenever the answer or its main answer changes (a path a dig adds rewrites the main answer).
+  // whenever the answer or its main answer changes (a path a dig adds rewrites the main answer), or a dig taken back lets its cards go.
   useOwnerPublicChanges(publicStage?.kind === "PUBLIC" && !publicHidden && !isDigMap && served !== null && served.answer.contribution === undefined ? servedRunId : null,
-    `${String(answerVersion)}/${String(served?.answer.main_answer?.current?.version ?? 0)}`, readTimed);
+    `${String(answerVersion)}/${String(served?.answer.main_answer?.current?.version ?? 0)}/${String(links.length - digs.length)}`, readTimed);
   // Where the person types something that may go public (lib/v4/publicNotes.ts): the debate's own state decides, never the
   // person's plan today (the wave-2 review, 4 Nov: a Free person's private debate never says it will be public).
   const publicNotes = typedPublicNotes({
@@ -2434,6 +2450,7 @@ function V4Debate({
         pauseFocusAfter={firstCardHeading}
         // Before any path exists the live line is here too, under the waiting card or the month pause.
         usage={<V4LiveShareLine shown={liveShare} dig={isDigPage || recordParent !== null} catalog={catalog} locale={locale} />}
+        onCancelOutcome={onCancelOutcome}
       />
     );
     return (
@@ -2470,6 +2487,7 @@ function V4Debate({
               // Task 75d: the ask step reads this debate's level back from the server with its words, never from the address.
               askAgainHref={askAgainHref(runId)}
               askHref={askHref}
+              {...(takenBackHere?.runId === id ? { takenBackHere } : {})}
               dig={isDigPage || recordParent !== null
                 ? { backHref: parent === null ? null : levelHref(`/debates/${encodeURIComponent(parent.runId)}`, null) }
                 : null}
@@ -2664,6 +2682,7 @@ function V4Debate({
       locale={locale}
       pauseFocusAfter={firstCardHeading}
       usage={<V4LiveShareLine shown={liveShare} dig={isDigPage || recordParent !== null} catalog={catalog} locale={locale} />}
+      onCancelOutcome={onCancelOutcome}
     />
   ) : null;
   // The design (12-map.js Map, MapDigRunning, MapPhone) keeps the whole answer card above the map, whatever is open beside
@@ -3109,7 +3128,9 @@ function V4Debate({
               {...(layout === "phone" ? swipe : {})}
             >
               {/* Task 62 (map-f4): what was open left the map, so the part right above it opened; said until the next selection. */}
-              {movedShown ? <p className="sm t2 m4PanelHint m4DebMoved" role="status" data-moved="">{t(catalog, "v4.paths.movedUp")}</p> : null}
+              {digTakenBackAt !== null && digTakenBackAt === selected && shownSelection !== selected
+                ? <p className="t2 m4PanelHint" role="status" data-dig-taken-back="">{t(catalog, "v4.undo.cancelled")}</p>
+                : movedShown ? <p className="sm t2 m4PanelHint m4DebMoved" role="status" data-moved="">{t(catalog, "v4.paths.movedUp")}</p> : null}
               <V4Panel
                 map={view}
                 digs={digs}
@@ -3126,6 +3147,7 @@ function V4Debate({
                 {...(keepPrivateBox === undefined ? {} : { keepPrivate: keepPrivateBox })}
                 // The dig brief before a dig of one point; Free never searches the web, so its brief may say a point needs facts.
                 {...(digBriefOf === undefined ? {} : { digBrief: digBriefOf })}
+                {...(servedRunId === null ? {} : { digsKeptOf: servedRunId })}
                 {...(digBriefWide === undefined ? {} : { digBriefWide })}
                 searchesWeb={planTier !== "free"}
                 openBrief={openBrief}
@@ -3156,6 +3178,7 @@ function V4Debate({
                 digOff={digOff}
                 {...(choice === undefined ? {} : { choice })}
                 {...(failedDigs === undefined ? {} : { failedDigs })}
+                onDigCancelOutcome={onDigCancelOutcome}
                 headingRef={headingRef}
                 underCrumbs={ready.underCrumbs}
                 openDigProgress={openDigLive.progress}

@@ -5,7 +5,7 @@ import { cx, I } from "@/components/ui/kit";
 import { Fold } from "@/components/ui/live";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { undoDig, useDigUndo } from "@/lib/v4/digUndo";
-import { digsHere, usePublicDigsOnPage, waitingPublicDig } from "@/lib/v4/publicDig";
+import { digsHere, usePublicDigsOnPage, usePublicDigsTakenBack, waitingPublicDig } from "@/lib/v4/publicDig";
 import { publicCardView, type PublicPathView } from "@/lib/v4/publicPage";
 import { severalFit } from "@/lib/v4/severalDigs";
 import { levelHref } from "@/lib/v4/storage";
@@ -26,24 +26,29 @@ import { useLaneActions, type LaneActions } from "./V4PublicLane";
  */
 
 /**
- * Why a card cannot be ticked now, drawn under it in place of its tick box; null: it can be ticked. The one place that decides it: the
- * reader's own digs of this visit, each shown under its first card and named under the others it was linked with; or anyone's, as the page's
- * read says (`HeldCardsContext`).
+ * Whether a card can be ticked now, and what is drawn under it. The one place that decides it: the reader's own digs of this visit, each
+ * shown under its first card and named under the others it was linked with; or anyone's, as the page's read says (`HeldCardsContext`). A dig
+ * they took back while it waited holds nothing: its cards can be ticked again, with the line that says so under its first card until another
+ * dig goes on it.
  */
-export function useHeldBy(actions: LaneActions | null, catalog: MessageCatalog, locale: string): (card: PublicPathView) => ReactNode {
+export type Held = Readonly<{ held: boolean; note: ReactNode }>;
+export function useHeldBy(actions: LaneActions | null, catalog: MessageCatalog, locale: string): (card: PublicPathView) => Held {
   const started = usePublicDigsOnPage(actions?.publicRef ?? "");
-  const held = useContext(HeldCardsContext);
+  const back = usePublicDigsTakenBack();
+  const heldCards = useContext(HeldCardsContext);
   return (card) => {
     const own = started.filter((dig) => digsHere(dig, card));
-    if (own.length === 0) return held.has(card.ref) ? <CardHeld catalog={catalog} /> : null;
-    return own.map((dig) => dig.pathRef !== card.ref ? (
+    const holding = own.filter((dig) => !back.has(dig.childRunId));
+    if (holding.length === 0 && heldCards.has(card.ref)) return { held: true, note: <CardHeld catalog={catalog} /> };
+    const shown = holding.length > 0 ? holding : own.filter((dig) => dig.pathRef === card.ref);
+    return { held: holding.length > 0, note: shown.length === 0 ? null : shown.map((dig) => dig.pathRef !== card.ref ? (
       <p key={dig.childRunId} className="sm t2" data-public-dig-with={dig.pathRef}>
         {t(catalog, "v4.seed.yourDig")}{": "}<span className="b" dir="auto" data-ai-generated={dig.firstIsAi ? "true" : undefined}>{dig.first}</span>
       </p>
     ) : (
       <PublicDigCard key={dig.childRunId} dig={dig} catalog={catalog} locale={locale}
         openHref={levelHref(`/debates/${encodeURIComponent(dig.childRunId)}`, actions?.level ?? null)} />
-    ));
+    )) };
   };
 }
 
@@ -57,8 +62,10 @@ export function CardHeld({ catalog }: Readonly<{ catalog: MessageCatalog }>) {
 
 type RowProps = Readonly<{
   question: V4OpenQuestion;
-  /** What stands in place of its tick box; null: it can be ticked. */
-  held: ReactNode;
+  /** It cannot be ticked now. */
+  held: boolean;
+  /** What is drawn under it: the reader's own dig on it. */
+  note: ReactNode;
   /** Its place among the ticked ones; null: not ticked. */
   n: number | null;
   locked: boolean;
@@ -67,7 +74,7 @@ type RowProps = Readonly<{
   catalog: MessageCatalog; storyLocale: string;
 }>;
 
-function CardRow({ question, held, n, locked, onToggle, onOpen, catalog, storyLocale }: RowProps) {
+function CardRow({ question, held, note, n, locked, onToggle, onOpen, catalog, storyLocale }: RowProps) {
   const id = useId();
   const words = (
     <span className="pk-tx">
@@ -80,7 +87,7 @@ function CardRow({ question, held, n, locked, onToggle, onOpen, catalog, storyLo
       <div className="pk-gut" aria-hidden="true">{n === null ? null : <span key={n} className="pk-num">{n}</span>}</div>
       <div className="stack g8">
         <div className="pk-card">
-          {held === null ? (
+          {!held ? (
             <label className="pk-pick">
               <input type="checkbox" checked={n !== null} disabled={locked} aria-labelledby={`${id}t`} aria-describedby={`${id}k`}
                 onChange={(event) => onToggle(event.target.checked)} data-several-box={question.id} />
@@ -93,7 +100,7 @@ function CardRow({ question, held, n, locked, onToggle, onOpen, catalog, storyLo
             <span aria-hidden="true"><I.right /></span>
           </button>
         </div>
-        {held}
+        {note}
       </div>
     </li>
   );
@@ -125,7 +132,7 @@ export function V4SeveralCards({ questions, ticks, onOpen, onDigOne, catalog, lo
   const [checking, setChecking] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const heldBy = useHeldBy(actions, catalog, locale);
-  const cards = severalCardsOf(questions).map((one) => ({ ...one, held: heldBy(one.card) }));
+  const cards = severalCardsOf(questions).map((one) => ({ ...one, ...heldBy(one.card) }));
   const { ticked } = ticks;
   const publicRef = actions?.publicRef ?? "";
   const waiting = cards.map(({ card }) => waitingPublicDig(entries, publicRef, card)).find((entry) => entry !== null) ?? null;
@@ -156,10 +163,10 @@ export function V4SeveralCards({ questions, ticks, onOpen, onDigOne, catalog, lo
       {...(ticked.length === 0 ? {} : { "data-several-ticked": "" })}>
       <p className="pk-intro">{t(catalog, "v4.cards.each")}</p>
       <ul className="pk-list" ref={list} tabIndex={-1} aria-label={t(catalog, "v4.pick.a11y.cards")}>
-        {cards.map(({ question, held }) => {
+        {cards.map(({ question, held, note }) => {
           const at = ticked.indexOf(question.id);
           return (
-            <CardRow key={question.id} question={question} held={held} n={at < 0 ? null : at + 1} locked={locked}
+            <CardRow key={question.id} question={question} held={held} note={note} n={at < 0 ? null : at + 1} locked={locked}
               onToggle={(on) => { setRefusal(null); ticks.toggle(question.id, on); }} onOpen={(keyboard) => onOpen(question.id, keyboard)}
               catalog={catalog} storyLocale={storyLocale} />
           );
@@ -179,7 +186,7 @@ export function V4SeveralCards({ questions, ticks, onOpen, onDigOne, catalog, lo
       ) : null}
       {/* What the press takes, or why it cannot go: one place, read out when it changes. */}
       <div role="status" className="sm" id={`${ids}says`}>
-        {ticked.length === 0 ? cards.every(({ held }) => held !== null) ? null : <p className="t2" data-several-none="">{t(catalog, "v4.cards.none")}</p>
+        {ticked.length === 0 ? cards.every(({ held }) => held) ? null : <p className="t2" data-several-none="">{t(catalog, "v4.cards.none")}</p>
           : !many ? null
           : !fits ? <p data-several-full="">{t(catalog, "v4.cards.full", { count: running ?? 0 })}</p>
           : share === null ? null : <p className="t2" data-several-share="">{share}</p>}

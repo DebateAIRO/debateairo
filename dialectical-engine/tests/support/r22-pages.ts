@@ -28,7 +28,7 @@ export const FREE: V4AskSettings = { planTier: "free", shapeSettings: false, len
  */
 export async function ask(who: R22Account, question: string, options: Readonly<{ settings?: V4AskSettings; mode?: "quick" | "thorough"; parent?: AskParent; purposeLines?: PurposeLines;
   publicLane?: Readonly<{ publicParent?: PublicDigParent; freePublicNotice?: true }>;
-  startLane?: Readonly<{ startCheck?: StartCheck; startPaths?: StartPaths; carryOnToReport?: true }> }> = {}) {
+  startLane?: Readonly<{ startCheck?: StartCheck; startPaths?: StartPaths; carryOnToReport?: true; beforeStartId?: string }> }> = {}) {
   const config = v4AskConfig(options.mode ?? "quick", "plain", options.settings ?? PREMIUM, new Date(), newDebateCatalog);
   return createDebate(question, config, COOKIE_SESSION_MARKER, who.client, undefined, options.parent, options.purposeLines, options.publicLane, options.startLane);
 }

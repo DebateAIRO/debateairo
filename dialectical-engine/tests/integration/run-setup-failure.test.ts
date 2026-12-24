@@ -12,6 +12,8 @@ import {
 import { fixtureStructuralCeiling } from "../support/discoveredPanel.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
 import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
+import { TypedDomainError } from "@debateai/kernel";
+import { runOfFailedStart } from "../../apps/api/src/start-step/before-start.js";
 
 /**
  * `submit` writes the run row first and then, outside that write, records the
@@ -75,6 +77,9 @@ const ask: AskRequest = {
   steering_annotations: []
 };
 
+/** What the last `submit`'s error said of its run (start-step/before-start.ts): the route gives that run the calls made before Start. */
+let markedRun: string | null = null;
+
 function submitAs(
   askerId: string,
   dispatcher: Dispatcher,
@@ -95,15 +100,20 @@ function submitAs(
     ownership_provenance: "user_dev_token",
     provisional_identity_model: true
   } as unknown as Session;
-  return application.submit(ask, session, { kind: "legacy", legacyAskerId: askerId });
+  markedRun = null;
+  return application.submit(ask, session, { kind: "legacy", legacyAskerId: askerId }).catch((error: unknown) => {
+    markedRun = runOfFailedStart(error);
+    throw error;
+  });
 }
 
-/** The asker's one run, found by owner: `submit` threw, so it never returned the id. */
+/** The asker's one run, found by owner: `submit` threw, so it never returned the id; its error is marked with it. */
 async function onlyRunOf(askerId: string): Promise<string> {
   const runs = await database.pool.query<{ run_id: string }>(
     "SELECT run_id FROM core.run WHERE core.run_is_owned_by(run_id,NULL,$1)", [askerId]
   );
   expect(runs.rows).toHaveLength(1);
+  expect(markedRun).toBe(runs.rows[0]!.run_id);
   return runs.rows[0]!.run_id;
 }
 
@@ -136,8 +146,9 @@ async function isDispatchable(runId: string): Promise<boolean> {
 /**
  * Admission pools whose per-owner lease really unlocks and then reports that it
  * did not, as a dropped connection does: the run was already committed by then.
+ * `instead`: it fails with this error.
  */
-function admissionPoolsWhoseUnlockFails(): Readonly<{ server: Pool; legacy: Pool }> {
+function admissionPoolsWhoseUnlockFails(instead?: Error): Readonly<{ server: Pool; legacy: Pool }> {
   const facade = (): Pool => new Proxy(database.pool, {
     get(target, property) {
       if (property === "connect") {
@@ -148,9 +159,9 @@ function admissionPoolsWhoseUnlockFails(): Readonly<{ server: Pool; legacy: Pool
               if (key === "query") {
                 return async (...args: unknown[]) => {
                   const result = await Reflect.apply(inner.query, inner, args);
-                  return typeof args[0] === "string" && args[0].includes("pg_advisory_unlock")
-                    ? { ...result, rows: [{ unlocked: false }] }
-                    : result;
+                  if (typeof args[0] !== "string" || !args[0].includes("pg_advisory_unlock")) return result;
+                  if (instead !== undefined) throw instead;
+                  return { ...result, rows: [{ unlocked: false }] };
                 };
               }
               const value = Reflect.get(inner, key, inner);
@@ -215,6 +226,14 @@ describe("a run whose setup fails after it was created", () => {
       state: "FAILED", terminal_reason: "RUN_SETUP_FAILED:ADMISSION_RELEASE"
     });
     expect(dispatched).toEqual([]);
+  });
+
+  it("a refusal the asker is told by its code, met after the run was committed, is marked with the run too", async () => {
+    const askerId = `asker:setup-refusal:${randomUUID()}`;
+    const code = "OWNER_PRIVATE_HISTORY_SCAN_SATURATED";
+    await expect(submitAs(askerId, { dispatch: async () => undefined }, admissionPoolsWhoseUnlockFails(new TypedDomainError(code, code))))
+      .rejects.toMatchObject({ name: "AskRefusal", code });
+    expect(await jobsOf(await onlyRunOf(askerId))).toEqual([{ state: "FAILED", terminal_reason: "RUN_SETUP_FAILED:ADMISSION_RELEASE" }]);
   });
 
   it("is marked FAILED when the memory question cannot be recorded, before any job exists", async () => {

@@ -225,7 +225,7 @@
   "v4.debate.askAgainNote": "Vaše vprašanje in vaše izbire so shranjeni. Seznam poti se pripravi znova, kar porabi malo vaše kvote, kot vsako novo vprašanje.",
   "v4.debate.askAgainNoteQuestion": "Vaše vprašanje je shranjeno. Seznam poti se pripravi znova, kar porabi malo vaše kvote, kot vsako novo vprašanje.",
   "v4.debate.failedNothingTaken": "Za neuspeli poskus ni bilo porabljeno nič.",
-  "v4.debate.failedSomeTaken": "Del, ki se je že izvedel, je porabil nekaj vaše kvote.",
+  "v4.debate.failedSomeTaken": "This debate used some of your quota.",
   "v4.debate.digFailedBackNote": "To poglobitev lahko poskusite znova z zemljevida.",
   "v4.failed.continue": "Nadaljuj tam, kjer se je ustavila",
   "v4.failed.continueLine": "Kar se je že izvedlo, ostane shranjeno. Pri nadaljevanju plačate le tisto, kar se še ni izvedlo.",

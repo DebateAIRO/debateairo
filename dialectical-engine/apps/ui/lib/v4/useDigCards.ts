@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { StartCombineRequest, StartPaths } from "@debateai/contract";
+import type { StartCombineRequest, StartCombineResponse, StartPaths } from "@debateai/contract";
 import { contractClient } from "@/lib/contractClient";
+import { asServersKnowIt, digBoxId, digPicksKey, linkedBoxKey, saying } from "./beforeStartId.js";
 import {
   cardPicksOf, rootCardPlace, rootCardsAfter, rootCardsDigs, rootLinkNumbers, digCardNumbers, digCardPicks, digCardPlan, digCardPlanAfter, digCardsSent, numbersHold, type CardNumbers, type DigCardRefusal, type DigPathToWrite, type RootCardsDig
 } from "./digCardPlan.js";
@@ -183,12 +184,16 @@ export function useDigCards(input: DigCardsInput): DigCards {
     const arm = (): ReturnType<typeof setTimeout> => setTimeout(() => call.abort(), START_PAGE_WAITS.combineMs);
     let wait = arm();
     const stopped = new Promise<null>((resolve) => { call.signal.addEventListener("abort", () => resolve(null), { once: true }); });
+    // What this call takes is tied to the dig of these cards, which says the same id.
+    const box = digBoxId(live.current.root ? linkedBoxKey(parentRunId, path.viewpoints.map((viewpoint) => viewpoint.key)) : digPicksKey(parentRunId));
+    const context = { kind: "DIG" as const, parent_run_id: parentRunId };
     const request: StartCombineRequest = {
-      context: { kind: "DIG", parent_run_id: parentRunId }, reading_level: live.current.readingLevel,
+      context, reading_level: live.current.readingLevel,
       members: path.viewpoints.map((viewpoint) => ({ viewpoint_id: null, pick_no: numbers.get(viewpoint.key)!, title: null, question: viewpoint.question }))
     };
     // A sign-in that has ended is asked for over the page, and the same call then goes once more.
-    const answered = sentByPress(() => contractClient.startPathCombine(request, call.signal), { stop: () => clearTimeout(wait), again: () => { wait = arm(); } },
+    const answered = sentByPress(() => asServersKnowIt<StartCombineRequest, StartCombineResponse>([{ ...request, context: saying(context, box) }, request],
+      (shape) => contractClient.startPathCombine(shape, call.signal)), { stop: () => clearTimeout(wait), again: () => { wait = arm(); } },
       forDig ? "DIG" : undefined).then((one): Written | null => one.source === "AI" ? { title: one.title, question: one.question, combineRef: one.combine_ref } : null)
       // No answer, or one that cannot be read: no words, never a dig that is not sent.
       .catch(() => null);
