@@ -16,6 +16,8 @@ import { V4DigCheck } from "../../apps/ui/components/v4/V4DigCheck.js";
 import { V4PublicFlag } from "../../apps/ui/components/v4/V4PublicFlag.js";
 import { contractClient, heldSessionCookie } from "../../apps/ui/lib/contractClient.js";
 import { pageLoaded } from "../../apps/ui/lib/pageAccount.js";
+import { signInDialogIsOpen, signInDialogIsOver } from "../../apps/ui/lib/signInMoment.js";
+import { busyForLoad, holdsOnLeaving } from "../../apps/ui/lib/v3/newVersionLoad.js";
 import { digCheckReadOf } from "../../tools/v4-mock-api/dig-check-seed.js";
 import { mount, unmount } from "./task11-harness.js";
 
@@ -43,6 +45,13 @@ const nav = vi.hoisted(() => ({ path: "/", locale: "en" }));
 vi.mock("next/navigation", () => ({ usePathname: () => nav.path, useRouter: () => ({ push: vi.fn() }) }));
 
 vi.mock("@/lib/i18n/I18nProvider", () => ({ useChromeI18n: () => ({ locale: nav.locale, catalog: {} }) }));
+
+/** The full load itself, which jsdom has none of; what goes before it is the site's own. */
+const load = vi.hoisted(() => ({ page: null as unknown as ReturnType<typeof vi.fn> }));
+vi.mock("@/lib/loadPageAnew", async (original) => {
+  const own = await original<typeof import("../../apps/ui/lib/loadPageAnew.js")>();
+  return { ...own, loadPageForAnotherPerson: () => own.loadPageForAnotherPerson(() => { load.page(); }) };
+});
 
 const RUN = "11111111-1111-4111-8111-111111111111";
 const PAGE = "22222222-2222-4222-8222-222222222222";
@@ -218,6 +227,7 @@ beforeEach(() => {
   net.handle = server;
   device.authenticate = vi.fn(async () => ({ id: "AQID", rawId: "AQID", type: "public-key", response: { userHandle: "AQID" } }));
   device.cancel = vi.fn();
+  load.page = vi.fn();
   vi.stubGlobal("PublicKeyCredential", class {});
   hold(begin("ANA"));
 });
@@ -226,6 +236,10 @@ afterEach(async () => {
   hold(null);
   Reflect.deleteProperty(document, "cookie");
   window.sessionStorage.clear();
+  // The road to a full load stops the page from writing to the history of the tab.
+  for (const written of ["pushState", "replaceState"]) Reflect.deleteProperty(window.history, written);
+  // Left to another account, the dialog has the page until a full load, which ends it.
+  signInDialogIsOver();
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -874,6 +888,125 @@ describe("Sign in and send", () => {
     await press("[data-public-flag-scrim] button[type=submit]");
     expect(send).toHaveBeenCalledTimes(1);
     expect(document.querySelector("[data-public-flag-sent=WITH_A_PERSON]")).not.toBeNull();
+  });
+});
+
+describe("another account answers, and the person leaves the page to it", () => {
+  const QUESTION = "Should Ana's town close its bus line?";
+  it.each([["Keep me signed in", "[data-sign-in-keep]", 0], ["Sign in and send", "[data-dig-check-send]", HOUR + 2_000]] as const)(
+    "%s: the tab is emptied of the first person's question first, and then loads, once", async (_name, button, after) => {
+      await showDig(ENDS - HOUR);
+      window.history.replaceState({ routersOwn: "kept", v4ask: { step: "ask", words: QUESTION } }, "", `/debates?topic=${encodeURIComponent(QUESTION)}`);
+      await settle(after);
+      passkeyOf = "BROTHER";
+      await press(button);
+      expect(dialog()!.dataset.signInAgain).toBe("OTHER_ACCOUNT");
+      expect(load.page).not.toHaveBeenCalled();
+      let atLoad: unknown[] = [];
+      load.page.mockImplementation(() => { atLoad = [window.history.state, window.location.search]; });
+      await press("[data-sign-in-again-close]");
+      expect(load.page).toHaveBeenCalledTimes(1);
+      expect(atLoad).toEqual([{ routersOwn: "kept" }, ""]);
+      expect(sent).toEqual([]);
+      expect(asked(/^DELETE/u)).toEqual([]);
+    });
+
+  it.each(["BROTHER", "ANA"] as const)("Sign in and send, and the answer was lost (%s): every tab is told, and the words go only as their own person", async (who) => {
+    await showDig(ENDS - HOUR);
+    await settle(HOUR + 2_000);
+    window.sessionStorage.setItem(SUPPORT_CONVERSATION_STORAGE_KEY, "a conversation");
+    const told = vi.fn();
+    cleanups.push(onConversationReset(told));
+    passkeyOf = who;
+    answerLost = true;
+    await press("[data-dig-check-send]");
+    expect(told).toHaveBeenCalled();
+    expect(window.sessionStorage.getItem(SUPPORT_CONVERSATION_STORAGE_KEY)).toBeNull();
+    expect(dialog()?.dataset.signInAgain).toBe(who === "ANA" ? undefined : "OTHER_ACCOUNT");
+    expect(sent).toHaveLength(who === "ANA" ? 1 : 0);
+  });
+
+  it("Sign in and send, refused by the server: nobody signed in, so nobody is told and the help chat stays", async () => {
+    await showDig(ENDS - HOUR);
+    await settle(HOUR + 2_000);
+    window.sessionStorage.setItem(SUPPORT_CONVERSATION_STORAGE_KEY, "a conversation");
+    const told = vi.fn();
+    cleanups.push(onConversationReset(told));
+    net.handle = async (method, path) => (path.endsWith("login/complete") ? refused(401, "AUTH_CREDENTIALS_INVALID") : server(method, path));
+    await press("[data-dig-check-send]");
+    expect(dialog()!.dataset.signInAgain).toBe("SIGNED_OUT");
+    expect(told).not.toHaveBeenCalled();
+    expect(window.sessionStorage.getItem(SUPPORT_CONVERSATION_STORAGE_KEY)).toBe("a conversation");
+  });
+});
+
+describe("a new version of the site and the device's own window", () => {
+  /** A device whose window stays open until the page calls it off, as the browser then says it. */
+  const staysOpen = () => {
+    let stop: (why: unknown) => void = () => undefined;
+    device.authenticate = vi.fn(() => new Promise((_done, no) => { stop = no; }));
+    device.cancel = vi.fn(() => { stop(new DOMException("x", "AbortError")); });
+    return { close: () => { stop(new DOMException("x", "NotAllowedError")); } };
+  };
+  const held = () => [busyForLoad(), holdsOnLeaving()];
+
+  it("no load by itself while it is open; closed, renewed or left, the load is free again", async () => {
+    visited(ENDS - HOUR);
+    const { leave } = await open(ENDS - HOUR);
+    expect(held()).toEqual([false, false]);
+    const { close } = staysOpen();
+    await press("[data-sign-in-keep]");
+    expect(held()).toEqual([true, true]);
+    close();
+    await settle();
+    expect(held()).toEqual([false, false]);
+    await press("[data-sign-in-keep]");
+    expect(held()).toEqual([true, true]);
+    await leave();
+    expect(held()).toEqual([false, false]);
+    await open(ENDS - HOUR);
+    device.authenticate = vi.fn(async () => ({ id: "AQID", rawId: "AQID", type: "public-key", response: {} }));
+    await press("[data-sign-in-keep]");
+    expect(reminder()).toBeNull();
+    expect(held()).toEqual([false, false]);
+  });
+
+  it("one that never closes is called off after five minutes, and the button can be pressed again", async () => {
+    visited(ENDS - HOUR);
+    await open(ENDS - HOUR);
+    staysOpen();
+    await press("[data-sign-in-keep]");
+    await settle(5 * MINUTE);
+    expect(held()).toEqual([true, true]);
+    await settle(6_000);
+    expect(held()).toEqual([false, false]);
+    expect(reminder()!.querySelector("[role=alert]")!.textContent).toBe("That did not work. Please try again.");
+    expect(document.querySelector("[data-sign-in-keep]")!.getAttribute("aria-busy")).toBeNull();
+  });
+
+  it("a check that was answered is not called off later", async () => {
+    visited(ENDS - HOUR);
+    await open(ENDS - HOUR, <p />);
+    await press("[data-sign-in-keep]");
+    device.cancel.mockClear();
+    await settle(6 * MINUTE);
+    expect(device.cancel).not.toHaveBeenCalled();
+  });
+
+  it("Sign in and send holds it from the press until the dialog is over", async () => {
+    await showDig(ENDS - HOUR);
+    await settle(HOUR + 2_000);
+    staysOpen();
+    expect(signInDialogIsOpen()).toBe(false);
+    await press("[data-dig-check-send]");
+    expect(dialog()).toBeNull();
+    expect(signInDialogIsOpen()).toBe(true);
+    await settle(5 * MINUTE + 6_000);
+    expect(dialog()!.dataset.signInAgain).toBe("SIGNED_OUT");
+    expect(signInDialogIsOpen()).toBe(true);
+    await press("[data-sign-in-again-close]");
+    expect(signInDialogIsOpen()).toBe(false);
+    expect(sent).toEqual([]);
   });
 });
 

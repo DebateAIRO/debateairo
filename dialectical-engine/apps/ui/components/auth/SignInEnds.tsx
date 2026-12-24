@@ -10,6 +10,7 @@ import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { keepSignedIn, type KeepSignedInClient } from "@/lib/keepSignedIn";
 import { keepReminderPlace, onSignInEnd, putReminderAway, signInReminder, type SignInReminder } from "@/lib/signInEnd";
+import { useHoldNewVersion } from "@/lib/v3/newVersionLoad";
 
 export type SignInEndsProps = Readonly<{
   reminder: SignInReminder; catalog: MessageCatalog; className?: string;
@@ -30,6 +31,8 @@ export function SignInEnds({ reminder, catalog, className, client = contractClie
   const [failed, setFailed] = useState(false);
   const flight = useRef(false);
   const live = useRef(true);
+  // Nothing on the page shows the device's own window: a new version waits for it, and a link followed meanwhile keeps the page.
+  useHoldNewVersion(checking, true);
   useEffect(() => {
     live.current = true;
     return () => {

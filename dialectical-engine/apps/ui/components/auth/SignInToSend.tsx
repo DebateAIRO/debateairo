@@ -3,9 +3,9 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { I, Note, Spinner } from "@/components/ui/kit";
 import { createConsumerWebAuthnBrowser, type ConsumerWebAuthnBrowser } from "@/lib/consumerWebAuthn";
-import { contractClient } from "@/lib/contractClient";
+import { contractClient, holdsNoSession } from "@/lib/contractClient";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
-import { signInWithPasskey, type PasskeySignInClient } from "@/lib/passkeySignIn";
+import { personChanged, signInWithPasskey, type PasskeySignInClient } from "@/lib/passkeySignIn";
 import { pageAccountHasPasskey, signInMadeHere } from "@/lib/signInAgain";
 import { onSignInEnd, signInEnded, watchSignInEnd, type SignInEnded } from "@/lib/signInEnd";
 
@@ -25,7 +25,16 @@ export function useSignInToSend(active: boolean, { client = contractClient, brow
   // Only when the button drawn says that it signs in, and still so at the press: another tab may have signed in since.
   const first = () => (!active || ended === null || signInEnded() === null ? undefined : async () => {
     if (pageAccountHasPasskey() !== true || typeof PublicKeyCredential === "undefined") return;
-    await signInWithPasskey({ client, browser, sent: () => undefined, made: signInMadeHere });
+    try {
+      await signInWithPasskey({ client, browser, sent: () => undefined, made: signInMadeHere });
+    } catch (failure) {
+      // The answer was lost, but this browser holds a sign-in now: it was made, and perhaps by another person.
+      if (!holdsNoSession()) {
+        signInMadeHere();
+        personChanged();
+      }
+      throw failure;
+    }
   });
   return { ended: active ? ended : null, first };
 }
