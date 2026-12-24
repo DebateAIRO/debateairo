@@ -12,7 +12,7 @@ const english = catalogue("en");
 const romanian = catalogue("ro");
 
 const KEYS = [
-  "v4.oneCompany.ask.title", "v4.oneCompany.ask.start", "v4.oneCompany.ask.later", "v4.oneCompany.trust", "v4.failure.oneCompanyAtPickup",
+  "v4.oneCompany.ask.title", "v4.oneCompany.ask.start", "v4.oneCompany.ask.wait", "v4.oneCompany.trust", "v4.failure.oneCompanyAtPickup",
   "v4.digFailed.reason.oneCompanyAtPickup", "v4.paths.dotsNoteOneCompany", "v4.paths.lookingPanelOneCompany", "v4.public.wordsMeanOneCompany",
   "v4.totals.ais.oneCompany"
 ];
