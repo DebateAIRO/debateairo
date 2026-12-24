@@ -3,7 +3,9 @@
 //  1. the debate goes on with its other AIs to its answer, and that AI's gate never sees a call or a check;
 //  2. a debate that began while that AI could be asked keeps what it had said and ends without asking it again;
 //  3. too few other companies at the first pickup: a stop of ours, no AI asked, the whole quota given back, never put in line to wait for it;
-//  4. too few at a later pickup: a failure of ours with its reason recorded, everything saved kept, Continue offered.
+//  4. too few at a later pickup, or none at all: it can never be finished, so it is set aside with its whole quota given back, everything it
+//     saved kept, and no Continue;
+//  5. another company that is only away: a failure of ours with Continue, which finishes the debate without the AI that may not be asked.
 // Integration suites are skipped by the CI gate: run this file by hand, alone. Every question is made up.
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { readRunQuotaUsed } from "@debateai/budget";
@@ -14,7 +16,7 @@ import { createBackInLine } from "../../apps/runner/src/back-in-line.js";
 import { DEEPSEEK, MIMO, QWEN, previewDebateHarness, rotationPick } from "../support/preview-debate-harness.js";
 import { admittedPathsRun, composedPathsRunner, runPathsDebate, type PathsDebateOptions } from "../support/paths-run-harness.js";
 import { asRequestOf, provisionRlsLogins, seedLiveSession, type RlsLogins } from "../support/rls-logins.js";
-import { dispatchedUntilEnded, lostAfterSomeCalls, savedWork } from "../support/stopped-debate-harness.js";
+import { GONE, dispatchedUntilEnded, lostAfterSomeCalls, pressedContinue, savedWork } from "../support/stopped-debate-harness.js";
 import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
@@ -94,15 +96,49 @@ describe("a debate that names an AI whose company may not be asked", () => {
     expect(ofQwen(gates)).toEqual([]);
   }, 900_000);
 
-  it("one other company at a later pickup: a failure of ours, its reason recorded, what was saved kept, Continue offered", async () => {
+  /** What a debate that can never be finished reads like: no retry, no AI asked, the whole quota back, nothing it saved touched. */
+  const NEVER_FINISHED = { answers: ["FAILED SETTINGS_VERSION_UNSUPPORTED"], asked: 0, item: { state: "FAILED", terminal_reason: "RUN_SET_ASIDE:COMPANY_NO_LONGER_ASKED" },
+    failures: [{ code: "RUN_SET_ASIDE:COMPANY_NO_LONGER_ASKED", outcome: "FAILED" }], waivers: [{ reason: "OWNER_STOPPED" }], quota: "NONE", mark: null, served: [] };
+
+  it("one other company at a later pickup: set aside once, the whole quota back, what was saved kept, no Continue", async () => {
     const { registerList: _none, ...before } = options("too-few-later", { panelRefs: [DS, QWEN_REF] });
     const { debate } = await admittedPathsRun(harness, database.pool, before);
     await lostAfterSomeCalls(world, debate, before);
     const saved = await savedWork(world, debate.runId);
-    const ended = await dispatchedUntilEnded(world, debate, { ...before, registerList: true });
-    expect(ended.answers).toEqual(["RETRY_PARKED", "FAILED ONE_COMPANY_LEFT_LATER"]);
-    expect(ended.failures).toEqual([{ code: "ONE_COMPANY_LEFT_LATER", outcome: "PARKED" }, { code: "ONE_COMPANY_LEFT_LATER", outcome: "FAILED" }]);
-    expect(ended).toMatchObject({ asked: 0, mark: "CONTINUABLE", served: [] });
+    expect(saved.charges.n).toBeGreaterThan(0);
+    expect(await dispatchedUntilEnded(world, debate, { ...before, registerList: true })).toMatchObject(NEVER_FINISHED);
     expect(await savedWork(world, debate.runId)).toEqual(saved);
+    expect(await pressedContinue(world, { ownerRef: owner!.ownerRef, runId: debate.runId })).toEqual({ kind: "NOT_CONTINUABLE" });
+  }, 900_000);
+
+  it("no other AI to reach at a later pickup, and too few that could come back: the same", async () => {
+    const { registerList: _none, ...before } = options("none-later", { panelRefs: [DS, QWEN_REF] });
+    const { debate } = await admittedPathsRun(harness, database.pool, before);
+    await lostAfterSomeCalls(world, debate, before);
+    expect(await dispatchedUntilEnded(world, debate, { ...before, registerList: true, probeScripts: { [DEEPSEEK]: GONE } })).toMatchObject(NEVER_FINISHED);
+  }, 900_000);
+
+  it("a debate whose settings version gives its answer to that AI: two other companies answer, and still no Continue could bring it back", async () => {
+    const { registerList: _none, ...before } = options("its-role", { panelRefs: [DS, MIMO_REF], noRotation: true, sealedWriterRef: QWEN_REF });
+    const { debate } = await admittedPathsRun(harness, database.pool, before);
+    await lostAfterSomeCalls(world, debate, before);
+    expect(await dispatchedUntilEnded(world, debate, { ...before, registerList: true })).toMatchObject(NEVER_FINISHED);
+  }, 900_000);
+
+  it("one other company answers and another is only away: a failure of ours with Continue, which finishes the debate without the unlisted one", async () => {
+    const { registerList: _none, ...before } = options("one-away", { panelRefs: [DS, MIMO_REF, QWEN_REF], pin: ITS_ROLES });
+    const { debate } = await admittedPathsRun(harness, database.pool, before);
+    await lostAfterSomeCalls(world, debate, before);
+    const saved = await savedWork(world, debate.runId);
+    const now = { ...before, registerList: true as const };
+    const ended = await dispatchedUntilEnded(world, debate, { ...now, probeScripts: { [MIMO]: GONE } });
+    expect(ended.answers).toEqual(["RETRY_PARKED", "FAILED ONE_COMPANY_LEFT_LATER"]);
+    expect(ended).toMatchObject({ asked: 0, mark: "CONTINUABLE", served: [], waivers: [] });
+    expect(await savedWork(world, debate.runId)).toEqual(saved);
+    expect(await pressedContinue(world, { ownerRef: owner!.ownerRef, runId: debate.runId })).toEqual({ kind: "CONTINUING" });
+    const { gates, composed } = await composedPathsRunner(harness, debate, now);
+    expect((await harness.completedRun(composed, debate, gates)).kind).toBe("COMPLETED");
+    expect(ofQwen(gates)).toEqual([]);
+    expect(await rows("SELECT terminal FROM serve.answer WHERE run_id=$1", debate.runId)).toEqual([{ terminal: "SERVED" }]);
   }, 900_000);
 });

@@ -146,6 +146,8 @@ import {
   sameModelAsPinned,
   type CallBound,
   type ContentClassification,
+  modelKeptFromText,
+  previewModelRowForRef,
   type ModelJsonRepair,
   type ModelReplyFacts,
   sharedFenceRandomBytes,
@@ -375,7 +377,7 @@ import {
 import { holdRunPassages, passageRecordedRequest, releaseRunPassages } from "./passage-record.js";
 import { isMonthPausedStop, RUN_MONTH_PAUSED } from "./month-pause.js";
 import { assertNotLeaving, mayStillBeAsked } from "./leaving-stop.js";
-import { backInLineStop, GONE_AT_PICKUP, isBackInLineStop, type BackInLine } from "./back-in-line.js";
+import { backInLineStop, GONE_AT_PICKUP, isBackInLineStop, NEVER_ASKED_AGAIN, unresolvedAtPickup, type BackInLine } from "./back-in-line.js";
 import { neverAsked, OTHER_COMPANY_NOT_ASKED, type OtherCompanyCheckers } from "./other-company-checkers.js";
 import { CHECK_NOT_SENT_LEDGER_REF, DEBATE_DELETED, checkNotDelivered, checkNotSent, debateStillThere, type OwnCompanyChecks } from "./own-company-checks.js";
 import type { PickupChecks } from "./pickup-checks.js";
@@ -6877,7 +6879,7 @@ export class WalkingSkeletonRunner {
       let notAsked = false;
       let state: "HEALTHY" | "ABSENT" = configured === undefined ? "ABSENT" : "HEALTHY";
       let modelId: string | null = configured === undefined ? null : member.model_id;
-      let failureCode: string | null = configured === undefined ? "CLAIM_GATEWAY_UNRESOLVED" : null;
+      let failureCode: string | null = configured === undefined ? unresolvedAtPickup(member.model_id) : null;
       if (configured !== undefined && settings.claimTimeProbe !== undefined) {
         try {
           const panelCheck = panelChecks?.get(member.provider_ref);
@@ -7070,7 +7072,7 @@ export class WalkingSkeletonRunner {
         if (routeHealth.has(candidate.providerRef)) continue;
         const configured = configuredByProviderRef.get(candidate.providerRef);
         if (configured === undefined) {
-          routeHealth.set(candidate.providerRef, Object.freeze({ state: "ABSENT" as const, failureCode: "CLAIM_GATEWAY_UNRESOLVED" }));
+          routeHealth.set(candidate.providerRef, Object.freeze({ state: "ABSENT" as const, failureCode: unresolvedAtPickup(candidate.modelId) }));
           continue;
         }
         if (settings.claimTimeSynthesisRoleProbe === undefined) {
@@ -7150,6 +7152,19 @@ export class WalkingSkeletonRunner {
       if (mayComeBack >= companiesNeeded && !(await runHasRecordedAiCall(this.pool, run.runId))
         && await settings.backInLine.returnToLine({ runId: run.runId, workItemId: claimed.workItemId, workerId: claimInput.workerId })) {
         throw backInLineStop();
+      }
+    }
+    /**
+     * TOO FEW COMPANIES, FOR GOOD. The debate keeps the AIs it was admitted with, so where the missing ones are never asked again
+     * (NEVER_ASKED_AGAIN) no retry and no Continue can ever finish it. It is set aside with the whole quota given back (the task's catch,
+     * COMPANY_NO_LONGER_ASKED); what it already found stays on its page. A debate with one company left at its first pickup keeps the stop
+     * below, which gives the quota back too. An AI that is only away, or that the server's own list lacks today, may be there next time.
+     */
+    if (companiesLeft < companiesNeeded) {
+      const present = assignedSeats === null ? configuredMakers : assignedSeats.book.position.map((seat) => seat.main);
+      const couldBeAsked = companiesOf([...present, ...absentAtClaim.filter((absent) => absent.failureCode !== NEVER_ASKED_AGAIN).map((absent) => absent.member)]);
+      if (couldBeAsked < companiesNeeded && (companiesLeft === 0 || await runHasRecordedAiCall(this.pool, run.runId))) {
+        throw new TypedDomainError("COMPANY_NO_LONGER_ASKED", "Too few of the debate's companies may still be asked");
       }
     }
     if ((assignedSeats === null ? configuredMakers.length : assignedSeats.book.position.length) === 0) {
@@ -7286,6 +7301,7 @@ export class WalkingSkeletonRunner {
       // Run resilience (fix (d)): an out-of-panel role maker sits out on the same book as the panel.
       const unwrapped = configuredByProviderRef.get(roleRef);
       const configured = unwrapped === undefined ? undefined : sitOutMaker(unwrapped);
+      if (configured === undefined && modelKeptFromText(previewModelRowForRef(roleRef)?.model)) synthesisFailures.set(roleRef, NEVER_ASKED_AGAIN);
       if (configured === undefined || settings.claimTimeSynthesisRoleProbe === undefined) continue;
       // A15d (fix round 1, minor 4): a route the assignment also names was
       // probed above in this claim; its verdict stands, and no second probe row
@@ -7344,6 +7360,10 @@ export class WalkingSkeletonRunner {
           absent_failure_code: absent?.failureCode ?? synthesisFailures.get(roleRef) ?? null
         }
       });
+      // A role held by an AI that is never asked again: no Continue can bring it back, so the debate is set aside as above.
+      if ((absent?.failureCode ?? synthesisFailures.get(roleRef)) === NEVER_ASKED_AGAIN) {
+        throw new TypedDomainError("COMPANY_NO_LONGER_ASKED", `The ${role} role is held by an AI that is never asked again`);
+      }
       // J26(b): the refusal is TERMINAL for this work item. It is never released
       // or re-queued — retrying a sealed identity that is absent would loop
       // against a condition only a deployment change can fix, and substituting a
@@ -14883,6 +14903,19 @@ export class WalkingSkeletonRunner {
         const setAside = await this.#work.setAsideWorkItem({ runId: claimedRunId, workItemId: claimed.workItemId,
           reason: "OWNER_STOPPED", cause: "ONE_COMPANY_AT_PICKUP", readyOnly: false });
         console.warn(JSON.stringify({ kind: "DEBATEAI_RUNNER_CLAIM", event: "ONE_COMPANY_AT_PICKUP", runId: claimedRunId, setAside }));
+        throw new TypedDomainError("SETTINGS_VERSION_UNSUPPORTED", "SETTINGS_VERSION_UNSUPPORTED");
+      }
+      if (error instanceof TypedDomainError && error.code === "COMPANY_NO_LONGER_ASKED") {
+        /**
+         * A DEBATE THAT CAN NEVER BE FINISHED: too few of its AIs are of companies the public Provider Register lists. FAILED with
+         * `RUN_SET_ASIDE:COMPANY_NO_LONGER_ASKED` (the site reads SET_ASIDE's plain sentence) and the run's OWNER_STOPPED waiver, on one
+         * transaction, so none of the person's quota is counted. It is never continued nor reopened: the person asks again. The task's
+         * catch writes nothing over it.
+         */
+        keepAlive.stop();
+        const setAside = await this.#work.setAsideWorkItem({ runId: claimedRunId, workItemId: claimed.workItemId,
+          reason: "OWNER_STOPPED", cause: "COMPANY_NO_LONGER_ASKED", readyOnly: false });
+        console.warn(JSON.stringify({ kind: "DEBATEAI_RUNNER_CLAIM", event: "COMPANY_NO_LONGER_ASKED", runId: claimedRunId, setAside }));
         throw new TypedDomainError("SETTINGS_VERSION_UNSUPPORTED", "SETTINGS_VERSION_UNSUPPORTED");
       }
       if (isBackInLineStop(error)) {

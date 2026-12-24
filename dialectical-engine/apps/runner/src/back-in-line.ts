@@ -1,4 +1,4 @@
-import { PROVIDER_PROBE_NOT_ON_REGISTER, gatesClearTheirCounts, type PreviewGateState } from "@debateai/providers";
+import { PROVIDER_PROBE_NOT_ON_REGISTER, gatesClearTheirCounts, modelKeptFromText, type PreviewGateState } from "@debateai/providers";
 import { TypedDomainError } from "@debateai/kernel";
 
 /**
@@ -17,6 +17,17 @@ export interface BackInLine {
  * the public Provider Register does not list, which is never asked.
  */
 export const GONE_AT_PICKUP: ReadonlySet<string> = new Set(["CLAIM_GATEWAY_UNRESOLVED", "CLAIM_MODEL_IDENTITY_CHANGED", PROVIDER_PROBE_NOT_ON_REGISTER]);
+
+/**
+ * The one failure no later pickup can cure: the AI's company may not be asked. The others may pass: an address the server's list lacks
+ * today can stand there again tomorrow.
+ */
+export const NEVER_ASKED_AGAIN = PROVIDER_PROBE_NOT_ON_REGISTER;
+
+/** Why an AI this server has no address for is out: it may not be asked at all, or only its address is missing. */
+export function unresolvedAtPickup(modelId: string | undefined): string {
+  return modelKeptFromText(modelId) ? NEVER_ASKED_AGAIN : "CLAIM_GATEWAY_UNRESOLVED";
+}
 
 /** The planned stop of the copy that gave its job up, never a failure of one AI. */
 export const RUN_BACK_IN_LINE = "RUN_BACK_IN_LINE" as const;
