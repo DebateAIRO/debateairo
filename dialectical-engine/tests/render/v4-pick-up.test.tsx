@@ -1038,6 +1038,46 @@ describe("a reload on step 2 reopens it from the account (owner answer S1 A)", (
     expect(document.activeElement).toBe(notice);
   });
 
+  it("the cursor in the question's box while the plan is read, and Start is stopped for the notice: the notice shows, and the cursor stays", async () => {
+    const reads = heldReads();
+    const kept = keptOf(reduced(shapedPlan(), { type: "UNTICK", key: "kp04" }, { type: "UNTICK", key: "kp05" }), { mode: "quick", width: 3 });
+    await reloaded(kept);
+    await press(startButton());
+    await reads.first(room({ plan_id: "FREE" }));
+    await act(async () => { box().focus(); });
+    await reads.answers(room({ plan_id: "FREE" }));
+    expect(server.createDebate).not.toHaveBeenCalled();
+    expect(host!.querySelector(".a4StartBar .a4AskPublicNotice")).not.toBeNull();
+    expect(document.activeElement).toBe(box());
+  });
+
+  it("\"Just answer it\" pressed before any list, and the plan ends before the lists come: nothing is sent, the keyboard is on the notice, and the next press says it was shown", async () => {
+    const empty: PathPlan = { ...pathPlanFromMenu(NUCLEAR_MENU, 3, false), paths: [], more: [], cards: [], suggestions: [], seenPathRefs: [] };
+    keep(keptOf(empty, { menu: null, end: "LEFT_EARLY", lateLists: [], listsAsked: false, listsFor: null, mode: "quick", width: 3 }));
+    await pickedUp();
+    const just = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarJust")!;
+    expect(host!.querySelector(".a4AskPublicNotice")).toBeNull();
+    await click(just());
+    expect(server.lists).toHaveLength(1);
+    server.roomAnswer = () => Promise.resolve(room({ plan_id: "FREE" }));
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await settle();
+    expect(host!.querySelector(".a4StartBar .a4AskPublicNotice")).not.toBeNull();
+    await act(async () => { for (const event of [{ event: "list", data: { list: signedList(1) } }, { event: "cut", data: { lists_in: 1 } }] as StartListsEvent[]) server.lists[0]!.onEvent(event); });
+    await settle();
+    await act(async () => { server.merges[0]!.answer({ source: "AI", menu: signedMenu(NUCLEAR_MENU) }); });
+    await settle();
+    await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+    await settle();
+    expect(server.createDebate).not.toHaveBeenCalled();
+    expect(onStepTwo()).toBe(true);
+    expect(document.activeElement).toBe(host!.querySelector(".a4StartBar .a4AskPublicNotice"));
+    await press(just());
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect(server.createDebate.mock.calls[0]![7]).toEqual({ freePublicNotice: true });
+    expect((lane()!.startPaths as { chosen_by: string }).chosen_by).toBe("AIS");
+  });
+
   it("a question whose list never came, Start pressed before the room was read once: the saved id and the box for the report go with it", async () => {
     const reads = heldReads();
     await reloaded(keptOf(shapedPlan(), { menu: null, end: "NONE", noneReason: "DEADLINE", lateLists: [] }));
@@ -1171,6 +1211,70 @@ describe("a reload on step 2 reopens it from the account (owner answer S1 A)", (
     await reads.answers(room());
     expect(onStepTwo()).toBe(false);
     expect(changedLine()).toBeNull();
+  });
+
+  it("the line about a change is gone after \"Edit my question\" and Next", async () => {
+    const reads = heldReads();
+    window.history.replaceState({ __NA: true, v4ask: { step: "ask", words: Q } }, "", "/debates");
+    window.history.pushState(null, "");
+    await reloaded();
+    await press(startButton());
+    await reads.first(room());
+    await toggle("kp05");
+    await reads.answers(room());
+    expect(changedLine()).not.toBeNull();
+    await browserBack();
+    expect(onStepTwo()).toBe(false);
+    await click(host!.querySelector(".a4AskActions .a4StartBarNext")!);
+    expect(onStepTwo()).toBe(true);
+    expect(changedLine()).toBeNull();
+  });
+
+  it("\"Use my words instead\" pressed while the plan is read: that Start sends nothing and the page says why; the next one sends no assumption", async () => {
+    const restated = { ...AI, restatement: { parts: [
+      { text: "You want to know how Romania keeps its power on " }, { about: 0, phrases: ["up to 2030", "up to 2050"], assumed: 0 }, { text: "." }
+    ] } } as const satisfies AskClarifyResponse;
+    const assumed = (call: number): unknown[] =>
+      ((server.createDebate.mock.calls[call]![6] as { answers?: Array<{ assumed?: boolean }> } | undefined)?.answers ?? []).filter((answer) => answer.assumed === true);
+    const kept = keptOf(shapedPlan(), { clarify: restated, box: boxOf(Q), sentGoal: { answers: [], matters: "" } });
+    // Untouched, the sentence's assumption goes with Start.
+    keep(kept);
+    await pickedUp();
+    await press(startButton());
+    expect(assumed(0)).toHaveLength(1);
+    await act(async () => root!.unmount());
+    host!.remove();
+    server.createDebate.mockClear();
+    net.calls = [];
+    const reads = heldReads();
+    await reloaded(kept);
+    await press(startButton());
+    await reads.first(room());
+    await click(buttonNamed(CATALOG["v4.read.useOwnWords"]!, host!)!);
+    await reads.answers(room());
+    expect(server.createDebate).not.toHaveBeenCalled();
+    expect(changedLine()?.textContent).toBe(CATALOG["v4.ask.changedWhileChecking"]);
+    await press(startButton());
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect(assumed(0)).toEqual([]);
+  });
+
+  it("a list written again that lands while the plan is read waits: Start goes with the list the person saw", async () => {
+    const reads = heldReads();
+    const paths = await reloaded(keptOf(shapedPlan(), { listsAsked: true, listsFor: { line: Q, answers: [] } }));
+    await press(startButton());
+    await reads.first(room());
+    await click(buttonNamed(CATALOG["v4.read.pathsAgain"]!, host!)!);
+    expect(server.lists).toHaveLength(1);
+    await act(async () => { for (const event of [{ event: "list", data: { list: signedList(1) } }, { event: "cut", data: { lists_in: 1 } }] as StartListsEvent[]) server.lists[0]!.onEvent(event); });
+    await settle();
+    await act(async () => { server.merges[0]!.answer({ source: "AI", menu: signedMenu({ ...NUCLEAR_MENU, menu_id: "n".repeat(22) }) }); });
+    await settle();
+    expect(startButton().textContent).toBe(CATALOG["v4.ask.checkingPlan"]);
+    await reads.answers(room());
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect((lane()!.startPaths as { menu: unknown }).menu).toEqual(signedMenu(NUCLEAR_MENU));
+    expect((lane()!.startPaths as { paths: unknown[] }).paths).toEqual(paths);
   });
 
   /** An older kept list with the person's own path `times` times; an answer is changed, and the paths are written again. */

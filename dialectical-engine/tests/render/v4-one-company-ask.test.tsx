@@ -193,6 +193,21 @@ describe("the notice at Start", () => {
     expect(document.activeElement).toBe(startButton());
   });
 
+  it("held then for the notice that the debate is public (a paid plan that ended): nothing starts, and the keyboard is on that notice", async () => {
+    await heldAtStart();
+    server.createDebate.mockRejectedValueOnce(new ContractHttpError("FORBIDDEN", 403, "FREE_PUBLIC_NOTICE_REQUIRED", "FREE_PUBLIC_NOTICE_REQUIRED"));
+    const start = notice()!.querySelector<HTMLButtonElement>("[data-one-company-start]")!;
+    start.focus();
+    await click(start);
+    await sent();
+    expect(server.createDebate).toHaveBeenCalledTimes(2);
+    expect(notice()).toBeNull();
+    const free = host!.querySelector(".a4StartBar .a4AskPublicNotice");
+    expect(free).not.toBeNull();
+    expect(document.activeElement).toBe(free);
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
   it("the re-send failing on the way (no answer): the plain line, focus back on Start", async () => {
     await heldAtStart();
     server.createDebate.mockRejectedValueOnce(new Error("offline"));
