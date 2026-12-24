@@ -54,7 +54,7 @@ const paths = [
   ...["headline", "summary", "confidence", "paths[].line", "change.text", "reviewer_note.text"]
     .map(p => [`story_short.${p}`, "STORY"]),
   // V4 start step: each path's answer so far, judged with the story.
-  ...["outcome.text.line", "outcome.text.summary", "outcome.what_changed[]", "settled"].map(p => [`branches.paths[].${p}`, "STORY"]),
+  ...["outcome.text.line", "outcome.text.summary", "outcome.what_changed[]", "settled", "settled_items[].text", "settled_items[].other"].map(p => [`branches.paths[].${p}`, "STORY"]),
   ...["story.short_answer", "story.what_would_change", "story.how_it_went[].paragraph", "story.still_open[]"].map(p => [`reports[].${p}`, "STORY"])
 ] as const;
 const kinds = ["QUESTION", "SUMMARY", "ARGUMENTS", "REVIEWS", "STORY"];
@@ -158,15 +158,21 @@ describe("R2", () => {
   // Task 13: an end game staff corrected, on the page and on each report: its two corrected texts, both judged with the arguments, and no
   // other text: 173 → 177, 115 → 119. A public path's settled lines, judged with its answer so far: 177 → 178, 119 → 120.
   // (The older result, on the page and on each report, was 9 more string leaves each until it left the contract: 196 → 178, 138 → 120.)
-  it("covers the schema with 120 checked paths and 57 excluded strings", async () => {
+  // Stage 2, Task 19: an open point that can be dug names its notebook entry and its path, on the page and on each report: 4 string leaves,
+  // names of places and no texts, excluded. A public path's settled items: text and other side, both judged with the path's answer:
+  // 178 → 184, 57 → 61, 120 → 122.
+  it("covers the schema with 122 checked paths and 61 excluded strings", async () => {
     const m = await import("../../apps/api/src/publication-check/material.js");
     expect(m.CHECKED_TEXT_PATHS).toEqual(paths.map(([path, kind]) => ({ path, kind })));
     const leaves = walk(PublicDebateSchema).filter(l => l.type === "string");
     // What a dig gave back added eleven: what moved, a contribution's three, what is open now (five, two of them places) and the cards
     // a dig took (two references).
-    expect(leaves).toHaveLength(178);
-    expect(leaves.filter(l => m.isExcludedTextPath(l.path, l.type))).toHaveLength(57);
+    expect(leaves).toHaveLength(184);
+    expect(leaves.filter(l => m.isExcludedTextPath(l.path, l.type))).toHaveLength(61);
     expect(m.isExcludedTextPath("contributions[].dig_paths[].checked[].extract_id", "string")).toBe(true);
+    for (const place of ["end_game.open[].dig.ref", "end_game.open[].dig.path_id"]) for (const path of [place, `reports[].${place}`]) {
+      expect(m.isExcludedTextPath(path, "string"), path).toBe(true);
+    }
     for (const leaf of walk(PublicDebateSchema)) {
       const checked = m.CHECKED_TEXT_PATHS.some(p => p.path === leaf.path);
       expect(Number(checked) + Number(m.isExcludedTextPath(leaf.path, leaf.type)), leaf.path).toBe(1);
@@ -184,7 +190,8 @@ describe("R2", () => {
     // added five with three (contributions[].dig_paths[].sources[]). The end game
     // added thirty-eight: six without an array, sixteen with one, thirteen with two and three with three (115 paths: 15, 50, 36 and 14).
     // Its corrected texts added two with one and two with two, and a path's settled lines one with one (120 paths: 15, 53, 38 and 14).
-    expect(expected).toHaveLength(15 + 53 * 2 + 38 * 4 + 14 * 8);
+    // A path's settled items added two with two (122 paths: 15, 53, 40 and 14).
+    expect(expected).toHaveLength(15 + 53 * 2 + 40 * 4 + 14 * 8);
     expect(leaves).toEqual(expected);
     const calls = m.packJudgeCalls(leaves);
     // FIX-HS2-t: one part kind per call, one field each. Five kinds, six calls: with the end game's markers the arguments pass the

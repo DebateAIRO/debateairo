@@ -37,10 +37,12 @@ const digestOf = (schema: z.ZodType): string =>
   createHash("sha256").update(JSON.stringify(z.toJSONSchema(schema, { unrepresentable: "any", io: "input" }))).digest("hex").slice(0, 16);
 
 /**
- * The public paths as that release has them: today's without `settled`, what a path settled, which the page adds at each read (Task 13)
- * and no stored copy holds (below). Its digest is still that release's, so any other change to the shape fails here.
+ * The public paths as that release has them: today's without `settled`, what a path settled, which the page adds at each read (Task 13), and
+ * `settled_items`, the same item by item (stage 2). The test of the first snapshot below looks for the `settled` lines alone in the stored
+ * copy; that `publicBranchesOf` copies no items is held by tests/unit/end-game-contract.test.ts. Its digest is still that release's, so any
+ * other change to the shape fails here.
  */
-const { settled: _settled, ...releasePathShape } = PublicBranchesSchema.shape.paths.element.shape;
+const { settled: _settled, settled_items: _settledItems, ...releasePathShape } = PublicBranchesSchema.shape.paths.element.shape;
 const ReleaseBranchesSchema = PublicBranchesSchema.extend({ paths: z.array(z.object(releasePathShape).strict()).min(1).max(8) });
 
 const SHARED = {

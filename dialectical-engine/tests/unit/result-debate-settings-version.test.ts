@@ -2,7 +2,7 @@
 // ONE definition of a result debate, gated on the run's settings version: only a version whose shape row carries the result policy
 // (`endGameAttackers`, written only for this release) builds results. Under any other, an ask whose person asked for a thing is admitted as
 // today: the ask's start (`startOfAsk`), a readmission (`planReadmission`), the shape and its estimate (`resolveDebateShapeV2`,
-// `expectedPlanOf`), the list writers' wording, and the runner (`resultDebateOfRun`, read back from the receipt) all agree, and the receipt
+// `expectedPlanOf`), the list writers' wording, and the runner (`answerRoleOfRun`, read back from the receipt) all agree, and the receipt
 // is byte for byte the one the release before (835a6d892) mints, parsing under its own strict schema. Made-up data only.
 import { describe, expect, it } from "vitest";
 import { evaluateAskAdmission, type PlannedAskAdmission, type RunCreationSettings } from "@debateai/api";
@@ -19,7 +19,7 @@ import { expectedPlanOf } from "../../apps/api/src/expected-room.js";
 import { expectedQuestionOf } from "../../apps/api/src/ask-room.js";
 import { planReadmission } from "../../apps/api/src/readmission.js";
 import { startOfAsk } from "../../apps/api/src/start-paths-at-ask.js";
-import { resultDebateOfRun } from "../../apps/runner/src/result-debate.js";
+import { answerRoleOfRun } from "../../apps/runner/src/result-debate.js";
 import * as wayBack from "../fixtures/way-back-835a6d892/strict-shapes.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
 
@@ -66,8 +66,10 @@ async function admitted(policy: DebateShapePolicy, lines: PurposeLines | undefin
 /** What the runner reads back: the receipt's shape, and whether it is a result debate. */
 async function runnerOf(basis: Readonly<Record<string, unknown>>, lines: PurposeLines | null): Promise<boolean> {
   const shape = debateShapeV2OfReceipt(debateShapeReceiptV2Schema.parse(basis.shape));
-  return resultDebateOfRun({ pathsSource: shape.pathsSource, readAskContract: async () => ({ decision_scope: "personal" }), lines,
-    receiptResult: shape.endGameAttackers !== undefined });
+  const role = await answerRoleOfRun({ pathsSource: shape.pathsSource, readAskContract: async () => ({ decision_scope: "personal" }), lines,
+    receiptResult: shape.endGameAttackers !== undefined, publicAskedFor: async () => "NOT_JOINED_YET", wait: async () => undefined,
+    startedAt: 0, now: () => 0, log: () => undefined });
+  return role?.role === "FIRST";
 }
 
 describe("final review B-I1: a result debate only under a settings version that builds results", () => {

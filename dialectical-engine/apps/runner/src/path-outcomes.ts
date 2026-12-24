@@ -78,6 +78,8 @@ export type PathOutcomesJob = Readonly<{
   readingLevel: ReadingLevel | null;
   language: Readonly<{ name: string; tag: string }>;
   paths: readonly PathOutcomesPath[];
+  /** Every path of the debate, this job's own among them (a job leaves out its own where it names the others). No call reads it yet. */
+  otherPaths?: readonly Readonly<{ pathId: PathId; title: string; question: string }>[];
   seats: Readonly<{ writer: PathOutcomesSeat; checker: PathOutcomesSeat }>;
   gateway: ProviderGateway;
   store: Pick<PathResultsStore, "readPathOutcomes" | "recordPathOutcome">;

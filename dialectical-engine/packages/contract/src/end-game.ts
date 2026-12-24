@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PathIdSchema } from "./start-paths.js";
 import { WEB_CONTRACT_LIMITS } from "./web.js";
 
 /**
@@ -20,6 +21,11 @@ import { WEB_CONTRACT_LIMITS } from "./web.js";
  *  - `harm`: the question was marked as able to harm the person's health, legal position or money;
  *  - `unchecked`: no AI could check the debate's first answer, so it stands as its writer left it. Absent in every other. Kept and served,
  *    and drawn nowhere yet: what a page should say of it is not decided.
+ *
+ * Stage 2 adds three marks, each absent when there is nothing to say and none of them ever plain text: a line's `changed` (the dig this version
+ * was written after changed it), an open point's `dig` (it can be dug: `ref` its entry in the notebook, `path_id` its path, null where it has
+ * none; `only_you`: on the owner's own page of a published debate, the public page does not show this point, worked out at each read and never
+ * stored) and `shortened` (the writer did not get every argument and page quote).
  *
  * An open item's text and a set-aside item's name hold a whole notebook entry, and the two lists as many of them as there are, so neither
  * has an upper limit: what is bounded is the size of the whole as it is stored (packages/db, 0280).
@@ -52,6 +58,8 @@ export const oneLineText = (max: number) => z.string().trim().min(1).max(max).re
 /** A text that holds a whole notebook entry: never empty, never bounded. */
 export const wholeText = z.string().trim().min(1);
 const words = (max: number) => wholeText.max(max);
+/** The number of an entry in the notebook (./notebook.ts): N1, N2, … */
+export const NotebookEntryRefSchema = z.string().regex(/^N[1-9][0-9]*$/u);
 
 /** One page the answer builds on, as the page names it: its title, its site and its address (each as the sources carry them). */
 export const EndGameSourceSchema = z.object({
@@ -69,7 +77,8 @@ const EndGameLineSchema = z.object({
   state: EndGameLineStateSchema,
   other: oneLineText(L.noteMaxChars).nullable(),
   why: words(L.entryTextMaxChars).nullable(),
-  unargued_amount: z.boolean()
+  unargued_amount: z.boolean(),
+  changed: z.literal(true).optional()
 }).strict().superRefine((line, context) => {
   if (line.other !== null && line.state !== "STILL_OPEN") {
     context.addIssue({ code: "custom", path: ["other"], message: "only a line still open has another option" });
@@ -104,15 +113,36 @@ export const EndGameSchema = z.object({
   open: z.array(z.object({
     text: wholeText,
     mark: z.enum(["STILL_OPEN", "NOT_CHECKED", "SETTLED_LEFT_OUT", "FOUND_LEFT_OUT"]),
-    would_change: words(L.noteMaxChars).nullable()
+    would_change: words(L.noteMaxChars).nullable(),
+    // Names of places, which the publication check does not read, so each is held to its form and can carry no text.
+    dig: z.object({ ref: NotebookEntryRefSchema.nullable(), path_id: PathIdSchema.nullable(), only_you: z.literal(true).optional() }).strict().optional()
   }).strict()),
   set_aside: z.array(EndGameSetAsideSchema),
   checking_changed: words(L.checkingChangedMaxChars).nullable(),
   builds_on: z.array(EndGameSourceSchema).max(L.buildsOnMax).nullable(),
   harm: z.boolean(),
-  unchecked: z.literal(true).optional()
+  unchecked: z.literal(true).optional(),
+  shortened: z.literal(true).optional()
 }).strict();
 export type EndGame = z.infer<typeof EndGameSchema>;
+
+/** Which version of the answer an end game is: "first", or the id of the update that wrote it (a UUID in lower case, as the database gives it). */
+const VERSION = "first|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
+export const END_GAME_VERSION_PATTERN = new RegExp(`^(?:${VERSION})$`, "u");
+const PLACE = new RegExp(`^eg:(${VERSION}):(0|[1-9][0-9]*)$`, "u");
+
+/** An open point of an end game as a place a dig can start from: the version it stands in and its index in that version's `open`, from 0. */
+export type EndGamePlace = Readonly<{ version: string; index: number }>;
+/** The place as a dig sends it: "eg:first:3". */
+export function endGamePlaceOf(place: EndGamePlace): string {
+  return `eg:${place.version}:${String(place.index)}`;
+}
+/** The way back; null for every other place, and for one `endGamePlaceOf` never writes. */
+export function parseEndGamePlace(place: string): EndGamePlace | null {
+  const [, version, digits] = PLACE.exec(place) ?? [];
+  const index = Number(digits);
+  return version === undefined || !Number.isSafeInteger(index) ? null : { version, index };
+}
 
 /**
  * An end game whose text staff corrected: its two plain texts as corrected, each cut into its lines, and the harm mark. No other text of it,

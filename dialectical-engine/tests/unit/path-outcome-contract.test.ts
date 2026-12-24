@@ -6,8 +6,8 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  PATH_RESULT_LIMITS, PathGapRoundSchema, PathOutcomeSchema, mainAnswerTrustWordOf, oneCompanyMainTrustWordOf, pathTrustWordOf, startMoreOf, type StartMenu,
-  type TrustWord
+  PATH_RESULT_LIMITS, PathGapRoundSchema, PathOutcomeSchema, PathSettlesSchema, SettledItemSchema, mainAnswerTrustWordOf, oneCompanyMainTrustWordOf, pathTrustWordOf,
+  settledItemsOf, settledTextOf, settlesBytesOf, startMoreOf, type PathSettles, type StartMenu, type TrustWord
 } from "@debateai/contract";
 
 const TEXT = { line: "Nuclear costs more than it saves within 20 years.", summary: "The costs come first; the savings much later.", fate: "HELD_UP" };
@@ -24,7 +24,9 @@ const MENU = {
 
 describe("a path's outcome", () => {
   it("has its text when ready, and nothing when it failed", () => {
-    expect(PATH_RESULT_LIMITS).toEqual({ whatChangedMax: 3, restsOnMax: 120, gapPointsMax: 40, gapPointMaxChars: 400, moreMax: 54, settledMaxChars: 6000 });
+    expect(PATH_RESULT_LIMITS).toEqual({ whatChangedMax: 3, restsOnMax: 120, gapPointsMax: 40, gapPointMaxChars: 400, moreMax: 54, settledMaxChars: 6000,
+      settlesMaxBytes: 180_000, settlesItemsMax: 60, settlesItemMaxChars: 400, settlesNotTakenMax: 120, settlesWhatMaxChars: 200, settlesWhyMaxChars: 600,
+      settlesNothingMaxChars: 2000 });
     expect(PathOutcomeSchema.safeParse(READY).success).toBe(true);
     expect(PathOutcomeSchema.safeParse(FAILED).success).toBe(true);
     expect(PathOutcomeSchema.safeParse({ ...FAILED, text: TEXT }).success).toBe(false);
@@ -55,6 +57,106 @@ describe("a path's outcome", () => {
     expect(PathGapRoundSchema.safeParse({ points: [{ text: "x", path_id: "b9" }] }).success).toBe(false);
     expect(PathGapRoundSchema.safeParse({ points: [{ text: "x".repeat(401), path_id: null }] }).success).toBe(false);
     expect(PathGapRoundSchema.safeParse({ points: Array.from({ length: 41 }, () => ({ text: "x", path_id: null })) }).success).toBe(false);
+  });
+});
+
+// The end game, stage 2, Task 19: what a path settled, item by item, and what it did not take.
+describe("what a path settled, item by item", () => {
+  const settles: PathSettles = { items: [{ item: "Butter: 180 g", rests_on: ["n1"], disputed: true, other: "200 g" },
+    { item: "Salt: 8 g", rests_on: [], disputed: false, other: null }], not_taken: [], nothing_settled: null };
+  const noVersion: PathSettles = { ...settles, items: [{ item: "Yeast: 7 g", rests_on: ["n2"], disputed: true, other: null }] };
+  const nothing: PathSettles = { items: [], not_taken: [], nothing_settled: "The arguing settled no amount." };
+  const reads = (value: unknown): boolean => PathSettlesSchema.safeParse(value).success;
+  const itemOf = (item: string): PathSettles["items"][number] => ({ item, rests_on: [], disputed: false, other: null });
+  const refusalOf = (more: Partial<PathSettles["not_taken"][number]> = {}): PathSettles["not_taken"][number] =>
+    ({ point: "n3", what: "More butter", why: "It needs a strong mixer.", path_id: null, ...more });
+  /** Items whose text, one to a line, is exactly `length` characters long. */
+  const itemsOfTotalLength = (length: number): PathSettles["items"] => {
+    const items: PathSettles["items"][number][] = [];
+    for (let left = length; left > 0; left -= 401) items.push(itemOf("x".repeat(Math.min(400, left))));
+    return items;
+  };
+  /** Chinese refusals until the part as it is stored takes exactly `bytes` bytes. */
+  const settlesOfBytes = (bytes: number): PathSettles => {
+    const withRefusals = (not_taken: PathSettles["not_taken"]): PathSettles => ({ items: [itemOf("黄油：180 克")], not_taken, nothing_settled: null });
+    const refusals: PathSettles["not_taken"][number][] = [];
+    const short = refusalOf({ point: "p", what: "x", why: "x" });
+    for (;;) {
+      const full = refusalOf({ point: `n${String(refusals.length)}`, what: "面".repeat(200), why: "面".repeat(600) });
+      if (settlesBytesOf(withRefusals([...refusals, full, short])) > bytes) break;
+      refusals.push(full);
+    }
+    const left = bytes - settlesBytesOf(withRefusals([...refusals, short]));
+    const signs = Math.min(599, Math.floor(left / 3));
+    const more = Math.min(199, Math.floor((left - signs * 3) / 3));
+    return withRefusals([...refusals, refusalOf({ point: "p".repeat(1 + left - (signs + more) * 3), what: `x${"面".repeat(more)}`, why: `x${"面".repeat(signs)}` })]);
+  };
+
+  it("reads whole: items, refusals with their reason and the path they belong to, or nothing settled in one line", () => {
+    const whole: PathSettles = { ...settles, not_taken: [refusalOf(), refusalOf({ point: "n4", why: "It is about the oven.\nThat is another path.", path_id: "b2" })] };
+    for (const value of [settles, noVersion, nothing, whole]) expect(PathSettlesSchema.parse(value)).toEqual(value);
+    for (const bad of [{ ...settles, extra: 1 }, { ...settles, not_taken: [{ ...refusalOf(), extra: 1 }] }, { ...settles, items: [{ ...itemOf("x"), extra: 1 }] },
+      { ...settles, not_taken: [refusalOf({ path_id: "b9" as never })] }, { ...settles, not_taken: [refusalOf({ point: "" })] },
+      { ...settles, items: [{ item: "x", disputed: false, other: null }] }]) expect(reads(bad), JSON.stringify(bad).slice(0, 120)).toBe(false);
+  });
+
+  it("says that nothing was settled exactly when it has no item, and another side only of a disputed item", () => {
+    expect(reads({ ...settles, nothing_settled: "x" })).toBe(false);
+    expect(reads({ ...nothing, nothing_settled: null })).toBe(false);
+    expect(reads({ ...settles, items: [{ ...itemOf("Salt: 8 g"), other: "9 g" }] })).toBe(false);
+    expect(reads(noVersion)).toBe(true);
+  });
+
+  it("bounds every text and list, and keeps an item, its other side and a refusal's name on one line", () => {
+    const disputed = (other: string) => ({ ...settles, items: [{ ...itemOf("x"), disputed: true, other }] });
+    const refusal = (more: Parameters<typeof refusalOf>[0]) => ({ ...settles, not_taken: [refusalOf(more)] });
+    const of = (count: number) => Array.from({ length: count }, () => 0);
+    for (const [fits, over] of [
+      [{ ...settles, items: [itemOf("x".repeat(400))] }, { ...settles, items: [itemOf("x".repeat(401))] }],
+      [disputed("x".repeat(400)), disputed("x".repeat(401))], [disputed("a b"), disputed("a\nb")],
+      [refusal({ what: "x".repeat(200) }), refusal({ what: "x".repeat(201) })], [refusal({ what: "a b" }), refusal({ what: "a\u2028b" })],
+      [refusal({ why: "x".repeat(600) }), refusal({ why: "x".repeat(601) })],
+      [{ ...nothing, nothing_settled: "x".repeat(2_000) }, { ...nothing, nothing_settled: "x".repeat(2_001) }],
+      [{ ...nothing, nothing_settled: "a b" }, { ...nothing, nothing_settled: "a\nb" }],
+      [{ ...settles, items: of(60).map(() => itemOf("x")) }, { ...settles, items: of(61).map(() => itemOf("x")) }],
+      [{ ...settles, not_taken: of(120).map(() => refusalOf()) }, { ...settles, not_taken: of(121).map(() => refusalOf()) }],
+      [{ ...settles, items: itemsOfTotalLength(6_000) }, { ...settles, items: itemsOfTotalLength(6_001) }]
+    ] as const) {
+      expect(reads(fits), JSON.stringify(fits).slice(0, 120)).toBe(true);
+      expect(reads(over), JSON.stringify(over).slice(0, 120)).toBe(false);
+    }
+  });
+
+  it("is refused when the part it is stored in, its text and itself, would pass 180,000 bytes", () => {
+    expect(settlesBytesOf(settles)).toBe(Buffer.byteLength(JSON.stringify({ settled: settledTextOf(settles), settles }), "utf8"));
+    for (const [bytes, fits] of [[180_000, true], [180_001, false]] as const) {
+      const one = settlesOfBytes(bytes);
+      expect(settlesBytesOf(one)).toBe(bytes);
+      expect(reads(one)).toBe(fits);
+    }
+  });
+
+  it("as text: one item to a line, a disputed one with its other side in brackets, or (?) when that side gave none", () => {
+    expect(settledTextOf(settles)).toBe("Butter: 180 g (200 g)\nSalt: 8 g");
+    expect(settledTextOf(noVersion)).toBe("Yeast: 7 g (?)");
+    expect(settledTextOf(nothing)).toBe("The arguing settled no amount.");
+  });
+
+  it("as a page may show it: each item, whether it is open, and its other side; never what it rests on, nor a refusal", () => {
+    expect(settledItemsOf(settles)).toEqual([{ text: "Butter: 180 g", open: true, other: "200 g" }, { text: "Salt: 8 g", open: false, other: null }]);
+    expect(settledItemsOf(noVersion)).toEqual([{ text: "Yeast: 7 g", open: true, other: null }]);
+    expect(settledItemsOf(nothing)).toEqual([]);
+    for (const item of [...settledItemsOf(settles), ...settledItemsOf(noVersion)]) expect(SettledItemSchema.parse(item)).toEqual(item);
+    expect(SettledItemSchema.safeParse({ text: "Salt: 8 g", open: false, other: "9 g" }).success).toBe(false);
+  });
+
+  it("stands beside the text of a ready path, never alone and never on a failed one", () => {
+    const settled = settledTextOf(settles);
+    expect(PathOutcomeSchema.parse({ ...READY, settled, settles })).toEqual({ ...READY, settled, settles });
+    expect(PathOutcomeSchema.safeParse({ ...READY, settles }).success).toBe(false);
+    expect(PathOutcomeSchema.safeParse({ ...FAILED, settles }).success).toBe(false);
+    expect(PathOutcomeSchema.safeParse({ ...FAILED, settled, settles }).success).toBe(false);
+    expect(PathOutcomeSchema.parse({ ...READY, settled })).not.toHaveProperty("settles");
   });
 });
 

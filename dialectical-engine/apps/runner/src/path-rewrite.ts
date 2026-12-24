@@ -26,6 +26,7 @@ import { holdRunPassages, releaseRunPassages } from "./passage-record.js";
 import { replayingGateway, type ReplayBook } from "./run-replay.js";
 import { DIG_RESULT_RETRY, failureIsDelayed, trySubjectOf, type DelayedDigs } from "./dig-retry.js";
 import { webStepRowId } from "./web-step.js";
+import type { DigWish } from "./result-debate.js";
 import { finalStepSeatsOf, type OneCompanyStepSeats } from "./final-step-backups.js";
 
 /**
@@ -276,6 +277,8 @@ export type PathRewriteRunnerSettings = Readonly<{
   /** Decision 13: true when the settled run is a contribution to a public debate, and that pipeline ran for it. Absent: none. */
   publicDig?: (input: StoryWriteInput, lease: StepLease) => Promise<boolean>;
   isPublicDig?: (runId: string) => Promise<boolean>;
+  /** The end game, stage 2, Task 20: what the page of a dig its owner keeps private was asked for, and nothing else of it. Absent: not offered. */
+  privateDigWish?: (runId: string) => Promise<DigWish>;
   /**
    * V4 start step, Task 57p (0169; the owner's answer of 8 Nov, "On each piece's record"): the settings version a run's calls are charged
    * under now, read from the runner's one run → version map (`runSettingsVersions.versionOf`, main.ts); each row written notes it for
