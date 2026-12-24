@@ -10,8 +10,6 @@ import { gateTakesCalls } from "./other-company-checkers.js";
 
 /** Checks of another model's words that may be under way one by one at a gate, of every debate: were they all lost, the writer's own model could still be asked. */
 const OTHERS_WORDS_AT_ONCE = 2;
-/** How far apart the checks of an answering model leave for a gate, of every debate: the news of a loss reaches the next before it leaves. */
-const LEAVES_APART_MS = 1_000;
 
 /** What this runner knows of a gate before the gate's own answer shows it. */
 interface GateNews {
@@ -26,7 +24,7 @@ interface GateNews {
   answeredAt: number;
   /** The checks under way that left one by one; `young` for a turn's seconds. */
   readonly underWay: Set<{ young: boolean }>;
-  /** A check of those that need not go alone left less than `LEAVES_APART_MS` ago and has not ended. */
+  /** A check of those that need not go alone left less than `GATE_COUNT.leavesApartMs` ago and has not ended. */
   leaving: boolean;
   /** Settles at the next change of either; then there is a new one. */
   changed: Promise<void>;
@@ -69,9 +67,10 @@ export interface GateBook {
    * A place for one more check of a one-company debate, or null when it is not to be sent. A check of the writer's own model must not be
    * the call that closes the gate; one of another model's words is sent only to an open gate that counts nothing. The one that got a place
    * gives it back when it ended. `goAlone`: it is one of those that only leave a while apart, as long as nothing is lost; once something is,
-   * it goes alone as every other, and this waits for its turn. Null: it has its turn.
+   * it goes alone as every other, and this waits for its turn. Null: it has its turn. `stillThere` comes first, before every look at the
+   * gate: it throws once the check's debate was deleted.
    */
-  placeAt(gate: string, goAlone: (() => Promise<void>) | null, turnMs: number, ownWords?: boolean): Promise<(() => void) | null>;
+  placeAt(gate: string, goAlone: (() => Promise<void>) | null, turnMs: number, ownWords: boolean, stillThere: () => Promise<void>): Promise<(() => void) | null>;
   /** The gate's own answer; null when it cannot be read. */
   stateOf(gate: string): Promise<PreviewGateState | null>;
 }
@@ -113,7 +112,23 @@ export function createGateBook(input: Readonly<{
     news.losses = news.losses.filter((loss) => loss.at > leftAt);
     tellChange(news);
   };
-  const stateOf = (gate: string): Promise<PreviewGateState | null> => input.readGate(gate).catch(() => null);
+  /**
+   * One read of a gate at a time, and one more after it for all that ask meanwhile: a gate serves few connections, and many checks may wait
+   * for it. Nobody is handed a read that began before it asked.
+   */
+  const reading = new Map<string, Promise<unknown>>();
+  const nextRead = new Map<string, Promise<PreviewGateState | null>>();
+  const stateOf = (gate: string): Promise<PreviewGateState | null> => {
+    const waiting = nextRead.get(gate);
+    if (waiting !== undefined) return waiting;
+    const next = (reading.get(gate) ?? Promise.resolve()).then(() => {
+      nextRead.delete(gate);
+      return input.readGate(gate);
+    }).catch(() => null);
+    nextRead.set(gate, next);
+    reading.set(gate, next);
+    return next;
+  };
   const look = async <T>(gate: string, decide: (seen: GateLook) => T): Promise<T> => {
     const news = newsOf(gate);
     const freshBefore = news.losses.filter((loss) => loss.fresh);
@@ -148,14 +163,15 @@ export function createGateBook(input: Readonly<{
       news.leaving = false;
       tellChange(news);
     };
-    const apart = setTimeout(over, LEAVES_APART_MS);
+    const apart = setTimeout(over, GATE_COUNT.leavesApartMs);
     apart.unref();
     return over;
   };
-  const placeAt = async (gate: string, goAlone: (() => Promise<void>) | null, turnMs: number, ownWords = true): Promise<(() => void) | null> => {
+  const placeAt = async (gate: string, goAlone: (() => Promise<void>) | null, turnMs: number, ownWords: boolean, stillThere: () => Promise<void>): Promise<(() => void) | null> => {
     let turnTaken = goAlone === null;
     const room = ownWords ? GATE_COUNT.leaveAtMost : OTHERS_WORDS_AT_ONCE;
     for (;;) {
+      await stillThere();
       const next = await look(gate, (seen): Readonly<{ place: (() => void) | null }> | Readonly<{ after: Promise<void> }> | "ALONE" => {
         if (seen.state !== null && !ownWords && !gateTakesCalls(gate, seen.state)) return { place: null };
         if (!turnTaken) {

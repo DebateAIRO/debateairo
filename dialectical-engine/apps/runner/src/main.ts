@@ -10,7 +10,8 @@ import {
 } from "@debateai/crypto";
 import {
   configureContentEncryption, createPool, PostgresDigModelRunnerRepository, PostgresPathProgressRepository, PostgresPathResultsRepository,
-  PostgresStartPathsStore, RUNNER_CAPACITY, RUNNER_DATABASE_POOLS, RunRepository
+  PostgresStartPathsStore, RUNNER_CAPACITY, RUNNER_DATABASE_POOLS, RunRepository,
+  privateContentStays
 } from "@debateai/db";
 import { createTeamAlarmRowWriter, RunWaitRepository, startTeamAlarmRetirement } from "@debateai/db";
 import { MemoryRepository } from "@debateai/memory";
@@ -48,7 +49,7 @@ import {
 // ONE line on purpose: `tests/architecture/dev-runner-provider-set.test.ts` pins this
 // import line so `probeTarget` — the persisting probe — cannot enter this module under
 // any local name (codex r2 B1). A multi-line import hides the specifiers from that pin.
-import { createPreviewGuardedFetch, createPreviewBudgetRpcPorts, createPreviewBusyCoordinator, learnPreviewKeepsUntaken, previewRunResilience, withPreviewProviderCallPolicy, previewProbeControls, previewSealedRoleFallbackCovered, previewTargetGatewayControls, PREVIEW_GLM_DEADLINE_MS, observeClaimTimeTarget, providerTargetGatewayControls, providerTargetPrice, previewTargetChargePrice, resolveProviderTargetCredentials, previewStructureRepairRoute, previewStructureRepairCeiling, withStructureRepair, previewFinalWriterTierUnreadLine, type PreviewFinalWriterTierUnread, type PreviewGateRemaining, type ProviderGateway } from "@debateai/providers";
+import { personGatePortsOf, createPreviewGuardedFetch, createPreviewBudgetRpcPorts, createPreviewBusyCoordinator, learnPreviewKeepsUntaken, previewRunResilience, withPreviewProviderCallPolicy, previewProbeControls, previewSealedRoleFallbackCovered, previewTargetGatewayControls, PREVIEW_GLM_DEADLINE_MS, observeClaimTimeTarget, providerTargetGatewayControls, providerTargetPrice, previewTargetChargePrice, resolveProviderTargetCredentials, previewStructureRepairRoute, previewStructureRepairCeiling, withStructureRepair, previewFinalWriterTierUnreadLine, type PreviewFinalWriterTierUnread, type PreviewGateRemaining, type ProviderGateway } from "@debateai/providers";
 import {
   STORY_SHAPES_DIR_ENV_KEY,
   StoryWriter,
@@ -75,6 +76,7 @@ import { announceRunnerReady } from "./runner-ready.js";
 import {
   countModelCalls,
   createModelCallCounter,
+  createReleaseDrainReading,
   createRunnerRetirementSignal,
   createTaskExecutionCounter,
   honourStandingRetireRequest,
@@ -367,7 +369,9 @@ function targetGateway(target: (typeof providerTargets)[number]): ProviderGatewa
 // Preview only: ONE count of each gate for the whole process, and every check of every debate and of the work after it held to it.
 const gateBook = previewGate === undefined ? null : createGateBook({ readGate: previewGateStateReader(previewGate) });
 const checksSpareGates = previewGate === undefined || gateBook === null ? null
-  : createChecksSpareGates({ subjects: previewCallSubjects(previewGate), book: gateBook });
+  : createChecksSpareGates({ subjects: previewCallSubjects(previewGate), book: gateBook, stays: (runId) => privateContentStays(pool, runId) });
+/** Whether this release is on its way out, as its last read said: the release in front then has the gates' last tries. */
+const releaseDrains = createReleaseDrainReading();
 /**
  * LG-A (spec 2026-10-15, L32; controller ruling 1, ruling R10): every target's gateway first, so the structure-repair
  * route can name the repair model's own (Haiku's, through its own gate); then every target's gateway is wrapped by
@@ -523,7 +527,8 @@ function observeClaimTarget(target: (typeof providerTargets)[number], through?: 
 }
 // Preview only: a picked-up debate's checks read each gate's count before they leave, from the same book as every other check.
 const pickupChecks = previewGate === undefined || gateBook === null ? null : createPickupChecks({
-  subjects: previewCallSubjects(previewGate), book: gateBook, fetch: previewFetch,
+  subjects: previewCallSubjects(previewGate), book: gateBook, fetch: previewFetch, gates: personGatePortsOf(previewGate),
+  mayTryLast: () => !releaseDrains.known(),
   observe: (providerRef, through) => observeClaimTarget(providerTargets.find((candidate) => candidate.providerRef === providerRef)!, through)
 });
 // Side-by-side spec §3: every work repository this process builds serves only this release's work items (claims,
@@ -638,12 +643,12 @@ const runner = new WalkingSkeletonRunner(pool, providerTopology.primary.provider
   // DEBATEAI_BODY_COST_FALLBACK lines, named here so the shipped wiring says
   // where they go.
   costSubstitutions: { log: logBodyCostFallback },
-  claimTimeSynthesisRoleProbe: async (providerRef) => {
+  claimTimeSynthesisRoleProbe: async (providerRef, stays) => {
     const target = providerTargets.find((candidate) => candidate.providerRef === providerRef);
     if (target === undefined) {
       return { state: "ABSENT" as const, modelId: null, failureCode: "CLAIM_GATEWAY_UNRESOLVED" };
     }
-    if (pickupChecks !== null) return pickupChecks.one(providerRef);
+    if (pickupChecks !== null) return pickupChecks.one(providerRef, stays);
     // The same target probe validates the configured model identity. The runner
     // persists this observation separately from the selected debate panel.
     const observation = await observeClaimTarget(target);
@@ -733,7 +738,7 @@ await refusePreviewOutsiderWork({
 // (packages/db/src/pool-budget.ts). Unset, Hatchet hands one worker 100.
 const worker = await hatchet.worker(environment.HATCHET_WORKER_NAME, { slots: RUNNER_CAPACITY.concurrentRuns });
 await worker.registerWorkflows([task]);
-const retirementStore = postgresRunnerRetirementStore(pool, workFence);
+const retirementStore = releaseDrains.reading(postgresRunnerRetirementStore(pool, workFence));
 // X2 (final review): one read of this release's facts BEFORE the worker starts. Under a standing retire request on a
 // DRAINING release (a restart mid-drain) both stops are on before the first claim, so nothing is claimed or paid for
 // before the backstop's first pass, and the start-up re-send is skipped (it would only hand back work to refuse).

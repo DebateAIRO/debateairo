@@ -41,7 +41,8 @@
  */
 import type { Pool } from "pg";
 import {
-  PostgresDigModelRunnerRepository, PostgresPathProgressRepository, PostgresPathResultsRepository, PostgresStartPathsStore, RunRepository, RunWaitRepository
+  PostgresDigModelRunnerRepository, PostgresPathProgressRepository, PostgresPathResultsRepository, PostgresStartPathsStore, RunRepository, RunWaitRepository,
+  privateContentStays
 } from "@debateai/db";
 import { createTerminalActivationEvaluator, WorkItemRepository } from "@debateai/battery";
 import { TypedDomainError } from "@debateai/kernel";
@@ -63,8 +64,10 @@ import {
   createPreviewBusyCoordinator,
   createPreviewGuardedFetch,
   observeClaimTimeTarget,
+  personGatePortsOf,
   PREVIEW_GLM_DEADLINE_MS,
   previewFinalWriterTierUnreadLine,
+  previewModelRowForRef,
   previewProbeControls,
   previewRunResilience,
   previewSealedRoleFallbackCovered,
@@ -115,6 +118,7 @@ import {
 } from "../../apps/runner/src/run-settings.js";
 import { createRunnerRetirementSignal } from "../../apps/runner/src/runner-retirement.js";
 import type { WebStepRunnerSettings } from "../../apps/runner/src/web-step.js";
+import type { PracticeSockets } from "./practice-settings.js";
 import { PracticeCallStats } from "./practice-parallel.js";
 
 /** The runner settings the practice needs: the non-secret runner.env keys the operator exports (README step S-2). */
@@ -187,6 +191,8 @@ export async function composePracticeRunner(input: Readonly<{
   budgetPorts: PreviewBudgetPorts;
   /** Each gate's read-only `/remaining` (the forwarded sockets): the call scheduler's gate slots, read once. */
   remaining: Readonly<Partial<Record<PreviewProviderName, () => Promise<PreviewGateRemaining>>>>;
+  /** The forwarded sockets, where each gate's own count is read; the settings name the server's. */
+  sockets: PracticeSockets;
   /** The claim renewals' own pool (main.ts: RUNNER_DATABASE_POOLS.keepAlive), distinct from `pool`. */
   keepAlivePool: Pool;
   /** The practice's --call-concurrency: used as it is, instead of the register's row. Absent: the register's row (main.ts). */
@@ -345,11 +351,16 @@ export async function composePracticeRunner(input: Readonly<{
    * target (the practice proof exercises it); without a Haiku target it is null and nothing is wrapped. Its repair calls
    * ask the debate's lane for the repair model's slots the original call does not hold (`structureRepairThroughLane`).
    */
-  const gateBook = createGateBook({ readGate: previewGateStateReader(previewGate) });
-  // As main.ts: one count of each gate for the whole process, and every check of every debate held to it.
-  const checksSpareGates = createChecksSpareGates({ subjects: previewCallSubjects(previewGate), book: gateBook });
-  const targetGateways = new Map(providerTargets.map((target) => [target.providerRef,
-    checksSpareGates.gateway(target.providerRef, targetGateway(target))] as const));
+  // As main.ts: one count of each gate for the whole process, and every check and every small call of a pickup held to it.
+  const forwarded = Object.freeze({ ...previewGate, budget_socket: input.sockets.deepinfra, anthropic_budget_socket: input.sockets.anthropic,
+    ...(input.sockets.nanogpt === undefined ? {} : { nanogpt_budget_socket: input.sockets.nanogpt }),
+    ...(input.sockets.openai === undefined ? {} : { openai_budget_socket: input.sockets.openai }) });
+  const gateBook = createGateBook({ readGate: previewGateStateReader(forwarded) });
+  const checksSpareGates = createChecksSpareGates({ subjects: previewCallSubjects(previewGate), book: gateBook,
+    stays: (runId) => privateContentStays(pool, runId),
+    ...(input.sleep === undefined ? {} : { sleep: input.sleep }) });
+  const targetGateways = new Map(providerTargets.map((target) =>
+    [target.providerRef, checksSpareGates.gateway(target.providerRef, targetGateway(target))] as const));
   // As main.ts: a run admitted with no structure repair (its receipt says so) never reaches the route.
   const structureRepairRoute = runStructureRepairChoice(structureRepairThroughLane(
     previewStructureRepairRoute(providerTargets, (providerRef) => targetGateways.get(providerRef)), previewCallSubjects(previewGate)),
@@ -410,7 +421,7 @@ export async function composePracticeRunner(input: Readonly<{
       clock: () => new Date()
     });
   }
-  const pickupChecks = createPickupChecks({ subjects: previewCallSubjects(previewGate), book: gateBook, fetch: previewFetch,
+  const pickupChecks = createPickupChecks({ subjects: previewCallSubjects(previewGate), book: gateBook, fetch: previewFetch, gates: personGatePortsOf(forwarded),
     observe: (providerRef, through) => observeClaimTarget(providerTargets.find((candidate) => candidate.providerRef === providerRef)!, through),
     ...(input.sleep === undefined ? {} : { sleep: input.sleep }) });
   const wait = input.wait ?? ((cooldownMs: number) => new Promise<void>((resolve) => setTimeout(resolve, cooldownMs)));
@@ -456,7 +467,7 @@ export async function composePracticeRunner(input: Readonly<{
       };
     },
     pickupChecks,
-    backInLine: createBackInLine({ gates: previewGateNames(previewGate), readGate: previewGateStateReader(previewGate), line: new RunWaitRepository(pool) }),
+    backInLine: createBackInLine({ gates: previewGateNames(previewGate), readGate: previewGateStateReader(forwarded), line: new RunWaitRepository(pool) }),
     story: storyWriter,
     // Dig-model revision W3-7: a dig's path rewrite in its story's place (above).
     ...(pathRewrite === undefined ? {} : { pathRewrite: pathRewrite.settings }),
@@ -467,12 +478,12 @@ export async function composePracticeRunner(input: Readonly<{
     bodyCostFallback: envelopeBand !== null,
     serveDisclosure: { log: logServeDisclosure },
     costSubstitutions: { log: logBodyCostFallback },
-    claimTimeSynthesisRoleProbe: async (providerRef) => {
+    claimTimeSynthesisRoleProbe: async (providerRef, stays) => {
       const target = providerTargets.find((candidate) => candidate.providerRef === providerRef);
       if (target === undefined) {
         return { state: "ABSENT" as const, modelId: null, failureCode: "CLAIM_GATEWAY_UNRESOLVED" };
       }
-      return pickupChecks.one(providerRef);
+      return pickupChecks.one(providerRef, stays);
     },
     // Run resilience (spec docs/superpowers/specs/2026-10-12-preview-run-resilience-design.md; ruling R-c), as main.ts
     // composes it on the preview: each maker's own attempt allowance, a busy member or a halted gate sitting out the

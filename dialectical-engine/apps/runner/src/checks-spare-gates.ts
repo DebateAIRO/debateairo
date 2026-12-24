@@ -2,11 +2,12 @@
  * HOW EVERY CHECK OF THE RUNNER READS ITS GATE'S OWN COUNT before it leaves, so that no check is ever the call that closes a gate: a point's
  * review and grade, the check of an answer, a story or a rewritten path, the one check on a dig, and the copy that rescues a broken reply;
  * in a debate, in the work after it, first asked or as somebody's backup.
- *  - Checks leave one after another, `MOMENT_MS` apart while the gate counts nothing and `TURN_MS` apart while it counts one, or as soon as the
+ *  - Checks leave one after another, `GATE_COUNT.leavesApartMs` apart while the gate counts nothing and `TURN_MS` apart while it counts one, or as soon as the
  *    one before ended. The gate counts calls that were under way together as one failure, and one that leaves between a failure and the news of
  *    it as another: so everything the runner has out, were it lost, never leaves the gate over `GATE_COUNT.leaveAtMost`.
  *  - An answered check brings a count of one back, so an AI in good standing keeps checking beside another of its gate that is away.
- *  - From a count of `GATE_COUNT.checksStopAt` on no check is sent, whoever's it is: the next tries are a person's press's, in another process.
+ *  - From a count of `GATE_COUNT.checksStopAt` on no check is sent, whoever's it is: the next tries are a person's, of a press in another
+ *    process or of a pickup (pickup-checks.ts).
  *    A check of an AI in good standing first waits, up to a minute after the last loss, for an answered call to bring the count back.
  *  - An AI whose last call was not delivered is asked again only as a try, `TRY_AFTER_MS` after that, later each time, and not at a gate that
  *    counts while another AI behind it is in good standing. The checks that want it within the first minute wait for that try, as each waited
@@ -14,6 +15,7 @@
  *    reply already paid for would be lost: it waits a minute for each try.
  *  - A check that was not delivered is sent once more at most, and only as such a try.
  * A gate that cannot be read is counted from what was lost here (gate-book.ts). One that is not open refuses by itself, and counts nothing.
+ * Before any of this, and after every wait, it asks whether its debate is still there: a deleted one sends no check and waits for nothing.
  * A check that is not sent ends as this AI's failure (`checkNotSent`), or with the failure it met first: whoever asked moves on to the next AI.
  *
  * Calls that write are sent as before, whatever the count: nobody else can write them, and an answered one is what brings the count
@@ -27,12 +29,10 @@ import {
 } from "@debateai/providers";
 import { leavesWhileTheDebateRuns, type CallSubjectResolver } from "./call-lane-gateway.js";
 import type { GateBook } from "./gate-book.js";
-import { checkNotSent } from "./own-company-checks.js";
+import { checkNotSent, debateStillThere } from "./own-company-checks.js";
 
 /** How long after its last undelivered call an AI gets its next try: after the first, the second, and every later one. */
 const TRY_AFTER_MS: readonly number[] = Object.freeze([60_000, 300_000, 900_000]);
-/** Well over the time between a gate's count and this runner's news of it. A check that ends sooner makes room at once. */
-const MOMENT_MS = 1_000;
 /** Beside a count of undelivered calls, how long a check holds the next one back: a company that refuses connections is known within it. */
 const TURN_MS = 7_000;
 
@@ -67,6 +67,8 @@ export interface ChecksSpareGates {
 export function createChecksSpareGates(input: Readonly<{
   subjects: CallSubjectResolver;
   book: GateBook;
+  /** Whether a debate still has its private content: asked before its check reads the gate's count, and again after every wait. */
+  stays?: (runId: string) => Promise<boolean>;
   sleep?: (milliseconds: number) => Promise<void>;
   now?: () => number;
 }>): ChecksSpareGates {
@@ -81,10 +83,11 @@ export function createChecksSpareGates(input: Readonly<{
 
   type Next = Readonly<{ place: (() => void) | null }> | Readonly<{ after: Promise<void>; minute?: Readonly<{ of: number; rest: number }> }>;
   /** A place for one check of an AI, once it may leave; null: it is not sent. */
-  const placeAt = async (gate: string, model: string, rescues: boolean): Promise<(() => void) | null> => {
+  const placeAt = async (gate: string, model: string, rescues: boolean, stillThere: () => Promise<void>): Promise<(() => void) | null> => {
     /** The loss whose wait this check is in, or has behind it. */
     let waited: Minute | null = null;
     for (;;) {
+      await stillThere();
       const next = await book.look(gate, (seen): Next => {
         if (seen.state !== null && (seen.state.state !== "active" || !seen.state.windowOpen)) return { place: () => undefined };
         if (seen.unsettled) return { after: seen.changed };
@@ -107,7 +110,7 @@ export function createChecksSpareGates(input: Readonly<{
           if (rest !== null) return away.times > 1 && !rescues ? { place: null } : { after: seen.changed, minute: { of: away.heardAt, rest } };
         }
         if (away !== undefined && seen.lost > 0 && !rescues && [...answering].some(([other, at]) => at === gate && other !== model)) return { place: null };
-        return seen.young > 0 ? { after: seen.changed } : { place: book.take(gate, away !== undefined || seen.lost > 0 ? TURN_MS : MOMENT_MS) };
+        return seen.young > 0 ? { after: seen.changed } : { place: book.take(gate, away !== undefined || seen.lost > 0 ? TURN_MS : GATE_COUNT.leavesApartMs) };
       });
       if ("place" in next) return next.place;
       if (next.minute === undefined) {
@@ -150,8 +153,10 @@ export function createChecksSpareGates(input: Readonly<{
       if (request.undeliveredOnce === true || request.singleSend === true || !isCheckingCall(request)) return send(asked, request);
       const rescues = request.callSiteKey.startsWith(STRUCTURE_REPAIR_CALL_SITE_PREFIX);
       const once = Object.freeze({ ...request, undeliveredOnce: true as const });
+      const { runId } = request;
+      const stillThere = (): Promise<void> => debateStillThere(runId === null || input.stays === undefined ? undefined : () => input.stays!(runId), providerRef);
       const sendInPlace = async (failedBefore: unknown): Promise<ProviderCallResult> => {
-        const place = await placeAt(gate, model, rescues);
+        const place = await placeAt(gate, model, rescues, stillThere);
         if (place === null) throw failedBefore ?? checkNotSent(providerRef);
         try {
           return await send(waitedFor, once);

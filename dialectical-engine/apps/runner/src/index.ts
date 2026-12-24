@@ -26,7 +26,8 @@ import {
   type RunFailureFacts,
   type RunFailureOutcome,
   type StartPathsStore,
-  type StoredStartPathSet
+  type StoredStartPathSet,
+  privateContentStays
 } from "@debateai/db";
 import {
   RUN_PATH_SET_REFUSALS,
@@ -376,7 +377,7 @@ import { holdRunPassages, passageRecordedRequest, releaseRunPassages } from "./p
 import { isMonthPausedStop, RUN_MONTH_PAUSED } from "./month-pause.js";
 import { backInLineStop, GONE_AT_PICKUP, isBackInLineStop, type BackInLine } from "./back-in-line.js";
 import { neverAsked, OTHER_COMPANY_NOT_ASKED, type OtherCompanyCheckers } from "./other-company-checkers.js";
-import { CHECK_NOT_SENT_LEDGER_REF, checkNotDelivered, type OwnCompanyChecks } from "./own-company-checks.js";
+import { CHECK_NOT_SENT_LEDGER_REF, DEBATE_DELETED, checkNotDelivered, debateStillThere, type OwnCompanyChecks } from "./own-company-checks.js";
 import type { PickupChecks } from "./pickup-checks.js";
 import {
   alarmOwnErrorSkip, createOwnErrorSkipBook, isOwnErrorStepStop, ownErrorSkipsOneAi, saveFailureSkipsOneTurn, seatPlaceOf, type OwnErrorSkipStep,
@@ -654,6 +655,8 @@ const REVIEW_RETHROWN_CODES: readonly string[] = Object.freeze([
   RUN_MONTH_PAUSED,
   // Decision 12: a step that could only go on mixed two wordings ends this copy too; `execute` sets the debate aside.
   RUN_HANDOVER_IMPOSSIBLE,
+  // Its person deleted the debate: no other reviewer is asked either.
+  "PRIVATE_CONTENT_ERASED",
   CALL_LANE_STOPPED,
   CALL_LANE_HELD_BACK
 ]);
@@ -3052,8 +3055,8 @@ export interface WalkingSkeletonSettings {
   }>;
   readonly critique?: RunnerCritiqueSettings;
   readonly additionalMakers?: readonly RunnerCritiqueSettings[];
-  /** DR-182 VROW-5: one immediate, no-hold health check at work-item claim. */
-  readonly claimTimeProbe?: (member: DiscoveredPanelMember) => Promise<{
+  /** DR-182 VROW-5: one immediate, no-hold health check at work-item claim. `stays`: whether the debate still has its private content. */
+  readonly claimTimeProbe?: (member: DiscoveredPanelMember, stays: () => Promise<boolean>) => Promise<{
     readonly state: "HEALTHY" | "ABSENT";
     readonly modelId: string | null;
     readonly failureCode: string | null;
@@ -3063,7 +3066,7 @@ export interface WalkingSkeletonSettings {
   /** The way back in line (./back-in-line.ts). Absent: a debate that finds too few companies' AIs at its first pickup is stopped. */
   readonly backInLine?: BackInLine;
   /** Probe sealed synthesis identities outside the selected plan's debate panel. `notAsked`: its gate's count let no check leave. */
-  readonly claimTimeSynthesisRoleProbe?: (providerRef: string) => Promise<{
+  readonly claimTimeSynthesisRoleProbe?: (providerRef: string, stays: () => Promise<boolean>) => Promise<{
     readonly state: "HEALTHY" | "ABSENT";
     readonly modelId: string | null;
     readonly failureCode: string | null;
@@ -6742,7 +6745,17 @@ export class WalkingSkeletonRunner {
       if (attackedWriterRef !== null && request.callSiteKey.startsWith(END_GAME_ATTACK_PREFIX)) return { writerRef: attackedWriterRef, writerIsLast: false };
       return finalWriterRef !== null && /^(?:PATH_OUTCOME:CHECKER|POST_COMPOSE_R9:EVALUATOR|STORY:CHECKER):/u.test(request.callSiteKey)
         ? { writerRef: finalWriterRef, writerIsLast: true } : null;
-    });
+    }, () => privateContentStays(this.pool, run.runId));
+    /** One small call of the pickup, for a debate that is still there: once its person deleted it no AI is asked, and the pickup ends. */
+    const askedAtPickup = async <T>(providerRef: string, ask: (stays: () => Promise<boolean>) => Promise<T>): Promise<T> => {
+      const stays = (): Promise<boolean> => privateContentStays(this.pool, run.runId);
+      await debateStillThere(stays, providerRef);
+      const seen = await ask(stays);
+      // Deleted while this AI was asked: the next one is not. An answer that came stands when this cannot be read.
+      await debateStillThere(() => stays().catch(() => true), providerRef);
+      return seen;
+    };
+    const debateGone = (error: unknown): boolean => error instanceof TypedDomainError && error.code === DEBATE_DELETED;
     const ownPanelRefs = new Set(ownChecks === null ? [] : run.discoveredPanel.map((member) => member.provider_ref));
     const guardedMaker = <T extends ConfiguredSeatMaker>(maker: T): T => {
       if (ownChecks === null || !ownPanelRefs.has(maker.providerRef)) return maker;
@@ -6757,8 +6770,11 @@ export class WalkingSkeletonRunner {
       readonly providerRef: string;
       readonly maker: string;
     }> = [];
+    const debateStays = (): Promise<boolean> => privateContentStays(this.pool, run.runId);
     const panelChecks = settings.pickupChecks === undefined ? null : await settings.pickupChecks.panel(
-      run.discoveredPanel.map((member) => member.provider_ref).filter((ref) => configuredByProviderRef.has(ref)));
+      run.discoveredPanel.map((member) => member.provider_ref).filter((ref) => configuredByProviderRef.has(ref)), debateStays);
+    // Deleted while its AIs were asked: the pickup ends. Answers that came stand when this cannot be read.
+    if (panelChecks !== null) await debateStillThere(() => debateStays().catch(() => true), run.discoveredPanel.map((member) => member.provider_ref).join(","));
     for (const member of run.discoveredPanel) {
       const configured = configuredByProviderRef.get(member.provider_ref);
       let notAsked = false;
@@ -6768,7 +6784,7 @@ export class WalkingSkeletonRunner {
       if (configured !== undefined && settings.claimTimeProbe !== undefined) {
         try {
           const panelCheck = panelChecks?.get(member.provider_ref);
-          const probe = panelCheck ?? await settings.claimTimeProbe(member);
+          const probe = panelCheck ?? await askedAtPickup(member.provider_ref, (there) => settings.claimTimeProbe!(member, there));
           notAsked = panelCheck?.notAsked === true;
           state = probe.state;
           modelId = probe.modelId;
@@ -6780,6 +6796,7 @@ export class WalkingSkeletonRunner {
             failureCode = "CLAIM_MODEL_IDENTITY_CHANGED";
           }
         } catch (error) {
+          if (debateGone(error)) throw error;
           state = "ABSENT";
           modelId = null;
           failureCode = error instanceof TypedDomainError ? error.code : "CLAIM_PROVIDER_PROBE_FAILED";
@@ -6967,8 +6984,9 @@ export class WalkingSkeletonRunner {
           readonly notAsked?: true;
         };
         try {
-          observation = await settings.claimTimeSynthesisRoleProbe(candidate.providerRef);
+          observation = await askedAtPickup(candidate.providerRef, (stays) => settings.claimTimeSynthesisRoleProbe!(candidate.providerRef, stays));
         } catch (error) {
+          if (debateGone(error)) throw error;
           observation = {
             state: "ABSENT", modelId: null,
             failureCode: error instanceof TypedDomainError ? error.code : "CLAIM_PROVIDER_PROBE_FAILED"
@@ -7180,8 +7198,9 @@ export class WalkingSkeletonRunner {
       }
       let observation: Awaited<ReturnType<typeof settings.claimTimeSynthesisRoleProbe>>;
       try {
-        observation = await settings.claimTimeSynthesisRoleProbe(roleRef);
+        observation = await askedAtPickup(roleRef, (stays) => settings.claimTimeSynthesisRoleProbe!(roleRef, stays));
       } catch (error) {
+        if (debateGone(error)) throw error;
         observation = {
           state: "ABSENT" as const, modelId: null,
           failureCode: error instanceof TypedDomainError ? error.code : "CLAIM_PROVIDER_PROBE_FAILED"

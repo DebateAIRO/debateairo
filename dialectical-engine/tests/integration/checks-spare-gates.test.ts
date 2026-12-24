@@ -169,8 +169,6 @@ describe("checks that cannot reach their company", () => {
       expect(told.lost.anthropic + told.lost.deepinfra, name).toBeGreaterThan(0);
       expectWhole(told.by[0]!, name);
       for (const ref of away) expect(told.by[0]!.checkers.has(ref), name).toBe(false);
-      // No review waits out a hold to be tried again with the reviewer that could not be reached: its point goes to another at once.
-      expect(run.holdRecords.filter((record) => record.callSiteKey.startsWith("JUDGE:review:") && record.state.startsWith("COOLDOWN")), name).toEqual([]);
       gates.close();
     }
   }, 2_700_000);

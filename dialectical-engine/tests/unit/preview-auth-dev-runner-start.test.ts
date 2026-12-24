@@ -321,7 +321,7 @@ describe('the real readiness seam', () => {
   // the first claim and the start-up re-send is skipped (it would only hand the runner work to refuse).
   it('runner main honours a standing retire request before the worker starts, and then skips the start-up re-send', async () => {
     const source = await readFile(resolve('apps/runner/src/main.ts'), 'utf8');
-    const store = source.indexOf('const retirementStore = postgresRunnerRetirementStore(pool, workFence);'),
+    const store = source.indexOf('const retirementStore = releaseDrains.reading(postgresRunnerRetirementStore(pool, workFence));'),
       standing = source.indexOf('const retireRequestStanding = await honourStandingRetireRequest({'),
       start = source.indexOf('worker.start()'), reconcile = source.indexOf('await reconcileRunnerStartupWork(');
     expect(store).toBeGreaterThan(0);

@@ -430,6 +430,8 @@ export function previewDebateHarness(input: Readonly<{
       checksSpareGates?: ChecksSpareGates;
       /** The way back in line, as main.ts wires it on the preview; absent, too few companies at the first pickup stop the debate. */
       backInLine?: BackInLine;
+      /** Runs before each AI is asked at the pickup whether it answers. */
+      atPickup?: (providerRef: string) => Promise<void>;
       /**
        * Side-by-side spec §13 (Task S19): the runner composed PER SETTINGS VERSION, as apps/runner/src/main.ts composes it
        * from the loader's cache (apps/runner/src/run-settings.ts): the site version's debate members spread once
@@ -611,6 +613,7 @@ export function previewDebateHarness(input: Readonly<{
     const probe = async (providerRef: string) => {
       const target = TARGETS.find((candidate) => candidate.providerRef === providerRef);
       if (target === undefined) return { state: "ABSENT" as const, modelId: null, failureCode: "CLAIM_GATEWAY_UNRESOLVED" };
+      await options.atPickup?.(providerRef);
       const observation = await observe(target);
       return { state: observation.state, modelId: observation.modelId, failureCode: observation.failureCode };
     };

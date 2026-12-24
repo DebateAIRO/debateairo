@@ -3,7 +3,7 @@
 // debate's own checks on one book, and the small calls of many pickups. On the real gate program with real threads and the real clock.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { STRUCTURE_REPAIR_CALL_SITE_PREFIX } from "@debateai/kernel";
-import { GATE_COUNT, PreviewGateUnsent, observeClaimTimeTarget, parseProviderDiscoveryTargets, previewModelRowForRef, previewTargetJsonRow, type ProviderCallRequest } from "@debateai/providers";
+import { GATE_COUNT, PreviewGateUnsent, observeClaimTimeTarget, parseProviderDiscoveryTargets, previewModelRowForRef, previewTargetJsonRow, type PreviewGateState, type ProviderCallRequest } from "@debateai/providers";
 import { createChecksSpareGates } from "../../apps/runner/src/checks-spare-gates.js";
 import { createGateBook } from "../../apps/runner/src/gate-book.js";
 import { createOwnCompanyChecks } from "../../apps/runner/src/own-company-checks.js";
@@ -76,8 +76,15 @@ describe("the small calls of many pickups at the same moment", () => {
     const maker = previewModelRowForRef(ref)!.maker;
     return [ref, parseProviderDiscoveryTargets(JSON.stringify([previewTargetJsonRow(ref)]), [{ providerRef: ref, maker }])[0]!];
   }));
+  const THERE = async (): Promise<boolean> => true;
+  /** The gate's answer, with its own word that it brings a count back by itself, or from a program that says nothing of it. */
+  const saying = async (gate: TrialGate, clears: boolean): Promise<PreviewGateState> => {
+    const { trials: _trials, ...state } = await gate.readGate();
+    return clears ? { ...state, trials: { clearsFrom: 1 } } as PreviewGateState : state;
+  };
   /** Many pickups, each asking its own AIs; `held`: by the runner's rule, or as they come. */
-  const pickups = (gate: TrialGate, many: number, after: number, ais: number, held: boolean): Promise<unknown> => {
+  const pickups = (gate: TrialGate, many: number, after: number, ais: number, held: boolean, clears = true,
+    book = createGateBook({ readGate: () => saying(gate, clears) })): Promise<unknown> => {
     const refused: typeof fetch = async (_url, asking) => {
       const { model } = JSON.parse(String(asking!.body)) as { model: string };
       await gate.call(model, false, after).catch(() => { throw new PreviewGateUnsent(); });
@@ -85,16 +92,28 @@ describe("the small calls of many pickups at the same moment", () => {
     };
     const observe = (ref: string, through: typeof fetch, preview: boolean) =>
       observeClaimTimeTarget({ preview, target: TARGETS[ref]!, timeoutMs: 60_000, clock: () => new Date(), sleep, fetchImplementation: through });
-    const checks = createPickupChecks({ subjects, book: createGateBook({ readGate: () => gate.readGate() }), fetch: refused,
+    const checks = createPickupChecks({ subjects, book, gates: { deepinfra: { places: async () => 10 } }, fetch: refused,
       observe: (ref, through) => observe(ref, through, false), sleep });
     const ofPickup = (n: number): string[] => Array.from({ length: ais }, (_, k) => REFS[(n + k) % ais]!);
     return Promise.all(Array.from({ length: many }, async (_, n) => {
-      if (held) return checks.panel(ofPickup(n));
+      if (held) return checks.panel(ofPickup(n), THERE);
       for (const ref of ofPickup(n)) await observe(ref, refused, true);
     }));
   };
-  it.each([["of one AI", 1], ["of three AIs behind one gate", 3]] as const)("%s: the gate stays open", async (name, ais) => {
-    await staysOpen(`pickups ${name}`, (gate, many, after) => pickups(gate, many, after, ais, true));
+  it.each([
+    ["of one AI", 1, true], ["of three AIs behind one gate", 3, true],
+    ["of one AI, at a gate that does not bring its count back", 1, false], ["of three AIs behind such a gate", 3, false]
+  ] as const)("%s: the gate stays open", async (name, ais, clears) => {
+    await staysOpen(`pickups ${name}`, (gate, many, after) => pickups(gate, many, after, ais, true, clears));
+  }, 1_800_000);
+
+  it.each([[true], [false]])("beside the reviews of debates that go on, on one book (the gate brings its count back: %s): the gate stays open", async (clears) => {
+    await staysOpen("pickups and reviews", async (gate, many, after) => {
+      const book = createGateBook({ readGate: () => saying(gate, clears) });
+      const rule = createChecksSpareGates({ subjects, book, sleep });
+      await Promise.allSettled([pickups(gate, many, after, 3, true, clears, book), ...Array.from({ length: many }, (_, n) =>
+        rule.gateway(REFS[n % 3]!, { call: () => gate.call(modelOf(REFS[n % 3]!), false, after) }).call(asked("JUDGE:review:a")))]);
+    });
   }, 1_800_000);
 
   it("sent as they come, ten of them bring it to the last count before its stop, where it holds every caller back", async () => {

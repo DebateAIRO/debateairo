@@ -8,6 +8,9 @@
  *    failure (`NamedChecker.seenAt`). A call its gate could not deliver passes over every AI behind that gate.
  *  - Before each call the gate is read: one that is not open, that did not answer, or that already counts an undelivered call is not
  *    called. This is asked when the call is about to leave, so a check that waited for a place meets the news of that moment.
+ *  - NOBODY WAITS FOR A COMPANY THAT IS AWAY. Such an AI is passed over at once, and the debate's own company checks the point when no other
+ *    company's AI is left: whether the company is back is known only by a call, and one more lost there would cost debates that need that gate.
+ *    A check waits only for its turn behind a call under way.
  *  - CALLS LEAVE FOR A GATE ONE BY ONE: the next when the one before ended, or has been under way for `OTHER_COMPANY_TURN_MS`. A gate
  *    counts calls that were under way together as one failure, but a call that leaves after a failure was counted as another; so the
  *    news of a failure always arrives before the next call leaves. The others wait for their turn holding no place in the lane.
