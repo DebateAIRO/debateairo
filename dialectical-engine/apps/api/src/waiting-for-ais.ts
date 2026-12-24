@@ -1,7 +1,7 @@
 import { receiptIsOneCompany } from "@debateai/budget";
 import type { DiscoveredPanelMember, ProviderProbeRecord } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
-import { gatesClearTheirCounts, previewModelRow, type PreviewGateName, type PreviewGateState, type PreviewGateStatePort } from "@debateai/providers";
+import { gatesClearTheirCounts, previewModelRow, PROVIDER_PROBE_UNBILLED_REFUSAL, type PreviewGateName, type PreviewGateState, type PreviewGateStatePort } from "@debateai/providers";
 import { assertPreviewBudgetAdmits, type PreviewBudgetGateSettings, type PreviewStoryTier } from "./preview-budget-estimate.js";
 import type { AisStanding } from "./ask-room.js";
 import { carriedPanelOf } from "./waiting-handover.js";
@@ -21,7 +21,8 @@ import { carriedPanelOf } from "./waiting-handover.js";
  * An AI can be counted on when this release asks the same model at the same address, its gate is on, its window open, the model allowed,
  * calls left for the day and nothing counted, and its last health check answered, or none is known.
  * An AI whose last check did not answer is worth a try once it was left alone for a while: from three minutes to half an hour, longer the
- * longer it has been away. A run that needs one starts as a try (TRY), one on the whole site at a time: the room counts, under the lock of
+ * longer it has been away. Where the check never reached the company, or was turned away unpaid, and the gate says the company answered
+ * a call since, three minutes are enough however long the spell was. A run that needs one starts as a try (TRY), one on the whole site at a time: the room counts, under the lock of
  * every start, the runs that started from the line and have not asked an AI yet. All others start in one look.
  */
 export interface WaitingAisPort {
@@ -108,7 +109,9 @@ export function createWaitingAis(input: Readonly<{
     const checkedAt = latest.probedAt.getTime();
     // A gate opened again after the last check: what that check met may be over, and one run finds out.
     if (state.activatedAt !== null && Date.parse(state.activatedAt) > checkedAt) return "TRY";
-    const since = (await input.readAbsentSince(latest.providerRef))?.getTime() ?? checkedAt;
+    const answeredAt = state.trials?.lastAnsweredAt ?? null;
+    const companyIsBack = latest.failureCode === PROVIDER_PROBE_UNBILLED_REFUSAL && answeredAt !== null && Date.parse(answeredAt) > checkedAt;
+    const since = companyIsBack ? checkedAt : (await input.readAbsentSince(latest.providerRef))?.getTime() ?? checkedAt;
     const quiet = Math.min(WAITING_AIS_RULES.quietToMs, Math.max(WAITING_AIS_RULES.quietFromMs, checkedAt - since));
     return clock().getTime() - checkedAt >= quiet ? "TRY" : "AWAY";
   };

@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DiscoveredPanelMember, ProviderProbeRecord } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
-import { previewModelRow, type PreviewGateRemaining, type PreviewGateState } from "@debateai/providers";
+import { PROVIDER_PROBE_UNBILLED_REFUSAL, previewModelRow, type PreviewGateRemaining, type PreviewGateState } from "@debateai/providers";
 import { computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues,
   lengthGuidancePolicyStartValues } from "@debateai/register";
 import { askShapesForPanel } from "../../apps/api/src/debate-shape-ask.js";
@@ -62,11 +62,11 @@ function arrange(models: readonly string[] = [GLM, DEEPSEEK]) {
     readAbsentSince: async (ref) => site.awaySince.get(ref) ?? null, clock: () => site.now });
   const panel = ais.lineUp(models);
   const run = (extra: Partial<WaitingAisRun> = {}): WaitingAisRun => ({ panel, receipt: RECEIPT, storyTier: "low", rotated: false, ...extra });
-  const check = (model: string, state: "HEALTHY" | "ABSENT", at: Date = site.now): void => {
+  const check = (model: string, state: "HEALTHY" | "ABSENT", at: Date = site.now, failureCode = "PROVIDER_PROBE_TIMED_OUT"): void => {
     if (state === "HEALTHY") site.awaySince.delete(`at:${model}`);
     else if (!site.awaySince.has(`at:${model}`)) site.awaySince.set(`at:${model}`, at);
     site.checks.set(model, { probeEvidenceRef: "probe", providerRef: `at:${model}`, maker: previewModelRow(model)!.maker, state, modelId: state === "HEALTHY" ? model : null,
-      failureCode: state === "HEALTHY" ? null : "PROVIDER_PROBE_TIMED_OUT", probedAt: at });
+      failureCode: state === "HEALTHY" ? null : failureCode, probedAt: at });
   };
   const later = (ms: number): void => { site.now = new Date(site.now.getTime() + ms); };
   const look = (which: WaitingAisRun = run()) => ais.pass(room).standing(which);
@@ -205,6 +205,33 @@ describe("an AI whose last check did not answer", () => {
     expect(await look()).toBe("BUSY");
     site.gates.delete(OPEN_GATE);
     expect(await look()).toBe("TRY");
+  });
+
+  it("a check that never reached the company, after five hours away: three minutes are enough once the gate says the company answered since", async () => {
+    const { look, check, later, site } = arrange();
+    const answered = (at: Date): void => {
+      site.gates.set(OPEN_GATE, { trials: { clearsFrom: 1, lastAnsweredAt: at.toISOString() } as unknown as NonNullable<PreviewGateState["trials"]> });
+    };
+    const spell = (code: string): void => { check(GLM, "ABSENT", undefined, code); later(5 * 60 * MINUTE); check(GLM, "ABSENT", undefined, code); };
+    check(DEEPSEEK, "HEALTHY");
+    spell(PROVIDER_PROBE_UNBILLED_REFUSAL);
+    // Its last answer is older than that check: the quiet time of a long spell.
+    answered(new Date(site.now.getTime() - 1));
+    later(29 * MINUTE);
+    expect(await look()).toBe("BUSY");
+    spell(PROVIDER_PROBE_UNBILLED_REFUSAL);
+    later(1);
+    answered(site.now);
+    later(2 * MINUTE);
+    expect(await look()).toBe("BUSY");
+    later(MINUTE);
+    expect(await look()).toBe("TRY");
+    // The company took the check and the AI itself gave no answer: that another call was answered says nothing about this AI.
+    spell("PROVIDER_PROBE_TIMED_OUT");
+    later(1);
+    answered(site.now);
+    later(29 * MINUTE);
+    expect(await look()).toBe("BUSY");
   });
 
   it("two companies answering are enough: the others' last checks neither hold the run back nor make its start a try", async () => {
