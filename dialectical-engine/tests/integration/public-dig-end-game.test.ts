@@ -9,7 +9,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { CostEnvelopeGuard, PostgresModelSpendStore } from "@debateai/budget";
 import {
   NotebookSchema, PublicDebateSchema, StoryBodySchema, endGamePlainTexts, publicAddedPathRefOf, publicAdvicePieceOf, publicBranchesOf, type EndGame, type Notebook, type PublicDebate, type PublicMaterial
@@ -662,6 +662,7 @@ describe("whose finding goes where", () => {
 const adds = (text: string) => (items: readonly SentItem[], ref: string): readonly SentItem[] =>
   [...items.map((one) => ({ ...one, rests_on: [] })), { item: text, rests_on: [ref], disputed: false, other: null }];
 const rewritesOf = (by: World): readonly PromptPacket[] => by.sent.filter((packet) => contractOf(packet).startsWith("path-rewrite."));
+const STEP = "Bake 30 minutes at 230 °C";
 /** The items each writer of a rewrite in items was given, in order. */
 const itemsGiven = (by: World, contract: string = ITEMS_WRITE) => by.sent.filter((packet) => contractOf(packet) === contract).map((packet) => (pathOf(packet).items ?? []).map((one) => one.item));
 const readBy = (by: World): string => JSON.stringify(rewritesOf(by));
@@ -709,6 +710,53 @@ describe("a dig on a public page keeps every settled item (stage 2, Task 26c)", 
     expect(itemsGiven(next)).toEqual([[BUTTER]]);
     expect(JSON.stringify([next.sent, await page(debate)])).not.toContain("Jane Roe");
   }, 600_000);
+
+  it("a step the check refused goes back too, by its place; an item the dig itself made goes, and the log says so", async () => {
+    const debate = await published();
+    await visitorDig(debate, world({ title: "The step", items: adds(STEP) }), { marked: true });
+    /** A dig whose items the check refuses in one text, and its digger's version without that text. */
+    const without = async (title: string, items: NonNullable<Script["items"]>): Promise<World> => {
+      const script: Script = { title, items, refuse: "items/1/item" };
+      const by = world(script);
+      const { run, who } = await visitorDig(debate, by, { marked: true });
+      delete script.refuse;
+      expect((await asOwner(who, () => sendDigVersion({ pool: request, ownerRef: who.ownerRef, runId: run, hasRoom: async () => true }, { round: 2, texts: [] }))).kind).toBe("ACCEPTED");
+      await sweeps(by);
+      expect((await new PostgresPublicDebateRunnerRepository(runner).readContribution(run))!.outcome).toBe("ALLOWED");
+      return by;
+    };
+    const changed = await without("Another step", (items, ref) => items.map((one) => (one.item === STEP ? { ...one, item: "Bake 45 minutes at 200 °C, says Jane Roe", rests_on: [ref] } : { ...one, rests_on: [] })));
+    expect(changed.logged.join()).not.toContain("PUBLIC_DIG_ITEM_GONE");
+    const next = world({ title: "The next one" });
+    await visitorDig(debate, next, { marked: true });
+    expect(itemsGiven(next)).toEqual([[BUTTER, STEP]]);
+    const made = await without("One of its own", (items, ref) => [{ ...items[0]!, rests_on: [] }, { item: "Jane Roe: 3 spoons", rests_on: [ref], disputed: false, other: null }, { ...items[1]!, rests_on: [] }]);
+    expect(made.logged.join()).toContain("PUBLIC_DIG_ITEM_GONE");
+    const last = world({ title: "The last one" });
+    await visitorDig(debate, last, { marked: true });
+    expect(itemsGiven(last)).toEqual([[BUTTER, STEP]]);
+  }, 60_000);
+
+  it("while the page's lists cannot be read, a version without an item waits, and loses nothing", async () => {
+    const debate = await published();
+    const above = await visitorDig(debate, world({ title: "The dig above" }), { marked: true });
+    const under = { run: above.run, position: (await page(debate)).contributions!.find((one) => one.own_rewrite === true)!.dig_paths![0]!.position_ref };
+    await visitorDig(debate, world({ title: "From under a dig", items: adds("Rise: 14 h"), levelItems: butterTo("170 g") }), { marked: true, under });
+    const script: Script = { title: "A changed butter", items: butterTo("160 g, says Jane Roe"), refuse: "items/0/item" };
+    const by = world(script);
+    const { run, who } = await visitorDig(debate, by, { marked: true });
+    delete script.refuse;
+    expect((await asOwner(who, () => sendDigVersion({ pool: request, ownerRef: who.ownerRef, runId: run, hasRoom: async () => true }, { round: 2, texts: [] }))).kind).toBe("ACCEPTED");
+    const outcome = async () => (await new PostgresPublicDebateRunnerRepository(runner).readContribution(run))!.outcome;
+    const unread = vi.spyOn(PostgresPublicPageRepository.prototype, "readPageOwed").mockRejectedValue(new Error("not read"));
+    await sweepPublicTree({ ...by.composed.publicTree, staleMs: 0 }).finally(() => { unread.mockRestore(); });
+    expect(await outcome()).not.toBe("ALLOWED");
+    await sweeps(world({ title: "A later pass" }));
+    expect(await outcome()).toBe("ALLOWED");
+    const next = world({ title: "The next one" });
+    await visitorDig(debate, next, { marked: true });
+    expect(itemsGiven(next)).toEqual([["Butter: 170 g"]]);
+  }, 60_000);
 
   it("both ways: what a visitor's dig wrote after the author's first private dig never enters a private rewrite, and nothing of a private dig enters a public one or the page", async () => {
     const debate = await published();

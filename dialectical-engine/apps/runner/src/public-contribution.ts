@@ -20,7 +20,7 @@ import { PATH_REWRITE_POLICY } from "@debateai/register";
 import { notCheckedCodeOf, publicReportCallSiteKey, type StoryRoleMaker, type StoryWriteInput } from "@debateai/story";
 import type { ProviderTargetPrice } from "@debateai/budget";
 import { MAIN_ANSWER_PAGE_REVIEWED } from "./dig-retry.js";
-import { earlierItemOf } from "./end-game-checks.js";
+import { earlierItemsByPlace } from "./end-game-checks.js";
 import { engineContractHash } from "./engine-contracts.js";
 import { closeInvestigation, investigationReportSubjectOf, type InvestigationCloseSettings, type InvestigationReportContent } from "./investigation-close.js";
 import { settleLateSiteShare } from "./late-work-sources.js";
@@ -475,8 +475,20 @@ async function roundVersionOf(settings: PublicTreeRunnerSettings, digRunId: stri
       settled: typeof after.settled === "string" ? after.settled : undefined, still_open: (after.still_open ?? null) as PathRewriteContent["still_open"] | null,
       ...(after.settles === undefined ? {} : { settles: after.settles as NonNullable<PathRewriteContent["settles"]> }) });
   };
-  const itemsBefore = inItems ? (item: string) => earlierItemOf(parent?.settles?.items ?? [], item) : undefined;
+  // The page's lists may answer nothing without failing (own-page-rows.ts): a version that touches an item waits for them too.
+  if (inItems && parent?.settles === undefined && [...held.version.texts.map((one) => one.pointer), ...held.version.remove_texts].some((pointer) => pointer.startsWith("items/"))) {
+    throw new TypedDomainError("PUBLIC_TREE_SOURCE_UNREAD", "What the path settled before the dig");
+  }
+  const row = content as unknown as PathRewriteContent;
+  const itemsBefore = row.settles === undefined ? undefined
+    : earlierItemsByPlace(parent?.settles?.items ?? [], row.settles, new Set((row.public_points ?? []).flatMap((path) => path.points.map((point) => point.id))));
   const applied = applyDigVersion(content, held.version, held.edits, resultOf, itemsBefore) as unknown as PathRewriteContent;
+  for (const pointer of held.version.remove_texts) {
+    const place = /^items\/(\d{1,3})\/item$/u.exec(pointer)?.[1];
+    if (place === undefined) continue;
+    const back = itemsBefore?.(Number(place)) ?? null;
+    if (back === null || applied.settles?.items.some((one) => one.item === back.item) !== true) settings.log("PUBLIC_DIG_ITEM_GONE", { runId: digRunId, round, place: Number(place), madeByTheDig: back === null });
+  }
   const kept = new Set((digPublicTextsOf(applied)?.sources ?? []).map((source) => String(source.source.extract_id)));
   const dropped = new Set(judgedTexts.sources.map((source) => String(source.source.extract_id)).filter((id) => !kept.has(id)));
   const base = answered.judged_base_kind === null || answered.judged_base_id === null ? null

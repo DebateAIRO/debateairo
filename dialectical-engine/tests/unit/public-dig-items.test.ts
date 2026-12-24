@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { NotebookSchema, PUBLIC_DIG_TEXT_POINTER, PathSettlesSchema, settledTextOf, type Notebook, type PathSettles, type PublicMaterial } from "@debateai/contract";
 import { DIG_TEXT_POINTER, applyDigVersion, digCheckCallsOf, digPublicTextsOf, digTextMaxChars, isRemovablePointer, offerCheckCallsOf, type DigVersion } from "@debateai/judgement";
-import { earlierItemOf } from "../../apps/runner/src/end-game-checks.js";
+import { earlierItemsByPlace } from "../../apps/runner/src/end-game-checks.js";
 import { resultOfRewrite } from "../../apps/runner/src/path-change.js";
 import { childStatementOf } from "../../apps/runner/src/path-rewrite-material.js";
 import { publicItemsBeforeOf, settlesMemberOf } from "../../apps/runner/src/public-end-game.js";
@@ -93,7 +93,8 @@ const ROW = Object.freeze({ ...row(), what_changed: ["The dig weighed the butter
   public_points: [], result: "SETTLED", settles: AFTER });
 const version = (over: Partial<DigVersion> = {}): DigVersion => ({ texts: [], remove_texts: [], drop_sources: [], ...over });
 const versionThatRemoves = (...pointers: string[]) => version({ remove_texts: pointers });
-const earlier = (items: readonly Item[]) => (text: string) => earlierItemOf(items, text);
+/** The runner's finder for a row: the earlier item that stands at a place of its items. `d1` and `d2` are the dig's points. */
+const earlier = (items: readonly Item[], judged: Readonly<{ settles: PathSettles }> = ROW) => (at: number) => earlierItemsByPlace(items, judged.settles, new Set(["d1", "d2"]))(at);
 const settlesOf = (applied: Readonly<Record<string, unknown>>) => applied.settles as PathSettles;
 const runnersResultOf = (after: Readonly<Record<string, unknown>>): string => {
   const text = after.text as { line: string; summary: string; fate: "HELD_UP" };
@@ -134,8 +135,15 @@ describe("the digger's version of a row in items", () => {
     // The same item as before the dig, refused: it does not come back; nor does one that stands there already.
     expect(settlesOf(applyDigVersion(ROW, versionThatRemoves("items/1/item"), [], undefined, earlier(before180))).items.map((one) => one.item)).toEqual([NAMED, "Malt: 5 g"]);
     const twice = { ...ROW, settles: settles([item("Butter: 180 g"), item("Butter: 170 g")]) };
-    expect(settlesOf(applyDigVersion(twice, versionThatRemoves("items/1/item"), [], undefined, earlier(before180))).items).toEqual([item("Butter: 180 g")]);
+    expect(settlesOf(applyDigVersion(twice, versionThatRemoves("items/1/item"), [], undefined, earlier(before180, twice))).items).toEqual([item("Butter: 180 g")]);
     expect(ROW.settles.items).toHaveLength(3);
+  });
+
+  it.each([["Bake 30 minutes at 230 °C", "Bake 45 minutes at 200 °C"], ["Butter: 180 g", "Butter: none"], ["Flour: 500 g", "Plain flour: 500 g"],
+    ["Choose the small plan", "Choose the small plan for one year"], ["Butter: 180 g", "Butter: 170 g"]])("%s, which the dig made %s, goes back by its place", (was, now) => {
+    const judged = { ...ROW, settles: settles([item("Salt: 8 g"), item(now, { rests_on: ["d1"] })]) };
+    const held = [item(was, { rests_on: ["old"] }), item("Salt: 8 g")];
+    expect(settlesOf(applyDigVersion(judged, versionThatRemoves("items/1/item"), [], undefined, earlier(held, judged))).items).toEqual([item("Salt: 8 g"), held[0]]);
   });
 
   it("without an other side the item stays disputed; without its objection or its reason the whole refusal goes", () => {
@@ -159,12 +167,12 @@ describe("the digger's version of a row in items", () => {
   it("no item left: the path says nothing in items any more", () => {
     const one = { ...ROW, settles: settles([item("Malt: 5 g", { rests_on: ["d2"] })]) };
     expect(applyDigVersion(one, versionThatRemoves("items/0/item"), [])).not.toHaveProperty("settles");
-    expect(applyDigVersion(one, versionThatRemoves("items/0/item"), [], undefined, earlier(before180))).not.toHaveProperty("settles");
+    expect(applyDigVersion(one, versionThatRemoves("items/0/item"), [], undefined, earlier(before180, one))).not.toHaveProperty("settles");
   });
 
   it("the result word follows the items: a row whose only change was the item taken out moved nothing", () => {
     const only = { ...ROW, settles: settles([item("Butter: 170 g", { rests_on: ["d1"] }), item("Salt: 8 g")]) };
-    expect(applyDigVersion(only, versionThatRemoves("items/0/item"), [], runnersResultOf, earlier(before180)).result).toBe("UNMOVED");
+    expect(applyDigVersion(only, versionThatRemoves("items/0/item"), [], runnersResultOf, earlier(before180, only)).result).toBe("UNMOVED");
     expect(applyDigVersion(only, version({ texts: [{ pointer: "items/0/item", text: "Butter: 180 g" }] }), [], runnersResultOf, earlier(before180)).result).toBe("UNMOVED");
     // Not asked for the rule (the API's one use counts calls alone), and nothing of the items touched: the word stays.
     expect(applyDigVersion(only, versionThatRemoves("items/0/item"), []).result).toBe("SETTLED");
