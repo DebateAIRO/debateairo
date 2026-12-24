@@ -106,7 +106,7 @@ export const PublicBranchesSchema = z.object({
     // What the path settled for the thing the person asked for, one item to a line. Added by the API at each read from the piece beside the
     // page's first copy (0281), never stored in that copy; absent once staff corrected any text of the page, or a contribution rewrote the path.
     settled: z.string().min(1).max(PATH_RESULT_LIMITS.settledMaxChars).optional(),
-    // The end game, stage 2: the same item by item, under the same rules; `publicBranchesOf` never takes it from the owner's answer.
+    // The end game, stage 2: the same item by item, under the same rules, and on a path a contribution rewrote, that contribution's own items.
     settled_items: SettledItemsSchema.optional()
   }).strict()).min(1).max(B.pathsMax),
   also_raised: z.array(words(B.alsoRaisedMaxChars)).max(B.alsoRaisedMax),
@@ -116,9 +116,10 @@ export type PublicBranches = z.infer<typeof PublicBranchesSchema>;
 
 /**
  * The public snapshot's paths: never the "more" list, the point-of-view line, the carry-on box, the evidence or the root id. `settled`: what
- * each path settled, by its path id, for a page that has the end game; none given, none on any path.
+ * each path settled, by its path id, for a page that has the end game; none given, none on any path. `settledItems`: the same item by item.
  */
-export function publicBranchesOf(branches: AnswerBranches, settled: Readonly<Record<string, string>> = {}): PublicBranches {
+export function publicBranchesOf(branches: AnswerBranches, settled: Readonly<Record<string, string>> = {},
+  settledItems: Readonly<Record<string, NonNullable<PublicBranches["paths"][number]["settled_items"]>>> = {}): PublicBranches {
   return Object.freeze({
     source: branches.source,
     width: branches.width,
@@ -132,7 +133,8 @@ export function publicBranchesOf(branches: AnswerBranches, settled: Readonly<Rec
       state: branch.state,
       outcome: branch.outcome === null ? null : Object.freeze({ state: branch.outcome.state, text: branch.outcome.text,
         what_changed: [...branch.outcome.what_changed], trust: branch.outcome.trust }),
-      ...(settled[branch.path_id] === undefined ? {} : { settled: settled[branch.path_id] })
+      ...(settled[branch.path_id] === undefined ? {} : { settled: settled[branch.path_id] }),
+      ...(settledItems[branch.path_id] === undefined ? {} : { settled_items: settledItems[branch.path_id] })
     })),
     also_raised: [...branches.also_raised],
     main_trust: branches.main_trust

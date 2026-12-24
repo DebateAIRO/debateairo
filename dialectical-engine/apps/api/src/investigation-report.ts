@@ -16,6 +16,7 @@ import {
 } from "@debateai/contract";
 import type { LateWorkOwnItem, OwnReportRefusal, ReportNotCheckedRead } from "@debateai/db";
 import { reasonOfRecord } from "./refusal-reasons.js";
+import { publicEndGameOf } from "./public-tree.js";
 import {
   decryptLeasedContentForRun,
   INVESTIGATION_REPORT_CARRIER,
@@ -161,7 +162,7 @@ async function endGameMembersOfReports(ports: InvestigationReportPorts, rootRunI
     && await ports.readAdviceLine(rootRunId).catch(failedAs(() => endGames.size > 0)) === true;
   return (reportId) => {
     const endGame = endGames.get(reportId.toLowerCase());
-    return endGame !== undefined ? { end_game: endGame } : saysLine ? { advice_line: true } : {};
+    return endGame !== undefined ? { end_game: publicEndGameOf(endGame) } : saysLine ? { advice_line: true } : {};
   };
 }
 

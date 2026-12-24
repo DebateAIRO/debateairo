@@ -384,6 +384,13 @@ describe(`the release that must stay a way back (${WAY_BACK_RELEASE}) reads ever
     expect(issuesOf(wayBackContribution({ ...climb, ...pageCountsCopyOf(COUNTS) }, false))).toEqual([]);
   });
 
+  it("a dig's own rewrite whose path was settled item by item (stage 2, Task 31b): the items stand beside the members that release picks, and each of those parses", () => {
+    const settles = { items: [{ item: "Butter: 180 g", rests_on: ["n1"], disputed: true, other: "200 g" }], not_taken: [], nothing_settled: null };
+    const copy = pathCopyOf({ ...(sealedRewrite as Record<string, unknown>), settles }, { ownRewrite: true, writtenAt: "2026-12-02T19:00:00.000Z", onRef: null, positionRef: "added:w" })!;
+    expect(copy.settled_items).toEqual([{ text: "Butter: 180 g", open: true, other: "200 g" }]);
+    expect(issuesOf(wayBackContribution({ ...copy, ...pageCountsCopyOf(COUNTS) }, true))).toEqual([]);
+  });
+
   it("a main-answer version's copy, with what moved: its segments parse", () => {
     const sealed = { v: 1, segments: ["Keep the ferry in winter, with fewer boats.", "This winter's counts would settle it."], position_ref: "added:w", trigger: "PATH_ADDED",
       moved: "Fewer boats in winter, not none.", dig_result: { place: "w", result: "NARROWED", basis: "SOURCES", settled: "Winter ridership halves." } };

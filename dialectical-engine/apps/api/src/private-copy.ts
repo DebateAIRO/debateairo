@@ -15,8 +15,8 @@ import {
   PostgresClosedCopyErasureRepository, PostgresCopyNoticeRepository, PostgresHeldCopyRunnerRepository, type HeldCopyDigForRunner, type HeldCopyPick, type HeldCopyReviewFacts,
   type OwnHeldCopy, type OwnHeldPage
 } from "../../../packages/db/src/held-copy.js";
-import type { DigPickAuthor } from "./dig-admission.js";
-import { cardTextOf, pathCopyOf, publicAnswerCopyOf, sealedDigMaterial, type AddedPageUpdate, type PublicCard, type PublicPageForDig } from "./public-tree.js";
+import { openTextsOf, type DigPickAuthor } from "./dig-admission.js";
+import { cardTextOf, pathCopyOf, publicAnswerCopyOf, sealedDigMaterial, versionPieceFrom, type AddedPageUpdate, type PublicCard, type PublicPageForDig } from "./public-tree.js";
 import type { PublicPageAsOf, PublicPageView } from "./publications.js";
 
 /**
@@ -386,7 +386,7 @@ async function versionPieceOf(pool: Pool, runId: string, version: string): Promi
     const parts = new PostgresPathResultsRepository(pool);
     const endGame = await parts.readEndGame(runId, version);
     const notebook = endGame === null ? null : await parts.readNotebook(runId, version);
-    return endGame === null || notebook === null ? null : { v: 1, end_game: endGame, settled: {}, notebook: { ...notebook, written: null } };
+    return endGame === null || notebook === null ? null : versionPieceFrom(endGame, notebook);
   } catch (error) {
     console.error(JSON.stringify({ event: "api.private_copy.end_game_unread", diagnostic: error instanceof Error ? error.name : "UNKNOWN" }));
     return null;
@@ -702,6 +702,17 @@ export async function privateCopyDebateFrom(ports: PrivateCopyPorts, copy: OwnHe
   // The copy's own path rows, by the reference the debate names them with: the page says they are the person's private digs.
   const ownRefs = Object.freeze(rows.filter((row) => row.update.kind === "PATH").map((row) => row.update.update_id));
   return debate === null ? Object.freeze({ kind: "UNREAD" as const }) : Object.freeze({ kind: "DEBATE" as const, copy: facts, debate, ownRefs });
+}
+
+/**
+ * An open point of the page's answer, by its words, dug with "Keep this dig private": the person's live copy must show it too, for its answer can
+ * be another version than the page's. Null: it does, or there is no live copy (the dig then makes one from the page as it is now), or the copy
+ * is closed or under review, which its reservation says. The refusal to send otherwise, before anything is reserved or charged.
+ */
+export async function privateCopyPointRefusal(ports: PrivateCopyPorts, ownerRef: string, publicationRef: string, text: string): Promise<PrivateCopyRefusal | null> {
+  const read = await privateCopyDebateOf(ports, ownerRef, publicationRef).catch(() => Object.freeze({ kind: "UNREAD" as const }));
+  if (read.kind === "DEBATE") return openTextsOf(read.debate.end_game).has(text) ? null : "KEEP_PRIVATE_PLACE_NEWER";
+  return read.kind === "UNREAD" ? "PRIVATE_COPY_UNAVAILABLE" : null;
 }
 
 /**

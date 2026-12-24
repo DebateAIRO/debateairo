@@ -29,7 +29,7 @@ import { StoryRepository, endGameText, type StoryWriteInput } from "@debateai/st
 import { sweepPublicReviewPurge } from "../../apps/api/src/public-flag.js";
 import { readPageCounts } from "../../apps/api/src/public-page-counts.js";
 import { joinPrivateCopyAtStart, privateCopyDebateOf, privateCopyPortsOf } from "../../apps/api/src/private-copy.js";
-import { joinPublicDigAtStart, sweepPublicPage, type PublicDigAdmission } from "../../apps/api/src/public-tree.js";
+import { admitPublicDig, joinPublicDigAtStart, sweepPublicPage, type PublicDigAdmission } from "../../apps/api/src/public-tree.js";
 import type { PublicationContentCheck } from "../../apps/api/src/publication-check/check.js";
 import { PostgresPublicationApplication } from "../../apps/api/src/publications.js";
 import { canonicalPublicReviewBinding, groundFieldsOf } from "../../apps/api/src/staff/public-review.js";
@@ -283,7 +283,8 @@ async function sweeps(by: World): Promise<void> {
   await pageSweep();
 }
 
-type Place = Readonly<{ card?: string; free?: boolean; copyOfTheReleaseBefore?: boolean; pageUnread?: boolean; under?: Readonly<{ run: string; position: string }> }>;
+type Place = Readonly<{ /** The words of an open point of the author's own answer, dug from their own page of it (stage 2): admitted by the real admission. */
+  openPoint?: string; card?: string; free?: boolean; copyOfTheReleaseBefore?: boolean; pageUnread?: boolean; under?: Readonly<{ run: string; position: string }> }>;
 /** A visitor's dig on the page, as the asks route starts one, then settled with everything after it: on the debate's path, on a card, or under another dig. */
 async function visitorDig(debate: Debate, by: World, place: Place = {}, digger?: StoryEncryptedOwner): Promise<Readonly<{ run: string; who: StoryEncryptedOwner; material: PublicMaterial }>> {
   const dig = await visitorStarts(debate, place, digger);
@@ -298,7 +299,13 @@ async function visitorStarts(debate: Debate, place: Place = {}, digger?: StoryEn
   const parent = place.under?.run ?? (await new PostgresPublicTreeRepository(api).readDigParent(debate.ref, null))!.parent_run_id;
   const position = place.under?.position ?? debate.position;
   const on = place.card === undefined ? { positionRef: position, places: [`path:${position}`] } : { positionRef: publicAddedPathRefOf(place.card)!, places: [place.card], card: { place: place.card, text: CARD_TEXT } };
-  const admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> = { kind: "ADMIT", parentRunId: parent, publicationRef: debate.ref, mode: "quick", picks: [], ...on };
+  let admission: PublicDigAdmission = { kind: "ADMIT", parentRunId: parent, publicationRef: debate.ref, mode: "quick", picks: [], ...on };
+  if (place.openPoint !== undefined) {
+    const text = place.openPoint;
+    admission = await admitPublicDig({ parent: { public_ref: debate.ref, places: ["eg:first:7"], mode: "quick" }, free: place.free === true }, { readPublicDebate: (ref) => application().readPublicDebate(ref),
+      tree: new PostgresPublicTreeRepository(api), readOwnOpenPoint: async () => ({ version: "first", ref: "N2", pathId: position as "b1", text }) });
+  }
+  if (admission.kind !== "ADMIT") throw new Error(`not admitted: ${JSON.stringify(admission)}`);
   const marks = new PostgresPublicReviewRepository(api);
   // The page as the admission read it, for a page that cannot be read as the dig joins.
   const admitted = place.pageUnread === true ? { pageAtAdmission: { page: await page(debate), mark: (await marks.readPageMark(debate.ref))! },
@@ -313,12 +320,14 @@ async function visitorStarts(debate: Debate, place: Place = {}, digger?: StoryEn
   expect(said).toEqual(place.pageUnread === true ? ["PUBLIC_DIG_PAGE_AS_ADMITTED"] : []);
   return { run, who, material: (await openPublicMaterial(runner, run))! };
 }
-/** A private dig of the owner's on their debate's path. */
-async function ownDig(debate: Omit<Debate, "ref">, by: World): Promise<string> {
+/** A private dig of the owner's on their debate's path, with a view of their own; or, `from` an open point of their answer, with nothing typed. */
+async function ownDig(debate: Omit<Debate, "ref">, by: World, from?: string): Promise<string> {
   const run = await createEncryptedStoryRun(database.pool, debate.author, "Does malt keep it soft?", undefined, { digRun: true, planTier: "premium" });
-  expect((await new PostgresInvestigationRepository(api).join({ ownerRef: debate.author.ownerRef, parentRunId: debate.root, childRunId: run, places: [`path:${debate.position}`], mode: "quick" })).outcome).toBe("JOINED");
+  // From an open point the link keeps the point's place and its path beside it, as `joinAtStart` sends them.
+  const places = from === undefined ? [`path:${debate.position}`] : [from, `path:${debate.position}`];
+  expect((await new PostgresInvestigationRepository(api).join({ ownerRef: debate.author.ownerRef, parentRunId: debate.root, childRunId: run, places, mode: "quick" })).outcome).toBe("JOINED");
   expect(await new PostgresDigPicksRepository(api).record({ ownerRef: debate.author.ownerRef, runId: run, parentRunId: debate.root, positionRef: debate.position,
-    picks: [{ kind: "OWN_VIEW", suggestionId: null, place: `path:${debate.position}`, author: "PERSON_OWN_VIEW", text: "Malt keeps it soft." }] })).toBe("RECORDED");
+    picks: from === undefined ? [{ kind: "OWN_VIEW", suggestionId: null, place: `path:${debate.position}`, author: "PERSON_OWN_VIEW", text: "Malt keeps it soft." }] : [] })).toBe("RECORDED");
   await settled(run, by);
   return run;
 }
@@ -637,6 +646,59 @@ describe("whose finding goes where", () => {
     expect(after.entries).toEqual(expect.arrayContaining(book.entries.filter((held) => held.path_id !== debate.position)));
     expect((await page(debate)).end_game).toMatchObject({ title: "The next loaf" });
   }, 300_000);
+});
+
+/* ----------------------------------------------------------------- the author's own dig from an open point of a published debate (stage 2, Task 31b) */
+
+describe("a private dig from an open point of one's own published debate runs to its end, and stays the owner's", () => {
+  const [HONEY, RUM] = ["Honey: 5 g", "Rum: 9 g"] as const;
+
+  it("the database and the runner take it; its finding is in the owner's version and notebook, and on no page, no report, no visitor's material", async () => {
+    const debate = await published();
+    await reportOn(debate);
+    const before = await page(debate);
+    const mine = await ownDig(debate, world({ title: "With honey", line: HONEY }), "eg:first:0");
+    const version = await versionBy(debate, mine);
+    expect([version.outcome, version.failure_code]).toEqual(["READY", null]);
+    expect(await results().readEndGame(debate.root, version.update_id)).toMatchObject({ title: "With honey" });
+    expect(textsOn((await results().readNotebook(debate.root, version.update_id))!, debate.position)).toContain(HONEY);
+    // It hangs in the owner's own investigation and is no contribution: the page's sweeps find nothing to copy, and its report says what it said.
+    await sweeps(world({ title: "Unused" }));
+    expect(await page(debate)).toEqual(before);
+    const by = world({ title: "The visitor's loaf" });
+    const visitor = await visitorDig(debate, by, { card: "w" });
+    expect(JSON.stringify([visitor.material, by.sent, await page(debate)])).not.toContain("Honey");
+  }, 300_000);
+
+  it("a point the page shows too, dug publicly by its author on Free with nothing typed: it joins the page on the point's path and is checked once, never taken as nothing new", async () => {
+    const debate = await published();
+    const by = world({ title: "The author's loaf" });
+    const { run, material } = await visitorDig(debate, by, { openPoint: "Nobody checked the salt.", free: true }, debate.author);
+    expect((await page(debate)).contributions).toEqual([expect.objectContaining({ position_ref: debate.position, own_rewrite: true })]);
+    expect((await new PostgresPublicDebateRunnerRepository(runner).readContribution(run))!.outcome).toBe("ALLOWED");
+    expect(by.sent.map(contractOf).filter((contract) => contract === "public.dig-check.v1")).toHaveLength(1);
+    // Its runner reads the page alone, never the author's notebook.
+    expect(JSON.stringify([material, by.sent])).not.toContain(PRIVATE_POINT);
+    expect(await rowsOf("SELECT 1 FROM identity.investigation_member WHERE run_id=$1", [run])).toEqual([]);
+  }, 300_000);
+
+  let next = "";
+  it("the owner's next private dig goes on from what their own dig found", async () => {
+    const debate = await published();
+    await ownDig(debate, world({ title: "With honey", line: HONEY }), "eg:first:0");
+    await visitorDig(debate, world({ title: "With rum", line: RUM }), { card: "w" });
+    expect(JSON.stringify(await page(debate))).toContain(RUM);
+    expect(JSON.stringify(await page(debate))).not.toContain("Honey");
+    const again = await ownDig(debate, world({ title: "Once more", line: `${HONEY}, stirred in last` }), "eg:first:1");
+    next = JSON.stringify(await results().readNotebook(debate.root, (await versionBy(debate, again)).update_id));
+    expect(next).toContain(HONEY);
+  }, 300_000);
+
+  // Red on purpose until the repairs of stage 1 are joined (Ruling 190: a private dig starts from the newest version no public dig wrote): today
+  // the owner's next dig still reads the visitor's finding. At the join this line turns: take `.fails` off.
+  it.fails("and nothing a public dig found is joined to it", () => {
+    expect(next).not.toContain(RUM);
+  });
 });
 
 /* ----------------------------------------------------------------- after staff changed the page */

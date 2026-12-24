@@ -8,12 +8,12 @@ import { describe, expect, it, vi } from "vitest";
 import { buildApi, type AskApplication } from "@debateai/api";
 import {
   AnswerSchema, DIG_OPEN_POINT_GONE, DIG_PICKS_ONE_PATH, DigOpenPointGoneSchema, endGamePlaceOf, type Answer, type AskParent, type AskRequest,
-  type EndGame, type EndGamePlace
+  type EndGame, type EndGamePlace, type PublicDebate
 } from "@debateai/contract";
 import { DIG_BRIEF_POINT_KINDS, framedDigBrief, type DigBriefMaterial } from "@debateai/judgement";
 import { readPromptFrame } from "@debateai/providers";
 import { END_GAME_ATTACKERS_START, debateShapePolicyStartValues, debateShapeStartStepStartValues, type DebateShapePolicy } from "@debateai/register";
-import { admitDig, joinAtStart, openPointAt, openPointOnPath, type DigJoinPort } from "../../apps/api/src/dig-admission.js";
+import { admitDig, digSidesOf, joinAtStart, openPointAt, openPointOnPath, openPointPathDug, openPointSideOf, type DigJoinPort } from "../../apps/api/src/dig-admission.js";
 import { briefSourceOfAnswer, digBriefMaterialOf } from "../../apps/api/src/dig-brief-material.js";
 import { withMainAnswerCompanies } from "../../apps/api/src/one-company-tree.js";
 import { readmittedAskContract, type ReadmissionPlan } from "../../apps/api/src/readmission.js";
@@ -105,6 +105,44 @@ describe("the one resolver of an open point, and the dig's admission", () => {
     expect(openPointOnPath(openNow("b1", "Whether the butter goes in."), "b1")).toBeNull();
     expect(openPointOnPath(openNow("b2", OPEN[4]!.text), "b1")).toBeNull();
     expect(openPointOnPath({ open_now: openNow("b1", OPEN[4]!.text).open_now }, "b1")).toBeNull();
+  });
+});
+
+describe("the side of a point on the person's own published debate", () => {
+  const [SHOWN, CONFLICT] = [OPEN[0]!.text, OPEN[1]!.text];
+  const shown = publicEndGame({ open: OPEN.slice(0, 3).map(({ dig: _dig, ...item }) => item) });
+  const corrected = { harm: false, corrected: { answer: [SHOWN], details: [CONFLICT] } };
+  const sides = (...given: Parameters<typeof digSidesOf>) => digSidesOf(...given).open.map((item) => (item.dig === undefined ? null : item.dig.only_you === true ? "ONLY_YOU" : "PUBLIC"));
+
+  it("the page's own list decides it, by the words; a point the debate settled there counts for nothing, and a page without such a list shows none", () => {
+    expect(sides(GAME, shown, false)).toEqual(["PUBLIC", "PUBLIC", null, "ONLY_YOU", "ONLY_YOU", "ONLY_YOU"]);
+    const settledThere = publicEndGame({ open: [{ text: SHOWN, mark: "SETTLED_LEFT_OUT", would_change: null }] });
+    for (const page of [corrected, null, settledThere]) expect(sides(GAME, page, false)).toEqual(["ONLY_YOU", "ONLY_YOU", null, "ONLY_YOU", "ONLY_YOU", "ONLY_YOU"]);
+    expect(sides(GAME, shown, true)).toEqual(["ONLY_YOU", "ONLY_YOU", null, "ONLY_YOU", "ONLY_YOU", "ONLY_YOU"]);
+    expect(sides(GAME, shown, "UNREAD")).toEqual([null, null, null, null, null, null]);
+    // Only the points change, and a point keeps its entry and its path.
+    expect({ ...digSidesOf(GAME, shown, true), open: OPEN }).toEqual(GAME);
+    expect(digSidesOf(GAME, shown, true).open[3]!.dig).toEqual({ ref: "N7", path_id: "b2", only_you: true });
+  });
+
+  it("one place at the ask and at the brief: the same side, or gone", () => {
+    const page = { end_game: shown } as PublicDebate;
+    const side = (index: number, over: Partial<{ own: EndGame | null; version: string; page: PublicDebate | "UNREAD"; holds: boolean | "UNREAD" }> = {}) =>
+      openPointSideOf(over.own === undefined ? GAME : over.own, over.version ?? "first", over.page ?? page, { version: "first", index }, over.holds ?? false);
+    expect([0, 1, 2, 3, 4, 99].map((index) => side(index))).toEqual(["PUBLIC", "PUBLIC", "GONE", "ONLY_YOU", "ONLY_YOU", "GONE"]);
+    expect([side(0, { holds: true }), side(0, { holds: true, page: "UNREAD" }), side(3, { holds: true })]).toEqual(["ONLY_YOU", "ONLY_YOU", "ONLY_YOU"]);
+    expect([side(0, { holds: "UNREAD" }), side(0, { page: "UNREAD" }), side(0, { own: null }), side(0, { version: UPDATE })]).toEqual(["GONE", "GONE", "GONE", "GONE"]);
+    expect([side(0, { page: { end_game: corrected } as PublicDebate }), side(0, { page: {} as PublicDebate })]).toEqual(["ONLY_YOU", "ONLY_YOU"]);
+  });
+});
+
+describe("a dig from the narrower point an earlier dig left open is that point's only when nothing was typed (31a's review, M2)", () => {
+  it("a view of the person's own at that place is a question of its own: no point of the answer stands behind it", () => {
+    const dug = (picks: NonNullable<AskParent["picks"]>) => openPointPathDug(asking("open:b1", picks.length === 0 ? {} : { picks }));
+    expect(dug([])).toBe("b1");
+    expect(dug([{ kind: "HELPS_MAIN_QUESTION", suggestion_id: "open:b1", place: "open:b1", text: "Whether the butter goes in cold." }])).toBe("b1");
+    expect(dug([{ ...PICK, place: "open:b1" }])).toBeNull();
+    expect(dug([{ kind: "HELPS_MAIN_QUESTION", suggestion_id: "open:b1", place: "open:b1", text: "Whether the butter goes in cold." }, { ...PICK, place: "open:b1" }])).toBeNull();
   });
 });
 

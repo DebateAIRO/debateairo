@@ -321,6 +321,15 @@ describe("nothing a visitor's dig found is lost (carried points 3, 5 and 22)", (
   });
 });
 
+describe("what a later dig finds an open point by (stage 2, Task 31b)", () => {
+  it("the version shown is handed on with each point's entry and path, as its piece keeps them; the page itself shows neither", () => {
+    const game = publicEndGame({ open: GAME.open.map((item, at) => (item.mark === "SETTLED_LEFT_OUT" ? item : { ...item, dig: { ref: `N${String(at + 1)}`, path_id: null } })) });
+    const page = pageForDig({ pieces: { ...PIECES, first: pieceOf(game) } });
+    expect((page.endGameBase!.end_game as EndGame).open.map((item) => item.dig?.ref)).toEqual(["N1", "N2", "N3", undefined]);
+    expect((page.debate.end_game as EndGame).open.every((item) => !("dig" in item))).toBe(true);
+  });
+});
+
 describe("a debate without an end game reads the very tree it did", () => {
   it("the same members, the debate named by its reference, no path marked as added", () => {
     const material = materialOf({ pieces: {}, hadEndGame: false, updates: [pathRow(CARD)], card: CARD_TEXT });

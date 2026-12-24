@@ -1,3 +1,4 @@
+import { openTextsOf } from "./dig-admission.js";
 import { publicMaterialOf } from "./public-tree.js";
 import { openPointPathOf, parseEndGamePlace, trustOfPoint, type Answer, type EndGame, type OpenNow, type PublicDebate, type StoryBody, type TrustRulePoint } from "@debateai/contract";
 import type { DigBriefBesideItem, DigBriefBesidePath, DigBriefMaterial } from "@debateai/judgement";
@@ -228,9 +229,11 @@ export async function ownBriefSourceOf(reads: Readonly<{ readRunOneCompanyShown?
 
 /**
  * A public page, as anyone may read it: its paths at their newest text (contributions included), and what each dig changed in them.
- * Under a contribution (`digRef`), the dig's own paths and its own line stand for the main answer there.
+ * Under a contribution (`digRef`), the dig's own paths and its own line stand for the main answer there. `own`: the owner's own answer in force,
+ * for a dig on an open point from their own page of it: its place counts the owner's list, which can be longer, so the points keep that list's
+ * numbers, and only those whose very words the page shows as open are there. Absent (a visitor): no place of the owner's list names a point.
  */
-export function briefSourceOfPublic(debate: PublicDebate, digRef: string | null, now: Date): DigBriefSource | null {
+export function briefSourceOfPublic(debate: PublicDebate, digRef: string | null, now: Date, own: Readonly<{ endGame: EndGame; version: string }> | null = null): DigBriefSource | null {
   const material = publicMaterialOf(debate, { now });
   const nodes = (debate.answer.nodes ?? []) as readonly NodeLike[];
   const changedOf = (ref: string): readonly string[] => material.digs.filter((dig) => dig.position_ref === ref).at(-1)?.what_changed ?? [];
@@ -249,6 +252,7 @@ export function briefSourceOfPublic(debate: PublicDebate, digRef: string | null,
   const paths = material.paths.map((path) => ({ id: path.ref, line: oneLine(path.line), changed: changedOf(path.ref),
     ownView: PERSON_AUTHORS.has(authors.get(path.ref) ?? ""), points: pointsOf(nodes, nodeRefs.get(path.ref) ?? [], oneCompany) }));
   const main = material.main_answer?.segments.join(" ") ?? null;
+  const shown = openTextsOf(debate.end_game);
   const story = material.answer === null ? null : `${material.answer.headline} ${material.answer.summary}`;
   return Object.freeze({
     question: oneLine(debate.question),
@@ -258,7 +262,8 @@ export function briefSourceOfPublic(debate: PublicDebate, digRef: string | null,
     paths,
     leftOut: [],
     loosePoints: looseOf(nodes, paths, oneCompany),
-    openPoints: openPointsOf(debate.open_now)
+    openPoints: openPointsOf(debate.open_now),
+    ...(own === null ? {} : { endGameOpen: { version: own.version, points: endGameOpenOf(own.endGame, own.version).points.filter((point) => shown.has(point.text)) } })
   });
 }
 

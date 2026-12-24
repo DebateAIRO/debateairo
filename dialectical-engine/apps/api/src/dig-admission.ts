@@ -1,6 +1,6 @@
 import {
   ACCOUNT_MEMORY_LIMITS, DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, ReadingLevelSchema, openPointPathOf, parseEndGamePlace, type Answer, type AnswerLength, type AskParent,
-  type DepthParams, type DigPick, type EndGame, type EndGamePlace, type PathId, type ReadingLevel
+  type CorrectedEndGame, type DepthParams, type DigPick, type EndGame, type EndGamePlace, type PathId, type PublicDebate, type ReadingLevel
 } from "@debateai/contract";
 import { openQuestionTextsOf, type OpenQuestionHolder } from "./open-question-picks.js";
 
@@ -43,6 +43,9 @@ export type OpenPoint = Readonly<{ version: string; ref: string | null; pathId: 
 
 /** How the place of an open point of the answer begins (the contract's `endGamePlaceOf`): no other place does. */
 const END_GAME_PLACE = "eg:";
+/** Whether anything the dig names, a place of its own or a pick's, is an open point of an answer. */
+export const namesOpenPoint = (asked: Pick<AskParent, "places" | "picks">): boolean =>
+  [...asked.places, ...(asked.picks ?? []).map((pick) => pick.place)].some((place) => place.startsWith(END_GAME_PLACE));
 
 /** The one resolver: the open point at `place` in `endGame`, the answer of `version`. Null: another version, no such item, or one no dig starts from. */
 export function openPointAt(endGame: EndGame, version: string, place: EndGamePlace): OpenPoint | null {
@@ -62,8 +65,49 @@ export function openPointOnPath(answer: Pick<Answer, "end_game" | "end_game_vers
   return openPointAt(answer.end_game, answer.end_game_version, { version: answer.end_game_version, index });
 }
 
-/** The path a dig is about when all it names, its places and its picks', is the narrower point left open there ("open:<path>"); else null. */
+/** The words of every point an end game shows as open: none from one staff corrected, nor a point the debate settled and the answer leaves out. */
+export const openTextsOf = (endGame: EndGame | CorrectedEndGame | null | undefined): ReadonlySet<string> =>
+  new Set(endGame === null || endGame === undefined || "corrected" in endGame ? [] : endGame.open.flatMap((item) => (item.mark === "SETTLED_LEFT_OUT" ? [] : [item.text])));
+
+/**
+ * The end game, stage 2 (Rulings 139, 140, 197): the owner's own page of their PUBLISHED debate, each open point on its side. A point the public
+ * page's own answer shows too, found by its words, keeps `dig` as it is: its dig is public. Any other, and every point once staff corrected
+ * that page or it shows no end game, gains `only_you`: its dig is seen by the person alone. A page that holds a private dig of its author
+ * (`holdsPrivateDig`) has no public side at all. "UNREAD", where that or the public page could not be told: no point keeps `dig` for that
+ * moment, so nothing is ever offered on a side that was guessed.
+ */
+export function digSidesOf(own: EndGame, publicEndGame: EndGame | CorrectedEndGame | null, holdsPrivateDig: boolean | "UNREAD"): EndGame {
+  const shown = openTextsOf(publicEndGame);
+  return { ...own, open: own.open.map((item) => {
+    if (item.dig === undefined) return item;
+    if (holdsPrivateDig === "UNREAD") {
+      const { dig: _dig, ...rest } = item;
+      return rest;
+    }
+    return holdsPrivateDig || !shown.has(item.text) ? { ...item, dig: { ...item.dig, only_you: true as const } } : item;
+  }) };
+}
+
+/** Which side a dig on an open point of the person's own published debate takes. NOT_ASKED: no such place, or the debate is not public. */
+export type OpenPointSide = "PUBLIC" | "ONLY_YOU" | "GONE" | "NOT_ASKED";
+/**
+ * That side for one place, as `digSidesOf` tells it, worked out at the ask and at the brief from the store and the page as anyone reads it. GONE:
+ * the answer in force has no such point, or its side cannot be told now.
+ */
+export function openPointSideOf(own: EndGame | null, version: string, publicPage: PublicDebate | "UNREAD", place: EndGamePlace, holdsPrivateDig: boolean | "UNREAD"): OpenPointSide {
+  const point = own === null ? null : openPointAt(own, version, place);
+  if (point === null || holdsPrivateDig === "UNREAD") return "GONE";
+  if (holdsPrivateDig) return "ONLY_YOU";
+  if (publicPage === "UNREAD") return "GONE";
+  return openTextsOf(publicPage.end_game).has(point.text) ? "PUBLIC" : "ONLY_YOU";
+}
+
+/**
+ * The path a dig is about when all it names, its places and its picks', is the narrower point left open there ("open:<path>"); else null. A view
+ * of the person's own at that place is a question of its own, never that point.
+ */
 export function openPointPathDug(parent: AskParent): string | null {
+  if (parent.picks?.some((pick) => pick.kind === "OWN_VIEW") === true) return null;
   const [place, ...others] = new Set([...parent.places, ...(parent.picks ?? []).map((pick) => pick.place)]);
   return place === undefined || others.length > 0 ? null : openPointPathOf(place);
 }
@@ -204,7 +248,7 @@ export async function admitDig(input: Readonly<{ ownerRef: string; parent: AskPa
   if (level === null) return Object.freeze({ kind: "NOT_FOUND" as const });
   if (level >= DIG_LEVEL_MAX) return Object.freeze({ kind: "TOO_DEEP" as const });
   const picks = input.parent.picks ?? [];
-  if ([...input.parent.places, ...picks.map((pick) => pick.place)].some((named) => named.startsWith(END_GAME_PLACE))) {
+  if (namesOpenPoint(input.parent)) {
     if (picks.length > 0 || input.parent.places.length !== 1) return Object.freeze({ kind: "MALFORMED" as const, reason: "PICKS_NOT_ON_ONE_PATH" as const });
     const place = parseEndGamePlace(input.parent.places[0]!);
     const openPoint = place === null ? null : await ports.readOpenPoint?.(input.ownerRef, input.parent.parent_run_id, place) ?? null;

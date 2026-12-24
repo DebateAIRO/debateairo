@@ -2,18 +2,20 @@ import { z } from "zod";
 import { EndGameSchema, type CorrectedEndGame, type EndGame } from "./end-game.js";
 import type { PublicDebate } from "./index.js";
 import { NotebookSchema, type Notebook, type NotebookEntry } from "./notebook.js";
-import { PATH_RESULT_LIMITS } from "./path-outcome.js";
+import { PATH_RESULT_LIMITS, SettledItemsSchema } from "./path-outcome.js";
 import { PathIdSchema, type PathId } from "./start-paths.js";
 
 /**
  * What is stored beside a public page's copies (migration 0281), sealed under the page's own key: the end game of one version of its answer,
  * with the public notebook that version can be dug from. `settled`: what each path settled, by its path id, on the first version's piece; an
- * update's holds none (the page takes them from the first, and leaves out every path a contribution on it rewrote).
+ * update's holds none (the page takes them from the first, and leaves out every path a contribution on it rewrote). `settled_items`: the same
+ * item by item (stage 2), absent where no path has any: a piece without them is written, and reads, as before they were.
  */
 export const PublicEndGamePieceSchema = z.object({
   v: z.literal(1),
   end_game: EndGameSchema,
   settled: z.record(PathIdSchema, z.string().min(1).max(PATH_RESULT_LIMITS.settledMaxChars)),
+  settled_items: z.record(PathIdSchema, SettledItemsSchema).optional(),
   notebook: NotebookSchema
 }).strict();
 export type PublicEndGamePiece = z.infer<typeof PublicEndGamePieceSchema>;

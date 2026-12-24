@@ -27,6 +27,7 @@ import { PATH_OUTCOME_RESULT_SEALED_CONTRACTS } from "@debateai/story";
 import { signBriefCandidatePaths } from "../../apps/api/src/start-paths-at-ask.js";
 import { briefLineHash, digBriefLineHashes, newStartStepKey, type StartStepKey } from "../../apps/api/src/start-step/signing.js";
 import { digBriefLinesOf } from "../../apps/api/src/question-check/typed-texts.js";
+import { publicEndGame } from "../support/public-end-game-fixture.js";
 import { buildFairShapedAnswer } from "../support/v2uiFixtures.js";
 import { READS_REF, publicReadsDebate } from "../support/publicPageReadsFixture.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
@@ -292,6 +293,20 @@ describe("the material: the dug point and only what stands beside it", () => {
     expect(material.point.kind).toBe("WOULD_CHANGE");
     expect(material.language).toBe("Romanian");
     expect(material.beside.under === "MAIN_QUESTION" && material.beside.paths.length).toBeGreaterThan(0);
+  });
+  it("an open point of the owner's own answer, briefed from the public page: named by the owner's number, there only where the page shows its words; for a visitor no such place names a point", () => {
+    const open = [["Only my own dig found it.", null], ["Nobody checked the salt.", null], ["Settled for me alone.", null]] as const;
+    const endGame = publicEndGame({ open: open.map(([text], at) => ({ text, mark: "NOT_CHECKED", would_change: null, dig: { ref: `N${String(at + 1)}`, path_id: null } })) });
+    const debate = { ...publicReadsDebate(), end_game: publicEndGame() };
+    const at = new Date("2026-12-02T10:00:00.000Z");
+    const own = briefSourceOfPublic(debate, null, at, { endGame, version: "first" })!;
+    expect(digBriefMaterialOf(own, "eg:first:1", "English")!.point).toEqual({ kind: "OPEN_POINT", text: "Nobody checked the salt.", under: null });
+    expect(digBriefMaterialOf(own, "eg:first:1", "English")!.beside).toMatchObject({ other_points: [] });
+    for (const place of ["eg:first:0", "eg:first:2", "eg:first:9"]) expect(digBriefMaterialOf(own, place, "English"), place).toBeNull();
+    expect(JSON.stringify(own)).not.toContain("my own dig");
+    const visitors = briefSourceOfPublic(debate, null, at)!;
+    expect(visitors).not.toHaveProperty("endGameOpen");
+    expect(digBriefMaterialOf(visitors, "eg:first:1", "English")).toBeNull();
   });
   it("a path the person wrote is their own view wherever its words go: the line a point hangs under, and the path's finding", () => {
     const own: DigBriefSource = { question: "Q?", mainAnswer: null, change: null, objections: [], leftOut: [], loosePoints: [], openPoints: [],
