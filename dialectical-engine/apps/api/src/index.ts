@@ -441,6 +441,8 @@ import type { MfaApplication } from "./mfa.js";
 import type { AuthSourceContext } from "@debateai/db";
 import { authenticatedSessionOf, sessionTokenHash, type AuthenticatedSession, type SessionApplication, type LoginResult } from "./sessions.js";
 import type { StaffCapability } from "@debateai/kernel";
+import { isAuthorityFault } from "./authority-fault.js";
+import { RIGHT_NOW_ROUTE } from "./staff/right-now.js";
 import { registerStaffRoutes, staffAuthorizationPolicyInventory, type StaffHttpApplication } from "./staff/routes.js";
 import { previewBuyerVerdict, type PreviewApprovedBuyers } from "./preview-approved-buyers.js";
 import { exactStaffCookie, exactStaffCsrfPair, STAFF_COOKIE_NAME, STAFF_CSRF_COOKIE_NAME, STAFF_CSRF_HEADER, streamAuthorizedEvents, type StaffAccessApplication, type StaffAuthentication } from "./staff/access.js";
@@ -1836,6 +1838,14 @@ function credentialRoutePolicy(route: AuthorizationRoute): ReturnType<typeof rou
 
 function canonicalRoute(method: string, url: string): string {
   return `${method.toUpperCase()} ${url.replace(/:([A-Za-z][A-Za-z0-9_]*)/g, "{$1}")}`;
+}
+
+/**
+ * The team's "Right now" page is opened while something fails, so on its read alone a check of who asks that could not be made is a 503,
+ * never the 401 or 403 of a session or a membership that is gone. Every other route answers both alike.
+ */
+function tellsFaults(request: FastifyRequest): boolean {
+  return canonicalRoute(request.method, request.routeOptions.url ?? "") === RIGHT_NOW_ROUTE;
 }
 
 export const SESSION_COOKIE_NAME = "__Host-debateai-session" as const;
@@ -3328,13 +3338,19 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         if (staffToken === null || options.staffAccess === undefined) {
           return reply.status(401).send({ error: "STAFF_AUTHORITY_INVALID" });
         }
-        const staffAuth = await options.staffAccess.authenticate(authenticated, staffToken);
-        if (staffAuth === null) return reply.status(401).send({ error: "STAFF_AUTHORITY_INVALID" });
+        const tells = tellsFaults(request);
+        let unchecked = false;
+        const staffAuth = await (tells ? options.staffAccess.authenticate(authenticated, staffToken, undefined, (error) => { unchecked = isAuthorityFault(error); })
+          : options.staffAccess.authenticate(authenticated, staffToken));
+        if (staffAuth === null) return unchecked ? reply.status(503).send({ error: "STAFF_UNAVAILABLE" }) : reply.status(401).send({ error: "STAFF_AUTHORITY_INVALID" });
         try {
           await options.staffAccess.assertCurrent(staffAuth);
           if (request.routeOptions.config.staffCapability !== undefined) await options.staffAccess.requireCapability(staffAuth, request.routeOptions.config.staffCapability);
         }
-        catch { return reply.status(403).send({ error: "STAFF_AUTHORITY_INVALID" }); }
+        catch (error) {
+          if (tells && isAuthorityFault(error)) return reply.status(503).send({ error: "STAFF_UNAVAILABLE" });
+          return reply.status(403).send({ error: "STAFF_AUTHORITY_INVALID" });
+        }
         if (MUTATING_METHODS.has(request.method)) {
           const csrf = exactStaffCsrfPair(request.headers[STAFF_CSRF_HEADER], exactStaffCookie(rawCookie, STAFF_CSRF_COOKIE_NAME));
           if (csrf === null || !await options.staffAccess.verifyCsrf(staffAuth, csrf)) return reply.status(403).send({ error: "CSRF_VALIDATION_FAILED" });
@@ -3354,11 +3370,18 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       try {
         if (options.sessions?.assertCurrent === undefined) throw new Error("SESSION_REQUIRED");
         await options.sessions.assertCurrent(request.authenticatedSession);
-      } catch { reply.code(401); return typeof payload === "string" ? JSON.stringify({error: "SESSION_REQUIRED"}) : {error: "SESSION_REQUIRED"}; }
+      } catch (error) {
+        const fault = tellsFaults(request) && isAuthorityFault(error), body = { error: fault ? "STAFF_UNAVAILABLE" : "SESSION_REQUIRED" };
+        reply.code(fault ? 503 : 401);
+        return typeof payload === "string" ? JSON.stringify(body) : body;
+      }
     }
     if (request.staffAuthentication === undefined) return payload;
     try { await options.staffAccess!.assertCurrent(request.staffAuthentication); }
-    catch { reply.code(401); return { error: "STAFF_AUTHORITY_INVALID" }; }
+    catch (error) {
+      if (tellsFaults(request) && isAuthorityFault(error)) { reply.code(503); return { error: "STAFF_UNAVAILABLE" }; }
+      reply.code(401); return { error: "STAFF_AUTHORITY_INVALID" };
+    }
     return payload;
   });
   // EU AI Act Art. 50(2): a successful body that carries AI-generated content says so in a header (./ai-generated.ts names
@@ -3376,15 +3399,21 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       try {
         if (options.sessions?.assertCurrent === undefined) throw new Error("SESSION_REQUIRED");
         await options.sessions.assertCurrent(request.authenticatedSession);
-      } catch { reply.code(401); return typeof payload === "string" ? JSON.stringify({error: "SESSION_REQUIRED"}) : {error: "SESSION_REQUIRED"}; }
+      } catch (error) {
+        const fault = tellsFaults(request) && isAuthorityFault(error), body = { error: fault ? "STAFF_UNAVAILABLE" : "SESSION_REQUIRED" };
+        reply.code(fault ? 503 : 401);
+        return typeof payload === "string" ? JSON.stringify(body) : body;
+      }
     }
     if (request.staffAuthentication === undefined) return payload;
     try {
       if (payload !== null && typeof payload === "object" && !Buffer.isBuffer(payload)) throw new Error("STAFF_AUTHORITY_INVALID");
       await options.staffAccess!.assertCurrent(request.staffAuthentication);
       return payload;
-    } catch {
-      reply.code(401); reply.header("content-type","application/json; charset=utf-8");
+    } catch (error) {
+      reply.header("content-type","application/json; charset=utf-8");
+      if (tellsFaults(request) && isAuthorityFault(error)) { reply.code(503); return JSON.stringify({error:"STAFF_UNAVAILABLE"}); }
+      reply.code(401);
       return JSON.stringify({error:"STAFF_AUTHORITY_INVALID"});
     }
   });
