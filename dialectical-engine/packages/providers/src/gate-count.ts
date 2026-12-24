@@ -14,3 +14,18 @@ export const GATE_COUNT = Object.freeze({
   /** A gate answers its state from a reading up to a second old: this long after a call of ours ended, the answer counts it. */
   settlesMs: 1_100
 });
+
+/**
+ * Whether a gate brings a count back to none by itself: by a small call of its own to its company, made from the first undelivered call on.
+ * Where it does not, only somebody else's answered call does. A gate that does not say so does not.
+ */
+export function gateClearsItsCount(state: Readonly<{ trials?: object }>): boolean {
+  return (state.trials as Readonly<{ clearsFrom?: unknown }> | undefined)?.clearsFrom === 1;
+}
+
+/** Whether these gates bring their counts back by themselves: NO when one that answers does not say so, UNKNOWN when none answers. Null: a gate that does not answer. */
+export function gatesClearTheirCounts(states: readonly (Readonly<{ trials?: object }> | null)[]): "YES" | "NO" | "UNKNOWN" {
+  const said = states.filter((state) => state !== null);
+  if (said.length === 0) return "UNKNOWN";
+  return said.every(gateClearsItsCount) ? "YES" : "NO";
+}

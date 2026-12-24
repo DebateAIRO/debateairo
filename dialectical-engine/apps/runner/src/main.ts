@@ -12,7 +12,7 @@ import {
   configureContentEncryption, createPool, PostgresDigModelRunnerRepository, PostgresPathProgressRepository, PostgresPathResultsRepository,
   PostgresStartPathsStore, RUNNER_CAPACITY, RUNNER_DATABASE_POOLS, RunRepository
 } from "@debateai/db";
-import { createTeamAlarmRowWriter, startTeamAlarmRetirement } from "@debateai/db";
+import { createTeamAlarmRowWriter, RunWaitRepository, startTeamAlarmRetirement } from "@debateai/db";
 import { MemoryRepository } from "@debateai/memory";
 import { MonthPause, monthPaused } from "./month-pause.js";
 import { createChecksSpareGates } from "./checks-spare-gates.js";
@@ -58,9 +58,10 @@ import {
 } from "@debateai/story";
 import { buildProviderPriceMap, createPostgresProviderGateway, declareHatchetWalkingSkeletonTask, logBodyCostFallback, logServeDisclosure, WalkingSkeletonRunner } from "./index.js";
 import { createCallScheduler, type CallSubject } from "./call-scheduler.js";
-import { applyPreviewGateCapacities, previewCallSubjects, previewGateRemainingReaders, previewGateStateReader, structureRepairThroughLane, targetCallSubjects } from "./call-lane-gateway.js";
+import { applyPreviewGateCapacities, previewCallSubjects, previewGateNames, previewGateRemainingReaders, previewGateStateReader, structureRepairThroughLane, targetCallSubjects } from "./call-lane-gateway.js";
 import { runReceiptRefusesStructureRepair, runStructureRepairChoice } from "./structure-repair-choice.js";
 import { createPickupChecks } from "./pickup-checks.js";
+import { createBackInLine } from "./back-in-line.js";
 import { createRunInFlight } from "./run-in-flight.js";
 import { createRunFinalWriterTerms, createRunnerSettingsCache, createRunSettingsVersions, finalWriterTermsResolver, loadRunnerVersionSettings, preloadRunnerSettings, readRunnerSiteContext, readRunSettingsVersionNow, createSwitchedOnSettingsReader, runCostEnvelopeGuardOf, runnerSettingsLine, runnerWebSearchSettings, runnerSettingsOfVersion, runPreviewThinkingLevelsOf, runVersionMapper, staleReadyDayAdmission } from "./run-settings.js";
 import {
@@ -605,6 +606,8 @@ const runner = new WalkingSkeletonRunner(pool, providerTopology.primary.provider
     };
   },
   ...(pickupChecks === null ? {} : { pickupChecks }),
+  ...(previewGate === undefined ? {} : { backInLine: createBackInLine({ gates: previewGateNames(previewGate),
+    readGate: previewGateStateReader(previewGate), line: new RunWaitRepository(pool) }) }),
   // Verdict story (spec §3): written after each settled debate; never inside it.
   story: storyWriter,
   // Dig-model revision W3-7: a dig's path rewrite in its story's place (above).

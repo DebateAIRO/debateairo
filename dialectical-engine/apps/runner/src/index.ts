@@ -374,6 +374,7 @@ import {
 } from "./run-replay.js";
 import { holdRunPassages, passageRecordedRequest, releaseRunPassages } from "./passage-record.js";
 import { isMonthPausedStop, RUN_MONTH_PAUSED } from "./month-pause.js";
+import { backInLineStop, GONE_AT_PICKUP, isBackInLineStop, type BackInLine } from "./back-in-line.js";
 import { neverAsked, OTHER_COMPANY_NOT_ASKED, type OtherCompanyCheckers } from "./other-company-checkers.js";
 import { CHECK_NOT_SENT_LEDGER_REF, checkNotDelivered, type OwnCompanyChecks } from "./own-company-checks.js";
 import type { PickupChecks } from "./pickup-checks.js";
@@ -3059,6 +3060,8 @@ export interface WalkingSkeletonSettings {
   }>;
   /** Preview only: the panel's checks at a pickup, held to each gate's own count (pickup-checks.ts), in place of `claimTimeProbe` one by one. */
   readonly pickupChecks?: Pick<PickupChecks, "panel">;
+  /** The way back in line (./back-in-line.ts). Absent: a debate that finds too few companies' AIs at its first pickup is stopped. */
+  readonly backInLine?: BackInLine;
   /** Probe sealed synthesis identities outside the selected plan's debate panel. `notAsked`: its gate's count let no check leave. */
   readonly claimTimeSynthesisRoleProbe?: (providerRef: string) => Promise<{
     readonly state: "HEALTHY" | "ABSENT";
@@ -7009,6 +7012,24 @@ export class WalkingSkeletonRunner {
         failureCode
       })));
     }
+    /**
+     * TOO FEW COMPANIES AT THE FIRST PICKUP, AND THEY MAY COME BACK. The line started this debate and its AIs could not be reached after all.
+     * Nothing was asked yet, so where the missing AIs were only not reached (or not asked, to spare their gate) it goes back to its place and
+     * starts by itself later. An AI this release has no more, or that is another model now, does not come back: without enough others the
+     * debate is stopped below.
+     */
+    const companiesOf = (members: readonly Readonly<{ maker: string }>[]): number => new Set(members.map((member) => member.maker)).size;
+    const companiesAdmitted = roleAssignment === null ? companiesOf(run.discoveredPanel) : roleAssignment.roles.POSITION.length;
+    const companiesLeft = assignedSeats === null ? companiesOf(configuredMakers) : assignedSeats.book.position.length;
+    const companiesNeeded = oneCompany || companiesAdmitted === 1 ? 1 : 2;
+    if (settings.backInLine !== undefined && companiesLeft < companiesNeeded) {
+      const present = assignedSeats === null ? configuredMakers : assignedSeats.book.position.map((seat) => seat.main);
+      const mayComeBack = companiesOf([...present, ...absentAtClaim.filter((absent) => !GONE_AT_PICKUP.has(absent.failureCode)).map((absent) => absent.member)]);
+      if (mayComeBack >= companiesNeeded && !(await runHasRecordedAiCall(this.pool, run.runId))
+        && await settings.backInLine.returnToLine({ runId: run.runId, workItemId: claimed.workItemId, workerId: claimInput.workerId })) {
+        throw backInLineStop();
+      }
+    }
     if ((assignedSeats === null ? configuredMakers.length : assignedSeats.book.position.length) === 0) {
       // J26(b): this refusal is TERMINAL for the work item, for the same reason
       // the sealed-role refusal below is — every pinned provider being absent is
@@ -7041,9 +7062,6 @@ export class WalkingSkeletonRunner {
      * retry, and a second stop is FAILED with Continue offered, so a copy that finds the other companies back goes on from what was
      * saved, each call already answered replayed and never bought twice.
      */
-    const companiesOf = (members: readonly Readonly<{ maker: string }>[]): number => new Set(members.map((member) => member.maker)).size;
-    const companiesAdmitted = roleAssignment === null ? companiesOf(run.discoveredPanel) : roleAssignment.roles.POSITION.length;
-    const companiesLeft = assignedSeats === null ? companiesOf(configuredMakers) : assignedSeats.book.position.length;
     if (!oneCompany && companiesAdmitted > 1 && companiesLeft === 1) {
       if (!(await runHasRecordedAiCall(this.pool, run.runId))) {
         throw new TypedDomainError("ONE_COMPANY_AT_PICKUP", "Only one company's AIs were left when the debate was first picked up");
@@ -14711,6 +14729,12 @@ export class WalkingSkeletonRunner {
         console.warn(JSON.stringify({ kind: "DEBATEAI_RUNNER_CLAIM", event: "ONE_COMPANY_AT_PICKUP", runId: claimedRunId, setAside }));
         throw new TypedDomainError("SETTINGS_VERSION_UNSUPPORTED", "SETTINGS_VERSION_UNSUPPORTED");
       }
+      if (isBackInLineStop(error)) {
+        // The job this copy held is gone and nothing is left to write: it ends without a failure, and the line starts the debate again.
+        keepAlive.stop();
+        console.warn(JSON.stringify({ kind: "DEBATEAI_RUNNER_CLAIM", event: "BACK_IN_LINE", runId: claimedRunId }));
+        return { kind: "BACK_IN_LINE" };
+      }
       if (!isMonthPausedStop(error)) throw error;
       /**
        * R22 W3-8 (the money rule) — THE MONTH WALL'S PLANNED STOP. The pause is recorded (./month-pause.ts), the arguing
@@ -14767,7 +14791,9 @@ export type RunnerExecutionResult =
    * R22 W3-8 (the money rule): the debate reached the month wall. Its pause is recorded, its claim released, nothing is
    * FAILED and no answer written: it stays paused in the database until the person continues (./month-pause.ts).
    */
-  | { readonly kind: "MONTH_PAUSED" };
+  | { readonly kind: "MONTH_PAUSED" }
+  /** Its AIs were away at its first pickup: it is back in line, its job gone, nothing FAILED (./back-in-line.ts). */
+  | { readonly kind: "BACK_IN_LINE" };
 
 export interface RunnerFailureRecorder {
   recordTerminalFailure(input: {

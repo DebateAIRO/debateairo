@@ -40,7 +40,7 @@ import { ownVoteRefsOf, type PublicVotePorts } from "./public-vote.js";
 import type { OwnDigRefusal, OwnReportRefusal, PostgresPublicDebateRepository, PostgresPublicTreeRepository, PostgresReportMailWishRepository, ProfileSession, PublicContributionRead, PublicPageMark } from "@debateai/db";
 import { reasonOfRecord, withRefusals } from "./refusal-reasons.js";
 import { readOwnDigCheck, sendDigVersion, type DigCheckRoutePorts } from "./dig-check.js";
-import { outsideRequestScope, runInRequestScope, setRequestCredential, PasskeyNotYetTrustedError } from "@debateai/db";
+import { outsideRequestScope, runInRequestScope, setRequestCredential, PasskeyNotYetTrustedError, RunWaitRepository } from "@debateai/db";
 import { DIG_CHECK_LIMITS, LIVE_TOKEN_HEADER } from "@debateai/contract";
 import { EmailConfirmCodeCompleteRequestSchema, EmailConfirmCodeSendRequestSchema, EmailConfirmCodeSentResponseSchema, PASSKEY_NOT_YET_TRUSTED, PasskeyNotYetTrustedSchema } from "@debateai/contract";
 import { normalizeManualPhone } from "./phone-profile.js";
@@ -391,7 +391,7 @@ import {
   keepStartForReadmission, keepsEveryStoredChoice, planReadmission, readWaitingReceiptFacts, readmittedArgumentLanguage, readmittedAskContract, type ReadmissionPlan
 } from "./readmission.js";
 import { planWaitingHandover, readWaitingRunAdmission, releaseTakesHandovers, type WaitingHandoverPlan } from "./waiting-handover.js";
-import type { WaitingAisPass, WaitingAisPort, WaitingAisRun } from "./waiting-for-ais.js";
+import type { WaitingAisPass, WaitingAisPort } from "./waiting-for-ais.js";
 import {
   ASK_SIGN_IN_REQUIRED,
   appliedAskOf,
@@ -9076,9 +9076,6 @@ function logReleaseNotServed(error: ReleaseNotServedError): void {
   })));
 }
 
-/** Migration 0283: what the waker's look at a run's AIs was made with, for its start to tell the look which AIs its runner now checks. */
-type AisLook = { run: WaitingAisRun | null };
-
 /** Side-by-side C11: the typed refusals that leave a waiting run as it was, for the waker to skip (named in its line). */
 const READMISSION_SKIPS: ReadonlySet<string> = new Set([
   "RUN_READMISSION_TAKEN", "RUN_READMISSION_INVALID", "RUN_READMISSION_OWNER_GONE", "RUN_SUPERSEDED"
@@ -9671,7 +9668,12 @@ export class PostgresAskApplication implements AskApplication {
         if (swappedEvaluation instanceof AskRefusal) {
           // Migration 0283: its AIs cannot be reached, and the page can show the wait: the question waits for them, on its plan's own ask
           // and AIs, as every question that waits. Anything else this ask is refused for, it is refused for now.
-          const waitsForAis = principal.kind === "server" && !settingsUnavailable ? aisWaitOfRefusal(swappedEvaluation, ask) : null;
+          const wanted = principal.kind === "server" && !settingsUnavailable ? aisWaitOfRefusal(swappedEvaluation, ask) : null;
+          const waitsForAis = wanted !== null && await settings.waitingAis?.offered() === true ? wanted : null;
+          // Asked to wait on the notice, where waiting is not offered: the notice again would lead nowhere.
+          if (wanted === "ONE_COMPANY" && waitsForAis === null) {
+            throw new AskRefusal(new TypedDomainError("ASK_PLAN_TIER_MODEL_UNAVAILABLE", "ASK_PLAN_TIER_MODEL_UNAVAILABLE"));
+          }
           const waiting = waitsForAis === null ? null : await evaluationAskingNoAi(settings, plannedAsk, shapePlan, start?.shape ?? null);
           if (waitsForAis === null || waiting === null || waiting instanceof AskRefusal) throw swappedEvaluation;
           startAsk = plannedAsk;
@@ -9679,7 +9681,8 @@ export class PostgresAskApplication implements AskApplication {
           swappedEvaluation = waiting;
           decisionQuestion = Object.freeze({ access: ownership, registerVersion: settings.registerVersion, settingsClass: runSettingsClassOfAsk(plannedAsk,settings.previewProviderTestConfig,shapePlan,start?.shape.paths), ...expectedChoices, ...(fundingBasis === undefined ? {} : {fundingBasis}), waitsForAis });
         }
-        if (swappedAt !== null && plannedEvaluation instanceof AskRefusal && principal.kind === "server" && aisWaitOfRefusal(plannedEvaluation, ask) !== null) {
+        if (swappedAt !== null && plannedEvaluation instanceof AskRefusal && principal.kind === "server" && aisWaitOfRefusal(plannedEvaluation, ask) !== null
+          && await settings.waitingAis?.offered() === true) {
           // Only the lighter AIs answer: a wait for the person's quota or the site's day is taken on the plan's own, which the waker looks at.
           plannedEvaluation = await evaluationAskingNoAi(settings, plannedAsk, shapePlan, start?.shape ?? null) ?? plannedEvaluation;
         }
@@ -9924,12 +9927,16 @@ export class PostgresAskApplication implements AskApplication {
     let failed = 0;
     let stopped = false;
     let after: WaitingRunCursor | null = null;
-    // Migration 0283: after the line itself, the runs that wait for AIs, which hold nobody back. `ais` is this tick's one look at the gates.
+    // Migration 0283: after the line itself, the runs that wait for AIs, which hold nobody back. `ais` is this tick's one look at the gates;
+    // null: nobody looks, and those runs are started as the others are.
     const ais = await this.#aisPass();
+    const everyWait = ais === null && this.settings.waitingAis !== undefined;
     let waitForAis = false;
+    /** `out`: a start that is only a try is out, so until the next look every other try waits. */
+    const tries = { out: false };
     const looked = new Set<string>();
     while (!stopped) {
-      const page: ReadonlyArray<WaitingRun> = waitForAis ? await line.aisCandidates?.({ after }) ?? [] : await line.wakeCandidates({ after, everyPerson });
+      const page: ReadonlyArray<WaitingRun> = waitForAis ? await line.aisCandidates?.({ after }) ?? [] : await line.wakeCandidates({ after, everyPerson, ...(everyWait ? { waitsForAis: true } : {}) });
       if (page.length === 0) {
         if (waitForAis || ais === null) break;
         this.#wakeSweptEveryPerson = true;
@@ -9959,28 +9966,33 @@ export class PostgresAskApplication implements AskApplication {
           skipped += 1;
           continue;
         }
-        // A run that still waits for AIs is only asked whether they are back; now and then the room looks at it whole, so a plan that changed,
-        // a month that filled or a public debate that went is found while the AIs are away too.
-        const seen: AisLook = { run: null };
-        const standing = waitForAis && ais !== null ? await this.#aisStanding(run, ais, seen) : undefined;
-        if (standing === "BUSY" && ais?.wholeLookDue(run.reasonAt) === false) {
-          skipped += 1;
-          continue;
-        }
-        persons.add(person);
         // Side-by-side C11: the first job of the run that starts — the waiting run, or the new run re-admitting it.
         const enqueue = (tx: PoolClient, runId: string) => this.#work.enqueueOn(tx, { runId, ...firstRunJob(runId), nodeSet: [] });
         // How far a re-admission got: its new row committed (the orphan path), its START committed (C11 review).
         const readmitted: ReadmissionProgress = {};
         let outcome: WaitingStart<string>;
+        const standingOf = async (look: WaitingAisPass): Promise<AisStanding> => {
+          const standing = await this.#aisStanding(run, look);
+          return standing === "TRY" && tries.out ? "BUSY" : standing;
+        };
         try {
-          outcome = ais === null ? await line.startWaiting(run, enqueue)
-            : await line.startWaiting(run, enqueue, undefined, standing ?? "NOT_LOOKED");
-          if (outcome.kind === "LOOK_AT_AIS" && ais !== null) {
-            outcome = await line.startWaiting(run, enqueue, undefined, await this.#aisStanding(run, ais, seen));
+          // A run that still waits for AIs is only asked whether they are back; now and then the room looks at it whole, so a plan that changed,
+          // a month that filled or a public debate that went is found while the AIs are away too.
+          let standing: AisStanding = waitForAis && ais !== null ? await standingOf(ais) : "NOT_LOOKED";
+          if (standing === "BUSY" && ais?.wholeLookDue(run.reasonAt) === false) {
+            skipped += 1;
+            continue;
           }
+          persons.add(person);
+          outcome = ais === null ? await line.startWaiting(run, enqueue) : await line.startWaiting(run, enqueue, undefined, standing);
+          if (outcome.kind === "LOOK_AT_AIS" && ais !== null) {
+            standing = await standingOf(ais);
+            outcome = await line.startWaiting(run, enqueue, undefined, standing);
+          }
+          // It started as a try, or another one is still out.
+          if (standing === "TRY" && (outcome.kind === "STARTED" || outcome.kind === "WAITS_FOR_AIS")) tries.out = true;
           if (outcome.kind === "NEEDS_READMISSION") {
-            const second = await this.#startReadmitted(run, outcome, line, enqueue, readmitted, ais, seen);
+            const second = await this.#startReadmitted(run, outcome, line, enqueue, readmitted, ais, standing, tries);
             // NOT_NOW, or a plan made for another billing plan (S13: or settings version) than the one now in force: the
             // run keeps its place.
             if (second === null || second.kind === "NEEDS_READMISSION") {
@@ -10062,7 +10074,6 @@ export class PostgresAskApplication implements AskApplication {
           skipped += 1;
           continue;
         }
-        if (seen.run !== null) ais?.started(seen.run);
         if (outcome.runId !== run.runId) {
           console.info(JSON.stringify(Object.freeze({ event: "api.wait.readmitted", runId: run.runId, newRunId: outcome.runId })));
         } else if (readmitted.startedRunId !== undefined) {
@@ -10090,24 +10101,24 @@ export class PostgresAskApplication implements AskApplication {
     return tick;
   }
 
-  /** Migration 0283: this tick's look at the gates, on the active settings; null where nothing can wait for AIs. */
+  /** Migration 0283: this tick's look at the gates, on the active settings; null where nothing can wait for AIs, or a gate does not clear its own count. */
   async #aisPass(): Promise<WaitingAisPass | null> {
     if (this.settings.waitingAis === undefined) return null;
     const { settings } = await askSettingsOf(this.settings);
-    return validatePreviewProviderTestConfig(settings.previewProviderTestConfig) === undefined ? null
-      : this.settings.waitingAis.pass(settings.previewBudgetGate);
+    if (validatePreviewProviderTestConfig(settings.previewProviderTestConfig) === undefined) return null;
+    const pass = this.settings.waitingAis.pass(settings.previewBudgetGate);
+    return await pass.inUse() ? pass : null;
   }
 
   /**
    * Whether the AIs of a waiting run can be reached, on the panel and the receipt it was admitted with. When this release has them no more, a
-   * debate can only start as a new one on the plan's own AIs, so those are looked at before anything is planned; a dig is closed either way.
+   * debate can only start as a new one on the plan's own AIs, so those are looked at before anything is planned; a dig, and a run that is back in line, are closed either way.
    */
-  async #aisStanding(run: WaitingRun, ais: WaitingAisPass, seen: AisLook): Promise<AisStanding> {
+  async #aisStanding(run: WaitingRun, ais: WaitingAisPass): Promise<AisStanding> {
     const admission = await readWaitingRunAdmission(this.pool, run.runId);
     if (admission === null) return "READY";
-    seen.run = admission;
     const standing = await ais.standing(admission);
-    if (standing !== "GONE" || admission.dig) return standing;
+    if (standing !== "GONE" || admission.dig || run.backInLine === true) return standing;
     const { settings } = await askSettingsOf(this.settings);
     const roster = previewPlanTierRosters(validatePreviewProviderTestConfig(settings.previewProviderTestConfig), PLAN_TIER_ROSTERS)[run.planTier ?? "premium"];
     return await ais.reachable(this.settings.waitingAis?.lineUp(roster) ?? []) ? "GONE" : "BUSY";
@@ -10155,7 +10166,8 @@ export class PostgresAskApplication implements AskApplication {
     enqueue: (tx: PoolClient, runId: string) => Promise<string>,
     readmitted: ReadmissionProgress,
     ais: WaitingAisPass | null,
-    seen: AisLook
+    looked: AisStanding,
+    tries: { out: boolean }
   ): Promise<WaitingStart<string> | null> {
     const stored = await this.#runs.readStoredAsk(run.runId);
     if (stored === null) return null;
@@ -10187,7 +10199,7 @@ export class PostgresAskApplication implements AskApplication {
       ...(stored.contentEncrypted && run.ownerRef !== null && settings.purposeLines !== undefined
         ? { readPurposeLines: () => openPurposeLinesOf(this.pool, run.ownerRef!, run.runId) } : {})
     };
-    const handover = await this.#planHandover(run, settings, choices, first.dig === true);
+    const handover = await this.#planHandover(run, settings, choices, first.sameRun === true);
     const plan = handover.kind !== "NOT_CARRIED" ? handover : await planReadmission({
       ...choices,
       // Migration 0283: where the waker looks at the gates itself, it asks no AI here either (each look would send every AI one more call).
@@ -10199,10 +10211,12 @@ export class PostgresAskApplication implements AskApplication {
       console.info(JSON.stringify(Object.freeze({ event: "api.wait.readmission_not_now", runId: run.runId, code: plan.code })));
       return null;
     }
+    // A debate handed over runs on the panel it was looked at on; one admitted again may have other AIs, so those are looked at now.
+    let standing = ais === null ? undefined : looked;
     if (plan.kind === "READMIT" && ais !== null) {
-      seen.run = Object.freeze({ panel: plan.evaluation.discoveredPanel, receipt: plan.evaluation.envelopeBasis,
-        storyTier: plan.ask.composition_budget_tier, rotated: plan.evaluation.roleRotation !== undefined });
-      if (await ais.standing(seen.run) !== "READY") {
+      standing = await ais.standing(Object.freeze({ panel: plan.evaluation.discoveredPanel, receipt: plan.evaluation.envelopeBasis,
+        storyTier: plan.ask.composition_budget_tier, rotated: plan.evaluation.roleRotation !== undefined }));
+      if (standing === "BUSY" || standing === "GONE" || (standing === "TRY" && tries.out)) {
         console.info(JSON.stringify(Object.freeze({ event: "api.wait.readmission_not_now", runId: run.runId, code: "ASK_PLAN_TIER_MODEL_UNAVAILABLE" })));
         return null;
       }
@@ -10222,7 +10236,8 @@ export class PostgresAskApplication implements AskApplication {
           createRun: plan.kind === "READMIT"
             ? () => this.#readmit(settings, run, plan, principal, lease, readmitted)
             : () => Promise.reject(new TypeError("ASK_ROOM_READMISSION_WITHOUT_PLAN"))
-        });
+        }, standing);
+        if (standing === "TRY" && (outcome.kind === "STARTED" || outcome.kind === "WAITS_FOR_AIS")) tries.out = true;
         // The START committed (edge, hold, first job): from here only the lease's release can throw.
         if (outcome.kind === "STARTED") readmitted.startedRunId = outcome.runId;
         // Said only when the room closes the run on it, not at each tick a full room keeps it waiting.
@@ -10242,18 +10257,19 @@ export class PostgresAskApplication implements AskApplication {
   /**
    * Migration 0279: whether the waiting run itself starts in this release (`planWaitingHandover`), asked before a re-admission is planned.
    * Only a signed-in person's run another release admitted, under a release 0143's record can name; NOT_CARRIED for every other, which is
-   * re-admitted as before. A debate is also not carried while a scorecard picks the seats: a new admission picks them. A dig that cannot be
-   * carried is closed, never re-admitted: a new run would be no dig.
+   * re-admitted as before. A debate is also not carried while a scorecard picks the seats: a new admission picks them. `sameRun`: a dig, or a
+   * run that is back in line, that cannot be carried is closed, never re-admitted.
    */
   async #planHandover(
     run: WaitingRun, settings: RunCreationSettings,
-    choices: Omit<Parameters<typeof planWaitingHandover>[0], "admission" | "offered" | "evaluate">, dig: boolean
+    choices: Omit<Parameters<typeof planWaitingHandover>[0], "admission" | "offered" | "evaluate">, sameRun: boolean
   ): Promise<WaitingHandoverPlan> {
-    const notCarried: WaitingHandoverPlan = Object.freeze({ kind: "NOT_CARRIED" });
+    // No new run may take the place of one that is back in line, whatever keeps it from being carried.
+    const notCarried: WaitingHandoverPlan = Object.freeze({ kind: run.backInLine === true ? "ASK_AGAIN" : "NOT_CARRIED" });
     if (!choices.stored.contentEncrypted || run.ownerRef === null || run.releaseKey === settings.releaseKey || !releaseTakesHandovers(settings.releaseKey)) {
       return notCarried;
     }
-    if (!dig && settings.modelPicker?.scorecard.state === "VALID") return notCarried;
+    if (!sameRun && settings.modelPicker?.scorecard.state === "VALID") return notCarried;
     const admission = await readWaitingRunAdmission(this.pool, run.runId);
     const tier = choices.stored.planTier;
     if (admission === null || tier === null) return notCarried;
@@ -10263,7 +10279,7 @@ export class PostgresAskApplication implements AskApplication {
       offered: settings.waitingAis?.lineUp(roster) ?? roster.map((model_id) => ({ model_id })),
       evaluate: (panel, oneCompany) => evaluateCarriedRun(settings, panel, oneCompany)
     });
-    return dig && plan.kind === "NOT_CARRIED" ? Object.freeze({ kind: "ASK_AGAIN" }) : plan;
+    return sameRun && plan.kind === "NOT_CARRIED" ? Object.freeze({ kind: "ASK_AGAIN" }) : plan;
   }
 
   /**
@@ -10497,8 +10513,9 @@ export class PostgresAskApplication implements AskApplication {
   }
 
   async readRun(runId: string, _session: Session, ownership: RunOwnershipAccess, read?: Readonly<{ withOneCompany?: false }>): Promise<RunProjection | null> {
-    const run = await this.#runs.readLoadingProjection(runId, ownership);
-    if (run === null) return null;
+    const stored = await this.#runs.readLoadingProjection(runId, ownership);
+    if (stored === null) return null;
+    const run = stored.state === "QUEUED" && (await this.#backInLine([runId])).has(runId) ? { ...stored, state: "WAITING" as const } : stored;
     // Budget spec §2.7: a waiting run's expected start. The room keeps it per run for a short window (thirty
     // seconds, or until the waker's next tick) so a page polling this read does not recompute it every poll (P4-G).
     let waitsUntil: Date | null = null;
@@ -10624,8 +10641,16 @@ export class PostgresAskApplication implements AskApplication {
     return carryOnReportOfInvestigation(await new PostgresInvestigationReportRepository(this.pool).read(ownerRef, runId));
   }
 
-  readAnswerIndex(_session: Session, limit: number, offset: number, ownership: RunOwnershipAccess): Promise<AnswerIndex> {
-    return this.#serve.readAnswerIndex(ownership, limit, offset);
+  async readAnswerIndex(_session: Session, limit: number, offset: number, ownership: RunOwnershipAccess): Promise<AnswerIndex> {
+    const index = await this.#serve.readAnswerIndex(ownership, limit, offset);
+    const back = await this.#backInLine(index.open_runs.filter((run) => run.state === "QUEUED").map((run) => run.run_ref));
+    if (back.size === 0) return index;
+    return { ...index, open_runs: index.open_runs.map((run) => back.has(run.run_ref) ? { ...run, state: "WAITING" as const } : run) };
+  }
+
+  /** 0283: of these runs, none of which has a job, those that started once and are back in line: they wait, like any other in it. */
+  async #backInLine(runIds: readonly string[]): Promise<ReadonlySet<string>> {
+    return this.settings.waitingAis === undefined ? new Set() : new RunWaitRepository(this.pool).backInLine(runIds);
   }
 
   async readSynthesisChecks(answerId: string, _session: Session, ownership: RunOwnershipAccess): Promise<readonly {

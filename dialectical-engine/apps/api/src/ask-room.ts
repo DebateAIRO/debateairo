@@ -101,10 +101,11 @@ export const AIS_WAIT = Object.freeze({ perPerson: WAITING_FOR_AIS_PER_PERSON, r
 
 /**
  * Whether the AIs a waiting run needs can be reached now, as the waker found it (./waiting-for-ais.ts), asking no AI. READY: it may start.
+ * TRY: it needs an AI that did not answer last time, so it may start only while no other run from the line is out that has not asked an AI yet.
  * BUSY: it waits for them. GONE: this release no longer has the AIs the run was admitted with. NOT_LOOKED: the waker looks only once
  * everything else would let the run start (LOOK_AT_AIS, nothing written), and asks again with what it found.
  */
-export type AisStanding = "READY" | "BUSY" | "GONE" | "NOT_LOOKED";
+export type AisStanding = "READY" | "TRY" | "BUSY" | "GONE" | "NOT_LOOKED";
 
 /**
  * A question the room is asked. `registerVersion` (side-by-side spec §13, S10): the settings version the ask is admitted
@@ -312,6 +313,7 @@ export interface AskRoomLine {
     after: WaitingRunCursor | null;
     limit: number;
     everyPerson: boolean;
+    waitsForAis?: boolean;
   }>): Promise<ReadonlyArray<WaitingRun>>;
   waitingForOwner(ownerRef: string): Promise<ReadonlyArray<WaitingRunRef>>;
   waitingForLegacyAsker(legacyAskerId: string): Promise<ReadonlyArray<WaitingRunRef>>;
@@ -324,10 +326,16 @@ export interface AskRoomLine {
   startInRelease?(client: PoolClient, input: Readonly<{
     runId: string; at: Date; toReleaseKey: string; toRegisterVersion: number;
   }>): Promise<WaitingStartInRelease>;
+  /** 0283: a run that is back in line starts again, where it stands or moved to a release first. Absent: no run of this line goes back in it. */
+  startReturned?(client: PoolClient, input: Readonly<{
+    runId: string; at: Date; to: Readonly<{ releaseKey: string; registerVersion: number }> | null;
+  }>): Promise<WaitingStartInRelease>;
   /** 0279: what became of a waiting dig's place, null for a run that is no dig. Absent: no run is known to be a dig. */
   readWaitingDig?(client: PoolClient, runId: string): Promise<WaitingDigPlace | null>;
   /** 0283: the run waits for AIs, or no more. Absent: no run of this line ever waits for AIs. */
   recordAisWait?(client: PoolClient, runId: string, waitsFor: AisWait | "REACHED", at: Date): Promise<boolean>;
+  /** 0283: how many runs started from the line have asked no AI yet. Absent: none is known. */
+  startsOut?(client: PoolClient, now: Date): Promise<number>;
   /** 0283: one page of the runs that wait for AIs, oldest first, after the cursor. */
   aisCandidates?(input: Readonly<{ after: WaitingRunCursor | null; limit: number }>): Promise<ReadonlyArray<WaitingRun>>;
 }
@@ -565,17 +573,17 @@ export interface AskRoomReader {
  * the room as it measured this run under the lock (its START, the instant, and the owner's windows), so the waker plans
  * the new run inside the person's room exactly as `#submitWithRoom` does (`personRoomOf(preview)`); a second
  * NEEDS_READMISSION (the plan moved) carries none. ASK_AGAIN: the room would start it, but the new version no longer
- * offers one of its choices; nothing was written, and the waker closes it ("please ask again"). NEEDS_READMISSION's `dig`
- * says the run is a dig, which is never re-admitted: a new run would carry none of its records. DIG_PLACE_GONE: the public
+ * offers one of its choices; nothing was written, and the waker closes it ("please ask again"). NEEDS_READMISSION's `sameRun`
+ * says the run is never re-admitted: a dig, whose new run would carry none of its records, or one that started once and is back in line (0283). DIG_PLACE_GONE: the public
  * debate (or the private copy) a waiting dig was pressed on is not there for it any more; nothing was written, and the
- * waker closes it. ASK_AGAIN too: a dig this release admitted on a version it no longer passes.
+ * waker closes it. ASK_AGAIN too: such a run, admitted by this release on a version it no longer passes.
  */
 export type WaitingStart<T> =
   | Readonly<{ kind: "STARTED"; runId: string; value: T }>
   | Readonly<{ kind: "SITE_FULL" | "PERSON_FULL" | "GONE" | "PLAN_CHANGED" | "FUNDING_FAILED" | "ACCOUNT_HELD" }>
   | Readonly<{ kind: "SITE_BUSY" | "SWITCHING" | "ASK_AGAIN" | "WAITS_FOR_AIS" | "LOOK_AT_AIS" }>
   | Readonly<{ kind: "DIG_PLACE_GONE"; place: Exclude<WaitingDigPlace, "OPEN"> }>
-  | Readonly<{ kind: "NEEDS_READMISSION"; planId: PlanId | null; preview?: RoomPreview; dig?: true }>;
+  | Readonly<{ kind: "NEEDS_READMISSION"; planId: PlanId | null; preview?: RoomPreview; sameRun?: true }>;
 
 /**
  * Side-by-side C11: what the waker hands `startWaiting` the second time, once it has planned a re-admission outside
@@ -596,7 +604,8 @@ export type Readmission = Readonly<{
 
 /** What the waker asks of the room (B7b). */
 export interface AskWaitingLinePort {
-  wakeCandidates(input: Readonly<{ after: WaitingRunCursor | null; everyPerson: boolean }>): Promise<ReadonlyArray<WaitingRun>>;
+  /** `waitsForAis` (0283): the runs marked as waiting for AIs too, for a tick that does not look at the AIs. */
+  wakeCandidates(input: Readonly<{ after: WaitingRunCursor | null; everyPerson: boolean; waitsForAis?: boolean }>): Promise<ReadonlyArray<WaitingRun>>;
   /**
    * `enqueue` queues the started run's first job on the transaction it is given (the start's own, as its last
    * statement); side-by-side C11: `runId` is the run that starts, the new run of a re-admission included.
@@ -1301,10 +1310,11 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
   }
 
   /** B7b: one page (a hundred at most) of the runs worth trying this tick, oldest first, after the cursor. */
-  wakeCandidates(input: Readonly<{ after: WaitingRunCursor | null; everyPerson: boolean }>): Promise<ReadonlyArray<WaitingRun>> {
+  wakeCandidates(input: Readonly<{ after: WaitingRunCursor | null; everyPerson: boolean; waitsForAis?: boolean }>): Promise<ReadonlyArray<WaitingRun>> {
     const pageSize = 100;
     return this.#options.line.wakeCandidates({
-      now: this.#clock(), after: input.after, limit: pageSize, everyPerson: input.everyPerson
+      now: this.#clock(), after: input.after, limit: pageSize, everyPerson: input.everyPerson,
+      ...(input.waitsForAis === true ? { waitsForAis: true } : {})
     });
   }
 
@@ -1376,7 +1386,8 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
    *
    * 0283, `ais`: whether its AIs can be reached, as the waker found it before it asked. A run the windows and the site's day would start,
    * and whose AIs are BUSY, waits for them (WAITS_FOR_AIS), whichever reason it waited for until now and whichever release admitted it, so
-   * nothing about it is asked of any AI. When they are GONE from this release a debate is re-admitted as one another release admitted (step
+   * nothing about it is asked of any AI. So does one whose start would be a TRY while another start from the line is still out: every start
+   * takes this lock, so the tries of one minute, of two processes or after a restart, are never two. When they are GONE from this release a debate is re-admitted as one another release admitted (step
    * 2), and a dig is closed (ASK_AGAIN). A run that waited for AIs and is held back by anything else from here on waits for that, and no
    * longer for AIs. Absent (nobody looked): the run is treated as before 0283.
    */
@@ -1392,9 +1403,11 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
       // version compare and the re-check below see the same pointer as the start they decide.
       const active = gate?.activeSettingsVersion === undefined ? undefined : await gate.activeSettingsVersion(tx);
       const digPlace = await this.#options.line.readWaitingDig?.(tx, run.runId) ?? null;
-      // Never started as it stands: another release admitted it, or (S13) its version is not the active one, which moves no dig.
+      // No new run may take its place: it starts as this run, on the version it has, or is closed.
+      const sameRun = digPlace !== null || run.backInLine === true;
+      // Never started as it stands: another release admitted it, or (S13) its version is not the active one, which moves no such run.
       const stale = gate !== undefined && (run.releaseKey !== gate.releaseKey
-        || (digPlace === null && (ais === "GONE" || (active !== undefined && run.registerVersion !== active))));
+        || (!sameRun && (ais === "GONE" || (active !== undefined && run.registerVersion !== active))));
       // S13: a READMIT planned on a version that is no longer the active one plans again (step 4). Final fix wave S4: so
       // does an ASK_AGAIN decided on one (any re-admission naming its version): "please ask again" is never said on a
       // version that is no longer active, whose choices the person might still have.
@@ -1408,10 +1421,10 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
         : readmission === undefined && !stale ? run.registerVersion : undefined;
       let versionGone = false;
       if (gate !== undefined && !(await gate.ownReleaseIsCurrent(tx, startVersion))) {
-        // Only a dig starts on a version that is not the active one (above). When this release no longer passes that version, the dig can
+        // Only such a run starts on a version that is not the active one (above). When this release no longer passes that version, it can
         // never start here: it is measured as any run and then closed (`versionGone`, below), never SWITCHING, which would end the
         // waker's whole pass at every look.
-        const ownOlderVersion = readmission === undefined && digPlace !== null && active !== undefined && startVersion !== undefined && startVersion !== active;
+        const ownOlderVersion = readmission === undefined && sameRun && active !== undefined && startVersion !== undefined && startVersion !== active;
         if (!ownOlderVersion || !(await gate.ownReleaseIsCurrent(tx))) return Object.freeze({ kind: "SWITCHING" as const });
         versionGone = true;
       }
@@ -1479,7 +1492,7 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
         return Object.freeze({ kind: siteFull ? "SITE_FULL" as const : "PERSON_FULL" as const });
       }
       if (ais === "NOT_LOOKED") return Object.freeze({ kind: "LOOK_AT_AIS" as const });
-      if (ais === "BUSY") {
+      if (ais === "BUSY" || (ais === "TRY" && (await this.#options.line.startsOut?.(tx, now) ?? 0) > 0)) {
         await this.#options.line.recordReason(tx, run.runId, Object.freeze({ ...aisWaitReason(now), at: now }));
         await this.#recordAisWait(tx, run.runId, run.waitsForAis ?? "BUSY", now);
         return Object.freeze({ kind: "WAITS_FOR_AIS" as const });
@@ -1507,11 +1520,11 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
       // room as measured here, so the plan's picker can step down to fit the person's windows.
       if (readmission === undefined && stale) {
         const preview: RoomPreview = Object.freeze({ admission, estimateMicros, now, personUses, waitReason });
-        return Object.freeze({ kind: "NEEDS_READMISSION" as const, planId, preview, ...(digPlace === null ? {} : { dig: true as const }) });
+        return Object.freeze({ kind: "NEEDS_READMISSION" as const, planId, preview, ...(sameRun ? { sameRun: true as const } : {}) });
       }
-      // The settings the dig was asked with are no longer offered: closed as a choice that is gone, at the moment it would have started, so
+      // The settings it was asked with are no longer offered: closed as a choice that is gone, at the moment it would have started, so
       // it uses nothing, its person can ask again, and it does not stay at the head of everybody's line.
-      if (versionGone || readmission?.plan.kind === "ASK_AGAIN" || (readmission === undefined && ais === "GONE" && digPlace !== null)) return Object.freeze({ kind: "ASK_AGAIN" as const });
+      if (versionGone || readmission?.plan.kind === "ASK_AGAIN" || (readmission === undefined && ais === "GONE" && sameRun)) return Object.freeze({ kind: "ASK_AGAIN" as const });
       if (readmission !== undefined && readmit !== null) {
         const newRunId = await readmission.createRun();
         await recordRunSupersession(tx, { oldRunId: run.runId, newRunId });
@@ -1524,11 +1537,17 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
         if (gate === undefined || toRegisterVersion === undefined || this.#options.line.startInRelease === undefined) {
           throw new TypeError("ASK_ROOM_HAND_OVER_UNCOMPOSED");
         }
-        const moved = await this.#options.line.startInRelease(tx, { runId: run.runId, at: now, toReleaseKey: gate.releaseKey, toRegisterVersion });
+        const moved = run.backInLine === true ? await this.#startReturned(tx, run.runId, now, { releaseKey: gate.releaseKey, registerVersion: toRegisterVersion })
+          : await this.#options.line.startInRelease(tx, { runId: run.runId, at: now, toReleaseKey: gate.releaseKey, toRegisterVersion });
         // Nothing was written: the run left the line, or a switch or an activation came in between; its place is untouched.
         if (moved === "NOT_WAITING") return Object.freeze({ kind: "GONE" as const });
         if (moved !== "STARTED") return Object.freeze({ kind: "SWITCHING" as const });
-        await this.#openStartWith(tx, { runId: run.runId, access, heldMicros: estimateMicros, now }, entitlement, basis);
+        await this.#openStartWith(tx, { runId: run.runId, access, heldMicros: estimateMicros, now, held: run.backInLine === true }, entitlement, basis);
+        const value = await enqueue(tx, run.runId);
+        return Object.freeze({ kind: "STARTED" as const, runId: run.runId, value });
+      }
+      if (run.backInLine === true) {
+        if (await this.#startReturned(tx, run.runId, now, null) !== "STARTED") return Object.freeze({ kind: "GONE" as const });
         const value = await enqueue(tx, run.runId);
         return Object.freeze({ kind: "STARTED" as const, runId: run.runId, value });
       }
@@ -1576,14 +1595,22 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
     throw new TypedDomainError("ASK_ROOM_DAY_UNSETTLED", "The site's day kept turning while a decision waited");
   }
 
+  /** 0283: such a run has its hold, and what pays for it, since it first started. */
+  async #startReturned(tx: PoolClient, runId: string, at: Date, to: Readonly<{ releaseKey: string; registerVersion: number }> | null): Promise<WaitingStartInRelease> {
+    if (this.#options.line.startReturned === undefined) throw new TypeError("ASK_ROOM_RETURN_UNCOMPOSED");
+    return this.#options.line.startReturned(tx, { runId, at, to });
+  }
+
   /** The hold, then (billing on, an owner's run) the charge scope, pinned to the ONE entitlement it was given. */
   async #openStartWith(tx: PoolClient, input: Readonly<{
     runId: string;
     access: RunOwnershipAccess;
     heldMicros: number;
     now: Date;
+    /** It holds since an earlier start. */
+    held?: boolean;
   }>, entitlement: PinnedEntitlement | null, basis: FundingBasis | null = null): Promise<void> {
-    await this.#options.spend.openHold(tx, { runId: input.runId, heldMicros: input.heldMicros });
+    if (input.held !== true) await this.#options.spend.openHold(tx, { runId: input.runId, heldMicros: input.heldMicros });
     const entitlements = this.#options.entitlements;
     const ownerRef = input.access.ownerRef;
     if (entitlements === null || ownerRef === null) return;

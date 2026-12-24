@@ -1532,7 +1532,8 @@ const application = new PostgresAskApplication(pool, dispatcher, {
   ...(askRoom === undefined ? {} : { room: askRoom, waitingLine: askRoom }),
   // Migration 0283: a debate waits for AIs in that line, and the waker looks at the gates' own counts and the last health checks for them.
   ...(askRoom === undefined || previewGate === undefined ? {} : { waitingAis: createWaitingAis({
-    addresses: declaredProviderTargets, gates: gateStatePortsOf(previewGate), readLatest: (providerRefs) => probeReader.readLatest(providerRefs)
+    addresses: declaredProviderTargets, gates: gateStatePortsOf(previewGate, { details: true }),
+    readLatest: (providerRefs) => probeReader.readLatest(providerRefs), readAbsentSince: (providerRef) => new RunWaitRepository(pool).absentSince(providerRef)
   }) }),
   ...(askBilling === undefined ? {} : { billing: askBilling }),
   resolveDiscoveredPanel: resolveProviderPanel,

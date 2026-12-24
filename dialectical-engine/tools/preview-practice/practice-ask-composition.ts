@@ -401,7 +401,7 @@ export async function composePracticeAsk(input: Readonly<{
     // As main.ts: a debate waits for AIs in that line; the gates' own counts are read over the forwarded sockets, no AI asked.
     ...(askRoom === undefined || previewGate === undefined ? {} : { waitingAis: createWaitingAis({
       addresses: declaredProviderTargets, gates: practiceGateStatePorts(settings, input.sockets),
-      readLatest: (providerRefs) => probes.readLatest(providerRefs)
+      readLatest: (providerRefs) => probes.readLatest(providerRefs), readAbsentSince: (providerRef) => new RunWaitRepository(pool).absentSince(providerRef)
     }) }),
     resolveDiscoveredPanel: resolveProviderPanel,
     // Side-by-side spec §13, as main.ts: the active version and each version's members (S10 reads them per ask).

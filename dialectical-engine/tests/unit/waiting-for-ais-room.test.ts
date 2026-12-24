@@ -24,7 +24,8 @@ const waitingRun = (extra: Partial<WaitingRun> = {}): WaitingRun => Object.freez
   runId: randomUUID(), waitingSince: new Date("2026-12-01T09:00:00.000Z"), releaseKey: TEST_RELEASE_KEY, ownerRef: OWNER, legacyAskerId: null, planTier: "free",
   compositionBudgetTier: "low", depth: 1, makerCount: 2, waitsFor: "PERSON", personRecheckAt: RECHECK, reasonAt: NOW, ...extra });
 
-function arrange(input: { spent?: number; daySpent?: number; mine?: readonly WaitingRunRef[]; blocking?: boolean; dig?: boolean; plan?: "FREE"; funding?: "REVOKED" | "HELD" } = {}) {
+function arrange(input: { spent?: number; daySpent?: number; mine?: readonly WaitingRunRef[]; blocking?: boolean; dig?: boolean; plan?: "FREE"; funding?: "REVOKED" | "HELD"; out?: number; share?: number;
+  returned?: "NOT_WAITING"; release?: string; version?: number; older?: boolean } = {}) {
   const written: string[] = [];
   const line: AskRoomLine = {
     siteLineBlocking: async () => input.blocking ?? false, wakeCandidates: async () => [], waitingForOwner: async () => input.mine ?? [],
@@ -34,7 +35,10 @@ function arrange(input: { spent?: number; daySpent?: number; mine?: readonly Wai
     markStarted: async (_tx, runId) => { written.push(`started ${runId}`); },
     readWaitingDig: async () => (input.dig === true ? "OPEN" : null),
     recordAisWait: async (_tx, runId, waitsFor) => { written.push(`${waitsFor} ${runId}`); return true; },
-    aisCandidates: async () => []
+    aisCandidates: async () => [],
+    ...(input.out === undefined ? {} : { startsOut: async () => input.out! }),
+    startReturned: async (_tx, { runId, to }) => { written.push(`again ${runId} ${to === null ? "-" : `${to.releaseKey} ${to.registerVersion}`}`); return input.returned ?? "STARTED"; },
+    startInRelease: async (_tx, { runId }) => { written.push(`moved ${runId}`); return "STARTED"; }
   };
   const client = { query: vi.fn(async () => ({ rows: [], rowCount: 0 })), release: vi.fn() };
   const room = new AskRoom({
@@ -46,6 +50,12 @@ function arrange(input: { spent?: number; daySpent?: number; mine?: readonly Wai
       billingPlans: billingPlansFromValue(BILLING_PLANS_DEPLOYMENT_REGISTER_ROW.value, BILLING_PLANS_DEPLOYMENT_REGISTER_ROW.sourceRef),
       entitlements: { current: async () => ({ planId: "FREE" as const, eventId: randomUUID() }), recordRunChargeScope: async () => undefined,
         ...(input.funding === undefined ? {} : { readRunFundingBasis: async () => ({ kind: "INTERNAL" }) as never }) } }),
+    // The person has as many debates running as one person may have at once.
+    ...(input.share === undefined ? {} : { gate: { releaseKey: TEST_RELEASE_KEY, siteConcurrentDebates: 100, ownReleaseIsCurrent: async () => true,
+      activeDebates: async () => 0, ownerConcurrentDebates: input.share, ownerActiveDebates: async () => input.share! } }),
+    ...(input.release === undefined ? {} : { gate: { releaseKey: input.release, siteConcurrentDebates: 100, activeDebates: async () => 0,
+      ownReleaseIsCurrent: async (_tx: unknown, version?: number) => input.older !== true || version === undefined || version === input.version,
+      ...(input.version === undefined ? {} : { activeSettingsVersion: async () => input.version! }) } }),
     ...(input.funding === undefined ? {} : { funding: { assertProviderFundingAdmission: async () => { throw new Error("test: not admitted"); },
       readRunFundingState: async () => input.funding } as never }), dailyCeilingMicros: 100_000, closeBasisPoints: 9_500,
     waitingLinePerPerson: 1, clock: () => NOW
@@ -120,6 +130,24 @@ describe("the waker's look at a waiting run", () => {
     }
   });
 
+  it("a start that is only a try goes alone: while another run from the line has asked no AI yet, it waits", async () => {
+    for (const [out, ais, kind] of [[0, "TRY", "STARTED"], [undefined, "TRY", "STARTED"], [1, "TRY", "WAITS_FOR_AIS"], [1, "READY", "STARTED"]] as const) {
+      const { look, written } = arrange(out === undefined ? {} : { out });
+      const run = waitingRun({ waitsForAis: "ONE_COMPANY" });
+      expect(await look(run, ais), `${out} ${ais}`).toBe(kind);
+      expect(written.some((entry) => entry.startsWith("hold"))).toBe(kind === "STARTED");
+      if (kind === "WAITS_FOR_AIS") expect(written).toEqual([`PERSON ${run.runId} ${RECHECK.toISOString()}`, `ONE_COMPANY ${run.runId}`]);
+    }
+  });
+
+  it("a person with as many debates running as they may have: their others wait for that, but one that waits for AIs keeps its own reason", async () => {
+    const [plain, forAis] = [ref(), ref("BUSY")];
+    const { look, written } = arrange({ share: 1, mine: [plain, forAis] });
+    expect(await look(waitingRun(), "READY")).toBe("PERSON_FULL");
+    expect(written.some((entry) => entry.startsWith(`PERSON ${plain.runId}`))).toBe(true);
+    expect(written.some((entry) => entry.includes(forAis.runId))).toBe(false);
+  });
+
   it("the month or the day filled meanwhile: it waits for that, and for AIs no more", async () => {
     for (const [full, kind] of [[{ spent: 20_000 }, "PERSON_FULL"], [{ daySpent: 100_000 }, "SITE_FULL"]] as const) {
       const { look, written } = arrange(full);
@@ -148,5 +176,56 @@ describe("the waker's look at a waiting run", () => {
     const { look, written } = arrange({ dig: true });
     expect(await look(waitingRun({ waitsForAis: "BUSY" }), "GONE")).toBe("ASK_AGAIN");
     expect(written.some((entry) => /^(hold|started)/u.test(entry))).toBe(false);
+  });
+});
+
+describe("a run that is back in line after its first start", () => {
+  const back = (extra: Partial<WaitingRun> = {}) => waitingRun({ waitsForAis: "BUSY", backInLine: true, ...extra });
+
+  it("starts again as itself: no second hold, no second start", async () => {
+    const { look, written } = arrange();
+    const run = back();
+    expect(await look(run, "READY")).toBe("STARTED");
+    expect(written.filter((entry) => !entry.startsWith("REACHED"))).toEqual([`again ${run.runId} -`]);
+  });
+
+  it("whose place is gone meanwhile is left alone", async () => {
+    const { room } = arrange({ returned: "NOT_WAITING" });
+    const enqueue = vi.fn(async () => "job");
+    expect((await room.startWaiting(back(), enqueue, undefined, "READY")).kind).toBe("GONE");
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it("waits on while its AIs are away, and for the month when that filled", async () => {
+    const { look, written } = arrange();
+    expect(await look(back(), "BUSY")).toBe("WAITS_FOR_AIS");
+    expect(written.some((entry) => /^(hold|again)/u.test(entry))).toBe(false);
+    expect(await arrange({ spent: 20_000 }).look(back(), "READY")).toBe("PERSON_FULL");
+  });
+
+  it("is never admitted again as a new debate: this release has its AIs no more, so it is closed", async () => {
+    const { look, written } = arrange();
+    expect(await look(back(), "GONE")).toBe("ASK_AGAIN");
+    expect(written.some((entry) => /^(hold|again|started)/u.test(entry))).toBe(false);
+  });
+
+  it("admitted by an earlier release: it is moved to this one as the same run, and holds no second time", async () => {
+    const release = ["r2", "aaaaaaaaaaaa"].join("-");
+    const { room, written } = arrange({ release, version: 9 });
+    const run = back();
+    const first = await room.startWaiting(run, async () => "job", undefined, "READY");
+    expect(first).toMatchObject({ kind: "NEEDS_READMISSION", sameRun: true });
+    if (first.kind !== "NEEDS_READMISSION") throw new Error("test: not asked for a plan");
+    const again = await room.startWaiting(run, async () => "job", { registerVersion: 9, plan: { kind: "HAND_OVER", planId: first.planId },
+      createRun: async () => { throw new Error("test: a new run"); } }, "READY");
+    expect(again).toMatchObject({ kind: "STARTED", runId: run.runId });
+    expect(written.filter((entry) => !entry.startsWith("REACHED"))).toEqual([`again ${run.runId} ${release} 9`]);
+  });
+
+  it("on settings this release passes but no longer makes active, it starts where it stands; on those it no longer passes, it is closed", async () => {
+    for (const [older, kind] of [[false, "STARTED"], [true, "ASK_AGAIN"]] as const) {
+      const { look } = arrange({ release: TEST_RELEASE_KEY, version: 9, older });
+      expect(await look(back({ registerVersion: 8 }), "READY")).toBe(kind);
+    }
   });
 });

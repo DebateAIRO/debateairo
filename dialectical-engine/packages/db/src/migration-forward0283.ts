@@ -5,21 +5,28 @@ import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-cha
 
 /**
  * 0283, a debate or dig that waits for AIs (expand; migrations/lineage/README.md "A debate or dig that waits for AIs (0283)"): one table beside
- * 0083's waiting line that says whether a waiting run waits for AIs, its one writer, its read and its count. The table is no role's; the
- * writer and the count are the system login's, the read the API's. Nothing earlier changes, so it amends no step. It keeps 0130's verifier
- * and has no replayVerifierSql: its check is its postcondition, compared on every later migrate().
+ * 0083's waiting line that says whether a waiting run waits for AIs, its one writer, its read and its count, how long an AI has been away,
+ * and the way back in line of a run that started and found its AIs away before it asked any: two tables, the line's view with those runs in
+ * it, and the functions that put a run there and start it again. The tables are no role's. Nothing earlier changes, so it amends no step. It
+ * keeps 0130's verifier and has no replayVerifierSql: its check is its postcondition, compared on every later migrate().
  */
 const NAME = "0283_waiting_for_ais.sql";
 const VERSION = "waiting-for-ais-forward0283-v1";
 const MANIFEST_PATH = "lineage/waiting-for-ais-forward0283.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0281_public_debate_result.sql";
-const TABLES = ["core.run_ais_wait"] as const;
+const TABLES = ["core.run_ais_wait", "core.run_line_return", "core.run_line_restart"] as const;
+const VIEWS = ["core.run_in_line_v"] as const;
 /** The functions the step creates, digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS = [
   "core.record_run_ais_wait(uuid,text,timestamptz)",
   "core.run_waits_for_ais(uuid)",
-  "core.count_ais_wait(timestamptz)"
+  "core.count_ais_wait(timestamptz)",
+  "core.provider_absent_since(text)",
+  "core.run_is_back_in_line(uuid)",
+  "core.return_run_to_line(uuid,uuid,text,timestamptz)",
+  "core.start_returned_run(uuid,timestamptz,text,bigint)",
+  "core.runs_restarted_since(timestamptz)"
 ] as const;
 const AMENDS: readonly never[] = [];
 const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0283_${detail}`); };
@@ -29,7 +36,7 @@ const exactKeys = (value: unknown, keys: readonly string[]): value is Record<str
   && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 const digest = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/u.test(value);
 
-/** The tables (owner, ACL, columns, constraints, indexes, triggers) and the functions, whole. */
+/** The tables (owner, ACL, columns, constraints, indexes, triggers), the view (owner, ACL, options, text) and the functions, whole. */
 async function postconditionEvidence(client: PoolClient): Promise<string> {
   const tables = (await client.query(`
     SELECT relation,pg_get_userbyid(c.relowner) owner,c.relkind,c.relpersistence,c.relrowsecurity rls,c.relforcerowsecurity force_rls,
@@ -40,13 +47,18 @@ async function postconditionEvidence(client: PoolClient): Promise<string> {
       (SELECT jsonb_agg(t.tgname||':'||t.tgenabled::text||':'||pg_get_triggerdef(t.oid) ORDER BY t.tgname) FROM pg_trigger t WHERE t.tgrelid=c.oid AND NOT t.tgisinternal) triggers
     FROM unnest($1::text[]) relation JOIN pg_class c ON c.oid=to_regclass(relation) ORDER BY relation`, [TABLES])).rows;
   if (tables.length !== TABLES.length) return fail("POSTCONDITION_OBJECTS");
+  const views = (await client.query(`
+    SELECT relation,pg_get_userbyid(c.relowner) owner,c.reloptions options,encode(sha256(convert_to(pg_get_viewdef(c.oid),'UTF8')),'hex') definition,
+      (SELECT jsonb_agg(g.item ORDER BY g.item) FROM (SELECT pg_get_userbyid(a.grantee)||':'||a.privilege_type||':'||a.is_grantable::text item FROM aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a) g) acl
+    FROM unnest($1::text[]) relation JOIN pg_class c ON c.oid=to_regclass(relation) AND c.relkind='v' ORDER BY relation`, [VIEWS])).rows;
+  if (views.length !== VIEWS.length) return fail("POSTCONDITION_OBJECTS");
   const functions = (await client.query(`
     SELECT signature,pg_get_userbyid(p.proowner) owner,p.prosecdef definer,p.proconfig config,p.provolatile volatility,
       encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex') definition,
       (SELECT jsonb_agg(g.item ORDER BY g.item) FROM (SELECT coalesce(pg_get_userbyid(nullif(a.grantee,0)),'PUBLIC')||':'||a.privilege_type||':'||a.is_grantable::text item FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a) g) acl
     FROM unnest($1::text[]) signature JOIN pg_proc p ON p.oid=to_regprocedure(signature) ORDER BY signature`, [FUNCTIONS])).rows;
   if (functions.length !== FUNCTIONS.length) return fail("POSTCONDITION_OBJECTS");
-  return sha(JSON.stringify({ tables, functions }));
+  return sha(JSON.stringify({ tables, views, functions }));
 }
 
 export async function loadForward0283(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {

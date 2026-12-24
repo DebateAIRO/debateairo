@@ -1,6 +1,7 @@
 /**
  * When the AIs a waiting debate or dig needs count as reachable again (apps/api/src/waiting-for-ais.ts, migration 0283), found without asking
- * any AI: what each gate has counted, what the last checks said, how long an AI has been away, and how many waiting runs may start at once.
+ * any AI: whether the gates clear their own counts (where one does not, nobody waits for AIs), what each gate has counted, what the last checks
+ * said and how long an AI has been away, and which start is only a try.
  * The start itself is proven on a real database in tests/integration/waiting-for-ais-0283.test.ts. Made-up gates and checks.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -34,16 +35,18 @@ const MINUTE = 60_000;
 /** A site with these AIs, every gate open and nothing counted; each member of `site` can be changed between two looks. */
 function arrange(models: readonly string[] = [GLM, DEEPSEEK]) {
   const site = { now: new Date("2026-12-01T10:00:00.000Z"), unreachable: false, dayLeft: true, stateReads: 0, roomReads: 0,
-    gates: new Map<string, Partial<PreviewGateState> & { count?: number; posts?: number }>(), checks: new Map<string, ProviderProbeRecord>() };
+    clears: true, gates: new Map<string, Partial<PreviewGateState> & { count?: number; posts?: number; down?: true; clears?: boolean }>(),
+    checks: new Map<string, ProviderProbeRecord>(), awaySince: new Map<string, Date>() };
   const addresses = models.map((model) => ({ providerRef: `at:${model}`, maker: previewModelRow(model)!.maker, model }));
   const stateOf = (gate: string) => async (): Promise<PreviewGateState> => {
     site.stateReads += 1;
-    if (site.unreachable) throw new TypedDomainError("PREVIEW_GATE_UNREACHABLE", "test");
-    const { count = 0, posts = 0, ...rest } = site.gates.get(gate) ?? {};
+    const { count = 0, posts = 0, down, clears = site.clears, ...rest } = site.gates.get(gate) ?? {};
+    if (site.unreachable || down === true) throw new TypedDomainError("PREVIEW_GATE_UNREACHABLE", "test");
     return { provider: gate, state: "active", reason: null, haltedAt: null, activatedAt: null, openUntilUtc: null, windowOpen: true, today: "2026-12-01",
       enabledModels: models, halts: [], haltsTotal: 0, haltEntry: null, reopens: [], serverCommand: "none",
       reopen: { offered: false, allowedNow: false, refusal: null, usedToday: 0, dayLimit: 0 },
-      counts: { today_posts: posts, max_paid_posts_per_day: 10, unsent_streak: count } as unknown as PreviewGateState["counts"], ...rest };
+      counts: { today_posts: posts, max_paid_posts_per_day: 10, unsent_streak: count } as unknown as PreviewGateState["counts"],
+      ...(clears ? { trials: { clearsFrom: 1 } as unknown as NonNullable<PreviewGateState["trials"]> } : {}), ...rest };
   };
   const terms = Object.freeze({ roleModels: { answerWriter: GLM, answerChecker: DEEPSEEK, storyteller: GLM, storyChecker: DEEPSEEK }, roleProviderRefs: [], storyRounds: 2,
     callOutputTokens: { debate: 8192, storyteller: 32_768, storytellerRetry: 65_536, storyChecker: 8192 }, maxCooldownHoldsPerRun: 1 });
@@ -55,10 +58,13 @@ function arrange(models: readonly string[] = [GLM, DEEPSEEK]) {
   const room: PreviewBudgetGateSettings = Object.freeze({ ...terms, askProbeModelIds: [], readUnfinishedRuns: async () => [], termsForVersion: async () => terms,
     remaining: { [OPEN_GATE]: remaining, [OTHER_GATE]: remaining } });
   const ais = createWaitingAis({ addresses, gates: { [OPEN_GATE]: { state: stateOf(OPEN_GATE) }, [OTHER_GATE]: { state: stateOf(OTHER_GATE) } },
-    readLatest: async (refs) => [...site.checks.values()].filter((row) => refs.includes(row.providerRef)), clock: () => site.now });
+    readLatest: async (refs) => [...site.checks.values()].filter((row) => refs.includes(row.providerRef)),
+    readAbsentSince: async (ref) => site.awaySince.get(ref) ?? null, clock: () => site.now });
   const panel = ais.lineUp(models);
   const run = (extra: Partial<WaitingAisRun> = {}): WaitingAisRun => ({ panel, receipt: RECEIPT, storyTier: "low", rotated: false, ...extra });
   const check = (model: string, state: "HEALTHY" | "ABSENT", at: Date = site.now): void => {
+    if (state === "HEALTHY") site.awaySince.delete(`at:${model}`);
+    else if (!site.awaySince.has(`at:${model}`)) site.awaySince.set(`at:${model}`, at);
     site.checks.set(model, { probeEvidenceRef: "probe", providerRef: `at:${model}`, maker: previewModelRow(model)!.maker, state, modelId: state === "HEALTHY" ? model : null,
       failureCode: state === "HEALTHY" ? null : "PROVIDER_PROBE_TIMED_OUT", probedAt: at });
   };
@@ -77,6 +83,35 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("gates that do not clear their own counts", () => {
+  it("nobody is offered to wait for AIs, and the line starts its runs without a look, while one gate that answers does not say it clears its count", async () => {
+    const { ais, room, site } = arrange([GLM, DEEPSEEK, HAIKU]);
+    const now = async () => [await ais.offered(), await ais.pass(room).inUse()];
+    expect(await now()).toEqual([true, true]);
+    // A gate program from before the clearing call, or one that makes it only at a higher count.
+    for (const gate of [OPEN_GATE, OTHER_GATE]) {
+      site.gates.set(gate, { clears: false });
+      expect(await now()).toEqual([false, false]);
+      site.gates.set(gate, { clears: false, trials: { clearsFrom: 4 } as unknown as NonNullable<PreviewGateState["trials"]> });
+      expect(await now()).toEqual([false, false]);
+      site.gates.delete(gate);
+    }
+    site.clears = false;
+    expect(await now()).toEqual([false, false]);
+  });
+
+  it("a gate that does not answer says neither: the others decide; none answering, nobody new waits, and those who do are left where they are", async () => {
+    const { ais, room, site } = arrange([GLM, DEEPSEEK, HAIKU]);
+    const now = async () => [await ais.offered(), await ais.pass(room).inUse()];
+    site.gates.set(OTHER_GATE, { down: true });
+    expect(await now()).toEqual([true, true]);
+    site.gates.set(OPEN_GATE, { clears: false });
+    expect(await now()).toEqual([false, false]);
+    site.unreachable = true;
+    expect(await now()).toEqual([false, true]);
+  });
+});
+
 describe("a gate that lets a waiting run start", () => {
   it("open, with nothing counted and every AI's last check good, or none known: ready", async () => {
     const { look, check } = arrange();
@@ -88,40 +123,26 @@ describe("a gate that lets a waiting run start", () => {
 
   it.each([
     ["shut", { state: "halted" as const }], ["never opened", { state: "initialized" as const }], ["its window over", { windowOpen: false }],
-    ["the AI not allowed", { enabledModels: [GLM] }], ["its calls for the day used", { posts: 10 }], ["two calls counted", { count: 2 }], ["four counted", { count: 4 }]
+    ["the AI not allowed", { enabledModels: [GLM] }], ["its calls for the day used", { posts: 10 }], ["one call counted", { count: 1 }], ["four counted", { count: 4 }]
   ])("not %s", async (_label, gate) => {
     const { look, site, later } = arrange();
     site.gates.set(OPEN_GATE, gate);
     expect(await look()).toBe("BUSY");
-    // Time alone never opens it: another call's answer does, or the Owner.
+    // Time alone never opens it: an answered call does, the gate's own small one among them, or the Owner.
     later(6 * 60 * MINUTE);
     expect(await look()).toBe("BUSY");
     site.gates.delete(OPEN_GATE);
     expect(await look()).toBe("READY");
   });
 
-  it("two calls counted stop even a debate that would ask one AI there, however long they are left alone", async () => {
-    const { look, site, later, run, panel } = arrange([GLM, DEEPSEEK, HAIKU]);
-    const one = run({ panel: [panel[0]!, panel[2]!] });
-    expect(await look(one)).toBe("READY");
-    site.gates.set(OPEN_GATE, { count: 2 });
-    expect(await look(one)).toBe("BUSY");
-    later(6 * 60 * MINUTE);
-    expect(await look(one)).toBe("BUSY");
-  });
-
-  it("one call counted: only once the gate has been left alone for an hour, counted again from any answer in between", async () => {
-    const { look, site, later } = arrange();
-    site.gates.set(OPEN_GATE, { count: 1 });
-    expect(await look()).toBe("BUSY");
-    later(WAITING_AIS_RULES.countedOnceMs - 1);
-    expect(await look()).toBe("BUSY");
-    later(1);
+  it("a gate that counts keeps nobody waiting who does not need it: with two companies behind the others, the debate starts", async () => {
+    const { look, site, run, panel } = arrange([GLM, DEEPSEEK, HAIKU]);
+    site.gates.set(OTHER_GATE, { count: 3 });
     expect(await look()).toBe("READY");
-    site.gates.set(OPEN_GATE, { count: 0 });
-    expect(await look()).toBe("READY");
-    site.gates.set(OPEN_GATE, { count: 1 });
-    expect(await look()).toBe("BUSY");
+    // One that has only one other company behind the rest waits for that gate alone.
+    expect(await look(run({ panel: [panel[0]!, panel[2]!] }))).toBe("BUSY");
+    site.gates.set(OTHER_GATE, { count: 0 });
+    expect(await look(run({ panel: [panel[0]!, panel[2]!] }))).toBe("READY");
   });
 
   it("not one that does not answer, and an AI with no gate is never counted on", async () => {
@@ -143,49 +164,58 @@ describe("a gate that lets a waiting run start", () => {
 });
 
 describe("an AI whose last check did not answer", () => {
-  it("is worth one try after three quiet minutes, and longer the longer it is away, up to half an hour", async () => {
-    const { look, check, later, site } = arrange();
+  it("is worth a try after three quiet minutes, and longer the longer it has been away by its stored checks, up to half an hour", async () => {
+    const { look, check, later, site, ais, room, run } = arrange();
+    const quietMinutes = async (): Promise<number> => {
+      let minutes = 0;
+      while (await look() === "BUSY" && minutes < 60) { later(MINUTE); minutes += 1; }
+      expect(await look()).toBe("TRY");
+      return minutes;
+    };
     check(GLM, "ABSENT");
     check(DEEPSEEK, "HEALTHY");
-    expect(await look()).toBe("BUSY");
-    later(WAITING_AIS_RULES.quietFromMs - 1);
-    expect(await look()).toBe("BUSY");
-    later(1);
-    expect(await look()).toBe("READY");
-    // The next check, ten minutes into the spell, failed too: ten quiet minutes now.
+    expect(await quietMinutes()).toBe(3);
+    // The next check, ten minutes into the spell, failed too: ten quiet minutes now, whichever process looks.
     later(7 * MINUTE);
     check(GLM, "ABSENT");
-    later(10 * MINUTE - 1);
-    expect(await look()).toBe("BUSY");
-    later(1);
-    expect(await look()).toBe("READY");
+    expect(await quietMinutes()).toBe(10);
     later(5 * 60 * MINUTE);
     check(GLM, "ABSENT");
-    later(WAITING_AIS_RULES.quietToMs - 1);
-    expect(await look()).toBe("BUSY");
-    later(1);
-    expect(await look()).toBe("READY");
+    expect(await quietMinutes()).toBe(30);
     // It answered, and went again: a new spell, three minutes.
     check(GLM, "HEALTHY");
     expect(await look()).toBe("READY");
     later(MINUTE);
     check(GLM, "ABSENT");
-    expect(await look()).toBe("BUSY");
-    later(WAITING_AIS_RULES.quietFromMs);
-    expect(await look()).toBe("READY");
-    // Its gate opened again after a failed check: what that check met is over.
+    expect(await quietMinutes()).toBe(3);
+    // Its gate opened again after a failed check: one run finds out, without a quiet time.
     check(GLM, "ABSENT");
     expect(await look()).toBe("BUSY");
     later(1);
     site.gates.set(OPEN_GATE, { activatedAt: site.now.toISOString() });
-    expect(await look()).toBe("READY");
+    expect(await look()).toBe("TRY");
+    expect(await ais.pass(room).reachable(run().panel)).toBe(true);
   });
 
-  it("two companies answering are enough: the others' last checks do not hold the run back", async () => {
-    const { look, check } = arrange([GLM, DEEPSEEK, HAIKU]);
+  it("the time a gate counts is no quiet time lost: ten minutes without a network, then the gate's own call answered, and it is a try at once", async () => {
+    const { look, check, later, site } = arrange();
+    for (const model of [GLM, DEEPSEEK]) check(model, "ABSENT");
+    site.gates.set(OPEN_GATE, { count: 2 });
+    later(10 * MINUTE);
+    expect(await look()).toBe("BUSY");
+    site.gates.delete(OPEN_GATE);
+    expect(await look()).toBe("TRY");
+  });
+
+  it("two companies answering are enough: the others' last checks neither hold the run back nor make its start a try", async () => {
+    const { look, check, later } = arrange([GLM, DEEPSEEK, HAIKU]);
     check(HAIKU, "ABSENT");
     expect(await look()).toBe("READY");
+    later(WAITING_AIS_RULES.quietFromMs);
+    expect(await look()).toBe("READY");
     check(DEEPSEEK, "ABSENT");
+    expect(await look()).toBe("TRY");
+    check(HAIKU, "ABSENT");
     expect(await look()).toBe("BUSY");
   });
 });
@@ -199,41 +229,7 @@ describe("a debate its person started on one company's AIs", () => {
   });
 });
 
-describe("how many waiting runs start at once", () => {
-  it("never more checks out at a gate than it can lose: the next run waits for the checks of the last", async () => {
-    const { ais, room, run, check, later, site } = arrange();
-    const pass = ais.pass(room);
-    const starts: string[] = [];
-    for (let no = 0; no < 6; no += 1) {
-      if (await pass.standing(run()) !== "READY") break;
-      pass.started(run());
-      starts.push(String(no));
-    }
-    expect(starts).toHaveLength(1);
-    expect(starts.length * 2).toBeLessThanOrEqual(WAITING_AIS_RULES.unansweredAtOnce);
-    later(MINUTE);
-    expect(await ais.pass(room).standing(run())).toBe("BUSY");
-    // The checks came back: room for the next.
-    check(GLM, "HEALTHY");
-    check(DEEPSEEK, "HEALTHY");
-    expect(await ais.pass(room).standing(run())).toBe("READY");
-    // What the gate has counted takes from the same room.
-    later(MINUTE);
-    ais.pass(room).started(run({ panel: run().panel.slice(0, 1) }));
-    expect(await ais.pass(room).standing(run())).toBe("READY");
-    site.gates.set(OPEN_GATE, { count: 1 });
-    expect(await ais.pass(room).standing(run())).toBe("BUSY");
-  });
-
-  it("a start whose check never comes back is forgotten after a quarter of an hour", async () => {
-    const { ais, room, run, later } = arrange();
-    ais.pass(room).started(run());
-    later(WAITING_AIS_RULES.checkForgottenMs - 1);
-    expect(await ais.pass(room).standing(run())).toBe("BUSY");
-    later(1);
-    expect(await ais.pass(room).standing(run())).toBe("READY");
-  });
-
+describe("a long line", () => {
   it("one look reads each gate once, however long the line", async () => {
     const { ais, room, run, site } = arrange();
     const pass = ais.pass(room);

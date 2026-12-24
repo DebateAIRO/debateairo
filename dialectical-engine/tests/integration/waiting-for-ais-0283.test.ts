@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PostgresAskApplication } from "@debateai/api";
-import type { PersonWindow } from "@debateai/budget";
+import { PostgresModelSpendStore, readRunQuotaUsed, type PersonWindow } from "@debateai/budget";
 import { PublicDebateSchema, type AskRequest, type Session } from "@debateai/contract";
 import { ContentCipher, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, loadKek } from "../../packages/crypto/src/index.js";
 import { configureContentEncryption, contentCipherFor, crossAccountPool, EntitlementRepository, migrate, PostgresPublicTreeRepository, ProviderProbeRepository,
@@ -19,7 +19,7 @@ import { TypedDomainError } from "@debateai/kernel";
 import { parsePreviewProviderTestConfig, previewModelRow, type PreviewGateRemaining, type PreviewGateState } from "@debateai/providers";
 import { createWaitingAis, WAITING_PANEL_EVIDENCE } from "../../apps/api/src/waiting-for-ais.js";
 import type { PreviewBudgetGateSettings } from "../../apps/api/src/preview-budget-estimate.js";
-import { inAccountRequest, provisionRlsLogins, seedLiveSession, type ApiTestPools, type RlsLogins } from "../support/rls-logins.js";
+import { inAccountRequest, provisionRlsLogins, runnerPoolOrSuperuser, seedLiveSession, type ApiTestPools, type RlsLogins } from "../support/rls-logins.js";
 import { persistTerminalRun } from "../support/settledRun.js";
 import { createEncryptedStoryRun, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
@@ -50,14 +50,17 @@ const users = new Map<string, string>();
 const tokens = new Map<string, string>();
 const publicationCipher = new PublicationCipher(new MemoryPublicationKeyStore(loadKek(generateDek())));
 
-/** Who answers, what the one gate has counted, and what is left of its day. `asked` is every check of an AI anyone sent. */
-const world = { down: new Set<string>(), count: 0, halted: false, dayLeft: true, asked: [] as string[], lookups: 0 };
+/** Who answers, what the one gate has counted and whether it clears that by itself, and what is left of its day. `asked` is every check of an AI anyone sent. */
+const world = { clears: true, down: new Set<string>(), count: 0, halted: false, dayLeft: true, asked: [] as string[], lookups: 0 };
 const GATE = previewModelRow(GLM)!.provider;
 const stateOf = (): PreviewGateState => ({ provider: GATE, state: world.halted ? "halted" : "active", reason: null, haltedAt: null, activatedAt: null, openUntilUtc: null,
   windowOpen: true, today: "2034-05-01", enabledModels: [GLM, DEEPSEEK], halts: [], haltsTotal: 0, haltEntry: null, reopens: [], serverCommand: "none",
   reopen: { offered: false, allowedNow: false, refusal: null, usedToday: 0, dayLimit: 0 },
   counts: { today_posts: 0, max_paid_posts_per_day: 1_000, today_booked_max: 0, today_unbilled_releases: 0, today_uncertain: 0, today_refused_or_lost: 0,
-    today_undelivered: 0, undelivered_streak: 0, today_vendor_cost_unreported: 0, vendor_cost_unreported_streak: 0, unsent_streak: world.count, in_flight: 0 } });
+    today_undelivered: 0, undelivered_streak: 0, today_vendor_cost_unreported: 0, vendor_cost_unreported_streak: 0, unsent_streak: world.count, in_flight: 0 },
+  ...(world.clears ? { trials: { clearsFrom: 1 } as unknown as NonNullable<PreviewGateState["trials"]> } : {}) });
+/** The gate's own small call to its company, which nobody's debate sends: answered, its count is gone; not answered, nothing changes. */
+const gateAsks = (): void => { if (world.down.size < ADDRESSES.length) world.count = 0; };
 /** One health check of one AI, as a Start or a pickup sends it: the gate counts it when it never reaches the company. */
 async function check(model: string): Promise<boolean> {
   // Each check at its own moment, so the newest is never in doubt.
@@ -124,13 +127,12 @@ async function seeded(statements: ReadonlyArray<readonly [string, readonly unkno
 const month = (): readonly PersonWindow[] => [Object.freeze({ scope: "PERSON_MONTH" as const, limitMicros: MONTH,
   periodStart: monthSpent ? new Date(now.getTime() - 86_400_000 * 20) : now, resetsAt: new Date(now.getTime() + 86_400_000), closeBasisPoints: 9_500, finishBasisPoints: 11_500 })];
 
-/** One look at the AIs per release, kept as one process keeps it. */
-let looks = new Map<string, ReturnType<typeof createWaitingAis>>();
 let addresses: readonly (typeof ADDRESSES)[number][] = ADDRESSES;
+/** One process of a release; every call here is a new one, so nothing it does rests on what an earlier one remembers. */
 function api(release: string, input: WaitingLineApiInput = {}): PostgresAskApplication {
-  const known = looks.get(release) ?? createWaitingAis({ addresses, gates: { [GATE]: { state: async () => stateOf() } },
-    readLatest: (refs) => new ProviderProbeRepository(pools.runtime).readLatest(refs), clock: () => now });
-  looks.set(release, known);
+  const known = createWaitingAis({ addresses, gates: { [GATE]: { state: async () => stateOf() } },
+    readLatest: (refs) => new ProviderProbeRepository(pools.runtime).readLatest(refs),
+    readAbsentSince: (ref) => new RunWaitRepository(pools.runtime).absentSince(ref), clock: () => now });
   return waitingLineApi(pools, { release, now: () => now, month }, { ...input, extra: {
     previewProviderTestConfig: CONFIG, previewAsksOpen: true, previewBudgetGate: ROOM, waitingAis: known,
     roleRotation: { readCounts: async () => ({}) as never },
@@ -209,14 +211,40 @@ beforeEach(async () => {
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   if (await one<string>("SELECT release_key AS value FROM core.read_current_release()") !== OLD) await switchTo(OLD, NEW);
   await seeded([["UPDATE core.work_item SET state='DONE', claimed_by=NULL, claim_deadline=NULL WHERE state IN ('READY','CLAIMED')", []],
-    ["INSERT INTO core.run_wait_start (run_id, started_at) SELECT run_id, clock_timestamp() FROM core.run_waiting_v", []]]);
+    ["INSERT INTO core.run_wait_start (run_id, started_at) SELECT run_id, clock_timestamp() FROM core.run_waiting_v", []],
+    ["INSERT INTO core.run_line_restart (return_no, started_at) SELECT max(return_no), '2000-01-01' FROM core.run_line_return WHERE core.run_is_back_in_line(run_id) GROUP BY run_id", []]]);
   later(24 * 60);
-  Object.assign(world, { count: 0, halted: false, dayLeft: true, asked: [], lookups: 0 });
+  Object.assign(world, { clears: true, count: 0, halted: false, dayLeft: true, asked: [], lookups: 0 });
   world.down.clear();
-  looks = new Map();
   addresses = ADDRESSES;
   monthSpent = false;
   await pickup();
+});
+
+describe("0283: gates that do not clear their own counts", () => {
+  it("nobody is offered to wait, a debate that waited for its month starts without a look, and so does one that waited for AIs", async () => {
+    const [ana, bo] = [await account(), await account()];
+    world.down.add(DEEPSEEK).add(GLM);
+    const waited = (await press(ana)).run_ref;
+    world.clears = false;
+    world.count = 0;
+    await expect(press(bo)).rejects.toMatchObject({ code: "ASK_PLAN_TIER_MODEL_UNAVAILABLE" });
+    world.down.delete(GLM);
+    await expect(press(bo)).rejects.toMatchObject({ code: "ASK_ONE_COMPANY_NOTICE_REQUIRED" });
+    // Asked to wait on that notice, it is not shown the notice again.
+    await expect(press(bo, { wait_for_others: true })).rejects.toMatchObject({ code: "ASK_PLAN_TIER_MODEL_UNAVAILABLE" });
+    world.down.clear();
+    monthSpent = true;
+    const month = await press(bo);
+    expect(month).toMatchObject({ status: "WAITING" });
+    expect(month).not.toHaveProperty("waits_for_ais");
+    monthSpent = false;
+    // Nobody but another debate's call would ever clear this count, so nobody waits for it.
+    world.count = 3;
+    later(24 * 60);
+    expect([...await tick()].sort()).toEqual([waited, month.run_ref].sort());
+    expect(await marks(month.run_ref)).toEqual([]);
+  });
 });
 
 describe("0283: a debate whose AIs cannot be reached waits for them and starts on its own", () => {
@@ -309,32 +337,80 @@ describe("0283: what the waker may do at a gate", () => {
     world.down.add(DEEPSEEK).add(GLM);
     world.count = 2;
     expect(await tick()).toEqual([]);
-    world.count = 0;
+    // The gate's own call was answered, and the last checks were good: everyone who waited starts in one look.
     world.down.clear();
-    const started = await tick();
-    expect(started).toHaveLength(1);
-    await pickup();
-    expect(await tick()).toHaveLength(1);
+    gateAsks();
+    expect([...await tick()].sort()).toEqual([...waiting].sort());
     expect(await Promise.all(waiting.map(waits))).toEqual([false, false]);
     expect(world.halted).toBe(false);
   });
 
-  it("nobody else asks the AIs: after a quiet time one run alone starts, never a second beside it, and longer waits follow longer spells", async () => {
+  it("one call that never arrived, a night without debates: the gate asks again by itself, and the debate starts", async () => {
+    const ana = await account();
+    world.down.add(DEEPSEEK).add(GLM);
+    const { run_ref: run } = await press(ana);
+    for (let minute = 0; minute < 40; minute += 1) { gateAsks(); expect(await tick()).toEqual([]); }
+    world.down.clear();
+    expect(await tick()).toEqual([]);
+    gateAsks();
+    expect(await tick()).toEqual([run]);
+  });
+
+  it("nobody else asks the AIs: after a quiet time one run alone starts, never a second beside it from any process, and longer waits follow longer spells", async () => {
     const [ana, bo] = [await account(), await account()];
     world.down.add(DEEPSEEK).add(GLM);
     await press(ana);
     await press(bo);
-    // The gate counted the Starts; the Owner opens it again, so its count is gone.
+    const untilOneStarts = async (): Promise<readonly [readonly string[], number]> => {
+      for (let minute = 1; minute <= 60; minute += 1) {
+        const started = await tick();
+        if (started.length > 0) return [started, minute];
+      }
+      return [[], 0];
+    };
+    // The gate counted the Starts; one of its own calls got through, and the company went again.
     world.count = 0;
-    let started: readonly string[] = [];
-    let minutes = 0;
-    while (started.length === 0 && minutes < 60) { started = await tick(); minutes += 1; }
-    expect([started.length, minutes]).toEqual([1, 3]);
+    const [first, minutes] = await untilOneStarts();
+    expect([first.length, minutes]).toEqual([1, 3]);
+    // Two processes look at one moment, and one more after a restart: the first start is still out.
+    now = new Date(now.getTime() + 60_000);
+    const dispatched: string[] = [];
+    await Promise.all([api(OLD, { dispatched }).wakeWaitingRuns(), api(OLD, { dispatched }).wakeWaitingRuns()]);
+    expect(dispatched).toEqual([]);
     for (let minute = 0; minute < 10; minute += 1) expect(await tick()).toEqual([]);
-    // Its runner found nobody there: two calls counted, and the gate stays open.
+    // Its runner found nobody there: two calls counted, the debate is closed, and the gate stays open.
     await pickup();
+    await seeded([["UPDATE core.work_item SET state='FAILED', terminal_reason='RUN_SETUP_FAILED:TEST', claimed_by=NULL, claim_deadline=NULL WHERE run_id=$1", [first[0]!]]]);
     expect([world.count, world.halted]).toEqual([2, false]);
     for (let minute = 0; minute < 90; minute += 1) expect(await tick()).toEqual([]);
+    // The company was away for a quarter of an hour by its checks, so the next try would have waited that long; it did.
+    world.count = 0;
+    expect(await untilOneStarts()).toEqual([[expect.any(String)], 1]);
+  });
+
+  it("two processes at the moment a try is due: one debate starts, not two", async () => {
+    const people = [await account(), await account()];
+    world.down.add(DEEPSEEK).add(GLM);
+    for (const who of people) await press(who);
+    world.count = 0;
+    later(5);
+    const dispatched: string[] = [];
+    await Promise.all([api(OLD, { dispatched }).wakeWaitingRuns(), api(OLD, { dispatched }).wakeWaitingRuns()]);
+    expect(dispatched).toHaveLength(1);
+    // It asked its first AI and was answered: it is out no more, and the other may start.
+    await seeded([["UPDATE core.work_item SET state='DONE', claimed_by=NULL, claim_deadline=NULL WHERE run_id=$1", [dispatched[0]!]]]);
+    expect(await tick()).toHaveLength(1);
+  });
+
+  it("a debate that waited for its month and finds its AIs away is looked at once in that look", async () => {
+    const ana = await account();
+    monthSpent = true;
+    const { run_ref: run } = await press(ana);
+    monthSpent = false;
+    world.count = 1;
+    later(24 * 60);
+    expect(await api(OLD).wakeWaitingRuns()).toMatchObject({ waiting: 1, started: 0, skipped: 1 });
+    expect(await marks(run)).toEqual(["BUSY"]);
   });
 });
 
@@ -389,13 +465,7 @@ describe("0283: what changed while it waited", () => {
     later(1);
     expect(await sinceTheyWait()).toBeGreaterThanOrEqual(720);
     await othersAreAnswered();
-    // One at a look: the second waits for what the first one's checks say, so no gate is asked more than it can lose.
-    // They began to wait at one moment here, so either may be first.
-    const first = await tick(NEW);
-    expect(first).toHaveLength(1);
-    expect(await tick(NEW)).toEqual([]);
-    await pickup();
-    expect([...first, ...await tick(NEW)].sort()).toEqual([debate, dig].sort());
+    expect([...await tick(NEW)].sort()).toEqual([debate, dig].sort());
     for (const run of [debate, dig]) expect(await one<string>("SELECT identity.run_release_now($1) AS value", [run])).toBe(NEW);
     expect([await one<string>("SELECT identity.run_release_now($1) AS value", [parked]), (await jobs(parked)).length]).toEqual([OLD, 1]);
   });
@@ -415,6 +485,22 @@ describe("0283: what changed while it waited", () => {
     expect(await jobs(dig)).toEqual([{ state: "FAILED", terminal_reason: "RUN_SETUP_FAILED:CHOICE_UNAVAILABLE" }]);
   });
 
+  it("a debate admitted again on the plan's own AIs is looked at on those: only a try, it starts alone", async () => {
+    const [ana, bo] = [await account(), await account()];
+    world.down.add(DEEPSEEK).add(GLM);
+    const debates = [(await press(ana)).run_ref, (await press(bo)).run_ref];
+    await switchTo(NEW, OLD);
+    addresses = ADDRESSES.map((entry) => ({ ...entry, providerRef: `moved:${entry.model}` }));
+    // At its new address DeepSeek did not answer the last check, some minutes ago.
+    await new ProviderProbeRepository(crossAccountPool(pools.runtime, "X37")).record({ probeEvidenceRef: randomUUID(), providerRef: `moved:${DEEPSEEK}`,
+      maker: previewModelRow(DEEPSEEK)!.maker, state: "ABSENT", modelId: null, failureCode: "PROVIDER_PROBE_TIMED_OUT", probedAt: now });
+    world.count = 0;
+    later(5);
+    expect(await tick(NEW)).toHaveLength(1);
+    expect(await tick(NEW)).toEqual([]);
+    expect(await one<number>("SELECT count(*)::int AS value FROM core.run_supersession WHERE old_run_id = ANY($1::uuid[])", [debates])).toBe(1);
+  });
+
   it("its public debate hidden while the AIs are still away: the dig is closed with that reason at the next whole look", async () => {
     const [bo, cy] = [await account(), await account()];
     world.down.add(DEEPSEEK).add(GLM);
@@ -428,7 +514,194 @@ describe("0283: what changed while it waited", () => {
   });
 });
 
+/** The runner's own login, and one job of a run taken by it, as its first claim takes it. */
+const runnerLine = async () => new RunWaitRepository(await runnerPoolOrSuperuser(database));
+const WORKER = "runner:waits-for-ais";
+async function claimed(run: string, worker = WORKER): Promise<Readonly<{ runId: string; workItemId: string; workerId: string }>> {
+  await seeded([["UPDATE core.work_item SET state='CLAIMED', claimed_by=$2, claim_deadline=clock_timestamp()+interval '5 minutes' WHERE run_id=$1 AND state='READY'", [run, worker]]]);
+  return { runId: run, workItemId: await one<string>("SELECT work_item_id AS value FROM core.work_item WHERE run_id=$1", [run]), workerId: worker };
+}
+/** The run is picked up, finds its AIs away, and goes back in line. */
+async function foundThemAway(run: string): Promise<void> {
+  await pickup();
+  expect(await (await runnerLine()).returnToLine({ ...await claimed(run), at: now })).toBe(true);
+}
+const inLine = (run: string) => one<boolean>("SELECT EXISTS (SELECT 1 FROM core.run_in_line_v WHERE run_id=$1) AS value", [run]);
+const openRuns = async (who: StoryEncryptedOwner) => (await inside(who, () => api(OLD).readAnswerIndex(sessionOf(who), 50, 0, { ownerRef: who.ownerRef, legacyAskerId: null }))).open_runs
+  .filter((run) => run.question_line === ASK.question_line).map((run) => [run.run_ref, run.state]);
+
+describe("0283: a debate that started and found its AIs away goes back in line", () => {
+  it("one that never waited: no job, no place, nothing used; it is shown as waiting; and it starts again as itself, as often as it takes", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const { run_ref: run, status } = await press(ana);
+    expect(status).toBe("QUEUED");
+    const spend = new PostgresModelSpendStore(pools.runtime);
+    const held = () => spend.readOwnerLiveHoldsMicros(ana.ownerRef);
+    expect(await held()).toBeGreaterThan(0);
+    world.down.add(DEEPSEEK).add(GLM);
+    await foundThemAway(run);
+    expect([await inLine(run), await forAis(run), await jobs(run), await held()]).toEqual([true, "BUSY", [], 0]);
+    expect(await readRunQuotaUsed(database.pool, { ownerRef: ana.ownerRef, runId: run })).toBe("NONE");
+    // Its earlier release, which reads the line without this, sees a run that started, and leaves it alone.
+    expect(await waits(run)).toBe(false);
+    expect(await read(ana, run)).toMatchObject({ state: "WAITING", waits_for_ais: "BUSY" });
+    expect(await openRuns(ana)).toEqual([[run, "WAITING"]]);
+    expect(await new RunWaitRepository(pools.runtime).countWaitingForAis(now)).toMatchObject({ debates: 1, people: 1 });
+    // It holds nobody else back, and the waker leaves it while the gate counts.
+    expect(await new RunWaitRepository(pools.runtime).siteLineBlocking(now)).toBe(false);
+    expect(world.count).toBe(2);
+    expect(await tick()).toEqual([]);
+    await othersAreAnswered();
+    expect(await press(bo)).toMatchObject({ status: "QUEUED" });
+    expect(await tick()).toEqual([run]);
+    expect([await inLine(run), (await jobs(run)).map((job) => job.state), await rows("ledger.model_spend_hold", run), await rows("core.run_wait_start", run)])
+      .toEqual([false, ["READY"], 1, 1]);
+    expect(await read(ana, run)).toMatchObject({ state: "QUEUED" });
+    expect(await held()).toBeGreaterThan(0);
+    // Away again, and back again.
+    world.down.add(DEEPSEEK).add(GLM);
+    await foundThemAway(run);
+    expect(await tick()).toEqual([]);
+    await othersAreAnswered();
+    expect(await tick()).toEqual([run]);
+    expect([await one("SELECT count(*)::int AS value FROM core.run_line_return WHERE run_id=$1", [run]), await rows("ledger.model_spend_hold", run)]).toEqual([2, 1]);
+  });
+
+  it("a night of tries: each spell of the AIs costs its gate one pickup's checks at most, and the gate is never shut by a start", async () => {
+    const [ana, bo] = [await account(), await account()];
+    world.down.add(DEEPSEEK).add(GLM);
+    const both = [(await press(ana)).run_ref, (await press(bo)).run_ref];
+    let tries = 0;
+    for (let minute = 0; minute < 240; minute += 1) {
+      // The gate's own small call gets through now and then, while the AIs answer no debate.
+      if (minute % 5 === 0) world.count = 0;
+      const started = await tick();
+      expect(started.length).toBeLessThanOrEqual(1);
+      for (const run of started) { tries += 1; expect(both).toContain(run); await foundThemAway(run); }
+      expect([world.count <= 2, world.halted]).toEqual([true, false]);
+    }
+    expect(tries).toBeGreaterThan(0);
+    // The longer they are away, the longer the line lets them rest: about a try in a quarter of an hour, not one a minute.
+    expect(tries).toBeLessThanOrEqual(20);
+    expect(await Promise.all(both.map(inLine))).toEqual([true, true]);
+    await othersAreAnswered();
+    expect([...await tick()].sort()).toEqual([...both].sort());
+  });
+
+  it("started again, it is out like any start: the other waits until it asked its first AI", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const { run_ref: run } = await press(ana);
+    world.down.add(DEEPSEEK).add(GLM);
+    await foundThemAway(run);
+    await press(bo);
+    world.count = 0;
+    later(20);
+    const first = await tick();
+    expect(first).toHaveLength(1);
+    world.count = 0;
+    expect(await tick()).toEqual([]);
+    const client = await pools.roomDecision.connect();
+    try { expect(await new RunWaitRepository(pools.runtime).startsOut(client, now)).toBe(1); } finally { client.release(); }
+  });
+
+  it("an upload while it is back in line: the same debate goes on in the new release; where its AIs are gone from that release, it is closed", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const [kept, gone] = [(await press(ana)).run_ref, (await press(bo)).run_ref];
+    world.down.add(DEEPSEEK).add(GLM);
+    await foundThemAway(kept);
+    await switchTo(NEW, OLD);
+    await othersAreAnswered();
+    expect(await tick(NEW)).toEqual([kept]);
+    expect([await one<string>("SELECT identity.run_release_now($1) AS value", [kept]), await rows("ledger.model_spend_hold", kept)]).toEqual([NEW, 1]);
+    await switchTo(OLD, NEW);
+    world.down.add(DEEPSEEK).add(GLM);
+    await foundThemAway(gone);
+    await switchTo(NEW, OLD);
+    addresses = ADDRESSES.map((entry) => ({ ...entry, providerRef: `moved:${entry.model}` }));
+    world.count = 0;
+    later(20);
+    expect(await tick(NEW)).toEqual([]);
+    expect(await jobs(gone)).toEqual([{ state: "FAILED", terminal_reason: "RUN_SETUP_FAILED:CHOICE_UNAVAILABLE" }]);
+    expect(await one<number>("SELECT count(*)::int AS value FROM core.run_supersession WHERE old_run_id=$1", [gone])).toBe(0);
+    expect(await readRunQuotaUsed(database.pool, { ownerRef: bo.ownerRef, runId: gone })).toBe("NONE");
+  });
+
+  it("a dig goes back too, and starts again as the same dig on its public debate", async () => {
+    const [bo, cy] = [await account(), await account()];
+    world.down.add(DEEPSEEK).add(GLM);
+    const { dig } = await publicDigOf(bo, cy);
+    await othersAreAnswered();
+    expect(await tick()).toEqual([dig]);
+    world.down.add(DEEPSEEK).add(GLM);
+    await foundThemAway(dig);
+    expect(await new RunWaitRepository(pools.runtime).countWaitingForAis(now)).toMatchObject({ debates: 0, digs: 1 });
+    await othersAreAnswered();
+    expect(await tick()).toEqual([dig]);
+    expect([await one<boolean>("SELECT identity.run_is_dig($1) AS value", [dig]), await rows("core.run_wait_start", dig)]).toEqual([true, 1]);
+  });
+
+  it("may not go back, and nothing is written: another worker, a lapsed claim, an AI already asked, no hold, or an account that closed", async () => {
+    const line = await runnerLine();
+    const refused = async (change: (job: Readonly<{ runId: string; workItemId: string; workerId: string }>, who: StoryEncryptedOwner) => Promise<object | void>) => {
+      const ana = await account();
+      const job = await claimed((await press(ana)).run_ref);
+      const over = await change(job, ana) ?? {};
+      expect(await line.returnToLine({ ...job, ...over, at: now })).toBe(false);
+      expect([await rows("core.run_line_return", job.runId), await rows("core.run_wait", job.runId), (await jobs(job.runId)).map(({ state }) => state)]).toEqual([0, 0, ["CLAIMED"]]);
+    };
+    await refused(async () => ({ workerId: "runner:another" }));
+    await refused(async ({ runId }) => seeded([["UPDATE core.work_item SET claim_deadline=clock_timestamp()-interval '1 second' WHERE run_id=$1", [runId]]]));
+    await refused(async ({ runId }) => seeded([["INSERT INTO ledger.call_prompt (attempt_id, run_id, prompt_text) VALUES (gen_random_uuid(), $1, 'a prompt sent')", [runId]]]));
+    await refused(async ({ runId }) => seeded([["DELETE FROM ledger.model_spend_hold WHERE run_id=$1", [runId]]]));
+    await refused(async (_job, who) => seeded([["UPDATE identity.\"user\" SET state='suspended' WHERE owner_ref=$1", [who.ownerRef]]]));
+  });
+
+  it("of two starts at one moment one goes, and only its own login can call each part", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const { run_ref: run } = await press(ana);
+    world.down.add(DEEPSEEK).add(GLM);
+    await foundThemAway(run);
+    const line = new RunWaitRepository(pools.runtime);
+    const start = async () => {
+      const client = await pools.roomDecision.connect();
+      try {
+        await client.query("BEGIN");
+        const outcome = await line.startReturned(client, { runId: run, at: now, to: null });
+        await client.query("COMMIT");
+        return outcome;
+      } finally { client.release(); }
+    };
+    expect(await inside(bo, () => line.backInLine([run]))).toEqual(new Set());
+    expect(await inside(ana, () => line.backInLine([run]))).toEqual(new Set([run]));
+    expect((await Promise.all([start(), start()])).sort()).toEqual(["NOT_WAITING", "STARTED"]);
+    await expect(inside(ana, () => pools.runtime.query("SELECT core.return_run_to_line($1,$1,'w',now())", [run]))).rejects.toMatchObject({ code: "42501" });
+    await expect(inside(ana, () => pools.runtime.query("SELECT * FROM core.runs_restarted_since(now())"))).rejects.toMatchObject({ code: "42501" });
+    for (const table of ["core.run_line_return", "core.run_line_restart"]) {
+      await expect(pools.roomDecision.query(`SELECT * FROM ${table}`)).rejects.toMatchObject({ code: "42501" });
+      await expect(database.pool.query(`DELETE FROM ${table}`)).rejects.toThrow();
+    }
+  });
+});
+
 describe("0283: the step itself", () => {
+  it("how long an AI is away: from its first failed check after its last good one, whatever failed before that", async () => {
+    const line = new RunWaitRepository(pools.runtime);
+    const { providerRef } = ADDRESSES[1]!;
+    expect(await line.absentSince("nobody:asked")).toBeNull();
+    world.down.add(DEEPSEEK);
+    await check(DEEPSEEK);
+    world.down.clear();
+    await check(DEEPSEEK);
+    expect(await line.absentSince(providerRef)).toBeNull();
+    world.down.add(DEEPSEEK);
+    await check(DEEPSEEK);
+    const began = now;
+    later(7);
+    await check(DEEPSEEK);
+    expect(await line.absentSince(providerRef)).toEqual(began);
+    expect(await line.absentSince(ADDRESSES[0]!.providerRef)).toBeNull();
+  });
+
   it("counts who waits for AIs, since they began to; one more row only when the answer changes; and the rows never change", async () => {
     const ana = await account();
     const line = new RunWaitRepository(pools.runtime);

@@ -2596,17 +2596,24 @@ describe("P3-01 production database-principal manifest", () => {
   "source": "migrations/0281_public_debate_result.sql",
   "grants": ["EXECUTE ON FUNCTION identity.record_public_debate_result_update(uuid,uuid,jsonb)", "EXECUTE ON FUNCTION identity.purge_public_debate_results(integer)"]
 },
-// 0283: a debate or dig that waits for AIs: the writer and the count on the system login, the read of one run on the API's login. The table is
-// nobody's.
+// 0283: a debate or dig that waits for AIs: the writer, the count, the way back in line and the restarts on the system login; the line's view, the
+// reads of one run and the start of one that is back on the API's login; how long an AI has been away on the shared runtime role. The tables are nobody's.
 {
   "roleName": "debateai_rls_all_accounts",
   "source": "migrations/0283_waiting_for_ais.sql",
-  "grants": ["EXECUTE ON FUNCTION core.record_run_ais_wait(uuid,text,timestamptz)", "EXECUTE ON FUNCTION core.count_ais_wait(timestamptz)"]
+  "grants": ["EXECUTE ON FUNCTION core.record_run_ais_wait(uuid,text,timestamptz)", "EXECUTE ON FUNCTION core.count_ais_wait(timestamptz)",
+    "EXECUTE ON FUNCTION core.return_run_to_line(uuid,uuid,text,timestamptz)", "EXECUTE ON FUNCTION core.runs_restarted_since(timestamptz)"]
 },
 {
   "roleName": "debateai_billing_runtime",
   "source": "migrations/0283_waiting_for_ais.sql",
-  "grants": ["EXECUTE ON FUNCTION core.run_waits_for_ais(uuid)"]
+  "grants": ["EXECUTE ON FUNCTION core.run_waits_for_ais(uuid)", "SELECT ON core.run_in_line_v", "EXECUTE ON FUNCTION core.run_is_back_in_line(uuid)",
+    "EXECUTE ON FUNCTION core.start_returned_run(uuid,timestamptz,text,bigint)"]
+},
+{
+  "roleName": "debateai_runtime",
+  "source": "migrations/0283_waiting_for_ais.sql",
+  "grants": ["EXECUTE ON FUNCTION core.provider_absent_since(text)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -4595,7 +4602,7 @@ it("discloses exactly 0281's grants and takes none back: the public page's resul
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
-it("discloses exactly 0283's grants and takes none back: the writer and the count to the system login alone, the read to the API's, the table to nobody", async () => {
+it("discloses exactly 0283's grants and takes none back: the writer, the count and the way back in line to the system login alone, the reads and the start to the API's, how long an AI has been away to the runtime role, the tables to nobody", async () => {
   const SOURCE = "migrations/0283_waiting_for_ais.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
@@ -4605,8 +4612,14 @@ it("discloses exactly 0283's grants and takes none back: the writer and the coun
   expect(actual).toEqual(declared);
   expect(actual).toEqual([
     "GRANT EXECUTE ON FUNCTION core.count_ais_wait(timestamptz) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION core.provider_absent_since(text) TO debateai_runtime;",
     "GRANT EXECUTE ON FUNCTION core.record_run_ais_wait(uuid,text,timestamptz) TO debateai_rls_all_accounts;",
-    "GRANT EXECUTE ON FUNCTION core.run_waits_for_ais(uuid) TO debateai_billing_runtime;"
+    "GRANT EXECUTE ON FUNCTION core.return_run_to_line(uuid,uuid,text,timestamptz) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION core.run_is_back_in_line(uuid) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION core.run_waits_for_ais(uuid) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION core.runs_restarted_since(timestamptz) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION core.start_returned_run(uuid,timestamptz,text,bigint) TO debateai_billing_runtime;",
+    "GRANT SELECT ON core.run_in_line_v TO debateai_billing_runtime;"
   ]);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });

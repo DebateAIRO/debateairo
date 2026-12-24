@@ -5600,7 +5600,7 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     }
   });
 
-  it("chains a debate or dig that waits for AIs 0283 after 0281 as an expand step of one table and three functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+  it("chains a debate or dig that waits for AIs 0283 after 0281 as an expand step of three tables, one view and eight functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     const at = names.indexOf("0283_waiting_for_ais.sql");
@@ -5623,12 +5623,21 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
     expect(step.replayVerifierSql).toBeUndefined();
     expect(step.amendsPostconditionsOf ?? []).toEqual([]);
-    // One table and three functions no earlier migration names; nothing earlier is altered, and the line's own reason is never written here.
+    // Tables, a view and functions no earlier migration names; nothing earlier is altered. A job is deleted in one place, where its run goes back in line.
     const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
-    const added = ["core.run_ais_wait", "core.record_run_ais_wait", "core.run_waits_for_ais", "core.count_ais_wait"];
-    expect([...statements.matchAll(/^CREATE (?:TABLE IF NOT EXISTS|OR REPLACE FUNCTION) ([a-z_.0-9]+)/gmu)].map((match) => match[1])).toEqual(added);
-    expect(statements).not.toMatch(/\bALTER\b|\bDROP (?!TRIGGER IF EXISTS reject_mutation ON core\.run_ais_wait;)|\bDELETE FROM\b|\bUPDATE [a-z]+\.|\bbilling\./u);
-    expect([...statements.matchAll(/\bINSERT INTO ([a-z_.]+)/gu)].map((match) => match[1])).toEqual(["core.run_ais_wait"]);
+    const added = ["core.run_ais_wait", "core.run_line_return", "core.run_line_restart", "core.run_is_back_in_line", "core.run_in_line_v",
+      "core.record_run_ais_wait", "core.run_waits_for_ais", "core.count_ais_wait", "core.provider_absent_since",
+      "core.return_run_to_line", "core.start_returned_run", "core.runs_restarted_since"];
+    expect([...statements.matchAll(/^CREATE (?:TABLE IF NOT EXISTS|OR REPLACE FUNCTION|OR REPLACE VIEW) ([a-z_.0-9]+)/gmu)].map((match) => match[1])).toEqual(added);
+    expect(statements).not.toMatch(/\bALTER\b|\bDROP (?!TRIGGER IF EXISTS reject_mutation ON core\.run_(?:ais_wait|line_return|line_restart);)|\bUPDATE [a-z]+\.|\bbilling\./u);
+    expect(statements.match(/\bDELETE FROM [^;]+;/gu)).toEqual(["DELETE FROM core.work_item AS item WHERE item.work_item_id = p_work_item_id;"]);
+    expect([...statements.matchAll(/\bINSERT INTO ([a-z_.]+)/gu)].map((match) => match[1])).toEqual(["core.run_ais_wait",
+      "core.run_wait", "core.run_wait_start", "core.run_line_return", "core.run_wait_reason", "core.run_line_restart"]);
+    // The line's view is 0123's, with one rule more.
+    const viewOf = (sql: string, name: string): string => { const at = sql.indexOf(`CREATE OR REPLACE VIEW ${name}`); const from = sql.indexOf("SELECT wait.run_id", at); return sql.slice(from, sql.indexOf(";", from)); };
+    expect(viewOf(step.sql, "core.run_in_line_v").replace("WHERE (NOT EXISTS (SELECT 1 FROM core.run_wait_start AS started WHERE started.run_id = wait.run_id)\n    OR core.run_is_back_in_line(wait.run_id))",
+      "WHERE NOT EXISTS (SELECT 1 FROM core.run_wait_start AS started WHERE started.run_id = wait.run_id)"))
+      .toBe(viewOf((await bytesOf("0123_side_by_side_releases.sql")).toString("utf8"), "core.run_waiting_v"));
     for (const name of names.slice(0, at)) {
       const earlier = (await bytesOf(name)).toString("utf8");
       for (const object of added) expect(earlier, `${name} ${object}`).not.toContain(object);

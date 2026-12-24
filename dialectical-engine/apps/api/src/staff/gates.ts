@@ -58,12 +58,15 @@ export function canonicalGateReopenBinding(gate: contract.GateName, haltedAt: st
   return { action: "TEAM_GRANT", targetId: ownerUserId, expectedRevision: 0, operationId, bodySha256: sha(canonical(body)) };
 }
 
-/** One port per gate the gate settings name a socket for, in the tab's order. Off the preview there are none. */
-export function gateStatePortsOf(settings: PreviewGateSettings): Readonly<Partial<Record<contract.GateName, PreviewGateStatePort>>> {
+/**
+ * One port per gate the gate settings name a socket for, in the tab's order. Off the preview there are none. `details`: each state is asked
+ * with what the gate says of its own calls.
+ */
+export function gateStatePortsOf(settings: PreviewGateSettings, asks: Readonly<{ details?: boolean }> = {}): Readonly<Partial<Record<contract.GateName, PreviewGateStatePort>>> {
   const ports: Partial<Record<contract.GateName, PreviewGateStatePort>> = {};
   for (const gate of contract.GATE_NAMES) {
     const socket = previewGateSocket(settings, gate);
-    if (socket !== undefined) ports[gate] = createPreviewGateStateRpcPort({ budget_socket: socket, scope_id: settings.scope_id });
+    if (socket !== undefined) ports[gate] = createPreviewGateStateRpcPort({ budget_socket: socket, scope_id: settings.scope_id }, {}, asks);
   }
   return Object.freeze(ports);
 }

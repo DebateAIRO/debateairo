@@ -4747,14 +4747,26 @@
       "source": "migrations/0283_waiting_for_ais.sql",
       "grants": [
         "EXECUTE ON FUNCTION core.record_run_ais_wait(uuid,text,timestamptz)",
-        "EXECUTE ON FUNCTION core.count_ais_wait(timestamptz)"
+        "EXECUTE ON FUNCTION core.count_ais_wait(timestamptz)",
+        "EXECUTE ON FUNCTION core.return_run_to_line(uuid,uuid,text,timestamptz)",
+        "EXECUTE ON FUNCTION core.runs_restarted_since(timestamptz)"
       ]
     },
     {
       "roleName": "debateai_billing_runtime",
       "source": "migrations/0283_waiting_for_ais.sql",
       "grants": [
-        "EXECUTE ON FUNCTION core.run_waits_for_ais(uuid)"
+        "EXECUTE ON FUNCTION core.run_waits_for_ais(uuid)",
+        "SELECT ON core.run_in_line_v",
+        "EXECUTE ON FUNCTION core.run_is_back_in_line(uuid)",
+        "EXECUTE ON FUNCTION core.start_returned_run(uuid,timestamptz,text,bigint)"
+      ]
+    },
+    {
+      "roleName": "debateai_runtime",
+      "source": "migrations/0283_waiting_for_ais.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION core.provider_absent_since(text)"
       ]
     }
   ],

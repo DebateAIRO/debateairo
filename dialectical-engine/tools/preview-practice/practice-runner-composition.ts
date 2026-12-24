@@ -41,7 +41,7 @@
  */
 import type { Pool } from "pg";
 import {
-  PostgresDigModelRunnerRepository, PostgresPathProgressRepository, PostgresPathResultsRepository, PostgresStartPathsStore, RunRepository
+  PostgresDigModelRunnerRepository, PostgresPathProgressRepository, PostgresPathResultsRepository, PostgresStartPathsStore, RunRepository, RunWaitRepository
 } from "@debateai/db";
 import { createTerminalActivationEvaluator, WorkItemRepository } from "@debateai/battery";
 import { TypedDomainError } from "@debateai/kernel";
@@ -97,6 +97,8 @@ import { assertRunnerPrimaryProviderConfiguration, createRunnerProviderTopology 
 import { createCallScheduler, type CallSubject } from "../../apps/runner/src/call-scheduler.js";
 import { createGateBook } from "../../apps/runner/src/gate-book.js";
 import { createPickupChecks } from "../../apps/runner/src/pickup-checks.js";
+import { createChecksSpareGates } from "../../apps/runner/src/checks-spare-gates.js";
+import { createBackInLine } from "../../apps/runner/src/back-in-line.js";
 import { applyPreviewGateCapacities, previewCallSubjects, previewGateNames, previewGateStateReader, structureRepairThroughLane } from "../../apps/runner/src/call-lane-gateway.js";
 import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
 import { runReceiptRefusesStructureRepair, runStructureRepairChoice } from "../../apps/runner/src/structure-repair-choice.js";
@@ -343,7 +345,11 @@ export async function composePracticeRunner(input: Readonly<{
    * target (the practice proof exercises it); without a Haiku target it is null and nothing is wrapped. Its repair calls
    * ask the debate's lane for the repair model's slots the original call does not hold (`structureRepairThroughLane`).
    */
-  const targetGateways = new Map(providerTargets.map((target) => [target.providerRef, targetGateway(target)] as const));
+  const gateBook = createGateBook({ readGate: previewGateStateReader(previewGate) });
+  // As main.ts: one count of each gate for the whole process, and every check of every debate held to it.
+  const checksSpareGates = createChecksSpareGates({ subjects: previewCallSubjects(previewGate), book: gateBook });
+  const targetGateways = new Map(providerTargets.map((target) => [target.providerRef,
+    checksSpareGates.gateway(target.providerRef, targetGateway(target))] as const));
   // As main.ts: a run admitted with no structure repair (its receipt says so) never reaches the route.
   const structureRepairRoute = runStructureRepairChoice(structureRepairThroughLane(
     previewStructureRepairRoute(providerTargets, (providerRef) => targetGateways.get(providerRef)), previewCallSubjects(previewGate)),
@@ -404,8 +410,6 @@ export async function composePracticeRunner(input: Readonly<{
       clock: () => new Date()
     });
   }
-  // As main.ts: one count of each gate, read by the pickup's checks and by a one-company debate's own.
-  const gateBook = createGateBook({ readGate: previewGateStateReader(previewGate) });
   const pickupChecks = createPickupChecks({ subjects: previewCallSubjects(previewGate), book: gateBook, fetch: previewFetch,
     observe: (providerRef, through) => observeClaimTarget(providerTargets.find((candidate) => candidate.providerRef === providerRef)!, through),
     ...(input.sleep === undefined ? {} : { sleep: input.sleep }) });
@@ -452,6 +456,7 @@ export async function composePracticeRunner(input: Readonly<{
       };
     },
     pickupChecks,
+    backInLine: createBackInLine({ gates: previewGateNames(previewGate), readGate: previewGateStateReader(previewGate), line: new RunWaitRepository(pool) }),
     story: storyWriter,
     // Dig-model revision W3-7: a dig's path rewrite in its story's place (above).
     ...(pathRewrite === undefined ? {} : { pathRewrite: pathRewrite.settings }),
@@ -480,6 +485,7 @@ export async function composePracticeRunner(input: Readonly<{
     callScheduler: runnerCallScheduler,
     callSubjects: previewCallSubjects(previewGate),
     // As main.ts: a one-company debate's checks by its own AIs never close the gate it stands on.
+    checksSpareTheirGates: true as const,
     oneCompanyOwnChecks: createOwnCompanyChecks({ subjects: previewCallSubjects(previewGate), book: gateBook }),
     // As main.ts: the targets whose calls have the vendor's own count, for a path story's checker the 100K line kept from its draft.
     countedProviderRefs: Object.freeze(providerTargets.filter(targetCountsTokens).map((target) => target.providerRef)),

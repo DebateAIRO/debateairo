@@ -5658,17 +5658,33 @@ which holds back nobody and which the release before knows how to pick up, and t
 - `core.count_ais_wait(at)`, new, the system login's: how many debates and digs wait for AIs, of how many people, and for how many seconds
   the oldest does, counted from when it began to wait for AIs and not from when it entered the line. The team's counts by waiting reason
   must take these runs out of PERSON, where 0083's reason puts them.
+- `core.provider_absent_since(provider)`, new, the shared runtime role's, as 0040's `latest_provider_probes`: when an AI's checks began to fail
+  (its first ABSENT one after its last HEALTHY one), or NULL. No person, no debate.
+- A run that started may find its AIs away again at its first look at each, before it asked any. It goes back in line. 0083 keeps one start a
+  run, and a change to 0123's view would not be an expand step, so the way back stands beside them:
+  - `core.run_line_return` and `core.run_line_restart`, new tables, never changed, no role's: one row for each way back and one for the start
+    after it. A run is back in line while its newest return has no restart; `core.run_is_back_in_line(run)` says so.
+  - `core.run_in_line_v`, a new view: 0123's `core.run_waiting_v`, word for word but for that one rule, read with the reader's own rights. The
+    release before keeps `core.run_waiting_v`, where such a run is a started one without a job: it leaves it alone, and this release finds it
+    again. Whatever counts the line in this release reads the new view.
+  - `core.return_run_to_line(run, job, worker, at)`, new, the system logins' (the runner's): under this worker's live claim, for a run that asked
+    no AI yet, it deletes the job, keeps the job's id in the return, and puts the run in its place waiting for AIs, all or nothing. Without a
+    job no place, hold or runner is taken for it. A run that started at once gets the place of that moment.
+  - `core.start_returned_run(run, at, release, settings version)`, new, the API's login's: such a run starts again, where it stands or moved to
+    the current release by 0279's rule. `core.runs_restarted_since(at)`, new, the system login's, counts the tries that are out.
+  - It is never admitted again as another run (0123's guard refuses a started one): where this release cannot start it as it stands, it is
+    closed and nothing is counted.
 - Its behaviour on real rows: `tests/integration/waiting-for-ais-0283.test.ts`.
 
-Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: one table and three functions the release before never reads or calls. No
+Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: three tables, one view and eight functions the release before never reads or calls. No
 earlier table, column, trigger, index, function or grant changes, so its `amendsPostconditionsOf` is empty. No billing relation or function,
 so its manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both `previous.verifierSha256` and its own. It has no
-`replayVerifierSql`: its check is its postcondition digest (the table and the three functions whole), which every later `migrate()` compares,
+`replayVerifierSql`: its check is its postcondition digest (the tables, the view and the functions whole), which every later `migrate()` compares,
 and its closing `DO` block (`WAITING_FOR_AIS_0283_DRIFT`) refuses to apply where their rights, path or grants are not as said.
 
 The database step goes first: a release that carries this code asks for the table's functions on every look at the line.
 
-Its `previous` is 0279, so its `previous.manifestSha256` is the SHA-256 of `public-debate-result-forward0281.json`. Until the step is applied
+Its `previous` is 0281, so its `previous.manifestSha256` is the SHA-256 of `public-debate-result-forward0281.json`. Until the step is applied
 anywhere its SQL may still change; after an SQL edit recompute `migration.sha256` in its manifest (the one-liner of 0184's section, with
 this step's manifest). When another step reaches `origin/dev` before it, set this step's `previous` to that step and recompute
 `previous.manifestSha256`; when another branch takes 0283 first, renumber this step as 0193's section says.

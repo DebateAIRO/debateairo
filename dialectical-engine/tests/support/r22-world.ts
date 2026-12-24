@@ -493,7 +493,8 @@ export async function startR22World(options: R22WorldOptions = {}) {
   const runSettings = { ...admissionSettingsOfVersion(siteAdmission), previewTeamUserIds, previewAsksOpen: undefined, strangerSampleRate: settings.strangerSampleRate, releaseKey: environment.RELEASE_KEY,
     batteryVersion: settings.batteryVersion, settlementWatchHandle: settings.settlementWatchHandle, room: askRoom, waitingLine: askRoom, billing: askBilling, resolveDiscoveredPanel: resolveProviderPanel,
     waitingAis: createWaitingAis({ addresses: declaredProviderTargets, gates: practiceGateStatePorts(settings, stubs.sockets),
-      readLatest: (providerRefs) => new ProviderProbeRepository(apiPool).readLatest(providerRefs) }),
+      readLatest: (providerRefs) => new ProviderProbeRepository(apiPool).readLatest(providerRefs),
+      readAbsentSince: (providerRef) => new RunWaitRepository(apiPool).absentSince(providerRef) }),
     admissionSettings: { activeSettingsVersion: () => activeSettings.current(), admissionSettingsFor: async (version: number) => admissionSettingsOfVersion(await admissionCache.admissionSettingsFor(version)) },
     // Task 86: the chosen paths (sealed at the START_PATHS setup step) and the purpose lines it records with them; without them every
     // v2 ask is refused START_PATHS_STORE_UNAVAILABLE.
