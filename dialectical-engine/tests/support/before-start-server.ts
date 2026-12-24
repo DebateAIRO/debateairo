@@ -20,7 +20,9 @@ import {
 } from "@debateai/providers";
 import { debateShapePolicyStartValues, debateShapeStartStepStartValues } from "@debateai/register";
 import { createAskClarify } from "../../apps/api/src/ask-clarify.js";
-import type { QuestionLanguageLock } from "../../apps/api/src/question-language/decider.js";
+import type { CheckCharges } from "../../apps/api/src/check-charge.js";
+import type { AskQuestionCheck } from "../../apps/api/src/question-check/ask-gate.js";
+import type { QuestionLanguageLock, QuestionLanguagePort } from "../../apps/api/src/question-language/decider.js";
 import { createSavedQuestionService } from "../../apps/api/src/saved-questions/service.js";
 import type { BeforeStartLinks } from "../../apps/api/src/start-step/before-start.js";
 import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
@@ -114,6 +116,8 @@ export async function beforeStartServer(options: Readonly<{
   identities?: readonly TestHttpIdentity[]; gates?: StandInGates;
   /** The language check and the question check ask their AIs too, through the guard: the first AI, once more when it was not reached, then the backup. */
   checksAsk?: boolean;
+  /** The two checks as the site runs them (checks-with-counts.ts), and where they are counted. Not given: stand-ins that cost nothing. */
+  checks?: Readonly<{ questionCheck: AskQuestionCheck; questionLanguage: QuestionLanguagePort; charges: CheckCharges }>;
   /** The wait until a gate's reading counts a call (stand-in gates count it at once). */
   gatePause?: (ms: number) => Promise<void>;
   /** Which of several servers makes the pass (the database's lock); none given: this is the only one. */
@@ -220,8 +224,8 @@ export async function beforeStartServer(options: Readonly<{
   };
   const fresh = () => createStartStep({ route: "PREVIEW", key, transport, charges, report: () => undefined,
     settingsFor: async () => Object.freeze({ debateShapePolicy: { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() },
-      previewConfig: CONFIG, questionLanguage: Object.freeze({ decide: languageCheck }) }),
-    questionCheck: questionCheck as never });
+      previewConfig: CONFIG, questionLanguage: options.checks?.questionLanguage ?? Object.freeze({ decide: languageCheck }) }),
+    questionCheck: options.checks?.questionCheck ?? questionCheck as never, ...(options.checks === undefined ? {} : { checkCharges: options.checks.charges }) });
   let running = fresh();
   /** One step for the API, over whichever process answers now. */
   const step: ReturnType<typeof fresh> = { route: running.route, check: (...given) => running.check(...given), lists: (...given) => running.lists(...given), merge: (...given) => running.merge(...given),
@@ -275,7 +279,8 @@ export async function beforeStartServer(options: Readonly<{
     askRoom: { readPersonPool: async () => ({ empty: !account.room, funding: account.funding }),
       ...(options.publicTree === undefined ? {} : { readRoom: async () => ({ planId: null, newStarts: account.room ? "OPEN" : "BLOCKED_UNTIL_RESET" }) }) },
     ...(options.publicTree === undefined ? {} : { publicTree: options.publicTree, publicDigGates: createStartGates(gates.ports, options.gatePause ?? (async () => undefined)) }),
-    questionCheck: options.takesStart === true ? questionCheck : { check: async () => ({ outcome: "PASS" as const }) }, ...(money?.beforeStart === undefined ? {} : { beforeStart: money.beforeStart }),
+    questionCheck: options.checks !== undefined ? options.checks.questionCheck : options.takesStart === true ? questionCheck : { check: async () => ({ outcome: "PASS" as const }) }, ...(money?.beforeStart === undefined ? {} : { beforeStart: money.beforeStart }),
+    ...(options.checks === undefined ? {} : { checkCharges: options.checks.charges }),
     allowedOrigin: TEST_APP_ORIGIN, startStep: step, startStepKey: key, admissionView: async () => view, savedQuestions, askClarify,
     activeAccountOf: async (ownerRef: string) => owners.get(ownerRef) ?? null, startGates: createStartGates(gates.ports, options.gatePause ?? (async () => undefined)),
     startPassesOneAtATime: options.oneAtATime ?? (async (pass: (mine: () => boolean) => Promise<unknown>) => pass(() => true))

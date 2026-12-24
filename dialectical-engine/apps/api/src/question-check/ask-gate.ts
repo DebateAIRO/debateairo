@@ -1,14 +1,16 @@
 import type { QuestionCheckOutcome } from "./contract.js";
 import { CRISIS_SUPPORT_OFFERED, type QuestionCheckTypedText } from "@debateai/contract";
 import { exhaustive } from "@debateai/kernel";
+import type { CheckBill } from "../check-charge.js";
 import type { TypedTextsForCheck } from "./typed-texts.js";
 
 /**
  * How one ask is judged: whether its typed text will be public (the subjects judged only then are given to the judge too), and, for a
  * dig on a public debate, its typed texts apart from the texts the person did not write (./typed-texts.ts): the judge is then given
- * those instead of the question line, and names the typed texts it finds details in.
+ * those instead of the question line, and names the typed texts it finds details in. `bill`: the person's quota its calls count on once the
+ * text has passed (../check-charge.ts); absent when nobody is signed in, and the calls are the site's.
  */
-export type QuestionCheckAsk = Readonly<{ textGoesPublic?: boolean; typed?: TypedTextsForCheck }>;
+export type QuestionCheckAsk = Readonly<{ textGoesPublic?: boolean; typed?: TypedTextsForCheck; bill?: CheckBill }>;
 
 /** V, 2026-10-28: the check answers and keeps nothing; there is no keep step. */
 export interface AskQuestionCheck {

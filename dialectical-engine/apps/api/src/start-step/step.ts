@@ -13,6 +13,7 @@ import {
 import type { PreviewProviderTestConfig } from "@debateai/providers";
 import { debateShapePlanKeyOf, debateShapeStartStepOf, policyWritesEndGame, type DebateShapePlanKey, type DebateShapePolicy } from "@debateai/register";
 import { decideRoomSettingsAndPlan, type AskBilling } from "../ask-billing.js";
+import { billOncePassed, type CheckBill, type CheckCharges } from "../check-charge.js";
 import { answerForOutcome, withoutAlternative, type AskQuestionCheck } from "../question-check/ask-gate.js";
 import { questionCheckFirstPart } from "../question-check/verdict.js";
 import type { QuestionCheckOutcome } from "../question-check/contract.js";
@@ -337,6 +338,8 @@ type Kept<T> = { settledAt: number | null; readonly answer: Promise<T> };
 export function createStartStep(deps: Readonly<{
   route: "PREVIEW" | "NONE"; key: StartStepKey; settingsFor(version: number): Promise<StartStepSettings>;
   questionCheck: AskQuestionCheck | undefined; transport: StartTransport | null; charges: StartCharges; busy?: StartBusyBook;
+  /** Counts the two checks on the person's quota (../check-charge.ts). Absent: they are the site's own cost. */
+  checkCharges?: CheckCharges;
   clock?: StartClock & Readonly<{ date(): Date }>; timing?: Partial<StartStepTiming>; report(line: Readonly<Record<string, string | number>>): void;
   newMenuId?: () => string;
 }>): StartStepPort {
@@ -759,13 +762,14 @@ export function createStartStep(deps: Readonly<{
   };
 
   /** The language step: a lock, the offer to answer (an `end LANGUAGE_CHOICE`), or a refused choice. It never throws. */
-  const decide = async (language: QuestionLanguagePort, input: StartCheckInput): Promise<Decided> => {
+  const decide = async (language: QuestionLanguagePort, input: StartCheckInput, bill: CheckBill | undefined): Promise<Decided> => {
     const ask: QuestionLanguageAsk = { question_line: input.question_line,
       ...(input.site_language === undefined ? {} : { site_language: input.site_language }),
       ...(input.question_language_choice === undefined ? {} : { question_language_choice: input.question_language_choice }) };
     try {
       // The route lets only signed-in people with recorded consent this far (Task 30), so the fast check is allowed.
-      return Object.freeze({ kind: "LOCK", lock: await language.decide({ ask, ownerScope: input.ownerScope, fastCheckAllowed: true }) });
+      return Object.freeze({ kind: "LOCK", lock: await language.decide({ ask, ownerScope: input.ownerScope, fastCheckAllowed: true,
+        ...(bill === undefined ? {} : { bill }) }) });
     } catch (error) {
       return error instanceof QuestionLanguageChoiceNeeded ? Object.freeze({ kind: "OFFER", offer: error.offer }) : Object.freeze({ kind: "REFUSED" });
     }
@@ -773,10 +777,12 @@ export function createStartStep(deps: Readonly<{
   /**
    * The question check; one that throws cannot answer (null), as one that answers UNAVAILABLE. `textGoesPublic`: the question will be
    * public, so the same one call is also given the subjects judged only for public text; every other line is judged exactly as before.
+   * `bill`: the quota of the person who asked, on which its calls count once the line has passed.
    */
-  const check = async (questionCheck: AskQuestionCheck, line: string, textGoesPublic: boolean): Promise<QuestionCheckOutcome | null> => {
+  const check = async (questionCheck: AskQuestionCheck, line: string, textGoesPublic: boolean, bill: CheckBill | undefined): Promise<QuestionCheckOutcome | null> => {
     try {
-      return textGoesPublic ? await questionCheck.check(line, { textGoesPublic: true }) : await questionCheck.check(line);
+      const ask = { ...(textGoesPublic ? { textGoesPublic: true } : {}), ...(bill === undefined ? {} : { bill }) };
+      return Object.keys(ask).length === 0 ? await questionCheck.check(line) : await questionCheck.check(line, ask);
     } catch {
       return null;
     }
@@ -854,12 +860,14 @@ export function createStartStep(deps: Readonly<{
     // (the judgement's kind and the line, as two members, so no line can spell another's key), so a plan that changed never reuses
     // the other.
     const textGoesPublic = input.textGoesPublic;
+    // Both checks count on the person's quota, for the question's own try; a question that did not pass counts for neither.
+    const bill = deps.checkCharges?.billFor({ ownerRef: input.ownerRef, funding: input.funding, tryRef: entry.tryRef });
     const checkKeyOf = (line: string): string => keyOf([textGoesPublic ? "PUBLIC_TEXT" : "PRIVATE", line]);
     const checkedOnce = (line: string): Promise<QuestionCheckOutcome | null> => {
       const key = checkKeyOf(line);
       const known = entry.checks.get(key);
       if (known !== undefined) return known;
-      const asked = check(run.questionCheck, line, textGoesPublic);
+      const asked = check(run.questionCheck, line, textGoesPublic, bill);
       entry.checks.set(key, asked);
       return asked;
     };
@@ -877,9 +885,10 @@ export function createStartStep(deps: Readonly<{
       const shown = questionCheckFirstPart(line) === line.trim() ? outcome : withoutAlternative(outcome);
       return [{ event: "refused", data: { status: 422, body: answerForOutcome(shown, input.country)!.body } }, { event: "end", data: { reason: "REFUSED" } }];
     };
-    void checkedOnce(words);
-    const decided = input.question_language_choice === undefined ? entry.decided ?? (entry.decided = decide(run.language, input))
-      : decide(run.language, input);
+    const passed = checkedOnce(words).then((outcome) => outcome?.outcome === "PASS");
+    const languageBill = bill === undefined ? undefined : billOncePassed(bill, passed);
+    const decided = input.question_language_choice === undefined ? entry.decided ?? (entry.decided = decide(run.language, input, languageBill))
+      : decide(run.language, input, languageBill);
 
     // Step 5: the check first.
     const refusedWords = await refusalOf(words);
@@ -948,7 +957,7 @@ export function createStartStep(deps: Readonly<{
     if (from === null && composed !== input.question_line.trim()) {
       const judged = input.textGoesPublic ? "PUBLIC_TEXT" : "PRIVATE";
       const outcome = await keptFor(composedChecks, keyOf([input.ownerScope, tryRef, judged, composed]),
-        () => check(run.questionCheck, composed, input.textGoesPublic), (answer) => answer === null || answer.outcome === "UNAVAILABLE");
+        () => check(run.questionCheck, composed, input.textGoesPublic, deps.checkCharges?.billFor({ ownerRef: input.ownerRef, funding: input.funding, tryRef })), (answer) => answer === null || answer.outcome === "UNAVAILABLE");
       if (outcome === null || outcome.outcome === "UNAVAILABLE") {
         for (const event of none("CHECK_UNAVAILABLE")) publish(reading, event);
         return;
