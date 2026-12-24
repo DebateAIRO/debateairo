@@ -496,6 +496,7 @@ export function V4StartCard(props: V4StartCardProps) {
             asked={start.asked}
             stopOwn={props.offerIfCrisis}
           />
+          {start.ownTwice === true ? <p className="sm a4StartOwnTwice" role="status">{t(catalog, "v4.read.ownPathsSame")}</p> : null}
           {/* Intent first (plan 2026-12-21, Task 8; spec §6 part 2): an answer changed after the list was written. The list stays
               (and Start with it); the line offers to write the paths again, which counts again, so the quota line goes beside it. */}
           {phase === "READY" && (start.writingAgain || start.answersChanged) ? (
@@ -517,6 +518,7 @@ export function V4StartCard(props: V4StartCardProps) {
                         ? t(catalog, props.quotaLine.key, props.quotaLine.values) : t(catalog, startNoneLineKey(start.againLine))}
                     </p>
                   )}
+                  {start.againNothing === true ? <p className="sm a4StartAgainNothing" role="status">{t(catalog, "v4.read.pathsAgainNone")}</p> : null}
                 </>
               )}
             </div>

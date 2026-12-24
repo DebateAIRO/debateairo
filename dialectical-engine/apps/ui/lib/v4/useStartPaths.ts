@@ -41,7 +41,7 @@ import {
   pathPlanFromMenu,
   pathPlanFromMenuForPurpose,
   pathPlanMembersKey,
-  pathPlanWithOwnFrom,
+  pathPlanWithOwnFrom, type PathPlanCarried,
   pathPlanOwnWords,
   pathPlanReduce,
   pathPlanToStartPaths,
@@ -209,12 +209,16 @@ export type V4StartCardState = Readonly<{
    * list standing: signed out, offline, or the quota used up (`againLineOf`). Null otherwise (and while one runs).
    */
   againLine: StartNoneLine | null;
+  /** The last write-again ended with no new list, for a reason no line above says and no refusal screen: the old list stands. */
+  againNothing?: boolean;
   /**
    * Task 8 review, rounds 2 and 3: how many of the person's own paths the last list written again carried as nothing because their
    * own words were all carried already in another (a true duplicate: Start sends the same own words once). Room never leaves one
-   * out. No line says it (none fits).
+   * out. A line says it only for `ownTwice`.
    */
   ownLeftOut: number;
+  /** That list left out one of exactly two own paths that said the same (PathPlanCarried); until the person changes the list. */
+  ownTwice?: boolean;
   /** Whether the card waits for a reading this page only hears (it came back and asked nothing itself): the person's own Next then asks. */
   onlyHears?(): boolean;
 }>;
@@ -303,6 +307,10 @@ type Reading = Readonly<{
   again: Again | null;
   /** Intent first (Task 8 review): the line for the last write-again that brought nothing (`againLineOf`), else null. */
   againLine: StartNoneLine | null;
+  /** The last write-again brought nothing, and neither `againLine` nor a refusal says why. */
+  againNothing: boolean;
+  /** `ownTwice` of the last list written again. */
+  ownTwice: boolean;
   /** Task 8 review, rounds 2 and 3: the person's own paths the last write-again carried as nothing, being true duplicates. */
   ownLeftOut: number;
 }>;
@@ -373,7 +381,7 @@ function freshReading(line: string, choiceMade: boolean, level: ReadingLevel): R
     languageOffer: null, refusal: null, lists: [], late: [], merging: false, menu: null, plan: null, wantedWidth: null, landedKeys: [],
     noneReason: null,
     noneLine: null, justLanded: false, level, language: null, seats: null, leftEarly: false, choice: undefined, carried: NO_LISTS, written: NO_WRITTEN, asking: NO_ASKING,
-    listsAsked: false, listsFor: null, again: null, againLine: null, ownLeftOut: 0
+    listsAsked: false, listsFor: null, again: null, againLine: null, againNothing: false, ownLeftOut: 0, ownTwice: false
   };
 }
 
@@ -460,7 +468,7 @@ function keptReading(kept: V4StartKept, line: string, level: ReadingLevel, writt
   return {
     listsAsked, listsFor: kept.listsFor ?? null,
     line, phase: ready ? "READY" : "NONE", progress: null, checkRef: kept.check.ref, checkedLine: kept.readLine, originalLine: original,
-    rewrite: original === null ? null : { checkRef: null, original }, choiceMade: true, languageOffer: null, refusal: null, again: null, againLine: null, ownLeftOut: 0,
+    rewrite: original === null ? null : { checkRef: null, original }, choiceMade: true, languageOffer: null, refusal: null, again: null, againLine: null, againNothing: false, ownLeftOut: 0, ownTwice: false,
     lists: [...kept.lists], late: [...kept.lateLists], merging: false, menu: ready ? kept.menu : null, plan, wantedWidth: null,
     landedKeys: plan === null ? [] : [...plan.paths, ...plan.more].map((path) => path.key),
     noneReason: ready || kept.end === "LEFT_EARLY" ? null : reason,
@@ -1199,7 +1207,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     if (run.again?.no !== no || run.again.swapped) return;
     dropAgain(run);
     const againLine = refusal === null ? againLineOf(line) : null;
-    commit(run, (now) => now.again?.no !== no ? now : { ...now, again: null, againLine, ...(refusal === null ? {} : { refusal }) });
+    commit(run, (now) => now.again?.no !== no ? now : { ...now, again: null, againLine, againNothing: refusal === null && againLine === null, ...(refusal === null ? {} : { refusal }) });
   }, [commit, dropAgain]);
 
   /** A write-again's own limit: the lists' whole life; it stands still while the page asks for a sign-in (sentByPress). */
@@ -1227,7 +1235,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     const again = current?.again ?? null;
     if (current === null || again === null || again.no !== no || runRef.current !== run || run.again?.no !== no) return;
     let plan: PathPlan;
-    let carried: Readonly<{ plan: PathPlan; leftOut: number }>;
+    let carried: PathPlanCarried;
     try {
       const { room, freePlan: free } = latest.current;
       const fresh = pathPlanFromMenu(menu.menu, widthBeforeLanding(current.plan?.width ?? null, room, free), free);
@@ -1255,8 +1263,8 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     for (const members of [...run.written.keys()]) if (!isOwnMembersKey(members)) run.written.delete(members);
     if (run.landed !== null) clearTimeout(run.landed);
     const check = again.check;
-    commit(run, (now) => ({ ...now, menu, plan, lists: again.lists, late: again.late, carried: NO_LISTS, listsFor: again.listsFor, again: null, refusal: null, againLine: null,
-      ownLeftOut: carried.leftOut,
+    commit(run, (now) => ({ ...now, menu, plan, lists: again.lists, late: again.late, carried: NO_LISTS, listsFor: again.listsFor, again: null, refusal: null, againLine: null, againNothing: false,
+      ownLeftOut: carried.leftOut, ownTwice: carried.ownTwice === true,
       ...(check === null ? {} : { checkRef: check.check_ref, language: check.language, seats: check.seats }),
       wantedWidth: null, landedKeys: [...plan.paths, ...plan.more].map((path) => path.key), justLanded: true,
       written: writtenOf(run.written), asking: [...run.combining.values()].map((one) => one.members) }));
@@ -1442,14 +1450,14 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     if (sameMaterial(listsFor, current.listsFor)) return;
     // Task 8 review: offline, nothing is posted and the offline line says so (the old list and the line stay).
     if (browserOffline()) {
-      commit(run, (now) => now.againLine === "OFFLINE" ? now : { ...now, againLine: "OFFLINE" });
+      commit(run, (now) => now.againLine === "OFFLINE" ? now : { ...now, againLine: "OFFLINE", againNothing: false });
       return;
     }
     run.joining = null;
     run.againNo += 1;
     const no = run.againNo;
     run.again = { no, call: callOf(run), swapped: false };
-    commit(run, (now) => ({ ...now, refusal: null, againLine: null, again: { no, listsFor, lists: [], late: [], merging: false, landed: null, check: null } }));
+    commit(run, (now) => ({ ...now, refusal: null, againLine: null, againNothing: false, again: { no, listsFor, lists: [], late: [], merging: false, landed: null, check: null } }));
     againWait(run, no).again();
     postAgain(run, no, false);
   }, [againWait, commit, postAgain]);
@@ -1736,7 +1744,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     if (result.plan !== before) {
       // Undo gives back what was there: words that came since are not put into it.
       const plan = action.type === "UNDO" ? result.plan : withKnownWords(before, result.plan, run.written);
-      commit(run, (now) => ({ ...now, plan }));
+      commit(run, (now) => ({ ...now, plan, ownTwice: false }));
       combine(run, action.type === "WRITE_JOINED");
     }
     // An own path a full list left unticked is both: the changed plan, and why.
@@ -1946,6 +1954,8 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     writeAgain,
     writingAgain: own?.again !== null && own?.again !== undefined,
     againLine: own !== null && own.phase === "READY" && own.again === null ? own.againLine : null,
-    ownLeftOut: own?.ownLeftOut ?? 0
+    againNothing: own !== null && own.phase === "READY" && own.again === null && own.againNothing,
+    ownLeftOut: own?.ownLeftOut ?? 0,
+    ownTwice: own !== null && own.phase === "READY" && own.ownTwice
   };
 }

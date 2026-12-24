@@ -1482,6 +1482,37 @@ describe("why a dig cannot start, what a stop keeps, and what is said before Sta
   });
 });
 
+/**
+ * Repairs before the upload, Task 31 (24 Dec 2026): the ask page says what happened. The owner's rows 65, 66, 67 and 70, approved as written
+ * and taken from the list by script; every other language shows the English until it is translated.
+ */
+const ASK_PAGE_SAYS_WHAT_HAPPENED: Readonly<Record<"en" | "ro", Readonly<Record<string, string>>>> = Object.freeze({
+  "en": {
+    "v4.read.answersFull": "You can give up to six answers. To give another one, take one back by pressing it again.",
+    "v4.read.pathsAgainNone": "We couldn't write new paths just now. These are still the earlier ones.",
+    "v4.read.ownPathsSame": "Two of your own paths said the same thing, so we kept one of them.",
+    "v4.ask.changedWhileChecking": "You changed something while we were checking your plan, so nothing was started. Have a look and press again."
+  },
+  "ro": {
+    "v4.read.answersFull": "Puteți da cel mult șase răspunsuri. Ca să dați altul, retrageți unul apăsând din nou pe el.",
+    "v4.read.pathsAgainNone": "Nu am putut genera acum căi noi. Acestea sunt tot cele dinainte.",
+    "v4.read.ownPathsSame": "Două dintre căile adăugate de dumneavoastră spuneau același lucru, așa că am păstrat una dintre ele.",
+    "v4.ask.changedWhileChecking": "Ați schimbat ceva cât timp vă verificam abonamentul, așa că nu a pornit nimic. Verificați și apăsați din nou."
+  }
+});
+
+describe("the ask page says what happened (Task 31)", () => {
+  it("in the owner's words, in English and Romanian, and in English in the other 33 languages", () => {
+    const languages = readdirSync(join(ui, "messages")).filter((name) => statSync(join(ui, "messages", name)).isDirectory());
+    expect(languages).toHaveLength(35);
+    for (const language of languages) {
+      const messages = JSON.parse(readFileSync(join(ui, "messages", language, "v4.json"), "utf8")) as Record<string, string>;
+      const lines = ASK_PAGE_SAYS_WHAT_HAPPENED[language === "ro" ? "ro" : "en"];
+      expect(Object.fromEntries(Object.keys(lines).map((key) => [key, messages[key]])), language).toEqual(lines);
+    }
+  });
+});
+
 describe("the owner's sixth round (7 Nov, question 41 A): the grey line under \"Change the question\" says both ways", () => {
   it("is the owner's words, pinned here, and waits on no drafted list", () => {
     expect(Object.fromEntries(Object.keys(SIXTH_ROUND_ANSWER_LINES).map((key) => [key, catalog[key]]))).toEqual(SIXTH_ROUND_ANSWER_LINES);

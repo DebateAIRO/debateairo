@@ -1110,6 +1110,99 @@ describe("a reload on step 2 reopens it from the account (owner answer S1 A)", (
     expect(sent.map((path) => path.title)).toContain("Cost and time");
   });
 
+  /** The owner's row 70: the press was dropped, because the person changed something while their plan was read. */
+  const changedLine = (): HTMLElement | null => host!.querySelector<HTMLElement>(".a4AskChanged");
+
+  it.each([["the depth"], ["a path"]] as const)("a Start dropped because %s was changed while the plan was read says so, with the keyboard on the line; the next press takes it away", async (changed) => {
+    const reads = heldReads();
+    await reloaded();
+    await press(startButton());
+    await reads.first(room());
+    expect(changedLine()).toBeNull();
+    if (changed === "the depth") await click(buttonNamed("Quick look", host!.querySelector(".a4AskMode")!)!);
+    else await toggle("kp05");
+    expect(changedLine()).toBeNull();
+    await reads.answers(room());
+    expect(server.createDebate).not.toHaveBeenCalled();
+    expect(changedLine()?.textContent).toBe(CATALOG["v4.ask.changedWhileChecking"]);
+    expect(changedLine()!.closest(".a4StartBar, .ak-lines")).not.toBeNull();
+    expect(document.activeElement).toBe(changedLine());
+    await press(startButton());
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect(changedLine()).toBeNull();
+  });
+
+  it("a Start that was not dropped, or whose plan could not be read, never says that something was changed", async () => {
+    server.roomAnswer = () => Promise.reject(new Error("SERVER_FAILURE"));
+    await reloaded();
+    await press(startButton());
+    expect(host!.querySelector(".a4AskPlanUnknown")).not.toBeNull();
+    expect(changedLine()).toBeNull();
+    server.roomAnswer = () => Promise.resolve(room());
+    await press(startButton());
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect(changedLine()).toBeNull();
+  });
+
+  it("typing in the question's box while the plan is read: the line shows, and the cursor stays in the box", async () => {
+    const reads = heldReads();
+    await reloaded();
+    await press(startButton());
+    await reads.first(room());
+    await act(async () => { box().focus(); });
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box(), `${box().value} And the cost?`);
+      box().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await settle();
+    await reads.answers(room());
+    expect(server.createDebate).not.toHaveBeenCalled();
+    expect(changedLine()?.textContent).toBe(CATALOG["v4.ask.changedWhileChecking"]);
+    expect(document.activeElement).toBe(box());
+  });
+
+  it("Back while the plan is read: step 1 says nothing about a change", async () => {
+    const reads = heldReads();
+    window.history.replaceState({ __NA: true, v4ask: { step: "ask", words: Q } }, "", "/debates");
+    window.history.pushState(null, "");
+    await reloaded();
+    await press(startButton());
+    await click(host!.querySelector(".a4AskBack")!);
+    await reads.answers(room());
+    expect(onStepTwo()).toBe(false);
+    expect(changedLine()).toBeNull();
+  });
+
+  /** An older kept list with the person's own path `times` times; an answer is changed, and the paths are written again. */
+  async function writtenAgain(times: number): Promise<void> {
+    const plan = shapedPlan();
+    const own = plan.paths.find((path) => path.question === "Fish in the Danube")!;
+    const twins = Array.from({ length: times - 1 }, (_, at) => ({ ...own, key: `p9${at}` }));
+    keep(keptOf({ ...plan, paths: [...plan.paths, ...twins] }, { listsAsked: true, listsFor: { line: Q, answers: [] } }));
+    await pickedUp();
+    await click(buttonNamed("Up to 2030.", host!)!);
+    await click(buttonNamed(CATALOG["v4.read.pathsAgain"]!, host!)!);
+    expect(server.lists).toHaveLength(1);
+    expect(host!.querySelector(".a4StartOwnTwice")).toBeNull();
+    await act(async () => { for (const event of [{ event: "list", data: { list: signedList(1) } }, { event: "cut", data: { lists_in: 1 } }] as StartListsEvent[]) server.lists[0]!.onEvent(event); });
+    await settle();
+    await act(async () => { server.merges[0]!.answer({ source: "AI", menu: signedMenu({ ...NUCLEAR_MENU, menu_id: "n".repeat(22) }) }); });
+    await settle();
+    expect(rowTexts().filter((text) => text.includes("Fish in the Danube"))).toHaveLength(1);
+  }
+
+  it("two of the person's own paths said the same, and the paths are written again: one is kept, and the page says so until the list is changed", async () => {
+    await writtenAgain(2);
+    expect(host!.querySelector(".a4StartOwnTwice")?.textContent).toBe(CATALOG["v4.read.ownPathsSame"]);
+    await toggle(tickedKeys().at(-1)!);
+    expect(host!.querySelector(".a4StartOwnTwice")).toBeNull();
+  });
+
+  it("one path of the person's own, and the paths are written again: nothing is said about two", async () => {
+    await writtenAgain(1);
+    expect(host!.querySelector(".a4StartOwnTwice")).toBeNull();
+  });
+
   it("Start pressed after the room could not be read twice, and read at the press, sends the chosen paths", async () => {
     server.roomAnswer = () => Promise.reject(new Error("SERVER_FAILURE"));
     const paths = await reloaded();
