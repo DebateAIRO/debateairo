@@ -133,7 +133,7 @@
   "v4.read.clarifyStill": "Wciąż analizujemy. Twoje słowa wciąż tu są.",
   "v4.read.clarifyLonger": "To trwa dłużej niż zwykle. Możesz poczekać albo spróbować ponownie.",
   "v4.read.clarifyTryAgain": "Spróbuj ponownie",
-  "v4.read.setAside": "Odłożone: {answer}",
+  "v4.read.setAside": "Odłożone na bok: {answer}",
   "v4.read.putBack": "Przywróć",
   "v4.read.tooLong": "Ten tekst jest za długi, aby go wysłać. Skróć pytanie albo swoje wybory.",
   "v4.read.honestNote": "To pomogłoby nam lepiej zrozumieć Twoje pytanie",

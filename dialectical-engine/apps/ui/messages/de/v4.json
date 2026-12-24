@@ -133,7 +133,7 @@
   "v4.read.clarifyStill": "Wird noch analysiert. Ihre Worte sind noch hier.",
   "v4.read.clarifyLonger": "Das dauert länger als üblich. Sie können warten oder es erneut versuchen.",
   "v4.read.clarifyTryAgain": "Erneut versuchen",
-  "v4.read.setAside": "Zurückgestellt: {answer}",
+  "v4.read.setAside": "Nicht berücksichtigt: {answer}",
   "v4.read.putBack": "Wieder hinzufügen",
   "v4.read.tooLong": "Das ist zu lang zum Senden. Bitte kürzen Sie die Frage oder Ihre Auswahl.",
   "v4.read.honestNote": "Diese Angaben würden uns helfen, Ihre Frage besser zu verstehen",

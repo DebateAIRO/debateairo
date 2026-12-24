@@ -133,7 +133,7 @@
   "v4.read.clarifyStill": "仍在分析。您写的内容还在这里。",
   "v4.read.clarifyLonger": "这次花的时间比平时长。您可以继续等待，或者重试。",
   "v4.read.clarifyTryAgain": "重试",
-  "v4.read.setAside": "已搁置：{answer}",
+  "v4.read.setAside": "未采用：{answer}",
   "v4.read.putBack": "放回去",
   "v4.read.tooLong": "内容太长，无法发送。请缩短问题或您的选择。",
   "v4.read.honestNote": "这些信息能帮助我们更好地理解您的问题",

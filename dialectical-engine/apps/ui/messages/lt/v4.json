@@ -133,7 +133,7 @@
   "v4.read.clarifyStill": "Vis dar analizuojama. Jūsų žodžiai niekur nedingo.",
   "v4.read.clarifyLonger": "Tai užtrunka ilgiau nei įprastai. Galite palaukti arba bandyti dar kartą.",
   "v4.read.clarifyTryAgain": "Bandyti dar kartą",
-  "v4.read.setAside": "Atidėta: {answer}",
+  "v4.read.setAside": "Palikta nuošalyje: {answer}",
   "v4.read.putBack": "Grąžinti",
   "v4.read.tooLong": "Tekstas per ilgas, kad būtų išsiųstas. Prašome sutrumpinti klausimą arba savo pasirinkimus.",
   "v4.read.honestNote": "Tai padėtų mums geriau suprasti jūsų klausimą",

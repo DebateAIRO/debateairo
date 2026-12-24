@@ -133,7 +133,7 @@
   "v4.read.clarifyStill": "I dalje analiziramo. Vaše riječi su još ovdje.",
   "v4.read.clarifyLonger": "Ovo traje dulje nego obično. Možete pričekati ili pokušati ponovno.",
   "v4.read.clarifyTryAgain": "Pokušajte ponovno",
-  "v4.read.setAside": "Odloženo: {answer}",
+  "v4.read.setAside": "Ostavljeno po strani: {answer}",
   "v4.read.putBack": "Vratite ga",
   "v4.read.tooLong": "Ovo je predugo za slanje. Molimo, skratite pitanje ili svoje izbore.",
   "v4.read.honestNote": "Ovo bi nam pomoglo bolje razumjeti vaše pitanje",
