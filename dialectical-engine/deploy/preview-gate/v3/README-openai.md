@@ -475,7 +475,7 @@ upload that brings it" has the exact order; in short:
 
 **1. The notice, when it is owed.** Whatever the Privacy Policy in force asks before a new recipient receives anything
 is done before the upload day. People's questions reach OpenAI only from the switch on, with the new release, whose
-texts must name OpenAI as a recipient (a separate change); before the switch only the probe and the practice do.
+Provider Register must list OpenAI, confirmed; before the switch only the probe and the practice do.
 
 **2. The gate running, start at boot, and the two watchers.** Install steps 1 to 3, 3a, 5, 6 and 7: the gate `active`,
 its boot drop-in in place and its two watchers running, before the key.

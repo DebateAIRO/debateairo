@@ -588,8 +588,8 @@ Do this **before DR2** of the upload, while the old release still runs on the te
    now: this upload removes that screen and its mail for good, so before DR2 is the last moment anyone can read a kept
    report. A report nobody reads is deleted by itself 30 days after it was kept. After the upload the Team page's
    invite form still offers the permission "Read threat reports"; it opens nothing.
-4. Optional: you, and anyone on the team who wants to, can delete your own private test debates with "Delete private
-   debate…" on the classic page `/debate/<id>`. A delete is permanent.
+4. Optional: you, and anyone on the team who wants to, can delete your own private test debates with "Delete this debate"
+   on the debate's page (`/debates/<id>`). A delete is permanent.
 
 **Optional: the staff records, counted.** STAFFDB only reads, and prints no names and no addresses:
 
@@ -1066,8 +1066,8 @@ release guide's section "The OpenAI gate: the upload that brings it" has the ste
    on the tools skip the NanoGPT gate (its boot drop-in is out and no version in force seats it): the release check, a
    settings activation, the next switch, GATES4, GATEREADY, GATELIVE and `gatesok`.
 
-People's questions reach OpenAI only from the switch on, with the new release, whose texts must name OpenAI; before it,
-only your probe and the practice do. What the Privacy Policy in force asks before a new recipient receives anything (the
+People's questions reach OpenAI only from the switch on, with the new release, whose Provider Register must list OpenAI,
+confirmed; before it, only your probe and the practice do. What the Privacy Policy in force asks before a new recipient receives anything (the
 notice and its time to object, when owed) is done before the upload day. Database step 0273 (`n1: drained`, it amends
 0209: the OpenAI gate on the Team page's re-open list) runs with the other steps at DR4.
 
@@ -1600,10 +1600,9 @@ written on the Mac and has not been run on the server yet.
 **31. The unfinished sign-ups' pass.** Read its lines in the new API's journal, as "After DR6" under "The unfinished
 sign-ups" says (below).
 
-**32. One classic PDF report.** Open one older debate's classic page (`/debate/<id>`) and press **Download full report
-(PDF)** (Descărcați raportul complet (PDF)). The PDF must download. This release makes the report in a new way inside
-the website's sandbox, and nothing else tries it before real people do. If it fails, the site stays up: read the
-website's journal for `[STORY_REPORT_WORKER_ENDED]` or `[STORY_REPORT_RENDER_FAILED]`, and ask.
+**32. The older address, once.** Open `/debate/<id>` with the id of an older debate of yours, signed in. The address must
+change to `/debates/<id>` and the debate must open. The older page and its PDF are retired. If it does not open, the site
+stays up: ask.
 
 **33. CHECKTRIALLOOK, then your yes, then CHECKTRIAL: the two AI checks' newest rule, tried by the real AI.** Two AI
 checks gained a rule no real AI has judged with before: the check before a debate goes public refuses a private
@@ -2513,9 +2512,8 @@ public, and the Report button has nothing to act on.
     Free debate this check flagged is never refused for good: it stays private and waits, and once a staff member
     approves it, it goes public on a later try of the API (usually within a minute; longer while the checks wait after
     a failure or the gate is busy) if the AI check for publication allows it.
-    Its owner sees nothing of this on the debate's page (`/debates/<id>`): no flag, no "waiting" and no **Cereți
-    aprobarea**. Only the older page `/debate/<id>`, which no V4 page links to, shows the flag and the button. So
-    unless you tell the owner, nobody asks, and the debate stays private.
+    Its owner sees the flag and **Cereți aprobarea** on the debate's page (`/debates/<id>`), under the
+    "Private" mark. Until the owner asks, the debate stays private.
   - The API looks at the waiting Free debates 100 at a time. Each try goes on from where the one before stopped, and
     after the newest it starts again from the oldest. A flagged one stays on that list until it is approved, and so
     does one whose deletion cannot finish yet. However many of them wait, every waiting debate is looked at once in
@@ -4101,8 +4099,8 @@ Switching publishing on changes this for the people who know the site password:
   then the AI check for publication allow it (5.1b says how each works). The line its asker already sees under the
   question box, "On the Free plan your question and its debate are public. Don't include personal details." (În planul
   Gratuit, întrebarea dvs. și dezbaterea ei sunt publice. Nu includeți date personale.), becomes true.
-- An owner can make any other debate of theirs public with **Publish…** (Publicați…) on its older page `/debate/<id>`,
-  after a tick box and a security check. No V4 page has this button.
+- An owner can make any other finished debate of theirs public with **Make public** (Faceți-o publică) on its page
+  `/debates/<id>`, after a warning and a security check.
 - Public debates are listed on the home page's **Public** tab and read at `/public/debate/<id>`. On one, a signed-in
   person can dig, write a report on their own allowance, and press **Report a problem** (Raportați o problemă).
 - A dig on a public debate goes public too: once its AI check allows it, it changes that public page for everyone,
@@ -4609,16 +4607,12 @@ line is `[PUBLICATION_KEY_CLEANUP_PENDING]`.
    - "Kept private: it did not pass the check, so it has no public page." (A rămas privată: nu a trecut verificarea,
      așa că nu are pagină publică.): the AI check for publication refused it, for good. That is the check working.
    - Nothing after an hour: run PUBAFTER and AICHECK (6b.1). If AICHECK shows no `UNAVAILABLE` line, the end-of-debate
-     check may have flagged it: its owner sees the flag and **Cereți aprobarea** only on `/debate/<id>` (5.1b). Ask.
-3. **Publish** (only for a debate you want public for good). Open the older page `/debate/<id>` of a debate of yours
-   that is not public and not a dig (a paid plan's debate, or one from before the switch). Its box now shows
-   "Private — only your account can read this debate." (Privată — doar contul dumneavoastră poate citi această
-   dezbatere.) and **Publish…** (Publicați…); before the switch it showed neither. Seeing that is the try. Only if you
-   want that debate public for good: press **Publish…**, read the warning, tick "I understand and want to publish this
-   debate." (Înțeleg și doresc să public această dezbatere.), pass the security check, and press **Publish publicly**
-   (Publicați pentru toată lumea). Expect "Published. Anyone with the link can read it, and search engines may index
-   it." (search engines cannot reach it while the site password is on). "This debate needs our approval before it can
-   be published." means the end-of-debate check flagged it (5.1b).
+     check may have flagged it: its owner sees the flag and **Cereți aprobarea** on `/debates/<id>` (5.1b). Ask.
+3. **Make public** (only for a debate you want public for good). Open the page `/debates/<id>` of a finished debate of
+   yours that is not public and not a dig (a paid plan's debate, or one from before the switch). Under its answer it
+   shows "Private" (Privată) and "Make public" (Faceți-o publică). Seeing that is the try. Only if you want that debate public for good: press "Make public" (Faceți-o publică), read
+   the warning, press "Make public" (Faceți-o publică) again in it, and pass the security check. Expect "Your debate is public now." (Dezbaterea dumneavoastră este acum publică.) (search engines cannot reach it
+   while the site password is on). "This debate needs our team's approval before it can be published." (Această dezbatere are nevoie de aprobarea echipei noastre înainte de a putea fi publicată.) means the end-of-debate check flagged it (5.1b).
 4. **The Report button.** On a public debate's page, **Report a problem** (Raportați o problemă) opens a small form.
    Look at it, then press Cancel. Send a report only if something on a page must be looked at: its check may hide the
    debate at once, and its answer is a mail. 6b.2 (step 4) has a test report with a claim that is plainly not on the
@@ -5970,8 +5964,8 @@ quiet minutes.
      shows on the home page's **Public** tab: the end-of-debate check answers first (at most two minutes after the
      debate finished), then the AI check for publication. If AICHECK showed `UNAVAILABLE` lines just before, the API
      may still be in its wait after those failures, and it can take up to an hour. If it does not show and AICHECK has
-     no `UNAVAILABLE` lines, the end-of-debate check may have flagged it: that account sees the flag only on
-     `/debate/<id>` (5.1b). Ask. Then, on a test public debate, press the Report button with a claim that is
+     no `UNAVAILABLE` lines, the end-of-debate check may have flagged it: that account sees the flag on
+     `/debates/<id>` (5.1b). Ask. Then, on a test public debate, press the Report button with a claim that is
      plainly not on its page (for example that it names someone's home address): the answer comes back within about
      20 seconds, usually that the report was stopped automatically ("Nu am dat curs acestei raportări", in English "We
      have not acted on this report"). "O persoană o va citi" ("A person will read this") means the check did not answer
