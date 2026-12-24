@@ -28,11 +28,26 @@ const sorted = (keys: Set<string>) => [...keys].sort();
 describe("r22-world composes the step before Start as apps/api/src/main.ts composes it (drift guard)", () => {
   it("createStartStep({ … }) and its createStartCharges({ … }) set the same keys on both sides", () => {
     const step = objectAfter(API_MAIN, "createStartStep({");
-    expect(sorted(step)).toEqual(["charges", "key", "questionCheck", "report", "route", "settingsFor", "transport"]);
+    expect(sorted(step)).toEqual(["charges", "checkCharges", "key", "questionCheck", "report", "route", "settingsFor", "transport"]);
     expect(sorted(objectAfter(R22_WORLD, "createStartStep({"))).toEqual(sorted(step));
     const charges = objectAfter(API_MAIN, "createStartCharges({");
     expect(sorted(charges)).toEqual(["clock", "making", "priceOf", "record", "report"]);
     expect(sorted(objectAfter(R22_WORLD, "createStartCharges({"))).toEqual(sorted(charges));
+    const checks = objectAfter(API_MAIN, "createCheckCharges({");
+    expect(sorted(checks)).toEqual(["clock", "making", "record", "report"]);
+    expect(sorted(objectAfter(R22_WORLD, "createCheckCharges({"))).toEqual(sorted(checks));
+  });
+
+  it("the question's two checks count on the person at Next and at Start: the step and buildApi are both given the one charge, over the clarifying call's writer", () => {
+    // Without either, that part would be free again and nothing else would say so.
+    for (const [name, source] of [["main.ts", API_MAIN], ["r22-world.ts", R22_WORLD]] as const) {
+      expect(objectAfter(source, "createStartStep({").has("checkCharges"), `${name}: at Next`).toBe(true);
+      expect(objectAfter(source, "buildApi({").has("checkCharges"), `${name}: at Start`).toBe(true);
+      expect(flat(source).split("createCheckCharges({").length - 1, name).toBe(1);
+      expect(flat(source), name).toMatch(/createCheckCharges\(\{ record: \(entry\) => recordAskClarifyCharge\(crossAccountPool\(\w+, "X32"\), entry\), making: beforeStart\.making,/u);
+    }
+    expect(flat(API_MAIN)).toContain("const checkCharges = !askClarifyWriter ? undefined : createCheckCharges({");
+    expect(flat(API_MAIN).split("...(checkCharges === undefined ? {} : { checkCharges }),").length - 1).toBe(2);
   });
 
   it("both key the route on the preview gate and 0158's writer, sign with the step's key and charge each call at the runner's price", () => {

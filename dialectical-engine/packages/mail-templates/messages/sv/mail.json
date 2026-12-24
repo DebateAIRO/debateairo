@@ -120,6 +120,7 @@
   "mail.reportReady.noPdfSize": "PDF-filen är för stor för att skickas via e-post, så det här e-postmeddelandet innehåller bara länken till din rapport.",
   "mail.reportReady.noPdf": "Vi kunde inte skapa PDF-filen den här gången, så det här e-postmeddelandet innehåller bara länken till din rapport.",
   "mail.reportReady.oneCompany": "Only AIs from one company took part in this debate.",
+  "mail.reportReady.otherCompanyChecked": "AIs from one company wrote this debate, and AIs from another company joined in to check it.",
   "mail.reportReady.aiWritten": "Rapporten har skrivits av AI-modeller utifrån debattens argument och kan innehålla felaktigheter.",
   "mail.reportReady.notAdvice": "Den utgör inte medicinsk, psykologisk, juridisk, finansiell eller annan professionell rådgivning.",
   "mail.reportReady.why": "Du får det här e-postmeddelandet eftersom du kryssade i rutan för att få din rapport via e-post när du bad om den.",

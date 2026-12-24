@@ -201,7 +201,7 @@ class GateUnitTests(unittest.TestCase):
 
     def test_the_alert_mails_each_nanogpt_notice_with_this_gates_own_command(self):
         text = ALERT.read_text()
-        self.assertIn('nanogpt-halted|nanogpt-addresses|nanogpt-unbilled|nanogpt-booked|nanogpt-undelivered|nanogpt-reminder|nanogpt-reopened)', text)
+        self.assertIn('nanogpt-halted|nanogpt-addresses|nanogpt-unbilled|nanogpt-booked|nanogpt-undelivered|nanogpt-reminder|nanogpt-reopened|nanogpt-selfopened)', text)
         self.assertIn("NANOGPT_PRIVATE = '%s'" % PRIVATE, text)
         self.assertIn("NANOGPT_FOLDER = '%s'" % OPERATOR.rstrip('/'), text)
         # No credit and a refused key each have their own halt name, and the e-mail says what to do first.

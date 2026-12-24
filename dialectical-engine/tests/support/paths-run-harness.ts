@@ -20,6 +20,7 @@ import { searchCallSubject } from "../../apps/runner/src/call-lane-gateway.js";
 import type { OtherCompanyCheckers } from "../../apps/runner/src/other-company-checkers.js";
 import type { ChecksSpareGates } from "../../apps/runner/src/checks-spare-gates.js";
 import type { OwnCompanyChecks } from "../../apps/runner/src/own-company-checks.js";
+import type { ReturningCompanies } from "../../apps/runner/src/returning-companies.js";
 import type { WebStepRunnerSettings } from "../../apps/runner/src/web-step.js";
 import { framedPromptsOf, scriptedShapeAnswers, type ShapePrompt } from "./debate-shape-harness.js";
 import { readFramedMaterial, wirePacket } from "./framed-packet.js";
@@ -163,6 +164,8 @@ export type PathsDebateOptions = Readonly<{
   oneCompany?: true;
   /** The AIs of other companies that head a one-company debate's list of checkers, or the runner's shared setting itself; absent, none. */
   otherCheckers?: (() => readonly NamedForTest[]) | OtherCompanyCheckers;
+  /** What notices that a missing company is back, given with the `otherCheckers` that ask the AIs it names; absent, nobody is looked for. */
+  returningCompanies?: Pick<ReturningCompanies, "pickup">;
   /** The runner's shared book of the debate's own company's checks; absent, its own over gates that are always open. */
   ownChecks?: OwnCompanyChecks;
   /** The runner's rule that no check closes a gate, one for every debate of a runner; absent, checks are made as any other call. */
@@ -273,6 +276,7 @@ export async function composedPathsRunner(harness: PathsHarness, debate: Admitte
     ...(options.money === undefined ? {} : { money: options.money }),
     ...(options.otherCheckers === undefined ? {} : { oneCompanyOtherCheckers:
       typeof options.otherCheckers === "function" ? otherCompanyCheckersOf(options.otherCheckers) : options.otherCheckers }),
+    ...(options.returningCompanies === undefined ? {} : { returningCompanies: options.returningCompanies }),
     ...(options.ownChecks === undefined ? {} : { oneCompanyOwnChecks: options.ownChecks }),
     ...(options.checksSpareGates === undefined ? {} : { checksSpareGates: options.checksSpareGates }),
     ...(options.atPickup === undefined ? {} : { atPickup: options.atPickup }),

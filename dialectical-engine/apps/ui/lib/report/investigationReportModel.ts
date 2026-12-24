@@ -1,10 +1,11 @@
-import type { InvestigationReportVersion, ReportGraphic, RunTotals } from "@debateai/contract";
+import type { InvestigationReportVersion, OtherCompanyChecked, ReportGraphic, RunTotals } from "@debateai/contract";
 import { formatDate, formatNumber, t } from "../i18n/translate.js";
 import type { LocaleCode } from "../i18n/locales.js";
 import { apartFromQuestion } from "../v4/reportPaths.js";
 import { v4EndGameOf, type V4EndGameLine } from "../v4/endGameModel.js";
 import { totalsLine } from "../v4/runTotals.js";
-import { oneCompanyReportPaths } from "../v4/trust.js";
+import { companyHeadKey, companyLineKey, companyStateOf, otherCheckedOnReport, type CompanyState } from "../v4/oneCompany.js";
+import { oneCompanyReportPaths, oneCompanyWord } from "../v4/trust.js";
 import { pathTrustWord } from "./pathTrust.js";
 import type { ReportCatalogs } from "./reportLanguage.js";
 
@@ -34,7 +35,10 @@ import type { ReportCatalogs } from "./reportLanguage.js";
 export type FinishedInvestigationReport = Extract<InvestigationReportVersion, { state: "READY" | "READY_WITH_RESERVATION" }>;
 
 export type InvestigationReportPdfSource = Readonly<{ number: string; site: string; title: string | null; note: string | null; quote: string; link: string | null }>;
-export type InvestigationReportPdfPoint = Readonly<{ trustWords: string | null; sideWords: string | null; text: string; marks: string | null }>;
+export type InvestigationReportPdfPoint = Readonly<{ trustWords: string | null;
+  /** The grey mark in words, on a point only an AI of the writer's own company checked, and agreed with. Absent on every other point. */
+  markWords?: string;
+  sideWords: string | null; text: string; marks: string | null }>;
 /** What a dig's first path opens with: what was dug, the person's own view and what became of it, what the dig changed. */
 export type InvestigationReportPdfDig = Readonly<{
   title: string;
@@ -61,6 +65,10 @@ type Titled<T> = Readonly<{ title: string } & T>;
 export type InvestigationReportPdfEndGame = Readonly<{
   askedFor: string | null;
   warning: string | null;
+  /** The line of one no AI could check; absent on every other. */
+  unchecked?: string;
+  /** The line of one only the same company's AIs checked; absent on every other, on one no AI could check and on one the team corrected. */
+  sameCompany?: string;
   title: string | null;
   basis: string | null;
   rows: readonly Readonly<{ heading: boolean; name: string; amount: string | null; star: boolean; mark: string | null }>[];
@@ -96,6 +104,8 @@ export type InvestigationReportPdfModel = Readonly<{
   endGame: InvestigationReportPdfEndGame | null;
   /** No `endGame` to say it, and the read says the answer is no professional advice: the warning line above what the debate points to. */
   adviceLine: string | null;
+  /** No `endGame` to say it, and the read says that no AI could check the answer: the line in the same place. Absent otherwise. */
+  uncheckedLine?: string;
   /**
    * `storyNotChecked`: "A second AI could not check this summary." under the short answer, when the story was served with no check
    * (migration 0259: its checker could never be asked); null otherwise.
@@ -154,9 +164,10 @@ function pointWords(point: Readonly<{ text: string; sources: readonly number[] }
   return Object.freeze({ text, marks: left.length === 0 ? null : `[${left.map((number) => formatNumber(locale, number)).join(", ")}]` });
 }
 
-function pdfPathOf(path: StoredPath, catalogs: ReportCatalogs): InvestigationReportPdfPath {
+function pdfPathOf(path: StoredPath, catalogs: ReportCatalogs, oneCompany: boolean): InvestigationReportPdfPath {
   const { publicCatalog, locale } = catalogs;
-  const word = pathTrustWord(path.fate, (path.points ?? []).map((point) => point.trust));
+  const counted = pathTrustWord(path.fate, (path.points ?? []).map((point) => point.trust));
+  const word = oneCompany ? oneCompanyWord(counted) : counted;
   return Object.freeze({
     level: path.level,
     trustWords: word === null ? null : t(publicCatalog, TRUST_KEYS[word]),
@@ -164,6 +175,7 @@ function pdfPathOf(path: StoredPath, catalogs: ReportCatalogs): InvestigationRep
     summary: path.summary,
     points: Object.freeze((path.points ?? []).map((point) => Object.freeze({
       trustWords: point.trust === null ? null : t(publicCatalog, TRUST_KEYS[point.trust]),
+      ...(point.mark === undefined ? {} : { markWords: t(publicCatalog, "public.report.trust.sameCompany") }),
       sideWords: point.side === null ? null : t(publicCatalog, point.side === "for" ? "public.report.investigation.sideFor" : "public.report.investigation.sideAgainst"),
       ...pointWords(point, locale)
     }))),
@@ -194,16 +206,19 @@ function lineMark(line: V4EndGameLine, catalogs: ReportCatalogs): string | null 
   return line.other === null ? t(publicCatalog, "public.report.endGame.stillOpen") : t(publicCatalog, "public.report.endGame.stillOpenOr", { other: line.other });
 }
 
-function pdfEndGameOf(endGame: FinishedInvestigationReport["end_game"], catalogs: ReportCatalogs): InvestigationReportPdfEndGame | null {
+function pdfEndGameOf(endGame: FinishedInvestigationReport["end_game"], catalogs: ReportCatalogs, company: CompanyState): InvestigationReportPdfEndGame | null {
   const { publicCatalog, locale } = catalogs;
   // The view-model's one label of its own is asked for in the report's language, never the reader's.
   const view = v4EndGameOf(endGame, undefined, { "v4.endGame.notReadInFull": t(publicCatalog, "public.report.endGame.notReadInFull") });
   if (view === null) return null;
   const plain = (name: string) => Object.freeze({ heading: false, name, amount: null, star: false, mark: null });
   const warning = view.harm ? t(publicCatalog, "public.report.result.notAdvice") : null;
+  const unchecked = view.unchecked ? { unchecked: t(publicCatalog, "public.answer.uncheckedByAny") } : {};
+  const onlyCompany = view.unchecked ? null : companyLineKey(company, "PDF_WHOLE_ANSWER");
+  const markOf = (mark: keyof typeof OPEN_KEYS): string => (mark === "SETTLED_LEFT_OUT" ? companyLineKey(company, "PDF_LEFT_OUT") : null) ?? OPEN_KEYS[mark];
   if (view.corrected !== null) {
     return Object.freeze({
-      askedFor: null, warning, title: null, basis: null, rows: Object.freeze(view.corrected.answer.map(plain)),
+      askedFor: null, warning, ...unchecked, title: null, basis: null, rows: Object.freeze(view.corrected.answer.map(plain)),
       correctedNote: t(publicCatalog, "public.report.endGame.corrected"), amountsNote: null, couldChange: null, why: null, setAside: null,
       details: Object.freeze([...view.corrected.details])
     });
@@ -211,6 +226,8 @@ function pdfEndGameOf(endGame: FinishedInvestigationReport["end_game"], catalogs
   return Object.freeze({
     askedFor: view.askedFor === null ? null : t(publicCatalog, "public.report.endGame.askedFor", { what: view.askedFor }),
     warning,
+    ...unchecked,
+    ...(onlyCompany === null ? {} : { sameCompany: t(publicCatalog, onlyCompany) }),
     title: view.title,
     basis: view.buildsOn === null ? t(publicCatalog, "public.report.result.ownKnowledge")
       : view.buildsOn.length === 0 ? null
@@ -226,7 +243,7 @@ function pdfEndGameOf(endGame: FinishedInvestigationReport["end_game"], catalogs
     amountsNote: view.anyUnargued ? `* ${t(publicCatalog, "public.report.result.amountsNote")}` : null,
     couldChange: view.open.length === 0 ? null : Object.freeze({
       title: t(publicCatalog, "public.report.endGame.couldChange"),
-      items: Object.freeze(view.open.map((item) => Object.freeze({ text: item.text, mark: t(publicCatalog, OPEN_KEYS[item.mark]) })))
+      items: Object.freeze(view.open.map((item) => Object.freeze({ text: item.text, mark: t(publicCatalog, markOf(item.mark)) })))
     }),
     why: Object.freeze({
       title: t(publicCatalog, "public.report.endGame.why"),
@@ -256,16 +273,24 @@ export function buildInvestigationReportPdfModel(input: Readonly<{
   totals?: RunTotals | null;
   /** Only AIs from one company took part in the debate (its read's `one_company`): the meta lines say so. Absent or false: no line. */
   oneCompany?: boolean;
+  /** With it: what AIs of another company checked in the debate since (its read's `other_company_checked`), which the line then says. */
+  otherChecked?: OtherCompanyChecked | undefined;
+  /** No AI could check the answer (the public read's `answer_unchecked`): said also where the thing asked for may not be served. */
+  answerUnchecked?: boolean;
 }>): InvestigationReportPdfModel {
   const { question, version, catalogs } = input;
   const { publicCatalog, locale } = catalogs;
   const { story, answer, sources } = version;
-  // A one-company debate: every word it prints capped, as its pages show them (lib/v4/trust.ts), whatever the stored version says.
-  const paths = (input.oneCompany === true ? oneCompanyReportPaths(version.paths) : version.paths) ?? [];
+  // A one-company debate: its paths' own words withheld as its pages show them (lib/v4/trust.ts), whatever the stored version says.
+  const oneCompany = input.oneCompany === true;
+  const company = companyStateOf(oneCompany, otherCheckedOnReport((version.paths ?? []).flatMap((path) => path.points ?? []), input.otherChecked));
+  const unchecked = input.answerUnchecked === true || (version.end_game !== undefined && version.end_game.unchecked === true);
+  const companyLine = companyHeadKey(company, "PDF", unchecked);
+  const paths = (oneCompany ? oneCompanyReportPaths(version.paths) : version.paths) ?? [];
   const { tree, question: onQuestion } = apartFromQuestion(paths);
   const questionRow: InvestigationReportPdfPath = Object.freeze({ level: 0, trustWords: null, line: question, summary: null, points: Object.freeze([]), dig: null });
-  const items = [...tree.map((path) => pdfPathOf(path, catalogs)),
-    ...(onQuestion.length === 0 ? [] : [questionRow, ...onQuestion.map((path) => pdfPathOf(path, catalogs))])];
+  const items = [...tree.map((path) => pdfPathOf(path, catalogs, oneCompany)),
+    ...(onQuestion.length === 0 ? [] : [questionRow, ...onQuestion.map((path) => pdfPathOf(path, catalogs, oneCompany))])];
   return Object.freeze({
     language: locale,
     documentTitle: t(publicCatalog, "public.report.documentTitle", { question }),
@@ -278,10 +303,11 @@ export function buildInvestigationReportPdfModel(input: Readonly<{
       date: formatDate(locale, version.written_at, { dateStyle: "long" }) }),
     disclosure: t(publicCatalog, "public.report.disclosure"),
     webNote: input.free === true ? t(publicCatalog, "public.report.investigation.notOnWeb") : null,
-    ...(input.oneCompany === true ? { oneCompany: t(publicCatalog, "public.report.investigation.oneCompany") } : {}),
+    ...(companyLine === null ? {} : { oneCompany: t(publicCatalog, companyLine) }),
     shortened: version.shortened ? t(publicCatalog, "public.report.investigation.shortened") : null,
-    endGame: pdfEndGameOf(version.end_game, catalogs),
+    endGame: pdfEndGameOf(version.end_game, catalogs, company),
     adviceLine: version.end_game === undefined && version.advice_line === true ? t(publicCatalog, "public.report.result.notAdvice") : null,
+    ...(version.end_game === undefined && input.answerUnchecked === true ? { uncheckedLine: t(publicCatalog, "public.answer.uncheckedByAny") } : {}),
     pointsTo: Object.freeze({
       title: t(publicCatalog, "public.report.investigation.pointsTo"),
       lead: story?.short_answer ?? null,

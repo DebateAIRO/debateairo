@@ -2,11 +2,11 @@ import { ContractHttpError, type ContractErrorCode, type ContractWaitingRefusal 
 import { DigBriefResponseSchema, type DigBriefRequest, type DigBriefResponse } from "./dig-brief.js";
 import { AskClarifyResponseSchema, RunContinueRefusedSchema, RunContinueRequestSchema, RunContinuedSchema, type AskClarifyRequest, type AskClarifyResponse, type RunContinued, type RunContinueRefused } from "./web.js";
 // V4 start step, Task 57f: Continue on a failed debate: its two refusals, answered as data.
-import { RunNotContinuedSchema, type RunNotContinued } from "./web.js";
+import { RunCancelRequestSchema, RunCancelledSchema, RunNotCancelledSchema, RunNotContinuedSchema, type RunCancelled, type RunNotCancelled, type RunNotContinued } from "./web.js";
 import { FinishedMailRequestSchema, FinishedMailResponseSchema, type FinishedMailResponse } from "./failed-tasks.js";
 // Upvotes on public debates (spec 2026-11-26): the press's request and answer, and the own-votes read.
 import { OwnPublicDebateSchema, OwnPublicVotesSchema, PublicVoteAnswerSchema, PublicVoteRequestSchema, type OwnPublicDebate, type OwnPublicVotes, type PublicVoteAnswer } from "./web.js";
-import { OwnerPublicChangesSchema, type OwnerPublicChanges } from "./web.js";
+import { OwnerPublicChangesSchema, READS_CARDS_QUERY, type OwnerPublicChanges } from "./web.js";
 // A person's private copy of a public debate: the offer, their copy's state and its debate, its one Delete and a dig's Try again.
 import { PrivateCopyDeleteAnswerSchema, PrivateCopyDeleteRequestSchema, PrivateCopyOfferSchema, PrivateCopyPageSchema, PrivateCopyRetryAnswerSchema,
   type PrivateCopyDeleteAnswer, type PrivateCopyOffer, type PrivateCopyPage, type PrivateCopyRetryAnswer } from "./web.js";
@@ -740,6 +740,8 @@ export interface ContractClient {
    * one with no room left for the rest (409 RUN_CONTINUE_NO_ROOM) are answered as data too, nothing changed.
    */
   continueRun(runId: string): Promise<RunContinued | RunContinueRefused | RunNotContinued>;
+  /** Migration 0293: takes back a debate or a dig that waits. Already started, or closed before: the 409's own state, as data. */
+  cancelRun(runId: string): Promise<RunCancelled | RunNotCancelled>;
   /** Migration 0257: ticks or unticks "Email me when it has finished" on the person's own debate or dig that no longer offers Continue. */
   setFinishedMail(runId: string, on: boolean): Promise<FinishedMailResponse>;
   /** R22 W5-1: the investigation the debate is in and its report versions, oldest first. */
@@ -1080,14 +1082,14 @@ export function createContractClient(
       PublicDebateListSchema
     ),
     readPublicDebate: (publicationRef: string) => request(
-      `/v1/public/debates/${encodeURIComponent(publicationRef)}`,
+      `/v1/public/debates/${encodeURIComponent(publicationRef)}?${READS_CARDS_QUERY}=1`,
       PublicDebateSchema
     ),
     readRunVisibility: (runId: string) => request(
       `/v1/runs/${encodeURIComponent(runId)}/visibility`,
       RunVisibilitySchema
     ),
-    readOwnerPublicChanges: (runId: string) => request(`/v1/runs/${encodeURIComponent(runId)}/public-changes`, OwnerPublicChangesSchema),
+    readOwnerPublicChanges: (runId: string) => request(`/v1/runs/${encodeURIComponent(runId)}/public-changes?${READS_CARDS_QUERY}=1`, OwnerPublicChangesSchema),
     readOwnDigCheck: (runId: string) => request(`/v1/runs/${encodeURIComponent(runId)}/dig-check`, OwnDigCheckSchema),
     sendDigCheckVersion: (runId: string, version: DigCheckVersionRequest) => requestJson<DigCheckVersionAccepted | DigCheckVersionRefused>(
       root.href, fetchImplementation, `/v1/runs/${encodeURIComponent(runId)}/dig-check`, DigCheckVersionAcceptedSchema,
@@ -1346,6 +1348,15 @@ export function createContractClient(
         if (refused.success) return refused.data;
         const notContinued = RunNotContinuedSchema.safeParse(body);
         return notContinued.success ? notContinued.data : null;
+      }
+    ),
+    cancelRun: (runId: string) => requestJson<RunCancelled | RunNotCancelled>(
+      root.href, fetchImplementation, `/v1/runs/${encodeURIComponent(runId)}/cancel`, RunCancelledSchema,
+      { method: "POST", body: JSON.stringify(RunCancelRequestSchema.parse({})) }, auth, undefined,
+      (status, body) => {
+        if (status !== 409) return null;
+        const refused = RunNotCancelledSchema.safeParse(body);
+        return refused.success ? refused.data : null;
       }
     ),
     setFinishedMail: (runId: string, on: boolean) => request(`/v1/runs/${encodeURIComponent(runId)}/finished-mail`,

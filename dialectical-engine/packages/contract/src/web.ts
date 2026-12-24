@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { BeforeStartIdSchema } from "./before-start.js";
-import { DIG_RESULT_LIMITS, DigResultFields, DigResultSchema, OpenNowSchema } from "./dig-result.js";
-import { MENU_PATH_REF_PATTERN } from "@debateai/kernel";
+import { DIG_RESULT_LIMITS, DigResultFields, DigResultSchema, DugCardsSchema, OpenNowSchema } from "./dig-result.js";
+import { MENU_PATH_REF_PATTERN, START_STEP_LIMITS } from "@debateai/kernel";
 import { ACCOUNT_MEMORY_LIMITS, DigLinkModeSchema, DigLinkPlaceSchema, DigLinkRecordSchema } from "./account-memory.js";
 import { PublicDigCallsSchema } from "./call-counts.js";
 import { CatalogLocaleCodeSchema } from "./locale.js";
@@ -171,6 +171,38 @@ export function publicAddedPathPlaceOf(ref: string): string | null {
 export function isPublicAddedPathRef(ref: string): boolean {
   return publicAddedPathPlaceOf(ref) !== null;
 }
+
+/**
+ * CARDS UNDER THE MAIN QUESTION OF A PUBLIC DEBATE, as a page reads them. Only a request that says it reads them (`READS_CARDS_QUERY`) gets
+ * these members: a page of a release before them parses its reads strictly, and one unknown member would make its whole read fail.
+ *  - `held_cards`: the places of the cards somebody is digging now, or whose path is about to reach the page. Never who, never how many people.
+ *    A card in it cannot be dug: Start refuses it, so its button rests. Absent: the states could not be read just now, and nothing is claimed.
+ *  - `joined_cards`: beside what a dig on several linked cards wrote: the places of all of THAT dig's cards, the one that names its path
+ *    first. On the contribution that added the path (`added_path`), and on the owner's list of added paths, it says what the path was made
+ *    from; on a later contribution, which other cards that dig took. Absent: a dig on one card. Two digs can land on one path with other
+ *    cards beside the first, so which cards are taken is `dug_cards`, never a path's `joined_cards` alone.
+ *  - `joined_count`: how many cards that dig put together, wherever `joined_cards` would stand. It stays when the person's account is gone,
+ *    and `joined_cards` does not, so a page says how many from this and names them from the other. Absent: a dig on one card.
+ *  - `dug_cards` on the owner's read: every card a dig took, with the path that stands in its place, as the page's own read has always said it.
+ *  - `cards_link`: true while two to `LINKED_PUBLIC_CARDS_MAX` of these cards may be linked into one dig. Absent: not offered.
+ */
+export const READS_CARDS_QUERY = "reads_cards" as const;
+/** Two to this many cards in one dig: what one path holds of a person's picks (START_STEP_LIMITS). */
+export const LINKED_PUBLIC_CARDS_MAX = START_STEP_LIMITS.ownWordsAndPicksPerPathMax;
+/**
+ * THE ONE SWITCH of linked cards. False: a dig that names several cards under the main question of a public debate is refused as one was
+ * before they could be linked, and no page is told that they can be. A release from before linked cards does not see the second card of a
+ * running linked dig: in the minutes it still serves beside this one, a page of it lets someone dig that card too, which adds a second path
+ * and loses nothing. Such a release cannot finish a linked dig, so while one runs, this release is not taken back for one of those.
+ */
+export const LINKED_PUBLIC_CARDS_OFFERED: boolean = true;
+export const PublicCardPlaceSchema = z.string().max(160).refine((place) => publicAddedPathRefOf(place) !== null, { message: "a card under the main question" });
+const JoinedCardsSchema = z.array(PublicCardPlaceSchema).min(2).max(LINKED_PUBLIC_CARDS_MAX);
+const JoinedCountSchema = z.number().int().min(2).max(LINKED_PUBLIC_CARDS_MAX);
+export const PublicCardsFields = {
+  held_cards: z.array(PublicCardPlaceSchema).max(DIG_RESULT_LIMITS.openNowMax).optional(),
+  cards_link: z.literal(true).optional()
+};
 
 /** How much of a page was read: the whole text, only a preview (Perplexity's short text), or an abstract page. */
 export const WEB_READ_DEPTHS = ["WHOLE", "PREVIEW_ONLY", "ABSTRACT_ONLY"] as const;
@@ -652,6 +684,14 @@ export function trustOfPoint(point: TrustRulePoint, where: Readonly<{ free: bool
   return { trust: "SURE_FOR_CASE", basis: "LOOKED_UP_AND_AGREED" };
 }
 
+/**
+ * What AIs of another company checked in a debate one company's AIs wrote, once one could be reached again and took over the checks still
+ * to come. ANSWER: the main answer as it was served, whatever else; SOME: something else of it (a point, a path's answer, the story),
+ * while the answer's own check is not made yet or was made by the writers' own company. Read from the recorded checks at each read.
+ */
+export const OtherCompanyCheckedSchema = z.enum(["SOME", "ANSWER"]);
+export type OtherCompanyChecked = z.infer<typeof OtherCompanyCheckedSchema>;
+
 /** A debate ran on Free when its web part has a path NOT_ON_PLAN (Free never searches): its points are never "Sure". */
 export function webRanOnFree(web: Readonly<{ paths: readonly Readonly<{ search: Readonly<{ status: string }> }>[] }> | null | undefined): boolean {
   return (web?.paths ?? []).some((path) => path.search.status === "NOT_ON_PLAN");
@@ -827,7 +867,12 @@ function finishedRewrite<S extends "READY" | "READY_WITH_RESERVATION">(state: S)
      * Migration 0260: the rewrite was served with no check, because the second AI that checks it could never be asked (our own size line kept
      * the call from being sent): the page says "A second AI could not check this answer." Absent: checked, or a server older than it.
      */
-    not_checked: z.literal(true).optional()
+    not_checked: z.literal(true).optional(),
+    /**
+     * The dig that rewrote it ran on the AIs of one company (its own receipt's `one_company` member, read at each read), so nothing calls what
+     * it found confirmed. Last and optional: absent on every other rewrite, and from a server older than it.
+     */
+    one_company: z.literal(true).optional()
   }).strict();
 }
 
@@ -1048,6 +1093,20 @@ export const RunNotContinuedSchema = z.object({
   message: z.enum([RUN_NOT_CONTINUABLE, RUN_CONTINUE_NO_ROOM])
 }).strict().refine((refused) => refused.error === refused.message, { message: "the message names the refusal" });
 export type RunNotContinued = z.infer<typeof RunNotContinuedSchema>;
+
+/**
+ * POST /v1/runs/{id}/cancel: the person takes back their own debate or dig while it waits for its turn. It never starts, and nothing is taken
+ * for it. `question_kept`: the question it was started from is back under "Not started yet", with its answers. A second press answers the same.
+ */
+export const RunCancelRequestSchema = z.object({}).strict();
+export const RunCancelledSchema = z.object({ state: z.literal("CANCELLED"), question_kept: z.boolean() }).strict();
+export type RunCancelled = z.infer<typeof RunCancelledSchema>;
+/** Refused, nothing changed: it had started (STARTED: it goes on), or it was closed for another reason, which its own page says (CLOSED). */
+export const RUN_NOT_WAITING = "RUN_NOT_WAITING" as const;
+export const RunNotCancelledSchema = z.object({
+  error: z.literal(RUN_NOT_WAITING), message: z.literal(RUN_NOT_WAITING), state: z.enum(["STARTED", "CLOSED"])
+}).strict();
+export type RunNotCancelled = z.infer<typeof RunNotCancelledSchema>;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The owner's changes of 31 Oct 2026 (plan 2026-10-31-r22-owner-changes.md): the shapes the lanes fill. Every member that rides an ask,
@@ -1364,6 +1423,11 @@ export const MainAnswerVersionSchema = z.object({
    * `one_company` member, read at each read). Last and optional: absent on every other version, and on an answer read before it.
    */
   one_company: z.literal(true).optional(),
+  /**
+   * Beside `one_company`: an AI of another company, reachable again when this version was written, checked it (the last answered check of
+   * it, read at each read). Absent: the writers' own company checked it, or a server older than it.
+   */
+  other_company_checked: z.literal(true).optional(),
   /**
    * Whose dig this version was written after, to the debate's own reader: their own, or a visitor's on its public page. Read at each read,
    * never stored. Last and optional: absent when it cannot be told (the digger's account is gone, or the read failed), and then nobody is named.
@@ -1784,6 +1848,9 @@ export const PublicContributionSchema = z.object({
   // Migration 0260: a dig's own rewrite whose second AI could never be asked (our own size line kept the call from being sent), served
   // with no check and then passed by the publication check: the page says "A second AI could not check this answer." Absent: checked.
   not_checked: z.literal(true).optional(),
+  // The cards under the main question the dig that wrote this put together (`joined_cards`, above).
+  joined_cards: JoinedCardsSchema.optional(),
+  joined_count: JoinedCountSchema.optional(),
   // This contribution added its path to the page: a dig on a card under the main question, the first on that card (its reference names
   // the card, PUBLIC_ADDED_PATH_PREFIX). Later contributions on the same path change it as on any other. Absent: an existing path.
   added_path: z.literal(true).optional(),
@@ -1836,6 +1903,8 @@ export const OwnerPublicChangesSchema = z.object({
     fate: StoryFateSchema,
     added_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u),
     added_by: z.string().trim().min(1).nullable(),
+    joined_cards: JoinedCardsSchema.optional(),
+    joined_count: JoinedCountSchema.optional(),
     // What the dig that added it gave back (./dig-result.ts): the word that stands where the card stood, what it settled and the
     // narrower point it left open. Absent: added before these were kept.
     ...DigResultFields,
@@ -1845,7 +1914,10 @@ export const OwnerPublicChangesSchema = z.object({
   report_older: z.literal(true).optional(),
   // What would change the answer now on the page (./dig-result.ts `openNowOf`): the narrower points the digs left open and the cards no
   // dig took. Absent: nothing to say beyond the first answer (no dig gave back anything yet).
-  open_now: OpenNowSchema.optional()
+  open_now: OpenNowSchema.optional(),
+  // Every card a dig took, with the path that stands in its place (./dig-result.ts), sent only to a page that reads the cards.
+  dug_cards: DugCardsSchema.optional(),
+  ...PublicCardsFields
 }).strict();
 export type OwnerPublicChanges = z.infer<typeof OwnerPublicChangesSchema>;
 
@@ -1859,7 +1931,9 @@ export const PublicMainAnswerSchema = z.object({
    * This version was written and checked by the AIs of one company: the dig whose change made it ran on one company (its own receipt's
    * `one_company` member, kept with its copy). Last and optional: absent on every other version, and on a page read before it.
    */
-  one_company: z.literal(true).optional()
+  one_company: z.literal(true).optional(),
+  /** Beside `one_company`: an AI of another company, reachable again when this version was written, checked it (kept with its copy). */
+  other_company_checked: z.literal(true).optional()
 }).strict();
 export type PublicMainAnswer = z.infer<typeof PublicMainAnswerSchema>;
 
@@ -1910,7 +1984,9 @@ export const PublicDebateRefusedSchema = z.object({
   // the page (or about to be), so the path is what can be dug.
   error: z.enum(["PUBLIC_DEBATE_ONGOING", "PUBLIC_DEBATE_NO_CARRIER", "PUBLIC_DEBATE_WAITS_FOR_RESET", "PUBLIC_DEBATE_REPORT_WRITING", "PUBLIC_DIG_NEEDS_A_PATH",
     "PUBLIC_DIG_CARD_DIGGING", "PUBLIC_DIG_CARD_DUG"]),
-  message: z.string()
+  message: z.string(),
+  /** Which of the linked cards is not free, by its place. Only on the refusal of a dig that named several, which no older page sends. */
+  card: PublicCardPlaceSchema.optional()
 }).strict();
 export type PublicDebateRefused = z.infer<typeof PublicDebateRefusedSchema>;
 /**

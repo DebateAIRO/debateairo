@@ -248,6 +248,10 @@ systemctl is-active debateai-preview-provider-budget.service debateai-preview-an
 for U in provider-budget gate-halt-watch anthropic-budget anthropic-halt-watch perplexity-budget perplexity-halt-watch nanogpt-budget nanogpt-halt-watch; do systemctl show -p InaccessiblePaths debateai-preview-$U.service | grep -c 'provider-openai-authority-v1.*provider-openai-go-v1.json'; done
 ```
 
+This restarts the service of a gate that is switched off too (NanoGPT's, after NANOGPT_OFF). It does not open that gate:
+`active` here is the service, and the gate itself stays `halted` until its own `activate`, which is not part of this
+step.
+
 What to expect: `active` four times, then `1` eight times (each unit's hidden paths name the OpenAI folder and GO). If a
 line shows `0`, stop: do not install the OpenAI key. Fewer than four `active` lines is a stop too: a gate did not start,
 the part in brackets ended before its `active` lines, and the eight `1` lines print all the same. Read that gate's
@@ -582,7 +586,7 @@ owner with the reason code and this gate's own re-open command; for `provider_ke
 key in first. It also e-mails once a day when the day's unbilled refusals reach `--unbilled-alert-at 20` (in
 `debateai-preview-openai-halt-watch.service`; lower than the other gates' 100, because a month without credit gives
 only about six tries an hour), saying that the month's credit may be used up or a spend limit reached and where to
-look, and once each time `today_booked_max` goes up.
+look, and at most once an hour when `today_booked_max` went up.
 
 **Emergency off.** Level 1 is instant (no new paid call starts; re-open with `activate`). Level 2 stops the service (up
 to about 22 minutes, while calls in flight finish). Level 1 can be undone from the Team page on a gate whose GO names

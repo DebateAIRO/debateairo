@@ -31,7 +31,7 @@ import {
 import { digPathsOf, holdDigPassages, type PathRewriteContent, type PathRewriteDig, type PathRewriteRoles, type PathRewriteRunnerSettings, type StepLease } from "./path-rewrite.js";
 import type { PathRewriteDigPath } from "./path-rewrite-material.js";
 import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL } from "./path-rewrite-composition.js";
-import { backupCandidatesOfRun, configuredStepRoles, type RunSeatedModels } from "./final-step-backups.js";
+import { backupCandidatesOfRun, configuredStepRoles, type ReturnedForSteps, type RunSeatedModels } from "./final-step-backups.js";
 import { digPathsForStore } from "./path-rewrite-sources.js";
 import { releaseRunPassages } from "./passage-record.js";
 import { openPublicMaterial, publicPathBeforeOf, publicReportDossierOf, publicTreePortsOf } from "./public-tree-sources.js";
@@ -234,13 +234,14 @@ type RoundOffer = Readonly<{ writers: DigOfferWriters; pathWrittenAgain: boolean
 
 /**
  * Who one call of the one check asks, in order. A dig run on the AIs of one company (its own receipt, `oneCompanyOf`) is checked within
- * that company: its checker, then each other member of it. Every other dig: today's order (`today`).
+ * that company: the AIs of another company that can be reached again (`back`), its checker, then each other member of it. Every other dig:
+ * today's order (`today`).
  */
 export async function digCheckMakersOfRun(roles: Pick<PathRewriteRoles, "oneCompanyOf">, digRunId: string,
-  today: () => readonly StoryRoleMaker[]): Promise<readonly StoryRoleMaker[]> {
+  today: () => readonly StoryRoleMaker[], back: () => Promise<readonly StoryRoleMaker[]> = async () => []): Promise<readonly StoryRoleMaker[]> {
   const own = roles.oneCompanyOf === undefined ? null : await roles.oneCompanyOf(digRunId);
   if (own === null) return today();
-  return Object.freeze([...own.checker === null ? [] : [own.checker], ...own.members.filter((member) => member.providerRef !== own.checker?.providerRef)
+  return Object.freeze([...await back(), ...own.checker === null ? [] : [own.checker], ...own.members.filter((member) => member.providerRef !== own.checker?.providerRef)
     .map((member): StoryRoleMaker => ({ provider: member.provider, providerRef: member.providerRef }))]);
 }
 
@@ -255,6 +256,21 @@ export async function digCheckMakersOfRun(roles: Pick<PathRewriteRoles, "oneComp
  */
 async function runCall(settings: PublicTreeRunnerSettings, dig: PathRewriteDig, digRunId: string, round: number, part: number,
   input: PublicDigCheckInput, offer: RoundOffer | null, lease: StepLease): Promise<Readonly<{ result: DigCheckCallResult; by: string | null }>> {
+  let over: () => void = () => undefined;
+  try {
+    return await askCall(settings, dig, digRunId, round, part, input, offer, lease, async () => {
+      const returned = await settings.roles.returnedFor?.(digRunId);
+      over = returned?.over ?? over;
+      return returned?.checkers ?? [];
+    });
+  } finally {
+    over();
+  }
+}
+
+/** `runCall`, with the AIs of another company that can check a one-company dig now (`back`, asked only for such a dig). */
+async function askCall(settings: PublicTreeRunnerSettings, dig: PathRewriteDig, digRunId: string, round: number, part: number, input: PublicDigCheckInput,
+  offer: RoundOffer | null, lease: StepLease, back: () => Promise<readonly StoryRoleMaker[]>): Promise<Readonly<{ result: DigCheckCallResult; by: string | null }>> {
   const framed = framedPublicDigCheck(input);
   const resolve = (ref: string | null | undefined): StoryRoleMaker | null => ref === null || ref === undefined ? null : settings.roles.resolveProvider?.(ref) ?? null;
   const backups = backupCandidatesOfRun(settings.roles, digRunId, dig.free).filter((candidate) => candidate.providerRef !== settings.checkerRoleRef)
@@ -264,7 +280,7 @@ async function runCall(settings: PublicTreeRunnerSettings, dig: PathRewriteDig, 
   const wrote = offer === null || (kind === "REWRITTEN_PATH" && offer.pathWrittenAgain) ? null : offer.writers[kind] ?? "";
   const offerBy = digCheckOfferByOf(wrote, settings.checkSeats);
   const makers = await digCheckMakersOfRun(settings.roles, digRunId, () => digCheckMakerOrder({ readerFirst: digCheckReaderFirst({ kind, offerBy }),
-    checker: resolve(settings.checkSeats?.checker), offerReader: resolve(settings.checkSeats?.offerReader), primary: resolve(settings.checkerRoleRef), backups }));
+    checker: resolve(settings.checkSeats?.checker), offerReader: resolve(settings.checkSeats?.offerReader), primary: resolve(settings.checkerRoleRef), backups }), back);
   const unavailable = Object.freeze({ result: Object.freeze({ kind: "UNAVAILABLE" as const, call: input.call }), by: null });
   if (makers.length === 0) return unavailable;
   const ports = publicTreePortsOf(settings.pool, digRunId);
@@ -799,13 +815,21 @@ export function publicDigOnSettle(settings: PublicTreeRunnerSettings, rewrite: (
 export function publicReportRoles(roles: PathRewriteRoles, pool: Pool, rows: ReadonlyMap<string, PublicReportUnwritten>): PathRewriteRoles {
   const oneCompanyOf = roles.oneCompanyOf;
   if (oneCompanyOf === undefined) return roles;
-  return Object.freeze({ ...roles, oneCompanyOf: async (carrierRunId: string) => {
+  const returnedFor = roles.returnedFor;
+  const rootOf = async (carrierRunId: string): Promise<string | undefined> => {
     const row = [...rows.values()].find((candidate) => candidate.carrier_run_id.toLowerCase() === carrierRunId.toLowerCase());
-    if (row === undefined) return null;
-    const root = (await pool.query<{ run_id: string }>(
+    if (row === undefined) return undefined;
+    return (await pool.query<{ run_id: string }>(
       "SELECT run_id::text AS run_id FROM serve.publication_snapshot WHERE publication_ref = $1", [row.publication_ref])).rows[0]?.run_id;
+  };
+  return Object.freeze({ ...roles, oneCompanyOf: async (carrierRunId: string) => {
+    const root = await rootOf(carrierRunId);
     return root === undefined ? null : await oneCompanyOf(root);
-  } });
+  },
+  ...(returnedFor === undefined ? {} : { returnedFor: async (carrierRunId: string) => {
+    // The carrier's own receipt names no company; without a root it stands for nobody, as no pickup of it does.
+    return returnedFor(await rootOf(carrierRunId) ?? carrierRunId);
+  } }) });
 }
 
 /** The report composed: the closing's own steps and prompts, on the copy sealed under its carrier, on its own call sites, the writer naming who pays. */
@@ -826,6 +850,8 @@ export function composePublicReport(input: Readonly<{
   seatedModelsOf?: RunSeatedModels;
   /** Late, not lost (0242): whether the gates have room for a late try now (main.ts); absent: always. */
   roomFor?: () => Promise<boolean>;
+  /** Another company's AIs take over the checks of a report on a one-company debate (final-step-backups.ts). Absent: nobody looks. */
+  returned?: ReturnedForSteps;
 }>): Readonly<{ settings: InvestigationCloseSettings; list: () => Promise<readonly PublicReportUnwritten[]>; mapCarrier?: (carrierRunId: string) => Promise<void> }> | undefined {
   const writerRoleRef = input.targets.find((target) => target.model === PATH_REWRITE_WRITER_MODEL)?.providerRef;
   const checkerRoleRef = input.targets.find((target) => target.model === PATH_REWRITE_CHECKER_MODEL)?.providerRef;
@@ -878,6 +904,7 @@ export function composePublicReport(input: Readonly<{
       return sealed;
     }),
     roles: publicReportRoles(configuredStepRoles({ members: input.members, targets: input.targets, pool,
+      ...(input.returned === undefined ? {} : { returned: input.returned }),
       ...(input.seatedModelsOf === undefined ? {} : { seatedModelsOf: input.seatedModelsOf }) }), pool, rows),
     writerRoleRef,
     checkerRoleRef,

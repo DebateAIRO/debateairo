@@ -76,6 +76,7 @@ import { newQuestionLanguageReferenceKey } from "../../apps/api/src/question-lan
 import { PostgresAskAdmissionGate, settingsVersionPassed } from "../../apps/api/src/release-state.js";
 import { RepositoryAnswerStoryApplication, RepositoryPublicationStoryReader } from "../../apps/api/src/stories.js";
 import { createBeforeStartLinks } from "../../apps/api/src/start-step/before-start.js";
+import { createCheckCharges } from "../../apps/api/src/check-charge.js";
 import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
 import { startStepKeyFrom } from "../../apps/api/src/start-step/signing.js";
 import { createStartStep, startStepRouteOf } from "../../apps/api/src/start-step/step.js";
@@ -527,6 +528,9 @@ export async function startR22World(options: R22WorldOptions = {}) {
   // The calls before Start and the Starts they were made for, as main.ts: at Start on the request, a later one on the system login.
   const beforeStart = createBeforeStartLinks({ give: (input) => linkBeforeStartCalls(apiPool, input), giveLate: (input) => linkBeforeStartCalls(crossAccountPool(apiPool, "X32"), input),
     report: (line) => { log(JSON.stringify(line)); } });
+  // The question's two checks on the person's quota, as main.ts: at Next through the step, at Start through buildApi.
+  const checkCharges = createCheckCharges({ record: (entry) => recordAskClarifyCharge(crossAccountPool(apiPool, "X32"), entry), making: beforeStart.making,
+    clock: () => new Date(), report: (line) => { log(JSON.stringify(line)); } });
   const askClarify = createAskClarify({ limits: abuseLimits.askClarify, making: beforeStart.making,
     transportFor: askClarifyTransportFor(await questionLanguageSiteRoute({ mode: environment.DEPLOYMENT_MODE, policy: ASK_CLARIFY_ROUTE_POLICY, dayCeilingMicros: money.siteCostEnvelopePolicy.dailyCeilingMicros,
       previewGate, previewFetch, readCredential: () => { throw new TypeError("R22_NO_CREDENTIAL"); }, spend: { writerPresent: async () => true, record: async () => undefined },
@@ -554,6 +558,7 @@ export async function startR22World(options: R22WorldOptions = {}) {
     questionCheck,
     transport: startStepRoute === "PREVIEW" && previewFetch !== undefined
       ? createStartTransport({ fetch: previewFetch, targets: declaredProviderTargets }) : null,
+    checkCharges,
     charges: createStartCharges({
       record: (entry) => recordPreStartCharge(apiPool, entry),
       making: beforeStart.making,
@@ -586,7 +591,7 @@ export async function startR22World(options: R22WorldOptions = {}) {
       readPublicPageForDig: (ref: string) => publications.readPublicPageForDig(ref) },
     askClarify, monthRoom: askRoom,
     // Task 86, as main.ts: the step and the key it signs with, together, and the same chosen paths store the AskApplication holds.
-    startStep, startStepKey, startPaths, beforeStart,
+    startStep, startStepKey, startPaths, beforeStart, checkCharges,
     // Task 56b, as main.ts: a public debate's report counts on the API's own pool (the owner's first report uses the kept reserve).
     ownClosings: new PostgresOwnClosingsReader(apiPool),
     // Task 39e, as main.ts: the questions not started yet, their five routes and the removal at Start.

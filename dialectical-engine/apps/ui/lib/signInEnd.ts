@@ -34,6 +34,8 @@ export type SignInReminder = Readonly<{
   /** The last 24 hours: it then stands beside the work too. */
   lastDay: boolean;
 }>;
+/** What the reminder's place says once the person was kept signed in: until when. `lastDay` is the reminder's, for the place it stood in. */
+export type SignInStays = Readonly<{ staysUntilMs: number; lastDay: boolean }>;
 /** Why the page's sign-in is over, as far as the page can know: its 30 days ran out, or anything else. */
 export type SignInEnded = "THIRTY_DAYS" | "OTHERWISE";
 export type SignInEndClient = Pick<ContractClient, "readSession" | "listSessions">;
@@ -47,6 +49,8 @@ let hosting: Hosting | null = null;
 let path = "";
 let known: KnownSignIn | null = null;
 let reminder: SignInReminder | null = null;
+/** The person was kept signed in on this page. */
+let stays: SignInStays | null = null;
 /** Until when "Later" keeps the reminder away. */
 let putAwayUntilMs = Number.NEGATIVE_INFINITY;
 let ended: SignInEnded | null = null;
@@ -68,7 +72,8 @@ export function onSignInEnd(listener: () => void): () => void {
   return () => { listeners.delete(listener); };
 }
 
-export const signInReminder = (): SignInReminder | null => reminder;
+/** What stands in the reminder's place now. */
+export const signInReminder = (): SignInReminder | SignInStays | null => reminder ?? stays;
 export const reminderHasItsPlace = (): boolean => places > 0;
 /** The sign-in this browser holds now, when the page has read when it ends. */
 export const knownSignIn = (): KnownSignIn | null => (known !== null && known.cookie === heldSessionCookie() ? known : null);
@@ -116,6 +121,8 @@ function due(): SignInReminder | null {
 function decide(): void {
   const next = due();
   const show = next !== null && (reminder !== null || next.lastDay || !inTheMiddle()) ? next : null;
+  // Said of the sign-in this browser still holds, and not after a reminder that came since.
+  if (show !== null || knownSignIn()?.endsAtMs !== stays?.staysUntilMs) stays = null;
   if (show?.endsAtMs !== reminder?.endsAtMs || show?.day !== reminder?.day || show?.lastDay !== reminder?.lastDay) reminder = show;
   plan();
   changed();
@@ -181,7 +188,7 @@ export async function readSignInEnd(): Promise<void> {
 
 /** The page may stand differently now: another session is held, or none. */
 function lookAnew(): void {
-  if (reminder !== null) decide();
+  if (reminder !== null || stays !== null) decide();
   else changed();
   void readSignInEnd();
 }
@@ -190,8 +197,17 @@ function lookAnew(): void {
 export function signInEndPageOpened(at: string): void {
   path = at;
   reminder = null;
+  stays = null;
   decide();
   void readSignInEnd();
+}
+
+/** The person pressed "Keep me signed in" and was: said in the reminder's place until they go on to another page, once the new end is known. */
+export function saySignInStays(lastDay: boolean): void {
+  const now = knownSignIn();
+  if (now === null || now.endsAtMs - Date.now() <= REMINDS_FROM_MS) return;
+  stays = { staysUntilMs: now.endsAtMs, lastDay };
+  changed();
 }
 
 /** "Later": not again on this page, nor on the next ones, until the person's next day, and never sooner than after LATER_LASTS_MS. */
@@ -247,6 +263,7 @@ export function hostSignInEnd(using: Hosting): () => void {
     hosting = null;
     known = null;
     reminder = null;
+    stays = null;
     putAwayUntilMs = Number.NEGATIVE_INFINITY;
     ended = null;
     early = 0;

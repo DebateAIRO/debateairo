@@ -120,6 +120,7 @@
   "mail.reportReady.noPdfSize": "PDF-ul este prea mare pentru a fi trimis pe e-mail, așa că acest e-mail conține doar linkul către raportul dumneavoastră.",
   "mail.reportReady.noPdf": "De data aceasta nu am putut crea PDF-ul, așa că acest e-mail conține doar linkul către raportul dumneavoastră.",
   "mail.reportReady.oneCompany": "Only AIs from one company took part in this debate.",
+  "mail.reportReady.otherCompanyChecked": "Modele de IA de la o singură companie au scris această dezbatere, iar modele de IA de la altă companie li s-au alăturat ca să o verifice.",
   "mail.reportReady.aiWritten": "Acest raport a fost scris de modele de IA pe baza argumentelor din dezbatere și poate fi inexact.",
   "mail.reportReady.notAdvice": "Nu reprezintă consultanță medicală, psihologică, juridică sau financiară și nici alt tip de consultanță profesională.",
   "mail.reportReady.why": "Primiți acest e-mail pentru că, atunci când ați cerut raportul, ați bifat căsuța pentru a-l primi pe e-mail.",

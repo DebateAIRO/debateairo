@@ -34,7 +34,8 @@ export async function composeQuestionCheck(input: Readonly<{
    * Anthropic gate when both the guarded fetch and the gate's socket exist, and is off otherwise. It never takes the
    * support target there: the API holds no vendor key on the preview. Money there is the route table's: the gate
    * reserves, settles and caps each call in its own daily pot, so nothing is recorded here and the site's day pot is
-   * not asked (a record would count each check twice, and a send the gate refused as a cost never paid). Time there is
+   * not asked (a record would count each check twice, and a send the gate refused as a cost never paid). What counts on a
+   * person's quota is recorded apart, by the vendor's own counts (../check-charge.ts). Time there is
    * the gate's too: a Start must not be refused because running debates hold the gate's slots, so the check also waits
    * out the gate's slot queue (PREVIEW_GATE_SLOT_WAIT_MS) on top of the policy's time limit.
    */

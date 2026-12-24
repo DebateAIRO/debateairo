@@ -14,7 +14,8 @@ itself in its settings version, and a new settings version can no longer seat Lu
 drained one, so no debate on an older version runs at its switch: right after the switch and the owner's test debate,
 this gate is taken out of use (`deploy/preview-release/v1/README.md`, "Taking the NanoGPT gate out of use"). Work an
 older version left, retried or continued later, goes on without NanoGPT's Luna: her seat sits out or another AI takes it.
-Until then this gate takes this release's gate code and units like every installed gate.
+Until then this gate takes this release's gate code and units like every gate that is on. Once it is taken out of use it is
+left exactly as it is: none of the redeploy's steps, because the last one would switch it on again.
 
 How a call works: the website (API) and the runner ask the gate for each Luna call through a local socket file. The
 gate sets aside the most the call can cost from today's NanoGPT pot, makes the call, records what it really cost, and

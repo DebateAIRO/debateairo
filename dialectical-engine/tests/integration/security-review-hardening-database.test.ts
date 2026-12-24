@@ -2177,6 +2177,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.confirm_account_age_with_audit(uuid,uuid,boolean,smallint,text,text,timestamp with time zone,jsonb)",
     "identity.continue_paused_run_in_release(uuid,uuid,text,bigint)", "identity.join_investigation_nested(uuid,uuid,uuid,text[],text)",
     "identity.join_public_tree(uuid,uuid,uuid,uuid,text)", "identity.open_investigation(uuid,uuid)",
+    // 0297: Start's hold of the cards a public dig is about, the dig's join with every one of them, and the release of a hold no run came of;
+    // each asks identity.request_owner_matches before anything else, as 0147's join does.
+    "identity.hold_public_cards(uuid,uuid,uuid,text[])", "identity.join_public_cards(uuid,uuid,uuid,uuid,text[])", "identity.release_public_cards(uuid,uuid)",
     "identity.open_public_flag(uuid,uuid,uuid,jsonb,integer,integer,integer)", "identity.open_public_report(uuid,uuid,uuid,boolean)",
     "identity.read_age_check_outcome(uuid)",
     // 0192: the country the request's own account chose at sign-up, asked as read_age_check_outcome asks of the account's own record.
@@ -2239,6 +2242,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0279: a waiting run's start in the new release and a waiting dig's place, for the waiting line on the API's system login; inside a
     // request each answers only the run's owner (NOT_WAITING, or SQL NULL, to anyone else).
     "identity.start_waiting_run_in_release(uuid,timestamp with time zone,text,bigint)", "identity.read_waiting_dig(uuid)",
+    // 0293: the person's Cancel of a run that waits, the hold of the kept question it was started from, and which of their kept questions are
+    // away; each asks identity.request_owner_matches first (NOT_FOUND, GONE or an empty list to anyone else).
+    "identity.cancel_waiting_run(uuid,uuid)", "identity.hold_waiting_question(uuid,uuid,uuid)", "identity.read_waiting_questions(uuid)",
     // 0262: the private copy's reservation before Start, its join after, its release when unused, a dig's re-open and the owner's read of
     // what they keep private on a page; each answers only inside the owner's own signed-in request (0130's context).
     "held_copy.reserve_dig(uuid,uuid,uuid,uuid,text,uuid)", "held_copy.join_reserved(uuid,uuid,uuid)", "held_copy.release_reservation(uuid,uuid)",
@@ -2511,6 +2517,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.read_public_flag_target(uuid)", "identity.read_public_review_overlay(uuid)", "identity.read_public_tree_of_run(uuid)",
     // 0202: whether a card under a public debate's main question is free, being dug or dug; no run, account or text.
     "identity.read_public_card_state(uuid,text)",
+    // 0297: which of a public debate's cards are being dug and which one path is made of; card references alone, no run, account or text.
+    "identity.read_public_cards(uuid)",
     "identity.run_release_now(uuid)", "identity.run_settings_version_now(uuid)", "register.read_active_settings_version()",
     "register.read_passed_settings_versions(text)", "register.read_support_configuration_status()", "register.settings_version_passed(text,bigint)",
     "staff.read_independent_alert_readiness(text,uuid)", "staff.read_internal_funding_policy()", "staff.read_internal_funding_policy_at(bigint)",

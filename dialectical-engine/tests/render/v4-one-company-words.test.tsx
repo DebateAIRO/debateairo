@@ -62,11 +62,13 @@ import { publicMapOf } from "../../apps/ui/lib/v4/publicMap.js";
 import { oneCompanyMap, oneCompanyWord, pointsOfNodes, wordsOfMap } from "../../apps/ui/lib/v4/trust.js";
 import type { V4Map, V4Path } from "../../apps/ui/lib/v4/types.js";
 import { publicReadsDebate } from "../support/publicPageReadsFixture.js";
+import { sameCompanyBody } from "../../tools/v4-mock-api/same-company.js";
+import type { PublicDebate } from "../../packages/contract/src/index.js";
 
 /*
- * A debate in which only AIs from one company took part (the run read's or the public read's `one_company`), part 2: no "Sure" and no
- * "Sure, for the case named" anywhere on the owner's map, the public page, the private copy's body, the report and the PDF, whatever the
- * points' stored marks say; "Nothing here was checked by a second AI" said without "yet"; no "Add to researched"; and "How this was checked"
+ * A debate in which only AIs from one company took part (the run read's or the public read's `one_company`) and checked its points: no "Sure"
+ * and no "Sure, for the case named" anywhere on the owner's map, the public page, the private copy's body, the report and the PDF, for a
+ * point the same company's AI agreed with, a path or the answer; "Nothing here was checked by a second AI" said without "yet"; no "Add to researched"; and "How this was checked"
  * explaining only the words shown. Every check is made on the same debate without the fact too, whose page stays as it was. Made-up texts.
  */
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -102,7 +104,13 @@ function sureAnswer(runId: string): ReturnType<typeof seededAnswer> {
     staleness_state: "FRESH", way_of_knowing: "LOOKED_UP", looked_up_checked: true })) } as typeof answer;
 }
 
-/** The seeded answer with no point reviewed (what a one-company debate always is). */
+const shadesIn = (node: ParentNode): readonly string[] => [...node.querySelectorAll(".key i, .m4MapLegend i")]
+  .map((mark) => mark.className.split(" ").find((name) => name.startsWith("sh-")) ?? "").filter((name) => name !== "");
+
+/** The public debate as one company's, every point checked by a second AI of that company. */
+const oneCompanyPublic = (): PublicDebate => sameCompanyBody("TWO_MODELS", publicReadsDebate({ one_company: true }), () => undefined) as PublicDebate;
+
+/** The seeded answer with no point reviewed. */
 function uncheckedAnswer(runId: string): ReturnType<typeof seededAnswer> {
   const answer = seededAnswer(runId);
   return { ...answer, nodes: answer.nodes.map((node) => ({ ...node, review: null })) } as typeof answer;
@@ -117,8 +125,9 @@ describe("the rule (lib/v4/trust.ts, mapLooks.ts)", () => {
     const byAnother = { ...(node as Record<string, unknown>), maker_lineage: { maker: "DeepSeek" },
       review: { outcome: "agree", reasons: [], reviewer_lineage: { maker: "Anthropic" } } } as never;
     expect(pointsOfNodes([byAnother], { free: false, fell: new Set(), oneCompany: true }).get("n1")).toMatchObject({ trust: "SURE", basis: "WEB_CHECKED_AND_AGREED" });
-    expect(oneCompanyWord("SURE")).toBe("STILL_ARGUED");
-    expect(oneCompanyWord("SURE_FOR_CASE")).toBe("STILL_ARGUED");
+    expect(oneCompanyWord("SURE")).toBeNull();
+    expect(oneCompanyWord("SURE_FOR_CASE")).toBeNull();
+    expect(oneCompanyWord("STILL_ARGUED")).toBe("STILL_ARGUED");
     expect(oneCompanyWord("DIDNT_HOLD")).toBe("DIDNT_HOLD");
     expect(oneCompanyWord(null)).toBeNull();
   });
@@ -131,7 +140,7 @@ describe("the rule (lib/v4/trust.ts, mapLooks.ts)", () => {
     expect(NONE).toBe("Nothing here was checked by a second AI");
   });
 
-  it("the owner's map: no \"Sure\" word anywhere with the fact, the same map without it; a capped point is no open question", () => {
+  it("the owner's map: no \"Sure\" word anywhere with the fact, the same map without it; a point its own company agreed with is no open question", () => {
     const answer = sureAnswer("r-1");
     const plain = buildV4Map({ runId: "r-1", answer, story: null });
     const capped = buildV4Map({ runId: "r-1", answer, story: null, oneCompany: true });
@@ -149,12 +158,14 @@ describe("the rule (lib/v4/trust.ts, mapLooks.ts)", () => {
 
   it("the public page's map: the same, from the public read", () => {
     const plain = publicMapOf(publicReadsDebate()).map;
-    const capped = publicMapOf(publicReadsDebate({ one_company: true })).map;
+    const capped = publicMapOf(oneCompanyPublic()).map;
     expect(wordsHeld(plain).some((word) => word === "SURE_FOR_CASE")).toBe(true);
     expect(wordsHeld(capped).filter((word) => word === "SURE" || word === "SURE_FOR_CASE")).toEqual([]);
     expect(capped.oneCompany).toBe(true);
     expect(plain).not.toHaveProperty("oneCompany");
-    expect(oneCompanyMap(plain).counts).toEqual(capped.counts);
+    // The points it agreed with are counted apart, one for each word they would have had.
+    expect(capped.sameCompanyAgreed).toBe(plain.counts.SURE + plain.counts.SURE_FOR_CASE);
+    expect(capped.counts).toEqual({ ...plain.counts, SURE: 0, SURE_FOR_CASE: 0 });
   });
 });
 
@@ -219,7 +230,7 @@ describe("the public page and the private copy's body (PublicDebateOverview)", (
   const body = (oneCompany: boolean): HTMLElement => {
     const host = document.createElement("div");
     host.innerHTML = renderToStaticMarkup(
-      <PublicDebateOverview debate={publicReadsDebate(oneCompany ? { one_company: true } : {})} catalog={PUBLIC} storyCatalog={PUBLIC} storyLocale="en"
+      <PublicDebateOverview debate={oneCompany ? oneCompanyPublic() : publicReadsDebate()} catalog={PUBLIC} storyCatalog={PUBLIC} storyLocale="en"
         locale="en" onDetails={() => undefined} onRead={() => undefined} />
     );
     return host;
@@ -245,21 +256,25 @@ describe("the report", () => {
     paths: [{ line: "A made-up path.", summary: null, fate: "HELD_UP", level: 0, path_id: "b1", trust: "SURE",
       points: [point("SURE"), point("SURE_FOR_CASE"), point("STILL_ARGUED")] }]
   }) as InvestigationReportVersion;
+  const checkedInHouse = sameCompanyBody("TWO_MODELS", version, () => undefined) as InvestigationReportVersion;
   const drawn = (oneCompany: boolean): HTMLElement => {
     const host = document.createElement("div");
     host.innerHTML = renderToStaticMarkup(
-      <ReportVersion version={version as never} isCurrent webNote={null} question="Should the harbour light the pier?" mapHref="/debates/r-1" locale="en"
+      <ReportVersion version={(oneCompany ? checkedInHouse : version) as never} isCurrent webNote={null} question="Should the harbour light the pier?" mapHref="/debates/r-1" locale="en"
         language="en" catalog={CATALOG} actions={null} after={null} oneCompany={oneCompany} />
     );
     return host;
   };
 
-  it("its version's stored \"Sure\" words read \"Still argued\" with the fact; without it, as stored", () => {
+  it("a version whose points its own company checked shows the grey mark and no \"Sure\"; a several-company one, as stored", () => {
     expect(drawn(false).querySelector("[data-report-word-chip='SURE']")).not.toBeNull();
     const fact = drawn(true);
     expect(fact.querySelector("[data-report-word-chip='SURE'], [data-report-word-chip='SURE_FOR_CASE']")).toBeNull();
     expect(textsOf(fact).filter((text) => SURE_WORD.test(text))).toEqual([]);
     expect(fact.querySelector("[data-report-word-chip='STILL_ARGUED']")).not.toBeNull();
+    // Its bar says how many carry the grey mark, after the one still argued.
+    expect(fact.querySelector("[data-report-path-line]")?.closest("li")?.querySelector("[data-report-bar]")?.textContent)
+      .toBe("How solid this is: One point is still argued. 2 checked only by the same company's AI");
   });
 
   it("\"How this was checked\" explains only the words shown with the fact (none shown: no list); without it all four, as before", () => {
@@ -287,7 +302,7 @@ describe("the report", () => {
     const runId = crypto.randomUUID();
     harness.answer = sureAnswer(runId);
     one.reports = InvestigationReportsSchema.parse({ investigation_id: "55555555-5555-4555-8555-5555555555aa", root_run_id: runId, state: "CLOSED", digs: 0,
-      versions: [version], current: 1 }) as InvestigationReports;
+      versions: [checkedInHouse], current: 1 }) as InvestigationReports;
     one.company = true;
     const { V4ReportClient } = await import("../../apps/ui/components/v4/V4ReportClient.js");
     const host = document.createElement("div");
@@ -296,7 +311,7 @@ describe("the report", () => {
     await act(async () => root?.render(<V4ReportClient id={runId} locale="en" initialLevel="expert" catalog={CATALOG} newDebateCatalog={{}} />));
     await settle();
     expect(textsOf(host).filter((text) => SURE_WORD.test(text))).toEqual([]);
-    // Only the words the page shows are explained: here the version's capped "Still argued" and the first answer's path that did not hold.
+    // Only the words the page shows are explained: here the version's "Still argued" point and the first answer's path that did not hold.
     expect([...host.querySelectorAll("[data-report-word]")].map((node) => node.getAttribute("data-report-word")))
       .toEqual(["STILL_ARGUED", "DIDNT_HOLD"]);
     await act(async () => root?.unmount());
@@ -308,7 +323,8 @@ describe("the report", () => {
 
   it("the PDF: no \"Sure\" word with the fact; without it, as stored", async () => {
     const catalogs = await loadReportCatalogs({ questionTag: "en", interfaceLocale: "en", load: (locale, namespace) => loadNamespace(locale as never, namespace) });
-    const printed = (oneCompany: boolean) => JSON.stringify(buildInvestigationReportPdfModel({ question: "Q?", version: version as never, catalogs, oneCompany }));
+    const printed = (oneCompany: boolean) => JSON.stringify(buildInvestigationReportPdfModel({ question: "Q?",
+      version: (oneCompany ? checkedInHouse : version) as never, catalogs, oneCompany }));
     expect(printed(false)).toContain(`"${PUBLIC["public.report.trust.SURE"]}"`);
     expect(printed(true)).not.toMatch(SURE_WORD);
   });
@@ -331,15 +347,17 @@ describe("the trust bar's spoken words (V4TrustBar)", () => {
 });
 
 describe("a path debate's words (its answer's word and a chosen path's card)", () => {
-  it("the answer's own word and a chosen path's word are capped; a several-company map keeps them", () => {
+  it("the answer's own word and a chosen path's word are withheld where they would be sure; a several-company map keeps them", () => {
     const path: V4Path = { id: "b1", positionRef: "b1", fate: null, line: "A made-up path.", points: [], counts: { SURE: 0, SURE_FOR_CASE: 0, STILL_ARGUED: 0, DIDNT_HOLD: 0 },
       unchecked: 2, open: [], trust: "SURE",
       branch: { order: 1, title: "A made-up path", question: "Q?", author: "AI_SUGGESTION", tag: null, viewpoints: [], state: "ARGUED", answerSoFar: null,
         summary: null, whatChanged: [], view: null, trust: "SURE_FOR_CASE", progress: null } };
     const map = { points: [], paths: [path], counts: path.counts, unchecked: 2, mainTrust: "SURE" } as unknown as V4Map;
     const capped = oneCompanyMap(map);
-    expect(capped.mainTrust).toBe("STILL_ARGUED");
-    expect(capped.paths[0]).toMatchObject({ trust: "STILL_ARGUED", branch: { trust: "STILL_ARGUED" }, oneCompany: true });
+    expect(capped.mainTrust).toBeNull();
+    expect(capped.paths[0]).toMatchObject({ trust: null, branch: { trust: null }, oneCompany: true });
+    // A word that calls nothing sure stays.
+    expect(oneCompanyMap({ ...map, mainTrust: "DIDNT_HOLD" }).mainTrust).toBe("DIDNT_HOLD");
     expect(map.mainTrust).toBe("SURE");
   });
 
@@ -364,28 +382,30 @@ describe("part 2, round 2", () => {
     host.innerHTML = renderToStaticMarkup(element);
     return host;
   };
-  const shadesIn = (node: ParentNode): readonly string[] => [...node.querySelectorAll(".key i, .m4MapLegend i")]
-    .map((mark) => mark.className.split(" ").find((name) => name.startsWith("sh-")) ?? "").filter((name) => name !== "");
 
-  it("a running one-company map is capped: its findings' and its paths' words, from the run read's `one_company`", () => {
+  it("a running one-company map: a finding its own company agreed with stands grey, one another company checked keeps its word", () => {
     const run = {
       run_ref: "11111111-1111-4111-8111-111111111111", question_line: "Should Harbour Town light the pier at night?", state: "RUNNING",
       terminal_reason: null, hold_until: null, branches: branchesFixture([branchFixture(1)]),
       path_progress: [{ path_id: "b1", step: null, points: [], findings: [{ node_ref: "n-1", text: "A made-up finding.", trust: "SURE" }] }]
     } as never;
     const plain = buildV4RunMap({ runId: "r", run })!;
-    const capped = buildV4RunMap({ runId: "r", run: { ...(run as object), one_company: true } as never })!;
+    const byAnother = buildV4RunMap({ runId: "r", run: { ...(run as object), one_company: true } as never })!;
+    const inHouse = buildV4RunMap({ runId: "r", run: sameCompanyBody("TWO_MODELS", { ...(run as object), one_company: true }, () => undefined) as never })!;
     expect(plain.points.map((point) => point.trust)).toEqual(["SURE"]);
-    expect(capped.points.map((point) => point.trust)).toEqual(["STILL_ARGUED"]);
-    expect(capped.paths.flatMap((path) => path.points.map((point) => point.trust))).toEqual(["STILL_ARGUED"]);
-    expect(capped.oneCompany).toBe(true);
+    expect(byAnother.points.map((point) => point.trust)).toEqual(["SURE"]);
+    expect(byAnother.oneCompany).toBe(true);
+    for (const points of [inHouse.points, inHouse.paths.flatMap((path) => path.points)]) {
+      expect(points.map((point) => [point.id, point.trust, point.mark])).toEqual([["n-1", null, "SAME_COMPANY_AGREED"]]);
+    }
+    expect(inHouse.paths[0]).toMatchObject({ sameCompanyAgreed: 1, unchecked: 0 });
     expect(plain).not.toHaveProperty("oneCompany");
   });
 
   it("the public page's how-sure: nothing checked said without \"yet\" for a one-company path, with it otherwise", () => {
     const counts = { SURE: 0, SURE_FOR_CASE: 0, STILL_ARGUED: 0, DIDNT_HOLD: 0 };
-    expect(html(<PublicHowSure counts={counts} unchecked={3} catalog={CATALOG} />).textContent).toContain(NONE_YET);
-    const fact = html(<PublicHowSure counts={counts} unchecked={3} catalog={CATALOG} oneCompany />).textContent ?? "";
+    expect(html(<PublicHowSure of={{ counts, unchecked: 3 }} catalog={CATALOG} />).textContent).toContain(NONE_YET);
+    const fact = html(<PublicHowSure of={{ counts, unchecked: 3, oneCompany: true }} catalog={CATALOG} />).textContent ?? "";
     expect(fact).toContain(NONE);
     expect(fact).not.toContain(NONE_YET);
   });
@@ -427,13 +447,12 @@ describe("part 2, round 2", () => {
     expect(shadesIn(outline(fell).querySelector(".m4OutShades")!)).toEqual(["sh-fell"]);
   });
 
-  it("a \"Still argued\" point with no reason line is an open question as always; only the fact takes it off (owner's map and public page)", () => {
+  it("a \"Still argued\" point is an open question, with a reason line or without; one its own company agreed with is none (owner's map and public page)", () => {
     const unbased = { id: "n1", text: "A made-up point.", trust: "STILL_ARGUED", basis: null, reasons: [], answeredBy: null, asOf: null } as const;
     const disputed = { ...unbased, id: "n2", basis: "DISPUTED" } as const;
     for (const rule of [stillArgued, stillArguedUnder]) {
       expect(rule([unbased, disputed], "b1").map((question) => question.id)).toEqual(["p:n1", "p:n2"]);
-      expect(rule([unbased, disputed], "b1", false).map((question) => question.id)).toEqual(["p:n1", "p:n2"]);
-      expect(rule([unbased, disputed], "b1", true).map((question) => question.id)).toEqual(["p:n2"]);
+      expect(rule([{ ...unbased, trust: null, mark: "SAME_COMPANY_AGREED" }, disputed], "b1").map((question) => question.id)).toEqual(["p:n2"]);
     }
     const open = (map: V4Map) => [...map.open, ...map.paths.flatMap((path) => path.open)].filter((question) => question.kind === "STILL_ARGUED").length;
     expect(open(buildV4Map({ runId: "r-1", answer: sureAnswer("r-1"), story: null, oneCompany: true }))).toBe(0);
@@ -480,6 +499,9 @@ describe("a one-company debate that asked for a thing: it is shown, and the page
         expect(gameCard()?.textContent).toContain(GAME.title);
         expect(plainLines.length > 0).toBe(width === 1600);
         expect(gameCard()?.querySelector("[data-one-company-trust]")).toBeNull();
+        // An ordinary debate's card: its four shades, and nothing grey.
+        if (width === 1600) expect(shadesIn(gameCard()!)).toEqual(["sh-sure", "sh-case", "sh-argued", "sh-fell"]);
+        expect(gameCard()!.querySelector(".sh-same")).toBeNull();
         await unmountMap();
         one.company = true;
         await mountMap(width, runId, "n-nuclear");
@@ -504,6 +526,18 @@ describe("a one-company debate that asked for a thing: it is shown, and the page
       });
     }
 
+    it("points only the same company agreed with: a grey part in its bar, the grey mark among the shades, and their count", async () => {
+      const runId = crypto.randomUUID();
+      harness.answer = sameCompanyBody("ONE_MODEL", withEndGame(sureAnswer(runId)), () => undefined) as ReturnType<typeof seededAnswer>;
+      one.company = true;
+      await mountMap(1600, runId);
+      const card = gameCard()!;
+      expect(card.querySelector(".m4AnswerSure .sh-same")).not.toBeNull();
+      expect(card.querySelector(".m4AnswerSure")!.textContent).toContain(CATALOG["v4.sure.sameCompany.all"]!.replace(/\.$/u, "").replace(/^C/u, "c"));
+      expect(shadesIn(card).at(-1)).toBe("sh-same");
+      expect(textsOf(page()).filter((text) => SURE_WORD.test(text))).toEqual([]);
+    });
+
     it("no \"Add to researched\" and no hint beside the answer", async () => {
       const runId = crypto.randomUUID();
       harness.answer = withEndGame(sureAnswer(runId));
@@ -523,13 +557,17 @@ describe("a one-company debate that asked for a thing: it is shown, and the page
       points: [{ text: "A made-up SURE point.", trust: "SURE", side: "for", sources: [] }] }]
   }) as InvestigationReportVersion;
 
+  /** The same version, its points checked by the writer's own company alone, its path still stored as "Sure": the page itself must withhold it. */
+  const inHouse = sameCompanyBody("TWO_MODELS", version, () => undefined) as InvestigationReportVersion;
+  const checkedInHouse = { ...inHouse, paths: inHouse.paths!.map((path) => ({ ...path, trust: "SURE" as const })) } as InvestigationReportVersion;
+
   it("the report page from the run read: the version's thing is shown, and no \"Sure\"", async () => {
     vi.useFakeTimers();
     resetHarness();
     const runId = crypto.randomUUID();
     harness.answer = withEndGame(sureAnswer(runId));
     one.reports = InvestigationReportsSchema.parse({ investigation_id: "55555555-5555-4555-8555-5555555555ab", root_run_id: runId, state: "CLOSED", digs: 0,
-      versions: [version], current: 1 }) as InvestigationReports;
+      versions: [checkedInHouse], current: 1 }) as InvestigationReports;
     one.company = true;
     const { V4ReportClient } = await import("../../apps/ui/components/v4/V4ReportClient.js");
     const host = document.createElement("div");
@@ -540,6 +578,7 @@ describe("a one-company debate that asked for a thing: it is shown, and the page
       await settle();
       expect(block(host)).not.toBeNull();
       expect(host.textContent).toContain(GAME.parts[0]!.heading);
+      expect(block(host)!.querySelector("[data-same-company-answer]")?.textContent).toBe(CATALOG["v4.oneCompany.answerOnlyChecked"]);
       expect(textsOf(host).filter((text) => SURE_WORD.test(text))).toEqual([]);
     } finally {
       await act(async () => root?.unmount());
@@ -553,16 +592,20 @@ describe("a one-company debate that asked for a thing: it is shown, and the page
 
   it("the PDF: the thing is printed, and no \"Sure\" word with the fact", async () => {
     const catalogs = await loadReportCatalogs({ questionTag: "en", interfaceLocale: "en", load: (locale, namespace) => loadNamespace(locale as never, namespace) });
-    const printed = JSON.stringify(buildInvestigationReportPdfModel({ question: "Q?", version: version as never, catalogs, oneCompany: true }));
+    const printed = JSON.stringify(buildInvestigationReportPdfModel({ question: "Q?", version: checkedInHouse as never, catalogs, oneCompany: true }));
     expect(printed).toContain(GAME.parts[0]!.heading);
     expect(printed).not.toMatch(SURE_WORD);
   });
 
   it("the public page: the card holds the same lines as without the fact, says one company wrote it, and no \"Sure\"", () => {
+    // One company's page whose paths and answer are still stored as "Sure": the page itself must withhold it.
+    const inHouse = oneCompanyPublic();
+    const stored = { ...inHouse, end_game: GAME, branches: { ...inHouse.branches!, main_trust: "SURE",
+      paths: inHouse.branches!.paths.map((path) => ({ ...path, outcome: { ...path.outcome, trust: "SURE" } })) } } as PublicDebate;
     const body = (oneCompany: boolean): HTMLElement => {
       const host = document.createElement("div");
       host.innerHTML = renderToStaticMarkup(
-        <PublicDebateOverview debate={publicReadsDebate({ end_game: GAME, ...(oneCompany ? { one_company: true } : {}) })} catalog={PUBLIC}
+        <PublicDebateOverview debate={oneCompany ? stored : publicReadsDebate({ end_game: GAME })} catalog={PUBLIC}
           storyCatalog={PUBLIC} storyLocale="en" locale="en" onDetails={() => undefined} onRead={() => undefined} />
       );
       return host;
@@ -574,6 +617,10 @@ describe("a one-company debate that asked for a thing: it is shown, and the page
     expect(linesOf(block(fact))).toEqual(linesOf(plain));
     expect(plain?.querySelector("[data-one-company-trust]")).toBeNull();
     expect(block(fact)?.querySelector("[data-one-company-trust]")?.textContent).toBe(CATALOG["v4.oneCompany.trust"]);
+    expect(block(fact)?.querySelector("[data-same-company-answer]")?.textContent).toBe(CATALOG["v4.oneCompany.answerOnlyChecked"]);
+    // The points only its own company agreed with: the bar's grey part, and the grey mark among the shades.
+    expect(block(fact)!.querySelector(".howSure .sh-same")).not.toBeNull();
+    expect(shadesIn(block(fact)!)).toContain("sh-same");
     expect(textsOf(fact).filter((text) => SURE_WORD.test(text))).toEqual([]);
     expect(fact.textContent).not.toContain(FOR_CASE);
   });

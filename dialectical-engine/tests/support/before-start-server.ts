@@ -13,14 +13,16 @@ import type { AskClarifyChargeEntry, PreStartChargeEntry } from "@debateai/budge
 import type { FundingBasis } from "@debateai/kernel";
 import type { AskRequest, StartListsEvent } from "@debateai/contract";
 import { MemorySavedQuestionKeyStore, generateDek } from "../../packages/crypto/src/index.js";
-import type { MapCallOutcome, MapCallRequest } from "@debateai/map";
+import type { MapCallOutcome, MapCallRequest, StartStepTiming } from "@debateai/map";
 import {
   PREVIEW_REVIEWED_PROVIDER_REFS, PreviewGateUnsent, parsePreviewProviderTestConfig, parseProviderDiscoveryTargets, previewModelRow, previewTargetJsonRow,
   type ProviderDiscoveryTarget
 } from "@debateai/providers";
 import { debateShapePolicyStartValues, debateShapeStartStepStartValues, withEndGamePolicy } from "@debateai/register";
 import { createAskClarify } from "../../apps/api/src/ask-clarify.js";
-import type { QuestionLanguageLock } from "../../apps/api/src/question-language/decider.js";
+import type { CheckCharges } from "../../apps/api/src/check-charge.js";
+import type { AskQuestionCheck } from "../../apps/api/src/question-check/ask-gate.js";
+import type { QuestionLanguageLock, QuestionLanguagePort } from "../../apps/api/src/question-language/decider.js";
 import { createSavedQuestionService } from "../../apps/api/src/saved-questions/service.js";
 import type { BeforeStartLinks } from "../../apps/api/src/start-step/before-start.js";
 import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
@@ -107,6 +109,8 @@ export async function beforeStartServer(options: Readonly<{
   outcomeAssumed?: boolean;
   /** The clarifying calls one person may make (made up; ample when not given). */
   clarifyLimits?: Readonly<{ perHour: number; perDay: number }>;
+  /** Which kept questions are away because their debates wait (0293's rows). */
+  waiting?: Parameters<typeof createSavedQuestionService>[0]["waiting"];
   /** false: a server from before the kept copy was finished by itself. */
   finishesKept?: boolean;
   /** The server also takes a Start: the start step on for its settings version, the ask accepted (`started`), and the question check there. */
@@ -114,6 +118,10 @@ export async function beforeStartServer(options: Readonly<{
   identities?: readonly TestHttpIdentity[]; gates?: StandInGates;
   /** The language check and the question check ask their AIs too, through the guard: the first AI, once more when it was not reached, then the backup. */
   checksAsk?: boolean;
+  /** The two checks as the site runs them (checks-with-counts.ts), and where they are counted. Not given: stand-ins that cost nothing. */
+  checks?: Readonly<{ questionCheck: AskQuestionCheck; questionLanguage: QuestionLanguagePort; charges: CheckCharges }>;
+  /** The start step's own deadlines, where a test cannot wait for the site's. */
+  timing?: Readonly<Partial<Record<keyof StartStepTiming, number>>>;
   /** The wait until a gate's reading counts a call (stand-in gates count it at once). */
   gatePause?: (ms: number) => Promise<void>;
   /** Which of several servers makes the pass (the database's lock); none given: this is the only one. */
@@ -218,10 +226,13 @@ export async function beforeStartServer(options: Readonly<{
     if (options.checksAsk === true) await checkCall("anthropic", HAIKU).catch(() => undefined);
     return LOCK;
   };
-  const fresh = () => createStartStep({ route: "PREVIEW", key, transport, charges, report: () => undefined,
+  /** The start step's lines, by their event. */
+  const reported: string[] = [];
+  const fresh = () => createStartStep({ route: "PREVIEW", key, transport, charges, report: (line) => { reported.push(String(line.event)); },
+    ...(options.timing === undefined ? {} : { timing: options.timing as Partial<StartStepTiming> }),
     settingsFor: async () => Object.freeze({ debateShapePolicy: { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() },
-      previewConfig: CONFIG, questionLanguage: Object.freeze({ decide: languageCheck }) }),
-    questionCheck: questionCheck as never });
+      previewConfig: CONFIG, questionLanguage: options.checks?.questionLanguage ?? Object.freeze({ decide: languageCheck }) }),
+    questionCheck: options.checks?.questionCheck ?? questionCheck as never, ...(options.checks === undefined ? {} : { checkCharges: options.checks.charges }) });
   let running = fresh();
   /** One step for the API, over whichever process answers now. */
   const step: ReturnType<typeof fresh> = { route: running.route, check: (...given) => running.check(...given), lists: (...given) => running.lists(...given), merge: (...given) => running.merge(...given),
@@ -262,7 +273,7 @@ export async function beforeStartServer(options: Readonly<{
   /** The active accounts, by their owner_ref. */
   const owners = new Map(identities.map(({ authenticated }) => [authenticated.ownerRef, authenticated.userId]));
   const reports: string[] = [];
-  const service = createSavedQuestionService({ store, keys, key, report: (code: string) => { reports.push(code); } });
+  const service = createSavedQuestionService({ store, keys, key, ...(options.waiting === undefined ? {} : { waiting: options.waiting }), report: (code: string) => { reports.push(code); } });
   const { finish: _finish, keptReading: _kept, stopped: _stopped, takeUp: _takeUp, takenUp: _takenUp, ...before } = service;
   const savedQuestions = options.finishesKept === false ? before : service;
   // Settings under which a debate writes the thing a person asks for: the outcome question is asked only under them.
@@ -276,7 +287,8 @@ export async function beforeStartServer(options: Readonly<{
     askRoom: { readPersonPool: async () => ({ empty: !account.room, funding: account.funding }),
       ...(options.publicTree === undefined ? {} : { readRoom: async () => ({ planId: null, newStarts: account.room ? "OPEN" : "BLOCKED_UNTIL_RESET" }) }) },
     ...(options.publicTree === undefined ? {} : { publicTree: options.publicTree, publicDigGates: createStartGates(gates.ports, options.gatePause ?? (async () => undefined)) }),
-    questionCheck: options.takesStart === true ? questionCheck : { check: async () => ({ outcome: "PASS" as const }) }, ...(money?.beforeStart === undefined ? {} : { beforeStart: money.beforeStart }),
+    questionCheck: options.checks !== undefined ? options.checks.questionCheck : options.takesStart === true ? questionCheck : { check: async () => ({ outcome: "PASS" as const }) }, ...(money?.beforeStart === undefined ? {} : { beforeStart: money.beforeStart }),
+    ...(options.checks === undefined ? {} : { checkCharges: options.checks.charges }),
     allowedOrigin: TEST_APP_ORIGIN, startStep: step, startStepKey: key, admissionView: async () => view, savedQuestions, askClarify,
     activeAccountOf: async (ownerRef: string) => owners.get(ownerRef) ?? null, startGates: createStartGates(gates.ports, options.gatePause ?? (async () => undefined)),
     startPassesOneAtATime: options.oneAtATime ?? (async (pass: (mine: () => boolean) => Promise<unknown>) => pass(() => true))
@@ -332,6 +344,7 @@ export async function beforeStartServer(options: Readonly<{
       clarifying = freshClarify();
       for (const kind of held.keys()) held.set(kind, []);
     },
+    reported,
     hold: (kind: AiKind): void => { if (!held.has(kind)) held.set(kind, []); },
     /** Every answer held of this kind, or only the first `count` of them (the others stay held). */
     letGo: (kind: AiKind, count?: number): void => {

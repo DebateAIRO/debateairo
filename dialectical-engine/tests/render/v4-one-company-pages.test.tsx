@@ -7,18 +7,19 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  InvestigationReportsSchema, type InvestigationReports, type InvestigationReportVersion, type RunProjection
+  AnswerSchema, InvestigationReportsSchema, type InvestigationReports, type InvestigationReportVersion, type RunProjection
 } from "../../packages/contract/src/index.js";
 import {
   advance, buttonNamed, CATALOG, click, harness, mountMap, openPath, page, panel, PATHS, resetHarness, seededAnswer, settle, unmountMap, type MapWidth
 } from "./v4-debate-harness.js";
 
-const one = vi.hoisted(() => ({ company: false, reports: null as unknown }));
+const one = vi.hoisted(() => ({ company: false, checked: undefined as "SOME" | "ANSWER" | undefined, reports: null as unknown }));
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
 vi.mock("@/components/v4/V4Header", async () => (await import("./v4-debate-harness.js")).headerMock);
 vi.mock("@/components/billing/RoomNotice", async () => (await import("./v4-debate-harness.js")).roomNoticeMock);
 vi.mock("@/lib/v4/useV4Ask", async () => (await import("./v4-debate-harness.js")).useV4AskMock);
-// The run read's `one_company`, as lib/v4/load.ts carries it to the served debate (`oneCompany`): set by `one.company`.
+// The run read's `one_company` and `other_company_checked`, as lib/v4/load.ts carries them to the served debate (`oneCompany`,
+// `otherChecked`): set by `one.company` and `one.checked`.
 vi.mock("@/lib/v4/load", async (original) => {
   const mocked = (await import("./v4-debate-harness.js")).loadMock(await original()) as Record<string, unknown> & {
     loadV4: (id: string) => Promise<Record<string, unknown>>;
@@ -27,7 +28,7 @@ vi.mock("@/lib/v4/load", async (original) => {
     ...mocked,
     loadV4: async (id: string) => {
       const read = await mocked.loadV4(id);
-      return one.company && read.kind === "SERVED" ? { ...read, oneCompany: true } : read;
+      return one.company && read.kind === "SERVED" ? { ...read, oneCompany: true, ...(one.checked === undefined ? {} : { otherChecked: one.checked }) } : read;
     },
     loadInvestigation: async () => one.reports
   };
@@ -43,7 +44,10 @@ vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness
 // The dig brief is the harness's: none, so "Dig here" starts the dig at once.
 vi.mock("@/lib/v4/digBrief", async (original) => (await import("./v4-debate-harness.js")).digBriefMock(await original()));
 
+import { answerStateOf, companyLineKey, companyStateOf } from "../../apps/ui/lib/v4/oneCompany.js";
+import { howSureSentence } from "../../apps/ui/components/v4/V4TrustBar.js";
 import { V4DebateHead } from "../../apps/ui/components/v4/V4DebateHead.js";
+import { companyHeadKey } from "../../apps/ui/lib/v4/oneCompany.js";
 import { ShadeKey } from "../../apps/ui/components/ui/kit.js";
 import { buildV4Map } from "../../apps/ui/lib/v4/mapModel.js";
 import { wordsOfMap } from "../../apps/ui/lib/v4/trust.js";
@@ -56,9 +60,17 @@ import { DebatesBuffer } from "../../apps/ui/components/DebatesBuffer.js";
 import type { DebateSummary } from "../../apps/ui/lib/types.js";
 import { publicMapOf } from "../../apps/ui/lib/v4/publicMap.js";
 import { addDig, DIG_UNDO_MS, readDigUndo, resetDigUndo, type DigUndoResult } from "../../apps/ui/lib/v4/digUndo.js";
+import { PublicDebatePageClient } from "../../apps/ui/app/public/debate/[id]/PublicDebatePageClient.js";
+import { loadNamespace } from "../../apps/ui/lib/i18n/server.js";
+import { buildInvestigationReportPdfModel } from "../../apps/ui/lib/report/investigationReportModel.js";
+import { InvestigationReportDocument } from "../../apps/ui/lib/report/InvestigationReportDocument.js";
+import { loadReportCatalogs } from "../../apps/ui/lib/report/reportLanguage.js";
+import * as storyFixtures from "../../apps/ui/lib/v3/storyFixture.js";
 import type { OneCompanyAsk } from "../../apps/ui/lib/v4/oneCompany.js";
 import type { V4AskOutcome } from "../../apps/ui/lib/v4/useV4Ask.js";
 import { publicReadsDebate } from "../support/publicPageReadsFixture.js";
+import { sameCompanyBody } from "../../tools/v4-mock-api/same-company.js";
+import { createSeed, END_GAME_SCENES, endGameAnswerOf } from "../../tools/v4-mock-api/seed.js";
 
 /*
  * A debate in which only AIs from one company took part (the run read's or the public read's `one_company`), as its pages say it: the
@@ -71,10 +83,13 @@ import { publicReadsDebate } from "../support/publicPageReadsFixture.js";
 const messages = (name: string) => JSON.parse(readFileSync(resolve(import.meta.dirname, `../../apps/ui/messages/en/${name}.json`), "utf8")) as Record<string, string>;
 const PUBLIC = messages("public");
 const HOME = messages("home");
-const S5 = "Only AIs from one company are taking part in this debate, so no AI from another company will check it.";
-const S6 = "Only AIs from one company took part in this debate, so no AI from another company checked it.";
+const S5 = "Only AIs from one company are taking part in this debate. An AI from the same company checks it, not one from another company.";
+const S6 = "Only AIs from one company took part in this debate. An AI from the same company checked it, not one from another company.";
 const S7 = "One company's AIs wrote and checked this answer, so read it with more care than usual.";
-const S9 = "Only AIs from one company took part, so no AI from another company checked the points. Unchecked points are shown in grey.";
+const JOINED_RUNNING = "AIs from one company are writing this debate. AIs from another company have joined in to check it.";
+const JOINED_DONE = "AIs from one company wrote this debate, and AIs from another company joined in to check it. Points checked only by the same company's AI are marked.";
+const JOINED_ANSWER = "One company's AIs wrote this answer, and an AI from another company checked it.";
+const S9 = "Only AIs from one company took part, so the points were checked only by the same company's AI. Points it agreed with, and points nobody checked, are shown in grey, each with its own mark.";
 const PICKUP = "When your debate was about to start, only one company's AIs could be reached, so we did not start it. It did not use your quota. Please ask your question again.";
 const PICKUP_CODE = "RUN_SET_ASIDE:ONE_COMPANY_AT_PICKUP";
 const flat = (node: Element | null): string => (node?.textContent ?? "").replace(/\s+/gu, " ").trim();
@@ -102,18 +117,61 @@ function drawn(element: ReactElement): HTMLElement {
 }
 
 describe("the approved sentences are the catalogue's, word for word", () => {
+  it("where no AI could check the answer, the head's line and the PDF's are the first sentence of the finished debate's, in English and in Romanian", () => {
+    const ro = (name: string) => JSON.parse(readFileSync(resolve(import.meta.dirname, `../../apps/ui/messages/ro/${name}.json`), "utf8")) as Record<string, string>;
+    for (const [v4, pub, first] of [
+      [CATALOG, PUBLIC, "Only AIs from one company took part in this debate."],
+      [ro("v4"), ro("public"), "La această dezbatere au participat doar modele de IA de la o singură companie."]
+    ] as const) {
+      expect(v4["v4.oneCompany.head.unchecked"]).toBe(first);
+      expect(pub["public.report.investigation.oneCompanyUnchecked"]).toBe(first);
+      expect(v4["v4.oneCompany.head.done"]!.startsWith(`${first} `)).toBe(true);
+    }
+  });
+
   it("S1 to S7, S9 and the pickup stop", () => {
     expect(CATALOG["v4.oneCompany.ask.title"]).toBe("Only one company's AIs can be reached right now");
-    expect(CATALOG["v4.oneCompany.ask.body"]).toBe("If you start now, AIs from one company will write the whole debate, and no AI from another company will check their points. Nothing has started yet and nothing was used from your quota.");
+    expect(CATALOG["v4.oneCompany.ask.body"]).toBe("If you start now, AIs from one company will write the whole debate, and an AI from the same company will check the points. It may be the same AI that wrote them. If an AI from another company can be reached again, it takes over the checking. It is not told who wrote the text and has its own instructions, but you lose the benefit of different companies checking each other. Nothing has started yet and nothing was used from your quota.");
     expect(CATALOG["v4.oneCompany.ask.start"]).toBe("Start with one company");
     expect(CATALOG["v4.oneCompany.ask.later"]).toBe("Try again later");
-    expect(CATALOG["v4.oneCompany.dig.body"]).toBe("If you dig now, AIs from one company will write this dig, and no AI from another company will check it.");
+    expect(CATALOG["v4.oneCompany.dig.body"]).toBe("If you dig now, AIs from one company will write this dig, and an AI from the same company will check it, unless one from another company can be reached again.");
     expect(CATALOG["v4.oneCompany.head.running"]).toBe(S5);
     expect(CATALOG["v4.oneCompany.head.done"]).toBe(S6);
     expect(CATALOG["v4.oneCompany.trust"]).toBe(S7);
     expect(CATALOG["v4.report.checkedOneCompany"]).toBe(S9);
     expect(CATALOG["v4.failure.oneCompanyAtPickup"]).toBe(PICKUP);
     expect(PUBLIC["public.report.investigation.oneCompany"]).toBe(S6);
+  });
+
+  it("once another company's AIs joined in to check: the head, the report and its file, the answer's note, in English and in Romanian", () => {
+    expect(CATALOG["v4.oneCompany.head.runningJoined"]).toBe(JOINED_RUNNING);
+    expect(CATALOG["v4.oneCompany.head.doneJoined"]).toBe(JOINED_DONE);
+    expect(PUBLIC["public.report.investigation.otherCompanyChecked"]).toBe(JOINED_DONE);
+    expect(CATALOG["v4.oneCompany.trustJoined"]).toBe(JOINED_ANSWER);
+    expect(CATALOG["v4.report.word.joined.STILL_ARGUED"]).toBe("The AI that checked it disagreed or could not tell, so it is still open.");
+    const romanian = (name: string) => JSON.parse(readFileSync(resolve(import.meta.dirname, `../../apps/ui/messages/ro/${name}.json`), "utf8")) as Record<string, string>;
+    const done = "Modele de IA de la o singură companie au scris această dezbatere, iar modele de IA de la altă companie li s-au alăturat ca să o verifice. Punctele verificate doar de un model de IA al aceleiași companii sunt marcate.";
+    expect(romanian("v4")).toMatchObject({
+      "v4.oneCompany.head.runningJoined": "Modele de IA de la o singură companie scriu această dezbatere. Li s-au alăturat modele de IA de la altă companie, ca să o verifice.",
+      "v4.oneCompany.head.doneJoined": done,
+      "v4.oneCompany.trustJoined": "Modele de IA de la o singură companie au scris acest răspuns, iar un model de IA de la altă companie l-a verificat.",
+      "v4.report.word.joined.STILL_ARGUED": "Modelul de IA care l-a verificat nu a fost de acord sau nu s-a putut pronunța, așa că rămâne deschis."
+    });
+    expect(romanian("public")["public.report.investigation.otherCompanyChecked"]).toBe(done);
+  });
+
+  it("each state has its own line at each place; a debate of several companies has none, whatever else its read says", () => {
+    const keys = (oneCompany: boolean, checked?: "SOME" | "ANSWER") => (["HEAD_RUNNING", "HEAD_DONE", "REPORT_WORDS", "PDF", "ANSWER"] as const)
+      .map((place) => companyLineKey(companyStateOf(oneCompany, checked), place));
+    const joined = ["v4.oneCompany.head.runningJoined", "v4.oneCompany.head.doneJoined", "v4.report.checkedMixed", "public.report.investigation.otherCompanyChecked"];
+    expect(keys(true)).toEqual(["v4.oneCompany.head.running", "v4.oneCompany.head.done", "v4.report.checkedOneCompany", "public.report.investigation.oneCompany", "v4.oneCompany.trust"]);
+    // The answer's own check was still the writers' company's.
+    expect(keys(true, "SOME")).toEqual([...joined, "v4.oneCompany.trust"]);
+    expect(keys(true, "ANSWER")).toEqual([...joined, "v4.oneCompany.trustJoined"]);
+    for (const checked of [undefined, "SOME", "ANSWER"] as const) expect(keys(false, checked)).toEqual([null, null, null, null, null]);
+    // The answer that stands: the first one by the debate's fact, a dig's version by its own alone.
+    expect([answerStateOf(null, "ANSWER"), answerStateOf(undefined, "SOME"), answerStateOf({ one_company: true }, "ANSWER"),
+      answerStateOf({ one_company: true, other_company_checked: true }, undefined)]).toEqual(["JOINED_ANSWER", "JOINED", "ONE", "JOINED_ANSWER"]);
   });
 });
 
@@ -124,6 +182,18 @@ describe("the debate's head (V4DebateHead), the same at every address", () => {
       homeCatalog={HOME} locale="en" {...over} />
   ).firstElementChild!;
 
+  it("once another company's AIs checked something: the joined line in the same place, and nothing else changes; never without the fact", () => {
+    const plain = head();
+    for (const otherChecked of ["SOME", "ANSWER"] as const) {
+      const [running, done] = [head({ oneCompany: "RUNNING", otherChecked }), head({ oneCompany: "DONE", otherChecked })];
+      expect(flat(running.querySelector("[data-one-company='RUNNING']"))).toBe(JOINED_RUNNING);
+      expect(flat(done.querySelector("[data-one-company='DONE']"))).toBe(JOINED_DONE);
+      expect(without(running, "[data-one-company]")).toBe(plain.outerHTML);
+      expect(without(done, "[data-one-company]")).toBe(plain.outerHTML);
+      expect(head({ otherChecked }).outerHTML).toBe(plain.outerHTML);
+    }
+  });
+
   it("says S5 while it runs and S6 once it has finished, where the changed-after-review line stands, and nothing else changes", () => {
     const plain = head();
     expect(plain.querySelector("[data-one-company]")).toBeNull();
@@ -133,6 +203,13 @@ describe("the debate's head (V4DebateHead), the same at every address", () => {
     expect(flat(done.querySelector("[data-one-company='DONE']"))).toBe(S6);
     expect(without(running, "[data-one-company]")).toBe(plain.outerHTML);
     expect(without(done, "[data-one-company]")).toBe(plain.outerHTML);
+    // No AI could check its answer: the line for that, or none; while it still runs, nothing changes.
+    const key = companyHeadKey("ONE", "HEAD_DONE", true);
+    expect([...head({ oneCompany: "DONE", answerUnchecked: true }).querySelectorAll("[data-one-company]")].map(flat)).toEqual(key === null ? [] : [CATALOG[key]]);
+    expect(flat(head({ oneCompany: "RUNNING", answerUnchecked: true }).querySelector("[data-one-company]"))).toBe(S5);
+    // Where another company had joined in, nothing at the head says that anybody checked it.
+    expect(head({ oneCompany: "DONE", answerUnchecked: true, otherChecked: "SOME" }).querySelector("[data-one-company]")).toBeNull();
+    expect(flat(head({ oneCompany: "DONE", otherChecked: "SOME" }).querySelector("[data-one-company]"))).toBe(CATALOG["v4.oneCompany.head.doneJoined"]);
     // After the changed-after-review line, before the totals line.
     const both = head({ oneCompany: "DONE", changedAfterReview: true });
     const line = both.querySelector("[data-one-company]")!;
@@ -150,10 +227,48 @@ describe("the owner's debate page", () => {
     vi.useFakeTimers();
     resetHarness();
     one.company = false;
+    one.checked = undefined;
   });
   afterEach(async () => {
     await unmountMap();
     vi.useRealTimers();
+  });
+
+  for (const width of [375, 1600] as const satisfies readonly MapWidth[]) {
+    it(`another company's AIs joined in to check: its head says so, and the answer's note says who checked the answer (${width} px)`, async () => {
+      const runId = crypto.randomUUID();
+      harness.run = running(runId, { one_company: true, other_company_checked: "SOME" });
+      await mountMap(width, runId);
+      expect(flat(page().querySelector("[data-one-company='RUNNING']"))).toBe(JOINED_RUNNING);
+      await unmountMap();
+      resetHarness();
+      one.company = true;
+      for (const [checked, note] of [["SOME", S7], ["ANSWER", JOINED_ANSWER]] as const) {
+        one.checked = checked;
+        await mountMap(width, runId);
+        expect(flat(page().querySelector("[data-one-company='DONE']"))).toBe(JOINED_DONE);
+        expect(flat(page().querySelector(".m4AnswerCard [data-one-company-trust]"))).toBe(note);
+        await unmountMap();
+      }
+    });
+  }
+
+  it("a main answer a dig rewrote since: its note is that version's own, whoever checked the first answer", async () => {
+    for (const [own, note] of [[{}, S7], [{ other_company_checked: true }, JOINED_ANSWER]] as const) {
+      const runId = crypto.randomUUID();
+      one.company = true;
+      one.checked = own.other_company_checked === true ? "SOME" : "ANSWER";
+      const seeded = seededAnswer(runId);
+      const version = { version: 2, answer_seq: 2, updated_at: "2026-12-20T10:00:00.000Z", trigger: "DIG", position_ref: null, with_reservation: false,
+        segments: [{ text: "The rewritten answer." }], one_company: true, ...own };
+      harness.answer = { ...seeded, main_answer: { writing: false, current: version, history: [version] } } as unknown as typeof seeded;
+      await mountMap(1600, runId);
+      expect(flat(page().querySelector(".m4AnswerCard"))).toContain("The rewritten answer.");
+      expect(flat(page().querySelector(".m4AnswerCard [data-one-company-trust]"))).toBe(note);
+      expect(flat(page().querySelector("[data-one-company='DONE']"))).toBe(JOINED_DONE);
+      await unmountMap();
+      resetHarness();
+    }
   });
 
   for (const width of [375, 1600] as const satisfies readonly MapWidth[]) {
@@ -169,21 +284,17 @@ describe("the owner's debate page", () => {
       expect(page().querySelector("[data-one-company], [data-one-company-trust]")).toBeNull();
       await unmountMap();
 
-      // The capped expectation for the trust column: the same debate with every agreeing review a disputed one has exactly the counts the cap
-      // gives ("Sure" and "Sure, for the case named" counted as "Still argued"), so its bar and its line are what the fact must show.
+      // The same debate, its points checked by a second AI of the writers' company: what its bar must say is worked out from its own map.
       const seeded = seededAnswer(runId);
-      harness.answer = { ...seeded, nodes: seeded.nodes.map((node) => node.review?.outcome === "agree"
-        ? { ...node, review: { ...node.review, outcome: "dispute" } } : node) } as typeof seeded;
-      await mountMap(width, runId);
-      const cappedSure = sameIds(page().querySelector(".m4AnswerCard .m4AnswerSure")!.outerHTML);
-      await unmountMap();
-      harness.answer = null;
-      // And its key: only the shades the capped map shows.
-      const cappedMap = buildV4Map({ runId, answer: seeded, story: harness.story, oneCompany: true });
+      const checkedInHouse = sameCompanyBody("TWO_MODELS", seeded, () => undefined) as typeof seeded;
+      // Its key: only the shades the capped map shows, and the grey one.
+      const cappedMap = buildV4Map({ runId, answer: checkedInHouse, story: harness.story, oneCompany: true });
+      expect(cappedMap.sameCompanyAgreed).toBeGreaterThan(1);
       const cappedKey = drawn(<ShadeKey sure={CATALOG["v4.trust.SURE"]!} cased={CATALOG["v4.trust.SURE_FOR_CASE"]!}
-        argued={CATALOG["v4.trust.STILL_ARGUED"]!} fell={CATALOG["v4.trust.DIDNT_HOLD"]!} only={wordsOfMap(cappedMap)} />).firstElementChild!.outerHTML;
+        argued={CATALOG["v4.trust.STILL_ARGUED"]!} fell={CATALOG["v4.trust.DIDNT_HOLD"]!} same={CATALOG["v4.trust.sameCompany"]!} only={wordsOfMap(cappedMap)} />).firstElementChild!.outerHTML;
 
       one.company = true;
+      harness.answer = checkedInHouse;
       await mountMap(width, runId);
       const factHead = page().querySelector("[data-debate-head]")!;
       const factCard = page().querySelector(".m4AnswerCard")!;
@@ -192,9 +303,12 @@ describe("the owner's debate page", () => {
       // Beside how sure the answer is: in the answer's trust column, after its words and shades.
       expect(factCard.querySelector(".mp-ansR > .mp-ansSure > .key + [data-one-company-trust]")).not.toBeNull();
       expect(without(factHead, "[data-one-company]")).toBe(plainHead);
-      // The card's trust words are capped: its bar and its line are the capped expectation, its key shows only the shades it shows, and
-      // everything else in the card is the card without the fact.
-      expect(sameIds(factCard.querySelector(".m4AnswerSure")!.outerHTML)).toBe(cappedSure);
+      // Its bar's line says how many points only the same company's AI checked, and calls nothing sure; its key shows only the shades it
+      // shows, and everything else in the card is the card without the fact.
+      const howSure = flat(factCard.querySelector(".m4AnswerSure"));
+      expect(howSure).toContain(howSureSentence(cappedMap.counts, CATALOG, cappedMap.unchecked, true, cappedMap.sameCompanyAgreed));
+      expect(howSure).toContain(`${String(cappedMap.sameCompanyAgreed)} checked only by the same company's AI`);
+      expect(howSure).not.toMatch(/\b[Ss]ure\b(?!:)/u);
       expect(factCard.querySelector(".mp-ansSure > .key")?.outerHTML ?? "").toBe(cappedKey);
       expect(without(factCard, "[data-one-company-trust], .m4AnswerSure, .mp-ansSure > .key")).toBe(plainRest);
     });
@@ -304,8 +418,30 @@ describe("the report", () => {
     expect(plain.querySelector("[data-report-one-company]")).toBeNull();
     expect(flat(fact.querySelector(".rp-lead .rp-text[data-report-one-company]"))).toBe(S9);
     expect(flat(fact)).not.toContain(CATALOG["v4.report.checkedSecondAi"]!);
-    expect(without(fact, ".rp-lead .rp-text")).toBe(without(plain, ".rp-lead .rp-text"));
+    // Besides the lead, only what "Still argued" means names who checked: this debate's own company.
+    const argued = "[data-report-word='STILL_ARGUED'] dd";
+    expect(flat(plain.querySelector(argued))).toBe(CATALOG["v4.report.word.STILL_ARGUED"]);
+    expect(flat(fact.querySelector(argued))).toBe("The same company's AI disagreed or could not tell, so it is still open.");
+    expect(without(fact, `.rp-lead .rp-text, ${argued}`)).toBe(without(plain, `.rp-lead .rp-text, ${argued}`));
     expect(drawn(<CheckedSection free={false} oneCompany={false} catalog={CATALOG} />).innerHTML).toBe(drawn(<CheckedSection free={false} catalog={CATALOG} />).innerHTML);
+  });
+
+  it("another company's AIs joined in: the cover, the lead and what \"Still argued\" means say so, whether the read says it or a point of the report shows it", () => {
+    const argued = "[data-report-word='STILL_ARGUED'] dd";
+    for (const otherChecked of ["SOME", "ANSWER"] as const) {
+      expect(flat(version({ oneCompany: true, otherChecked }).querySelector(".rp-covFoot [data-report-one-company]"))).toBe(JOINED_DONE);
+      const checked = drawn(<CheckedSection free={false} oneCompany otherChecked={otherChecked} catalog={CATALOG} />);
+      expect(flat(checked.querySelector(".rp-lead .rp-text"))).toBe(CATALOG["v4.report.checkedMixed"]);
+      expect(flat(checked.querySelector(argued))).toBe("The AI that checked it disagreed or could not tell, so it is still open.");
+    }
+    // Only a dig's point shows it, on the report's own paths.
+    const paths = [{ path_id: null, position_ref: null, line: "A path.", summary: null, trust: null, fate: "HELD", level: 0,
+      points: [{ text: "A point.", side: "FOR", trust: "SURE_FOR_CASE" }] }];
+    const shown = version({ version: { ...finished, paths } as never, oneCompany: true });
+    expect(flat(shown.querySelector(".rp-covFoot [data-report-one-company]"))).toBe(JOINED_DONE);
+    // Never on a debate of several companies.
+    expect(version({ otherChecked: "SOME" }).outerHTML).toBe(version().outerHTML);
+    expect(drawn(<CheckedSection free={false} otherChecked="SOME" catalog={CATALOG} />).innerHTML).toBe(drawn(<CheckedSection free={false} catalog={CATALOG} />).innerHTML);
   });
 
   describe("the owner's report page, from the debate's run read", () => {
@@ -327,6 +463,7 @@ describe("the report", () => {
       vi.useFakeTimers();
       resetHarness();
       one.company = false;
+      one.checked = undefined;
       window.history.replaceState(null, "", "/");
     });
     afterEach(async () => {
@@ -341,11 +478,29 @@ describe("the report", () => {
       const runId = crypto.randomUUID();
       one.reports = investigation(runId);
       one.company = true;
+      // Every point checked by an AI of the company that wrote it.
+      const seeded = seededAnswer(runId);
+      harness.answer = { ...seeded, nodes: seeded.nodes.map((node) => (node.review === null ? node : { ...node, review: { ...node.review, reviewer_lineage: node.maker_lineage } })) } as typeof seeded;
       const fact = await mountReport(runId);
       expect(flat(fact.querySelector(".rp-covFoot [data-report-one-company]"))).toBe(S6);
       expect(flat(fact.querySelector("#rp-checked [data-report-one-company]"))).toBe(S9);
       await act(async () => root?.unmount());
       host?.remove();
+      // The same debate, its points checked by another company's AIs: the report says so.
+      harness.answer = seeded;
+      expect(flat((await mountReport(runId)).querySelector("#rp-checked [data-report-one-company]"))).toBe(CATALOG["v4.report.checkedMixed"]);
+      await act(async () => root?.unmount());
+      host?.remove();
+      // The read says it, as when only its answer was checked by another company: the cover and the words agree.
+      harness.answer = { ...seeded, nodes: seeded.nodes.map((node) => (node.review === null ? node : { ...node, review: { ...node.review, reviewer_lineage: node.maker_lineage } })) } as typeof seeded;
+      one.checked = "ANSWER";
+      const joined = await mountReport(runId);
+      expect(flat(joined.querySelector(".rp-covFoot [data-report-one-company]"))).toBe(JOINED_DONE);
+      expect(flat(joined.querySelector("#rp-checked [data-report-one-company]"))).toBe(CATALOG["v4.report.checkedMixed"]);
+      await act(async () => root?.unmount());
+      host?.remove();
+      one.checked = undefined;
+      harness.answer = seeded;
       one.company = false;
       const plain = await mountReport(runId);
       expect(plain.querySelector("[data-report-one-company]")).toBeNull();
@@ -354,7 +509,76 @@ describe("the report", () => {
   });
 });
 
-describe("a capped point (Still argued, with no reason) shows no empty line", () => {
+describe("a one-company answer no AI could check", () => {
+  const CHECKED = "An AI from the same company checked it, not one from another company.";
+  const TOOK_PART = "Only AIs from one company took part in this debate.";
+  const NOBODY = "No AI could check this answer.";
+  const recipe = END_GAME_SCENES.find((scene) => scene.key === "RECIPE")!;
+  const answerOf = (runId: string, unchecked: boolean) => {
+    const answer = AnswerSchema.parse({ ...endGameAnswerOf(createSeed(storyFixtures), recipe), run_ref: runId });
+    return unchecked ? AnswerSchema.parse({ ...answer, end_game: { ...answer.end_game!, unchecked: true } }) : answer;
+  };
+  const reportOf = (unchecked: boolean) => ({
+    report_version: 1, closed_at: "2026-11-04T10:00:00.000Z", state: "READY", written_at: "2026-11-04T10:08:00.000Z",
+    answer: { segments: ["A made-up report answer."] }, story: null, sources: [], shortened: false,
+    end_game: { ...recipe.endGame, ...(unchecked ? { unchecked: true as const } : {}) }
+  } as InvestigationReportVersion);
+  /** Every string the PDF prints, in order: its own components are called, down to their texts. */
+  const pdfTexts = (node: unknown): string[] => {
+    if (typeof node === "string" || typeof node === "number") return [String(node)];
+    if (Array.isArray(node)) return node.flatMap(pdfTexts);
+    if (node === null || typeof node !== "object" || !("props" in node)) return [];
+    const { type, props } = node as { type: unknown; props: Record<string, unknown> };
+    return pdfTexts(typeof type === "function" ? (type as (props: unknown) => unknown)(props) : props.children);
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetHarness();
+    one.company = true;
+  });
+  afterEach(async () => {
+    await unmountMap();
+    one.company = false;
+    vi.useRealTimers();
+  });
+
+  it("each head says who took part and not that an AI of the company checked it: the debate's page, the public page, the report's cover, the PDF; a checked one's heads all do", async () => {
+    const debatePage = async (unchecked: boolean): Promise<string> => {
+      const runId = crypto.randomUUID();
+      harness.answer = answerOf(runId, unchecked);
+      await mountMap(1600, runId);
+      const words = flat(page());
+      expect(page().querySelector("[data-debate-head]")).not.toBeNull();
+      await unmountMap();
+      return words;
+    };
+    const publicPage = (unchecked: boolean): string => {
+      const drawnPage = drawn(<PublicDebatePageClient debate={publicReadsDebate({ one_company: true, ...(unchecked ? { answer_unchecked: true } : {}) })} locale="en"
+        storyLocale="en" storyCatalog={PUBLIC} publicCatalog={PUBLIC} homeCatalog={HOME} v4Catalog={CATALOG} />);
+      expect(drawnPage.querySelector("[data-debate-head]")).not.toBeNull();
+      return flat(drawnPage);
+    };
+    const cover = (unchecked: boolean): string => flat(drawn(
+      <ReportVersion version={reportOf(unchecked) as never} isCurrent webNote={null} question="Should the harbour light the pier?" mapHref="/debates/r-1"
+        locale="en" language="en" catalog={CATALOG} actions={null} after={null} oneCompany />
+    ).querySelector(".rp-cov"));
+    const catalogs = await loadReportCatalogs({ questionTag: "en", interfaceLocale: "en", load: loadNamespace });
+    const pdf = (unchecked: boolean): string => pdfTexts(InvestigationReportDocument({
+      model: buildInvestigationReportPdfModel({ question: "Should the harbour light the pier?", version: reportOf(unchecked) as never, catalogs, oneCompany: true })
+    })).join(" ");
+
+    for (const [place, words] of [["the debate's page", debatePage], ["the public page", publicPage], ["the report's cover", cover], ["the PDF", pdf]] as const) {
+      const unchecked = await words(true);
+      expect(unchecked, place).toContain(NOBODY);
+      expect(unchecked, place).toContain(TOOK_PART);
+      expect(unchecked, place).not.toContain(CHECKED);
+      expect(await words(false), place).toContain(CHECKED);
+    }
+  });
+});
+
+describe("a \"Still argued\" point with no reason shows no empty line", () => {
   it("the public panel draws the point's word and its words, and no basis line at all", () => {
     const debate = publicReadsDebate({ one_company: true });
     const { map, views, subs, subById } = publicMapOf(debate);

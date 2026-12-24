@@ -1763,13 +1763,12 @@ class ModelCoolingTests(GateTest):
     def test_connect_failures_still_halt_at_five_and_unbilled_refusals_between_them_do_not_reset_it(self):
         gate = self.gate(enabled_models=ALL).ready()
         for number in range(1, 5):
+            self.refuse(gate, 'u-%d' % number, DEEPSEEK if number % 2 else MIMO)
             with self.refused('PROVIDER_NOT_REACHED'):
                 gate.call('nr-%d' % number, dispatch=unreached)
-            self.refuse(gate, 'u-%d' % number, DEEPSEEK if number % 2 else MIMO)
             later(gate, 601)
         self.assertEqual((gate.status()['state'], gate.status()['unsent_streak']), ('active', 4))
-        with self.refused('PROVIDER_NOT_REACHED'):
-            gate.call('nr-5', dispatch=unreached)
+        self.assertEqual(gate.own_call(unreached), 'not_reached')  # The fifth is the gate's own call.
         self.assertEqual((gate.status()['state'], gate.status()['reason']), ('halted', 'provider_unreachable'))
         # A settled reply resets the streak (unchanged); here after re-opening.
         gate.activate()
@@ -1925,8 +1924,7 @@ class UnsentBurstTests(GateTest):
             with self.refused('PROVIDER_NOT_REACHED'):
                 gate.call('nr-%d' % number, dispatch=unreached)
             self.assertEqual((gate.status()['state'], gate.status()['unsent_streak']), ('active', number))
-        with self.refused('PROVIDER_NOT_REACHED'):
-            gate.call('nr-5', dispatch=unreached)
+        self.assertEqual(gate.own_call(unreached), 'not_reached')  # The fifth is the gate's own call.
         self.assertEqual((gate.status()['state'], gate.status()['reason'], gate.status()['unsent_streak']),
                          ('halted', 'provider_unreachable', 5))
 
@@ -1965,14 +1963,15 @@ class UnsentBurstTests(GateTest):
             later(gate, 1)
             self.burst(gate, 2, unreached, 'PROVIDER_NOT_REACHED', prefix='mixed')
             self.assertEqual(gate.status()['unsent_streak'], 2)
-            for number in range(3, 6):  # Serial not-busy errors: one each, halting at five.
+            for number in range(3, 5):  # Serial not-busy errors: one each, and the gate's own call halts at five.
                 later(gate, 1)
                 with self.refused('PROVIDER_ERROR_UNBILLED'):
                     gate.call('serial-%d' % number, dispatch=failing)
+            self.assertEqual(gate.own_call(failing), 'refused')
             status = gate.status()
             self.assertEqual((status['state'], status['reason'], status['unsent_streak']),
                              ('halted', 'provider_unreachable', 5))
-            self.assertEqual(status['today_unbilled_releases'], 13)
+            self.assertEqual(status['today_unbilled_releases'], 12)  # The gate's own call is in no count of calls.
 
 
 class HaltedRefusalTests(GateTest):
@@ -2010,7 +2009,8 @@ class HaltedRefusalTests(GateTest):
         bridge.stop_authority(gate.private, now=gate.clock)
         before, sent = gate.snapshot(), []
         line, reply = self.complete(gate, 'op-1', lambda *args: sent.append(args))
-        self.assertEqual((line, reply, sent), (b'HTTP/1.0 409 Conflict', {'error': 'AUTHORITY_HALTED'}, []))
+        self.assertEqual((line, reply, sent),
+                         (b'HTTP/1.0 409 Conflict', {'error': 'AUTHORITY_HALTED', 'turned_away': 'gate_shut'}, []))
         self.assertEqual(gate.snapshot(), before)  # Nothing reserved, no ipc halt added.
         self.assertEqual([halt['reason'] for halt in gate.status()['halts']], ['operator_stop'])
 
@@ -2020,7 +2020,8 @@ class HaltedRefusalTests(GateTest):
             self.complete(gate, 'u-%d' % number, lambda _raw, _key: (429, dict(UnbilledRefusalTests.RATE_LIMITED)))
         later(gate, 15)
         line, reply = self.complete(gate, 'op-3', no_network)
-        self.assertEqual((line, reply), (b'HTTP/1.0 409 Conflict', {'error': 'MODEL_COOLING', 'retry_after': 45}))
+        self.assertEqual((line, reply), (b'HTTP/1.0 409 Conflict', {'error': 'MODEL_COOLING', 'retry_after': 45,
+                                                                    'turned_away': 'model_resting'}))
         self.assertEqual((gate.status()['state'], gate.status()['halts']), ('active', []))
 
     def test_a_halt_after_a_reservation_stays_opaque(self):
@@ -2029,7 +2030,7 @@ class HaltedRefusalTests(GateTest):
         self.assertEqual((line, reply), (b'HTTP/1.0 409 Conflict', {'error': 'PREVIEW_TEST_AUTHORITY_STOPPED'}))
         self.assertEqual(gate.status()['reason'], 'charge_overrun')
         line, reply = self.complete(gate, 'op-2', no_network)  # Now the state check says it.
-        self.assertEqual(reply, {'error': 'AUTHORITY_HALTED'})
+        self.assertEqual(reply, {'error': 'AUTHORITY_HALTED', 'turned_away': 'gate_shut'})
 
     def test_a_changed_go_or_a_stopping_server_stays_opaque(self):
         gate = self.gate().ready()
@@ -3703,7 +3704,7 @@ STATE_KEYS = ['provider', 'state', 'reason', 'halted_at', 'activated_at', 'open_
               'enabled_models', 'counts', 'halts', 'halts_total', 'halt_entry', 'reopen', 'reopens', 'server_command']
 # What a re-open may change in the control file; everything else stays byte for byte.
 REOPEN_WRITES = {'state', 'reason', 'last_halt_reason', 'unsent_streak', 'undelivered_streak', 'vendor_cost_unreported_streak',
-                 'refused_or_lost', 'web_reopens', 'reopens'}
+                 'refused_or_lost', 'web_reopens', 'reopens', 'trial', 'unreached', 'check'}
 
 
 def page_exchange(gate, path, data, uid=API, state=None, reopen=None):
@@ -4143,9 +4144,10 @@ class ReopenSuccessTests(ReopenTest):
 
     def test_after_provider_unreachable(self):
         gate = self.reopen_gate()
-        for number in range(1, 6):
+        for number in range(1, 5):
             with self.refused('PROVIDER_NOT_REACHED'):
                 gate.call('nr-%d' % number, dispatch=unreached)
+        self.assertEqual(gate.own_call(unreached), 'not_reached')
         self.assertEqual(gate.status()['unsent_streak'], 5)
         self.assert_reopened(gate, 'provider_unreachable')
 
@@ -4605,7 +4607,7 @@ class PageIpcTests(ReopenTest):
         source = SOURCE.read_text()
         for text in ("if self.path == '/state':\n                self.answer_unreserved(state, refusal_body)",
                      "if self.path == '/reopen':\n                self.answer_unreserved(reopen, reopen_refusal_body)",
-                     'state = StateAnswers(private, go_path, slots)\n', 'state=state,\n',
+                     'state = StateAnswers(private, go_path, slots, turned_away=turned_away)\n', 'state=state,\n',
                      'reopen=ReopenAnswers(private, go_path, slots, state),\n'):
             self.assertIn(text, source)
 

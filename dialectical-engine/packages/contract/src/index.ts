@@ -67,8 +67,9 @@ import { PrivateCopyStartRefusedSchema, OwnPrivateCopySchema, PrivateCopyDeleteR
   ResearchedAddRequestSchema, ResearchedAddedSchema, ResearchedRefusedSchema, RoomReserveSchema, WebOtherPageSchema, WebPathSchema, WebSourceSchema,
   WEB_CONTRACT_LIMITS, AnswerDigSchema, AnswerPathRewritesSchema, DigTooDeepSchema, DigPicksOnePathSchema, DigFreePicksMaxSchema, MonthPauseSchema, PathRewriteSchema,
   PathRewritesSchema, PointOfViewVerdictSchema, RoomNewStartsSchema, RunContinueRefusedSchema, RunContinueRequestSchema,
-  RunContinuedSchema, RunNotContinuedSchema, UsageBorrowSchema, UsageBorrowsSchema,
-  OwnPublicVotesSchema, OwnPublicDebateSchema, PublicVoteAnswerSchema, PublicVoteRequestSchema, PublicTrustCountsSchema, OwnerPublicChangesSchema } from "./web.js";
+  RunCancelRequestSchema, RunCancelledSchema, RunContinuedSchema, RunNotCancelledSchema, RunNotContinuedSchema, UsageBorrowSchema, UsageBorrowsSchema,
+  OtherCompanyCheckedSchema, OwnPublicVotesSchema, OwnPublicDebateSchema, PublicVoteAnswerSchema, PublicVoteRequestSchema, PublicTrustCountsSchema, OwnerPublicChangesSchema,
+  PublicCardsFields } from "./web.js";
 export * from "./web.js";
 // What a dig gave back: its result word (decided by code), what it settled and what it left open, and what would change the answer now.
 import { DugCardsSchema, OpenNowSchema } from "./dig-result.js";
@@ -1208,6 +1209,8 @@ export const RunProjectionSchema = z.object({
   // the run's receipt at each read, never stored with the read. Absent: AIs from several companies, as on every debate so far, so
   // an older reader still parses.
   one_company: z.literal(true).optional(),
+  // Only beside `one_company`: an AI of another company has checked something in it (./web.ts). Absent: none has.
+  other_company_checked: OtherCompanyCheckedSchema.optional(),
   // V4 start step, Task 57c (the owner's 5 Nov answer Q20 A and its follow-up), last: whether a FAILED debate used any of the person's
   // quota. NONE: nothing was taken (its path-list charge was given back, 0165, and nothing else ran); SOME: some was. Absent on every
   // other run, and where the server cannot say, so an older reader still parses.
@@ -1897,7 +1900,10 @@ export const PublicDebateSummarySchema = z.object({
   // The debate itself ran on the AIs of one company (the page's own `PublicDebate.one_company`, from the same receipt), whoever wrote the
   // answer shown now: the row then says no "sure" made from the count of its points. Last and optional: absent otherwise, and from an
   // earlier API.
-  one_company: z.literal(true).optional()
+  one_company: z.literal(true).optional(),
+  // No AI could check the answer the page shows now (the page's own `PublicDebate.answer_unchecked`): the row's label is capped and nothing
+  // on it says how sure the answer is. Last and optional: absent otherwise, and from an earlier API.
+  answer_unchecked: z.literal(true).optional()
 }).strict();
 export type PublicDebateSummary = z.infer<typeof PublicDebateSummarySchema>;
 
@@ -2321,6 +2327,10 @@ export const PublicDebateSchema = z.object({
   // each read from the debate's first run's receipt, never sealed in the snapshot, so every snapshot keeps its bytes. Absent: AIs
   // from several companies, as on every debate published so far.
   one_company: z.literal(true).optional(),
+  // Only beside `one_company`, and read as it is: an AI of another company has checked something in the debate (./web.ts).
+  other_company_checked: OtherCompanyCheckedSchema.optional(),
+  // Only on GET /v1/public/debates/{id}, for a page that says it reads them (./web.ts, "Cards under the main question").
+  ...PublicCardsFields,
   // The newest report was asked for before a change that reached the page since: the report no longer covers the whole debate. Worked
   // out by the API at each read from the times of the page's copies, never sealed in the snapshot. Absent: no report, or none older.
   report_older: z.literal(true).optional(),
@@ -2339,7 +2349,10 @@ export const PublicDebateSchema = z.object({
   end_game: z.union([EndGameSchema, CorrectedEndGameSchema]).optional(),
   // Right after it: the page has no end game to say it, and still says that the answer is no professional advice. Worked out at each read,
   // never stored in a copy, and never beside `end_game`, whose own `harm` says it.
-  advice_line: z.literal(true).optional()
+  advice_line: z.literal(true).optional(),
+  // No AI could check the answer the page shows now (the `unchecked` mark of that version's end game), whether or not the page may still
+  // serve that end game: the page says so, and never how sure the answer is. Worked out at each read, never stored in a copy.
+  answer_unchecked: z.literal(true).optional()
 }).strict();
 export type PublicDebate = z.infer<typeof PublicDebateSchema>;
 
@@ -2785,6 +2798,8 @@ export const contractInventory = Object.freeze({
     "GET /v1/runs/{id}/calls",
     // R22 W3-8 (the money rule): Continue on a debate paused at the month wall, once the month has reset.
     "POST /v1/runs/{id}/continue",
+    // Migration 0293: the person takes back a debate or a dig that waits.
+    "POST /v1/runs/{id}/cancel",
     // Migration 0257: the person's "Email me when it has finished" on a debate or dig that no longer offers Continue.
     "POST /v1/runs/{id}/finished-mail",
     // R22 W5-1: the final report over an investigation: its versions, "Write my report" and "Keep digging".
@@ -2857,6 +2872,7 @@ export const contractInventory = Object.freeze({
     // W3-8: the two dig refusals with their own codes (./web.ts).
     DigPicksOnePathSchema, DigFreePicksMaxSchema,
     MonthPauseSchema, UsageBorrowSchema, RunContinueRequestSchema, RunContinuedSchema, RunContinueRefusedSchema,
+    RunCancelRequestSchema, RunCancelledSchema, RunNotCancelledSchema,
     FinishedMailRequestSchema, FinishedMailResponseSchema,
     // W5-1: the final report over an investigation (./investigation-report.ts).
     InvestigationReportsSchema, InvestigationReportAcceptedSchema, InvestigationReopenRequestSchema, InvestigationReopenedSchema,

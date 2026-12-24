@@ -4,12 +4,16 @@
 // halt before any proof is read, needs the key proof bound to the gate, the halt's time and reason and the operation, uses
 // the proof and writes the audit row BEFORE the gate is asked, and then answers the gate's new state, its REOPEN_* code, or
 // that it did not answer, without ever asking again. Made-up data; no amount of money anywhere.
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parsePreviewGateState, PREVIEW_GATE_REOPEN_REFUSALS, PreviewGateReopenRefusal, PREVIEW_GATE_UNREACHABLE, type PreviewGateState,
   type PreviewGateStatePort } from "@debateai/providers";
 import { GateReopenRefusalSchema, GATE_NAMES } from "@debateai/contract";
 import { TypedDomainError } from "@debateai/kernel";
-import { canonicalGateReopenBinding, gateReopenAuditReference, gateReopenBinding, GatesHttpError, registerGateRoutes, type GateReopenIntent,
+import { canonicalGateReopenBinding, gateReopenAuditReference, gateReopenBinding, gateStatePortsOf, GatesHttpError, registerGateRoutes, type GateReopenIntent,
   type GatesStaffService } from "../../apps/api/src/staff/gates.js";
 import { canonicalRecoveryPermitBinding } from "../../apps/api/src/staff/recovery-permits.js";
 import { stubGateState } from "../support/preview-gate-stubs.js";
@@ -95,6 +99,44 @@ describe("every gate's state, for the Owner", () => {
     // The Owner first, then the gates; nothing is written for a read.
     expect(events[0]).toEqual(["authority", "TEAM_GRANT"]);
     expect(events.filter((event) => event[0] === "record" || event[0] === "alert")).toEqual([]);
+  });
+
+  it("says when a halted gate next tries its vendor by itself, and nothing of it for a gate that waits for a person or does not say", async () => {
+    const trials = (changes: object) => ({ holdingBack: false, waiting: true, nextAt: "2026-12-06T09:16:03+00:00", asked: 0, lastAt: null, lastResult: null, today: 0, reopened: [], ...changes });
+    const nextTry = async (changes: object | null) => {
+      const answer = { ...state(haltedRaw("anthropic")), ...(changes === null ? {} : { trials: trials(changes) }) };
+      const page = await world({ ports: { anthropic: gate("anthropic", [], { state: answer }) } }).call("GET /v1/admin/gates") as { gates: { next_try_at?: string }[] };
+      return "next_try_at" in page.gates[0]! ? page.gates[0].next_try_at : "absent";
+    };
+    expect(await nextTry({})).toBe("2026-12-06T09:16:03+00:00");
+    expect(await nextTry({ waiting: false })).toBe("absent");
+    expect(await nextTry({ waiting: false, nextAt: null })).toBe("absent");
+    expect(await nextTry(null)).toBe("absent");
+  });
+
+  it("asks a gate for its details, where its next try is, only when told to: the other readers of the count ask as before", async () => {
+    const asked: unknown[] = [];
+    const folder = mkdtempSync(join(tmpdir(), "gates-")), socket = join(folder, "g.sock");
+    const server = createServer((request, response) => {
+      let body = "";
+      request.on("data", (chunk: Buffer) => { body += chunk.toString(); }).on("end", () => {
+        asked.push(JSON.parse(body));
+        response.writeHead(500).end("{}");
+      });
+    });
+    await new Promise<void>((listening) => server.listen(socket, listening));
+    try {
+      const settings = { budget_socket: socket, scope_id: "made-up-scope" } as never;
+      for (const ports of [gateStatePortsOf(settings, { details: true }), gateStatePortsOf(settings)]) {
+        await expect(ports.deepinfra!.state()).rejects.toMatchObject({ code: PREVIEW_GATE_UNREACHABLE });
+      }
+      expect(asked).toEqual([{ scope_id: "made-up-scope", details: true }, { scope_id: "made-up-scope" }]);
+      // The tab's own ports ask for them.
+      expect(readFileSync(new URL("../../apps/api/src/main.ts", import.meta.url), "utf8")).toContain("gates: { ports: gateStatePortsOf(previewGate, { details: true })");
+    } finally {
+      await new Promise((closed) => server.close(closed));
+      rmSync(folder, { recursive: true });
+    }
   });
 
   it("one gate that does not answer, answers late, or answers as another gate never fails the page: it is a row that says so", async () => {

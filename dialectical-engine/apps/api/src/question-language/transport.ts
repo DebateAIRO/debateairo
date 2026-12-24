@@ -65,9 +65,9 @@ export function letGoOnAbort<T>(call: Promise<T>, signal: AbortSignal): Promise<
  * One Anthropic Messages POST for the fast language check (ruling CR-6: the only two ways in).
  *  · Preview: `fetch` is the guarded fetch (`createPreviewGuardedFetch`) and `url` its Anthropic Messages URL. The
  *    Anthropic gate adds the key, reserves and settles the call in its daily pot (a site cost; the gate has no run
- *    concept). `credential` is undefined, and the guarded fetch refuses any key header. NEVER pass `onUsage` on the
- *    preview: the gate settles preview money, and a guarded-fetch refusal (nothing reserved, nothing sent) would
- *    otherwise be recorded as phantom spend.
+ *    concept). `credential` is undefined, and the guarded fetch refuses any key header. An `onUsage` on the preview
+ *    must leave out a projected usage: the gate settles preview money, and a guarded-fetch refusal (nothing reserved,
+ *    nothing sent) would otherwise be recorded as phantom spend.
  *  · Hosted: `credential` is the key of the support chat's Anthropic target that already exists, and `onUsage`
  *    records the site cost (Task 19). No new credential is read here or anywhere. A key of the wrong shape, or a key
  *    aimed anywhere but the Anthropic Messages URL, is refused here, at construction (boot), loudly.
@@ -103,17 +103,17 @@ export function anthropicFastCheckTransport(deps: Readonly<{
     assertAnthropicCredentialShape(deps.credential);
     if (deps.url !== `${ANTHROPIC_MESSAGES_BASE_URL}${ANTHROPIC_MESSAGES_PATH}`) throw failure("QUESTION_LANGUAGE_FAST_CHECK_URL_INVALID");
   }
-  /** true when recorded (or nothing to record to); false when the recorder failed. Never throws. */
-  const record = async (usage: FastCheckUsage): Promise<boolean> => {
-    if (deps.onUsage === undefined) return true;
-    try {
-      await deps.onUsage(usage);
-      return true;
-    } catch {
-      return false;
-    }
-  };
-  return async ({ packet, signal }) => {
+  return async ({ packet, signal, onUsage = deps.onUsage }) => {
+    /** true when recorded (or nothing to record to); false when the recorder failed. Never throws. */
+    const record = async (usage: FastCheckUsage): Promise<boolean> => {
+      if (onUsage === undefined) return true;
+      try {
+        await onUsage(usage);
+        return true;
+      } catch {
+        return false;
+      }
+    };
     const body = anthropicMessagesRequestBody({ model: deps.settings.model, maxTokens: deps.settings.maxOutputTokens,
       thinkingLevel: deps.settings.effort, messages: packet.messages });
     // The real framed request (the ~5 KB system frame included) is what is measured, never an estimate of it.

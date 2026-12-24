@@ -169,7 +169,7 @@ function apiOver(setup: Setup = {}) {
         readDigParent: async (ref: string, digRef: string | null) => (ref !== PUBLIC_REF || digRef !== null ? null
           : { root_run_id: PUBLIC_ROOT, parent_run_id: PUBLIC_ROOT, level: setup.level ?? 1, writing: false }),
         readTreeOfRun: async () => null,
-        readCardState: async () => "FREE" as const,
+        readCards: async () => ({ taken: new Map(), arriving: new Set(), joined: new Map() }),
         join: async () => ({ outcome: "NOT_PUBLIC" as const, digLevel: null })
       } as never,
       contributions: { recordFreeNotice: async () => "RECORDED", recordPicks: async () => "RECORDED" } as never,

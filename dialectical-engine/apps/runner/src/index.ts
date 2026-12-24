@@ -235,7 +235,7 @@ import { writerPointsOf, writerTrustOf } from "./writer-trust.js";
 import { PATHS_MAIN_ANSWER_SUBJECT, pathsGoalStated, runPathsMainAnswer, type PathsDossierPath } from "./paths-main-answer.js";
 // The end game: in a debate that asks for a thing, the main answer is that thing.
 import {
-  END_GAME_LAST_TRY, END_GAME_STORED_MEANWHILE, END_GAME_UNEXPECTED_ERROR, END_GAME_WRITE_FAILED, endGameAnsweredBy, endGameAttackersFor,
+  END_GAME_LAST_TRY, END_GAME_STORED_MEANWHILE, END_GAME_UNEXPECTED_ERROR, END_GAME_WRITE_FAILED, endGameAnsweredBy, endGameAttackersFor, endGameLastAttackerFor,
   endGameKeysOfTurn, endGameLastTryOf, endGameStoredMeanwhile, endGameTurnOf, ordinaryAnswerOnRecord, pageLinkReaderOf, runEndGame, type AnsweredBy
 } from "./end-game.js";
 import { purposeLinesHarm, resultBriefOf, type EndGame } from "@debateai/contract";
@@ -376,7 +376,8 @@ import {
 import { holdRunPassages, passageRecordedRequest, releaseRunPassages } from "./passage-record.js";
 import { isMonthPausedStop, RUN_MONTH_PAUSED } from "./month-pause.js";
 import { neverAsked, OTHER_COMPANY_NOT_ASKED, type OtherCompanyCheckers } from "./other-company-checkers.js";
-import { CHECK_NOT_SENT_LEDGER_REF, DEBATE_DELETED, checkNotDelivered, debateStillThere, type OwnCompanyChecks } from "./own-company-checks.js";
+import { CHECK_NOT_SENT_LEDGER_REF, DEBATE_DELETED, checkNotDelivered, checkNotSent, debateStillThere, type OwnCompanyChecks } from "./own-company-checks.js";
+import type { ReturningCompanies, ReturningCompanyWatch } from "./returning-companies.js";
 import {
   alarmOwnErrorSkip, createOwnErrorSkipBook, isOwnErrorStepStop, ownErrorSkipsOneAi, saveFailureSkipsOneTurn, seatPlaceOf, type OwnErrorSkipStep,
   type OwnErrorStepCover, type OwnErrorTurnRecord, type OwnErrorTurnSkip
@@ -3190,6 +3191,12 @@ export interface WalkingSkeletonSettings {
    */
   readonly oneCompanyOtherCheckers?: OtherCompanyCheckers;
   /**
+   * Notices, while a debate admitted on one company's AIs runs, that an AI of another company can be reached again
+   * (returning-companies.ts): told here of each pickup and of its end. `oneCompanyOtherCheckers` names the AIs it found, so the two are
+   * given together. ONE object for the whole process. Absent: nobody is looked for.
+   */
+  readonly returningCompanies?: Pick<ReturningCompanies, "pickup">;
+  /**
    * How a one-company debate asks its OWN company's AIs to check, so that an AI of it that cannot be reached never closes the gate the
    * debate stands on (own-company-checks.ts). ONE object for the whole process. Read for a one-company debate only. Absent (no spending
    * gates): every check is made as any other call.
@@ -4897,6 +4904,24 @@ export interface MakerPositionDisclosureRoot {
   readonly maker: string;
 }
 
+/** The reason a debate whose AIs all come from one company carries on its two answer marks. */
+const ONE_COMPANY_REASON = "MONO_MAKER_RUN";
+
+/**
+ * An answer's marks and records without what says that no other company's AI took part: a record whose reason says only that goes with
+ * its mark, and one that says more keeps the rest. The two stay in step, as the answer's save asks.
+ */
+export function withoutOneCompanyRecords<M extends string>(input: Readonly<{ conditionMarks: readonly M[]; records: readonly ConditionMarkRecord[] }>): typeof input {
+  const records = input.records.flatMap((record) => {
+    const parts = record.reason.split("|");
+    if (!parts.includes(ONE_COMPANY_REASON)) return [record];
+    const rest = parts.filter((part) => part !== ONE_COMPANY_REASON);
+    return rest.length === 0 ? [] : [Object.freeze({ ...record, reason: rest.join("|") })];
+  });
+  const gone = new Set<string>(input.records.map((record) => record.mark).filter((mark) => !records.some((record) => record.mark === mark)));
+  return Object.freeze({ conditionMarks: Object.freeze(input.conditionMarks.filter((mark) => !gone.has(mark))), records: Object.freeze(records) });
+}
+
 /**
  * RE-REVIEW 2(a) — WHAT AN ANSWER MAY SAY ABOUT THE MAKER POSITIONS BEHIND IT.
  *
@@ -6158,6 +6183,8 @@ export class WalkingSkeletonRunner {
      * `onFailed`); set only while the arguing runs together (`argueTogether`), never on today's serial engine.
      */
     let laneCallFailed: ((error: unknown) => void) | null = null;
+    /** A one-company debate's watch for the companies missing at its Start, from this pickup to its end (`returningCompanies`). */
+    let returning = null as ReturningCompanyWatch | null;
     /** A maker's gateway through this debate's lane; the gateway itself without a scheduler. */
     const throughCallLane = (providerRef: string, provider: ProviderGateway): ProviderGateway =>
       callScheduler === undefined || callLane === undefined ? provider : laneGateway({
@@ -6800,9 +6827,29 @@ export class WalkingSkeletonRunner {
     };
     const debateGone = (error: unknown): boolean => error instanceof TypedDomainError && error.code === DEBATE_DELETED;
     const ownPanelRefs = new Set(ownChecks === null ? [] : run.discoveredPanel.map((member) => member.provider_ref));
+    /**
+     * The points whose check was still waiting for its place with one of the company's own AIs when another company's could be asked: it is
+     * not sent, and the point is offered again, to the first on the list of that moment (`callReview`). Once for each point, so one is
+     * never passed to and fro; a check that has left stays with the AI it was sent to.
+     */
+    const offeredToReturned = new Set<string>();
+    const reviewsSent = new Set<string>();
     const guardedMaker = <T extends ConfiguredSeatMaker>(maker: T): T => {
       if (ownChecks === null || !ownPanelRefs.has(maker.providerRef)) return maker;
-      const provider = ownChecks.guarded(maker.providerRef, leavesWhileTheDebateRuns(maker.provider, () => keepAlive.assertMayCall()));
+      const guarded = ownChecks.guarded(maker.providerRef, leavesWhileTheDebateRuns(maker.provider, () => keepAlive.assertMayCall()));
+      const provider: ProviderGateway = Object.freeze({
+        call: async (request: ProviderCallRequest): Promise<ProviderCallResult> => {
+          const site = seatBaseCallSiteKey(request.callSiteKey);
+          if (reviewedWriters.has(site) && !reviewsSent.has(site)) {
+            if (!offeredToReturned.has(site) && otherCompaniesNow().length > 0) {
+              offeredToReturned.add(site);
+              throw checkNotSent(maker.providerRef, "an AI of another company can be asked");
+            }
+            reviewsSent.add(site);
+          }
+          return guarded.call(request);
+        }
+      });
       return Object.freeze({ ...maker, provider, judge: new Judge(provider) });
     };
     const configuredByProviderRef = new Map(this.#configuredMakers.map((maker) => [maker.providerRef, replayedMaker(guardedMaker(maker))] as const));
@@ -6874,6 +6921,9 @@ export class WalkingSkeletonRunner {
     const sitOut: RunSitOutBook | null = settings.runResilience === undefined
       ? null
       : createRunSitOutBook(settings.runResilience);
+    // Its first look runs beside the pickup: nothing here waits for it, and a check that starts reads what is known by then.
+    if (oneCompany) returning = settings.returningCompanies?.pickup({ runId: run.runId, envelopeBasis: run.envelopeBasis,
+      panel: run.discoveredPanel, sitsOut: (ref) => sitOut?.sitsOut(ref) === true }) ?? null;
     /**
      * Parallel AI calls (spec 2026-10-12 §3.2): the same loop puts every maker's gateway through this debate's call
      * lane, OUTSIDE the sit-out book: a call that waited for a slot meets the sit-out check only when it may start. So
@@ -7404,7 +7454,7 @@ export class WalkingSkeletonRunner {
         const recordFirst = replayedMaker(Object.freeze({ ...configured!,
           provider: others?.guarded(run.runId, providerRef, leavesWhileTheDebateRuns(configured!.provider, () => keepAlive.assertMayCall())) ?? neverAsked(providerRef) }));
         const laned = sitOutMaker(Object.freeze({ ...recordFirst, provider: outsideCallAsFailed(recordFirst.provider) }));
-        const provider = others?.inTurn(providerRef, laned.provider) ?? laned.provider;
+        const provider = others?.inTurn(run.runId, providerRef, laned.provider) ?? laned.provider;
         return Object.freeze({ ...laned, provider,
           judge: new Judge(settings.bodyCostFallback === true ? bodyGatewayFor(laned, provider) : provider) });
       })();
@@ -10183,6 +10233,9 @@ export class WalkingSkeletonRunner {
           })
         });
         if (reviewAttempt.kind === "HALTED") {
+          // Not sent, for another company's AI can be asked by now: nobody is passed over for this point.
+          if (reviewAttempt.record.lastLedgerEntryRef === CHECK_NOT_SENT_LEDGER_REF && offeredToReturned.has(callSiteKey)
+            && !reviewsSent.has(callSiteKey)) return { kind: "GIVEN_BACK" };
           if (reviewAttempt.record.lastLedgerEntryRef === CHECK_NOT_SENT_LEDGER_REF && reviewersNotSent.get(authoredNode.nodeId) !== null) {
             reviewersNotSent.set(authoredNode.nodeId, new Set([...reviewersNotSent.get(authoredNode.nodeId) ?? [], reviewer.seat.main.providerRef]));
           }
@@ -11823,19 +11876,24 @@ export class WalkingSkeletonRunner {
     };
     /**
      * Who attacks a one-company debate's composed answer, read when it is written and first checked (`writerRef`: who really wrote it): off
-     * that same list, so another company's AIs first, then the company's other models, the writer's own last. Never more than the company has
-     * models: that is what the price shown before Start counts, so an AI of another company takes a place and adds none.
+     * that same list, so another company's AIs first, then the company's other models, the writer's own only when it is alone. Never more
+     * than the company has models: that is what the price shown before Start counts, so an AI of another company takes a place and adds none.
      */
-    const oneCompanyAttackersFor = (attack: Readonly<{ count: number; turn: number; answeredBy: AnsweredBy; gateway: ProviderGateway }>): EndGameCall["attackersFor"] =>
-      (writerRef, failedRefs) => {
+    const oneCompanyAttackersFor = (attack: Readonly<{ count: number; turn: number; answeredBy: AnsweredBy; gateway: ProviderGateway }>):
+      Required<Pick<EndGameCall, "attackersFor" | "lastAttacker">> => {
+      const seating = (writerRef: string) => {
         attackedWriterRef = writerRef;
         const listed = oneCompanyCheckers({ writerRef, company: pathsFinalMembers.map((member) => member.providerRef),
           answeredHere: attack.answeredBy((key) => key.startsWith(END_GAME_ATTACK_PREFIX)) });
         const models = new Set(run.discoveredPanel.map((member) => panelModelIds.get(member.provider_ref) ?? member.provider_ref)).size;
-        return endGameAttackersFor({ backups: Object.freeze({ candidates: Object.freeze(listed.map((member) =>
+        return { backups: Object.freeze({ candidates: Object.freeze(listed.map((member) =>
           Object.freeze({ provider: attack.gateway, providerRef: member.providerRef, maker: member.maker }))) }), count: Math.min(attack.count, models),
-        turn: attack.turn, answeredBy: attack.answeredBy, oneCompany: true, modelOf: (ref) => checkersHeld.get(ref)?.model ?? ref })(writerRef, failedRefs);
+        turn: attack.turn, answeredBy: attack.answeredBy, modelOf: (ref: string) => checkersHeld.get(ref)?.model ?? ref };
       };
+      return { attackersFor: (writerRef, failedRefs) => endGameAttackersFor({ ...seating(writerRef), oneCompany: true })(writerRef, failedRefs),
+        // None of them answered: the writer's own model, whoever else is on the list.
+        lastAttacker: (writerRef, lost) => endGameLastAttackerFor(seating(writerRef))(writerRef, lost) };
+    };
     /** The final seats with the first of those checkers; with nobody on the list, and on every other run, the seats above. */
     const pathsSeatsWith = ([checker]: ReturnType<typeof pathsCheckersNow>): PathOutcomesJob["seats"] | null =>
       checker === undefined || pathsFinalSeats === null ? pathsFinalSeats : Object.freeze({ writer: pathsFinalSeats.writer,
@@ -12275,7 +12333,7 @@ export class WalkingSkeletonRunner {
             mark: "SINGLE-LINEAGE",
             scope: "answer",
             subjectRef: monoServedRoot.nodeId,
-            reason: "MONO_MAKER_RUN",
+            reason: ONE_COMPANY_REASON,
             liftPath: "RUN_DIFFERENT_MAKER_CRITIQUE",
             servedRootRule: null,
             affectedNodeIds: Object.freeze([monoServedRoot.nodeId])
@@ -12289,7 +12347,7 @@ export class WalkingSkeletonRunner {
                 `CLAIM_PANEL_REVISED:${absentAtClaim.map(({ member, failureCode }) => `${member.provider_ref}=${failureCode}`).join(",")}`
               ]),
               // A path debate run on one company's AIs is argued to its depth: what it lacks is only another company's check.
-              oneCompany ? "MONO_MAKER_RUN" : `MONO_LINEAGE_DEPTH_NOT_EXPANDED:requested_depth=${expansionDepth}`
+              oneCompany ? ONE_COMPANY_REASON : `MONO_LINEAGE_DEPTH_NOT_EXPANDED:requested_depth=${expansionDepth}`
             ].join("|"),
             liftPath: "RUN_DIFFERENT_MAKER_CRITIQUE",
             servedRootRule: null,
@@ -12917,6 +12975,11 @@ export class WalkingSkeletonRunner {
      * and the last failure that escaped a role call and can end the loop on a
      * complete round. Read after the chain; never by the prompt.
      */
+    /** Whose check the served main answer of a path debate has; null: nobody's. */
+    let answerCheckerRef: string | null = null;
+    /** Whose reply a recorded check is; null: it is not on record. */
+    const checkerOfRecord = async (artifactRef: string | null): Promise<string | null> => artifactRef === null ? null
+      : (await this.pool.query<{ provider_ref: string }>("SELECT provider_ref FROM ledger.raw_artifact WHERE raw_artifact_id = $1", [artifactRef])).rows[0]?.provider_ref ?? null;
     const servedDrafts = new Map<string, Readonly<{
       segments: readonly ComposedSegment[];
       round: number;
@@ -13501,8 +13564,8 @@ export class WalkingSkeletonRunner {
               askedFor: endGameAskedFor, harm: purposeLinesHarm(pathsPurposeLines), gap: pathsGapRound, packs: webPacks,
               pageLinkOf: pageLinkReaderOf(this.pool, run.runId, endsCopy),
               rootStatements: new Map([...pathJobPaths].map(([pathId, path]) => [pathId, path.statement])),
-              attackersFor: oneCompany ? oneCompanyAttackersFor({ count: endGameAttackers, turn, answeredBy, gateway: calls.mainAnswerGateway })
-                : endGameAttackersFor({ backups: calls.mainAnswerBackupsOf([]), count: endGameAttackers, turn, answeredBy, oneCompany, modelOf: (ref) => ref }),
+              ...(oneCompany ? oneCompanyAttackersFor({ count: endGameAttackers, turn, answeredBy, gateway: calls.mainAnswerGateway })
+                : { attackersFor: endGameAttackersFor({ backups: calls.mainAnswerBackupsOf([]), count: endGameAttackers, turn, answeredBy, oneCompany, modelOf: (ref) => ref }) }),
               turn, answeredBy, waiveTurn: waiveMainAnswerCall, store: pathsStops.store, endsCopy });
             pathsStops.throwIfStopped();
           } catch (error) {
@@ -13545,7 +13608,9 @@ export class WalkingSkeletonRunner {
         if (endGame !== null) {
           pathsServed = Object.freeze({ segments: endGame.segments, artifactRef: endGame.served.artifactRef, attempt: endGame.served.attempt,
             checkRefs: endGame.served.checkRefs });
+          answerCheckerRef = oneCompany ? await checkerOfRecord(endGame.served.checkRefs.at(-1) ?? null) : null;
         } else if (main !== null && servedRoundOf !== undefined && main.segments.length > 0) {
+          answerCheckerRef = servedRoundOf.checker?.lineage.provider_ref ?? null;
           pathsServed = Object.freeze({ segments: main.segments, artifactRef: servedRoundOf.writer.artifactRef, attempt: servedRoundOf.round,
             checkRefs: Object.freeze(main.written.rounds.filter((round) => round.round <= servedRoundOf.round)
               .flatMap((round) => round.checker === null ? [] : [round.checker.artifactRef])) });
@@ -14284,6 +14349,12 @@ export class WalkingSkeletonRunner {
       // R22 (owner ruling 2026-10-30): every position a spare debater wrote after its seat's answer was refused.
       spareAnswers
     }, servedRoot.nodeId);
+    // An AI of another company checked the answer one company wrote: its record no longer says that none did.
+    if (oneCompany && answerCheckerRef !== null && !run.discoveredPanel.some((member) => member.provider_ref === answerCheckerRef)) {
+      const kept = withoutOneCompanyRecords({ conditionMarks: result.conditionMarks, records: conditionMarkRecords });
+      conditionMarkRecords = kept.records;
+      result = { ...result, conditionMarks: kept.conditionMarks };
+    }
     if (backupRecords.length > 0) {
       conditionMarkRecords = Object.freeze([...conditionMarkRecords, ...backupRecords]);
       if (!result.conditionMarks.includes(BACKUP_MODEL_USED_MARK)) {
@@ -14788,6 +14859,7 @@ export class WalkingSkeletonRunner {
       return { kind: "MONTH_PAUSED" };
     } finally {
       callLane?.close();
+      returning?.ended();
       keepAlive.stop();
       releaseRunPassages(claimedRunId);
     }

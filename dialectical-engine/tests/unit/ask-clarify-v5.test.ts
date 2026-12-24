@@ -53,7 +53,7 @@ const V4_RESTATEMENT = { parts: [
 ] };
 const QUESTIONS_ONLY = { source: "AI", questions: [WHERE], purpose: PURPOSE };
 
-function gateway(replies: readonly (string | Error)[], sealed?: readonly PromptContract[]) {
+function gateway(replies: readonly (string | Error | Promise<string>)[], sealed?: readonly PromptContract[]) {
   const packets: PromptPacket[] = [];
   const reports: string[] = [];
   const left = [...replies];
@@ -82,7 +82,7 @@ const BEFORE_END_GAME: DebateShapePolicy = { ...debateShapePolicyStartValues(), 
 const WRITES_END_GAME: DebateShapePolicy = withEndGamePolicy(BEFORE_END_GAME);
 function apiOver(aiReplies: readonly unknown[], sealed?: readonly PromptContract[], policy: DebateShapePolicy | "UNREADABLE" | null = WRITES_END_GAME) {
   const sessions = { ...testSessionApplication([IDENTITY]), readSensitiveDataConsent: async () => "given" };
-  const reader = gateway(aiReplies.map((reply) => typeof reply === "string" ? reply : JSON.stringify(reply)), sealed);
+  const reader = gateway(aiReplies.map((reply) => typeof reply === "string" || reply instanceof Promise ? reply : JSON.stringify(reply)), sealed);
   return { api: buildApi({ application, sessions, allowedOrigin: TEST_APP_ORIGIN, askClarify: reader.port,
     admissionView: async () => {
       if (policy === "UNREADABLE") throw new Error("the settings could not be read");
@@ -105,6 +105,24 @@ describe("POST /v1/asks/clarify: the page asks for the outcome question", () => 
     expect(response.json().outcome).not.toHaveProperty("phrases");
     expect(response.json()).not.toHaveProperty("harm");
     expect(reports).toEqual([]);
+    await api.close();
+  });
+
+  it("a page that comes back hears that same reading, outcome question and all: while the AI still writes it, and after; nothing new is asked", async () => {
+    let write = (_reply: string): void => undefined;
+    const { api, packets } = apiOver([new Promise<string>((resolve) => { write = resolve; })]);
+    const comesBack = () => api.inject({ method: "POST", url: "/v1/asks/clarify", headers, payload: { question_line: QUESTION, with_outcome: true, join_only: true } });
+    const first = post(api, true);
+    await vi.waitFor(() => { expect(packets).toHaveLength(1); });
+    const during = comesBack();
+    // Long enough for that request to be in: one that listened for another reading would have been told "none" by now.
+    expect(await Promise.race([during.then(() => "ANSWERED"), new Promise((resolve) => { setTimeout(() => { resolve("WAITING"); }, 200); })])).toBe("WAITING");
+    write(JSON.stringify(V5_REPLY));
+    const { body } = await first;
+    expect(JSON.parse(body)).toHaveProperty("outcome");
+    expect((await during).body).toBe(body);
+    expect((await comesBack()).body).toBe(body);
+    expect(packets).toHaveLength(1);
     await api.close();
   });
 

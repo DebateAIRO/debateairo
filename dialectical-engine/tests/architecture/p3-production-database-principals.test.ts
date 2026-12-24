@@ -2649,6 +2649,42 @@ describe("P3-01 production database-principal manifest", () => {
     "EXECUTE ON FUNCTION identity.read_before_start_given_back_v2(uuid,uuid,uuid,timestamptz,timestamptz,boolean)",
     "EXECUTE ON FUNCTION identity.read_run_quota_used_v3(uuid,uuid)"
   ]
+},
+// 0293: a person takes back a debate or a dig that waits: the Cancel, the hold of its kept question and the person's read of the ones away, on
+// the API's login; the read of every account's started ones on the system login alone.
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0293_waiting_run_cancel.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.hold_waiting_question(uuid,uuid,uuid)", "EXECUTE ON FUNCTION identity.read_waiting_questions(uuid)", "EXECUTE ON FUNCTION identity.cancel_waiting_run(uuid,uuid)"]
+},
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0293_waiting_run_cancel.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_started_questions(integer)"]
+},
+// 0297: several cards of a public debate in one dig: Start's hold, its join and its release, on the API's request login inside the
+// person's own request, as 0147's join; which cards are being dug, on the public page's own login; their mark on the system login alone;
+// the other cards of a person's own digs, on the export worker.
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0297_linked_public_cards.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.hold_public_cards(uuid,uuid,uuid,text[])",
+    "EXECUTE ON FUNCTION identity.join_public_cards(uuid,uuid,uuid,uuid,text[])", "EXECUTE ON FUNCTION identity.release_public_cards(uuid,uuid)"]
+},
+{
+  "roleName": "debateai_runtime",
+  "source": "migrations/0297_linked_public_cards.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_public_cards(uuid)"]
+},
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0297_linked_public_cards.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_live_card_marks(uuid[])", "EXECUTE ON FUNCTION identity.count_public_dig_cards(uuid)"]
+},
+{
+  "roleName": "debateai_data_export_worker",
+  "source": "migrations/0297_linked_public_cards.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_data_export_linked_cards(uuid,uuid)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -4669,6 +4705,43 @@ it("discloses exactly 0292's grants and takes none back: the finish's writer to 
   for (const statement of actual) expect(created, statement).toContain(/ ON (?:FUNCTION )?([a-z_.0-9]+)/u.exec(statement)![1]);
   expect(actual.filter((statement) => statement.endsWith(" TO debateai_rls_all_accounts;")))
     .toEqual(["GRANT EXECUTE ON FUNCTION ledger.record_set_aside_finish(uuid) TO debateai_rls_all_accounts;"]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0293's grants and takes none back: a person's Cancel and their kept questions to the API's login, every account's to the marker alone", async () => {
+  const SOURCE = "migrations/0293_waiting_run_cancel.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  expect(actual).toEqual([
+    "GRANT EXECUTE ON FUNCTION identity.cancel_waiting_run(uuid,uuid) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.hold_waiting_question(uuid,uuid,uuid) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.read_started_questions(integer) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.read_waiting_questions(uuid) TO debateai_billing_runtime;"
+  ]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0297's grants and takes none back: the cards' hold, join and release to the billing role, their read to the page's login, their mark and their count to the marker, the export's read to its worker", async () => {
+  const SOURCE = "migrations/0297_linked_public_cards.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  expect(actual).toEqual([
+    "GRANT EXECUTE ON FUNCTION identity.count_public_dig_cards(uuid) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.hold_public_cards(uuid,uuid,uuid,text[]) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.join_public_cards(uuid,uuid,uuid,uuid,text[]) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.read_data_export_linked_cards(uuid,uuid) TO debateai_data_export_worker;",
+    "GRANT EXECUTE ON FUNCTION identity.read_live_card_marks(uuid[]) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.read_public_cards(uuid) TO debateai_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.release_public_cards(uuid,uuid) TO debateai_billing_runtime;"]);
+  expect([...sql.matchAll(/^REVOKE EXECUTE ON FUNCTION \S+ FROM debateai_[a-z_]+;$/gmu)]).toEqual([]);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 

@@ -26,7 +26,7 @@ import { holdRunPassages, releaseRunPassages } from "./passage-record.js";
 import { replayingGateway, type ReplayBook } from "./run-replay.js";
 import { DIG_RESULT_RETRY, failureIsDelayed, trySubjectOf, type DelayedDigs } from "./dig-retry.js";
 import { webStepRowId } from "./web-step.js";
-import { finalStepSeatsOf, type OneCompanyStepSeats } from "./final-step-backups.js";
+import { checkedStepSeatsOf, finalStepSeatsOf, type OneCompanyStepSeats, type ReturnedCheckers } from "./final-step-backups.js";
 
 /**
  * THE PATH REWRITE (dig-model revision 2026-10-30, task W3-5; owner answers Q-D1 to Q-D14). When a dig's run settles (an
@@ -145,6 +145,11 @@ export type PathRewriteRoles = Pick<StoryWriteInput, "resolveProvider" | "backup
    * Absent: no run is read, every step keeps today's roles.
    */
   oneCompanyOf?: (runId: string) => Promise<OneCompanyStepSeats | null>;
+  /**
+   * The AIs of other companies that can check a one-company run's step now (final-step-backups.ts); it waits a bounded time for one look.
+   * Absent: nobody looks, and such a step is checked within its company.
+   */
+  returnedFor?: (runId: string) => Promise<ReturnedCheckers>;
 }>;
 
 /** W3-7: the digs a rewrite is running for in this process, so the sweep never starts a second copy (paid twice). */
@@ -351,13 +356,13 @@ export function pathRewriteIdOf(digRunId: string, attempt = 1): string {
  */
 /**
  * The roles a settled dig's own rewrite reads from its story's input: its members. A dig run on the AIs of one company (its story's
- * same-company backups say so, set from its receipt) keeps to that company: its story's own writer and checker (the seats its answers had)
- * and its members as backup writers (`oneCompanyOf`). Every other dig: the input as it is.
+ * same-company backups say so, set from its receipt) keeps to that company: its story's own writer and checkers (the seats its answers had,
+ * an AI of another company that can be reached again among them) and its members as backup writers (`oneCompanyOf`). Every other dig: the input as it is.
  */
 export function rolesOfSettledRun(input: StoryWriteInput): PathRewriteRoles {
   if (input.backupSameCompany !== true) return input;
   const seats: OneCompanyStepSeats = Object.freeze({ writer: input.roleMakers?.storyteller ?? null, checker: input.roleMakers?.checker ?? null,
-    members: Object.freeze([...input.backupCandidates ?? []]) });
+    members: Object.freeze([...input.backupCandidates ?? []]), nextCheckers: Object.freeze([...input.checkerBackupCandidates ?? []]) });
   return Object.freeze({ ...(input.resolveProvider === undefined ? {} : { resolveProvider: input.resolveProvider }),
     ...(input.backupCandidates === undefined ? {} : { backupCandidates: input.backupCandidates }),
     ...(input.backupMakers === undefined ? {} : { backupMakers: input.backupMakers }), oneCompanyOf: async () => seats });
@@ -749,11 +754,12 @@ async function composeRecord(settings: PathRewriteRunnerSettings, compose: Compo
   // A dig run on the AIs of one company (its own receipt) is rewritten within that company; any other dig as before.
   // A writer or checker the Owner chose for a later attempt gives way to the company's seats there, as a chosen role that does not
   // resolve gives way to the configured one: the stored row's writer and checker lineage names who really wrote and checked.
-  const seats = await finalStepSeatsOf(job.roles, digRunId, dig.free, roleRefs.writerRoleRef, roleRefs.checkerRoleRef);
-  const { writer, checker } = seats;
+  const book = compose.book;
+  const seats = await checkedStepSeatsOf(job.roles, digRunId, dig.free, roleRefs.writerRoleRef, roleRefs.checkerRoleRef);
+  const { writer } = seats;
+  const { checker, oneCompany } = seats.resumedFrom(book);
   if (writer === null || checker === null) return failed("PATH_REWRITE_ROLE_UNAVAILABLE");
   const lease = job.lease;
-  const book = compose.book;
   const send = (maker: StoryRoleMaker, request: ProviderCallRequest): Promise<ProviderCallResult> => {
     const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider);
     return lease(() => gateway.call(request));
@@ -769,7 +775,7 @@ async function composeRecord(settings: PathRewriteRunnerSettings, compose: Compo
     checker,
     backupCandidates: seats.backupCandidates,
     backupMakers: seats.backupMakers,
-    ...seats.oneCompany,
+    ...oneCompany,
     material: built.material,
     send,
     guard: pathRewriteGuard,
@@ -779,7 +785,7 @@ async function composeRecord(settings: PathRewriteRunnerSettings, compose: Compo
     // lost (migration 0260 marks its row); a checker that answered, or one a vendor's failure kept away, ends as before.
     notCheckedWhen: storyCheckNeverAsked,
     log: (event, detail) => log(event, { runId: digRunId, ...detail })
-  });
+  }).finally(seats.over);
   const outcome = written.outcome;
   if (outcome.outcome === "FAILED") {
     log("PATH_REWRITE_LOOP_FAILED", { runId: digRunId, failureCode: outcome.failureCode, cause: outcome.cause, rounds: written.rounds.length });

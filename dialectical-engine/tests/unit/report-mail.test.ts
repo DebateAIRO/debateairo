@@ -125,6 +125,18 @@ describe("the report by email: the sweep", () => {
     expect((sweep.channel as MemoryTemplatedMailSender).messages[0]!.mail.params).not.toHaveProperty("oneCompany");
   });
 
+  it("a one-company debate that AIs of another company joined in to check: the mail says so in place of its one-company line, and its file is told", async () => {
+    const { repository } = repositoryOf();
+    const makePdf = vi.fn(async () => PDF);
+    const { reconciler, channel } = sweepOf({ repository, makePdf, report: { ...REPORT, oneCompany: true, otherCompanyChecked: "SOME" } });
+    await reconciler.reconcile();
+    expect(makePdf).toHaveBeenCalledWith(expect.objectContaining({ oneCompany: true, otherCompanyChecked: "SOME" }));
+    const { mail } = (channel as MemoryTemplatedMailSender).messages[0]!;
+    expect(mail.params).toMatchObject({ oneCompany: "true", otherCompanyChecked: "true" });
+    expect(textOf(mail)).toContain("AIs from one company wrote this debate, and AIs from another company joined in to check it.");
+    expect(textOf(mail)).not.toContain("Only AIs from one company took part in this debate.");
+  });
+
   it("where the PDF cannot be made in the debate's language, the mail carries the link alone and says so in one sentence", async () => {
     const { repository, completed } = repositoryOf();
     const { reconciler, channel } = sweepOf({ repository, makePdf: async () => ({ kind: "UNSUPPORTED" }) });
