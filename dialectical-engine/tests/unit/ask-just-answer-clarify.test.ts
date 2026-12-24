@@ -407,6 +407,25 @@ describe("POST /v1/asks: the asks that never make the call", () => {
 });
 
 describe("clarifyForAsk: the in-process entry", () => {
+  it("waits as long as the setting says a person may be held up, not a second more; without one, 15 seconds", async () => {
+    vi.useFakeTimers();
+    try {
+      for (const [goOnMs, waits] of [[8_000, 8_000], [undefined, 15_000]] as const) {
+        const port = createAskClarify({ limits: { perHour: 11, perDay: 22 }, clock: () => new Date(), report: () => undefined, ...(goOnMs === undefined ? {} : { goOnMs }),
+          reserve: async () => undefined, record: async () => undefined, recordSite: async () => undefined, transportFor: () => () => new Promise<string>(() => undefined) });
+        let ended = false;
+        const reply = clarifyForAsk({ owner: { ownerRef: OWNER, funding: null }, questionLine: Q, signal: new AbortController().signal, port })
+          .then((answer) => { ended = true; return answer; });
+        await vi.advanceTimersByTimeAsync(waits - 1);
+        expect(ended).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(await reply).toBeNull();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   const signal = () => new AbortController().signal;
 
   it("asks with the outcome question (version 5, its own reply limit) and answers the reply", async () => {

@@ -805,8 +805,8 @@ const readSupportCredentialOnce = (path: string): string => {
   return value;
 };
 /**
- * The site's own cost of a call no person pays for (0118's writer), built once for its two users: the fast language check, and a clarifying call
- * nobody got an answer from. 0171: the writer is the cross-account marker's alone, so each record runs inside the ask's request on its site (X30),
+ * The site's own cost of a call no person pays for (0118's writer), built once for its users: the fast language check, and a clarifying call
+ * or a dig's brief nobody got an answer from. 0171: the writer is the cross-account marker's alone, so each record runs inside the ask's request on its site (X30),
  * the system login, and the probe asks that login.
  */
 const siteCheckSpend = Object.freeze({
@@ -878,7 +878,7 @@ const siteAdmission = await loadAdmissionSettings(pool, environment.REGISTER_VER
 const askClarifyDayCeiling = siteAdmission.costEnvelope?.guardPolicy.dailyCeilingMicros ?? null;
 // Stage 1 repairs (2026-12-24): a clarifying call nobody got an answer from is the site's cost, so its writer is asked for too: without it, no call.
 const askClarifySiteWriter = await boot.run("ask-clarify-site-writer", () => siteCheckSpend.writerPresent());
-// The owner's setting for how long that call may run; absent, its start value (120 s). A row that does not parse refuses the start.
+// The owner's setting for how long that call may run and after how long the person may go on; absent, 120 s and 15 s. A row that does not parse refuses the start.
 const askClarifyPolicy = await boot.run("ask-clarify-policy", async () =>
   (await readAskClarifyPolicy(pool, environment.REGISTER_VERSION)) ?? askClarifyPolicyStartValues());
 const askClarifyWriter = await boot.run("ask-clarify-writer", async () => await askClarifyChargeWriterPresent(crossAccountPool(pool, "X32"))
@@ -888,6 +888,7 @@ const abuseLimits = await boot.run("abuse-limits", () => readAbuseLimits(pool, e
 const askClarify = await boot.run("ask-clarify", async () => createAskClarify({
   limits: abuseLimits.askClarify,
   deadlineMs: askClarifyPolicy.call_limit_ms,
+  goOnMs: askClarifyPolicy.go_on_ms,
   transportFor: !askClarifyWriter || !askClarifySiteWriter || (previewGate === undefined && askClarifyDayCeiling === null) ? null : askClarifyTransportFor(await questionLanguageSiteRoute({
     mode: environment.DEPLOYMENT_MODE,
     policy: ASK_CLARIFY_ROUTE_POLICY,
@@ -912,26 +913,27 @@ const askClarify = await boot.run("ask-clarify", async () => createAskClarify({
 }));
 /**
  * The dig brief: the clarifying call's route decision, writer, reservation and abuse limits (each person's brief calls counted apart from their
- * clarifying calls), with its own model settings. Without the writer or the reservation, or on a hosted site with no day ceiling, no call: every
+ * clarifying calls), with its own model settings. Without either writer or the reservation, or on a hosted site with no day ceiling, no call: every
  * brief is NONE and the page offers the point's own words.
  */
 const digBrief = await boot.run("dig-brief", async () => createDigBrief({
   limits: abuseLimits.askClarify,
-  transportFor: !askClarifyWriter || (previewGate === undefined && askClarifyDayCeiling === null) ? null : digBriefTransportFor(await questionLanguageSiteRoute({
+  transportFor: !askClarifyWriter || !askClarifySiteWriter || (previewGate === undefined && askClarifyDayCeiling === null) ? null : digBriefTransportFor(await questionLanguageSiteRoute({
     mode: environment.DEPLOYMENT_MODE,
     policy: DIG_BRIEF_ROUTE_POLICY,
     dayCeilingMicros: askClarifyDayCeiling,
     previewGate,
     previewFetch: pressFetch,
     readCredential: () => supportAnthropicMessagesKey(supportModelTarget, readSupportCredentialOnce),
-    // The route's own recorder goes unused: each call's charge is the person's (`record`, below).
-    spend: { writerPresent: async () => askClarifyWriter, record: async () => undefined },
+    // The route's own recorder goes unused: each call's charge is the person's or the site's (`record` and `recordSite`, below).
+    spend: { writerPresent: async () => askClarifyWriter && askClarifySiteWriter, record: async () => undefined },
     daySpentMicros: (day) => new PostgresModelSpendStore(pool).readDaySpentMicros(day),
     siteHeldMicros: async () => 0,
     ownerBudget: () => ({ allowed: false, reason: "LIMIT" }),
     report: (line) => console.error(JSON.stringify(line))
   })),
   record: (entry) => recordAskClarifyCharge(crossAccountPool(pool, "X32"), entry),
+  recordSite: (entry) => siteCheckSpend.record(entry),
   reserve: (entry) => reserveAskClarifyCharge(pool, entry),
   clock: () => new Date(),
   report: (line) => console.error(JSON.stringify(line))

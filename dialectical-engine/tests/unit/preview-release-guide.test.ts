@@ -827,6 +827,7 @@ const VARS: Readonly<Record<string, string>> = Object.freeze({
   LG: '{"kind":"LENGTH_GUIDANCE_POLICY"}', SHAPE: 'off',
   // S18 fix round 1: the choices a plan does not take from its base, read from the active version's publish plan.
   DS: 'yes', SEATS: '{"writer":"preview:claude-haiku-5-5","checker":"preview:fixture-b"}', ROT: 'off', PANEL: 'per-path',
+  CLARIFY: '{"kind":"ASK_CLARIFY_POLICY","version":1,"call_limit_ms":120000,"go_on_ms":15000}',
   // SB3's two lists: the inputs the upload takes from the owner's file, and the plans whose limits change, up or down.
   NEWNUM: 'billingPlans dailyCeilingMicros', LIMITS: 'PLUS PRO',
   // A4's to A7's loops over the six release folders.
@@ -1331,7 +1332,10 @@ describe('settings activation: the guide (side-by-side spec §13)', async () => 
     const plan = sb3.findIndex(line => line.startsWith('rel native-plan --operation plan --from "$FROM" '));
     expect(from).toBeGreaterThan(-1);
     expect(plan).toBeGreaterThan(from);
-    expect(sb3[plan]).toContain('${DS:+--checker deepseek --deepseek-enabled-on-gate yes} ${SEATS:+--answer-seats "$SEATS"} ${ROT:+--role-rotation "$ROT"} ${PANEL:+--panel-scoring "$PANEL"} --hosted-billing "$HB"');
+    expect(sb3[plan]).toContain('${DS:+--checker deepseek --deepseek-enabled-on-gate yes} ${SEATS:+--answer-seats "$SEATS"} ${ROT:+--role-rotation "$ROT"} ${PANEL:+--panel-scoring "$PANEL"} ${CLARIFY:+--ask-clarify-policy "$CLARIFY"} --hosted-billing "$HB"');
+    // A site rule (the clarifying call's two waits): empty unless the operator sets it, and the operator's page says it takes an upload.
+    expect(sb3.filter(line => line.startsWith("CLARIFY=''"))).toHaveLength(1);
+    expect(read('deploy/preview-auth-dev/v1/README.md')).toContain('It is a site rule: a new value needs an upload whose plan names it (`CLARIFY` in the release guide\'s SB3)');
     // The hosted inputs are the active version's, except where the owner's file is named (the site-inputs tests below).
     expect(sb3.some(line => line.startsWith('  HB=$(jq -c .hostedBilling "$ART/site-inputs.json") && NAMED=$(jq -c .change "$ART/site-inputs.json") && '))).toBe(true);
     expect(sb3).toContain('  HB=$(jq -c .hostedBilling "$FROM"); NAMED=\'[]\'');
@@ -1376,7 +1380,8 @@ describe('settings activation: the guide (side-by-side spec §13)', async () => 
     const sv1 = steps.find(block => stepOf(block) === 'SV1')!.lines;
     expect(sv1).toContain('HB=$(jq -c .hostedBilling "$FROM")                         # the active version\'s hosted inputs; only perRunCeilingMicros may change');
     expect(sv1.join('\n')).toContain('.hostedBilling | {billing,dailyCeilingMicros,askRoomReads,teamFunding}');
-    expect(sv1.find(line => line.startsWith('rel native-plan --operation plan --from "$FROM" '))).toContain('${DS:+--checker deepseek --deepseek-enabled-on-gate yes} ${SEATS:+--answer-seats "$SEATS"} ${ROT:+--role-rotation "$ROT"}');
+    expect(sv1.find(line => line.startsWith('rel native-plan --operation plan --from "$FROM" '))).toContain('${DS:+--checker deepseek --deepseek-enabled-on-gate yes} ${SEATS:+--answer-seats "$SEATS"} ${ROT:+--role-rotation "$ROT"} ${PANEL:+--panel-scoring "$PANEL"} ${CLARIFY:+--ask-clarify-policy "$CLARIFY"} --hosted-billing "$HB"');
+    expect(sv1.filter(line => line.startsWith("CLARIFY=''") && line.includes('SETTINGS_SITE_MEMBER_DIFFERS'))).toHaveLength(1);
     // Final fix wave S7: each install line of SV2 carries its own SV2_NOT_DONE marker.
     const sv2 = steps.find(block => stepOf(block) === 'SV2')!.lines;
     const copy = sv2.find(line => line.startsWith('install -o root -g root -m 0644 "$SART/native-plan-publish.json" "$VART/native-plan-publish.json" || '));
@@ -4042,7 +4047,7 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(read('apps/ui/lib/v4/useAskClarify.ts')).toContain('contractClient.clarifyAsk({ ...body, with_outcome: true }, controller.signal)');
     const api = read('apps/api/src/index.ts');
     const route = api.slice(api.indexOf('if (body.data.join_only === true) return reply.send(AskClarifyResponseSchema'));
-    expect(route.slice(0, route.indexOf('return reply.send(answer)'))).toContain('body.data.with_outcome === true ? await reader.read(');
+    expect(route.slice(0, route.indexOf('return reply.send(answer)'))).toContain('await options.askClarify!.read(asker.ownerRef, question, pool.funding, earlier, body.data.with_outcome === true, listener)');
     expect(read('apps/api/src/ask-clarify.ts')).not.toMatch(/policyWritesEndGame|endGameAttackers|debateShapePolicy/u);
   });
 

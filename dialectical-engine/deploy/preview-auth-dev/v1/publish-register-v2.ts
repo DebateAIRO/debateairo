@@ -34,8 +34,8 @@
 // that holds it keeps it unchanged (controller ruling R19: the composer carries it from the base, like a base-owned row).
 // Debate shape (spec 2026-10-12 §3.1): likewise optional; the source carries a debateShapePolicy row only when the operator hands one.
 // Question language (spec 2026-10-13): likewise optional; the source carries a questionLanguagePolicy row only when the operator hands one.
-// The clarifying call's limit (stage 1 repairs, 2026-12-24): likewise optional; the source carries an askClarifyPolicy row only when the caller hands
-// one (the thirteenth builder argument); a carried base row is re-parsed. Absent, the API takes the code's start value.
+// The clarifying call's two waits (stage 1 repairs, 2026-12-24): likewise optional; the source carries an askClarifyPolicy row only when the operator hands
+// one (the thirteenth builder argument); a carried base row is re-parsed. Absent, the API takes the code's start values.
 // Length guidance (spec 2026-10-15, LG-C): likewise optional; the source carries a lengthGuidancePolicy row only when the operator hands one
 // (the eighth builder argument), re-parsed by the register's own parser; a carried base row is re-parsed too. No 'off' word: the rollback is
 // a version without the row.
@@ -258,8 +258,8 @@ export async function buildPreviewSourceRowsV2(bootstrap:BootstrapRegister, runt
   const shapeRows=debateShape===null?[]:[debateShapePolicyRow(debateShape==='off'?{...debateShapePolicyStartValues(),enabled:false}:withEndGamePolicy(debateShape),'docs/superpowers/specs/2026-10-12-debate-shape-design.md; owner 2026-10-12')];
   // Question language (P2L Task 12): the register's own parser refuses a malformed policy here, before any row is built.
   const languageRows=questionLanguage===null?[]:[questionLanguagePolicyRow(questionLanguage,'question-language spec 2026-10-13 (owner rulings L1-L8); owner 2026-10-13')];
-  // The clarifying call's limit: the register's own parser refuses a malformed policy here, before any row is built.
-  const askClarifyRows=askClarify===null?[]:[askClarifyPolicyRow(askClarify,'stage 1 repairs 2026-12-24 (the clarifying call\'s limit); owner 2026-12-23')];
+  // The clarifying call's two waits: the register's own parser refuses a malformed policy here, before any row is built.
+  const askClarifyRows=askClarify===null?[]:[askClarifyPolicyRow(askClarify,'stage 1 repairs 2026-12-24 (the clarifying call\'s two waits); owner 2026-12-23')];
   // Length guidance (LG-C): the register's own parser refuses a malformed policy here, before any row is built.
   const lengthRows=lengthGuidance===null?[]:[lengthGuidancePolicyRow(lengthGuidance,'length guidance spec 2026-10-15 (owner rulings L1-L36); owner 2026-10-15')];
   // Engine redesign (R1d; INTERFACE §1.6): the operator's policy, or no row (the base's is carried). The word 'off' once
@@ -295,7 +295,7 @@ export async function buildPreviewSourceRowsV2(bootstrap:BootstrapRegister, runt
     ...shapeRows,
     // Question language (spec 2026-10-13): only when the operator supplied a policy.
     ...languageRows,
-    // The clarifying call's limit (stage 1 repairs, 2026-12-24): only when the caller supplied a policy.
+    // The clarifying call's two waits (stage 1 repairs, 2026-12-24): only when the caller supplied a policy.
     ...askClarifyRows,
     // Length guidance (LG-C, spec 2026-10-15 §3.1): only when the operator supplied a policy.
     ...lengthRows,

@@ -75,6 +75,16 @@ export function validateLengthGuidanceChoice(value) {
  return value;
 }
 /**
+ * The operator's optional waits of the clarifying call (stage 1 repairs, 2026-12-24; the plan's `askClarifyPolicy`): kit v2's thirteenth argument
+ * and kit v3's fourteenth. One plain JSON object (the policy, with its kind); there is no 'off' word: a version without the row has the code's
+ * start values. Shape only here: the register's own parser checks it in buildPreviewSourceRowsV2 (ASK_CLARIFY_POLICY_INVALID:<path>) before any
+ * row is built. Only plan and publish may carry it.
+ */
+export function validateAskClarifyPolicyChoice(value) {
+ if(value===null||typeof value!=='object'||Array.isArray(value)||Object.getPrototypeOf(value)!==Object.prototype)refuse('PREVIEW_NATIVE_PLAN_REFUSED');
+ return value;
+}
+/**
  * The operator's optional engine row (engine redesign R1d; owner E5, 2026-10-29: engine 2 goes on with R22): kit v2's ninth
  * argument and kit v3's tenth. One plain JSON object (the policy, with its kind). The word off, which once published the row
  * switched off, is refused: the older grading is retired, so every version must hold the engine row in force (the kits'
@@ -194,7 +204,8 @@ export function validateNativePlan(plan) {
  const lineUp=plan!==null&&typeof plan==='object'&&Object.hasOwn(plan,'lineUp');
  const seated=plan!==null&&typeof plan==='object'&&Object.hasOwn(plan,'answerSeats');
  const scored=plan!==null&&typeof plan==='object'&&Object.hasOwn(plan,'panelScoring');
- exactKeys(plan,[...NATIVE_PLAN_KEYS,...(scored?['panelScoring']:[]),...(chosen?['checkerChoice']:[]),...(rotation?['roleRotation']:[]),...(concurrency?['callConcurrency']:[]),...(shape?['debateShape']:[]),...(language?['questionLanguage']:[]),...(lengthGuided?['lengthGuidance']:[]),...(engined?['engineVersion']:[]),...(hosted?['hostedBilling']:[]),...(lineUp?['lineUp']:[]),...(seated?['answerSeats']:[])]);
+ const clarified=plan!==null&&typeof plan==='object'&&Object.hasOwn(plan,'askClarifyPolicy');
+ exactKeys(plan,[...NATIVE_PLAN_KEYS,...(scored?['panelScoring']:[]),...(chosen?['checkerChoice']:[]),...(rotation?['roleRotation']:[]),...(concurrency?['callConcurrency']:[]),...(shape?['debateShape']:[]),...(language?['questionLanguage']:[]),...(lengthGuided?['lengthGuidance']:[]),...(engined?['engineVersion']:[]),...(hosted?['hostedBilling']:[]),...(lineUp?['lineUp']:[]),...(seated?['answerSeats']:[]),...(clarified?['askClarifyPolicy']:[])]);
  if(plan.schema!=='preview-auth-dev-native-plan-v1'||!['apply-and-plan','plan','publish','verify'].includes(plan.operation)
   ||!/^\/opt\/debateai-v3-preview\/releases\/auth-dev-candidate-[a-z0-9-]+$/.test(plan.sourceRoot))refuse('PREVIEW_NATIVE_PLAN_REFUSED');
  if(chosen){
@@ -220,6 +231,10 @@ export function validateNativePlan(plan) {
  }
  if(engined){
   validateEngineVersionChoice(plan.engineVersion);
+  if(!['plan','publish'].includes(plan.operation))refuse('PREVIEW_NATIVE_PLAN_REFUSED');
+ }
+ if(clarified){
+  validateAskClarifyPolicyChoice(plan.askClarifyPolicy);
   if(!['plan','publish'].includes(plan.operation))refuse('PREVIEW_NATIVE_PLAN_REFUSED');
  }
  // Addition D23: the line-up and the seats, shape only (the kit's parsers run before any row is built).
@@ -355,8 +370,8 @@ export const APPLIED_SCHEMA='preview-auth-dev-native-applied-v1';
 /** The next settings version a plan or publish plan makes: its source rows (kit v3 with the hosted inputs, else kit v2) over its base. */
 async function composeNextVersion({plan,source,base,hosted,runtimeObservedAt,register,publisher}) {
   const observation={nodeVersion:process.version,pnpmVersion:source.pnpmVersion,sourceRevision:source.sourceRevision,sourceTree:source.sourceTree,operatorSha256:plan.operatorManifestSha256,observedAt:runtimeObservedAt};
-  const rows=hosted?await publisher.buildPreviewSourceRowsV3(await register.loadBootstrapRegister(),observation,plan.hostedBilling,plan.checkerChoice,plan.roleRotation,plan.callConcurrency??null,plan.debateShape??null,plan.questionLanguage??null,plan.lengthGuidance??null,plan.engineVersion??null,plan.lineUp??null,plan.answerSeats??null,plan.panelScoring??null)
-   :await publisher.buildPreviewSourceRowsV2(await register.loadBootstrapRegister(),{...observation},plan.checkerChoice,plan.roleRotation,plan.callConcurrency??null,plan.debateShape??null,plan.questionLanguage??null,plan.lengthGuidance??null,plan.engineVersion??null,plan.lineUp??null,plan.answerSeats??null,plan.panelScoring??null);
+  const rows=hosted?await publisher.buildPreviewSourceRowsV3(await register.loadBootstrapRegister(),observation,plan.hostedBilling,plan.checkerChoice,plan.roleRotation,plan.callConcurrency??null,plan.debateShape??null,plan.questionLanguage??null,plan.lengthGuidance??null,plan.engineVersion??null,plan.lineUp??null,plan.answerSeats??null,plan.panelScoring??null,plan.askClarifyPolicy??null)
+   :await publisher.buildPreviewSourceRowsV2(await register.loadBootstrapRegister(),{...observation},plan.checkerChoice,plan.roleRotation,plan.callConcurrency??null,plan.debateShape??null,plan.questionLanguage??null,plan.lengthGuidance??null,plan.engineVersion??null,plan.lineUp??null,plan.answerSeats??null,plan.panelScoring??null,plan.askClarifyPolicy??null);
   const composition={sourceRows:rows,baseRows:base.rows,baseRegisterVersion:base.registerVersion,baseSnapshotSha256:base.snapshotSha256};
   return hosted?publisher.composePreviewSnapshotV3(composition):publisher.composePreviewSnapshotV2(composition);
 }

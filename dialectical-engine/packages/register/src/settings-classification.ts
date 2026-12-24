@@ -35,7 +35,7 @@ export type SettingsRowKind = "DEBATE" | "SITE" | "MIXED" | "CODE_BOUND";
  * recovery, staff and rate rule; countries, billing and tax; the publication check; the provider set and panel
  * discovery; the room estimate's starting figures (`costEstimateStartPolicy`, fresh-site estimate 2026-10-22: hosted
  * only, sealed with each release's kit, read once from the site version for every version's estimator); synthesis-flag's
- * pre-start question check (`questionCheckPolicy`, S04), the clarifying call's limit (`askClarifyPolicy`) and the support chat's
+ * pre-start question check (`questionCheckPolicy`, S04), the clarifying call's two waits (`askClarifyPolicy`) and the support chat's
  * no-source check (`supportNoSourceCheckPolicy`, S05), each read once at the API's start from the site version. The sixteen
  * support keys and `supportActivation` live in SUPPORT_CONFIGURATION versions, which an activation refuses; they are
  * listed so a stray one is never unclassified.

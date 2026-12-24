@@ -60,7 +60,7 @@ import {
   privateCopyDigsOf, privateCopyHeldParentRefusal, privateCopyListOf, privateCopyOwnDigOf, privateCopyOwnRowOf, privateCopyPageOf, privateCopyParentOf,
   privateCopyRefusedAnswer, privateCopyReserve, privateCopyRetry, type PrivateCopyBriefScope, type PrivateCopyDig, type PrivateCopyPorts
 } from "./private-copy.js";
-import { clarifyForAsk, type AskClarifyListener, type AskClarifyPort } from "./ask-clarify.js";
+import { ASK_CLARIFY_START_WAIT_MS, clarifyForAsk, type AskClarifyListener, type AskClarifyPort } from "./ask-clarify.js";
 import type { DigBriefPort } from "./dig-brief.js";
 import { briefSourceOfOwnersPublicDig, briefSourceOfPublic, digBriefMaterialOf, languageNameOf, ownBriefSourceOf, type DigBriefSource } from "./dig-brief-material.js";
 import { catalogLocaleOf, resolveSourceMailLocale } from "./mail-locale.js";
@@ -5654,7 +5654,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
           : await options.askRoom.readPersonPool(owner.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
         if (pool.empty) return null;
         // Task 10 follow-up: a page that goes away never cuts this wait short, since the Start goes on without it: the debate takes the
-        // answers it is charged for. The Start waits 15 s at most, retries included (ASK_CLARIFY_START_WAIT_MS); then the debate starts as
+        // answers it is charged for. The Start waits as long as the askClarifyPolicy setting says (15 s), retries included; then the debate starts as
         // sent, and the call it began ends and is the site's. The person's pool, read just above, has no timer of its own.
         const answer = await clarifyForAsk({ owner: { ownerRef: owner.ownerRef, funding: pool.funding }, questionLine: ask.question_line,
           signal: new AbortController().signal, port: reader });
@@ -6067,6 +6067,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   api.post("/v1/asks/dig-brief", routePolicy("POST /v1/asks/dig-brief"), async (request, reply) => {
     const asker = request.authenticatedSession;
     if (asker === undefined) return reply.status(401).send({ error: "SESSION_REQUIRED" });
+    // Whether the dig's window is still open when the brief comes: that decides who pays (dig-brief.ts, Money).
+    const briefPageGone = startClientGoneOf(reply);
     if (options.admission?.configured("startStepCalls") === true && !admitOrRefuse(reply, "startStepCalls", "POST /v1/asks/dig-brief", asker.ownerRef)) {
       return reply;
     }
@@ -6184,7 +6186,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const pool = options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
       : await options.askRoom.readPersonPool(asker.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
     if (pool.empty) return reply.send(none);
-    const read = await options.digBrief!.read(asker.ownerRef, material, pool.funding);
+    const read = await options.digBrief!.read(asker.ownerRef, material, pool.funding, { listening: () => !briefPageGone.aborted });
     // A brief written from the person's private copy is signed for that copy (its id, version, moment and text revision) and its page: it
     // never verifies for a public dig, nor after a review changed what the copy shows, and a brief of the page itself never for a dig on it.
     const copyOf = copyScope === null || publicationRef === null ? {} : { copy: copyScope };
@@ -6650,6 +6652,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         const lineUp = previewLineUpOfConfig(view.previewProviderTestConfig);
         return { preview_rosters: { free: [...lineUp.free_model_ids], premium: [...lineUp.premium_model_ids] } };
       })(),
+      // Stage 1 repairs (2026-12-24): after how long the person may go on without the clarifying questions, when the server's setting is another
+      // than the page's own 15 s; with that one the member is never written: today's body, byte for byte.
+      ...(options.askClarify?.goOnMs === undefined || options.askClarify.goOnMs === ASK_CLARIFY_START_WAIT_MS ? {}
+        : { clarify_go_on_ms: options.askClarify.goOnMs }),
       // V4 start step, Task 38 (spec 2026-11-03 §2.6): whether the lists run before Start (the preview route only), How
       // wide's widths, and the share of today for each path count when the room gave it (none: no money-rule window, an
       // internal grant, no room). Without widths the member is never written: today's body, byte for byte.

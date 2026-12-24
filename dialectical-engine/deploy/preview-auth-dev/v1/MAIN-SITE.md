@@ -2735,7 +2735,7 @@ Then, by hand:
    screens are off. That is expected. Your ordinary passkey (step 4) is separate, and it works. Part 8 waits for
    5.7: once the site is open to everyone, Hide now is the only way you can take a published debate down yourself.
 6. Open `/sign-up` and see the Turnstile check pass.
-7. Start one team question and check it is not cut at 55 seconds.
+7. Start one team question and check it is not cut at 70 seconds.
 
 ### 5.5 The way back (close the name; it stays prepared)
 

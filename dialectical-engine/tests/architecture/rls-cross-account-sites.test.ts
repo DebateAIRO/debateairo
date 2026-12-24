@@ -61,7 +61,7 @@ const EXPECTED_SITES: Readonly<Record<string, readonly string[]>> = Object.freez
  * since upload check Task 9, X29 the report press's seal under the public
  * debate's own run; since the security review (0171), X38 the Report button's settlement, after its
  * judge, and the writers of the site's day a request pays for, each the marker's alone: X30 the language check's probe and record
- * (and a clarifying call the site pays), X31 the question check's, X32 the clarify charge's, which the dig brief's call records through too (its reservation stays the request
+ * (and a clarifying call or a dig's brief the site pays), X31 the question check's, X32 the clarify charge's, which the dig brief's call records through too (its reservation stays the request
  * login's), and X33 the synthesis check's
  * record; and X37 the ask-time discovery's writer of a provider's probe, the marker's alone too (its reader stays the request pool's);
  * and since 0186, X39 the Owner's list of the preview's approved buyers: an account found by its address's blind index, and each
