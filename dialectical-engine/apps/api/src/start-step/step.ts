@@ -533,13 +533,13 @@ export function createStartStep(deps: Readonly<{
    * vendor answers after that time, when the person was told that no AI wrote the words, does not count on them (chargesOfOneAnswer).
    */
   const combineOnce = async (input: StartCombineInput, main: Readonly<{ questionLine: string; language: NamedLanguage }>, context: StartCombineContext,
-    membersHash: string, callerFor: (charges: AnswerCharges) => MapCaller, seat: MapSeat | null): Promise<StartCombineResponse> => {
+    membersHash: string, callerKeeping: (charges: AnswerCharges) => MapCaller, seat: MapSeat | null): Promise<StartCombineResponse> => {
     if (seat === null) return noneOf("TRANSPORT");
     const charges = chargesOfOneAnswer(() => { tell({ event: "api.start_step.late_call_not_counted", kind: "COMBINE" }); });
     let timeRanOut = false;
     const written = await within(timing.combineDeadlineMs, mapCombineStart({ mainQuestion: main.questionLine, languageName: main.language.name,
       languageTag: main.language.code, readingLevel: input.reading_level,
-      members: input.members.map((member) => ({ title: member.title, question: member.question })), seat, caller: callerFor(charges) }))
+      members: input.members.map((member) => ({ title: member.title, question: member.question })), seat, caller: callerKeeping(charges) }))
       .then((came) => { timeRanOut = came === "DEADLINE"; return came; }).finally(() => charges.given(timeRanOut));
     if (written === "DEADLINE") return noneOf("DEADLINE");
     const words = written === null ? null : COMBINED_WORDS.safeParse(written);
@@ -561,10 +561,9 @@ export function createStartStep(deps: Readonly<{
     const calls: Calls = new Map();
     let over = false;
     const { gates } = input.publicDig;
-    const callerFor = (charges: AnswerCharges): MapCaller => callerOf(transport, config, input, tryRef, calls, { gates, queue: true, keepsOthersMs: timing.combineDeadlineMs,
-      saysWhenItLeft: true, wanted: () => !over }, charges);
     try {
-      const answer = await combineOnce(input, main, context, membersHash, callerFor, haikuOf(transport));
+      const answer = await combineOnce(input, main, context, membersHash, (charges) => callerOf(transport, config, input, tryRef, calls,
+        { gates, queue: true, keepsOthersMs: timing.combineDeadlineMs, saysWhenItLeft: true, wanted: () => !over }, charges), haikuOf(transport));
       return answer.source === "NONE" && answer.reason === "UNREADABLE" && anyCall(calls, "HELD", "UNREACHED") ? noneOf("TRANSPORT") : answer;
     } catch {
       return noneOf("TRANSPORT");

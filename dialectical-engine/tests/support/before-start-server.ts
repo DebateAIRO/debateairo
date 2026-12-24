@@ -13,7 +13,7 @@ import type { AskClarifyChargeEntry, PreStartChargeEntry } from "@debateai/budge
 import type { FundingBasis } from "@debateai/kernel";
 import type { AskRequest, StartListsEvent } from "@debateai/contract";
 import { MemorySavedQuestionKeyStore, generateDek } from "../../packages/crypto/src/index.js";
-import type { MapCallOutcome, MapCallRequest } from "@debateai/map";
+import type { MapCallOutcome, MapCallRequest, StartStepTiming } from "@debateai/map";
 import {
   PREVIEW_REVIEWED_PROVIDER_REFS, PreviewGateUnsent, parsePreviewProviderTestConfig, parseProviderDiscoveryTargets, previewModelRow, previewTargetJsonRow,
   type ProviderDiscoveryTarget
@@ -119,7 +119,7 @@ export async function beforeStartServer(options: Readonly<{
   /** The two checks as the site runs them (checks-with-counts.ts), and where they are counted. Not given: stand-ins that cost nothing. */
   checks?: Readonly<{ questionCheck: AskQuestionCheck; questionLanguage: QuestionLanguagePort; charges: CheckCharges }>;
   /** The start step's own deadlines, where a test cannot wait for the site's. */
-  timing?: Parameters<typeof createStartStep>[0]["timing"];
+  timing?: Readonly<Partial<Record<keyof StartStepTiming, number>>>;
   /** The wait until a gate's reading counts a call (stand-in gates count it at once). */
   gatePause?: (ms: number) => Promise<void>;
   /** Which of several servers makes the pass (the database's lock); none given: this is the only one. */
@@ -227,7 +227,7 @@ export async function beforeStartServer(options: Readonly<{
   /** The start step's lines, by their event. */
   const reported: string[] = [];
   const fresh = () => createStartStep({ route: "PREVIEW", key, transport, charges, report: (line) => { reported.push(String(line.event)); },
-    ...(options.timing === undefined ? {} : { timing: options.timing }),
+    ...(options.timing === undefined ? {} : { timing: options.timing as Partial<StartStepTiming> }),
     settingsFor: async () => Object.freeze({ debateShapePolicy: { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() },
       previewConfig: CONFIG, questionLanguage: options.checks?.questionLanguage ?? Object.freeze({ decide: languageCheck }) }),
     questionCheck: options.checks?.questionCheck ?? questionCheck as never, ...(options.checks === undefined ? {} : { checkCharges: options.checks.charges }) });
