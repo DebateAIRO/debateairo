@@ -1,19 +1,20 @@
-import { ContractHttpError, type ContractClient, type PublicationRefusalStatement } from "@debateai/contract";
+import { ContractHttpError, PUBLISH_ALREADY_PUBLIC, PUBLISH_CONFIRMATION_EXPIRED, type ContractClient, type PublicationRefusalStatement } from "@debateai/contract";
 import { signInHasEnded } from "../signInEnded.js";
 
 /*
  * Publishing a debate, as every page that offers it presses it: the owner's own debate page, the older debate page's Visibility card and
  * the security check's way back from a sign-in provider. The press is the publish route as it is (a step-up grant, and the warning's
- * acknowledgement, which the contract client sends); the route runs the end-of-debate check and the publication check inside the one
- * request, so its answer is published, waiting for its checks (a check could not run: the site tries again by itself and publishes it
- * when they pass), or one of the outcomes below. Each page says the outcome in its own words.
+ * acknowledgement, which the contract client sends); the site keeps the press and finishes it by
+ * itself (its checks, its waits and the publish), so the answer is that it was kept, or one of the outcomes below: each says what stands in
+ * the way of keeping it. The outcomes of the checks themselves come in the press's own answer only from an API that ran them inside it.
+ * Each page says the outcome in its own words.
  */
 
 export type PublishVisibility = Readonly<{ state: "PRIVATE" | "PUBLISHED"; public_ref: string | null }>;
 
 export type PublishOutcome =
   | Readonly<{ kind: "PUBLISHED"; visibility: PublishVisibility }>
-  /** A check could not run (202): nothing is public yet, and the debate goes public by itself when its checks pass. */
+  /** Kept (202): nothing is public yet, and the debate goes public by itself when its checks pass. */
   | Readonly<{ kind: "WAITING" }>
   /** The publication check refused or doubted it (409 with its statement): it stays private. */
   | Readonly<{ kind: "REFUSED"; statement: PublicationRefusalStatement }>
@@ -25,8 +26,12 @@ export type PublishOutcome =
   | Readonly<{ kind: "CHECK_UNAVAILABLE" }>
   /** Publishing itself is not set up on this server (503 PUBLICATION_UNAVAILABLE): nothing was published. */
   | Readonly<{ kind: "PUBLISHING_UNAVAILABLE" }>
-  /** The person's publish attempts are used up for now (429): nothing was checked. */
-  | Readonly<{ kind: "LIMIT" }>
+  /** The person's publish attempts are used up for now (429): nothing was kept. `retryAfterMs`: when the next one may come, when the answer says. */
+  | Readonly<{ kind: "LIMIT"; retryAfterMs: number | null }>
+  /** The security confirmation ran out or was spent before the press (409): nothing was kept. */
+  | Readonly<{ kind: "CONFIRMATION_EXPIRED" }>
+  /** The debate is public (409). */
+  | Readonly<{ kind: "ALREADY_PUBLIC" }>
   /** A dig, which is never published (409). */
   | Readonly<{ kind: "DIG" }>
   /** The person's sign-in ended, said before the route's own work: nothing was checked or published. */
@@ -51,7 +56,9 @@ export function publishFailureOf(failure: unknown): PublishFailure {
   if (failure.serverCode === "PUBLICATION_CHECK_UNAVAILABLE") return { kind: "CHECK_UNAVAILABLE" };
   if (failure.serverCode === "PUBLICATION_UNAVAILABLE") return { kind: "PUBLISHING_UNAVAILABLE" };
   if (failure.serverCode === "DIG_NOT_PUBLISHABLE") return { kind: "DIG" };
-  if (failure.status === 429 || failure.serverCode === "ADMISSION_RATE_LIMITED") return { kind: "LIMIT" };
+  if (failure.status === 429 || failure.serverCode === "ADMISSION_RATE_LIMITED") return { kind: "LIMIT", retryAfterMs: failure.retryAfterMs };
+  if (failure.serverCode === PUBLISH_CONFIRMATION_EXPIRED) return { kind: "CONFIRMATION_EXPIRED" };
+  if (failure.serverCode === PUBLISH_ALREADY_PUBLIC) return { kind: "ALREADY_PUBLIC" };
   if (failure.status >= 400 && failure.status < 500) return { kind: "UNAUTHORIZED" };
   return { kind: "UNKNOWN" };
 }

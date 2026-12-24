@@ -1,0 +1,18 @@
+{
+  "version": "publish-requests-forward0296-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0293_waiting_run_cancel.sql",
+    "manifestSha256": "535cc3914b009769a9bb34aca3e5861cbb4ec076deee71bc6103813a5a8add53",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0296_publish_requests.sql",
+    "sha256": "fc0ab04d326ec307bc31c3dd2d410b86f21f8943fca23b24d8f1bd2e37b9b0a2"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": []
+}

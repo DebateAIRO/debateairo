@@ -189,11 +189,14 @@ apps/api/src/publication-check/check.ts
 apps/api/src/publication-check/gate-transport.ts
 apps/api/src/publication-check/judge-transport.ts
 apps/api/src/publication-check/material.ts
+apps/api/src/publication-check/own-calls.ts
 apps/api/src/publication-check/policy.ts
 apps/api/src/publication-check/verdict.ts
 apps/api/src/publication-review/owner.ts
 apps/api/src/publication-review/staff.ts
 apps/api/src/publications.ts
+apps/api/src/publish-request-try.ts
+apps/api/src/publish-request.ts
 apps/api/src/publish-wait.ts
 apps/api/src/purpose-lines.ts
 apps/api/src/question-check/ask-gate.ts
@@ -1233,6 +1236,7 @@ apps/ui/lib/publicDebatePresentation.test.mjs
 apps/ui/lib/publicDebatePresentation.ts
 apps/ui/lib/publicReviewApi.ts
 apps/ui/lib/publication/publishDebate.ts
+apps/ui/lib/publication/publishRequest.ts
 apps/ui/lib/recommendation.test.mjs
 apps/ui/lib/recommendation.ts
 apps/ui/lib/recoveryPermitsApi.ts
@@ -1811,6 +1815,7 @@ packages/db/src/migration-forward0282.ts
 packages/db/src/migration-forward0292.ts
 packages/db/src/migration-forward0293.ts
 packages/db/src/migration-forward0298.ts
+packages/db/src/migration-forward0296.ts
 packages/db/src/migration-forward108.ts
 packages/db/src/migration-forward110.ts
 packages/db/src/migration-forward111.ts
@@ -1840,6 +1845,7 @@ packages/db/src/public-tree.ts
 packages/db/src/publication-check.ts
 packages/db/src/publication-lease.ts
 packages/db/src/publication.ts
+packages/db/src/publish-request.ts
 packages/db/src/publish-wait.ts
 packages/db/src/recovery-candidate.ts
 packages/db/src/recovery-email.ts

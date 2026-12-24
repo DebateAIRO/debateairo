@@ -544,6 +544,7 @@
         "erasure_dig_rule",
         "erasure_digs",
         "erasure_held_copy",
+        "erasure_publish_request",
         "erasure_reconcile",
         "evidence",
         "held_copy",
@@ -4859,6 +4860,49 @@
         "EXECUTE ON FUNCTION core.claim_work_alarm_notice(text,timestamptz)",
         "EXECUTE ON FUNCTION core.settle_work_alarm_notice(uuid,timestamptz,boolean)",
         "EXECUTE ON FUNCTION core.read_waiting_line_counts(timestamptz)"
+      ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0296_publish_requests.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION core.open_publish_request(uuid,uuid,uuid,uuid,text,text,integer,text,text)",
+        "EXECUTE ON FUNCTION identity.read_own_publish_request(uuid,uuid)",
+        "EXECUTE ON FUNCTION identity.mark_publish_request_seen(uuid,uuid)",
+        "EXECUTE ON FUNCTION identity.read_own_publish_requests(uuid,uuid[])",
+        "EXECUTE ON FUNCTION identity.cancel_publish_request(uuid,uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0296_publish_requests.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.settle_publish_requests(integer)",
+        "EXECUTE ON FUNCTION identity.read_publish_requests_due(integer)",
+        "EXECUTE ON FUNCTION identity.take_publish_request_try(uuid,integer)",
+        "EXECUTE ON FUNCTION identity.hold_publish_request_try(uuid,uuid,integer)",
+        "EXECUTE ON FUNCTION identity.keep_publish_request_checks(uuid,uuid,text,text[])",
+        "EXECUTE ON FUNCTION identity.record_publish_request_try(uuid,uuid,text,text,jsonb,jsonb,integer)",
+        "EXECUTE ON FUNCTION core.prepare_requested_publication(uuid,uuid,uuid)",
+        "EXECUTE ON FUNCTION core.publish_requested_debate(uuid,uuid,uuid,text,jsonb,timestamptz,text)",
+        "EXECUTE ON FUNCTION identity.read_publish_requests_waiting()",
+        "EXECUTE ON FUNCTION identity.read_publish_request_list_marks(uuid[])",
+        "EXECUTE ON FUNCTION identity.read_publish_request_debate_marks(uuid[],uuid[])"
+      ]
+    },
+    {
+      "roleName": "debateai_erasure_runtime",
+      "source": "migrations/0296_publish_requests.sql",
+      "grants": [
+        "USAGE ON SCHEMA erasure_publish_request",
+        "EXECUTE ON FUNCTION erasure_publish_request.forget_erased_debate(uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_data_export_worker",
+      "source": "migrations/0296_publish_requests.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.read_data_export_publish_requests(uuid,uuid)"
       ]
     }
   ],

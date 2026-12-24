@@ -20,6 +20,7 @@ const DEBATE = "0241a000-0000-4000-8000-000000000001";
 const OTHER_DEBATE = "0241a000-0000-4000-8000-000000000002";
 const IMPROVE_READER = "identity.read_data_export_improve_setting(uuid,uuid)";
 const WAITS_READER = "identity.read_data_export_publish_waits(uuid,uuid)";
+const REQUESTS_READER = "identity.read_data_export_publish_requests(uuid,uuid)";
 const REFUSAL = { outcome: "BLOCK", parts: ["ANSWER"], ground: "TERMS", automated: true, visibility: "PRIVATE" };
 // As 0241's readers answer (the times in UTC). The stray keys stand for anything the readers must never pass on.
 const SETTING = [{ applies_to_a_debate_now: true, state: "off", turned_off_at: "2026-12-01T09:00:00+00:00", changed_at: "2026-12-01T09:00:00+00:00",
@@ -121,12 +122,14 @@ describe("the worker reads 0241's two readers", () => {
       worker_member: name === "worker", request_count: name === "request" ? 4 : 0, worker_count: workerCount, privileged: false });
     const pool = (name: string, workerCount: number) => ({ query: async (_sql: string, params: unknown[]) => {
       seen.push(params); return { rows: [principal(name, workerCount)] }; } });
-    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 39) as never)).resolves.toBeUndefined();
+    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 40) as never)).resolves.toBeUndefined();
     const listed = seen[1]?.[1] as string[];
-    expect(listed).toHaveLength(39);
+    expect(listed).toHaveLength(40);
     expect(listed.indexOf(IMPROVE_READER)).toBe(listed.indexOf("identity.read_data_export_remembered_devices(uuid,uuid)") + 1);
     expect(listed.indexOf(WAITS_READER)).toBe(listed.indexOf(IMPROVE_READER) + 1);
-    for (const reader of [IMPROVE_READER, WAITS_READER]) expect(seen[1]?.[0]).not.toContain(reader);
+    // 0296's reader of the kept requests, whose rows join the waits' in one list.
+    expect(listed.indexOf(REQUESTS_READER)).toBe(listed.indexOf(WAITS_READER) + 1);
+    for (const reader of [IMPROVE_READER, WAITS_READER, REQUESTS_READER]) expect(seen[1]?.[0]).not.toContain(reader);
     // A worker that reaches only the thirty-one before them is refused at boot.
     await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 31) as never))
       .rejects.toThrow("DATA_EXPORT_DATABASE_ROLE_MUST_BE_ISOLATED");
@@ -141,7 +144,7 @@ describe("the worker reads 0241's two readers", () => {
     const raw = await new PostgresDataExportSource(reader as never).readRaw("export", "worker");
     expect(sql).toHaveLength(1);
     expect(sql[0]).toContain("identity.read_data_export_improve_setting($1,$2) improve_setting");
-    expect(sql[0]).toContain("identity.read_data_export_publish_waits($1,$2) publish_waits");
+    expect(sql[0]).toContain("identity.read_data_export_publish_waits($1,$2) || identity.read_data_export_publish_requests($1,$2) publish_waits");
     expect(raw.improve_setting).toEqual(SETTING);
     expect(raw.publish_waits).toEqual(WAITS);
     expect(RAW_SECTIONS.slice(-4, -2)).toEqual(["improve_setting", "publish_waits"]);

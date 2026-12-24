@@ -5773,16 +5773,81 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     }
   });
 
-  it("chains several cards of a public debate in one dig 0297 after 0293 as an expand step that adds two tables and eleven functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+  it("chains Make public as a request 0296 after 0293 as an expand step that adds two tables and their functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    const at = names.indexOf("0296_publish_requests.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0293_waiting_run_cancel.sql", "0296_publish_requests.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/publish-requests-forward0296.json")).toString("utf8"))).toEqual({
+      version: "publish-requests-forward0296-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0293_waiting_run_cancel.sql", manifestSha256: sha256(await bytesOf("lineage/waiting-run-cancel-forward0293.json")),
+        verifierSha256: previous.verifierSha256 },
+      migration: { name: "0296_publish_requests.sql", sha256: sha256(await bytesOf("0296_publish_requests.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/publish-requests-forward0296.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // Two new tables, new functions, and nothing of 0237 or any earlier step made again.
+    const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]!);
+    expect(new Set(created).size).toBe(created.length);
+    expect(created).toHaveLength(31);
+    // The erasure login's one function is in a schema of its own: the release before counts that login's functions in the schemas it knows, and starts
+    // only with the number it knows.
+    expect(step.sql).toContain("CREATE SCHEMA IF NOT EXISTS erasure_publish_request;");
+    expect([...step.sql.matchAll(/^GRANT ([^;]*?) TO debateai_erasure_runtime;/gmu)].map((match) => match[1])).toEqual(["USAGE ON SCHEMA erasure_publish_request",
+      "EXECUTE ON FUNCTION erasure_publish_request.forget_erased_debate(uuid)"]);
+    const earlier = (await Promise.all(names.slice(0, at).map(async (name) => (await bytesOf(name)).toString("utf8")))).join("\n");
+    for (const name of created) expect(earlier.includes(`FUNCTION ${name}(`), name).toBe(false);
+    expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+)/gmu)].map((match) => match[1])).toEqual(["identity.publish_request", "identity.publish_refusal"]);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect(statements).not.toMatch(/\bbilling\.|\bDROP\b|(?:INSERT INTO|UPDATE|DELETE FROM) identity\.publish_wait\b/u);
+    // A later step's function that deletes a debate ends its request with this one, so the login that owns that function may call it.
+    const given = step.sql.slice(step.sql.indexOf("GRANT EXECUTE ON FUNCTION identity.open_publish_request_internal"), step.sql.indexOf("TO %I', current_user)"));
+    expect(given).toContain("identity.end_publish_request_internal(uuid,text,jsonb)");
+    // The loader digests the tables and every function the step creates.
+    const loader = await readFile(new URL("migration-forward0296.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0293_waiting_run_cancel.sql";');
+    expect(loader).toContain('["identity.publish_request", "identity.publish_refusal"]');
+    expect(loader).toContain("WHERE n.nspname='erasure_publish_request'");
+    const digested = [...loader.matchAll(/^ {2}"([a-z_.0-9]+)\([^"]*\)",?$/gmu)].map((match) => match[1]!);
+    expect(digested.sort()).toEqual([...created].sort());
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## Make public is a request (0296)"));
+    expect(section.startsWith("## Make public is a request (0296)")).toBe(true);
+    for (const needle of ["0293", "waiting-run-cancel-forward0293.json", "0296_publish_requests.sql", "publish-requests-forward0296.json",
+      "packages/db/src/migration-forward0296.ts", "MIGRATION_FORWARD0296_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier",
+      "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber",
+      "debateai_billing_runtime", "debateai_rls_all_accounts", "debateai_erasure_runtime", "debateai_data_export_worker",
+      "tests/integration/publish-requests-0296.test.ts", ...created
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/(?:and )?Make public is a request \(0296, below\) the one hundred and seventy-third[.,]/u);
+    // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
+    if (names.at(-1) === "0296_publish_requests.sql") {
+      expect(flat).toContain("(0296, below) the one hundred and seventy-third. A step is added");
+      for (const needle of ["(after 0296: 0296, `publish-requests-forward0296.json`, and", "0131 to 0296 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
+
+  it("chains several cards of a public debate in one dig 0297 after 0296 as an expand step that adds two tables and eleven functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     const at = names.indexOf("0297_linked_public_cards.sql");
-    expect(names.slice(at - 1, at + 1)).toEqual(["0293_waiting_run_cancel.sql", "0297_linked_public_cards.sql"]);
+    expect(names.slice(at - 1, at + 1)).toEqual(["0296_publish_requests.sql", "0297_linked_public_cards.sql"]);
     const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
     expect(JSON.parse((await bytesOf("lineage/linked-public-cards-forward0297.json")).toString("utf8"))).toEqual({
       version: "linked-public-cards-forward0297-v1",
       baseRecipeSha256: plan.recipeSha256,
-      previous: { name: "0293_waiting_run_cancel.sql", manifestSha256: sha256(await bytesOf("lineage/waiting-run-cancel-forward0293.json")),
+      previous: { name: "0296_publish_requests.sql", manifestSha256: sha256(await bytesOf("lineage/publish-requests-forward0296.json")),
         verifierSha256: previous.verifierSha256 },
       migration: { name: "0297_linked_public_cards.sql", sha256: sha256(await bytesOf("0297_linked_public_cards.sql")) },
       verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
@@ -5814,22 +5879,22 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     expect(step.sql.match(/IF NOT identity\.request_owner_matches\(p_owner_ref\) THEN/gu)).toHaveLength(START.length);
     expect(step.sql).toContain("identity.join_public_tree(p_owner_ref, p_publication_ref, p_parent_run_id, p_child_run_id, p_position_refs[1])");
     const loader = await readFile(new URL("migration-forward0297.ts", DB_SOURCE), "utf8");
-    expect(loader).toContain('const PREVIOUS = "0293_waiting_run_cancel.sql";');
+    expect(loader).toContain('const PREVIOUS = "0296_publish_requests.sql";');
     for (const name of [...TABLES, ...START, ...READS, ...HELPERS]) expect(loader, name).toContain(`"${name}"`);
     const readme = (await bytesOf("lineage/README.md")).toString("utf8");
     const TITLE = "## Several cards of a public debate in one dig, and which cards are being dug (0297)";
     const section = readme.slice(readme.indexOf(TITLE));
     expect(section.startsWith(TITLE)).toBe(true);
-    for (const needle of ["0293", "waiting-run-cancel-forward0293.json", "0297_linked_public_cards.sql", "linked-public-cards-forward0297.json",
+    for (const needle of ["0296", "publish-requests-forward0296.json", "0297_linked_public_cards.sql", "linked-public-cards-forward0297.json",
       "packages/db/src/migration-forward0297.ts", "MIGRATION_FORWARD0297_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier",
       "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber",
       "LINKED_PUBLIC_CARDS_OFFERED", "tests/integration/linked-public-cards-0297.test.ts", ...TABLES, ...START, ...READS, ...HELPERS
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
-    expect(flat).toMatch(/and several cards of a public debate in one dig, and which cards are being dug \(0297, below\) the one hundred and seventy-third[.,]/u);
+    expect(flat).toMatch(/and several cards of a public debate in one dig, and which cards are being dug \(0297, below\) the one hundred and seventy-fourth[.,]/u);
     // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
     if (names.at(-1) === "0297_linked_public_cards.sql") {
-      expect(flat).toContain("(0297, below) the one hundred and seventy-third. A step is added");
+      expect(flat).toContain("(0297, below) the one hundred and seventy-fourth. A step is added");
       for (const needle of ["(after 0297: 0297, `linked-public-cards-forward0297.json`, and", "0131 to 0297 keep 0130's"]) expect(flat, needle).toContain(needle);
     }
   });
@@ -5881,10 +5946,10 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
       ...tables, ...functions, "WAITING_ALARMS_0298_DRIFT", "WAITING_ALARMS_OWNER_UNABLE", "tests/integration/waiting-alarms-0298.test.ts"
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
-    expect(flat).toMatch(/and the team hears of work that waits too long \(0298, below\) the one hundred and seventy-fourth[.,]/u);
+    expect(flat).toMatch(/and the team hears of work that waits too long \(0298, below\) the one hundred and seventy-fifth[.,]/u);
     // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
     if (names.at(-1) === "0298_waiting_alarms.sql") {
-      expect(flat).toContain("(0298, below) the one hundred and seventy-fourth. A step is added");
+      expect(flat).toContain("(0298, below) the one hundred and seventy-fifth. A step is added");
       for (const needle of ["(after 0298: 0298, `waiting-alarms-forward0298.json`, and", "0131 to 0298 keep 0130's"]) expect(flat, needle).toContain(needle);
     }
   });

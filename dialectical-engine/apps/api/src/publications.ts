@@ -59,7 +59,8 @@ import {
 } from "./public-tree.js";
 import { questionWithPurposeLines } from "./purpose-lines.js";
 import { createPublicKeyAlarm, type PublicKeyFault } from "./public-key-alarm.js";
-import { ranOutOfTime, type PublicationCheckResult, type PublicationContentCheck } from "./publication-check/check.js";
+import { passedCopyKeyOf, ranOutOfTime, type PublicationCheckResult, type PublicationContentCheck, type RefusedKind } from "./publication-check/check.js";
+import type { RequestedPublishOutcome } from "./publish-request.js";
 import type { SynthesisPublishGate } from "./synthesis-check/publish-gate.js";
 import type { WaitingPublishOutcome } from "./publish-wait.js";
 type LabeledNumber = Node["base_score"];
@@ -205,6 +206,9 @@ function logStoryNotPublished(requestId: string, diagnostic: string): void {
   })));
 }
 
+/** `unread`: told when a part of the copy was left out because its read failed, not because there is none. */
+type Unread = Readonly<{ unread?: () => void }>;
+
 /**
  * A story that cannot be read never blocks publishing: the snapshot keeps
  * today's summary. A reader that throws, or answers with anything the public
@@ -213,7 +217,7 @@ function logStoryNotPublished(requestId: string, diagnostic: string): void {
  */
 async function readPublishableStory(
   stories: PublicationStoryReader,
-  input: Readonly<{ answer: Answer; owner: { userId: string; ownerRef: string }; source: AuthSourceContext }>
+  input: Readonly<{ answer: Answer; owner: { userId: string; ownerRef: string }; source: AuthSourceContext }> & Unread
 ): Promise<PublicStoryShort | null> {
   let story: PublicStoryShort | null;
   try {
@@ -224,6 +228,7 @@ async function readPublishableStory(
     });
   } catch (error) {
     logStoryNotPublished(input.source.requestId, storyReadDiagnostic(error));
+    input.unread?.();
     return null;
   }
   if (story === null) return null;
@@ -240,7 +245,7 @@ async function readPublishableStory(
 async function readPublishableNotChecked(
   stories: PublicationStoryReader,
   story: PublicStoryShort | null,
-  input: Readonly<{ answer: Answer; owner: { userId: string; ownerRef: string } }>
+  input: Readonly<{ answer: Answer; owner: { userId: string; ownerRef: string } }> & Unread
 ): Promise<boolean> {
   if (story?.double_checked !== false || stories.readStoryNotChecked === undefined) return false;
   try {
@@ -250,6 +255,7 @@ async function readPublishableNotChecked(
       ownerRef: input.owner.ownerRef
     }) === true;
   } catch {
+    input.unread?.();
     return false;
   }
 }
@@ -263,13 +269,14 @@ async function readPublishableNotChecked(
  */
 async function readPublishableLanguage(
   repository: PostgresPublicationRepository,
-  input: Readonly<{ runId: string; owner: { userId: string; ownerRef: string }; source: AuthSourceContext }>
+  input: Readonly<{ runId: string; owner: { userId: string; ownerRef: string }; source: AuthSourceContext }> & Unread
 ): Promise<string | null> {
   let tag: string | null;
   try {
     tag = await repository.readArgumentLanguageTag(input.runId, input.owner.userId, input.owner.ownerRef);
   } catch (error) {
     logLanguageNotPublished(input.source.requestId, storyReadDiagnostic(error));
+    input.unread?.();
     return null;
   }
   if (tag === null) return null;
@@ -295,13 +302,14 @@ function logLanguageNotPublished(requestId: string, diagnostic: string): void {
  */
 async function readPublishableReadingLevel(
   repository: PostgresPublicationRepository,
-  input: Readonly<{ runId: string; owner: { userId: string; ownerRef: string }; source: AuthSourceContext }>
+  input: Readonly<{ runId: string; owner: { userId: string; ownerRef: string }; source: AuthSourceContext }> & Unread
 ): Promise<ReadingLevel | null> {
   let level: string | null;
   try {
     level = await repository.readRunReadingLevel(input.runId, input.owner.userId, input.owner.ownerRef);
   } catch (error) {
     logReadingLevelNotPublished(input.source.requestId, storyReadDiagnostic(error));
+    input.unread?.();
     return null;
   }
   if (level === null) return null;
@@ -332,7 +340,7 @@ function logReadingLevelNotPublished(requestId: string, diagnostic: string): voi
  */
 async function readPublishableFloor(
   repository: PostgresPublicationRepository,
-  input: Readonly<{ runId: string; answer: Answer; owner: { userId: string; ownerRef: string }; source: AuthSourceContext }>
+  input: Readonly<{ runId: string; answer: Answer; owner: { userId: string; ownerRef: string }; source: AuthSourceContext }> & Unread
 ): Promise<AnswerFloor | null> {
   if (input.answer.terminal !== "COMPONENTS_ONLY") return null;
   let floor: Readonly<{ verdictState: string; leadingNodeId: string; basisIncomplete: boolean | null }> | null;
@@ -345,6 +353,7 @@ async function readPublishableFloor(
     });
   } catch (error) {
     logFloorNotPublished(input.source.requestId, storyReadDiagnostic(error));
+    input.unread?.();
     return null;
   }
   if (floor === null) return null;
@@ -383,7 +392,7 @@ function logFloorNotPublished(requestId: string, diagnostic: string): void {
  */
 export async function readPublishableMapView(
   mapViews: MapViewReader,
-  input: Readonly<{ runId: string; answer: Answer; owner: { userId: string; ownerRef: string }; source: AuthSourceContext }>
+  input: Readonly<{ runId: string; answer: Answer; owner: { userId: string; ownerRef: string }; source: AuthSourceContext }> & Unread
 ): Promise<DebateMapView | null> {
   try {
     return await mapViews.readMapView({
@@ -397,6 +406,7 @@ export async function readPublishableMapView(
       requestId: input.source.requestId,
       diagnostic: storyReadDiagnostic(error)
     })));
+    input.unread?.();
     return null;
   }
 }
@@ -459,7 +469,8 @@ export type PublicEndGameReader = Readonly<{
   readEndGame(runId: string, version: "first"): Promise<EndGame | null>;
   runHasEndGame(runId: string): Promise<boolean>;
 }>;
-type PublicBodyInput = Readonly<{
+/** `unread` is told of every part of the text left out because a read failed; the counts of AI calls are no text, so theirs is not told. */
+type PublicBodyInput = Unread & Readonly<{
   runId: string;
   answer: Answer;
   owner: { userId: string; ownerRef: string };
@@ -484,6 +495,7 @@ async function readPublishableEndGame(input: PublicBodyInput): Promise<Readonly<
     first = await reader.readEndGame(input.runId, "first");
   } catch (error) {
     tell(storyReadDiagnostic(error));
+    input.unread?.();
   }
   let had = first !== null || answer.end_game !== undefined || answer.advice_line === true;
   if (!had) {
@@ -491,6 +503,7 @@ async function readPublishableEndGame(input: PublicBodyInput): Promise<Readonly<
       had = await reader.runHasEndGame(input.runId);
     } catch (error) {
       tell(storyReadDiagnostic(error));
+      input.unread?.();
     }
   }
   const advice = had ? answer.end_game?.harm ?? (answer.advice_line === true || first?.harm === true) : null;
@@ -651,8 +664,12 @@ export type PublicPageView = Readonly<{ asOf: PublicPageAsOf; added: readonly Ad
  */
 type PublicPageAsked = Readonly<{ withOneCompany?: boolean; listRow?: boolean; forDig?: boolean }>;
 
-/** A snapshot built and not yet published: what it holds, its advice flag, its new reference, when it was made, and the pen name it was made under. */
-type StagedPublication = Readonly<{ publicDebate: PublicDebate; advice: boolean | null; publicationRef: string; occurredAt: Date; pseudonym: string }>;
+/**
+ * A snapshot built and not yet published: what it holds, its advice flag, its new reference, when it was made, and the pen name it was made
+ * under. `whole` false: a part of its text could not be read, so it is not the copy the debate has.
+ */
+type StagedPublication = Readonly<{ publicDebate: PublicDebate; advice: boolean | null; publicationRef: string; occurredAt: Date; pseudonym: string;
+  whole: boolean }>;
 
 /**
  * That snapshot as its plain text alone: without the end game and what each path settled for it. Its advice flag stays, so the page is
@@ -696,6 +713,23 @@ export function publicCopyDigestOf(debate: PublicDebate, pseudonym: string): str
   const answer = { ...body.answer, nodes: body.answer.nodes?.map(({ staleness_state: _state, relevant_as_of: _asOf, ...node }) => node) };
   return createHash("sha256").update(canonicalJson({ v: 1, body: { ...body, answer }, pseudonym }), "utf8").digest("hex");
 }
+
+/**
+ * Migration 0296: what identifies the copy a person agreed to, for a press the site keeps for as long as it takes. As publicCopyDigestOf,
+ * and without the counts of AI calls, AIs, searches and digs: they move while the request waits, with each call of the debate and of its
+ * private digs, and are no part of what the person agreed to. The published copy carries the counts of the moment it goes public.
+ */
+export function agreedCopyDigestOf(debate: PublicDebate, pseudonym: string): string {
+  const { calls: _calls, ...agreed } = debate;
+  return createHash("sha256").update(`agreed:2:${publicCopyDigestOf(agreed, pseudonym)}`, "utf8").digest("hex");
+}
+
+/** What publishing a request the site keeps needs (migration 0296): the two steps of the try that holds it. */
+export type RequestedPublicationStore = Readonly<{
+  prepare(publicationRef: string): Promise<Readonly<{ outcome: "PREPARED" | "NOT_TAKEN" | "ALREADY_PUBLIC" | "COLLISION"; grantTokenHash: string | null }>>;
+  publish(input: Readonly<{ publicationRef: string; grantTokenHash: string; content: CryptoEnvelope; presentedAt: Date;
+    expectedPseudonym: string }>): Promise<"PUBLISHED" | "NOT_TAKEN" | "CHANGED" | "NO_INTENT">;
+}>;
 
 /** Decision 13: what a Free debate's publishing needs without a session: the sweep's own, one per pass. */
 export type FreePublicationStore = Readonly<{
@@ -777,6 +811,8 @@ export interface PublicationApplication {
   publicCopyDigest?(input: Readonly<{
     runId: string; answer: Answer; authenticated: AuthenticatedSession; source: AuthSourceContext; contentLease?: PublicationContentLease;
   }>): Promise<string | null>;
+  /** Migration 0296: the digest of the copy the person agrees to (agreedCopyDigestOf), and the pen name the copy goes out under: what a press the site keeps is bound to. */
+  publicCopyOf?(input: Parameters<NonNullable<PublicationApplication["publicCopyDigest"]>>[0]): Promise<Readonly<{ digest: string; pseudonym: string }> | null>;
   publish(input: Readonly<{
     runId: string;
     answer: Answer;
@@ -946,7 +982,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
       const { body, advice } = await this.#buildPublicDebateBody({ runId: input.runId, answer: input.answer, owner, source: input.source });
       const publicationRef = randomUUID();
       const occurredAt = this.clock();
-      return Object.freeze({ publicationRef, occurredAt, pseudonym, advice, publicDebate: PublicDebateSchema.parse({ public_ref: publicationRef, author_pseudonym: pseudonym, published_at: occurredAt.toISOString(), ...body,
+      return Object.freeze({ publicationRef, occurredAt, pseudonym, advice, whole: true, publicDebate: PublicDebateSchema.parse({ public_ref: publicationRef, author_pseudonym: pseudonym, published_at: occurredAt.toISOString(), ...body,
         question: questionWithPurposeLines(body.question, input.purposeLines ?? undefined) }) });
     });
     if (built === null) return "NOT_WAITING";
@@ -1005,14 +1041,30 @@ export class PostgresPublicationApplication implements PublicationApplication {
    * builds it, so a press kept as a wait is bound to what the person pressed on. Null: there is no copy to build (a dig, a debate
    * already public, or not the owner's now).
    */
-  async publicCopyDigest(input: Readonly<{
+  async publicCopyDigest(input: Parameters<PostgresPublicationApplication["publicCopyOf"]>[0]): Promise<string | null> {
+    const staged = await this.#pressedCopy(input);
+    return staged === null ? null : publicCopyDigestOf(staged.publicDebate, staged.pseudonym);
+  }
+
+  /**
+   * Migration 0296: the copy a kept press is bound to (agreedCopyDigestOf) and its pen name. A copy with a part that could not be read is
+   * built once more, and then the press fails: bound to it, the request would end as changed at its first try.
+   */
+  async publicCopyOf(input: Readonly<{
     runId: string; answer: Answer; authenticated: AuthenticatedSession; source: AuthSourceContext; contentLease?: PublicationContentLease;
-  }>): Promise<string | null> {
+  }>): Promise<Readonly<{ digest: string; pseudonym: string }> | null> {
+    const first = await this.#pressedCopy(input);
+    const staged = first === null || first.whole ? first : await this.#pressedCopy(input);
+    if (staged === null) return null;
+    if (!staged.whole) throw new Error("PUBLICATION_COPY_UNREAD");
+    return Object.freeze({ digest: agreedCopyDigestOf(staged.publicDebate, staged.pseudonym), pseudonym: staged.pseudonym });
+  }
+
+  async #pressedCopy(input: Parameters<PostgresPublicationApplication["publicCopyOf"]>[0]): Promise<StagedPublication | null> {
     const lease: PublicationContentLease = input.contentLease ?? { run: (use) => use(), readAnswer: async () => input.answer };
     if (input.answer.run_ref !== input.runId || input.answer.terminal === "BLOCKED") return null;
-    const staged = await lease.run(() => this.stageOwnedPublication({ runId: input.runId, answer: input.answer,
+    return lease.run(() => this.stageOwnedPublication({ runId: input.runId, answer: input.answer,
       owner: { userId: input.authenticated.userId, ownerRef: input.authenticated.ownerRef }, source: input.source }));
-    return staged === null ? null : publicCopyDigestOf(staged.publicDebate, staged.pseudonym);
   }
 
   /**
@@ -1100,6 +1152,112 @@ export class PostgresPublicationApplication implements PublicationApplication {
         }
         return published === "PUBLISHED" ? Object.freeze({ kind: "PUBLISHED" as const }) : published === "CHANGED" ? changed
           : published === "NOT_WAITING" ? ended : unavailable;
+      } finally {
+        cipher.close();
+      }
+    });
+  }
+
+  /**
+   * Migration 0296: ONE TRY OF A PRESS THE SITE KEEPS, with no session (publish-request.ts). It asks what an owner's Publish asks, in this
+   * order: the answer and the copy are the ones the person agreed to; the end-of-debate check; the publication check, unless this very copy
+   * passed it before; and only then whether that first check's mark needs a person on the team, so nobody is asked to read a debate the
+   * second check refuses anyway. Under the lease that publishes, the answer is read again and the database asks every condition again.
+   */
+  async publishRequestedDebate(input: Readonly<{
+    runId: string; answerId: string; answerVersion: number; owner: { userId: string; ownerRef: string }; source: AuthSourceContext;
+    /** The digest of the copy the person agreed to (agreedCopyDigestOf): only that copy goes public. */
+    publicCopyDigest: string;
+    /** The key of the copy that passed the publication check before (passedCopyKeyOf), and where a new one is kept the moment it is known. */
+    passedCopyKey: string | null; keepPassed(key: string): Promise<void>;
+    /** What the check said when it refused this very copy before: the same refusal again, and no AI is asked. */
+    refusedBefore: Readonly<{ statement: PublicationRefusalStatement; refused: readonly RefusedKind[] }> | null;
+    contentCheck: PublicationContentCheck;
+    /** `markedVersion`: after a decision that asks for an approval, the answer version the check marked. */
+    endCheck: FreeEndCheck & Readonly<{ markedVersion(): number | null }>;
+    store: RequestedPublicationStore; lease: PublicationContentLease;
+  }>): Promise<RequestedPublishOutcome> {
+    const later = Object.freeze({ kind: "LATER" as const, ours: true });
+    /** The end-of-debate check, or what stands beside its answer, may still move by itself. */
+    const beingChecked = Object.freeze({ kind: "LATER" as const, ours: false });
+    const waiting = Object.freeze({ kind: "WAITING_FOR_AIS" as const });
+    const endedAs = (reason: "ANSWER_CHANGED" | "PEN_NAME_CHANGED" | "REMOVED" | "NOT_ALLOWED"): RequestedPublishOutcome => Object.freeze({ kind: "ENDED" as const, reason });
+    const pressedOn = (answer: Answer): boolean => answer.run_ref === input.runId && answer.answer_id === input.answerId
+      && answer.answer_version === input.answerVersion;
+    const removed = async (): Promise<boolean> =>
+      await input.endCheck.stateOf({ runId: input.runId, answerId: input.answerId, answerVersion: input.answerVersion }) === "REMOVED";
+    let answer: Answer | null;
+    try {
+      answer = await input.lease.run(input.lease.readAnswer);
+    } catch (error) {
+      // Erased meanwhile: the site's own look (identity.settle_publish_requests) ends the request with that reason.
+      if (error instanceof TypedDomainError && error.code === "PRIVATE_CONTENT_ERASED") return later;
+      throw error;
+    }
+    if (answer === null) return await removed() ? endedAs("REMOVED") : later;
+    if (answer.terminal === "BLOCKED") return endedAs("NOT_ALLOWED");
+    if (!pressedOn(answer)) return endedAs("ANSWER_CHANGED");
+    const pressed = answer;
+    const staged = await input.lease.run(() => this.stageOwnedPublication({ runId: input.runId, answer: pressed, owner: input.owner, source: input.source }));
+    // No copy to build: public already, or no longer the owner's. The site's own look says which.
+    if (staged === null) return later;
+    // A part that could not be read just now is no change of the debate.
+    if (!staged.whole) return later;
+    if (agreedCopyDigestOf(staged.publicDebate, staged.pseudonym) !== input.publicCopyDigest) return endedAs("ANSWER_CHANGED");
+    if (isRunContentLeaseHeld()) throw new TypeError("PUBLICATION_CHECK_UNDER_CONTENT_LEASE");
+    // AIs do not always answer the same, so a copy that was refused is not put to any of them again, the end-of-debate check's included.
+    const { refusedBefore } = input;
+    if (refusedBefore !== null && await removed()) return endedAs("REMOVED");
+    const endChecked = refusedBefore !== null ? null
+      : await this.#endCheckOf({ runId: input.runId, answer, source: input.source, endCheck: input.endCheck, lease: input.lease });
+    // The check says the same when its person deleted the debate meanwhile, which the site's own look tells apart.
+    if (endChecked === "REMOVED") return await removed() ? endedAs("REMOVED") : beingChecked;
+    // The debate just finished and its own check is still running: no AI is missing, and the page goes on saying that it is being checked.
+    if (endChecked === "WAITING_FOR_CHECK") return beingChecked;
+    if (endChecked !== null && endChecked !== "WAITING_FOR_APPROVAL") return waiting;
+    // Always the whole copy, its end game included, and never its plain text (`plainTextOf`): every part that passed is kept between tries, so
+    // a check that runs out of time goes on from there, and the kept "passed" stands for exactly the text that is sealed below.
+    const passKey = passedCopyKeyOf(input.publicCopyDigest);
+    if (refusedBefore !== null || input.passedCopyKey !== passKey) {
+      const checked: PublicationCheckResult = refusedBefore !== null ? { outcome: refusedBefore.statement.outcome, ...refusedBefore }
+        : await input.contentCheck.check({ runId: input.runId, snapshot: staged.publicDebate });
+      // Deleted while it was checked: no AI is missing, and the site's own look ends the request with that reason.
+      if (checked.outcome === "UNAVAILABLE" && checked.debate_gone === true) return beingChecked;
+      if (checked.outcome === "BLOCK" || checked.outcome === "UNSURE") {
+        // WHERE A CLEANED VERSION TAKES OVER: a refusal ends the request today. A version without the refused parts is made and asked about
+        // from here, under the request's stages PREPARING_VERSION, NEEDS_ANSWER and KEPT_PRIVATE.
+        return Object.freeze({ kind: "ENDED" as const, reason: "REFUSED" as const, statement: checked.statement, refused: checked.refused ?? [] });
+      }
+      if (checked.outcome !== "ALLOW") return waiting;
+      await input.keepPassed(passKey);
+    }
+    if (endChecked === "WAITING_FOR_APPROVAL") {
+      const reviewOrigin = input.endCheck.markedVersion();
+      return reviewOrigin === null ? later : Object.freeze({ kind: "NEEDS_TEAM" as const, reviewOrigin });
+    }
+    return input.lease.run(async (): Promise<RequestedPublishOutcome> => {
+      const current = await input.lease.readAnswer();
+      if (current === null) return await removed() ? endedAs("REMOVED") : later;
+      if (!pressedOn(current)) return endedAs("ANSWER_CHANGED");
+      const state = await input.endCheck.stateOf({ runId: input.runId, answerId: input.answerId, answerVersion: input.answerVersion });
+      if (state === "REMOVED") return endedAs("REMOVED");
+      if (state !== "SHOW") return beingChecked;
+      const prepared = await input.store.prepare(staged.publicationRef);
+      if (prepared.outcome === "NOT_TAKEN" || prepared.outcome === "ALREADY_PUBLIC") return Object.freeze({ kind: "NOT_TAKEN" as const });
+      if (prepared.outcome !== "PREPARED" || prepared.grantTokenHash === null) return later;
+      const cipher = await this.cipher.create(staged.publicationRef, input.runId);
+      try {
+        const content = cipher.encrypt(storedPublicCopyOf(staged.publicDebate));
+        const pieces = sealedPiecesOf(cipher, staged);
+        const published = await input.store.publish({ publicationRef: staged.publicationRef, grantTokenHash: prepared.grantTokenHash, content,
+          presentedAt: staged.occurredAt, expectedPseudonym: staged.pseudonym });
+        if (published !== "PUBLISHED") await this.cipher.destroy(staged.publicationRef).catch(() => undefined);
+        else {
+          this.#tooLongWithEndGame.delete(input.runId.toLowerCase());
+          await this.#recordPieces(staged.publicationRef, input.owner.ownerRef, pieces);
+        }
+        return published === "PUBLISHED" ? Object.freeze({ kind: "PUBLISHED" as const }) : published === "CHANGED" ? endedAs("PEN_NAME_CHANGED")
+          : published === "NOT_TAKEN" ? Object.freeze({ kind: "NOT_TAKEN" as const }) : later;
       } finally {
         cipher.close();
       }
@@ -1477,8 +1635,9 @@ export class PostgresPublicationApplication implements PublicationApplication {
       input.owner.ownerRef
     );
     if (pseudonym === null) return null;
+    let whole = true;
     const { body, advice } = await this.#buildPublicDebateBody({
-      runId: input.runId, answer: input.answer,
+      runId: input.runId, answer: input.answer, unread: () => { whole = false; },
       owner: input.owner,
       source: input.source
     });
@@ -1490,7 +1649,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
       published_at: occurredAt.toISOString(),
       ...body
     });
-    return Object.freeze({ publicDebate, advice, publicationRef, occurredAt, pseudonym });
+    return Object.freeze({ publicDebate, advice, publicationRef, occurredAt, pseudonym, whole });
   }
 
   /** Provision, encrypt and publish the snapshot the check allowed, under the caller's (fresh) lease. */

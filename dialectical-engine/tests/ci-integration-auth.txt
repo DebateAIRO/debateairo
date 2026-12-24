@@ -228,6 +228,11 @@ tests/integration/debate-ai-calls-0236.test.ts
 # Stop waiting; a wait ended by a changed answer, an erased debate, a closing account, a Free plan and a change of hands; the bound of
 # tries; a money stop; who may call what; the account's deletion; and the step applied twice.
 tests/integration/publish-waits-0237.test.ts
+# Make public as a request the site keeps and finishes (0296): the press and its lost answer; AIs down for a day, a sign-out and a server
+# that goes down in the middle; the answers kept so nothing is asked twice; each thing that stops it, with its reason, before a try and
+# between the checks and the publish; the team's reading; an older wait beside it; a deletion at the same moment; what moves an open
+# page; who may call what; and the step applied twice.
+tests/integration/publish-requests-0296.test.ts
 # Cache writes (0238): the ledger writes what a call wrote to the vendor's prompt cache and its one-hour part, and makes them fit
 # (a broken count, a part above the whole or without it written as null); the CHECKs refuse a negative count, a part above the whole
 # and a part without it written past the ledger; rows written without the columns stay NULL; and the step applied twice.

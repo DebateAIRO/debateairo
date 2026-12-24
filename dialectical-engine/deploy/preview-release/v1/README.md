@@ -5296,6 +5296,7 @@ The points, each to be done first but for the exceptions above:
     `v4.digFailed.stoppedKept`, `v4.digBrief.preparedAgain`;
   - what a failed debate took of the quota: `v4.debate.failedSomeTaken`, `v4.failed.continueCounts`;
   - taking back a debate that waits: `v4.wait.cancelledKept`, `v4.wait.cancelFailed`;
+  - Make public, when the site finishes it by itself: `v4.publishRequest.*`;
   - single lines: `v4.web.oneReader`, `v4.wordsKept`.
 - **(g) Go through the open faults that the final review of 23 December placed before any upload.** They are in the file
   `final-review-stage1.md`, under "Pile 2", in the build ledger `2026-12-21-intent-first` (kept outside this repository).
@@ -8669,6 +8670,11 @@ stop and 25 minutes after that it is stopped. Which script depends on where the 
   works, also with a question left while its paths were still being written. Only "What should the answer give you?" is
   not among the questions shown there. It is there again when the new release serves again, unless the person changed the
   question on that release meanwhile.
+- **A press of Make public that still waited is not shown there:** the page says "Private" and has no Stop, and nothing is
+  published meanwhile. Once a release with this change serves again, the press goes on by itself and the debate can become
+  public, days later. So before the next upload (or WB3), look, in a root shell with `psqlq` defined:
+  `psqlq "SELECT run_id, stage, asked_at FROM identity.publish_request WHERE ended_at IS NULL"`. No line: nothing waits.
+  Any line: ask the owner first, who asks each of those people whether they still want it.
 
 The rest is back when the new release serves again: nothing stored is lost.
 

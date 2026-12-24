@@ -111,6 +111,8 @@ import {
   PublicationTransitionSchema,
   PublishWaitCancelledSchema,
   PublishWaitingSchema,
+  PublishNotKeptSchema,
+  PublishRequestStateSchema,
   RunVisibilitySchema,
   LINKED_PUBLIC_CARDS_OFFERED,
   OwnerPublicChangesSchema,
@@ -462,6 +464,7 @@ import { MadeByNewerReleaseError, madeByNewerRelease } from "./made-by-newer-rel
 import type { PublicationContentCheck } from "./publication-check/check.js";
 import { UNCONFIGURED_SYNTHESIS_PUBLISH_GATE, type SynthesisPublishGate } from "./synthesis-check/publish-gate.js";
 import type { PublishWaits } from "./publish-wait.js";
+import { olderWaitOf, type PublishRequests } from "./publish-request.js";
 import { createPublicationReviewOwnerRoutes } from "./publication-review/owner.js";
 import { OPEN_SYNTHESIS_ANSWER_ACCESS, type SynthesisAnswerAccess } from "./synthesis-check/hold.js";
 import type { AnswerStoryApplication } from "./stories.js";
@@ -1748,6 +1751,8 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "POST /v1/runs/{id}/publish", auth: "user", resource: "run-owner", action: "publish" },
   // Migration 0237: the person stops a Publish that waits for its checks, owner-scoped in the database.
   { route: "POST /v1/runs/{id}/publish-wait/cancel", auth: "user", resource: "run-owner", action: "cancel-publish-wait" },
+  // Migration 0296: where the owner's latest Make public stands, owner-scoped in the database.
+  { route: "GET /v1/runs/{id}/publish-request", auth: "user", resource: "run-owner", action: "read-publish-request" },
   // Migration 0250: the one check on the person's own dig of a public debate, owner-scoped in the database.
   { route: "GET /v1/runs/{id}/dig-check", auth: "user", resource: "run-owner", action: "read-dig-check" },
   { route: "POST /v1/runs/{id}/dig-check", auth: "user", resource: "run-owner", action: "send-dig-version" },
@@ -2240,6 +2245,11 @@ export interface ApiOptions {
    * Absent, a check that could not run answers 503 PUBLICATION_CHECK_UNAVAILABLE as before, and POST /v1/runs/{id}/publish-wait/cancel 404.
    */
   readonly publishWaits?: PublishWaits;
+  /**
+   * Migration 0296 (./publish-request.ts): every press of Make public is kept as a request the site finishes by itself, and answered at once.
+   * `publishWaits` beside it goes on telling and stopping the waits opened before. Absent, a press runs its checks inside its own request.
+   */
+  readonly publishRequests?: PublishRequests;
   /**
    * Migration 0250: the one check on a person's own dig of a public debate: its rounds, its proposal and the person's version for a re-check.
    * `pool`: the request pool (the person's own request reaches only their own dig). `recheckShare`: what one re-check is expected to take
@@ -6917,12 +6927,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // Migration 0237: on the owner's finished debates, a Publish that waits for its checks, or one that ended without publishing and that
     // the owner has not seen on the debate's page yet. A read that fails leaves the rows without the mark.
     const authenticatedOwner = request.authenticatedSession;
-    const waitMarks: ReadonlyMap<string, "WAITING" | "NOT_PUBLISHED"> = options.publishWaits === undefined || authenticatedOwner === undefined
-      || items.length === 0 ? new Map()
-      : await options.publishWaits.readOwnList({ runIds: items.map((row) => row.run_ref), authenticated: authenticatedOwner })
-        .catch(() => new Map<string, "WAITING" | "NOT_PUBLISHED">());
+    const marksOf = async (from: Pick<PublishWaits, "readOwnList"> | undefined): Promise<ReadonlyMap<string, "WAITING" | "NOT_PUBLISHED">> =>
+      from === undefined || authenticatedOwner === undefined || items.length === 0 ? new Map()
+        : from.readOwnList({ runIds: items.map((row) => row.run_ref), authenticated: authenticatedOwner })
+          .catch(() => new Map<string, "WAITING" | "NOT_PUBLISHED">());
+    const [waitMarks, requestMarks] = await Promise.all([marksOf(options.publishWaits), marksOf(options.publishRequests)]);
     const waitPart = (runRef: string) => {
-      const mark = waitMarks.get(runRef.toLowerCase());
+      const marks = [requestMarks.get(runRef.toLowerCase()), waitMarks.get(runRef.toLowerCase())];
+      // One that is still open is what happens now, whatever the other kind ended as.
+      const mark = marks.includes("WAITING") ? "WAITING" : marks[0] ?? marks[1];
       return mark === undefined ? {} : { publish_wait: mark };
     };
     // Migration 0265: a run that is a dig of the person's private copy names the public debate it belongs to, so the list never draws it as
@@ -7291,8 +7304,18 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       });
       if (visibility === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
       // Migration 0237: a private debate's publishing wait, or how the latest one ended, told to its owner. A read that fails says nothing more.
-      const wait = visibility.state !== "PRIVATE" || visibility.dig === true || options.publishWaits === undefined ? null
+      const told = visibility.state === "PRIVATE" && visibility.dig !== true;
+      // Migration 0296: a press the site keeps is the debate's latest, so a page that knows only the older wait is told of it in those words.
+      const asked = !told || options.publishRequests === undefined ? null
+        : await options.publishRequests.readOwn({ runId, authenticated }).catch(() => null);
+      const wait = !told || options.publishWaits === undefined || (asked !== null && asked.state !== "NONE" && asked.state !== "ENDED") ? null
         : await options.publishWaits.readOwn({ runId, authenticated }).catch(() => null);
+      // A wait still open beside a press that ended is what happens now: it is told, and can be stopped.
+      if (asked !== null && asked.state !== "NONE" && wait?.state !== "WAITING") {
+        const older = olderWaitOf(asked);
+        if (older !== null && asked.state === "ENDED") await options.publishRequests?.markSeen({ runId, authenticated }).catch(() => undefined);
+        return reply.send(RunVisibilitySchema.parse(older === null ? visibility : { ...visibility, publish_wait: older }));
+      }
       // An ending told here is no longer news on the owner's list. A mark that fails to be written leaves the list's mark as it was.
       if (wait !== null && wait.state !== "WAITING") await options.publishWaits?.markSeen({ runId, authenticated }).catch(() => undefined);
       return reply.send(RunVisibilitySchema.parse(wait === null ? visibility : { ...visibility, publish_wait: wait }));
@@ -7348,6 +7371,85 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       : await Promise.resolve().then(() => options.publicTree!.contributions.readOwnRefusals(ownerRef, runId)).catch((): readonly OwnDigRefusal[] => []);
     return reply.send({ ...answer, contribution: withRefusals(told, contribution.dig_run_id, refusals) });
   });
+  /**
+   * Migration 0296: MAKE PUBLIC, KEPT. The press asks no AI: it is bound to the copy as it is now, kept with its confirmation, and answered
+   * (202); the site carries it from there. What stands in the way is said by its own name, to the debate's owner alone; for anyone else, and
+   * for a debate that is not one to publish, it is the same RUN_NOT_FOUND as ever. A press whose answer was lost reads as what it did: it
+   * finds its own request, or the debate public.
+   */
+  const keepPublishRequest = async (request: FastifyRequest, reply: FastifyReply,
+    press: Readonly<{ runId: string; authenticated: AuthenticatedSession; grantToken: string }>) => {
+    const { runId, authenticated } = press;
+    const publications = options.publications!, requests = options.publishRequests!;
+    const kept = () => reply.status(202).send(PublishWaitingSchema.parse({ state: "WAITING_FOR_CHECKS" }));
+    const notKept = (error: "CONFIRMATION_EXPIRED" | "ALREADY_PUBLIC") => reply.status(409).send(PublishNotKeptSchema.parse({ error, message: error }));
+    const notFound = () => reply.status(404).send({ error: "RUN_NOT_FOUND" });
+    const [visibility, granted] = [await publications.readOwnedVisibility({ runId, authenticated }),
+      await publications.preflightGrant({ runId, authenticated, grantToken: press.grantToken, action: "PUBLISH" })];
+    if (!granted) {
+      if (visibility?.state === "PUBLISHED") return notKept("ALREADY_PUBLIC");
+      if (visibility !== null && visibility.dig !== true && await waitsAlready(runId, authenticated)) return kept();
+      await publications.auditPreflightDenial({ authenticated, requestId: request.id });
+      return visibility === null || visibility.dig === true ? notFound() : notKept("CONFIRMATION_EXPIRED");
+    }
+    if (visibility?.dig === true || await publications.isDig?.({ runId, authenticated }) === true) {
+      return reply.status(409).send(DigNotPublishableSchema.parse({ error: DIG_NOT_PUBLISHABLE, message: DIG_NOT_PUBLISHABLE }));
+    }
+    if (visibility === null) return notFound();
+    if (visibility.state === "PUBLISHED") return notKept("ALREADY_PUBLIC");
+    if (await waitsAlready(runId, authenticated)) return kept();
+    // NV-46: each press the site takes on is counted per owner, because its checks are paid ones.
+    if (!admitOrRefuse(reply, "publishChecks", "POST /v1/runs/{id}/publish", authenticated.ownerRef)) return reply;
+    const contentLease = {
+      run: <T>(use: () => Promise<T>) => options.application.withContentLease(runId, use),
+      readAnswer: () => options.application.readRunAnswer(runId, request.session, ownershipFor(request))
+    };
+    const answer = await contentLease.run(contentLease.readAnswer).catch((error: unknown) => {
+      if (!(error instanceof TypedDomainError) || error.code !== "PRIVATE_CONTENT_ERASED") throw error;
+      return null;
+    });
+    if (answer === null) {
+      const access = options.synthesisAnswerAccess ?? OPEN_SYNTHESIS_ANSWER_ACCESS;
+      if (await access.ownerOf?.(runId) === authenticated.ownerRef && await access.stateOf({ runId }) === "REMOVED"
+        && await access.removalNoticeExists(authenticated.ownerRef)) {
+        return reply.status(410).send({ error: DEBATE_REMOVED_BY_CHECK, message: DEBATE_REMOVED_BY_CHECK });
+      }
+      return notFound();
+    }
+    const copy = await publications.publicCopyOf?.({ runId, answer, authenticated, source: sourceFor(request), contentLease }) ?? null;
+    if (copy === null) return notFound();
+    const pressed = await requests.open({ runId, authenticated, grantToken: press.grantToken, answer, copy });
+    switch (pressed) {
+      case "ASKED": case "ALREADY": return kept();
+      case "ALREADY_PUBLIC": return notKept("ALREADY_PUBLIC");
+      case "CONFIRMATION_EXPIRED": return notKept("CONFIRMATION_EXPIRED");
+      case "CHANGED": case "NOT_ALLOWED": return notFound();
+      default: return exhaustive(pressed);
+    }
+  };
+  /** Whether a press of Make public on this debate is under way, kept by this release or by the one before. */
+  const waitsAlready = async (runId: string, authenticated: AuthenticatedSession): Promise<boolean> => {
+    const state = (await options.publishRequests?.readOwn({ runId, authenticated }))?.state;
+    if (state === "CHECKING" || state === "WAITING_FOR_AIS" || state === "NEEDS_TEAM" || state === "WITH_TEAM") return true;
+    return (await options.publishWaits?.readOwn({ runId, authenticated }))?.state === "WAITING";
+  };
+  // Migration 0296: where the owner's latest Make public stands. An ending told here is no longer news on their list.
+  api.get<{ Params: { id: string } }>(
+    "/v1/runs/:id/publish-request",
+    routePolicy("GET /v1/runs/{id}/publish-request"),
+    async (request, reply) => {
+      const parsedRunId = ResourceIdSchema.safeParse(request.params.id);
+      const runId = parsedRunId.success ? await resolvedRunId(options, parsedRunId.data) : null;
+      const authenticated = request.authenticatedSession;
+      if (runId === null || authenticated === undefined || options.publications === undefined || options.publishRequests === undefined
+        || await options.publications.readOwnedVisibility({ runId, authenticated }) === null) {
+        return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+      }
+      const state = await options.publishRequests.readOwn({ runId, authenticated });
+      if (state.state === "ENDED") await options.publishRequests.markSeen({ runId, authenticated }).catch(() => undefined);
+      return reply.header("Cache-Control", "no-store").send(PublishRequestStateSchema.parse(state));
+    }
+  );
   api.post<{ Params: { id: string } }>(
     "/v1/runs/:id/publish",
     credentialRoutePolicy("POST /v1/runs/{id}/publish"),
@@ -7363,6 +7465,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       if (options.publications === undefined) {
         return reply.status(503).send({ error: "PUBLICATION_UNAVAILABLE" });
       }
+      if (options.publishRequests !== undefined) return keepPublishRequest(request, reply, { runId, authenticated, grantToken: input.step_up_grant });
       if (!await options.publications.preflightGrant({
         runId,
         authenticated,
@@ -7486,7 +7589,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       if (runId === null || authenticated === undefined || options.publishWaits === undefined) {
         return reply.status(404).send({ error: "RUN_NOT_FOUND" });
       }
-      const cancelled = await options.publishWaits.cancel({ runId, authenticated });
+      // Both kinds, always: after a switch back to the release before, which keeps only waits, a debate may have one of each open.
+      const stopped = [await options.publishRequests?.cancel({ runId, authenticated }), await options.publishWaits.cancel({ runId, authenticated })];
+      const cancelled = stopped.includes("STOPPED") || stopped.includes("CANCELLED") ? "CANCELLED" : "NOT_WAITING";
       return reply.header("Cache-Control", "no-store").send(PublishWaitCancelledSchema.parse({ state: cancelled }));
     }
   );
