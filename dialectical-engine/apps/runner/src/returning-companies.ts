@@ -60,8 +60,8 @@ export const PROBE_NOT_FROM = Object.freeze({
  * So an AI that left this many of the looks' probes in a row that way (the first half hour of looks) is asked once an hour, not at every
  * look, until it answers anybody.
  */
-export const UNANSWERED_PROBES_THEN_HOURLY = 6;
-export const UNANSWERED_PROBE_WAIT_MS = 60 * 60_000;
+const UNANSWERED_PROBES_THEN_HOURLY = 6;
+const UNANSWERED_PROBE_WAIT_MS = 60 * 60_000;
 /** A gate answers its state from a read at most a second old: the next probe, and the naming of an AI that answered, wait this long. */
 const PROBE_PAUSE_MS = 1_500;
 /**
