@@ -8,6 +8,7 @@ import {
 } from "@/components/v4/V4PublicLane";
 import { placeAboutLine } from "@/components/v4/digAbout";
 import { t } from "@/lib/i18n/translate";
+import { signInWasDeclinedSince } from "@/lib/signInAgain";
 import { crisisWordsOf, digTargetQuestions } from "@/lib/v4/askText";
 import { effectiveDigMode } from "@/lib/v4/askConfig";
 import { publicDebateLevel, readingLevelOf } from "@/lib/v4/debateLevel";
@@ -201,7 +202,13 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
     let ownView = 0;
     const pickFields = (sent.parent.picks ?? []).map((pick) => (pick.kind === "OWN_VIEW" ? written[ownView++] ?? null : null));
     const boxKey = publicDigBoxKey(publicRef, placeKeyOf(path), inCopy !== null);
+    const typedHere = (): readonly DigTypedWords[] => [...typedViews(press.views), ...typedInBrief(press.brief)];
     const send = async (dig: PendingDig): Promise<DigUndoResult> => {
+      // The sign-in this dig needs was asked for and declined after its press (for another dig): it is not asked for twice.
+      if (dig.oneCompany === undefined && signInWasDeclinedSince(dig.sendsAt - DIG_UNDO_MS)) {
+        const kept = typedHere();
+        return { kind: "REFUSED", message: t(catalog, "v4.undo.cancelled"), ...(kept.length === 0 ? {} : { typed: kept }) };
+      }
       let outcome: V4AskOutcome;
       sentFrom.current = placeKeyOf(path);
       sentViews.current = pickFields;
@@ -233,7 +240,7 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
       if (outcome.kind === "REFUSED") {
         // The page is out of date: it is read again and redrawn first, so the reason is said beside what it speaks of. A box still there
         // takes the refusal over with the words still in it; one that went leaves them in the site's note.
-        const typed = outcome.pageChanged === undefined ? [] : [...typedViews(press.views), ...typedInBrief(press.brief)];
+        const typed = outcome.pageChanged === undefined && outcome.signInEnded !== true ? [] : typedHere();
         const own = several ? document.querySelector("[data-several-cards]") : digBoxAt(placeKeyOf(path));
         const shown = outcome.pageChanged !== undefined && mounted.current ? await readAgain(outcome.pageChanged, own) : NOT_DRAWN;
         const redrawn = outcome.pageChanged === undefined ? null : redrawnDigCauseKey(outcome.pageChanged, shown, sent.parent.places);

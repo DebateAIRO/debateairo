@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, type Dispatch, type ReactNode, type Set
 import type { StartPaths } from "@debateai/contract";
 import type { AskRoom } from "@/lib/billing/room";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { signInWasDeclinedSince } from "@/lib/signInAgain";
 import { recordDig } from "./accountMemory.js";
 import { crisisWordsOf, digLanguageOf, digQuestion, digTargetQuestions, ownWords } from "./askText.js";
 import {
@@ -162,6 +163,18 @@ export function useDigQueue(input: Readonly<{
   }, []);
   const waitingDigs = useDigUndo();
 
+  // The brief closed at Start, so what was written in it goes with the note of a dig that did not start. A view still picked at a place the
+  // map still shows stays there and is not said twice; one whose path went from the map has no other place left.
+  const typedIn = (dig: PendingDig): readonly DigTypedWords[] => {
+    const placeShown = dig.target.kind !== "picks" || dig.target.path === null
+      || (mapRef.current !== null && findPath(mapRef.current, dig.target.path.id) !== null);
+    const onTray = new Set(mounted.current && placeShown ? draftRef.current.picks.map((pick) => pick.key) : []);
+    const views = dig.target.kind !== "picks" ? [] : dig.target.picks.flatMap((pick): readonly DigTypedWords[] =>
+      (pick.kind === "OWN_VIEW" && !onTray.has(pick.key) ? [{ of: "VIEW", text: pick.text }] : []));
+    return [...views, ...typedInBrief(dig.brief)];
+  };
+  const notStarted = (message: string, typed: readonly DigTypedWords[]): DigUndoResult => ({ kind: "REFUSED", message, ...(typed.length === 0 ? {} : { typed }) });
+
   /**
    * Leaves for the author's private copy. Going there loads the page anew, so it waits until the dig that just started has settled in the
    * site's list: while one is still being sent, the browser would ask whether to leave.
@@ -174,6 +187,8 @@ export function useDigQueue(input: Readonly<{
 
   /** `press`: the digs kept private that one press started together, and those of them that have started. */
   const send = async (dig: PendingDig, parentRunId: string, parentQuestionLine: string, press?: Readonly<{ size: number; started: Set<string> }>): Promise<DigUndoResult> => {
+    // The sign-in this dig needs was asked for and declined after its press (for another dig): it is not asked for twice.
+    if (dig.oneCompany === undefined && signInWasDeclinedSince(dig.sendsAt - DIG_UNDO_MS)) return notStarted(t(catalog, "v4.undo.cancelled"), typedIn(dig));
     let outcome: V4AskOutcome;
     // The paths as they go now (a combined question written during the Undo window goes with them).
     const paths = dig.paths === undefined ? undefined : settlePaths?.(dig.paths) ?? dig.paths;
@@ -263,6 +278,7 @@ export function useDigQueue(input: Readonly<{
       return started;
     }
     if (outcome.kind === "REFUSED") {
+      if (outcome.signInEnded === true) return notStarted(outcome.message, typedIn(dig));
       // A card another dig took cannot be dug again, so it is no pick any more.
       if (outcome.cardTaken !== undefined && mounted.current) {
         commitDraft(digPickedKeys(dig.target).reduce((left, key) => removePick(left, key), draftRef.current));
@@ -271,14 +287,7 @@ export function useDigQueue(input: Readonly<{
       // This map is out of date: it is read again and redrawn first, so the reason is said beside what it speaks of.
       const shown = mounted.current ? await pageChangedRef.current?.(outcome.pageChanged, null) ?? NOT_DRAWN : NOT_DRAWN;
       const redrawn = redrawnDigCauseKey(outcome.pageChanged, shown, askParentOf(parentRunId, dig.target, dig.mode)?.places ?? []);
-      // The brief closed at Start, so what was written in it goes with the note. A view still picked at a place the map still shows stays
-      // there and is not said twice; one whose path went from the map has no other place left.
-      const placeShown = dig.target.kind !== "picks" || dig.target.path === null
-        || (mapRef.current !== null && findPath(mapRef.current, dig.target.path.id) !== null);
-      const onTray = new Set(mounted.current && placeShown ? draftRef.current.picks.map((pick) => pick.key) : []);
-      const views = dig.target.kind !== "picks" ? [] : dig.target.picks.flatMap((pick): readonly DigTypedWords[] =>
-        (pick.kind === "OWN_VIEW" && !onTray.has(pick.key) ? [{ of: "VIEW", text: pick.text }] : []));
-      const typed = [...views, ...typedInBrief(dig.brief)];
+      const typed = typedIn(dig);
       return { kind: "REFUSED", message: redrawn === null ? outcome.message : t(catalog, redrawn), ...(typed.length === 0 ? {} : { typed }),
         // "Its path is on the page now" is said only once the map shows what was read.
         ...(outcome.cardTaken === undefined || (outcome.cardTaken === "DUG" && shown.kind !== "DRAWN" && shown.kind !== "SAME") ? {} : { cardTaken: outcome.cardTaken }),

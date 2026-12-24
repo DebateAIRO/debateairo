@@ -24,8 +24,9 @@ import { V4ReadSentence } from "@/components/v4/V4ReadSentence";
 import { V4StartBar, type StartBarState } from "@/components/v4/V4StartBar";
 import { V4StartImpact } from "@/components/v4/V4StartImpact";
 import { V4AskQuestions, type SetAsideAnswer } from "@/components/v4/V4AskQuestions";
-import { startWiderWidth, V4StartCard, type StartPlanActions } from "@/components/v4/V4StartCard";
-import { startCombineFrees, V4StartCombineBar } from "@/components/v4/V4StartCombineBar";
+import { V4StartCard } from "@/components/v4/V4StartCard";
+import { V4PathLinkPrompt } from "@/components/v4/V4PathPicker";
+import { V4TickedPaths } from "@/components/v4/V4TickedPaths";
 import { V4Steps } from "@/components/v4/V4Steps";
 import { V4UndoNote } from "@/components/v4/V4UndoNote";
 import { V4OneCompanyNotice } from "@/components/v4/V4OneCompanyNotice";
@@ -38,6 +39,8 @@ import { focusIsLost } from "@/lib/focusGuard";
 import type { AskRoom } from "@/lib/billing/room";
 import { catalogLocale, isLocale, type LocaleCode } from "@/lib/i18n/locales";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { signInWasDeclinedSince, throughSignIn } from "@/lib/signInAgain";
+import { signInHasEnded } from "@/lib/signInEnded";
 import { currentReturnPath, signInHrefFor } from "@/lib/signInWayBack";
 import { questionIdOf } from "@/lib/v4/beforeStartId";
 import { askHistoryOf, loadPage, stepOneAddress, stepTwoAddress, withAskHistory } from "@/lib/v4/askHistory";
@@ -51,10 +54,12 @@ import { DIG_CANCELLED_SHOWN_MS } from "@/lib/v4/digUndo";
 import { foldTransform, type FoldRect } from "@/lib/v4/foldMove";
 import { buildV4PendingMap } from "@/lib/v4/mapModel";
 import {
-  limitLine, startOwnPercent, startPathsShare, startPathsShareLine, startShareChange, startShareLine, startsWaitLine, startTypicalShare, typicalShareLine,
+  limitLine, startOwnPercent, startPathsShare, startPathsShareLine, startShareLine, startsWaitLine, startTypicalShare, typicalShareLine,
   usedUpLine, type MoneyLine
 } from "@/lib/v4/money";
-import { isPicking, PATH_PLAN_LIMITS, pathPlanFromMenu, pathPlanFromPicks, pathPlanOwnWords, type PathPlan } from "@/lib/v4/pathPlan";
+import {
+  PATH_PLAN_LIMITS, pathPlanEmptyJoined, pathPlanFromMenu, pathPlanFromPicks, pathPlanOwnWords, pathPlanToWrite, type PathPlan
+} from "@/lib/v4/pathPlan";
 import {
   boxChanged, boxDropped, boxLine, boxOf, boxOwnWords, boxPlace, boxRekey, boxRemove, boxTyped, type QuestionBox
 } from "@/lib/v4/questionBox";
@@ -85,7 +90,7 @@ import { useLeaveSiteGuard } from "@/lib/v4/useLeaveGuard";
 import { useHoldNewVersion, useWordsKeptForNewVersion } from "@/lib/v3/newVersionLoad";
 import { textsOf } from "@/lib/v3/underWay";
 import { pageHalfText, savedQuestionGone, useSavedDeletes, useSavedQuestion } from "@/lib/v4/useSavedQuestion";
-import { startListsAskAgain, useStartPaths } from "@/lib/v4/useStartPaths";
+import { startListsAskAgain, startPathsMax, useStartPaths } from "@/lib/v4/useStartPaths";
 import { useV4Ask, type V4AskOutcome } from "@/lib/v4/useV4Ask";
 
 /*
@@ -106,7 +111,7 @@ import { useV4Ask, type V4AskOutcome } from "@/lib/v4/useV4Ask";
  * at the press leaves nothing waiting.
  * V4 start step, Task 76c (read-f2, choose-f2, choose-f21, ask-f12; owner answers Q2 A, Q3 A): step 2 has its own entry in
  * this tab's history (lib/v4/askHistory.ts: the words, never in the address). Back goes to step 1 with the words and keeps
- * the paths (a menu or sheet open closes first); during Start's Undo window Back is an Undo, and from the send it is held; a
+ * the paths (a menu or sheet open closes first, and a path being linked is let go first); during Start's Undo window Back is an Undo, and from the send it is held; a
  * reload brings the words back and calls no AI; the page asks before leaving only when something would be lost; after the
  * send the entry is the started question's, which says so when it is opened again.
  * V4 start step, Task 76h (ask-d3, read-f5, read-f8, read-f15, read-f23): step 2's clarifying questions are V4AskQuestions'
@@ -638,8 +643,6 @@ function V4AskForm({
   }, []);
   const pendingBox = useRef<HTMLDivElement>(null);
   const stepOne = useRef<HTMLDivElement>(null);
-  /** Design Document v2 (16b): the choosing card's own send and refusal notice, for the combine line in the page's foot. */
-  const cardActions = useRef<StartPlanActions | null>(null);
   const stepOneQuestion = useRef<HTMLDivElement>(null);
   // ASK-5: a rewrite the person accepted in the language pop-up, kept for the next Start while the text it replaced
   // (`basis`) is still what would be sent.
@@ -1025,6 +1028,20 @@ function V4AskForm({
     ...(restored === null ? {} : { kept: restored }), beforeStartId: questionIdOf(tried)
   });
   const plan = start.plan;
+  // The path being linked, for the list and for the bar under it, while the list shows; and the joined words Start found empty.
+  const [linkingPath, setLinkingPath] = useState<string | null>(null);
+  const [emptyJoined, setEmptyJoined] = useState<ReturnType<typeof pathPlanEmptyJoined>>(null);
+  const listShown = plan !== null && (start.phase === "READY" || start.phase === "STALE") && step === "read";
+  useEffect(() => {
+    if (listShown) return;
+    setLinkingPath(null);
+    setEmptyJoined(null);
+  }, [listShown]);
+  // The list was written again: the new one may name another path by the same key, so a linking begun on the old one ends.
+  useBrowserLayoutEffect(() => { setLinkingPath(null); }, [start.listsFor]);
+  const linking = listShown ? linkingPath : null;
+  /** Nothing is ticked: there is nothing to start, and no share of the quota to say. */
+  const noneTicked = listShown && plan.paths.length === 0;
   // The one-company notice holds the exact ask the server held: any change of what that ask was made of (the question in either step's
   // box, the step, the answers and what the answer is for, the depth, the level, the paths and how wide, the carry-on box) drops it, the
   // notice with it, so its "Start with one company" only ever sends what is on screen.
@@ -1080,7 +1097,7 @@ function V4AskForm({
     const before = lastSavedMoment.current;
     lastSavedMoment.current = { moment: savedMoment, writing: writingKeys };
     const settled = before.writing.some((key) => !writingKeys.includes(key) && [...(plan?.paths ?? []), ...(plan?.more ?? [])]
-      .some((path) => path.key === key && (path.wording === "COMBINED" || path.wording === "FALLBACK")));
+      .some((path) => path.key === key));
     if (before.moment !== savedMoment || settled) setSaveAtOnce((count) => count + 1);
   }, [savedMoment, writingKeys, plan]);
   /** Task 76f: the first save's id, in memory and in step 2's history entry beside the words (never in the address). */
@@ -1452,9 +1469,9 @@ function V4AskForm({
   }
 
   /**
-   * The Undo window is over. The note reads "Starting…" and Undo goes; step 2's hand-over is taken now (it
-   * waits for a path still being written: the note says so), then the ask. STARTED: the map's page. REFUSED or STOPPED: the
-   * step back, unlocked, every pick kept, with the refusal's line (a stale reading marked, a narrowed one the card's line).
+   * The Undo window is over. The note reads "Starting…" and Undo goes; step 2's hand-over is taken now (an AI first writes the
+   * linked paths that have no words yet, and it waits for them: the note says so), then the ask. STARTED: the map's page.
+   * REFUSED or STOPPED: the step back, unlocked, every pick kept, with the refusal's line (a stale reading marked).
    */
   async function sendPending(sending: PendingSend): Promise<void> {
     if (pendingRef.current !== sending || pendingSent.current) return;
@@ -1466,7 +1483,8 @@ function V4AskForm({
         // Task 76f (saved-questions spec §3.7): the latest change goes to the account first (whatever it answers), then the ask
         // names the question the account keeps, which the server removes once it accepts the debate.
         await save.flush();
-        if (sending.chosenBy === "PERSON" && start.plan?.paths.some((path) => path.wording === "WRITING") === true) setPendingPhase("WRITING");
+        if (sending.chosenBy === "PERSON" && start.plan !== null
+          && (pathPlanToWrite(start.plan).length > 0 || start.plan.paths.some((path) => path.wording === "WRITING"))) setPendingPhase("WRITING");
         const forPurpose = sending.purposeLines?.answers?.some((answer) => purposeAsked.includes(answer.question)) === true;
         const handed = await start.handOver({ chosenBy: sending.chosenBy, questionLine: sending.line, forPurpose });
         setPendingPhase("SENDING");
@@ -1673,7 +1691,18 @@ function V4AskForm({
       && (restored !== null || start.noneReason === "TRANSPORT" || start.noneReason === "DEADLINE" || start.noneReason === "DRAINING")));
     let sameButCapitals = false;
     if (!heldAlready || unfinished) {
-      const found = await keptQuestionOf(plain, unfinished);
+      // The first request of this press: with a sign-in that has ended it asks for one over the page, and looks once more after it.
+      const pressedAtMs = Date.now();
+      let looks = 0;
+      const found = await throughSignIn(() => { looks += 1; return keptQuestionOf(plain, unfinished); }).catch(() =>
+        signInWasDeclinedSince(pressedAtMs) ? "DECLINED" as const : null);
+      if (!alive.current) return;
+      // Not signed in again: nothing is read, and step 1 stays as it was. Signed in, the account can say whether it has agreed.
+      if (found === "DECLINED" || (looks > 1 && !await ask.ensureConsent().catch(() => false))) {
+        setNextPress("IDLE");
+        setDeclinedAtNext(found !== "DECLINED");
+        return;
+      }
       if (!alive.current) return;
       sameButCapitals = found === "HELD";
       if (found !== null && found !== "HELD") {
@@ -1695,9 +1724,10 @@ function V4AskForm({
 
   /**
    * The question the account keeps for these words, read; HELD: the one step 2 holds, in other capitals; null: none, or it could not be
-   * told in time (they are then read as new words). The very words win over the same ones in other capitals. The list names each question
-   * by the first line of its box, so those whose title is these words are read first; then the few newest others, whose box the person may
-   * have changed since. `held`: only the copy of the question step 2 holds.
+   * told in time (they are then read as new words). It fails only when the sign-in has ended (goOn asks for it). The very words win over
+   * the same ones in other capitals. The list names each question by the first line of its box, so those whose title is these
+   * words are read first; then the few newest others, whose box the person may have changed since. `held`: only the
+   * copy of the question step 2 holds.
    */
   async function keptQuestionOf(line: string, held: boolean): Promise<SavedQuestionRead | "HELD" | null> {
     const words = closedWords(line);
@@ -1705,7 +1735,10 @@ function V4AskForm({
     if (!listOffered) return holds;
     const title = closedWords(line.split(/\r\n|[\n\r]/u)[0] ?? "").slice(0, SAVED_QUESTION_LIMITS.titleMaxChars);
     const readIfSame = async (id: string): Promise<SavedQuestionRead | null> => {
-      const read = await contractClient.readSavedQuestion(id).catch(() => null);
+      const read = await contractClient.readSavedQuestion(id).catch((failure: unknown) => {
+        if (signInHasEnded(failure)) throw failure;
+        return null;
+      });
       if (read === null || !SavedQuestionDocSchema.safeParse(read.doc).success) return null;
       const kept = keptOfSaved(read.doc as SavedQuestionDoc);
       return kept !== null && closedWords(keptLineOf(kept)) === words ? read : null;
@@ -1734,7 +1767,8 @@ function V4AskForm({
     let limit: ReturnType<typeof setTimeout> | undefined;
     try {
       return await Promise.race([look(), new Promise<typeof holds>((resolve) => { limit = setTimeout(() => { resolve(holds); }, KEPT_LOOK_MS); })]);
-    } catch {
+    } catch (failure) {
+      if (signInHasEnded(failure)) throw failure;
       return holds;
     } finally {
       clearTimeout(limit);
@@ -1848,13 +1882,13 @@ function V4AskForm({
   const carryOnOffered = CARRY_ON_BUILT && startRoom !== null;
 
   // Task 76 (spec §2 item 6; answers Q8, Q10; read-f17): what Start can do now. PATHS_COMING while the AIs read; OFFLINE;
-  // BLOCKED on a used-up quota, a refusal, a stale reading, more paths than the site now allows, sentence D, or a box Start
-  // cannot send (too short, too long); else READY. CHECKING_PLAN while a press reads a plan still unknown; through the
+  // BLOCKED on a used-up quota, a refusal, a stale reading, more paths than the plan allows, none ticked, sentence D, or a box
+  // Start cannot send (too short, too long); else READY. CHECKING_PLAN while a press reads a plan still unknown; through the
   // Undo window and the send the map stands in the bar's place (its note says "Starting…" and the written-path wait).
   const barState: StartBarState = checkingPlan === "start" || checkingPlan === "just" ? "CHECKING_PLAN"
     : !start.online ? "OFFLINE"
       : !start.startReady && PATHS_COMING_PHASES.has(start.phase) ? "PATHS_COMING"
-        : !start.startReady || start.narrowedTo !== null || waitingShown || !boxLongEnough || tooLong ? "BLOCKED"
+        : !start.startReady || start.narrowedTo !== null || noneTicked || waitingShown || !boxLongEnough || tooLong ? "BLOCKED"
           : "READY";
 
   /**
@@ -1889,6 +1923,10 @@ function V4AskForm({
     const inCrisis = ask.offerCrisisHelp([line, ...ownPathWords]);
     if (inCrisis === true || (inCrisis !== false && await inCrisis)) return;
     if (barState !== "READY") return;
+    // A joined path the person left without a title or a question: its box takes the focus and says so, and nothing waits.
+    const empty = chosenBy === "PERSON" && plan !== null ? pathPlanEmptyJoined(plan) : null;
+    setEmptyJoined(empty);
+    if (empty !== null) return;
     const press: StartPress = chosenBy === "PERSON" ? "start" : "just";
     startFlight.current = true;
     // The declined line stays until the consent is given, as step 1's does: its "Show it again" is what opens the consent
@@ -1975,6 +2013,11 @@ function V4AskForm({
   }
   useEffect(() => {
     if (justAfterLists === null) return;
+    // The person was asked to sign in for the paths and did not: the press is over, and Start is not sent in its place.
+    if (step === "read" && start.noneLine === "SIGNED_OUT") {
+      setJustAfterLists(null);
+      return;
+    }
     if (step === "read" && barState === "READY") {
       setJustAfterLists(null);
       void pressStart("AIS");
@@ -1989,7 +2032,7 @@ function V4AskForm({
     }
     if (justAfterLists === "ASKED" && step === "read" && start.refusal === null && (start.phase === "READING" || start.phase === "MERGING")) return;
     setJustAfterLists(null);
-  }, [justAfterLists, barState, start.phase, start.refusal, step, justWaitsOnLists, justAsksLists]);
+  }, [justAfterLists, barState, start.phase, start.noneLine, start.refusal, step, justWaitsOnLists, justAsksLists]);
 
   // Answer Q8: once the paths fit the site's new widest again, the narrowed refusal has nothing more to say.
   const wasNarrowed = useRef(false);
@@ -2205,7 +2248,7 @@ function V4AskForm({
       await save.flush();
       let read: SavedQuestionRead;
       try {
-        read = await contractClient.readSavedQuestion(id);
+        read = await throughSignIn(() => contractClient.readSavedQuestion(id));
       } catch (error) {
         if (savedQuestionGone(error)) {
           lineGoing(id);
@@ -2311,7 +2354,7 @@ function V4AskForm({
   const [firstRowSeen, setFirstRowSeen] = useState(false);
   useEffect(() => {
     if (!start.justLanded) return undefined;
-    const row = stepTwo.current?.querySelector(".a4StartList .a4StartRow") ?? null;
+    const row = stepTwo.current?.querySelector("[data-pick-row]") ?? null;
     if (row === null || typeof IntersectionObserver !== "function") {
       setFirstRowSeen(false);
       return undefined;
@@ -2322,25 +2365,10 @@ function V4AskForm({
   }, [start.justLanded]);
   function goToFirstPath(): void {
     setAnswersFolded(true);
-    const row = stepTwo.current?.querySelector<HTMLElement>(".a4StartList .a4StartRowButton") ?? null;
-    row?.scrollIntoView?.({ block: "center" });
-    row?.focus();
+    const row = stepTwo.current?.querySelector<HTMLElement>("[data-pick-box]") ?? null;
+    row?.closest("[data-pick-row]")?.scrollIntoView?.({ block: "center" });
+    row?.focus({ preventScroll: true });
   }
-
-  // Task 76: the card's look-wider share (choose-f7) and the combine line's share (owner answer Q7, Task 72's handover).
-  const widerWidth = plan === null ? null : startWiderWidth(startRoom?.widths ?? null, plan.width, freePlan);
-  const widerShare = plan === null || widerWidth === null ? null : startShareChange(sharesStep, plan.paths.length, widerWidth);
-  // Finding 21 (owner, 16 Dec 2026): the picked paths are joined from the card's pile, whose share counts every path joining
-  // frees. The line in the foot is left for "Combine with…" picking (a dig's ⋯; the choosing card no longer offers it), and
-  // its changes go the card's way (`cardActions`): the card's notices follow them and a refused combine is said in the card.
-  const combineShare = plan === null || plan.selected.length < 2 ? null
-    : startShareChange(sharesStep, plan.paths.length, plan.paths.length - startCombineFrees(plan));
-  const combineLine = plan !== null && isPicking(plan) && (start.phase === "READY" || start.phase === "STALE") ? (
-    <V4StartCombineBar plan={plan} catalog={catalog} locale={locale}
-      dispatch={(action) => (cardActions.current?.dispatch ?? start.dispatch)(action)}
-      onRefusal={(refusal, action) => cardActions.current?.onRefusal(refusal, action)}
-      share={startShareChange(sharesStep, plan.paths.length, plan.paths.length - startCombineFrees(plan))} narrow={narrow} />
-  ) : null;
 
   // Task 76c (read-f2, choose-f2; answer Q2 A): what leaving would lose. On step 2's side: an answer picked, words typed in its
   // box beyond the answers' sentences, or paths the person shaped (Task 71's `shaped`); never the question alone, and never a
@@ -2368,8 +2396,10 @@ function V4AskForm({
   // An automatic load of a new version of the site waits while the AIs read the question or a press is on its way. On step 2 the words
   // the account already holds do not hold it: the latest change is saved first, and the page opens step 2 again as it was. Words typed
   // there and not yet part of the question (a path not added, a rewrite not saved) hold it as anywhere.
-  // A list being written again, and a "Just answer it" that waits for the questions or the paths, are known to this page alone.
-  useHoldNewVersion(busy || nextPress !== "IDLE" || reopening !== null || start.writingAgain || justAfterLists !== null
+  // A list being written again, a "Just answer it" that waits for the questions or the paths, linked paths an AI is writing one text
+  // for, and a path being linked, are known to this page alone.
+  useHoldNewVersion(busy || nextPress !== "IDLE" || reopening !== null || start.writingAgain || justAfterLists !== null || linking !== null
+    || start.plan?.paths.some((path) => path.wording === "WRITING") === true
     || (step === "read" && ["CHECKING", "LANGUAGE_CHOICE", "READING", "MERGING"].includes(start.phase)));
   useWordsKeptForNewVersion(step === "read" && accountKeeps, () => textsOf(save.keptText()), async () => await save.flush() === "SAVED");
 
@@ -2383,17 +2413,17 @@ function V4AskForm({
       stepTwoAddress(window.location.search));
   }
 
-  /** Task 76c: the ⋯ menu, Options sheet or More drawer open on step 2 (the innermost, when one is inside another); null: none. */
+  /** Task 76c: the ⋯ menu, Options sheet, More drawer or a phone's drawer open on step 2 (the innermost, when one is inside another); null: none. */
   function openOverlay(): HTMLElement | null {
-    return [...(stepTwo.current?.querySelectorAll<HTMLElement>(".a4StartMenu, .a4StartSheet, .a4StartMore") ?? [])].at(-1) ?? null;
+    return [...(stepTwo.current?.querySelectorAll<HTMLElement>(".a4StartMenu, .a4StartSheet, .a4StartMore, .ap-phoneMore") ?? [])].at(-1) ?? null;
   }
 
   /**
    * Task 76c: the browser's Back or Forward moved this tab to another entry. (1) A press waiting out its Undo window:
    * Back is its Undo, so nothing is ever sent, and step 2's entry goes back on top (step 1's "Just answer it" has no step-2
    * entry behind it: Back leaves the page as usual and nothing is sent); from the send until the outcome Back is held: step 2's
-   * entry goes back and nothing else changes. (2) On step 2 with a ⋯ menu, the Options sheet or the More drawer open, only that
-   * closes, and step 2's entry goes back. (3) Otherwise the page shows what the entry holds: step 1 (its words are the page's
+   * entry goes back and nothing else changes. (2) On step 2 with a ⋯ menu, the Options sheet, the More drawer or a phone's drawer open, only that
+   * closes; while a path is being linked, only the linking ends; and step 2's entry goes back. (3) Otherwise the page shows what the entry holds: step 1 (its words are the page's
    * own); step 2 as held when the page holds it for those words, else step 1 with them, as a reload would; or a started
    * question's line. Another page's entry is the browser's to show.
    */
@@ -2406,6 +2436,11 @@ function V4AskForm({
       return;
     }
     if (step === "read" && arrived?.step !== "read") {
+      if (linking !== null) {
+        setLinkingPath(null);
+        if (readLine !== null) pushStepTwo(readLine);
+        return;
+      }
       const open = openOverlay();
       if (open !== null) {
         open.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
@@ -2495,7 +2530,7 @@ function V4AskForm({
   const oneCompanyAtStepTwo = oneCompany !== null && oneCompany.sending.press !== "quick" ? oneCompanyNotice : null;
   // Task 76, step 2's lines. Above the bar (read-f9): the reset line (unless the card already says it) or the room notice, and
   // a refusal at Start, one line each: not while sentence D says it (read-f17), not while the card says a stale reading or the
-  // site's new widest (answer Q8).
+  // site's new widest (answer Q8), whose way forward the bar says: how many to untick or link.
   const cardSaysQuota = startRoom !== null && start.phase === "NONE" && start.noneLine === "QUOTA";
   const stepTwoRefusal = refusal === null || (refusalWaits && waitingShown) || refusalStart === "STALE"
     || (refusalStart === "NARROWED" && start.narrowedTo !== null) ? null : <p className="err a4AskRefusal" role="alert"><I.warn /><span>{refusal}</span></p>;
@@ -2590,7 +2625,7 @@ function V4AskForm({
               undoLabel={t(catalog, "v4.start.undo")}
               stillLine={t(catalog, "v4.undo.still")}
               announce={t(catalog, "v4.start.undo.announce")}
-              sendingLine={t(catalog, pendingPhase === "WRITING" ? "v4.start.writingWait" : "v4.ask.starting")}
+              sendingLine={t(catalog, pendingPhase === "WRITING" ? "v4.start.ticked.writesFirst" : "v4.ask.starting")}
               confirmedLine={t(catalog, "v4.start.undo.done")}
               returnFocus={() => pendingBox.current?.querySelector<HTMLElement>(".m4MapRoot") ?? null}
             />
@@ -2952,9 +2987,10 @@ function V4AskForm({
                 questionsShown={questions.length > 0}
                 quotaLine={stepTwoWait}
                 narrow={narrow}
-                share={{ wider: widerShare, combine: combineShare }}
                 onPathsUsed={() => setAnswersFolded(true)}
-                planActions={cardActions}
+                linking={linking}
+                onLinking={setLinkingPath}
+                empty={emptyJoined}
               />
             )}
           </div>
@@ -2964,16 +3000,15 @@ function V4AskForm({
             locale={locale}
             freePlan={freePlan}
             level={level}
-            widths={startRoom?.widths ?? null}
-            width={start.width}
-            onWidth={(width) => { start.dispatch({ type: "SET_WIDTH", width }); }}
             mode={mode}
             onMode={setMode}
             pathCount={startRoom === null ? null : plan?.paths.length ?? start.width}
-            sharePercent={start.sharePercent}
-            shareDelta={start.shareDelta}
-            typicalLine={stepTwoTypical}
-            impact={startRoom === null ? null : (
+            ticked={!listShown || startRoom === null ? null
+              : <V4TickedPaths plan={plan} max={startPathsMax(startRoom.widths, freePlan)} asked={start.asked} catalog={catalog} locale={locale} />}
+            sharePercent={noneTicked ? null : start.sharePercent}
+            shareDelta={noneTicked ? null : start.shareDelta}
+            typicalLine={noneTicked ? null : stepTwoTypical}
+            impact={startRoom === null || noneTicked ? null : (
               <V4StartImpact
                 catalog={catalog}
                 quotaCatalog={billingCatalog}
@@ -2994,7 +3029,7 @@ function V4AskForm({
             onReadyNote={goToFirstPath}
             publicNotice={publicNotice}
             above={<div className="ak-lines">{stepTwoAbove}</div>}
-            combineLine={combineLine}
+            linkPrompt={plan === null || linking === null ? null : <V4PathLinkPrompt plan={plan} linking={linking} catalog={catalog} onCancel={() => setLinkingPath(null)} />}
             narrow={narrow}
             textFocused={textFocused}
             helpFirst={helpFirstTwo}

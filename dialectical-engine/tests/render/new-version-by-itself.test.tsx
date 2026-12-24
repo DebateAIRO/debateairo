@@ -279,6 +279,20 @@ describe("a read was refused", () => {
     expect(load.busyForLoad()).toBe(false);
   });
 
+  it("a press that waits for a sign-in holds it from its refusal to the answer, also before the dialog is drawn", async () => {
+    await open(<p>Nothing written, nothing open.</p>);
+    const dialog = await import("../../apps/ui/lib/signInMoment.js");
+    dialog.signInDialogOpens();
+    await refuse();
+    await wait(60_000);
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    expect(load.busyForLoad()).toBe(true);
+    expect(web.loads()).toBe(0);
+    dialog.signInDialogIsOver();
+    await wait(2 * load.WAITING_LOOK_MS);
+    expect(web.loads()).toBe(1);
+  });
+
   it("a word too short to be told inside a longer text counts as sent only by itself", async () => {
     const told = requestsTold();
     await open(<textarea id="words" />);

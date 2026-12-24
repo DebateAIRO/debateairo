@@ -267,6 +267,14 @@ describe("the start step's signed references (spec 2026-11-03 §4.1)", () => {
       expect(payloadOf(combineRef)).toEqual({ v: 1, t: "COMBINE", o: sha("start-step-owner:owner:4444").slice(0, 32),
         c: startCanonicalJson(context), m: membersHash, h: sha(`${words.title}\0${words.question}`) });
     });
+
+    it("one asked on a menu also carries its question's hash, and nothing else changes: it verifies on its own menu as before", () => {
+      const ref = signStartCombine(key, { ownerScope: BINDING.ownerScope, context, membersHash, ...words, questionLine: ` ${QUESTION} ` });
+      expect(payloadOf(ref)).toEqual({ ...payloadOf(combineRef), q: sha(QUESTION) });
+      expect(verifyCombine({ ref })).toBeUndefined();
+      expect(codeOf(() => verifyCombine({ ref, context: { kind: "MENU", menuId: "BBBBBBBBBBBBBBBBBBBBBB" } }))).toBe("START_PATHS_INVALID");
+      expect(startRefQuestionOf(key, ref), "it stands for no reading").toBeNull();
+    });
   });
 
   describe("the merge request", () => {

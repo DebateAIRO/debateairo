@@ -26,7 +26,7 @@ import { createStartGates } from "../../apps/api/src/start-step/gates.js";
 import { startModelOfSeat } from "../../apps/api/src/start-step/seats.js";
 import {
   newStartStepKey, signStartCheck, signStartList, signStartMenu, startDigTryRefOf, startMembersHash, startPublicDigContextOf, startRefVersionOf, startTryRefOfCheck, startTryRefOfId,
-  verifyStartCombine, verifyStartMenu
+  startQuestionHashOf, verifyStartCombine, verifyStartCombineOfOwnPaths, verifyStartMenu
 } from "../../apps/api/src/start-step/signing.js";
 import {
   createStartStep, type StartCombineInput, type StartFitInput, type StartMergeInput, type StartStepSettings
@@ -506,6 +506,8 @@ describe("the combine: one question for points put together", () => {
     if (echoed.source !== "AI") throw new Error("no combined question");
     expect(() => { verifyStartCombine(h.key, { ownerScope: SCOPE, context: { kind: "MENU", menuId: MENU_ID }, membersHash: startMembersHash(MEMBERS),
       title: echoed.title, question: echoed.question, ref: echoed.combine_ref }); }).not.toThrow();
+    expect(() => { verifyStartCombineOfOwnPaths(h.key, { ownerScope: SCOPE, questionHash: startQuestionHashOf(Q),
+      membersHash: startMembersHash(MEMBERS), title: echoed.title, question: echoed.question, ref: echoed.combine_ref }); }, "it names its question").not.toThrow();
     expect(textOf(h.requests[0]!.material, "main_question")).toBe(Q);
     expect(h.entries.map((entry) => entry.kind)).toEqual(["COMBINE"]);
     // Other members, or another menu, are another combine.
