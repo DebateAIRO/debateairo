@@ -781,6 +781,10 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
     expect(seen.modes.get(digId)).toMatchObject({ role: "DIG", wanted: page.asked_for, result: false });
     expect(page.asked_for).not.toBe(OWN);
     expect(JSON.stringify(dig.gates.requests)).not.toContain(OWN);
+    // Its page readers are told the page's wish (Task 27).
+    const readers = dig.gates.requests.filter((request) => /^WEB_READ_(?:ALL|TOP)$/u.test(request.kind));
+    expect(readers.length).toBeGreaterThan(0);
+    for (const reader of readers) expect(fieldOf(reader, "wanted")).toBe(page.asked_for);
     // One work item, settled at its first try: the wait used up no retry.
     expect(await q(database.pool, "SELECT state, terminal_reason FROM core.work_item WHERE run_id=$1", digId)).toEqual([{ state: "DONE", terminal_reason: null }]);
     expect(await q(database.pool, "SELECT 1 FROM core.work_item_retry WHERE run_id=$1", digId)).toEqual([]);
