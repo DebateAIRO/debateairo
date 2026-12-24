@@ -1350,6 +1350,7 @@
   "v4.start.ticked.written.few": "Cele {count} căi unite se scriu când porniți. Acest pas se scade din cotă.",
   "v4.start.ticked.written.other": "Cele {count} de căi unite se scriu când porniți. Acest pas se scade din cotă.",
   "v4.start.ticked.writesFirst": "Mai întâi, un model de IA scrie calea unită.",
+  "v4.start.ticked.startsOver": "Lista o ia de la capăt. Rămân doar căile scrise de dumneavoastră.",
   "v4.start.carryOn": "Lăsați modelele de IA să continue până la raport fără să mă întrebe",
   "v4.start.readyNote": "Căile sunt gata ↓",
   "v4.start.options": "Opțiuni",

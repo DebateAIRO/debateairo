@@ -1347,6 +1347,7 @@
   "v4.start.ticked.written.two": "{count} joined paths are written when you start. That counts on your quota.",
   "v4.start.ticked.written.other": "{count} joined paths are written when you start. That counts on your quota.",
   "v4.start.ticked.writesFirst": "First, an AI writes the joined path.",
+  "v4.start.ticked.startsOver": "The list starts over. Only the paths you wrote stay.",
   "v4.start.carryOn": "לתת למודלים להמשיך עד הדוח בלי לשאול אותי",
   "v4.start.readyNote": "המסלולים שלכם מוכנים ↓",
   "v4.start.options": "אפשרויות",

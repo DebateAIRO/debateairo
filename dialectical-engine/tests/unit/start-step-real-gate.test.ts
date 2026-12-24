@@ -1,9 +1,8 @@
 /**
  * The server's own passes over the readings that stopped, and a person's own presses, against the REAL spending gate programs
- * (tests/support/real-gates.ts). Five calls in a row that never reach a vendor stop its gate until the Owner opens it by hand; neither may
- * ever be what does it. The server is the
- * real one (before-start-server.ts), a pass is made each minute as in main.ts, and every call of it goes through the real gate program,
- * answered or never reaching its vendor. Offline; every question is made up.
+ * (tests/support/real-gates.ts). At four calls in a row that never reach a vendor its gate holds every other back, and its own
+ * next call decides whether it stops; neither may ever be what stops it. The server is the real one (before-start-server.ts),
+ * a pass is made each minute as in main.ts, and every call of it goes through the real gate program, answered or never reaching its vendor. Offline; every question is made up.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PreStartChargeEntry } from "@debateai/budget";
@@ -97,11 +96,14 @@ async function passes(minutes: number): Promise<Record<RealGate, number>> {
 const ACTIVE = { state: "active", reason: null };
 
 describe("the stand-ins count as the real thing does", () => {
-  it("five calls that never reach the vendor stop the real gate, and it stays stopped with the vendor back", async () => {
-    for (let call = 1; call <= 5; call += 1) {
+  it("four calls that never reach the vendor make the real gate hold every other back; its own call is the fifth that stops it", async () => {
+    for (let call = 1; call <= 4; call += 1) {
       expect(await gates.figures("anthropic")).toEqual({ ...ACTIVE, count: call - 1 });
       expect(await gates.ordinary("anthropic", false)).not.toBe("ANSWERED");
     }
+    expect(await gates.ordinary("anthropic")).toBe("CONCURRENCY_LIMIT_REACHED");
+    expect(await gates.figures("anthropic")).toEqual({ ...ACTIVE, count: 4 });
+    expect(await gates.own("anthropic", false)).toBe("not_reached");
     expect(await gates.figures("anthropic")).toEqual({ state: "halted", reason: "provider_unreachable", count: 5 });
     expect(await gates.ordinary("anthropic")).toBe("AUTHORITY_HALTED");
     expect(await gates.ordinary("deepinfra")).toBe("ANSWERED");
@@ -252,9 +254,12 @@ describe("a gate whose count is not zero before the pass", () => {
         expect([server.opens.length, server.unanswered(), server.asked()]).toEqual([0, 0, 0]);
         expect(await gates.figures(vendor)).toEqual({ ...ACTIVE, count: already });
         expect((await server.keys.listUnfinished()).map((one) => one.tries)).toEqual([0, 0]);
-        // Somebody's answered call puts the count back to zero: both questions then end.
+        // An answered call puts the count back to zero: both questions then end. At four only the gate's own call goes.
         server.outOfReach.clear();
-        expect(await gates.ordinary(vendor)).toBe("ANSWERED");
+        if (already === 4) {
+          expect(await gates.ordinary(vendor)).toBe("CONCURRENCY_LIMIT_REACHED");
+          expect(await gates.own(vendor)).toBe("answered");
+        } else expect(await gates.ordinary(vendor)).toBe("ANSWERED");
         await passes(10);
         expect(await marks()).toBe(0);
       }, 120_000);
@@ -263,7 +268,9 @@ describe("a gate whose count is not zero before the pass", () => {
 
   it("a stopped gate: nothing is asked of any vendor, and no question opened", async () => {
     await stopped(2, "LISTS");
-    for (let call = 0; call < 5; call += 1) await gates.ordinary("deepinfra", false);
+    for (let call = 0; call < 4; call += 1) await gates.ordinary("deepinfra", false);
+    expect(await gates.own("deepinfra", false)).toBe("not_reached");
+    expect((await gates.figures("deepinfra")).state).toBe("halted");
     const opened = server.opens.length;
     await passes(60);
     expect([server.asked(), server.unanswered(), server.opens.length]).toEqual([0, 0, opened]);
@@ -341,9 +348,12 @@ describe("a person's own presses with a vendor out of reach", () => {
           expect(missed[gate]).toBeLessThanOrEqual(atMost);
           if (!out.includes(gate as never)) expect(most[gate]).toBe(0);
         }
-        // Back: at a count of four a gate gets no call of a press until somebody else's was answered.
+        // Back: a gate at a count of four takes nobody's call until its own was answered.
         server.outOfReach.clear();
-        for (const gate of out) expect(await gates.ordinary(gate)).toBe("ANSWERED");
+        for (const gate of out) {
+          if (most[gate] === 4) expect(await gates.own(gate)).toBe("answered");
+          expect(await gates.ordinary(gate)).toBe("ANSWERED");
+        }
         vi.setSystemTime(Date.now() + 5 * MINUTE);
         const before = [server.asked("ANGLES"), server.asked("LIST")];
         const events = await press(100);
@@ -443,7 +453,7 @@ describe("a person's own presses with a vendor out of reach", () => {
         const answering = out.length === 2 ? 0 : out[0] === "deepinfra" ? 1 : 4;
         expect(await start()).toBe(answering);
         expect(await start()).toBe(answering);
-        await clarifyForAsk({ owner: { ownerRef: personOf().ownerRef, funding: null }, questionLine: `And ${lineOf(at)}`, madeFor: { tryRef: null }, signal: new AbortController().signal, port: server.askClarify });
+        await clarifyForAsk({ owner: { ownerRef: personOf().ownerRef, funding: null }, questionLine: `And ${lineOf(at)}`, madeFor: { tryRef: null }, signal: new AbortController().signal, port: server.askClarify, withOutcome: true });
         expect(await start()).toBe(answering);
         await note();
         vi.setSystemTime(Date.now() + MINUTE);
@@ -456,9 +466,11 @@ describe("a person's own presses with a vendor out of reach", () => {
     }, 120_000);
   }
 
-  it("the same five Starts without the guard stop the gate: what they are measured against", async () => {
+  it("the same five Starts without the guard bring the gate to the count at which only its own call decides: what they are measured against", async () => {
     const look = lookOver(vendorFetch(["deepinfra"]));
     for (let at = 0; at < 5; at += 1) { await look(); vi.setSystemTime(Date.now() + MINUTE); }
+    expect(await gates.figures("deepinfra")).toMatchObject({ state: "active", count: 4 });
+    expect(await gates.own("deepinfra", false)).toBe("not_reached");
     expect(await gates.figures("deepinfra")).toMatchObject({ state: "halted", count: 5 });
   }, 60_000);
 
@@ -559,7 +571,7 @@ describe("a person's own presses with a vendor out of reach", () => {
     for (const gate of both) expect(await gates.figures(gate)).toEqual({ ...ACTIVE, count: 0 });
   }, 300_000);
 
-  it("a gate at four with its vendor back: no press calls it, however long, until one call of anybody's is answered", async () => {
+  it("a gate at four with its vendor back: no press calls it, however long, until the gate's own call is answered", async () => {
     for (const gate of both) for (let call = 0; call < 4; call += 1) await gates.ordinary(gate, false);
     for (let hour = 0; hour < 12; hour += 1) {
       vi.setSystemTime(Date.now() + 60 * MINUTE);
@@ -567,7 +579,7 @@ describe("a person's own presses with a vendor out of reach", () => {
     }
     expect([server.asked(), server.unanswered()]).toEqual([0, 0]);
     for (const gate of both) expect(await gates.figures(gate)).toEqual({ ...ACTIVE, count: 4 });
-    for (const gate of both) expect(await gates.ordinary(gate)).toBe("ANSWERED");
+    for (const gate of both) expect(await gates.own(gate)).toBe("answered");
     vi.setSystemTime(Date.now() + 5 * MINUTE);
     await press(100);
     expect([server.asked("ANGLES"), server.asked("LIST")]).toEqual([1, 5]);

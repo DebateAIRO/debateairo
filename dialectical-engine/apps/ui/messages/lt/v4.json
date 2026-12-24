@@ -1366,6 +1366,7 @@
   "v4.start.ticked.written.many": "{count} joined paths are written when you start. That counts on your quota.",
   "v4.start.ticked.written.other": "{count} joined paths are written when you start. That counts on your quota.",
   "v4.start.ticked.writesFirst": "First, an AI writes the joined path.",
+  "v4.start.ticked.startsOver": "The list starts over. Only the paths you wrote stay.",
   "v4.start.carryOn": "Leisti DI modeliams tęsti iki ataskaitos manęs neklausiant",
   "v4.start.readyNote": "Jūsų kryptys parengtos ↓",
   "v4.start.options": "Parinktys",
