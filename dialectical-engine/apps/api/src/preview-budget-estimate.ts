@@ -97,6 +97,11 @@ function bucharestParts(instant: Date): Readonly<Record<"year" | "month" | "day"
     .filter((part) => part.type !== "literal").map((part) => [part.type, Number(part.value)]));
   return parts as Record<"year" | "month" | "day" | "hour" | "minute" | "second", number>;
 }
+/** The day it is in Bucharest at `now`, as "2026-12-23": the day a gate's limit counts for. */
+export function bucharestDayOf(now: Date): string {
+  const { year, month, day } = bucharestParts(now);
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
 const BUCHAREST_WINTER_OFFSET_HOURS = 2;
 const BUCHAREST_SUMMER_OFFSET_HOURS = 3;
 const BUCHAREST_UTC_OFFSET_HOURS: readonly number[] = Object.freeze([BUCHAREST_WINTER_OFFSET_HOURS, BUCHAREST_SUMMER_OFFSET_HOURS]);
