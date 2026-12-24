@@ -26,7 +26,7 @@ import {
   type RunContinueFacts, type RunReopenOutcome
 } from "../../apps/api/src/run-continue.js";
 import { PATHS_RUN_CODES } from "../../apps/runner/src/paths-run.js";
-import { callCreditsOf, createReplayBook, placeOf, recordedCalls, replayingGateway, type RecordedAttempt } from "../../apps/runner/src/run-replay.js";
+import { callCreditsOf, createReplayBook, placeOf, recordedCalls, replayingGateway, waiveOpenAt, type RecordedAttempt } from "../../apps/runner/src/run-replay.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 
 const RUN = "44444444-4444-4444-8444-444444444444";
@@ -1100,6 +1100,62 @@ describe("what an answer bought again stands in the place of is the site's too",
       const copy = copyOver([write, check, ...attacks]);
       for (const ref of [ANA_AI, DAN_AI]) await copy.failing(WRITE, ref);
       expect([copy.given, copy.book.redoCredits]).toEqual([[], 4]);
+    });
+  });
+
+  // Task 21, second half: once this copy stored the paths' gap round, what earlier copies were charged for its questions and is still open is the site's.
+  describe("the questions for the paths' gaps, once the round is stored", () => {
+    const [ONE, TWO] = ["MAP:gap-paths:1", "MAP:gap-paths:2"] as const;
+    const isGapPlace = (place: string): boolean => place.startsWith("MAP:gap-paths:");
+    const storedRound = async (copy: ReturnType<typeof copyOver>) => await waiveOpenAt(copy.book, { runId: RUN, subjectItemId: "item" }, isGapPlace,
+      async (_runId, ids) => { copy.given.push(...ids); });
+
+    it("the AI of a cut-off gap question is away when the debate goes on: its old charge is the site's", async () => {
+      const cut = attempt({ callSiteKey: ONE, actorRef: ANA_AI, outcome: "INVALID", promptFingerprint: fp("old words"), attemptId: "cut" });
+      const copy = copyOver([cut, paid("another-step", "JUDGE", ANA_AI)]);
+      // Nobody answers now: the round is stored without its points.
+      await copy.failing(ONE, DAN_AI);
+      expect(copy.given, "nothing before the round is stored").toEqual([]);
+      await storedRound(copy);
+      expect(copy.left()).toEqual(["another-step"]);
+      await storedRound(copy);
+      expect(copy.given).toEqual(["cut"]);
+    });
+
+    it("question 1 was answered, its AI is away when the debate goes on and another answers it: the first answer's charge is the site's", async () => {
+      const copy = copyOver([paid("first", ONE, ANA_AI), paid("in-order", `REPAIR:STRUCTURE:${ONE}`, "preview:repairer")]);
+      await copy.ask(ONE, DAN_AI);
+      await copy.ask(TWO, ANA_AI);
+      await storedRound(copy);
+      expect([copy.bought.length, copy.left()]).toEqual([2, []]);
+    });
+
+    it("answered before and nobody answers it now: that answer is in no round, so its charge is the site's", async () => {
+      const copy = copyOver([paid("first", ONE, ANA_AI)]);
+      await copy.failing(ONE, DAN_AI);
+      await storedRound(copy);
+      expect(copy.left()).toEqual([]);
+    });
+
+    it("a question handed back stays the person's, with the call that put its answer in order", async () => {
+      const copied = JSON.stringify({ points: [] });
+      const copy = copyOver([attempt({ callSiteKey: ONE, actorRef: ANA_AI, outcome: "INVALID", promptFingerprint: fp("old words"), attemptId: "broken", artifact: artifact(copied) }),
+        paid("in-order", `REPAIR:STRUCTURE:${ONE}`, "preview:repairer", "repair", { copiedReply: copied, artifact: artifact(copied) })]);
+      copy.book.settleReplay!(copy.book.take({ callSiteKey: ONE, providerRef: ANA_AI, fingerprint: fp("old words") })!);
+      await copy.ask(TWO, BEN_AI);
+      await storedRound(copy);
+      expect(copy.given).toEqual([]);
+    });
+
+    it("a give-back that cannot be written never fails the debate: a team alarm", async () => {
+      const copy = copyOver([paid("first", ONE, ANA_AI)]);
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      try {
+        await waiveOpenAt(copy.book, { runId: RUN, subjectItemId: "item" }, isGapPlace, async () => { throw Object.assign(new Error("db down"), { code: "57P01" }); });
+        expect(warn).toHaveBeenCalledWith(JSON.stringify({ kind: "DEBATEAI_TEAM_ALARM", alarm: "CALL_WAIVER_NOT_WRITTEN", code: "57P01", runId: RUN, subjectItemId: "item", attempts: 1 }));
+      } finally {
+        warn.mockRestore();
+      }
     });
   });
 

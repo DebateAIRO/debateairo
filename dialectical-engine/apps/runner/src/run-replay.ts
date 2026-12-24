@@ -407,6 +407,12 @@ export interface ReplayBook {
    */
   takeRedo?(request: Readonly<{ callSiteKey: string; providerRef: string }>, spoiled: TakenReplay | null, failedTriesStay?: boolean): readonly string[] | null;
   /**
+   * This copy finished and stored the step whose calls stand at the places `at` accepts (`placeOf`): the attempt ids of every charge still
+   * open there, answered or not, by any AI, with its structure repairs, settled now (the site takes them over), or null. What is open then was
+   * not handed back, so the stored step holds nothing of it. Never asked at a stop: the next copy may still read those answers.
+   */
+  takeOpenAt?(at: (place: string) => boolean): readonly string[] | null;
+  /**
    * This copy made `request` again (answered) and an earlier copy's answer at the same call was a reader's saved reply our own passage sweep
    * took (`CallCredit.wiped`): that earlier call is settled now, as the person's one purchase (nothing of it is waived), and true is returned:
    * the call made now is the site's. Looked up at the same site and member first, then at the same call by any member (another AI answering
@@ -704,6 +710,16 @@ export function createReplayBook(input: Readonly<{
       const attemptIds = taken.flatMap((credit) => credit.attemptIds);
       return attemptIds.length === 0 ? null : Object.freeze(attemptIds);
     },
+    takeOpenAt(at) {
+      const taken: CallCredit[] = [];
+      for (let index = credits.length - 1; index >= 0; index -= 1) {
+        const credit = credits[index]!;
+        if (!credit.wiped && at(placeOf(credit.callSiteKey, credit.actorRef))) taken.unshift(...credits.splice(index, 1));
+      }
+      dropAnswersOf(taken);
+      const attemptIds = taken.flatMap((credit) => credit.attemptIds);
+      return attemptIds.length === 0 ? null : Object.freeze(attemptIds);
+    },
     earlierNodes,
     openStep(members, contractHash) {
       if (pending.length === 0) return;
@@ -947,6 +963,21 @@ export function replayingGateway(
       }
     }
   });
+}
+
+/**
+ * Hands the charges still open at a finished step's places to the site (`ReplayBook.takeOpenAt`). It never throws: a waiver that could not be
+ * written raises its alarm, as every other does.
+ */
+export async function waiveOpenAt(book: Pick<ReplayBook, "takeOpenAt">, call: Readonly<{ runId: string; subjectItemId: string }>, at: (place: string) => boolean,
+  waiveCalls: (runId: string, attemptIds: readonly string[]) => Promise<void>): Promise<void> {
+  const open = book.takeOpenAt?.(at) ?? null;
+  if (open === null) return;
+  try {
+    await waiveCalls(call.runId, open);
+  } catch (error) {
+    callWaiverAlarm("CALL_WAIVER_NOT_WRITTEN", call, error, open.length);
+  }
 }
 
 /**
