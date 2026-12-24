@@ -147,12 +147,18 @@ const NOT_TEXT = /(_ref|_refs|_id|_ids|_at|_on|_sha256|^v$|^kind$|state|fate|rel
  * second plain text.
  */
 const TEXT_KEYS: ReadonlySet<string> = new Set(["builds_on"]);
+/** What a person reads in a path's `outcome`: its line, its summary and what changed in it. The rest of it is codes, numbers and trust. */
+function outcomeTextOf(outcome: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
+  const text = isRecord(outcome.text) ? { text: { line: outcome.text.line, summary: outcome.text.summary } } : {};
+  return { ...text, ...(Array.isArray(outcome.what_changed) ? { what_changed: outcome.what_changed.map((change) => typeof change === "string" ? change : null) } : {}) };
+}
 /** Every string a person reads in a piece, by its pointer. Only these can be corrected. */
 export function textPiecesOf(value: unknown, at = ""): readonly Readonly<{ pointer: string; text: string }>[] {
   if (typeof value === "string") return at === "" ? [] : [{ pointer: at, text: value }];
   if (Array.isArray(value)) return value.flatMap((item, index) => textPiecesOf(item, `${at}/${String(index)}`));
   if (!isRecord(value)) return [];
-  return Object.entries(value).flatMap(([key, item]) => (!TEXT_KEYS.has(key) && NOT_TEXT.test(key)) || !/^[A-Za-z0-9_]{1,64}$/u.test(key) ? [] : textPiecesOf(item, `${at}/${key}`));
+  return Object.entries(value).flatMap(([key, item]) => key === "outcome" && isRecord(item) ? textPiecesOf(outcomeTextOf(item), `${at}/${key}`)
+    : (!TEXT_KEYS.has(key) && NOT_TEXT.test(key)) || !/^[A-Za-z0-9_]{1,64}$/u.test(key) ? [] : textPiecesOf(item, `${at}/${key}`));
 }
 /** The piece with its corrections. A pointer that no longer lands on a string is an error: the caller fails shut. */
 export function correctedPiece<T>(value: T, corrections: readonly Readonly<{ pointer: string; text: string }>[]): T {
@@ -251,8 +257,9 @@ type MergedPublicPageInput = Readonly<{
   /** Whether the page's first debate had an end game: only where `pieces` holds no readable "advice", it decides the advice line. */
   hadEndGame?: boolean;
   /**
-   * Only for the read a dig starts from: work out `endGameBase` too. `hadEndGame`: whether the first debate is known to have had an end game,
-   * where no piece says so; a read of it that failed is false here (the runner then refuses to write over an answer it cannot read).
+   * Only for the read a dig starts from: work out `endGameBase` too. `hadEndGame`: whether the first debate keeps an end game, where its first
+   * piece does not say so. The advice flag alone says only that it asked for a thing, which may have got an ordinary answer. Nothing known is
+   * false here (the runner then refuses to write over an answer it cannot read).
    */
   forDig?: Readonly<{ hadEndGame: boolean }>;
 }>;
@@ -288,8 +295,8 @@ const stringsIn = (value: unknown): readonly string[] => typeof value === "strin
  * What decides is that the change was made, never a comparison of words: the clean-up after six months puts the corrected words in the stored
  * copy (0151), while each place's newest correction and the review's log stay for good. Where the shown answer itself was corrected, its two
  * texts as corrected are served, cut into their lines, with the harm mark.
- * Older than the end game, and as they were: staff's page does not show each path's `outcome.text.line` and `.summary`, its
- * `outcome.what_changed[]`, `story_short.confidence`, or the short codes (`NOT_TEXT` above), and a visitor still reads them.
+ * Older than the end game, and as they were: staff's page does not show `story_short.confidence` or the short codes (`NOT_TEXT` above), and
+ * a visitor still reads them.
  */
 function servedEndGameOf(piece: unknown, shown: ShownAnswer, plainOnly: boolean): EndGame | CorrectedEndGame | null {
   const parsed = PublicEndGamePieceSchema.safeParse(piece);
@@ -479,7 +486,7 @@ export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPubli
     ...answerMembers });
   return { severalCompanyDigShown, debate, ...(input.forDig === undefined ? {} : { endGameBase: endGameBaseOf(debate, { shown: shownAnswer, piece: pieceOfVersion(shownAnswer.piece),
     advice: advice.success ? advice.data.harm === 1 : null, changed: opened.length > 0 || input.overlay?.changed === true,
-    hadEndGame: advice.success || firstPiece.success || input.forDig.hadEndGame }) }) };
+    hadEndGame: firstPiece.success || input.forDig.hadEndGame }) }) };
 }
 
 /**

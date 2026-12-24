@@ -39,11 +39,13 @@ import { advanceHeldDig, openHeldMaterial } from "../../apps/runner/src/held-cop
 import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL, composePathRewrite } from "../../apps/runner/src/path-rewrite-composition.js";
 import { openPublicMaterial } from "../../apps/runner/src/path-rewrite-sources.js";
 import { runDigPathRewrite } from "../../apps/runner/src/path-rewrite.js";
+import { sweepEmptyDigs } from "../../apps/runner/src/empty-dig.js";
 import { mainAnswerUpdateIdOf } from "../../apps/runner/src/path-climb.js";
 import { advanceClimbAttempts, advancePublicDig, sweepPublicTree } from "../../apps/runner/src/public-contribution.js";
 import { publicTreePortsOf } from "../../apps/runner/src/public-tree-sources.js";
 import { branchFixture, branchesFixture, outcomeFixture } from "../support/branchesFixture.js";
 import { DIG_NODES, SATISFIED, digSnapshot, fieldsOf, fittingRewrite, isChecker } from "../support/path-rewrite-world.js";
+import { chargedDig, chargesOf, quotaOf } from "../support/empty-dig-fixture.js";
 import { endGameReply, publicEndGame } from "../support/public-end-game-fixture.js";
 import { refreshPublicListing } from "../support/public-listing.js";
 import { inAccountRequest, provisionRlsLogins, seedLiveSession, type RlsLogins } from "../support/rls-logins.js";
@@ -174,7 +176,8 @@ function application(): PostgresPublicationApplication {
     isHeld: (ref) => new PostgresPublicReviewRepository(api).isHeld(ref),
     readResult: (ref) => new PostgresPublicPageRepository(api).readResult(ref),
     recordResult: (ref, ownerRef, first, advice) => new PostgresPublicPageRepository(api).recordResult(ref, ownerRef, first, advice),
-    runHasEndGame: (runId) => new PostgresPublicPageRepository(api).runHasEndGame(runId)
+    runHasEndGame: (runId) => new PostgresPublicPageRepository(api).runHasEndGame(runId),
+    runKeepsEndGame: (runId) => new PostgresPublicPageRepository(api).runKeepsEndGame(runId)
   }, undefined, { readEndGame: (runId, version) => new PostgresPathResultsRepository(api).readEndGame(runId, version), runHasEndGame: (runId) => new PostgresPublicPageRepository(api).runHasEndGame(runId) });
 }
 const page = async (debate: Debate): Promise<PublicDebate> => (await application().readPublicDebate(debate.ref))!;
@@ -583,6 +586,65 @@ describe("a visitor's dig writes the whole answer again", () => {
     expect((await versionsOf(debate)).map((row) => row.outcome)).toEqual(["READY"]);
     expect(await partsOf(debate.root)).toEqual([]);
     expect(await page(debate)).not.toHaveProperty("end_game");
+  }, 300_000);
+});
+
+describe("a debate that asked for a thing and got an ordinary answer (repair 3)", () => {
+  it("the page of a debate whose thing could not be written: a visitor's dig writes the ordinary update and no part, and the owner's next private dig brings a new answer", async () => {
+    const debate = await published({ game: null });
+    // Its receipt says it writes a thing, and its page carries the advice line; no part of one was ever stored.
+    await seeded([["UPDATE core.run SET envelope_basis = coalesce(envelope_basis,'{}'::jsonb) || '{\"shape\":{\"end_game_attackers\":2}}'::jsonb WHERE run_id=$1", [debate.root]]]);
+    const advice = await application().withReviewKey(debate.ref, debate.root, (cipher) => cipher.encrypt(publicAdvicePieceOf(true)));
+    expect(await new PostgresPublicPageRepository(api).recordResult(debate.ref, debate.author.ownerRef, null, advice)).toBe("RECORDED");
+    expect(await new PostgresPublicPageRepository(api).runHasEndGame(debate.root)).toBe(true);
+    expect(await new PostgresPublicPageRepository(api).runKeepsEndGame(debate.root)).toBe(false);
+    const by = world({ title: "Not this", ordinary: "The visitor's newer answer." });
+    const visitor = await visitorDig(debate, by);
+    expect(visitor.material).not.toHaveProperty("end_game_base");
+    expect(by.answerCalls()).not.toContain(WRITE);
+    expect(await partsOf(debate.root)).toEqual([]);
+    const shown = await page(debate);
+    expect(shown).toMatchObject({ advice_line: true, main_answer_update: { segments: [{ text: "The visitor's newer answer." }] } });
+    expect(shown).not.toHaveProperty("end_game");
+    const mine = await ownDig(debate, world({ title: "Not this", ordinary: "The owner's newer answer." }));
+    expect(await versionsOf(debate)).toEqual([expect.objectContaining({ trigger_run_id: visitor.run, outcome: "READY" }), expect.objectContaining({ trigger_run_id: mine, outcome: "READY" })]);
+    expect(await partsOf(debate.root)).toEqual([]);
+    const own = await asOwner(debate.author, () => new ServeRepository(request).readRunAnswerProjection(debate.root, { ownerRef: debate.author.ownerRef, legacyAskerId: null }));
+    expect(own!.main_answer).toMatchObject({ current: { segments: [{ text: "The owner's newer answer." }] } });
+    expect(JSON.stringify(await page(debate))).not.toContain("The owner's newer answer.");
+  }, 300_000);
+});
+
+describe("a visitor's dig in which they received nothing (repair 14)", () => {
+  it("none of its paths has an answer and nothing is written on the page: the visitor's quota is as it was; one that wrote is charged as before", async () => {
+    const debate = await published();
+    const by = world({ title: "The visitor's loaf" });
+    const pass = () => sweepEmptyDigs({ ...by.composed.emptyDigs, now: () => new Date(Date.now() + 60 * 60_000) });
+    const noAnswer = async (run: string) =>
+      expect(await results().recordPathOutcome({ runId: run, pathId: "b1", outcome: outcomeFixture("FAILED") })).toBe("RECORDED");
+    const { run, who } = await visitorStarts(debate);
+    await noAnswer(run);
+    const took = await chargedDig(database.pool, run, who.ownerRef);
+    const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
+    // Its contribution is not settled yet: nothing is given back.
+    await pass();
+    expect(await quotaOf(database.pool, who.ownerRef)).toBe(took);
+    // Its debate ended with no path to write from.
+    expect(await runDigPathRewrite({ ...by.composed.settings, giveUpMs: 0 }, { ...settledSnapshot(run, by, workItemId), nodes: [], arrows: [] })).toBe(true);
+    await sweeps(by);
+    expect(await rowsOf("SELECT outcome FROM identity.public_contribution WHERE dig_run_id=$1", [run])).toEqual([{ outcome: "UNAVAILABLE" }]);
+    expect(await versionsOf(debate)).toEqual([]);
+    await pass();
+    expect(await quotaOf(database.pool, who.ownerRef)).toBe(0);
+    expect(await chargesOf(database.pool, run)).toMatchObject({ micros: took, waived: 4 });
+
+    const other = await visitorDig(debate, by);
+    await noAnswer(other.run);
+    await chargedDig(database.pool, other.run, other.who.ownerRef);
+    const paid = await quotaOf(database.pool, other.who.ownerRef);
+    await pass();
+    expect(await quotaOf(database.pool, other.who.ownerRef)).toBe(paid);
+    expect((await chargesOf(database.pool, other.run)).waived).toBe(0);
   }, 300_000);
 });
 

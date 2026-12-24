@@ -1,10 +1,15 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildApi, type AskApplication } from "@debateai/api";
+import { PublicDebateSchema, endGamePlainTexts, publicAdvicePieceOf, publicBranchesOf } from "@debateai/contract";
+import { mergedPublicDebate, storedPublicCopyOf } from "../../apps/api/src/public-tree.js";
 import { StaffAccessService, staffTokenHash } from "../../apps/api/src/staff/access.js";
 import { canonicalPublicReviewBinding, groundFieldsOf } from "../../apps/api/src/staff/public-review.js";
 import { canonicalPublicFlagBinding } from "../../apps/api/src/public-flag.js";
 import { StaffAlertError } from "../../apps/api/src/staff/alerts.js";
+import { seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
+import { branchFixture, branchesFixture } from "../support/branchesFixture.js";
+import { publicEndGame } from "../support/public-end-game-fixture.js";
 import { testHttpIdentity, testSessionApplication, testSessionHeaders, TEST_APP_ORIGIN } from "../support/httpSession.js";
 
 /**
@@ -37,7 +42,7 @@ const material = { snapshot: { run_id: RUN, created_at: "2026-10-20T08:00:00.000
 const STATE = { expectedRevision: 3, hidden: false };
 let close: (() => Promise<unknown>) | undefined;
 afterEach(async () => { await close?.(); close = undefined; });
-function server(options: Readonly<{ allowed?: boolean; proof?: boolean; locked?: boolean; designation?: "OWNER" | "DELEGATED"; databaseSays?: string }> = {}) {
+function server(options: Readonly<{ allowed?: boolean; proof?: boolean; locked?: boolean; designation?: "OWNER" | "DELEGATED"; databaseSays?: string; page?: typeof material }> = {}) {
   const record = Object.freeze({ context: Object.freeze({ staffId: randomUUID(), userId: account.authenticated.userId, ordinarySessionId: account.authenticated.session.session_id,
     privilegeSessionId: randomUUID(), designation: options.designation ?? "OWNER", securityEpoch: 1, accountSecurityEpoch: 1, grantRevision: 1, capabilities: Object.freeze(["TEAM_READ"]) }),
     csrfTokenHash: staffTokenHash(csrf)!, expiresAt: new Date(Date.now() + 600_000) });
@@ -56,7 +61,7 @@ function server(options: Readonly<{ allowed?: boolean; proof?: boolean; locked?:
   };
   const flags = { readQueue: async () => [{ flag_id: UPDATE, publication_ref: REF, run_id: RUN, reporter: "Quiet Heron", state: "QUEUED", verdict: null, reason: null, created_at: "2026-10-21T08:00:00.000Z", judged_at: null, dismissed_at: null, content: envelope({ where: "A place.", claim: "A claim." }), debate_hidden: false, outcome: null }],
     close: write("close") };
-  const repository = { readCommand: async () => STATE, read: async () => material, list: async () => ({ hidden: [], log: [] }), act: write("act") };
+  const repository = { readCommand: async () => STATE, read: async () => options.page ?? material, list: async () => ({ hidden: [], log: [] }), act: write("act") };
   const cipher = { decrypt: (value: { opened: unknown }) => value.opened, encrypt: (value: unknown) => ({ sealed: value }) };
   const built = buildApi({ application, sessions, allowedOrigin: TEST_APP_ORIGIN, staffPolicyVersion: 2, staffAccess: access, staff: {
     access, sessions, repository: {} as never, webauthn: {
@@ -160,6 +165,36 @@ describe("the steps", () => {
     expect(yes.calls).toHaveLength(1);
     const of = (piece: string) => canonicalPublicReviewBinding({ action: "PUBLIC_REVIEW_STEP", publication_ref: REF, step: "PUT_BACK", piece_kind: "UPDATE", piece_id: piece, pointer: null, text_sha256: null, expected_revision: 3, operation_id: RUN, ...NO_GROUND, facts_sha256: null, law: null }, STATE).bodySha256;
     expect(of(UPDATE)).not.toBe(of(RUN));
+  });
+  it("staff correct a path's summary on a public page, and visitors read the corrected one", async () => {
+    const seeded = PublicDebateSchema.parse(seedPublicDebates()[0]);
+    const { contributions: _c, main_answer_update: _m, reports: _r, story_short: _s, ...first } = seeded;
+    const game = publicEndGame();
+    const snapshot = PublicDebateSchema.parse({ ...first, public_ref: REF, answer: { ...first.answer, summary_segments: endGamePlainTexts(game).map((words) => ({ text: words })) },
+      branches: publicBranchesOf(branchesFixture([branchFixture(1, { title: "Temperature" }), branchFixture(2)])) });
+    const stored = storedPublicCopyOf(snapshot);
+    const yes = server({ page: { ...material, snapshot: { ...material.snapshot, content: envelope(stored) }, updates: [] } });
+    const [pointer, before, text] = ["/branches/paths/0/outcome/text/summary", snapshot.branches!.paths[0]!.outcome!.text!.summary, "Building takes ten years."];
+    const read = await yes.built.inject({ method: "GET", url: `/v1/admin/public-review/${REF}`, headers: headers() });
+    expect(read.json().snapshot).toContainEqual({ pointer, original: before, corrected: null });
+    const correct = (at: string, words: string) => post(yes.built, "step", stepBody({ ...GROUNDED, step: "CORRECT", piece_kind: "SNAPSHOT", piece_id: REF, pointer: at, text: words }));
+    const ok = await correct(pointer, text);
+    expect(ok.statusCode, ok.body).toBe(200);
+    expect(yes.calls).toEqual([expect.objectContaining({ step: "CORRECT", pieceKind: "SNAPSHOT", pointer, content: { sealed: { text } } })]);
+    // What a path's marks and codes say stays out, and a correction too long for a path is refused; nothing more is recorded.
+    for (const code of ["state", "trust", "text/fate"]) expect((await correct(`/branches/paths/0/outcome/${code}`, text)).statusCode, code).toBe(404);
+    expect((await correct(pointer, "x".repeat(4_001))).statusCode).toBe(422);
+    expect(yes.calls).toHaveLength(1);
+    // The page as a visitor reads it, with that correction: the corrected words, and its answer as plain text, as after any correction.
+    const page = (corrected: boolean) => mergedPublicDebate(snapshot, { updates: [], reports: [], open: (sealed) => sealed,
+      pieces: new Map<string, unknown>([["first", { v: 1, end_game: game, settled: {}, notebook: { v: 1, entries: [], rests_on: [], written: null } }], ["advice", publicAdvicePieceOf(false)]]),
+      ...(corrected ? { overlay: { changed: true, corrections: [{ piece_kind: "SNAPSHOT" as const, piece_key: REF, pointer, content: { text } as never }] } } : {}) });
+    expect(page(false).end_game).toEqual(game);
+    const shown = page(true);
+    expect(shown.branches!.paths[0]!.outcome!.text).toEqual({ ...snapshot.branches!.paths[0]!.outcome!.text, summary: text });
+    expect(shown.branches!.paths[1]).toEqual(snapshot.branches!.paths[1]);
+    expect(JSON.stringify(shown.branches!.paths[0])).not.toContain(before);
+    expect(shown).not.toHaveProperty("end_game");
   });
   it("gap 1 (DSA Art 17(3)): a removal names its ground, its source and its facts, or nothing is asked of the passkey; the facts are sealed and only their digest is bound", async () => {
     const yes = server();

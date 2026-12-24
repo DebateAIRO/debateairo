@@ -24,6 +24,7 @@ import { lateStoryHold, startLateStorySweep } from "./late-work.js";
 import { lateStoryPortsOf, settleLateSiteShare } from "./late-work-sources.js";
 import { readReplayBook, readTrySubjects } from "./run-replay.js";
 import { startPathRewriteSweep } from "./path-rewrite-sweep.js";
+import { startEmptyDigSweep } from "./empty-dig.js";
 import { startTreeSweep } from "./path-climb.js";
 import { composePublicReport, startPublicTreeSweep } from "./public-contribution.js";
 import { startPassageSweep, wipeInvestigationPassages } from "./passage-sweep.js";
@@ -757,6 +758,10 @@ const publicReports = composePublicReport({ pool, targets: providerTargets, rese
   ...(runVersionMap === undefined ? {} : { mapCarrier: runVersionMap }) });
 const publicTreeSweep = pathRewrite === undefined || retireRequestStanding ? null
   : startPublicTreeSweep({ ...pathRewrite.publicTree, reports: publicReports, ...mapRunOf, paused: () => retirementSignal.claimsStopped() });
+// A dig in which its person received nothing (no path with an answer, no text written) gives back what it took from their quota, at boot and
+// every five minutes, about twenty minutes after its last AI call. None while this release retires.
+const emptyDigSweep = pathRewrite === undefined || retireRequestStanding ? null
+  : startEmptyDigSweep({ ...pathRewrite.emptyDigs, ...mapRunOf, paused: () => retirementSignal.claimsStopped() });
 const investigationCloseSweep = investigationClose === undefined || retireRequestStanding ? null
   : startInvestigationCloseSweep({ ...investigationClose, paused: () => retirementSignal.claimsStopped() });
 // 0242: a late story is written again at boot and every minute once its next try is due, from its sealed material, by the members its
@@ -861,6 +866,7 @@ const retirement = startRunnerRetirement({
     pathRewriteSweep?.stop();
     treeSweep?.stop();
     publicTreeSweep?.stop();
+    emptyDigSweep?.stop();
     investigationCloseSweep?.stop();
     lateStorySweep?.stop();
     passageSweep?.stop();
@@ -879,6 +885,7 @@ lapsedResend.stop();
 pathRewriteSweep?.stop();
 treeSweep?.stop();
 publicTreeSweep?.stop();
+emptyDigSweep?.stop();
 investigationCloseSweep?.stop();
 lateStorySweep?.stop();
 passageSweep?.stop();

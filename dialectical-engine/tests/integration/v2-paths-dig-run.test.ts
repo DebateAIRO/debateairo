@@ -22,6 +22,7 @@ import { ServeRepository } from "@debateai/serve";
 import { endGameText } from "@debateai/story";
 import { pointsOf, postgresPathRewriteSources } from "../../apps/runner/src/path-rewrite-sources.js";
 import { advanceTree } from "../../apps/runner/src/path-climb.js";
+import { giveBackEmptyDig, postgresEmptyDigPorts, sweepEmptyDigs, type EmptyDigPorts } from "../../apps/runner/src/empty-dig.js";
 import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL, composePathRewrite } from "../../apps/runner/src/path-rewrite-composition.js";
 import { postgresInvestigationCloseSources } from "../../apps/runner/src/investigation-close-sources.js";
 import { postgresWebStepRunReaders } from "../../apps/runner/src/web-step.js";
@@ -29,6 +30,7 @@ import { signBriefCandidatePaths, storedSetOf, verifyStartPathsAtAsk } from "../
 import { newStartStepKey } from "../../apps/api/src/start-step/signing.js";
 import { CANDIDATES, digRunHarness, digSet, type LeftOutPick } from "../support/dig-run-harness.js";
 import { laterStepContent } from "../support/gate-later-steps.js";
+import { chargedCall, chargedDig, chargesOf, quotaOf } from "../support/empty-dig-fixture.js";
 import { contractOf, team } from "../support/investigation-close-world.js";
 import { previewDebateHarness } from "../support/preview-debate-harness.js";
 import { publicEndGame } from "../support/public-end-game-fixture.js";
@@ -504,6 +506,15 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
     expect((await servedAnswer(parentId)).end_game).toEqual(first.end_game);
     expect(await partsOf(parentId)).toEqual(["endgame:first", "notebook:first"]);
     expect(alarms.filter((event) => event === "DIG_RESULT_NEEDS_A_PERSON")).toEqual([]);
+    // Its person received nothing: their quota is as it was before it. The rows stand, and a second pass changes nothing.
+    const before = await quota();
+    const took = await chargedDig(database.pool, none.debate.runId, own().ownerRef);
+    expect(await quota()).toBe(before + took);
+    for (const pass of [1, 2]) {
+      await emptyDigPass();
+      expect(await quota(), `pass ${String(pass)}`).toBe(before);
+      expect(await chargesOf(database.pool, none.debate.runId)).toEqual({ rows: 4, micros: took, waived: 4 });
+    }
 
     const some = await cardDigOf(parentId, "v2-dig-again-some", (request) => noAnswerSoFar(CANDIDATES[0])(request) ?? answerAs("With what is open", [], { still_open: OPEN })(request));
     const on = (dig: typeof some, ...paths: readonly string[]) => paths.map((path) => `${path}@${dig.debate.runId.toLowerCase()}`);
@@ -531,6 +542,88 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
     expect(lastBook.entries.slice(0, kept.length)).toEqual(kept);
     expect(lastBook.entries.filter((entry) => entry.kind === "PATH_FAILED")).toEqual([]);
     expect((await servedAnswer(parentId)).end_game?.title).toBe("After what was open");
+  }, 3_600_000);
+
+  /* What a dig in which its person received nothing takes from their quota (apps/runner/src/empty-dig.ts). */
+  const quota = () => quotaOf(database.pool, own().ownerRef);
+  const emptyDigPorts = (over: Partial<EmptyDigPorts> = {}): EmptyDigPorts => ({ ...postgresEmptyDigPorts(database.pool, { copies: true, log: () => undefined }), ...over });
+  /** One pass of the sweep an hour later, as a runner that just started makes it. */
+  const emptyDigPass = (over: Partial<EmptyDigPorts> = {}) => sweepEmptyDigs({ ...emptyDigPorts(over), now: () => new Date(Date.now() + 60 * 60_000) });
+  let emptyParent: ReturnType<typeof parentOf> | null = null;
+  const theirParent = async () => (await (emptyParent ??= parentOf("v2-dig-empty-parent"))).debate.runId;
+
+  it("a dig with one answered path is charged as before", async () => {
+    const parentId = await theirParent();
+    const dig = await cardDigOf(parentId, "v2-dig-empty-one-answered", (request) => noAnswerSoFar(CANDIDATES[0])(request) ?? noAnswerSoFar(CANDIDATES[1])(request)
+      ?? answerAs("One of three")(request));
+    expect([...(await results().readPathOutcomes(dig.debate.runId)).values()].map((outcome) => outcome.state).sort()).toEqual(["FAILED", "FAILED", "READY"]);
+    const before = await quota();
+    const took = await chargedDig(database.pool, dig.debate.runId, own().ownerRef);
+    await emptyDigPass();
+    expect(await quota()).toBe(before + took);
+    expect((await chargesOf(database.pool, dig.debate.runId)).waived).toBe(0);
+    expect(await giveBackEmptyDig(emptyDigPorts(), dig.debate.runId)).toBe("RECEIVED");
+  }, 3_600_000);
+
+  it("every path failed but a text was stored: charged as before", async () => {
+    // A debate with an ordinary answer: its update is written from the dig all the same, and the person reads it.
+    const parentId = (await runOnFive("v2-dig-empty-ordinary-parent", { plan: "plus", count: 3, set: (runId) => storedPathsOf(runId, 3) })).debate.runId;
+    const dig = await cardDigOf(parentId, "v2-dig-empty-text-stored", noAnswerSoFar());
+    expect([...new Set([...(await results().readPathOutcomes(dig.debate.runId)).values()].map((outcome) => outcome.state))]).toEqual(["FAILED"]);
+    expect((await versionOf(parentId, dig.debate.runId)).map((row) => row.outcome)).toEqual(["READY"]);
+    const before = await quota();
+    const took = await chargedDig(database.pool, dig.debate.runId, own().ownerRef);
+    await emptyDigPass();
+    expect(await quota()).toBe(before + took);
+    expect(await giveBackEmptyDig(emptyDigPorts(), dig.debate.runId)).toBe("RECEIVED");
+  }, 3_600_000);
+
+  let emptyDig: Promise<Readonly<{ runId: string; before: number; took: number }>> | null = null;
+  /** A dig none of whose paths has an answer, charged to its person and not looked at yet. */
+  const anEmptyDig = () => emptyDig ??= (async () => {
+    const dig = await cardDigOf(await theirParent(), "v2-dig-empty-none", noAnswerSoFar());
+    const before = await quota();
+    return { runId: dig.debate.runId, before, took: await chargedDig(database.pool, dig.debate.runId, own().ownerRef) };
+  })();
+
+  it("the give-back fails once: an alarm, and the next pass gives it back", async () => {
+    const { runId, before, took } = await anEmptyDig();
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    await emptyDigPass({ waive: async (run, ids) => { if (run === runId) throw Object.assign(new Error("test: not written"), { code: "57014" }); return emptyDigPorts().waive(run, ids); } });
+    const alarms = warned.mock.calls.map(([line]) => String(line)).filter((line) => line.includes("CALL_WAIVER_NOT_WRITTEN"));
+    warned.mockRestore();
+    expect(alarms.map((line) => JSON.parse(line) as object)).toEqual([expect.objectContaining({ alarm: "CALL_WAIVER_NOT_WRITTEN", code: "57014", runId, attempts: 4 })]);
+    expect(await quota()).toBe(before + took);
+    await emptyDigPass();
+    expect(await quota()).toBe(before);
+  }, 3_600_000);
+
+  it("tried again and answered after a give-back: only the new calls are charged", async () => {
+    const { runId, before, took } = await anEmptyDig();
+    const memory = new Map<string, number>();
+    const passes = () => sweepEmptyDigs({ ...emptyDigPorts(), now: () => new Date(Date.now() + 60 * 60_000) }, memory);
+    await passes();
+    expect(await quota()).toBe(before);
+    // Its answer is written on a later try: one new call, and a finished version that names it.
+    await chargedCall(database.pool, runId, "ANSWER_UPDATE:ANSWER:1", 9);
+    const parentId = await theirParent();
+    await store(parentId, runId, (await results().readEndGame(parentId, "first"))!, (await results().readNotebook(parentId, "first"))!, "w");
+    // The same process looks at it again: its last call is a new one.
+    await passes();
+    expect(await quota()).toBe(before + 9);
+    expect(await chargesOf(database.pool, runId)).toEqual({ rows: 5, micros: took + 9, waived: 4 });
+  }, 3_600_000);
+
+  it("a first debate whose paths all failed is not touched", async () => {
+    const parentId = await theirParent();
+    const before = await quota();
+    const took = await chargedDig(database.pool, parentId, own().ownerRef);
+    // Whatever is stored of its paths: it keeps no picks, so it is no dig, is not listed, and is not one when asked by name.
+    const listed: string[] = [];
+    await emptyDigPass({ pathStates: async () => ["FAILED"], textStands: async () => false, waive: async (run) => { listed.push(run); return 0; } });
+    expect(listed).not.toContain(parentId);
+    expect(await giveBackEmptyDig(emptyDigPorts({ pathStates: async () => ["FAILED"], textStands: async () => false }), parentId)).toBe("NOT_ENDED");
+    expect(await quota()).toBe(before + took);
   }, 3_600_000);
 
   it("two left-out paths dug together, the first without an answer: the second's card is the dig's, the first stays on offer; dug again it is told by its own new path, and a dig below climbs there", async () => {
