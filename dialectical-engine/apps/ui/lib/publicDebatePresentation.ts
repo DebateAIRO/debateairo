@@ -94,7 +94,7 @@ export function buildPublicDebatePresentation(
     verdict: debate.answer.verdict,
     confidenceBand: debate.answer.confidence_band,
     summary: debate.answer.summary_segments.map((segment) => segment.text),
-    caveat: debate.answer.residual_objections[0] ?? debate.answer.reversal_point,
+    caveat: debate.answer.residual_objections.find((objection) => objection.trim() !== "") ?? debate.answer.reversal_point,
     models: uniqueModelIds(nodes),
     strongestPro: strongest(nodes, sides, "pro"),
     strongestCon: strongest(nodes, sides, "con"),

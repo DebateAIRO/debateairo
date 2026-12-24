@@ -18,6 +18,9 @@ type Call = Readonly<{ route: Route; input: unknown; refused: boolean; signal: A
   answer: (value: unknown) => void }>;
 const server = vi.hoisted(() => ({
   account: "ana" as string | null,
+  plan: "PLUS",
+  /** How many paths the card opens with; Free takes at most three. */
+  width: 5,
   calls: [] as Call[],
   refuse: (): unknown => new Error("set below"),
   answers: {} as Partial<Record<Route, (input: unknown) => unknown>>
@@ -52,8 +55,8 @@ vi.mock("@/lib/api", async (original) => {
       readDigLinks: async () => ({ parent: null, children: [] }),
       readReadingLevel: async () => ({ reading_level: "plain" }),
       saveReadingLevel: async () => ({ reading_level: "plain" }),
-      getAskRoom: async () => ({ room: "FITS", scope: null, resets_at: null, waiting_run_ref: null, plan_id: "PLUS",
-        start_step: { lists: "ON", widths: { options: [3, 5, 7], default: 5 }, share_by_paths: [4, 6, 8, 10, 12, 14, 16] } }),
+      getAskRoom: async () => ({ room: "FITS", scope: null, resets_at: null, waiting_run_ref: null, plan_id: server.plan,
+        start_step: { lists: "ON", widths: { options: [3, 5, 7], default: server.width }, share_by_paths: [4, 6, 8, 10, 12, 14, 16] } }),
       clarifyAsk: (input: unknown, signal?: AbortSignal) => take("clarify", input, signal),
       startPathCheck: (input: unknown, onEvent: (event: never) => void, signal: AbortSignal) => take("check", input, signal, onEvent),
       startPathLists: (input: unknown, onEvent: (event: never) => void, signal: AbortSignal) => take("lists", input, signal, onEvent),
@@ -145,6 +148,8 @@ beforeEach(async () => {
     keptRead: (id) => ({ id, question: Q, saved_at: "2026-10-20T09:00:00.000Z", revision: 1, state: "READY", doc: null }),
     ask: () => ({ run_ref: RUN, status: "QUEUED" }) };
   consent.asked = 0;
+  server.plan = "PLUS";
+  server.width = 5;
   router.push.mockReset();
   window.sessionStorage.clear();
   window.history.replaceState({}, "", "/debates");
@@ -220,7 +225,7 @@ async function toPaths(): Promise<void> {
   await click(buttonNamed(SHOW)!);
   await emit("lists", ...LISTS, CUT);
   await answer("merge", { source: "AI", menu: signedMenu(NUCLEAR_MENU) });
-  expect(rows()).toBe(5);
+  expect(rows()).toBe(server.width);
 }
 
 /** The dialog stands, and each of these routes met the ended sign-in once. */
@@ -816,10 +821,10 @@ describe("what the page asks by itself never opens the dialog", () => {
 
 describe("a person who signs in only with Google: the same tab leaves and comes back, and the press is made once more", () => {
   /** The dialog stands; the tab goes to Google and comes back to a page loaded anew, signed in. */
-  async function viaGoogle(pressedAtMs?: number): Promise<Trip> {
-    expect(readSignInAgain()).toMatchObject({ step: "SIGNED_OUT", purpose: "REQUEST", trip: { words: true } });
+  async function viaGoogle(pressedAtMs?: number, purpose: "REQUEST" | "START" = "REQUEST"): Promise<Trip> {
+    expect(readSignInAgain()).toMatchObject({ step: "SIGNED_OUT", purpose, trip: { words: true } });
     server.calls = [];
-    const trip = await toGoogleAndBack({ purpose: "REQUEST", account: "ana", ...(pressedAtMs === undefined ? {} : { pressedAtMs }),
+    const trip = await toGoogleAndBack({ purpose, account: "ana", ...(pressedAtMs === undefined ? {} : { pressedAtMs }),
       leave: async () => {
         await act(async () => root!.unmount());
         host!.remove();
@@ -889,6 +894,58 @@ describe("a person who signs in only with Google: the same tab leaves and comes 
     await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
     await settle();
     expect(calls("ask")).toHaveLength(1);
+  });
+
+  const notice = (): HTMLElement | null => host!.querySelector(".a4AskPublicNotice");
+  const undoRunsOut = async (): Promise<void> => {
+    await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+    await settle();
+  };
+  it.each([
+    ["\"Just answer it\" on step 1", async () => { await mount(); }, justButton],
+    ["Start on step 2", toPaths, startButton],
+    ["\"Just answer it\" on step 2", toPaths, justButton]
+  ])("%s, on Free meanwhile: the notice was not on the page at the person's press, so the debate waits for a press under it", async (_name, open, button) => {
+    server.width = 3;
+    await open();
+    expect(notice()).toBeNull();
+    holds(null);
+    await press(button());
+    asks("ask");
+    server.plan = "FREE";
+    await viaGoogle(undefined, "START");
+    await undoRunsOut();
+    expect(calls("ask")).toEqual([]);
+    expect(notice()).not.toBeNull();
+    expect(document.activeElement).toBe(notice());
+    await press(button());
+    expect(calls("ask")).toHaveLength(1);
+    expect(last("ask").input).toMatchObject({ free_public_notice: true });
+  });
+
+  it("\"Just answer it\" before the paths, on Free meanwhile: the paths come, and the debate waits for a press under the notice", async () => {
+    await toChecked();
+    holds(null);
+    await click(justButton());
+    server.plan = "FREE";
+    await viaGoogle();
+    await emit("lists", ...LISTS, CUT);
+    await answer("merge", { source: "AI", menu: signedMenu(NUCLEAR_MENU) });
+    await undoRunsOut();
+    expect(calls("ask")).toEqual([]);
+    expect(notice()).not.toBeNull();
+  });
+
+  it.each([["on Free", "FREE"], ["on a paid plan", "PLUS"]])("Start, %s before and after: the debate starts by itself, once, and says of the notice what was true", async (_name, plan) => {
+    server.plan = plan;
+    server.width = 3;
+    await toPaths();
+    holds(null);
+    await press(startButton());
+    await viaGoogle(undefined, "START");
+    await undoRunsOut();
+    expect(calls("ask")).toHaveLength(1);
+    expect((last("ask").input as { free_public_notice?: true }).free_public_notice).toBe(plan === "FREE" ? true : undefined);
   });
 
   it("\"Write the paths again\": the list that stood is there again, and the new one is asked for once", async () => {
