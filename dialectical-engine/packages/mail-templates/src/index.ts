@@ -1,4 +1,5 @@
 export { escapeMailHtml, renderMailFrame, type FrameBlock, type FrameInput, type FrameWords } from "./frame.js";
+export type { NoticeBlock, NoticeCalls, NoticeWords } from "./notice.js";
 export { MAIL_LOCALES, mailDirectionOf, mailLocaleOf, type MailLocale } from "./locales.js";
 export { ORDER_TEXT_KINDS, loadOrderCatalogues, renderOrderText, type OrderTextKindId } from "./order-text.js";
 export {
