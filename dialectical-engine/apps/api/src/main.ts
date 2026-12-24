@@ -701,7 +701,9 @@ const personGates = previewGate === undefined ? undefined : createPersonGates(ga
 const pressFetch = personGates === undefined || previewFetch === undefined ? undefined : personGates.behind(previewFetch);
 const pressLanguageCheckFetch = personGates === undefined || previewLanguageCheckFetch === undefined ? undefined
   : personGates.behind(previewLanguageCheckFetch);
-// The content checks' and the support chat's: not a press before Start, so they leave a gate that has counted twice alone.
+// The support chat and the Report button take the last one too: they are a person's own press as well, and with no backup AI they would
+// otherwise stay off after an outage until somebody else's call is answered.
+// The content checks': nobody pressed for each of them and they have their backups, so they leave a gate that has counted twice alone.
 const contentCheckFetch = personGates === undefined || previewLanguageCheckFetch === undefined ? undefined
   : personGates.behind(previewLanguageCheckFetch, PERSON_GATE.othersUpTo);
 // Fresh-site estimate (owner rulings 2026-10-22): the estimate's trusted minimum and per-depth starting figures, sealed as
@@ -1979,10 +1981,11 @@ const contentCheckRoute = contentCheckRouteFor(previewGate === undefined ? null
 const backgroundCheckDeadlineMs = contentCheckBackgroundDeadlineMs(contentCheckRoute, publicationCheckPolicy.deadlineMs);
 // The support chat on the gate (support/gate-model.ts): with the preview gate the support target stays absent, so the
 // chat answers through the same Anthropic gate as the content checks, under the gate's ref, which the support
-// configuration's support_model_ref names. Its time is the gate's slot queue plus a minute for the answer.
-if (contentCheckRoute.kind === "GATE") {
+// configuration's support_model_ref names. Its time is the gate's slot queue plus a minute for the answer. A question to it is a
+// person's own press, so it has a press's tries at the gate (pressLanguageCheckFetch), not the checks'.
+if (contentCheckRoute.kind === "GATE" && pressLanguageCheckFetch !== undefined) {
   supportModels.set(SUPPORT_GATE_MODEL_REF, createSupportGateModel({
-    send: createContentCheckGateCall({ fetch: contentCheckRoute.fetch, reportDiagnostic: (code) => reportSupportDiagnostic({ code: `SUPPORT_${code}` }) }),
+    send: createContentCheckGateCall({ fetch: pressLanguageCheckFetch, reportDiagnostic: (code) => reportSupportDiagnostic({ code: `SUPPORT_${code}` }) }),
     cutOff: (error) => error instanceof ContentCheckGateFailure && error.kind === "TRUNCATED"
   }));
 }
@@ -1996,6 +1999,11 @@ const publicationJudgeSwitch = createPublicationJudgeSwitch(contentCheckRoute.ki
     reportDiagnostic: reportSupportDiagnostic,
     deadlineMs: publicationCheckPolicy.deadlineMs
   }), { offFlagPath: publicationJudgeOffFlag });
+// The Report button's: the same AI and the same off switch. On the gate its calls have a press's tries, as the chat's do: it asks
+// this one AI only, so a check held back for long would hide nothing by itself although its vendor answers again.
+const reportButtonJudge = contentCheckRoute.kind === "GATE" && pressLanguageCheckFetch !== undefined
+  ? createPreviewPublicationJudgeTransport({ fetch: pressLanguageCheckFetch, reportDiagnostic: reportSupportDiagnostic }) : null;
+const currentReportButtonJudge = () => publicationJudgeSwitch.current() === null ? null : reportButtonJudge ?? publicationJudgeSwitch.current();
 // The AI checks' backups (publication-check/gate-transport.ts reachableCheckBackups): on the gate route only, through the other
 // gates this site's API has a socket for, over the same guarded fetch as the first AI. Without the gates each check asks its
 // one AI, as before. An order the code got wrong refuses the boot here, by name.
@@ -2511,7 +2519,7 @@ const api = buildApi({
   // Decision 13 (0147): digs and reports on a public debate, by anyone with credit, read from the public copy.
   ...(publications === undefined ? {} : { publicFlags: {
     limits: abuseLimits.publicFlag,
-    repository: publicFlagRepository, judge: publicationJudgeSwitch.current,
+    repository: publicFlagRepository, judge: currentReportButtonJudge,
     // Row-level security (X38, the security review's F5): the report's settlement, after the judge, on the API's system login: the cross-account
     // marker's alone since 0171, so no request login records a verdict of its own choosing or hides a debate.
     settlement: new PostgresPublicFlagRepository(crossAccountPool(pool, "X38")),

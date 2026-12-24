@@ -45,9 +45,10 @@ describe("the guard before the gates (person-gates.ts)", () => {
     expect(code.split("createPreviewGuardedFetch(").length - 1).toBe(0);
   });
 
-  it("the calls each road makes are the guard's: the language, the clarifying questions, the dig's brief, Start's own look, the content checks and the chat", () => {
+  it("the calls each road makes are the guard's: the language, the clarifying questions, the dig's brief, Start's own look, the chat, the Report button and the content checks", () => {
     for (const [road, fetch, times] of [["previewFetch: ", "pressLanguageCheckFetch", 1], ["previewFetch: ", "pressFetch", 2], ["fetchImplementation: ", "pressFetch!", 1],
-      ["{ fetch: ", "contentCheckFetch", 1], ["{ fetch: ", "pressFetch", 2]] as const) {
+      ["{ fetch: ", "contentCheckFetch", 1], ["createContentCheckGateCall({ fetch: ", "pressLanguageCheckFetch", 1],
+      ["createPreviewPublicationJudgeTransport({ fetch: ", "pressLanguageCheckFetch", 1], ["{ fetch: ", "pressFetch", 2]] as const) {
       expect(code.split(`${road}${fetch},`).length - 1, `${road}${fetch}`).toBe(times);
     }
   });

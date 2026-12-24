@@ -13,11 +13,13 @@ import {
 } from "@debateai/providers";
 import { clarifyForAsk } from "../../apps/api/src/ask-clarify.js";
 import { createProviderDiscoveryResolver, type ProviderDiscoveryProbeStore } from "../../apps/api/src/provider-discovery.js";
-import { createContentCheckGateCall } from "../../apps/api/src/publication-check/gate-transport.js";
+import { pressPublicFlag, type PublicFlagPorts } from "../../apps/api/src/public-flag.js";
+import { createContentCheckGateCall, createPreviewPublicationJudgeTransport } from "../../apps/api/src/publication-check/gate-transport.js";
 import type { SavedQuestionFinished } from "../../apps/api/src/saved-questions/service.js";
 import { PERSON_GATE } from "../../apps/api/src/start-step/person-gates.js";
 import { newStartTryRef } from "../../apps/api/src/start-step/signing.js";
 import { supportDraftAnswerInstruction } from "../../apps/api/src/support/answer.js";
+import { createSupportGateModel } from "../../apps/api/src/support/gate-model.js";
 import { buildSupportDraftAnswerPrompt } from "../../apps/api/src/support/prompt.js";
 import { beforeStartServer, type BeforeStartServer } from "../support/before-start-server.js";
 import { realGates, type RealGate, type RealGates } from "../support/real-gates.js";
@@ -345,6 +347,25 @@ describe("a person's own presses with a vendor out of reach", () => {
     }
   }
 
+  /** A public debate somebody reports, as the Report button's check reads it. */
+  const QUOTE = "Queues at the pier run long at rush hour.";
+  const PAGE = { question: "Should the town build a pier?", answer: { summary_segments: [{ text: "Yes, on balance." }], nodes: [{ claim: QUOTE }] } };
+  const RUN = "11111111-1111-4111-8111-111111111111";
+  /** The Report button's shipped check over this fetch, the database's part stood in: what the person hears. */
+  function reportOver(fetchImplementation: typeof fetch): () => Promise<string> {
+    const judge = createPreviewPublicationJudgeTransport({ fetch: fetchImplementation });
+    const ports = {
+      repository: { readTarget: async () => RUN, open: async () => "CHECK" }, seal: async () => ({}), readPublicDebate: async () => PAGE, judge: () => judge,
+      settlement: { settle: async (row: { verdict: string }) => row.verdict === "AGREE" ? "HIDDEN" : "QUEUED" }, limits: { personHour: 1, debateDay: 1, siteDay: 1 }
+    } as unknown as PublicFlagPorts;
+    return () => pressPublicFlag({ ownerRef: RUN, publicationRef: RUN, flagId: RUN, where: "The question", claim: "It names a private person." }, ports);
+  }
+  /** One question to the support chat over this fetch. */
+  function chatOver(fetchImplementation: typeof fetch): () => Promise<string> {
+    const model = createSupportGateModel({ send: createContentCheckGateCall({ fetch: fetchImplementation }), cutOff: () => false });
+    const { packet } = buildSupportDraftAnswerPrompt({ instruction: supportDraftAnswerInstruction("[S1] Open the new debate page.", "en"), visitorMessage: "How do I start?" });
+    return () => model.complete({ packet, language: "en" }).then(() => "ANSWERED", (error: { code: string }) => error.code);
+  }
   /** The gates' fetch with these vendors out of reach, and how many calls it was given. */
   const vendorFetch = (out: Vendors): typeof fetch => (async (_url: unknown, init: RequestInit) => {
     const { model } = JSON.parse(String(init.body)) as { model: string };
@@ -352,8 +373,9 @@ describe("a person's own presses with a vendor out of reach", () => {
     await gates.sent(gate, model, !out.includes(gate));
     most[gate] = Math.max(most[gate], (await gates.figures(gate)).count);
     if (out.includes(gate)) throw new PreviewGateUnsent();
+    const text = String(init.body).includes("report_claim") ? JSON.stringify({ verdict: "AGREE", reason: "PERSONAL", quote: QUOTE }) : "OK";
     return new Response(JSON.stringify(gate === "anthropic"
-      ? { id: "msg_1", type: "message", role: "assistant", model, stop_reason: "end_turn", content: [{ type: "text", text: "OK" }], usage: { input_tokens: 9, output_tokens: 1 } }
+      ? { id: "msg_1", type: "message", role: "assistant", model, stop_reason: "end_turn", content: [{ type: "text", text }], usage: { input_tokens: 9, output_tokens: 1 } }
       : { id: "c_1", object: "chat.completion", model, choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: "OK" } }],
         usage: { prompt_tokens: 9, completion_tokens: 1, total_tokens: 10, estimated_cost: 0 } }), { status: 200, headers: { "content-type": "application/json" } });
   }) as typeof fetch;
@@ -456,6 +478,63 @@ describe("a person's own presses with a vendor out of reach", () => {
     expect([...ends]).toEqual(["REFUSED false"]);
     expect(await gates.figures("anthropic")).toEqual({ ...ACTIVE, count });
   }, 120_000);
+
+  // The support chat and the Report button have one AI and no backup: with nobody else on the site only their own calls can find it back.
+  const ALONE = [["the support chat", ["chat"], "SUPPORT_MODEL_UNAVAILABLE"], ["the Report button", ["report"], "WITH_A_PERSON"], ["both", ["chat", "report"], "SUPPORT_MODEL_UNAVAILABLE"]] as const;
+  for (const [name, roads, unavailable] of ALONE) for (const outFor of [3, 10, 25]) for (const every of [1, 5]) {
+    it(`${name} alone, one press every ${String(every)} minute(s), the vendor out for ${String(outFor)} minutes: the gate stays open, and at most half an hour after the vendor is back they are answered again`, async () => {
+      const out: RealGate[] = ["anthropic"];
+      const send = server.personGates.behind(vendorFetch(out));
+      const ask = { chat: chatOver(send), report: reportOver(send) };
+      const began = Date.now();
+      let answeredAfter: number | null = null;
+      const heard: string[] = [];
+      for (let minute = 0; minute <= outFor + 40; minute += every) {
+        vi.setSystemTime(Math.max(Date.now(), began + minute * MINUTE));
+        if (minute >= outFor) out.length = 0;
+        for (const road of roads) {
+          const said = await ask[road]();
+          const answered = said === "ANSWERED" || said === "HIDDEN";
+          if (answered) answeredAfter ??= minute - outFor;
+          else heard.push(said);
+          // Once one of them was answered, every later one is.
+          expect(answered, `${road} at minute ${String(minute)}`).toBe(answeredAfter !== null);
+        }
+      }
+      expect(heard).toContain(unavailable);
+      expect(answeredAfter).not.toBeNull();
+      expect(answeredAfter!).toBeLessThanOrEqual(30 + every);
+      expect(most.anthropic).toBeLessThanOrEqual(3);
+      expect(await gates.figures("anthropic")).toEqual({ ...ACTIVE, count: 0 });
+    }, 60_000);
+  }
+
+  for (const [name, roads] of ALONE) it(`${name} alone, pressed every minute for five hours with the vendor out: the gate comes to four and is never stopped`, async () => {
+    const send = server.personGates.behind(vendorFetch(["anthropic"]));
+    const ask = { chat: chatOver(send), report: reportOver(send) };
+    for (let at = 0; at < 5 * 60; at += 1) { for (const road of roads) await ask[road](); vi.setSystemTime(Date.now() + MINUTE); }
+    expect(missed.anthropic).toBe(4);
+    expect(await gates.figures("anthropic")).toEqual({ ...ACTIVE, count: 4 });
+  }, 120_000);
+
+  for (const out of [["deepinfra"], ["anthropic"], both] as const) for (const people of [10, 60]) {
+    it(`${out.join(" and ")} out of reach, ${String(people)} people, one a minute, through everything before Start, each with a chat question and a report beside: no gate is stopped`, async () => {
+      for (const vendor of out) server.outOfReach.add(vendor);
+      const send = server.personGates.behind(vendorFetch(out));
+      const [look, chat, report] = [lookOver(send), chatOver(send), reportOver(send)];
+      for (let at = 0; at < people; at += 1) {
+        await Promise.all([press(at), chat(), report()]);
+        await Promise.all([server.questionCheck.check().then(look), chat(), report()]);
+        await note();
+        vi.setSystemTime(Date.now() + MINUTE);
+      }
+      for (const gate of both) {
+        expect(await gates.figures(gate)).toEqual({ ...ACTIVE, count: most[gate] });
+        // Only an outage of more than half an hour comes to four.
+        expect(most[gate]).toBeLessThanOrEqual(people > 30 ? 4 : 3);
+      }
+    }, 120_000);
+  }
 
   it("twenty-five minutes with every vendor out, a press each minute, and nobody else on the site: no gate comes to four, and the presses themselves find the vendors back", async () => {
     for (const vendor of both) server.outOfReach.add(vendor);

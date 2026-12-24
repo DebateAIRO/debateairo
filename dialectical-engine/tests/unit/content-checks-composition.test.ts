@@ -10,7 +10,8 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PublicDebate } from "@debateai/contract";
 import { createPreviewGuardedFetch, previewModelRow, type PreviewBudgetPort } from "@debateai/providers";
-import { createPublicationContentCheck } from "../../apps/api/src/publication-check/check.js";
+import { framedPublicReportCheck } from "@debateai/judgement";
+import { createPublicationContentCheck, type PublicationJudgePort } from "../../apps/api/src/publication-check/check.js";
 import { contentCheckRouteFor, createPreviewPublicationJudgeTransport, previewPublicationBackupJudges } from "../../apps/api/src/publication-check/gate-transport.js";
 import { createLocalOffFlagSwitch, createPublicationJudgeSwitch, createPublicationJudgeTransport } from "../../apps/api/src/publication-check/judge-transport.js";
 import { runSynthesisCheck } from "../../apps/api/src/synthesis-check/check.js";
@@ -140,7 +141,8 @@ describe("main.ts wires the route, the times, the calls at once and the sweeps' 
     expect(main).toContain("const previewLanguageCheckFetch = previewGateFetches?.halfCloseFetch;");
     expect(fetches).toContain('halfCloseFetch: createPreviewGuardedFetch(createPreviewBudgetRpcPorts(gate, { onAbort: "HALF_CLOSE" }))');
     expect(main.split("contentCheckRouteFor(").length - 1).toBe(1);
-    expect(main.split("createPreviewPublicationJudgeTransport(").length - 1).toBe(1);
+    // The checks' judge and the Report button's.
+    expect(main.split("createPreviewPublicationJudgeTransport(").length - 1).toBe(2);
     expect(main.split("createPreviewSynthesisCheckTransport(").length - 1).toBe(1);
   });
 
@@ -206,8 +208,27 @@ describe("main.ts wires the route, the times, the calls at once and the sweeps' 
     expect(main.split("contentCheckCallsAtOnce(").length - 1).toBe(4);
   });
 
-  it("the Report button keeps the one judge switch, and every check of a sweep pass goes through the one turn", () => {
-    expect(main).toMatch(/publicFlags: \{\n\s+limits: abuseLimits\.publicFlag,\n\s+repository: publicFlagRepository, judge: publicationJudgeSwitch\.current,/u);
+  it("the Report button's judge asks over a press's fetch, never the checks', and the one off switch turns both off; without the gate it is the switch's own", async () => {
+    const pressed = gate(), checks = gate();
+    const button = (route: ReturnType<typeof contentCheckRouteFor>, current: () => PublicationJudgePort | null) => {
+      const reportButtonJudge = evaluate(expression("reportButtonJudge", ": null;"), { contentCheckRoute: route, pressLanguageCheckFetch: pressed.fetch,
+        reportSupportDiagnostic: () => undefined, createPreviewPublicationJudgeTransport });
+      return evaluate<() => PublicationJudgePort | null>(expression("currentReportButtonJudge", ".current();"), { publicationJudgeSwitch: { current }, reportButtonJudge });
+    };
+    const onGate = contentCheckRouteFor({ fetch: checks.fetch, anthropicSocket: SOCKET });
+    const checksJudge = createPreviewPublicationJudgeTransport({ fetch: checks.fetch });
+    let on = true;
+    const current = button(onGate, () => on ? checksJudge : null);
+    const { packet } = framedPublicReportCheck({ question: "Build it?", publicText: ["Build it."], where: "The question", claim: "It names a private person." });
+    await current()!.complete({ packet, signal: new AbortController().signal }).catch(() => undefined);
+    expect([current()!.modelId, pressed.bodies.length, checks.bodies.length]).toEqual(["claude-haiku-5-5", 1, 0]);
+    on = false;
+    expect(current()).toBeNull();
+    expect(button(contentCheckRouteFor(null), () => checksJudge)()).toBe(checksJudge);
+  });
+
+  it("the Report button has the judge switch and a judge of its own at the gate, and every check of a sweep pass goes through the one turn", () => {
+    expect(main).toMatch(/publicFlags: \{\n\s+limits: abuseLimits\.publicFlag,\n\s+repository: publicFlagRepository, judge: currentReportButtonJudge,/u);
     expect(main).toContain("const inTurn = checksInTurn(judgeGate);");
     expect(main).toContain("const sweepContentCheck = inTurn.check;");
     expect(main).toContain("judgeGate.check>[0]) => inTurn.check.check({ runId: `${REPORT_CHECK_PREFIX}${request.runId}`, snapshot: request.snapshot }) };");
