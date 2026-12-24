@@ -45,6 +45,7 @@ vi.mock("@/lib/v4/digBrief", async (original) => (await import("./v4-debate-harn
 
 import { howSureSentence } from "../../apps/ui/components/v4/V4TrustBar.js";
 import { V4DebateHead } from "../../apps/ui/components/v4/V4DebateHead.js";
+import { companyHeadKey } from "../../apps/ui/lib/v4/oneCompany.js";
 import { ShadeKey } from "../../apps/ui/components/ui/kit.js";
 import { buildV4Map } from "../../apps/ui/lib/v4/mapModel.js";
 import { wordsOfMap } from "../../apps/ui/lib/v4/trust.js";
@@ -135,6 +136,10 @@ describe("the debate's head (V4DebateHead), the same at every address", () => {
     expect(flat(done.querySelector("[data-one-company='DONE']"))).toBe(S6);
     expect(without(running, "[data-one-company]")).toBe(plain.outerHTML);
     expect(without(done, "[data-one-company]")).toBe(plain.outerHTML);
+    // No AI could check its answer: the line for that, or none; while it still runs, nothing changes.
+    const key = companyHeadKey("ONE", "HEAD_DONE", true);
+    expect([...head({ oneCompany: "DONE", answerUnchecked: true }).querySelectorAll("[data-one-company]")].map(flat)).toEqual(key === null ? [] : [CATALOG[key]]);
+    expect(flat(head({ oneCompany: "RUNNING", answerUnchecked: true }).querySelector("[data-one-company]"))).toBe(S5);
     // After the changed-after-review line, before the totals line.
     const both = head({ oneCompany: "DONE", changedAfterReview: true });
     const line = both.querySelector("[data-one-company]")!;

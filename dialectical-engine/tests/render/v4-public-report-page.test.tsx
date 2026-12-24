@@ -11,6 +11,7 @@ import { PUBLIC_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-se
 import { END_GAME_SCENES } from "../../tools/v4-mock-api/seed.js";
 import { ADVICE, correctedGame, reasonsCorrectedGame } from "../support/end-game-corrected.js";
 import { skipsALevel } from "../support/heading-order.js";
+import { companyHeadKey } from "../../apps/ui/lib/v4/oneCompany.js";
 
 /*
  * The full report of a public debate, for everyone: the newest report in full (the owner's report document: its answer, what would change
@@ -243,6 +244,12 @@ describe("a report whose answer is the thing the person asked for", () => {
       expect([...cover.querySelectorAll("[data-answer-unchecked]")].map(flat)).toEqual(["No AI could check this answer."]);
       expect(cover.querySelector(".howSure, .key, .mix, [data-one-company-trust]")).toBeNull();
     }
+    // Of one company's debate, the cover says the line for an answer nobody checked, or none.
+    const node = await again({});
+    await act(async () => root!.render(<V4PublicReportPage debate={PublicDebateSchema.parse({ ...holding({}), one_company: true, answer_unchecked: true })}
+      version={null} pdfOffered catalog={V4} publicCatalog={PUBLIC} storyLocale="en" locale="en" />));
+    const headLine = companyHeadKey("ONE", "HEAD_DONE", true);
+    expect([...node.querySelectorAll("[data-report-one-company]")].map(flat)).toEqual(headLine === null ? [] : [V4[headLine]]);
     const checked = await read({}, false);
     expect(checked.querySelector("[data-answer-unchecked]")).toBeNull();
     expect(checked.querySelector(".howSure")).not.toBeNull();

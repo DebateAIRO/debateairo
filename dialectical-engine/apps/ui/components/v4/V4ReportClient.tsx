@@ -51,7 +51,7 @@ import {
   type PointCounts
 } from "@/lib/v4/trust";
 import { digQuestionIsAi } from "@/lib/v4/mapLooks";
-import { companyLineKey, reportCheckedKey, SAME_COMPANY_MARK_KEY, SAME_COMPANY_MEANING_KEY, stillArguedMeaningKey } from "@/lib/v4/oneCompany";
+import { companyHeadKey, companyLineKey, companyStateOf, reportCheckedKey, SAME_COMPANY_MARK_KEY, SAME_COMPANY_MEANING_KEY, stillArguedMeaningKey } from "@/lib/v4/oneCompany";
 import { mergeDigLinks, readDigRecords } from "@/lib/v4/accountMemory";
 import { waitForDigs } from "@/lib/v4/digUndo";
 import { loadedLevelOf } from "@/lib/v4/debateLevel";
@@ -2157,7 +2157,8 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
   // No AI could check the thing on the cover: its card says so, and the cover says nothing of how sure it is, nor that anyone checked it.
   const unchecked = game?.unchecked === true || answerUnchecked;
   const measured = sure !== null && !unchecked;
-  const footed = measured || webNote === "FREE" || version.shortened || oneCompany || (answerOneCompany && !unchecked);
+  const companyLine = companyHeadKey(companyStateOf(oneCompany), "HEAD_DONE", unchecked);
+  const footed = measured || webNote === "FREE" || version.shortened || companyLine !== null || (answerOneCompany && !unchecked);
   const storyNotChecked = story !== null && version.story_not_checked === true
     // Migration 0259: a story served with no check, its checker never asked; our own words, so not marked as AI text.
     ? <p className="sm t2" data-report-story-not-checked="">{t(catalog, "v4.story.notChecked")}</p> : null;
@@ -2213,7 +2214,7 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
               <div className="rp-covFoot">
                 {webNote === "FREE" ? <ReportWebNote note={webNote} catalog={catalog} /> : null}
                 {version.shortened ? <p className="sm" data-report-shortened="">{t(catalog, "v4.investigation.shortened")}</p> : null}
-                {oneCompany ? <p className="sm" data-report-one-company="">{t(catalog, companyLineKey("ONE", "HEAD_DONE")!)}</p> : null}
+                {companyLine === null ? null : <p className="sm" data-report-one-company="">{t(catalog, companyLine)}</p>}
                 {answerOneCompany && !unchecked ? <p className="sm" data-one-company-trust="">{t(catalog, companyLineKey("ONE", "ANSWER")!)}</p> : null}
                 {!measured ? null : (
                   <>

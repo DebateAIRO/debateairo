@@ -52,6 +52,20 @@ export function companyLineKey(state: CompanyState, place: CompanyLinePlace): st
 }
 
 /**
+ * What a one-company debate no AI could check says in place of its head's line, on its finished pages and its report's cover (HEAD_DONE) and in
+ * the report's PDF (PDF, a key of the public catalogue); null: no line there.
+ */
+const UNCHECKED_HEAD: Readonly<Record<"HEAD_DONE" | "PDF", string | null>> = {
+  HEAD_DONE: "v4.oneCompany.head.done",
+  PDF: "public.report.investigation.oneCompany"
+};
+
+/** A finished debate's one-company line at its head or in the PDF; `unchecked`: no AI could check its answer. */
+export function companyHeadKey(state: CompanyState, place: "HEAD_DONE" | "PDF", unchecked: boolean): string | null {
+  return unchecked && state !== "SEVERAL" ? UNCHECKED_HEAD[place] : companyLineKey(state, place);
+}
+
+/**
  * What a running debate says while its answer is being checked: other AIs check it, or, in a debate of one company, only that it is checked
  * once more. Who checks there is not said: no read knows it while the check runs, since another company's AI may be back, or gone again.
  */

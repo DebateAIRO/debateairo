@@ -21,6 +21,7 @@ import {
   handleInvestigationReportHeadRequest, handleInvestigationReportRequest, type InvestigationReportReader, type InvestigationReportRequestInput
 } from "../../apps/ui/lib/report/reportRoute.js";
 import { ReportRenderGate } from "../../apps/ui/lib/report/reportRenderGate.js";
+import { companyHeadKey } from "../../apps/ui/lib/v4/oneCompany.js";
 
 /*
  * R22 decision 17 — the report's PDF: a plain layout for the current version, made by code from the stored version, in the
@@ -622,7 +623,13 @@ describe("the thing the person asked for prints first", () => {
     expect(several).not.toContain(LINE);
     expect(several).toContain("Settled in the debate, not in the answer");
     // Never beside the line of one no AI could check, nor over our team's own words.
-    expect(of({ oneCompany: true }, { end_game: { ...NO_DIGIT_OUTSIDE_PARTS, unchecked: true } })).not.toContain(LINE);
+    const nobody = of({ oneCompany: true }, { end_game: { ...NO_DIGIT_OUTSIDE_PARTS, unchecked: true } });
+    expect(nobody).not.toContain(LINE);
+    // Its head line is the one for an answer nobody checked, or none.
+    const [checkedHead, uncheckedHead] = [false, true].map((unchecked) => companyHeadKey("ONE", "PDF", unchecked));
+    expect(one).toContain(english.publicCatalog[checkedHead!]);
+    if (uncheckedHead === null) expect(nobody).not.toContain(english.publicCatalog[checkedHead!]);
+    else expect(nobody).toContain(english.publicCatalog[uncheckedHead!]);
     expect(of({ oneCompany: true }, { end_game: correctedGame(true) })).not.toContain(LINE);
   });
 

@@ -4,7 +4,7 @@ import type { LocaleCode } from "../i18n/locales.js";
 import { apartFromQuestion } from "../v4/reportPaths.js";
 import { v4EndGameOf, type V4EndGameLine } from "../v4/endGameModel.js";
 import { totalsLine } from "../v4/runTotals.js";
-import { companyLineKey, companyStateOf, type CompanyState } from "../v4/oneCompany.js";
+import { companyHeadKey, companyLineKey, companyStateOf, type CompanyState } from "../v4/oneCompany.js";
 import { oneCompanyReportPaths, oneCompanyWord } from "../v4/trust.js";
 import { pathTrustWord } from "./pathTrust.js";
 import type { ReportCatalogs } from "./reportLanguage.js";
@@ -281,7 +281,8 @@ export function buildInvestigationReportPdfModel(input: Readonly<{
   const { story, answer, sources } = version;
   // A one-company debate: its paths' own words withheld as its pages show them (lib/v4/trust.ts), whatever the stored version says.
   const oneCompany = input.oneCompany === true;
-  const companyLine = companyLineKey(companyStateOf(oneCompany), "PDF");
+  const unchecked = input.answerUnchecked === true || (version.end_game !== undefined && version.end_game.unchecked === true);
+  const companyLine = companyHeadKey(companyStateOf(oneCompany), "PDF", unchecked);
   const paths = (oneCompany ? oneCompanyReportPaths(version.paths) : version.paths) ?? [];
   const { tree, question: onQuestion } = apartFromQuestion(paths);
   const questionRow: InvestigationReportPdfPath = Object.freeze({ level: 0, trustWords: null, line: question, summary: null, points: Object.freeze([]), dig: null });
