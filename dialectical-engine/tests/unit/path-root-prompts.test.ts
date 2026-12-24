@@ -40,7 +40,10 @@ describe("the four contracts", () => {
       expect(sealed, id).toContain(id);
       expect(JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT, id).not.toContain(id);
     }
-    for (const id of sealed) expect(id, id).not.toMatch(/^judge\.path-root\..*\.v1$/u);
+    // The first draft's four ids (judge.path-root.{unknown,resolved}[.sources].v1); a result debate's opening (intent first, part 2:
+    // judge.path-root.result.*.v1) is a new contract of its own, sealed.
+    for (const id of sealed) expect(id, id).not.toMatch(/^judge\.path-root\.(?:unknown|resolved)(?:\.sources)?\.v1$/u);
+    expect(sealed.filter((id) => id.startsWith("judge.path-root.result."))).toHaveLength(4);
   });
 
   it("each is the directive, the path root's shared rules (with sources: item 5's), the claim branch and the length sentence, in the judge form", () => {

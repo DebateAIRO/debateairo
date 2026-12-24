@@ -1,6 +1,6 @@
 /**
  * The public report PDFs already made, kept in this process's memory so the same document is drawn once, not once per visitor: a public
- * report never changes once written, so its bytes for one language and one totals line are the same for everyone. Bounded three ways:
+ * report in the same printed words has the same bytes for everyone, and any change to those words is another document. Bounded three ways:
  * how many documents, how many bytes in all, and how long one is kept. The oldest goes first; a document larger than the whole budget is
  * never kept. Nothing reaches the disk, and a restart empties it.
  *

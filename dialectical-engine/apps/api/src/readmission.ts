@@ -1,17 +1,17 @@
 import { isDeepStrictEqual } from "node:util";
-import { AskRequestSchema, type AskRequest } from "@debateai/contract";
-import type { RunSettingsClass } from "@debateai/budget";
+import { AskRequestSchema, purposeLinesAskForResult, type AskRequest, type PurposeLines } from "@debateai/contract";
+import { receiptIsOneCompany, type RunSettingsClass } from "@debateai/budget";
 import type { StartPathsStore, StoredAsk, StoredStartPathSet } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
 import {
-  debateShapePlanKeyOf, isShapeReceiptV2, type DebateShapePlanKey, type DebateShapeWidths, type PlanId
+  DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION, debateShapePlanKeyOf, isShapeReceiptV2, type DebateShapePlanKey, type DebateShapeWidths, type PlanId
 } from "@debateai/register";
 import type { Pool } from "pg";
 import { admittedShapeV2Of } from "./ask-model-picker.js";
 import { runSettingsClassOfAsk } from "./ask-room.js";
 import { askStartShapeOf, normaliseAskForDebateShape, type AskStartShape } from "./debate-shape-ask.js";
 import { AskRefusal, type PlannedAskAdmission, type RunCreationSettings } from "./index.js";
-import { readPurposeLinesOf, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
+import { readPurposeLinesOf, recordPurposeLinesAtAsk, type OpenedPurposeLines, type PurposeLinesPort } from "./purpose-lines.js";
 import { runLanguageOf } from "./question-language/decider.js";
 import { startPathsFit } from "./start-paths-at-ask.js";
 
@@ -65,6 +65,11 @@ export const READMISSION_PERMANENT_REFUSALS: ReadonlySet<string> = new Set([
   "STRUCTURAL_CEILING_TREE_INVALID"
 ]);
 
+/** NOT_NOW: the waiting run's purpose lines could not be read at this tick (`planReadmission`). */
+export const READMISSION_PURPOSE_LINES_UNREADABLE = "READMISSION_PURPOSE_LINES_UNREADABLE";
+/** ASK_AGAIN: the waiting run started with an end game, and the new run would have none (`planReadmission`). */
+export const READMISSION_END_GAME_NOT_KEPT = "READMISSION_END_GAME_NOT_KEPT";
+
 /**
  * V4 start step, Task 39: READMIT's `start` is the start the new evaluation was handed (null: none), its receipt v2 only
  * on a panel of two makers or more, as at submit; `startPaths` is the waiting run's set the plan was made with (null:
@@ -73,8 +78,11 @@ export const READMISSION_PERMANENT_REFUSALS: ReadonlySet<string> = new Set([
 export type ReadmissionPlan =
   | Readonly<{ kind: "READMIT"; ask: AskRequest; shapePlan: DebateShapePlanKey; planId: PlanId | null;
       evaluation: PlannedAskAdmission; settingsClass: RunSettingsClass; holdMicros: number | null; stored: StoredAsk;
-      start: AskStartShape | null; startPaths: StoredStartPathSet | null }>
-  | Readonly<{ kind: "ASK_AGAIN" }>
+      start: AskStartShape | null; startPaths: StoredStartPathSet | null;
+      /** Intent first, part 3a, Task 7: the waiting run's lines when the plan read them (`readPurposeLines`), so they are read once. */
+      purposeLines?: PurposeLines | null }>
+  /** `code`: for the operator's log, where the reason is not a choice the version withdrew. */
+  | Readonly<{ kind: "ASK_AGAIN"; code?: string }>
   | Readonly<{ kind: "NOT_NOW"; code: string }>;
 
 const ASK_AGAIN: ReadmissionPlan = Object.freeze({ kind: "ASK_AGAIN" });
@@ -125,9 +133,36 @@ export function keepsEveryStoredChoice(stored: Readonly<Record<string, unknown>>
 }
 
 /**
+ * What a waiting run's own receipt (core.run.envelope_basis) keeps for its re-admission, in one read: the sign its person gave to start
+ * on one company (`one_company`), and how many attackers it was admitted with (`startedAttackers`: the count a receipt v2 of the end-game
+ * formula names, Free's 0 included; null: it held no end game). A receipt this release cannot read as one says neither.
+ */
+export async function readWaitingReceiptFacts(pool: Pick<Pool, "query">, runId: string): Promise<Readonly<{ oneCompanySigned: boolean;
+  startedAttackers: number | null }>> {
+  const basis = (await pool.query<{ basis: unknown }>("SELECT envelope_basis AS basis FROM core.run WHERE run_id = $1", [runId])).rows[0]?.basis;
+  const receipt = typeof basis === "object" && basis !== null && !Array.isArray(basis) ? basis as Readonly<Record<string, unknown>> : null;
+  return Object.freeze({
+    oneCompanySigned: receiptIsOneCompany(receipt),
+    // `isShapeReceiptV2` holds for the end-game formula only when the shape names its attackers.
+    startedAttackers: receipt !== null && receipt.formula_version === DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION && isShapeReceiptV2(receipt)
+      ? (receipt.shape as Readonly<{ end_game_attackers: number }>).end_game_attackers : null
+  });
+}
+
+/**
  * V4 start step, Task 39: `startPaths` is the waiting run's sealed set (null or absent: none); `startWidths` answers the
  * plan's widths when the start step runs for the person under this version (`startStepWidthsFor`; absent: never), and
  * `evaluate` gets the start as its third argument only when there is one.
+ * `readPurposeLines` reads the waiting run's purpose lines (the ones `keepStartForReadmission` copies to the new run). A DEBATE KEEPS THE
+ * SIDE IT STARTED ON (end game, stage 1, Task 5): when its own receipt held an end game (`startedAttackers`), its lines ask for a thing
+ * and it is no dig, the start carries that receipt's count of attackers, so the new receipt has one too with the same count, whatever the
+ * version woken under writes (the owner's switch may be off by now, the plan's count changed); only fewer companies at waking lower it
+ * (`resolveDebateShapeV2`). A debate whose receipt held none gets none, though the switch may be on by now. Read only for a start.
+ * Lines that could not be read now ("UNREADABLE") are not a run that has none: NOT_NOW, before any probe, so the run waits and is planned
+ * again, rather than start without its lines. Lines that cannot come back ("GONE") never make it wait, since a waiting run holds the
+ * site's line: they are read as none.
+ * THE THING A PERSON ASKED FOR IS NEVER DROPPED SILENTLY: when the receipt held an end game and the start would write none, whatever the
+ * reason (lines gone or never stored, or the start step off for the person with no chosen paths), it is ASK_AGAIN, before any probe.
  */
 export async function planReadmission(input: Readonly<{
   stored: StoredAsk;
@@ -136,12 +171,15 @@ export async function planReadmission(input: Readonly<{
   evaluate: (ask: AskRequest, shapePlan: DebateShapePlanKey, start?: AskStartShape) => Promise<PlannedAskAdmission | AskRefusal>;
   startPaths?: StoredStartPathSet | null;
   startWidths?: (shapePlan: DebateShapePlanKey) => DebateShapeWidths | null;
+  readPurposeLines?: () => Promise<OpenedPurposeLines>;
   /**
    * The waiting run was admitted on one company's AIs after its person was told so (its receipt's `one_company` member): its ask is
    * evaluated again with that sign, so while only that company can be reached it is admitted as before. With several companies back,
    * the sign is ignored and it is an ordinary debate, as at the ask. Absent: the stored ask alone, as before.
    */
   oneCompanySigned?: boolean;
+  /** How many attackers the waiting run's own receipt held (`readWaitingReceiptFacts`). Null or absent: it held no end game. */
+  startedAttackers?: number | null;
 }>): Promise<ReadmissionPlan> {
   const stored = rebuiltAsk(input.stored);
   if (stored === null) return ASK_AGAIN;
@@ -153,8 +191,18 @@ export async function planReadmission(input: Readonly<{
   if (!keepsEveryStoredChoice(input.stored.depthParams, ask.depth_params)) return ASK_AGAIN;
   const startPaths = input.startPaths ?? null;
   const widths = input.startWidths?.(shapePlan) ?? null;
-  const start = startPaths === null ? askStartShapeOf(widths, shapePlan, null) : keptStartOf(startPaths, widths, shapePlan);
-  if (startPaths !== null && start === null) return ASK_AGAIN;
+  const kept = startPaths === null ? askStartShapeOf(widths, shapePlan, null) : keptStartOf(startPaths, widths, shapePlan);
+  if (startPaths !== null && kept === null) return ASK_AGAIN;
+  const readLines = kept !== null && kept.pathsSource !== "DIG_PICKS" && input.stored.askContract.dig_run !== true
+    && input.readPurposeLines !== undefined;
+  const opened = readLines ? await input.readPurposeLines!() : null;
+  // The waiting debate's own side, never the version's: `lines` are read only for a start that is no dig (null otherwise).
+  if (opened === "UNREADABLE") return Object.freeze({ kind: "NOT_NOW", code: READMISSION_PURPOSE_LINES_UNREADABLE });
+  const lines = opened === "GONE" ? null : opened;
+  const startedAttackers = input.startedAttackers ?? null;
+  const start = kept === null || startedAttackers === null || !purposeLinesAskForResult(lines) ? kept
+    : Object.freeze({ ...kept, result: true as const, keptAttackers: startedAttackers });
+  if (startedAttackers !== null && start?.result !== true) return Object.freeze({ kind: "ASK_AGAIN", code: READMISSION_END_GAME_NOT_KEPT });
   const evaluation = start === null ? await input.evaluate(ask, shapePlan) : await input.evaluate(ask, shapePlan, start);
   if (evaluation instanceof AskRefusal) {
     return READMISSION_CHOICE_REFUSALS.has(evaluation.code) || READMISSION_PERMANENT_REFUSALS.has(evaluation.code)
@@ -173,6 +221,7 @@ export async function planReadmission(input: Readonly<{
       admittedShapeV2Of(evaluation.envelopeBasis)?.shape.paths),
     holdMicros: evaluation.pickedHoldMicros ?? null,
     stored: input.stored,
+    ...(readLines ? { purposeLines: lines } : {}),
     start,
     startPaths
   });
@@ -183,7 +232,8 @@ export async function planReadmission(input: Readonly<{
  * steering from the re-admitted ask, the critic cap of the new evaluation, and — ruling L-SHAPED-ONLY — the stored
  * question-language lock only when the new evaluation minted a shape receipt. The language is never decided again.
  * V4 start step, Task 39: the carry-on box (`carry_on_to_report`, Task 35's member) only when the waiting run asked and
- * the new evaluation minted receipt v2, as submit writes it (`startAskContractMember`).
+ * the new evaluation minted receipt v2, as submit writes it (`startAskContractMember`). Intent first, part 2: a dig's mark (`dig_run`)
+ * whenever the waiting run had it.
  */
 export function readmittedAskContract(plan: Extract<ReadmissionPlan, { kind: "READMIT" }>): Readonly<Record<string, unknown>> {
   const language = plan.stored.askContract.question_language;
@@ -195,7 +245,9 @@ export function readmittedAskContract(plan: Extract<ReadmissionPlan, { kind: "RE
     steering_annotations: plan.ask.steering_annotations,
     critic_unavailable_cap: plan.evaluation.criticUnavailableCap,
     ...(shaped && language !== undefined ? { question_language: language } : {}),
-    ...(carryOn ? { carry_on_to_report: true } : {})
+    ...(carryOn ? { carry_on_to_report: true } : {}),
+    // Intent first, part 2: a re-admitted dig stays marked a dig (start-paths-at-ask.ts `digAskContractMember`).
+    ...(plan.stored.askContract.dig_run === true ? { dig_run: true } : {})
   });
 }
 
@@ -222,7 +274,9 @@ export async function keepStartForReadmission(input: Readonly<{
     throw startChanged();
   }
   if (input.purposeLines === undefined) return;
-  const lines = await readPurposeLinesOf(input.pool, input.ownerRef, input.fromRunId);
+  // Intent first, part 3a, Task 7: the lines the plan already read, else read here.
+  const lines = input.plan.purposeLines !== undefined ? input.plan.purposeLines
+    : await readPurposeLinesOf(input.pool, input.ownerRef, input.fromRunId);
   if (lines !== null) await recordPurposeLinesAtAsk({ ownerRef: input.ownerRef, runId: input.toRunId, lines }, input.purposeLines);
 }
 
