@@ -998,6 +998,27 @@ describe("what an answer bought again stands in the place of is the site's too",
     }
   });
 
+  it("where failed tries stay, an answer a second AI put in order is an answered call: its writing goes to the site with it, no other failed try", async () => {
+    const [WRITE, text] = ["PATH_CLIMB:WRITER:1", JSON.stringify({ note: "kept" })];
+    const failed = (attemptId: string, reply: string | null, place = 1) => attempt({ callSiteKey: WRITE, actorRef: ANA_AI, outcome: "INVALID", promptFingerprint: fp("old words"),
+      attemptId, artifact: reply === null ? null : artifact(reply, place) });
+    const inOrder = (over: Partial<RecordedAttempt> = {}) => paid("in-order", `REPAIR:STRUCTURE:${WRITE}`, "preview:repairer", "repair", { copiedReply: text, artifact: artifact(text), ...over });
+    for (const [record, left] of [
+      [[failed("broken", text), inOrder()], []],
+      // An earlier send that got no answer, and one after it: neither was put in order.
+      [[failed("cut", null), failed("broken", text), inOrder(), failed("cut-later", null)], ["cut", "cut-later"]],
+      // The copied text is the first reply with a short follow-up's answer merged in: both were put in order.
+      [[failed("first", "{}"), failed("follow-up", "{\"a\":1}", 2), inOrder()], []],
+      // The putting in order got no answer: a failed try like any other.
+      [[failed("broken", text), inOrder({ outcome: "INVALID" })], ["broken", "in-order"]]
+    ] as const) {
+      const copy = copyOver(record, {}, true);
+      await copy.ask(WRITE, ANA_AI);
+      expect(copy.left()).toEqual(left);
+      expect(copy.bought).toEqual([`${WRITE} ${ANA_AI}`]);
+    }
+  });
+
   it("a deeper point whose place is not asked again stays charged; nothing is taken at the end", async () => {
     const DEEPER = "dddddddd-0000-4000-8000-000000000001";
     const copy = copyOver([...pointAndChecks(), paid("deeper", "JUDGE:attack:root0:r2:p0", CAZ_AI), paid("deeper-review", `JUDGE:review:${DEEPER}`, ANA_AI)], { ...saved, [DEEPER]: "reply-deeper" });

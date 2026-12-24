@@ -234,6 +234,15 @@ export function callCreditsOf(attempts: readonly RecordedAttempt[]): readonly Ca
   return Object.freeze(credits);
 }
 
+/** One attempt's share of a call's charge, and the rest of it. */
+function splitCredit(credit: CallCredit, attempt: RecordedAttempt): readonly [CallCredit, CallCredit] {
+  const part = (own: boolean): CallCredit => Object.freeze({ ...credit,
+    ledgerEntryRefs: Object.freeze(credit.ledgerEntryRefs.filter((row) => (row === attempt.ledgerEntryRef) === own)),
+    attemptIds: Object.freeze(credit.attemptIds.filter((id) => (id === attempt.attemptId) === own)),
+    replyRefs: Object.freeze(credit.replyRefs.filter((reply) => (reply === attempt.rawArtifactRef?.toLowerCase()) === own)) });
+  return [part(true), part(false)];
+}
+
 /**
  * How a recorded call answers a request whose prompt has `fingerprint`, or null when it does not. The answered gateway
  * call is the last `n` attempts (n: the OK attempt's place in its call), and the request must be that call's ORIGINAL
@@ -288,7 +297,7 @@ function copiedCallStartOf(call: RecordedCall): number {
  * when that merge, made again from the two replies, is the copied text. Null when none of these can be read: the call is made
  * again.
  */
-function copiedReplayOf(call: RecordedCall, copy: RecordedAttempt, fingerprint: string): Replay | null {
+function copiedReplayOf(call: RecordedCall, copy: RecordedAttempt, fingerprint: string | null): Replay | null {
   if (copy.artifact === null || copy.rawArtifactRef === null) return null;
   const start = copiedCallStartOf(call);
   if (start < 0 || call.attempts[start]!.promptFingerprint !== fingerprint) return null;
@@ -536,6 +545,12 @@ export function createReplayBook(input: Readonly<{
   const seenLost = new Set<string>(lost.map((send) => send.attemptId));
   /** The credit of a recorded call (its answer's ledger row is one of the credit's). */
   const creditIndexOf = (replay: TakenReplay): number => credits.findIndex((credit) => credit.ledgerEntryRefs.includes(replay.accepted.ledgerEntryRef));
+  /** The tries whose reply the structure repair of that ledger row put in order; none for any other row. */
+  const copiedTriesOf = (row: string): readonly RecordedAttempt[] => {
+    const call = input.calls.find((recorded) => recorded.copy?.ledgerEntryRef === row);
+    const replay = call?.copy === undefined ? null : copiedReplayOf(call, call.copy, call.attempts[copiedCallStartOf(call)]?.promptFingerprint ?? null);
+    return replay === null ? [] : [replay.accepted, ...(replay.copied?.mergedInto ? [replay.copied.mergedInto] : [])];
+  };
   /** The AIs this copy asked anew, by place; the replies of the points it took over; the groups whose recorded grades are of other points. */
   const askedAnewAt = new Set<string>();
   const askedOf = (place: string, providerRef: string): string => JSON.stringify([place, providerRef]);
@@ -555,7 +570,7 @@ export function createReplayBook(input: Readonly<{
    *  - a path's grouped grades: the same AI's in all their parts; every AI's once the group's recorded grades proved to be of other points;
    *  - a final answer written anew: every call of the end game before it; a path's answer written anew: every answer and check of that path;
    *  - the reviews and single grades of each point so lost, by any AI;
-   *  - the structure repairs of all of these and of the call itself.
+   *  - the structure repairs of all of these and of the call itself, each with the reply it copied (also where failed tries stay).
    */
   const takeWhatGoesWith = (request: Readonly<{ callSiteKey: string; providerRef: string }>, taken: CallCredit[], failedTriesStay: boolean): void => {
     const take = (goes: (credit: CallCredit, place: string) => boolean): void => {
@@ -584,6 +599,16 @@ export function createReplayBook(input: Readonly<{
     if (lost.size > 0) take((_credit, place) => place === `PANEL:${here}` || lost.has(reviewedPointOf(place) ?? ""));
     const names = new Set([request, ...taken].map((call) => seatBaseCallSiteKey(call.callSiteKey)));
     take((credit) => names.has(repairedOf(credit) ?? ""));
+    // A repair's answer is the reply it copied, put in order: that writing is no failed try and goes with it, alone out of its call's tries.
+    for (const row of new Set(taken.flatMap((credit) => credit.ledgerEntryRefs))) {
+      for (const copied of copiedTriesOf(row)) {
+        const at = credits.findIndex((credit) => credit.ledgerEntryRefs.includes(copied.ledgerEntryRef));
+        if (at < 0) continue;
+        const [own, others] = splitCredit(credits[at]!, copied);
+        credits.splice(at, 1, ...(others.attemptIds.length > 0 || others.wiped ? [others] : []));
+        taken.unshift(own);
+      }
+    }
   };
   /** What was given back is not received as well: the recorded answers of the charges just taken leave the book, and are asked anew if needed. */
   const dropAnswersOf = (taken: readonly CallCredit[]): void => {
