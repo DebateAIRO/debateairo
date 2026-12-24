@@ -1355,19 +1355,24 @@ function V4AskForm({
     setUndone(false);
   }
 
+  // What a press is made of, as it was at the press and as it is now (planAtPress).
+  const madeOf = [step, question, boxWords, goal, mode, carryOn] as const;
+  const madeOfNow = useRef<readonly unknown[]>(madeOf);
+  madeOfNow.current = madeOf;
   /**
    * Task 76b, rule 2b (read-f3, 4 Nov night): while the plan is unknown (FAILED, or not read yet on a page loaded on step 2),
    * a press first reads the room once more, with "Checking your plan…" on what was pressed and nothing waiting. A read that
    * answers names the plan the press goes on with; one that fails says "We couldn't check your plan. Try again." and nothing is
    * sent (the coordinator's ruling: a wrong shape cannot be undone after the send), so null. The next press tries again. Null too,
-   * with nothing sent: the read names Free and the notice that the debate will be public was not on the page at the press (it stands
-   * above Start then, and the next press carries it).
+   * with nothing sent: the person changed what the press was made of, or went back, while it read; or the read names Free and the
+   * notice that the debate will be public was not on the page at the press (it stands above Start then, and the next press carries it).
    */
   async function planAtPress(press: StartPress): Promise<Readonly<{ free: boolean; room: AskRoom | null; readNow: boolean }> | null> {
     if (ask.planState === "KNOWN") return { free: freePlan, room: ask.room, readNow: false };
     setCheckingPlan(press);
     const fresh = await ask.refreshRoom().catch(() => null);
     setCheckingPlan(null);
+    if (madeOf.some((part, at) => part !== madeOfNow.current[at])) return null;
     if (fresh === null) {
       setPlanUnknown(true);
       return null;

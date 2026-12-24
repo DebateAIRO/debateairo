@@ -996,6 +996,32 @@ describe("a reload on step 2 reopens it from the account (owner answer S1 A)", (
     noAiCall();
   });
 
+  it.each([["the depth"], ["the box for the report"], ["Back"]] as const)("while the plan is checked %s is pressed: that Start sends nothing, and the next one what is on screen", async (changed) => {
+    const reads = heldReads();
+    // Step 1's entry stands behind the one loaded again, as Next left it.
+    window.history.replaceState({ __NA: true, v4ask: { step: "ask", words: Q } }, "", "/debates");
+    window.history.pushState(null, "");
+    await reloaded();
+    await press(startButton());
+    expect(startButton().textContent).toBe(CATALOG["v4.ask.checkingPlan"]);
+    if (changed === "the depth") await click(buttonNamed("Quick look", host!.querySelector(".a4AskMode")!)!);
+    if (changed === "the box for the report") {
+      // The page's own read answers first, and the box is there again.
+      await reads.first(room());
+      await click(host!.querySelector(".a4StartBarCarryOn input")!);
+    }
+    if (changed === "Back") await click(host!.querySelector(".a4AskBack")!);
+    await reads.answers(room());
+    expect(server.createDebate).not.toHaveBeenCalled();
+    expect(onStepTwo()).toBe(changed !== "Back");
+    if (changed === "Back") return;
+    await press(startButton());
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect(server.createDebate.mock.calls[0]![1]).toMatchObject({ depth: changed === "the depth" ? 1 : 2 });
+    expect(lane()!.carryOnToReport).toBe(changed === "the depth" ? true : undefined);
+    expect((lane()!.startPaths as { paths: unknown[] }).paths).toHaveLength(5);
+  });
+
   it("Start pressed after the room could not be read twice, and read at the press, sends the chosen paths", async () => {
     server.roomAnswer = () => Promise.reject(new Error("SERVER_FAILURE"));
     const paths = await reloaded();
