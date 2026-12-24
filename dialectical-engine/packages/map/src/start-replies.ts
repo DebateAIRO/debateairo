@@ -11,6 +11,7 @@ import { mapClassifyReply, type MapReplyCheck, type MapReplyCode, type MapReplyI
 import type { MapReplySalvage, MapSalvaged } from "./salvage.js";
 import { mapLockedLanguage, type MapSpecContext, type MapStepSpec } from "./specs.js";
 import { START_INTERNAL_FIELD_NAMES, START_STEP_CONTRACTS, type StartContractName } from "./start-prompts.js";
+import { START_LIST_RESULT_PROMPT_CONTRACT } from "./start-prompts-result.js";
 import { mapWrongLanguage } from "./text.js";
 import type { MapAngle, MapStep } from "./types.js";
 
@@ -35,6 +36,11 @@ const START_CLASSIFY = Object.freeze({ exactLimits: true });
 export type StartSpecContext = MapSpecContext & Readonly<{
   /** null: no reader field and no reader sentence (withReaderField's rule): today's prompts for a page that sent no level. */
   readingLevel: ReadingLevel | null;
+  /**
+   * true: the person asked to be given a thing (a result debate), so the list writers are asked with start.list.result.v1 (wording B).
+   * Absent or false: today's contracts. The merge, the late merge, the combine and the fit never change.
+   */
+  result?: boolean;
 }>;
 
 const text = (max: number) => z.string().trim().min(1).max(max);
@@ -314,7 +320,7 @@ const mergeLateCheck = (expected: ReplyLanguageExpectation): MapReplyCheck<Start
 function startSpecOf<T>(step: MapStep, ctx: StartSpecContext, name: StartContractName, material: readonly FramedMaterialField[],
   schema: z.ZodType<T>, check: MapReplyCheck<T>, salvage: MapReplySalvage<T>): MapStepSpec<T> {
   const lock = mapLockedLanguage(ctx);
-  const draft = START_STEP_CONTRACTS[name];
+  const draft = name === "list" && ctx.result === true ? START_LIST_RESULT_PROMPT_CONTRACT : START_STEP_CONTRACTS[name];
   const told = ctx.readingLevel === null ? draft : Object.freeze({ ...draft, instruction: `${draft.instruction}\n\n${READER_SENTENCE_WRITING}` });
   const fields = withQuestionLanguageField(withReaderField(material, ctx.readingLevel), lock);
   return Object.freeze({

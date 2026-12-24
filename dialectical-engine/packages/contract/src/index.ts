@@ -18,8 +18,8 @@ export * from "./question-language.js";
 // V4 start step, Task 9: the step before Start's ids, limits and wire shapes.
 export * from "./start-paths.js";
 import {
-  StartCheckSchema, StartCombineRequestSchema, StartCombineResponseSchema, StartFitRequestSchema, StartFitResponseSchema, StartListsEventSchema,
-  StartListsRequestSchema, StartMergeEventSchema, StartMergeRequestSchema, StartPathsSchema, StartRefSchema
+  StartCheckEventSchema, StartCheckRequestSchema, StartCheckSchema, StartCombineRequestSchema, StartCombineResponseSchema, StartFitRequestSchema,
+  StartFitResponseSchema, StartListsEventSchema, StartListsRequestSchema, StartMergeEventSchema, StartMergeRequestSchema, StartPathsSchema, StartRefSchema
 } from "./start-paths.js";
 // V4 start step, Task 15: a path debate's results per path.
 export * from "./path-outcome.js";
@@ -28,7 +28,7 @@ export * from "./branches.js";
 import { ANSWER_BRANCH_LIMITS, AnswerBranchesSchema, PublicBranchesSchema } from "./branches.js";
 // V4 start step, Task 57a: the run read's progress of each path and the carry-on part.
 export * from "./run-paths.js";
-import { CARRY_ON_PARTS, RunPathProgressSchema } from "./run-paths.js";
+import { CARRY_ON_PARTS, RUN_ANSWER_STEPS, RunPathProgressSchema } from "./run-paths.js";
 // How many AI calls a debate's paths made, and what for: the owner's read and the shared debate's copy.
 export * from "./run-calls.js";
 import { PublicRunCallsSchema, RunCallsSchema, RunTotalsSchema } from "./run-calls.js";
@@ -71,6 +71,12 @@ export * from "./web.js";
 import { DugCardsSchema, OpenNowSchema } from "./dig-result.js";
 export * from "./dig-result.js";
 export * from "./open-question-pick.js";
+// Stage 1 "one answer": the thing the person asked for, as the answer, and the notebook it is written from.
+import { CorrectedEndGameSchema, EndGameSchema } from "./end-game.js";
+export * from "./end-game.js";
+export * from "./notebook.js";
+export * from "./public-notebook.js";
+export * from "./public-material.js";
 import { InvestigationReopenRequestSchema, InvestigationReopenedSchema, InvestigationReportAcceptedSchema, InvestigationReportsSchema,
   InvestigationReportWritingSchema, PublicReportVersionSchema } from "./investigation-report.js";
 export * from "./investigation-report.js";
@@ -508,8 +514,14 @@ export const AskRoomQuerySchema = z.object({
   dig_public_under: z.uuid().optional(),
   dig_mode: DigLinkModeSchema.optional(),
   dig_picks: z.string().regex(/^[0-9]{1,2}$/u).transform(Number)
-    .pipe(z.number().int().min(1).max(WEB_CONTRACT_LIMITS.digPicksMax)).optional()
+    .pipe(z.number().int().min(1).max(WEB_CONTRACT_LIMITS.digPicksMax)).optional(),
+  // The end game, stage 1: the person's answer to the outcome question asks for a thing, so the share says what giving it takes. "1" or
+  // absent, a new question only: a dig writes no end game.
+  wants_thing: z.literal("1").optional()
 }).strict().superRefine((query, context) => {
+  if (query.wants_thing !== undefined && (query.dig_parent !== undefined || query.dig_public_ref !== undefined)) {
+    context.addIssue({ code: "custom", message: "wants_thing goes only on a new question's read, never beside a dig" });
+  }
   if (query.dig_parent !== undefined && query.dig_public_ref !== undefined) {
     context.addIssue({ code: "custom", message: "a dig names its own debate or a public page, never both" });
   }
@@ -1183,6 +1195,9 @@ export const RunProjectionSchema = z.object({
   // are still choosing the paths), and the part a carry-on debate is running. Both absent on every R22 run.
   path_progress: z.array(RunPathProgressSchema).max(ANSWER_BRANCH_LIMITS.pathsMax).optional(),
   carry_on_part: z.enum(CARRY_ON_PARTS).optional(),
+  // The end game (./run-paths.ts): a debate whose answer is a thing the person asked for, still running, every path done: whether that
+  // answer is being written or checked. Absent on every other run, so an older reader still parses.
+  answer_step: z.enum(RUN_ANSWER_STEPS).optional(),
   // True when only AIs from one company take part in this debate, so no AI from another company checks it. Read by the API from
   // the run's receipt at each read, never stored with the read. Absent: AIs from several companies, as on every debate so far, so
   // an older reader still parses.
@@ -1226,6 +1241,10 @@ export const RunProjectionSchema = z.object({
   // Measured, never guessed: absent before its first call, while too few of its kind finished, once it ended, and to anyone else.
   ready_by: z.iso.datetime().optional()
 }).strict().superRefine((run, context) => {
+  if (run.answer_step !== undefined && (run.state === "SETTLED" || run.state === "FAILED"
+    || run.branches === undefined || run.branches.paths.some((path) => path.state === "LOOKING"))) {
+    context.addIssue({ code: "custom", path: ["answer_step"], message: "only a debate that still runs, its paths done, says its answer is written or checked" });
+  }
   if (run.ready_by !== undefined && (run.state === "SETTLED" || run.state === "FAILED")) {
     context.addIssue({ code: "custom", path: ["ready_by"], message: "only a debate that still runs says when it is usually ready" });
   }
@@ -2304,7 +2323,13 @@ export const PublicDebateSchema = z.object({
   // points the digs left open, then the cards no dig took). The first answer's "what would change it" is never rewritten. Absent: no dig
   // gave back anything yet, and the page reads as before.
   dug_cards: DugCardsSchema.optional(),
-  open_now: OpenNowSchema.optional()
+  open_now: OpenNowSchema.optional(),
+  // The end game (./end-game.ts): the thing the person asked for, as the answer, of the version whose text the page shows; as corrected once
+  // staff corrected that text. Merged in at each read from the pieces beside the page's copies (0281), never stored in one.
+  end_game: z.union([EndGameSchema, CorrectedEndGameSchema]).optional(),
+  // Right after it: the page has no end game to say it, and still says that the answer is no professional advice. Worked out at each read,
+  // never stored in a copy, and never beside `end_game`, whose own `harm` says it.
+  advice_line: z.literal(true).optional()
 }).strict();
 export type PublicDebate = z.infer<typeof PublicDebateSchema>;
 
@@ -2493,7 +2518,13 @@ export const AnswerSchema = z.object({
   branches: AnswerBranchesSchema.optional(),
   // V4 start step, Task 57a (./run-paths.ts), last: the part a carry-on debate is running once its answer is served (digs, then the
   // report); absent on every R22 answer.
-  carry_on_part: z.enum(CARRY_ON_PARTS).optional()
+  carry_on_part: z.enum(CARRY_ON_PARTS).optional(),
+  // The end game (./end-game.ts): the thing the person asked for, as the answer, of the very version whose text is served; absent on every
+  // answer that asked for no thing, and on a version that has none.
+  end_game: EndGameSchema.optional(),
+  // Right after it: this version has no end game to say it (an earlier release wrote it, it cannot be read, or the debate was too
+  // wide for one), and the page still says that the answer is no professional advice. Never beside `end_game`, whose own `harm` says it.
+  advice_line: z.literal(true).optional()
 }).strict().superRefine((answer, context) => {
   // W1-6: the server's checked flag stands only on a looked-up point whose locator is one of its own sources.
   for (const node of answer.nodes) {
@@ -2698,6 +2729,8 @@ export const contractInventory = Object.freeze({
     // The dig brief: what a dig will try to settle, before it starts.
     "POST /v1/asks/dig-brief",
     // V4 start step, Task 30: the four calls before Start (./start-paths.ts); the lists and the merge answer as an event stream.
+    // Intent first (plan 2026-12-21, Task 5): the check at Next, its own call, an event stream too.
+    "POST /v1/asks/paths/check",
     "POST /v1/asks/paths/lists",
     "POST /v1/asks/paths/merge",
     "POST /v1/asks/paths/combine",
@@ -2840,6 +2873,8 @@ export const contractInventory = Object.freeze({
     // V4 start step, Task 30: the four calls before Start, their requests and what each answers (an event of a stream, or JSON).
     StartListsRequestSchema, StartListsEventSchema, StartMergeRequestSchema, StartMergeEventSchema, StartCombineRequestSchema,
     StartCombineResponseSchema, StartFitRequestSchema, StartFitResponseSchema,
+    // Intent first (plan 2026-12-21, Task 5): the check at Next.
+    StartCheckRequestSchema, StartCheckEventSchema,
     // V4 start step, Task 39e: the saved-question routes' requests (the first and later saves) and answers (the list, Pick up, a save).
     SavedQuestionCreateSchema, SavedQuestionSaveSchema, SavedQuestionListSchema, SavedQuestionReadSchema, SavedQuestionWrittenSchema,
     // V4 start step, Task 57f: Continue's refusals of a failed debate it cannot continue, or with no room left for the rest.

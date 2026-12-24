@@ -1,13 +1,14 @@
 import { createHash } from "node:crypto";
 import {
-  DIG_BRIEF_LIMITS, START_PATHS_INVALID, START_PATHS_NARROWED, START_PATHS_STALE, START_PATHS_TOO_MANY, START_STEP_LIMITS, pathIdOf, purposeLinesUnsaid,
+  DIG_BRIEF_LIMITS, START_PATHS_INVALID, START_PATHS_NARROWED, START_PATHS_STALE, START_PATHS_TOO_MANY, START_STEP_LIMITS, WEB_CONTRACT_LIMITS, pathIdOf,
+  purposeLinesUnsaid,
   type AskRequest, type DigBriefCandidatePath, type DigPick, type PurposeLines, type StartMenu, type StartPathAuthor, type StartPathChoice, type StartPathMember,
   type StartPaths
 } from "@debateai/contract";
 import type { StartPathsStore, StoredPathViewpoint, StoredStartMenu, StoredStartPath, StoredStartPathSet } from "@debateai/db";
 import { TypedDomainError, cutOnWholeCharacters, cutPathText, joinedPathWords } from "@debateai/kernel";
 import {
-  isShapeReceiptV2, type DebateShapePlanKey, type DebateShapePolicy, type DebateShapeWidths, type PlanId
+  askWritesEndGame, isShapeReceiptV2, type DebateShapePlanKey, type DebateShapePolicy, type DebateShapeWidths, type PlanId
 } from "@debateai/register";
 import type { Pool } from "pg";
 import { askStartShapeOf, carriedPicksOf, startStepWidthsFor, type AskStartShape } from "./debate-shape-ask.js";
@@ -536,10 +537,14 @@ export function startHandOverOf(input: Readonly<{ key: StartStepKey | undefined;
  * count as said (the v2 page writes each into the line, `answersSaid`): on the line as checked at Next, only the lines it does not
  * say and the person's own words, one per line; on a line changed on step 2, the whole line with what it does not say, then a blank
  * line and the own words. Without one (an old or broken page, a dig), today's whole-line text, then the own words.
+ * Final review A1: each answer's brief that says more than its answer (`purposeBriefsUnsaid`: the words the result is written to) is
+ * read with the own words, so a brief typed on step 2 is checked as the rest of what the person wrote; a brief equal to its answer
+ * adds nothing, and lines without a brief keep today's text byte for byte.
  */
 export function startQuestionCheckText(input: Readonly<{ questionLine: string; purposeLines: PurposeLines | undefined; ownWords: readonly string[];
   startCheckVerified: boolean; questionEdited: boolean }>): string | null {
-  const { questionLine, purposeLines, ownWords } = input;
+  const { questionLine, purposeLines } = input;
+  const ownWords = [...purposeBriefsUnsaid(questionLine, purposeLines), ...input.ownWords];
   if (input.startCheckVerified && !input.questionEdited) {
     const unsaid = [...purposeLinesUnsaid(questionLine, purposeLines, { answersSaid: true }), ...ownWords];
     return unsaid.length === 0 ? null : unsaid.join("\n");
@@ -549,6 +554,31 @@ export function startQuestionCheckText(input: Readonly<{ questionLine: string; p
   return ownWords.length === 0 ? line : `${line}\n\n${ownWords.join("\n")}`;
 }
 
+/**
+ * Final review A1 (completion round): the one text the question check reads for an ask with no hand-over (no start step: an old or a
+ * hand-made page, "Just answer it", a dig): today's whole line (`questionWithPurposeLines`), then, after a blank line, each brief that
+ * says more than its answer (`purposeBriefsUnsaid`), one per line. With no such brief, today's text byte for byte.
+ */
+export function wholeQuestionCheckText(questionLine: string, purposeLines: PurposeLines | null | undefined): string {
+  const line = questionWithPurposeLines(questionLine, purposeLines);
+  const briefs = purposeBriefsUnsaid(questionLine, purposeLines);
+  return briefs.length === 0 ? line : `${line}\n\n${briefs.join("\n")}`;
+}
+
+/**
+ * Final review A1: the briefs of the ask's answers that say more than their answer, once each, in the answers' order: one equal to its
+ * answer (as the page sends for an answer typed by the person) or already in the question's line is said, and left out.
+ */
+export function purposeBriefsUnsaid(questionLine: string, lines: PurposeLines | null | undefined): readonly string[] {
+  const briefs: string[] = [];
+  for (const answer of lines?.answers ?? []) {
+    const brief = answer.brief?.trim();
+    if (brief === undefined || brief.length === 0 || brief === answer.answer.trim() || questionLine.includes(brief) || briefs.includes(brief)) continue;
+    briefs.push(brief);
+  }
+  return Object.freeze(briefs);
+}
+
 const recordOf = (value: unknown): Readonly<Record<string, unknown>> | null =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? value as Readonly<Record<string, unknown>> : null;
 
@@ -556,6 +586,7 @@ const recordOf = (value: unknown): Readonly<Record<string, unknown>> | null =>
  * What the person wrote on step 2, read from the body before it is parsed, for the crisis check that comes first: each chosen
  * path's title and question and each own text, at most How wide's 7 paths and 4 members each. A value that is not text, or longer
  * (trimmed) than the contract allows there, is not read: the parse refuses it as malformed, and a long text never holds the loop.
+ * Final review A1: and each answer's brief that is not its answer word for word (at most the answers the contract allows).
  */
 export function startTextsOfBody(body: unknown): readonly string[] {
   const texts: string[] = [];
@@ -564,6 +595,14 @@ export function startTextsOfBody(body: unknown): readonly string[] {
     const text = value.trim();
     if (text.length > 0 && text.length <= max) texts.push(text);
   };
+  const answers = recordOf(recordOf(body)?.purpose_lines)?.answers;
+  if (Array.isArray(answers)) {
+    for (const entry of answers.slice(0, WEB_CONTRACT_LIMITS.clarifyAnswersGivenMax)) {
+      const answer = recordOf(entry);
+      const said = typeof answer?.answer === "string" ? answer.answer.trim() : null;
+      if (typeof answer?.brief === "string" && answer.brief.trim() !== said) take(answer.brief, WEB_CONTRACT_LIMITS.purposeLineMaxChars);
+    }
+  }
   const paths = recordOf(recordOf(body)?.start_paths)?.paths;
   if (!Array.isArray(paths)) return Object.freeze(texts);
   for (const path of paths.slice(0, START_STEP_LIMITS.pathsMax)) {
@@ -600,9 +639,14 @@ export function freeNoticeMissing(input: Readonly<{ ask: AskRequest; signedIn: b
  * sealed as handed over (its width kept), unless the active version allows fewer than were chosen (`startPathsFit`):
  * NARROWED, and the page asks to combine or remove down to its widest. Under the same version nothing changes. A dig
  * never carries on to the report (Task 56), whatever a client sends, so the verified set's flag follows the ask's own rule.
+ * Intent first, part 3a, Task 7: the shape is marked `result` when the ask's purpose lines ask for a thing (`purposeLinesAskForResult`)
+ * and it is no dig. The lines are the ask's FINAL ones (the page's, or the route's own for "Just answer it", made before submit), the
+ * ones the run is stored with; a dig copies its first debate's lines but never writes an end game of its own (the runner's
+ * `resultDebateOf`), so it is never priced for one. Only under a settings version that writes end games (`policy`, the version's shape
+ * row: register `askWritesEndGame`, which the runner reads back from the receipt); under any other the shape is today's.
  */
 export function startOfAsk(input: Readonly<{ widths: DebateShapeWidths | null; plan: DebateShapePlanKey; registerVersion: number;
-  ask: AskRequest; handOver: AskStartHandOver | null }>): AskStart | null {
+  ask: AskRequest; handOver: AskStartHandOver | null; policy: DebateShapePolicy | null }>): AskStart | null {
   const { widths, plan, ask, handOver } = input;
   if (handOver !== null && handOver.binding.planKey !== plan) throw stale();
   const given = handOver?.verified ?? null;
@@ -615,9 +659,11 @@ export function startOfAsk(input: Readonly<{ widths: DebateShapeWidths | null; p
   const carryOnToReport = ask.carry_on_to_report === true && ask.parent === undefined && ask.public_parent === undefined;
   const verified = given === null || given.carryOnToReport === carryOnToReport ? given : Object.freeze({ ...given, carryOnToReport });
   // A dig that names no pick and sends no paths builds one path of its own (DIG_RUN_BUILT), not the default width.
-  const shape = askStartShapeOf(widths, plan, verified, ask.parent !== undefined || ask.public_parent !== undefined);
+  const dig = ask.parent !== undefined || ask.public_parent !== undefined;
+  const shape = askStartShapeOf(widths, plan, verified, dig);
   if (shape === null) throw new TypeError("START_SHAPE_MISSING");
-  return Object.freeze({ shape, verified, purposeLines: ask.purpose_lines ?? null, carryOnToReport,
+  const result = askWritesEndGame({ policy: input.policy, dig, pathsSource: shape.pathsSource, lines: ask.purpose_lines });
+  return Object.freeze({ shape: result ? Object.freeze({ ...shape, result: true as const }) : shape, verified, purposeLines: ask.purpose_lines ?? null, carryOnToReport,
     parentRunId: ask.parent?.parent_run_id ?? null });
 }
 
@@ -641,6 +687,16 @@ export async function sealStartPathsAtSetup(input: Readonly<{ runId: string; own
   const lines = start.purposeLines
     ?? (start.parentRunId === null ? null : await readPurposeLinesOf(input.pool, ownerRef, start.parentRunId));
   if (lines !== null) await recordPurposeLinesAtAsk({ ownerRef, runId, lines }, input.purposeLines);
+}
+
+/**
+ * Intent first, part 2 (review of Task 5): the run's ask-contract member that marks a dig, `{ dig_run: true }`, on every ask with a
+ * parent or a public parent (as `digParentOfAsk` names a dig), else nothing. The runner reads it from the run's own stored ask
+ * (apps/runner/src/result-debate.ts `digRunOfAskContract`): a dig's start shape does not say it is one (a dig that names no pick
+ * builds its own list, RUN_BUILT), and its lines may be its first debate's copy, so only this keeps a dig on today's wording.
+ */
+export function digAskContractMember(ask: Pick<AskRequest, "parent" | "public_parent">): Readonly<Record<string, unknown>> {
+  return ask.parent !== undefined || ask.public_parent !== undefined ? Object.freeze({ dig_run: true }) : Object.freeze({});
 }
 
 /** The run's ask-contract member for the carry-on box: `{ carry_on_to_report: true }` only on receipt v2, only when asked. */

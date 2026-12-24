@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { loadBootstrapRegister, canonicalRegisterJson, parseCanonicalRegisterJson, computeRegisterSnapshotSha256, CALL_CONCURRENCY_POLICY_ROW_KEY, DEBATE_SHAPE_POLICY_ROW_KEY, debateShapePolicyStartValues, QUESTION_LANGUAGE_POLICY_ROW_KEY, questionLanguagePolicyStartValues, LENGTH_GUIDANCE_POLICY_ROW_KEY, lengthGuidancePolicyRow, lengthGuidancePolicyStartValues, ENGINE_CONTRACT_HASH_ROW_KEY, ENGINE_VERSION_POLICY_ROW_KEY, engineVersionPolicyRow, engineVersionPolicyStartValues, PREVIEW_LINE_UP_POLICY_ROW_KEY, previewLineUpPolicyFromValue, previewLineUpPolicyRow } from '@debateai/register';
+import { END_GAME_ATTACKERS_START, debateShapePolicyRow, loadBootstrapRegister, canonicalRegisterJson, parseCanonicalRegisterJson, computeRegisterSnapshotSha256, CALL_CONCURRENCY_POLICY_ROW_KEY, DEBATE_SHAPE_POLICY_ROW_KEY, debateShapePolicyStartValues, QUESTION_LANGUAGE_POLICY_ROW_KEY, questionLanguagePolicyStartValues, LENGTH_GUIDANCE_POLICY_ROW_KEY, lengthGuidancePolicyRow, lengthGuidancePolicyStartValues, ENGINE_CONTRACT_HASH_ROW_KEY, ENGINE_VERSION_POLICY_ROW_KEY, engineVersionPolicyRow, engineVersionPolicyStartValues, PREVIEW_LINE_UP_POLICY_ROW_KEY, previewLineUpPolicyFromValue, previewLineUpPolicyRow } from '@debateai/register';
 import { engineContractHash } from '../../apps/runner/src/engine-contracts.js';
 import { printLineUp } from '../../tools/preview-practice/check-thinking-levels.js';
 import { STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW } from '../../packages/register/src/staff-access-policy.js';
@@ -475,7 +475,8 @@ describe('publish kit v2: the optional debateShapePolicy row (absent by default,
     expect(PREVIEW_OPTIONAL_SOURCE_ROW_KEYS_V2).toEqual([CALL_CONCURRENCY_POLICY_ROW_KEY, DEBATE_SHAPE_POLICY_ROW_KEY, QUESTION_LANGUAGE_POLICY_ROW_KEY, LENGTH_GUIDANCE_POLICY_ROW_KEY, ENGINE_VERSION_POLICY_ROW_KEY, PREVIEW_LINE_UP_POLICY_ROW_KEY, 'panelScoringPolicy']);
     expect(PREVIEW_SOURCE_ROW_KEYS_V2).not.toContain(DEBATE_SHAPE_POLICY_ROW_KEY);
     expect(given.filter(row => row.rowKey !== DEBATE_SHAPE_POLICY_ROW_KEY)).toEqual(absent);
-    expect(JSON.parse(given.find(row => row.rowKey === DEBATE_SHAPE_POLICY_ROW_KEY)!.valueJsonText)).toEqual(JSON.parse(JSON.stringify(policy)));
+    // Final review B-I1 (completion round): a policy the operator gives is published with the result policy.
+    expect(JSON.parse(given.find(row => row.rowKey === DEBATE_SHAPE_POLICY_ROW_KEY)!.valueJsonText)).toEqual(JSON.parse(JSON.stringify({ ...policy, endGameAttackers: END_GAME_ATTACKERS_START })));
   });
   it('refuses a policy the register parser refuses, before building any row', async () => {
     const bad = JSON.parse(JSON.stringify(policy));
@@ -492,6 +493,41 @@ describe('publish kit v2: the optional debateShapePolicy row (absent by default,
     expect(kept.delta).toEqual([]);
     const broken = base.map(row => row.rowKey === DEBATE_SHAPE_POLICY_ROW_KEY ? { ...row, valueJsonText: row.valueJsonText.replace('"DEBATE_SHAPE_POLICY"', '"X"') } : row);
     expect(() => compose(f.source, broken, '10')).toThrow('DEBATE_SHAPE_POLICY_INVALID:kind');
+  });
+  // Final review B-I1 (completion round): every version this code publishes carries the result policy; a stored one is never changed.
+  it('a carried base row without the result policy is published with it, as one changed row; with it, or off, it is carried as it is', async () => {
+    const f = await fixture();
+    const on = compose(await build(policy), f.v9);
+    const stored = ([...on.rows] as Row[]).map(row => row.rowKey === DEBATE_SHAPE_POLICY_ROW_KEY
+      ? { ...debateShapePolicyRow(policy, row.sourceRef) } as Row : row);
+    expect(JSON.parse(stored.find(row => row.rowKey === DEBATE_SHAPE_POLICY_ROW_KEY)!.valueJsonText).endGameAttackers).toBeUndefined();
+    const next = compose(f.source, stored, '10');
+    expect(next.changedKeys).toEqual([DEBATE_SHAPE_POLICY_ROW_KEY]);
+    expect(next.addedKeys).toEqual([]);
+    const row = next.rows.find(entry => entry.rowKey === DEBATE_SHAPE_POLICY_ROW_KEY)!;
+    expect(JSON.parse(row.valueJsonText)).toEqual(JSON.parse(JSON.stringify({ ...policy, endGameAttackers: END_GAME_ATTACKERS_START })));
+    expect(row.sourceRef).toBe(stored.find(entry => entry.rowKey === DEBATE_SHAPE_POLICY_ROW_KEY)!.sourceRef);
+    // With it: carried as it is, outside the delta (R19). Off: carried as it is (no shape in force, no result either way).
+    expect(compose(f.source, [...next.rows] as Row[], '11').delta).toEqual([]);
+    const off = compose(await build('off'), f.v9);
+    expect(compose(f.source, [...off.rows] as Row[], '10').delta).toEqual([]);
+    expect(JSON.parse(off.rows.find(entry => entry.rowKey === DEBATE_SHAPE_POLICY_ROW_KEY)!.valueJsonText).endGameAttackers).toBeUndefined();
+  });
+  // Final review E2 (release guide round): the owner's off switch for results and the owner's own tester counts are never overwritten,
+  // given or carried; taking the switch out (a row given without it) switches results on again.
+  it('the owner\'s endGame: false and own tester counts survive a publish, given or carried', async () => {
+    const f = await fixture();
+    const shapeOf = (rows: readonly Row[]) => JSON.parse(rows.find(row => row.rowKey === DEBATE_SHAPE_POLICY_ROW_KEY)!.valueJsonText);
+    const owned = { free: 0, plus: 1, pro: 1, max: 2, premium: 3 };
+    for (const chosen of [{ ...policy, endGame: false }, { ...policy, endGame: false, endGameAttackers: owned }, { ...policy, endGameAttackers: owned }]) {
+      const given = await build(chosen);
+      expect(shapeOf(given)).toEqual(JSON.parse(JSON.stringify(chosen)));
+      const published = compose(given, f.v9);
+      const carried = compose(f.source, [...published.rows] as Row[], '10');
+      expect(carried.delta).toEqual([]);
+      expect(shapeOf(carried.rows)).toEqual(JSON.parse(JSON.stringify(chosen)));
+    }
+    expect(shapeOf(await build(policy))).toEqual(JSON.parse(JSON.stringify({ ...policy, endGameAttackers: END_GAME_ATTACKERS_START })));
   });
   it('"off" publishes the start values disabled, as one changed row; a policy object switches it back on (P2b Task 6)', async () => {
     const off = await build('off');
