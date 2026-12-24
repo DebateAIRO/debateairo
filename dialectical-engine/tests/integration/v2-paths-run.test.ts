@@ -1297,11 +1297,31 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
       return attacks > 1 ? null : { content: JSON.stringify({ found: FOUND, why: FOUND_WHY, fix: FOUND_FIX, line: "L1" }) };
     };
   };
+  /**
+   * One attack on a path's opening is disputed by its reviewer, so the notebook holds something still open whatever words the judges are asked
+   * in (a scripted reviewer's verdict is otherwise read off those words, and off the AIs the run's id seats).
+   */
+  const withOneDisputed = (before: (request: GateRequest, chat: string) => GateOverride | null) => {
+    let openings = 0;
+    let disputed = false;
+    return (request: GateRequest, chat: string): GateOverride | null => {
+      if (request.kind === "JUDGE" && materialOf(request).contractId.startsWith("judge.path-root.")) {
+        openings += 1;
+        return { content: stubJudgement(`Opening ${String(openings)}.`) };
+      }
+      if (request.kind === "REVIEW" && !disputed
+        && requestedReviewEdges(chat).some((edge) => edge.relation === "attack" && edge.target_statement.startsWith("Opening "))) {
+        disputed = true;
+        return { content: withRequestDerivedBearings(reviewArtifact("dispute", ["The reviewer holds that this does not follow."]), chat) };
+      }
+      return before(request, chat);
+    };
+  };
   const findingsOf = (request: GateRecord) => JSON.parse(materialOf(request).fields.find((entry) => entry.name === "findings")!.content) as
     { line: string | null; entry: string | null; found: string; why: string | null; change: string | null }[];
 
   it("Plus, two attackers: write, check, two attacks, one repair with every finding, the second reading; six calls, two sealed parts, their texts served and the story told", async () => {
-    const run = await recipeRun("end-game-plus", { before: argued() });
+    const run = await recipeRun("end-game-plus", { before: withOneDisputed(argued()) });
     expect([...await answerKeys(run.runId)].sort()).toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1 OK", "COMPOSER:SYNTHESIZER:RETRY:2 OK", "ENDGAME:ATTACK:1 OK",
       "ENDGAME:ATTACK:2 OK", "POST_COMPOSE_R9:EVALUATOR:1 OK", "POST_COMPOSE_R9:EVALUATOR:2 OK"]);
     // What the gateway saw is what the receipt was priced for: two attackers, six calls.
