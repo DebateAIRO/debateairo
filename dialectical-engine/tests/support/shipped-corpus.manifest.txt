@@ -103,6 +103,11 @@ apps/api/src/boot-custody.ts
 apps/api/src/carry-on-part.ts
 apps/api/src/carry-on.ts
 apps/api/src/check-charge.ts
+apps/api/src/cleaned-version/own.ts
+apps/api/src/cleaned-version/page.ts
+apps/api/src/cleaned-version/prepare.ts
+apps/api/src/cleaned-version/publish.ts
+apps/api/src/cleaned-version/wiring.ts
 apps/api/src/client-ip.ts
 apps/api/src/consumer-recovery.ts
 apps/api/src/consumer-security-notices.ts
@@ -943,6 +948,7 @@ apps/ui/components/v4/V4CancelWaiting.tsx
 apps/ui/components/v4/V4ChangesBar.tsx
 apps/ui/components/v4/V4ChoiceChips.tsx
 apps/ui/components/v4/V4CitedText.tsx
+apps/ui/components/v4/V4CleanedVersion.tsx
 apps/ui/components/v4/V4ContributionNote.tsx
 apps/ui/components/v4/V4DebateClient.tsx
 apps/ui/components/v4/V4DebateHead.tsx
@@ -1650,6 +1656,7 @@ packages/db/src/authority-check-limit.ts
 packages/db/src/billing-entitlement.ts
 packages/db/src/billing-jobs.ts
 packages/db/src/billing.ts
+packages/db/src/cleaned-version.ts
 packages/db/src/consumer-auth.ts
 packages/db/src/consumer-recovery.ts
 packages/db/src/consumer-security-mail.ts
@@ -1879,6 +1886,7 @@ packages/db/src/ai-work-reading.ts
 packages/db/src/migration-forward0276.ts
 packages/db/src/migration-forward0295.ts
 packages/db/src/migration-forward0297.ts
+packages/db/src/migration-forward0301.ts
 packages/db/src/report-mail-wish.ts
 packages/db/src/restore-fence.ts
 packages/db/src/right-now-rows.ts

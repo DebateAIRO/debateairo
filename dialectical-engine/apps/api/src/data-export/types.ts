@@ -55,6 +55,8 @@ export type DebateEntry = Readonly<{
   web_plans?: Row[];
   /** Present only when there are some: the Free plan's own publication of this debate, how it went. */
   free_plan_publication?: Row[];
+  /** Present only when there are some: the versions the site prepared without the details its check refused, each with the person's answers. */
+  cleaned_versions?: Row[];
   /**
    * Present only when the records above (and `dig`'s) hold sealed text: READABLE when it was opened; UNRECOVERABLE when the
    * debate or dig was deleted or its key is gone; UNREADABLE when it should have opened and did not. The records stay listed;

@@ -2518,7 +2518,12 @@ export const CONTENT_CARRIERS = Object.freeze([
   // 0280 (stage 1 "one answer"): what is kept beside a debate's answer, out of the rows the release before reads strictly: each answer
   // version's end game and the notebook it was written from, what a path settles and the end game a report was told of; sealed under the
   // debate's own key and bound to the part ("endgame:first", "notebook:<update id>", "settled:b1", "report:<id>").
-  "core.path_result_part"
+  "core.path_result_part",
+  // 0301: a cleaned version of a debate, the AIs' answers while it is prepared and the person's own words for it, each sealed under the
+  // debate's own key and bound to the row's id: private like the debate until its owner says yes.
+  "cleaned_version.proposal",
+  "cleaned_version.part_answer",
+  "cleaned_version.answer"
 ] as const);
 
 export type ContentCarrier = typeof CONTENT_CARRIERS[number];
