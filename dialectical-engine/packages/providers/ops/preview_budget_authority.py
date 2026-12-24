@@ -181,9 +181,11 @@ vendor. The unsent streak counts failures one after another; failures of calls t
 - at it (4) none goes. The gate then asks its vendor itself, with one trial call, CHECK_GAPS_SECONDS after that failure:
   answered, the streak is 0 again and calls go; never reached, that is the fifth failure one after another and the gate
   halts. Only this call of its own can bring the streak from 4 to 5: grow_unsent_streak never lets another do it. Sent,
-  but busy or with no clear answer: the vendor was reached, so the streak is 0 too, and a vendor that takes calls and never
-  answers meets the limits on lost calls, which halt the gate aloud, not a silent hold. Only a call that a stopping process or a
+  but busy or with no clear answer: the vendor was reached, so the streak is 0 too. Only a call that a stopping process or a
   full day's money kept from ending leaves the hold, and the next gap follows.
+A vendor that takes calls and never answers halts no gate, by this road or another: such a call is in no streak and not in
+the day's refused or lost calls. Each is booked at its full reservation (settled_reserved_max), the halt watcher sends a
+notice as today_booked_max rises, and what ends it is the day: its pot, or its number of calls.
 A held call is refused before anything is reserved, as CONCURRENCY_LIMIT_REACHED, a code every release of the app reads as a
 busy gate (an unknown code it would read as the debate's money used up); 'turned_away' says company_not_reached. A gate with
 fewer places than this keeps its own limit. A kept answer is handed out as always: it asks the vendor nothing.
@@ -1558,7 +1560,7 @@ def day_summary(control, ledger, moment):
             # The gate's own trial calls: today's count, what they cost, where the current halt's stand, and the re-opens.
             'today_trials': day_count(control, 'trials', ledger['day']), 'today_trials_usd': format(day_trials(ledger)[1], 'f'),
             'trial_in_flight': any(entry_id.startswith(TRIAL_ENTRY_PREFIX) for entry_id in control['in_flight']),
-            'holding_back': at_last_count(control), 'trial': trial_record(control), 'self_reopens': self_reopens(control)}
+            'holding_back': at_last_count(control), 'trial': waiting_trial(control, moment), 'self_reopens': self_reopens(control)}
 
 
 def init_state(private, go_path, now=None):
@@ -2137,10 +2139,8 @@ def release_unsent(private, entry_id, day, now):
         streak = control.get('unsent_streak', 0)
         clear_trial(control, entry.get('model'), entry_id)
         if grew and streak >= UNSENT_HALT_STREAK:
-            already = control['state'] == 'halted'
             _halt(control, 'provider_unreachable', moment, entry_id)
-            if not already:
-                start_trials(control, moment)
+            start_trials(control, moment)
         store.save_control(control)
         del ledger['entries'][entry_id]
         store.save_ledger(ledger)
@@ -2161,7 +2161,7 @@ def release_unbilled(private, entry_id, day, http_status, now, busy=True, facts=
     (owner direction 2026-10-11: the vendor answered, and nothing was billed): it neither grows nor
     resets the unsent streak and counts toward its model's cool-off instead (note_unbilled_refusal).
     Not busy (Anthropic's 400, 404, 413 and 500; review 2026-10-12): as before gate v4, it grows the
-    unsent streak (UNSENT_HALT_STREAK with no settled reply in between halt with provider_unreachable)
+    unsent streak (which only the gate's own trial call can bring to its halt: grow_unsent_streak)
     and never cools the model; a cool-off trial answered so proves nothing, so the next call may be
     the trial (as for a trial that was not reached).
 
@@ -2190,10 +2190,8 @@ def release_unbilled(private, entry_id, day, http_status, now, busy=True, facts=
         elif busy:
             note_unbilled_refusal(control, entry.get('model'), entry_id, moment, facts.get('vendor_retry_after_seconds'))
         else:
-            grew = grow_unsent_streak(control, entry, moment)  # Calls in flight together count once (section 3.4).
+            grow_unsent_streak(control, entry, moment)  # Calls in flight together count once (section 3.4).
             clear_trial(control, entry.get('model'), entry_id)
-            if grew and control['unsent_streak'] >= UNSENT_HALT_STREAK:
-                _halt(control, 'provider_unreachable', moment, entry_id)
         store.save_control(control)
         entry.update(state='released_unbilled', held_usd='0', reason='unbilled_refusal',
                      http_status=http_status if type(http_status) is int else None, released_at=iso(moment), **facts)
@@ -2221,6 +2219,17 @@ def trial_record(control):
             or not _int_in(record['asked'], 0, 2 ** 31) or _moment_of(record['next_at']) is None \
             or not (record['last_at'] is None or _moment_of(record['last_at']) is not None) \
             or not (record['last_result'] is None or record['last_result'] in TRIAL_RESULTS):
+        return None
+    return record
+
+
+def waiting_trial(control, moment):
+    """The current halt's trial record while the gate will still try by itself, as far as its own files say: None also once
+    a halt of another kind came after (the Owner's stop too) or the window ran out. Whether the GO on disk is still the
+    activated one, and whether a server runs, only /state's 'waiting' knows (trials_view)."""
+    record = trial_record(control)
+    open_until = _moment_of(control.get('open_until_utc'))
+    if record is None or not halts_only(control, UNREACHABLE_ONLY) or open_until is None or moment >= open_until:
         return None
     return record
 

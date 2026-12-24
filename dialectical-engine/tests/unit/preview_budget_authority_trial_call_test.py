@@ -80,21 +80,21 @@ class TrialTest(unittest.TestCase):
     def lines(self, event):
         return [json.loads(text) for text in self.out.getvalue().splitlines() if '"' + event + '"' in text]
 
-    def fail(self, gate, count, says='down', prefix='u'):  # noqa: A003
+    def never_reached(self, gate, count, says='down', prefix='u'):
         """`count` ordinary calls that the company answers as `says`, one after another, a second apart."""
         for number in range(count):
             later(gate, 1)
             with self.assertRaises(SafetyError):
                 gate.call('%s-%d-%d' % (prefix, gate.clock().timestamp(), number), dispatch=Company(says=says))
 
-    def fail_and_ask(self, gate, prefix='u'):
+    def never_reached_and_ask(self, gate, prefix='u'):
         """Four ordinary calls that never arrive, and the gate's own, which does not either: the gate halts."""
-        self.fail(gate, 4, prefix=prefix)
+        self.never_reached(gate, 4, prefix=prefix)
         self.assertEqual(gate.own_call(Company()), 'not_reached')
 
     def shut(self, **go_changes):
         gate = self.gate(**go_changes)
-        self.fail_and_ask(gate)
+        self.never_reached_and_ask(gate)
         self.assertEqual((gate.status()['state'], gate.status()['reason']), ('halted', 'provider_unreachable'))
         return gate
 
@@ -149,7 +149,7 @@ class RhythmTests(TrialTest):
         later(gate, 900)
         self.assertEqual(look(gate, company), 'answered')
         self.assertEqual(gate.status()['state'], 'active')
-        self.fail_and_ask(gate, prefix='again')
+        self.never_reached_and_ask(gate, prefix='again')
         record = gate.control()['trial']
         self.assertEqual((record['step'], record['asked']), (4, 0))
         later(gate, 899)
@@ -157,7 +157,7 @@ class RhythmTests(TrialTest):
         later(gate, 1)
         self.assertEqual(look(gate, company), 'answered')
         later(gate, bridge.TRIAL_FLAP_SECONDS)
-        self.fail_and_ask(gate, prefix='much-later')
+        self.never_reached_and_ask(gate, prefix='much-later')
         self.assertEqual(gate.control()['trial']['step'], 0)  # An hour later it is a new outage.
 
     def test_a_clock_set_back_does_not_hold_the_next_trial_for_hours(self):
@@ -189,7 +189,7 @@ class ReopenTests(TrialTest):
         [line] = self.lines('preview_provider_gate_reopened_itself')
         self.assertEqual((line['reason'], line['halted_at'], line['trials_asked']), ('provider_unreachable', halted_at, 2))
         self.assertIsNone(look(gate, company))
-        self.fail(gate, 3, prefix='fresh')  # The count starts again.
+        self.never_reached(gate, 3, prefix='fresh')  # The count starts again.
         self.assertEqual((gate.status()['state'], gate.status()['unsent_streak']), ('active', 3))
         self.assertEqual(gate.call('after')['status'], 200)
 
@@ -240,7 +240,7 @@ class MoneyTests(TrialTest):
     def test_the_trial_is_marked_and_only_the_money_counts(self):
         gate = self.gate()
         gate.call('op-1', charge='0.01')
-        self.fail_and_ask(gate)
+        self.never_reached_and_ask(gate)
         before = gate.status()
         later(gate, 120)
         self.assertEqual(look(gate, Company(says='back')), 'answered')
@@ -302,7 +302,7 @@ class MoneyTests(TrialTest):
 class HoldBackTests(TrialTest):
     def at_count(self, count, **go_changes):
         gate = self.gate(**{'max_concurrent_calls': 32, **go_changes})
-        self.fail(gate, count)
+        self.never_reached(gate, count)
         self.assertEqual(gate.status()['unsent_streak'], count)
         later(gate, 1)
         return gate
@@ -383,7 +383,7 @@ class HoldBackTests(TrialTest):
 
         def long_call(sent, _key):
             later(gate, 1)
-            self.fail(gate, 3)
+            self.never_reached(gate, 3)
             gate.call('next', dispatch=Company(says='slow') if inner else Company(says='back'))
             inner.append(gate.status()['unsent_streak'])
             return 200, provider_response('0.00001', json.loads(sent)['model'])
@@ -433,6 +433,57 @@ class HoldBackTests(TrialTest):
                                   gate.status()['holding_back']), ('active', 0, {}, False))
                 self.assertEqual(gate.call('after')['status'], 200)
 
+    def test_a_company_that_takes_every_call_and_never_answers_halts_nothing_until_the_day_s_money_ends_it(self):
+        gate, company, answers = self.gate(daily_budget_usd='0.20', max_concurrent_calls=1), Company(says='slow'), []
+        self.never_reached(gate, 4)
+        self.assertEqual(gate.own_call(company), 'charge_unknown')
+        while not answers or answers[-1] == 'PROVIDER_CHARGE_BOOKED_MAX':
+            later(gate, 60)
+            with self.assertRaises(SafetyError) as error:
+                gate.call('slow-%d' % len(answers), dispatch=company)
+            answers.append(str(error.exception))
+        status = gate.status()
+        self.assertGreater(len(answers), 5)
+        self.assertEqual(answers[-1], 'TEAM_DAILY_BUDGET_REACHED')
+        self.assertEqual((status['state'], status['unsent_streak'], status['today_refused_or_lost'], status['holding_back']),
+                         ('active', 0, 0, False))
+        self.assertEqual(status['today_booked_max'], len(answers) - 1)  # The halt watcher's notice follows this number.
+        self.assertGreater(Decimal(status['today_booked_max_usd']), Decimal('0.15'))
+
+    def test_the_journal_s_count_of_unbilled_answers_leaves_the_gate_s_own_call_out(self):
+        gate = self.at_count(3)
+        with self.assertRaises(SafetyError):
+            gate.call('busy', dispatch=Company(says='busy'))
+        self.never_reached(gate, 1)
+        self.assertEqual(gate.own_call(Company(says='busy')), 'refused')
+        self.assertEqual([line['unbilled_releases_today'] for line in self.lines('unbilled_releases_today')], [1, 1])
+        self.assertEqual(gate.status()['today_unbilled_releases'], 1)
+
+    def test_a_late_result_of_the_gate_s_own_call_says_nothing_of_a_newer_count(self):
+        for says, result in (('back', 'answered'), ('down', 'not_reached')):
+            with self.subTest(says=says):
+                gate, own = self.gate(max_concurrent_calls=32), []
+
+                def old_call(sent, _key):
+                    self.never_reached(gate, 4)
+
+                    def late(own_sent, own_key):
+                        sent_out.set()
+                        end.wait(10)
+                        return Company(says=says)(own_sent, own_key)
+                    thread = threading.Thread(target=lambda: own.append(gate.own_call(late)))
+                    thread.start()
+                    threads.append(thread)
+                    self.assertTrue(sent_out.wait(10))
+                    return 200, provider_response('0.00001', json.loads(sent)['model'])
+                sent_out, end, threads = threading.Event(), threading.Event(), []
+                gate.call('old', dispatch=old_call)  # Answered while the gate's own call is out: a new count begins.
+                self.never_reached(gate, 4, prefix='newer')
+                end.set()
+                threads[0].join(10)
+                self.assertEqual(own, [result])
+                self.assertEqual((gate.status()['state'], gate.status()['unsent_streak']), ('active', 4))
+
     def test_a_day_without_room_for_the_gate_s_own_call_asks_less_and_less_often(self):
         gate, company = self.at_count(4), Company(says='back')
         # The day's money is used up, so the call has no room and nothing is sent.
@@ -469,7 +520,7 @@ class HoldBackTests(TrialTest):
 
         def old_call(sent, _key):
             later(gate, 1)
-            self.fail(gate, 4)
+            self.never_reached(gate, 4)
 
             def own(_sent, _own_key):
                 answered.set()
@@ -518,7 +569,7 @@ class NeverTests(TrialTest):
                        'vendor_cost_unreported'):
             with self.subTest(reason=reason):
                 gate = self.gate()
-                self.fail(gate, 4)
+                self.never_reached(gate, 4)
                 bridge.halt(gate.private, reason, now=gate.clock)
                 self.never(gate)
 
@@ -527,7 +578,19 @@ class NeverTests(TrialTest):
         later(gate, 30)
         bridge.stop_authority(gate.private, now=gate.clock)
         self.assertEqual(gate.status()['reason'], 'provider_unreachable')  # The first reason stands; the stop is in the history.
+        self.assertIsNone(gate.status()['trial'])  # So nobody reads that this gate still tries by itself.
         self.never(gate)
+
+    def test_status_shows_a_trial_only_while_the_gate_still_tries_by_itself(self):
+        gate = self.shut()
+        self.assertEqual(gate.status()['trial']['asked'], 0)
+        bridge.halt(gate.private, 'uncertain_charge', now=gate.clock)
+        self.assertIsNone(gate.status()['trial'])
+        gate = self.shut()
+        gate.clock.moment = bridge.datetime.fromisoformat(gate.status()['open_until_utc']) - timedelta(seconds=1)
+        self.assertIsNotNone(gate.status()['trial'])
+        later(gate, 1)
+        self.assertIsNone(gate.status()['trial'])
 
     def test_a_stop_while_the_trial_is_out_wins(self):
         gate = self.shut()
@@ -544,7 +607,7 @@ class NeverTests(TrialTest):
         for name in ('trial', 'unreached'):
             with self.subTest(missing=name):
                 gate = self.gate()
-                self.fail(gate, 4)
+                self.never_reached(gate, 4)
                 if name == 'unreached':  # Four failures counted by code that kept no such record.
                     control = gate.control()
                     del control['unreached']
@@ -566,6 +629,33 @@ class NeverTests(TrialTest):
         bridge.halt(gate.private, 'provider_unreachable', now=gate.clock)  # As code that keeps no record would halt.
         edit(gate, trial=old)
         self.never(gate)
+
+    def test_a_record_of_failures_that_names_an_older_count_starts_no_trials(self):
+        gate = self.gate()
+        self.never_reached(gate, 4)
+        record = gate.control()['unreached']
+        edit(gate, unreached={**record, 'at': (gate.clock() - timedelta(minutes=5)).isoformat()})
+        self.assertEqual(gate.own_call(Company()), 'not_reached')
+        self.assertEqual((gate.status()['reason'], gate.status()['trial']), ('provider_unreachable', None))
+        self.never(gate)
+
+    def test_a_late_answer_opens_no_newer_halt(self):
+        gate = self.shut()
+        later(gate, 120)
+
+        def answered_for_an_older_halt(sent, _key):
+            newer = (gate.clock() + timedelta(seconds=1)).isoformat()
+            control = gate.control()
+            edit(gate, halted_at=newer, trial={**control['trial'], 'halted_at': newer},
+                 halts=control['halts'] + [{'reason': 'provider_unreachable', 'at': newer}])
+            later(gate, 1)
+            return 200, provider_response('0.00001', json.loads(sent)['model'])
+        self.assertEqual(look(gate, answered_for_an_older_halt), 'answered')
+        status = gate.status()
+        self.assertEqual((status['state'], status['self_reopens'], status['trial']['last_result']), ('halted', [], None))
+        later(gate, 240)
+        self.assertEqual(look(gate, Company(says='back')), 'answered')  # Its own next trial does.
+        self.assertEqual(gate.status()['state'], 'active')
 
     def test_an_answered_error_among_the_five_waits_for_the_owner(self):
         gate = Gate(anthropic.bridge, provider='anthropic', enabled_models=[anthropic.HAIKU]).ready()
@@ -592,7 +682,7 @@ class NeverTests(TrialTest):
             with self.subTest(used=used):
                 gate = self.gate()
                 edit(gate, web_reopens={'day': DAY, 'count': used})
-                self.fail_and_ask(gate)
+                self.never_reached_and_ask(gate)
                 self.assertEqual(gate.status()['trial'] is not None, offered)
 
     def test_a_changed_go_an_ended_window_and_a_stopping_server_send_nothing(self):
