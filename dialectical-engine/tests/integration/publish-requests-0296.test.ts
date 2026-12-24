@@ -14,7 +14,7 @@ import { setTeamAlarmSink, teamAlarm } from "@debateai/kernel";
 import { readRunTotals } from "@debateai/serve";
 import { MemoryPublicationKeyStore, PublicationCipher, hashToken, loadKek, type AuditContextHasher } from "../../packages/crypto/src/index.js";
 import {
-  configureContentEncryption, contentCipherFor, createTeamAlarmRowWriter, migrate, PostgresAccountErasureRepository, PostgresPathResultsRepository, PostgresPrivateRunErasureRepository, privateContentStays, PrivateRunErasureCoordinator, PostgresPublicationCheckRecordRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicationRepository, PostgresPublishRequestRepository, PostgresPublishWaitRepository,
+  configureContentEncryption, contentCipherFor, createTeamAlarmRowWriter, migrate, PostgresAccountErasureRepository, PostgresPathResultsRepository, PostgresPrivateRunErasureRepository, privateContentStays, PrivateRunErasureCoordinator, PostgresPublicationCheckRecordRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicationRepository, PostgresPublishRequestRepository, PostgresPublishWaitRepository, PostgresWorkAlarmRepository,
   PUBLISH_REQUEST_LIVE_MARKS, type Pool, type PublishRequestPress
 } from "@debateai/db";
 import { assertAccountErasureDatabaseRole } from "../../packages/db/src/account-erasure.js";
@@ -22,6 +22,7 @@ import { PostgresAccountErasureApplication } from "../../apps/api/src/account-er
 import { PostgresLiveMarksRepository } from "../../apps/api/src/live/marks.js";
 import { PostgresPublicationApplication, type PublicEndGameReader } from "../../apps/api/src/publications.js";
 import { createPublicationContentCheck, PublicationJudgeFailure } from "../../apps/api/src/publication-check/check.js";
+import { WorkAlarms, workAlarmSource } from "../../apps/api/src/work-alarms.js";
 import { createPublishRequestSweep, publishRequestsOf } from "../../apps/api/src/publish-request.js";
 import { publishWaitsOf } from "../../apps/api/src/publish-wait.js";
 import { createPublishRequestTry, type PublishRequestTryDeps } from "../../apps/api/src/publish-request-try.js";
@@ -837,6 +838,30 @@ describe("0296: a check that never comes to an end", () => {
     broken = false;
     await pass();
     expect(await told(run)).toMatchObject({ state: "WAITING_FOR_AIS" });
+  }, 180_000);
+});
+
+describe("0296: Make public that waits too long is told to the team", () => {
+  it("a check that runs out of time at every try raises one alarm with its debate, and the site's own list of what it watches holds it", async () => {
+    const run = await askedRun("times-out");
+    await press(run);
+    const LATE = new PublicationJudgeFailure("JUDGE_DEADLINE");
+    for (let tries = 0; tries < 2; tries += 1) {
+      await due(run.runId);
+      expect((await sweep({ question: LATE, summary: LATE, arguments: LATE, reviews: LATE }, { only: run.runId })).outcomes).toEqual(["WAITING_FOR_AIS"]);
+      // Its first try was long ago; the later ones do not begin its wait again.
+      if (tries === 0) await seeded([["UPDATE identity.publish_request SET waiting_since=waiting_since - interval '11 minutes' WHERE run_id=$1", [run.runId]]]);
+    }
+    const requests = new PostgresPublishRequestRepository(request);
+    expect(await requests.readWaiting()).toMatchObject({ runId: run.runId });
+    const raised: unknown[] = [];
+    const alarms = new WorkAlarms({ repository: new PostgresWorkAlarmRepository(request), diagnosticOf: String, log: () => undefined,
+      raise: (...told) => { raised.push(told); }, sources: [workAlarmSource({ kind: "PUBLISH_WAITING", waiting: () => requests.readWaiting() })] });
+    await alarms.pass();
+    await alarms.pass();
+    expect(raised).toEqual([["WORK_WAITS_TOO_LONG", expect.objectContaining({ code: "PUBLISH_WAITING", level: "TEN_MINUTES", runId: run.runId })]]);
+    expect(await readFile(new URL("../../apps/api/src/main.ts", import.meta.url), "utf8"))
+      .toContain('workAlarmSource({ kind: "PUBLISH_WAITING", waiting: () => publishRequestRows.readWaiting() })');
   }, 180_000);
 });
 

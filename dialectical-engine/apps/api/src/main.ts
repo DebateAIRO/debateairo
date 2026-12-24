@@ -302,7 +302,7 @@ import { assertPreviewAsksOpenBoot, previewAsksOpenBootLine, previewListedBuyers
 import { installStartupResourceOwner } from "./startup-resource-owner.js";
 import { PostgresAskAdmissionGate, PostgresReleaseStateReader, ReleaseWatcher, settingsVersionPassed, siteCapBootLine } from "./release-state.js";
 import { gatedInterval, gatedTrigger } from "./release-loops.js";
-import { WorkAlarms, waitingLineSources } from "./work-alarms.js";
+import { WorkAlarms, waitingLineSources, workAlarmSource } from "./work-alarms.js";
 import { alarmMailForAis, alarmMailForSite } from "./work-alarm-mail.js";
 import { nextBucharestMidnight } from "./preview-budget-estimate.js";
 import { PostgresEvaluatorDevMenuRepository } from "@debateai/evaluator";
@@ -2877,9 +2877,12 @@ const mailForAis = rightNowLineUp === undefined || alarmMailbox === undefined ? 
   notNoted: (error) => console.error(JSON.stringify({ event: "api.right_now.mail_note_failed", diagnostic: apiOperationalErrorDiagnostic(error) }))
 });
 const workAlarmRows = new PostgresWorkAlarmRepository(pool);
+const publishRequestRows = new PostgresPublishRequestRepository(pool);
 const workAlarms = new WorkAlarms({ repository: workAlarmRows, diagnosticOf: apiOperationalErrorDiagnostic,
   sources: [...waitingLineSources({ readLine: (now) => workAlarmRows.waitingLine(now), ...(mailForAis === undefined ? {} : { mailForAis }),
-    ...(alarmMailbox === undefined ? {} : { mailForSite: alarmMailForSite(alarmMailbox) }) })] });
+    ...(alarmMailbox === undefined ? {} : { mailForSite: alarmMailForSite(alarmMailbox) }) }),
+    // Make public, kept waiting because no AI answers its checks, and a check that runs out of time at every try with it (0296).
+    workAlarmSource({ kind: "PUBLISH_WAITING", waiting: () => publishRequestRows.readWaiting() })] });
 const triggerWorkAlarms = createSingleFlightErasureReconciler(async () => { await workAlarms.pass(); }, () => console.error("[WORK_ALARMS_PENDING]"));
 let workAlarmLoop: Readonly<{ stop(): void }> | undefined;
 api.addHook("onClose", async () => workAlarmLoop?.stop());
