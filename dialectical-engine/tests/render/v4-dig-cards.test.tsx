@@ -154,6 +154,8 @@ function spyCombine(): void {
   standIn.combine = (input: unknown) =>
     new Promise<StartCombineResponse>((resolve) => { combines.push({ input: input as StartCombineRequest, answer: resolve }); });
 }
+/** The id a combine call said it was made for; undefined: none. */
+const boxOf = (at: number): string | undefined => (combines[at]!.input.context as { before_start_id?: string }).before_start_id;
 async function answerCombine(at: number, response: StartCombineResponse = AI_WORDS): Promise<void> {
   await act(async () => combines[at]!.answer(response));
   await settle();
@@ -260,9 +262,7 @@ describe("the cards of a path as the ticked list", () => {
     await advance(600);
     expect(harness.submit).toHaveBeenCalledTimes(1);
     const call = harness.submit.mock.calls[0] as unknown[];
-    // The id the call was asked with is the one the dig starts with.
-    expect(call[6]).toEqual({ questionLine: call[0], startPaths: COMBINED_PATHS, ownWords: [], countedBefore: true,
-      beforeStartId: (combines[0]!.input as { context: { before_start_id: string } }).context.before_start_id });
+    expect(call[6]).toEqual({ questionLine: call[0], startPaths: COMBINED_PATHS, ownWords: [], countedBefore: true, beforeStartId: boxOf(0) });
     expect(combines).toHaveLength(1);
     expect(stored).not.toHaveBeenCalled();
     stored.mockRestore();
@@ -339,6 +339,54 @@ describe("the cards of a path as the ticked list", () => {
     expect(harness.submit).toHaveBeenCalledTimes(2);
     expect(harness.submit.mock.calls.map((call) => (call[3] as { places: string[] }).places)).toEqual([["path:b2"], ["path:b1"]]);
     expect(combines).toHaveLength(1);
+  });
+
+  it("digs of two places on their way: each starts under the id its own joined path was asked with, never the other's", async () => {
+    await mountV2([LAND, COST]);
+    await tick(LAND_TEXT, COST_TEXT);
+    await link(LAND_TEXT, COST_TEXT);
+    await click(digButton());
+    // Before it is sent, another place's cards are ticked, linked and written.
+    await click(act1("clear"));
+    await openOn(true, 0);
+    await addOwnView("My first view.");
+    await addOwnView("My second view.");
+    await link("My first view.", "My second view.");
+    await click(act1("write"));
+    await advance(DIG_UNDO_MS + 100);
+    expect(combines).toHaveLength(2);
+    expect(boxOf(0)).toEqual(expect.any(String));
+    expect(boxOf(1)).toEqual(expect.any(String));
+    expect(boxOf(1)).not.toBe(boxOf(0));
+    await answerCombine(1);
+    await advance(10);
+    await answerCombine(0, { source: "AI", title: "V", question: "Views?", combine_ref: "v.s" });
+    expect(harness.submit).toHaveBeenCalledTimes(1);
+    expect((harness.submit.mock.calls[0] as unknown[])[6]).toMatchObject({ startPaths: COMBINED_PATHS, beforeStartId: boxOf(1) });
+    await click(digButton());
+    await advance(DIG_UNDO_MS + 100);
+    expect(harness.submit).toHaveBeenCalledTimes(2);
+    expect((harness.submit.mock.calls[1] as unknown[])[6]).toMatchObject({ startPaths: { paths: [{ title: "V", question: "Views?" }] }, beforeStartId: boxOf(0) });
+    expect(combines).toHaveLength(2);
+  });
+
+  it("a server that does not know the id yet: the same call goes once more without it, and the words come", async () => {
+    let refused = 0;
+    const asks = standIn.combine!;
+    standIn.combine = (input: unknown) => {
+      if ("before_start_id" in (input as StartCombineRequest).context) {
+        refused += 1;
+        return Promise.reject(new ContractHttpError("SERVER_FAILURE", 400, "MALFORMED_REQUEST", "MALFORMED_REQUEST"));
+      }
+      return asks(input);
+    };
+    await mountV2([LAND, COST]);
+    await tick(LAND_TEXT, COST_TEXT);
+    await link(LAND_TEXT, COST_TEXT);
+    await click(act1("write"));
+    expect([refused, combines.length]).toEqual([1, 1]);
+    await answerCombine(0);
+    expect(field("QUESTION").value).toBe("Q?");
   });
 
   it("Undo on the dig's note asks nobody and sends nothing", async () => {

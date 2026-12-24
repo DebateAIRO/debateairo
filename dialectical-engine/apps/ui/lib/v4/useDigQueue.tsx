@@ -214,7 +214,7 @@ export function useDigQueue(input: Readonly<{
     // was asked for there is given to this dig, by the box's own id.
     const place = briefPlaceOf(dig.target);
     const boxKey = place !== null ? digBoxKey(parentRunId, place) : dig.target.kind !== "picks" ? null
-      : digsGoPublic === true && dig.target.path === null ? linkedBoxKey(parentRunId, dig.target.picks.map((pick) => pick.key)) : digPicksKey(parentRunId);
+      : digsGoPublic === true && dig.target.path === null ? linkedBoxKey(parentRunId, dig.target.picks.map((pick) => pick.key)) : digPicksKey(parentRunId, dig.target.path?.id ?? null);
     try {
       // ASK-4: a dig carries AI-written text, so it is sent as a dig (no client crisis pop-up on AI words). W3-4: with its
       // parent (the debate it digs, the places, the mode and the picks as sent).

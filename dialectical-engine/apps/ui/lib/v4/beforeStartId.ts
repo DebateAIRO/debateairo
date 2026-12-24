@@ -10,8 +10,8 @@ const boxes = new Map<string, BeforeStartId>();
 
 /** A dig's box, by its debate and its place on it. */
 export const digBoxKey = (debate: string, place: string): string => `box|${debate}|${place}`;
-/** The picks being put together for a dig of a debate. */
-export const digPicksKey = (debate: string): string => `picks|${debate}`;
+/** The picks being put together for a dig of one place of a debate (null: its main question): digs of two places can be on their way at once. */
+export const digPicksKey = (debate: string, place: string | null = null): string => `picks|${debate}|${place ?? ""}`;
 
 /** The id of a box that asks an AI for something: made now unless it has one. */
 export function digBoxId(key: string): BeforeStartId {
