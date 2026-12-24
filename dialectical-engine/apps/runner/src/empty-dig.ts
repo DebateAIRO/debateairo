@@ -167,7 +167,10 @@ export function postgresEmptyDigPorts(pool: Pool, options: Readonly<{ copies: bo
     },
     pathStates: async (runId: string) => [...(await results.readPathOutcomes(runId)).values()].map((outcome) => outcome.state),
     textStands: async (runId: string) => {
-      if (await copyDigOf(runId) !== null) return (await writtenCountOf(held, runId)) > 0;
+      if (await copyDigOf(runId) !== null) {
+        const written = await writtenCountOf(held, runId);
+        return written === null ? null : written > 0;
+      }
       const isPublic = (await publicDebates.readContribution(runId)) !== null;
       if (!isPublic) {
         const own = await digModel.readPathRewrites(runId);
