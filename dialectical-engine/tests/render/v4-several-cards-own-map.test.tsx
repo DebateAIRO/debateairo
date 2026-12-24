@@ -83,7 +83,7 @@ function room(extra: Partial<AskRoom> = {}): AskRoom {
 }
 
 /** Every pick box under the main question, in the order drawn. */
-const boxes = (): HTMLInputElement[] => [...panel().querySelectorAll<HTMLInputElement>(".mp-pRows input[type=checkbox]")];
+const boxes = (): HTMLInputElement[] => [...panel().querySelectorAll<HTMLInputElement>(".mp-pRows input[type=checkbox], [data-pick-box]")];
 const tick = async (...at: number[]): Promise<void> => {
   for (const one of at) await click(boxes()[one]!);
 };
@@ -559,20 +559,22 @@ describe("a dig of several cards made before the debate was public", () => {
     expect(panel().querySelector(".m4PanelDigBtn")).toBeNull();
   });
 
-  it("on a private debate it is still the one dig it was", async () => {
+  it("on a private debate it is still one dig, with a path for each card and the share of them all on the button", async () => {
     stage.public = false;
     const cards = await open("FAILED");
-    expect(flat(retry())).toBe(CATALOG["v4.digFailed.retry"]);
+    expect(flat(retry())).toBe(`${CATALOG["v4.digFailed.retry"]!}, ${word("v4.undo.barShare", { percent: 33 })}`);
     await click(retry()!);
     await advance(DIG_UNDO_MS + 100);
-    expect(parents()).toStrictEqual([{ places: cards.map((card) => card.id), mode: "thorough" }]);
+    expect(parents()).toMatchObject([{ places: cards.map((card) => card.id), mode: "thorough", picks: cards.map((card) => ({ place: card.id })) }]);
     // Dug again there, it names every card, whatever was dug since: a card can be dug any number of times.
     await unmountMap();
     harness.submit.mockClear();
     await open("DONE", [["w"]]);
-    await click(panel().querySelector<HTMLButtonElement>(".m4PanelDigBtn")!);
+    const again = panel().querySelector<HTMLButtonElement>(".m4PanelDigBtn")!;
+    expect(flat(again)).toBe(`${CATALOG["v4.panel.dig"]!} · ${word("v4.undo.barShare", { percent: 33 })}`);
+    await click(again);
     await advance(DIG_UNDO_MS + 100);
-    expect(parents().map((parent) => parent.places)).toStrictEqual([cards.map((card) => card.id)]);
+    expect(parents()).toMatchObject([{ places: cards.map((card) => card.id), picks: cards.map((card) => ({ place: card.id })) }]);
   });
 });
 
@@ -823,7 +825,7 @@ describe("the same picks where they still go together in one dig", () => {
     expect(panel().querySelector("[data-several-each]")).toBeNull();
     await tick(0, 1);
     expect(flat(digButton())).toBe(CATALOG["v4.dig.yourPicks.other"]);
-    expect(panel().querySelector(".m4DigPaths")).not.toBeNull();
+    expect(panel().querySelector("[data-dig-cards]")).not.toBeNull();
     expect(tray()?.getAttribute("aria-label")).toBe(CATALOG["v4.dig.trayLabel"]);
     expect(flat(tray()?.querySelector(".m4DebTrayHint"))).toBe(CATALOG["v4.suggest.onePath"]);
     await click(digButton());
@@ -832,6 +834,20 @@ describe("the same picks where they still go together in one dig", () => {
     expect((harness.submit.mock.calls[0]![3] as AskParent).picks).toHaveLength(2);
     expect((harness.submit.mock.calls[0]![6] as { startPaths: { paths: unknown[] } }).startPaths.paths).toHaveLength(2);
     expect(stage.reads).toBe(0);
+  });
+
+  it("on a private debate open questions and left-out paths together: one dig, a path for each of them", async () => {
+    stage.public = false;
+    await mount();
+    await tick(0, MORE.length, MORE.length + 1);
+    await click(digButton());
+    await advance(DIG_UNDO_MS + 100);
+    expect(harness.submit).toHaveBeenCalledTimes(1);
+    const parent = harness.submit.mock.calls[0]![3] as AskParent;
+    expect(parent.picks!.map((pick) => pick.place)).toStrictEqual(parent.places);
+    expect(parent.picks).toHaveLength(3);
+    expect((harness.submit.mock.calls[0]![6] as { startPaths: { paths: { members: unknown }[] } }).startPaths.paths.map((path) => path.members))
+      .toStrictEqual([[{ pick_no: 1 }], [{ pick_no: 2 }], [{ pick_no: 3 }]]);
   });
 
   it("on the map of a dig, whatever its debate's stage", async () => {

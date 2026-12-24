@@ -1,7 +1,7 @@
 import type { StartPaths } from "@debateai/contract";
 import { sameItemText } from "./askText.js";
 import { findOpenQuestion } from "./mapModel.js";
-import { openPick, suggestionPick } from "./suggestions.js";
+import { openPick, pointNodeOf, suggestionPick } from "./suggestions.js";
 import { briefPlaceOf } from "./digBriefPlace.js";
 import type { DigBriefChoice, DigLink, DigMode, DigTarget, DigView, PendingDig, V4DigPick, V4Map } from "./types.js";
 
@@ -62,13 +62,16 @@ export function dugSince(dig: DigView, digs: readonly DigView[]): ReadonlySet<st
 }
 
 /**
- * The dig a finished dig of open questions makes when it is dug again: those still on the map; null when none is. `apart`: each card is a
- * dig of its own there and adds one path, once, so the cards a later dig looked into are left out.
+ * The dig a finished dig of open questions makes when it is dug again: those still on the map, a path each, as the same cards ticked again
+ * are; null when none is. More than one dig may look into (`most`): together one path, as that dig had. `apart`: each card is a dig of its
+ * own there and adds one path, once, so the cards a later dig looked into are left out.
  */
-export function digAgainTarget(dig: DigView, digs: readonly DigView[], map: V4Map, apart: boolean): DigTarget | null {
+export function digAgainTarget(dig: DigView, digs: readonly DigView[], map: V4Map, apart: boolean, most: number): DigTarget | null {
   const gone: ReadonlySet<string> = apart ? dugSince(dig, digs) : new Set();
   const questions = dig.link.openQuestionIds.flatMap((id) => (gone.has(id) ? [] : findOpenQuestion(map, id) ?? []));
-  return questions.length === 0 ? null : Object.freeze({ kind: "open", questions });
+  if (questions.length === 0) return null;
+  return questions.length === 1 || questions.length > most ? Object.freeze({ kind: "open", questions })
+    : Object.freeze({ kind: "picks", path: null, picks: questions.map(openPick) });
 }
 
 /** Whether two digs dug the same: the same earlier debate, the same places (in any order) and the same texts (in order). */
@@ -94,7 +97,9 @@ export function rebuildDigTarget(link: DigLink, map: V4Map): DigTarget | null {
   const questions = placed.filter((question): question is NonNullable<typeof question> => question !== null);
   if (pathPlaces.length === 0) {
     // Open questions only: every place must still be an open question of this map, one per text.
-    return questions.length === placed.length && questions.length === named.length ? Object.freeze({ kind: "open", questions }) : null;
+    if (questions.length !== placed.length || questions.length !== named.length) return null;
+    // Several are a path each, as the same cards ticked again are; one is dug as itself.
+    return questions.length === 1 ? Object.freeze({ kind: "open", questions }) : Object.freeze({ kind: "picks", path: null, picks: questions.map(openPick) });
   }
   // At a path, a place may also be where a suggestion rests (a point that is not open): only the path must be there.
   const pathId = pathPlaces[0]!.slice("path:".length);
@@ -112,7 +117,11 @@ export function rebuildDigTarget(link: DigLink, map: V4Map): DigTarget | null {
     // Its own key, so sending it never takes a pick of the person's current choice off the tray.
     return Object.freeze({ kind: "OWN_VIEW", key: `retry:${link.childRunId}:${index}`, group: path.id, text });
   });
-  return Object.freeze({ kind: "picks", path, picks });
+  // The point first and then only angles that rest on it: what the point's own button sends, dug as that point again.
+  const [first, ...rest] = picks;
+  const node = first?.kind === "OPEN" ? pointNodeOf(first.question) : null;
+  const ofPoint = node !== null && rest.length > 0 && rest.every((pick) => pick.kind === "SUGGESTION" && pick.suggestion.points?.includes(node) === true);
+  return Object.freeze({ kind: "picks", path, picks, ...(ofPoint ? { ofPoint: true as const } : {}) });
 }
 
 /**
