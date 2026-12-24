@@ -149,7 +149,7 @@ describe("the room read's share for each number of paths", () => {
     expect(free.web).toEqual([]);
   });
 
-  it("with the site's own estimator, that share is higher than today's on a paid plan; a judgement's and Free's are today's", async () => {
+  it("with the site's own estimator, where no expected figure answers, that share is higher than today's on a paid plan; a judgement's and Free's are today's", async () => {
     const price = (input: number, output: number): ProviderTargetPrice => Object.freeze({ inputMicrosPerMillionTokens: input, outputMicrosPerMillionTokens: output });
     const roles: WebRolePrices = Object.freeze({ readerOne: price(100_000, 500_000), pick: price(100_000, 500_000), topReaders: price(200_000, 600_000),
       planner: price(200_000, 600_000), pack: price(200_000, 600_000) });

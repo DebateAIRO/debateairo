@@ -254,6 +254,17 @@ export function priceRecentRun(
   return total;
 }
 
+/**
+ * The end game, stage 2, Task 28b: what the paths' reading of their own examples adds to a web part, at its prices: the web part with it less the
+ * same one without it; 0 where the estimator cannot price a web part.
+ */
+export function ownExamplesMicrosOf(estimator: Pick<CostEstimator, "pathsWebPartMicros"> | null | undefined,
+  web: Readonly<{ depth: "QUICK" | "THOROUGH"; paths: number; origin: "START" | "DIG" }>): number {
+  const without = estimator?.pathsWebPartMicros?.(web) ?? null;
+  const own = estimator?.pathsWebPartMicros?.({ ...web, ownExamples: true }) ?? null;
+  return without === null || own === null ? 0 : Math.max(0, own - without);
+}
+
 export class RecentRunsCostEstimator implements CostEstimator {
   readonly #source: RecentRunUsageSource;
   readonly #prices: ReadonlyMap<string, ProviderTargetPrice>;

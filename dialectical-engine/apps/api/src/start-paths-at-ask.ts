@@ -739,7 +739,7 @@ export function digAskContractMember(ask: Pick<AskRequest, "parent" | "public_pa
  * (apps/runner/src/result-debate.ts `readsOwnExamplesOf`), on a path debate with a web part that writes a thing (its receipt holds an end
  * game), or on a dig marked for its debate's answer (`digMarked`: its own member holds `dig_end_game`); else nothing. Free has no web part,
  * so never one. It is written at Start because the price before Start counts that reading, by the same facts (expected-room.ts
- * `expectedWebSitesOf`, ask-room.ts); and in the ask, not in the receipt, whose strict form an older release would refuse. A run stored
+ * `expectedWebSitesOf`, ask-room.ts; the expected figure as long as it is a FIRST one, a measured one being what such debates took); and in the ask, not in the receipt, whose strict form an older release would refuse. A run stored
  * without it argues and is priced as before.
  */
 export function ownExamplesAskContractMember(envelopeBasis: Readonly<Record<string, unknown>>, digMarked: boolean): Readonly<Record<string, unknown>> {

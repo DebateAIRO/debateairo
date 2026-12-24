@@ -51,7 +51,7 @@ const asked = (): Asked => ({ estimates: [], pathsWeb: [], digWeb: [], updates: 
  * Made-up estimator: arguing 10 000 a path plus 5 000 (40 000 for a class with no paths); a path debate's web part 5 000 a path;
  * an R22 dig's web part 4 000 a pick; what follows a dig 10 000.
  */
-function roomWith(input: Readonly<{ windows: readonly PersonWindow[]; asked?: Asked; grant?: boolean }>): AskRoom {
+function roomWith(input: Readonly<{ windows: readonly PersonWindow[]; asked?: Asked; grant?: boolean; ownExamplesMicros?: number }>): AskRoom {
   const seen = input.asked ?? asked();
   return new AskRoom({
     lockPool: { connect: vi.fn() } as unknown as Pool,
@@ -72,7 +72,7 @@ function roomWith(input: Readonly<{ windows: readonly PersonWindow[]; asked?: As
       },
       pathsWebPartMicros: (web) => {
         seen.pathsWeb.push(web);
-        return web.paths * 5_000;
+        return web.paths * (5_000 + (web.ownExamples === true ? input.ownExamplesMicros ?? 0 : 0));
       },
       digWebPartMicros: (web) => {
         seen.digWeb.push(web);
@@ -165,11 +165,29 @@ describe("the room read's dig share for each number of paths", () => {
     const seen = asked();
     await roomWith({ windows: [PAID_DAY], asked: seen }).readRoom({ ...PATHS_DIG,
       dig: { ...PATHS_DIG.dig!, rootResult: true, paths: { maxPaths: 2, web: "QUICK", ownExamples: true } } });
-    expect(seen.pathsWeb).toEqual([1, 2].map((paths) => ({ depth: "QUICK", paths, origin: "DIG", ownExamples: true })));
+    // First the dig's single share at its own three picks (what the reading adds: with it less without it), then each count's own.
+    expect(seen.pathsWeb).toEqual([{ depth: "QUICK", paths: 3, origin: "DIG" }, { depth: "QUICK", paths: 3, origin: "DIG", ownExamples: true },
+      ...[1, 2].map((paths) => ({ depth: "QUICK", paths, origin: "DIG", ownExamples: true }))]);
     // Its debate has an end game, but this dig will not read its own examples (the owner's switch off): today's web part.
     const off = asked();
     await roomWith({ windows: [PAID_DAY], asked: off }).readRoom({ ...PATHS_DIG, dig: { ...PATHS_DIG.dig!, rootResult: true, paths: { maxPaths: 2, web: "QUICK" } } });
     expect(off.pathsWeb).toEqual([1, 2].map((paths) => ({ depth: "QUICK", paths, origin: "DIG" })));
+  });
+
+  // Fix round 1: the dig's one figure, where no expected figure answers, counts what the counts beside it do.
+  it("a dig that will read its own examples: its single share, and the carry-on's figure of it, count them too; Free's never do", async () => {
+    const marked = (settingsClass: RunSettingsClass, picks: number | null): RoomQuestion => ({ ...PATHS_DIG, settingsClass,
+      dig: { ...PATHS_DIG.dig!, picks, rootResult: true, paths: { maxPaths: 7, web: "QUICK", ownExamples: true } } });
+    const plain = (question: RoomQuestion): RoomQuestion => ({ ...question, dig: { ...question.dig!, paths: { maxPaths: 7, web: "QUICK" } } });
+    const room = roomWith({ windows: [PAID_DAY], ownExamplesMicros: 25_000 });
+    for (const [picks, paths] of [[3, 3], [1, 1], [null, 1]] as const) {
+      const question = marked(PLUS_DIG_CLASS, picks);
+      expect(await room.digShareMicros(question) - await room.digShareMicros(plain(question))).toBe(paths * 25_000);
+    }
+    const three = marked(PLUS_DIG_CLASS, 3);
+    expect((await room.readRoom(three)).digSharePercent).toBeGreaterThan((await room.readRoom(plain(three))).digSharePercent!);
+    const free = marked(FREE_DIG_CLASS, 3);
+    expect(await room.digShareMicros(free)).toBe(await room.digShareMicros(plain(free)));
   });
 
   it("Free (no web search): arguing and what follows, of its month", async () => {

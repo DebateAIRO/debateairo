@@ -652,7 +652,7 @@ describe("the end game, stage 2, Task 28b: the mark and the price of a run that 
   }
   const ROADS = [["starts at once, with no room", undefined], ["starts at once", START], ["waits for room", WAIT]] as const;
 
-  it.each(ROADS)("a run that %s: marked and priced alike", async (_road, decision) => {
+  it.each(ROADS)("a run that %s: marked exactly where the expected figure's web part names its own examples", async (_road, decision) => {
     for (const run of [RUNS.paidThing, RUNS.markedDig]) {
       const { askContract, priced } = await started(run, decision);
       expect(askContract, run.name).toMatchObject({ own_examples: true });

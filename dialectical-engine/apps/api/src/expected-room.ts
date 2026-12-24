@@ -1,6 +1,6 @@
 import { PLAN_TIER_ROSTERS } from "@debateai/contract";
 import {
-  plannedCallsOfPathDebate, type ExpectedCostEstimator, type ExpectedFigure, type ExpectedReadyEstimator, type ExpectedRunKind,
+  ownExamplesMicrosOf, plannedCallsOfPathDebate, type CostEstimator, type ExpectedCostEstimator, type ExpectedFigure, type ExpectedReadyEstimator, type ExpectedRunKind,
   type PlannedCall, type PlannedDebate, type ReadyMinutesFigure
 } from "@debateai/budget";
 import {
@@ -30,6 +30,8 @@ export function expectedRoomEstimatorOf(input: Readonly<{
   enginePolicy: EngineVersionPolicy;
   /** The version's composed preview configuration (its rosters); undefined off the preview: the code's plan rosters. */
   previewConfig: PreviewProviderTestConfig | undefined;
+  /** The version's web prices (`pathsWebPartMicros`), for what reading a path's own examples costs; absent: never counted. */
+  webPart?: Pick<CostEstimator, "pathsWebPartMicros"> | null;
 }>): ExpectedRoomEstimator {
   const rosters = previewPlanTierRosters(input.previewConfig, PLAN_TIER_ROSTERS);
   return Object.freeze({
@@ -37,7 +39,9 @@ export function expectedRoomEstimatorOf(input: Readonly<{
       const plan = expectedPlanOf({ question, shapePolicy: input.shapePolicy, enginePolicy: input.enginePolicy,
         panelModels: rosters[question.settingsClass.planTier] });
       if (plan === null) return null;
-      return input.estimator.expectedCost({ kind: expectedKindOf(question), plan });
+      const ownExamplesMicros = expectedWebSitesOf(question, input.shapePolicy)?.ownExamples !== true ? 0
+        : ownExamplesMicrosOf(input.webPart, { depth: question.web!, paths: question.paths, origin: question.origin });
+      return input.estimator.expectedCost({ kind: expectedKindOf(question), plan, ...(ownExamplesMicros === 0 ? {} : { ownExamplesMicros }) });
     },
     ...(input.ready === undefined || input.ready === null ? {} : {
       ready: (question: ExpectedQuestion): Promise<ReadyMinutesFigure | null> => input.ready!.readyMinutes(expectedKindOf(question))

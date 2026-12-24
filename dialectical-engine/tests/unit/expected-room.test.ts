@@ -6,7 +6,10 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import type { Pool } from "pg";
-import type { ExpectedFigure, PersonWindow, RunSettingsClass } from "@debateai/budget";
+import {
+  RecentChargesExpectedEstimator, RecentRunsCostEstimator, type CallCharge, type ExpectedFigure, type PersonWindow, type ProviderTargetPrice, type RunSettingsClass,
+  type WebRolePrices
+} from "@debateai/budget";
 import { debateShapePolicyStartValues, engineVersionPolicyStartValues, webSitesOf, withEndGamePolicy } from "@debateai/register";
 import {
   AskRoom, expectedQuestionOf, expectedShareOf, ownPathsOf, storedExpectedShareOf, type AskRoomOptions, type AskRoomSpend, type ExpectedQuestion,
@@ -534,5 +537,73 @@ describe("the end game, stage 2, Task 28b: the expected figure's web part reads 
       panelModels: ["claude-haiku-5-5", "deepseek-ai/DeepSeek-V4.1-Flash-1017"] })!.filter((call) => call.kind.startsWith("WEB"));
     expect(plan(start("QUICK", true)).length).toBeGreaterThan(0);
     expect(plan(start("QUICK", true))).toEqual(plan(start("QUICK", false)));
+  });
+});
+
+/**
+ * Task 28b, fix round 1: on the live road, where the expected figure answers, the reading of a path's own examples is in the share before Start
+ * and in the hold, as long as the figure is a FIRST one. The version's own estimators over made-up charges and prices.
+ */
+describe("the end game, stage 2, Task 28b: the share and the hold count a path's own examples while the figure is a FIRST one", () => {
+  const writes = withEndGamePolicy(debateShapePolicyStartValues());
+  const price = (input: number, output: number): ProviderTargetPrice => Object.freeze({ inputMicrosPerMillionTokens: input, outputMicrosPerMillionTokens: output });
+  const roles: WebRolePrices = Object.freeze({ readerOne: price(100_000, 500_000), pick: price(100_000, 500_000), topReaders: price(200_000, 600_000),
+    planner: price(200_000, 600_000), pack: price(200_000, 600_000) });
+  const money = new RecentRunsCostEstimator({ source: { readRecentRunUsage: async () => [] }, prices: new Map([["provider:made-up", price(100_000, 400_000)]]),
+    maximumMicros: 100_000_000, webPrices: roles, clock: () => NOW });
+  const charges: readonly CallCharge[] = [["COMPOSER:SYNTHESIZER", 20_000, 3], ["POST_COMPOSE_R9:EVALUATOR", 6_000, 3], ["JUDGE:points", 500, 90]]
+    .flatMap(([kind, chargeMicros, calls]) => Array.from({ length: calls as number }, () => ({ kind: kind as string, model: "ai", chargeMicros: chargeMicros as number })));
+  /** `runs`: how many finished debates of the kind, of every width. `counted`: whether the version is given its web prices. */
+  const version = (runs: number, counted: boolean) => expectedRoomEstimatorOf({ shapePolicy: writes, enginePolicy: engineVersionPolicyStartValues(), previewConfig: undefined,
+    ...(counted ? { webPart: money } : {}),
+    estimator: new RecentChargesExpectedEstimator({ maximumMicros: 50_000_000, calls: { readCallCharges: async () => charges },
+      samples: { readExpectedRunSamples: async () => new Map(Array.from({ length: 8 }, (_unused, at) => [at + 1, Array.from({ length: runs }, () => 400_000)])) } }) });
+  /** The share of today at the question's own width, and what Start holds. */
+  const seen = async (question: RoomQuestion, counted: boolean, runs = 0) => {
+    const held: number[] = [];
+    const room = roomWith({ windows: [{ ...PAID_DAY, limitMicros: 5_000_000 }], expected: async () => version(runs, counted), openHold: (micros) => held.push(micros) });
+    const read = await room.readRoom(question);
+    await room.decide(question, async (decided: RoomDecisionContext) => {
+      await room.openStart(decided.tx, { runId: "11111111-1111-4111-8111-111111111243", access: ACCESS, heldMicros: decided.estimateMicros, now: decided.now });
+    });
+    return { shares: read.startShareByPaths ?? read.digShareByPaths, held: held[0]! };
+  };
+  const start = (web: "QUICK" | "THOROUGH" | null, thing: boolean, settingsClass = PLUS_CLASS): RoomQuestion =>
+    ({ access: ACCESS, settingsClass, start: { maxPaths: 5, web, ...(thing ? { result: true as const } : {}) } });
+  const dig = (marked: boolean, web: "QUICK" | null = "QUICK", settingsClass: RunSettingsClass = DIG_READ.settingsClass): RoomQuestion =>
+    ({ ...DIG_READ, settingsClass, dig: { ...DIG_READ.dig!, ...(marked ? { rootResult: true as const } : {}), paths: { maxPaths: 3, web } } });
+  const FREE_CLASS: RunSettingsClass = { ...PLUS_CLASS, planTier: "free", shape: { ...SHAPE, plan: "free", paths: 3 } };
+  const readingOf = (depth: "QUICK" | "THOROUGH", paths: number, origin: "START" | "DIG"): number =>
+    money.pathsWebPartMicros({ depth, paths, origin, ownExamples: true })! - money.pathsWebPartMicros({ depth, paths, origin })!;
+
+  it("a paid debate that asks for a thing and a dig marked for its answer: both rise by exactly what that reading is priced at", async () => {
+    for (const [name, question, added] of [["a Quick look", start("QUICK", true), readingOf("QUICK", 3, "START")],
+      ["a Thorough one", start("THOROUGH", true), readingOf("THOROUGH", 3, "START")], ["a dig", dig(true), readingOf("QUICK", 2, "DIG")]] as const) {
+      const [before, after] = [await seen(question, false), await seen(question, true)];
+      expect(added, name).toBeGreaterThan(30_000);
+      expect(after.held, name).toBe(before.held + added);
+      expect(after.shares!.at(-1), name).toBeGreaterThan(before.shares!.at(-1)!);
+      // Four finished debates of the kind are still a FIRST figure; five are MEASURED, and nothing is added.
+      expect((await seen(question, true, 4)).held, name).toBe(after.held);
+      expect(await seen(question, true, 5), name).toEqual(await seen(question, false, 5));
+    }
+  });
+
+  it("a judgement, a dig of one, a debate without the web, Free, and a marked dig on a plan that lapsed to Free: not one unit", async () => {
+    for (const [name, question] of [["a judgement", start("QUICK", false)], ["a dig of one", dig(false)], ["no web", start(null, true)],
+      ["Free", start(null, true, FREE_CLASS)], ["a lapsed dig", dig(true, null, { ...FREE_CLASS, shape: { ...SHAPE, plan: "free" } })]] as const) {
+      expect(await seen(question, true), name).toEqual(await seen(question, false));
+    }
+  });
+
+  it("the web part cannot be priced: today's figure", async () => {
+    const unpriced = new RecentRunsCostEstimator({ source: { readRecentRunUsage: async () => [] }, prices: new Map(), maximumMicros: 100_000_000, clock: () => NOW });
+    const question = expectedQuestionOf(start("QUICK", true), 3)!;
+    const seenAsks: unknown[] = [];
+    for (const webPart of [unpriced, null]) {
+      await expectedRoomEstimatorOf({ shapePolicy: writes, enginePolicy: engineVersionPolicyStartValues(), previewConfig: undefined, webPart,
+        estimator: { expectedCost: async (ask) => { seenAsks.push(ask); return figureFor(question); } } }).expected(question);
+    }
+    for (const ask of seenAsks) expect(ask).not.toHaveProperty("ownExamplesMicros");
   });
 });

@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from "pg";
 import { PLAN_TIER_ROSTERS, digSharePercent, type AskRequest, type DigLinkMode, type RunQuotaExpected } from "@debateai/contract";
 import { exhaustive, TypedDomainError, type FundingBasis, type InternalGrant, type InternalRunFundingState } from "@debateai/kernel";
 import {
-  BORROW_CARRIES_ACROSS_MONTH,
+  ownExamplesMicrosOf, BORROW_CARRIES_ACROSS_MONTH,
   borrowPercent,
   costEnvelopeDay,
   decideAdmission,
@@ -1566,11 +1566,15 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
   /**
    * R22 decision 9: a dig's web part for the share shown before it, 0 for a question, for Free (which never searches) and with
    * no web prices. Only the line reads it: the room is still measured by `estimateMicros`, so it holds and walls nothing more.
+   * The end game, stage 2, Task 28b: a dig of a path debate that will read its own examples adds that reading, as its counts beside it do.
    */
   async #digWebPartMicros(question: RoomQuestion): Promise<number> {
     if (question.dig === undefined || question.settingsClass.planTier === "free") return 0;
     const estimator = await this.#estimatorFor(question.registerVersion);
-    return estimator.digWebPartMicros?.({ depth: question.dig.mode === "thorough" ? "THOROUGH" : "QUICK", digPicks: Math.max(question.dig.picks ?? 1, 1) }) ?? 0;
+    const picks = Math.max(question.dig.picks ?? 1, 1);
+    const { paths } = question.dig;
+    const ownExamples = paths?.ownExamples !== true || paths.web === null ? 0 : ownExamplesMicrosOf(estimator, { depth: paths.web, paths: picks, origin: "DIG" });
+    return (estimator.digWebPartMicros?.({ depth: question.dig.mode === "thorough" ? "THOROUGH" : "QUICK", digPicks: picks }) ?? 0) + ownExamples;
   }
 
   /**

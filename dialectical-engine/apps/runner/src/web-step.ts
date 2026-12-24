@@ -1299,8 +1299,8 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
     const unkept = new Set(markedPages.filter(({ pageId, whole, lost: pastSize, unused }) => {
       for (const { code, readers } of unused) log(code, { runId, path: index, pageId, readers });
       const here = quotes.filter((quote) => quote.pageId === pageId && quote.kind !== "PART" && !quote.cut);
-      const held = ({ quote }: Readonly<{ quote: string }>): boolean => here.some((kept) => onOneLine(kept.quote).includes(onOneLine(quote)));
-      return pastSize || !whole.every(held) || unused.length > 0 && !here.some(isExample);
+      const isKept = ({ quote }: Readonly<{ quote: string }>): boolean => here.some((kept) => onOneLine(kept.quote).includes(onOneLine(quote)));
+      return pastSize || !whole.every(isKept) || unused.length > 0 && !here.some(isExample);
     }).map(({ pageId }) => pageId));
     const examples = [...new Set([...quotes.filter((quote) => quote.kind !== "QUOTE").map((quote) => quote.pageId), ...unkept])].map((pageId): WebPackExamplePage => {
       const here = quotes.filter((quote) => quote.kind !== "QUOTE" && quote.pageId === pageId);
@@ -1312,6 +1312,8 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
     // The marks of examples never kept stood only in the pack that is gone, and a stop in the middle of writing the quotes leaves no trace of
     // an example not yet written: nothing says now which pages had one (a page read again just now says so itself, above). DECIDED (24 December):
     // this line is enough. No row is kept that would outlive the pack for it, so in these two cases a person is not told that an example was lost.
+    // The same holds for the beginning of an example past the most a path keeps, shown as a `PART`: a copy that stops between writing its quotes and
+    // its pack leaves that beginning as an ordinary quote with no mark, and the next copy argues from it as from any other.
     if (group.readers?.wanted !== undefined) log("WEB_RESUME_EXAMPLE_MARKS_GONE", { runId, path: index });
     log("WEB_RESUME_READING_CARRIED", { runId, path: index, top: carried.keptTop.length, quotes: quotes.length,
       cut: recover.length, recovered: quotes.filter((quote, at) => carried.quotes[at]!.cut && !quote.cut).length });
