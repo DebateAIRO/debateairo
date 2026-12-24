@@ -505,12 +505,10 @@ describe("the AI jobs stand once, in the box above the list, and beside no compa
 });
 
 describe("a company is named in its own entry only, and in the dated list of changes", () => {
-  /** The languages whose words name no AI or web search company outside its entry; a language joins when it is translated again. */
-  const NAMELESS = ["en", "ro"] as const;
-  const COMPANIES = [ANTHROPIC_PREVIEW_PROVIDER, DEEPINFRA_PROVIDER, NANOGPT_PROVIDER, OPENAI_PROVIDER, PERPLEXITY_PROVIDER];
+  const COMPANIES = [ANTHROPIC_PREVIEW_PROVIDER, DEEPINFRA_PROVIDER, AMAZON_BEDROCK_PROVIDER, NANOGPT_PROVIDER, OPENAI_PROVIDER, PERPLEXITY_PROVIDER];
 
-  it.each(NAMELESS)("%s: the words around the entries name none, and no entry names another company or a model", (locale) => {
-    const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={catalogOf(locale)} locale={locale} entries={legalRegister(["anthropic", "deepinfra", "nanogpt", "openai"])} />);
+  it.each(locales)("%s: the words around the entries name none, and no entry names another company or a model", (locale) => {
+    const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={catalogOf(locale)} locale="en" entries={legalRegister(["anthropic", "deepinfra", "amazon", "nanogpt", "openai"])} />);
     const page = html.slice(0, html.indexOf('class="lg-changes"'));
     const sections = page.split('class="lg-prov"');
     expect(sections).toHaveLength(COMPANIES.length + 2);
@@ -522,5 +520,16 @@ describe("a company is named in its own entry only, and in the dated list of cha
       }
     }
     for (const model of [...MODEL_NAMES, "GPT-", "Haiku"]) expect(page, model).not.toContain(model);
+  });
+});
+
+describe("the words of the box, the titles and the dated list are in every language", () => {
+  const LINES = Object.keys(en).filter((key) => /^legal\.providers\.(?:jobs|changes)\.|^legal\.providers\.group/u.test(key))
+    .concat(AI_JOBS.map((job) => `legal.providers.purpose.${job}`)) as Array<keyof typeof en>;
+
+  it.each(locales.filter((locale) => locale !== "en"))("%s: none of them still stands in English", (locale) => {
+    expect(LINES.length).toBeGreaterThan(AI_JOBS.length);
+    const catalog = catalogOf(locale);
+    expect(LINES.filter((key) => catalog[key] === en[key])).toEqual([]);
   });
 });
