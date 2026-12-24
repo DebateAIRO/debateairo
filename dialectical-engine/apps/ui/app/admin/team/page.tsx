@@ -15,6 +15,7 @@ import { LateWorkPanel } from "../../../components/staff/LateWorkPanel";
 import { FailedTasksPanel } from "../../../components/staff/FailedTasksPanel";
 import { TeamAlarmsPanel } from "../../../components/staff/TeamAlarmsPanel";
 import { GatesPanel } from "../../../components/staff/GatesPanel";
+import { RightNowPanel } from "../../../components/staff/RightNowPanel";
 import { staffWords } from "../../../components/staff/staffWords";
 import { TeamTab } from "../../../components/staff/TeamNav";
 import { isLocale, LOCALE_COOKIE } from "../../../lib/i18n/locales";
@@ -39,6 +40,7 @@ export default async function TeamPage() {
     const locale = isLocale(requested) ? requested : "en";
     const catalog = { ...(locale === "ro" ? staffRomanian : staffEnglish), ...staffWords(locale === "ro" ? miscRomanian : miscEnglish) };
     return <StaffAccessPanel locale={locale} catalog={catalog} toolsUnlock>
+      <TeamTab id="right-now" label={t(catalog, "staff.rightNow.tab")}><RightNowPanel locale={locale} catalog={catalog}/></TeamTab>
       <TeamTab id="spending"><TeamLimitPanel locale={locale} catalog={catalog}/><TeamAllowancePanel locale={locale} catalog={catalog}/></TeamTab>
       <TeamTab id="cost" label={t(catalog, "staff.aiCost.tab")}><AiCostPanel locale={locale} catalog={catalog}/></TeamTab>
       <TeamTab id="gates" label={t(catalog, "staff.gates.tab")}><GatesPanel locale={locale} catalog={catalog}/></TeamTab>
