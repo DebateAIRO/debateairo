@@ -18,7 +18,7 @@
 //   - maintenance  infrastructure maintenance (Postgres, Hatchet, Caddy, the gates' software) may be planned only while
 //                  no release drains (spec §4): the operator then creates the maintenance-pending flag by hand.
 //
-//   release-check.mjs check --label <new> --older-manifest <file> --newer-manifest <file> [--gate-rows-reviewed <sha256>] [--lifecycle-reviewed] [--activate <v>]
+//   release-check.mjs check --label <new> --older-manifest <file> --newer-manifest <file> [--gate-rows-reviewed <sha256>] [--lifecycle-reviewed] [--activate <v>] [--proposal <file>]
 //   release-check.mjs status
 //   release-check.mjs receipt --label <label> --out <file>
 //   release-check.mjs maintenance
@@ -29,8 +29,15 @@
 // the line reads the pointer only (`cli.ts status` from the current release's folder) and says what the switch will need.
 // It reads nothing but the pointer and the verdicts.
 //
+// GATES_ACTIVE with a gate switched off by its own switch: a pinned new release is asked about the version the switch
+// leaves in force. Before the pin that version is not published, so `--proposal` names the upload's register proposal
+// (native-operator.mjs's answer to the plan): the version in force is asked instead, and the proposal must be made from
+// it, for this release, and change no row that says which AIs can be seated.
+//
 // The two manifests are the candidate API source manifests (root-owned 0644, release-artifacts.mjs source-manifest) of
-// the current release and of the new one. Read-only: the one file this tool writes is the receipt it is asked for.
+// the current release and of the new one. Read-only: the one file this tool writes itself is the receipt it is asked for
+// (a question about a switched-off gate leaves settings-version.mjs's hand-over files in the release's own
+// lifecycle-current folder, as every settings check does).
 // Exit 0 for SIDE_BY_SIDE and for the other commands; 2 for a DRAINED_PATH or NOT_READY verdict, and for a status whose
 // `bad` is not empty; 1 on a refusal.
 // One JSON line per run: codes, labels, keys, counts, file paths of the source tree and digests only.
@@ -47,7 +54,7 @@ import { releaseInfo, releaseInfos, slotsOf } from './release-info.mjs';
 import { gateState, retiredLinesFound } from './release-retire.mjs';
 import { GATE_FILES_SCHEMA, MAINTENANCE_PENDING_NAME, MAX_LABEL_LENGTH, gateFilesDigest, gateFilesPathFor } from './release-switch.mjs';
 import { countOpenWork, psqlArgv, readCurrentRelease, readReleaseEvents, readReleaseState } from './release-table.mjs';
-import { checkSettingsGatesLive, planSettingsForSwitch, readSettingsStatus } from './settings-version.mjs';
+import { checkSettingsGatesLive, planSettingsForSwitch, readSettingsStatus, settingsGatesNeeded } from './settings-version.mjs';
 
 /** The checks, in the order the verdict lists them (side-by-side plan D, Task D11). */
 export const CHECK_NAMES = Object.freeze(['N1_HEADERS', 'N1_BASELINE', 'CURRENT_PINNED', 'PREVIOUS_RETIRED', 'GATES_ACTIVE', 'GATE_ROWS_N1', 'CONNECTIONS', 'DISK', 'MEMORY', 'HATCHET', 'NO_MAINTENANCE', 'SLOT_FREE', 'LIFECYCLE_FILES', 'SETTINGS']);
@@ -77,6 +84,12 @@ const N1_BASELINE_SCHEMA = 'debateai-n1-baseline-v1';
 const GIT_COMMIT = /^[0-9a-f]{40}$/;
 const MAX_BASELINE_BYTES = 64 * 1024;
 const HASH = /^[a-f0-9]{64}$/;
+/**
+ * The register rows a settings version's seatable AIs are read from (tools/settings-version/settings-operator.ts
+ * SEATABLE_VERSION_READS: the line-up, and the four answer and story seats). A plan that leaves them all as they are
+ * seats exactly the AIs its base version seats.
+ */
+export const SEAT_ROW_KEYS = Object.freeze(['previewLineUpPolicy', 'synthesizerRoleRef', 'evaluatorRoleRef', 'storytellerRoleRef', 'storyCheckerRoleRef']);
 const SETTINGS_VERSION = /^[1-9][0-9]{0,15}$/;
 const UNIT_STATES = Object.freeze(['active', 'reloading', 'inactive', 'failed', 'activating', 'deactivating', 'maintenance', 'refreshing']);
 const STOPPED = Object.freeze(['inactive', 'failed']);
@@ -162,6 +175,8 @@ function withDefaults(layout, deps) {
     bootDropInPresent: deps.bootDropInPresent ?? bootDropInPresent,
     // The live condition 6 for the version the switch would leave in force, a left-out gate's answer withheld.
     checkGatesLive: deps.checkGatesLive ?? (input => checkSettingsGatesLive({ ...input, layout, deps: { run } })),
+    // Which of the left-out gates a version needs, asked of the release that runs it (no gate is asked).
+    gatesNeeded: deps.gatesNeeded ?? (input => settingsGatesNeeded({ ...input, layout, deps: { run } })),
     gateFilesDigest: deps.gateFilesDigest ?? (() => gateFilesDigest(layout.gates)),
     // The switch's own copy (0600 in root's 0700 state folder); none yet before the first switch on this layout.
     readGateSnapshot: deps.readGateSnapshot ?? (async path => {
@@ -189,6 +204,7 @@ function withDefaults(layout, deps) {
     readSourceFile: deps.readSourceFile ?? (({ root, path, uid: owner, mode }) => withPrivateBytes(join(root, path),
       { root, uid: owner, mode, maxBytes: MAX_MIGRATION_BYTES }, raw => Buffer.from(raw))),
     readManifest: deps.readManifest ?? (path => withPrivateBytes(path, { root: dirname(path), uid, mode: 0o644, maxBytes: 16_777_216 }, raw => parsePublicArtifactBytes(raw, 'source'))),
+    readProposal: deps.readProposal ?? (path => withPrivateBytes(path, { root: dirname(path), uid, mode: 0o644, maxBytes: 16_777_216 }, raw => strictJson(raw))),
     // The receipt: a NEW 0600 file in an existing folder only its owner (root) can enter.
     writeReceipt: deps.writeReceipt ?? (async (path, bytes) => {
       if (!absolute(path)) refuse('RECEIPT_OUTPUT_REFUSED');
@@ -309,6 +325,22 @@ const siteVersionOfKey = key => Number(/^r([1-9][0-9]*)-/.exec(key)[1]);
 const miss = detail => ({ ok: false, detail });
 
 /**
+ * The settings version whose seats the new release's own version will have, by its proposal: the version in force, when
+ * the proposal is this release's, is made from that version, and leaves every seat row (SEAT_ROW_KEYS) in place and
+ * unchanged. Else `refusal` says in words which of these it is not.
+ */
+async function plannedOn(proposal, { newerManifest, older, current, io }) {
+  const { sourceRevision, baseRegisterVersion: version, rowKeys, delta } = proposal ?? {};
+  if (!Number.isSafeInteger(version) || version < 1 || !Array.isArray(rowKeys) || !Array.isArray(delta) || !delta.every(row => typeof row?.rowKey === 'string')) refuse('PROPOSAL_REFUSED');
+  if (typeof sourceRevision !== 'string' || sourceRevision !== newerManifest.sourceRevision) return { refusal: 'the proposal is not this release\'s' };
+  const inForce = (await io.readSettingsStatus({ label: older }))?.pointer ?? siteVersionOfKey(current.releaseKey);
+  if (version !== inForce) return { refusal: `the proposal is made from version ${version}, not from version ${inForce}, which is in force` };
+  const moved = SEAT_ROW_KEYS.filter(key => !rowKeys.includes(key) || delta.some(row => row.rowKey === key));
+  if (moved.length) return { refusal: `the plan changes which AIs can be seated: ${moved.join(', ')}` };
+  return { version };
+}
+
+/**
  * The added migrations with their n1 header lines, read from the newer release's own folder. Every step's bytes must be
  * the bytes the newer manifest names (MIGRATION_BYTES_MISMATCH otherwise); a step that cannot be read refuses
  * MIGRATION_UNREADABLE. Returns the names of the steps without both lines.
@@ -337,7 +369,7 @@ async function stepsWithoutN1(added, newerManifest, io) {
  * older step); then every check runs, each one failing on its own with a typed detail, never stopping the others.
  * DRAINED_PATH when N1_HEADERS fails, else NOT_READY when any check fails, else SIDE_BY_SIDE.
  */
-export async function releaseCheck({ label, olderManifest, newerManifest, gateRowsReviewed = null, lifecycleReviewed = false, activate = null, layout = LAYOUT, deps = {} }) {
+export async function releaseCheck({ label, olderManifest, newerManifest, gateRowsReviewed = null, lifecycleReviewed = false, activate = null, proposal = null, layout = LAYOUT, deps = {} }) {
   requireLabel(label);
   if ((gateRowsReviewed !== null && (typeof gateRowsReviewed !== 'string' || !HASH.test(gateRowsReviewed))) || typeof lifecycleReviewed !== 'boolean') refuse('ARGUMENTS_REFUSED');
   if (activate !== null && !(Number.isSafeInteger(activate) && SETTINGS_VERSION.test(String(activate)))) refuse('ARGUMENTS_REFUSED');
@@ -397,7 +429,8 @@ export async function releaseCheck({ label, olderManifest, newerManifest, gateRo
     // A server without spending gates (the public server) has none to be off, and no gate files to review.
     // A gate that is not active but may be left out (common.mjs gateSkippable: a switch of its own, its boot drop-in out)
     // is named as skipped, once the version the switch would leave in force (its --activate, else the one the switch
-    // plan keeps) is shown to seat none of its models: the live condition 6 with that gate's answer withheld.
+    // plan keeps) is shown to seat none of its models: the live condition 6 with that gate's answer withheld, or, before
+    // the new release is pinned, the version in force that its proposal keeps the seats of (plannedOn).
     GATES_ACTIVE: async () => {
       if (layout.gates.length === 0) return pass('no gates on this server');
       const states = [], skipped = [];
@@ -413,6 +446,13 @@ export async function releaseCheck({ label, olderManifest, newerManifest, gateRo
       const left = `skipped by its own switch (boot drop-in out): ${skipped.join(', ')}`;
       const { releases, current, label: older } = await currentLabel();
       const pinned = own(releases, label);
+      if (!pinned && proposal !== null) {
+        const { version, refusal } = await plannedOn(proposal, { newerManifest, older, current, io });
+        if (refusal) return miss(`${left}; ${refusal}`);
+        const needed = await io.gatesNeeded({ label: older, version, gates: names });
+        if (needed.length) return miss(`${left}; version ${version}, which the plan of ${label} keeps the seats of, needs them: ${needed.join(', ')}`);
+        return pass(`the others active; ${left}; version ${version} seats none of their AIs, and the plan of ${label} keeps its seats`);
+      }
       if (!pinned) return miss(`${left}; pin ${label} first, so the check can read whether the version in force seats their AIs`);
       const plan = await io.planSettings({ newKey: pinned.releaseKey, labels: [label, older], activate });
       // No settings pointer in these releases' code: the new release runs its own site version.
@@ -710,7 +750,13 @@ function parseArguments(argv) {
       activate = Number(rest[1]);
       rest.splice(0, 2);
     }
-    if (rest.length === 0) return { command: a, label: c, older: e, newer: g, gateRowsReviewed, lifecycleReviewed, activate };
+    let proposal = null;
+    if (rest[0] === '--proposal') {
+      if (!absolute(rest[1])) refuse('ARGUMENTS_REFUSED');
+      proposal = rest[1];
+      rest.splice(0, 2);
+    }
+    if (rest.length === 0) return { command: a, label: c, older: e, newer: g, gateRowsReviewed, lifecycleReviewed, activate, proposal };
   }
   return refuse('ARGUMENTS_REFUSED');
 }
@@ -725,7 +771,8 @@ export async function main(argv, { platform = process.platform, uid = process.ge
     if (args.command === 'check') {
       const io = withDefaults(layout, deps);
       const read = async path => { try { return await io.readManifest(path); } catch { return refuse('MANIFEST_UNREADABLE'); } };
-      const result = await releaseCheck({ label: args.label, olderManifest: await read(args.older), newerManifest: await read(args.newer),
+      const proposal = args.proposal === null ? null : await io.readProposal(args.proposal).catch(() => refuse('PROPOSAL_UNREADABLE'));
+      const result = await releaseCheck({ label: args.label, olderManifest: await read(args.older), newerManifest: await read(args.newer), proposal,
         gateRowsReviewed: args.gateRowsReviewed, lifecycleReviewed: args.lifecycleReviewed, activate: args.activate, layout, deps });
       logLine(stdout, result);
       return result.verdict === 'SIDE_BY_SIDE' ? 0 : 2;

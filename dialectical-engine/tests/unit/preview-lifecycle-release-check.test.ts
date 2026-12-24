@@ -7,11 +7,12 @@ import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PREVIEW_LINE_UP_POLICY_ROW_KEY, SETTINGS_ROW_KINDS } from '@debateai/register';
 const check = await import('../../deploy/' + 'preview-lifecycle/v1/release-check.mjs');
 const common = await import('../../deploy/' + 'preview-lifecycle/v1/common.mjs');
 const releaseSwitch = await import('../../deploy/' + 'preview-lifecycle/v1/release-switch.mjs');
 
-const { releaseCheck, releaseStatus, statusBad, writeRetirementReceipt, maintenanceAllowed, portRefuses, CHECK_NAMES, RECEIPT_SCHEMA, N1_BASELINE_PATH, main } = check;
+const { releaseCheck, releaseStatus, statusBad, writeRetirementReceipt, maintenanceAllowed, portRefuses, CHECK_NAMES, RECEIPT_SCHEMA, N1_BASELINE_PATH, SEAT_ROW_KEYS, main } = check;
 const LAYOUT = common.LAYOUT;
 const { gateFilesPathFor, GATE_FILES_SCHEMA } = releaseSwitch;
 
@@ -524,6 +525,67 @@ describe('a gate with a switch of its own whose boot drop-in is out (OpenAI befo
     expect(named(r, 'GATES_ACTIVE')).toEqual({ name: 'GATES_ACTIVE', ok: false,
       detail: `skipped by its own switch (boot drop-in out): openai: unknown; pin ${NEW} first, so the check can read whether the version in force seats their AIs` });
   });
+
+  /** The upload's register proposal (native-operator.mjs), made from version 19, which is in force. */
+  const REVISION = '1'.repeat(40);
+  const PROPOSAL = { sourceRevision: REVISION, baseRegisterVersion: 19, rowKeys: [...SEAT_ROW_KEYS, 'configuredProviderSet', 'engineContractHash'], delta: [{ rowKey: 'engineContractHash' }] };
+  /** The check before the pin, with NanoGPT switched off, asked with a proposal; `needed` answers for the version in force. */
+  const beforePin = async (proposal: unknown, needed: () => string[] = () => [], options: Options = {}, inPlace: string[] = ['openai']) => {
+    const { fake, args } = input({ proposal }, { gates: { nanogpt: 'halted' }, settingsStatus: { pointer: 19 }, ...options });
+    const asked: unknown[] = [];
+    const r = await releaseCheck({ ...args, newerManifest: { ...args.newerManifest, sourceRevision: REVISION }, deps: { ...fake.deps, bootDropInPresent: async (path: string) => inPlace.some(gate => dropIn(gate) === path),
+      checkGatesLive: async () => { throw new Error('not asked'); }, gatesNeeded: async (question: unknown) => { asked.push(question); return needed(); } } });
+    return { r, asked, line: named(r, 'GATES_ACTIVE') as { ok: boolean; detail: string } };
+  };
+  const LEFT = 'skipped by its own switch (boot drop-in out): nanogpt: halted';
+
+  it('before the pin, a proposal that keeps every seat of the version in force lets that version answer: the running release is asked', async () => {
+    const { r, asked, line } = await beforePin(PROPOSAL);
+    expect(line).toEqual({ name: 'GATES_ACTIVE', ok: true, detail: `the others active; ${LEFT}; version 19 seats none of their AIs, and the plan of ${NEW} keeps its seats` });
+    expect(asked).toEqual([{ label: OLD, version: 19, gates: ['nanogpt'] }]);
+    expect(r.verdict).toBe('SIDE_BY_SIDE');
+    // No version activated yet: the running release's own site version is the one in force.
+    const site = await beforePin(PROPOSAL, undefined, { settingsStatus: { pointer: null } });
+    expect(site.line.ok).toBe(true);
+    // A pinned release is asked as before, whatever proposal is named.
+    const pinned = await checkWith({ gates: { nanogpt: 'halted' } }, ['openai'], null, { proposal: PROPOSAL });
+    expect(pinned.asked).toEqual([{ label: NEW, version: 19, withhold: ['nanogpt'] }]);
+  });
+
+  it('before the pin, a version in force that needs the gate, or an answer that cannot be read, is a miss', async () => {
+    const needs = await beforePin(PROPOSAL, () => ['nanogpt']);
+    expect(needs.line).toEqual({ name: 'GATES_ACTIVE', ok: false, detail: `${LEFT}; version 19, which the plan of ${NEW} keeps the seats of, needs them: nanogpt` });
+    expect(needs.r.verdict).toBe('NOT_READY');
+    const unread = await beforePin(PROPOSAL, () => { throw fail('SETTINGS_GATES_NEEDED_UNREAD'); });
+    expect(unread.line).toEqual({ name: 'GATES_ACTIVE', ok: false, detail: 'SETTINGS_GATES_NEEDED_UNREAD' });
+  });
+
+  it('before the pin, a proposal of another release, from another version, or that changes or drops a seat row answers nothing', async () => {
+    const cases: [string, unknown, string][] = [
+      ['another release', { ...PROPOSAL, sourceRevision: '2'.repeat(40) }, `${LEFT}; the proposal is not this release's`],
+      ['another version', { ...PROPOSAL, baseRegisterVersion: 18 }, `${LEFT}; the proposal is made from version 18, not from version 19, which is in force`],
+      ...SEAT_ROW_KEYS.map((key: string) => [`${key} changed`, { ...PROPOSAL, delta: [...PROPOSAL.delta, { rowKey: key }] }, `${LEFT}; the plan changes which AIs can be seated: ${key}`] as [string, unknown, string]),
+      ['a row dropped', { ...PROPOSAL, rowKeys: PROPOSAL.rowKeys.filter(key => key !== 'previewLineUpPolicy') }, `${LEFT}; the plan changes which AIs can be seated: previewLineUpPolicy`],
+      ['no proposal', {}, 'PROPOSAL_REFUSED'],
+      ['no changes list', { ...PROPOSAL, delta: undefined }, 'PROPOSAL_REFUSED']
+    ];
+    for (const [name, proposal, detail] of cases) {
+      const { asked, line } = await beforePin(proposal);
+      expect([line.ok, line.detail, asked], name).toEqual([false, detail, []]);
+    }
+  });
+
+  it('before the pin, a proposal excuses no gate that is not switched off by its own switch', async () => {
+    const plain = await beforePin(PROPOSAL, undefined, { gates: { nanogpt: 'halted', anthropic: 'halted' } });
+    expect([plain.line.ok, plain.line.detail, plain.asked]).toEqual([false, 'anthropic: halted', []]);
+    const inPlace = await beforePin(PROPOSAL, undefined, {}, ['openai', 'nanogpt']);
+    expect([inPlace.line.ok, inPlace.line.detail, inPlace.asked]).toEqual([false, 'nanogpt: halted', []]);
+  });
+
+  it('the seat rows are every register row that names who sits: the line-up row and each role reference', () => {
+    const roles = Object.keys(SETTINGS_ROW_KINDS).filter(key => key.endsWith('RoleRef'));
+    expect([...SEAT_ROW_KEYS].sort()).toEqual([PREVIEW_LINE_UP_POLICY_ROW_KEY, ...roles].sort());
+  });
 });
 
 describe('status, maintenance and the retirement receipt (side-by-side spec §4)', () => {
@@ -717,10 +779,10 @@ describe('status, maintenance and the retirement receipt (side-by-side spec §4)
 describe('the command line', () => {
   const lines = () => { const text: string[] = []; return { text, stream: { write: (chunk: string) => { text.push(chunk); return true; } } }; };
   const manifests: Record<string, object> = { '/opt/debateai-v3-preview/artifacts/old/api-source.json': OLDER, '/opt/debateai-v3-preview/artifacts/new/api-source.json': NEWER };
-  const cli = async (argv: string[], options: Options = {}, env: { platform?: string; uid?: number } = {}) => {
+  const cli = async (argv: string[], options: Options = {}, env: { platform?: string; uid?: number } = {}, more: Record<string, unknown> = {}) => {
     const { deps } = host(options);
     const out = lines(), err = lines();
-    const code = await main(argv, { platform: env.platform ?? 'linux', uid: env.uid ?? 0, layout: LAYOUT, deps: { ...deps, readManifest: async (path: string) => manifests[path] ?? Promise.reject(fail('MANIFEST_UNREADABLE')) }, stdout: out.stream, stderr: err.stream });
+    const code = await main(argv, { platform: env.platform ?? 'linux', uid: env.uid ?? 0, layout: LAYOUT, deps: { ...deps, readManifest: async (path: string) => manifests[path] ?? Promise.reject(fail('MANIFEST_UNREADABLE')), ...more }, stdout: out.stream, stderr: err.stream });
     return { code, out: out.text.map(line => JSON.parse(line)), err: err.text.map(line => JSON.parse(line)) };
   };
   const CHECK = ['check', '--label', NEW, '--older-manifest', '/opt/debateai-v3-preview/artifacts/old/api-source.json', '--newer-manifest', '/opt/debateai-v3-preview/artifacts/new/api-source.json'];
@@ -737,6 +799,16 @@ describe('the command line', () => {
   it('takes --activate <v> for the settings line (S15), after the other options', async () => {
     expect((await cli([...CHECK, '--lifecycle-reviewed', '--activate', '21'])).code).toBe(0);
     for (const argv of [[...CHECK, '--activate'], [...CHECK, '--activate', '021'], [...CHECK, '--activate', '21', '--lifecycle-reviewed']]) {
+      expect((await cli(argv)).err[0].reason, argv.join(' ')).toBe('ARGUMENTS_REFUSED');
+    }
+  });
+
+  it('takes --proposal <file> last, and refuses one it cannot read', async () => {
+    const PLAN = '/opt/debateai-v3-preview/artifacts/new/register-proposal.json';
+    expect((await cli([...CHECK, '--activate', '21', '--proposal', PLAN], {}, {}, { readProposal: async () => ({}) })).code).toBe(0);
+    const unread = await cli([...CHECK, '--proposal', PLAN], {}, {}, { readProposal: async () => { throw fail('ENOENT'); } });
+    expect([unread.code, unread.err[0].reason]).toEqual([1, 'PROPOSAL_UNREADABLE']);
+    for (const argv of [[...CHECK, '--proposal'], [...CHECK, '--proposal', 'relative.json'], [...CHECK, '--proposal', PLAN, '--activate', '21']]) {
       expect((await cli(argv)).err[0].reason, argv.join(' ')).toBe('ARGUMENTS_REFUSED');
     }
   });

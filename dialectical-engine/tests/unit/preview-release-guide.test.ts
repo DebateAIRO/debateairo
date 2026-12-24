@@ -3633,12 +3633,12 @@ describe('the drained path: PRECHECK before the yes, a repair block for each sto
   it('SB4 names every other BAD check on both paths, so its one expected stop of the day is read right, and a restart still owed is the owner\'s choice', () => {
     const sb4 = scriptOf('SB4').lines;
     // From the line that reads NO_MAINTENANCE's detail, which the stops below use, to the end of the verdict.
-    const from = sb4.findIndex(line => line.startsWith('NM=')), to = sb4.indexOf('esac', from);
+    const from = sb4.findIndex(line => line.startsWith('NM=')), to = sb4.indexOf('esac', sb4.findIndex(line => line.startsWith('case "$(jq -r .verdict')));
     expect(from).toBeGreaterThan(sb4.findIndex(line => line.startsWith('jq -r \'.checks[] | select(.name == "LIFECYCLE_FILES")')));
     expect(sb4[to + 1]).toBe('echo SB4_DONE');
     // The owner's choice on a restart still owed is a setting at the top, beside the two reviews.
     expect(sb4.filter(line => /^(GRR|LIFE|REBOOT)=''/.test(line)).map(line => line.split('=')[0])).toEqual(['GRR', 'LIFE', 'REBOOT']);
-    const verdict = (checks: Array<[string, boolean, string?]>, name = 'DRAINED_PATH', reboot = '') => bash(['set -euo pipefail', `REBOOT='${reboot}'`,
+    const verdict = (checks: Array<[string, boolean, string?]>, name = 'DRAINED_PATH', reboot = '') => bash(['set -euo pipefail', `REBOOT='${reboot}'; LABEL=rX`,
       `OUT='${JSON.stringify({ event: 'PREVIEW_RELEASE_CHECK', verdict: name, checks: checks.map(([check, ok, detail]) => ({ name: check, ok, detail: detail ?? '' })) })}'`, ...sb4.slice(from, to + 1), 'echo SB4_DONE_REACHED']);
     const waits = 'on the first run GATE_ROWS_N1 and LIFECYCLE_FILES wait for GRR and LIFE (above); anything else: stop and ask';
     const drained = 'SB4_NOT_DONE: DRAINED_PATH (expected on a drained upload): no other check is BAD: use "Drained upload on the template layout"';
@@ -3659,7 +3659,7 @@ describe('the drained path: PRECHECK before the yes, a repair block for each sto
     expect(verdict([['N1_HEADERS', true], ['NO_MAINTENANCE', false, 'reboot required']], 'NOT_READY')).toBe(`SB4_NOT_DONE: NOT_READY, BAD: NO_MAINTENANCE: ${restart}`);
     expect(verdict([['N1_HEADERS', true], ['GATE_ROWS_N1', false], ['NO_MAINTENANCE', false, 'reboot required']], 'NOT_READY')).not.toContain('stop and ask');
     // The block's own comment says which verdicts go on, REBOOT='later' included.
-    expect(sb4[2]).toBe("# SB4: the release check. SIDE_BY_SIDE goes on, and so does NOT_READY whose only BAD check is the restart flag, with REBOOT='later'; DRAINED_PATH and every other NOT_READY stop here.");
+    expect(sb4[2]).toBe("# SB4: the release check. SIDE_BY_SIDE goes on, and so does NOT_READY whose only BAD checks are the restart flag, with REBOOT='later', and a switched-off gate this upload does without; DRAINED_PATH and every other NOT_READY stop here.");
     // Beside a real stop (DISK, MEMORY) there is no such sentence: that stop is read as a stop.
     expect(verdict([['N1_HEADERS', true], ['DISK', false], ['NO_MAINTENANCE', false, 'reboot required']], 'NOT_READY')).toBe(`SB4_NOT_DONE: NOT_READY, BAD: DISK NO_MAINTENANCE: ${waits}`);
     expect(verdict([['N1_HEADERS', false], ['MEMORY', false], ['NO_MAINTENANCE', false, 'reboot required']])).toBe(`SB4_NOT_DONE: DRAINED_PATH, and BAD too: MEMORY NO_MAINTENANCE: ${waits}`);
@@ -3693,6 +3693,45 @@ describe('the drained path: PRECHECK before the yes, a repair block for each sto
     // The flag is read by the release check alone: the switch reads only MT1's flag.
     expect(read('deploy/preview-lifecycle/v1/release-switch.mjs')).not.toContain('reboot-required');
     expect(read('deploy/preview-lifecycle/v1/release-check.mjs')).toContain("export const REBOOT_REQUIRED_PATH = '/run/reboot-required';");
+  });
+
+  it('SB4, while a gate is switched off: the new release\'s own check is asked once more with the upload\'s proposal, and only its good answer lets SB4 go on', () => {
+    const sb4 = scriptOf('SB4').lines;
+    const from = sb4.findIndex(line => line.startsWith('NM=')), to = sb4.indexOf('esac', sb4.findIndex(line => line.startsWith('case "$(jq -r .verdict')));
+    const first = (state = 'nanogpt: halted') => `skipped by its own switch (boot drop-in out): ${state}; pin rX first, so the check can read whether the version in force seats their AIs`;
+    const good = 'the others active; skipped by its own switch (boot drop-in out): nanogpt: halted; version 50 seats none of their AIs, and the plan of rX keeps its seats';
+    const quoted = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
+    const answer = (gates: { ok: boolean; detail: string }) => JSON.stringify({ event: 'PREVIEW_RELEASE_CHECK', verdict: 'NOT_READY', checks: [{ name: 'GATES_ACTIVE', ...gates }] });
+    /** SB4 from its reading of the check on: `detail` is the running release's GATES_ACTIVE line, `second` what the new release's copy prints. */
+    const sb4After = (path: string, detail: string | null, second: string, others: Array<[string, boolean]> = [], code = 0) => bash(['set -euo pipefail',
+      "REBOOT=''; LABEL=rX; CAPI=/capi; ART=/art; OART=/oart; L=/installed",
+'ASKED=$(mktemp)', `lc() { echo "asked $L/$1 \${*:2}" > "$ASKED"; printf '%s\\n' ${quoted(second)}; return ${code}; }`,
+      `OUT=${quoted(JSON.stringify({ event: 'PREVIEW_RELEASE_CHECK', verdict: path, checks: [{ name: 'N1_HEADERS', ok: path !== 'DRAINED_PATH', detail: '' }, { name: 'GATES_ACTIVE', ok: detail === null, detail: detail ?? 'both active' }, ...others.map(([name, ok]) => ({ name, ok, detail: '' }))] }))}`,
+      ...sb4.slice(from, to + 1), 'echo SB4_DONE_REACHED', 'echo "$(cat "$ASKED") from $L"']).split('\n');
+    const waits = 'on the first run GATE_ROWS_N1 and LIFECYCLE_FILES wait for GRR and LIFE (above); anything else: stop and ask';
+    // Side by side: SB4_DONE. It asked the new release's folder with SB3's proposal, and the installed folder is lc's again after it.
+    expect(sb4After('NOT_READY', first(), answer({ ok: true, detail: good }), [], 2)).toEqual([`OK  GATES_ACTIVE, asked with the plan of this upload: ${good}`, 'SB4_DONE_REACHED',
+      'asked /capi/dialectical-engine/deploy/preview-lifecycle/v1/release-check.mjs check --label rX --older-manifest /oart/candidate-api-source.json --newer-manifest /art/candidate-api-source.json --proposal /art/register-proposal.json from /installed']);
+    // Drained: the one expected stop of the day, and only when nothing else is BAD.
+    expect(sb4After('DRAINED_PATH', first(), answer({ ok: true, detail: good })).at(-1)).toBe('SB4_NOT_DONE: DRAINED_PATH (expected on a drained upload): no other check is BAD: use "Drained upload on the template layout"');
+    expect(sb4After('DRAINED_PATH', first(), answer({ ok: true, detail: good }), [['DISK', false]]).at(-1)).toBe(`SB4_NOT_DONE: DRAINED_PATH, and BAD too: DISK: ${waits}`);
+    // The new release's check says no, refuses, prints no JSON, or answers for another release or another question: SB4 stops on GATES_ACTIVE.
+    for (const second of [answer({ ok: false, detail: 'the plan changes which AIs can be seated: previewLineUpPolicy' }), JSON.stringify({ event: 'PREVIEW_RELEASE_CHECK_REFUSED', reason: 'PROPOSAL_UNREADABLE' }),
+      'node: not found', '', answer({ ok: true, detail: good.replace('rX', 'rY') }), answer({ ok: true, detail: 'both active' })]) {
+      const out = sb4After('NOT_READY', first(), second, [], 1);
+      expect(out.at(-1), second).toBe(`SB4_NOT_DONE: NOT_READY, BAD: GATES_ACTIVE: ${waits}`);
+    }
+    // Any other line of the running release's check is no such case: nothing is asked, and SB4 stops as before.
+    for (const detail of ['deepinfra: halted', 'nanogpt: halted', first().replace('rX', 'rY'), 'skipped by its own switch (boot drop-in out): nanogpt: halted; version 50 needs them: SETTINGS_GATE_UNANSWERED:nanogpt']) {
+      expect(sb4After('NOT_READY', detail, answer({ ok: true, detail: good })), detail).toEqual([`SB4_NOT_DONE: NOT_READY, BAD: GATES_ACTIVE: ${waits}`]);
+    }
+    expect(sb4After('SIDE_BY_SIDE', null, answer({ ok: true, detail: good })).slice(0, 1)).toEqual(['SB4_DONE_REACHED']);
+    // The words the script waits for are the check's own (release-check.mjs), and the owner's runbook names both lines.
+    const tool = read('deploy/preview-lifecycle/v1/release-check.mjs');
+    expect(tool).toContain('seats none of their AIs, and the plan of ${label} keeps its seats`');
+    expect(tool).toContain('const left = `skipped by its own switch (boot drop-in out): ${skipped.join(\', \')}`;');
+    expect(tool).toContain('; pin ${label} first, so the check can read');
+    expect(read('deploy/preview-auth-dev/v1/MAIN-SITE.md').replace(/\s+/g, ' ')).toContain('the second must be `OK GATES_ACTIVE, asked with the plan of this upload: …`');
   });
 
   it('DR5 says what SB4 run again does after RELEASE_LOCK_INVALID: with the lock full it changes nothing; past the room check it is a stop', () => {
