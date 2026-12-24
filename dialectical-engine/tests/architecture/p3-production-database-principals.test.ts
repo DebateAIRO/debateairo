@@ -2596,10 +2596,33 @@ describe("P3-01 production database-principal manifest", () => {
   "source": "migrations/0281_public_debate_result.sql",
   "grants": ["EXECUTE ON FUNCTION identity.record_public_debate_result_update(uuid,uuid,jsonb)", "EXECUTE ON FUNCTION identity.purge_public_debate_results(integer)"]
 },
-// 0284: the team's alarms about work that waits too long, on the cross-account marker (the API's system login); the two tables are no login's.
+// 0282: the counts of each minute behind the team's "right now" page. The writer's functions and the alarm emails' read on the
+// cross-account marker (the API's system login), the read's body to the staff owner its door runs as, the door to the API's billing
+// role; the five tables are no login's.
 {
   "roleName": "debateai_rls_all_accounts",
-  "source": "migrations/0284_waiting_alarms.sql",
+  "source": "migrations/0282_right_now_counts.sql",
+  "grants": ["EXECUTE ON FUNCTION core.right_now_measure(timestamptz,jsonb,text,timestamptz,integer)",
+    "EXECUTE ON FUNCTION core.right_now_usual(timestamptz,jsonb,integer)",
+    "EXECUTE ON FUNCTION core.right_now_record(timestamptz,jsonb)",
+    "EXECUTE ON FUNCTION core.right_now_mail_step(text,text,text,date,timestamptz)",
+    "EXECUTE ON FUNCTION core.right_now_retire(timestamptz)",
+    "EXECUTE ON FUNCTION core.right_now_read_internal(timestamptz,timestamptz)"]
+},
+{
+  "roleName": "debateai_staff_security_owner",
+  "source": "migrations/0282_right_now_counts.sql",
+  "grants": ["EXECUTE ON FUNCTION core.right_now_read_internal(timestamptz,timestamptz)"]
+},
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0282_right_now_counts.sql",
+  "grants": ["EXECUTE ON FUNCTION staff.read_right_now(jsonb,text,timestamptz)"]
+},
+// 0295: the team's alarms about work that waits too long, on the cross-account marker (the API's system login); the two tables are no login's.
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0295_waiting_alarms.sql",
   "grants": ["EXECUTE ON FUNCTION core.work_alarm_look(text,timestamptz,integer,timestamptz,uuid,interval,interval,interval,interval)",
     "EXECUTE ON FUNCTION core.claim_work_alarm_notice(text,timestamptz)",
     "EXECUTE ON FUNCTION core.settle_work_alarm_notice(uuid,timestamptz,boolean)",
@@ -4592,8 +4615,27 @@ it("discloses exactly 0281's grants and takes none back: the public page's resul
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
-it("discloses exactly 0284's grants and takes none back: the alarms' four functions to the cross-account marker alone, no table to any login", async () => {
-  const SOURCE = "migrations/0284_waiting_alarms.sql";
+it("discloses exactly 0282's grants and takes none back: the counts' writer to the cross-account marker, the read's body to the staff owner, the door to the billing role, no table to any login", async () => {
+  const SOURCE = "migrations/0282_right_now_counts.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  // Seven functions, the read's body to two; every grant is one line and none is on a table.
+  expect(actual).toHaveLength(8);
+  expect([...sql.matchAll(/^\s*GRANT\b/gmu)]).toHaveLength(8);
+  expect(actual.every((statement) => statement.startsWith("GRANT EXECUTE ON FUNCTION "))).toBe(true);
+  // What it closes is its own new objects, never a grant an earlier step made.
+  for (const [, objects] of sql.matchAll(/^REVOKE ALL ON (?:FUNCTION )?([\s\S]*?)\n {2}FROM /gmu)) {
+    expect([...objects!.matchAll(/\b(?:core|staff|ledger|identity|billing)\.(\w+)/gu)].filter(([, name]) => !name!.includes("right_now"))).toEqual([]);
+  }
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0295's grants and takes none back: the alarms' four functions to the cross-account marker alone, no table to any login", async () => {
+  const SOURCE = "migrations/0295_waiting_alarms.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
   const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();

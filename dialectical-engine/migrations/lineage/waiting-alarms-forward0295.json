@@ -1,14 +1,14 @@
 {
-  "version": "waiting-alarms-forward0284-v1",
+  "version": "waiting-alarms-forward0295-v1",
   "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
   "previous": {
-    "name": "0281_public_debate_result.sql",
-    "manifestSha256": "9f62989ca2420fd2270a954f181e5dd0b3373717329ac14f9deb38564e917d7b",
+    "name": "0282_right_now_counts.sql",
+    "manifestSha256": "a285383a75ff8e0ea3337cace1c0fc3e662829fc7580b0e71e5dfca4a7403ac4",
     "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
   },
   "migration": {
-    "name": "0284_waiting_alarms.sql",
-    "sha256": "eeed3c207e344a467b373144641f5fbf6d0a123b31fb07807a955b48fb61e7d7"
+    "name": "0295_waiting_alarms.sql",
+    "sha256": "2fa072a5cfc961d7f11db92752b034d84a1575e28c44c0b93bbb3d0853091e34"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

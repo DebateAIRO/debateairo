@@ -37,7 +37,7 @@ const server = vi.hoisted(() => ({
   fits: [] as FitCall[],
   createDebate: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ id: "run-1" }))
 }));
-/** What happened, in order: the saves and the page reloads (the banner's Reload must send the latest change first). */
+/** The saves, in order. */
 const order = vi.hoisted(() => [] as string[]);
 const net = vi.hoisted(() => {
   const json = (status: number, body: unknown): Response =>
@@ -72,10 +72,6 @@ const abortable = (signal: AbortSignal | undefined, reject: (error: unknown) => 
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("@/components/v4/V4AskGate", () => ({ V4AskGate: ({ children }: { children: (session: "IN") => ReactNode }) => children("IN") }));
 vi.mock("@/components/v4/V4Header", () => ({ V4Header: () => null }));
-vi.mock("@/lib/v4/siteVersion", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../apps/ui/lib/v4/siteVersion.js")>()),
-  reloadPage: () => { order.push("RELOAD"); }
-}));
 vi.mock("@/lib/v4/startUndo", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../apps/ui/lib/v4/startUndo.js")>()), START_UNDO_MS: 0
 }));
@@ -157,7 +153,7 @@ const AI = { source: "AI", questions: [{ text: "Until when?", answers: ["Up to 2
 // Intent first (Task 7): the line "Your paths are kept. Press Next to see them." is retired (a kept list shows no such line).
 const READ_AGAIN = "We need to read your question again. Press Back, then Next.";
 const LEFT_EARLY = "The AIs had not finished when you left. Start still works: the debate will choose its own paths.";
-const NARROWED_5 = "We've updated the site: it now looks into up to 5 paths. Combine or remove paths down to 5 to start.";
+const NARROWED_5 = "We've updated the site: it now looks into up to 5 paths. Untick paths or link some together until 5 are left.";
 const RELOAD_LINE = "Reloading this page reads your question again.";
 const CRISIS = "I want to kill myself tonight.";
 
@@ -311,7 +307,7 @@ const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonEleme
 const stepOneBox = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskQuestion textarea")!;
 const box = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!;
 const onStepTwo = (): boolean => host!.querySelector(".a4AskReadTitle") !== null;
-const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".a4StartList .a4StartRow")];
+const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>("[data-pick-row]")];
 const textCount = (text: string): number => (host!.textContent ?? "").split(text).length - 1;
 const lane = (call = -1): Record<string, unknown> | undefined => server.createDebate.mock.calls.at(call)![8] as Record<string, unknown> | undefined;
 const accountCalls = (): NetCall[] => net.calls.filter((call) => call.path.startsWith(SAVED));
@@ -324,12 +320,6 @@ function noAiCall(): void {
   expect(server.merges).toEqual([]);
   expect(server.combines).toEqual([]);
   expect(server.fits).toEqual([]);
-}
-
-async function removePath(n: number): Promise<void> {
-  await click(rows()[n - 1]!.querySelector(".a4StartRowMore")!);
-  const remove = [...host!.querySelectorAll('[role="menuitem"]')].find((one) => one.textContent?.trim() === "Remove");
-  await click(remove!);
 }
 
 /** The page opened, then Pick up pressed on the one saved question. */

@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ContractHttpError, type AskClarifyEarlier, type AskClarifyResponse } from "@debateai/contract";
 import { contractClient } from "@/lib/contractClient";
 import { crisisCheckNow } from "@/lib/crisisCheck";
+import { throughSignIn } from "@/lib/signInAgain";
+import { signInHasEnded } from "@/lib/signInEnded";
 import { ASK_CLARIFY_PAGE_WAIT_MS } from "@/lib/v4/clarifyWait";
 
 /**
@@ -45,7 +47,9 @@ type ClarifyCall = Readonly<{
  * Asks once for `question`. The whole wait is bounded: whatever the network does, the page carries on. Intent first (plan 2026-12-21,
  * Task 4): the page shows the outcome question, so every call asks for it (`with_outcome`). Final review A2: an API from before the
  * outcome question refuses that member (its strict request schema answers 400), so a 400 is asked once more without it, within the
- * same wait, and that API's questions show as before; a second 400, or any other failure, is no questions.
+ * same wait, and that API's questions show as before; a second 400, or any other failure, is no questions. A call of a press whose
+ * sign-in has ended asks for it over the page and goes once more after it, the wait standing still meanwhile; one that only listens
+ * never asks.
  */
 function clarifyCall(question: string, earlier: AskClarifyEarlier | null, joinOnly: boolean, startedAt: number,
   settled: (call: ClarifyCall, answer: AskClarifyResponse) => void): ClarifyCall {
@@ -53,18 +57,25 @@ function clarifyCall(question: string, earlier: AskClarifyEarlier | null, joinOn
   let giveUp: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
   const asked = new Promise<AskClarifyResponse>((resolve) => {
-    giveUp = setTimeout(() => {
-      resolve(NONE);
-      controller.abort();
-    }, ASK_CLARIFY_PAGE_WAIT_MS);
-    const body = { question_line: question, ...(earlier === null ? {} : { earlier }), ...(joinOnly ? { join_only: true as const } : {}) };
-    contractClient.clarifyAsk({ ...body, with_outcome: true }, controller.signal).then(resolve, (error: unknown) => {
-      if (!(error instanceof ContractHttpError) || error.status !== 400 || controller.signal.aborted) {
+    const arm = (): void => {
+      clearTimeout(giveUp);
+      giveUp = setTimeout(() => {
         resolve(NONE);
-        return;
+        controller.abort();
+      }, ASK_CLARIFY_PAGE_WAIT_MS);
+    };
+    const body = { question_line: question, ...(earlier === null ? {} : { earlier }), ...(joinOnly ? { join_only: true as const } : {}) };
+    const send = async (): Promise<AskClarifyResponse> => {
+      arm();
+      try {
+        return await contractClient.clarifyAsk({ ...body, with_outcome: true }, controller.signal);
+      } catch (error) {
+        if (signInHasEnded(error)) clearTimeout(giveUp);
+        if (!(error instanceof ContractHttpError) || error.status !== 400 || controller.signal.aborted) throw error;
+        return await contractClient.clarifyAsk(body, controller.signal);
       }
-      contractClient.clarifyAsk(body, controller.signal).then(resolve, () => resolve(NONE));
-    });
+    };
+    (joinOnly ? send() : throughSignIn(send)).then(resolve, () => resolve(NONE));
   });
   const call: ClarifyCall = {
     question,

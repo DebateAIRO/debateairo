@@ -25,6 +25,7 @@ apps/api/src/ask-billing.ts
 apps/api/src/ask-clarify.ts
 apps/api/src/ask-model-picker.ts
 apps/api/src/ask-room.ts
+apps/api/src/authority-fault.ts
 apps/api/src/billing/account-country.ts
 apps/api/src/billing/account-email.ts
 apps/api/src/billing/audit.ts
@@ -162,6 +163,7 @@ apps/api/src/moderation-statements.ts
 apps/api/src/month-pause.ts
 apps/api/src/onboarding-evidence.ts
 apps/api/src/one-company-tree.ts
+apps/api/src/open-question-picks.ts
 apps/api/src/outbound-mail-gate.ts
 apps/api/src/owner-read.ts
 apps/api/src/password-reset-mail.ts
@@ -231,6 +233,9 @@ apps/api/src/report-mail.ts
 apps/api/src/report-pdf.ts
 apps/api/src/restore-fence.ts
 apps/api/src/retention-purge.ts
+apps/api/src/right-now-mail.ts
+apps/api/src/right-now-writer.ts
+apps/api/src/right-now.ts
 apps/api/src/risk-signal-identity.ts
 apps/api/src/run-continue.ts
 apps/api/src/run-event-streams.ts
@@ -265,6 +270,7 @@ apps/api/src/staff/public-review.ts
 apps/api/src/staff/recovery-permits.ts
 apps/api/src/staff/ai-work-read.ts
 apps/api/src/staff/help-chat-read.ts
+apps/api/src/staff/right-now.ts
 apps/api/src/staff/routes.ts
 apps/api/src/staff/runtime.ts
 apps/api/src/staff/team-alarms.ts
@@ -279,6 +285,8 @@ apps/api/src/start-paths-at-ask.ts
 apps/api/src/start-step/charge.ts
 apps/api/src/start-step/gates.ts
 apps/api/src/start-step/keeping.ts
+apps/api/src/start-step/person-gates.ts
+apps/api/src/start-step/gate-count-log.ts
 apps/api/src/start-step/resume.ts
 apps/api/src/start-step/seats.ts
 apps/api/src/start-step/signing.ts
@@ -635,6 +643,7 @@ apps/ui/app/privacy/versions/[sha256]/page.tsx
 apps/ui/app/privacy/versions/page.tsx
 apps/ui/app/providers/page.tsx
 apps/ui/app/public/debate/[id]/CouldNotLoad.tsx
+apps/ui/app/public/debate/[id]/MadeByNewerLook.tsx
 apps/ui/app/public/debate/[id]/MadeByNewerRelease.tsx
 apps/ui/app/public/debate/[id]/PublicDebatePageClient.tsx
 apps/ui/app/public/debate/[id]/PublicPageNote.tsx
@@ -736,11 +745,15 @@ apps/ui/components/SecuritySettings.tsx
 apps/ui/components/SensitiveDataConsent.tsx
 apps/ui/components/SessionControls.tsx
 apps/ui/components/SettingsPageClient.tsx
+apps/ui/components/SignInAgainDialog.tsx
+apps/ui/components/SignInAgainHost.tsx
+apps/ui/components/SignInAgainWays.tsx
 apps/ui/components/SignUpFlow.tsx
 apps/ui/components/SiteFooter.tsx
 apps/ui/components/SkipLink.tsx
 apps/ui/components/StaffAccessPanel.tsx
 apps/ui/components/StaffInvitationPanel.tsx
+apps/ui/components/StaySignedIn.tsx
 apps/ui/components/StoryPanel.tsx
 apps/ui/components/SynthesisHoldRefresher.tsx
 apps/ui/components/SynthesisPanel.tsx
@@ -753,6 +766,7 @@ apps/ui/components/accountNavigation.source-test.mjs
 apps/ui/components/auth/AgeConfirmBox.tsx
 apps/ui/components/auth/AuthParts.tsx
 apps/ui/components/auth/BotCheck.tsx
+apps/ui/components/auth/CodesCardLater.tsx
 apps/ui/components/auth/EmailCodeForm.tsx
 apps/ui/components/auth/EmailPendingScreen.tsx
 apps/ui/components/auth/EphemeralCodes.tsx
@@ -763,15 +777,20 @@ apps/ui/components/auth/OnboardingEvidence.tsx
 apps/ui/components/auth/PasskeyFirstSignIn.tsx
 apps/ui/components/auth/PasskeyHereOffer.tsx
 apps/ui/components/auth/PhoneField.tsx
+apps/ui/components/auth/RecoveryCodesCard.tsx
 apps/ui/components/auth/RecoveryFlow.tsx
 apps/ui/components/auth/RecoveryHelpFlow.tsx
 apps/ui/components/auth/SecurityActionResume.tsx
 apps/ui/components/auth/SecurityConfirmation.tsx
 apps/ui/components/auth/SecurityEnrollment.tsx
+apps/ui/components/auth/SignedInSecurityConfirmation.tsx
+apps/ui/components/auth/SignInEnds.tsx
 apps/ui/components/auth/SignInStepParts.tsx
+apps/ui/components/auth/SignInToSend.tsx
 apps/ui/components/auth/SocialCompleteFlow.tsx
 apps/ui/components/auth/SocialProviderButtons.tsx
 apps/ui/components/auth/TurnstileChallenge.tsx
+apps/ui/components/auth/useHoldCodesCard.ts
 apps/ui/components/auth/VerificationResend.tsx
 apps/ui/components/auth/continueFeedback.ts
 apps/ui/components/auth/signInSteps.ts
@@ -861,6 +880,8 @@ apps/ui/components/staff/HelpChatReadersPanel.tsx
 apps/ui/components/staff/HelpChatsPanel.tsx
 apps/ui/components/staff/LateWorkPanel.tsx
 apps/ui/components/staff/ReadReplyPanel.tsx
+apps/ui/components/staff/RightNowCharts.tsx
+apps/ui/components/staff/RightNowPanel.tsx
 apps/ui/components/staff/StaffParts.tsx
 apps/ui/components/staff/StepName.tsx
 apps/ui/components/staff/TeamAlarmsPanel.tsx
@@ -870,6 +891,7 @@ apps/ui/components/staff/aiCostWords.ts
 apps/ui/components/staff/aiProblemsWords.ts
 apps/ui/components/staff/failedStepWords.ts
 apps/ui/components/staff/gateWords.ts
+apps/ui/components/staff/rightNowWords.ts
 apps/ui/components/staff/staffWords.ts
 apps/ui/components/support/Assistant.tsx
 apps/ui/components/support/HelpSupport.tsx
@@ -988,6 +1010,7 @@ apps/ui/components/v4/V4StartRow.tsx
 apps/ui/components/v4/V4StartSuggest.tsx
 apps/ui/components/v4/V4StartWays.tsx
 apps/ui/components/v4/V4Steps.tsx
+apps/ui/components/v4/V4TickedPaths.tsx
 apps/ui/components/v4/V4TitleFade.tsx
 apps/ui/components/v4/V4Totals.tsx
 apps/ui/components/v4/V4TourBar.tsx
@@ -1005,6 +1028,7 @@ apps/ui/components/v4/useV4Ready.tsx
 apps/ui/content-security-policy.d.mts
 apps/ui/content-security-policy.mjs
 apps/ui/edge-upgrade.mjs
+apps/ui/instrumentation-client.ts
 apps/ui/lib/about/people.ts
 apps/ui/lib/afterPageLoad.ts
 apps/ui/lib/ageConfirmation.ts
@@ -1031,6 +1055,7 @@ apps/ui/lib/billing/room.ts
 apps/ui/lib/billing/roomCatalog.ts
 apps/ui/lib/billing/serverBilling.ts
 apps/ui/lib/billing/usage.ts
+apps/ui/lib/codesCardLater.ts
 apps/ui/lib/consent.ts
 apps/ui/lib/consumerWebAuthn.ts
 apps/ui/lib/contractClient.ts
@@ -1085,6 +1110,7 @@ apps/ui/lib/i18n/settings.test.mjs
 apps/ui/lib/i18n/support.test.mjs
 apps/ui/lib/i18n/translate.test.mjs
 apps/ui/lib/i18n/translate.ts
+apps/ui/lib/lateSignIn.ts
 apps/ui/lib/legal/ar/privacyPolicy.ts
 apps/ui/lib/legal/ar/termsOfService.ts
 apps/ui/lib/legal/archive.ts
@@ -1161,9 +1187,11 @@ apps/ui/lib/legal/vi/privacyPolicy.ts
 apps/ui/lib/legal/vi/termsOfService.ts
 apps/ui/lib/legal/zh/privacyPolicy.ts
 apps/ui/lib/legal/zh/termsOfService.ts
+apps/ui/lib/keepSignedIn.ts
 apps/ui/lib/lateWorkApi.ts
 apps/ui/lib/legalDocument.ts
 apps/ui/lib/lensBranchRendering.test.mjs
+apps/ui/lib/loadPageAnew.ts
 apps/ui/lib/lockoutRisk.ts
 apps/ui/lib/makerIdentity.ts
 apps/ui/lib/mfaEnrollment.ts
@@ -1173,8 +1201,13 @@ apps/ui/lib/modelStrength.ts
 apps/ui/lib/models.ts
 apps/ui/lib/navigationPending.ts
 apps/ui/lib/observability/suspiciousScoring.ts
+apps/ui/lib/onScreenRefresh.ts
+apps/ui/lib/otherAccountSign.ts
+apps/ui/lib/pageAccount.ts
+apps/ui/lib/pageOffDocument.ts
 apps/ui/lib/passkeyFirstSignIn.ts
 apps/ui/lib/passkeyNames.ts
+apps/ui/lib/passkeySignIn.ts
 apps/ui/lib/phoneCompletionDraft.ts
 apps/ui/lib/phoneCompletionDraftClear.ts
 apps/ui/lib/previewAskProxyCeiling.ts
@@ -1218,6 +1251,8 @@ apps/ui/lib/report/reportRenderWorker.ts
 apps/ui/lib/report/reportRoute.ts
 apps/ui/lib/report/reportTables.ts
 apps/ui/lib/returnPath.ts
+apps/ui/lib/rightNow.ts
+apps/ui/lib/rightNowApi.ts
 apps/ui/lib/scoring/scoringResponseSpecification.ts
 apps/ui/lib/scoring/scoringResponseSpecification.test.mjs
 apps/ui/lib/scoringFormat.ts
@@ -1228,8 +1263,13 @@ apps/ui/lib/scrutiny.ts
 apps/ui/lib/securityConfirmation.ts
 apps/ui/lib/serverApi.test.mjs
 apps/ui/lib/serverApi.ts
+apps/ui/lib/sessionForgotten.ts
 apps/ui/lib/sessionProxy.test.mjs
 apps/ui/lib/settingsNav.ts
+apps/ui/lib/signInAgain.ts
+apps/ui/lib/signInEnd.ts
+apps/ui/lib/signInEnded.ts
+apps/ui/lib/signInMoment.ts
 apps/ui/lib/signInWayBack.ts
 apps/ui/lib/sixDigitCode.ts
 apps/ui/lib/socialStepUpHandoff.ts
@@ -1253,6 +1293,7 @@ apps/ui/lib/v3/floorAnswer.ts
 apps/ui/lib/v3/labels.ts
 apps/ui/lib/v3/liveEvents.ts
 apps/ui/lib/v3/mapView.ts
+apps/ui/lib/v3/newVersionLoad.ts
 apps/ui/lib/v3/releaseWatch.ts
 apps/ui/lib/v3/requestFailure.ts
 apps/ui/lib/v3/runFailure.test.mjs
@@ -1264,6 +1305,7 @@ apps/ui/lib/v3/storyTablesSample.ts
 apps/ui/lib/v3/storyView.ts
 apps/ui/lib/v3/storyWords.ts
 apps/ui/lib/v3/tokenUnlock.ts
+apps/ui/lib/v3/underWay.ts
 apps/ui/lib/v3/useAnswerStory.ts
 apps/ui/lib/v3/useStoryLocaleReady.ts
 apps/ui/lib/v4/accountMemory.ts
@@ -1498,6 +1540,7 @@ packages/contract/src/disclosure.ts
 packages/contract/src/end-game.ts
 packages/contract/src/failed-task-door.ts
 packages/contract/src/failed-tasks.ts
+packages/contract/src/gate-names.ts
 packages/contract/src/generate.ts
 packages/contract/src/harm-helpline.ts
 packages/contract/src/http-error.ts
@@ -1509,6 +1552,7 @@ packages/contract/src/locale.ts
 packages/contract/src/map-view.ts
 packages/contract/src/mfa-recovery.ts
 packages/contract/src/notebook.ts
+packages/contract/src/open-question-pick.ts
 packages/contract/src/password-reset.ts
 packages/contract/src/path-outcome.ts
 packages/contract/src/plan-tiers.ts
@@ -1519,6 +1563,7 @@ packages/contract/src/publication-review.ts
 packages/contract/src/question-check.ts
 packages/contract/src/question-language.ts
 packages/contract/src/refusal-reason.ts
+packages/contract/src/right-now.ts
 packages/contract/src/romania-address.ts
 packages/contract/src/run-calls.ts
 packages/contract/src/run-paths.ts
@@ -1727,7 +1772,8 @@ packages/db/src/migration-forward0278.ts
 packages/db/src/migration-forward0279.ts
 packages/db/src/migration-forward0280.ts
 packages/db/src/migration-forward0281.ts
-packages/db/src/migration-forward0284.ts
+packages/db/src/migration-forward0282.ts
+packages/db/src/migration-forward0295.ts
 packages/db/src/migration-forward108.ts
 packages/db/src/migration-forward110.ts
 packages/db/src/migration-forward111.ts
@@ -1769,6 +1815,7 @@ packages/db/src/ai-work-reading.ts
 packages/db/src/migration-forward0276.ts
 packages/db/src/report-mail-wish.ts
 packages/db/src/restore-fence.ts
+packages/db/src/right-now-rows.ts
 packages/db/src/run-cost-substitution.ts
 packages/db/src/run-failures.ts
 packages/db/src/run-supersession.ts
@@ -1872,6 +1919,7 @@ packages/liveness/src/index.ts
 packages/mail-templates/src/frame.ts
 packages/mail-templates/src/index.ts
 packages/mail-templates/src/locales.ts
+packages/mail-templates/src/notice.ts
 packages/mail-templates/src/order-text.ts
 packages/mail-templates/src/render.ts
 packages/mail-templates/src/templates.ts

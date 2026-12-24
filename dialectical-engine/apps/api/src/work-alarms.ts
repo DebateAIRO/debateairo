@@ -3,7 +3,7 @@ import { teamAlarm } from "@debateai/kernel";
 import { MailDeliveryError } from "./mail-channel.js";
 
 /**
- * THE TEAM HEARS OF WORK THAT WAITS TOO LONG (migration 0284). Once a minute the release that is current asks each source what waits and
+ * THE TEAM HEARS OF WORK THAT WAITS TOO LONG (migration 0295). Once a minute the release that is current asks each source what waits and
  * since when. The database raises a level when the oldest has waited ten minutes, when one has waited an hour, once a day after that, and
  * once when it is over if an email had gone out; and it hands each email to one sender, whichever processes look at the same minute.
  *

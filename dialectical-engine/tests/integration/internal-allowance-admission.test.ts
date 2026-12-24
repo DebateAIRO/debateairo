@@ -91,7 +91,7 @@ describe("actual grant-aware room and waiting admission",()=>{
   const actor=await fixture.fundedActor(),command=fixture.configureCommand(actor);await fixture.configure(actor,command);const funding=source(),r=room(funding,1),line=new RunWaitRepository(runtime),runId=await fixture.run(actor.ownerRef);
   await database.pool.query("INSERT INTO ledger.model_spend(spend_id,spend_source,provider_ref,charged_on,charge_micros,input_tokens,output_tokens) VALUES(gen_random_uuid(),'SUPPORT','fake-provider',(clock_timestamp() AT TIME ZONE 'UTC')::date,1,1,1)");
   await r.decide({access:{ownerRef:actor.ownerRef,legacyAskerId:null},settingsClass},async({tx,now})=>r.enterWait(tx,runId,now));const pin=await new EntitlementRepository(runtime).readRunFundingBasis(runId);
-  // The team's alarms count it while the site holds it back, and no longer once its person's account is under a hold (0284).
+  // The team's alarms count it while the site holds it back, and no longer once its person's account is under a hold (0295).
   const heldBySite=async()=>(await new PostgresWorkAlarmRepository(runtime).waitingLine(new Date())).map(row=>[row.reason,row.runId]);
   expect((await line.readWaiting(runId))?.waitsFor).toBe("SITE");expect(await heldBySite()).toEqual([["SITE",runId]]);
   await database.pool.query("INSERT INTO identity.account_security_hold(user_id,held) VALUES($1,true)",[actor.userId]);

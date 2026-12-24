@@ -28,8 +28,6 @@ const THIRD_PERSON: ReadonlySet<string> = new Set([
   "v4.report.digState.WAITING",
   "v4.state.WAITING_OWN",
   "v4.panel.digState.WAITING",
-  // "Încearcă din nou când porniți": the AI model of the sentence before tries again, not the person.
-  "v4.pick.failed",
   // "Fiecare card … adaugă propria cale": the card adds it, not the person.
   "v4.cards.each",
   "support.shortcutNote"

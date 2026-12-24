@@ -75,10 +75,10 @@ describe("the server's reading: the person's answers count as said, an assumed a
   it("Start's one question check reads the assumed answers: alone on an unchanged question, after the whole line on a changed one", () => {
     const input = { questionLine: Q, ownWords: [] as string[], startCheckVerified: true };
     expect(startQuestionCheckText({ ...input, purposeLines: { answers: [SOON] }, questionEdited: false })).toBe("Which years? Soon.");
+    // A given answer whose own words the line does not hold is read beside them (the page writes the AI's sentence for it, not its words).
     expect(startQuestionCheckText({ ...input, questionLine: LINE, purposeLines: LINES, questionEdited: true }))
-      .toBe(`${LINE}\n\nWhich years? Soon.\nWhat do you care about most? Keeping bills low.`);
-    // The person's answers alone, as before: nothing new to check on an unchanged question.
-    expect(startQuestionCheckText({ ...input, purposeLines: { answers: [NORTH] }, questionEdited: false })).toBeNull();
+      .toBe(`${LINE}\n\nWhich region? The north.\nWhich years? Soon.\nWhat do you care about most? Keeping bills low.`);
+    expect(startQuestionCheckText({ ...input, purposeLines: { answers: [NORTH] }, questionEdited: false })).toBe("Which region? The north.");
   });
 
   it("an assumed care is not a goal the person stated", () => {

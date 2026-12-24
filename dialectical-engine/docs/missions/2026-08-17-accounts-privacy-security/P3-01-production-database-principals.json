@@ -4744,7 +4744,33 @@
     },
     {
       "roleName": "debateai_rls_all_accounts",
-      "source": "migrations/0284_waiting_alarms.sql",
+      "source": "migrations/0282_right_now_counts.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION core.right_now_measure(timestamptz,jsonb,text,timestamptz,integer)",
+        "EXECUTE ON FUNCTION core.right_now_usual(timestamptz,jsonb,integer)",
+        "EXECUTE ON FUNCTION core.right_now_record(timestamptz,jsonb)",
+        "EXECUTE ON FUNCTION core.right_now_mail_step(text,text,text,date,timestamptz)",
+        "EXECUTE ON FUNCTION core.right_now_retire(timestamptz)",
+        "EXECUTE ON FUNCTION core.right_now_read_internal(timestamptz,timestamptz)"
+      ]
+    },
+    {
+      "roleName": "debateai_staff_security_owner",
+      "source": "migrations/0282_right_now_counts.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION core.right_now_read_internal(timestamptz,timestamptz)"
+      ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0282_right_now_counts.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION staff.read_right_now(jsonb,text,timestamptz)"
+      ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0295_waiting_alarms.sql",
       "grants": [
         "EXECUTE ON FUNCTION core.work_alarm_look(text,timestamptz,integer,timestamptz,uuid,interval,interval,interval,interval)",
         "EXECUTE ON FUNCTION core.claim_work_alarm_notice(text,timestamptz)",
