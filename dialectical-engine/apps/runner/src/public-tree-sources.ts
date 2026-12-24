@@ -7,7 +7,7 @@ import {
   type MainAnswerTimeRead, type MainAnswerUpdateRead, type PathLineEntry, type Pool, type PublicContributionRead, type WebSealed
 } from "@debateai/db";
 import { TypedDomainError, questionLanguageOf, type QuestionLanguage, type ReadingLevel } from "@debateai/kernel";
-import { isFromUnshown, withUnshownMark } from "@debateai/serve";
+import { isFromUnshown, withShownMark, withUnshownMark } from "@debateai/serve";
 import { MAIN_ANSWER_PAGE_REVIEWED } from "./dig-retry.js";
 import type { EndGameBasis, InvestigationCloseInput } from "./investigation-close.js";
 import type { DossierDig, DossierInput, DossierPath, DossierSource, DossierText } from "./investigation-dossier.js";
@@ -355,13 +355,13 @@ export function publicTreePortsOf(pool: Pool, digRunId: string, log?: (event: st
   };
   /**
    * The rows read since this dig last sealed one whose words the page did not show at that moment: with any, the next row it seals is marked with them
-   * (`withUnshownMark`), and is never copied to the page, nor lets the dig go public, with no check. They are the newest text of a path, another
-   * dig's from a level above, that the page has not taken; a row of the dig's own that has the mark; and a version that waits. A dig's own
-   * rewrite, whoever's, was read by the one check, or was written on shown words only.
+   * (`withUnshownMark`), and is never copied to the page, nor lets the dig go public, with no check; with none it says so (`withShownMark`). They are
+   * the newest text of a path, another dig's from a level above, that the page has not taken; a row of the dig's own that has the mark; and a version
+   * that waits. A dig's own rewrite, whoever's, was read by the one check, or was written on shown words only.
    */
   const readUnshown = new Set<string>();
   const marked = <T extends object>(content: T): T => {
-    const out = readUnshown.size > 0 ? withUnshownMark(content, [...readUnshown]) : content;
+    const out = readUnshown.size > 0 ? withUnshownMark(content, [...readUnshown]) : withShownMark(content);
     readUnshown.clear();
     return out;
   };

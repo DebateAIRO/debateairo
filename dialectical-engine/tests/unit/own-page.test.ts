@@ -3,7 +3,7 @@
 // no part of their own page. The pure rule, shared by the page's reads and by the runner. Data is made up.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isFromUnshown, isOnOwnPage, isPaidByAuthor, isVersionOnOwnPage, pathTextsRestingOnUnshown, readsUnshownText, versionsRestingOnUnshown, ownPageStandsSince, unshownReadOf, withUnshownMark, withoutUnshownMark, type OwnPageDig, type OwnPagePathText, type OwnPageReadText, type OwnPageVersion } from "../../packages/serve/src/own-page.js";
+import { isFromUnshown, isOnOwnPage, isPaidByAuthor, isVersionOnOwnPage, ownVersionsResting, pathTextsRestingOnUnshown, readsUnshownText, versionsRestingOnUnshown, ownPageStandsSince, unshownReadBy, unshownReadOf, withShownMark, withUnshownMark, withoutUnshownMark, type OwnPageDig, type OwnPagePathText, type OwnPageReadText, type OwnPageStoredVersion, type OwnPageVersion } from "../../packages/serve/src/own-page.js";
 
 const at = (minute: number, ms = 0) => new Date(Date.UTC(2026, 11, 24, 10, minute, 0, ms)).toISOString();
 const dig = (minute: number, over: Partial<OwnPageDig> = {}): OwnPageDig => ({ joinedAt: at(minute), publicSide: false, standing: "SERVED", ...over });
@@ -139,6 +139,10 @@ describe("whether a version of the answer is on the author's own page", () => {
     const marked = withUnshownMark({ text: "Partly." }, ["a", "b"]);
     expect([isFromUnshown(marked), unshownReadOf(marked), withoutUnshownMark(marked)]).toEqual([true, ["a", "b"], { text: "Partly." }]);
     for (const from_unshown of [true, [], [1]]) expect([isFromUnshown({ from_unshown }), unshownReadOf({ from_unshown })]).toEqual([true, null]);
+    // The other sign: every word was the page's. It is no mark, and leaves no trace either; a row with neither says nothing.
+    const clean = withShownMark({ text: "Partly." });
+    expect([isFromUnshown(clean), unshownReadBy(clean), withoutUnshownMark(clean)]).toEqual([false, [], { text: "Partly." }]);
+    expect([marked, { from_unshown: true }, { from_unshown: true, from_shown: true }, { from_shown: "yes" }, { text: "Partly." }, null].map(unshownReadBy)).toEqual([["a", "b"], null, null, null, null, null]);
     for (const none of [null, "text", { text: "Partly." }]) expect([isFromUnshown(none), unshownReadOf(none), withoutUnshownMark(none)]).toEqual([false, null, none]);
   });
 
@@ -157,6 +161,54 @@ describe("whether a version of the answer is on the author's own page", () => {
     expect(rest(text("v", visitors), text("a", { climbed: false }), text("b"))).toEqual([]);
     // One the page shows in between ends it.
     expect(rest(text("v", visitors), text("a", { shown: true }), text("b"))).toEqual(["a"]);
+  });
+
+  describe("a row that says what it was written on is judged by exactly that", () => {
+    const text = (id: string, minute: number, over: Partial<OwnPageReadText> = {}): OwnPageReadText => ({ id, positionRef: "b1", publicSide: true, byAuthor: false, climbed: true,
+      shown: false, unchecked: false, writtenAt: at(minute), ...over });
+    const row = (id: string, minute: number, over: Partial<OwnPageStoredVersion> = {}): OwnPageStoredVersion =>
+      ({ id, basedOn: null, visitors: false, shown: false, authorsPublic: true, writtenAt: at(minute), read: null, ...over });
+    const rest = (versions: readonly OwnPageStoredVersion[], ...line: readonly OwnPageReadText[]) => [...ownVersionsResting(versions, line)].sort();
+
+    it("a refused text of a path counts against one that read it or does not say, and against no later one that did not read it", () => {
+      const refusedText = text("v", 1);
+      expect(rest([row("old", 2)], refusedText)).toEqual(["old"]);
+      expect(rest([row("a", 2, { read: ["V"] })], refusedText)).toEqual(["a"]);
+      expect(rest([row("a", 2, { read: [] }), row("b", 3, { basedOn: "a", read: [] })], refusedText)).toEqual([]);
+      // Also one stored after another of the author's own that did read it: it was not written from that one, or it would name it.
+      expect(rest([row("a", 2, { read: ["v"] }), row("b", 3, { basedOn: "a", read: [] }), row("old", 4, { basedOn: "a" })], refusedText)).toEqual(["a", "old"]);
+      expect(rest([row("a", 2, { read: ["v"] })], text("v", 1, { shown: true }))).toEqual([]);
+    });
+    it("the rows named: every one of them has to be shown, and one that is not found is not", () => {
+      const line = [text("v", 1, { shown: true }), text("w", 1, { positionRef: "b2" })];
+      expect(rest([row("a", 2, { read: ["v", "w"] }), row("b", 2, { read: ["v"] }), row("c", 2, { read: ["gone"] })], ...line)).toEqual(["a", "c"]);
+    });
+    it("the author's own row named is theirs whatever the page says of it: what it says in turn counts, and by the careful rule when it says nothing", () => {
+      const line = [text("v", 1), text("mine", 2, { byAuthor: true, read: ["v"] }), text("clean", 2, { byAuthor: true, positionRef: "b2", read: [] }), text("w", 1, { positionRef: "b3" }),
+        text("old", 2, { byAuthor: true, positionRef: "b3" })];
+      expect(rest([row("a", 3, { read: ["mine"] }), row("b", 3, { read: ["clean"] }), row("c", 3, { read: ["old"] })], ...line)).toEqual(["a", "c"]);
+      const versions = [row("v2", 1, { visitors: true, authorsPublic: false, shown: true }), row("a", 2, { read: ["gone"], basedOn: "v2" }), row("b", 3, { basedOn: "a", read: ["a"] }), row("c", 4, { basedOn: "a", read: ["c"] })];
+      expect(rest(versions)).toEqual(["a", "b"]);
+      // The page took it: its check let its words through.
+      expect(rest([row("a", 2, { read: ["gone"], shown: true }), row("b", 3, { basedOn: "a", read: ["a"] })])).toEqual(["a"]);
+    });
+    it("one stored after a visitor's version the page does not show is judged by the page all the same", () => {
+      expect(rest([row("v", 1, { visitors: true, authorsPublic: false }), row("a", 2, { basedOn: "v", read: [] })])).toEqual(["a"]);
+    });
+    it("a text of the author's that names a row not shown rests on it, wherever that row stands", () => {
+      const own = (id: string, over: Partial<OwnPagePathText> = {}): OwnPagePathText => ({ id, positionRef: "b1", publicSide: true, byAuthor: true, climbed: true, shown: false, ...over });
+      const texts = (...line: readonly OwnPagePathText[]) => [...pathTextsRestingOnUnshown(line)].sort();
+      expect(texts(own("a", { read: ["on another line"] }), own("b", { read: ["a"] }), own("c", { read: [] }), own("d"))).toEqual(["a", "b", "d"]);
+      expect(texts(own("v", { byAuthor: false, shown: true }), own("a", { read: ["v"] }))).toEqual([]);
+      // What stands under it on its path counts as before, whatever it says.
+      expect(texts(own("v", { byAuthor: false }), own("a", { read: [] }))).toEqual(["a"]);
+    });
+  });
+
+  it("a text that came out unchanged was read by no dig: a version is not held for the author's own text after it", () => {
+    const line = (unchecked: boolean): OwnPageReadText[] => [{ id: "v", positionRef: "b1", publicSide: true, byAuthor: false, climbed: true, shown: false, unchecked, writtenAt: at(1) },
+      { id: "a", positionRef: "b1", publicSide: true, byAuthor: true, climbed: true, shown: false, unchecked: false, writtenAt: at(2) }];
+    expect([line(true), line(false)].map((texts) => readsUnshownText(texts, at(3)))).toEqual([false, true]);
   });
 
   it("the author's private dig's: always", () => {

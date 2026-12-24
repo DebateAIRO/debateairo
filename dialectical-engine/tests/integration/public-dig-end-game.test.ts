@@ -348,6 +348,18 @@ async function ownDig(debate: Omit<Debate, "ref">, by: World, under: Readonly<{ 
   return run;
 }
 
+/** The page's name of one of a public dig's own two paths, the first unless told, for a dig under it. */
+const placeUnder = async (debate: Debate, run: string, at = 0): Promise<string> => {
+  const ref = (await new PostgresPublicTreeRepository(api).readTreeOfRun(run))!.dig_update_id;
+  return (await page(debate)).contributions!.find((one) => one.update_ref === ref)!.dig_paths![at]!.position_ref;
+};
+/** A dig is deleted: its key goes, and its rows on the paths. */
+const digErased = async (run: string): Promise<void> => {
+  await runKeys.destroy(run).catch(() => undefined);
+  await seeded([["INSERT INTO serve.private_run_erasure_tombstone (run_id,completed_at,destroyed_key_count,already_absent_key_count) VALUES ($1,clock_timestamp(),1,0)", [run]]]);
+  await erasure.query("SELECT identity.forget_erased_debate_tree_updates($1)", [run]);
+};
+
 type Version = Readonly<{ update_id: string; trigger_run_id: string; outcome: string; failure_code: string | null }>;
 const versionsOf = (debate: Debate) => rowsOf<Version & Record<string, unknown>>("SELECT update_id,trigger_run_id,outcome,failure_code FROM identity.main_answer_update WHERE run_id=$1 ORDER BY answer_seq", [debate.root]);
 const versionBy = async (debate: Debate, run: string): Promise<Version> => (await versionsOf(debate)).filter((row) => row.trigger_run_id === run).at(-1)!;
@@ -878,6 +890,80 @@ describe("the author's next private dig and their report build on their own page
       if (mine === "refused") expect(holding(by) + JSON.stringify(await reportOf(debate))).not.toContain("My public loaf");
     }, 300_000);
 
+  /** A dig under `run`, on its first path unless told. */
+  const underDig = async (debate: Debate, run: string, at = 0): Promise<Place> => ({ under: { run, position: await placeUnder(debate, run, at) } });
+  /** The text one dig wrote on a path of `parent`, from below. */
+  const climbedOn = async (run: string, parent: string): Promise<string> => (await rowsOf<{ update_id: string }>(
+    "SELECT update_id FROM identity.path_update_turn WHERE run_id=$1 AND parent_run_id=$2 AND climb_step > 0", [run, parent]))[0]!.update_id;
+  const refusedText = async (debate: Debate, updateId: string): Promise<void> => {
+    expect(await new PostgresPublicPageRepository(api).recordSkip(updateId, debate.ref, "PATH", "REFUSED")).toBe("RECORDED");
+  };
+  const MY_PUBLIC: Script = { title: "My public loaf", line: "My public crumb." };
+
+  it("a visitor's text of a path the page refused before the author's public dig began was read by nobody: the author's version stands for them although the page refused it, and so does the one after it", async () => {
+    const debate = await published();
+    const above = await visitorDig(debate, world({ title: "The dig above", line: "What the dig above found." }));
+    const visitors = await written(debate, THEIRS, await underDig(debate, above.run));
+    await refusedText(debate, await climbedOn(visitors.trigger_run_id, debate.root));
+    await pageSweep();
+    expect((await page(debate)).end_game).toMatchObject({ title: LOAF });
+    for (const title of ["My public loaf", "My second loaf"]) {
+      const own = await written(debate, { title, line: `${title} has my crumb.` }, { card: "w" }, debate.author);
+      expect((await reportOf(debate))!.answerEndGame?.title, "waiting").toBe(title);
+      await notLetThrough(debate, own);
+      expect((await reportOf(debate))!.answerEndGame?.title, "refused").toBe(title);
+    }
+    const own = (await versionsOf(debate)).at(-1)!;
+    const by = world({ title: "Mine", line: PRIVATE_FIND });
+    expect((await versionBy(debate, await ownDig(debate, by))).outcome).toBe("READY");
+    expect(by.written().get("earlier_answer")).toBe(await structureOf(debate, own));
+    expect((await page(debate)).end_game).toMatchObject({ title: LOAF });
+  }, 600_000);
+
+  // The author's dig hangs under a visitor's, so it reads that one's paths too, also the other one, where a third dig's text climbed: nothing on the debate's own
+  // line shows it.
+  it.each([["refused", LOAF, CRUMB], ["shown", "My public loaf", "My public crumb."]] as const)(
+    "three levels deep: the page refuses a text on the line of the visitor's dig the author dug under, and shows that dig's text and version on the debate: the author's own %s, and %s stands for the author", async (mine, stands, line) => {
+      const debate = await published();
+      const first = await visitorDig(debate, world({ title: "The first dig", line: "What the first dig found." }));
+      const second = await visitorDig(debate, world({ title: "The second dig", line: "What the second dig found." }), await underDig(debate, first.run));
+      const third = await written(debate, THEIRS, await underDig(debate, second.run));
+      const own = await written(debate, MY_PUBLIC, await underDig(debate, first.run, 1), debate.author);
+      await refusedText(debate, await climbedOn(third.trigger_run_id, first.run));
+      if (mine === "refused") await refused(debate, own);
+      await pageSweep();
+      expect((await page(debate)).end_game).toMatchObject({ title: stands });
+      const report = (await reportOf(debate))!;
+      expect([report.answerEndGame?.title, report.input.first.paths.map((path) => path.current?.line)]).toEqual([stands, [line]]);
+      const by = world({ title: "Mine", line: PRIVATE_FIND });
+      expect((await versionBy(debate, await ownDig(debate, by))).outcome).toBe("READY");
+      expect(by.written().get("earlier_answer")).toBe(await structureOf(debate, mine === "refused" ? third : own));
+      if (mine === "refused") expect(holding(by) + JSON.stringify(await reportOf(debate))).not.toMatch(/My public (?:loaf|crumb)/u);
+    }, 600_000);
+
+  /** Every case with the author's own dig there and deleted since: its version, which the page refused, is on the debate, under the debate's key. */
+  it.each((["on a visitor's refused version", "after a visitor's refused text of a path", "on a visitor's version the page shows", "after the first private dig began", "with nothing of a visitor's"] as const)
+    .flatMap((what) => ([false, true] as const).map((gone) => [what, gone ? "deleted" : "there"] as const)))(
+    "the author's own public version, written %s, its dig %s: it stands for the author by the same rule", async (what, dig) => {
+      const debate = await published();
+      const above = what === "after a visitor's refused text of a path" ? await visitorDig(debate, world({ title: "The dig above", line: "What the dig above found." })) : null;
+      const visitors = what === "after the first private dig began" || what === "with nothing of a visitor's" ? null
+        : await written(debate, THEIRS, above === null ? {} : await underDig(debate, above.run));
+      if (what === "after the first private dig began") await ownDig(debate, world({ title: "Only for me", line: PRIVATE_FIND }));
+      const own = await written(debate, MY_PUBLIC, { card: "w" }, debate.author);
+      if (what === "on a visitor's refused version") await refused(debate, visitors!);
+      if (above !== null) await refusedText(debate, await climbedOn(visitors!.trigger_run_id, debate.root));
+      await notLetThrough(debate, own);
+      if (dig === "deleted") await digErased(own.trigger_run_id);
+      const stands = what === "on a visitor's version the page shows" || what === "with nothing of a visitor's";
+      const title = (await reportOf(debate))!.answerEndGame?.title;
+      if (stands) expect(title).toBe(MY_PUBLIC.title);
+      else expect(title).not.toBe(MY_PUBLIC.title);
+      const by = world({ title: "Mine", line: "PRIVATE-DIG: and a colder oven" });
+      expect((await versionBy(debate, await ownDig(debate, by))).outcome).toBe("READY");
+      expect(by.written().get("earlier_answer") === await structureOf(debate, own)).toBe(stands);
+    }, 300_000);
+
   const [CHECKED, UNREAD] = ["What the dig above found about the slow rise of a cold dough.", "What the dig above found about the slow rise of a stiff dough."];
   /**
    * A visitor's dig under another visitor's dig, whose level above came out unchanged with other words in it. The page is owed only the levels above that
@@ -1368,9 +1454,7 @@ describe("a dig with nothing new to check, written on words the page does not sh
 
   /** A dig of theirs is deleted: its rows go, and its key. */
   const deleted = async (run: string): Promise<void> => {
-    await runKeys.destroy(run).catch(() => undefined);
-    await seeded([["INSERT INTO serve.private_run_erasure_tombstone (run_id,completed_at,destroyed_key_count,already_absent_key_count) VALUES ($1,clock_timestamp(),1,0)", [run]]]);
-    await erasure.query("SELECT identity.forget_erased_debate_tree_updates($1)", [run]);
+    await digErased(run);
     expect(await climbedOf(run)).toEqual([]);
   };
 
@@ -1728,28 +1812,101 @@ describe("a visitor's version the page's own check did not let through is not on
     expect(await standsAt(kept)).toEqual(["Mine on theirs", 2]);
   }, 300_000);
 
-  it.each([["shown", true], ["never written", false]] as const)(
+  /** A dig under a visitor's own, and the text it wrote on the debate's path from below. */
+  const underAbove = async (debate: Debate, line = "What the dig above found."): Promise<Place> => {
+    const above = await visitorDig(debate, world({ title: "The good loaf", line }));
+    return { under: { run: above.run, position: await placeUnder(debate, above.run) } };
+  };
+  const climbedOf = async (run: string, parent: string): Promise<string> => (await rowsOf<{ update_id: string }>(
+    "SELECT update_id FROM identity.path_update_turn WHERE run_id=$1 AND parent_run_id=$2 AND climb_step > 0", [run, parent]))[0]!.update_id;
+  const runOf = async (debate: Debate, version: string): Promise<string> => (await versionsOf(debate)).find((row) => row.update_id === version)!.trigger_run_id;
+  const refusedAs = async (debate: Debate, updateId: string, kind: "PATH" | "MAIN_ANSWER"): Promise<void> => {
+    expect(await new PostgresPublicPageRepository(api).recordSkip(updateId, debate.ref, kind, "REFUSED")).toBe("RECORDED");
+  };
+
+  it.each([["shown", true], ["not written, its check having given nothing usable", false]] as const)(
     "the author's own public version, written after a visitor's text of a path that the page refused, their version %s: off the author's page and out of their download until the page shows it", async (_what, hasVersion) => {
       const [lost, kept] = [await published(), await published()];
       for (const debate of [lost, kept]) {
-        const above = await visitorDig(debate, world({ title: "The good loaf", line: "What the dig above found." }));
-        const under = { under: { run: above.run, position: (await page(debate)).contributions!.find((one) => one.own_rewrite === true)!.dig_paths![0]!.position_ref } };
-        const { run } = await visitorStarts(debate, under);
-        const by = world({ title: "The good loaf", line: "The visitor's refused crumb.", checkEndGame: hasVersion });
+        const { run } = await visitorStarts(debate, await underAbove(debate));
+        const by = world({ title: "The visitor's loaf", line: "The visitor's refused crumb.", checkEndGame: hasVersion });
         await settled(run, by);
         await advancePublicDig(by.composed.publicTree, run);
-        expect((await versionsOf(debate)).filter((row) => row.trigger_run_id === run).map((row) => row.outcome)).toEqual(hasVersion ? ["READY"] : []);
         const mine = await written(debate, { title: "Mine on theirs" }, { card: "w" }, debate.author);
-        const [climbed] = await rowsOf<{ update_id: string }>("SELECT update_id FROM identity.path_update_turn WHERE run_id=$1 AND parent_run_id=$2 AND climb_step > 0", [run, debate.root]);
-        expect(await new PostgresPublicPageRepository(api).recordSkip(climbed!.update_id, debate.ref, "PATH", "REFUSED")).toBe("RECORDED");
+        // Every version there is, by whose: the dig above, the visitor's when it was written, the author's.
+        expect((await versionsOf(debate)).filter((row) => row.outcome === "READY").map((row) => row.trigger_run_id === run ? "visitor's" : row.update_id === mine ? "author's" : "above"))
+          .toEqual(["above", ...(hasVersion ? ["visitor's"] : []), "author's"]);
+        await refusedAs(debate, await climbedOf(run, debate.root), "PATH");
         if (debate === lost) await notLetThrough(debate, mine);
         else await pageSweep();
       }
-      expect((await ownPage(lost)).end_game?.title).toBe("The good loaf");
+      expect((await ownPage(lost)).end_game?.title).toBe(hasVersion ? "The visitor's loaf" : "The good loaf");
       expect((await exported(lost)).text).not.toContain("Mine on theirs");
       expect((await ownPage(kept)).end_game?.title).toBe("Mine on theirs");
       expect((await exported(kept)).text).toContain("Mine on theirs");
     }, 300_000);
+
+  it("a visitor's text of a path the page refused before the author's public dig began was read by nobody: the author's version is on their page and in their download at once and once refused, so is the one after it, and a private dig started then keeps both", async () => {
+    const debate = await published();
+    const theirs = await runOf(debate, await written(debate, { title: "The visitor's loaf", line: "The visitor's refused crumb." }, await underAbove(debate)));
+    await refusedAs(debate, await climbedOf(theirs, debate.root), "PATH");
+    await pageSweep();
+    expect((await ownPage(debate)).end_game?.title).toBe("The visitor's loaf");
+    const second = async () => written(debate, { title: "My second loaf" }, { card: "w" }, debate.author);
+    const first = await written(debate, { title: "My clean loaf" }, { card: "w" }, debate.author);
+    const standsAt = async () => { const answer = await ownPage(debate); return [answer.end_game?.title, answer.main_answer?.history.length]; };
+    expect(await standsAt(), "waiting").toEqual(["My clean loaf", 3]);
+    await notLetThrough(debate, first);
+    expect(await standsAt(), "refused").toEqual(["My clean loaf", 3]);
+    const download = (await exported(debate)).text;
+    expect(download).toContain("My clean loaf");
+    expect(download).not.toMatch(/from_(?:un)?shown/u);
+    await second();
+    expect(await standsAt(), "the next one").toEqual(["My second loaf", 4]);
+    // The page takes the second only after their private dig began: it was theirs already.
+    await ownDig(debate, world({ title: "Only for me", line: PRIVATE_FIND }));
+    await pageSweep();
+    expect(await standsAt()).toEqual(["Only for me", 5]);
+    expect((await page(debate)).end_game).toMatchObject({ title: "My second loaf" });
+  }, 600_000);
+
+  it("a visitor's text of a path that still waits takes the author's version written on it off their page, and it is back once the page shows that text, whatever the page says of the author's", async () => {
+    const debate = await published();
+    await written(debate, { title: "The visitor's loaf", line: "The visitor's crumb." }, await underAbove(debate));
+    const [mine, again] = [await written(debate, { title: "Mine on theirs" }, { card: "w" }, debate.author), await written(debate, { title: "Mine on mine" }, { card: "w" }, debate.author)];
+    for (const updateId of [mine, again]) await refusedAs(debate, updateId, "MAIN_ANSWER");
+    expect((await ownPage(debate)).end_game?.title).toBe("The good loaf");
+    await pageSweep();
+    expect((await page(debate)).end_game).toMatchObject({ title: "The visitor's loaf" });
+    expect((await ownPage(debate)).end_game?.title).toBe("Mine on mine");
+    expect((await exported(debate)).text).toMatch(/Mine on theirs[\s\S]*Mine on mine/u);
+  }, 600_000);
+
+  // The author's dig hangs under a visitor's, so it reads that one's paths too, also the other one, where a third dig's text climbed: nothing on the debate's own
+  // line shows it.
+  it.each([["refused", "The visitor's loaf"], ["shown", "Mine under theirs"]] as const)(
+    "three levels deep: the page refuses a text on the line of the visitor's dig the author dug under, and shows that dig's text and version on the debate: the author's own %s, and %s is on the author's page", async (mine, stands) => {
+      const debate = await published();
+      const first = await underAbove(debate);
+      const second = await visitorDig(debate, world({ title: "The second loaf", line: "What the second dig found." }), first);
+      const third = await written(debate, { title: "The visitor's loaf", line: "The visitor's refused crumb." }, { under: { run: second.run, position: await placeUnder(debate, second.run) } });
+      const own = await written(debate, { title: "Mine under theirs", line: "My crumb under theirs." },
+        { under: { run: first.under!.run, position: await placeUnder(debate, first.under!.run, 1) } }, debate.author);
+      await refusedAs(debate, await climbedOf(await runOf(debate, third), first.under!.run), "PATH");
+      if (mine === "refused") {
+        await refusedAs(debate, own, "MAIN_ANSWER");
+        await refusedAs(debate, await climbedOf(await runOf(debate, own), debate.root), "PATH");
+      }
+      await pageSweep();
+      expect((await ownPage(debate)).end_game?.title).toBe(stands);
+      const download = expect((await exported(debate)).versions.map((version) => JSON.stringify(version)).join("\n"));
+      if (mine === "refused") download.not.toContain("Mine under theirs");
+      else download.toContain("Mine under theirs");
+      if (mine === "shown") return;
+      // Their page lists a path's texts once a private dig of theirs is on it.
+      await ownDig(debate, world({ title: "Only for me", line: "Only my own crumb." }));
+      expect((await ownPage(debate)).path_rewrites?.paths.flatMap((path) => path.history.map((one) => "text" in one ? one.text.line : one.state))).toEqual(["Only my own crumb."]);
+    }, 600_000);
 
   // The same for a path's text, which only a dig under another dig's path can bring there unchecked: it climbed up from below.
   it("the author's own text of a path that climbed there on top of a visitor's waiting one is off their page, whatever became of the visitor's, unless the public page showed it", async () => {
