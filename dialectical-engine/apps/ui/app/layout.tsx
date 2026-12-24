@@ -8,6 +8,7 @@ import { TopBar } from "@/components/TopBar";
 import { NewVersionNote } from "@/components/NewVersionNote";
 import { NewPasskeyNotice } from "@/components/NewPasskeyNotice";
 import { SignInAgainHost } from "@/components/SignInAgainHost";
+import { StaySignedIn } from "@/components/StaySignedIn";
 import { CodesCardLater } from "@/components/auth/CodesCardLater";
 import { PasskeyFirstSignIn } from "@/components/auth/PasskeyFirstSignIn";
 import { CookieConsent } from "@/components/consent/CookieConsent";
@@ -198,6 +199,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 {/* A passkey added to the account from another device after an emailed-code sign-in: read once on a
                     signed-in page, and drawn only when there is one (components/NewPasskeyNotice.tsx). */}
                 <NewPasskeyNotice sessionHint={session} />
+                {/* In the last days of a sign-in: when it ends, and one press that keeps the person signed in (components/StaySignedIn.tsx). */}
+                <AuthCatalogProvider catalog={auth}><StaySignedIn catalog={signInAgainWords} /></AuthCatalogProvider>
                 {/* The one main landmark for every page; pages render divs inside it. */}
                 <main id="main-content" tabIndex={-1} className="appMain">
                   <AuthCatalogProvider catalog={auth}>{children}</AuthCatalogProvider>

@@ -1,4 +1,4 @@
-import type { AuthMethodsResponse, ContractClient, Session } from "@debateai/contract";
+import { ContractHttpError, type AuthMethodsResponse, type ContractClient, type Session } from "@debateai/contract";
 import { holdCodesCard, oweCodesCard } from "./codesCardLater.js";
 import { contractClient, heldSessionCookie, holdsNoSession } from "./contractClient.js";
 import { accountOfPage, pageIsAnothers, pageIsForSigningIn, pageIsInDoubt, pageMustLoadAnew, pageOwnerIsOpen, pageTakenOver, sessionNamed } from "./pageAccount.js";
@@ -106,6 +106,9 @@ function show(next: SignInAgainView | null): void {
   for (const listener of [...listeners]) listener();
 }
 
+/** Whether the page's own account has a passkey; null: not known (yet). Whoever listens (`onSignInAgain`) is told when it is. */
+export const pageAccountHasPasskey = (): boolean | null => (ways !== null && ways.account === accountOfPage() ? ways.passkey : null);
+
 export const readSignInAgain = (): SignInAgainView | null => view;
 export function onSignInAgain(listener: () => void): () => void {
   listeners.add(listener);
@@ -141,6 +144,7 @@ function readPage(tries = 0): void {
     void client.authMethods!().then((methods) => {
       known.passkey = methods.methods.some((method) => method.type === "passkey");
       known.password = hasPassword(methods);
+      for (const listener of [...listeners]) listener();
       if (known.password === false || client.readAccountEmail === undefined) return undefined;
       return client.readAccountEmail().then(({ email }) => { known.email = email; }, () => undefined);
     }, () => { if (ways === known) ways = null; });
@@ -314,13 +318,20 @@ function startLooking({ onSignInChange, later }: SignInAgainHosting): void {
   };
 }
 
-export type SignInAsk = Readonly<{ pressedAtMs: number; purpose?: SignInPurpose; returnFocus?: SignInAgainView["returnFocus"] }>;
+export type SignInAsk = Readonly<{
+  pressedAtMs: number; purpose?: SignInPurpose; returnFocus?: SignInAgainView["returnFocus"];
+  /**
+   * For a button that itself says it signs in: a sign-in made with that very press (the device's own check), before any dialog. Whatever came
+   * of it, the server then says who is signed in, and the dialog opens only for what is left to do.
+   */
+  first?: () => Promise<unknown>;
+}>;
 
 /**
  * Asks for the sign-in, for a press made at `pressedAtMs`. GO_ON at once, with no dialog, when the page's own account already is signed in
  * (another tab signed in). Never rejects. Asked twice at once, it is one dialog, with the first press's time.
  */
-export function askSignInAgain({ pressedAtMs, purpose = "REQUEST", returnFocus }: SignInAsk): Promise<SignInAnswer> {
+export function askSignInAgain({ pressedAtMs, purpose = "REQUEST", returnFocus, first }: SignInAsk): Promise<SignInAnswer> {
   if (asked !== null) return asked.promise;
   const at = hosting;
   // A page with the sign-in form has the same fields by the same names, and may hold the browser's one open passkey request: no dialog over it.
@@ -332,7 +343,7 @@ export function askSignInAgain({ pressedAtMs, purpose = "REQUEST", returnFocus }
   asked = { account: accountOfPage(), promise, pressedAtMs, purpose, returnFocus, answer };
   const mine = asked;
   signInDialogOpens();
-  void who().then((now) => {
+  void (first === undefined ? who() : first().catch(() => undefined).then(who)).then((now) => {
     if (asked !== mine) return;
     startLooking(at);
     if (decide(now)) return;
@@ -346,10 +357,13 @@ export function askSignInAgain({ pressedAtMs, purpose = "REQUEST", returnFocus }
  * Sends `request`; when its sign-in has ended, asks, and sends it once more after the sign-in, never a third time. Only for a request made by
  * a press that the API refuses before its own work, and that holds nothing of the ended sign-in (a confirmation's grant belongs to its
  * session). Anything but a sign-in with the page's own account fails with the refusal the first send got.
+ *
+ * With `ask.first` the page knows already that the sign-in is over, so nothing is sent before it is made: the request then goes once.
  */
 export async function throughSignIn<T>(request: () => Promise<T>, ask: Omit<SignInAsk, "pressedAtMs"> = {}): Promise<T> {
   const pressedAtMs = Date.now();
   try {
+    if (ask.first !== undefined) throw new ContractHttpError("SESSION_REQUIRED", 401, "The page's sign-in is over.");
     return await request();
   } catch (failure) {
     if (!signInHasEnded(failure)) throw failure;

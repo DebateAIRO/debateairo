@@ -4,10 +4,13 @@ import Link from "next/link";
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { DIG_CHECK_LIMITS, type AnswerContribution, type ContractClient } from "@debateai/contract";
 import { I } from "@/components/ui/kit";
+import { SignInEndsHere } from "@/components/auth/SignInEnds";
+import { SignInAndSend, SignInEndedLine, useSignInToSend } from "@/components/auth/SignInToSend";
 import { useHoldCodesCard } from "@/components/auth/useHoldCodesCard";
 import { contractClient, holdsNoSession } from "@/lib/contractClient";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { askSignInAgain } from "@/lib/signInAgain";
+import { signInEnded } from "@/lib/signInEnd";
 import { currentReturnPath, signInHrefFor } from "@/lib/signInWayBack";
 import {
   choicesFor, digCheckWhyKey, draftProblems, draftsForRead, firstDrafts, holdsOwnWords, nextRound, pressBasisPoints, readDigCheck, sendDigCheckVersion,
@@ -140,6 +143,7 @@ export function V4DigCheck({ runId, publicRef, noteState, catalog, locale, clien
   const focusNext = useRef<"ERROR" | "STATE" | "SEND" | string | null>(null);
 
   useHoldCodesCard(sending);
+  const signIn = useSignInToSend(read?.kind === "READ" && read.read.proposal !== null && read.read.may_send);
 
   const load = useCallback(async () => {
     const answer = await readDigCheck(runId, client);
@@ -300,11 +304,14 @@ export function V4DigCheck({ runId, publicRef, noteState, catalog, locale, clien
     }
     setSending(true);
     const pressedAtMs = Date.now();
-    let answer = await sendDigCheckVersion(runId, version, client, sendGiveUpMs);
+    // Known to be signed out: nothing is sent before the sign-in, which this press makes.
+    const first = signIn.first();
+    let answer: Awaited<ReturnType<typeof sendDigCheckVersion>> = first === undefined ? await sendDigCheckVersion(runId, version, client, sendGiveUpMs)
+      : { kind: "REFUSED", why: "SIGNED_OUT" };
     // A sign-in that ended took nothing: after the sign-in the same version is sent once more, with every word as it was typed. Long
     // after the press it is not: the person is signed in, the words are where they were, and Send is there to press again.
     if (answer.kind === "REFUSED" && answer.why === "SIGNED_OUT" && live.current) {
-      const signedIn = await askSignInAgain({ pressedAtMs, purpose: "VERSION", returnFocus: sendButton });
+      const signedIn = await askSignInAgain({ pressedAtMs, purpose: "VERSION", returnFocus: sendButton, ...(first === undefined ? {} : { first }) });
       if (signedIn === "PRESS_AGAIN") {
         if (live.current) {
           setSending(false);
@@ -333,6 +340,11 @@ export function V4DigCheck({ runId, publicRef, noteState, catalog, locale, clien
       return;
     }
     const refusal = answer.kind === "REFUSED" ? answer.why : "INVALID";
+    // The line above the button says it already, and the button is the way on.
+    if (refusal === "SIGNED_OUT" && signInEnded() !== null) {
+      focusNext.current = "SEND";
+      return;
+    }
     if (refusal === "NO_OWN_EDITS_LEFT") setNoOwnLeft(true);
     setFormError(refusal);
     focusNext.current = "ERROR";
@@ -434,9 +446,12 @@ export function V4DigCheck({ runId, publicRef, noteState, catalog, locale, clien
           </div>
         )}
         {readAgainLine}
+        <SignInEndsHere catalog={catalog} />
+        <SignInEndedLine ended={signIn.ended} catalog={catalog} />
         <div className="row g8">
           <button ref={sendButton} className="btn" type="submit" disabled={sending} data-dig-check-send={ownWords ? "OWN" : "OFFER"}>
-            {t(catalog, sending ? "v4.digCheck.sending" : ownWords ? "v4.digCheck.sendOwn" : "v4.digCheck.sendOffer")}
+            {signIn.ended !== null ? <SignInAndSend catalog={catalog} busy={sending} />
+              : t(catalog, sending ? "v4.digCheck.sending" : ownWords ? "v4.digCheck.sendOwn" : "v4.digCheck.sendOffer")}
           </button>
         </div>
         {ownLeft > 0 ? null : askTeam}

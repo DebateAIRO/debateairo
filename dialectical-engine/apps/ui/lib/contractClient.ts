@@ -15,6 +15,7 @@
 import { ContractHttpError, type ContractClient } from "@debateai/contract";
 import { noteSessionAnswer, pageLoaded, sendAsThisPage, sessionNamed, sessionNotSaid, throughPageDoor } from "./pageAccount.js";
 import { clientPartNow, fetchClientPart, fetchClientPartForPage, type ClientPart } from "./contractClientLate.js";
+import { sessionForgotten } from "./sessionForgotten.js";
 import { noteReleaseHeader, withNewerVersionWatch } from "./v3/releaseWatch.js";
 
 /**
@@ -105,6 +106,7 @@ export async function forgetEndedSession(path: string, response: Response, heldB
   if (code !== "SESSION_REQUIRED" || heldSessionCookie() !== heldBefore) return;
   if (path === "/v1/session") sessionNamed(heldBefore, null);
   document.cookie = `${CSRF_COOKIE_NAME}=; Path=/; Max-Age=0; Secure; SameSite=Lax`;
+  sessionForgotten();
 }
 
 /**
