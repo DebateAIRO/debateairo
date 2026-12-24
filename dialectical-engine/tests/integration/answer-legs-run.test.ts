@@ -74,7 +74,7 @@ const RESULT_LINES: PurposeLines = Object.freeze({ answers: [{ question: "What s
   result: true, brief: "A full panettone recipe with amounts, steps and times." }] }) as PurposeLines;
 const FIRST_ASK = Object.freeze({ decision_scope: "personal" });
 const PLAIN_DIG = Object.freeze({ dig_run: true });
-const MARKED_DIG = Object.freeze({ dig_run: true, dig_end_game: { version: null, ref: null } });
+const MARKED_DIG = Object.freeze({ dig_run: true, dig_end_game: { version: null, ref: null }, dig_on_page: false });
 
 /** One call that argues, as it was sent: its place in the plan, its instruction, its boxes, and its words without the call's own random marks. */
 type Leg = Readonly<{ site: string; position: number; contractId: string; fields: Readonly<Record<string, string>>; sent: string }>;
