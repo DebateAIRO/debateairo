@@ -982,6 +982,20 @@ describe("a reload on step 2 reopens it from the account (owner answer S1 A)", (
     noAiCall();
   });
 
+  it("a question whose list never came, Start pressed before the room was read once: the saved id and the box for the report go with it", async () => {
+    const reads = heldReads();
+    await reloaded(keptOf(shapedPlan(), { menu: null, end: "NONE", noneReason: "DEADLINE", lateLists: [] }));
+    await press(startButton());
+    await reads.answers(room());
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    const sent = lane();
+    expect(sent?.savedQuestionId).toBe(PICKED);
+    expect(sent!.carryOnToReport).toBe(true);
+    expect(sent!.startPaths).toBeUndefined();
+    expect(server.createDebate.mock.calls[0]![1]).toMatchObject({ plan_tier: "premium", depth: 2 });
+    noAiCall();
+  });
+
   it("Start pressed after the room could not be read twice, and read at the press, sends the chosen paths", async () => {
     server.roomAnswer = () => Promise.reject(new Error("SERVER_FAILURE"));
     const paths = await reloaded();

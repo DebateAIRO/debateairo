@@ -1951,7 +1951,7 @@ function V4AskForm({
       // What the page holds goes with Start (the paths, the saved question, the box for the report), also when the room was first read at
       // this press, or its reads failed: a site that offers no paths any more refuses them (START_PATHS_STALE), and the person is told;
       // they are never left out in silence.
-      const handsOver = startRoom !== null || plan !== null;
+      const handsOver = startRoom !== null || plan !== null || known.room?.start_step !== undefined;
       beginPending({
         press, chosenBy, mode, carryOn: CARRY_ON_BUILT && handsOver && carryOn, line, basis: boxWords,
         // Design Document v2 (16b; owner answer of 17 Nov 2026): while the sentence is on screen, each assumption left unchanged goes
