@@ -7,7 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  InvestigationReportsSchema, type InvestigationReports, type InvestigationReportVersion, type RunProjection
+  AnswerSchema, InvestigationReportsSchema, type InvestigationReports, type InvestigationReportVersion, type RunProjection
 } from "../../packages/contract/src/index.js";
 import {
   advance, buttonNamed, CATALOG, click, harness, mountMap, openPath, page, panel, PATHS, resetHarness, seededAnswer, settle, unmountMap, type MapWidth
@@ -58,10 +58,17 @@ import { DebatesBuffer } from "../../apps/ui/components/DebatesBuffer.js";
 import type { DebateSummary } from "../../apps/ui/lib/types.js";
 import { publicMapOf } from "../../apps/ui/lib/v4/publicMap.js";
 import { addDig, DIG_UNDO_MS, readDigUndo, resetDigUndo, type DigUndoResult } from "../../apps/ui/lib/v4/digUndo.js";
+import { PublicDebatePageClient } from "../../apps/ui/app/public/debate/[id]/PublicDebatePageClient.js";
+import { loadNamespace } from "../../apps/ui/lib/i18n/server.js";
+import { buildInvestigationReportPdfModel } from "../../apps/ui/lib/report/investigationReportModel.js";
+import { InvestigationReportDocument } from "../../apps/ui/lib/report/InvestigationReportDocument.js";
+import { loadReportCatalogs } from "../../apps/ui/lib/report/reportLanguage.js";
+import * as storyFixtures from "../../apps/ui/lib/v3/storyFixture.js";
 import type { OneCompanyAsk } from "../../apps/ui/lib/v4/oneCompany.js";
 import type { V4AskOutcome } from "../../apps/ui/lib/v4/useV4Ask.js";
 import { publicReadsDebate } from "../support/publicPageReadsFixture.js";
 import { sameCompanyBody } from "../../tools/v4-mock-api/same-company.js";
+import { createSeed, END_GAME_SCENES, endGameAnswerOf } from "../../tools/v4-mock-api/seed.js";
 
 /*
  * A debate in which only AIs from one company took part (the run read's or the public read's `one_company`), as its pages say it: the
@@ -369,6 +376,73 @@ describe("the report", () => {
       expect(plain.querySelector("[data-report-one-company]")).toBeNull();
       expect(flat(plain.querySelector("#rp-checked .rp-lead"))).toContain(CATALOG["v4.report.checkedSecondAi"]);
     });
+  });
+});
+
+describe("a one-company answer no AI could check", () => {
+  const CHECKED = "An AI from the same company checked it, not one from another company.";
+  const NOBODY = "No AI could check this answer.";
+  const recipe = END_GAME_SCENES.find((scene) => scene.key === "RECIPE")!;
+  const answerOf = (runId: string, unchecked: boolean) => {
+    const answer = AnswerSchema.parse({ ...endGameAnswerOf(createSeed(storyFixtures), recipe), run_ref: runId });
+    return unchecked ? AnswerSchema.parse({ ...answer, end_game: { ...answer.end_game!, unchecked: true } }) : answer;
+  };
+  const reportOf = (unchecked: boolean) => ({
+    report_version: 1, closed_at: "2026-11-04T10:00:00.000Z", state: "READY", written_at: "2026-11-04T10:08:00.000Z",
+    answer: { segments: ["A made-up report answer."] }, story: null, sources: [], shortened: false,
+    end_game: { ...recipe.endGame, ...(unchecked ? { unchecked: true as const } : {}) }
+  } as InvestigationReportVersion);
+  /** Every string the PDF prints, in order: its own components are called, down to their texts. */
+  const pdfTexts = (node: unknown): string[] => {
+    if (typeof node === "string" || typeof node === "number") return [String(node)];
+    if (Array.isArray(node)) return node.flatMap(pdfTexts);
+    if (node === null || typeof node !== "object" || !("props" in node)) return [];
+    const { type, props } = node as { type: unknown; props: Record<string, unknown> };
+    return pdfTexts(typeof type === "function" ? (type as (props: unknown) => unknown)(props) : props.children);
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetHarness();
+    one.company = true;
+  });
+  afterEach(async () => {
+    await unmountMap();
+    one.company = false;
+    vi.useRealTimers();
+  });
+
+  it("no head says an AI of the company checked it: the debate's page, the public page, the report's cover, the PDF; a checked one's heads all do", async () => {
+    const debatePage = async (unchecked: boolean): Promise<string> => {
+      const runId = crypto.randomUUID();
+      harness.answer = answerOf(runId, unchecked);
+      await mountMap(1600, runId);
+      const words = flat(page());
+      expect(page().querySelector("[data-debate-head]")).not.toBeNull();
+      await unmountMap();
+      return words;
+    };
+    const publicPage = (unchecked: boolean): string => {
+      const drawnPage = drawn(<PublicDebatePageClient debate={publicReadsDebate({ one_company: true, ...(unchecked ? { answer_unchecked: true } : {}) })} locale="en"
+        storyLocale="en" storyCatalog={PUBLIC} publicCatalog={PUBLIC} homeCatalog={HOME} v4Catalog={CATALOG} />);
+      expect(drawnPage.querySelector("[data-debate-head]")).not.toBeNull();
+      return flat(drawnPage);
+    };
+    const cover = (unchecked: boolean): string => flat(drawn(
+      <ReportVersion version={reportOf(unchecked) as never} isCurrent webNote={null} question="Should the harbour light the pier?" mapHref="/debates/r-1"
+        locale="en" language="en" catalog={CATALOG} actions={null} after={null} oneCompany />
+    ).querySelector(".rp-cov"));
+    const catalogs = await loadReportCatalogs({ questionTag: "en", interfaceLocale: "en", load: loadNamespace });
+    const pdf = (unchecked: boolean): string => pdfTexts(InvestigationReportDocument({
+      model: buildInvestigationReportPdfModel({ question: "Should the harbour light the pier?", version: reportOf(unchecked) as never, catalogs, oneCompany: true })
+    })).join(" ");
+
+    for (const [place, words] of [["the debate's page", debatePage], ["the public page", publicPage], ["the report's cover", cover], ["the PDF", pdf]] as const) {
+      const unchecked = await words(true);
+      expect(unchecked, place).toContain(NOBODY);
+      expect(unchecked, place).not.toContain(CHECKED);
+      expect(await words(false), place).toContain(CHECKED);
+    }
   });
 });
 
