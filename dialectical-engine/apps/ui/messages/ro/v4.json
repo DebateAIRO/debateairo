@@ -221,6 +221,7 @@
   "v4.oneCompany.digs.body": "Dacă aprofundați acum, modele de IA de la o singură companie vor scrie aceste aprofundări și un model de IA al aceleiași companii le va verifica, dacă între timp nu poate fi contactat din nou unul de la altă companie.",
   "v4.oneCompany.head.running": "La această dezbatere participă doar modele de IA de la o singură companie. O verifică un model de IA al aceleiași companii, nu unul de la altă companie.",
   "v4.oneCompany.head.done": "La această dezbatere au participat doar modele de IA de la o singură companie. A verificat-o un model de IA al aceleiași companii, nu unul de la altă companie.",
+  "v4.oneCompany.head.unchecked": "La această dezbatere au participat doar modele de IA de la o singură companie.",
   "v4.oneCompany.trust": "One company's AIs wrote and checked this answer, so read it with more care than usual.",
   "v4.oneCompany.checking.onceMore": "Răspunsul este verificat încă o dată",
   "v4.oneCompany.answerOnlyChecked": "Doar un model de IA al aceleiași companii a verificat tot acest răspuns.",

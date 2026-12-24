@@ -112,6 +112,18 @@ function drawn(element: ReactElement): HTMLElement {
 }
 
 describe("the approved sentences are the catalogue's, word for word", () => {
+  it("where no AI could check the answer, the head's line and the PDF's are the first sentence of the finished debate's, in English and in Romanian", () => {
+    const ro = (name: string) => JSON.parse(readFileSync(resolve(import.meta.dirname, `../../apps/ui/messages/ro/${name}.json`), "utf8")) as Record<string, string>;
+    for (const [v4, pub, first] of [
+      [CATALOG, PUBLIC, "Only AIs from one company took part in this debate."],
+      [ro("v4"), ro("public"), "La această dezbatere au participat doar modele de IA de la o singură companie."]
+    ] as const) {
+      expect(v4["v4.oneCompany.head.unchecked"]).toBe(first);
+      expect(pub["public.report.investigation.oneCompanyUnchecked"]).toBe(first);
+      expect(v4["v4.oneCompany.head.done"]!.startsWith(`${first} `)).toBe(true);
+    }
+  });
+
   it("S1 to S7, S9 and the pickup stop", () => {
     expect(CATALOG["v4.oneCompany.ask.title"]).toBe("Only one company's AIs can be reached right now");
     expect(CATALOG["v4.oneCompany.ask.body"]).toBe("If you start now, AIs from one company will write the whole debate, and an AI from the same company will check the points. It may be the same AI that wrote them. If an AI from another company can be reached again, it takes over the checking. It is not told who wrote the text and has its own instructions, but you lose the benefit of different companies checking each other. Nothing has started yet and nothing was used from your quota.");
@@ -381,6 +393,7 @@ describe("the report", () => {
 
 describe("a one-company answer no AI could check", () => {
   const CHECKED = "An AI from the same company checked it, not one from another company.";
+  const TOOK_PART = "Only AIs from one company took part in this debate.";
   const NOBODY = "No AI could check this answer.";
   const recipe = END_GAME_SCENES.find((scene) => scene.key === "RECIPE")!;
   const answerOf = (runId: string, unchecked: boolean) => {
@@ -412,7 +425,7 @@ describe("a one-company answer no AI could check", () => {
     vi.useRealTimers();
   });
 
-  it("no head says an AI of the company checked it: the debate's page, the public page, the report's cover, the PDF; a checked one's heads all do", async () => {
+  it("each head says who took part and not that an AI of the company checked it: the debate's page, the public page, the report's cover, the PDF; a checked one's heads all do", async () => {
     const debatePage = async (unchecked: boolean): Promise<string> => {
       const runId = crypto.randomUUID();
       harness.answer = answerOf(runId, unchecked);
@@ -440,6 +453,7 @@ describe("a one-company answer no AI could check", () => {
     for (const [place, words] of [["the debate's page", debatePage], ["the public page", publicPage], ["the report's cover", cover], ["the PDF", pdf]] as const) {
       const unchecked = await words(true);
       expect(unchecked, place).toContain(NOBODY);
+      expect(unchecked, place).toContain(TOOK_PART);
       expect(unchecked, place).not.toContain(CHECKED);
       expect(await words(false), place).toContain(CHECKED);
     }

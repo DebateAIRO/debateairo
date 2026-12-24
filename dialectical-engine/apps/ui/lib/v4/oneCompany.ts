@@ -53,12 +53,12 @@ export function companyLineKey(state: CompanyState, place: CompanyLinePlace): st
 
 /**
  * What a one-company debate no AI could check says in place of its head's line, on its finished pages and its report's cover (HEAD_DONE) and in
- * the report's PDF (PDF, a key of the public catalogue). None: that line says an AI of the company checked the answer, and the answer's own
- * card says that none could.
+ * the report's PDF (PDF, a key of the public catalogue): only who took part. The other line also says that an AI of the company checked it, and
+ * here none could.
  */
-const UNCHECKED_HEAD: Readonly<Record<"HEAD_DONE" | "PDF", string | null>> = {
-  HEAD_DONE: null,
-  PDF: null
+const UNCHECKED_HEAD: Readonly<Record<"HEAD_DONE" | "PDF", string>> = {
+  HEAD_DONE: "v4.oneCompany.head.unchecked",
+  PDF: "public.report.investigation.oneCompanyUnchecked"
 };
 
 /** A finished debate's one-company line at its head or in the PDF; `unchecked`: no AI could check its answer. */

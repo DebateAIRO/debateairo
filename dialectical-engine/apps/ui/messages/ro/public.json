@@ -173,6 +173,7 @@
   "public.report.investigation.shortened": "Investigația a fost foarte mare, așa că raportul a fost scris dintr-o versiune scurtată a ei.",
   "public.report.investigation.notOnWeb": "Nu a fost verificat pe web.",
   "public.report.investigation.oneCompany": "La această dezbatere au participat doar modele de IA de la o singură companie. A verificat-o un model de IA al aceleiași companii, nu unul de la altă companie.",
+  "public.report.investigation.oneCompanyUnchecked": "La această dezbatere au participat doar modele de IA de la o singură companie.",
   "public.report.investigation.oneCompanyAnswer": "Doar un model de IA al aceleiași companii a verificat tot acest răspuns.",
   "public.report.investigation.oneCompanyLeftOut": "Convenit în dezbatere, absent din răspuns",
   "public.report.investigation.followUp": "Dezbatere ulterioară",

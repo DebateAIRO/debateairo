@@ -173,6 +173,7 @@
   "public.report.investigation.shortened": "調査が非常に大規模だったため、短縮版をもとにレポートを作成しました。",
   "public.report.investigation.notOnWeb": "ウェブでは確認していません。",
   "public.report.investigation.oneCompany": "Only AIs from one company took part in this debate. An AI from the same company checked it, not one from another company.",
+  "public.report.investigation.oneCompanyUnchecked": "Only AIs from one company took part in this debate.",
   "public.report.investigation.oneCompanyAnswer": "Only the same company's AI checked this whole answer.",
   "public.report.investigation.oneCompanyLeftOut": "Agreed in the debate, not in the answer",
   "public.report.investigation.followUp": "掘り下げ討論",
