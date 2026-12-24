@@ -2,7 +2,7 @@ import type { Pool } from "pg";
 import type { StaffContext } from "@debateai/kernel";
 
 /**
- * The counts of each minute as rows (migration 0280): what the site writes once a minute for "What is going on right now", and the reads
+ * The counts of each minute as rows (migration 0282): what the site writes once a minute for "What is going on right now", and the reads
  * the Team page and the alarm emails are made from. `PostgresRightNowRepository` is the writer's side, on the API's system login;
  * `PostgresRightNowStaffRepository` is the Team page's, through the database's own door on the API's billing role. Counts, states, codes,
  * shares and moments only: no debate, no person and no amount of money can be written or read here.

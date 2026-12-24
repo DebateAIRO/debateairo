@@ -4,29 +4,29 @@ import type { PoolClient } from "pg";
 import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-chain.js";
 
 /**
- * 0280, the counts of each minute (expand; migrations/lineage/README.md "The counts of each minute (0280)"): five tables (the minute, what
- * waited, each gate's state, each gate's calls, the alarm emails that went out), the writer's four functions and the 30 days' removal on
- * the cross-account marker, the read, and the team's one door to it on the API's billing role. No CHECK, function, table or grant of an
- * earlier step changes, so it amends none. It keeps 0130's verifier and has no replayVerifierSql: its check is its postcondition,
- * compared on every later migrate().
+ * 0280, what is kept beside a debate's answer (expand; migrations/lineage/README.md "The result a debate hands over (0280)"; intent first,
+ * part 3a, and stage 1 "one answer"): one table of sealed parts (`core.path_result_part`: each answer version's end game and notebook, what
+ * a path settles, the result a report was told of; sealed under the debate's key, bound to the part's name, insert-once) and six functions:
+ * its two content guards, its writer, its reader and two reads that open nothing (the copy's turn, whether there is an end game), the last
+ * four keeping the migration's owner and granted to the runtime only. No table, trigger, function or grant of an earlier step changes, so
+ * it amends none. It keeps 0130's verifier and has no replayVerifierSql: its check is its postcondition, compared on every later migrate().
  */
-const NAME = "0280_right_now_counts.sql";
-const VERSION = "right-now-counts-forward0280-v1";
-const MANIFEST_PATH = "lineage/right-now-counts-forward0280.json";
+const NAME = "0280_path_result.sql";
+const VERSION = "path-result-forward0280-v1";
+const MANIFEST_PATH = "lineage/path-result-forward0280.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0279_waiting_run_handover.sql";
-/** The seven functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
+/** The six functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
-  "core.right_now_measure(timestamptz,jsonb,text,timestamptz,integer)",
-  "core.right_now_usual(timestamptz,jsonb,integer)",
-  "core.right_now_record(timestamptz,jsonb)",
-  "core.right_now_mail_step(text,text,text,date,timestamptz)",
-  "core.right_now_retire(timestamptz)",
-  "core.right_now_read_internal(timestamptz,timestamptz)",
-  "staff.read_right_now(jsonb,text,timestamptz)"
+  "core.enforce_content_ciphertext_path_result_part()",
+  "core.enforce_content_attestation_v2_path_result_part()",
+  "core.record_path_result_part(uuid,text,jsonb,bytea)",
+  "core.read_path_result_parts(uuid,text)",
+  "core.read_end_game_turn(uuid)",
+  "core.run_has_end_game(uuid)"
 ];
-/** The tables the step creates, digested whole (owner, ACL, columns, constraints, indexes, triggers, rules). */
-const TABLES: readonly string[] = ["core.right_now_minute", "core.right_now_waiting", "core.right_now_gate", "core.right_now_calls", "core.right_now_mail"];
+/** The table the step creates, digested whole (owner, ACL, columns, constraints, indexes, triggers, rules). */
+const TABLES: readonly string[] = ["core.path_result_part"];
 const AMENDS: readonly never[] = [];
 const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0280_${detail}`); };
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");

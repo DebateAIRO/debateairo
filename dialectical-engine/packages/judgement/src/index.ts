@@ -83,6 +83,14 @@ import {
   judgePathRootV2PromptContract
 } from "./path-root-prompts.js";
 import {
+  judgePathRootResultPromptContract,
+  judgePathRootResultSourcesPromptContract,
+  judgeResultConsiderationPromptContract,
+  judgeResultConsiderationSourcesPromptContract,
+  judgeResultLegPromptContract,
+  judgeResultSourcesPromptContract
+} from "./result-leg-prompts.js";
+import {
   PANEL_PATH_LENGTH_PROMPT_CONTRACT,
   PANEL_PATH_PROMPT_CONTRACT,
   PANEL_PATH_SOURCES_PROMPT_CONTRACT,
@@ -129,6 +137,10 @@ export * from "./prompts.js";
 export * from "./web-prompts.js";
 // V4 start step, Task 46: the path root writer's drafts.
 export * from "./path-root-prompts.js";
+// Intent first, part 2: the result debate's opening, attack and support (sealed by the engine seal).
+export * from "./result-leg-prompts.js";
+// Intent first, part 2: the result debate's path planner and page readers (sealed by the engine seal).
+export * from "./web-prompts-result.js";
 // Grouped panel scoring: one call per scoring model per path (sealed by the engine seal).
 export * from "./panel-path-prompts.js";
 export * from "./ask-clarify-prompt.js";
@@ -350,6 +362,11 @@ export type JudgeLeg =
       readonly consideration?: string | undefined;
       /** W4-1: the path's sources pack (lengthed legs only); absent = today's leg, byte for byte. */
       readonly sources?: string | undefined;
+      /**
+       * Intent first, part 2 (plan decisions 2 and 4): a round-1 point of a result debate, one where the person asked to be given a
+       * thing. Present: the result variant (wording D or E in place of the directive; lengthed only). Absent: today's leg, byte for byte.
+       */
+      readonly result?: true;
     }
   | {
       readonly kind: "cross-root";
@@ -373,6 +390,8 @@ export type JudgeLeg =
       readonly pointsRaised: string;
       readonly sources?: string | undefined;
       readonly readingLevel: ReadingLevel | null;
+      /** Intent first, part 2 (plan decision 3): a result debate's opening (wording C). Absent: today's opening, byte for byte. */
+      readonly result?: true;
     };
 
 /**
@@ -596,10 +615,29 @@ export function judgeLegFrameSpec(
     if (!lengthed) throw new TypedDomainError("JUDGE_PATH_ROOT_UNLENGTHED", "A path's root is always told its length");
     const sourced = leg.sources !== undefined;
     const table: readonly string[] = sourced ? JUDGE_PATH_ROOT_SOURCES_MATERIAL_FIELDS : JUDGE_PATH_ROOT_MATERIAL_FIELDS;
+    // Intent first, part 2: a result debate's opening takes wording C's contract, with today's table, reader sentence and language line.
+    const contract = leg.result === true
+      ? (sourced ? judgePathRootResultSourcesPromptContract(claim) : judgePathRootResultPromptContract(claim))
+      : (sourced ? judgePathRootSourcesV2PromptContract(claim) : judgePathRootV2PromptContract(claim));
     return Object.freeze({
-      contract: judgePathRootContractForReader(sourced ? judgePathRootSourcesV2PromptContract(claim) : judgePathRootV2PromptContract(claim),
-        leg.readingLevel),
+      contract: judgePathRootContractForReader(contract, leg.readingLevel),
       materialFields: leg.readingLevel === null ? Object.freeze(table.filter((name) => name !== READER_FIELD)) : table
+    });
+  }
+  // Intent first, part 2: a result debate's round-1 point takes its result variant (wording D or E in place of the directive), lengthed
+  // only, with the closed table of the leg it replaces (consideration, sources, both or neither).
+  if ((leg.kind === "support" || leg.kind === "attack") && leg.result === true) {
+    if (!lengthed) throw new TypedDomainError("JUDGE_RESULT_LEG_UNLENGTHED", "A result debate's attack or support is always told its length");
+    const considered = leg.consideration !== undefined;
+    if (leg.sources !== undefined) {
+      return Object.freeze({
+        contract: considered ? judgeResultConsiderationSourcesPromptContract(leg.kind, claim) : judgeResultSourcesPromptContract(leg.kind, claim),
+        materialFields: judgeSourcesMaterialFields(leg.kind, considered)
+      });
+    }
+    return Object.freeze({
+      contract: considered ? judgeResultConsiderationPromptContract(leg.kind, claim) : judgeResultLegPromptContract(leg.kind, claim),
+      materialFields: (considered ? JUDGE_LEG_CONSIDERATION_LENGTH_MATERIAL_FIELDS : JUDGE_LEG_LENGTH_MATERIAL_FIELDS)[leg.kind]
     });
   }
   // W4-1: a leg that reads a sources pack takes its sources variant (web-prompts.ts), which is lengthed only, as engine 2's

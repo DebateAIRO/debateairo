@@ -52,14 +52,14 @@ import {
   questionLineTypedPart, storedSuggestionsOfPublicDig, stringsOf, suggestionTextsOf, typedTextsOfPublicDig
 } from "./question-check/typed-texts.js";
 import { loadShippedDigFraming, shippedDigFraming } from "./question-check/dig-framing.js";
-import { questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
-import { admitPublicDig, ownerPublicChangesOf, joinPublicDigAtStart, pressPublicReport, publicDigStartKept, type PageAtAdmission, type PublicDigAdmission, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
+import { openPurposeLinesOf, questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
+import { admitPublicDig, ownerPublicChangesOf, joinPublicDigAtStart, pressPublicReport, publicDigStartKept, type PageAtAdmission, type PublicDigAdmission, type PublicPageForDig, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
 import {
   hiddenCopyDigsOf, joinPrivateCopyAtStart, logHiddenDigUnread, privateCopyBriefScopeRead, privateCopyCheck, privateCopyDebateFrom, privateCopyDebateOf, privateCopyDelete,
   privateCopyDigsOf, privateCopyHeldParentRefusal, privateCopyListOf, privateCopyOwnDigOf, privateCopyOwnRowOf, privateCopyPageOf, privateCopyParentOf,
   privateCopyRefusedAnswer, privateCopyReserve, privateCopyRetry, type PrivateCopyBriefScope, type PrivateCopyDig, type PrivateCopyPorts
 } from "./private-copy.js";
-import type { AskClarifyPort } from "./ask-clarify.js";
+import { clarifyForAsk, type AskClarifyPort } from "./ask-clarify.js";
 import type { DigBriefPort } from "./dig-brief.js";
 import { briefSourceOfPublic, digBriefMaterialOf, languageNameOf, ownBriefSourceOf, type DigBriefSource } from "./dig-brief-material.js";
 import { catalogLocaleOf, resolveSourceMailLocale } from "./mail-locale.js";
@@ -94,6 +94,8 @@ import {
   DigBriefRequestSchema,
   DigBriefResponseSchema,
   AskClarifyResponseSchema,
+  assumedPurposeAnswersOf,
+  PurposeLinesSchema,
   DeploymentSchema,
   EventTypeSchema,
   InvestigationAcceptedSchema,
@@ -214,7 +216,8 @@ import {
   // V4 start step, Task 30: the four calls before Start.
   START_PATHS_EXPIRED, START_PATHS_INVALID, START_PATHS_STALE, StartCombineRequestSchema, StartCombineResponseSchema, StartFitRequestSchema,
   StartFitResponseSchema, StartListsEventSchema, StartListsRequestSchema, StartMergeEventSchema, StartMergeRequestSchema,
-  type StartCombineResponse, type StartFitResponse, type StartListsEvent, type StartMergeResponse, type StartStepNoneReason,
+  StartCheckEventSchema, StartCheckRequestSchema, type PurposeAnswer,
+  type StartCombineResponse, type StartFitResponse, type StartMergeResponse, type StartStepNoneReason,
   // V4 start step, Task 36: Start's refusals of the paths, the Free notice lock and the route's own body limit.
   FREE_PUBLIC_NOTICE_REQUIRED, START_PATHS_NARROWED, START_PATHS_TOO_MANY, START_STEP_LIMITS
 } from "@debateai/contract";
@@ -381,7 +384,7 @@ import {
   type WaitingStart
 } from "./ask-room.js";
 import {
-  keepStartForReadmission, keepsEveryStoredChoice, planReadmission, readmittedArgumentLanguage, readmittedAskContract, type ReadmissionPlan
+  keepStartForReadmission, keepsEveryStoredChoice, planReadmission, readWaitingReceiptFacts, readmittedArgumentLanguage, readmittedAskContract, type ReadmissionPlan
 } from "./readmission.js";
 import { planWaitingHandover, readWaitingRunAdmission, releaseTakesHandovers, type WaitingHandoverPlan } from "./waiting-handover.js";
 import {
@@ -396,6 +399,7 @@ import {
   debateShapePlanKeyOf,
   isShapeReceiptV2,
   planById,
+  policyWritesEndGame,
   structuralBasisProvisionsBackup,
   type DebateShapeCeilingInput,
   type DebateShapePlanKey,
@@ -411,15 +415,15 @@ import {
   askShapesForPanel, normaliseAskForDebateShape, roomDepthParams, startRunBuiltPaths, startStepWidthsFor, type AskStartShape
 } from "./debate-shape-ask.js";
 import {
-  sealStartPathsAtSetup, startAskContractMember, startOfAsk, type AskStart, type AskStartHandOver,
+  digAskContractMember, sealStartPathsAtSetup, startAskContractMember, startOfAsk, type AskStart, type AskStartHandOver,
   // V4 start step, Task 36: POST /v1/asks at Start.
-  freeNoticeMissing, signBriefCandidatePaths, startHandOverOf, startQuestionCheckText, startStepOnInView, startTextsOfBody, startWidthsOfView, type StartDig,
+  freeNoticeMissing, signBriefCandidatePaths, startHandOverOf, startQuestionCheckText, startStepOnInView, startTextsOfBody, startWidthsOfView, wholeQuestionCheckText, type StartDig,
   type StartHandOverAtAsk
 } from "./start-paths-at-ask.js";
 // V4 start step, Task 30: the step behind the four calls before Start, its key and its stream writer.
 import { START_STEP_TIMING, type StartStepTiming } from "@debateai/map";
 import { detectArgumentLanguage } from "@debateai/kernel";
-import { briefCandidatesHash, briefLineHash, digBriefLineHashes, digBriefSlotsOf, signDigBriefWords, startDigTryRefOf, startTryRefOfCheck, verifyStartMergeRequest, type StartStepKey } from "./start-step/signing.js";
+import { briefCandidatesHash, briefLineHash, digBriefLineHashes, digBriefSlotsOf, signDigBriefWords, startDigTryRefOf, startTryRefOfCheck, verifyStartListsCheck, verifyStartMergeRequest, type StartStepKey } from "./start-step/signing.js";
 import { createStartKeeping } from "./start-step/keeping.js";
 import type { StartGates } from "./start-step/gates.js";
 import { createStartResume, type StartResumeDeps } from "./start-step/resume.js";
@@ -1701,6 +1705,8 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "POST /v1/asks/dig-brief", auth: "user", resource: "run-owner", action: "read-dig-brief" },
   // V4 start step
   // Task 30 (spec 2026-11-03 §4.1): the four calls before Start, each a signed-in person's read of their own question, as the clarify call.
+  // Intent first (plan 2026-12-21, Task 5): the check at Next, its own call; a signed-in person's read of their own question too.
+  { route: "POST /v1/asks/paths/check", auth: "user", resource: "run-owner", action: "read-start-check" },
   { route: "POST /v1/asks/paths/lists", auth: "user", resource: "run-owner", action: "read-start-lists" },
   { route: "POST /v1/asks/paths/merge", auth: "user", resource: "run-owner", action: "read-start-menu" },
   { route: "POST /v1/asks/paths/combine", auth: "user", resource: "run-owner", action: "read-start-combine" },
@@ -1970,7 +1976,7 @@ export interface AskApplication {
    * read counts it); absent for a new question, and for a dig whose level could not be read (then counted as a dig of the first debate).
    */
   submit(ask: AskRequest, session: Session, principal: AskPrincipal, startHandOver?: AskStartHandOver,
-    admitted?: Readonly<{ digLevel?: number; runId?: string }>): Promise<AskAccepted>;
+    admitted?: Readonly<{ digLevel?: number; runId?: string; rootResult?: true }>): Promise<AskAccepted>;
   readAnswer(answerId: string, session: Session, version: number | undefined, ownership: RunOwnershipAccess): Promise<Answer | null>;
   readRunAnswer(runId: string, session: Session, ownership: RunOwnershipAccess): Promise<Answer | null>;
   /** Decision 12: what the AIs found on a debate set aside; asked only after that debate's owner-gated read. */
@@ -2091,6 +2097,8 @@ export type PublicTreeOptions = Readonly<{
   contributions: PostgresPublicDebateRepository;
   /** With `sayUnavailable`, a debate that cannot be read for the moment throws instead of answering null. */
   readPublicDebate: (publicationRef: string, read?: Readonly<{ sayUnavailable?: true }>) => Promise<PublicDebate | null>;
+  /** The same page as a dig's material is built from it, with what the dig writes the whole answer again from (./publications.ts). */
+  readPublicPageForDig: (publicationRef: string, read?: Readonly<{ sayUnavailable?: true }>) => Promise<PublicPageForDig | null>;
   /** What the page shows now, by reference; null when it is not on show. Absent: no earlier read of a page ever stands in for a later one. */
   readPageMark?: (publicationRef: string) => Promise<PublicPageMark | null>;
   /**
@@ -2263,7 +2271,7 @@ export interface ApiOptions {
    * (`PostgresDigModelRepository`). Absent: an ask's `parent` is not read (as before W3-2: the page's after-start dig
    * link is the only one) and no run read carries `month_pause`.
    */
-  readonly digModel?: Pick<DigAdmissionPorts, "readDigLevel"> & MonthPausePort;
+  readonly digModel?: Pick<DigAdmissionPorts, "readDigLevel" | "readDigRootHasEndGame"> & MonthPausePort;
   /** W3-2 (0133, 0134): at start, a dig joins its parent's investigation (`PostgresInvestigationRepository.join`). */
   readonly investigations?: DigJoinPort;
   /** W3-7 (0135): once a dig joined, what it was made of is kept for its path rewrite (`PostgresDigPicksRepository`). */
@@ -4178,6 +4186,44 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const paths = story?.body?.short.paths;
     return paths === undefined ? null : digPathIndexOf(paths);
   };
+  /**
+   * The end game, stage 1: whether the first debate a dig may change has an end game, so its figure plans that answer written again. `page`: the
+   * public page the dig is on, or the page its private copy is of; asked then of the page's FIRST debate (the run the publication is of), never
+   * of the debate the dig hangs under. Without a page, of the root of the dig's own parent. It only feeds the price estimate, so a read that
+   * fails, or a page just admitted whose first debate is not found, never fails the dig: it reads as none (today's figure), told once by its
+   * recorded code, no text and no id.
+   */
+  type DigRootAsked = Readonly<{ page: string } | { parentRunId: string }>;
+  const tellDigRootUnread = (diagnostic: string): void =>
+    console.error(JSON.stringify({ event: "api.dig.root_result_unread", diagnostic }));
+  const digRootHasEndGame = async (of: DigRootAsked): Promise<boolean> => {
+    if (options.digModel?.readDigRootHasEndGame === undefined) return false;
+    try {
+      const runId = "page" in of ? await options.publicFlags?.repository.readTarget(of.page) ?? null : of.parentRunId;
+      if (runId === null) { tellDigRootUnread("PAGE_FIRST_DEBATE_NOT_FOUND"); return false; }
+      return await options.digModel.readDigRootHasEndGame(runId);
+    } catch (error) {
+      tellDigRootUnread(apiOperationalErrorDiagnostic(error));
+      return false;
+    }
+  };
+  /**
+   * Whose first debate the room read of a dig from the person's own map asks, as the ask of the same dig does: the page's when the parent is on a
+   * public page (`publicParentOf`) or is a dig on the person's private copy of one, else the parent's own. Where the parent stands could not
+   * be read: its own, as before, told by the same event.
+   */
+  const digRootAskedOf = async (ownerRef: string, parentRunId: string): Promise<DigRootAsked> => {
+    if (options.digModel?.readDigRootHasEndGame === undefined) return { parentRunId };
+    try {
+      const tree = await options.publicTree?.tree.readTreeOfRun(parentRunId) ?? null;
+      if (tree !== null) return { page: tree.publication_ref };
+      const held = options.privateCopy?.offered === true ? await privateCopyParentOf(options.privateCopy, ownerRef, parentRunId) : null;
+      return held?.kind === "MINE" ? { page: held.dig.publication_ref } : { parentRunId };
+    } catch (error) {
+      tellDigRootUnread(apiOperationalErrorDiagnostic(error));
+      return { parentRunId };
+    }
+  };
   // W3-2: a dig's admission (./dig-admission.ts) before anything is charged; the path its places share when the ask may go
   // on (W3-7: its picks are kept on it), else the refusal to send. Another
   // account's parent is the closed 404; a parent at the deepest level 409 DIG_TOO_DEEP; picks the page never sends
@@ -5442,6 +5488,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     }
     const digParent = options.digModel === undefined || publicAdmission !== null || heldParent !== null ? undefined : ask.parent;
     let digPositionRef: string | null = null;
+    let digRootResult = false;
     // The dig's level, as the room read counts it for its share: the own dig's admission reads it, a public dig's admission names it.
     let digLevel: number | undefined = publicAdmission?.level ?? heldLevel;
     if (digParent !== undefined) {
@@ -5452,6 +5499,11 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       digPositionRef = admitted.positionRef;
       digLevel = admitted.level;
     }
+    // The end game, stage 1: a dig of a debate whose answer is a thing the person asked for plans that answer written again: on a public page
+    // and on a private copy of one by the page's first debate, else by the root of the person's own debate.
+    const digPage = publicAdmission?.publicationRef ?? heldParent?.publication_ref;
+    if (digPage !== undefined) digRootResult = await digRootHasEndGame({ page: digPage });
+    else if (digParent !== undefined) digRootResult = await digRootHasEndGame({ parentRunId: digParent.parent_run_id });
     // V4 start step, Task 75c (owner answer Q15, 5 Nov): a dig, own or public, is written at its parent debate's reading level,
     // whatever this request names (another is ignored, never refused); a parent asked without one gives the dig none. Read from the
     // parent's stored ask once the dig is admitted; without the reader (or a parent that cannot be read) the ask stays as sent.
@@ -5549,6 +5601,32 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // check is relied on for text that will be public only when Next judged that line as public text (its signed check says so) and the
     // ask is a new question.
     const nextJudgedEnough = start !== null && start.lock !== null && (!textGoesPublic || (newQuestion && start.checkJudgedAsPublicText));
+    // Intent first (plan 2026-12-21, Task 10): "JUST ANSWER IT". A signed-in person's new question sent with no purpose lines and nothing
+    // of the start step (step 1's "Just answer it": no answers, no check from Next, no paths) gets the clarifying call here, once, so the
+    // debate still knows what the answer should give them: the answers it assumed (the outcome question's with its marks among them) and
+    // its harm mark become the ask's purpose lines, stored, checked and handed on as the page's would be. The route has made the
+    // clarifying route's own checks already (crisis, consent, the preview's team, the country); the pool is read here as there. A dig, a
+    // carry-on, an ask with lines or with either of the start step's members (even a check that did not verify, which leaves `start`
+    // null: the person came by step 2), never. Anything that fails (an empty pool, the person's limit, the call's deadline, a reply with
+    // no assumed answer) leaves the ask exactly as sent.
+    if (owner !== null && newQuestion && ask.start_check === undefined && ask.start_paths === undefined && ask.purpose_lines === undefined
+      && extras.principal?.carryOn === undefined && options.askClarify !== undefined) {
+      const reader = options.askClarify;
+      const assumed = await (async () => {
+        const pool = options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
+          : await options.askRoom.readPersonPool(owner.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
+        if (pool.empty) return null;
+        // Task 10 follow-up: a page that goes away never cuts this wait short, since the Start goes on without it: the debate takes the
+        // answers it is charged for. The read's own deadline (8 s, retries included) bounds the call, and aborts the vendor call when it
+        // passes (the Start then goes on with the ask as sent); the person's pool, read just above, has no timer of its own.
+        const answer = await clarifyForAsk({ owner: { ownerRef: owner.ownerRef, funding: pool.funding }, questionLine: ask.question_line,
+          signal: new AbortController().signal, port: reader });
+        if (answer === null || answer.source !== "AI") return null;
+        const lines = PurposeLinesSchema.safeParse({ answers: assumedPurposeAnswersOf(answer), ...(answer.harm === true ? { harm: true } : {}) });
+        return lines.success ? lines.data : null;
+      })().catch(() => null);
+      if (assumed !== null) ask = Object.freeze({ ...ask, purpose_lines: assumed });
+    }
     const wholeLine = questionWithPurposeLines(ask.question_line, ask.purpose_lines);
     // A dig on a public debate is judged text by text: what the person typed (each own view, each pick that is not a stored suggestion
     // word for word, each chosen path's words they wrote, and the dig's question line), apart from what they did not write (a suggestion
@@ -5623,7 +5701,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const judgedTyped = held === null ? typed : null;
     // Nothing typed at all (a brief kept as it was, suggestions picked as they were): nothing of the person's to judge, so no call.
     const checkedText = judgedTyped !== null ? (judgedTyped.forJudge.typed.length === 0 ? null : wholeLine)
-      : start === null ? wholeLine
+      // Final review A1 (completion round): with no hand-over, a brief that says more than its answer is checked with the whole line.
+      : start === null ? wholeQuestionCheckText(ask.question_line, ask.purpose_lines)
       : startQuestionCheckText({ questionLine: ask.question_line, purposeLines: ask.purpose_lines, ownWords: start.verified?.ownWords ?? [],
         startCheckVerified: nextJudgedEnough, questionEdited: start.questionEdited });
     const outcome = checkedText === null ? null
@@ -5653,10 +5732,11 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       : Object.freeze({ kind: "server" as const, userId: owner.userId, ownerRef: owner.ownerRef, ...extras.principal });
     // A dig's level, and a reserved dig's run id, come fifth, after the hand-over (undefined in its place when there is none); an ask that is
     // no dig is submitted as before.
-    const admittedTail = digLevel === undefined && heldRunId === undefined ? undefined
-      : Object.freeze({ ...(digLevel === undefined ? {} : { digLevel }), ...(heldRunId === undefined ? {} : { runId: heldRunId }) });
+    const admittedTail = digLevel === undefined && heldRunId === undefined && !digRootResult ? undefined
+      : Object.freeze({ ...(digLevel === undefined ? {} : { digLevel }), ...(heldRunId === undefined ? {} : { runId: heldRunId }),
+        ...(digRootResult ? { rootResult: true as const } : {}) });
     const tail = (admittedTail === undefined ? handOver : [handOver[0], admittedTail]) as
-      readonly [startHandOver?: AskStartHandOver, admitted?: Readonly<{ digLevel?: number; runId?: string }>];
+      readonly [startHandOver?: AskStartHandOver, admitted?: Readonly<{ digLevel?: number; runId?: string; rootResult?: true }>];
     const submitted = await options.application.submit(ask, request.session, principal, ...tail);
     // The run is made: the reservation is now the join's (below), never given back. A join that does not happen here (it fails, or the API
     // stops first) is finished by the runner's sweep, which finds the run by the reservation.
@@ -5729,7 +5809,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       // question refuses the join (the dig is then charged and not joined). While it is off nothing is asked.
       const privateCopy = copyOffered;
       const joined = await joinPublicDigAtStart({ ownerRef: digOwner, childRunId: accepted.run_ref, admission: publicAdmission, now: new Date(), pool: options.publicTree.pool, tree: options.publicTree.tree,
-        contributions: options.publicTree.contributions, readPublicDebate: options.publicTree.readPublicDebate, pageAtAdmission,
+        contributions: options.publicTree.contributions, readPublicPageForDig: options.publicTree.readPublicPageForDig, pageAtAdmission,
         ...(options.publicTree.readPageMark === undefined ? {} : { readPageMark: options.publicTree.readPageMark }),
         startDecision: typed === null ? null : typed.decision,
         ...(privateCopy === null ? {} : { onPrivateCopy: async (runId: string) => (await privateCopy.digOfRun(runId)) !== null }) });
@@ -5783,11 +5863,14 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (!mayAsk) return reply.send(none);
     // A pool that cannot be read is treated as empty: nothing is spent that cannot be counted, and the person carries on.
     // A page that came back only hears what is still being written or was just written: it spends nothing, so no pool is read for it.
-    if (body.data.join_only === true) return reply.send(AskClarifyResponseSchema.parse(await options.askClarify!.joined?.(asker.ownerRef, question) ?? none));
+    if (body.data.join_only === true) return reply.send(AskClarifyResponseSchema.parse(await options.askClarify!.joined?.(asker.ownerRef, question, body.data.with_outcome === true) ?? none));
     const pool = options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
       : await options.askRoom.readPersonPool(asker.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
     if (pool.empty) return reply.send(none);
-    const answer = AskClarifyResponseSchema.parse(await options.askClarify!.read(asker.ownerRef, question, pool.funding, earlier));
+    // Intent first (plan 2026-12-21, Task 3): a page that shows the outcome question asks for it; an older page never does, and its read is today's.
+    const reader = options.askClarify!;
+    const answer = AskClarifyResponseSchema.parse(body.data.with_outcome === true ? await reader.read(asker.ownerRef, question, pool.funding, earlier, true)
+      : await reader.read(asker.ownerRef, question, pool.funding, earlier));
     // An answer given is kept with the question at once, whether or not the page is still there to save it.
     if (answer.source === "AI") void startKeeping.finish(callerOfAsker(asker), null, { kind: "CLARIFY", readLine: question, clarify: answer });
     return reply.send(answer);
@@ -6095,6 +6178,12 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (error.code === START_PATHS_INVALID) return { status: 400, code: error.code };
     return error.code === START_PATHS_STALE || error.code === START_PATHS_EXPIRED ? { status: 409, code: error.code } : null;
   };
+  /**
+   * An answer's words as the person's own, for the front door's screen: the question as the page sent it (an outcome question's text is
+   * the page's), the answer, and a typed answer's brief (Task 6 fix round 1, finding 2).
+   */
+  const startAnswerWords = (answers: readonly PurposeAnswer[] | undefined): readonly string[] => (answers ?? []).flatMap((one) =>
+    [one.question, one.answer, ...(one.brief === undefined ? [] : [one.brief])]);
   const startMalformed = (reply: FastifyReply) => reply.status(400).send({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
   const startLineTooLong = (line: string): boolean => Buffer.byteLength(line, "utf8") > ASK_QUESTION_MAX_BYTES;
   /** A step that threw: one content-free line; the person is answered none TRANSPORT. */
@@ -6115,6 +6204,44 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     stream.write("none", { reason });
     stream.end("end", { reason: "NONE" });
   };
+  /**
+   * The check's and the lists' sender: every event, a kept reading's replayed ones too, is read by the contract before it is written; one
+   * it refuses: none TRANSPORT.
+   */
+  const startSenderOf = <E extends Readonly<{ event: string; data: unknown }>>(stream: StartStream, schema: z.ZodType<E>) => (event: E): void => {
+    const read = schema.safeParse(event);
+    if (!read.success) streamNone(stream, "TRANSPORT");
+    else if (read.data.event === "end") stream.end(read.data.event, read.data.data);
+    else stream.write(read.data.event, read.data.data);
+  };
+
+  /**
+   * Intent first (plan 2026-12-21, Task 5): THE CHECK AT NEXT, its own call, before any list: the lists route's front door, admission and
+   * stream, and the step's check alone (the signed check, the language offer, the refusal or none, then one end). It writes no list.
+   */
+  api.post("/v1/asks/paths/check", routePolicy("POST /v1/asks/paths/check"), async (request, reply) => {
+    const asker = request.authenticatedSession;
+    if (asker === undefined) return reply.status(401).send({ error: "SESSION_REQUIRED" });
+    if (!startStepAdmitted(reply, "POST /v1/asks/paths/check", asker)) return reply;
+    const clientGone = startClientGoneOf(reply);
+    const body = StartCheckRequestSchema.safeParse(request.body);
+    if (!body.success || startLineTooLong(body.data.question_line)) return startMalformed(reply);
+    const asked = body.data;
+    const original = asked.question_language_choice?.original_question_line;
+    const front = await startFront(request, asker, original === undefined ? [asked.question_line] : [asked.question_line, original]);
+    const stream = startStreamOf(request, reply, clientGone, front, (cause, open) => {
+      if (cause === "DRAINING") open.end("end", { reason: "DRAINING" });
+      else streamNone(open, "DEADLINE");
+    });
+    if ("none" in front) return streamNone(stream, front.none);
+    try {
+      await front.port.check({ ...asked, ...front.context, country: edgeCountry(request.headers), textGoesPublic: nextTextGoesPublic(front.context.planKey) },
+        startSenderOf(stream, StartCheckEventSchema), stream.signal);
+    } catch {
+      startStepFailed("POST /v1/asks/paths/check");
+    }
+    if (!stream.ended()) streamNone(stream, "TRANSPORT");
+  });
 
   api.post("/v1/asks/paths/lists", routePolicy("POST /v1/asks/paths/lists"), async (request, reply) => {
     const asker = request.authenticatedSession;
@@ -6122,28 +6249,36 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (!startStepAdmitted(reply, "POST /v1/asks/paths/lists", asker)) return reply;
     const clientGone = startClientGoneOf(reply);
     const body = StartListsRequestSchema.safeParse(request.body);
-    if (!body.success || startLineTooLong(body.data.question_line)) return startMalformed(reply);
+    if (!body.success || startLineTooLong(body.data.question_line) || startLineTooLong(body.data.box_line)) return startMalformed(reply);
     const asked = body.data;
     const original = asked.question_language_choice?.original_question_line;
-    const front = await startFront(request, asker, original === undefined ? [asked.question_line] : [asked.question_line, original], asked.join_only === true);
+    // Intent first (Task 6): the person's own words are the line, the box as it stands and their answers (each one's question and a typed
+    // one's brief too).
+    const front = await startFront(request, asker, [asked.question_line, ...(original === undefined ? [] : [original]), asked.box_line,
+      ...startAnswerWords(asked.said.answers)], asked.join_only === true);
+    // Task 6: the posted check verified before the stream opens, as the step will verify it: the line read at Next compared, the version
+    // not (answer Q8); a check for another line is 409 START_PATHS_STALE.
+    if (!("none" in front)) {
+      try {
+        verifyStartListsCheck(front.key, { ownerScope: front.context.ownerScope, questionLine: asked.question_line, planKey: front.context.planKey,
+          ref: asked.check });
+      } catch (error) {
+        const refused = startRefusalOf(error);
+        if (refused === null) throw error;
+        return reply.status(refused.status).send({ error: refused.code, message: refused.code });
+      }
+    }
     // Draining: the lists end DRAINING (the page reads again from the next process); past the stream's longest life: none DEADLINE.
     const stream = startStreamOf(request, reply, clientGone, front, (cause, open) => {
       if (cause === "DRAINING") open.end("end", { reason: "DRAINING" });
       else streamNone(open, "DEADLINE");
     });
     if ("none" in front) return streamNone(stream, front.none);
-    // Every event, a kept reading's replayed ones too, is read by the contract before it is written; one it refuses: none TRANSPORT.
-    const send = (event: StartListsEvent): void => {
-      const read = StartListsEventSchema.safeParse(event);
-      if (!read.success) streamNone(stream, "TRANSPORT");
-      else if (read.data.event === "end") stream.end(read.data.event, read.data.data);
-      else stream.write(read.data.event, read.data.data);
-    };
     try {
-      const textGoesPublic = nextTextGoesPublic(front.context.planKey);
       const keeper = startKeeping.keeperFor(callerOfAsker(asker), { ownerScope: front.context.ownerScope, planKey: front.context.planKey },
         { readLine: asked.question_line, readingLevel: asked.reading_level });
-      await front.port.lists({ ...asked, ...front.context, country: edgeCountry(request.headers), textGoesPublic }, send, stream.signal, keeper);
+      await front.port.lists({ ...asked, ...front.context, country: edgeCountry(request.headers), textGoesPublic: nextTextGoesPublic(front.context.planKey) },
+        startSenderOf(stream, StartListsEventSchema), stream.signal, keeper);
     } catch {
       startStepFailed("POST /v1/asks/paths/lists");
     }
@@ -6158,8 +6293,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const body = StartMergeRequestSchema.safeParse(request.body);
     if (!body.success || startLineTooLong(body.data.question_line)) return startMalformed(reply);
     const asked = body.data;
-    // The person's own words: the line, their answers to the clarifying questions and what matters to them (the lists are the AIs').
-    const front = await startFront(request, asker, [asked.question_line, ...(asked.clarify?.answers ?? []).map((one) => one.answer),
+    // The person's own words: the line, their answers to the clarifying questions (each one's question and a typed one's brief too) and
+    // what matters to them (the lists are the AIs').
+    const front = await startFront(request, asker, [asked.question_line, ...startAnswerWords(asked.clarify?.answers),
       ...(asked.clarify?.matters === undefined ? [] : [asked.clarify.matters])], asked.join_only === true);
     // Verified before the stream opens, as the step will verify them: the line read at Next compared, the version not (answer Q8).
     if (!("none" in front)) {
@@ -6276,13 +6412,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const parent = ask.parent;
     if (parent === undefined) throw new TypedDomainError("CARRY_ON_DIG_INVALID", "A carry-on dig names its debate");
     const level = options.digModel === undefined ? null : await options.digModel.readDigLevel(asker.ownerRef, parent.parent_run_id);
+    // As the ask prices it: a dig of a debate that has an end game plans its answer written again.
+    const rootResult = await digRootHasEndGame(await digRootAskedOf(asker.ownerRef, parent.parent_run_id));
     const view = await admissionView();
     const decided = await decideRoomSettingsAndPlan({ plan_tier: ask.plan_tier, composition_budget_tier: ask.composition_budget_tier,
       depth_params: ask.depth_params }, asker.ownerRef, options.askBilling);
     return roomQuestionOf({ access: Object.freeze({ ownerRef: asker.ownerRef, legacyAskerId: null }), view, settings: decided.settings,
       roomPlanKey: debateShapePlanKeyOf(decided.planId, decided.settings.plan_tier),
       dig: Object.freeze({ parentRunId: parent.parent_run_id, mode: parent.mode, picks: parent.picks?.length ?? null,
-        ...(level === null ? {} : { level: level + 1 }) }), paths: undefined });
+        ...(level === null ? {} : { level: level + 1 }), ...(rootResult ? { rootResult: true as const } : {}) }), paths: undefined });
   };
   api.get<{ Querystring: Record<string, unknown> }>("/v1/asks/room", routePolicy("GET /v1/asks/room"), async (request, reply) => {
     // Paid plans P4-G (go-live row 31): the room read is the estimator and the room's reads on every call, so it
@@ -6298,6 +6436,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // check it (the person's, below the deepest level), and the answer gives the dig's share of today.
     let digParent = query.data.dig_parent;
     let digLevel: number | undefined;
+    let digRootResult = false;
     if (digParent !== undefined && options.digModel !== undefined) {
       const level = access.ownerRef === null ? null : await options.digModel.readDigLevel(access.ownerRef, digParent);
       if (level === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
@@ -6305,6 +6444,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         return reply.status(409).send(DigTooDeepSchema.parse({ error: DIG_TOO_DEEP, message: DIG_TOO_DEEP, level_max: DIG_LEVEL_MAX }));
       }
       digLevel = level + 1;
+      // As the ask prices it: a dig of a debate that has an end game plans its answer written again.
+      digRootResult = await digRootHasEndGame(await digRootAskedOf(access.ownerRef!, digParent));
     }
     // A dig on a public page names the page, not a run: the debate it digs and its level are read from the public tree, as its ask's
     // admission reads them (`admitPublicDig`), and its share is then a dig's like any other.
@@ -6317,10 +6458,11 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       }
       digParent = read.parent_run_id;
       digLevel = read.level;
+      digRootResult = await digRootHasEndGame({ page: query.data.dig_public_ref });
     }
     const digMember = digParent === undefined ? {} : {
       dig: Object.freeze({ parentRunId: digParent, mode: query.data.dig_mode ?? "quick" as const, picks: query.data.dig_picks ?? null,
-        ...(digLevel === undefined ? {} : { level: digLevel }) })
+        ...(digLevel === undefined ? {} : { level: digLevel }), ...(digRootResult ? { rootResult: true as const } : {}) })
     };
     // Side-by-side spec §13 (S10): the active version's rows, read once for this request; the room estimates with it.
     const view = await admissionView();
@@ -6352,7 +6494,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       const maxPaths = Math.max(...startWidths.options);
       const web = webSitesForAsk({ searchGate, shape: null,
         shapeV2: { plan: roomPlanKey, paths: maxPaths }, depth: query.data.depth, parent: undefined });
-      return { start: Object.freeze({ maxPaths, web: web?.depth ?? null }) };
+      // The end game, stage 1: the page's word that the person asked for a thing counts where the ask's own would (`askWritesEndGame`).
+      const thing = query.data.wants_thing === "1" && policyWritesEndGame(view.debateShapePolicy);
+      return { start: Object.freeze({ maxPaths, web: web?.depth ?? null, ...(thing ? { result: true as const } : {}) }) };
     })();
     // V4 start step, Task 79b (owner answer Q19 of 4 Nov, "a dig's share follows a combine"; spec 2026-11-03 §4.4): a dig's read where
     // the start step runs for this person on the view's version (the same widths: such a dig is argued as paths, one per pick or as the
@@ -7643,7 +7787,6 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       readPersonPool: async (ownerRef, now) => options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
         : options.askRoom.readPersonPool(ownerRef, now),
       textGoesPublic: (planKey) => nextTextGoesPublic(planKey),
-      clarify: async (ownerRef, line, funding) => options.askClarify === undefined ? { source: "NONE" } : options.askClarify.read(ownerRef, line, funding),
       clock: () => new Date(),
       report: (line) => { console.error(JSON.stringify(line)); }
     };
@@ -9039,7 +9182,7 @@ export class PostgresAskApplication implements AskApplication {
     session: Session,
     principal: AskPrincipal,
     startHandOver?: AskStartHandOver,
-    admitted?: Readonly<{ digLevel?: number; runId?: string }>
+    admitted?: Readonly<{ digLevel?: number; runId?: string; rootResult?: true }>
   ): Promise<AskAccepted> {
     // Side-by-side spec §13 (S10): the active settings version, read ONCE, first, before anything is decided; every
     // step of this ask, and everything frozen at its admission, reads `settings` (that version over the process members).
@@ -9157,7 +9300,7 @@ export class PostgresAskApplication implements AskApplication {
       start = startOfAsk({
         widths: startStepWidthsFor({ policy: shapePolicy, scorecardInForce: settings.modelPicker?.scorecard.state === "VALID",
           serverPrincipal: principal.kind === "server" }, shapePlan),
-        plan: shapePlan, registerVersion: settings.registerVersion, ask, handOver: startHandOver ?? null
+        plan: shapePlan, registerVersion: settings.registerVersion, ask, handOver: startHandOver ?? null, policy: shapePolicy
       });
     } catch (error) {
       markAskRefusal(error);
@@ -9177,7 +9320,7 @@ export class PostgresAskApplication implements AskApplication {
     if (settings.room !== undefined) {
       const accepted = await this.#submitWithRoom(
         settings, ask, plannedAsk, session, principal, ownership, settings.room, substitutedAt, shapePlan, questionLanguageLock,
-        settingsUnavailable, digRun, start, fundingBasis, admitted?.digLevel, admitted?.runId
+        settingsUnavailable, digRun, start, fundingBasis, admitted?.digLevel, admitted?.runId, admitted?.rootResult
       );
       return Object.freeze({ ...accepted, ...appliedField });
     }
@@ -9235,7 +9378,9 @@ export class PostgresAskApplication implements AskApplication {
             critic_unavailable_cap: criticUnavailableCap,
             ...questionLanguageAskContractMember(storedLanguageLock),
             // V4 start step, Task 35: the carry-on box, on receipt v2 only, when asked (never on a dig).
-            ...startAskContractMember(start, envelopeBasis)
+            ...startAskContractMember(start, envelopeBasis),
+            // Intent first, part 2: a dig's run says it is one, so its runner keeps today's wording (never a result debate's).
+            ...digAskContractMember(ask)
           },
           batteryRows: createInitialBatteryRows({ settlementWatchHandle: settings.settlementWatchHandle })
         },lease.client);
@@ -9447,7 +9592,8 @@ export class PostgresAskApplication implements AskApplication {
     start: AskStart | null,
     fundingBasis?: FundingBasis,
     digLevel?: number,
-    chosenRunId?: string
+    chosenRunId?: string,
+    rootResult?: true
   ): Promise<AskAccepted> {
     if (!Object.hasOwn(PLAN_TIER_ROSTERS, ask.plan_tier as string)) {
       throw new AskRefusal(new TypedDomainError("ASK_PLAN_TIER_INVALID", "The plan tier must be free or premium"));
@@ -9458,7 +9604,7 @@ export class PostgresAskApplication implements AskApplication {
     const unavailable = settingsUnavailable ? { settingsUnavailable: true as const } : {};
     // The expected figure's choices for this ask, as GET /v1/asks/room derives them for the same choices: a debate's start or a dig,
     // the web depth its receipt would read at (`webSitesForAsk`, this site's search gate), and where its paths come from.
-    const expectedChoices = start === null ? {} : { expected: expectedChoicesOfAsk(settings, ask, shapePlan, start, digRun, digLevel) };
+    const expectedChoices = start === null ? {} : { expected: expectedChoicesOfAsk(settings, ask, shapePlan, start, digRun, digLevel, rootResult) };
     // V4 start step, Task 37: the room estimates a path debate for the start's paths (the person's, or the default width).
     const question = Object.freeze({ access: ownership, registerVersion: settings.registerVersion, settingsClass: runSettingsClassOfAsk(ask,settings.previewProviderTestConfig,shapePlan,start?.shape.paths), ...unavailable, ...expectedChoices, ...(fundingBasis === undefined ? {} : {fundingBasis}) });
     const admissionPool = principal.kind === "server"
@@ -9555,7 +9701,9 @@ export class PostgresAskApplication implements AskApplication {
               critic_unavailable_cap: evaluated.criticUnavailableCap,
               ...questionLanguageAskContractMember(storedLanguageLock),
               // V4 start step, Task 35: the carry-on box, on receipt v2 only, when asked (never on a dig).
-              ...startAskContractMember(start, evaluated.envelopeBasis)
+              ...startAskContractMember(start, evaluated.envelopeBasis),
+              // Intent first, part 2: a dig's run says it is one, so its runner keeps today's wording (never a result debate's).
+              ...digAskContractMember(runAsk)
             },
             batteryRows: createInitialBatteryRows({ settlementWatchHandle: settings.settlementWatchHandle })
           }, lease.client);
@@ -9940,12 +10088,16 @@ export class PostgresAskApplication implements AskApplication {
     // composed) are planned with it, the start priced only where the start step runs for that person on this version
     // (`startStepWidthsFor`, submit's one v2 predicate; an owner's encrypted run is the signed-in person's).
     const startPaths = settings.startPaths === undefined ? null : await settings.startPaths.readStartPaths(run.runId);
-    // A waiting run admitted on one company (its receipt's member) keeps the sign its person gave; nothing else carries it.
-    const oneCompanySigned = await readRunReceiptOneCompany(this.pool, run.runId);
+    // What only the waiting run's own receipt carries: the sign its person gave to start on one company, and the count of attackers it
+    // started with. Whichever way it starts, the thing its person asked for is never dropped silently (`planReadmission`).
+    const { oneCompanySigned, startedAttackers } = await readWaitingReceiptFacts(this.pool, run.runId);
     const choices = {
-      stored, planId: first.planId, settings, startPaths,
+      stored, planId: first.planId, settings, startPaths, startedAttackers,
       startWidths: (shapePlan: DebateShapePlanKey) => startStepWidthsFor({ policy: settings.debateShapePolicy ?? null,
-        scorecardInForce: settings.modelPicker?.scorecard.state === "VALID", serverPrincipal: stored.contentEncrypted && run.ownerRef !== null }, shapePlan)
+        scorecardInForce: settings.modelPicker?.scorecard.state === "VALID", serverPrincipal: stored.contentEncrypted && run.ownerRef !== null }, shapePlan),
+      // Intent first, part 3a, Task 7: the waiting run's lines (the ones the new run is given), so its end game's attackers are priced again.
+      ...(stored.contentEncrypted && run.ownerRef !== null && settings.purposeLines !== undefined
+        ? { readPurposeLines: () => openPurposeLinesOf(this.pool, run.ownerRef!, run.runId) } : {})
     };
     const handover = await this.#planHandover(run, settings, choices, first.dig === true);
     const plan = handover.kind !== "NOT_CARRIED" ? handover : await planReadmission({
@@ -9975,6 +10127,10 @@ export class PostgresAskApplication implements AskApplication {
         });
         // The START committed (edge, hold, first job): from here only the lease's release can throw.
         if (outcome.kind === "STARTED") readmitted.startedRunId = outcome.runId;
+        // Said only when the room closes the run on it, not at each tick a full room keeps it waiting.
+        if (outcome.kind === "ASK_AGAIN" && plan.kind === "ASK_AGAIN" && plan.code !== undefined) {
+          console.info(JSON.stringify(Object.freeze({ event: "api.wait.readmission_ask_again", runId: run.runId, code: plan.code })));
+        }
         return outcome;
       } catch (error) {
         if (error instanceof TypedDomainError && error.code === "RUN_READMISSION_TAKEN") {
@@ -10313,7 +10469,7 @@ export class PostgresAskApplication implements AskApplication {
    * that failed carries nothing on. An R22 debate gets none of these members.
    */
   async #runPaths(runId: string, state: RunLoadingProjection["state"], ownership: RunOwnershipAccess):
-    Promise<Pick<RunProjection, "branches" | "path_progress" | "carry_on_part">> {
+    Promise<Pick<RunProjection, "branches" | "path_progress" | "carry_on_part" | "answer_step">> {
     const branches = await this.#serve.readRunBranches(runId, ownership);
     const progress = await this.#serve.readRunPathProgress(runId, ownership);
     if (progress === null) return {};
@@ -10324,7 +10480,10 @@ export class PostgresAskApplication implements AskApplication {
       return { path_progress: [], ...(part === "ANSWER" ? { carry_on_part: part } : {}) };
     }
     const part = state === "FAILED" || !branches.carry_on_to_report ? null : await this.#carryOnPartOf(runId, runSettled, ownership.ownerRef);
-    return { branches, path_progress: [...progress], ...(part === null ? {} : { carry_on_part: part }) };
+    // The end game, stage 1: every path done and the debate still running, its answer is being written, then checked.
+    const answering = state !== "FAILED" && !runSettled && branches.paths.every((path) => path.state !== "LOOKING");
+    const step = answering ? await this.#serve.readRunAnswerStep(runId, ownership) : null;
+    return { branches, path_progress: [...progress], ...(part === null ? {} : { carry_on_part: part }), ...(step === null ? {} : { answer_step: step }) };
   }
 
   /** Task 57b: whether the person ticked the carry-on box at Start, from the run's own stored ask contract (`startAskContractMember`). */
@@ -10637,13 +10796,17 @@ export class PostgresAskApplication implements AskApplication {
  */
 export function expectedChoicesOfAsk(settings: Pick<RunCreationSettings, "previewProviderTestConfig">,
   ask: Pick<AskRequest, "depth_params" | "parent" | "public_parent">, shapePlan: DebateShapePlanKey, start: Pick<AskStart, "shape">,
-  digRun: boolean, digLevel?: number): NonNullable<RoomQuestion["expected"]> {
+  digRun: boolean, digLevel?: number, rootResult?: true): NonNullable<RoomQuestion["expected"]> {
   const config = settings.previewProviderTestConfig;
   const web = webSitesForAsk({ searchGate: config !== undefined && previewGateSocket(config, "perplexity") !== undefined, shape: null,
     shapeV2: { plan: shapePlan, paths: start.shape.paths, pathsSource: start.shape.pathsSource },
     depth: Number(ask.depth_params.depth), parent: digParentOfAsk(ask) });
   return Object.freeze({ origin: digRun ? "DIG" as const : "START" as const, web: web?.depth ?? null, pathsSource: start.shape.pathsSource,
-    digLevel: digRun ? digLevel ?? 1 : 1 });
+    digLevel: digRun ? digLevel ?? 1 : 1,
+    // An ask that asked for a thing is expected with its end game's calls (never a dig: `startOfAsk`).
+    ...(start.shape.result === true && !digRun ? { result: true as const } : {}),
+    // Task 8 review, fix 1: a dig of a debate that has a result (the route's read of its root) plans the result built again.
+    ...(digRun && rootResult === true ? { rootResult: true as const } : {}) });
 }
 
 /**

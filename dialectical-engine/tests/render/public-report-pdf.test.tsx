@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { ContractHttpError, PublicDebateSchema, type PublicDebate, type RunTotals } from "@debateai/contract";
+import { ContractHttpError, PublicDebateSchema, type CorrectedEndGame, type EndGame, type PublicDebate, type RunTotals } from "@debateai/contract";
 import { AI_GENERATED_HEADER, AI_GENERATED_HEADER_VALUE } from "../../apps/ui/lib/aiDisclosure.js";
 import { loadNamespace } from "../../apps/ui/lib/i18n/server.js";
 import type { FinishedInvestigationReport } from "../../apps/ui/lib/report/investigationReportModel.js";
@@ -18,6 +18,8 @@ import { clientIpNetworkScope as apiNetworkScope } from "../../apps/api/src/clie
 import { publicReportWebChecked } from "../../apps/ui/lib/v4/publicReport.js";
 import { asFinishedReport, newestPublicReport, publicReportButtonState, publicReportHref, publicReportPdfHref, reportVersionParam } from "../../apps/ui/lib/v4/publicReport.js";
 import { PUBLIC_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
+import { END_GAME_SCENES } from "../../tools/v4-mock-api/seed.js";
+import { ADVICE, correctedGame, reasonsCorrectedGame } from "../support/end-game-corrected.js";
 
 /*
  * The report is for everyone: a public debate's report has a full page of its own and a PDF any visitor can download, signed in or
@@ -33,6 +35,14 @@ function twoReports(over: Partial<PublicDebate> = {}): PublicDebate {
   const first = page.reports![0]!;
   return { ...page, reports: [first, { ...first, report_version: 2, written_at: "2026-11-30T10:00:00.000Z", answer: { segments: ["The newer answer."] } }],
     calls: { paths: [], totals: TOTALS }, ...over };
+}
+
+const RECIPE = END_GAME_SCENES.find((scene) => scene.key === "RECIPE")!.endGame;
+type Holds = Readonly<{ end_game?: EndGame | CorrectedEndGame; advice_line?: true }>;
+/** The page with its newest report holding this. */
+function holding(holds: Holds): PublicDebate {
+  const page = twoReports();
+  return PublicDebateSchema.parse({ ...page, reports: [page.reports![0]!, { ...page.reports![1]!, ...holds }] });
 }
 
 const load = (locale: string, namespace: "public" | "compose" | "v4") => loadNamespace(locale as never, namespace);
@@ -77,6 +87,14 @@ describe("the report button's state and its addresses", () => {
       answer: report.answer, story: report.story, sources: report.sources, shortened: false });
     // Nothing of the public copy's own is carried over: no writer, nothing the owner's report does not have.
     expect(Object.keys(finished)).not.toContain("writer");
+    // The thing the person asked for goes with its version; without one, the advice line does; never both, and neither where the read has none.
+    expect(finished).not.toHaveProperty("end_game");
+    expect(finished).not.toHaveProperty("advice_line");
+    for (const end_game of [RECIPE, correctedGame(true)]) {
+      expect(asFinishedReport({ ...report, end_game }).end_game).toEqual(end_game);
+      expect(asFinishedReport({ ...report, end_game, advice_line: true })).not.toHaveProperty("advice_line");
+    }
+    expect(asFinishedReport({ ...report, advice_line: true }).advice_line).toBe(true);
   });
 });
 
@@ -96,6 +114,30 @@ describe("GET and HEAD /public/debate/{public_ref}/report/pdf", () => {
     expect(made!.totals).toEqual(TOTALS);
     expect(made!.catalogs.totalsCatalog).toBeDefined();
   });
+
+  it("what the newest version holds is what the document prints: the thing asked for, the team's corrected lines, the warning alone, or none of them", async () => {
+    const madeOf = async (holds: Holds) => {
+      let made: Made | null = null;
+      expect((await handlePublicReportRequest(input({ render: async (given) => { made = given; return Buffer.from("%PDF-"); } }, holding(holds)))).status).toBe(200);
+      return buildInvestigationReportPdfModel(made!);
+    };
+    expect((await madeOf({ end_game: RECIPE })).endGame!.rows).toHaveLength(31);
+    for (const harm of [true, false]) {
+      expect((await madeOf({ end_game: correctedGame(harm) })).endGame).toMatchObject({ askedFor: null, title: null, basis: null, warning: harm ? ADVICE : null,
+        correctedNote: "Corrected by our team", couldChange: null, why: null, setAside: null, details: ["The lower heat is safer for the middle."] });
+    }
+    const reasons = (await madeOf({ end_game: reasonsCorrectedGame() })).endGame!;
+    expect([reasons.rows.map((row) => row.name).includes("Butter: 180 g"), reasons.details]).toEqual([true, ["Shorter reasons."]]);
+    expect(await madeOf({ advice_line: true })).toMatchObject({ endGame: null, adviceLine: ADVICE });
+    expect(await madeOf({})).toMatchObject({ endGame: null, adviceLine: null });
+  });
+
+  it("one the team corrected makes a real PDF, with the warning and without it", async () => {
+    for (const harm of [true, false]) {
+      const response = await handlePublicReportRequest(input({ render: renderInvestigationReportPdf }, holding({ end_game: correctedGame(harm) })));
+      expect(Buffer.from(await response.arrayBuffer()).subarray(0, 5).toString("latin1")).toBe("%PDF-");
+    }
+  }, 120_000);
 
   it("an earlier report by its version, without the totals of now (it was written with fewer digs)", async () => {
     let made: Made | null = null;
@@ -206,7 +248,7 @@ describe("only AIs from one company took part (the public read's one_company)", 
   });
 });
 
-describe("the kept documents (one drawing per report, language and totals line)", () => {
+describe("the kept documents (one drawing per printed words)", () => {
   it("a second visitor gets the kept document without a new drawing, but only after the public read answered with the report", async () => {
     const cache = new PublicReportPdfCache();
     const render = vi.fn(async () => Buffer.from("%PDF-one"));
@@ -227,6 +269,32 @@ describe("the kept documents (one drawing per report, language and totals line)"
     await handlePublicReportRequest(input({ cache, render }, twoReports({ calls: { paths: [], totals: { ...TOTALS, digs: 2 } } })));
     await handlePublicReportRequest(input({ cache, render, version: 1 }));
     expect(render).toHaveBeenCalledTimes(4);
+  });
+
+  // The key follows what is printed, so whatever changes the document (a correction by the team, a late "could not check" line) makes the
+  // next request draw it again, and nothing else does.
+  it("after the team corrects the answer, the next request draws a new document; the same words are the kept one", async () => {
+    const cache = new PublicReportPdfCache();
+    const made: Made[] = [];
+    const render = vi.fn(async (given: Made) => { made.push(given); return Buffer.from(`%PDF-${String(made.length)}`); });
+    const ask = async (page: PublicDebate) => Buffer.from(await (await handlePublicReportRequest(input({ cache, render }, page))).arrayBuffer()).toString();
+    expect(await ask(holding({ end_game: RECIPE }))).toBe("%PDF-1");
+    expect(await ask(holding({ end_game: RECIPE }))).toBe("%PDF-1");
+    expect(await ask(holding({ end_game: correctedGame(false) }))).toBe("%PDF-2");
+    expect("corrected" in made[1]!.version.end_game!).toBe(true);
+    expect(await ask(holding({ end_game: correctedGame(true) }))).toBe("%PDF-3");
+    expect(await ask(holding({ end_game: correctedGame(true, { details: ["Shorter reasons."] }) }))).toBe("%PDF-4");
+    expect(await ask(holding({ advice_line: true }))).toBe("%PDF-5");
+    expect(await ask(holding({}))).toBe("%PDF-6");
+    // Its plain answer and its story, corrected: new words, a new document.
+    const page = holding({});
+    const reports = page.reports!;
+    expect(await ask({ ...page, reports: [reports[0]!, { ...reports[1]!, answer: { segments: ["The corrected answer."] } }] })).toBe("%PDF-7");
+    expect(await ask({ ...page, reports: [reports[0]!, { ...reports[1]!, answer_not_checked: true, state: "READY_WITH_RESERVATION" }] })).toBe("%PDF-8");
+    // What is not printed draws nothing new: another writer, a point's `would_change`.
+    expect(await ask({ ...page, reports: [reports[0]!, { ...reports[1]!, writer: null }] })).toBe("%PDF-6");
+    expect(await ask(holding({ end_game: { ...RECIPE, open: RECIPE.open.map((item) => ({ ...item, would_change: null })) } }))).toBe("%PDF-1");
+    expect(render).toHaveBeenCalledTimes(8);
   });
 
   it("two visitors asking at once share one drawing", async () => {

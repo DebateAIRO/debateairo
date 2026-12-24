@@ -81,5 +81,7 @@ function debateRoleOfKey(key: string): DebateRole | null {
   if (base.startsWith("JUDGE:review:")) return "REVIEWER";
   if (base.startsWith("COMPOSER:SYNTHESIZER:")) return "ANSWER_WRITER";
   if (base.startsWith("POST_COMPOSE_R9:EVALUATOR:")) return "ANSWER_CHECKER";
+  // The end game's attackers (packages/story END_GAME_ATTACK_PREFIX) check the answer: the checker's size, thinking level and final-seat rules.
+  if (base.startsWith("ENDGAME:ATTACK:")) return "ANSWER_CHECKER";
   return null;
 }

@@ -4,9 +4,10 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  AskClarifyResponseSchema, AskRequestSchema, FREE_PUBLIC_NOTICE_REQUIRED, SignedStartMenuSchema, START_PATHS_NARROWED, START_PATHS_STALE,
-  StartCombineResponseSchema, StartFitResponseSchema, StartListsEventSchema, StartMergeEventSchema, StartStepRoomSchema,
-  type AskRequest, type SignedStartList, type SignedStartMenu, type StartListsEvent
+  AskClarifyResponseSchema, AskRequestSchema, assumedPurposeAnswersOf, askQuestionMaxBytes, FREE_PUBLIC_NOTICE_REQUIRED, PurposeAnswerSchema, SignedStartMenuSchema, START_PATHS_INVALID,
+  START_PATHS_NARROWED, START_PATHS_STALE, StartCheckEventSchema, StartCheckRequestSchema, StartCombineResponseSchema, StartFitResponseSchema,
+  StartListsEventSchema, StartListsRequestSchema, StartMergeEventSchema, StartStepRoomSchema,
+  type AskRequest, type SignedStartList, type SignedStartMenu, type StartCheckEvent, type StartListsEvent, type StartListsRequest
 } from "../../packages/contract/src/index.js";
 import { parseStartStepFrames } from "../../packages/contract/src/client.js";
 import { ASK_CLARIFY_PAGE_WAIT_MS } from "../../apps/ui/lib/v4/clarifyWait.js";
@@ -83,7 +84,26 @@ async function post(path: string, body: unknown, runMs: number, plan: "PLUS" | "
 }
 const framesOf = (res: FakeResponse): readonly Readonly<{ event: string; data: unknown }>[] => parseStartStepFrames(`${res.text}\n\n`).events;
 const listEventsOf = (res: FakeResponse): StartListsEvent[] => framesOf(res).map((one) => StartListsEventSchema.parse(one));
+const checkEventsOf = (res: FakeResponse): StartCheckEvent[] => framesOf(res).map((one) => StartCheckEventSchema.parse(one));
 const jsonOf = (res: FakeResponse): unknown => JSON.parse(res.text);
+
+/*
+ * Intent first (plan 2026-12-21, Task 9): the check at Next is its own call (POST /v1/asks/paths/check), and the lists are posted later
+ * with the signed check, the question box as it stands and every answer (`StartListsRequestSchema`).
+ */
+const CHECK = "/v1/asks/paths/check";
+/** The check at Next for a line: its signed check token (the check comes first, then one end DONE). */
+async function checkOf(line: string, plan: "PLUS" | "FREE" = "PLUS", extra: Readonly<Record<string, unknown>> = {}): Promise<string> {
+  const events = checkEventsOf(await post(CHECK, StartCheckRequestSchema.parse({ question_line: line, reading_level: "plain", ...extra }), 2_000, plan));
+  expect(events.map((one) => one.event)).toEqual(["check", "end"]);
+  expect(events[1]).toEqual({ event: "end", data: { reason: "DONE" } });
+  return events[0]!.event === "check" ? events[0]!.data.check_ref : "";
+}
+/** The lists body, as the page posts it at "Show me the paths": by default the box holds the bare line and no answer was given. */
+const listsBody = (line: string, check: string, extra: Readonly<Record<string, unknown>> = {}): StartListsRequest =>
+  StartListsRequestSchema.parse({ question_line: line, check, reading_level: "plain", box_line: line, said: { answers: [] }, ...extra });
+const viewpointTitlesOf = (events: readonly StartListsEvent[]): string[] => events.flatMap((one) =>
+  (one.event === "list" || one.event === "late_list" ? one.data.list.list.viewpoints.map((viewpoint) => viewpoint.title) : []));
 
 const listsOf = (script: readonly Timed[], name: "list" | "late_list"): SignedStartList[] =>
   script.flatMap((one) => (one.event.event === name ? [one.event.data.list] : []));
@@ -222,7 +242,7 @@ describe("V4 mock API: the merge, combine and fit (Task 80)", () => {
 
 describe("V4 mock API: the step's routes (Task 80)", () => {
   it("the same words twice read once: the second post replays the same lists, and no counter or usage moves (ask-f9)", async () => {
-    const body = { question_line: QUESTION, reading_level: "plain" };
+    const body = listsBody(QUESTION, await checkOf(QUESTION));
     const first = await post(LISTS, body, 13_000);
     expect(first.statusCode).toBe(200);
     expect(String(first.headers["content-type"])).toContain("text/event-stream");
@@ -239,7 +259,7 @@ describe("V4 mock API: the step's routes (Task 80)", () => {
   });
 
   it("the merge streams its menu and ends DONE; the same merge again is not counted; combine and fit answer JSON and count", async () => {
-    const lists = await post(LISTS, { question_line: QUESTION, reading_level: "plain" }, 13_000);
+    const lists = await post(LISTS, listsBody(QUESTION, await checkOf(QUESTION)), 13_000);
     const events = listEventsOf(lists);
     const checkRef = events[0]!.event === "check" ? events[0]!.data.check_ref : "";
     const inByCut = events.flatMap((one) => (one.event === "list" ? [one.data.list] : []));
@@ -261,21 +281,256 @@ describe("V4 mock API: the step's routes (Task 80)", () => {
     expect(mock.startStepCounters()).toEqual({ lists: 1, merges: 1, combines: 1, fits: 1 });
   });
 
-  it("#mix asks for the language first, and the choice reads the lists", async () => {
-    const offered = listEventsOf(await post(LISTS, { question_line: `${QUESTION} #mix`, reading_level: "plain" }, 2_000));
+  it("#mix: the check at Next asks for the language first, the choice is checked again, and the lists read under it", async () => {
+    const offered = checkEventsOf(await post(CHECK, { question_line: `${QUESTION} #mix`, reading_level: "plain" }, 2_000));
     expect(offered.map((one) => one.event)).toEqual(["language_offer", "end"]);
     expect(offered[1]).toEqual({ event: "end", data: { reason: "LANGUAGE_CHOICE" } });
     const offer = offered[0]!.event === "language_offer" ? offered[0]!.data.offer : null;
-    const chosen = listEventsOf(await post(LISTS, { question_line: offer!.proposed_question, reading_level: "plain",
-      question_language_choice: { check_ref: offer!.check_ref, choice: "USE_REWRITE", original_question_line: `${QUESTION} #mix` } }, 13_000));
-    expect(chosen[0]!.event).toBe("check");
+    const choice = { question_language_choice: { check_ref: offer!.check_ref, choice: "USE_REWRITE", original_question_line: `${QUESTION} #mix` } };
+    const check = await checkOf(offer!.proposed_question, "PLUS", choice);
+    expect(mock.startStepCounters().lists).toBe(0);
+    const chosen = listEventsOf(await post(LISTS, listsBody(offer!.proposed_question, check, choice), 13_000));
+    expect(chosen[0]).toMatchObject({ event: "check", data: { check_ref: check } });
+    expect(chosen.at(-1)).toEqual({ event: "end", data: { reason: "DONE" } });
     expect(mock.startStepCounters().lists).toBe(1);
+  });
+
+  it("the check at Next is its own call: the signed check and one end, no list, nothing counted; the same words get the same check", async () => {
+    const res = await post(CHECK, { question_line: QUESTION, reading_level: "plain" }, 2_000);
+    expect(res.statusCode).toBe(200);
+    expect(String(res.headers["content-type"])).toContain("text/event-stream");
+    const events = checkEventsOf(res);
+    expect(events).toEqual([{ event: "check", data: { check_ref: expect.any(String), language: { code: "en", name: "English" }, seats: 4 } },
+      { event: "end", data: { reason: "DONE" } }]);
+    expect(mock.startStepCounters()).toEqual({ lists: 0, merges: 0, combines: 0, fits: 0 });
+    expect(mock.startStepUsedPercent()).toBe(0);
+    expect(await checkOf(QUESTION)).toBe(events[0]!.event === "check" ? events[0]!.data.check_ref : null);
+    // Free has two seats, #fewpaths one; another line gets another check.
+    expect(checkEventsOf(await post(CHECK, { question_line: QUESTION, reading_level: "plain" }, 2_000, "FREE"))[0]).toMatchObject({ data: { seats: 2 } });
+    expect(checkEventsOf(await post(CHECK, { question_line: `${QUESTION} #fewpaths`, reading_level: "plain" }, 2_000))[0]).toMatchObject({ data: { seats: 1 } });
+    expect(await checkOf(`${QUESTION} Really?`)).not.toBe(await checkOf(QUESTION));
+  });
+
+  it("the check refuses a body that is not the contract's: the lists' members (box_line) are not the check's", async () => {
+    const res = await post(CHECK, { question_line: QUESTION, reading_level: "plain", box_line: QUESTION }, 2_000);
+    expect(res.statusCode).toBe(400);
+    expect(jsonOf(res)).toEqual({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
+  });
+
+  it("the lists need the signed check, the box line and what was said: the body read at Next alone is refused 400", async () => {
+    const check = await checkOf(QUESTION);
+    const whole = listsBody(QUESTION, check);
+    for (const without of ["check", "box_line", "said"] as const) {
+      const { [without]: _left, ...body } = whole;
+      const res = await post(LISTS, body, 2_000);
+      expect(res.statusCode, without).toBe(400);
+      expect(jsonOf(res), without).toEqual({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
+    }
+    expect((await post(LISTS, { question_line: QUESTION, reading_level: "plain" }, 2_000)).statusCode).toBe(400);
+    expect(mock.startStepCounters().lists).toBe(0);
+  });
+
+  it("the posted check is read back before the stream: another line's or another plan's is STALE (409), one the mock never wrote INVALID (400)", async () => {
+    const check = await checkOf(QUESTION);
+    const otherLine = await post(LISTS, listsBody(`${QUESTION} Really?`, check), 2_000);
+    expect([otherLine.statusCode, jsonOf(otherLine)]).toEqual([409, { error: START_PATHS_STALE, message: START_PATHS_STALE }]);
+    const otherPlan = await post(LISTS, listsBody(QUESTION, check), 2_000, "FREE");
+    expect([otherPlan.statusCode, jsonOf(otherPlan)]).toEqual([409, { error: START_PATHS_STALE, message: START_PATHS_STALE }]);
+    const notOurs = await post(LISTS, listsBody(QUESTION, "AAAA.other"), 2_000);
+    expect([notOurs.statusCode, jsonOf(notOurs)]).toEqual([400, { error: START_PATHS_INVALID, message: START_PATHS_INVALID }]);
+    // A list's reference is not a check.
+    const script = mock.mockStartListsScript(QUESTION, "PLUS");
+    const listRef = listsOf(script, "list")[0]!.ref;
+    expect((await post(LISTS, listsBody(QUESTION, listRef), 2_000)).statusCode).toBe(400);
+    expect(mock.startStepCounters().lists).toBe(0);
+  });
+
+  it("the lists read the answers: one viewpoint's title holds the first answer said, the lists stream echoes the posted check", async () => {
+    const check = await checkOf(QUESTION);
+    const answers = [PurposeAnswerSchema.parse({ question: "What do you want the answer for?", answer: "To decide how to vote" }),
+      PurposeAnswerSchema.parse({ question: "Over what time?", answer: "The next 25 years", assumed: true })];
+    const box = `${QUESTION} I want it to decide how to vote.`;
+    const said = listEventsOf(await post(LISTS, listsBody(QUESTION, check, { box_line: box, said: { answers } }), 13_000));
+    expect(said[0]).toEqual({ event: "check", data: { check_ref: check, language: { code: "en", name: "English" }, seats: 4 } });
+    expect(said.at(-1)).toEqual({ event: "end", data: { reason: "DONE" } });
+    expect(viewpointTitlesOf(said).filter((title) => title.includes("To decide how to vote"))).toHaveLength(1);
+    expect(viewpointTitlesOf(said).some((title) => title.includes("The next 25 years"))).toBe(false);
+    // With nothing said, no title holds an answer; the lists are another reading.
+    const plain = listEventsOf(await post(LISTS, listsBody(QUESTION, check), 13_000));
+    expect(viewpointTitlesOf(plain).some((title) => title.includes("To decide how to vote"))).toBe(false);
+    expect(mock.startStepCounters().lists).toBe(2);
+    // The same box and answers again: replayed, not counted; another first answer: a new reading that holds it.
+    expect(listEventsOf(await post(LISTS, listsBody(QUESTION, check, { box_line: box, said: { answers } }), 0))).toEqual(said);
+    expect(mock.startStepCounters().lists).toBe(2);
+    const other = [{ question: "What do you want the answer for?", answer: "To write about it" }];
+    const changed = listEventsOf(await post(LISTS, listsBody(QUESTION, check, { box_line: box, said: { answers: other } }), 13_000));
+    expect(viewpointTitlesOf(changed).filter((title) => title.includes("To write about it"))).toHaveLength(1);
+    expect(mock.startStepCounters().lists).toBe(3);
+    // A long answer is cut to a title's length at a word edge; every event is still the contract's.
+    const long = [{ question: "What do you want the answer for?", answer: `To ${"really ".repeat(30)}decide` }];
+    const cut = listEventsOf(await post(LISTS, listsBody(QUESTION, check, { said: { answers: long } }), 13_000));
+    expect(viewpointTitlesOf(cut).some((title) => title.includes("To really really"))).toBe(true);
+  });
+
+  it("an outcome answer with its result mark and brief is read as any answer (the page sends it as it sends it at Start)", async () => {
+    const reply = AskClarifyResponseSchema.parse(mock.mockClarify({ question_line: QUESTION, with_outcome: true }).body);
+    if (reply.source !== "AI" || reply.outcome === undefined) throw new Error("an outcome question");
+    const at = reply.outcome.briefs.findIndex((brief) => brief !== null);
+    const answer = PurposeAnswerSchema.parse({ question: reply.outcome.text, answer: reply.outcome.answers[at]!, result: true, brief: reply.outcome.briefs[at]! });
+    const check = await checkOf(QUESTION);
+    const events = listEventsOf(await post(LISTS, listsBody(QUESTION, check, { said: { answers: [answer] } }), 13_000));
+    expect(events.at(-1)).toEqual({ event: "end", data: { reason: "DONE" } });
+    expect(viewpointTitlesOf(events).filter((title) => title.includes(reply.outcome!.answers[at]!))).toHaveLength(1);
+  });
+
+  it("a Free person's box line or answers saying #personal are refused as the check refuses them, before any list and with no check first", async () => {
+    const refused = { event: "refused", data: { status: 422, body: { error: "QUESTION_NOT_STARTED", message: "QUESTION_NOT_STARTED",
+      kind: "PERSONAL_DETAILS", screen: "REFUSE", emergency_number: false } } };
+    const check = await checkOf(QUESTION, "FREE");
+    const inBox = listEventsOf(await post(LISTS, listsBody(QUESTION, check, { box_line: `${QUESTION} My neighbour #personal(Ask it plainly.)` }), 5_000, "FREE"));
+    // The wording offered instead is left out: no box holds the text the lists would read.
+    expect(inBox).toEqual([refused, { event: "end", data: { reason: "REFUSED" } }]);
+    const answers = [{ question: "Who is this about?", answer: "My neighbour", brief: "Name them #personal", result: true }];
+    expect(listEventsOf(await post(LISTS, listsBody(QUESTION, check, { said: { answers } }), 5_000, "FREE"))).toEqual(
+      [refused, { event: "end", data: { reason: "REFUSED" } }]);
+    expect(mock.startStepCounters().lists).toBe(0);
+    // A paid person's text is not public: read as before.
+    const paid = await checkOf(QUESTION, "PLUS");
+    expect(listEventsOf(await post(LISTS, listsBody(QUESTION, paid, { box_line: `${QUESTION} #personal` }), 13_000))[0]!.event).toBe("check");
+  });
+
+  it("the merge reads lists of one box material only: lists written for other answers beside them are STALE (409)", async () => {
+    const check = await checkOf(QUESTION);
+    const listsFor = async (answer: string): Promise<SignedStartList[]> => listEventsOf(await post(LISTS, listsBody(QUESTION, check,
+      { said: { answers: [{ question: "What do you want the answer for?", answer }] } }), 13_000)).flatMap((one) => (one.event === "list" ? [one.data.list] : []));
+    const vote = await listsFor("To decide how to vote");
+    const write = await listsFor("To write about it");
+    const merge = (lists: readonly SignedStartList[]) => ({ question_line: QUESTION, check_ref: check, reading_level: "plain", lists });
+    const mixed = await post("/v1/asks/paths/merge", merge([vote[0]!, write[1]!]), 5_000);
+    expect([mixed.statusCode, jsonOf(mixed)]).toEqual([409, { error: START_PATHS_STALE, message: START_PATHS_STALE }]);
+    expect(mock.startStepCounters().merges).toBe(0);
+    const one = framesOf(await post("/v1/asks/paths/merge", merge(vote), 5_000)).map((frame) => StartMergeEventSchema.parse(frame));
+    expect(one.map((frame) => frame.event)).toEqual(["menu", "end"]);
+    // A late merge whose menu was written from other answers is STALE too.
+    const menu = one[0]!.event === "menu" ? one[0]!.data.menu : null;
+    const late = await post("/v1/asks/paths/merge", { ...merge([write[2]!]), prior_menu: menu }, 5_000);
+    expect(late.statusCode).toBe(409);
+    expect(mock.startStepCounters().merges).toBe(1);
   });
 
   it("answers no other route", async () => {
     const res = new FakeResponse();
     expect(await mock.routeStartStep(fakeRequest({}), res as unknown as ServerResponse, "/v1/asks/room", "GET")).toBe(false);
     expect(res.headersSent).toBe(false);
+  });
+
+  it("the merged menu gives the viewpoint that says the first answer back a path of its own", async () => {
+    const check = await checkOf(QUESTION);
+    const said = listEventsOf(await post(LISTS, listsBody(QUESTION, check,
+      { said: { answers: [{ question: "What do you want the answer for?", answer: "To decide how to vote" }] } }), 13_000));
+    const lists = said.flatMap((one) => (one.event === "list" ? [one.data.list] : []));
+    const frames = framesOf(await post("/v1/asks/paths/merge", { question_line: QUESTION, check_ref: check, reading_level: "plain", lists }, 5_000))
+      .map((frame) => StartMergeEventSchema.parse(frame));
+    const menu = frames[0]!.event === "menu" ? frames[0]!.data.menu.menu : null;
+    const echoed = menu!.paths.filter((path) => path.viewpoint_ids.includes("pt16"));
+    expect(echoed).toEqual([expect.objectContaining({ viewpoint_ids: ["pt16"], put_together: false, is_new: false })]);
+    expect(echoed[0]!.title).toContain("To decide how to vote");
+  });
+});
+
+/*
+ * Fix round 1 (Task 9): the merge and the combine read their references back as the API's do (signing.ts verifyStartMergeRequest and
+ * verifyStartCheck), before anything is counted: the status and the reason the API answers.
+ */
+describe("V4 mock API: the merge and combine verify the check as the API does (Task 9, fix round 1)", () => {
+  const MERGE = "/v1/asks/paths/merge";
+  const COMBINE = "/v1/asks/paths/combine";
+  const invalid = [400, { error: START_PATHS_INVALID, message: START_PATHS_INVALID }];
+  const stale = [409, { error: START_PATHS_STALE, message: START_PATHS_STALE }];
+  const answered = (res: FakeResponse) => [res.statusCode, jsonOf(res)];
+  /** A reading as the page has it: its check and the lists in by the cut, from the mock's own routes. */
+  async function reading(line = QUESTION): Promise<Readonly<{ check: string; lists: SignedStartList[] }>> {
+    const check = await checkOf(line);
+    const events = listEventsOf(await post(LISTS, listsBody(line, check), 13_000));
+    return { check, lists: events.flatMap((one) => (one.event === "list" ? [one.data.list] : [])) };
+  }
+  const mergeOf = (check: string, lists: readonly SignedStartList[], extra: Readonly<Record<string, unknown>> = {}) =>
+    ({ question_line: QUESTION, check_ref: check, reading_level: "plain", lists, ...extra });
+  const nothingCounted = () => expect([mock.startStepCounters().merges, mock.startStepCounters().combines]).toEqual([0, 0]);
+
+  it("a merge whose check the mock never wrote, or that is not a check, is INVALID (400)", async () => {
+    const { check, lists } = await reading();
+    expect(answered(await post(MERGE, mergeOf("AAAA.other", lists), 5_000))).toEqual(invalid);
+    expect(answered(await post(MERGE, mergeOf(lists[0]!.ref, lists), 5_000))).toEqual(invalid);
+    // A list whose reference is the check's is not a list.
+    expect(answered(await post(MERGE, mergeOf(check, [{ ...lists[0]!, ref: check }]), 5_000))).toEqual(invalid);
+    nothingCounted();
+  });
+
+  it("a merge whose check is for another line, or another plan, is STALE (409)", async () => {
+    const { check, lists } = await reading();
+    expect(answered(await post(MERGE, mergeOf(check, lists, { question_line: `${QUESTION} Really?` }), 5_000))).toEqual(stale);
+    expect(answered(await post(MERGE, mergeOf(check, lists), 5_000, "FREE"))).toEqual(stale);
+    // Lists of another line's reading beside this line's check.
+    const other = await reading(`${QUESTION} Really?`);
+    expect(answered(await post(MERGE, mergeOf(check, other.lists), 5_000))).toEqual(stale);
+    nothingCounted();
+  });
+
+  it("lists, or a menu so far, of another settings version than the check's are STALE (409)", async () => {
+    const { check, lists } = await reading();
+    // The site moves to the next version (#siteupdated, long ago); lists written now carry it, the check does not.
+    mock.setStartRoomScene("SITEUPDATED", T0 - 60_000);
+    const newer = mock.mockStartListsScript(QUESTION, "PLUS");
+    expect(mock.mockStartRefOf(listsOf(newer, "list")[0]!.ref)!.version).toBe(21);
+    expect(answered(await post(MERGE, mergeOf(check, listsOf(newer, "list")), 5_000))).toEqual(stale);
+    const newerMenu = mock.mockStartMenu(listsOf(newer, "list"), null).menu;
+    expect(answered(await post(MERGE, mergeOf(check, lists.slice(0, 1), { prior_menu: newerMenu }), 5_000))).toEqual(stale);
+    nothingCounted();
+  });
+
+  it("a list number sent twice is INVALID (400)", async () => {
+    const { check, lists } = await reading();
+    expect(answered(await post(MERGE, mergeOf(check, [lists[0]!, lists[0]!]), 5_000))).toEqual(invalid);
+    nothingCounted();
+  });
+
+  it("a late list the menu so far already holds is INVALID (400); one it does not hold is merged", async () => {
+    const { check, lists } = await reading();
+    const first = framesOf(await post(MERGE, mergeOf(check, lists.slice(0, 2)), 5_000)).map((frame) => StartMergeEventSchema.parse(frame));
+    const menu = first[0]!.event === "menu" ? first[0]!.data.menu : null;
+    expect(answered(await post(MERGE, mergeOf(check, [lists[1]!], { prior_menu: menu }), 5_000))).toEqual(invalid);
+    expect(mock.startStepCounters().merges).toBe(1);
+    const late = framesOf(await post(MERGE, mergeOf(check, [lists[2]!], { prior_menu: menu }), 5_000)).map((frame) => StartMergeEventSchema.parse(frame));
+    expect(late[0]).toMatchObject({ event: "menu", data: { menu: { menu: { revision: 2 } } } });
+    expect(mock.startStepCounters().merges).toBe(2);
+  });
+
+  it("a combine on the menu reads its check: one the mock never wrote is INVALID (400), another line's or plan's STALE (409); a dig's points carry none", async () => {
+    const { check } = await reading();
+    const members = [{ viewpoint_id: "pt12", pick_no: null, title: "Who gains and who loses", question: "Who gains?" },
+      { viewpoint_id: "pt14", pick_no: null, title: "What the evidence says so far", question: "What do studies say?" }];
+    const combineOf = (checkRef: string, line = QUESTION) => ({ context: { kind: "MENU", question_line: line, check_ref: checkRef, menu_id: "A".repeat(22) },
+      reading_level: "plain", members });
+    expect(answered(await post(COMBINE, combineOf("AAAA.other"), 5_000))).toEqual(invalid);
+    expect(answered(await post(COMBINE, combineOf(check, `${QUESTION} Really?`), 5_000))).toEqual(stale);
+    expect(answered(await post(COMBINE, combineOf(check), 5_000, "FREE"))).toEqual(stale);
+    nothingCounted();
+    expect(StartCombineResponseSchema.parse(jsonOf(await post(COMBINE, combineOf(check), 5_000))).source).toBe("AI");
+    const dig = await post(COMBINE, { context: { kind: "DIG", parent_run_id: "33333333-3333-4333-8333-333333333333" }, reading_level: "plain", members }, 5_000);
+    expect(StartCombineResponseSchema.parse(jsonOf(dig)).source).toBe("AI");
+    expect(mock.startStepCounters().combines).toBe(2);
+  });
+
+  it("a question line or box line past the API's size is refused 400 MALFORMED_REQUEST at the check and at the lists", async () => {
+    const long = `Should towns ${"close ".repeat(1_400)}their centres?`;
+    expect(Buffer.byteLength(long, "utf8")).toBeGreaterThan(askQuestionMaxBytes());
+    const malformed = [400, { error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" }];
+    expect(answered(await post(CHECK, { question_line: long, reading_level: "plain" }, 2_000))).toEqual(malformed);
+    const check = await checkOf(QUESTION);
+    expect(answered(await post(LISTS, listsBody(QUESTION, check, { box_line: long }), 2_000))).toEqual(malformed);
+    expect(answered(await post(LISTS, listsBody(long, check), 2_000))).toEqual(malformed);
+    expect(mock.startStepCounters().lists).toBe(0);
   });
 });
 
@@ -330,15 +585,15 @@ describe("V4 mock API: the room and POST /v1/asks (Task 80)", () => {
       plan: "PLUS", publicDig: true })).toEqual(refused);
   });
 
-  it("the lists at Next play the check's refusal for a Free person's #personal line, and read a paid person's as before", async () => {
-    const free = await post(LISTS, { question_line: `${QUESTION} #personal`, reading_level: "plain" }, 5_000, "FREE");
-    expect(listEventsOf(free)).toEqual([{ event: "refused", data: { status: 422, body: { error: "QUESTION_NOT_STARTED", message: "QUESTION_NOT_STARTED",
+  it("the check at Next plays the question check's refusal for a Free person's #personal line, and checks a paid person's as before", async () => {
+    const free = await post(CHECK, { question_line: `${QUESTION} #personal`, reading_level: "plain" }, 5_000, "FREE");
+    expect(checkEventsOf(free)).toEqual([{ event: "refused", data: { status: 422, body: { error: "QUESTION_NOT_STARTED", message: "QUESTION_NOT_STARTED",
       kind: "PERSONAL_DETAILS", screen: "REFUSE", emergency_number: false } } }, { event: "end", data: { reason: "REFUSED" } }]);
-    const offered = await post(LISTS, { question_line: `${QUESTION} #personal(A wording without the details?)`, reading_level: "plain" }, 5_000, "FREE");
-    expect(listEventsOf(offered)[0]).toEqual({ event: "refused", data: { status: 422, body: { error: "QUESTION_NOT_STARTED", message: "QUESTION_NOT_STARTED",
+    const offered = await post(CHECK, { question_line: `${QUESTION} #personal(A wording without the details?)`, reading_level: "plain" }, 5_000, "FREE");
+    expect(checkEventsOf(offered)[0]).toEqual({ event: "refused", data: { status: 422, body: { error: "QUESTION_NOT_STARTED", message: "QUESTION_NOT_STARTED",
       kind: "PERSONAL_DETAILS", screen: "REFUSE", emergency_number: false, alternative: "A wording without the details?" } } });
-    const paid = await post(LISTS, { question_line: `${QUESTION} #personal`, reading_level: "plain" }, 13_000, "PLUS");
-    expect(listEventsOf(paid)[0]!.event).toBe("check");
+    const paid = await checkOf(`${QUESTION} #personal`, "PLUS");
+    expect(listEventsOf(await post(LISTS, listsBody(`${QUESTION} #personal`, paid), 13_000, "PLUS"))[0]!.event).toBe("check");
   });
 
   it("an edited question line with references signed for the line read at Next goes on (choose-d2); another plan's are stale", () => {
@@ -368,8 +623,8 @@ describe("V4 mock API: the room and POST /v1/asks (Task 80)", () => {
     expect(mock.startAskRefusal({ ask: ask(7), newQuestion: true, plan: "PLUS", now: T0 + 29_999 })).toBeNull();
   });
 
-  it("#siteupdated typed in the question starts the 30 s at Next", async () => {
-    await post(LISTS, { question_line: `${QUESTION} #siteupdated`, reading_level: "plain" }, 13_000);
+  it("#siteupdated typed in the question starts the 30 s at Next (the check)", async () => {
+    await post(CHECK, { question_line: `${QUESTION} #siteupdated`, reading_level: "plain" }, 2_000);
     expect(mock.startRoomScene()).toBe("SITEUPDATED");
     expect(mock.startSettingsVersion(T0 + 29_999)).toBe(20);
     expect(mock.startSettingsVersion(T0 + 30_000)).toBe(21);
@@ -433,13 +688,16 @@ describe("V4 mock API: the clarifying questions (Task 80)", () => {
   });
 
   it("every AI reply says the question back in one sentence that fits its own questions (Design Document v2, 16b); #noread leaves it out", () => {
-    type Part = Readonly<{ text: string }> | Readonly<{ about: number | "purpose" | "cares"; phrases: readonly string[]; assumed: number }>;
+    // Intent first (Task 1): a part may also stand for the outcome question.
+    type About = number | "purpose" | "cares" | "outcome";
+    type Part = Readonly<{ text: string }> | Readonly<{ about: About; phrases: readonly string[]; assumed: number }>;
     const read = (line: string) => {
       const reply = AskClarifyResponseSchema.parse(mock.mockClarify({ question_line: line }).body);
       if (reply.source !== "AI") throw new Error("an AI reply");
       const parts: readonly Part[] = reply.restatement?.parts ?? [];
       const slots = parts.flatMap((part) => ("about" in part ? [part] : []));
-      const questionOf = (about: number | "purpose" | "cares") => about === "purpose" ? reply.purpose! : about === "cares" ? reply.cares! : reply.questions[about]!;
+      const questionOf = (about: About) => about === "purpose" ? reply.purpose! : about === "cares" ? reply.cares!
+        : about === "outcome" ? reply.outcome! : reply.questions[about]!;
       // The sentence as the page first shows it: each answer part by its assumed answer's words.
       const sentence = parts.map((part) => ("about" in part ? part.phrases[part.assumed] : part.text)).join("");
       return { reply, slots, questionOf, sentence };
@@ -475,6 +733,35 @@ describe("V4 mock API: the clarifying questions (Task 80)", () => {
     expect(noRead.reply.cares?.text).toBe("What do you care about most?");
     expect(mock.mockClarify({ question_line: `${QUESTION} #none` }).body).toEqual({ source: "NONE" });
     expect(mock.mockClarify({ question_line: `${QUESTION} #fail` }).status).toBe(503);
+  });
+
+  it("asked with_outcome, the reply has the outcome question: one brief per answer, one of them null, an assumed answer, and its part in the sentence", async () => {
+    const res = await post("/v1/asks/clarify", { question_line: QUESTION, with_outcome: true }, 1_000);
+    expect(res.statusCode).toBe(200);
+    const reply = AskClarifyResponseSchema.parse(jsonOf(res));
+    if (reply.source !== "AI" || reply.outcome === undefined) throw new Error("an AI reply with the outcome question");
+    const outcome = reply.outcome;
+    expect(outcome.briefs).toHaveLength(outcome.answers.length);
+    expect(outcome.sentences).toHaveLength(outcome.answers.length);
+    expect(outcome.briefs.filter((brief) => brief === null)).toHaveLength(1);
+    expect(outcome.answers.length).toBeGreaterThanOrEqual(3);
+    expect(outcome.assumed).toBeGreaterThanOrEqual(1);
+    // The sentence's part for it assumes the same answer (counted from 0 there, from 1 in the block), as the API's version 5 writes it.
+    const slot = (reply.restatement?.parts ?? []).find((part) => "about" in part && part.about === "outcome");
+    expect(slot).toMatchObject({ about: "outcome", assumed: outcome.assumed! - 1 });
+    // The other questions are those of the reply without it.
+    const without = AskClarifyResponseSchema.parse(mock.mockClarify({ question_line: QUESTION }).body);
+    if (without.source !== "AI") throw new Error("an AI reply");
+    expect(without.outcome).toBeUndefined();
+    expect(reply.questions).toEqual(without.questions);
+    expect([reply.purpose, reply.cares]).toEqual([without.purpose, without.cares]);
+    // Each scene keeps its meaning: #none is none, #noread has no sentence but the outcome question, #purposeonly the purpose and it.
+    const asked = (line: string) => AskClarifyResponseSchema.parse(mock.mockClarify({ question_line: line, with_outcome: true }).body);
+    expect(asked(`${QUESTION} #none`)).toEqual({ source: "NONE" });
+    const noRead = asked(`${QUESTION} #noread`);
+    expect(noRead.source === "AI" && noRead.restatement === undefined && noRead.outcome !== undefined).toBe(true);
+    const purposeOnly = asked(`${QUESTION} #purposeonly`);
+    expect(purposeOnly.source === "AI" && purposeOnly.questions.length === 0 && purposeOnly.purpose !== undefined && purposeOnly.outcome !== undefined).toBe(true);
   });
 });
 
@@ -525,5 +812,72 @@ describe("V4 mock API: server.ts serves the step (Task 80)", () => {
     // The API admits the dig first: a parent it cannot find (404 RUN_NOT_FOUND) and one too deep (409 DIG_TOO_DEEP) answer before it.
     expect(ask.indexOf("RUN_NOT_FOUND")).toBeLessThan(ask.indexOf("startAskPersonalRefusal("));
     expect(ask.indexOf("DIG_TOO_DEEP")).toBeLessThan(ask.indexOf("startAskPersonalRefusal("));
+  });
+});
+
+describe("final review A9: the mock shows what the click test needs to see", () => {
+  it("#thing: the AI assumes the outcome answer that asks for a thing, so changing nothing sends it marked `result` with its brief", () => {
+    const reply = AskClarifyResponseSchema.parse(mock.mockClarify({ question_line: `${QUESTION} #thing`, with_outcome: true }).body);
+    if (reply.source !== "AI" || reply.outcome === undefined) throw new Error("an AI reply with the outcome question");
+    const at = reply.outcome.assumed! - 1;
+    expect(reply.outcome.briefs[at]).not.toBeNull();
+    // As the API's assumed answers read (the page sends exactly these when the person changes nothing).
+    expect(assumedPurposeAnswersOf(reply).find((one) => one.question === reply.outcome!.text))
+      .toEqual({ question: reply.outcome.text, answer: reply.outcome.answers[at], assumed: true, result: true, brief: reply.outcome.briefs[at] });
+    // The sentence's part assumes the same answer.
+    expect((reply.restatement?.parts ?? []).find((part) => "about" in part && part.about === "outcome")).toMatchObject({ assumed: at });
+    // Without the scene the AI assumes the judgement answer, as before (no result).
+    const plain = AskClarifyResponseSchema.parse(mock.mockClarify({ question_line: QUESTION, with_outcome: true }).body);
+    if (plain.source !== "AI" || plain.outcome === undefined) throw new Error("an AI reply with the outcome question");
+    expect(plain.outcome.briefs[plain.outcome.assumed! - 1]).toBeNull();
+    expect(assumedPurposeAnswersOf(plain).some((one) => one.result === true)).toBe(false);
+  });
+
+  it("#checkdown: the first lists post finds the check unavailable, with no check first and nothing counted; the next press reads the lists", async () => {
+    const line = `${QUESTION} #checkdown`;
+    const body = listsBody(line, await checkOf(line));
+    const first = listEventsOf(await post(LISTS, body, 2_000));
+    expect(first).toEqual([{ event: "none", data: { reason: "CHECK_UNAVAILABLE" } }, { event: "end", data: { reason: "NONE" } }]);
+    expect(mock.startStepCounters().lists).toBe(0);
+    const again = listEventsOf(await post(LISTS, body, 13_000));
+    expect(again[0]!.event).toBe("check");
+    expect(again.some((one) => one.event === "list")).toBe(true);
+    expect(again.at(-1)).toEqual({ event: "end", data: { reason: "DONE" } });
+    expect(mock.startStepCounters().lists).toBe(1);
+  });
+});
+
+describe("final review A9 (c): Start asks the clarifying call itself when the page sent no answers (step 1's \"Just answer it\")", () => {
+  const bare = (line: string, extra: Readonly<Record<string, unknown>> = {}): AskRequest => AskRequestSchema.parse({ ...BASE_ASK, question_line: line, ...extra });
+
+  it("a bare new question takes the answers the AI assumed; under #thing one asks for a thing, so the debate builds a result", () => {
+    const plain = mock.mockStartPurposeLines(bare(QUESTION));
+    const thing = mock.mockStartPurposeLines(bare(`${QUESTION} #thing`));
+    const plainAnswers = plain?.answers ?? [];
+    const thingAnswers = thing?.answers ?? [];
+    expect(plainAnswers.length).toBeGreaterThan(0);
+    expect(plainAnswers.every((one) => one.assumed === true)).toBe(true);
+    expect(plainAnswers.some((one) => one.result === true)).toBe(false);
+    expect(thingAnswers.filter((one) => one.result === true)).toEqual([
+      { question: "What should the answer give you?", answer: "A plan I can follow", assumed: true, result: true, brief: "Every step in order, with who does it and by when." }]);
+    // The same answers the page would send from step 2's reply, when the person changes nothing.
+    const reply = AskClarifyResponseSchema.parse(mock.mockClarify({ question_line: `${QUESTION} #thing`, with_outcome: true }).body);
+    expect(thingAnswers).toEqual(assumedPurposeAnswersOf(reply));
+  });
+
+  it("lines sent, or a page that came by step 2, keep what was sent; #none, #fail and the calls past 8 s give none", () => {
+    const sent = { answers: [{ question: "Which region?", answer: "The north." }] };
+    expect(mock.mockStartPurposeLines(bare(QUESTION, { purpose_lines: sent }))).toEqual(sent);
+    expect(mock.mockStartPurposeLines(bare(QUESTION, { start_check: { ref: "x.mock" } }))).toBeUndefined();
+    for (const scene of [" #none", " #fail", " #late", " #slow"]) expect(mock.mockStartPurposeLines(bare(`${QUESTION}${scene}`)), scene).toBeUndefined();
+  });
+
+  it("server.ts asks it for a signed-in person's new question only, and refuses a stranger's clarifying call (401)", () => {
+    const server = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/server.ts"), "utf8");
+    expect(server).toContain("const startLines = newQuestion && !sessionOut ? mockStartPurposeLines(ask) : ask.purpose_lines;");
+    expect(server).toContain("const askedEndGame = newQuestion ? askedEndGameOf(startLines, web) : null;");
+    expect(server).toContain("if (sessionOut && path === \"/v1/asks/clarify\" && method === \"POST\") return sendJson(req, res, 401, { error: \"SESSION_REQUIRED\" });");
+    expect(server.indexOf("path === \"/v1/asks/clarify\" && method === \"POST\") return sendJson(req, res, 401"))
+      .toBeLessThan(server.indexOf("if (await routeStartStep(req, res, path, method, { plan: planMode })) return;"));
   });
 });

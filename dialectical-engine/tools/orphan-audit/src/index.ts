@@ -695,7 +695,7 @@ const NATIVE_ONCE_RECIPE_SHA256 = "3ad4ca844799fa0e498124250dba11683d0e305a2e357
 // byte-identical.
 // A private copy's way out (0262): a run may be made with an id its caller chose first (a dig kept on a private copy, whose reservation
 // names the run before it exists). migrate() is byte-identical.
-// The counts of each minute (0280): the module exports their two repositories. migrate() is byte-identical.
+// The counts of each minute (0282): the module exports their two repositories. migrate() is byte-identical.
 const NATIVE_MIGRATE_MODULE_SHA256 = "2be79a5d654e05a043aee4249d02ec0335ddb8c64f3d8c32e1ada7e732b08fa8";
 // Side-by-side releases A6 (2026-10-22, spec 2026-10-21 §5): the reviewed per-step transaction module, with its own
 // ordered controls (BEGIN, the step's 2 s lock wait, COMMIT, ROLLBACK and the rethrow after it, then the one retried

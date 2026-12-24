@@ -4,7 +4,7 @@ import {
   StoryBodySchema, WEB_CONTRACT_LIMITS, trustOfPoint, type AnswerDig, type AnswerMainAnswer, type AnswerPathRewrites, type DigSuggestion, type MainAnswerVersion,
   openNowOf, type DugCard, type OpenNow, type PathRewrite, type PathRewrites, type RewritePointTrust, type TrustRulePoint
 } from "@debateai/contract";
-import type { DigPickAuthor, DigPickKind, MainAnswerUpdateRead, PathLineEntry, PathRewriteEntry } from "@debateai/db";
+import type { AnswerVersionKey, DigPickAuthor, DigPickKind, MainAnswerUpdateRead, PathLineEntry, PathRewriteEntry } from "@debateai/db";
 
 /**
  * SERVE: THE PATH REWRITES TO THE ANSWER (dig-model revision 2026-10-30, task W4-5; owner answers Q-D2 to Q-D13). Plain
@@ -521,6 +521,22 @@ export function serveMainAnswer(rows: readonly MainAnswerRow[], writing: boolean
 }
 
 /**
+ * Which version's text the answer serves (packages/db `AnswerVersionKey`), so that version's end game is read and no other's: the update
+ * `served.current` was read from, else "first", the answer's own first text. `served` is `serveMainAnswer`'s of the same `rows`: a version it
+ * passed over (failed, not opened, not readable) is not the one whose text is served.
+ */
+export function servedVersionKeyOf(rows: readonly MainAnswerRow[], served: AnswerMainAnswer | null): AnswerVersionKey {
+  const current = served?.current?.version;
+  return rows.find(({ row }) => row.answer_seq === current)?.row.update_id ?? "first";
+}
+
+/** The texts of version `key` as they were stored, before `serveMainAnswer` reads them (the contract trims each); none for "first" or a version not among `rows`. */
+export function storedVersionTextOf(rows: readonly MainAnswerRow[], key: AnswerVersionKey): readonly string[] {
+  const opened = rows.find(({ row }) => row.update_id === key)?.opened;
+  return isRecord(opened) && Array.isArray(opened.segments) ? opened.segments.filter((text): text is string => typeof text === "string") : [];
+}
+
+/**
  * The main answer with each version a dig of one company wrote marked `one_company` (`triggers`: each version's trigger run by its number,
  * as identity.main_answer_update keeps it; `oneCompanyRuns`: the trigger runs whose own receipt has the member). The same object when none is.
  */
@@ -529,6 +545,16 @@ export function mainAnswerWithCompanies(main: AnswerMainAnswer, triggers: Readon
   const ofOne = (version: MainAnswerVersion): boolean => oneCompanyRuns.has(triggers.get(version.version) ?? "");
   if (!main.history.some(ofOne)) return main;
   const marked = (version: MainAnswerVersion): MainAnswerVersion => (ofOne(version) ? { ...version, one_company: true } : version);
+  return { ...main, current: main.current === null ? null : marked(main.current), history: main.history.map(marked) };
+}
+
+/** The main answer with whose dig each version was written after, by its number; a version not in `dugBy` says nobody's. The same object when none is. */
+export function mainAnswerWithDiggers(main: AnswerMainAnswer, dugBy: ReadonlyMap<number, "OWNER" | "VISITOR">): AnswerMainAnswer {
+  if (!main.history.some((version) => dugBy.has(version.version))) return main;
+  const marked = (version: MainAnswerVersion): MainAnswerVersion => {
+    const by = dugBy.get(version.version);
+    return by === undefined ? version : { ...version, dug_by: by };
+  };
   return { ...main, current: main.current === null ? null : marked(main.current), history: main.history.map(marked) };
 }
 

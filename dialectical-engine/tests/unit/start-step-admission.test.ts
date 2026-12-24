@@ -14,7 +14,7 @@ import { evaluateAskAdmission, evaluationOrRefusal, type RunCreationSettings } f
 import type { AskRequest } from "@debateai/contract";
 import type { DiscoveredPanelMember } from "@debateai/db";
 import {
-  computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues,
+  END_GAME_ATTACKERS_START, computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues,
   lengthGuidancePolicyStartValues, resolveDebateShape, resolveDebateShapeV2, webSitesOf, type DebateShapePolicy, type DebateShapeV2Input
 } from "@debateai/register";
 import { admittedShapeOf, admittedShapeV2Of, expectedCallsByRoleFromBasis } from "../../apps/api/src/ask-model-picker.js";
@@ -22,6 +22,9 @@ import {
   askShapesForPanel, askStartShapeOf, normaliseAskForDebateShape, startRunBuiltPaths, startStepWidthsFor, type StartStepGate
 } from "../../apps/api/src/debate-shape-ask.js";
 import { digParentOfAsk, webSitesForAsk } from "../../apps/api/src/engine-ask.js";
+import { expectedPlanOf } from "../../apps/api/src/expected-room.js";
+import { expectedQuestionOf } from "../../apps/api/src/ask-room.js";
+import { startOfAsk } from "../../apps/api/src/start-paths-at-ask.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
 
 const CEILING_TERMS = Object.freeze({ judgeMaxAttempts: 3, organMaxAttempts: 3, maxRecompose: 1, maxCooldownHoldsPerRun: 1,
@@ -36,6 +39,8 @@ const ONE_MAKER = Object.freeze([member("development:codex-cli", "OpenAI", "gpt-
 const POLICY = debateShapePolicyStartValues();
 /** The switch on (Task 11): the same row with the start step's widths. */
 const POLICY_ON: DebateShapePolicy = { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() };
+/** Final review B-I1: this release's version, the switch on and the result policy (only such a version builds results). */
+const POLICY_RESULT: DebateShapePolicy = { ...POLICY_ON, endGameAttackers: END_GAME_ATTACKERS_START };
 const ENGINE = engineVersionPolicyStartValues();
 const LENGTH_POLICY = lengthGuidancePolicyStartValues();
 const SHAPED_DEPTH = Object.freeze({ depth: 1, depthMode: "adaptive", scrutiny: "standard", answerLength: "standard" } as const);
@@ -46,7 +51,7 @@ const GATE: StartStepGate = Object.freeze({ policy: POLICY_ON, scorecardInForce:
 const MENU_3 = Object.freeze({ paths: 3, pathsSource: "MENU" as const });
 
 type Seen = { shape: unknown; shapeV2: unknown; web: unknown };
-function settings(input: Readonly<{ engine?: boolean; panel?: readonly DiscoveredPanelMember[]; seen?: Seen[] }>): RunCreationSettings {
+function settings(input: Readonly<{ engine?: boolean; panel?: readonly DiscoveredPanelMember[]; seen?: Seen[]; policy?: DebateShapePolicy }>): RunCreationSettings {
   return {
     strangerSampleRate: 0, releaseKey: TEST_RELEASE_KEY, registerVersion: 1, batteryVersion: "battery:start", settlementWatchHandle: "watch:start",
     resolveDiscoveredPanel: async () => input.panel ?? PANEL,
@@ -57,7 +62,7 @@ function settings(input: Readonly<{ engine?: boolean; panel?: readonly Discovere
         engine, ...(web === null ? {} : { web }), ...(oneCompany === true ? { oneCompany } : {}) });
     },
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({ effectiveRiskTier, tierSource, tierProvenanceRef }),
-    debateShapePolicy: POLICY_ON,
+    debateShapePolicy: input.policy ?? POLICY_ON,
     ...(input.engine === true ? { lengthGuidancePolicy: LENGTH_POLICY, engineVersionPolicy: ENGINE } : {})
   };
 }
@@ -210,6 +215,56 @@ describe("one company left because the other companies' models are missing from 
       expect(await refusal(evaluateAskAdmission(settings({ engine: true, panel: [LUNA] }), ask, null, undefined, "free")))
         .toBe("ASK_PLAN_TIER_MODEL_UNAVAILABLE");
     }
+  });
+});
+
+/**
+ * Intent first, part 3a, Task 7: an ask whose person asked for a thing (an answer of the final purpose lines carries `result`: the
+ * page's, or the server's own for "Just answer it") is admitted as a result debate, its receipt minted with the result's calls; a dig,
+ * which copies its first debate's lines and never builds a result (the runner's `resultDebateOf`), never is.
+ */
+describe("a result ask is admitted with the result's calls on its receipt", () => {
+  const RECIPE = Object.freeze({ answers: [Object.freeze({ question: "What do you want to get?", answer: "A recipe I can cook tonight",
+    result: true as const, brief: "A full panettone recipe" })] });
+  const JUDGEMENT = Object.freeze({ answers: [Object.freeze({ question: "What is it for?", answer: "To decide" })] });
+  const FREE_WIDTHS = Object.freeze({ options: Object.freeze([3]), default: 3 });
+  const startOf = (extra: Partial<AskRequest>) => startOfAsk({ widths: FREE_WIDTHS, plan: "free", registerVersion: 1, ask: { ...ASK, ...extra },
+    handOver: null, policy: POLICY_RESULT });
+
+  it("the ask's start marks a result from the final lines; never a dig's, never lines that ask for no thing", () => {
+    expect(startOf({ purpose_lines: RECIPE })!.shape).toEqual({ paths: 3, pathsSource: "RUN_BUILT", result: true });
+    expect(startOf({ purpose_lines: JUDGEMENT })!.shape).toEqual({ paths: 3, pathsSource: "RUN_BUILT" });
+    expect(startOf({})!.shape).toEqual({ paths: 3, pathsSource: "RUN_BUILT" });
+    const parent = Object.freeze({ parent_run_id: "3c0a3c1e-5c0e-4c4e-8a38-000000000247", places: ["p:n7"], mode: "quick" }) as unknown as AskRequest["parent"];
+    expect(startOf({ purpose_lines: RECIPE, parent })!.shape).toEqual({ paths: 1, pathsSource: "RUN_BUILT" });
+    const publicParent = { public_ref: "88888888-8888-4888-8888-888888888888", places: ["p:n7"], mode: "quick" } as unknown as AskRequest["public_parent"];
+    expect(startOf({ purpose_lines: RECIPE, public_parent: publicParent })!.shape).toEqual({ paths: 1, pathsSource: "RUN_BUILT" });
+  });
+
+  it("Free, three chosen paths, a result asked: the end-game formula, no attacker, today's author sites and role split", async () => {
+    const freeAsk = normaliseAskForDebateShape(ASK, POLICY_RESULT, "free", LENGTH_POLICY);
+    const result = await evaluateAskAdmission(settings({ engine: true, policy: POLICY_RESULT }), freeAsk, null, undefined, "free", { ...MENU_3, result: true });
+    expect(result.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v2-end-game",
+      serve_leg: { attack_sites: 0 },
+      shape: { plan: "free", paths: 3, path_outcome_sites: 6, end_game_attackers: 0 } });
+    const plain = await evaluateAskAdmission(settings({ engine: true, policy: POLICY_RESULT }), freeAsk, null, undefined, "free", MENU_3);
+    expect(plain.envelopeBasis.formula_version).toBe("DR-185-shape-v2");
+    expect(expectedCallsByRoleFromBasis(result.envelopeBasis)).toEqual(expectedCallsByRoleFromBasis(plain.envelopeBasis));
+    expect((result.envelopeBasis.call_sites as { author: number }).author).toBe((plain.envelopeBasis.call_sites as { author: number }).author);
+    expect(askShapesForPanel(POLICY_RESULT, SHAPED_DEPTH, "plus", 4, { paths: 5, pathsSource: "MENU", result: true }).shapeV2)
+      .toMatchObject({ endGameAttackers: 2 });
+  });
+
+  it("the price shown before Start plans the end game's calls for an ask that asked for a thing", () => {
+    const settingsClass = { planTier: "premium", depth: 1, shape: { plan: "pro", depthMode: "adaptive", scrutiny: "standard", answerLength: "standard",
+      paths: 3 } } as unknown as Parameters<typeof expectedQuestionOf>[0]["settingsClass"];
+    const room = (result: boolean) => expectedQuestionOf({ access: { ownerRef: "o", legacyAskerId: null }, settingsClass,
+      expected: { origin: "START", web: null, pathsSource: "MENU", digLevel: 1, ...(result ? { result: true as const } : {}) } }, 3)!;
+    const panel = ["claude-haiku-5-5", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "zai-org/GLM-5.3-Flash", "XiaomiMiMo/MiMo-V2.6-Pro"];
+    const kinds = (result: boolean) => expectedPlanOf({ question: room(result), shapePolicy: POLICY_RESULT, enginePolicy: ENGINE,
+      panelModels: panel })!.filter((call) => call.endGame === true).map((call) => [call.kind, call.calls]);
+    expect(kinds(true)).toEqual([["COMPOSER:SYNTHESIZER", 1], ["POST_COMPOSE_R9:EVALUATOR", 1], ["ENDGAME:ATTACK", 3]]);
+    expect(kinds(false)).toEqual([]);
   });
 });
 

@@ -17,14 +17,14 @@ import { NO_STRUCTURE_REPAIR_RECEIPT_MEMBER, parseCostEnvelopeBasis } from "@deb
 import { PREVIEW_V2_FINAL_SEATS, previewModelRow, type PreviewGateRemaining, type PreviewModelRow } from "@debateai/providers";
 import {
   computeStructuralCeilingBasis, debateShapePolicyStartValues, engineSettingsOf, engineVersionPolicyStartValues,
-  lengthGuidancePolicyStartValues, resolveDebateShape, resolveDebateShapeV2, resolveLengthGuidance, webSitesOf,
+  lengthGuidancePolicyStartValues, resolveDebateShape, END_GAME_ATTACKERS_START, resolveDebateShapeV2, resolveLengthGuidance, webSitesOf,
   type DebateShapePlanKey, type WebSites
 } from "@debateai/register";
 import type { StartPathsSource } from "@debateai/contract";
 import { admittedShapeV2Of, expectedCallsByRoleFromBasis } from "../../apps/api/src/ask-model-picker.js";
 import {
   PREVIEW_V2_FINAL_WRITER_INPUT_TOKENS, PreviewDailyLimitRefusal, assertPreviewBudgetAdmits, estimatePreviewGateNeeds,
-  estimateUnfinishedRunHolds, previewCallNanoUsd, previewCallShares, previewExpectedCalls, previewFinalWriterPricingOf, previewGateKeyOf,
+  estimateUnfinishedRunHolds, previewCallNanoUsd, previewCallShares, previewEstimatePricer, previewExpectedCalls, previewFinalWriterPricingOf, previewGateKeyOf,
   previewOutputTokensForBasis, previewWebSitesOf, realisticWorstCasePricer, type PreviewBudgetGateSettings,
   type PreviewCallOutputTokens, type PreviewCallShare, type PreviewPanelMember, type PreviewRoleModels, type PreviewUnfinishedRun
 } from "../../apps/api/src/preview-budget-estimate.js";
@@ -49,9 +49,11 @@ const STORY_ROUNDS = 2;
 
 /** A path debate's receipt as admission mints it (Task 34): engine 2 without a map opening, length guidance, web when given. */
 function pathBasis(plan: DebateShapePlanKey, paths: number, pathsSource: StartPathsSource,
-  options: Readonly<{ engine?: boolean; web?: WebSites; panel?: readonly PreviewPanelMember[] }> = {}): Readonly<Record<string, unknown>> {
+  options: Readonly<{ engine?: boolean; web?: WebSites; panel?: readonly PreviewPanelMember[]; result?: boolean }> = {}): Readonly<Record<string, unknown>> {
   const makers = (options.panel ?? PANEL).length;
-  const shapeV2 = resolveDebateShapeV2(POLICY, plan, { ...SETTINGS, paths, pathsSource }, makers);
+  // Final review B-I1: a result is built only under a version with the result policy.
+  const shapeV2 = resolveDebateShapeV2(options.result === true ? { ...POLICY, endGameAttackers: END_GAME_ATTACKERS_START } : POLICY, plan,
+    { ...SETTINGS, paths, pathsSource, ...(options.result === true ? { result: true } : {}) }, makers);
   return computeStructuralCeilingBasis({ ...TERMS, panelSize: makers, depth: 1, shapeV2,
     length: resolveLengthGuidance({ policy: lengthGuidancePolicyStartValues(), plan, answerLength: "standard" }),
     ...(options.engine === false ? {} : { engine: engineSettingsOf(engineVersionPolicyStartValues(), { makers, mapOpening: false }) }),
@@ -223,6 +225,64 @@ describe("the main answer, the story and every path's answer so far sit on the f
     const { shares } = previewCallShares({ basis, panel: twoCompanies, roleModels: ROLES, roleProviderRefs: [], storyRounds: STORY_ROUNDS,
       maxCooldownHoldsPerRun: 2, dearestFor });
     expect(ofType(shares, "PATH_OUTCOME_WRITER").map((share) => share.model)).toEqual([HAIKU]);
+  });
+});
+
+/**
+ * The end game, stage 1 (Task 5): a debate where the person asked for a thing has it written as its answer, and its attackers (AIs of
+ * other companies than the writer's) are the answer's own calls: a kind of their own (Task 6), at an answer check's price, on every gate at
+ * its dearest eligible member, as many as the gate's companies could make, as the answer's backups are priced.
+ */
+describe("a debate with an end game: its attackers on every gate, at an answer check's price", () => {
+  type Shares = ReturnType<typeof sharesOf>;
+  /** What `asked` holds that `plain` does not, share by share: a share is `numerator / denominator` calls, and the denominators may differ. */
+  const added = (asked: Shares, plain: Shares): readonly PreviewCallShare[] => {
+    const left = [...plain.shares];
+    const more = asked.shares.filter((share) => {
+      const at = left.findIndex((one) => one.model === share.model && one.type === share.type
+        && one.numerator * asked.denominator === share.numerator * plain.denominator);
+      if (at < 0) return true;
+      left.splice(at, 1);
+      return false;
+    });
+    expect(left, "nothing of the plain debate is left out").toEqual([]);
+    return more;
+  };
+
+  it("Plus, 5 paths: 2 attackers on the DeepInfra gate (MiMo), each with its unbilled retry, and nothing else", () => {
+    const basis = pathBasis("plus", 5, "MENU", { result: true });
+    expect(basis.serve_leg).toMatchObject({ synthesis_loop_sites: 6, attack_sites: 2 });
+    const asked = sharesOf(basis);
+    const { denominator } = asked;
+    expect(added(asked, sharesOf(pathBasis("plus", 5, "MENU")))).toEqual([
+      { model: MIMO, type: "END_GAME_ATTACK", numerator: 2n * denominator }, { model: MIMO, type: "UNBILLED_RETRY", numerator: 2n * denominator }
+    ]);
+  });
+
+  it("an attack costs what an answer check costs, in every pricing mode, on every receipt's terms", () => {
+    for (const model of [HAIKU, GLM, MIMO]) {
+      const row = previewModelRow(model)!;
+      for (const mode of ["REALISTIC_WORST_CASE", "CALIBRATED_ESTIMATE", "STRICT_BOUND"] as const) {
+        for (const finalWriters of [null, { plan: "paid" }, { plan: "free" }] as const) {
+          const pricer = previewEstimatePricer({ measured: [], callOutputTokens: OUTPUT, finalWriters }, mode);
+          expect(pricer(row, "END_GAME_ATTACK"), `${model} ${mode}`).toBe(pricer(row, "ANSWER_CHECKER"));
+        }
+      }
+    }
+  });
+
+  it("the attackers are the debate's own calls, out of the role split", () => {
+    const basis = pathBasis("plus", 5, "MENU", { result: true });
+    const roles = expectedCallsByRoleFromBasis(basis);
+    expect(roles).toEqual(expectedCallsByRoleFromBasis(pathBasis("plus", 5, "MENU")));
+    const calls = previewExpectedCalls({ basis, panel: PANEL, roleProviderRefs: [], storyRounds: STORY_ROUNDS, maxCooldownHoldsPerRun: 2 });
+    const split = Object.values(roles).reduce((sum, value) => sum + value, 0);
+    expect(calls.debate).toBe(split + admittedShapeV2Of(basis)!.counts.pathOutcomeSites + 2);
+  });
+
+  it("Free has no attacker, and a debate that asked for no thing none: no share is added", () => {
+    const free = sharesOf(pathBasis("free", 3, "MENU", { result: true }));
+    expect(free).toEqual(sharesOf(pathBasis("free", 3, "MENU")));
   });
 });
 

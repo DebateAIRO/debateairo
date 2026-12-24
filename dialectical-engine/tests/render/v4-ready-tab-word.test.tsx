@@ -46,6 +46,7 @@ function Probe({ waiting, waitState, map = null }: ProbeProps) {
   const ready = useV4Ready({
     map,
     waiting,
+    answerIsTheThing: false,
     ...(waitState === undefined ? {} : { waitState }),
     isDigPage: false,
     news: NO_NEWS,

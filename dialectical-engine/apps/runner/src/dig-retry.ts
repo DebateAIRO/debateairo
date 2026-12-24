@@ -17,6 +17,19 @@ export const DIG_RESULT_RETRY = Object.freeze({ firstWaitMs: 5 * 60_000, longest
 const RETRIABLE_FAILURES: ReadonlySet<string> = new Set(["INPUT_UNREAD", "PARENT_UNREAD", "DIG_UNREAD", "DIG_PATHS_UNREAD", "ROLE_UNAVAILABLE",
   "UNEXPECTED_ERROR", "CHECK_UNAVAILABLE", "TRANSPORT_DEATH", "WRITE_REJECTED"]);
 
+/** Staff changed the page after this dig's own material was made: its main answer is not written from that material any more. */
+export const MAIN_ANSWER_PAGE_REVIEWED = "MAIN_ANSWER_PAGE_REVIEWED" as const;
+/** The debate's answer is an end game and this dig's copy of the page, made by the release before, holds none of it. */
+export const MAIN_ANSWER_COPY_OUTDATED = "MAIN_ANSWER_COPY_OUTDATED" as const;
+const NOT_WRITTEN_FROM: ReadonlySet<string> = new Set([MAIN_ANSWER_PAGE_REVIEWED, MAIN_ANSWER_COPY_OUTDATED]);
+/**
+ * The code a main answer whose writing threw `code` ends under: the two above are final at once, under their own name, since no later try
+ * reads other material; anything else is an unexpected error of ours, tried again.
+ */
+export function thrownMainAnswerCode(code: string): string {
+  return NOT_WRITTEN_FROM.has(code) ? code : "MAIN_ANSWER_UNEXPECTED_ERROR";
+}
+
 /** Whether a level's or a main-answer version's failure code is ours and may pass on a later try (never a money stop). */
 export function retriableOnOurSide(failureCode: string): boolean {
   const match = /^(?:PATH_REWRITE|MAIN_ANSWER)_([A-Z_]+)$/u.exec(failureCode);
@@ -78,7 +91,7 @@ export function failureIsDelayed(failureCode: string, sinceMs: number, nowMs: nu
   log: (event: string, detail: Record<string, unknown>) => void, detail: Record<string, unknown>): boolean {
   const ours = retriableOnOurSide(failureCode);
   if (ours && nowMs - sinceMs < giveUpMs) return true;
-  if (ours || /_(?:MATERIAL|DOSSIER)_TOO_LARGE$|^PATH_REWRITE_INPUT_EMPTY$/u.test(failureCode)) {
+  if (ours || /_(?:MATERIAL|DOSSIER)_TOO_LARGE$|^(?:PATH_REWRITE|MAIN_ANSWER)_INPUT_EMPTY$/u.test(failureCode)) {
     log("DIG_RESULT_NEEDS_A_PERSON", { ...detail, failureCode, givenUp: ours });
   }
   return false;
