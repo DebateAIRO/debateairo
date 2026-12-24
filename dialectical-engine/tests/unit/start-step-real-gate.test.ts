@@ -1,9 +1,8 @@
 /**
  * The server's own passes over the readings that stopped, and a person's own presses, against the REAL spending gate programs
- * (tests/support/real-gates.ts). Five calls in a row that never reach a vendor stop its gate until the Owner opens it by hand; neither may
- * ever be what does it. The server is the
- * real one (before-start-server.ts), a pass is made each minute as in main.ts, and every call of it goes through the real gate program,
- * answered or never reaching its vendor. Offline; every question is made up.
+ * (tests/support/real-gates.ts). At four calls in a row that never reach a vendor its gate holds every other back, and its own
+ * next call decides whether it stops; neither may ever be what stops it. The server is the real one (before-start-server.ts),
+ * a pass is made each minute as in main.ts, and every call of it goes through the real gate program, answered or never reaching its vendor. Offline; every question is made up.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SavedQuestionDoc, StartListsEvent } from "@debateai/contract";
