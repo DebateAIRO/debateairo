@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { CleanedVersionAnswerPress, CleanedVersionAnswerSaid, CleanedVersionShown } from "@debateai/contract";
-import { CLEANED_VERSION_CARRIERS, decryptContentForRun, type CleanedVersionOwn, type Pool, type PostgresCleanedVersionRepository } from "@debateai/db";
+import { CLEANED_VERSION_CARRIERS, decryptContentForRun, withRunContentLease, type CleanedVersionOwn, type Pool, type PostgresCleanedVersionRepository } from "@debateai/db";
 import { exhaustive } from "@debateai/kernel";
 import { detailHitsOf } from "@debateai/judgement";
 import type { KeptVersion } from "./prepare.js";
@@ -53,7 +53,7 @@ export function cleanedVersionShownOf(own: CleanedVersionOwn | null, kept: KeptV
 
 export function cleanedVersionsOf(pool: Pool, proposals: Pick<PostgresCleanedVersionRepository, "readOwn" | "readOwnList" | "answerOwn" | "readPublicMark">,
   open: (runId: string, own: CleanedVersionOwn) => Promise<KeptVersion | null> = async (runId, own) => own.content === null ? null
-    : await decryptContentForRun<KeptVersion | null>(pool, runId, CLEANED_VERSION_CARRIERS.proposal, own.proposal_id, own.content, null)): CleanedVersions {
+    : await withRunContentLease(pool, [runId], () => decryptContentForRun<KeptVersion | null>(pool, runId, CLEANED_VERSION_CARRIERS.proposal, own.proposal_id, own.content, null))): CleanedVersions {
   const newest = async ({ ownerRef, runId }: Asker): Promise<Readonly<{ own: CleanedVersionOwn; kept: KeptVersion | null }> | null> => {
     const own = await proposals.readOwn(ownerRef, runId);
     return own === null ? null : { own, kept: await open(runId, own) };

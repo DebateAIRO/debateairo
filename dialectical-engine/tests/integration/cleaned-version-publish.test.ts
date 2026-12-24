@@ -99,8 +99,10 @@ function site(run: Run, over: Readonly<{ allowsAll?: () => boolean; refuses?: (t
     sent.push({ check: isCheck(packet), packet });
     if (!isCheck(packet)) return { text: JSON.stringify({ call: digCheckCallValue(packet), ...standInReply(ANSWERS, packet, "en") }), usage: { input_tokens: 10, output_tokens: 5 } };
     const bad = over.allowsAll?.() === true ? [] : fieldsOf(packet).filter((field) => LEAK.test(field.content) || over.refuses?.(field.content) === true).map((field) => field.name);
+    // Named for a content rule only when no name stands in it: the first refusal is for the name alone.
+    const illegal = over.illegal?.() === true && !fieldsOf(packet).some((field) => LEAK.test(field.content));
     return { text: bindJudgeAnswer(JSON.stringify(bad.length === 0 ? { verdict: "ALLOW", rules: [], parts: [], possibly_illegal: false }
-      : { verdict: "BLOCK", rules: [PERSONAL_DETAILS_RULE_TOKEN], parts: [...new Set(bad)], possibly_illegal: over.illegal?.() === true }), packet) };
+      : { verdict: "BLOCK", rules: illegal ? [1] : [PERSONAL_DETAILS_RULE_TOKEN], parts: [...new Set(bad)], possibly_illegal: illegal }), packet) };
   } });
   const judge = ai("one"), backups = [ai("two")];
   const requests = new PostgresPublishRequestRepository(request), publications = server();
@@ -267,7 +269,7 @@ describe("the refused text pressed again", () => {
 describe("no version could be made, and Make public is pressed again", () => {
   it("nobody is asked again, though the AIs would now allow the cleaned text they had refused as possibly illegal", async () => {
     let strict = true;
-    const run = await askedRun("no-version"), on = site(run, { refuses: (text) => strict && text.includes("the tenant"), illegal: () => strict && on.sent.some((one) => !one.check) });
+    const run = await askedRun("no-version"), on = site(run, { refuses: (text) => strict && text.includes("the tenant"), illegal: () => strict });
     await on.press(null);
     await on.pass();
     for (let round = 0; round < 3; round += 1) await on.prepare();

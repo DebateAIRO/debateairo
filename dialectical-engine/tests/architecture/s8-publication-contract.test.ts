@@ -177,6 +177,8 @@ describe("Accounts S8 publication architecture", () => {
     // The owner's decision of 30 Nov 2026 (design frames PublicDebate and PublicDebateSignedIn): the page's upvote count, a number
     // only and never who, last and optional. It is never sealed in the snapshot: the read route adds it at each read.
     expect(schema).toContain("vote_count: z.number().int().nonnegative().optional()");
+    // Details were taken out before it was published (0299): a flag only, never which or where, added at each read, never sealed in the snapshot.
+    expect(schema).toContain("details_taken_out: z.literal(true).optional()");
     // What the digs gave back, worked out by the API at each read from the page's own copies, never sealed in the snapshot: the cards
     // under the main question a dig took (a card's place, the added path's reference, a result word) and what would change the answer
     // now (texts the page already shows, a place, a path reference). Their own strict schemas in dig-result.ts, pinned below.
@@ -190,7 +192,7 @@ describe("Accounts S8 publication architecture", () => {
     // The advice line of a page that serves no end game now: a fixed yes, worked out at each read, never sealed in the snapshot.
     expect(schema).toContain("advice_line: z.literal(true).optional()");
     expect([...schema.matchAll(/^  ([a-z_]+):/gmu)].map((match) => match[1]))
-      .toEqual(["public_ref", "author_pseudonym", "question", "published_at", "answer", "story_short", "language", "floor", "map_view", "contributions", "main_answer_update", "author_name_gone", "changed_after_review", "reports", "branches", "reading_level", "calls", "one_company", "report_older", "vote_count", "dug_cards", "open_now", "end_game", "advice_line"]);
+      .toEqual(["public_ref", "author_pseudonym", "question", "published_at", "answer", "story_short", "language", "floor", "map_view", "contributions", "main_answer_update", "author_name_gone", "changed_after_review", "reports", "branches", "reading_level", "calls", "one_company", "report_older", "vote_count", "details_taken_out", "dug_cards", "open_now", "end_game", "advice_line"]);
     // Their schemas: every level strict, their keys pinned, nothing owner-only, no run, account, model or amount.
     const digResult = await read("packages/contract/src/dig-result.ts");
     const slice = (from: string, to: string) => digResult.slice(digResult.indexOf(from), digResult.indexOf(to));

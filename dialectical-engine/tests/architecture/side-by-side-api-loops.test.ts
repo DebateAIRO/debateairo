@@ -109,7 +109,8 @@ describe("side-by-side C7 the API's background loops run only on the current rel
       "gatedInterval(releaseWatcher,triggerPasswordResetReconciliation,30_000)",
       "gatedInterval(releaseWatcher,triggerEmailRecoveryReconciliation,30_000)",
       "gatedInterval(releaseWatcher,triggerPublicPage,PUBLIC_PAGE_SWEEP_DEFAULTS.everyMs)",
-      "gatedInterval(releaseWatcher,publishRequestSweep.wake,PUBLISH_REQUEST_DEFAULTS.everyMs)"
+      "gatedInterval(releaseWatcher,publishRequestSweep.wake,PUBLISH_REQUEST_DEFAULTS.everyMs)",
+      "gatedInterval(releaseWatcher,cleanedVersionSweep.wake,CLEANED_VERSION_DEFAULTS.everyMs)"
     ]) {
       expect(mainCode.replace(/\s+/gu, ""), loop).toContain(loop);
     }
@@ -216,6 +217,13 @@ describe("side-by-side C7 the API's background loops run only on the current rel
     expect(request).toContain("const holding = setInterval(");
     expect(request).toContain("clearInterval(holding)");
     expect(request).not.toMatch(/release-loops|gatedInterval|gatedTrigger/u);
+    // The same for a cleaned version's try: held while this process works on it, and its sweep asks the watcher before each pass.
+    const preparing = read("cleaned-version/prepare.ts");
+    expect(preparing).toContain("const renew = setInterval(");
+    expect(preparing).toContain("clearInterval(renew)");
+    expect(preparing).toContain("if (deps.current?.() === false) return;");
+    expect(preparing).not.toMatch(/release-loops|gatedInterval|gatedTrigger/u);
+    expect(main).toMatch(/cleanedVersionSweepOf\(\{[^;]*current: \(\) => releaseWatcher\.ownIsCurrent\(\)/u);
     // The watcher's own poll chain is never gated: it is the gate.
     expect(read("release-state.ts")).not.toMatch(/release-loops|gatedInterval|gatedTrigger/u);
   });
@@ -228,6 +236,7 @@ describe("side-by-side C7 the API's background loops run only on the current rel
     expect(starting).toEqual([
       "billing/provider-only-jobs.ts",
       "billing/runtime.ts",
+      "cleaned-version/prepare.ts",
       "data-export/service.ts",
       "publish-request.ts",
       "release-loops.ts",

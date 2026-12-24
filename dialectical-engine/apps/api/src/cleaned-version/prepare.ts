@@ -303,6 +303,7 @@ export function createCleanedVersionSweep(deps: CleanedVersionSweepDeps): Cleane
     if (taken === null) return false;
     let next: number | null;
     const renew = setInterval(() => { void deps.proposals.holdTry(taken.proposal_id, taken.try_id, limits.holdSeconds).catch(() => false); }, limits.holdEveryMs);
+    renew.unref();
     try {
       next = await prepare(runId, taken);
     } catch (error) {
