@@ -10,7 +10,7 @@ import { digCheckCallValue } from "@debateai/judgement";
 import { readPromptFrame, type PromptPacket } from "@debateai/providers";
 import { MemoryPublicationKeyStore, PublicationCipher, hashToken, loadKek, type AuditContextHasher, type CryptoEnvelope } from "../../packages/crypto/src/index.js";
 import {
-  configureContentEncryption, contentCipherFor, migrate, PostgresCleanedVersionRepository, PostgresPathResultsRepository, PostgresPublicationCheckRecordRepository, PostgresPublicationRepository,
+  configureContentEncryption, contentCipherFor, migrate, PostgresCleanedVersionRepository, PostgresDebateDeletionRepository, PostgresPathResultsRepository, PostgresPublicationCheckRecordRepository, PostgresPublicationRepository,
   PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublishRequestRepository, PostgresPublishWaitRepository, type Pool
 } from "@debateai/db";
 import { cleanedVersionsOf } from "../../apps/api/src/cleaned-version/own.js";
@@ -74,7 +74,7 @@ async function askedRun(label: string): Promise<Run> {
   return { runId, answer, sessionId: await freshSession() };
 }
 /** A live PUBLISH step-up grant for `run` on its session, as the security check issues one; its raw token. */
-async function grantFor(run: Run, action: "PUBLISH" = "PUBLISH"): Promise<string> {
+async function grantFor(run: Run, action: "PUBLISH" | "DELETE_PRIVATE_DEBATE" = "PUBLISH"): Promise<string> {
   const grant = randomBytes(32).toString("base64url");
   await database.pool.query(`INSERT INTO identity.step_up_grant (step_up_grant_id,token_hash,session_id,user_id,action,target_run_id,issued_at,expires_at,consumed_at)
     VALUES ($1,$2,$3,$4,$8,$5,$6,$7,NULL)`,
@@ -92,11 +92,12 @@ const server = () => {
 
 const isCheck = (packet: PromptPacket): boolean => !readPromptFrame(packet).contractId.startsWith("publication.debate-clean");
 /** One debate's site: its routes, its tries and the preparing, with everything any AI was sent. */
-function site(run: Run, over: Readonly<{ allowsAll?: () => boolean; refuses?: (text: string) => boolean; illegal?: () => boolean }> = {}) {
+function site(run: Run, over: Readonly<{ allowsAll?: () => boolean; refuses?: (text: string) => boolean; illegal?: () => boolean; whileAsked?: (check: boolean) => Promise<void> }> = {}) {
   const sent: Readonly<{ check: boolean; packet: PromptPacket }>[] = [];
   let answer = run.answer;
   const ai = (providerRef: string): PublicationJudgePort => ({ providerRef, modelId: `${providerRef}-model`, async complete({ packet }) {
     sent.push({ check: isCheck(packet), packet });
+    await over.whileAsked?.(isCheck(packet));
     if (!isCheck(packet)) return { text: JSON.stringify({ call: digCheckCallValue(packet), ...standInReply(ANSWERS, packet, "en") }), usage: { input_tokens: 10, output_tokens: 5 } };
     const bad = over.allowsAll?.() === true ? [] : fieldsOf(packet).filter((field) => LEAK.test(field.content) || over.refuses?.(field.content) === true).map((field) => field.name);
     // Named for a content rule only when no name stands in it: the first refusal is for the name alone.
@@ -396,5 +397,120 @@ describe("nothing but what the person said yes to goes public", () => {
     expect(await inAccountRequest(ownerToken, () => on.cleanedVersions.tookDetailsOut(ref))).toBe(true);
     expect([await may("What would the neighbours say?"), await may(`What would ${NAME} say?`), await may("What would Vrabiescu say?"), await may("What would the neighbours say?", randomUUID())])
       .toEqual([true, false, false, false]);
+  }, 300_000);
+});
+
+describe("the person's Delete, from the press on", () => {
+  const pressDelete = async (run: Run): Promise<string> => {
+    const grantTokenHash = hashToken("step-up-grant", await grantFor(run, "DELETE_PRIVATE_DEBATE"));
+    return new PostgresDebateDeletionRepository(logins.apiPools().erasure).press({ runId: run.runId, userId: owner.userId, ownerRef: owner.ownerRef, sessionId: run.sessionId, grantTokenHash }, 10_000);
+  };
+  /** Somebody still works on the debate, so a Delete can be written down and nothing of the debate be marked or erased yet. */
+  async function atWork<T>(run: Run, use: () => Promise<T>): Promise<T> {
+    const holder = await database.pool.connect(), lease = `debateai:run-content-lease:v1:${run.runId}`;
+    try {
+      await holder.query("SELECT pg_advisory_lock_shared(hashtextextended($1, 0))", [lease]);
+      return await use();
+    } finally { await holder.query("SELECT pg_advisory_unlock_shared(hashtextextended($1, 0))", [lease]); holder.release(); }
+  }
+  const standOf = async (run: Run) => (await database.pool.query(`SELECT core.run_private_content_is_live($1) AS live, debate_deletion.is_leaving($1) AS leaving,
+    (SELECT count(*)::int FROM serve.publication_snapshot WHERE run_id=$1) AS copies, core.current_publication_of_run($1) AS page`, [run.runId])).rows[0];
+  const LEAVING = { live: true, leaving: true, copies: 0, page: null };
+  const states = async (run: Run) => (await database.pool.query<{ state: string }>("SELECT state FROM cleaned_version.proposal WHERE run_id=$1 ORDER BY round", [run.runId])).rows.map(({ state }) => state);
+  const site0301 = () => new PostgresCleanedVersionRepository(request);
+
+  it("while a version is being prepared: the call that is out is the last, its answer is not kept, no version is offered, and no later look takes it up", async () => {
+    const run = await askedRun("deleted-while-prepared");
+    let deleting = false, pressed: string | undefined;
+    const on = site(run, { whileAsked: async (check) => { if (deleting && !check) pressed ??= await pressDelete(run); } });
+    expect(await on.press()).toBe(202);
+    expect(await on.pass()).toEqual(["ENDED REFUSED"]);
+    const before = on.sent.length;
+    deleting = true;
+    await atWork(run, async () => {
+      await on.prepare();
+      expect(pressed).toBe("KEPT");
+      expect(await standOf(run)).toEqual(LEAVING);
+      const asked = on.sent.length - before;
+      // What left together with the first call left before the press.
+      expect(asked).toBeGreaterThan(0);
+      expect((await database.pool.query("SELECT 1 FROM cleaned_version.part_answer WHERE run_id=$1", [run.runId])).rowCount).toBe(0);
+      await database.pool.query("UPDATE cleaned_version.proposal SET next_try_at=clock_timestamp()-interval '1 second', try_until=NULL, try_id=NULL WHERE run_id=$1", [run.runId]);
+      await on.prepare();
+      expect([on.sent.length - before, await states(run)]).toEqual([asked, ["PREPARING"]]);
+      expect([await site0301().readDue(100), await site0301().takeTry(run.runId, 60), await site0301().readStand(run.runId), await site0301().readCurrent(run.runId)])
+        .toEqual([expect.not.arrayContaining([run.runId]), null, null, null]);
+      expect(await on.read()).toEqual({ state: "NONE" });
+    });
+  }, 300_000);
+
+  it("while a version is offered: it is there for nobody, no answer to it counts, a press keeps nothing, and a refusal opens no new one", async () => {
+    const { run, on } = await offered("deleted-while-offered");
+    const shown = await on.read() as Readonly<{ proposal_id: string }>;
+    const stand = (await site0301().readStand(run.runId))!;
+    const kept = (await site0301().readCurrent(run.runId))!;
+    await atWork(run, async () => {
+      expect(await pressDelete(run)).toBe("KEPT");
+      expect(await standOf(run)).toEqual(LEAVING);
+      expect(await on.read()).toEqual({ state: "NONE" });
+      expect(await inAccountRequest(ownerToken, () => site0301().readOwnList(owner.ownerRef, [run.runId]))).toEqual([]);
+      for (const said of ["PUBLISH_THIS_VERSION", "KEEP_IT_PRIVATE"] as const) expect((await on.say(said, shown.proposal_id)).state).not.toBe("SAID");
+      expect(await on.press(shown.proposal_id)).not.toBe(202);
+      expect(await on.press(null)).not.toBe(202);
+      expect(await on.pass()).toEqual([]);
+      expect(await site0301().begin({ runId: run.runId, newProposalId: randomUUID(), answerId: run.answer.answer_id, answerVersion: 1, copyDigest: "a".repeat(64), debateStand: stand,
+        refused: [{ kind: "QUESTION", refusedFor: ["PERSONAL"] }], possiblyIllegal: false, madeWith: (kept as unknown as { made_with?: string }).made_with ?? "publication.debate-clean.v1@0123456789abcdef+publication.debate-clean-check.v1@0123456789abcdef" }))
+        .toEqual({ outcome: "NOT_ALLOWED" });
+      expect([await states(run), await standOf(run)]).toEqual([["OFFERED"], LEAVING]);
+    });
+  }, 300_000);
+
+  it("in the instant of the yes: whichever comes first, nothing of the debate is public and no press for it is kept", async () => {
+    for (const first of ["yes", "delete"] as const) {
+      const { run, on } = await offered(`deleted-at-the-yes-${first}`);
+      const shown = await on.read() as Readonly<{ proposal_id: string }>;
+      await atWork(run, async () => {
+        const yes = () => on.say("PUBLISH_THIS_VERSION", shown.proposal_id), gone = () => pressDelete(run);
+        const [, deleted] = first === "yes" ? await Promise.all([yes(), gone()]) : (await Promise.all([gone(), yes()])).reverse();
+        expect(deleted).toBe("KEPT");
+        expect(await on.press(shown.proposal_id)).not.toBe(202);
+        expect(await on.pass()).toEqual([]);
+        expect([await on.read(), await standOf(run)]).toEqual([{ state: "NONE" }, LEAVING]);
+        const accepted = (await database.pool.query<{ copy: string; digest: string }>("SELECT copy_digest AS copy, accepted_digest AS digest FROM cleaned_version.proposal WHERE run_id=$1 AND state='ACCEPTED'", [run.runId])).rows[0];
+        // A yes that came just before stands on a debate that leaves: it lets nothing go public.
+        if (accepted !== undefined) expect(await site0301().mayPublish(shown.proposal_id, accepted.copy, accepted.digest)).toBe(false);
+      });
+    }
+  }, 300_000);
+
+  it("after the yes and its press, between the check and the publish: the publish is not taken; in the publish itself, the Delete waits and finds the debate public", async () => {
+    const late = await offered("deleted-at-the-publish");
+    await late.on.say("PUBLISH_THIS_VERSION");
+    expect(await late.on.press("SHOWN")).toBe(202);
+    const { prepare } = PostgresPublishRequestRepository.prototype;
+    await atWork(late.run, async () => {
+      PostgresPublishRequestRepository.prototype.prepare = async function (...asked) {
+        expect(await pressDelete(late.run)).toBe("KEPT");
+        return prepare.apply(this, asked);
+      };
+      try { expect(await late.on.pass()).not.toContain("PUBLISHED"); } finally { PostgresPublishRequestRepository.prototype.prepare = prepare; }
+      expect(await standOf(late.run)).toEqual(LEAVING);
+    });
+    const { run, on } = await offered("deleted-in-the-publish");
+    await on.say("PUBLISH_THIS_VERSION");
+    expect(await on.press("SHOWN")).toBe(202);
+    const { markPublished } = PostgresCleanedVersionRepository.prototype;
+    let deleted: Promise<string> | undefined, answered = false;
+    PostgresCleanedVersionRepository.prototype.markPublished = async function (...marked) {
+      // The publish holds the debate now: the press waits for it.
+      deleted = pressDelete(run).then((outcome) => { answered = true; return outcome; });
+      await new Promise((resolve) => { setTimeout(resolve, 500); });
+      expect(answered).toBe(false);
+      return markPublished.apply(this, marked);
+    };
+    try { expect(await on.pass()).toEqual(["PUBLISHED"]); } finally { PostgresCleanedVersionRepository.prototype.markPublished = markPublished; }
+    expect(await deleted).toBe("PUBLISHED");
+    expect(await states(run)).toEqual(["PUBLISHED"]);
+    expect(JSON.stringify(await on.page((await refOf(run.runId))!))).not.toMatch(LEAK);
   }, 300_000);
 });

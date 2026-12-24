@@ -6,7 +6,7 @@ import { detailHitsOf } from "@debateai/judgement";
 import type { KeptVersion } from "./prepare.js";
 
 /*
- * THE DEBATE'S OWNER AND THE VERSION THAT CAN GO PUBLIC, inside their own request (migration 0299): what they read of it, and their answer.
+ * THE DEBATE'S OWNER AND THE VERSION THAT CAN GO PUBLIC, inside their own request (migration 0301): what they read of it, and their answer.
  * "Publish this version" publishes nothing by itself: it says yes to one exact copy, and the press of Make public that follows is bound to
  * that copy's digest, so nothing else can go public by it.
  */

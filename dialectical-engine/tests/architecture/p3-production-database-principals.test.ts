@@ -2806,11 +2806,11 @@ describe("P3-01 production database-principal manifest", () => {
   "source": "migrations/0300_waiting_mail.sql",
   "grants": ["EXECUTE ON FUNCTION identity.wish_waiting_mail(uuid,uuid,text,boolean)"]
 },
-// 0299: a cleaned version of a debate, kept until its owner answers: the site's own work and the live marks on the API's system login, the
+// 0301: a cleaned version of a debate, kept until its owner answers: the site's own work and the live marks on the API's system login, the
 // owner's read and answer on its request login, a public page's mark, the erasure's forget in a schema of its own, and the account's export.
 {
   "roleName": "debateai_rls_all_accounts",
-  "source": "migrations/0299_cleaned_versions.sql",
+  "source": "migrations/0301_cleaned_versions.sql",
   "grants": [
     "USAGE ON SCHEMA cleaned_version",
     "EXECUTE ON FUNCTION cleaned_version.read_stand(uuid)",
@@ -2834,7 +2834,7 @@ describe("P3-01 production database-principal manifest", () => {
 },
 {
   "roleName": "debateai_billing_runtime",
-  "source": "migrations/0299_cleaned_versions.sql",
+  "source": "migrations/0301_cleaned_versions.sql",
   "grants": [
     "USAGE ON SCHEMA cleaned_version",
     "EXECUTE ON FUNCTION cleaned_version.read_own(uuid,uuid)",
@@ -2844,7 +2844,7 @@ describe("P3-01 production database-principal manifest", () => {
 },
 {
   "roleName": "debateai_runtime",
-  "source": "migrations/0299_cleaned_versions.sql",
+  "source": "migrations/0301_cleaned_versions.sql",
   "grants": [
     "USAGE ON SCHEMA cleaned_version",
     "EXECUTE ON FUNCTION cleaned_version.read_public_mark(uuid)"
@@ -2852,7 +2852,7 @@ describe("P3-01 production database-principal manifest", () => {
 },
 {
   "roleName": "debateai_erasure_runtime",
-  "source": "migrations/0299_cleaned_versions.sql",
+  "source": "migrations/0301_cleaned_versions.sql",
   "grants": [
     "USAGE ON SCHEMA erasure_cleaned_version",
     "EXECUTE ON FUNCTION erasure_cleaned_version.forget_erased_debate(uuid)"
@@ -2860,7 +2860,7 @@ describe("P3-01 production database-principal manifest", () => {
 },
 {
   "roleName": "debateai_data_export_worker",
-  "source": "migrations/0299_cleaned_versions.sql",
+  "source": "migrations/0301_cleaned_versions.sql",
   "grants": [
     "USAGE ON SCHEMA cleaned_version",
     "EXECUTE ON FUNCTION cleaned_version.read_data_export(uuid,uuid)"
@@ -5026,8 +5026,8 @@ it("discloses exactly 0300's grants and takes none back: the tick to the API's l
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
-it("discloses exactly 0299's grants and takes none back: the site's work to the system login, the owner's two to the request login, one each to a public page, the erasure and the export", async () => {
-  const SOURCE = "migrations/0299_cleaned_versions.sql";
+it("discloses exactly 0301's grants and takes none back: the site's work to the system login, the owner's two to the request login, one each to a public page, the erasure and the export", async () => {
+  const SOURCE = "migrations/0301_cleaned_versions.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
   const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();

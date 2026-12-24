@@ -37,7 +37,7 @@ import publicEnglish from "@/messages/en/public.json";
  * answer that never came is looked into, and the press sent again when the site has none. A wait kept by the release before (0237, the
  * visibility read's `publish_wait`) is shown in its own words until it is over.
  *
- * When the check refuses the debate's own copy, the site has a version prepared without what it refused (migration 0299): the mark says that it
+ * When the check refuses the debate's own copy, the site has a version prepared without what it refused (migration 0301): the mark says that it
  * is being prepared, then that it waits for the person's answer, and the version opens in the same dialog. "Publish this version" is their
  * yes to it, and goes on to the same warning and security check as any other press; "Keep it private" ends it. While there is one, "Make
  * public" is not offered beside it, so nobody presses for the copy that was refused.
@@ -401,9 +401,12 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
     else if (now.state === "ENDED" && now.reason === "REMOVED") onRemoved();
     else if (now.state !== asked?.state) setSaid(openRequestWords(now, catalog, Date.now())?.line ?? endedRequestWords(now, catalog, penName) ?? "");
   };
-  const look = async (): Promise<void> => {
+  // The press, its dialog and its answer are this tab's: what changes elsewhere changes nothing under them, and each reads for itself.
+  const newest = useRef({ round, idle: true });
+  /** Reads where the debate, a kept press and a version stand. `fromPage`: because something of the debate changed elsewhere, not to follow a press. */
+  const look = async (fromPage = false): Promise<void> => {
     const [read, request, version] = await Promise.all([isOpen ? null : readNow(), readRequest(client, runId), readCleaned()]);
-    if (!live.current) return;
+    if (!live.current || (fromPage && !newest.current.idle)) return;
     // A version is told once, when it is ready; a read that failed says nothing of it.
     if (version !== null) {
       if (preparing && readyVersionOf(version) !== null) setSaid(t(catalog, "v4.cleaned.waiting"));
@@ -414,13 +417,17 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
       // A press whose answer never came was kept after all: its answer's dialog has nothing left to say.
       if (JSON.stringify(now) !== JSON.stringify(asked)) setPhase((was) => (was.kind === "RESULT" || was.kind === "DONE") && was.result.answer.kind === "FAILURE" ? { kind: "IDLE" } : was);
       if (isOpenRequest(now) || isOpen || lost) show(now);
+      else if (fromPage) setAsked(now);
     } else if (now !== null) setAsked(now);
-    setLost(!request.reached && (isOpen || read === null));
+    // Nothing is said of a look nobody waits for that did not get through.
+    if (!fromPage || request.reached) setLost(!request.reached && (isOpen || read === null));
     if (read === null) return;
     if (isPublic(read)) {
-      onPublished({ state: "PUBLISHED", public_ref: read.public_ref }, "PUBLISHED");
+      // Public meanwhile: the page's own read of the stage shows it.
+      if (!fromPage) onPublished({ state: "PUBLISHED", public_ref: read.public_ref }, "PUBLISHED");
       return;
     }
+    if (fromPage) setOffered(read.state === "PRIVATE" && read.may_publish === true);
     setWait(read.publish_wait ?? null);
     if (off && read.may_publish === true) setOff(false);
   };
@@ -433,18 +440,10 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
     void Promise.resolve().then(() => client.readAccountEmail()).then((account) => { if (live.current) setPenName(account.pseudonym ?? null); }, () => undefined);
   }, [client, wantsName]);
 
-  // The press, its dialog and its answer are this tab's: nothing changes under them, and each reads for itself.
-  const newest = useRef({ round, idle: true });
   useEffect(() => {
     const before = newest.current.round;
     newest.current = { round, idle: phase.kind === "IDLE" };
-    if (before === round) return;
-    void readNow().then((read) => {
-      // Public meanwhile: the page's own read of the stage shows it.
-      if (!live.current || !newest.current.idle || read === null || isPublic(read)) return;
-      setOffered(read.state === "PRIVATE" && read.may_publish === true);
-      setWait(read.publish_wait ?? null);
-    });
+    if (before !== round) void look(true);
   });
 
   /** The warning opens on a fresh read: a debate made public meanwhile (another tab, an earlier press) is shown public instead. */

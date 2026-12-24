@@ -2831,7 +2831,7 @@ const api = buildApi({
   ...(publications === undefined ? {} : { publishWaits: publishWaitsOf(new PostgresPublishWaitRepository(pool), (runId) => publications.publishWaitOpened(runId)) }),
   // Migration 0296: every press is kept as a request, on the request login inside the owner's own request; the sweep below finishes it.
   ...(publications === undefined ? {} : { publishRequests: publishRequestsOf(new PostgresPublishRequestRepository(pool), () => publishRequestSweep?.wake()) }),
-  // Migration 0299: the version of a refused debate that can go public, on the request login inside the owner's own request.
+  // Migration 0301: the version of a refused debate that can go public, on the request login inside the owner's own request.
   ...(publications === undefined ? {} : { cleanedVersions: cleanedVersionsOf(pool, new PostgresCleanedVersionRepository(pool)) }),
   // Migration 0250: the one check on a person's own dig of a public debate, on the request pool, with what one re-check takes of their month.
   ...(publications === undefined ? {} : { digCheck: { pool, ...(askRoomReadiness === undefined || askRoomReadiness.billingPlans === null ? {}
@@ -3181,7 +3181,7 @@ if (publications !== undefined) {
     ...contentCheckCallsAtOnce(contentCheckRoute, "BACKGROUND")
   });
   const logEvent = (event: string, detail: Readonly<Record<string, unknown>>): void => { console.error(JSON.stringify({ event, ...detail })); };
-  // Migration 0299: a debate the check refused gets a version that can go public, prepared by the site beside the request, with the check's own
+  // Migration 0301: a debate the check refused gets a version that can go public, prepared by the site beside the request, with the check's own
   // AIs and by the rules of the calls the server makes by itself. One proposing answer and one check of it count in the owner's quota; the rest is the site's.
   const cleanedVersionSweep = cleanedVersionSweepOf({
     pool, publications, gates: startGates, judge: publicationJudgeSwitch.current, backupJudges: publicationBackupJudges, contentCheck: backgroundPublicationCheck,

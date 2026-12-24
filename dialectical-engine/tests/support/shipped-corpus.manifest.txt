@@ -1843,7 +1843,6 @@ packages/db/src/migration-forward0293.ts
 packages/db/src/migration-forward0298.ts
 packages/db/src/migration-forward0296.ts
 packages/db/src/migration-forward0294.ts
-packages/db/src/migration-forward0299.ts
 packages/db/src/migration-forward0300.ts
 packages/db/src/migration-forward108.ts
 packages/db/src/migration-forward110.ts
@@ -1887,6 +1886,7 @@ packages/db/src/ai-work-reading.ts
 packages/db/src/migration-forward0276.ts
 packages/db/src/migration-forward0295.ts
 packages/db/src/migration-forward0297.ts
+packages/db/src/migration-forward0301.ts
 packages/db/src/report-mail-wish.ts
 packages/db/src/restore-fence.ts
 packages/db/src/right-now-rows.ts

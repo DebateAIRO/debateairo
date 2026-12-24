@@ -621,7 +621,7 @@ export interface ContractClient {
   publishRun(runId: string, stepUpGrant: string, cleanedVersion?: string | null): Promise<{ state: "PRIVATE" | "PUBLISHED"; public_ref: string | null } | PublishWaiting>;
   /** Where the owner's latest Make public stands (migration 0296). */
   readPublishRequest(runId: string): Promise<PublishRequestState>;
-  /** The version of the owner's debate that can go public (migration 0299), and their answer to it. The answer alone publishes nothing. */
+  /** The version of the owner's debate that can go public (migration 0301), and their answer to it. The answer alone publishes nothing. */
   readCleanedVersion(runId: string): Promise<CleanedVersionShown>;
   answerCleanedVersion(runId: string, press: CleanedVersionAnswerPress): Promise<CleanedVersionAnswerSaid>;
   /** Stops a Make public the site has not finished: CANCELLED, or NOT_WAITING when none was open. */

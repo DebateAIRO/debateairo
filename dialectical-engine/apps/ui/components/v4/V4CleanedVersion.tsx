@@ -5,7 +5,7 @@ import { Note } from "@/components/ui/kit";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 
 /*
- * The version of a debate that can go public (migration 0299), inside the dialog of Make public (V4MakePublic.tsx): each part that changes, as
+ * The version of a debate that can go public (migration 0301), inside the dialog of Make public (V4MakePublic.tsx): each part that changes, as
  * it is and as it would be, why, and the web pages left out, with the person's two answers. The texts are the debate's own, so they keep
  * their language and their direction.
  */

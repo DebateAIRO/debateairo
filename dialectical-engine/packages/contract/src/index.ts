@@ -2447,7 +2447,7 @@ export const PublicDebateSchema = z.object({
   // upvote this debate now, a number only, never who. Never in the sealed snapshot: GET /v1/public/debates/{id} adds it at each
   // read, from its own count read apart from the page's, and leaves it out when that read fails (the page then shows no count).
   vote_count: z.number().int().nonnegative().optional(),
-  // Details were taken out before it was published (migration 0299): added at each read, never in the sealed copy.
+  // Details were taken out before it was published (migration 0301): added at each read, never in the sealed copy.
   details_taken_out: z.literal(true).optional(),
   // What the digs gave back, worked out by the API at each read from the page's copies, never sealed in the snapshot (./dig-result.ts):
   // the cards under the main question a dig took, each with its path and result word, and what would change the answer now (the narrower
@@ -2900,7 +2900,7 @@ export const contractInventory = Object.freeze({
     "POST /v1/runs/{id}/publish-wait/cancel",
     // Migration 0296: where the owner's latest Make public stands.
     "GET /v1/runs/{id}/publish-request",
-    // The version of a debate that can go public, and its owner's answer to it (migration 0299).
+    // The version of a debate that can go public, and its owner's answer to it (migration 0301).
     "GET /v1/runs/{id}/cleaned-version",
     "POST /v1/runs/{id}/cleaned-version/answer",
     // Migration 0250: the one check on the person's own dig of a public debate, its rounds and its proposal, and their version for a re-check.

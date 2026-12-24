@@ -1,4 +1,4 @@
--- 0299 · A cleaned version of a debate, kept until its owner answers (migrations/lineage/README.md "A cleaned version is kept (0299)").
+-- 0301 · A cleaned version of a debate, kept until its owner answers (migrations/lineage/README.md "A cleaned version is kept (0301)").
 --
 -- Plain words. A person asks to make a debate public and the check finds a private person's details in it. The site prepares a version
 -- without them and asks: publish this one, change the words yourself, or keep the debate private. This step is where that version
@@ -329,10 +329,12 @@ END
 $$;
 
 -- 4. The site's own work ----------------------------------------------------------------------------------------------------
--- Read BEFORE the copy is built, so a dig that lands while it is built is noticed. Null: the debate is erased or its account is not active.
+-- Read BEFORE the copy is built, so a dig that lands while it is built is noticed. Null: the debate is erased or being deleted, or its
+-- account is not active. A debate is being deleted from its person's press on (0295), long before it is erased: every function here that
+-- works on a debate asks 0296's core.publish_request_debate_leaving beside the erasure, so nothing is prepared, offered or published then.
 CREATE OR REPLACE FUNCTION cleaned_version.read_stand(p_run_id uuid) RETURNS text
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
-  SELECT CASE WHEN identity.web_evidence_run_owner(p_run_id) IS NOT NULL THEN cleaned_version.stand_of(p_run_id) END
+  SELECT CASE WHEN identity.web_evidence_run_owner(p_run_id) IS NOT NULL AND NOT core.publish_request_debate_leaving(p_run_id) THEN cleaned_version.stand_of(p_run_id) END
 $$;
 
 -- A refused debate asks for a cleaned version. The current proposal answers when it is for this version of the debate and covers what was
@@ -341,7 +343,7 @@ $$;
 --   OFFERED            it is there for the person: ready before, kept private before, or published and taken down since. No new call.
 --   WORDS_CHECKING, ACCEPTED, NOT_POSSIBLE   as the state says; no new call.
 --   CHANGED            the debate moved since p_debate_stand was read: read it again and build the copy again.
---   NOT_ALLOWED        no debate of a person's that could go public (erased, a dig, public now, not under encryption).
+--   NOT_ALLOWED        no debate of a person's that could go public (erased, being deleted, a dig, public now, not under encryption).
 -- p_refused_version: the digest of the CLEANED copy this debate's current proposal gives, when that is what the check refused, else null. That
 -- proposal is no use any more, and the digest is kept with it. A new round opens; after two rounds for one copy no more is asked, and the answer is NOT_POSSIBLE.
 CREATE OR REPLACE FUNCTION cleaned_version.begin(p_run_id uuid, p_new_proposal_id uuid, p_answer_id text, p_answer_version integer,
@@ -360,7 +362,7 @@ BEGIN
   PERFORM cleaned_version.lock_debate(p_run_id);
   v_owner := identity.web_evidence_run_owner(p_run_id);
   IF v_owner IS NULL OR NOT COALESCE(core.run_uses_content_encryption(p_run_id), false) OR NOT core.run_private_content_is_live(p_run_id)
-    OR identity.run_is_dig(p_run_id) OR core.current_publication_of_run(p_run_id) IS NOT NULL THEN
+    OR identity.run_is_dig(p_run_id) OR core.current_publication_of_run(p_run_id) IS NOT NULL OR core.publish_request_debate_leaving(p_run_id) THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'NOT_ALLOWED');
   END IF;
   IF cleaned_version.stand_of(p_run_id) <> p_debate_stand THEN RETURN pg_catalog.jsonb_build_object('outcome', 'CHANGED'); END IF;
@@ -397,7 +399,7 @@ END
 $$;
 
 -- Locks a proposal the site works on: its row while its debate is live and unchanged. A change found here puts it out of date. No row:
--- it is not there, its debate is gone, or it is out of date.
+-- it is not there, its debate is gone or being deleted, or it is out of date.
 CREATE OR REPLACE FUNCTION cleaned_version.hold_proposal(p_proposal_id uuid) RETURNS SETOF cleaned_version.proposal
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
@@ -409,7 +411,7 @@ BEGIN
   PERFORM cleaned_version.lock_debate(v_run);
   SELECT * INTO v_kept FROM cleaned_version.proposal AS kept WHERE kept.proposal_id = p_proposal_id FOR UPDATE;
   IF NOT FOUND OR v_kept.state = 'OUT_OF_DATE' OR identity.web_evidence_run_owner(v_run) IS DISTINCT FROM v_kept.owner_ref
-    OR NOT core.run_private_content_is_live(v_run) THEN RETURN; END IF;
+    OR NOT core.run_private_content_is_live(v_run) OR core.publish_request_debate_leaving(v_run) THEN RETURN; END IF;
   IF v_kept.state <> 'PUBLISHED' AND cleaned_version.stand_of(v_run) <> v_kept.debate_stand THEN
     PERFORM cleaned_version.drop_texts(p_proposal_id);
     RETURN;
@@ -423,7 +425,7 @@ CREATE OR REPLACE FUNCTION cleaned_version.read_due(p_limit integer) RETURNS uui
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
   SELECT COALESCE(pg_catalog.array_agg(due.run_id ORDER BY due.next_try_at, due.run_id), ARRAY[]::uuid[]) FROM (
     SELECT kept.run_id, kept.next_try_at FROM cleaned_version.proposal AS kept WHERE kept.state = 'PREPARING' AND kept.next_try_at <= clock_timestamp()
-      AND (kept.try_until IS NULL OR kept.try_until <= clock_timestamp())
+      AND (kept.try_until IS NULL OR kept.try_until <= clock_timestamp()) AND NOT core.publish_request_debate_leaving(kept.run_id)
     ORDER BY kept.next_try_at, kept.run_id LIMIT LEAST(GREATEST(COALESCE(p_limit, 0), 0), 100)) AS due
 $$;
 
@@ -537,7 +539,7 @@ END
 $$;
 
 -- A debate's current proposal whole, for the site's work: the kept AI answers, the version, and the person's own words that wait for their
--- check, each still sealed. Null: none, or the debate is erased or its account is not active. `changed`: the debate moved past it.
+-- check, each still sealed. Null: none, or the debate is erased or being deleted, or its account is not active. `changed`: the debate moved past it.
 -- `made_before`: a version was looked for in this very text before. `useless_answers`: over every round for this text with this wording.
 -- `refused_versions`: the cleaned copies of this very text that the check refused, by digest.
 CREATE OR REPLACE FUNCTION cleaned_version.read_current(p_run_id uuid) RETURNS jsonb
@@ -564,6 +566,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
           WHERE last.proposal_id = kept.proposal_id)))
   FROM cleaned_version.proposal AS kept WHERE kept.run_id = p_run_id AND kept.state <> 'OUT_OF_DATE'
     AND identity.web_evidence_run_owner(p_run_id) = kept.owner_ref AND core.run_private_content_is_live(p_run_id)
+    AND NOT core.publish_request_debate_leaving(p_run_id)
 $$;
 
 -- The check of the person's own words ended. ACCEPTED (they passed: the yes was theirs already), REFUSED (back to the person, with the
@@ -715,7 +718,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
     CROSS JOIN LATERAL (SELECT CASE WHEN kept.state <> 'PUBLISHED' AND cleaned_version.stand_of(kept.run_id) <> kept.debate_stand
       THEN 'OUT_OF_DATE' ELSE kept.state END AS state) AS shown
   WHERE identity.request_owner_matches(p_owner_ref) AND identity.page_memory_run_owned(p_owner_ref, p_run_id)
-    AND core.run_private_content_is_live(p_run_id) AND kept.run_id = p_run_id AND kept.owner_ref = p_owner_ref
+    AND core.run_private_content_is_live(p_run_id) AND NOT core.publish_request_debate_leaving(p_run_id) AND kept.run_id = p_run_id AND kept.owner_ref = p_owner_ref
   ORDER BY kept.round DESC LIMIT 1
 $$;
 
@@ -725,7 +728,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
   SELECT COALESCE(pg_catalog.array_agg(kept.run_id ORDER BY kept.run_id), ARRAY[]::uuid[]) FROM cleaned_version.proposal AS kept
   WHERE identity.request_owner_matches(p_owner_ref) AND pg_catalog.cardinality(p_run_ids) <= 256 AND kept.run_id = ANY (p_run_ids)
     AND kept.owner_ref = p_owner_ref AND kept.state = 'OFFERED' AND kept.outcome = 'READY' AND core.run_private_content_is_live(kept.run_id)
-    AND cleaned_version.stand_of(kept.run_id) = kept.debate_stand
+    AND NOT core.publish_request_debate_leaving(kept.run_id) AND cleaned_version.stand_of(kept.run_id) = kept.debate_stand
 $$;
 
 -- The person answers the version they were shown. p_answer_id: chosen by the caller, so the same press sent twice is one answer.
@@ -736,7 +739,7 @@ $$;
 --   OUT_OF_DATE     the debate changed since the version was made: it is gone, nothing was accepted.
 --   NOT_READY       some places are still open: only own words can close them.
 --   NO_TRIES_LEFT   own words were refused three times. Taking the version never counts as a try.
---   NOT_OPEN        there is nothing to answer (not theirs, another round, or answered).
+--   NOT_OPEN        there is nothing to answer (not theirs, being deleted, another round, or answered).
 CREATE OR REPLACE FUNCTION cleaned_version.answer_own(p_owner_ref uuid, p_run_id uuid, p_proposal_id uuid, p_answer_id uuid, p_kind text,
   p_copy_digest text, p_cleaned_digest text, p_content jsonb, p_attestation bytea) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
@@ -753,7 +756,8 @@ BEGIN
   PERFORM cleaned_version.lock_debate(p_run_id);
   SELECT * INTO v_kept FROM cleaned_version.proposal AS kept WHERE kept.proposal_id = p_proposal_id AND kept.run_id = p_run_id
     AND kept.owner_ref = p_owner_ref FOR UPDATE;
-  IF NOT FOUND OR NOT identity.page_memory_run_owned(p_owner_ref, p_run_id) OR NOT core.run_private_content_is_live(p_run_id) THEN RETURN 'NOT_OPEN'; END IF;
+  IF NOT FOUND OR NOT identity.page_memory_run_owned(p_owner_ref, p_run_id) OR NOT core.run_private_content_is_live(p_run_id)
+    OR core.publish_request_debate_leaving(p_run_id) THEN RETURN 'NOT_OPEN'; END IF;
   IF EXISTS (SELECT 1 FROM cleaned_version.answer AS said WHERE said.answer_id = p_answer_id AND said.proposal_id = p_proposal_id AND said.kind = p_kind) THEN
     RETURN 'ALREADY';
   END IF;
@@ -868,7 +872,7 @@ BEGIN
   END LOOP;
   FOREACH v_name IN ARRAY ARRAY['identity.request_owner_matches(uuid)', 'identity.page_memory_run_owned(uuid,uuid)', 'identity.web_evidence_run_owner(uuid)',
     'identity.run_is_dig(uuid)', 'identity.data_export_lease_user(uuid,uuid)', 'core.current_publication_of_run(uuid)',
-    'core.run_uses_content_encryption(uuid)', 'core.run_private_content_is_live(uuid)', 'core.is_content_envelope(jsonb)',
+    'core.run_uses_content_encryption(uuid)', 'core.run_private_content_is_live(uuid)', 'core.publish_request_debate_leaving(uuid)', 'core.is_content_envelope(jsonb)',
     'core.content_envelope_attestation_bytes(uuid,text,text,text,jsonb)'] LOOP
     IF NOT pg_catalog.has_function_privilege(v_owner, v_name, 'EXECUTE') THEN
       RAISE EXCEPTION USING ERRCODE='42501', MESSAGE='CLEANED_VERSION_OWNER_UNABLE ' || v_name;

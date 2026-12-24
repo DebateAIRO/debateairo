@@ -1,5 +1,5 @@
-// tests/integration/cleaned-versions-0299.test.ts
-// Migration 0299 on real PostgreSQL: a cleaned version of a debate, kept until its owner answers. The rows are written by the shipped
+// tests/integration/cleaned-versions-0301.test.ts
+// Migration 0301 on real PostgreSQL: a cleaned version of a debate, kept until its owner answers. The rows are written by the shipped
 // repository: the site's work on the API's system login, the owner's read and answer on the request login inside the owner's own request,
 // the erasure by the shipped coordinator on the erasure login. The texts are sealed under the debate's own key by the shipped functions.
 // Set by hand: what a dig or a new answer writes on the debate, a page that is public, an account's end, and the lease of an export. No AI
@@ -23,7 +23,7 @@ import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js
 
 const HASHER = Object.freeze({ hashSourceIp: async () => "33".repeat(32), hashUserAgent: async () => "44".repeat(32) }) as unknown as AuditContextHasher;
 const PAGES = new PublicationCipher(new MemoryPublicationKeyStore(loadKek(Buffer.alloc(32, 0xb9))));
-const STEP = "0299_cleaned_versions.sql";
+const STEP = "0301_cleaned_versions.sql";
 const TABLES = ["cleaned_version.proposal", "cleaned_version.part_answer", "cleaned_version.answer", "cleaned_version.public_mark"] as const;
 const ROLES = ["debateai_runtime", "debateai_billing_runtime", "debateai_authorization_runtime", "debateai_erasure_runtime", "debateai_replay",
   "debateai_data_export_worker", "debateai_rls_all_accounts"] as const;
@@ -150,7 +150,7 @@ async function publish(asked: Asked, cleanedDigest = digestOf("cleaned"), copyDi
 }
 const isPublic = async (runId: string) => (await database.pool.query<{ ref: string | null }>("SELECT core.current_publication_of_run($1) AS ref", [runId])).rows[0]!.ref;
 
-describe("0299: a cleaned version kept until its owner answers", () => {
+describe("0301: a cleaned version kept until its owner answers", () => {
   it("is prepared across a restart with nothing bought twice, what it cost kept, and is then there for its owner alone", async () => {
     const asked = await preparing("prepared");
     const part = { task: "PROPOSE", reply: `{"from":"${NAME}"}`, company: "one" };

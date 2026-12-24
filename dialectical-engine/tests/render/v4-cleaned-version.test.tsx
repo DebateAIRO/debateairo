@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 
-import { act } from "react";
+import { act, createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContractHttpError } from "@debateai/contract";
 import { CleanedVersionShownSchema, type CleanedVersionShown, type PublicationRefusalStatement } from "../../packages/contract/src/index.js";
+import { V4MakePublic } from "../../apps/ui/components/v4/V4MakePublic.js";
+import { mount, unmount } from "./task11-harness.js";
 import { CATALOG, mountMap, page, resetHarness, settle, unmountMap } from "./v4-debate-harness.js";
 
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
@@ -15,7 +17,7 @@ vi.mock("@/lib/v4/accountMemory", async (original) => (await import("./v4-debate
 vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness.js")).moneyMock(await original()));
 
 /*
- * The version of a refused debate that can go public (migration 0299), on the owner's own debate page: that it is being prepared, the version
+ * The version of a refused debate that can go public (migration 0301), on the owner's own debate page: that it is being prepared, the version
  * itself with their two answers, and the press for it; in the approved sentences.
  */
 
@@ -253,5 +255,62 @@ describe("the version that can go public", () => {
     expect(dialog()!.getAttribute("data-make-public-step")).toBe("VERSION");
     expect(flat(dialog())).toContain(CATALOG["v4.publishRequest.lost"]!);
     expect(named(words("publish"), dialog()!).disabled).toBe(false);
+  });
+});
+
+describe("something of the debate changed elsewhere", () => {
+  const reads = { visibility: OFFERED as unknown, kept: { state: "NONE" } as unknown, cleaned: { state: "NONE" } as unknown };
+  const given = (value: unknown) => value instanceof Error ? Promise.reject(value) : Promise.resolve(value);
+  const client = { readRunVisibility: () => given(reads.visibility), readPublishRequest: () => given(reads.kept), readCleanedVersion: () => given(reads.cleaned),
+    readAccountEmail: async () => ({ pseudonym: "CobaltFalcon4821" }) };
+  const published = vi.fn();
+  async function shown() {
+    Object.assign(reads, { visibility: OFFERED, kept: { state: "NONE" }, cleaned: { state: "NONE" } });
+    published.mockClear();
+    const at = (round: number) => <V4MakePublic runId="11111111-1111-4111-8111-111111111111" catalog={CATALOG} client={client as never}
+      placeRef={createRef<HTMLDivElement>()} onPublished={published} onRemoved={vi.fn()} round={round} />;
+    const { host, root } = await mount(at(0));
+    await settle();
+    let round = 0;
+    return { host, end: () => unmount(root, host), again: async (now: Partial<typeof reads>) => {
+      Object.assign(reads, now);
+      await act(async () => root.render(at(round += 1)));
+      await settle();
+    } };
+  }
+
+  it("the page reads the kept press and the version again too: a refusal and a version of another tab show by themselves, and a version that went goes", async () => {
+    const on = await shown();
+    expect(on.host.querySelector("[data-make-public-open]")).not.toBeNull();
+    await on.again({ kept: REFUSED, cleaned: { state: "PREPARING" } });
+    expect(flat(on.host.querySelector("[data-make-public-where]"))).toBe(words("preparing"));
+    expect(on.host.querySelector("[data-make-public-why]")).not.toBeNull();
+    await on.again({ cleaned: READY });
+    expect(flat(on.host.querySelector("[data-cleaned-open]"))).toBe(words("title"));
+    await on.again({ kept: { state: "NONE" }, cleaned: { state: "NONE" } });
+    expect([on.host.querySelector("[data-cleaned-open]"), on.host.querySelector("[data-make-public-open]") === null]).toEqual([null, false]);
+    await on.again({ kept: { state: "CHECKING" } });
+    expect(on.host.querySelector("[data-publish-request='CHECKING']")).not.toBeNull();
+    await on.end();
+  });
+
+  it("no longer offered, the button goes; made public, the page's own read says so and this one says nothing; a read that fails changes and says nothing", async () => {
+    const on = await shown();
+    await on.again({ visibility: new Error("away"), kept: new Error("away"), cleaned: new Error("away") });
+    expect([on.host.querySelector("[data-make-public-open]") === null, flat(on.host)]).toEqual([false, expect.not.stringContaining(CATALOG["v4.publishRequest.lost"]!)]);
+    await on.again({ visibility: { state: "PUBLISHED", public_ref: REF, may_publish: false }, kept: { state: "NONE" }, cleaned: { state: "NONE" } });
+    expect(published).not.toHaveBeenCalled();
+    await on.again({ visibility: { ...OFFERED, may_publish: false } });
+    expect(on.host.querySelector("[data-make-public-open]")).toBeNull();
+    await on.end();
+  });
+
+  it("an open dialog is left alone", async () => {
+    const on = await shown();
+    await press(on.host.querySelector<HTMLButtonElement>("[data-make-public-open]")!);
+    const before = flat(dialog());
+    await on.again({ visibility: { ...OFFERED, may_publish: false }, cleaned: READY });
+    expect([flat(dialog()), before.length > 0]).toEqual([before, true]);
+    await on.end();
   });
 });

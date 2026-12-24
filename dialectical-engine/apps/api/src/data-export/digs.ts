@@ -71,7 +71,7 @@ export const DIG_KEEP_COLUMNS = {
   linked_cards: {
     also_cards: ["dig_run_id", "card_no", "position_ref"],
   },
-  // A version of a debate without the details its publication check refused, and what the person answered to it (0299's
+  // A version of a debate without the details its publication check refused, and what the person answered to it (0301's
   // cleaned_version.read_data_export): codes and times, and each text under the debate's own key.
   cleaned_versions: {
     proposals: ["proposal_id", "run_id", "round", "opened_at", "state", "state_since", "outcome", "refused", "publication_ref", "content"],
@@ -168,7 +168,7 @@ type Bucket = {
   heldCopy: RawRow | null; heldDig: RawRow | null; heldRows: RawRow[]; heldAnswers: RawRow[]; heldInputs: RawRow[];
   /** 0262: how each round of the dig's work on its copy ended, its owner's re-opens; or the dig kept as a stray of its page. */
   heldEnds: RawRow[]; heldReopens: RawRow[]; stray: RawRow | null;
-  /** 0299: the cleaned versions made of the debate, and the person's answers to them. */
+  /** 0301: the cleaned versions made of the debate, and the person's answers to them. */
   cleaned: RawRow[]; cleanedAnswers: RawRow[];
   /** The person's own debates (or digs) the records say it was dug from, newest run each. */
   parents: string[];

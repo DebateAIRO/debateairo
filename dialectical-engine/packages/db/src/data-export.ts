@@ -191,7 +191,7 @@ const WORKER_FUNCTIONS = [
   "identity.read_data_export_linked_cards(uuid,uuid)",
   // The debates the person asked to delete (0295): wired, into account.json, which debate, when, and how far it got; no words.
   "debate_deletion.read_data_export(uuid,uuid)",
-  // The cleaned versions of the person's debates and their answers to them (0299): wired, into debates.json, beside each debate, opened
+  // The cleaned versions of the person's debates and their answers to them (0301): wired, into debates.json, beside each debate, opened
   // under its own key (digs.ts).
   "cleaned_version.read_data_export(uuid,uuid)",
   "identity.complete_data_export(uuid,uuid,text,text,bigint,timestamp with time zone)",

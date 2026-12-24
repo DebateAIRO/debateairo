@@ -11,7 +11,7 @@ import { PublicationJudgeFailure, type PublicationContentCheck, type Publication
 import { cleanInputPageOf, cleanedCopyOf, shownChangesOf, type ShownChange, type ShownSource } from "./page.js";
 
 /*
- * A DEBATE THAT MAY NOT GO PUBLIC AS IT IS: THE SITE PREPARES A VERSION THAT CAN (migration 0299).
+ * A DEBATE THAT MAY NOT GO PUBLIC AS IT IS: THE SITE PREPARES A VERSION THAT CAN (migration 0301).
  *
  * The check's refusal opens a proposal, and from there the site works on it by itself, whoever has the page open.
  *

@@ -1,5 +1,5 @@
 {
-  "version": "cleaned-versions-forward0299-v1",
+  "version": "cleaned-versions-forward0301-v1",
   "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
   "previous": {
     "name": "0300_waiting_mail.sql",
@@ -7,8 +7,8 @@
     "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
   },
   "migration": {
-    "name": "0299_cleaned_versions.sql",
-    "sha256": "ea8f7e5662bdfeda968c11d72ddf8f215071a27b2563fbc6de590b968b73f659"
+    "name": "0301_cleaned_versions.sql",
+    "sha256": "633cf3cd61d6d82c722b7c483bb258af15f3daf65df391c5ccd14ce25abd3d69"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

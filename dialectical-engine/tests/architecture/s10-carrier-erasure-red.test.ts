@@ -190,7 +190,7 @@ describe("S10 carrier erasure — RED acceptance contracts", () => {
       .map(([path]) => path)
       .sort();
     expect(primitiveFiles).toEqual([
-      // A cleaned version (0299): its owner's read opens the kept version under the debate's own key inside withRunContentLease, on their own
+      // A cleaned version (0301): its owner's read opens the kept version under the debate's own key inside withRunContentLease, on their own
       // request; the site's own work seals the AIs' answers and the version inside withRunContentLease and opens them through
       // prepareLeasedContentEncryptionForRun (decryptContentForRun).
       "apps/api/src/cleaned-version/own.ts",

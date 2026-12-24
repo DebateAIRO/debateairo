@@ -1766,7 +1766,7 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "POST /v1/runs/{id}/publish-wait/cancel", auth: "user", resource: "run-owner", action: "cancel-publish-wait" },
   // Migration 0296: where the owner's latest Make public stands, owner-scoped in the database.
   { route: "GET /v1/runs/{id}/publish-request", auth: "user", resource: "run-owner", action: "read-publish-request" },
-  // Migration 0299: the version of the owner's debate that can go public, and their answer to it, owner-scoped in the database.
+  // Migration 0301: the version of the owner's debate that can go public, and their answer to it, owner-scoped in the database.
   { route: "GET /v1/runs/{id}/cleaned-version", auth: "user", resource: "run-owner", action: "read-cleaned-version" },
   { route: "POST /v1/runs/{id}/cleaned-version/answer", auth: "user", resource: "run-owner", action: "answer-cleaned-version" },
   // Migration 0250: the one check on the person's own dig of a public debate, owner-scoped in the database.
@@ -2266,7 +2266,7 @@ export interface ApiOptions {
    * `publishWaits` beside it goes on telling and stopping the waits opened before. Absent, a press runs its checks inside its own request.
    */
   readonly publishRequests?: PublishRequests;
-  /** Migration 0299: the version of a refused debate that can go public. Absent: none is prepared, and its two routes answer 404. */
+  /** Migration 0301: the version of a refused debate that can go public. Absent: none is prepared, and its two routes answer 404. */
   readonly cleanedVersions?: CleanedVersions;
   /**
    * Migration 0250: the one check on a person's own dig of a public debate: its rounds, its proposal and the person's version for a re-check.
@@ -4381,7 +4381,7 @@ export function buildApi(given: ApiOptions): FastifyInstance {
       ...(ask.parent.picks === undefined ? {} : { picks: ask.parent.picks }) };
   };
   /**
-   * Migration 0299: a text of the owner's own debate that its public page never showed, on its way to that page. Where details were taken out
+   * Migration 0301: a text of the owner's own debate that its public page never showed, on its way to that page. Where details were taken out
    * of the page before it was published, the text is used only when it says none of them; any doubt, or a read that fails, and it is not there.
    */
   const forThePage = async (request: AskerOfRequest, runId: string, publicationRef: string, text: string | null): Promise<string | null> => {
@@ -4809,7 +4809,7 @@ export function buildApi(given: ApiOptions): FastifyInstance {
         const counted = await Promise.resolve().then(() => publications.readVoteCount?.(publicationRef.data) ?? null)
           .catch(() => null);
         const shown = typeof counted === "number" && Number.isSafeInteger(counted) && counted >= 0;
-        // Migration 0299: said on the page of a debate that went public as a cleaned version. A read that fails says nothing.
+        // Migration 0301: said on the page of a debate that went public as a cleaned version. A read that fails says nothing.
         const cleaned = await Promise.resolve().then(() => options.cleanedVersions?.tookDetailsOut(publicationRef.data) ?? false).catch(() => false);
         return reply.send(PublicDebateSchema.parse({ ...(await withCardsFor(request, publicationRef.data, debate, debate)), ...(shown ? { vote_count: counted } : {}), ...(cleaned ? { details_taken_out: true } : {}) }));
       }
@@ -5430,7 +5430,7 @@ export function buildApi(given: ApiOptions): FastifyInstance {
       suggestionsById: debate === null || debate === undefined ? new Map<string, string | null>()
         : new Map([...openQuestions, ...pageSuggestionsByIdOf(debate)]),
       changedAfterReview: debate?.changed_after_review === true,
-      // Migration 0299: details were taken out before it was published, so the person's own debate says what its page does not, as after a
+      // Migration 0301: details were taken out before it was published, so the person's own debate says what its page does not, as after a
       // review. A read that fails counts as so.
       wordsTakenOut: debate?.changed_after_review === true || await Promise.resolve().then(() => options.cleanedVersions?.tookDetailsOut(publicationRef) ?? false).catch(() => true) };
   };
@@ -6982,7 +6982,7 @@ export function buildApi(given: ApiOptions): FastifyInstance {
       from === undefined || authenticatedOwner === undefined || items.length === 0 ? new Map()
         : from.readOwnList({ runIds: items.map((row) => row.run_ref), authenticated: authenticatedOwner })
           .catch(() => new Map<string, "WAITING" | "NOT_PUBLISHED">());
-    // Migration 0299: those with a version that waits for their owner's answer.
+    // Migration 0301: those with a version that waits for their owner's answer.
     const answersOf = async (): Promise<ReadonlySet<string>> =>
       options.cleanedVersions === undefined || authenticatedOwner === undefined || items.length === 0 ? new Set()
         : options.cleanedVersions.waiting(authenticatedOwner.ownerRef, items.map((row) => row.run_ref)).catch(() => new Set<string>());
@@ -7451,7 +7451,7 @@ export function buildApi(given: ApiOptions): FastifyInstance {
     // A Delete pressed while this press was read: nothing is kept, and its person is told why.
     const notThere = async () => options.debateDeletion !== undefined && await options.debateDeletion.isLeaving(runId)
       ? reply.status(409).send({ error: DEBATE_DELETED, message: DEBATE_DELETED }) : notFound();
-    // Migration 0299: a press for a version is never answered by an open press for something else, or the debate's own copy could go public
+    // Migration 0301: a press for a version is never answered by an open press for something else, or the debate's own copy could go public
     // on it. The open one is stopped, and this one takes its place.
     const openAlready = async (): Promise<"THIS" | "ANOTHER" | null> => !await waitsAlready(runId, authenticated) ? null : typeof press.cleanedVersion !== "string"
       || await options.cleanedVersions?.openPressIsFor({ ownerRef: authenticated.ownerRef, runId }, press.cleanedVersion) === true ? "THIS" : "ANOTHER";
@@ -7490,7 +7490,7 @@ export function buildApi(given: ApiOptions): FastifyInstance {
     }
     const copy = await publications.publicCopyOf?.({ runId, answer, authenticated, source: sourceFor(request), contentLease }) ?? null;
     if (copy === null) return notThere();
-    // Migration 0299: a press for a cleaned version is bound to that version's digest. When their yes to it no longer stands, the press is
+    // Migration 0301: a press for a cleaned version is bound to that version's digest. When their yes to it no longer stands, the press is
     // refused: it is never kept as one for the debate's own copy.
     const agreed = options.cleanedVersions === undefined ? (typeof press.cleanedVersion === "string" ? null : copy.digest)
       : await options.cleanedVersions.pressedDigest({ ownerRef: authenticated.ownerRef, runId }, press.cleanedVersion, copy.digest);
@@ -7531,7 +7531,7 @@ export function buildApi(given: ApiOptions): FastifyInstance {
       return reply.header("Cache-Control", "no-store").send(PublishRequestStateSchema.parse(state));
     }
   );
-  // Migration 0299: the version of the owner's debate that can go public, after a check refused it as it is, and their answer. The answer
+  // Migration 0301: the version of the owner's debate that can go public, after a check refused it as it is, and their answer. The answer
   // publishes nothing: "Publish this version" is a yes to one exact copy, and the press of Make public that follows is bound to it.
   const cleanedVersionAsker = async (request: FastifyRequest, id: string) => {
     const parsedRunId = ResourceIdSchema.safeParse(id);

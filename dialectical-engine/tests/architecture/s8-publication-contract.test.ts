@@ -177,7 +177,7 @@ describe("Accounts S8 publication architecture", () => {
     // The owner's decision of 30 Nov 2026 (design frames PublicDebate and PublicDebateSignedIn): the page's upvote count, a number
     // only and never who, last and optional. It is never sealed in the snapshot: the read route adds it at each read.
     expect(schema).toContain("vote_count: z.number().int().nonnegative().optional()");
-    // Details were taken out before it was published (0299): a flag only, never which or where, added at each read, never sealed in the snapshot.
+    // Details were taken out before it was published (0301): a flag only, never which or where, added at each read, never sealed in the snapshot.
     expect(schema).toContain("details_taken_out: z.literal(true).optional()");
     // What the digs gave back, worked out by the API at each read from the page's own copies, never sealed in the snapshot: the cards
     // under the main question a dig took (a card's place, the added path's reference, a result word) and what would change the answer
