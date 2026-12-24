@@ -14,7 +14,8 @@
  *                the rule before gave a path list back for a debate its person can still continue, only a month still open counts it
  *                (0292's list of the calls whose ended months stay as they were).
  *   CALLS_FROM   only the calls recorded from `at` on, by 0277's readers: nothing counts again at a finish. An older call reads as it always
- *                did, and an older debate says what it always said. `at` is a time with its zone, such as "2027-01-01T00:00:00.000Z"; it must
+ *                did, and an older debate says what it always said: a month that has ended still rises each time its person continues an
+ *                older debate with no chosen paths. `at` is a time with its zone, such as "2027-01-01T00:00:00.000Z"; it must
  *                be at or after the time this code went live.
  */
 export type BeforeStartRule = Readonly<{ kind: "EVERYTHING" }> | Readonly<{ kind: "CALLS_FROM"; at: string }>;

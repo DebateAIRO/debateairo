@@ -6,6 +6,7 @@
 // what a set-aside gave back count again exactly once, when the debate finishes, in the month of that moment; and can anything ever raise a
 // month that has ended. Then the two forms of the one setting (packages/budget/src/before-start-rule.ts), and the release before running beside this one. Data is made up.
 import { createHash, randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   PostgresModelSpendStore, linkBeforeStartCalls, preStartSpendRef, readRunQuotaUsed, recordAskClarifyCharge, recordPreStartCharge, reserveAskClarifyCharge,
@@ -479,6 +480,60 @@ describe("the one setting, and the release before beside this one", () => {
     expect(await used(who)).toEqual(NOTHING);
     expect(await used(who, fromNow)).toEqual({ ...NOTHING, endedMonth: small(older.calls) });
     expect(await used(who, AS_THE_RELEASE_BEFORE)).toEqual({ ...NOTHING, endedMonth: small(older.calls), thisMonth: small(newer.calls) });
+  }, 300_000);
+
+  it("the four old debates whose lists the rule before had given back: their ended month never rises, not on the day of the switch, nor at a first or a second Continue", async () => {
+    const [SMALL, LISTS] = [22, 33];
+    const kinds = ["stopped, can continue", "stopped at the person's own limit", "stopped, then deleted", "stopped, then handed over"] as const;
+    const old: { kind: string; team: boolean; item: string; month: (rule?: BeforeStartRule) => Promise<number>; goesOn: boolean; figures: number[] }[] = [];
+    for (const kind of kinds) for (const team of [false, true]) {
+      const who = await person();
+      const run = async (): Promise<string> => {
+        const id = randomUUID();
+        await seeded(["INSERT INTO core.run_ownership_event (run_id,owner_ref,at_seq) VALUES ($1,$2,ledger.allocate_sequence())", [id, who.ownerRef]]);
+        return id;
+      };
+      // As the release before writes them: a clarifying call that names nothing, a list with the reading's own try, 0165's giving at Start.
+      const spend = { ownerRef: who.ownerRef, grant: team ? who.grant : null, chargedOn: new Date().toISOString().slice(0, 10), inputTokens: 700, outputTokens: 90 };
+      const tryRef = createHash("sha256").update(randomUUID()).digest("hex");
+      await recordAskClarifyCharge(pools.system, { ...spend, spendId: randomUUID(), providerRef: ASK_CLARIFY_SPEND_REF, chargeMicros: SMALL, tryRef: null });
+      await recordPreStartCharge(pools.system, { ...spend, spendId: randomUUID(), kind: "LIST", providerRef: preStartSpendRef("LIST", "deepinfra", "zai-org/GLM-5.3-Flash"), chargeMicros: LISTS, tryRef });
+      const first = await run();
+      expect(await linkPreStartTry(pools.system, { ownerRef: who.ownerRef, tryRef, runId: first })).toBe(1);
+      let [runs, item] = [[first], await job(first)];
+      await become(item, "FAILED", kind === "stopped at the person's own limit" ? "PERSON_ALLOWANCE_REACHED" : OURS);
+      await monthPasses(who, runs);
+      if (kind === "stopped, then deleted") await seeded([`INSERT INTO identity.private_erasure_audit_binding (request_ref,user_id,session_id,run_id,grant_id,audit_id,audit_actor_ref,audit_target_ref,created_at)
+        VALUES (gen_random_uuid(),$1,gen_random_uuid(),$2,gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),clock_timestamp())`, [who.identity.authenticated.userId, first]]);
+      if (kind === "stopped, then handed over") {
+        const next = await run();
+        await seeded(["INSERT INTO core.run_supersession (old_run_id,new_run_id,reason) VALUES ($1,$2,'READMITTED')", [first, next]]);
+        [runs, item] = [[...runs, next], await job(next)];
+      }
+      const month = async (rule?: BeforeStartRule): Promise<number> => { const read = await used(who, rule); return team ? read.endedTeam : read.endedMonth; };
+      old.push({ kind, team, item, month, goesOn: kind !== "stopped, then deleted", figures: [await month(AS_THE_RELEASE_BEFORE)] });
+    }
+    const all = async (): Promise<void> => { for (const one of old) one.figures.push(await one.month()); };
+    // Without the step's own list the new rule alone would raise all of them, once.
+    for (const one of old) expect([one.kind, one.team, await one.month()]).toEqual([one.kind, one.team, SMALL + LISTS]);
+    // The day of the switch: the step's file, run where its list is not there yet.
+    await database.pool.query("DROP TABLE identity.before_start_frozen");
+    await database.pool.query(await readFile(new URL("../../migrations/0292_set_aside_finish.sql", import.meta.url), "utf8"));
+    await all();
+    for (let time = 1; time <= 2; time += 1) {
+      for (const one of old) if (one.goesOn) await become(one.item, "CLAIMED");
+      await all();
+      for (const one of old) if (one.goesOn) await become(one.item, "FAILED", OURS);
+      await all();
+    }
+    // Before the switch, on its day, continued, stopped again, continued again, stopped again.
+    for (const one of old) expect([one.kind, one.team, ...one.figures]).toEqual([one.kind, one.team, ...Array<number>(6).fill(SMALL)]);
+    // The other form keeps the old rise for such a debate: each Continue raises its ended month again.
+    const going = old[0]!;
+    const fromNow: BeforeStartRule = { kind: "CALLS_FROM", at: windows()[1].toISOString() };
+    const other = [await going.month(fromNow)];
+    for (const state of ["CLAIMED", "FAILED", "CLAIMED"] as const) { await become(going.item, state, state === "FAILED" ? OURS : null); other.push(await going.month(fromNow)); }
+    expect(other).toEqual([SMALL, SMALL + LISTS, SMALL, SMALL + LISTS]);
   }, 300_000);
 
   it("while the release before still runs: its calls count at once, its lists come back when its debate is stopped, its clarifying calls never, and no person sees this one's calls twice", async () => {
