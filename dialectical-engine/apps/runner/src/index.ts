@@ -26,7 +26,8 @@ import {
   type RunFailureFacts,
   type RunFailureOutcome,
   type StartPathsStore,
-  type StoredStartPathSet
+  type StoredStartPathSet,
+  privateContentStays
 } from "@debateai/db";
 import {
   RUN_PATH_SET_REFUSALS,
@@ -652,6 +653,8 @@ const REVIEW_RETHROWN_CODES: readonly string[] = Object.freeze([
   RUN_MONTH_PAUSED,
   // Decision 12: a step that could only go on mixed two wordings ends this copy too; `execute` sets the debate aside.
   RUN_HANDOVER_IMPOSSIBLE,
+  // Its person deleted the debate: no other reviewer is asked either.
+  "PRIVATE_CONTENT_ERASED",
   CALL_LANE_STOPPED,
   CALL_LANE_HELD_BACK
 ]);
@@ -6729,7 +6732,7 @@ export class WalkingSkeletonRunner {
       if (attackedWriterRef !== null && request.callSiteKey.startsWith(END_GAME_ATTACK_PREFIX)) return { writerRef: attackedWriterRef, writerIsLast: false };
       return finalWriterRef !== null && /^(?:PATH_OUTCOME:CHECKER|POST_COMPOSE_R9:EVALUATOR|STORY:CHECKER):/u.test(request.callSiteKey)
         ? { writerRef: finalWriterRef, writerIsLast: true } : null;
-    });
+    }, () => privateContentStays(this.pool, run.runId));
     const ownPanelRefs = new Set(ownChecks === null ? [] : run.discoveredPanel.map((member) => member.provider_ref));
     const guardedMaker = <T extends ConfiguredSeatMaker>(maker: T): T => {
       if (ownChecks === null || !ownPanelRefs.has(maker.providerRef)) return maker;

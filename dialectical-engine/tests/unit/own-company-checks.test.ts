@@ -51,6 +51,50 @@ function world(down: ReadonlySet<string>, over: Partial<Parameters<typeof create
   return { book, debate, ask, sent, waits, most: () => most };
 }
 
+describe("a debate its person deleted", () => {
+  const GONE = "Private content is no longer available";
+  const inDebate = (book: ReturnType<typeof world>["book"], stays: () => Promise<boolean>, refs = "ABC"): CompanyChecksOfDebate => {
+    const one = book.ofDebate(checkOf, stays);
+    for (const ref of refs) one.guarded(ref, { call: async () => RESULT });
+    return one;
+  };
+
+  it("sends no check, and neither reads a gate nor waits for one", async () => {
+    let read = 0;
+    const { book, ask, sent, waits } = world(new Set(), { readGate: async () => { read += 1; return gateStateFor("deepinfra"); } });
+    const one = inDebate(book, async () => false);
+    for (const request of [check("A"), check("B")]) expect(await ask(one, "B", request)).toContain(GONE);
+    expect([sent, waits, read]).toEqual([[], [], 0]);
+    // What is no check is not this rule's.
+    expect(await ask(one, "B", OTHER_CALL)).toBe("ANSWERED");
+  });
+
+  it("deleted while its check waits for the second try: it is not sent again, and another debate's check that waited for it is", async () => {
+    const down = new Set(["A"]);
+    let there = true;
+    let over = (): void => undefined;
+    const minute = new Promise<void>((resolve) => { over = resolve; });
+    const { book, ask, sent } = world(down, { sleep: () => minute });
+    const [gone, other] = [inDebate(book, async () => there, "A"), inDebate(book, async () => true, "A")];
+    const first = ask(gone, "A", check("A"));
+    await vi.waitFor(() => { expect(sent).toEqual(["A"]); });
+    await new Promise((resolve) => { setTimeout(resolve, 100); });
+    const waiting = ask(other, "A", check("A"));
+    there = false;
+    down.clear();
+    over();
+    expect(await first).toContain(GONE);
+    expect([await waiting, sent]).toEqual(["ANSWERED", ["A", "A"]]);
+  }, 20_000);
+
+  it("one that cannot be read stops that check alone, as one not sent", async () => {
+    const { book, ask, sent } = world(new Set());
+    let reads = 0;
+    const one = inDebate(book, async () => { reads += 1; if (reads === 1) throw new Error("no database"); return true; });
+    expect([await ask(one, "B", check("A")), await ask(one, "B", check("A")), sent]).toEqual(["NOT_SENT", "ANSWERED", ["B"]]);
+  });
+});
+
 describe("another model than the writer's", () => {
   it("is sent once when it cannot be delivered, however many checks want it at once; then it is passed over in that debate", async () => {
     const { debate, ask, sent, most } = world(new Set(["B"]));

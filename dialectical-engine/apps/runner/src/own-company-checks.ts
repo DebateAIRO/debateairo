@@ -72,8 +72,11 @@ export interface CompanyChecksOfDebate {
 }
 
 export interface OwnCompanyChecks {
-  /** `checkOf`: what this call checks, or null for a call that is no check. */
-  ofDebate(checkOf: (request: ProviderCallRequest) => OwnCheck | null): CompanyChecksOfDebate;
+  /**
+   * `checkOf`: what this call checks, or null for a call that is no check. `stays`: whether the debate still has its private content, asked
+   * before a check reads its gate's count and again after every wait: once it was deleted no check of it is sent or waits any longer.
+   */
+  ofDebate(checkOf: (request: ProviderCallRequest) => OwnCheck | null, stays?: () => Promise<boolean>): CompanyChecksOfDebate;
   /** A call of another company's AI could not be delivered: its gate may be this company's too. */
   undelivered(providerRef: string): void;
 }
@@ -108,9 +111,19 @@ interface GateNews {
   tell: () => void;
 }
 
-function notSent(providerRef: string): ProviderCallFailedError {
-  return new ProviderCallFailedError(new TypedDomainError(CHECK_NOT_SENT, `${providerRef} is not asked to check: its company could not be reached`),
+function notSent(providerRef: string, why = "its company could not be reached"): ProviderCallFailedError {
+  return new ProviderCallFailedError(new TypedDomainError(CHECK_NOT_SENT, `${providerRef} is not asked to check: ${why}`),
     0, "FAILED", CHECK_NOT_SENT_LEDGER_REF);
+}
+
+/** The code of everything that ends because its debate was deleted. */
+const DEBATE_DELETED = "PRIVATE_CONTENT_ERASED";
+
+/** Returns while the debate still has its private content. One that cannot be read stops this check alone, as one that was not sent. */
+export async function debateStillThere(stays: (() => Promise<boolean>) | undefined, providerRef: string): Promise<void> {
+  const there = stays === undefined || await stays().catch(() => null);
+  if (there === null) throw notSent(providerRef, "whether its debate is still there could not be read");
+  if (!there) throw new TypedDomainError(DEBATE_DELETED, "Private content is no longer available");
 }
 
 export function createOwnCompanyChecks(input: Readonly<{
@@ -164,11 +177,12 @@ export function createOwnCompanyChecks(input: Readonly<{
    * when it ended. `goAlone`: it is one of those that only leave a while apart, as long as nothing is lost; once something is, it goes
    * alone as every other, and this waits for its turn. Null: it has its turn.
    */
-  const placeAt = async (gate: string, goAlone: (() => Promise<void>) | null, turnMs: number, ownWords = true): Promise<(() => void) | null> => {
+  const placeAt = async (gate: string, goAlone: (() => Promise<void>) | null, turnMs: number, ownWords: boolean, stillThere: () => Promise<void>): Promise<(() => void) | null> => {
     let turnTaken = goAlone === null;
     const room = ownWords ? GATE_CLOSES_AT - 1 : OTHERS_WORDS_AT_ONCE;
     const news = newsOf(gate);
     for (;;) {
+      await stillThere();
       const freshBefore = news.losses.filter((loss) => loss.fresh);
       const state = await stateOf(gate);
       if (state !== null && !ownWords && !gateTakesCalls(gate, state)) return null;
@@ -214,7 +228,7 @@ export function createOwnCompanyChecks(input: Readonly<{
     }
   };
 
-  const ofDebate = (checkOf: (request: ProviderCallRequest) => OwnCheck | null): CompanyChecksOfDebate => {
+  const ofDebate = (checkOf: (request: ProviderCallRequest) => OwnCheck | null, stays?: () => Promise<boolean>): CompanyChecksOfDebate => {
     const turns = callTurns();
     /** The debate's own models, and those a check could not be delivered to while somebody else was left: since when, and how often. */
     const models = new Set<string>();
@@ -246,6 +260,7 @@ export function createOwnCompanyChecks(input: Readonly<{
     const guarded = (providerRef: string, provider: ProviderGateway): ProviderGateway => {
       const { model, gate } = subjectOf(providerRef);
       models.add(model);
+      const stillThere = (): Promise<void> => debateStillThere(stays, providerRef);
       const send = async (request: ProviderCallRequest, check: OwnCheck | null, lostNow: () => void = () => undefined): Promise<ProviderCallResult> => {
         const leftAt = moment += 1;
         const mine = check === null ? undefined : firsts.get(firstsKey(model, check));
@@ -281,7 +296,7 @@ export function createOwnCompanyChecks(input: Readonly<{
         const askable = (): boolean =>
           !out(model) && (ownWords || now() - (gateMissedAt.get(gate!) ?? Number.NEGATIVE_INFINITY) >= STATE_ANSWER_MAX_AGE_MS);
         if (!askable()) throw notSent(providerRef);
-        const place = await placeAt(gate!, goAlone, turns.turnMs, ownWords);
+        const place = await placeAt(gate!, goAlone, turns.turnMs, ownWords, stillThere);
         if (place === null) throw notSent(providerRef);
         if (!askable()) { place(); throw notSent(providerRef); }
         const leftAt = moment += 1;
@@ -296,7 +311,7 @@ export function createOwnCompanyChecks(input: Readonly<{
       const placeOfTheLast = async (goAlone: (() => Promise<void>) | null): Promise<() => void> => {
         for (;;) {
           await resends.get(model);
-          const place = await placeAt(gate!, goAlone, turns.turnMs);
+          const place = await placeAt(gate!, goAlone, turns.turnMs, true, stillThere);
           if (place === null) throw notSent(providerRef);
           if (!unreached(model)) return place;
           place();
@@ -313,7 +328,7 @@ export function createOwnCompanyChecks(input: Readonly<{
         return sendIn(place, request, check, lostNow).catch(async (error: unknown) => {
           if (!providerCallGateUnsent(error)) throw error;
           const sendAgain = async (): Promise<ProviderCallResult> => {
-            const again = await placeAt(gate!, null, turns.turnMs);
+            const again = await placeAt(gate!, null, turns.turnMs, true, stillThere);
             if (again === null) throw error;
             return sendIn(again, request, check);
           };
@@ -325,6 +340,10 @@ export function createOwnCompanyChecks(input: Readonly<{
           try {
             await sleep(RESEND_AFTER_MS);
             return await sendAgain();
+          } catch (again) {
+            // Deleted meanwhile, so nobody tried again: those of other debates that waited for this may.
+            if (again instanceof TypedDomainError && again.code === DEBATE_DELETED) unreachedAt.delete(model);
+            throw again;
           } finally {
             resends.delete(model);
             ended();
@@ -334,6 +353,7 @@ export function createOwnCompanyChecks(input: Readonly<{
       return Object.freeze({ call: async (request: ProviderCallRequest): Promise<ProviderCallResult> => {
         const check = checkOf(request);
         if (check === null || gate === null) return send(request, null);
+        await stillThere();
         const mine = firsts.get(firstsKey(model, check));
         const nothingCounted = mine?.together === true && (await stateOf(gate))?.counts.unsent_streak === 0;
         const together = nothingCounted && mine?.together === true;
