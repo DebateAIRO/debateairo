@@ -14,7 +14,7 @@ import { setPathname } from "next/navigation";
 import { ContractHttpError, type RunProjection } from "@debateai/contract";
 import { V4RunDock } from "../../apps/ui/components/v4/V4RunDock.js";
 import { announceSessionChange } from "../../apps/ui/components/support/sessionChange.js";
-import { LINGER_MS, SETTLE_MS, TELL_GAP_MS } from "../../apps/ui/lib/v4/liveLine.js";
+import { LINGER_MS, LOOK_EVERY_MS, SETTLE_MS, TELL_GAP_MS } from "../../apps/ui/lib/v4/liveLine.js";
 import { liveLineFetch, LiveLineStandIn } from "../../tools/v4-mock-api/live-line.js";
 
 const EN = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/v4.json"), "utf8")) as Record<string, string>;
@@ -23,7 +23,7 @@ const DIG = "55555555-5555-4555-8555-555555550025";
 const QUESTION = "Should the library open on Sundays?";
 const READY_BY = new Date(2026, 11, 14, 14, 38);
 
-const server = vi.hoisted(() => ({ run: null as unknown, reads: [] as string[], lists: 0, signedOut: false, notTheirs: false }));
+const server = vi.hoisted(() => ({ run: null as unknown, reads: [] as string[], lists: 0, signedOut: false, over: false, notTheirs: false }));
 vi.mock("@/lib/contractClient", async (original) => ({
   ...(await original<typeof import("../../apps/ui/lib/contractClient.js")>()),
   holdsNoSession: () => server.signedOut,
@@ -34,6 +34,11 @@ vi.mock("@/lib/contractClient", async (original) => ({
     ] }),
     readRun: async (id: string) => {
       server.reads.push(id);
+      if (server.over) {
+        // As the site's client does with such an answer: the browser's cookie goes.
+        server.signedOut = true;
+        throw new ContractHttpError("SESSION_REQUIRED", 401, "x", "SESSION_REQUIRED");
+      }
       if (server.notTheirs) throw new ContractHttpError("NOT_FOUND", 404, "x", "RUN_NOT_FOUND");
       return server.run;
     }
@@ -86,6 +91,7 @@ beforeEach(() => {
   server.reads = [];
   server.lists = 0;
   server.signedOut = false;
+  server.over = false;
   server.notTheirs = false;
 });
 afterEach(() => {
@@ -230,6 +236,33 @@ describe("the bar at the foot of every page", () => {
     // Nothing is listened to for a bar that says nothing.
     await flush(LINGER_MS + SETTLE_MS);
     expect(line.openLines).toBe(0);
+  });
+
+  it("the session ended and no tab says so: the bar leaves with the first refused read, and nothing more is asked", async () => {
+    await mount("/pricing");
+    expect(dock()).not.toBeNull();
+    server.over = true;
+    await flush(10_000);
+    expect(dock()).toBeNull();
+    server.reads = [];
+    await flush(120_000);
+    expect(server.reads).toEqual([]);
+  });
+
+  it("the session ended while the bar only says that an answer is ready: the refused line takes it away", async () => {
+    const line = new LiveLineStandIn();
+    vi.stubGlobal("fetch", liveLineFetch(line, () => !server.over));
+    vi.spyOn(document, "cookie", "get").mockImplementation(() => (server.signedOut ? "" : `__Host-debateai-csrf=${"w".repeat(43)}`));
+    vi.spyOn(document, "cookie", "set").mockImplementation(() => { server.signedOut = true; });
+    await mount("/pricing");
+    server.run = running("SETTLED");
+    await flush(10_000);
+    await flush(SETTLE_MS);
+    expect(dock()?.textContent).toContain("Your answer is ready");
+    server.over = true;
+    line.closeAll();
+    await flush(LOOK_EVERY_MS);
+    expect(dock()).toBeNull();
   });
 
   it("put away by the browser: the bar is empty by then, and says what runs now once it has been read again", async () => {

@@ -74,6 +74,7 @@ export type LiveLine = Readonly<{
   listen: (watch: LiveWatch, heard: (change: LiveChange) => void) => Readonly<{ update: (watch: LiveWatch) => void; stop: () => void }>;
   /** True while a line is open and heard from: a page may rest its own timers. */
   isOpen: () => boolean;
+  /** Told as the line opens and closes, and as it is refused because the session is over. */
   onOpenChange: (heard: () => void) => () => void;
 }>;
 
@@ -404,6 +405,8 @@ export function createLiveLine(surroundings: LiveSurroundings, wire: LiveWire = 
   const signedOut = (): void => {
     endedSession = target?.account ?? null;
     replan();
+    // A page of the person's own has no visitor's line to open next, so this is the only word it gets that their session is over.
+    tellOpen();
   };
 
   /** Goes where the listeners now point: the debate last asked for, and the account when there is a session. */

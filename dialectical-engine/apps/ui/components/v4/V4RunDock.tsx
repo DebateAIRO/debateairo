@@ -13,6 +13,7 @@ import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { ownWords } from "@/lib/v4/ownWords";
 import { dockMeterOf, dockWordsOf, ownDebateOf, runStillOpen } from "@/lib/v4/runDock";
 import { clockText } from "@/lib/v4/stateWords";
+import { liveLine } from "@/lib/v4/liveLine";
 import { useLiveChanges } from "@/lib/v4/useLiveChanges";
 import { useWaitPolling } from "@/lib/v4/useWaitPolling";
 import { V4RunMeter } from "./V4RunMeter";
@@ -72,13 +73,18 @@ export function V4RunDock({ catalog, locale }: Readonly<{ catalog: MessageCatalo
   const [signedOut, setSignedOut] = useState(false);
   const restartKey = `${pathname ?? ""}#${String(shownAgain)}`;
   const listReadFor = useRef<string | null>(null);
+  const endedAlone = useRef<() => void>(() => undefined);
+  const refused = (failure: unknown): never => {
+    endedAlone.current();
+    throw failure;
+  };
 
   const polling = useWaitPolling(async (stillWanted) => {
     const now = Date.now();
     const order = new Map(liveRef.current.map((each) => [each.runId, each.order] as const));
     // At each new page (and when the tab is shown again), the newest rows of the person's list say which debates are still open.
     if (listReadFor.current !== restartKey) {
-      const index = await contractClient.readAnswerIndex(INDEX_ROWS, 0);
+      const index = await contractClient.readAnswerIndex(INDEX_ROWS, 0).catch(refused);
       if (!stillWanted()) return "AGAIN";
       listReadFor.current = restartKey;
       for (const row of index.open_runs) {
@@ -91,7 +97,7 @@ export function V4RunDock({ catalog, locale }: Readonly<{ catalog: MessageCatalo
         return { runId, run: await contractClient.readRun(runId) };
       } catch (failure) {
         if (isNotFound(failure)) return { runId, run: null };
-        throw failure;
+        return refused(failure);
       }
     }));
     if (!stillWanted()) return "AGAIN";
@@ -141,7 +147,10 @@ export function V4RunDock({ catalog, locale }: Readonly<{ catalog: MessageCatalo
   const lookAtEnded = useCallback((): void => {
     if (holdsNoSession()) return;
     for (const { runId } of endedRef.current) {
-      void contractClient.readRun(runId).catch((failure: unknown) => { if (isNotFound(failure)) dismiss(runId); });
+      void contractClient.readRun(runId).catch((failure: unknown) => {
+        if (isNotFound(failure)) dismiss(runId);
+        else endedAlone.current();
+      });
     }
   }, [dismiss]);
   // Signed out, or somebody else signed in, without a new page: the last person's debates leave the bar at once, and the list is read afresh
@@ -164,6 +173,11 @@ export function V4RunDock({ catalog, locale }: Readonly<{ catalog: MessageCatalo
     };
     // Another tab of this browser signed out, or in.
     const stopHearing = onConversationReset((reason) => { if (reason === "session-change") changed(null); });
+    // A session that ended by itself: no tab says so, a refused line or read does.
+    endedAlone.current = () => {
+      if (holdsNoSession() && (liveRef.current.length > 0 || endedRef.current.length > 0)) over();
+    };
+    const stopWatching = liveLine().onOpenChange(() => queueMicrotask(() => endedAlone.current()));
     window.addEventListener("debateai:staff-session-ended", changed);
     window.addEventListener("debateai:session-changed", over);
     const kept = (event: PageTransitionEvent): void => { if (event.persisted) flushSync(over); };
@@ -171,6 +185,8 @@ export function V4RunDock({ catalog, locale }: Readonly<{ catalog: MessageCatalo
     window.addEventListener("pageshow", kept);
     return () => {
       stopHearing();
+      stopWatching();
+      endedAlone.current = () => undefined;
       window.removeEventListener("debateai:staff-session-ended", changed);
       window.removeEventListener("debateai:session-changed", over);
       window.removeEventListener("pagehide", kept);

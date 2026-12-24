@@ -21,7 +21,7 @@ vi.mock("@/lib/contractClient", async (original) => ({ ...await original<Record<
 
 import { OwnHomeCount, OwnHomeList, OwnHomeSession } from "../../apps/ui/components/OwnHomeLive.js";
 import { announceSessionChange } from "../../apps/ui/components/support/sessionChange.js";
-import { LINGER_MS, SETTLE_MS, TELL_GAP_MS } from "../../apps/ui/lib/v4/liveLine.js";
+import { LINGER_MS, LOOK_EVERY_MS, SETTLE_MS, TELL_GAP_MS } from "../../apps/ui/lib/v4/liveLine.js";
 import { READ_AGAIN_MS } from "../../apps/ui/lib/v4/liveReading.js";
 import { HOME_INDEX_ROWS, homeIndexMark } from "../../apps/ui/lib/v4/homeList.js";
 
@@ -214,6 +214,25 @@ describe("who is signed in", () => {
     serverIndex = indexOf([row(30, TRAM), row(20, FERRY)]);
     await anotherTabSays();
     expect(listed()).toEqual([TRAM, FERRY]);
+    expect(box()!.value).toBe(TYPED);
+  });
+
+  it("the session ended and no tab says so: the line hears it, the list goes, the typed words stay", async () => {
+    await type(TYPED);
+    signIn("y", "ana");
+    await anotherTabSays();
+    let over = false;
+    vi.stubGlobal("fetch", liveLineFetch(line, () => cookie !== "" && !over));
+    vi.spyOn(document, "cookie", "set").mockImplementation(() => { cookie = ""; });
+    line.closeAll();
+    await pass(LOOK_EVERY_MS);
+    expect(listed()).toEqual([FERRY]);
+    over = true;
+    lane.session = async () => { throw new ContractHttpError("SESSION_REQUIRED", 401, "x", "SESSION_REQUIRED"); };
+    line.closeAll();
+    await pass(LOOK_EVERY_MS);
+    expect(listed()).toEqual([]);
+    expect(host.textContent).toContain(HINT);
     expect(box()!.value).toBe(TYPED);
   });
 

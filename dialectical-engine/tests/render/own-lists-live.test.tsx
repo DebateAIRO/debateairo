@@ -41,7 +41,7 @@ vi.mock("@/lib/contractClient", async (original) => ({ ...await original<Record<
 
 import { V4AllMaps } from "../../apps/ui/components/v4/V4AllMaps.js";
 import { announceSessionChange } from "../../apps/ui/components/support/sessionChange.js";
-import { HIDDEN_CLOSE_MS, LINGER_MS, RETURN_LONGEST_MS, SETTLE_MS, TELL_GAP_MS } from "../../apps/ui/lib/v4/liveLine.js";
+import { HIDDEN_CLOSE_MS, LINGER_MS, LOOK_EVERY_MS, RETURN_LONGEST_MS, SETTLE_MS, TELL_GAP_MS } from "../../apps/ui/lib/v4/liveLine.js";
 import { useOwnListNews } from "../../apps/ui/lib/v4/useOwnListNews.js";
 import { READ_AGAIN_LONGEST_MS, READ_AGAIN_MS } from "../../apps/ui/lib/v4/liveReading.js";
 
@@ -268,6 +268,18 @@ describe("a change made elsewhere", () => {
     expect(notStarted()).toHaveLength(8);
   });
 
+  it("a passage being selected, to copy it, stays selected while cards come and change around it", async () => {
+    await mount();
+    const title = [...host.querySelectorAll<HTMLElement>("a.cardLink")].find((link) => link.textContent === TRAM)!;
+    window.getSelection()!.selectAllChildren(title);
+    serverList = listOf([done(20, FERRY)], [open(40, LIBRARY), open(30, TRAM, "WAITING")]);
+    await changed();
+    expect([cards()[0], stateOf(TRAM)]).toEqual([LIBRARY, "WAITING"]);
+    expect(window.getSelection()!.toString()).toBe(TRAM);
+    expect(title.contains(window.getSelection()!.anchorNode)).toBe(true);
+    window.getSelection()!.removeAllRanges();
+  });
+
   it("while the tab is hidden nothing is read; it is up to date as the person comes back, also after the line had closed", async () => {
     await mount();
     visibility = "hidden";
@@ -391,6 +403,35 @@ describe("who is signed in", () => {
     await changed();
     await pass(READ_AGAIN_LONGEST_MS * 4);
     expect(api.reads).toEqual([]);
+  });
+
+  it("the session ended and no tab says so: the line hears it, the page leaves at once, and the next person sees nothing of it", async () => {
+    // A session of its own: the tab's line does not ask with an ended one again.
+    signIn("y", "ana");
+    let over = false;
+    vi.stubGlobal("fetch", liveLineFetch(line, () => cookie !== "" && !over));
+    await mount();
+    over = true;
+    api.session = async () => { throw new ContractHttpError("SESSION_REQUIRED", 401, "x", "SESSION_REQUIRED"); };
+    line.closeAll();
+    await pass(LOOK_EVERY_MS);
+    nothingOfTheirs();
+    expect(host.querySelector(".st-gate")).not.toBeNull();
+    expect(api.reads).toEqual([]);
+    // Whoever signs in next, in another tab: every step of the page on the way to their list is looked at.
+    over = false;
+    signIn("x", "bogdan");
+    const seen: string[] = [];
+    const watcher = new MutationObserver(() => seen.push(host.textContent ?? ""));
+    watcher.observe(host, { childList: true, subtree: true, characterData: true });
+    let answer: () => void = () => undefined;
+    api.index = async () => { await new Promise<void>((done_) => { answer = done_; }); return listOf([done(70, "Should the harbour be dredged?")]); };
+    await anotherTabSays();
+    await act(async () => answer());
+    await flush();
+    watcher.disconnect();
+    expect(cards()).toEqual(["Should the harbour be dredged?"]);
+    for (const text of seen) for (const words of [TRAM, FERRY]) expect(text).not.toContain(words);
   });
 
   it("signed out in this tab: the page is empty until the sign-out itself has left it", async () => {

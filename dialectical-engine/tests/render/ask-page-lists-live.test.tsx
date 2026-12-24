@@ -44,7 +44,7 @@ vi.mock("@/lib/contractClient", async (original) => ({ ...await original<Record<
 
 import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
 import { announceSessionChange } from "../../apps/ui/components/support/sessionChange.js";
-import { LINGER_MS, SETTLE_MS, TELL_GAP_MS } from "../../apps/ui/lib/v4/liveLine.js";
+import { LINGER_MS, LOOK_EVERY_MS, SETTLE_MS, TELL_GAP_MS } from "../../apps/ui/lib/v4/liveLine.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const messages = (name: string) => JSON.parse(readFileSync(resolve(import.meta.dirname, `../../apps/ui/messages/en/${name}.json`), "utf8")) as Record<string, string>;
@@ -150,6 +150,24 @@ describe("the ask page's lists", () => {
     await anotherTabSays();
     expect(session()).toBe("IN");
     expect(shelf()).toContain(TRAM);
+    expect(box().value).toBe(TYPED);
+  });
+
+  it("the session ended and no tab says so: the line hears it, the lists go, the typed words stay", async () => {
+    await type(TYPED);
+    signIn("y", "ana");
+    await anotherTabSays();
+    let over = false;
+    vi.stubGlobal("fetch", liveLineFetch(line, () => cookie !== "" && !over));
+    line.closeAll();
+    await pass(LOOK_EVERY_MS);
+    expect(shelf()).toContain(FERRY);
+    over = true;
+    api.session = async () => { throw new ContractHttpError("SESSION_REQUIRED", 401, "x", "SESSION_REQUIRED"); };
+    line.closeAll();
+    await pass(LOOK_EVERY_MS);
+    expect(session()).toBe("OUT");
+    expect(host.textContent).not.toContain(FERRY);
     expect(box().value).toBe(TYPED);
   });
 
