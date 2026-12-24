@@ -1454,6 +1454,10 @@ function V4Debate({
     return () => { active = false; };
   }, [loadProblem, runId, deletedHere, deleting]);
   const askedToDelete = loadProblem === "NOT_FOUND" && notFoundBecause?.id === runId ? notFoundBecause.state : null;
+  // Until then the page is an outline, so words kept as the debate went from it are drawn only now: the person is taken to them.
+  useEffect(() => {
+    if (askedToDelete !== null) document.querySelector("[data-words-kept]")?.scrollIntoView?.({ block: "nearest" });
+  }, [askedToDelete]);
   // The page leaves by itself, so a recovery-codes card owed from a sign-in made during the delete is shown first (lib/codesCardLater.ts).
   useEffect(() => (deletedHere === null ? undefined : afterCodesCard(() => leavePage(allMapsDeletedHref(deletedHere)))), [deletedHere, leavePage]);
   // A dig refused because this map of a public debate is out of date reads what it shows of that debate again (`readMapAgain` below).
