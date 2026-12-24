@@ -256,6 +256,8 @@ describe("a dig asked to be kept private on a public debate (keep_private)", () 
         const response = await h.post(payload);
         expect(response.statusCode, response.body).toBe(202);
         expect("rootResult" in (h.submitted[0]![4] as object)).toBe(says);
+        // A dig kept private on a page's copy works for that page's wish too.
+        expect((h.submitted[0]![4] as { onPage?: true }).onPage).toBe(says ? true : undefined);
         expect(h.named("rootAsked")).toEqual([[PUBLIC_ROOT]]);
         await h.api.close();
       }

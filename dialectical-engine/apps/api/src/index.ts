@@ -1964,9 +1964,10 @@ export interface AskApplication {
   /**
    * `admitted`: what the route's admission read of a dig that the ask does not carry, its level (the expected figure's climb, as the room
    * read counts it); absent for a new question, and for a dig whose level could not be read (then counted as a dig of the first debate).
+   * `onPage`, beside `rootResult` only: the dig goes on a public page or on a private copy of one, however the ask names its parent.
    */
   submit(ask: AskRequest, session: Session, principal: AskPrincipal, startHandOver?: AskStartHandOver,
-    admitted?: Readonly<{ digLevel?: number; runId?: string; rootResult?: true }>): Promise<AskAccepted>;
+    admitted?: Readonly<{ digLevel?: number; runId?: string; rootResult?: true; onPage?: true }>): Promise<AskAccepted>;
   readAnswer(answerId: string, session: Session, version: number | undefined, ownership: RunOwnershipAccess): Promise<Answer | null>;
   readRunAnswer(runId: string, session: Session, ownership: RunOwnershipAccess): Promise<Answer | null>;
   /** Decision 12: what the AIs found on a debate set aside; asked only after that debate's owner-gated read. */
@@ -5705,9 +5706,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // no dig is submitted as before.
     const admittedTail = digLevel === undefined && heldRunId === undefined && !digRootResult ? undefined
       : Object.freeze({ ...(digLevel === undefined ? {} : { digLevel }), ...(heldRunId === undefined ? {} : { runId: heldRunId }),
-        ...(digRootResult ? { rootResult: true as const } : {}) });
+        ...(digRootResult ? { rootResult: true as const, ...(digPage === undefined ? {} : { onPage: true as const }) } : {}) });
     const tail = (admittedTail === undefined ? handOver : [handOver[0], admittedTail]) as
-      readonly [startHandOver?: AskStartHandOver, admitted?: Readonly<{ digLevel?: number; runId?: string; rootResult?: true }>];
+      readonly [startHandOver?: AskStartHandOver, admitted?: Readonly<{ digLevel?: number; runId?: string; rootResult?: true; onPage?: true }>];
     const submitted = await options.application.submit(ask, request.session, principal, ...tail);
     // The run is made: the reservation is now the join's (below), never given back. A join that does not happen here (it fails, or the API
     // stops first) is finished by the runner's sweep, which finds the run by the reservation.
@@ -9153,7 +9154,7 @@ export class PostgresAskApplication implements AskApplication {
     session: Session,
     principal: AskPrincipal,
     startHandOver?: AskStartHandOver,
-    admitted?: Readonly<{ digLevel?: number; runId?: string; rootResult?: true }>
+    admitted?: Readonly<{ digLevel?: number; runId?: string; rootResult?: true; onPage?: true }>
   ): Promise<AskAccepted> {
     // Side-by-side spec §13 (S10): the active settings version, read ONCE, first, before anything is decided; every
     // step of this ask, and everything frozen at its admission, reads `settings` (that version over the process members).
@@ -9291,7 +9292,7 @@ export class PostgresAskApplication implements AskApplication {
     if (settings.room !== undefined) {
       const accepted = await this.#submitWithRoom(
         settings, ask, plannedAsk, session, principal, ownership, settings.room, substitutedAt, shapePlan, questionLanguageLock,
-        settingsUnavailable, digRun, start, fundingBasis, admitted?.digLevel, admitted?.runId, admitted?.rootResult
+        settingsUnavailable, digRun, start, fundingBasis, admitted?.digLevel, admitted?.runId, admitted?.rootResult, admitted?.onPage
       );
       return Object.freeze({ ...accepted, ...appliedField });
     }
@@ -9352,7 +9353,7 @@ export class PostgresAskApplication implements AskApplication {
             ...startAskContractMember(start, envelopeBasis),
             // Intent first, part 2: a dig's run says it is one, so its runner keeps today's wording (never a result debate's); and, stage 2,
             // whether it works for its debate's answer.
-            ...digAskContractMember(ask, { rootHasEndGame: admitted?.rootResult === true, policy: shapePolicy })
+            ...digAskContractMember(ask, { rootHasEndGame: admitted?.rootResult === true, onPage: admitted?.onPage === true, policy: shapePolicy })
           },
           batteryRows: createInitialBatteryRows({ settlementWatchHandle: settings.settlementWatchHandle })
         },lease.client);
@@ -9565,7 +9566,8 @@ export class PostgresAskApplication implements AskApplication {
     fundingBasis?: FundingBasis,
     digLevel?: number,
     chosenRunId?: string,
-    rootResult?: true
+    rootResult?: true,
+    onPage?: true
   ): Promise<AskAccepted> {
     if (!Object.hasOwn(PLAN_TIER_ROSTERS, ask.plan_tier as string)) {
       throw new AskRefusal(new TypedDomainError("ASK_PLAN_TIER_INVALID", "The plan tier must be free or premium"));
@@ -9676,7 +9678,7 @@ export class PostgresAskApplication implements AskApplication {
               ...startAskContractMember(start, evaluated.envelopeBasis),
               // Intent first, part 2: a dig's run says it is one, so its runner keeps today's wording (never a result debate's); and, stage 2,
               // whether it works for its debate's answer.
-              ...digAskContractMember(runAsk, { rootHasEndGame: rootResult === true, policy: settings.debateShapePolicy ?? null })
+              ...digAskContractMember(runAsk, { rootHasEndGame: rootResult === true, onPage: onPage === true, policy: settings.debateShapePolicy ?? null })
             },
             batteryRows: createInitialBatteryRows({ settlementWatchHandle: settings.settlementWatchHandle })
           }, lease.client);
