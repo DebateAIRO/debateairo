@@ -86,7 +86,8 @@ import {
 } from "@/lib/v4/readyMoment";
 import { effectiveDigMode } from "@/lib/v4/askConfig";
 import { panelDigsPicks, trayShows } from "@/lib/v4/digDock";
-import { askAgainHref, takenBack } from "@/lib/v4/failedRun";
+import { askAgainHref } from "@/lib/v4/failedRun";
+import { takenBack } from "@/lib/v4/takenBack";
 import { digLinksFor, digParentOf, mergeIndex, readQuestionIndex, type IndexEntry } from "@/lib/v4/digIndex";
 import { addRefusedDig, DIG_UNDO_MS, digTargetKey, useClaimDigNotes, waitingDigFor, type DigTypedWords } from "@/lib/v4/digUndo";
 import { isPathsParent } from "@/lib/v4/digPathPlan";

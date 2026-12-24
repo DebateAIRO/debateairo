@@ -8,10 +8,10 @@ import { announce } from "@/components/Toast";
 import { Beam, I } from "@/components/ui/kit";
 import { contractClient, isNotFound } from "@/lib/contractClient";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
-import { takenBack } from "@/lib/v4/failedRun";
 import { ownWords } from "@/lib/v4/ownWords";
 import { dockMeterOf, dockWordsOf, ownDebateOf, runStillOpen } from "@/lib/v4/runDock";
 import { clockText } from "@/lib/v4/stateWords";
+import { takenBack } from "@/lib/v4/takenBack";
 import { useWaitPolling } from "@/lib/v4/useWaitPolling";
 import { V4RunMeter } from "./V4RunMeter";
 

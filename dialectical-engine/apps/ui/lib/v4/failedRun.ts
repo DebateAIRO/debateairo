@@ -3,6 +3,7 @@ import { t, type MessageCatalog } from "../i18n/translate.js";
 import { RUN_FAILURE_KINDS, runFailureKind } from "../v3/runFailure.js";
 import { ownWords, parseDigQuestion } from "./askText.js";
 import { isOneCompanyAtPickup } from "./oneCompany.js";
+import { takenBack } from "./takenBack.js";
 
 /*
  * Owner review 3 Nov 2026 (wait-f11, map-f30, wait-f18): what a debate or a dig that did not finish may say about the
@@ -80,13 +81,6 @@ export function continuingReason(reason: string | null | undefined, catalog: Mes
 export function keepsFailingReason(reason: string | null | undefined, catalog: MessageCatalog): string | null {
   if (runFailureKind(reason) === "MODELS_UNAVAILABLE") return t(catalog, "v4.failed.keepsFailingReason.MODELS_UNAVAILABLE");
   return continuingReason(reason, catalog);
-}
-
-/** The reason of a debate or a dig its person took back while it waited for its turn (lib/v4/cancelWaiting.ts): their own act, no failure. */
-const TAKEN_BACK = "RUN_SETUP_FAILED:CANCELLED_BY_PERSON";
-
-export function takenBack(reason: string | null | undefined): boolean {
-  return reason?.trim() === TAKEN_BACK;
 }
 
 /** What is said of it. `questionKept` only right after the press, from the server's own answer; read later it is not known. */

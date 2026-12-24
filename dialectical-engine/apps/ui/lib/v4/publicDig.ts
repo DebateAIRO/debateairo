@@ -1,5 +1,5 @@
 import { useMemo, useSyncExternalStore } from "react";
-import { takenBack } from "./failedRun.js";
+import { takenBack } from "./takenBack.js";
 import {
   ContractHttpError, DigSuggestionSchema, WEB_CONTRACT_LIMITS,
   type Answer, type ContractClient, type DigSuggestion, type PublicDebate, type RunProjection, type PublicRefusalReason
