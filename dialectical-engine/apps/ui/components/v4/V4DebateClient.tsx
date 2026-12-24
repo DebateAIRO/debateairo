@@ -1741,7 +1741,6 @@ function V4Debate({
   // the shared Undo window, unchanged; the words the person wrote on its rows get the crisis check at the press, as their own
   // views do (V, 2026-09-30). Every other dig is today's.
   const { sent: cardsSent, ownWords: digRowWords, stopAtEmpty: emptyJoinedPath } = digCards;
-  const digHeldRef = useRef<(target: DigTarget) => string | null>(() => null);
   const shownRef = useRef(shownSelection);
   shownRef.current = shownSelection;
   const selectRef = useRef(select);
@@ -1752,7 +1751,6 @@ function V4Debate({
   const startDig = useCallback((pressed: DigTarget, brief?: DigBriefChoice): void => {
     // The ticked cards go as their list shows them: a joined path left without words is shown and waits for them, and nothing starts.
     const cards = cardsSent(pressed);
-    if (cards !== null && digHeldRef.current(pressed) !== null) return;
     if (cards !== null && emptyJoinedPath() !== null) {
       const place = pressed.kind === "picks" && pressed.path !== null ? `path:${pressed.path.id}` as const : "root";
       if (shownRef.current !== place) selectRef.current(place, false, true);
@@ -1798,7 +1796,6 @@ function V4Debate({
     : tPlural(catalog, "v4.start.ticked.overLine", digCards.over, locale, { max: digCards.max }));
   const digNote = (target: DigTarget): string | null => (digCards.toWrite === 0 || !ofCards(target) ? null
     : tPlural(catalog, "v4.start.ticked.written", digCards.toWrite, locale));
-  digHeldRef.current = digHeld;
   // The phone's pinned bar opens a point's brief in the panel (V4Panel's dig block answers it once per request).
   const [openBrief, setOpenBrief] = useState<Readonly<{ place: string; at: number }> | null>(null);
   const clearOpenBrief = useCallback(() => setOpenBrief(null), []);

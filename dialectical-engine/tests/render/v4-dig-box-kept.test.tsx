@@ -377,6 +377,12 @@ describe("a reload with picks put together for a dig", () => {
     expect(titles()).toEqual(before);
     expect(page().textContent).toContain("People forget the grid.");
     expect(server.asked("COMBINE")).toBe(1);
+    // Taken apart and linked again after the reload, the same cards have their words again.
+    await pressIn("apart");
+    expect(joined()).toHaveLength(0);
+    await pressIn("link");
+    await click(panel().querySelector<HTMLButtonElement>("[data-pick-target]")!);
+    expect(titles()).toEqual(before);
     // The dig of what came back is what is shown: two paths, the joined one still with the sign its words were written under.
     await click(panel().querySelector<HTMLButtonElement>(".m4PanelDigBtn")!);
     await advance(DIG_UNDO_MS + 100);

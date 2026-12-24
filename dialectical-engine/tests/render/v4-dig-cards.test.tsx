@@ -376,6 +376,12 @@ describe("the cards of a path as the ticked list", () => {
       box(LAND_TEXT).dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
     });
     expect(field("QUESTION").value).toBe("Q?");
+    // In a text box Ctrl+Z is the text's own: the list stays as it is.
+    await act(async () => {
+      field("QUESTION").focus();
+      field("QUESTION").dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
+    });
+    expect(field("QUESTION").value).toBe("Q?");
     await click(panel().querySelector<HTMLButtonElement>("[data-dig-cards-undo]")!);
     await click(panel().querySelector<HTMLButtonElement>("[data-dig-cards-undo]")!);
     expect(panel().querySelector("[data-pick-band]")).toBeNull();
@@ -413,6 +419,26 @@ describe("the cards of a path as the ticked list", () => {
     // Other paths' boxes are closed as before, with the way back.
     expect(panel().querySelector(".pk")).toBeNull();
     expect(panel().textContent).toContain(CATALOG["v4.suggest.goToPicks"]!);
+  });
+
+  it("a card ticked above two whose joined words are written: they keep the numbers the words are signed for, and go first", async () => {
+    await mountV2([LAND, COST, BATTERIES]);
+    const [first, second, third] = [rows().map(words).at(-3)!, rows().map(words).at(-2)!, rows().map(words).at(-1)!];
+    await tick(second, third);
+    await link(second, third);
+    await click(act1("write"));
+    expect(combines[0]!.input.members.map((member) => member.question)).toEqual([second, third]);
+    await answerCombine(0);
+    await tick(first);
+    await click(digButton());
+    await advance(DIG_UNDO_MS + 100);
+    const { picks, paths } = sentOf(0);
+    // The list shows the new card first; the numbers name the cards as they are sent.
+    expect(picks.map((pick) => pick.text)).toEqual([second, third, first]);
+    expect(paths).toEqual([
+      { title: first, question: first, members: [{ pick_no: 3 }] },
+      { title: "T", question: "Q?", members: [{ pick_no: 1 }, { pick_no: 2 }], combine_ref: "r.s" }
+    ]);
   });
 
   it("at the most paths: the list says so, a press says what to do, and a link makes room", async () => {
@@ -544,5 +570,7 @@ describe("the cards of a path as the ticked list", () => {
     expect(page().querySelector("[data-phone-dig-note]")).toBeNull();
     await link(LAND_TEXT, COST_TEXT);
     expect(page().querySelector("[data-phone-dig-note]")?.textContent).toBe(CATALOG["v4.start.ticked.written.one"]);
+    // Said once: at the button, not under the list as well.
+    expect(saidLine()).not.toContain(CATALOG["v4.start.ticked.written.one"]);
   });
 });
