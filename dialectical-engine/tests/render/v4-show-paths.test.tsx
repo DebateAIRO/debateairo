@@ -209,6 +209,24 @@ describe("Next asks the check only; the paths wait for \"Show me the paths\"", (
     expect(page.querySelector(".a4StartCard")).toBeNull();
   });
 
+  it("with the box emptied, the big button still says Show me the paths but cannot be pressed, and nothing is asked", async () => {
+    await checked();
+    expect([startButton().textContent, startButton().disabled]).toEqual([SHOW, false]);
+    const ownWords = buttonNamed("Use my words instead", host!);
+    if (ownWords !== undefined) await click(ownWords);
+    const box = host!.querySelector<HTMLTextAreaElement>("textarea")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, "");
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await settle();
+    expect([startButton().textContent, startButton().disabled]).toEqual([SHOW, true]);
+    expect(showButton()!.disabled).toBe(true);
+    await click(startButton());
+    expect(server.lists).toHaveLength(0);
+    expect(server.createDebate).not.toHaveBeenCalled();
+  });
+
   it("tick one answer, press the button: the lists are asked once with the box and the answers (the assumed outcome one too); the menu lands", async () => {
     await checked();
     await click(buttonNamed("The north.", host!)!);
