@@ -73,7 +73,7 @@ function WrittenWords({ pathKey, words, counts, catalog, empty, act }: Readonly<
   return (
     <>
       <h3>{t(catalog, "v4.pick.joined")}</h3>
-      {words.asAiWrote && words.changed === null ? <p>{t(catalog, "v4.pick.byAi")}</p> : null}
+      {words.asAiWrote ? <p>{t(catalog, "v4.pick.byAi")}</p> : null}
       {words.changed === null ? null : (
         <div className="pk-old">
           {words.failed ? <p>{t(catalog, "v4.pick.failedKept")}</p> : null}

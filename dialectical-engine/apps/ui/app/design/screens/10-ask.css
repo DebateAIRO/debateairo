@@ -520,6 +520,58 @@ span.ap-vp{min-height:36px}
 .pk-ask b{font-weight:600;line-height:1.35}
 .pk-ask .btn.pk-askNo{height:auto;min-height:44px;border-color:color-mix(in srgb,var(--slab) 55%,transparent);color:inherit}
 .pk-ask .pk-askNo:focus-visible{outline-color:var(--slab);outline-offset:-4px}
+/* A phone's start bar is a drawer: pinned, what is ticked on one line, the share's sentence, "Options" and Start; opened, it grows
+   upward over the page and scrolls inside, with "Options" and Start still at its foot. Where the bar stays in the page (a focused
+   box, the cookie notice, a running debate's bar) it opens in the page too, and covers nothing. */
+.ap-phone{margin-inline:calc(var(--gut) * -1);padding:0;background:none}
+.ap-phoneSlab{display:flex;flex-direction:column;gap:10px;padding:12px 16px max(13px,env(safe-area-inset-bottom));border-radius:20px 20px 0 0;box-shadow:0 -18px 34px -22px color-mix(in srgb,var(--slab) 50%,transparent)}
+.ap-phoneShort{display:flex;flex-direction:column;gap:4px;min-width:0}
+.ap-phone p{margin:0}
+.ap-phoneShort > .a4StartBarReady{align-self:flex-start}
+.ap-phoneLine .pk-said{gap:4px}
+/* The Help button stands at the end of these first lines (95-help-widget.css): they keep its room. */
+.ap-phone:not([data-open]) :is(.ap-startLink,.ap-phoneShort:first-child > .ap-phoneLine,.ap-phoneShort:first-child > p.a4StartBarGet){min-height:46px;padding-inline-end:56px}
+.ap-phoneLine .a4StartBarGet{white-space:nowrap;overflow:hidden}
+.ap-phoneLine[data-cut] .a4StartBarGet{-webkit-mask-image:linear-gradient(90deg,black 72%,transparent 99%);mask-image:linear-gradient(90deg,black 72%,transparent 99%)}
+html[dir="rtl"] .ap-phoneLine[data-cut] .a4StartBarGet{-webkit-mask-image:linear-gradient(270deg,black 72%,transparent 99%);mask-image:linear-gradient(270deg,black 72%,transparent 99%)}
+.ap-phoneGo{display:grid;grid-template-columns:minmax(0,max-content) minmax(min-content,1fr);gap:8px;align-items:stretch}
+.ap-phone .btn.a4StartBarStart{width:100%;height:auto;min-height:52px;margin-bottom:5px;padding:6px 8px;white-space:normal;text-align:center}
+.ap-phone .btn.a4StartBarStart:disabled{opacity:.42;cursor:default;transform:none}
+.ap-phoneOpt{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:118px;max-width:46vw;min-height:52px;margin-bottom:5px;padding:4px 12px 4px 14px;border:1px solid var(--slab-line);border-radius:18px;background:var(--slab-tile);color:var(--slab-ink);text-align:start}
+.ap-phoneOpt:focus-visible{border-radius:18px;outline-offset:2px}
+.ap-phoneOptWords{display:flex;flex-direction:column;min-width:0;line-height:1.2}
+.ap-phoneOptWords small{font-size:.75rem;color:var(--slab-2)}
+.ap-phoneOptWords b,.ap-phoneOptWords small:only-child{font-size:.875rem;font-weight:600;color:var(--slab-ink)}
+.ap-phoneChev{display:grid;flex:none;transform:rotate(180deg);transition:transform .25s var(--ease)}
+.ap-phoneChev svg{width:16px;height:16px}
+.ap-phone[data-open] .ap-phoneChev{transform:none}
+.ap-phoneSlab > .a4AskJust{align-self:center}
+/* the Free notice inside the slab, right before the press */
+.ap-phone .a4AskPublicNotice{grid-template-columns:18px minmax(0,1fr);gap:8px;padding:0;border:0;background:none;color:var(--slab-ink);font-size:.875rem}
+.ap-phone .a4AskPublicNotice > svg{width:18px;height:18px;color:var(--slab-2)}
+.ap-phone .a4AskPublicNotice p{display:inline}
+.ap-phone .a4AskPublicNotice .t2{color:var(--slab-ink)}
+/* opened */
+.ap-phoneMore{display:flex;flex-direction:column;gap:12px;min-height:0;margin-inline:-16px;padding-inline:16px;padding-bottom:4px;overflow-y:auto;overscroll-behavior:contain;outline-offset:-2px}
+.ap-phoneMore > *{flex:none}
+.ap-phoneMore .a4AskJust{align-self:flex-start;text-align:start}
+.ap-phoneMore .ap-opt{align-items:flex-start}
+.ap-phoneMore .ap-seg{max-width:100%}
+.ap-phoneMore .ap-seg button{height:auto;min-height:32px;padding-block:4px;white-space:normal;text-align:start;line-height:1.2}
+.ap-phoneNames,.ap-phoneMore + .ap-phoneShort{padding-top:12px;border-top:1px solid var(--slab-line)}
+.ap-phoneNames .pk-saidNote,.ap-phone:has(.ap-startLink) .pk-saidNote,.ap-phone[data-open] .ap-phoneLine :is(.pk-pips,.a4StartBarGet){display:none}
+/* the kit's scrim, over the whole window and only behind a drawer that is pinned */
+.ap-phoneScrim{display:none}
+.ap-phone[data-open]:not([data-aside]){z-index:40;min-height:var(--v4-start-bar-room,0px)}
+.ap-phone[data-open]:not([data-aside]) .ap-phoneSlab{position:fixed;inset-inline:0;bottom:0;max-height:88vh;max-height:88dvh;padding-top:16px}
+.ap-phoneScrim:has(+ .ap-phone:not([data-aside])){display:block;position:fixed;inset:0;z-index:39;touch-action:pinch-zoom}
+.appShell:has(.consentBar) .ap-phone[data-open] .ap-phoneSlab,.appShell:has(> .runDock) .ap-phone[data-open] .ap-phoneSlab{position:static;max-height:none}
+.appShell:has(.consentBar) .ap-phoneScrim.ap-phoneScrim,.appShell:has(> .runDock) .ap-phoneScrim.ap-phoneScrim{display:none}
+@media (max-height:600px){.ap-phoneLine .pk-pips{display:none}}
+/* in a phone's narrow page, or with large text, the steps and the long presses under the list wrap: a page wider than the window
+   would push Start past its edge */
+@media (max-width:759px){.ap-wrap .steps,.a4StartAgainLine{flex-wrap:wrap;row-gap:4px}.a4StartWayActions .btn,.a4StartAgainBtn.btn{max-width:100%;height:auto;min-height:36px;padding-block:6px;white-space:normal}}
+@media (prefers-reduced-motion:reduce){.ap-phoneChev{transition:none}}
 @keyframes pk-pop{from{transform:scale(.6)}}
 @keyframes pk-draw{from{clip-path:inset(50% 0)}to{clip-path:inset(0)}}
 @keyframes pk-rise{from{opacity:0;transform:translateY(6px)}}

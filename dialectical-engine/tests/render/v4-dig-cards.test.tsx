@@ -3,15 +3,19 @@
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AskRoom } from "../../apps/ui/lib/billing/room.js";
+import { heldSessionCookie } from "../../apps/ui/lib/contractClient.js";
+import { pageLoaded } from "../../apps/ui/lib/pageAccount.js";
+import { closeSignInAgain, hostSignInAgain, readSignInAgain, signInAgainPageOpened } from "../../apps/ui/lib/signInAgain.js";
 import { DIG_UNDO_MS } from "../../apps/ui/lib/v4/digUndo.js";
 import {
-  AnswerSchema, type Answer, type AnswerBranch, type DigSuggestion, type PathOutcome, type StartCombineRequest, type StartCombineResponse,
+  AnswerSchema, ContractHttpError, type Answer, type AnswerBranch, type DigSuggestion, type PathOutcome, type StartCombineRequest, type StartCombineResponse,
   openQuestionPickOf
 } from "../../packages/contract/src/index.js";
 import {
   advance, branch, buttonsNamed, CATALOG, click, expandBranch, harness, mountMap, openPath, page, panel, PATHS, resetHarness, seededAnswer, settle,
   tray, typeInto, unmountMap
 } from "./v4-debate-harness.js";
+import { holdSessionCookies } from "../support/sessionCookie.js";
 
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
 vi.mock("@/components/v4/V4Header", async () => (await import("./v4-debate-harness.js")).headerMock);
@@ -376,6 +380,12 @@ describe("the cards of a path as the ticked list", () => {
       box(LAND_TEXT).dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
     });
     expect(field("QUESTION").value).toBe("Q?");
+    // In a text box Ctrl+Z is the text's own: the list stays as it is.
+    await act(async () => {
+      field("QUESTION").focus();
+      field("QUESTION").dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
+    });
+    expect(field("QUESTION").value).toBe("Q?");
     await click(panel().querySelector<HTMLButtonElement>("[data-dig-cards-undo]")!);
     await click(panel().querySelector<HTMLButtonElement>("[data-dig-cards-undo]")!);
     expect(panel().querySelector("[data-pick-band]")).toBeNull();
@@ -413,6 +423,26 @@ describe("the cards of a path as the ticked list", () => {
     // Other paths' boxes are closed as before, with the way back.
     expect(panel().querySelector(".pk")).toBeNull();
     expect(panel().textContent).toContain(CATALOG["v4.suggest.goToPicks"]!);
+  });
+
+  it("a card ticked above two whose joined words are written: they keep the numbers the words are signed for, and go first", async () => {
+    await mountV2([LAND, COST, BATTERIES]);
+    const [first, second, third] = [rows().map(words).at(-3)!, rows().map(words).at(-2)!, rows().map(words).at(-1)!];
+    await tick(second, third);
+    await link(second, third);
+    await click(act1("write"));
+    expect(combines[0]!.input.members.map((member) => member.question)).toEqual([second, third]);
+    await answerCombine(0);
+    await tick(first);
+    await click(digButton());
+    await advance(DIG_UNDO_MS + 100);
+    const { picks, paths } = sentOf(0);
+    // The list shows the new card first; the numbers name the cards as they are sent.
+    expect(picks.map((pick) => pick.text)).toEqual([second, third, first]);
+    expect(paths).toEqual([
+      { title: first, question: first, members: [{ pick_no: 3 }] },
+      { title: "T", question: "Q?", members: [{ pick_no: 1 }, { pick_no: 2 }], combine_ref: "r.s" }
+    ]);
   });
 
   it("at the most paths: the list says so, a press says what to do, and a link makes room", async () => {
@@ -544,5 +574,84 @@ describe("the cards of a path as the ticked list", () => {
     expect(page().querySelector("[data-phone-dig-note]")).toBeNull();
     await link(LAND_TEXT, COST_TEXT);
     expect(page().querySelector("[data-phone-dig-note]")?.textContent).toBe(CATALOG["v4.start.ticked.written.one"]);
+    // Said once: at the button, not under the list as well.
+    expect(saidLine()).not.toContain(CATALOG["v4.start.ticked.written.one"]);
+  });
+});
+
+describe("a joined path whose words are asked for once the sign-in has ended", () => {
+  let signedIn: string | null = "ana";
+  let changed: () => void = () => undefined;
+  let release: () => void = () => undefined;
+  let sessions = 0;
+  let unhost: () => void = () => undefined;
+  let asks = 0;
+  const holds = (account: string | null): void => {
+    release();
+    signedIn = account;
+    const cookies = account === null ? null : holdSessionCookies(sessions += 1);
+    release = () => { cookies?.drop(); release = () => undefined; };
+  };
+  const ended = (): ContractHttpError => new ContractHttpError("SESSION_REQUIRED", 401, "SESSION_REQUIRED", "SESSION_REQUIRED");
+  const signsIn = async (): Promise<void> => {
+    await act(async () => { holds("ana"); changed(); });
+    await settle();
+    await advance(10);
+  };
+  beforeEach(async () => {
+    asks = 0;
+    holds("ana");
+    pageLoaded(heldSessionCookie, "/");
+    unhost = hostSignInAgain({
+      client: { readSession: async () => { if (signedIn === null) throw ended(); return { asker_id: signedIn } as never; } },
+      onSignInChange: (listener) => { changed = listener; return () => undefined; }, later: () => () => undefined,
+      loadAnew: () => { throw new Error("not in these tests"); }
+    });
+    signInAgainPageOpened("/");
+    await advance(10);
+    const answered = standIn.combine!;
+    standIn.combine = (input, signal) => { asks += 1; return signedIn === null ? Promise.reject(ended()) : answered(input, signal); };
+    await mountV2([LAND, COST]);
+    await tick(LAND_TEXT, COST_TEXT);
+    await link(LAND_TEXT, COST_TEXT);
+    holds(null);
+  });
+  afterEach(() => { unhost(); release(); });
+
+  it("at the dig: the sign-in is asked for, however long it takes, then the same call goes once more and the dig once, with its words", async () => {
+    await click(digButton());
+    await advance(DIG_UNDO_MS + 100);
+    expect(readSignInAgain()).toMatchObject({ step: "SIGNED_OUT", purpose: "DIG" });
+    await advance(60_000);
+    expect([asks, harness.submit.mock.calls.length]).toEqual([1, 0]);
+    await signsIn();
+    expect([asks, combines.length]).toEqual([2, 1]);
+    await answerCombine(0);
+    await advance(10);
+    expect(harness.submit).toHaveBeenCalledTimes(1);
+    expect((harness.submit.mock.calls[0] as unknown[])[6]).toMatchObject({ startPaths: COMBINED_PATHS });
+  });
+
+  it("at the dig, and the person closes it: nothing is sent and nothing asks again; the note says so, and the link stays", async () => {
+    await click(digButton());
+    await advance(DIG_UNDO_MS + 100);
+    await act(async () => { closeSignInAgain(); });
+    await settle();
+    await advance(60_000);
+    expect(readSignInAgain()).toBeNull();
+    expect([asks, harness.submit.mock.calls.length]).toEqual([1, 0]);
+    expect(page().textContent).toContain(CATALOG["v4.undo.cancelled"]);
+    expect(tickedCards()).toEqual([LAND_TEXT, COST_TEXT]);
+    expect(band()).not.toBeNull();
+    expect(act1("write")).toBeDefined();
+  });
+
+  it("at 'Write the joined path': once signed in, the words come without a second press", async () => {
+    await click(act1("write"));
+    expect(readSignInAgain()).toMatchObject({ step: "SIGNED_OUT", purpose: "REQUEST" });
+    await signsIn();
+    await answerCombine(0);
+    expect(field("QUESTION").value).toBe("Q?");
+    expect([asks, combines.length]).toEqual([2, 1]);
   });
 });

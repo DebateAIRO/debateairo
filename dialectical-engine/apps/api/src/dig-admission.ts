@@ -38,6 +38,12 @@ export interface DigAdmissionPorts {
   readDigLevel(ownerRef: string, runId: string): Promise<number | null>;
   /** The parent's story paths; null when the parent has no story (yet). */
   readPathIndex?(ownerRef: string, parentRunId: string): Promise<DigPathIndex | null>;
+  /**
+   * The end game, stage 1: whether the first debate the dig digs into has an end game (its parts' names), so the expected figure plans the
+   * answer written again (`ExpectedQuestion.rootResult`). `parentRunId`: the dig's own parent, or the first debate of a public page. Absent:
+   * never said (none planned).
+   */
+  readDigRootHasEndGame?(parentRunId: string): Promise<boolean>;
 }
 
 export type DigAdmission =

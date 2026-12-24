@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TeamLimitPanel } from "../../apps/ui/components/TeamLimitPanel.js";
 import { createTeamLimitClient, dollarsToMicros, formatDollars } from "../../apps/ui/lib/teamLimitApi.js";
+import { pageLoaded } from "../../apps/ui/lib/pageAccount.js";
 import english from "../../apps/ui/messages/en/staff.json";
 import romanian from "../../apps/ui/messages/ro/staff.json";
 import { CSRF_COOKIE, holdReadableCookies, STAFF_CSRF_COOKIE } from "../support/sessionCookie.js";
@@ -439,6 +440,7 @@ describe("the words", () => {
   });
   it("keeps nothing in the address or browser storage, and sends the staff guards on a change", async () => {
     vi.spyOn(document, "cookie", "get").mockReturnValue(`__Host-debateai-csrf=${"p".repeat(43)}; __Host-debateai-staff-csrf=${"s".repeat(43)}`);
+    pageLoaded(() => "p".repeat(43), "/admin");
     const api = server(basePage);
     await mount(api);
     await submit("limit", { amount: "60" });

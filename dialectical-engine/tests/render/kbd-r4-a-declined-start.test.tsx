@@ -7,7 +7,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ContractHttpError, warmCrisisCheck, type AskClarifyResponse, type StartCombineRequest, type StartCombineResponse, type StartFitRequest,
-  type StartFitResponse, type StartListsEvent, type StartListsRequest, type StartMergeRequest, type StartMergeResponse
+  type StartCheckEvent, type StartCheckRequest, type StartFitResponse, type StartListsEvent, type StartListsRequest,
+  type StartMergeRequest, type StartMergeResponse
 } from "@debateai/contract";
 
 /*
@@ -17,6 +18,7 @@ import {
  * and a second "I don't agree" gives focus back to it, as step 1's Next line does. The harness is v4-pick-up's, with the REAL
  * sensitive-data consent hook and screen over a stood-in consent client (a fresh mount: nothing given yet). Made-up figures.
  */
+type CheckCall = { input: StartCheckRequest; onEvent: (event: StartCheckEvent) => void };
 type ListsCall = { input: StartListsRequest; onEvent: (event: StartListsEvent) => void };
 type MergeCall = { input: StartMergeRequest; answer: (response: StartMergeResponse) => void };
 type CombineCall = { input: StartCombineRequest; answer: (response: StartCombineResponse) => void };
@@ -28,13 +30,14 @@ const server = vi.hoisted(() => ({
   roomReads: 0,
   clarifyAnswer: (_line: string): Promise<unknown> => Promise.resolve({ source: "NONE" }),
   clarified: [] as string[],
+  checks: [] as CheckCall[],
   lists: [] as ListsCall[],
   merges: [] as MergeCall[],
   combines: [] as CombineCall[],
   fits: [] as FitCall[],
   createDebate: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ id: "run-1" }))
 }));
-/** What happened, in order: the saves and the page reloads (the banner's Reload must send the latest change first). */
+/** The saves, in order. */
 const order = vi.hoisted(() => [] as string[]);
 const net = vi.hoisted(() => {
   const json = (status: number, body: unknown): Response =>
@@ -69,10 +72,6 @@ const abortable = (signal: AbortSignal | undefined, reject: (error: unknown) => 
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("@/components/v4/V4AskGate", () => ({ V4AskGate: ({ children }: { children: (session: "IN") => ReactNode }) => children("IN") }));
 vi.mock("@/components/v4/V4Header", () => ({ V4Header: () => null }));
-vi.mock("@/lib/v4/siteVersion", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../apps/ui/lib/v4/siteVersion.js")>()),
-  reloadPage: () => { order.push("RELOAD"); }
-}));
 vi.mock("@/lib/v4/startUndo", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../apps/ui/lib/v4/startUndo.js")>()), START_UNDO_MS: 0
 }));
@@ -97,6 +96,11 @@ vi.mock("@/lib/api", async () => {
         server.clarified.push(input.question_line);
         return server.clarifyAnswer(input.question_line);
       },
+      // Intent first (Task 7): Next posts the question check; the lists wait for "Show me the paths".
+      startPathCheck: (input: StartCheckRequest, onEvent: (event: StartCheckEvent) => void, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
+        abortable(signal, reject);
+        server.checks.push({ input, onEvent });
+      }),
       startPathLists: (input: StartListsRequest, onEvent: (event: StartListsEvent) => void, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
         abortable(signal, reject);
         server.lists.push({ input, onEvent });
@@ -126,9 +130,9 @@ import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
 import {
   combineMembersKey, pathPlanCombineMembers, pathPlanFromMenu, pathPlanReduce, pathPlanToStartPaths, type PathPlan, type PathPlanAction
 } from "../../apps/ui/lib/v4/pathPlan.js";
-import { boxOf, boxPlace } from "../../apps/ui/lib/v4/questionBox.js";
+import { boxLine, boxOf, boxPlace } from "../../apps/ui/lib/v4/questionBox.js";
 import { savedDocOf } from "../../apps/ui/lib/v4/savedQuestion.js";
-import type { V4StartKept, V4StartReading } from "../../apps/ui/lib/v4/startKept.js";
+import type { V4StartKept, V4StartListsFor, V4StartReading } from "../../apps/ui/lib/v4/startKept.js";
 import { NUCLEAR_MENU, START_FIXTURE_QUESTION, signedList, signedMenu } from "../support/v4-start-menu.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -146,7 +150,7 @@ const SAVED = "/v1/account/saved-questions";
 const PICKED = "5a1c0f3e-2b7d-4c9e-8f00-000000000c07";
 const SAVED_AT = "2026-10-22T09:00:00.000Z";
 const AI = { source: "AI", questions: [{ text: "Until when?", answers: ["Up to 2030.", "Up to 2050."] }] } as const satisfies AskClarifyResponse;
-const KEPT_LINE = "Your paths are kept. Press Next to see them.";
+// Intent first (Task 7): the line "Your paths are kept. Press Next to see them." is retired (a kept list shows no such line).
 const READ_AGAIN = "We need to read your question again. Press Back, then Next.";
 const LEFT_EARLY = "The AIs had not finished when you left. Start still works: the debate will choose its own paths.";
 const NARROWED_5 = "We've updated the site: it now looks into up to 5 paths. Untick paths or link some together until 5 are left.";
@@ -180,18 +184,22 @@ function shapedPlan(own = "Fish in the Danube"): PathPlan {
 
 const BOX_2050 = boxPlace(boxOf(Q), { key: "Until when?", text: "Until when? Up to 2050." }, ["Until when?"]);
 
+/** What the lists were asked for at "Show me the paths": the box's line and the answer ticked in it. */
+const LISTS_FOR: V4StartListsFor = { line: boxLine(BOX_2050), answers: [{ question: "Until when?", answer: "Up to 2050." }] };
+
 function keptOf(plan: PathPlan = shapedPlan(), over: Partial<V4StartKept> = {}): V4StartKept {
   return {
     v: 1, readLine: Q, box: BOX_2050, sentGoal: { answers: [{ question: "Until when?", answer: "Up to 2050.", other: false }], matters: "" },
     clarify: AI, check: { ref: "chk.sig" }, menu: signedMenu(NUCLEAR_MENU), lists: [], lateLists: [signedList(3)], end: "READY",
-    plan, width: 5, mode: "thorough", carryOn: true, ...over
+    plan, width: 5, mode: "thorough", carryOn: true, listsAsked: true, listsFor: LISTS_FOR, ...over
   };
 }
 
 function readingOf(kept: V4StartKept): V4StartReading {
   return {
     check: kept.check, menu: kept.menu, lateLists: kept.lateLists, end: kept.end, ...(kept.noneReason === undefined ? {} : { noneReason: kept.noneReason }),
-    checkedLine: kept.readLine, readingLevel: "background", language: { code: "en", name: "English" }, seats: 4
+    checkedLine: kept.readLine, readingLevel: "background", language: { code: "en", name: "English" }, seats: 4,
+    listsAsked: kept.listsAsked !== false, listsFor: kept.listsFor ?? null
   };
 }
 
@@ -214,6 +222,7 @@ beforeEach(() => {
   server.roomReads = 0;
   server.clarifyAnswer = () => Promise.resolve(AI);
   server.clarified = [];
+  server.checks = [];
   server.lists = [];
   server.merges = [];
   server.combines = [];
@@ -298,7 +307,7 @@ const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonEleme
 const stepOneBox = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskQuestion textarea")!;
 const box = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!;
 const onStepTwo = (): boolean => host!.querySelector(".a4AskReadTitle") !== null;
-const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".a4StartList .a4StartRow")];
+const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>("[data-pick-row]")];
 const textCount = (text: string): number => (host!.textContent ?? "").split(text).length - 1;
 const lane = (call = -1): Record<string, unknown> | undefined => server.createDebate.mock.calls.at(call)![8] as Record<string, unknown> | undefined;
 const accountCalls = (): NetCall[] => net.calls.filter((call) => call.path.startsWith(SAVED));
@@ -306,16 +315,11 @@ const callNames = (calls: readonly NetCall[]): string[] => calls.map((call) => `
 const pickUp = (): HTMLButtonElement => buttonNamed("Pick up", host!.querySelector(".a4NotStarted")!)!;
 function noAiCall(): void {
   expect(server.clarified).toEqual([]);
+  expect(server.checks).toEqual([]);
   expect(server.lists).toEqual([]);
   expect(server.merges).toEqual([]);
   expect(server.combines).toEqual([]);
   expect(server.fits).toEqual([]);
-}
-
-async function removePath(n: number): Promise<void> {
-  await click(rows()[n - 1]!.querySelector(".a4StartRowMore")!);
-  const remove = [...host!.querySelectorAll('[role="menuitem"]')].find((one) => one.textContent?.trim() === "Remove");
-  await click(remove!);
 }
 
 /** The page opened, then Pick up pressed on the one saved question. */
@@ -517,14 +521,15 @@ describe("step 1's \"Just answer it\" after the reading step", () => {
     expect(lane()?.startCheck).toBeUndefined();
     expect(lane()?.startPaths).toBeUndefined();
   }
-  /** Typed words, then Next: step 2 is open and its reading was asked for. */
+  /** Typed words, then Next: step 2 is open and its question check was asked for (the reading's first call; the lists wait for "Show me the paths"). */
   async function nextWith(words: string): Promise<void> {
     await mount();
     await typeQuestion(words);
     await click(host!.querySelector<HTMLButtonElement>(".a4AskActions .a4StartBarNext")!);
     await agreeIfAsked();
     expect(onStepTwo()).toBe(true);
-    expect(server.lists).toHaveLength(1);
+    expect(server.checks).toHaveLength(1);
+    expect(server.lists).toEqual([]);
   }
   const first = { busy: [CATALOG["v4.askError.aisBusy"]], held: `${CATALOG["v4.oneCompany.ask.title"]}${CATALOG["v4.oneCompany.ask.body"]}` };
   const after = { busy: [CATALOG["v4.askError.aisBusyAtStart"]], held: `${CATALOG["v4.oneCompany.ask.title"]}${CATALOG["v4.oneCompany.ask.bodyAtStart"]}` };
@@ -561,6 +566,24 @@ describe("step 1's \"Just answer it\" after the reading step", () => {
     else expect(noticeText()).toBe(after.held);
   });
 
+  it.each([["busy", BUSY], ["held", HELD]] as const)("\"Show me the paths\", then Back while the lists are still being written, the same words (%s): the same, and no late list is sent with it", async (kind, refusal) => {
+    server.createDebate.mockRejectedValueOnce(refusal());
+    await nextWith(Q);
+    await act(async () => {
+      server.checks[0]!.onEvent({ event: "check", data: { check_ref: "chk.sig", language: { code: "en", name: "English" }, seats: 4 } });
+      server.checks[0]!.onEvent({ event: "end", data: { reason: "DONE" } });
+    });
+    await settle();
+    await click(buttonNamed(CATALOG["v4.read.showPaths"]!, host!)!);
+    expect(server.lists, "the lists are being written").toHaveLength(1);
+    await browserBack();
+    await justAnswer();
+    // The question was read, so the account keeps it and the ask names that copy; nothing of the lists goes with it.
+    expect(Object.keys(lane() ?? {})).toEqual(["savedQuestionId"]);
+    if (kind === "busy") expect(refusals()).toEqual(after.busy);
+    else expect(noticeText()).toBe(after.held);
+  });
+
   it.each([["busy", BUSY], ["held", HELD]] as const)("other words after Back (%s): a first ask, whose lines name the quota as before", async (kind, refusal) => {
     server.createDebate.mockRejectedValueOnce(refusal());
     keep();
@@ -575,7 +598,7 @@ describe("step 1's \"Just answer it\" after the reading step", () => {
   it.each([["busy", BUSY], ["held", HELD]] as const)("step 2's Start after a reading that ended before its check (%s): the short lines there too", async (kind, refusal) => {
     server.createDebate.mockRejectedValueOnce(refusal());
     await nextWith(Q);
-    await act(async () => { server.lists[0]!.onEvent({ event: "none", data: { reason: "CHECK_UNAVAILABLE" } }); });
+    await act(async () => { server.checks[0]!.onEvent({ event: "none", data: { reason: "CHECK_UNAVAILABLE" } }); });
     await settle();
     await press(startButton());
     await agreeIfAsked();

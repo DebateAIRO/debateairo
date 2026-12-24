@@ -261,6 +261,100 @@ export function pathPlanFromMenu(menu: StartMenu, width: number, freePlan: boole
 }
 
 /**
+ * Intent first (Task 8 review): a plan written again with the person's own paths, and how many of them came over as nothing because
+ * every own word in them was already carried (a true duplicate: the same words are sent once). Room never leaves one out.
+ */
+export type PathPlanCarried = Readonly<{ plan: PathPlan; leftOut: number }>;
+
+/**
+ * Intent first (plan 2026-12-21, Task 8 review, rounds 1 to 3; the controller's ruling "what the person typed is kept, but never by
+ * breaking the plan's own rules"): the plan of a menu written again (`fresh`) with what the person typed on the old plan carried
+ * over, as paths of their own:
+ *  - a path of their own words, or one whose words they rewrote, comes as one path with those words (its own words are its
+ *    viewpoints; a rewritten path of the AI's viewpoints becomes its rewritten question as their words, those viewpoints belonging
+ *    to the old menu); their own words typed into a path of the AI's come as one path of their own (one in its own words; more,
+ *    joined);
+ *  - paths of their own that they linked stay linked, with everything the link had: an AI's words written for them (asked for and
+ *    counted already), the person's changes, words on their way, or none yet, which Start then asks for;
+ *  - a link with a path of the old menu in it goes with that menu, and so do an AI's words for it, also those the person kept
+ *    without changing a letter: they are not words the person wrote. Their words for it come as said above; with none, each path of
+ *    their own in it comes as the path it was;
+ *  - each own text once, as Start sends it (`own_text`; the server takes the same own words once in a Start): a path whose own
+ *    words were all carried already comes as nothing (counted in `leftOut`); one with some left keeps those;
+ *  - in the person's order and where they were, as the plan's own rules keep them: those on the list stay on it while How wide
+ *    holds them (the rest go to the front of "+ N more", as a path swapped off the list does), those in "+ N more" stay there; no
+ *    count bounds "+ N more" (it is never sent at Start), so room never leaves one out;
+ *  - the new menu's paths fill what is left of the list; one asking the words of a carried path on the list goes to "+ N more"
+ *    beside the others (the person's own path stays chosen; a menu path off the list is never sent).
+ * What names the old menu's paths (picks, combines, links, the selection, suggestions applied, Undo) cannot carry and goes. A path of
+ * their own as it was keeps its key; any other takes a new one from the plan's own counter, so no two paths ever meet on one.
+ */
+export function pathPlanWithOwnFrom(fresh: PathPlan, old: PathPlan): PathPlanCarried {
+  const keys = keyCounter(Math.max(fresh.nextKey, old.nextKey));
+  const same = (words: string): string => words.trim();
+  /** Own texts already carried, as Start sends them. */
+  const sent = new Set<string>();
+  let leftOut = 0;
+  const ownOf = (question: string): PlanViewpoint => ({ key: keys.own(), source: { kind: "OWN" }, title: null, question, angleId: null });
+  const linkedOwn = (path: PlanPath): boolean => path.linked !== undefined && path.linked.from.every(isOwnOnly);
+  // These first: the same own text also alone elsewhere is the one left out, never the link an AI's words were written for.
+  const wholeLinks = new Set([...old.paths, ...old.more].map(adopted).filter(linkedOwn).filter((path) => {
+    const texts = path.viewpoints.map((viewpoint) => same(viewpoint.question));
+    if (texts.some((text) => sent.has(text))) return false;
+    for (const text of texts) sent.add(text);
+    return true;
+  }).map((path) => path.key));
+  const carried = (listed: PlanPath): readonly PlanPath[] => {
+    const seen = adopted(listed);
+    if (wholeLinks.has(seen.key)) return [seen];
+    // Linked paths whose words an AI is writing over the person's own: theirs are what they typed.
+    const theirs = seen.wording === "WRITING" ? seen.linked?.own : undefined;
+    const path: PlanPath = theirs === undefined ? seen : { ...seen, title: theirs.title, question: theirs.question, wording: "PERSON" };
+    const typed = path.viewpoints.filter((viewpoint) => viewpoint.source.kind === "OWN");
+    const byAi = seen.linked?.ai ?? null;
+    const rewritten = path.wording === "PERSON" && (byAi === null || !sameText(byAi, path));
+    if (typed.length === 0 && !rewritten) return [];
+    if (!rewritten && listed.linked !== undefined && seen.linked !== undefined) {
+      const theirPaths = seen.linked.from.filter((one) => isOwnOnly(one) && one.viewpoints.every((viewpoint) => !sent.has(same(viewpoint.question))));
+      for (const viewpoint of theirPaths.flatMap((one) => one.viewpoints)) sent.add(same(viewpoint.question));
+      if (theirPaths.length === 0) leftOut += 1;
+      return theirPaths;
+    }
+    const left = typed.filter((viewpoint) => !sent.has(same(viewpoint.question))).map((viewpoint) => ({ ...viewpoint, key: keys.own() }));
+    let made: PlanPath | null = null;
+    if (rewritten) {
+      const own = left.length > 0 ? left : sent.has(same(path.question)) || same(path.question).length === 0 ? [] : [ownOf(path.question)];
+      if (own.length > 0) made = { ...madePath(keys.next()), title: path.title, question: path.question, viewpoints: own, wording: "PERSON", tag: "ADDED_BY_YOU" };
+    } else if (left.length === 1) {
+      made = inOwnWords(madePath(keys.next()), left[0]!);
+    } else if (left.length > 1) {
+      const words = joinedPathWords(left.map((viewpoint) => ({ title: viewpointTitle(viewpoint), question: viewpoint.question })));
+      made = { ...madePath(keys.next()), ...words, viewpoints: left, wording: "PERSON", tag: "ADDED_BY_YOU" };
+    }
+    if (made === null) {
+      leftOut += 1;
+      return [];
+    }
+    for (const viewpoint of made.viewpoints) sent.add(same(viewpoint.question));
+    return [made];
+  };
+  const fromList = old.paths.flatMap(carried);
+  const fromMore = old.more.flatMap(carried);
+  if (fromList.length === 0 && fromMore.length === 0) return { plan: fresh, leftOut };
+  const onList = fromList.slice(0, fresh.width);
+  const asked = new Set(onList.flatMap((path) => [path, ...(path.linked?.from ?? [])]).map((path) => same(path.question)));
+  const menuFirst = fresh.paths.filter((path) => !asked.has(same(path.question)));
+  const menuAsked = fresh.paths.filter((path) => asked.has(same(path.question)));
+  const room = Math.max(0, fresh.width - onList.length);
+  const plan: PathPlan = {
+    ...fresh, paths: [...onList, ...menuFirst.slice(0, room)],
+    more: [...fromList.slice(fresh.width), ...fromMore, ...[...menuFirst.slice(room), ...menuAsked].map(intoMore), ...fresh.more],
+    nextKey: keys.value
+  };
+  return { plan, leftOut };
+}
+
+/**
  * The angle kinds whose paths speak to what the person will do with the answer, most practical first: what to actually do
  * (PRACTICAL), then what the person is worried about or trying to decide (ASKER_WORRY).
  */
@@ -969,6 +1063,9 @@ const holdTwins = (from: readonly PlanPath[]): boolean => {
 type LinkedWords = Readonly<{ own: PlanWordsFor | null; ai: PlanLinked["ai"] }>;
 const NO_WORDS: LinkedWords = Object.freeze({ own: null, ai: null });
 
+const sameText = (one: Readonly<{ title: string; question: string }>, other: Readonly<{ title: string; question: string }>): boolean =>
+  one.title === other.title && one.question === other.question;
+
 /**
  * `path` as these linked paths under these words: the person's, else the AI's while they were written for exactly these paths,
  * else the points' joined words. `at`: the path whose place it holds (the first one's, when that one is not here any more).
@@ -1321,7 +1418,7 @@ function shownWords(path: PlanPath): PlanWordsFor | null {
 /**
  * The person types in the joined path's boxes: from the first letter the words are theirs, written for the paths the words they
  * changed were written for. An empty box is kept as typed (Start asks for words: pathPlanEmptyJoined); the AI's very words typed
- * back are the AI's again.
+ * back are the AI's again, still kept if the person had kept them.
  */
 function setJoinedWords(plan: PathPlan, key: string, title: string, question: string): PathPlanResult {
   const words = { title: title.replace(/\s*[\r\n]+\s*/gu, " "), question };
@@ -1329,7 +1426,7 @@ function setJoinedWords(plan: PathPlan, key: string, title: string, question: st
   return withLinked(plan, key, (path, held) => {
     const shown = shownWords(path);
     if (shown === null || (shown.title === words.title && shown.question === words.question)) return null;
-    const theAis = held.ai !== null && held.ai.title === words.title && held.ai.question === words.question;
+    const theAis = held.ai !== null && sameText(held.ai, words) && sameKeys(held.ai.paths, shown.paths);
     return linkedPath(path, held.from, held.at, { own: theAis ? null : { ...words, paths: shown.paths }, ai: held.ai });
   }, true);
 }
@@ -1465,7 +1562,7 @@ function wordsOfLinked(plan: PathPlan, path: PlanPath, held: PlanLinked): Joined
   return {
     state: "WRITTEN", by: path.wording === "PERSON" ? "PERSON" : "AI", title: shown!.title, question: shown!.question,
     changed: changedSince(plan, held.from, shown!.paths), hasAiWords: held.ai !== null,
-    asAiWrote: held.ai !== null && held.ai.title === shown!.title && held.ai.question === shown!.question, failed
+    asAiWrote: held.ai !== null && sameText(held.ai, shown!), failed
   };
 }
 
@@ -1491,6 +1588,12 @@ export function pathPlanToWrite(plan: PathPlan): readonly PlanPath[] {
 
 /** What an AI is asked with, and its words are known by, for a linked path. */
 export const pathPlanMembersKey = (path: PlanPath): string => combineMembersKey(pathPlanCombineMembers(path));
+
+/** Whether such a key names only the person's own words: nothing of a menu, so what was written for them outlasts it. */
+export function isOwnMembersKey(membersKey: string): boolean {
+  const members = JSON.parse(membersKey) as readonly Pick<StartCombineMember, "viewpoint_id" | "pick_no">[];
+  return members.length > 0 && members.every((member) => member.viewpoint_id === null && member.pick_no === null);
+}
 
 /**
  * Of those, the ones asking for would count: not the ones whose words are here already, or on their way (`asked`, by

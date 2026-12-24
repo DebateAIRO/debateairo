@@ -177,6 +177,8 @@
   .tray{--in:initial;padding:0;border:0;background:none}
   .slab{--slab:transparent;--slab-ink:var(--ink);--slab-2:var(--text-2);--slab-3:var(--muted);--slab-line:var(--line-strong);padding:0 0 8px}
   .panel,.card,.rp-loomCard{box-shadow:none;break-inside:avoid}
+  /* the card of the thing asked for is drawn after this block (below), so its reset needs one more step of weight to win on paper */
+  :root .rp-cov .m4EndGame{box-shadow:none}
   .card,.card:hover,.card:focus-within{transform:none;border-color:var(--line-strong);box-shadow:none;background-image:none}
   .card::before,.card::after{display:none}
   .rp-ch > .q:not(.big,.rp-wide){position:static}
@@ -197,6 +199,17 @@
 .rp-cov .rp-do .rp-acts{gap:14px 10px}
 .rp-cov .rp-do .rp-share{padding-top:7px}
 .rp-shareNote:empty{display:none}
+/* the thing the person asked for stands in the cover, under the question, as a light card (the page's surface, line, radius and depth), so
+   its own page colours read on the dark cover; the cover's light-text rules (.slab .h-sec, .slab .link, .slab .mut, .slab .m4ResultWarn)
+   give way to the page's inside it. What stands under it (what could change it, why, what was set aside) keeps the report's reading width */
+.rp-cov .m4EndGameAsked{margin:0 0 14px;color:var(--slab-2)}
+.rp-cov .m4EndGame{margin:0;padding:20px 22px;border:1px solid var(--line);border-radius:var(--in,20px);background-color:var(--surface);color:var(--ink);box-shadow:var(--depth)}
+.rp-cov .m4EndGame .h-sec,.rp-cov .m4EndGame .link{color:var(--ink)}
+.rp-cov .m4EndGame .mut{color:var(--muted)}
+.rp-cov .m4EndGame .m4ResultWarn{border-color:var(--line-strong);border-inline-start-color:var(--bad);color:var(--ink)}
+.rp-endGame{max-width:46rem}
+.rp-endGame .m4EndGameSection{scroll-margin-top:24px}
+@media (max-width:759px){.rp-cov .m4EndGame{padding:18px}}
 /* the download is a key with weight: it stands on its edge, lifts under the pointer and goes down under the press */
 .rp-keyBox{--k:var(--ink);--kt:var(--surface);--ke:color-mix(in srgb,var(--ink) 55%,var(--surface));display:flex;flex-direction:column;align-items:flex-start;gap:12px;max-width:100%}
 .rp-cov .rp-keyBox{--k:var(--slab-ink);--kt:#121826;--ke:#97A3B9;margin-inline-end:6px}
@@ -312,7 +325,7 @@
 @media print{
   /* paper shows the document alone: no top bar, no footer (the line or the full one), no cookie bar or dialog, no skip link,
      help button or new-version note */
-  body:has(.rp-doc) :is(.topbar,.footl,.foot,.consentBar,.consentScrim,.consentCard,.scrim,.skipLink,.newVersionNote,.newPasskeyNotice,.supportWidget){display:none!important}
+  body:has(.rp-doc) :is(.topbar,.footl,.foot,.consentBar,.consentScrim,.consentCard,.scrim,.skipLink,.newVersionNote,.newPasskeyNotice,.staySignedIn,.supportWidget){display:none!important}
   .v4Root:has(.rp-doc){background:none;min-height:0}
   .rp-printBrand{display:block;margin-bottom:12px;font-family:var(--f-head);font-weight:600;font-size:10pt;color:var(--ink)}
   .rp-printOnly{display:inline}

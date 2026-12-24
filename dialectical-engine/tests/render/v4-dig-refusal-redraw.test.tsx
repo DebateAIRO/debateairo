@@ -46,6 +46,7 @@ vi.mock("@/lib/v4/useV4Ask", () => ({
 }));
 
 import { PublicDebatePageClient } from "../../apps/ui/app/public/debate/[id]/PublicDebatePageClient.js";
+import { askSignInAgain, closeSignInAgain, hostSignInAgain } from "../../apps/ui/lib/signInAgain.js";
 import { DIG_REDRAW_WAIT_MS } from "../../apps/ui/lib/v4/digPageChange.js";
 import { DIG_UNDO_MS, readDigUndo, resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
 import { resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
@@ -254,6 +255,57 @@ describe("Start refused because the page is out of date", () => {
     // The page could not be read, so nothing says what it shows now.
     expect(box()!.querySelector("[role='alert']")!.textContent).toBe(V4["v4.public.refusal.placeGone"]!);
     expect(view().value).toBe(typed);
+  });
+
+  it("the sign-in ended and the person did not sign in again: the box says that the dig did not start, with the words still in it", async () => {
+    lane.submit = vi.fn(async () => ({ kind: "REFUSED", message: V4["v4.undo.cancelled"]!, signInEnded: true }));
+    await mount();
+    await openBox();
+    await write(typed);
+    await start();
+    await undoRunsOut();
+    expect(lane.readPublicDebate).not.toHaveBeenCalled();
+    expect(text()).toContain("Cancelled. Your dig did not start.");
+    expect([...kept(), ...(box() === null ? [] : [view().value])]).toEqual([typed]);
+  });
+
+  it("the same, once the person has gone to another path: the note keeps the words, to copy", async () => {
+    let answer: (outcome: unknown) => void = () => undefined;
+    lane.submit = vi.fn(() => new Promise((done) => { answer = done; }));
+    await mount();
+    await openBox();
+    await write(typed);
+    await start();
+    await undoRunsOut();
+    await click(host!.querySelector<HTMLElement>('[data-row="path:p-service"], [data-row^="path:p-service@"]')!);
+    expect(box()).toBeNull();
+    await act(async () => { answer({ kind: "REFUSED", message: V4["v4.undo.cancelled"]!, signInEnded: true }); });
+    await flush();
+    expect(note()!.textContent).toContain("Cancelled. Your dig did not start.");
+    expect(kept()).toEqual([typed]);
+  });
+
+  it("the sign-in was asked for and declined after the press: the dig that waited is not sent, and keeps its words", async () => {
+    const unhost = hostSignInAgain({ client: { readSession: async () => { throw new Error("not read"); } }, onSignInChange: () => () => undefined, later: () => () => undefined, loadAnew: () => undefined });
+    lane.submit = vi.fn(async () => ({ kind: "STARTED", runId: "unused" }));
+    // Another request of the page asks as the Undo window ends, and the person closes the dialog.
+    const line = vi.fn(() => { void askSignInAgain({ pressedAtMs: Date.now() }); closeSignInAgain(); });
+    try {
+      await mount();
+      await openBox();
+      await write(typed);
+      const pressedAt = Date.now();
+      await start();
+      vi.setSystemTime(pressedAt + DIG_UNDO_MS);
+      line();
+      vi.setSystemTime(pressedAt);
+      await undoRunsOut();
+      expect(lane.submit).not.toHaveBeenCalled();
+      expect(text()).toContain("Cancelled. Your dig did not start.");
+      expect([...kept(), ...(box() === null ? [] : [view().value])]).toEqual([typed]);
+    } finally {
+      unhost();
+    }
   });
 
   it("another refusal reads nothing again", async () => {

@@ -2,6 +2,7 @@ import type { Pool, PoolClient } from "pg";
 import type { CryptoEnvelope } from "@debateai/crypto";
 import type { PieceSettingsVersion, WebSealed } from "./web-evidence.js";
 import type { PathFate, PathRewriteRecord } from "./dig-model.js";
+import { writeAnswerVersion, type EndGameParts } from "./end-game-parts.js";
 
 /**
  * Tree updates, main-answer updates and purpose lines (migration 0138; plan 2026-10-31-r22-owner-changes decisions 2, 3, 5), through 0138's definers
@@ -18,7 +19,8 @@ import type { PathFate, PathRewriteRecord } from "./dig-model.js";
  *   key; charged PATH_CLIMB on that dig's run, never walled.
  * - A dig's own first rewrite now goes through `recordRewriteInLine`, which holds it to the whole line (0134's writer sees only its own rows).
  * - `recordMainAnswer` writes the answer's new version under the ROOT's key, `MAIN_ANSWER_UPDATE_CARRIER`; charged ANSWER_UPDATE on the
- *   triggering dig's run, `paidByOwnerRef` the digger's. BASE_MOVED: a newer version came, rebuild on it.
+ *   triggering dig's run, `paidByOwnerRef` the digger's. BASE_MOVED: a newer version came, rebuild on it. A version that has an end game
+ *   hands over its two sealed parts (`endGameParts`, 0280): they are kept with the version, in its own statement, or not at all.
  * - `recordPurposeLines` at the ask, sealed under the run's key, `RUN_PURPOSE_LINES_CARRIER`, bound to the run's id; a dig reads its root's.
  * - The security review (0171, F5): 0138's owner readers of a path's line and of the main answer's versions, and its public closing and
  *   reopening, had no caller (the runner and the answer read use the no-owner readers, and 0147's public report took the closing's place);
@@ -150,14 +152,19 @@ export class PostgresTreeUpdateRunnerRepository {
     return (await this.pool.query<{ next: PathClimbNext | null }>("SELECT identity.read_path_climb_next($1) AS next", [runId])).rows[0]?.next ?? null;
   }
 
-  /** Task 57p: 0169's writer, the version's settings version last. */
-  async recordMainAnswer(record: MainAnswerUpdateRecord & PieceSettingsVersion): Promise<Readonly<{ outcome: "RECORDED" | "ALREADY" | "NOT_LIVE" | "BASE_MOVED"; answerSeq: number | null }>> {
-    const row = (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_LIVE" | "BASE_MOVED"; answer_seq: number | null }>(
-      "SELECT outcome,answer_seq FROM identity.record_main_answer_update_with_settings($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12,$13::jsonb,$14,$15::jsonb,$16,$17)",
-      [record.updateId, record.rootRunId, record.basedOnUpdateId, record.triggerKind, record.triggerId, record.triggerRunId, record.paidByOwnerRef,
+  /**
+   * Task 57p: 0169's writer, the version's settings version last. `endGameParts`: the version's end game and notebook, sealed under the
+   * ROOT's key for this version (`endGamePartOf(updateId)`, `notebookPartOf(updateId)`), written only when the version is RECORDED.
+   */
+  async recordMainAnswer(record: MainAnswerUpdateRecord & PieceSettingsVersion & Readonly<{ endGameParts?: EndGameParts }>):
+    Promise<Readonly<{ outcome: "RECORDED" | "ALREADY" | "NOT_LIVE" | "BASE_MOVED"; answerSeq: number | null }>> {
+    const row = await writeAnswerVersion<{ outcome: "RECORDED" | "ALREADY" | "NOT_LIVE" | "BASE_MOVED"; answer_seq: number | null }>(this.pool, {
+      sql: "SELECT outcome,answer_seq FROM identity.record_main_answer_update_with_settings($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12,$13::jsonb,$14,$15::jsonb,$16,$17)",
+      values: [record.updateId, record.rootRunId, record.basedOnUpdateId, record.triggerKind, record.triggerId, record.triggerRunId, record.paidByOwnerRef,
         record.outcome, record.failureCode, lineage(record.writerLineage), lineage(record.checkerLineage), record.rounds,
         JSON.stringify(record.artifactRefs), record.spentMicros, record.content === null ? null : JSON.stringify(record.content.envelope),
-        record.content?.attestation ?? null, record.settingsVersion])).rows[0]!;
+        record.content?.attestation ?? null, record.settingsVersion]
+    }, record.endGameParts === undefined ? null : { runId: record.rootRunId, version: record.updateId, ...record.endGameParts });
     return Object.freeze({ outcome: row.outcome, answerSeq: row.answer_seq });
   }
 

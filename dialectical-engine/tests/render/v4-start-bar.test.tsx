@@ -20,7 +20,7 @@ import { NUCLEAR_MENU, START_FIXTURE_QUESTION } from "../support/v4-start-menu.j
  * the 2-second request, owner answers Q9 and Q10; 4 Nov night: ask-d2, ask-f3, read-f17): step 2's bottom bar. It says what
  * the person gets (never the answers again), one share line whose number rolls with its grey change for 2 seconds,
  * Quick look / Thorough (never on Free), a Start that waits for the paths, "Just answer it" under it, the carry-on box once it
- * is built, and on a phone two pinned lines with an Options sheet. It steps aside for the keyboard and for the cookie bar.
+ * is built, and on a phone a pinned bar with an Options drawer. It steps aside for the keyboard and for the cookie bar.
  */
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -121,10 +121,8 @@ const follows = (first: Node, second: Node): boolean => (first.compareDocumentPo
 const press = async (element: HTMLElement): Promise<void> => {
   await act(async () => { element.click(); });
 };
-const sheet = (): HTMLElement | null => document.querySelector<HTMLElement>('[role="dialog"]');
 const accessibleName = (element: HTMLElement): string => element.getAttribute("aria-label")
   ?? (element.getAttribute("aria-labelledby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" ").trim();
-const optionsButton = (): HTMLButtonElement | undefined => buttons().find((one) => one.textContent?.trim().startsWith(CATALOG["v4.start.options"]!));
 
 describe("You'll get: what the person gets, never the answers again", () => {
   it("a plain answer from the paths, an answer at Expert, one path, and R22's line without the card", async () => {
@@ -318,8 +316,12 @@ describe("the public notice, the lines above, the keyboard and the cookie bar", 
   });
 
   it("a focused text box puts the bar in the page (read-f9), and the CSS says so", async () => {
-    await mount(props({ textFocused: true }));
-    expect(bar().classList.contains("a4StartBar--aside")).toBe(true);
+    for (const narrow of [true, false]) {
+      await mount(props({ textFocused: true, narrow }));
+      expect(bar().classList.contains("a4StartBar--aside")).toBe(true);
+      expect(bar().hasAttribute("data-aside"), "what the pinning goes by").toBe(true);
+      if (narrow) act(() => root!.unmount());
+    }
     await rerender(props({ textFocused: false }));
     expect(bar().classList.contains("a4StartBar--aside")).toBe(false);
     expect(bar().hasAttribute("data-aside")).toBe(false);
@@ -336,25 +338,246 @@ describe("the public notice, the lines above, the keyboard and the cookie bar", 
  * The redesign (2026-11-28, 10-ask.js AskPathsPhone): a phone draws the same slab as a computer, its parts one under the
  * other; the two pinned lines and the Options sheet are gone with the old look.
  */
-describe("on a phone: the same slab as on a computer", () => {
-  it("the pinned element holds what the computer's bar holds: You'll get, the share, the mode, the box, Start and the link", async () => {
-    await mount(props({ narrow: true, carryOnOffered: true }));
-    const slab = bar().querySelector(".a4StartBarBody")!;
-    expect(slab.textContent).toContain("You'll get: a plain answer from 5 paths.");
-    expect(buttonNamed("Thorough", slab)).toBeDefined();
-    expect(slab.querySelector('input[type="checkbox"]')).not.toBeNull();
-    expect(slab.contains(startButton())).toBe(true);
-    expect(follows(startButton(), justLink(slab)!)).toBe(true);
-    expect(optionsButton()).toBeUndefined();
-    expect(sheet()).toBeNull();
-  });
+describe("on a phone: a drawer", () => {
+  const names = "Made-up path one, Made-up path two";
+  const ticked = <div className="pk-said"><p className="pk-pips">Made-up room.</p><p className="a4StartBarGet">{names}</p><p className="pk-saidNote" role="status">Made-up note.</p></div>;
+  const impact = <p className="made-up-impact">Made-up time.</p>;
+  const phone = (over: Partial<Props> = {}): Props => props({ narrow: true, ticked, impact, carryOnOffered: true, ...over });
+  const options = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarOptions")!;
+  const panel = (): HTMLElement | null => host!.querySelector<HTMLElement>('[role="group"][aria-label="Options"]');
+  const key = async (name: string): Promise<KeyboardEvent> => {
+    const event = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true });
+    await act(async () => { document.activeElement!.dispatchEvent(event); });
+    return event;
+  };
 
-  it("Free: no mode, the month's share", async () => {
-    await mount(props({ narrow: true, freePlan: true, pathCount: 3, sharePercent: 16 }));
+  it("closed: what is ticked, the share, Options with the depth chosen, Start; the choices are not there", async () => {
+    await mount(phone());
+    expect(bar().textContent).toContain(names);
+    expect(bar().querySelector(".a4StartBarShare")!.textContent).toContain("about 18% of today");
+    expect(options().textContent).toBe("Options Quick look");
+    expect(options().getAttribute("aria-expanded")).toBe("false");
+    expect(options().hasAttribute("aria-controls")).toBe(false);
+    expect(follows(options(), startButton())).toBe(true);
+    expect(panel()).toBeNull();
     expect(buttonNamed("Thorough")).toBeUndefined();
-    expect(bar().querySelector(".a4StartBarShare")!.textContent).toContain("about 16% of this month");
+    expect(host!.querySelector('input[type="checkbox"]')).toBeNull();
+    expect(host!.querySelector(".made-up-impact")).toBeNull();
+    expect(justLink()).toBeUndefined();
+    await press(startButton());
+    expect(calls.onStart).toHaveBeenCalledTimes(1);
+    await rerender(phone({ mode: "thorough" }));
+    expect(options().textContent).toBe("Options Thorough");
   });
 
+  it("opened: focus goes into it, everything a computer's bar holds is there, and Done gives focus back", async () => {
+    await mount(phone());
+    await press(options());
+    expect(bar().hasAttribute("data-open")).toBe(true);
+    expect(document.activeElement).toBe(panel());
+    expect(options().getAttribute("aria-expanded")).toBe("true");
+    expect(options().getAttribute("aria-controls")).toBe(panel()!.id);
+    expect(options().textContent).toBe("Done Quick look");
+    await press(buttonNamed("Thorough", panel()!)!);
+    expect(calls.onMode).toHaveBeenCalledWith("thorough");
+    expect(panel()!.querySelector('input[type="checkbox"]')).not.toBeNull();
+    expect(panel()!.querySelector(".made-up-impact")).not.toBeNull();
+    expect(panel()!.querySelector(".a4StartBarGet")!.textContent).toBe(names);
+    expect(justLink(panel()!)).toBeDefined();
+    expect(panel()!.contains(startButton())).toBe(false);
+    await press(options());
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(options());
+  });
+
+  it("Escape closes it, once and only when it is open; a tap beside it closes it too", async () => {
+    await mount(phone());
+    options().focus();
+    expect((await key("Escape")).defaultPrevented).toBe(false);
+    await press(options());
+    expect((await key("Tab")).defaultPrevented).toBe(false);
+    expect(panel()).not.toBeNull();
+    expect((await key("Escape")).defaultPrevented).toBe(true);
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(options());
+    expect(host!.querySelector(".ap-phoneScrim")).toBeNull();
+    await press(options());
+    await press(host!.querySelector<HTMLElement>(".ap-phoneScrim")!);
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(options());
+  });
+
+  it("focus that moves on into the page closes it and stays where it went", async () => {
+    await mount(phone());
+    const elsewhere = document.createElement("button");
+    host!.after(elsewhere);
+    await press(options());
+    await act(async () => { startButton().focus(); });
+    expect(panel()).not.toBeNull();
+    await act(async () => { elsewhere.focus(); });
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(elsewhere);
+    elsewhere.remove();
+  });
+
+  it("Start and 'Just answer it' close it, so what the page answers is not under it", async () => {
+    await mount(phone());
+    await press(options());
+    await press(startButton());
+    expect(calls.onStart).toHaveBeenCalledTimes(1);
+    expect(panel()).toBeNull();
+    await press(options());
+    await press(justLink()!);
+    expect(calls.onJust).toHaveBeenCalledTimes(1);
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(options());
+  });
+
+  it("linking a path, or a wider window, shuts it; it does not open again by itself", async () => {
+    const linkPrompt = <p className="made-up-prompt">Made-up prompt.</p>;
+    await mount(phone());
+    await press(options());
+    await rerender(phone({ linkPrompt }));
+    expect(panel()).toBeNull();
+    expect(host!.querySelector(".ap-phoneScrim")).toBeNull();
+    expect(options()).toBeNull();
+    expect(startButton()).toBeNull();
+    expect(bar().querySelector(".a4StartBarShare")).toBeNull();
+    expect(follows(bar().querySelector(".made-up-prompt")!, bar().querySelector(".a4StartBarGet")!)).toBe(true);
+    await rerender(phone());
+    expect(panel()).toBeNull();
+    await press(options());
+    await rerender(phone({ narrow: false }));
+    expect(options()).toBeNull();
+    expect(buttonNamed("Thorough")).toBeDefined();
+    await rerender(phone());
+    expect(panel()).toBeNull();
+  });
+
+  it("before the list 'Just answer it' stands under Start, and is not repeated in the drawer", async () => {
+    await mount(phone({ ticked: null }));
+    expect(text()).toContain("You'll get: a plain answer from 5 paths.");
+    expect(follows(startButton(), justLink()!)).toBe(true);
+    await press(options());
+    expect(buttons().filter((one) => one.textContent === CATALOG["v4.ask.justAnswer"])).toHaveLength(1);
+    expect(justLink(panel()!)).toBeUndefined();
+  });
+
+  it("with no share to say, the quota as it stands is pinned in its place, once", async () => {
+    await mount(phone({ sharePercent: null }));
+    expect(host!.querySelectorAll(".made-up-impact")).toHaveLength(1);
+    await press(options());
+    expect(host!.querySelectorAll(".made-up-impact")).toHaveLength(1);
+    expect(panel()!.querySelector(".made-up-impact")).toBeNull();
+  });
+
+  it("Free: the notice is pinned right before Start, opened or not; no depth is named; while linking there is no Start and no notice", async () => {
+    const publicNotice = <p className="made-up-notice">{NOTICE}</p>;
+    await mount(phone({ freePlan: true, pathCount: 3, sharePercent: 16, publicNotice }));
+    const pinned = (): boolean => host!.querySelector(".made-up-notice")!.nextElementSibling!.contains(startButton());
+    expect(options().textContent!.trim()).toBe("Options");
+    expect(bar().querySelector(".a4StartBarShare")!.textContent).toContain("about 16% of this month");
+    expect(pinned()).toBe(true);
+    await press(options());
+    expect(buttonNamed("Thorough")).toBeUndefined();
+    expect(options().textContent!.trim()).toBe("Done");
+    expect(pinned()).toBe(true);
+    await rerender(phone({ freePlan: true, publicNotice, linkPrompt: <p>Made-up prompt.</p> }));
+    expect(host!.querySelector(".made-up-notice")).toBeNull();
+  });
+
+  it("the names fade only when they run past the line", async () => {
+    let wide = 300;
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(300);
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(() => wide);
+    await mount(phone());
+    const line = (): HTMLElement => host!.querySelector<HTMLElement>(".ap-phoneLine")!;
+    expect(line().hasAttribute("data-cut")).toBe(false);
+    wide = 700;
+    await rerender(phone({ ticked: <p className="a4StartBarGet">Longer made-up names</p> }));
+    expect(line().hasAttribute("data-cut")).toBe(true);
+    vi.restoreAllMocks();
+  });
+
+  it("the opened drawer does not count as the bar's height, and never puts the bar in the page", async () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const height = this.hasAttribute("data-open") ? 700 : 206;
+      return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: height, width: 0, height, toJSON: () => ({}) } as DOMRect;
+    });
+    vi.stubGlobal("innerHeight", 800);
+    const room = (): string => document.documentElement.style.getPropertyValue("--v4-start-bar-room");
+    await mount(phone());
+    expect(room()).toBe("206px");
+    await press(options());
+    await act(async () => { window.dispatchEvent(new Event("resize")); });
+    expect(room()).toBe("206px");
+    expect(bar().hasAttribute("data-aside")).toBe(false);
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("Help stands in the pinned bar's corner, and back in the corner once the footer has room for it", async () => {
+    let foot = 800;
+    const watched = new Map<Element, () => void>();
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(private readonly seen: () => void) {}
+      observe(element: Element): void { watched.set(element, this.seen); }
+      disconnect(): void { watched.clear(); }
+    });
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() =>
+      ({ x: 0, y: 0, top: foot - 206, left: 0, right: 0, bottom: foot, width: 0, height: 206, toJSON: () => ({}) }) as DOMRect);
+    vi.stubGlobal("innerHeight", 800);
+    const lift = (): string => document.documentElement.style.getPropertyValue("--v4-start-bar-lift");
+    const scrolled = (to: number): Promise<void> => act(async () => { foot = to; window.dispatchEvent(new Event("scroll")); });
+    await mount(phone());
+    act(() => root!.unmount());
+    const shell = document.createElement("div");
+    shell.className = "appShell";
+    host!.replaceWith(shell);
+    shell.append(host!);
+    root = createRoot(host!);
+    await rerender(phone());
+    expect(lift()).toBe("206px");
+    await scrolled(713);
+    expect(lift()).toBe("293px");
+    await scrolled(712);
+    expect(lift()).toBe("0px");
+    foot = 800;
+    await act(async () => { watched.get(document.body)!(); });
+    expect(lift(), "the page above it grew, with nothing scrolled").toBe("206px");
+    foot = 750;
+    await act(async () => { shell.append(document.createElement("div")); });
+    expect(lift(), "another bar came to the window's foot").toBe("256px");
+    foot = 800;
+    await rerender(phone({ narrow: false }));
+    expect(lift()).toBe("");
+    shell.replaceWith(host!);
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("the look: pinned over the page and scrolling inside; in the page where the bar is not pinned, with nothing covered", () => {
+    expect(CSS).toMatch(/\.ap-phoneLine \.a4StartBarGet\{white-space:nowrap;overflow:hidden\}/u);
+    expect(CSS).toMatch(/\.ap-phone\[data-open\]:not\(\[data-aside\]\) \.ap-phoneSlab\{position:fixed;[^}]*max-height:88dvh/u);
+    expect(CSS).toMatch(/\.ap-phoneMore\{[^}]*overflow-y:auto;overscroll-behavior:contain/u);
+    expect(CSS).toContain(".ap-phoneScrim{display:none}");
+    expect(CSS).toMatch(/\.ap-phoneScrim:has\(\+ \.ap-phone:not\(\[data-aside\]\)\)\{display:block;position:fixed/u);
+    expect(CSS).toContain(".appShell:has(.consentBar) .ap-phone[data-open] .ap-phoneSlab,.appShell:has(> .runDock) .ap-phone[data-open] .ap-phoneSlab{position:static;max-height:none}");
+    expect(CSS).toContain(".appShell:has(.consentBar) .ap-phoneScrim.ap-phoneScrim,.appShell:has(> .runDock) .ap-phoneScrim.ap-phoneScrim{display:none}");
+    const help = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/95-help-widget.css"), "utf8");
+    expect(help).toMatch(/\.appShell:has\(\.ap-phone:not\(\[data-aside\]\)\)[^{]*\.supportWidget\.sw-dock\{bottom:max\(16px,calc\(var\(--v4-start-bar-lift,0px\) - 58px\)\)\}/u);
+    // It is 48px high there, so it ends above the bar's third line; the first two keep its room, and nothing of the list is under it.
+    expect(help).toMatch(/\.appShell:has\(\.ap-phone:not\(\[data-aside\]\)\)[^{]*\.supportWidget\.sw-dock \.sw-launch\{height:48px;padding:0 3px\}/u);
+    expect(CSS).toContain(".ap-phone:not([data-open]) :is(.ap-startLink,.ap-phoneShort:first-child > .ap-phoneLine,.ap-phoneShort:first-child > p.a4StartBarGet){min-height:46px;padding-inline-end:56px}");
+    // The bar a path is linked in, above a running debate's own.
+    const dock = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/96-run-dock.css"), "utf8");
+    expect(dock).toContain(".supportWidget.sw-dock{bottom:calc(var(--run-dock-room,0px) + var(--v4-start-bar-room,0px) - 58px)}");
+    // Where the bar is not pinned, the button keeps to the margin beside the list, at the least size a finger can press.
+    const beside = ".appShell:has(.pk):is(:has(.ap-phone[data-aside]),:has(.consentBar),:has(> .runDock)) .supportWidget";
+    expect(help).toContain(`${beside}.sw-dock{left:6px;right:6px}`);
+    expect(help).toContain(`${beside} .sw-launch{height:44px;padding:0 1px}`);
+    expect(help).toMatch(/html:has\(\.ap-phone:not\(\[data-aside\]\)\)[^{]*\{scroll-padding-block-end:max\(calc\(var\(--v4-start-bar-room,0px\) \+ 12px\),var\(--v4-note-foot,0px\)\)\}/u);
+  });
 });
 
 describe("the ticked list in the bar", () => {

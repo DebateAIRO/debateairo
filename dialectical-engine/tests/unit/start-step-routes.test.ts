@@ -11,7 +11,8 @@ import type { FastifyReply } from "fastify";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { authorizationPolicyInventory, buildApi, type AdmissionView, type AskApplication } from "@debateai/api";
 import {
-  START_PATHS_EXPIRED, START_PATHS_INVALID, START_PATHS_STALE, parseStartStepFrames, type RunProjection, type StartList, type StartListsEvent
+  START_PATHS_EXPIRED, START_PATHS_INVALID, START_PATHS_STALE, parseStartStepFrames, type RunProjection, type StartCheckEvent, type StartList,
+  type StartListsEvent
 } from "@debateai/contract";
 import { TypedDomainError } from "@debateai/kernel";
 import { startCodeMenu } from "@debateai/map";
@@ -24,7 +25,7 @@ import {
   newStartStepKey, signStartCheck, signStartCombine, signStartList, signStartMenu, startMembersHash, type StartStepKey
 } from "../../apps/api/src/start-step/signing.js";
 import {
-  startStepBindingOf, type StartCombineInput, type StartFitInput, type StartListsInput, type StartMergeInput, type StartStepPort
+  startStepBindingOf, type StartCheckInput, type StartCombineInput, type StartFitInput, type StartListsInput, type StartMergeInput, type StartStepPort
 } from "../../apps/api/src/start-step/step.js";
 import { createStartGates } from "../../apps/api/src/start-step/gates.js";
 import { START_STREAM_DRAIN_POLL_MS, openStartStream, type StartStream } from "../../apps/api/src/start-step/stream.js";
@@ -66,13 +67,24 @@ const signedMenu = (key: StartStepKey, no: number, over: Bound = {}) => {
   return { menu, ref: signStartMenu(key, { ...binding(over), menu }) };
 };
 
-type Seen = { lists: StartListsInput[]; merges: StartMergeInput[]; combines: StartCombineInput[]; fits: StartFitInput[]; signals: AbortSignal[] };
-type Script = Partial<Pick<StartStepPort, "lists" | "merge" | "combine" | "fit">>;
-/** A scripted step: by default the lists send check, list and end; the merge a code menu; the combine and the fit an AI answer. */
+type Seen = { checks: StartCheckInput[]; lists: StartListsInput[]; merges: StartMergeInput[]; combines: StartCombineInput[]; fits: StartFitInput[];
+  signals: AbortSignal[] };
+type Script = Partial<Pick<StartStepPort, "check" | "lists" | "merge" | "combine" | "fit">>;
+/**
+ * A scripted step: by default the check sends check and end, the lists check, list and end; the merge a code menu; the combine and the
+ * fit an AI answer.
+ */
 function portOf(key: StartStepKey, script: Script = {}): Readonly<{ port: StartStepPort; seen: Seen }> {
-  const seen: Seen = { lists: [], merges: [], combines: [], fits: [], signals: [] };
+  const seen: Seen = { checks: [], lists: [], merges: [], combines: [], fits: [], signals: [] };
   const port: StartStepPort = Object.freeze({
     route: "PREVIEW" as const,
+    async check(input: StartCheckInput, emit: (event: StartCheckEvent) => void, signal: AbortSignal) {
+      seen.checks.push(input);
+      seen.signals.push(signal);
+      if (script.check !== undefined) return script.check(input, emit, signal);
+      emit({ event: "check", data: { check_ref: checkRefOf(key), language: EN, seats: 4 } });
+      emit({ event: "end", data: { reason: "DONE" } });
+    },
     async lists(input: StartListsInput, emit: (event: StartListsEvent) => void, signal: AbortSignal) {
       seen.lists.push(input);
       seen.signals.push(signal);
@@ -142,7 +154,13 @@ const post = (api: Api, path: string, payload: unknown, headers: Readonly<Record
 const framesOf = (body: string) => parseStartStepFrames(body).events.map((one) => ({ event: one.event, data: one.data }));
 const namesOf = (body: string) => framesOf(body).map((one) => one.event);
 
-const LISTS_BODY = { question_line: Q, reading_level: "plain" };
+/**
+ * Intent first (Task 6): the lists are posted with the check at Next (signed with a try, as the check call signs it), the box as it stands
+ * and what the person said.
+ */
+const listsBody = (key: StartStepKey, over: Readonly<Record<string, unknown>> = {}) => ({ question_line: Q,
+  check: signStartCheck(key, { ...binding(), lock: LOCK, originalQuestionLine: null, tryRef: "7a".repeat(32) }), reading_level: "plain",
+  box_line: Q, said: { answers: [] }, ...over });
 const mergeBody = (key: StartStepKey, over: Readonly<{ check?: Bound; list?: Bound; prior?: Bound | null; matters?: string }> = {}) => ({
   question_line: Q, check_ref: checkRefOf(key, over.check), reading_level: "plain",
   lists: [signedList(key, over.prior === undefined || over.prior === null ? 1 : 2, over.list)],
@@ -167,7 +185,7 @@ describe("POST /v1/asks/paths/lists", () => {
     const { port, seen } = portOf(key);
     const api = apiOver(key, port);
     try {
-      const response = await post(api, "lists", LISTS_BODY, { ...HEADERS, "cf-ipcountry": "RO", "x-debateai-ui-proof": UI_PROOF });
+      const response = await post(api, "lists", listsBody(key), { ...HEADERS, "cf-ipcountry": "RO", "x-debateai-ui-proof": UI_PROOF });
       expect(response.statusCode).toBe(200);
       expect(response.headers["content-type"]).toBe("text/event-stream");
       expect(response.headers["cache-control"]).toBe("no-store");
@@ -192,18 +210,20 @@ describe("POST /v1/asks/paths/lists", () => {
     const api = apiOver(key, port);
     try {
       for (const path of ["lists", "merge", "combine", "fit"]) {
-        const anonymous = await post(api, path, LISTS_BODY, { origin: TEST_APP_ORIGIN });
+        const anonymous = await post(api, path, listsBody(key), { origin: TEST_APP_ORIGIN });
         expect(anonymous.statusCode, path).toBe(401);
         expect(anonymous.json(), path).toEqual({ error: "SESSION_REQUIRED" });
       }
-      const bodies: Readonly<Record<string, Record<string, unknown>>> = { lists: LISTS_BODY, merge: mergeBody(key), combine: combineBody(key), fit: fitBody(key) };
+      const bodies: Readonly<Record<string, Record<string, unknown>>> = { lists: listsBody(key), merge: mergeBody(key), combine: combineBody(key),
+        fit: fitBody(key) };
       for (const [path, body] of Object.entries(bodies)) {
         const extra = await post(api, path, { ...body, plan_tier: "premium" });
         expect(extra.statusCode, path).toBe(400);
         expect(extra.json(), path).toEqual({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
       }
       const long = "é".repeat(4_097);
-      for (const [path, body] of [["lists", { ...LISTS_BODY, question_line: long }], ["merge", { ...mergeBody(key), question_line: long }],
+      for (const [path, body] of [["lists", listsBody(key, { question_line: long })], ["lists", listsBody(key, { box_line: long })],
+        ["merge", { ...mergeBody(key), question_line: long }],
         ["fit", { ...fitBody(key), question_line: long }],
         ["combine", combineBody(key, { kind: "MENU", question_line: long, check_ref: checkRefOf(key), menu_id: MENU_ID })]] as const) {
         expect((await post(api, path, body)).statusCode, path).toBe(400);
@@ -215,20 +235,27 @@ describe("POST /v1/asks/paths/lists", () => {
   });
 
   it.each([
-    ["the line in crisis", {}, { question_line: CRISIS, reading_level: "plain" }],
+    ["the line in crisis", {}, { question_line: CRISIS }],
     // The ask's cap on the check (crisisCheckTexts): a line that spells past it (ﷺ is 18 letters) is answered as a crisis would be.
-    ["the line in compatibility forms that spell past the crisis check's cap", {}, { question_line: "\u{FDFA}".repeat(1_000), reading_level: "plain" }],
-    ["the original line of a rewrite in crisis", {}, { question_line: Q, reading_level: "plain",
+    ["the line in compatibility forms that spell past the crisis check's cap", {}, { question_line: "\u{FDFA}".repeat(1_000) }],
+    ["the original line of a rewrite in crisis", {}, {
       question_language_choice: { check_ref: "b2ZmZXI.c2lnbmVk", choice: "USE_REWRITE", original_question_line: CRISIS } }],
-    ["before the sensitive-data consent", { consent: "required" as const }, LISTS_BODY],
-    ["off the preview's team", { offTeam: true }, LISTS_BODY],
-    ["from a blocked country", { country: "COUNTRY_ASK_BLOCKED" }, LISTS_BODY]
+    // Intent first (Task 6): the box as it stands and the person's answers are their words too.
+    ["the box line in crisis", {}, { box_line: `${Q} ${CRISIS}` }],
+    ["an answer in crisis", {}, { said: { answers: [{ question: "Who is asking?", answer: CRISIS }] } }],
+    // Fix round 1 (finding 2): the outcome question's text, as the page sent it, is read too.
+    ["an answer's question in crisis", {}, { said: { answers: [{ question: CRISIS, answer: "A plan" }] } }],
+    ["a typed answer's brief in crisis", {}, { said: { answers: [{ question: "What should the answer give you?", answer: "A plan", result: true,
+      brief: CRISIS }] } }],
+    ["before the sensitive-data consent", { consent: "required" as const }, {}],
+    ["off the preview's team", { offTeam: true }, {}],
+    ["from a blocked country", { country: "COUNTRY_ASK_BLOCKED" }, {}]
   ])("%s: none NOT_ASKED, end NONE, and the words go to no step", async (_name, over: Over, body) => {
     const key = newStartStepKey();
     const { port, seen } = portOf(key);
     const api = apiOver(key, port, over);
     try {
-      const response = await post(api, "lists", body);
+      const response = await post(api, "lists", listsBody(key, body));
       expect(response.statusCode).toBe(200);
       expect(response.headers["content-type"]).toBe("text/event-stream");
       expect(framesOf(response.body)).toEqual([{ event: "none", data: { reason: "NOT_ASKED" } }, { event: "end", data: { reason: "NONE" } }]);
@@ -250,7 +277,7 @@ describe("POST /v1/asks/paths/lists", () => {
     const { port, seen } = portOf(key);
     const api = apiOver(key, port, over);
     try {
-      const response = await post(api, "lists", LISTS_BODY);
+      const response = await post(api, "lists", listsBody(key));
       expect(framesOf(response.body)).toEqual([{ event: "none", data: { reason } }, { event: "end", data: { reason: "NONE" } }]);
       expect(seen.lists).toEqual([]);
     } finally {
@@ -263,7 +290,7 @@ describe("POST /v1/asks/paths/lists", () => {
     const { port, seen } = portOf(key);
     const api = apiOver(key, Object.freeze({ ...port, route: "NONE" as const }));
     try {
-      expect(framesOf((await post(api, "lists", LISTS_BODY)).body)).toEqual([{ event: "none", data: { reason: "OFF" } },
+      expect(framesOf((await post(api, "lists", listsBody(key))).body)).toEqual([{ event: "none", data: { reason: "OFF" } },
         { event: "end", data: { reason: "NONE" } }]);
       expect(seen.lists).toEqual([]);
     } finally {
@@ -276,8 +303,34 @@ describe("POST /v1/asks/paths/lists", () => {
     const { port, seen } = portOf(key);
     const api = apiOver(key, port, { pool: async () => ({ empty: false, funding: null }) });
     try {
-      expect(namesOf((await post(api, "lists", LISTS_BODY)).body)).toEqual(["check", "list", "end"]);
+      expect(namesOf((await post(api, "lists", listsBody(key))).body)).toEqual(["check", "list", "end"]);
       expect(seen.lists).toHaveLength(1);
+    } finally {
+      await api.close();
+    }
+  });
+
+  // Intent first (Task 6): the posted check is verified before a byte of the stream, the line read at Next compared, the version not.
+  it("a check for another line: 409 START_PATHS_STALE; another person's, one with no try or a forged one: 400 START_PATHS_INVALID or 409; the step is not asked", async () => {
+    const key = newStartStepKey();
+    const { port, seen } = portOf(key);
+    const api = apiOver(key, port);
+    const checkFor = (over: Readonly<{ ownerScope?: string; questionLine?: string; tryRef?: string | null; settingsVersion?: number }>) =>
+      signStartCheck(key, { ...binding({ questionLine: over.questionLine ?? Q, settingsVersion: over.settingsVersion ?? ACTIVE }),
+        ownerScope: over.ownerScope ?? SCOPE, lock: LOCK, originalQuestionLine: null,
+        ...(over.tryRef === null ? {} : { tryRef: over.tryRef ?? "7a".repeat(32) }) });
+    try {
+      for (const [check, status, code] of [[checkFor({ questionLine: OTHER_Q }), 409, "START_PATHS_STALE"],
+        [checkFor({ tryRef: null }), 409, "START_PATHS_STALE"], [checkFor({ ownerScope: "owner:someone-else" }), 400, "START_PATHS_INVALID"],
+        [`${checkFor({}).slice(0, -2)}AA`, 400, "START_PATHS_INVALID"]] as const) {
+        const refused = await post(api, "lists", listsBody(key, { check }));
+        expect(refused.statusCode, code).toBe(status);
+        expect(refused.headers["content-type"], code).toMatch(/^application\/json/u);
+        expect(refused.json(), code).toEqual({ error: code, message: code });
+      }
+      expect(seen.lists).toEqual([]);
+      // A check signed under an older settings version is read (answer Q8).
+      expect(namesOf((await post(api, "lists", listsBody(key, { check: checkFor({ settingsVersion: ACTIVE - 1 }) }))).body)).toEqual(["check", "list", "end"]);
     } finally {
       await api.close();
     }
@@ -298,7 +351,7 @@ describe("POST /v1/asks/paths/lists", () => {
     for (const [port, first] of [[refusing.port, ["progress"]], [failing.port, ["progress"]], [silent.port, []]] as const) {
       const api = apiOver(key, port);
       try {
-        const response = await post(api, "lists", LISTS_BODY);
+        const response = await post(api, "lists", listsBody(key));
         expect(namesOf(response.body)).toEqual([...first, "none", "end"]);
         expect(framesOf(response.body).slice(-2)).toEqual([{ event: "none", data: { reason: "TRANSPORT" } }, { event: "end", data: { reason: "NONE" } }]);
       } finally {
@@ -319,7 +372,7 @@ describe("POST /v1/asks/paths/lists", () => {
     const api = apiOver(key, port, { draining: () => draining, timing: { heartbeatMs: 20 } });
     try {
       const started = Date.now();
-      const response = await post(api, "lists", LISTS_BODY);
+      const response = await post(api, "lists", listsBody(key));
       expect(Date.now() - started).toBeGreaterThanOrEqual(START_STREAM_DRAIN_POLL_MS - 50);
       expect(framesOf(response.body)).toEqual([{ event: "check", data: { check_ref: expect.any(String), language: EN, seats: 4 } },
         { event: "end", data: { reason: "DRAINING" } }]);
@@ -339,7 +392,7 @@ describe("POST /v1/asks/paths/lists", () => {
     } });
     const api = apiOver(key, port, { timing: { heartbeatMs: 1_000, streamMaxLifeMs: 60 } });
     try {
-      expect(framesOf((await post(api, "lists", LISTS_BODY)).body)).toEqual([{ event: "progress", data: { answered: 0, of: 4 } },
+      expect(framesOf((await post(api, "lists", listsBody(key))).body)).toEqual([{ event: "progress", data: { answered: 0, of: 4 } },
         { event: "none", data: { reason: "DEADLINE" } }, { event: "end", data: { reason: "NONE" } }]);
       expect(seen.signals[0]!.aborted).toBe(true);
     } finally {
@@ -362,7 +415,7 @@ describe("POST /v1/asks/paths/lists", () => {
       const address = api.server.address();
       if (address === null || typeof address === "string") throw new Error("Expected a TCP test listener");
       const response = await fetch(`http://127.0.0.1:${address.port}/v1/asks/paths/lists`, { method: "POST", signal: page.signal,
-        headers: { ...HEADERS, "content-type": "application/json" }, body: JSON.stringify(LISTS_BODY) });
+        headers: { ...HEADERS, "content-type": "application/json" }, body: JSON.stringify(listsBody(key)) });
       expect(response.status).toBe(200);
       const reader = response.body!.getReader();
       const first = await reader.read();
@@ -468,6 +521,12 @@ describe("POST /v1/asks/paths/merge", () => {
     try {
       expect(framesOf((await post(crisis, "merge", mergeBody(key, { matters: CRISIS }))).body))
         .toEqual([{ event: "none", data: { reason: "NOT_ASKED" } }, { event: "end", data: { reason: "NONE" } }]);
+      // Fix round 1 (finding 2): an answer's question and a typed answer's brief are the person's words too.
+      for (const answers of [[{ question: CRISIS, answer: "A plan" }], [{ question: "What should the answer give you?", answer: "A plan", result: true,
+        brief: CRISIS }]]) {
+        expect(framesOf((await post(crisis, "merge", { ...mergeBody(key), clarify: { answers } })).body))
+          .toEqual([{ event: "none", data: { reason: "NOT_ASKED" } }, { event: "end", data: { reason: "NONE" } }]);
+      }
       const forged = { ...mergeBody(key), check_ref: checkRefOf(newStartStepKey()) };
       expect(framesOf((await post(empty, "merge", forged)).body))
         .toEqual([{ event: "none", data: { reason: "POOL_EMPTY" } }, { event: "end", data: { reason: "NONE" } }]);
@@ -604,6 +663,21 @@ describe("POST /v1/asks/paths/combine and …/fit", () => {
       }
     });
 
+    it("a page whose question reads as a person in crisis goes to no AI, as at Start, whose line quotes it", async () => {
+      const key = newStartStepKey();
+      const { port, seen } = portOf(key);
+      const api = apiOver(key, port, { publicTree: treeOf({ question: CRISIS }), publicDigGates: gates() });
+      try {
+        const answered = await post(api, "combine", body({ public_ref: PAGE_REF, places: ["path:b2"] }));
+        expect([answered.statusCode, answered.json()]).toEqual([200, { source: "NONE", reason: "NOT_ASKED" }]);
+        const started = await api.inject({ method: "POST", url: "/v1/asks", headers: HEADERS, payload: { question_line: `Do the winters decide it?\n\n“${CRISIS}”` } });
+        expect(started.json().error).toBe("CRISIS_SUPPORT_OFFERED");
+        expect(seen.combines).toEqual([]);
+      } finally {
+        await api.close();
+      }
+    });
+
     it("what it cannot dig is refused as Start refuses it, before anything is asked", async () => {
       const key = newStartStepKey();
       const { port, seen } = portOf(key);
@@ -732,9 +806,11 @@ describe("POST /v1/asks/paths/combine and …/fit", () => {
   });
 });
 
-describe("the four routes' policy rows", () => {
+describe("the five routes' policy rows", () => {
   it("each is a signed-in person's call on their own questions", () => {
     expect(authorizationPolicyInventory.filter((row) => row.route.startsWith("POST /v1/asks/paths/"))).toEqual([
+      // Intent first (plan 2026-12-21, Task 5): the check at Next, its own call.
+      { route: "POST /v1/asks/paths/check", auth: "user", resource: "run-owner", action: "read-start-check" },
       { route: "POST /v1/asks/paths/lists", auth: "user", resource: "run-owner", action: "read-start-lists" },
       { route: "POST /v1/asks/paths/merge", auth: "user", resource: "run-owner", action: "read-start-menu" },
       { route: "POST /v1/asks/paths/combine", auth: "user", resource: "run-owner", action: "read-start-combine" },

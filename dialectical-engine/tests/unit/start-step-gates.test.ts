@@ -254,3 +254,127 @@ describe("the gates before a call the server makes by itself", () => {
     expect(next.seen.sent).toBe(true);
   });
 });
+
+describe("a call that keeps others waiting for a set time only", () => {
+  /** A call of a person's press, which keeps others for 20 ms. */
+  const press = (w: ReturnType<typeof world>) => {
+    const seen = { sent: false, how: undefined as unknown };
+    let end!: (answered: boolean) => void;
+    const ending = new Promise<boolean>((resolve) => { end = resolve; });
+    const done = w.gates.pass().call(HAIKU, { queue: true, keepsOthersMs: 20, wanted: () => true,
+      send: async () => { seen.sent = true; return { value: "own", answered: await ending }; } }).then((how) => { seen.how = how; });
+    return { seen, end, done };
+  };
+  const realMs = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+  it("past it whoever waited, and whoever comes, is told HELD at once and nothing goes beside it; it is not cut, and once it has ended the next goes", async () => {
+    const w = world();
+    const hung = press(w);
+    await turns();
+    const waited = press(w);
+    await turns();
+    expect([hung.seen.sent, waited.seen]).toEqual([true, { sent: false, how: undefined }]);
+    await realMs(40);
+    expect(waited.seen).toEqual({ sent: false, how: "HELD" });
+    const later = press(w);
+    await turns();
+    expect([later.seen, hung.seen.how]).toEqual([{ sent: false, how: "HELD" }, undefined]);
+    hung.end(true);
+    await hung.done;
+    expect(hung.seen.how).toEqual({ value: "own" });
+    const next = press(w);
+    await w.settle();
+    await turns();
+    expect(next.seen.sent).toBe(true);
+    next.end(true);
+    await next.done;
+  });
+
+  it("one that ends in time only makes the next wait its turn", async () => {
+    const w = world();
+    const first = press(w);
+    const second = press(w);
+    await turns();
+    first.end(true);
+    await first.done;
+    await w.settle();
+    await turns();
+    expect([first.seen.how, second.seen.sent]).toEqual([{ value: "own" }, true]);
+    second.end(true);
+    await second.done;
+  });
+
+  /** The same, whose call may wait once more on its way: it says itself when it goes. */
+  const pressOnItsWay = (w: ReturnType<typeof world>) => {
+    const seen = { asked: false, how: undefined as unknown };
+    let left!: () => void;
+    let end!: (answered: boolean) => void;
+    const ending = new Promise<boolean>((resolve) => { end = resolve; });
+    const done = w.gates.pass().call(HAIKU, { queue: true, keepsOthersMs: 20, saysWhenItLeft: true, wanted: () => true,
+      send: async (goes) => { seen.asked = true; left = goes; return { value: "own", answered: await ending }; } }).then((how) => { seen.how = how; });
+    return { seen, left: () => { left(); }, end: (answered: boolean) => { end(answered); }, done };
+  };
+
+  it("one that waits once more on its way: the others' time runs from when it went, not from when it was asked for", async () => {
+    const w = world();
+    const first = pressOnItsWay(w);
+    const second = press(w);
+    await turns();
+    await realMs(60);
+    expect([first.seen, second.seen]).toEqual([{ asked: true, how: undefined }, { sent: false, how: undefined }]);
+    first.left();
+    // A second sending of the same call (its answer's form asked for again) does not start the time anew.
+    await realMs(10);
+    first.left();
+    await realMs(60);
+    expect(second.seen).toEqual({ sent: false, how: "HELD" });
+    first.end(true);
+    await first.done;
+    expect(first.seen.how).toEqual({ value: "own" });
+  });
+
+  it("one kept back on its way was not sent: HELD, the next one goes at once, and the gate's one try an hour is still there", async () => {
+    const w = world({ anthropic: { count: 1 } });
+    expect(await w.gates.pass().ready([HAIKU])).toBe(false);
+    w.clock.ms += GATE_TRIES.afterMs[0]!;
+    const kept = pressOnItsWay(w);
+    await turns();
+    expect(kept.seen.asked).toBe(true);
+    kept.end(false);
+    await kept.done;
+    expect([kept.seen.how, w.pauses]).toEqual(["HELD", []]);
+    const next = pressOnItsWay(w);
+    await turns();
+    expect(next.seen.asked).toBe(true);
+    // This one went, and was not answered: that was the try.
+    next.left();
+    next.end(false);
+    await next.done;
+    await w.settle();
+    expect(next.seen.how).toEqual({ value: "own" });
+    const late = pressOnItsWay(w);
+    await late.done;
+    expect(late.seen).toEqual({ asked: false, how: "HELD" });
+  });
+
+  it("how many calls several processes can lose together, by the count they start from: five takes three of them at a count of one", async () => {
+    const lost = async (processes: number, at: number): Promise<number> => {
+      const gate = { count: at };
+      const clock = { ms: 0 };
+      const ports = { anthropic: { state: async () => ({ provider: "anthropic", state: gate.count >= 5 ? "halted" : "active", windowOpen: true,
+        counts: { unsent_streak: gate.count } }) as never } };
+      // Of each process the lane of people's presses; of the server's own passes one, as they are made one at a time over all processes.
+      const lanes = Array.from({ length: processes + 1 }, () => createStartGates(ports, async () => undefined, () => clock.ms));
+      for (let wave = 0; wave < 4; wave += 1) {
+        await Promise.all(lanes.map((lane) => lane.pass().call(HAIKU, { queue: true, wanted: () => true, send: async () => {
+          await realMs(5);
+          gate.count += 1;
+          return { value: null, answered: false };
+        } })));
+        clock.ms += GATE_TRIES.afterMs[0]! + 1;
+      }
+      return gate.count;
+    };
+    expect(await Promise.all([[1, 0], [1, 1], [2, 0], [2, 1], [3, 0], [3, 1], [3, 2]].map(([processes, at]) => lost(processes!, at!)))).toEqual([2, 3, 3, 4, 4, 5, 2]);
+  });
+});

@@ -53,7 +53,7 @@ const PICK: Words = {
   "againReplaces": ["That counts on your quota and replaces your words.", "Acest pas se scade din cotă și înlocuiește textul dumneavoastră."],
   "replaces": ["This replaces your words.", "Acest pas înlocuiește textul dumneavoastră."],
   "keep": ["Keep these words", "Păstrați acest text"],
-  "failed": ["The AI could not write it this time. It tries again when you start. If that fails too, the paths are still looked into together, each in its own words.", "Modelul de IA nu a reușit să o scrie de data aceasta. Încearcă din nou când porniți. Dacă nu reușește nici atunci, căile sunt totuși cercetate împreună, fiecare cu propriile cuvinte."],
+  "failed": ["The AI could not write it this time. It tries again when you start. If that fails too, the paths are still looked into together, each in its own words.", "Modelul de IA nu a reușit să o scrie de data aceasta. Va încerca din nou când porniți. Dacă nu reușește nici atunci, căile sunt totuși cercetate împreună, fiecare cu propriile cuvinte."],
   "failedKept": ["The AI could not write it this time. Your words are kept.", "Modelul de IA nu a reușit să o scrie de data aceasta. Textul dumneavoastră a rămas neschimbat."],
   "tryAgain": ["Try again", "Încercați din nou"],
   "self": ["Write it myself", "O scriu eu"],

@@ -206,8 +206,8 @@ export function pickAsStored(pick: DigPick, stored: string | null): boolean {
 
 /**
  * The suggestion the server holds for each pick of a dig on a public debate, in the server's own words, or null where it holds none (an own
- * view; an id or text it never offered; a read that fails). On the person's own map, their debate's answer by the pick's suggestion id
- * (`ownSuggestionText`); on someone else's page, the suggestion that page offers whose words, spaces closed up, are the pick's
+ * view; an id or text it never offered; a read that fails). On the person's own map, by the pick's suggestion id, what the page serves
+ * or else their debate's answer (`ownSuggestionText`); on someone else's page, the suggestion that page offers whose words, spaces closed up, are the pick's
  * (`pageSuggestions`, suggestionTextsOf), or the open question that page shows under the pick's id (`openQuestions`,
  * ../open-question-picks.ts). The words given back are the server's, never the pick's, so a pick whose own words differ from
  * them in any character (a line break, an odd space) is not taken as stored (`pickAsStored`).
@@ -264,15 +264,15 @@ const addedLinesOf = (question: string): readonly string[] => {
  * A brief's lines by the place a dig's question holds each in (start-step/signing.ts DigBriefSlotLines), as the page writes them
  * (askText.ts briefParts): its goal question, its notes for the debaters, and each question's offered answers as their sentences.
  */
-export function digBriefSlotLinesOf(brief: DigBrief, reviewed: boolean): Readonly<{ goal: string; notes: readonly string[]; answers: readonly (readonly string[])[];
-  candidates: readonly string[]; reviewed: boolean }> {
+export function digBriefSlotLinesOf(brief: DigBrief, reviewed: boolean, pageMark: string | null = null): Readonly<{ goal: string; notes: readonly string[];
+  answers: readonly (readonly string[])[]; candidates: readonly string[]; reviewed: boolean; pageMark: string | null }> {
   const line = (text: string): string => oneLine(text).slice(0, WEB_CONTRACT_LIMITS.purposeLineMaxChars);
   return Object.freeze({
     goal: oneLine(brief.goal_question),
     notes: Object.freeze([oneLine(brief.note_for_debaters), ...(brief.note_per_candidate === undefined ? [] : [oneLine(brief.note_per_candidate)])]),
     answers: Object.freeze(brief.questions.map((asked) => Object.freeze(asked.answers.map((answer) => purposeAnswerSentence({ question: line(asked.text), answer: line(answer) }))))),
     candidates: Object.freeze([...brief.candidates]),
-    reviewed
+    reviewed, pageMark
   });
 }
 
@@ -327,7 +327,8 @@ export type PublicDigPickKept = Readonly<{ asOffered: boolean; text: string; sug
  *   words, and a suggestion id the server could not match is not kept as sent (`PUBLIC_DIG_UNMATCHED_SUGGESTION`).
  * - nothing was typed only when: every pick is the page's own (no own view); the question is exactly the one the server builds itself from a
  *   brief written from the public page (`isServersDigQuestion`); no purpose lines and no check of Next were sent; chosen paths only when they
- *   are exactly the candidates of that same brief and hold no words of the person's (`startPathsOfBrief`, `paths`; any other: typed); a card
+ *   are exactly the candidates of that same brief and hold no words of the person's (`startPathsOfBrief`, `paths`; any other: typed); of
+ *   several picks sent together, the brief may be of any one of them, for every word is then still the page's or the brief's; a card
  *   dug under the main question is one the public page shows
  *   (what would change the answer, an objection; never a path left out before Start, read from the owner's own list); the request members only
  *   the site's pages fill are at their values (`PAGE_ASK_DEFAULTS`); and the check before Start found no typed text (`judgeTyped`).

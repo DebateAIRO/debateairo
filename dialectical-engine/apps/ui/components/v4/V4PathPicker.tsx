@@ -77,9 +77,7 @@ export function V4PathPicker(props: V4PathPickerProps) {
   const overlaps = pathPlanOverlaps(plan);
   const [said, setSaid] = useState("");
   /** The row whose press was refused, and why. */
-  const [note, setNote] = useState<Readonly<{ key: string; text: string; ticked: number }> | null>(null);
-  /** The note as long as it is true: a change from outside the list (Undo in the page's bar) may tick or untick paths. */
-  const noteNow = note?.ticked === plan.paths.length ? note : null;
+  const [note, setNote] = useState<Readonly<{ key: string; title: string; text: string; ticked: number }> | null>(null);
   const next = useRef<NextFocus | null>(null);
   /** Where each row was before a change, and the one pressed. */
   const before = useRef<Readonly<{ tops: ReadonlyMap<string, number>; pressed: string | null }> | null>(null);
@@ -112,8 +110,8 @@ export function V4PathPicker(props: V4PathPickerProps) {
   };
   const outOfDate = (row: PathPlanRow | undefined): string =>
     row?.kind === "LINKED" && row.words.state === "WRITTEN" && row.words.changed !== null ? ` ${t(catalog, "v4.pick.say.outOfDate")}` : "";
-  const refuse = (key: string, text: string): void => {
-    setNote({ key, text, ticked: plan.paths.length });
+  const refuse = (key: string, text: string, title = titleOf(key)): void => {
+    setNote({ key, title, text, ticked: plan.paths.length });
     say(text);
   };
 
@@ -180,6 +178,9 @@ export function V4PathPicker(props: V4PathPickerProps) {
     return row === undefined ? "" : row.kind === "PATH" ? row.path.title : row.from.find((path) => path.key === key)?.title ?? nameOf(row);
   };
 
+  /** The note as long as it is true: Undo in the page's bar may tick or untick paths, and a list written again may name another path by its key. */
+  const noteNow = note?.ticked === plan.paths.length && note.title === titleOf(note.key) ? note : null;
+
   /** The person's own path: its row is there also when the plan has no room for it, unticked, with what to do about it. */
   const addOwn = (text: string): string | null => {
     if (text.trim() !== "" && pathPlanHasWords(plan, text)) return t(catalog, "v4.pick.ownTwice");
@@ -190,7 +191,7 @@ export function V4PathPicker(props: V4PathPickerProps) {
     const made = pathPlanRows(after.plan).find((row) => !rows.some((one) => one.key === row.key));
     if (made === undefined) return null;
     next.current = { part: "BOX", path: made.key };
-    if (refusal === "PATHS_FULL") refuse(made.key, t(catalog, "v4.pick.full", { max, ticked: after.plan.paths.length, title: nameOf(made) }));
+    if (refusal === "PATHS_FULL") refuse(made.key, t(catalog, "v4.pick.full", { max, ticked: after.plan.paths.length, title: nameOf(made) }), nameOf(made));
     else {
       setNote(null);
       say(t(catalog, "v4.pick.say.ticked", { title: nameOf(made), n: made.n ?? after.plan.paths.length, total: total(after.plan.paths.length) }));

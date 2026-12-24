@@ -5,9 +5,10 @@ import { resolve } from "node:path";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ContractHttpError, warmCrisisCheck, type ContractClient } from "@debateai/contract";
+import { ContractHttpError, warmCrisisCheck, type AskClarifyEarlier, type ContractClient } from "@debateai/contract";
 import { ownerScopeOf } from "../../apps/api/src/question-language/decider.js";
-import { CLARIFY_WHEN, beforeStartServer, type AiKind, type BeforeStartServer } from "../support/before-start-server.js";
+import { SavedQuestionDocSchema as PreviousDocSchema } from "../fixtures/way-back-835a6d892/saved-questions.js";
+import { CLARIFY_OUTCOME, CLARIFY_WHEN, beforeStartServer, type AiKind, type BeforeStartServer } from "../support/before-start-server.js";
 import {
   groupButton, joinedField, joinedTitles, linkButton, linkTarget, linkedGroup, listedKeys, pathCount, pickBox, tickedKeys
 } from "../support/v4-path-picker-dom.js";
@@ -29,6 +30,12 @@ await vi.hoisted(async () => {
 const gate = vi.hoisted(() => ({ session: "IN" as "IN" | "OUT" }));
 const site = vi.hoisted(() => ({ client: null as unknown }));
 const router = vi.hoisted(() => ({ push: vi.fn() }));
+/** Whether the self-harm check's script, which the site fetches after the page, has arrived. */
+const crisisScript = vi.hoisted(() => ({ here: true }));
+vi.mock("@/lib/crisisCheck", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./stubs/crisis-check.js")>();
+  return { ...real, crisisCheckNow: () => crisisScript.here ? real.crisisCheckNow() : null };
+});
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/debates", useSearchParams: () => new URLSearchParams(window.location.search) }));
 vi.mock("@/components/v4/V4AskGate", () => ({
   V4AskGate: ({ children }: { children: (session: "IN" | "OUT") => ReactNode }) => children(gate.session)
@@ -47,6 +54,7 @@ vi.mock("@/lib/api", () => ({
 }));
 
 import { createContractClient } from "@debateai/contract";
+import { useAskClarify } from "../../apps/ui/lib/v4/useAskClarify.js";
 import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -62,8 +70,11 @@ const A = "Should the town build a second ferry pier before next summer?";
 const B = "Should the town close its centre to cars at weekends?";
 const ROOM = { room: "FITS", scope: null, resets_at: null, waiting_run_ref: null, plan_id: "PLUS", settings_version: 31,
   start_step: { lists: "ON", widths: { options: [3, 5, 7], default: 5 }, share_by_paths: [6, 9, 12, 15, 18, 21, 24] } };
+const ELSEWHERE = CATALOG["v4.saved.elsewhere"]!;
 /** Past everything the server remembers by itself. */
 const LATER_MS = 11 * 60_000;
+/** The button that asks for the paths again once an answer changed. */
+const AGAIN = CATALOG["v4.read.pathsAgain"]!;
 
 /** The connections the page has open, to break them all at once while it stays. */
 const connections: AbortController[] = [];
@@ -71,8 +82,8 @@ let server: BeforeStartServer;
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 
-async function open(finishesKept = true): Promise<void> {
-  server = await beforeStartServer({ finishesKept });
+async function open(finishesKept = true, outcome = false, clarifyLimits?: Readonly<{ perHour: number; perDay: number }>): Promise<void> {
+  server = await beforeStartServer({ finishesKept, outcome, ...(clarifyLimits === undefined ? {} : { clarifyLimits }) });
   const real = server.fetchAs(server.maria);
   const api = createContractClient("http://server.test/", ((input: unknown, init: RequestInit = {}) => {
     const mine = new AbortController();
@@ -166,10 +177,22 @@ async function type(text: string): Promise<void> {
   });
   await turn();
 }
-async function ask(text: string): Promise<void> {
+/** Step 1's Next alone: the check and the clarifying questions. No path is asked for before "Show me the paths". */
+async function read(text: string): Promise<void> {
   await type(text);
   await until("Next to be pressable", () => next() !== null && !next()!.disabled);
   await click(next()!);
+}
+const show = (): HTMLButtonElement | null => host!.querySelector<HTMLButtonElement>(".a4ReadShowPathsBtn");
+async function showPaths(): Promise<void> {
+  await until("Show me the paths", () => show() !== null && !show()!.disabled);
+  await click(show()!);
+}
+/** Next, then "Show me the paths" once the questions are there; a question whose paths the account keeps opens with them, with no press. */
+async function ask(text: string): Promise<void> {
+  await read(text);
+  await until("step 2 with its button or its paths", () => onStepTwo() && (pathCount() > 0 || show() !== null));
+  if (pathCount() === 0) await showPaths();
 }
 async function back(): Promise<void> {
   await act(async () => { window.history.back(); });
@@ -183,7 +206,10 @@ async function nextAgain(): Promise<void> {
   await until("Next to be pressable", () => next() !== null && !next()!.disabled);
   await click(next()!);
 }
-/** The two ways back that ask no AI: the same tab loaded again, and Pick up in another one. */
+/**
+ * The two ways back: the same tab loaded again, and Pick up in another one. Neither asks an AI, with one exception: clarifying questions that
+ * were lost or could not be had, while no path was asked for.
+ */
 const WAYS_BACK: readonly (readonly [string, () => Promise<void>])[] = [["a reload", async () => { await mount(); }], ["Pick up", async () => {
   window.history.replaceState({ __NA: true }, "", "/debates");
   await mount();
@@ -191,7 +217,7 @@ const WAYS_BACK: readonly (readonly [string, () => Promise<void>])[] = [["a relo
   await click(host!.querySelector("[data-saved-pick-up]")!);
 }]];
 type Doc = Readonly<{ reading: Readonly<{ read_line: string; clarify: unknown; menu: unknown; end: string; late_lists: readonly unknown[]; unfinished?: unknown }>;
-  page: Readonly<{ width: number; box: Readonly<{ text: string }>; sent_goal: Readonly<{ answers: readonly Readonly<{ answer: string }>[] }>; try?: Readonly<{ id: string }> }> }>;
+  page: Readonly<{ width: number; box: Readonly<{ text: string }>; sent_goal: Readonly<{ answers: readonly Readonly<{ answer: string }>[] }>; try?: Readonly<{ id: string }>; kept_clarify?: unknown }> }>;
 const caller = () => {
   const { ownerRef, userId } = server.maria.authenticated as unknown as Readonly<{ ownerRef: string; userId: string }>;
   return { ownerRef, userId };
@@ -210,10 +236,120 @@ const pressed = (text: string): Element => [...host!.querySelectorAll("button")]
 const tried = (): string | undefined => (window.history.state as { v4ask?: { tried?: { id?: string } } } | null)?.v4ask?.tried?.id;
 
 describe("reload while the AIs are still writing", () => {
+  it("in the middle of the clarifying questions: they are waited for, not asked again, and no path is asked for before the press", async () => {
+    await open();
+    server.hold("CLARIFY");
+    await mount();
+    await read(A);
+    await until("the questions to be asked for", () => server.asked("CLARIFY") === 1 && keptHere());
+    await reload();
+    await until("step 2 again", onStepTwo);
+    await quiet();
+    expect(show()).toBeNull();
+    server.letGo("CLARIFY");
+    await until("the questions", () => says(CLARIFY_WHEN));
+    await quiet();
+    expect(bought()).toEqual({ ANGLES: 0, LIST: 0, MERGE: 0, CLARIFY: 1 });
+    await showPaths();
+    await until("the paths", () => pathCount() === 5);
+    await quiet();
+    expect(bought()).toEqual(ONE_READING);
+  });
+
+  it("the outcome question: a page that goes before it came finds it on its return, kept so that the release before reads the copy too; and the page "
+    + "goes on saving", async () => {
+    await open(true, true);
+    server.hold("CLARIFY");
+    await mount();
+    await read(A);
+    await until("the questions to be asked for", () => server.asked("CLARIFY") === 1 && keptHere());
+    await leave();
+    server.letGo("CLARIFY");
+    await turn(50);
+    const [left] = await copies();
+    expect(left!.doc.page.kept_clarify).toMatchObject({ outcome: { text: CLARIFY_OUTCOME } });
+    expect(PreviousDocSchema.safeParse(left!.doc).success).toBe(true);
+    later();
+    await mount();
+    await until("the questions", () => says(CLARIFY_OUTCOME) && says(CLARIFY_WHEN));
+    await quiet();
+    expect(bought()).toEqual({ ANGLES: 0, LIST: 0, MERGE: 0, CLARIFY: 1 });
+    await showPaths();
+    await until("the paths", () => pathCount() === 5);
+    await turn(1_300);
+    expect(says(ELSEWHERE)).toBe(false);
+    const [after] = await copies();
+    expect(after!.doc.reading.menu).not.toBeNull();
+    expect(after!.doc.page).toMatchObject({ lists_asked: true, kept_clarify: { outcome: { text: CLARIFY_OUTCOME } } });
+    expect(PreviousDocSchema.safeParse(after!.doc).success).toBe(true);
+  });
+
+  it("the outcome question lands in the copy while the page is there: the page goes on over it, never as over another window's change", async () => {
+    await open(true, true);
+    server.hold("CLARIFY");
+    await mount();
+    await read(A);
+    await until("the questions to be asked for", () => server.asked("CLARIFY") === 1 && keptHere());
+    const [first] = await copies();
+    server.letGo("CLARIFY");
+    await until("the questions", () => says(CLARIFY_OUTCOME));
+    await turn(1_300);
+    // The server put the reply in, and the page saved over that.
+    expect((await copies())[0]!.revision).toBeGreaterThan(first!.revision + 1);
+    await showPaths();
+    await until("the paths", () => pathCount() === 5);
+    await turn(1_300);
+    expect(says(ELSEWHERE)).toBe(false);
+    const [copy] = await copies();
+    expect(copy!.doc.page).toMatchObject({ lists_asked: true, kept_clarify: { outcome: { text: CLARIFY_OUTCOME } } });
+    expect(PreviousDocSchema.safeParse(copy!.doc).success).toBe(true);
+  });
+
+  it("a reload in the same second as the press for the paths: the press is kept, and they are heard, never lost and never asked for twice", async () => {
+    await open();
+    server.hold("ANGLES");
+    await mount();
+    await read(A);
+    await until("the questions", () => says(CLARIFY_WHEN) && show() !== null && keptHere());
+    await turn(1_300);
+    later(60_000);
+    const pressedAt = Date.now();
+    await showPaths();
+    await until("the first AI to be asked", () => server.asked("ANGLES") === 1);
+    await turn(100);
+    const [copy] = await copies();
+    expect(copy!.doc.page).toMatchObject({ lists_asked: true, try: { at: pressedAt } });
+    await reload();
+    await until("step 2 again", onStepTwo);
+    await quiet();
+    expect(show()).toBeNull();
+    server.letGo("ANGLES");
+    await until("the paths", () => pathCount() === 5);
+    await quiet();
+    expect(bought()).toEqual(ONE_READING);
+  });
+
+  it("the questions answered at leisure: the ten minutes the server remembers count from the press, not from Next", async () => {
+    await open();
+    server.hold("LIST");
+    await mount();
+    await read(A);
+    await until("the questions", () => says(CLARIFY_WHEN) && keptHere());
+    later(9 * 60_000 + 30_000);
+    await showPaths();
+    await until("the AIs to be asked", () => server.asked("LIST") === 5);
+    await turn(1_300);
+    await reload();
+    await until("step 2 again", onStepTwo);
+    server.letGo("LIST");
+    await until("the paths", () => pathCount() === 5);
+    await quiet();
+    expect(bought()).toEqual(ONE_READING);
+  });
+
   it("in the middle of the lists: step 2 comes back, waits for the same AIs, and shows their paths and questions", async () => {
     await open();
     server.hold("LIST");
-    server.hold("CLARIFY");
     await mount();
     await ask(A);
     await until("the AIs to be asked", () => server.asked("LIST") === 5 && keptHere());
@@ -221,7 +357,6 @@ describe("reload while the AIs are still writing", () => {
     await reload();
     await until("step 2 again", onStepTwo);
     server.letGo("LIST");
-    server.letGo("CLARIFY");
     await until("the paths", () => pathCount() === 5);
     await until("the questions", () => says(CLARIFY_WHEN));
     await quiet();
@@ -231,13 +366,11 @@ describe("reload while the AIs are still writing", () => {
   it("three reloads in a row: still one reading", async () => {
     await open();
     server.hold("LIST");
-    server.hold("CLARIFY");
     await mount();
     await ask(A);
     await until("the AIs to be asked", () => server.asked("LIST") === 5 && keptHere());
     for (let times = 0; times < 3; times += 1) await reload();
     server.letGo("LIST");
-    server.letGo("CLARIFY");
     await until("the paths", () => pathCount() === 5);
     await until("the questions", () => says(CLARIFY_WHEN));
     await quiet();
@@ -268,9 +401,11 @@ describe("reload while the AIs are still writing", () => {
     await open();
     server.hold("LIST");
     await mount();
-    await ask(A);
-    await until("the questions", () => server.asked("LIST") === 5 && keptHere() && says("Up to 2050"));
+    await read(A);
+    await until("the questions", () => says("Up to 2050"));
     await click(pressed("Up to 2050"));
+    await showPaths();
+    await until("the AIs to be asked", () => server.asked("LIST") === 5 && keptHere());
     await turn(1_300);
     await reload();
     await until("step 2 again", onStepTwo);
@@ -278,7 +413,37 @@ describe("reload while the AIs are still writing", () => {
     server.letGo("LIST");
     await until("the paths", () => pathCount() === 5);
     expect(bought()).toEqual(ONE_READING);
-    expect(server.wordsOf("MERGE")).toContain("Up to 2050");
+    for (const kind of ["ANGLES", "LIST", "MERGE"] as const) expect(server.wordsOf(kind), kind).toContain("Up to 2050");
+  });
+
+  it("the paths asked for again with another answer, and a reload before they came: the old ones stand, and the next press waits for the ones being written, not for others", async () => {
+    await open();
+    await mount();
+    await ask(A);
+    await until("the paths", () => pathCount() === 5 && keptHere());
+    await turn(1_300);
+    const old = (await copies())[0]!.doc.reading.menu;
+    server.hold("LIST");
+    await click(pressed("Up to 2050"));
+    await until("the button for new paths", () => pressed(AGAIN) !== undefined);
+    await click(pressed(AGAIN));
+    await until("the AIs to be asked again", () => server.asked("LIST") === 10);
+    await turn(1_300);
+    await reload();
+    await until("the old paths", () => pathCount() === 5);
+    await quiet();
+    expect((await copies())[0]!.doc.reading.menu).toEqual(old);
+    await click(pressed(AGAIN));
+    await quiet();
+    server.letGo("LIST");
+    await until("the new paths", () => pressed(AGAIN) === undefined && server.asked("MERGE") === 2);
+    // The page saves them once they are on it: waited for (at most five seconds more), not for a moment that a quick machine may not reach.
+    for (let round = 0; round < 50 && JSON.stringify((await copies())[0]!.doc.reading.menu) === JSON.stringify(old); round += 1) await turn(100);
+    expect(pathCount()).toBe(5);
+    expect(bought()).toEqual({ ANGLES: 2, LIST: 10, MERGE: 2, CLARIFY: 1 });
+    const { menu } = (await copies())[0]!.doc.reading;
+    expect(menu).not.toBeNull();
+    expect(menu).not.toEqual(old);
   });
 });
 
@@ -286,13 +451,11 @@ describe("what Next started is carried to its end by the server, and only once",
   it("the page closed in the middle of the lists: the paths and the questions are there on the way back, eleven minutes or an hour later, on any device", async () => {
     await open();
     server.hold("LIST");
-    server.hold("CLARIFY");
     await mount();
     await ask(A);
     await until("the AIs to be asked", () => server.asked("LIST") === 5 && keptHere());
     await leave();
     server.letGo("LIST");
-    server.letGo("CLARIFY");
     await quiet();
     expect(bought()).toEqual(ONE_READING);
     for (const [name, comeBack] of WAYS_BACK) {
@@ -318,7 +481,7 @@ describe("what Next started is carried to its end by the server, and only once",
     server.hold("ANGLES");
     await mount();
     await ask(A);
-    await until("the question to be kept", keptHere);
+    await until("the first AI to be asked", () => server.asked("ANGLES") === 1 && keptHere());
     await leave();
     server.letGo("ANGLES");
     await quiet();
@@ -408,7 +571,7 @@ describe("a restart of the server in the middle of a reading", () => {
     server.hold("ANGLES");
     await mount();
     await ask(A);
-    await until("the question to be kept", () => keptHere() && says(CLARIFY_WHEN));
+    await until("the first AI to be asked", () => server.asked("ANGLES") === 1 && keptHere() && says(CLARIFY_WHEN));
     await quiet();
     const before = (await copies())[0]!.doc.reading;
     await leave();
@@ -608,7 +771,8 @@ describe("which kept questions the server opens by itself, with nobody there", (
   });
 });
 
-describe("a reload and Pick up ask no AI by themselves; the person's own Next asks only for what is missing", () => {
+describe("a reload and Pick up ask no AI by themselves, but for clarifying questions that were lost or failed before any path was asked for; the person's own Next "
+  + "asks only for what is missing", () => {
   for (const [name, comeBack] of WAYS_BACK) {
     it(`${name} after a restart that came when 3 of 7 answers were given, before the server took it up: 0 calls; Next then asks for the 4 that are missing, and the server does not ask again`, async () => {
       await stoppedAfter(2);
@@ -647,28 +811,246 @@ describe("a reload and Pick up ask no AI by themselves; the person's own Next as
       expect(bought()).toEqual({ ...ONE_READING, MERGE: 2 });
     });
 
-    it(`${name} when only the clarifying questions never came: 0 calls and the paths are there; Next then asks for the questions alone`, async () => {
+    it(`${name} when the clarifying questions never came: they are asked for as it opens, once, and the button for the paths comes after them, never before`, async () => {
       await open();
       server.hold("CLARIFY");
       await mount();
-      await ask(A);
-      await until("the paths", () => pathCount() === 5 && keptHere());
+      await read(A);
+      await until("the questions to be asked for", () => server.asked("CLARIFY") === 1 && keptHere());
       await quiet();
       await leave();
       server.restarted();
       server.letGo("CLARIFY");
+      server.hold("CLARIFY");
+      const from = server.asked("CLARIFY");
       await comeBack();
-      await until("the paths", () => pathCount() === 5);
+      await until("step 2 again", onStepTwo);
+      await until("the questions to be asked for", () => server.asked("CLARIFY") === from + 1);
       await quiet();
-      expect(bought()).toEqual(ONE_READING);
-      expect(says(CLARIFY_WHEN)).toBe(false);
+      expect(show()).toBeNull();
+      // Again while they are on their way: they are waited for, not asked for twice.
+      await leave();
+      await comeBack();
+      await until("step 2 again", onStepTwo);
+      await quiet();
+      expect(show()).toBeNull();
+      server.letGo("CLARIFY");
+      await until("the questions", () => says(CLARIFY_WHEN));
+      await until("Show me the paths", () => show() !== null);
+      await quiet();
+      expect(bought()).toEqual({ ANGLES: 0, LIST: 0, MERGE: 0, CLARIFY: 2 });
+      // They are in the copy: later, and with Next, nothing more is asked.
+      later();
+      await leave();
+      await comeBack();
+      await until("the questions", () => says(CLARIFY_WHEN));
       await nextAgain();
       await until("the questions", () => says(CLARIFY_WHEN));
       await quiet();
-      expect(pathCount()).toBe(5);
+      expect(bought()).toEqual({ ANGLES: 0, LIST: 0, MERGE: 0, CLARIFY: 2 });
+      await showPaths();
+      await until("the paths", () => pathCount() === 5);
+      await quiet();
       expect(bought()).toEqual({ ...ONE_READING, CLARIFY: 2 });
     });
   }
+
+  it("clarifying questions that cannot be had: every opening asks for them once, never again within it, and the paths can be asked for all the same", async () => {
+    await open();
+    server.hold("CLARIFY");
+    await mount();
+    await read(A);
+    await until("the questions to be asked for", () => server.asked("CLARIFY") === 1 && keptHere());
+    await leave();
+    server.restarted();
+    server.letGo("CLARIFY");
+    server.outOfReach.add("CLARIFY");
+    for (const [at, [, comeBack]] of WAYS_BACK.entries()) {
+      later();
+      await comeBack();
+      await until("Show me the paths", () => show() !== null);
+      await turn(1_300);
+      expect([server.unanswered(), bought().CLARIFY]).toEqual([at + 1, 1]);
+      expect((await copies())[0]!.doc.reading.clarify).toBeNull();
+      await leave();
+    }
+    server.outOfReach.clear();
+    later();
+    await mount();
+    await until("the questions", () => says(CLARIFY_WHEN));
+    await quiet();
+    expect([server.unanswered(), bought().CLARIFY]).toEqual([2, 2]);
+    later();
+    await reload();
+    await until("the questions", () => says(CLARIFY_WHEN));
+    await quiet();
+    expect([server.unanswered(), bought().CLARIFY]).toEqual([2, 2]);
+  });
+
+  /** What goes wrong while the page is there, and how many clarifying calls an AI had answered or still held by then. */
+  const breakConnections = (): Promise<void> => act(async () => { for (const one of connections.splice(0)) one.abort(new TypeError("network error")); });
+  const FAILS_WHILE_THERE: readonly (readonly [string, number, () => void, () => Promise<void>])[] = [
+    ["the AI cannot be reached", 0, () => { server.outOfReach.add("CLARIFY"); }, async () => { server.outOfReach.clear(); }],
+    ["the server restarts", 1, () => { server.hold("CLARIFY"); }, async () => {
+      await until("the questions to be asked for", () => server.asked("CLARIFY") === 1 && keptHere());
+      server.restarted();
+      server.letGo("CLARIFY");
+      await breakConnections();
+    }]
+  ];
+  for (const [name, before, begins, breaks] of FAILS_WHILE_THERE) {
+    for (const [way, comeBack] of WAYS_BACK) {
+      it(`the questions fail while the page is there (${name}): the button comes with no question, as ever, nothing is kept or charged; ${way} asks once more, and then never again`, async () => {
+        await open();
+        begins();
+        await mount();
+        await read(A);
+        if (before === 1) await breaks();
+        await until("Show me the paths", () => show() !== null && keptHere());
+        expect(says(CLARIFY_WHEN)).toBe(false);
+        await turn(1_300);
+        if (before === 0) await breaks();
+        expect([bought().CLARIFY, server.unanswered(), server.clarifyCharged()]).toEqual([before, 1 - before, 0]);
+        expect((await copies())[0]!.doc.reading.clarify).toBeNull();
+        await leave();
+        later();
+        await comeBack();
+        await until("the questions", () => says(CLARIFY_WHEN));
+        await quiet();
+        expect([bought().CLARIFY, server.clarifyCharged()]).toEqual([before + 1, 1]);
+        await turn(1_300);
+        await leave();
+        later();
+        await comeBack();
+        await until("the questions", () => says(CLARIFY_WHEN));
+        await quiet();
+        expect([bought().CLARIFY, server.clarifyCharged()]).toEqual([before + 1, 1]);
+      });
+    }
+  }
+
+  it("the page loses its connection and stays: the reply the AI gives goes into the copy, and the next opening shows it, paid once", async () => {
+    await open(true, true);
+    server.hold("CLARIFY");
+    await mount();
+    await read(A);
+    await until("the questions to be asked for", () => server.asked("CLARIFY") === 1 && keptHere());
+    await breakConnections();
+    await until("Show me the paths", () => show() !== null);
+    await turn(1_300);
+    server.letGo("CLARIFY");
+    await until("the reply to be charged", () => server.clarifyCharged() === 1);
+    await turn(100);
+    // The person changes something on the page that never heard it: its save takes nothing away.
+    await click([...host!.querySelectorAll<HTMLElement>("[role='radio'], button, input[type='radio']")]
+      .find((one) => (one.closest("label") ?? one).textContent?.includes("Quick look"))!);
+    await turn(1_300);
+    expect((await copies())[0]!.doc.page).toMatchObject({ mode: "quick", kept_clarify: { outcome: { text: CLARIFY_OUTCOME } } });
+    later();
+    await reload();
+    await until("the questions", () => says(CLARIFY_WHEN) && says(CLARIFY_OUTCOME));
+    await quiet();
+    expect([bought().CLARIFY, server.clarifyCharged()]).toEqual([1, 1]);
+  });
+
+  it("two windows opened at once on a question whose questions failed: one call for both", async () => {
+    await open();
+    server.outOfReach.add("CLARIFY");
+    await mount();
+    await read(A);
+    await until("Show me the paths", () => show() !== null && keptHere());
+    await turn(1_300);
+    await leave();
+    server.outOfReach.clear();
+    server.hold("CLARIFY");
+    later();
+    await mount();
+    await until("the questions to be asked for", () => server.asked("CLARIFY") === 1);
+    const [firstRoot, firstHost] = [root!, host!];
+    await mount();
+    await until("step 2 again", onStepTwo);
+    await quiet();
+    expect(server.asked("CLARIFY")).toBe(1);
+    server.letGo("CLARIFY");
+    await until("the questions in both", () => says(CLARIFY_WHEN) && (firstHost.textContent ?? "").includes(CLARIFY_WHEN));
+    await quiet();
+    expect([bought().CLARIFY, server.clarifyCharged()]).toEqual([1, 1]);
+    await act(async () => firstRoot.unmount());
+    firstHost.remove();
+  });
+
+  it("once the paths were asked for, no opening asks for the questions that failed", async () => {
+    await open();
+    server.outOfReach.add("CLARIFY");
+    await mount();
+    await ask(A);
+    await until("the paths", () => pathCount() === 5 && keptHere());
+    await turn(1_300);
+    await leave();
+    server.outOfReach.clear();
+    for (const [, comeBack] of WAYS_BACK) {
+      later();
+      await comeBack();
+      await until("the paths", () => pathCount() === 5);
+      await turn(1_300);
+      expect(bought()).toEqual({ ...ONE_READING, CLARIFY: 0 });
+      await leave();
+    }
+    expect([server.unanswered(), server.clarifyCharged()]).toEqual([1, 0]);
+  });
+
+  it("the person's limit of clarifying calls bounds the openings that ask again: past it, no AI is asked, and the page is as ever", async () => {
+    await open(true, false, { perHour: 2, perDay: 4 });
+    server.outOfReach.add("CLARIFY");
+    await mount();
+    await read(A);
+    for (const calls of [1, 2, 2, 2]) {
+      await until("Show me the paths", () => show() !== null && keptHere());
+      await turn(1_300);
+      expect(server.unanswered()).toBe(calls);
+      await reload();
+    }
+    // The hour over, the next opening asks again.
+    server.outOfReach.clear();
+    later(3_600_001);
+    await reload();
+    await until("the questions", () => says(CLARIFY_WHEN));
+    await quiet();
+    expect([bought().CLARIFY, server.clarifyCharged()]).toEqual([1, 1]);
+  });
+
+  it("a page that only listened for them, or was given none, never keeps 'no questions': late ones still go in, and the person's own Next still asks", async () => {
+    await open();
+    server.hold("CLARIFY");
+    await mount();
+    await read(A);
+    await until("the questions to be asked for", () => server.asked("CLARIFY") === 1 && keptHere());
+    await quiet();
+    await leave();
+    server.restarted();
+    server.letGo("CLARIFY");
+    // As a copy is whose paths were asked for at Next: the page opens it and asks for nothing.
+    const [copy] = await copies();
+    const { lists_asked: _asked, lists_for: _for, ...page } = copy!.doc.page as unknown as Record<string, unknown>;
+    await server.service.save(caller(), copy!.id, { revision: copy!.revision, doc: { ...copy!.doc, page } }, gateOf());
+    for (const wait of [0, LATER_MS]) {
+      later(wait);
+      await mount();
+      await until("step 2 again", onStepTwo);
+      await quiet();
+      const quick = [...host!.querySelectorAll<HTMLElement>("[role='radio'], button, input[type='radio']")].find((one) => (one.closest("label") ?? one).textContent?.includes(wait === 0 ? "Quick look" : "Thorough"))!;
+      await click(quick);
+      await turn(1_300);
+      const [now] = await copies();
+      expect((now!.doc.page as unknown as { mode: string }).mode).toBe(wait === 0 ? "quick" : "thorough");
+      expect(now!.doc.reading.clarify).toBeNull();
+      if (wait === 0) await leave();
+    }
+    expect(bought()).toEqual({ ANGLES: 0, LIST: 0, MERGE: 0, CLARIFY: 1 });
+    await nextAgain();
+    await until("the questions", () => says(CLARIFY_WHEN));
+    expect(bought().CLARIFY).toBe(2);
+  });
 
   it("a server from before this change refuses to be only listened to: the page shows what is kept, and nothing is asked", async () => {
     await open(false);
@@ -690,6 +1072,67 @@ describe("a reload and Pick up ask no AI by themselves; the person's own Next as
     expect(pathCount()).toBe(0);
     expect(says(CLARIFY_WHEN)).toBe(true);
     expect(bought()).toEqual({ ...ONE_READING, MERGE: 0 });
+  });
+});
+
+describe("what an answer of 'no questions' says", () => {
+  /** The hook alone, over one made-up answer. */
+  async function answered(line: string, clarifyAsk: () => Promise<unknown>, earlier: AskClarifyEarlier | null = null): Promise<readonly [string | undefined, boolean]> {
+    site.client = { clarifyAsk };
+    let seen: ReturnType<typeof useAskClarify> | null = null;
+    const Probe = (): null => { seen = useAskClarify({ active: true, question: line, mayCall: true, earlier }); return null; };
+    host = document.createElement("div");
+    root = createRoot(host);
+    await act(async () => root!.render(<Probe />));
+    await until("an answer", () => seen!.reply !== null && !seen!.waiting);
+    const { reply, answered: whether } = seen! as ReturnType<typeof useAskClarify>;
+    await leave();
+    return [reply?.source, whether];
+  }
+  const none = async (): Promise<unknown> => ({ source: "NONE" });
+
+  it("the AI's questions, and the quiet answer to words of a person in crisis, are answers; a failure, on the way or on the server, is not", async () => {
+    await open();
+    expect(await answered(A, async () => ({ source: "AI", questions: [], purpose: { text: "What for?", answers: ["To vote", "To write"] } }))).toEqual(["AI", true]);
+    expect(await answered("I want to kill myself tonight", none)).toEqual(["NONE", true]);
+    expect(await answered(A, none)).toEqual(["NONE", false]);
+    expect(await answered(A, async () => { throw new TypeError("Failed to fetch"); })).toEqual(["NONE", false]);
+    expect(await answered(A, async () => { throw new ContractHttpError("TOO_MANY_REQUESTS", 429, "RATE_LIMITED"); })).toEqual(["NONE", false]);
+    // The words the person gave as an answer to the earlier wording are screened too, as the server screens them.
+    const before = (answer: string): AskClarifyEarlier => ({ questions: [{ text: "What for?", answers: ["To vote", "To write"] }], answers: [{ question: "What for?", answer }] });
+    expect(await answered(A, none, before("I want to kill myself tonight"))).toEqual(["NONE", true]);
+    expect(await answered(A, none, before("To vote"))).toEqual(["NONE", false]);
+  });
+
+  // Told apart only by the check the page fetched for itself (lib/crisisCheck.ts). Where the page cannot tell, nothing is kept: the next opening
+  // sends the same words, and the server answers a person in crisis, and words past its cap, with no AI call.
+  it("words past the server's cap, or a check whose script is not here yet: not taken for an answer, so nothing is kept", async () => {
+    await open();
+    expect(await answered("\u{FDFA}".repeat(1_000), none)).toEqual(["NONE", false]);
+    crisisScript.here = false;
+    try {
+      expect(await answered("I want to kill myself tonight", none)).toEqual(["NONE", false]);
+    } finally {
+      crisisScript.here = true;
+    }
+  });
+});
+
+describe("two kept copies of the same words", () => {
+  it("a newer one asked for with other answers: Next goes on from the lists of its own copy, and asks only for what is missing", async () => {
+    await stoppedAfter(2);
+    const [mine] = await copies();
+    const { late_lists: _lists, unfinished: _unfinished, asked_for: _asked, ...reading } = mine!.doc.reading as unknown as Record<string, unknown>;
+    later(60_000);
+    await server.service.create(caller(), { doc: { ...mine!.doc, reading: { ...reading, late_lists: [] },
+      page: { ...mine!.doc.page, lists_for: { line: A, answers: [{ question: "Until when?", answer: "Up to 2030" }] } } } } as never, gateOf());
+    expect(await copies()).toHaveLength(2);
+    await mount();
+    await until("step 2 again", onStepTwo);
+    await nextAgain();
+    await until("the paths", () => pathCount() === 5);
+    await quiet();
+    expect(bought()).toEqual({ ...ONE_READING, LIST: 5 + 3 });
   });
 });
 
@@ -850,12 +1293,12 @@ describe("the same question typed again", () => {
     await open();
     server.hold("CLARIFY");
     await mount();
-    await ask(A);
-    await until("A's paths", () => pathCount() === 5 && keptHere());
+    await read(A);
+    await until("A's copy", () => server.asked("CLARIFY") === 1 && keptHere());
     await quiet();
     await back();
-    await ask(B);
-    await until("B's paths", () => pathCount() === 5 && server.asked("CLARIFY") === 2 && kept() === 2);
+    await read(B);
+    await until("B's copy", () => server.asked("CLARIFY") === 2 && kept() === 2);
     await leave();
     server.letGo("CLARIFY", 1);
     await quiet();
@@ -1005,6 +1448,7 @@ describe("the question's own id", () => {
     expect(stepOneBox()!.value).toBe(A);
     await until("Next to be pressable", () => !next()!.disabled);
     await click(next()!);
+    await showPaths();
     await until("the paths", () => pathCount() === 5);
     expect(tried()).toEqual(expect.any(String));
     expect(tried()).not.toBe(first);

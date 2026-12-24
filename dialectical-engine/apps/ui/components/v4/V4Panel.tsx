@@ -42,6 +42,8 @@ import {
 import { cardLabel, digQuestionIsAi } from "@/lib/v4/mapLooks";
 import { briefFallbackOf } from "@/lib/v4/digBrief";
 import { V4DigBrief } from "@/components/v4/V4DigBrief";
+import { textLangOf } from "@/components/debateTextLang";
+import { V4PathSettledList } from "@/components/v4/V4EndGame";
 import { V4KeepPrivateBox } from "@/components/v4/V4KeepPrivateBox";
 import { V4TypedTextNote } from "@/components/v4/V4TypedTextNote";
 import type { DigBriefWide } from "@/lib/v4/digBriefWide";
@@ -792,9 +794,9 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
       {several === null || starting !== null ? null : <p className="sm t2 m4PanelHint" data-several-no-link="">{t(panel.catalog, "v4.cards.noLink")}</p>}
       {starting !== null || waiting || resting ? null : ((note) => (note === null ? null : <p className="sm t2 m4PanelHint" data-dig-note="">{note}</p>))(panel.digNote?.(props.target) ?? null)}
       {/* The author's map of their public debate: the same box as the public page's Dig press, for a person it is offered to. Ticked, the
-          dig goes on their private copy, and the block says so. It speaks of one dig, so several cards are not offered it. */}
-      {panel.keepPrivate !== undefined && starting === null && several === null ? (
-        <V4KeepPrivateBox checked={panel.keepPrivate.tickedFor(props.target)} disabled={waiting || resting} catalog={panel.catalog}
+          dig goes on their private copy, and the block says so. Where the button starts several digs, it keeps every one of them private. */}
+      {panel.keepPrivate !== undefined && starting === null ? (
+        <V4KeepPrivateBox checked={panel.keepPrivate.tickedFor(props.target)} several={several !== null} disabled={waiting || resting} catalog={panel.catalog}
           onChange={(on) => panel.keepPrivate?.onTick(props.target, on)} hold={{ key: panel.keepPrivate.keyOf(props.target), on: panel.keepPrivate.hold }} />
       ) : null}
       {briefOpen ? (
@@ -1116,9 +1118,15 @@ function BranchAbout(props: Readonly<{ branch: V4Branch; catalog: MessageCatalog
   const own = branch.viewpoints.filter((viewpoint) => viewpoint.own);
   return (
     <>
-      <Section title={t(catalog, "v4.paths.asks")}>
-        <p className="m4PanelText" data-ai-generated={theirs ? undefined : "true"}>{branch.question}</p>
+      {/* In a debate whose answer is the thing asked for, the question is what the path decides, and what it settled follows. */}
+      <Section title={t(catalog, branch.decides === undefined ? "v4.paths.asks" : "v4.paths.decides")}>
+        <p className="m4PanelText" data-ai-generated={theirs ? undefined : "true"} {...textLangOf(branch.decides?.lang)}>{branch.question}</p>
       </Section>
+      {branch.decides === undefined || branch.decides.settled.length === 0 ? null : (
+        <Section title={t(catalog, "v4.paths.partSettled")}>
+          <V4PathSettledList decides={branch.decides} />
+        </Section>
+      )}
       {suggested.length === 0 ? null : (
         <Section title={t(catalog, "v4.paths.viewpoints")}>
           <ul className="mp-pChips m4PathViews">

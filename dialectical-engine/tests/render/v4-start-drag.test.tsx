@@ -36,6 +36,8 @@ vi.mock("@/lib/api", () => ({
     saveReadingLevel: async () => ({ reading_level: "plain" }),
     getAskRoom: async () => server.roomAnswer(),
     clarifyAsk: async () => ({ source: "NONE" }),
+    // Intent first (Task 7): Next posts the question check; the lists wait for "Show me the paths".
+    startPathCheck: () => new Promise<void>(() => undefined),
     startPathLists: () => new Promise<void>(() => undefined),
     startPathMerge: () => new Promise(() => undefined),
     startPathCombine: () => new Promise(() => undefined),

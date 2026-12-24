@@ -287,7 +287,8 @@ const takenDown = (debate: Debate) => seeded([[`INSERT INTO core.run_visibility_
   VALUES ($1,$2,$3,'PRIVATE',$4,2,'COPIES_MAY_PERSIST_V1',now(),ledger.allocate_sequence())`, [randomUUID(), debate.root, debate.ref, randomUUID()]]]);
 /** The API's ports of the copy, as main.ts composes them, on the person's request login and the API's system login. */
 const copyPorts = () => privateCopyPortsOf({ offered: true, pool: request, systemTarget: api, readPublicDebate: (ref) => application().readPublicDebate(ref),
-  readPublicDebateAsOf: (ref, asOf, added) => application().readPublicDebateAsOf(ref, asOf, added), isUnderReview: (ref) => application().isUnderReview(ref) });
+  readPublicDebateAsOf: (ref, asOf, added) => application().readPublicDebateAsOf(ref, asOf, added),
+  readPublicPageForDig: (ref, view) => application().readPublicPageForDig(ref, view), isUnderReview: (ref) => application().isUnderReview(ref) });
 
 /**
  * The page as anyone sees it and everything the page, its sweep, its list, its card states, "ongoing" and its counts read: the page read
@@ -502,6 +503,8 @@ describe("a dig kept private lands on the person's own copy of the public debate
     expect(await textOfRow(run, own)).toContain("Privately: draft");
     // The path hangs from the debate itself: the copy's main answer is next, its first version on the page's answer.
     expect(await answersOf(run)).toEqual([expect.objectContaining({ run_id: run, answer_seq: 1, based_on_update_id: null, outcome: "READY" })]);
+    // A debate that never had an end game: the version is its text alone, no part beside it.
+    expect((await database.pool.query("SELECT part FROM core.path_result_part WHERE run_id=$1", [run])).rows).toEqual([]);
     expect(await finishedMark(run)).toBe(true);
     // 0262: how its round ended, which its owner reads.
     expect(await endsOf(run)).toEqual([{ round: 0, outcome: "WRITTEN", failure_code: null }]);
@@ -804,8 +807,8 @@ describe("a dig kept private lands on the person's own copy of the public debate
     await advanceHeldDig(world.composed.publicTree, run);
     const ports = copyPorts();
     let landed = false;
-    const racing = { ...ports, readPublicDebateAsOf: async (...args: Parameters<typeof ports.readPublicDebateAsOf>) => {
-      const read = await ports.readPublicDebateAsOf(...args);
+    const racing = { ...ports, readPublicPageForDig: async (...args: Parameters<typeof ports.readPublicPageForDig>) => {
+      const read = await ports.readPublicPageForDig(...args);
       if (!landed) { landed = true; await hideReport(4); }
       return read;
     } };
@@ -1653,7 +1656,7 @@ describe("a dig kept private lands on the person's own copy of the public debate
       const admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> = { kind: "ADMIT", positionRef: debate.position, parentRunId: parent, publicationRef: debate.ref,
         places: [`path:${debate.position}`], mode: "quick", picks: [{ kind: "OWN_VIEW" as const, suggestion_id: null, place: `path:${debate.position}`, text: "My own view." }] };
       expect(await joinPublicDigAtStart({ ownerRef: dan.ownerRef, childRunId: run, admission, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api),
-        contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref), log: () => undefined })).toBe("JOINED");
+        contributions: new PostgresPublicDebateRepository(api), readPublicPageForDig: (ref) => application().readPublicPageForDig(ref), log: () => undefined })).toBe("JOINED");
       const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
       expect(await runDigPathRewrite(world.composed.settings, settledSnapshot(run, world, workItemId))).toBe(true);
       expect(await rowsOf("SELECT 1 FROM identity.public_dig_input WHERE dig_run_id=$1", [run])).toHaveLength(1);

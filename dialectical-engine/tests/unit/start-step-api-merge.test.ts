@@ -26,7 +26,7 @@ import { createStartGates } from "../../apps/api/src/start-step/gates.js";
 import { startModelOfSeat } from "../../apps/api/src/start-step/seats.js";
 import {
   newStartStepKey, signStartCheck, signStartList, signStartMenu, startDigTryRefOf, startMembersHash, startPublicDigContextOf, startRefVersionOf, startTryRefOfCheck,
-  verifyStartCombine, verifyStartMenu
+  startQuestionHashOf, verifyStartCombine, verifyStartCombineOfOwnPaths, verifyStartMenu
 } from "../../apps/api/src/start-step/signing.js";
 import {
   createStartStep, type StartCombineInput, type StartFitInput, type StartMergeInput, type StartStepSettings
@@ -156,6 +156,7 @@ function harness(options: Readonly<{
         const target = targetOf(model)!;
         const seam = input.seamFor(kind, target);
         await seam.assertCallAllowed(PROJECTION);
+        input.goes?.left();
         await new Promise((resolve) => { setTimeout(resolve, options.times?.[kind] ?? 1_000); });
         await seam.recordCall({ providerRef: target.providerRef, usage: USAGE, projection: PROJECTION });
         const reply = replies[kind](request.spec.material);
@@ -505,6 +506,8 @@ describe("the combine: one question for points put together", () => {
     if (echoed.source !== "AI") throw new Error("no combined question");
     expect(() => { verifyStartCombine(h.key, { ownerScope: SCOPE, context: { kind: "MENU", menuId: MENU_ID }, membersHash: startMembersHash(MEMBERS),
       title: echoed.title, question: echoed.question, ref: echoed.combine_ref }); }).not.toThrow();
+    expect(() => { verifyStartCombineOfOwnPaths(h.key, { ownerScope: SCOPE, questionHash: startQuestionHashOf(Q),
+      membersHash: startMembersHash(MEMBERS), title: echoed.title, question: echoed.question, ref: echoed.combine_ref }); }, "it names its question").not.toThrow();
     expect(textOf(h.requests[0]!.material, "main_question")).toBe(Q);
     expect(h.entries.map((entry) => entry.kind)).toEqual(["COMBINE"]);
     // Other members, or another menu, are another combine.
@@ -584,6 +587,30 @@ describe("the combine: one question for points put together", () => {
       expect(await after(first)).toEqual({ source: "NONE", reason: "DEADLINE" });
       expect(await after(second)).toEqual({ source: "NONE", reason: "DEADLINE" });
       expect(h.requests).toHaveLength(1);
+    });
+
+    it("one call that hangs keeps the others only until its own deadline: from then on they are told at once, and it is neither cut nor joined by another", async () => {
+      const h = harness({ times: { COMBINE: 10 * START_STEP_TIMING.combineDeadlineMs } });
+      const { gates } = gated();
+      const other = (question: string) => h.step.combine(inputOf(h, gates, { members: [PICKS[0]!, { ...PICKS[1]!, question }] }), live());
+      const hung = h.step.combine(inputOf(h, gates), live());
+      await vi.advanceTimersByTimeAsync(START_STEP_TIMING.combineDeadlineMs / 3);
+      const waited = other("Would the fares change it?");
+      await vi.advanceTimersByTimeAsync(START_STEP_TIMING.combineDeadlineMs * 2 / 3 + 10);
+      expect(await hung).toEqual({ source: "NONE", reason: "DEADLINE" });
+      // The one who waited has time left, and does not sit it out.
+      expect(await Promise.race([waited, Promise.resolve("STILL WAITS")])).toEqual({ source: "NONE", reason: "TRANSPORT" });
+      const later = other("Would the tides change it?");
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await Promise.race([later, Promise.resolve("STILL WAITS")])).toEqual({ source: "NONE", reason: "TRANSPORT" });
+      expect(h.requests).toHaveLength(1);
+      // Its answer comes after all, and is charged; the next press is sent again.
+      await vi.advanceTimersByTimeAsync(10 * START_STEP_TIMING.combineDeadlineMs);
+      expect(h.entries).toHaveLength(1);
+      const next = other("Would the storms change it?");
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(h.requests).toHaveLength(2);
+      await after(next);
     });
 
     it("without the debate or the gates the route read, nothing is asked", async () => {

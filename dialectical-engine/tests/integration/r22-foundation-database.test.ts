@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
-  createPool, migrate, PostgresInvestigationClosingRepository, PostgresPassageRetentionRepository, PostgresPublicDebateRepository,
+  createPool, endGamePartOf, migrate, notebookPartOf, PATH_RESULT_CARRIERS, PostgresInvestigationClosingRepository,
+  PostgresPassageRetentionRepository, PostgresPublicDebateRepository,
   PostgresPublicDebateRunnerRepository, PostgresPublicTreeRepository, PostgresPublicTreeRunnerRepository, PostgresTreeUpdateRepository,
-  PostgresTreeUpdateRunnerRepository, webReplyTextIdOf, webReplyTextRef,
+  PostgresTreeUpdateRunnerRepository, webReplyTextIdOf, webReplyTextRef, writeAnswerVersion,
   type MainAnswerUpdateRead, type PathLineEntry, type Pool, type WebSealed
 } from "@debateai/db";
 import { asRequestOf, seedLiveSession } from "../support/rls-logins.js";
@@ -430,6 +431,74 @@ describe("0138: the climb's turns, the one line and the main answer", () => {
     expect((await tree.readMainAnswers(root))!.map((row) => row.paid_by_owner_ref)).toEqual([null, null]);
     await tombstone(root);
     expect((await erasure.query<{ rows: number }>("SELECT identity.forget_erased_debate_tree_updates($1) AS rows", [root])).rows[0]!.rows).toBe(2);
+  });
+
+  it("the answer's version carries its end game and notebook: both parts with a version that is RECORDED, none with any other (stage 1, Task 4)", async () => {
+    const ana = await account();
+    const root = await run(ana);
+    const tree = new PostgresTreeUpdateRunnerRepository(runner);
+    const partsOf = async (): Promise<string[]> => (await database.pool.query<{ part: string }>(
+      "SELECT part FROM core.path_result_part WHERE run_id=$1 ORDER BY part", [root])).rows.map((row) => row.part);
+    const versionOf = async (updateId: string, basedOnUpdateId: string | null) => ({ updateId, rootRunId: root, basedOnUpdateId, triggerKind: "PATH_UPDATE" as const,
+      triggerId: randomUUID(), triggerRunId: randomUUID(), paidByOwnerRef: ana.ownerRef, outcome: "READY" as const, failureCode: null, writerLineage: LINEAGE,
+      checkerLineage: LINEAGE, rounds: 1, artifactRefs: [], spentMicros: 1, content: await sealed(root, "identity.main_answer_update", updateId), settingsVersion: 4 });
+    const partsFor = async (updateId: string) => ({ endGame: await sealed(root, PATH_RESULT_CARRIERS.part, endGamePartOf(updateId)),
+      notebook: await sealed(root, PATH_RESULT_CARRIERS.part, notebookPartOf(updateId)) });
+    const first = randomUUID();
+    const record = { ...await versionOf(first, null), endGameParts: await partsFor(first) };
+    expect(await tree.recordMainAnswer(record)).toEqual({ outcome: "RECORDED", answerSeq: 1 });
+    expect(await partsOf()).toEqual([endGamePartOf(first), notebookPartOf(first)]);
+    expect(await tree.recordMainAnswer(record)).toEqual({ outcome: "ALREADY", answerSeq: 1 });
+    // A version whose base moved keeps no part.
+    const late = randomUUID();
+    expect((await tree.recordMainAnswer({ ...await versionOf(late, null), endGameParts: await partsFor(late) })).outcome).toBe("BASE_MOVED");
+    expect(await partsOf()).toEqual([endGamePartOf(first), notebookPartOf(first)]);
+    // A part the table refuses takes the version with it: neither is written.
+    const refused = randomUUID();
+    const wrong = { ...await partsFor(refused), notebook: await sealed(root, PATH_RESULT_CARRIERS.part, notebookPartOf(first)) };
+    expect((await sqlError(async () => tree.recordMainAnswer({ ...await versionOf(refused, first), endGameParts: wrong }))).message).toBe("CONTENT_ATTESTATION_INVALID");
+    expect((await tree.readMainAnswers(root))!.map((row) => row.answer_seq)).toEqual([1]);
+    expect(await partsOf()).toEqual([endGamePartOf(first), notebookPartOf(first)]);
+    // A version without them is written as before.
+    const plain = randomUUID();
+    expect(await tree.recordMainAnswer(await versionOf(plain, first))).toEqual({ outcome: "RECORDED", answerSeq: 2 });
+    expect(await partsOf()).toEqual([endGamePartOf(first), notebookPartOf(first)]);
+  });
+
+  it("a version whose parts cannot both be kept is not kept either, and says so: their debate erased, or a part already there", async () => {
+    // The parts may be kept with another debate than the one the writer checks (a dig's, Task 18): here the dig is, the root lives on.
+    const ana = await account();
+    const root = await run(ana);
+    const tree = new PostgresTreeUpdateRunnerRepository(runner);
+    const partsOf = async (runId: string): Promise<string[]> => (await database.pool.query<{ part: string }>(
+      "SELECT part FROM core.path_result_part WHERE run_id=$1 ORDER BY part", [runId])).rows.map((row) => row.part);
+    const write = async (digRun: string, updateId: string): Promise<unknown> => {
+      const content = await sealed(root, "identity.main_answer_update", updateId);
+      return writeAnswerVersion(runner, {
+        sql: "SELECT outcome,answer_seq FROM identity.record_main_answer_update_with_settings($1,$2,NULL,'PATH_UPDATE',$3,$4,NULL,'READY',NULL,$5::jsonb,$5::jsonb,1::smallint,'[]'::jsonb,1,$6::jsonb,$7,4)",
+        values: [updateId, root, randomUUID(), digRun, JSON.stringify(LINEAGE), JSON.stringify(content.envelope), content.attestation]
+      }, { runId: digRun, version: updateId, endGame: await sealed(digRun, PATH_RESULT_CARRIERS.part, endGamePartOf(updateId)),
+        notebook: await sealed(digRun, PATH_RESULT_CARRIERS.part, notebookPartOf(updateId)) });
+    };
+    const [erased, half, whole] = [await run(ana), await run(ana), await run(ana)];
+    const [first, second, third] = [randomUUID(), randomUUID(), randomUUID()];
+    await tombstone(erased);
+    const other = await sealed(half, PATH_RESULT_CARRIERS.part, notebookPartOf(second));
+    await runner.query("SELECT core.record_path_result_part($1,$2,$3::jsonb,$4)", [half, notebookPartOf(second), JSON.stringify(other.envelope), other.attestation]);
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      await expect(write(erased, first)).rejects.toMatchObject({ code: "END_GAME_PARTS_NOT_KEPT" });
+      await expect(write(half, second)).rejects.toMatchObject({ code: "END_GAME_PARTS_NOT_KEPT" });
+      expect(warned.mock.calls.map((call) => JSON.parse(String(call[0])) as unknown)).toEqual([
+        { kind: "END_GAME_PARTS_NOT_KEPT", run_id: erased, version: first, end_game: "RUN_ERASED", notebook: "RUN_ERASED" },
+        { kind: "END_GAME_PARTS_NOT_KEPT", run_id: half, version: second, end_game: "RECORDED", notebook: "ALREADY" }]);
+    } finally { warned.mockRestore(); }
+    // Neither version is there, nor the one part that could have been written.
+    expect(await tree.readMainAnswers(root)).toEqual([]);
+    expect([await partsOf(erased), await partsOf(half)]).toEqual([[], [notebookPartOf(second)]]);
+    // Both parts kept with a live dig: the version stands, the root keeps none.
+    expect(await write(whole, third)).toMatchObject({ outcome: "RECORDED", answer_seq: 1 });
+    expect([await partsOf(whole), await partsOf(root)]).toEqual([[endGamePartOf(third), notebookPartOf(third)], []]);
   });
 
   it("the purpose lines are written once at the ask, encrypted; an old debate has none, a plaintext run is refused", async () => {

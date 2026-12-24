@@ -33,19 +33,19 @@ type World = { cards: DigCards; draft: V4DigDraft; commit(next: V4DigDraft): voi
 let world: World;
 let root: Root;
 
-function Host({ tier, start }: Readonly<{ tier: V4PlanTier; start: V4DigDraft }>) {
+function Host({ tier, start, apart }: Readonly<{ tier: V4PlanTier; start: V4DigDraft; apart: boolean }>) {
   const [draft, setDraft] = useState(start);
   const [holding, setHolding] = useState(false);
   const draftRef = useRef(draft);
   const commit = useCallback((next: V4DigDraft): void => { draftRef.current = next; setDraft(next); }, []);
   const cardsOf = useCallback((group: string | null) => (group === "b1" ? OFFERED : []), []);
-  const cards = useDigCards({ enabled: true, parentRunId: "r1", planTier: tier, readingLevel: "background", draft, draftRef, commitDraft: commit, holding, shown: "b1", cardsOf, apart: false });
+  const cards = useDigCards({ enabled: true, parentRunId: "r1", planTier: tier, readingLevel: "background", draft, draftRef, commitDraft: commit, holding, shown: "b1", cardsOf, apart });
   world = { cards, get draft() { return draftRef.current; }, commit, hold: setHolding };
   return null;
 }
-const mount = async (tier: V4PlanTier, start: V4DigDraft = EMPTY_DRAFT): Promise<void> => {
+const mount = async (tier: V4PlanTier, start: V4DigDraft = EMPTY_DRAFT, apart = false): Promise<void> => {
   root = createRoot(document.createElement("div"));
-  await act(async () => root.render(<Host tier={tier} start={start} />));
+  await act(async () => root.render(<Host tier={tier} start={start} apart={apart} />));
 };
 const plan = (): PathPlan => world.cards.plan!;
 const targetNow = (): DigTarget => ({ kind: "picks", path: PATH, picks: world.draft.picks });
@@ -225,5 +225,15 @@ describe("a dig's ticked cards through random runs", () => {
     expect(pathPlanRows(plan()).filter((row) => row.n !== null).map((row) => row.kind)).toEqual(["PATH", "PATH", "PATH"]);
     expect(plan().undo).toHaveLength(0);
     expect(plan().paths.map(pathPlanMembersKey)).toHaveLength(3);
+  });
+
+  it("on a public debate cards that are not linked go as picks alone; once two are linked, the dig names its paths", async () => {
+    await mount("premium", { group: "b1", picks: OFFERED.slice(0, 3) }, true);
+    const apart = world.cards.sent(targetNow())!;
+    expect(apart.paths).toBeUndefined();
+    expect(apart.target.kind === "picks" ? apart.target.picks : []).toEqual(OFFERED.slice(0, 3));
+    const [one, other] = pathPlanRows(plan());
+    await act(async () => { world.cards.dispatch({ type: "LINK", key: one!.key, withKey: other!.key }); });
+    expect(world.cards.sent(targetNow())!.paths?.paths.map((path) => path.members.length)).toEqual([2, 1]);
   });
 });

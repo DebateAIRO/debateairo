@@ -1,10 +1,13 @@
 /*
  * V4 start step, Task 80 (spec 2026-11-03 §2, §4.1; items ask-f9, choose-d2, ask-f2; owner answers Q8 and Q14; Task 76d's clarify
  * members; 4 Nov night: ask-d3, read-f1, read-f3): THE STEP BEFORE START, played by the mock for the click-test. Plain words:
- *  - POST /v1/asks/paths/lists streams made-up lists as the real step does (the check first, then each seat's progress and list,
- *    one cut, late lists after it, one end), on a scene the question names: none (the default), `#slowpaths`, `#failpaths` or
- *    `#fewpaths`. Seats: Plus 4, Free 2. `#mix` asks for the language first.
- *  - The same words from the mock's one person (same plan, version, level and language choice) are read once in the mock's life:
+ *  - Intent first (plan 2026-12-21, Task 9): POST /v1/asks/paths/check is the check at Next, its own call (the signed check, the
+ *    language offer or the refusal, then one end); `#mix` asks for the language first there.
+ *  - POST /v1/asks/paths/lists streams made-up lists as the real step does (the posted check echoed first, then each seat's progress
+ *    and list, one cut, late lists after it, one end), on a scene the question names: none (the default), `#slowpaths`, `#failpaths`
+ *    or `#fewpaths`. Seats: Plus 4, Free 2. It is posted with the signed check, the box line and every answer said; one viewpoint of
+ *    the first list says the first answer back, and the lists are signed with the box material, which one merge never mixes.
+ *  - The same words from the mock's one person (same check, level, language choice and box material) are read once in the mock's life:
  *    a second post replays the same lists, and nothing is counted again (ask-f9).
  *  - …/merge streams one menu (the AI's, also from a single list); a late merge keeps every earlier path byte for byte and adds
  *    the late lists' paths at the end, marked new. …/combine and …/fit answer JSON; `#failcombine` makes a combine answer NONE.
@@ -15,21 +18,27 @@
  *  - POST /v1/asks/clarify: version 2's members (each answer's sentence, the place question marked, "What do you care about most?"),
  *    the scenes `#none`, `#fail`, `#slow`, `#late`, `#purposeonly`, `#nopurpose`, and read-f1's reworded second reading. Design
  *    Document v2 (16b): every AI reply also says the question back in one made-up sentence that fits its own questions (`restatement`,
- *    with the answer the mock's AI assumed for each), so step 2 shows "How we read your question"; `#noread` leaves it out.
+ *    with the answer the mock's AI assumed for each), so step 2 shows "How we read your question"; `#noread` leaves it out. Asked
+ *    `with_outcome` (intent first, Task 9), the reply also has the outcome question, one answer's brief null; `#thing` (final review
+ *    A9) has its AI assume an answer that asks for a thing, so changing nothing sends a result answer and the debate builds a result.
+ *  - Final review A9: `#checkdown` makes the first lists post of a reading find its check unavailable (none CHECK_UNAVAILABLE), as the
+ *    API's lists may; "Show me the paths" again reads the lists, since the API forgets a check that could not answer.
  *  - What the calls before Start add to the usage read (they count even without Start), and the counters `/__mock/state` shows.
  * Every body is the contract's (packages/contract) and is checked before it is sent; server.ts runs startStepSelfCheck at its start.
  */
 import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
-  AskClarifyRequestSchema, AskClarifyResponseSchema, FREE_PUBLIC_NOTICE_REQUIRED, SignedStartMenuSchema, START_PATHS_INVALID,
-  START_PATHS_NARROWED, START_PATHS_STALE, START_STEP_LIMITS, StartCombineRequestSchema, StartCombineResponseSchema, StartFitRequestSchema,
-  StartFitResponseSchema, StartListsEventSchema, StartListsRequestSchema, StartMergeEventSchema, StartMergeRequestSchema, startListNosOfMenu,
-  StartStepRoomSchema, type AskClarifyRequest, type AskClarifyResponse, type AskRequest, type ClarifyQuestion, type ClarifyRestatement, type SignedStartList,
-  type SignedStartMenu, type StartAngle, type StartCombineRequest, type StartCombineResponse, type StartFitRequest, type StartFitResponse,
+  AskClarifyRequestSchema, AskClarifyResponseSchema, assumedPurposeAnswersOf, FREE_PUBLIC_NOTICE_REQUIRED, SignedStartMenuSchema, START_PATHS_INVALID,
+  START_PATHS_NARROWED, START_PATHS_STALE, START_STEP_LIMITS, askQuestionMaxBytes, StartCheckEventSchema, StartCheckRequestSchema, StartCombineRequestSchema,
+  StartCombineResponseSchema, StartFitRequestSchema, StartFitResponseSchema, StartListsEventSchema, StartListsRequestSchema, StartMergeEventSchema,
+  StartMergeRequestSchema, startListNosOfMenu, StartStepRoomSchema, type AskClarifyRequest, type AskClarifyResponse, type AskRequest,
+  type ClarifyOutcomeQuestion, type ClarifyQuestion, type ClarifyRestatement, type SignedStartList, type SignedStartMenu,
+  type StartAngle, type StartCheckEvent, type StartCombineRequest, type StartCombineResponse, type StartFitRequest, type StartFitResponse,
   type StartList, type StartListsEvent, type StartListViewpoint, type StartMenu, type StartMenuPath, type StartMenuViewpoint,
   type StartMergeEvent, type StartMergeRequest, type StartStepRoom
 } from "../../packages/contract/src/index.js";
+import { startBoxHashOf } from "../../apps/api/src/start-step/signing.js";
 import { ASK_CLARIFY_PAGE_WAIT_MS } from "../../apps/ui/lib/v4/clarifyWait.js";
 
 export type StartMockPlan = "PLUS" | "FREE";
@@ -152,18 +161,35 @@ function signRef(kind: string, binding: RefBinding, extra: Readonly<Record<strin
   return `${Buffer.from(JSON.stringify(body), "utf8").toString("base64url")}.mock`;
 }
 
-/** A reference the mock wrote: its kind, the read line's hash, the plan and the settings version; null for anything else. */
-export function mockStartRefOf(ref: string): MockStartRef | null {
+function refBodyOf(ref: string): Record<string, unknown> | null {
   const [body, mark, more] = ref.split(".");
   if (body === undefined || mark !== "mock" || more !== undefined) return null;
   try {
-    const { k, q, p, v } = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as Record<string, unknown>;
-    if (typeof k !== "string" || typeof q !== "string" || (p !== "PLUS" && p !== "FREE") || typeof v !== "number") return null;
-    return Object.freeze({ kind: k, question: q, plan: p, version: v });
+    const read: unknown = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
+    return read !== null && typeof read === "object" && !Array.isArray(read) ? read as Record<string, unknown> : null;
   } catch {
     return null;
   }
 }
+
+/** A reference the mock wrote: its kind, the read line's hash, the plan and the settings version; null for anything else. */
+export function mockStartRefOf(ref: string): MockStartRef | null {
+  const read = refBodyOf(ref);
+  if (read === null) return null;
+  const { k, q, p, v } = read;
+  if (typeof k !== "string" || typeof q !== "string" || (p !== "PLUS" && p !== "FREE") || typeof v !== "number") return null;
+  return Object.freeze({ kind: k, question: q, plan: p, version: v });
+}
+
+/**
+ * Intent first (Task 9): the box material a list or a menu was written from, as the API's `b` (the hash of the box line and the answers
+ * said, by the API's own startBoxHashOf); "-" for one written without it (the lists of mockStartListsScript, a saved question's).
+ */
+const boxOfRef = (ref: string): string => {
+  const b = refBodyOf(ref)?.b;
+  return typeof b === "string" ? b : "-";
+};
+const boxPart = (box: string): Readonly<Record<string, string>> => (box === "-" ? {} : { b: box });
 
 const bindingOf = (ref: string, fallback: RefBinding): RefBinding => mockStartRefOf(ref) ?? fallback;
 
@@ -277,12 +303,40 @@ export function startAskRefusal(input: Readonly<{ ask: AskRequest; newQuestion: 
 // The lists stream's script
 // ---------------------------------------------------------------------------------------------------------------
 
-function listsScriptOf(question: string, plan: StartMockPlan, version: number): readonly Timed[] {
+const seatsOf = (question: string, plan: StartMockPlan): number => (/#fewpaths/iu.test(question) ? 1 : SEATS[plan]);
+
+/** The signed check for a line, as the check at Next sends it and the lists stream echoes it: its language and the seats that will write. */
+function checkEventOf(question: string, plan: StartMockPlan, version: number): Extract<StartCheckEvent, { event: "check" }> {
+  return { event: "check", data: { check_ref: signRef("check", { question: lineHash(question), plan, version }), language: { ...ENGLISH },
+    seats: seatsOf(question, plan) } };
+}
+
+/**
+ * Intent first (Task 9): what the lists were posted with. `checkRef`, the posted check (echoed first); `box`, the box material's hash
+ * (each list signed with it, as the API's `b`); `echo`, the first answer said, which one viewpoint of the first list holds in its title.
+ */
+type ListsMaterial = Readonly<{ checkRef: string; box: string; echo: string | null }>;
+
+/** The made-up viewpoint that says the first answer back, so the page's tests can see the answers arrive (the first list's sixth). */
+function echoViewpointOf(answer: string): StartListViewpoint {
+  return { viewpoint_id: "pt16", title: cutAtWord(`As you said: ${answer}`, L.titleMaxChars),
+    question: cutAtWord(`What changes for the question if: ${answer}?`, L.questionMaxChars), why: "It is what you told us when we asked.", angle_id: "g3" };
+}
+
+function listsScriptOf(question: string, plan: StartMockPlan, version: number, material?: ListsMaterial): readonly Timed[] {
   const binding: RefBinding = { question: lineHash(question), plan, version };
   const failing = /#failpaths/iu.test(question);
-  const seats = /#fewpaths/iu.test(question) ? 1 : SEATS[plan];
+  const seats = seatsOf(question, plan);
   const times = /#slowpaths/iu.test(question) ? SCENE_TIMES.SLOW : SCENE_TIMES.DEFAULT;
-  const events: Timed[] = [{ atMs: CHECK_MS, event: { event: "check", data: { check_ref: signRef("check", binding), language: { ...ENGLISH }, seats } } }];
+  const box = material?.box ?? "-";
+  const checked = checkEventOf(question, plan, version);
+  const check: typeof checked = material === undefined ? checked : { event: "check", data: { ...checked.data, check_ref: material.checkRef } };
+  const listFor = (seat: number): StartList => {
+    const list = listOf(seat);
+    const echo = seat === 1 ? material?.echo ?? null : null;
+    return echo === null ? list : { ...list, viewpoints: [...list.viewpoints, echoViewpointOf(echo)] };
+  };
+  const events: Timed[] = [{ atMs: CHECK_MS, event: check }];
   if (failing) {
     for (let answered = 1; answered <= seats; answered += 1) events.push({ atMs: FAIL_MS, event: { event: "progress", data: { answered, of: seats } } });
     events.push({ atMs: FAIL_MS, event: { event: "none", data: { reason: "NO_LISTS" } } }, { atMs: FAIL_MS, event: { event: "end", data: { reason: "NONE" } } });
@@ -301,7 +355,7 @@ function listsScriptOf(question: string, plan: StartMockPlan, version: number): 
       cut = true;
     }
     events.push({ atMs, event: { event: "progress", data: { answered: seat, of: seats } } });
-    const list = { list: listOf(seat), ref: signRef("list", binding, { n: seat }) };
+    const list = { list: listFor(seat), ref: signRef("list", binding, { n: seat, ...boxPart(box) }) };
     if (cut) {
       events.push({ atMs, event: { event: "late_list", data: { list } } });
       continue;
@@ -391,6 +445,7 @@ function suggestionsOf(paths: readonly StartMenuPath[]): StartMenu["suggestions"
  * The merge's menu: the first (revision 1) from the lists in by the cut, one list too, always the AI's (source AI, with cards and
  * suggestions); a late one (`prior`) as revision + 1, every earlier path, card and suggestion as it was, the late lists' new paths
  * appended and marked new (a late repeat joins the repeats of the viewpoint it repeats). Lists the menu already holds are skipped.
+ * Intent first (Task 9): the menu is signed with its lists' box material (`b`), as the API signs it.
  */
 export function mockStartMenu(lists: readonly SignedStartList[], prior: SignedStartMenu | null): Readonly<{ source: "AI" | "CODE"; menu: SignedStartMenu }> {
   const fallback: RefBinding = { question: "", plan: "PLUS", version: startSettingsVersion() };
@@ -402,7 +457,8 @@ export function mockStartMenu(lists: readonly SignedStartList[], prior: SignedSt
     const menuId = createHash("sha256").update(lists.map((one) => one.ref).join(" "), "utf8").digest("base64url").slice(0, 22);
     const menu: StartMenu = { menu_id: menuId, revision: 1, language: { ...ENGLISH }, angles: anglesOf(lists.map((one) => one.list)),
       viewpoints: placed.shown, repeats: placed.repeats, paths: placed.paths, cards: structuredClone(CARDS), suggestions: suggestionsOf(placed.paths) };
-    return Object.freeze({ source: "AI" as const, menu: { menu, ref: signRef("menu", binding, { id: menuId, r: 1 }) } });
+    const box = head === undefined ? "-" : boxOfRef(head.ref);
+    return Object.freeze({ source: "AI" as const, menu: { menu, ref: signRef("menu", binding, { id: menuId, r: 1, ...boxPart(box) }) } });
   }
   const binding = bindingOf(prior.ref, fallback);
   const held = new Set(startListNosOfMenu(prior.menu));
@@ -414,7 +470,7 @@ export function mockStartMenu(lists: readonly SignedStartList[], prior: SignedSt
   const revision = before.revision + 1;
   const menu: StartMenu = { ...before, revision, angles: anglesOf([before, ...late.map((one) => one.list)]), viewpoints,
     repeats: [...before.repeats, ...placed.repeats], paths: [...before.paths, ...placed.paths] };
-  return Object.freeze({ source: "AI" as const, menu: { menu, ref: signRef("menu", binding, { id: menu.menu_id, r: revision }) } });
+  return Object.freeze({ source: "AI" as const, menu: { menu, ref: signRef("menu", binding, { id: menu.menu_id, r: revision, ...boxPart(boxOfRef(prior.ref)) }) } });
 }
 
 /** At most `max` UTF-16 units, cut at a word edge (never inside a surrogate pair). */
@@ -469,6 +525,20 @@ const PURPOSE: ClarifyQuestion = { text: "What do you want the answer for?", ans
   sentences: ["I want it to decide how to vote.", "I want to explain it to someone.", "I want to write about it."] };
 const CARES: ClarifyQuestion = { text: "What do you care about most?", answers: ["The cost", "Fairness", "Safety"],
   sentences: ["What I care about is: the cost.", "What I care about is: fairness.", "What I care about is: safety."] };
+/**
+ * Intent first (Task 9): the outcome question of version 5, written only when the page asks `with_outcome`. Each answer has its brief;
+ * the first asks for a judgement, not a thing, so its brief is null, and it is the one the mock's AI assumed (counted from 1). The page
+ * sends an answer whose brief is not null with the `result` mark and that brief (PurposeAnswerSchema), in the lists' `said` and at Start.
+ */
+const OUTCOME: ClarifyOutcomeQuestion = { text: "What should the answer give you?",
+  answers: ["A clear yes or no, with the reasons", "A plan I can follow", "A list of what to check first"],
+  sentences: ["I want a clear yes or no, with the reasons.", "I want a plan I can follow.", "I want a list of what to check first."],
+  briefs: [null, "Every step in order, with who does it and by when.", "Each thing to check, with what to look for and where to find it."], assumed: 1 };
+/**
+ * Final review A9 (`#thing`): the same question with the AI's assumption on an answer that asks for a thing ("A plan I can follow", its
+ * brief set), as the API's AI assumes for a question that asks for one; the page then sends it marked `result` with its brief.
+ */
+const OUTCOME_THING: ClarifyOutcomeQuestion = { ...OUTCOME, assumed: 2 };
 
 /**
  * Design Document v2 (16b): how each made-up question reads inside the sentence that says the question back. `lead` and `tail` are
@@ -481,7 +551,10 @@ const READINGS: ReadonlyMap<string, MockReading> = new Map([
   [WHEN.text, { lead: "looking at ", phrases: ["the next 5 years", "the next 25 years", "the years up to 2035"], assumed: 1, tail: "" }],
   [BY_WHEN.text, { lead: "looking at ", phrases: ["the next 5 years", "the next 25 years"], assumed: 1, tail: "" }],
   [PURPOSE.text, { lead: "asked so that you can ", phrases: ["decide how to vote", "explain it to someone", "write about it"], assumed: 1, tail: "" }],
-  [CARES.text, { lead: "with ", phrases: ["the cost", "fairness", "safety"], assumed: 0, tail: " mattering most to you" }]
+  [CARES.text, { lead: "with ", phrases: ["the cost", "fairness", "safety"], assumed: 0, tail: " mattering most to you" }],
+  // As the API's version 5 keeps it: the part's assumed answer (from 0) is the outcome question's own (from 1) less one.
+  [OUTCOME.text, { lead: "wanting the answer to give you ", phrases: ["a clear yes or no, with the reasons", "a plan you can follow",
+    "a list of what to check first"], assumed: OUTCOME.assumed! - 1, tail: "" }]
 ]);
 /** The most of the question's own words the sentence quotes (a part of plain words holds at most clarifyRestatementTextMaxChars). */
 const RESTATED_WORDS_MAX = 240;
@@ -496,10 +569,11 @@ const RESTATED_WORDS_MAX = 240;
 export function mockClarifyRestatement(line: string, reply: Extract<AskClarifyResponse, { source: "AI" }>): ClarifyRestatement {
   const words = line.replace(/(?:\s*#[a-z]+)+\s*$/iu, "").trim() || line;
   const quoted = words.length > RESTATED_WORDS_MAX ? `${words.slice(0, RESTATED_WORDS_MAX).trimEnd()}…` : words;
-  const asked: ReadonlyArray<Readonly<{ about: number | "purpose" | "cares"; question: ClarifyQuestion }>> = [
+  const asked: ReadonlyArray<Readonly<{ about: number | "purpose" | "cares" | "outcome"; question: ClarifyQuestion }>> = [
     ...reply.questions.map((question, about) => ({ about, question })),
     ...(reply.purpose === undefined ? [] : [{ about: "purpose" as const, question: reply.purpose }]),
-    ...(reply.cares === undefined ? [] : [{ about: "cares" as const, question: reply.cares }])
+    ...(reply.cares === undefined ? [] : [{ about: "cares" as const, question: reply.cares }]),
+    ...(reply.outcome === undefined ? [] : [{ about: "outcome" as const, question: reply.outcome }])
   ];
   const parts: ClarifyRestatement["parts"] = [];
   let plain = `You asked: “${quoted}” We read it as `;
@@ -507,7 +581,9 @@ export function mockClarifyRestatement(line: string, reply: Extract<AskClarifyRe
   for (const { about, question } of asked) {
     const reading = READINGS.get(question.text);
     if (reading === undefined || reading.phrases.length !== question.answers.length) continue;
-    parts.push({ text: `${plain}${first ? "" : ", "}${reading.lead}` }, { about, phrases: [...reading.phrases], assumed: reading.assumed });
+    // The outcome question's part assumes the reply's own assumed answer (counted from 0 there, from 1 in the block; `#thing` moves it).
+    const assumed = about === "outcome" && reply.outcome?.assumed !== undefined ? reply.outcome.assumed - 1 : reading.assumed;
+    parts.push({ text: `${plain}${first ? "" : ", "}${reading.lead}` }, { about, phrases: [...reading.phrases], assumed });
     plain = reading.tail;
     first = false;
   }
@@ -519,12 +595,15 @@ export function mockClarifyRestatement(line: string, reply: Extract<AskClarifyRe
  * The reply for a line, by the scene its end names: `#none` none; `#purposeonly` the purpose question alone; `#nopurpose` without it.
  * Design Document v2 (16b): every AI reply carries its sentence (`restatement`), but under `#noread`, whose reply is the default
  * one without it (step 2 then shows as it did before).
+ * Intent first (Task 9): `withOutcome` (the request's `with_outcome`), the outcome question after the others, and its part last in
+ * the sentence; without it the reply is version 4's, as before.
  */
-function clarifyReplyOf(line: string, reworded: boolean): AskClarifyResponse {
+function clarifyReplyOf(line: string, reworded: boolean, withOutcome = false): AskClarifyResponse {
   if (line.endsWith("#none")) return { source: "NONE" };
   const questions = line.endsWith("#purposeonly") ? [] : structuredClone([PLACE, reworded ? BY_WHEN : WHEN]);
-  const reply: Extract<AskClarifyResponse, { source: "AI" }> = line.endsWith("#purposeonly") ? { source: "AI", questions, purpose: structuredClone(PURPOSE) }
+  const asked: Extract<AskClarifyResponse, { source: "AI" }> = line.endsWith("#purposeonly") ? { source: "AI", questions, purpose: structuredClone(PURPOSE) }
     : { source: "AI", questions, ...(line.endsWith("#nopurpose") ? {} : { purpose: structuredClone(PURPOSE) }), cares: structuredClone(CARES) };
+  const reply = withOutcome ? { ...asked, outcome: structuredClone(/#thing/iu.test(line) ? OUTCOME_THING : OUTCOME) } : asked;
   return line.endsWith("#noread") ? reply : { ...reply, restatement: mockClarifyRestatement(line, reply) };
 }
 
@@ -535,15 +614,36 @@ let firstClarifyLine: string | null = null;
  * POST /v1/asks/clarify's answer and when it comes: `#fail` 503, `#late` after 9 s (ask-d3), `#slow` past the page's own wait, else
  * after 0.9 s. A second, different line from the mock's person after a first reading with questions gets that reading's questions
  * reworded ("Over what time?" becomes "By when?", its answers kept but the last), so the page shows kept and set-aside answers.
+ * Intent first (Task 9): asked `with_outcome`, the reply also has the outcome question (OUTCOME).
  */
 export function mockClarify(request: AskClarifyRequest): Readonly<{ delayMs: number; status: 200 | 503; body: unknown }> {
   const line = request.question_line.trim();
   const delayMs = line.endsWith("#slow") ? CLARIFY_SLOW_MS : line.endsWith("#late") ? CLARIFY_LATE_MS : CLARIFY_MS;
   if (line.endsWith("#fail")) return { delayMs, status: 503, body: { error: "MOCK_FAILURE", message: "MOCK_FAILURE" } };
-  const plain = clarifyReplyOf(line, false);
+  const withOutcome = request.with_outcome === true;
+  const plain = clarifyReplyOf(line, false, withOutcome);
   if (plain.source !== "AI" || plain.questions.length === 0) return { delayMs, status: 200, body: plain };
   firstClarifyLine ??= line;
-  return { delayMs, status: 200, body: line === firstClarifyLine ? plain : clarifyReplyOf(line, true) };
+  return { delayMs, status: 200, body: line === firstClarifyLine ? plain : clarifyReplyOf(line, true, withOutcome) };
+}
+
+/** Final review A9 (c): the API's own clarifying call at Start is bounded at 8 s, retries included (apps/api ask-clarify.ts). */
+const START_CLARIFY_DEADLINE_MS = 8_000;
+/**
+ * Final review A9 (c): the purpose lines a new question's Start takes when the page sent none (step 1's "Just answer it"), as the API's
+ * Start asks the clarifying call itself and takes the answers its AI assumed (with the harm mark). A page that came by step 2 (a start
+ * check or paths) or sent lines keeps what it sent. `#fail`, and `#late` / `#slow` (past the API's 8 s), give none: the debate runs as
+ * sent. The first reading of the clarifying route (read-f1's reworded second reading) is left as it was.
+ */
+export function mockStartPurposeLines(ask: AskRequest): AskRequest["purpose_lines"] {
+  if (ask.purpose_lines !== undefined || ask.start_check !== undefined || ask.start_paths !== undefined) return ask.purpose_lines;
+  const line = ask.question_line.trim();
+  const delayMs = line.endsWith("#slow") ? CLARIFY_SLOW_MS : line.endsWith("#late") ? CLARIFY_LATE_MS : CLARIFY_MS;
+  if (line.endsWith("#fail") || delayMs > START_CLARIFY_DEADLINE_MS) return undefined;
+  const reply = clarifyReplyOf(line, false, true);
+  if (reply.source !== "AI") return undefined;
+  const answers = assumedPurposeAnswersOf(reply);
+  return answers.length === 0 ? undefined : { answers, ...((reply as { harm?: boolean }).harm === true ? { harm: true } : {}) };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -715,37 +815,117 @@ function playStream<E extends { event: string; data: unknown }>(res: ServerRespo
   });
 }
 
-/** The lists readings of the mock's life (ask-f9), by plan, version, level, language choice and the person's words. */
+/** The lists readings of the mock's life (ask-f9), by plan, version, level, language choice, the posted check and the box material. */
 const readings = new Map<string, Readonly<{ startedAt: number; events: readonly Timed[] }>>();
+/** Final review A9: the readings under `#checkdown` whose first post already found the check unavailable (the next one reads). */
+const checkDowns = new Set<string>();
 /** The merges answered (ask-f9 for the merge): by the lists, the menu so far and the answers sent. */
 const merges = new Map<string, Readonly<{ late: boolean; answer: StartMergeEvent }>>();
 
-async function lists(req: IncomingMessage, res: ServerResponse, path: string, plan: StartMockPlan): Promise<void> {
-  const parsed = StartListsRequestSchema.safeParse(await readBody(req).catch(() => undefined));
-  if (!parsed.success) return malformed(res, path);
+const refusedJson = (res: ServerResponse, path: string, status: 400 | 409, code: string): void => {
+  sendJson(res, path, status, { error: code, message: code });
+};
+
+type RefRefusal = Readonly<{ status: 400 | 409; code: string }>;
+const INVALID: RefRefusal = Object.freeze({ status: 400, code: START_PATHS_INVALID });
+const STALE: RefRefusal = Object.freeze({ status: 409, code: START_PATHS_STALE });
+/** The real routes' size rule (startLineTooLong): a line past askQuestionMaxBytes() UTF-8 bytes is 400 MALFORMED_REQUEST. */
+const tooLong = (line: string): boolean => Buffer.byteLength(line, "utf8") > askQuestionMaxBytes();
+
+/**
+ * Fix round 1 (Task 9): a reference read back as the API's assertBound reads it, for the line read at Next and the mock's plan: one the
+ * mock never wrote, or of another kind, is INVALID (400); one of another plan, or for another line, is STALE (409). The settings version
+ * is not compared here (answer Q8); null: it holds.
+ */
+function refRefusalOf(ref: string, kind: "check" | "list" | "menu", line: string, plan: StartMockPlan): RefRefusal | null {
+  const read = mockStartRefOf(ref);
+  if (read === null || read.kind !== kind) return INVALID;
+  return read.plan !== plan || read.question !== lineHash(line) ? STALE : null;
+}
+
+/**
+ * A merge's request as the API's verifyStartMergeRequest reads it, in its order: the check, each list and the menu so far (refRefusalOf);
+ * every one of them of the check's settings version, then of one box material (STALE); a list number sent twice, or a late list the
+ * menu so far already holds (INVALID). The mock's references carry no content hash, so a list's words are not compared.
+ */
+function mergeRefusalOf(asked: StartMergeRequest, plan: StartMockPlan): RefRefusal | null {
+  const line = asked.question_line;
+  const signed = [...asked.lists.map((one) => ({ ref: one.ref, kind: "list" as const })),
+    ...(asked.prior_menu === undefined ? [] : [{ ref: asked.prior_menu.ref, kind: "menu" as const }])];
+  for (const one of [{ ref: asked.check_ref, kind: "check" as const }, ...signed]) {
+    const refused = refRefusalOf(one.ref, one.kind, line, plan);
+    if (refused !== null) return refused;
+  }
+  const version = mockStartRefOf(asked.check_ref)!.version;
+  if (signed.some((one) => mockStartRefOf(one.ref)!.version !== version)) return STALE;
+  if (new Set(signed.map((one) => boxOfRef(one.ref))).size > 1) return STALE;
+  const numbers = asked.lists.map((one) => one.list.list_no);
+  if (new Set(numbers).size !== numbers.length) return INVALID;
+  const held = new Set(asked.prior_menu === undefined ? [] : startListNosOfMenu(asked.prior_menu.menu));
+  return numbers.some((no) => held.has(no)) ? INVALID : null;
+}
+
+/**
+ * Intent first (Task 9): THE CHECK AT NEXT, its own call (POST /v1/asks/paths/check, StartCheckRequestSchema), as the API's: the
+ * question check, the language offer and the signed check, then one end; it writes no list and counts nothing. For a Free person's
+ * line (it goes public) `#personal` plays the check's refusal, with the wording in brackets after it as the one offered instead; `#mix`
+ * asks for the language first; `#siteupdated` starts its room scene, its 30 s from this post. Else the check (the line's own, signed
+ * under the room's version now) and end DONE.
+ */
+async function checkAtNext(req: IncomingMessage, res: ServerResponse, path: string, plan: StartMockPlan): Promise<void> {
+  const parsed = StartCheckRequestSchema.safeParse(await readBody(req).catch(() => undefined));
+  if (!parsed.success || tooLong(parsed.data.question_line)) return malformed(res, path);
   const asked = parsed.data;
   const now = Date.now();
   const words = asked.question_language_choice?.original_question_line ?? asked.question_line;
-  // The question check at Next, for a Free person's line (it goes public): `#personal` plays its refusal of details that could identify
-  // a person, with the wording in brackets after it as the one offered instead.
+  const played = (event: StartCheckEvent, end: "DONE" | "REFUSED" | "LANGUAGE_CHOICE"): Promise<void> => playStream(res, path,
+    [{ atMs: CHECK_MS, event }, { atMs: CHECK_MS, event: { event: "end", data: { reason: end } } }], now, StartCheckEventSchema);
   if (plan === "FREE" && PERSONAL_DETAILS_MARKER.test(words)) {
-    return playStream(res, path, [{ atMs: CHECK_MS, event: { event: "refused", data: { status: 422, body: { ...personalDetailsRefusalOf(words) } } } },
-      { atMs: CHECK_MS, event: { event: "end", data: { reason: "REFUSED" } } }], now, StartListsEventSchema);
+    return played({ event: "refused", data: { status: 422, body: { ...personalDetailsRefusalOf(words) } } }, "REFUSED");
   }
-  // #siteupdated named in the question: the room scene starts, its 30 s from this post (a room read may not follow until later).
   if (/#siteupdated/iu.test(words) && roomScene !== "SITEUPDATED") setStartRoomScene("SITEUPDATED", now);
   if (/#mix/iu.test(asked.question_line) && asked.question_language_choice === undefined) {
     const proposed = asked.question_line.replace(/#mix/giu, "").replace(/\s{2,}/gu, " ").trim() || asked.question_line;
     const offer = { check_ref: `mockoffer.${lineHash(asked.question_line)}`, main_language: { ...ENGLISH },
       languages_seen: [{ ...ENGLISH }, { code: "ro", name: "Romanian" }], proposed_question: proposed };
-    return playStream(res, path, [{ atMs: CHECK_MS, event: { event: "language_offer", data: { offer } } },
-      { atMs: CHECK_MS, event: { event: "end", data: { reason: "LANGUAGE_CHOICE" } } }], now, StartListsEventSchema);
+    return played({ event: "language_offer", data: { offer } }, "LANGUAGE_CHOICE");
   }
-  const version = startSettingsVersion(now);
-  const key = JSON.stringify([plan, version, asked.reading_level, asked.question_language_choice?.choice ?? "-", words]);
+  return played(checkEventOf(asked.question_line, plan, startSettingsVersion(now)), "DONE");
+}
+
+/**
+ * The lists ("Show me the paths"; StartListsRequestSchema, intent first Task 9), as the API's: the posted check is read back first (one
+ * the mock never wrote, or not a check: 400 START_PATHS_INVALID; another line's or another plan's: 409 START_PATHS_STALE). A Free
+ * person's text the writers would read (the line, the box line, each answer's question, answer and brief) saying `#personal` is refused
+ * as the check refuses it, with no check first and no wording offered. Else the check echoed, then the lists under the check's version,
+ * each signed with the box material; the first list holds one viewpoint that says the first answer back. A question line or box line past
+ * askQuestionMaxBytes() is 400 MALFORMED_REQUEST, as the API's.
+ */
+async function lists(req: IncomingMessage, res: ServerResponse, path: string, plan: StartMockPlan): Promise<void> {
+  const parsed = StartListsRequestSchema.safeParse(await readBody(req).catch(() => undefined));
+  if (!parsed.success || tooLong(parsed.data.question_line) || tooLong(parsed.data.box_line)) return malformed(res, path);
+  const asked = parsed.data;
+  const refused = refRefusalOf(asked.check, "check", asked.question_line, plan);
+  if (refused !== null) return refusedJson(res, path, refused.status, refused.code);
+  const checked = mockStartRefOf(asked.check)!;
+  const now = Date.now();
+  const read = [asked.question_line, asked.box_line, ...asked.said.answers.flatMap((one) => [one.question, one.answer, ...(one.brief === undefined ? [] : [one.brief])])];
+  if (plan === "FREE" && read.some((text) => PERSONAL_DETAILS_MARKER.test(text))) {
+    return playStream(res, path, [{ atMs: CHECK_MS, event: { event: "refused", data: { status: 422, body: { ...PERSONAL_DETAILS_REFUSAL } } } },
+      { atMs: CHECK_MS, event: { event: "end", data: { reason: "REFUSED" } } }], now, StartListsEventSchema);
+  }
+  const box = startBoxHashOf(asked.box_line, asked.said.answers);
+  const key = JSON.stringify([plan, checked.version, asked.reading_level, asked.question_language_choice?.choice ?? "-", asked.check, box]);
+  // Final review A9 (`#checkdown`): the first post of this reading finds its check unavailable, with no check first, and counts nothing.
+  if (/#checkdown/iu.test(asked.question_line) && !readings.has(key) && !checkDowns.has(key)) {
+    checkDowns.add(key);
+    return playStream(res, path, [{ atMs: CHECK_MS, event: { event: "none", data: { reason: "CHECK_UNAVAILABLE" } } },
+      { atMs: CHECK_MS, event: { event: "end", data: { reason: "NONE" } } }], now, StartListsEventSchema);
+  }
   let reading = readings.get(key);
   if (reading === undefined) {
-    reading = Object.freeze({ startedAt: now, events: listsScriptOf(asked.question_line, plan, version) });
+    const material: ListsMaterial = { checkRef: asked.check, box, echo: asked.said.answers[0]?.answer ?? null };
+    reading = Object.freeze({ startedAt: now, events: listsScriptOf(asked.question_line, plan, checked.version, material) });
     readings.set(key, reading);
     counters.lists += 1;
   }
@@ -766,10 +946,13 @@ function mergeAnswerOf(request: StartMergeRequest): StartMergeEvent {
   return { event: "menu", data: { source: made.source, menu: made.menu } };
 }
 
-async function merge(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
+async function merge(req: IncomingMessage, res: ServerResponse, path: string, plan: StartMockPlan): Promise<void> {
   const parsed = StartMergeRequestSchema.safeParse(await readBody(req).catch(() => undefined));
   if (!parsed.success) return malformed(res, path);
   const asked = parsed.data;
+  // Intent first (Task 9, fix round 1): the references read back as the API reads them, before anything is counted.
+  const refused = mergeRefusalOf(asked, plan);
+  if (refused !== null) return refusedJson(res, path, refused.status, refused.code);
   const key = JSON.stringify([asked.lists.map((one) => one.ref), asked.prior_menu?.ref ?? null, asked.clarify ?? null]);
   let kept = merges.get(key);
   if (kept === undefined) {
@@ -787,6 +970,10 @@ async function merge(req: IncomingMessage, res: ServerResponse, path: string): P
 async function combine(req: IncomingMessage, res: ServerResponse, path: string, plan: StartMockPlan): Promise<void> {
   const parsed = StartCombineRequestSchema.safeParse(await readBody(req).catch(() => undefined));
   if (!parsed.success) return malformed(res, path);
+  // Fix round 1 (Task 9): on the menu, its check read back as the API's combine reads it (a dig's points carry none).
+  const context = parsed.data.context;
+  const refused = context.kind === "MENU" ? refRefusalOf(context.check_ref, "check", context.question_line, plan) : null;
+  if (refused !== null) return refusedJson(res, path, refused.status, refused.code);
   counters.combines += 1;
   await wait(res, COMBINE_MS);
   if (!gone(res)) sendJson(res, path, 200, mockStartCombine(parsed.data, plan), StartCombineResponseSchema);
@@ -814,7 +1001,7 @@ async function clarify(req: IncomingMessage, res: ServerResponse, path: string):
 }
 
 /**
- * The step's routes: POST /v1/asks/clarify, …/paths/lists, …/paths/merge, …/paths/combine and …/paths/fit, for the mock's person on
+ * The step's routes: POST /v1/asks/clarify, …/paths/check, …/paths/lists, …/paths/merge, …/paths/combine and …/paths/fit, for the mock's person on
  * `context.plan`. True when the route was one of them (answered, or refused 400); false for anything else, which server.ts answers.
  * Resolves once the answer is sent, the stream has ended, or the page has gone.
  */
@@ -822,8 +1009,9 @@ export async function routeStartStep(req: IncomingMessage, res: ServerResponse, 
   context: Readonly<{ plan: StartMockPlan }> = { plan: "PLUS" }): Promise<boolean> {
   if (method !== "POST") return false;
   if (path === "/v1/asks/clarify") await clarify(req, res, path);
+  else if (path === "/v1/asks/paths/check") await checkAtNext(req, res, path, context.plan);
   else if (path === "/v1/asks/paths/lists") await lists(req, res, path, context.plan);
-  else if (path === "/v1/asks/paths/merge") await merge(req, res, path);
+  else if (path === "/v1/asks/paths/merge") await merge(req, res, path, context.plan);
   else if (path === "/v1/asks/paths/combine") await combine(req, res, path, context.plan);
   else if (path === "/v1/asks/paths/fit") await fit(req, res, path);
   else return false;
@@ -834,7 +1022,7 @@ export async function routeStartStep(req: IncomingMessage, res: ServerResponse, 
 // The startup check (server.ts): every body this module can send passes its contract schema
 // ---------------------------------------------------------------------------------------------------------------
 
-/** Checks every scene's stream, menus, combine, fit, clarify reply and room part; throws MOCK_SEED_INVALID on the first bad one. */
+/** Checks every scene's check, streams, menus, combine, fit, clarify reply and room part; throws MOCK_SEED_INVALID on the first bad one. */
 export function startStepSelfCheck(): number {
   let count = 0;
   const check = (label: string, schema: Schema, body: unknown): void => {
@@ -848,6 +1036,15 @@ export function startStepSelfCheck(): number {
       for (const narrowed of [false, true]) check(`start_step (${plan}, depth ${String(depth)}, narrowed ${String(narrowed)})`, StartStepRoomSchema, roomPartOf(plan, depth, narrowed));
     }
     for (const scene of ["", " #slowpaths", " #failpaths", " #fewpaths"]) {
+      check(`check (${plan}${scene})`, StartCheckEventSchema, checkEventOf(`${question}${scene}`, plan, MOCK_SETTINGS_VERSION));
+      // Intent first (Task 9): the lists as "Show me the paths" reads them, the first answer said back, a long one cut.
+      const checkRef = checkEventOf(`${question}${scene}`, plan, MOCK_SETTINGS_VERSION).data.check_ref;
+      for (const echo of ["To decide how to vote", `To ${"really ".repeat(16)}decide`]) {
+        const said = listsScriptOf(`${question}${scene}`, plan, MOCK_SETTINGS_VERSION, { checkRef, box: startBoxHashOf(question, []), echo });
+        for (const one of said) check(`lists (${plan}${scene}, said) ${one.event.event}`, StartListsEventSchema, one.event);
+        const lists = said.flatMap((one) => (one.event.event === "list" ? [one.event.data.list] : []));
+        if (lists.length > 0) check(`merge (${plan}${scene}, said)`, SignedStartMenuSchema, mockStartMenu(lists, null).menu);
+      }
       const script = listsScriptOf(`${question}${scene}`, plan, MOCK_SETTINGS_VERSION);
       for (const one of script) check(`lists (${plan}${scene}) ${one.event.event}`, StartListsEventSchema, one.event);
       const inByCut = script.flatMap((one) => (one.event.event === "list" ? [one.event.data.list] : []));
@@ -859,8 +1056,6 @@ export function startStepSelfCheck(): number {
         menu = mockStartMenu([one.event.data.list], menu).menu;
         check(`late merge (${plan}${scene}) revision ${String(menu.menu.revision)}`, SignedStartMenuSchema, menu);
       }
-      const checkEvent = script[0]!.event;
-      const checkRef = checkEvent.event === "check" ? checkEvent.data.check_ref : "x.mock";
       const members = menu.menu.paths.slice(0, 2).map((path) => ({ viewpoint_id: path.viewpoint_ids[0]!, pick_no: null, title: path.title, question: path.question }));
       if (members.length === 2) {
         const context = { kind: "MENU" as const, question_line: question, check_ref: checkRef, menu_id: menu.menu.menu_id };
@@ -870,8 +1065,13 @@ export function startStepSelfCheck(): number {
         own_text: "The cost would fall on the shops.", paths: menu.menu.paths.slice(0, 7).map((path) => ({ key: path.path_ref, title: path.title, question: path.question })) }));
     }
   }
-  for (const end of ["", " #none", " #purposeonly", " #nopurpose", " #noread"]) {
-    for (const reworded of [false, true]) check(`clarify (${end || "default"}, reworded ${String(reworded)})`, AskClarifyResponseSchema, clarifyReplyOf(`${question}${end}`, reworded));
+  for (const end of ["", " #none", " #purposeonly", " #nopurpose", " #noread", " #thing"]) {
+    for (const reworded of [false, true]) {
+      for (const withOutcome of [false, true]) {
+        check(`clarify (${end || "default"}, reworded ${String(reworded)}, outcome ${String(withOutcome)})`, AskClarifyResponseSchema,
+          clarifyReplyOf(`${question}${end}`, reworded, withOutcome));
+      }
+    }
   }
   return count;
 }
