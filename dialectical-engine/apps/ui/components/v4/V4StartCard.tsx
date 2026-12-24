@@ -66,7 +66,8 @@ const NONE_KEYS: Readonly<Record<StartNoneLine, string>> = Object.freeze({
   QUOTA: "v4.start.none.QUOTA",
   OFFLINE: "v4.start.none.OFFLINE",
   SIGNED_OUT: "v4.start.none.SIGNED_OUT",
-  TOO_SLOW: "v4.start.none.TOO_SLOW"
+  TOO_SLOW: "v4.start.none.TOO_SLOW",
+  BUSY: "v4.askError.aisBusyAtStart"
 });
 const REFUSAL_KEYS: Readonly<Record<Exclude<PathPlanRefusal, "PATHS_FULL">, string>> = Object.freeze({
   VIEWPOINTS_FULL: "v4.start.refusal.VIEWPOINTS_FULL",

@@ -32,6 +32,8 @@ export function realGates() {
   return {
     sent: async (provider, model, reached) => { await sent(provider as RealGate, model, reached); },
     ports: { anthropic: port("anthropic"), deepinfra: port("deepinfra") },
+    /** The worker's own number (Served: max_concurrent_calls). */
+    places: 8,
     /** An ordinary call of somebody else, now: "ANSWERED", or the gate's refusal. */
     ordinary: (gate: RealGate, reached = true): Promise<string> => sent(gate, ANY_MODEL[gate], reached),
     figures: async (gate: RealGate) => await ask({ op: "figures", gate }) as Readonly<{ state: string; reason: string | null; count: number }>,
