@@ -11,11 +11,13 @@ import { AskAcceptedSchema, PrivateCopyStartRefusedSchema, PublicDebateSchema, t
 import { BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, parseApiEnvironment, type PlanId } from "@debateai/register";
 import { validApiEnvironmentFixture } from "../support/apiEnvironmentFixture.js";
 import { buildApi, type AskApplication } from "@debateai/api";
+import type { RoomQuestion } from "../../apps/api/src/ask-room.js";
 import type { AskBilling } from "../../apps/api/src/ask-billing.js";
 import type { AskQuestionCheck } from "../../apps/api/src/question-check/ask-gate.js";
 import type { QuestionCheckOutcome } from "../../apps/api/src/question-check/contract.js";
 import { PRIVATE_COPY_READ_LIMIT_MS, joinPrivateCopyAtStart, privateCopyDebateOf, privateCopyDelete, privateCopyPageOf, privateCopyPortsOf, privateCopyRetry, privateCopyRowsOf, type PrivateCopyDig, type PrivateCopyPorts } from "../../apps/api/src/private-copy.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
+import { pageForDigOver } from "../support/page-for-dig.js";
 
 /** The copy's own digs' receipt read (their one-company fact, apps/api private-copy.ts): no receipt here, so each reads as several companies. */
 const NO_RECEIPT_POOL = { query: async () => ({ rows: [] }) } as never;
@@ -74,7 +76,7 @@ const copyOf = (extra: Partial<Copy> = {}): Copy => ({ copy_id: COPY_ID, publica
 type Setup = Readonly<{
   plan?: PlanId; offered?: boolean; wired?: false; hidden?: boolean; level?: number; copy?: Copy | null; now?: PublicDebate; then?: PublicDebate;
   join?: Readonly<{ outcome: string; digOrder?: number; holdsPrivateText?: boolean }>; digs?: Readonly<Record<string, PrivateCopyDig>>;
-  digOfRunFails?: boolean; digModel?: Readonly<{ level: number | null; throws?: true }>; parentInPublicTree?: true; copyUnread?: true;
+  digOfRunFails?: boolean; digModel?: Readonly<{ level: number | null; throws?: true; endGames?: readonly string[] }>; parentInPublicTree?: true; copyUnread?: true;
   /** The parent run sits in the public tree under this dig (its dig reference), not as the published debate itself. */
   parentUnderDig?: string;
   /** What 0262's reservation answers (RESERVED unless the copy is closed, or a place in `newer` is asked); "THROWS": its read fails. */
@@ -116,7 +118,8 @@ function apiOver(setup: Setup = {}) {
   const watched = (ports: PrivateCopyPorts): PrivateCopyPorts => {
     const watch = <F extends (...args: never[]) => unknown>(name: string, use: F): F => ((...args: Parameters<F>) => { touched.push(name); return use(...args); }) as F;
     return { ...ports, digOfRun: watch("digOfRun", ports.digOfRun), readPublicDebate: watch("readPublicDebate", ports.readPublicDebate),
-      readPublicDebateAsOf: watch("readPublicDebateAsOf", ports.readPublicDebateAsOf), isUnderReview: watch("isUnderReview", ports.isUnderReview),
+      readPublicDebateAsOf: watch("readPublicDebateAsOf", ports.readPublicDebateAsOf),
+      readPublicPageForDig: watch("readPublicPageForDig", ports.readPublicPageForDig), isUnderReview: watch("isUnderReview", ports.isUnderReview),
       copies: { reserveDig: watch("reserveDig", ports.copies.reserveDig), joinReserved: watch("joinReserved", ports.copies.joinReserved),
         releaseReservation: watch("releaseReservation", ports.copies.releaseReservation),
         recordPicks: watch("recordPicks", ports.copies.recordPicks), recordMaterial: watch("recordMaterial", ports.copies.recordMaterial),
@@ -167,8 +170,10 @@ function apiOver(setup: Setup = {}) {
     },
     readPublicDebate: async (ref) => { stored.push(["readPublicDebate", ref]); return ref === PUBLIC_REF ? setup.now ?? pageWith() : null; },
     readPublicDebateAsOf: async (ref, asOf, added) => { stored.push(["readPublicDebateAsOf", ref, asOf, added]); return ref === PUBLIC_REF ? setup.then ?? setup.now ?? pageWith() : null; },
+    readPublicPageForDig: pageForDigOver(() => ports),
     isUnderReview: async () => setup.hidden === true
   };
+  const roomAsked: RoomQuestion[] = [];
   const api = buildApi({
     application, sessions: { ...testSessionApplication([IDENTITY]), readSensitiveDataConsent: async () => "given" as const },
     allowedOrigin: TEST_APP_ORIGIN, askBilling: billing, questionCheck,
@@ -183,18 +188,25 @@ function apiOver(setup: Setup = {}) {
         recordMaterial: async (...args: unknown[]) => { stored.push(["publicMaterial", ...args]); return "RECORDED"; }
       } as never,
       contributions: { recordFreeNotice: async () => "RECORDED", recordPicks: async (...args: unknown[]) => { stored.push(["publicPicks", ...args]); return "RECORDED"; } } as never,
-      readPublicDebate: async (ref: string) => ref === PUBLIC_REF ? setup.now ?? pageWith() : null
+      readPublicDebate: async (ref: string) => ref === PUBLIC_REF ? setup.now ?? pageWith() : null,
+      readPublicPageForDig: async (ref: string) => ref === PUBLIC_REF ? { debate: setup.now ?? pageWith(), endGameBase: null } : null
     },
     ...(setup.digModel === undefined ? {} : { digModel: { readDigLevel: async () => {
       if (setup.digModel!.throws === true) throw new Error("the run's level could not be read");
       return setup.digModel!.level;
-    } } }),
+    }, ...(setup.digModel.endGames === undefined ? {} : { readDigRootHasEndGame: async (runId: string) => { stored.push(["rootAsked", runId]);
+      return setup.digModel!.endGames!.includes(runId); } }) },
+    publicFlags: { repository: { readTarget: async (ref: string) => ref === PUBLIC_REF ? PUBLIC_ROOT : null } },
+    ...(setup.digModel.endGames === undefined ? {} : { askRoom: { readRoom: async (question: RoomQuestion) => { roomAsked.push(question);
+      return { room: "FITS", scope: null, resetsAt: null, waitingRunRef: null, planId: "PLUS" }; } } }) }),
     ...(setup.linkedCards === undefined ? {} : { linkedPublicCards: true }),
     ...(setup.wired === false ? {} : { privateCopy: watched(ports) })
   } as never);
   const post = (payload: AskRequest) => api.inject({ method: "POST", url: "/v1/asks", headers: HEADERS, payload });
+  const roomRead = (parent: string) => api.inject({ method: "GET", headers: testSessionHeaders(IDENTITY),
+    url: `/v1/asks/room?plan_tier=premium&composition_budget_tier=low&depth=1&dig_parent=${parent}&dig_mode=quick&dig_picks=1` });
   const named = (name: string) => stored.filter(([kind]) => kind === name).map(([, ...rest]) => rest);
-  return { api, post, calls, submitted, stored, named, touched };
+  return { api, post, roomRead, roomAsked, calls, submitted, stored, named, touched };
 }
 
 afterEach(() => { vi.restoreAllMocks(); });
@@ -249,6 +261,25 @@ describe("a dig asked to be kept private on a public debate (keep_private)", () 
     expect([h.submitted, h.calls, h.named("reserveDig"), h.named("publicJoin")]).toEqual([[], [], [], []]);
     expect((await h.post(keepPrivate({}, { places: ["w"], picks: undefined }))).statusCode).toBe(202);
     await h.api.close();
+  });
+
+  it("priced by the page's first debate: a dig kept on the copy, and one under a dig already on it, in the ask and in the room read", async () => {
+    const digs = { [HELD_RUN]: { owner_ref: OWNER, publication_ref: PUBLIC_REF, state: "OPEN", deleted: false, dig_level: 2 } as unknown as PrivateCopyDig };
+    for (const payload of [keepPrivate(), askOf({ parent: { parent_run_id: HELD_RUN, places: ["path:pos-a"], mode: "quick" } })]) {
+      for (const [endGames, says] of [[[PUBLIC_ROOT], true], [[HELD_RUN], false]] as const) {
+        const h = apiOver({ digs, digModel: { level: 0, endGames } });
+        const response = await h.post(payload);
+        expect(response.statusCode, response.body).toBe(202);
+        expect("rootResult" in (h.submitted[0]![4] as object)).toBe(says);
+        expect(h.named("rootAsked")).toEqual([[PUBLIC_ROOT]]);
+        await h.api.close();
+      }
+    }
+    const read = apiOver({ digs, digModel: { level: 0, endGames: [PUBLIC_ROOT] } });
+    expect((await read.roomRead(HELD_RUN)).statusCode).toBe(200);
+    expect(read.roomAsked.at(-1)!.dig).toMatchObject({ parentRunId: HELD_RUN, rootResult: true });
+    expect(read.named("rootAsked")).toEqual([[PUBLIC_ROOT]]);
+    await read.api.close();
   });
 
   it("the 202 says only what the copy's read said: a copy that cannot be read gives no moment, state or count", async () => {
@@ -642,6 +673,7 @@ describe("the join after Start: \"nothing typed\" is never kept for a dig that h
   const ports = (recordPicks: PrivateCopyPorts["copies"]["recordPicks"], join: Readonly<{ digOrder: number; holdsPrivateText: boolean }>): PrivateCopyPorts => ({
     offered: true, pool: NO_RECEIPT_POOL, digOfRun: async () => null, isUnderReview: async () => false,
     readPublicDebate: async () => pageWith(), readPublicDebateAsOf: async () => pageWith(),
+    readPublicPageForDig: async () => ({ debate: pageWith(), endGameBase: null }),
     copies: { reserveDig: async () => ({ outcome: "RESERVED", reservationId: RESERVATION, digLevel: 1 }),
       joinReserved: async () => ({ outcome: "JOINED", copyId: COPY_ID, digOrder: join.digOrder, digLevel: 1, holdsPrivateText: join.holdsPrivateText }),
       releaseReservation: async () => "RELEASED", recordPicks, recordMaterial: async () => "RECORDED", readOwnTextRevision: async () => 0, readOwnCopy: async () => copyOf(), readOwnPage: async () => null, reopenDig: async () => "NOT_FOUND",
@@ -653,7 +685,7 @@ describe("the join after Start: \"nothing typed\" is never kept for a dig that h
   it("a card's text is taken from the page Start reads; a card that page no longer shows is left out, never sealed from the admission's read", async () => {
     const kept: unknown[] = [];
     const sealing = (page: PublicDebate): PrivateCopyPorts => ({ ...ports(async () => "RECORDED", { digOrder: 1, holdsPrivateText: false }),
-      readPublicDebate: async () => page,
+      readPublicPageForDig: async () => ({ debate: page, endGameBase: null }),
       copies: { ...ports(async () => "RECORDED", { digOrder: 1, holdsPrivateText: false }).copies,
         recordMaterial: async (_owner, _id, _run, material) => { kept.push((material as unknown as { envelope: { sealed: { content: unknown } } }).envelope.sealed.content); return "RECORDED"; } } });
     const shown = PublicDebateSchema.parse({ ...pageWith(), answer: { ...pageWith().answer, residual_objections: ["The corrected objection."] } });
@@ -661,6 +693,19 @@ describe("the join after Start: \"nothing typed\" is never kept for a dig that h
     // A whole review ran while Start ran: the page it reads shows no such objection.
     await joinPrivateCopyAtStart(sealing(pageWith()), { ...input, card: { place: "o:0", text: "The objection as admitted." } });
     expect(kept.map((material) => (material as { card?: unknown }).card)).toEqual([{ place: "o:0", text: "The corrected objection." }, undefined]);
+  });
+
+  it("a page read that fails, for the copy's first dig and a later one: the dig is on the copy all the same, its picks kept, no material, and a code in the log", async () => {
+    for (const digOrder of [1, 2]) {
+      const kept: string[] = [];
+      const lines: string[] = [];
+      const well = ports(async () => { kept.push("picks"); return "RECORDED"; }, { digOrder, holdsPrivateText: false });
+      const failing: PrivateCopyPorts = { ...well, readPublicPageForDig: async () => { throw Object.assign(new Error("test: the connection ended"), { code: "57P01" }); },
+        copies: { ...well.copies, recordMaterial: async () => { kept.push("material"); return "RECORDED"; } } };
+      expect((await joinPrivateCopyAtStart(failing, { ...input, log: (line: string) => { lines.push(line); } })).outcome).toBe("JOINED");
+      expect(kept).toEqual(["picks"]);
+      expect(lines.map((line) => JSON.parse(line) as unknown)).toEqual([{ kind: "DEBATEAI_PRIVATE_COPY_DIG", code: "PRIVATE_COPY_MATERIAL_FAILED" }]);
+    }
   });
 
   it("the copy's first dig keeps Start's decision; a later one is kept as typed", async () => {
@@ -736,8 +781,9 @@ describe("the copy's rows as the page's own copies read", () => {
     const marked = await privateCopyRowsOf(one.pool, copy);
     expect(marked).toHaveLength(3);
     for (const row of marked) expect(row.value, row.update.kind).toMatchObject({ one_company: true });
-    expect(one.asked).toHaveLength(1);
     expect(one.asked[0]).toEqual([expect.stringContaining("one_company"), [[HELD_RUN]]]);
+    // Beside that one read: whether the newest answer has an end game, once; it has none, so nothing more is asked.
+    expect(one.asked.slice(1)).toEqual([[expect.stringContaining("read_path_result_parts"), [HELD_RUN, "endgame", "endgame:b0000000-0000-4000-8000-000000000001"]]]);
     // Several companies: no row says one company.
     for (const row of await privateCopyRowsOf(NO_RECEIPT_POOL, copy)) expect(row.value).not.toHaveProperty("one_company");
     // The read fails: the copy still reads, and its rows keep the one-company notes rather than drop them on a fact unread.
@@ -763,7 +809,7 @@ describe("the run reader's time limit", () => {
     try {
       const silent = { query: () => new Promise(() => undefined) } as never;
       const ports = privateCopyPortsOf({ offered: true, pool: silent, systemTarget: silent, readPublicDebate: async () => null,
-        readPublicDebateAsOf: async () => null, isUnderReview: async () => false });
+        readPublicDebateAsOf: async () => null, readPublicPageForDig: async () => null, isUnderReview: async () => false });
       const read = ports.digOfRun(HELD_RUN);
       const settled = read.then(() => "ANSWERED", (error: Error) => error.message);
       await vi.advanceTimersByTimeAsync(PRIVATE_COPY_READ_LIMIT_MS - 1);
@@ -789,7 +835,7 @@ describe("a dig's \"try again\" keeps missing material before its re-open", () =
       reopenDig: async () => { order.push("reopenDig"); return reopen; },
       readOwnTextRevision: async () => { order.push("readOwnTextRevision"); return 0; },
       recordMaterial: async () => { order.push("recordMaterial"); return "RECORDED"; } },
-    readPublicDebateAsOf: async () => { order.push("readPublicDebateAsOf"); return pageWith(); }
+    readPublicPageForDig: async () => { order.push("readPublicPageForDig"); return { debate: pageWith(), endGameBase: null }; }
   }) as unknown as PrivateCopyPorts;
 
   it.each(["RUNNING", "NO_MORE", "HIDDEN", "NOT_REOPENABLE"])("a round that may not be re-opened (%s): nothing is read or kept, the door answers", async (refused) => {
@@ -803,12 +849,17 @@ describe("a dig's \"try again\" keeps missing material before its re-open", () =
     const order: string[] = [];
     expect(await privateCopyRetry(portsAnswering("REOPENED", order), { ownerRef: OWNER, publicationRef: PUBLIC_REF, runId: RUN_ID, now: new Date() }))
       .toEqual({ state: "REOPENED" });
-    expect(order).toEqual(["readOwnTextRevision", "readPublicDebateAsOf", "recordMaterial", "reopenDig"]);
+    expect(order).toEqual(["readOwnTextRevision", "readPublicPageForDig", "recordMaterial", "reopenDig"]);
     const failing: string[] = [];
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const unreadPage = { ...portsAnswering("REOPENED", failing), readPublicDebateAsOf: async () => { failing.push("readPublicDebateAsOf"); return null; } } as PrivateCopyPorts;
+    const unreadPage = { ...portsAnswering("REOPENED", failing), readPublicPageForDig: async () => { failing.push("readPublicPageForDig"); return null; } } as PrivateCopyPorts;
     expect(await privateCopyRetry(unreadPage, { ownerRef: OWNER, publicationRef: PUBLIC_REF, runId: RUN_ID, now: new Date() })).toBe("UNAVAILABLE");
-    expect(failing).toEqual(["readOwnTextRevision", "readPublicDebateAsOf"]);
+    expect(failing).toEqual(["readOwnTextRevision", "readPublicPageForDig"]);
+    // A read that fails is the same as one that finds nothing.
+    const thrown: string[] = [];
+    const failedPage = { ...portsAnswering("REOPENED", thrown), readPublicPageForDig: async () => { thrown.push("readPublicPageForDig"); throw Object.assign(new Error("test: the connection ended"), { code: "57P01" }); } } as unknown as PrivateCopyPorts;
+    expect(await privateCopyRetry(failedPage, { ownerRef: OWNER, publicationRef: PUBLIC_REF, runId: RUN_ID, now: new Date() })).toBe("UNAVAILABLE");
+    expect(thrown).toEqual(["readOwnTextRevision", "readPublicPageForDig"]);
   });
 });
 
@@ -825,7 +876,7 @@ describe("a dig's \"try again\" after a review reads the page as it reads now (0
         readOwnNewestMaterial: async () => { order.push("readOwnNewestMaterial"); return { material_id: RUN_ID, fresh: false, content: {} as never, reviewed: doors.reviewed === true }; },
         confirmMaterial: async () => { order.push("confirmMaterial"); return "CONFIRMED"; },
         recordFreshMaterial: async () => { order.push("recordFreshMaterial"); return "RECORDED"; } }) },
-    readPublicDebateAsOf: async () => { order.push("readPublicDebateAsOf"); if (doors?.pageFails === true) throw new Error("page unread"); return pageWith(); }
+    readPublicPageForDig: async () => { order.push("readPublicPageForDig"); if (doors?.pageFails === true) throw new Error("page unread"); return { debate: pageWith(), endGameBase: null }; }
   }) as unknown as PrivateCopyPorts;
   const retry = (ports: PrivateCopyPorts) => privateCopyRetry(ports, { ownerRef: OWNER, publicationRef: PUBLIC_REF, runId: RUN_ID, now: new Date() });
 
@@ -839,11 +890,16 @@ describe("a dig's \"try again\" after a review reads the page as it reads now (0
     const order: string[] = [];
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     expect(await retry(portsAnswering(order, { reviewed: true, pageFails: true }))).toBe("UNAVAILABLE");
-    expect(order).toEqual(["readOwnNewestMaterial", "readPublicDebateAsOf"]);
+    expect(order).toEqual(["readOwnNewestMaterial", "readPublicPageForDig"]);
     // A page read but material that cannot be opened (no key here) is the same: nothing re-opened, no retry used.
     const sealing: string[] = [];
     expect(await retry(portsAnswering(sealing, { reviewed: true }))).toBe("UNAVAILABLE");
     expect(sealing).not.toContain("reopenDig");
+    // The caller's own log is told, where it hands one over: a code, never a text.
+    const lines: string[] = [];
+    expect(await privateCopyRetry(portsAnswering([], { reviewed: true, pageFails: true }), { ownerRef: OWNER, publicationRef: PUBLIC_REF, runId: RUN_ID, now: new Date(),
+      log: (line) => { lines.push(line); } })).toBe("UNAVAILABLE");
+    expect(lines.map((line) => JSON.parse(line) as unknown)).toEqual([{ kind: "DEBATEAI_PRIVATE_COPY_DIG", code: "PRIVATE_COPY_MATERIAL_FAILED" }]);
   });
 
   it("with no door for material after a review, only material never kept is kept, as before", async () => {

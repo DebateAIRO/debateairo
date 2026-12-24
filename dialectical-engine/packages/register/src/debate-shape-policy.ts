@@ -2,7 +2,8 @@ import type { Pool } from "pg";
 import { z } from "zod";
 import { exhaustive, LENGTH_GUIDANCE_START, START_STEP_LIMITS } from "@debateai/kernel";
 import {
-  debateShapeSettingsOf, readingLevelOf, type AnswerLength, type DebateShapeSettings, type DepthMode, type DepthParams, type PlanTier, type Scrutiny
+  debateShapeSettingsOf, purposeLinesAskForResult, readingLevelOf, type AnswerLength, type DebateShapeSettings, type DepthMode, type DepthParams,
+  type PlanTier, type PurposeLines, type Scrutiny, type StartPathsSource
 } from "@debateai/contract";
 import type { PlanId } from "./billing-plans.js";
 import type { LengthGuidancePolicy } from "./length-guidance-policy.js";
@@ -65,7 +66,62 @@ export type DebateShapePolicy = Readonly<{
    * never written by the start values, so every row without it keeps its exact bytes and today's (R22's) behaviour.
    */
   readonly startStep?: DebateShapeStartStep;
+  /**
+   * The end game (stage 1, Task 5): per plan, how many AIs attack an answer that gives the person the thing they asked for, before it is
+   * shown (each 0..3; of other companies than the writer's, or in a one-company debate that company's own). Optional with NO default and
+   * never written by the start values, so every stored row keeps its exact bytes; a row without it reads END_GAME_ATTACKERS_START
+   * (`endGameAttackersOf`).
+   */
+  readonly endGameAttackers?: Readonly<Record<DebateShapePlanKey, number>>;
+  /**
+   * THE OWNER'S OFF SWITCH FOR END GAMES. `false` = no debate started under this version writes one (`policyWritesEndGame`), whatever
+   * `endGameAttackers` says, which is kept for when the switch is taken out again. Only `false` is written (absent = the end-game
+   * policy decides), and a publish never overwrites it (`withEndGamePolicy`), as `enabled` is the off switch of the whole shape.
+   */
+  readonly endGame?: false;
 }>;
+
+/** The end game's attackers per plan when the row names none (Free has none). */
+export const END_GAME_ATTACKERS_START: Readonly<Record<DebateShapePlanKey, number>> = Object.freeze({ free: 0, plus: 2, pro: 3, max: 3, premium: 3 });
+
+/** The end game's attackers on `plan`: the row's own count, else the start value. */
+export function endGameAttackersOf(policy: DebateShapePolicy, plan: DebateShapePlanKey): number {
+  return policy.endGameAttackers?.[plan] ?? END_GAME_ATTACKERS_START[plan];
+}
+
+/**
+ * Whether a settings version writes end games at all. Only a version whose shape row carries the end-game policy
+ * (`endGameAttackers`, which only the settings written for this release have) does; under every version before it, a debate whose person
+ * asked for a thing is minted, priced and run as today, its receipt byte for byte what the release before mints (so a way back after the
+ * upload, or a run admitted under an older version, never meets an end game).
+ */
+export function policyWritesEndGame(policy: DebateShapePolicy | null | undefined): boolean {
+  return policy?.endGameAttackers !== undefined && policy.endGame !== false;
+}
+
+/**
+ * THE END-GAME POLICY A NEW SETTINGS VERSION IS PUBLISHED WITH. Reading a stored version never supplies it (`policyWritesEndGame`: a
+ * stored row without `endGameAttackers` writes no end game), but every settings version this code publishes carries it: a row in force
+ * that names no attackers gains the start values (END_GAME_ATTACKERS_START), so a version made after the upload writes end games without
+ * a hand-written member. A row that names its own attackers, and a row switched off (`enabled: false`, no shape in force, so no end game
+ * either way), are returned as they are, and so is a row whose end games the owner switched off (`endGame: false`).
+ */
+export function withEndGamePolicy(policy: DebateShapePolicy): DebateShapePolicy {
+  // The owner's `endGame: false` is kept as it is, its attackers (or none) too.
+  if (policy.endGame === false || policyWritesEndGame(policy) || debateShapeInForce(policy) === null) return policy;
+  return Object.freeze({ ...policy, endGameAttackers: END_GAME_ATTACKERS_START });
+}
+
+/**
+ * THE ONE DEFINITION OF A DEBATE THAT WRITES AN END GAME at its admission, which the ask (apps/api `startOfAsk`) and the shape
+ * (`resolveDebateShapeV2`) follow, and the runner reads back from the receipt it was minted with: a start-step path debate that is no
+ * dig, whose final step-2 lines ask for a thing, under a settings version that writes end games. A readmission (`planReadmission`) follows
+ * the waiting debate's own receipt instead of the version: a debate keeps the side it started on.
+ */
+export function askWritesEndGame(input: Readonly<{ policy: DebateShapePolicy | null | undefined; dig: boolean; pathsSource: StartPathsSource;
+  lines: PurposeLines | null | undefined }>): boolean {
+  return policyWritesEndGame(input.policy) && !input.dig && input.pathsSource !== "DIG_PICKS" && purposeLinesAskForResult(input.lines);
+}
 
 /**
  * The sizes ONE admitted debate runs (spec §3.1, §3.6): the plan's row capped by the makers present, the asked
@@ -152,7 +208,11 @@ const policySchema = z.object({
   // Amendment 2026-10-13: optional with NO default, so a row written without it keeps its exact bytes and reads as on.
   enabled: z.boolean().optional(),
   // V4 start step, Task 11: optional with NO default, as `enabled`.
-  startStep: startStepSchema.optional()
+  startStep: startStepSchema.optional(),
+  // The end game: optional with NO default, as `enabled`; each plan named, 0..3 attackers.
+  endGameAttackers: z.object({ free: whole(0, 3), plus: whole(0, 3), pro: whole(0, 3), max: whole(0, 3), premium: whole(0, 3) }).strict().optional(),
+  // The owner's off switch for end games; optional with NO default, as `enabled`, and only ever `false`.
+  endGame: z.literal(false).optional()
 }).strict().superRefine((policy, ctx) => {
   const { short, standard, detailed } = policy.answerLength;
   if (!(short.words < standard.words && standard.words < detailed.words)) {

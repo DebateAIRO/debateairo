@@ -2,6 +2,7 @@ import {
   ACCOUNT_MEMORY_LIMITS, DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, ReadingLevelSchema, openPointPathOf, type AnswerLength, type AskParent, type DepthParams, type DigPick,
   type ReadingLevel
 } from "@debateai/contract";
+import { openQuestionTextsOf, type OpenQuestionHolder } from "./open-question-picks.js";
 
 /**
  * Plan 2026-10-30 dig-model revision, task W3-2 — A DIG'S ADMISSION, before anything is charged.
@@ -37,6 +38,12 @@ export interface DigAdmissionPorts {
   readDigLevel(ownerRef: string, runId: string): Promise<number | null>;
   /** The parent's story paths; null when the parent has no story (yet). */
   readPathIndex?(ownerRef: string, parentRunId: string): Promise<DigPathIndex | null>;
+  /**
+   * The end game, stage 1: whether the first debate the dig digs into has an end game (its parts' names), so the expected figure plans the
+   * answer written again (`ExpectedQuestion.rootResult`). `parentRunId`: the dig's own parent, or the first debate of a public page. Absent:
+   * never said (none planned).
+   */
+  readDigRootHasEndGame?(parentRunId: string): Promise<boolean>;
 }
 
 export type DigAdmission =
@@ -210,28 +217,36 @@ export type DigSuggestionTextReader = (ownerRef: string, parentRunId: string, su
  * A suggestion's text as the parent's answer serves it, whichever path offers it; null when none has that id.
  * V4 start step, Task 55 (the page's contract, Task 62): on a path debate a "+ N more to explore" item is offered too; a pick of
  * one names the item's `more_id` as its suggestion (and its place), and its text is the item's question.
+ * An open question of the debate is offered too (./open-question-picks.ts); `change`: the story's line on what would change the answer,
+ * which the answer itself does not hold.
  */
-export function digSuggestionTextOf(answer: Readonly<{ web?: Readonly<{ paths: readonly Readonly<{ suggestions: readonly Readonly<{
+export type DigSuggestionSource = OpenQuestionHolder & Readonly<{ web?: Readonly<{ paths: readonly Readonly<{ suggestions: readonly Readonly<{
   suggestion_id: string; text: string }>[] }>[] }> | undefined;
-  branches?: Readonly<{ more: readonly Readonly<{ more_id: string; question: string }>[] }> | undefined }> | null, suggestionId: string): string | null {
+  branches?: Readonly<{ more: readonly Readonly<{ more_id: string; question: string }>[] }> | undefined }>;
+export function digSuggestionTextOf(answer: DigSuggestionSource | null, suggestionId: string, change: string | null = null): string | null {
   for (const path of answer?.web?.paths ?? []) {
     const found = path.suggestions.find((suggestion) => suggestion.suggestion_id === suggestionId);
     if (found !== undefined) return found.text;
   }
-  return answer?.branches?.more.find((item) => item.more_id === suggestionId)?.question ?? null;
+  const more = answer?.branches?.more.find((item) => item.more_id === suggestionId)?.question;
+  return more ?? (answer === null ? null : openQuestionTextsOf(answer, change).get(suggestionId) ?? null);
 }
 
 /**
  * W4-3: the reader the asks route hands `recordDigPicksAtStart`: what was offered is what the parent's answer serves, the one
  * place every kind of suggestion is worked out or opened (the same read the map page made). Read once per dig, however many
  * picks it has. An answer that cannot be read compares with nothing, so every pick reads as the person's: never passed off as
- * an AI's, and the dig's picks are still kept.
+ * an AI's, and the dig's picks are still kept. `readChange`: the story's line on what would change the answer, read only for a pick of
+ * that card; a story that cannot be read offers no such card.
  */
-export function digSuggestionTextFromAnswer(readAnswer: (parentRunId: string) => Promise<Parameters<typeof digSuggestionTextOf>[0]>): DigSuggestionTextReader {
-  const read = new Map<string, Promise<Parameters<typeof digSuggestionTextOf>[0]>>();
+export function digSuggestionTextFromAnswer<Source extends DigSuggestionSource>(readAnswer: (parentRunId: string) => Promise<Source | null>,
+  readChange?: (answer: Source) => Promise<string | null>): DigSuggestionTextReader {
+  const read = new Map<string, Promise<Source | null>>();
   return async (_ownerRef, parentRunId, suggestionId) => {
     if (!read.has(parentRunId)) read.set(parentRunId, readAnswer(parentRunId).catch(() => null));
-    return digSuggestionTextOf(await read.get(parentRunId)!, suggestionId);
+    const answer = await read.get(parentRunId)!;
+    const change = suggestionId !== "w" || answer === null || readChange === undefined ? null : await readChange(answer).catch(() => null);
+    return digSuggestionTextOf(answer, suggestionId, change);
   };
 }
 

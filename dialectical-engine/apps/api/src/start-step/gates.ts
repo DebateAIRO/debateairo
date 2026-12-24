@@ -8,11 +8,20 @@ import { previewModelRow, type PreviewGateName, type PreviewGateState, type Prev
  *  1. Before each call its gate is asked for its own count: a gate that is stopped, whose window is shut, that has counted, or that does not
  *     answer gets no call. The count is the gate's, so it holds across questions, passes, restarts and servers. One exception, as only an
  *     answered call sets a count back and at night there may be nobody else's: GATE_TRIES.
- *  2. One call at a time through one gate: two beside each other could both fail, and count twice. The passes of all the site's servers are
- *     made one at a time (resume.ts), and a pass whose turn is over sends nothing more.
+ *  2. One call at a time through one gate: each holds one of the gate's few places, and one that takes its place just after another's failure
+ *     was counted counts beside it. The passes of all the site's servers are made one at a time (resume.ts), and a pass whose turn is over
+ *     sends nothing more.
  *  3. The first call of a pass that is not answered ends the pass: nothing more is sent to any vendor.
  *
  * So between two answered calls of a gate this adds two to its count at the most, and nothing to a count of two or more.
+ *
+ * Rule 2 holds within one `createStartGates` of one server process. Each process has one for the server's own calls, whose passes are made
+ * one at a time over all processes, and one for people's presses on public debates, which are not. Each asks the gate's count, but calls of
+ * two in the same moment read the same count and may both go. Failures of calls that were open together count once at the gate, whatever
+ * their number, for a call that took its place before the last counted failure is not counted again. So the count grows by more than one
+ * only when a call that had already read the count takes its place just after another's failure was counted. Were every such call counted,
+ * the upper limit with nobody else's calls would be: two processes bring a count of none to three (one press each and one call of a pass),
+ * and a count of one, an hour later, to four; a fifth would take three processes in the same moment.
  */
 export interface StartGates {
   /** The rules for one pass; `mine`: whether it is still this pass's turn. */
@@ -21,6 +30,14 @@ export interface StartGates {
 export type StartGateCall<T> = Readonly<{
   /** Whether it waits for its turn at the gate, or is held when another of our calls is there. */
   queue: boolean;
+  /**
+   * How long it may keep others waiting at the gate. It is not cut then, for it is paid: whoever waits, or comes later, is told HELD at once
+   * instead, until it has ended. No second call goes beside it: each call that hangs keeps one of the gate's few places, which debates need
+   * too. (For the gate's count a second would be harmless: calls open together count once, and one that was sent and ran out
+   * of time counts not at all.)
+   * Absent: they wait for its end.
+   */
+  keepsOthersMs?: number;
   /** Asked when its turn comes: whether it is still wanted. */
   wanted(): boolean;
   /** The call itself. `answered`: null when the call cannot say, and then the gate's own count does. */
@@ -47,7 +64,7 @@ export const GATE_TRIES = Object.freeze({ afterMs: Object.freeze([3_600_000]) })
 export function createStartGates(ports: Readonly<Partial<Record<PreviewGateName, Pick<PreviewGateStatePort, "state">>>>,
   pause: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }), now: () => number = () => Date.now()): StartGates {
   /** The gates one of our calls is at: `calling` until it has ended, `free` once the gate's reading counts it too. */
-  const taken = new Map<PreviewGateName, { calling: boolean; readonly free: Promise<void> }>();
+  const taken = new Map<PreviewGateName, { calling: boolean; overdue: boolean; readonly free: Promise<void>; readonly late: Promise<void> }>();
   /** Since when each gate that counts was left alone by us. */
   const alone = new Map<PreviewGateName, number>();
   const gateOf = (model: string): PreviewGateName | null => previewModelRow(model)?.provider ?? null;
@@ -89,20 +106,24 @@ export function createStartGates(ports: Readonly<Partial<Record<PreviewGateName,
           await Promise.all(gates.map((gate) => taken.get(gate)?.free));
           return !over() && (await Promise.all(gates.map(lets))).every(Boolean);
         },
-        async call<T>(model: string, { queue, wanted, send }: StartGateCall<T>): Promise<Readonly<{ value: T }> | "HELD"> {
+        async call<T>(model: string, { queue, keepsOthersMs, wanted, send }: StartGateCall<T>): Promise<Readonly<{ value: T }> | "HELD"> {
           const gate = gateOf(model);
           if (gate === null) return "HELD";
           for (let before = taken.get(gate); before !== undefined; before = taken.get(gate)) {
-            if (!queue && before.calling) return "HELD";
-            await before.free;
+            if (before.overdue || (!queue && before.calling)) return "HELD";
+            await Promise.race([before.free, before.late]);
           }
           let release = (): void => undefined;
-          const turn = { calling: true, free: new Promise<void>((resolve) => { release = () => { taken.delete(gate); resolve(); }; }) };
+          let becomesLate = (): void => undefined;
+          const turn = { calling: true, overdue: false, free: new Promise<void>((resolve) => { release = () => { taken.delete(gate); resolve(); }; }),
+            late: new Promise<void>((resolve) => { becomesLate = () => { turn.overdue = true; resolve(); }; }) };
           taken.set(gate, turn);
           let sent = false;
+          let limit: ReturnType<typeof setTimeout> | undefined;
           try {
             if (over() || !wanted() || !await lets(gate) || over() || !wanted()) return "HELD";
             sent = true;
+            if (keepsOthersMs !== undefined) limit = setTimeout(becomesLate, keepsOthersMs);
             const { value, answered } = await send();
             alone.set(gate, now());
             if (answered === false) ended = true;
@@ -116,7 +137,9 @@ export function createStartGates(ports: Readonly<Partial<Record<PreviewGateName,
             ended = true;
             throw error;
           } finally {
+            clearTimeout(limit);
             turn.calling = false;
+            turn.overdue = false;
             if (!sent) release();
             else void pause(GATE_READING.settlesMs).then(release, release);
           }

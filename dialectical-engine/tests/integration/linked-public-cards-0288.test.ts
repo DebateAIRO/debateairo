@@ -1,5 +1,5 @@
-// tests/integration/linked-public-cards-0286.test.ts
-// Migration 0286 on real PostgreSQL, on the product's own logins: several cards of a public debate in one dig, and which cards are being dug.
+// tests/integration/linked-public-cards-0288.test.ts
+// Migration 0288 on real PostgreSQL, on the product's own logins: several cards of a public debate in one dig, and which cards are being dug.
 // The cards a Start holds before its run is made, the join of them all, what frees them, what the page's read and its mark say of them, and
 // that for a dig on one card the state is 0202's, whose function the release before calls. Debates and digs are made up; a dig's outcome, its
 // row on the path, the page's copy, a failed debate, a pause and a review's steps are written past their triggers. No vendor is contacted.
@@ -168,7 +168,7 @@ async function allowed(who: StoryEncryptedOwner, debate: Readonly<{ ref: string;
 }
 const PAIR = ["added:w", "added:o:0"] as const;
 
-describe("0286: several cards of a public debate in one dig, and which cards are being dug", () => {
+describe("0288: several cards of a public debate in one dig, and which cards are being dug", () => {
   it("two cards held, joined and dug as one: both taken from the hold on, one path named after the first, with the other recorded", async () => {
     const [ana, bo] = [await account(), await account()];
     const debate = await publishedDebate(ana);
@@ -403,7 +403,7 @@ describe("0286: several cards of a public debate in one dig, and which cards are
     const debate = await publishedDebate(ana);
     await started(bo, debate, PAIR);
     const [before, taken] = [await shape(), await takenOf(debate.ref)];
-    await database.pool.query(await readFile(join(process.cwd(), "migrations/0286_linked_public_cards.sql"), "utf8"));
+    await database.pool.query(await readFile(join(process.cwd(), "migrations/0288_linked_public_cards.sql"), "utf8"));
     expect(await shape()).toEqual(before);
     expect(await takenOf(debate.ref)).toEqual(taken);
   }, 300_000);

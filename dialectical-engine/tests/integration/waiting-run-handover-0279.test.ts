@@ -18,7 +18,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import type { PostgresAskApplication } from "@debateai/api";
 import { WorkItemRepository } from "@debateai/battery";
 import { costEnvelopeDay, preStartSpendRef, recordPreStartCharge, withSpendDecisionLock, type PersonWindow } from "@debateai/budget";
-import { PLAN_TIER_ROSTERS, PublicDebateSchema, type AskRequest, type PathId, type Session } from "@debateai/contract";
+import { PLAN_TIER_ROSTERS, PublicDebateSchema, type AskRequest, type PathId, type PurposeLines, type Session } from "@debateai/contract";
 import {
   ContentCipher, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, loadKek
 } from "../../packages/crypto/src/index.js";
@@ -26,12 +26,14 @@ import {
   configureContentEncryption, contentCipherFor, EntitlementRepository, migrate, PostgresDigModelRepository, PostgresDigPicksRepository,
   PostgresInvestigationRepository, PostgresPublicTreeRepository, PostgresStartPathsStore, RunRepository, RunWaitRepository, type Pool
 } from "@debateai/db";
-import { debateShapePolicyStartValues, debateShapeStartStepStartValues, parseDebateShapePolicy } from "@debateai/register";
+import { END_GAME_ATTACKERS_START, debateShapePolicyStartValues, debateShapeStartStepStartValues, parseDebateShapePolicy } from "@debateai/register";
 import { DEBATE_ROLES } from "@debateai/kernel";
 import { PostgresAskAdmissionGate } from "../../apps/api/src/release-state.js";
 import { ASK_CLARIFY_SPEND_REF } from "../../apps/api/src/ask-clarify.js";
 import { RUN_STOP_CODES_NOT_OURS } from "../../apps/api/src/failed-tasks.js";
 import { PostgresLiveMarksRepository } from "../../apps/api/src/live/marks.js";
+import { postgresPurposeLines } from "../../apps/api/src/purpose-lines.js";
+import { purposeLinesOf } from "../../apps/runner/src/path-rewrite-sources.js";
 import { postgresRunnerRetirementStore } from "../../apps/runner/src/runner-retirement.js";
 import { PostgresHeldCopyRepository } from "../../packages/db/src/held-copy.js";
 import { fixtureDiscoveredPanel, fixtureStructuralCeiling } from "../support/discoveredPanel.js";
@@ -155,13 +157,13 @@ async function pressed(release: string, who: StoryEncryptedOwner, parent: Pick<A
 }
 const pick = { kind: "OWN_VIEW" as const, suggestion_id: null, place: "path:b1", text: "Storms close it for days." };
 /** The person's email tick, a small charge made before Start and given to this run, and its chosen paths: as each is stored. */
-async function belongings(who: StoryEncryptedOwner, run: string, debateRun: string): Promise<void> {
+async function belongings(who: StoryEncryptedOwner, run: string, debateRun: string, source: "DIG_PICKS" | "MENU" = "DIG_PICKS"): Promise<void> {
   const charge = randomUUID();
   const tryRef = randomBytes(32).toString("hex");
   await seeded([
-    ["INSERT INTO identity.finished_mail_wish (owner_ref,run_id,debate_run_id,dig,mail_locale) VALUES ($1,$2,$3,true,'en')", [who.ownerRef, run, debateRun]],
+    ["INSERT INTO identity.finished_mail_wish (owner_ref,run_id,debate_run_id,dig,mail_locale) VALUES ($1,$2,$3,$4,'en')", [who.ownerRef, run, debateRun, source === "DIG_PICKS"]],
     ["INSERT INTO identity.pre_start_try (charge_id,owner_ref,try_ref,run_id,linked_at) VALUES ($1,$2,$3,$4,now())", [charge, who.ownerRef, tryRef, run]]]);
-  expect(await new PostgresStartPathsStore(pools.runtime).recordStartPaths(Object.freeze({ runId: run, source: "DIG_PICKS", width: 2, chosenBy: "PERSON",
+  expect(await new PostgresStartPathsStore(pools.runtime).recordStartPaths(Object.freeze({ runId: run, source, width: source === "MENU" ? 3 : 2, chosenBy: "PERSON",
     carryOnToReport: false, menu: null, paths: Object.freeze([1, 2].map((no) => Object.freeze({
       pathId: `b${String(no)}` as PathId, pathNo: no, author: "AI_SUGGESTION" as const, title: `Path ${String(no)}`, question: `What does path ${String(no)} weigh?`,
       ownWords: Object.freeze([]), viewpoints: Object.freeze([{ viewpointId: `pt1${String(no)}`, pickNo: null, title: `Path ${String(no)}`,
@@ -353,6 +355,47 @@ describe("0279: work that waits through an upload starts in the new release on t
     // Nobody's second tick starts anything again.
     minuteLater();
     await expect(api(NEW, { dispatched }).wakeWaitingRuns()).resolves.toMatchObject({ waiting: 0, started: 0 });
+  }, 300_000);
+
+  it("a debate that asked for a thing: the wish, the assumed answer, the harm mark, its paths and its receipt go with it, under a version that writes no such answers", async () => {
+    const [bo, cy] = [await account(), await account()];
+    const lines: PurposeLines = { harm: true, answers: [{ question: "What do you want to get?", answer: "A full plan", result: true, brief: "Every step, with its date" },
+      { question: "Who is it for?", answer: "The whole town", assumed: true }] };
+    const policy = { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() };
+    const store = postgresPurposeLines(pools.runtime);
+    // The release before writes such answers: its receipt says so.
+    const asks = async (who: StoryEncryptedOwner): Promise<string> => {
+      const accepted = await inside(who, () => api(OLD, { extra: { debateShapePolicy: { ...policy, endGameAttackers: END_GAME_ATTACKERS_START } } })
+        .submit({ ...ASK, purpose_lines: lines }, sessionOf(who), { kind: "server", userId: who.userId, ownerRef: who.ownerRef }));
+      expect(accepted.status).toBe("WAITING");
+      expect(await one<string>("SELECT envelope_basis->>'formula_version' AS value FROM core.run WHERE run_id=$1", [accepted.run_ref])).toBe("DR-185-shape-v2-end-game");
+      await belongings(who, accepted.run_ref, accepted.run_ref, "MENU");
+      return accepted.run_ref;
+    };
+    const [run, lost] = [await asks(bo), await asks(cy)];
+    // The route stores the lines right after the ask (cy's never landed).
+    expect(await inside(bo, () => store.record(bo.ownerRef, run, lines))).toBe("RECORDED");
+    const [before, receipt] = [await everythingAbout(run), await one<unknown>("SELECT envelope_basis AS value FROM core.run WHERE run_id=$1", [run])];
+    expect([...before.keys()]).toEqual(expect.arrayContaining(["identity.run_purpose_lines", "core.start_path_set"]));
+    await switchTo(NEW, OLD);
+    monthSpent = false;
+    minuteLater();
+    const said = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const [dispatched, probes]: [string[], string[]] = [[], []];
+    await expect(api(NEW, { dispatched, probes, extra: { debateShapePolicy: policy, purposeLines: store } }).wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 1 });
+    expect([dispatched, probes]).toEqual([[run], []]);
+    const written = added(before, await everythingAbout(run));
+    delete written["core.run_wait_reason"];
+    expect(written).toEqual({ ...OWN_START, "identity.run_handover": 1 });
+    expect(await one<unknown>("SELECT envelope_basis AS value FROM core.run WHERE run_id=$1", [run])).toEqual(receipt);
+    // The new release's runner opens them as the person left them.
+    if (contentCipherFor(runner) === undefined) configureContentEncryption(runner, contentCipherFor(database.pool)!);
+    expect(await purposeLinesOf(runner, run)).toEqual(lines);
+    // Never an ordinary debate in its place: closed at its turn, uncharged, and the operator reads why.
+    expect(await jobs(lost)).toEqual([{ state: "FAILED", terminal_reason: "RUN_SETUP_FAILED:CHOICE_UNAVAILABLE" }]);
+    expect([await rows("identity.run_handover", "run_id", lost), await rows("core.run_supersession", "old_run_id", lost), await rows("ledger.model_spend_hold", "run_id", lost)]).toEqual([0, 0, 0]);
+    expect(said.mock.calls.map(([line]) => JSON.parse(String(line)) as Record<string, unknown>).filter((line) => line.event === "api.wait.readmission_ask_again"))
+      .toEqual([{ event: "api.wait.readmission_ask_again", runId: lost, code: "READMISSION_END_GAME_NOT_KEPT" }]);
   }, 300_000);
 
   it("without an upload the same dig writes the same about itself, so a hand-over charges and counts nothing more", async () => {

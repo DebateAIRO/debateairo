@@ -143,17 +143,20 @@ describe("S2 identity schema on real PostgreSQL", () => {
       // 0137 public debates: the public debates' contributions, updates and report charges. 0147 the public tree: the sealed copy, a dig's paths, the
       // AI check's pass, the climb's end, the answer's versions, a report and its copy, the skipped texts.
       "public_answer_update",
-      // 0286: the cards a Start holds until its dig has joined.
+      // 0288: the cards a Start holds until its dig has joined.
       "public_card_hold",
       // 0152: what the AI checks on public rows used.
       "public_check_usage",
       "public_climb_done", "public_contribution", "public_contribution_check",
       // 0206: the runner's check's reason for a contribution it refused, a code; it goes with its contribution.
       "public_contribution_refusal",
-      "public_debate_report", "public_debate_update",
+      "public_debate_report",
+      // 0281: the end games a public page shows and its advice flag, sealed under the publication's key beside its copies, once per piece.
+      "public_debate_result",
+      "public_debate_update",
       // 0194 upvotes on public debates: one row per account per public debate; the row leaves with the account.
       "public_debate_upvote",
-      // 0286: the other cards of a dig made of several; they go with its contribution.
+      // 0288: the other cards of a dig made of several; they go with its contribution.
       "public_dig_also_card",
       "public_dig_input",
       // 0151: a report on a public debate and the queue's log; public_review_purged, below, is the receipt of what six months removed.

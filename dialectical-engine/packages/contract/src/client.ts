@@ -191,10 +191,10 @@ import {
 } from "./index.js";
 import type { DeclaredRegion } from "@debateai/kernel";
 import {
-  StartCombineRequestSchema, StartCombineResponseSchema, StartFitRequestSchema, StartFitResponseSchema, StartListsEventSchema,
-  StartListsRequestSchema, StartMergeEventSchema, StartMergeRequestSchema, type StartCombineRequest, type StartCombineResponse,
-  type StartFitRequest, type StartFitResponse, type StartListsEvent, type StartListsRequest, type StartMergeRequest,
-  type StartMergeResponse
+  StartCheckEventSchema, StartCheckRequestSchema, StartCombineRequestSchema, StartCombineResponseSchema, StartFitRequestSchema,
+  StartFitResponseSchema, StartListsEventSchema, StartListsRequestSchema, StartMergeEventSchema, StartMergeRequestSchema, type StartCheckEvent,
+  type StartCheckRequest, type StartCombineRequest, type StartCombineResponse, type StartFitRequest, type StartFitResponse, type StartListsEvent,
+  type StartListsRequest, type StartMergeRequest, type StartMergeResponse
 } from "./start-paths.js";
 
 /**
@@ -617,6 +617,8 @@ export interface ContractClient {
     dig_public_under?: string;
     dig_mode?: DigLinkMode;
     dig_picks?: number;
+    /** The person asked for a thing: the share counts the calls that give it. A new question's read only; only when given. */
+    wants_thing?: "1";
   }>): Promise<AskRoomResponse>;
   /** Paid-plans spec §1.2 (U1): the person's windows as whole percentages; 404 when billing is off. */
   getBillingUsage(): Promise<BillingUsageResponse>;
@@ -745,6 +747,11 @@ export interface ContractClient {
   unlinkMemory(answerId: string): Promise<{ memory_link_id: string; state: "UNLINKED" }>;
   readEvents(runId: string): Promise<readonly RunEvent[]>;
   streamEvents(runId: string, consume: (event: RunEvent) => void, signal?: AbortSignal): Promise<void>;
+  /**
+   * Intent first (plan 2026-12-21, Task 5): the check at Next, as a stream of events (POST /v1/asks/paths/check): the signed check, the
+   * language offer, the refusal or none, then its end. It writes no list.
+   */
+  startPathCheck(input: StartCheckRequest, onEvent: (event: StartCheckEvent) => void, signal: AbortSignal): Promise<void>;
   /** V4 start step, Task 10: the lists before Start, as a stream of events (POST /v1/asks/paths/lists). */
   startPathLists(input: StartListsRequest, onEvent: (event: StartListsEvent) => void, signal: AbortSignal): Promise<void>;
   /** The merge of the lists into a menu (POST /v1/asks/paths/merge): its menu, or why there is none. */
@@ -862,6 +869,8 @@ export function createContractClient(
     }
   };
   return Object.freeze({
+    startPathCheck: (input: StartCheckRequest, onEvent: (event: StartCheckEvent) => void, signal: AbortSignal) =>
+      startStepStream("/v1/asks/paths/check", StartCheckRequestSchema.parse(input), StartCheckEventSchema, onEvent, signal),
     startPathLists: (input: StartListsRequest, onEvent: (event: StartListsEvent) => void, signal: AbortSignal) =>
       startStepStream("/v1/asks/paths/lists", StartListsRequestSchema.parse(input), StartListsEventSchema, onEvent, signal),
     async startPathMerge(input: StartMergeRequest, signal?: AbortSignal): Promise<StartMergeResponse> {
@@ -1156,6 +1165,7 @@ export function createContractClient(
       dig_public_under?: string;
       dig_mode?: DigLinkMode;
       dig_picks?: number;
+      wants_thing?: "1";
     }>) => request(`/v1/asks/room?${new URLSearchParams({
       plan_tier: input.plan_tier,
       composition_budget_tier: input.composition_budget_tier,
@@ -1167,7 +1177,8 @@ export function createContractClient(
       ...(input.dig_public_ref === undefined ? {} : { dig_public_ref: input.dig_public_ref }),
       ...(input.dig_public_under === undefined ? {} : { dig_public_under: input.dig_public_under }),
       ...(input.dig_mode === undefined ? {} : { dig_mode: input.dig_mode }),
-      ...(input.dig_picks === undefined ? {} : { dig_picks: String(input.dig_picks) })
+      ...(input.dig_picks === undefined ? {} : { dig_picks: String(input.dig_picks) }),
+      ...(input.wants_thing === undefined ? {} : { wants_thing: input.wants_thing })
     }).toString()}`, AskRoomResponseSchema),
     getBillingUsage: () => request("/v1/billing/usage", BillingUsageResponseSchema),
     getBillingPlans: (place?: Readonly<{ country?: string }>) => {

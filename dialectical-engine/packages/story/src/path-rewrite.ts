@@ -236,7 +236,7 @@ export const PATH_REWRITE_V3_SEALED_CONTRACTS: readonly PromptContract[] = Objec
  * a dig made from a card under the main question, that the path is new and had no earlier fate. Every other word is v3's. A climb's
  * rewrite of a path above stays on v3: it is no dig. DRAFT WORDING, the owner's to approve; v3 stays sealed.
  */
-// DRAFT WORDING — for the owner's review: how firmly "What this dig settled" may be said, in the dig's writer and the update's.
+// APPROVED 22 Dec 2026: how firmly "What this dig settled" may be said, in the dig's writer and the update's.
 export const DIG_RESULT_FIRMNESS_SENTENCE = "Say it as firmly as the dig's points support and no more; where they rest on reasoning alone, "
   + "with nothing looked up, write what the reasoning shows, not that it is an established fact.";
 // DRAFT WORDING — for the owner's review.

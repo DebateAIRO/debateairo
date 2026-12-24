@@ -2,18 +2,22 @@ import {
   StoryFateSchema, cutQuoteAtWordEdge, isPublicAddedPathRef, publicAddedPathPlaceOf, readingLevelOf, type PublicMaterial, type PublicMaterialPath, type StoryFate
 } from "@debateai/contract";
 import {
-  MAIN_ANSWER_UPDATE_CARRIER, PATH_UPDATE_CARRIER, PostgresDigAttemptRunnerRepository, PUBLIC_ANSWER_UPDATE_CARRIER, PUBLIC_DIG_INPUT_CARRIER, PostgresDigPicksRunnerRepository, PostgresPublicDebateRunnerRepository,
+  MAIN_ANSWER_UPDATE_CARRIER, PATH_UPDATE_CARRIER, PostgresDigAttemptRunnerRepository, PostgresPathResultsRepository, PUBLIC_ANSWER_UPDATE_CARRIER, PUBLIC_DIG_INPUT_CARRIER, PostgresDigPicksRunnerRepository, PostgresPublicDebateRunnerRepository, PostgresPublicReviewRepository,
   PostgresPublicTreeRunnerRepository, PostgresTreeUpdateRunnerRepository, RunRepository, decryptContentForRun, encryptAttestedContentForRun, withRunContentLease,
   type MainAnswerTimeRead, type MainAnswerUpdateRead, type PathLineEntry, type Pool, type PublicContributionRead, type WebSealed
 } from "@debateai/db";
 import { TypedDomainError, questionLanguageOf, type QuestionLanguage, type ReadingLevel } from "@debateai/kernel";
-import type { InvestigationCloseInput } from "./investigation-close.js";
+import { MAIN_ANSWER_PAGE_REVIEWED } from "./dig-retry.js";
+import type { EndGameBasis, InvestigationCloseInput } from "./investigation-close.js";
 import type { DossierDig, DossierInput, DossierPath, DossierSource, DossierText } from "./investigation-dossier.js";
 import type { MainAnswerContent, TreeUpdatePorts } from "./path-climb.js";
 import type { PathRewriteDigPath, PathRewriteExtract, PathRewriteParentPath, PathRewritePoint } from "./path-rewrite-material.js";
 import type { PathRewriteContent, PathRewriteDig, PathRewriteSources } from "./path-rewrite.js";
 import { openPublicMaterial, postgresPathRewriteSources, storedDigPathsOf, storedResultDigPathsOf } from "./path-rewrite-sources.js";
 import { readPublicDigChecked, readPublicDigSources } from "./public-dig-sources.js";
+import {
+  alsoSettledOf, noOwnPages, ownFindingsOf, publicEndGameBasisOf, sealedPartsOf, versionPartsOf, type EarlierAnswer, type PathTextRead, type VersionFound
+} from "./public-end-game.js";
 import { readReplayBook, readTrySubjects } from "./run-replay.js";
 
 /**
@@ -131,10 +135,15 @@ export const textOfContent = (value: unknown): Readonly<{ line: string; summary:
 };
 
 /** A row of the line is a public text only when its dig's contribution is ALLOWED: the author's private rewrites and a held or refused dig never are. */
-async function allowedTextsOf(pool: Pool, line: readonly PathLineEntry[]): Promise<ReadonlyMap<string, Readonly<{ written_at: string; line: string; summary: string; fate: StoryFate }>>> {
+async function allowedTextsOf(pool: Pool, line: readonly PathLineEntry[]): Promise<NewerTexts> {
+  return new Map((await allowedRowsOf(pool, line)).map(({ entry, text }) => [entry.position_ref.toLowerCase(), { written_at: entry.recorded_at!, ...text }] as const));
+}
+/** Every such row, oldest first, with what it says and all its sealed text holds. */
+type AllowedRow = Readonly<{ entry: PathLineEntry; content: unknown; text: Readonly<{ line: string; summary: string; fate: StoryFate }> }>;
+async function allowedRowsOf(pool: Pool, line: readonly PathLineEntry[]): Promise<readonly AllowedRow[]> {
   const contributions = new PostgresPublicDebateRunnerRepository(pool);
   const allowed = new Map<string, boolean>();
-  const newest = new Map<string, { written_at: string; line: string; summary: string; fate: StoryFate }>();
+  const rows: AllowedRow[] = [];
   for (const entry of line) {
     if (entry.source !== "PATH_UPDATE" || entry.held || entry.hidden || entry.entry_id === null || entry.content === null || entry.recorded_at === null
       || (entry.state !== "READY" && entry.state !== "READY_WITH_RESERVATION")) continue;
@@ -143,9 +152,9 @@ async function allowedTextsOf(pool: Pool, line: readonly PathLineEntry[]): Promi
     if (allowed.get(key) !== true) continue;
     const opened = await withRunContentLease(pool, [entry.run_id], () => decryptContentForRun<unknown>(pool, entry.run_id, PATH_UPDATE_CARRIER, entry.entry_id!, entry.content, null)).catch(() => null);
     const text = textOfContent(opened);
-    if (text !== null) newest.set(entry.position_ref.toLowerCase(), { written_at: entry.recorded_at, ...text });
+    if (text !== null) rows.push(Object.freeze({ entry, content: opened, text }));
   }
-  return newest;
+  return rows;
 }
 
 /** The dig's level, by walking its contributions up. */
@@ -171,7 +180,10 @@ export function dossierFromMaterial(material: PublicMaterial, input: Readonly<{
   earlier: Readonly<{ version: number; segments: readonly string[] }> | null;
   /** The reading level the writer is told; absent: none (the copy holds none of its own). */
   readingLevel?: ReadingLevel | null;
+  /** Only for a dig that writes the whole answer again (`endGameTreeOf`); absent: every member as before. */
+  endGame?: EndGameTree;
 }>): DossierInput {
+  const { endGame } = input;
   const current = (path: PublicMaterialPath): DossierText | null => {
     const newer = input.newer?.get(path.ref.toLowerCase());
     if (newer !== undefined && (path.written_at === null || newer.written_at > path.written_at)) return Object.freeze({ line: newer.line, summary: newer.summary, fate: newer.fate });
@@ -220,12 +232,35 @@ export function dossierFromMaterial(material: PublicMaterial, input: Readonly<{
       ...(place === null || card === undefined || card === null ? {} : { card: Object.freeze({ place, text: card.line }) })
     });
   }));
-  return Object.freeze({
+  const tree = Object.freeze({
     question: Object.freeze({ line: material.question, place: null, time: null, purpose: null, readingLevel: input.readingLevel ?? null, language: publicLanguageOf(material) }),
     first: Object.freeze({ runId: material.publication_ref, answer: material.answer, paths }),
     digs: input.own === undefined ? digs : Object.freeze([...digs, input.own]),
     earlier: input.earlier
   });
+  return endGame === undefined ? tree : endGameTreeOf(tree, material, endGame);
+}
+
+/** The first debate's run, by which a climb names where it ends, and what a card's digs say beside the path they made (`alsoSettledOf`). */
+export type EndGameTree = Readonly<{ rootRunId: string; alsoSettled: ReadonlyMap<string, readonly string[]> }>;
+/**
+ * The tree as an end game's update reads it (./end-game-after-dig.ts), which finds the dug path by the run it was argued in and its id there:
+ * the first debate stands under its run, as the climb names it, where every other reader has the page's reference; and a path a card made is
+ * marked as one a dig added to it, one path a card whatever was dug from it. A path nobody wrote again says what it said (`current` left out);
+ * null would say it has no answer, which a page never tells. Nothing of this is in the material any AI reads.
+ */
+function endGameTreeOf(tree: DossierInput, material: PublicMaterial, { rootRunId, alsoSettled }: EndGameTree): DossierInput {
+  const paths = tree.first.paths.map((path): DossierPath => {
+    const { current, ...said } = path;
+    const place = publicAddedPathPlaceOf(path.ref);
+    const card = addedCardPathOf(material, path.ref);
+    const also = alsoSettled.get(path.ref) ?? [];
+    return Object.freeze({ ...said, ...(current === null || current === undefined ? {} : { current }),
+      ...(place === null ? {} : { added: Object.freeze({ runId: rootRunId, pathId: path.ref, name: path.ref, question: path.storyLine, places: Object.freeze([place]),
+        ...(card === null ? {} : { card: Object.freeze({ place, text: card.line }) }), ...(also.length === 0 ? {} : { alsoSettled: also }) }) }) });
+  });
+  const under = (dig: DossierDig): DossierDig => (dig.parentRunId === material.publication_ref ? Object.freeze({ ...dig, parentRunId: rootRunId }) : dig);
+  return Object.freeze({ ...tree, first: Object.freeze({ ...tree.first, runId: rootRunId, paths: Object.freeze(paths) }), digs: Object.freeze(tree.digs.map(under)) });
 }
 
 /** The dossier a public report's writer reads: the copy, its newest report as the earlier one, and the reading level the debate was asked at (none on a copy kept without it). */
@@ -247,6 +282,10 @@ export function withReadingLevel(input: DossierInput, readingLevel: ReadingLevel
   return Object.freeze({ ...input, question: Object.freeze({ ...input.question, readingLevel }) });
 }
 
+/** A version's texts, from its sealed content; null when it does not read (also a private copy's). */
+export const segmentsOf = (opened: unknown): readonly string[] | null => (isRecord(opened) && Array.isArray(opened.segments)
+  && opened.segments.every((segment) => typeof segment === "string") ? opened.segments as readonly string[] : null);
+
 /** Whether the root's key still lives: 0138's reader answers null once it does not. */
 const rootLives = async (tree: PostgresTreeUpdateRunnerRepository, rootRunId: string): Promise<boolean> => (await tree.readMainAnswers(rootRunId)) !== null;
 
@@ -258,6 +297,45 @@ const goneVersionAfter = (rows: readonly MainAnswerUpdateRead[], after: string):
 
 /** Task 56g: whether a finished version 0147 does not hold (0166's list: 0138's, or the page's copy of one an erasure took) was written after `after`. */
 const keptVersionAfter = (times: readonly MainAnswerTimeRead[], after: string): boolean => times.some((time) => Date.parse(time.recorded_at) > Date.parse(after));
+
+/** The answer the page shows, as an earlier answer, once a dig changed it; null: the first one still stands. */
+export const pageAnswerOf = (page: PublicMaterial): EarlierAnswer | null =>
+  page.main_answer === null ? null : Object.freeze({ version: page.main_answer.version, segments: page.main_answer.segments });
+
+const same = (left: string, right: string): boolean => left.toLowerCase() === right.toLowerCase();
+
+/** The path of the first debate a dig's work ends on, up a lane's own climb: the one it dug, or the one its climb reaches. */
+export async function rootPathOf(readClimbNext: TreeUpdatePorts["tree"]["readClimbNext"], digRunId: string): Promise<string | null> {
+  let reached: string | null = null;
+  for (let next = await readClimbNext(digRunId), hops = 0; next !== null && hops < 12; hops += 1) {
+    reached = next.position_ref;
+    next = await readClimbNext(next.parent_run_id);
+  }
+  return reached;
+}
+
+/** This dig as a lane read it: `content` its own rewrite's sealed row, `rootPath` the debate's path its work ends on, `onRoot` whether it dug that one itself. */
+export type OwnDigRead = Readonly<{ runId: string; rootPath: string | null; onRoot: boolean; level: number; finishedAt: string;
+  picks: readonly Readonly<{ text: string; author: DossierDig["picks"][number]["by"] }>[]; digPaths: readonly PathRewriteDigPath[]; content: unknown; sources: readonly DossierSource[] }>;
+/**
+ * What the whole answer is written again from after a dig on a public page or a private copy (./public-end-game.ts has the rule): `rows` the
+ * finished texts of the debate's own paths the lane may read, oldest first; `own` null when this dig's own rewrite is not there to read.
+ */
+export function publicEndGameInputOf(input: Readonly<{ page: PublicMaterial; again: Readonly<{ basis: EndGameBasis; earlier: EarlierAnswer | null }>; rootRunId: string;
+  ask: Readonly<{ depthParams: Parameters<typeof readingLevelOf>[0]; planTier: string | null }>; rows: readonly (PathTextRead & Readonly<{ fate: StoryFate; written_at: string }>)[]; own: OwnDigRead | null }>): InvestigationCloseInput {
+  const { page, again, own } = input;
+  const findings = own === null ? null : ownFindingsOf(own.content, own.digPaths);
+  const dig: DossierDig | undefined = own === null ? undefined : Object.freeze({ runId: own.runId, parentRunId: page.publication_ref, positionRef: own.rootPath, level: own.level,
+    finishedAt: own.finishedAt, picks: Object.freeze(own.picks.map((pick) => Object.freeze({ text: pick.text, by: pick.author }))), rewrite: null,
+    ownMaterial: Object.freeze({ answer: Object.freeze([]), paths: own.digPaths, sources: own.sources }), ...(findings?.result == null ? {} : { result: findings.result }) });
+  const alsoSettled = alsoSettledOf(page, again.basis.notebook, input.rows,
+    own === null || findings === null || !own.onRoot || own.rootPath === null ? null : { positionRef: own.rootPath, lines: findings.lines });
+  const tree = dossierFromMaterial(page, { ...(dig === undefined ? {} : { own: dig }), endGame: { rootRunId: input.rootRunId, alsoSettled },
+    newer: new Map(input.rows.map(({ ref, written_at, line, summary, fate }) => [ref.toLowerCase(), { written_at, line, summary, fate }] as const)),
+    earlier: again.earlier ?? pageAnswerOf(page) });
+  return Object.freeze({ input: withReadingLevel(tree, readingLevelOf(input.ask.depthParams)), free: input.ask.planTier === "free", questionLine: page.question,
+    endGame: again.basis });
+}
 
 /** What the climb reads for one public dig (`climbFrom` and `writePublicDigLevel`'s ports). The copy is read once per dig. */
 export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts {
@@ -292,16 +370,86 @@ export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts
     if (sealed === null) throw new TypedDomainError(failure, "Kept only under its run's key");
     return sealed;
   });
+  /**
+   * Where the text of the dig's own turn stands on its path's line (its newest such turn, as `ownTurnOf` reads it). REVIEWED: staff acted on
+   * the page after it was written, or took the dig out: 0150 then hands a finished row over without its content, and nothing else does (a row
+   * the page's sweep skipped is hidden too, but keeps its content). NO_LINE: the page is not public now, so nobody can tell. STANDS: anything
+   * else, a dig with no turn too.
+   */
+  const ownTextOf = async (parentRunId: string): Promise<"STANDS" | "REVIEWED" | "NO_LINE"> => {
+    const line = await publicTree.readLine(parentRunId);
+    if (line === null) return "NO_LINE";
+    const own = line.filter((entry) => entry.source === "PATH_UPDATE" && entry.kind === "PUBLIC_DIG" && same(entry.run_id, digRunId)).at(-1);
+    return own !== undefined && own.changed !== null && own.content === null ? "REVIEWED" : "STANDS";
+  };
+  /**
+   * Whether staff acted on the page since what is about to be stored was begun. A page still hidden counts: whatever is stored while it is
+   * hidden, 0150 closes when it is put back. The instant between this read and the store is the database's to close.
+   */
+  const reviewedMeanwhile = async (): Promise<boolean> => {
+    const contribution = await contributions.readContribution(digRunId);
+    if (contribution === null) return false;
+    const own = await ownTextOf(contribution.parent_run_id);
+    return own === "REVIEWED" || (own === "NO_LINE" && await new PostgresPublicReviewRepository(pool).isHeld(contribution.publication_ref));
+  };
+  /**
+   * The version a public dig opens from `row`, with the run whose key it is under; null: the page's own answer stands. By `openMainAnswer`'s
+   * rules below, which every reader of a version here goes through.
+   */
+  const openedVersion = async (rootRunId: string, row: MainAnswerUpdateRead): Promise<Readonly<{ row: MainAnswerUpdateRead; under: string; opened: unknown }> | null> => {
+    const lives = await rootLives(liveTree, rootRunId);
+    // Task 56f review: a root whose owner was suspended and is back lives again, and 0138's newest (`row`) is from before; a version a public dig wrote meanwhile
+    // (0147, under that dig's key) is newer, and the page shows it: the next version revises that one. Its dig's key gone since: the page's copy stands for it.
+    const meanwhile = lives ? goneVersionAfter(await publicTree.readGoneAnswers(rootRunId), row.recorded_at) : null;
+    // Task 56g, the mirror: a root not live again (its owner suspended again, or erased after a suspension), and `row` is 0147's newest; a version
+    // written under the root's key while she was back (0138), or the page's copy of it once her erasure took 0138's rows, is newer, and the page
+    // shows it: the page's copy stands for it, so the next version revises that one.
+    if (!lives && keptVersionAfter(await publicTree.readMainAnswerTimes(rootRunId), row.recorded_at)) return null;
+    const found = meanwhile ?? row;
+    // 0150: a row older than the debate's last review step has no content here: the page's copy stands for it, corrected.
+    if (found.content === null || (await contributions.readContribution(found.trigger_run_id))?.outcome !== "ALLOWED") return null;
+    const underRoot = lives && meanwhile === null;
+    const under = underRoot ? rootRunId : found.trigger_run_id;
+    const open = () => withRunContentLease(pool, [under], () => decryptContentForRun<unknown>(pool, under, underRoot ? MAIN_ANSWER_UPDATE_CARRIER : PUBLIC_ANSWER_UPDATE_CARRIER,
+      found.update_id, found.content, null));
+    return Object.freeze({ row: found, under, opened: meanwhile === null ? await open() : await open().catch(() => null) });
+  };
+  /**
+   * The newest version an allowed public dig wrote, past any the owner's private digs wrote since: those are never opened, nor their parts.
+   * Null: none, or the page's own answer stands for it.
+   */
+  const newestPublicVersion = async (rootRunId: string): Promise<VersionFound | null> => {
+    const rows = ((await liveTree.readMainAnswers(rootRunId)) ?? await publicTree.readGoneAnswers(rootRunId))
+      .filter((row) => row.outcome === "READY" || row.outcome === "READY_WITH_RESERVATION");
+    for (const row of [...rows].reverse()) {
+      if ((await contributions.readContribution(row.trigger_run_id))?.outcome !== "ALLOWED") continue;
+      const found = await openedVersion(rootRunId, row);
+      const segments = segmentsOf(found?.opened);
+      return found === null || segments === null ? null
+        : Object.freeze({ key: found.row.update_id, version: found.row.answer_seq, segments, parts: () => versionPartsOf(pool, found.under, found.row.update_id) });
+    }
+    return null;
+  };
   return Object.freeze({
     tree: Object.freeze({
       takeTurn: (input) => publicTree.takeTurn(input),
       readTurn: (updateId) => publicTree.readTurn(updateId),
-      record: (record) => publicTree.record(record),
+      record: async (record) => {
+        // A level above, written from this dig's copy of the page. The dig's own row needs no such look: hiding a page takes every unsettled dig off it (0150).
+        const climbs = record.outcome !== "FAILED" && (await publicTree.readTurn(record.updateId))?.kind === "CLIMB";
+        if (!climbs || !await reviewedMeanwhile()) return publicTree.record(record);
+        const stored = await publicTree.record({ ...record, outcome: "FAILED", failureCode: MAIN_ANSWER_PAGE_REVIEWED, changed: null, fateAfter: null, writerLineage: null, checkerLineage: null, content: null, notChecked: null });
+        // The row there is not the one the climb wrote: ALREADY has it read what the row says, so nothing above is written.
+        return stored === "RECORDED" ? "ALREADY" : stored;
+      },
       readLine: (runId) => publicTree.readLine(runId),
       readClimbNext: (runId) => publicTree.readClimbNext(runId),
       markDigSettled: (runId) => liveTree.markDigSettled(runId),
       readMainAnswers: async (runId) => (await liveTree.readMainAnswers(runId)) ?? publicTree.readGoneAnswers(runId),
-      recordMainAnswer: async (record) => {
+      recordMainAnswer: async (written) => {
+        const { endGameParts: _parts, ...bare } = written;
+        const record = written.outcome === "FAILED" || !await reviewedMeanwhile() ? written
+          : { ...bare, outcome: "FAILED" as const, failureCode: MAIN_ANSWER_PAGE_REVIEWED, writerLineage: null, checkerLineage: null, content: null };
         if (await rootLives(liveTree, record.rootRunId)) return liveTree.recordMainAnswer(record);
         const stored = await publicTree.recordGoneAnswer(record);
         return Object.freeze({ outcome: stored.outcome === "NOT_PUBLIC" ? "NOT_LIVE" as const : stored.outcome, answerSeq: stored.answerSeq });
@@ -351,30 +499,39 @@ export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts
       : sealUnder(digRunId, PUBLIC_ANSWER_UPDATE_CARRIER, updateId, content, "MAIN_ANSWER_ENCRYPTION_REQUIRED"),
     // Only a version a public contribution caused is ever opened here. A version from the author's private digs (0138 lists them too, for the bookkeeping of "based on") stays
     // shut: no prompt holds it, and the page's own main answer stands in for it.
-    openMainAnswer: async (rootRunId, row) => {
-      const lives = await rootLives(liveTree, rootRunId);
-      // Task 56f review: a root whose owner was suspended and is back lives again, and 0138's newest (`row`) is from before; a version a public dig wrote meanwhile
-      // (0147, under that dig's key) is newer, and the page shows it: the next version revises that one. Its dig's key gone since: the page's copy stands for it.
-      const meanwhile = lives ? goneVersionAfter(await publicTree.readGoneAnswers(rootRunId), row.recorded_at) : null;
-      // Task 56g, the mirror: a root not live again (its owner suspended again, or erased after a suspension), and `row` is 0147's newest; a version
-      // written under the root's key while she was back (0138), or the page's copy of it once her erasure took 0138's rows, is newer, and the page
-      // shows it: the page's copy stands for it, so the next version revises that one.
-      if (!lives && keptVersionAfter(await publicTree.readMainAnswerTimes(rootRunId), row.recorded_at)) return null;
-      const found = meanwhile ?? row;
-      // 0150: a row older than the debate's last review step has no content here: the page's copy stands for it, corrected.
-      if (found.content === null || (await contributions.readContribution(found.trigger_run_id))?.outcome !== "ALLOWED") return null;
-      const underRoot = lives && meanwhile === null;
-      const under = underRoot ? rootRunId : found.trigger_run_id;
-      const open = () => withRunContentLease(pool, [under], () => decryptContentForRun<unknown>(pool, under, underRoot ? MAIN_ANSWER_UPDATE_CARRIER : PUBLIC_ANSWER_UPDATE_CARRIER,
-        found.update_id, found.content, null));
-      const opened = meanwhile === null ? await open() : await open().catch(() => null);
-      return isRecord(opened) && Array.isArray(opened.segments) && opened.segments.every((segment) => typeof segment === "string") ? opened.segments as readonly string[] : null;
+    openMainAnswer: async (rootRunId, row) => segmentsOf((await openedVersion(rootRunId, row))?.opened),
+    // The structure and the notebook of a version, each its own part, under the key and with the run its text is under (`sealMainAnswer`).
+    sealEndGameParts: async (rootRunId, updateId, parts) => {
+      const under = (await rootLives(liveTree, rootRunId)) ? rootRunId : digRunId;
+      return sealedPartsOf(updateId, parts, (carrier, id, content) => sealUnder(under, carrier, id, content, "MAIN_ANSWER_ENCRYPTION_REQUIRED"));
     },
+    pagesOf: noOwnPages,
     answerInputOf: async (rootRunId, earlier): Promise<InvestigationCloseInput | null> => {
       const page = await material();
       const contribution = await contributions.readContribution(digRunId);
       const ask = await runs.readStoredAsk(digRunId);
       if (contribution === null || ask === null) return null;
+      // Staff acted on the page after this dig's material was made: the copy may hold what they took out, so nothing is written from it. While
+      // the page is not public nobody can tell: an input not read, for a later pass.
+      const own = await ownTextOf(contribution.parent_run_id);
+      if (own === "NO_LINE") return null;
+      if (own === "REVIEWED") {
+        throw new TypedDomainError(MAIN_ANSWER_PAGE_REVIEWED, "Staff changed the page after this dig's own copy of it was made");
+      }
+      const again = await publicEndGameBasisOf({ material: page, hasEndGame: () => new PostgresPathResultsRepository(pool).readHasEndGame(rootRunId),
+        newest: () => newestPublicVersion(rootRunId) });
+      if (again !== null) {
+        // The debate's own line alone says what its paths say now: a dig's paths share their names (b1, b2, …) with the debate's.
+        const rows = await allowedRowsOf(pool, (await publicTree.readLine(rootRunId)) ?? []);
+        const onRoot = same(contribution.parent_run_id, rootRunId);
+        const parentRows = onRoot ? rows : await allowedRowsOf(pool, (await publicTree.readLine(contribution.parent_run_id)) ?? []);
+        const ownRow = parentRows.filter(({ entry }) => same(entry.run_id, digRunId) && entry.climb_step === 0).at(-1);
+        const stored = await storedInput();
+        return publicEndGameInputOf({ page, again, ask, rootRunId, rows: rows.map(({ entry, text }) => ({ ref: entry.position_ref, written_at: entry.recorded_at!, ...text })),
+          own: stored === null || ownRow === undefined ? null : { runId: digRunId, rootPath: await rootPathOf((runId) => publicTree.readClimbNext(runId), digRunId), onRoot,
+            level: await levelOf(publicTree, digRunId), finishedAt: contribution.contributed_at, picks: (await picks.read(digRunId))?.picks ?? [], digPaths: stored.digPaths,
+            content: ownRow.content, sources: await ownDossierSources(stored.digPaths) } });
+      }
       // Everything written since the copy, on the dig's own line up to the first debate.
       const newer = new Map<string, Readonly<{ written_at: string; line: string; summary: string; fate: StoryFate }>>();
       for (let at: string | null = contribution.parent_run_id, hops = 0; at !== null && hops < 12; hops += 1) {
@@ -389,8 +546,10 @@ export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts
         picks: Object.freeze((kept?.picks ?? []).map((pick) => Object.freeze({ text: pick.text, by: pick.author }))), rewrite: null,
         ownMaterial: Object.freeze({ answer: Object.freeze([]), paths: stored.digPaths, sources: await ownDossierSources(stored.digPaths) }) });
       const input = dossierFromMaterial(page, { newer, ...(ownDig === undefined ? {} : { own: ownDig }),
-        earlier: earlier ?? (page.main_answer === null ? null : Object.freeze({ version: page.main_answer.version, segments: page.main_answer.segments })) });
-      return Object.freeze({ input: withReadingLevel(input, readingLevelOf(ask.depthParams)), free: ask.planTier === "free", questionLine: page.question });
+        earlier: earlier ?? pageAnswerOf(page) });
+      // The debate never had an end game: the ordinary answer update writes its next version.
+      return Object.freeze({ input: withReadingLevel(input, readingLevelOf(ask.depthParams)), free: ask.planTier === "free", questionLine: page.question,
+        endGame: null });
     },
     payerOf: async (runId: string) => {
       const asker = (await runs.readStoredAsk(runId))?.askerId;

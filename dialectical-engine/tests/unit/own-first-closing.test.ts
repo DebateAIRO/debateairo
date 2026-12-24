@@ -82,7 +82,7 @@ function reportPorts(world: World): InvestigationReportPorts {
       reopen: async () => "ALREADY_OPEN" as const
     },
     owns: async (ownerRef, runId) => isOwner(ownerRef) && owned(runId),
-    openRootContent: async (_root, items) => items.map(() => CONTENT)
+    openRootContent: async (_root, items) => items.map(() => CONTENT), readReportEndGames: async () => new Map(), readAdviceLine: async () => null
   };
 }
 
@@ -122,6 +122,7 @@ function apiOver(world: World, input: Readonly<{ ownClosings?: boolean; publicFl
         }
       } as never,
       contributions: {} as never,
+      readPublicPageForDig: async () => null,
       readPublicDebate: async (publicationRef: string) => publicationRef === PUBLICATION ? ({ public_ref: PUBLICATION } as never) : null
     },
     // 0151's read of the run a publication is of (`PostgresPublicFlagRepository.readTarget`).
