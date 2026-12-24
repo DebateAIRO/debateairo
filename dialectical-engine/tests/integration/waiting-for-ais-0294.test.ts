@@ -802,6 +802,29 @@ describe("0294: a person takes back a debate that is back in line", () => {
     expect([await jobs(deleted.run), await served(deleted.question)]).toEqual([[], true]);
   });
 
+  it("being deleted by its person: nothing starts it, Cancel does not find it, and its question has served; before there is such a step nothing is", async () => {
+    const ana = await account();
+    const { run, question } = await backAgain(ana);
+    const client = await database.pool.connect();
+    // The function of the step that deletes debates, answering for this run alone; taken back with the transaction.
+    const ask = async (sql: string, values: readonly unknown[] = [run]) => (await client.query<{ value: unknown }>(sql, [...values])).rows[0]!.value;
+    try {
+      await client.query("BEGIN");
+      await client.query("CREATE SCHEMA IF NOT EXISTS debate_deletion");
+      const stands = await ask("SELECT to_regprocedure('debate_deletion.is_leaving(uuid)') IS NOT NULL AS value", []);
+      expect([await ask("SELECT core.run_is_leaving($1) AS value"), await ask("SELECT identity.run_question_state($1) AS value")]).toEqual([false, "WAITING"]);
+      if (stands !== true) await client.query("CREATE FUNCTION debate_deletion.is_leaving(uuid) RETURNS boolean LANGUAGE sql STABLE AS 'SELECT true'");
+      else await client.query("CREATE OR REPLACE FUNCTION debate_deletion.is_leaving(p_run_id uuid) RETURNS boolean LANGUAGE sql STABLE AS 'SELECT true'");
+      expect(await ask("SELECT core.start_returned_run($1,now(),NULL,NULL) AS value")).toBe("NOT_WAITING");
+      expect(await ask("SELECT identity.take_back_waiting_run($2,$1) AS value", [run, ana.ownerRef])).toEqual({ outcome: "NOT_FOUND", question_kept: false });
+      expect(await ask("SELECT identity.run_question_state($1) AS value")).toBe("SERVED");
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+    }
+    expect([await inLine(run), await jobs(run), await served(question)]).toEqual([true, [], false]);
+  });
+
   it("admitted again under another address, and that one is back in line: Cancel on either address takes it back, with the question the first was started from", async () => {
     const ana = await account();
     const question = await keptQuestion(ana);

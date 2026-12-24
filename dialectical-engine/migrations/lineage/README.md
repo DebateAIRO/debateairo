@@ -5821,9 +5821,12 @@ which holds back nobody and which the release before knows how to pick up, and t
   - `identity.run_question_state(run)`, new, nobody's: WAITING, STARTING (it asked no AI yet), SERVED or RETURNED, read of the run that took its
     place (`core.run_last_successor(run)`, new, nobody's). `identity.read_away_questions(owner)` and `identity.read_served_questions(limit)`, new,
     are 0293's two reads by it: a question has served only when its run can go back in line no more.
+- `core.run_is_leaving(run)`, new, nobody's: whether its person is deleting the run. It asks `debate_deletion.is_leaving(run)` by name when a step
+  has brought that function, and says no until then, so this step stands alone and needs no change when that one comes. A run that is being
+  deleted is not started from the line, its Cancel says NOT_FOUND, and its question has served.
 - Its behaviour on real rows: `tests/integration/waiting-for-ais-0294.test.ts`.
 
-Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: three tables, one view and fourteen functions the release before never reads or calls. No
+Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: three tables, one view and fifteen functions the release before never reads or calls. No
 earlier table, column, trigger, index, function or grant changes, so its `amendsPostconditionsOf` is empty. It writes 0293's table and one FAILED first job of the shape 0293's Cancel writes. No billing relation or function,
 so its manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both `previous.verifierSha256` and its own. It has no
 `replayVerifierSql`: its check is its postcondition digest (the tables, the view and the functions whole), which every later `migrate()` compares,
