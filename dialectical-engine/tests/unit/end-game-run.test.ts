@@ -263,6 +263,19 @@ describe("who attacks the answer", () => {
     for (const repair of ["COMPOSER:SYNTHESIZER:RETRY:2", "COMPOSER:SYNTHESIZER:RETRY:4"]) expect(lastFor([repair]), repair).toBeNull();
     expect(lastFor(["COMPOSER:SYNTHESIZER:RETRY:2"], 1)).toMatchObject({ n: 2 });
   });
+
+  it("no attack came back on an answer that was written anew: an older answer's repair on record stops nothing, so this one is attacked too", () => {
+    const two = { candidates: backups.candidates.slice(0, 2) };
+    const lost = [{ n: 1, providerRef: THIRD, error: new Error("lost") }];
+    const [FIRST, REPAIR, BACKUP, BACKUP_REPAIR] = ["COMPOSER:SYNTHESIZER:INITIAL:1", "COMPOSER:SYNTHESIZER:RETRY:2", "COMPOSER:SYNTHESIZER:RETRY:3", "COMPOSER:SYNTHESIZER:RETRY:4"] as const;
+    const lastFor = (held: Readonly<Record<string, string>>) => endGameLastAttackerFor({ backups: two, count: 2, turn: 0, modelOf: (ref) => ref,
+      answeredBy: (matches) => Object.entries(held).filter(([key]) => matches(key)).map(([, ref]) => ref) })(CHECKER, lost);
+    // The writing that repair is of still waits on record: this answer was asked anew. And a repair by another AI is of its own answer.
+    for (const held of [{ [FIRST]: CHECKER, [REPAIR]: CHECKER }, { [BACKUP]: CHECKER, [BACKUP_REPAIR]: CHECKER }, { [REPAIR]: THIRD }]) {
+      expect(lastFor(held), JSON.stringify(held)).toMatchObject({ n: 2, seat: { providerRef: CHECKER } });
+    }
+    expect(lastFor({ [BACKUP]: CHECKER, [REPAIR]: CHECKER })).toBeNull();                                   // its own repair, of the first seat
+  });
 });
 
 describe("what is on record at the answer's keys", () => {

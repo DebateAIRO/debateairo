@@ -160,12 +160,11 @@ export function endGameAttackersFor(input: Readonly<{ backups: StoryCheckerBacku
 
 /**
  * The writer's own attack when none came back in a one-company debate (`EndGameCall.lastAttacker`), whatever it failed at before: nobody else is
- * left. Never once this turn's repair is recorded: a new finding would change the repair's words and buy it again.
+ * left. Never once this very answer's repair is recorded (`ownRepairOnRecord`): a new finding would change the repair's words and buy it again.
  */
 export function endGameLastAttackerFor(input: Readonly<{ backups: StoryCheckerBackups; count: number; turn: number; answeredBy: AnsweredBy;
   modelOf: (providerRef: string) => string }>): NonNullable<EndGameCall["lastAttacker"]> {
-  const repairKeys = new Set([endGameCallSiteKey("REPAIR", false, input.turn), endGameCallSiteKey("REPAIR", true, input.turn)]);
-  return (writerRef, lost) => input.answeredBy((key) => repairKeys.has(key)).length > 0 ? null
+  return (writerRef, lost) => ownRepairOnRecord(input.answeredBy, input.turn, writerRef) ? null
     : oneCompanyLastAttacker(input.backups, writerRef, input.count, input.modelOf, lost);
 }
 
