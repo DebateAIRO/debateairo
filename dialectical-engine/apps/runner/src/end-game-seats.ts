@@ -46,13 +46,15 @@ export function attackerSeats(backups: StoryCheckerBackups, writerRef: string, c
 
 /**
  * One company wrote the debate: the attackers in the candidates' order, which the runner makes another company's AIs, where they can be asked,
- * then the company's other models; the writer's own model last; each model at most once, so a company of one model has one attacker, the
- * writer's AI on a fresh call when nobody else can be asked. `modelOf` names the model behind a provider ref.
+ * then the company's other models, each model at most once. The model that wrote the answer attacks it only when it stands alone, on a fresh
+ * call: with another to ask there are fewer attackers than `count`, never the writer in an empty seat. A writer's attack an earlier copy
+ * paid for keeps its seat. `modelOf` names the model behind a provider ref.
  */
 export function oneCompanyAttackerSeats(backups: StoryCheckerBackups, writerRef: string, count: number, modelOf: (ref: string) => string,
   recordedAt: (n: number) => readonly string[] = () => []): readonly AttackerSeat[] {
   const writerModel = modelOf(writerRef);
-  const order = [...backups.candidates.filter((candidate) => modelOf(candidate.providerRef) !== writerModel),
-    ...backups.candidates.filter((candidate) => candidate.providerRef === writerRef)];
+  const others = backups.candidates.filter((candidate) => modelOf(candidate.providerRef) !== writerModel);
+  const paidFor = Array.from({ length: count }, (_, at) => recordedAt(at + 1)).flat().includes(writerRef);
+  const order = others.length > 0 && !paidFor ? others : [...others, ...backups.candidates.filter((candidate) => candidate.providerRef === writerRef)];
   return seatsOf(order, count, (candidate) => modelOf(candidate.providerRef), new Set(), recordedAt);
 }

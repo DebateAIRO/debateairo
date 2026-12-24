@@ -61,28 +61,31 @@ describe("oneCompanyAttackerSeats: that company's own AIs, each model once", () 
   const oneCompany: StoryCheckerBackups = Object.freeze({ candidates: [big, small] });
   const modelOf = (ref: string): string => (ref === "a/big-again" ? "a/big" : ref);
 
-  it("the other models first, then the writer's own; no more seats than models", () => {
-    expect(oneCompanyAttackerSeats(oneCompany, "a/big", 2, modelOf).map((entry) => entry.seat.providerRef)).toEqual(["a/small", "a/big"]);
-    expect(seated(oneCompanyAttackerSeats(oneCompany, "a/big", 3, modelOf))).toEqual([[1, "a/small"], [2, "a/big"]]);
+  it("the other models only: fewer seats than the plan's number, never the writer's model in an empty one", () => {
+    for (const count of [2, 3]) expect(seated(oneCompanyAttackerSeats(oneCompany, "a/big", count, modelOf)), String(count)).toEqual([[1, "a/small"]]);
     expect(seated(oneCompanyAttackerSeats(oneCompany, "a/big", 1, modelOf))).toEqual([[1, "a/small"]]);
     expect(oneCompanyAttackerSeats(oneCompany, "a/big", 0, modelOf)).toEqual([]);
   });
 
-  it("another company's AI in the candidates comes before the company's own; it takes a seat from the writer's model", () => {
+  it("another company's AI in the candidates comes before the company's own; the writer's model takes no seat beside either", () => {
     const other = member("b/x", "b");
     expect(seated(oneCompanyAttackerSeats({ candidates: [other, big, small] }, "a/big", 2, modelOf))).toEqual([[1, "b/x"], [2, "a/small"]]);
     expect(seated(oneCompanyAttackerSeats({ candidates: [other, big] }, "a/big", 1, modelOf))).toEqual([[1, "b/x"]]);
-    expect(seated(oneCompanyAttackerSeats({ candidates: [other, big, small] }, "a/big", 3, modelOf))).toEqual([[1, "b/x"], [2, "a/small"], [3, "a/big"]]);
+    expect(seated(oneCompanyAttackerSeats({ candidates: [other, big, small] }, "a/big", 3, modelOf))).toEqual([[1, "b/x"], [2, "a/small"]]);
+    expect(seated(oneCompanyAttackerSeats({ candidates: [other, big] }, "a/big", 3, modelOf))).toEqual([[1, "b/x"]]);
   });
 
   it("one model: it attacks its own answer, once; a second way to the same model takes no seat", () => {
     expect(seated(oneCompanyAttackerSeats({ candidates: [big] }, "a/big", 3, modelOf))).toEqual([[1, "a/big"]]);
-    expect(seated(oneCompanyAttackerSeats({ candidates: [big, member("a/big-again", "a"), small] }, "a/big", 3, modelOf))).toEqual([[1, "a/small"], [2, "a/big"]]);
+    expect(seated(oneCompanyAttackerSeats({ candidates: [big, member("a/big-again", "a")] }, "a/big", 3, modelOf))).toEqual([[1, "a/big"]]);
+    expect(seated(oneCompanyAttackerSeats({ candidates: [big, member("a/big-again", "a"), small] }, "a/big", 3, modelOf))).toEqual([[1, "a/small"]]);
   });
 
   it("a recorded seat keeps its AI at its own number; one that is no candidate never sits", () => {
-    expect(seated(oneCompanyAttackerSeats(oneCompany, "a/big", 2, modelOf, (n) => (n === 2 ? ["a/small"] : [])))).toEqual([[1, "a/big"], [2, "a/small"]]);
-    expect(seated(oneCompanyAttackerSeats(oneCompany, "a/big", 2, modelOf, () => ["b/x"]))).toEqual([[1, "a/small"], [2, "a/big"]]);
+    expect(seated(oneCompanyAttackerSeats(oneCompany, "a/big", 2, modelOf, (n) => (n === 2 ? ["a/small"] : [])))).toEqual([[2, "a/small"]]);
+    expect(seated(oneCompanyAttackerSeats(oneCompany, "a/big", 2, modelOf, () => ["b/x"]))).toEqual([[1, "a/small"]]);
+    // The writer attacked while it was alone, and that was paid for: it keeps its seat, and the model that is there now takes the next.
+    expect(seated(oneCompanyAttackerSeats(oneCompany, "a/big", 2, modelOf, (n) => (n === 1 ? ["a/big"] : [])))).toEqual([[1, "a/big"], [2, "a/small"]]);
   });
 });
 
