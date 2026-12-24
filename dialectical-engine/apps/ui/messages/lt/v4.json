@@ -225,7 +225,7 @@
   "v4.debate.askAgainNote": "Jūsų klausimas ir pasirinkimai išsaugomi. Krypčių sąrašas sudaromas iš naujo, todėl, kaip ir užduodant bet kurį naują klausimą, sunaudojama šiek tiek jūsų kvotos.",
   "v4.debate.askAgainNoteQuestion": "Jūsų klausimas išsaugomas. Krypčių sąrašas sudaromas iš naujo, todėl, kaip ir užduodant bet kurį naują klausimą, sunaudojama šiek tiek jūsų kvotos.",
   "v4.debate.failedNothingTaken": "Už nepavykusį bandymą nieko nebuvo nuskaičiuota.",
-  "v4.debate.failedSomeTaken": "Įvykdyta dalis sunaudojo šiek tiek jūsų kvotos.",
+  "v4.debate.failedSomeTaken": "This debate used some of your quota.",
   "v4.debate.digFailedBackNote": "Šį gilinimąsi galite pabandyti dar kartą iš žemėlapio.",
   "v4.failed.continue": "Tęsti ten, kur sustojo",
   "v4.failed.continueLine": "Tai, kas jau atlikta, išsaugoma. Tęsdami mokate tik už tai, kas dar neatlikta.",

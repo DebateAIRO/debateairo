@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { StartCombineMember, StartCombineResponse, StartPaths } from "@debateai/contract";
+import type { StartCombineMember, StartCombineRequest, StartCombineResponse, StartPaths } from "@debateai/contract";
 import { contractClient } from "@/lib/contractClient";
 import { I } from "@/components/ui/kit";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { asServersKnowIt, digBoxId, digPicksKey, saying } from "@/lib/v4/beforeStartId";
 import { digNewPickRefusal, digOverlaps, digPairKey, digPathPlanOf, digPathPlanWithPicks, digStartPaths } from "@/lib/v4/digPathPlan";
 import {
   combineMembersKey, pathPlanCombineMembers, pathPlanOwnWords, pathPlanReduce, type PathPlan, type PathPlanAction, type PathPlanRefusal,
@@ -310,9 +311,10 @@ export function useDigPaths(input: DigPathsInput): DigPaths {
       call.abort();
       answered(null);
     }, START_PAGE_WAITS.combineMs);
-    contractClient.startPathCombine({
-      context: { kind: "DIG", parent_run_id: parentRunId }, reading_level: live.current.readingLevel, members: [...members]
-    }, call.signal).then(answered, () => answered(null));
+    const context = { kind: "DIG" as const, parent_run_id: parentRunId };
+    const request = { reading_level: live.current.readingLevel, members: [...members] };
+    asServersKnowIt<StartCombineRequest, StartCombineResponse>([{ context: saying(context, digBoxId(digPicksKey(parentRunId))), ...request }, { context, ...request }],
+      (shape) => contractClient.startPathCombine(shape, call.signal)).then(answered, () => answered(null));
   }, [land]);
 
   // Each path being written gets one combine call for its picks; words already written for the same picks land at once, with no call.

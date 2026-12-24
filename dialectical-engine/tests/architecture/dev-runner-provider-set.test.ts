@@ -351,7 +351,9 @@ describe("production runner provider topology", () => {
     const INTENTIONALLY_ABSENT: Readonly<Record<string, string>> = {
       // c5e0b2862 (debate shape, map stage).
       mapChoices: "A storage seam only: absent, the runner stores and reads a shaped run's map with "
-        + "new MapChoiceRepository(pool) on its own pool, which is the production store; nothing composes it today."
+        + "new MapChoiceRepository(pool) on its own pool, which is the production store; nothing composes it today.",
+      oneCompanyOtherCheckers: "The AIs of other companies that can check a one-company debate again: nothing notices yet that one can "
+        + "be reached, so none is named and the company's own AIs check, which is the runner's behaviour when it is absent."
       // Dig-model revision W3-7: `pathRewrite` is composed (apps/runner/src/path-rewrite-composition.ts), no longer absent.
     };
 

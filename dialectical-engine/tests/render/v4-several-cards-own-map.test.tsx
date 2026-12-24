@@ -33,7 +33,7 @@ vi.mock("@/lib/v4/digBrief", async (original) => (await import("./v4-debate-harn
  * debate the same picks stay one dig, a path for each. The page's own code runs; its reads and the ask are stand-ins; figures are made up.
  */
 const PUBLIC_REF = "f1000000-0000-4000-8000-000000000001";
-const stage = vi.hoisted(() => ({ public: true, running: 0, reads: 0, again: null as null | (() => Promise<unknown>) }));
+const stage = vi.hoisted(() => ({ public: true, running: 0, reads: 0, again: null as null | (() => Promise<unknown>), cancels: [] as string[] }));
 vi.mock("@/lib/v4/publicState", async (original) => {
   const real = await original<Record<string, unknown>>();
   const here = { kind: "PUBLIC" as const, publicRef: "f1000000-0000-4000-8000-000000000001" };
@@ -50,6 +50,7 @@ vi.mock("@/lib/contractClient", async (original) => {
         return { items: [], open_runs: Array.from({ length: stage.running }, (_, at) => ({ run_ref: `r${String(at)}`, state: "RUNNING" })), limit: 30, offset: 0, total: stage.running };
       };
     }
+    if (name === "cancelRun") return async (runId: string) => { stage.cancels.push(runId); return { state: "CANCELLED", question_kept: false }; };
     if (name === "readOwnerPublicChanges") return () => (stage.again ?? (() => Promise.reject(new Error("offline"))))();
     return Reflect.get(target, name, self) as unknown;
   } }) };
@@ -109,7 +110,7 @@ async function mount(width: 1600 | 375 = 1600, more: Readonly<{ privateCopyOn?: 
 beforeEach(() => {
   vi.useFakeTimers();
   resetHarness();
-  Object.assign(stage, { public: true, running: 0, reads: 0, again: null });
+  Object.assign(stage, { public: true, running: 0, reads: 0, again: null, cancels: [] });
 });
 afterEach(async () => {
   await unmountMap();
@@ -186,6 +187,41 @@ describe("several cards under the main question of the person's own public debat
     expect(harness.submit).not.toHaveBeenCalled();
     expect(boxes().filter((box) => box.checked)).toHaveLength(3);
     expect(flat(digButton())).toBe(START(3));
+  });
+
+  it("one of them waits for busy AIs and is taken back while the next is being sent: each other one still goes, once and in order", async () => {
+    const ids = [1, 2, 3].map((n) => `d8000000-0000-4000-8000-00000000000${String(n)}`);
+    harness.digView = (link) => (stage.cancels.includes(link.childRunId)
+      ? { link, state: "FAILED", headline: null, counts: null, terminalReason: "RUN_SETUP_FAILED:CANCELLED_BY_PERSON" }
+      : { link, state: link.childRunId === ids[0] ? "WAITING" : "RUNNING", headline: null, counts: null });
+    let secondStarts: () => void = () => {};
+    const held = new Promise<void>((resolve) => { secondStarts = resolve; });
+    let at = 0;
+    harness.submit = vi.fn(async () => {
+      const mine = at;
+      at += 1;
+      if (mine === 1) await held;
+      return { kind: "STARTED", runId: ids[mine]! } as V4AskOutcome;
+    });
+    await mount();
+    await tick(0, 1, 2);
+    await click(digButton());
+    await advance(DIG_UNDO_MS + 100);
+    await settle();
+    expect(harness.submit).toHaveBeenCalledTimes(2);
+    await click(page().querySelector<HTMLElement>(".m4MapDig")!);
+    await click(buttonNamed(CATALOG["v4.wait.cancel"]!, panel()));
+    await settle();
+    expect(stage.cancels).toEqual([ids[0]]);
+    expect(flat(page().querySelector("[data-dig-taken-back]"))).toBe(CATALOG["v4.undo.cancelled"]);
+    expect(harness.submit).toHaveBeenCalledTimes(2);
+    secondStarts();
+    await settle();
+    await advance(1_000);
+    expect(parents()).toStrictEqual([LEFT_OUT(0), LEFT_OUT(1), LEFT_OUT(2)]);
+    expect(stage.cancels).toEqual([ids[0]]);
+    // The one taken back is no dig of this map; the two others are.
+    expect(page().querySelectorAll(".m4MapDig")).toHaveLength(2);
   });
 
   it("the consent refused starts nothing", async () => {

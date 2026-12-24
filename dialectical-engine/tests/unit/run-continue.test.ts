@@ -87,6 +87,9 @@ describe("a debate whose set-up failed: told to support when it is a fault of ou
     for (const match of gone.matchAll(/: "([A-Z_]+)"/gu)) written.add(match[1]!);
     // The runner's preview gate writes the providers' PREVIEW_TEAM_ONLY, as the API's waker does.
     written.add("PREVIEW_TEAM_ONLY");
+    // The database writes the person's own Cancel of a waiting run (0293).
+    const cancel = readFileSync(new URL("../../migrations/0293_waiting_run_cancel.sql", import.meta.url), "utf8");
+    for (const match of cancel.matchAll(/'RUN_SETUP_FAILED:([A-Z_]+)'/gu)) written.add(match[1]!);
     expect([...written].sort()).toEqual(Object.keys(RUN_SETUP_CODES).sort());
   });
 
@@ -103,7 +106,7 @@ describe("a debate whose set-up failed: told to support when it is a fault of ou
       expect(failedRunContinuable({ ...STOPPED, terminal_reason: reason }, false), code).toBe(false);
     }
     for (const code of ["PLAN_CHANGED", "CHOICE_UNAVAILABLE", "FUNDING_ENDED", "RELEASE_NOT_SERVED", "PREVIEW_TEAM_ONLY",
-      "PUBLIC_DIG_UNDER_REVIEW", "PUBLIC_DIG_NOT_PUBLIC", "PUBLIC_DIG_PARENT_GONE"]) {
+      "PUBLIC_DIG_UNDER_REVIEW", "PUBLIC_DIG_NOT_PUBLIC", "PUBLIC_DIG_PARENT_GONE", "CANCELLED_BY_PERSON"]) {
       expect(runSetupKindOf(`RUN_SETUP_FAILED:${code}`), code).toBe("NOT_A_FAULT");
     }
     expect(runSetupKindOf("RUN_SETUP_FAILED:MEMORY_QUESTION")).toBe("UNCLEAR");
@@ -944,7 +947,7 @@ describe("the contract", () => {
 
   it("57e's `again_of` is gone from the ask: an ask that sends it is refused like any unknown member", () => {
     expect(Object.keys(AskRequestSchema.shape)).not.toContain("again_of");
-    expect(Object.keys(AskRequestSchema.shape).slice(-3)).toEqual(["saved_question_id", "dig_brief_ref", "reads_typed_texts"]);
+    expect(Object.keys(AskRequestSchema.shape).slice(-4)).toEqual(["saved_question_id", "dig_brief_ref", "reads_typed_texts", "before_start_id"]);
   });
 
   it("the typed client's continueRun answers both refusals as data; anything else stays an error", async () => {

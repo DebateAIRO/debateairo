@@ -528,13 +528,15 @@ export function ownerPublicChangesOf(debate: PublicDebate): OwnerPublicChanges {
     if (known === undefined) {
       if (contribution.added_path !== true || !isPublicAddedPathRef(contribution.position_ref)) continue;
       added.set(contribution.position_ref, { position_ref: contribution.position_ref, line: contribution.line, summary: contribution.summary,
-        fate: contribution.fate, added_on: contribution.contributed_on, added_by: contribution.contributor, ...resultOf(contribution) });
+        fate: contribution.fate, added_on: contribution.contributed_on, added_by: contribution.contributor, ...resultOf(contribution),
+        one_company: contribution.one_company });
       continue;
     }
-    // A later contribution on the added path changes its text, as on any path of the page; a later dig of it gives the path its newer result.
+    // A later contribution on the added path changes its text, as on any path of the page; a later dig of it gives the path its newer result,
+    // and whether that dig ran on one company goes with the result.
     added.set(contribution.position_ref, { ...known, line: contribution.line, summary: contribution.summary, fate: contribution.fate,
       ...(contribution.own_rewrite === true && contribution.result !== undefined ? { result: contribution.result, basis: contribution.basis, settled: contribution.settled,
-        still_open: contribution.still_open } : {}) });
+        still_open: contribution.still_open, one_company: contribution.one_company } : {}) });
   }
   const paths = [...added.values()].slice(0, WEB_CONTRACT_LIMITS.pathsMax)
     .map((path) => Object.fromEntries(Object.entries(path).filter(([, value]) => value !== undefined)) as typeof path);

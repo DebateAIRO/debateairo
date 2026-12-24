@@ -282,10 +282,10 @@ apps/api/src/staff/webauthn-codec.ts
 apps/api/src/staff/webauthn-verifier.ts
 apps/api/src/staff/webauthn.ts
 apps/api/src/start-paths-at-ask.ts
+apps/api/src/start-step/before-start.ts
 apps/api/src/start-step/charge.ts
 apps/api/src/start-step/gates.ts
 apps/api/src/start-step/keeping.ts
-apps/api/src/start-step/person-gates.ts
 apps/api/src/start-step/gate-count-log.ts
 apps/api/src/start-step/resume.ts
 apps/api/src/start-step/seats.ts
@@ -453,6 +453,8 @@ apps/runner/src/answer-checker-sources.ts
 apps/runner/src/call-lane-gateway.ts
 apps/runner/src/call-scheduler.ts
 apps/runner/src/cheapest-first.ts
+apps/runner/src/checks-spare-gates.ts
+apps/runner/src/claim-probes.ts
 apps/runner/src/collided-quotes-cli.ts
 apps/runner/src/collided-quotes.ts
 apps/runner/src/cost-readout-cli.ts
@@ -500,6 +502,7 @@ apps/runner/src/engine-material-reader.ts
 apps/runner/src/engine-reduce.ts
 apps/runner/src/failure-site.ts
 apps/runner/src/final-step-backups.ts
+apps/runner/src/gate-book.ts
 apps/runner/src/held-copy-dig.ts
 apps/runner/src/index.ts
 apps/runner/src/investigation-close-sources.ts
@@ -514,6 +517,8 @@ apps/runner/src/migrate-cli.ts
 apps/runner/src/month-pause.ts
 apps/runner/src/notebook.ts
 apps/runner/src/ordered-recorder.ts
+apps/runner/src/other-company-checkers.ts
+apps/runner/src/own-company-checks.ts
 apps/runner/src/own-error-skip.ts
 apps/runner/src/owner-bootstrap-cli.ts
 apps/runner/src/owner-cli.ts
@@ -918,6 +923,7 @@ apps/ui/components/v4/V4AskGate.tsx
 apps/ui/components/v4/V4AskQuestions.tsx
 apps/ui/components/v4/V4BottomStack.tsx
 apps/ui/components/v4/V4Calls.tsx
+apps/ui/components/v4/V4CancelWaiting.tsx
 apps/ui/components/v4/V4ChangesBar.tsx
 apps/ui/components/v4/V4ChoiceChips.tsx
 apps/ui/components/v4/V4CitedText.tsx
@@ -1314,7 +1320,9 @@ apps/ui/lib/v4/answerTeasers.ts
 apps/ui/lib/v4/askConfig.ts
 apps/ui/lib/v4/askHistory.ts
 apps/ui/lib/v4/askText.ts
+apps/ui/lib/v4/beforeStartId.ts
 apps/ui/lib/v4/callCounts.ts
+apps/ui/lib/v4/cancelWaiting.ts
 apps/ui/lib/v4/carryOn.ts
 apps/ui/lib/v4/changes.ts
 apps/ui/lib/v4/clarifyPlace.ts
@@ -1390,6 +1398,7 @@ apps/ui/lib/v4/startUndo.ts
 apps/ui/lib/v4/stateWords.ts
 apps/ui/lib/v4/storage.ts
 apps/ui/lib/v4/suggestions.ts
+apps/ui/lib/v4/takenBack.ts
 apps/ui/lib/v4/trust.ts
 apps/ui/lib/v4/types.ts
 apps/ui/lib/v4/usageRead.ts
@@ -1476,6 +1485,7 @@ packages/billing-core/src/withdrawal-deadline.ts
 packages/budget/src/ai-calls.ts
 packages/budget/src/ai-cost.ts
 packages/budget/src/ai-problems.ts
+packages/budget/src/before-start-rule.ts
 packages/budget/src/cost-envelope.ts
 packages/budget/src/cost-readout.ts
 packages/budget/src/estimate.ts
@@ -1491,6 +1501,7 @@ packages/budget/src/web-estimate.ts
 packages/contract/src/account-memory.ts
 packages/contract/src/ask-question-size.ts
 packages/contract/src/auth-shared.ts
+packages/contract/src/before-start.ts
 packages/contract/src/billing-address.ts
 packages/contract/src/branches.ts
 packages/contract/src/call-counts.ts
@@ -1775,6 +1786,8 @@ packages/db/src/migration-forward0279.ts
 packages/db/src/migration-forward0280.ts
 packages/db/src/migration-forward0281.ts
 packages/db/src/migration-forward0282.ts
+packages/db/src/migration-forward0292.ts
+packages/db/src/migration-forward0293.ts
 packages/db/src/migration-forward108.ts
 packages/db/src/migration-forward110.ts
 packages/db/src/migration-forward111.ts
@@ -1984,11 +1997,13 @@ packages/providers/src/anthropic-messages.ts
 packages/providers/src/anthropic-token-count.ts
 packages/providers/src/content-follow-up.ts
 packages/providers/src/content-rule.ts
+packages/providers/src/gate-count.ts
 packages/providers/src/index.ts
 packages/providers/src/kept-answer-mark.ts
 packages/providers/src/model-json.ts
 packages/providers/src/patch-follow-up.ts
 packages/providers/src/perplexity-search.ts
+packages/providers/src/person-gates.ts
 packages/providers/src/preview-busy.ts
 packages/providers/src/preview-final-writer.ts
 packages/providers/src/preview-gate-state.ts

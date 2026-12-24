@@ -14,7 +14,7 @@
 // Integration suites are skipped by the CI gate: run this file by hand, alone. Every question is made up.
 import { createHash, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { linkPreStartTry, preStartSpendRef, readRunQuotaUsed, recordPreStartCharge } from "@debateai/budget";
+import { linkBeforeStartCalls, preStartSpendRef, readRunQuotaUsed, recordPreStartCharge } from "@debateai/budget";
 import { PostgresDigModelRepository, createPool, migrate, type Pool } from "@debateai/db";
 import { continueFailedRun, failedRunContinueStoreOf, readFailedRunMark, type FailedRunContinuePort } from "../../apps/api/src/run-continue.js";
 import { DEEPSEEK, GLM, HAIKU, MIMO, QWEN, previewDebateHarness, type AdmittedRun } from "../support/preview-debate-harness.js";
@@ -67,7 +67,7 @@ async function chargedBeforeStart(runId: string): Promise<void> {
   await recordPreStartCharge(database.pool, { spendId: randomUUID(), ownerRef: owner!.ownerRef, grant: null, kind: "LIST",
     providerRef: preStartSpendRef("LIST", "deepinfra", MIMO), chargedOn: new Date().toISOString().slice(0, 10), chargeMicros: 44,
     inputTokens: 770, outputTokens: 99, tryRef });
-  expect(await linkPreStartTry(database.pool, { ownerRef: owner!.ownerRef, tryRef, runId })).toBe(1);
+  expect(await linkBeforeStartCalls(database.pool, { ownerRef: owner!.ownerRef, tryRef, runId })).toBe(1);
 }
 
 /** The runner claims the work item once: the code it ended with, the work item, the waiver, the failure rows and every call. */

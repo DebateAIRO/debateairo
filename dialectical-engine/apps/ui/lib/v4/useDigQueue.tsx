@@ -17,7 +17,9 @@ import { useDigClickCheck } from "./useDigClickCheck.js";
 import { sharePeriodOf } from "./money.js";
 import { digPathsPercentOf } from "./digBriefWide.js";
 import { askParentOf, digPickKeysOf, placesOf, removePick } from "./suggestions.js";
+import { askedDigBoxId, digBoxKey, digPicksKey, dropDigBoxId } from "./beforeStartId.js";
 import { countedBeforeDig, typedInBrief } from "./digBrief.js";
+import { briefPlaceOf } from "./digBriefPlace.js";
 import { redrawnDigCauseKey } from "./digPageChange.js";
 import { NOT_DRAWN, type ReadPageAgain } from "./pageRedraw.js";
 import { findPath } from "./mapModel.js";
@@ -199,6 +201,9 @@ export function useDigQueue(input: Readonly<{
     const paths = settled instanceof Promise ? await settled : settled;
     // Declined meanwhile, for the words of a joined path: nothing was sent, and the dig asks no second time.
     if (settled instanceof Promise && signInDeclined()) return notStarted(t(catalog, "v4.undo.cancelled"), typedIn(dig));
+    // The box this dig was made in: its one point's, or the picks'. What was asked for there is given to this dig, by the box's own id.
+    const place = briefPlaceOf(dig.target);
+    const boxKey = place !== null ? digBoxKey(parentRunId, place) : dig.target.kind === "picks" ? digPicksKey(parentRunId, dig.target.path?.id ?? null) : null;
     try {
       // ASK-4: a dig carries AI-written text, so it is sent as a dig (no client crisis pop-up on AI words). W3-4: with its
       // parent (the debate it digs, the places, the mode and the picks as sent).
@@ -220,9 +225,11 @@ export function useDigQueue(input: Readonly<{
       // A dig held for the one-company notice and started anyway goes again as it was sent, with the notice's sign.
       // A dig with a counted call before it says so, for what the page says when the dig is refused.
       const counted = countedBeforeDig(dig.brief, paths);
-      const handOver = paths === undefined && briefRef === undefined && digsGoPublic !== true && !counted ? undefined : { questionLine: question,
+      const boxId = boxKey === null ? undefined : askedDigBoxId(boxKey);
+      const handOver = paths === undefined && briefRef === undefined && digsGoPublic !== true && !counted && boxId === undefined ? undefined : { questionLine: question,
         ...(paths === undefined ? {} : { startPaths: paths }), ownWords: [], ...(briefRef === undefined ? {} : { digBriefRef: briefRef }),
-        ...(digsGoPublic === true ? { digOnPublic: true as const } : {}), ...(counted ? { countedBefore: true as const } : {}) };
+        ...(digsGoPublic === true ? { digOnPublic: true as const } : {}), ...(counted ? { countedBefore: true as const } : {}),
+        ...(boxId === undefined ? {} : { beforeStartId: boxId }) };
       outcome = await (dig.oneCompany !== undefined
         ? ask.submit(question, dig.mode, "dig", parent, undefined, aboutOf(dig.target), handOver, { oneCompany: dig.oneCompany })
         : handOver === undefined
@@ -231,6 +238,7 @@ export function useDigQueue(input: Readonly<{
     } catch {
       outcome = { kind: "REFUSED", message: t(catalog, "v4.dig.failed") };
     }
+    if (outcome.kind === "STARTED" && boxKey !== null) dropDigBoxId(boxKey);
     if (outcome.kind === "STARTED" && dig.keepPrivate === true) {
       // On the author's private copy, not a dig of this map: nothing of it is kept here; the author goes to their copy.
       const started: DigUndoResult = { kind: "STARTED", childRunId: outcome.runId, startedAt: new Date().toISOString() };

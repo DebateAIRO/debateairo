@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { StartCombineRequest, StartPaths } from "@debateai/contract";
+import type { StartCombineRequest, StartCombineResponse, StartPaths } from "@debateai/contract";
 import { contractClient } from "@/lib/contractClient";
+import { asServersKnowIt, digBoxId, digPicksKey, saying } from "./beforeStartId.js";
 import {
   cardPicksOf, digCardNumbers, digCardPicks, digCardPlan, digCardPlanAfter, digCardsSent, numbersHold, type CardNumbers, type DigCardRefusal, type DigPathToWrite
 } from "./digCardPlan.js";
@@ -118,7 +119,7 @@ export function useDigCards(input: DigCardsInput): DigCards {
   const mounted = useRef(true);
   /** Words a dig already pressed waits for: leaving the page does not stop them. */
   const awaited = useRef(new Set<string>());
-  const toWriteOf = useRef(new WeakMap<StartPaths, Readonly<{ parentRunId: string; paths: readonly DigPathToWrite[] }>>());
+  const toWriteOf = useRef(new WeakMap<StartPaths, Readonly<{ parentRunId: string; place: string | null; paths: readonly DigPathToWrite[] }>>());
   const settledOf = useRef(new WeakMap<StartPaths, Promise<StartPaths>>());
   useEffect(() => {
     const [now, waited] = [asking.current, awaited.current];
@@ -156,7 +157,7 @@ export function useDigCards(input: DigCardsInput): DigCards {
   }, now), []);
 
   /** One call for one linked path, by its cards' numbers; one already on its way for the same cards is that one. */
-  const ask = useCallback((path: PlanPath, members: string, numbers: CardNumbers, parentRunId: string, forDig = false): Promise<Written | null> => {
+  const ask = useCallback((path: PlanPath, members: string, numbers: CardNumbers, parentRunId: string, place: string | null, forDig = false): Promise<Written | null> => {
     const onItsWay = asking.current.get(members);
     if (onItsWay !== undefined) return onItsWay.answer;
     given.current.set(members, new Map(path.viewpoints.map((viewpoint) => [viewpoint.key, numbers.get(viewpoint.key)!] as const)));
@@ -164,12 +165,15 @@ export function useDigCards(input: DigCardsInput): DigCards {
     const arm = (): ReturnType<typeof setTimeout> => setTimeout(() => call.abort(), START_PAGE_WAITS.combineMs);
     let wait = arm();
     const stopped = new Promise<null>((resolve) => { call.signal.addEventListener("abort", () => resolve(null), { once: true }); });
-    const request: StartCombineRequest = {
-      context: { kind: "DIG", parent_run_id: parentRunId }, reading_level: live.current.readingLevel,
+    const context = { kind: "DIG" as const, parent_run_id: parentRunId };
+    const request = {
+      reading_level: live.current.readingLevel,
       members: path.viewpoints.map((viewpoint) => ({ viewpoint_id: null, pick_no: numbers.get(viewpoint.key)!, title: null, question: viewpoint.question }))
     };
+    // The dig of this place says the same id when it starts, so the server knows the call was made for it.
+    const shapes: readonly StartCombineRequest[] = [{ context: saying(context, digBoxId(digPicksKey(parentRunId, place))), ...request }, { context, ...request }];
     // A sign-in that has ended is asked for over the page, and the same call then goes once more.
-    const answered = sentByPress(() => contractClient.startPathCombine(request, call.signal), { stop: () => clearTimeout(wait), again: () => { wait = arm(); } },
+    const answered = sentByPress(() => asServersKnowIt<StartCombineRequest, StartCombineResponse>(shapes, (shape) => contractClient.startPathCombine(shape, call.signal)), { stop: () => clearTimeout(wait), again: () => { wait = arm(); } },
       forDig ? "DIG" : undefined).then((one): Written | null => one.source === "AI" ? { title: one.title, question: one.question, combineRef: one.combine_ref } : null)
       // No answer, or one that cannot be read: no words, never a dig that is not sent.
       .catch(() => null);
@@ -216,7 +220,7 @@ export function useDigCards(input: DigCardsInput): DigCards {
       for (const path of next.paths) {
         const members = pathPlanMembersKey(path);
         if (path.wording !== "WRITING" || path.key !== action.key || parentRunId === null || written.current.has(members)) continue;
-        void ask(path, members, digCardNumbers(next, given.current, members), parentRunId);
+        void ask(path, members, digCardNumbers(next, given.current, members), parentRunId, live.current.group);
       }
     }
     next = landed(next);
@@ -251,7 +255,7 @@ export function useDigCards(input: DigCardsInput): DigCards {
     if (apart && !goes.linked) return { target: ordered, paths: undefined, writes: false };
     const parentRunId = live.current.parentRunId;
     if (goes.toWrite.length > 0 && parentRunId !== null) {
-      toWriteOf.current.set(goes.paths, { parentRunId, paths: goes.toWrite });
+      toWriteOf.current.set(goes.paths, { parentRunId, place: target.path?.id ?? null, paths: goes.toWrite });
       for (const one of goes.toWrite) awaited.current.add(one.members);
     }
     return { target: ordered, paths: goes.paths, writes: goes.toWrite.length > 0 };
@@ -260,10 +264,10 @@ export function useDigCards(input: DigCardsInput): DigCards {
   const settled = useCallback((paths: StartPaths): StartPaths | Promise<StartPaths> => {
     const due = toWriteOf.current.get(paths);
     if (due === undefined) return paths;
-    const { parentRunId, paths: toWrite } = due;
+    const { parentRunId, place, paths: toWrite } = due;
     const before = settledOf.current.get(paths);
     if (before !== undefined) return before;
-    const words = toWrite.map((one) => written.current.get(one.members) ?? ask(one.path, one.members, one.numbers, parentRunId, true));
+    const words = toWrite.map((one) => written.current.get(one.members) ?? ask(one.path, one.members, one.numbers, parentRunId, place, true));
     // The list, still on screen, says an AI is writing them.
     const now = planRef.current;
     if (mounted.current && now !== null) {
