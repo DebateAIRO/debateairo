@@ -2,10 +2,10 @@
 
 import { usePathname } from "next/navigation";
 import { Component, useEffect } from "react";
-import { askPlaceHere, dropAskPlaceElsewhere, noteAskPlace, putAskPlaceBack, type AskPlace } from "@/lib/v4/askHistory";
+import { askPlaceHere, dropAskPlaceElsewhere, noteAskPlace, stayAtAskPlace, type AskPlace } from "@/lib/v4/askPlace";
 
 /*
- * The ask page's place in the tab's history outlives what the router writes over it (lib/v4/askHistory.ts): neither part draws anything.
+ * The ask page's place in the tab's history outlives what the router writes over it (lib/v4/askPlace.ts): neither part draws anything.
  */
 
 /** On every page of the site: notes what the entry the browser moves to has of the ask page, which is drawn later. */
@@ -21,17 +21,16 @@ export function V4AskPlaceNoted() {
 }
 
 /**
- * On the ask page: the page without the question in its address has come from the server (`asked`, the question the server was asked with, is
- * empty now). A class, as React tells only a class the moment before a change is made: the router writes the entry in that same change, and what
- * the person did until then (step 2 opened meanwhile) is part of the place.
+ * On the ask page; `asked`: the question the server was asked with. A class, as React tells only a class the moment before a change is made:
+ * the router writes the entry in the same change that shows the server's answer.
  */
 export class V4AskPlaceKept extends Component<Readonly<{ asked: string }>> {
-  override getSnapshotBeforeUpdate(before: Readonly<{ asked: string }>): AskPlace | null {
-    return before.asked !== "" && this.props.asked === "" ? askPlaceHere() : null;
+  override getSnapshotBeforeUpdate(): AskPlace | null {
+    return askPlaceHere();
   }
 
-  override componentDidUpdate(_props: unknown, _state: unknown, was: AskPlace | null): void {
-    if (was !== null) putAskPlaceBack(was);
+  override componentDidUpdate(before: Readonly<{ asked: string }>, _state: unknown, was: AskPlace | null): void {
+    if (was !== null) stayAtAskPlace(was, before.asked !== "" && this.props.asked === "");
   }
 
   override render() {
