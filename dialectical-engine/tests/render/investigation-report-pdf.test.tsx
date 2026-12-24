@@ -497,12 +497,13 @@ describe("the thing the person asked for prints first", () => {
       correctedNote: null,
       amountsNote: `* ${NOTES.amounts}`,
       couldChange: { title: "What could still change it", items: [
-        { text: "The oven's heat", mark: "still open" }, { text: "Whether a hand mixer is enough", mark: "Not checked in this debate" },
-        { text: "A starter keeps it longer", mark: "Settled in the debate, not in the answer" }, { text: "A glaze on top", mark: "Found in the debate, not used in the answer" }] },
+        { text: "The oven's heat", mark: "still open", wouldChange: "The crust." }, { text: "Whether a hand mixer is enough", mark: "Not checked in this debate", wouldChange: null },
+        { text: "A starter keeps it longer", mark: "Settled in the debate, not in the answer", wouldChange: null },
+        { text: "A glaze on top", mark: "Found in the debate, not used in the answer", wouldChange: null }] },
       why: { title: "Why this version", reasons: ["It rises in a home oven.", "A richer dough tastes better.", "Bake a small one first."],
         choices: [{ choice: "The slow rise", why: "It keeps longer." }],
         checkingChanged: { title: "What checking changed", text: "The butter was lowered after an objection." } },
-      setAside: { title: "Set aside, and why", items: [{ what: "A quick dough", why: "It dries out." }, { what: "A long page on flour", why: "not read in full" }] },
+      setAside: { title: "Set aside, and why", items: [{ what: "A quick dough", why: "It dries out." }, { what: "A long page on flour", why: "not read in full" }], shortened: null },
       details: []
     });
     // Written from the AIs' own knowledge; nothing said of the pages; no harm, no amount unargued, no empty heading.
@@ -541,7 +542,7 @@ describe("the thing the person asked for prints first", () => {
       "You asked for: a complete recipe you can bake", ADVICE, "Two-day panettone", "Builds on: A home panettone and flourguild.example",
       "First dough, at 26 °C", "Strong flour", "250 g", "Salt", "4 g", "*", "not argued in this debate", "Mix the flour and the water",
       "170 °C for about 50 minutes", "still open: or a cooler oven, for longer", "Rest it upside down", "still open", `* ${NOTES.amounts}`,
-      "What could still change it", "•", "The oven's heat", "still open", "•", "Whether a hand mixer is enough", "Not checked in this debate",
+      "What could still change it", "•", "The oven's heat", "still open", "The crust.", "•", "Whether a hand mixer is enough", "Not checked in this debate",
       "•", "A starter keeps it longer", "Settled in the debate, not in the answer", "•", "A glaze on top", "Found in the debate, not used in the answer",
       "Why this version", "It rises in a home oven.", "A richer dough tastes better.", "Bake a small one first.", "The slow rise", "It keeps longer.",
       "What checking changed", "The butter was lowered after an objection.", words.answer,
@@ -585,6 +586,34 @@ describe("the thing the person asked for prints first", () => {
       expect(drawnGlyphs(pdf).filter((glyph) => glyph === "0000")).toEqual([]);
     }, 120_000);
   }
+
+  it("a debate too long to be read whole says so last under what was set aside, alone when nothing was; no print says that a line changed after a dig", async () => {
+    const LONG_LINE = "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer.";
+    const long = modelOf({ end_game: { ...NO_DIGIT_OUTSIDE_PARTS, shortened: true } });
+    expect(long.endGame!.setAside).toMatchObject({ title: "Set aside, and why", shortened: LONG_LINE });
+    const pages = printed(long);
+    expect(pages.slice(pages.indexOf("Set aside, and why"), pages.indexOf(long.paths!.title)))
+      .toEqual(["Set aside, and why", "A quick dough", "It dries out.", "A long page on flour", "not read in full", LONG_LINE]);
+    const alone = modelOf({ end_game: { ...NO_DIGIT_OUTSIDE_PARTS, set_aside: [], shortened: true } });
+    expect(alone.endGame!.setAside).toEqual({ title: "Set aside, and why", items: [], shortened: LONG_LINE });
+    const few = printed(alone);
+    expect(few.slice(few.indexOf("Set aside, and why"), few.indexOf(alone.paths!.title))).toEqual(["Set aside, and why", LONG_LINE]);
+    // The mark of a changed line belongs to the person's own debate page: the same model and the same words with it and without.
+    const changed = { ...NO_DIGIT_OUTSIDE_PARTS, parts: NO_DIGIT_OUTSIDE_PARTS.parts.map((part) => ({ ...part, lines: part.lines.map((line) => ({ ...line, changed: true as const })) })) };
+    expect(modelOf({ end_game: changed })).toEqual(modelOf({ end_game: NO_DIGIT_OUTSIDE_PARTS }));
+  });
+
+  it("two paths that disagree, each half between the signs that keep its direction: every printed language draws it with no empty box", async () => {
+    const conflict = "\u2068The dough — Butter: 180 g\u2069 / \u2068The baking — Butter: 200 g\u2069";
+    const hebrew = "\u2068הבצק — חמאה: 180 g\u2069 / \u2068האפייה — חמאה: 200 g\u2069";
+    for (const [language, text] of [["en", conflict], ["ro", conflict], ["he", hebrew]] as const) {
+      const holds = { end_game: { ...NO_DIGIT_OUTSIDE_PARTS, shortened: true as const, open: [{ text, mark: "NOT_CHECKED" as const, would_change: language === "he" ? "הפירור יהיה עשיר יותר." : "The crumb." }] } };
+      const catalogs = await catalogsOf(language);
+      expect(uncoveredCharacters(modelOf(holds, catalogs)), language).toEqual([]);
+      const pdf = await renderInvestigationReportPdf({ question: "Q?", version: versionWith(words, holds), catalogs });
+      expect(drawnGlyphs(pdf).filter((glyph) => glyph === "0000"), language).toEqual([]);
+    }
+  }, 120_000);
 
   it("only its reasons corrected: the thing as it was written, the shorter reasons", () => {
     const pages = printed(modelOf({ end_game: reasonsCorrectedGame() }));

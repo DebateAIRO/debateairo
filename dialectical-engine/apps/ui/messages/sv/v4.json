@@ -1692,5 +1692,7 @@
   "v4.endGame.updatedAfterDig": "Uppdaterat efter din fördjupning",
   "v4.endGame.settledLeftOut": "Avgjort i debatten, inte med i svaret",
   "v4.endGame.foundLeftOut": "Hittat i debatten, inte använt i svaret",
-  "v4.endGame.corrected": "Rättat av vårt team"
+  "v4.endGame.corrected": "Rättat av vårt team",
+  "v4.endGame.changedAfterDig": "changed after your dig",
+  "v4.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer."
 }

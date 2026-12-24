@@ -197,6 +197,7 @@
   "public.report.endGame.settledLeftOut": "Razjašnjeno u raspravi, u odgovoru toga nema",
   "public.report.endGame.foundLeftOut": "Pronađeno u raspravi, nije upotrijebljeno u odgovoru",
   "public.report.endGame.corrected": "Ispravio naš tim",
+  "public.report.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer.",
   "public.story.morePaths.one": "i još {count} stajalište",
   "public.story.morePaths.few": "i još {count} stajališta",
   "public.story.morePaths.other": "i još {count} stajališta",

@@ -4129,8 +4129,13 @@ describe('the end game in the guide: the way back, what people and the team see'
       `These lines are in English in every other language, and the guide does not say so. Translate them, or add their keys to the list in ${where}.`).toEqual([]);
     expect(named.filter(name => !stillEnglish.some(key => names(key, name))),
       `These lines are translated by now, or are gone. Take their names off the list in ${where}.`).toEqual([]);
-    expect(stillEnglish.filter(key => /^v4\.(?:result|endGame)\./u.test(key)),
-      'These are the end game\'s own lines, which the guide says are in every language. Translate them: they do not go on the list.').toEqual([]);
+    // Stage 2's lines wait for its Task 38, on the list's last line, by name; no other line of the end game does.
+    const waiting = ['v4.endGame.changedAfterDig', 'v4.endGame.shortened', 'public.report.endGame.shortened'];
+    expect(stillEnglish.filter(key => /^(?:v4|public\.report)\.(?:result|endGame)\./u.test(key)).sort(),
+      'These are the end game\'s own lines, which the guide says are in every language but for those of its list\'s last line. Translate them: they do not go on the list.').toEqual([...waiting].sort());
+    expect(flat(section)).toContain('are in all 35 languages of the site, but for the last line of this list.');
+    const last = section.trimEnd().split(/\n {2}- /u).at(-1)!;
+    for (const key of waiting) expect(last, key).toContain(`\`${key}\``);
   });
 
   it('every code of the team\'s table is written by the code it names', () => {

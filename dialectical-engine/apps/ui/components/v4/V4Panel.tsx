@@ -42,7 +42,7 @@ import { cardLabel, digQuestionIsAi } from "@/lib/v4/mapLooks";
 import { briefFallbackOf } from "@/lib/v4/digBrief";
 import { V4DigBrief } from "@/components/v4/V4DigBrief";
 import { textLangOf } from "@/components/debateTextLang";
-import { V4PathSettledList } from "@/components/v4/V4EndGame";
+import { V4PathSettled } from "@/components/v4/V4EndGame";
 import { V4KeepPrivateBox } from "@/components/v4/V4KeepPrivateBox";
 import { V4TypedTextNote } from "@/components/v4/V4TypedTextNote";
 import type { DigBriefWide } from "@/lib/v4/digBriefWide";
@@ -1095,11 +1095,8 @@ function BranchAbout(props: Readonly<{ branch: V4Branch; catalog: MessageCatalog
       <Section title={t(catalog, branch.decides === undefined ? "v4.paths.asks" : "v4.paths.decides")}>
         <p className="m4PanelText" data-ai-generated={theirs ? undefined : "true"} {...textLangOf(branch.decides?.lang)}>{branch.question}</p>
       </Section>
-      {branch.decides === undefined || branch.decides.settled.length === 0 ? null : (
-        <Section title={t(catalog, "v4.paths.partSettled")}>
-          <V4PathSettledList decides={branch.decides} />
-        </Section>
-      )}
+      {branch.decides === undefined ? null
+        : <V4PathSettled decides={branch.decides} catalog={catalog} block={(heading, list) => <Section title={heading}>{list}</Section>} />}
       {suggested.length === 0 ? null : (
         <Section title={t(catalog, "v4.paths.viewpoints")}>
           <ul className="mp-pChips m4PathViews">

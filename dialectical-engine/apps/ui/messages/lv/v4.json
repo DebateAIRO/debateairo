@@ -1737,5 +1737,7 @@
   "v4.endGame.updatedAfterDig": "Atjaunināta pēc jūsu iedziļināšanās",
   "v4.endGame.settledLeftOut": "Izlemts debatēs, bet atbildē tā nav",
   "v4.endGame.foundLeftOut": "Atrasts debatēs, atbildē nav izmantots",
-  "v4.endGame.corrected": "Labojusi mūsu komanda"
+  "v4.endGame.corrected": "Labojusi mūsu komanda",
+  "v4.endGame.changedAfterDig": "changed after your dig",
+  "v4.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer."
 }

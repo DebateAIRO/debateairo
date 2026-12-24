@@ -197,6 +197,7 @@
   "public.report.endGame.settledLeftOut": "Afgjort i debatten, ikke med i svaret",
   "public.report.endGame.foundLeftOut": "Fundet i debatten, ikke brugt i svaret",
   "public.report.endGame.corrected": "Rettet af vores team",
+  "public.report.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer.",
   "public.story.morePaths.one": "og {count} position mere",
   "public.story.morePaths.other": "og {count} positioner mere",
   "public.publication.contentCheck.refusedHeading": "Vi offentliggjorde ikke denne debat",

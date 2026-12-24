@@ -1647,5 +1647,7 @@
   "v4.endGame.updatedAfterDig": "Đã cập nhật sau lần đào sâu của bạn",
   "v4.endGame.settledLeftOut": "Đã làm rõ trong cuộc tranh luận, không có trong câu trả lời",
   "v4.endGame.foundLeftOut": "Tìm thấy trong cuộc tranh luận, không dùng trong câu trả lời",
-  "v4.endGame.corrected": "Đã được nhóm của chúng tôi sửa"
+  "v4.endGame.corrected": "Đã được nhóm của chúng tôi sửa",
+  "v4.endGame.changedAfterDig": "changed after your dig",
+  "v4.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer."
 }

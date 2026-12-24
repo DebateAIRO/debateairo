@@ -1842,5 +1842,7 @@
   "v4.endGame.updatedAfterDig": "Nuashonraithe tar éis do thochailte",
   "v4.endGame.settledLeftOut": "Socraithe sa díospóireacht, ach níl sé sa fhreagra",
   "v4.endGame.foundLeftOut": "Aimsithe sa díospóireacht, ach níor úsáideadh sa fhreagra é",
-  "v4.endGame.corrected": "Ceartaithe ag ár bhfoireann"
+  "v4.endGame.corrected": "Ceartaithe ag ár bhfoireann",
+  "v4.endGame.changedAfterDig": "changed after your dig",
+  "v4.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer."
 }

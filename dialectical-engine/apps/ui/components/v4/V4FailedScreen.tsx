@@ -12,7 +12,7 @@ import { continuingReason, digFailureMessage, failedQuotaKey, keepsFailingReason
 import type { V4Path } from "@/lib/v4/types";
 import { AiNotice } from "@/components/AiNotice";
 import { textLangOf } from "@/components/debateTextLang";
-import { V4PathDecides, V4PathSettledList } from "./V4EndGame";
+import { V4PathDecides, V4PathSettled } from "./V4EndGame";
 import { V4FinishedMailTick } from "./V4FinishedMailTick";
 import { branchIsTheirs, pathTitle, TitleText } from "./V4MapTree";
 
@@ -86,12 +86,8 @@ function V4FailedPaths(props: Readonly<{ paths: readonly V4Path[]; catalog: Mess
               <TitleText className="q" title={pathTitle(path, catalog)} catalog={catalog} lang={lang} />
               {branch === undefined || decides === undefined ? null
                 : <V4PathDecides decides={decides} theirs={branchIsTheirs(branch)} catalog={catalog} />}
-              {decides === undefined || decides.settled.length === 0 ? null : (
-                <div className="sm stack g4 m4PathSettled">
-                  <p className="b">{t(catalog, "v4.paths.partSettled")}</p>
-                  <V4PathSettledList decides={decides} />
-                </div>
-              )}
+              {decides === undefined ? null
+                : <V4PathSettled decides={decides} catalog={catalog} block={(heading, list) => <div className="sm stack g4 m4PathSettled"><p className="b">{heading}</p>{list}</div>} />}
               {branch?.state === "FAILED" ? <p className="sm t2">{t(catalog, "v4.paths.failed")}</p>
                 : line.length > 0 && line !== branch?.title ? <p className="sm t2" data-ai-generated="true" {...textLangOf(lang)}>{line}</p> : null}
               {path.trust === undefined || path.trust === null ? null

@@ -5195,7 +5195,8 @@ The points, each to be done first:
 - **(e) Check which release is live that day.** The way-back proof holds for release `835a6d892` only
   (`tests/unit/way-back-end-game.test.ts`). When another release is live, the proof is made again for that one first.
 - **(f) Translate the lines still in English, and have the owner read the Romanian lines.** The end game's own lines
-  (the result, its notes, and the same in the report, the PDF and on the public page) are in all 35 languages of the site.
+  (the result, its notes, and the same in the report, the PDF and on the public page) are in all 35 languages of the site,
+  but for the last line of this list.
   The lines below came with other work, and still stand in English in the other languages (Romanian has about half of
   them, and of the private copy's only the one named with the end game below):
   - when one company's AIs are all there is: `v4.oneCompany.*`, `v4.trust.uncheckedOneCompany`,
@@ -5213,7 +5214,9 @@ The points, each to be done first:
     `v4.digFailed.stoppedKept`, `v4.digBrief.preparedAgain`;
   - single lines: `v4.web.oneReader`, `v4.wordsKept`;
   - the end game, stage 2, who added a path that came from an open point: `v4.public.addedPath.openPoint`,
-    `v4.public.addedPathGone.openPoint`, `v4.privateCopy.addedPath.openPoint` (all three are in Romanian).
+    `v4.public.addedPathGone.openPoint`, `v4.privateCopy.addedPath.openPoint` (all three are in Romanian);
+  - what stage 2 added to the end game: `v4.endGame.changedAfterDig`, `v4.endGame.shortened`,
+    `public.report.endGame.shortened` (in English in Romanian too).
 - **(g) Close the open faults that the final review of 23 December placed before any upload.** They are in the file
   `final-review-stage1.md`, under "Pile 2", in the build ledger `2026-12-21-intent-first` (kept outside this repository).
   Two of them concern the operator on the day:

@@ -1692,5 +1692,7 @@
   "v4.endGame.updatedAfterDig": "आपकी गहरी खोज के बाद अपडेट किया गया",
   "v4.endGame.settledLeftOut": "वाद-विवाद में तय हुआ, उत्तर में नहीं है",
   "v4.endGame.foundLeftOut": "वाद-विवाद में मिला, उत्तर में इस्तेमाल नहीं हुआ",
-  "v4.endGame.corrected": "हमारी टीम ने सुधारा"
+  "v4.endGame.corrected": "हमारी टीम ने सुधारा",
+  "v4.endGame.changedAfterDig": "changed after your dig",
+  "v4.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer."
 }

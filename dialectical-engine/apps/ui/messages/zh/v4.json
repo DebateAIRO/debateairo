@@ -1647,5 +1647,7 @@
   "v4.endGame.updatedAfterDig": "已在您深挖后更新",
   "v4.endGame.settledLeftOut": "辩论中已解决，但不在答案中",
   "v4.endGame.foundLeftOut": "辩论中发现，但未用于答案",
-  "v4.endGame.corrected": "已由我们的团队更正"
+  "v4.endGame.corrected": "已由我们的团队更正",
+  "v4.endGame.changedAfterDig": "changed after your dig",
+  "v4.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer."
 }

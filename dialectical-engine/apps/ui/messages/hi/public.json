@@ -197,6 +197,7 @@
   "public.report.endGame.settledLeftOut": "वाद-विवाद में तय हुआ, उत्तर में नहीं है",
   "public.report.endGame.foundLeftOut": "वाद-विवाद में मिला, उत्तर में इस्तेमाल नहीं हुआ",
   "public.report.endGame.corrected": "हमारी टीम ने सुधारा",
+  "public.report.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer.",
   "public.story.morePaths.one": "और {count} मत",
   "public.story.morePaths.other": "और {count} मत",
   "public.publication.contentCheck.refusedHeading": "हमने यह बहस प्रकाशित नहीं की",

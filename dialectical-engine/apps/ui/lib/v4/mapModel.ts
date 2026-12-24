@@ -20,6 +20,7 @@ import {
 import { STORY_NOT_CHECKED_RESERVATION } from "@debateai/contract";
 import { runFailureCode } from "../v3/runFailure.js";
 import { digResultViewOf, digRunOfPathRef, dugCardPlaces, newestRewriteResult, stillOpenId, stillOpenItems, type V4CardResult } from "./digResult.js";
+import { pathSettledOf } from "./pathSettled.js";
 import { pathSuggestionsFailed, pathSuggestionsOf } from "./suggestions.js";
 import {
   answerOneCompanyMap, countTrust, emptyCounts, mainAnswerOneCompany, oneCompanyMap, pointsOf, servedRewriteCounts, servedRewriteWords
@@ -503,10 +504,11 @@ export function restarMap(map: V4Map, dug: ReadonlySet<string>): V4Map {
 
 /**
  * The owner's map of a public debate (`changes`: what its page shows, GET /v1/runs/{id}/public-changes): each path a dig added from a card
- * under the main question, after the debate's own, at the page's text and with the page's summary of it. It has no published points, so no
- * bar; only a path that fell has a word of its own ("Didn't hold"), as on the page's map. The card it came from ("w", an objection, a "+ N
- * more" item) leaves the open ground and the "more" list: it was dug once, and the new path (with the dig that made it under it, digHome) is
- * what to dig now. A reference the map already has a path for is left out.
+ * under the main question, or from an open point of the answer, after the debate's own, at the page's text and with the page's summary of
+ * it. It has no published points, so no bar; only a path that fell has a word of its own ("Didn't hold"), as on the page's map. The card it
+ * came from ("w", an objection, a "+ N more" item) leaves the open ground and the "more" list: it was dug once, and the new path (with the
+ * dig that made it under it, digHome) is what to dig now; an open point has no card on the map, so nothing leaves it. A reference the map
+ * already has a path for is left out.
  */
 function withAddedPaths(input: Readonly<{ paths: readonly V4Path[]; open: readonly V4OpenQuestion[]; more: readonly V4MoreItem[] | undefined;
   changes: OwnerPublicChanges | null | undefined }>): Readonly<{ paths: V4Path[]; open: V4OpenQuestion[]; more: readonly V4MoreItem[] | undefined }> {
@@ -707,14 +709,15 @@ export function buildV4Map(input: Readonly<{
   return mainAnswerOneCompany(answer.main_answer?.current) ? answerOneCompanyMap(built) : built;
 }
 
-/** What each path of a debate whose answer is the thing asked for decides, and what it settled, one item to a line. */
+/** What each path of a debate whose answer is the thing asked for decides, and what it settled and left disputed, one item to a line. */
 function withDecides(paths: readonly V4Path[], branches: AnswerBranches, language: string | null): readonly V4Path[] {
-  const settledOf = new Map(branches.paths.map((branch) => [branch.path_id as string, branch.outcome?.settled ?? ""] as const));
+  const servedOf = new Map(branches.paths.map((branch) => [branch.path_id as string, branch] as const));
   return paths.map((path) => {
     if (path.branch === undefined) return path;
     const dug = path.rewrites?.history.some(isFinishedRewrite) === true;
-    const settled = dug ? [] : (settledOf.get(path.id) ?? "").split("\n").map((item) => item.trim()).filter((item) => item.length > 0);
-    return { ...path, branch: { ...path.branch, decides: { question: path.branch.question, settled, ...(language === null ? {} : { lang: language }) } } };
+    const served = servedOf.get(path.id);
+    const settled = pathSettledOf(served?.settled_items, served?.outcome?.settled, dug);
+    return { ...path, branch: { ...path.branch, decides: { question: path.branch.question, ...settled, ...(language === null ? {} : { lang: language }) } } };
   });
 }
 

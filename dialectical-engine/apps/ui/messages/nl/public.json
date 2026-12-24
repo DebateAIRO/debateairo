@@ -197,6 +197,7 @@
   "public.report.endGame.settledLeftOut": "Beslecht in het debat, niet opgenomen in het antwoord",
   "public.report.endGame.foundLeftOut": "Gevonden in het debat, niet gebruikt in het antwoord",
   "public.report.endGame.corrected": "Gecorrigeerd door ons team",
+  "public.report.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer.",
   "public.story.morePaths.one": "en nog {count} standpunt",
   "public.story.morePaths.other": "en nog {count} standpunten",
   "public.publication.contentCheck.refusedHeading": "We hebben dit debat niet gepubliceerd",

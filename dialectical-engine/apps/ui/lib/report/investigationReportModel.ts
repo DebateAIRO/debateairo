@@ -56,7 +56,9 @@ type Titled<T> = Readonly<{ title: string } & T>;
  * The thing the person asked for, in the order it prints. A row is a heading, or a line: a name and its amount (`amount` set) or one plain
  * line (`amount` null, its whole text in `name`); `star`: no path argued its amount, so a "*" follows it, tied to the note, which carries
  * the "*" it explains; `mark`: the line's mark in the site's words, null on a settled one. One the team corrected has no title and no part:
- * its rows are plain lines, `correctedNote` says so, and `details` holds the corrected reasons.
+ * its rows are plain lines, `correctedNote` says so, and `details` holds the corrected reasons. `wouldChange`: what an open point would
+ * change, null where the server says nothing of it; `shortened`: the debate was too long to be read whole, said last under what was set aside
+ * (alone when nothing was). A line a dig changed is not marked: a report never says whose dig wrote it.
  */
 export type InvestigationReportPdfEndGame = Readonly<{
   askedFor: string | null;
@@ -66,10 +68,10 @@ export type InvestigationReportPdfEndGame = Readonly<{
   rows: readonly Readonly<{ heading: boolean; name: string; amount: string | null; star: boolean; mark: string | null }>[];
   correctedNote: string | null;
   amountsNote: string | null;
-  couldChange: Titled<{ items: readonly Readonly<{ text: string; mark: string }>[] }> | null;
+  couldChange: Titled<{ items: readonly Readonly<{ text: string; mark: string; wouldChange: string | null }>[] }> | null;
   /** Never null on a full one: the report's own text prints at its end. */
   why: Titled<{ reasons: readonly string[]; choices: readonly Readonly<{ choice: string; why: string }>[]; checkingChanged: Titled<{ text: string }> | null }> | null;
-  setAside: Titled<{ items: readonly Readonly<{ what: string; why: string }>[] }> | null;
+  setAside: Titled<{ items: readonly Readonly<{ what: string; why: string }>[]; shortened: string | null }> | null;
   details: readonly string[];
 }>;
 
@@ -226,7 +228,7 @@ function pdfEndGameOf(endGame: FinishedInvestigationReport["end_game"], catalogs
     amountsNote: view.anyUnargued ? `* ${t(publicCatalog, "public.report.result.amountsNote")}` : null,
     couldChange: view.open.length === 0 ? null : Object.freeze({
       title: t(publicCatalog, "public.report.endGame.couldChange"),
-      items: Object.freeze(view.open.map((item) => Object.freeze({ text: item.text, mark: t(publicCatalog, OPEN_KEYS[item.mark]) })))
+      items: Object.freeze(view.open.map((item) => Object.freeze({ text: item.text, mark: t(publicCatalog, OPEN_KEYS[item.mark]), wouldChange: item.would_change })))
     }),
     why: Object.freeze({
       title: t(publicCatalog, "public.report.endGame.why"),
@@ -235,9 +237,10 @@ function pdfEndGameOf(endGame: FinishedInvestigationReport["end_game"], catalogs
       checkingChanged: view.checkingChanged === null ? null
         : Object.freeze({ title: t(publicCatalog, "public.report.endGame.checkingChanged"), text: view.checkingChanged })
     }),
-    setAside: view.setAside.length === 0 ? null : Object.freeze({
+    setAside: view.setAside.length === 0 && view.shortened !== true ? null : Object.freeze({
       title: t(publicCatalog, "public.report.endGame.setAside"),
-      items: Object.freeze(view.setAside.map((one) => Object.freeze({ what: one.what, why: one.why })))
+      items: Object.freeze(view.setAside.map((one) => Object.freeze({ what: one.what, why: one.why }))),
+      shortened: view.shortened === true ? t(publicCatalog, "public.report.endGame.shortened") : null
     }),
     details: Object.freeze([])
   });

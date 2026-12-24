@@ -1792,5 +1792,7 @@
   "v4.endGame.updatedAfterDig": "Aktualizováno po vašem hlubším zkoumání",
   "v4.endGame.settledLeftOut": "Rozhodnuto v debatě, v odpovědi to není",
   "v4.endGame.foundLeftOut": "Nalezeno v debatě, v odpovědi nepoužito",
-  "v4.endGame.corrected": "Opraveno naším týmem"
+  "v4.endGame.corrected": "Opraveno naším týmem",
+  "v4.endGame.changedAfterDig": "changed after your dig",
+  "v4.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer."
 }

@@ -197,6 +197,7 @@
   "public.report.endGame.settledLeftOut": "Väitluses selgeks tehtud, vastuses seda ei ole",
   "public.report.endGame.foundLeftOut": "Väitluses leitud, vastuses kasutamata",
   "public.report.endGame.corrected": "Meie meeskonna parandatud",
+  "public.report.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer.",
   "public.story.morePaths.one": "ja veel {count} seisukoht",
   "public.story.morePaths.other": "ja veel {count} seisukohta",
   "public.publication.contentCheck.refusedHeading": "Me ei avaldanud seda arutelu",

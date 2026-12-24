@@ -342,6 +342,7 @@ function EndGameDetails({ look, game }: { look: Look; game: InvestigationReportP
             <View style={{ flex: 1 }}>
               <Words look={look} style={{ fontSize: BODY, lineHeight: 1.55 }} text={item.text} />
               <Words look={look} style={styles.resultStates} text={item.mark} />
+              {item.wouldChange === null ? null : <Words look={look} style={{ fontSize: BODY, lineHeight: 1.55 }} text={item.wouldChange} />}
             </View>
           </View>
         </View>
@@ -375,6 +376,12 @@ function EndGameDetails({ look, game }: { look: Look; game: InvestigationReportP
           <Words look={look} style={styles.resultText} text={item.why} />
         </Fragment>
       ))}
+      {(setAside?.shortened ?? null) === null ? null : (
+        <View wrap={false}>
+          {setAside!.items.length > 0 ? null : <Heading look={look} title={setAside!.title} />}
+          <Words look={look} style={[styles.note, { marginTop: 8 }]} text={setAside!.shortened!} />
+        </View>
+      )}
     </>
   );
 }

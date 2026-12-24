@@ -1782,5 +1782,7 @@
   "v4.endGame.updatedAfterDig": "Оновлено після вашого поглиблення",
   "v4.endGame.settledLeftOut": "З’ясовано в дебатах, у відповіді цього немає",
   "v4.endGame.foundLeftOut": "Знайдено в дебатах, не використано у відповіді",
-  "v4.endGame.corrected": "Виправлено нашою командою"
+  "v4.endGame.corrected": "Виправлено нашою командою",
+  "v4.endGame.changedAfterDig": "changed after your dig",
+  "v4.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer."
 }

@@ -29,7 +29,7 @@ import { V4RewriteCardNote } from "./V4PathRewrite";
 import { DigResultWord } from "./V4DigGaveBack";
 import { digViewResult } from "@/lib/v4/digResult";
 import { textLangOf } from "@/components/debateTextLang";
-import { V4PathDecides, V4PathSettledList } from "./V4EndGame";
+import { V4PathDecides, V4PathSettled } from "./V4EndGame";
 import { V4TrustBar } from "./V4TrustBar";
 import { PathLineFoldHost, usePathLineFold } from "./V4PathLineFold";
 import { CardGo, I, State, Tile, cx } from "@/components/ui/kit";
@@ -756,12 +756,8 @@ export function V4PathCard(props: Readonly<{
         <LevelWords level={2} catalog={catalog} />
       </button>
       {/* A list cannot stand inside a button: what the path settled is the card's second part. */}
-      {decides === null || decides.settled.length === 0 ? null : (
-        <div className="sm m4PathSettled">
-          <p className="b">{t(catalog, "v4.paths.partSettled")}</p>
-          <V4PathSettledList decides={decides} />
-        </div>
-      )}
+      {decides === null ? null
+        : <V4PathSettled decides={decides} catalog={catalog} block={(heading, list) => <div className="sm m4PathSettled"><p className="b">{heading}</p>{list}</div>} />}
       {showLine ? fold.toggle : null}
       {dots}
     </div>

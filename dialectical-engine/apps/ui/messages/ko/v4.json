@@ -1647,5 +1647,7 @@
   "v4.endGame.updatedAfterDig": "내 파고들기 후 업데이트됨",
   "v4.endGame.settledLeftOut": "토론에서 해결되었지만 답변에는 없음",
   "v4.endGame.foundLeftOut": "토론에서 발견되었지만 답변에 사용되지 않음",
-  "v4.endGame.corrected": "저희 팀이 정정함"
+  "v4.endGame.corrected": "저희 팀이 정정함",
+  "v4.endGame.changedAfterDig": "changed after your dig",
+  "v4.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer."
 }

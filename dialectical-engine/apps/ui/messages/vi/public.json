@@ -197,6 +197,7 @@
   "public.report.endGame.settledLeftOut": "Đã làm rõ trong cuộc tranh luận, không có trong câu trả lời",
   "public.report.endGame.foundLeftOut": "Tìm thấy trong cuộc tranh luận, không dùng trong câu trả lời",
   "public.report.endGame.corrected": "Đã được nhóm của chúng tôi sửa",
+  "public.report.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer.",
   "public.story.morePaths.other": "và {count} quan điểm khác",
   "public.publication.contentCheck.refusedHeading": "Chúng tôi chưa xuất bản cuộc tranh luận này",
   "public.publication.contentCheck.refusedWhatBlock": "Quá trình kiểm tra tự động phát hiện văn bản trong cuộc tranh luận này vi phạm quy tắc của chúng tôi, nên cuộc tranh luận không được xuất bản.",

@@ -1692,5 +1692,7 @@
   "v4.endGame.updatedAfterDig": "Uuendatud pärast teie süvauuringut",
   "v4.endGame.settledLeftOut": "Väitluses selgeks tehtud, vastuses seda ei ole",
   "v4.endGame.foundLeftOut": "Väitluses leitud, vastuses kasutamata",
-  "v4.endGame.corrected": "Meie meeskonna parandatud"
+  "v4.endGame.corrected": "Meie meeskonna parandatud",
+  "v4.endGame.changedAfterDig": "changed after your dig",
+  "v4.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer."
 }

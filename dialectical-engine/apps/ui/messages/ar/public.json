@@ -197,6 +197,7 @@
   "public.report.endGame.settledLeftOut": "حُسم في المناظرة، ولا يرد في الإجابة",
   "public.report.endGame.foundLeftOut": "عُثر عليه في المناظرة، ولم يُستخدم في الإجابة",
   "public.report.endGame.corrected": "صحّحه فريقنا",
+  "public.report.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer.",
   "public.story.morePaths.zero": "و{count} موقف آخر",
   "public.story.morePaths.one": "و{count} موقف آخر",
   "public.story.morePaths.two": "و{count} موقفان آخران",

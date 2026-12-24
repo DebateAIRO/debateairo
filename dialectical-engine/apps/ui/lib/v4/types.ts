@@ -124,8 +124,12 @@ export type V4PathTag = (typeof V4_PATH_TAGS)[number];
  */
 export type V4PathProgress = Readonly<{ step: RunPathStep | null; dots: readonly RunPathPointState[] }>;
 
-/** What a path decides and what it settled; `lang`: the language the debate was argued in, when the page knows it (its texts carry it). */
-export type V4Decides = Readonly<{ question: string; settled: readonly string[]; lang?: string }>;
+/**
+ * What a path decides and what it settled; `stillOpen`: what it left disputed, each with the other side's version, null when that side gave
+ * none (absent when nothing is, or when the server sent no items: lib/v4/pathSettled.ts); `lang`: the language the debate was argued in, when
+ * the page knows it (its texts carry it).
+ */
+export type V4Decides = Readonly<{ question: string; settled: readonly string[]; stillOpen?: readonly Readonly<{ text: string; other: string | null }>[]; lang?: string }>;
 
 /**
  * Task 60: one path the person chose before Start (`Answer.branches`, Task 16), as the map shows it: its menu words, its
@@ -149,7 +153,8 @@ export type V4Branch = Readonly<{
   progress: V4PathProgress | null;
   /**
    * Only in a debate whose answer is the thing the person asked for (the end game): what this path decides, its question, and what it
-   * settled, one item to a line (none on a path a dig has rewritten: what it settled was the first answer's). Absent on every other debate.
+   * settled and left disputed, one item to a line (on a path a dig has rewritten, only the items the server sends of the newest writing: the
+   * first answer's lines are not said again). Absent on every other debate.
    */
   decides?: V4Decides;
 }>;

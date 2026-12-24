@@ -1737,5 +1737,7 @@
   "v4.endGame.updatedAfterDig": "Atualizada depois do seu aprofundamento",
   "v4.endGame.settledLeftOut": "Decidido no debate, ausente da resposta",
   "v4.endGame.foundLeftOut": "Encontrado no debate, não usado na resposta",
-  "v4.endGame.corrected": "Corrigido pela nossa equipa"
+  "v4.endGame.corrected": "Corrigido pela nossa equipa",
+  "v4.endGame.changedAfterDig": "changed after your dig",
+  "v4.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer."
 }

@@ -1892,5 +1892,7 @@
   "v4.endGame.updatedAfterDig": "حُدّثت بعد تعمّقك",
   "v4.endGame.settledLeftOut": "حُسم في المناظرة، ولا يرد في الإجابة",
   "v4.endGame.foundLeftOut": "عُثر عليه في المناظرة، ولم يُستخدم في الإجابة",
-  "v4.endGame.corrected": "صحّحه فريقنا"
+  "v4.endGame.corrected": "صحّحه فريقنا",
+  "v4.endGame.changedAfterDig": "changed after your dig",
+  "v4.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer."
 }

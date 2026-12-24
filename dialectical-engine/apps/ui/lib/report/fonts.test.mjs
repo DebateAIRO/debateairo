@@ -236,7 +236,7 @@ test("every catalogue value and every formatted value a report prints has a glyp
 test("the end game's words are in every printed language's catalogue, with the marks it prints, all covered", () => {
   const keys = [...["buildsOn", "ownKnowledge", "amountsNote", "notAdvice"].map((key) => `public.report.result.${key}`),
     ...["askedFor", "stillOpen", "stillOpenOr", "notArgued", "couldChange", "notChecked", "why", "setAside", "notReadInFull", "checkingChanged", "settledLeftOut",
-      "foundLeftOut", "corrected"].map((key) => `public.report.endGame.${key}`)];
+      "foundLeftOut", "corrected", "shortened"].map((key) => `public.report.endGame.${key}`)];
   for (const locale of LOCALES.map(({ code }) => code).filter(reportSupportedForLocale)) {
     const publicCatalog = catalogue(locale, "public");
     const text = printable(locale);

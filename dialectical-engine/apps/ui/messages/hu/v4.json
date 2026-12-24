@@ -1692,5 +1692,7 @@
   "v4.endGame.updatedAfterDig": "Frissítve az Ön vizsgálata után",
   "v4.endGame.settledLeftOut": "A vitában tisztázták, a válaszban nem szerepel",
   "v4.endGame.foundLeftOut": "A vitában találták, a válaszban nem használták fel",
-  "v4.endGame.corrected": "A csapatunk javította"
+  "v4.endGame.corrected": "A csapatunk javította",
+  "v4.endGame.changedAfterDig": "changed after your dig",
+  "v4.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer."
 }

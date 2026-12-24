@@ -86,8 +86,9 @@ function LineMark(props: Readonly<{ line: V4EndGameLine; marks: Marks; siteDir: 
   );
 }
 
-/** One line: a name and its amount in two cells, or a plain line; then the "*" of an amount no path argued, then its mark. */
-function Line(props: Readonly<{ line: V4EndGameLine; marks: Marks; siteDir: Dir; noteId: string; catalog: MessageCatalog;
+/** One line: a name and its amount in two cells, or a plain line; then the "*" of an amount no path argued, its mark, and, where the page
+ *  says so (`ownDig`: the reader's own dig wrote this version), that the dig changed it. */
+function Line(props: Readonly<{ line: V4EndGameLine; marks: Marks; siteDir: Dir; noteId: string; catalog: MessageCatalog; ownDig: boolean;
   focusRef: ((element: HTMLElement | null) => void) | null }>) {
   const { line, marks } = props;
   // The line holds the direction, so the site's mark can stand in it unmarked; its AI text carries the language.
@@ -98,7 +99,13 @@ function Line(props: Readonly<{ line: V4EndGameLine; marks: Marks; siteDir: Dir;
     ...(props.focusRef === null ? {} : { ref: props.focusRef, tabIndex: -1 })
   };
   const wide = dir !== "ltr";
-  const mark = <LineMark line={line} marks={marks} siteDir={props.siteDir} catalog={props.catalog} />;
+  const mark = (
+    <>
+      <LineMark line={line} marks={marks} siteDir={props.siteDir} catalog={props.catalog} />
+      {props.ownDig && line.changed
+        ? <>{" "}<span className="sm m4EndGameMark" dir={props.siteDir} data-end-game-changed="">{t(props.catalog, "v4.endGame.changedAfterDig")}</span></> : null}
+    </>
+  );
   if (line.row === null) {
     const lead = resultLeadOf(line.text, wide);
     return (
@@ -128,6 +135,8 @@ export function V4EndGameCard(props: Readonly<{
   howSure: ReactNode;
   /** A phone away from the question's own screen: the card is its title, a button that opens it in place. */
   folded: boolean;
+  /** The reader's own dig wrote this version (`updatedByOwnersDig`): the card says so, and marks the lines it changed. Never true on a page
+   *  others read, on a private copy or on a report: no mark there may tell that somebody dug. */
   updatedAfterDig: boolean;
   /** A report: every line, no "Show all", and no heading of its own on one the team corrected. Absent: the first lines and the button. */
   whole?: boolean;
@@ -191,7 +200,8 @@ export function V4EndGameCard(props: Readonly<{
         )}
         <ul className="m4ResultLines">
           {lines.map((line, lineIndex) => (
-            <Line key={lineIndex} line={line} marks={marks} siteDir={siteDir} noteId={noteId} catalog={catalog} focusRef={focusRefOf(linesAt + lineIndex)} />
+            <Line key={lineIndex} line={line} marks={marks} siteDir={siteDir} noteId={noteId} catalog={catalog} ownDig={props.updatedAfterDig}
+              focusRef={focusRefOf(linesAt + lineIndex)} />
           ))}
         </ul>
       </div>
@@ -267,17 +277,29 @@ const OPEN_LABEL: Readonly<Record<EndGame["open"][number]["mark"], string>> = {
   FOUND_LEFT_OUT: "v4.endGame.foundLeftOut"
 };
 
+/** How many things set aside the debate page shows before "Show all". */
+const SET_ASIDE_FOLD = 10;
+
 /**
- * Under the card: what could still change it (each point with the label of its mark; no button and no word on what it would change: the
- * way to look into a point stays on the map), why this version, and what was set aside. One the team corrected has only its plain lines.
+ * Under the card: what could still change it (each point with the label of its mark and what it would change, where the server says it; the
+ * way to look into a point stays on the map), why this version, and what was set aside, its last line saying when the debate was too long to
+ * be read whole. One the team corrected has only its plain lines.
  */
 export function V4EndGameDetails(props: Readonly<{ game: V4EndGame; catalog: MessageCatalog;
   /** A report's own text, at the end of "Why this version" (which then always stands). Never drawn on one the team corrected. */
   whyMore?: ReactNode;
   /** The sections' ids, for a page that lists its parts beside the text. */
-  sectionIds?: Readonly<{ open: string; why: string; aside: string }> }>): ReactNode {
+  sectionIds?: Readonly<{ open: string; why: string; aside: string }>;
+  /** The debate page: a long "Set aside, and why" shows its first ten and "Show all". Absent (the public page, a private copy, a report): whole. */
+  foldSetAside?: boolean }>): ReactNode {
   const { game, catalog } = props;
   const ids = useId();
+  const [allAside, setAllAside] = useState(false);
+  const firstNewAside = useRef<HTMLLIElement | null>(null);
+  // "Show all" goes when pressed: focus moves on to the first item it showed, as on the card.
+  useEffect(() => {
+    if (allAside) firstNewAside.current?.focus();
+  }, [allAside]);
   const marks = marksOf(game.lang);
   if (game.corrected !== null) {
     return game.corrected.details.length === 0 ? null : (
@@ -293,7 +315,8 @@ export function V4EndGameDetails(props: Readonly<{ game: V4EndGame; catalog: Mes
     </section>
   );
   const why = game.reasons.length > 0 || game.choices.length > 0 || game.checkingChanged !== null || (props.whyMore ?? null) !== null;
-  if (game.open.length === 0 && !why && game.setAside.length === 0) return null;
+  if (game.open.length === 0 && !why && game.setAside.length === 0 && game.shortened !== true) return null;
+  const asideFolded = props.foldSetAside === true && !allAside && game.setAside.length > SET_ASIDE_FOLD;
   return (
     <div className="stack g24 m4EndGameDetails" data-end-game-details="">
       {game.open.length === 0 ? null : section("open", "v4.endGame.couldChange", (
@@ -302,6 +325,8 @@ export function V4EndGameDetails(props: Readonly<{ game: V4EndGame; catalog: Mes
             <li key={index} data-end-game-open="">
               <p className="m4ResultItem m4ResultWrap" {...marks}>{item.text}</p>{" "}
               <span className="sm m4EndGameMark" data-end-game-mark="">{t(catalog, OPEN_LABEL[item.mark])}</span>
+              {item.would_change === null ? null
+                : <>{" "}<p className="t2 m4ResultItem m4ResultWrap" data-end-game-would-change="" {...marks}>{item.would_change}</p></>}
             </li>
           ))}
         </ul>
@@ -328,15 +353,27 @@ export function V4EndGameDetails(props: Readonly<{ game: V4EndGame; catalog: Mes
           {props.whyMore ?? null}
         </>
       ))}
-      {game.setAside.length === 0 ? null : section("aside", "v4.endGame.setAside", (
-        <ul className="m4ResultItems m4EndGameItems">
-          {game.setAside.map((one, index) => (
-            <li key={index}>
-              <p className="b m4ResultItem m4ResultWrap" {...marks}>{one.what}</p>{" "}
-              {one.site === true ? <p className="t2 m4ResultItem">{one.why}</p> : <p className="t2 m4ResultItem m4ResultWrap" {...marks}>{one.why}</p>}
-            </li>
-          ))}
-        </ul>
+      {game.setAside.length === 0 && game.shortened !== true ? null : section("aside", "v4.endGame.setAside", (
+        <>
+          {game.setAside.length === 0 ? null : (
+            <ul {...(asideFolded ? { id: `${ids}-asideList` } : {})} className="m4ResultItems m4EndGameItems">
+              {(asideFolded ? game.setAside.slice(0, SET_ASIDE_FOLD) : game.setAside).map((one, index) => (
+                <li key={index} {...(allAside && index === SET_ASIDE_FOLD ? { ref: firstNewAside, tabIndex: -1 } : {})}>
+                  <p className="b m4ResultItem m4ResultWrap" {...marks}>{one.what}</p>{" "}
+                  {one.site === true ? <p className="t2 m4ResultItem">{one.why}</p> : <p className="t2 m4ResultItem m4ResultWrap" {...marks}>{one.why}</p>}
+                </li>
+              ))}
+            </ul>
+          )}
+          {!asideFolded ? null : (
+            <div className="m4EndGameSite">
+              <button type="button" className="btn out sm m4EndGameAll" aria-expanded="false" aria-controls={`${ids}-asideList`} onClick={() => setAllAside(true)}>
+                {t(catalog, "v4.endGame.showAll")}<I.chev />
+              </button>
+            </div>
+          )}
+          {game.shortened === true ? <p className="sm mut m4ResultNote" data-end-game-shortened="">{t(catalog, "v4.endGame.shortened")}</p> : null}
+        </>
       ))}
     </div>
   );
@@ -352,11 +389,25 @@ export function V4PathDecides(props: Readonly<{ decides: V4Decides; theirs: bool
   );
 }
 
-/** What a path settled, one item to a line. */
-export function V4PathSettledList(props: Readonly<{ decides: V4Decides }>) {
-  return (
+/**
+ * What a path settled, one item to a line under "What this part settled", then what it left disputed under "Still open": "Butter: 180 g /
+ * 200 g", or the item alone when the other side gave no version of its own. A part with nothing in it has no heading. `block`: how the place
+ * draws one heading with its list (a card, a panel, a failed debate's list of paths).
+ */
+export function V4PathSettled(props: Readonly<{ decides: V4Decides; catalog: MessageCatalog; block: (heading: string, list: ReactNode) => ReactNode }>): ReactNode {
+  const { decides, catalog, block } = props;
+  const list = (items: readonly ReactNode[]): ReactNode => (
     <ul className="mp-pList m4PathSettledList">
-      {props.decides.settled.map((item, index) => <li key={index} data-ai-generated="true" dir="auto" {...textLangOf(props.decides.lang)}>{item}</li>)}
+      {items.map((item, index) => <li key={index} data-ai-generated="true" dir="auto" {...textLangOf(decides.lang)}>{item}</li>)}
     </ul>
+  );
+  const open = decides.stillOpen ?? [];
+  return (
+    <>
+      {decides.settled.length === 0 ? null : block(t(catalog, "v4.paths.partSettled"), list(decides.settled))}
+      {/* The line's direction is its item's; the other side is set apart, so it reads in its own. */}
+      {open.length === 0 ? null : block(t(catalog, "v4.digResult.stillOpen"),
+        list(open.map((item) => (item.other === null ? item.text : <>{item.text} / <bdi>{item.other}</bdi></>))))}
+    </>
   );
 }
