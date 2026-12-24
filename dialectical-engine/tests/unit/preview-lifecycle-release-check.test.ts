@@ -535,7 +535,7 @@ describe('a gate with a switch of its own whose boot drop-in is out (OpenAI befo
     const asked: unknown[] = [];
     const r = await releaseCheck({ ...args, newerManifest: { ...args.newerManifest, sourceRevision: REVISION }, deps: { ...fake.deps, bootDropInPresent: async (path: string) => inPlace.some(gate => dropIn(gate) === path),
       checkGatesLive: async () => { throw new Error('not asked'); }, gatesNeeded: async (question: unknown) => { asked.push(question); return needed(); } } });
-    return { r, asked, line: named(r, 'GATES_ACTIVE') as { ok: boolean; detail: string } };
+    return { r, asked, line: named(r, 'GATES_ACTIVE') as unknown as { ok: boolean; detail: string } };
   };
   const LEFT = 'skipped by its own switch (boot drop-in out): nanogpt: halted';
 
