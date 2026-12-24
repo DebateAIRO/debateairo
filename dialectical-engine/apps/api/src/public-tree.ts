@@ -81,6 +81,11 @@ export type PublicPathCopy = Readonly<{
    * or a copy written before the mark (no one-company debate existed then).
    */
   one_company?: true;
+  /**
+   * How many cards the dig put together, when several: which ones is read from the dig's own rows, and those go with its person's account.
+   * A release that does not know it reads the copy as before.
+   */
+  joined_count?: number;
 }>;
 /**
  * A main-answer version as the page keeps it; `moved`, what moved in the answer because of the dig (absent on one written before). Its end
@@ -326,6 +331,12 @@ function endGameBaseOf(debate: PublicDebate, input: Readonly<{ shown: ShownAnswe
     : plainEndGameBaseOf(debate, piece?.end_game.harm ?? input.advice ?? true);
 }
 
+/** How many cards a path's copy says its dig put together; undefined for one card, or a number the contract does not carry. */
+function joinedCountOf(copy: Readonly<Record<string, unknown>>): number | undefined {
+  const count = PublicDebateSchema.shape.contributions.unwrap().element.shape.joined_count.safeParse(copy.joined_count);
+  return count.success ? count.data : undefined;
+}
+
 /** The places of the cards a dig put together into the path at `positionRef`, as the contract carries them; undefined when it was on one card. */
 function joinedPlacesOf(positionRef: string, cards: readonly string[] | undefined): string[] | undefined {
   const places = cards?.[0] === positionRef ? cards.flatMap((ref) => publicAddedPathPlaceOf(ref) ?? []) : [];
@@ -396,12 +407,14 @@ export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPubli
     const adds = onCards && !addedRefs.has(update.position_ref);
     // Of its own dig, never of the path: two digs that share only their first card can both land on it.
     const joinedCards = onCards ? joinedPlacesOf(update.position_ref, input.joinedCards?.get(update.update_id)) : undefined;
+    const joinedCount = onCards ? joinedCards?.length ?? joinedCountOf(opened) : undefined;
     const parsed = PublicDebateSchema.shape.contributions.unwrap().element.safeParse({
       position_ref: update.position_ref, contributor: update.contributor, contributed_on: dayOf(update.contributed_at), line: opened.line, summary: opened.summary, fate: opened.fate,
       what_changed: opened.what_changed, update_ref: update.update_id, own_rewrite: opened.own_rewrite === true, on_ref: opened.on_ref ?? null,
       dig_paths: digPathsWithMarks(opened),
       ...(adds ? { added_path: true } : {}),
       ...(joinedCards === undefined ? {} : { joined_cards: joinedCards }),
+      ...(joinedCount === undefined ? {} : { joined_count: joinedCount }),
       // What the dig gave back, on its own rewrite's copy when the copy carries it.
       ...(opened.own_rewrite === true ? digResultOfValue(opened) : {}),
       // 0250: which of its texts are not the AIs' word for word.
@@ -547,7 +560,8 @@ export function ownerPublicChangesOf(debate: PublicDebate): OwnerPublicChanges {
       if (contribution.added_path !== true || !isPublicAddedPathRef(contribution.position_ref)) continue;
       added.set(contribution.position_ref, { position_ref: contribution.position_ref, line: contribution.line, summary: contribution.summary,
         fate: contribution.fate, added_on: contribution.contributed_on, added_by: contribution.contributor,
-        ...(contribution.joined_cards === undefined ? {} : { joined_cards: contribution.joined_cards }), ...resultOf(contribution),
+        ...(contribution.joined_cards === undefined ? {} : { joined_cards: contribution.joined_cards }),
+        ...(contribution.joined_count === undefined ? {} : { joined_count: contribution.joined_count }), ...resultOf(contribution),
         one_company: contribution.one_company });
       continue;
     }
@@ -579,7 +593,7 @@ export function heldCardsOf(debate: Pick<PublicDebate, "contributions">, cards: 
 
 /** A page's or an owner's read without the cards' members (contract web.ts `READS_CARDS_QUERY`), for a page that does not say it reads them. */
 export function withoutCards<T extends PublicDebate | OwnerPublicChanges>(read: T): T {
-  const bare = <P extends Readonly<{ joined_cards?: unknown }>>({ joined_cards: _joined, ...path }: P): Omit<P, "joined_cards"> => path;
+  const bare = <P extends Readonly<{ joined_cards?: unknown; joined_count?: unknown }>>({ joined_cards: _joined, joined_count: _count, ...path }: P): Omit<P, "joined_cards" | "joined_count"> => path;
   const { held_cards: _held, cards_link: _link, ...rest } = read;
   return { ...rest, ...("contributions" in read && read.contributions !== undefined ? { contributions: read.contributions.map(bare) } : {}),
     ...("added_paths" in read ? { added_paths: read.added_paths.map(bare), dug_cards: undefined } : {}) } as T;
@@ -1226,7 +1240,7 @@ function withWebChecked(report: PublicReportVersion): PublicReportVersion {
 
 export type PublicPageSweepDeps = Readonly<{
   pool: Pool;
-  page: Pick<PostgresPublicPageRepository, "readChecksPassed" | "readPageOwed" | "readReportsOwed" | "recordReportCopy" | "recordSkip">;
+  page: Pick<PostgresPublicPageRepository, "readChecksPassed" | "readPageOwed" | "readReportsOwed" | "recordReportCopy" | "recordSkip" | "readDigCardCount">;
   contributions: Pick<PostgresPublicDebateRunnerRepository, "settleCheck" | "recordPageUpdate">;
   tree: Pick<PostgresPublicTreeRepository, "readTreeOfRun">;
   contentCheck: PublicationContentCheck;
@@ -1596,11 +1610,22 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
         log("PUBLIC_PAGE_ONE_COMPANY_UNREAD", { sourceId: owed.source_id, code: error instanceof Error ? error.name : "UNTYPED" });
         continue;
       }
+      // How many cards the dig that adds or changes a card's path was made of, kept with the copy. A read that fails is tried on the next
+      // pass; past the give-up the copy goes without the number.
+      let cards: number | null = null;
+      if (owed.kind === "PATH" && owed.step === 0 && owed.position_ref !== null && isPublicAddedPathRef(owed.position_ref)) {
+        try {
+          cards = await deps.page.readDigCardCount(owed.dig_run_id);
+        } catch (error) {
+          log("PUBLIC_PAGE_CARDS_UNREAD", { sourceId: owed.source_id, code: error instanceof Error ? error.name : "UNTYPED" });
+          if (!tooOld(owed.recorded_at, giveUp)) continue;
+        }
+      }
       // The piece first, then the version: the page never shows a version whose end game is still to come. One that cannot be written waits for
       // the next pass; past the give-up the version goes without it.
       if (piece !== null && !await pieceKept(deps, owed, piece, log) && !tooOld(owed.recorded_at, giveUp)) continue;
       const counted = counts === null ? content : { ...content, ...pageCountsCopyOf(counts) };
-      const copy = oneCompany ? { ...counted, one_company: true as const } : counted;
+      const copy = { ...counted, ...(oneCompany ? { one_company: true as const } : {}), ...(cards !== null && cards > 1 ? { joined_count: cards } : {}) };
       const sealed = await deps.withPublicationKey(owed.publication_ref, (cipher) => cipher.encrypt(copy));
       if (sealed === null) continue;
       const stored = await deps.contributions.recordPageUpdate({ updateId: owed.source_id, publicationRef: owed.publication_ref, kind: owed.kind, positionRef: owed.position_ref, digRunId: owed.dig_run_id, content: sealed });

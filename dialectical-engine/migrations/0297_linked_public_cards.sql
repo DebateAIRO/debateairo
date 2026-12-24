@@ -17,6 +17,8 @@
 --   identity.read_public_cards       every card that is not free with how far its dig got, and beside each row of the page a dig of several
 --                                    cards wrote, those cards, for Start's first check and for the page. References only: no run, no
 --                                    account, no text.
+--   identity.count_public_dig_cards  how many cards a dig was made of: a number, which the page's copy of its path keeps when the dig's
+--                                    rows go with its person's account.
 --   identity.read_live_card_marks    for the pages that stay open: a mark that moves exactly when the held cards of a debate do.
 --   identity.read_data_export_linked_cards  the other cards of the person's own digs, for their data export.
 --   identity.public_cards_taken      the one rule all of them read; with public_cards_now, public_card_list_valid and the other table's
@@ -27,14 +29,14 @@
 -- them again if it goes on. ARRIVING while an allowed dig's path is about to reach the page, DUG once it is there (0202 calls both DUG).
 --
 -- Who may call what. No login has a right on the two tables. The API's billing role, in the person's own request: the hold, the join and
--- the release. The page's read is debateai_runtime's, as the page's other readers. The mark is the cross-account marker's
--- (debateai_rls_all_accounts), as 0276's. The export's read is the export worker's (debateai_data_export_worker), behind 0128's lease gate.
+-- the release. The page's read is debateai_runtime's, as the page's other readers. The mark and the count are the cross-account
+-- marker's (debateai_rls_all_accounts), as 0276's. The export's read is the export worker's (debateai_data_export_worker), behind 0128's lease gate.
 --
 -- Not in the person's export: a hold, which lives for the seconds of a Start.
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: expand
---   expand          two new tables and ten new functions, which the release before never touches; no column, trigger, earlier function or
+--   expand          two new tables and eleven new functions, which the release before never touches; no column, trigger, earlier function or
 --                   grant of an earlier object changes. That release sees a joined dig as a dig on its first card alone, so it may let
 --                   somebody dig one of the others: a second path, and nothing lost. The API offers linking only once it is gone.
 -- n1: keeps-verifier
@@ -246,6 +248,14 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
   WHERE debate.run_id IS NOT NULL AND core.run_is_published(debate.run_id, p_publication_ref)
 $$;
 
+-- How many cards the dig was made of, 1 for a dig on one place; null when it is on no public debate, or its rows are gone. The page's sweep
+-- asks it when it copies the dig's path, on the API's system login: the copy stays when the person's account goes, and these rows do not.
+CREATE OR REPLACE FUNCTION identity.count_public_dig_cards(p_dig_run_id uuid) RETURNS integer
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+  SELECT 1 + (SELECT pg_catalog.count(*) FROM identity.public_dig_also_card AS also WHERE also.dig_run_id = contribution.dig_run_id)::integer
+  FROM identity.public_contribution AS contribution WHERE contribution.dig_run_id = p_dig_run_id
+$$;
+
 -- One row for each asked debate: the digest of its cards whose path is not on the page yet, which is what a page says is being dug, so it
 -- moves when, and only when, that list does. A path that reaches the page moves 0276's mark by itself.
 CREATE OR REPLACE FUNCTION identity.read_live_card_marks(p_publication_refs uuid[]) RETURNS TABLE(publication_ref uuid, mark text)
@@ -276,7 +286,7 @@ $$;
 -- 7. Owners and grants ---------------------------------------------------------------------------------------------------------------
 -- Everything is kept by the owner of 0137's contributions, which owns 0147's join; the step refuses to apply where that owner could not read
 -- what the rule reads or run what it runs.
--- n1: reviewed sets the owner of the two tables and ten functions this step creates and checks what that owner may read and run; the release before never touches them
+-- n1: reviewed sets the owner of the two tables and eleven functions this step creates and checks what that owner may read and run; the release before never touches them
 DO $linked_public_cards_owner$
 DECLARE
   v_owner name;
@@ -289,7 +299,7 @@ BEGIN
   FOREACH v_name IN ARRAY ARRAY['identity.guard_public_dig_also_card()', 'identity.public_cards_taken(uuid)', 'identity.public_cards_now(uuid)',
     'identity.public_card_list_valid(text[])',
     'identity.hold_public_cards(uuid,uuid,uuid,text[])', 'identity.join_public_cards(uuid,uuid,uuid,uuid,text[])', 'identity.release_public_cards(uuid,uuid)',
-    'identity.read_public_cards(uuid)', 'identity.read_live_card_marks(uuid[])', 'identity.read_data_export_linked_cards(uuid,uuid)'] LOOP
+    'identity.read_public_cards(uuid)', 'identity.count_public_dig_cards(uuid)', 'identity.read_live_card_marks(uuid[])', 'identity.read_data_export_linked_cards(uuid,uuid)'] LOOP
     EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);
   END LOOP;
   IF EXISTS (SELECT 1 FROM pg_catalog.unnest(ARRAY['identity.public_contribution', 'identity.path_update_turn', 'identity.path_update',
@@ -308,7 +318,7 @@ REVOKE ALL ON identity.public_card_hold, identity.public_dig_also_card
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_staff_security_owner,debateai_rls_all_accounts;
 REVOKE ALL ON FUNCTION identity.guard_public_dig_also_card(), identity.public_cards_taken(uuid), identity.public_cards_now(uuid), identity.public_card_list_valid(text[]),
   identity.hold_public_cards(uuid,uuid,uuid,text[]), identity.join_public_cards(uuid,uuid,uuid,uuid,text[]), identity.release_public_cards(uuid,uuid),
-  identity.read_public_cards(uuid), identity.read_live_card_marks(uuid[]), identity.read_data_export_linked_cards(uuid,uuid)
+  identity.read_public_cards(uuid), identity.count_public_dig_cards(uuid), identity.read_live_card_marks(uuid[]), identity.read_data_export_linked_cards(uuid,uuid)
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_staff_security_owner,debateai_rls_all_accounts;
 -- The asks route, on the API's request login, as 0147's join.
 GRANT EXECUTE ON FUNCTION identity.hold_public_cards(uuid,uuid,uuid,text[]) TO debateai_billing_runtime;
@@ -318,5 +328,7 @@ GRANT EXECUTE ON FUNCTION identity.release_public_cards(uuid,uuid) TO debateai_b
 GRANT EXECUTE ON FUNCTION identity.read_public_cards(uuid) TO debateai_runtime;
 -- The marks, read across debates on the API's system login, as 0276's.
 GRANT EXECUTE ON FUNCTION identity.read_live_card_marks(uuid[]) TO debateai_rls_all_accounts;
+-- The count, asked by the public page's sweep on the same login.
+GRANT EXECUTE ON FUNCTION identity.count_public_dig_cards(uuid) TO debateai_rls_all_accounts;
 -- The person's export, as 0261's identity.read_data_export_run_ends.
 GRANT EXECUTE ON FUNCTION identity.read_data_export_linked_cards(uuid,uuid) TO debateai_data_export_worker;

@@ -1791,6 +1791,19 @@ describe("a dig on a card under the main question, through the asks route", () =
       }
       // The path they made is dug as any path.
       expect((await ask(dan, askCards(debate.ref, ["path:added:w"]))).statusCode).toBe(202);
+      // Their account goes: the path stays and still says how many cards it was made of, no longer which; the second card is open again.
+      expect(shown.contributions![0]!.joined_count).toBe(2);
+      expect(JSON.stringify(older)).not.toContain("joined_count");
+      await seeded([[`INSERT INTO serve.private_run_erasure_tombstone (run_id,completed_at,destroyed_key_count,already_absent_key_count) VALUES ($1,clock_timestamp(),1,0)`, [run]]]);
+      for (const forget of ["forget_erased_debate_public", "forget_erased_debate_tree_updates", "forget_erased_debate_public_tree"]) await erasure.query(`SELECT identity.${forget}($1)`, [run]);
+      await database.pool.query('DELETE FROM identity."user" WHERE user_id=$1', [eve.userId]);
+      const left = (await pageRead(route, debate.ref)).json() as PublicDebate;
+      expect(left.contributions).toEqual([expect.objectContaining({ position_ref: "added:w", added_path: true, contributor: null, joined_count: 2 })]);
+      expect(left.contributions![0]).not.toHaveProperty("joined_cards");
+      expect(left.dug_cards!.map((card) => card.place)).toEqual(["w"]);
+      const [added] = (await owners.read(ana, debate.root, "?reads_cards=1")).json().added_paths;
+      expect([added.added_by, added.joined_count, added.joined_cards]).toEqual([null, 2, undefined]);
+      expect(JSON.stringify((await owners.read(ana, debate.root)).json())).not.toContain("joined_count");
       await owners.close();
       await route.close();
     });

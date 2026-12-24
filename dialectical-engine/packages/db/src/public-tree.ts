@@ -403,6 +403,14 @@ export class PostgresPublicPageRepository {
       "SELECT identity.record_public_debate_result_update($1,$2,$3::jsonb) AS outcome", [publicationRef, updateId, JSON.stringify(content)])).rows[0]!.outcome;
   }
 
+  /**
+   * 0297: how many cards the dig was made of (1 for one place), which the copy of its path keeps; null when it is on no public debate or its
+   * rows are gone. The cross-account marker's alone.
+   */
+  async readDigCardCount(digRunId: string): Promise<number | null> {
+    return (await this.pool.query<{ cards: number | null }>("SELECT identity.count_public_dig_cards($1) AS cards", [digRunId])).rows[0]?.cards ?? null;
+  }
+
   /** 0281: the pieces of the versions the page shows, and its advice flag, while the debate is public; none when it has none or is not public now. */
   async readResult(publicationRef: string): Promise<readonly PublicResultPieceRead[]> {
     return (await this.pool.query<{ pieces: PublicResultPieceRead[] | null }>(

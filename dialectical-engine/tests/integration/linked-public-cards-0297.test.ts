@@ -422,10 +422,10 @@ describe("0297: several cards of a public debate in one dig, and which cards are
     const callers = (await database.pool.query<{ name: string; grantee: string | null }>(`SELECT p.proname AS name, string_agg(coalesce(pg_get_userbyid(nullif(a.grantee,0)),'PUBLIC'), ',') FILTER (WHERE a.grantee<>p.proowner) AS grantee
       FROM pg_proc AS p LEFT JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) AS a ON true
       WHERE p.pronamespace='identity'::regnamespace AND p.proname = ANY($1) GROUP BY p.oid, p.proname ORDER BY 1`,
-    [["guard_public_dig_also_card", "public_cards_taken", "public_cards_now", "public_card_list_valid", "hold_public_cards", "join_public_cards", "release_public_cards", "read_public_cards", "read_live_card_marks"]])).rows;
+    [["guard_public_dig_also_card", "public_cards_taken", "public_cards_now", "public_card_list_valid", "hold_public_cards", "join_public_cards", "release_public_cards", "read_public_cards", "count_public_dig_cards", "read_live_card_marks"]])).rows;
     expect(Object.fromEntries(callers.map((row) => [row.name, row.grantee]))).toEqual({ guard_public_dig_also_card: null, public_cards_taken: null, public_cards_now: null, public_card_list_valid: null,
       hold_public_cards: "debateai_billing_runtime", join_public_cards: "debateai_billing_runtime", release_public_cards: "debateai_billing_runtime",
-      read_public_cards: "debateai_runtime", read_live_card_marks: "debateai_rls_all_accounts" });
+      read_public_cards: "debateai_runtime", count_public_dig_cards: "debateai_rls_all_accounts", read_live_card_marks: "debateai_rls_all_accounts" });
     for (const table of ["identity.public_card_hold", "identity.public_dig_also_card"]) {
       await expect(runtime.query(`SELECT 1 FROM ${table}`), table).rejects.toMatchObject({ code: "42501" });
       await expect(marksPool.query(`SELECT 1 FROM ${table}`), table).rejects.toMatchObject({ code: "42501" });
@@ -436,11 +436,14 @@ describe("0297: several cards of a public debate in one dig, and which cards are
     await expect(database.pool.query("DELETE FROM identity.public_dig_also_card WHERE dig_run_id=$1", [run])).rejects.toMatchObject({ message: "PUBLIC_DEBATE_APPEND_ONLY" });
     await expect(database.pool.query("UPDATE identity.public_dig_also_card SET position_ref='added:o:3' WHERE dig_run_id=$1", [run])).rejects.toThrow();
     expect(await alsoOf(run)).toEqual(["added:o:0"]);
+    const count = async (id: string) => (await marksPool.query<{ cards: number | null }>("SELECT identity.count_public_dig_cards($1) AS cards", [id])).rows[0]!.cards;
+    expect([await count(run), await count(await started(bo, debate, ["added:o:1"])), await count(debate.root), await count(randomUUID())]).toEqual([2, 1, null, null]);
+    await expect(runtime.query("SELECT identity.count_public_dig_cards($1)", [run])).rejects.toMatchObject({ code: "42501" });
   }, 300_000);
 
   it("applied again over itself it changes nothing", async () => {
     const shape = async () => (await database.pool.query(`SELECT p.proname, md5(p.prosrc) AS body, p.proacl::text AS acl, p.proowner::regrole::text AS owner FROM pg_proc AS p
-      WHERE p.pronamespace='identity'::regnamespace AND p.proname ~ '(public_cards|public_card_list|live_card_marks|also_card)' ORDER BY 1`)).rows;
+      WHERE p.pronamespace='identity'::regnamespace AND p.proname ~ '(public_cards|public_card_list|public_dig_cards|live_card_marks|also_card)' ORDER BY 1`)).rows;
     const [ana, bo] = [await account(), await account()];
     const debate = await publishedDebate(ana);
     await started(bo, debate, PAIR);

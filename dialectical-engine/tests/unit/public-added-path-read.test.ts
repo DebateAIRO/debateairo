@@ -190,6 +190,23 @@ describe("a path from several linked cards, and the cards being dug", () => {
     expect(merged([update(1, ADDED, copy("A new path.")), update(2, ADDED, copy("Dug again."))], { [id(2)]: [ADDED, "added:o:0"] }).dug_cards!.map((card) => card.place)).toEqual(["w", "o:0"]);
   });
 
+  it("how many cards stays with the path's own copy once the dig's rows are gone, and which ones does not", () => {
+    const counted = (count: unknown) => copy("A new path.", { ...result, joined_count: count });
+    const known = merged([update(1, ADDED, counted(2))], joined);
+    expect(known.contributions).toMatchObject([{ joined_cards: ["w", "o:0"], joined_count: 2 }]);
+    // A copy an older release wrote has no number: the cards themselves say it while they are known.
+    expect(merged([update(1, ADDED, copy("A new path.", result))], joined).contributions).toMatchObject([{ joined_count: 2 }]);
+    const gone = merged([update(1, ADDED, counted(3))], {});
+    expect(gone.contributions).toMatchObject([{ joined_count: 3 }]);
+    expect(gone.contributions![0]).not.toHaveProperty("joined_cards");
+    expect(gone.dug_cards!.map((card) => card.place)).toEqual(["w"]);
+    expect(ownerPublicChangesOf(gone).added_paths).toMatchObject([{ joined_count: 3 }]);
+    for (const read of [gone, ownerPublicChangesOf(gone)]) expect(JSON.stringify(withoutCards(read))).not.toContain("joined_count");
+    for (const count of [0, 1, 5, 2.5, "2", null]) expect(merged([update(1, ADDED, counted(count))], {}).contributions![0], String(count)).not.toHaveProperty("joined_count");
+    // Never on a row that is no dig on a card.
+    expect(merged([update(1, ADDED, copy("Moved.", { own_rewrite: false, joined_count: 2 }))], {}).contributions![0]).not.toHaveProperty("joined_count");
+  });
+
   it("a climb's row and a dig under another one's paths say no cards", () => {
     const updates = [update(1, ADDED, copy("A new path.", result)), update(2, ADDED, copy("Moved.", { own_rewrite: false })), update(3, ADDED, copy("Below.", { on_ref: id(1) }))];
     expect(merged(updates, { [id(2)]: [ADDED, "added:o:0"], [id(3)]: [ADDED, "added:o:0"] }).contributions!.some((one) => one.joined_cards !== undefined)).toBe(false);

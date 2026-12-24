@@ -2679,7 +2679,7 @@ describe("P3-01 production database-principal manifest", () => {
 {
   "roleName": "debateai_rls_all_accounts",
   "source": "migrations/0297_linked_public_cards.sql",
-  "grants": ["EXECUTE ON FUNCTION identity.read_live_card_marks(uuid[])"]
+  "grants": ["EXECUTE ON FUNCTION identity.read_live_card_marks(uuid[])", "EXECUTE ON FUNCTION identity.count_public_dig_cards(uuid)"]
 },
 {
   "roleName": "debateai_data_export_worker",

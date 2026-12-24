@@ -25,6 +25,7 @@ const FUNCTIONS: readonly string[] = [
   "identity.join_public_cards(uuid,uuid,uuid,uuid,text[])",
   "identity.release_public_cards(uuid,uuid)",
   "identity.read_public_cards(uuid)",
+  "identity.count_public_dig_cards(uuid)",
   "identity.read_live_card_marks(uuid[])",
   "identity.read_data_export_linked_cards(uuid,uuid)"
 ];

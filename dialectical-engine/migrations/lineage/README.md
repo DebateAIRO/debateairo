@@ -5784,7 +5784,7 @@ one path named after its card (0202). From here a dig may be made of two to four
 first of them, with the others recorded beside it. And a page can say, on the card itself, that a card is being dug.
 
 - `0297_linked_public_cards.sql`, `linked-public-cards-forward0297.json`, `packages/db/src/migration-forward0297.ts`
-  (`loadForward0297`, appended last to `STEPS`, `MIGRATION_FORWARD0297_` refusals): two tables and ten functions, kept by the owner of
+  (`loadForward0297`, appended last to `STEPS`, `MIGRATION_FORWARD0297_` refusals): two tables and eleven functions, kept by the owner of
   0137's contributions, which owns 0147's join.
   - `identity.public_card_hold`: the cards of a Start between its last check and its dig's join, under the id its run will have. A hold
     nobody took away stops counting after ten minutes, and the next hold on that debate deletes it.
@@ -5796,11 +5796,13 @@ first of them, with the others recorded beside it. And a page can say, on the ca
   - `identity.read_public_cards(uuid)`: every card that is not free, `DIGGING`, `ARRIVING` (allowed, its path about to reach the page) or
     `DUG`, and, by the public reference (0149) of each page row a dig of several cards wrote, that dig's cards: two digs can land on one path
     (one paused at the month wall frees its cards, and goes on later), and each row says its own. `identity.read_live_card_marks(uuid[])`: a digest of the cards not `DUG`.
+  - `identity.count_public_dig_cards(uuid)`: how many cards a dig was made of. The page's sweep keeps the number in the copy of the path, where
+    it stays when the dig's rows go with its person's account; which cards they were does not.
   - `identity.public_cards_taken(uuid)`: 0202's rule for every card of a dig, and the holds; `identity.public_cards_now(uuid)` and
     `identity.public_card_list_valid(text[])`: helpers no login runs.
   - `identity.read_data_export_linked_cards(uuid,uuid)`: the other cards of the person's own digs, for their data export, behind 0128's gate.
 - Grants: Start's three to `debateai_billing_runtime`, each asking `identity.request_owner_matches`; the page's read to `debateai_runtime`,
-  as 0206's; the mark to `debateai_rls_all_accounts`, as 0276's; the export's read to `debateai_data_export_worker`, as 0261's.
+  as 0206's; the mark and the count to `debateai_rls_all_accounts`, as 0276's; the export's read to `debateai_data_export_worker`, as 0261's.
 - Its behaviour on real rows: `tests/integration/linked-public-cards-0297.test.ts`; through the API's routes:
   `tests/integration/public-tree-flow.test.ts`.
 
