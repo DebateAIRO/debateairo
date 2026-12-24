@@ -584,8 +584,9 @@ describe("step 1's \"Just answer it\" after the reading step", () => {
     expect(server.lists, "the lists are being written").toHaveLength(1);
     await browserBack();
     await justAnswer();
-    // The question was read, so the account keeps it and the ask names that copy; nothing of the lists goes with it.
-    expect(Object.keys(lane() ?? {})).toEqual(["savedQuestionId"]);
+    // The question was read, so the account keeps it and the ask names that copy, and the id its first calls were made under; nothing of the
+    // lists goes with it.
+    expect(lane()).toEqual({ savedQuestionId: expect.any(String), beforeStartId: expect.any(String) });
     if (kind === "busy") expect(refusals()).toEqual(after.busy);
     else expect(noticeText()).toBe(after.held);
   });
