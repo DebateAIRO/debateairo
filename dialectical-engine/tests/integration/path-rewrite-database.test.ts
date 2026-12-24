@@ -27,7 +27,7 @@ import {
   createEncryptedStoryRun, provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner
 } from "../support/storyEncryptedOwner.js";
 import { SETTLES_FIXTURE, outcomeFixture, settlingOutcomeFixture } from "../support/branchesFixture.js";
-import { SATISFIED, contractIdOf, digSnapshot, fieldsOf, fittingRewrite, inTheSameWords, pathOf } from "../support/path-rewrite-world.js";
+import { DIG_NODES, SATISFIED, contractIdOf, digPathsOf, digSnapshot, fieldsOf, fittingRewrite, inTheSameWords, pathOf } from "../support/path-rewrite-world.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
 let database: TestDatabase;
@@ -90,10 +90,10 @@ async function parentDebate(story = true): Promise<Readonly<{ parent: string; an
 }
 
 /** A dig of the parent, joined at start with its picks kept (the asks route's two steps), then settled. */
-async function settledDig(parent: string, position: string, askContract?: Readonly<Record<string, unknown>>): Promise<Readonly<{ dig: string; workItemId: string }>> {
+async function settledDig(parent: string, position: string, askContract?: Readonly<Record<string, unknown>>, digLevel = 1): Promise<Readonly<{ dig: string; workItemId: string }>> {
   const dig = await createEncryptedStoryRun(database.pool, owner, "Would winter ridership fill a second pier?", undefined, askContract === undefined ? {} : { askContract });
   expect(await new PostgresInvestigationRepository(api).join({ ownerRef: owner.ownerRef, parentRunId: parent, childRunId: dig,
-    places: [`path:${position}`], mode: "quick" })).toMatchObject({ outcome: "JOINED", digLevel: 1 });
+    places: [`path:${position}`], mode: "quick" })).toMatchObject({ outcome: "JOINED", digLevel });
   expect(await new PostgresDigPicksRepository(api).record({ ownerRef: owner.ownerRef, runId: dig, parentRunId: parent, positionRef: position,
     picks: [{ kind: "NEEDS_MORE_WEB", suggestionId: "sg-1", place: `path:${position}`, author: "AI_SUGGESTION", text: SUGGESTED },
       { kind: "OWN_VIEW", suggestionId: null, place: `path:${position}`, author: "PERSON_OWN_VIEW", text: OWN_WORDS }] })).toBe("RECORDED");
@@ -101,11 +101,12 @@ async function settledDig(parent: string, position: string, askContract?: Readon
   return { dig, workItemId };
 }
 
-/** A rewrite in items that changes nothing, with the verdict on the person's own view its picks ask for. */
-const inItems = (packet: PromptPacket): string => inTheSameWords(packet, undefined, { view: (JSON.parse(fittingRewrite(packet)) as { view: unknown }).view });
+/** A rewrite in items that changes nothing (`adds`: a dig's own adds that item), with the verdict on the person's own view its picks ask for. */
+const inItems = (packet: PromptPacket, adds?: string): string => inTheSameWords(packet, adds === undefined || contractIdOf(packet).includes("climb") ? undefined
+  : (items, ref) => [...items.map((one) => ({ ...one, rests_on: [] })), { item: adds, rests_on: [ref], disputed: false, other: null }], { view: (JSON.parse(fittingRewrite(packet)) as { view: unknown }).view });
 
 /** Haiku and GLM through the REAL gateway on the runner's login, each vendor a scripted fetch that reads what it was sent. */
-function vendors() {
+function vendors(adds?: string) {
   const sent = { haiku: [] as PromptPacket[], glm: [] as PromptPacket[] };
   const gateway = (name: "haiku" | "glm", model: string, maker: string) => createPostgresProviderGateway(runner, {
     endpoint: "http://fixture/v1", model, maker,
@@ -113,7 +114,7 @@ function vendors() {
       const packet = { messages: (JSON.parse(String(init?.body)) as { messages: PromptPacket["messages"] }).messages };
       sent[name].push(packet);
       return new Response(JSON.stringify({ id: `${name}-${String(sent[name].length)}`, model,
-        choices: [{ message: { content: contractIdOf(packet).includes("checker") ? SATISFIED : contractIdOf(packet).includes("end-game") ? inItems(packet) : fittingRewrite(packet) }, finish_reason: "stop" }],
+        choices: [{ message: { content: contractIdOf(packet).includes("checker") ? SATISFIED : contractIdOf(packet).includes("end-game") ? inItems(packet, adds) : fittingRewrite(packet) }, finish_reason: "stop" }],
         usage: { prompt_tokens: 10, completion_tokens: 20 } }));
     }
   });
@@ -310,5 +311,37 @@ describe("the end game, stage 2, Task 26b · a marked dig's rewrite, on the real
     const asked = team.sent.haiku.filter((one) => contractIdOf(one) === "path-rewrite.writer.end-game.v1");
     expect(asked).toHaveLength(2);
     expect(pathOf(asked[1]!).items!.map((one) => one.item)).toEqual(settles.items.map((one) => one.item));
+  });
+
+  it("a dig under that dig: the level above is written in items on the real line, stored with them, and the debate's card shows them", async () => {
+    const parent = await pathDebate();
+    const marked = { audience: "story-test", dig_run: true, dig_end_game: { version: null, ref: null } };
+    const team = vendors();
+    const rewrite = composed(team.members);
+    const first = await settledDig(parent, "b1", marked);
+    await runDigPathRewrite(rewrite.settings, snapshotOf(first.dig, first.workItemId, team.members));
+    const position = ((await storedOf(first.dig)).dig_paths as Array<{ position_ref: string }>)[0]!.position_ref;
+    const under = await settledDig(first.dig, position, marked, 2);
+    const later = vendors("Rise: 14 h");
+    const logged: string[] = [];
+    // Each dig's points have ids of their own, as every real debate's do.
+    const { nodes, arrows, verdictBasis } = snapshotOf(under.dig, under.workItemId, later.members);
+    const own = (id: string) => `${under.dig.slice(0, 8)}${id.slice(8)}`;
+    await runDigPathRewrite(composed(later.members, logged).settings, snapshotOf(under.dig, under.workItemId, later.members, {
+      nodes: nodes.map((one) => ({ ...one, nodeId: own(one.nodeId) })),
+      arrows: arrows.map((one) => ({ ...one, sourceNodeId: own(one.sourceNodeId), targetNodeId: own(one.targetNodeId!) })),
+      verdictBasis: { ...verdictBasis, winner_node_id: own(DIG_NODES.no), runner_up_node_id: own(DIG_NODES.yes) } }));
+    const climb = later.sent.haiku.filter((one) => contractIdOf(one) === "path-rewrite.climb-writer.end-game.v1");
+    expect(climb, logged.join(" ")).toHaveLength(1);
+    expect(pathOf(climb[0]!).items!.map((one) => one.item)).toEqual(SETTLES_FIXTURE.items.map((one) => one.item));
+    expect(digPathsOf(climb[0]!).map((one) => one.statement).join("\n")).toContain("Rise: 14 h");
+    const [row, ...others] = (await database.pool.query<{ update_id: string; outcome: string; content_ciphertext: never }>(
+      `SELECT row.update_id::text AS update_id, row.outcome, row.content_ciphertext FROM identity.path_update AS row
+         JOIN identity.path_update_turn AS turn ON turn.update_id = row.update_id WHERE turn.run_id = $1 AND turn.climb_step > 0`, [under.dig])).rows;
+    expect([row!.outcome, others]).toEqual(["READY", []]);
+    const stored = (await withRunContentLease(runner, [under.dig], () => decryptContentForRun<Record<string, unknown> | null>(runner, under.dig, "identity.path_update", row!.update_id, row!.content_ciphertext, null)))!;
+    const settles = PathSettlesSchema.parse(stored.settles);
+    expect(settles.items.map((one) => one.item)).toEqual(SETTLES_FIXTURE.items.map((one) => one.item));
+    expect(await itemsShown(parent)).toEqual(settledItemsOf(settles));
   });
 });

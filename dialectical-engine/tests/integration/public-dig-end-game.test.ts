@@ -38,12 +38,13 @@ import { publicDigWish } from "../../apps/runner/src/public-dig-wish.js";
 import { answerRoleOfRun } from "../../apps/runner/src/result-debate.js";
 import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL, composePathRewrite } from "../../apps/runner/src/path-rewrite-composition.js";
 import { openPublicMaterial } from "../../apps/runner/src/path-rewrite-sources.js";
+import { sendDigVersion } from "../../apps/api/src/dig-check.js";
 import { runDigPathRewrite } from "../../apps/runner/src/path-rewrite.js";
 import { mainAnswerUpdateIdOf } from "../../apps/runner/src/path-climb.js";
 import { advanceClimbAttempts, sweepPublicTree } from "../../apps/runner/src/public-contribution.js";
 import { publicTreePortsOf } from "../../apps/runner/src/public-tree-sources.js";
 import { branchFixture, branchesFixture, outcomeFixture } from "../support/branchesFixture.js";
-import { DIG_NODES, SATISFIED, digSnapshot, fieldsOf, fittingRewrite, isChecker } from "../support/path-rewrite-world.js";
+import { DIG_NODES, SATISFIED, butterTo, digPathsOf, digSnapshot, fieldsOf, fittingRewrite, inTheSameWords, isChecker, pathOf, type SentItem } from "../support/path-rewrite-world.js";
 import { endGameReply, publicEndGame } from "../support/public-end-game-fixture.js";
 import { refreshPublicListing } from "../support/public-listing.js";
 import { inAccountRequest, provisionRlsLogins, seedLiveSession, type RlsLogins } from "../support/rls-logins.js";
@@ -202,6 +203,10 @@ const contractOf = (packet: PromptPacket): string => readPromptFrame({ messages:
 const [WRITE, CHECK] = ["end-game.write.after-dig.v1", "end-game.check.v1"] as const;
 /** The checker of a dig's own rewrite, and the writer and checker of the level above it. */
 const [OWN_CHECK, LEVEL_WRITE, LEVEL_CHECK] = ["path-rewrite.checker.v4", "path-rewrite.climb-writer.v1", "path-rewrite.checker.v3"] as const;
+/** The writers of a rewrite in items: of the path a marked dig was dug from, and of the level above it; and the writer of one in text only. */
+const [ITEMS_WRITE, LEVEL_ITEMS_WRITE, TEXT_WRITE] = ["path-rewrite.writer.end-game.v1", "path-rewrite.climb-writer.end-game.v1", "path-rewrite.writer.v5"] as const;
+/** The ask contract of a dig in a debate with an end game, as Start marks it. */
+const MARKED = { audience: "story-test", dig_run: true, dig_end_game: { version: null, ref: null } } as const;
 /** What each dig's own rewrite says of its two paths (tests/support/path-rewrite-world.ts). */
 const [FIRST_LINE, SECOND_LINE] = ["Winter ridership falls.", "Winter crowds fill both piers."] as const;
 /** The final codes of an update whose own material may not be written from. */
@@ -213,7 +218,11 @@ const inAnotherProcess = AsyncLocalStorage.snapshot();
  * `title`: of the answers this world writes. `line`: what each rewritten path says. `checkEndGame` false: the answer's checker gives nothing usable;
  * `checkOwn` false: nor does the checker of a dig's own rewrite; `checkLevel` false: nor that of the level above a dig.
  */
-type Script = { title: string; line?: string; checkEndGame?: boolean; checkOwn?: boolean; checkLevel?: boolean; result?: Readonly<Record<string, unknown>>;
+type Script = { title: string; line?: string;
+  /** Stage 2, Task 26c, a marked dig: the items its own rewrite gives back, and those of the level above it (as they were when not said). */
+  items?: (items: readonly SentItem[], ref: string) => readonly unknown[]; levelItems?: (items: readonly SentItem[], ref: string) => readonly unknown[];
+  /** The one check refuses this text, and offers the dig without it. */
+  refuse?: string; checkEndGame?: boolean; checkOwn?: boolean; checkLevel?: boolean; result?: Readonly<Record<string, unknown>>;
   /** Run before each reply: what another copy of the runner does meanwhile. */
   meanwhile?: (contract: string) => Promise<void> };
 function world(script: Script) {
@@ -222,6 +231,10 @@ function world(script: Script) {
   const answerTo = (packet: PromptPacket): string => {
     const contract = contractOf(packet);
     if (contract === "public.dig-check.v1") {
+      if (script.refuse !== undefined && packet.messages.at(-1)!.content.includes(script.refuse)) {
+        return JSON.stringify({ call: /[0-9a-f]{32}/u.exec(readPromptFrame(packet).fence)?.[0] ?? "", verdict: "NOT_ALLOWED", reason: "PERSONAL", problem_texts: [script.refuse],
+          proposal: { texts: [], remove_texts: [script.refuse], drop_sources: [] }, possibly_illegal: false });
+      }
       return JSON.stringify({ call: /[0-9a-f]{32}/u.exec(readPromptFrame(packet).fence)?.[0] ?? "", verdict: "ALLOWED", reason: null, problem_texts: [], proposal: null, possibly_illegal: false });
     }
     if (contract === CHECK) return script.checkEndGame === false ? "not json" : JSON.stringify({ gaps: [] });
@@ -231,6 +244,10 @@ function world(script: Script) {
     if (contract === LEVEL_CHECK && script.checkLevel === false) return "not json";
     if (contract.includes("check") || isChecker(packet)) return SATISFIED;
     if (contract.startsWith("answer-update.")) return JSON.stringify({ segments: [{ text: "An ordinary newer answer.", rests_on: [] }], moved: "The dig weighed the winter.", settled: "", still_open: null });
+    if (contract === ITEMS_WRITE || contract === LEVEL_ITEMS_WRITE) {
+      const { view } = JSON.parse(fittingRewrite(packet)) as { view: unknown };
+      return inTheSameWords(packet, contract === ITEMS_WRITE ? script.items : script.levelItems, { ...(contract === ITEMS_WRITE ? { view } : {}), ...(script.line === undefined ? {} : { line: script.line }) });
+    }
     drafts += 1;
     return fittingRewrite(packet, { line: script.line ?? `Partly: draft ${String(drafts)} of the dough.`, ...(contract === "path-rewrite.writer.v5" ? script.result ?? {} : {}) });
   };
@@ -283,7 +300,7 @@ async function sweeps(by: World): Promise<void> {
   await pageSweep();
 }
 
-type Place = Readonly<{ card?: string; free?: boolean; copyOfTheReleaseBefore?: boolean; pageUnread?: boolean; under?: Readonly<{ run: string; position: string }> }>;
+type Place = Readonly<{ card?: string; free?: boolean; marked?: true; copyOfTheReleaseBefore?: boolean; pageUnread?: boolean; under?: Readonly<{ run: string; position: string }> }>;
 /** A visitor's dig on the page, as the asks route starts one, then settled with everything after it: on the debate's path, on a card, or under another dig. */
 async function visitorDig(debate: Debate, by: World, place: Place = {}, digger?: StoryEncryptedOwner): Promise<Readonly<{ run: string; who: StoryEncryptedOwner; material: PublicMaterial }>> {
   const dig = await visitorStarts(debate, place, digger);
@@ -294,7 +311,7 @@ async function visitorDig(debate: Debate, by: World, place: Place = {}, digger?:
 /** Its Start alone. */
 async function visitorStarts(debate: Debate, place: Place = {}, digger?: StoryEncryptedOwner): Promise<Readonly<{ run: string; who: StoryEncryptedOwner; material: PublicMaterial }>> {
   const who = digger ?? await account();
-  const run = await createEncryptedStoryRun(database.pool, who, "Would a longer rise help?", undefined, { digRun: true, planTier: place.free === true ? "free" : "premium" });
+  const run = await createEncryptedStoryRun(database.pool, who, "Would a longer rise help?", undefined, { digRun: true, planTier: place.free === true ? "free" : "premium", ...(place.marked === true ? { askContract: MARKED } : {}) });
   const parent = place.under?.run ?? (await new PostgresPublicTreeRepository(api).readDigParent(debate.ref, null))!.parent_run_id;
   const position = place.under?.position ?? debate.position;
   const on = place.card === undefined ? { positionRef: position, places: [`path:${position}`] } : { positionRef: publicAddedPathRefOf(place.card)!, places: [place.card], card: { place: place.card, text: CARD_TEXT } };
@@ -314,8 +331,8 @@ async function visitorStarts(debate: Debate, place: Place = {}, digger?: StoryEn
   return { run, who, material: (await openPublicMaterial(runner, run))! };
 }
 /** A private dig of the owner's on their debate's path. */
-async function ownDig(debate: Omit<Debate, "ref">, by: World): Promise<string> {
-  const run = await createEncryptedStoryRun(database.pool, debate.author, "Does malt keep it soft?", undefined, { digRun: true, planTier: "premium" });
+async function ownDig(debate: Omit<Debate, "ref">, by: World, marked = false): Promise<string> {
+  const run = await createEncryptedStoryRun(database.pool, debate.author, "Does malt keep it soft?", undefined, { digRun: true, planTier: "premium", ...(marked ? { askContract: MARKED } : {}) });
   expect((await new PostgresInvestigationRepository(api).join({ ownerRef: debate.author.ownerRef, parentRunId: debate.root, childRunId: run, places: [`path:${debate.position}`], mode: "quick" })).outcome).toBe("JOINED");
   expect(await new PostgresDigPicksRepository(api).record({ ownerRef: debate.author.ownerRef, runId: run, parentRunId: debate.root, positionRef: debate.position,
     picks: [{ kind: "OWN_VIEW", suggestionId: null, place: `path:${debate.position}`, author: "PERSON_OWN_VIEW", text: "Malt keeps it soft." }] })).toBe("RECORDED");
@@ -637,6 +654,143 @@ describe("whose finding goes where", () => {
     expect(after.entries).toEqual(expect.arrayContaining(book.entries.filter((held) => held.path_id !== debate.position)));
     expect((await page(debate)).end_game).toMatchObject({ title: "The next loaf" });
   }, 300_000);
+});
+
+/* ----------------------------------------------------------------- the items of a path */
+
+/** The reply's items: the ones the path had, and a new one that rests on the dig. */
+const adds = (text: string) => (items: readonly SentItem[], ref: string): readonly SentItem[] =>
+  [...items.map((one) => ({ ...one, rests_on: [] })), { item: text, rests_on: [ref], disputed: false, other: null }];
+const rewritesOf = (by: World): readonly PromptPacket[] => by.sent.filter((packet) => contractOf(packet).startsWith("path-rewrite."));
+/** The items each writer of a rewrite in items was given, in order. */
+const itemsGiven = (by: World, contract: string = ITEMS_WRITE) => by.sent.filter((packet) => contractOf(packet) === contract).map((packet) => (pathOf(packet).items ?? []).map((one) => one.item));
+const readBy = (by: World): string => JSON.stringify(rewritesOf(by));
+
+describe("a dig on a public page keeps every settled item (stage 2, Task 26c)", () => {
+  const BUTTER = "Butter: 180 g";
+
+  it("the first dig starts from the page's notebook, the next from the items of the first; a refused one leaves nothing; the digger alone pays, and a later pass buys nothing", async () => {
+    const debate = await published();
+    const one = world({ title: "With yeast", items: adds("Yeast: 7 g") });
+    const { run } = await visitorDig(debate, one, { marked: true, free: true });
+    expect([itemsGiven(one), rewritesOf(one).map(contractOf)]).toEqual([[[BUTTER]], [ITEMS_WRITE, "path-rewrite.checker.end-game.v1"]]);
+    // The one check read the items with the path's own words.
+    expect(one.sent.filter((packet) => contractOf(packet) === "public.dig-check.v1").map((packet) => packet.messages.at(-1)!.content).join()).toContain("items/1/item");
+    const bought = one.sent.length;
+    await sweeps(one);
+    expect(one.sent).toHaveLength(bought);
+    expect(await rowsOf("SELECT spend_source, count(*)::int AS n FROM ledger.model_spend WHERE run_id=$1 GROUP BY spend_source", [debate.root])).toEqual([]);
+    expect(Number((await rowsOf<{ n: number }>("SELECT count(*)::int AS n FROM ledger.model_spend WHERE run_id=$1", [run]))[0]!.n)).toBe(bought);
+
+    const refused = world({ title: "Refused", items: adds("REFUSED-ITEM: 1 g"), refuse: "items/2/item" });
+    const { run: kept } = await visitorDig(debate, refused, { marked: true });
+    expect((await new PostgresPublicDebateRunnerRepository(runner).readContribution(kept))!.outcome).toBe("REFUSED");
+    expect(itemsGiven(refused)).toEqual([[BUTTER, "Yeast: 7 g"]]);
+    const next = world({ title: "After the refused one" });
+    await visitorDig(debate, next, { marked: true });
+    expect(itemsGiven(next)).toEqual([[BUTTER, "Yeast: 7 g"]]);
+    expect(JSON.stringify([next.sent, await page(debate)])).not.toContain("REFUSED-ITEM");
+  }, 600_000);
+
+  it("the digger's version without an item the check refused: the item from before the dig is back, and the next dig reads it", async () => {
+    const debate = await published();
+    const script: Script = { title: "A changed butter", items: butterTo("170 g, says Jane Roe"), refuse: "items/0/item" };
+    const by = world(script);
+    const { run, who } = await visitorDig(debate, by, { marked: true });
+    delete script.refuse;
+    expect(await asOwner(who, () => sendDigVersion({ pool: request, ownerRef: who.ownerRef, runId: run, hasRoom: async () => true }, { round: 2, texts: [] })))
+      .toEqual({ kind: "ACCEPTED", body: { state: "CHECKING", round: 2 } });
+    await sweeps(by);
+    expect((await new PostgresPublicDebateRunnerRepository(runner).readContribution(run))!.outcome).toBe("ALLOWED");
+    // Written once: the version is code's, on the text the check judged.
+    expect(itemsGiven(by)).toEqual([[BUTTER]]);
+    const next = world({ title: "The next one" });
+    await visitorDig(debate, next, { marked: true });
+    expect(itemsGiven(next)).toEqual([[BUTTER]]);
+    expect(JSON.stringify([next.sent, await page(debate)])).not.toContain("Jane Roe");
+  }, 600_000);
+
+  it("both ways: what a visitor's dig wrote after the author's first private dig never enters a private rewrite, and nothing of a private dig enters a public one or the page", async () => {
+    const debate = await published();
+    await visitorDig(debate, world({ title: "Early", items: adds("EARLY-ITEM: 12 h"), line: "EARLY-LINE: a longer rise helps." }), { marked: true });
+    // Before the first private dig the visitor's items are on the author's page, so the first private dig reads them.
+    const first = world({ title: "Mine", items: adds("PRIVATE-ITEM: 5 g"), line: "PRIVATE-LINE: malt helps." });
+    await ownDig(debate, first, true);
+    expect(itemsGiven(first)).toEqual([[BUTTER, "EARLY-ITEM: 12 h"]]);
+    expect(pathOf(rewritesOf(first)[0]!).line).toBe("EARLY-LINE: a longer rise helps.");
+    const late = world({ title: "Late", items: adds("LATE-ITEM: 9 g"), line: "LATE-LINE: honey helps." });
+    await visitorDig(debate, late, { marked: true });
+    expect(itemsGiven(late)).toEqual([[BUTTER, "EARLY-ITEM: 12 h"]]);
+    expect(JSON.stringify([late.sent, await page(debate)])).not.toContain("PRIVATE-");
+    // The page shows the late one; the author's own rewrite starts from their own page, its words and its items, and still ends at the front of the line.
+    const second = world({ title: "Mine again", items: adds("PRIVATE-SECOND: 1 g") });
+    const again = await ownDig(debate, second, true);
+    expect(itemsGiven(second)).toEqual([[BUTTER, "EARLY-ITEM: 12 h", "PRIVATE-ITEM: 5 g"]]);
+    expect(pathOf(rewritesOf(second)[0]!).line).toBe("PRIVATE-LINE: malt helps.");
+    expect(readBy(second)).not.toContain("LATE-");
+    expect(await rowsOf("SELECT outcome, failure_code FROM identity.path_rewrite WHERE run_id=$1", [again])).toEqual([{ outcome: "READY", failure_code: null }]);
+    const after = world({ title: "Later still" });
+    await visitorDig(debate, after, { marked: true });
+    expect(itemsGiven(after)).toEqual([[BUTTER, "EARLY-ITEM: 12 h", "LATE-ITEM: 9 g"]]);
+    expect(JSON.stringify([after.sent, await page(debate)])).not.toContain("PRIVATE-");
+  }, 900_000);
+
+  it("a visitor's dig the page's check has not let through, refused or still open, enters no private rewrite either, also before the first private dig; the author's own public dig does", async () => {
+    const debate = await published();
+    await visitorDig(debate, world({ title: "Refused", items: adds("REFUSED-ITEM: 1 g"), refuse: "items/1/item" }), { marked: true });
+    const open = await visitorStarts(debate, { marked: true });
+    // Its rewrite stands on the line and the page has not taken it: no pass of the page's sweep ran.
+    await settled(open.run, world({ title: "Waiting", items: adds("WAITING-ITEM: 2 g") }));
+    await visitorDig(debate, world({ title: "The author's, for everybody", items: (items, ref) => adds("AUTHOR-PUBLIC: 3 g")(items.filter((one) => !one.item.startsWith("WAITING")), ref) }), { marked: true }, debate.author);
+    const mine = world({ title: "Mine" });
+    await ownDig(debate, mine, true);
+    expect(readBy(mine)).not.toContain("REFUSED-ITEM");
+    expect(itemsGiven(mine)[0]).toEqual(expect.arrayContaining([BUTTER, "AUTHOR-PUBLIC: 3 g"]));
+  }, 600_000);
+
+  it("the level above a dig under a dig reads and keeps items; until the page shows it, a later dig there writes a text only and reads none of it", async () => {
+    const debate = await published();
+    const above = await visitorDig(debate, world({ title: "The dig above", items: adds("Yeast: 7 g") }), { marked: true });
+    const under = { run: above.run, position: (await page(debate)).contributions!.find((one) => one.own_rewrite === true)!.dig_paths![0]!.position_ref };
+    const by = world({ title: "From under a dig", items: adds("Rise: 14 h"), levelItems: butterTo("170 g") });
+    const { run } = await visitorStarts(debate, { marked: true, under });
+    await settled(run, by);
+    await pageSweep();
+    await sweepPublicTree({ ...by.composed.publicTree, staleMs: 0 });
+    const level = by.sent.filter((packet) => contractOf(packet) === LEVEL_ITEMS_WRITE);
+    expect(itemsGiven(by, LEVEL_ITEMS_WRITE)).toEqual([[BUTTER, "Yeast: 7 g"]]);
+    expect(digPathsOf(level[0]!).map((path) => path.statement).join("\n")).toContain("Rise: 14 h");
+    // Written, and still waiting for the page's own check.
+    const early = world({ title: "Too early" });
+    const waiting = await visitorStarts(debate, { marked: true });
+    await settled(waiting.run, early);
+    expect(rewritesOf(early).map(contractOf)[0]).toBe(TEXT_WRITE);
+    expect(readBy(early)).not.toContain("170 g");
+    await sweeps(by);
+    const next = world({ title: "Once it is there" });
+    await visitorDig(debate, next, { marked: true });
+    expect(itemsGiven(next)).toEqual([["Butter: 170 g", "Yeast: 7 g"]]);
+    // Two levels up: the second reads what this same dig just wrote on the first, though the page has not taken that yet.
+    const deep = { run, position: (await page(debate)).contributions!.find((one) => one.own_rewrite === true && one.on_ref !== null)!.dig_paths![0]!.position_ref };
+    const deeper = world({ title: "Deeper", items: adds("Shape: a ball"), levelItems: adds("LEVEL-ITEM: 3 h") });
+    await visitorDig(debate, deeper, { marked: true, under: deep });
+    const levels = deeper.sent.filter((packet) => contractOf(packet) === LEVEL_ITEMS_WRITE);
+    expect(itemsGiven(deeper, LEVEL_ITEMS_WRITE)).toEqual([["Rise: 14 h"], ["Butter: 170 g", "Yeast: 7 g"]]);
+    expect(levels.map((packet) => digPathsOf(packet).map((path) => path.statement).join())).toEqual([expect.stringContaining("Shape: a ball"), expect.stringContaining("LEVEL-ITEM: 3 h")]);
+  }, 900_000);
+
+  it("a page staff corrected gives no items, and a dig without the mark is written as before", async () => {
+    const debate = await published();
+    const unmarked = world({ title: "As before" });
+    await visitorDig(debate, unmarked);
+    expect(rewritesOf(unmarked).map(contractOf)).toEqual([TEXT_WRITE, OWN_CHECK]);
+    const corrected = await published();
+    await correct(corrected);
+    const by = world({ title: "After the correction" });
+    await visitorDig(corrected, by, { marked: true });
+    expect(rewritesOf(by).map(contractOf)[0]).toBe(TEXT_WRITE);
+    expect(JSON.stringify(by.sent)).not.toContain(BUTTER);
+  }, 600_000);
 });
 
 /* ----------------------------------------------------------------- after staff changed the page */
@@ -1008,16 +1162,16 @@ describe("a dig on a person's private copy writes the copy's whole answer again"
   const ports = () => privateCopyPortsOf({ offered: true, pool: request, systemTarget: api, readPublicDebate: (ref) => application().readPublicDebate(ref), readPublicDebateAsOf: (ref, asOf, added) => application().readPublicDebateAsOf(ref, asOf, added),
     readPublicPageForDig: (ref, view) => application().readPublicPageForDig(ref, view), isUnderReview: (ref) => application().isUnderReview(ref) });
   /** A dig kept private, as the asks route starts one, then settled; what its AIs read. */
-  async function copyDig(who: StoryEncryptedOwner, debate: Debate, by: World, place: Readonly<{ card?: string; copyOfTheReleaseBefore?: boolean }> = {}): Promise<Readonly<{ run: string; material: PublicMaterial }>> {
+  async function copyDig(who: StoryEncryptedOwner, debate: Debate, by: World, place: Readonly<{ card?: string; copyOfTheReleaseBefore?: boolean; marked?: true; under?: Readonly<{ run: string; position: string }> }> = {}): Promise<Readonly<{ run: string; material: PublicMaterial }>> {
     const run = randomUUID();
-    const positionRef = place.card === undefined ? debate.position : publicAddedPathRefOf(place.card)!;
+    const positionRef = place.under?.position ?? (place.card === undefined ? debate.position : publicAddedPathRefOf(place.card)!);
     await asOwner(who, async () => {
-      const reserved = await ports().copies.reserveDig({ ownerRef: who.ownerRef, publicationRef: debate.ref, parentRunId: debate.root, parentRef: null, positionRef, runId: run });
+      const reserved = await ports().copies.reserveDig({ ownerRef: who.ownerRef, publicationRef: debate.ref, parentRunId: place.under?.run ?? debate.root, parentRef: null, positionRef, runId: run });
       expect(reserved.outcome).toBe("RESERVED");
       // As Start makes it, inside the person's request: on the API's own logins.
       const pools = logins!.apiPools();
       for (const pool of [pools.system, pools.contentProvision]) if (contentCipherFor(pool) === undefined) configureContentEncryption(pool, contentCipherFor(database.pool)!);
-      await createEncryptedStoryRun(pools.system, who, "Would a longer rise help?", undefined, { digRun: true, planTier: "premium", runId: run, provisionPool: pools.contentProvision });
+      await createEncryptedStoryRun(pools.system, who, "Would a longer rise help?", undefined, { digRun: true, planTier: "premium", runId: run, provisionPool: pools.contentProvision, ...(place.marked === true ? { askContract: MARKED } : {}) });
       const before = { ...ports(), readPublicPageForDig: async (...asked: Parameters<ReturnType<typeof ports>["readPublicPageForDig"]>) => {
         const read = await ports().readPublicPageForDig(...asked);
         return read === null ? null : { ...read, endGameBase: null };
@@ -1065,6 +1219,26 @@ describe("a dig on a person's private copy writes the copy's whole answer again"
     expect(await versionsOf(debate)).toEqual([]);
     expect(await partsOf(debate.root)).toEqual(["endgame:first", "notebook:first"]);
     expect(JSON.stringify([first.material, second.material, by.sent, next.sent, shown])).not.toContain(PRIVATE_POINT);
+  }, 600_000);
+
+  it("a marked dig on the copy keeps every settled item: the first from the page's notebook, the next from the copy's own; nothing of it reaches the public page or a visitor's dig", async () => {
+    const [debate, bo] = [await published(), await account()];
+    const first = world({ title: "Mine", items: adds("COPY-ITEM: 2 g") });
+    const { run } = await copyDig(bo, debate, first, { marked: true });
+    expect(itemsGiven(first)).toEqual([["Butter: 180 g"]]);
+    const next = world({ title: "Mine again" });
+    await copyDig(bo, debate, next, { marked: true });
+    expect(itemsGiven(next)).toEqual([["Butter: 180 g", "COPY-ITEM: 2 g"]]);
+    // Under the copy's own dig: the level above reads that dig's items after its words, and keeps its own.
+    const position = (await copyOf(bo, debate)).contributions!.find((one) => one.own_rewrite === true)!.dig_paths![0]!.position_ref;
+    const under = world({ title: "Under mine", items: adds("Rise: 14 h") });
+    await copyDig(bo, debate, under, { marked: true, under: { run, position } });
+    expect(itemsGiven(under, LEVEL_ITEMS_WRITE)).toEqual([["Butter: 180 g", "COPY-ITEM: 2 g"]]);
+    expect(under.sent.filter((packet) => contractOf(packet) === LEVEL_ITEMS_WRITE).flatMap((packet) => digPathsOf(packet).map((path) => path.statement)).join()).toContain("Rise: 14 h");
+    const visitor = world({ title: "A visitor's" });
+    await visitorDig(debate, visitor, { marked: true });
+    expect(itemsGiven(visitor)).toEqual([["Butter: 180 g"]]);
+    expect(JSON.stringify([visitor.sent, await page(debate)])).not.toContain("COPY-ITEM");
   }, 600_000);
 
   it("a version of the copy without readable parts is its plain texts, with the advice line where the page warns", async () => {

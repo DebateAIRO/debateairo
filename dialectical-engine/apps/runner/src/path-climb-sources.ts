@@ -1,4 +1,4 @@
-import { PathSettlesSchema, StoryFateSchema, settledTextOf } from "@debateai/contract";
+import { PathSettlesSchema, StoryFateSchema } from "@debateai/contract";
 import {
   MAIN_ANSWER_UPDATE_CARRIER, PATH_RESULT_CARRIERS, PATH_REWRITE_CARRIER, PATH_UPDATE_CARRIER, PostgresDigModelRunnerRepository, PostgresDigPicksRunnerRepository,
   PostgresPathResultsRepository, PostgresStartPathsStore, PostgresTreeUpdateRunnerRepository, RunRepository, decryptContentForRun,
@@ -10,7 +10,7 @@ import { endsThisCopy } from "./engine-judging.js";
 import { postgresInvestigationCloseSources } from "./investigation-close-sources.js";
 import type { PathTextAfter } from "./path-change.js";
 import type { AddedPath, MainAnswerContent, TreeUpdatePorts } from "./path-climb.js";
-import type { PathRewriteParentPath } from "./path-rewrite-material.js";
+import { childStatementOf } from "./path-rewrite-material.js";
 import { postgresPathRewriteSources, storedDigPathsOf } from "./path-rewrite-sources.js";
 import { readReplayBook, readTrySubjects } from "./run-replay.js";
 import { readDebateWebPacks } from "./web-packs.js";
@@ -31,16 +31,6 @@ export function storedPathTextOf(value: unknown): PathTextAfter | null {
   const settles = value.settles === undefined ? null : PathSettlesSchema.safeParse(value.settles);
   return typeof value.text.line === "string" && typeof value.text.summary === "string" && fate.success
     ? Object.freeze({ line: value.text.line, summary: value.text.summary, fate: fate.data, ...(settles?.success === true ? { settles: settles.data } : {}) }) : null;
-}
-
-/**
- * A path as the level above reads it: its line and its summary, and, when it was read with what it settles, those items below, one to a line, so
- * an amount that changed among them alone reaches the level above.
- */
-export function childStatementOf(path: Pick<PathRewriteParentPath, "line" | "summary" | "settles">): string {
-  const text = path.summary === null ? path.line : `${path.line} ${path.summary}`;
-  const settles = path.settles ?? null;
-  return settles === null || settles.items.length === 0 ? text : `${text}\n${settledTextOf(settles)}`;
 }
 
 /** The newest finished, visible entry of a path: its current text, if any turn wrote one. */
