@@ -66,14 +66,6 @@ export function companyHeadKey(state: CompanyState, place: "HEAD_DONE" | "PDF", 
   return unchecked && state !== "SEVERAL" ? UNCHECKED_HEAD[place] : companyLineKey(state, place);
 }
 
-/**
- * What a running debate says while its answer is being checked: other AIs check it, or, in a debate of one company, only that it is checked
- * once more. Who checks there is not said: no read knows it while the check runs, since another company's AI may be back, or gone again.
- */
-export function checkingAnswerKey(run: Readonly<{ one_company?: true | undefined }>): string {
-  return run.one_company === true ? "v4.oneCompany.checking.onceMore" : "v4.paths.checkingEndGame";
-}
-
 /** The grey mark's words, on every surface that shows a point. */
 export const SAME_COMPANY_MARK_KEY = "v4.trust.sameCompany" as const;
 
