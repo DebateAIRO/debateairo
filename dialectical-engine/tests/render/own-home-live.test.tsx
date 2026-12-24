@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, useState } from "react";
+import { act, use, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContractHttpError, type AnswerIndex } from "@debateai/contract";
@@ -53,16 +53,35 @@ function Box() {
 const handOver = () => ({ account, index: serverIndex, drawing: { name: crypto.randomUUID(), session: homeSessionMark(cookie.split("=")[1] ?? null), confirmed: serverConfirms } });
 /** False: the server cannot confirm the session just now, and draws the page that says so. */
 let serverConfirms = true;
+/** So many drawings in one test are a page that asks for the next as each comes: it fails, where it would run without end. */
+const MOST_DRAWINGS = 50;
+let drawings = 0;
+/** The next drawing takes its time (`comeIn` ends it), and React is not told that it is in: it finds out only when it looks again. */
+let unheard = false;
+let comeIn: () => void = () => undefined;
+const onTheWay = new Map<string, Promise<void>>();
+function wayOf(name: string): void {
+  const way = { status: "", value: undefined as unknown, then: () => undefined };
+  comeIn = () => { way.status = "fulfilled"; };
+  onTheWay.set(name, way as unknown as Promise<void>);
+}
 /** The page as the router keeps it; null: the server draws it. */
 let kept: ReturnType<typeof handOver> | null = null;
 /** What the server draws, for whoever is signed in as it draws. */
 function ServerPage() {
   // The router keeps what the server drew, and may hand over another copy of it.
   const [page, setPage] = useState(() => (kept === null ? handOver() : structuredClone(kept)));
+  const way = onTheWay.get(page.drawing.name);
+  if (way !== undefined) use(way);
   kept = page;
   drawAgain = () => {
-    setPage(comesIn ?? handOver());
+    drawings += 1;
+    if (drawings > MOST_DRAWINGS) throw new Error("The page is drawn again and again.");
+    const next = comesIn ?? handOver();
     comesIn = null;
+    if (unheard) wayOf(next.drawing.name);
+    unheard = false;
+    setPage(next);
   };
   if (page.account === null) return <p id="landing">A better way to decide.</p>;
   return (
@@ -110,6 +129,9 @@ beforeEach(async () => {
   line = new LiveLineStandIn();
   kept = null;
   comesIn = null;
+  drawings = 0;
+  unheard = false;
+  onTheWay.clear();
   serverConfirms = true;
   signIn("a", "ana");
   serverIndex = indexOf([row(20, FERRY)]);
@@ -198,6 +220,20 @@ describe("\"Your debates\" on the home page", () => {
       // A redraw left open would hold every later one of this file.
       await act(async () => ends.forEach((end) => end()));
     }
+  });
+
+  it("a drawing React is not told of is on the screen a moment after it is in", async () => {
+    await pass(TELL_GAP_MS);
+    serverIndex = indexOf([row(20, FERRY), row(21, TRAM)]);
+    unheard = true;
+    await changed();
+    expect(lane.refresh).toHaveBeenCalledTimes(1);
+    await pass(500);
+    expect(listed()).toEqual([FERRY]);
+    comeIn();
+    await pass(200);
+    expect(listed()).toEqual([FERRY, TRAM]);
+    expect(lane.refresh).toHaveBeenCalledTimes(1);
   });
 
   it("a waiting debate's expected start is in no list, so a change always draws the page then", () => {
@@ -344,6 +380,22 @@ describe("who is signed in", () => {
     lane.refresh.mockClear();
     await pass(300_000);
     expect(lane.refresh).not.toHaveBeenCalled();
+  });
+
+  it("Back after somebody else signed in, and React is not told that their page is in: it is on the screen a moment later", async () => {
+    await elsewhere();
+    signIn("b", "bogdan");
+    serverIndex = indexOf([row(70, MARKET)]);
+    unheard = true;
+    await back();
+    await pass(500);
+    expect(host.textContent).toBe("Loading…");
+    expect(lane.refresh).toHaveBeenCalledTimes(1);
+    comeIn();
+    await pass(200);
+    await flush();
+    expect(listed()).toEqual([MARKET]);
+    expect(lane.refresh).toHaveBeenCalledTimes(1);
   });
 
   it("Back as the same person, the list changed meanwhile: a redraw that ended without the new page shows neither the old list nor its count", async () => {
