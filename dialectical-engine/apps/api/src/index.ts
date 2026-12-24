@@ -53,7 +53,7 @@ import {
 } from "./question-check/typed-texts.js";
 import { openQuestionTextsOfPage, ownSuggestionAsServed, type OpenQuestionTexts } from "./open-question-picks.js";
 import { loadShippedDigFraming, shippedDigFraming } from "./question-check/dig-framing.js";
-import { openPurposeLinesOf, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
+import { openPurposeLinesOf, questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
 import { admitPublicDig, ownerPublicChangesOf, joinPublicDigAtStart, pressPublicReport, publicDigStartKept, type PageAtAdmission, type PublicDigAdmission, type PublicPageForDig, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
 import {
   hiddenCopyDigsOf, joinPrivateCopyAtStart, logHiddenDigUnread, privateCopyBriefScopeRead, privateCopyCheck, privateCopyDebateFrom, privateCopyDebateOf, privateCopyDelete,
@@ -5613,9 +5613,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       })().catch(() => null);
       if (assumed !== null) ask = Object.freeze({ ...ask, purpose_lines: assumed });
     }
-    // Every text of the ask the person may have written: the question, the lines it does not say, and each answer's brief that says more than
-    // its answer. A dig on a public debate has all of them judged, so no text stored with it goes unread.
-    const wholeLine = wholeQuestionCheckText(ask.question_line, ask.purpose_lines);
+    const wholeLine = questionWithPurposeLines(ask.question_line, ask.purpose_lines);
+    // Every text of the ask the person may have written: that line, which says every answer, then each answer's brief it does not hold. A dig on
+    // a public debate has all of them judged, so no text stored with it goes unread.
+    const wholeText = wholeQuestionCheckText(wholeLine, ask.purpose_lines);
     // A dig on a public debate is judged text by text: what the person typed (each own view, each pick that is not a stored suggestion
     // word for word, each chosen path's words they wrote, and the dig's question line), apart from what they did not write (a suggestion
     // picked as it was, the debate's own question, the dug card's text), which the judge reads as context only (typedTextsOfPublicDig).
@@ -5674,7 +5675,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       // A line that is a typed pick or path, whole, is that text's own judging; never a line of one on its own (the words sent decide nothing).
       const typedWords = provenTextsOf([...publicAdmission.picks.filter((pick, at) => !asStored(pick, at)).map((pick) => pick.text),
         ...(paths ?? []).flatMap((path) => path.ownWords)].map((text) => text.replace(/\s+/gu, " ").trim()));
-      const question = questionLineTypedPart({ questionLine: wholeLine, briefLines, proven, typedWords, framing: digFraming ?? shippedDigFraming(), hashOf: briefLineHash });
+      const question = questionLineTypedPart({ questionLine: wholeText, briefLines, proven, typedWords, framing: digFraming ?? shippedDigFraming(), hashOf: briefLineHash });
       questionRewritable = question.typed?.rewritable === true;
       const judged = typedTextsOfPublicDig({
         picks: publicAdmission.picks,
@@ -5699,9 +5700,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     })();
     const judgedTyped = held === null ? typed : null;
     // Nothing typed at all (a brief kept as it was, suggestions picked as they were): nothing of the person's to judge, so no call.
-    const checkedText = judgedTyped !== null ? (judgedTyped.forJudge.typed.length === 0 ? null : wholeLine)
+    const checkedText = judgedTyped !== null ? (judgedTyped.forJudge.typed.length === 0 ? null : wholeText)
       // Final review A1 (completion round): with no hand-over, a brief that says more than its answer is checked with the whole line.
-      : start === null ? wholeLine
+      : start === null ? wholeText
       : startQuestionCheckText({ questionLine: ask.question_line, purposeLines: ask.purpose_lines, ownWords: start.verified?.ownWords ?? [],
         startCheckVerified: nextJudgedEnough, questionEdited: start.questionEdited });
     const outcome = checkedText === null ? null
