@@ -2,6 +2,8 @@ import type { ContractClient } from "@debateai/contract";
 import { clearStoredSupportConversation } from "../components/support/conversation.js";
 import { announceSessionChange } from "../components/support/sessionChange.js";
 import type { ConsumerWebAuthnBrowser } from "./consumerWebAuthn.js";
+import { heldSessionCookie } from "./contractClient.js";
+import { sessionNamed } from "./pageAccount.js";
 import { namePasskeysForAccount } from "./passkeyNames.js";
 
 export type PasskeySignInClient = Pick<ContractClient, "beginPasskeyLogin" | "completePasskeyLogin"> & Partial<Pick<ContractClient, "readAccountEmail">>;
@@ -28,6 +30,8 @@ export async function signInWithPasskey({ client, browser, sent, made, renews }:
   if (result.status !== "authenticated") throw new Error("PASSKEY_NOT_SIGNED_IN");
   made();
   const account = result.session.asker_id;
+  // The server's word on who is signed in now, so the page knows it even when nothing more can be asked.
+  if (heldSessionCookie() === result.csrf_token) sessionNamed(result.csrf_token, account);
   if (account !== renews) personChanged();
   // The browser is given the account's email as this passkey's name; nothing waits for it.
   void namePasskeysForAccount(client, credential.response.userHandle);

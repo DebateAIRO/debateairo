@@ -50,7 +50,8 @@ vi.mock("@/lib/i18n/I18nProvider", () => ({ useChromeI18n: () => ({ locale: nav.
 const load = vi.hoisted(() => ({ page: null as unknown as ReturnType<typeof vi.fn> }));
 vi.mock("@/lib/loadPageAnew", async (original) => {
   const own = await original<typeof import("../../apps/ui/lib/loadPageAnew.js")>();
-  return { ...own, loadPageForAnotherPerson: () => own.loadPageForAnotherPerson(() => { load.page(); }) };
+  const anew = () => own.loadPageForAnotherPerson(() => { load.page(); });
+  return { ...own, loadPageForAnotherPerson: anew, loadMovedPageAnew: () => { void anew(); } };
 });
 
 const RUN = "11111111-1111-4111-8111-111111111111";
@@ -73,6 +74,8 @@ let reached = true;
 /** The answer to a passkey the server took is lost on the way. */
 let answerLost = false;
 let down: string | null = null;
+/** How the dialog's own script is fetched; null: as the site does. */
+let script: (() => Promise<never>) | null = null;
 /** Whose words the server took, and which. */
 const sent: string[] = [];
 
@@ -100,7 +103,7 @@ async function server(method: string, path: string, body?: string): Promise<Resp
   if (path === "/v1/auth/passkeys/login/complete") {
     hold(begin(passkeyOf));
     if (answerLost) throw new TypeError("Failed to fetch");
-    return Response.json({ status: "authenticated", csrf_token: "c".repeat(43), session: sessionBody(held!) });
+    return Response.json({ status: "authenticated", csrf_token: String(held!.cookie).padStart(43, "c"), session: sessionBody(held!) });
   }
   const session = held;
   if (session === null || !good(session)) return refused();
@@ -177,7 +180,7 @@ const open = async (at: number, view: React.ReactNode = null, path = HERE, local
   const page = () => (
     <AuthCatalogProvider catalog={auth}>
       <div id="app-announcer" />
-      <StaySignedIn catalog={words} /><main id="main-content" tabIndex={-1}>{view}</main><SignInAgainHost catalog={words} />
+      <StaySignedIn catalog={words} /><main id="main-content" tabIndex={-1}>{view}</main><SignInAgainHost catalog={words} {...(script === null ? {} : { load: script })} />
     </AuthCatalogProvider>);
   const { host, root } = await mount(page());
   /** To another page of the site, with no full load. */
@@ -223,6 +226,7 @@ beforeEach(() => {
   reached = true;
   answerLost = false;
   down = null;
+  script = null;
   net.asked.length = 0;
   net.handle = server;
   device.authenticate = vi.fn(async () => ({ id: "AQID", rawId: "AQID", type: "public-key", response: { userHandle: "AQID" } }));
@@ -910,6 +914,42 @@ describe("another account answers, and the person leaves the page to it", () => 
       expect(sent).toEqual([]);
       expect(asked(/^DELETE/u)).toEqual([]);
     });
+
+  describe.each([["Keep me signed in", "[data-sign-in-keep]", 0], ["Sign in and send", "[data-dig-check-send]", HOUR + 2_000]] as const)("%s, and the dialog's script cannot be fetched", (_name, button, after) => {
+    const unreachable = async (): Promise<never> => { throw new TypeError("Failed to fetch"); };
+    it.each([["", false], [", nor the server after it", true]] as const)("the page does not stay for the other person%s: it is emptied and loads, once, and nothing is sent", async (_also, dropped) => {
+      script = unreachable;
+      const { host } = await showDig(ENDS - HOUR);
+      window.history.replaceState({ v4ask: { step: "ask", words: QUESTION } }, "", HERE);
+      await settle(after);
+      passkeyOf = "BROTHER";
+      net.handle = async (method, path, body) => {
+        const answer = await server(method, path, body);
+        if (dropped && path.endsWith("login/complete")) reached = false;
+        return answer;
+      };
+      let atLoad: unknown[] = [];
+      load.page.mockImplementation(() => { atLoad = [window.history.state, document.querySelector("textarea"), document.body.textContent!.includes(TYPED)]; });
+      await press(button);
+      expect(load.page).toHaveBeenCalledTimes(1);
+      expect(atLoad).toEqual([{}, null, false]);
+      await settle(31 * MINUTE);
+      expect(document.contains(host)).toBe(false);
+      expect(load.page).toHaveBeenCalledTimes(1);
+      expect(sent).toEqual([]);
+    });
+
+    it("the check is closed by the page's own person: the page and the words stay", async () => {
+      script = unreachable;
+      const { field } = await showDig(ENDS - HOUR);
+      await settle(after);
+      device.authenticate = vi.fn(async () => { throw new DOMException("x", "NotAllowedError"); });
+      await press(button);
+      expect(load.page).not.toHaveBeenCalled();
+      expect(document.contains(field())).toBe(true);
+      expect(field().value).toBe(TYPED);
+    });
+  });
 
   it.each(["BROTHER", "ANA"] as const)("Sign in and send, and the answer was lost (%s): every tab is told, and the words go only as their own person", async (who) => {
     await showDig(ENDS - HOUR);

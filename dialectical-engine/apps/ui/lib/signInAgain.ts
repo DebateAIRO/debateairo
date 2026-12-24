@@ -1,7 +1,7 @@
 import { ContractHttpError, type AuthMethodsResponse, type ContractClient, type Session } from "@debateai/contract";
 import { holdCodesCard, oweCodesCard } from "./codesCardLater.js";
 import { contractClient, heldSessionCookie, holdsNoSession } from "./contractClient.js";
-import { accountOfPage, pageIsForSigningIn, pageMustLoadAnew, pageOwnerIsOpen, pageTakenOver, sessionNamed } from "./pageAccount.js";
+import { accountOfPage, pageIsAnothers, pageIsForSigningIn, pageMustLoadAnew, pageOwnerIsOpen, pageTakenOver, sessionNamed } from "./pageAccount.js";
 import { signInHasEnded } from "./signInEnded.js";
 import { signInDialogIsOver, signInDialogOpens } from "./signInMoment.js";
 
@@ -240,10 +240,10 @@ function decide(who: WhoIsSignedIn): boolean {
   return true;
 }
 
-const who = (): Promise<WhoIsSignedIn> => {
+const who = async (): Promise<WhoIsSignedIn> => {
   const from = hosting?.client ?? contractClient;
   const held = heldSessionCookie();
-  return whoIsSignedIn(async () => {
+  const now = await whoIsSignedIn(async () => {
     const session = await from.readSession();
     if (heldSessionCookie() === held) {
       sessionNamed(held, session.asker_id);
@@ -251,6 +251,8 @@ const who = (): Promise<WhoIsSignedIn> => {
     }
     return session;
   }, asked?.account ?? null);
+  // Not reached now, but the server said it before, of the sign-in this browser still holds.
+  return now === "UNKNOWN" && pageIsAnothers() ? "OTHER" : now;
 };
 
 /**
