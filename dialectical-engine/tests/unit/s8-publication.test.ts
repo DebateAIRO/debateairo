@@ -5,7 +5,9 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PublicDebateListSchema, PublicDebateSchema, publicTrustCounts, type Answer, type Node } from "@debateai/contract";
+import {
+  PublicDebateListSchema, PublicDebateSchema, checkedBySameCompany, publicTrustCounts, trustOfPoint, type Answer, type Node, type PublicDebate
+} from "@debateai/contract";
 import type { Pool } from "pg";
 import {
   FilePublicationKeyStore,
@@ -1171,7 +1173,12 @@ describe("S8 publication crypto and projection", () => {
     const read = await harness.application.readPublicDebate(published.transition.public_ref);
 
     expect(read).not.toBeNull();
-    expect.soft(read!.answer.nodes).toEqual(published.debate.answer.nodes);
+    // As stored, but for the scores' producer, which the read takes out (./company-marks.ts).
+    expect.soft(read!.answer.nodes).toEqual(published.debate.answer.nodes!.map((node) => ({
+      ...node,
+      base_score: { ...node.base_score, producer: REDACTED_OWNER_ONLY },
+      final_strength: node.final_strength === null ? null : { ...node.final_strength, producer: REDACTED_OWNER_ONLY }
+    })));
     expect.soft(read!.answer.edges).toEqual(published.debate.answer.edges);
     expect(PublicDebateSchema.safeParse(read).success).toBe(true);
   });
@@ -1384,7 +1391,7 @@ describe("S8 publication crypto and projection", () => {
     expect(JSON.stringify(gone)).not.toContain("Sealed Old Name");
   });
 
-  it("lists each published model once in first-seen order", async () => {
+  it("names no published model on the public list", async () => {
     const answer = answerWithTree();
     const first = {
       ...answer.nodes[0]!,
@@ -1414,13 +1421,12 @@ describe("S8 publication crypto and projection", () => {
 
     const listed = await harness.application.list(20, 0);
 
-    expect(listed.items[0]?.models).toEqual([
-      "gpt-5.6-sol",
-      "claude-opus-5"
-    ]);
+    expect(listed.items).toHaveLength(1);
+    expect(listed.items[0]!.models).toEqual([]);
+    expect(JSON.stringify(listed)).not.toMatch(/openai|gpt|anthropic|claude/iu);
   });
 
-  it("publishes each lineage as maker and model only, never transport or provider_ref", async () => {
+  it("stores each lineage as maker and model only, never transport or provider_ref", async () => {
     const answer = answerWithTree();
     const inputNode = answer.nodes[0]!;
     inputNode.maker_lineage = {
@@ -1484,9 +1490,100 @@ describe("S8 publication crypto and projection", () => {
     const read = await harness.application.readPublicDebate(publicationRef);
 
     expect(read).not.toBeNull();
-    expect.soft(read!.answer.nodes?.[0]?.maker_lineage).toEqual({ maker: "OpenAI", model_id: "gpt-5.6-sol" });
-    expect.soft(read!.answer.nodes?.[0]?.review?.reviewer_lineage).toEqual({ maker: "OpenAI", model_id: "gpt-5.6-sol" });
+    expect.soft(read!.answer.nodes?.[0]?.maker_lineage).toEqual({ maker: "writer-company", model_id: "writer-company" });
+    expect.soft(read!.answer.nodes?.[0]?.review?.reviewer_lineage).toEqual({ maker: "writer-company", model_id: "writer-company" });
     expect(JSON.stringify(read)).not.toContain("provider_ref");
+  });
+
+  describe("no AI company and no model is named in what a visitor reads", () => {
+    const COMPANIES = [
+      { maker: "Anthropic", model_id: "claude-haiku-5-5" }, { maker: "Z.AI", model_id: "zai-org/GLM-5.3-Flash" },
+      { maker: "DeepSeek", model_id: "deepseek-ai/DeepSeek-V4.1-Flash" }, { maker: "OpenAI", model_id: "openai/gpt-6-luna" }
+    ] as const;
+    type Company = typeof COMPANIES[number];
+    const NAMES = /anthropic|claude|haiku|z\.ai|zai|glm|deepseek|openai|gpt|luna|provider_ref|preview:/iu;
+    /** An answer of one point for each writer and checker given; a null writer or checker is one the record does not hold. */
+    const answerOf = (points: readonly (readonly [Company | null, Company | null])[]): Answer => {
+      const answer = answerWithTree();
+      const full = (company: Company) => ({ ...company, transport: "openai-compatible-http", provider_ref: `preview:${company.model_id}` });
+      const number = (producer: string) => ({ ...labeledNumber("replay:mark"), producer });
+      const first = answer.nodes[0]!;
+      answer.nodes = points.map(([writer, checker], at) => ({
+        ...first, node_id: at === 0 ? first.node_id : `${first.node_id}:${String(at)}`, claim: `Point ${String(at)}.`,
+        base_score: number("judgement:preview-glm-high"), final_strength: number("propagation:preview-glm-high"),
+        maker_lineage: writer === null ? null : full(writer),
+        review: checker === null ? null : { outcome: "agree", reasons: ["It holds."], provenance_ref: "review:raw", reviewer_lineage: full(checker) }
+      }));
+      return answer;
+    };
+    const [A, B, C, D] = COMPANIES;
+    const POINTS = [[A, B], [B, B], [C, null], [null, D], [C, A]] as const;
+    /** The debate read and the row of the list, as a copy stored since and as one stored before the lineages were trimmed. */
+    const readsOf = async (answer: Answer, releases: Parameters<typeof publicationHarness>[0] = null) => {
+      const now = publicationHarness(releases);
+      const { stored, transition } = await now.publish(answer);
+      const before = publicationHarness(releases);
+      const oldRef = await before.storeLegacy((ref) => {
+        const copy = structuredClone(stored) as { public_ref: string; author_pseudonym?: string; answer: { nodes: Record<string, unknown>[] } };
+        copy.public_ref = ref;
+        copy.author_pseudonym = "Sealed Old Name";
+        copy.answer.nodes.forEach((node, at) => {
+          node.maker_lineage = answer.nodes[at]!.maker_lineage;
+          if (node.review !== null) (node.review as Record<string, unknown>).reviewer_lineage = answer.nodes[at]!.review!.reviewer_lineage;
+        });
+        return copy;
+      });
+      return Promise.all(([[now, transition.public_ref], [before, oldRef]] as const).map(async ([harness, ref]) => ({
+        stored: JSON.stringify(stored),
+        page: (await harness.application.readPublicDebate(ref))!, row: (await harness.application.list(10, 0)).items[0]!,
+        forDig: (await harness.application.readPublicPageForDig(ref))!.debate,
+        asOf: (await harness.application.readPublicDebateAsOf(ref, { seq: 0, at: "2026-08-25T00:00:00.000Z" }, []))!
+      })));
+    };
+
+    it("in a copy stored since, in one stored before, in a dig's and a private copy's read of it, and in the list", async () => {
+      const reads = await readsOf(answerOf(POINTS));
+      expect(reads).toHaveLength(2);
+      for (const { stored, page, row, forDig, asOf } of reads) {
+        // The names are there to be left out: the stored copy keeps them.
+        expect(stored).toMatch(/DeepSeek/u);
+        expect(page.answer.nodes).toHaveLength(POINTS.length);
+        for (const read of [page, row, forDig, asOf]) expect(JSON.stringify(read)).not.toMatch(NAMES);
+      }
+    });
+
+    it("every point says what it said of who checked it, and the row counts as before", async () => {
+      const facts = { ownReleaseKey: "r1-000000000000", readRunReleaseKey: async () => null };
+      for (const oneCompany of [false, true]) {
+        const answer = answerOf(oneCompany ? [[A, A], [A, B], [null, B], [A, null]] : POINTS);
+        for (const { page, row } of await readsOf(answer, { ...facts, readRunOneCompany: async () => oneCompany })) {
+          expect(page.one_company).toBe(oneCompany ? true : undefined);
+          // A page that says one company ran its debate leaves by its own way out of the read: it names nobody either.
+          for (const read of [page, row]) expect(JSON.stringify(read), String(oneCompany)).not.toMatch(NAMES);
+          page.answer.nodes!.forEach((node, at) => {
+            for (const one of [false, true]) {
+              expect(checkedBySameCompany(node, one), `${String(at)} ${String(one)}`).toBe(checkedBySameCompany(answer.nodes[at]!, one));
+              expect(trustOfPoint(node, { free: false, fell: false, oneCompany: one })).toEqual(trustOfPoint(answer.nodes[at]!, { free: false, fell: false, oneCompany: one }));
+            }
+          });
+          expect(row.trust_counts).toEqual(publicTrustCounts({ ...page, answer: { ...page.answer, nodes: page.answer.nodes!.map((node, at) => ({ ...node,
+            maker_lineage: answer.nodes[at]!.maker_lineage, review: answer.nodes[at]!.review })) } } as PublicDebate));
+          // [A, A], and in a one-company debate also the point that does not say who wrote it.
+          expect(row.trust_counts!.same_company_agreed).toBe(oneCompany ? 2 : 1);
+        }
+      }
+    });
+
+    it("two debates alike but for their companies read alike, so nothing in one tells which company of the other it is", async () => {
+      const lineUp = (order: readonly Company[]) => answerOf(POINTS.map(([writer, checker]) => {
+        const as = (company: Company | null) => company === null ? null : order[COMPANIES.indexOf(company)]!;
+        return [as(writer), as(checker)] as const;
+      }));
+      const nodesOf = async (order: readonly Company[]) => (await readsOf(lineUp(order)))[0]!.page.answer.nodes;
+      expect(await nodesOf([D, C, B, A])).toEqual(await nodesOf(COMPANIES));
+      // Nor does one debate say which of its points one company wrote: every writer has the same mark.
+      expect(new Set((await nodesOf(COMPANIES))!.flatMap((node) => node.maker_lineage?.maker ?? [])).size).toBe(1);
+    });
   });
 
   it("reads a legacy answer-only snapshot without fabricating a tree", async () => {
