@@ -1,0 +1,225 @@
+// tests/unit/way-back-end-game.test.ts (final review C1, C-I1, B-I1; the end game, stage 1).
+// THE WAY BACK for the intent-first release: after its upload the owner must still be able to switch the site back to the release before
+// (835a6d892), and that release then reads, strictly, what a result debate stored here. Its shapes are in
+// tests/fixtures/way-back-835a6d892/strict-shapes.ts; the shapes they share with this code are pinned here to their digests at that
+// release (computed there from its own contract), so a later change to one fails here. What this release stores for a result debate runs
+// through them: the private report's content (the end game is kept beside it), what the owner's Answer and the run read take a path's
+// answer so far from (0160's row, without what the path settles: tests/integration/path-results-repository.test.ts reads the row itself).
+// Made-up data only.
+import { createHash } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import {
+  AnswerLengthSchema, DIG_MODEL_LIMITS, DepthModeSchema, INVESTIGATION_REPORT_LIMITS, InvestigationReportAnswerSchema, InvestigationReportPathSchema,
+  InvestigationReportSourceSchema, InvestigationReportStorySchema, PathIdSchema, PathOutcomeSchema, PathTextSchema, PointOfViewVerdictSchema,
+  PurposeLinesSchema, ScrutinySchema, StoryBodySchema, TrustWordSchema, EndGameSchema, endGamePlainTexts, type AnswerStory, type EndGame
+} from "@debateai/contract";
+import { PATH_RESULT_LIMITS, START_PATH_AUTHORS, START_PATHS_SOURCES, START_STEP_LIMITS } from "@debateai/kernel";
+import {
+  DEBATE_SHAPE_PLAN_KEYS, FORMULAS_NEW_TO_THIS_RELEASE, computeStructuralCeilingBasis, debateShapePolicyStartValues, resolveDebateShapeV2
+} from "@debateai/register";
+import { closeInvestigation } from "../../apps/runner/src/investigation-close.js";
+import { closingOf, memoryReports, settingsOver, team } from "../support/investigation-close-world.js";
+import { branchFixture, branchesFixture, outcomeFixture } from "../support/branchesFixture.js";
+import * as wayBack from "../fixtures/way-back-835a6d892/strict-shapes.js";
+
+/** A shape's structure, as zod describes it (as tests/unit/way-back-release-reads-public-copies.test.ts digests it). */
+const structureOf = (schema: z.ZodType) => z.toJSONSchema(schema, { unrepresentable: "any", io: "input" });
+const digestOf = (schema: z.ZodType): string => createHash("sha256").update(JSON.stringify(structureOf(schema))).digest("hex").slice(0, 16);
+const valueDigestOf = (value: unknown): string => createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 16);
+
+/**
+ * Each digest computed at fca75cd4f from its own contract source; the same at 18864f597 and at 835a6d892, whose files of these shapes are
+ * the same.
+ */
+const SHARED_SHAPES = {
+  InvestigationReportAnswerSchema: [InvestigationReportAnswerSchema, "97ead50dc2f6b23f"],
+  InvestigationReportStorySchema: [InvestigationReportStorySchema, "590176a756242afc"],
+  InvestigationReportSourceSchema: [InvestigationReportSourceSchema, "2964f88c1dadf97a"],
+  PathTextSchema: [PathTextSchema, "12bbedeaab611342"],
+  PointOfViewVerdictSchema: [PointOfViewVerdictSchema, "d5552f18e3d253df"],
+  TrustWordSchema: [TrustWordSchema, "26b975d1ba98d0f0"],
+  PathIdSchema: [PathIdSchema, "72b6790b7e8aaee9"],
+  AnswerLengthSchema: [AnswerLengthSchema, "9ebf29cab395ce9e"],
+  DepthModeSchema: [DepthModeSchema, "5509b29f653d80e2"],
+  ScrutinySchema: [ScrutinySchema, "ef5bed3bce8f64ba"]
+} as const satisfies Record<string, readonly [z.ZodType, string]>;
+
+const END_GAME: EndGame = Object.freeze({ asked_for: "A recipe", title: "Two-day panettone", parts: [{ heading: "Ingredients", lines: [
+  { text: "Flour: 500 g", state: "SETTLED", other: null, why: null, unargued_amount: false }] }], choices: [],
+  reasons: { why_this_version: "It rises slowly.", stands_against: "", what_next: "Bake one." }, open: [], set_aside: [], checking_changed: null,
+  builds_on: null, harm: false }) as EndGame;
+
+describe(`the way back to ${wayBack.WAY_BACK_RELEASE}: the shapes it shares with this release are unchanged`, () => {
+  it.each(Object.entries(SHARED_SHAPES))("%s", (_name, [schema, digest]) => {
+    expect(digestOf(schema)).toBe(digest);
+  });
+
+  it("a report's path is no longer shared (a point may hold a grey mark here): the copy it is read by is that release's own", () => {
+    expect(digestOf(wayBack.InvestigationReportPathSchema)).toBe("ecfe0e2543eb56a6");
+  });
+
+  // The copy cannot drift, so today's own shape is pinned too: any other new member of a report's path fails here, before that release
+  // refuses a whole report over it.
+  it("today's report path, without the one known new mark on a point, is still that release's", () => {
+    const today = structureOf(InvestigationReportPathSchema) as unknown as { properties: { points: { items: { properties: Record<string, unknown> } } } };
+    const point = today.properties.points.items.properties;
+    expect(point.mark).toEqual({ type: "string", enum: ["SAME_COMPANY_AGREED"] });
+    delete point.mark;
+    expect(valueDigestOf(today)).toBe("ecfe0e2543eb56a6");
+  });
+
+  it("the limits and lists its shapes are built from are its own", () => {
+    expect(valueDigestOf(DIG_MODEL_LIMITS)).toBe("5311a154e6801bd2");
+    expect(valueDigestOf(INVESTIGATION_REPORT_LIMITS)).toBe("8c3bcffb052b5088");
+    expect([PATH_RESULT_LIMITS.whatChangedMax, PATH_RESULT_LIMITS.restsOnMax, START_STEP_LIMITS.pathMembersMax]).toEqual([3, 120, 54]);
+    expect(START_PATHS_SOURCES).toEqual(["MENU", "RUN_BUILT", "DIG_PICKS"]);
+    expect(START_PATH_AUTHORS).toEqual(["AI_SUGGESTION", "AI_COMBINED", "PERSON_EDITED", "PERSON_OWN_VIEW"]);
+    expect(DEBATE_SHAPE_PLAN_KEYS).toEqual(["free", "plus", "pro", "max", "premium"]);
+  });
+});
+
+describe(`the way back to ${wayBack.WAY_BACK_RELEASE}: what a result debate stores`, () => {
+  it("a private report told of the end game: its content is the release before's own, the end game kept beside it", async () => {
+    const store = memoryReports();
+    expect(await closeInvestigation(settingsOver({ store, vendors: team(), endGame: END_GAME }), closingOf())).toBe("RECORDED");
+    const contents = [...store.contents.values()];
+    expect(contents).toHaveLength(1);
+    const read = wayBack.InvestigationReportContentSchema.safeParse(contents[0]);
+    expect(read.success, JSON.stringify(read.error?.issues)).toBe(true);
+    expect([...store.endGames.values()]).toEqual([END_GAME]);
+  });
+
+  it("an answer no AI could check: the mark is only in what is kept beside it, so that release reads the report and the text as ever", async () => {
+    const unchecked: EndGame = { ...END_GAME, unchecked: true };
+    const store = memoryReports();
+    expect(await closeInvestigation(settingsOver({ store, vendors: team(), endGame: unchecked }), closingOf())).toBe("RECORDED");
+    const [content] = [...store.contents.values()];
+    expect(wayBack.InvestigationReportContentSchema.safeParse(content).success).toBe(true);
+    expect(JSON.stringify(content)).not.toContain("unchecked");
+    expect([...store.endGames.values()]).toEqual([unchecked]);
+    expect(whatThePreviousReleaseReads(unchecked)).toEqual(whatThePreviousReleaseReads(END_GAME));
+    expect(previousStrictAnswer.safeParse(whatThePreviousReleaseReads(unchecked)).success).toBe(true);
+  });
+
+  it("the release before refuses a report content holding an end game: the reason it is kept beside it", () => {
+    const content = { v: 1, answer: { segments: ["Bake it at 180 degrees."] }, story: null, sources: [], shortened: false };
+    expect(wayBack.InvestigationReportContentSchema.safeParse(content).success).toBe(true);
+    expect(wayBack.InvestigationReportContentSchema.safeParse({ ...content, end_game: END_GAME }).success).toBe(false);
+  });
+
+  // A grey mark comes only from a check by the writer's own company (0275), in a debate one company's AIs argued. The second half is the gap:
+  // that release reads such a report as one it could not write, until this release serves again (the release guide says so).
+  it("a report's points without a grey mark are the release before's; one that holds a mark is refused there", () => {
+    const pathWith = (point: object) => ({ line: "Bake it slowly.", summary: null, fate: null, level: 0,
+      points: [{ text: "A slow oven keeps it soft.", trust: null, side: "for", sources: [], ...point }] });
+    const contentWith = (point: object) => ({ v: 1, answer: { segments: ["Bake it at 180 degrees."] }, story: null, sources: [], shortened: false,
+      paths: [InvestigationReportPathSchema.parse(pathWith(point))] });
+    expect(wayBack.InvestigationReportContentSchema.safeParse(contentWith({})).success).toBe(true);
+    expect(wayBack.InvestigationReportContentSchema.safeParse(contentWith({ mark: "SAME_COMPANY_AGREED" })).success).toBe(false);
+  });
+
+  it("a path's answer so far without settled (what 0160 keeps) is the release before's; with settled it is refused, so settled is kept beside it", () => {
+    const settled = outcomeFixture("READY", { settled: "Flour: 500 g" });
+    const { settled: _kept, ...row } = settled;
+    expect(PathOutcomeSchema.parse(row)).toEqual(row);
+    expect(wayBack.PathOutcomeSchema.safeParse(row).success).toBe(true);
+    expect(wayBack.PathOutcomeSchema.safeParse(settled).success).toBe(false);
+    // The owner's Answer and the run read of the release before: branches over that row.
+    const branches = branchesFixture([branchFixture(1, { outcome: row as never }), branchFixture(2)]);
+    expect(wayBack.AnswerBranchesSchema.safeParse(branches).success).toBe(true);
+    expect(wayBack.AnswerBranchesSchema.safeParse(branchesFixture([branchFixture(1, { outcome: settled })])).success).toBe(false);
+  });
+});
+
+// Completion round, item 3: dev's four readers of a debate's purpose lines (apps/api/src/purpose-lines.ts readPurposeLinesOf, apps/runner/src/
+// path-rewrite-sources.ts and investigation-close-sources.ts purposeLinesOf, packages/serve/src/index.ts's answer read) each safeParse and,
+// refused, go on with none. Lines holding `result`, `brief` or `harm` are refused there whole (its schema is strict): dropped, never a fault.
+describe(`the way back to ${wayBack.WAY_BACK_RELEASE}: a debate's purpose lines`, () => {
+  it("lines without the new members are read as they are; with result, brief or harm, the release before refuses them whole", () => {
+    const plain = { answers: [{ question: "What is it for?", answer: "A Sunday bake" }], matters: "Taste" };
+    expect(wayBack.PurposeLinesSchema.safeParse(PurposeLinesSchema.parse(plain)).success).toBe(true);
+    const thing = { answers: [{ question: "What do you want to get?", answer: "A recipe", result: true, brief: "A full panettone recipe" }] };
+    expect(PurposeLinesSchema.safeParse(thing).success).toBe(true);
+    expect(wayBack.PurposeLinesSchema.safeParse(thing).success).toBe(false);
+    expect(wayBack.PurposeLinesSchema.safeParse({ ...plain, harm: true }).success).toBe(false);
+    expect(PurposeLinesSchema.safeParse({ ...plain, harm: true }).success).toBe(true);
+  });
+});
+
+/** A recipe as an end game: an open line with its other option, reasons, a choice, an open question and something set aside. */
+const RECIPE: EndGame = EndGameSchema.parse({ ...END_GAME, title: "Butter cake", parts: [
+  { heading: "Ingredients", lines: [{ text: "Butter: 180 g", state: "SETTLED", other: null, why: null, unargued_amount: false },
+    { text: "Sugar: 150 g", state: "STILL_OPEN", other: "120 g", why: null, unargued_amount: false }] },
+  { heading: null, lines: [{ text: "Bake for 40 minutes.", state: "SETTLED", other: null, why: null, unargued_amount: false }] }],
+choices: [{ choice: "Butter, not oil", why: "It keeps the crumb short." }],
+reasons: { why_this_version: "It stays soft for days.", stands_against: "It needs a long rest.", what_next: "Bake a half first." },
+open: [{ text: "How long it keeps", mark: "STILL_OPEN", would_change: null }],
+set_aside: [{ what: "A yeast dough", why: "It takes a day more.", reason: null }], checking_changed: "Less sugar." });
+
+/** What this release stores of an end game where that release looks for an answer: its two plain texts, first answer and later version alike. */
+const whatThePreviousReleaseReads = (endGame: EndGame) => {
+  const texts = endGamePlainTexts(endGame);
+  return { composed_text: texts.map((text, at) => ({ segment_id: `segment-${String(at + 1)}`, text, load_bearing: at === 0, served_number_refs: [] })),
+    segments: texts.map((text) => ({ text })) };
+};
+/** A made-up story of that debate, by the shape both releases store and read (packages/contract/src/story.ts is the same file at both). */
+const cited = (text: string) => ({ text, node_refs: [] });
+const STORY_BODY = StoryBodySchema.parse({ shape_id: "made-up", short: { headline: "It is worth baking.", summary: "The AIs agree on a short bake.",
+  confidence: "Fairly sure.", paths: [{ position_ref: "p1", fate: "HELD_UP", line: "Bake it with butter.", node_refs: [] }], change: cited("A dry crumb.") },
+why: { reasons: [cited("Butter keeps it soft.")] },
+long: { sections: ["One", "Two", "Three"].map((title) => ({ title, paragraphs: [cited(`${title}: what the AIs said.`)] })) }, reviewer_note: null });
+/** Only a ready story has a body. */
+const storyOf = (status: AnswerStory["status"]): AnswerStory => ({ status,
+  story: status === "READY" || status === "READY_WITH_RESERVATION" ? STORY_BODY : null } as AnswerStory);
+const previousStrictAnswer = z.object({ composed_text: z.array(wayBack.ComposedSegmentSchema), segments: wayBack.MainAnswerSegmentsSchema }).strict();
+
+describe(`the way back to ${wayBack.WAY_BACK_RELEASE}: the answer of an end game, as text`, () => {
+  it("that release's strict shapes take the stored text, of the first answer and of one written again after a dig", () => {
+    const read = previousStrictAnswer.safeParse(whatThePreviousReleaseReads(RECIPE));
+    expect(read.success, JSON.stringify(read.error?.issues)).toBe(true);
+  });
+
+  it("an answer written again after a dig: its card splits the text, each line a paragraph of its own, an open line with its other option", () => {
+    const paragraphs = wayBack.pageParagraphs(whatThePreviousReleaseReads(RECIPE).segments.map((segment) => segment.text));
+    expect(paragraphs).toEqual(["Butter cake", "Ingredients", "Butter: 180 g", "Sugar: 150 g (120 g)", "Bake for 40 minutes.",
+      "It stays soft for days.", "It needs a long rest.", "Bake a half first.", "Butter, not oil — It keeps the crumb short.",
+      "How long it keeps", "A yeast dough — It takes a day more.", "Less sugar."]);
+  });
+
+  it("the first answer: story first, so the private page shows the thing itself only when there is no story; the public page folds it below", () => {
+    const { composed_text } = whatThePreviousReleaseReads(RECIPE);
+    const ready = storyOf("READY");
+    const shown = wayBack.privatePageWords({ composed_text }, ready);
+    expect(shown).toMatchObject({ headline: "It is worth baking.", summary: "The AIs agree on a short bake.", paths: ["Bake it with butter."], fallbackText: null });
+    expect(JSON.stringify(shown)).not.toContain("Butter: 180 g");
+    expect(wayBack.privatePageWords({ composed_text }, storyOf("READY_WITH_RESERVATION")).fallbackText).toBeNull();
+    // No story, one still being written, or one that failed: the text itself, whole.
+    for (const story of [null, storyOf("WRITING"), storyOf("UNAVAILABLE")]) {
+      const text = wayBack.privatePageWords({ composed_text }, story).fallbackText;
+      expect(text).toBe(composed_text.map((segment) => segment.text).join("\n\n"));
+      expect(text).toContain("Butter: 180 g");
+    }
+    const page = { answer: { summary_segments: composed_text } };
+    expect(wayBack.publicPageWords(page, { summary: "The AIs agree on a short bake." }).sections[0]!.paragraphs).toContain("Butter: 180 g");
+    expect(wayBack.publicPageWords(page, undefined).fallbackText).toContain("Butter: 180 g");
+  });
+
+  it("the advice line is no part of the text, so that release shows such an answer without it", () => {
+    expect(endGamePlainTexts({ ...RECIPE, harm: true })).toEqual(endGamePlainTexts(RECIPE));
+  });
+
+  it("the receipt of a debate that writes one is no shape receipt there: no paths, no carrying on, and the reason WBCOUNT waits", () => {
+    // A path debate's own receipt, as this release writes one without an end game: the same shape, read there, stops being one under a new name.
+    const basis = JSON.parse(JSON.stringify(computeStructuralCeilingBasis({ maxDepth: 5, judgeMaxAttempts: 3, organMaxAttempts: 3, finalRetryAttempts: 1,
+      maxRecompose: 1, maxCooldownHoldsPerRun: 2, branchingFactor: 2, compositionSegmentCap: 3, fixedOrgansPerComposition: 5, reviewerCallsPerNode: 1,
+      synthesizerMaxRounds: 3, evaluatorMaxRounds: 3, panelSize: 5, depth: 1,
+      shapeV2: resolveDebateShapeV2(debateShapePolicyStartValues(), "plus", { depthMode: "adaptive", scrutiny: "standard", answerLength: "standard",
+        paths: 5, pathsSource: "MENU" }, 5) }))) as Record<string, unknown>;
+    expect(basis.formula_version).toBe(wayBack.DEBATE_SHAPE_V2_FORMULA_VERSION);
+    expect(wayBack.isShapeReceiptV2(basis)).toBe(true);
+    for (const formula_version of FORMULAS_NEW_TO_THIS_RELEASE) expect(wayBack.isShapeReceiptV2({ ...basis, formula_version })).toBe(false);
+    expect(FORMULAS_NEW_TO_THIS_RELEASE).not.toContain(wayBack.DEBATE_SHAPE_V2_FORMULA_VERSION);
+    expect(FORMULAS_NEW_TO_THIS_RELEASE.length).toBeGreaterThan(0);
+  });
+});

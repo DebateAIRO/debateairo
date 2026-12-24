@@ -23,6 +23,8 @@ vi.mock("../../packages/judgement/src/cleaned-version-words.js", async (original
       if (!seen.has(words)) { seen.add(words); work.split += words.length; }
       return words;
     },
+    // It reads the text by itself, inside its own file.
+    heavyWordsOf: (text: string, language: string) => { work.read += real.wordsOf(text, language).length; return real.heavyWordsOf(text, language); },
     sameWord: (word: string, name: string, language: string) => { work.compared += 1; return real.sameWord(word, name, language); } };
 });
 
@@ -466,9 +468,11 @@ describe("how much one answer or page may cost", () => {
     const page = input.page.texts.reduce((sum, text) => sum + text.text.split(" ").length, 0);
     const calendars = vi.spyOn(Intl, "DateTimeFormat");
     Object.assign(work, { split: 0, read: 0, compared: 0 });
-    const { version } = await done(debate, [greedy, allowing], input);
-    const built = calendars.mock.calls.length;
-    calendars.mockRestore();
+    let [version, built]: [CleanedVersion | null, number] = [null, 0];
+    try {
+      ({ version } = await done(debate, [greedy, allowing], input));
+      built = calendars.mock.calls.length;
+    } finally { calendars.mockRestore(); }
     expect(version.calls).toBeLessThanOrEqual(CLEAN_CALLS.most);
     // For each word of the page, over all the calls. A clock would measure the machine: the same work takes three times as long on a busy one.
     expect(work.split / page).toBeLessThan(20);

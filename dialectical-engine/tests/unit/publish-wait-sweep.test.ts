@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { PublicationRefusalStatement } from "@debateai/contract";
 import type { PublishWaitDue, PublishWaitEnding, PublishWaitTry } from "@debateai/db";
 import {
-  PUBLISH_WAIT_DEFAULTS, publishWaitViewOf, sweepPublishWaits, type WaitingPublishOutcome
+  PUBLISH_WAIT_DEFAULTS, publishWaitViewOf, publishWaitsOf, sweepPublishWaits, type WaitingPublishOutcome
 } from "../../apps/api/src/publish-wait.js";
 
 /*
@@ -27,6 +27,18 @@ function store(rows: readonly PublishWaitDue[], takes: Readonly<Record<string, P
     }
   };
 }
+
+describe("a press kept as a wait", () => {
+  it("is told to the publishing, by its debate's id, when the debate waits now, and never when no wait could be kept", async () => {
+    for (const [outcome, told] of [["WAITING", ["run"]], ["ALREADY_WAITING", ["run"]], ["NOT_ALLOWED", []]] as const) {
+      const opened: string[] = [];
+      const waits = publishWaitsOf({ open: async () => outcome } as never, (runId) => { opened.push(runId); });
+      expect(await waits.open({ runId: "run", authenticated: { userId: "user", ownerRef: "owner", session: { session_id: "session" } } as never, grantToken: "grant-token-of-thirty-two-characters-or-more",
+        answer: { answer_id: "answer", answer_version: 1 } as never, publicCopyDigest: "0".repeat(64) }), outcome).toBe(told.length === 1);
+      expect(opened, outcome).toEqual(told);
+    }
+  });
+});
 
 describe("one pass of the waiting Publishes", () => {
   it("counts each try before it asks; published is left as the database marked it; a refusal, a flag, a change and an end end the wait so", async () => {

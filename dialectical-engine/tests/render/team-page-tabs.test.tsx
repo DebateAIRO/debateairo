@@ -248,9 +248,15 @@ describe("the Team page's tabs", () => {
 describe("the Team page's own list of tabs", () => {
   it("adds the Owner's Failed steps as its own tab after Account recovery, named by its catalogue title", () => {
     const source = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/admin/team/page.tsx"), "utf8");
-    expect([...source.matchAll(/<TeamTab id="([a-z-]+)"/gu)].map((match) => match[1])).toEqual(["spending", "cost", "gates", "buyers", "recovery", "failed", "problems", "help-chats", "public"]);
+    expect([...source.matchAll(/<TeamTab id="([a-z-]+)"/gu)].map((match) => match[1])).toEqual(["right-now", "spending", "cost", "gates", "buyers", "recovery", "failed", "problems", "help-chats", "public"]);
     expect(source).toContain('<TeamTab id="failed" label={t(catalog, "staff.failedSteps.title")}><FailedStepsPanel locale={locale} catalog={catalog}/></TeamTab>');
     expect(S["staff.failedSteps.title"]).toBe("Failed steps");
+  });
+
+  it("opens the page's own groups with what is going on right now, named by its catalogue title", () => {
+    const source = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/admin/team/page.tsx"), "utf8");
+    expect(source).toContain('<TeamTab id="right-now" label={t(catalog, "staff.rightNow.tab")}><RightNowPanel locale={locale} catalog={catalog}/></TeamTab>');
+    expect(S["staff.rightNow.tab"]).toBe("Right now");
   });
 
   it("adds the Owner's AI cost as its own tab right after Spending limits, named by its catalogue title", () => {

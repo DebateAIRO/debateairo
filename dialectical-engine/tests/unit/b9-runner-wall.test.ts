@@ -10,6 +10,7 @@ import {
   type InFlightSpend,
   type RunOwnerSpendReader
 } from "@debateai/budget";
+import { endGameAttackKey } from "@debateai/story";
 import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
 import {
   ENVELOPE_STOP_CODES,
@@ -20,6 +21,7 @@ import {
   firstCallCeilingFailure,
   panelSpendStop,
   plansUnresolvedPersonAllowance,
+  providerCallCostEnvelopePhase,
   providerCallSharedWall,
   reviewFailureOutcome,
   serveLoopStopOf
@@ -76,10 +78,23 @@ describe("B9b · which calls the shared wall measures", () => {
     ["a review", { role: "JUDGE", lane: "served", callSiteKey: "JUDGE:review:node-1" }, "APPLY"],
     ["the answer-writer", { role: "SYNTHESIZER", lane: "served", callSiteKey: "COMPOSER:SYNTHESIZER:INITIAL:1" }, "EXEMPT"],
     ["the answer's checker", { role: "EVALUATOR", lane: "served", callSiteKey: "POST_COMPOSE_R9:EVALUATOR:1" }, "EXEMPT"],
+    ["an attack on the end game", { role: "EVALUATOR", lane: "served", callSiteKey: "ENDGAME:ATTACK:1" }, "EXEMPT"],
+    ["an attack's structure repair", { role: "EVALUATOR", lane: "served", callSiteKey: "REPAIR:STRUCTURE:ENDGAME:ATTACK:2:turn:1" }, "EXEMPT"],
     ["the story", { role: "SYNTHESIZER", lane: "story", callSiteKey: "STORY:STORYTELLER:1" }, "EXEMPT"],
     ["the evaluator add-on", { role: "JUDGE", lane: "evaluator", callSiteKey: "evaluator.grade-judge-output.v1" }, "EXEMPT"]
   ] as const)("%s → %s", (_name, request, expected) => {
     expect(providerCallSharedWall(request)).toBe(expected);
+  });
+
+  it("the end game's calls, its attackers' too, are the answer's own money (SERVE), on every turn", () => {
+    for (const [role, keys] of [["SYNTHESIZER", ["COMPOSER:SYNTHESIZER:INITIAL:1", "COMPOSER:SYNTHESIZER:RETRY:9"]],
+      ["EVALUATOR", ["POST_COMPOSE_R9:EVALUATOR:1", endGameAttackKey(1, 0), endGameAttackKey(3, 2)]]] as const) {
+      for (const callSiteKey of keys) for (const key of [callSiteKey, `REPAIR:STRUCTURE:${callSiteKey}`]) {
+        expect(providerCallCostEnvelopePhase({ role, lane: "served", callSiteKey: key }), key).toBe("SERVE");
+      }
+    }
+    // A path's answer so far stays the debate's.
+    expect(providerCallCostEnvelopePhase({ role: "SYNTHESIZER", lane: "served", callSiteKey: "PATH_OUTCOME:WRITER:1:1" })).toBe("BODY");
   });
 
   it("is the primary root author's own call site", () => {

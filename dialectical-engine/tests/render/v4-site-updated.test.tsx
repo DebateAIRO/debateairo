@@ -6,19 +6,21 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  warmCrisisCheck, type AskClarifyResponse, type StartCombineRequest, type StartCombineResponse, type StartFitRequest, type StartFitResponse,
-  type StartListsEvent, type StartListsRequest, type StartMergeRequest, type StartMergeResponse, type StartStepRoom
+  warmCrisisCheck, type AskClarifyResponse, type StartCheckEvent, type StartCheckRequest, type StartCombineRequest, type StartCombineResponse,
+  type StartFitRequest, type StartFitResponse, type StartListsEvent, type StartListsRequest, type StartMergeRequest, type StartMergeResponse,
+  type StartStepRoom
 } from "@debateai/contract";
 
 /*
- * V4 start step, Task 76e (owner answer Q8 "Your rule, no time limit"; read-f2, choose-f2; amended 4 Nov night by owner answer
- * S1 A and review items read-f3 and read-f23): when the site is updated while the ask page is open, one banner says so, on step
- * 1 and on step 2, with Reload; step 1 sends nothing until Next. Step 2 is
- * never written into the tab's history (S1 A): the account keeps it (Task 76f), and the page's restore opens it exactly as kept
+ * When the site is updated while the ask page is open, the page is never asked to be reloaded (the new version comes by itself:
+ * new-version-by-itself.test.tsx); it reads the room again, and step 1 sends nothing until Next. Step 2 is
+ * never written into the tab's history: the account keeps it, and the page's restore opens it exactly as kept
  * with no AI call, the seeded clarifying questions drawn at once (read-f23). The page, its hooks, the card and the bar are the
- * real ones; only the session, the consent, the header, the server and the page reload are stood in. Every figure and text
+ * real ones; only the session, the consent, the header and the server are stood in. Every figure and text
  * is made up.
+ * Intent first (plan 2026-12-21, Task 7): Next posts only the check; the lists wait for "Show me the paths".
  */
+type CheckCall = { input: StartCheckRequest; onEvent: (event: StartCheckEvent) => void };
 type ListsCall = { input: StartListsRequest; onEvent: (event: StartListsEvent) => void };
 type MergeCall = { input: StartMergeRequest; answer: (response: StartMergeResponse) => void };
 type CombineCall = { input: StartCombineRequest; answer: (response: StartCombineResponse) => void };
@@ -29,6 +31,7 @@ const server = vi.hoisted(() => ({
   roomReads: 0,
   clarifyAnswer: (_line: string): Promise<unknown> => Promise.resolve({ source: "NONE" }),
   asked: [] as string[],
+  checks: [] as CheckCall[],
   lists: [] as ListsCall[],
   merges: [] as MergeCall[],
   combines: [] as CombineCall[],
@@ -36,8 +39,6 @@ const server = vi.hoisted(() => ({
   createDebate: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ id: "11111111-1111-4111-8111-111111111111" }))
 }));
 const router = vi.hoisted(() => ({ push: vi.fn() }));
-/** The full reloads the banner asked for. */
-const reloads = vi.hoisted(() => ({ count: 0 }));
 const abortable = (signal: AbortSignal | undefined, reject: (error: unknown) => void): void => {
   signal?.addEventListener("abort", () => { reject(new DOMException("The operation was aborted.", "AbortError")); });
 };
@@ -47,10 +48,6 @@ vi.mock("@/components/v4/V4Header", () => ({ V4Header: () => null }));
 vi.mock("@/components/SensitiveDataConsent", () => ({
   isSensitiveDataConsentRefusal: () => false,
   useSensitiveDataConsent: () => ({ ensureConsent: async () => true, declined: false, dialog: null })
-}));
-vi.mock("@/lib/v4/siteVersion", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../apps/ui/lib/v4/siteVersion.js")>()),
-  reloadPage: () => { reloads.count += 1; }
 }));
 // Start waits out its Undo window before the send; here the window is 0 (the window itself: v4-start-undo).
 vi.mock("@/lib/v4/startUndo", async (importOriginal) => ({
@@ -72,6 +69,10 @@ vi.mock("@/lib/api", () => ({
       server.asked.push(input.question_line);
       return server.clarifyAnswer(input.question_line);
     },
+    startPathCheck: (input: StartCheckRequest, onEvent: (event: StartCheckEvent) => void, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
+      abortable(signal, reject);
+      server.checks.push({ input, onEvent });
+    }),
     startPathLists: (input: StartListsRequest, onEvent: (event: StartListsEvent) => void, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
       abortable(signal, reject);
       server.lists.push({ input, onEvent });
@@ -99,6 +100,7 @@ import { startKeptOf, type V4StartKept } from "../../apps/ui/lib/v4/startKept.js
 import { useAskClarify } from "../../apps/ui/lib/v4/useAskClarify.js";
 import { useStartPaths, type V4StartCardState } from "../../apps/ui/lib/v4/useStartPaths.js";
 import { NUCLEAR_MENU, START_FIXTURE_QUESTION, signedList, signedMenu } from "../support/v4-start-menu.js";
+import { joinedTitles, pathCount, pickBox, rowTexts } from "../support/v4-path-picker-dom.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 warmCrisisCheck();
@@ -111,9 +113,8 @@ const NEW_DEBATE = messages("newDebate");
 const BILLING = messages("billing");
 
 const Q = START_FIXTURE_QUESTION;
-const UPDATED = "We've updated the site. Reload to get the newest version; your question and your paths stay.";
 const RELOAD_LINE = "Reloading this page reads your question again.";
-const NARROWED_5 = "We've updated the site: it now looks into up to 5 paths. Combine or remove paths down to 5 to start.";
+const NARROWED_5 = "We've updated the site: it now looks into up to 5 paths. Untick paths or link some together until 5 are left.";
 const AI = { source: "AI", questions: [{ text: "Which region?", answers: ["The north.", "The south."] }] } as const satisfies AskClarifyResponse;
 
 /** Made-up shares of today for 1..7 paths. */
@@ -133,7 +134,8 @@ async function focusWindow(): Promise<void> {
   await settle();
 }
 
-const CHECK: StartListsEvent = { event: "check", data: { check_ref: "chk.sig", language: { code: "en", name: "English" }, seats: 4 } };
+const CHECK: StartCheckEvent = { event: "check", data: { check_ref: "chk.sig", language: { code: "en", name: "English" }, seats: 4 } };
+const DONE: StartCheckEvent = { event: "end", data: { reason: "DONE" } };
 const list = (n: number): StartListsEvent => ({ event: "list", data: { list: signedList(n) } });
 const cut = (listsIn: number): StartListsEvent => ({ event: "cut", data: { lists_in: listsIn } });
 
@@ -174,6 +176,7 @@ beforeEach(() => {
   server.roomReads = 0;
   server.clarifyAnswer = () => Promise.resolve(AI);
   server.asked = [];
+  server.checks = [];
   server.lists = [];
   server.merges = [];
   server.combines = [];
@@ -181,7 +184,6 @@ beforeEach(() => {
   server.createDebate.mockReset();
   server.createDebate.mockImplementation(async () => ({ id: "11111111-1111-4111-8111-111111111111" }));
   router.push.mockReset();
-  reloads.count = 0;
   heldRowsSeen = 0;
   window.history.replaceState(null, "", "/debates");
 });
@@ -241,159 +243,101 @@ const nextButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElemen
 const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarStart")!;
 const box = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!;
 const onStepTwo = (): boolean => host!.querySelector(".a4AskReadTitle") !== null;
-const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".a4StartList .a4StartRow")];
-const banner = (): HTMLElement | null => [...host!.querySelectorAll<HTMLElement>("[role='status']")]
-  .find((region) => region.textContent?.includes(UPDATED)) ?? null;
+/** Nothing on the page may ask the person to reload it. */
+const asksForReload = (): boolean => /\breload/iu.test(host!.textContent ?? "");
 const textCount = (text: string): number => (host!.textContent ?? "").split(text).length - 1;
 const lane = (call = -1): Record<string, unknown> | undefined => server.createDebate.mock.calls.at(call)![8] as Record<string, unknown> | undefined;
+
+async function emitCheck(...events: StartCheckEvent[]): Promise<void> {
+  await act(async () => { for (const event of events) server.checks.at(-1)!.onEvent(event); });
+  await settle();
+}
 
 async function emit(...events: StartListsEvent[]): Promise<void> {
   await act(async () => { for (const event of events) server.lists.at(-1)!.onEvent(event); });
   await settle();
 }
 
+/** After Next: the check passes, "Show me the paths" asks the lists, and the menu lands. */
 async function toReady(): Promise<void> {
+  await emitCheck(CHECK, DONE);
+  await click(buttonNamed(CATALOG["v4.read.showPaths"]!, host!)!);
   await emit(CHECK, list(1), list(2), cut(2));
   await act(async () => { server.merges.at(-1)!.answer({ source: "AI", menu: signedMenu(NUCLEAR_MENU) }); });
   await settle();
 }
 
-async function removePath(n: number): Promise<void> {
-  await click(rows()[n - 1]!.querySelector(".a4StartRowMore")!);
-  const remove = [...host!.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent?.trim() === "Remove");
-  await click(remove!);
+/** Untick a path, or tick it again. */
+async function toggle(key: string): Promise<void> {
+  await click(pickBox(key));
 }
 
-describe("the update banner (owner answer Q8, splice ruling: either way)", () => {
-  it("31, then 32 after SITE_VERSION_POLL_MS: the banner with Reload on step 1, in a status region", async () => {
+describe("the room is read again while the page is open; the person is never asked to reload", () => {
+  it.each([["an update", 32], ["a way back", 30], ["a site that names no version", undefined]] as const)("%s: step 1 stays as it is, and sends nothing until Next", async (_what, after) => {
     vi.useFakeTimers();
     await mount();
-    expect(banner()).toBeNull();
-    server.roomAnswer = serving(32);
+    server.roomAnswer = serving(after);
     const reads = server.roomReads;
     await wait(SITE_VERSION_POLL_MS - 1_000);
     expect(server.roomReads).toBe(reads);
-    expect(banner()).toBeNull();
     await wait(1_000);
     expect(server.roomReads).toBe(reads + 1);
-    expect(banner()).not.toBeNull();
-    expect(banner()!.getAttribute("role")).toBe("status");
-    expect(buttonNamed("Reload", banner()!)).toBeDefined();
-    expect(onStepTwo()).toBe(false);
+    expect(asksForReload()).toBe(false);
+    expect(server.asked).toEqual([]);
+    expect(server.checks).toEqual([]);
+    expect(server.lists).toEqual([]);
+    expect(server.createDebate).not.toHaveBeenCalled();
+    await click(nextButton());
+    expect(onStepTwo()).toBe(true);
+    expect(server.checks).toHaveLength(1);
+    expect(server.checks[0]!.input.question_line).toBe(Q);
+    expect(server.lists).toEqual([]);
+    expect(asksForReload()).toBe(false);
   });
 
-  it("on step 2 too; the card never says a reload reads the question again", async () => {
+  it("step 2: the paths and the box stay as they were, nothing is read by an AI again", async () => {
     vi.useFakeTimers();
     await mount();
     await click(nextButton());
     await toReady();
-    expect(onStepTwo()).toBe(true);
-    expect(banner()).toBeNull();
-    expect(textCount(RELOAD_LINE)).toBe(0);
     server.roomAnswer = serving(32);
     await wait(SITE_VERSION_POLL_MS);
-    expect(banner()).not.toBeNull();
-    expect(textCount(UPDATED)).toBe(1);
-    expect(textCount(RELOAD_LINE)).toBe(0);
-    // The paths and the box stay as they were: nothing is read again.
-    expect(rows()).toHaveLength(5);
+    expect(asksForReload()).toBe(false);
+    expect(pathCount()).toBe(5);
+    expect(server.checks).toHaveLength(1);
     expect(server.lists).toHaveLength(1);
     expect(server.asked).toEqual([Q]);
   });
 
-  it("a focus event reads the room, and so does becoming visible", async () => {
+  it("a focus event reads the room, and so does becoming visible; going out of sight does not", async () => {
     await mount();
     const reads = server.roomReads;
     await focusWindow();
     expect(server.roomReads).toBe(reads + 1);
-    expect(banner()).toBeNull();
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
     await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
     await settle();
     expect(server.roomReads).toBe(reads + 1);
-    server.roomAnswer = serving(32);
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
     await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
     await settle();
     expect(server.roomReads).toBe(reads + 2);
-    expect(banner()).not.toBeNull();
-  });
-
-  it("a way back (32, then 31) shows it too", async () => {
-    server.roomAnswer = serving(32);
-    await mount();
-    expect(banner()).toBeNull();
-    server.roomAnswer = serving(31);
-    await focusWindow();
-    expect(banner()).not.toBeNull();
-  });
-
-  it("a room with no settings_version never shows it, and equal versions never show it", async () => {
-    server.roomAnswer = serving(undefined);
-    await mount();
-    server.roomAnswer = serving(32);
-    await focusWindow();
-    expect(banner()).toBeNull();
-    await act(async () => root?.unmount());
-    host?.remove();
-    server.roomAnswer = serving(31);
-    await mount();
-    server.roomAnswer = serving(undefined);
-    await focusWindow();
-    expect(banner()).toBeNull();
-    await act(async () => root?.unmount());
-    host?.remove();
-    server.roomAnswer = serving(31);
-    await mount();
-    const reads = server.roomReads;
-    for (let read = 0; read < 3; read += 1) await focusWindow();
-    expect(server.roomReads).toBe(reads + 3);
-    expect(banner()).toBeNull();
-  });
-
-  it("on step 1 the banner sends nothing; Next posts as always, one lists request", async () => {
-    vi.useFakeTimers();
-    await mount();
-    server.roomAnswer = serving(32);
-    await wait(SITE_VERSION_POLL_MS);
-    expect(banner()).not.toBeNull();
-    await wait(SITE_VERSION_POLL_MS);
-    expect(server.asked).toEqual([]);
-    expect(server.lists).toEqual([]);
-    expect(server.merges).toEqual([]);
-    expect(server.createDebate).not.toHaveBeenCalled();
-    await click(nextButton());
-    expect(onStepTwo()).toBe(true);
-    expect(server.lists).toHaveLength(1);
-    expect(server.lists[0]!.input.question_line).toBe(Q);
-    expect(banner()).not.toBeNull();
   });
 
   it("a read of the update check that fails never takes step 2's card away: the paths stay and Start still works", async () => {
     await mount();
     await click(nextButton());
     await toReady();
-    expect(rows()).toHaveLength(5);
+    expect(pathCount()).toBe(5);
     server.roomAnswer = () => Promise.reject(new Error("SERVER_FAILURE"));
     await focusWindow();
-    expect(rows()).toHaveLength(5);
+    expect(pathCount()).toBe(5);
     expect(startButton().disabled).toBe(false);
-    expect(banner()).toBeNull();
     await press(startButton());
     expect((lane()!.startPaths as { paths: unknown[] }).paths).toHaveLength(5);
   });
 
-  it("Reload reloads the page once, and nothing else is sent", async () => {
-    await mount();
-    server.roomAnswer = serving(32);
-    await focusWindow();
-    await click(buttonNamed("Reload", banner()!)!);
-    expect(reloads.count).toBe(1);
-    expect(server.lists).toEqual([]);
-    expect(server.createDebate).not.toHaveBeenCalled();
-  });
-
-  it("the tab's history never holds a kept step 2 (owner answer S1 A), with the banner or after a restore", async () => {
+  it("the tab's history never holds a kept step 2, after an update or a restore", async () => {
     const replaced = vi.spyOn(window.history, "replaceState");
     const pushed = vi.spyOn(window.history, "pushState");
     await mount();
@@ -401,7 +345,6 @@ describe("the update banner (owner answer Q8, splice ruling: either way)", () =>
     await toReady();
     server.roomAnswer = serving(32);
     await focusWindow();
-    expect(banner()).not.toBeNull();
     await act(async () => root?.unmount());
     host?.remove();
     await mount(keptOf());
@@ -425,13 +368,13 @@ describe("the restore: step 2 exactly as kept, with no AI call (owner answer S1 
     await mount(kept);
     expect(onStepTwo()).toBe(true);
     expect(box().value).toBe(`${Q}\n\nWhich region? The north.`);
-    expect(rows()).toHaveLength(5);
-    const titles = rows().map((row) => row.textContent ?? "");
-    expect(titles.filter((text) => text.includes("Hard weeks and using less") && text.includes("combined by you"))).toHaveLength(1);
-    expect(titles.filter((text) => text.includes("Fish in the Danube") && text.includes("added by you"))).toHaveLength(1);
+    expect(pathCount()).toBe(5);
+    expect(joinedTitles()).toEqual(["Hard weeks and using less"]);
+    expect(rowTexts().filter((text) => text.includes("Fish in the Danube") && text.includes("added by you"))).toHaveLength(1);
     expect(buttonNamed("The north.", host!)!.getAttribute("aria-pressed")).toBe("true");
     expect(buttonNamed("The south.", host!)!.getAttribute("aria-pressed")).toBe("false");
     expect(server.asked).toEqual([]);
+    expect(server.checks).toEqual([]);
     expect(server.lists).toEqual([]);
     expect(server.merges).toEqual([]);
     expect(server.combines).toEqual([]);
@@ -455,6 +398,8 @@ describe("the restore: step 2 exactly as kept, with no AI call (owner answer S1 
     expect(JSON.stringify(sent.startPaths)).toBe(JSON.stringify(expected));
     const paths = (sent.startPaths as { paths: Array<{ combine_ref?: string }> }).paths;
     expect(paths.filter((path) => path.combine_ref === "cmb.sig")).toHaveLength(1);
+    expect(server.checks).toEqual([]);
+    expect(server.lists).toEqual([]);
     expect(server.merges).toEqual([]);
   });
 
@@ -463,16 +408,15 @@ describe("the restore: step 2 exactly as kept, with no AI call (owner answer S1 
       start_step: { lists: "ON", widths: { options: [3, 5], default: 5 }, share_by_paths: [4, 6, 8, 10, 12] } }));
     const seven = pathPlanFromMenu(NUCLEAR_MENU, 7, false);
     await mount(keptOf(seven));
-    expect(rows()).toHaveLength(7);
+    expect(pathCount()).toBe(7);
     expect(textCount(NARROWED_5)).toBe(1);
     expect(startButton().disabled).toBe(true);
-    await removePath(7);
+    await toggle("kp07");
     expect(startButton().disabled).toBe(true);
-    await removePath(6);
+    await toggle("kp06");
     expect(textCount(NARROWED_5)).toBe(0);
     expect(startButton().disabled).toBe(false);
-    // A picked-up step 2 shows no update banner: it reacts only to an update while the page is open (saved-questions spec §3.10).
-    expect(banner()).toBeNull();
+    expect(asksForReload()).toBe(false);
   });
 
   it("a kept step 2 the page cannot read (another v, a missing member) is ignored: step 1 as Task 76c says, and nothing is asked", async () => {
@@ -484,6 +428,7 @@ describe("the restore: step 2 exactly as kept, with no AI call (owner answer S1 
     await mount(noPlan);
     expect(onStepTwo()).toBe(false);
     expect(server.asked).toEqual([]);
+    expect(server.checks).toEqual([]);
     expect(server.lists).toEqual([]);
     expect(startKeptOf(keptOf())).not.toBeNull();
     expect(startKeptOf({ ...keptOf(), v: 2 })).toBeNull();
@@ -497,7 +442,9 @@ describe("the restore: step 2 exactly as kept, with no AI call (owner answer S1 
 describe("useStartPaths: the reading Task 76f saves, and a kept step 2", () => {
   const ROOM: StartStepRoom = { lists: "ON", widths: { options: [3, 5, 7], default: 5 }, share_by_paths: [5, 8, 11, 15, 18, 22, 25] };
   type Input = Parameters<typeof useStartPaths>[0];
-  const BASE: Input = { active: true, questionLine: Q, siteLanguage: "en", readingLevel: "background", clarify: null, room: ROOM, freePlan: false };
+  const BASE: Input = {
+    active: true, questionLine: Q, siteLanguage: "en", readingLevel: "background", box: { line: Q, answers: [] }, room: ROOM, freePlan: false
+  };
   let card: V4StartCardState | null = null;
   function Probe(input: Readonly<{ input: Input }>): ReactNode {
     card = useStartPaths(input.input);
@@ -510,14 +457,22 @@ describe("useStartPaths: the reading Task 76f saves, and a kept step 2", () => {
     await act(async () => root!.render(<Probe input={input} />));
     await settle();
   }
+  async function requestLists(): Promise<void> {
+    await act(async () => { card!.requestLists(); });
+    await settle();
+  }
 
-  it("reading: null before the check; then the check, its language and seats, LEFT_EARLY until the list; READY with the menu", async () => {
+  it("reading: null before the check; then the check, its language and seats, LEFT_EARLY with no list asked; the box the lists were asked for; READY with the menu", async () => {
     await probe(BASE);
     expect(card!.reading).toBeNull();
-    await emit(CHECK);
+    await emitCheck(CHECK, DONE);
+    expect(card!.phase).toBe("CHECKED");
     expect(card!.reading).toEqual({ check: { ref: "chk.sig" }, menu: null, lateLists: [], end: "LEFT_EARLY", checkedLine: Q,
-      readingLevel: "background", language: { code: "en", name: "English" }, seats: 4 });
-    await emit(list(1), list(2), cut(2));
+      readingLevel: "background", language: { code: "en", name: "English" }, seats: 4, listsAsked: false, listsFor: null });
+    await requestLists();
+    expect(card!.reading).toEqual({ check: { ref: "chk.sig" }, menu: null, lateLists: [], end: "LEFT_EARLY", checkedLine: Q,
+      readingLevel: "background", language: { code: "en", name: "English" }, seats: 4, listsAsked: true, listsFor: { line: Q, answers: [] } });
+    await emit(CHECK, list(1), list(2), cut(2));
     await act(async () => { server.merges.at(-1)!.answer({ source: "AI", menu: signedMenu(NUCLEAR_MENU) }); });
     await settle();
     expect(card!.reading).toMatchObject({ end: "READY", menu: signedMenu(NUCLEAR_MENU), lateLists: [] });
@@ -526,6 +481,8 @@ describe("useStartPaths: the reading Task 76f saves, and a kept step 2", () => {
 
   it("reading: NONE with its reason", async () => {
     await probe(BASE);
+    await emitCheck(CHECK, DONE);
+    await requestLists();
     await emit(CHECK, { event: "none", data: { reason: "DEADLINE" } });
     expect(card!.phase).toBe("NONE");
     expect(card!.reading).toMatchObject({ end: "NONE", noneReason: "DEADLINE", menu: null });
@@ -536,6 +493,7 @@ describe("useStartPaths: the reading Task 76f saves, and a kept step 2", () => {
       { type: "COMBINE_SELECTED" }, { type: "SELECT", key: "kp03" });
     expect(writing.paths.some((path) => path.wording === "WRITING")).toBe(true);
     await probe({ ...BASE, kept: keptOf(writing) });
+    expect(server.checks).toEqual([]);
     expect(server.lists).toEqual([]);
     expect(card!.phase).toBe("READY");
     expect(card!.plan!.paths.map((path) => path.key)).toEqual(writing.paths.map((path) => path.key));
@@ -589,7 +547,29 @@ describe("useStartPaths: the reading Task 76f saves, and a kept step 2", () => {
     expect(card!.startReady).toBe(true);
     expect(card!.plan).toBeNull();
     expect(card!.reading).toMatchObject({ end: "LEFT_EARLY", menu: null });
+    expect(server.checks).toEqual([]);
     expect(server.lists).toEqual([]);
+  });
+
+  it("kept with no list asked (listsAsked false): CHECKED, Start waits and nothing is posted; requestLists asks the lists under the kept check", async () => {
+    const kept = keptOf(shapedPlan(), { menu: null, end: "LEFT_EARLY", lateLists: [], listsAsked: false });
+    const boxLine = `${Q}\n\nWhich region? The north.`;
+    await probe({ ...BASE, box: { line: boxLine, answers: [{ question: "Which region?", answer: "The north." }] }, kept });
+    expect(card!.phase).toBe("CHECKED");
+    expect(card!.startReady).toBe(false);
+    expect(card!.plan).toBeNull();
+    expect(card!.checkedLine).toBe(Q);
+    expect(card!.reading).toMatchObject({ check: { ref: "chk.sig" }, end: "LEFT_EARLY", listsAsked: false, listsFor: null });
+    await settle();
+    expect(server.checks).toEqual([]);
+    expect(server.lists).toEqual([]);
+    await requestLists();
+    expect(server.checks).toEqual([]);
+    expect(server.lists).toHaveLength(1);
+    expect(server.lists[0]!.input).toEqual({ question_line: Q, check: "chk.sig", site_language: "en", reading_level: "background",
+      box_line: boxLine, said: { answers: [{ question: "Which region?", answer: "The north." }] } });
+    expect(card!.phase).toBe("READING");
+    expect(card!.reading).toMatchObject({ listsAsked: true, listsFor: { line: boxLine, answers: [{ question: "Which region?", answer: "The north." }] } });
   });
 });
 

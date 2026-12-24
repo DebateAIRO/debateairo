@@ -8,7 +8,7 @@
  * every word of the person's the question keeps (as a save screens them), also those the paths do not show.
  */
 import { describe, expect, it } from "vitest";
-import { savedQuestionOwnWords } from "@debateai/contract";
+import { savedQuestionOwnWords, type SavedQuestionDoc } from "@debateai/contract";
 import { KEEP_COLUMNS, RAW_SECTIONS, collectSnapshot, type ExportDecryptors } from "../../apps/api/src/data-export/snapshot.js";
 import { buildArchive } from "../../apps/api/src/data-export/archive.js";
 import { loadArchiveCatalog } from "../../apps/api/src/data-export/archive-catalog.js";
@@ -16,6 +16,7 @@ import { renderReadme } from "../../apps/api/src/data-export/readme.js";
 import { MemorySavedQuestionKeyStore, SavedQuestionKeyUnresolvedError, generateDek } from "../../packages/crypto/src/index.js";
 import { assertDataExportDatabaseRoles, PostgresDataExportSource } from "../../packages/db/src/data-export.js";
 import { createSavedQuestionService, savedQuestionOpener, type SavedQuestionGate } from "../../apps/api/src/saved-questions/service.js";
+import { newStartTryRef } from "../../apps/api/src/start-step/signing.js";
 import { combineMembersKey } from "../../apps/ui/lib/v4/pathPlan.js";
 import {
   FakeSavedQuestionStore, MemoryUserDekStore, SAVED_BOX_TEXT, SAVED_Q, SAVED_TRAILING_TITLE, newSavedPerson, newStartStepKey, savedDocOf,
@@ -24,6 +25,7 @@ import {
 import { readZip } from "../support/zip-reader.js";
 
 const KEY = newStartStepKey();
+const TRY = newStartTryRef();
 const ANA = newSavedPerson();
 const ANA_SIGNS = savedSigner(KEY, ANA);
 const GATE: SavedQuestionGate = { teamAdmits: true, consentGiven: async () => true,
@@ -111,6 +113,53 @@ describe("the questions not started yet in account.json", () => {
     expect(entry!.own_words).toEqual([...savedQuestionOwnWords(doc)]);
     const text = JSON.stringify(entry);
     for (const ai of ["Floods and gas", "Gas bought abroad", "cmb2.sig", "viewpoint_id", "combine"]) expect(text).not.toContain(ai);
+  });
+
+  it("a question whose paths were still being written: exported like any other", async () => {
+    const w = await world();
+    const made = savedDocOf(ANA_SIGNS, { check: { tryRef: TRY }, menu: null, late: [] });
+    await w.service.create(ANA, { doc: { ...made, reading: { ...made.reading, end: "LEFT_EARLY" } } }, GATE);
+    const binding = (await GATE.bindingOf())!;
+    expect(await w.service.finish(ANA, binding, { kind: "LISTS", readLine: SAVED_Q, readingLevel: "plain", checkRef: ANA_SIGNS.check({ tryRef: TRY }),
+      askedFor: { line: SAVED_Q, answers: [] }, lists: [], angles: [], failed: [], ended: false, noneReason: null })).toBe("KEPT");
+    const snapshot = await collect(rawRows(w.store.exportRows(ANA.ownerRef)), savedQuestionOpener(w.keys));
+    expect(snapshot.account.questions_not_started).toHaveLength(1);
+    expect(JSON.stringify(snapshot.account.questions_not_started)).not.toContain("kept_by_server");
+  });
+
+  it("own_words holds what the paths were asked for, in the server's half and in the page's, once each: the box as it was then and each answer the person typed", async () => {
+    const w = await world();
+    const made = savedDocOf(ANA_SIGNS, { check: { tryRef: TRY }, menu: null, late: [] });
+    const [boxThen, boxNow] = ["The box as it stood at the first press", "The box as it stood at the second press"];
+    const typed = { question: "What should the answer give you?", answer: "A list for my sister", result: true as const, brief: "A list my sister can follow" };
+    const offered = { question: "Until when?", answer: "Offered by the AI" };
+    const assumed = { question: "Where?", answer: "Assumed by the AI", assumed: true as const };
+    const clarify = { source: "AI" as const, questions: [{ text: "Until when?", answers: [offered.answer, "Another offer"], sentences: ["One.", "Two."] }] };
+    await w.service.create(ANA, { doc: { ...made, reading: { ...made.reading, clarify, end: "LEFT_EARLY" } } }, GATE);
+    const binding = (await GATE.bindingOf())!;
+    expect(await w.service.finish(ANA, binding, { kind: "LISTS", readLine: SAVED_Q, readingLevel: "plain", checkRef: ANA_SIGNS.check({ tryRef: TRY }),
+      askedFor: { line: boxThen, answers: [offered, typed, assumed] }, lists: [], angles: [], failed: [], ended: false, noneReason: null })).toBe("KEPT");
+    const wordsNow = async (): Promise<readonly string[]> => {
+      const snapshot = await collect(rawRows(w.store.exportRows(ANA.ownerRef)), savedQuestionOpener(w.keys));
+      return (snapshot.account.questions_not_started as unknown as readonly { own_words: readonly string[] }[])[0]!.own_words;
+    };
+    const page = async (listsFor: unknown): Promise<void> => {
+      const { questions } = await w.service.list(ANA, GATE);
+      const read = (await w.service.read(ANA, questions[0]!.id, GATE))!;
+      const doc = read.doc as SavedQuestionDoc;
+      await w.service.save(ANA, read.id, { revision: read.revision, doc: { ...doc, page: { ...doc.page, lists_for: listsFor } } as SavedQuestionDoc }, GATE);
+    };
+    const holds = async (own: readonly string[], not: readonly string[]): Promise<void> => {
+      const words = await wordsNow();
+      for (const one of own) expect(words.filter((word) => word === one), one).toHaveLength(1);
+      for (const one of [...not, offered.question, typed.question, offered.answer, assumed.answer]) expect(words).not.toContain(one);
+    };
+    // The page left before it saved its own half; then both halves say the same; then the paths are asked for with other answers.
+    await holds([boxThen, typed.answer, typed.brief], [boxNow]);
+    await page({ line: boxThen, answers: [offered, typed, assumed] });
+    await holds([boxThen, typed.answer, typed.brief], [boxNow]);
+    await page({ line: boxNow, answers: [offered, { question: "Where?", answer: "In our own street" }] });
+    await holds([boxNow, "In our own street"], [boxThen]);
   });
 
   it("carries no reference, hash, key name or envelope: the archive's forbidden-key scan passes and no value names saved-question:", async () => {

@@ -6,12 +6,14 @@ import { redactSupportText } from "@debateai/kernel";
 import type { SupportAction } from "@debateai/support-kb/catalog";
 import { resolveSupportActions } from "@debateai/support-kb/navigation";
 import { forgetEndedSession, heldSessionCookie, holdsNoSession } from "../../lib/contractClient.js";
+import { pageFetch } from "../../lib/pageAccount.js";
 import { requestPreferences } from "../../lib/consent.js";
 import { Beam,CardGo,I,State,Tile,type IconName,type TileKind } from "../ui/kit";
 import { ThreadsHost } from "../ui/ThreadsCanvas";
 import { useChromeI18n } from "../../lib/i18n/I18nProvider";
 import { catalogLocale, type LocaleCode } from "../../lib/i18n/locales";
 import { t } from "../../lib/i18n/translate";
+import { useHoldNewVersion } from "../../lib/v3/newVersionLoad";
 import { AiBanner } from "../AiNotice";
 import { CrisisHelpNumbers,browserLanguages } from "../CrisisHelp.js";
 import { HarmHelpLine } from "../HarmHelpLine.js";
@@ -365,6 +367,11 @@ export function Assistant({
 
   useEffect(() => { listenersRef.current.onBusyChange?.(busy); },[busy]);
 
+  // A new version of the site is not loaded over a reply being written, in the widget nor at a link: the panel goes with the person from
+  // page to page. What continues a saved conversation is held here only, so nothing loads over that by itself either; a link does.
+  useHoldNewVersion(busy,!fullPage);
+  useHoldNewVersion(savedConversation !== null);
+
   function enterPhase(phase: RestorePhase): void {
     restorePhaseRef.current = phase;
     setRestorePhase(phase);
@@ -593,7 +600,7 @@ export function Assistant({
   useEffect(() => {
     if (!fullPage || !persistent) return;
     let active = true;
-    void fetch("/api/v1/support/status",{
+    void pageFetch("/api/v1/support/status",{
       method: "GET",cache: "no-store",credentials: "same-origin"
     }).then(async (response) => {
       if (!response.ok) throw new Error("SUPPORT_STATUS_UNAVAILABLE");

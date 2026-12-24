@@ -36,7 +36,7 @@ export function holdReadableCookies(...cookies: readonly string[]): Readonly<{ d
   return { drop: () => { spy.mockRestore(); } };
 }
 
-/** Makes this jsdom browser hold a session's cookies (see `holdReadableCookies`). */
-export function holdSessionCookies(): Readonly<{ drop(): void }> {
-  return holdReadableCookies(CSRF_COOKIE);
+/** Makes this jsdom browser hold a session's cookies (see `holdReadableCookies`). `session` tells one session from another, as the API's own values do. */
+export function holdSessionCookies(session?: number): Readonly<{ drop(): void }> {
+  return holdReadableCookies(session === undefined ? CSRF_COOKIE : `__Host-debateai-csrf=${String(session).padStart(43, "c")}`);
 }

@@ -191,10 +191,10 @@ import {
 } from "./index.js";
 import type { DeclaredRegion } from "@debateai/kernel";
 import {
-  StartCombineRequestSchema, StartCombineResponseSchema, StartFitRequestSchema, StartFitResponseSchema, StartListsEventSchema,
-  StartListsRequestSchema, StartMergeEventSchema, StartMergeRequestSchema, type StartCombineRequest, type StartCombineResponse,
-  type StartFitRequest, type StartFitResponse, type StartListsEvent, type StartListsRequest, type StartMergeRequest,
-  type StartMergeResponse
+  StartCheckEventSchema, StartCheckRequestSchema, StartCombineRequestSchema, StartCombineResponseSchema, StartFitRequestSchema,
+  StartFitResponseSchema, StartListsEventSchema, StartListsRequestSchema, StartMergeEventSchema, StartMergeRequestSchema, type StartCheckEvent,
+  type StartCheckRequest, type StartCombineRequest, type StartCombineResponse, type StartFitRequest, type StartFitResponse, type StartListsEvent,
+  type StartListsRequest, type StartMergeRequest, type StartMergeResponse
 } from "./start-paths.js";
 
 /**
@@ -303,6 +303,37 @@ function retryAfterMs(header: string | null): number | null {
   return wait > 0 ? wait : null;
 }
 
+/** The API's refusal of a request whose security code (the readable session cookie, sent back as a header) is not the session's own. */
+const CSRF_REFUSED = "CSRF_VALIDATION_FAILED";
+
+/**
+ * The requests that renew a refused security code by themselves. The code can go out of date behind an open page (a
+ * confirmation in another tab gives the session a new one), which is nothing the person can act on, so these are sent
+ * once more with the browser's current code, never a third time. A repeat cannot do the action twice: the API gives this refusal
+ * in the check that runs before the route's own work, so nothing was read, taken or stored by the first send
+ * (tests/unit/csrf-renewal.test.ts holds each of these routes to that). No other request is ever repeated.
+ */
+const RENEWED_REQUESTS: ReadonlyArray<Readonly<{ method: "POST" | "DELETE"; path: RegExp }>> = Object.freeze([
+  { method: "POST", path: /^\/v1\/runs\/[^/]+\/publish$/u },
+  { method: "DELETE", path: /^\/v1\/debates\/[^/]+$/u },
+  { method: "DELETE", path: /^\/v1\/account\/private-copies\/[^/]+$/u },
+  { method: "POST", path: /^\/v1\/runs\/[^/]+\/dig-check$/u },
+  // The confirmation the first three ask for.
+  { method: "POST", path: /^\/v1\/auth\/step-up$/u },
+  { method: "POST", path: /^\/v1\/auth\/step-up\/email-code\/(?:send|complete)$/u },
+  { method: "POST", path: /^\/v1\/auth\/passkeys\/step-up\/(?:options|complete)$/u }
+]);
+
+function renewsItsCode(method: string | undefined, path: string): boolean {
+  return RENEWED_REQUESTS.some((request) => request.method === method && request.path.test(path));
+}
+
+async function refusedForItsCode(response: Response): Promise<boolean> {
+  if (response.status !== 403) return false;
+  const body: unknown = await response.clone().json().catch(() => null);
+  return typeof body === "object" && body !== null && (body as { error?: unknown }).error === CSRF_REFUSED;
+}
+
 async function requestJson<T>(
   baseUrl: string,
   fetchImplementation: typeof fetch,
@@ -314,25 +345,40 @@ async function requestJson<T>(
   /** A documented refusal the caller reads as data (P8c: 409 CHECKOUT_PENDING); `null` keeps the error. */
   recover?: (status: number, body: unknown) => T | null
 ): Promise<T> {
-  let response: Response;
-  try {
-    const headers = new Headers(init.headers);
-    if (auth.cookieHeader !== undefined) headers.set("cookie", auth.cookieHeader);
-    if (auth.userAgent !== undefined) headers.set("user-agent", auth.userAgent);
-    if (auth.forwardedFor !== undefined) headers.set("x-forwarded-for", auth.forwardedFor);
-    if (init.method !== undefined && !["GET", "HEAD"].includes(init.method.toUpperCase())) {
-      const csrf = auth.csrfToken?.() ?? browserCsrfToken();
+  const mutating = init.method !== undefined && !["GET", "HEAD"].includes(init.method.toUpperCase());
+  const currentCode = (): string | null => (mutating ? auth.csrfToken?.() ?? browserCsrfToken() : null);
+  const send = async (csrf: string | null, to: string = path, request: RequestInit = init): Promise<Response> => {
+    try {
+      const headers = new Headers(request.headers);
+      if (auth.cookieHeader !== undefined) headers.set("cookie", auth.cookieHeader);
+      if (auth.userAgent !== undefined) headers.set("user-agent", auth.userAgent);
+      if (auth.forwardedFor !== undefined) headers.set("x-forwarded-for", auth.forwardedFor);
       if (csrf !== null) headers.set("x-csrf-token", csrf);
+      if (request.body !== undefined) headers.set("content-type", "application/json");
+      return await fetchImplementation(new URL(to, baseUrl), {
+        ...request,
+        headers,
+        cache: "no-store",
+        credentials: "same-origin" as const
+      });
+    } catch (error) {
+      throw new ContractHttpError("NETWORK_FAILURE", 0, error instanceof Error ? error.message : "Network failure");
     }
-    if (init.body !== undefined) headers.set("content-type", "application/json");
-    response = await fetchImplementation(new URL(path, baseUrl), {
-      ...init,
-      headers,
-      cache: "no-store",
-      credentials: "same-origin" as const
-    });
-  } catch (error) {
-    throw new ContractHttpError("NETWORK_FAILURE", 0, error instanceof Error ? error.message : "Network failure");
+  };
+  /** Whether the server says this browser's sign-in is over; an answer that could not be had is not that. */
+  const sessionHasEnded = async (): Promise<boolean> =>
+    send(null, "/v1/session", {}).then((answer) => answer.status === 401, () => false);
+  const code = currentCode();
+  let response = await send(code);
+  if (renewsItsCode(init.method, path) && await refusedForItsCode(response)) {
+    const renewed = currentCode();
+    if (renewed !== null && renewed !== code) response = await send(renewed);
+    // Still refused: an ended sign-in when the browser holds no code any more, or when the server says so. With a session the server still
+    // takes, the refusal has another cause (the API gives the same one for a request from an address it does not allow), which signing in
+    // cannot cure: it stays the refusal it is.
+    if (await refusedForItsCode(response) && (renewed === null || await sessionHasEnded())) {
+      throw new ContractHttpError("SESSION_REQUIRED", response.status, CSRF_REFUSED, CSRF_REFUSED);
+    }
   }
   if (!response.ok) {
     if (recover !== undefined) {
@@ -617,6 +663,8 @@ export interface ContractClient {
     dig_public_under?: string;
     dig_mode?: DigLinkMode;
     dig_picks?: number;
+    /** The person asked for a thing: the share counts the calls that give it. A new question's read only; only when given. */
+    wants_thing?: "1";
   }>): Promise<AskRoomResponse>;
   /** Paid-plans spec §1.2 (U1): the person's windows as whole percentages; 404 when billing is off. */
   getBillingUsage(): Promise<BillingUsageResponse>;
@@ -745,6 +793,11 @@ export interface ContractClient {
   unlinkMemory(answerId: string): Promise<{ memory_link_id: string; state: "UNLINKED" }>;
   readEvents(runId: string): Promise<readonly RunEvent[]>;
   streamEvents(runId: string, consume: (event: RunEvent) => void, signal?: AbortSignal): Promise<void>;
+  /**
+   * Intent first (plan 2026-12-21, Task 5): the check at Next, as a stream of events (POST /v1/asks/paths/check): the signed check, the
+   * language offer, the refusal or none, then its end. It writes no list.
+   */
+  startPathCheck(input: StartCheckRequest, onEvent: (event: StartCheckEvent) => void, signal: AbortSignal): Promise<void>;
   /** V4 start step, Task 10: the lists before Start, as a stream of events (POST /v1/asks/paths/lists). */
   startPathLists(input: StartListsRequest, onEvent: (event: StartListsEvent) => void, signal: AbortSignal): Promise<void>;
   /** The merge of the lists into a menu (POST /v1/asks/paths/merge): its menu, or why there is none. */
@@ -862,6 +915,8 @@ export function createContractClient(
     }
   };
   return Object.freeze({
+    startPathCheck: (input: StartCheckRequest, onEvent: (event: StartCheckEvent) => void, signal: AbortSignal) =>
+      startStepStream("/v1/asks/paths/check", StartCheckRequestSchema.parse(input), StartCheckEventSchema, onEvent, signal),
     startPathLists: (input: StartListsRequest, onEvent: (event: StartListsEvent) => void, signal: AbortSignal) =>
       startStepStream("/v1/asks/paths/lists", StartListsRequestSchema.parse(input), StartListsEventSchema, onEvent, signal),
     async startPathMerge(input: StartMergeRequest, signal?: AbortSignal): Promise<StartMergeResponse> {
@@ -1156,6 +1211,7 @@ export function createContractClient(
       dig_public_under?: string;
       dig_mode?: DigLinkMode;
       dig_picks?: number;
+      wants_thing?: "1";
     }>) => request(`/v1/asks/room?${new URLSearchParams({
       plan_tier: input.plan_tier,
       composition_budget_tier: input.composition_budget_tier,
@@ -1167,7 +1223,8 @@ export function createContractClient(
       ...(input.dig_public_ref === undefined ? {} : { dig_public_ref: input.dig_public_ref }),
       ...(input.dig_public_under === undefined ? {} : { dig_public_under: input.dig_public_under }),
       ...(input.dig_mode === undefined ? {} : { dig_mode: input.dig_mode }),
-      ...(input.dig_picks === undefined ? {} : { dig_picks: String(input.dig_picks) })
+      ...(input.dig_picks === undefined ? {} : { dig_picks: String(input.dig_picks) }),
+      ...(input.wants_thing === undefined ? {} : { wants_thing: input.wants_thing })
     }).toString()}`, AskRoomResponseSchema),
     getBillingUsage: () => request("/v1/billing/usage", BillingUsageResponseSchema),
     getBillingPlans: (place?: Readonly<{ country?: string }>) => {

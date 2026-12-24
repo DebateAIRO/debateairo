@@ -11,8 +11,9 @@ import { focusIsLost } from "@/lib/focusGuard";
 import { useMfaRecoveryCatalog } from "@/components/MfaRecoveryCatalog";
 import type { LocaleCode } from "@/lib/i18n/locales";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { pageFetch } from "@/lib/pageAccount";
 import en from "@/messages/en/mfa-recovery.json";
-const browserClient = createBackupEmailClient(fetch, API_BASE);
+const browserClient = createBackupEmailClient(pageFetch as typeof fetch, API_BASE);
 // The card reads the catalogue its route serves (MfaRecoveryCatalogProvider); `locale` stays accepted for callers.
 export function BackupEmailVerification({ client = browserClient }: Readonly<{ locale?: string; client?: BackupEmailClient }>) {
   const catalog = useMfaRecoveryCatalog();

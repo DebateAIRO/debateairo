@@ -162,8 +162,8 @@ function abortableDelay(ms: number, signal: AbortSignal): Promise<void> {
 
 /**
  * The live stream's state for the page. "offline": the stream stopped for good because this page cannot read the answers
- * of the release now serving (INVALID_RESPONSE); the reload note speaks, and the page hides its stream line (final fix
- * wave W3), so it never says live, connecting or reconnecting under the note.
+ * of the release now serving (INVALID_RESPONSE); the page loads the new version by itself (newVersionLoad.ts) and hides its
+ * stream line meanwhile, so it never says live, connecting or reconnecting.
  */
 export type LiveStreamStatus = Readonly<{ status: "connecting" | "live" | "reconnecting" | "offline"; retryInMs?: number }>;
 
@@ -171,7 +171,7 @@ export type LiveStreamStatus = Readonly<{ status: "connecting" | "live" | "recon
  * The debate page's live-stream loop (the page wires it; tests drive it with fake timers):
  * open one stream, apply only NEW events (a new event resets the back-off), re-read the
  * page once when a stream closes, stop on a terminal run, reconnect with back-off otherwise.
- * An unreadable answer (INVALID_RESPONSE) stops it with the reload note (side-by-side C13) and an "offline" status.
+ * An unreadable answer (INVALID_RESPONSE) stops it with an "offline" status.
  * Returns the stop function.
  */
 export function startLiveEventStream(input: Readonly<{
@@ -231,11 +231,11 @@ export function startLiveEventStream(input: Readonly<{
     }, (failure: unknown) => {
       if (stopped || controller.signal.aborted) return;
       if (input.onFatal(failure)) return;
-      // Side-by-side spec §7 (plan C13): an event this page cannot read comes from a newer release, and the same event
-      // would fail again on every reconnect. The page shows the reload note and stops: no re-read, no retry.
-      // Final fix wave W3: one last "offline" status, so the page never keeps saying live (or connecting) under the note.
+      // An event this page cannot read comes from a newer release, and the same event
+      // would fail again on every reconnect. The page stops asking (no re-read, no retry) and loads the new version.
+      // One last "offline" status, so the page never keeps saying live (or connecting) meanwhile.
       if (failure instanceof ContractHttpError && failure.code === "INVALID_RESPONSE") {
-        announceNewerVersion("NEWER_BUILD");
+        announceNewerVersion("UNREADABLE");
         input.onStatus({ status: "offline" });
         return;
       }

@@ -6,8 +6,8 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  ContractHttpError, warmCrisisCheck, type StartCombineRequest, type StartCombineResponse, type StartFitRequest, type StartFitResponse,
-  type StartListsEvent, type StartListsRequest, type StartMenu, type StartMergeRequest, type StartMergeResponse
+  ContractHttpError, warmCrisisCheck, type StartCheckEvent, type StartCheckRequest, type StartCombineRequest, type StartCombineResponse,
+  type StartFitRequest, type StartFitResponse, type StartListsEvent, type StartListsRequest, type StartMenu, type StartMergeRequest, type StartMergeResponse
 } from "@debateai/contract";
 
 /*
@@ -16,7 +16,9 @@ import {
  * Undo or Esc brings the step back exactly as it was, and leaving sends nothing. The card folds into the map's first card,
  * and back on Undo. The page, its hooks, the card, the bar, the note and the map pieces are the real ones; only the
  * session, the consent and the server are stood in. Every figure and text is made up.
+ * Intent first (plan 2026-12-21, Task 7): Next posts only the check; "Show me the paths" posts the lists.
  */
+type CheckCall = { input: StartCheckRequest; onEvent: (event: StartCheckEvent) => void };
 type ListsCall = { input: StartListsRequest; onEvent: (event: StartListsEvent) => void };
 type MergeCall = { input: StartMergeRequest; answer: (response: StartMergeResponse) => void };
 type CombineCall = { input: StartCombineRequest; answer: (response: StartCombineResponse) => void };
@@ -26,6 +28,7 @@ const server = vi.hoisted(() => ({
   roomAnswer: (_read: number): Promise<unknown> => Promise.resolve(null),
   roomReads: 0,
   clarifyAnswer: (_line: string): Promise<unknown> => Promise.resolve({ source: "NONE" }),
+  checks: [] as CheckCall[],
   lists: [] as ListsCall[],
   merges: [] as MergeCall[],
   combines: [] as CombineCall[],
@@ -66,6 +69,10 @@ vi.mock("@/lib/api", () => ({
       return server.roomAnswer(server.roomReads);
     },
     clarifyAsk: async (input: { question_line: string }) => server.clarifyAnswer(input.question_line),
+    startPathCheck: (input: StartCheckRequest, onEvent: (event: StartCheckEvent) => void, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
+      abortable(signal, reject);
+      server.checks.push({ input, onEvent });
+    }),
     startPathLists: (input: StartListsRequest, onEvent: (event: StartListsEvent) => void, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
       abortable(signal, reject);
       server.lists.push({ input, onEvent });
@@ -89,7 +96,9 @@ import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
 import { DIG_UNDO_MS } from "../../apps/ui/lib/v4/digUndo.js";
 import { pathPlanFromMenu, pathPlanToStartPaths, type PathPlan, type PlanPath } from "../../apps/ui/lib/v4/pathPlan.js";
 import { pendingPathsOf, START_UNDO_MS } from "../../apps/ui/lib/v4/startUndo.js";
+import { START_PAGE_WAITS } from "../../apps/ui/lib/v4/useStartPaths.js";
 import { NUCLEAR_MENU, START_FIXTURE_QUESTION, signedList, signedMenu } from "../support/v4-start-menu.js";
+import { groupButton, linkButton, linkTarget, pickBox, tickedKeys } from "../support/v4-path-picker-dom.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 warmCrisisCheck();
@@ -112,7 +121,7 @@ const CHECKING = "Checking your plan…";
 const PLAN_UNKNOWN = "We couldn't check your plan. Try again.";
 const CANCELLED = "Cancelled. Your debate did not start.";
 const ANNOUNCE = "Your question starts in a few seconds. Undo is selected.";
-const WRITING = "Starting once the combined question is written";
+const WRITING = "First, an AI writes the joined path.";
 const TOP_FIVE = [...pathPlanToStartPaths(pathPlanFromMenu(NUCLEAR_MENU, 5, false))];
 
 /** Made-up shares of today for 1..7 paths: five paths take 18%. */
@@ -124,7 +133,10 @@ const room = (over: Record<string, unknown> = {}) => ({
 const FREE_ROOM = room({ plan_id: "FREE", start_step: { lists: "ON", widths: { options: [3], default: 3 }, share_by_paths: [6, 11, 16] } });
 const down = (): Promise<unknown> => Promise.reject(new Error("SERVER_FAILURE"));
 
-const CHECK: StartListsEvent = { event: "check", data: { check_ref: "chk.sig", language: { code: "en", name: "English" }, seats: 4 } };
+const CHECK: StartCheckEvent = { event: "check", data: { check_ref: "chk.sig", language: { code: "en", name: "English" }, seats: 4 } };
+const CHECK_DONE: StartCheckEvent = { event: "end", data: { reason: "DONE" } };
+/** The lists stream's first event echoes the check with its own seats. */
+const ECHO: StartListsEvent = { event: "check", data: { check_ref: "chk.sig", language: { code: "en", name: "English" }, seats: 4 } };
 const list = (n: number): StartListsEvent => ({ event: "list", data: { list: signedList(n) } });
 const cut = (listsIn: number): StartListsEvent => ({ event: "cut", data: { lists_in: listsIn } });
 
@@ -139,6 +151,7 @@ beforeEach(() => {
   server.roomAnswer = () => Promise.resolve(room());
   server.roomReads = 0;
   server.clarifyAnswer = () => Promise.resolve(AI);
+  server.checks = [];
   server.lists = [];
   server.merges = [];
   server.combines = [];
@@ -206,7 +219,6 @@ const stepOneJust = (): HTMLButtonElement => host!.querySelector<HTMLButtonEleme
 const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarStart")!;
 const justLink = (): HTMLButtonElement | null => host!.querySelector<HTMLButtonElement>(".a4StartBarJust");
 const box = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!;
-const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".a4StartList .a4StartRow")];
 const note = (): HTMLElement | null => host!.querySelector<HTMLElement>(".v4Undo");
 const noteText = (): string => note()?.querySelector(".v4UndoText")?.textContent ?? "";
 const undoButton = (): HTMLButtonElement | null => host!.querySelector<HTMLButtonElement>(".v4Undo .v4UndoBtn");
@@ -222,6 +234,13 @@ async function toStepTwo(): Promise<HTMLDivElement> {
   return page;
 }
 
+/** Events of the check call (posted at Next). */
+async function emitCheck(...events: StartCheckEvent[]): Promise<void> {
+  await act(async () => { for (const event of events) server.checks.at(-1)!.onEvent(event); });
+  await settle();
+}
+
+/** Events of the lists call (posted by "Show me the paths"). */
 async function emit(...events: StartListsEvent[]): Promise<void> {
   await act(async () => { for (const event of events) server.lists.at(-1)!.onEvent(event); });
   await settle();
@@ -232,8 +251,12 @@ async function answerMerge(menu: StartMenu = NUCLEAR_MENU): Promise<void> {
   await settle();
 }
 
+/** The check passes, "Show me the paths" asks for the lists, and the menu lands. */
 async function toReady(): Promise<void> {
-  await emit(CHECK, list(1), list(2), cut(2));
+  await emitCheck(CHECK, CHECK_DONE);
+  await click(host!.querySelector(".a4ReadShowPaths .a4ReadShowPathsBtn")!);
+  expect(server.lists).toHaveLength(1);
+  await emit(ECHO, list(1), list(2), cut(2));
   await answerMerge();
 }
 
@@ -251,10 +274,15 @@ async function type(field: HTMLTextAreaElement, text: string): Promise<void> {
   await settle();
 }
 
-async function removePath(n: number): Promise<void> {
-  await click(rows()[n - 1]!.querySelector(".a4StartRowMore")!);
-  const remove = [...host!.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent?.trim() === "Remove");
-  await click(remove!);
+/** Untick a path, or tick it again. */
+async function toggle(key: string): Promise<void> {
+  await click(pickBox(key));
+}
+
+/** Link two paths as a person does: "Link" on the first, then the path it goes with. */
+async function link(key: string, withKey: string): Promise<void> {
+  await click(linkButton(key));
+  await click(linkTarget(withKey));
 }
 
 /** Less motion asked: the page's moves are instant and take the 1-second highlight. */
@@ -339,7 +367,7 @@ describe("the Undo window", () => {
     await wait(START_UNDO_MS / 2);
     await click(undoButton()!);
     expect(box().value).toBe(NORTH);
-    expect(rows()).toHaveLength(5);
+    expect(tickedKeys()).toHaveLength(5);
     expect(buttonNamed("The north.", host!)!.getAttribute("aria-pressed")).toBe("true");
     expect(document.activeElement).toBe(startButton());
     expect(startButton().textContent).toBe("Start investigating");
@@ -358,7 +386,7 @@ describe("the Undo window", () => {
     await wait(START_UNDO_MS / 2);
     await key(document.activeElement!, { key: "Escape" });
     expect(box().value).toBe(NORTH);
-    expect(rows()).toHaveLength(5);
+    expect(tickedKeys()).toHaveLength(5);
     expect(document.activeElement).toBe(startButton());
     expect(host!.textContent).toContain(CANCELLED);
     await wait(15_000);
@@ -368,8 +396,8 @@ describe("the Undo window", () => {
   it("during the Undo window Back is absent and Ctrl/Cmd+Z changes nothing", async () => {
     await toStepTwo();
     await toReady();
-    await removePath(5);
-    expect(rows()).toHaveLength(4);
+    await toggle("kp05");
+    expect(tickedKeys()).toHaveLength(4);
     vi.useFakeTimers();
     await click(startButton());
     expect(host!.querySelector(".a4AskBack")).toBeNull();
@@ -377,7 +405,7 @@ describe("the Undo window", () => {
     await key(document, { key: "z", ctrlKey: true });
     await key(document, { key: "z", metaKey: true });
     await click(undoButton()!);
-    expect(rows()).toHaveLength(4);
+    expect(tickedKeys()).toHaveLength(4);
   });
 
   it("once the Undo window ends the note reads 'Starting…' and has no Undo", async () => {
@@ -402,7 +430,7 @@ describe("the Undo window", () => {
     await wait(START_UNDO_MS);
     expect(server.createDebate).toHaveBeenCalledTimes(1);
     expect(box().value).toBe(NORTH);
-    expect(rows()).toHaveLength(5);
+    expect(tickedKeys()).toHaveLength(5);
     const line = host!.querySelector(".a4AskRefusal")!;
     expect(line).not.toBeNull();
     expect((line.textContent ?? "").length).toBeGreaterThan(0);
@@ -414,8 +442,8 @@ describe("the Undo window", () => {
   it("a path still being written when the Undo window ends: the note waits for it, then one send right after it is written", async () => {
     await toStepTwo();
     await toReady();
-    const suggestion = [...host!.querySelectorAll(".a4StartSuggestion")].find((one) => buttonNamed("Combine", one) !== undefined)!;
-    await click(buttonNamed("Combine", suggestion)!);
+    await link("kp01", "kp02");
+    await click(groupButton("kp01", "write"));
     expect(server.combines).toHaveLength(1);
     vi.useFakeTimers();
     await click(startButton());
@@ -432,6 +460,44 @@ describe("the Undo window", () => {
     expect(server.createDebate).toHaveBeenCalledTimes(1);
     const paths = (lane()!.startPaths as { paths: Array<{ combine_ref?: string }> }).paths;
     expect(paths.filter((path) => path.combine_ref === "cmb.sig")).toHaveLength(1);
+  });
+
+  it("a linked path nobody wrote yet: nothing is asked while Undo can still take Start back; then its one writing, and one send when it is written", async () => {
+    await toStepTwo();
+    await toReady();
+    await link("kp01", "kp02");
+    vi.useFakeTimers();
+    await click(startButton());
+    await wait(START_UNDO_MS - 1);
+    expect(server.combines).toHaveLength(0);
+    await click(undoButton()!);
+    await wait(15_000);
+    expect(server.combines).toHaveLength(0);
+    await click(startButton());
+    await wait(START_UNDO_MS);
+    expect(server.combines).toHaveLength(1);
+    expect(noteText()).toContain(WRITING);
+    expect(server.createDebate).not.toHaveBeenCalled();
+    await act(async () => {
+      server.combines[0]!.answer({ source: "AI", title: "Hard weeks", question: "How would Romania get through its hardest weeks?", combine_ref: "cmb.sig" });
+    });
+    await settle();
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect((lane()!.startPaths as { paths: Array<{ combine_ref?: string }> }).paths[0]!.combine_ref).toBe("cmb.sig");
+  });
+
+  it("an AI that never answers holds Start back at most the combine wait", async () => {
+    await toStepTwo();
+    await toReady();
+    await link("kp01", "kp02");
+    vi.useFakeTimers();
+    await click(startButton());
+    await wait(START_UNDO_MS);
+    await wait(START_PAGE_WAITS.combineMs - 1);
+    expect(server.createDebate).not.toHaveBeenCalled();
+    await wait(1);
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect((lane()!.startPaths as { paths: unknown[] }).paths).toHaveLength(4);
   });
 
   it("ask-f3: crisis words typed in the box open the help screen at the press, and nothing waits", async () => {
@@ -564,7 +630,9 @@ describe("4 Nov night: a declined consent, an unknown plan, sentence D (ask-f8, 
     expect(server.createDebate.mock.calls[0]![7]).toBeUndefined();
   });
 
-  it("read-f3: the read names FREE with four answers given: nothing waits and nothing is sent; with one cleared, the press sends the Free flag", async () => {
+  // Intent first (plan 2026-12-21, Task 4): Free answers every question, so four answers given while the plan was unknown no
+  // longer hold the press; it sends them all, with the Free flag.
+  it("read-f3: the read names FREE with four answers given: the Undo window, and the press sends all four with the Free flag", async () => {
     server.roomAnswer = (read) => read <= 2 ? down() : Promise.resolve(room({ plan_id: "FREE", start_step: undefined }));
     server.clarifyAnswer = () => Promise.resolve(FOUR);
     await toStepTwo();
@@ -573,20 +641,12 @@ describe("4 Nov night: a declined consent, an unknown plan, sentence D (ask-f8, 
     vi.useFakeTimers();
     await click(startButton());
     expect(server.roomReads).toBe(3);
-    expect(note()).toBeNull();
-    // Never a silent drop: the four answers stay given; Free's cap now keeps three in the box (Task 76h says why in one line).
-    for (const name of ["North", "Soon", "Public", "Large"]) expect(buttonNamed(name, host!)!.getAttribute("aria-pressed")).toBe("true");
-    expect(box().value.split("\n\n")[1]!.split("\n")).toHaveLength(3);
-    // Task 76h (read-f8): the one still line, once the plan is known.
-    expect((host!.textContent ?? "").split("3 answers given. Clear one to change.")).toHaveLength(2);
-    await wait(20_000);
-    expect(server.createDebate).not.toHaveBeenCalled();
-    await tap("Large");
-    await click(startButton());
-    expect(server.roomReads).toBe(3);
+    // Nothing holds the press: the Undo window opens at once (the map stands in step 2's place).
     expect(note()).not.toBeNull();
+    expect(host!.textContent).not.toContain("answers given");
     await wait(START_UNDO_MS);
     expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect((server.createDebate.mock.calls[0]![6] as { answers: unknown[] }).answers).toHaveLength(4);
     expect(server.createDebate.mock.calls[0]![7]).toEqual({ freePublicNotice: true });
   });
 

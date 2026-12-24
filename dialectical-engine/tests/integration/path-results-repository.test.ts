@@ -1,16 +1,23 @@
 // tests/integration/path-results-repository.test.ts
 // V4 start step, Task 21 (spec 2026-11-03 §2.7, §4.3): a path debate's results per path on real PostgreSQL through 0160's six definers, on the
 // runner's login: which root argued each path (and where it moved after a reclaim), each path's answer so far and the gap round, the last two
-// sealed under the debate's own key; erasure; the definers' refusals; and no role reading a table. Data is made up.
+// sealed under the debate's own key; erasure; the definers' refusals; and no role reading a table. Then 0280's parts: an answer version's
+// end game and its notebook (stage 1 "one answer", Task 4), and (final review C1) what a result debate settles and the end game a report was
+// told of, kept where the release before never looks, read back by this release, every 0160 row still read by the release before. Data is
+// made up.
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
-  DIG_MODEL_LIMITS, PATH_RESULT_LIMITS, PathGapRoundSchema, PathOutcomeSchema, WEB_CONTRACT_LIMITS, type PathGapRound, type PathOutcome
+  DIG_MODEL_LIMITS, EndGameSchema, NotebookSchema, PATH_RESULT_LIMITS, PathGapRoundSchema, PathOutcomeSchema, WEB_CONTRACT_LIMITS,
+  type EndGame, type Notebook, type PathGapRound, type PathOutcome
 } from "@debateai/contract";
 import {
-  PATH_RESULT_CARRIERS, PostgresPathResultsRepository, configureContentEncryption, contentCipherFor, createPool, encryptAttestedContentForRun,
-  migrate, withRunContentLease, type Pool
+  PATH_RESULT_CARRIERS, PostgresPathResultsRepository, configureContentEncryption, contentCipherFor, createPool,
+  decryptLeasedContentForRun, encryptAttestedContentForRun, endGamePartOf, migrate, notebookPartOf, prepareLeasedContentEncryptionForRun,
+  reportEndGamePartOf, settledPartOf, withRunContentLease, type Pool, type WebSealed
 } from "@debateai/db";
+import { writeReportWithEndGame } from "../../packages/db/src/end-game-parts.js";
+import * as wayBack from "../fixtures/way-back-835a6d892/strict-shapes.js";
 import { provisionRlsLogins, type RlsLogins } from "../support/rls-logins.js";
 import {
   createEncryptedStoryRun, createLegacyStoryRun, provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner
@@ -75,6 +82,16 @@ const stale = async (runId: string, nodeId: string): Promise<void> => {
 async function erase(runId: string): Promise<void> {
   await database.pool.query(`INSERT INTO serve.private_run_key_cleanup_intent (request_ref,user_id,run_id,requested_at,cleanup_publication_refs)
     VALUES ($1,$2,$3,now(),'{}')`, [randomUUID(), owner.userId, runId]);
+}
+/** A row written past every trigger, as the database's own fixtures do. */
+async function past(sql: string, values: readonly unknown[]): Promise<void> {
+  const seed = await database.pool.connect();
+  try {
+    await seed.query("BEGIN");
+    await seed.query("SET LOCAL session_replication_role = 'replica'");
+    await seed.query(sql, [...values]);
+    await seed.query("COMMIT");
+  } catch (error) { await seed.query("ROLLBACK"); throw error; } finally { seed.release(); }
 }
 const raw = async (sql: string, values: readonly unknown[]): Promise<unknown> => (await runner.query(sql, [...values])).rows[0];
 
@@ -284,5 +301,373 @@ describe("the definers' refusals and the tables' rules", () => {
     const runnerLogin = decodeURIComponent(new URL(logins!.url("RUNNER_DATABASE_URL")).username);
     expect(rows.filter((row) => row.kind === "definer" && row.role === runnerLogin && row.runtime && row.held)).toHaveLength(signatures.length);
     for (const row of rows) expect(row.held, `${row.role} ${row.target}`).toBe(row.kind === "definer" && row.runtime);
+  });
+});
+
+/** An answer version's end game, and a part sealed and written by its name. */
+const END_GAME: EndGame = EndGameSchema.parse({
+  asked_for: "A complete recipe I can bake", title: "Two-day harbour bread",
+  parts: [{ heading: "Ingredients", lines: [
+    { text: "Flour: 500 g", state: "SETTLED", other: null, why: null, unargued_amount: false },
+    { text: "Harbour butter: 180 g", state: "STILL_OPEN", other: "200 g", why: "nobody weighed it", unargued_amount: false }] }],
+  choices: [], reasons: { why_this_version: "It rises before the queues.", stands_against: "", what_next: "Bake one loaf first." },
+  open: [{ text: "Whether the winter dredging matters.", mark: "NOT_CHECKED", would_change: null }],
+  set_aside: [{ what: "Candied peel", why: "it burns", reason: null }], checking_changed: null, builds_on: null, harm: false
+});
+const recordPart = (runId: string, part: string, sealed: Readonly<{ envelope: unknown; attestation: Buffer }>): Promise<unknown> =>
+  raw("SELECT core.record_path_result_part($1,$2,$3::jsonb,$4) AS outcome", [runId, part, JSON.stringify(sealed.envelope), sealed.attestation]);
+const sealPart = async (runId: string, part: string, value: unknown) => (await withRunContentLease(runner, [runId], () =>
+  encryptAttestedContentForRun(runner, runId, PATH_RESULT_CARRIERS.part, part, value)))!;
+
+/*
+ * Stage 1 "one answer", Task 4 (0280, reshaped): one store for the end game (the thing the person asked for, the answer's structure) and the
+ * notebook it was written from. Each answer version keeps the two as two sealed parts, written together or not at all; the first kept.
+ */
+describe("an answer version's end game and its notebook (0280)", () => {
+  const OTHER: EndGame = { ...END_GAME, title: "Another bread, offered second" };
+  const NOTEBOOK: Notebook = NotebookSchema.parse({
+    v: 1,
+    entries: [
+      { ref: "N1", kind: "SETTLED", status: "SETTLED", path_id: "b1", path: "The dough", text: "Flour: 500 g", attack: null, page: null, reason: null, node_ids: ["n1"] },
+      { ref: "N2", kind: "ATTACK", status: "ARGUED", path_id: "b1", path: "The dough", text: "The queues will not wait.", attack: "DISPUTED", page: null, reason: null, node_ids: ["n2"] }],
+    rests_on: [{ part: 0, line: 0, refs: ["N1"] }], written: { artifact_ref: "a1", attempt: 1, check_refs: [], checked: false }
+  });
+  const withAttackText = (text: string): Notebook => ({ ...NOTEBOOK, entries: NOTEBOOK.entries.map((entry) => entry.kind === "ATTACK" ? { ...entry, text } : entry) });
+  /** 0280's bound for an end game and for a notebook. */
+  const END_GAME_PART_MAX_BYTES = 1_048_576;
+  const UPDATE = "D4000000-0000-4000-8000-00000000000A";
+  const partsOf = async (runId: string): Promise<string[]> => (await database.pool.query<{ part: string }>(
+    "SELECT part FROM core.path_result_part WHERE run_id = $1 ORDER BY part", [runId])).rows.map((row) => row.part);
+
+  it("keeps both once per answer version and reads each back; the first are kept; the words are sealed", async () => {
+    const runId = await encrypted();
+    expect(await store.readEndGame(runId, "first")).toBeNull();
+    expect(await store.readNotebook(runId, "first")).toBeNull();
+    expect(await store.recordEndGame({ runId, version: "first", endGame: END_GAME, notebook: NOTEBOOK })).toBe("RECORDED");
+    expect(await store.recordEndGame({ runId, version: "first", endGame: OTHER, notebook: withAttackText("Another.") })).toBe("ALREADY");
+    expect(await store.readEndGame(runId, "first")).toEqual(END_GAME);
+    expect(await store.readNotebook(runId, "first")).toEqual(NOTEBOOK);
+    // Another version keeps its own two, by its update id in either case.
+    expect(await store.readEndGame(runId, UPDATE)).toBeNull();
+    expect(await store.recordEndGame({ runId, version: UPDATE, endGame: OTHER, notebook: withAttackText("Another.") })).toBe("RECORDED");
+    expect(await store.readEndGame(runId, UPDATE.toLowerCase())).toEqual(OTHER);
+    expect(await store.readNotebook(runId, UPDATE)).toEqual(withAttackText("Another."));
+    expect(await store.readEndGame(runId, "first")).toEqual(END_GAME);
+    expect(await partsOf(runId)).toEqual([endGamePartOf("first"), endGamePartOf(UPDATE), notebookPartOf("first"), notebookPartOf(UPDATE)].sort());
+    const rows = (await database.pool.query<{ sealed: boolean; plain: string }>(`SELECT core.is_content_envelope(content_ciphertext) AS sealed,
+      to_jsonb(p)::text AS plain FROM core.path_result_part AS p WHERE run_id = $1`, [runId])).rows;
+    expect(rows.map((row) => row.sealed)).toEqual([true, true, true, true]);
+    for (const row of rows) for (const word of ["Flour", "Harbour", "queues", "dredging", "peel"]) expect(row.plain, word).not.toContain(word);
+  });
+
+  it("each reader is given one kind of part only, and a kind it does not know is refused", async () => {
+    const runId = await encrypted();
+    const reportId = "c4000000-0000-4000-8000-000000000004";
+    const outcome = PathOutcomeSchema.parse({ ...READY, text: { ...READY.text, fate: "HELD_UP" }, settled: "Butter: 180 g" });
+    expect(await store.recordPathOutcome({ runId, pathId: "b1", outcome })).toBe("RECORDED");
+    expect(await store.recordEndGame({ runId, version: "first", endGame: END_GAME, notebook: NOTEBOOK })).toBe("RECORDED");
+    expect(await recordPart(runId, reportEndGamePartOf(reportId), await sealPart(runId, reportEndGamePartOf(reportId), { result: {} }))).toEqual({ outcome: "RECORDED" });
+    const kinds = async (kind: string | null) => ((await raw("SELECT core.read_path_result_parts($1,$2) AS value", [runId, kind])) as
+      { value: Array<{ part: string }> }).value.map((row) => row.part);
+    expect(await kinds("settled")).toEqual([settledPartOf("b1")]);
+    expect(await kinds("report")).toEqual([reportEndGamePartOf(reportId)]);
+    expect(await kinds("endgame")).toEqual([endGamePartOf("first")]);
+    expect(await kinds("notebook")).toEqual([notebookPartOf("first")]);
+    for (const kind of ["", "end", "endgame:first", "%", null]) {
+      expect(await sqlError(() => kinds(kind)), String(kind)).toMatchObject({ code: "22023", message: "PATH_RESULTS_INVALID" });
+    }
+    // What a path settles is still put back beside them.
+    expect((await store.readPathOutcomes(runId)).get("b1")!.settled).toBe("Butter: 180 g");
+  });
+
+  it("the notebook is never cut: a text over 12,000 characters is read back whole; a part over the size line writes neither", async () => {
+    const [second, third, fourth] = [await encrypted(), await encrypted(), await encrypted()];
+    const long = withAttackText("x".repeat(30_000));
+    expect(await store.recordEndGame({ runId: second, version: "first", endGame: END_GAME, notebook: long })).toBe("RECORDED");
+    expect(await store.readNotebook(second, "first")).toEqual(long);
+    // Past the settled parts' size, within the notebook's.
+    const wide = withAttackText("x".repeat(400_000));
+    expect(await store.recordEndGame({ runId: second, version: UPDATE, endGame: END_GAME, notebook: wide })).toBe("RECORDED");
+    expect(await store.readNotebook(second, UPDATE)).toEqual(wide);
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      await expect(store.recordEndGame({ runId: third, version: "first", endGame: END_GAME, notebook: withAttackText("Queues ".repeat(160_000)) }))
+        .rejects.toMatchObject({ code: "END_GAME_PART_TOO_LARGE" });
+      expect(await store.readEndGame(third, "first")).toBeNull();
+      expect(await partsOf(third)).toEqual([]);
+      // The size and the version go into the log, never a text.
+      expect(warned).toHaveBeenCalledTimes(1);
+      const line = JSON.parse(String(warned.mock.calls[0]![0])) as Record<string, unknown>;
+      expect(line).toEqual({ kind: "END_GAME_PART_TOO_LARGE", version: "first", end_game_bytes: expect.any(Number), notebook_bytes: expect.any(Number) });
+      expect(line.notebook_bytes).toBeGreaterThan(END_GAME_PART_MAX_BYTES);
+      // The table stores the envelope with a space after each comma and colon, a few bytes more than was measured: its own size check
+      // answers the same error, and neither part stays.
+      const size = async (text: string): Promise<number> =>
+        Buffer.byteLength(JSON.stringify((await sealPart(fourth, notebookPartOf("first"), withAttackText(text))).envelope), "utf8");
+      const letters = 780_000 + 3 * Math.floor((END_GAME_PART_MAX_BYTES - await size("x".repeat(780_000))) / 4);
+      expect(await size("x".repeat(letters))).toBeLessThanOrEqual(END_GAME_PART_MAX_BYTES);
+      expect(await size("x".repeat(letters))).toBeGreaterThan(END_GAME_PART_MAX_BYTES - 9);
+      await expect(store.recordEndGame({ runId: fourth, version: "first", endGame: END_GAME, notebook: withAttackText("x".repeat(letters)) }))
+        .rejects.toMatchObject({ code: "END_GAME_PART_TOO_LARGE" });
+      expect(warned).toHaveBeenCalledTimes(2);
+      expect(await partsOf(fourth)).toEqual([]);
+    } finally { warned.mockRestore(); }
+    // What a path settles keeps the smaller size.
+    const settled = await sealPart(fourth, settledPartOf("b1"), { settled: "x".repeat(250_000) });
+    expect(await sqlError(() => recordPart(fourth, settledPartOf("b1"), settled))).toMatchObject({ code: "23514" });
+  });
+
+  it("a stored value that does not read as an end game or a notebook reads as none, and so does one that does not open: each is logged by its part's name, never a text", async () => {
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const logged = (): unknown[] => { const lines = warned.mock.calls.map((call) => JSON.parse(String(call[0])) as unknown); warned.mockClear(); return lines; };
+    const runId = await encrypted();
+    for (const part of [endGamePartOf("first"), notebookPartOf("first")]) {
+      expect(await recordPart(runId, part, await sealPart(runId, part, { v: 9 }))).toEqual({ outcome: "RECORDED" });
+    }
+    expect(await store.readEndGame(runId, "first")).toBeNull();
+    expect(await store.readNotebook(runId, "first")).toBeNull();
+    expect(logged()).toEqual(["endgame:first", "notebook:first"].map((part) => ({ kind: "END_GAME_PART_UNREAD", run_id: runId, part })));
+    // One that is not there is no fault.
+    expect(await store.readEndGame(runId, randomUUID())).toBeNull();
+    expect(logged()).toEqual([]);
+    // A broken row, written past the triggers as the database's own fixtures do: sealed for the notebook, kept as the end game.
+    const other = await encrypted();
+    const wrong = await sealPart(other, notebookPartOf("first"), END_GAME);
+    await past("INSERT INTO core.path_result_part (run_id,part,content_ciphertext,content_attestation) VALUES ($1,$2,$3::jsonb,$4)",
+      [other, endGamePartOf("first"), JSON.stringify(wrong.envelope), wrong.attestation]);
+    expect(await store.readEndGame(other, "first")).toBeNull();
+    expect(logged()).toEqual([{ kind: "END_GAME_PART_UNREAD", run_id: other, part: "endgame:first" }]);
+    warned.mockRestore();
+  });
+
+  it("refuses a version it cannot name and a debate without content encryption", async () => {
+    const runId = await encrypted();
+    const sealed = await sealPart(runId, endGamePartOf("first"), END_GAME);
+    for (const part of ["endgame:zero", "endgame:", "endgame:first ", "notebook:zero", "notebook", `endgame:${UPDATE}`]) {
+      await expect(recordPart(runId, part, sealed), part).rejects.toMatchObject({ code: "22023", message: "PATH_RESULTS_INVALID" });
+    }
+    // Sealed as the end game, offered as the notebook.
+    await expect(recordPart(runId, notebookPartOf("first"), sealed)).rejects.toMatchObject({ code: "22023", message: "CONTENT_ATTESTATION_INVALID" });
+    // Sealed for another debate under the very same part name, offered for this one.
+    const elsewhere = await encrypted();
+    for (const [part, value] of [[endGamePartOf("first"), END_GAME], [notebookPartOf("first"), NOTEBOOK]] as const) {
+      await expect(recordPart(runId, part, await sealPart(elsewhere, part, value)), part).rejects.toMatchObject({ code: "22023", message: "CONTENT_ATTESTATION_INVALID" });
+    }
+    await expect(store.recordEndGame({ runId: await legacy(), version: "first", endGame: END_GAME, notebook: NOTEBOOK }))
+      .rejects.toMatchObject({ code: "PATH_RESULTS_NOT_SEALED" });
+    expect(await partsOf(runId)).toEqual([]);
+  });
+
+  it("the copy's turn counts its newest task's retries and re-openings, and says what decides whether it can begin again", async () => {
+    const runId = await encrypted();
+    const FIRST = { turn: 0, retried: false, reopened: false, failedContinues: 0 };
+    expect(await store.readEndGameTurn(runId)).toEqual(FIRST);
+    const task = async (): Promise<string> => {
+      const id = randomUUID();
+      await past(`INSERT INTO core.work_item (work_item_id,run_id,battery_row_id,node_set,command_key,state,created_at_seq)
+        VALUES ($1,$2,'row','[]'::jsonb,$3,'READY',ledger.allocate_sequence())`, [id, runId, `turn:${id}`]);
+      return id;
+    };
+    const first = await task();
+    expect(await store.readEndGameTurn(runId)).toEqual(FIRST);
+    await past("INSERT INTO core.work_item_reopen (work_item_id,reopen_no,run_id) VALUES ($1,1,$2)", [first, runId]);
+    expect(await store.readEndGameTurn(runId)).toEqual({ turn: 1, retried: false, reopened: true, failedContinues: 0 });
+    await past("INSERT INTO core.work_item_retry (work_item_id,run_id,retry_after) VALUES ($1,$2,now())", [first, runId]);
+    await past("INSERT INTO core.work_item_reopen (work_item_id,reopen_no,run_id) VALUES ($1,2,$2)", [first, runId]);
+    expect(await store.readEndGameTurn(runId)).toEqual({ turn: 3, retried: true, reopened: true, failedContinues: 1 });
+    // A newer task starts from nothing.
+    await task();
+    expect(await store.readEndGameTurn(runId)).toEqual(FIRST);
+    expect(await store.readEndGameTurn(await encrypted())).toEqual(FIRST);
+  });
+
+  it("an erased debate answers RUN_ERASED and neither part opens; that it had an end game is still told, and nothing more", async () => {
+    const [runId, other] = [await encrypted(), await encrypted()];
+    const has = async (id: string) => ((await raw("SELECT core.run_has_end_game($1) AS has", [id])) as { has: boolean }).has;
+    expect(await store.recordEndGame({ runId, version: "first", endGame: END_GAME, notebook: NOTEBOOK })).toBe("RECORDED");
+    // Every other kind of part is no end game.
+    expect(await store.recordPathOutcome({ runId: other, pathId: "b1", outcome: PathOutcomeSchema.parse({ ...READY,
+      text: { ...READY.text, fate: "HELD_UP" }, settled: "Butter: 180 g" }) })).toBe("RECORDED");
+    expect([await has(runId), await has(other), await has(randomUUID())]).toEqual([true, false, false]);
+    // Sealed while the debate was live, offered once it is erased: the definer itself refuses it, whatever its caller checked.
+    const late = await sealPart(other, endGamePartOf("first"), END_GAME);
+    await erase(runId);
+    await erase(other);
+    expect(await recordPart(other, endGamePartOf("first"), late)).toEqual({ outcome: "RUN_ERASED" });
+    expect(await store.recordEndGame({ runId, version: UPDATE, endGame: END_GAME, notebook: NOTEBOOK })).toBe("RUN_ERASED");
+    expect(await store.recordEndGame({ runId: other, version: "first", endGame: END_GAME, notebook: NOTEBOOK })).toBe("RUN_ERASED");
+    expect(await store.readEndGame(runId, "first")).toBeNull();
+    expect(await store.readNotebook(runId, "first")).toBeNull();
+    for (const kind of ["endgame", "notebook"]) {
+      expect(await raw("SELECT core.read_path_result_parts($1,$2) AS value", [runId, kind])).toEqual({ value: null });
+    }
+    expect([await has(runId), await has(other)]).toEqual([true, false]);
+  });
+});
+
+/*
+ * Final review C1 (the way back): what a result debate's path settles, and the end game a private report was told of, are kept in 0280's
+ * parts, never in 0160's answer so far (which the release before, 835a6d892, reads with its strict schema). This release reads them back.
+ */
+describe("the way back: a result debate's parts (0280's core.path_result_part)", () => {
+  const SETTLED = "Flour: 500 g\nHarbour butter: 180 g";
+  /** A whole answer so far, as the contract has it (this file's READY leaves its text's fate out). */
+  const WHOLE = PathOutcomeSchema.parse({ ...READY, text: { ...READY.text, fate: "HELD_UP" } });
+  const SETTLED_READY = PathOutcomeSchema.parse({ ...WHOLE, settled: SETTLED });
+  /** The release before's reader: 0160's rows as its definer hands them, each opened under the run's key, and nothing else. */
+  async function oldReaderOutcomes(runId: string): Promise<Map<string, unknown>> {
+    const rows = (await runner.query<{ outcomes: Array<{ path_id: string; content: never }> | null }>("SELECT core.read_path_outcomes($1) AS outcomes",
+      [runId])).rows[0]!.outcomes ?? [];
+    const leased = await prepareLeasedContentEncryptionForRun(runner, runId);
+    try {
+      return new Map(rows.map((row) => [row.path_id, decryptLeasedContentForRun<unknown>(leased, PATH_RESULT_CARRIERS.outcome, row.path_id, row.content, null)]));
+    } finally { await leased.close(); }
+  }
+  const branchOf = (outcome: unknown) => ({ path_id: "b1", order: 1, title: "Path 1", question: "What does the first path add?",
+    author: "AI_SUGGESTION", viewpoints: [], state: "ARGUED", root_node_id: "node-1", outcome });
+
+  it("an outcome with settled: 0160's row holds the answer so far only and the release before reads it; this release reads settled back", async () => {
+    const runId = await encrypted();
+    expect(await store.recordPathOutcome({ runId, pathId: "b1", outcome: SETTLED_READY })).toBe("RECORDED");
+    expect(await store.recordPathOutcome({ runId, pathId: "b2", outcome: WHOLE })).toBe("RECORDED");
+    expect(await store.recordPathOutcome({ runId, pathId: "b1", outcome: FAILED })).toBe("ALREADY");
+    expect(await store.readPathOutcomes(runId)).toEqual(new Map([["b1", SETTLED_READY], ["b2", WHOLE]]));
+    const old = await oldReaderOutcomes(runId);
+    expect(old).toEqual(new Map([["b1", WHOLE], ["b2", WHOLE]]));
+    expect(wayBack.PathOutcomeSchema.safeParse(old.get("b1")).success).toBe(true);
+    // The owner's Answer and the run read of the release before: its branches, with this row as their outcome.
+    expect(wayBack.AnswerBranchesSchema.safeParse({ source: "MENU", width: 5, paths: [branchOf(old.get("b1"))], more: [], also_raised: [],
+      main_trust: "SURE_FOR_CASE", carry_on_to_report: false }).success).toBe(true);
+    // What the release before refuses, had settled been in the row (as it was before this fix): the answer, and the run read, FAILED.
+    expect(wayBack.PathOutcomeSchema.safeParse(SETTLED_READY).success).toBe(false);
+    // The part is sealed under the run's key, once per path.
+    const parts = (await database.pool.query<{ part: string; sealed: boolean; plain: string }>(`SELECT part, core.is_content_envelope(content_ciphertext)
+      AS sealed, to_jsonb(p)::text AS plain FROM core.path_result_part AS p WHERE run_id = $1`, [runId])).rows;
+    expect(parts.map((row) => [row.part, row.sealed])).toEqual([[settledPartOf("b1"), true]]);
+    for (const word of ["Flour", "Harbour"]) expect(parts[0]!.plain, word).not.toContain(word);
+  });
+
+  it("no part is written when the path's row is not (ALREADY), and a debate with no result writes none", async () => {
+    const runId = await encrypted();
+    expect(await store.recordPathOutcome({ runId, pathId: "b1", outcome: READY })).toBe("RECORDED");
+    expect(await store.recordPathOutcome({ runId, pathId: "b1", outcome: SETTLED_READY })).toBe("ALREADY");
+    expect(await store.readPathOutcomes(runId)).toEqual(new Map([["b1", READY]]));
+    expect(await raw("SELECT core.read_path_result_parts($1,'settled') AS value", [runId])).toEqual({ value: [] });
+  });
+
+  it("a report whose part answers anything but RECORDED, or nothing at all, is not written: the statement undoes its version", async () => {
+    // The product's own statement on one real connection, over a made-up report writer and a made-up part writer of this connection alone.
+    const seat = await database.pool.connect();
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      await seat.query("CREATE TEMP TABLE made_up_report (report_id text NOT NULL)");
+      await seat.query(`CREATE FUNCTION pg_temp.write_report(p_id text) RETURNS TABLE (outcome text) LANGUAGE sql VOLATILE AS $$
+        INSERT INTO pg_temp.made_up_report VALUES (p_id) RETURNING 'RECORDED'::text $$`);
+      const reportId = "c4000000-0000-4000-8000-000000000004";
+      const sealed = { envelope: { v: 1 }, attestation: Buffer.alloc(32) } as unknown as WebSealed;
+      const answering = async (part: string): Promise<string> => {
+        await seat.query("CREATE OR REPLACE FUNCTION pg_temp.write_part(uuid,text,jsonb,bytea) RETURNS text LANGUAGE sql VOLATILE AS $$ SELECT " + part + "::text $$");
+        const pool = { query: (sql: string, values: unknown[]) => seat.query(sql.replace("core.record_path_result_part(", "pg_temp.write_part("), values) } as unknown as Pool;
+        return writeReportWithEndGame(pool, { sql: "SELECT outcome FROM pg_temp.write_report($1)", values: [reportId] }, reportId, { runId: randomUUID(), sealed });
+      };
+      const written = async (): Promise<number> => (await seat.query("SELECT 1 FROM pg_temp.made_up_report")).rows.length;
+      for (const part of ["NULL", "'ALREADY'"]) {
+        await expect(answering(part), part).rejects.toMatchObject({ code: "END_GAME_PARTS_NOT_KEPT" });
+        expect(await written(), part).toBe(0);
+      }
+      expect(warned.mock.calls.map((call) => (JSON.parse(String(call[0])) as { end_game: string }).end_game)).toEqual(["NONE", "ALREADY"]);
+      expect(await answering("'RECORDED'")).toBe("RECORDED");
+      expect(await written()).toBe(1);
+    } finally {
+      warned.mockRestore();
+      seat.release(true);
+    }
+  });
+
+  it("the end game a report was told of is kept once per report and read back by report id; the first is kept; one that does not read costs no other", async () => {
+    const runId = await encrypted();
+    const reportId = "C4000000-0000-4000-8000-000000000004";
+    expect(await store.readReportEndGames(runId)).toEqual(new Map());
+    const part = reportEndGamePartOf(reportId);
+    expect(await recordPart(runId, part, await sealPart(runId, part, END_GAME))).toEqual({ outcome: "RECORDED" });
+    expect(await recordPart(runId, part, await sealPart(runId, part, { ...END_GAME, harm: !END_GAME.harm }))).toEqual({ outcome: "ALREADY" });
+    // Parts that are no end game: the result an earlier release kept, and one that does not open under this debate's key.
+    const [older, broken] = [reportEndGamePartOf("c5000000-0000-4000-8000-000000000005"), reportEndGamePartOf("c6000000-0000-4000-8000-000000000006")];
+    expect(await recordPart(runId, older, await sealPart(runId, older, { result: { parts: [] } }))).toEqual({ outcome: "RECORDED" });
+    const seed = await database.pool.connect();
+    try {
+      await seed.query("BEGIN");
+      await seed.query("SET LOCAL session_replication_role = 'replica'");
+      await seed.query(`INSERT INTO core.path_result_part (run_id, part, content_ciphertext, content_attestation)
+        SELECT run_id, $2, content_ciphertext, content_attestation FROM core.path_result_part WHERE run_id=$1 AND part=$3`, [runId, broken, reportEndGamePartOf(reportId)]);
+      await seed.query("COMMIT");
+    } catch (error) { await seed.query("ROLLBACK"); throw error; } finally { seed.release(); }
+    expect(await store.readReportEndGames(runId)).toEqual(new Map([[reportId.toLowerCase(), END_GAME]]));
+    // It is never read as an answer version's, nor as what a path settles.
+    expect([await store.readHasEndGame(runId), await store.readEndGame(runId, reportId)]).toEqual([false, null]);
+    expect(await store.recordPathOutcome({ runId, pathId: "b1", outcome: READY })).toBe("RECORDED");
+    expect(await store.readPathOutcomes(runId)).toEqual(new Map([["b1", READY]]));
+  });
+
+  it("an erased debate answers RUN_ERASED and reads no part; the parts go with the debate's key", async () => {
+    const runId = await encrypted();
+    expect(await store.recordPathOutcome({ runId, pathId: "b1", outcome: SETTLED_READY })).toBe("RECORDED");
+    const [part, late] = [reportEndGamePartOf("c4000000-0000-4000-8000-000000000004"), reportEndGamePartOf("c5000000-0000-4000-8000-000000000005")];
+    const [sealed, sealedLate] = [await sealPart(runId, part, END_GAME), await sealPart(runId, late, END_GAME)];
+    expect(await recordPart(runId, part, sealed)).toEqual({ outcome: "RECORDED" });
+    await erase(runId);
+    expect(await store.recordPathOutcome({ runId, pathId: "b2", outcome: SETTLED_READY })).toBe("RUN_ERASED");
+    expect(await recordPart(runId, late, sealedLate)).toEqual({ outcome: "RUN_ERASED" });
+    expect(await raw("SELECT core.read_path_result_parts($1,'settled') AS value", [runId])).toEqual({ value: null });
+    expect(await store.readReportEndGames(runId)).toEqual(new Map());
+    expect(await store.readPathOutcomes(runId)).toEqual(new Map());
+  });
+
+  it("refuses a bad part name, a plain debate, plain text and a part sealed for another name; no row changes; no role reads the table", async () => {
+    const plain = await legacy();
+    await expect(store.recordPathOutcome({ runId: plain, pathId: "b1", outcome: SETTLED_READY })).rejects.toMatchObject({ code: "PATH_RESULTS_NOT_SEALED" });
+    const runId = await encrypted();
+    const sealed = (await withRunContentLease(runner, [runId], () =>
+      encryptAttestedContentForRun(runner, runId, PATH_RESULT_CARRIERS.part, settledPartOf("b1"), { settled: SETTLED })))!;
+    for (const part of ["settled:b9", "settled:a1", "report:not-an-id", "report:C4000000-0000-4000-8000-000000000004", "other", ""]) {
+      expect(await sqlError(() => raw("SELECT core.record_path_result_part($1,$2,$3::jsonb,$4) AS outcome",
+        [runId, part, JSON.stringify(sealed.envelope), sealed.attestation])), part).toMatchObject({ code: "22023", message: "PATH_RESULTS_INVALID" });
+    }
+    // Sealed for b1's part, offered as b2's: the attestation binds the envelope to its own part.
+    expect(await sqlError(() => raw("SELECT core.record_path_result_part($1,$2,$3::jsonb,$4) AS outcome",
+      [runId, settledPartOf("b2"), JSON.stringify(sealed.envelope), sealed.attestation]))).toMatchObject({ code: "22023", message: "CONTENT_ATTESTATION_INVALID" });
+    // Sealed for 0160's row of b1 (same key text, another table).
+    const outcome = (await withRunContentLease(runner, [runId], () =>
+      encryptAttestedContentForRun(runner, runId, PATH_RESULT_CARRIERS.outcome, settledPartOf("b1"), { settled: SETTLED })))!;
+    expect((await sqlError(() => raw("SELECT core.record_path_result_part($1,$2,$3::jsonb,$4) AS outcome",
+      [runId, settledPartOf("b1"), JSON.stringify(outcome.envelope), outcome.attestation]))).code).toBe("22023");
+    expect((await sqlError(() => raw("SELECT core.record_path_result_part($1,$2,$3::jsonb,$4) AS outcome",
+      [runId, settledPartOf("b1"), JSON.stringify({ settled: SETTLED }), sealed.attestation]))).code).toBe("22023");
+    expect(await raw("SELECT core.read_path_result_parts($1,'settled') AS value", [runId])).toEqual({ value: [] });
+    expect(await raw("SELECT core.record_path_result_part($1,$2,$3::jsonb,$4) AS outcome",
+      [runId, settledPartOf("b1"), JSON.stringify(sealed.envelope), sealed.attestation])).toEqual({ outcome: "RECORDED" });
+    expect(reportEndGamePartOf("C4000000-0000-4000-8000-000000000004")).toBe("report:c4000000-0000-4000-8000-000000000004");
+    expect((await sqlError(() => database.pool.query("DELETE FROM core.path_result_part WHERE run_id = $1", [runId]))).code).toBe("55000");
+    expect((await sqlError(() => database.pool.query("UPDATE core.path_result_part SET run_id = run_id WHERE run_id = $1", [runId]))).code).toBe("55000");
+    expect((await sqlError(() => database.pool.query("TRUNCATE core.path_result_part CASCADE"))).code).toBe("55000");
+    expect((await sqlError(() => runner.query("SELECT * FROM core.path_result_part"))).code).toBe("42501");
+    const runnerLogin = decodeURIComponent(new URL(logins!.url("RUNNER_DATABASE_URL")).username);
+    const held = (await database.pool.query<{ role: string; target: string; held: boolean; runtime: boolean }>(`
+      WITH roles AS (SELECT rolname FROM pg_roles WHERE NOT rolsuper AND rolname !~ '^pg_'
+        AND rolname <> (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'core.path_result_part'::regclass))
+      SELECT roles.rolname AS role, f.name AS target, has_function_privilege(roles.rolname, f.name, 'EXECUTE') AS held,
+        pg_has_role(roles.rolname, 'debateai_runtime', 'USAGE') AS runtime
+      FROM roles CROSS JOIN unnest(ARRAY['core.record_path_result_part(uuid,text,jsonb,bytea)','core.read_path_result_parts(uuid,text)',
+        'core.read_end_game_turn(uuid)','core.run_has_end_game(uuid)']) AS f(name)
+      UNION ALL
+      SELECT roles.rolname, g.name, has_function_privilege(roles.rolname, g.name, 'EXECUTE'), false
+      FROM roles CROSS JOIN unnest(ARRAY['core.enforce_content_ciphertext_path_result_part()','core.enforce_content_attestation_v2_path_result_part()']) AS g(name)
+      UNION ALL
+      SELECT roles.rolname, 'core.path_result_part', has_table_privilege(roles.rolname, 'core.path_result_part', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'), false
+      FROM roles`)).rows;
+    expect(held.filter((row) => row.role === runnerLogin && row.runtime && row.held)).toHaveLength(4);
+    for (const row of held) {
+      expect(row.held, `${row.role} ${row.target}`).toBe(/^core\.(re|run_)/u.test(row.target) && row.runtime);
+    }
   });
 });

@@ -3,7 +3,7 @@
 import * as React from "react";
 import {
   ContractHttpError, DIG_FREE_PICKS_MAX, DIG_PICKS_ONE_PATH, DIG_TOO_DEEP, FREE_DIG_PICKS_MAX, FREE_PUBLIC_NOTICE_REQUIRED, START_PATHS_EXPIRED,
-  START_PATHS_INVALID, START_PATHS_NARROWED, START_PATHS_STALE, START_STEP_LIMITS, type AskParent, type PublicDigParent, type PurposeLines,
+  START_PATHS_INVALID, START_PATHS_NARROWED, START_PATHS_STALE, START_STEP_LIMITS, purposeLinesAskForResult, type AskParent, type PublicDigParent, type PurposeLines,
   type QuestionCheckTypedText, type QuestionLanguageChoice, type QuestionNotStarted, type RunQuotaExpected
 } from "@debateai/contract";
 import { crisisWordsOf } from "./askText.js";
@@ -24,6 +24,8 @@ import { questionRefusalOf, useQuestionRefusal, type RefusalAlternative } from "
 import { useQuestionLanguageChoice } from "@/components/QuestionLanguageChoice";
 import { catalogLocale, isLocale, type LocaleCode } from "@/lib/i18n/locales";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
+import { signInWasDeclinedSince } from "@/lib/signInAgain";
+import { signInHasEnded } from "@/lib/signInEnded";
 import { effectiveDigMode, v4AskConfig, v4RoomQuery, type V4AskSettings } from "./askConfig";
 import { isPersonalDetailsRefusal, personalDetailsAlternativeWords, personalDetailsLinesFor } from "./personalDetailsRefusal";
 import { ownMapPublicDigRefusalWords, publicDigRefusalWords } from "./publicPage";
@@ -72,6 +74,8 @@ export type V4AskOutcome =
    * reads itself again before the message is said. */
   | Readonly<{ kind: "REFUSED"; message: string; code?: "ALREADY_WAITING"; acceptedQuestion?: string; startPathsStale?: true; startPathsNarrowed?: true;
     pageChanged?: DigPageChange;
+    /** A dig whose sign-in ended, and the person did not sign in again (or too long after the press): nothing was sent. */
+    signInEnded?: true;
     /** Another dig already took the card this dig names. */
     cardTaken?: CardTaken }>;
 
@@ -173,6 +177,11 @@ export function useV4Ask(input: Readonly<{
    */
   otherDepthRoom?: boolean;
   /**
+   * The end game, stage 1: the lines Start would send now ask for a thing, so every room read of a new question says so and its share
+   * counts the calls that give it. Absent, or on a dig: false. An ask being sent follows its own lines instead.
+   */
+  wantsThing?: boolean;
+  /**
    * What the page does with a wording the question check offered instead of a refused text that would be public (details that could
    * identify a person): puts it where the person typed it (`dig` false: the question box; true: the dig's one own view) and moves
    * focus there. Absent: the wording is not offered.
@@ -230,6 +239,14 @@ export function useV4Ask(input: Readonly<{
    * `thorough` only where the plan has the choice). Null while not yet read.
    */
   depthRooms: Readonly<{ quick: AskRoom | null; thorough: AskRoom | null }>;
+  /**
+   * The end game, stage 1: whether the last room read that answered was read for the lines Start would send now (`wantsThing` as it
+   * stands). False from the moment they change until their own read answers, and after that read failed: its shares are then another
+   * debate's.
+   */
+  roomForLines: boolean;
+  /** The last room read, where the read that failed after it was only made because those lines changed; null otherwise. */
+  roomBeforeLines: AskRoom | null;
   /** Task 70b (read-f3, 4 Nov night): the room read again (useAskRoom's own re-read); null when it could not be read. */
   refreshRoom: () => Promise<AskRoom | null>;
   planTier: "free" | "premium";
@@ -316,7 +333,8 @@ export function useV4Ask(input: Readonly<{
     ...(settingsVersion.current === undefined ? {} : { settingsVersion: settingsVersion.current })
   }), []);
   // Contract deviation 9: the room for the ask this page would send now (the page's mode and level).
-  const baseQuery = v4RoomQuery(mode, readingLevel, settingsFor(planTier, shapeSettings, lengthSettings));
+  const wantsThing = input.wantsThing === true && digParent === null;
+  const baseQuery = v4RoomQuery(mode, readingLevel, settingsFor(planTier, shapeSettings, lengthSettings), wantsThing);
   // W3-4 (owner Q14): a dig's read names its parent, mode and picks, so the answer says the dig's share of today.
   const roomQuery = digParent === null ? baseQuery : {
     ...baseQuery,
@@ -326,6 +344,20 @@ export function useV4Ask(input: Readonly<{
   };
   const roomReads = input.roomReads !== false;
   const [room, setRoom, refreshRoom, roomRead, roomAnswered] = useAskRoom(contractClient, roomQuery, { enabled: roomReads });
+  // The end game, stage 1: which lines the last room was read for, so its shares are never shown for others. A read that failed only
+  // because the lines changed leaves that room for what does not depend on them (step 2's card), until a read answers again.
+  const lastRoom = React.useRef<Readonly<{ room: AskRoom; wantsThing: boolean }> | null>(null);
+  const keepsLastRoom = React.useRef(false);
+  if (room !== null) {
+    if (roomAnswered !== null) lastRoom.current = { room, wantsThing: saysThing(roomAnswered) };
+    keepsLastRoom.current = false;
+  } else if (roomAnswered === null) {
+    keepsLastRoom.current = false;
+  } else if (lastRoom.current !== null && saysThing(roomAnswered) !== lastRoom.current.wantsThing) {
+    keepsLastRoom.current = true;
+  }
+  const roomForLines = lastRoom.current === null || lastRoom.current.wantsThing === wantsThing;
+  const roomBeforeLines = keepsLastRoom.current ? lastRoom.current?.room ?? null : null;
   // Task 70b (ask-f2): a read that answered makes the plan known; while it is still unknown, a failed read is tried once
   // more, and only that second failure makes it FAILED. A later failed read never forgets a plan once known.
   const planRetried = React.useRef(false);
@@ -351,7 +383,7 @@ export function useV4Ask(input: Readonly<{
   const otherDepthReads = roomReads && input.otherDepthRoom === true && digParent === null && planState === "KNOWN" && !planIsFree
     && internalFunding === null;
   const [otherDepthRoom, , , , otherDepthAnswered] = useAskRoom(contractClient,
-    v4RoomQuery(otherDepthMode, readingLevel, settingsFor(planTier, shapeSettings, lengthSettings)), { enabled: otherDepthReads });
+    v4RoomQuery(otherDepthMode, readingLevel, settingsFor(planTier, shapeSettings, lengthSettings), wantsThing), { enabled: otherDepthReads });
   // Each read kept under the query it answered, so a press of a depth or a level finds the room it names at once, before (and
   // while) that query is read again; a room stays while a new query is read, so it is never filed under the new query.
   const [depthRoomsByQuery, setDepthRoomsByQuery] = React.useState<ReadonlyMap<string, AskRoom>>(() => new Map());
@@ -363,7 +395,7 @@ export function useV4Ask(input: Readonly<{
     setDepthRoomsByQuery((now) => add.every(([key, value]) => now.get(key) === value) ? now : new Map([...now, ...add]));
   }, [digParent, room, roomAnswered, otherDepthReads, otherDepthRoom, otherDepthAnswered]);
   const depthRoomOf = (depth: DigMode): AskRoom | null => digParent !== null ? null
-    : depthRoomsByQuery.get(JSON.stringify(v4RoomQuery(depth, readingLevel, settingsFor(planTier, shapeSettings, lengthSettings)))) ?? null;
+    : depthRoomsByQuery.get(JSON.stringify(v4RoomQuery(depth, readingLevel, settingsFor(planTier, shapeSettings, lengthSettings), wantsThing))) ?? null;
   const depthRooms = { quick: depthRoomOf("quick"), thorough: otherDepthReads ? depthRoomOf("thorough") : null };
 
   /** Ruling R51: a read from another version is authoritative — its switches apply as they are (they may turn off). */
@@ -422,14 +454,16 @@ export function useV4Ask(input: Readonly<{
     if (now.room?.room === "ALREADY_WAITING") return { kind: "REFUSED", message: t(now.catalog, "v4.askError.alreadyWaiting"), code: "ALREADY_WAITING" };
     submitFlight.current = true;
     setSubmitting(true);
+    const pressedAtMs = Date.now();
     let askSettings = settingsFor(now.planTier, now.shapeSettings, now.lengthSettings);
-    const askRoomQuery = (): ReturnType<typeof v4RoomQuery> => v4RoomQuery(askMode, now.readingLevel, askSettings);
+    const askRoomQuery = (): ReturnType<typeof v4RoomQuery> => v4RoomQuery(askMode, now.readingLevel, askSettings,
+      !dig && purposeLinesAskForResult(purposeLines));
     // ASK-5: the rewrite the person accepted in this press, returned with any later refusal.
     let acceptedRewrite: string | undefined;
     // What the last pass sent, so an ask held for the one-company notice can be sent again exactly as it was.
     let lastSent: Parameters<typeof createDebate> | null = null;
     const refused = (message: string,
-      startFlag?: Readonly<{ startPathsStale: true } | { startPathsNarrowed: true } | { code: "ALREADY_WAITING" } | { pageChanged: DigPageChange; cardTaken?: CardTaken }>): V4AskOutcome => ({
+      startFlag?: Readonly<{ startPathsStale: true } | { startPathsNarrowed: true } | { code: "ALREADY_WAITING" } | { signInEnded: true } | { pageChanged: DigPageChange; cardTaken?: CardTaken }>): V4AskOutcome => ({
       kind: "REFUSED", message, ...(acceptedRewrite === undefined ? {} : { acceptedQuestion: acceptedRewrite }), ...startFlag
     });
     // Task 68 (answer Q8): the site now allows fewer paths than were chosen: its words name the new widest (unknown: the
@@ -562,6 +596,12 @@ export function useV4Ask(input: Readonly<{
         ...(debate.on_private_copy === undefined ? {} : { onPrivateCopy: true as const }),
         ...(debate.private_copy_not_joined === true ? { privateCopyNotJoined: true as const } : {}) };
     } catch (exc) {
+      // The sign-in ended and the dialog that asked for it was closed (or said to press again): nothing was sent. An ask's step is as it was;
+      // a dig's box closed at the press, so its note says that it did not start.
+      if (signInHasEnded(exc) && signInWasDeclinedSince(pressedAtMs)) {
+        if (dig) return refused(t(now.catalog, "v4.undo.cancelled"), { signInEnded: true });
+        return acceptedRewrite === undefined ? STOPPED : { kind: "STOPPED", acceptedQuestion: acceptedRewrite };
+      }
       // Only one company's AIs can be reached: nothing started and nothing was used. The page shows the notice and may send this same ask
       // again with its sign; an ask that already carried the sign and is held again says only that it could not start.
       if (isOneCompanyNoticeRequired(exc)) {
@@ -708,6 +748,11 @@ export function useV4Ask(input: Readonly<{
   return {
     submit, showRefusal, ensureConsent, flagsCrisis, readsAsCrisisNow, offerCrisisHelp, room, refreshRoom, planTier, planState, planIsFree, freePublicNotice,
     submitting, dialogs, otherDepthRoom: otherDepthReads ? otherDepthRoom : null, otherDepthMode,
-    depthRooms
+    depthRooms, roomForLines, roomBeforeLines
   };
+}
+
+/** Whether a room query (as useAskRoom names the one it answered) said that the person asked for a thing. */
+function saysThing(query: string): boolean {
+  return (JSON.parse(query) as Readonly<{ wants_thing?: string }>).wants_thing === "1";
 }

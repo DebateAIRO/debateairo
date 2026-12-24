@@ -1,4 +1,4 @@
-import { SAVED_QUESTION_LIMITS, SavedQuestionIdSchema, savedQuestionPartBytes, type SavedQuestionDoc } from "@debateai/contract";
+import { SAVED_QUESTION_LIMITS, SavedQuestionIdSchema, savedClarifyOf, savedQuestionPartBytes, type SavedQuestionDoc } from "@debateai/contract";
 import { pathPlanChanged, type PathPlan, type PathPlanSnapshot } from "./pathPlan.js";
 import { startChoiceOf, startKeptOf, startTryOf, type V4StartKept, type V4StartReading, type V4StartWritten } from "./startKept.js";
 
@@ -46,16 +46,22 @@ type SavedPage = SavedQuestionDoc["page"];
  * even with none, every step goes and the save itself finds the document too large. Task 76m: then the AI's combined words of
  * the reading (`combined_written`), in the room the rest leaves (writtenThatFits). `try` is the question's try, with the
  * answer to the language offer its reading was asked with: part of the page's own half, which a server from before keeps as it keeps the rest of it.
+ * A clarifying reply the release before cannot read is kept whole in that half too (`kept_clarify`), with what it can read in the reading.
  */
 export function savedDocOf(input: Readonly<{ kept: V4StartKept; reading: V4StartReading }>): SavedQuestionDoc {
   const { kept, reading } = input;
+  const { clarify, ...keptClarify } = kept.clarify === null ? { clarify: null } : savedClarifyOf(kept.clarify);
   const rest = {
     box: { text: kept.box.text, placed: kept.box.placed.map((placed) => ({ ...placed })) },
     sent_goal: { answers: kept.sentGoal.answers.map((answer) => ({ ...answer })), matters: kept.sentGoal.matters },
     width: kept.width,
     mode: kept.mode,
     carry_on: kept.carryOn,
-    ...(kept.tried === undefined ? {} : { try: { ...kept.tried, ...(reading.choice === undefined ? {} : { choice: { ...reading.choice } }) } })
+    // Intent first (Task 7): whether the lists were asked ("Show me the paths"), and the material they were asked for.
+    ...(kept.listsAsked === undefined ? {} : { lists_asked: kept.listsAsked }),
+    ...(kept.listsFor === undefined || kept.listsFor === null ? {} : { lists_for: { line: kept.listsFor.line, answers: kept.listsFor.answers.map((answer) => ({ ...answer })) } }),
+    ...(kept.tried === undefined ? {} : { try: { ...kept.tried, ...(reading.choice === undefined ? {} : { choice: { ...reading.choice } }) } }),
+    ...keptClarify
   };
   const plan = withUndoTrimmed(kept.plan, SAVED_QUESTION_LIMITS.pageMaxBytes, rest) ?? { ...kept.plan, undo: [] };
   const combined = writtenThatFits(kept.written ?? [], SAVED_QUESTION_LIMITS.pageMaxBytes, { ...rest, plan });
@@ -67,7 +73,7 @@ export function savedDocOf(input: Readonly<{ kept: V4StartKept; reading: V4Start
       check: { ...reading.check },
       ...(reading.language === null ? {} : { language: reading.language }),
       ...(reading.seats === null ? {} : { seats: reading.seats }),
-      clarify: kept.clarify,
+      clarify,
       menu: reading.menu,
       late_lists: [...reading.lateLists],
       end: reading.end,
@@ -108,7 +114,10 @@ function recordOf(value: unknown): Readonly<Record<string, unknown>> | null {
 /**
  * The kept step 2 a saved document holds, for the page's restore (Task 76e's); null for a document the page cannot read
  * (another `v`, a missing half or member: the page then shows step 1 with its title). The lists the menu does not hold come
- * back as the late lists, which go with Start unmerged. Task 76m: the AI's combined words come back as `written`.
+ * back as the late lists, which go with Start unmerged. Task 76m: the AI's combined words come back as `written`. Intent first
+ * (Task 7): `lists_asked` and `lists_for` come back as `listsAsked` and `listsFor` (absent: a step 2 kept before the button). A page
+ * that went right after "Show me the paths" saved neither: what the server kept of that reading says the lists were asked, and for what.
+ * The clarifying questions are the page half's whole reply (`kept_clarify`) where there is one, else the reading's.
  */
 export function keptOfSaved(doc: SavedQuestionDoc): V4StartKept | null {
   const held = recordOf(doc);
@@ -122,6 +131,9 @@ export function keptOfSaved(doc: SavedQuestionDoc): V4StartKept | null {
     const entry = recordOf(one);
     return { members: entry?.members, title: entry?.title, question: entry?.question, combineRef: entry?.combine_ref };
   }) : undefined;
+  const askedFor = reading.asked_for;
+  const listsAsked = askedFor !== undefined || (reading.menu !== null && reading.menu !== undefined) ? true : page.lists_asked;
+  const listsFor = askedFor ?? page.lists_for;
   const tried = startTryOf(page.try);
   const choice = startChoiceOf(recordOf(page.try)?.choice);
   return startKeptOf({
@@ -129,7 +141,7 @@ export function keptOfSaved(doc: SavedQuestionDoc): V4StartKept | null {
     readLine: reading.read_line,
     box: page.box,
     sentGoal: { answers: goal.answers, matters: typeof goal.matters === "string" ? goal.matters : "" },
-    clarify: reading.clarify,
+    clarify: page.kept_clarify ?? reading.clarify,
     check: reading.check,
     menu: reading.menu,
     lists: [],
@@ -142,8 +154,20 @@ export function keptOfSaved(doc: SavedQuestionDoc): V4StartKept | null {
     carryOn: page.carry_on,
     ...(tried === undefined ? {} : { tried }),
     ...(choice === undefined ? {} : { choice }),
-    ...(written === undefined ? {} : { written })
+    ...(written === undefined ? {} : { written }),
+    ...(listsAsked === undefined ? {} : { listsAsked }),
+    ...(listsFor === undefined ? {} : { listsFor })
   });
+}
+
+/** The bytes of each Undo step met so far: a step never changes, and typing asks for the same ones again at every letter. */
+const undoStepBytes = new WeakMap<PathPlanSnapshot, number>();
+function bytesOfStep(step: PathPlanSnapshot): number {
+  const known = undoStepBytes.get(step);
+  if (known !== undefined) return known;
+  const bytes = savedQuestionPartBytes(step);
+  undoStepBytes.set(step, bytes);
+  return bytes;
 }
 
 /**
@@ -155,8 +179,10 @@ export function keptOfSaved(doc: SavedQuestionDoc): V4StartKept | null {
  */
 export function withUndoTrimmed(plan: PathPlan, pageMaxBytes: number, rest: unknown): PathPlan | null {
   const base = recordOf(rest) ?? {};
+  // An array's JSON is "[" + its entries' JSON joined by "," + "]": counted from the page with no step at all.
+  const bare = savedQuestionPartBytes({ ...base, plan: { ...plan, undo: [] } });
   const fits = (undo: readonly PathPlanSnapshot[]): boolean =>
-    savedQuestionPartBytes({ ...base, plan: { ...plan, undo } }) <= pageMaxBytes;
+    undo.reduce((bytes, step) => bytes + bytesOfStep(step), bare + Math.max(0, undo.length - 1)) <= pageMaxBytes;
   if (fits(plan.undo)) return plan;
   const changed = pathPlanChanged(plan);
   for (let from = 1; from < plan.undo.length; from += 1) {

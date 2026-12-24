@@ -1,10 +1,11 @@
 import { createHash, randomBytes as cryptoRandomBytes } from "node:crypto";
 import {
   INVESTIGATION_REPORT_LIMITS, InvestigationReportAnswerSchema, InvestigationReportPathSchema, InvestigationReportSourceSchema, InvestigationReportStorySchema, type InvestigationReportAnswer, type InvestigationReportPath,
-  type InvestigationReportSource, type InvestigationReportStory, type MakerLineage, type ReportGraphic
+  type InvestigationReportSource, type InvestigationReportStory, type MakerLineage, type ReportGraphic, type CorrectedEndGame,
+  type EndGame, type Notebook
 } from "@debateai/contract";
 import type {
-  InvestigationReportOutcome, InvestigationReportRecord, InvestigationReportsRead, PostgresInvestigationReportRunnerRepository,
+  AnswerVersionKey, InvestigationReportOutcome, InvestigationReportRecord, InvestigationReportsRead, PostgresInvestigationReportRunnerRepository,
   UnreportedClosing, WebSealed
 } from "@debateai/db";
 import { TypedDomainError, replyLanguageCheckFor, teamAlarm, withQuestionLanguageField } from "@debateai/kernel";
@@ -12,7 +13,7 @@ import type { AttemptProjection, ProviderCallRequest, ProviderCallResult, TokenC
 import { INVESTIGATION_REPORT_POLICY } from "@debateai/register";
 import { END_STEP_CEILING_REFUSED, decideRealSpendEnvelope } from "@debateai/budget";
 import {
-  REPORT_ANSWER_PROSE, REPORT_CHECKER_PROSE, REPORT_GRAPHIC_PROSE, REPORT_STORY_PROSE, decodedReportGraphics, investigationReportCallSiteKey, investigationReportFailureCode, notCheckedCodeOf,
+  REPORT_ANSWER_PROSE, REPORT_CHECKER_PROSE, REPORT_GRAPHIC_PROSE, REPORT_STORY_PROSE, decodedReportGraphics, endGameText, investigationReportCallSiteKey, investigationReportFailureCode, notCheckedCodeOf,
   readReportGraphics, reportGraphicRequest, writeInvestigationReport,
   type ReportAnswerDraft, type ReportSite, type ReportStepWritten, type ReportStoryDraft, type StoryRoleMaker
 } from "@debateai/story";
@@ -74,7 +75,26 @@ export type InvestigationCloseInput = Readonly<{
    * answer and every main-answer update say how that goal fares (the goal versions). Absent: no goal stated, every byte as before.
    */
   goalStated?: boolean;
+  /** What a dig writes the whole answer again from (./end-game-after-dig.ts); a report is not told it. Null: the debate never had an end game. */
+  endGame: EndGameBasis | null;
+  /**
+   * A report only: the end game of the version in force, whose text the page serves, and no other version's. A private debate's report is told
+   * it, and its version keeps it. Absent: the debate has none, or this version has none that reads (the report is then written without).
+   */
+  answerEndGame?: EndGame;
 }>;
+
+/**
+ * The debate's answer as an owner's dig finds it. `version`: the one in force, which its page shows, and `endGame` that version's (null when
+ * it has none: it was written as an ordinary answer). `notebook`: that of the newest version not written by a visitor of the debate's public
+ * page, with what each later allowed visitor's version settled and left open; `ownersEndGame`: the end game of the version that notebook is
+ * from, null when it does not read.
+ *
+ * As a visitor's dig finds it, or one on a private copy (./public-end-game.ts), nothing in it is the owner's own: `notebook` is the public one,
+ * and `ownersEndGame` is the answer as the page serves it (its two plain texts once staff changed the page), given only when `endGame` is null.
+ */
+export type EndGameBasis = Readonly<{ endGame: EndGame | CorrectedEndGame | null; notebook: Notebook; version: AnswerVersionKey;
+  ownersEndGame: EndGame | CorrectedEndGame | null }>;
 
 export type InvestigationCloseSources = Readonly<{
   /** Everything the dossier reads for this closing (the earlier report's answer for `reportVersion` included). */
@@ -178,6 +198,13 @@ export type InvestigationCloseSettings = Readonly<{
   sources: InvestigationCloseSources;
   /** Seals the content under the ROOT run's key (carrier identity.investigation_report, primary key the report id). */
   seal: (rootRunId: string, reportId: string, content: InvestigationReportContent) => Promise<WebSealed>;
+  /**
+   * The end game, stage 1, and the way back (final review C-I1): the end game a private report's answer was told of, as it was then, frozen
+   * with the version (a later dig's never changes it). It is never part of the report's content, which the release before reads strictly: it
+   * is sealed here under the ROOT's key for its own part (0280's "report:<report id>"), and `reports.record` writes it in the report's own
+   * statement. Absent: none is kept.
+   */
+  sealEndGame?: (rootRunId: string, reportId: string, endGame: EndGame) => Promise<WebSealed>;
   /** The members the closing may call: the runner's configured ones. */
   roles: PathRewriteRoles;
   writerRoleRef: string;
@@ -335,6 +362,7 @@ export async function closeInvestigation(settings: InvestigationCloseSettings, c
         Object.freeze({ dossier: null, failureCode: null }), await spentOf(settings, closing.rootRunId, log), null), payer: null }
       : await composeRecord(settings, closing, log, retry);
     const { record, payer } = composed;
+    const told = composed.endGame ?? null;
     // Who pays (late-work.ts `lateSiteShareOf`): every try's calls at a step an earlier try already paid for are the site's, handed over
     // before anything is stored or charged and marked done; one that fails stays owed and the late sweep makes it.
     if (retry || storeNow) {
@@ -356,7 +384,11 @@ export async function closeInvestigation(settings: InvestigationCloseSettings, c
       if (kept === "OPENED" || kept === "ALREADY" || kept === "RETRYING") return "DELAYED";
     }
     // Task 57p: the report notes the version its calls were charged under (the root's, mapped above).
-    const stored = await settings.reports.record({ ...record, settingsVersion: settings.settingsVersionOf?.(closing.rootRunId) ?? null });
+    // The end game its answer was told of is written in the same statement: a version is never stored without it, and a run again of one that
+    // stands (ALREADY) gives it none. When it cannot be written nothing is, and a later run of this closing stores both from the calls' record.
+    const endGame = told === null || record.outcome === "FAILED" || settings.sealEndGame === undefined ? null
+      : Object.freeze({ runId: closing.rootRunId, sealed: await settings.sealEndGame(closing.rootRunId, record.reportId, told) });
+    const stored = await settings.reports.record({ ...record, settingsVersion: settings.settingsVersionOf?.(closing.rootRunId) ?? null }, endGame);
     log("INVESTIGATION_REPORT_STORED", { investigationId: closing.investigationId, reportVersion: closing.reportVersion,
       outcome: record.outcome, storyOutcome: record.storyOutcome, failureCode: record.failureCode, ladderStep: record.ladderStep,
       spentMicros: record.spentMicros, stored });
@@ -438,7 +470,8 @@ async function spentOf(settings: InvestigationCloseSettings, rootRunId: string, 
   }
 }
 
-type Composed = Readonly<{ record: InvestigationReportRecord; payer: InvestigationReportPayer | null }>;
+/** `endGame`: the one the written answer was told of (kept beside the version); absent or null: none. */
+type Composed = Readonly<{ record: InvestigationReportRecord; payer: InvestigationReportPayer | null; endGame?: EndGame | null }>;
 
 async function composeRecord(settings: InvestigationCloseSettings, closing: UnreportedClosing, log: Log, retry = false): Promise<Composed> {
   const reportId = reportIdOf(settings, closing);
@@ -454,7 +487,15 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
   if (read === null) return { record: failedRecord(closing, reportId, "INVESTIGATION_REPORT_INPUT_UNREAD", nothing, 0, null), payer: null };
   const payer: InvestigationReportPayer = settings.payerOf === undefined ? Object.freeze({ ownerRef: null, free: read.free })
     : await settings.payerOf(closing, read);
-  const built = await fitDossierToTokenLine(read.input, settings.tokenCount, log);
+  // The debate's end game is given to a private report's answer (its own field), counted in the fit; a dossier that cannot hold it is fitted as
+  // today and the report is written as for a debate with none.
+  let told = settings.publicReport === undefined ? read.answerEndGame ?? null : null;
+  let built = await fitDossierToTokenLine(told === null ? read.input : { ...read.input, answerAskedFor: endGameText(told) }, settings.tokenCount, log);
+  if (built.kind === "TOO_LARGE" && told !== null) {
+    log("INVESTIGATION_REPORT_END_GAME_LEFT_OUT", { runId: root, bodyBytes: built.bodyBytes });
+    told = null;
+    built = await fitDossierToTokenLine(read.input, settings.tokenCount, log);
+  }
   if (built.kind === "TOO_LARGE") {
     log("INVESTIGATION_REPORT_DOSSIER_TOO_LARGE", { runId: root, bodyBytes: built.bodyBytes });
     return { record: failedRecord(closing, reportId, "INVESTIGATION_REPORT_DOSSIER_TOO_LARGE", nothing, 0, null), payer };
@@ -515,6 +556,8 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
     free: payer.free, later: read.input.earlier !== null,
     // V4 start step, Task 50c: the root's stated goal; the answer's writer and check are the goal versions, the story as before.
     goalStated: read.goalStated === true,
+    // The end game, stage 1: the answer's writer and its check are told of it.
+    ...(told === null ? {} : { endGame: true as const }),
     // A backup is one of the AIs the run's own settings seat on its plan side; every configured member's company is still known.
     writer, checker, backupCandidates: seats.backupCandidates, backupMakers: seats.backupMakers, ...seats.oneCompany,
     material: dossier.material, send, guard: investigationReportGuard, randomBytes: closingRandomBytes(seed),
@@ -629,7 +672,7 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
   const servedAnswer = written.answer.rounds.find((round) => round.round === answer.servedRound)!;
   const rounds = [...written.answer.rounds, ...(written.story?.rounds ?? [])];
   const askRefs = written.answer.askArtifactRef === null ? [] : [written.answer.askArtifactRef];
-  return { payer, record: Object.freeze({
+  return { payer, endGame: told, record: Object.freeze({
     investigationId: closing.investigationId, reportVersion: closing.reportVersion, reportId,
     outcome: answer.outcome as InvestigationReportOutcome,
     storyOutcome: storyOutcome === null ? "FAILED" : storyOutcome.outcome,
