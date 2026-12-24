@@ -1232,7 +1232,8 @@ member is a stop: SB3b sets the plan aside; ask. Note the `deltaSha256`: your ye
   `GRR=''` at the top of SB4. SB4 does not know the Perplexity and OpenAI gates; GATES4 is the review of their files too.
   The first run's last line must be `SB4_NOT_DONE: DRAINED_PATH, and BAD too: <names>: …`, with `GATE_ROWS_N1` and
   `LIFECYCLE_FILES` as the only names (without piece 1, only `LIFECYCLE_FILES`; then `GRR` stays empty). Any other name
-  there: stop and ask.
+  there: stop and ask. While a gate is switched off (NANOGPT_OFF), both runs also name `GATES_ACTIVE`: read its line as the
+  release guide's SB4 says ("While a gate is switched off"), before your yes, and do not `activate` the gate for it.
 - **The second run**, with `GRR` filled in (when piece 1 ran) and `LIFE=yes`, prints `changed (reviewed): <n> files`, and its last line
   must be `SB4_NOT_DONE: DRAINED_PATH (expected on a drained upload): no other check is BAD: use "Drained upload on
   the template layout"`. That is the one expected `_NOT_DONE` of the day: go on.
@@ -5549,15 +5550,21 @@ if there is time: afterwards all of them look the same. Stopping the Anthropic g
 /usr/bin/python3 -I /opt/debateai-v3-preview/operator/openai-budget-v1/preview_budget_authority.py stop --private /var/lib/debateai-v3-preview/provider-openai-authority-v1
 ```
 
-Open again only the gates that were on before, each with its own `activate` line below. A gate that was already switched off
-stays off: leave its line out.
+Open again only the gates that were on before, each with its own `activate` line below. Leave out the line of a gate that
+was already switched off: it stays off.
 
 ```sh
 /usr/bin/python3 -I /opt/debateai-v3-preview/operator/anthropic-budget-v1/preview_budget_authority.py activate --private /var/lib/debateai-v3-preview/provider-anthropic-authority-v1 --go /etc/debateai-v3-preview/provider-anthropic-go-v1.json
 /usr/bin/python3 -I /opt/debateai-v3-preview/operator/deepinfra-budget-v3/preview_budget_authority.py activate --private /var/lib/debateai-v3-preview/provider-deepinfra-authority-v3 --go /etc/debateai-v3-preview/provider-deepinfra-go-v3.json
 /usr/bin/python3 -I /opt/debateai-v3-preview/operator/perplexity-budget-v1/preview_budget_authority.py activate --private /var/lib/debateai-v3-preview/provider-perplexity-authority-v1 --go /etc/debateai-v3-preview/provider-perplexity-go-v1.json
-/usr/bin/python3 -I /opt/debateai-v3-preview/operator/nanogpt-budget-v1/preview_budget_authority.py activate --private /var/lib/debateai-v3-preview/provider-nanogpt-authority-v1 --go /etc/debateai-v3-preview/provider-nanogpt-go-v1.json
 /usr/bin/python3 -I /opt/debateai-v3-preview/operator/openai-budget-v1/preview_budget_authority.py activate --private /var/lib/debateai-v3-preview/provider-openai-authority-v1 --go /etc/debateai-v3-preview/provider-openai-go-v1.json
+```
+
+The NanoGPT gate stands apart: it was taken out of use (NANOGPT_OFF), so opening the others never includes it. Only if the
+owner says that this gate is to be on:
+
+```sh
+/usr/bin/python3 -I /opt/debateai-v3-preview/operator/nanogpt-budget-v1/preview_budget_authority.py activate --private /var/lib/debateai-v3-preview/provider-nanogpt-authority-v1 --go /etc/debateai-v3-preview/provider-nanogpt-go-v1.json
 ```
 
 (b) **Close the site to strangers:** PWON (part 8.4), when the password is off or the NETOPIA review window (5.8) is

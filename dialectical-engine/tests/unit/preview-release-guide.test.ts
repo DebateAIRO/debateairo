@@ -2165,7 +2165,11 @@ describe('the Amazon gate removed: the steps every upload keeps ask for the four
     expect(flat).toContain('**Before any step of piece 1: which gates are on.**');
     expect(flat.indexOf('**Before any step of piece 1: which gates are on.**')).toBeLessThan(flat.indexOf('**Piece 1, before SB3'));
     for (const file of ['deploy/preview-release/v1/README.md', 'deploy/preview-auth-dev/v1/MAIN-SITE.md', 'deploy/preview-gate/v3/README.md', 'deploy/preview-gate/v3/README-nanogpt.md'])
-      expect(read(file).replace(/\s+/g, ' '), file).not.toMatch(/every (?:other )?installed gate/u);
+      expect(read(file).replace(/\s+/g, ' '), file).not.toMatch(/(?:every|each|all) (?:other |the )?installed gates?/iu);
+    // The brakes' block that opens the gates again never holds the line of the gate that was taken out of use; that line stands alone.
+    const reopen = read('deploy/preview-auth-dev/v1/MAIN-SITE.md').split('### 6.5 ')[1]!.split('(b) **Close the site')[0]!.split('```sh\n').slice(1).map(block => block.split('```')[0]!.trim().split('\n'))
+      .filter(lines => lines.some(line => line.includes(' activate ')));
+    expect(reopen.map(lines => lines.map(line => /operator\/([a-z]+)-budget/u.exec(line)![1]))).toEqual([['anthropic', 'deepinfra', 'perplexity', 'openai'], ['nanogpt']]);
     expect(flat.indexOf('# GATELIVE: ')).toBeGreaterThan(flat.indexOf('# GATEREADY: '));
     // GATESBEFORE runs each gate's own start checks as its unit does (the release's unit files name the same commands).
     for (const [unit, check] of [['debateai-preview-provider-budget.service', 'deepinfra_addresses.py" check --dropin /etc/systemd/system/debateai-preview-provider-budget.service.d/50-deepinfra-addresses.conf'],

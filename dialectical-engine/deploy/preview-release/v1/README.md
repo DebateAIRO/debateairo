@@ -3661,9 +3661,16 @@ force seats one of its AIs:
   (`SETTINGS_GATE_LIVE_CHECK_FAILED`, codes `SETTINGS_GATE_UNANSWERED:<gate>`);
 - the rollback (WB2, WB3): it leaves such a gate off and names it in `gatesSkipped`. Do not run the gate's `activate`
   for a rollback. Before it touches anything it asks the release it goes back to whether the settings version it leaves
-  in force seats one of that gate's AIs. `ROLLBACK_NEEDS_GATE` (with the `gates` and the `version`) means that it does,
-  and `SETTINGS_GATES_NEEDED_UNREAD` that the answer could not be read: nothing was changed, and switching the gate on
-  again is the owner's decision, so ask. Every other gate must be `active` (`ROLLBACK_PRECONDITION_FAILED`, `gates`).
+  in force seats one of that gate's AIs. When it refuses with one of these reasons, nothing was changed:
+  - `ROLLBACK_NEEDS_GATE` (with the `gates` and the `version`): it does. Switching the gate on again is the owner's
+    decision: ask;
+  - `SETTINGS_GATES_NEEDED_UNREAD`: the answer could not be read, for example because the database did not answer for a
+    moment. Run WB2 once more; the same reason again: ask;
+  - `ROLLBACK_PRECONDITION_FAILED`, `gates`: another gate is not `active`. The tools of a release older than this one
+    give this same reason for the switched-off gate too: ask, and do not `activate` it.
+
+  The rollback does not check the Perplexity gate (web search), and neither do the live release's tools: it is not on
+  their list of gates. Read its state with MAIN-SITE.md's GATESTATE (6.2).
 A gate whose boot drop-in is in place is checked fully, as every other gate is.
 
 **At SB4.** SB4 runs the running release's tools. After a piece 1 the gates' folders and GOs differ from what the last
@@ -4540,8 +4547,10 @@ installed, redeployed, restarted or activated. So:
 **The way back.** The OpenAI gate can stay, `active` or stopped (its own `stop`). An older release's files never name
 its socket or its row, so it is simply not asked. After piece 1 the gates keep this release's code, so the release
 before's settings activations are refused until the next upload of this code (`SETTINGS_GATE_HELPER_DIFFERS`), as after
-any piece 1. A way back seats NanoGPT's Luna again (the old release's settings version): do not run NANOGPT_OFF then, or
-run that gate's `activate` again.
+any piece 1. On the upload that brings the OpenAI gate, a way back seats NanoGPT's Luna again (the old release's settings
+version): do not run NANOGPT_OFF after it; if it already ran, ask. On every later upload the NanoGPT gate was off already
+while the old release was live: it stays off, and nobody runs its `activate` for a way back. WB2 asks the old release
+itself whether it needs that gate, and refuses if it does ("A gate with a switch of its own", in the Amazon section).
 
 ### Taking the NanoGPT gate out of use
 
@@ -7188,6 +7197,20 @@ switch's settings step, read-only: before SB10 pins the new release it only name
 
 `N1_BASELINE` fails with `set the N-1 baseline first` when the PR of the last upload's N-1 step (TB10 after T, SB13c
 after a side-by-side upload) is not in `REV`: merge it into dev, take a `REV` after it, and start again from SB1.
+
+**While a gate is switched off, `GATES_ACTIVE` is BAD here, and SB4 stops.** Its line says `skipped by its own switch
+(boot drop-in out): <gate>: halted; pin <label> first, so the check can read whether the version in force seats their
+AIs`: the new release is pinned only at SB10 (at DR5 on the drained path), so SB4 cannot say more. Read this line before
+the owner's yes. Do not `activate` the gate to make the check pass.
+- With exactly that detail, and only gates the owner switched off in it, the line shows no fault. It shows no answer
+  either: neither that the new release does without the gate, nor that the old one does, for a way back. Going on is the
+  owner's decision: ask before the yes, and the yes names the gate and this line.
+- With any other detail (another gate's name, a state without `skipped by its own switch`, or `version <v> needs them`):
+  no yes; ask.
+
+The good answer, `version <v> seats none of their AIs`, comes only once the new release is pinned, and is about the
+version the switch leaves in force. The switch asks for it itself before it writes anything (SB13, DR6: `gatesSkipped`
+in its result; on the drained path the site is down by then), and WB2 asks the old release before it touches anything.
 
 Two checks may need the owner first, and then a second run with their answer filled in at the top:
 - `GATE_ROWS_N1` fails with `no snapshot of the switch: review <sha256>` (the first upload after T: T was seeded, never
