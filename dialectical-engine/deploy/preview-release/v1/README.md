@@ -8667,6 +8667,11 @@ stop and 25 minutes after that it is stopped. Which script depends on where the 
   works, also with a question left while its paths were still being written. Only "What should the answer give you?" is
   not among the questions shown there. It is there again when the new release serves again, unless the person changed the
   question on that release meanwhile.
+- **A press of Make public that still waited is not shown there:** the page says "Private" and has no Stop, and nothing is
+  published meanwhile. Once a release with this change serves again, the press goes on by itself and the debate can become
+  public, days later. So before the next upload (or WB3), look, in a root shell with `psqlq` defined:
+  `psqlq "SELECT run_id, stage, asked_at FROM identity.publish_request WHERE ended_at IS NULL"`. No line: nothing waits.
+  Any line: ask the owner first, who asks each of those people whether they still want it.
 
 The rest is back when the new release serves again: nothing stored is lost.
 

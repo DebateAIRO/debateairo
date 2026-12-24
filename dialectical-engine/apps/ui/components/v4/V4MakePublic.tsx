@@ -568,6 +568,13 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
   const refusedWith = ended?.state === "REFUSED" ? ended.statement : endedRequest?.statement;
   const endedAnswer: Answer | null = refusedWith !== undefined ? { kind: "REFUSED", statement: refusedWith }
     : ended?.state === "APPROVAL_REQUIRED" || endedRequest?.reason === "TEAM_REFUSED" ? { kind: "APPROVAL" } : null;
+  // The team's no is said in its own sentence, and the button to its reasons stands under that sentence.
+  const teamSaidNo = endedRequest?.reason === "TEAM_REFUSED";
+  const whyEnded = endedAnswer === null ? null : (
+    <button type="button" className="link mp-sLinkBtn" data-make-public-why=""
+      onClick={() => { backToOpener.current = false; setPhase({ kind: "RESULT", result: { answer: endedAnswer, privateNow: true }, fromWait: true }); }}>
+      {t(catalog, "v4.makePublic.why")}</button>
+  );
   // The line under the mark: that the site cannot be reached, where the kept press stands, or how it ended.
   const under = lost ? t(catalog, "v4.publishRequest.lost") : checking ? null : off ? t(catalog, "v4.publishRequest.switchedOff")
     : words !== null ? words.line : endedRequestWords(endedRequest, catalog, penName);
@@ -601,15 +608,12 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
                 <button type="button" className="link mp-sLinkBtn" data-make-public-why=""
                   onClick={() => { backToOpener.current = false; setPhase({ kind: "RESULT", result: last }); }}>{t(catalog, "v4.makePublic.why")}</button>
               ) : null}
-              {endedAnswer !== null ? (
-                <button type="button" className="link mp-sLinkBtn" data-make-public-why=""
-                  onClick={() => { backToOpener.current = false; setPhase({ kind: "RESULT", result: { answer: endedAnswer, privateNow: true }, fromWait: true }); }}>
-                  {t(catalog, "v4.makePublic.why")}</button>
-              ) : null}
+              {teamSaidNo ? null : whyEnded}
             </p>
           )}
         </div>
         {under === null ? null : <p className="sm t2" data-make-public-where="">{under}</p>}
+        {teamSaidNo ? <p className="sm t2">{whyEnded}</p> : null}
         {ended === null ? null : <p className="sm t2" data-make-public-wait-ended={ended.state}>{t(catalog, `v4.makePublic.waitEnded.${ended.state}`)}</p>}
       </div>
       <span className="sr" role="status" data-make-public-said="">{said}</span>

@@ -104,14 +104,14 @@ export function openRequestWords(state: PublishRequestState, catalog: MessageCat
       const minutes = state.next_try_at === null ? 0 : Math.ceil((Date.parse(state.next_try_at) - now) / 60_000);
       return { mark, line: minutes > 1 ? t(catalog, "v4.publishRequest.busyFor", { minutes: String(minutes) }) : t(catalog, "v4.publishRequest.busy") };
     }
-    case "WAITING_FOR_SITE": return { mark, line: null };
+    case "WAITING_FOR_SITE": return { mark, line: t(catalog, "v4.publishRequest.siteTrouble") };
     case "NEEDS_TEAM": return { mark, line: t(catalog, "v4.publishRequest.marked") };
     case "WITH_TEAM": return { mark, line: t(catalog, "v4.publishRequest.withTeamLine") };
     default: return null;
   }
 }
 
-const ENDED_WORDS = ["ANSWER_CHANGED", "NOT_CHECKED", "PASSKEY_REMOVED", "PASSWORD_RESET", "ACCOUNT_RECOVERED", "ACCOUNT_CLOSING",
+const ENDED_WORDS = ["TEAM_REFUSED", "ANSWER_CHANGED", "NOT_CHECKED", "PASSKEY_REMOVED", "PASSWORD_RESET", "ACCOUNT_RECOVERED", "ACCOUNT_CLOSING",
   "ACCOUNT_LOCKED", "NOT_ALLOWED", "DELETED"] as const;
 /** Why the latest one ended without publishing, in the sentences there are; null where there is none, so nothing untrue is said. */
 export function endedRequestWords(state: PublishRequestState | null, catalog: MessageCatalog, penName: string | null): string | null {

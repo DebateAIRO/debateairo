@@ -204,7 +204,7 @@ describe("where it stands, whenever the page is opened", () => {
       [{ state: "WAITING_FOR_AIS", next_try_at: new Date(Date.now() + 230_000).toISOString() }, words("waiting"), words("busyFor").replace("{minutes}", "4")],
       [{ state: "WAITING_FOR_AIS", next_try_at: null }, words("waiting"), words("busy")],
       // Our own failure has no sentence: the mark alone, and not a word of busy AIs.
-      [{ state: "WAITING_FOR_SITE" }, words("waiting"), ""],
+      [{ state: "WAITING_FOR_SITE" }, words("waiting"), "We have a problem on our side, so this takes longer. We keep trying by ourselves. You don't need to do anything."],
       [{ state: "NEEDS_TEAM" }, words("waiting"), words("marked")],
       [{ state: "WITH_TEAM" }, words("withTeam"), words("withTeamLine")]
     ] as const) {
@@ -306,7 +306,7 @@ describe("how it ended", () => {
       expect(at("open"), reason).not.toBeNull();
       await unmountMap();
     }
-    expect(spoken).toEqual(["ANSWER_CHANGED", "PEN_NAME_CHANGED", "PASSKEY_REMOVED", "PASSWORD_RESET", "ACCOUNT_RECOVERED", "ACCOUNT_CLOSING", "ACCOUNT_LOCKED",
+    expect(spoken).toEqual(["TEAM_REFUSED", "ANSWER_CHANGED", "PEN_NAME_CHANGED", "PASSKEY_REMOVED", "PASSWORD_RESET", "ACCOUNT_RECOVERED", "ACCOUNT_CLOSING", "ACCOUNT_LOCKED",
       "REMOVED", "DELETED", "NOT_ALLOWED", "NOT_CHECKED"]);
   });
 
@@ -340,6 +340,9 @@ describe("how it ended", () => {
     }
     scene.kept = { state: "ENDED", reason: "TEAM_REFUSED" };
     await mountMap(1600);
+    expect(where()).toBe("Not published: a person on our team read your debate and did not approve it. It stays private.");
+    expect(document.querySelectorAll("[data-make-public-why]")).toHaveLength(1);
+    expect(at("where")!.compareDocumentPosition(at("why")!) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
     await press(at("why")!);
     expect(dialog()!.querySelector("[data-publish-approval]")).not.toBeNull();
     expect(flat(dialog()!.querySelector("h2"))).toBe(CATALOG["v4.makePublic.notPublishedTitle"]);
@@ -362,7 +365,7 @@ describe("the words", () => {
   it("have their Romanian, with the same places to fill, and never ask for a reload or to ask the question again", () => {
     const ro = romanian as Record<string, string>;
     const mine = Object.entries(CATALOG).filter(([key]) => key.startsWith("v4.publishRequest."));
-    expect(mine).toHaveLength(22);
+    expect(mine).toHaveLength(24);
     expect(mine.filter(([key, text]) => ro[key] === text).map(([key]) => key)).toEqual([]);
     for (const [key, text] of mine) {
       expect(ro[key]!.match(/\{\w+\}/gu) ?? [], key).toEqual(text.match(/\{\w+\}/gu) ?? []);
