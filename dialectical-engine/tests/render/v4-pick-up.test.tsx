@@ -640,6 +640,14 @@ describe("what Pick up can meet (spec §3.5, §3.10)", () => {
     noAiCall();
   });
 
+  it("Start refused because one question already waits, and the room cannot be read after it: the ticked paths stay in sight, while it waits and after", async () => {
+    const { ticked } = await fourTicked();
+    await refusedForWaiting();
+    expect(tickedKeys()).toEqual(ticked);
+    await focusRead();
+    expect(tickedKeys()).toEqual(ticked);
+  });
+
   it("nobody signed in: no room is kept, no start card", async () => {
     gate.session = "OUT";
     gate.refused = true;

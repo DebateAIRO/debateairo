@@ -22,6 +22,8 @@ const server = vi.hoisted(() => ({
   holdPlain: false,
   /** Reads of a thorough look fail. */
   failThorough: false,
+  /** Start is refused: one question already waits. */
+  waits: false,
   onCheck: null as ((event: unknown) => void) | null,
   onLists: null as ((event: unknown) => void) | null,
   answerMerge: null as ((response: unknown) => void) | null
@@ -33,9 +35,16 @@ vi.mock("@/components/SensitiveDataConsent", () => ({
   isSensitiveDataConsentRefusal: () => false,
   useSensitiveDataConsent: () => ({ ensureConsent: async () => true, declined: false, dialog: null })
 }));
+vi.mock("@/lib/v4/startUndo", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../apps/ui/lib/v4/startUndo.js")>()), START_UNDO_MS: 0
+}));
 vi.mock("@/lib/api", () => ({
   COOKIE_SESSION_MARKER: "cookie",
-  createDebate: async () => ({ id: "11111111-1111-4111-8111-111111111111" }),
+  createDebate: async () => {
+    if (!server.waits) return { id: "11111111-1111-4111-8111-111111111111" };
+    const { ContractHttpError } = await import("@debateai/contract");
+    throw new ContractHttpError("UNPROCESSABLE", 422, "ASK_ALREADY_WAITING", "ASK_ALREADY_WAITING", null, { runRef: "r1", waitsUntil: "2099-01-01T08:00:00.000Z" });
+  },
   contractClient: {
     readAnswerIndex: async () => ({ items: [], open_runs: [], limit: 32, offset: 0, total: 0 }),
     readDigLinks: async () => ({ parent: null, children: [] }),
@@ -92,6 +101,7 @@ beforeEach(() => {
   server.thingReads = [];
   server.holdPlain = false;
   server.failThorough = false;
+  server.waits = false;
   window.history.replaceState(null, "", "/debates");
 });
 afterEach(async () => {
@@ -225,5 +235,21 @@ describe("the share beside Start waits for the read of the lines Start would sen
     expect(share()).toContain("Usually about 10% of this month (20% of today), rarely more than 12%.");
     expect(bar()).toContain(READY(10, 18));
     pageStands();
+  });
+
+  it("Review Focus 1: a Start of that depth refused because one question already waits: the paths stay, and still no share or time of the other depth is said", async () => {
+    server.failThorough = true;
+    server.waits = true;
+    await ready();
+    await click(buttonNamed("Thorough"));
+    await click(start());
+    await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+    await settle();
+    expect(host!.querySelector("[data-room='ALREADY_WAITING']")).not.toBeNull();
+    expect(rows()).toBe(5);
+    expect(start().disabled).toBe(true);
+    expect(share() ?? "").not.toContain("% of ");
+    expect(meter()).toBeNull();
+    expect(bar()).not.toContain(READY(5, 9));
   });
 });

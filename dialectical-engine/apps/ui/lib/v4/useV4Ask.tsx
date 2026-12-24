@@ -702,7 +702,12 @@ export function useV4Ask(input: Readonly<{
       // refusal's own body; the plain V4 sentence goes with it, and /new's banner only when neither names a wait.
       if (classifyRequestFailure("DEBATE_CREATE", exc).kind === "ALREADY_WAITING") {
         const fresh = await readAskRoom(contractClient, askRoomQuery());
-        const shown = fresh === null ? waitingRoomOf(exc) : fresh;
+        const waiting = fresh === null ? waitingRoomOf(exc) : null;
+        // The room built from the refusal names no start step: it keeps the page's, so the ticked paths stay in sight. After a failed read
+        // only a room of before is left, perhaps another depth's: its widths then, never its shares or times.
+        const before = lastRoom.current?.room.start_step;
+        const step = live.current.room?.start_step ?? (before === undefined ? undefined : { lists: before.lists, widths: before.widths });
+        const shown = waiting === null || step === undefined ? fresh ?? waiting : { ...waiting, start_step: step };
         setRoom(shown);
         // For a dig the server's own code is reason enough, whatever the room read a moment later says: a public page has no room notice to
         // say it, and on the owner's map this sentence names the same reason as the notice.
