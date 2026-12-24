@@ -4,7 +4,7 @@ import type { MessageCatalog } from "../i18n/translate.js";
 import { dugCardPlaces, stillOpenItems } from "./digResult.js";
 import { restarMap, withoutDugCards, withStillOpen } from "./mapModel.js";
 import { publicPathViews, type PublicPathView } from "./publicPage.js";
-import { answerOneCompanyMap, countTrust, emptyCounts, mainAnswerOneCompany, oneCompanyMap, pointsOfNodes, publicCountsOf } from "./trust.js";
+import { answerOneCompanyMap, countTrust, emptyCounts, mainAnswerOneCompany, oneCompanyMap, pointsOfNodes, pointWasChecked, publicCountsOf } from "./trust.js";
 import type { V4Map, V4OpenQuestion, V4Path, V4Point } from "./types.js";
 
 /*
@@ -42,11 +42,11 @@ function pathPoints(nodeRefs: readonly string[], byId: ReadonlyMap<string, V4Poi
 }
 
 /** A still-argued point is an open question under its path (the own map's rule, mapModel.ts stillArgued). */
-export function stillArguedUnder(points: readonly V4Point[], pathId: string | null, oneCompany = false): V4OpenQuestion[] {
+export function stillArguedUnder(points: readonly V4Point[], pathId: string | null): V4OpenQuestion[] {
   return points
-    // `oneCompany`: a point capped at "Still argued" has no basis (nobody disputed it), so it is no open question. Otherwise as always.
-    .filter((point) => point.trust === "STILL_ARGUED" && !(oneCompany && point.basis === null))
-    .map((point) => ({ id: `p:${point.id}`, kind: "STILL_ARGUED" as const, text: point.text, star: false, pathId }));
+    .filter((point) => point.trust === "STILL_ARGUED")
+    .map((point) => ({ id: `p:${point.id}`, kind: "STILL_ARGUED" as const, text: point.text, star: false, pathId,
+      ...(point.sameCompany === true ? { sameCompany: true as const } : {}) }));
 }
 
 /** What would change the answer: the story's checked line, else nothing (never the snapshot's reversal point, the judge's own note: mapModel.ts). */
@@ -135,7 +135,6 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
     const view = pageViews[at];
     if (view !== undefined) views.set(id, view);
     const points = pathPoints(storyPath.node_refs, byId);
-    const { counts, unchecked } = countTrust(points);
     const fate = view?.fate ?? storyPath.fate;
     // Once a contribution rewrote the path, its line is the new one while the snapshot's word (the branch's, or the position point's) still
     // speaks of the old line. A contribution carries only its fate, and only "fell" has a trust word of its own, so the card then shows
@@ -152,9 +151,8 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
       fate,
       line: view?.line ?? storyPath.line,
       points,
-      counts,
-      unchecked,
-      open: stillArguedUnder(points, id, debate.one_company === true),
+      ...countTrust(points),
+      open: stillArguedUnder(points, id),
       positionRef: storyPath.position_ref,
       // r2-20 A: a path's one word is its position's, or on a path debate its path's own (Task 63, no published tree needed); a path that fell
       // (also after a contribution) did not hold.
@@ -173,8 +171,7 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
     // The own map's rule for an answer with no story paths (mapModel.ts buildV4Map): one path that holds every point, named by the first answer text.
     // It stands for no position, so it carries no trust word and no page view (nothing on a public page can dig it).
     const first = debate.answer.summary_segments.find((segment) => segment.text.trim().length > 0)?.text ?? debate.question;
-    const { counts: allCounts, unchecked: allUnchecked } = countTrust(allPoints);
-    paths.push({ id: "all", fate: null, line: first, points: allPoints, counts: allCounts, unchecked: allUnchecked, open: stillArguedUnder(allPoints, "all", debate.one_company === true) });
+    paths.push({ id: "all", fate: null, line: first, points: allPoints, ...countTrust(allPoints), open: stillArguedUnder(allPoints, "all") });
   }
   // The paths digs added from cards under the main question, after the story's (publicPathViews lists them last): no published points, so no bar;
   // only a path that fell has a word of its own ("Didn't hold"), as on any rewritten path.
@@ -191,7 +188,7 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
   }
   // The debate's mix, by the contract's one public rule: the public list's row shows exactly this one (owner, 30 Nov 2026).
   const served = publicTrustCounts(debate);
-  const { counts, unchecked } = served === null ? { counts: emptyCounts(), unchecked: 0 } : publicCountsOf(served);
+  const mix = served === null ? { counts: emptyCounts(), unchecked: 0 } : publicCountsOf(served);
   const turn = turningPointOf(debate);
   // The own map's DATA-6: a still-argued point no path cites still counts as open, under the question itself.
   const covered = new Set(paths.flatMap((path) => path.open.map((question) => question.id)));
@@ -199,7 +196,7 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
   // map (V4Path.added; the read's `dug_cards`, one rule for both).
   const dug = new Set([...paths.flatMap((path) => (path.added === undefined ? [] : [path.added.place])), ...dugCardPlaces(debate.dug_cards)]);
   const root = [...withoutDugCards({ open: rootOpenOf(debate, turn), more: undefined }, dug).open,
-    ...stillArguedUnder(allPoints, null, debate.one_company === true).filter((question) => !covered.has(question.id))];
+    ...stillArguedUnder(allPoints, null).filter((question) => !covered.has(question.id))];
   // What the digs left open, under the page's own paths they name (a point under a dig's own path is that path's: its panel says it).
   const placed = withStillOpen(paths, stillOpenItems(debate.open_now).filter((item) => publicStillOpenPlace(debate, item)?.kind === "path"), debate.open_now);
   const composed = debate.answer.summary_segments.map((segment) => segment.text.trim()).filter((text) => text.length > 0).join("\n\n");
@@ -218,8 +215,7 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
     paths: placed,
     points: allPoints,
     open: root,
-    counts,
-    unchecked,
+    ...mix,
     wouldChange: turn,
     wouldChangeAlt: null,
     objections: debate.answer.residual_objections.map((objection) => objection.trim()).filter((objection) => objection.length > 0),
@@ -238,7 +234,7 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
   };
   // The star stays on a point under a path, as before cards under the question itself could be dug: they are left out of its choice.
   const map = restarMap(unstarred, new Set(root.map((question) => question.id)));
-  // A one-company debate (the public read's `one_company`): every word on its page capped, as on its owner's map. A page of several
+  // A one-company debate (the public read's `one_company`): no sure word on its answer or a path, as on its owner's map. A page of several
   // companies whose main answer as it stands one company's AIs rewrote (its `main_answer_update`'s): that answer capped, and it says so.
   const shown = debate.one_company === true ? oneCompanyMap(map)
     : mainAnswerOneCompany(debate.main_answer_update) ? answerOneCompanyMap(map) : map;
@@ -274,9 +270,9 @@ export function pointPointer(text: string): string {
   return cutQuoteAtWordEdge(first, POINT_POINTER_MAX_CHARS);
 }
 
-/** True when the published tree gave this page any checked point: only then is there a bar and a trust word to show. */
+/** True when the published tree gave this page any checked point, by whichever company: only then is there something to say of how sure it is. */
 export function publicHasWords(map: V4Map): boolean {
-  return map.points.some((point) => point.trust !== null);
+  return map.points.some(pointWasChecked);
 }
 
 /** One side's strongest published point: its sentence, and its node (a publication review's "Read" opens it). */
@@ -303,7 +299,8 @@ export function publicSidesOf(debate: PublicDebate, catalog: MessageCatalog): Re
  *  - "fate": a path a contribution rewrote has no word that speaks of its new line, and its points are the old line's: what the
  *    dig came to, in the story's fate words ("Partly held"), and no bar sentence;
  *  - "counts": a path with neither, whose published points are checked: the sentence over its points, as before;
- *  - null: nothing to say.
+ *  - null: nothing to say (also of a path a dig rewrote when one company wrote the debate or that dig, and the word would be that it settled
+ *    or held up).
  */
 export type PathSure =
   | Readonly<{ kind: "word"; word: NonNullable<V4Path["trust"]> }>
@@ -316,7 +313,8 @@ export type PathSure =
 export function pathSureOf(path: V4Path, view: PublicPathView | undefined): PathSure {
   const word = path.trust ?? null;
   if (word !== null) return { kind: "word", word };
+  const oneCompany = path.oneCompany === true;
   if (path.result !== undefined) return { kind: "result", result: path.result };
-  if (view !== undefined && view.additions.length > 0) return { kind: "fate", fate: view.fate };
-  return path.points.some((point) => point.trust !== null) ? { kind: "counts" } : null;
+  if (view !== undefined && view.additions.length > 0) return (oneCompany || view.textOneCompany === true) && view.fate === "HELD_UP" ? null : { kind: "fate", fate: view.fate };
+  return path.points.some(pointWasChecked) ? { kind: "counts" } : null;
 }

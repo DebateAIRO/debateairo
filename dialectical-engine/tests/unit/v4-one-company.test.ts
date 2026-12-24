@@ -110,7 +110,7 @@ describe("a dig held for the notice, started anyway (lib/v4/digUndo.ts)", () => 
   it("the note keeps the held ask; Start sends the same dig again carrying it, and only that note", async () => {
     const sent: PendingDig[] = [];
     const answers: DigUndoResult[] = [
-      { kind: "REFUSED", message: "If you dig now, AIs from one company will write this dig, and no AI from another company will check it.", oneCompany: HELD },
+      { kind: "REFUSED", message: "If you dig now, AIs from one company will write this dig, and an AI from the same company will check it, unless one from another company can be reached again.", oneCompany: HELD },
       { kind: "STARTED", childRunId: "c1", startedAt: "2026-12-21T10:00:00.000Z" }
     ];
     const id = addDig({ parentRunId: "r1", runIds: [], dig: dig(), sharePercent: null, showMode: false, failedLine: "x",

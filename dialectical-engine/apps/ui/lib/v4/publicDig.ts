@@ -178,8 +178,8 @@ export type PublicDigProgress =
   | Readonly<{ kind: "CHECKING" }>
   /** It changed the public page: the path's text after it (null: the server has not given the new text yet). */
   | Readonly<{ kind: "ON_THE_PAGE"; after: string | null }>
-  /** It went on the page and changed nothing: "Confirmed: the answer holds." */
-  | Readonly<{ kind: "CONFIRMED" }>
+  /** It went on the page and changed nothing: "Confirmed: the answer holds.", unless one company's AIs wrote the dig (its run's `one_company`). */
+  | Readonly<{ kind: "CONFIRMED"; oneCompany?: true }>
   /** The check kept it with the digger: the page is unchanged. `refusal`: why, when the server says it (migration 0206). */
   | Readonly<{ kind: "KEPT_PRIVATE"; refusal?: PublicRefusalReason }>
   /** It was on the page and was taken off after a review. */
@@ -290,7 +290,8 @@ export async function readPublicDigProgress(childRunId: string, before: string, 
   if (run.state === "FAILED") return { kind: takenBack(run.terminal_reason) ? "TAKEN_BACK" : "FAILED" };
   if (run.state !== "SETTLED") return { kind: "RUNNING", wait: waitStateOfRun(run) };
   try {
-    return progressOfAnswer(await client.readRunAnswer(childRunId), before);
+    const progress = progressOfAnswer(await client.readRunAnswer(childRunId), before);
+    return progress.kind === "CONFIRMED" && run.one_company === true ? { ...progress, oneCompany: true } : progress;
   } catch (failure) {
     // Settled, its answer not readable yet: still finishing.
     if (isNotFound(failure)) return { kind: "RUNNING", wait: { kind: "LOOKING" } };
