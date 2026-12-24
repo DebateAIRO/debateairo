@@ -25,6 +25,7 @@ import { rootCardPlace } from "./digCardPlan.js";
 import { pickPath, pickViewpoint } from "./digPathPlan.js";
 import { cardNamedShort, linkedCardTakenWords } from "./publicPage.js";
 import { dropDigBriefs, dropDigKept } from "./digKept.js";
+import { dropDigPicks } from "./useDigCards.js";
 import { briefIsOfBefore, redrawnDigCauseKey } from "./digPageChange.js";
 import { NOT_DRAWN, type ReadPageAgain } from "./pageRedraw.js";
 import { findPath } from "./mapModel.js";
@@ -128,7 +129,7 @@ export function useDigQueue(input: Readonly<{
   /** report-d2: the report waits for digs or is written, so digging rests (its buttons say why); nothing starts. */
   digsRest: boolean;
   /**
-   * Task 79 review: at the send, a path debate's dig's paths as they go (components/v4/V4DigPaths.tsx settledPaths: the AI's
+   * Task 79 review: at the send, a path debate's dig's paths as they go (lib/v4/useDigCards.ts settled: the AI's
    * words for a row still being written at the press, when they came meanwhile). Absent: as pressed. It may wait for the words of a
    * linked path nobody wrote (lib/v4/useDigCards.ts settled, which never rejects).
    */
@@ -279,10 +280,9 @@ export function useDigQueue(input: Readonly<{
     const waits = outcome.kind === "STARTED" && outcome.waitsForAis !== undefined ? { waitsForAis: outcome.waitsForAis } : {};
     // What this tab keeps of the dig's box goes with the dig that started; a brief found out of date goes alone.
     if (outcome.kind === "STARTED") {
-      if (boxKey !== null) {
-        dropDigBoxId(boxKey);
-        dropDigKept(boxKey);
-      }
+      if (boxKey !== null) dropDigBoxId(boxKey);
+      dropDigPicks(parentRunId, dig.target, cardsApart === true);
+      if (boxKey !== null && (place !== null || (cardsApart === true && dig.target.kind === "picks" && dig.target.path === null))) dropDigKept(boxKey);
     } else if (outcome.kind === "REFUSED" && (outcome.startPathsStale === true || briefIsOfBefore(outcome.pageChanged)) && boxKey !== null) {
       dropDigBriefs(boxKey);
     }

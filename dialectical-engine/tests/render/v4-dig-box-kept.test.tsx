@@ -1,7 +1,7 @@
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DIG_UNDO_MS, resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
-import { digBoxKey } from "../../apps/ui/lib/v4/beforeStartId.js";
+import { digBoxKey, digPicksKey, resetDigBoxIds } from "../../apps/ui/lib/v4/beforeStartId.js";
 import { digTryOf, resetDigKept } from "../../apps/ui/lib/v4/digKept.js";
 import { TAB_KEPT_ITEM, pageStartsAfresh, resetTabKept } from "../../apps/ui/lib/v4/tabKept.js";
 import { announceSessionChange, installSessionChangeReceiver } from "../../apps/ui/components/support/sessionChange.js";
@@ -54,10 +54,14 @@ const ion = testHttpIdentity("before-start-ion");
 const asked = (): number => server.asked("BRIEF");
 /** Everything this tab holds: its storage, and the entry on screen. */
 const tab = (): string => JSON.stringify([{ ...window.sessionStorage }, window.history.state]);
+type Combined = Readonly<{ context: Readonly<{ before_start_id?: string }> }>;
+/** What each call for joined words said, as it was sent. */
+const combined: Combined[] = [];
 /** Who is signed in now; null: no one. */
 function signedIn(who: typeof ion | null): void {
   const api = createContractClient("http://server.test/", who === null ? (() => { throw new TypeError("no session"); }) as never : server.fetchInside(who));
-  site.client = { digBrief: api.digBrief, startPathCombine: api.startPathCombine,
+  site.client = { digBrief: api.digBrief,
+    startPathCombine: (request: Combined, signal?: AbortSignal) => { combined.push(request); return api.startPathCombine(request as never, signal); },
     readSession: async () => {
       if (who === null) throw new ContractHttpError("REQUEST_REFUSED" as never, 401, "SESSION_REQUIRED" as never);
       return who.authenticated.session;
@@ -83,6 +87,7 @@ async function leave(): Promise<void> {
   resetDigKept();
   resetTabKept();
   resetDigUndo();
+  resetDigBoxIds();
 }
 /** It comes back where it stood, eleven minutes later, so nothing the server remembers by itself is left. */
 async function reload(width: 375 | 1600 = PHONE): Promise<void> {
@@ -426,6 +431,52 @@ describe("a reload with picks put together for a dig", () => {
     expect(titles()).toEqual(before);
     expect(page().textContent).toContain("People forget the grid.");
     expect(server.asked("COMBINE")).toBe(1);
+    // Taken apart and linked again after the reload, the same cards have their words again.
+    await pressIn("apart");
+    expect(joined()).toHaveLength(0);
+    await pressIn("link");
+    await click(panel().querySelector<HTMLButtonElement>("[data-pick-target]")!);
+    expect(titles()).toEqual(before);
+    // The dig of what came back is what is shown: two paths, the joined one still with the sign its words were written under.
+    await click(panel().querySelector<HTMLButtonElement>(".m4PanelDigBtn")!);
+    await advance(DIG_UNDO_MS + 100);
+    const { paths } = ((harness.submit.mock.calls[0] as unknown[])[6] as { startPaths: { paths: { title: string; combine_ref?: string }[] } }).startPaths;
+    expect(paths.map((path) => path.title).sort()).toEqual([...before].sort());
+    expect(paths.find((path) => path.title.includes(COMBINED))?.combine_ref).toBeTypeOf("string");
+    expect(server.asked("COMBINE")).toBe(1);
+  });
+
+  it("words the person wrote on a link, then a link nobody wrote: each comes back as it was, and no AI is asked", async () => {
+    await putTogether();
+    await typeInto(panel().querySelector<HTMLTextAreaElement>('[data-pick-field="QUESTION"]')!, "My own way to say it?");
+    await advance(400);
+    await reload(1600);
+    expect(panel().querySelector<HTMLTextAreaElement>('[data-pick-field="QUESTION"]')!.value).toBe("My own way to say it?");
+    await pressIn("apart");
+    expect(joined()).toHaveLength(0);
+    await pressIn("link");
+    await click([...panel().querySelectorAll<HTMLButtonElement>("[data-pick-target]")].at(-1)!);
+    expect(panel().querySelector('[data-pick-act="write"]')).not.toBeNull();
+    await reload(1600);
+    expect(joined()).toHaveLength(1);
+    expect(panel().querySelector('[data-pick-act="write"]')).not.toBeNull();
+    expect(server.asked("COMBINE")).toBe(1);
+  });
+
+  it("a reload while an AI is still writing the joined path: the link comes back, not left as being written, and its words can be asked for", async () => {
+    await putTogether();
+    await pressIn("apart");
+    await pressIn("link");
+    await click([...panel().querySelectorAll<HTMLButtonElement>("[data-pick-target]")].at(-1)!);
+    // This answer never comes.
+    site.client = { ...site.client, startPathCombine: () => new Promise(() => undefined) };
+    await click(panel().querySelector<HTMLButtonElement>('[data-pick-act="write"]')!);
+    expect(panel().querySelector('[data-pick-act="write"]')).toBeNull();
+    expect(panel().querySelector('[data-pick-field="TITLE"]')).toBeNull();
+    await advance(400);
+    await reload(1600);
+    expect(joined()).toHaveLength(1);
+    expect(panel().querySelector('[data-pick-act="write"]')).not.toBeNull();
   });
 
   it("the server cannot say for a while who is signed in, and the person picks again: the picks of before join the new one, and nothing is combined again", async () => {
@@ -436,20 +487,91 @@ describe("a reload with picks put together for a dig", () => {
     await leave();
     await mountMap(1600, runId, null, "background", null, undefined, { reload: true });
     await advance(5_000);
-    const own = (): boolean => page().textContent!.includes("People forget the grid.");
-    expect(own()).toBe(false);
+    const viewBack = (): boolean => page().textContent!.includes("People forget the grid.");
+    expect(viewBack()).toBe(false);
     await openPath(PATHS.renew);
     await click(buttonsNamed(CATALOG["v4.suggest.ownView"]!, panel())[0]!);
     await typeInto(panel().querySelector<HTMLTextAreaElement>(".m4SugEditor textarea")!, "Dams age as well.");
     await click(buttonsNamed(CATALOG["v4.suggest.ownViewAdd"]!, panel())[0]!);
     site.client = { ...site.client, readSession: reads };
     await advance(10_000);
-    expect(own()).toBe(true);
+    expect(viewBack()).toBe(true);
     expect(titles().join(" ")).toContain(COMBINED);
     expect(rows()).toHaveLength(3);
     expect(server.asked("COMBINE")).toBe(1);
     await advance(400);
     for (const text of ["People forget the grid.", "Dams age as well.", COMBINED]) expect(tab()).toContain(text);
+  });
+
+  it("the joined words were asked for before the reload, the dig goes after it: both say the same id, and what is kept goes with that dig alone", async () => {
+    await putTogether();
+    const asked = combined.at(-1)!.context.before_start_id;
+    expect(asked).toBeTypeOf("string");
+    await reload(1600);
+    await click(panel().querySelector<HTMLButtonElement>(".m4PanelDigBtn")!);
+    await advance(DIG_UNDO_MS + 100);
+    expect(harness.submit).toHaveBeenCalledTimes(1);
+    expect((harness.submit.mock.calls[0] as unknown[])[6]).toMatchObject({ beforeStartId: asked });
+    await advance(400);
+    for (const text of ["People forget the grid.", COMBINED]) expect(tab()).not.toContain(text);
+    await reload(1600);
+    await openPath(PATHS.renew);
+    expect(rows()).toHaveLength(0);
+    // Nothing goes a second time by itself, and the next dig of this place has an id of its own.
+    await advance(DIG_UNDO_MS + 100);
+    expect(harness.submit).toHaveBeenCalledTimes(1);
+    expect(digTryOf(digPicksKey(runId, "n-renew"))).toBeNull();
+  });
+
+  it("the dig starts once the map is gone: what else was picked there meanwhile is kept without the picks it took", async () => {
+    await putTogether();
+    await click(panel().querySelector<HTMLButtonElement>(".m4PanelDigBtn")!);
+    await openPath(PATHS.renew);
+    await click(buttonsNamed(CATALOG["v4.suggest.ownView"]!, panel())[0]!);
+    await typeInto(panel().querySelector<HTMLTextAreaElement>(".m4SugEditor textarea")!, "Dams age as well.");
+    await click(buttonsNamed(CATALOG["v4.suggest.ownViewAdd"]!, panel())[0]!);
+    await advance(400);
+    await unmountMap();
+    await advance(DIG_UNDO_MS + 400);
+    expect(harness.submit).toHaveBeenCalledTimes(1);
+    expect(tab()).toContain("Dams age as well.");
+    expect(tab()).not.toContain("People forget the grid.");
+    await reload(1600);
+    // The page's address still names the two suggestions of that dig, as it does without anything kept.
+    expect(titles()).toContain("Dams age as well.");
+    expect(joined()).toHaveLength(0);
+    expect(page().textContent).not.toContain("People forget the grid.");
+  });
+
+  it("words written over an AI's come back as the person's, and the AI's as the AI's: signed out elsewhere, only theirs stand there to copy", async () => {
+    await putTogether();
+    await typeInto(panel().querySelector<HTMLTextAreaElement>('[data-pick-field="QUESTION"]')!, "My own way to say it?");
+    await advance(400);
+    await reload(1600);
+    signedIn(null);
+    await act(async () => { announceSessionChange(); });
+    await turns();
+    const copy = page().querySelector("[data-words-kept]")!;
+    expect(copy.textContent).toContain("My own way to say it?");
+    expect(copy.textContent).toContain("People forget the grid.");
+    expect(copy.textContent).not.toContain(COMBINED);
+    expect(window.sessionStorage.length).toBe(0);
+  });
+
+  it("signed out elsewhere, then the page loaded again, by nobody and by another person: nothing of the picks comes back", async () => {
+    await putTogether();
+    await advance(400);
+    for (const who of [null, ion]) {
+      signedIn(who);
+      await act(async () => { announceSessionChange(); });
+      await turns();
+      await advance(400);
+      await reload(1600);
+      expect(page().textContent).not.toContain("People forget the grid.");
+      expect(page().innerHTML).not.toContain(COMBINED);
+      expect(tab()).not.toContain("People forget the grid.");
+      expect(tab()).not.toContain(COMBINED);
+    }
   });
 
   it("another person signs in from another tab while the map stays open: nothing of the first one's picks is written under their id", async () => {
@@ -469,8 +591,14 @@ describe("a reload with picks put together for a dig", () => {
   });
 
   const COMBINED = "Queues and winters together";
-  const rows = (): HTMLElement[] => [...page().querySelectorAll<HTMLElement>(".m4DigPaths .a4StartRow")];
-  const titles = (): string[] => rows().map((row) => row.querySelector(".a4StartRowTitle")?.textContent ?? "");
+  /** The paths the list shows: each linked one, then each ticked card of its own. */
+  const joined = (): HTMLElement[] => [...panel().querySelectorAll<HTMLElement>("[data-pick-band]")];
+  const own = (): HTMLElement[] => [...panel().querySelectorAll<HTMLElement>("[data-pick-row]")]
+    .filter((row) => row.closest("[data-pick-band]") === null && row.querySelector<HTMLInputElement>("[data-pick-box]")!.checked);
+  const rows = (): HTMLElement[] => [...joined(), ...own()];
+  const titles = (): string[] => [...joined().map((one) => one.querySelector<HTMLTextAreaElement>('[data-pick-field="TITLE"]')?.value ?? ""),
+    ...own().map((row) => row.querySelector(".pk-ti")?.textContent ?? "")];
+  const pressIn = (name: string): Promise<void> => click(panel().querySelector<HTMLButtonElement>(`[data-pick-act="${name}"]`)!);
   /** Two suggestions put together by the AI into one question, and a view of the person's own. */
   async function putTogether(): Promise<void> {
     runId = crypto.randomUUID();
@@ -478,14 +606,15 @@ describe("a reload with picks put together for a dig", () => {
     harness.room = { room: "FITS", scope: null, resets_at: null, waiting_run_ref: null, plan_id: "PLUS", dig_share_percent: 10, dig_share_by_paths: [3, 5, 6] } as never;
     await mountMap(1600, runId);
     await openPath(PATHS.renew);
-    for (let n = 0; n < 2; n += 1) await click(panel().querySelector<HTMLInputElement>(".m4Sugs input[type=checkbox]:not(:checked)")!);
+    for (let n = 0; n < 2; n += 1) await click(panel().querySelector<HTMLInputElement>("[data-pick-box]:not(:checked)")!);
     await click(buttonsNamed(CATALOG["v4.suggest.ownView"]!, panel())[0]!);
     await typeInto(panel().querySelector<HTMLTextAreaElement>(".m4SugEditor textarea")!, "People forget the grid.");
     await click(buttonsNamed(CATALOG["v4.suggest.ownViewAdd"]!, panel())[0]!);
     expect(rows()).toHaveLength(3);
-    await click(rows()[0]!.querySelector<HTMLButtonElement>(".a4StartRowMore")!);
-    await click([...rows()[0]!.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].find((one) => one.textContent === CATALOG["v4.start.menu.combineWith"])!);
-    await click(rows()[1]!.querySelector<HTMLButtonElement>(".a4StartRowButton")!);
+    await pressIn("link");
+    await click(panel().querySelector<HTMLButtonElement>("[data-pick-target]")!);
+    expect(server.asked("COMBINE")).toBe(0);
+    await pressIn("write");
     await turns();
   }
 });

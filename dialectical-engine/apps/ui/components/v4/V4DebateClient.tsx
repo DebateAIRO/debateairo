@@ -1127,8 +1127,8 @@ function V4Debate({
   // an R22 debate's dig, or a read with no share per path count, keeps today's single share.
   // An open question picked beside other cards is a path as they are; a dig of one open question alone, or of a whole path, sends no
   // picks and argues one path, so its share is the one-path entry.
-  // V4 start step, Task 79 (spec §4.4, dig-f35; answer Q19): the count is the dig plan's paths (components/v4/V4DigPaths.tsx
-  // useDigPaths: the picks that are paths, as the person combined and split them), which travels with the draft.
+  // V4 start step, Task 79 (spec §4.4, dig-f35; answer Q19): the count is the dig plan's paths (lib/v4/useDigCards.ts:
+  // the ticked cards, as the person linked them), which travels with the draft.
   // Coordinator ruling (7 Nov, the wave-16 review of Task 79): where the start step runs, the server argues EVERY dig of picks as paths,
   // an R22 debate's too (apps/api/src/index.ts digRuns), and its room read then names a share per path count; so the page follows it.
   const digPathsParent = served !== null && (isPathsParent(served.answer) || digRoomRead?.dig_share_by_paths !== undefined);
@@ -1744,6 +1744,8 @@ function V4Debate({
   const digCards = useDigCards({
     enabled: digPathsParent, parentRunId: servedRunId === null || !canDig ? null : servedRunId, planTier: ask.planTier, readingLevel,
     draft, draftRef, commitDraft, holding: picksUndo.offered, cardsOf, apart: cardsApart, rootLink, taken: takenRootCards,
+    // The picks this tab kept over a reload come back once the map is drawn and the address's own ticks are.
+    map: canDig && addressPicks !== null ? map : null,
     shown: shownSelection === "root" ? null : shownSelection.startsWith("path:") ? shownSelection.slice("path:".length) : undefined
   });
   typedOnCards.current = digCards.ownWords;

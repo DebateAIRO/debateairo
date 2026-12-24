@@ -7,15 +7,18 @@ import { asServersKnowIt, digBoxId, digPicksKey, linkedBoxKey, saying } from "./
 import {
   cardPicksOf, rootCardPlace, rootCardsAfter, rootCardsDigs, rootLinkNumbers, digCardNumbers, digCardPicks, digCardPlan, digCardPlanAfter, digCardsSent, type CardNumbers, type DigCardRefusal, type DigPathToWrite, type RootCardsDig
 } from "./digCardPlan.js";
+import { digWordsLate, digWordsOf, dropDigKept, keepDigWords, newestDigKept, openDigKept, useDigKeptLate, useDigKeptVersion } from "./digKept.js";
 import { digPathsMax } from "./digPathPlan.js";
 import type { DigTypedWords } from "./digUndo.js";
 import { typedInLink, typeOver, type TypedOver } from "./linkedCards.js";
 import {
   pathPlanCanLink, pathPlanEmptyJoined, pathPlanMembersKey, pathPlanOwnWords, pathPlanReduce, pathPlanRows, pathPlanToWrite, type PathLinkAction, type PathPlan, type PlanPath
 } from "./pathPlan.js";
+import { draftsTogether, draftWithKept } from "./questionAddress.js";
 import type { CardTaken } from "./severalDigs.js";
 import { EMPTY_DRAFT, pathPicksOf, picksMax, type V4PlanTier } from "./suggestions.js";
-import type { DigTarget, ReadingLevel, V4DigDraft, V4DigPick } from "./types.js";
+import { writtenOverOf } from "./typedPart.js";
+import type { DigTarget, ReadingLevel, V4DigDraft, V4DigPick, V4Map } from "./types.js";
 import { sentByPress, START_PAGE_WAITS } from "./useStartPaths.js";
 import { useWordsInBox } from "./wordsInBoxes.js";
 
@@ -28,6 +31,7 @@ import { useWordsInBox } from "./wordsInBoxes.js";
  *    wrote are kept for these very cards, so the same ones are never asked for twice; a call already on its way is waited for.
  *  - What a dig sends is what the list shows at the press; `settled` adds the words that came since, once for each dig, so the same dig
  *    sent again (with one company) goes with the same words and no second call.
+ *  - The picks and their list are kept in this tab (digKept.ts), so a reload brings back the ticks, the links and every joined word.
  */
 
 type Written = Readonly<{ title: string; question: string; combineRef: string }>;
@@ -52,6 +56,11 @@ export type DigCardsInput = Readonly<{
   shown: string | null | undefined;
   /** The cards of a place, in their order on screen. */
   cardsOf(group: string | null): readonly V4DigPick[];
+  /**
+   * The map the picks are of, once it is drawn and the address's own ticks are back: only then do the picks this tab kept over a reload
+   * come back. Null or absent: not yet, or no dig from this map.
+   */
+  map?: V4Map | null;
   /** A public debate: its digs go public, so cards that are not linked go as picks alone, as they always did. */
   apart: boolean;
   /** On a public debate: the cards under its main question may be linked, at most this many together; each other one is a dig of its own. Null: no. */
@@ -113,11 +122,40 @@ export type DigCards = Readonly<{
 const NONE_ASKED: ReadonlySet<string> = new Set();
 const NONE_TAKEN: ReadonlyMap<string, CardTaken> = new Map();
 const NO_LIMIT = Number.MAX_SAFE_INTEGER;
+/** A kept list as this page knows lists; null: none, or one of another shape. */
+function keptList(value: unknown): PathPlan | null {
+  const plan = value as Partial<PathPlan> | null | undefined;
+  const lists = [plan?.paths, plan?.more, plan?.undo, plan?.suggestions, plan?.rows];
+  return typeof plan?.nextKey === "number" && lists.every(Array.isArray) ? plan as PathPlan : null;
+}
+const pairsOf = <T,>(value: unknown): readonly (readonly [string, T])[] => (Array.isArray(value) ? value as readonly (readonly [string, T])[] : []);
 const placeKey = (group: string | null): string => group ?? "";
 /** The linked path of the list made of these very cards. */
 function linkIn(plan: PathPlan, target: DigTarget): PlanPath | undefined {
   const keys = new Set(target.kind === "picks" ? target.picks.map((pick) => pick.key) : []);
   return plan.paths.find((path) => path.linked !== undefined && path.viewpoints.length === keys.size && path.viewpoints.every((viewpoint) => keys.has(viewpoint.key)));
+}
+
+/**
+ * The dig of these picks started: they are no picks of its place any more, also in what this tab keeps for a page that is gone by now. What
+ * else is picked there stays, with its links and words, for a dig of its own.
+ */
+export function dropDigPicks(parentRunId: string, target: DigTarget, apart: boolean): void {
+  if (target.kind !== "picks") return;
+  const place = target.path?.id ?? null;
+  const key = digPicksKey(parentRunId, place);
+  const words = digWordsOf(key);
+  const held = words?.draft as Partial<V4DigDraft> | null | undefined;
+  const picks = Array.isArray(held?.picks) ? held.picks : [];
+  const sent = new Set(target.picks.map((pick) => pick.key));
+  const left = picks.filter((pick) => !sent.has(pick.key));
+  // Also when none of them is picked there now: the box's own id went with this dig, and the next one has its own.
+  dropDigKept(key);
+  if (words === null || left.length === 0) return;
+  const list = keptList(words.list);
+  openDigKept(key);
+  keepDigWords(key, { ...words, draft: { ...held, picks: left },
+    list: list === null ? null : { ...(apart && place === null ? rootCardsAfter(list, sent) : digCardPlanAfter(list, sent)), undo: [] } });
 }
 
 export function useDigCards(input: DigCardsInput): DigCards {
@@ -181,6 +219,35 @@ export function useDigCards(input: DigCardsInput): DigCards {
     setLists((now) => new Map([...now, [placeKey(group), plan]]));
   }, [plan, holding, kept, group]);
 
+  // The picks and their list, kept in this tab: they come back once after a reload, and are kept as they change from then on. The box they are
+  // kept as is the one the calls of their place are made for (beforeStartId.ts), so what was asked for before a reload is still that dig's.
+  const keptVersion = useDigKeptVersion();
+  const { parentRunId: keptOf } = input;
+  const map = input.map ?? null;
+  const cameBack = useRef<string | null>(null);
+  const keptAs = useRef<string | null>(null);
+  const keepNow = useRef((): void => undefined);
+  keepNow.current = () => {
+    if (keptOf === null || cameBack.current !== keptOf) return;
+    const { group: place, picks } = draftRef.current;
+    const key = picks.length === 0 ? null : digPicksKey(keptOf, place);
+    const asks = { written: [...written.current], given: [...given.current].map(([members, numbers]) => [members, [...numbers]]) };
+    if (!mounted.current) {
+      // Words a pressed dig waited for came once the page was gone: only they are new, whatever is picked there now.
+      if (key !== null) keepDigWords(key, asks);
+      return;
+    }
+    if (keptAs.current !== null && keptAs.current !== key && (key !== null || !holding)) {
+      dropDigKept(keptAs.current);
+      keptAs.current = null;
+    }
+    if (key === null) return;
+    keptAs.current = key;
+    const list = planRef.current ?? lists.get(placeKey(place)) ?? null;
+    openDigKept(key);
+    keepDigWords(key, { ...asks, draft: draftRef.current, list: list === null ? null : { ...list, undo: [] }, typed: [...typedOver.current] });
+  };
+
   const saysAsked = useCallback((): void => {
     if (mounted.current) setAsked(new Set([...written.current.keys(), ...asking.current.keys()]));
   }, []);
@@ -193,6 +260,49 @@ export function useDigCards(input: DigCardsInput): DigCards {
     if (asking.current.has(members)) return held;
     return pathPlanReduce(held, { type: "COMBINE_FAILED", key: path.key, ...(members === failed ? {} : { quiet: true as const }) }).plan;
   }, now), []);
+
+  // They may also come late, once the person has picked again: picks of the same place are then put together, and what was linked since stays.
+  const late = useDigKeptLate();
+  const lateSeen = useRef(late);
+  useEffect(() => {
+    if (keptVersion === null || map === null || keptOf === null || (cameBack.current === keptOf && lateSeen.current === late)) return;
+    // Another debate's picks are its own, and stay kept.
+    if (cameBack.current !== keptOf) keptAs.current = null;
+    cameBack.current = keptOf;
+    lateSeen.current = late;
+    const now = draftRef.current;
+    const places = now.picks.length > 0 ? [now.group] : [null, ...map.paths.map((path) => path.id)];
+    const key = newestDigKept(places.map((place) => digPicksKey(keptOf, place)));
+    if (key === null) return;
+    const before = digWordsLate(key);
+    const held = before ?? digWordsOf(key);
+    if (held === null) return;
+    // Other picks may stand there already: the person's own, made since, or the ones an address still names. The kept ones join them.
+    const back = (before === null || now.picks.length === 0 ? draftWithKept(map, held.draft, now) : null)
+      ?? (now.picks.length === 0 ? null : draftsTogether(now, draftWithKept(map, held.draft, EMPTY_DRAFT), live.current.planTier));
+    if (back === null) return;
+    // Words an AI wrote come back with the numbers they are signed for, so the same cards are never asked for twice; and which of the words of
+    // a joined path the person typed, so theirs are never marked as an AI's, nor an AI's as theirs.
+    for (const [members, words] of pairsOf<Written>(held.written)) if (!written.current.has(members)) written.current.set(members, words);
+    for (const [members, numbers] of pairsOf<readonly (readonly [string, number])[]>(held.given)) if (!given.current.has(members)) given.current.set(members, new Map(numbers));
+    for (const [text, value] of pairsOf<unknown>(held.typed)) {
+      const over = writtenOverOf(value);
+      if (over !== null && !typedOver.current.has(text)) typedOver.current.set(text, over);
+    }
+    const list = keptList(held.list);
+    if (list !== null) {
+      setLists((lists) => {
+        const place = placeKey(back.group);
+        const since = lists.get(place);
+        return before !== null && since?.paths.some((path) => path.linked !== undefined) === true ? lists : new Map([...lists, [place, landed(list)]]);
+      });
+    }
+    commitDraft(back);
+    saysAsked();
+  }, [keptVersion, late, map, keptOf, draftRef, commitDraft, landed, saysAsked]);
+  useEffect(() => {
+    keepNow.current();
+  }, [draft, plan, asked, holding, keptVersion]);
 
   /** One call for one linked path, by its cards' numbers; one already on its way for the same cards is that one. */
   const ask = useCallback((path: PlanPath, members: string, numbers: CardNumbers, parentRunId: string, place: string | null, forDig = false): Promise<Written | null> => {
@@ -210,7 +320,10 @@ export function useDigCards(input: DigCardsInput): DigCards {
     };
     // The dig of this place, or of these linked cards, says the same id when it starts, so the server knows the call was made for it.
     const box = live.current.apart && place === null ? linkedBoxKey(parentRunId, path.viewpoints.map((viewpoint) => viewpoint.key)) : digPicksKey(parentRunId, place);
-    const shapes: readonly StartCombineRequest[] = [{ context: saying(askedFor, digBoxId(box)), ...request }, { context: askedFor, ...request }];
+    const boxId = digBoxId(box);
+    // Linked cards of a public debate have a box of their own: kept, so that after a reload their dig still says the call was made for it.
+    if (live.current.apart && place === null && mounted.current) openDigKept(box);
+    const shapes: readonly StartCombineRequest[] = [{ context: saying(askedFor, boxId), ...request }, { context: askedFor, ...request }];
     // A sign-in that has ended is asked for over the page, and the same call then goes once more.
     const answered = sentByPress(() => asServersKnowIt<StartCombineRequest, StartCombineResponse>(shapes, (shape) => contractClient.startPathCombine(shape, call.signal)), { stop: () => clearTimeout(wait), again: () => { wait = arm(); } },
       forDig ? "DIG" : undefined).then((one): Written | null => one.source === "AI" ? { title: one.title, question: one.question, combineRef: one.combine_ref } : null)
@@ -219,7 +332,11 @@ export function useDigCards(input: DigCardsInput): DigCards {
     const answer = Promise.race([answered, stopped]).then((words) => {
       clearTimeout(wait);
       asking.current.delete(members);
-      if (words !== null) written.current.set(members, words);
+      if (words !== null) {
+        written.current.set(members, words);
+        // Paid for: kept before anything else may end this page.
+        keepNow.current();
+      }
       saysAsked();
       const now = planRef.current;
       if (mounted.current && now !== null) settle(landed(now, words === null ? members : null));

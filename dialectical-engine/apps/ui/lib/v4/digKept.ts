@@ -233,6 +233,11 @@ export function keepDigWords(key: string, words: Json): void {
   set(key, { ...before, at: Date.now(), words: { ...before.words, ...words } });
 }
 
+/** The one of these boxes the person last did something in; null: none of them is kept. */
+export function newestDigKept(keys: readonly string[]): string | null {
+  return keys.reduce<string | null>((newest, key) => ((kept.get(key)?.at ?? -1) > (newest === null ? -1 : kept.get(newest)!.at) ? key : newest), null);
+}
+
 export function digWordsOf(key: string): Json | null {
   return kept.get(key)?.words ?? null;
 }
