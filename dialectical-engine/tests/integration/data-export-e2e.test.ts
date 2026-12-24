@@ -1011,7 +1011,7 @@ describe("data export over a real database and encrypted file store", () => {
       expect(await investigations.close(a.ownerRef, closed)).toMatchObject({ outcome: "CLOSED", reportVersion: 1 });
       expect(await reserve("USED", [null, closed, 1])).toBe("RECORDED");
       const ownerView: OwnerViewPort = {
-        runKeyPresent: runId => keys.exists(runId), runRemovedByCheck: async () => false, resolveRunRef: async runId => runId,
+        runKeyPresent: runId => keys.exists(runId), runRemovedByCheck: async () => false, readExportableVersions: async () => new Set<string>(), resolveRunRef: async runId => runId,
         readRun: async () => ({ state: "SETTLED", question_line: "e15 question" }), readRunAnswer: async () => null,
         readAnswer: async () => null, readInspection: async () => null, readLedgerDigest: async () => null, readStory: async () => null,
         readDisclosure: async () => null, readNode: async () => null, readSynthesisChecks: async () => [], readPublicationReviews: async () => []
@@ -1220,7 +1220,7 @@ describe("data export over a real database and encrypted file store", () => {
       await db.pool.query(`INSERT INTO identity.public_contribution(dig_run_id,owner_ref,publication_ref,root_run_id,parent_run_id,position_ref,outcome,checked_at)
         VALUES($1,$3,$4,$5,$5,'b1','ALLOWED',clock_timestamp()),($2,$3,$4,$5,$5,'b2','REFUSED',clock_timestamp())`, [allowed, refused, a.ownerRef, publicRef, theirRun]);
       const ownerView: OwnerViewPort = {
-        runKeyPresent: runId => keys.exists(runId), runRemovedByCheck: async () => false, resolveRunRef: async runId => runId,
+        runKeyPresent: runId => keys.exists(runId), runRemovedByCheck: async () => false, readExportableVersions: async () => new Set<string>(), resolveRunRef: async runId => runId,
         readRun: async () => ({ state: "SETTLED", question_line: "e19 question" }), readRunAnswer: async () => null,
         readAnswer: async () => null, readInspection: async () => null, readLedgerDigest: async () => null, readStory: async () => null,
         readDisclosure: async () => null, readNode: async () => null, readSynthesisChecks: async () => [], readPublicationReviews: async () => []

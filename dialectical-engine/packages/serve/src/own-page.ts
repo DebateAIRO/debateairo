@@ -36,6 +36,8 @@ export type OwnPageVersion = Readonly<{
   publicSide: boolean;
   /** `isPaidByAuthor` of the version's own `paid_by_owner_ref`. */
   paidByAuthor: boolean;
+  /** One the author paid for that may hold a visitor's text the page does not show now: it is among `versionsRestingOnUnshown`. */
+  restsOnUnshown: boolean;
   /** The version's own `recorded_at`. */
   writtenAt: string;
   /** `recorded_at` of the public page's MAIN_ANSWER entry for it (0150's `read_public_debate_updates`), the time the map cuts by too; null: the page does not show it now (refused, waiting, on hold, not known). */
@@ -47,15 +49,83 @@ export function isPaidByAuthor(paidByOwnerRef: string | null | undefined, author
   return paidByOwnerRef?.toLowerCase() === authorOwnerRef.toLowerCase();
 }
 
+/** A finished version of the debate's answer in the order it was stored, as `versionsRestingOnUnshown` follows it. */
+export type OwnPageVersionLink = Readonly<{
+  /** `update_id`. */
+  id: string;
+  /** `based_on_update_id`: the newest version when this one was stored; null: none. */
+  basedOn: string | null;
+  /** A public dig wrote it and the author did not pay for it. */
+  visitors: boolean;
+  /** The page shows it now: `pageTookAt` is not null. */
+  shown: boolean;
+}>;
+
+/**
+ * The author's own versions, by id in lower case, that rest on a visitor's version the page does not show now (refused, waiting, or not known): the
+ * public lane writes a version from the newest one that is not refused, so a visitor's text the page refused later may stand in it. Followed from
+ * version to version, through the author's own ones, up to the first one the page shows, whose text its check let through. A version named and not
+ * listed is not known to be shown.
+ */
+export function versionsRestingOnUnshown(versions: readonly OwnPageVersionLink[]): ReadonlySet<string> {
+  const byId = new Map(versions.map((version) => [version.id.toLowerCase(), version]));
+  const rests = (version: OwnPageVersionLink): boolean => {
+    const passed = new Set<OwnPageVersionLink>();
+    for (let at = version; at.basedOn !== null && !passed.has(at);) {
+      passed.add(at);
+      const base = byId.get(at.basedOn.toLowerCase());
+      if (base === undefined || (base.visitors && !base.shown)) return true;
+      if (base.shown) return false;
+      at = base;
+    }
+    return false;
+  };
+  return new Set(versions.filter((version) => !version.visitors && rests(version)).map((version) => version.id.toLowerCase()));
+}
+
+/** A finished text of a path, as `pathTextsRestingOnUnshown` follows it. */
+export type OwnPagePathText = Readonly<{
+  /** `entry_id` of the row. */
+  id: string;
+  positionRef: string;
+  /** The dig that wrote it belongs to the public page. */
+  publicSide: boolean;
+  /** That dig is the author's own. */
+  byAuthor: boolean;
+  /** It climbed up from a dig below (`climb_step` 1 or more); a dig's own rewrite passed its one check before it was public. */
+  climbed: boolean;
+  /** The page shows it now; read for a climbed one only. */
+  shown: boolean;
+}>;
+
+/**
+ * The same for the texts of the paths: the author's own climbed ones, by id in lower case, that rest on a visitor's climbed one the page does not
+ * show now. No row names the text it was written from, so it is taken to be the public one before it on its path. `line`: ONE debate's rows as
+ * 0138's line orders them, every finished one, closed or refused too, but for a public dig's own rewrite whose contribution is not allowed, which
+ * no later dig ever read.
+ */
+export function pathTextsRestingOnUnshown(line: readonly OwnPagePathText[]): ReadonlySet<string> {
+  const newest = new Map<string, string>();
+  const publicRows = line.filter((row) => row.publicSide);
+  const resting = versionsRestingOnUnshown(publicRows.map((row) => {
+    const path = row.positionRef.toLowerCase();
+    const basedOn = newest.get(path) ?? null;
+    newest.set(path, row.id);
+    return { id: row.id, basedOn, visitors: !row.byAuthor, shown: row.shown || !row.climbed };
+  }));
+  return new Set(publicRows.filter((row) => row.climbed && resting.has(row.id.toLowerCase())).map((row) => row.id.toLowerCase()));
+}
+
 /**
  * Whether a version of the answer is on the author's own page. A visitor's is there only while the page shows it, and only when the page took it
  * before the author's page stood still: one let through later never changes that page, whenever it was written. One the author paid for is
  * theirs, so what the page's check says of it (refused, waiting) takes nothing from their own page; it is cut by when it was written, as their
- * paths' texts are. A version a review of the team closed has no text in any reader (0150's `public_review_row_closed`), the author's neither: that
+ * paths' texts are; but one that rests on a visitor's version the page does not show (`restsOnUnshown`) is judged by the page as that one is, or the
+ * visitor's text would reach the author through it. A version a review of the team closed has no text in any reader (0150's `public_review_row_closed`), the author's neither: that
  * is the database's, not decided here, and the version before it stands.
  */
 export function isVersionOnOwnPage(version: OwnPageVersion, since: string | null): boolean {
   if (!version.publicSide) return true;
-  if (version.paidByAuthor) return isOnOwnPage({ publicSide: true, at: version.writtenAt }, since);
+  if (version.paidByAuthor && !version.restsOnUnshown) return isOnOwnPage({ publicSide: true, at: version.writtenAt }, since);
   return version.pageTookAt !== null && isOnOwnPage({ publicSide: true, at: version.pageTookAt }, since);
 }

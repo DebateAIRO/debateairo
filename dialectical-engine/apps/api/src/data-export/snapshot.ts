@@ -81,6 +81,8 @@ export interface OwnerViewPort {
   runRemovedByCheck(runId: string): Promise<boolean>;
   readSynthesisChecks(ownerRef: string, answerId: string): Promise<readonly SynthesisCheckEntry[]>;
   readPublicationReviews(ownerRef: string, runId: string, answerId: string): Promise<readonly PublicationReviewEntry[]>;
+  /** The stored versions of the debate's answer the archive may hold, by update id: never a visitor's that the public page does not show. */
+  readExportableVersions(ownerRef: string, runId: string): Promise<ReadonlySet<string>>;
   readRun(ownerRef: string, runId: string): Promise<unknown>;
   readRunAnswer(ownerRef: string, runId: string): Promise<unknown | null>;
   readAnswer(ownerRef: string, answerId: string, version: number): Promise<unknown>;
@@ -774,7 +776,7 @@ export async function collectSnapshot(input: {
       },
       consents: { legal_acceptances: legalAcceptances, sensitive_data_consents: simple("sensitive_data_consents") },
       // Each dig under the debate it was dug from (./digs.ts), then the web sources as before.
-      debates: { ...await arrangeDigs({ raw, ...await collectDebates(raw, input.ownerView, claim.ownerRef), ownerView: input.ownerView, decrypt }),
+      debates: { ...await arrangeDigs({ raw, ownerRef: claim.ownerRef, ...await collectDebates(raw, input.ownerView, claim.ownerRef), ownerView: input.ownerView, decrypt }),
         web_sources: await collectWebSources(raw, input.ownerView, decrypt) },
       billing: await collectBilling(raw.billing, decrypt),
       support: await collectSupport(raw, decrypt),

@@ -25,9 +25,16 @@ import {
 import type { PromptPacket } from "@debateai/providers";
 import { readPromptFrame } from "@debateai/providers";
 import { createPostgresProviderGateway } from "@debateai/runner";
-import { PostgresOwnPageReader, ServeRepository } from "@debateai/serve";
+import { PostgresOwnPageReader, ServeRepository, climbedTextKey } from "@debateai/serve";
+import { PostgresDataExportSource } from "@debateai/db";
 import { StoryRepository, endGameText, type StoryWriteInput } from "@debateai/story";
 import { WorkItemRepository } from "@debateai/battery";
+import { buildArchive } from "../../apps/api/src/data-export/archive.js";
+import { loadArchiveCatalog } from "../../apps/api/src/data-export/archive-catalog.js";
+import { OwnerViewAdapter } from "../../apps/api/src/data-export/owner-view-adapter.js";
+import { runContentOpener, runRecordsOpener } from "../../apps/api/src/data-export/run-content.js";
+import { collectSnapshot } from "../../apps/api/src/data-export/snapshot.js";
+import { PostgresAskApplication } from "../../apps/api/src/index.js";
 import { sweepPublicReviewPurge } from "../../apps/api/src/public-flag.js";
 import { readPageCounts } from "../../apps/api/src/public-page-counts.js";
 import { joinPrivateCopyAtStart, privateCopyDebateOf, privateCopyPortsOf } from "../../apps/api/src/private-copy.js";
@@ -51,11 +58,13 @@ import { chargedDig, chargesOf, quotaOf } from "../support/empty-dig-fixture.js"
 import { olderReleaseWording } from "../support/preview-debate-harness.js";
 import { endGameReply, publicEndGame } from "../support/public-end-game-fixture.js";
 import { refreshPublicListing } from "../support/public-listing.js";
+import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
 import { inAccountRequest, provisionRlsLogins, seedLiveSession, type RlsLogins } from "../support/rls-logins.js";
 import { persistTerminalRun } from "../support/settledRun.js";
 import { authorizeStaffAlertFixture } from "../support/staffAlertReadiness.js";
 import { createEncryptedStoryRun, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
-import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
+import { createTestAskAdmissionPoolFacades, startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
+import { readZip } from "../support/zip-reader.js";
 
 let database: TestDatabase;
 let logins: RlsLogins | undefined;
@@ -1443,6 +1452,162 @@ describe("a visitor's version the page's own check did not let through is not on
       reads.mockRestore();
     }
     expect((await ownPage(debate)).main_answer!.history).toHaveLength(2);
+  }, 300_000);
+
+  it("the author's own public version written from a visitor's waiting one: on their page only once the public page shows it, whatever became of the visitor's", async () => {
+    const [lost, kept] = [await published(), await published()];
+    const standsAt = async (debate: Debate) => { const answer = await ownPage(debate); return [answer.end_game?.title, answer.main_answer?.history.length]; };
+    const refused = async (debate: Debate, updateId: string) => expect(await new PostgresPublicPageRepository(api).recordSkip(updateId, debate.ref, "MAIN_ANSWER", "REFUSED")).toBe("RECORDED");
+    const steps = new Map<Debate, Readonly<{ visitors: string; mine: string }>>();
+    for (const debate of [lost, kept]) await visitorDig(debate, world({ title: "The good loaf" }));
+    for (const debate of [lost, kept]) {
+      const visitors = await written(debate, { title: "The visitor's waiting loaf" }, { card: "w" });
+      const mine = await written(debate, { title: "Mine on theirs" }, {}, debate.author);
+      expect((await rowsOf<{ base: string }>("SELECT based_on_update_id AS base FROM identity.main_answer_update WHERE update_id=$1", [mine]))[0]!.base).toBe(visitors);
+      steps.set(debate, { visitors, mine });
+      expect(await standsAt(debate), "the visitor's waits").toEqual(["The good loaf", 1]);
+    }
+    // One more of the author's on top of that one: the same text may have come through both.
+    const again = await written(lost, { title: "Mine on mine" }, {}, lost.author);
+    expect(await standsAt(lost)).toEqual(["The good loaf", 1]);
+    for (const debate of [lost, kept]) {
+      await refused(debate, steps.get(debate)!.visitors);
+      expect(await standsAt(debate), "the visitor's is refused, the author's waits").toEqual(["The good loaf", 1]);
+    }
+    for (const updateId of [steps.get(lost)!.mine, again]) await refused(lost, updateId);
+    await pageSweep();
+    expect(await standsAt(lost)).toEqual(["The good loaf", 1]);
+    expect((await exported(lost)).text).not.toMatch(/Mine on (?:theirs|mine)|visitor's waiting loaf/u);
+    // Let through by the page's check: public, so the author's page has it too.
+    expect((await page(kept)).end_game).toMatchObject({ title: "Mine on theirs" });
+    expect(await standsAt(kept)).toEqual(["Mine on theirs", 2]);
+  }, 300_000);
+
+  // The same for a path's text, which only a dig under another dig's path can bring there unchecked: it climbed up from below.
+  it("the author's own text of a path that climbed there on top of a visitor's waiting one is off their page, whatever became of the visitor's, unless the public page showed it", async () => {
+    const debate = await published();
+    const above = await visitorDig(debate, world({ title: "The dig above" }));
+    const under = { under: { run: above.run, position: (await page(debate)).contributions!.find((one) => one.own_rewrite === true)!.dig_paths![0]!.position_ref } };
+    /** A dig under that dig, up to its version of the answer, with its text on the debate's own path, which the page's sweep has not looked at. */
+    const climbedBy = async (line: string, digger?: StoryEncryptedOwner): Promise<Readonly<{ run: string; updateId: string }>> => {
+      const version = await written(debate, { title: "From under a dig", line }, under, digger);
+      const { trigger_run_id: run } = (await versionsOf(debate)).find((row) => row.update_id === version)!;
+      const levels = await rowsOf<{ update_id: string; parent: string; outcome: string }>(`SELECT turn.update_id, turn.parent_run_id AS parent, path_update.outcome
+        FROM identity.path_update_turn AS turn JOIN identity.path_update AS path_update ON path_update.update_id = turn.update_id WHERE turn.run_id=$1 AND turn.climb_step > 0`, [run]);
+      expect(levels).toEqual([{ update_id: expect.any(String), parent: debate.root, outcome: "READY" }]);
+      return { run, updateId: levels[0]!.update_id };
+    };
+    const linesOn = async () => (await ownPage(debate)).path_rewrites?.paths.flatMap((path) => path.history.map((one) => "text" in one ? one.text.line : one.state)) ?? [];
+    const refused = async (updateId: string) => expect(await new PostgresPublicPageRepository(api).recordSkip(updateId, debate.ref, "PATH", "REFUSED")).toBe("RECORDED");
+    const visitors = await climbedBy("Partly: theirs, waiting.");
+    const mine = await climbedBy("Partly: mine on theirs.", debate.author);
+    // One more of the author's on top of that one: the same words may have come through both.
+    const again = await climbedBy("Partly: mine on mine.", debate.author);
+    // Their page lists a path's texts once a private dig of theirs is on it.
+    await ownDig(debate, world({ title: "Only for me", line: "Partly: only for me." }));
+    expect(await linesOn(), "the visitor's waits").toEqual(["Partly: only for me."]);
+    await refused(visitors.updateId);
+    expect(await linesOn(), "the visitor's is refused, the author's wait").toEqual(["Partly: only for me."]);
+    await refused(mine.updateId);
+    // What the rule is told of the page: the climbed texts it shows, never a dig's own rewrite, which it shows of every one of them.
+    const shown = async () => [...(await asOwner(debate.author, () => new PostgresOwnPageReader(request).climbedShown([above, visitors, mine, again].map((one) => one.run)))).keys()];
+    expect(await shown()).toEqual([]);
+    await pageSweep();
+    expect(await shown()).toEqual([climbedTextKey(again.run, debate.position)]);
+    // Let through only after the private dig joined, it stays off a page that stands still.
+    expect(await linesOn()).toEqual(["Partly: only for me."]);
+  }, 600_000);
+
+  it("the author's own public version stored after a visitor's refused one: off their page while it waits, on it as soon as the public page shows it", async () => {
+    const debate = await published();
+    await visitorDig(debate, world({ title: "The good loaf" }));
+    await notLetThrough(debate, await written(debate, REFUSED, { card: "w" }));
+    await written(debate, { title: "Mine after theirs" }, {}, debate.author);
+    const standsAt = async () => { const answer = await ownPage(debate); return [answer.end_game?.title, answer.main_answer?.history.length]; };
+    expect(await standsAt()).toEqual(["The good loaf", 1]);
+    await pageSweep();
+    expect(await standsAt()).toEqual(["Mine after theirs", 2]);
+  }, 300_000);
+
+  it("the author's own refused version with no visitor's before it stands", async () => {
+    const debate = await published();
+    await notLetThrough(debate, await written(debate, REFUSED, {}, debate.author));
+    const answer = await ownPage(debate);
+    expect([answer.end_game?.title, answer.main_answer?.history.length]).toEqual(["Refused loaf", 1]);
+  }, 300_000);
+
+  /** The author's data download, whole: the stored rows on the export's own narrow login, the author's view on the API's ordinary one, as main.ts composes it. */
+  async function exported(debate: Debate): Promise<Readonly<{ text: string; versions: readonly Record<string, unknown>[] }>> {
+    const [exportId, workerId] = [randomUUID(), randomUUID()];
+    await database.pool.query(`INSERT INTO identity.data_export(export_id,user_id,session_id,locale,status,requested_at,attempts,lease_owner,lease_until)
+      VALUES ($1,$2,$3,'en','PREPARING',clock_timestamp(),1,$4,clock_timestamp()+interval '1 minute')`, [exportId, debate.author.userId, debate.author.sessionId, workerId]);
+    const ask = new PostgresAskApplication(request, {} as never, { releaseKey: TEST_RELEASE_KEY, registerVersion: 1 } as never, undefined, request, createTestAskAdmissionPoolFacades(request));
+    const snapshot = await collectSnapshot({
+      claim: { exportId, userId: debate.author.userId, ownerRef: debate.author.ownerRef, sessionId: debate.author.sessionId, locale: "en", requestedAt: new Date(), attempt: 1 }, workerId,
+      source: new PostgresDataExportSource(logins!.loginPool("DATA_EXPORT_DATABASE_URL")),
+      ownerView: new OwnerViewAdapter({ application: ask }, { exists: (run) => runKeys.exists(run) }, { readStates: async () => [] }, debate.author.sessionId),
+      decrypt: { openPublicFlag: async () => { throw new Error("no report here"); }, openUserField: async () => "author@example.test", openRecord: () => "record", openSupport: async () => "support",
+        openRunContent: runContentOpener(request), openRunRecords: runRecordsOpener(request) },
+      now: () => new Date() });
+    const files = readZip(buildArchive(snapshot, loadArchiveCatalog("en"), "https://site.example.test").zip).map((file) => [file.name, file.bytes.toString("utf8")] as const);
+    const listed = (JSON.parse(files.find(([name]) => name === "debates.json")![1]) as { debates: { reference: string; main_answer_updates?: Record<string, unknown>[] }[] }).debates;
+    return { text: files.map((file) => file.join("\n")).join("\n"), versions: listed.find((one) => one.reference === debate.root)!.main_answer_updates ?? [] };
+  }
+  const said = (title: string): Script => ({ title: `${title} loaf`, ordinary: `${title} words.` });
+
+  it.each([["an end game", publicEndGame()], ["no end game", null]] as const)(
+    "the author's data download holds no word of a visitor's refused or waiting version, and holds their own refused one and what the page shows (%s)", async (_what, game) => {
+      const debate = await published({ game });
+      await visitorDig(debate, world(said("Shown")));
+      await notLetThrough(debate, await written(debate, said("Mine refused"), {}, debate.author));
+      const [refuser, waiter] = [await account(), await account()];
+      await notLetThrough(debate, await written(debate, said("Theirs refused"), { card: "w" }, refuser), "CHECK_UNAVAILABLE");
+      await written(debate, said("Theirs waiting"), {}, waiter);
+      expect((await versionsOf(debate)).map((row) => row.outcome)).toEqual(["READY", "READY", "READY", "READY"]);
+      const { text, versions } = await exported(debate);
+      expect(text).not.toMatch(/theirs (?:refused|waiting)/iu);
+      expect(versions.map((one) => one.answer_seq)).toEqual([1, 2]);
+      expect(JSON.stringify(versions[0])).toMatch(/Shown (?:loaf|words)/u);
+      expect(JSON.stringify(versions[1])).toMatch(/Mine refused (?:loaf|words)/u);
+      // Nothing of the check, and nobody of the visitors: each version's columns are what they always were.
+      for (const one of versions) expect(Object.keys(one).sort()).toEqual(["answer_seq", "content", "failure_code", "made_by_dig_reference", "outcome", "recorded_at", "trigger_kind"]);
+      expect(text).not.toContain("CHECK_UNAVAILABLE");
+      const visitors = (await versionsOf(debate)).map((row) => row.trigger_run_id);
+      for (const who of [refuser, waiter]) for (const one of [who.ownerRef, who.userId, `name-${who.userId.slice(0, 8)}`]) expect(text).not.toContain(one);
+      for (const run of [visitors[0]!, visitors[2]!, visitors[3]!]) expect(text).not.toContain(run);
+    }, 300_000);
+
+  it("a private dig on the debate: the download still lists the version the public page took after it, and the private one", async () => {
+    const debate = await published();
+    await ownDig(debate, world(said("Private")));
+    await visitorDig(debate, world(said("Shown late")));
+    const { versions } = await exported(debate);
+    expect(versions.map((one) => /(Private|Shown late) loaf/u.exec(JSON.stringify(one))?.[1])).toEqual(["Private", "Shown late"]);
+  }, 300_000);
+
+  it("what the page let through cannot be read: the download leaves out every visitor's version and keeps the author's own", async () => {
+    const debate = await published();
+    await visitorDig(debate, world(said("Mine")), {}, debate.author);
+    await visitorDig(debate, world(said("Shown")));
+    const failing = (what: string) => {
+      const query = request.query.bind(request) as (...asked: readonly unknown[]) => Promise<unknown>;
+      return vi.spyOn(request, "query").mockImplementation((async (...asked: readonly unknown[]) => {
+        if (typeof asked[0] === "string" && asked[0].includes(what)) throw new Error("not read");
+        return query(...asked);
+      }) as never);
+    };
+    const reads = failing("identity.read_public_debate_updates");
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const { text, versions } = await exported(debate);
+      expect(text).not.toMatch(/Shown (?:loaf|words)/u);
+      expect(versions.map((one) => one.answer_seq)).toEqual([1]);
+      expect(JSON.stringify(versions)).toContain("Mine loaf");
+    } finally {
+      logged.mockRestore();
+      reads.mockRestore();
+    }
+    expect((await asOwner(debate.author, () => new ServeRepository(request).readExportableVersions(debate.root, { ownerRef: debate.author.ownerRef, legacyAskerId: null }))).size).toBe(2);
   }, 300_000);
 });
 

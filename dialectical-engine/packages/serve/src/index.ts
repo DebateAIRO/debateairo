@@ -124,8 +124,8 @@ export * from "./path-rewrites.js";
 // The author's own page once it holds a private dig: the rule, shared with the runner, and its reader.
 export * from "./own-page.js";
 export * from "./own-page-reader.js";
-import { isOnOwnPage, isPaidByAuthor, isVersionOnOwnPage } from "./own-page.js";
-import { PostgresOwnPageReader, type OwnPageRead } from "./own-page-reader.js";
+import { isOnOwnPage, isPaidByAuthor, isVersionOnOwnPage, pathTextsRestingOnUnshown, versionsRestingOnUnshown } from "./own-page.js";
+import { PostgresOwnPageReader, climbedTextKey, type OwnPageRead } from "./own-page-reader.js";
 // How many AI calls a debate's paths made, and what for (counts only).
 export * from "./run-calls.js";
 export * from "./run-call-rows.js";
@@ -2123,16 +2123,18 @@ type AnswerListRow = Pick<Answer, "answer_id" | "answer_version" | "run_ref" | "
 /** The dig that wrote a row, and who paid for it where the row says so. */
 type DigOfRow = Readonly<{ run: string; paidBy?: string | null }>;
 /** What a stored version of the answer is judged by. */
-type VersionOfPage = Pick<MainAnswerUpdateRead, "trigger_run_id" | "paid_by_owner_ref" | "recorded_at">;
+type VersionOfPage = Pick<MainAnswerUpdateRead, "update_id" | "based_on_update_id" | "trigger_run_id" | "paid_by_owner_ref" | "recorded_at">;
 /** One answer read's view of the author's own page (`#ownPageOf`). */
 type OwnPageOfRead = Readonly<{
   read: () => Promise<OwnPageRead | null>;
   /** The run is a debate on a public page, or a dig that page shows. */
   onPublicTree: () => Promise<boolean>;
-  /** Which of these digs' texts of a path, and versions still being written, are on the page. */
+  /** Which of these digs' versions still being written are on the page. */
   cut: (digRunIds: readonly string[]) => Promise<(digRunId: string, at: string | null) => boolean>;
-  /** Which of these versions of the answer are on the page (`isVersionOnOwnPage`). */
-  versions: (rows: readonly VersionOfPage[]) => Promise<(row: VersionOfPage) => boolean>;
+  /** Which rows of these lines, each one debate's whole, are on the page. */
+  pathTexts: (lines: readonly (readonly PathLineEntry[])[]) => Promise<(entry: PathLineEntry) => boolean>;
+  /** Which of these versions of the answer, all the debate has, are on the page (`isVersionOnOwnPage`). `everCut` false: as if the page never stood still. */
+  versions: (rows: readonly VersionOfPage[], everCut?: false) => Promise<(row: VersionOfPage) => boolean>;
 }>;
 
 export class ServeRepository {
@@ -3688,6 +3690,20 @@ export class ServeRepository {
   }
 
   /**
+   * Which stored versions of a debate's answer its author's data export may hold, by update id: every one they wrote or paid for, whatever the
+   * page's check says of it, and a visitor's only while the public page shows it (`isVersionOnOwnPage`; when their own page stands still plays no
+   * part, since the public page shows it all the same). Ids alone: nothing of the check, and nobody's name. Rejects when it cannot be read.
+   */
+  async readExportableVersions(runId: string, ownership: RunOwnershipInput): Promise<ReadonlySet<string>> {
+    const { ownerRef } = normalizeRunOwnership(ownership);
+    const rows = ownerRef === null || !await this.#ownsRun(runId, ownership) ? null
+      : await new PostgresTreeUpdateRunnerRepository(this.pool).readMainAnswers(runId);
+    if (ownerRef === null || rows === null) throw new TypeError("EXPORTABLE_VERSIONS_UNREADABLE");
+    const mayHold = await this.#ownPageOf(ownerRef, runId).versions(rows, false);
+    return new Set(rows.filter(mayHold).map((row) => row.update_id));
+  }
+
+  /**
    * V4 start step, Task 58 (spec 2026-11-03 §2 item 7; items map-d2, journey-f1, wait-d1): a path debate's paths as they stand while it
    * runs, for the owner's run read: each path LOOKING until its own answer so far is stored, while the others keep working (Task 57's
    * reader, phase RUN), opened inside the debate's content lease. The ids are read first, codes only, so an R22 debate, or a path debate
@@ -3999,8 +4015,8 @@ export class ServeRepository {
 
   /**
    * The author's own page for one answer read (./own-page.ts), each part read once and only when asked for. Rows of the author's own private digs
-   * alone cost one read, and no row at all none. Only versions the author did not pay for are asked of the public page; when that cannot be read
-   * none of them is let through, and one line without content says so.
+   * alone cost one read, and no row at all none. The public page is asked only on a debate with a visitor's version: for those, and for the author's
+   * own public ones, which may rest on them; when that cannot be read none of them is let through, and one line without content says so.
    * The runner's login reads an owner's answer too (the review catch-up) and may not ask what only the site's logins may (0147): for it the page
    * never stands still, and no visitor's version is known to have been let through. It shows nobody a page, and uses none of these rows. The
    * site's own reader (the one that names its release) refused the same reads is a fault of its set-up, and is said in one line.
@@ -4036,6 +4052,10 @@ export class ServeRepository {
       return new Set(asked.filter((id) => page?.publicDigs.has(id) === true || (!paid.has(id) && !own.has(id))));
     };
     const sinceOf = async (onPublicSide: ReadonlySet<string>): Promise<string | null> => (onPublicSide.size === 0 ? null : (await once())?.since ?? null);
+    const noneLetThrough = (error: unknown): ReadonlyMap<string, string> => {
+      if (this.#releaseKey !== undefined || !refusedToLogin(error)) tell("serve.page_check_unread", error instanceof Error ? error.name : "UNKNOWN");
+      return new Map();
+    };
     return Object.freeze({
       read: once,
       onPublicTree: async () => await new PostgresPublicTreeRepository(this.pool).readTreeOfRun(runId).catch(notThisLogins) !== null,
@@ -4044,17 +4064,36 @@ export class ServeRepository {
         const since = await sinceOf(onPublicSide);
         return (digRunId, at) => isOnOwnPage({ publicSide: onPublicSide.has(digRunId.toLowerCase()), at }, since);
       },
-      versions: async (rows) => {
-        const onPublicSide = await publicOf(rows.map((row) => ({ run: row.trigger_run_id, paidBy: row.paid_by_owner_ref })));
-        const visitors = new Set(rows.filter((row) => !isPaidByAuthor(row.paid_by_owner_ref, ownerRef)).map((row) => row.trigger_run_id.toLowerCase())
-          .filter((id) => onPublicSide.has(id)));
-        const pageTook = await reader.letThrough([...visitors]).catch((error: unknown): ReadonlyMap<string, string> => {
-          if (this.#releaseKey !== undefined || !refusedToLogin(error)) tell("serve.page_check_unread", error instanceof Error ? error.name : "UNKNOWN");
-          return new Map();
-        });
+      pathTexts: async (lines) => {
+        const onPublicSide = await publicOf(lines.flat().map((entry) => ({ run: entry.run_id })));
         const since = await sinceOf(onPublicSide);
+        const authors = onPublicSide.size === 0 ? undefined : (await once())?.publicDigs;
+        const isPublic = (entry: PathLineEntry): boolean => onPublicSide.has(entry.run_id.toLowerCase());
+        const climbed = (entry: PathLineEntry): boolean => (entry.climb_step ?? 0) > 0;
+        const restingWhen = (shown: (entry: PathLineEntry) => boolean): ReadonlySet<string> => new Set(lines.flatMap((line) => [...pathTextsRestingOnUnshown(line
+          .filter((entry) => (entry.state === "READY" || entry.state === "READY_WITH_RESERVATION") && entry.entry_id !== null && (climbed(entry) || !(entry.held || entry.hidden)))
+          .map((entry) => ({ id: entry.entry_id!, positionRef: entry.position_ref, publicSide: isPublic(entry), byAuthor: authors?.has(entry.run_id.toLowerCase()) === true,
+            climbed: climbed(entry), shown: climbed(entry) && shown(entry) })))]));
+        // The public page is asked only when a text of the author's may rest on a visitor's.
+        const took = restingWhen(() => false).size === 0 ? new Map<string, string>()
+          : await reader.climbedShown([...new Set(lines.flat().filter((entry) => isPublic(entry) && climbed(entry)).map((entry) => entry.run_id.toLowerCase()))]).catch(noneLetThrough);
+        const tookAt = (entry: PathLineEntry): string | undefined => took.get(climbedTextKey(entry.run_id, entry.position_ref));
+        const resting = restingWhen((entry) => tookAt(entry) !== undefined);
+        return (entry) => {
+          if (entry.entry_id === null || !resting.has(entry.entry_id.toLowerCase())) return isOnOwnPage({ publicSide: isPublic(entry), at: entry.recorded_at }, since);
+          const at = tookAt(entry);
+          return at !== undefined && isOnOwnPage({ publicSide: true, at }, since);
+        };
+      },
+      versions: async (rows, everCut) => {
+        const onPublicSide = await publicOf(rows.map((row) => ({ run: row.trigger_run_id, paidBy: row.paid_by_owner_ref })));
+        const isVisitors = (row: VersionOfPage): boolean => !isPaidByAuthor(row.paid_by_owner_ref, ownerRef) && onPublicSide.has(row.trigger_run_id.toLowerCase());
+        const pageTook = await reader.letThrough(rows.some(isVisitors) ? [...onPublicSide] : []).catch(noneLetThrough);
+        const since = everCut === false ? null : await sinceOf(onPublicSide);
+        const resting = versionsRestingOnUnshown(rows.map((row) => ({ id: row.update_id, basedOn: row.based_on_update_id, visitors: isVisitors(row),
+          shown: pageTook.has(row.trigger_run_id.toLowerCase()) })));
         return (row) => isVersionOnOwnPage({ publicSide: onPublicSide.has(row.trigger_run_id.toLowerCase()), paidByAuthor: isPaidByAuthor(row.paid_by_owner_ref, ownerRef),
-          writtenAt: row.recorded_at, pageTookAt: pageTook.get(row.trigger_run_id.toLowerCase()) ?? null }, since);
+          restsOnUnshown: resting.has(row.update_id.toLowerCase()), writtenAt: row.recorded_at, pageTookAt: pageTook.get(row.trigger_run_id.toLowerCase()) ?? null }, since);
       }
     });
   }
@@ -4143,8 +4182,8 @@ export class ServeRepository {
     const closed = await this.#runsNotOpenToReader([...onLine, ...onParentLine].map((turn) => turn.entry.run_id.toLowerCase())
       .filter((id) => !known.has(id)));
     // Nor is a row a public dig wrote since the author's own page stands still, their own public dig's too.
-    const onPage = await ownPage.cut([...(ownLine ?? []), ...(parentLine ?? [])].map((entry) => entry.run_id));
-    ({ onLine, onParentLine } = turnsOf((line) => line?.filter((entry) => !closed.has(entry.run_id.toLowerCase()) && onPage(entry.run_id, entry.recorded_at)) ?? null));
+    const onPage = await ownPage.pathTexts([ownLine ?? [], parentLine ?? []]);
+    ({ onLine, onParentLine } = turnsOf((line) => line?.filter((entry) => !closed.has(entry.run_id.toLowerCase()) && onPage(entry)) ?? null));
     const scope = [...new Set([runId, ...onLine.map((turn) => turn.entry.run_id), ...(own === null ? [] : [own.parent_run_id]),
       ...onParentLine.map((turn) => turn.entry.run_id)].map((id) => id.toLowerCase()))];
     try {
