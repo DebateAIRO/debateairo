@@ -416,7 +416,7 @@ tests/integration/v2-paths-dig-run.test.ts
 tests/integration/answer-legs-run.test.ts
 # A path debate that stopped and goes on in another copy: the words it began with, what is asked and charged again, and stage 1's bytes. Same stand-ins.
 tests/integration/continued-debate-words.test.ts
-# What stage 1 itself sent in two of those debates, and how to measure it again on another commit of stage 1. Same stand-ins.
+# What stage 1 itself sent in two of those debates, and how to measure it again on another commit of stage 1. Same stand-ins. About 45 s alone on the Mac.
 tests/integration/stage-one-bytes.test.ts
 tests/integration/one-company-result-door.test.ts
 tests/integration/one-company-run.test.ts

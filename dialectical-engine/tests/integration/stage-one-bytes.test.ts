@@ -1,6 +1,10 @@
 // tests/integration/stage-one-bytes.test.ts: STAGE ONE'S OWN BYTES (the end game, stage 2, Task 23b). Two debates that never stopped, argued in stage
 // 1's words, send what stage 1 itself sent (tests/support/stage-one-bytes.ts). Here a mock of ./run-words.ts gives those words.
 //
+// WHAT THIS DOES NOT HOLD: neither debate has web pages, so nothing here speaks of them or of their readers. The hash of the calls that argue leaves
+// out WHICH AI argues: a seat that moved stays green here, though a continued debate would then ask that call again. Put `providerRef` into `legs`,
+// as `judged` has it, when the hashes are next measured. Nor are the AIs' settings and limits, the paths' answers and the final answer compared.
+//
 // TO MEASURE AGAIN, on another commit of stage 1: a throwaway worktree at that commit with its packages installed; copy in this file,
 // tests/support/stage-one-bytes.ts, tests/support/paths-run-harness.ts and tests/support/preview-debate-harness.ts, nothing else; run this file there,
 // twice. That commit has no run-words.ts, so the mock below touches nothing and the words are its own. Green: nothing moved. Red: the two hashes it
@@ -26,8 +30,9 @@ vi.mock("node:crypto", async (importOriginal) => {
   const { randomUUIDWithFixedRunId } = await import("../support/fixed-run-id.js");
   return { ...actual, default: actual, randomUUID: randomUUIDWithFixedRunId(actual.randomUUID) };
 });
-/** Stage 1's words, on a commit that has others beside them. Stage 1 itself never loads this file. */
-vi.mock("../../apps/runner/src/run-words.js", () => ({ runWordsOf: () => ({ arguing: "STAGE_ONE", wanted: null, from: "COPY" }) }));
+/** Stage 1's words, on a commit that has others beside them; the rest of that file stays the real one. Stage 1 itself never loads it. */
+vi.mock("../../apps/runner/src/run-words.js", async (original) =>
+  ({ ...await original<typeof import("../../apps/runner/src/run-words.js")>(), runWordsOf: () => ({ arguing: "STAGE_ONE", wanted: null, from: "COPY" }) }));
 
 let database: TestDatabase;
 let owner: StoryEncryptedOwner | undefined;
