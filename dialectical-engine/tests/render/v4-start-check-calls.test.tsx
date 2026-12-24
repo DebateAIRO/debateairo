@@ -7,6 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { warmCrisisCheck, type AskRequest, type ContractClient } from "@debateai/contract";
 import { CLARIFY_OUTCOME, CLARIFY_WHEN, beforeStartServer, type BeforeStartServer } from "../support/before-start-server.js";
+import { pathCount } from "../support/v4-path-picker-dom.js";
 
 /*
  * How many times the question check is asked on each way the page itself takes to a Start, from Next to the accepted ask, and what each
@@ -123,7 +124,6 @@ async function write(field: HTMLInputElement | HTMLTextAreaElement, text: string
 }
 const stepOneBox = (): HTMLTextAreaElement | null => host!.querySelector<HTMLTextAreaElement>(".a4AskQuestion textarea");
 const stepTwoBox = (): string => host!.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")?.value ?? "";
-const paths = (): number => host!.querySelectorAll(".a4StartList .a4StartRow").length;
 const says = (text: string): boolean => (host!.textContent ?? "").includes(text);
 
 /** Step 1's Next, with these words, until the clarifying questions are there. */
@@ -140,12 +140,12 @@ async function typeOther(question: string, words: string): Promise<void> {
 }
 async function showPaths(): Promise<void> {
   await press("Show me the paths", () => host!.querySelector<HTMLButtonElement>(".a4ReadShowPathsBtn"));
-  await until("the paths", () => paths() === 5);
+  await until("the paths", () => pathCount() === 5);
 }
 async function writeAgain(): Promise<void> {
   const merged = server.asked("MERGE");
   await press(AGAIN, () => buttonNamed(AGAIN));
-  await until("the new paths", () => server.asked("MERGE") === merged + 1 && buttonNamed(AGAIN) === undefined && paths() === 5);
+  await until("the new paths", () => server.asked("MERGE") === merged + 1 && buttonNamed(AGAIN) === undefined && pathCount() === 5);
 }
 async function back(): Promise<void> {
   await act(async () => { window.history.back(); });
