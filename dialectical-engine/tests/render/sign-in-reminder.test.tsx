@@ -1169,4 +1169,17 @@ describe("the sentences, as approved", () => {
     await open(at, null, HERE, locale);
     expect(under()!.querySelector(".b")!.textContent).toBe(saturday);
   });
+
+  it.each([
+    ["en", "Your sign-in ends today at 18:40.", "A sign-in lasts 30 days, for your safety.", "Keep me signed in", "Later",
+      "Your 30-day sign-in has ended. Your words are still here.", "Sign in and send"],
+    ["ro", "Autentificarea dumneavoastră se încheie astăzi, la 18:40.", "O autentificare durează 30 de zile, pentru siguranța dumneavoastră.", "Păstrați-mă în cont", "Mai târziu",
+      "Autentificarea de 30 de zile s-a încheiat. Cuvintele dumneavoastră sunt tot aici.", "Autentificați-vă și trimiteți"]
+  ] as const)("the last day, and the end (%s)", async (locale, today, why, keep, later, over, send) => {
+    const dig = await showDig(ENDS - HOUR, locale);
+    expect([...reminder()!.querySelectorAll("p, button")].map((part) => part.textContent)).toEqual([today, why, keep, later]);
+    await settle(HOUR + 2_000);
+    expect(dig.line()).toBe(over);
+    expect(dig.send().textContent).toBe(send);
+  });
 });
